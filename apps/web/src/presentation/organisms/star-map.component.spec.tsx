@@ -60,8 +60,11 @@ function show(onPick = vi.fn()) {
 }
 
 describe("StarMap", () => {
-  it("uses the response box as the viewBox", () => {
-    expect(show().svg.getAttribute("viewBox")).toBe("0 0 1000 800");
+  it("is a labelled group with the response box as the viewBox", () => {
+    const { svg } = show();
+
+    expect(svg.getAttribute("viewBox")).toBe("0 0 1000 800");
+    expect(screen.getByRole("group", { name: "Star map" })).toBe(svg);
   });
 
   it("draws each connection between placed systems, Ansiblex apart from gates", () => {
@@ -78,7 +81,7 @@ describe("StarMap", () => {
   it("draws placed systems by band with their names, the centre highlighted", () => {
     show();
 
-    const jita = screen.getByRole("button", { name: "Jita" });
+    const jita = screen.getByRole("img", { name: "Jita" });
     expect(jita.getAttribute("class")).toMatch(/centre/);
     const [ring, dot] = [...jita.querySelectorAll("circle")];
     expect(ring?.getAttribute("class")).toMatch(/ring/);
@@ -105,5 +108,28 @@ describe("StarMap", () => {
     fireEvent.keyDown(screen.getByRole("button", { name: "Maurasi" }), { key: "Enter" });
 
     expect(onPick.mock.calls).toEqual([[2], [3]]);
+  });
+
+  it("picks on Space without scrolling, and ignores a held key", () => {
+    const { onPick } = show();
+    const perimeter = screen.getByRole("button", { name: "Perimeter" });
+
+    const notPrevented = fireEvent.keyDown(perimeter, { key: " " });
+    fireEvent.keyDown(perimeter, { key: " ", repeat: true });
+
+    expect(notPrevented).toBe(false); // preventDefault was called
+    expect(onPick.mock.calls).toEqual([[2]]);
+  });
+
+  it("does nothing for the centre, which is not a button", () => {
+    const { onPick } = show();
+    const jita = screen.getByRole("img", { name: "Jita" });
+
+    fireEvent.click(jita);
+    fireEvent.keyDown(jita, { key: "Enter" });
+
+    expect(screen.queryByRole("button", { name: "Jita" })).toBeNull();
+    expect(jita.hasAttribute("tabindex")).toBe(false);
+    expect(onPick).not.toHaveBeenCalled();
   });
 });

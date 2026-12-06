@@ -4,10 +4,12 @@
 
   // A fixed height, so the main area has a definite size for the map to fill.
   height: 100vh;
+  height: 100dvh; // the visible height on mobile browsers; 100vh above is the fallback
 }
 
 .header {
   display: flex;
+  flex-wrap: wrap;
   gap: 24px;
   align-items: center;
   padding: 12px 24px;

@@ -54,7 +54,7 @@ describe("NeighborhoodPanel", () => {
 
     expect(screen.getByRole("heading", { level: 2, name: "Jita 0.9" })).toBeDefined();
     expect(screen.getByText("2 systems in a 3-jump range")).toBeDefined();
-    expect(screen.getByRole("button", { name: "Jita" })).toBeDefined(); // drawn on the map
+    expect(screen.getByRole("group", { name: "Star map" })).toBeDefined();
   });
 
   it("has no map for wormhole space", () => {

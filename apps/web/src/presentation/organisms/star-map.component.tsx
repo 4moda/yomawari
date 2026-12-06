@@ -1,4 +1,5 @@
 import type { NeighborhoodResponse } from "@yomawari/shared/map";
+import type { KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import styles from "./star-map.module.scss";
 
@@ -22,6 +23,7 @@ export function StarMap({ neighborhood, onPick }: StarMapProps) {
       className={styles.map}
       viewBox={`0 0 ${String(box.width)} ${String(box.height)}`}
       preserveAspectRatio="xMidYMid meet"
+      role="group"
       aria-label={t("map.label")}
     >
       {connections.map(({ from, to, kind }) => {
@@ -44,21 +46,24 @@ export function StarMap({ neighborhood, onPick }: StarMapProps) {
         ({ id, name, securityBand, point }) => {
           if (point === null) return null;
           const centre = id === start;
-          const pick = () => {
-            onPick(id);
-          };
+          // The centre is already the centre: it is a picture, not a button.
+          const control = centre
+            ? { role: "img", className: styles.centre }
+            : {
+                role: "button",
+                className: styles.system,
+                tabIndex: 0,
+                onClick: () => {
+                  onPick(id);
+                },
+                onKeyDown: (event: KeyboardEvent<SVGGElement>) => {
+                  if (event.key !== "Enter" && event.key !== " ") return;
+                  event.preventDefault(); // Space would scroll the page
+                  if (!event.repeat) onPick(id);
+                },
+              };
           return (
-            <g
-              key={id}
-              className={`${styles.system ?? ""} ${centre ? (styles.centre ?? "") : ""}`}
-              role="button"
-              tabIndex={0}
-              aria-label={name}
-              onClick={pick}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") pick();
-              }}
-            >
+            <g key={id} aria-label={name} {...control}>
               {/* A ring with a gap around the centre's circle. */}
               {centre && <circle className={styles.ring} cx={point.x} cy={point.y} r={19} />}
               <circle

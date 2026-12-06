@@ -23,9 +23,10 @@
   &:focus-visible {
     outline: none;
 
+    // A wide light outline, plain to see on the dark map.
     circle {
       stroke: var(--color-text);
-      stroke-width: 3;
+      stroke-width: 5;
     }
   }
 }
