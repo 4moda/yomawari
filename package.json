@@ -18,7 +18,9 @@
     "test": "vitest run",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check:files": "ls-lint && depcruise apps packages"
+    "check:files": "ls-lint && depcruise apps packages",
+    "e2e": "yarn workspace @yomawari/web playwright test",
+    "e2e:update": "yarn workspace @yomawari/web playwright test --update-snapshots"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

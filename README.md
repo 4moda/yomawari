@@ -33,4 +33,6 @@ yarn check     # lint, format, types, file rules, tests, build
 
 `yarn workspace @yomawari/server dev` starts the API on port 3000. `yarn workspace @yomawari/web dev` starts the UI and proxies `/api` to it.
 
+`yarn e2e` starts both and runs the browser tests with screenshots (`yarn e2e:update` refreshes them; first run `yarn workspace @yomawari/web playwright install chromium`).
+
 EVE Online and all related materials are trademarks of CCP hf. This project is not affiliated with CCP.

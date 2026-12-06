@@ -14,6 +14,18 @@ ls:
     .*.*.ts: kebab-case # x.role.spec.ts
     .*.*.tsx: kebab-case
 
+  # Playwright tests (*.e2e.ts) and their committed screenshots (x-chromium-win32.png).
+  # ".dir" also checks the key's own folder.
+  "apps/web/e2e":
+    .dir: kebab-case | regex:__screenshots__
+    .*: exists:0
+    .e2e.ts: kebab-case
+
+  "apps/web/e2e/__screenshots__":
+    .dir: regex:__screenshots__
+    .*: exists:0
+    .png: kebab-case
+
   # Source roots: TypeScript only.
   "{apps,packages}/*/src":
     .dir: kebab-case
@@ -107,3 +119,5 @@ ignore:
   - "{apps,packages}/*/node_modules"
   - "{apps,packages}/*/dist"
   - "{apps,packages}/*/coverage"
+  - apps/web/playwright-report
+  - apps/web/test-results
