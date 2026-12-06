@@ -65,7 +65,7 @@
 | web の presentation の TSX で、色の属性（`fill`、`stroke` など）と `style` に色の値（16 進、`rgb()` などの色の関数）を書かない（spec は除く。色の名前は見ない） | ESLint（`no-restricted-syntax`） |
 
 道具で確かめられないこと（`x.ts` の隣に `x.spec.ts` があること、`src` の下のレイヤーでないフォルダの JavaScript など）は、レビューで見ます。
-`src` の直下に置けるのは、server では `main.ts` と `composition-root.ts`（と spec）、web では `main.tsx` だけです。これもレビューで見ます（ls-lint のキーは下のフォルダにも効き、レイヤーのキーと重なるため）。
+`src` の直下に置けるのは、server では `main.ts`、`import-sde.ts`（SDE の取り込みのコマンド）と `composition-root.ts`（と spec）、web では `main.tsx` だけです。これもレビューで見ます（ls-lint のキーは下のフォルダにも効き、レイヤーのキーと重なるため）。
 SCSS の `@use` の向きも、レビューで見ます。
 
 ## 画面の部品とスタイル（web）

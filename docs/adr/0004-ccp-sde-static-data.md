@@ -21,7 +21,14 @@
 - `position2D` がないのは、J-space の 2604 星系と、ID が 32000000 以上の 401 星系だけ。J-space は `position2D` を `null` にして持つ。
 - ID が 32000000 以上の 401 星系は、地域 ADR01〜05（星系 AD001 など 200）、VR-01〜05（V-001 など 200）、GPMR-01（GPMS-01 の 1）にあり、どれにもゲートがない。読み込まない。変換は、これらの星系へのゲートがあれば誤りにして止まる。
 - ゲートは 13982 行で、どれも行き先の星系があり、両向きにそろっている（組にして 6991）。
-- 地図の JSON（星系 8089、ゲートの組 6991）は約 2 MB。
+- 地図の JSON（星系 8089、ゲートの組 6991）は、詰めて約 2 MB、字下げして約 3 MB。
+
+## 地図のファイルを作り直す
+
+- `yarn workspace @yomawari/server sde:import` を走らせ、変わった `apps/server/data/star-map.json` をコミットする。
+- コマンドは、目録（`latest/`）から5つの表（`_sde`、`mapSolarSystems`、`mapStargates`、`mapRegions`、`mapConstellations`）を取り、地図の JSON に変えて、いつも書き直す。表示は版の番号と星系・ゲートの数で、版が前と同じなら `unchanged` と出す。
+- 目録の `buildNumber` と `_sde` の `buildNumber` が違えば止まる。ファイルは `Content-Encoding: gzip` で届き、`fetch` がほどく。User-Agent は `yomawari` だけを送る。
+- 地図の JSON は生成物なので、Prettier にかけず（`.prettierignore`）、GitHub では `linguist-generated` にする。
 
 ## 地図
 
@@ -32,3 +39,8 @@
 ## 注意
 
 - SDE のデータの利用は、CCP の開発者ライセンスの条件に従う。
+- 2026-12-07 に [ライセンス](https://developers.eveonline.com/license-agreement) を読んだ。
+  - SDE の名前は出てこない。CCP が出すデータは「Game Data」として扱われ、アプリケーションの中でなら使い、表示し、配ってよい（2.1(a)）。
+  - 非営利であること（4.1、4.3）。終了したら、アプリケーションを公開するのをやめる（6.6(b)）。
+  - 著作権と商標の表示を残す（7.1）。README に書いた。
+  - リポジトリにデータのファイルを置くことは、直接は書かれていない。地図の JSON は、このアプリケーションが使うデータとしてコミットする。公開の前に、もう一度読み直す。

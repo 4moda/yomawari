@@ -1,0 +1,81 @@
+import { z } from "zod";
+import type { SdeTables } from "./sde-map.loader";
+
+/** The index of the newest SDE release. It redirects to the dated release (ADR 0004). */
+export const SDE_LATEST_URL = "https://sde.evetech.net/tranquility/latest/";
+
+export class SdeDownloadError extends Error {
+  override readonly name = "SdeDownloadError";
+}
+
+// The parts of the index the import uses. Every table has a JSONL URL.
+const indexSchema = z.object({
+  buildNumber: z.int().positive(),
+  tables: z.record(z.string(), z.object({ jsonl: z.object({ url: z.url() }) })),
+});
+const sdeRowSchema = z.object({ buildNumber: z.int().positive() });
+
+/**
+ * Downloads the SDE tables the map is made from. The files are sent gzip-encoded
+ * (Content-Encoding), which fetch decodes. `fetch` is injected so specs need no network.
+ */
+export class SdeClient {
+  constructor(
+    private readonly fetchFn: typeof fetch = fetch,
+    private readonly indexUrl: string = SDE_LATEST_URL,
+  ) {}
+
+  /** Throws SdeDownloadError on an HTTP error, a bad index, or an index and `_sde` that differ. */
+  async fetchMapTables(): Promise<SdeTables> {
+    const parsed = indexSchema.safeParse(JSON.parse(await this.get(this.indexUrl)));
+    if (!parsed.success) {
+      throw new SdeDownloadError(`The SDE index is invalid: ${parsed.error.message}`);
+    }
+    const index = parsed.data;
+    const table = async (name: string) => {
+      const url = index.tables[name]?.jsonl.url;
+      if (url === undefined) throw new SdeDownloadError(`The SDE index has no table ${name}`);
+      return parseJsonl(await this.get(url), name);
+    };
+    const [sdeRows, solarSystems, stargates, regions, constellations] = await Promise.all([
+      table("_sde"),
+      table("mapSolarSystems"),
+      table("mapStargates"),
+      table("mapRegions"),
+      table("mapConstellations"),
+    ]);
+
+    const build = sdeRows.length === 1 ? sdeRowSchema.safeParse(sdeRows[0]).data : undefined;
+    if (build?.buildNumber !== index.buildNumber) {
+      throw new SdeDownloadError(
+        `The SDE index is build ${String(index.buildNumber)}, but _sde is ${JSON.stringify(sdeRows)}`,
+      );
+    }
+    return { sde: sdeRows[0], solarSystems, stargates, regions, constellations };
+  }
+
+  private async get(url: string): Promise<string> {
+    // Redirects are followed by default. No personal data is sent.
+    const response = await this.fetchFn(url, { headers: { "User-Agent": "yomawari" } });
+    if (!response.ok) {
+      throw new SdeDownloadError(
+        `GET ${url} failed: ${String(response.status)} ${response.statusText}`,
+      );
+    }
+    return response.text();
+  }
+}
+
+/** One JSON value per line; blank lines are skipped. A bad line throws with its number. */
+export function parseJsonl(text: string, source: string): unknown[] {
+  const rows: unknown[] = [];
+  text.split("\n").forEach((line, i) => {
+    if (line.trim() === "") return;
+    try {
+      rows.push(JSON.parse(line));
+    } catch (error) {
+      throw new SdeDownloadError(`${source} line ${String(i + 1)} is not JSON`, { cause: error });
+    }
+  });
+  return rows;
+}
