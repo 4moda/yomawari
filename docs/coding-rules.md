@@ -16,6 +16,7 @@
 
 - server の `shared-kernel` は、どのレイヤーからも使えます。`shared-kernel` からはコンテキストを読み込まず、`domain` と同じく JavaScript の標準の機能だけを使います。
 - 外部の API の JSON の形は `infrastructure` の中で翻訳して止めます（腐敗防止層）。`domain` に ESI の型を持ち込みません。
+- 外部の JSON（SDE、ESI、zKillboard）は、`infrastructure` で zod のスキーマで確かめます。`domain` と `application` は zod を使わず、zod の型も見ません（dependency-cruiser）。
 - 新しい機能は、まず `docs/domain/` の用語とモデルに足してから、コードを書きます。
 
 ## ファイル名（TypeScript）
@@ -57,7 +58,7 @@
 |---|---|
 | ファイル名とフォルダ名がケバブケース、レイヤーのフォルダでは決まった役割だけ、`src` に JavaScript を置かない、`locales/<小文字の言語コード>/<ケバブケース>.json`（言語のフォルダの下にフォルダを作らない、`src` の直下に JSON・CSS・SCSS を置かない）、presentation の Atomic Design のフォルダごとの役割と `*.module.scss`、`styles/` には `global.scss` だけ、`styles/themes/` には `_<ケバブケース>.scss` だけ | ls-lint（`.ls-lint.yml`） |
 | ソースは spec から届く、spec は隣のソースを読み込む、どこからも使われないファイルを置かない | dependency-cruiser（`.dependency-cruiser.cjs`） |
-| レイヤーの依存の向き、Hono を読み込めるのは `http.handler.ts` だけ（`composition-root.ts` は型だけ）、コンテキストをまたいで `domain`・`application`・`infrastructure` を読み込まない、`domain` と `shared-kernel` は npm のパッケージと Node の組み込みモジュールを読み込まない、`domain` は `packages/shared` を読み込まない、`packages/shared` は `apps` も npm のパッケージも Node の組み込みモジュールも読み込まない、`apps/<app>/src` は `apps` の中の自分の `src` の外を読み込まない、web の `locales/` を読み込めるのは presentation だけ、Atomic Design の段は下の段だけを読み込む、hooks と providers は atoms〜pages を読み込まない | dependency-cruiser（`.dependency-cruiser.cjs`） |
+| レイヤーの依存の向き、Hono を読み込めるのは `http.handler.ts` だけ、zod を読み込めるのは `infrastructure` だけ（`composition-root.ts` は型だけ）、コンテキストをまたいで `domain`・`application`・`infrastructure` を読み込まない、`domain` と `shared-kernel` は npm のパッケージと Node の組み込みモジュールを読み込まない、`domain` は `packages/shared` を読み込まない、`packages/shared` は `apps` も npm のパッケージも Node の組み込みモジュールも読み込まない、`apps/<app>/src` は `apps` の中の自分の `src` の外を読み込まない、web の `locales/` を読み込めるのは presentation だけ、Atomic Design の段は下の段だけを読み込む、hooks と providers は atoms〜pages を読み込まない | dependency-cruiser（`.dependency-cruiser.cjs`） |
 | 型、書き方 | TypeScript、ESLint、Prettier |
 | SCSS の書き方、テーマのファイル以外に色の値を書かない | Stylelint（`stylelint.config.js`、`stylelint-config-standard-scss`） |
 | web の presentation の JSX のタグの間に文字列を直書きしない（spec は除く） | ESLint（eslint-plugin-i18next の `no-literal-string`、`jsx-text-only`） |

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { isWormholeSystemId } from "../domain/security-band.value";
 import { loadStarMap, type StarMapFile, type StarMapSystem } from "./star-map.loader";
 
@@ -21,63 +22,130 @@ export class SdeRowError extends Error {
   override readonly name = "SdeRowError";
 }
 
+// The fields of each table that the map uses. Other fields are dropped. z.int() is a safe
+// integer, and z.number() accepts finite numbers only.
+const sdeId = z.int().positive();
+const gameName = z
+  .string()
+  .regex(/^\S(?:.*\S)?$/, "must not be empty or start or end with a space");
+const point2D = z.object({ x: z.number(), y: z.number() });
+
+const sdeRow = z.object({ buildNumber: sdeId, releaseDate: z.string() });
+const regionRow = z.object({ regionID: sdeId });
+const constellationRow = z.object({ constellationID: sdeId, regionID: sdeId });
+const solarSystemRow = z.object({
+  solarSystemID: sdeId,
+  regionID: sdeId,
+  constellationID: sdeId,
+  name: z.object({ en: gameName }),
+  securityStatus: z.number(),
+  position: point2D.extend({ z: z.number() }),
+  position2D: point2D.optional(), // missing for J-space (checked in build 3772124)
+});
+const stargateRow = z.object({
+  stargateID: sdeId,
+  solarSystemID: sdeId,
+  destination: z.object({ solarSystemID: sdeId }),
+});
+
 /**
  * Turns SDE rows into the map file. A bad row throws an SdeRowError naming the table and the row
  * id; no row is skipped silently. The result is loaded once, so the domain rules are checked too.
  */
 export function convertSde(tables: SdeTables): StarMapFile {
-  const regionIds = new Set(keyed("mapRegions", tables.regions, "regionID").map((r) => r.id));
-  const regionOfConstellation = new Map(
-    keyed("mapConstellations", tables.constellations, "constellationID").map((r) => [
-      r.id,
-      r.row.int("regionID"),
-    ]),
+  const regionIds = new Set<number>();
+  const regionRows = parseRows(
+    "mapRegions",
+    "regionID",
+    regionRow,
+    (r) => r.regionID,
+    tables.regions,
   );
-
-  const systems = new Map<number, StarMapSystem>();
-  for (const { id, row } of keyed("mapSolarSystems", tables.solarSystems, "solarSystemID")) {
-    if (id >= FIRST_SPECIAL_SYSTEM_ID) continue;
-    if (systems.has(id)) row.fail("is given more than once");
-    const regionId = row.int("regionID");
-    if (!regionIds.has(regionId)) row.fail(`has region ${String(regionId)}, not in mapRegions`);
-    const constellationId = row.int("constellationID");
-    if (regionOfConstellation.get(constellationId) !== regionId) {
-      row.fail(`has constellation ${String(constellationId)}, not in region ${String(regionId)}`);
-    }
-    // The SDE gives J-space systems no position2D (checked in build 3772124).
-    const has2D = row.has("position2D");
-    if (!has2D && !isWormholeSystemId(id)) row.fail("has no position2D outside J-space");
-    systems.set(id, {
-      id,
-      name: row.text("name.en"),
-      securityStatus: row.finite("securityStatus"),
-      regionId,
-      constellationId,
-      position: {
-        x: row.finite("position.x"),
-        y: row.finite("position.y"),
-        z: row.finite("position.z"),
-      },
-      position2D: has2D ? { x: row.finite("position2D.x"), y: row.finite("position2D.y") } : null,
-    });
+  for (const { id, label } of regionRows) {
+    if (regionIds.has(id)) fail(label, "is given more than once");
+    regionIds.add(id);
+  }
+  const regionOfConstellation = new Map<number, number>();
+  const constellationRows = parseRows(
+    "mapConstellations",
+    "constellationID",
+    constellationRow,
+    (r) => r.constellationID,
+    tables.constellations,
+  );
+  for (const { id, label, row } of constellationRows) {
+    if (regionOfConstellation.has(id)) fail(label, "is given more than once");
+    regionOfConstellation.set(id, row.regionID);
   }
 
+  const systems = new Map<number, StarMapSystem>();
+  const systemRows = parseRows(
+    "mapSolarSystems",
+    "solarSystemID",
+    solarSystemRow,
+    (r) => r.solarSystemID,
+    tables.solarSystems,
+  );
+  for (const { id, label, row } of systemRows) {
+    if (id >= FIRST_SPECIAL_SYSTEM_ID) continue;
+    if (systems.has(id)) fail(label, "is given more than once");
+    const { regionID: regionId, constellationID: constellationId, position2D } = row;
+    if (!regionIds.has(regionId)) fail(label, `has region ${String(regionId)}, not in mapRegions`);
+    if (regionOfConstellation.get(constellationId) !== regionId) {
+      fail(
+        label,
+        `has constellation ${String(constellationId)}, not in region ${String(regionId)}`,
+      );
+    }
+    if (!position2D && !isWormholeSystemId(id)) fail(label, "has no position2D outside J-space");
+    systems.set(id, {
+      id,
+      name: row.name.en,
+      securityStatus: row.securityStatus,
+      regionId,
+      constellationId,
+      position: row.position,
+      position2D: position2D ?? null,
+    });
+  }
+  if (systems.size === 0) throw new SdeRowError("mapSolarSystems has no systems for the map");
+
+  const gateRows = parseRows(
+    "mapStargates",
+    "stargateID",
+    stargateRow,
+    (r) => r.stargateID,
+    tables.stargates,
+  );
+  const gateIds = new Set<number>();
+  const directions = new Set(
+    gateRows.map(
+      ({ row }) => `${String(row.solarSystemID)}>${String(row.destination.solarSystemID)}`,
+    ),
+  );
   // The SDE lists each gate from both sides; the pair is kept once.
   const stargates = new Map<string, readonly [number, number]>();
-  for (const { row } of keyed("mapStargates", tables.stargates, "stargateID")) {
-    const from = row.int("solarSystemID");
-    const to = row.int("destination.solarSystemID");
+  for (const { id, label, row } of gateRows) {
+    if (gateIds.has(id)) fail(label, "is given more than once");
+    gateIds.add(id);
+    const from = row.solarSystemID;
+    const to = row.destination.solarSystemID;
     for (const end of [from, to]) {
-      if (!systems.has(end)) row.fail(`joins system ${String(end)}, which is not on the map`);
+      if (!systems.has(end)) fail(label, `joins system ${String(end)}, which is not on the map`);
     }
-    if (from === to) row.fail(`leads from system ${String(from)} to itself`);
+    if (from === to) fail(label, `leads from system ${String(from)} to itself`);
+    if (!directions.has(`${String(to)}>${String(from)}`)) {
+      fail(label, `has no gate back from system ${String(to)} to ${String(from)}`);
+    }
     const pair = from < to ? ([from, to] as const) : ([to, from] as const);
     stargates.set(pair.join("-"), pair);
   }
+  if (stargates.size === 0) throw new SdeRowError("mapStargates has no stargates for the map");
 
-  const sde = new SdeRow("_sde", tables.sde);
+  const sde = sdeRow.safeParse(tables.sde);
+  if (!sde.success) fail("_sde", issues(sde.error));
   const file: StarMapFile = {
-    sde: { buildNumber: sde.int("buildNumber"), releaseDate: sde.text("releaseDate") },
+    sde: sde.data,
     systems: [...systems.values()].sort((a, b) => a.id - b.id),
     stargates: [...stargates.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]),
   };
@@ -85,68 +153,40 @@ export function convertSde(tables: SdeTables): StarMapFile {
   return file;
 }
 
-/** Reads each row's id; from then on the row's errors name the id instead of the line. */
-function keyed(table: string, rows: readonly unknown[], idKey: string) {
+/**
+ * Parses each row with its table's schema. Errors name the row by its id, or by its line when
+ * the id itself is bad.
+ */
+function parseRows<T>(
+  table: string,
+  idKey: string,
+  schema: z.ZodType<T>,
+  idOf: (row: T) => number,
+  rows: readonly unknown[],
+): { id: number; label: string; row: T }[] {
+  const idOnly = z.object({ [idKey]: sdeId });
   return rows.map((data, i) => {
-    const row = new SdeRow(`${table} line ${String(i + 1)}`, data);
-    const id = row.int(idKey);
-    return { id, row: new SdeRow(`${table} ${idKey} ${String(id)}`, data) };
+    const row = schema.safeParse(data);
+    if (row.success) {
+      const id = idOf(row.data);
+      return { id, label: `${table} ${idKey} ${String(id)}`, row: row.data };
+    }
+    const key = idOnly.safeParse(data);
+    const label = key.success
+      ? `${table} ${idKey} ${String(key.data[idKey])}`
+      : `${table} line ${String(i + 1)}`;
+    return fail(label, issues(row.error));
   });
 }
 
-/** Reads the fields of one SDE row. Every error starts with the row's label. */
-class SdeRow {
-  constructor(
-    private readonly label: string,
-    private readonly data: unknown,
-  ) {
-    if (typeof data !== "object" || data === null || Array.isArray(data)) {
-      this.fail("is not an object");
-    }
-  }
-
-  fail(problem: string): never {
-    throw new SdeRowError(`${this.label} ${problem}`);
-  }
-
-  has(path: string): boolean {
-    return this.value(path) !== undefined;
-  }
-
-  /** A positive safe integer: an id or a build number. */
-  int(path: string): number {
-    const value = this.value(path);
-    if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return value;
-    return this.fail(`has ${path} ${show(value)}, not a positive integer`);
-  }
-
-  finite(path: string): number {
-    const value = this.value(path);
-    if (typeof value === "number" && Number.isFinite(value)) return value;
-    return this.fail(`has ${path} ${show(value)}, not a finite number`);
-  }
-
-  text(path: string): string {
-    const value = this.value(path);
-    if (typeof value === "string" && value.trim() !== "") return value;
-    return this.fail(`has ${path} ${show(value)}, not a text`);
-  }
-
-  /** The value at a dotted path such as "destination.solarSystemID", or undefined. */
-  private value(path: string): unknown {
-    let value: unknown = this.data;
-    for (const key of path.split(".")) {
-      value =
-        typeof value === "object" && value !== null
-          ? (value as Record<string, unknown>)[key]
-          : undefined;
-    }
-    return value;
-  }
+function fail(label: string, problem: string): never {
+  throw new SdeRowError(`${label} ${problem}`);
 }
 
-/** A value for an error message. String() keeps Infinity, which JSON.stringify turns into null. */
-function show(value: unknown): string {
-  if (value === undefined) return "missing";
-  return typeof value === "number" ? String(value) : JSON.stringify(value);
+/** Zod's issues as "is invalid: path: message; ...". */
+function issues(error: z.ZodError): string {
+  const list = error.issues.map((issue) =>
+    issue.path.length === 0 ? issue.message : `${issue.path.join(".")}: ${issue.message}`,
+  );
+  return `is invalid: ${list.join("; ")}`;
 }

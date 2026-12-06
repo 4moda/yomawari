@@ -4,7 +4,7 @@
 
 ## Cartography（星図）
 
-- エンティティ: 星系 `SolarSystem`（ID、名前、星座、地域、セキュリティ、*Position*、*Position2D*）。SDE から読み、変えない。
+- エンティティ: 星系 `SolarSystem`（ID、名前、星座、地域、セキュリティ、*Position*、*Position2D*）。SDE から読み、変えない。ID が 32000000 以上の星系（Abyssal などの特別な空間）は読み込まない。
   - J-space の星系には、SDE に *Position2D* がない（`null` で持つ）。それ以外の星系にないときは、SDE の取り込みで誤りにする。
 - ゲート: エンティティにせず、種類 `stargate` の *Connection* として持つ（SDE の `mapStargates` から読み込む）。
 - **集約 JumpBridgeSet**: 利用者かグループが登録した Ansiblex の組の集まり。

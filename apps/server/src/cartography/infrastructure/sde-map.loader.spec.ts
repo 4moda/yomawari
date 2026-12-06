@@ -39,11 +39,9 @@ const stargates = jsonl(`
 
 const tables: SdeTables = { sde, solarSystems, stargates, regions, constellations };
 
-/** The tables with the first row of one table changed (or a row added at the end). */
-function withRow(table: "solarSystems" | "stargates", row: string, replace = true): SdeTables {
-  const rows = tables[table];
-  const changed = jsonl(row);
-  return { ...tables, [table]: replace ? [...changed, ...rows.slice(1)] : [...rows, ...changed] };
+/** The tables with the first row of one table replaced by a JSONL line. */
+function withRow(table: "solarSystems" | "stargates", row: string): SdeTables {
+  return { ...tables, [table]: [...jsonl(row), ...tables[table].slice(1)] };
 }
 
 describe("convertSde", () => {
@@ -68,19 +66,19 @@ describe("convertSde", () => {
     });
   });
 
-  it.each([
-    [
-      `{"solarSystemID":"30000144"}`,
-      /mapSolarSystems line 1 has solarSystemID "30000144", not a positive integer/,
-    ],
-    [
-      `{"solarSystemID":1.5}`,
-      /mapSolarSystems line 1 has solarSystemID 1.5, not a positive integer/,
-    ],
-    [`[30000144]`, /mapSolarSystems line 1 is not an object/],
-  ])("names the line when the row has no good id: %s", (row, message) => {
-    expect(() => convertSde(withRow("solarSystems", row))).toThrow(message);
-  });
+  /** Matches the error of a row that fails its schema at a field path. */
+  function invalidAt(label: string, path: string): RegExp {
+    return new RegExp(`^${label} is invalid: ${path}: `); // "." in a path matches itself too
+  }
+
+  it.each([`{"solarSystemID":"30000144"}`, `{"solarSystemID":1.5}`, `[30000144]`])(
+    "names the line when the row has no good id: %s",
+    (row) => {
+      expect(() => convertSde(withRow("solarSystems", row))).toThrow(
+        /^mapSolarSystems line 1 is invalid: /,
+      );
+    },
+  );
 
   /** Perimeter's row with one change, as JSONL text. */
   function perimeter(change: (row: Record<string, unknown>) => void): string {
@@ -90,33 +88,40 @@ describe("convertSde", () => {
   }
 
   it.each([
-    [perimeter((r) => (r.regionID = 0)), "has regionID 0, not a positive integer"],
-    [
-      perimeter((r) => (r.securityStatus = "NOT_FINITE")),
-      "has securityStatus Infinity, not a finite number",
-    ],
-    [
-      perimeter((r) => (r.position = { x: 1, y: null, z: 3 })),
-      "has position.y null, not a finite number",
-    ],
-    [perimeter((r) => (r.name = { ja: "ペリメター" })), "has name.en missing, not a text"],
+    [perimeter((r) => (r.regionID = 0)), "regionID"],
+    [perimeter((r) => (r.securityStatus = "NOT_FINITE")), "securityStatus"],
+    [perimeter((r) => (r.position = { x: 1, y: null, z: 3 })), "position.y"],
+    [perimeter((r) => (r.name = { ja: "ペリメター" })), "name.en"],
+    [perimeter((r) => (r.name = { en: "Perimeter " })), "name.en"],
+  ])("names the system and the field of a bad row: %s", (row, path) => {
+    expect(() => convertSde(withRow("solarSystems", row))).toThrow(
+      invalidAt("mapSolarSystems solarSystemID 30000144", path),
+    );
+  });
+
+  it.each([
     [perimeter((r) => (r.regionID = 10000043)), "has region 10000043, not in mapRegions"],
     [
       perimeter((r) => (r.constellationID = 21000324)),
       "has constellation 21000324, not in region 10000002",
     ],
     [perimeter((r) => delete r.position2D), "has no position2D outside J-space"],
-  ])("names the system of a bad row: %s", (row, problem) => {
+  ])("names the system that does not fit the other tables: %s", (row, problem) => {
     expect(() => convertSde(withRow("solarSystems", row))).toThrow(
       new SdeRowError(`mapSolarSystems solarSystemID 30000144 ${problem}`),
     );
   });
 
-  it("rejects a system given twice", () => {
-    const tablesWithTwin = withRow("solarSystems", JSON.stringify(solarSystems[1]), false);
+  it.each([
+    ["regions", "regionID 10000002"],
+    ["constellations", "constellationID 20000020"],
+    ["solarSystems", "solarSystemID 30000144"],
+    ["stargates", "stargateID 50001248"],
+  ] as const)("rejects a row of %s given twice", (table, row) => {
+    const rows = tables[table];
 
-    expect(() => convertSde(tablesWithTwin)).toThrow(
-      "solarSystemID 30000142 is given more than once",
+    expect(() => convertSde({ ...tables, [table]: [...rows, rows[0]] })).toThrow(
+      `${row} is given more than once`,
     );
   });
 
@@ -132,9 +137,28 @@ describe("convertSde", () => {
     );
   });
 
+  it("rejects a gate listed from one side only", () => {
+    expect(() => convertSde({ ...tables, stargates: stargates.slice(0, 1) })).toThrow(
+      new SdeRowError(
+        "mapStargates stargateID 50001248 has no gate back from system 30000144 to 30000142",
+      ),
+    );
+  });
+
+  it("rejects an empty map, as after a bad download", () => {
+    const empty = { sde, solarSystems: [], stargates: [], regions: [], constellations: [] };
+
+    expect(() => convertSde(empty)).toThrow(
+      new SdeRowError("mapSolarSystems has no systems for the map"),
+    );
+    expect(() => convertSde({ ...tables, stargates: [] })).toThrow(
+      new SdeRowError("mapStargates has no stargates for the map"),
+    );
+  });
+
   it("rejects a bad _sde row", () => {
     expect(() => convertSde({ ...tables, sde: { buildNumber: 3772124 } })).toThrow(
-      new SdeRowError(`_sde has releaseDate missing, not a text`),
+      invalidAt("_sde", "releaseDate"),
     );
   });
 
