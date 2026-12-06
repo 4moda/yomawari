@@ -42,6 +42,11 @@
 - Rust（agent）は、`watcher.rs` の隣に `watcher.spec.rs` を置き、`watcher.rs` の中で `#[cfg(test)] #[path = "watcher.spec.rs"] mod spec;` と読み込みます。
 - ゲームのチャットログを、そのままテストの材料に入れません。形だけをまねた例文を作ります。
 - E2E テストは `apps/web/e2e/` に `*.e2e.ts` の名前で置きます。Vitest では走らせず、隣の spec も要りません。
+  - Playwright（Chromium）で、API サーバーと画面の開発サーバーを立ち上げて走らせます。`yarn e2e` で走らせ、`yarn check` には入れません。
+  - 画面のスナップショット（`toHaveScreenshot`）の基準の画像は `apps/web/e2e/__screenshots__/` に置いてコミットします。フォントが OS で違うので、ファイル名に OS が付きます。今は Windows（`-win32`）の画像だけで、CI で比べる画像の作り方はステップ 3 で決めます。
+  - `__screenshots__` は1段だけなので、スクリーンショットの名前は全部のテストファイルを通して重ならないようにします。`e2e/` に置けるのは `*.e2e.ts` だけです（ヘルパーもサブフォルダも置きません）。
+  - 画面を変えたら `yarn e2e:update` で基準の画像を撮り直し、画像を見て確かめてからコミットします。時刻など毎回変わる所は `mask` で隠します。
+  - レビューでは、プルリクエストの差分にある PNG を開いて見ます。
 
 ## 決まりを確かめる道具
 

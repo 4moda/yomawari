@@ -9,6 +9,8 @@ const ENTRY_AND_CONFIG = [
   "^apps/web/src/main[.]tsx$",
   "^apps/web/vite[.]config[.]ts$",
   "^apps/web/vitest[.]setup[.]ts$",
+  "^apps/web/playwright[.]config[.]ts$",
+  "^apps/web/e2e/", // Playwright tests (*.e2e.ts): run by `yarn e2e`, no spec
 ];
 
 /** @type {import("dependency-cruiser").IConfiguration} */
@@ -51,7 +53,7 @@ module.exports = {
     doNotFollow: { path: "node_modules" },
     // Count type-only imports too (a spec that only imports a port's types still reaches it).
     tsPreCompilationDeps: true,
-    exclude: { path: ["/dist/", "/coverage/"] },
+    exclude: { path: ["/dist/", "/coverage/", "/playwright-report/", "/test-results/"] },
     // Resolve workspace packages through their "exports" field.
     enhancedResolveOptions: {
       exportsFields: ["exports"],
