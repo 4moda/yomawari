@@ -14,7 +14,7 @@
     "check": "yarn lint && yarn lint:styles && yarn format:check && yarn typecheck && yarn check:files && yarn test && yarn build",
     "build": "yarn workspaces foreach -A --exclude yomawari run build",
     "lint": "eslint .",
-    "lint:styles": "stylelint \"apps/web/src/**/*.scss\"",
+    "lint:styles": "stylelint \"**/*.{scss,css}\"",
     "typecheck": "yarn workspaces foreach -A --exclude yomawari run typecheck && tsc -p tsconfig.json",
     "test": "vitest run",
     "format": "prettier --write .",

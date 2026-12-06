@@ -46,6 +46,8 @@ ls:
     .mts: exists:0
     .cts: exists:0
     .json: exists:0 # only in locales/<lang>/ (exists applies to this folder only)
+    .css: exists:0 # styles live in presentation/ (CSS Modules, styles/)
+    .scss: exists:0
 
   # Layer folders: web has them under src/, server under src/<context>/ (one level only).
   # Only the roles of the layer (and their specs) are allowed; everything else fails.

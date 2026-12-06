@@ -4,6 +4,13 @@ import globals from "globals";
 import i18next from "eslint-plugin-i18next";
 import tseslint from "typescript-eslint";
 
+// A color value written in TSX: a hex value or a CSS color function such as rgb() or oklch().
+// Named colors (red, ...) are not matched; there are too many to list readably.
+const COLOR_VALUE =
+  "/^(#[0-9a-fA-F]{3,8}$|(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\\()/";
+const COLOR_MESSAGE =
+  "Do not write color values in TSX. Use var(--color-…) or a CSS class; the values live in styles/themes/.";
+
 export default defineConfig(
   {
     ignores: [
@@ -28,11 +35,25 @@ export default defineConfig(
     languageOptions: { globals: { ...globals.browser } },
   },
   {
-    // UI text comes from locales/ (docs/coding-rules.md): no hard-coded text between JSX tags.
+    // Web presentation (docs/coding-rules.md): UI text comes from locales/, so no hard-coded text
+    // between JSX tags; colors come from the theme, so no color values in color attributes or style.
     files: ["apps/web/src/presentation/**/*.tsx"],
     ignores: ["**/*.spec.tsx"],
     plugins: { i18next },
-    rules: { "i18next/no-literal-string": ["error", { mode: "jsx-text-only" }] },
+    rules: {
+      "i18next/no-literal-string": ["error", { mode: "jsx-text-only" }],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: `JSXAttribute[name.name=/^(fill|stroke|color|stopColor|floodColor|lightingColor)$/] Literal[value=${COLOR_VALUE}]`,
+          message: COLOR_MESSAGE,
+        },
+        {
+          selector: `JSXAttribute[name.name="style"] Literal[value=${COLOR_VALUE}]`,
+          message: COLOR_MESSAGE,
+        },
+      ],
+    },
   },
   {
     // Plain JavaScript config files are not part of any tsconfig.

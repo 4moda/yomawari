@@ -3,6 +3,8 @@
 /** @type {import("stylelint").Config} */
 export default {
   extends: ["stylelint-config-standard-scss"],
+  // Build and test output (node_modules is ignored by default).
+  ignoreFiles: ["**/dist/**", "**/coverage/**", "**/playwright-report/**", "**/test-results/**"],
   rules: {
     // Colors only through var(--color-…); the values live in styles/themes/ (docs/coding-rules.md).
     "color-no-hex": true,

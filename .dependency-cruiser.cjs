@@ -205,6 +205,13 @@ module.exports = {
       from: { path: "^apps/web/src/presentation/templates/" },
       to: { path: "^apps/web/src/presentation/pages/" },
     },
+    {
+      name: "web-hooks-providers-no-ui-levels",
+      comment: "hooks and providers sit below the Atomic levels: they import no atoms … pages.",
+      severity: "error",
+      from: { path: "^apps/web/src/presentation/(hooks|providers)/" },
+      to: { path: "^apps/web/src/presentation/(atoms|molecules|organisms|templates|pages)/" },
+    },
 
     // --- domain purity and packages/shared ---
     // Plain JavaScript only (see PLAIN_JS). Specs are exempt, so they may use test libraries.
