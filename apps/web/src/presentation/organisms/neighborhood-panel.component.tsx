@@ -3,15 +3,18 @@ import { useTranslation } from "react-i18next";
 import { SecurityBadge } from "../atoms/security-badge.component";
 import type { LoadState } from "../hooks/use-api-result.hook";
 import styles from "./neighborhood-panel.module.scss";
+import { StarMap } from "./star-map.component";
 
 interface NeighborhoodPanelProps {
   /** The neighbourhood of the picked system; idle before a system is picked. */
   result: LoadState<NeighborhoodResponse>;
   jumps: number;
+  /** Called with a system clicked on the map, to centre on it. */
+  onPick: (systemId: number) => void;
 }
 
 /** The map area: a hint, the loading and error states, or the centre system and its map. */
-export function NeighborhoodPanel({ result, jumps }: NeighborhoodPanelProps) {
+export function NeighborhoodPanel({ result, jumps, onPick }: NeighborhoodPanelProps) {
   const { t } = useTranslation();
 
   if (result.status === "idle") return <p className={styles.message}>{t("map.hint")}</p>;
@@ -43,7 +46,10 @@ export function NeighborhoodPanel({ result, jumps }: NeighborhoodPanelProps) {
       {centre.point === null ? (
         <p className={styles.message}>{t("map.wormhole")}</p>
       ) : (
-        <p className={styles.message}>{t("map.summary", { count: systems.length, jumps })}</p>
+        <>
+          <p className={styles.message}>{t("map.summary", { count: systems.length, jumps })}</p>
+          <StarMap neighborhood={result.value} onPick={onPick} />
+        </>
       )}
     </section>
   );

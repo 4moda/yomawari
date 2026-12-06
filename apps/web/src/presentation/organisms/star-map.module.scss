@@ -1,0 +1,70 @@
+// Sizes are in viewBox units (the server's 1000 x 1000 box), not pixels.
+// The map takes the space its flex parent leaves; the viewBox keeps the aspect ratio.
+.map {
+  display: block;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+
+.stargate,
+.jump-bridge {
+  stroke: var(--color-text-muted);
+  stroke-width: 2;
+}
+
+.jump-bridge {
+  stroke-dasharray: 8 6;
+}
+
+.system {
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: none;
+
+    // A wide light outline, plain to see on the dark map.
+    circle {
+      stroke: var(--color-text);
+      stroke-width: 5;
+    }
+  }
+}
+
+.ring {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 5;
+}
+
+// A dark halo (stroke painted under the fill) keeps a label readable over lines.
+.label {
+  fill: var(--color-text);
+  stroke: var(--color-bg);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font-size: 15px;
+  text-anchor: middle;
+}
+
+.centre .label {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.high {
+  fill: var(--color-sec-high);
+}
+
+.low {
+  fill: var(--color-sec-low);
+}
+
+.null {
+  fill: var(--color-sec-null);
+}
+
+.wormhole {
+  fill: var(--color-sec-wormhole);
+}

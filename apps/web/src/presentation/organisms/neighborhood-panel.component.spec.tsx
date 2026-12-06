@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { NeighborhoodResponse, NeighborhoodResponseSystem } from "@yomawari/shared/map";
 import type { LoadState } from "../hooks/use-api-result.hook";
 import { I18nProvider } from "../providers/i18n.provider";
@@ -21,7 +21,9 @@ function neighborhood(...systems: NeighborhoodResponseSystem[]): LoadState<Neigh
 }
 
 function show(result: LoadState<NeighborhoodResponse>) {
-  render(<NeighborhoodPanel result={result} jumps={3} />, { wrapper: I18nProvider });
+  render(<NeighborhoodPanel result={result} jumps={3} onPick={vi.fn()} />, {
+    wrapper: I18nProvider,
+  });
 }
 
 describe("NeighborhoodPanel", () => {
@@ -52,11 +54,13 @@ describe("NeighborhoodPanel", () => {
 
     expect(screen.getByRole("heading", { level: 2, name: "Jita 0.9" })).toBeDefined();
     expect(screen.getByText("2 systems in a 3-jump range")).toBeDefined();
+    expect(screen.getByRole("group", { name: "Star map" })).toBeDefined();
   });
 
   it("has no map for wormhole space", () => {
     show(neighborhood(system(31000005, "Thera", null)));
 
     expect(screen.getByText("No map for wormhole space.")).toBeDefined();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });

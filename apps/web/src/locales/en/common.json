@@ -13,6 +13,7 @@
     "label": "Jumps"
   },
   "map": {
+    "label": "Star map",
     "hint": "Search for a system to see the map around it.",
     "loading": "Loading the map…",
     "notFound": "That system is not on the map.",
