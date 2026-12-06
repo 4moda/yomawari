@@ -23,7 +23,7 @@
     "e2e:update": "yarn workspace @yomawari/web playwright test --update-snapshots"
   },
   "resolutions": {
-    "tar": "^8.0.2"
+    "node-gyp/tar": "^8.0.2"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
