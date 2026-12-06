@@ -46,6 +46,8 @@ ls:
     .mts: exists:0
     .cts: exists:0
     .json: exists:0 # only in locales/<lang>/ (exists applies to this folder only)
+    .css: exists:0 # styles live in presentation/ (CSS Modules, styles/)
+    .scss: exists:0
 
   # Layer folders: web has them under src/, server under src/<context>/ (one level only).
   # Only the roles of the layer (and their specs) are allowed; everything else fails.
@@ -106,18 +108,72 @@ ls:
     .controller.ts: kebab-case
     .controller.spec.ts: kebab-case
 
-  # Web only: React pages, components and hooks.
-  "apps/web/src/presentation/**":
+  # Web only: presentation is split by Atomic Design. No files directly in presentation/, and
+  # only the folders below. Each folder allows its own role, its specs and CSS Modules.
+  "apps/web/src/presentation":
+    .dir: regex:(presentation|atoms|molecules|organisms|templates|pages|hooks|providers|styles)
+    .*: exists:0
+    .*.*: exists:0
+    .*.*.*: exists:0
+
+  "apps/web/src/presentation/{atoms,molecules,organisms}/**":
     .dir: kebab-case
     .*: exists:0
     .*.*: exists:0
     .*.*.*: exists:0
     .component.tsx: kebab-case
     .component.spec.tsx: kebab-case
-    .hook.ts: kebab-case
-    .hook.spec.ts: kebab-case
+    .module.scss: kebab-case
+
+  "apps/web/src/presentation/templates/**":
+    .dir: kebab-case
+    .*: exists:0
+    .*.*: exists:0
+    .*.*.*: exists:0
+    .template.tsx: kebab-case
+    .template.spec.tsx: kebab-case
+    .module.scss: kebab-case
+
+  "apps/web/src/presentation/pages/**":
+    .dir: kebab-case
+    .*: exists:0
+    .*.*: exists:0
+    .*.*.*: exists:0
     .page.tsx: kebab-case
     .page.spec.tsx: kebab-case
+    .module.scss: kebab-case
+
+  "apps/web/src/presentation/hooks/**":
+    .dir: kebab-case
+    .*: exists:0
+    .*.*: exists:0
+    .*.*.*: exists:0
+    .hook.ts: kebab-case
+    .hook.spec.ts: kebab-case
+
+  "apps/web/src/presentation/providers/**":
+    .dir: kebab-case
+    .*: exists:0
+    .*.*: exists:0
+    .*.*.*: exists:0
+    .provider.tsx: kebab-case
+    .provider.spec.tsx: kebab-case
+    .module.scss: kebab-case
+
+  # Global styles: only global.scss here, and only theme partials (_dark.scss) in themes/.
+  "apps/web/src/presentation/styles":
+    .dir: regex:(styles|themes)
+    .*: exists:0
+    .*.*: exists:0
+    .*.*.*: exists:0
+    .scss: regex:global
+
+  "apps/web/src/presentation/styles/themes/**":
+    .dir: regex:themes
+    .*: exists:0
+    .*.*: exists:0
+    .*.*.*: exists:0
+    .scss: regex:_[a-z0-9]+(-[a-z0-9]+)*
 
   # Web UI texts: locales/<lang>/<namespace>.json, plus the one type declaration for i18next.
   "apps/web/src/locales":

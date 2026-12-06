@@ -1,0 +1,14 @@
+.shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.header {
+  padding: 12px 24px;
+  background-color: var(--color-surface);
+}
+
+.main {
+  padding: 24px;
+}
