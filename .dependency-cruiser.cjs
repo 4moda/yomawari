@@ -13,8 +13,12 @@ const ENTRY_AND_CONFIG = [
   "^apps/web/e2e/", // Playwright tests (*.e2e.ts): run by `yarn e2e`, no spec
 ];
 
-/** Server and web domain, and the server shared-kernel: plain JavaScript only. */
-const DOMAIN_LIKE = "^apps/(server/src/([^/]+/domain|shared-kernel)|web/src/domain)/";
+/**
+ * Plain JavaScript only (no npm packages, no Node built-ins): server and web domain, the server
+ * shared-kernel, and packages/shared (API types and constants only).
+ */
+const PLAIN_JS =
+  "^(apps/(server/src/([^/]+/domain|shared-kernel)|web/src/domain)|packages/shared/src)/";
 
 /** @type {import("dependency-cruiser").IConfiguration} */
 module.exports = {
@@ -161,20 +165,20 @@ module.exports = {
     },
 
     // --- domain purity and packages/shared ---
-    // domain (server and web) and server shared-kernel use plain JavaScript only.
-    // Their specs are exempt, so they may use test libraries.
+    // Plain JavaScript only (see PLAIN_JS). Specs are exempt, so they may use test libraries.
     {
-      name: "domain-no-packages",
-      comment: "domain and shared-kernel import no npm packages.",
+      name: "plain-js-no-packages",
+      comment: "domain, shared-kernel and packages/shared import no npm packages.",
       severity: "error",
-      from: { path: DOMAIN_LIKE, pathNot: "[.]spec[.]tsx?$" },
+      from: { path: PLAIN_JS, pathNot: "[.]spec[.]tsx?$" },
       to: { path: "(^|/)node_modules/" },
     },
     {
-      name: "domain-no-node-builtins",
-      comment: "domain and shared-kernel import no Node built-ins (fs, node:fs, ...).",
+      name: "plain-js-no-node-builtins",
+      comment:
+        "domain, shared-kernel and packages/shared import no Node built-ins (fs, node:fs, ...).",
       severity: "error",
-      from: { path: DOMAIN_LIKE, pathNot: "[.]spec[.]tsx?$" },
+      from: { path: PLAIN_JS, pathNot: "[.]spec[.]tsx?$" },
       to: { dependencyTypes: ["core"] }, // "core" covers names with and without "node:"
     },
     {
@@ -183,6 +187,14 @@ module.exports = {
       severity: "error",
       from: { path: "^apps/(server/src/[^/]+|web/src)/domain/" },
       to: { path: "^packages/shared/" },
+    },
+    {
+      name: "src-stays-in-its-app",
+      comment:
+        "Code in apps/<app>/src imports nothing else from apps/ (not the other app, not configs).",
+      severity: "error",
+      from: { path: "^apps/([^/]+)/src/" },
+      to: { path: "^apps/", pathNot: "^apps/$1/src/" },
     },
     {
       name: "shared-no-apps",

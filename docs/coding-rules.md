@@ -57,10 +57,11 @@
 |---|---|
 | ファイル名とフォルダ名がケバブケース、レイヤーのフォルダでは決まった役割だけ、`src` に JavaScript を置かない | ls-lint（`.ls-lint.yml`） |
 | ソースは spec から届く、spec は隣のソースを読み込む、どこからも使われないファイルを置かない | dependency-cruiser（`.dependency-cruiser.cjs`） |
-| レイヤーの依存の向き、Hono を読み込めるのは `http.handler.ts` だけ（`composition-root.ts` は型だけ）、コンテキストをまたいで `domain`・`application`・`infrastructure` を読み込まない、`domain` と `shared-kernel` は npm のパッケージと Node の組み込みモジュールを読み込まない、`domain` は `packages/shared` を読み込まない、`packages/shared` は `apps` を読み込まない | dependency-cruiser（`.dependency-cruiser.cjs`） |
+| レイヤーの依存の向き、Hono を読み込めるのは `http.handler.ts` だけ（`composition-root.ts` は型だけ）、コンテキストをまたいで `domain`・`application`・`infrastructure` を読み込まない、`domain` と `shared-kernel` は npm のパッケージと Node の組み込みモジュールを読み込まない、`domain` は `packages/shared` を読み込まない、`packages/shared` は `apps` も npm のパッケージも Node の組み込みモジュールも読み込まない、`apps/<app>/src` は `apps` の中の自分の `src` の外を読み込まない | dependency-cruiser（`.dependency-cruiser.cjs`） |
 | 型、書き方 | TypeScript、ESLint、Prettier |
 
 道具で確かめられないこと（`x.ts` の隣に `x.spec.ts` があること、`src` の下のレイヤーでないフォルダの JavaScript など）は、レビューで見ます。
+`src` の直下に置けるのは、server では `main.ts` と `composition-root.ts`（と spec）、web では `main.tsx` だけです。これもレビューで見ます（ls-lint のキーは下のフォルダにも効き、レイヤーのキーと重なるため）。
 
 ## 画面の部品とスタイル（web）
 

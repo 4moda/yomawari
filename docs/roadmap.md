@@ -21,7 +21,7 @@
 | 7 | Cartography のドメイン | 星系、ゲート、Ansiblex、`JumpGraph`、`RoutePlanner`、`NeighborhoodFinder`、`MapProjection` | 予定 |
 | 8 | SDE の取り込み | 公式 SDE から地図用の JSON を作るローダー（`buildNumber` 付き） | 予定 |
 | 9 | 地図の API | 周辺の星系とつながりを返す REST API | 予定 |
-| 10 | 地図の画面 | 周辺の地図を SVG で描く。E2E とスナップショット | 予定 |
+| 10 | 地図の画面 | 周辺の地図を SVG で描く。E2E とスナップショット。最初の API クライアントは `main.tsx` で React の context の provider を通して渡す（`main.tsx` をレイヤーの規則の例外にしない） | 予定 |
 | 11 | EVE SSO のログイン | Web からの認可、セッション | 予定 |
 | 12 | Diplomacy | スタンディングと主権を ESI から取り、地図に色を付ける | 予定 |
 | 13 | Activity | 1時間ごとの統計と直近のキルを地図に重ねる | 予定 |
