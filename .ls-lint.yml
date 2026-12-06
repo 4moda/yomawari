@@ -1,0 +1,91 @@
+# File and folder names (docs/coding-rules.md). Run by `yarn check:files`.
+# - A key covers its folder and every subfolder. Keys must not overlap: when two glob keys
+#   match the same folder, ls-lint picks one of them at random.
+# - ".role.ts" is a sub-extension. ".*" is any other extension; "exists:0" forbids it.
+#   "exists" applies only to folders the key matches itself, hence the "/**" keys.
+
+ls:
+  "{apps,packages}/*":
+    .dir: kebab-case
+    .ts: kebab-case
+    .tsx: kebab-case
+    .*.ts: kebab-case # x.spec.ts, x.d.ts, vite.config.ts, x.e2e.ts (apps/web/e2e)
+    .*.tsx: kebab-case
+    .*.*.ts: kebab-case # x.role.spec.ts
+    .*.*.tsx: kebab-case
+
+  # Source roots: TypeScript only.
+  "{apps,packages}/*/src":
+    .dir: kebab-case
+    .ts: kebab-case
+    .tsx: kebab-case
+    .*.ts: kebab-case
+    .*.tsx: kebab-case
+    .*.*.ts: kebab-case
+    .*.*.tsx: kebab-case
+    .js: exists:0
+    .jsx: exists:0
+    .mjs: exists:0
+    .cjs: exists:0
+    .mts: exists:0
+    .cts: exists:0
+
+  # Layer folders: web has them under src/, server under src/<context>/.
+  # Only the roles of the layer (and their specs) are allowed; everything else fails.
+  "{apps/web/src,apps/server/src/*}/domain/**":
+    .dir: kebab-case
+    .*: exists:0
+    .*.*: exists:0
+    .*.*.*: exists:0
+    .entity.ts: kebab-case
+    .entity.spec.ts: kebab-case
+    .value.ts: kebab-case
+    .value.spec.ts: kebab-case
+    .service.ts: kebab-case
+    .service.spec.ts: kebab-case
+    .event.ts: kebab-case
+    .event.spec.ts: kebab-case
+    .policy.ts: kebab-case
+    .policy.spec.ts: kebab-case
+
+  "{apps/web/src,apps/server/src/*}/application/**":
+    .dir: kebab-case
+    .*: exists:0
+    .*.*: exists:0
+    .*.*.*: exists:0
+    .usecase.ts: kebab-case
+    .usecase.spec.ts: kebab-case
+    .port.ts: kebab-case
+    .port.spec.ts: kebab-case
+
+  "{apps/web/src,apps/server/src/*}/infrastructure/**":
+    .dir: kebab-case
+    .*: exists:0
+    .*.*: exists:0
+    .*.*.*: exists:0
+    .repository.ts: kebab-case
+    .repository.spec.ts: kebab-case
+    .client.ts: kebab-case
+    .client.spec.ts: kebab-case
+    .loader.ts: kebab-case
+    .loader.spec.ts: kebab-case
+
+  "{apps/web/src,apps/server/src/*}/presentation/**":
+    .dir: kebab-case
+    .*: exists:0
+    .*.*: exists:0
+    .*.*.*: exists:0
+    .controller.ts: kebab-case
+    .controller.spec.ts: kebab-case
+    .component.tsx: kebab-case
+    .component.spec.tsx: kebab-case
+    .hook.ts: kebab-case
+    .hook.spec.ts: kebab-case
+    .page.tsx: kebab-case
+    .page.spec.tsx: kebab-case
+
+ignore:
+  - node_modules
+  - "{apps,packages}/*/node_modules"
+  - "{apps,packages}/*/dist"
+  - "{apps,packages}/*/coverage"
