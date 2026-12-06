@@ -27,13 +27,15 @@ const systems = [
   system(isolated, "Tanoo"),
 ];
 
-// Jita - Perimeter - Urlen by stargate (the first gate listed from both sides),
-// plus an Ansiblex Jita - Urlen and a stargate Jita - Perimeter that also has an Ansiblex.
+// The test map (Tanoo has no connections):
+// - stargates: Jita - Perimeter (listed from both sides, as in the SDE) and Perimeter - Urlen
+// - Ansiblex: Jita - Urlen (listed from both sides) and Jita - Perimeter (beside the stargate)
 const graph = JumpGraph.build(systems, [
   createConnection(jita, perimeter, "stargate"),
   createConnection(perimeter, jita, "stargate"),
   createConnection(perimeter, urlen, "stargate"),
   createConnection(urlen, jita, "jumpBridge"),
+  createConnection(jita, urlen, "jumpBridge"),
   createConnection(jita, perimeter, "jumpBridge"),
 ]);
 
@@ -68,26 +70,33 @@ describe("JumpGraph", () => {
     expect(() => graph.system(unknown)).toThrow(UnknownSystemError);
   });
 
-  it("rejects a connection to an unknown system", () => {
-    const unknown = toSystemId(31000005);
-    const build = () => JumpGraph.build(systems, [createConnection(jita, unknown, "jumpBridge")]);
+  it.each([
+    ["to", createConnection(jita, toSystemId(31000005), "jumpBridge")],
+    ["from", createConnection(toSystemId(31000005), jita, "stargate")],
+  ])("rejects a connection %s an unknown system", (_, connection) => {
+    const build = () => JumpGraph.build(systems, [connection]);
 
     expect(build).toThrow(UnknownSystemError);
     expect(build).toThrow(/31000005/);
   });
 
-  it("rejects a system given twice", () => {
-    expect(() => JumpGraph.build([...systems, system(jita, "Jita")], [])).toThrow(
-      DuplicateSystemError,
-    );
+  it("rejects a system given twice, naming it", () => {
+    const build = () => JumpGraph.build([...systems, system(jita, "Jita")], []);
+
+    expect(build).toThrow(DuplicateSystemError);
+    expect(build).toThrow(expect.objectContaining({ systemId: jita }));
   });
 
-  it("is frozen and does not change when the input arrays change", () => {
-    const input = [...systems];
-    const built = JumpGraph.build(input, []);
+  it("does not change when its inputs or results are changed", () => {
+    const plain: SolarSystem = { ...system(jita, "Jita"), position2D: { x: 0, y: 0 } };
+    const input = [plain, system(perimeter, "Perimeter")];
+    const built = JumpGraph.build(input, [createConnection(jita, perimeter, "stargate")]);
     input.pop();
+    (built.neighbors(jita) as SystemId[]).push(urlen);
 
     expect(Object.isFrozen(built)).toBe(true);
-    expect(built.has(isolated)).toBe(true);
+    expect(Object.isFrozen(built.system(jita).position2D)).toBe(true);
+    expect(built.has(perimeter)).toBe(true);
+    expect(built.neighbors(jita)).toEqual([perimeter]);
   });
 });

@@ -1,6 +1,6 @@
 import type { SystemId } from "../../shared-kernel/system-id.value";
 import type { Connection } from "./connection.value";
-import type { SolarSystem } from "./solar-system.entity";
+import { createSolarSystem, type SolarSystem } from "./solar-system.entity";
 
 export class UnknownSystemError extends Error {
   override readonly name = "UnknownSystemError";
@@ -29,7 +29,8 @@ type Adjacency = Map<SystemId, Set<SystemId>>;
  * The map as a graph: systems joined by stargates and Ansiblex jump bridges. Immutable once built.
  * Every connection is two-way. A connection given twice (A-B and B-A, as the SDE lists each gate
  * from both sides) is kept once. A stargate and a bridge between the same pair are both kept, so
- * leaving out bridges still leaves the gate. A system without connections is allowed.
+ * leaving out bridges still leaves the gate. A system without connections is allowed. The graph
+ * keeps frozen copies of the systems.
  */
 export class JumpGraph {
   private constructor(
@@ -45,7 +46,7 @@ export class JumpGraph {
     const byId = new Map<SystemId, SolarSystem>();
     for (const system of systems) {
       if (byId.has(system.id)) throw new DuplicateSystemError(system.id);
-      byId.set(system.id, system);
+      byId.set(system.id, createSolarSystem(system)); // a frozen copy, so the caller cannot change it
     }
 
     const stargates: Adjacency = new Map();
