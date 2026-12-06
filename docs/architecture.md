@@ -57,7 +57,7 @@ docs/               設計、ドメイン、ADR、決まり
 ```
 apps/server/src/
   handler/           入口（1つだけ）
-    api.routes.ts    ルーティングの表（メソッド、パス、どの controller を呼ぶか）。Hono を知らない
+    api.routes.ts    ルーティングの表（メソッド、パス、どの controller を呼ぶか）。Hono を知らない。controller と、packages/shared の API の定数（パスなど）だけを使う
     http.handler.ts  表から Hono のアプリを作り、結果を JSON で返す
   <コンテキスト名>/
     presentation/    controller（HTTP を知らない）

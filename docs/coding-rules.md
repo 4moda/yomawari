@@ -8,12 +8,13 @@
 
 | レイヤー | 置くもの | 依存してよい先 |
 |---|---|---|
-| `domain` | エンティティ、値オブジェクト、ドメインサービス、ドメインイベント、方針（policy） | なし（標準ライブラリだけ） |
+| `domain` | エンティティ、値オブジェクト、ドメインサービス、ドメインイベント、方針（policy） | なし。JavaScript の標準の機能だけ（npm パッケージも Node の組み込みモジュールも使わない） |
 | `application` | ユースケース、ポート（外の世界へのインターフェース） | `domain` |
 | `infrastructure` | ポートの実装（ESI・zKillboard・SSO のクライアント、DB、SDE の読み込み） | `application`、`domain` |
 | `presentation` | server: controller（入力を確かめ、ユースケースを呼び、出力を整える。HTTP を知らない）。web: ページ、テンプレート、コンポーネント、hook、スタイル | `application`、`domain` |
 | `handler`（server だけ。`src/handler/` の1か所） | ルーティングの表（`api.routes.ts`、Hono を知らない）と、表から HTTP の入口を作る handler（`http.handler.ts`）。Hono を読み込んでよいのは `http.handler.ts` だけ | `presentation` |
 
+- server の `shared-kernel` は、どのレイヤーからも使えます。`shared-kernel` からはコンテキストを読み込まず、`domain` と同じく JavaScript の標準の機能だけを使います。
 - 外部の API の JSON の形は `infrastructure` の中で翻訳して止めます（腐敗防止層）。`domain` に ESI の型を持ち込みません。
 - 新しい機能は、まず `docs/domain/` の用語とモデルに足してから、コードを書きます。
 
@@ -56,9 +57,11 @@
 |---|---|
 | ファイル名とフォルダ名がケバブケース、レイヤーのフォルダでは決まった役割だけ、`src` に JavaScript を置かない | ls-lint（`.ls-lint.yml`） |
 | ソースは spec から届く、spec は隣のソースを読み込む、どこからも使われないファイルを置かない | dependency-cruiser（`.dependency-cruiser.cjs`） |
+| レイヤーの依存の向き、Hono を読み込めるのは `http.handler.ts` だけ（`composition-root.ts` は型だけ）、コンテキストをまたいで `domain`・`application`・`infrastructure` を読み込まない、`domain` と `shared-kernel` は npm のパッケージと Node の組み込みモジュールを読み込まない、`domain` は `packages/shared` を読み込まない、`packages/shared` は `apps` も npm のパッケージも Node の組み込みモジュールも読み込まない、`apps/<app>/src` は `apps` の中の自分の `src` の外を読み込まない | dependency-cruiser（`.dependency-cruiser.cjs`） |
 | 型、書き方 | TypeScript、ESLint、Prettier |
 
 道具で確かめられないこと（`x.ts` の隣に `x.spec.ts` があること、`src` の下のレイヤーでないフォルダの JavaScript など）は、レビューで見ます。
+`src` の直下に置けるのは、server では `main.ts` と `composition-root.ts`（と spec）、web では `main.tsx` だけです。これもレビューで見ます（ls-lint のキーは下のフォルダにも効き、レイヤーのキーと重なるため）。
 
 ## 画面の部品とスタイル（web）
 
