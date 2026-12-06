@@ -55,10 +55,11 @@
 
 | 決まり | 道具 |
 |---|---|
-| ファイル名とフォルダ名がケバブケース、レイヤーのフォルダでは決まった役割だけ、`src` に JavaScript を置かない、`locales/<小文字の言語コード>/<ケバブケース>.json` | ls-lint（`.ls-lint.yml`） |
+| ファイル名とフォルダ名がケバブケース、レイヤーのフォルダでは決まった役割だけ、`src` に JavaScript を置かない、`locales/<小文字の言語コード>/<ケバブケース>.json`（言語のフォルダの下にフォルダを作らない、`src` の直下に JSON を置かない） | ls-lint（`.ls-lint.yml`） |
 | ソースは spec から届く、spec は隣のソースを読み込む、どこからも使われないファイルを置かない | dependency-cruiser（`.dependency-cruiser.cjs`） |
 | レイヤーの依存の向き、Hono を読み込めるのは `http.handler.ts` だけ（`composition-root.ts` は型だけ）、コンテキストをまたいで `domain`・`application`・`infrastructure` を読み込まない、`domain` と `shared-kernel` は npm のパッケージと Node の組み込みモジュールを読み込まない、`domain` は `packages/shared` を読み込まない、`packages/shared` は `apps` も npm のパッケージも Node の組み込みモジュールも読み込まない、`apps/<app>/src` は `apps` の中の自分の `src` の外を読み込まない、web の `locales/` を読み込めるのは presentation だけ | dependency-cruiser（`.dependency-cruiser.cjs`） |
 | 型、書き方 | TypeScript、ESLint、Prettier |
+| web の presentation の JSX のタグの間に文字列を直書きしない（spec は除く） | ESLint（eslint-plugin-i18next の `no-literal-string`、`jsx-text-only`） |
 
 道具で確かめられないこと（`x.ts` の隣に `x.spec.ts` があること、`src` の下のレイヤーでないフォルダの JavaScript など）は、レビューで見ます。
 `src` の直下に置けるのは、server では `main.ts` と `composition-root.ts`（と spec）、web では `main.tsx` だけです。これもレビューで見ます（ls-lint のキーは下のフォルダにも効き、レイヤーのキーと重なるため）。
