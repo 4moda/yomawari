@@ -56,6 +56,7 @@
 |---|---|
 | ファイル名とフォルダ名がケバブケース、レイヤーのフォルダでは決まった役割だけ、`src` に JavaScript を置かない | ls-lint（`.ls-lint.yml`） |
 | ソースは spec から届く、spec は隣のソースを読み込む、どこからも使われないファイルを置かない | dependency-cruiser（`.dependency-cruiser.cjs`） |
+| レイヤーの依存の向き、Hono を読み込めるのは `http.handler.ts` だけ（`composition-root.ts` は型だけ）、コンテキストをまたいで `domain`・`application`・`infrastructure` を読み込まない、`domain` は npm のパッケージと `packages/shared` を読み込まない、`packages/shared` は `apps` を読み込まない | dependency-cruiser（`.dependency-cruiser.cjs`） |
 | 型、書き方 | TypeScript、ESLint、Prettier |
 
 道具で確かめられないこと（`x.ts` の隣に `x.spec.ts` があること、`src` の下のレイヤーでないフォルダの JavaScript など）は、レビューで見ます。

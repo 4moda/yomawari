@@ -14,7 +14,7 @@
 | 1 | モノレポの土台 | Yarn のワークスペース（mise でバージョンを固定）、TypeScript、ESLint、Prettier、Vitest、`apps/server`・`apps/web`・`packages/shared` の骨組み、ファイル名とテストの決まりを確かめる仕組み（ls-lint、dependency-cruiser） | 完了 |
 | 2 | E2E とスナップショット | Playwright、サーバーと画面を立ち上げて撮る仕組み、スナップショットの保存場所、レビュー用のコマンド | 完了 |
 | 3 | CI | GitHub Actions。Windows のランナー（`windows-2025` に固定。上げるときは基準の画像も撮り直す）の1つのジョブで、mise-action で道具をそろえ、`yarn check` と `yarn e2e` を走らせる。E2E のスクリーンショットは Windows（`-win32`）の基準の画像とだけ比べ、Linux の画像は作らない。E2E が失敗したら `test-results/` を成果物（artifact）として上げる。Dependabot で actions と npm を毎週更新する | 完了 |
-| 4 | レイヤーの境界の lint | オニオンの依存の向きを lint で強制する（dependency-cruiser の規則、eslint-plugin-boundaries など）。`domain` が読み込めるのは、自分自身と `shared-kernel` だけ | 予定 |
+| 4 | レイヤーの境界の lint | オニオンの依存の向きを dependency-cruiser の規則で強制する（server と web のレイヤー、Hono は `http.handler.ts` だけ、コンテキストをまたがない、`domain` は自分自身と `shared-kernel` だけで npm と `packages/shared` を使わない、`packages/shared` は `apps` を読み込まない） | 完了 |
 | 5 | 多言語化の土台 | UI の文字列を `locales/en` から読む仕組みと、キーの抜けを確かめるテスト | 予定 |
 | 6 | UI の土台 | Atomic Design のフォルダ（atoms、molecules、organisms、templates、pages）、`sass-embedded` で SCSS と CSS Modules、色のテーマを CSS のカスタムプロパティにして `styles/themes/` に切り出す、Stylelint でテーマのファイル以外の色の直書きを禁じる、フォントの指定をはっきり書く、スクリーンショットの撮り直し | 予定 |
 | 7 | Cartography のドメイン | 星系、ゲート、Ansiblex、`JumpGraph`、`RoutePlanner`、`NeighborhoodFinder`、`MapProjection` | 予定 |
