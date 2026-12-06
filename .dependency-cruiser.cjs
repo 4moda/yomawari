@@ -11,6 +11,7 @@ const ENTRY_AND_CONFIG = [
   "^apps/web/vitest[.]setup[.]ts$",
   "^apps/web/playwright[.]config[.]ts$",
   "^apps/web/e2e/", // Playwright tests (*.e2e.ts): run by `yarn e2e`, no spec
+  "^apps/web/src/presentation/styles/global[.]scss$", // imported once by main.tsx
 ];
 
 /**
@@ -173,6 +174,36 @@ module.exports = {
       severity: "error",
       from: { path: "^apps/web/src/locales/" },
       to: { path: "^apps/web/src/", pathNot: "^apps/web/src/locales/" },
+    },
+
+    // --- web Atomic Design: a level imports only lower levels (pages may import anything) ---
+    {
+      name: "web-atoms-standalone",
+      comment: "atoms import no other Atomic level.",
+      severity: "error",
+      from: { path: "^apps/web/src/presentation/atoms/" },
+      to: { path: "^apps/web/src/presentation/(molecules|organisms|templates|pages)/" },
+    },
+    {
+      name: "web-molecules-only-atoms",
+      comment: "molecules import only atoms (and other molecules).",
+      severity: "error",
+      from: { path: "^apps/web/src/presentation/molecules/" },
+      to: { path: "^apps/web/src/presentation/(organisms|templates|pages)/" },
+    },
+    {
+      name: "web-organisms-only-below",
+      comment: "organisms import only molecules and atoms (and other organisms).",
+      severity: "error",
+      from: { path: "^apps/web/src/presentation/organisms/" },
+      to: { path: "^apps/web/src/presentation/(templates|pages)/" },
+    },
+    {
+      name: "web-templates-no-pages",
+      comment: "templates import only organisms and below (and other templates), never pages.",
+      severity: "error",
+      from: { path: "^apps/web/src/presentation/templates/" },
+      to: { path: "^apps/web/src/presentation/pages/" },
     },
 
     // --- domain purity and packages/shared ---

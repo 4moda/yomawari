@@ -1,0 +1,28 @@
+// Stylelint for the web SCSS. Run by `yarn lint:styles` (part of `yarn check`).
+
+/** @type {import("stylelint").Config} */
+export default {
+  extends: ["stylelint-config-standard-scss"],
+  rules: {
+    // Colors only through var(--color-…); the values live in styles/themes/ (docs/coding-rules.md).
+    "color-no-hex": true,
+    "color-named": "never",
+    "function-disallowed-list": [
+      "/^rgba?$/",
+      "/^hsla?$/",
+      "hwb",
+      "lab",
+      "lch",
+      "oklab",
+      "oklch",
+      "color",
+      "color-mix",
+    ],
+  },
+  overrides: [
+    {
+      files: ["apps/web/src/presentation/styles/themes/**/*.scss"],
+      rules: { "color-no-hex": null, "color-named": null, "function-disallowed-list": null },
+    },
+  ],
+};

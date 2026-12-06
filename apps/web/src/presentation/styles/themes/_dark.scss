@@ -1,0 +1,12 @@
+// Dark theme: calm, low-glare colors for playing at night.
+// The only place with color values; components use var(--color-…).
+@mixin colors {
+  --color-bg: #0f1419;
+  --color-surface: #18202a;
+  --color-text: #d5dde5;
+  --color-text-muted: #8b98a5;
+  --color-accent: #5fa8d3;
+  --color-danger: #e06c6c;
+  --color-warning: #e0b05c;
+  --color-ok: #6cbf8a;
+}

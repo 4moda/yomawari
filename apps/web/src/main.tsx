@@ -1,7 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { AppPage } from "./presentation/app.page";
-import { I18nProvider } from "./presentation/i18n-provider.component";
+import { AppPage } from "./presentation/pages/app.page";
+import { I18nProvider } from "./presentation/providers/i18n.provider";
+import "./presentation/styles/global.scss";
 
 const root = document.getElementById("root");
 if (root === null) {

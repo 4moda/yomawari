@@ -1,7 +1,7 @@
 import { createInstance } from "i18next";
 import type { ReactNode } from "react";
 import { I18nextProvider } from "react-i18next";
-import common from "../locales/en/common.json";
+import common from "../../locales/en/common.json";
 
 // One i18next instance with the bundled English texts. The resources are inline,
 // so init finishes synchronously and the first render already has the texts.
