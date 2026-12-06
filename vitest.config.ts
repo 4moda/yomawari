@@ -1,8 +1,15 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
-// Root project: only the repository scripts. Each workspace package runs its own tests.
+// One `vitest run` at the root runs every workspace.
+// E2E tests (apps/web/e2e, *.e2e.ts) are reserved for Playwright and never run here.
+const exclude = [...configDefaults.exclude, "**/e2e/**", "**/*.e2e.ts"];
+
 export default defineConfig({
   test: {
-    include: ["scripts/**/*.spec.ts"],
+    projects: [
+      { test: { name: "server", root: "apps/server", include: ["src/**/*.spec.ts"], exclude } },
+      { test: { name: "shared", root: "packages/shared", include: ["src/**/*.spec.ts"], exclude } },
+      "apps/web", // apps/web/vite.config.ts
+    ],
   },
 });

@@ -1,8 +1,6 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 import { AppPage } from "./app.page";
-
-afterEach(cleanup);
 
 describe("AppPage", () => {
   it("shows the app title as the main heading", () => {

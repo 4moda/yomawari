@@ -8,10 +8,5 @@ export interface HealthResponse {
 
 /** Checks a value received over HTTP before it is trusted as a HealthResponse. */
 export function isHealthResponse(value: unknown): value is HealthResponse {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "status" in value &&
-    (value as { status: unknown }).status === "ok"
-  );
+  return typeof value === "object" && value !== null && "status" in value && value.status === "ok";
 }
