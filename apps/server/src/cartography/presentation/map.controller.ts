@@ -56,8 +56,12 @@ function toResponse(neighborhood: Neighborhood): NeighborhoodResponse {
   return {
     start,
     box: { width: viewport.width, height: viewport.height },
-    systems: systems.map(({ point, ...system }) => ({
-      ...system,
+    systems: systems.map(({ id, name, securityStatus, securityBand, distance, point }) => ({
+      id,
+      name,
+      securityStatus,
+      securityBand,
+      distance,
       point: point === null ? null : { x: round(point.x), y: round(point.y) },
     })),
     connections: connections.map(({ from, to, kind }) => ({ from, to, kind })),

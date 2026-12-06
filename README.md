@@ -18,7 +18,7 @@ A small tray agent on your PC reads the game's chat and game logs and sends them
 | `apps/web` | React UI |
 | `apps/server` | Node.js + TypeScript server |
 | `agent` | Rust tray agent |
-| `packages/shared` | Types shared by the UI and the server |
+| `packages/shared` | Types and small dependency-free helpers shared by the UI and the server |
 | `docs` | Architecture, domain model, decisions (ADR), coding rules |
 
 ## Development
@@ -33,7 +33,7 @@ yarn check     # lint, format, types, file rules, tests, build
 
 `yarn workspace @yomawari/server dev` starts the API on port 3000. `yarn workspace @yomawari/web dev` starts the UI and proxies `/api` to it.
 
-`yarn workspace @yomawari/server sde:import` refreshes the star map (`apps/server/data/star-map.json`) from CCP's static data export; commit the changed file.
+`yarn workspace @yomawari/server sde:import` refreshes the star map (`apps/server/data/star-map.json`) from CCP's static data export; commit the changed file. The server loads this file at startup; set `STAR_MAP_PATH` to load another one.
 
 `yarn e2e` starts both and runs the browser tests with screenshots (`yarn e2e:update` refreshes them; first run `yarn workspace @yomawari/web playwright install chromium`).
 

@@ -10,7 +10,7 @@ export interface ApiRequest {
   readonly query: Readonly<Record<string, string>>;
 }
 
-export type ApiStatus = 200 | 400 | 404;
+export type ApiStatus = 200 | 400 | 404 | 500;
 
 /** What the handler sends back: the status and the body, as JSON. */
 export interface ApiReply {
@@ -22,7 +22,7 @@ export interface ApiReply {
 export interface ApiRoute {
   readonly method: "GET" | "POST";
   readonly path: string;
-  readonly handle: (request: ApiRequest) => ApiReply;
+  readonly handle: (request: ApiRequest) => Promise<ApiReply>;
 }
 
 /** The controllers, by the calls the routes make (so a spec can pass a stub). */
@@ -34,10 +34,15 @@ export interface ApiControllers {
 const STATUS_OF_ERROR: Readonly<Record<ApiErrorCode, ApiStatus>> = {
   badRequest: 400,
   notFound: 404,
+  internal: 500,
 };
 
-/** 200 for a result; the error's status for an ApiErrorResponse. */
-function reply(body: unknown): ApiReply {
+/**
+ * 200 for a result; the error's status for an ApiErrorResponse. Takes a controller's result or
+ * its promise. A success body must never have a top-level `error` key.
+ */
+async function reply(result: unknown): Promise<ApiReply> {
+  const body: unknown = await result;
   return { status: isApiErrorResponse(body) ? STATUS_OF_ERROR[body.error.code] : 200, body };
 }
 

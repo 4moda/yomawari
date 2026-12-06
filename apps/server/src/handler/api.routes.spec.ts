@@ -6,10 +6,11 @@ import type { MapController } from "../cartography/presentation/map.controller";
 import { HealthController } from "../health/presentation/health.controller";
 import { createApiRoutes, type ApiRoute } from "./api.routes";
 
-/** Knows system 7 only; any system that is not a number is a bad request. */
+/** Knows system 7 only; a system that is not a number is a bad request, "500" fails. */
 const map: Pick<MapController, "neighborhood"> = {
   neighborhood: ({ system }) => {
     if (system === undefined || !/^[0-9]+$/.test(system)) return apiError("badRequest", "bad");
+    if (system === "500") return apiError("internal", "failed");
     if (system !== "7") return apiError("notFound", "unknown");
     const body: NeighborhoodResponse = {
       start: 7,
@@ -30,25 +31,26 @@ function route(path: string): ApiRoute {
 }
 
 describe("createApiRoutes", () => {
-  it("routes GET /api/health to the health controller", () => {
-    expect(route(HEALTH_PATH).handle({ query: {} })).toEqual({
+  it("routes GET /api/health to the health controller", async () => {
+    expect(await route(HEALTH_PATH).handle({ query: {} })).toEqual({
       status: 200,
       body: { status: "ok" },
     });
   });
 
-  it("routes GET /api/map/neighborhood to the map controller with the query", () => {
-    const reply = route(NEIGHBORHOOD_PATH).handle({ query: { system: "7" } });
+  it("routes GET /api/map/neighborhood to the map controller with the query", async () => {
+    const reply = await route(NEIGHBORHOOD_PATH).handle({ query: { system: "7" } });
 
     expect(reply.status).toBe(200);
     expect(reply.body).toMatchObject({ start: 7 });
   });
 
-  it("gives 400 for a badRequest error and 404 for a notFound error", () => {
+  it("gives 400 for badRequest, 404 for notFound and 500 for internal", async () => {
     const neighborhood = route(NEIGHBORHOOD_PATH);
 
-    expect(neighborhood.handle({ query: { system: "x" } }).status).toBe(400);
-    expect(neighborhood.handle({ query: { system: "8" } })).toEqual({
+    expect((await neighborhood.handle({ query: { system: "x" } })).status).toBe(400);
+    expect((await neighborhood.handle({ query: { system: "500" } })).status).toBe(500);
+    expect(await neighborhood.handle({ query: { system: "8" } })).toEqual({
       status: 404,
       body: { error: { code: "notFound", message: "unknown" } },
     });
