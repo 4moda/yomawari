@@ -79,7 +79,7 @@ apps/server/src/
 ```
 apps/web/src/
   domain/          表示用のモデルと計算（地図の投影など）
-  application/     画面の状態、ユースケース（hook）
+  application/     画面の状態、ユースケース
   infrastructure/  API クライアント
   presentation/    ページとコンポーネント（web は handler を持たない）
   locales/en/      表示の文字列

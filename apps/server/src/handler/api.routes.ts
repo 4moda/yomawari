@@ -5,7 +5,7 @@ import type { HealthController } from "../health/presentation/health.controller"
 export interface ApiRoute {
   readonly method: "GET" | "POST";
   readonly path: string;
-  readonly handle: () => object;
+  readonly handle: () => unknown;
 }
 
 export interface ApiControllers {
