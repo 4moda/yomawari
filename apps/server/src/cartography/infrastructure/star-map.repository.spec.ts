@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { toSystemId } from "../../shared-kernel/system-id.value";
+import { InvalidSolarSystemError } from "../domain/solar-system.entity";
 import type { StarMapFile } from "./star-map.loader";
 import { StarMapRepository } from "./star-map.repository";
 
@@ -50,6 +51,15 @@ describe("StarMapRepository", () => {
 
     expect(await repository.version()).toBeNull();
     await repository.save(file);
+    expect(await repository.version()).toEqual(file.sde);
+  });
+
+  it("gives the version of a map that no longer loads, so a new import can replace it", async () => {
+    const repository = new StarMapRepository(path);
+    const systems = file.systems.map((s, i) => (i === 0 ? { ...s, securityStatus: 2 } : s));
+    await repository.save({ ...file, systems });
+
+    await expect(repository.load()).rejects.toThrow(InvalidSolarSystemError);
     expect(await repository.version()).toEqual(file.sde);
   });
 

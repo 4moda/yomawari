@@ -57,7 +57,10 @@ describe("SdeClient", () => {
     });
     expect(requests).toHaveLength(6);
     for (const { init } of requests) {
-      expect(init).toEqual({ headers: { "User-Agent": "yomawari" } }); // nothing personal
+      const { headers, signal, ...rest } = init as Record<string, unknown>;
+      expect(headers).toEqual({ "User-Agent": "yomawari" }); // nothing personal
+      expect(signal).toBeInstanceOf(AbortSignal); // the timeout
+      expect(rest).toEqual({});
     }
   });
 
@@ -69,11 +72,28 @@ describe("SdeClient", () => {
     );
   });
 
-  it("fails when the index lacks a table", async () => {
-    const { fetchFn } = fakeFetch({ ...files, [INDEX_URL]: index(3772124, TABLES.slice(0, 4)) });
+  it.each([
+    [0, ""],
+    [2, `{"buildNumber":3772124}\n{"buildNumber":3772124}\n`],
+  ])("fails when _sde has %i rows", async (_count, rows) => {
+    const { fetchFn } = fakeFetch({ ...files, [`${BASE}/_sde.jsonl`]: rows });
 
     await expect(new SdeClient(fetchFn, INDEX_URL).fetchMapTables()).rejects.toThrow(
-      new SdeDownloadError("The SDE index has no table mapConstellations"),
+      /The SDE index is build 3772124, but _sde is/,
+    );
+  });
+
+  it("fails when the index lacks a table, or its JSONL", async () => {
+    const { fetchFn } = fakeFetch({ ...files, [INDEX_URL]: index(3772124, TABLES.slice(0, 4)) });
+    const withoutJsonl = JSON.parse(index()) as { tables: Record<string, object> };
+    withoutJsonl.tables["mapRegions"] = { version: "abc" }; // a table offered in other formats only
+    const other = fakeFetch({ ...files, [INDEX_URL]: JSON.stringify(withoutJsonl) });
+
+    await expect(new SdeClient(fetchFn, INDEX_URL).fetchMapTables()).rejects.toThrow(
+      new SdeDownloadError("The SDE index has no JSONL table mapConstellations"),
+    );
+    await expect(new SdeClient(other.fetchFn, INDEX_URL).fetchMapTables()).rejects.toThrow(
+      new SdeDownloadError("The SDE index has no JSONL table mapRegions"),
     );
   });
 
@@ -92,6 +112,14 @@ describe("SdeClient", () => {
 
     await expect(new SdeClient(fetchFn, INDEX_URL).fetchMapTables()).rejects.toThrow(
       /^The SDE index is invalid/,
+    );
+  });
+
+  it("fails on an index that is not JSON", async () => {
+    const { fetchFn } = fakeFetch({ ...files, [INDEX_URL]: "<html>" });
+
+    await expect(new SdeClient(fetchFn, INDEX_URL).fetchMapTables()).rejects.toThrow(
+      new SdeDownloadError("The SDE index is not JSON"),
     );
   });
 });

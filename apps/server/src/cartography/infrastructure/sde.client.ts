@@ -8,12 +8,15 @@ export class SdeDownloadError extends Error {
   override readonly name = "SdeDownloadError";
 }
 
-// The parts of the index the import uses. Every table has a JSONL URL.
+// The parts of the index the import uses. A table without JSONL fails only if the map needs it.
 const indexSchema = z.object({
   buildNumber: z.int().positive(),
-  tables: z.record(z.string(), z.object({ jsonl: z.object({ url: z.url() }) })),
+  tables: z.record(z.string(), z.object({ jsonl: z.object({ url: z.url() }).optional() })),
 });
 const sdeRowSchema = z.object({ buildNumber: z.int().positive() });
+
+/** Each request, the largest table (about 5 MB) included, must finish within this time. */
+const REQUEST_TIMEOUT_MS = 60_000;
 
 /**
  * Downloads the SDE tables the map is made from. The files are sent gzip-encoded
@@ -27,14 +30,14 @@ export class SdeClient {
 
   /** Throws SdeDownloadError on an HTTP error, a bad index, or an index and `_sde` that differ. */
   async fetchMapTables(): Promise<SdeTables> {
-    const parsed = indexSchema.safeParse(JSON.parse(await this.get(this.indexUrl)));
+    const parsed = indexSchema.safeParse(parseJson(await this.get(this.indexUrl), "The SDE index"));
     if (!parsed.success) {
       throw new SdeDownloadError(`The SDE index is invalid: ${parsed.error.message}`);
     }
     const index = parsed.data;
     const table = async (name: string) => {
-      const url = index.tables[name]?.jsonl.url;
-      if (url === undefined) throw new SdeDownloadError(`The SDE index has no table ${name}`);
+      const url = index.tables[name]?.jsonl?.url;
+      if (url === undefined) throw new SdeDownloadError(`The SDE index has no JSONL table ${name}`);
       return parseJsonl(await this.get(url), name);
     };
     const [sdeRows, solarSystems, stargates, regions, constellations] = await Promise.all([
@@ -56,7 +59,10 @@ export class SdeClient {
 
   private async get(url: string): Promise<string> {
     // Redirects are followed by default. No personal data is sent.
-    const response = await this.fetchFn(url, { headers: { "User-Agent": "yomawari" } });
+    const response = await this.fetchFn(url, {
+      headers: { "User-Agent": "yomawari" },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
     if (!response.ok) {
       throw new SdeDownloadError(
         `GET ${url} failed: ${String(response.status)} ${response.statusText}`,
@@ -71,11 +77,15 @@ export function parseJsonl(text: string, source: string): unknown[] {
   const rows: unknown[] = [];
   text.split("\n").forEach((line, i) => {
     if (line.trim() === "") return;
-    try {
-      rows.push(JSON.parse(line));
-    } catch (error) {
-      throw new SdeDownloadError(`${source} line ${String(i + 1)} is not JSON`, { cause: error });
-    }
+    rows.push(parseJson(line, `${source} line ${String(i + 1)}`));
   });
   return rows;
+}
+
+function parseJson(text: string, what: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new SdeDownloadError(`${what} is not JSON`, { cause: error });
+  }
 }

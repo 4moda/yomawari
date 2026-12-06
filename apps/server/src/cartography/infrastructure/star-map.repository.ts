@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { SdeVersion } from "../domain/sde-version.value";
+import { createSdeVersion, type SdeVersion } from "../domain/sde-version.value";
 import { loadStarMap, type StarMap, type StarMapFile } from "./star-map.loader";
 
 /**
@@ -13,20 +13,28 @@ export class StarMapRepository {
   /** Writes the file as indented JSON, so a new SDE build gives a readable diff. */
   async save(file: StarMapFile): Promise<void> {
     await mkdir(dirname(this.path), { recursive: true });
+    // Not atomic: a failed write leaves a broken file, which git shows and sde:import replaces.
     await writeFile(this.path, `${JSON.stringify(file, null, 2)}\n`, "utf8");
   }
 
   async load(): Promise<StarMap> {
-    return loadStarMap(JSON.parse(await readFile(this.path, "utf8")) as StarMapFile);
+    return loadStarMap(await this.read());
   }
 
-  /** The SDE version of the saved map, or null when there is no file yet. */
+  /**
+   * The SDE version of the saved map, or null when there is no file yet. Only `sde` is checked,
+   * so a file that the domain rules no longer accept cannot block a new import.
+   */
   async version(): Promise<SdeVersion | null> {
     try {
-      return (await this.load()).sdeVersion;
+      return createSdeVersion((await this.read()).sde);
     } catch (error) {
       if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
       throw error;
     }
+  }
+
+  private async read(): Promise<StarMapFile> {
+    return JSON.parse(await readFile(this.path, "utf8")) as StarMapFile;
   }
 }
