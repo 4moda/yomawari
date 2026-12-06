@@ -1,5 +1,7 @@
-/** `badRequest` is answered with HTTP 400, `notFound` with HTTP 404. */
-export type ApiErrorCode = "badRequest" | "notFound";
+const API_ERROR_CODES = ["badRequest", "notFound", "internal"] as const;
+
+/** `badRequest` is answered with HTTP 400, `notFound` with 404, `internal` with 500. */
+export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
 
 /** The body of every API error. `message` is English, for developers; the UI shows its own text. */
 export interface ApiErrorResponse {
@@ -18,7 +20,7 @@ export function isApiErrorResponse(value: unknown): value is ApiErrorResponse {
     typeof error === "object" &&
     error !== null &&
     "code" in error &&
-    (error.code === "badRequest" || error.code === "notFound") &&
+    API_ERROR_CODES.some((code) => code === error.code) &&
     "message" in error &&
     typeof error.message === "string"
   );

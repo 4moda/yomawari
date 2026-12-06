@@ -48,7 +48,7 @@
 apps/web/           React（Vite）
 apps/server/        Node.js + TypeScript
 agent/              Rust（タスクトレイ）
-packages/shared/    UI とサーバーで共有する型（取り込みイベント、API の入出力）
+packages/shared/    UI とサーバーで共有する型と、依存のない小さな補助関数（取り込みイベント、API の入出力）
 docs/               設計、ドメイン、ADR、決まり
 ```
 
@@ -57,8 +57,8 @@ docs/               設計、ドメイン、ADR、決まり
 ```
 apps/server/src/
   handler/           入口（1つだけ）
-    api.routes.ts    ルーティングの表（メソッド、パス、どの controller を呼ぶか）。Hono を知らない。controller と、packages/shared の API の定数（パスなど）だけを使う
-    http.handler.ts  表から Hono のアプリを作り、結果を JSON で返す
+    api.routes.ts    ルーティングの表（メソッド、パス、どの controller を呼ぶか）。Hono を知らない。controller と、packages/shared の API の定数（パスなど）だけを使う。エラーの code を状態コードに変えるのもここ
+    http.handler.ts  表から Hono のアプリを作り、route の返す状態コードと本文を JSON で返す
   <コンテキスト名>/
     presentation/    controller（HTTP を知らない）
     application/
@@ -70,6 +70,11 @@ apps/server/src/
 コンテキストの分け方は [docs/domain/context-map.md](domain/context-map.md) にあります。コンテキストは `src/` のすぐ下の1段だけです（`src/<コンテキスト>/<レイヤー>/...`）。
 
 - 呼び出しの流れは handler → routes → controller → application → domain です。サーバーレスやキューの入口が要るときは、同じ `api.routes.ts` を使う2つ目の handler を足します。
+- route の `handle` は、実行環境を知らない入力 `ApiRequest`（今はクエリだけ。同じ名前が2つあれば最初の値）を受け、`ApiReply`（状態コードと本文）を返す。本文の形は `packages/shared` の型で決める。
+- controller は HTTP を知らず、結果か `ApiErrorResponse`（`{ "error": { "code", "message" } }`、`packages/shared/src/api-error.ts`）を返す。routes が `code` を状態コードに変える: `badRequest` は 400（クエリの値が正しくない）、`notFound` は 404（星系が地図にないなど）、`internal` は 500。`message` は開発者向けの英語で、画面には出さない。
+- route の `handle` は非同期（`Promise<ApiReply>`）。controller は同期でも非同期でもよい。
+- 表にないパスやメソッドは、`http.handler.ts` が `notFound`（404）の本文で返す。投げられた例外は、サーバーのログに書き、利用者には中身を出さずに `internal`（500）の本文で返す。エラーの本文は、どれも `ApiErrorResponse` の形になる。
+- server の起動時に、地図の JSON（既定は `apps/server/data/star-map.json`、環境変数 `STAR_MAP_PATH` で替えられる）を読み、`JumpGraph` をメモリに持つ。
 - 入口（server の `src/main.ts` と SDE の取り込みのコマンド `src/import-sde.ts`、web の `src/main.tsx`）は、組み立てたものを起動するだけです。ロジックを置かず、spec も置きません。
 - `src/composition-root.ts` は、部品を組み立ててつなぐだけの場所です。判断や計算は置きません。
 - `health` のように、ドメインのコンテキストではない技術的なモジュールも、同じレイヤーのフォルダの形にします。ドメインの文書には載せません。

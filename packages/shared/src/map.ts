@@ -5,7 +5,7 @@
  */
 export const NEIGHBORHOOD_PATH = "/api/map/neighborhood";
 
-/** As in the server domain (docs/domain/contexts.md); the server's types must fit these. */
+/** The controller fails to compile if the domain adds a value; remove values here by hand. */
 export type SecurityBand = "high" | "low" | "null" | "wormhole";
 export type ConnectionKind = "stargate" | "jumpBridge";
 

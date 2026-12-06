@@ -10,8 +10,8 @@ describe("apiError", () => {
 });
 
 describe("isApiErrorResponse", () => {
-  it("accepts an error body", () => {
-    expect(isApiErrorResponse(apiError("badRequest", "bad"))).toBe(true);
+  it.each(["badRequest", "notFound", "internal"] as const)("accepts a %s body", (code) => {
+    expect(isApiErrorResponse(apiError(code, "message"))).toBe(true);
   });
 
   it.each([
