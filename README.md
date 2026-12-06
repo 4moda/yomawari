@@ -33,6 +33,10 @@ yarn check     # lint, format, types, file rules, tests, build
 
 `yarn workspace @yomawari/server dev` starts the API on port 3000. `yarn workspace @yomawari/web dev` starts the UI and proxies `/api` to it.
 
+`yarn workspace @yomawari/server sde:import` refreshes the star map (`apps/server/data/star-map.json`) from CCP's static data export; commit the changed file.
+
 `yarn e2e` starts both and runs the browser tests with screenshots (`yarn e2e:update` refreshes them; first run `yarn workspace @yomawari/web playwright install chromium`).
 
 EVE Online and all related materials are trademarks of CCP hf. This project is not affiliated with CCP.
+
+The star map data comes from CCP's static data export and is used under the [EVE Developer License](https://developers.eveonline.com/license-agreement). © CCP hf. All rights reserved. "EVE", "EVE Online", "CCP", and all related logos and images are trademarks or registered trademarks of CCP hf.

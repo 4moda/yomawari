@@ -6,6 +6,7 @@
 /** Files that run the program or configure a tool; nothing imports them and they have no spec. */
 const ENTRY_AND_CONFIG = [
   "^apps/server/src/main[.]ts$",
+  "^apps/server/src/import-sde[.]ts$", // the SDE import command (sde:import)
   "^apps/web/src/main[.]tsx$",
   "^apps/web/vite[.]config[.]ts$",
   "^apps/web/vitest[.]setup[.]ts$",

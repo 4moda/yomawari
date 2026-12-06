@@ -70,7 +70,7 @@ apps/server/src/
 コンテキストの分け方は [docs/domain/context-map.md](domain/context-map.md) にあります。コンテキストは `src/` のすぐ下の1段だけです（`src/<コンテキスト>/<レイヤー>/...`）。
 
 - 呼び出しの流れは handler → routes → controller → application → domain です。サーバーレスやキューの入口が要るときは、同じ `api.routes.ts` を使う2つ目の handler を足します。
-- 入口（server の `src/main.ts`、web の `src/main.tsx`）は、組み立てたものを起動するだけです。ロジックを置かず、spec も置きません。
+- 入口（server の `src/main.ts` と SDE の取り込みのコマンド `src/import-sde.ts`、web の `src/main.tsx`）は、組み立てたものを起動するだけです。ロジックを置かず、spec も置きません。
 - `src/composition-root.ts` は、部品を組み立ててつなぐだけの場所です。判断や計算は置きません。
 - `health` のように、ドメインのコンテキストではない技術的なモジュールも、同じレイヤーのフォルダの形にします。ドメインの文書には載せません。
 
