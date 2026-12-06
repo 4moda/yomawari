@@ -1,0 +1,54 @@
+# コーディングの決まり
+
+## レイヤー（オニオンアーキテクチャ）
+
+依存は外側から内側へ向かう一方向だけにします。内側は外側を知りません。
+
+| レイヤー | 置くもの | 依存してよい先 |
+|---|---|---|
+| `domain` | エンティティ、値オブジェクト、ドメインサービス、ドメインイベント、方針（policy） | なし（標準ライブラリだけ） |
+| `application` | ユースケース、ポート（外の世界へのインターフェース） | `domain` |
+| `infrastructure` | ポートの実装（ESI・zKillboard・SSO のクライアント、DB、SDE の読み込み） | `application`、`domain` |
+| `presentation` | HTTP の入口（controller）、UI のコンポーネント | `application`、`domain` |
+
+- 外部の API の JSON の形は `infrastructure` の中で翻訳して止めます（腐敗防止層）。`domain` に ESI の型を持ち込みません。
+- 新しい機能は、まず `docs/domain/` の用語とモデルに足してから、コードを書きます。
+
+## ファイル名（TypeScript）
+
+| 決まり | 例 |
+|---|---|
+| 小文字だけ | `route.ts` |
+| 長い名前はケバブケース | `local-snapshot.ts`、`gang-detector.ts` |
+| レイヤーでの役割は、ピリオドで区切って付ける | `gang.entity.ts`、`standing.value.ts`、`gang-detector.service.ts`、`analyze-local.usecase.ts`、`killmail-source.port.ts`、`gang.repository.ts`、`esi.client.ts`、`local.controller.ts`、`local-panel.component.tsx`、`use-local.hook.ts` |
+
+役割の名前は次の中から選びます。
+
+- domain: `entity`、`value`、`service`、`event`、`policy`
+- application: `usecase`、`port`
+- infrastructure: `repository`、`client`、`loader`
+- presentation: `controller`、`component`、`hook`、`page`
+
+## テスト
+
+- ソースファイル1つにつき、同じ階層にテストを1つ置きます。
+  - `gang-detector.service.ts` → `gang-detector.service.spec.ts`
+  - `local-panel.component.tsx` → `local-panel.component.spec.tsx`
+- テストは Vitest で書きます（UI は Testing Library）。
+- Rust（agent）は、`watcher.rs` の隣に `watcher.spec.rs` を置き、`watcher.rs` の中で `#[cfg(test)] #[path = "watcher.spec.rs"] mod spec;` と読み込みます。
+- ゲームのチャットログを、そのままテストの材料に入れません。形だけをまねた例文を作ります。
+
+## 多言語化（UI）
+
+- 画面に出す文字列は、コンポーネントに直接書かず、`apps/web/src/locales/<lang>/*.json` から読みます。今は `en` だけです。
+- 日時と数は、言語の設定に合わせた書式で出します。時刻の基本は EVE Time（UTC）です。
+- 星系や船などゲーム内の名前は翻訳せず、SDE の名前を使います。
+
+## 時刻
+
+- 内部では、すべて UTC（ISO 8601）で持ちます。
+- 表示は EVE Time が基本です。タイムゾーンは設定で選べますが、凝りません。
+
+## 秘密情報
+
+- EVE SSO の Client Secret、API キー、トークンは、環境変数かリポジトリの外のファイルに置きます。リポジトリに入れません。

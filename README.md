@@ -1,0 +1,24 @@
+# yomawari
+
+Situational awareness for EVE Online pilots, in the browser.
+
+- **Map**: the star map around you, drawn from in-game coordinates, with sovereignty, standings, recent kills and activity.
+- **Local**: paste your local channel and see who is around, who hunts, who is prey, and which pilots fly together as a gang.
+- **Travel watch**: plan a route and get warned, with sound, about gangs and intel reports near it before you take the next gate.
+- **Hunting grounds**: find quiet systems where explorers and miners have been caught recently.
+
+A small tray agent on your PC reads the game's chat and game logs and sends them to the server, so your location and intel channels stay up to date without copy and paste.
+
+> Status: design phase. See [docs/](docs/).
+
+## Layout
+
+| Path | What |
+|---|---|
+| `apps/web` | React UI |
+| `apps/server` | Node.js + TypeScript server |
+| `agent` | Rust tray agent |
+| `packages/shared` | Types shared by the UI and the server |
+| `docs` | Architecture, domain model, decisions (ADR), coding rules |
+
+EVE Online and all related materials are trademarks of CCP hf. This project is not affiliated with CCP.

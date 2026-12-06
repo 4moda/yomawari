@@ -1,0 +1,89 @@
+# 各コンテキストのモデル
+
+表記: **集約**、エンティティ、*値オブジェクト*、`ドメインサービス`、⚡ドメインイベント、§方針（policy）。
+
+## Cartography（星図）
+
+- エンティティ: 星系 `SolarSystem`（ID、名前、星座、地域、セキュリティ、*Position*、*Position2D*）、ゲート `Stargate`（行き先の星系）。どちらも SDE から読み、変えない。
+- **集約 JumpBridgeSet**: 利用者かグループが登録した Ansiblex の組の集まり。
+  - 決まり: 同じ組の重複を許さない。両端は実在する星系。
+- 値: *SystemId*、*SecurityStatus*、*SecurityBand*（high / low / null / wormhole）、*SdeVersion*（buildNumber）。
+- `JumpGraph`: ゲートと Ansiblex から作るグラフ。
+- `RoutePlanner`: 最短の道を出す。避ける星系を指定できる。
+- `NeighborhoodFinder`: ある星系やルートから N ジャンプ以内の星系を出す。
+- `MapProjection`: 座標を画面の平面に写す（*Position2D* を使う）。
+
+## Diplomacy（関係）
+
+- 値: *Standing*（−10〜+10）、*StandingSource*（個人・コーポ・アライアンス）、*Relation*（friendly / neutral / hostile）。
+- エンティティ: *ContactList*（利用者ごと、出どころごと）。*Sovereignty*（星系と持ち主）。
+- `StandingResolver`: 相手（キャラクター・コーポ・アライアンス）について、利用者の連絡先から関係を決める。
+  - §相手のキャラクター → コーポ → アライアンスの順に、最初に見つかったものを使う。
+  - §自分のコーポとアライアンスは、いつも friendly。
+
+## Activity（宇宙の活動）
+
+- エンティティ: *Killmail*（ID、時刻、星系、被害者、攻撃者の一覧、合計額）。届いた事実なので変えない。
+- 値: *SystemActivity*（1時間ごとのジャンプ・キル・NPC キルと基準時刻）、*ShipRole*（explorer、miner、combat、interdictor、heavyInterdictor、blackOps、cyno など）。
+- `ShipRoleClassifier`: 船の種類（SDE のグループ）から *ShipRole* を決める。
+- ⚡`KillObserved`
+
+## Pilot（パイロット）
+
+- エンティティ: *PilotProfile*（所属、生まれた日、セキュリティステータス）、*CombatRecord*（キル数、ロス数、直近のキルメール）。
+- 値: *ThreatAssessment*（hunter / prey / unknown と、判定の理由の一覧）。
+- `ThreatAssessor`: §判定の決まり（版を持つ）。v1 の目安:
+  - hunter: 敵、セキュリティステータス −3 以下、キルがロスの5倍以上でキル50以上、72時間以内にキルがある、のどれか
+  - prey: キルが少なくロスのほうが多い、または生まれて90日以内か NPC コーポでキル50未満
+  - それ以外は unknown
+
+## Intel（インテル）
+
+- 値: *IntelChannel*（利用者やグループが設定したチャンネル名）、*IntelMessage*（受け取った行）、*IntelReport*（解釈の結果: 星系、パイロット、船、人数、状態、補足）。
+- `IntelInterpreter`: 書き方の決まりは [intel-grammar.md](intel-grammar.md)。星系名・船名の辞書と名前の検索は、ポートから受け取る。
+- ⚡`IntelReported`
+
+## Threat（脅威）― 中核
+
+- **集約 Gang**: メンバー（CharacterId の集まり）、目撃の履歴 *Sighting*（星系・時刻・出どころ: killmail / intel / local）、構成 *Capability* の集まり（泡、HIC、ブラックオプス、サイノ）、最後の目撃。
+  - 決まり: メンバーは最低人数以上。最後の目撃から「覚えておく時間」が過ぎたら、追跡を終える。
+- 値: *GangPolicy*（覚えておく時間、最低人数）。決まりは [gang-rules.md](gang-rules.md)。
+- `GangDetector`: キルメールとインテルから、ギャングを作り、更新し、合わせる。
+- ⚡`GangSighted`、⚡`GangMoved`、⚡`GangExpired`
+
+## Local（ローカル）
+
+- 値: *LocalSnapshot*（星系、時刻、名前の一覧）、*LocalDiff*（来た人、去った人）。
+- 値: *LocalAssessment*（人ごとの評価、その場にいるギャング、判定 safe / caution / leave、その理由）。
+- `LocalAnalyzer`: スナップショットを、Pilot・Diplomacy・Threat に問い合わせて評価する。
+  - §ローカルにいる人がギャングの一部なら、「本隊の人数、最後の目撃、次の星系にいるかもしれない」を出す。
+
+## Travel Watch（移動の見張り）― 中核
+
+- **集約 Journey**: ルート、今いる位置、見張る範囲（ルートから N ジャンプ）、出した警告の履歴。
+  - 決まり: 今いる星系がルートから外れたら、道を引き直す。同じ危険について、警告は繰り返さない。
+- 値: *Hazard*（ルートの近くのギャング、インテル、ゲートでのキル）、*Alert*（重さ、次のゲートかどうか、音を鳴らすか）。
+- `HazardScanner`: ルートの近くの危険を集める。
+- §`AlertPolicy`: 重さと音の決まり。
+- ⚡`HazardDetected`
+
+## Hunting（狩り場）― 中核
+
+- 値: *HuntCriteria*（船、狙う相手、最大ジャンプ数、時間帯）、*HuntingGround*（星系、静かさ、獲物の痕跡、競合するハンター、道中の危険、点数）。
+- `HuntingGroundFinder`: 候補を集めて順位を付ける。
+- §`HuntScoring`: 点数の重み。
+
+## Identity（利用者）
+
+- **集約 Account**: SSO でログインしたキャラクター、設定 *Settings*（インテルのチャンネル名、見張りの範囲、表示の言語とタイムゾーン）。
+- **集約 AgentDevice**: 登録した PC と、その *Credential*（登録トークンか API キー）。
+- （後から）**集約 Group**: コーポやアライアンスで共有する設定。
+
+## Ingestion（取り込み）
+
+- 値: *LogLine*（種類、チャンネル、時刻、話した人、本文、キャラクター）。
+- `LogLineRouter`: 行の種類とチャンネルを見て、各コンテキストのイベントに変える。
+  - ローカルのチャンネルの「チャンネルが変わった」行 → ⚡`LocationChanged`
+  - 設定したインテルのチャンネル → ⚡`IntelMessageReceived`
+  - ゲームログのジャンプ・戦闘の行 → ⚡`JumpObserved`、⚡`CombatObserved`
+- ゲームの表示言語ごとの文言の違いは、ここで吸収する。

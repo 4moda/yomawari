@@ -1,0 +1,30 @@
+# 用語集
+
+| 用語 | コード上の名前 | 意味 |
+|---|---|---|
+| 星系 | `SolarSystem` | EVE の星系。SDE から読む |
+| ゲート | `Stargate` | 隣の星系へつながる門 |
+| Ansiblex | `JumpBridge` | 利用者やグループが登録する、2つの星系をつなぐ橋 |
+| ルート | `Route` | 出発地から目的地までの星系の並び |
+| ジャンプ数 | `JumpDistance` | 2つの星系の間のゲートと橋の数 |
+| セキュリティ帯 | `SecurityBand` | high（0.45 以上）、low（0.0〜0.45 未満）、null（0.0 未満）、wormhole |
+| スタンディング | `Standing` | 相手への評価（−10〜+10） |
+| 関係 | `Relation` | スタンディングから決める味方・中立・敵 |
+| 主権 | `Sovereignty` | 星系を持っているアライアンスなど |
+| キルメール | `Killmail` | 船が撃沈された記録。被害者と攻撃者を持つ |
+| 船の役割 | `ShipRole` | 探索、採掘、戦闘、泡を張る船、HIC、ブラックオプス、サイノなど |
+| パイロットの評価 | `ThreatAssessment` | hunter / prey / unknown と、その理由 |
+| インテル | `IntelMessage` / `IntelReport` | インテルのチャンネルに書かれた行と、その解釈の結果 |
+| nv | `IntelStatus.notVisible` | 報告した人から見えなくなった（ドックした、クロークしたなど） |
+| clr | `IntelStatus.clear` | その星系に敵がいない |
+| +N | `IntelReport.count` | 報告に書かれた人数 |
+| ギャング | `Gang` | 一緒に行動していると推定した、敵の集まり |
+| 目撃 | `Sighting` | ギャングがいつ、どこで、何によって確認されたか |
+| ローカル | `LocalSnapshot` | ある星系のローカルチャンネルにいる人の一覧（貼り付け） |
+| 移動 | `Journey` | 利用者が見張りを頼んだ移動 |
+| 危険 | `Hazard` | ルートの近くにある危ないもの |
+| 警告 | `Alert` | 利用者に知らせる危険。音を鳴らすことがある |
+| 狩り場 | `HuntingGround` | 狩りの候補の星系と、その評価 |
+| EVE Time | `EveTime` | ゲーム内の時刻（UTC） |
+| エージェント | `AgentDevice` | 利用者の PC で動き、ログを送る常駐ツール |
+| ログの行 | `LogLine` | エージェントが送る、チャットログかゲームログの1行 |

@@ -1,0 +1,78 @@
+# アーキテクチャ
+
+## 全体
+
+```
+[agent（Rust、タスクトレイに常駐）]
+   チャットログ・ゲームログを読む ── REST（POST /api/ingest/events）──▶ [server（Node.js + TypeScript）] ◀── REST ──▶ [web（React）]
+                                                                          │
+                                                ESI / EVE SSO / zKillboard / CCP SDE
+```
+
+| 部品 | 役割 | しないこと |
+|---|---|---|
+| **agent** | 利用者の PC で、ゲームのログフォルダを見張る。新しい行を「ログの種類・チャンネル名・時刻・話した人・本文」の形にして、まとめてサーバーへ送る | 意味の解釈（星系名、`nv`、`clr` など）。解釈はサーバーのドメインで行い、決まりが変わっても agent を配り直さずに済むようにする |
+| **server** | EVE SSO のログイン、ESI と zKillboard の取得とキャッシュ、SDE の読み込み、取り込んだログの解釈、ギャングの追跡、ローカルの分析、ルートの見張り、狩り場の評価 | 画面の描画 |
+| **web** | 地図と各画面。サーバーの REST API を呼ぶ | ゲームのデータの直接取得 |
+
+## 取り込み（agent → server）
+
+- `POST /api/ingest/events` に、イベントの配列を送ります。
+- 送る単位はログの1行です。`kind`（`chat` / `game`）、`channel`、`timestamp`（UTC）、`speaker`、`text`、`characterId` を持ちます。
+- 認証は差し替えられる形にします（ポート `IngestAuthenticator`）。
+  - ローカルで動かすとき: Web の画面で発行した登録トークンを、agent の設定に入れる。
+  - クラウドで動かすとき: Web の画面で API キーを発行し、失効もできるようにする。
+- WebSocket は使いません。クラウドでの運用（ロードバランサーや水平分割）をやりやすくするためです。
+
+## 画面の更新（server → web）
+
+- 最初は、REST の定期的な問い合わせ（数秒〜数十秒ごと）で更新します。
+- 必要になったら、Server-Sent Events を足します（HTTP の上で動くので、クラウドでも扱いやすい）。
+
+## 認証と認可
+
+- 利用者は、Web の画面から EVE SSO（OAuth 2.0 の認可コード方式）でログインします。
+- サーバーは CCP に登録した Web アプリとして、Client ID と Client Secret を環境変数から読みます。
+- 使う ESI のスコープは読み取りだけです（現在地、コンタクト＝スタンディングなど）。
+- 将来、コーポやアライアンスで共有するときは、グループ単位で設定（インテルのチャンネル名、Ansiblex）を共有します。
+
+## 静的データ
+
+- CCP の公式 SDE（`https://sde.evetech.net/tranquility/latest/`）から、ビルドの時に取ってきます。
+- 地図に必要な分（星系、座標、ゲート、地域、星座）を小さな JSON に変えて、`buildNumber` と一緒に持ちます。
+- 詳しくは [ADR 0004](adr/0004-ccp-sde-static-data.md) にあります。
+
+## リポジトリの構成
+
+```
+apps/web/           React（Vite）
+apps/server/        Node.js + TypeScript
+agent/              Rust（タスクトレイ）
+packages/shared/    UI とサーバーで共有する型（取り込みイベント、API の入出力）
+docs/               設計、ドメイン、ADR、決まり
+```
+
+### server の中のレイヤー
+
+```
+apps/server/src/
+  <コンテキスト名>/
+    domain/
+    application/
+    infrastructure/
+    presentation/
+  shared-kernel/     どのコンテキストからも使う値（SystemId、CharacterId、EveTime など）
+```
+
+コンテキストの分け方は [docs/domain/context-map.md](domain/context-map.md) にあります。
+
+### web の中のレイヤー
+
+```
+apps/web/src/
+  domain/          表示用のモデルと計算（地図の投影など）
+  application/     画面の状態、ユースケース（hook）
+  infrastructure/  API クライアント
+  presentation/    ページとコンポーネント
+  locales/en/      表示の文字列
+```
