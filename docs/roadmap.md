@@ -11,7 +11,7 @@
 
 | # | 作業 | 中身 | 状態 |
 |---|---|---|---|
-| 1 | モノレポの土台 | pnpm のワークスペース、TypeScript、ESLint、Prettier、Vitest、`apps/server`・`apps/web`・`packages/shared` の骨組み、ファイル名とテストの決まりを確かめるスクリプト、GitHub Actions（lint、型、テスト） | 予定 |
+| 1 | モノレポの土台 | Yarn のワークスペース（mise でバージョンを固定）、TypeScript、ESLint、Prettier、Vitest、`apps/server`・`apps/web`・`packages/shared` の骨組み、ファイル名とテストの決まりを確かめるスクリプト | PR |
 | 2 | E2E とスナップショット | Playwright、サーバーと画面を立ち上げて撮る仕組み、スナップショットの保存場所、レビュー用のコマンド | 予定 |
 | 3 | 多言語化の土台 | UI の文字列を `locales/en` から読む仕組みと、キーの抜けを確かめるテスト | 予定 |
 | 4 | Cartography のドメイン | 星系、ゲート、Ansiblex、`JumpGraph`、`RoutePlanner`、`NeighborhoodFinder`、`MapProjection` | 予定 |
