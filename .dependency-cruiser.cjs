@@ -13,6 +13,9 @@ const ENTRY_AND_CONFIG = [
   "^apps/web/e2e/", // Playwright tests (*.e2e.ts): run by `yarn e2e`, no spec
 ];
 
+/** Server and web domain, and the server shared-kernel: plain JavaScript only. */
+const DOMAIN_LIKE = "^apps/(server/src/([^/]+/domain|shared-kernel)|web/src/domain)/";
+
 /** @type {import("dependency-cruiser").IConfiguration} */
 module.exports = {
   forbidden: [
@@ -38,6 +41,7 @@ module.exports = {
     // Layers (docs/architecture.md, docs/coding-rules.md). Dependencies point inward only:
     //   server: http.handler -> api.routes -> presentation -> application -> domain;
     //           infrastructure -> application, domain. shared-kernel/ is usable from every layer.
+    //           Routes call controllers and may use shared API constants (paths) from packages/shared.
     //   web:    presentation, infrastructure -> application -> domain.
     // Entry points (main.ts, main.tsx) and composition-root.ts wire everything and are exempt.
     // Specs follow the layer rules of their folder, but may import test libraries (vitest).
@@ -157,15 +161,21 @@ module.exports = {
     },
 
     // --- domain purity and packages/shared ---
+    // domain (server and web) and server shared-kernel use plain JavaScript only.
+    // Their specs are exempt, so they may use test libraries.
     {
       name: "domain-no-packages",
-      comment: "domain (server and web) uses no npm packages; its specs may use test libraries.",
+      comment: "domain and shared-kernel import no npm packages.",
       severity: "error",
-      from: {
-        path: "^apps/(server/src/[^/]+|web/src)/domain/",
-        pathNot: "[.]spec[.]tsx?$",
-      },
+      from: { path: DOMAIN_LIKE, pathNot: "[.]spec[.]tsx?$" },
       to: { path: "(^|/)node_modules/" },
+    },
+    {
+      name: "domain-no-node-builtins",
+      comment: "domain and shared-kernel import no Node built-ins (fs, node:fs, ...).",
+      severity: "error",
+      from: { path: DOMAIN_LIKE, pathNot: "[.]spec[.]tsx?$" },
+      to: { dependencyTypes: ["core"] }, // "core" covers names with and without "node:"
     },
     {
       name: "domain-no-shared-package",
