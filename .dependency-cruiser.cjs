@@ -231,6 +231,13 @@ module.exports = {
       to: { dependencyTypes: ["core"] }, // "core" covers names with and without "node:"
     },
     {
+      name: "zod-only-in-infrastructure",
+      comment: "External JSON is checked with zod in infrastructure only (docs/coding-rules.md).",
+      severity: "error",
+      from: { path: "^apps/", pathNot: "^apps/(server/src/[^/]+|web/src)/infrastructure/" },
+      to: { path: "(^|/)node_modules/zod/" },
+    },
+    {
       name: "domain-no-shared-package",
       comment: "domain (server and web) does not import packages/shared; other layers may.",
       severity: "error",

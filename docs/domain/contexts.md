@@ -4,11 +4,12 @@
 
 ## Cartography（星図）
 
-- エンティティ: 星系 `SolarSystem`（ID、名前、星座、地域、セキュリティ、*Position*、*Position2D*）。SDE から読み、変えない。
+- エンティティ: 星系 `SolarSystem`（ID、名前、星座、地域、セキュリティ、*Position*、*Position2D*）。SDE から読み、変えない。ID が 32000000 以上の星系（Abyssal などの特別な空間）は読み込まない。
+  - J-space の星系には、SDE に *Position2D* がない（`null` で持つ）。それ以外の星系にないときは、SDE の取り込みで誤りにする。
 - ゲート: エンティティにせず、種類 `stargate` の *Connection* として持つ（SDE の `mapStargates` から読み込む）。
 - **集約 JumpBridgeSet**: 利用者かグループが登録した Ansiblex の組の集まり。
   - 決まり: 同じ組の重複を許さない。両端は実在する星系。
-- 値: *SystemId*、*SdeVersion*（buildNumber）。セキュリティは SDE の生の数（`securityStatus`）のまま持つ。
+- 値: *SystemId*、*SdeVersion*（SDE の `_sde` の `buildNumber` と `releaseDate`）。セキュリティは SDE の生の数（`securityStatus`）のまま持つ。
 - 値 *SecurityBand*（high / low / null / wormhole）: 地図の色分けに使う。
   - wormhole: 星系 ID が J-space の範囲（31000000〜31999999、Thera を含む）。セキュリティより先に見る。ADR 0004 で確かめた SDE の列には wormhole を示す列がないため、ID で決める。
   - それ以外は、SDE の生の値 s で決める: high は s ≥ 0.45、low は 0.0 < s < 0.45、null は s ≤ 0.0。（説明: ゲームでは 0.45 は 0.5 と、0.0 < s < 0.05 は 0.1 と表示されるので、表示の帯と同じになる）
@@ -34,6 +35,7 @@
   - 星系が1つ、またはすべて同じ点なら、倍率 1 で真ん中に置く。x か y がすべて同じなら、その向きは真ん中にそろえ、倍率はもう一方の向きで決める。星系がなければ空。
   - 余白の内側に描く場所が残らない *Viewport*（余白が負、幅か高さが余白の2倍以下、NaN）は `RangeError`。
   - y の向き: SDE の *Position2D* の y は上向き（数学のグラフと同じ）と見て、画面では反転する（定数 `Y_DIRECTION` = −1）。ADR 0004 にも SDE の文書にも向きの記述がなく、まだ確かめていない。ステップ 10 でゲームの星図のスクリーンショットと比べて確かめる。
+  - *Position2D* のない星系（J-space）は点にしない。
   - 今は *Position2D* だけを読む。見づらいと分かったら、ステップ 10 で *Position* の x と z への切り替えを足す（ADR 0004）。
   - 投影はサーバーで行う。地図の API は決まった大きさの論理的な枠（例: 1000×1000）に写し、web の SVG は `viewBox` で画面に合わせる。
 

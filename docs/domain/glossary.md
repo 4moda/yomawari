@@ -3,6 +3,7 @@
 | 用語 | コード上の名前 | 意味 |
 |---|---|---|
 | 星系 | `SolarSystem` | EVE の星系。SDE から読む |
+| SDE の版 | `SdeVersion` | 地図を作った SDE の `buildNumber` と、出た日時（UTC） |
 | ゲート | `Connection`（種類 `stargate`） | 隣の星系へつながる門。SDE の `mapStargates` から読む |
 | Ansiblex | `JumpBridge` | 利用者やグループが登録する、2つの星系をつなぐ橋 |
 | つながり | `Connection` | 2つの星系の間の双方向のジャンプ。種類（`ConnectionKind`）はゲート（`stargate`）か Ansiblex（`jumpBridge`） |

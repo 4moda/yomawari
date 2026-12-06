@@ -44,12 +44,15 @@ export class MapProjection {
   /**
    * The bounding box of the systems is scaled to fit inside the padding and centred, so the axis
    * with room left over gets equal margins. A single point, or systems that share one x or one y,
-   * are centred on that axis.
+   * are centred on that axis. Systems without a `position2D` (J-space) get no point.
    */
   project(systems: readonly SolarSystem[]): ProjectedMap {
-    if (systems.length === 0) return { scale: 1, points: [] };
-    const xs = systems.map((s) => s.position2D.x);
-    const ys = systems.map((s) => s.position2D.y);
+    const placed = systems.flatMap((s) =>
+      s.position2D === null ? [] : [{ id: s.id, ...s.position2D }],
+    );
+    if (placed.length === 0) return { scale: 1, points: [] };
+    const xs = placed.map((s) => s.x);
+    const ys = placed.map((s) => s.y);
     const [minX, maxX] = [Math.min(...xs), Math.max(...xs)];
     const [minY, maxY] = [Math.min(...ys), Math.max(...ys)];
     const spanX = maxX - minX;
@@ -71,10 +74,10 @@ export class MapProjection {
     const topY = Y_DIRECTION < 0 ? maxY : minY;
     return {
       scale,
-      points: systems.map((s) => ({
+      points: placed.map((s) => ({
         systemId: s.id,
-        x: left + (s.position2D.x - minX) * scale,
-        y: top + Y_DIRECTION * (s.position2D.y - topY) * scale,
+        x: left + (s.x - minX) * scale,
+        y: top + Y_DIRECTION * (s.y - topY) * scale,
       })),
     };
   }

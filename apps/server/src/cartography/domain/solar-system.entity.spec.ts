@@ -26,6 +26,10 @@ describe("createSolarSystem", () => {
     expect(Object.isFrozen(system.position2D)).toBe(true);
   });
 
+  it("keeps a missing position2D as null", () => {
+    expect(createSolarSystem({ ...jita, position2D: null }).position2D).toBeNull();
+  });
+
   it("rejects an empty name", () => {
     expect(() => createSolarSystem({ ...jita, name: " " })).toThrow(InvalidSolarSystemError);
   });
