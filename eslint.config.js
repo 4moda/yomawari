@@ -2,6 +2,7 @@ import js from "@eslint/js";
 import { defineConfig } from "eslint/config";
 import globals from "globals";
 import i18next from "eslint-plugin-i18next";
+import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
 
 // A color value written in TSX: a hex value or a CSS color function such as rgb() or oklch().
@@ -33,6 +34,11 @@ export default defineConfig(
   {
     files: ["apps/web/**/*.{ts,tsx}"],
     languageOptions: { globals: { ...globals.browser } },
+  },
+  {
+    // The rules of hooks and the effect dependencies (and the React Compiler checks).
+    files: ["apps/web/src/**/*.{ts,tsx}"],
+    extends: [reactHooks.configs.flat.recommended],
   },
   {
     // Web presentation (docs/coding-rules.md): UI text comes from locales/, so no hard-coded text

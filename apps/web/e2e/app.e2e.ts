@@ -18,7 +18,7 @@ test("searching for Jita and picking it loads its neighbourhood", async ({ page 
   await page.getByRole("button", { name: /^Jita/ }).click();
 
   // The committed star map is static, so the neighbourhood (and the screenshot) is stable.
-  await expect(page.getByRole("heading", { level: 2 })).toHaveText("Jita0.9");
-  await expect(page.getByText(/^\d+ systems within 3 jumps$/)).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText("Jita 0.9");
+  await expect(page.getByText(/^\d+ systems in a 3-jump range$/)).toBeVisible();
   await expect(page).toHaveScreenshot("map-jita.png", { fullPage: true });
 });

@@ -17,6 +17,8 @@ describe("displaySecurity", () => {
     [-0.0, 0],
     [-0.2, -0.2],
     [-0.99, -1],
+    // A2V6-6 (-0.85): negative halves round up, towards 0. NOT verified in game yet.
+    [-0.85, -0.8],
   ])("shows %s as %s", (raw, shown) => {
     expect(Object.is(displaySecurity(raw), shown)).toBe(true);
   });

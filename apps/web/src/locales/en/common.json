@@ -18,11 +18,10 @@
     "notFound": "That system is not on the map.",
     "failed": "Could not load the map. Try again.",
     "wormhole": "No map for wormhole space.",
-    "summary_one": "{{count}} system within {{jumps}} jumps",
-    "summary_other": "{{count}} systems within {{jumps}} jumps"
+    "summary_one": "{{count}} system in a {{jumps}}-jump range",
+    "summary_other": "{{count}} systems in a {{jumps}}-jump range"
   },
   "footer": {
-    "trademarks": "EVE Online and all related materials are trademarks of CCP hf. This project is not affiliated with CCP.",
-    "license": "The star map data comes from CCP's static data export and is used under the <license>EVE Developer License</license>. © CCP hf. All rights reserved. \"EVE\", \"EVE Online\", \"CCP\", and all related logos and images are trademarks or registered trademarks of CCP hf."
+    "license": "The star map data comes from CCP's static data export and is used under the <license>EVE Developer License</license>. © CCP hf. All rights reserved. \"EVE\", \"EVE Online\", \"CCP\", and all related logos and images are trademarks or registered trademarks of CCP hf. This project is not affiliated with CCP."
   }
 }

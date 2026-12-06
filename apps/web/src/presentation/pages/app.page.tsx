@@ -14,17 +14,22 @@ const LICENSE_URL = "https://developers.eveonline.com/license-agreement";
 export function AppPage() {
   const { t } = useTranslation();
   const [text, setText] = useState("");
-  const [centre, setCentre] = useState<number | null>(null);
+  // `pick` counts the picks, so picking the same system again (after an error) loads again.
+  const [centre, setCentre] = useState<{ id: number; pick: number } | null>(null);
   const [jumps, setJumps] = useState(NEIGHBORHOOD_DEFAULT_JUMPS);
+  const pickCentre = (id: number) => {
+    setCentre((previous) => ({ id, pick: (previous?.pick ?? 0) + 1 }));
+  };
 
   // The server trims and collapses spaces too; doing it here keeps one request per search.
+  // A search needs no retry counter: changing the text changes the key, and going back loads again.
   const query = text.trim().replace(/\s+/g, " ");
   const search = useApiResult(query.length >= SYSTEM_SEARCH_MIN_LENGTH ? query : null, (api) =>
     api.searchSystems(query),
   );
   const neighborhood = useApiResult(
-    centre === null ? null : `${String(centre)}/${String(jumps)}`,
-    (api) => api.neighborhood(centre ?? 0, jumps),
+    centre === null ? null : `${String(centre.id)}/${String(jumps)}/${String(centre.pick)}`,
+    (api) => api.neighborhood(centre?.id ?? 0, jumps),
   );
 
   return (
@@ -37,7 +42,7 @@ export function AppPage() {
             onTextChange={setText}
             result={search}
             onPick={(system) => {
-              setCentre(system.id);
+              pickCentre(system.id);
               setText("");
             }}
           />
@@ -45,12 +50,9 @@ export function AppPage() {
         </>
       }
       footer={
-        <>
-          <p className={styles.notice}>{t("footer.trademarks")}</p>
-          <p className={styles.notice}>
-            <Trans i18nKey="footer.license" components={{ license: <a href={LICENSE_URL} /> }} />
-          </p>
-        </>
+        <p className={styles.notice}>
+          <Trans i18nKey="footer.license" components={{ license: <a href={LICENSE_URL} /> }} />
+        </p>
       }
     >
       <NeighborhoodPanel result={neighborhood} jumps={jumps} />

@@ -37,7 +37,7 @@ export function NeighborhoodPanel({ result, jumps }: NeighborhoodPanelProps) {
   return (
     <section className={styles.panel} aria-labelledby="neighborhood-centre">
       <h2 id="neighborhood-centre" className={styles.centre}>
-        {centre.name}
+        {centre.name}{" "}
         <SecurityBadge securityStatus={centre.securityStatus} band={centre.securityBand} />
       </h2>
       {centre.point === null ? (

@@ -73,13 +73,30 @@ describe("AppPage", () => {
     fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "jita" } });
     fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
 
-    expect(await screen.findByText("1 system within 3 jumps")).toBeDefined();
+    expect(await screen.findByText("1 system in a 3-jump range")).toBeDefined();
     expect(api.neighborhood).toHaveBeenLastCalledWith(30000142, 3);
     expect(screen.getByLabelText<HTMLInputElement>("Find a system").value).toBe("");
 
     fireEvent.change(screen.getByLabelText("Jumps"), { target: { value: "5" } });
-    expect(await screen.findByText("1 system within 5 jumps")).toBeDefined();
+    expect(await screen.findByText("1 system in a 5-jump range")).toBeDefined();
     expect(api.neighborhood).toHaveBeenLastCalledWith(30000142, 5);
+  });
+
+  it("loads again when the same system is picked after an error", async () => {
+    const api = fakeApi();
+    api.neighborhood.mockResolvedValueOnce({ kind: "error", code: "internal" });
+    show(api);
+    const pickJita = async () => {
+      fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "jita" } });
+      fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
+    };
+
+    await pickJita();
+    expect(await screen.findByText("Could not load the map. Try again.")).toBeDefined();
+    await pickJita();
+
+    expect(await screen.findByText("1 system in a 3-jump range")).toBeDefined();
+    expect(api.neighborhood).toHaveBeenCalledTimes(2);
   });
 
   it("shows the CCP notice with a link to the licence in the footer", () => {

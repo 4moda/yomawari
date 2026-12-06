@@ -32,7 +32,7 @@ describe("NeighborhoodPanel", () => {
   });
 
   it("says it is loading", () => {
-    show({ status: "loading" });
+    show({ status: "loading", last: null });
 
     expect(screen.getByRole("status").textContent).toBe("Loading the map…");
   });
@@ -50,8 +50,8 @@ describe("NeighborhoodPanel", () => {
   it("names the centre system with its security and counts the systems", () => {
     show(neighborhood(system(1, "Jita", { x: 500, y: 500 }), system(2, "Perimeter", null)));
 
-    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Jita0.9");
-    expect(screen.getByText("2 systems within 3 jumps")).toBeDefined();
+    expect(screen.getByRole("heading", { level: 2, name: "Jita 0.9" })).toBeDefined();
+    expect(screen.getByText("2 systems in a 3-jump range")).toBeDefined();
   });
 
   it("has no map for wormhole space", () => {

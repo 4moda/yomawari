@@ -32,7 +32,7 @@ describe("useApiResult", () => {
     const { pending, load, wrapper } = deferredApi();
     const { result } = renderHook(() => useApiResult("a", load("a")), { wrapper });
 
-    expect(result.current).toEqual({ status: "loading" });
+    expect(result.current).toEqual({ status: "loading", last: null });
     act(() => pending.get("a")?.({ kind: "ok", value: "A" }));
 
     await waitFor(() => {
@@ -51,6 +51,34 @@ describe("useApiResult", () => {
     });
   });
 
+  it("treats a rejected load as internal", async () => {
+    const { wrapper } = deferredApi();
+    const { result } = renderHook(
+      () => useApiResult("a", () => Promise.reject(new Error("boom"))),
+      { wrapper },
+    );
+
+    await waitFor(() => {
+      expect(result.current).toEqual({ status: "error", code: "internal" });
+    });
+  });
+
+  it("keeps the last value while the next key loads", async () => {
+    const { pending, load, wrapper } = deferredApi();
+    const { result, rerender } = renderHook(({ key }) => useApiResult(key, load(key)), {
+      wrapper,
+      initialProps: { key: "a" },
+    });
+    act(() => pending.get("a")?.({ kind: "ok", value: "A" }));
+    await waitFor(() => {
+      expect(result.current).toEqual({ status: "ok", value: "A" });
+    });
+
+    rerender({ key: "b" });
+
+    expect(result.current).toEqual({ status: "loading", last: "A" });
+  });
+
   it("drops an answer that arrives after the key changed", async () => {
     const { pending, load, wrapper } = deferredApi();
     const { result, rerender } = renderHook(({ key }) => useApiResult(key, load(key)), {
@@ -60,7 +88,7 @@ describe("useApiResult", () => {
 
     rerender({ key: "b" });
     act(() => pending.get("a")?.({ kind: "ok", value: "A" }));
-    expect(result.current).toEqual({ status: "loading" });
+    expect(result.current).toEqual({ status: "loading", last: null });
     act(() => pending.get("b")?.({ kind: "ok", value: "B" }));
 
     await waitFor(() => {

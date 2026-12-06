@@ -30,11 +30,27 @@ describe("SystemSearch", () => {
   it("lists the matches with their security and reports the picked one", () => {
     const { onPick } = show({ status: "ok", value: { systems: [jita] } });
 
-    const button = screen.getByRole("button", { name: /^Jita/ });
-    expect(button.textContent).toBe("Jita0.9");
-    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("button", { name: "Jita 0.9" }));
 
     expect(onPick).toHaveBeenCalledWith(jita);
+    expect(document.activeElement).toBe(screen.getByLabelText("Find a system"));
+  });
+
+  it("picks the first match on Enter", () => {
+    const { onPick } = show({ status: "ok", value: { systems: [jita] } });
+
+    fireEvent.keyDown(screen.getByLabelText("Find a system"), { key: "Enter" });
+
+    expect(onPick).toHaveBeenCalledWith(jita);
+  });
+
+  it("keeps the last results while the next search loads, but Enter waits for it", () => {
+    const { onPick } = show({ status: "loading", last: { systems: [jita] } });
+
+    fireEvent.keyDown(screen.getByLabelText("Find a system"), { key: "Enter" });
+
+    expect(screen.getByRole("button", { name: "Jita 0.9" })).toBeDefined();
+    expect(onPick).not.toHaveBeenCalled();
   });
 
   it("says when nothing matches", () => {
@@ -49,8 +65,8 @@ describe("SystemSearch", () => {
     expect(screen.getByRole("alert").textContent).toBe("The search failed. Try again.");
   });
 
-  it("shows no list while idle or loading", () => {
-    show({ status: "loading" });
+  it("shows no list while the first search loads", () => {
+    show({ status: "loading", last: null });
 
     expect(screen.queryByRole("list")).toBeNull();
   });
