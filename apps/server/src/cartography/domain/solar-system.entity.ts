@@ -23,7 +23,8 @@ export interface SolarSystem {
   readonly regionId: number;
   readonly constellationId: number;
   readonly position: Position;
-  readonly position2D: Position2D;
+  /** null for J-space systems: the SDE gives them no place on the 2D star map. */
+  readonly position2D: Position2D | null;
 }
 
 export class InvalidSolarSystemError extends Error {
@@ -43,6 +44,6 @@ export function createSolarSystem(props: SolarSystem): SolarSystem {
   return Object.freeze({
     ...props,
     position: Object.freeze({ ...props.position }),
-    position2D: Object.freeze({ ...props.position2D }),
+    position2D: props.position2D === null ? null : Object.freeze({ ...props.position2D }),
   });
 }

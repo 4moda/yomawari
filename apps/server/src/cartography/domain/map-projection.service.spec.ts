@@ -80,6 +80,13 @@ describe("MapProjection", () => {
     ]);
   });
 
+  it("leaves out systems without a position2D", () => {
+    const unplaced = systems([10, 10]).map((s) => ({ ...s, id: toSystemId(2), position2D: null }));
+    const map = projection.project([...systems([0, 0]), ...unplaced]);
+
+    expect(map.points).toEqual([{ systemId: 1, x: 50, y: 25 }]);
+  });
+
   it("returns no points for no systems", () => {
     expect(projection.project([])).toEqual({ scale: 1, points: [] });
   });

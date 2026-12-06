@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toSystemId } from "../../shared-kernel/system-id.value";
-import { securityBandOf } from "./security-band.value";
+import { isWormholeSystemId, securityBandOf } from "./security-band.value";
 import { createSolarSystem } from "./solar-system.entity";
 
 function system(id: number, securityStatus: number) {
@@ -37,5 +37,16 @@ describe("securityBandOf", () => {
 
   it.each([30999999, 32000000])("does not put id %s in wormhole", (id) => {
     expect(securityBandOf(system(id, -1))).toBe("null");
+  });
+});
+
+describe("isWormholeSystemId", () => {
+  it.each([
+    [30999999, false],
+    [31000000, true],
+    [31999999, true],
+    [32000000, false],
+  ])("says %s is in J-space: %s", (id, expected) => {
+    expect(isWormholeSystemId(id)).toBe(expected);
   });
 });
