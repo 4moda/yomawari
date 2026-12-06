@@ -25,17 +25,22 @@
   "resolutions": {
     "node-gyp/tar": "^8.0.2"
   },
+  "dependenciesMeta": {
+    "esbuild": {
+      "built": false
+    }
+  },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@ls-lint/ls-lint": "^2.3.2",
-    "@types/node": "catalog:",
+    "@types/node": "^26.6.11",
     "dependency-cruiser": "^18.9.0",
     "eslint": "^10.0.0",
     "globals": "^17.0.0",
     "prettier": "^3.8.1",
-    "typescript": "catalog:",
+    "typescript": "~6.0.3",
     "typescript-eslint": "^8.74.0",
-    "vite": "catalog:",
-    "vitest": "catalog:"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   }
 }

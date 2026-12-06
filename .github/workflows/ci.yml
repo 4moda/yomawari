@@ -14,8 +14,9 @@ concurrency:
 
 jobs:
   check:
-    # Windows, because the E2E screenshot baselines are win32 only.
-    runs-on: windows-latest
+    # Windows, because the E2E screenshot baselines are win32 only. The baselines depend on the
+    # OS image, so the image is pinned: bump it on purpose and re-take the baselines.
+    runs-on: windows-2025
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -51,8 +52,6 @@ jobs:
       - run: yarn workspace @yomawari/web playwright install chromium
 
       - run: yarn e2e
-        env:
-          CI: true
 
       # Expected, actual and diff PNGs and traces of failed tests.
       - if: failure()
@@ -60,3 +59,5 @@ jobs:
         with:
           name: e2e-test-results
           path: apps/web/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
