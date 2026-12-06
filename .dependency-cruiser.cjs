@@ -7,7 +7,7 @@
 const ENTRY_AND_CONFIG = [
   "^apps/server/src/main[.]ts$",
   "^apps/web/src/main[.]tsx$",
-  "[.]config[.]ts$",
+  "^apps/web/vite[.]config[.]ts$",
   "^apps/web/vitest[.]setup[.]ts$",
 ];
 
@@ -32,7 +32,10 @@ module.exports = {
         reachable: false,
       },
     },
-    // Step 4 adds the onion layer rules here (domain <- application <- infrastructure / presentation).
+    // Step 4 adds the layer rules here. Allowed directions (docs/coding-rules.md):
+    //   server: handler -> presentation -> application -> domain; infrastructure -> application, domain.
+    //   Only handler/ may import hono or other runtime adapters; presentation/ must not.
+    //   domain/ imports only itself and shared-kernel/.
   ],
   required: [
     {
@@ -45,6 +48,8 @@ module.exports = {
   ],
   options: {
     doNotFollow: { path: "node_modules" },
+    // Count type-only imports too (a spec that only imports a port's types still reaches it).
+    tsPreCompilationDeps: true,
     exclude: { path: ["/dist/", "/coverage/"] },
     // Resolve workspace packages through their "exports" field.
     enhancedResolveOptions: {

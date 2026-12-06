@@ -1,9 +1,8 @@
-import { Hono } from "hono";
-import { HEALTH_PATH, type HealthResponse } from "@yomawari/shared/health";
+import type { HealthResponse } from "@yomawari/shared/health";
 
-/** HTTP entry for the health check. */
-export function healthController(): Hono {
-  const routes = new Hono();
-  routes.get(HEALTH_PATH, (c) => c.json<HealthResponse>({ status: "ok" }));
-  return routes;
+/** Reports that the server is up. Knows nothing about HTTP. */
+export class HealthController {
+  check(): HealthResponse {
+    return { status: "ok" };
+  }
 }

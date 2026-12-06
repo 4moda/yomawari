@@ -30,7 +30,7 @@ ls:
     .mts: exists:0
     .cts: exists:0
 
-  # Layer folders: web has them under src/, server under src/<context>/.
+  # Layer folders: web has them under src/, server under src/<context>/ (one level only).
   # Only the roles of the layer (and their specs) are allowed; everything else fails.
   "{apps/web/src,apps/server/src/*}/domain/**":
     .dir: kebab-case
@@ -70,13 +70,29 @@ ls:
     .loader.ts: kebab-case
     .loader.spec.ts: kebab-case
 
-  "{apps/web/src,apps/server/src/*}/presentation/**":
+  # Server only: transport entry (Hono today) and controllers without HTTP.
+  "apps/server/src/*/handler/**":
+    .dir: kebab-case
+    .*: exists:0
+    .*.*: exists:0
+    .*.*.*: exists:0
+    .handler.ts: kebab-case
+    .handler.spec.ts: kebab-case
+
+  "apps/server/src/*/presentation/**":
     .dir: kebab-case
     .*: exists:0
     .*.*: exists:0
     .*.*.*: exists:0
     .controller.ts: kebab-case
     .controller.spec.ts: kebab-case
+
+  # Web only: React pages, components and hooks.
+  "apps/web/src/presentation/**":
+    .dir: kebab-case
+    .*: exists:0
+    .*.*: exists:0
+    .*.*.*: exists:0
     .component.tsx: kebab-case
     .component.spec.tsx: kebab-case
     .hook.ts: kebab-case
