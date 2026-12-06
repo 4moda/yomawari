@@ -1,0 +1,62 @@
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import type { NeighborhoodResponse, NeighborhoodResponseSystem } from "@yomawari/shared/map";
+import type { LoadState } from "../hooks/use-api-result.hook";
+import { I18nProvider } from "../providers/i18n.provider";
+import { NeighborhoodPanel } from "./neighborhood-panel.component";
+
+function system(id: number, name: string, point: NeighborhoodResponseSystem["point"]) {
+  return { id, name, securityStatus: 0.9, securityBand: "high", distance: 0, point } as const;
+}
+
+function neighborhood(...systems: NeighborhoodResponseSystem[]): LoadState<NeighborhoodResponse> {
+  const value = {
+    start: systems[0]?.id ?? 0,
+    box: { width: 1000, height: 1000 },
+    systems,
+    connections: [],
+    sdeBuildNumber: 1,
+  };
+  return { status: "ok", value };
+}
+
+function show(result: LoadState<NeighborhoodResponse>) {
+  render(<NeighborhoodPanel result={result} jumps={3} />, { wrapper: I18nProvider });
+}
+
+describe("NeighborhoodPanel", () => {
+  it("asks for a system before one is picked", () => {
+    show({ status: "idle" });
+
+    expect(screen.getByText("Search for a system to see the map around it.")).toBeDefined();
+  });
+
+  it("says it is loading", () => {
+    show({ status: "loading" });
+
+    expect(screen.getByRole("status").textContent).toBe("Loading the map…");
+  });
+
+  it("tells a system that is not on the map from other errors", () => {
+    show({ status: "error", code: "notFound" });
+    expect(screen.getByRole("alert").textContent).toBe("That system is not on the map.");
+  });
+
+  it("asks to try again after other errors", () => {
+    show({ status: "error", code: "internal" });
+    expect(screen.getByRole("alert").textContent).toBe("Could not load the map. Try again.");
+  });
+
+  it("names the centre system with its security and counts the systems", () => {
+    show(neighborhood(system(1, "Jita", { x: 500, y: 500 }), system(2, "Perimeter", null)));
+
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Jita0.9");
+    expect(screen.getByText("2 systems within 3 jumps")).toBeDefined();
+  });
+
+  it("has no map for wormhole space", () => {
+    show(neighborhood(system(31000005, "Thera", null)));
+
+    expect(screen.getByText("No map for wormhole space.")).toBeDefined();
+  });
+});

@@ -1109,6 +1109,7 @@ __metadata:
     "@types/react": "npm:^19.3.3"
     "@types/react-dom": "npm:^19.3.0"
     "@vitejs/plugin-react": "npm:^6.3.1"
+    "@yomawari/shared": "workspace:*"
     i18next: "npm:^27.2.11"
     jsdom: "npm:^31.0.1"
     react: "npm:^19.3.1"

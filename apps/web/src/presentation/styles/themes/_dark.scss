@@ -9,4 +9,10 @@
   --color-danger: #e06c6c;
   --color-warning: #e0b05c;
   --color-ok: #6cbf8a;
+
+  // Security bands, after EVE's convention: blue for high, orange for low, red for null.
+  --color-sec-high: #5ec8e5;
+  --color-sec-low: #e9a23b;
+  --color-sec-null: #e5534b;
+  --color-sec-wormhole: #a78bfa;
 }

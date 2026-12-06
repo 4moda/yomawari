@@ -1,0 +1,58 @@
+// The results float below the box, over the page.
+.search {
+  position: relative;
+  width: 240px;
+}
+
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--color-text-muted);
+  border-radius: 4px;
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.results,
+.message {
+  position: absolute;
+  z-index: 1;
+  top: 100%;
+  right: 0;
+  left: 0;
+  box-sizing: border-box;
+  margin: 4px 0 0;
+  border: 1px solid var(--color-text-muted);
+  border-radius: 4px;
+  background-color: var(--color-surface);
+}
+
+.results {
+  padding: 4px 0;
+  list-style: none;
+}
+
+.message {
+  padding: 8px;
+  color: var(--color-text-muted);
+}
+
+.result {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    background-color: var(--color-bg);
+  }
+}

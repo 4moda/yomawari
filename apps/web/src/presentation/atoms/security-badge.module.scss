@@ -1,0 +1,20 @@
+.badge {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.high {
+  color: var(--color-sec-high);
+}
+
+.low {
+  color: var(--color-sec-low);
+}
+
+.null {
+  color: var(--color-sec-null);
+}
+
+.wormhole {
+  color: var(--color-sec-wormhole);
+}

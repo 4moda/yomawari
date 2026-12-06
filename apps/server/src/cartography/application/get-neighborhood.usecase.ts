@@ -1,3 +1,4 @@
+import { NEIGHBORHOOD_MAX_JUMPS } from "@yomawari/shared/map";
 import type { SystemId } from "../../shared-kernel/system-id.value";
 import type { Connection } from "../domain/connection.value";
 import type { JumpGraph } from "../domain/jump-graph.service";
@@ -5,9 +6,6 @@ import { MapProjection, type Viewport } from "../domain/map-projection.service";
 import { NeighborhoodFinder, type JumpDistance } from "../domain/neighborhood-finder.service";
 import type { SdeVersion } from "../domain/sde-version.value";
 import { securityBandOf, type SecurityBand } from "../domain/security-band.value";
-
-/** The most jumps a neighbourhood may reach. From Jita, 10 jumps is 381 systems (SDE build 3772124). */
-export const MAX_NEIGHBORHOOD_JUMPS = 10;
 
 /**
  * The fixed logical box the systems are projected into. The web scales it with the SVG `viewBox`,
@@ -17,7 +15,7 @@ export const NEIGHBORHOOD_VIEWPORT: Viewport = { width: 1000, height: 1000, padd
 
 export interface GetNeighborhoodInput {
   readonly systemId: SystemId;
-  /** A whole number from 0 to MAX_NEIGHBORHOOD_JUMPS. */
+  /** A whole number from 0 to NEIGHBORHOOD_MAX_JUMPS. */
   readonly jumps: number;
   readonly includeJumpBridges: boolean;
 }
@@ -58,12 +56,12 @@ export class GetNeighborhoodUseCase {
     this.finder = new NeighborhoodFinder(graph);
   }
 
-  /** Throws RangeError for `jumps` outside 0..MAX_NEIGHBORHOOD_JUMPS (the caller checks first). */
+  /** Throws RangeError for `jumps` outside 0..NEIGHBORHOOD_MAX_JUMPS (the caller checks first). */
   execute(input: GetNeighborhoodInput): GetNeighborhoodResult {
     const { systemId, jumps, includeJumpBridges } = input;
-    if (!Number.isSafeInteger(jumps) || jumps < 0 || jumps > MAX_NEIGHBORHOOD_JUMPS) {
+    if (!Number.isSafeInteger(jumps) || jumps < 0 || jumps > NEIGHBORHOOD_MAX_JUMPS) {
       throw new RangeError(
-        `jumps must be a whole number from 0 to ${String(MAX_NEIGHBORHOOD_JUMPS)}, got ${String(jumps)}`,
+        `jumps must be a whole number from 0 to ${String(NEIGHBORHOOD_MAX_JUMPS)}, got ${String(jumps)}`,
       );
     }
     if (!this.graph.has(systemId)) return { kind: "unknownSystem", systemId };

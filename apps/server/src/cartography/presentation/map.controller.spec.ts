@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { isApiErrorResponse } from "@yomawari/shared/api-error";
+import { NEIGHBORHOOD_DEFAULT_JUMPS } from "@yomawari/shared/map";
 import { toSystemId } from "../../shared-kernel/system-id.value";
 import { GetNeighborhoodUseCase } from "../application/get-neighborhood.usecase";
 import { createConnection } from "../domain/connection.value";
 import { JumpGraph } from "../domain/jump-graph.service";
 import { createSolarSystem } from "../domain/solar-system.entity";
-import { DEFAULT_NEIGHBORHOOD_JUMPS, MapController } from "./map.controller";
+import { MapController } from "./map.controller";
 
 /** Systems 1..5 in a line, 1-2-3-4-5, at x = 0, 3, 7, 9, 12 and y = 0; an Ansiblex 1-5. */
 const graph = JumpGraph.build(
@@ -73,8 +74,8 @@ describe("MapController.neighborhood", () => {
     expect(body.systems.map((s) => s.point?.x)).toEqual([50, 435.7, 950]);
   });
 
-  it(`defaults to ${String(DEFAULT_NEIGHBORHOOD_JUMPS)} jumps with Ansiblex jump bridges`, () => {
-    expect(DEFAULT_NEIGHBORHOOD_JUMPS).toBe(3);
+  it(`defaults to ${String(NEIGHBORHOOD_DEFAULT_JUMPS)} jumps with Ansiblex jump bridges`, () => {
+    expect(NEIGHBORHOOD_DEFAULT_JUMPS).toBe(3);
     expect(ids({ system: "3" })).toEqual([3, 2, 4, 1, 5]);
     expect(ids({ system: "1", jumps: "1" })).toEqual([1, 2, 5]);
     expect(ids({ system: "1", jumps: "1", jumpBridges: "false" })).toEqual([1, 2]);

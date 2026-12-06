@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { NEIGHBORHOOD_MAX_JUMPS } from "@yomawari/shared/map";
 import { toSystemId } from "../../shared-kernel/system-id.value";
 import { createConnection } from "../domain/connection.value";
 import { JumpGraph } from "../domain/jump-graph.service";
 import { createSolarSystem } from "../domain/solar-system.entity";
 import {
   GetNeighborhoodUseCase,
-  MAX_NEIGHBORHOOD_JUMPS,
   NEIGHBORHOOD_VIEWPORT,
   type Neighborhood,
 } from "./get-neighborhood.usecase";
@@ -131,12 +131,12 @@ describe("GetNeighborhoodUseCase", () => {
     expect(result).toEqual({ kind: "unknownSystem", systemId: 99 });
   });
 
-  it("accepts 0 to MAX_NEIGHBORHOOD_JUMPS jumps", () => {
-    expect(MAX_NEIGHBORHOOD_JUMPS).toBe(10);
-    expect(neighborhood(1, MAX_NEIGHBORHOOD_JUMPS).systems).toHaveLength(5);
+  it("accepts 0 to NEIGHBORHOOD_MAX_JUMPS jumps", () => {
+    expect(NEIGHBORHOOD_MAX_JUMPS).toBe(10);
+    expect(neighborhood(1, NEIGHBORHOOD_MAX_JUMPS).systems).toHaveLength(5);
   });
 
-  it.each([-1, 1.5, MAX_NEIGHBORHOOD_JUMPS + 1, Number.NaN])("throws for %s jumps", (jumps) => {
+  it.each([-1, 1.5, NEIGHBORHOOD_MAX_JUMPS + 1, Number.NaN])("throws for %s jumps", (jumps) => {
     expect(() => useCase.execute({ systemId: id(1), jumps, includeJumpBridges: false })).toThrow(
       RangeError,
     );

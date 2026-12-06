@@ -39,7 +39,7 @@
   - *Position2D* だけを読む。ゲームの星図と同じ並びなので、*Position* の x と z への切り替えは足さない（ADR 0004）。
   - 投影はサーバーで行う。地図の API は決まった大きさの論理的な枠（例: 1000×1000）に写し、web の SVG は `viewBox` で画面に合わせる。
 - ユースケース `GetNeighborhood`（周辺の地図 *Neighborhood*）: 星系1つから N ジャンプ以内の星系（名前、セキュリティ、*SecurityBand*、*JumpDistance*、点）と、その星系どうしの *Connection* を出す。Ansiblex を含めるか選べる。
-  - N は 0〜10（`MAX_NEIGHBORHOOD_JUMPS`）。Jita から 10 ジャンプで 381 星系（SDE 3772124、約 72 KB）。範囲の外は `RangeError`（presentation が先に確かめる）。
+  - N は 0〜10（`NEIGHBORHOOD_MAX_JUMPS`）。Jita から 10 ジャンプで 381 星系（SDE 3772124、約 72 KB）。範囲の外は `RangeError`（presentation が先に確かめる）。
   - 見つけた星系だけを、論理的な枠 1000×1000（余白 50）に投影する。*Position2D* のない星系の点は `null`。
   - つながりは、見つけた星系どうしのものを、組と種類ごとに1つ（小さい ID が先）。いちばん外の輪どうしのつながりも含む。
   - 知らない星系は、例外にせず結果 `unknownSystem` で返す。結果には SDE の版も付ける。

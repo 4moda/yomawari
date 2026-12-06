@@ -1,14 +1,11 @@
 import { apiError, type ApiErrorResponse } from "@yomawari/shared/api-error";
-import type { NeighborhoodResponse } from "@yomawari/shared/map";
-import { toSystemId } from "../../shared-kernel/system-id.value";
 import {
-  MAX_NEIGHBORHOOD_JUMPS,
-  type GetNeighborhoodUseCase,
-  type Neighborhood,
-} from "../application/get-neighborhood.usecase";
-
-/** Used when the query has no `jumps`. */
-export const DEFAULT_NEIGHBORHOOD_JUMPS = 3;
+  NEIGHBORHOOD_DEFAULT_JUMPS,
+  NEIGHBORHOOD_MAX_JUMPS,
+  type NeighborhoodResponse,
+} from "@yomawari/shared/map";
+import { toSystemId } from "../../shared-kernel/system-id.value";
+import type { GetNeighborhoodUseCase, Neighborhood } from "../application/get-neighborhood.usecase";
 
 const WHOLE_NUMBER = /^[0-9]+$/;
 
@@ -16,18 +13,18 @@ const WHOLE_NUMBER = /^[0-9]+$/;
 export class MapController {
   constructor(private readonly getNeighborhood: GetNeighborhoodUseCase) {}
 
-  /** Query: `system` (required), `jumps` (0 to MAX_NEIGHBORHOOD_JUMPS), `jumpBridges` (true/false). */
+  /** Query: `system` (required), `jumps` (0 to NEIGHBORHOOD_MAX_JUMPS), `jumpBridges` (true/false). */
   neighborhood(query: Readonly<Record<string, string>>): NeighborhoodResponse | ApiErrorResponse {
-    const { system, jumps = String(DEFAULT_NEIGHBORHOOD_JUMPS), jumpBridges = "true" } = query;
+    const { system, jumps = String(NEIGHBORHOOD_DEFAULT_JUMPS), jumpBridges = "true" } = query;
     const systemNumber = system !== undefined && WHOLE_NUMBER.test(system) ? Number(system) : 0;
     if (!Number.isSafeInteger(systemNumber) || systemNumber <= 0) {
       return apiError("badRequest", "system must be a system id (a positive whole number)");
     }
     const jumpCount = WHOLE_NUMBER.test(jumps) ? Number(jumps) : -1;
-    if (jumpCount < 0 || jumpCount > MAX_NEIGHBORHOOD_JUMPS) {
+    if (jumpCount < 0 || jumpCount > NEIGHBORHOOD_MAX_JUMPS) {
       return apiError(
         "badRequest",
-        `jumps must be a whole number from 0 to ${String(MAX_NEIGHBORHOOD_JUMPS)}`,
+        `jumps must be a whole number from 0 to ${String(NEIGHBORHOOD_MAX_JUMPS)}`,
       );
     }
     if (jumpBridges !== "true" && jumpBridges !== "false") {

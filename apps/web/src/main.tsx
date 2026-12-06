@@ -1,7 +1,9 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { MapApiClient } from "./infrastructure/map-api.client";
 import { AppPage } from "./presentation/pages/app.page";
 import { I18nProvider } from "./presentation/providers/i18n.provider";
+import { MapApiProvider } from "./presentation/providers/map-api.provider";
 import "./presentation/styles/global.scss";
 
 const root = document.getElementById("root");
@@ -12,7 +14,9 @@ if (root === null) {
 createRoot(root).render(
   <StrictMode>
     <I18nProvider>
-      <AppPage />
+      <MapApiProvider api={new MapApiClient()}>
+        <AppPage />
+      </MapApiProvider>
     </I18nProvider>
   </StrictMode>,
 );
