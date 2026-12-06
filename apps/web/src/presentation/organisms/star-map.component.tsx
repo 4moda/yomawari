@@ -21,6 +21,7 @@ export function StarMap({ neighborhood, onPick }: StarMapProps) {
     <svg
       className={styles.map}
       viewBox={`0 0 ${String(box.width)} ${String(box.height)}`}
+      preserveAspectRatio="xMidYMid meet"
       aria-label={t("map.label")}
     >
       {connections.map(({ from, to, kind }) => {
@@ -38,35 +39,41 @@ export function StarMap({ neighborhood, onPick }: StarMapProps) {
           />
         );
       })}
-      {systems.map(({ id, name, securityBand, point }) => {
-        if (point === null) return null;
-        const pick = () => {
-          onPick(id);
-        };
-        return (
-          <g
-            key={id}
-            className={`${styles.system ?? ""} ${id === start ? (styles.centre ?? "") : ""}`}
-            role="button"
-            tabIndex={0}
-            aria-label={name}
-            onClick={pick}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") pick();
-            }}
-          >
-            <circle
-              className={styles[securityBand]}
-              cx={point.x}
-              cy={point.y}
-              r={id === start ? 13 : 8}
-            />
-            <text className={styles.label} x={point.x} y={point.y + 24}>
-              {name}
-            </text>
-          </g>
-        );
-      })}
+      {/* SVG paints in order, so the centre comes last to sit on top of its neighbours. */}
+      {[...systems.filter((s) => s.id !== start), ...systems.filter((s) => s.id === start)].map(
+        ({ id, name, securityBand, point }) => {
+          if (point === null) return null;
+          const centre = id === start;
+          const pick = () => {
+            onPick(id);
+          };
+          return (
+            <g
+              key={id}
+              className={`${styles.system ?? ""} ${centre ? (styles.centre ?? "") : ""}`}
+              role="button"
+              tabIndex={0}
+              aria-label={name}
+              onClick={pick}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") pick();
+              }}
+            >
+              {/* A ring with a gap around the centre's circle. */}
+              {centre && <circle className={styles.ring} cx={point.x} cy={point.y} r={19} />}
+              <circle
+                className={styles[securityBand]}
+                cx={point.x}
+                cy={point.y}
+                r={centre ? 11 : 8}
+              />
+              <text className={styles.label} x={point.x} y={point.y + (centre ? 38 : 24)}>
+                {name}
+              </text>
+            </g>
+          );
+        },
+      )}
     </svg>
   );
 }

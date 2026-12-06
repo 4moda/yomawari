@@ -1,7 +1,9 @@
 .shell {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+
+  // A fixed height, so the main area has a definite size for the map to fill.
+  height: 100vh;
 }
 
 .header {
@@ -13,8 +15,12 @@
 }
 
 .main {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  min-height: 0;
   padding: 24px;
+  overflow: auto;
 }
 
 .footer {

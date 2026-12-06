@@ -80,10 +80,22 @@ describe("StarMap", () => {
 
     const jita = screen.getByRole("button", { name: "Jita" });
     expect(jita.getAttribute("class")).toMatch(/centre/);
-    expect(jita.querySelector("circle")?.getAttribute("class")).toMatch(/high/);
-    expect(jita.querySelector("circle")?.getAttribute("r")).toBe("13");
+    const [ring, dot] = [...jita.querySelectorAll("circle")];
+    expect(ring?.getAttribute("class")).toMatch(/ring/);
+    expect(dot?.getAttribute("class")).toMatch(/high/);
+    expect(Number(ring?.getAttribute("r"))).toBeGreaterThan(Number(dot?.getAttribute("r")));
     expect(screen.getByRole("button", { name: "Maurasi" }).textContent).toBe("Maurasi");
     expect(screen.queryByRole("button", { name: "Thera" })).toBeNull();
+  });
+
+  it("draws the centre last, on top of the others", () => {
+    const groups = [...show().svg.querySelectorAll("g")];
+
+    expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual([
+      "Perimeter",
+      "Maurasi",
+      "Jita",
+    ]);
   });
 
   it("reports a clicked or keyed system to centre on it", () => {

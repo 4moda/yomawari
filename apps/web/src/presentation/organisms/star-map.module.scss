@@ -1,9 +1,10 @@
 // Sizes are in viewBox units (the server's 1000 x 1000 box), not pixels.
+// The map takes the space its flex parent leaves; the viewBox keeps the aspect ratio.
 .map {
   display: block;
+  flex: 1;
   width: 100%;
-  height: calc(100vh - 220px);
-  min-height: 320px;
+  min-height: 0;
 }
 
 .stargate,
@@ -29,15 +30,26 @@
   }
 }
 
-.centre circle {
+.ring {
+  fill: none;
   stroke: var(--color-accent);
-  stroke-width: 4;
+  stroke-width: 5;
 }
 
+// A dark halo (stroke painted under the fill) keeps a label readable over lines.
 .label {
   fill: var(--color-text);
-  font-size: 18px;
+  stroke: var(--color-bg);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font-size: 15px;
   text-anchor: middle;
+}
+
+.centre .label {
+  font-size: 18px;
+  font-weight: 700;
 }
 
 .high {
