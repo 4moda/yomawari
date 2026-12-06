@@ -81,6 +81,14 @@ apps/web/src/
   domain/          表示用のモデルと計算（地図の投影など）
   application/     画面の状態、ユースケース
   infrastructure/  API クライアント
-  presentation/    ページとコンポーネント（web は handler を持たない）
+  presentation/    画面（web は handler を持たない）。Atomic Design で分ける
+    atoms/         いちばん小さい部品（ボタン、ラベル）
+    molecules/     atoms を組んだ部品
+    organisms/     画面の1区画（地図、ローカルの一覧）
+    templates/     ページの骨組み（配置だけ、データを持たない）
+    pages/         templates に状態とデータを入れたページ
+    hooks/         React の hook
+    styles/        全体のスタイル
+      themes/      色のテーマ（CSS のカスタムプロパティ）
   locales/en/      表示の文字列
 ```
