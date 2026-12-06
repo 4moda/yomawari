@@ -33,8 +33,9 @@ module.exports = {
       },
     },
     // Step 4 adds the layer rules here. Allowed directions (docs/coding-rules.md):
-    //   server: handler -> presentation -> application -> domain; infrastructure -> application, domain.
-    //   Only handler/ may import hono or other runtime adapters; presentation/ must not.
+    //   server: http.handler -> api.routes -> presentation -> application -> domain;
+    //   infrastructure -> application, domain.
+    //   Only src/handler/http.handler.ts may import hono; api.routes.ts imports only presentation.
     //   domain/ imports only itself and shared-kernel/.
   ],
   required: [

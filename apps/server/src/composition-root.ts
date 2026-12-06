@@ -1,10 +1,10 @@
-import { Hono } from "hono";
-import { healthHandler } from "./health/handler/health.handler";
+import type { Hono } from "hono";
+import { createApiRoutes } from "./handler/api.routes";
+import { createHttpHandler } from "./handler/http.handler";
 import { HealthController } from "./health/presentation/health.controller";
 
-/** Builds the HTTP app: creates each controller and mounts its handler. */
+/** Builds the HTTP app: creates the controllers, the routing table and the handler. */
 export function createApp(): Hono {
-  const app = new Hono();
-  app.route("/", healthHandler(new HealthController()));
-  return app;
+  const routes = createApiRoutes({ health: new HealthController() });
+  return createHttpHandler(routes);
 }

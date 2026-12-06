@@ -70,14 +70,16 @@ ls:
     .loader.ts: kebab-case
     .loader.spec.ts: kebab-case
 
-  # Server only: transport entry (Hono today) and controllers without HTTP.
-  "apps/server/src/*/handler/**":
+  # Server only: the one handler folder (routing table + HTTP entry) and controllers without HTTP.
+  "apps/server/src/handler/**":
     .dir: kebab-case
     .*: exists:0
     .*.*: exists:0
     .*.*.*: exists:0
     .handler.ts: kebab-case
     .handler.spec.ts: kebab-case
+    .routes.ts: kebab-case
+    .routes.spec.ts: kebab-case
 
   "apps/server/src/*/presentation/**":
     .dir: kebab-case
