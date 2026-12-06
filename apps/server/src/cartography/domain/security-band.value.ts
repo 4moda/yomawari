@@ -6,11 +6,14 @@ export type SecurityBand = "high" | "low" | "null" | "wormhole";
 const WORMHOLE_IDS = { first: 31000000, last: 31999999 };
 
 /**
- * The band of a system, by the rules in docs/domain/contexts.md. The game shows the security status
- * rounded to one decimal, so 0.45 shows as 0.5 (high), and anything above 0.0 shows as at least 0.1
- * (low). Only 0.0 and below is null.
+ * The band of a system, by the rules in docs/domain/contexts.md, applied to the raw SDE security
+ * status s: high when s >= 0.45, low when 0.0 < s < 0.45, null when s <= 0.0. (The game shows 0.45
+ * as 0.5 and 0.0 < s < 0.05 as 0.1, so the bands match what players see.)
+ *
+ * The displayed number is formatted outside the domain: 0 < s < 0.05 shows as 0.1 and -0.0 is never
+ * shown, so a plain `toFixed(1)` is wrong.
  */
-export function securityBandOf(system: Pick<SolarSystem, "id" | "securityStatus">): SecurityBand {
+export function securityBandOf(system: SolarSystem): SecurityBand {
   if (system.id >= WORMHOLE_IDS.first && system.id <= WORMHOLE_IDS.last) return "wormhole";
   if (system.securityStatus >= 0.45) return "high";
   if (system.securityStatus > 0) return "low";

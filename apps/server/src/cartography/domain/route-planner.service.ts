@@ -15,7 +15,15 @@ export interface Route {
   readonly hops: readonly Hop[];
 }
 
-/** Plans the route with the fewest jumps. Safer-or-shorter preferences come later. */
+/** The systems of a route in order: the start, then where each jump leads. */
+export function routeSystems(route: Route): readonly SystemId[] {
+  return [route.start, ...route.hops.map((hop) => hop.to)];
+}
+
+/**
+ * Plans the route with the fewest jumps. Later: safer-or-shorter preferences, and among routes of
+ * the same length the one with the fewest Ansiblex jumps.
+ */
 export class RoutePlanner {
   constructor(private readonly graph: JumpGraph) {}
 

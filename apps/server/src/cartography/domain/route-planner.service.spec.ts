@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { toSystemId } from "../../shared-kernel/system-id.value";
 import { createConnection, type ConnectionKind } from "./connection.value";
 import { JumpGraph, UnknownSystemError } from "./jump-graph.service";
-import { RoutePlanner, type RouteOptions } from "./route-planner.service";
+import { routeSystems, RoutePlanner, type RouteOptions } from "./route-planner.service";
 import { createSolarSystem } from "./solar-system.entity";
 
 /** "1-2 2-3" means system 1 to 2 and system 2 to 3. */
@@ -103,6 +103,13 @@ describe("RoutePlanner", () => {
 
       expect(plan(both, 1, 2)).toBe("1-2");
     });
+  });
+
+  it("lists the systems of a route, start first", () => {
+    const route = line.plan(toSystemId(1), toSystemId(4));
+
+    expect(route && routeSystems(route)).toEqual([1, 5, 4]);
+    expect(routeSystems({ start: toSystemId(3), hops: [] })).toEqual([3]);
   });
 
   it("throws UnknownSystemError for an unknown start or end", () => {
