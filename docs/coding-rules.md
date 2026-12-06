@@ -11,7 +11,8 @@
 | `domain` | エンティティ、値オブジェクト、ドメインサービス、ドメインイベント、方針（policy） | なし（標準ライブラリだけ） |
 | `application` | ユースケース、ポート（外の世界へのインターフェース） | `domain` |
 | `infrastructure` | ポートの実装（ESI・zKillboard・SSO のクライアント、DB、SDE の読み込み） | `application`、`domain` |
-| `presentation` | HTTP の入口（controller）、UI のコンポーネント | `application`、`domain` |
+| `presentation` | server: controller（入力を確かめ、ユースケースを呼び、出力を整える。HTTP を知らない）。web: ページ、コンポーネント、hook | `application`、`domain` |
+| `handler`（server だけ） | 通信の入口（今は Hono のルート。後でサーバーレスのイベントやキュー）。受け取ったものを通信に依らない入力に変えて controller を呼び、結果を応答に戻す。Hono などの実行環境のライブラリを読み込んでよいのはここだけ | `presentation` |
 
 - 外部の API の JSON の形は `infrastructure` の中で翻訳して止めます（腐敗防止層）。`domain` に ESI の型を持ち込みません。
 - 新しい機能は、まず `docs/domain/` の用語とモデルに足してから、コードを書きます。
@@ -22,14 +23,15 @@
 |---|---|
 | 小文字だけ | `route.ts` |
 | 長い名前はケバブケース | `local-snapshot.ts`、`gang-detector.ts` |
-| レイヤーでの役割は、ピリオドで区切って付ける | `gang.entity.ts`、`standing.value.ts`、`gang-detector.service.ts`、`analyze-local.usecase.ts`、`killmail-source.port.ts`、`gang.repository.ts`、`esi.client.ts`、`local.controller.ts`、`local-panel.component.tsx`、`use-local.hook.ts` |
+| レイヤーでの役割は、ピリオドで区切って付ける | `gang.entity.ts`、`standing.value.ts`、`gang-detector.service.ts`、`analyze-local.usecase.ts`、`killmail-source.port.ts`、`gang.repository.ts`、`esi.client.ts`、`local.handler.ts`、`local.controller.ts`、`local-panel.component.tsx`、`use-local.hook.ts` |
 
 役割の名前は次の中から選びます。
 
 - domain: `entity`、`value`、`service`、`event`、`policy`
 - application: `usecase`、`port`
 - infrastructure: `repository`、`client`、`loader`
-- presentation: `controller`、`component`、`hook`、`page`
+- presentation: server は `controller`、web は `component`、`hook`、`page`
+- handler（server だけ）: `handler`
 
 ## テスト
 
@@ -51,7 +53,7 @@
 | ソースは spec から届く、spec は隣のソースを読み込む、どこからも使われないファイルを置かない | dependency-cruiser（`.dependency-cruiser.cjs`） |
 | 型、書き方 | TypeScript、ESLint、Prettier |
 
-道具で確かめられないこと（`src` の下の、レイヤーでないフォルダの JavaScript など）は、レビューで見ます。
+道具で確かめられないこと（`x.ts` の隣に `x.spec.ts` があること、`src` の下のレイヤーでないフォルダの JavaScript など）は、レビューで見ます。
 
 ## 多言語化（UI）
 
