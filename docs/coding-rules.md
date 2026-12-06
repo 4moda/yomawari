@@ -12,7 +12,7 @@
 | `application` | ユースケース、ポート（外の世界へのインターフェース） | `domain` |
 | `infrastructure` | ポートの実装（ESI・zKillboard・SSO のクライアント、DB、SDE の読み込み） | `application`、`domain` |
 | `presentation` | server: controller（入力を確かめ、ユースケースを呼び、出力を整える。HTTP を知らない）。web: ページ、コンポーネント、hook | `application`、`domain` |
-| `handler`（server だけ） | 通信の入口（今は Hono のルート。後でサーバーレスのイベントやキュー）。受け取ったものを通信に依らない入力に変えて controller を呼び、結果を応答に戻す。Hono などの実行環境のライブラリを読み込んでよいのはここだけ | `presentation` |
+| `handler`（server だけ。`src/handler/` の1か所） | ルーティングの表（`api.routes.ts`、Hono を知らない）と、表から HTTP の入口を作る handler（`http.handler.ts`）。Hono を読み込んでよいのは `http.handler.ts` だけ | `presentation` |
 
 - 外部の API の JSON の形は `infrastructure` の中で翻訳して止めます（腐敗防止層）。`domain` に ESI の型を持ち込みません。
 - 新しい機能は、まず `docs/domain/` の用語とモデルに足してから、コードを書きます。
@@ -23,7 +23,7 @@
 |---|---|
 | 小文字だけ | `route.ts` |
 | 長い名前はケバブケース | `local-snapshot.ts`、`gang-detector.ts` |
-| レイヤーでの役割は、ピリオドで区切って付ける | `gang.entity.ts`、`standing.value.ts`、`gang-detector.service.ts`、`analyze-local.usecase.ts`、`killmail-source.port.ts`、`gang.repository.ts`、`esi.client.ts`、`local.handler.ts`、`local.controller.ts`、`local-panel.component.tsx`、`use-local.hook.ts` |
+| レイヤーでの役割は、ピリオドで区切って付ける | `gang.entity.ts`、`standing.value.ts`、`gang-detector.service.ts`、`analyze-local.usecase.ts`、`killmail-source.port.ts`、`gang.repository.ts`、`esi.client.ts`、`http.handler.ts`、`api.routes.ts`、`local.controller.ts`、`local-panel.component.tsx`、`use-local.hook.ts` |
 
 役割の名前は次の中から選びます。
 
@@ -31,7 +31,7 @@
 - application: `usecase`、`port`
 - infrastructure: `repository`、`client`、`loader`
 - presentation: server は `controller`、web は `component`、`hook`、`page`
-- handler（server だけ）: `handler`
+- handler（server の `src/handler/` だけ）: `handler`、`routes`
 
 ## テスト
 
