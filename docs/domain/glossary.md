@@ -6,10 +6,11 @@
 | ゲート | `Connection`（種類 `stargate`） | 隣の星系へつながる門。SDE の `mapStargates` から読む |
 | Ansiblex | `JumpBridge` | 利用者やグループが登録する、2つの星系をつなぐ橋 |
 | つながり | `Connection` | 2つの星系の間の双方向のジャンプ。種類（`ConnectionKind`）はゲート（`stargate`）か Ansiblex（`jumpBridge`） |
-| ルート | `Route` | 出発地から目的地までの星系の並び |
+| ルート | `Route` | 出発地から目的地までの星系の並び。出発地と *Hop* の並びで持つ |
+| ジャンプ | `Hop` | 隣の星系への1回のジャンプ。行き先と、つながりの種類（ゲートか Ansiblex）を持つ |
 | ジャンプ数 | `JumpDistance` | 2つの星系の間のゲートと橋の数 |
 | 近くの星系 | `NearbySystem` | 出発地（1つかルート）から N ジャンプ以内の星系と、その `JumpDistance` |
-| セキュリティ帯 | `SecurityBand` | high（0.45 以上）、low（0.0〜0.45 未満）、null（0.0 未満）、wormhole |
+| セキュリティ帯 | `SecurityBand` | SDE の生のセキュリティ s で、high（s ≥ 0.45）、low（0.0 < s < 0.45）、null（s ≤ 0.0）、wormhole（J-space の ID）。ゲームでは 0.45 は 0.5、0.0 < s < 0.05 は 0.1 と表示される。決まりは contexts.md |
 | スタンディング | `Standing` | 相手への評価（−10〜+10） |
 | 関係 | `Relation` | スタンディングから決める味方・中立・敵 |
 | 主権 | `Sovereignty` | 星系を持っているアライアンスなど |

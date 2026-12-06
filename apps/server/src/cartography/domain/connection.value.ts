@@ -10,6 +10,12 @@ export interface Connection {
   readonly kind: ConnectionKind;
 }
 
+/** One jump to a neighbouring system, and the kind of connection used for it. */
+export interface Hop {
+  readonly to: SystemId;
+  readonly kind: ConnectionKind;
+}
+
 export class SelfLoopError extends Error {
   override readonly name = "SelfLoopError";
 }

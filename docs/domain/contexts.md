@@ -8,7 +8,12 @@
 - ゲート: エンティティにせず、種類 `stargate` の *Connection* として持つ（SDE の `mapStargates` から読み込む）。
 - **集約 JumpBridgeSet**: 利用者かグループが登録した Ansiblex の組の集まり。
   - 決まり: 同じ組の重複を許さない。両端は実在する星系。
-- 値: *SystemId*、*SecurityStatus*、*SecurityBand*（high / low / null / wormhole）、*SdeVersion*（buildNumber）。
+- 値: *SystemId*、*SdeVersion*（buildNumber）。セキュリティは SDE の生の数（`securityStatus`）のまま持つ。
+- 値 *SecurityBand*（high / low / null / wormhole）: 地図の色分けに使う。
+  - wormhole: 星系 ID が J-space の範囲（31000000〜31999999、Thera を含む）。セキュリティより先に見る。ADR 0004 で確かめた SDE の列には wormhole を示す列がないため、ID で決める。
+  - それ以外は、SDE の生の値 s で決める: high は s ≥ 0.45、low は 0.0 < s < 0.45、null は s ≤ 0.0。（説明: ゲームでは 0.45 は 0.5 と、0.0 < s < 0.05 は 0.1 と表示されるので、表示の帯と同じになる）
+  - 表示する数はドメインの外で書式にする。0 < s < 0.05 は 0.1 と表示し、−0.0 は表示しないので、ただの `toFixed(1)` は誤り。
+  - J-space の ID（31000001〜31002604、Thera は 31000005）は 2026-12-06 に ESI で確かめた。32000000 以上の 401 星系は wormhole ではない。丸めの扱いはゲームではまだ確かめていない。
 - 値 *Connection*: 2つの星系の間の双方向のジャンプ。種類（*ConnectionKind*）は `stargate`（SDE のゲート）か `jumpBridge`（Ansiblex）。
   - 決まり: 両端は別の星系（同じ星系どうしは `SelfLoopError`）。
 - `JumpGraph`: 星系と *Connection* から作るグラフ。作った後は変えない。
@@ -16,7 +21,13 @@
   - 同じ組と種類のつながりが重なったら（SDE はゲートを両側から載せる）、1つにまとめる。同じ組にゲートと Ansiblex があれば両方を持ち、Ansiblex を除いてもゲートは残る。
   - つながりのない星系も持てる。
   - 隣の星系を、Ansiblex を含めるか除くかを選んで出す。
-- `RoutePlanner`: 最短の道を出す。避ける星系を指定できる。
+  - 星系から出るジャンプを *Hop*（行き先と種類）の並びで出す。行き先の ID 順で、同じ組ではゲートが先。すべての星系も ID 順で出せる。
+- `RoutePlanner`: ジャンプ数が最短の *Route*（出発地と *Hop* の並び）を出す（幅優先探索）。Ansiblex を使うかを選べ、各ジャンプの種類が分かる。
+  - 避ける星系を指定できる。出発地と目的地は、避ける星系に入っていても避けない（全体の回避リストを持ったまま、その星系へ行けるように）。地図にない ID は無視する。
+  - ルートの星系の並び（出発地と各ジャンプの行き先）は `routeSystems(route)` で出す。
+  - 道がなければ `null`（例外にしない）。出発地と目的地が同じなら、ジャンプのないルート。知らない出発地・目的地は `UnknownSystemError`。
+  - 同じ長さの道が複数あれば、出発地から順に、各ジャンプでいちばん小さい ID を選ぶ。同じ組にゲートと Ansiblex があればゲートを使う（燃料が要らない）。
+  - 後から: 安全な道を選ぶ（セキュリティで重みを付ける）。同じ長さの道のうち、Ansiblex の少ない道を選ぶ。
 - `NeighborhoodFinder`: 1つ以上の出発地（星系1つか、ルートの星系の並び）から N ジャンプ以内の星系を、いちばん近い出発地からの *JumpDistance* と一緒に *NearbySystem* として出す（全部の出発地を 0 から始める幅優先探索）。Ansiblex を含めるか選べる。N = 0 なら出発地だけ。出発地が空なら `RangeError`、知らない出発地は `UnknownSystemError`。
 - `MapProjection`: 座標を画面の平面に写す（*Position2D* を使う）。
 
