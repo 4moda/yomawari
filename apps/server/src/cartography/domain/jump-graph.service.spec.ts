@@ -53,13 +53,26 @@ describe("JumpGraph", () => {
     expect(graph.neighbors(urlen, options)).toEqual([perimeter]);
   });
 
+  it("lists the jumps out of a system with their kind, stargate first on the same pair", () => {
+    expect(graph.connectionsOf(jita)).toEqual([
+      { to: urlen, kind: "jumpBridge" },
+      { to: perimeter, kind: "stargate" },
+      { to: perimeter, kind: "jumpBridge" },
+    ]);
+    expect(graph.connectionsOf(jita, { includeJumpBridges: false })).toEqual([
+      { to: perimeter, kind: "stargate" },
+    ]);
+  });
+
   it("allows a system without connections", () => {
     expect(graph.has(isolated)).toBe(true);
     expect(graph.neighbors(isolated)).toEqual([]);
+    expect(graph.connectionsOf(isolated)).toEqual([]);
   });
 
-  it("returns the system data", () => {
+  it("returns the system data, and all systems sorted by id", () => {
     expect(graph.system(jita).name).toBe("Jita");
+    expect(graph.systems().map((s) => s.name)).toEqual(["Tanoo", "Urlen", "Jita", "Perimeter"]);
   });
 
   it("throws UnknownSystemError when asked about an unknown system", () => {
@@ -67,6 +80,7 @@ describe("JumpGraph", () => {
 
     expect(graph.has(unknown)).toBe(false);
     expect(() => graph.neighbors(unknown)).toThrow(UnknownSystemError);
+    expect(() => graph.connectionsOf(unknown)).toThrow(UnknownSystemError);
     expect(() => graph.system(unknown)).toThrow(UnknownSystemError);
   });
 

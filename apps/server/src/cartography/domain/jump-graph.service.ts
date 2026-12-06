@@ -1,5 +1,5 @@
 import type { SystemId } from "../../shared-kernel/system-id.value";
-import type { Connection } from "./connection.value";
+import type { Connection, ConnectionKind, Hop } from "./connection.value";
 import { createSolarSystem, type SolarSystem } from "./solar-system.entity";
 
 export class UnknownSystemError extends Error {
@@ -34,7 +34,7 @@ type Adjacency = Map<SystemId, Set<SystemId>>;
  */
 export class JumpGraph {
   private constructor(
-    private readonly systems: ReadonlyMap<SystemId, SolarSystem>,
+    private readonly byId: ReadonlyMap<SystemId, SolarSystem>,
     private readonly stargates: Adjacency,
     private readonly jumpBridges: Adjacency,
   ) {
@@ -63,26 +63,42 @@ export class JumpGraph {
   }
 
   has(id: SystemId): boolean {
-    return this.systems.has(id);
+    return this.byId.has(id);
   }
 
   /** Throws UnknownSystemError if the system is not on the map. */
   system(id: SystemId): SolarSystem {
-    const system = this.systems.get(id);
+    const system = this.byId.get(id);
     if (system === undefined) throw new UnknownSystemError(id);
     return system;
   }
 
+  /** All systems, sorted by id. */
+  systems(): readonly SolarSystem[] {
+    return [...this.byId.values()].sort((a, b) => a.id - b.id);
+  }
+
+  /**
+   * The jumps out of a system, sorted by the system they lead to, then stargate before Ansiblex.
+   * Throws UnknownSystemError for an unknown system.
+   */
+  connectionsOf(id: SystemId, options: NeighborOptions = {}): readonly Hop[] {
+    this.system(id);
+    const hops: Hop[] = [...(this.stargates.get(id) ?? [])].map((to) => ({ to, kind: "stargate" }));
+    if (options.includeJumpBridges ?? true) {
+      for (const to of this.jumpBridges.get(id) ?? []) hops.push({ to, kind: "jumpBridge" });
+    }
+    return hops.sort((a, b) => a.to - b.to || KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
+  }
+
   /** The systems one jump away, sorted by id. Throws UnknownSystemError for an unknown system. */
   neighbors(id: SystemId, options: NeighborOptions = {}): readonly SystemId[] {
-    this.system(id);
-    const result = new Set(this.stargates.get(id));
-    if (options.includeJumpBridges ?? true) {
-      for (const neighbor of this.jumpBridges.get(id) ?? []) result.add(neighbor);
-    }
-    return [...result].sort((a, b) => a - b);
+    return [...new Set(this.connectionsOf(id, options).map((hop) => hop.to))];
   }
 }
+
+/** Stargates come first: they need no fuel, so a route prefers them when both exist. */
+const KIND_ORDER: Readonly<Record<ConnectionKind, number>> = { stargate: 0, jumpBridge: 1 };
 
 function link(adjacency: Adjacency, from: SystemId, to: SystemId): void {
   const neighbors = adjacency.get(from) ?? new Set<SystemId>();
