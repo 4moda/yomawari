@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { AppPage } from "./presentation/app.page";
+import { I18nProvider } from "./presentation/i18n-provider.component";
 
 const root = document.getElementById("root");
 if (root === null) {
@@ -9,6 +10,8 @@ if (root === null) {
 
 createRoot(root).render(
   <StrictMode>
-    <AppPage />
+    <I18nProvider>
+      <AppPage />
+    </I18nProvider>
   </StrictMode>,
 );
