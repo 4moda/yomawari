@@ -4,13 +4,19 @@
 
 ## Cartography（星図）
 
-- エンティティ: 星系 `SolarSystem`（ID、名前、星座、地域、セキュリティ、*Position*、*Position2D*）、ゲート `Stargate`（行き先の星系）。どちらも SDE から読み、変えない。
+- エンティティ: 星系 `SolarSystem`（ID、名前、星座、地域、セキュリティ、*Position*、*Position2D*）、ゲート `Stargate`（行き先の星系）。どちらも SDE から読み、変えない。ゲートは、ドメインでは種類 `stargate` の *Connection* として持つ（SDE の読み込みで変える）。
 - **集約 JumpBridgeSet**: 利用者かグループが登録した Ansiblex の組の集まり。
   - 決まり: 同じ組の重複を許さない。両端は実在する星系。
 - 値: *SystemId*、*SecurityStatus*、*SecurityBand*（high / low / null / wormhole）、*SdeVersion*（buildNumber）。
-- `JumpGraph`: ゲートと Ansiblex から作るグラフ。
+- 値 *Connection*: 2つの星系の間の双方向のジャンプ。種類（*ConnectionKind*）は `stargate`（SDE のゲート）か `jumpBridge`（Ansiblex）。
+  - 決まり: 両端は別の星系（同じ星系どうしは `SelfLoopError`）。
+- `JumpGraph`: 星系と *Connection* から作るグラフ。作った後は変えない。
+  - 決まり: 同じ星系を2回渡さない（`DuplicateSystemError`）。両端は渡した星系の中にある（`UnknownSystemError`）。
+  - 同じ組と種類のつながりが重なったら（SDE はゲートを両側から載せる）、1つにまとめる。同じ組にゲートと Ansiblex があれば両方を持ち、Ansiblex を除いてもゲートは残る。
+  - つながりのない星系も持てる。
+  - 隣の星系を、Ansiblex を含めるか除くかを選んで出す。
 - `RoutePlanner`: 最短の道を出す。避ける星系を指定できる。
-- `NeighborhoodFinder`: ある星系やルートから N ジャンプ以内の星系を出す。
+- `NeighborhoodFinder`: ある星系やルートから N ジャンプ以内の星系を、それぞれの *JumpDistance* と一緒に出す（幅優先探索）。Ansiblex を含めるか選べる。N = 0 なら出発地だけ。知らない出発地は `UnknownSystemError`。
 - `MapProjection`: 座標を画面の平面に写す（*Position2D* を使う）。
 
 ## Diplomacy（関係）

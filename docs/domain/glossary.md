@@ -5,6 +5,7 @@
 | 星系 | `SolarSystem` | EVE の星系。SDE から読む |
 | ゲート | `Stargate` | 隣の星系へつながる門 |
 | Ansiblex | `JumpBridge` | 利用者やグループが登録する、2つの星系をつなぐ橋 |
+| つながり | `Connection` | 2つの星系の間の双方向のジャンプ。種類（`ConnectionKind`）はゲート（`stargate`）か Ansiblex（`jumpBridge`） |
 | ルート | `Route` | 出発地から目的地までの星系の並び |
 | ジャンプ数 | `JumpDistance` | 2つの星系の間のゲートと橋の数 |
 | セキュリティ帯 | `SecurityBand` | high（0.45 以上）、low（0.0〜0.45 未満）、null（0.0 未満）、wormhole |

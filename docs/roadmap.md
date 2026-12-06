@@ -18,7 +18,7 @@
 | 4 | レイヤーの境界の lint | オニオンの依存の向きを dependency-cruiser の規則で強制する（server と web のレイヤー、Hono は `http.handler.ts` だけ、コンテキストをまたがない、`domain` は自分自身と `shared-kernel` だけで npm と `packages/shared` を使わない、`packages/shared` は `apps` を読み込まない） | 完了 |
 | 5 | 多言語化の土台 | i18next と react-i18next で UI の文字列を `locales/en` から読む。キーの抜けは、`en` の JSON から作るキーの型で型チェックが見つける（テストは書かない）。presentation から `locales/` を読めるよう境界の規則を足す | 完了 |
 | 6 | UI の土台 | Atomic Design のフォルダ（atoms、molecules、organisms、templates、pages）、`sass-embedded` で SCSS と CSS Modules、色のテーマを CSS のカスタムプロパティにして `styles/themes/` に切り出す、Stylelint でテーマのファイル以外の色の直書きを禁じる、フォントの指定をはっきり書く、スクリーンショットの撮り直し。context の provider は `providers/`（役割 `provider`）に置く | 完了 |
-| 7 | Cartography のドメイン | 星系、ゲート、Ansiblex、`JumpGraph`、`RoutePlanner`、`NeighborhoodFinder`、`MapProjection` | 予定 |
+| 7 | Cartography のドメイン | 星系、ゲート、Ansiblex、`JumpGraph`、`RoutePlanner`、`NeighborhoodFinder`、`MapProjection`。7a: 値とエンティティ、`JumpGraph`、`NeighborhoodFinder`。7b: `RoutePlanner`、`MapProjection` | 7a プルリクエスト |
 | 8 | SDE の取り込み | 公式 SDE から地図用の JSON を作るローダー（`buildNumber` 付き） | 予定 |
 | 9 | 地図の API | 周辺の星系とつながりを返す REST API | 予定 |
 | 10 | 地図の画面 | 周辺の地図を SVG で描く。E2E とスナップショット。最初の API クライアントは `main.tsx` で React の context の provider を通して渡す（`main.tsx` をレイヤーの規則の例外にしない） | 予定 |
