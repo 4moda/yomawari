@@ -1,22 +1,111 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { describe, expect, it, vi } from "vitest";
+import type { MapApi } from "../../application/map-api.port";
 import { I18nProvider } from "../providers/i18n.provider";
+import { MapApiProvider } from "../providers/map-api.provider";
 import { AppPage } from "./app.page";
 
+const jita = {
+  id: 30000142,
+  name: "Jita",
+  securityStatus: 0.945913,
+  securityBand: "high",
+} as const;
+
+function fakeApi() {
+  return {
+    searchSystems: vi.fn<MapApi["searchSystems"]>(() =>
+      Promise.resolve({ kind: "ok", value: { systems: [jita] } }),
+    ),
+    neighborhood: vi.fn<MapApi["neighborhood"]>((start) =>
+      Promise.resolve({
+        kind: "ok",
+        value: {
+          start,
+          box: { width: 1000, height: 1000 },
+          systems: [{ ...jita, distance: 0, point: { x: 500, y: 500 } }],
+          connections: [],
+          sdeBuildNumber: 1,
+        },
+      }),
+    ),
+  };
+}
+
+function show(api: MapApi) {
+  render(<AppPage />, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <I18nProvider>
+        <MapApiProvider api={api}>{children}</MapApiProvider>
+      </I18nProvider>
+    ),
+  });
+}
+
 describe("AppPage", () => {
-  it("shows the app title as the heading in the banner", () => {
-    render(<AppPage />, { wrapper: I18nProvider });
+  it("shows the app title as the heading in the banner and a hint in the main area", () => {
+    show(fakeApi());
 
     const heading = screen.getByRole("heading", { level: 1 });
     expect(heading.textContent).toBe("yomawari");
     expect(screen.getByRole("banner").contains(heading)).toBe(true);
+    expect(screen.getByRole("main").textContent).toBe(
+      "Search for a system to see the map around it.",
+    );
   });
 
-  it("says what the app is for in the main landmark", () => {
-    render(<AppPage />, { wrapper: I18nProvider });
+  it("searches only from 2 characters, without spaces around them", () => {
+    const api = fakeApi();
+    show(api);
+    const box = screen.getByLabelText("Find a system");
 
-    expect(screen.getByRole("main").textContent).toBe(
-      "Situational awareness for EVE Online pilots.",
+    fireEvent.change(box, { target: { value: " j " } });
+    expect(api.searchSystems).not.toHaveBeenCalled();
+    fireEvent.change(box, { target: { value: " ji  " } });
+    expect(api.searchSystems).toHaveBeenCalledWith("ji");
+  });
+
+  it("loads the neighbourhood of the picked system with the chosen jumps", async () => {
+    const api = fakeApi();
+    show(api);
+
+    fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "jita" } });
+    fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
+
+    expect(await screen.findByText("1 system in a 3-jump range")).toBeDefined();
+    expect(api.neighborhood).toHaveBeenLastCalledWith(30000142, 3);
+    expect(screen.getByLabelText<HTMLInputElement>("Find a system").value).toBe("");
+
+    fireEvent.change(screen.getByLabelText("Jumps"), { target: { value: "5" } });
+    expect(await screen.findByText("1 system in a 5-jump range")).toBeDefined();
+    expect(api.neighborhood).toHaveBeenLastCalledWith(30000142, 5);
+  });
+
+  it("loads again when the same system is picked after an error", async () => {
+    const api = fakeApi();
+    api.neighborhood.mockResolvedValueOnce({ kind: "error", code: "internal" });
+    show(api);
+    const pickJita = async () => {
+      fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "jita" } });
+      fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
+    };
+
+    await pickJita();
+    expect(await screen.findByText("Could not load the map. Try again.")).toBeDefined();
+    await pickJita();
+
+    expect(await screen.findByText("1 system in a 3-jump range")).toBeDefined();
+    expect(api.neighborhood).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows the CCP notice with a link to the licence in the footer", () => {
+    show(fakeApi());
+
+    const footer = screen.getByRole("contentinfo");
+    expect(footer.textContent).toContain("This project is not affiliated with CCP.");
+    expect(screen.getByRole("link", { name: "EVE Developer License" }).getAttribute("href")).toBe(
+      "https://developers.eveonline.com/license-agreement",
     );
   });
 });

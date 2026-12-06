@@ -1,6 +1,27 @@
 {
   "app": {
-    "title": "yomawari",
-    "tagline": "Situational awareness for EVE Online pilots."
+    "title": "yomawari"
+  },
+  "search": {
+    "label": "Find a system",
+    "placeholder": "System name",
+    "results": "Matching systems",
+    "noMatches": "No systems found.",
+    "failed": "The search failed. Try again."
+  },
+  "jumps": {
+    "label": "Jumps"
+  },
+  "map": {
+    "hint": "Search for a system to see the map around it.",
+    "loading": "Loading the map…",
+    "notFound": "That system is not on the map.",
+    "failed": "Could not load the map. Try again.",
+    "wormhole": "No map for wormhole space.",
+    "summary_one": "{{count}} system in a {{jumps}}-jump range",
+    "summary_other": "{{count}} systems in a {{jumps}}-jump range"
+  },
+  "footer": {
+    "license": "The star map data comes from CCP's static data export and is used under the <license>EVE Developer License</license>. © CCP hf. All rights reserved. \"EVE\", \"EVE Online\", \"CCP\", and all related logos and images are trademarks or registered trademarks of CCP hf. This project is not affiliated with CCP."
   }
 }

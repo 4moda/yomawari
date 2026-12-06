@@ -1,9 +1,16 @@
 /**
  * Path of the neighbourhood map: the systems within N jumps of one system.
- * Query: `system` (system id, required), `jumps` (0 to 10, default 3),
- * `jumpBridges` (`true` or `false`, default `true`). Errors: ApiErrorResponse (api-error.ts).
+ * Query: `system` (system id, required), `jumps` (0 to NEIGHBORHOOD_MAX_JUMPS, default
+ * NEIGHBORHOOD_DEFAULT_JUMPS), `jumpBridges` (`true` or `false`, default `true`).
+ * Errors: ApiErrorResponse (api-error.ts).
  */
 export const NEIGHBORHOOD_PATH = "/api/map/neighborhood";
+
+/** The most jumps a neighbourhood may reach. From Jita, 10 jumps is 381 systems (SDE build 3772124). */
+export const NEIGHBORHOOD_MAX_JUMPS = 10;
+
+/** Used when the query has no `jumps`; the web starts with it too. */
+export const NEIGHBORHOOD_DEFAULT_JUMPS = 3;
 
 /** The controller fails to compile if the domain adds a value; remove values here by hand. */
 export type SecurityBand = "high" | "low" | "null" | "wormhole";

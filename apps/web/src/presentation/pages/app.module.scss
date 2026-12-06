@@ -4,7 +4,10 @@
   font-weight: 600;
 }
 
-.tagline {
-  margin: 0;
-  color: var(--color-text-muted);
+.notice {
+  margin: 0 0 4px;
+
+  a {
+    color: inherit;
+  }
 }
