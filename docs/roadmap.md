@@ -13,7 +13,7 @@
 |---|---|---|---|
 | 1 | モノレポの土台 | Yarn のワークスペース（mise でバージョンを固定）、TypeScript、ESLint、Prettier、Vitest、`apps/server`・`apps/web`・`packages/shared` の骨組み、ファイル名とテストの決まりを確かめる仕組み（ls-lint、dependency-cruiser） | 完了 |
 | 2 | E2E とスナップショット | Playwright、サーバーと画面を立ち上げて撮る仕組み、スナップショットの保存場所、レビュー用のコマンド | PR |
-| 3 | CI | GitHub Actions。mise-action で道具をそろえ、1つのジョブで `yarn check` を走らせる。後で E2E も足す。agent ができたら Windows のランナーも使う | 予定 |
+| 3 | CI | GitHub Actions。mise-action で道具をそろえ、1つのジョブで `yarn check` を走らせる。後で E2E も足す。E2E のスクリーンショットをどの OS の基準の画像と比べるかを決める（Windows のランナー、Docker か CI で作る Linux の画像、Linux の画像だけにする、のどれか）。E2E が失敗したら `test-results/` を成果物（artifact）として上げる。agent ができたら Windows のランナーも使う | 予定 |
 | 4 | レイヤーの境界の lint | オニオンの依存の向きを lint で強制する（dependency-cruiser の規則、eslint-plugin-boundaries など）。`domain` が読み込めるのは、自分自身と `shared-kernel` だけ | 予定 |
 | 5 | 多言語化の土台 | UI の文字列を `locales/en` から読む仕組みと、キーの抜けを確かめるテスト | 予定 |
 | 6 | Cartography のドメイン | 星系、ゲート、Ansiblex、`JumpGraph`、`RoutePlanner`、`NeighborhoodFinder`、`MapProjection` | 予定 |

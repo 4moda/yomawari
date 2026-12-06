@@ -15,15 +15,19 @@ ls:
     .*.*.tsx: kebab-case
 
   # Playwright tests (*.e2e.ts) and their committed screenshots (x-chromium-win32.png).
-  # ".dir" also checks the key's own folder.
+  # No helpers and no subfolders except the flat __screenshots__ folder.
+  # ".dir" also checks the key's own folder, so "e2e" must match too.
   "apps/web/e2e":
-    .dir: kebab-case | regex:__screenshots__
+    .dir: regex:(e2e|__screenshots__)
     .*: exists:0
+    .*.*: exists:0
+    .*.*.*: exists:0
     .e2e.ts: kebab-case
 
   "apps/web/e2e/__screenshots__":
     .dir: regex:__screenshots__
     .*: exists:0
+    .*.*: exists:0
     .png: kebab-case
 
   # Source roots: TypeScript only.
