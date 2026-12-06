@@ -55,7 +55,7 @@ export function AppPage() {
         </p>
       }
     >
-      <NeighborhoodPanel result={neighborhood} jumps={jumps} />
+      <NeighborhoodPanel result={neighborhood} jumps={jumps} onPick={pickCentre} />
     </AppShellTemplate>
   );
 }

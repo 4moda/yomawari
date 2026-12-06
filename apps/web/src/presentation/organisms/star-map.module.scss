@@ -1,0 +1,57 @@
+// Sizes are in viewBox units (the server's 1000 x 1000 box), not pixels.
+.map {
+  display: block;
+  width: 100%;
+  height: calc(100vh - 220px);
+  min-height: 320px;
+}
+
+.stargate,
+.jump-bridge {
+  stroke: var(--color-text-muted);
+  stroke-width: 2;
+}
+
+.jump-bridge {
+  stroke-dasharray: 8 6;
+}
+
+.system {
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: none;
+
+    circle {
+      stroke: var(--color-text);
+      stroke-width: 3;
+    }
+  }
+}
+
+.centre circle {
+  stroke: var(--color-accent);
+  stroke-width: 4;
+}
+
+.label {
+  fill: var(--color-text);
+  font-size: 18px;
+  text-anchor: middle;
+}
+
+.high {
+  fill: var(--color-sec-high);
+}
+
+.low {
+  fill: var(--color-sec-low);
+}
+
+.null {
+  fill: var(--color-sec-null);
+}
+
+.wormhole {
+  fill: var(--color-sec-wormhole);
+}

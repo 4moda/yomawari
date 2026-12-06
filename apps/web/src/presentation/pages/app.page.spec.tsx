@@ -24,7 +24,7 @@ function fakeApi() {
         value: {
           start,
           box: { width: 1000, height: 1000 },
-          systems: [{ ...jita, distance: 0, point: { x: 500, y: 500 } }],
+          systems: [{ ...jita, id: start, distance: 0, point: { x: 500, y: 500 } }],
           connections: [],
           sdeBuildNumber: 1,
         },
@@ -97,6 +97,32 @@ describe("AppPage", () => {
 
     expect(await screen.findByText("1 system in a 3-jump range")).toBeDefined();
     expect(api.neighborhood).toHaveBeenCalledTimes(2);
+  });
+
+  it("centres on a system clicked on the map", async () => {
+    const api = fakeApi();
+    api.neighborhood.mockImplementationOnce((start) =>
+      Promise.resolve({
+        kind: "ok",
+        value: {
+          start,
+          box: { width: 1000, height: 1000 },
+          systems: [
+            { ...jita, distance: 0, point: { x: 50, y: 500 } },
+            { ...jita, id: 30000144, name: "Perimeter", distance: 1, point: { x: 950, y: 500 } },
+          ],
+          connections: [{ from: 30000142, to: 30000144, kind: "stargate" }],
+          sdeBuildNumber: 1,
+        },
+      }),
+    );
+    show(api);
+
+    fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "jita" } });
+    fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Perimeter" }));
+
+    expect(api.neighborhood).toHaveBeenLastCalledWith(30000144, 3);
   });
 
   it("shows the CCP notice with a link to the licence in the footer", () => {

@@ -1,0 +1,97 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { NeighborhoodResponse } from "@yomawari/shared/map";
+import { I18nProvider } from "../providers/i18n.provider";
+import { StarMap } from "./star-map.component";
+
+/** Jita (centre) - Perimeter by gate, Jita - Maurasi by Ansiblex, and a J-space system. */
+const neighborhood: NeighborhoodResponse = {
+  start: 1,
+  box: { width: 1000, height: 800 },
+  systems: [
+    {
+      id: 1,
+      name: "Jita",
+      securityStatus: 0.9,
+      securityBand: "high",
+      distance: 0,
+      point: { x: 50, y: 400 },
+    },
+    {
+      id: 2,
+      name: "Perimeter",
+      securityStatus: 0.3,
+      securityBand: "low",
+      distance: 1,
+      point: { x: 950, y: 400 },
+    },
+    {
+      id: 3,
+      name: "Maurasi",
+      securityStatus: -0.2,
+      securityBand: "null",
+      distance: 1,
+      point: { x: 500, y: 50 },
+    },
+    {
+      id: 31000005,
+      name: "Thera",
+      securityStatus: -1,
+      securityBand: "wormhole",
+      distance: 1,
+      point: null,
+    },
+  ],
+  connections: [
+    { from: 1, to: 2, kind: "stargate" },
+    { from: 1, to: 3, kind: "jumpBridge" },
+    { from: 1, to: 31000005, kind: "stargate" },
+  ],
+  sdeBuildNumber: 1,
+};
+
+function show(onPick = vi.fn()) {
+  const { container } = render(<StarMap neighborhood={neighborhood} onPick={onPick} />, {
+    wrapper: I18nProvider,
+  });
+  const svg = container.querySelector("svg");
+  if (svg === null) throw new Error("no svg");
+  return { svg, onPick };
+}
+
+describe("StarMap", () => {
+  it("uses the response box as the viewBox", () => {
+    expect(show().svg.getAttribute("viewBox")).toBe("0 0 1000 800");
+  });
+
+  it("draws each connection between placed systems, Ansiblex apart from gates", () => {
+    const lines = [...show().svg.querySelectorAll("line")];
+
+    expect(lines.map((l) => [l.getAttribute("x2"), l.getAttribute("y2")])).toEqual([
+      ["950", "400"],
+      ["500", "50"],
+    ]);
+    expect(lines[0]?.getAttribute("class")).toMatch(/stargate/);
+    expect(lines[1]?.getAttribute("class")).toMatch(/jump-bridge/);
+  });
+
+  it("draws placed systems by band with their names, the centre highlighted", () => {
+    show();
+
+    const jita = screen.getByRole("button", { name: "Jita" });
+    expect(jita.getAttribute("class")).toMatch(/centre/);
+    expect(jita.querySelector("circle")?.getAttribute("class")).toMatch(/high/);
+    expect(jita.querySelector("circle")?.getAttribute("r")).toBe("13");
+    expect(screen.getByRole("button", { name: "Maurasi" }).textContent).toBe("Maurasi");
+    expect(screen.queryByRole("button", { name: "Thera" })).toBeNull();
+  });
+
+  it("reports a clicked or keyed system to centre on it", () => {
+    const { onPick } = show();
+
+    fireEvent.click(screen.getByRole("button", { name: "Perimeter" }));
+    fireEvent.keyDown(screen.getByRole("button", { name: "Maurasi" }), { key: "Enter" });
+
+    expect(onPick.mock.calls).toEqual([[2], [3]]);
+  });
+});
