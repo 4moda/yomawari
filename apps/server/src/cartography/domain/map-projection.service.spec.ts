@@ -28,7 +28,7 @@ function project(...points: [number, number][]) {
 
 describe("MapProjection", () => {
   it("fills the width of a wide map and centres it vertically, with y flipped", () => {
-    // Y_DIRECTION = -1 (not yet checked in game): a larger position2D y is higher on the screen.
+    // Y_DIRECTION = -1 (north is up, per the SDE coordinates of known systems): larger y is higher.
     const map = projection.project(systems([0, 0], [90, 20]));
 
     expect(map.scale).toBe(1);

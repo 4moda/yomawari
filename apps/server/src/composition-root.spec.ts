@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HEALTH_PATH } from "@yomawari/shared/health";
-import { NEIGHBORHOOD_PATH } from "@yomawari/shared/map";
+import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import { loadStarMap } from "./cartography/infrastructure/star-map.loader";
 import { createApp } from "./composition-root";
 
@@ -80,6 +80,17 @@ describe("createApp", () => {
     });
     expect(unknown.status).toBe(404);
     expect(await unknown.json()).toMatchObject({ error: { code: "notFound" } });
+  });
+
+  it("serves the system name search from the star map", async () => {
+    const found = await app.request(`${SYSTEM_SEARCH_PATH}?q=JI`);
+    const tooShort = await app.request(`${SYSTEM_SEARCH_PATH}?q=J`);
+
+    expect(found.status).toBe(200);
+    expect(await found.json()).toEqual({
+      systems: [{ id: 30000142, name: "Jita", securityStatus: 0.945913, securityBand: "high" }],
+    });
+    expect(tooShort.status).toBe(400);
   });
 
   it("returns 404 for unknown paths", async () => {

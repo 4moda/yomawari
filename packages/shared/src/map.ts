@@ -39,3 +39,32 @@ export interface NeighborhoodResponse {
   /** The SDE build the map was made from. */
   readonly sdeBuildNumber: number;
 }
+
+/**
+ * Path of the system name search. Query: `q`, at least SYSTEM_SEARCH_MIN_LENGTH characters
+ * after trimming (shorter is badRequest). Errors: ApiErrorResponse (api-error.ts).
+ */
+export const SYSTEM_SEARCH_PATH = "/api/systems/search";
+
+/** A shorter `q` would match too much of the map to be useful. */
+export const SYSTEM_SEARCH_MIN_LENGTH = 2;
+
+/** The most systems one search returns. */
+export const SYSTEM_SEARCH_MAX_RESULTS = 10;
+
+export interface SystemSearchResponseSystem {
+  readonly id: number;
+  /** The SDE English name; never translated. */
+  readonly name: string;
+  /** The raw SDE value, -1.0 to 1.0. Format it by the rules in docs/domain/contexts.md. */
+  readonly securityStatus: number;
+  readonly securityBand: SecurityBand;
+}
+
+export interface SystemSearchResponse {
+  /**
+   * Names matching `q` without regard to case: names that start with it first, then names that
+   * contain it; each group sorted by name. At most SYSTEM_SEARCH_MAX_RESULTS; may be empty.
+   */
+  readonly systems: readonly SystemSearchResponseSystem[];
+}
