@@ -1,5 +1,7 @@
 # コーディングの決まり
 
+人が保守できないもの（コード、道具、スクリプト、文書）は作りません。自前の仕組みより定評のある道具と素直なコードを選び、設定は短く、文書も短くします。
+
 ## レイヤー（オニオンアーキテクチャ）
 
 依存は外側から内側へ向かう一方向だけにします。内側は外側を知りません。
@@ -37,6 +39,19 @@
 - テストは Vitest で書きます（UI は Testing Library）。
 - Rust（agent）は、`watcher.rs` の隣に `watcher.spec.rs` を置き、`watcher.rs` の中で `#[cfg(test)] #[path = "watcher.spec.rs"] mod spec;` と読み込みます。
 - ゲームのチャットログを、そのままテストの材料に入れません。形だけをまねた例文を作ります。
+- E2E テストは `apps/web/e2e/` に `*.e2e.ts` の名前で置きます。Vitest では走らせず、隣の spec も要りません。
+
+## 決まりを確かめる道具
+
+`yarn check` で全部、`yarn check:files` でファイルの決まりだけを確かめます。
+
+| 決まり | 道具 |
+|---|---|
+| ファイル名とフォルダ名がケバブケース、レイヤーのフォルダでは決まった役割だけ、`src` に JavaScript を置かない | ls-lint（`.ls-lint.yml`） |
+| ソースは spec から届く、spec は隣のソースを読み込む、どこからも使われないファイルを置かない | dependency-cruiser（`.dependency-cruiser.cjs`） |
+| 型、書き方 | TypeScript、ESLint、Prettier |
+
+道具で確かめられないこと（`src` の下の、レイヤーでないフォルダの JavaScript など）は、レビューで見ます。
 
 ## 多言語化（UI）
 

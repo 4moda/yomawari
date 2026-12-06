@@ -11,21 +11,25 @@
 
 | # | 作業 | 中身 | 状態 |
 |---|---|---|---|
-| 1 | モノレポの土台 | Yarn のワークスペース（mise でバージョンを固定）、TypeScript、ESLint、Prettier、Vitest、`apps/server`・`apps/web`・`packages/shared` の骨組み、ファイル名とテストの決まりを確かめるスクリプト | PR |
+| 1 | モノレポの土台 | Yarn のワークスペース（mise でバージョンを固定）、TypeScript、ESLint、Prettier、Vitest、`apps/server`・`apps/web`・`packages/shared` の骨組み、ファイル名とテストの決まりを確かめる仕組み（ls-lint、dependency-cruiser） | PR |
 | 2 | E2E とスナップショット | Playwright、サーバーと画面を立ち上げて撮る仕組み、スナップショットの保存場所、レビュー用のコマンド | 予定 |
-| 3 | 多言語化の土台 | UI の文字列を `locales/en` から読む仕組みと、キーの抜けを確かめるテスト | 予定 |
-| 4 | Cartography のドメイン | 星系、ゲート、Ansiblex、`JumpGraph`、`RoutePlanner`、`NeighborhoodFinder`、`MapProjection` | 予定 |
-| 5 | SDE の取り込み | 公式 SDE から地図用の JSON を作るローダー（`buildNumber` 付き） | 予定 |
-| 6 | 地図の API | 周辺の星系とつながりを返す REST API | 予定 |
-| 7 | 地図の画面 | 周辺の地図を SVG で描く。E2E とスナップショット | 予定 |
-| 8 | EVE SSO のログイン | Web からの認可、セッション | 予定 |
-| 9 | Diplomacy | スタンディングと主権を ESI から取り、地図に色を付ける | 予定 |
-| 10 | Activity | 1時間ごとの統計と直近のキルを地図に重ねる | 予定 |
-| 11 | Pilot と Local | ローカルの貼り付けと、パイロットの評価 | 予定 |
-| 12 | Threat | ギャングの追跡（キルメールから） | 予定 |
-| 13 | 取り込み API と agent | REST の取り込み、Rust の agent（タスクトレイ） | 予定 |
-| 14 | Intel | インテルの解釈とギャングへの反映 | 予定 |
-| 15 | Travel Watch | ルートの見張りと警告（音） | 予定 |
-| 16 | Hunting | 狩り場探しの画面 | 予定 |
+| 3 | CI | GitHub Actions。mise-action で道具をそろえ、1つのジョブで `yarn check` を走らせる。後で E2E も足す。agent ができたら Windows のランナーも使う | 予定 |
+| 4 | レイヤーの境界の lint | オニオンの依存の向きを lint で強制する（dependency-cruiser の規則、eslint-plugin-boundaries など）。`domain` が読み込めるのは、自分自身と `shared-kernel` だけ | 予定 |
+| 5 | 多言語化の土台 | UI の文字列を `locales/en` から読む仕組みと、キーの抜けを確かめるテスト | 予定 |
+| 6 | Cartography のドメイン | 星系、ゲート、Ansiblex、`JumpGraph`、`RoutePlanner`、`NeighborhoodFinder`、`MapProjection` | 予定 |
+| 7 | SDE の取り込み | 公式 SDE から地図用の JSON を作るローダー（`buildNumber` 付き） | 予定 |
+| 8 | 地図の API | 周辺の星系とつながりを返す REST API | 予定 |
+| 9 | 地図の画面 | 周辺の地図を SVG で描く。E2E とスナップショット | 予定 |
+| 10 | EVE SSO のログイン | Web からの認可、セッション | 予定 |
+| 11 | Diplomacy | スタンディングと主権を ESI から取り、地図に色を付ける | 予定 |
+| 12 | Activity | 1時間ごとの統計と直近のキルを地図に重ねる | 予定 |
+| 13 | Pilot と Local | ローカルの貼り付けと、パイロットの評価 | 予定 |
+| 14 | Threat | ギャングの追跡（キルメールから） | 予定 |
+| 15 | 取り込み API と agent | REST の取り込み、Rust の agent（タスクトレイ） | 予定 |
+| 16 | Intel | インテルの解釈とギャングへの反映 | 予定 |
+| 17 | Travel Watch | ルートの見張りと警告（音） | 予定 |
+| 18 | Hunting | 狩り場探しの画面 | 予定 |
+
+agent の最初の版は Windows だけを対象にし、Rust の GNU ツールチェーン（`x86_64-pc-windows-gnu`）でビルドする。
 
 順番や分け方は、進めながら見直す。

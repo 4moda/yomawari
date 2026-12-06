@@ -28,7 +28,7 @@ Install [mise](https://mise.jdx.dev/), then:
 ```sh
 mise install   # Node.js and Yarn, pinned in mise.toml
 yarn install
-yarn lint && yarn typecheck && yarn check:files && yarn test
+yarn check     # lint, format, types, file rules, tests, build
 ```
 
 `yarn workspace @yomawari/server dev` starts the API on port 3000. `yarn workspace @yomawari/web dev` starts the UI and proxies `/api` to it.

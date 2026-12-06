@@ -66,6 +66,10 @@ apps/server/src/
 
 コンテキストの分け方は [docs/domain/context-map.md](domain/context-map.md) にあります。
 
+- 入口（server の `src/main.ts`、web の `src/main.tsx`）は、組み立てたものを起動するだけです。ロジックを置かず、spec も置きません。
+- `src/composition-root.ts` は、部品を組み立ててつなぐだけの場所です。判断や計算は置きません。
+- `health` のように、ドメインのコンテキストではない技術的なモジュールも、同じ4層のフォルダの形にします。ドメインの文書には載せません。
+
 ### web の中のレイヤー
 
 ```
