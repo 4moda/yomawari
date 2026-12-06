@@ -1,5 +1,7 @@
 # コーディングの決まり
 
+人が保守できないもの（コード、道具、スクリプト、文書）は作りません。自前の仕組みより定評のある道具と素直なコードを選び、設定は短く、文書も短くします。
+
 ## レイヤー（オニオンアーキテクチャ）
 
 依存は外側から内側へ向かう一方向だけにします。内側は外側を知りません。
@@ -9,7 +11,8 @@
 | `domain` | エンティティ、値オブジェクト、ドメインサービス、ドメインイベント、方針（policy） | なし（標準ライブラリだけ） |
 | `application` | ユースケース、ポート（外の世界へのインターフェース） | `domain` |
 | `infrastructure` | ポートの実装（ESI・zKillboard・SSO のクライアント、DB、SDE の読み込み） | `application`、`domain` |
-| `presentation` | HTTP の入口（controller）、UI のコンポーネント | `application`、`domain` |
+| `presentation` | server: controller（入力を確かめ、ユースケースを呼び、出力を整える。HTTP を知らない）。web: ページ、コンポーネント、hook | `application`、`domain` |
+| `handler`（server だけ。`src/handler/` の1か所） | ルーティングの表（`api.routes.ts`、Hono を知らない）と、表から HTTP の入口を作る handler（`http.handler.ts`）。Hono を読み込んでよいのは `http.handler.ts` だけ | `presentation` |
 
 - 外部の API の JSON の形は `infrastructure` の中で翻訳して止めます（腐敗防止層）。`domain` に ESI の型を持ち込みません。
 - 新しい機能は、まず `docs/domain/` の用語とモデルに足してから、コードを書きます。
@@ -20,14 +23,15 @@
 |---|---|
 | 小文字だけ | `route.ts` |
 | 長い名前はケバブケース | `local-snapshot.ts`、`gang-detector.ts` |
-| レイヤーでの役割は、ピリオドで区切って付ける | `gang.entity.ts`、`standing.value.ts`、`gang-detector.service.ts`、`analyze-local.usecase.ts`、`killmail-source.port.ts`、`gang.repository.ts`、`esi.client.ts`、`local.controller.ts`、`local-panel.component.tsx`、`use-local.hook.ts` |
+| レイヤーでの役割は、ピリオドで区切って付ける | `gang.entity.ts`、`standing.value.ts`、`gang-detector.service.ts`、`analyze-local.usecase.ts`、`killmail-source.port.ts`、`gang.repository.ts`、`esi.client.ts`、`http.handler.ts`、`api.routes.ts`、`local.controller.ts`、`local-panel.component.tsx`、`use-local.hook.ts` |
 
 役割の名前は次の中から選びます。
 
 - domain: `entity`、`value`、`service`、`event`、`policy`
 - application: `usecase`、`port`
 - infrastructure: `repository`、`client`、`loader`
-- presentation: `controller`、`component`、`hook`、`page`
+- presentation: server は `controller`、web は `component`、`hook`、`page`
+- handler（server の `src/handler/` だけ）: `handler`、`routes`
 
 ## テスト
 
@@ -37,6 +41,19 @@
 - テストは Vitest で書きます（UI は Testing Library）。
 - Rust（agent）は、`watcher.rs` の隣に `watcher.spec.rs` を置き、`watcher.rs` の中で `#[cfg(test)] #[path = "watcher.spec.rs"] mod spec;` と読み込みます。
 - ゲームのチャットログを、そのままテストの材料に入れません。形だけをまねた例文を作ります。
+- E2E テストは `apps/web/e2e/` に `*.e2e.ts` の名前で置きます。Vitest では走らせず、隣の spec も要りません。
+
+## 決まりを確かめる道具
+
+`yarn check` で全部、`yarn check:files` でファイルの決まりだけを確かめます。
+
+| 決まり | 道具 |
+|---|---|
+| ファイル名とフォルダ名がケバブケース、レイヤーのフォルダでは決まった役割だけ、`src` に JavaScript を置かない | ls-lint（`.ls-lint.yml`） |
+| ソースは spec から届く、spec は隣のソースを読み込む、どこからも使われないファイルを置かない | dependency-cruiser（`.dependency-cruiser.cjs`） |
+| 型、書き方 | TypeScript、ESLint、Prettier |
+
+道具で確かめられないこと（`x.ts` の隣に `x.spec.ts` があること、`src` の下のレイヤーでないフォルダの JavaScript など）は、レビューで見ます。
 
 ## 多言語化（UI）
 

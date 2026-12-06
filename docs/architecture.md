@@ -56,23 +56,31 @@ docs/               設計、ドメイン、ADR、決まり
 
 ```
 apps/server/src/
+  handler/           入口（1つだけ）
+    api.routes.ts    ルーティングの表（メソッド、パス、どの controller を呼ぶか）。Hono を知らない
+    http.handler.ts  表から Hono のアプリを作り、結果を JSON で返す
   <コンテキスト名>/
-    domain/
+    presentation/    controller（HTTP を知らない）
     application/
+    domain/
     infrastructure/
-    presentation/
   shared-kernel/     どのコンテキストからも使う値（SystemId、CharacterId、EveTime など）
 ```
 
-コンテキストの分け方は [docs/domain/context-map.md](domain/context-map.md) にあります。
+コンテキストの分け方は [docs/domain/context-map.md](domain/context-map.md) にあります。コンテキストは `src/` のすぐ下の1段だけです（`src/<コンテキスト>/<レイヤー>/...`）。
+
+- 呼び出しの流れは handler → routes → controller → application → domain です。サーバーレスやキューの入口が要るときは、同じ `api.routes.ts` を使う2つ目の handler を足します。
+- 入口（server の `src/main.ts`、web の `src/main.tsx`）は、組み立てたものを起動するだけです。ロジックを置かず、spec も置きません。
+- `src/composition-root.ts` は、部品を組み立ててつなぐだけの場所です。判断や計算は置きません。
+- `health` のように、ドメインのコンテキストではない技術的なモジュールも、同じレイヤーのフォルダの形にします。ドメインの文書には載せません。
 
 ### web の中のレイヤー
 
 ```
 apps/web/src/
   domain/          表示用のモデルと計算（地図の投影など）
-  application/     画面の状態、ユースケース（hook）
+  application/     画面の状態、ユースケース
   infrastructure/  API クライアント
-  presentation/    ページとコンポーネント
+  presentation/    ページとコンポーネント（web は handler を持たない）
   locales/en/      表示の文字列
 ```

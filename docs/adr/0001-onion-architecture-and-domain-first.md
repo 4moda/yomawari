@@ -9,6 +9,7 @@
 ## 決定
 
 - サーバーと UI を、`domain`・`application`・`infrastructure`・`presentation` の4層に分ける。依存は外から内へだけ。
+- server は、さらに外側に `src/handler/` を1つだけ置く。ルーティングの表（`api.routes.ts`）と HTTP の入口（`http.handler.ts`、Hono に依存するのはここだけ）に分ける（2026-12-06 追記）。
 - 機能を足す前に、`docs/domain/` の用語、コンテキスト、集約、決まりを更新する。
 - 外部の JSON は `infrastructure` で翻訳して止める（腐敗防止層）。
 

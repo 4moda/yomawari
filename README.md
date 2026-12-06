@@ -21,4 +21,16 @@ A small tray agent on your PC reads the game's chat and game logs and sends them
 | `packages/shared` | Types shared by the UI and the server |
 | `docs` | Architecture, domain model, decisions (ADR), coding rules |
 
+## Development
+
+Install [mise](https://mise.jdx.dev/), then:
+
+```sh
+mise install   # Node.js and Yarn, pinned in mise.toml
+yarn install
+yarn check     # lint, format, types, file rules, tests, build
+```
+
+`yarn workspace @yomawari/server dev` starts the API on port 3000. `yarn workspace @yomawari/web dev` starts the UI and proxies `/api` to it.
+
 EVE Online and all related materials are trademarks of CCP hf. This project is not affiliated with CCP.
