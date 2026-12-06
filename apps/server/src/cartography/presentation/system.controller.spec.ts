@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { isApiErrorResponse } from "@yomawari/shared/api-error";
+import { SYSTEM_SEARCH_MAX_RESULTS } from "@yomawari/shared/map";
+import { toSystemId } from "../../shared-kernel/system-id.value";
+import { SearchSystemsUseCase } from "../application/search-systems.usecase";
+import { JumpGraph } from "../domain/jump-graph.service";
+import { createSolarSystem } from "../domain/solar-system.entity";
+import { SystemController } from "./system.controller";
+
+/** Jita, plus "System 01" … "System 12" to go past the result cap. */
+const graph = JumpGraph.build(
+  ["Jita", ...Array.from({ length: 12 }, (_, i) => `System ${String(i + 1).padStart(2, "0")}`)].map(
+    (name, i) =>
+      createSolarSystem({
+        id: toSystemId(i + 1),
+        name,
+        securityStatus: 0.945913,
+        regionId: 1,
+        constellationId: 1,
+        position: { x: 0, y: 0, z: 0 },
+        position2D: { x: 0, y: 0 },
+      }),
+  ),
+  [],
+);
+const controller = new SystemController(new SearchSystemsUseCase(graph));
+
+describe("SystemController.search", () => {
+  it("shapes the matches as the API response", () => {
+    expect(controller.search({ q: " ji " })).toEqual({
+      systems: [{ id: 1, name: "Jita", securityStatus: 0.945913, securityBand: "high" }],
+    });
+  });
+
+  it(`returns at most ${String(SYSTEM_SEARCH_MAX_RESULTS)} systems`, () => {
+    const body = controller.search({ q: "system" });
+    if (isApiErrorResponse(body)) throw new Error(body.error.message);
+
+    expect(body.systems).toHaveLength(SYSTEM_SEARCH_MAX_RESULTS);
+    expect(body.systems.at(-1)?.name).toBe("System 10");
+  });
+
+  it("returns an empty list when nothing matches", () => {
+    expect(controller.search({ q: "xyz" })).toEqual({ systems: [] });
+  });
+
+  it.each([
+    ["no q", {}],
+    ["an empty q", { q: "" }],
+    ["one character", { q: "j" }],
+    ["one character among spaces", { q: "  j  " }],
+  ])("returns badRequest for %s", (_label, query: Record<string, string>) => {
+    const body = controller.search(query);
+
+    expect(isApiErrorResponse(body) && body.error.code).toBe("badRequest");
+  });
+});

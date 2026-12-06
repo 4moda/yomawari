@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { apiError } from "@yomawari/shared/api-error";
 import { HEALTH_PATH } from "@yomawari/shared/health";
-import { NEIGHBORHOOD_PATH, type NeighborhoodResponse } from "@yomawari/shared/map";
+import {
+  NEIGHBORHOOD_PATH,
+  SYSTEM_SEARCH_PATH,
+  type NeighborhoodResponse,
+} from "@yomawari/shared/map";
 import type { MapController } from "../cartography/presentation/map.controller";
+import type { SystemController } from "../cartography/presentation/system.controller";
 import { HealthController } from "../health/presentation/health.controller";
 import { createApiRoutes, type ApiRoute } from "./api.routes";
 
@@ -22,7 +27,14 @@ const map: Pick<MapController, "neighborhood"> = {
     return body;
   },
 };
-const routes = createApiRoutes({ health: new HealthController(), map });
+/** Finds Jita for "ji"; any other q is a bad request. */
+const system: Pick<SystemController, "search"> = {
+  search: ({ q }) =>
+    q === "ji"
+      ? { systems: [{ id: 1, name: "Jita", securityStatus: 0.9, securityBand: "high" }] }
+      : apiError("badRequest", "bad"),
+};
+const routes = createApiRoutes({ health: new HealthController(), map, system });
 
 function route(path: string): ApiRoute {
   const found = routes.find((r) => r.method === "GET" && r.path === path);
@@ -54,6 +66,16 @@ describe("createApiRoutes", () => {
       status: 404,
       body: { error: { code: "notFound", message: "unknown" } },
     });
+  });
+
+  it("routes GET /api/systems/search to the system controller with the query", async () => {
+    const search = route(SYSTEM_SEARCH_PATH);
+
+    expect(await search.handle({ query: { q: "ji" } })).toEqual({
+      status: 200,
+      body: { systems: [{ id: 1, name: "Jita", securityStatus: 0.9, securityBand: "high" }] },
+    });
+    expect((await search.handle({ query: {} })).status).toBe(400);
   });
 
   it("has no duplicate method and path pairs", () => {

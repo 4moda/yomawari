@@ -1,7 +1,8 @@
 import { isApiErrorResponse, type ApiErrorCode } from "@yomawari/shared/api-error";
 import { HEALTH_PATH } from "@yomawari/shared/health";
-import { NEIGHBORHOOD_PATH } from "@yomawari/shared/map";
+import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import type { MapController } from "../cartography/presentation/map.controller";
+import type { SystemController } from "../cartography/presentation/system.controller";
 import type { HealthController } from "../health/presentation/health.controller";
 
 /** What a route reads from a request. Only the query for now; a body comes with the first POST. */
@@ -29,6 +30,7 @@ export interface ApiRoute {
 export interface ApiControllers {
   readonly health: HealthController;
   readonly map: Pick<MapController, "neighborhood">;
+  readonly system: Pick<SystemController, "search">;
 }
 
 const STATUS_OF_ERROR: Readonly<Record<ApiErrorCode, ApiStatus>> = {
@@ -54,6 +56,11 @@ export function createApiRoutes(controllers: ApiControllers): readonly ApiRoute[
       method: "GET",
       path: NEIGHBORHOOD_PATH,
       handle: ({ query }) => reply(controllers.map.neighborhood(query)),
+    },
+    {
+      method: "GET",
+      path: SYSTEM_SEARCH_PATH,
+      handle: ({ query }) => reply(controllers.system.search(query)),
     },
   ];
 }

@@ -22,9 +22,10 @@ export interface ProjectedMap {
 }
 
 /**
- * The y flip: -1 if SDE `position2D` y grows upwards (like a math graph), as screen y grows
- * downwards; 1 if it already grows downwards.
- * NOT VERIFIED against the in-game map: check it with a screenshot in step 10 and change it here.
+ * The y flip: SDE `position2D` y grows to the north (upwards on the in-game map), and screen y grows
+ * downwards. Checked against the in-game map (SDE build 3772124): 3T7-M8 in Deklein (top of the
+ * map) has y = +4.5e17 and 1DQ1-A in Delve (bottom left) has y = -3.9e17. x grows to the east and
+ * is not flipped: Hek (east of Jita) has a larger x than Jita, Dodixie (west) a smaller one.
  */
 const Y_DIRECTION: -1 | 1 = -1;
 
