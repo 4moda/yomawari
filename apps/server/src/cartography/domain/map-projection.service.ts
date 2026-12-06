@@ -1,0 +1,77 @@
+import type { SystemId } from "../../shared-kernel/system-id.value";
+import type { SolarSystem } from "./solar-system.entity";
+
+/** The drawing area in screen units. `padding` is kept free on every side. */
+export interface Viewport {
+  readonly width: number;
+  readonly height: number;
+  readonly padding: number;
+}
+
+/** A system's place on the screen. Screen y grows downwards. */
+export interface MapPoint {
+  readonly systemId: SystemId;
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface ProjectedMap {
+  /** Screen units per SDE `position2D` unit. 1 when all systems share one point. */
+  readonly scale: number;
+  readonly points: readonly MapPoint[];
+}
+
+/**
+ * The y flip: -1 if SDE `position2D` y grows upwards (like a math graph), as screen y grows
+ * downwards; 1 if it already grows downwards.
+ * NOT VERIFIED against the in-game map: check it with a screenshot in step 10 and change it here.
+ */
+const Y_DIRECTION: -1 | 1 = -1;
+
+/** Fits systems' `position2D` into a viewport, keeping the aspect ratio. Pure math, no drawing. */
+export class MapProjection {
+  /** Throws RangeError unless the drawing area left inside the padding is larger than 0. */
+  constructor(private readonly viewport: Viewport) {
+    const { width, height, padding } = viewport;
+    if (!(padding >= 0 && width - 2 * padding > 0 && height - 2 * padding > 0)) {
+      throw new RangeError(
+        `Viewport ${String(width)}x${String(height)} with padding ${String(padding)} leaves no room to draw`,
+      );
+    }
+  }
+
+  /**
+   * The bounding box of the systems is scaled to fit inside the padding and centred, so the axis
+   * with room left over gets equal margins. A single point, or systems that share one x or one y,
+   * are centred on that axis.
+   */
+  project(systems: readonly SolarSystem[]): ProjectedMap {
+    if (systems.length === 0) return { scale: 1, points: [] };
+    const xs = systems.map((s) => s.position2D.x);
+    const ys = systems.map((s) => s.position2D.y);
+    const [minX, maxX] = [Math.min(...xs), Math.max(...xs)];
+    const [minY, maxY] = [Math.min(...ys), Math.max(...ys)];
+    const spanX = maxX - minX;
+    const spanY = maxY - minY;
+
+    const { width, height, padding } = this.viewport;
+    // An axis without span puts no limit on the scale.
+    const scales = [
+      spanX > 0 ? (width - 2 * padding) / spanX : Infinity,
+      spanY > 0 ? (height - 2 * padding) / spanY : Infinity,
+    ];
+    const fitted = Math.min(...scales);
+    const scale = Number.isFinite(fitted) ? fitted : 1;
+
+    const middleX = (minX + maxX) / 2;
+    const middleY = (minY + maxY) / 2;
+    return {
+      scale,
+      points: systems.map((s) => ({
+        systemId: s.id,
+        x: width / 2 + (s.position2D.x - middleX) * scale,
+        y: height / 2 + Y_DIRECTION * (s.position2D.y - middleY) * scale,
+      })),
+    };
+  }
+}
