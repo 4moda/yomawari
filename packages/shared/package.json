@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./health": "./src/health.ts"
+    "./api-error": "./src/api-error.ts",
+    "./health": "./src/health.ts",
+    "./map": "./src/map.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

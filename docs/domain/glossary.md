@@ -13,6 +13,7 @@
 | 地図の点 | `MapPoint` | 星系を画面に写した位置（x、y。y は下向き） |
 | ジャンプ数 | `JumpDistance` | 2つの星系の間のゲートと橋の数 |
 | 近くの星系 | `NearbySystem` | 出発地（1つかルート）から N ジャンプ以内の星系と、その `JumpDistance` |
+| 周辺の地図 | `Neighborhood` | 星系1つから N ジャンプ以内の星系と、その間のつながり、論理的な枠に写した点。地図の API が返す |
 | セキュリティ帯 | `SecurityBand` | SDE の生のセキュリティ s で、high（s ≥ 0.45）、low（0.0 < s < 0.45）、null（s ≤ 0.0）、wormhole（J-space の ID）。ゲームでは 0.45 は 0.5、0.0 < s < 0.05 は 0.1 と表示される。決まりは contexts.md |
 | スタンディング | `Standing` | 相手への評価（−10〜+10） |
 | 関係 | `Relation` | スタンディングから決める味方・中立・敵 |

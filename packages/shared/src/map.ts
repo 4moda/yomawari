@@ -1,0 +1,41 @@
+/**
+ * Path of the neighbourhood map: the systems within N jumps of one system.
+ * Query: `system` (system id, required), `jumps` (0 to 10, default 3),
+ * `jumpBridges` (`true` or `false`, default `true`). Errors: ApiErrorResponse (api-error.ts).
+ */
+export const NEIGHBORHOOD_PATH = "/api/map/neighborhood";
+
+/** As in the server domain (docs/domain/contexts.md); the server's types must fit these. */
+export type SecurityBand = "high" | "low" | "null" | "wormhole";
+export type ConnectionKind = "stargate" | "jumpBridge";
+
+export interface NeighborhoodResponseSystem {
+  readonly id: number;
+  /** The SDE English name; never translated. */
+  readonly name: string;
+  /** The raw SDE value, -1.0 to 1.0. Format it by the rules in docs/domain/contexts.md. */
+  readonly securityStatus: number;
+  readonly securityBand: SecurityBand;
+  /** Jumps from the start system (0 for the start). */
+  readonly distance: number;
+  /** The place in `box`, to 0.1 (y grows downwards, as in SVG); null without one (J-space). */
+  readonly point: { readonly x: number; readonly y: number } | null;
+}
+
+/** A two-way connection, listed once per pair and kind, smaller id first. */
+export interface NeighborhoodResponseConnection {
+  readonly from: number;
+  readonly to: number;
+  readonly kind: ConnectionKind;
+}
+
+export interface NeighborhoodResponse {
+  readonly start: number;
+  /** The logical box of the points; use it as the SVG `viewBox` ("0 0 width height"). */
+  readonly box: { readonly width: number; readonly height: number };
+  /** Sorted by distance, then by id; the start comes first. */
+  readonly systems: readonly NeighborhoodResponseSystem[];
+  readonly connections: readonly NeighborhoodResponseConnection[];
+  /** The SDE build the map was made from. */
+  readonly sdeBuildNumber: number;
+}
