@@ -40,6 +40,14 @@ describe("SystemController.search", () => {
     expect(body.systems.at(-1)?.name).toBe("System 10");
   });
 
+  it("collapses whitespace inside q", () => {
+    const body = controller.search({ q: "system \t 01" });
+
+    expect(isApiErrorResponse(body) ? body : body.systems.map((s) => s.name)).toEqual([
+      "System 01",
+    ]);
+  });
+
   it("returns an empty list when nothing matches", () => {
     expect(controller.search({ q: "xyz" })).toEqual({ systems: [] });
   });

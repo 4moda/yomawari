@@ -13,7 +13,7 @@ export class SystemController {
   /** Query: `q`, at least SYSTEM_SEARCH_MIN_LENGTH characters after trimming. */
   search(query: Readonly<Record<string, string>>): SystemSearchResponse | ApiErrorResponse {
     const { q = "" } = query;
-    const text = q.trim();
+    const text = q.trim().replace(/\s+/g, " ");
     if (text.length < SYSTEM_SEARCH_MIN_LENGTH) {
       return apiError(
         "badRequest",

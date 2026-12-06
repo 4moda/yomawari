@@ -25,6 +25,7 @@ const useCase = new SearchSystemsUseCase(
       system(4, "Jinizu"),
       system(5, "Maila", -0.2),
       system(6, "JITA-B"),
+      system(8, "New Caldari"),
       system(7, "jita-a"),
       system(31000005, "Thera", -0.99),
     ],
@@ -43,6 +44,10 @@ describe("SearchSystemsUseCase", () => {
 
   it("matches without regard to case and ignores spaces around the text", () => {
     expect(names("  pERi ")).toEqual(["Perimeter"]);
+  });
+
+  it("reads a run of whitespace inside the text as one space", () => {
+    expect(names("new  \t caldari")).toEqual(["New Caldari"]);
   });
 
   it("sorts equal names without regard to case by the name as written", () => {

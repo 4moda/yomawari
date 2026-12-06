@@ -4,7 +4,10 @@ import { securityBandOf, type SecurityBand } from "../domain/security-band.value
 import type { SolarSystem } from "../domain/solar-system.entity";
 
 export interface SearchSystemsInput {
-  /** Matched without regard to case, after trimming. Must not be empty once trimmed. */
+  /**
+   * Matched without regard to case, after trimming and collapsing runs of whitespace to one
+   * space. Must not be empty once trimmed.
+   */
   readonly text: string;
   /** The most systems to return, a whole number from 1. */
   readonly limit: number;
@@ -39,7 +42,8 @@ export class SearchSystemsUseCase {
 
   /** Throws RangeError for an empty text or a limit below 1 (the caller checks first). */
   execute(input: SearchSystemsInput): readonly SystemMatch[] {
-    const text = input.text.trim().toLowerCase();
+    // System names have single spaces ("New Caldari"), so runs of spaces in the text are one.
+    const text = input.text.trim().replace(/\s+/g, " ").toLowerCase();
     if (text === "") throw new RangeError("The search text is empty");
     if (!Number.isSafeInteger(input.limit) || input.limit < 1) {
       throw new RangeError(`limit must be a whole number from 1, got ${String(input.limit)}`);
