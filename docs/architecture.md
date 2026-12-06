@@ -81,7 +81,7 @@ apps/web/src/
   domain/          表示用のモデルと計算（地図の投影など）
   application/     画面の状態、ユースケース
   infrastructure/  API クライアント
-  presentation/    画面（web は handler を持たない）。Atomic Design で分ける
+  presentation/    画面（web は handler を持たない）。Atomic Design で分ける（UI の土台のステップから）
     atoms/         いちばん小さい部品（ボタン、ラベル）
     molecules/     atoms を組んだ部品
     organisms/     画面の1区画（地図、ローカルの一覧）

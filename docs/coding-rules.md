@@ -30,7 +30,7 @@
 - domain: `entity`、`value`、`service`、`event`、`policy`
 - application: `usecase`、`port`
 - infrastructure: `repository`、`client`、`loader`
-- presentation: server は `controller`、web は `component`、`template`、`page`、`hook`
+- presentation: server は `controller`、web は `component`、`template`（UI の土台のステップから）、`page`、`hook`
 - handler（server の `src/handler/` だけ）: `handler`、`routes`
 
 ## テスト
@@ -65,8 +65,9 @@
 ロードマップの「UI の土台」のステップから守ります。それまでは道具で確かめていません。
 
 - `presentation/` は Atomic Design で分けます。役割は、`atoms/`・`molecules/`・`organisms/` では `component`、`templates/` では `template`、`pages/` では `page`、`hooks/` では `hook` です。
-- スタイルは SCSS だけで書きます。コンポーネントごとに、隣に `*.module.scss` を1つ置きます。
-- 色は `var(--color-…)` だけで使います。値は `styles/themes/`（`_dark.scss` など）で決めます。それ以外の所に色の値を直接書きません（このステップから Stylelint で確かめます）。
+- スタイルは SCSS だけで書きます。コンポーネントごとに、隣に `*.module.scss` を1つ置きます。名前はコンポーネントの名前から役割を除いたものです（`local-panel.component.tsx` → `local-panel.module.scss`）。
+- 色は `var(--color-…)` だけで使います。値は `styles/themes/` で決めます。テーマのファイルは Sass の partial なので `_` で始めます（`_dark.scss` など）。テーマのファイル以外に色の値を直接書きません（このステップから Stylelint で確かめます）。
+- SCSS のファイル名の決まりも、このステップで ls-lint に足します。
 
 ## 多言語化（UI）
 
