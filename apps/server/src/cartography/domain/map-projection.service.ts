@@ -33,7 +33,8 @@ export class MapProjection {
   /** Throws RangeError unless the drawing area left inside the padding is larger than 0. */
   constructor(private readonly viewport: Viewport) {
     const { width, height, padding } = viewport;
-    if (!(padding >= 0 && width - 2 * padding > 0 && height - 2 * padding > 0)) {
+    const finite = [width, height, padding].every((value) => Number.isFinite(value));
+    if (!finite || padding < 0 || width - 2 * padding <= 0 || height - 2 * padding <= 0) {
       throw new RangeError(
         `Viewport ${String(width)}x${String(height)} with padding ${String(padding)} leaves no room to draw`,
       );
@@ -63,14 +64,17 @@ export class MapProjection {
     const fitted = Math.min(...scales);
     const scale = Number.isFinite(fitted) ? fitted : 1;
 
-    const middleX = (minX + maxX) / 2;
-    const middleY = (minY + maxY) / 2;
+    // The scaled box starts here, so the leftover room is split evenly on both sides.
+    const left = (width - spanX * scale) / 2;
+    const top = (height - spanY * scale) / 2;
+    // The top edge of the box is maxY when y is flipped, minY when it is not.
+    const topY = Y_DIRECTION < 0 ? maxY : minY;
     return {
       scale,
       points: systems.map((s) => ({
         systemId: s.id,
-        x: width / 2 + (s.position2D.x - middleX) * scale,
-        y: height / 2 + Y_DIRECTION * (s.position2D.y - middleY) * scale,
+        x: left + (s.position2D.x - minX) * scale,
+        y: top + Y_DIRECTION * (s.position2D.y - topY) * scale,
       })),
     };
   }

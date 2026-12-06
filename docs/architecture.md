@@ -78,7 +78,7 @@ apps/server/src/
 
 ```
 apps/web/src/
-  domain/          表示用のモデルと計算（地図の投影など）
+  domain/          表示用のモデルと計算（地図の投影はサーバーで行い、web は受け取った座標を描くだけ）
   application/     画面の状態、ユースケース
   infrastructure/  API クライアント
   presentation/    画面（web は handler を持たない）。Atomic Design で分ける

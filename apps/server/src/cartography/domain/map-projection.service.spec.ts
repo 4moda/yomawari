@@ -45,6 +45,15 @@ describe("MapProjection", () => {
     ]);
   });
 
+  it("handles negative coordinates away from zero", () => {
+    // Box x -300..-120 (span 180), y -50..-10 (span 40): scale 0.5, height filled up to 20.
+    expect(project([-300, -50], [-120, -10], [-210, -30])).toEqual([
+      [5, 35],
+      [95, 15],
+      [50, 25],
+    ]);
+  });
+
   it("keeps the aspect ratio", () => {
     const map = projection.project(systems([0, 0], [180, 40]));
 
@@ -81,6 +90,8 @@ describe("MapProjection", () => {
     { width: 100, height: 50, padding: -1 },
     { width: 0, height: 50, padding: 0 },
     { width: Number.NaN, height: 50, padding: 0 },
+    { width: Number.POSITIVE_INFINITY, height: 50, padding: 0 },
+    { width: 100, height: 50, padding: Number.POSITIVE_INFINITY },
   ])("rejects a viewport without room to draw: %o", (viewport) => {
     expect(() => new MapProjection(viewport)).toThrow(RangeError);
   });
