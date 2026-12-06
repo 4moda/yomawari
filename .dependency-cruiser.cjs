@@ -158,10 +158,21 @@ module.exports = {
     },
     {
       name: "web-presentation-inward",
-      comment: "presentation imports only presentation, application and domain.",
+      comment:
+        "presentation imports only presentation, application, domain and the UI texts (locales).",
       severity: "error",
       from: { path: "^apps/web/src/presentation/" },
-      to: { path: "^apps/web/src/", pathNot: "^apps/web/src/(presentation|application|domain)/" },
+      to: {
+        path: "^apps/web/src/",
+        pathNot: "^apps/web/src/(presentation|application|domain|locales)/",
+      },
+    },
+    {
+      name: "web-locales-only-data",
+      comment: "locales holds only the texts and their type declaration; it imports no app code.",
+      severity: "error",
+      from: { path: "^apps/web/src/locales/" },
+      to: { path: "^apps/web/src/", pathNot: "^apps/web/src/locales/" },
     },
 
     // --- domain purity and packages/shared ---

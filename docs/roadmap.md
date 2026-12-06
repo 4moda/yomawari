@@ -16,7 +16,7 @@
 | 2 | E2E とスナップショット | Playwright、サーバーと画面を立ち上げて撮る仕組み、スナップショットの保存場所、レビュー用のコマンド | 完了 |
 | 3 | CI | GitHub Actions。Windows のランナー（`windows-2025` に固定。上げるときは基準の画像も撮り直す）の1つのジョブで、mise-action で道具をそろえ、`yarn check` と `yarn e2e` を走らせる。E2E のスクリーンショットは Windows（`-win32`）の基準の画像とだけ比べ、Linux の画像は作らない。E2E が失敗したら `test-results/` を成果物（artifact）として上げる。Dependabot で actions と npm を毎週更新する | 完了 |
 | 4 | レイヤーの境界の lint | オニオンの依存の向きを dependency-cruiser の規則で強制する（server と web のレイヤー、Hono は `http.handler.ts` だけ、コンテキストをまたがない、`domain` は自分自身と `shared-kernel` だけで npm と `packages/shared` を使わない、`packages/shared` は `apps` を読み込まない） | 完了 |
-| 5 | 多言語化の土台 | UI の文字列を `locales/en` から読む仕組みと、キーの抜けを確かめるテスト。presentation から `locales/` を読めるよう境界の規則を足す | 予定 |
+| 5 | 多言語化の土台 | i18next と react-i18next で UI の文字列を `locales/en` から読む。キーの抜けは、`en` の JSON から作るキーの型で型チェックが見つける（テストは書かない）。presentation から `locales/` を読めるよう境界の規則を足す | 完了 |
 | 6 | UI の土台 | Atomic Design のフォルダ（atoms、molecules、organisms、templates、pages）、`sass-embedded` で SCSS と CSS Modules、色のテーマを CSS のカスタムプロパティにして `styles/themes/` に切り出す、Stylelint でテーマのファイル以外の色の直書きを禁じる、フォントの指定をはっきり書く、スクリーンショットの撮り直し | 予定 |
 | 7 | Cartography のドメイン | 星系、ゲート、Ansiblex、`JumpGraph`、`RoutePlanner`、`NeighborhoodFinder`、`MapProjection` | 予定 |
 | 8 | SDE の取り込み | 公式 SDE から地図用の JSON を作るローダー（`buildNumber` 付き） | 予定 |
@@ -33,5 +33,7 @@
 | 19 | Hunting | 狩り場探しの画面 | 予定 |
 
 agent の最初の版は Windows だけを対象にし、Rust の GNU ツールチェーン（`x86_64-pc-windows-gnu`）でビルドする。
+
+2つ目の言語を足すときは、言語の間でキーがそろっているかを確かめる仕組みも足す（キーの型は `en` だけから作るため）。
 
 順番や分け方は、進めながら見直す。

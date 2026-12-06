@@ -1,6 +1,7 @@
 import js from "@eslint/js";
 import { defineConfig } from "eslint/config";
 import globals from "globals";
+import i18next from "eslint-plugin-i18next";
 import tseslint from "typescript-eslint";
 
 export default defineConfig(
@@ -25,6 +26,13 @@ export default defineConfig(
   {
     files: ["apps/web/**/*.{ts,tsx}"],
     languageOptions: { globals: { ...globals.browser } },
+  },
+  {
+    // UI text comes from locales/ (docs/coding-rules.md): no hard-coded text between JSX tags.
+    files: ["apps/web/src/presentation/**/*.tsx"],
+    ignores: ["**/*.spec.tsx"],
+    plugins: { i18next },
+    rules: { "i18next/no-literal-string": ["error", { mode: "jsx-text-only" }] },
   },
   {
     // Plain JavaScript config files are not part of any tsconfig.

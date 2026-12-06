@@ -45,6 +45,7 @@ ls:
     .cjs: exists:0
     .mts: exists:0
     .cts: exists:0
+    .json: exists:0 # only in locales/<lang>/ (exists applies to this folder only)
 
   # Layer folders: web has them under src/, server under src/<context>/ (one level only).
   # Only the roles of the layer (and their specs) are allowed; everything else fails.
@@ -117,6 +118,25 @@ ls:
     .hook.spec.ts: kebab-case
     .page.tsx: kebab-case
     .page.spec.tsx: kebab-case
+
+  # Web UI texts: locales/<lang>/<namespace>.json, plus the one type declaration for i18next.
+  "apps/web/src/locales":
+    .dir: regex:locales
+    .*: exists:0
+    .*.*: exists:0
+    .*.*.*: exists:0
+    .d.ts: regex:i18next
+
+  "apps/web/src/locales/*":
+    .dir: regex:[a-z]{2} # lowercase language code (en, ja)
+    .*: exists:0
+    .*.*: exists:0
+    .*.*.*: exists:0
+    .json: kebab-case
+
+  # No subfolders inside a language folder.
+  "apps/web/src/locales/*/*":
+    .dir: exists:0
 
 ignore:
   - node_modules
