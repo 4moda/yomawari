@@ -11,7 +11,7 @@
 | `domain` | エンティティ、値オブジェクト、ドメインサービス、ドメインイベント、方針（policy） | なし（標準ライブラリだけ） |
 | `application` | ユースケース、ポート（外の世界へのインターフェース） | `domain` |
 | `infrastructure` | ポートの実装（ESI・zKillboard・SSO のクライアント、DB、SDE の読み込み） | `application`、`domain` |
-| `presentation` | server: controller（入力を確かめ、ユースケースを呼び、出力を整える。HTTP を知らない）。web: ページ、コンポーネント、hook | `application`、`domain` |
+| `presentation` | server: controller（入力を確かめ、ユースケースを呼び、出力を整える。HTTP を知らない）。web: ページ、テンプレート、コンポーネント、hook、スタイル | `application`、`domain` |
 | `handler`（server だけ。`src/handler/` の1か所） | ルーティングの表（`api.routes.ts`、Hono を知らない）と、表から HTTP の入口を作る handler（`http.handler.ts`）。Hono を読み込んでよいのは `http.handler.ts` だけ | `presentation` |
 
 - 外部の API の JSON の形は `infrastructure` の中で翻訳して止めます（腐敗防止層）。`domain` に ESI の型を持ち込みません。
@@ -30,7 +30,7 @@
 - domain: `entity`、`value`、`service`、`event`、`policy`
 - application: `usecase`、`port`
 - infrastructure: `repository`、`client`、`loader`
-- presentation: server は `controller`、web は `component`、`hook`、`page`
+- presentation: server は `controller`、web は `component`、`template`（UI の土台のステップから）、`page`、`hook`
 - handler（server の `src/handler/` だけ）: `handler`、`routes`
 
 ## テスト
@@ -59,6 +59,15 @@
 | 型、書き方 | TypeScript、ESLint、Prettier |
 
 道具で確かめられないこと（`x.ts` の隣に `x.spec.ts` があること、`src` の下のレイヤーでないフォルダの JavaScript など）は、レビューで見ます。
+
+## 画面の部品とスタイル（web）
+
+ロードマップの「UI の土台」のステップから守ります。それまでは道具で確かめていません。
+
+- `presentation/` は Atomic Design で分けます。役割は、`atoms/`・`molecules/`・`organisms/` では `component`、`templates/` では `template`、`pages/` では `page`、`hooks/` では `hook` です。
+- スタイルは SCSS だけで書きます。コンポーネントごとに、隣に `*.module.scss` を1つ置きます。名前はコンポーネントの名前から役割を除いたものです（`local-panel.component.tsx` → `local-panel.module.scss`）。
+- 色は `var(--color-…)` だけで使います。値は `styles/themes/` で決めます。テーマのファイルは Sass の partial なので `_` で始めます（`_dark.scss` など）。テーマのファイル以外に色の値を直接書きません（このステップから Stylelint で確かめます）。
+- SCSS のファイル名の決まりも、このステップで ls-lint に足します。
 
 ## 多言語化（UI）
 
