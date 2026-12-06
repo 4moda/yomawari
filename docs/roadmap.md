@@ -11,7 +11,7 @@
 
 | # | 作業 | 中身 | 状態 |
 |---|---|---|---|
-| 1 | モノレポの土台 | Yarn のワークスペース（mise でバージョンを固定）、TypeScript、ESLint、Prettier、Vitest、`apps/server`・`apps/web`・`packages/shared` の骨組み、ファイル名とテストの決まりを確かめる仕組み（ls-lint、dependency-cruiser） | PR |
+| 1 | モノレポの土台 | Yarn のワークスペース（mise でバージョンを固定）、TypeScript、ESLint、Prettier、Vitest、`apps/server`・`apps/web`・`packages/shared` の骨組み、ファイル名とテストの決まりを確かめる仕組み（ls-lint、dependency-cruiser） | 完了 |
 | 2 | E2E とスナップショット | Playwright、サーバーと画面を立ち上げて撮る仕組み、スナップショットの保存場所、レビュー用のコマンド | 予定 |
 | 3 | CI | GitHub Actions。mise-action で道具をそろえ、1つのジョブで `yarn check` を走らせる。後で E2E も足す。agent ができたら Windows のランナーも使う | 予定 |
 | 4 | レイヤーの境界の lint | オニオンの依存の向きを lint で強制する（dependency-cruiser の規則、eslint-plugin-boundaries など）。`domain` が読み込めるのは、自分自身と `shared-kernel` だけ | 予定 |
