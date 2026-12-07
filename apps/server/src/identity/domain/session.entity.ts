@@ -25,7 +25,7 @@ export interface Session {
   readonly characterName: string;
   /**
    * EVE SSO refresh token, to get ESI access tokens later. Stays on the server. null when CCP gave
-   * none: it gives one only when a scope was asked for.
+   * none (its docs say it may not, though a login without scopes got one; ADR 0010).
    */
   readonly refreshToken: string | null;
   /** The ESI scopes the character granted. */

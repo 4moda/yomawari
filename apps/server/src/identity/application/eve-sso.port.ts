@@ -13,7 +13,7 @@ export interface SsoLogin {
   readonly characterId: CharacterId;
   readonly characterName: string;
   readonly scopes: readonly string[];
-  /** null when CCP gives none (it gives one only when a scope was asked for). */
+  /** null when CCP gives none (its docs say it may not; ADR 0010). */
   readonly refreshToken: string | null;
 }
 

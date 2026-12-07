@@ -26,7 +26,7 @@ export interface EveSsoConfig {
 
 const tokenResponseSchema = z.object({
   access_token: z.string(),
-  // CCP gives a refresh token only when a scope was asked for.
+  // CCP's docs say it may give no refresh token (ADR 0010), so it is optional here.
   refresh_token: z.string().min(1).optional(),
 });
 

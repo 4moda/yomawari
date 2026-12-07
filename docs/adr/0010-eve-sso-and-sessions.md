@@ -7,17 +7,18 @@
 ### SSO
 
 - CCP に登録した Web アプリとして、OAuth 2.0 の認可コード方式でログインする。Client Secret（Basic の認証）に加えて PKCE（S256）も使う。
-  - CCP の[文書](https://developers.eveonline.com/docs/services/sso/#authorization-code)は、Web アプリには Basic を、ネイティブのアプリには Basic の代わりに PKCE を示し、両方を一緒に使うことは書いていない。11a-2b の最初の本物のログインで通るかを確かめ、通らなければ Basic を残して PKCE を外す。
-- CCP は、スコープを求めたときにだけリフレッシュトークンを返す（CCP の文書「Refreshing access tokens」）。既定のスコープは空なので、ふつうはリフレッシュトークンがない。セッションのリフレッシュトークンは、ないこともある（ないときはログアウトで取り消さない）。これも 11a-2b の最初の本物のログインで確かめる。
-- 設定は環境変数から読む。手元では、git に入らない `apps/server/.env` を Node の組み込みの機能（`--env-file-if-exists` など）で読み、値のない `.env.example` をコミットする。名前は、この PC のほかの道具と重ならないよう `EVE_SSO_` で始める。
+  - CCP の[文書](https://developers.eveonline.com/docs/services/sso/#authorization-code)は、Web アプリには Basic を、ネイティブのアプリには Basic の代わりに PKCE を示し、両方を一緒に使うことは書いていない。2026-12-07 の本物のログインで、両方を一緒に使っても通ることを確かめた（CCP が断るようになったら、Basic を残して PKCE を外す）。
+- CCP の古い文書「Refreshing access tokens」は、スコープを求めたときにだけリフレッシュトークンを返すと書いている。しかし 2026-12-07 の本物のログインでは、スコープを付けない（`scope` の引数のない）ログインが通り、リフレッシュトークンも返った（ログに `scopes: none, refresh token: yes`）。文書のとおり返らないこともありうるので、セッションのリフレッシュトークンは、ないこともある形のままにする。あればログアウトで取り消し、なければ取り消さない。
+- 設定は環境変数から読む。手元では、git に入らない `apps/server/.env` を `main.ts` が Node の組み込みの `process.loadEnvFile` で読み（ファイルがあるときだけ。先に設定された変数が勝つ。`YOMAWARI_NO_ENV_FILE=1` で読まない。E2E はこれで SSO なしで動く）、値のない `apps/server/.env.example` をコミットする。`tsx` で起動しても読めることを確かめた。名前は、この PC のほかの道具と重ならないよう `EVE_SSO_` で始める。
 
   | 名前 | 中身 |
   |---|---|
   | `EVE_SSO_CLIENT_ID`、`EVE_SSO_CLIENT_SECRET` | CCP のアプリの値。秘密はリポジトリに入れない |
-  | `EVE_SSO_CALLBACK_URL` | 既定は `http://localhost:5173/api/auth/callback`（Vite の proxy を通り、Cookie が画面と同じオリジンになる）。CCP のアプリにも同じ URL を登録する |
+  | `EVE_SSO_CALLBACK_URL` | 既定は `http://localhost:5173/api/auth/callback`（Vite の proxy を通り、Cookie が画面と同じオリジンになる）。コールバックの URL は、いつも web のオリジンの上に置く（Cookie を web のものにするため）。CCP のアプリにも同じ URL を登録する |
   | `EVE_SSO_SCOPES` | 空白で区切ったスコープ。既定は空（ログインだけ）。ESI を使うステップで足す |
 
 - ID か Secret がなくてもサーバーは起動する。そのとき、ログインの API は 503（`unavailable`、「SSO not configured」）を返し、web はログインを使えないと示す。
+- ログインが終わると、サーバーのログに、キャラクターの ID、許されたスコープ、リフレッシュトークンの有無を1行書く（トークンそのものは書かない）。失敗したら理由を1行書く（利用者が断ったときは、CCP の `error` を、英小文字と `_` だけのときに添える）。セッションの保存に失敗しても、`/?login=failed` へ戻す。
 - 外への HTTP は `fetch` で、User-Agent は `yomawari`、トークンと取り消しの要求は 10 秒で打ち切る。SSO の JSON は infrastructure で zod で確かめる。断られたときは、CCP の `error`（`invalid_grant` など）だけをログに書く。
 
 ### API（handler の層だけが HTTP を知る）
@@ -51,7 +52,8 @@
 - セッションの ID は、Cookie の秘密の SHA-256（16 進）。保存されたデータが漏れても、そのまま Cookie には使えない。
 - セッションの記録（[ADR 0009](0009-key-based-storage.md) のリポジトリ）は、*CharacterId*、名前、リフレッシュトークン（ないこともある）、スコープ、作った時刻、期限を持つ。リフレッシュトークンは web に渡さない。アクセストークンは持たない（ESI を呼ぶステップ 12 から、リフレッシュトークンで取る）。
 - 期限はログインから 30 日で、延ばさない。
-- ログアウトの POST は、Hono の組み込みの `csrf()`（`Origin` を確かめる）で守る。localhost ではポートが違っても同じサイトなので、SameSite=Lax だけでは足りない。
+- GET・HEAD・OPTIONS 以外の要求（ログアウトの POST、これから足す JSON の POST）は、`Content-Type` によらず、`Origin` が web のオリジンと違うか、`Sec-Fetch-Site` が `cross-site` なら、handler が 403（`forbidden`）で断る。localhost ではポートが違っても同じサイトなので、SameSite=Lax だけでは足りない。Hono の `csrf()` は、フォームの形の `Content-Type` しか見ないので使わない。`Origin` のない要求（curl など）はブラウザーではないので通す。CORS は足さない（ほかのオリジンが答えを読めるようになるため）。
+- 認証の答え（login・callback・me・logout）には `Cache-Control: no-store` を付ける。
 - ステップ 12 への注意: CCP はリフレッシュトークンを使うたびに新しいものに替えることがある。同じセッションで2つの要求が同時に取り直すと、片方が古いトークンを使って失敗しうるので、取り直しは1つずつにする。
 
 ## 理由
