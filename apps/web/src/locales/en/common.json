@@ -23,6 +23,16 @@
     "summary_one": "{{count}} system in a {{jumps}}-jump range",
     "summary_other": "{{count}} systems in a {{jumps}}-jump range"
   },
+  "views": {
+    "label": "View",
+    "neighborhood": "Neighbourhood",
+    "universe": "Universe"
+  },
+  "universe": {
+    "label": "Universe map",
+    "loading": "Loading the universe map…",
+    "failed": "Could not load the universe map. Reload the page to try again."
+  },
   "zoom": {
     "label": "Zoom",
     "in": "Zoom in",

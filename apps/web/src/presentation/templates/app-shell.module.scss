@@ -12,6 +12,10 @@
   flex-wrap: wrap;
   gap: 24px;
   align-items: center;
+
+  // As tall as the neighbourhood's controls, so switching views does not move the page.
+  box-sizing: border-box;
+  min-height: 57px;
   padding: 12px 24px;
   background-color: var(--color-surface);
 }

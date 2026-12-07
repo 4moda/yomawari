@@ -9,7 +9,7 @@ import {
 import { z } from "zod";
 import { toSystemId } from "../../shared-kernel/system-id.value";
 import { MapProjection, type Viewport } from "../domain/map-projection.service";
-import { isWormholeSystemId } from "../domain/security-band.value";
+import { isWormholeSystemId, securityBandOf } from "../domain/security-band.value";
 import { loadStarMap } from "./star-map.loader";
 
 /** The parsed JSONL rows of the SDE tables the map is made from (ADR 0004). */
@@ -113,15 +113,16 @@ export function convertSde(tables: SdeTables): UniverseFile {
       );
     }
     if (!position2D && !isWormholeSystemId(id)) fail(label, "has no position2D outside J-space");
-    systems.set(id, {
-      id,
+    const system = {
+      id: toSystemId(id),
       name: row.name.en,
       regionId,
       constellationId,
       securityStatus: row.securityStatus,
       position: row.position,
       position2D: position2D ?? null,
-    });
+    };
+    systems.set(id, { ...system, securityBand: securityBandOf(system) });
   }
   if (systems.size === 0) throw new SdeRowError("mapSolarSystems has no systems for the map");
 

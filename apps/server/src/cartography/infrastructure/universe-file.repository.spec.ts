@@ -10,7 +10,7 @@ import { ZodError } from "zod";
 import { UniverseFileRepository } from "./universe-file.repository";
 
 const file: UniverseFile = {
-  formatVersion: 1,
+  formatVersion: 2,
   sde: { buildNumber: 3772124, releaseDate: "2026-12-02T11:06:48Z" },
   universeMapBox: { width: 10000, height: 10000 },
   regions: [{ id: 10000002, name: "The Forge" }],
@@ -21,6 +21,7 @@ const file: UniverseFile = {
     regionId: 10000002,
     constellationId: 20000020,
     securityStatus: 0.9,
+    securityBand: "high" as const,
     position: { x: 1, y: 2, z: 3 },
     position2D: { x: 4, y: 5 },
     universeMap: { x: 5000, y: 5000 },
@@ -71,7 +72,7 @@ describe("UniverseFileRepository", () => {
   });
 
   it.each([
-    ["another format version", { ...file, formatVersion: 2 }],
+    ["another format version", { ...file, formatVersion: 1 }],
     ["a missing field", { ...file, regions: undefined }],
   ])("does not load a file with %s", async (_, other) => {
     const repository = new UniverseFileRepository(path);

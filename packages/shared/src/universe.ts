@@ -4,8 +4,13 @@
  * Every array is sorted by id (stargates by `from`, then `to`).
  */
 
-/** Raise it when a change would break a reader of the file (a renamed, removed or retyped field). */
-export const UNIVERSE_FORMAT_VERSION = 1;
+import type { SecurityBand } from "./map";
+
+/**
+ * Raise it when a change would break a reader of the file (a renamed, removed or retyped field)
+ * or adds a field every reader needs (2: `securityBand`).
+ */
+export const UNIVERSE_FORMAT_VERSION = 2;
 
 /** A 2D point; the unit is given on each field. */
 export interface UniversePoint2D {
@@ -34,6 +39,8 @@ export interface UniverseSystem {
   readonly constellationId: number;
   /** The raw SDE value, -1.0 to 1.0. */
   readonly securityStatus: number;
+  /** The band by the server's domain rule (docs/domain/contexts.md), set once by `sde:import`. */
+  readonly securityBand: SecurityBand;
   /** SDE `position`, in metres. */
   readonly position: UniversePoint2D & { readonly z: number };
   /** SDE `position2D` (the in-game 2D star map), in metres; y grows to the north. Null in J-space. */
