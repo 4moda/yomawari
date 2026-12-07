@@ -1,0 +1,26 @@
+// Focusable from code only (tabindex -1), to take the focus when the page opens.
+.title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.link {
+  color: var(--color-accent);
+}
+
+// A readable line length for the paragraphs.
+.text {
+  max-width: 70ch;
+  line-height: 1.5;
+
+  a {
+    color: var(--color-accent);
+  }
+}
+
+.heading {
+  margin: 24px 0 8px;
+  font-size: 1rem;
+  font-weight: 600;
+}

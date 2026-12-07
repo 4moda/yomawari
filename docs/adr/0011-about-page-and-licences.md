@@ -1,0 +1,26 @@
+# 0011 About のページはハッシュで開き、OSS のライセンスは Vite のビルドで書き出す
+
+- 状態: 決定（2026-12-08）
+
+## 背景
+
+フッターの CCP の表示（EVE Developer License の 7.1 の著作権と商標の表示、CCP と関係がないこと）と「Map data: SDE build …」が、地図の画面の下で場所を取っていた。ブラウザーに配る OSS のライセンスも見せたい。どちらも1つの About のページにまとめる。今の web にはルーターがない。
+
+## 決定
+
+- ページは、アドレスのハッシュで選ぶ。`#/about` が About のページで、それ以外（ハッシュなしも）は地図のページ。
+  - `pages/site.page.tsx` が `hooks/use-location-hash.hook.ts`（`hashchange` を `useSyncExternalStore` で読むだけ）でページを選ぶ。ページへのリンクは、ふつうの `<a href="#/about">` と `<a href="#/">` で、ブラウザーの戻るも効く。
+  - 地図のページは外さずに `hidden` で隠す。戻ったとき、検索や地図の拡大がそのまま残る。
+  - ページが替わったら、新しいページの `h1` にフォーカスを移し、`document.title` を替える。
+  - ルーターのライブラリ（React Router など）は入れない。ページは2つだけで、ハッシュならサーバーの設定（どのパスでも `index.html` を返す）も要らない。ページが増えて、パスの引数や入れ子が要るようになったら、ライブラリを入れ直して考える。
+- 地図のページのフッターは、About のページへのリンクを1行だけ置く。CCP の表示はどの画面からもこのリンクで1回のクリックで届く。
+- OSS のライセンスは、Vite に組み込みの `build.license`（Vite 8）で、ビルドのたびに `dist/licenses.txt` に書き出す。中身は、バンドルに入った npm のパッケージの名前、版、ライセンスの識別子、ライセンスの文（Markdown）。About のページはこのファイルへリンクする。
+  - 生成物なのでコミットしない（`dist/` ごと git に入らない）。依存を上げたら、次のビルドで自然に変わる。
+  - 新しい道具（`rollup-plugin-license` など）は足さない。Vite 8 は Rolldown で動き、Rollup のプラグインの動きは確かめにくい。
+  - server の依存は入れない。server はブラウザーに配らず、手元で `node_modules` のまま動く（ライセンスの文は各パッケージの中にある）。クラウドで動かすときに見直す。
+- 開発サーバーは `licenses.txt` を作らない（`/licenses.txt` を開くと、SPA のフォールバックで `index.html` が返り、地図の画面になる）。そのため E2E は、ビルドしたものを Vite の preview（`/api` の proxy は開発サーバーと同じ）で開いて走らせる。
+
+## 確かめたこと（2026-12-08）
+
+- [EVE Developer License](https://developers.eveonline.com/license-agreement) の 7.1 は、CCP の権利の表示（「© 2014 CCP hf. All rights reserved.」と商標の文を「substantially as follows」）を残すことを求める。画面と README の表示は、この年も含めて文のとおりにした。どこに、どれほど目立たせて出すかは書いていない。CCP と関係がないと書くことも求めていない（2.7 は CCP やその代理人を名乗ることを禁じる）。About のページとフッターのリンクで足りると考える。
+- 2026-12-08 のビルドで `licenses.txt` に入ったのは 16 のパッケージ（react、react-dom、scheduler、i18next、react-i18next、html-parse-stringify、zod、d3 の 9 つ）で、約 16 KB。

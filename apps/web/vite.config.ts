@@ -8,6 +8,10 @@ import { configDefaults, defineConfig } from "vitest/config";
 // A path relative to apps/web: an absolute one finds nothing when its case differs from the disk's.
 const universeFile = "../../data/universe.json";
 
+// Where /api goes (dev server and preview): the API server on :3000, or the E2E one
+// (playwright.config.ts sets YOMAWARI_API_URL, so the tests never use a running dev server).
+const apiUrl = process.env["YOMAWARI_API_URL"] ?? "http://localhost:3000";
+
 export default defineConfig({
   plugins: [
     react(),
@@ -15,9 +19,17 @@ export default defineConfig({
       targets: [{ src: universeFile, dest: "data", rename: { stripBase: true } }],
     }),
   ],
+  build: {
+    // Vite's own list of the npm packages in the bundle: name, version, licence and its text.
+    // Written to dist/licenses.txt (as Markdown) at each build, so not in git; the about page
+    // links to it. The dev server has no such file (its SPA fallback answers with index.html), so
+    // the E2E tests run on the build (preview).
+    license: { fileName: "licenses.txt" },
+  },
+  // The preview server takes the same proxy (preview.proxy defaults to server.proxy).
   server: {
     proxy: {
-      "/api": "http://localhost:3000",
+      "/api": apiUrl,
     },
   },
   test: {

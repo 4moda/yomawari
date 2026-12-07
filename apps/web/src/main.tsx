@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { AuthApiClient } from "./infrastructure/auth-api.client";
 import { MapApiClient } from "./infrastructure/map-api.client";
 import { UniverseFileClient } from "./infrastructure/universe-file.client";
-import { AppPage } from "./presentation/pages/app.page";
+import { SitePage } from "./presentation/pages/site.page";
 import { AuthApiProvider } from "./presentation/providers/auth-api.provider";
 import { I18nProvider } from "./presentation/providers/i18n.provider";
 import { MapApiProvider } from "./presentation/providers/map-api.provider";
@@ -21,7 +21,7 @@ createRoot(root).render(
       <AuthApiProvider api={new AuthApiClient()}>
         <MapApiProvider api={new MapApiClient()}>
           <UniverseSourceProvider source={new UniverseFileClient()}>
-            <AppPage />
+            <SitePage />
           </UniverseSourceProvider>
         </MapApiProvider>
       </AuthApiProvider>
