@@ -211,8 +211,25 @@ describe("UniverseMap", () => {
     press("Zoom in", 10);
     expect(layer.getAttribute("transform")).toBe("translate(-26500,-26500) scale(54)");
     expect(svg.style.getPropertyValue("--map-dot")).toBe("10");
+    // The reset goes to where the system names start, around the middle of the view.
+    const k = 16 / 1.5;
     press("Reset zoom");
-    expect(layer.getAttribute("transform")).toBe("translate(0,0) scale(1)");
+    expect(layer.getAttribute("transform")).toBe(
+      `translate(${String(500 - 500 * k)},${String(500 - 500 * k)}) scale(${String(k)})`,
+    );
+  });
+
+  it("resets to where the system names start, around the ringed system", () => {
+    const { svg, layer } = show({ selected: 30002813 });
+    const k = 16 / 1.5;
+
+    press("Zoom in");
+    press("Reset zoom");
+    // Tama (300, 400.5) in the middle of the box.
+    expect(layer.getAttribute("transform")).toBe(
+      `translate(${String(500 - 300 * k)},${String(500 - 400.5 * k)}) scale(${String(k)})`,
+    );
+    expect(names(svg)).toContain("Tama");
   });
 
   // jsdom has no matchMedia, so the zoom moves at once, as with reduced motion.
@@ -288,8 +305,9 @@ describe("UniverseMap", () => {
     press("Zoom in");
     expect(names(svg)).toEqual(["Amamake"]);
 
-    press("Reset zoom");
-    expect(names(svg)).toEqual(["The Forge", "Providence"]);
+    // Out again below the threshold: region names.
+    press("Zoom out", 2);
+    expect(names(svg)).toEqual(["Providence"]);
   });
 
   it("keeps the names out of the accessibility tree and out of the pointer's way", () => {
@@ -352,7 +370,7 @@ describe("UniverseMap", () => {
 
     // Already at 1x: d3-zoom still starts and ends a gesture, as it does for a click.
     press("Zoom out");
-    press("Reset zoom");
+    press("Zoom out");
 
     expect(onRender).toHaveBeenCalledTimes(commits);
   });
@@ -397,6 +415,78 @@ describe("UniverseMap", () => {
         press("Zoom in");
         await wait(400);
         expect(scaleOf(layer)).toBeCloseTo(k * 1.5);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    /** A drag of the map by the mouse, 8 px to the right every 10 ms, released while moving. */
+    async function drag(svg: SVGSVGElement) {
+      mouse(svg, "mousedown", 500);
+      for (let i = 1; i <= 5; i++) {
+        await wait(10);
+        mouse(window, "mousemove", 500 + 8 * i);
+      }
+      mouse(window, "mouseup", 540);
+    }
+
+    /**
+     * A mouse event with `window` as its view, where d3-zoom listens during a drag. jsdom's
+     * constructor does not take this `window` as the view, so it is set on the event.
+     */
+    function mouse(target: EventTarget, type: string, clientX: number) {
+      const event = new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX,
+        clientY: 500,
+      });
+      Object.defineProperty(event, "view", { value: window });
+      act(() => {
+        target.dispatchEvent(event);
+      });
+    }
+
+    const translateX = (layer: Element) =>
+      Number(/translate\(([-\d.]+),/.exec(layer.getAttribute("transform") ?? "")?.[1]);
+
+    it("coasts on a little after a drag, rendering in React only when it settles", async () => {
+      try {
+        const { svg, layer, onRender, commits } = showGliding();
+        press("Zoom in", 2); // room to pan
+        await wait(300);
+        const before = onRender.mock.calls.length;
+
+        await drag(svg);
+        const released = translateX(layer);
+        await wait(100);
+        expect(translateX(layer)).toBeGreaterThan(released);
+        expect(onRender).toHaveBeenCalledTimes(before);
+
+        await wait(400);
+        const settled = translateX(layer);
+        await wait(100);
+        expect(translateX(layer)).toBe(settled);
+        expect(onRender).toHaveBeenCalledTimes(before + 1);
+        expect(commits).toBeLessThan(before);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("stops the coasting at the next press of the mouse", async () => {
+      try {
+        const { svg, layer } = showGliding();
+        press("Zoom in", 2);
+        await wait(300);
+
+        await drag(svg);
+        await wait(50);
+        mouse(svg, "mousedown", 500);
+        const held = translateX(layer);
+        await wait(300);
+        expect(translateX(layer)).toBe(held);
+        mouse(window, "mouseup", 500);
       } finally {
         vi.unstubAllGlobals();
       }

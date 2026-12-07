@@ -1,5 +1,6 @@
 import type { UniverseFile } from "@yomawari/shared/universe";
 import { easeCubicOut } from "d3-ease";
+import { interpolateZoom, type ZoomView } from "d3-interpolate";
 import { pointer, select } from "d3-selection";
 import "d3-transition"; // selection.transition(), for the glides
 import {
@@ -29,10 +30,12 @@ import {
   sameView,
   screenArea,
   SYSTEM_BASELINE,
+  SYSTEM_NAMES_FROM,
   universeNames,
 } from "../../domain/universe-names.service";
 import { type MapSystem, universePaths } from "../../domain/universe-paths.service";
 import { dotSize, nearestSystem } from "../../domain/universe-pick.service";
+import { COAST_MS, coastBy, type DragMove, easeCoast } from "../../domain/drag-coast.service";
 import { ZoomControls } from "../atoms/zoom-controls.component";
 import type { UniverseState } from "../hooks/use-universe.hook";
 import styles from "./universe-map.module.scss";
@@ -118,6 +121,16 @@ function wheelDelta(event: WheelEvent): number {
   return -event.deltaY * unit * (event.ctrlKey ? 10 : 1);
 }
 
+/** Whether an event of d3-zoom is a move of a drag (a mouse or one finger). */
+function isDragMove(event: unknown): boolean {
+  return event instanceof Event && (event.type === "mousemove" || event.type === "touchmove");
+}
+
+/** Whether an event of d3-zoom ends a drag. */
+function isDragEnd(event: unknown): boolean {
+  return event instanceof Event && (event.type === "mouseup" || event.type === "touchend");
+}
+
 /** Whether zooms glide: not when the user prefers less motion, nor in jsdom (no matchMedia). */
 function glides(): boolean {
   return (
@@ -137,6 +150,15 @@ function glidesWheel(event: WheelEvent): boolean {
 type MapZoom = ZoomBehavior<SVGSVGElement, unknown>;
 
 /**
+ * The path of a glide: a pan (the same scale, as the inertia after a drag) goes straight, and a
+ * zoom keeps d3-zoom's smooth path (`interpolateZoom`), which would zoom out a little on a pan.
+ */
+function panStraight(a: ZoomView, b: ZoomView): (t: number) => ZoomView {
+  if (a[2] !== b[2]) return interpolateZoom(a, b);
+  return (t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2]];
+}
+
+/**
  * Moves the zoom to `next` around `point` (box units): at once when the user prefers less motion,
  * otherwise gliding there (d3-transition). While a glide runs, `target` holds where it heads, so a
  * step taken during it (fast wheel notches) starts from there and none is lost, and the names wait
@@ -148,6 +170,7 @@ function zoomTo(
   target: RefObject<ZoomTransform | null>,
   next: ZoomTransform,
   point?: [number, number],
+  glide = { duration: GLIDE_MS, ease: easeCubicOut },
 ) {
   if (!glides()) {
     behaviour.transform(select(svg), next, point);
@@ -157,14 +180,14 @@ function zoomTo(
   // Listens before d3-zoom does, so the last glide clears `target` before its `end`. A newer glide
   // (or a drag, a wheel gesture of d3-zoom) interrupts this one, or cancels it if it has not
   // started yet.
-  const glide = select(svg)
+  const transition = select(svg)
     .transition()
-    .duration(GLIDE_MS)
-    .ease(easeCubicOut)
+    .duration(glide.duration)
+    .ease(glide.ease)
     .on("end interrupt cancel", () => {
       if (target.current === next) target.current = null;
     });
-  behaviour.transform(glide, next, point);
+  behaviour.transform(transition, next, point);
 }
 
 /** Zooms by `factor` around `point` (box units; the middle if none), from where a glide heads. */
@@ -230,6 +253,7 @@ function UniverseSvg({
       .scaleExtent([1, MAX_ZOOM])
       .clickDistance(4)
       .wheelDelta(wheelDelta)
+      .interpolate(panStraight)
       .filter((event: WheelEvent) =>
         event.type === "wheel" ? !glidesWheel(event) : !event.ctrlKey && !event.button,
       ),
@@ -279,17 +303,46 @@ function UniverseSvg({
       [0, 0],
       [width, height],
     ];
+    // The last moves of a drag (100 ms), for its inertia; and the zoom the variables are set for.
+    let moves: DragMove[] = [];
+    let shownZoom: number | null = null;
     behaviour
       .extent(whole)
       .translateExtent(whole)
-      .on("zoom", ({ transform }: D3ZoomEvent<SVGSVGElement, unknown>) => {
-        layerRef.current?.setAttribute("transform", transform.toString());
-        svg.style.setProperty("--map-zoom", String(transform.k));
-        svg.style.setProperty("--map-dot", String(dotSize(transform.k)));
+      .on("start", () => {
+        moves = [];
       })
-      .on("end", ({ transform }: D3ZoomEvent<SVGSVGElement, unknown>) => {
+      .on("zoom", ({ transform, sourceEvent }: D3ZoomEvent<SVGSVGElement, unknown>) => {
+        layerRef.current?.setAttribute("transform", transform.toString());
+        // A pan keeps the zoom: no need to set (and restyle) the same values on every move.
+        if (transform.k !== shownZoom) {
+          shownZoom = transform.k;
+          svg.style.setProperty("--map-zoom", String(transform.k));
+          svg.style.setProperty("--map-dot", String(dotSize(transform.k)));
+        }
+        if (isDragMove(sourceEvent)) {
+          const time = performance.now();
+          moves = moves.filter((move) => time - move.time <= 100);
+          moves.push({ time, x: transform.x, y: transform.y, k: transform.k });
+        }
+      })
+      .on("end", ({ transform, sourceEvent }: D3ZoomEvent<SVGSVGElement, unknown>) => {
         // A glide interrupted by a newer one ends too; the names wait for the last.
-        if (target.current === null) place(transform);
+        if (target.current !== null) return;
+        // A drag released while moving coasts on a little (not with less motion); the names are
+        // placed when that glide ends.
+        const unit = () => viewOf(svg, transform, { width, height }).unit;
+        const by =
+          isDragEnd(sourceEvent) && glides() ? coastBy(moves, performance.now(), unit()) : null;
+        if (by === null) {
+          place(transform);
+          return;
+        }
+        const coast = transform.translate(by.x / transform.k, by.y / transform.k);
+        zoomTo(behaviour, svg, target, behaviour.constrain()(coast, whole, whole), undefined, {
+          duration: COAST_MS,
+          ease: easeCoast,
+        });
       });
     // No double-click zoom: a click will pick a system (10e-3b-2), as on the neighbourhood map.
     // A wheel notch glides one step around the pointer.
@@ -368,6 +421,22 @@ function UniverseSvg({
     if (system !== null) onPick(system.id);
   };
 
+  // The reset goes to where the system names start (not to the whole universe, which a few
+  // presses of zoom out reach), centred on the ringed system or else on the middle of the view.
+  const resetView = (svg: SVGSVGElement) => {
+    const [x, y] =
+      ringed !== undefined
+        ? [ringed.x, ringed.y]
+        : (target.current ?? zoomTransform(svg)).invert([width / 2, height / 2]);
+    const k = SYSTEM_NAMES_FROM;
+    const next = zoomIdentity.translate(width / 2 - x * k, height / 2 - y * k).scale(k);
+    const whole: [[number, number], [number, number]] = [
+      [0, 0],
+      [width, height],
+    ];
+    zoomTo(behaviour, svg, target, behaviour.constrain()(next, whole, whole));
+  };
+
   const zoomByButton = (factor: number) => {
     if (svgRef.current !== null) zoomBy(behaviour, svgRef.current, target, factor);
   };
@@ -382,7 +451,7 @@ function UniverseSvg({
           zoomByButton(1 / ZOOM_STEP);
         }}
         onReset={() => {
-          if (svgRef.current !== null) zoomTo(behaviour, svgRef.current, target, zoomIdentity);
+          if (svgRef.current !== null) resetView(svgRef.current);
         }}
       />
       <p id={hintId} className={styles["visually-hidden"]}>
