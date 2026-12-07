@@ -130,10 +130,17 @@ test("the universe map draws the whole universe and zooms with the buttons", asy
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot("universe-map.png", { fullPage: true });
 
-  // Four presses (1.5x each, about 5x) around the middle of the map: system names, no regions.
-  for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "Zoom in" }).click();
+  // Four presses (1.5x each, about 5x) around the middle of the map: still region names only.
+  const zoomIn = page.getByRole("button", { name: "Zoom in" });
+  for (let i = 0; i < 4; i++) await zoomIn.click();
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(5\.0625\)$/);
-  await expect(map.getByText("The Forge", { exact: true })).toHaveCount(0);
-  await expect(map.locator("text").first()).toBeVisible();
+  await expect(map.getByText("Heimatar", { exact: true })).toBeVisible();
+  await expect(map.getByText("Ashab", { exact: true })).toHaveCount(0);
+
+  // Three more reach the full zoom (16x): every system name in view, no region names.
+  for (let i = 0; i < 3; i++) await zoomIn.click();
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(map.getByText("Heimatar", { exact: true })).toHaveCount(0);
+  await expect(map.getByText("Ashab", { exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot("universe-map-zoomed.png", { fullPage: true });
 });

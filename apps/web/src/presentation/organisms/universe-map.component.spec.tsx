@@ -29,7 +29,7 @@ const universe = {
   systems: [
     system(30000142, "Jita", 10000002, "high", { x: 100, y: 200 }),
     system(30002813, "Tama", 10000002, "low", { x: 300, y: 400.5 }),
-    system(30001000, "Amamake", 10000047, "null", { x: 500, y: 550 }),
+    system(30001000, "Amamake", 10000047, "null", { x: 500, y: 520 }),
     system(31000005, "Thera", 11000001, "wormhole", null),
   ],
   stargates: [
@@ -82,10 +82,10 @@ describe("UniverseMap", () => {
     const paths = [...show().layer.querySelectorAll("path")];
 
     expect(paths.map((p) => [p.getAttribute("class"), p.getAttribute("d")])).toEqual([
-      [expect.stringMatching(/gates/), "M100 200L300 400.5M500 550L300 400.5"],
+      [expect.stringMatching(/gates/), "M100 200L300 400.5M500 520L300 400.5"],
       [expect.stringMatching(/dots.*high/), "M100 200h0"],
       [expect.stringMatching(/dots.*low/), "M300 400.5h0"],
-      [expect.stringMatching(/dots.*null/), "M500 550h0"],
+      [expect.stringMatching(/dots.*null/), "M500 520h0"],
     ]);
   });
 
@@ -116,7 +116,7 @@ describe("UniverseMap", () => {
   });
 
   // jsdom does not lay out, so the whole 1000 x 1000 box is in view at one unit a pixel.
-  it("names the regions below 4x and the systems in view from 4x", () => {
+  it("names the regions below 16x and every system in view at 16x", () => {
     const { svg } = show();
 
     // The Forge's name is at the mean of Jita and Tama, (200, 300.25).
@@ -125,9 +125,13 @@ describe("UniverseMap", () => {
       "translate(200 300.25)",
     );
 
-    // Four presses (1.5x each) zoom to about 5x around (500, 500): Amamake is drawn at (500, 753),
-    // Jita and Tama off the screen.
+    // Four presses (1.5x each) zoom to about 5x around (500, 500): only Providence (Amamake, at
+    // (500, 520)) is still on the screen, and it is still named as a region.
     press("Zoom in", 4);
+    expect(names(svg)).toEqual(["Providence"]);
+
+    // Three more reach 16x: Amamake is drawn at (500, 820), Jita and Tama off the screen.
+    press("Zoom in", 3);
     expect(names(svg)).toEqual(["Amamake"]);
 
     press("Reset zoom");

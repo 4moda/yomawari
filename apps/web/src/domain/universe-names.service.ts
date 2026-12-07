@@ -1,24 +1,19 @@
-import {
-  boxesOverlap,
-  type LabelBox,
-  type LabelCandidate,
-  placeLabels,
-} from "./label-placement.service";
-
-/** Below this zoom the universe map names regions; from it, systems (ADR 0008). */
-export const SYSTEM_NAMES_FROM = 4;
+import { type LabelBox, type LabelCandidate, placeLabels } from "./label-placement.service";
 
 /**
- * Name sizes in screen pixels, as in the SCSS of the universe map. A region name is centred on
- * its point; a system name hangs below its dot, with its baseline `SYSTEM_BASELINE` below it.
+ * The universe map zooms from 1x to 16x (ADR 0008). Below 16x it names regions; at 16x it names
+ * every system in view instead.
+ */
+export const MAX_ZOOM = 16;
+
+/**
+ * Sizes in screen pixels, as in the SCSS of the universe map. A region name is centred on its
+ * point; a system name hangs below its dot, with its baseline `SYSTEM_BASELINE` below it.
  */
 const REGION_FONT = 13;
-const SYSTEM_FONT = 11;
 export const SYSTEM_BASELINE = 14;
-/** Half the widest dot (4 px from about 3x, as in the SCSS). A dot blocks the other names. */
-const DOT_RADIUS = 2;
-/** Rough character widths in em; region names are bold. An estimate is enough. */
-const CHAR_WIDTH = { region: 0.65, system: 0.6 };
+/** A rough character width in em for the bold region names. An estimate is enough. */
+const CHAR_WIDTH = 0.65;
 /** Space kept around each box: half the width of the name's halo. */
 const GAP = 1.5;
 
@@ -111,38 +106,34 @@ export function regionPoints(
 }
 
 /**
- * The names to show for a view. Below `SYSTEM_NAMES_FROM`, region names, larger regions (more
- * systems) first; they may lie over dots. From it, the names of systems in view, by name then id,
- * none over another name or any dot in view. Either way no two names overlap (`placeLabels`), and
- * only names wholly on the screen show, so none is cut at the edge.
+ * The names to show for a view. Below `MAX_ZOOM`, region names, larger regions (more systems)
+ * first, decluttered by `placeLabels`: no two overlap, none is cut by the edge of the screen, and
+ * they may lie over dots. At `MAX_ZOOM`, the name of every system in view, overlapping or not.
  */
 export function universeNames(
   view: MapView,
   regions: readonly RegionPoint[],
   systems: readonly NamedPoint[],
 ): UniverseNames {
-  // The wheel multiplies the zoom step by step, so "4x" may come out as 3.9999...; a small
-  // tolerance counts that as 4x.
-  if (view.k < SYSTEM_NAMES_FROM - 1e-3) {
-    const candidates = regions.flatMap((region): LabelCandidate[] => {
-      const box = nameBox(view, region, "region");
-      return within(box, view.area) ? [{ ...region, rank: -region.systems, box }] : [];
+  // The wheel multiplies the zoom step by step, so "16x" may come out as 15.9999...; a small
+  // tolerance counts that as 16x.
+  if (view.k >= MAX_ZOOM - 1e-3) {
+    const inView = systems.filter((system) => {
+      const [x, y] = onScreen(view, system);
+      const { left, top, width, height } = view.area;
+      return x >= left && x <= left + width && y >= top && y <= top + height;
     });
-    return { kind: "region", names: chosen(regions, placeLabels(candidates)) };
+    return { kind: "system", names: inView.map(({ id, name, x, y }) => ({ id, name, x, y })) };
   }
-  const whole = new Set<number>();
-  const candidates = systems.flatMap((system): LabelCandidate[] => {
-    const [x, y] = onScreen(view, system);
-    const side = 2 * (DOT_RADIUS + GAP) * view.unit;
-    const marker = { left: x - side / 2, top: y - side / 2, width: side, height: side };
-    if (!boxesOverlap(marker, view.area)) return [];
-    const box = nameBox(view, system, "system");
-    if (within(box, view.area)) whole.add(system.id);
-    // A name cut by the edge takes its turn last and is then dropped; its dot still blocks names.
-    return [{ ...system, rank: whole.has(system.id) ? 0 : 1, box, marker }];
+  const candidates = regions.flatMap((region): LabelCandidate[] => {
+    const box = nameBox(view, region);
+    return within(box, view.area) ? [{ ...region, rank: -region.systems, box }] : [];
   });
-  const shown = [...placeLabels(candidates)].filter((id) => whole.has(id));
-  return { kind: "system", names: chosen(systems, new Set(shown)) };
+  const shown = placeLabels(candidates);
+  return {
+    kind: "region",
+    names: regions.flatMap(({ id, name, x, y }) => (shown.has(id) ? [{ id, name, x, y }] : [])),
+  };
 }
 
 /** Where a point of the box is drawn under the zoom (in box units). */
@@ -151,17 +142,16 @@ function onScreen(view: MapView, { x, y }: NamedPoint): [number, number] {
 }
 
 /**
- * The estimated box of a name around its point on the screen (in box units). The text runs from
- * about 0.8 em above the baseline (capitals) to 0.2 em below it (descenders).
+ * The estimated box of a region name around its point on the screen (in box units). The text
+ * runs from about 0.8 em above the baseline (capitals) to 0.2 em below it (descenders), and its
+ * baseline is 0.3 em below the point, which centres it there.
  */
-function nameBox(view: MapView, point: NamedPoint, kind: "region" | "system"): LabelBox {
+function nameBox(view: MapView, point: NamedPoint): LabelBox {
   const [x, y] = onScreen(view, point);
-  const font = kind === "region" ? REGION_FONT : SYSTEM_FONT;
-  // A region name's baseline is 0.3 em below its point, which centres the text on it.
-  const baseline = kind === "region" ? 0.3 * font : SYSTEM_BASELINE;
-  const width = point.name.length * font * CHAR_WIDTH[kind] + 2 * GAP;
-  const top = baseline - 0.8 * font - GAP;
-  return pixelsAround(view.unit, x, y, { left: -width / 2, top, width, height: font + 2 * GAP });
+  const width = point.name.length * REGION_FONT * CHAR_WIDTH + 2 * GAP;
+  const top = 0.3 * REGION_FONT - 0.8 * REGION_FONT - GAP;
+  const height = REGION_FONT + 2 * GAP;
+  return pixelsAround(view.unit, x, y, { left: -width / 2, top, width, height });
 }
 
 /** A box given in screen pixels around (x, y), in box units. */
@@ -182,9 +172,4 @@ function within(box: LabelBox, area: LabelBox): boolean {
     box.left + box.width <= area.left + area.width &&
     box.top + box.height <= area.top + area.height
   );
-}
-
-/** The points whose ids were chosen, as plain named points, in their original order. */
-function chosen(points: readonly NamedPoint[], ids: Set<number>): NamedPoint[] {
-  return points.flatMap(({ id, name, x, y }) => (ids.has(id) ? [{ id, name, x, y }] : []));
 }

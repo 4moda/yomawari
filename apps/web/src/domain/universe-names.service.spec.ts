@@ -5,7 +5,7 @@ import {
   regionPoints,
   sameView,
   screenArea,
-  SYSTEM_NAMES_FROM,
+  MAX_ZOOM,
   universeNames,
 } from "./universe-names.service";
 
@@ -87,7 +87,7 @@ describe("universeNames", () => {
     systems,
   });
 
-  it("names regions below 4x, larger regions first, and hides region names that overlap", () => {
+  it("names regions zoomed out, larger regions first, and hides region names that overlap", () => {
     // "Catch" (5 x 13 x 0.65 + 3 = about 45 px wide) centred at 500 reaches 477-523, so a
     // region at 540 overlaps it and one at 600 does not.
     const regions = [
@@ -129,64 +129,46 @@ describe("universeNames", () => {
     expect(ids(names)).toEqual([1]);
   });
 
-  const system = (id: number, name: string, x: number, y: number) => ({ id, name, x, y });
-
-  it("counts a zoom a hair under 4x (wheel rounding) as 4x", () => {
-    const names = universeNames(view(3.9999), [region(1, "Region", 100, 1)], []);
-
-    expect(names.kind).toBe("system");
-    expect(universeNames(view(3.99), [region(1, "Region", 100, 1)], []).kind).toBe("region");
-  });
-
-  it("names the systems in view from 4x, and no regions", () => {
-    // At 4x a point p is drawn at 4p, so only systems below 250 (plus the margin) are in view.
-    const names = universeNames(
-      view(SYSTEM_NAMES_FROM),
-      [region(1, "Region", 100, 1)],
-      [system(10, "Jita", 50, 50), system(11, "Perimeter", 150, 50), system(12, "Amarr", 900, 900)],
-    );
-
-    expect(names.kind).toBe("system");
-    expect(names.names).toEqual([
-      { id: 10, name: "Jita", x: 50, y: 50 },
-      { id: 11, name: "Perimeter", x: 150, y: 50 },
-    ]);
-  });
-
-  it("hides a system name over another name or a dot, taking turns by name then id", () => {
-    // Drawn at 4x: Bravo's name (36 px wide at 400) runs 382-418 and Alpha's (at 410) 392-428;
-    // Alpha's turn comes first, so Bravo's name is hidden. Charlie's dot at (400, 420) sits on
-    // Delta's name, which hangs below its dot at (400, 404).
-    const names = universeNames(
-      view(4),
-      [],
-      [
-        system(2, "Bravo", 100, 50),
-        system(1, "Alpha", 102.5, 50),
-        system(3, "Delta", 100, 101),
-        system(4, "Charlie", 100, 105),
-      ],
-    );
-
-    expect(ids(names)).toEqual([1, 4]);
-  });
-
-  it("drops a system name cut by the edge of the screen, but its dot still blocks names", () => {
-    // At 4x Edge's dot is drawn at (14, 200), so its name would start left of the screen.
-    // Overlap's name (at x = 40, 15-65 across) hangs over Edge's dot.
-    const edge = system(5, "Edge", 3.5, 50);
-    const overlap = system(6, "Overlap", 10, 46);
-
-    expect(ids(universeNames(view(4), [], [edge, overlap]))).toEqual([]);
-    expect(ids(universeNames(view(4), [], [overlap]))).toEqual([6]);
-  });
-
   it("measures the names in screen pixels, so more box units per pixel means bigger boxes", () => {
     // Two units per pixel: names twice as wide in the box, so these two now overlap.
-    const near = [system(1, "Alpha", 100, 50), system(2, "Bravo", 110, 50)];
-    const pixels = (unit: number) => ({ ...view(4), unit });
+    const near = [region(1, "Alpha", 400, 1), region(2, "Bravo", 460, 1)];
+    const pixels = (unit: number) => ({ ...view(1), unit });
 
-    expect(ids(universeNames(pixels(1), [], near))).toEqual([1, 2]);
-    expect(ids(universeNames(pixels(2), [], near))).toEqual([1]);
+    expect(ids(universeNames(pixels(1), near, []))).toEqual([1, 2]);
+    expect(ids(universeNames(pixels(2), near, []))).toEqual([1]);
+  });
+
+  const system = (id: number, name: string, x: number, y: number) => ({ id, name, x, y });
+  const systems = [system(10, "Jita", 10, 10), system(11, "Maurasi", 10.5, 10)];
+  const near = { ...region(1, "The Forge", 50, 1), y: 50 };
+
+  it("keeps the region names at 4x and 8x, with no system names below 16x", () => {
+    for (const k of [4, 8, 15.99]) {
+      const names = universeNames(view(k), [near], systems);
+
+      expect(names.kind).toBe("region");
+      expect(ids(names)).toEqual([1]);
+    }
+  });
+
+  it("names every system in view at 16x, even where names overlap, and no regions", () => {
+    // At 16x a point p is drawn at 16p: Jita and Maurasi 8 px apart, Amarr off the screen.
+    const names = universeNames(
+      view(MAX_ZOOM),
+      [near],
+      [...systems, system(12, "Amarr", 100, 100)],
+    );
+
+    expect(names).toEqual({
+      kind: "system",
+      names: [
+        { id: 10, name: "Jita", x: 10, y: 10 },
+        { id: 11, name: "Maurasi", x: 10.5, y: 10 },
+      ],
+    });
+  });
+
+  it("counts a zoom a hair under 16x (wheel rounding) as 16x", () => {
+    expect(universeNames(view(15.9999), [near], systems).kind).toBe("system");
   });
 });

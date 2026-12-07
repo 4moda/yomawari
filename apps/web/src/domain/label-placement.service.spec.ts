@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boxesOverlap, type LabelCandidate, placeLabels } from "./label-placement.service";
+import { type LabelCandidate, placeLabels } from "./label-placement.service";
 
 /**
  * A 40 x 10 name box at (left, top), with its marker far above, out of the way. Rank 0 stands for
@@ -87,13 +87,5 @@ describe("placeLabels", () => {
 
   it("shows nothing for no labels", () => {
     expect(placeLabels([])).toEqual(new Set());
-  });
-
-  it("tells whether two boxes overlap; touching is not overlapping", () => {
-    const a = { left: 0, top: 0, width: 10, height: 10 };
-
-    expect(boxesOverlap(a, { left: 5, top: 5, width: 10, height: 10 })).toBe(true);
-    expect(boxesOverlap(a, { left: 10, top: 0, width: 10, height: 10 })).toBe(false);
-    expect(boxesOverlap(a, { left: 0, top: 20, width: 10, height: 10 })).toBe(false);
   });
 });

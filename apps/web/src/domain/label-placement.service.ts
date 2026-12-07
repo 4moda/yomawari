@@ -12,7 +12,7 @@ export interface LabelCandidate {
   name: string;
   /**
    * Lower ranks take their turn first. On the neighbourhood map, the jumps from the centre; on
-   * the universe map, minus the systems of the region (larger regions first), or 0 for systems.
+   * the universe map, minus the systems of the region (larger regions first).
    */
   rank: number;
   /** Shown without the overlap check (the centre of the neighbourhood map). */
@@ -55,7 +55,7 @@ export function placeLabels(candidates: readonly LabelCandidate[]): Set<number> 
 }
 
 /** Boxes that only touch do not overlap. */
-export function boxesOverlap(a: LabelBox, b: LabelBox): boolean {
+function boxesOverlap(a: LabelBox, b: LabelBox): boolean {
   return (
     a.left < b.left + b.width &&
     b.left < a.left + a.width &&

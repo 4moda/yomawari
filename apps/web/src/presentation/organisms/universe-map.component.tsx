@@ -5,6 +5,7 @@ import { type CSSProperties, useLayoutEffect, useMemo, useRef, useState } from "
 import { useTranslation } from "react-i18next";
 import {
   type MapView,
+  MAX_ZOOM,
   regionPoints,
   sameView,
   screenArea,
@@ -16,8 +17,6 @@ import { ZoomControls } from "../atoms/zoom-controls.component";
 import type { UniverseState } from "../hooks/use-universe.hook";
 import styles from "./universe-map.module.scss";
 
-/** The zoom runs from the whole universe (1x) to 16x (ADR 0008). */
-const MAX_ZOOM = 16;
 /** One press of a zoom button. */
 const ZOOM_STEP = 1.5;
 const BANDS = ["high", "low", "null"] as const;
@@ -67,7 +66,7 @@ function viewOf(
  * SCSS). d3-zoom writes both straight to the DOM, with no React render.
  *
  * The names are chosen again when a zoom or pan ends: one React render per gesture, none during
- * it. Below 4x they are region names, from 4x the names of the systems in view.
+ * it. Below the full zoom (16x) they are region names, at it the names of every system in view.
  */
 function UniverseSvg({ universe }: { universe: UniverseFile }) {
   const { t } = useTranslation();
