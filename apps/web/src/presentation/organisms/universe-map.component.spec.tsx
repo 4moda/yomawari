@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { Profiler } from "react";
+import { type ComponentProps, Profiler } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { UniverseFile, UniverseSystem } from "@yomawari/shared/universe";
 import { I18nProvider } from "../providers/i18n.provider";
@@ -39,14 +39,17 @@ const universe = {
   ],
 } as unknown as UniverseFile;
 
-function show() {
-  const { container } = render(<UniverseMap universe={{ status: "ok", value: universe }} />, {
-    wrapper: I18nProvider,
-  });
+const noPick = { selected: null, centreOn: null, onPick: () => {} };
+
+function show(props: Partial<Omit<ComponentProps<typeof UniverseMap>, "universe">> = {}) {
+  const { container, rerender } = render(
+    <UniverseMap universe={{ status: "ok", value: universe }} {...noPick} {...props} />,
+    { wrapper: I18nProvider },
+  );
   const svg = container.querySelector("svg");
   const layer = svg?.querySelector(":scope > g");
   if (!svg || !layer) throw new Error("no map");
-  return { svg, layer };
+  return { svg, layer, rerender };
 }
 
 /** The names on the map, as drawn. */
@@ -60,12 +63,12 @@ function press(name: string, times = 1) {
 
 describe("UniverseMap", () => {
   it("says the map is loading, or that it failed", () => {
-    const { rerender } = render(<UniverseMap universe={{ status: "loading" }} />, {
+    const { rerender } = render(<UniverseMap universe={{ status: "loading" }} {...noPick} />, {
       wrapper: I18nProvider,
     });
     expect(screen.getByRole("status").textContent).toBe("Loading the universe map…");
 
-    rerender(<UniverseMap universe={{ status: "error" }} />);
+    rerender(<UniverseMap universe={{ status: "error" }} {...noPick} />);
     expect(screen.getByRole("alert").textContent).toBe(
       "Could not load the universe map. Reload the page to try again.",
     );
@@ -76,6 +79,91 @@ describe("UniverseMap", () => {
 
     expect(svg.getAttribute("viewBox")).toBe("0 0 1000 1000");
     expect(screen.getByRole("img", { name: "Universe map" })).toBe(svg);
+    expect(
+      screen.getByRole("img", {
+        description:
+          "Click near a system to open its neighbourhood, or find a system by name to centre the map on it.",
+      }),
+    ).toBe(svg);
+  });
+
+  // jsdom does not lay out: the svg is at (0, 0) and one box unit is one pixel.
+  it("picks the system nearest to a click within 12 px, and nothing farther", () => {
+    const onPick = vi.fn();
+    const { svg } = show({ onPick });
+
+    fireEvent.click(svg, { clientX: 108, clientY: 192 }); // about 11 px from Jita (100, 200)
+    expect(onPick).toHaveBeenLastCalledWith(30000142);
+    fireEvent.click(svg, { clientX: 300, clientY: 413 }); // 12.5 px from Tama (300, 400.5)
+    expect(onPick).toHaveBeenCalledTimes(1);
+
+    // At 16x around (500, 500), Amamake (500, 520) is drawn at (500, 820).
+    press("Zoom in", 7);
+    fireEvent.click(svg, { clientX: 505, clientY: 815 });
+    expect(onPick).toHaveBeenLastCalledWith(30001000);
+  });
+
+  it("rings the selected system above the dots and below the names, if it is on the map", () => {
+    const { svg, layer, rerender } = show({ selected: 30002813 });
+    const ring = () => svg.querySelector("circle")?.parentElement;
+
+    expect(ring()?.getAttribute("transform")).toBe("translate(300 400.5)");
+    expect(ring()?.getAttribute("aria-hidden")).toBe("true");
+    expect(ring()?.getAttribute("class")).toMatch(/ring/); // counter-scaled (SCSS)
+    // Order in the layer: gates, three bands of dots, the ring, the names.
+    expect([...layer.children].indexOf(ring() as Element)).toBe(4);
+
+    // Thera is in J-space, with no place on the map.
+    rerender(
+      <UniverseMap universe={{ status: "ok", value: universe }} {...noPick} selected={31000005} />,
+    );
+    expect(ring()).toBeUndefined();
+  });
+
+  it("keeps a found system near the edge of the box within the zoom's bounds", () => {
+    const edge = {
+      ...universe,
+      systems: [
+        ...universe.systems,
+        system(30000001, "Tanoo", 10000002, "high", { x: 100, y: 10 }),
+      ],
+    } as UniverseFile;
+    const { container } = render(
+      <UniverseMap
+        universe={{ status: "ok", value: edge }}
+        {...noPick}
+        centreOn={{ id: 30000001 }}
+      />,
+      { wrapper: I18nProvider },
+    );
+
+    // Centred would be translate(-1100, 340); the top of the box stays at the top of the screen.
+    expect(container.querySelector("svg > g")?.getAttribute("transform")).toBe(
+      "translate(-1100,0) scale(16)",
+    );
+  });
+
+  it("centres a found system at 16x, so its name shows", () => {
+    const { svg, layer, rerender } = show();
+    const centreOn = { id: 30000142 };
+
+    rerender(
+      <UniverseMap universe={{ status: "ok", value: universe }} {...noPick} centreOn={centreOn} />,
+    );
+    // Jita (100, 200) at 16x lands on the middle of the box, (500, 500).
+    expect(layer.getAttribute("transform")).toBe("translate(-1100,-2700) scale(16)");
+    expect(names(svg)).toEqual(["Jita"]);
+
+    // The same system again, after the map moved, is a new request.
+    press("Reset zoom");
+    rerender(
+      <UniverseMap
+        universe={{ status: "ok", value: universe }}
+        {...noPick}
+        centreOn={{ id: 30000142 }}
+      />,
+    );
+    expect(layer.getAttribute("transform")).toBe("translate(-1100,-2700) scale(16)");
   });
 
   it("draws the gates in one path and the k-space systems in one path per band", () => {
@@ -105,7 +193,7 @@ describe("UniverseMap", () => {
     expect(layer.getAttribute("transform")).toBe("translate(0,0) scale(1)");
   });
 
-  it("does not zoom on a double click, which will pick a system instead", async () => {
+  it("does not zoom on a double click, as a click picks a system", async () => {
     const { svg, layer } = show();
 
     fireEvent.doubleClick(svg);
@@ -174,6 +262,13 @@ describe("UniverseMap", () => {
       });
 
       expect(unit()).toBe("4");
+
+      // Hidden (no size): the names stay as they were.
+      svg.getBoundingClientRect = () => ({ width: 0, height: 0 }) as DOMRect;
+      act(() => {
+        for (const callback of observers) callback([], {} as ResizeObserver);
+      });
+      expect(unit()).toBe("4");
     } finally {
       vi.unstubAllGlobals();
     }
@@ -183,7 +278,7 @@ describe("UniverseMap", () => {
     const onRender = vi.fn();
     render(
       <Profiler id="universe" onRender={onRender}>
-        <UniverseMap universe={{ status: "ok", value: universe }} />
+        <UniverseMap universe={{ status: "ok", value: universe }} {...noPick} />
       </Profiler>,
       { wrapper: I18nProvider },
     );
@@ -203,7 +298,7 @@ describe("UniverseMap", () => {
       const onRender = vi.fn();
       const { container } = render(
         <Profiler id="universe" onRender={onRender}>
-          <UniverseMap universe={{ status: "ok", value: universe }} />
+          <UniverseMap universe={{ status: "ok", value: universe }} {...noPick} />
         </Profiler>,
         { wrapper: I18nProvider },
       );

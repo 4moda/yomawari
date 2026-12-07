@@ -144,3 +144,42 @@ test("the universe map draws the whole universe and zooms with the buttons", asy
   await expect(map.getByText("Ashab", { exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot("universe-map-zoomed.png", { fullPage: true });
 });
+
+test("the universe map finds a system with the search and opens a clicked one", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Universe" }).click();
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map).toBeVisible();
+  await waitForMapData(page);
+
+  // The search is the keyboard path: it centres the map on the system at 16x, with a ring, and
+  // stays in the universe view.
+  await page.getByLabel("Find a system").fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(map.getByText("Jita", { exact: true })).toBeVisible();
+  await expect(map.locator("circle")).toHaveCount(1);
+  await expect(page.getByLabel("Jumps")).toHaveCount(0);
+  await expect(page).toHaveScreenshot("universe-map-picked.png", { fullPage: true });
+
+  // A click a few pixels from Perimeter's dot (its name hangs below it) opens its neighbourhood.
+  const name = await map.getByText("Perimeter", { exact: true }).boundingBox();
+  if (name === null) throw new Error("Perimeter is not named");
+  await page.mouse.click(name.x + name.width / 2 + 3, name.y - 3);
+  const heading = page.getByRole("heading", { level: 2 });
+  await expect.poll(async () => (await heading.textContent())?.startsWith("Perimeter ")).toBe(true);
+  await expect(map).toBeHidden();
+
+  // Back to the universe view: the map kept its zoom, and the ring is on Perimeter now.
+  await page.getByRole("button", { name: "Universe" }).click();
+  await expect(map).toBeVisible();
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
+  const perimeter = await map.getByText("Perimeter", { exact: true }).boundingBox();
+  const ring = await map.locator("circle").boundingBox();
+  if (perimeter === null || ring === null) throw new Error("Perimeter or the ring is not drawn");
+  // The ring is centred on the dot, which is at the top middle of the name hanging below it.
+  expect(Math.abs(ring.x + ring.width / 2 - (perimeter.x + perimeter.width / 2))).toBeLessThan(3);
+  expect(Math.abs(ring.y + ring.height / 2 - perimeter.y)).toBeLessThan(6);
+});

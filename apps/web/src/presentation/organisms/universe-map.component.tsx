@@ -1,7 +1,16 @@
 import type { UniverseFile } from "@yomawari/shared/universe";
 import { select } from "d3-selection";
 import { type D3ZoomEvent, zoom, zoomIdentity, zoomTransform, type ZoomTransform } from "d3-zoom";
-import { type CSSProperties, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type MouseEvent,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   type MapView,
@@ -13,6 +22,7 @@ import {
   universeNames,
 } from "../../domain/universe-names.service";
 import { type MapSystem, universePaths } from "../../domain/universe-paths.service";
+import { nearestSystem } from "../../domain/universe-pick.service";
 import { ZoomControls } from "../atoms/zoom-controls.component";
 import type { UniverseState } from "../hooks/use-universe.hook";
 import styles from "./universe-map.module.scss";
@@ -20,6 +30,8 @@ import styles from "./universe-map.module.scss";
 /** One press of a zoom button. */
 const ZOOM_STEP = 1.5;
 const BANDS = ["high", "low", "null"] as const;
+/** The ring around the selected system, in screen pixels. */
+const RING_RADIUS = 9;
 
 /** A k-space system on the map, with what its name and its region's name need. */
 interface UniverseMapSystem extends MapSystem {
@@ -27,8 +39,21 @@ interface UniverseMapSystem extends MapSystem {
   regionId: number;
 }
 
+interface UniverseMapProps {
+  universe: UniverseState;
+  /** The selected system (the neighbourhood's centre), ringed if it is in k-space. */
+  selected: number | null;
+  /**
+   * A request to centre the map on a system at 16x. A new object is a new request, even for the
+   * same system again.
+   */
+  centreOn: { id: number } | null;
+  /** A click picked the system whose dot is nearest to it. */
+  onPick: (id: number) => void;
+}
+
 /** The universe map, or a message while the universe file loads or after it fails. */
-export function UniverseMap({ universe }: { universe: UniverseState }) {
+export function UniverseMap({ universe, ...props }: UniverseMapProps) {
   const { t } = useTranslation();
 
   if (universe.status === "loading") {
@@ -45,7 +70,7 @@ export function UniverseMap({ universe }: { universe: UniverseState }) {
       </p>
     );
   }
-  return <UniverseSvg universe={universe.value} />;
+  return <UniverseSvg universe={universe.value} {...props} />;
 }
 
 /** The view for the svg as it is now on the screen, under the zoom. */
@@ -67,10 +92,19 @@ function viewOf(
  *
  * The names are chosen again when a zoom or pan ends: one React render per gesture, none during
  * it. Below the full zoom (16x) they are region names, at it the names of every system in view.
+ *
+ * A click picks the nearest system (ADR 0008); the search is the keyboard path to the same
+ * systems (`centreOn`).
  */
-function UniverseSvg({ universe }: { universe: UniverseFile }) {
+function UniverseSvg({
+  universe,
+  selected,
+  centreOn,
+  onPick,
+}: Omit<UniverseMapProps, "universe"> & { universe: UniverseFile }) {
   const { t } = useTranslation();
   const { width, height } = universe.universeMapBox;
+  const hintId = useId();
   const svgRef = useRef<SVGSVGElement>(null);
   const layerRef = useRef<SVGGElement>(null);
   // A pointer that moves more than 4 px is a drag, and d3-zoom swallows the click that follows.
@@ -101,6 +135,7 @@ function UniverseSvg({ universe }: { universe: UniverseFile }) {
     };
   }, [universe]);
   const names = useMemo(() => universeNames(view, regions, systems), [view, regions, systems]);
+  const ringed = useMemo(() => systems.find(({ id }) => id === selected), [systems, selected]);
 
   useLayoutEffect(() => {
     const svg = svgRef.current;
@@ -138,6 +173,10 @@ function UniverseSvg({ universe }: { universe: UniverseFile }) {
       typeof ResizeObserver === "undefined"
         ? null
         : new ResizeObserver(() => {
+            // A hidden map (the neighbourhood view) has no size: keep the last view, as it shows
+            // again at the same size.
+            const { width: shownWidth, height: shownHeight } = svg.getBoundingClientRect();
+            if (shownWidth === 0 || shownHeight === 0) return;
             place(zoomTransform(svg));
           });
     resize?.observe(svg);
@@ -147,6 +186,35 @@ function UniverseSvg({ universe }: { universe: UniverseFile }) {
       resize?.disconnect();
     };
   }, [behaviour, width, height]);
+
+  // Centres the system at the full zoom, so its name shows. The zoom's `end` places the names.
+  useEffect(() => {
+    const svg = svgRef.current;
+    const system = systems.find(({ id }) => id === centreOn?.id);
+    if (svg === null || system === undefined) return;
+    const centred = zoomIdentity
+      .translate(width / 2 - system.x * MAX_ZOOM, height / 2 - system.y * MAX_ZOOM)
+      .scale(MAX_ZOOM);
+    // zoom.transform does not keep to the translate extent by itself; near the edge of the box
+    // the system is centred as far as the extent allows, or the next gesture would snap back.
+    const whole: [[number, number], [number, number]] = [
+      [0, 0],
+      [width, height],
+    ];
+    behaviour.transform(select(svg), behaviour.constrain()(centred, whole, whole));
+  }, [centreOn, systems, behaviour, width, height]);
+
+  // d3-zoom swallows the click after a drag (clickDistance), so this is a click in place.
+  const pick = (event: MouseEvent<SVGSVGElement>) => {
+    const svg = event.currentTarget;
+    const { left, top } = svg.getBoundingClientRect();
+    const view = viewOf(svg, zoomTransform(svg), { width, height });
+    const system = nearestSystem(view, systems, {
+      x: event.clientX - left,
+      y: event.clientY - top,
+    });
+    if (system !== null) onPick(system.id);
+  };
 
   const zoomBy = (factor: number) => {
     if (svgRef.current !== null) behaviour.scaleBy(select(svgRef.current), factor);
@@ -165,6 +233,9 @@ function UniverseSvg({ universe }: { universe: UniverseFile }) {
           if (svgRef.current !== null) behaviour.transform(select(svgRef.current), zoomIdentity);
         }}
       />
+      <p id={hintId} className={styles["visually-hidden"]}>
+        {t("universe.hint")}
+      </p>
       <svg
         ref={svgRef}
         className={styles.map}
@@ -172,6 +243,8 @@ function UniverseSvg({ universe }: { universe: UniverseFile }) {
         preserveAspectRatio="xMidYMid meet"
         role="img"
         aria-label={t("universe.label")}
+        aria-describedby={hintId}
+        onClick={pick}
       >
         {/* The zoom sets this group's transform; React does not. */}
         <g ref={layerRef}>
@@ -183,6 +256,17 @@ function UniverseSvg({ universe }: { universe: UniverseFile }) {
               d={paths.dots[band]}
             />
           ))}
+          {/* Above the dots and below the names; sized like the names (SCSS). */}
+          {ringed !== undefined && (
+            <g
+              className={styles.ring}
+              transform={`translate(${String(ringed.x)} ${String(ringed.y)})`}
+              style={{ "--map-unit": view.unit } as CSSProperties}
+              aria-hidden="true"
+            >
+              <circle r={RING_RADIUS} />
+            </g>
+          )}
           {/* Decorative: the map is one picture, and its label says what it is. */}
           <g
             className={`${styles.names ?? ""} ${styles[names.kind] ?? ""}`}

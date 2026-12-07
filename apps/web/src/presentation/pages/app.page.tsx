@@ -27,6 +27,8 @@ export function AppPage() {
   const pickCentre = (id: number) => {
     setCentre((previous) => ({ id, pick: (previous?.pick ?? 0) + 1 }));
   };
+  // A search pick in the universe view centres the universe map there (a new object each time).
+  const [found, setFound] = useState<{ id: number } | null>(null);
 
   // The server trims and collapses spaces too; doing it here keeps one request per search.
   // A search needs no retry counter: changing the text changes the key, and going back loads again.
@@ -47,20 +49,23 @@ export function AppPage() {
         <>
           <h1 className={styles.title}>{t("app.title")}</h1>
           <ViewSwitch value={view} onChange={setView} />
-          {view === "neighborhood" && (
-            <>
-              <SystemSearch
-                text={text}
-                onTextChange={setText}
-                result={search}
-                onPick={(system) => {
-                  pickCentre(system.id);
-                  setText("");
-                }}
-              />
-              <JumpSelect value={jumps} onChange={setJumps} />
-            </>
-          )}
+          {/* In both views: in the universe view it is the keyboard path to a system. */}
+          <SystemSearch
+            text={text}
+            onTextChange={setText}
+            result={search}
+            onPick={(system) => {
+              pickCentre(system.id);
+              setText("");
+              // J-space is not on the universe map: the neighbourhood view says so instead.
+              if (view === "universe" && system.securityBand === "wormhole") {
+                setView("neighborhood");
+              } else if (view === "universe") {
+                setFound({ id: system.id });
+              }
+            }}
+          />
+          {view === "neighborhood" && <JumpSelect value={jumps} onChange={setJumps} />}
         </>
       }
       footer={
@@ -76,11 +81,23 @@ export function AppPage() {
         </>
       }
     >
-      {view === "neighborhood" ? (
+      {view === "neighborhood" && (
         <NeighborhoodPanel result={neighborhood} jumps={jumps} onPick={pickCentre} />
-      ) : (
-        <UniverseMap universe={universe} />
       )}
+      {/* Kept mounted and only hidden, so its zoom stays across view switches; plainer than
+          lifting the zoom into this page. `hidden` also takes it out of the Tab order and the
+          accessibility tree. */}
+      <div className={styles.universe} hidden={view !== "universe"}>
+        <UniverseMap
+          universe={universe}
+          selected={centre?.id ?? null}
+          centreOn={found}
+          onPick={(id) => {
+            pickCentre(id);
+            setView("neighborhood");
+          }}
+        />
+      </div>
     </AppShellTemplate>
   );
 }
