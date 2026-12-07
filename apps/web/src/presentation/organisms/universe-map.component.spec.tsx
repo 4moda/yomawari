@@ -46,7 +46,7 @@ function show(props: Partial<Omit<ComponentProps<typeof UniverseMap>, "universe"
     <UniverseMap universe={{ status: "ok", value: universe }} {...noPick} {...props} />,
     { wrapper: I18nProvider },
   );
-  const svg = container.querySelector("svg");
+  const svg = container.querySelector<SVGSVGElement>("svg[aria-label]");
   const layer = svg?.querySelector(":scope > g");
   if (!svg || !layer) throw new Error("no map");
   return { svg, layer, rerender };
@@ -88,18 +88,35 @@ describe("UniverseMap", () => {
   });
 
   // jsdom does not lay out: the svg is at (0, 0) and one box unit is one pixel.
-  it("picks the system nearest to a click within 12 px, and nothing farther", () => {
+  it("picks the system nearest to a click within 11 px at 1x, and nothing farther", () => {
     const onPick = vi.fn();
     const { svg } = show({ onPick });
 
-    fireEvent.click(svg, { clientX: 108, clientY: 192 }); // about 11 px from Jita (100, 200)
+    fireEvent.click(svg, { clientX: 107, clientY: 193 }); // about 10 px from Jita (100, 200)
     expect(onPick).toHaveBeenLastCalledWith(30000142);
     fireEvent.click(svg, { clientX: 300, clientY: 413 }); // 12.5 px from Tama (300, 400.5)
     expect(onPick).toHaveBeenCalledTimes(1);
+  });
 
-    // At 16x around (500, 500), Amamake (500, 520) is drawn at (500, 820).
-    press("Zoom in", 7);
-    fireEvent.click(svg, { clientX: 505, clientY: 815 });
+  it("picks from farther away when the zoom makes the dots bigger", () => {
+    const onPick = vi.fn();
+    const { svg, rerender } = show({ onPick });
+    // Amamake centred at 16x, at (500, 500): a click 14 px away is past the 12 px there.
+    rerender(
+      <UniverseMap
+        universe={{ status: "ok", value: universe }}
+        {...noPick}
+        onPick={onPick}
+        centreOn={{ id: 30001000 }}
+      />,
+    );
+    fireEvent.click(svg, { clientX: 500, clientY: 514 });
+    expect(onPick).not.toHaveBeenCalled();
+
+    // Three presses reach 54x around the same point: 10 px dots, picked within 15 px.
+    press("Zoom in", 3);
+    expect(svg.style.getPropertyValue("--map-dot")).toBe("10");
+    fireEvent.click(svg, { clientX: 500, clientY: 514 });
     expect(onPick).toHaveBeenLastCalledWith(30001000);
   });
 
@@ -138,7 +155,7 @@ describe("UniverseMap", () => {
     );
 
     // Centred would be translate(-1100, 340); the top of the box stays at the top of the screen.
-    expect(container.querySelector("svg > g")?.getAttribute("transform")).toBe(
+    expect(container.querySelector("svg[aria-label] > g")?.getAttribute("transform")).toBe(
       "translate(-1100,0) scale(16)",
     );
   });
@@ -179,18 +196,31 @@ describe("UniverseMap", () => {
 
   // Wheel, drag and pinch belong to d3-zoom and are checked in the E2E test; the buttons use the
   // same zoom. The box is 1000 x 1000, so a button zooms around (500, 500).
-  it("zooms the map layer with the buttons, between 1x and 16x, and resets", () => {
+  it("zooms the map layer with the buttons, between 1x and 54x, and resets", () => {
     const { svg, layer } = show();
 
     press("Zoom out");
     expect(layer.getAttribute("transform")).toBe("translate(0,0) scale(1)");
     press("Zoom in");
     expect(layer.getAttribute("transform")).toBe("translate(-250,-250) scale(1.5)");
-    expect(svg.style.getPropertyValue("--map-zoom")).toBe("1.5"); // sizes the dots (SCSS)
-    press("Zoom in", 7);
-    expect(layer.getAttribute("transform")).toBe("translate(-7500,-7500) scale(16)");
+    // For the SCSS: the zoom undoes itself on the names, and the dots' diameter in pixels.
+    expect(svg.style.getPropertyValue("--map-zoom")).toBe("1.5");
+    expect(svg.style.getPropertyValue("--map-dot")).toBe("2");
+    press("Zoom in", 10);
+    expect(layer.getAttribute("transform")).toBe("translate(-26500,-26500) scale(54)");
+    expect(svg.style.getPropertyValue("--map-dot")).toBe("10");
     press("Reset zoom");
     expect(layer.getAttribute("transform")).toBe("translate(0,0) scale(1)");
+  });
+
+  // jsdom has no matchMedia, so the zoom moves at once, as with reduced motion.
+  it("zooms by one button step for one wheel notch: 100 px or 3 lines", () => {
+    const { svg, layer } = show();
+
+    fireEvent.wheel(svg, { deltaY: -100 });
+    expect(layer.getAttribute("transform")).toMatch(/scale\(1\.5\)$/);
+    fireEvent.wheel(svg, { deltaY: -3, deltaMode: 1 });
+    expect(layer.getAttribute("transform")).toMatch(/scale\(2\.25\)$/);
   });
 
   it("does not zoom on a double click, as a click picks a system", async () => {
@@ -204,7 +234,7 @@ describe("UniverseMap", () => {
   });
 
   // jsdom does not lay out, so the whole 1000 x 1000 box is in view at one unit a pixel.
-  it("names the regions below 16x and every system in view at 16x", () => {
+  it("names the regions below about 10.7x and every system in view from it", () => {
     const { svg } = show();
 
     // The Forge's name is at the mean of Jita and Tama, (200, 300.25).
@@ -218,8 +248,13 @@ describe("UniverseMap", () => {
     press("Zoom in", 4);
     expect(names(svg)).toEqual(["Providence"]);
 
-    // Three more reach 16x: Amamake is drawn at (500, 820), Jita and Tama off the screen.
-    press("Zoom in", 3);
+    // The fifth (about 7.6x) is still below the threshold.
+    press("Zoom in");
+    expect(names(svg)).toEqual(["Providence"]);
+
+    // The sixth (about 11.4x) passes it: Amamake is drawn at about (500, 728), Jita and Tama off
+    // the screen.
+    press("Zoom in");
     expect(names(svg)).toEqual(["Amamake"]);
 
     press("Reset zoom");
@@ -291,6 +326,63 @@ describe("UniverseMap", () => {
     expect(onRender).toHaveBeenCalledTimes(commits);
   });
 
+  describe("without reduced motion", () => {
+    const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+
+    function showGliding() {
+      vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: query.includes("no-preference"),
+      }));
+      const onRender = vi.fn();
+      const { container } = render(
+        <Profiler id="universe" onRender={onRender}>
+          <UniverseMap universe={{ status: "ok", value: universe }} {...noPick} />
+        </Profiler>,
+        { wrapper: I18nProvider },
+      );
+      const svg = container.querySelector<SVGSVGElement>("svg[aria-label]");
+      const layer = svg?.querySelector(":scope > g");
+      if (!svg || !layer) throw new Error("no map");
+      return { svg, layer, onRender, commits: onRender.mock.calls.length };
+    }
+
+    it("glides a button zoom, rendering in React only when it ends", async () => {
+      try {
+        const { layer, onRender, commits } = showGliding();
+
+        press("Zoom in");
+        await wait(100); // halfway through the 200 ms glide
+        const scale = Number(/scale\(([\d.]+)\)/.exec(layer.getAttribute("transform") ?? "")?.[1]);
+        expect(scale).toBeGreaterThan(1);
+        expect(scale).toBeLessThan(1.5);
+        expect(onRender).toHaveBeenCalledTimes(commits);
+
+        await wait(200);
+        expect(layer.getAttribute("transform")).toBe("translate(-250,-250) scale(1.5)");
+        expect(onRender).toHaveBeenCalledTimes(commits + 1);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("adds up wheel notches that come during a glide, around the pointer", async () => {
+      try {
+        const { svg, layer, onRender, commits } = showGliding();
+
+        // jsdom does not lay out: the pointer at (0, 0) is the box's top-left corner.
+        fireEvent.wheel(svg, { deltaY: -100 });
+        await wait(50);
+        fireEvent.wheel(svg, { deltaY: -100 });
+        await wait(300);
+
+        expect(layer.getAttribute("transform")).toBe("translate(0,0) scale(2.25)");
+        expect(onRender).toHaveBeenCalledTimes(commits + 1);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+  });
+
   it("renders in React once per gesture, when it ends, and not during it", () => {
     // d3-zoom ends a wheel gesture 150 ms after the last wheel event.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -302,7 +394,7 @@ describe("UniverseMap", () => {
         </Profiler>,
         { wrapper: I18nProvider },
       );
-      const svg = container.querySelector("svg");
+      const svg = container.querySelector<SVGSVGElement>("svg[aria-label]");
       if (svg === null) throw new Error("no svg");
       const commits = onRender.mock.calls.length;
 

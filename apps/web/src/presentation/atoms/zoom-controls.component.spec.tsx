@@ -17,6 +17,18 @@ describe("ZoomControls", () => {
     ]);
   });
 
+  it("names each icon button, with the name as its tooltip", () => {
+    render(<ZoomControls onZoomIn={vi.fn()} onZoomOut={vi.fn()} onReset={vi.fn()} />, {
+      wrapper: I18nProvider,
+    });
+
+    for (const name of ["Zoom in", "Zoom out", "Reset zoom"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button.getAttribute("title")).toBe(name);
+      expect(button.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    }
+  });
+
   it("reports each button", () => {
     const onZoomIn = vi.fn();
     const onZoomOut = vi.fn();

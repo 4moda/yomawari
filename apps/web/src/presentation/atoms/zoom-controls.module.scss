@@ -1,16 +1,20 @@
-// Laid over the top right corner of the map.
+// Laid over the top right corner of the map, one above the other. The background is opaque, so
+// what is drawn under a button is hidden rather than mixed with it.
 .controls {
   position: absolute;
   top: 8px;
   right: 8px;
   display: flex;
+  flex-direction: column;
   gap: 4px;
 }
 
 .button {
-  min-width: 32px;
+  display: grid;
+  place-items: center;
+  width: 32px;
   height: 32px;
-  padding: 0 8px;
+  padding: 0;
   border: 1px solid var(--color-text-muted);
   border-radius: 4px;
   background-color: var(--color-surface);

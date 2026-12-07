@@ -1,10 +1,13 @@
 import { type LabelBox, type LabelCandidate, placeLabels } from "./label-placement.service";
 
+/** The universe map zooms from 1x to 54x (ADR 0008): three presses of a zoom button (1.5x) past 16x. */
+export const MAX_ZOOM = 54;
+
 /**
- * The universe map zooms from 1x to 16x (ADR 0008). Below 16x it names regions; at 16x it names
- * every system in view instead.
+ * From this zoom the map names every system in view instead of the regions (ADR 0008): one press
+ * of a zoom button (1.5x) below 16x, about 10.7x.
  */
-export const MAX_ZOOM = 16;
+export const SYSTEM_NAMES_FROM = 16 / 1.5;
 
 /**
  * Sizes in screen pixels, as in the SCSS of the universe map. A region name is centred on its
@@ -106,18 +109,19 @@ export function regionPoints(
 }
 
 /**
- * The names to show for a view. Below `MAX_ZOOM`, region names, larger regions (more systems)
- * first, decluttered by `placeLabels`: no two overlap, none is cut by the edge of the screen, and
- * they may lie over dots. At `MAX_ZOOM`, the name of every system in view, overlapping or not.
+ * The names to show for a view. Below `SYSTEM_NAMES_FROM`, region names, larger regions (more
+ * systems) first, decluttered by `placeLabels`: no two overlap, none is cut by the edge of the
+ * screen, and they may lie over dots. From `SYSTEM_NAMES_FROM`, the name of every system in view,
+ * overlapping or not.
  */
 export function universeNames(
   view: MapView,
   regions: readonly RegionPoint[],
   systems: readonly NamedPoint[],
 ): UniverseNames {
-  // The wheel multiplies the zoom step by step, so "16x" may come out as 15.9999...; a small
-  // tolerance counts that as 16x.
-  if (view.k >= MAX_ZOOM - 1e-3) {
+  // The zoom is multiplied step by step, so the threshold may come out a hair under it; a small
+  // tolerance counts that as reached.
+  if (view.k >= SYSTEM_NAMES_FROM - 1e-3) {
     const inView = systems.filter((system) => {
       const [x, y] = onScreen(view, system);
       const { left, top, width, height } = view.area;
