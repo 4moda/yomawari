@@ -4,29 +4,35 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { toSystemId } from "../../shared-kernel/system-id.value";
 import { InvalidSolarSystemError } from "../domain/solar-system.entity";
-import type { StarMapFile } from "./star-map.loader";
+import type { UniverseFile } from "@yomawari/shared/universe";
+import { ZodError } from "zod";
 import { StarMapRepository } from "./star-map.repository";
 
-const file: StarMapFile = {
+const file: UniverseFile = {
+  formatVersion: 1,
   sde: { buildNumber: 3772124, releaseDate: "2026-12-02T11:06:48Z" },
+  universeMapBox: { width: 10000, height: 10000 },
+  regions: [{ id: 10000002, name: "The Forge" }],
+  constellations: [{ id: 20000020, name: "Kimotoro", regionId: 10000002 }],
   systems: [30000142, 30000144].map((id) => ({
     id,
     name: `S${String(id)}`,
-    securityStatus: 0.9,
     regionId: 10000002,
     constellationId: 20000020,
+    securityStatus: 0.9,
     position: { x: 1, y: 2, z: 3 },
     position2D: { x: 4, y: 5 },
+    universeMap: { x: 5000, y: 5000 },
   })),
-  stargates: [[30000142, 30000144]],
+  stargates: [{ from: 30000142, to: 30000144 }],
 };
 
 let dir: string;
 let path: string;
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "yomawari-star-map-"));
-  path = join(dir, "data", "star-map.json"); // the data folder does not exist yet
+  dir = await mkdtemp(join(tmpdir(), "yomawari-universe-"));
+  path = join(dir, "data", "universe.json"); // the data folder does not exist yet
 });
 
 afterEach(async () => {
@@ -60,6 +66,17 @@ describe("StarMapRepository", () => {
     await repository.save({ ...file, systems });
 
     await expect(repository.load()).rejects.toThrow(InvalidSolarSystemError);
+    expect(await repository.version()).toEqual(file.sde);
+  });
+
+  it.each([
+    ["another format version", { ...file, formatVersion: 2 }],
+    ["a missing field", { ...file, regions: undefined }],
+  ])("does not load a file with %s", async (_, other) => {
+    const repository = new StarMapRepository(path);
+    await repository.save(other as unknown as UniverseFile);
+
+    await expect(repository.load()).rejects.toThrow(ZodError);
     expect(await repository.version()).toEqual(file.sde);
   });
 

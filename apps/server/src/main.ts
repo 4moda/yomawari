@@ -4,14 +4,15 @@ import { StarMapRepository } from "./cartography/infrastructure/star-map.reposit
 import { createApp } from "./composition-root";
 
 const port = Number(process.env["PORT"] ?? 3000);
-// The committed map by default; STAR_MAP_PATH (when not empty) points to another map file.
-const starMapPath =
-  process.env["STAR_MAP_PATH"] || fileURLToPath(new URL("../data/star-map.json", import.meta.url));
+// The committed universe file by default; UNIVERSE_PATH (when not empty) points to another one.
+const universePath =
+  process.env["UNIVERSE_PATH"] ||
+  fileURLToPath(new URL("../../../data/universe.json", import.meta.url));
 
 const loadStart = performance.now();
-const starMap = await new StarMapRepository(starMapPath).load().catch((cause: unknown) => {
+const starMap = await new StarMapRepository(universePath).load().catch((cause: unknown) => {
   throw new Error(
-    `Cannot load the star map from ${starMapPath} (set STAR_MAP_PATH or run sde:import)`,
+    `Cannot load the universe file from ${universePath} (set UNIVERSE_PATH or run sde:import)`,
     { cause },
   );
 });

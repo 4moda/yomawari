@@ -13,20 +13,25 @@ function system(id: number, name: string, securityStatus: number, x: number) {
     constellationId: 20000020,
     position: { x: 0, y: 0, z: 0 },
     position2D: { x, y: 0 },
+    universeMap: { x, y: 0 },
   };
 }
 
 /** A tiny map in the file format: Jita - Perimeter - Niyabainen in a line. */
 const starMap = loadStarMap({
+  formatVersion: 1,
   sde: { buildNumber: 3772124, releaseDate: "2026-12-02T11:06:48Z" },
+  universeMapBox: { width: 10000, height: 10000 },
+  regions: [{ id: 10000002, name: "The Forge" }],
+  constellations: [{ id: 20000020, name: "Kimotoro", regionId: 10000002 }],
   systems: [
     system(30000142, "Jita", 0.945913, 0),
     system(30000144, "Perimeter", 0.954729, 10),
     system(30000145, "Niyabainen", 0.947663, 20),
   ],
   stargates: [
-    [30000142, 30000144],
-    [30000144, 30000145],
+    { from: 30000142, to: 30000144 },
+    { from: 30000144, to: 30000145 },
   ],
 });
 

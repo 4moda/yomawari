@@ -1,40 +1,64 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { UNIVERSE_FORMAT_VERSION, type UniverseFile } from "@yomawari/shared/universe";
+import { z } from "zod";
 import { createSdeVersion, type SdeVersion } from "../domain/sde-version.value";
-import { loadStarMap, type StarMap, type StarMapFile } from "./star-map.loader";
+import { loadStarMap, type StarMap } from "./star-map.loader";
 
-/**
- * The map file on disk (apps/server/data/star-map.json, committed). It is our own output of
- * convertSde, so it is read without a schema; loadStarMap still checks it with the domain rules.
- */
+// The shape of the universe file. The type annotation makes the build fail when the schema and
+// the shared type drift apart. Values are checked by the domain rules in loadStarMap.
+const point2D = z.object({ x: z.number(), y: z.number() });
+const universeFileSchema: z.ZodType<UniverseFile> = z.object({
+  formatVersion: z.literal(UNIVERSE_FORMAT_VERSION),
+  sde: z.object({ buildNumber: z.number(), releaseDate: z.string() }),
+  universeMapBox: z.object({ width: z.number(), height: z.number() }),
+  regions: z.array(z.object({ id: z.number(), name: z.string() })),
+  constellations: z.array(z.object({ id: z.number(), name: z.string(), regionId: z.number() })),
+  systems: z.array(
+    z.object({
+      id: z.number(),
+      name: z.string(),
+      regionId: z.number(),
+      constellationId: z.number(),
+      securityStatus: z.number(),
+      position: point2D.extend({ z: z.number() }),
+      position2D: point2D.nullable(),
+      universeMap: point2D.nullable(),
+    }),
+  ),
+  stargates: z.array(z.object({ from: z.number(), to: z.number() })),
+});
+
+/** The universe file on disk (data/universe.json, committed), shared with the web (ADR 0007). */
 export class StarMapRepository {
   constructor(private readonly path: string) {}
 
   /** Writes the file as indented JSON, so a new SDE build gives a readable diff. */
-  async save(file: StarMapFile): Promise<void> {
+  async save(file: UniverseFile): Promise<void> {
     await mkdir(dirname(this.path), { recursive: true });
     // Not atomic: a failed write leaves a broken file, which git shows and sde:import replaces.
     await writeFile(this.path, `${JSON.stringify(file, null, 2)}\n`, "utf8");
   }
 
+  /** Throws a ZodError for a file of another shape or format version. */
   async load(): Promise<StarMap> {
-    return loadStarMap(await this.read());
+    return loadStarMap(universeFileSchema.parse(await this.read()));
   }
 
   /**
-   * The SDE version of the saved map, or null when there is no file yet. Only `sde` is checked,
-   * so a file that the domain rules no longer accept cannot block a new import.
+   * The SDE version of the saved file, or null when there is no file yet. Only `sde` is checked,
+   * so a file that no longer loads (an old format, say) cannot block a new import.
    */
   async version(): Promise<SdeVersion | null> {
     try {
-      return createSdeVersion((await this.read()).sde);
+      return createSdeVersion(((await this.read()) as UniverseFile).sde);
     } catch (error) {
       if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
       throw error;
     }
   }
 
-  private async read(): Promise<StarMapFile> {
-    return JSON.parse(await readFile(this.path, "utf8")) as StarMapFile;
+  private async read(): Promise<unknown> {
+    return JSON.parse(await readFile(this.path, "utf8"));
   }
 }

@@ -1,6 +1,16 @@
+import {
+  UNIVERSE_FORMAT_VERSION,
+  type UniverseConstellation,
+  type UniverseFile,
+  type UniverseRegion,
+  type UniverseStargate,
+  type UniverseSystem,
+} from "@yomawari/shared/universe";
 import { z } from "zod";
+import { toSystemId } from "../../shared-kernel/system-id.value";
+import { MapProjection, type Viewport } from "../domain/map-projection.service";
 import { isWormholeSystemId } from "../domain/security-band.value";
-import { loadStarMap, type StarMapFile, type StarMapSystem } from "./star-map.loader";
+import { loadStarMap } from "./star-map.loader";
 
 /** The parsed JSONL rows of the SDE tables the map is made from (ADR 0004). */
 export interface SdeTables {
@@ -18,6 +28,9 @@ export interface SdeTables {
  */
 const FIRST_SPECIAL_SYSTEM_ID = 32_000_000;
 
+/** The fixed box of `universeMap` for the whole universe (written to the file as universeMapBox). */
+export const UNIVERSE_MAP_VIEWPORT: Viewport = { width: 10_000, height: 10_000, padding: 0 };
+
 export class SdeRowError extends Error {
   override readonly name = "SdeRowError";
 }
@@ -30,14 +43,16 @@ const gameName = z
   .regex(/^\S(?:.*\S)?$/, "must not be empty or start or end with a space");
 const point2D = z.object({ x: z.number(), y: z.number() });
 
+const englishName = z.object({ en: gameName });
+
 const sdeRow = z.object({ buildNumber: sdeId, releaseDate: z.string() });
-const regionRow = z.object({ regionID: sdeId });
-const constellationRow = z.object({ constellationID: sdeId, regionID: sdeId });
+const regionRow = z.object({ regionID: sdeId, name: englishName });
+const constellationRow = z.object({ constellationID: sdeId, regionID: sdeId, name: englishName });
 const solarSystemRow = z.object({
   solarSystemID: sdeId,
   regionID: sdeId,
   constellationID: sdeId,
-  name: z.object({ en: gameName }),
+  name: englishName,
   securityStatus: z.number(),
   position: point2D.extend({ z: z.number() }),
   position2D: point2D.optional(), // missing for J-space (checked in build 3772124)
@@ -49,11 +64,11 @@ const stargateRow = z.object({
 });
 
 /**
- * Turns SDE rows into the map file. A bad row throws an SdeRowError naming the table and the row
+ * Turns SDE rows into the universe file. A bad row throws an SdeRowError naming the table and the row
  * id; no row is skipped silently. The result is loaded once, so the domain rules are checked too.
  */
-export function convertSde(tables: SdeTables): StarMapFile {
-  const regionIds = new Set<number>();
+export function convertSde(tables: SdeTables): UniverseFile {
+  const regions = new Map<number, UniverseRegion>();
   const regionRows = parseRows(
     "mapRegions",
     "regionID",
@@ -61,11 +76,11 @@ export function convertSde(tables: SdeTables): StarMapFile {
     (r) => r.regionID,
     tables.regions,
   );
-  for (const { id, label } of regionRows) {
-    if (regionIds.has(id)) fail(label, "is given more than once");
-    regionIds.add(id);
+  for (const { id, label, row } of regionRows) {
+    if (regions.has(id)) fail(label, "is given more than once");
+    regions.set(id, { id, name: row.name.en });
   }
-  const regionOfConstellation = new Map<number, number>();
+  const constellations = new Map<number, UniverseConstellation>();
   const constellationRows = parseRows(
     "mapConstellations",
     "constellationID",
@@ -74,11 +89,11 @@ export function convertSde(tables: SdeTables): StarMapFile {
     tables.constellations,
   );
   for (const { id, label, row } of constellationRows) {
-    if (regionOfConstellation.has(id)) fail(label, "is given more than once");
-    regionOfConstellation.set(id, row.regionID);
+    if (constellations.has(id)) fail(label, "is given more than once");
+    constellations.set(id, { id, name: row.name.en, regionId: row.regionID });
   }
 
-  const systems = new Map<number, StarMapSystem>();
+  const systems = new Map<number, Omit<UniverseSystem, "universeMap">>();
   const systemRows = parseRows(
     "mapSolarSystems",
     "solarSystemID",
@@ -90,8 +105,8 @@ export function convertSde(tables: SdeTables): StarMapFile {
     if (id >= FIRST_SPECIAL_SYSTEM_ID) continue;
     if (systems.has(id)) fail(label, "is given more than once");
     const { regionID: regionId, constellationID: constellationId, position2D } = row;
-    if (!regionIds.has(regionId)) fail(label, `has region ${String(regionId)}, not in mapRegions`);
-    if (regionOfConstellation.get(constellationId) !== regionId) {
+    if (!regions.has(regionId)) fail(label, `has region ${String(regionId)}, not in mapRegions`);
+    if (constellations.get(constellationId)?.regionId !== regionId) {
       fail(
         label,
         `has constellation ${String(constellationId)}, not in region ${String(regionId)}`,
@@ -101,9 +116,9 @@ export function convertSde(tables: SdeTables): StarMapFile {
     systems.set(id, {
       id,
       name: row.name.en,
-      securityStatus: row.securityStatus,
       regionId,
       constellationId,
+      securityStatus: row.securityStatus,
       position: row.position,
       position2D: position2D ?? null,
     });
@@ -124,7 +139,7 @@ export function convertSde(tables: SdeTables): StarMapFile {
     ),
   );
   // The SDE lists each gate from both sides; the pair is kept once.
-  const stargates = new Map<string, readonly [number, number]>();
+  const stargates = new Map<string, UniverseStargate>();
   for (const { id, label, row } of gateRows) {
     if (gateIds.has(id)) fail(label, "is given more than once");
     gateIds.add(id);
@@ -137,20 +152,46 @@ export function convertSde(tables: SdeTables): StarMapFile {
     if (!directions.has(`${String(to)}>${String(from)}`)) {
       fail(label, `has no gate back from system ${String(to)} to ${String(from)}`);
     }
-    const pair = from < to ? ([from, to] as const) : ([to, from] as const);
-    stargates.set(pair.join("-"), pair);
+    const pair = from < to ? { from, to } : { from: to, to: from };
+    stargates.set(`${String(pair.from)}-${String(pair.to)}`, pair);
   }
   if (stargates.size === 0) throw new SdeRowError("mapStargates has no stargates for the map");
 
   const sde = sdeRow.safeParse(tables.sde);
   if (!sde.success) fail("_sde", issues(sde.error));
-  const file: StarMapFile = {
+  const sorted = [...systems.values()].sort(byId);
+  const points = universeMapPoints(sorted);
+  // Only the regions and constellations that hold a system on the map.
+  const usedRegions = new Set(sorted.map((s) => s.regionId));
+  const usedConstellations = new Set(sorted.map((s) => s.constellationId));
+  const file: UniverseFile = {
+    formatVersion: UNIVERSE_FORMAT_VERSION,
     sde: sde.data,
-    systems: [...systems.values()].sort((a, b) => a.id - b.id),
-    stargates: [...stargates.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]),
+    universeMapBox: { width: UNIVERSE_MAP_VIEWPORT.width, height: UNIVERSE_MAP_VIEWPORT.height },
+    regions: [...regions.values()].filter((r) => usedRegions.has(r.id)).sort(byId),
+    constellations: [...constellations.values()]
+      .filter((c) => usedConstellations.has(c.id))
+      .sort(byId),
+    systems: sorted.map((s) => ({ ...s, universeMap: points.get(s.id) ?? null })),
+    stargates: [...stargates.values()].sort((a, b) => a.from - b.from || a.to - b.to),
   };
   loadStarMap(file);
   return file;
+}
+
+function byId(a: { id: number }, b: { id: number }): number {
+  return a.id - b.id;
+}
+
+/** Each system's place in UNIVERSE_MAP_VIEWPORT, rounded to 0.1. J-space gets none. */
+function universeMapPoints(
+  systems: readonly Omit<UniverseSystem, "universeMap">[],
+): Map<number, { x: number; y: number }> {
+  const projected = new MapProjection(UNIVERSE_MAP_VIEWPORT).project(
+    systems.map((s) => ({ ...s, id: toSystemId(s.id) })),
+  );
+  const round = (value: number) => Math.round(value * 10) / 10;
+  return new Map(projected.points.map((p) => [p.systemId, { x: round(p.x), y: round(p.y) }]));
 }
 
 /**
