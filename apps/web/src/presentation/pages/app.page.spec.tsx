@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UniverseFile } from "@yomawari/shared/universe";
@@ -257,31 +257,12 @@ describe("AppPage", () => {
     expect(api.neighborhood).toHaveBeenLastCalledWith(31000005, 3);
   });
 
-  it("shows the CCP notice with a link to the licence in the footer", () => {
+  it("links to the about page (with the CCP notice) from the footer", () => {
     show(fakeApi());
 
-    const footer = screen.getByRole("contentinfo");
-    expect(footer.textContent).toContain("This project is not affiliated with CCP.");
-    expect(screen.getByRole("link", { name: "EVE Developer License" }).getAttribute("href")).toBe(
-      "https://developers.eveonline.com/license-agreement",
-    );
-  });
-
-  it("shows the SDE build of the map data in the footer", async () => {
-    show(fakeApi());
-
-    expect(await screen.findByText("Map data: SDE build 3772124")).toBeDefined();
-  });
-
-  it("leaves the map data line out when the universe file does not load", async () => {
-    const source = { load: vi.fn(() => Promise.reject(new Error("offline"))) };
-    show(fakeApi(), source);
-
-    await waitFor(() => {
-      expect(source.load).toHaveBeenCalled();
-    });
-    await act(async () => {}); // let the rejection settle and the page render again
-    expect(screen.getByRole("contentinfo").textContent).not.toContain("Map data");
+    const link = screen.getByRole("link", { name: "About and licences" });
+    expect(screen.getByRole("contentinfo").contains(link)).toBe(true);
+    expect(link.getAttribute("href")).toBe("#/about");
   });
   it("puts the login link in the header when logged out", async () => {
     show(fakeApi());

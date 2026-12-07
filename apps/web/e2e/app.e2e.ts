@@ -1,9 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
-
-/** The footer line comes from the static universe file; wait for it so screenshots are stable. */
-async function waitForMapData(page: Page) {
-  await expect(page.getByText(/^Map data: SDE build \d+$/)).toBeVisible();
-}
+import { expect, test } from "@playwright/test";
 
 test("the app page loads and the server answers through the /api proxy", async ({ page }) => {
   await page.goto("/");
@@ -13,7 +8,6 @@ test("the app page loads and the server answers through the /api proxy", async (
   expect(await health.json()).toEqual({ status: "ok" });
   const universe = await page.request.get("/data/universe.json");
   expect(universe.headers()["content-type"]).toContain("application/json"); // not the HTML fallback
-  await waitForMapData(page);
 
   // Nothing on the page depends on the time yet. Mask such parts here when they appear.
   await expect(page).toHaveScreenshot("app-page.png", { fullPage: true });
@@ -31,7 +25,6 @@ test("the auth API answers through the proxy, with login off when SSO is not con
 
   // So the header shows neither the login link nor a character.
   await page.goto("/");
-  await waitForMapData(page);
   await expect(page.getByRole("banner").getByRole("link")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Log out" })).toHaveCount(0);
 
@@ -70,7 +63,6 @@ test("the header shows the logged-in character and logs out (server and CCP mock
   await expect
     .poll(() => banner.locator("img").evaluate((img: HTMLImageElement) => img.complete))
     .toBe(true);
-  await waitForMapData(page);
   await expect(page).toHaveScreenshot("login-failed-notice.png", { fullPage: true });
   await page.getByRole("button", { name: "Dismiss" }).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
@@ -102,7 +94,6 @@ test("searching for Jita and picking it loads its neighbourhood", async ({ page 
   // The committed star map is static, so the neighbourhood (and the screenshot) is stable.
   await expect(page.getByRole("heading", { level: 2 })).toHaveText("Jita 0.9");
   await expect(page.getByText(/^\d+ systems in a 3-jump range$/)).toBeVisible();
-  await waitForMapData(page);
   await expect(page).toHaveScreenshot("map-jita.png", { fullPage: true });
 });
 
@@ -113,7 +104,6 @@ test("the map zooms with the buttons and the wheel, and a drag is not a click", 
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   await expect(page.getByRole("heading", { level: 2 })).toHaveText("Jita 0.9");
-  await waitForMapData(page);
 
   const jita = page.getByRole("button", { name: "Jita", exact: true });
   const before = await jita.boundingBox();
@@ -199,7 +189,6 @@ test("the universe map draws the whole universe and zooms with the buttons", asy
     .evaluateAll((paths) => paths.map((p) => (p.getAttribute("d") ?? "").split("M").length - 1));
   expect(lengths).toHaveLength(4);
   for (const count of lengths) expect(count).toBeGreaterThan(500);
-  await waitForMapData(page);
   // Region names when zoomed out (decorative text over the picture).
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot("universe-map.png", { fullPage: true });
@@ -226,7 +215,6 @@ test("the universe map finds a system with the search and opens a clicked one", 
   await page.getByRole("button", { name: "Universe" }).click();
   const map = page.getByRole("img", { name: "Universe map" });
   await expect(map).toBeVisible();
-  await waitForMapData(page);
 
   // The search is the keyboard path: it centres the map on the system at 16x, with a ring, and
   // stays in the universe view.
@@ -256,4 +244,39 @@ test("the universe map finds a system with the search and opens a clicked one", 
   // The ring is centred on the dot, which is at the top middle of the name hanging below it.
   expect(Math.abs(ring.x + ring.width / 2 - (perimeter.x + perimeter.width / 2))).toBeLessThan(3);
   expect(Math.abs(ring.y + ring.height / 2 - perimeter.y)).toBeLessThan(6);
+});
+
+test("the footer opens the about page with the CCP notice and the licences, and back", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("contentinfo").getByRole("link", { name: "About and licences" }).click();
+
+  await expect(page).toHaveURL(/#\/about$/);
+  await expect(page).toHaveTitle("About and licences – yomawari");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("About and licences");
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+  await expect(
+    page.getByText("This project is not affiliated with CCP.", { exact: false }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "EVE Developer License" })).toHaveAttribute(
+    "href",
+    "https://developers.eveonline.com/license-agreement",
+  );
+  await expect(page.getByText(/^Map data: SDE build \d+$/)).toBeVisible();
+  await expect(page).toHaveScreenshot("about-page.png", { fullPage: true });
+
+  // The build writes the licences of the bundled packages (Vite's build.license), React's among them.
+  const licences = page.getByRole("link", { name: "third-party licences" });
+  const file = await page.request.get((await licences.getAttribute("href")) ?? "");
+  expect(file.headers()["content-type"]).toContain("text/plain");
+  const text = await file.text();
+  expect(text).toMatch(/^## react - \d+\.\d+\.\d+ \(MIT\)$/m);
+  expect(text).toContain("Copyright (c) Meta Platforms, Inc. and affiliates.");
+
+  await page.getByRole("link", { name: "Back to the map" }).click();
+  await expect(page).toHaveTitle("yomawari");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("yomawari");
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+  await expect(page.getByLabel("Find a system")).toBeVisible();
 });

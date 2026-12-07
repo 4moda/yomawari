@@ -14,4 +14,14 @@ describe("AppShellTemplate", () => {
     expect(screen.getByRole("main").textContent).toBe("body");
     expect(screen.getByRole("contentinfo").textContent).toBe("footer");
   });
+
+  it("leaves the footer out when none is given", () => {
+    render(
+      <AppShellTemplate header={<span>header</span>}>
+        <span>body</span>
+      </AppShellTemplate>,
+    );
+
+    expect(screen.queryByRole("contentinfo")).toBeNull();
+  });
 });
