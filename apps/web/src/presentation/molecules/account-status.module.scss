@@ -30,8 +30,13 @@
   text-decoration: none;
   cursor: pointer;
 
-  &:hover {
+  &:hover:not(:disabled) {
     border-color: var(--color-accent);
+  }
+
+  &:disabled {
+    color: var(--color-text-muted);
+    cursor: wait;
   }
 
   &:focus-visible {

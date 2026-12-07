@@ -43,7 +43,8 @@
   "auth": {
     "logIn": "Log in with EVE Online",
     "logOut": "Log out",
-    "failed": "The EVE Online login did not finish. Try again."
+    "failed": "The EVE Online login did not finish. Try again.",
+    "logoutFailed": "Could not log out. Try again."
   },
   "notice": {
     "dismiss": "Dismiss"

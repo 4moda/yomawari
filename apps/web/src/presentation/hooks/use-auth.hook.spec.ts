@@ -14,13 +14,20 @@ function render(api: AuthApi) {
   return renderHook(() => useAuth(), { wrapper });
 }
 
+/** `me` answers the pilot once, then fails. */
+function meOnce() {
+  return vi
+    .fn<AuthApi["me"]>()
+    .mockResolvedValueOnce({ kind: "ok", value: pilot })
+    .mockResolvedValue({ kind: "error", code: "internal" });
+}
+
 describe("useAuth", () => {
   it("is loading, then gives who is logged in", async () => {
-    const api: AuthApi = {
+    const { result } = render({
       me: () => Promise.resolve({ kind: "ok", value: pilot }),
       logout: () => Promise.reject(new Error("not used")),
-    };
-    const { result } = render(api);
+    });
 
     expect(result.current.state).toEqual({ status: "loading" });
     await waitFor(() => {
@@ -39,40 +46,58 @@ describe("useAuth", () => {
     });
   });
 
-  it("logs out, then asks again who is logged in", async () => {
-    const me = vi
-      .fn<AuthApi["me"]>()
-      .mockResolvedValueOnce({ kind: "ok", value: pilot })
-      .mockResolvedValue({ kind: "ok", value: loggedOut });
-    const logout = vi.fn<AuthApi["logout"]>(() =>
-      Promise.resolve({ kind: "ok", value: loggedOut }),
+  it("logs out and takes the answer as the new state, without asking again", async () => {
+    const me = meOnce();
+    let finish: (value: { kind: "ok"; value: typeof loggedOut }) => void = () => undefined;
+    const logout = vi.fn<AuthApi["logout"]>(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
     );
     const { result } = render({ me, logout });
     await waitFor(() => {
       expect(result.current.state).toEqual({ status: "ok", value: pilot });
     });
 
-    await act(() => result.current.logOut());
-
-    expect(logout).toHaveBeenCalledTimes(1);
-    await waitFor(() => {
-      expect(result.current.state).toEqual({ status: "ok", value: loggedOut });
+    let done: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      done = result.current.logOut();
     });
-    expect(me).toHaveBeenCalledTimes(2);
+    expect(result.current.loggingOut).toBe(true);
+    await act(async () => {
+      finish({ kind: "ok", value: loggedOut });
+      expect(await done).toBe(true);
+    });
+
+    expect(result.current).toMatchObject({
+      state: { status: "ok", value: loggedOut },
+      loggingOut: false,
+    });
+    expect(me).toHaveBeenCalledTimes(1);
   });
 
-  it("asks again even when the log out fails", async () => {
-    const me = vi.fn<AuthApi["me"]>(() => Promise.resolve({ kind: "ok", value: pilot }));
-    const { result } = render({ me, logout: () => Promise.reject(new Error("offline")) });
-    await waitFor(() => {
-      expect(result.current.state).toEqual({ status: "ok", value: pilot });
-    });
+  it.each([
+    ["an error answer", () => Promise.resolve({ kind: "error", code: "forbidden" } as const)],
+    ["a rejection", () => Promise.reject(new Error("offline"))],
+  ])(
+    "keeps the last state when the log out fails with %s (and me fails too)",
+    async (_n, logout) => {
+      const { result } = render({ me: meOnce(), logout });
+      await waitFor(() => {
+        expect(result.current.state).toEqual({ status: "ok", value: pilot });
+      });
 
-    await act(() => result.current.logOut());
+      let ok = true;
+      await act(async () => {
+        ok = await result.current.logOut();
+      });
 
-    await waitFor(() => {
-      expect(me).toHaveBeenCalledTimes(2);
-    });
-    expect(result.current.state).toEqual({ status: "ok", value: pilot });
-  });
+      expect(ok).toBe(false);
+      expect(result.current).toMatchObject({
+        state: { status: "ok", value: pilot },
+        loggingOut: false,
+      });
+    },
+  );
 });

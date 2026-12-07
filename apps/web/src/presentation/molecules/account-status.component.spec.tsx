@@ -1,33 +1,47 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { AuthState } from "../hooks/use-auth.hook";
 import { I18nProvider } from "../providers/i18n.provider";
 import { AccountStatus } from "./account-status.component";
 
-function show(state: AuthState, onLogOut = vi.fn()) {
-  const { container } = render(<AccountStatus state={state} onLogOut={onLogOut} />, {
-    wrapper: I18nProvider,
-  });
+const pilot = { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true };
+const loggedOut = { character: null, loginAvailable: true };
+
+function show(state: AuthState, loggingOut = false, onLogOut = vi.fn(() => Promise.resolve(true))) {
+  const { container } = render(
+    <AccountStatus state={state} loggingOut={loggingOut} onLogOut={onLogOut} />,
+    { wrapper: I18nProvider },
+  );
   return container.firstElementChild;
+}
+
+/** Logged in; the log out answers `ok` and, when it is true, shows the login link. */
+function Harness({ ok }: { ok: boolean }) {
+  const [state, setState] = useState<AuthState>({ status: "ok", value: pilot });
+  return (
+    <AccountStatus
+      state={state}
+      loggingOut={false}
+      onLogOut={() => {
+        if (ok) setState({ status: "ok", value: loggedOut });
+        return Promise.resolve(ok);
+      }}
+    />
+  );
 }
 
 describe("AccountStatus", () => {
   it("links to the login when logged out", () => {
-    show({ status: "ok", value: { character: null, loginAvailable: true } });
+    show({ status: "ok", value: loggedOut });
 
     const link = screen.getByRole("link", { name: "Log in with EVE Online" });
     expect(link.getAttribute("href")).toBe("/api/auth/login");
   });
 
   it("shows the portrait, the name and a log out button when logged in", () => {
-    const onLogOut = vi.fn();
-    const box = show(
-      {
-        status: "ok",
-        value: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
-      },
-      onLogOut,
-    );
+    const onLogOut = vi.fn(() => Promise.resolve(true));
+    const box = show({ status: "ok", value: pilot }, false, onLogOut);
 
     const portrait = box?.querySelector("img");
     expect(portrait?.getAttribute("src")).toBe(
@@ -39,6 +53,37 @@ describe("AccountStatus", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Log out" }));
     expect(onLogOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("disables the log out button while logging out", () => {
+    show({ status: "ok", value: pilot }, true);
+
+    expect(screen.getByRole("button", { name: "Log out" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("moves the focus to the login link after a log out", async () => {
+    render(<Harness ok />, { wrapper: I18nProvider });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+      await Promise.resolve();
+    });
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("link", { name: "Log in with EVE Online" }),
+    );
+  });
+
+  it("gives the focus back to the button when the log out fails", async () => {
+    render(<Harness ok={false} />, { wrapper: I18nProvider });
+    const button = screen.getByRole("button", { name: "Log out" });
+
+    await act(async () => {
+      fireEvent.click(button);
+      await Promise.resolve();
+    });
+
+    expect(document.activeElement).toBe(button);
   });
 
   it.each<[string, AuthState]>([

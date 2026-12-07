@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { NEIGHBORHOOD_DEFAULT_JUMPS, SYSTEM_SEARCH_MIN_LENGTH } from "@yomawari/shared/map";
 import { DismissibleNotice } from "../atoms/dismissible-notice.component";
@@ -48,12 +48,20 @@ export function AppPage() {
   const universe = useUniverse();
   const auth = useAuth();
   const loginFailed = useLoginFailed();
+  // One message at a time, below the header: a failed login (from the address) or log out.
+  const [notice, setNotice] = useState<"auth.failed" | "auth.logoutFailed" | null>(
+    loginFailed ? "auth.failed" : null,
+  );
+  // Where the focus goes when the message closes (its button goes away with it).
+  const title = useRef<HTMLHeadingElement>(null);
 
   return (
     <AppShellTemplate
       header={
         <>
-          <h1 className={styles.title}>{t("app.title")}</h1>
+          <h1 ref={title} className={styles.title} tabIndex={-1}>
+            {t("app.title")}
+          </h1>
           <ViewSwitch value={view} onChange={setView} />
           {/* In both views: in the universe view it is the keyboard path to a system. */}
           <SystemSearch
@@ -72,9 +80,24 @@ export function AppPage() {
             }}
           />
           {view === "neighborhood" && <JumpSelect value={jumps} onChange={setJumps} />}
-          <AccountStatus state={auth.state} onLogOut={() => void auth.logOut()} />
-          {loginFailed.failed && (
-            <DismissibleNotice message={t("auth.failed")} onDismiss={loginFailed.dismiss} />
+          <AccountStatus
+            state={auth.state}
+            loggingOut={auth.loggingOut}
+            onLogOut={async () => {
+              setNotice(null);
+              const ok = await auth.logOut();
+              if (!ok) setNotice("auth.logoutFailed");
+              return ok;
+            }}
+          />
+          {notice !== null && (
+            <DismissibleNotice
+              message={t(notice)}
+              onDismiss={() => {
+                setNotice(null);
+                title.current?.focus();
+              }}
+            />
           )}
         </>
       }

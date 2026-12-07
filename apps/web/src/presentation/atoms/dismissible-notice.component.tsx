@@ -6,7 +6,7 @@ interface DismissibleNoticeProps {
   onDismiss: () => void;
 }
 
-/** A short message over the top right of the page, below the header, with a close button. */
+/** A short message with a close button, floating below the header (put it in the header). */
 export function DismissibleNotice({ message, onDismiss }: DismissibleNoticeProps) {
   const { t } = useTranslation();
 

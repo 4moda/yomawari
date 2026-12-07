@@ -1,8 +1,9 @@
-// Floats over the page, so showing or hiding it moves nothing.
+// Floats just below the header (the header is its containing block), at its right end, so it
+// follows a wrapped header and moves nothing when it shows or hides.
 .notice {
-  position: fixed;
+  position: absolute;
   z-index: 2;
-  top: 64px;
+  top: calc(100% + 8px);
   right: 24px;
   display: flex;
   gap: 12px;

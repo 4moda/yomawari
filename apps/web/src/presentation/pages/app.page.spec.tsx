@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UniverseFile } from "@yomawari/shared/universe";
 import type { AuthApi } from "../../application/auth-api.port";
 import type { MapApi } from "../../application/map-api.port";
@@ -291,7 +291,7 @@ describe("AppPage", () => {
   });
 
   it("shows the logged-in character and logs out", async () => {
-    const auth = fakeAuth(pilot, loggedOut);
+    const auth = fakeAuth(pilot);
     show(fakeApi(), universe, auth);
 
     fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
@@ -299,15 +299,37 @@ describe("AppPage", () => {
     expect(await screen.findByRole("link", { name: "Log in with EVE Online" })).toBeTruthy();
     expect(screen.queryByText("Some Pilot")).toBeNull();
     expect(auth.logout).toHaveBeenCalledTimes(1);
+    expect(auth.me).toHaveBeenCalledTimes(1); // the log out's answer is the new state
   });
 
-  it("says that the login failed, and hides it when dismissed", () => {
-    window.history.replaceState(null, "", "/?login=failed");
-    show(fakeApi());
+  describe("after a failed login", () => {
+    afterEach(() => {
+      window.history.replaceState(null, "", "/");
+    });
 
-    expect(window.location.search).toBe("");
-    expect(screen.getByRole("alert").textContent).toContain("The EVE Online login did not finish.");
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-    expect(screen.queryByRole("alert")).toBeNull();
+    it("says so, and hides it when dismissed with the focus on the title", () => {
+      window.history.replaceState(null, "", "/?login=failed");
+      show(fakeApi());
+
+      expect(window.location.search).toBe("");
+      const alert = screen.getByRole("alert");
+      expect(alert.textContent).toContain("The EVE Online login did not finish.");
+      expect(screen.getByRole("banner").contains(alert)).toBe(true);
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+    });
+  });
+
+  it("keeps the character and says so when the log out fails", async () => {
+    const auth = fakeAuth(pilot);
+    auth.logout.mockResolvedValue({ kind: "error", code: "internal" });
+    show(fakeApi(), universe, auth);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("Could not log out.");
+    expect(screen.getByText("Some Pilot")).toBeTruthy();
+    expect(auth.me).toHaveBeenCalledTimes(1);
   });
 });

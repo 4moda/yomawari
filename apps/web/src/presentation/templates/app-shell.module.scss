@@ -8,6 +8,8 @@
 }
 
 .header {
+  // The containing block of messages that float just below the header.
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 24px;

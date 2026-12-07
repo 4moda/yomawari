@@ -4,10 +4,10 @@ import { AUTH_FAILED_QUERY } from "@yomawari/shared/auth";
 /**
  * Whether the page was opened with `?login=failed` (the server's answer to a failed login).
  * The parameter is taken out of the address at once, so a reload or a bookmark does not show
- * the message again; `dismiss` hides it.
+ * the message again.
  */
-export function useLoginFailed(): { failed: boolean; dismiss: () => void } {
-  const [failed, setFailed] = useState(
+export function useLoginFailed(): boolean {
+  const [failed] = useState(
     () =>
       new URLSearchParams(window.location.search).get(AUTH_FAILED_QUERY.name) ===
       AUTH_FAILED_QUERY.value,
@@ -20,10 +20,5 @@ export function useLoginFailed(): { failed: boolean; dismiss: () => void } {
     window.history.replaceState(window.history.state, "", url);
   }, []);
 
-  return {
-    failed,
-    dismiss: () => {
-      setFailed(false);
-    },
-  };
+  return failed;
 }

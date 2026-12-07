@@ -34,6 +34,11 @@ test("the auth API answers through the proxy, with login off when SSO is not con
   await waitForMapData(page);
   await expect(page.getByRole("banner").getByRole("link")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Log out" })).toHaveCount(0);
+
+  // A log out from the page goes through the Vite proxy and passes the server's origin check.
+  expect(
+    await page.evaluate(() => fetch("/api/auth/logout", { method: "POST" }).then((r) => r.status)),
+  ).toBe(200);
 });
 
 test("the header shows the logged-in character and logs out (server and CCP mocked)", async ({
@@ -60,19 +65,21 @@ test("the header shows the logged-in character and logs out (server and CCP mock
   // The failed-login message shows, and the address loses the parameter.
   await expect(page.getByRole("alert")).toHaveText(/The EVE Online login did not finish/);
   await expect(page).toHaveURL(/\/$/);
-  await page.getByRole("button", { name: "Dismiss" }).click();
-  await expect(page.getByRole("alert")).toHaveCount(0);
-
   const banner = page.getByRole("banner");
   await expect(banner.getByText("Some Pilot", { exact: true })).toBeVisible();
-  await expect(banner.locator("img")).toHaveAttribute(
-    "src",
-    "https://images.evetech.net/characters/91000001/portrait?size=32",
-  );
   await expect
     .poll(() => banner.locator("img").evaluate((img: HTMLImageElement) => img.complete))
     .toBe(true);
   await waitForMapData(page);
+  await expect(page).toHaveScreenshot("login-failed-notice.png", { fullPage: true });
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+
+  await expect(banner.locator("img")).toHaveAttribute(
+    "src",
+    "https://images.evetech.net/characters/91000001/portrait?size=32",
+  );
   await expect(page).toHaveScreenshot("header-logged-in.png", { fullPage: true });
 
   await banner.getByRole("button", { name: "Log out" }).click();
@@ -81,6 +88,7 @@ test("the header shows the logged-in character and logs out (server and CCP mock
     "/api/auth/login",
   );
   await expect(banner.getByText("Some Pilot", { exact: true })).toHaveCount(0);
+  await expect(banner.getByRole("link", { name: "Log in with EVE Online" })).toBeFocused();
   await page.mouse.move(0, 0); // off the link, which the click left hovered
   await expect(page).toHaveScreenshot("header-logged-out.png", { fullPage: true });
 });

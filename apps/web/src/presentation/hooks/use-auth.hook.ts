@@ -7,15 +7,23 @@ export type AuthState =
   | { readonly status: "ok"; readonly value: AuthMeResponse }
   | { readonly status: "error" };
 
+export interface Auth {
+  readonly state: AuthState;
+  /** True from the log out's start until its answer. */
+  readonly loggingOut: boolean;
+  /** Resolves to whether the server ended the session. */
+  readonly logOut: () => Promise<boolean>;
+}
+
 /**
- * Who is logged in, loaded once from the AuthApiProvider, and a log out that asks again after.
- * While it asks again the last answer stays, so the header does not flicker.
+ * Who is logged in, loaded once from the AuthApiProvider, and the log out.
+ * The log out's answer is the same body as `me`, so it becomes the state without asking again.
+ * A failed log out keeps the last state: the session may still be there, and the caller says so.
  */
-export function useAuth(): { state: AuthState; logOut: () => Promise<void> } {
+export function useAuth(): Auth {
   const api = useAuthApi();
   const [state, setState] = useState<AuthState>({ status: "loading" });
-  // Counts the loads: a log out raises it, which asks the server again.
-  const [load, setLoad] = useState(0);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
     let current = true;
@@ -31,13 +39,16 @@ export function useAuth(): { state: AuthState; logOut: () => Promise<void> } {
     return () => {
       current = false;
     };
-  }, [api, load]);
-
-  const logOut = useCallback(async () => {
-    // A failed log out is not shown: asking again shows whether the session is still there.
-    await api.logout().catch(() => null);
-    setLoad((n) => n + 1);
   }, [api]);
 
-  return { state, logOut };
+  const logOut = useCallback(async () => {
+    setLoggingOut(true);
+    const result = await api.logout().catch(() => null);
+    setLoggingOut(false);
+    if (result?.kind !== "ok") return false;
+    setState({ status: "ok", value: result.value });
+    return true;
+  }, [api]);
+
+  return { state, loggingOut, logOut };
 }
