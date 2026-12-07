@@ -22,6 +22,12 @@
     "summary_one": "{{count}} system in a {{jumps}}-jump range",
     "summary_other": "{{count}} systems in a {{jumps}}-jump range"
   },
+  "zoom": {
+    "label": "Zoom",
+    "in": "Zoom in",
+    "out": "Zoom out",
+    "reset": "Reset zoom"
+  },
   "footer": {
     "license": "The star map data comes from CCP's static data export and is used under the <license>EVE Developer License</license>. © CCP hf. All rights reserved. \"EVE\", \"EVE Online\", \"CCP\", and all related logos and images are trademarks or registered trademarks of CCP hf. This project is not affiliated with CCP."
   }
