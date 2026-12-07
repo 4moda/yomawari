@@ -3,7 +3,7 @@ import type { UniverseSource } from "../../application/universe-source.port";
 
 const UniverseSourceContext = createContext<UniverseSource | null>(null);
 
-/** Gives every component below it the universe file. main.tsx passes the HTTP client; specs a fake. */
+/** Gives every component below it the universe source. main.tsx passes the HTTP client; specs a fake. */
 export function UniverseSourceProvider({
   source,
   children,

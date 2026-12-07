@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { UniverseFile } from "@yomawari/shared/universe";
 import { describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
@@ -41,6 +43,15 @@ describe("UniverseFileClient", () => {
     ["a missing field", { ...file, systems: undefined }],
   ])("rejects a file with %s", async (_, body) => {
     await expect(new UniverseFileClient(answering(200, body)).load()).rejects.toThrow(ZodError);
+  });
+
+  it("accepts the committed data/universe.json", async () => {
+    // import.meta.url is not a file URL under jsdom, so the folder comes from import.meta.dirname.
+    const path = join(import.meta.dirname, "../../../../data/universe.json");
+    const text = await readFile(path, "utf8");
+    const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(new Response(text)));
+
+    expect((await new UniverseFileClient(fetchFn).load()).systems.length).toBeGreaterThan(0);
   });
 
   it("rejects a failed status", async () => {

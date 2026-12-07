@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { UniverseFile } from "@yomawari/shared/universe";
@@ -157,6 +157,7 @@ describe("AppPage", () => {
     await waitFor(() => {
       expect(source.load).toHaveBeenCalled();
     });
+    await act(async () => {}); // let the rejection settle and the page render again
     expect(screen.getByRole("contentinfo").textContent).not.toContain("Map data");
   });
 });

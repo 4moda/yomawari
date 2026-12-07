@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { toSystemId } from "../../shared-kernel/system-id.value";
 import { InvalidSolarSystemError } from "../domain/solar-system.entity";
@@ -78,6 +79,15 @@ describe("UniverseFileRepository", () => {
 
     await expect(repository.load()).rejects.toThrow(ZodError);
     expect(await repository.version()).toEqual(file.sde);
+  });
+
+  it("loads the committed data/universe.json", async () => {
+    const committed = new URL("../../../../../data/universe.json", import.meta.url);
+    const repository = new UniverseFileRepository(fileURLToPath(committed));
+
+    expect((await repository.load()).graph.neighbors(toSystemId(30000142)).length).toBeGreaterThan(
+      0,
+    );
   });
 
   it("does not give a version from a file without one", async () => {
