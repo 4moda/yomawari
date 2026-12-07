@@ -11,16 +11,28 @@ import styles from "./star-map.module.scss";
 const MAX_ZOOM = 8;
 /** One press of a zoom button. */
 const ZOOM_STEP = 1.5;
-/** Labels in viewBox units: the font size (as in the SCSS) and the baseline below the point. */
-const LABEL = { system: { fontSize: 15, y: 24 }, centre: { fontSize: 18, y: 38 } };
+/**
+ * Markers in viewBox units: the outer radius (the centre's ring), the label's font size (as in the
+ * SCSS) and its baseline below the point.
+ */
+const LABEL = {
+  system: { radius: 8, fontSize: 15, y: 24 },
+  centre: { radius: 19, fontSize: 18, y: 38 },
+};
 /** A rough character width in em. jsdom cannot measure text, and an estimate is enough. */
 const CHAR_WIDTH = 0.6;
+/** Space kept around each box (viewBox units): half the width of the label's halo. */
+const LABEL_GAP = 2;
 
-/** The estimated box of a label centred under a point on the screen (in viewBox units). */
+/**
+ * The estimated box of a marker and its label below it, around a point on the screen (in viewBox
+ * units). It holds the marker too, so a shown label does not cover the circle of another.
+ */
 function labelBox(name: string, [x, y]: [number, number], centre: boolean): LabelBox {
-  const { fontSize, y: baseline } = centre ? LABEL.centre : LABEL.system;
-  const width = name.length * fontSize * CHAR_WIDTH;
-  return { left: x - width / 2, top: y + baseline - fontSize, width, height: fontSize };
+  const { radius, fontSize, y: baseline } = centre ? LABEL.centre : LABEL.system;
+  const width = Math.max(name.length * fontSize * CHAR_WIDTH, 2 * radius) + 2 * LABEL_GAP;
+  const top = y - radius - LABEL_GAP;
+  return { left: x - width / 2, top, width, height: y + baseline + LABEL_GAP - top };
 }
 
 interface StarMapProps {
@@ -178,8 +190,11 @@ export function StarMap({ neighborhood, onPick }: StarMapProps) {
                   {/* Drawn around (0, 0), so the SCSS can undo the zoom around the system. */}
                   <g className={styles.marker}>
                     {/* A ring with a gap around the centre's circle. */}
-                    {centre && <circle className={styles.ring} r={19} />}
-                    <circle className={styles[securityBand]} r={centre ? 11 : 8} />
+                    {centre && <circle className={styles.ring} r={LABEL.centre.radius} />}
+                    <circle
+                      className={styles[securityBand]}
+                      r={centre ? 11 : LABEL.system.radius}
+                    />
                     <text
                       className={
                         labelled.has(id) ? styles.label : [styles.label, styles.hidden].join(" ")

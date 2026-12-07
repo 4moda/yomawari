@@ -189,7 +189,7 @@ describe("StarMap", () => {
     }
   });
 
-  // At 1x the two labels overlap (about 455-545 and 533-587 across); the button zooms 1.5x around
+  // At 1x the two labels overlap (about 453-547 and 531-589 across); the button zooms 1.5x around
   // x = 500, which moves Ikuchi to 590 and its label clear of Niyabainen's.
   it("hides a name that overlaps one nearer the centre, shows it zoomed in, and resets", () => {
     const crowded: NeighborhoodResponse = {
