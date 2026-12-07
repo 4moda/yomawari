@@ -6,8 +6,9 @@
 
 - SDE から作る地図のデータを、リポジトリの直下の `data/universe.json`（宇宙のファイル）1つにする。server と web の両方がこのファイルを読む。どちらのアプリにも属さないので、`apps/` の外に置く。
 - `sde:import` が書き出し、コミットする。作り直し方は [ADR 0004](0004-ccp-sde-static-data.md) のとおり。server は起動時に読む（環境変数 `UNIVERSE_PATH` で替えられる）。
-- 型と `UNIVERSE_FORMAT_VERSION` は `packages/shared/src/universe.ts` に置く。server は zod のスキーマで形と版を確かめ、スキーマは型に合わないと型チェックで落ちる。
+- 型と `UNIVERSE_FORMAT_VERSION` は `packages/shared/src/universe.ts` に置く。server と web は同じ zod のスキーマで形と版を確かめる。zod は infrastructure の中だけで使い、`packages/shared` は npm のパッケージを読み込まないので、スキーマは server と web に1つずつ置き、互いを指すコメントで揃える。スキーマに型の必須の項目がないか、項目の型が違うと型チェックで落ちる（スキーマにだけある項目や、型の任意の項目の抜けは落ちない）。
 - 10e-2 で、web のホストがこのファイル1つを静的なファイルとして配り、web はそれを読む。REST の API は作らない。
+- 配り方は `vite-plugin-static-copy` で、開発ではもとの場所から `/data/universe.json` として配り、ビルドでは `dist/data/universe.json` に写す（preview はそれを配る）。ファイルをリポジトリに2つ置かない。Vite の `publicDir` を `data/` にしないのは、`data/sde/`（SDE のダウンロード。git に入らない）まで配られるため。
 
 ## 形
 
