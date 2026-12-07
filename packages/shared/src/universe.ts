@@ -7,7 +7,7 @@
 /** Raise it when a change would break a reader of the file (a renamed, removed or retyped field). */
 export const UNIVERSE_FORMAT_VERSION = 1;
 
-/** A point in SDE metres. */
+/** A 2D point; the unit is given on each field. */
 export interface UniversePoint2D {
   readonly x: number;
   readonly y: number;
