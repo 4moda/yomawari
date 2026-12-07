@@ -12,7 +12,7 @@ export const NEIGHBORHOOD_MAX_JUMPS = 10;
 /** Used when the query has no `jumps`; the web starts with it too. */
 export const NEIGHBORHOOD_DEFAULT_JUMPS = 3;
 
-/** The controller fails to compile if the domain adds a value; remove values here by hand. */
+/** The bands of `securityBandOf` (security-band.ts). */
 export type SecurityBand = "high" | "low" | "null" | "wormhole";
 export type ConnectionKind = "stargate" | "jumpBridge";
 

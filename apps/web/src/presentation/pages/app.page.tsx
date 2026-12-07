@@ -2,18 +2,24 @@ import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { NEIGHBORHOOD_DEFAULT_JUMPS, SYSTEM_SEARCH_MIN_LENGTH } from "@yomawari/shared/map";
 import { JumpSelect } from "../atoms/jump-select.component";
+import { type AppView, ViewSwitch } from "../atoms/view-switch.component";
 import { useApiResult } from "../hooks/use-api-result.hook";
 import { useUniverse } from "../hooks/use-universe.hook";
 import { SystemSearch } from "../molecules/system-search.component";
 import { NeighborhoodPanel } from "../organisms/neighborhood-panel.component";
+import { UniverseMap } from "../organisms/universe-map.component";
 import { AppShellTemplate } from "../templates/app-shell.template";
 import styles from "./app.module.scss";
 
 const LICENSE_URL = "https://developers.eveonline.com/license-agreement";
 
-/** The map page: find a system, pick the jumps, and see the map around it. */
+/**
+ * The map page, with two screens: the neighbourhood (find a system, pick the jumps, and see the
+ * map around it) and the whole universe.
+ */
 export function AppPage() {
   const { t } = useTranslation();
+  const [view, setView] = useState<AppView>("neighborhood");
   const [text, setText] = useState("");
   // `pick` counts the picks, so picking the same system again (after an error) loads again.
   const [centre, setCentre] = useState<{ id: number; pick: number } | null>(null);
@@ -32,7 +38,7 @@ export function AppPage() {
     centre === null ? null : `${String(centre.id)}/${String(jumps)}/${String(centre.pick)}`,
     (api) => api.neighborhood(centre?.id ?? 0, jumps),
   );
-  // Only for the footer line for now; nothing is shown while it loads or after a failure.
+  // The universe screen, and the footer line (left out while it loads or after a failure).
   const universe = useUniverse();
 
   return (
@@ -40,16 +46,21 @@ export function AppPage() {
       header={
         <>
           <h1 className={styles.title}>{t("app.title")}</h1>
-          <SystemSearch
-            text={text}
-            onTextChange={setText}
-            result={search}
-            onPick={(system) => {
-              pickCentre(system.id);
-              setText("");
-            }}
-          />
-          <JumpSelect value={jumps} onChange={setJumps} />
+          <ViewSwitch value={view} onChange={setView} />
+          {view === "neighborhood" && (
+            <>
+              <SystemSearch
+                text={text}
+                onTextChange={setText}
+                result={search}
+                onPick={(system) => {
+                  pickCentre(system.id);
+                  setText("");
+                }}
+              />
+              <JumpSelect value={jumps} onChange={setJumps} />
+            </>
+          )}
         </>
       }
       footer={
@@ -65,7 +76,11 @@ export function AppPage() {
         </>
       }
     >
-      <NeighborhoodPanel result={neighborhood} jumps={jumps} onPick={pickCentre} />
+      {view === "neighborhood" ? (
+        <NeighborhoodPanel result={neighborhood} jumps={jumps} onPick={pickCentre} />
+      ) : (
+        <UniverseMap universe={universe} />
+      )}
     </AppShellTemplate>
   );
 }

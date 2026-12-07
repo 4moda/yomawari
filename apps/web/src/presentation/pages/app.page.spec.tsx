@@ -37,7 +37,13 @@ function fakeApi() {
 }
 
 const universe: UniverseSource = {
-  load: () => Promise.resolve({ sde: { buildNumber: 3772124 } } as UniverseFile),
+  load: () =>
+    Promise.resolve({
+      sde: { buildNumber: 3772124 },
+      universeMapBox: { width: 1000, height: 1000 },
+      systems: [],
+      stargates: [],
+    } as unknown as UniverseFile),
 };
 
 function show(api: MapApi, source: UniverseSource = universe) {
@@ -132,6 +138,20 @@ describe("AppPage", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Perimeter" }));
 
     expect(api.neighborhood).toHaveBeenLastCalledWith(30000144, 3);
+  });
+
+  it("switches to the universe map and back, keeping the neighbourhood's search", async () => {
+    show(fakeApi());
+    fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "ji" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Universe" }));
+    expect(await screen.findByRole("img", { name: "Universe map" })).toBeDefined();
+    expect(screen.queryByLabelText("Find a system")).toBeNull();
+    expect(screen.queryByLabelText("Jumps")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Neighbourhood" }));
+    expect(screen.getByLabelText<HTMLInputElement>("Find a system").value).toBe("ji");
+    expect(screen.queryByRole("img", { name: "Universe map" })).toBeNull();
   });
 
   it("shows the CCP notice with a link to the licence in the footer", () => {

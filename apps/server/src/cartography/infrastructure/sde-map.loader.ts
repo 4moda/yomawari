@@ -1,3 +1,4 @@
+import { isWormholeSystemId } from "@yomawari/shared/security-band";
 import {
   UNIVERSE_FORMAT_VERSION,
   type UniverseConstellation,
@@ -9,7 +10,6 @@ import {
 import { z } from "zod";
 import { toSystemId } from "../../shared-kernel/system-id.value";
 import { MapProjection, type Viewport } from "../domain/map-projection.service";
-import { isWormholeSystemId } from "../domain/security-band.value";
 import { loadStarMap } from "./star-map.loader";
 
 /** The parsed JSONL rows of the SDE tables the map is made from (ADR 0004). */

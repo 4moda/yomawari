@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+﻿import { expect, test, type Page } from "@playwright/test";
 
 /** The footer line comes from the static universe file; wait for it so screenshots are stable. */
 async function waitForMapData(page: Page) {
@@ -111,4 +111,25 @@ test("the keyboard moves on the map with the arrows and keeps the focus after a 
   // One more Tab leaves the map: no other system is a Tab stop.
   await page.keyboard.press("Tab");
   await expect(page.locator("svg :focus")).toHaveCount(0);
+});
+
+test("the universe map draws the whole universe and zooms with the buttons", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Universe" }).click();
+
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map).toBeVisible();
+  // One path of gates and one of dots per band, each with hundreds of segments or more.
+  const lengths = await map
+    .locator("path")
+    .evaluateAll((paths) => paths.map((p) => (p.getAttribute("d") ?? "").split("M").length - 1));
+  expect(lengths).toHaveLength(4);
+  for (const count of lengths) expect(count).toBeGreaterThan(500);
+  await waitForMapData(page);
+  await expect(page).toHaveScreenshot("universe-map.png", { fullPage: true });
+
+  // Four presses (1.5x each, about 5x) around the middle of the map.
+  for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "Zoom in" }).click();
+  await expect(map.locator("g")).toHaveAttribute("transform", /scale\(5\.0625\)$/);
+  await expect(page).toHaveScreenshot("universe-map-zoomed.png", { fullPage: true });
 });

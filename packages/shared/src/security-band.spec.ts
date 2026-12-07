@@ -1,19 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toSystemId } from "../../shared-kernel/system-id.value";
-import { isWormholeSystemId, securityBandOf } from "./security-band.value";
-import { createSolarSystem } from "./solar-system.entity";
-
-function system(id: number, securityStatus: number) {
-  return createSolarSystem({
-    id: toSystemId(id),
-    name: "Test",
-    securityStatus,
-    regionId: 1,
-    constellationId: 1,
-    position: { x: 0, y: 0, z: 0 },
-    position2D: { x: 0, y: 0 },
-  });
-}
+import { isWormholeSystemId, securityBandOf } from "./security-band";
 
 const kSpace = 30000142;
 
@@ -28,15 +14,15 @@ describe("securityBandOf", () => {
     [-0.0001, "null"], // shown as 0.0, never -0.0
     [-1.0, "null"],
   ] as const)("puts security status %s in %s", (securityStatus, band) => {
-    expect(securityBandOf(system(kSpace, securityStatus))).toBe(band);
+    expect(securityBandOf(kSpace, securityStatus)).toBe(band);
   });
 
   it.each([31000000, 31000005, 31999999])("puts J-space id %s in wormhole", (id) => {
-    expect(securityBandOf(system(id, -1))).toBe("wormhole");
+    expect(securityBandOf(id, -1)).toBe("wormhole");
   });
 
   it.each([30999999, 32000000])("does not put id %s in wormhole", (id) => {
-    expect(securityBandOf(system(id, -1))).toBe("null");
+    expect(securityBandOf(id, -1)).toBe("null");
   });
 });
 
