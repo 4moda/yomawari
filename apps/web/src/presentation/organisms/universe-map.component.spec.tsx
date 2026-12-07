@@ -120,6 +120,29 @@ describe("UniverseMap", () => {
     expect(ring()).toBeUndefined();
   });
 
+  it("keeps a found system near the edge of the box within the zoom's bounds", () => {
+    const edge = {
+      ...universe,
+      systems: [
+        ...universe.systems,
+        system(30000001, "Tanoo", 10000002, "high", { x: 100, y: 10 }),
+      ],
+    } as UniverseFile;
+    const { container } = render(
+      <UniverseMap
+        universe={{ status: "ok", value: edge }}
+        {...noPick}
+        centreOn={{ id: 30000001 }}
+      />,
+      { wrapper: I18nProvider },
+    );
+
+    // Centred would be translate(-1100, 340); the top of the box stays at the top of the screen.
+    expect(container.querySelector("svg > g")?.getAttribute("transform")).toBe(
+      "translate(-1100,0) scale(16)",
+    );
+  });
+
   it("centres a found system at 16x, so its name shows", () => {
     const { svg, layer, rerender } = show();
     const centreOn = { id: 30000142 };

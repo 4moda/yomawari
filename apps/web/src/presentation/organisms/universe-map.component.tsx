@@ -195,7 +195,13 @@ function UniverseSvg({
     const centred = zoomIdentity
       .translate(width / 2 - system.x * MAX_ZOOM, height / 2 - system.y * MAX_ZOOM)
       .scale(MAX_ZOOM);
-    behaviour.transform(select(svg), centred);
+    // zoom.transform does not keep to the translate extent by itself; near the edge of the box
+    // the system is centred as far as the extent allows, or the next gesture would snap back.
+    const whole: [[number, number], [number, number]] = [
+      [0, 0],
+      [width, height],
+    ];
+    behaviour.transform(select(svg), behaviour.constrain()(centred, whole, whole));
   }, [centreOn, systems, behaviour, width, height]);
 
   // d3-zoom swallows the click after a drag (clickDistance), so this is a click in place.

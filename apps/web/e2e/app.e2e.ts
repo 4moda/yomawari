@@ -176,5 +176,10 @@ test("the universe map finds a system with the search and opens a clicked one", 
   await page.getByRole("button", { name: "Universe" }).click();
   await expect(map).toBeVisible();
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
-  await expect(map.getByText("Perimeter", { exact: true })).toBeVisible();
+  const perimeter = await map.getByText("Perimeter", { exact: true }).boundingBox();
+  const ring = await map.locator("circle").boundingBox();
+  if (perimeter === null || ring === null) throw new Error("Perimeter or the ring is not drawn");
+  // The ring is centred on the dot, which is at the top middle of the name hanging below it.
+  expect(Math.abs(ring.x + ring.width / 2 - (perimeter.x + perimeter.width / 2))).toBeLessThan(3);
+  expect(Math.abs(ring.y + ring.height / 2 - perimeter.y)).toBeLessThan(6);
 });

@@ -206,6 +206,38 @@ describe("AppPage", () => {
     expect(screen.queryByRole("img", { name: "Universe map" })).toBeNull();
   });
 
+  it("opens the neighbourhood view for a J-space system found in the universe view", async () => {
+    const thera = {
+      id: 31000005,
+      name: "Thera",
+      securityStatus: -1,
+      securityBand: "wormhole",
+    } as const;
+    const api = fakeApi();
+    api.searchSystems.mockResolvedValue({ kind: "ok", value: { systems: [thera] } });
+    api.neighborhood.mockResolvedValue({
+      kind: "ok",
+      value: {
+        start: thera.id,
+        box: { width: 1000, height: 1000 },
+        systems: [{ ...thera, distance: 0, point: null }],
+        connections: [],
+        sdeBuildNumber: 1,
+      },
+    });
+    show(api, universeWithJita);
+    fireEvent.click(screen.getByRole("button", { name: "Universe" }));
+    await screen.findByRole("img", { name: "Universe map" });
+
+    fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "thera" } });
+    fireEvent.click(await screen.findByRole("button", { name: /^Thera/ }));
+
+    // Not on the universe map, so the neighbourhood view says why there is no map.
+    expect(await screen.findByText("No map for wormhole space.")).toBeDefined();
+    expect(screen.queryByRole("img", { name: "Universe map" })).toBeNull();
+    expect(api.neighborhood).toHaveBeenLastCalledWith(31000005, 3);
+  });
+
   it("shows the CCP notice with a link to the licence in the footer", () => {
     show(fakeApi());
 

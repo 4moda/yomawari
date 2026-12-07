@@ -57,7 +57,12 @@ export function AppPage() {
             onPick={(system) => {
               pickCentre(system.id);
               setText("");
-              if (view === "universe") setFound({ id: system.id });
+              // J-space is not on the universe map: the neighbourhood view says so instead.
+              if (view === "universe" && system.securityBand === "wormhole") {
+                setView("neighborhood");
+              } else if (view === "universe") {
+                setFound({ id: system.id });
+              }
             }}
           />
           {view === "neighborhood" && <JumpSelect value={jumps} onChange={setJumps} />}

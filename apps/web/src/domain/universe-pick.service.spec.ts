@@ -42,5 +42,13 @@ describe("nearestSystem", () => {
       area: { left: -500, top: 0, width: 2000, height: 1000 },
     };
     expect(id(nearestSystem(wide, systems, { x: 300, y: 50 }))).toBe(1);
+
+    // A tall screen shows 500 box units more above: the box's top edge is 250 px down.
+    const tall: MapView = {
+      ...view(1, 0, 0, 2),
+      area: { left: 0, top: -500, width: 1000, height: 2000 },
+    };
+    expect(id(nearestSystem(tall, systems, { x: 50, y: 300 }))).toBe(1);
+    expect(nearestSystem(tall, systems, { x: 50, y: 50 })).toBeNull();
   });
 });
