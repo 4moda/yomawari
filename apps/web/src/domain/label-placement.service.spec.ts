@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { type LabelCandidate, placeLabels } from "./label-placement.service";
 
-/** A 40 x 10 box at (left, top). */
+/** A 40 x 10 name box at (left, top), with its marker far above, out of the way. */
 function label(id: number, name: string, distance: number, left: number, top = 0): LabelCandidate {
-  return { id, name, distance, box: { left, top, width: 40, height: 10 } };
+  const marker = { left, top: -100, width: 10, height: 10 };
+  return { id, name, distance, box: { left, top, width: 40, height: 10 }, marker };
 }
 
 describe("placeLabels", () => {
@@ -40,6 +41,19 @@ describe("placeLabels", () => {
     expect(
       placeLabels([label(1, "A", 0, 0), label(2, "B", 1, 40), label(3, "C", 1, 0, 10)]),
     ).toEqual(new Set([1, 2, 3]));
+  });
+
+  it("hides a name over any dot, even one whose own name is hidden", () => {
+    // B's name is hidden by A's; B's dot still sits under C's name.
+    const b = { ...label(2, "B", 1, 30), marker: { left: 65, top: 2, width: 6, height: 6 } };
+
+    expect(placeLabels([label(1, "A", 0, 0), b, label(3, "C", 2, 60)])).toEqual(new Set([1]));
+  });
+
+  it("always shows the centre's name, even over a dot", () => {
+    const dot = { ...label(2, "B", 1, 100), marker: { left: 10, top: 2, width: 6, height: 6 } };
+
+    expect(placeLabels([label(1, "A", 0, 0), dot])).toEqual(new Set([1, 2]));
   });
 
   it("shows nothing for no labels", () => {

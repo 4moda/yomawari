@@ -3,7 +3,7 @@ import { select } from "d3-selection";
 import { type D3ZoomEvent, zoom, zoomIdentity } from "d3-zoom";
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type LabelBox, placeLabels } from "../../domain/label-placement.service";
+import { type LabelCandidate, placeLabels } from "../../domain/label-placement.service";
 import { ZoomControls } from "../atoms/zoom-controls.component";
 import styles from "./star-map.module.scss";
 
@@ -25,14 +25,19 @@ const CHAR_WIDTH = 0.6;
 const LABEL_GAP = 2;
 
 /**
- * The estimated box of a marker and its label below it, around a point on the screen (in viewBox
- * units). It holds the marker too, so a shown label does not cover the circle of another.
+ * The estimated boxes of a system's name and marker around its point on the screen (in viewBox
+ * units). The text runs from about 0.8 em above the baseline (capitals) to 0.2 em below it
+ * (descenders), so it stays clear of its own dot.
  */
-function labelBox(name: string, [x, y]: [number, number], centre: boolean): LabelBox {
+function labelBoxes(name: string, [x, y]: [number, number], centre: boolean) {
   const { radius, fontSize, y: baseline } = centre ? LABEL.centre : LABEL.system;
-  const width = Math.max(name.length * fontSize * CHAR_WIDTH, 2 * radius) + 2 * LABEL_GAP;
-  const top = y - radius - LABEL_GAP;
-  return { left: x - width / 2, top, width, height: y + baseline + LABEL_GAP - top };
+  const width = name.length * fontSize * CHAR_WIDTH + 2 * LABEL_GAP;
+  const top = y + baseline - 0.8 * fontSize - LABEL_GAP;
+  const side = 2 * (radius + LABEL_GAP);
+  return {
+    box: { left: x - width / 2, top, width, height: fontSize + 2 * LABEL_GAP },
+    marker: { left: x - side / 2, top: y - side / 2, width: side, height: side },
+  };
 }
 
 interface StarMapProps {
@@ -60,6 +65,8 @@ export function StarMap({ neighborhood, onPick }: StarMapProps) {
   const layerRef = useRef<SVGGElement>(null);
   // The zoom where the last gesture ended, for this centre; a new centre starts unzoomed. The
   // labels are placed in a render, so React state is plainer than toggling classes in the DOM.
+  // A new box with the same centre would also reset the zoom but keep this; the server's box is
+  // fixed, so that does not happen.
   const [settled, setSettled] = useState({ start, transform: zoomIdentity });
   const view = settled.start === start ? settled.transform : zoomIdentity;
   // A pointer that moves more than 4 px is a drag, and d3-zoom swallows the click that follows.
@@ -108,7 +115,7 @@ export function StarMap({ neighborhood, onPick }: StarMapProps) {
 
   const points = new Map(systems.flatMap((s) => (s.point === null ? [] : [[s.id, s.point]])));
   const labelled = placeLabels(
-    systems.flatMap(({ id, name, distance, point }) =>
+    systems.flatMap(({ id, name, distance, point }): LabelCandidate[] =>
       point === null
         ? []
         : [
@@ -116,7 +123,7 @@ export function StarMap({ neighborhood, onPick }: StarMapProps) {
               id,
               name,
               distance,
-              box: labelBox(name, view.apply([point.x, point.y]), id === start),
+              ...labelBoxes(name, view.apply([point.x, point.y]), id === start),
             },
           ],
     ),
