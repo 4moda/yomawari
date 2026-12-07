@@ -18,7 +18,8 @@ const UNIT: Record<ArrowDirection, [number, number]> = {
 /**
  * The system an arrow key moves to: the nearest one inside a 90° cone around the arrow's
  * direction (at most 45° to either side). Ties go to the smaller id. Returns null when the cone
- * is empty.
+ * is empty. In a dense cluster a system may lie just outside every cone from its neighbours, so it
+ * can be hard to reach at 1x; zooming in spreads the cluster and helps.
  */
 export function stepInDirection(
   from: ScreenPoint,

@@ -14,6 +14,7 @@
   },
   "map": {
     "label": "Star map",
+    "keys": "Arrow keys move between systems, Home goes back to the centre, and Enter centres the map on a system.",
     "hint": "Search for a system to see the map around it.",
     "loading": "Loading the map…",
     "notFound": "That system is not on the map.",

@@ -1,7 +1,7 @@
 import type { NeighborhoodResponse } from "@yomawari/shared/map";
 import { select } from "d3-selection";
 import { type D3ZoomEvent, zoom, zoomIdentity, zoomTransform } from "d3-zoom";
-import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type ArrowDirection, stepInDirection } from "../../domain/arrow-step.service";
 import { type LabelCandidate, placeLabels } from "../../domain/label-placement.service";
@@ -77,6 +77,7 @@ interface StarMapProps {
 export function StarMap({ neighborhood, onPick }: StarMapProps) {
   const { t } = useTranslation();
   const { start, box, systems, connections } = neighborhood;
+  const hintId = useId();
   const svgRef = useRef<SVGSVGElement>(null);
   const layerRef = useRef<SVGGElement>(null);
   // The zoom where the last gesture ended, for this centre; a new centre starts unzoomed. The
@@ -136,16 +137,32 @@ export function StarMap({ neighborhood, onPick }: StarMapProps) {
   const tabStop = roving.start === start && points.has(roving.id) ? roving.id : start;
   // The system picked on the map; it takes the focus once it is the centre.
   const picked = useRef<number | null>(null);
+  // The system focused last, to notice when it leaves the map.
+  const lastFocused = useRef<number | null>(null);
   const pick = (id: number) => {
     picked.current = id;
     onPick(id);
   };
 
-  // The panel keeps this map while the next one loads, so focus can move to the new centre.
+  // Keeps the keyboard on the map when new data comes (the panel keeps this map while it loads):
+  // a system picked here takes the focus once it is the centre, and a focused system that left
+  // the map (fewer jumps) hands it to the centre. Focus elsewhere on the page is left alone.
   useLayoutEffect(() => {
-    if (picked.current === start) focusSystem(svgRef.current, start);
+    const svg = svgRef.current;
+    const active = document.activeElement;
+    const free = active === null || active === document.body;
+    const lost =
+      lastFocused.current !== null &&
+      svg?.querySelector(`[data-system="${String(lastFocused.current)}"]`) === null;
+    if (
+      svg !== null &&
+      (svg.contains(active) || free) &&
+      (picked.current === start || (free && lost))
+    ) {
+      focusSystem(svg, start);
+    }
     picked.current = null;
-  }, [start]);
+  }, [start, systems]);
 
   // Where a system is now on the screen (in viewBox units), read from the zoom without a render.
   const onScreen = (id: number) => {
@@ -218,6 +235,9 @@ export function StarMap({ neighborhood, onPick }: StarMapProps) {
         }}
         onReset={reset}
       />
+      <p id={hintId} className={styles["visually-hidden"]}>
+        {t("map.keys")}
+      </p>
       <svg
         ref={svgRef}
         className={styles.map}
@@ -249,33 +269,32 @@ export function StarMap({ neighborhood, onPick }: StarMapProps) {
             ({ id, name, securityBand, point }) => {
               if (point === null) return null;
               const centre = id === start;
-              // The centre is already the centre: it is a picture, not a button. It can still take
-              // the focus, as the place the arrow keys start from.
-              const control = centre
-                ? { role: "img", className: styles.centre }
-                : {
-                    role: "button",
-                    className: styles.system,
-                    onClick: () => {
-                      pick(id);
-                    },
-                    onKeyDown: (event: KeyboardEvent<SVGGElement>) => {
-                      if (event.key !== "Enter" && event.key !== " ") return;
-                      event.preventDefault(); // Space would scroll the page
-                      if (!event.repeat) pick(id);
-                    },
-                  };
+              // Every system is a button, so the arrow keys move between items of one kind. The
+              // centre is marked as the current location, and pressing it does nothing.
               return (
                 <g
                   key={id}
                   data-system={id}
+                  role="button"
+                  className={centre ? styles.centre : styles.system}
                   aria-label={name}
+                  aria-current={centre ? "location" : undefined}
+                  aria-describedby={hintId}
                   transform={`translate(${String(point.x)} ${String(point.y)})`}
                   tabIndex={id === tabStop ? 0 : -1}
+                  // A press focuses the system too: one render, as the Tab stop moves to it.
                   onFocus={() => {
+                    lastFocused.current = id;
                     if (id !== tabStop) setRoving({ start, id });
                   }}
-                  {...control}
+                  onClick={() => {
+                    if (!centre) pick(id);
+                  }}
+                  onKeyDown={(event: KeyboardEvent<SVGGElement>) => {
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    event.preventDefault(); // Space would scroll the page
+                    if (!centre && !event.repeat) pick(id);
+                  }}
                 >
                   {/* Drawn around (0, 0), so the SCSS can undo the zoom around the system. */}
                   <g className={styles.marker}>
