@@ -1,0 +1,14 @@
+import { createHash, randomBytes } from "node:crypto";
+import type { SessionSecrets } from "../application/session-secrets.port";
+import { toSessionId, type SessionId } from "../domain/session.entity";
+
+/** Session secrets with node:crypto: 32 random bytes (base64url), keyed by their SHA-256 (hex). */
+export class NodeSessionSecrets implements SessionSecrets {
+  newSecret(): string {
+    return randomBytes(32).toString("base64url");
+  }
+
+  idOf(secret: string): SessionId {
+    return toSessionId(createHash("sha256").update(secret).digest("hex"));
+  }
+}

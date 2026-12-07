@@ -33,7 +33,7 @@ const rowSchema = z.object({ shape: z.number(), body: z.string() });
 const bodySchema = z.object({
   characterId: z.number(),
   characterName: z.string(),
-  refreshToken: z.string(),
+  refreshToken: z.string().nullable(), // null added in 11a-2a; older rows still read
   scopes: z.array(z.string()),
   createdAt: z.iso.datetime(),
   expiresAt: z.iso.datetime(),

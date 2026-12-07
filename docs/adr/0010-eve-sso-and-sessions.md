@@ -6,7 +6,9 @@
 
 ### SSO
 
-- CCP に登録した Web アプリとして、OAuth 2.0 の認可コード方式でログインする。Client Secret に加えて PKCE（S256）も使う。
+- CCP に登録した Web アプリとして、OAuth 2.0 の認可コード方式でログインする。Client Secret（Basic の認証）に加えて PKCE（S256）も使う。
+  - CCP の[文書](https://developers.eveonline.com/docs/services/sso/#authorization-code)は、Web アプリには Basic を、ネイティブのアプリには Basic の代わりに PKCE を示し、両方を一緒に使うことは書いていない。11a-2b の最初の本物のログインで通るかを確かめ、通らなければ Basic を残して PKCE を外す。
+- CCP は、スコープを求めたときにだけリフレッシュトークンを返す（CCP の文書「Refreshing access tokens」）。既定のスコープは空なので、ふつうはリフレッシュトークンがない。セッションのリフレッシュトークンは、ないこともある（ないときはログアウトで取り消さない）。これも 11a-2b の最初の本物のログインで確かめる。
 - 設定は環境変数から読む。手元では、git に入らない `apps/server/.env` を Node の組み込みの機能（`--env-file-if-exists` など）で読み、値のない `.env.example` をコミットする。名前は、この PC のほかの道具と重ならないよう `EVE_SSO_` で始める。
 
   | 名前 | 中身 |
@@ -16,7 +18,7 @@
   | `EVE_SSO_SCOPES` | 空白で区切ったスコープ。既定は空（ログインだけ）。ESI を使うステップで足す |
 
 - ID か Secret がなくてもサーバーは起動する。そのとき、ログインの API は 503（`unavailable`、「SSO not configured」）を返し、web はログインを使えないと示す。
-- 外への HTTP は `fetch` で、User-Agent は `yomawari`。SSO の JSON は infrastructure で zod で確かめる。
+- 外への HTTP は `fetch` で、User-Agent は `yomawari`、トークンと取り消しの要求は 10 秒で打ち切る。SSO の JSON は infrastructure で zod で確かめる。断られたときは、CCP の `error`（`invalid_grant` など）だけをログに書く。
 
 ### API（handler の層だけが HTTP を知る）
 
@@ -24,14 +26,14 @@
 |---|---|
 | `GET /api/auth/login` | `state` と PKCE の `code_verifier` を作り、短い Cookie に入れて、`https://login.eveonline.com/v2/oauth/authorize` へ 302 で送る |
 | `GET /api/auth/callback` | `state` を Cookie と比べ、`https://login.eveonline.com/v2/oauth/token` で code を交換し、アクセストークン（JWT）を確かめて、セッションを作る。終わったら web の `/` へ、失敗したら `/?login=failed` へ 302 で送る |
-| `POST /api/auth/logout` | セッションを消し、リフレッシュトークンを `https://login.eveonline.com/v2/oauth/revoke` で取り消す（失敗してもログに書くだけで、ログアウトは終える。この URL は 11a-2 で CCP の文書で確かめる）。Cookie を消す |
+| `POST /api/auth/logout` | セッションを消し、リフレッシュトークンを `https://login.eveonline.com/v2/oauth/revoke` で取り消す（失敗してもログに書くだけで、ログアウトは終える。URL、form の `token_type_hint=refresh_token` と `token`、Basic の認証は、2026-12-07 に CCP の文書「Revoking refresh tokens」で確かめた。CCP は、正しくないトークンにも 200 を返す）。Cookie を消す |
 | `GET /api/auth/me` | 200 で `{ character: { id, name } \| null, loginAvailable }`。ログインしていないことはエラーにしない |
 
 ### トークンの確かめ
 
-- JWT は `jose` で確かめる（自前の暗号は書かない）。鍵は `https://login.eveonline.com/oauth/jwks`（`createRemoteJWKSet` で取ってためておく）、アルゴリズムは RS256 と ES256（CCP は ES256 に移ると告げている。[CCP の文書](https://docs.esi.evetech.net/docs/sso/validating_eve_jwt.html)）。
-- `iss` は `https://login.eveonline.com` か `login.eveonline.com`（CCP の文書のとおり両方を受ける）、`aud` は `EVE Online` と Client ID を含む、`exp` は過ぎていない。
-- `sub` の `CHARACTER:EVE:<ID>` から *CharacterId* を、`name` から名前を、`scp`（文字列か配列）からスコープを取る。形が違えばログインを失敗にする。
+- JWT は `jose` で確かめる（自前の暗号は書かない）。鍵は `https://login.eveonline.com/oauth/jwks`（`createRemoteJWKSet` で取ってためておく）、アルゴリズムは RS256 と ES256（CCP は ES256 に移ると告げている。[CCP の文書](https://developers.eveonline.com/docs/services/sso/#validating-jwt-tokens)）。
+- `iss` は `https://login.eveonline.com`、`login.eveonline.com`、`https://login.eveonline.com/` のどれか（CCP の文書に出てくる形を全部受ける）、`aud` は `EVE Online` と Client ID を含む、`exp` は過ぎていない。
+- `sub` の `CHARACTER:EVE:<ID>` から *CharacterId* を、`name` から名前を、`scp`（文字列か配列か、なし）からスコープを取る（重なりは1つにする）。形が違えば、またはセッションの決まりに合わなければ、ログインを失敗にする。
 
 ### セッションと Cookie
 
@@ -47,7 +49,7 @@
 - セッションの固定を防ぐため、コールバックはいつも新しい乱数の秘密でセッションを作る。セッションの Cookie が付いてきたら、その古い記録を消す。
 - `me` などでセッションを読んで期限が過ぎていたら、その記録を消し、Cookie も消す。
 - セッションの ID は、Cookie の秘密の SHA-256（16 進）。保存されたデータが漏れても、そのまま Cookie には使えない。
-- セッションの記録（[ADR 0009](0009-key-based-storage.md) のリポジトリ）は、*CharacterId*、名前、リフレッシュトークン、スコープ、作った時刻、期限を持つ。リフレッシュトークンは web に渡さない。アクセストークンは持たない（ESI を呼ぶステップ 12 から、リフレッシュトークンで取る）。
+- セッションの記録（[ADR 0009](0009-key-based-storage.md) のリポジトリ）は、*CharacterId*、名前、リフレッシュトークン（ないこともある）、スコープ、作った時刻、期限を持つ。リフレッシュトークンは web に渡さない。アクセストークンは持たない（ESI を呼ぶステップ 12 から、リフレッシュトークンで取る）。
 - 期限はログインから 30 日で、延ばさない。
 - ログアウトの POST は、Hono の組み込みの `csrf()`（`Origin` を確かめる）で守る。localhost ではポートが違っても同じサイトなので、SameSite=Lax だけでは足りない。
 - ステップ 12 への注意: CCP はリフレッシュトークンを使うたびに新しいものに替えることがある。同じセッションで2つの要求が同時に取り直すと、片方が古いトークンを使って失敗しうるので、取り直しは1つずつにする。
