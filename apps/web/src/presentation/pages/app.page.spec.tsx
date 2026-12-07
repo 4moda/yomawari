@@ -1,9 +1,12 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
+import type { UniverseFile } from "@yomawari/shared/universe";
 import type { MapApi } from "../../application/map-api.port";
+import type { UniverseSource } from "../../application/universe-source.port";
 import { I18nProvider } from "../providers/i18n.provider";
 import { MapApiProvider } from "../providers/map-api.provider";
+import { UniverseSourceProvider } from "../providers/universe-source.provider";
 import { AppPage } from "./app.page";
 
 const jita = {
@@ -33,11 +36,17 @@ function fakeApi() {
   };
 }
 
-function show(api: MapApi) {
+const universe: UniverseSource = {
+  load: () => Promise.resolve({ sde: { buildNumber: 3772124 } } as UniverseFile),
+};
+
+function show(api: MapApi, source: UniverseSource = universe) {
   render(<AppPage />, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <I18nProvider>
-        <MapApiProvider api={api}>{children}</MapApiProvider>
+        <MapApiProvider api={api}>
+          <UniverseSourceProvider source={source}>{children}</UniverseSourceProvider>
+        </MapApiProvider>
       </I18nProvider>
     ),
   });
@@ -133,5 +142,22 @@ describe("AppPage", () => {
     expect(screen.getByRole("link", { name: "EVE Developer License" }).getAttribute("href")).toBe(
       "https://developers.eveonline.com/license-agreement",
     );
+  });
+
+  it("shows the SDE build of the map data in the footer", async () => {
+    show(fakeApi());
+
+    expect(await screen.findByText("Map data: SDE build 3772124")).toBeDefined();
+  });
+
+  it("leaves the map data line out when the universe file does not load", async () => {
+    const source = { load: vi.fn(() => Promise.reject(new Error("offline"))) };
+    show(fakeApi(), source);
+
+    await waitFor(() => {
+      expect(source.load).toHaveBeenCalled();
+    });
+    await act(async () => {}); // let the rejection settle and the page render again
+    expect(screen.getByRole("contentinfo").textContent).not.toContain("Map data");
   });
 });

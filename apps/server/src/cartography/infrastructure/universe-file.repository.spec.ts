@@ -1,12 +1,13 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { toSystemId } from "../../shared-kernel/system-id.value";
 import { InvalidSolarSystemError } from "../domain/solar-system.entity";
 import type { UniverseFile } from "@yomawari/shared/universe";
 import { ZodError } from "zod";
-import { StarMapRepository } from "./star-map.repository";
+import { UniverseFileRepository } from "./universe-file.repository";
 
 const file: UniverseFile = {
   formatVersion: 1,
@@ -39,9 +40,9 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-describe("StarMapRepository", () => {
+describe("UniverseFileRepository", () => {
   it("writes indented JSON with a final newline and reads it back as a map", async () => {
-    const repository = new StarMapRepository(path);
+    const repository = new UniverseFileRepository(path);
 
     await repository.save(file);
     const text = await readFile(path, "utf8");
@@ -53,7 +54,7 @@ describe("StarMapRepository", () => {
   });
 
   it("gives the saved version, or null when there is no file", async () => {
-    const repository = new StarMapRepository(path);
+    const repository = new UniverseFileRepository(path);
 
     expect(await repository.version()).toBeNull();
     await repository.save(file);
@@ -61,7 +62,7 @@ describe("StarMapRepository", () => {
   });
 
   it("gives the version of a map that no longer loads, so a new import can replace it", async () => {
-    const repository = new StarMapRepository(path);
+    const repository = new UniverseFileRepository(path);
     const systems = file.systems.map((s, i) => (i === 0 ? { ...s, securityStatus: 2 } : s));
     await repository.save({ ...file, systems });
 
@@ -73,15 +74,31 @@ describe("StarMapRepository", () => {
     ["another format version", { ...file, formatVersion: 2 }],
     ["a missing field", { ...file, regions: undefined }],
   ])("does not load a file with %s", async (_, other) => {
-    const repository = new StarMapRepository(path);
+    const repository = new UniverseFileRepository(path);
     await repository.save(other as unknown as UniverseFile);
 
     await expect(repository.load()).rejects.toThrow(ZodError);
     expect(await repository.version()).toEqual(file.sde);
   });
 
+  it("loads the committed data/universe.json", async () => {
+    const committed = new URL("../../../../../data/universe.json", import.meta.url);
+    const repository = new UniverseFileRepository(fileURLToPath(committed));
+
+    expect((await repository.load()).graph.neighbors(toSystemId(30000142)).length).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it("does not give a version from a file without one", async () => {
+    const repository = new UniverseFileRepository(path);
+    await repository.save({ ...file, sde: undefined } as unknown as UniverseFile);
+
+    await expect(repository.version()).rejects.toThrow(ZodError);
+  });
+
   it("does not hide a broken file", async () => {
-    const repository = new StarMapRepository(path);
+    const repository = new UniverseFileRepository(path);
     await repository.save(file);
     await writeFile(path, "{", "utf8");
 

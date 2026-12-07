@@ -1,4 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+/** The footer line comes from the static universe file; wait for it so screenshots are stable. */
+async function waitForMapData(page: Page) {
+  await expect(page.getByText(/^Map data: SDE build \d+$/)).toBeVisible();
+}
 
 test("the app page loads and the server answers through the /api proxy", async ({ page }) => {
   await page.goto("/");
@@ -6,6 +11,9 @@ test("the app page loads and the server answers through the /api proxy", async (
 
   const health = await page.request.get("/api/health");
   expect(await health.json()).toEqual({ status: "ok" });
+  const universe = await page.request.get("/data/universe.json");
+  expect(universe.headers()["content-type"]).toContain("application/json"); // not the HTML fallback
+  await waitForMapData(page);
 
   // Nothing on the page depends on the time yet. Mask such parts here when they appear.
   await expect(page).toHaveScreenshot("app-page.png", { fullPage: true });
@@ -20,6 +28,7 @@ test("searching for Jita and picking it loads its neighbourhood", async ({ page 
   // The committed star map is static, so the neighbourhood (and the screenshot) is stable.
   await expect(page.getByRole("heading", { level: 2 })).toHaveText("Jita 0.9");
   await expect(page.getByText(/^\d+ systems in a 3-jump range$/)).toBeVisible();
+  await waitForMapData(page);
   await expect(page).toHaveScreenshot("map-jita.png", { fullPage: true });
 });
 
@@ -30,6 +39,7 @@ test("the map zooms with the buttons and the wheel, and a drag is not a click", 
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   await expect(page.getByRole("heading", { level: 2 })).toHaveText("Jita 0.9");
+  await waitForMapData(page);
 
   const jita = page.getByRole("img", { name: "Jita" });
   const before = await jita.boundingBox();

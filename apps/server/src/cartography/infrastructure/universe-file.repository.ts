@@ -5,12 +5,17 @@ import { z } from "zod";
 import { createSdeVersion, type SdeVersion } from "../domain/sde-version.value";
 import { loadStarMap, type StarMap } from "./star-map.loader";
 
-// The shape of the universe file. The type annotation makes the build fail when the schema and
-// the shared type drift apart. Values are checked by the domain rules in loadStarMap.
+// The shape of the universe file. The web has the same schema in universe-file.client.ts; keep the
+// two in step (zod stays in infrastructure, so there is no common place for it).
+// The type annotation is a one-way check: the build fails when the schema lacks a required field
+// of the shared type or gives a field another type. It does not catch an extra field in the
+// schema, or an optional field of the type that the schema lacks.
+// Values are checked by the domain rules in loadStarMap.
 const point2D = z.object({ x: z.number(), y: z.number() });
+const sdeSchema = z.object({ buildNumber: z.number(), releaseDate: z.string() });
 const universeFileSchema: z.ZodType<UniverseFile> = z.object({
   formatVersion: z.literal(UNIVERSE_FORMAT_VERSION),
-  sde: z.object({ buildNumber: z.number(), releaseDate: z.string() }),
+  sde: sdeSchema,
   universeMapBox: z.object({ width: z.number(), height: z.number() }),
   regions: z.array(z.object({ id: z.number(), name: z.string() })),
   constellations: z.array(z.object({ id: z.number(), name: z.string(), regionId: z.number() })),
@@ -30,7 +35,7 @@ const universeFileSchema: z.ZodType<UniverseFile> = z.object({
 });
 
 /** The universe file on disk (data/universe.json, committed), shared with the web (ADR 0007). */
-export class StarMapRepository {
+export class UniverseFileRepository {
   constructor(private readonly path: string) {}
 
   /** Writes the file as indented JSON, so a new SDE build gives a readable diff. */
@@ -51,7 +56,7 @@ export class StarMapRepository {
    */
   async version(): Promise<SdeVersion | null> {
     try {
-      return createSdeVersion(((await this.read()) as UniverseFile).sde);
+      return createSdeVersion(z.object({ sde: sdeSchema }).parse(await this.read()).sde);
     } catch (error) {
       if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
       throw error;

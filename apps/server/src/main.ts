@@ -1,6 +1,6 @@
 import { serve } from "@hono/node-server";
 import { fileURLToPath } from "node:url";
-import { StarMapRepository } from "./cartography/infrastructure/star-map.repository";
+import { UniverseFileRepository } from "./cartography/infrastructure/universe-file.repository";
 import { createApp } from "./composition-root";
 
 const port = Number(process.env["PORT"] ?? 3000);
@@ -10,7 +10,7 @@ const universePath =
   fileURLToPath(new URL("../../../data/universe.json", import.meta.url));
 
 const loadStart = performance.now();
-const starMap = await new StarMapRepository(universePath).load().catch((cause: unknown) => {
+const starMap = await new UniverseFileRepository(universePath).load().catch((cause: unknown) => {
   throw new Error(
     `Cannot load the universe file from ${universePath} (set UNIVERSE_PATH or run sde:import)`,
     { cause },
