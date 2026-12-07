@@ -9,7 +9,7 @@ target/
 .DS_Store
 data/sde/
 # The server's local database (ADR 0009)
-var/
+/var/
 .yarn/*
 !.yarn/patches
 !.yarn/plugins

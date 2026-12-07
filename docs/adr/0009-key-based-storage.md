@@ -14,6 +14,9 @@
 - 手元の実装は、Node の組み込みの `node:sqlite`（`DatabaseSync`）で、1つのファイルに保存する。新しい npm のパッケージは足さない。
   - Node 26.14 では、フラグなしで読み込め、実験的な機能の警告も出ない（2026-12-07 に確かめた）。
   - ファイルの場所は環境変数 `YOMAWARI_DB_PATH` で決め、既定はリポジトリの直下の、git に入らない `var/yomawari.sqlite`（server を組み立てる 11a-2 から読む）。spec は `:memory:` を使う。
+  - 既定の場所は、今のフォルダーではなくリポジトリの直下から決める（`yarn workspace … dev` は `apps/server` で動くため。`main.ts` の宇宙のファイルと同じ）。
+  - 開く前に `mkdirSync(dirname(path), { recursive: true })` でフォルダーを作る（フォルダーがないと `node:sqlite` は「unable to open database file」で失敗する）。
+  - 開いたら `PRAGMA busy_timeout = 5000` にする（ほかの接続が書いている間、すぐに失敗せずに待つ）。
 - 集約ごとに表を1つ作り、集約を JSON の文書として持つ。
 
   | 列 | 中身 |

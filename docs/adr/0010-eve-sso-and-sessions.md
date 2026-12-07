@@ -24,13 +24,13 @@
 |---|---|
 | `GET /api/auth/login` | `state` と PKCE の `code_verifier` を作り、短い Cookie に入れて、`https://login.eveonline.com/v2/oauth/authorize` へ 302 で送る |
 | `GET /api/auth/callback` | `state` を Cookie と比べ、`https://login.eveonline.com/v2/oauth/token` で code を交換し、アクセストークン（JWT）を確かめて、セッションを作る。終わったら web の `/` へ、失敗したら `/?login=failed` へ 302 で送る |
-| `POST /api/auth/logout` | セッションを消し、リフレッシュトークンを `https://login.eveonline.com/v2/oauth/revoke` で取り消す（失敗してもログに書くだけで、ログアウトは終える）。Cookie を消す |
+| `POST /api/auth/logout` | セッションを消し、リフレッシュトークンを `https://login.eveonline.com/v2/oauth/revoke` で取り消す（失敗してもログに書くだけで、ログアウトは終える。この URL は 11a-2 で CCP の文書で確かめる）。Cookie を消す |
 | `GET /api/auth/me` | 200 で `{ character: { id, name } \| null, loginAvailable }`。ログインしていないことはエラーにしない |
 
 ### トークンの確かめ
 
-- JWT は `jose` で確かめる（自前の暗号は書かない）。鍵は `https://login.eveonline.com/oauth/jwks`（`createRemoteJWKSet` で取ってためておく）、アルゴリズムは RS256。
-- `iss` は `https://login.eveonline.com`（CCP の文書では `login.eveonline.com` のこともある。11a-2 で確かめ、両方を受ける）、`aud` は `EVE Online` と Client ID を含む、`exp` は過ぎていない。
+- JWT は `jose` で確かめる（自前の暗号は書かない）。鍵は `https://login.eveonline.com/oauth/jwks`（`createRemoteJWKSet` で取ってためておく）、アルゴリズムは RS256 と ES256（CCP は ES256 に移ると告げている。[CCP の文書](https://docs.esi.evetech.net/docs/sso/validating_eve_jwt.html)）。
+- `iss` は `https://login.eveonline.com` か `login.eveonline.com`（CCP の文書のとおり両方を受ける）、`aud` は `EVE Online` と Client ID を含む、`exp` は過ぎていない。
 - `sub` の `CHARACTER:EVE:<ID>` から *CharacterId* を、`name` から名前を、`scp`（文字列か配列）からスコープを取る。形が違えばログインを失敗にする。
 
 ### セッションと Cookie
@@ -40,11 +40,17 @@
 | `yomawari_login` | ログインの途中の `state` と `code_verifier` | HttpOnly、SameSite=Lax、Path=`/api/auth`、10 分。コールバックで消す |
 | `yomawari_session` | セッションの秘密（32 バイトの乱数） | HttpOnly、SameSite=Lax、Path=`/`、30 日 |
 
-- どちらも、コールバックの URL が https なら Secure を付ける。
+- どちらも、コールバックの URL が https なら Secure を付け、名前に `__Host-` を前に付ける（ほかのサブドメインから上書きされないように）。
+- localhost の Cookie は、ポートを区別しないので、同じ PC のほかのサーバーにも見える。手元で動かす間は許す。
 - ログインの途中の値はサーバーに保存しない（ログインしていない人の書き込みをなくすため）。`state` は Cookie とクエリが同じことで、ブラウザーに結び付ける。Cookie に署名はしない。HttpOnly で、`code_verifier` は CCP からの code と組み合わせないと使えないため。
+- 2つのタブで続けてログインを始めると、後のタブが `yomawari_login` を上書きし、先のタブのコールバックは失敗する。やり直せばよいので許す。
+- セッションの固定を防ぐため、コールバックはいつも新しい乱数の秘密でセッションを作る。セッションの Cookie が付いてきたら、その古い記録を消す。
+- `me` などでセッションを読んで期限が過ぎていたら、その記録を消し、Cookie も消す。
 - セッションの ID は、Cookie の秘密の SHA-256（16 進）。保存されたデータが漏れても、そのまま Cookie には使えない。
 - セッションの記録（[ADR 0009](0009-key-based-storage.md) のリポジトリ）は、*CharacterId*、名前、リフレッシュトークン、スコープ、作った時刻、期限を持つ。リフレッシュトークンは web に渡さない。アクセストークンは持たない（ESI を呼ぶステップ 12 から、リフレッシュトークンで取る）。
-- 期限はログインから 30 日で、延ばさない。ログアウトの POST は、SameSite=Lax でほかのサイトからは Cookie が付かない。
+- 期限はログインから 30 日で、延ばさない。
+- ログアウトの POST は、Hono の組み込みの `csrf()`（`Origin` を確かめる）で守る。localhost ではポートが違っても同じサイトなので、SameSite=Lax だけでは足りない。
+- ステップ 12 への注意: CCP はリフレッシュトークンを使うたびに新しいものに替えることがある。同じセッションで2つの要求が同時に取り直すと、片方が古いトークンを使って失敗しうるので、取り直しは1つずつにする。
 
 ## 理由
 

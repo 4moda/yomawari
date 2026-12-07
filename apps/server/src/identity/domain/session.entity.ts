@@ -38,7 +38,7 @@ export class InvalidSessionError extends Error {
 
 /** Checks the rules and returns a frozen copy (the dates are copied, as a Date can change). */
 export function createSession(props: Session): Session {
-  const { characterName, refreshToken, scopes, createdAt, expiresAt } = props;
+  const { id, characterId, characterName, refreshToken, scopes, createdAt, expiresAt } = props;
   if (characterName.trim() === "") throw new InvalidSessionError("The character has no name");
   if (refreshToken === "") throw new InvalidSessionError("The refresh token is empty");
   if (scopes.some((scope) => scope === "" || /\s/.test(scope))) {
@@ -50,8 +50,12 @@ export function createSession(props: Session): Session {
   if (Number.isNaN(createdAt.getTime()) || !(expiresAt.getTime() > createdAt.getTime())) {
     throw new InvalidSessionError("A session must end after it starts");
   }
+  // Named fields only, so an extra property of the input is not kept (or stored).
   return Object.freeze({
-    ...props,
+    id,
+    characterId,
+    characterName,
+    refreshToken,
     scopes: Object.freeze([...scopes]),
     createdAt: new Date(createdAt),
     expiresAt: new Date(expiresAt),

@@ -45,6 +45,12 @@ describe("createSession", () => {
     expect(Object.isFrozen(session.scopes)).toBe(true);
   });
 
+  it("keeps only the session's own fields", () => {
+    const input = { ...props(), accessToken: "not kept" };
+
+    expect(createSession(input)).not.toHaveProperty("accessToken");
+  });
+
   it("allows no scopes (login only)", () => {
     expect(createSession(props({ scopes: [] })).scopes).toEqual([]);
   });
