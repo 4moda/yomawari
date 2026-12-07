@@ -216,7 +216,9 @@ export function StarMap({ neighborhood, onPick }: StarMapProps) {
             {
               id,
               name,
-              distance,
+              // Fewer jumps from the centre first; the centre's name always shows.
+              rank: distance,
+              always: id === start,
               ...labelBoxes(name, view.apply([point.x, point.y]), id === start),
             },
           ],
