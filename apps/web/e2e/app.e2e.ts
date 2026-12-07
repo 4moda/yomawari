@@ -22,3 +22,49 @@ test("searching for Jita and picking it loads its neighbourhood", async ({ page 
   await expect(page.getByText(/^\d+ systems in a 3-jump range$/)).toBeVisible();
   await expect(page).toHaveScreenshot("map-jita.png", { fullPage: true });
 });
+
+test("the map zooms with the buttons and the wheel, and a drag is not a click", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("Find a system").fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText("Jita 0.9");
+
+  const jita = page.getByRole("img", { name: "Jita" });
+  const before = await jita.boundingBox();
+  // Two presses (1.5x each), then one wheel step over Jita (zooms around the pointer).
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  const dot = await jita.locator("circle").last().boundingBox();
+  if (dot === null) throw new Error("the map is not drawn");
+  await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2);
+  await page.mouse.wheel(0, -100);
+  await expect(page).toHaveScreenshot("map-jita-zoomed.png", { fullPage: true });
+
+  // Drag a system up and left: the map pans with it, so the button is let go over the same
+  // system. A click there would re-centre (a new neighbourhood request); a drag must not.
+  const loads: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/map/neighborhood")) loads.push(request.url());
+  });
+  const perimeter = page.getByRole("button", { name: "Perimeter" }).locator("circle");
+  const from = await perimeter.boundingBox();
+  if (before === null || from === null) throw new Error("the map is not drawn");
+  const [x, y] = [from.x + from.width / 2, from.y + from.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 40, y - 40, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(500); // a re-centre would have asked for the map by now
+  expect(loads).toEqual([]);
+  await expect
+    .poll(async () => {
+      const box = await perimeter.boundingBox();
+      return box === null ? null : [box.x - from.x, box.y - from.y].map(Math.round);
+    })
+    .toEqual([-40, -40]);
+
+  await page.getByRole("button", { name: "Reset zoom" }).click();
+  await expect.poll(() => jita.boundingBox()).toEqual(before);
+});
