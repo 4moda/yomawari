@@ -127,6 +127,8 @@ describe("UniverseMap", () => {
     expect(ring()?.getAttribute("transform")).toBe("translate(300 400.5)");
     expect(ring()?.getAttribute("aria-hidden")).toBe("true");
     expect(ring()?.getAttribute("class")).toMatch(/ring/); // counter-scaled (SCSS)
+    // Sized from the dot by CSS `r`; the attribute is the fallback.
+    expect(svg.querySelector("circle")?.getAttribute("r")).toBe("9");
     // Order in the layer: gates, three bands of dots, the ring, the names.
     expect([...layer.children].indexOf(ring() as Element)).toBe(4);
 
@@ -221,6 +223,35 @@ describe("UniverseMap", () => {
     expect(layer.getAttribute("transform")).toMatch(/scale\(1\.5\)$/);
     fireEvent.wheel(svg, { deltaY: -3, deltaMode: 1 });
     expect(layer.getAttribute("transform")).toMatch(/scale\(2\.25\)$/);
+  });
+
+  it("counts a notch of 125 px or 111 px (display scaling, browser zoom) as one step", () => {
+    const { svg, layer } = show();
+
+    fireEvent.wheel(svg, { deltaY: -125 });
+    expect(layer.getAttribute("transform")).toMatch(/scale\(1\.5\)$/);
+    fireEvent.wheel(svg, { deltaY: -111 });
+    expect(layer.getAttribute("transform")).toMatch(/scale\(2\.25\)$/);
+  });
+
+  it("keeps d3-zoom's rate for a trackpad's small steps", () => {
+    const { svg, layer } = show();
+
+    // d3-zoom's default: 2 ** (10 * 0.002).
+    fireEvent.wheel(svg, { deltaY: -10 });
+    const k = Number(/scale\(([\d.]+)\)$/.exec(layer.getAttribute("transform") ?? "")?.[1]);
+    expect(k).toBeCloseTo(2 ** 0.02, 10);
+  });
+
+  it("zooms the map, not the page, for the wheel over the zoom buttons", () => {
+    const { layer } = show();
+
+    const scrolled = fireEvent.wheel(screen.getByRole("button", { name: "Zoom in" }), {
+      deltaY: -100,
+      cancelable: true,
+    });
+    expect(scrolled).toBe(false); // the default (scrolling) was prevented
+    expect(layer.getAttribute("transform")).toMatch(/scale\(1\.5\)$/);
   });
 
   it("does not zoom on a double click, as a click picks a system", async () => {
@@ -334,7 +365,7 @@ describe("UniverseMap", () => {
         matches: query.includes("no-preference"),
       }));
       const onRender = vi.fn();
-      const { container } = render(
+      const { container, unmount } = render(
         <Profiler id="universe" onRender={onRender}>
           <UniverseMap universe={{ status: "ok", value: universe }} {...noPick} />
         </Profiler>,
@@ -343,8 +374,52 @@ describe("UniverseMap", () => {
       const svg = container.querySelector<SVGSVGElement>("svg[aria-label]");
       const layer = svg?.querySelector(":scope > g");
       if (!svg || !layer) throw new Error("no map");
-      return { svg, layer, onRender, commits: onRender.mock.calls.length };
+      return { svg, layer, onRender, unmount, commits: onRender.mock.calls.length };
     }
+
+    const scaleOf = (layer: Element) =>
+      Number(/scale\(([\d.]+)\)/.exec(layer.getAttribute("transform") ?? "")?.[1]);
+
+    it("lets go of a glide cancelled before it starts, so the names and the next step follow", async () => {
+      try {
+        const { svg, layer, onRender, commits } = showGliding();
+
+        // The glide is scheduled, and a small wheel step (d3-zoom's own gesture) cancels it in the
+        // same tick, before its first frame.
+        press("Zoom in");
+        fireEvent.wheel(svg, { deltaY: -10 });
+        await wait(400);
+        const k = scaleOf(layer);
+        expect(k).toBeCloseTo(2 ** 0.02);
+        expect(onRender).toHaveBeenCalledTimes(commits + 1); // the names, when the wheel ended
+
+        // The next press counts from the zoom as it is, not from the cancelled glide's target.
+        press("Zoom in");
+        await wait(400);
+        expect(scaleOf(layer)).toBeCloseTo(k * 1.5);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("stops a running glide when the map goes away", async () => {
+      const errors = vi.spyOn(console, "error");
+      try {
+        const { layer, unmount } = showGliding();
+
+        press("Zoom in");
+        await wait(50);
+        const k = scaleOf(layer);
+        unmount();
+        await wait(300);
+
+        expect(scaleOf(layer)).toBe(k);
+        expect(errors).not.toHaveBeenCalled();
+      } finally {
+        errors.mockRestore();
+        vi.unstubAllGlobals();
+      }
+    });
 
     it("glides a button zoom, rendering in React only when it ends", async () => {
       try {

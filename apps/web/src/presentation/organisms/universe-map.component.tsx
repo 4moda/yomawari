@@ -44,6 +44,11 @@ const GLIDE_MS = 200;
 const BANDS = ["high", "low", "null"] as const;
 /** The zoom a found system is centred at: its name and its neighbours' names show. */
 const FOUND_ZOOM = 16;
+/**
+ * The ring's radius in screen pixels around a 4 px dot. The SCSS sets it from the dot's size
+ * (CSS `r`); this attribute is the fallback where CSS `r` does not work.
+ */
+const RING_RADIUS = 9;
 
 /** A k-space system on the map, with what its name and its region's name need. */
 interface UniverseMapSystem extends MapSystem {
@@ -56,8 +61,8 @@ interface UniverseMapProps {
   /** The selected system (the neighbourhood's centre), ringed if it is in k-space. */
   selected: number | null;
   /**
-   * A request to centre the map on a system at `FOUND_ZOOM` (16x). A new object is a new request, even for the
-   * same system again.
+   * A request to centre the map on a system at `FOUND_ZOOM` (16x). A new object is a new request,
+   * even for the same system again.
    */
   centreOn: { id: number } | null;
   /** A click picked the system whose dot is nearest to it. */
@@ -91,15 +96,26 @@ function wheelNotches(event: WheelEvent): number {
 }
 
 /**
+ * Whole mouse-wheel notches in a wheel event: a notch of 125 px or 111 px (Windows display scaling,
+ * browser zoom) is still one. 0 for a pinch (ctrlKey) and for a trackpad's small steps (under half
+ * a notch).
+ */
+function wheelSteps(event: WheelEvent): number {
+  const notches = wheelNotches(event);
+  if (event.ctrlKey || Math.abs(notches) < 0.5) return 0;
+  return Math.sign(notches) * Math.max(1, Math.round(Math.abs(notches)));
+}
+
+/**
  * The wheel's zoom for d3-zoom (`wheelDelta`, as a power of 2): one notch is one button press
- * (`ZOOM_STEP`). A pinch on a trackpad (ctrlKey) keeps d3-zoom's default rate: scaled up as much,
- * it would race.
+ * (`ZOOM_STEP`). A pinch and a trackpad's small steps keep d3-zoom's default rate: scaled up as
+ * much, they would race.
  */
 function wheelDelta(event: WheelEvent): number {
-  if (event.ctrlKey) {
-    return -event.deltaY * (event.deltaMode === 1 ? 0.05 : event.deltaMode ? 1 : 0.002) * 10;
-  }
-  return wheelNotches(event) * Math.log2(ZOOM_STEP);
+  const steps = wheelSteps(event);
+  if (steps !== 0) return steps * Math.log2(ZOOM_STEP);
+  const unit = event.deltaMode === 1 ? 0.05 : event.deltaMode ? 1 : 0.002;
+  return -event.deltaY * unit * (event.ctrlKey ? 10 : 1);
 }
 
 /** Whether zooms glide: not when the user prefers less motion, nor in jsdom (no matchMedia). */
@@ -115,7 +131,7 @@ function glides(): boolean {
  * small steps and a pinch are left to d3-zoom, which follows them at once.
  */
 function glidesWheel(event: WheelEvent): boolean {
-  return !event.ctrlKey && Math.abs(wheelNotches(event)) >= 0.5 && glides();
+  return wheelSteps(event) !== 0 && glides();
 }
 
 type MapZoom = ZoomBehavior<SVGSVGElement, unknown>;
@@ -139,12 +155,13 @@ function zoomTo(
   }
   target.current = next;
   // Listens before d3-zoom does, so the last glide clears `target` before its `end`. A newer glide
-  // (or a drag) interrupts this one.
+  // (or a drag, a wheel gesture of d3-zoom) interrupts this one, or cancels it if it has not
+  // started yet.
   const glide = select(svg)
     .transition()
     .duration(GLIDE_MS)
     .ease(easeCubicOut)
-    .on("end interrupt", () => {
+    .on("end interrupt cancel", () => {
       if (target.current === next) target.current = null;
     });
   behaviour.transform(glide, next, point);
@@ -203,6 +220,7 @@ function UniverseSvg({
   const { t } = useTranslation();
   const { width, height } = universe.universeMapBox;
   const hintId = useId();
+  const frameRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const layerRef = useRef<SVGGElement>(null);
   // A pointer that moves more than 4 px is a drag, and d3-zoom swallows the click that follows.
@@ -246,7 +264,8 @@ function UniverseSvg({
 
   useLayoutEffect(() => {
     const svg = svgRef.current;
-    if (svg === null) return;
+    const frame = frameRef.current;
+    if (svg === null || frame === null) return;
     // Places the names again, unless nothing moved (a click without a drag also ends a gesture).
     // Only this effect sets the view, so it remembers the last one it set.
     let placed: MapView | null = null;
@@ -282,10 +301,18 @@ function UniverseSvg({
         (event: WheelEvent) => {
           if (!glidesWheel(event)) return;
           event.preventDefault();
-          zoomBy(behaviour, svg, target, 2 ** wheelDelta(event), pointer(event, svg));
+          zoomBy(behaviour, svg, target, ZOOM_STEP ** wheelSteps(event), pointer(event, svg));
         },
         { passive: false },
       );
+    // The wheel over the zoom buttons (laid over the map) zooms the map too, instead of scrolling
+    // the page: the same event, sent on to the svg.
+    const forwardWheel = (event: WheelEvent) => {
+      if (event.target instanceof Node && svg.contains(event.target)) return;
+      event.preventDefault();
+      svg.dispatchEvent(new WheelEvent(event.type, event));
+    };
+    frame.addEventListener("wheel", forwardWheel, { passive: false });
     // Ends at once, so the first names are placed for the svg's real size before the first paint.
     behaviour.transform(selection, zoomIdentity);
     // A new size of the svg changes the area on the screen and the units per pixel. jsdom has no
@@ -304,6 +331,10 @@ function UniverseSvg({
     return () => {
       selection.on(".zoom", null).on(".glide", null);
       behaviour.on("end", null);
+      // A glide still running would write to the svg after the map is gone.
+      selection.interrupt();
+      target.current = null;
+      frame.removeEventListener("wheel", forwardWheel);
       resize?.disconnect();
     };
   }, [behaviour, width, height]);
@@ -342,7 +373,7 @@ function UniverseSvg({
   };
 
   return (
-    <div className={styles.frame}>
+    <div ref={frameRef} className={styles.frame}>
       <ZoomControls
         onZoomIn={() => {
           zoomByButton(ZOOM_STEP);
@@ -385,7 +416,7 @@ function UniverseSvg({
               style={{ "--map-unit": view.unit } as CSSProperties}
               aria-hidden="true"
             >
-              <circle />
+              <circle r={RING_RADIUS} />
             </g>
           )}
           {/* Decorative: the map is one picture, and its label says what it is. */}

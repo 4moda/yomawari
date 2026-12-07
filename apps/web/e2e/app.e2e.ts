@@ -217,6 +217,11 @@ test("the universe map draws the whole universe and zooms with the buttons", asy
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, -100);
   await expect(layer).toHaveAttribute("transform", /scale\(1\.5\)$/);
+  // Over the zoom buttons (laid over the map) the wheel zooms the map too.
+  await page.getByRole("button", { name: "Zoom in" }).hover();
+  await page.mouse.wheel(0, -100);
+  await expect(layer).toHaveAttribute("transform", /scale\(2\.25\)$/);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   const cursor = () => map.evaluate((svg) => getComputedStyle(svg).cursor);
   expect(await cursor()).toBe("grab");
   await page.mouse.down();
