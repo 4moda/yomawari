@@ -40,11 +40,7 @@ export function NeighborhoodPanel({ result, jumps, onPick }: NeighborhoodPanelPr
   if (centre === undefined) return null; // the server always lists the start first
 
   return (
-    <section
-      className={styles.panel}
-      aria-labelledby="neighborhood-centre"
-      aria-busy={result.status === "loading"}
-    >
+    <section className={styles.panel} aria-labelledby="neighborhood-centre">
       <h2 id="neighborhood-centre" className={styles.centre}>
         {centre.name}{" "}
         <SecurityBadge securityStatus={centre.securityStatus} band={centre.securityBand} />
@@ -53,7 +49,14 @@ export function NeighborhoodPanel({ result, jumps, onPick }: NeighborhoodPanelPr
         <p className={styles.message}>{t("map.wormhole")}</p>
       ) : (
         <>
-          <p className={styles.message}>{t("map.summary", { count: systems.length, jumps })}</p>
+          {/* The summary would count the old map against the new jumps while loading. */}
+          {result.status === "loading" ? (
+            <p className={styles.message} role="status">
+              {t("map.loading")}
+            </p>
+          ) : (
+            <p className={styles.message}>{t("map.summary", { count: systems.length, jumps })}</p>
+          )}
           <StarMap neighborhood={value} onPick={onPick} />
         </>
       )}

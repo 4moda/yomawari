@@ -39,14 +39,27 @@ describe("NeighborhoodPanel", () => {
     expect(screen.getByRole("status").textContent).toBe("Loading the map…");
   });
 
-  it("keeps the last map, marked busy, while the next one loads", () => {
+  it("keeps the last map mounted while the next one loads, and says it is loading", () => {
     const last = neighborhood(system(1, "Jita", { x: 500, y: 500 }));
     if (last.status !== "ok") throw new Error("not ok");
-    show({ status: "loading", last: last.value });
+    const { rerender } = render(<NeighborhoodPanel result={last} jumps={3} onPick={vi.fn()} />, {
+      wrapper: I18nProvider,
+    });
+    const map = screen.getByRole("group", { name: "Star map" });
+
+    rerender(
+      <NeighborhoodPanel
+        result={{ status: "loading", last: last.value }}
+        jumps={5}
+        onPick={vi.fn()}
+      />,
+    );
 
     expect(screen.getByRole("heading", { level: 2, name: "Jita 0.9" })).toBeDefined();
-    expect(screen.getByRole("group", { name: "Star map" })).toBeDefined();
-    expect(document.querySelector("section")?.getAttribute("aria-busy")).toBe("true");
+    expect(screen.getByRole("group", { name: "Star map" })).toBe(map);
+    expect(screen.getByRole("status").textContent).toBe("Loading the map…");
+    // No summary that would count the old map against the new jumps.
+    expect(screen.queryByText(/jump range/)).toBeNull();
   });
 
   it("tells a system that is not on the map from other errors", () => {
