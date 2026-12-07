@@ -10,7 +10,7 @@
 |---|---|---|
 | `domain` | エンティティ、値オブジェクト、ドメインサービス、ドメインイベント、方針（policy） | なし。JavaScript の標準の機能だけ（npm パッケージも Node の組み込みモジュールも使わない） |
 | `application` | ユースケース、ポート（外の世界へのインターフェース） | `domain`、`packages/shared`（API の型と定数） |
-| `infrastructure` | ポートの実装（ESI・zKillboard・SSO のクライアント、DB、SDE の読み込み） | `application`、`domain` |
+| `infrastructure` | ポートの実装（ESI・zKillboard・SSO のクライアント、DB、SDE の読み込み） | `application`、`domain`、`packages/shared`（宇宙のファイルの型など） |
 | `presentation` | server: controller（入力を確かめ、ユースケースを呼び、出力を整える。HTTP を知らない）。web: ページ、テンプレート、コンポーネント、hook、スタイル | `application`、`domain`、`packages/shared`（API の型と定数） |
 | `handler`（server だけ。`src/handler/` の1か所） | ルーティングの表（`api.routes.ts`、Hono を知らない）と、表から HTTP の入口を作る handler（`http.handler.ts`）。Hono を読み込んでよいのは `http.handler.ts` だけ | `presentation` |
 

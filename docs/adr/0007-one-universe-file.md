@@ -1,0 +1,36 @@
+# 0007 server と web が読む宇宙のファイルを1つにする
+
+- 状態: 決定（2026-12-07）
+
+## 決定
+
+- SDE から作る地図のデータを、リポジトリの直下の `data/universe.json`（宇宙のファイル）1つにする。server と web の両方がこのファイルを読む。どちらのアプリにも属さないので、`apps/` の外に置く。
+- `sde:import` が書き出し、コミットする。作り直し方は [ADR 0004](0004-ccp-sde-static-data.md) のとおり。server は起動時に読む（環境変数 `UNIVERSE_PATH` で替えられる）。
+- 型と `UNIVERSE_FORMAT_VERSION` は `packages/shared/src/universe.ts` に置く。server は zod のスキーマで形と版を確かめ、スキーマは型に合わないと型チェックで落ちる。
+- 10e-2 で、web のホストがこのファイル1つを静的なファイルとして配り、web はそれを読む。REST の API は作らない。
+
+## 形
+
+JSON を `JSON.stringify(_, null, 2)` で字下げして書く。配列はどれも ID の順（ゲートは `from`、`to` の順）なので、SDE が変わった時の差分が読める。
+
+| 項目 | 中身 |
+|---|---|
+| `formatVersion` | 形の版。読む側を壊す変更（項目の名前、削除、型の変更）では上げる。今は 1 |
+| `sde` | もとにした SDE の `buildNumber` と `releaseDate`（ISO 8601、UTC） |
+| `universeMapBox` | `universeMap` の論理的な枠。今は 10000×10000。SVG の `viewBox` にそのまま使える |
+| `regions`、`constellations` | ID と英語の名前（星座には `regionId` も）。読み込んだ星系を持つものだけ |
+| `systems` | ID、英語の名前、`regionId`、`constellationId`、`securityStatus`（−1.0〜1.0）、`position`（x, y, z。メートル）、`position2D`（x, y。メートル。J-space は `null`）、`universeMap` |
+| `stargates` | ゲートでつながる2つの星系 `{ from, to }`。組ごとに1つ、`from` < `to` |
+
+- `universeMap` は、宇宙全体を `universeMapBox` に入れた時の星系の位置（0.1 に丸める）。`MapProjection` で `position2D` から作るので、画面にそのまま使える。y は下へ増え、北が上。縦横の比は保ち、余った向きは真ん中に寄せる。`position2D` が `null` なら `null`。
+- ID が 32000000 以上の星系は入れない（ADR 0004）。
+- 大きさ（ビルド 3772124）: 地域 103、星座 1133、星系 8089、ゲートの組 6991。約 3.9 MB、gzip で約 510 KB。
+
+## 理由
+
+- 星図の土台は SDE が変わった時にしか変わらない。決まったファイル1つにすれば、server と web が同じものを見て、web は投影を作り直さなくてよい。
+- 宇宙全体の地図（10e-3）は全部の星系を一度に描くので、API で少しずつ取るより、ファイルを1度読むほうが素直。
+
+## ライセンス
+
+- 中身は CCP の SDE のデータで、EVE Developer License に従う。条件は ADR 0004 にある。

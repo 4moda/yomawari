@@ -25,8 +25,8 @@
 
 ## 地図のファイルを作り直す
 
-- `yarn workspace @yomawari/server sde:import` を走らせ、変わった `apps/server/data/star-map.json` をコミットする。
-- コマンドは、目録（`latest/`）から5つの表（`_sde`、`mapSolarSystems`、`mapStargates`、`mapRegions`、`mapConstellations`）を取り、地図の JSON に変えて、いつも書き直す。表示は版の番号と星系・ゲートの数で、版が前と同じなら `unchanged` と出す。
+- `yarn workspace @yomawari/server sde:import` を走らせ、変わった `data/universe.json`（宇宙のファイル。形は [ADR 0007](0007-one-universe-file.md)）をコミットする。2026-12-07 までは `apps/server/data/star-map.json` だった。
+- コマンドは、目録（`latest/`）から5つの表（`_sde`、`mapSolarSystems`、`mapStargates`、`mapRegions`、`mapConstellations`）を取り、地図の JSON に変えて、いつも書き直す。表示は版の番号と地域・星座・星系・ゲートの数で、版が前と同じなら `unchanged` と出す。
 - 目録の `buildNumber` と `_sde` の `buildNumber` が違えば止まる。ファイルは `Content-Encoding: gzip` で届き、`fetch` がほどく。User-Agent は `yomawari` だけを送る。
 - 地図の JSON は生成物なので、Prettier にかけず（`.prettierignore`）、GitHub では `linguist-generated` にする。
 
@@ -50,5 +50,5 @@
   - 2.6: はっきり認められていない権利は、すべて CCP が持つ。
   - 6.7: CCP に求められたら、受け取ったものと CCP の商標を返すか消し、5営業日のうちにそうしたと証明する。
   - 7.3: CCP の商標（EVE のロゴなど）を、ほかの商標・名前・記号と組み合わせない（CCP の書面の同意がない限り）。
-- 公開の前に、コミットしてよいか分からなければ、`star-map.json` をコミットするのをやめ、ビルドかデプロイの時に `sde:import` を走らせる形にする。
+- 公開の前に、コミットしてよいか分からなければ、`universe.json` をコミットするのをやめ、ビルドかデプロイの時に `sde:import` を走らせる形にする。
 - ステップ 10: Web の画面を公開したら、7.1 の表示を画面の中（About のページかフッター）にも出す。
