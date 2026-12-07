@@ -204,19 +204,38 @@ test("the universe map draws the whole universe and zooms with the buttons", asy
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot("universe-map.png", { fullPage: true });
 
-  // Four presses (1.5x each, about 5x) around the middle of the map: still region names only.
+  // Five presses (1.5x each, about 7.6x) around the middle of the map: still region names only.
+  // The zoom glides; the transform polls until it ends.
+  const layer = map.locator("g").first();
   const zoomIn = page.getByRole("button", { name: "Zoom in" });
-  for (let i = 0; i < 4; i++) await zoomIn.click();
-  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(5\.0625\)$/);
+  for (let i = 0; i < 5; i++) await zoomIn.click();
+  await expect(layer).toHaveAttribute("transform", /scale\(7\.59375\)$/);
   await expect(map.getByText("Heimatar", { exact: true })).toBeVisible();
   await expect(map.getByText("Ashab", { exact: true })).toHaveCount(0);
 
-  // Three more reach the full zoom (16x): every system name in view, no region names.
-  for (let i = 0; i < 3; i++) await zoomIn.click();
-  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
+  // The sixth (about 11.4x) passes 16 / 1.5: every system name in view, no region names.
+  await zoomIn.click();
+  await expect(layer).toHaveAttribute("transform", /scale\(11\.390625\)$/);
   await expect(map.getByText("Heimatar", { exact: true })).toHaveCount(0);
   await expect(map.getByText("Ashab", { exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot("universe-map-zoomed.png", { fullPage: true });
+
+  // One wheel notch is one press; the cursor grabs while the left button is held.
+  await page.getByRole("button", { name: "Reset zoom" }).click();
+  await expect(layer).toHaveAttribute("transform", "translate(0,0) scale(1)");
+  const box = await map.boundingBox();
+  if (box === null) throw new Error("the map is not drawn");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, -100);
+  await expect(layer).toHaveAttribute("transform", /scale\(1\.5\)$/);
+  const cursor = () => map.evaluate((svg) => getComputedStyle(svg).cursor);
+  expect(await cursor()).toBe("grab");
+  await page.mouse.down();
+  expect(await cursor()).toBe("grabbing");
+  // A drag, so the release is not a click that opens a system.
+  await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2);
+  await page.mouse.up();
+  expect(await cursor()).toBe("grab");
 });
 
 test("the universe map finds a system with the search and opens a clicked one", async ({
@@ -237,6 +256,26 @@ test("the universe map finds a system with the search and opens a clicked one", 
   await expect(map.locator("circle")).toHaveCount(1);
   await expect(page.getByLabel("Jumps")).toHaveCount(0);
   await expect(page).toHaveScreenshot("universe-map-picked.png", { fullPage: true });
+
+  // One press out (16 / 1.5, about 10.7x) still names the systems.
+  const layer = map.locator("g").first();
+  await page.getByRole("button", { name: "Zoom out" }).click();
+  await expect(layer).toHaveAttribute("transform", /scale\(10\.66666/);
+  await expect(map.getByText("Jita", { exact: true })).toBeVisible();
+  await expect(map.getByText("The Forge", { exact: true })).toHaveCount(0);
+  await expect(page).toHaveScreenshot("universe-map-threshold.png", { fullPage: true });
+
+  // Four presses in reach the deepest zoom, 54x: bigger dots, the ring around Jita's.
+  const zoomIn = page.getByRole("button", { name: "Zoom in" });
+  for (let i = 0; i < 4; i++) await zoomIn.click();
+  await expect(layer).toHaveAttribute("transform", /scale\(54\)$/);
+  await expect(map.getByText("Jita", { exact: true })).toBeVisible();
+  await expect(page).toHaveScreenshot("universe-map-deep.png", { fullPage: true });
+
+  // Back to 16x on Jita by the search.
+  await page.getByLabel("Find a system").fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+  await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
 
   // A click a few pixels from Perimeter's dot (its name hangs below it) opens its neighbourhood.
   const name = await map.getByText("Perimeter", { exact: true }).boundingBox();

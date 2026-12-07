@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MapView } from "./universe-names.service";
-import { nearestSystem, PICK_RADIUS } from "./universe-pick.service";
+import { dotSize, nearestSystem, pickRadius } from "./universe-pick.service";
 
 const systems = [
   { id: 1, x: 100, y: 100 },
@@ -15,12 +15,30 @@ function view(k: number, x = 0, y = 0, unit = 1): MapView {
 
 const id = (system: { id: number } | null) => system?.id ?? null;
 
+describe("dotSize and pickRadius", () => {
+  it("draws 2 px dots far out, 4 px from about 3x, and up to 10 px at 54x", () => {
+    expect([1, 2, 3.2, 16, 21.6, 54].map(dotSize)).toEqual([2, 2.5, 4, 4, 4, 10]);
+  });
+
+  it("picks within the dot's radius and 10 px more", () => {
+    expect([1, 16, 54].map(pickRadius)).toEqual([11, 12, 15]);
+  });
+});
+
 describe("nearestSystem", () => {
   it("picks the nearest dot within the radius, and nothing farther", () => {
     expect(id(nearestSystem(view(1), systems, { x: 108, y: 100 }))).toBe(1);
     expect(id(nearestSystem(view(1), systems, { x: 112, y: 100 }))).toBe(2);
-    expect(id(nearestSystem(view(1), systems, { x: 500, y: 500 + PICK_RADIUS }))).toBe(3);
-    expect(nearestSystem(view(1), systems, { x: 500, y: 500 + PICK_RADIUS + 1 })).toBeNull();
+    expect(id(nearestSystem(view(1), systems, { x: 500, y: 511 }))).toBe(3);
+    expect(nearestSystem(view(1), systems, { x: 500, y: 512 })).toBeNull();
+    expect(nearestSystem(view(1), [], { x: 0, y: 0 })).toBeNull();
+  });
+
+  it("widens the radius with the dots at a deep zoom", () => {
+    // At 54x, system 3 is drawn at (27000, 27000); moved so it is at (500, 500) on the screen.
+    const deep = view(54, 500 - 27000, 500 - 27000);
+    expect(id(nearestSystem(deep, systems, { x: 500, y: 515 }))).toBe(3);
+    expect(nearestSystem(deep, systems, { x: 500, y: 516 })).toBeNull();
     expect(nearestSystem(view(1), [], { x: 0, y: 0 })).toBeNull();
   });
 

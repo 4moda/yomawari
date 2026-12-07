@@ -67,7 +67,7 @@ function show(onPick = vi.fn()) {
   const { container } = render(<StarMap neighborhood={neighborhood} onPick={onPick} />, {
     wrapper: I18nProvider,
   });
-  const svg = container.querySelector("svg");
+  const svg = container.querySelector<SVGSVGElement>("svg[aria-label]");
   if (svg === null) throw new Error("no svg");
   const layer = svg.querySelector(":scope > g");
   if (layer === null) throw new Error("no layer");
@@ -171,7 +171,7 @@ describe("StarMap", () => {
         </Profiler>,
         { wrapper: I18nProvider },
       );
-      const svg = container.querySelector("svg");
+      const svg = container.querySelector<SVGSVGElement>("svg[aria-label]");
       if (svg === null) throw new Error("no svg");
       const commits = onRender.mock.calls.length;
 
@@ -238,7 +238,7 @@ describe("StarMap", () => {
 
     rerender(<StarMap neighborhood={{ ...neighborhood, start: 2 }} onPick={vi.fn()} />);
 
-    const layer = container.querySelector("svg > g");
+    const layer = container.querySelector("svg[aria-label] > g");
     expect(layer?.getAttribute("transform")).toBe("translate(0,0) scale(1)");
   });
   it("marks the centre as the current location, and does nothing when it is pressed", () => {
@@ -394,7 +394,7 @@ describe("StarMap", () => {
       // the view and stays on it.
       fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
       fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
-      const layer = container.querySelector("svg > g");
+      const layer = container.querySelector("svg[aria-label] > g");
       key("ArrowLeft");
       expect(focused()).toBe("Shown");
       expect(layer?.getAttribute("transform")).toBe("translate(-2267.5,-950) scale(3.375)");

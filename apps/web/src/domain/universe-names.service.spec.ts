@@ -5,7 +5,7 @@ import {
   regionPoints,
   sameView,
   screenArea,
-  MAX_ZOOM,
+  SYSTEM_NAMES_FROM,
   universeNames,
 } from "./universe-names.service";
 
@@ -142,8 +142,9 @@ describe("universeNames", () => {
   const systems = [system(10, "Jita", 10, 10), system(11, "Maurasi", 10.5, 10)];
   const near = { ...region(1, "The Forge", 50, 1), y: 50 };
 
-  it("keeps the region names at 4x and 8x, with no system names below 16x", () => {
-    for (const k of [4, 8, 15.99]) {
+  it("keeps the region names at 4x and 8x, with no system names below about 10.7x", () => {
+    // 7.59x is five presses of a zoom button (1.5x) from 1x, the last one below the threshold.
+    for (const k of [4, 8, 1.5 ** 5, 10.6]) {
       const names = universeNames(view(k), [near], systems);
 
       expect(names.kind).toBe("region");
@@ -153,11 +154,7 @@ describe("universeNames", () => {
 
   it("names every system in view at 16x, even where names overlap, and no regions", () => {
     // At 16x a point p is drawn at 16p: Jita and Maurasi 8 px apart, Amarr off the screen.
-    const names = universeNames(
-      view(MAX_ZOOM),
-      [near],
-      [...systems, system(12, "Amarr", 100, 100)],
-    );
+    const names = universeNames(view(16), [near], [...systems, system(12, "Amarr", 100, 100)]);
 
     expect(names).toEqual({
       kind: "system",
@@ -168,7 +165,11 @@ describe("universeNames", () => {
     });
   });
 
-  it("counts a zoom a hair under 16x (wheel rounding) as 16x", () => {
-    expect(universeNames(view(15.9999), [near], systems).kind).toBe("system");
+  it("names the systems from one press of a zoom button below 16x, and up to 54x", () => {
+    // 16 / 1.5 (about 10.67x), a hair under it (rounding), six presses from 1x, and two wheel
+    // notches below 16x (d3-zoom: 2 ** 0.2 a notch).
+    for (const k of [SYSTEM_NAMES_FROM, 16 / 1.5 - 1e-6, 1.5 ** 6, 16 / 2 ** 0.4, 54]) {
+      expect(universeNames(view(k), [near], systems).kind).toBe("system");
+    }
   });
 });

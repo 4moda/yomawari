@@ -1,13 +1,11 @@
 // The whole universe in the map's box (ADR 0008). Strokes do not scale with the viewBox or the
 // zoom, so their widths are screen pixels: lines stay thin and dots keep their size.
-// The zoom buttons sit in a strip above the map (absolute, in the padding), so no name or dot is
-// ever drawn under them.
+// The frame holds the zoom buttons over the map's top right corner; they hide what is under them.
 .frame {
   position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
-  padding-top: 48px;
 }
 
 .visually-hidden {
@@ -25,6 +23,11 @@
   width: 100%;
   min-height: 0;
   cursor: grab;
+
+  // While the left button is held (d3-zoom does not cancel the mousedown, so :active works).
+  &:active {
+    cursor: grabbing;
+  }
 
   // d3-zoom handles touch; without this the browser would scroll or zoom the page instead.
   touch-action: none;
@@ -48,11 +51,11 @@
 }
 
 // Each dot is a zero-length segment; the round cap draws it as a circle of the stroke's width.
-// Small far out, so crowded regions do not merge into blobs; full size from about 3x.
-// --map-zoom is set by the zoom.
+// The zoom sets --map-dot, the diameter in screen pixels (dotSize in universe-pick.service.ts:
+// 2 px far out, 4 px from about 3x, up to 10 px at 54x), which also sizes the clicks.
 .dots {
   stroke-linecap: round;
-  stroke-width: clamp(2px, calc(var(--map-zoom, 1) * 1.25px), 4px);
+  stroke-width: calc(var(--map-dot, 2) * 1px);
 }
 
 .high {
@@ -68,11 +71,13 @@
 }
 
 // The ring around the selected system, above the dots and below the names. Like the names, the
-// scale undoes the zoom and the box's scale, so the radius and the stroke are screen pixels.
+// scale undoes the zoom and the box's scale, so the radius and the stroke are screen pixels. The
+// radius follows the dot: 7 px past its edge (9 px around a 4 px dot).
 .ring {
   pointer-events: none;
 
   circle {
+    r: calc(var(--map-dot, 2) * 0.5px + 7px);
     transform: scale(calc(var(--map-unit, 1) / var(--map-zoom, 1)));
     fill: none;
     stroke: var(--color-accent);
@@ -105,6 +110,10 @@
   font-weight: 600;
 }
 
+// A system name hangs below its dot, and moves down as the dot grows past 4 px (--map-dot), so it
+// stays clear of it. The translate comes after the scale, so it is in screen pixels.
 .system text {
+  transform: scale(calc(var(--map-unit, 1) / var(--map-zoom, 1)))
+    translate(0, calc(max(var(--map-dot, 2) - 4, 0) * 0.5px));
   font-size: 11px;
 }
