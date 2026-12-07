@@ -51,8 +51,11 @@ describe("createSession", () => {
     expect(createSession(input)).not.toHaveProperty("accessToken");
   });
 
-  it("allows no scopes (login only)", () => {
-    expect(createSession(props({ scopes: [] })).scopes).toEqual([]);
+  it("allows no scopes and no refresh token (login only)", () => {
+    const session = createSession(props({ scopes: [], refreshToken: null }));
+
+    expect(session.scopes).toEqual([]);
+    expect(session.refreshToken).toBeNull();
   });
 
   it.each<[string, Partial<Session>]>([

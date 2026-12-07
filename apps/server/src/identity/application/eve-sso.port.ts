@@ -13,7 +13,8 @@ export interface SsoLogin {
   readonly characterId: CharacterId;
   readonly characterName: string;
   readonly scopes: readonly string[];
-  readonly refreshToken: string;
+  /** null when CCP gives none (it gives one only when a scope was asked for). */
+  readonly refreshToken: string | null;
 }
 
 /** EVE SSO (ADR 0010). Implemented in infrastructure; faked in specs. */

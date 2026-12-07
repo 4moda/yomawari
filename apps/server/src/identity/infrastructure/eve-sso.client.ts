@@ -26,8 +26,20 @@ export interface EveSsoConfig {
 
 const tokenResponseSchema = z.object({
   access_token: z.string(),
-  refresh_token: z.string().min(1),
+  // CCP gives a refresh token only when a scope was asked for.
+  refresh_token: z.string().min(1).optional(),
 });
+
+/** The error body of a refused request (OAuth 2.0), e.g. `{ "error": "invalid_grant" }`. */
+const errorResponseSchema = z.object({ error: z.string() });
+
+/** How long to wait for CCP before giving up on a token or revoke request. */
+const TIMEOUT_MS = 10_000;
+
+/** CCP refused a request, or its token is not for this app. jose and zod errors pass as they are. */
+export class EveSsoError extends Error {
+  override readonly name = "EveSsoError";
+}
 
 /** The claims of CCP's access token that we use (checked after the signature). */
 const claimsSchema = z.object({
@@ -80,18 +92,23 @@ export class EveSsoClient implements EveSso {
     });
     const tokens = tokenResponseSchema.parse(JSON.parse(text));
     const { payload } = await jwtVerify(tokens.access_token, this.keys, {
-      // CCP's docs give both forms of the issuer.
-      issuer: ["login.eveonline.com", "https://login.eveonline.com"],
+      // CCP's docs give these forms of the issuer.
+      issuer: [
+        "login.eveonline.com",
+        "https://login.eveonline.com",
+        "https://login.eveonline.com/",
+      ],
       audience: this.config.clientId,
       algorithms: ["RS256", "ES256"],
     });
     const claims = claimsSchema.parse(payload);
-    if (!claims.aud.includes("EVE Online")) throw new Error('The token is not for "EVE Online"');
+    if (!claims.aud.includes("EVE Online"))
+      throw new EveSsoError('The token is not for "EVE Online"');
     return {
       characterId: toCharacterId(Number(claims.sub.slice("CHARACTER:EVE:".length))),
       characterName: claims.name,
-      scopes: typeof claims.scp === "string" ? [claims.scp] : (claims.scp ?? []),
-      refreshToken: tokens.refresh_token,
+      scopes: [...new Set(typeof claims.scp === "string" ? [claims.scp] : (claims.scp ?? []))],
+      refreshToken: tokens.refresh_token ?? null,
     };
   }
 
@@ -99,7 +116,10 @@ export class EveSsoClient implements EveSso {
     await this.post(EVE_SSO_URLS.revoke, { token_type_hint: "refresh_token", token: refreshToken });
   }
 
-  /** A form POST with the client's Basic credentials; the body as text. Rejects unless 2xx. */
+  /**
+   * A form POST with the client's Basic credentials; the body as text. Rejects unless 2xx, and
+   * after TIMEOUT_MS.
+   */
   private async post(url: string, form: Record<string, string>): Promise<string> {
     const { clientId, clientSecret } = this.config;
     const response = await this.fetchFn(url, {
@@ -110,10 +130,23 @@ export class EveSsoClient implements EveSso {
         "User-Agent": USER_AGENT,
       },
       body: new URLSearchParams(form),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
     });
+    const text = await response.text();
     if (!response.ok) {
-      throw new Error(`EVE SSO answered ${String(response.status)} at ${url}`);
+      // Only CCP's error code goes into the message (and so the log), never the request.
+      const refused = errorResponseSchema.safeParse(safeJson(text));
+      const code = refused.success ? ` (${refused.data.error})` : "";
+      throw new EveSsoError(`EVE SSO answered ${String(response.status)}${code} at ${url}`);
     }
-    return response.text();
+    return text;
+  }
+}
+
+function safeJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
   }
 }

@@ -1,7 +1,15 @@
 import { createHash } from "node:crypto";
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
+import {
+  createLocalJWKSet,
+  errors,
+  exportJWK,
+  generateKeyPair,
+  SignJWT,
+  type JWTPayload,
+} from "jose";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { EVE_SSO_URLS, EveSsoClient, type EveSsoConfig } from "./eve-sso.client";
+import { ZodError } from "zod";
+import { EVE_SSO_URLS, EveSsoClient, EveSsoError, type EveSsoConfig } from "./eve-sso.client";
 
 const config: EveSsoConfig = {
   clientId: "client-1",
@@ -40,15 +48,19 @@ const claims: JWTPayload = {
   scp: ["esi-location.read_location.v1", "esi-skills.read_skills.v1"],
 };
 
-/** A fetch that answers the token request with this access token, and records the requests. */
-function tokenFetch(accessToken: string, status = 200) {
+/** A fetch that answers with this JSON body and status, and records the requests. */
+function answer(body: unknown, status = 200) {
   return vi.fn<typeof fetch>(() =>
-    Promise.resolve(
-      new Response(JSON.stringify({ access_token: accessToken, refresh_token: "refresh-1" }), {
-        status,
-      }),
-    ),
+    Promise.resolve(new Response(body === null ? null : JSON.stringify(body), { status })),
   );
+}
+
+function tokenFetch(accessToken: string, status = 200) {
+  return answer({ access_token: accessToken, refresh_token: "refresh-1" }, status);
+}
+
+function exchange(fetchFn: typeof fetch) {
+  return new EveSsoClient(config, fetchFn, keys).exchangeCode("code-1", "ver-1");
 }
 
 describe("EveSsoClient.startLogin", () => {
@@ -80,9 +92,7 @@ describe("EveSsoClient.exchangeCode", () => {
   it("posts the code and verifier with Basic credentials and reads the character", async () => {
     const fetchFn = tokenFetch(await sign(claims));
 
-    const login = await new EveSsoClient(config, fetchFn, keys).exchangeCode("code-1", "ver-1");
-
-    expect(login).toEqual({
+    expect(await exchange(fetchFn)).toEqual({
       characterId: 90000001,
       characterName: "Test Pilot",
       scopes: ["esi-location.read_location.v1", "esi-skills.read_skills.v1"],
@@ -91,6 +101,7 @@ describe("EveSsoClient.exchangeCode", () => {
     const [url, init] = fetchFn.mock.calls[0] ?? [];
     expect(url).toBe(EVE_SSO_URLS.token);
     expect(init?.method).toBe("POST");
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
     expect(new Headers(init?.headers).get("Authorization")).toBe(
       `Basic ${Buffer.from("client-1:secret-1").toString("base64")}`,
     );
@@ -102,64 +113,78 @@ describe("EveSsoClient.exchangeCode", () => {
     });
   });
 
+  it("gives no refresh token when CCP sends none (login without scopes)", async () => {
+    const token = await sign({ ...claims, scp: undefined });
+
+    expect(await exchange(answer({ access_token: token }))).toMatchObject({
+      scopes: [],
+      refreshToken: null,
+    });
+  });
+
   it.each<[string, JWTPayload, string[]]>([
     ["one scope as a string", { scp: "a.v1" }, ["a.v1"]],
-    ["no scope claim", { scp: undefined }, []],
+    ["a repeated scope", { scp: ["a.v1", "a.v1"] }, ["a.v1"]],
     ["the issuer without https", { iss: "login.eveonline.com" }, ["a.v1"]],
+    ["the issuer with a slash", { iss: "https://login.eveonline.com/" }, ["a.v1"]],
   ])("accepts %s", async (_, change, scopes) => {
-    const token = await sign({ ...claims, scp: "a.v1", ...change });
-    const login = await new EveSsoClient(config, tokenFetch(token), keys).exchangeCode("c", "v");
+    const login = await exchange(tokenFetch(await sign({ ...claims, scp: "a.v1", ...change })));
 
     expect(login.scopes).toEqual(scopes);
   });
 
   it("accepts an ES256 token", async () => {
-    const token = await sign(claims, { alg: "ES256" });
-    const login = await new EveSsoClient(config, tokenFetch(token), keys).exchangeCode("c", "v");
+    const login = await exchange(tokenFetch(await sign(claims, { alg: "ES256" })));
 
     expect(login.characterName).toBe("Test Pilot");
   });
 
-  it.each<[string, JWTPayload]>([
-    ["another issuer", { iss: "https://evil.test" }],
-    ["another client", { aud: ["client-2", "EVE Online"] }],
-    ["no EVE Online audience", { aud: ["client-1"] }],
-    ["a subject that is not a character", { sub: "CORPORATION:EVE:98000001" }],
-    ["no name", { name: undefined }],
-  ])("rejects a token with %s", async (_, change) => {
-    const token = await sign({ ...claims, ...change });
-
-    await expect(
-      new EveSsoClient(config, tokenFetch(token), keys).exchangeCode("c", "v"),
-    ).rejects.toThrow();
+  it.each<[string, JWTPayload, new (...args: never[]) => Error]>([
+    ["another issuer", { iss: "https://evil.test" }, errors.JWTClaimValidationFailed],
+    ["another client", { aud: ["client-2", "EVE Online"] }, errors.JWTClaimValidationFailed],
+    ["no EVE Online audience", { aud: ["client-1"] }, EveSsoError],
+    ["a subject that is not a character", { sub: "CORPORATION:EVE:98000001" }, ZodError],
+    ["no name", { name: undefined }, ZodError],
+  ])("rejects a token with %s", async (_, change, error) => {
+    await expect(exchange(tokenFetch(await sign({ ...claims, ...change })))).rejects.toThrow(error);
   });
 
-  it("rejects an expired token, one signed by another key, and a refused code", async () => {
-    const expired = await sign(claims, { expiresIn: "-1m" });
+  it("rejects an expired token and one signed by another key", async () => {
     const other = await generateKeyPair("RS256");
     const forged = await new SignJWT(claims)
       .setProtectedHeader({ alg: "RS256", kid: "rs" })
       .setExpirationTime("20m")
       .sign(other.privateKey);
-    const client = (token: string, status = 200) =>
-      new EveSsoClient(config, tokenFetch(token, status), keys);
 
-    await expect(client(expired).exchangeCode("c", "v")).rejects.toThrow();
-    await expect(client(forged).exchangeCode("c", "v")).rejects.toThrow();
-    await expect(client(await sign(claims), 400).exchangeCode("c", "v")).rejects.toThrow(
-      `EVE SSO answered 400 at ${EVE_SSO_URLS.token}`,
+    await expect(exchange(tokenFetch(await sign(claims, { expiresIn: "-1m" })))).rejects.toThrow(
+      errors.JWTExpired,
     );
+    await expect(exchange(tokenFetch(forged))).rejects.toThrow(
+      errors.JWSSignatureVerificationFailed,
+    );
+  });
+
+  it("rejects a refused code with CCP's error code, and a failed request", async () => {
+    await expect(exchange(answer({ error: "invalid_grant" }, 400))).rejects.toThrow(
+      new EveSsoError(`EVE SSO answered 400 (invalid_grant) at ${EVE_SSO_URLS.token}`),
+    );
+    await expect(exchange(answer(null, 502))).rejects.toThrow(
+      new EveSsoError(`EVE SSO answered 502 at ${EVE_SSO_URLS.token}`),
+    );
+    const down = vi.fn<typeof fetch>(() => Promise.reject(new TypeError("fetch failed")));
+    await expect(exchange(down)).rejects.toThrow(TypeError);
   });
 });
 
 describe("EveSsoClient.revoke", () => {
   it("posts the refresh token to the revoke endpoint", async () => {
-    const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 200 })));
+    const fetchFn = answer(null);
 
     await new EveSsoClient(config, fetchFn, keys).revoke("refresh-1");
 
     const [url, init] = fetchFn.mock.calls[0] ?? [];
     expect(url).toBe(EVE_SSO_URLS.revoke);
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
     expect(Object.fromEntries(init?.body as URLSearchParams)).toEqual({
       token_type_hint: "refresh_token",
       token: "refresh-1",
@@ -167,8 +192,8 @@ describe("EveSsoClient.revoke", () => {
   });
 
   it("rejects when CCP answers with an error", async () => {
-    const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 500 })));
-
-    await expect(new EveSsoClient(config, fetchFn, keys).revoke("r")).rejects.toThrow("500");
+    await expect(new EveSsoClient(config, answer(null, 500), keys).revoke("r")).rejects.toThrow(
+      EveSsoError,
+    );
   });
 });

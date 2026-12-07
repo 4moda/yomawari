@@ -232,6 +232,13 @@ module.exports = {
       to: { dependencyTypes: ["core"] }, // "core" covers names with and without "node:"
     },
     {
+      name: "application-no-node-builtins",
+      comment: "application (server and web) imports no Node built-ins; infrastructure wraps them.",
+      severity: "error",
+      from: { path: "^apps/(server/src/[^/]+|web/src)/application/", pathNot: "[.]spec[.]tsx?$" },
+      to: { dependencyTypes: ["core"] },
+    },
+    {
       name: "zod-only-in-infrastructure",
       comment: "External JSON is checked with zod in infrastructure only (docs/coding-rules.md).",
       severity: "error",

@@ -1,17 +1,7 @@
-import { createHash, randomBytes } from "node:crypto";
-import { startSession, toSessionId, type Session, type SessionId } from "../domain/session.entity";
+import { InvalidSessionError, startSession, type Session } from "../domain/session.entity";
 import type { EveSso, SsoLogin, SsoLoginStart } from "./eve-sso.port";
 import type { SessionRepository } from "./session-repository.port";
-
-/** A new session secret for the cookie: 32 random bytes (ADR 0010). */
-export function newSessionSecret(): string {
-  return randomBytes(32).toString("base64url");
-}
-
-/** The stored key of a session: the SHA-256 of its secret, so stored data is no usable cookie. */
-export function sessionIdOf(secret: string): SessionId {
-  return toSessionId(createHash("sha256").update(secret).digest("hex"));
-}
+import type { SessionSecrets } from "./session-secrets.port";
 
 /** What the login cookie holds between the start and the callback. */
 export interface PendingLogin {
@@ -39,6 +29,7 @@ export class LoginUseCase {
   constructor(
     private readonly sso: EveSso,
     private readonly sessions: SessionRepository,
+    private readonly secrets: SessionSecrets,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -54,19 +45,28 @@ export class LoginUseCase {
   async finish(input: FinishLoginInput): Promise<FinishLoginResult> {
     const { code, state, pending, oldSecret } = input;
     if (pending === null) return failed("No login in progress: the login cookie is missing");
-    if (state !== pending.state) return failed("The state does not match the login cookie");
+    if (state === undefined || state === "" || state !== pending.state) {
+      return failed("The state is missing or does not match the login cookie");
+    }
     if (code === undefined || code === "") return failed("The callback has no code");
 
     let login: SsoLogin;
     try {
       login = await this.sso.exchangeCode(code, pending.codeVerifier);
     } catch (error) {
-      return failed(`EVE SSO did not log in: ${error instanceof Error ? error.message : "?"}`);
+      return failed(`EVE SSO did not log in: ${messageOf(error)}`);
     }
 
-    if (oldSecret !== null) await this.sessions.delete(sessionIdOf(oldSecret));
-    const secret = newSessionSecret();
-    const session = startSession({ id: sessionIdOf(secret), ...login, createdAt: this.now() });
+    const secret = this.secrets.newSecret();
+    let session: Session;
+    try {
+      session = startSession({ id: this.secrets.idOf(secret), ...login, createdAt: this.now() });
+    } catch (error) {
+      // What CCP sent breaks a session rule (an empty name, say): a failed login, not a crash.
+      if (error instanceof InvalidSessionError) return failed(messageOf(error));
+      throw error;
+    }
+    if (oldSecret !== null) await this.sessions.delete(this.secrets.idOf(oldSecret));
     await this.sessions.put(session);
     return { kind: "loggedIn", secret, session };
   }
@@ -74,4 +74,8 @@ export class LoginUseCase {
 
 function failed(reason: string): FinishLoginResult {
   return { kind: "failed", reason };
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

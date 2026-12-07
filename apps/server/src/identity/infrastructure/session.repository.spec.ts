@@ -36,11 +36,11 @@ describe.each<[string, () => SessionRepository]>([
   it("gives back the session it was given, by its key", async () => {
     const store = open();
     await store.put(session("a"));
-    await store.put(session("b", { characterName: "Other Pilot", scopes: [] }));
+    await store.put(session("b", { characterName: "Other Pilot", scopes: [], refreshToken: null }));
 
     expect(await store.get(toSessionId("a"))).toEqual(session("a"));
     expect(await store.get(toSessionId("b"))).toEqual(
-      session("b", { characterName: "Other Pilot", scopes: [] }),
+      session("b", { characterName: "Other Pilot", scopes: [], refreshToken: null }),
     );
   });
 

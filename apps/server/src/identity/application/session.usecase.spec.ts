@@ -1,29 +1,39 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toCharacterId } from "../../shared-kernel/character-id.value";
-import { startSession, type Session, type SessionId } from "../domain/session.entity";
+import { startSession, toSessionId, type Session, type SessionId } from "../domain/session.entity";
 import type { EveSso } from "./eve-sso.port";
-import { sessionIdOf } from "./login.usecase";
 import type { SessionRepository } from "./session-repository.port";
+import type { SessionSecrets } from "./session-secrets.port";
 import { SessionUseCase } from "./session.usecase";
 
-const session = startSession({
-  id: sessionIdOf("secret-1"),
-  characterId: toCharacterId(90000001),
-  characterName: "Test Pilot",
-  scopes: [],
-  refreshToken: "refresh-1",
-  createdAt: new Date("2026-12-07T12:00:00Z"),
-});
+/** Keys a secret as "id-<secret>". */
+const secrets: SessionSecrets = {
+  newSecret: () => "not used",
+  idOf: (secret) => toSessionId(`id-${secret}`),
+};
+
+function session(refreshToken: string | null): Session {
+  return startSession({
+    id: secrets.idOf("secret-1"),
+    characterId: toCharacterId(90000001),
+    characterName: "Test Pilot",
+    scopes: [],
+    refreshToken,
+    createdAt: new Date("2026-12-07T12:00:00Z"),
+  });
+}
 const during = () => new Date("2026-12-08T00:00:00Z");
 const after = () => new Date("2027-01-06T12:00:00Z"); // the end of the 30 days
 
-function fakeSessions(): SessionRepository & { saved: Map<SessionId, Session> } {
-  const saved = new Map<SessionId, Session>([[session.id, session]]);
+function fakeSessions(
+  saved = session("refresh-1"),
+): SessionRepository & { saved: Map<SessionId, Session> } {
+  const sessions = new Map<SessionId, Session>([[saved.id, saved]]);
   return {
-    saved,
-    get: (id) => Promise.resolve(saved.get(id) ?? null),
-    put: (s) => Promise.resolve(void saved.set(s.id, s)),
-    delete: (id) => Promise.resolve(void saved.delete(id)),
+    saved: sessions,
+    get: (id) => Promise.resolve(sessions.get(id) ?? null),
+    put: (s) => Promise.resolve(void sessions.set(s.id, s)),
+    delete: (id) => Promise.resolve(void sessions.delete(id)),
   };
 }
 
@@ -41,9 +51,9 @@ afterEach(() => {
 
 describe("SessionUseCase.current", () => {
   it("finds the active session by the secret", async () => {
-    const use = new SessionUseCase(fakeSessions(), null, during);
+    const use = new SessionUseCase(fakeSessions(), secrets, null, during);
 
-    expect(await use.current("secret-1")).toBe(session);
+    expect(await use.current("secret-1")).toEqual(session("refresh-1"));
     expect(await use.current("other")).toBeNull();
     expect(await use.current(null)).toBeNull();
   });
@@ -51,7 +61,7 @@ describe("SessionUseCase.current", () => {
   it("deletes an expired session and gives null", async () => {
     const sessions = fakeSessions();
 
-    expect(await new SessionUseCase(sessions, null, after).current("secret-1")).toBeNull();
+    expect(await new SessionUseCase(sessions, secrets, null, after).current("secret-1")).toBeNull();
     expect(sessions.saved.size).toBe(0);
   });
 });
@@ -61,33 +71,46 @@ describe("SessionUseCase.logOut", () => {
     const sessions = fakeSessions();
     const revoke = vi.fn<EveSso["revoke"]>(() => Promise.resolve());
 
-    await new SessionUseCase(sessions, fakeSso(revoke), during).logOut("secret-1");
+    await new SessionUseCase(sessions, secrets, fakeSso(revoke), during).logOut("secret-1");
 
     expect(sessions.saved.size).toBe(0);
     expect(revoke).toHaveBeenCalledWith("refresh-1");
   });
 
+  it("does not revoke a session without a refresh token (login only)", async () => {
+    const sessions = fakeSessions(session(null));
+    const revoke = vi.fn<EveSso["revoke"]>(() => Promise.resolve());
+
+    await new SessionUseCase(sessions, secrets, fakeSso(revoke), during).logOut("secret-1");
+
+    expect(sessions.saved.size).toBe(0);
+    expect(revoke).not.toHaveBeenCalled();
+  });
+
   it("still logs out when the revocation fails, and logs it", async () => {
     const sessions = fakeSessions();
     const log = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const sso = fakeSso(() => Promise.reject(new Error("down")));
+    const sso = fakeSso(() => Promise.reject(new TypeError("fetch failed")));
 
-    await new SessionUseCase(sessions, sso, during).logOut("secret-1");
+    await new SessionUseCase(sessions, secrets, sso, during).logOut("secret-1");
 
     expect(sessions.saved.size).toBe(0);
-    expect(log).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledWith(
+      "Could not revoke the refresh token at EVE SSO:",
+      expect.any(TypeError),
+    );
   });
 
   it("does nothing without a session, and does not revoke without SSO", async () => {
     const sessions = fakeSessions();
     const revoke = vi.fn<EveSso["revoke"]>(() => Promise.resolve());
 
-    await new SessionUseCase(sessions, fakeSso(revoke), during).logOut("other");
-    await new SessionUseCase(sessions, fakeSso(revoke), during).logOut(null);
+    await new SessionUseCase(sessions, secrets, fakeSso(revoke), during).logOut("other");
+    await new SessionUseCase(sessions, secrets, fakeSso(revoke), during).logOut(null);
     expect(sessions.saved.size).toBe(1);
     expect(revoke).not.toHaveBeenCalled();
 
-    await new SessionUseCase(sessions, null, during).logOut("secret-1");
+    await new SessionUseCase(sessions, secrets, null, during).logOut("secret-1");
     expect(sessions.saved.size).toBe(0);
   });
 });

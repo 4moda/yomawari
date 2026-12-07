@@ -23,8 +23,11 @@ export interface Session {
   readonly characterId: CharacterId;
   /** The character name from EVE SSO. Game names are never translated. */
   readonly characterName: string;
-  /** EVE SSO refresh token, to get ESI access tokens later. Stays on the server. */
-  readonly refreshToken: string;
+  /**
+   * EVE SSO refresh token, to get ESI access tokens later. Stays on the server. null when CCP gave
+   * none: it gives one only when a scope was asked for.
+   */
+  readonly refreshToken: string | null;
   /** The ESI scopes the character granted. */
   readonly scopes: readonly string[];
   readonly createdAt: Date;
