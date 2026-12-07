@@ -34,7 +34,11 @@
 
 .system {
   cursor: pointer;
+}
 
+// The centre takes the focus too, as the place the arrow keys start from.
+.system,
+.centre {
   &:focus-visible {
     outline: none;
 

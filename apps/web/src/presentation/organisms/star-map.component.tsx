@@ -1,8 +1,9 @@
 import type { NeighborhoodResponse } from "@yomawari/shared/map";
 import { select } from "d3-selection";
-import { type D3ZoomEvent, zoom, zoomIdentity } from "d3-zoom";
+import { type D3ZoomEvent, zoom, zoomIdentity, zoomTransform } from "d3-zoom";
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { type ArrowDirection, stepInDirection } from "../../domain/arrow-step.service";
 import { type LabelCandidate, placeLabels } from "../../domain/label-placement.service";
 import { ZoomControls } from "../atoms/zoom-controls.component";
 import styles from "./star-map.module.scss";
@@ -23,6 +24,12 @@ const LABEL = {
 const CHAR_WIDTH = 0.6;
 /** Space kept around each box (viewBox units): half the width of the label's halo. */
 const LABEL_GAP = 2;
+const ARROWS: Partial<Record<string, ArrowDirection>> = {
+  ArrowUp: "up",
+  ArrowDown: "down",
+  ArrowLeft: "left",
+  ArrowRight: "right",
+};
 
 /**
  * The estimated boxes of a system's name and marker around its point on the screen (in viewBox
@@ -38,6 +45,10 @@ function labelBoxes(name: string, [x, y]: [number, number], centre: boolean) {
     box: { left: x - width / 2, top, width, height: fontSize + 2 * LABEL_GAP },
     marker: { left: x - side / 2, top: y - side / 2, width: side, height: side },
   };
+}
+
+function focusSystem(svg: SVGSVGElement | null, id: number) {
+  svg?.querySelector<SVGGElement>(`[data-system="${String(id)}"]`)?.focus();
 }
 
 interface StarMapProps {
@@ -57,6 +68,11 @@ interface StarMapProps {
  *
  * Names that would overlap a name nearer the centre are hidden (until hovered or focused). They
  * are chosen again when a zoom or pan ends: one React render per gesture, none during it.
+ *
+ * The map is one Tab stop (a roving tabindex), starting at the centre. The arrow keys move to the
+ * nearest system that way on the screen, skipping systems zoomed out of view; Home goes back to
+ * the centre. If the focused system was panned out of view, the next arrow brings it back first.
+ * After a re-centre from the map, the new centre takes the focus.
  */
 export function StarMap({ neighborhood, onPick }: StarMapProps) {
   const { t } = useTranslation();
@@ -114,6 +130,67 @@ export function StarMap({ neighborhood, onPick }: StarMapProps) {
   };
 
   const points = new Map(systems.flatMap((s) => (s.point === null ? [] : [[s.id, s.point]])));
+  // The one system in the Tab order: the last one focused, or the centre for a new centre or when
+  // that system left the map (fewer jumps).
+  const [roving, setRoving] = useState({ start, id: start });
+  const tabStop = roving.start === start && points.has(roving.id) ? roving.id : start;
+  // The system picked on the map; it takes the focus once it is the centre.
+  const picked = useRef<number | null>(null);
+  const pick = (id: number) => {
+    picked.current = id;
+    onPick(id);
+  };
+
+  // The panel keeps this map while the next one loads, so focus can move to the new centre.
+  useLayoutEffect(() => {
+    if (picked.current === start) focusSystem(svgRef.current, start);
+    picked.current = null;
+  }, [start]);
+
+  // Where a system is now on the screen (in viewBox units), read from the zoom without a render.
+  const onScreen = (id: number) => {
+    const point = points.get(id);
+    const svg = svgRef.current;
+    if (point === undefined || svg === null) return null;
+    const [x, y] = zoomTransform(svg).apply([point.x, point.y]);
+    return { id, x, y };
+  };
+  // The letterbox margins beside the viewBox are not counted as in view.
+  const inView = ({ x, y }: { x: number; y: number }) =>
+    x >= 0 && x <= box.width && y >= 0 && y <= box.height;
+  // Pans (at the same zoom) so the system is in view; one render when the pan ends.
+  const panTo = (id: number) => {
+    const point = points.get(id);
+    if (point !== undefined && svgRef.current !== null) {
+      behaviour.translateTo(select(svgRef.current), point.x, point.y);
+    }
+  };
+
+  const onMapKey = (event: KeyboardEvent<SVGSVGElement>) => {
+    const direction = ARROWS[event.key];
+    if (event.key === "Home") {
+      event.preventDefault(); // the keys would scroll the page
+      focusSystem(svgRef.current, start);
+      const centre = onScreen(start);
+      if (centre !== null && !inView(centre)) panTo(start);
+      return;
+    }
+    if (direction === undefined) return;
+    event.preventDefault();
+    const from = onScreen(tabStop);
+    if (from === null) return;
+    // The focused system was panned out of view: this arrow brings it back, the next one moves.
+    if (!inView(from)) {
+      panTo(tabStop);
+      return;
+    }
+    const others = [...points.keys()].flatMap((id) => {
+      const other = onScreen(id);
+      return other !== null && inView(other) ? [other] : [];
+    });
+    const next = stepInDirection(from, others, direction);
+    if (next !== null) focusSystem(svgRef.current, next);
+  };
   const labelled = placeLabels(
     systems.flatMap(({ id, name, distance, point }): LabelCandidate[] =>
       point === null
@@ -131,7 +208,7 @@ export function StarMap({ neighborhood, onPick }: StarMapProps) {
 
   return (
     <div className={styles.frame}>
-      {/* First in the DOM, so Tab reaches the buttons before the many systems. */}
+      {/* First in the DOM, so Tab reaches the buttons before the map. */}
       <ZoomControls
         onZoomIn={() => {
           zoomBy(ZOOM_STEP);
@@ -148,6 +225,7 @@ export function StarMap({ neighborhood, onPick }: StarMapProps) {
         preserveAspectRatio="xMidYMid meet"
         role="group"
         aria-label={t("map.label")}
+        onKeyDown={onMapKey}
       >
         {/* The zoom sets this group's transform; React does not. */}
         <g ref={layerRef}>
@@ -171,27 +249,32 @@ export function StarMap({ neighborhood, onPick }: StarMapProps) {
             ({ id, name, securityBand, point }) => {
               if (point === null) return null;
               const centre = id === start;
-              // The centre is already the centre: it is a picture, not a button.
+              // The centre is already the centre: it is a picture, not a button. It can still take
+              // the focus, as the place the arrow keys start from.
               const control = centre
                 ? { role: "img", className: styles.centre }
                 : {
                     role: "button",
                     className: styles.system,
-                    tabIndex: 0,
                     onClick: () => {
-                      onPick(id);
+                      pick(id);
                     },
                     onKeyDown: (event: KeyboardEvent<SVGGElement>) => {
                       if (event.key !== "Enter" && event.key !== " ") return;
                       event.preventDefault(); // Space would scroll the page
-                      if (!event.repeat) onPick(id);
+                      if (!event.repeat) pick(id);
                     },
                   };
               return (
                 <g
                   key={id}
+                  data-system={id}
                   aria-label={name}
                   transform={`translate(${String(point.x)} ${String(point.y)})`}
+                  tabIndex={id === tabStop ? 0 : -1}
+                  onFocus={() => {
+                    if (id !== tabStop) setRoving({ start, id });
+                  }}
                   {...control}
                 >
                   {/* Drawn around (0, 0), so the SCSS can undo the zoom around the system. */}

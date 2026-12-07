@@ -250,7 +250,101 @@ describe("StarMap", () => {
     fireEvent.keyDown(jita, { key: "Enter" });
 
     expect(screen.queryByRole("button", { name: "Jita" })).toBeNull();
-    expect(jita.hasAttribute("tabindex")).toBe(false);
     expect(onPick).not.toHaveBeenCalled();
+  });
+
+  describe("keyboard", () => {
+    const tabStops = (svg: SVGSVGElement) =>
+      [...svg.querySelectorAll('[tabindex="0"]')].map((g) => g.getAttribute("aria-label"));
+    const focused = () => document.activeElement?.getAttribute("aria-label");
+    const key = (name: string) => {
+      const target = document.activeElement;
+      if (target === null) throw new Error("nothing focused");
+      return fireEvent.keyDown(target, { key: name });
+    };
+
+    it("has one Tab stop, the centre, and moves it with the arrows", () => {
+      const { svg } = show();
+      expect(tabStops(svg)).toEqual(["Jita"]);
+
+      act(() => {
+        screen.getByRole("img", { name: "Jita" }).focus();
+      });
+      // From Jita (50, 400), Maurasi (500, 50) is within 45° of right and nearer than Perimeter.
+      expect(key("ArrowRight")).toBe(false); // the page does not scroll
+      expect(focused()).toBe("Maurasi");
+      expect(tabStops(svg)).toEqual(["Maurasi"]);
+      key("ArrowRight");
+      expect(focused()).toBe("Perimeter");
+      key("ArrowUp"); // nothing lies that way
+      expect(focused()).toBe("Perimeter");
+      key("Home");
+      expect(focused()).toBe("Jita");
+    });
+
+    it("moves the focus to the new centre after a re-centre", () => {
+      const onPick = vi.fn();
+      const { rerender } = render(<StarMap neighborhood={neighborhood} onPick={onPick} />, {
+        wrapper: I18nProvider,
+      });
+      act(() => {
+        screen.getByRole("button", { name: "Maurasi" }).focus();
+      });
+      key("Enter");
+      expect(onPick).toHaveBeenCalledWith(3);
+
+      rerender(<StarMap neighborhood={{ ...neighborhood, start: 3 }} onPick={onPick} />);
+
+      expect(document.activeElement).toBe(screen.getByRole("img", { name: "Maurasi" }));
+    });
+
+    it("does not take the focus for a new centre picked elsewhere", () => {
+      const { rerender } = render(<StarMap neighborhood={neighborhood} onPick={vi.fn()} />, {
+        wrapper: I18nProvider,
+      });
+
+      rerender(<StarMap neighborhood={{ ...neighborhood, start: 3 }} onPick={vi.fn()} />);
+
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    // Zooming in 1.5x around (500, 400) shows x 167-833 and y 133-667 of the map.
+    it("skips systems zoomed out of view, and brings a panned-away focus back first", () => {
+      const zoomed: NeighborhoodResponse = {
+        ...neighborhood,
+        start: 4,
+        systems: [
+          { ...system(4, "Centre", 0), point: { x: 400, y: 400 } },
+          { ...system(5, "Hidden", 1), point: { x: 700, y: 120 } },
+          { ...system(6, "Shown", 1), point: { x: 820, y: 400 } },
+        ],
+        connections: [],
+      };
+      const { container } = render(<StarMap neighborhood={zoomed} onPick={vi.fn()} />, {
+        wrapper: I18nProvider,
+      });
+      act(() => {
+        screen.getByRole("img", { name: "Centre" }).focus();
+      });
+      key("ArrowRight");
+      expect(focused()).toBe("Hidden"); // nearer, at 1x
+      key("Home");
+
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+      act(() => {
+        screen.getByRole("img", { name: "Centre" }).focus();
+      });
+      key("ArrowRight");
+      expect(focused()).toBe("Shown");
+
+      // Two more presses (3.375x) put Shown out of view; the next arrow pans it to the middle of
+      // the view and stays on it.
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+      const layer = container.querySelector("svg > g");
+      key("ArrowLeft");
+      expect(focused()).toBe("Shown");
+      expect(layer?.getAttribute("transform")).toBe("translate(-2267.5,-950) scale(3.375)");
+    });
   });
 });
