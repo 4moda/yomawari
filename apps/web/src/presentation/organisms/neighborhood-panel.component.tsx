@@ -18,13 +18,6 @@ export function NeighborhoodPanel({ result, jumps, onPick }: NeighborhoodPanelPr
   const { t } = useTranslation();
 
   if (result.status === "idle") return <p className={styles.message}>{t("map.hint")}</p>;
-  if (result.status === "loading") {
-    return (
-      <p className={styles.message} role="status">
-        {t("map.loading")}
-      </p>
-    );
-  }
   if (result.status === "error") {
     return (
       <p className={styles.message} role="alert">
@@ -32,13 +25,26 @@ export function NeighborhoodPanel({ result, jumps, onPick }: NeighborhoodPanelPr
       </p>
     );
   }
+  // While the next map loads, the last one stays, so the map keeps the keyboard focus.
+  const value = result.status === "ok" ? result.value : result.last;
+  if (value === null) {
+    return (
+      <p className={styles.message} role="status">
+        {t("map.loading")}
+      </p>
+    );
+  }
 
-  const { start, systems } = result.value;
+  const { start, systems } = value;
   const centre = systems.find((system) => system.id === start);
   if (centre === undefined) return null; // the server always lists the start first
 
   return (
-    <section className={styles.panel} aria-labelledby="neighborhood-centre">
+    <section
+      className={styles.panel}
+      aria-labelledby="neighborhood-centre"
+      aria-busy={result.status === "loading"}
+    >
       <h2 id="neighborhood-centre" className={styles.centre}>
         {centre.name}{" "}
         <SecurityBadge securityStatus={centre.securityStatus} band={centre.securityBand} />
@@ -48,7 +54,7 @@ export function NeighborhoodPanel({ result, jumps, onPick }: NeighborhoodPanelPr
       ) : (
         <>
           <p className={styles.message}>{t("map.summary", { count: systems.length, jumps })}</p>
-          <StarMap neighborhood={result.value} onPick={onPick} />
+          <StarMap neighborhood={value} onPick={onPick} />
         </>
       )}
     </section>

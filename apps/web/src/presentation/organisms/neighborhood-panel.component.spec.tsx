@@ -39,6 +39,16 @@ describe("NeighborhoodPanel", () => {
     expect(screen.getByRole("status").textContent).toBe("Loading the map…");
   });
 
+  it("keeps the last map, marked busy, while the next one loads", () => {
+    const last = neighborhood(system(1, "Jita", { x: 500, y: 500 }));
+    if (last.status !== "ok") throw new Error("not ok");
+    show({ status: "loading", last: last.value });
+
+    expect(screen.getByRole("heading", { level: 2, name: "Jita 0.9" })).toBeDefined();
+    expect(screen.getByRole("group", { name: "Star map" })).toBeDefined();
+    expect(document.querySelector("section")?.getAttribute("aria-busy")).toBe("true");
+  });
+
   it("tells a system that is not on the map from other errors", () => {
     show({ status: "error", code: "notFound" });
     expect(screen.getByRole("alert").textContent).toBe("That system is not on the map.");
