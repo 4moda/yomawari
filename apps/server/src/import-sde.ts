@@ -2,9 +2,9 @@
 import { fileURLToPath } from "node:url";
 import { SdeClient } from "./cartography/infrastructure/sde.client";
 import { convertSde } from "./cartography/infrastructure/sde-map.loader";
-import { StarMapRepository } from "./cartography/infrastructure/star-map.repository";
+import { UniverseFileRepository } from "./cartography/infrastructure/universe-file.repository";
 
-const repository = new StarMapRepository(
+const repository = new UniverseFileRepository(
   fileURLToPath(new URL("../../../data/universe.json", import.meta.url)),
 );
 const before = await repository.version();
