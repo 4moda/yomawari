@@ -19,7 +19,7 @@ export interface ApiRequest {
   readonly cookies: Readonly<Record<string, string>>;
 }
 
-export type ApiStatus = 200 | 302 | 400 | 404 | 500 | 503;
+export type ApiStatus = 200 | 302 | 400 | 403 | 404 | 500 | 503;
 
 /** A cookie to set: always HttpOnly and SameSite=Lax (ADR 0010). Max-Age 0 removes it. */
 export interface ApiCookie {
@@ -34,7 +34,11 @@ export interface ApiCookie {
 export type ApiReply = (
   | { readonly status: Exclude<ApiStatus, 302>; readonly body: unknown }
   | { readonly status: 302; readonly location: string }
-) & { readonly cookies?: readonly ApiCookie[] };
+) & {
+  readonly cookies?: readonly ApiCookie[];
+  /** Cache-Control: no-store, for answers about the user's session. */
+  readonly noStore?: boolean;
+};
 
 /** One API endpoint: which request it answers and which controller call answers it. */
 export interface ApiRoute {
@@ -58,6 +62,7 @@ export interface ApiRouteOptions {
 
 const STATUS_OF_ERROR: Readonly<Record<ApiErrorCode, Exclude<ApiStatus, 302>>> = {
   badRequest: 400,
+  forbidden: 403,
   notFound: 404,
   internal: 500,
   unavailable: 503,
@@ -119,6 +124,7 @@ export function createApiRoutes(
           status: 302,
           location: start.redirect,
           cookies: [cookie(loginName, start.loginCookie, LOGIN_COOKIE_SECONDS)],
+          noStore: true,
         });
       },
     },
@@ -132,7 +138,7 @@ export function createApiRoutes(
         if (result.session !== null) {
           set.push(cookie(sessionName, result.session.secret, result.session.maxAgeSeconds));
         }
-        return { status: 302, location: result.redirect, cookies: set };
+        return { status: 302, location: result.redirect, cookies: set, noStore: true };
       },
     },
     {
@@ -140,17 +146,19 @@ export function createApiRoutes(
       path: AUTH_ME_PATH,
       handle: async ({ cookies }) => {
         const { body, clearSession } = await auth.me(cookieValues(cookies));
-        return { status: 200, body, cookies: clearSession ? [cookie(sessionName, "", 0)] : [] };
+        const set = clearSession ? [cookie(sessionName, "", 0)] : [];
+        return { status: 200, body, cookies: set, noStore: true };
       },
     },
     {
-      // Protected by the handler's CSRF check (ADR 0010).
+      // The handler refuses it from other origins (ADR 0010).
       method: "POST",
       path: AUTH_LOGOUT_PATH,
       handle: async ({ cookies }) => ({
         status: 200,
         body: await auth.logout(cookieValues(cookies)),
         cookies: [cookie(sessionName, "", 0)],
+        noStore: true,
       }),
     },
   ];

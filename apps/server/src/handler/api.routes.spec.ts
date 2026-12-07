@@ -126,6 +126,7 @@ describe("createApiRoutes", () => {
           maxAgeSeconds: 600,
         },
       ],
+      noStore: true,
     });
   });
 
@@ -142,6 +143,7 @@ describe("createApiRoutes", () => {
         { name: "yomawari_login", value: "", path: "/api/auth", secure: false, maxAgeSeconds: 0 },
         { name: "yomawari_session", value: "s1", path: "/", secure: false, maxAgeSeconds: 2592000 },
       ],
+      noStore: true,
     });
   });
 
@@ -159,6 +161,7 @@ describe("createApiRoutes", () => {
       status: 200,
       body: { character: { id: 90000001, name: "Test Pilot" }, loginAvailable: true },
       cookies: [],
+      noStore: true,
     });
     const stale = await me.handle({ query: {}, cookies: { yomawari_session: "old" } });
     expect(stale.cookies).toEqual([
@@ -172,7 +175,7 @@ describe("createApiRoutes", () => {
       cookies: { yomawari_session: "s1" },
     });
 
-    expect(reply).toMatchObject({ status: 200, body: { character: null } });
+    expect(reply).toMatchObject({ status: 200, body: { character: null }, noStore: true });
     expect(reply.cookies?.map((c) => [c.name, c.maxAgeSeconds])).toEqual([["yomawari_session", 0]]);
   });
 

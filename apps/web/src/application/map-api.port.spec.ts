@@ -7,7 +7,7 @@ describe("MapApi", () => {
       | { readonly kind: "ok"; readonly value: number }
       | {
           readonly kind: "error";
-          readonly code: "badRequest" | "notFound" | "internal" | "unavailable";
+          readonly code: "badRequest" | "forbidden" | "notFound" | "internal" | "unavailable";
         }
     >();
     expectTypeOf<MapApi["neighborhood"]>().parameters.toEqualTypeOf<[number, number]>();

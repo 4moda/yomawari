@@ -43,8 +43,7 @@ function fakeSessions(): SessionRepository {
   };
 }
 
-function controller(configured = true) {
-  const sessions = fakeSessions();
+function controller(configured = true, sessions = fakeSessions()) {
   const secrets = fakeSecrets();
   return new AuthController(
     configured ? new LoginUseCase(sso, sessions, secrets) : null,
@@ -107,6 +106,40 @@ describe("AuthController", () => {
       expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/^EVE SSO login failed: /));
     },
   );
+
+  it("logs CCP's error code for a declined login, but only a plain word", async () => {
+    await controller().callback({ error: "access_denied", state: "st" }, pending);
+    await controller().callback({ error: "<script>\nfake log line", state: "st" }, pending);
+
+    expect(console.warn).toHaveBeenNthCalledWith(
+      1,
+      "EVE SSO login failed: The callback has no code (CCP returned access_denied)",
+    );
+    expect(console.warn).toHaveBeenNthCalledWith(
+      2,
+      "EVE SSO login failed: The callback has no code",
+    );
+  });
+
+  it("sends the browser back with login=failed when the session store fails, and logs it", async () => {
+    const broken: SessionRepository = {
+      get: () => Promise.resolve(null),
+      put: () => Promise.reject(new Error("database is locked")),
+      delete: () => Promise.resolve(),
+    };
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    expect(await controller(true, broken).callback({ code: "good", state: "st" }, pending)).toEqual(
+      {
+        redirect: `${WEB}/?login=failed`,
+        session: null,
+      },
+    );
+    expect(log).toHaveBeenCalledWith(
+      "EVE SSO login failed while saving the session:",
+      expect.any(Error),
+    );
+  });
 
   it("says who is logged in: nobody, and clears a cookie of no session", async () => {
     const auth = controller();

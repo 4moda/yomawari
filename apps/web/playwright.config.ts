@@ -27,9 +27,15 @@ export default defineConfig({
       command: "yarn workspace @yomawari/server start",
       url: "http://localhost:3000/api/health",
       reuseExistingServer: !process.env["CI"],
-      // Without apps/server/.env (so no EVE SSO: the tests never reach CCP), and with its own
-      // database (relative to the repository root), apart from the dev one.
-      env: { YOMAWARI_NO_ENV_FILE: "1", YOMAWARI_DB_PATH: "var/e2e/yomawari.sqlite" },
+      // No EVE SSO (no apps/server/.env, and empty values over any set in the OS), so the tests
+      // never reach CCP; and its own database (relative to the repository root), apart from the
+      // dev one. Without CI=1, a dev server already on :3000 is reused instead, with its settings.
+      env: {
+        YOMAWARI_NO_ENV_FILE: "1",
+        EVE_SSO_CLIENT_ID: "",
+        EVE_SSO_CLIENT_SECRET: "",
+        YOMAWARI_DB_PATH: "var/e2e/yomawari.sqlite",
+      },
     },
     {
       command: "yarn dev --strictPort",

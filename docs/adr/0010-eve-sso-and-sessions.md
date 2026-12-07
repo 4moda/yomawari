@@ -14,11 +14,11 @@
   | 名前 | 中身 |
   |---|---|
   | `EVE_SSO_CLIENT_ID`、`EVE_SSO_CLIENT_SECRET` | CCP のアプリの値。秘密はリポジトリに入れない |
-  | `EVE_SSO_CALLBACK_URL` | 既定は `http://localhost:5173/api/auth/callback`（Vite の proxy を通り、Cookie が画面と同じオリジンになる）。CCP のアプリにも同じ URL を登録する |
+  | `EVE_SSO_CALLBACK_URL` | 既定は `http://localhost:5173/api/auth/callback`（Vite の proxy を通り、Cookie が画面と同じオリジンになる）。コールバックの URL は、いつも web のオリジンの上に置く（Cookie を web のものにするため）。CCP のアプリにも同じ URL を登録する |
   | `EVE_SSO_SCOPES` | 空白で区切ったスコープ。既定は空（ログインだけ）。ESI を使うステップで足す |
 
 - ID か Secret がなくてもサーバーは起動する。そのとき、ログインの API は 503（`unavailable`、「SSO not configured」）を返し、web はログインを使えないと示す。
-- ログインが終わると、サーバーのログに、キャラクターの ID、許されたスコープ、リフレッシュトークンの有無を1行書く（トークンそのものは書かない）。失敗したら理由を1行書く。
+- ログインが終わると、サーバーのログに、キャラクターの ID、許されたスコープ、リフレッシュトークンの有無を1行書く（トークンそのものは書かない）。失敗したら理由を1行書く（利用者が断ったときは、CCP の `error` を、英小文字と `_` だけのときに添える）。セッションの保存に失敗しても、`/?login=failed` へ戻す。
 - 外への HTTP は `fetch` で、User-Agent は `yomawari`、トークンと取り消しの要求は 10 秒で打ち切る。SSO の JSON は infrastructure で zod で確かめる。断られたときは、CCP の `error`（`invalid_grant` など）だけをログに書く。
 
 ### API（handler の層だけが HTTP を知る）
@@ -52,7 +52,8 @@
 - セッションの ID は、Cookie の秘密の SHA-256（16 進）。保存されたデータが漏れても、そのまま Cookie には使えない。
 - セッションの記録（[ADR 0009](0009-key-based-storage.md) のリポジトリ）は、*CharacterId*、名前、リフレッシュトークン（ないこともある）、スコープ、作った時刻、期限を持つ。リフレッシュトークンは web に渡さない。アクセストークンは持たない（ESI を呼ぶステップ 12 から、リフレッシュトークンで取る）。
 - 期限はログインから 30 日で、延ばさない。
-- ログアウトの POST は、Hono の組み込みの `csrf()`（`Origin` を確かめる）で守る。localhost ではポートが違っても同じサイトなので、SameSite=Lax だけでは足りない。
+- GET・HEAD・OPTIONS 以外の要求（ログアウトの POST、これから足す JSON の POST）は、`Content-Type` によらず、`Origin` が web のオリジンと違うか、`Sec-Fetch-Site` が `cross-site` なら、handler が 403（`forbidden`）で断る。localhost ではポートが違っても同じサイトなので、SameSite=Lax だけでは足りない。Hono の `csrf()` は、フォームの形の `Content-Type` しか見ないので使わない。`Origin` のない要求（curl など）はブラウザーではないので通す。CORS は足さない（ほかのオリジンが答えを読めるようになるため）。
+- 認証の答え（login・callback・me・logout）には `Cache-Control: no-store` を付ける。
 - ステップ 12 への注意: CCP はリフレッシュトークンを使うたびに新しいものに替えることがある。同じセッションで2つの要求が同時に取り直すと、片方が古いトークンを使って失敗しうるので、取り直しは1つずつにする。
 
 ## 理由

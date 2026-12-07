@@ -28,6 +28,7 @@ const routes: readonly ApiRoute[] = [
         { name: "a", value: "1", path: "/api/auth", secure: false, maxAgeSeconds: 600 },
         { name: "__Host-b", value: "", path: "/", secure: true, maxAgeSeconds: 0 },
       ],
+      noStore: true,
     }),
   },
 ];
@@ -78,20 +79,41 @@ describe("createHttpHandler", () => {
     ]);
   });
 
-  it("refuses a POST from another origin or with no origin, with 403", async () => {
-    const other = await app.request("/api/thing", {
-      method: "POST",
-      headers: { Origin: "http://localhost:4000", "Sec-Fetch-Site": "same-site" },
-    });
-    const unknown = await app.request("/api/thing", { method: "POST" });
-    const sameOrigin = await app.request("/api/thing", {
-      method: "POST",
-      headers: { "Sec-Fetch-Site": "same-origin" },
-    });
+  it("refuses a POST from another origin, whatever its content type, with 403", async () => {
+    const post = (headers: Record<string, string>) =>
+      app.request("/api/thing", { method: "POST", headers });
 
-    expect(other.status).toBe(403);
-    expect(unknown.status).toBe(403);
-    expect(sameOrigin.status).toBe(200);
+    const json = await post({ Origin: "http://evil.test", "Content-Type": "application/json" });
+    const otherPort = await post({
+      Origin: "http://localhost:4000",
+      "Sec-Fetch-Site": "same-site",
+    });
+    const crossSite = await post({ "Sec-Fetch-Site": "cross-site" });
+
+    for (const refused of [json, otherPort, crossSite]) expect(refused.status).toBe(403);
+    expect(await json.json()).toEqual({
+      error: { code: "forbidden", message: "Requests from other origins are refused" },
+    });
+  });
+
+  it("lets a POST through from the web's origin, and from a client that is no browser", async () => {
+    const fromWeb = await app.request("/api/thing", {
+      method: "POST",
+      headers: { Origin: WEB, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json" },
+    });
+    const noBrowser = await app.request("/api/thing", { method: "POST" });
+
+    expect(fromWeb.status).toBe(200);
+    expect(noBrowser.status).toBe(200);
+  });
+
+  it("lets a GET through from anywhere, and marks no-store answers", async () => {
+    const response = await app.request("/api/away", { headers: { Origin: "http://evil.test" } });
+    const plain = await app.request("/api/thing");
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(plain.headers.get("cache-control")).toBeNull();
   });
 
   it("answers an unknown path with a notFound error body", async () => {

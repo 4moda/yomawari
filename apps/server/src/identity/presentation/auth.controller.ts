@@ -45,21 +45,34 @@ export class AuthController {
     return { redirect: url, loginCookie: `${state}.${codeVerifier}` };
   }
 
-  /** Query: `code` and `state` from CCP. A failed login goes back to the web with `?login=failed`. */
+  /**
+   * Query: `code` and `state` from CCP, or `error` when the user declined. Any failure, even one
+   * of the session store, goes back to the web with `?login=failed` and a line in the log.
+   */
   async callback(
     query: Readonly<Record<string, string>>,
     cookies: AuthCookieValues,
   ): Promise<CallbackResult | ApiErrorResponse> {
     if (this.login === null) return notConfigured();
-    const result = await this.login.finish({
-      code: query["code"],
-      state: query["state"],
-      pending: pendingLogin(cookies.login),
-      oldSecret: cookies.session ?? null,
-    });
+    const failed = { redirect: new URL("/?login=failed", this.webUrl).href, session: null };
+    let result;
+    try {
+      result = await this.login.finish({
+        code: query["code"],
+        state: query["state"],
+        pending: pendingLogin(cookies.login),
+        oldSecret: cookies.session ?? null,
+      });
+    } catch (error) {
+      console.error("EVE SSO login failed while saving the session:", error);
+      return failed;
+    }
     if (result.kind === "failed") {
-      console.warn(`EVE SSO login failed: ${result.reason}`);
-      return { redirect: new URL("/?login=failed", this.webUrl).href, session: null };
+      // CCP's error code (access_denied, say); only a plain word, as the query is anyone's input.
+      const error = query["error"] ?? "";
+      const ccp = /^[a-z_]{1,40}$/.test(error) ? ` (CCP returned ${error})` : "";
+      console.warn(`EVE SSO login failed: ${result.reason}${ccp}`);
+      return failed;
     }
     logLogin(result.session);
     const maxAgeSeconds = Math.floor((result.session.expiresAt.getTime() - Date.now()) / 1000);

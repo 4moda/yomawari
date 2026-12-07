@@ -1,25 +1,37 @@
 import { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
-import { csrf } from "hono/csrf";
-import { HTTPException } from "hono/http-exception";
 import { apiError } from "@yomawari/shared/api-error";
 import type { ApiRoute } from "./api.routes";
 
 export interface HttpHandlerOptions {
-  /** The web's origin: the only one a form-like POST may come from (CSRF check, ADR 0010). */
+  /** The web's origin: the only one a POST may come from (ADR 0010). */
   readonly webOrigin: string;
 }
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /**
  * The HTTP entry: one Hono route per table entry, each answering with its status and JSON, or a
  * redirect, and setting the route's cookies. Every error body has the ApiErrorResponse shape, also
- * for unknown paths and thrown errors; only the CSRF check answers with Hono's plain 403.
+ * for unknown paths, refused cross-site requests and thrown errors.
  */
 export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHandlerOptions): Hono {
   const app = new Hono();
-  // Hono's CSRF check: a POST passes when the browser says it is same-origin, or its Origin is
-  // the web's. On localhost every port is the same site, so SameSite=Lax alone is not enough.
-  app.use(csrf({ origin: options.webOrigin }));
+  // Cross-site request forgery: a request that can change something (any method but GET, HEAD,
+  // OPTIONS; any content type) is refused when the browser says it comes from another origin.
+  // On localhost every port is the same site, so SameSite=Lax alone is not enough. Browsers send
+  // Origin on such requests; a client without one (curl) is no browser, so no forgery.
+  // Never add CORS: it would let other origins read the answers.
+  app.use(async (c, next) => {
+    const origin = c.req.header("origin");
+    const crossSite =
+      (origin !== undefined && origin !== options.webOrigin) ||
+      c.req.header("sec-fetch-site") === "cross-site";
+    if (!SAFE_METHODS.has(c.req.method) && crossSite) {
+      return c.json(apiError("forbidden", "Requests from other origins are refused"), 403);
+    }
+    return next();
+  });
   for (const route of routes) {
     app.on(route.method, route.path, async (c) => {
       const reply = await route.handle({ query: c.req.query(), cookies: getCookie(c) });
@@ -32,6 +44,8 @@ export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHand
           maxAge: cookie.maxAgeSeconds,
         });
       }
+      // Answers about the user (the session) must not be kept by the browser or a proxy.
+      if (reply.noStore === true) c.header("Cache-Control", "no-store");
       return reply.status === 302
         ? c.redirect(reply.location, 302)
         : c.json(reply.body, reply.status);
@@ -39,7 +53,6 @@ export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHand
   }
   app.notFound((c) => c.json(apiError("notFound", `No API at ${c.req.method} ${c.req.path}`), 404));
   app.onError((error, c) => {
-    if (error instanceof HTTPException) return error.getResponse(); // the CSRF check's 403
     // The details stay in the server log; the client gets no internals.
     console.error(`${c.req.method} ${c.req.path} failed:`, error);
     return c.json(apiError("internal", "Internal server error"), 500);
