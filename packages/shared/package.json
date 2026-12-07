@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./api-error": "./src/api-error.ts",
+    "./auth": "./src/auth.ts",
     "./health": "./src/health.ts",
     "./map": "./src/map.ts",
     "./universe": "./src/universe.ts"

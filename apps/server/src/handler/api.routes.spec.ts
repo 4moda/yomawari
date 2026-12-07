@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { apiError } from "@yomawari/shared/api-error";
+import {
+  AUTH_CALLBACK_PATH,
+  AUTH_LOGIN_PATH,
+  AUTH_LOGOUT_PATH,
+  AUTH_ME_PATH,
+} from "@yomawari/shared/auth";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import {
   NEIGHBORHOOD_PATH,
@@ -9,7 +15,8 @@ import {
 import type { MapController } from "../cartography/presentation/map.controller";
 import type { SystemController } from "../cartography/presentation/system.controller";
 import { HealthController } from "../health/presentation/health.controller";
-import { createApiRoutes, type ApiRoute } from "./api.routes";
+import type { AuthController } from "../identity/presentation/auth.controller";
+import { createApiRoutes, type ApiControllers, type ApiRoute } from "./api.routes";
 
 /** Knows system 7 only; a system that is not a number is a bad request, "500" fails. */
 const map: Pick<MapController, "neighborhood"> = {
@@ -34,35 +41,63 @@ const system: Pick<SystemController, "search"> = {
       ? { systems: [{ id: 1, name: "Jita", securityStatus: 0.9, securityBand: "high" }] }
       : apiError("badRequest", "bad"),
 };
-const routes = createApiRoutes({ health: new HealthController(), map, system });
+/** Logs in for the code "good" and knows the session secret "s1"; echoes the cookie values. */
+const auth: ApiControllers["auth"] = {
+  startLogin: () => ({ redirect: "https://sso.test/authorize", loginCookie: "st.ver" }),
+  callback: (query, cookies) =>
+    Promise.resolve(
+      query["code"] === "good" && cookies.login === "st.ver"
+        ? { redirect: "http://web.test/", session: { secret: "s1", maxAgeSeconds: 2592000 } }
+        : { redirect: "http://web.test/?login=failed", session: null },
+    ),
+  me: (cookies) =>
+    Promise.resolve({
+      body: {
+        character: cookies.session === "s1" ? { id: 90000001, name: "Test Pilot" } : null,
+        loginAvailable: true,
+      },
+      clearSession: cookies.session !== undefined && cookies.session !== "s1",
+    }),
+  logout: () => Promise.resolve({ character: null, loginAvailable: true }),
+};
+const unconfigured: Pick<AuthController, "startLogin" | "callback"> = {
+  startLogin: () => apiError("unavailable", "SSO not configured"),
+  callback: () => Promise.resolve(apiError("unavailable", "SSO not configured")),
+};
 
-function route(path: string): ApiRoute {
-  const found = routes.find((r) => r.method === "GET" && r.path === path);
-  if (found === undefined) throw new Error(`No GET ${path}`);
+const controllers = { health: new HealthController(), map, system, auth };
+const routes = createApiRoutes(controllers, { secureCookies: false });
+
+function find(method: "GET" | "POST", path: string, table = routes): ApiRoute {
+  const found = table.find((r) => r.method === method && r.path === path);
+  if (found === undefined) throw new Error(`No ${method} ${path}`);
   return found;
 }
 
+const route = (path: string) => find("GET", path);
+const noCookies = { query: {}, cookies: {} };
+
 describe("createApiRoutes", () => {
   it("routes GET /api/health to the health controller", async () => {
-    expect(await route(HEALTH_PATH).handle({ query: {} })).toEqual({
+    expect(await route(HEALTH_PATH).handle(noCookies)).toEqual({
       status: 200,
       body: { status: "ok" },
     });
   });
 
   it("routes GET /api/map/neighborhood to the map controller with the query", async () => {
-    const reply = await route(NEIGHBORHOOD_PATH).handle({ query: { system: "7" } });
+    const reply = await route(NEIGHBORHOOD_PATH).handle({ query: { system: "7" }, cookies: {} });
 
-    expect(reply.status).toBe(200);
-    expect(reply.body).toMatchObject({ start: 7 });
+    expect(reply).toMatchObject({ status: 200, body: { start: 7 } });
   });
 
   it("gives 400 for badRequest, 404 for notFound and 500 for internal", async () => {
     const neighborhood = route(NEIGHBORHOOD_PATH);
+    const ask = (id: string) => neighborhood.handle({ query: { system: id }, cookies: {} });
 
-    expect((await neighborhood.handle({ query: { system: "x" } })).status).toBe(400);
-    expect((await neighborhood.handle({ query: { system: "500" } })).status).toBe(500);
-    expect(await neighborhood.handle({ query: { system: "8" } })).toEqual({
+    expect((await ask("x")).status).toBe(400);
+    expect((await ask("500")).status).toBe(500);
+    expect(await ask("8")).toEqual({
       status: 404,
       body: { error: { code: "notFound", message: "unknown" } },
     });
@@ -71,11 +106,110 @@ describe("createApiRoutes", () => {
   it("routes GET /api/systems/search to the system controller with the query", async () => {
     const search = route(SYSTEM_SEARCH_PATH);
 
-    expect(await search.handle({ query: { q: "ji" } })).toEqual({
+    expect(await search.handle({ query: { q: "ji" }, cookies: {} })).toEqual({
       status: 200,
       body: { systems: [{ id: 1, name: "Jita", securityStatus: 0.9, securityBand: "high" }] },
     });
-    expect((await search.handle({ query: {} })).status).toBe(400);
+    expect((await search.handle(noCookies)).status).toBe(400);
+  });
+
+  it("starts a login: a redirect to CCP and the login cookie for 10 minutes on /api/auth", async () => {
+    expect(await route(AUTH_LOGIN_PATH).handle(noCookies)).toEqual({
+      status: 302,
+      location: "https://sso.test/authorize",
+      cookies: [
+        {
+          name: "yomawari_login",
+          value: "st.ver",
+          path: "/api/auth",
+          secure: false,
+          maxAgeSeconds: 600,
+        },
+      ],
+    });
+  });
+
+  it("finishes a login: clears the login cookie and sets the session cookie", async () => {
+    const reply = await route(AUTH_CALLBACK_PATH).handle({
+      query: { code: "good" },
+      cookies: { yomawari_login: "st.ver" },
+    });
+
+    expect(reply).toEqual({
+      status: 302,
+      location: "http://web.test/",
+      cookies: [
+        { name: "yomawari_login", value: "", path: "/api/auth", secure: false, maxAgeSeconds: 0 },
+        { name: "yomawari_session", value: "s1", path: "/", secure: false, maxAgeSeconds: 2592000 },
+      ],
+    });
+  });
+
+  it("after a failed login, clears only the login cookie", async () => {
+    const reply = await route(AUTH_CALLBACK_PATH).handle({ query: { code: "bad" }, cookies: {} });
+
+    expect(reply).toMatchObject({ status: 302, location: "http://web.test/?login=failed" });
+    expect(reply.cookies?.map((c) => c.name)).toEqual(["yomawari_login"]);
+  });
+
+  it("answers me from the session cookie, and clears a cookie of no session", async () => {
+    const me = route(AUTH_ME_PATH);
+
+    expect(await me.handle({ query: {}, cookies: { yomawari_session: "s1" } })).toEqual({
+      status: 200,
+      body: { character: { id: 90000001, name: "Test Pilot" }, loginAvailable: true },
+      cookies: [],
+    });
+    const stale = await me.handle({ query: {}, cookies: { yomawari_session: "old" } });
+    expect(stale.cookies).toEqual([
+      { name: "yomawari_session", value: "", path: "/", secure: false, maxAgeSeconds: 0 },
+    ]);
+  });
+
+  it("logs out with POST and clears the session cookie", async () => {
+    const reply = await find("POST", AUTH_LOGOUT_PATH).handle({
+      query: {},
+      cookies: { yomawari_session: "s1" },
+    });
+
+    expect(reply).toMatchObject({ status: 200, body: { character: null } });
+    expect(reply.cookies?.map((c) => [c.name, c.maxAgeSeconds])).toEqual([["yomawari_session", 0]]);
+  });
+
+  it("uses Secure __Host- cookies on Path=/ when the web is on https", async () => {
+    const secure = createApiRoutes(controllers, { secureCookies: true });
+    const login = await find("GET", AUTH_LOGIN_PATH, secure).handle(noCookies);
+    const callback = await find("GET", AUTH_CALLBACK_PATH, secure).handle({
+      query: { code: "good" },
+      cookies: { "__Host-yomawari_login": "st.ver" },
+    });
+
+    expect(login.cookies).toEqual([
+      {
+        name: "__Host-yomawari_login",
+        value: "st.ver",
+        path: "/",
+        secure: true,
+        maxAgeSeconds: 600,
+      },
+    ]);
+    expect(callback.cookies?.map((c) => [c.name, c.path, c.secure])).toEqual([
+      ["__Host-yomawari_login", "/", true],
+      ["__Host-yomawari_session", "/", true],
+    ]);
+  });
+
+  it("gives 503 when SSO is not configured", async () => {
+    const table = createApiRoutes(
+      { ...controllers, auth: { ...auth, ...unconfigured } },
+      { secureCookies: false },
+    );
+
+    expect(await find("GET", AUTH_LOGIN_PATH, table).handle(noCookies)).toEqual({
+      status: 503,
+      body: { error: { code: "unavailable", message: "SSO not configured" } },
+    });
+    expect((await find("GET", AUTH_CALLBACK_PATH, table).handle(noCookies)).status).toBe(503);
   });
 
   it("has no duplicate method and path pairs", () => {

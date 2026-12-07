@@ -1,23 +1,40 @@
 import { isApiErrorResponse, type ApiErrorCode } from "@yomawari/shared/api-error";
+import {
+  AUTH_CALLBACK_PATH,
+  AUTH_LOGIN_PATH,
+  AUTH_LOGOUT_PATH,
+  AUTH_ME_PATH,
+} from "@yomawari/shared/auth";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import type { MapController } from "../cartography/presentation/map.controller";
 import type { SystemController } from "../cartography/presentation/system.controller";
 import type { HealthController } from "../health/presentation/health.controller";
+import type { AuthController, AuthCookieValues } from "../identity/presentation/auth.controller";
 
-/** What a route reads from a request. Only the query for now; a body comes with the first POST. */
+/** What a route reads from a request. A body comes with the first POST that needs one. */
 export interface ApiRequest {
   /** One value per name; a repeated name keeps its first value. */
   readonly query: Readonly<Record<string, string>>;
+  readonly cookies: Readonly<Record<string, string>>;
 }
 
-export type ApiStatus = 200 | 400 | 404 | 500;
+export type ApiStatus = 200 | 302 | 400 | 404 | 500 | 503;
 
-/** What the handler sends back: the status and the body, as JSON. */
-export interface ApiReply {
-  readonly status: ApiStatus;
-  readonly body: unknown;
+/** A cookie to set: always HttpOnly and SameSite=Lax (ADR 0010). Max-Age 0 removes it. */
+export interface ApiCookie {
+  readonly name: string;
+  readonly value: string;
+  readonly path: string;
+  readonly secure: boolean;
+  readonly maxAgeSeconds: number;
 }
+
+/** What the handler sends back: the status and JSON body, or a redirect; and cookies to set. */
+export type ApiReply = (
+  | { readonly status: Exclude<ApiStatus, 302>; readonly body: unknown }
+  | { readonly status: 302; readonly location: string }
+) & { readonly cookies?: readonly ApiCookie[] };
 
 /** One API endpoint: which request it answers and which controller call answers it. */
 export interface ApiRoute {
@@ -31,13 +48,23 @@ export interface ApiControllers {
   readonly health: HealthController;
   readonly map: Pick<MapController, "neighborhood">;
   readonly system: Pick<SystemController, "search">;
+  readonly auth: Pick<AuthController, "startLogin" | "callback" | "me" | "logout">;
 }
 
-const STATUS_OF_ERROR: Readonly<Record<ApiErrorCode, ApiStatus>> = {
+export interface ApiRouteOptions {
+  /** Secure cookies with the __Host- prefix: true when the web is served over https. */
+  readonly secureCookies: boolean;
+}
+
+const STATUS_OF_ERROR: Readonly<Record<ApiErrorCode, Exclude<ApiStatus, 302>>> = {
   badRequest: 400,
   notFound: 404,
   internal: 500,
+  unavailable: 503,
 };
+
+/** How long the login cookie lives: the user has this long at CCP. */
+const LOGIN_COOKIE_SECONDS = 10 * 60;
 
 /**
  * 200 for a result; the error's status for an ApiErrorResponse. Takes a controller's result or
@@ -49,7 +76,27 @@ async function reply(result: unknown): Promise<ApiReply> {
 }
 
 /** The routing table. No Hono here, so any handler (HTTP, serverless) can reuse it. */
-export function createApiRoutes(controllers: ApiControllers): readonly ApiRoute[] {
+export function createApiRoutes(
+  controllers: ApiControllers,
+  { secureCookies }: ApiRouteOptions,
+): readonly ApiRoute[] {
+  const { auth } = controllers;
+  // ADR 0010: with Secure, the names get the __Host- prefix, which requires Path=/.
+  const prefix = secureCookies ? "__Host-" : "";
+  const loginName = `${prefix}yomawari_login`;
+  const sessionName = `${prefix}yomawari_session`;
+  const cookie = (name: string, value: string, maxAgeSeconds: number): ApiCookie => ({
+    name,
+    value,
+    path: name === loginName && !secureCookies ? "/api/auth" : "/",
+    secure: secureCookies,
+    maxAgeSeconds,
+  });
+  const cookieValues = (cookies: ApiRequest["cookies"]): AuthCookieValues => ({
+    login: cookies[loginName],
+    session: cookies[sessionName],
+  });
+
   return [
     { method: "GET", path: HEALTH_PATH, handle: () => reply(controllers.health.check()) },
     {
@@ -61,6 +108,50 @@ export function createApiRoutes(controllers: ApiControllers): readonly ApiRoute[
       method: "GET",
       path: SYSTEM_SEARCH_PATH,
       handle: ({ query }) => reply(controllers.system.search(query)),
+    },
+    {
+      method: "GET",
+      path: AUTH_LOGIN_PATH,
+      handle: () => {
+        const start = auth.startLogin();
+        if (isApiErrorResponse(start)) return reply(start);
+        return Promise.resolve({
+          status: 302,
+          location: start.redirect,
+          cookies: [cookie(loginName, start.loginCookie, LOGIN_COOKIE_SECONDS)],
+        });
+      },
+    },
+    {
+      method: "GET",
+      path: AUTH_CALLBACK_PATH,
+      handle: async ({ query, cookies }) => {
+        const result = await auth.callback(query, cookieValues(cookies));
+        if (isApiErrorResponse(result)) return reply(result);
+        const set = [cookie(loginName, "", 0)];
+        if (result.session !== null) {
+          set.push(cookie(sessionName, result.session.secret, result.session.maxAgeSeconds));
+        }
+        return { status: 302, location: result.redirect, cookies: set };
+      },
+    },
+    {
+      method: "GET",
+      path: AUTH_ME_PATH,
+      handle: async ({ cookies }) => {
+        const { body, clearSession } = await auth.me(cookieValues(cookies));
+        return { status: 200, body, cookies: clearSession ? [cookie(sessionName, "", 0)] : [] };
+      },
+    },
+    {
+      // Protected by the handler's CSRF check (ADR 0010).
+      method: "POST",
+      path: AUTH_LOGOUT_PATH,
+      handle: async ({ cookies }) => ({
+        status: 200,
+        body: await auth.logout(cookieValues(cookies)),
+        cookies: [cookie(sessionName, "", 0)],
+      }),
     },
   ];
 }

@@ -1,0 +1,108 @@
+import { apiError, type ApiErrorResponse } from "@yomawari/shared/api-error";
+import type { AuthMeResponse } from "@yomawari/shared/auth";
+import type { LoginUseCase, PendingLogin } from "../application/login.usecase";
+import type { SessionUseCase } from "../application/session.usecase";
+import type { Session } from "../domain/session.entity";
+
+/** The values of the two auth cookies a request carried (ADR 0010); the routes read them. */
+export interface AuthCookieValues {
+  /** The login cookie: `<state>.<codeVerifier>` (both base64url, so neither has a dot). */
+  readonly login: string | undefined;
+  /** The session cookie: the session's secret. */
+  readonly session: string | undefined;
+}
+
+/** Send the browser to CCP, and keep `loginCookie` until the callback. */
+export interface LoginStart {
+  readonly redirect: string;
+  readonly loginCookie: string;
+}
+
+/** Back to the web, with the new session's secret and lifetime on success. */
+export interface CallbackResult {
+  readonly redirect: string;
+  readonly session: { readonly secret: string; readonly maxAgeSeconds: number } | null;
+}
+
+/**
+ * The EVE SSO login and the session (ADR 0010). Knows nothing about HTTP: the routes turn its
+ * results into redirects and cookies.
+ */
+export class AuthController {
+  /**
+   * `login` is null when EVE SSO is not configured. `webUrl` is the web's root, where the
+   * callback sends the browser back.
+   */
+  constructor(
+    private readonly login: LoginUseCase | null,
+    private readonly sessions: SessionUseCase,
+    private readonly webUrl: string,
+  ) {}
+
+  startLogin(): LoginStart | ApiErrorResponse {
+    if (this.login === null) return notConfigured();
+    const { url, state, codeVerifier } = this.login.start();
+    return { redirect: url, loginCookie: `${state}.${codeVerifier}` };
+  }
+
+  /** Query: `code` and `state` from CCP. A failed login goes back to the web with `?login=failed`. */
+  async callback(
+    query: Readonly<Record<string, string>>,
+    cookies: AuthCookieValues,
+  ): Promise<CallbackResult | ApiErrorResponse> {
+    if (this.login === null) return notConfigured();
+    const result = await this.login.finish({
+      code: query["code"],
+      state: query["state"],
+      pending: pendingLogin(cookies.login),
+      oldSecret: cookies.session ?? null,
+    });
+    if (result.kind === "failed") {
+      console.warn(`EVE SSO login failed: ${result.reason}`);
+      return { redirect: new URL("/?login=failed", this.webUrl).href, session: null };
+    }
+    logLogin(result.session);
+    const maxAgeSeconds = Math.floor((result.session.expiresAt.getTime() - Date.now()) / 1000);
+    return {
+      redirect: new URL("/", this.webUrl).href,
+      session: { secret: result.secret, maxAgeSeconds },
+    };
+  }
+
+  /** Who is logged in. `clearSession` when the cookie names no active session. */
+  async me(cookies: AuthCookieValues): Promise<{ body: AuthMeResponse; clearSession: boolean }> {
+    const session = await this.sessions.current(cookies.session ?? null);
+    return {
+      body: {
+        character: session && { id: session.characterId, name: session.characterName },
+        loginAvailable: this.login !== null,
+      },
+      clearSession: session === null && cookies.session !== undefined,
+    };
+  }
+
+  /** Ends the session (if any); the routes clear the cookie. */
+  async logout(cookies: AuthCookieValues): Promise<AuthMeResponse> {
+    await this.sessions.logOut(cookies.session ?? null);
+    return { character: null, loginAvailable: this.login !== null };
+  }
+}
+
+function notConfigured(): ApiErrorResponse {
+  return apiError("unavailable", "SSO not configured");
+}
+
+function pendingLogin(cookie: string | undefined): PendingLogin | null {
+  const [state, codeVerifier, extra] = cookie?.split(".") ?? [];
+  if (state === undefined || codeVerifier === undefined || extra !== undefined) return null;
+  return { state, codeVerifier };
+}
+
+/** What CCP granted, for the server log: no tokens, no secrets. */
+function logLogin(session: Session): void {
+  const scopes = session.scopes.length === 0 ? "none" : session.scopes.join(" ");
+  const refresh = session.refreshToken === null ? "no" : "yes";
+  console.log(
+    `EVE SSO login: character ${String(session.characterId)}, scopes: ${scopes}, refresh token: ${refresh}`,
+  );
+}

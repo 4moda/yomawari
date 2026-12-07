@@ -9,7 +9,7 @@
 - CCP に登録した Web アプリとして、OAuth 2.0 の認可コード方式でログインする。Client Secret（Basic の認証）に加えて PKCE（S256）も使う。
   - CCP の[文書](https://developers.eveonline.com/docs/services/sso/#authorization-code)は、Web アプリには Basic を、ネイティブのアプリには Basic の代わりに PKCE を示し、両方を一緒に使うことは書いていない。11a-2b の最初の本物のログインで通るかを確かめ、通らなければ Basic を残して PKCE を外す。
 - CCP は、スコープを求めたときにだけリフレッシュトークンを返す（CCP の文書「Refreshing access tokens」）。既定のスコープは空なので、ふつうはリフレッシュトークンがない。セッションのリフレッシュトークンは、ないこともある（ないときはログアウトで取り消さない）。これも 11a-2b の最初の本物のログインで確かめる。
-- 設定は環境変数から読む。手元では、git に入らない `apps/server/.env` を Node の組み込みの機能（`--env-file-if-exists` など）で読み、値のない `.env.example` をコミットする。名前は、この PC のほかの道具と重ならないよう `EVE_SSO_` で始める。
+- 設定は環境変数から読む。手元では、git に入らない `apps/server/.env` を `main.ts` が Node の組み込みの `process.loadEnvFile` で読み（ファイルがあるときだけ。先に設定された変数が勝つ。`YOMAWARI_NO_ENV_FILE=1` で読まない。E2E はこれで SSO なしで動く）、値のない `apps/server/.env.example` をコミットする。`tsx` で起動しても読めることを確かめた。名前は、この PC のほかの道具と重ならないよう `EVE_SSO_` で始める。
 
   | 名前 | 中身 |
   |---|---|
@@ -18,6 +18,7 @@
   | `EVE_SSO_SCOPES` | 空白で区切ったスコープ。既定は空（ログインだけ）。ESI を使うステップで足す |
 
 - ID か Secret がなくてもサーバーは起動する。そのとき、ログインの API は 503（`unavailable`、「SSO not configured」）を返し、web はログインを使えないと示す。
+- ログインが終わると、サーバーのログに、キャラクターの ID、許されたスコープ、リフレッシュトークンの有無を1行書く（トークンそのものは書かない）。失敗したら理由を1行書く。
 - 外への HTTP は `fetch` で、User-Agent は `yomawari`、トークンと取り消しの要求は 10 秒で打ち切る。SSO の JSON は infrastructure で zod で確かめる。断られたときは、CCP の `error`（`invalid_grant` など）だけをログに書く。
 
 ### API（handler の層だけが HTTP を知る）

@@ -77,8 +77,8 @@ apps/server/src/
 コンテキストの分け方は [docs/domain/context-map.md](domain/context-map.md) にあります。コンテキストは `src/` のすぐ下の1段だけです（`src/<コンテキスト>/<レイヤー>/...`）。
 
 - 呼び出しの流れは handler → routes → controller → application → domain です。サーバーレスやキューの入口が要るときは、同じ `api.routes.ts` を使う2つ目の handler を足します。
-- route の `handle` は、実行環境を知らない入力 `ApiRequest`（今はクエリだけ。同じ名前が2つあれば最初の値）を受け、`ApiReply`（状態コードと本文）を返す。本文の形は `packages/shared` の型で決める。
-- controller は HTTP を知らず、結果か `ApiErrorResponse`（`{ "error": { "code", "message" } }`、`packages/shared/src/api-error.ts`）を返す。routes が `code` を状態コードに変える: `badRequest` は 400（クエリの値が正しくない）、`notFound` は 404（星系が地図にないなど）、`internal` は 500。`message` は開発者向けの英語で、画面には出さない。
+- route の `handle` は、実行環境を知らない入力 `ApiRequest`（クエリと Cookie。クエリは同じ名前が2つあれば最初の値）を受け、`ApiReply`（状態コードと本文、またはリダイレクト先。それと付ける Cookie）を返す。Cookie の名前と属性は routes が決め、`http.handler.ts` が HttpOnly・SameSite=Lax で付ける。POST は Hono の `csrf()` で、web のオリジンからだけ受ける（違えば 403）。本文の形は `packages/shared` の型で決める。
+- controller は HTTP を知らず、結果か `ApiErrorResponse`（`{ "error": { "code", "message" } }`、`packages/shared/src/api-error.ts`）を返す。routes が `code` を状態コードに変える: `badRequest` は 400（クエリの値が正しくない）、`notFound` は 404（星系が地図にないなど）、`internal` は 500、`unavailable` は 503（EVE SSO の設定がないなど）。`message` は開発者向けの英語で、画面には出さない。
 - route の `handle` は非同期（`Promise<ApiReply>`）。controller は同期でも非同期でもよい。
 - 表にないパスやメソッドは、`http.handler.ts` が `notFound`（404）の本文で返す。投げられた例外は、サーバーのログに書き、利用者には中身を出さずに `internal`（500）の本文で返す。エラーの本文は、どれも `ApiErrorResponse` の形になる。
 - server の起動時に、宇宙のファイル（既定は `data/universe.json`、環境変数 `UNIVERSE_PATH` で替えられる）を読み、`JumpGraph` をメモリに持つ。

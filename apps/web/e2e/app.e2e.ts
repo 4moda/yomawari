@@ -19,6 +19,17 @@ test("the app page loads and the server answers through the /api proxy", async (
   await expect(page).toHaveScreenshot("app-page.png", { fullPage: true });
 });
 
+test("the auth API answers through the proxy, with login off when SSO is not configured", async ({
+  page,
+}) => {
+  // The E2E server runs without EVE SSO settings, so nothing here reaches CCP.
+  const me = await page.request.get("/api/auth/me");
+  expect(await me.json()).toEqual({ character: null, loginAvailable: false });
+
+  const login = await page.request.get("/api/auth/login", { maxRedirects: 0 });
+  expect(login.status()).toBe(503);
+});
+
 test("searching for Jita and picking it loads its neighbourhood", async ({ page }) => {
   await page.goto("/");
 

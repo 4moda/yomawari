@@ -1,8 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  AUTH_CALLBACK_PATH,
+  AUTH_LOGIN_PATH,
+  AUTH_LOGOUT_PATH,
+  AUTH_ME_PATH,
+} from "@yomawari/shared/auth";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import { loadStarMap } from "./cartography/infrastructure/star-map.loader";
-import { createApp } from "./composition-root";
+import { createApp, type AppAuth } from "./composition-root";
+import type { EveSso } from "./identity/application/eve-sso.port";
+import { MemorySessionRepository } from "./identity/infrastructure/session.repository";
+import { toCharacterId } from "./shared-kernel/character-id.value";
 
 function system(id: number, name: string, securityStatus: number, x: number) {
   return {
@@ -36,8 +45,38 @@ const starMap = loadStarMap({
   ],
 });
 
+const WEB = "http://localhost:5173";
+
+/** Stands in for CCP: logs in for the code "good" with the verifier "ver". */
+const sso: EveSso = {
+  startLogin: () => ({ url: "https://sso.test/authorize", state: "st", codeVerifier: "ver" }),
+  exchangeCode: (code, verifier) =>
+    code === "good" && verifier === "ver"
+      ? Promise.resolve({
+          characterId: toCharacterId(90000001),
+          characterName: "Test Pilot",
+          scopes: [],
+          refreshToken: null,
+        })
+      : Promise.reject(new Error("invalid_grant")),
+  revoke: () => Promise.resolve(),
+};
+
+function auth(configured: boolean): AppAuth {
+  return {
+    sessions: new MemorySessionRepository(),
+    sso: configured ? sso : null,
+    webUrl: `${WEB}/`,
+    secureCookies: false,
+  };
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("createApp", () => {
-  const app = createApp(starMap);
+  const app = createApp(starMap, auth(false));
 
   it("serves the health check", async () => {
     const response = await app.request(HEALTH_PATH);
@@ -103,5 +142,79 @@ describe("createApp", () => {
     const response = await app.request("/api/unknown");
 
     expect(response.status).toBe(404);
+  });
+});
+
+describe("createApp login", () => {
+  /** The `name=value` of each Set-Cookie header, by name. */
+  function cookies(response: Response): Record<string, string> {
+    return Object.fromEntries(
+      response.headers.getSetCookie().map((line) => {
+        const [pair = ""] = line.split(";");
+        const at = pair.indexOf("=");
+        return [pair.slice(0, at), pair.slice(at + 1)];
+      }),
+    );
+  }
+
+  it("logs in through CCP, knows the character, and logs out", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const app = createApp(starMap, auth(true));
+
+    const login = await app.request(AUTH_LOGIN_PATH);
+    expect(login.status).toBe(302);
+    expect(login.headers.get("location")).toBe("https://sso.test/authorize");
+    expect(cookies(login)).toEqual({ yomawari_login: "st.ver" });
+
+    const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
+      headers: { Cookie: "yomawari_login=st.ver" },
+    });
+    expect(callback.status).toBe(302);
+    expect(callback.headers.get("location")).toBe(`${WEB}/`);
+    const secret = cookies(callback)["yomawari_session"] ?? "";
+    expect(secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
+
+    const me = await app.request(AUTH_ME_PATH, {
+      headers: { Cookie: `yomawari_session=${secret}` },
+    });
+    expect(await me.json()).toEqual({
+      character: { id: 90000001, name: "Test Pilot" },
+      loginAvailable: true,
+    });
+
+    const logout = await app.request(AUTH_LOGOUT_PATH, {
+      method: "POST",
+      headers: { Cookie: `yomawari_session=${secret}`, Origin: WEB },
+    });
+    expect(logout.status).toBe(200);
+    expect(cookies(logout)).toEqual({ yomawari_session: "" });
+    const after = await app.request(AUTH_ME_PATH, {
+      headers: { Cookie: `yomawari_session=${secret}` },
+    });
+    expect(await after.json()).toEqual({ character: null, loginAvailable: true });
+  });
+
+  it("refuses a logout POST from another origin", async () => {
+    const app = createApp(starMap, auth(true));
+
+    const response = await app.request(AUTH_LOGOUT_PATH, {
+      method: "POST",
+      headers: { Origin: "http://localhost:4000" },
+    });
+
+    expect(response.status).toBe(403);
+  });
+
+  it("answers 503 for the login without SSO settings, and me says login is unavailable", async () => {
+    const app = createApp(starMap, auth(false));
+
+    const login = await app.request(AUTH_LOGIN_PATH);
+    const me = await app.request(AUTH_ME_PATH);
+
+    expect(login.status).toBe(503);
+    expect(await login.json()).toEqual({
+      error: { code: "unavailable", message: "SSO not configured" },
+    });
+    expect(await me.json()).toEqual({ character: null, loginAvailable: false });
   });
 });
