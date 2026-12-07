@@ -3,6 +3,7 @@ import { select } from "d3-selection";
 import { type D3ZoomEvent, zoom, zoomIdentity } from "d3-zoom";
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { type LabelBox, placeLabels } from "../../domain/label-placement.service";
 import { ZoomControls } from "../atoms/zoom-controls.component";
 import styles from "./star-map.module.scss";
 
@@ -10,6 +11,17 @@ import styles from "./star-map.module.scss";
 const MAX_ZOOM = 8;
 /** One press of a zoom button. */
 const ZOOM_STEP = 1.5;
+/** Labels in viewBox units: the font size (as in the SCSS) and the baseline below the point. */
+const LABEL = { system: { fontSize: 15, y: 24 }, centre: { fontSize: 18, y: 38 } };
+/** A rough character width in em. jsdom cannot measure text, and an estimate is enough. */
+const CHAR_WIDTH = 0.6;
+
+/** The estimated box of a label centred under a point on the screen (in viewBox units). */
+function labelBox(name: string, [x, y]: [number, number], centre: boolean): LabelBox {
+  const { fontSize, y: baseline } = centre ? LABEL.centre : LABEL.system;
+  const width = name.length * fontSize * CHAR_WIDTH;
+  return { left: x - width / 2, top: y + baseline - fontSize, width, height: fontSize };
+}
 
 interface StarMapProps {
   neighborhood: NeighborhoodResponse;
@@ -25,12 +37,19 @@ interface StarMapProps {
  * per neighbourhood; the zoom writes the transform of the content `<g>` and `--map-zoom` straight
  * to the DOM, with no React render. The SCSS undoes the scale on lines, circles and labels, so they
  * keep their size on screen and zooming in spreads crowded systems apart.
+ *
+ * Names that would overlap a name nearer the centre are hidden (until hovered or focused). They
+ * are chosen again when a zoom or pan ends: one React render per gesture, none during it.
  */
 export function StarMap({ neighborhood, onPick }: StarMapProps) {
   const { t } = useTranslation();
   const { start, box, systems, connections } = neighborhood;
   const svgRef = useRef<SVGSVGElement>(null);
   const layerRef = useRef<SVGGElement>(null);
+  // The zoom where the last gesture ended, for this centre; a new centre starts unzoomed. The
+  // labels are placed in a render, so React state is plainer than toggling classes in the DOM.
+  const [settled, setSettled] = useState({ start, transform: zoomIdentity });
+  const view = settled.start === start ? settled.transform : zoomIdentity;
   // A pointer that moves more than 4 px is a drag, and d3-zoom swallows the click that follows.
   const [behaviour] = useState(() =>
     zoom<SVGSVGElement, unknown>().scaleExtent([1, MAX_ZOOM]).clickDistance(4),
@@ -58,8 +77,13 @@ export function StarMap({ neighborhood, onPick }: StarMapProps) {
     // No double-click zoom: a double click on a system re-centres the map instead.
     const selection = select(svg).call(behaviour).on("dblclick.zoom", null);
     behaviour.transform(selection, zoomIdentity);
+    // Listened to after the reset above: a new centre needs no state update (see `view`).
+    behaviour.on("end", ({ transform }: D3ZoomEvent<SVGSVGElement, unknown>) => {
+      setSettled({ start, transform });
+    });
     return () => {
       selection.on(".zoom", null);
+      behaviour.on("end", null);
     };
   }, [behaviour, box.width, box.height, start]);
 
@@ -71,6 +95,20 @@ export function StarMap({ neighborhood, onPick }: StarMapProps) {
   };
 
   const points = new Map(systems.flatMap((s) => (s.point === null ? [] : [[s.id, s.point]])));
+  const labelled = placeLabels(
+    systems.flatMap(({ id, name, distance, point }) =>
+      point === null
+        ? []
+        : [
+            {
+              id,
+              name,
+              distance,
+              box: labelBox(name, view.apply([point.x, point.y]), id === start),
+            },
+          ],
+    ),
+  );
 
   return (
     <div className={styles.frame}>
@@ -142,7 +180,12 @@ export function StarMap({ neighborhood, onPick }: StarMapProps) {
                     {/* A ring with a gap around the centre's circle. */}
                     {centre && <circle className={styles.ring} r={19} />}
                     <circle className={styles[securityBand]} r={centre ? 11 : 8} />
-                    <text className={styles.label} y={centre ? 38 : 24}>
+                    <text
+                      className={
+                        labelled.has(id) ? styles.label : [styles.label, styles.hidden].join(" ")
+                      }
+                      y={centre ? LABEL.centre.y : LABEL.system.y}
+                    >
                       {name}
                     </text>
                   </g>

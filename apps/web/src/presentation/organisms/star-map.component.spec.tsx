@@ -51,6 +51,18 @@ const neighborhood: NeighborhoodResponse = {
   sdeBuildNumber: 1,
 };
 
+/** A system without a point yet, for the tests that place their own. */
+function system(id: number, name: string, distance: number) {
+  return {
+    id,
+    name,
+    securityStatus: 0.5,
+    securityBand: "high" as const,
+    distance,
+    point: null,
+  };
+}
+
 function show(onPick = vi.fn()) {
   const { container } = render(<StarMap neighborhood={neighborhood} onPick={onPick} />, {
     wrapper: I18nProvider,
@@ -148,19 +160,64 @@ describe("StarMap", () => {
     expect(zoomed()).toEqual(["translate(0,0) scale(1)", "1"]);
   });
 
-  it("zooms without rendering the map again in React", () => {
-    const onRender = vi.fn();
-    render(
-      <Profiler id="map" onRender={onRender}>
-        <StarMap neighborhood={neighborhood} onPick={vi.fn()} />
-      </Profiler>,
-      { wrapper: I18nProvider },
-    );
-    const commits = onRender.mock.calls.length;
+  it("does not render in React during a zoom, and renders once when it ends", () => {
+    // d3-zoom ends a wheel gesture 150 ms after the last wheel event.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const onRender = vi.fn();
+      const { container } = render(
+        <Profiler id="map" onRender={onRender}>
+          <StarMap neighborhood={neighborhood} onPick={vi.fn()} />
+        </Profiler>,
+        { wrapper: I18nProvider },
+      );
+      const svg = container.querySelector("svg");
+      if (svg === null) throw new Error("no svg");
+      const commits = onRender.mock.calls.length;
+
+      fireEvent.wheel(svg, { deltaY: -100 });
+      fireEvent.wheel(svg, { deltaY: -100 });
+      expect(svg.style.getPropertyValue("--map-zoom")).not.toBe("1");
+      expect(onRender).toHaveBeenCalledTimes(commits);
+
+      act(() => {
+        vi.advanceTimersByTime(150);
+      });
+      expect(onRender).toHaveBeenCalledTimes(commits + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // At 1x the two labels overlap (about 455-545 and 533-587 across); the button zooms 1.5x around
+  // x = 500, which moves Ikuchi to 590 and its label clear of Niyabainen's.
+  it("hides a name that overlaps one nearer the centre, shows it zoomed in, and resets", () => {
+    const crowded: NeighborhoodResponse = {
+      ...neighborhood,
+      systems: [
+        ...neighborhood.systems,
+        { ...system(4, "Niyabainen", 1), point: { x: 500, y: 400 } },
+        { ...system(5, "Ikuchi", 2), point: { x: 560, y: 400 } },
+      ],
+    };
+    const { rerender } = render(<StarMap neighborhood={crowded} onPick={vi.fn()} />, {
+      wrapper: I18nProvider,
+    });
+    const label = (name: string) =>
+      screen.getByRole(name === "Jita" ? "img" : "button", { name }).querySelector("text");
+
+    expect(label("Jita")?.getAttribute("class")).not.toMatch(/hidden/);
+    expect(label("Niyabainen")?.getAttribute("class")).not.toMatch(/hidden/);
+    // Hidden, but still named for assistive technology and shown on hover or focus (SCSS).
+    expect(label("Ikuchi")?.getAttribute("class")).toMatch(/hidden/);
+    expect(screen.getByRole("button", { name: "Ikuchi" })).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(label("Ikuchi")?.getAttribute("class")).not.toMatch(/hidden/);
 
-    expect(onRender).toHaveBeenCalledTimes(commits);
+    // A new centre starts unzoomed, and its labels are placed for 1x.
+    rerender(<StarMap neighborhood={{ ...crowded, start: 3 }} onPick={vi.fn()} />);
+    expect(label("Ikuchi")?.getAttribute("class")).toMatch(/hidden/);
   });
 
   it("does not zoom on a double click, which re-centres instead", async () => {
