@@ -41,7 +41,7 @@ test("the map zooms with the buttons and the wheel, and a drag is not a click", 
   await expect(page.getByRole("heading", { level: 2 })).toHaveText("Jita 0.9");
   await waitForMapData(page);
 
-  const jita = page.getByRole("img", { name: "Jita" });
+  const jita = page.getByRole("button", { name: "Jita", exact: true });
   const before = await jita.boundingBox();
   // Two presses (1.5x each), then one wheel step over Jita (zooms around the pointer).
   await page.getByRole("button", { name: "Zoom in" }).click();
@@ -77,4 +77,38 @@ test("the map zooms with the buttons and the wheel, and a drag is not a click", 
 
   await page.getByRole("button", { name: "Reset zoom" }).click();
   await expect.poll(() => jita.boundingBox()).toEqual(before);
+});
+
+test("the keyboard moves on the map with the arrows and keeps the focus after a re-centre", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("Find a system").fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText("Jita 0.9");
+
+  // The zoom buttons come first; the next Tab enters the map at its centre, its one Tab stop.
+  await page.getByRole("button", { name: "Reset zoom" }).focus();
+  await page.keyboard.press("Tab");
+  const centre = page.locator("svg [aria-current='location']");
+  await expect(centre).toHaveAttribute("aria-label", "Jita");
+  await expect(centre).toBeFocused();
+
+  await page.keyboard.press("ArrowRight");
+  const focused = page.locator("svg [tabindex='0']");
+  await expect(focused).toBeFocused();
+  await expect(focused).not.toHaveAttribute("aria-current");
+  const name = await focused.getAttribute("aria-label");
+  if (name === null) throw new Error("the focused system has no name");
+
+  await page.keyboard.press("Enter");
+  // The heading is the name, a space and the security status (no regex: names are not escaped).
+  const heading = page.getByRole("heading", { level: 2 });
+  await expect.poll(async () => (await heading.textContent())?.startsWith(`${name} `)).toBe(true);
+  await expect(centre).toHaveAttribute("aria-label", name);
+  await expect(centre).toBeFocused();
+
+  // One more Tab leaves the map: no other system is a Tab stop.
+  await page.keyboard.press("Tab");
+  await expect(page.locator("svg :focus")).toHaveCount(0);
 });

@@ -34,7 +34,11 @@
 
 .system {
   cursor: pointer;
+}
 
+// The centre takes the focus too, as the place the arrow keys start from.
+.system,
+.centre {
   &:focus-visible {
     outline: none;
 
@@ -82,6 +86,16 @@
 .system:hover .hidden,
 .system:focus-visible .hidden {
   visibility: visible;
+}
+
+// Read by screen readers, not shown: the usual clip pattern.
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .high {
