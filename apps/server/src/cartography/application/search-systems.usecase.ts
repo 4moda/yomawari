@@ -1,7 +1,6 @@
 import type { SystemId } from "../../shared-kernel/system-id.value";
 import type { JumpGraph } from "../domain/jump-graph.service";
-import type { SecurityBand } from "@yomawari/shared/map";
-import { securityBandOf } from "@yomawari/shared/security-band";
+import { securityBandOf, type SecurityBand } from "../domain/security-band.value";
 import type { SolarSystem } from "../domain/solar-system.entity";
 
 export interface SearchSystemsInput {
@@ -60,7 +59,7 @@ export class SearchSystemsUseCase {
       id: system.id,
       name: system.name,
       securityStatus: system.securityStatus,
-      securityBand: securityBandOf(system.id, system.securityStatus),
+      securityBand: securityBandOf(system),
     }));
   }
 }

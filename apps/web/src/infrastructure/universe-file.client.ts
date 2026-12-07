@@ -23,6 +23,7 @@ const universeFileSchema: z.ZodType<UniverseFile> = z.object({
       regionId: z.number(),
       constellationId: z.number(),
       securityStatus: z.number(),
+      securityBand: z.enum(["high", "low", "null", "wormhole"]),
       position: point2D.extend({ z: z.number() }),
       position2D: point2D.nullable(),
       universeMap: point2D.nullable(),

@@ -1,4 +1,3 @@
-import { securityBandOf } from "@yomawari/shared/security-band";
 import type { UniverseFile } from "@yomawari/shared/universe";
 import { select } from "d3-selection";
 import { type D3ZoomEvent, zoom, zoomIdentity } from "d3-zoom";
@@ -49,11 +48,12 @@ function UniverseSvg({ universe }: { universe: UniverseFile }) {
   const [behaviour] = useState(() => zoom<SVGSVGElement, unknown>().scaleExtent([1, MAX_ZOOM]));
 
   const paths = useMemo(() => {
-    const systems = universe.systems.flatMap(({ id, securityStatus, universeMap }): MapSystem[] => {
-      const band = securityBandOf(id, securityStatus);
-      // J-space has no place on the map (universeMap is null there).
-      return universeMap === null || band === "wormhole" ? [] : [{ id, ...universeMap, band }];
-    });
+    // J-space has no place on the map (universeMap is null there).
+    const systems = universe.systems.flatMap(({ id, securityBand, universeMap }): MapSystem[] =>
+      universeMap === null || securityBand === "wormhole"
+        ? []
+        : [{ id, ...universeMap, band: securityBand }],
+    );
     return universePaths(systems, universe.stargates);
   }, [universe]);
 

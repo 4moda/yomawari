@@ -10,7 +10,7 @@
 - **集約 JumpBridgeSet**: 利用者かグループが登録した Ansiblex の組の集まり。
   - 決まり: 同じ組の重複を許さない。両端は実在する星系。
 - 値: *SystemId*、*SdeVersion*（SDE の `_sde` の `buildNumber` と `releaseDate`）。セキュリティは SDE の生の数（`securityStatus`）のまま持つ。
-- 値 *SecurityBand*（high / low / null / wormhole）: 地図の色分けに使う。server と web の両方が使うので、決まりのコードは `packages/shared/src/security-band.ts` に1つだけ置く。
+- 値 *SecurityBand*（high / low / null / wormhole）: 地図の色分けに使う。
   - wormhole: 星系 ID が J-space の範囲（31000000〜31999999、Thera を含む）。セキュリティより先に見る。ADR 0004 で確かめた SDE の列には wormhole を示す列がないため、ID で決める。
   - それ以外は、SDE の生の値 s で決める: high は s ≥ 0.45、low は 0.0 < s < 0.45、null は s ≤ 0.0。（説明: ゲームでは 0.45 は 0.5 と、0.0 < s < 0.05 は 0.1 と表示されるので、表示の帯と同じになる）
   - 表示する数はドメインの外で書式にする。0 < s < 0.05 は 0.1 と表示し、−0.0 は表示しないので、ただの `toFixed(1)` は誤り。

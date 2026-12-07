@@ -5,18 +5,22 @@ import type { UniverseFile, UniverseSystem } from "@yomawari/shared/universe";
 import { I18nProvider } from "../providers/i18n.provider";
 import { UniverseMap } from "./universe-map.component";
 
-function system(id: number, securityStatus: number, at: { x: number; y: number } | null) {
-  return { id, securityStatus, universeMap: at } as UniverseSystem;
+function system(
+  id: number,
+  securityBand: UniverseSystem["securityBand"],
+  at: { x: number; y: number } | null,
+) {
+  return { id, securityBand, universeMap: at } as UniverseSystem;
 }
 
 /** Jita (high) - Tama (low) - Ala (null) by gate, and Thera (J-space, gated to Ala in no SDE). */
 const universe = {
   universeMapBox: { width: 1000, height: 1000 },
   systems: [
-    system(30000142, 0.95, { x: 100, y: 200 }),
-    system(30002813, 0.3, { x: 300, y: 400.5 }),
-    system(30001000, -0.4, { x: 500, y: 600 }),
-    system(31000005, -1, null),
+    system(30000142, "high", { x: 100, y: 200 }),
+    system(30002813, "low", { x: 300, y: 400.5 }),
+    system(30001000, "null", { x: 500, y: 600 }),
+    system(31000005, "wormhole", null),
   ],
   stargates: [
     { from: 30000142, to: 30002813 },

@@ -47,7 +47,7 @@ function withRow(table: "solarSystems" | "stargates", row: string): SdeTables {
 describe("convertSde", () => {
   it("keeps the map fields, sorts the systems and lists each gate once", () => {
     expect(convertSde(tables)).toEqual({
-      formatVersion: 1,
+      formatVersion: 2,
       sde: { buildNumber: 3772124, releaseDate: "2026-12-02T11:06:48Z" },
       universeMapBox: { width: 10000, height: 10000 },
       // ADR01 and ADC01 hold only AD001 (32000001), which is left out, so they are left out too.
@@ -66,6 +66,7 @@ describe("convertSde", () => {
           regionId: 10000002,
           constellationId: 20000020,
           securityStatus: 0.946,
+          securityBand: "high",
           position: { x: -1.29e17, y: 6.07e16, z: 1.17e17 },
           position2D: { x: -2.0e17, y: -5.1e16 },
           universeMap: { x: 10000, y: 4500 },
@@ -73,7 +74,12 @@ describe("convertSde", () => {
         // West of Jita and to the south, so further down the screen; centred in the box.
         expect.objectContaining({ id: 30000144, universeMap: { x: 0, y: 5500 } }),
         // J-space has no position2D in the SDE; AD001 (32000001) is left out.
-        expect.objectContaining({ id: 31000005, position2D: null, universeMap: null }),
+        expect.objectContaining({
+          id: 31000005,
+          securityBand: "wormhole",
+          position2D: null,
+          universeMap: null,
+        }),
       ],
       stargates: [{ from: 30000142, to: 30000144 }],
     });

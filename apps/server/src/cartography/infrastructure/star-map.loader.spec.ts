@@ -18,6 +18,7 @@ function system(
     regionId: 10000002,
     constellationId: 20000020,
     securityStatus: 0.5,
+    securityBand: "high",
     position: { x: 1, y: 2, z: 3 },
     position2D,
     universeMap: position2D && { x: 0, y: 0 },
@@ -25,7 +26,7 @@ function system(
 }
 
 const file: UniverseFile = {
-  formatVersion: 1,
+  formatVersion: 2,
   sde: { buildNumber: 3772124, releaseDate: "2026-12-02T11:06:48Z" },
   universeMapBox: { width: 10000, height: 10000 },
   regions: [{ id: 10000002, name: "The Forge" }],

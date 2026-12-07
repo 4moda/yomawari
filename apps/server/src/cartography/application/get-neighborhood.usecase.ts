@@ -5,8 +5,7 @@ import type { JumpGraph } from "../domain/jump-graph.service";
 import { MapProjection, type Viewport } from "../domain/map-projection.service";
 import { NeighborhoodFinder, type JumpDistance } from "../domain/neighborhood-finder.service";
 import type { SdeVersion } from "../domain/sde-version.value";
-import type { SecurityBand } from "@yomawari/shared/map";
-import { securityBandOf } from "@yomawari/shared/security-band";
+import { securityBandOf, type SecurityBand } from "../domain/security-band.value";
 
 /**
  * The fixed logical box the systems are projected into. The web scales it with the SVG `viewBox`,
@@ -91,7 +90,7 @@ export class GetNeighborhoodUseCase {
           id: system.id,
           name: system.name,
           securityStatus: system.securityStatus,
-          securityBand: securityBandOf(system.id, system.securityStatus),
+          securityBand: securityBandOf(system),
           distance,
           point: points.get(system.id) ?? null,
         })),

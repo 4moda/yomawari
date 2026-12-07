@@ -9,6 +9,7 @@ function system(id: number, name: string, securityStatus: number, x: number) {
     id,
     name,
     securityStatus,
+    securityBand: "high" as const,
     regionId: 10000002,
     constellationId: 20000020,
     position: { x: 0, y: 0, z: 0 },
@@ -19,7 +20,7 @@ function system(id: number, name: string, securityStatus: number, x: number) {
 
 /** A tiny map in the file format: Jita - Perimeter - Niyabainen in a line. */
 const starMap = loadStarMap({
-  formatVersion: 1,
+  formatVersion: 2,
   sde: { buildNumber: 3772124, releaseDate: "2026-12-02T11:06:48Z" },
   universeMapBox: { width: 10000, height: 10000 },
   regions: [{ id: 10000002, name: "The Forge" }],
