@@ -1,11 +1,12 @@
 import { useRef, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { NEIGHBORHOOD_DEFAULT_JUMPS, SYSTEM_SEARCH_MIN_LENGTH } from "@yomawari/shared/map";
 import { DismissibleNotice } from "../atoms/dismissible-notice.component";
 import { JumpSelect } from "../atoms/jump-select.component";
 import { type AppView, ViewSwitch } from "../atoms/view-switch.component";
 import { useApiResult } from "../hooks/use-api-result.hook";
 import { useAuth } from "../hooks/use-auth.hook";
+import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import { useLoginFailed } from "../hooks/use-login-failed.hook";
 import { useUniverse } from "../hooks/use-universe.hook";
 import { AccountStatus } from "../molecules/account-status.component";
@@ -14,8 +15,6 @@ import { NeighborhoodPanel } from "../organisms/neighborhood-panel.component";
 import { UniverseMap } from "../organisms/universe-map.component";
 import { AppShellTemplate } from "../templates/app-shell.template";
 import styles from "./app.module.scss";
-
-const LICENSE_URL = "https://developers.eveonline.com/license-agreement";
 
 /**
  * The map page, with two screens: the neighbourhood (find a system, pick the jumps, and see the
@@ -44,7 +43,7 @@ export function AppPage() {
     centre === null ? null : `${String(centre.id)}/${String(jumps)}/${String(centre.pick)}`,
     (api) => api.neighborhood(centre?.id ?? 0, jumps),
   );
-  // The universe screen, and the footer line (left out while it loads or after a failure).
+  // The universe screen.
   const universe = useUniverse();
   const auth = useAuth();
   const loginFailed = useLoginFailed();
@@ -102,16 +101,10 @@ export function AppPage() {
         </>
       }
       footer={
-        <>
-          <p className={styles.notice}>
-            <Trans i18nKey="footer.license" components={{ license: <a href={LICENSE_URL} /> }} />
-          </p>
-          {universe.status === "ok" && (
-            <p className={styles.notice}>
-              {t("footer.mapData", { build: String(universe.value.sde.buildNumber) })}
-            </p>
-          )}
-        </>
+        // The CCP notice is on the about page; the EVE Developer License wants it kept (7.1).
+        <a className={styles.link} href={PAGE_HASH.about}>
+          {t("footer.about")}
+        </a>
       }
     >
       {view === "neighborhood" && (

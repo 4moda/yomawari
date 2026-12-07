@@ -1,6 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// E2E tests against the real stack: the API server and the Vite dev server (which proxies /api).
+// E2E tests against the real stack: the API server and the built web page, served by Vite's preview
+// server (which proxies /api like the dev server). The build, not the dev server, because the
+// build writes files that the dev server lacks (licenses.txt, ADR 0011).
 // Run from the root with `yarn e2e`; refresh screenshots with `yarn e2e:update`.
 export default defineConfig({
   testDir: "e2e",
@@ -38,7 +40,7 @@ export default defineConfig({
       },
     },
     {
-      command: "yarn dev --strictPort",
+      command: "yarn build && yarn preview --port 5173 --strictPort",
       url: "http://localhost:5173",
       reuseExistingServer: !process.env["CI"],
     },

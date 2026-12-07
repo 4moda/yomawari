@@ -15,6 +15,12 @@ export default defineConfig({
       targets: [{ src: universeFile, dest: "data", rename: { stripBase: true } }],
     }),
   ],
+  build: {
+    // Vite's own list of the npm packages in the bundle: name, version, licence and its text.
+    // Written to dist/licenses.txt (as Markdown) at each build, so not in git; the about page
+    // links to it. The dev server has no such file, so the E2E tests run on the build (preview).
+    license: { fileName: "licenses.txt" },
+  },
   server: {
     proxy: {
       "/api": "http://localhost:3000",

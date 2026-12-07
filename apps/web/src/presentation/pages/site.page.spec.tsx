@@ -1,0 +1,91 @@
+import { act, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, it } from "vitest";
+import type { UniverseFile } from "@yomawari/shared/universe";
+import type { AuthApi } from "../../application/auth-api.port";
+import type { MapApi } from "../../application/map-api.port";
+import type { UniverseSource } from "../../application/universe-source.port";
+import { AuthApiProvider } from "../providers/auth-api.provider";
+import { I18nProvider } from "../providers/i18n.provider";
+import { MapApiProvider } from "../providers/map-api.provider";
+import { UniverseSourceProvider } from "../providers/universe-source.provider";
+import { SitePage } from "./site.page";
+
+const api: MapApi = {
+  searchSystems: () => Promise.resolve({ kind: "ok", value: { systems: [] } }),
+  neighborhood: () => Promise.resolve({ kind: "error", code: "internal" }),
+};
+const auth: AuthApi = {
+  me: () => Promise.resolve({ kind: "ok", value: { character: null, loginAvailable: false } }),
+  logout: () => Promise.resolve({ kind: "ok", value: { character: null, loginAvailable: false } }),
+};
+const universe: UniverseSource = {
+  load: () => Promise.resolve({ sde: { buildNumber: 3772124 } } as unknown as UniverseFile),
+};
+
+function show() {
+  render(<SitePage />, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <I18nProvider>
+        <AuthApiProvider api={auth}>
+          <MapApiProvider api={api}>
+            <UniverseSourceProvider source={universe}>{children}</UniverseSourceProvider>
+          </MapApiProvider>
+        </AuthApiProvider>
+      </I18nProvider>
+    ),
+  });
+}
+
+/** Goes to a hash as a link would (jsdom fires hashchange on its own, but later). */
+function goTo(hash: string) {
+  act(() => {
+    window.history.pushState(null, "", hash);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+}
+
+describe("SitePage", () => {
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("shows the map page without a hash", () => {
+    show();
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("yomawari");
+    expect(document.title).toBe("yomawari");
+  });
+
+  it("opens the about page at #/about, with its title focused, and goes back to the map", () => {
+    show();
+    // The same element when the map page comes back: it was kept, not drawn again.
+    const search = screen.getByLabelText<HTMLInputElement>("Find a system");
+
+    goTo("#/about");
+    const title = screen.getByRole("heading", { level: 1 });
+    expect(title.textContent).toBe("About and licences");
+    expect(document.activeElement).toBe(title);
+    expect(document.title).toBe("About and licences – yomawari");
+    // The map page is hidden, not unmounted.
+    expect(search.isConnected).toBe(true);
+    expect(search.closest("[hidden]")).not.toBeNull();
+
+    goTo("#/");
+    const mapTitle = screen.getByRole("heading", { level: 1 });
+    expect(mapTitle.textContent).toBe("yomawari");
+    expect(document.activeElement).toBe(mapTitle);
+    expect(document.title).toBe("yomawari");
+    expect(screen.getByLabelText<HTMLInputElement>("Find a system")).toBe(search);
+    expect(search.closest("[hidden]")).toBeNull();
+  });
+
+  it("opens straight on the about page when the address has #/about", () => {
+    window.history.replaceState(null, "", "/#/about");
+    show();
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("About and licences");
+    // Nothing moved the focus: the page was not changed, only loaded.
+    expect(document.activeElement).toBe(document.body);
+  });
+});
