@@ -47,23 +47,47 @@ function withRow(table: "solarSystems" | "stargates", row: string): SdeTables {
 describe("convertSde", () => {
   it("keeps the map fields, sorts the systems and lists each gate once", () => {
     expect(convertSde(tables)).toEqual({
+      formatVersion: 1,
       sde: { buildNumber: 3772124, releaseDate: "2026-12-02T11:06:48Z" },
+      universeMapBox: { width: 10000, height: 10000 },
+      // ADR01 and ADC01 hold only AD001 (32000001), which is left out, so they are left out too.
+      regions: [
+        { id: 10000002, name: "The Forge" },
+        { id: 11000031, name: "G-R00031" },
+      ],
+      constellations: [
+        { id: 20000020, name: "Kimotoro", regionId: 10000002 },
+        { id: 21000324, name: "G-C00324", regionId: 11000031 },
+      ],
       systems: [
         {
           id: 30000142,
           name: "Jita",
-          securityStatus: 0.946,
           regionId: 10000002,
           constellationId: 20000020,
+          securityStatus: 0.946,
           position: { x: -1.29e17, y: 6.07e16, z: 1.17e17 },
           position2D: { x: -2.0e17, y: -5.1e16 },
+          universeMap: { x: 10000, y: 4500 },
         },
-        expect.objectContaining({ id: 30000144, name: "Perimeter" }),
+        // West of Jita and to the south, so further down the screen; centred in the box.
+        expect.objectContaining({ id: 30000144, universeMap: { x: 0, y: 5500 } }),
         // J-space has no position2D in the SDE; AD001 (32000001) is left out.
-        expect.objectContaining({ id: 31000005, name: "Thera", position2D: null }),
+        expect.objectContaining({ id: 31000005, position2D: null, universeMap: null }),
       ],
-      stargates: [[30000142, 30000144]],
+      stargates: [{ from: 30000142, to: 30000144 }],
     });
+  });
+
+  it("rounds the universe map to 0.1", () => {
+    const row = perimeter((r) => (r.position2D = { x: -2.1e17, y: -5.123456e16 }));
+    const { systems } = convertSde(withRow("solarSystems", row));
+
+    expect(systems.map((s) => s.universeMap)).toEqual([
+      { x: 10000, y: 4882.7 }, // 4882.72
+      { x: 0, y: 5117.3 }, // 5117.28
+      null,
+    ]);
   });
 
   /** Matches the error of a row that fails its schema at a field path. */

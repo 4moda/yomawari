@@ -4,28 +4,38 @@ import { SelfLoopError } from "../domain/connection.value";
 import { UnknownSystemError } from "../domain/jump-graph.service";
 import { InvalidSdeVersionError } from "../domain/sde-version.value";
 import { InvalidSolarSystemError } from "../domain/solar-system.entity";
-import { loadStarMap, type StarMapFile, type StarMapSystem } from "./star-map.loader";
+import type { UniverseFile, UniverseSystem } from "@yomawari/shared/universe";
+import { loadStarMap } from "./star-map.loader";
 
-function system(id: number, name: string, position2D: StarMapSystem["position2D"]): StarMapSystem {
+function system(
+  id: number,
+  name: string,
+  position2D: UniverseSystem["position2D"],
+): UniverseSystem {
   return {
     id,
     name,
-    securityStatus: 0.5,
     regionId: 10000002,
     constellationId: 20000020,
+    securityStatus: 0.5,
     position: { x: 1, y: 2, z: 3 },
     position2D,
+    universeMap: position2D && { x: 0, y: 0 },
   };
 }
 
-const file: StarMapFile = {
+const file: UniverseFile = {
+  formatVersion: 1,
   sde: { buildNumber: 3772124, releaseDate: "2026-12-02T11:06:48Z" },
+  universeMapBox: { width: 10000, height: 10000 },
+  regions: [{ id: 10000002, name: "The Forge" }],
+  constellations: [{ id: 20000020, name: "Kimotoro", regionId: 10000002 }],
   systems: [
     system(30000142, "Jita", { x: 4, y: 5 }),
     system(30000144, "Perimeter", { x: 6, y: 7 }),
     system(31000005, "Thera", null),
   ],
-  stargates: [[30000142, 30000144]],
+  stargates: [{ from: 30000142, to: 30000144 }],
 };
 
 const jita = toSystemId(30000142);
@@ -41,6 +51,7 @@ describe("loadStarMap", () => {
     expect(graph.connectionsOf(jita)).toEqual([{ to: perimeter, kind: "stargate" }]);
     expect(graph.neighbors(perimeter)).toEqual([jita]);
     expect(graph.system(thera).position2D).toBeNull();
+    expect(graph.system(jita)).not.toHaveProperty("universeMap"); // the web's field stays out
   });
 
   it("rejects a bad SDE version", () => {
@@ -62,13 +73,13 @@ describe("loadStarMap", () => {
   });
 
   it("rejects a stargate to an unknown system", () => {
-    const bad: StarMapFile = { ...file, stargates: [[30000142, 30000001]] };
+    const bad: UniverseFile = { ...file, stargates: [{ from: 30000142, to: 30000001 }] };
 
     expect(() => loadStarMap(bad)).toThrow(UnknownSystemError);
   });
 
   it("rejects a stargate from a system to itself", () => {
-    const bad: StarMapFile = { ...file, stargates: [[30000142, 30000142]] };
+    const bad: UniverseFile = { ...file, stargates: [{ from: 30000142, to: 30000142 }] };
 
     expect(() => loadStarMap(bad)).toThrow(SelfLoopError);
   });
