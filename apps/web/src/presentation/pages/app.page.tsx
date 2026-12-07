@@ -1,10 +1,14 @@
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { NEIGHBORHOOD_DEFAULT_JUMPS, SYSTEM_SEARCH_MIN_LENGTH } from "@yomawari/shared/map";
+import { DismissibleNotice } from "../atoms/dismissible-notice.component";
 import { JumpSelect } from "../atoms/jump-select.component";
 import { type AppView, ViewSwitch } from "../atoms/view-switch.component";
 import { useApiResult } from "../hooks/use-api-result.hook";
+import { useAuth } from "../hooks/use-auth.hook";
+import { useLoginFailed } from "../hooks/use-login-failed.hook";
 import { useUniverse } from "../hooks/use-universe.hook";
+import { AccountStatus } from "../molecules/account-status.component";
 import { SystemSearch } from "../molecules/system-search.component";
 import { NeighborhoodPanel } from "../organisms/neighborhood-panel.component";
 import { UniverseMap } from "../organisms/universe-map.component";
@@ -15,7 +19,7 @@ const LICENSE_URL = "https://developers.eveonline.com/license-agreement";
 
 /**
  * The map page, with two screens: the neighbourhood (find a system, pick the jumps, and see the
- * map around it) and the whole universe.
+ * map around it) and the whole universe. The header ends with the EVE Online login.
  */
 export function AppPage() {
   const { t } = useTranslation();
@@ -42,6 +46,8 @@ export function AppPage() {
   );
   // The universe screen, and the footer line (left out while it loads or after a failure).
   const universe = useUniverse();
+  const auth = useAuth();
+  const loginFailed = useLoginFailed();
 
   return (
     <AppShellTemplate
@@ -66,6 +72,10 @@ export function AppPage() {
             }}
           />
           {view === "neighborhood" && <JumpSelect value={jumps} onChange={setJumps} />}
+          <AccountStatus state={auth.state} onLogOut={() => void auth.logOut()} />
+          {loginFailed.failed && (
+            <DismissibleNotice message={t("auth.failed")} onDismiss={loginFailed.dismiss} />
+          )}
         </>
       }
       footer={

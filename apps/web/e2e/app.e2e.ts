@@ -28,6 +28,61 @@ test("the auth API answers through the proxy, with login off when SSO is not con
 
   const login = await page.request.get("/api/auth/login", { maxRedirects: 0 });
   expect(login.status()).toBe(503);
+
+  // So the header shows neither the login link nor a character.
+  await page.goto("/");
+  await waitForMapData(page);
+  await expect(page.getByRole("banner").getByRole("link")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Log out" })).toHaveCount(0);
+});
+
+test("the header shows the logged-in character and logs out (server and CCP mocked)", async ({
+  page,
+}) => {
+  // No real login: the browser's calls are answered here. The portrait would come from CCP's
+  // image server, so a plain square stands in for it (and keeps the screenshot stable).
+  let character: { id: number; name: string } | null = { id: 91000001, name: "Some Pilot" };
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({ json: { character, loginAvailable: true } }),
+  );
+  await page.route("**/api/auth/logout", (route) => {
+    character = null;
+    return route.fulfill({ json: { character, loginAvailable: true } });
+  });
+  await page.route("https://images.evetech.net/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
+    }),
+  );
+
+  await page.goto("/?login=failed");
+  // The failed-login message shows, and the address loses the parameter.
+  await expect(page.getByRole("alert")).toHaveText(/The EVE Online login did not finish/);
+  await expect(page).toHaveURL(/\/$/);
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  const banner = page.getByRole("banner");
+  await expect(banner.getByText("Some Pilot", { exact: true })).toBeVisible();
+  await expect(banner.locator("img")).toHaveAttribute(
+    "src",
+    "https://images.evetech.net/characters/91000001/portrait?size=32",
+  );
+  await expect
+    .poll(() => banner.locator("img").evaluate((img: HTMLImageElement) => img.complete))
+    .toBe(true);
+  await waitForMapData(page);
+  await expect(page).toHaveScreenshot("header-logged-in.png", { fullPage: true });
+
+  await banner.getByRole("button", { name: "Log out" }).click();
+  await expect(banner.getByRole("link", { name: "Log in with EVE Online" })).toHaveAttribute(
+    "href",
+    "/api/auth/login",
+  );
+  await expect(banner.getByText("Some Pilot", { exact: true })).toHaveCount(0);
+  await page.mouse.move(0, 0); // off the link, which the click left hovered
+  await expect(page).toHaveScreenshot("header-logged-out.png", { fullPage: true });
 });
 
 test("searching for Jita and picking it loads its neighbourhood", async ({ page }) => {

@@ -1,8 +1,10 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { AuthApiClient } from "./infrastructure/auth-api.client";
 import { MapApiClient } from "./infrastructure/map-api.client";
 import { UniverseFileClient } from "./infrastructure/universe-file.client";
 import { AppPage } from "./presentation/pages/app.page";
+import { AuthApiProvider } from "./presentation/providers/auth-api.provider";
 import { I18nProvider } from "./presentation/providers/i18n.provider";
 import { MapApiProvider } from "./presentation/providers/map-api.provider";
 import { UniverseSourceProvider } from "./presentation/providers/universe-source.provider";
@@ -16,11 +18,13 @@ if (root === null) {
 createRoot(root).render(
   <StrictMode>
     <I18nProvider>
-      <MapApiProvider api={new MapApiClient()}>
-        <UniverseSourceProvider source={new UniverseFileClient()}>
-          <AppPage />
-        </UniverseSourceProvider>
-      </MapApiProvider>
+      <AuthApiProvider api={new AuthApiClient()}>
+        <MapApiProvider api={new MapApiClient()}>
+          <UniverseSourceProvider source={new UniverseFileClient()}>
+            <AppPage />
+          </UniverseSourceProvider>
+        </MapApiProvider>
+      </AuthApiProvider>
     </I18nProvider>
   </StrictMode>,
 );

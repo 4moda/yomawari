@@ -7,6 +7,12 @@ export const AUTH_LOGOUT_PATH = "/api/auth/logout";
 /** Who is logged in. */
 export const AUTH_ME_PATH = "/api/auth/me";
 
+/**
+ * After a failed login the server sends the browser to `/?login=failed` (one query parameter);
+ * the web shows a short message and takes the parameter out of the address.
+ */
+export const AUTH_FAILED_QUERY = { name: "login", value: "failed" } as const;
+
 /** The logged-in character. Game names are never translated. */
 export interface AuthCharacter {
   readonly id: number;

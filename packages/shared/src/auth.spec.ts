@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   AUTH_CALLBACK_PATH,
+  AUTH_FAILED_QUERY,
   AUTH_LOGIN_PATH,
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
@@ -15,6 +16,12 @@ describe("auth paths", () => {
       "/api/auth/logout",
       "/api/auth/me",
     ]);
+  });
+});
+
+describe("AUTH_FAILED_QUERY", () => {
+  it("is login=failed", () => {
+    expect(AUTH_FAILED_QUERY).toEqual({ name: "login", value: "failed" });
   });
 });
 
