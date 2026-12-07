@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { Profiler } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { NeighborhoodResponse } from "@yomawari/shared/map";
 import { I18nProvider } from "../providers/i18n.provider";
@@ -56,7 +57,9 @@ function show(onPick = vi.fn()) {
   });
   const svg = container.querySelector("svg");
   if (svg === null) throw new Error("no svg");
-  return { svg, onPick };
+  const layer = svg.querySelector(":scope > g");
+  if (layer === null) throw new Error("no layer");
+  return { svg, layer, onPick };
 }
 
 describe("StarMap", () => {
@@ -87,12 +90,14 @@ describe("StarMap", () => {
     expect(ring?.getAttribute("class")).toMatch(/ring/);
     expect(dot?.getAttribute("class")).toMatch(/high/);
     expect(Number(ring?.getAttribute("r"))).toBeGreaterThan(Number(dot?.getAttribute("r")));
-    expect(screen.getByRole("button", { name: "Maurasi" }).textContent).toBe("Maurasi");
+    const maurasi = screen.getByRole("button", { name: "Maurasi" });
+    expect(maurasi.textContent).toBe("Maurasi");
+    expect(maurasi.getAttribute("transform")).toBe("translate(500 50)");
     expect(screen.queryByRole("button", { name: "Thera" })).toBeNull();
   });
 
   it("draws the centre last, on top of the others", () => {
-    const groups = [...show().svg.querySelectorAll("g")];
+    const groups = [...show().svg.querySelectorAll("g[aria-label]")];
 
     expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual([
       "Perimeter",
@@ -123,38 +128,63 @@ describe("StarMap", () => {
 
   // Wheel, drag and pinch belong to d3-zoom and are checked in the E2E test; the buttons use the
   // same zoom. The box is 1000 x 800, so a button zooms around (500, 400).
-  it("zooms the positions with the buttons, between 1x and 8x, and resets", () => {
-    show();
-    const maurasi = () => {
-      const dot = screen.getByRole("button", { name: "Maurasi" }).querySelector("circle");
-      return [dot?.getAttribute("cx"), dot?.getAttribute("cy"), dot?.getAttribute("r")];
-    };
+  it("zooms the map layer with the buttons, between 1x and 8x, and resets", () => {
+    const { svg, layer } = show();
+    const zoomed = () => [
+      layer.getAttribute("transform"),
+      svg.style.getPropertyValue("--map-zoom"),
+    ];
     const press = (name: string, times = 1) => {
       for (let i = 0; i < times; i++) fireEvent.click(screen.getByRole("button", { name }));
     };
 
     press("Zoom out");
-    expect(maurasi()).toEqual(["500", "50", "8"]); // already the whole map
+    expect(zoomed()).toEqual(["translate(0,0) scale(1)", "1"]); // already the whole map
     press("Zoom in");
-    expect(maurasi()).toEqual(["500", "-125", "8"]); // 400 + 1.5 * (50 - 400); the size stays
+    expect(zoomed()).toEqual(["translate(-250,-200) scale(1.5)", "1.5"]);
     press("Zoom in", 6);
-    expect(maurasi()).toEqual(["500", "-2400", "8"]); // 400 + 8 * (50 - 400)
+    expect(zoomed()).toEqual(["translate(-3500,-2800) scale(8)", "8"]);
     press("Reset zoom");
-    expect(maurasi()).toEqual(["500", "50", "8"]);
+    expect(zoomed()).toEqual(["translate(0,0) scale(1)", "1"]);
+  });
+
+  it("zooms without rendering the map again in React", () => {
+    const onRender = vi.fn();
+    render(
+      <Profiler id="map" onRender={onRender}>
+        <StarMap neighborhood={neighborhood} onPick={vi.fn()} />
+      </Profiler>,
+      { wrapper: I18nProvider },
+    );
+    const commits = onRender.mock.calls.length;
+
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+
+    expect(onRender).toHaveBeenCalledTimes(commits);
+  });
+
+  it("does not zoom on a double click, which re-centres instead", async () => {
+    const { layer } = show();
+
+    fireEvent.doubleClick(screen.getByRole("button", { name: "Perimeter" }));
+    // d3-zoom's double-click zoom is a 250 ms transition; wait past it.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+
+    expect(layer.getAttribute("transform")).toBe("translate(0,0) scale(1)");
   });
 
   it("starts unzoomed when the centre changes", () => {
-    const { rerender } = render(<StarMap neighborhood={neighborhood} onPick={vi.fn()} />, {
-      wrapper: I18nProvider,
-    });
+    const { container, rerender } = render(
+      <StarMap neighborhood={neighborhood} onPick={vi.fn()} />,
+      { wrapper: I18nProvider },
+    );
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
 
     rerender(<StarMap neighborhood={{ ...neighborhood, start: 2 }} onPick={vi.fn()} />);
 
-    const jita = screen.getByRole("button", { name: "Jita" }).querySelector("circle");
-    expect([jita?.getAttribute("cx"), jita?.getAttribute("cy")]).toEqual(["50", "400"]);
+    const layer = container.querySelector("svg > g");
+    expect(layer?.getAttribute("transform")).toBe("translate(0,0) scale(1)");
   });
-
   it("does nothing for the centre, which is not a button", () => {
     const { onPick } = show();
     const jita = screen.getByRole("img", { name: "Jita" });

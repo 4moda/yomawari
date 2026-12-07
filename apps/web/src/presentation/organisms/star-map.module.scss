@@ -1,4 +1,5 @@
-// Sizes are in viewBox units (the server's 1000 x 1000 box), not pixels.
+// Sizes are in viewBox units (the server's 1000 x 1000 box), not pixels, and do not grow with the
+// zoom: lines keep their stroke, and each marker is scaled back by --map-zoom (set by the zoom).
 // The map takes the space its flex parent leaves; the viewBox keeps the aspect ratio.
 // The frame holds the zoom buttons over the map.
 .frame {
@@ -19,14 +20,16 @@
   touch-action: none;
 }
 
+// Screen pixels: a non-scaling stroke ignores the viewBox scale as well as the zoom.
 .stargate,
 .jump-bridge {
   stroke: var(--color-text-muted);
-  stroke-width: 2;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
 }
 
 .jump-bridge {
-  stroke-dasharray: 8 6;
+  stroke-dasharray: 4 3;
 }
 
 .system {
@@ -41,6 +44,11 @@
       stroke-width: 5;
     }
   }
+}
+
+// SVG elements scale around their own (0, 0), which is the system's point here.
+.marker {
+  transform: scale(calc(1 / var(--map-zoom, 1)));
 }
 
 .ring {
