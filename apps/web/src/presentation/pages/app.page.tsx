@@ -3,6 +3,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { NEIGHBORHOOD_DEFAULT_JUMPS, SYSTEM_SEARCH_MIN_LENGTH } from "@yomawari/shared/map";
 import { JumpSelect } from "../atoms/jump-select.component";
 import { useApiResult } from "../hooks/use-api-result.hook";
+import { useUniverse } from "../hooks/use-universe.hook";
 import { SystemSearch } from "../molecules/system-search.component";
 import { NeighborhoodPanel } from "../organisms/neighborhood-panel.component";
 import { AppShellTemplate } from "../templates/app-shell.template";
@@ -31,6 +32,8 @@ export function AppPage() {
     centre === null ? null : `${String(centre.id)}/${String(jumps)}/${String(centre.pick)}`,
     (api) => api.neighborhood(centre?.id ?? 0, jumps),
   );
+  // Only for the footer line for now; nothing is shown while it loads or after a failure.
+  const universe = useUniverse();
 
   return (
     <AppShellTemplate
@@ -50,9 +53,16 @@ export function AppPage() {
         </>
       }
       footer={
-        <p className={styles.notice}>
-          <Trans i18nKey="footer.license" components={{ license: <a href={LICENSE_URL} /> }} />
-        </p>
+        <>
+          <p className={styles.notice}>
+            <Trans i18nKey="footer.license" components={{ license: <a href={LICENSE_URL} /> }} />
+          </p>
+          {universe.status === "ok" && (
+            <p className={styles.notice}>
+              {t("footer.mapData", { build: String(universe.value.sde.buildNumber) })}
+            </p>
+          )}
+        </>
       }
     >
       <NeighborhoodPanel result={neighborhood} jumps={jumps} onPick={pickCentre} />
