@@ -27,6 +27,7 @@ Cartography・Diplomacy・Identity は、すべてのコンテキストが参照
 |---|---|---|
 | Ingestion → Intel / Local / Cartography | 公開イベント | `LogLineReceived` を、解釈したイベント（`IntelMessageReceived`、`LocationChanged` など）に変える |
 | ESI・zKillboard → Activity / Pilot / Diplomacy | 腐敗防止層 | 外部の JSON を、ドメインの値（`Killmail`、`Standing` など）に翻訳する |
+| EVE SSO → Identity | 腐敗防止層 | SSO のトークン（JWT）を確かめ、*CharacterId*・名前・スコープに翻訳する |
 | Activity → Pilot / Threat | 共有の値 | `Killmail` |
 | Intel → Threat | 公開イベント | `IntelReported` |
 | Threat → Local / Travel Watch / Hunting | 問い合わせ | ギャングの一覧、場所、構成 |
