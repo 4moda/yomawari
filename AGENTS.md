@@ -1,7 +1,7 @@
 # yomawari の作業ルール（AI エージェント向け）
 
 - **人が保守できないもの（コード、道具、スクリプト、文書）は作らない。** 自前の仕組みより定評のある道具と素直なコードを選び、設定は短く、分かりにくい所にはコメントを付け、文書は短くする。
-- 先に読むもの: [docs/architecture.md](docs/architecture.md)、[docs/domain/](docs/domain/)、[docs/coding-rules.md](docs/coding-rules.md)、[docs/adr/](docs/adr/)。
+- 先に読むもの: [docs/workflow.md](docs/workflow.md)（作業の進め方と、今の状態の見つけ方）、[docs/architecture.md](docs/architecture.md)、[docs/domain/](docs/domain/)、[docs/coding-rules.md](docs/coding-rules.md)、[docs/adr/](docs/adr/)。
 - 機能を足すときは、まず `docs/domain/` の用語・モデル・決まりを更新し、それからコードを書く。
 - レイヤーの依存は外から内へだけ（domain ← application ← infrastructure / presentation ← handler）。handler は server の `src/handler/` の1か所だけで、置くのは `*.handler.ts`（入口）と `*.routes.ts`（ルーティングの表）だけ。Hono などの実行環境のライブラリを読み込めるのは `*.handler.ts` だけ（例外は、サーバーを起動する入口の `main.ts` と、`composition-root.ts` の型だけの import）。外部 API の JSON は infrastructure で翻訳して止める。
 - TypeScript のファイル名は小文字、長ければケバブケース、役割はピリオドで区切る（`gang.repository.ts`）。
