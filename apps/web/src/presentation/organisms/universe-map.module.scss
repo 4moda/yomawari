@@ -1,10 +1,22 @@
 // The whole universe in the map's box (ADR 0008). Strokes do not scale with the viewBox or the
 // zoom, so their widths are screen pixels: lines stay thin and dots keep their size.
+// The zoom buttons sit in a strip above the map (absolute, in the padding), so no name or dot is
+// ever drawn under them.
 .frame {
   position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
+  padding-top: 48px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .map {
@@ -53,6 +65,19 @@
 
 .null {
   stroke: var(--color-sec-null);
+}
+
+// The ring around the selected system, above the dots and below the names. Like the names, the
+// scale undoes the zoom and the box's scale, so the radius and the stroke are screen pixels.
+.ring {
+  pointer-events: none;
+
+  circle {
+    transform: scale(calc(var(--map-unit, 1) / var(--map-zoom, 1)));
+    fill: none;
+    stroke: var(--color-accent);
+    stroke-width: 2px;
+  }
 }
 
 // The names layer, on top. The names keep their size on screen: the scale undoes the zoom

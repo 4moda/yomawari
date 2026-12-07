@@ -11,3 +11,16 @@
     color: inherit;
   }
 }
+
+// Fills the main area like the neighbourhood panel. `hidden` needs the rule below, as the
+// display here would win over the browser's own rule for it.
+.universe {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+
+  &[hidden] {
+    display: none;
+  }
+}

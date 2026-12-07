@@ -47,6 +47,27 @@ const universe: UniverseSource = {
     } as unknown as UniverseFile),
 };
 
+/** Jita and Perimeter on the universe map, 20 box units apart. */
+const universeWithJita: UniverseSource = {
+  load: () =>
+    Promise.resolve({
+      sde: { buildNumber: 3772124 },
+      universeMapBox: { width: 1000, height: 1000 },
+      regions: [{ id: 10000002, name: "The Forge" }],
+      systems: [
+        { ...jita, regionId: 10000002, universeMap: { x: 100, y: 200 } },
+        {
+          ...jita,
+          id: 30000144,
+          name: "Perimeter",
+          regionId: 10000002,
+          universeMap: { x: 120, y: 200 },
+        },
+      ],
+      stargates: [{ from: 30000142, to: 30000144 }],
+    } as unknown as UniverseFile),
+};
+
 function show(api: MapApi, source: UniverseSource = universe) {
   render(<AppPage />, {
     wrapper: ({ children }: { children: ReactNode }) => (
@@ -66,9 +87,10 @@ describe("AppPage", () => {
     const heading = screen.getByRole("heading", { level: 1 });
     expect(heading.textContent).toBe("yomawari");
     expect(screen.getByRole("banner").contains(heading)).toBe(true);
-    expect(screen.getByRole("main").textContent).toBe(
-      "Search for a system to see the map around it.",
-    );
+    // The universe map is in the main area too, but hidden.
+    const hint = screen.getByText("Search for a system to see the map around it.");
+    expect(screen.getByRole("main").contains(hint)).toBe(true);
+    expect(screen.queryByRole("img", { name: "Universe map" })).toBeNull();
   });
 
   it("searches only from 2 characters, without spaces around them", () => {
@@ -141,17 +163,46 @@ describe("AppPage", () => {
     expect(api.neighborhood).toHaveBeenLastCalledWith(30000144, 3);
   });
 
-  it("switches to the universe map and back, keeping the neighbourhood's search", async () => {
+  it("switches to the universe map and back, keeping the search and hiding the other view", async () => {
     show(fakeApi());
     fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "ji" } });
 
     fireEvent.click(screen.getByRole("button", { name: "Universe" }));
-    expect(await screen.findByRole("img", { name: "Universe map" })).toBeDefined();
-    expect(screen.queryByLabelText("Find a system")).toBeNull();
+    const map = await screen.findByRole("img", { name: "Universe map" });
+    expect(screen.getByLabelText<HTMLInputElement>("Find a system").value).toBe("ji");
     expect(screen.queryByLabelText("Jumps")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Neighbourhood" }));
     expect(screen.getByLabelText<HTMLInputElement>("Find a system").value).toBe("ji");
+    expect(screen.queryByRole("img", { name: "Universe map" })).toBeNull();
+    // Hidden, not unmounted, so its zoom stays.
+    expect(map.isConnected).toBe(true);
+    expect(map.closest("[hidden]")).not.toBeNull();
+  });
+
+  it("centres the universe map on a system found there, and opens a clicked one", async () => {
+    const api = fakeApi();
+    show(api, universeWithJita);
+    fireEvent.click(screen.getByRole("button", { name: "Universe" }));
+    const map = await screen.findByRole("img", { name: "Universe map" });
+
+    fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "jita" } });
+    fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
+
+    // Still the universe view, at 16x on Jita, ringed; the neighbourhood is ready behind it.
+    expect(map.querySelector("g")?.getAttribute("transform")).toBe(
+      "translate(-1100,-2700) scale(16)",
+    );
+    expect(map.querySelector("circle")?.parentElement?.getAttribute("transform")).toBe(
+      "translate(100 200)",
+    );
+    expect(api.neighborhood).toHaveBeenLastCalledWith(30000142, 3);
+    expect(screen.getByRole("img", { name: "Universe map" })).toBe(map);
+
+    // A click on Perimeter's dot, drawn at 16x at (500 + 16 * 20, 500): its neighbourhood.
+    fireEvent.click(map, { clientX: 820, clientY: 500 });
+    expect(await screen.findByText("1 system in a 3-jump range")).toBeDefined();
+    expect(api.neighborhood).toHaveBeenLastCalledWith(30000144, 3);
     expect(screen.queryByRole("img", { name: "Universe map" })).toBeNull();
   });
 

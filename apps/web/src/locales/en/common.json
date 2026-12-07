@@ -30,6 +30,7 @@
   },
   "universe": {
     "label": "Universe map",
+    "hint": "Click near a system to open its neighbourhood, or find a system by name to centre the map on it.",
     "loading": "Loading the universe map…",
     "failed": "Could not load the universe map. Reload the page to try again."
   },
