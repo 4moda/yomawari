@@ -1,10 +1,22 @@
 // Sizes are in viewBox units (the server's 1000 x 1000 box), not pixels.
 // The map takes the space its flex parent leaves; the viewBox keeps the aspect ratio.
+// The frame holds the zoom buttons over the map.
+.frame {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
 .map {
   display: block;
   flex: 1;
   width: 100%;
   min-height: 0;
+  cursor: grab;
+
+  // d3-zoom handles touch; without this the browser would scroll or zoom the page instead.
+  touch-action: none;
 }
 
 .stargate,

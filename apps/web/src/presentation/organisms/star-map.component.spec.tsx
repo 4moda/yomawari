@@ -121,6 +121,40 @@ describe("StarMap", () => {
     expect(onPick.mock.calls).toEqual([[2]]);
   });
 
+  // Wheel, drag and pinch belong to d3-zoom and are checked in the E2E test; the buttons use the
+  // same zoom. The box is 1000 x 800, so a button zooms around (500, 400).
+  it("zooms the positions with the buttons, between 1x and 8x, and resets", () => {
+    show();
+    const maurasi = () => {
+      const dot = screen.getByRole("button", { name: "Maurasi" }).querySelector("circle");
+      return [dot?.getAttribute("cx"), dot?.getAttribute("cy"), dot?.getAttribute("r")];
+    };
+    const press = (name: string, times = 1) => {
+      for (let i = 0; i < times; i++) fireEvent.click(screen.getByRole("button", { name }));
+    };
+
+    press("Zoom out");
+    expect(maurasi()).toEqual(["500", "50", "8"]); // already the whole map
+    press("Zoom in");
+    expect(maurasi()).toEqual(["500", "-125", "8"]); // 400 + 1.5 * (50 - 400); the size stays
+    press("Zoom in", 6);
+    expect(maurasi()).toEqual(["500", "-2400", "8"]); // 400 + 8 * (50 - 400)
+    press("Reset zoom");
+    expect(maurasi()).toEqual(["500", "50", "8"]);
+  });
+
+  it("starts unzoomed when the centre changes", () => {
+    const { rerender } = render(<StarMap neighborhood={neighborhood} onPick={vi.fn()} />, {
+      wrapper: I18nProvider,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+
+    rerender(<StarMap neighborhood={{ ...neighborhood, start: 2 }} onPick={vi.fn()} />);
+
+    const jita = screen.getByRole("button", { name: "Jita" }).querySelector("circle");
+    expect([jita?.getAttribute("cx"), jita?.getAttribute("cy")]).toEqual(["50", "400"]);
+  });
+
   it("does nothing for the centre, which is not a button", () => {
     const { onPick } = show();
     const jita = screen.getByRole("img", { name: "Jita" });
