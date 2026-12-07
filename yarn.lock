@@ -1291,6 +1291,7 @@ __metadata:
     "@types/node": "npm:^26.6.11"
     "@yomawari/shared": "workspace:*"
     hono: "npm:^4.13.23"
+    jose: "npm:^6.3.0"
     tsx: "npm:^4.23.0"
     typescript: "npm:~6.0.3"
     vite: "npm:^8.4.1"
@@ -2574,6 +2575,13 @@ __metadata:
   version: 4.0.0
   resolution: "isexe@npm:4.0.0"
   checksum: 10c0/5884815115bceac452877659a9c7726382531592f43dc29e5d48b7c4100661aed54018cb90bd36cb2eaeba521092570769167acbb95c18d39afdccbcca06c5ce
+  languageName: node
+  linkType: hard
+
+"jose@npm:^6.3.0":
+  version: 6.3.0
+  resolution: "jose@npm:6.3.0"
+  checksum: 10c0/2aee88737a925ca93c96687b3ea6ed17494017c5fc38ead15fa84eaa9db9410aad8236823a6a949dc177bc51c2736a1acb64b47bd57cf6de8d547396f01552a1
   languageName: node
   linkType: hard
 

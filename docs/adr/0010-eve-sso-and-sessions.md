@@ -24,7 +24,7 @@
 |---|---|
 | `GET /api/auth/login` | `state` と PKCE の `code_verifier` を作り、短い Cookie に入れて、`https://login.eveonline.com/v2/oauth/authorize` へ 302 で送る |
 | `GET /api/auth/callback` | `state` を Cookie と比べ、`https://login.eveonline.com/v2/oauth/token` で code を交換し、アクセストークン（JWT）を確かめて、セッションを作る。終わったら web の `/` へ、失敗したら `/?login=failed` へ 302 で送る |
-| `POST /api/auth/logout` | セッションを消し、リフレッシュトークンを `https://login.eveonline.com/v2/oauth/revoke` で取り消す（失敗してもログに書くだけで、ログアウトは終える。この URL は 11a-2 で CCP の文書で確かめる）。Cookie を消す |
+| `POST /api/auth/logout` | セッションを消し、リフレッシュトークンを `https://login.eveonline.com/v2/oauth/revoke` で取り消す（失敗してもログに書くだけで、ログアウトは終える。URL、form の `token_type_hint=refresh_token` と `token`、Basic の認証は、2026-12-07 に CCP の文書「Revoking refresh tokens」で確かめた。CCP は、正しくないトークンにも 200 を返す）。Cookie を消す |
 | `GET /api/auth/me` | 200 で `{ character: { id, name } \| null, loginAvailable }`。ログインしていないことはエラーにしない |
 
 ### トークンの確かめ
