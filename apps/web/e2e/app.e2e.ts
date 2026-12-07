@@ -12,7 +12,7 @@ test("the app page loads and the server answers through the /api proxy", async (
   const health = await page.request.get("/api/health");
   expect(await health.json()).toEqual({ status: "ok" });
   const universe = await page.request.get("/data/universe.json");
-  expect(universe.ok()).toBe(true);
+  expect(universe.headers()["content-type"]).toContain("application/json"); // not the HTML fallback
   await waitForMapData(page);
 
   // Nothing on the page depends on the time yet. Mask such parts here when they appear.
