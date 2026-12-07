@@ -1,5 +1,5 @@
 import { apiError, type ApiErrorResponse } from "@yomawari/shared/api-error";
-import type { AuthMeResponse } from "@yomawari/shared/auth";
+import { AUTH_FAILED_QUERY, type AuthMeResponse } from "@yomawari/shared/auth";
 import type { LoginUseCase, PendingLogin } from "../application/login.usecase";
 import type { SessionUseCase } from "../application/session.usecase";
 import type { Session } from "../domain/session.entity";
@@ -54,7 +54,9 @@ export class AuthController {
     cookies: AuthCookieValues,
   ): Promise<CallbackResult | ApiErrorResponse> {
     if (this.login === null) return notConfigured();
-    const failed = { redirect: new URL("/?login=failed", this.webUrl).href, session: null };
+    const failedUrl = new URL("/", this.webUrl);
+    failedUrl.searchParams.set(AUTH_FAILED_QUERY.name, AUTH_FAILED_QUERY.value);
+    const failed = { redirect: failedUrl.href, session: null };
     let result;
     try {
       result = await this.login.finish({

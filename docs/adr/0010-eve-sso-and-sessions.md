@@ -17,7 +17,7 @@
   | `EVE_SSO_CALLBACK_URL` | 既定は `http://localhost:5173/api/auth/callback`（Vite の proxy を通り、Cookie が画面と同じオリジンになる）。コールバックの URL は、いつも web のオリジンの上に置く（Cookie を web のものにするため）。CCP のアプリにも同じ URL を登録する |
   | `EVE_SSO_SCOPES` | 空白で区切ったスコープ。既定は空（ログインだけ）。ESI を使うステップで足す |
 
-- ID か Secret がなくてもサーバーは起動する。そのとき、ログインの API は 503（`unavailable`、「SSO not configured」）を返し、web はログインを使えないと示す。
+- ID か Secret がなくてもサーバーは起動する。そのとき、ログインの API は 503（`unavailable`、「SSO not configured」）を返し、web の見出しにはログインのボタンを出さない（何も出さない）。
 - ログインが終わると、サーバーのログに、キャラクターの ID、許されたスコープ、リフレッシュトークンの有無を1行書く（トークンそのものは書かない）。失敗したら理由を1行書く（利用者が断ったときは、CCP の `error` を、英小文字と `_` だけのときに添える）。セッションの保存に失敗しても、`/?login=failed` へ戻す。
 - 外への HTTP は `fetch` で、User-Agent は `yomawari`、トークンと取り消しの要求は 10 秒で打ち切る。SSO の JSON は infrastructure で zod で確かめる。断られたときは、CCP の `error`（`invalid_grant` など）だけをログに書く。
 
@@ -29,6 +29,12 @@
 | `GET /api/auth/callback` | `state` を Cookie と比べ、`https://login.eveonline.com/v2/oauth/token` で code を交換し、アクセストークン（JWT）を確かめて、セッションを作る。終わったら web の `/` へ、失敗したら `/?login=failed` へ 302 で送る |
 | `POST /api/auth/logout` | セッションを消し、リフレッシュトークンを `https://login.eveonline.com/v2/oauth/revoke` で取り消す（失敗してもログに書くだけで、ログアウトは終える。URL、form の `token_type_hint=refresh_token` と `token`、Basic の認証は、2026-12-07 に CCP の文書「Revoking refresh tokens」で確かめた。CCP は、正しくないトークンにも 200 を返す）。Cookie を消す |
 | `GET /api/auth/me` | 200 で `{ character: { id, name } \| null, loginAvailable }`。ログインしていないことはエラーにしない |
+
+### web の見出し（11a-3）
+
+- 見出しの右の端に、ログインしていなければ「Log in with EVE Online」のリンク（`/api/auth/login` へのただのリンク。CCP の画像のボタンではなく、ほかのボタンと同じ見た目の文字のボタン）、ログインしていればキャラクターの顔（`https://images.evetech.net/characters/<id>/portrait?size=32`、名前が隣にあるので `alt` は空）と名前と「Log out」のボタンを出す。ログアウトは `POST /api/auth/logout` で、答え（`me` と同じ形）をそのまま新しい状態にする（聞き直さない）。待つ間はボタンを押せなくし、終わったらフォーカスをログインのリンクへ移す。ログアウトが失敗したら（エラーの答え、またはつながらない）、セッションが残っているかもしれないので、表示はそのままにし、「Could not log out. Try again.」の知らせを出し、フォーカスをボタンへ戻す（もう一度押せる）。
+- 読み込み中、`me` の失敗、ログインが使えないときは何も出さない。どの状態でも高さは同じで、見出しは動かない。
+- `/?login=failed` で開いたら、短い知らせ（閉じられる）を出し、アドレスからそのパラメーターを消す（再読み込みで二度出さない）。知らせは見出しの中に置き、見出しのすぐ下に浮かせる（見出しが折り返しても重ならず、ほかは動かない）。一度に出す知らせは1つで、閉じたらフォーカスをページの題（`h1`）へ移す。
 
 ### トークンの確かめ
 

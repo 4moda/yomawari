@@ -1,0 +1,32 @@
+// Floats just below the header (the header is its containing block), at its right end, so it
+// follows a wrapped header and moves nothing when it shows or hides.
+.notice {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 8px);
+  right: 24px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--color-danger);
+  border-radius: 4px;
+  background-color: var(--color-surface);
+  color: var(--color-text);
+}
+
+.close {
+  min-width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 4px;
+  background-color: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
