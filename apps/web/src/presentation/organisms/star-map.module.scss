@@ -58,6 +58,7 @@
 }
 
 // A dark halo (stroke painted under the fill) keeps a label readable over lines.
+// The font sizes match LABEL in the component, which estimates the label boxes from them.
 .label {
   fill: var(--color-text);
   stroke: var(--color-bg);
@@ -71,6 +72,16 @@
 .centre .label {
   font-size: 18px;
   font-weight: 700;
+}
+
+// A name that would overlap one nearer the centre, shown while its system is hovered or focused.
+.hidden {
+  visibility: hidden;
+}
+
+.system:hover .hidden,
+.system:focus-visible .hidden {
+  visibility: visible;
 }
 
 .high {
