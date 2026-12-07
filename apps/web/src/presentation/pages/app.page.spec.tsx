@@ -41,6 +41,7 @@ const universe: UniverseSource = {
     Promise.resolve({
       sde: { buildNumber: 3772124 },
       universeMapBox: { width: 1000, height: 1000 },
+      regions: [],
       systems: [],
       stargates: [],
     } as unknown as UniverseFile),

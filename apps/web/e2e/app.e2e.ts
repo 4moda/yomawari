@@ -126,10 +126,14 @@ test("the universe map draws the whole universe and zooms with the buttons", asy
   expect(lengths).toHaveLength(4);
   for (const count of lengths) expect(count).toBeGreaterThan(500);
   await waitForMapData(page);
+  // Region names when zoomed out (decorative text over the picture).
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot("universe-map.png", { fullPage: true });
 
-  // Four presses (1.5x each, about 5x) around the middle of the map.
+  // Four presses (1.5x each, about 5x) around the middle of the map: system names, no regions.
   for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "Zoom in" }).click();
-  await expect(map.locator("g")).toHaveAttribute("transform", /scale\(5\.0625\)$/);
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(5\.0625\)$/);
+  await expect(map.getByText("The Forge", { exact: true })).toHaveCount(0);
+  await expect(map.locator("text").first()).toBeVisible();
   await expect(page).toHaveScreenshot("universe-map-zoomed.png", { fullPage: true });
 });

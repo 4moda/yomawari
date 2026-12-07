@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { type LabelCandidate, placeLabels } from "./label-placement.service";
+import { boxesOverlap, type LabelCandidate, placeLabels } from "./label-placement.service";
 
-/** A 40 x 10 name box at (left, top), with its marker far above, out of the way. */
-function label(id: number, name: string, distance: number, left: number, top = 0): LabelCandidate {
+/**
+ * A 40 x 10 name box at (left, top), with its marker far above, out of the way. Rank 0 stands for
+ * the neighbourhood map's centre, which always shows.
+ */
+function label(id: number, name: string, rank: number, left: number, top = 0): LabelCandidate {
   const marker = { left, top: -100, width: 10, height: 10 };
-  return { id, name, distance, box: { left, top, width: 40, height: 10 }, marker };
+  return { id, name, rank, always: rank === 0, box: { left, top, width: 40, height: 10 }, marker };
 }
 
 describe("placeLabels", () => {
@@ -20,7 +23,7 @@ describe("placeLabels", () => {
     );
   });
 
-  it("prefers fewer jumps from the centre, then the name, then the id", () => {
+  it("prefers a lower rank, then the name, then the id", () => {
     expect(placeLabels([label(2, "Ikuchi", 2, 0), label(3, "Niyabainen", 1, 20)])).toEqual(
       new Set([3]),
     );
@@ -56,7 +59,30 @@ describe("placeLabels", () => {
     expect(placeLabels([label(1, "A", 0, 0), dot])).toEqual(new Set([1, 2]));
   });
 
+  it("places names without markers (region names) by rank alone, larger regions first", () => {
+    const region = (id: number, name: string, systems: number, left: number): LabelCandidate => ({
+      id,
+      name,
+      rank: -systems,
+      box: { left, top: 0, width: 40, height: 10 },
+    });
+
+    expect(placeLabels([region(1, "Small", 5, 0), region(2, "Large", 90, 20)])).toEqual(
+      new Set([2]),
+    );
+    // Not `always`, so a region name can be hidden even when it comes first.
+    expect(placeLabels([region(1, "Only", 1, 0)])).toEqual(new Set([1]));
+  });
+
   it("shows nothing for no labels", () => {
     expect(placeLabels([])).toEqual(new Set());
+  });
+
+  it("tells whether two boxes overlap; touching is not overlapping", () => {
+    const a = { left: 0, top: 0, width: 10, height: 10 };
+
+    expect(boxesOverlap(a, { left: 5, top: 5, width: 10, height: 10 })).toBe(true);
+    expect(boxesOverlap(a, { left: 10, top: 0, width: 10, height: 10 })).toBe(false);
+    expect(boxesOverlap(a, { left: 0, top: 20, width: 10, height: 10 })).toBe(false);
   });
 });

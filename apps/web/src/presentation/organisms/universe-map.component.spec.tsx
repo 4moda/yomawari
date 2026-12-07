@@ -7,20 +7,30 @@ import { UniverseMap } from "./universe-map.component";
 
 function system(
   id: number,
+  name: string,
+  regionId: number,
   securityBand: UniverseSystem["securityBand"],
   at: { x: number; y: number } | null,
 ) {
-  return { id, securityBand, universeMap: at } as UniverseSystem;
+  return { id, name, regionId, securityBand, universeMap: at } as UniverseSystem;
 }
 
-/** Three k-space systems in a line by gate (high - low - null), and a J-space system. */
+/**
+ * Three k-space systems in a line by gate (high - low - null) in two regions, and a J-space
+ * system in a region with nothing on the map.
+ */
 const universe = {
   universeMapBox: { width: 1000, height: 1000 },
+  regions: [
+    { id: 10000002, name: "The Forge" },
+    { id: 10000047, name: "Providence" },
+    { id: 11000001, name: "A-R00001" },
+  ],
   systems: [
-    system(30000142, "high", { x: 100, y: 200 }),
-    system(30002813, "low", { x: 300, y: 400.5 }),
-    system(30001000, "null", { x: 500, y: 600 }),
-    system(31000005, "wormhole", null),
+    system(30000142, "Jita", 10000002, "high", { x: 100, y: 200 }),
+    system(30002813, "Tama", 10000002, "low", { x: 300, y: 400.5 }),
+    system(30001000, "Amamake", 10000047, "null", { x: 500, y: 550 }),
+    system(31000005, "Thera", 11000001, "wormhole", null),
   ],
   stargates: [
     { from: 30000142, to: 30002813 },
@@ -37,6 +47,15 @@ function show() {
   const layer = svg?.querySelector(":scope > g");
   if (!svg || !layer) throw new Error("no map");
   return { svg, layer };
+}
+
+/** The names on the map, as drawn. */
+function names(svg: SVGSVGElement) {
+  return [...svg.querySelectorAll("text")].map((text) => text.textContent);
+}
+
+function press(name: string, times = 1) {
+  for (let i = 0; i < times; i++) fireEvent.click(screen.getByRole("button", { name }));
 }
 
 describe("UniverseMap", () => {
@@ -63,10 +82,10 @@ describe("UniverseMap", () => {
     const paths = [...show().layer.querySelectorAll("path")];
 
     expect(paths.map((p) => [p.getAttribute("class"), p.getAttribute("d")])).toEqual([
-      [expect.stringMatching(/gates/), "M100 200L300 400.5M500 600L300 400.5"],
+      [expect.stringMatching(/gates/), "M100 200L300 400.5M500 550L300 400.5"],
       [expect.stringMatching(/dots.*high/), "M100 200h0"],
       [expect.stringMatching(/dots.*low/), "M300 400.5h0"],
-      [expect.stringMatching(/dots.*null/), "M500 600h0"],
+      [expect.stringMatching(/dots.*null/), "M500 550h0"],
     ]);
   });
 
@@ -74,9 +93,6 @@ describe("UniverseMap", () => {
   // same zoom. The box is 1000 x 1000, so a button zooms around (500, 500).
   it("zooms the map layer with the buttons, between 1x and 16x, and resets", () => {
     const { svg, layer } = show();
-    const press = (name: string, times = 1) => {
-      for (let i = 0; i < times; i++) fireEvent.click(screen.getByRole("button", { name }));
-    };
 
     press("Zoom out");
     expect(layer.getAttribute("transform")).toBe("translate(0,0) scale(1)");
@@ -99,7 +115,37 @@ describe("UniverseMap", () => {
     expect(layer.getAttribute("transform")).toBe("translate(0,0) scale(1)");
   });
 
-  it("does not render in React during a zoom or when it ends", () => {
+  // jsdom does not lay out, so the whole 1000 x 1000 box is in view at one unit a pixel.
+  it("names the regions below 4x and the systems in view from 4x", () => {
+    const { svg } = show();
+
+    // The Forge's name is at the mean of Jita and Tama, (200, 300.25).
+    expect(names(svg)).toEqual(["The Forge", "Providence"]);
+    expect(svg.querySelector("text")?.parentElement?.getAttribute("transform")).toBe(
+      "translate(200 300.25)",
+    );
+
+    // Four presses (1.5x each) zoom to about 5x around (500, 500): Amamake is drawn at (500, 753),
+    // Jita and Tama off the screen.
+    press("Zoom in", 4);
+    expect(names(svg)).toEqual(["Amamake"]);
+
+    press("Reset zoom");
+    expect(names(svg)).toEqual(["The Forge", "Providence"]);
+  });
+
+  it("keeps the names out of the accessibility tree and out of the pointer's way", () => {
+    const { svg } = show();
+    const layer = svg.querySelector("text")?.closest("[aria-hidden]");
+
+    expect(layer?.getAttribute("aria-hidden")).toBe("true");
+    expect(layer?.getAttribute("class")).toMatch(/names/); // pointer-events: none (SCSS)
+    expect((layer as SVGGElement | null)?.style.getPropertyValue("--map-unit")).toBe("1");
+    expect(svg.querySelectorAll("[tabindex]")).toHaveLength(0);
+    expect(screen.getByRole("img", { name: "Universe map" })).toBe(svg);
+  });
+
+  it("renders in React once per gesture, when it ends, and not during it", () => {
     // d3-zoom ends a wheel gesture 150 ms after the last wheel event.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
@@ -117,11 +163,15 @@ describe("UniverseMap", () => {
       fireEvent.wheel(svg, { deltaY: -100 });
       fireEvent.wheel(svg, { deltaY: -100 });
       act(() => {
-        vi.advanceTimersByTime(150);
+        vi.advanceTimersByTime(100);
       });
-
       expect(svg.querySelector("g")?.getAttribute("transform")).not.toBe("translate(0,0) scale(1)");
       expect(onRender).toHaveBeenCalledTimes(commits);
+
+      act(() => {
+        vi.advanceTimersByTime(50);
+      });
+      expect(onRender).toHaveBeenCalledTimes(commits + 1);
     } finally {
       vi.useRealTimers();
     }
