@@ -3,6 +3,8 @@ import {
   type MapView,
   type NamedPoint,
   regionPoints,
+  sameView,
+  screenArea,
   SYSTEM_NAMES_FROM,
   universeNames,
 } from "./universe-names.service";
@@ -31,6 +33,48 @@ describe("regionPoints", () => {
       { id: 1, name: "The Forge", x: 50, y: 25, systems: 2 },
       { id: 3, name: "Delve", x: 400, y: 400, systems: 1 },
     ]);
+  });
+});
+
+describe("screenArea", () => {
+  const box = { width: 1000, height: 1000 };
+
+  it("adds the map beside the box on a wide screen", () => {
+    // 2000 x 500 px: the box is 500 px tall, so 2 units a pixel and 4000 units across.
+    expect(screenArea(box, { width: 2000, height: 500 })).toEqual({
+      unit: 2,
+      area: { left: -1500, top: 0, width: 4000, height: 1000 },
+    });
+  });
+
+  it("adds the map above and below the box on a tall screen", () => {
+    expect(screenArea(box, { width: 250, height: 500 })).toEqual({
+      unit: 4,
+      area: { left: 0, top: -500, width: 1000, height: 2000 },
+    });
+  });
+
+  it("is the box itself when the screen has its shape", () => {
+    expect(screenArea(box, { width: 500, height: 500 })).toEqual({
+      unit: 2,
+      area: { left: 0, top: 0, width: 1000, height: 1000 },
+    });
+  });
+
+  it("is the whole box, one unit a pixel, for an svg with no size", () => {
+    expect(screenArea(box, { width: 0, height: 0 })).toEqual({
+      unit: 1,
+      area: { left: 0, top: 0, width: 1000, height: 1000 },
+    });
+  });
+});
+
+describe("sameView", () => {
+  it("compares the zoom, the unit and the area", () => {
+    expect(sameView(view(2, 10, 20), view(2, 10, 20))).toBe(true);
+    expect(sameView(view(2, 10, 20), view(2, 10, 21))).toBe(false);
+    expect(sameView(view(2), { ...view(2), unit: 2 })).toBe(false);
+    expect(sameView(view(2), { ...view(2), area: { ...view(2).area, width: 999 } })).toBe(false);
   });
 });
 
@@ -86,6 +130,13 @@ describe("universeNames", () => {
   });
 
   const system = (id: number, name: string, x: number, y: number) => ({ id, name, x, y });
+
+  it("counts a zoom a hair under 4x (wheel rounding) as 4x", () => {
+    const names = universeNames(view(3.9999), [region(1, "Region", 100, 1)], []);
+
+    expect(names.kind).toBe("system");
+    expect(universeNames(view(3.99), [region(1, "Region", 100, 1)], []).kind).toBe("region");
+  });
 
   it("names the systems in view from 4x, and no regions", () => {
     // At 4x a point p is drawn at 4p, so only systems below 250 (plus the margin) are in view.

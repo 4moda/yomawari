@@ -1,11 +1,13 @@
 import type { UniverseFile } from "@yomawari/shared/universe";
 import { select } from "d3-selection";
-import { type D3ZoomEvent, zoom, zoomIdentity, type ZoomTransform } from "d3-zoom";
+import { type D3ZoomEvent, zoom, zoomIdentity, zoomTransform, type ZoomTransform } from "d3-zoom";
 import { type CSSProperties, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   type MapView,
   regionPoints,
+  sameView,
+  screenArea,
   SYSTEM_BASELINE,
   universeNames,
 } from "../../domain/universe-names.service";
@@ -47,30 +49,15 @@ export function UniverseMap({ universe }: { universe: UniverseState }) {
   return <UniverseSvg universe={universe.value} />;
 }
 
-/**
- * The zoom with the part of the box on the screen and the box units per screen pixel. The svg
- * fits the box inside itself and centres it ("meet"), so wider screens show more of the map
- * beside the box. Before layout (and in jsdom) the svg has no size: the whole box, one unit a pixel.
- */
+/** The view for the svg as it is now on the screen, under the zoom. */
 function viewOf(
   svg: SVGSVGElement,
   transform: ZoomTransform,
-  width: number,
-  height: number,
+  box: { width: number; height: number },
 ): MapView {
   const { k, x, y } = transform;
-  const screen = svg.getBoundingClientRect();
-  if (screen.width === 0 || screen.height === 0) {
-    return { k, x, y, unit: 1, area: { left: 0, top: 0, width, height } };
-  }
-  const unit = Math.max(width / screen.width, height / screen.height);
-  const area = {
-    left: (width - screen.width * unit) / 2,
-    top: (height - screen.height * unit) / 2,
-    width: screen.width * unit,
-    height: screen.height * unit,
-  };
-  return { k, x, y, unit, area };
+  const { width, height } = svg.getBoundingClientRect();
+  return { k, x, y, ...screenArea(box, { width, height }) };
 }
 
 /**
@@ -119,6 +106,15 @@ function UniverseSvg({ universe }: { universe: UniverseFile }) {
   useLayoutEffect(() => {
     const svg = svgRef.current;
     if (svg === null) return;
+    // Places the names again, unless nothing moved (a click without a drag also ends a gesture).
+    // Only this effect sets the view, so it remembers the last one it set.
+    let placed: MapView | null = null;
+    const place = (transform: ZoomTransform) => {
+      const next = viewOf(svg, transform, { width, height });
+      if (placed !== null && sameView(placed, next)) return;
+      placed = next;
+      setView(next);
+    };
     const whole: [[number, number], [number, number]] = [
       [0, 0],
       [width, height],
@@ -131,15 +127,25 @@ function UniverseSvg({ universe }: { universe: UniverseFile }) {
         svg.style.setProperty("--map-zoom", String(transform.k));
       })
       .on("end", ({ transform }: D3ZoomEvent<SVGSVGElement, unknown>) => {
-        setView(viewOf(svg, transform, width, height));
+        place(transform);
       });
     // No double-click zoom: a click will pick a system (10e-3b-2), as on the neighbourhood map.
     const selection = select(svg).call(behaviour).on("dblclick.zoom", null);
     // Ends at once, so the first names are placed for the svg's real size before the first paint.
     behaviour.transform(selection, zoomIdentity);
+    // A new size of the svg changes the area on the screen and the units per pixel. jsdom has no
+    // ResizeObserver.
+    const resize =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(() => {
+            place(zoomTransform(svg));
+          });
+    resize?.observe(svg);
     return () => {
       selection.on(".zoom", null);
       behaviour.on("end", null);
+      resize?.disconnect();
     };
   }, [behaviour, width, height]);
 

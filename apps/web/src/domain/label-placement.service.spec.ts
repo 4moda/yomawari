@@ -70,8 +70,19 @@ describe("placeLabels", () => {
     expect(placeLabels([region(1, "Small", 5, 0), region(2, "Large", 90, 20)])).toEqual(
       new Set([2]),
     );
-    // Not `always`, so a region name can be hidden even when it comes first.
-    expect(placeLabels([region(1, "Only", 1, 0)])).toEqual(new Set([1]));
+  });
+
+  it("hides a rank-0 name over another's dot unless it is marked always", () => {
+    const over = { ...label(1, "A", 0, 0), always: false };
+    const dot = { ...label(2, "B", 1, 100), marker: { left: 10, top: 2, width: 6, height: 6 } };
+
+    expect(placeLabels([over, dot])).toEqual(new Set([2]));
+  });
+
+  it("does not check a name against its own marker, which it sits beside", () => {
+    const own = { ...label(1, "A", 1, 0), marker: { left: 10, top: 2, width: 6, height: 6 } };
+
+    expect(placeLabels([own])).toEqual(new Set([1]));
   });
 
   it("shows nothing for no labels", () => {

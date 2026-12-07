@@ -15,7 +15,7 @@ export const SYSTEM_NAMES_FROM = 4;
 const REGION_FONT = 13;
 const SYSTEM_FONT = 11;
 export const SYSTEM_BASELINE = 14;
-/** Half the widest dot (4 px from about 3x, as in the SCSS). */
+/** Half the widest dot (4 px from about 3x, as in the SCSS). A dot blocks the other names. */
 const DOT_RADIUS = 2;
 /** Rough character widths in em; region names are bold. An estimate is enough. */
 const CHAR_WIDTH = { region: 0.65, system: 0.6 };
@@ -45,6 +45,43 @@ export interface MapView {
   y: number;
   area: LabelBox;
   unit: number;
+}
+
+/**
+ * The part of the box on the screen and the box units per screen pixel, for a box drawn in an svg
+ * of `screen` pixels. The svg fits the box inside itself and centres it ("meet"), so a screen of
+ * another shape shows more of the map beside the box (or above and below it). An svg with no size
+ * (before layout, and in jsdom) counts as the whole box, one unit a pixel.
+ */
+export function screenArea(
+  box: { width: number; height: number },
+  screen: { width: number; height: number },
+): { unit: number; area: LabelBox } {
+  if (screen.width === 0 || screen.height === 0) {
+    return { unit: 1, area: { left: 0, top: 0, width: box.width, height: box.height } };
+  }
+  const unit = Math.max(box.width / screen.width, box.height / screen.height);
+  const area = {
+    left: (box.width - screen.width * unit) / 2,
+    top: (box.height - screen.height * unit) / 2,
+    width: screen.width * unit,
+    height: screen.height * unit,
+  };
+  return { unit, area };
+}
+
+/** Whether two views are the same, so the names need not be placed again. */
+export function sameView(a: MapView, b: MapView): boolean {
+  return (
+    a.k === b.k &&
+    a.x === b.x &&
+    a.y === b.y &&
+    a.unit === b.unit &&
+    a.area.left === b.area.left &&
+    a.area.top === b.area.top &&
+    a.area.width === b.area.width &&
+    a.area.height === b.area.height
+  );
 }
 
 /** The names to draw: region names or system names, at their points in the map's box. */
@@ -84,7 +121,9 @@ export function universeNames(
   regions: readonly RegionPoint[],
   systems: readonly NamedPoint[],
 ): UniverseNames {
-  if (view.k < SYSTEM_NAMES_FROM) {
+  // The wheel multiplies the zoom step by step, so "4x" may come out as 3.9999...; a small
+  // tolerance counts that as 4x.
+  if (view.k < SYSTEM_NAMES_FROM - 1e-3) {
     const candidates = regions.flatMap((region): LabelCandidate[] => {
       const box = nameBox(view, region, "region");
       return within(box, view.area) ? [{ ...region, rank: -region.systems, box }] : [];

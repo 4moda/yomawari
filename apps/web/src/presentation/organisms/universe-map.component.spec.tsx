@@ -145,6 +145,53 @@ describe("UniverseMap", () => {
     expect(screen.getByRole("img", { name: "Universe map" })).toBe(svg);
   });
 
+  it("places the names again when the svg changes size", () => {
+    const observers: ResizeObserverCallback[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          observers.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      const { svg } = show();
+      const unit = () =>
+        svg.querySelector<SVGGElement>("[aria-hidden]")?.style.getPropertyValue("--map-unit");
+      expect(unit()).toBe("1");
+
+      // 500 x 250 px: the 1000 x 1000 box is 250 px tall, so 4 units a pixel.
+      svg.getBoundingClientRect = () => ({ width: 500, height: 250 }) as DOMRect;
+      act(() => {
+        for (const callback of observers) callback([], {} as ResizeObserver);
+      });
+
+      expect(unit()).toBe("4");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not render again for a gesture that moves nothing", () => {
+    const onRender = vi.fn();
+    render(
+      <Profiler id="universe" onRender={onRender}>
+        <UniverseMap universe={{ status: "ok", value: universe }} />
+      </Profiler>,
+      { wrapper: I18nProvider },
+    );
+    const commits = onRender.mock.calls.length;
+
+    // Already at 1x: d3-zoom still starts and ends a gesture, as it does for a click.
+    press("Zoom out");
+    press("Reset zoom");
+
+    expect(onRender).toHaveBeenCalledTimes(commits);
+  });
+
   it("renders in React once per gesture, when it ends, and not during it", () => {
     // d3-zoom ends a wheel gesture 150 ms after the last wheel event.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
