@@ -39,4 +39,4 @@ yarn check     # lint, format, types, file rules, tests, build
 
 EVE Online and all related materials are trademarks of CCP hf. This project is not affiliated with CCP.
 
-The star map data comes from CCP's static data export and is used under the [EVE Developer License](https://developers.eveonline.com/license-agreement). © CCP hf. All rights reserved. "EVE", "EVE Online", "CCP", and all related logos and images are trademarks or registered trademarks of CCP hf.
+The star map data comes from CCP's static data export and is used under the [EVE Developer License](https://developers.eveonline.com/license-agreement). © 2014 CCP hf. All rights reserved. "EVE", "EVE Online", "CCP", and all related logos and images are trademarks or registered trademarks of CCP hf.

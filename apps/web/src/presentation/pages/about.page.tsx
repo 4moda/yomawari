@@ -5,8 +5,8 @@ import { AppShellTemplate } from "../templates/app-shell.template";
 import styles from "./about.module.scss";
 
 const LICENSE_URL = "https://developers.eveonline.com/license-agreement";
-/** Written by the build (build.license in vite.config.ts); not in the dev server. */
-const THIRD_PARTY_LICENSES_URL = "/licenses.txt";
+/** Written by the build (build.license in vite.config.ts); the dev server has no such file. */
+const THIRD_PARTY_LICENSES_URL = `${import.meta.env.BASE_URL}licenses.txt`;
 
 /**
  * What yomawari is, the CCP notice that the EVE Developer License asks for (7.1) with the SDE

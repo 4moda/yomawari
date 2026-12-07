@@ -35,7 +35,7 @@ describe("AboutPage", () => {
     show();
 
     const main = screen.getByRole("main");
-    expect(main.textContent).toContain("© CCP hf. All rights reserved.");
+    expect(main.textContent).toContain("© 2014 CCP hf. All rights reserved.");
     expect(main.textContent).toContain("This project is not affiliated with CCP.");
     expect(screen.getByRole("link", { name: "EVE Developer License" }).getAttribute("href")).toBe(
       "https://developers.eveonline.com/license-agreement",
