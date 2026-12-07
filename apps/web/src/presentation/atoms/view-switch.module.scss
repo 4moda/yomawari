@@ -14,7 +14,8 @@
 
   &[aria-pressed="true"] {
     border-color: var(--color-accent);
-    color: var(--color-text);
+    background-color: var(--color-accent);
+    color: var(--color-bg);
   }
 
   &:focus-visible {

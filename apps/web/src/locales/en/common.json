@@ -24,7 +24,7 @@
     "summary_other": "{{count}} systems in a {{jumps}}-jump range"
   },
   "views": {
-    "label": "Screen",
+    "label": "View",
     "neighborhood": "Neighbourhood",
     "universe": "Universe"
   },

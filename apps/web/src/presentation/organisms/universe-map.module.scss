@@ -36,9 +36,11 @@
 }
 
 // Each dot is a zero-length segment; the round cap draws it as a circle of the stroke's width.
+// Small far out, so crowded regions do not merge into blobs; full size from about 3x.
+// --map-zoom is set by the zoom.
 .dots {
   stroke-linecap: round;
-  stroke-width: 4;
+  stroke-width: clamp(2px, calc(var(--map-zoom, 1) * 1.25px), 4px);
 }
 
 .high {

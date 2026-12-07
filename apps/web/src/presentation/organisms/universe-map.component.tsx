@@ -37,15 +37,19 @@ export function UniverseMap({ universe }: { universe: UniverseState }) {
 
 /**
  * Every k-space system and gate as SVG, in four paths (ADR 0008): the gates, then the dots of each
- * band. The strokes do not scale, so the zoom changes nothing but the layer's transform. d3-zoom
- * writes it straight to the DOM, with no React render.
+ * band. The strokes do not scale, so the zoom changes nothing but the layer's transform and
+ * `--map-zoom` (which sizes the dots in the SCSS). d3-zoom writes both straight to the DOM, with no
+ * React render.
  */
 function UniverseSvg({ universe }: { universe: UniverseFile }) {
   const { t } = useTranslation();
   const { width, height } = universe.universeMapBox;
   const svgRef = useRef<SVGSVGElement>(null);
   const layerRef = useRef<SVGGElement>(null);
-  const [behaviour] = useState(() => zoom<SVGSVGElement, unknown>().scaleExtent([1, MAX_ZOOM]));
+  // A pointer that moves more than 4 px is a drag, and d3-zoom swallows the click that follows.
+  const [behaviour] = useState(() =>
+    zoom<SVGSVGElement, unknown>().scaleExtent([1, MAX_ZOOM]).clickDistance(4),
+  );
 
   const paths = useMemo(() => {
     // J-space has no place on the map (universeMap is null there).
@@ -69,8 +73,10 @@ function UniverseSvg({ universe }: { universe: UniverseFile }) {
       .translateExtent(whole)
       .on("zoom", ({ transform }: D3ZoomEvent<SVGSVGElement, unknown>) => {
         layerRef.current?.setAttribute("transform", transform.toString());
+        svg.style.setProperty("--map-zoom", String(transform.k));
       });
-    const selection = select(svg).call(behaviour);
+    // No double-click zoom: a click will pick a system (10e-3b), as on the neighbourhood map.
+    const selection = select(svg).call(behaviour).on("dblclick.zoom", null);
     behaviour.transform(selection, zoomIdentity);
     return () => {
       selection.on(".zoom", null);

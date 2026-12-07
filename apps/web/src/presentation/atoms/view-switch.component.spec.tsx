@@ -7,7 +7,7 @@ describe("ViewSwitch", () => {
   it("is a labelled group with the shown screen's button pressed", () => {
     render(<ViewSwitch value="universe" onChange={vi.fn()} />, { wrapper: I18nProvider });
 
-    const group = screen.getByRole("group", { name: "Screen" });
+    const group = screen.getByRole("group", { name: "View" });
     expect(
       [...group.querySelectorAll("button")].map((b) => [
         b.textContent,

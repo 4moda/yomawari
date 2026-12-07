@@ -24,7 +24,7 @@ JSON を `JSON.stringify(_, null, 2)` で字下げして書く。配列はどれ
 | `stargates` | ゲートでつながる2つの星系 `{ from, to }`。組ごとに1つ、`from` < `to` |
 
 - `universeMap` は、宇宙全体を `universeMapBox` に入れた時の星系の位置（0.1 に丸める）。`MapProjection` で `position2D` から作るので、画面にそのまま使える。y は下へ増え、北が上。縦横の比は保ち、余った向きは真ん中に寄せる。`position2D` が `null` なら `null`。
-- `securityBand` は地図の色分けのセキュリティ帯。決まりは server の domain（`security-band.value.ts`、docs/domain/contexts.md）にあり、`sde:import` がその決まりで1度だけ計算して書く。server と web はこの値をそのまま使い、web は決まりを持たない。
+- `securityBand` は地図の色分けのセキュリティ帯。決まりは server の domain（`security-band.value.ts`、docs/domain/contexts.md）にあり、`sde:import` がその決まりで計算して書く。web はこの値をそのまま使い、決まりを持たない。server は読み込みで形を確かめるだけで、API の `securityBand` は実行時に domain の決まり（`securityBandOf`）で求める。決まりの元は server の domain なので、消さない。
 - ID が 32000000 以上の星系は入れない（ADR 0004）。
 - 大きさ（ビルド 3772124）: 地域 103、星座 1133、星系 8089、ゲートの組 6991。約 4.1 MB、gzip で約 510 KB。
 

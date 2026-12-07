@@ -1,4 +1,4 @@
-﻿import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 /** The footer line comes from the static universe file; wait for it so screenshots are stable. */
 async function waitForMapData(page: Page) {
