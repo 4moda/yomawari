@@ -34,7 +34,13 @@
 - 利用者は、Web の画面から EVE SSO（OAuth 2.0 の認可コード方式）でログインします。
 - サーバーは CCP に登録した Web アプリとして、Client ID と Client Secret を環境変数から読みます。
 - 使う ESI のスコープは読み取りだけです（現在地、コンタクト＝スタンディングなど）。
+- ログインの後は、サーバーのセッションとその ID の Cookie で利用者を見分けます。リフレッシュトークンはサーバーの中だけに置きます。詳しくは [ADR 0010](adr/0010-eve-sso-and-sessions.md) にあります。
 - 将来、コーポやアライアンスで共有するときは、グループ単位で設定（インテルのチャンネル名、Ansiblex）を共有します。
+
+## 保存
+
+- 集約ごとに、キーだけで引くリポジトリ（get・put・delete）を application のポートにします。集約をまたぐ問い合わせやトランザクションは使いません。
+- 手元では Node の組み込みの `node:sqlite` で1つのファイルに保存し、集約を JSON の文書として持ちます。クラウド（DynamoDB や Cloudflare の D1・KV）へは infrastructure と `composition-root.ts` だけを替えて移ります。詳しくは [ADR 0009](adr/0009-key-based-storage.md) にあります。
 
 ## 静的データ
 
