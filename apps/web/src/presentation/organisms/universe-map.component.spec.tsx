@@ -61,6 +61,31 @@ function press(name: string, times = 1) {
   for (let i = 0; i < times; i++) fireEvent.click(screen.getByRole("button", { name }));
 }
 
+/**
+ * A mouse event with `window` as its view, where d3-zoom listens during a drag. jsdom's
+ * constructor does not take this `window` as the view, so it is set on the event.
+ */
+function mouse(target: EventTarget, type: string, clientX: number, clientY = 500) {
+  const event = new MouseEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    clientX,
+    clientY,
+  });
+  Object.defineProperty(event, "view", { value: window });
+  act(() => {
+    target.dispatchEvent(event);
+  });
+}
+
+function transformOf(layer: Element) {
+  const match = /translate\(([-\d.]+),([-\d.]+)\) scale\(([\d.]+)\)/.exec(
+    layer.getAttribute("transform") ?? "",
+  );
+  if (!match) throw new Error(`unexpected transform: ${layer.getAttribute("transform") ?? ""}`);
+  return { x: Number(match[1]), y: Number(match[2]), k: Number(match[3]) };
+}
+
 describe("UniverseMap", () => {
   it("says the map is loading, or that it failed", () => {
     const { rerender } = render(<UniverseMap universe={{ status: "loading" }} {...noPick} />, {
@@ -127,6 +152,8 @@ describe("UniverseMap", () => {
     expect(ring()?.getAttribute("transform")).toBe("translate(300 400.5)");
     expect(ring()?.getAttribute("aria-hidden")).toBe("true");
     expect(ring()?.getAttribute("class")).toMatch(/ring/); // counter-scaled (SCSS)
+    // Sized from the dot by CSS `r`; the attribute is the fallback.
+    expect(svg.querySelector("circle")?.getAttribute("r")).toBe("9");
     // Order in the layer: gates, three bands of dots, the ring, the names.
     expect([...layer.children].indexOf(ring() as Element)).toBe(4);
 
@@ -209,8 +236,47 @@ describe("UniverseMap", () => {
     press("Zoom in", 10);
     expect(layer.getAttribute("transform")).toBe("translate(-26500,-26500) scale(54)");
     expect(svg.style.getPropertyValue("--map-dot")).toBe("10");
+    // The reset goes to where the system names start, around the middle of the view.
+    const k = 16 / 1.5;
     press("Reset zoom");
-    expect(layer.getAttribute("transform")).toBe("translate(0,0) scale(1)");
+    expect(layer.getAttribute("transform")).toBe(
+      `translate(${String(500 - 500 * k)},${String(500 - 500 * k)}) scale(${String(k)})`,
+    );
+  });
+
+  it("resets to where the system names start, around the ringed system", () => {
+    const { svg, layer } = show({ selected: 30002813 });
+    const k = 16 / 1.5;
+
+    press("Zoom in");
+    press("Reset zoom");
+    // Tama (300, 400.5) in the middle of the box.
+    expect(layer.getAttribute("transform")).toBe(
+      `translate(${String(500 - 300 * k)},${String(500 - 400.5 * k)}) scale(${String(k)})`,
+    );
+    expect(names(svg)).toContain("Tama");
+  });
+
+  it("resets to where the system names start around the panned centre when no system is selected", async () => {
+    const { svg, layer } = show();
+
+    // 2.25x around (500, 500) -> translate(-625, -625); drag (+100, +50) -> translate(-525, -575).
+    press("Zoom in", 2);
+    mouse(svg, "mousedown", 500, 500);
+    mouse(window, "mousemove", 600, 550);
+    mouse(window, "mouseup", 600, 550);
+    expect(layer.getAttribute("transform")).toBe("translate(-525,-575) scale(2.25)");
+    // d3-drag swallows clicks on window until the next tick after a drag ends.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    // The point now in the middle of the box, (500, 500), stays there at 16/1.5x.
+    const centreX = (500 - -525) / 2.25;
+    const centreY = (500 - -575) / 2.25;
+    press("Reset zoom");
+    const after = transformOf(layer);
+    expect(after.k).toBeCloseTo(16 / 1.5, 6);
+    expect((500 - after.x) / after.k).toBeCloseTo(centreX, 6);
+    expect((500 - after.y) / after.k).toBeCloseTo(centreY, 6);
   });
 
   // jsdom has no matchMedia, so the zoom moves at once, as with reduced motion.
@@ -221,6 +287,42 @@ describe("UniverseMap", () => {
     expect(layer.getAttribute("transform")).toMatch(/scale\(1\.5\)$/);
     fireEvent.wheel(svg, { deltaY: -3, deltaMode: 1 });
     expect(layer.getAttribute("transform")).toMatch(/scale\(2\.25\)$/);
+  });
+
+  it("counts a notch of 125 px or 111 px (display scaling, browser zoom) as one step", () => {
+    const { svg, layer } = show();
+
+    fireEvent.wheel(svg, { deltaY: -125 });
+    expect(layer.getAttribute("transform")).toMatch(/scale\(1\.5\)$/);
+    fireEvent.wheel(svg, { deltaY: -111 });
+    expect(layer.getAttribute("transform")).toMatch(/scale\(2\.25\)$/);
+  });
+
+  it("keeps d3-zoom's rate for a trackpad's small steps", () => {
+    const { svg, layer } = show();
+
+    // d3-zoom's default: 2 ** (10 * 0.002).
+    fireEvent.wheel(svg, { deltaY: -10 });
+    const k = Number(/scale\(([\d.]+)\)$/.exec(layer.getAttribute("transform") ?? "")?.[1]);
+    expect(k).toBeCloseTo(2 ** 0.02, 10);
+  });
+
+  it("zooms the map, not the page, for the wheel over the zoom buttons", () => {
+    const { svg, layer } = show();
+    const bubbled = vi.fn();
+    const host = svg.parentElement?.parentElement;
+    host?.addEventListener("wheel", bubbled);
+
+    const scrolled = fireEvent.wheel(screen.getByRole("button", { name: "Zoom in" }), {
+      deltaY: -100,
+      cancelable: true,
+    });
+    expect(scrolled).toBe(false); // the default (scrolling) was prevented
+    expect(layer.getAttribute("transform")).toMatch(/scale\(1\.5\)$/);
+    // Both the original event (stopped at the frame) and the forwarded event (stopped by d3-zoom)
+    // do not bubble to ancestors.
+    expect(bubbled).not.toHaveBeenCalled();
+    host?.removeEventListener("wheel", bubbled);
   });
 
   it("does not zoom on a double click, as a click picks a system", async () => {
@@ -257,8 +359,9 @@ describe("UniverseMap", () => {
     press("Zoom in");
     expect(names(svg)).toEqual(["Amamake"]);
 
-    press("Reset zoom");
-    expect(names(svg)).toEqual(["The Forge", "Providence"]);
+    // Out again below the threshold: region names.
+    press("Zoom out", 2);
+    expect(names(svg)).toEqual(["Providence"]);
   });
 
   it("keeps the names out of the accessibility tree and out of the pointer's way", () => {
@@ -321,7 +424,7 @@ describe("UniverseMap", () => {
 
     // Already at 1x: d3-zoom still starts and ends a gesture, as it does for a click.
     press("Zoom out");
-    press("Reset zoom");
+    press("Zoom out");
 
     expect(onRender).toHaveBeenCalledTimes(commits);
   });
@@ -334,7 +437,7 @@ describe("UniverseMap", () => {
         matches: query.includes("no-preference"),
       }));
       const onRender = vi.fn();
-      const { container } = render(
+      const { container, unmount } = render(
         <Profiler id="universe" onRender={onRender}>
           <UniverseMap universe={{ status: "ok", value: universe }} {...noPick} />
         </Profiler>,
@@ -343,8 +446,166 @@ describe("UniverseMap", () => {
       const svg = container.querySelector<SVGSVGElement>("svg[aria-label]");
       const layer = svg?.querySelector(":scope > g");
       if (!svg || !layer) throw new Error("no map");
-      return { svg, layer, onRender, commits: onRender.mock.calls.length };
+      return { svg, layer, onRender, unmount, commits: onRender.mock.calls.length };
     }
+
+    const scaleOf = (layer: Element) =>
+      Number(/scale\(([\d.]+)\)/.exec(layer.getAttribute("transform") ?? "")?.[1]);
+
+    it("lets go of a glide cancelled before it starts, so the names and the next step follow", async () => {
+      try {
+        const { svg, layer, onRender, commits } = showGliding();
+
+        // The glide is scheduled, and a small wheel step (d3-zoom's own gesture) cancels it in the
+        // same tick, before its first frame.
+        press("Zoom in");
+        fireEvent.wheel(svg, { deltaY: -10 });
+        await wait(400);
+        const k = scaleOf(layer);
+        expect(k).toBeCloseTo(2 ** 0.02);
+        expect(onRender).toHaveBeenCalledTimes(commits + 1); // the names, when the wheel ended
+
+        // The next press counts from the zoom as it is, not from the cancelled glide's target.
+        press("Zoom in");
+        await wait(400);
+        expect(scaleOf(layer)).toBeCloseTo(k * 1.5);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    /** A drag of the map by the mouse, 25 px to the right every 10 ms, released while moving. */
+    async function drag(svg: SVGSVGElement) {
+      mouse(svg, "mousedown", 500);
+      for (let i = 1; i <= 5; i++) {
+        await wait(10);
+        mouse(window, "mousemove", 500 + 25 * i);
+      }
+      mouse(window, "mouseup", 625);
+    }
+
+    const translateX = (layer: Element) =>
+      Number(/translate\(([-\d.]+),/.exec(layer.getAttribute("transform") ?? "")?.[1]);
+
+    it("coasts on a little after a drag without changing scale, rendering only when it settles", async () => {
+      let observer: MutationObserver | null = null;
+      try {
+        const { svg, layer, onRender, commits } = showGliding();
+        press("Zoom in", 2); // room to pan
+        await wait(300);
+        const before = onRender.mock.calls.length;
+
+        await drag(svg);
+        const released = translateX(layer);
+        const scales: number[] = [];
+        observer = new MutationObserver(() => {
+          scales.push(scaleOf(layer));
+        });
+        observer.observe(layer, { attributes: true, attributeFilter: ["transform"] });
+        await wait(100);
+        expect(translateX(layer)).toBeGreaterThan(released);
+        expect(scaleOf(layer)).toBeCloseTo(2.25, 10);
+        expect(onRender).toHaveBeenCalledTimes(before);
+
+        await wait(400);
+        observer.disconnect();
+        const settled = translateX(layer);
+        await wait(100);
+        expect(translateX(layer)).toBe(settled);
+        // panStraight keeps the zoom fixed throughout the coast instead of dipping out.
+        expect(scales.length).toBeGreaterThan(0);
+        for (const k of scales) expect(k).toBeCloseTo(2.25, 10);
+        expect(onRender).toHaveBeenCalledTimes(before + 1);
+        expect(commits).toBeLessThan(before);
+      } finally {
+        observer?.disconnect();
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("keeps tracking the target when consecutive zoom-outs hit 1x", async () => {
+      try {
+        const { layer, onRender } = showGliding();
+        press("Zoom in", 2);
+        await wait(300);
+        const before = onRender.mock.calls.length;
+
+        // Both the second and third zoom-outs target zoomIdentity (1x); wait for the third glide to
+        // start and interrupt the second so it cannot clear the newer glide's target.
+        press("Zoom out", 2);
+        await wait(50);
+        press("Zoom out");
+        await wait(50);
+        expect(onRender).toHaveBeenCalledTimes(before);
+
+        // A zoom-in during the glide still counts from 1x, not from the mid-glide scale.
+        press("Zoom in");
+        await wait(350);
+        expect(layer.getAttribute("transform")).toBe("translate(-250,-250) scale(1.5)");
+        expect(onRender).toHaveBeenCalledTimes(before + 1);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("zooms from the current position, not the coast destination, while coasting", async () => {
+      try {
+        const { svg, layer } = showGliding();
+        press("Zoom in", 2); // 2.25x, room to pan
+        await wait(300);
+
+        await drag(svg);
+        const released = translateX(layer);
+        await wait(50);
+        const midX = translateX(layer);
+        expect(midX).toBeGreaterThan(released);
+
+        // Zooming by 1.5x around (500, 500) from midX lands at 1.5 * midX - 250.
+        press("Zoom in");
+        await wait(350);
+        expect(scaleOf(layer)).toBeCloseTo(2.25 * 1.5);
+        expect(translateX(layer)).toBeCloseTo(1.5 * midX - 250, 3);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("stops the coasting at the next press of the mouse", async () => {
+      try {
+        const { svg, layer } = showGliding();
+        press("Zoom in", 2);
+        await wait(300);
+
+        await drag(svg);
+        await wait(50);
+        mouse(svg, "mousedown", 500);
+        const held = translateX(layer);
+        await wait(300);
+        expect(translateX(layer)).toBe(held);
+        mouse(window, "mouseup", 500);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("stops a running glide when the map goes away", async () => {
+      const errors = vi.spyOn(console, "error");
+      try {
+        const { layer, unmount } = showGliding();
+
+        press("Zoom in");
+        await wait(50);
+        const k = scaleOf(layer);
+        unmount();
+        await wait(300);
+
+        expect(scaleOf(layer)).toBe(k);
+        expect(errors).not.toHaveBeenCalled();
+      } finally {
+        errors.mockRestore();
+        vi.unstubAllGlobals();
+      }
+    });
 
     it("glides a button zoom, rendering in React only when it ends", async () => {
       try {

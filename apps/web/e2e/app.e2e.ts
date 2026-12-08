@@ -209,14 +209,24 @@ test("the universe map draws the whole universe and zooms with the buttons", asy
   await expect(map.getByText("Ashab", { exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot("universe-map-zoomed.png", { fullPage: true });
 
-  // One wheel notch is one press; the cursor grabs while the left button is held.
+  // The reset goes to where the system names start (16 / 1.5), around the middle of the view.
   await page.getByRole("button", { name: "Reset zoom" }).click();
-  await expect(layer).toHaveAttribute("transform", "translate(0,0) scale(1)");
+  await expect(layer).toHaveAttribute("transform", /scale\(10\.66666/);
+  await expect(map.getByText("Ashab", { exact: true })).toBeVisible();
+
+  // One wheel notch is one press; the cursor grabs while the left button is held.
+  const scale = async () =>
+    Number(/scale\(([\d.]+)\)/.exec((await layer.getAttribute("transform")) ?? "")?.[1]);
   const box = await map.boundingBox();
   if (box === null) throw new Error("the map is not drawn");
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, -100);
-  await expect(layer).toHaveAttribute("transform", /scale\(1\.5\)$/);
+  await expect.poll(scale).toBeCloseTo(16);
+  // Over the zoom buttons (laid over the map) the wheel zooms the map too.
+  await page.getByRole("button", { name: "Zoom in" }).hover();
+  await page.mouse.wheel(0, -100);
+  await expect.poll(scale).toBeCloseTo(24);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   const cursor = () => map.evaluate((svg) => getComputedStyle(svg).cursor);
   expect(await cursor()).toBe("grab");
   await page.mouse.down();
