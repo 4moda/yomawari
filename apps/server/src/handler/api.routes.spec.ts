@@ -7,6 +7,7 @@ import {
   AUTH_ME_PATH,
 } from "@yomawari/shared/auth";
 import { HEALTH_PATH } from "@yomawari/shared/health";
+import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import {
   NEIGHBORHOOD_PATH,
   SYSTEM_SEARCH_PATH,
@@ -17,22 +18,25 @@ import type { MapController } from "../cartography/presentation/map.controller";
 import type { SystemController } from "../cartography/presentation/system.controller";
 import { HealthController } from "../health/presentation/health.controller";
 import type { AuthController } from "../identity/presentation/auth.controller";
+import { toCharacterId } from "../shared-kernel/character-id.value";
 import { createApiRoutes, type ApiControllers, type ApiRoute } from "./api.routes";
 
 /** Knows system 7 only; a system that is not a number is a bad request, "500" fails. */
 const map: Pick<MapController, "neighborhood"> = {
-  neighborhood: ({ system }) => {
-    if (system === undefined || !/^[0-9]+$/.test(system)) return apiError("badRequest", "bad");
-    if (system === "500") return apiError("internal", "failed");
-    if (system !== "7") return apiError("notFound", "unknown");
+  neighborhood: ({ system }, characterId) => {
+    if (system === undefined || !/^[0-9]+$/.test(system)) {
+      return Promise.resolve(apiError("badRequest", "bad"));
+    }
+    if (system === "500") return Promise.resolve(apiError("internal", "failed"));
+    if (system !== "7") return Promise.resolve(apiError("notFound", "unknown"));
     const body: NeighborhoodResponse = {
       start: 7,
       box: { width: 1000, height: 1000 },
       systems: [],
-      connections: [],
+      connections: characterId !== undefined ? [{ from: 7, to: 8, kind: "jumpBridge" }] : [],
       sdeBuildNumber: 1,
     };
-    return body;
+    return Promise.resolve(body);
   },
 };
 /** Finds Jita for "ji"; any other q is a bad request. */
@@ -60,6 +64,11 @@ const auth: ApiControllers["auth"] = {
       clearSession: cookies.session !== undefined && cookies.session !== "s1",
     }),
   logout: () => Promise.resolve({ character: null, loginAvailable: true }),
+  authenticate: (cookies) =>
+    Promise.resolve({
+      characterId: cookies.session === "s1" ? toCharacterId(90000001) : null,
+      clearSession: cookies.session !== undefined && cookies.session !== "s1",
+    }),
 };
 const unconfigured: Pick<AuthController, "startLogin" | "callback"> = {
   startLogin: () => apiError("unavailable", "SSO not configured"),
@@ -92,7 +101,24 @@ const settings: ApiControllers["settings"] = {
     ),
 };
 
-const controllers = { health: new HealthController(), map, system, auth, settings };
+const jumpBridges: ApiControllers["jumpBridges"] = {
+  get: () => Promise.resolve({ bridges: [] }),
+  update: (_characterId, body) =>
+    Promise.resolve(
+      body === "bad"
+        ? apiError("badRequest", "invalid")
+        : {
+            bridges: [
+              {
+                from: { id: 30000142, name: "Jita", securityStatus: 0.95, securityBand: "high" },
+                to: { id: 30004759, name: "1DQ1-A", securityStatus: -0.35, securityBand: "null" },
+              },
+            ],
+          },
+    ),
+};
+
+const controllers = { health: new HealthController(), map, system, jumpBridges, auth, settings };
 const routes = createApiRoutes(controllers, { secureCookies: false });
 
 function find(method: "GET" | "POST" | "PUT", path: string, table = routes): ApiRoute {
@@ -115,7 +141,42 @@ describe("createApiRoutes", () => {
   it("routes GET /api/map/neighborhood to the map controller with the query", async () => {
     const reply = await route(NEIGHBORHOOD_PATH).handle({ query: { system: "7" }, cookies: {} });
 
-    expect(reply).toMatchObject({ status: 200, body: { start: 7 } });
+    expect(reply).toMatchObject({ status: 200, body: { start: 7, connections: [] } });
+    expect(reply.noStore).toBeUndefined();
+  });
+
+  it("passes authenticated characterId to GET /api/map/neighborhood unless jumpBridges=false", async () => {
+    const neighborhood = route(NEIGHBORHOOD_PATH);
+
+    const authed = await neighborhood.handle({
+      query: { system: "7" },
+      cookies: { yomawari_session: "s1" },
+    });
+    expect(authed).toMatchObject({
+      status: 200,
+      body: { start: 7, connections: [{ from: 7, to: 8, kind: "jumpBridge" }] },
+      noStore: true,
+    });
+
+    const disabled = await neighborhood.handle({
+      query: { system: "7", jumpBridges: "false" },
+      cookies: { yomawari_session: "s1" },
+    });
+    expect(disabled).toMatchObject({ status: 200, body: { start: 7, connections: [] } });
+    expect(disabled.noStore).toBeUndefined();
+
+    const stale = await neighborhood.handle({
+      query: { system: "7" },
+      cookies: { yomawari_session: "old" },
+    });
+    expect(stale).toMatchObject({
+      status: 200,
+      body: { start: 7, connections: [] },
+      cookies: [
+        { name: "yomawari_session", value: "", path: "/", secure: false, maxAgeSeconds: 0 },
+      ],
+      noStore: true,
+    });
   });
 
   it("gives 400 for badRequest, 404 for notFound and 500 for internal", async () => {
@@ -289,6 +350,78 @@ describe("createApiRoutes", () => {
       status: 400,
       body: { error: { code: "badRequest", message: "invalid" } },
       cookies: [],
+      noStore: true,
+    });
+  });
+
+  it("routes GET and PUT /api/jump-bridges with noStore, 401 unauthorized, and stale cookie cleanup", async () => {
+    const getBridges = find("GET", JUMP_BRIDGES_PATH);
+    const putBridges = find("PUT", JUMP_BRIDGES_PATH);
+
+    expect(await getBridges.handle({ query: {}, cookies: { yomawari_session: "s1" } })).toEqual({
+      status: 200,
+      body: { bridges: [] },
+      cookies: [],
+      noStore: true,
+    });
+    expect(await getBridges.handle(noCookies)).toEqual({
+      status: 401,
+      body: { error: { code: "unauthorized", message: "Login required" } },
+      cookies: [],
+      noStore: true,
+    });
+    expect(await getBridges.handle({ query: {}, cookies: { yomawari_session: "old" } })).toEqual({
+      status: 401,
+      body: { error: { code: "unauthorized", message: "Login required" } },
+      cookies: [
+        { name: "yomawari_session", value: "", path: "/", secure: false, maxAgeSeconds: 0 },
+      ],
+      noStore: true,
+    });
+
+    expect(
+      await putBridges.handle({
+        query: {},
+        cookies: { yomawari_session: "s1" },
+        body: { bridges: [{ from: 30000142, to: 30004759 }] },
+      }),
+    ).toEqual({
+      status: 200,
+      body: {
+        bridges: [
+          {
+            from: { id: 30000142, name: "Jita", securityStatus: 0.95, securityBand: "high" },
+            to: { id: 30004759, name: "1DQ1-A", securityStatus: -0.35, securityBand: "null" },
+          },
+        ],
+      },
+      cookies: [],
+      noStore: true,
+    });
+    expect(
+      await putBridges.handle({
+        query: {},
+        cookies: { yomawari_session: "s1" },
+        body: "bad",
+      }),
+    ).toEqual({
+      status: 400,
+      body: { error: { code: "badRequest", message: "invalid" } },
+      cookies: [],
+      noStore: true,
+    });
+    expect(
+      await putBridges.handle({
+        query: {},
+        cookies: { yomawari_session: "old" },
+        body: { bridges: [] },
+      }),
+    ).toEqual({
+      status: 401,
+      body: { error: { code: "unauthorized", message: "Login required" } },
+      cookies: [
+        { name: "yomawari_session", value: "", path: "/", secure: false, maxAgeSeconds: 0 },
+      ],
       noStore: true,
     });
   });

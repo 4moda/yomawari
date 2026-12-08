@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 import type { StarMap } from "./cartography/infrastructure/star-map.loader";
+import { JUMP_BRIDGE_CONTROLLER_TOKEN } from "./cartography/presentation/jump-bridge.controller";
 import { MAP_CONTROLLER_TOKEN } from "./cartography/presentation/map.controller";
 import { SYSTEM_CONTROLLER_TOKEN } from "./cartography/presentation/system.controller";
 import { registerCore } from "./composition/core.registry";
@@ -43,6 +44,7 @@ export function createApp(starMap: StarMap, auth: AppAuth): Hono {
       health: container.resolve(HEALTH_CONTROLLER_TOKEN),
       map: container.resolve(MAP_CONTROLLER_TOKEN),
       system: container.resolve(SYSTEM_CONTROLLER_TOKEN),
+      jumpBridges: container.resolve(JUMP_BRIDGE_CONTROLLER_TOKEN),
       auth: container.resolve(AUTH_CONTROLLER_TOKEN),
       settings: container.resolve(SETTINGS_CONTROLLER_TOKEN),
     },

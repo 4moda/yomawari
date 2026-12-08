@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toCharacterId } from "../../shared-kernel/character-id.value";
-import { ownerIdForCharacter, type OwnerId } from "../domain/owner-id.value";
+import { ownerIdForCharacter, type OwnerId } from "../../shared-kernel/owner-id.value";
 import { defaultSettings, InvalidSettingsError, type Settings } from "../domain/settings.entity";
 import type { SettingsRepository } from "./settings-repository.port";
 import { SettingsUseCase } from "./settings.usecase";

@@ -22,6 +22,8 @@ export interface GetNeighborhoodInput {
   /** A whole number from 0 to NEIGHBORHOOD_MAX_JUMPS. */
   readonly jumps: number;
   readonly includeJumpBridges: boolean;
+  /** Extra Ansiblex jump bridges (e.g. a logged-in user's) to overlay on the base graph. */
+  readonly jumpBridges?: readonly Connection[];
 }
 
 export interface NeighborhoodSystem {
@@ -63,7 +65,7 @@ export class GetNeighborhoodUseCase {
 
   /** Throws RangeError for `jumps` outside 0..NEIGHBORHOOD_MAX_JUMPS (the caller checks first). */
   execute(input: GetNeighborhoodInput): GetNeighborhoodResult {
-    const { systemId, jumps, includeJumpBridges } = input;
+    const { systemId, jumps, includeJumpBridges, jumpBridges } = input;
     if (!Number.isSafeInteger(jumps) || jumps < 0 || jumps > NEIGHBORHOOD_MAX_JUMPS) {
       throw new RangeError(
         `jumps must be a whole number from 0 to ${String(NEIGHBORHOOD_MAX_JUMPS)}, got ${String(jumps)}`,
@@ -71,10 +73,17 @@ export class GetNeighborhoodUseCase {
     }
     if (!this.graph.has(systemId)) return { kind: "unknownSystem", systemId };
 
+    const effectiveGraph =
+      includeJumpBridges && jumpBridges !== undefined && jumpBridges.length > 0
+        ? this.graph.withJumpBridges(jumpBridges)
+        : this.graph;
+    const finder =
+      effectiveGraph === this.graph ? this.finder : new NeighborhoodFinder(effectiveGraph);
+
     const options = { includeJumpBridges };
-    const nearby = this.finder
+    const nearby = finder
       .within([systemId], jumps, options)
-      .map(({ systemId: id, distance }) => ({ system: this.graph.system(id), distance }));
+      .map(({ systemId: id, distance }) => ({ system: effectiveGraph.system(id), distance }));
     const projected = this.projection.project(nearby.map(({ system }) => system));
     const points = new Map(projected.points.map((p) => [p.systemId, { x: p.x, y: p.y }]));
 
@@ -82,7 +91,7 @@ export class GetNeighborhoodUseCase {
     const ids = new Set(nearby.map(({ system }) => system.id));
     const connections: Connection[] = [];
     for (const from of [...ids].sort((a, b) => a - b)) {
-      for (const { to, kind } of this.graph.connectionsOf(from, options)) {
+      for (const { to, kind } of effectiveGraph.connectionsOf(from, options)) {
         if (from < to && ids.has(to)) connections.push({ from, to, kind });
       }
     }

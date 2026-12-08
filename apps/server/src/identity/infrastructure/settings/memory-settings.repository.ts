@@ -1,6 +1,6 @@
 import { injectable } from "../../../di/injectable";
 import type { SettingsRepository } from "../../application/settings-repository.port";
-import type { OwnerId } from "../../domain/owner-id.value";
+import type { OwnerId } from "../../../shared-kernel/owner-id.value";
 import type { Settings } from "../../domain/settings.entity";
 
 /** Settings in a Map: for specs, and the reference the SQLite store must behave like. */

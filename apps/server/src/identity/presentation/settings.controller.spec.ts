@@ -5,7 +5,7 @@ import type { SessionSecrets } from "../application/session-secrets.port";
 import { SessionUseCase } from "../application/session.usecase";
 import type { SettingsRepository } from "../application/settings-repository.port";
 import { SettingsUseCase } from "../application/settings.usecase";
-import type { OwnerId } from "../domain/owner-id.value";
+import type { OwnerId } from "../../shared-kernel/owner-id.value";
 import { startSession, toSessionId, type Session, type SessionId } from "../domain/session.entity";
 import type { Settings } from "../domain/settings.entity";
 import { SettingsController } from "./settings.controller";

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { loadStarMap } from "../cartography/infrastructure/star-map.loader";
+import {
+  JUMP_BRIDGE_CONTROLLER_TOKEN,
+  JumpBridgeController,
+} from "../cartography/presentation/jump-bridge.controller";
 import { MAP_CONTROLLER_TOKEN, MapController } from "../cartography/presentation/map.controller";
 import {
   SYSTEM_CONTROLLER_TOKEN,
@@ -68,6 +72,7 @@ describe("registerCore", () => {
 
     expect(container.resolve(HEALTH_CONTROLLER_TOKEN)).toBeInstanceOf(HealthController);
     expect(container.resolve(MAP_CONTROLLER_TOKEN)).toBeInstanceOf(MapController);
+    expect(container.resolve(JUMP_BRIDGE_CONTROLLER_TOKEN)).toBeInstanceOf(JumpBridgeController);
     expect(container.resolve(SYSTEM_CONTROLLER_TOKEN)).toBeInstanceOf(SystemController);
     expect(container.resolve(AUTH_CONTROLLER_TOKEN)).toBeInstanceOf(AuthController);
     expect(container.resolve(SETTINGS_CONTROLLER_TOKEN)).toBeInstanceOf(SettingsController);

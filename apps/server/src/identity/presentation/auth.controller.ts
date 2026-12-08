@@ -3,6 +3,7 @@ import { AUTH_FAILED_QUERY, type AuthMeResponse } from "@yomawari/shared/auth";
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
+import type { CharacterId } from "../../shared-kernel/character-id.value";
 import {
   LOGIN_USECASE_TOKEN,
   type LoginUseCase,
@@ -25,6 +26,12 @@ export interface AuthCookieValues {
 export interface LoginStart {
   readonly redirect: string;
   readonly loginCookie: string;
+}
+
+/** Result of authenticating a request's session cookie (usable by routes in any context). */
+export interface AuthSessionResult {
+  readonly characterId: CharacterId | null;
+  readonly clearSession: boolean;
 }
 
 /** Back to the web, with the new session's secret and lifetime on success. */
@@ -91,6 +98,15 @@ export class AuthController {
     return {
       redirect: new URL("/", this.webUrl).href,
       session: { secret: result.secret, maxAgeSeconds },
+    };
+  }
+
+  /** Resolves the logged-in character id from the session cookie, if any. */
+  async authenticate(cookies: AuthCookieValues): Promise<AuthSessionResult> {
+    const session = await this.sessions.current(cookies.session ?? null);
+    return {
+      characterId: session?.characterId ?? null,
+      clearSession: session === null && cookies.session !== undefined,
     };
   }
 

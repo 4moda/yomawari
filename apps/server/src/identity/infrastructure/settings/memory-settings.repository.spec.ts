@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toOwnerId } from "../../domain/owner-id.value";
+import { toOwnerId } from "../../../shared-kernel/owner-id.value";
 import { createSettings, type Settings, type SettingsInput } from "../../domain/settings.entity";
 import { MemorySettingsRepository } from "./memory-settings.repository";
 

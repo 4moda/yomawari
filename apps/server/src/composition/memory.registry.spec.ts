@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "../cartography/application/jump-bridge-set-repository.port";
+import { restoreJumpBridgeSet } from "../cartography/domain/jump-bridge-set.entity";
+import { MemoryJumpBridgeSetRepository } from "../cartography/infrastructure/jump-bridge/memory-jump-bridge-set.repository";
 import { Container } from "../di/container";
 import { SESSION_REPOSITORY_TOKEN } from "../identity/application/session-repository.port";
 import { SETTINGS_REPOSITORY_TOKEN } from "../identity/application/settings-repository.port";
-import { ownerIdForCharacter } from "../identity/domain/owner-id.value";
+import { ownerIdForCharacter } from "../shared-kernel/owner-id.value";
 import { startSession, toSessionId } from "../identity/domain/session.entity";
 import { createSettings } from "../identity/domain/settings.entity";
 import { MemorySessionRepository } from "../identity/infrastructure/session/memory-session.repository";
@@ -17,10 +20,13 @@ describe("registerMemoryStorage", () => {
 
     const sessions = container.resolve(SESSION_REPOSITORY_TOKEN);
     const settings = container.resolve(SETTINGS_REPOSITORY_TOKEN);
+    const jumpBridges = container.resolve(JUMP_BRIDGE_SET_REPOSITORY_TOKEN);
     expect(sessions).toBeInstanceOf(MemorySessionRepository);
     expect(settings).toBeInstanceOf(MemorySettingsRepository);
+    expect(jumpBridges).toBeInstanceOf(MemoryJumpBridgeSetRepository);
     expect(container.resolve(SESSION_REPOSITORY_TOKEN)).toBe(sessions);
     expect(container.resolve(SETTINGS_REPOSITORY_TOKEN)).toBe(settings);
+    expect(container.resolve(JUMP_BRIDGE_SET_REPOSITORY_TOKEN)).toBe(jumpBridges);
 
     const session = startSession({
       id: toSessionId("1".repeat(64)),
@@ -42,5 +48,9 @@ describe("registerMemoryStorage", () => {
     });
     await settings.put(saved);
     expect(await settings.get(ownerId)).toEqual(saved);
+
+    const bridgeSet = restoreJumpBridgeSet(ownerId, [{ from: 30000142, to: 30004759 }]);
+    await jumpBridges.put(bridgeSet);
+    expect(await jumpBridges.get(ownerId)).toEqual(bridgeSet);
   });
 });

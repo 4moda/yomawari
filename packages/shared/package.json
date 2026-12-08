@@ -7,6 +7,7 @@
     "./api-error": "./src/api-error.ts",
     "./auth": "./src/auth.ts",
     "./health": "./src/health.ts",
+    "./jump-bridges": "./src/jump-bridges.ts",
     "./map": "./src/map.ts",
     "./settings": "./src/settings.ts",
     "./universe": "./src/universe.ts"

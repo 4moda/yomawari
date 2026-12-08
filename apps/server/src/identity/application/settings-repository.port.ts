@@ -1,5 +1,5 @@
 import { createToken } from "../../di/token";
-import type { OwnerId } from "../domain/owner-id.value";
+import type { OwnerId } from "../../shared-kernel/owner-id.value";
 import type { Settings } from "../domain/settings.entity";
 
 /**

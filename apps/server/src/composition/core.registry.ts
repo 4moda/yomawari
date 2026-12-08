@@ -3,11 +3,19 @@ import {
   GetNeighborhoodUseCase,
 } from "../cartography/application/get-neighborhood.usecase";
 import {
+  JUMP_BRIDGES_USECASE_TOKEN,
+  JumpBridgesUseCase,
+} from "../cartography/application/jump-bridges.usecase";
+import {
   SEARCH_SYSTEMS_USECASE_TOKEN,
   SearchSystemsUseCase,
 } from "../cartography/application/search-systems.usecase";
 import { JUMP_GRAPH_TOKEN, SDE_VERSION_TOKEN } from "../cartography/application/star-map.port";
 import type { StarMap } from "../cartography/infrastructure/star-map.loader";
+import {
+  JUMP_BRIDGE_CONTROLLER_TOKEN,
+  JumpBridgeController,
+} from "../cartography/presentation/jump-bridge.controller";
 import { MAP_CONTROLLER_TOKEN, MapController } from "../cartography/presentation/map.controller";
 import {
   SYSTEM_CONTROLLER_TOKEN,
@@ -51,8 +59,10 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(JUMP_GRAPH_TOKEN, { useValue: inputs.starMap.graph });
   container.register(SDE_VERSION_TOKEN, { useValue: inputs.starMap.sdeVersion });
   container.register(GET_NEIGHBORHOOD_USECASE_TOKEN, { useClass: GetNeighborhoodUseCase });
+  container.register(JUMP_BRIDGES_USECASE_TOKEN, { useClass: JumpBridgesUseCase });
   container.register(SEARCH_SYSTEMS_USECASE_TOKEN, { useClass: SearchSystemsUseCase });
   container.register(MAP_CONTROLLER_TOKEN, { useClass: MapController });
+  container.register(JUMP_BRIDGE_CONTROLLER_TOKEN, { useClass: JumpBridgeController });
   container.register(SYSTEM_CONTROLLER_TOKEN, { useClass: SystemController });
 
   // Identity

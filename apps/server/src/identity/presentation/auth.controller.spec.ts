@@ -151,6 +151,21 @@ describe("AuthController", () => {
     expect((await auth.me({ login: undefined, session: "unknown" })).clearSession).toBe(true);
   });
 
+  it("authenticates a session cookie into a CharacterId and flags stale cookies", async () => {
+    const auth = controller();
+    await auth.callback({ code: "good", state: "st" }, pending);
+
+    expect(await auth.authenticate(none)).toEqual({ characterId: null, clearSession: false });
+    expect(await auth.authenticate({ login: undefined, session: "secret-1" })).toEqual({
+      characterId: 90000001,
+      clearSession: false,
+    });
+    expect(await auth.authenticate({ login: undefined, session: "stale" })).toEqual({
+      characterId: null,
+      clearSession: true,
+    });
+  });
+
   it("logs out: the session is gone", async () => {
     const auth = controller();
     await auth.callback({ code: "good", state: "st" }, pending);

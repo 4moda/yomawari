@@ -3,7 +3,7 @@ import { z } from "zod";
 import { inject } from "../../../di/inject";
 import { injectable } from "../../../di/injectable";
 import type { SettingsRepository } from "../../application/settings-repository.port";
-import type { OwnerId } from "../../domain/owner-id.value";
+import type { OwnerId } from "../../../shared-kernel/owner-id.value";
 import { createSettings, type Settings } from "../../domain/settings.entity";
 import { SQLITE_DATABASE_TOKEN } from "../sqlite-database.loader";
 
