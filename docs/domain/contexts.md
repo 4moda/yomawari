@@ -54,11 +54,20 @@
 
 ## Diplomacy（関係）
 
-- 値: *Standing*（−10〜+10）、*StandingSource*（個人・コーポ・アライアンス）、*Relation*（friendly / neutral / hostile）。
-- エンティティ: *ContactList*（利用者ごと、出どころごと）。*Sovereignty*（星系と持ち主）。
-- `StandingResolver`: 相手（キャラクター・コーポ・アライアンス）について、利用者の連絡先から関係を決める。
-  - §相手のキャラクター → コーポ → アライアンスの順に、最初に見つかったものを使う。
-  - §自分のコーポとアライアンスは、いつも friendly。
+- 値 *Standing*: −10〜+10 の有限の数（`STANDING_MIN`〜`STANDING_MAX`）。NaN・無限大・範囲の外は `RangeError`。
+- 値 *Relation*（friendly / neutral / hostile）: *Standing* から決める。0 より大きければ friendly、0 より小さければ hostile、0 は neutral。
+- 値 *StandingSource*（`character` / `corporation` / `alliance`）: 連絡先の出どころ（個人・コーポ・アライアンスの連絡先）。
+- エンティティ *ContactList*: 出どころ（*StandingSource*）ごとの連絡先の一覧。作った後は変えない。
+  - 各項目は、相手の種類 `targetKind`（`character` / `corporation` / `alliance`）、正の整数の `targetId`、*Standing*。
+  - 決まり: 同じ一覧の中で `(targetKind, targetId)` を重ねない。`targetId` が正の整数でない、または *Standing* が範囲の外なら `RangeError`。
+  - 相手を引くと、あれば *Standing*、なければ `null`。
+- エンティティ *Sovereignty*: 星系（*SystemId*）と持ち主。持ち主は `allianceId`・`corporationId`・`factionId`（それぞれ正の整数、持ち主がなければ `null`）。作った後は変えない。正の整数でない ID は `RangeError`。
+- `StandingResolver`: 相手（キャラクター・コーポ・アライアンス）について、利用者の連絡先から *Relation* を決める。利用者は、所属のコーポとアライアンスを持つ（どちらもなくてよい）。
+  - §自分のコーポとアライアンスは、連絡先に負や 0 があっても、連絡先が空でも、いつも friendly。
+  - §相手は、キャラクター → コーポ → アライアンスの順に引き、最初に連絡先が見つかったものを使う。
+  - §同じ相手を複数の出どころで引くときは、個人 → コーポ → アライアンスの順に、最初に見つかったものを使う（個人の連絡先がコーポの連絡先に、コーポのがアライアンスのに勝つ）。渡す一覧の順には左右されない。
+  - §どこにもなければ neutral。
+  - 主権の星系は、持ち主の `corporationId` と `allianceId` を相手として同じ決まりで決める。`factionId` は使わない（NPC の勢力だけが持つ星系は、プレイヤーのコーポやアライアンスがないので neutral）。
 
 ## Activity（宇宙の活動）
 
