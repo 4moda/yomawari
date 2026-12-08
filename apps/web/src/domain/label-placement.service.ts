@@ -11,11 +11,11 @@ export interface LabelCandidate {
   id: number;
   name: string;
   /**
-   * Lower ranks take their turn first. On the neighbourhood map, the jumps from the centre; on
-   * the universe map, minus the systems of the region (larger regions first).
+   * Lower ranks take their turn first. On the universe map, minus the systems of the region
+   * (larger regions first).
    */
   rank: number;
-  /** Shown without the overlap check (the centre of the neighbourhood map). */
+  /** Shown without the overlap check. */
   always?: boolean;
   /** The text of the name only. */
   box: LabelBox;

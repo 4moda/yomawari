@@ -23,18 +23,6 @@ function fakeApi() {
     searchSystems: vi.fn<MapApi["searchSystems"]>(() =>
       Promise.resolve({ kind: "ok", value: { systems: [jita] } }),
     ),
-    neighborhood: vi.fn<MapApi["neighborhood"]>((start) =>
-      Promise.resolve({
-        kind: "ok",
-        value: {
-          start,
-          box: { width: 1000, height: 1000 },
-          systems: [{ ...jita, id: start, distance: 0, point: { x: 500, y: 500 } }],
-          connections: [],
-          sdeBuildNumber: 1,
-        },
-      }),
-    ),
   };
 }
 
@@ -100,16 +88,17 @@ function show(api: MapApi, source: UniverseSource = universe, auth: AuthApi = fa
 }
 
 describe("AppPage", () => {
-  it("shows the app title as the heading in the banner and a hint in the main area", () => {
-    show(fakeApi());
+  it("shows the app title as the heading in the banner and the universe map in the main area", async () => {
+    show(fakeApi(), universeWithJita);
 
     const heading = screen.getByRole("heading", { level: 1 });
     expect(heading.textContent).toBe("yomawari");
     expect(screen.getByRole("banner").contains(heading)).toBe(true);
-    // The universe map is in the main area too, but hidden.
-    const hint = screen.getByText("Search for a system to see the map around it.");
-    expect(screen.getByRole("main").contains(hint)).toBe(true);
-    expect(screen.queryByRole("img", { name: "Universe map" })).toBeNull();
+    const map = await screen.findByRole("img", { name: "Universe map" });
+    expect(screen.getByRole("main").contains(map)).toBe(true);
+    expect(map.closest("[hidden]")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Universe" })).toBeNull();
+    expect(screen.queryByLabelText("Jumps")).toBeNull();
   });
 
   it("searches only from 2 characters, without spaces around them", () => {
@@ -123,109 +112,48 @@ describe("AppPage", () => {
     expect(api.searchSystems).toHaveBeenCalledWith("ji");
   });
 
-  it("loads the neighbourhood of the picked system with the chosen jumps", async () => {
-    const api = fakeApi();
-    show(api);
-
-    fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "jita" } });
-    fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
-
-    expect(await screen.findByText("1 system in a 3-jump range")).toBeDefined();
-    expect(api.neighborhood).toHaveBeenLastCalledWith(30000142, 3);
-    expect(screen.getByLabelText<HTMLInputElement>("Find a system").value).toBe("");
-
-    fireEvent.change(screen.getByLabelText("Jumps"), { target: { value: "5" } });
-    expect(await screen.findByText("1 system in a 5-jump range")).toBeDefined();
-    expect(api.neighborhood).toHaveBeenLastCalledWith(30000142, 5);
-  });
-
-  it("loads again when the same system is picked after an error", async () => {
-    const api = fakeApi();
-    api.neighborhood.mockResolvedValueOnce({ kind: "error", code: "internal" });
-    show(api);
-    const pickJita = async () => {
-      fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "jita" } });
-      fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
-    };
-
-    await pickJita();
-    expect(await screen.findByText("Could not load the map. Try again.")).toBeDefined();
-    await pickJita();
-
-    expect(await screen.findByText("1 system in a 3-jump range")).toBeDefined();
-    expect(api.neighborhood).toHaveBeenCalledTimes(2);
-  });
-
-  it("centres on a system clicked on the map", async () => {
-    const api = fakeApi();
-    api.neighborhood.mockImplementationOnce((start) =>
-      Promise.resolve({
-        kind: "ok",
-        value: {
-          start,
-          box: { width: 1000, height: 1000 },
-          systems: [
-            { ...jita, distance: 0, point: { x: 50, y: 500 } },
-            { ...jita, id: 30000144, name: "Perimeter", distance: 1, point: { x: 950, y: 500 } },
-          ],
-          connections: [{ from: 30000142, to: 30000144, kind: "stargate" }],
-          sdeBuildNumber: 1,
-        },
-      }),
-    );
-    show(api);
-
-    fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "jita" } });
-    fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Perimeter" }));
-
-    expect(api.neighborhood).toHaveBeenLastCalledWith(30000144, 3);
-  });
-
-  it("switches to the universe map and back, keeping the search and hiding the other view", async () => {
-    show(fakeApi());
-    fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "ji" } });
-
-    fireEvent.click(screen.getByRole("button", { name: "Universe" }));
+  it("rings a clicked system without moving the zoom", async () => {
+    show(fakeApi(), universeWithJita);
     const map = await screen.findByRole("img", { name: "Universe map" });
-    expect(screen.getByLabelText<HTMLInputElement>("Find a system").value).toBe("ji");
-    expect(screen.queryByLabelText("Jumps")).toBeNull();
+    const layer = () => map.querySelector("g")?.getAttribute("transform");
+    expect(map.querySelector("circle")).toBeNull();
+    const before = layer();
 
-    fireEvent.click(screen.getByRole("button", { name: "Neighbourhood" }));
-    expect(screen.getByLabelText<HTMLInputElement>("Find a system").value).toBe("ji");
-    expect(screen.queryByRole("img", { name: "Universe map" })).toBeNull();
-    // Hidden, not unmounted, so its zoom stays.
-    expect(map.isConnected).toBe(true);
-    expect(map.closest("[hidden]")).not.toBeNull();
+    // jsdom does not lay out: one box unit is one pixel, so Perimeter's dot is at (120, 200).
+    fireEvent.click(map, { clientX: 120, clientY: 200 });
+
+    expect(map.querySelector("circle")?.parentElement?.getAttribute("transform")).toBe(
+      "translate(120 200)",
+    );
+    expect(layer()).toBe(before);
+    expect(screen.getByRole("img", { name: "Universe map" })).toBe(map);
   });
 
-  it("centres the universe map on a system found there, and opens a clicked one", async () => {
-    const api = fakeApi();
-    show(api, universeWithJita);
-    fireEvent.click(screen.getByRole("button", { name: "Universe" }));
+  it("selects and centres a system found by the search, and a click then moves the ring", async () => {
+    show(fakeApi(), universeWithJita);
     const map = await screen.findByRole("img", { name: "Universe map" });
 
     fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "jita" } });
     fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
 
-    // Still the universe view, at 16x on Jita, ringed; the neighbourhood is ready behind it.
-    expect(map.querySelector("g")?.getAttribute("transform")).toBe(
-      "translate(-1100,-2700) scale(16)",
-    );
+    // At 16x on Jita, ringed; the search box is empty again.
+    const transform = "translate(-1100,-2700) scale(16)";
+    expect(map.querySelector("g")?.getAttribute("transform")).toBe(transform);
     expect(map.querySelector("circle")?.parentElement?.getAttribute("transform")).toBe(
       "translate(100 200)",
     );
-    expect(api.neighborhood).toHaveBeenLastCalledWith(30000142, 3);
-    expect(screen.getByRole("img", { name: "Universe map" })).toBe(map);
+    expect(screen.getByLabelText<HTMLInputElement>("Find a system").value).toBe("");
 
-    // A click on Perimeter's dot, drawn at 16x at (500 + 16 * 20, 500): its neighbourhood.
+    // A click on Perimeter's dot, drawn at 16x at (500 + 16 * 20, 500): the ring moves there and
+    // the zoom stays.
     fireEvent.click(map, { clientX: 820, clientY: 500 });
-    expect(await screen.findByText("1 system in a 3-jump range")).toBeDefined();
-    expect(api.neighborhood).toHaveBeenLastCalledWith(30000144, 3);
-    expect(screen.queryByRole("img", { name: "Universe map" })).toBeNull();
+    expect(map.querySelector("circle")?.parentElement?.getAttribute("transform")).toBe(
+      "translate(120 200)",
+    );
+    expect(map.querySelector("g")?.getAttribute("transform")).toBe(transform);
   });
 
-  it("opens the neighbourhood view for a J-space system found in the universe view", async () => {
+  it("says a J-space system is not on the map, clears the ring and closes the message on a click", async () => {
     const thera = {
       id: 31000005,
       name: "Thera",
@@ -234,27 +162,45 @@ describe("AppPage", () => {
     } as const;
     const api = fakeApi();
     api.searchSystems.mockResolvedValue({ kind: "ok", value: { systems: [thera] } });
-    api.neighborhood.mockResolvedValue({
-      kind: "ok",
-      value: {
-        start: thera.id,
-        box: { width: 1000, height: 1000 },
-        systems: [{ ...thera, distance: 0, point: null }],
-        connections: [],
-        sdeBuildNumber: 1,
-      },
-    });
     show(api, universeWithJita);
-    fireEvent.click(screen.getByRole("button", { name: "Universe" }));
-    await screen.findByRole("img", { name: "Universe map" });
+    const map = await screen.findByRole("img", { name: "Universe map" });
+    fireEvent.click(map, { clientX: 120, clientY: 200 });
+    expect(map.querySelector("circle")).not.toBeNull();
 
     fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "thera" } });
     fireEvent.click(await screen.findByRole("button", { name: /^Thera/ }));
 
-    // Not on the universe map, so the neighbourhood view says why there is no map.
-    expect(await screen.findByText("No map for wormhole space.")).toBeDefined();
-    expect(screen.queryByRole("img", { name: "Universe map" })).toBeNull();
-    expect(api.neighborhood).toHaveBeenLastCalledWith(31000005, 3);
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("Wormhole space is not on the universe map.");
+    expect(screen.getByRole("banner").contains(alert)).toBe(true);
+    expect(map.querySelector("circle")).toBeNull();
+    expect(screen.getByRole("img", { name: "Universe map" })).toBe(map);
+    expect(screen.getByLabelText<HTMLInputElement>("Find a system").value).toBe("");
+
+    // A click on a system selects it, and the message has done its job.
+    fireEvent.click(map, { clientX: 100, clientY: 200 });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(map.querySelector("circle")).not.toBeNull();
+  });
+
+  it("closes the J-space message with the button, the focus on the title", async () => {
+    const thera = {
+      id: 31000005,
+      name: "Thera",
+      securityStatus: -1,
+      securityBand: "wormhole",
+    } as const;
+    const api = fakeApi();
+    api.searchSystems.mockResolvedValue({ kind: "ok", value: { systems: [thera] } });
+    show(api, universeWithJita);
+    await screen.findByRole("img", { name: "Universe map" });
+
+    fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "thera" } });
+    fireEvent.click(await screen.findByRole("button", { name: /^Thera/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
   });
 
   it("links to the about page (with the CCP notice) from the footer", () => {

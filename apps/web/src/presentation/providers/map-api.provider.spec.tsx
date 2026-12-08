@@ -5,7 +5,6 @@ import { MapApiProvider, useMapApi } from "./map-api.provider";
 
 const api: MapApi = {
   searchSystems: () => Promise.resolve({ kind: "ok", value: { systems: [] } }),
-  neighborhood: () => Promise.resolve({ kind: "error", code: "notFound" }),
 };
 
 describe("MapApiProvider", () => {

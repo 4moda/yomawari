@@ -1,10 +1,5 @@
 import { isApiErrorResponse } from "@yomawari/shared/api-error";
-import {
-  NEIGHBORHOOD_PATH,
-  SYSTEM_SEARCH_PATH,
-  type NeighborhoodResponse,
-  type SystemSearchResponse,
-} from "@yomawari/shared/map";
+import { SYSTEM_SEARCH_PATH, type SystemSearchResponse } from "@yomawari/shared/map";
 import type { ApiResult, MapApi } from "../application/map-api.port";
 
 /**
@@ -17,11 +12,6 @@ export class MapApiClient implements MapApi {
 
   searchSystems(text: string): Promise<ApiResult<SystemSearchResponse>> {
     return this.get(`${SYSTEM_SEARCH_PATH}?${new URLSearchParams({ q: text }).toString()}`);
-  }
-
-  neighborhood(systemId: number, jumps: number): Promise<ApiResult<NeighborhoodResponse>> {
-    const query = new URLSearchParams({ system: String(systemId), jumps: String(jumps) });
-    return this.get(`${NEIGHBORHOOD_PATH}?${query.toString()}`);
   }
 
   private async get<T>(url: string): Promise<ApiResult<T>> {

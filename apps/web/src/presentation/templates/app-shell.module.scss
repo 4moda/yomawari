@@ -15,7 +15,7 @@
   gap: 24px;
   align-items: center;
 
-  // As tall as the neighbourhood's controls, so switching views does not move the page.
+  // A minimum height, so the page does not move when the login or a message changes the header.
   box-sizing: border-box;
   min-height: 57px;
   padding: 12px 24px;

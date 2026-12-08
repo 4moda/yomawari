@@ -13,7 +13,6 @@ import { SitePage } from "./site.page";
 
 const api: MapApi = {
   searchSystems: () => Promise.resolve({ kind: "ok", value: { systems: [] } }),
-  neighborhood: () => Promise.resolve({ kind: "error", code: "internal" }),
 };
 const auth: AuthApi = {
   me: () => Promise.resolve({ kind: "ok", value: { character: null, loginAvailable: false } }),

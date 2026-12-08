@@ -1,5 +1,5 @@
 import type { ApiErrorCode } from "@yomawari/shared/api-error";
-import type { NeighborhoodResponse, SystemSearchResponse } from "@yomawari/shared/map";
+import type { SystemSearchResponse } from "@yomawari/shared/map";
 
 /** A server answer: the body, or the error code (a failed request counts as `internal`). */
 export type ApiResult<T> =
@@ -9,5 +9,4 @@ export type ApiResult<T> =
 /** The map API as the screens need it. Implemented in infrastructure, given by a provider. */
 export interface MapApi {
   searchSystems(text: string): Promise<ApiResult<SystemSearchResponse>>;
-  neighborhood(systemId: number, jumps: number): Promise<ApiResult<NeighborhoodResponse>>;
 }
