@@ -5,8 +5,8 @@ import { SETTINGS_REPOSITORY_TOKEN } from "../identity/application/settings-repo
 import { ownerIdForCharacter } from "../identity/domain/owner-id.value";
 import { startSession, toSessionId } from "../identity/domain/session.entity";
 import { createSettings } from "../identity/domain/settings.entity";
-import { MemorySessionRepository } from "../identity/infrastructure/session.repository";
-import { MemorySettingsRepository } from "../identity/infrastructure/settings.repository";
+import { MemorySessionRepository } from "../identity/infrastructure/session/memory-session.repository";
+import { MemorySettingsRepository } from "../identity/infrastructure/settings/memory-settings.repository";
 import { toCharacterId } from "../shared-kernel/character-id.value";
 import { registerMemoryStorage } from "./memory.registry";
 

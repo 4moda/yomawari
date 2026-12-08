@@ -3,10 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import type { SettingsRepository } from "../application/settings-repository.port";
-import { toOwnerId } from "../domain/owner-id.value";
-import { createSettings, type Settings, type SettingsInput } from "../domain/settings.entity";
-import { MemorySettingsRepository, SqliteSettingsRepository } from "./settings.repository";
+import { toOwnerId } from "../../domain/owner-id.value";
+import { createSettings, type Settings, type SettingsInput } from "../../domain/settings.entity";
+import { SqliteSettingsRepository } from "./sqlite-settings.repository";
 
 const ownerA = toOwnerId("character:90000001");
 const ownerB = toOwnerId("character:90000002");
@@ -24,17 +23,22 @@ function settings(
   });
 }
 
-// The same rules for every store (ADR 0009).
-describe.each<[string, () => SettingsRepository]>([
-  ["MemorySettingsRepository", () => new MemorySettingsRepository()],
-  ["SqliteSettingsRepository", () => new SqliteSettingsRepository(new DatabaseSync(":memory:"))],
-])("%s", (_, open) => {
+describe("SqliteSettingsRepository", () => {
+  let folder: string | null = null;
+
+  afterEach(async () => {
+    if (folder !== null) await rm(folder, { recursive: true, force: true });
+    folder = null;
+  });
+
   it("gives null for an owner it does not have", async () => {
-    expect(await open().get(ownerA)).toBeNull();
+    const store = new SqliteSettingsRepository(new DatabaseSync(":memory:"));
+
+    expect(await store.get(ownerA)).toBeNull();
   });
 
   it("gives back the settings it was given, by ownerId", async () => {
-    const store = open();
+    const store = new SqliteSettingsRepository(new DatabaseSync(":memory:"));
     const a = settings(ownerA);
     const b = settings(ownerB, { intelChannels: [], watchRange: 0 });
     await store.put(a);
@@ -45,7 +49,7 @@ describe.each<[string, () => SettingsRepository]>([
   });
 
   it("replaces settings under the same ownerId", async () => {
-    const store = open();
+    const store = new SqliteSettingsRepository(new DatabaseSync(":memory:"));
     await store.put(settings(ownerA));
     const updated = settings(ownerA, { intelChannels: ["Fountain Intel"], watchRange: 8 });
     await store.put(updated);
@@ -54,21 +58,12 @@ describe.each<[string, () => SettingsRepository]>([
   });
 
   it("deletes settings, and deleting a missing owner is not an error", async () => {
-    const store = open();
+    const store = new SqliteSettingsRepository(new DatabaseSync(":memory:"));
     await store.put(settings(ownerA));
     await store.delete(ownerA);
     await store.delete(ownerB);
 
     expect(await store.get(ownerA)).toBeNull();
-  });
-});
-
-describe("SqliteSettingsRepository", () => {
-  let folder: string | null = null;
-
-  afterEach(async () => {
-    if (folder !== null) await rm(folder, { recursive: true, force: true });
-    folder = null;
   });
 
   it("keeps settings in the database file with expires_at NULL", async () => {

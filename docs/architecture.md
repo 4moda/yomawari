@@ -40,7 +40,7 @@
 ## 保存
 
 - 集約ごとに、キーだけで引くリポジトリ（get・put・delete）を application のポートにします。集約をまたぐ問い合わせやトランザクションは使いません。
-- 手元では Node の組み込みの `node:sqlite` で1つのファイルに保存し、集約を JSON の文書として持ちます。クラウド（DynamoDB や Cloudflare の D1・KV）へは infrastructure と `composition-root.ts` だけを替えて移ります。詳しくは [ADR 0009](adr/0009-key-based-storage.md) にあります。
+- 手元では Node の組み込みの `node:sqlite` で1つのファイルに保存し、集約を JSON の文書として持ちます。クラウド（DynamoDB や Cloudflare の D1・KV）へは infrastructure と `composition/` のレジストリー（と起動の入口）だけを替えて移ります。詳しくは [ADR 0009](adr/0009-key-based-storage.md) にあります。
 
 ## 静的データ
 

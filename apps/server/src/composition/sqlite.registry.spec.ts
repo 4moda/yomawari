@@ -5,8 +5,8 @@ import { SETTINGS_REPOSITORY_TOKEN } from "../identity/application/settings-repo
 import { ownerIdForCharacter } from "../identity/domain/owner-id.value";
 import { startSession, toSessionId } from "../identity/domain/session.entity";
 import { createSettings } from "../identity/domain/settings.entity";
-import { SqliteSessionRepository } from "../identity/infrastructure/session.repository";
-import { SqliteSettingsRepository } from "../identity/infrastructure/settings.repository";
+import { SqliteSessionRepository } from "../identity/infrastructure/session/sqlite-session.repository";
+import { SqliteSettingsRepository } from "../identity/infrastructure/settings/sqlite-settings.repository";
 import {
   openSqliteDatabase,
   SQLITE_DATABASE_TOKEN,

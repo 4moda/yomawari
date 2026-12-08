@@ -15,14 +15,10 @@ import { registerSqliteStorage } from "./composition/sqlite.registry";
 import type { EveSso } from "./identity/application/eve-sso.port";
 import { SESSION_REPOSITORY_TOKEN } from "./identity/application/session-repository.port";
 import { SETTINGS_REPOSITORY_TOKEN } from "./identity/application/settings-repository.port";
-import {
-  MemorySessionRepository,
-  SqliteSessionRepository,
-} from "./identity/infrastructure/session.repository";
-import {
-  MemorySettingsRepository,
-  SqliteSettingsRepository,
-} from "./identity/infrastructure/settings.repository";
+import { MemorySessionRepository } from "./identity/infrastructure/session/memory-session.repository";
+import { SqliteSessionRepository } from "./identity/infrastructure/session/sqlite-session.repository";
+import { MemorySettingsRepository } from "./identity/infrastructure/settings/memory-settings.repository";
+import { SqliteSettingsRepository } from "./identity/infrastructure/settings/sqlite-settings.repository";
 import { openSqliteDatabase } from "./identity/infrastructure/sqlite-database.loader";
 import { toCharacterId } from "./shared-kernel/character-id.value";
 
@@ -360,12 +356,14 @@ describe("DI storage swapping", () => {
     }
   });
 
-  it("still accepts explicit repository instances in AppAuth", () => {
+  it("allows overriding repositories with explicit instances via registerStorage", () => {
     const sessions = new MemorySessionRepository();
     const settings = new MemorySettingsRepository();
     const container = createContainer(starMap, {
-      sessions,
-      settings,
+      registerStorage: (c) => {
+        c.register(SESSION_REPOSITORY_TOKEN, { useValue: sessions });
+        c.register(SETTINGS_REPOSITORY_TOKEN, { useValue: settings });
+      },
       sso: null,
       webUrl: `${WEB}/`,
       secureCookies: false,
