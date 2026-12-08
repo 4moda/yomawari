@@ -183,6 +183,30 @@ describe("AppPage", () => {
     expect(map.querySelector("circle")).not.toBeNull();
   });
 
+  it("closes the J-space message when a k-space system is found next", async () => {
+    const thera = {
+      id: 31000005,
+      name: "Thera",
+      securityStatus: -1,
+      securityBand: "wormhole",
+    } as const;
+    const api = fakeApi();
+    api.searchSystems.mockImplementation((text) =>
+      Promise.resolve({ kind: "ok", value: { systems: [text === "thera" ? thera : jita] } }),
+    );
+    show(api, universeWithJita);
+    const map = await screen.findByRole("img", { name: "Universe map" });
+
+    fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "thera" } });
+    fireEvent.click(await screen.findByRole("button", { name: /^Thera/ }));
+    expect(screen.getByRole("alert")).toBeDefined();
+    fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "jita" } });
+    fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(map.querySelector("circle")).not.toBeNull();
+  });
+
   it("closes the J-space message with the button, the focus on the title", async () => {
     const thera = {
       id: 31000005,
@@ -245,6 +269,20 @@ describe("AppPage", () => {
       fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
       expect(screen.queryByRole("alert")).toBeNull();
       expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+    });
+
+    it("stays when a system is clicked or found", async () => {
+      window.history.replaceState(null, "", "/?login=failed");
+      show(fakeApi(), universeWithJita);
+      const map = await screen.findByRole("img", { name: "Universe map" });
+
+      fireEvent.click(map, { clientX: 120, clientY: 200 });
+      fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "jita" } });
+      fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
+
+      expect(screen.getByRole("alert").textContent).toContain(
+        "The EVE Online login did not finish.",
+      );
     });
   });
 

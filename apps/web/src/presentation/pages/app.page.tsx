@@ -59,6 +59,7 @@ export function AppPage() {
               if (system.securityBand === "wormhole") {
                 // J-space is not on the universe map: say so, and leave no ring on another system.
                 setSelected(null);
+                setFound(null);
                 setNotice("search.wormhole");
                 return;
               }

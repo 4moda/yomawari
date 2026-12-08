@@ -9,6 +9,10 @@ test("the app page loads and the server answers through the /api proxy", async (
   const universe = await page.request.get("/data/universe.json");
   expect(universe.headers()["content-type"]).toContain("application/json"); // not the HTML fallback
 
+  // The map loads after the page: wait for it (its region names) before the screenshot.
+  await expect(
+    page.getByRole("img", { name: "Universe map" }).getByText("The Forge", { exact: true }),
+  ).toBeVisible();
   // Nothing on the page depends on the time yet. Mask such parts here when they appear.
   await expect(page).toHaveScreenshot("app-page.png", { fullPage: true });
 });
@@ -60,6 +64,9 @@ test("the header shows the logged-in character and logs out (server and CCP mock
   await expect(page).toHaveURL(/\/$/);
   const banner = page.getByRole("banner");
   await expect(banner.getByText("Some Pilot", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("img", { name: "Universe map" }).getByText("The Forge", { exact: true }),
+  ).toBeVisible();
   await expect
     .poll(() => banner.locator("img").evaluate((img: HTMLImageElement) => img.complete))
     .toBe(true);
