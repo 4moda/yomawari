@@ -7,30 +7,12 @@
     "placeholder": "System name",
     "results": "Matching systems",
     "noMatches": "No systems found.",
-    "failed": "The search failed. Try again."
-  },
-  "jumps": {
-    "label": "Jumps"
-  },
-  "map": {
-    "label": "Star map",
-    "keys": "Arrow keys move between systems, Home goes back to the centre, and Enter centres the map on a system.",
-    "hint": "Search for a system to see the map around it.",
-    "loading": "Loading the map…",
-    "notFound": "That system is not on the map.",
-    "failed": "Could not load the map. Try again.",
-    "wormhole": "No map for wormhole space.",
-    "summary_one": "{{count}} system in a {{jumps}}-jump range",
-    "summary_other": "{{count}} systems in a {{jumps}}-jump range"
-  },
-  "views": {
-    "label": "View",
-    "neighborhood": "Neighbourhood",
-    "universe": "Universe"
+    "failed": "The search failed. Try again.",
+    "wormhole": "Wormhole space is not on the universe map."
   },
   "universe": {
     "label": "Universe map",
-    "hint": "Click near a system to open its neighbourhood, or find a system by name to centre the map on it.",
+    "hint": "Click near a system to select it, or find a system by name to centre the map on it.",
     "loading": "Loading the universe map…",
     "failed": "Could not load the universe map. Reload the page to try again."
   },

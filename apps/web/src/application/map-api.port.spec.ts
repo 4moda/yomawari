@@ -10,6 +10,6 @@ describe("MapApi", () => {
           readonly code: "badRequest" | "forbidden" | "notFound" | "internal" | "unavailable";
         }
     >();
-    expectTypeOf<MapApi["neighborhood"]>().parameters.toEqualTypeOf<[number, number]>();
+    expectTypeOf<MapApi["searchSystems"]>().parameters.toEqualTypeOf<[string]>();
   });
 });

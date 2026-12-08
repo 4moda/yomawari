@@ -61,14 +61,14 @@ interface UniverseMapSystem extends MapSystem {
 
 interface UniverseMapProps {
   universe: UniverseState;
-  /** The selected system (the neighbourhood's centre), ringed if it is in k-space. */
+  /** The selected system, ringed if it is in k-space. */
   selected: number | null;
   /**
    * A request to centre the map on a system at `FOUND_ZOOM` (16x). A new object is a new request,
    * even for the same system again.
    */
   centreOn: { id: number } | null;
-  /** A click picked the system whose dot is nearest to it. */
+  /** A click picked the system whose dot is nearest to it (the parent selects it). */
   onPick: (id: number) => void;
 }
 
@@ -382,7 +382,7 @@ function UniverseSvg({
           coast: true,
         });
       });
-    // No double-click zoom: a click will pick a system (10e-3b-2), as on the neighbourhood map.
+    // No double-click zoom: a click picks a system (10e-3b-2).
     // A wheel notch glides one step around the pointer.
     const selection = select(svg)
       .call(behaviour)
@@ -413,8 +413,7 @@ function UniverseSvg({
       typeof ResizeObserver === "undefined"
         ? null
         : new ResizeObserver(() => {
-            // A hidden map (the neighbourhood view) has no size: keep the last view, as it shows
-            // again at the same size.
+            // A map with no size (not laid out yet) places nothing: keep the last view.
             const { width: shownWidth, height: shownHeight } = svg.getBoundingClientRect();
             if (shownWidth === 0 || shownHeight === 0) return;
             place(zoomTransform(svg));

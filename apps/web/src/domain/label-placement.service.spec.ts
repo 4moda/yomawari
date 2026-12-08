@@ -3,7 +3,7 @@ import { type LabelCandidate, placeLabels } from "./label-placement.service";
 
 /**
  * A 40 x 10 name box at (left, top), with its marker far above, out of the way. Rank 0 stands for
- * the neighbourhood map's centre, which always shows.
+ * a name that always shows.
  */
 function label(id: number, name: string, rank: number, left: number, top = 0): LabelCandidate {
   const marker = { left, top: -100, width: 10, height: 10 };

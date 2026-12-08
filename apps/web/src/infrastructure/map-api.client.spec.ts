@@ -16,21 +16,12 @@ describe("MapApiClient", () => {
     expect(result).toEqual({ kind: "ok", value: body });
   });
 
-  it("asks for the neighbourhood of a system", async () => {
-    const fetchFn = answering(200, { start: 30000142 });
-
-    const result = await new MapApiClient(fetchFn).neighborhood(30000142, 3);
-
-    expect(fetchFn).toHaveBeenCalledWith("/api/map/neighborhood?system=30000142&jumps=3");
-    expect(result).toEqual({ kind: "ok", value: { start: 30000142 } });
-  });
-
   it("gives the code of an error body", async () => {
-    const fetchFn = answering(404, { error: { code: "notFound", message: "System 1 is not" } });
+    const fetchFn = answering(400, { error: { code: "badRequest", message: "Bad query" } });
 
-    expect(await new MapApiClient(fetchFn).neighborhood(1, 3)).toEqual({
+    expect(await new MapApiClient(fetchFn).searchSystems("ji")).toEqual({
       kind: "error",
-      code: "notFound",
+      code: "badRequest",
     });
   });
 

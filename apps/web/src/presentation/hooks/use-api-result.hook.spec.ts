@@ -10,7 +10,6 @@ function deferredApi() {
   const pending = new Map<string, (result: ApiResult<string>) => void>();
   const api: MapApi = {
     searchSystems: () => Promise.reject(new Error("not used")),
-    neighborhood: () => Promise.reject(new Error("not used")),
   };
   const load = (key: string) => () =>
     new Promise<ApiResult<string>>((resolve) => pending.set(key, resolve));

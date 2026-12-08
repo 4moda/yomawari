@@ -107,7 +107,7 @@ describe("UniverseMap", () => {
     expect(
       screen.getByRole("img", {
         description:
-          "Click near a system to open its neighbourhood, or find a system by name to centre the map on it.",
+          "Click near a system to select it, or find a system by name to centre the map on it.",
       }),
     ).toBe(svg);
   });
