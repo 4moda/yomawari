@@ -22,6 +22,13 @@
     "out": "Zoom out",
     "reset": "Reset zoom"
   },
+  "mapMode": {
+    "label": "Map colour mode",
+    "security": "Security",
+    "sovereignty": "Sovereignty",
+    "loading": "Loading sovereignty…",
+    "failed": "Could not load sovereignty."
+  },
   "auth": {
     "logIn": "Log in with EVE Online",
     "logOut": "Log out",

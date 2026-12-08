@@ -293,6 +293,110 @@ test("the universe map draws the logged-in user's Ansiblex jump bridges dashed (
   await expect(map.getByText("Kisogo", { exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot("universe-map-jump-bridges.png", { fullPage: true });
 });
+
+test("the universe map switches dot colour mode to sovereignty and back (server mocked)", async ({
+  page,
+}) => {
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({
+      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+    }),
+  );
+  await page.route("**/api/jump-bridges", (route) => route.fulfill({ json: { bridges: [] } }));
+  await page.route("https://images.evetech.net/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
+    }),
+  );
+
+  // Build realistic mocked sovereignty relations across null-sec regions from the real universe file.
+  const universeResponse = await page.request.get("/data/universe.json");
+  const universe = (await universeResponse.json()) as {
+    regions: { id: number; name: string }[];
+    systems: { id: number; regionId: number; securityBand: string }[];
+  };
+  const relationByRegion = new Map<string, "friendly" | "hostile" | "neutral">([
+    ["Delve", "friendly"],
+    ["Querious", "friendly"],
+    ["Period Basis", "friendly"],
+    ["Fountain", "friendly"],
+    ["Malpais", "hostile"],
+    ["Oasa", "hostile"],
+    ["Cobalt Edge", "hostile"],
+    ["Etherium Reach", "hostile"],
+    ["Insmother", "hostile"],
+    ["Detorid", "hostile"],
+    ["Providence", "neutral"],
+    ["Catch", "neutral"],
+    ["Pure Blind", "neutral"],
+    ["Fade", "neutral"],
+    ["Deklein", "neutral"],
+    ["Branch", "neutral"],
+    ["Tribute", "neutral"],
+    ["Vale of the Silent", "neutral"],
+    ["Tenerifis", "neutral"],
+    ["Feythabolis", "neutral"],
+    ["Paragon Soul", "neutral"],
+  ]);
+  const regionRelation = new Map<number, "friendly" | "hostile" | "neutral">();
+  for (const region of universe.regions) {
+    const relation = relationByRegion.get(region.name);
+    if (relation !== undefined) regionRelation.set(region.id, relation);
+  }
+  const sovSystems = universe.systems.flatMap((system) => {
+    if (system.securityBand !== "null") return [];
+    const relation = regionRelation.get(system.regionId);
+    return relation === undefined ? [] : [{ systemId: system.id, relation }];
+  });
+
+  let sovRequests = 0;
+  await page.route("**/api/diplomacy/sovereignty", (route) => {
+    sovRequests += 1;
+    return route.fulfill({ json: { systems: sovSystems, personalized: true } });
+  });
+
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  const banner = page.getByRole("banner");
+  await expect
+    .poll(() => banner.locator("img").evaluate((img: HTMLImageElement) => img.complete))
+    .toBe(true);
+
+  const securityButton = page.getByRole("button", { name: "Security" });
+  const sovereigntyButton = page.getByRole("button", { name: "Sovereignty" });
+  await expect(securityButton).toHaveAttribute("aria-pressed", "true");
+  await expect(sovereigntyButton).toHaveAttribute("aria-pressed", "false");
+  expect(sovRequests).toBe(0);
+
+  await sovereigntyButton.click();
+  await expect(sovereigntyButton).toHaveAttribute("aria-pressed", "true");
+  await expect(securityButton).toHaveAttribute("aria-pressed", "false");
+
+  const layer = map.locator("g").first();
+  // One path of gates + four sovereignty dot paths (unheld, neutral, friendly, hostile).
+  await expect(layer.locator("path")).toHaveCount(5);
+  await expect
+    .poll(async () => {
+      const counts = await layer
+        .locator("path")
+        .evaluateAll((paths) =>
+          paths.map((p) => (p.getAttribute("d") ?? "").split("M").length - 1),
+        );
+      return counts.length === 5 && counts.every((count) => count > 100);
+    })
+    .toBe(true);
+  expect(sovRequests).toBe(1);
+
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("universe-map-sovereignty.png", { fullPage: true });
+
+  // Switching back to Security restores the three security-band dot paths (4 total paths).
+  await securityButton.click();
+  await expect(securityButton).toHaveAttribute("aria-pressed", "true");
+  await expect(layer.locator("path")).toHaveCount(4);
+});
 test("a J-space system found with the search shows a notice and clears the ring", async ({
   page,
 }) => {

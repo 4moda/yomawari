@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { universePaths } from "./universe-paths.service";
+import {
+  sovereigntyDotPaths,
+  type SovereigntyRelation,
+  universePaths,
+} from "./universe-paths.service";
 
 describe("universePaths", () => {
   it("draws each gate between two systems as one segment", () => {
@@ -72,5 +76,48 @@ describe("universePaths", () => {
     );
 
     expect(dots).toEqual({ high: "M10 20h0M30 40h0", low: "", null: "M50 60.5h0" });
+  });
+});
+
+describe("sovereigntyDotPaths", () => {
+  it("groups each system into its sovereignty relation path or unheld", () => {
+    const systems = [
+      { id: 1, x: 10, y: 20, band: "null" as const },
+      { id: 2, x: 30, y: 40.5, band: "null" as const },
+      { id: 3, x: 50, y: 60, band: "null" as const },
+      { id: 4, x: 70, y: 80, band: "high" as const },
+      { id: 5, x: 90, y: 100, band: "null" as const },
+    ];
+    const relations = new Map<number, SovereigntyRelation>([
+      [1, "friendly"],
+      [2, "hostile"],
+      [3, "neutral"],
+      [5, "friendly"],
+      [999, "hostile"], // ignored: not in systems
+    ]);
+
+    expect(sovereigntyDotPaths(systems, relations)).toEqual({
+      friendly: "M10 20h0M90 100h0",
+      hostile: "M30 40.5h0",
+      neutral: "M50 60h0",
+      unheld: "M70 80h0",
+    });
+  });
+
+  it("places every system in unheld when relations are empty", () => {
+    const dots = sovereigntyDotPaths(
+      [
+        { id: 1, x: 10, y: 20, band: "high" },
+        { id: 2, x: 30, y: 40, band: "null" },
+      ],
+      new Map(),
+    );
+
+    expect(dots).toEqual({
+      friendly: "",
+      hostile: "",
+      neutral: "",
+      unheld: "M10 20h0M30 40h0",
+    });
   });
 });

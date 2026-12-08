@@ -3,10 +3,12 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UniverseFile } from "@yomawari/shared/universe";
 import type { AuthApi } from "../../application/auth-api.port";
+import type { DiplomacyApi } from "../../application/diplomacy-api.port";
 import type { JumpBridgesApi } from "../../application/jump-bridges-api.port";
 import type { MapApi } from "../../application/map-api.port";
 import type { UniverseSource } from "../../application/universe-source.port";
 import { AuthApiProvider } from "../providers/auth-api.provider";
+import { DiplomacyApiProvider } from "../providers/diplomacy-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
 import { JumpBridgesApiProvider } from "../providers/jump-bridges-api.provider";
 import { MapApiProvider } from "../providers/map-api.provider";
@@ -92,20 +94,40 @@ function fakeJumpBridges(registered = false) {
   };
 }
 
+function fakeDiplomacy() {
+  return {
+    sovereignty: vi.fn<DiplomacyApi["sovereignty"]>(() =>
+      Promise.resolve({
+        kind: "ok",
+        value: {
+          systems: [
+            { systemId: 30000142, relation: "friendly" },
+            { systemId: 30000144, relation: "hostile" },
+          ],
+          personalized: true,
+        },
+      }),
+    ),
+  };
+}
+
 function show(
   api: MapApi,
   source: UniverseSource = universe,
   auth: AuthApi = fakeAuth(),
   jumpBridges: JumpBridgesApi = fakeJumpBridges(),
+  diplomacy: DiplomacyApi = fakeDiplomacy(),
 ) {
   render(<AppPage />, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <I18nProvider>
         <AuthApiProvider api={auth}>
           <JumpBridgesApiProvider api={jumpBridges}>
-            <MapApiProvider api={api}>
-              <UniverseSourceProvider source={source}>{children}</UniverseSourceProvider>
-            </MapApiProvider>
+            <DiplomacyApiProvider api={diplomacy}>
+              <MapApiProvider api={api}>
+                <UniverseSourceProvider source={source}>{children}</UniverseSourceProvider>
+              </MapApiProvider>
+            </DiplomacyApiProvider>
           </JumpBridgesApiProvider>
         </AuthApiProvider>
       </I18nProvider>
@@ -344,5 +366,55 @@ describe("AppPage", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("Could not log out.");
     expect(screen.getByText("Some Pilot")).toBeTruthy();
     expect(auth.me).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads sovereignty only when switching to sovereignty mode and switches back to security", async () => {
+    const diplomacy = fakeDiplomacy();
+    show(fakeApi(), universeWithJita, fakeAuth(pilot), fakeJumpBridges(), diplomacy);
+    const map = await screen.findByRole("img", { name: "Universe map" });
+
+    expect(diplomacy.sovereignty).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Security" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Sovereignty" }));
+    await waitFor(() => {
+      expect(map.querySelector("[class*=friendly]")?.getAttribute("d")).toBe("M100 200h0");
+    });
+    expect(map.querySelector("[class*=hostile]")?.getAttribute("d")).toBe("M120 200h0");
+    expect(diplomacy.sovereignty).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Security" }));
+    expect(map.querySelectorAll("path")).toHaveLength(4);
+    expect(map.querySelector("[class*=high]")?.getAttribute("d")).toBe("M100 200h0M120 200h0");
+  });
+
+  it("re-fetches sovereignty after logging out while in sovereignty mode", async () => {
+    const diplomacy = fakeDiplomacy();
+    diplomacy.sovereignty
+      .mockResolvedValueOnce({
+        kind: "ok",
+        value: { systems: [{ systemId: 30000142, relation: "friendly" }], personalized: true },
+      })
+      .mockResolvedValueOnce({
+        kind: "ok",
+        value: { systems: [{ systemId: 30000142, relation: "neutral" }], personalized: false },
+      });
+    show(fakeApi(), universeWithJita, fakeAuth(pilot), fakeJumpBridges(), diplomacy);
+    const map = await screen.findByRole("img", { name: "Universe map" });
+
+    // Wait for logged-in character before switching so characterId is settled.
+    await screen.findByRole("button", { name: "Log out" });
+    fireEvent.click(screen.getByRole("button", { name: "Sovereignty" }));
+    await waitFor(() => {
+      expect(map.querySelector("[class*=friendly]")?.getAttribute("d")).toBe("M100 200h0");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+    await waitFor(() => {
+      expect(map.querySelector("[class*=neutral]")?.getAttribute("d")).toBe("M100 200h0");
+    });
+    expect(map.querySelector("[class*=friendly]")?.getAttribute("d")).toBe("");
   });
 });

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { type ComponentProps, Profiler } from "react";
 import { describe, expect, it, vi } from "vitest";
+import type { DiplomacyRelation } from "@yomawari/shared/diplomacy";
 import type { UniverseFile, UniverseSystem } from "@yomawari/shared/universe";
 import { I18nProvider } from "../providers/i18n.provider";
 import { UniverseMap } from "./universe-map.component";
@@ -219,6 +220,43 @@ describe("UniverseMap", () => {
       [expect.stringMatching(/dots.*low/), "M300 400.5h0"],
       [expect.stringMatching(/dots.*null/), "M500 520h0"],
     ]);
+  });
+
+  it("draws four sovereignty dot paths in sovereignty mode and exposes the mode switch", () => {
+    const onColorModeChange = vi.fn();
+    const relations = new Map<number, DiplomacyRelation>([
+      [30000142, "friendly"],
+      [30002813, "hostile"],
+    ]);
+    const { layer } = show({
+      colorMode: "sovereignty",
+      onColorModeChange,
+      sovereigntyRelations: relations,
+      sovereigntyStatus: "ok",
+    });
+
+    const paths = [...layer.querySelectorAll("path")];
+    expect(paths.map((p) => [p.getAttribute("class"), p.getAttribute("d")])).toEqual([
+      [expect.stringMatching(/gates/), "M100 200L300 400.5M500 520L300 400.5"],
+      [expect.stringMatching(/dots.*unheld/), "M500 520h0"],
+      [expect.stringMatching(/dots.*neutral/), ""],
+      [expect.stringMatching(/dots.*friendly/), "M100 200h0"],
+      [expect.stringMatching(/dots.*hostile/), "M300 400.5h0"],
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Security" }));
+    expect(onColorModeChange).toHaveBeenCalledWith("security");
+  });
+
+  it("zooms the map, not the page, for the wheel over the colour mode switch", () => {
+    const { layer } = show({ colorMode: "security", onColorModeChange: vi.fn() });
+
+    const scrolled = fireEvent.wheel(screen.getByRole("button", { name: "Sovereignty" }), {
+      deltaY: -100,
+      cancelable: true,
+    });
+    expect(scrolled).toBe(false);
+    expect(layer.getAttribute("transform")).toMatch(/scale\(1\.5\)$/);
   });
 
   it("draws the jump bridges in their own path right after the gates, leaving out J-space", () => {

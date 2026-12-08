@@ -1,3 +1,4 @@
+import type { DiplomacyRelation } from "@yomawari/shared/diplomacy";
 import type { UniverseFile } from "@yomawari/shared/universe";
 import { easeCubicOut } from "d3-ease";
 import { interpolateZoom, type ZoomView } from "d3-interpolate";
@@ -34,10 +35,16 @@ import {
   SYSTEM_NAMES_FROM,
   universeNames,
 } from "../../domain/universe-names.service";
-import { type MapSystem, universePaths } from "../../domain/universe-paths.service";
+import {
+  type MapSystem,
+  sovereigntyDotPaths,
+  universePaths,
+} from "../../domain/universe-paths.service";
 import { dotSize, nearestSystem } from "../../domain/universe-pick.service";
 import { COAST_MS, coastBy, type DragMove, easeCoast } from "../../domain/drag-coast.service";
+import { type MapColorMode, MapModeSwitch } from "../atoms/map-mode-switch.component";
 import { ZoomControls } from "../atoms/zoom-controls.component";
+import type { SovereigntyState } from "../hooks/use-sovereignty.hook";
 import type { UniverseState } from "../hooks/use-universe.hook";
 import styles from "./universe-map.module.scss";
 
@@ -46,6 +53,8 @@ const ZOOM_STEP = 1.5;
 /** How long a zoom by a button, a wheel notch or the search glides, in ms. */
 const GLIDE_MS = 200;
 const BANDS = ["high", "low", "null"] as const;
+/** Sovereignty bands in paint order: unheld beneath held systems so sovereignty pops. */
+const SOVEREIGNTY_BANDS = ["unheld", "neutral", "friendly", "hostile"] as const;
 /** The zoom a found system is centred at: its name and its neighbours' names show. */
 const FOUND_ZOOM = 16;
 /**
@@ -56,6 +65,8 @@ const RING_RADIUS = 9;
 
 /** The same empty list every time, so the paths are not made again for nothing. */
 const NO_JUMP_BRIDGES: readonly [number, number][] = [];
+/** The same empty map every time, so sovereignty paths are not made again for nothing. */
+const NO_SOVEREIGNTY: ReadonlyMap<number, DiplomacyRelation> = new Map();
 
 /** A k-space system on the map, with what its name and its region's name need. */
 interface UniverseMapSystem extends MapSystem {
@@ -70,6 +81,14 @@ interface UniverseMapProps {
    * with an end that is not on the map is left out.
    */
   jumpBridges?: readonly [number, number][];
+  /** How system dots are coloured: by security band (default) or by sovereignty relation. */
+  colorMode?: MapColorMode;
+  /** Switches the dot colour mode; when given, the mode switch is shown at top-left. */
+  onColorModeChange?: (mode: MapColorMode) => void;
+  /** Sovereignty standing relations by system id, drawn when `colorMode` is `"sovereignty"`. */
+  sovereigntyRelations?: ReadonlyMap<number, DiplomacyRelation>;
+  /** Loading/failure state for sovereignty relations, shown non-blockingly under the switch. */
+  sovereigntyStatus?: SovereigntyState["status"];
   /** The selected system, ringed if it is in k-space. */
   selected: number | null;
   /**
@@ -276,6 +295,10 @@ function viewOf(
 function UniverseSvg({
   universe,
   jumpBridges = NO_JUMP_BRIDGES,
+  colorMode = "security",
+  onColorModeChange,
+  sovereigntyRelations = NO_SOVEREIGNTY,
+  sovereigntyStatus = "idle",
   selected,
   centreOn,
   onPick,
@@ -329,6 +352,10 @@ function UniverseSvg({
         jumpBridges.map(([from, to]) => ({ from, to })),
       ),
     [systems, universe.stargates, jumpBridges],
+  );
+  const sovereigntyDots = useMemo(
+    () => (colorMode === "sovereignty" ? sovereigntyDotPaths(systems, sovereigntyRelations) : null),
+    [colorMode, systems, sovereigntyRelations],
   );
   const names = useMemo(() => universeNames(view, regions, systems), [view, regions, systems]);
   const ringed = useMemo(() => systems.find(({ id }) => id === selected), [systems, selected]);
@@ -516,6 +543,9 @@ function UniverseSvg({
 
   return (
     <div ref={frameRef} className={styles.frame}>
+      {onColorModeChange !== undefined && (
+        <MapModeSwitch mode={colorMode} onChange={onColorModeChange} status={sovereigntyStatus} />
+      )}
       <ZoomControls
         onZoomIn={() => {
           zoomByButton(ZOOM_STEP);
@@ -547,13 +577,21 @@ function UniverseSvg({
           {paths.jumpBridges !== "" && (
             <path className={styles["jump-bridges"]} d={paths.jumpBridges} />
           )}
-          {BANDS.map((band) => (
-            <path
-              key={band}
-              className={`${styles.dots ?? ""} ${styles[band] ?? ""}`}
-              d={paths.dots[band]}
-            />
-          ))}
+          {sovereigntyDots !== null
+            ? SOVEREIGNTY_BANDS.map((band) => (
+                <path
+                  key={band}
+                  className={`${styles.dots ?? ""} ${styles[band] ?? ""}`}
+                  d={sovereigntyDots[band]}
+                />
+              ))
+            : BANDS.map((band) => (
+                <path
+                  key={band}
+                  className={`${styles.dots ?? ""} ${styles[band] ?? ""}`}
+                  d={paths.dots[band]}
+                />
+              ))}
           {/* Above the dots and below the names; sized in screen pixels around the dot (SCSS). */}
           {ringed !== undefined && (
             <g

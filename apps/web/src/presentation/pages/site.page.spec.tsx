@@ -3,11 +3,13 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { UniverseFile } from "@yomawari/shared/universe";
 import type { AuthApi } from "../../application/auth-api.port";
+import type { DiplomacyApi } from "../../application/diplomacy-api.port";
 import type { JumpBridgesApi } from "../../application/jump-bridges-api.port";
 import type { MapApi } from "../../application/map-api.port";
 import type { SettingsApi } from "../../application/settings-api.port";
 import type { UniverseSource } from "../../application/universe-source.port";
 import { AuthApiProvider } from "../providers/auth-api.provider";
+import { DiplomacyApiProvider } from "../providers/diplomacy-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
 import { JumpBridgesApiProvider } from "../providers/jump-bridges-api.provider";
 import { MapApiProvider } from "../providers/map-api.provider";
@@ -29,6 +31,9 @@ const settings: SettingsApi = {
 const jumpBridges: JumpBridgesApi = {
   get: () => Promise.resolve({ kind: "ok", value: { bridges: [] } }),
 };
+const diplomacy: DiplomacyApi = {
+  sovereignty: () => Promise.resolve({ kind: "ok", value: { systems: [], personalized: false } }),
+};
 const universe: UniverseSource = {
   load: () => Promise.resolve({ sde: { buildNumber: 3772124 } } as unknown as UniverseFile),
 };
@@ -40,9 +45,11 @@ function show() {
         <AuthApiProvider api={auth}>
           <SettingsApiProvider api={settings}>
             <JumpBridgesApiProvider api={jumpBridges}>
-              <MapApiProvider api={api}>
-                <UniverseSourceProvider source={universe}>{children}</UniverseSourceProvider>
-              </MapApiProvider>
+              <DiplomacyApiProvider api={diplomacy}>
+                <MapApiProvider api={api}>
+                  <UniverseSourceProvider source={universe}>{children}</UniverseSourceProvider>
+                </MapApiProvider>
+              </DiplomacyApiProvider>
             </JumpBridgesApiProvider>
           </SettingsApiProvider>
         </AuthApiProvider>

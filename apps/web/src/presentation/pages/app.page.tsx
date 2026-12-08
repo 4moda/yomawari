@@ -2,11 +2,13 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SYSTEM_SEARCH_MIN_LENGTH } from "@yomawari/shared/map";
 import { DismissibleNotice } from "../atoms/dismissible-notice.component";
+import type { MapColorMode } from "../atoms/map-mode-switch.component";
 import { useApiResult } from "../hooks/use-api-result.hook";
 import { useAuth } from "../hooks/use-auth.hook";
 import { useJumpBridges } from "../hooks/use-jump-bridges.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import { useLoginFailed } from "../hooks/use-login-failed.hook";
+import { useSovereignty } from "../hooks/use-sovereignty.hook";
 import { useUniverse } from "../hooks/use-universe.hook";
 import { AccountStatus } from "../molecules/account-status.component";
 import { SystemSearch } from "../molecules/system-search.component";
@@ -25,6 +27,8 @@ export function AppPage() {
   const [selected, setSelected] = useState<number | null>(null);
   // A search pick centres the map on the system (a new object each time, so the same one again too).
   const [found, setFound] = useState<{ id: number } | null>(null);
+  // How system dots on the universe map are coloured: security band by default, or sovereignty.
+  const [colorMode, setColorMode] = useState<MapColorMode>("security");
 
   // The server trims and collapses spaces too; doing it here keeps one request per search.
   // A search needs no retry counter: changing the text changes the key, and going back loads again.
@@ -34,10 +38,11 @@ export function AppPage() {
   );
   const universe = useUniverse();
   const auth = useAuth();
+  const characterId = auth.state.status === "ok" ? (auth.state.value.character?.id ?? null) : null;
   // The logged-in character's Ansiblex jump bridges, drawn on the map; none while logged out.
-  const jumpBridges = useJumpBridges(
-    auth.state.status === "ok" ? (auth.state.value.character?.id ?? null) : null,
-  );
+  const jumpBridges = useJumpBridges(characterId);
+  // Sovereignty standing relations: loaded only in sovereignty mode, refreshed when login changes.
+  const sovereignty = useSovereignty(colorMode === "sovereignty", characterId);
   const loginFailed = useLoginFailed();
   // One message at a time, below the header: a failed login (from the address), a failed log out,
   // or a search pick in J-space.
@@ -104,6 +109,10 @@ export function AppPage() {
       <UniverseMap
         universe={universe}
         jumpBridges={jumpBridges}
+        colorMode={colorMode}
+        onColorModeChange={setColorMode}
+        sovereigntyRelations={sovereignty.relations}
+        sovereigntyStatus={sovereignty.status}
         selected={selected}
         centreOn={found}
         onPick={(id) => {
