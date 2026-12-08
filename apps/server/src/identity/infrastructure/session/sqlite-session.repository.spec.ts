@@ -3,10 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
-import type { SessionRepository } from "../application/session-repository.port";
-import { createSession, toSessionId, type Session } from "../domain/session.entity";
-import { MemorySessionRepository, SqliteSessionRepository } from "./session.repository";
+import { toCharacterId } from "../../../shared-kernel/character-id.value";
+import { createSession, toSessionId, type Session } from "../../domain/session.entity";
+import { SqliteSessionRepository } from "./sqlite-session.repository";
 
 function session(id: string, overrides: Partial<Session> = {}): Session {
   return createSession({
@@ -24,17 +23,22 @@ function session(id: string, overrides: Partial<Session> = {}): Session {
 /** Before every session in these specs ends, so the SQLite store keeps them all. */
 const now = () => new Date("2026-12-07T13:00:00Z");
 
-// The same rules for every store (ADR 0009).
-describe.each<[string, () => SessionRepository]>([
-  ["MemorySessionRepository", () => new MemorySessionRepository()],
-  ["SqliteSessionRepository", () => new SqliteSessionRepository(new DatabaseSync(":memory:"), now)],
-])("%s", (_, open) => {
+describe("SqliteSessionRepository", () => {
+  let folder: string | null = null;
+
+  afterEach(async () => {
+    if (folder !== null) await rm(folder, { recursive: true, force: true });
+    folder = null;
+  });
+
   it("gives null for a key it does not have", async () => {
-    expect(await open().get(toSessionId("missing"))).toBeNull();
+    const store = new SqliteSessionRepository(new DatabaseSync(":memory:"), now);
+
+    expect(await store.get(toSessionId("missing"))).toBeNull();
   });
 
   it("gives back the session it was given, by its key", async () => {
-    const store = open();
+    const store = new SqliteSessionRepository(new DatabaseSync(":memory:"), now);
     await store.put(session("a"));
     await store.put(session("b", { characterName: "Other Pilot", scopes: [], refreshToken: null }));
 
@@ -45,7 +49,7 @@ describe.each<[string, () => SessionRepository]>([
   });
 
   it("replaces the session under the same key", async () => {
-    const store = open();
+    const store = new SqliteSessionRepository(new DatabaseSync(":memory:"), now);
     await store.put(session("a"));
     await store.put(session("a", { refreshToken: "rotated" }));
 
@@ -53,21 +57,12 @@ describe.each<[string, () => SessionRepository]>([
   });
 
   it("deletes a session, and deleting a missing one is not an error", async () => {
-    const store = open();
+    const store = new SqliteSessionRepository(new DatabaseSync(":memory:"), now);
     await store.put(session("a"));
     await store.delete(toSessionId("a"));
     await store.delete(toSessionId("missing"));
 
     expect(await store.get(toSessionId("a"))).toBeNull();
-  });
-});
-
-describe("SqliteSessionRepository", () => {
-  let folder: string | null = null;
-
-  afterEach(async () => {
-    if (folder !== null) await rm(folder, { recursive: true, force: true });
-    folder = null;
   });
 
   it("keeps the sessions in the database file", async () => {

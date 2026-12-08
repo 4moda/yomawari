@@ -1,8 +1,8 @@
 import type { Container } from "../di/container";
 import { SESSION_REPOSITORY_TOKEN } from "../identity/application/session-repository.port";
 import { SETTINGS_REPOSITORY_TOKEN } from "../identity/application/settings-repository.port";
-import { MemorySessionRepository } from "../identity/infrastructure/session.repository";
-import { MemorySettingsRepository } from "../identity/infrastructure/settings.repository";
+import { MemorySessionRepository } from "../identity/infrastructure/session/memory-session.repository";
+import { MemorySettingsRepository } from "../identity/infrastructure/settings/memory-settings.repository";
 
 /** Registers in-memory storage repositories (for tests without SQLite). */
 export function registerMemoryStorage(container: Container): void {

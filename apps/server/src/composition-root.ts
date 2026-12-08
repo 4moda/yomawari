@@ -8,24 +8,16 @@ import { createApiRoutes } from "./handler/api.routes";
 import { createHttpHandler } from "./handler/http.handler";
 import { HEALTH_CONTROLLER_TOKEN } from "./health/presentation/health.controller";
 import type { EveSso } from "./identity/application/eve-sso.port";
-import {
-  SESSION_REPOSITORY_TOKEN,
-  type SessionRepository,
-} from "./identity/application/session-repository.port";
-import {
-  SETTINGS_REPOSITORY_TOKEN,
-  type SettingsRepository,
-} from "./identity/application/settings-repository.port";
 import { AUTH_CONTROLLER_TOKEN } from "./identity/presentation/auth.controller";
 import { SETTINGS_CONTROLLER_TOKEN } from "./identity/presentation/settings.controller";
 
 /**
- * Storage configuration for `createContainer` / `createApp`: either a storage registry hook
- * (such as `registerSqliteStorage` or a future cloud registry) or explicit repository instances.
+ * Storage configuration for `createContainer` / `createApp`: a storage registry hook
+ * (such as `registerSqliteStorage`, `registerMemoryStorage`, or a future cloud registry).
  */
-export type AppStorage =
-  | { readonly registerStorage: (container: Container) => void }
-  | { readonly sessions: SessionRepository; readonly settings: SettingsRepository };
+export interface AppStorage {
+  readonly registerStorage: (container: Container) => void;
+}
 
 /** What the identity context needs: stores, EVE SSO (null when not configured), the web. */
 export type AppAuth = AppStorage & {
@@ -38,12 +30,7 @@ export type AppAuth = AppStorage & {
 /** Wires the server's dependencies into a fresh DI container via the storage and core registries. */
 export function createContainer(starMap: StarMap, auth: AppAuth): Container {
   const container = new Container();
-  if ("registerStorage" in auth) {
-    auth.registerStorage(container);
-  } else {
-    container.register(SESSION_REPOSITORY_TOKEN, { useValue: auth.sessions });
-    container.register(SETTINGS_REPOSITORY_TOKEN, { useValue: auth.settings });
-  }
+  auth.registerStorage(container);
   registerCore(container, { starMap, sso: auth.sso, webUrl: auth.webUrl });
   return container;
 }

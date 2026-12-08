@@ -1,31 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { inject } from "../../di/inject";
-import { injectable } from "../../di/injectable";
-import type { SettingsRepository } from "../application/settings-repository.port";
-import type { OwnerId } from "../domain/owner-id.value";
-import { createSettings, type Settings } from "../domain/settings.entity";
-import { SQLITE_DATABASE_TOKEN } from "./sqlite-database.loader";
-
-/** Settings in a Map: for specs, and the reference the SQLite store must behave like. */
-@injectable()
-export class MemorySettingsRepository implements SettingsRepository {
-  private readonly items = new Map<OwnerId, Settings>();
-
-  get(ownerId: OwnerId): Promise<Settings | null> {
-    return Promise.resolve(this.items.get(ownerId) ?? null);
-  }
-
-  put(settings: Settings): Promise<void> {
-    this.items.set(settings.ownerId, settings);
-    return Promise.resolve();
-  }
-
-  delete(ownerId: OwnerId): Promise<void> {
-    this.items.delete(ownerId);
-    return Promise.resolve();
-  }
-}
+import { inject } from "../../../di/inject";
+import { injectable } from "../../../di/injectable";
+import type { SettingsRepository } from "../../application/settings-repository.port";
+import type { OwnerId } from "../../domain/owner-id.value";
+import { createSettings, type Settings } from "../../domain/settings.entity";
+import { SQLITE_DATABASE_TOKEN } from "../sqlite-database.loader";
 
 /**
  * The version of the stored JSON (column `shape`, ADR 0009). Raise it when the body changes; a

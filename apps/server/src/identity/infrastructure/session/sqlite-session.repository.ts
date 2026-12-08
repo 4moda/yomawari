@@ -1,31 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { inject } from "../../di/inject";
-import { injectable } from "../../di/injectable";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
-import type { SessionRepository } from "../application/session-repository.port";
-import { createSession, type Session, type SessionId } from "../domain/session.entity";
-import { SQLITE_DATABASE_TOKEN } from "./sqlite-database.loader";
-
-/** Sessions in a Map: for specs, and the reference the SQLite store must behave like. */
-@injectable()
-export class MemorySessionRepository implements SessionRepository {
-  private readonly sessions = new Map<SessionId, Session>();
-
-  get(id: SessionId): Promise<Session | null> {
-    return Promise.resolve(this.sessions.get(id) ?? null);
-  }
-
-  put(session: Session): Promise<void> {
-    this.sessions.set(session.id, session);
-    return Promise.resolve();
-  }
-
-  delete(id: SessionId): Promise<void> {
-    this.sessions.delete(id);
-    return Promise.resolve();
-  }
-}
+import { inject } from "../../../di/inject";
+import { injectable } from "../../../di/injectable";
+import { toCharacterId } from "../../../shared-kernel/character-id.value";
+import type { SessionRepository } from "../../application/session-repository.port";
+import { createSession, type Session, type SessionId } from "../../domain/session.entity";
+import { SQLITE_DATABASE_TOKEN } from "../sqlite-database.loader";
 
 /**
  * The version of the stored JSON (column `shape`, ADR 0009). Raise it when the body changes; a
