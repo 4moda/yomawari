@@ -188,12 +188,9 @@ export class EsiDiplomacyClient implements SovereigntySource, ContactsSource {
         }),
       ),
     );
-    const expiresAtMs = parseExpiresMs(
-      headers.get("expires"),
-      this.now().getTime(),
-      DEFAULT_PUBLIC_CACHE_TTL_MS,
-    );
-    this.sovereigntyCache = { value, expiresAtMs };
+    const nowMs = this.now().getTime();
+    const expiresAtMs = parseExpiresMs(headers.get("expires"), nowMs, DEFAULT_PUBLIC_CACHE_TTL_MS);
+    this.sovereigntyCache = expiresAtMs > nowMs ? { value, expiresAtMs } : null;
     return value;
   }
 
@@ -206,12 +203,13 @@ export class EsiDiplomacyClient implements SovereigntySource, ContactsSource {
       corporationId: parsed.corporation_id,
       allianceId: parsed.alliance_id ?? null,
     });
-    const expiresAtMs = parseExpiresMs(
-      headers.get("expires"),
-      this.now().getTime(),
-      DEFAULT_PUBLIC_CACHE_TTL_MS,
-    );
-    this.affiliationCache.set(characterId, { value, expiresAtMs });
+    const nowMs = this.now().getTime();
+    const expiresAtMs = parseExpiresMs(headers.get("expires"), nowMs, DEFAULT_PUBLIC_CACHE_TTL_MS);
+    if (expiresAtMs > nowMs) {
+      this.affiliationCache.set(characterId, { value, expiresAtMs });
+    } else {
+      this.affiliationCache.delete(characterId);
+    }
     return value;
   }
 
@@ -253,8 +251,13 @@ export class EsiDiplomacyClient implements SovereigntySource, ContactsSource {
     const lists = Object.freeze(
       results.map((r) => r.list).filter((list): list is ContactList => list !== null),
     );
+    const nowMs = this.now().getTime();
     const expiresAtMs = Math.min(...results.map((r) => r.expiresAtMs));
-    this.contactsCache.set(cacheKey, { value: lists, expiresAtMs });
+    if (expiresAtMs > nowMs) {
+      this.contactsCache.set(cacheKey, { value: lists, expiresAtMs });
+    } else {
+      this.contactsCache.delete(cacheKey);
+    }
     return lists;
   }
 

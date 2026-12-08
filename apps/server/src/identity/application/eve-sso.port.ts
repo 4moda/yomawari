@@ -20,6 +20,7 @@ export interface SsoLogin {
 
 /** What a refresh gives: a new checked access token, and a new refresh token if CCP rotated it. */
 export interface SsoRefreshedToken {
+  readonly characterId: CharacterId;
   readonly accessToken: string;
   /** When the access token ends (its `exp` claim). */
   readonly expiresAt: Date;

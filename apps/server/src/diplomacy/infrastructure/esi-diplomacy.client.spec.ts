@@ -119,6 +119,31 @@ describe("EsiDiplomacyClient.fetchSovereigntyMap", () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
+  it("does not cache responses with a past Expires header and falls back on an invalid Expires header", async () => {
+    let now = new Date(BASE_TIME);
+    const pastExpires = new Date(BASE_TIME.getTime() - 60 * 1000).toUTCString();
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse([{ system_id: 30000142 }], { headers: { Expires: pastExpires } }),
+      )
+      .mockResolvedValueOnce(jsonResponse([{ system_id: 30000142 }], { headers: { Expires: "0" } }))
+      .mockResolvedValueOnce(
+        jsonResponse([{ system_id: 30004759 }], { headers: { Expires: "not-a-date" } }),
+      );
+    const client = new EsiDiplomacyClient(fetchFn, () => now);
+
+    await client.fetchSovereigntyMap();
+    await client.fetchSovereigntyMap();
+    const third = await client.fetchSovereigntyMap();
+    expect(fetchFn).toHaveBeenCalledTimes(3);
+
+    // Invalid Expires fell back to 1-hour cache.
+    now = new Date(BASE_TIME.getTime() + 59 * 60 * 1000);
+    expect(await client.fetchSovereigntyMap()).toBe(third);
+    expect(fetchFn).toHaveBeenCalledTimes(3);
+  });
+
   it("rejects on HTTP error or invalid JSON shape without caching the failure", async () => {
     const fetchFn = vi
       .fn<typeof fetch>()
@@ -305,7 +330,7 @@ describe("EsiDiplomacyClient.fetchContacts", () => {
     expect(fetchFn).toHaveBeenCalledTimes(ESI_CONTACTS_MAX_PAGES);
   });
 
-  it("caches contacts by (characterId, sortedScopes) honoring Expires with 5-minute fallback and deduplicates in-flight calls", async () => {
+  it("caches contacts by (characterId, affiliation, sortedScopes) honoring Expires and deduplicates in-flight calls", async () => {
     let now = new Date(BASE_TIME);
     const fetchFn = vi.fn<typeof fetch>(() =>
       Promise.resolve(
@@ -356,6 +381,15 @@ describe("EsiDiplomacyClient.fetchContacts", () => {
       scopes: [ESI_SCOPE_CHAR_CONTACTS, ESI_SCOPE_CORP_CONTACTS],
     });
     expect(fetchFn).toHaveBeenCalledTimes(4);
+
+    // Changing corporation or alliance affiliation uses a separate cache entry.
+    await client.fetchContacts({
+      characterId: CHAR_ID,
+      affiliation: { corporationId: 98000002, allianceId: 99000002 },
+      accessToken: "tok-1",
+      scopes: [ESI_SCOPE_CHAR_CONTACTS, ESI_SCOPE_CORP_CONTACTS],
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(6);
   });
 
   it("rejects invalid standing values from ESI", async () => {

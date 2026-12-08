@@ -212,6 +212,7 @@ describe("EveSsoClient.refresh", () => {
     const fetchFn = answer({ access_token: accessToken, refresh_token: "refresh-2" });
 
     expect(await refresh(fetchFn, "refresh-1")).toEqual({
+      characterId: 90000001,
       accessToken,
       expiresAt: new Date(expSeconds * 1000),
       scopes: ["esi-location.read_location.v1", "esi-skills.read_skills.v1"],

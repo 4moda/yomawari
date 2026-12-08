@@ -59,6 +59,7 @@ function fakeSso(refresh: EveSso["refresh"]): EveSso {
 
 function refreshedToken(overrides: Partial<SsoRefreshedToken> = {}): SsoRefreshedToken {
   return {
+    characterId: toCharacterId(90000001),
     accessToken: "access-1",
     expiresAt: new Date(DURING.getTime() + 20 * 60 * 1000),
     scopes: ["esi-characters.read_contacts.v1"],
@@ -191,7 +192,13 @@ describe("EsiTokenUseCase", () => {
       makeSession({ id: OTHER_SESSION_ID, characterId: toCharacterId(2), refreshToken: "r-2" }),
     ]);
     const refresh = vi.fn<EveSso["refresh"]>((token) =>
-      Promise.resolve(refreshedToken({ accessToken: `access-for-${token}`, refreshToken: token })),
+      Promise.resolve(
+        refreshedToken({
+          characterId: toCharacterId(token === "r-1" ? 1 : 2),
+          accessToken: `access-for-${token}`,
+          refreshToken: token,
+        }),
+      ),
     );
     const useCase = new EsiTokenUseCase(sessions, fakeSso(refresh), () => DURING);
 
@@ -272,5 +279,91 @@ describe("EsiTokenUseCase", () => {
 
     expect(await inflight).toBeNull();
     expect(sessions.putSpy).not.toHaveBeenCalled();
+  });
+
+  it("rejects without persisting or caching when the refreshed JWT belongs to another character", async () => {
+    const sessions = fakeSessions();
+    const refresh = vi
+      .fn<EveSso["refresh"]>()
+      .mockResolvedValueOnce(
+        refreshedToken({
+          characterId: toCharacterId(99999999),
+          accessToken: "wrong-character-token",
+          refreshToken: "rotated-wrong",
+        }),
+      )
+      .mockResolvedValueOnce(refreshedToken({ accessToken: "valid-token" }));
+    const useCase = new EsiTokenUseCase(sessions, fakeSso(refresh), () => DURING);
+
+    await expect(useCase.getAccessToken(SESSION_ID)).rejects.toThrow(
+      "Refreshed token character 99999999 does not match session character 90000001",
+    );
+    expect(sessions.putSpy).not.toHaveBeenCalled();
+    expect(sessions.saved.get(SESSION_ID)?.refreshToken).toBe("refresh-1");
+
+    // Nothing was cached from the rejected refresh, so a subsequent valid refresh runs cleanly.
+    expect(await useCase.getAccessToken(SESSION_ID)).toMatchObject({ accessToken: "valid-token" });
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not resurrect a session that was deleted from the repository during sso.refresh", async () => {
+    const sessions = fakeSessions();
+    let resolveRefresh!: (token: SsoRefreshedToken) => void;
+    const refresh = vi.fn<EveSso["refresh"]>(
+      () =>
+        new Promise<SsoRefreshedToken>((resolve) => {
+          resolveRefresh = resolve;
+        }),
+    );
+    const useCase = new EsiTokenUseCase(sessions, fakeSso(refresh), () => DURING);
+
+    const inflight = useCase.getAccessToken(SESSION_ID);
+    await Promise.resolve();
+
+    // Concurrent logout deletes the session without evict() being called.
+    await sessions.delete(SESSION_ID);
+    resolveRefresh(refreshedToken({ accessToken: "late-access", refreshToken: "rotated-late" }));
+
+    expect(await inflight).toBeNull();
+    expect(sessions.putSpy).not.toHaveBeenCalled();
+    expect(sessions.saved.has(SESSION_ID)).toBe(false);
+    // Nothing was cached either.
+    expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
+  });
+
+  it("deletes the written session if evict is called while sessions.put is awaiting", async () => {
+    const sessions = fakeSessions();
+    let resolvePut!: () => void;
+    let putStarted!: () => void;
+    const putStartedPromise = new Promise<void>((resolve) => {
+      putStarted = resolve;
+    });
+    const slowPut = vi.fn<SessionRepository["put"]>((s) => {
+      sessions.saved.set(s.id, s);
+      putStarted();
+      return new Promise<void>((resolve) => {
+        resolvePut = resolve;
+      });
+    });
+    const repo: SessionRepository = {
+      get: (id) => sessions.get(id),
+      put: slowPut,
+      delete: (id) => sessions.delete(id),
+    };
+    const refresh = vi
+      .fn<EveSso["refresh"]>()
+      .mockResolvedValue(refreshedToken({ accessToken: "access-2", refreshToken: "refresh-2" }));
+    const useCase = new EsiTokenUseCase(repo, fakeSso(refresh), () => DURING);
+
+    const inflight = useCase.getAccessToken(SESSION_ID);
+    await putStartedPromise;
+
+    // Logout evicts the session while the rotated session write is still in flight.
+    useCase.evict(SESSION_ID);
+    resolvePut();
+
+    expect(await inflight).toBeNull();
+    expect(sessions.deleteSpy).toHaveBeenCalledWith(SESSION_ID);
+    expect(sessions.saved.has(SESSION_ID)).toBe(false);
   });
 });

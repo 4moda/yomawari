@@ -101,28 +101,51 @@ export class EsiTokenUseCase {
 
     const refreshed = await this.sso.refresh(session.refreshToken);
     if ((this.evictedGeneration.get(sessionId) ?? 0) !== generation) return null;
+    if (refreshed.characterId !== session.characterId) {
+      this.cache.delete(sessionId);
+      throw new Error(
+        `Refreshed token character ${String(refreshed.characterId)} does not match session character ${String(session.characterId)}`,
+      );
+    }
 
-    const nextRefreshToken = refreshed.refreshToken ?? session.refreshToken;
-    const scopesChanged = !sameScopes(session.scopes, refreshed.scopes);
-    if (nextRefreshToken !== session.refreshToken || scopesChanged) {
+    // Re-check the repository so a session deleted during sso.refresh (e.g. concurrent logout)
+    // is never resurrected by a late write-back.
+    const current = await this.sessions.get(sessionId);
+    if (
+      current === null ||
+      !isSessionActive(current, this.now()) ||
+      current.characterId !== session.characterId ||
+      (this.evictedGeneration.get(sessionId) ?? 0) !== generation
+    ) {
+      this.cache.delete(sessionId);
+      return null;
+    }
+
+    const nextRefreshToken = refreshed.refreshToken ?? current.refreshToken;
+    const scopesChanged = !sameScopes(current.scopes, refreshed.scopes);
+    if (nextRefreshToken !== current.refreshToken || scopesChanged) {
       const updated = createSession({
-        ...session,
+        ...current,
         refreshToken: nextRefreshToken,
         scopes: refreshed.scopes,
       });
       await this.sessions.put(updated);
-      if ((this.evictedGeneration.get(sessionId) ?? 0) !== generation) return null;
+      if ((this.evictedGeneration.get(sessionId) ?? 0) !== generation) {
+        this.cache.delete(sessionId);
+        await this.sessions.delete(sessionId);
+        return null;
+      }
     }
 
     const scopes = Object.freeze([...refreshed.scopes]);
     // Never cache an access token past the session's own expiry.
     const effectiveExpiresAt = new Date(
-      Math.min(refreshed.expiresAt.getTime(), session.expiresAt.getTime()),
+      Math.min(refreshed.expiresAt.getTime(), current.expiresAt.getTime()),
     );
     const token: EsiAccessToken = {
       accessToken: refreshed.accessToken,
       scopes,
-      characterId: session.characterId,
+      characterId: current.characterId,
     };
     this.cache.set(sessionId, { ...token, expiresAt: effectiveExpiresAt });
     return token;

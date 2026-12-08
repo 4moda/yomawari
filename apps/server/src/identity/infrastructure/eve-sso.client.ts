@@ -114,6 +114,7 @@ export class EveSsoClient implements EveSso {
     const tokens = tokenResponseSchema.parse(JSON.parse(text));
     const verified = await this.verifyAccessToken(tokens.access_token);
     return {
+      characterId: verified.characterId,
       accessToken: tokens.access_token,
       expiresAt: verified.expiresAt,
       scopes: verified.scopes,
