@@ -7,10 +7,12 @@ import {
 } from "@yomawari/shared/auth";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
+import { SETTINGS_PATH } from "@yomawari/shared/settings";
 import { loadStarMap } from "./cartography/infrastructure/star-map.loader";
 import { createApp, type AppAuth } from "./composition-root";
 import type { EveSso } from "./identity/application/eve-sso.port";
 import { MemorySessionRepository } from "./identity/infrastructure/session.repository";
+import { MemorySettingsRepository } from "./identity/infrastructure/settings.repository";
 import { toCharacterId } from "./shared-kernel/character-id.value";
 
 function system(id: number, name: string, securityStatus: number, x: number) {
@@ -65,6 +67,7 @@ const sso: EveSso = {
 function auth(configured: boolean): AppAuth {
   return {
     sessions: new MemorySessionRepository(),
+    settings: new MemorySettingsRepository(),
     sso: configured ? sso : null,
     webUrl: `${WEB}/`,
     secureCookies: false,
@@ -203,6 +206,59 @@ describe("createApp login", () => {
     });
 
     expect(response.status).toBe(403);
+  });
+
+  it("serves user settings only to a logged-in session and refuses cross-origin PUT", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const app = createApp(starMap, auth(true));
+
+    const anonymous = await app.request(SETTINGS_PATH);
+    expect(anonymous.status).toBe(401);
+    expect(anonymous.headers.get("cache-control")).toBe("no-store");
+
+    const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
+      headers: { Cookie: "yomawari_login=st.ver" },
+    });
+    const secret = cookies(callback)["yomawari_session"] ?? "";
+    const sessionHeader = { Cookie: `yomawari_session=${secret}` };
+
+    const defaults = await app.request(SETTINGS_PATH, { headers: sessionHeader });
+    expect(defaults.status).toBe(200);
+    expect(await defaults.json()).toEqual({ intelChannels: [], watchRange: 2, locale: "en" });
+
+    const saved = await app.request(SETTINGS_PATH, {
+      method: "PUT",
+      headers: { ...sessionHeader, Origin: WEB, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        intelChannels: ["  Delve Intel  ", "Querious Intel"],
+        watchRange: 5,
+        locale: "en",
+      }),
+    });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({
+      intelChannels: ["Delve Intel", "Querious Intel"],
+      watchRange: 5,
+      locale: "en",
+    });
+
+    const reloaded = await app.request(SETTINGS_PATH, { headers: sessionHeader });
+    expect(await reloaded.json()).toEqual({
+      intelChannels: ["Delve Intel", "Querious Intel"],
+      watchRange: 5,
+      locale: "en",
+    });
+
+    const crossOrigin = await app.request(SETTINGS_PATH, {
+      method: "PUT",
+      headers: {
+        ...sessionHeader,
+        Origin: "http://evil.test",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ intelChannels: [], watchRange: 2, locale: "en" }),
+    });
+    expect(crossOrigin.status).toBe(403);
   });
 
   it("answers 503 for the login without SSO settings, and me says login is unavailable", async () => {

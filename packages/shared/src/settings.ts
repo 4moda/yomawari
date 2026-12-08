@@ -1,0 +1,31 @@
+/**
+ * Path of the logged-in user's settings.
+ * GET returns the saved settings (or defaults); PUT replaces them. Requires an active session.
+ * Errors: ApiErrorResponse (api-error.ts).
+ */
+export const SETTINGS_PATH = "/api/settings";
+
+/** Minimum jumps from a route to watch. */
+export const WATCH_RANGE_MIN = 0;
+/** Maximum jumps from a route to watch. */
+export const WATCH_RANGE_MAX = 10;
+/** Default jumps from a route to watch when the user has not saved settings yet. */
+export const WATCH_RANGE_DEFAULT = 2;
+
+/** Maximum number of intel channels a user may configure. */
+export const INTEL_CHANNELS_MAX = 50;
+/** Maximum length of one intel channel name (after trimming). */
+export const INTEL_CHANNEL_MAX_LENGTH = 100;
+
+/** Supported UI locales. Only English for now. */
+export const SUPPORTED_LOCALES = ["en"] as const;
+export const DEFAULT_LOCALE = "en";
+
+export type SettingsLocale = (typeof SUPPORTED_LOCALES)[number];
+
+/** Body of `GET /api/settings` and `PUT /api/settings`. Time display is fixed to EVE Time (UTC). */
+export interface SettingsDto {
+  readonly intelChannels: readonly string[];
+  readonly watchRange: number;
+  readonly locale: SettingsLocale;
+}

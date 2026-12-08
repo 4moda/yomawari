@@ -1,0 +1,107 @@
+import type { OwnerId } from "./owner-id.value";
+
+/** Minimum jumps from a route to watch. */
+export const WATCH_RANGE_MIN = 0;
+/** Maximum jumps from a route to watch. */
+export const WATCH_RANGE_MAX = 10;
+/** Default jumps from a route to watch for an unsaved owner. */
+export const WATCH_RANGE_DEFAULT = 2;
+
+/** Maximum number of intel channels allowed in settings. */
+export const INTEL_CHANNELS_MAX = 50;
+/** Maximum length of one intel channel name after trimming. */
+export const INTEL_CHANNEL_MAX_LENGTH = 100;
+
+/** Supported UI locales. Only English for now. */
+export const SUPPORTED_LOCALES = ["en"] as const;
+export const DEFAULT_LOCALE = "en";
+
+export type SettingsLocale = (typeof SUPPORTED_LOCALES)[number];
+
+const CONTROL_CHAR = /\p{Cc}/u;
+
+/** User settings for one owner (the aggregate Settings in docs/domain/contexts.md). */
+export interface Settings {
+  readonly ownerId: OwnerId;
+  /** Intel channel names, trimmed and unique (case-insensitive). */
+  readonly intelChannels: readonly string[];
+  /** Whole number of jumps from a route to watch (WATCH_RANGE_MIN..WATCH_RANGE_MAX). */
+  readonly watchRange: number;
+  readonly locale: SettingsLocale;
+}
+
+/** Unvalidated values used to construct Settings. */
+export interface SettingsInput {
+  readonly ownerId: OwnerId;
+  readonly intelChannels: readonly string[];
+  readonly watchRange: number;
+  readonly locale: string;
+}
+
+export class InvalidSettingsError extends Error {
+  override readonly name = "InvalidSettingsError";
+}
+
+function isSettingsLocale(value: string): value is SettingsLocale {
+  return SUPPORTED_LOCALES.some((locale) => locale === value);
+}
+
+/** Default settings returned when an owner has not saved any yet. */
+export function defaultSettings(ownerId: OwnerId): Settings {
+  return createSettings({
+    ownerId,
+    intelChannels: [],
+    watchRange: WATCH_RANGE_DEFAULT,
+    locale: DEFAULT_LOCALE,
+  });
+}
+
+/** Checks every rule, trims channel names, and returns a frozen copy with only Settings fields. */
+export function createSettings(input: SettingsInput): Settings {
+  const { ownerId, intelChannels, watchRange, locale } = input;
+  if (intelChannels.length > INTEL_CHANNELS_MAX) {
+    throw new InvalidSettingsError(
+      `intelChannels must contain at most ${String(INTEL_CHANNELS_MAX)} channels`,
+    );
+  }
+  const channels: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of intelChannels) {
+    if (CONTROL_CHAR.test(raw)) {
+      throw new InvalidSettingsError("Intel channel names must not contain control characters");
+    }
+    const trimmed = raw.trim();
+    if (trimmed === "") {
+      throw new InvalidSettingsError("Intel channel names must not be empty");
+    }
+    if (trimmed.length > INTEL_CHANNEL_MAX_LENGTH) {
+      throw new InvalidSettingsError(
+        `Intel channel names must be at most ${String(INTEL_CHANNEL_MAX_LENGTH)} characters`,
+      );
+    }
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) {
+      throw new InvalidSettingsError(`Duplicate intel channel: ${trimmed}`);
+    }
+    seen.add(key);
+    channels.push(trimmed);
+  }
+  if (
+    !Number.isInteger(watchRange) ||
+    watchRange < WATCH_RANGE_MIN ||
+    watchRange > WATCH_RANGE_MAX
+  ) {
+    throw new InvalidSettingsError(
+      `watchRange must be a whole number from ${String(WATCH_RANGE_MIN)} to ${String(WATCH_RANGE_MAX)}`,
+    );
+  }
+  if (!isSettingsLocale(locale)) {
+    throw new InvalidSettingsError(`locale must be one of: ${SUPPORTED_LOCALES.join(", ")}`);
+  }
+  return Object.freeze({
+    ownerId,
+    intelChannels: Object.freeze(channels),
+    watchRange,
+    locale,
+  });
+}

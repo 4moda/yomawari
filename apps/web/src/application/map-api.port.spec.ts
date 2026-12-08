@@ -7,7 +7,8 @@ describe("MapApi", () => {
       | { readonly kind: "ok"; readonly value: number }
       | {
           readonly kind: "error";
-          readonly code: "badRequest" | "forbidden" | "notFound" | "internal" | "unavailable";
+          readonly code:
+            "badRequest" | "unauthorized" | "forbidden" | "notFound" | "internal" | "unavailable";
         }
     >();
     expectTypeOf<MapApi["searchSystems"]>().parameters.toEqualTypeOf<[string]>();
