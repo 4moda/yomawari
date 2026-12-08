@@ -1,0 +1,12 @@
+import { describe, expect, expectTypeOf, it } from "vitest";
+import type { Killmail } from "../domain/killmail.entity";
+import { KILLMAIL_SOURCE_TOKEN, type KillmailSource } from "./killmail-source.port";
+
+describe("KillmailSource", () => {
+  it("fetches recent killmails asynchronously and exposes a DI token", () => {
+    expectTypeOf<KillmailSource["fetchRecentKills"]>().toEqualTypeOf<
+      (since: Date) => Promise<readonly Killmail[]>
+    >();
+    expect(typeof KILLMAIL_SOURCE_TOKEN).toBe("symbol");
+  });
+});

@@ -1,3 +1,4 @@
+import { ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
 import { apiError, isApiErrorResponse, type ApiErrorCode } from "@yomawari/shared/api-error";
 import {
   AUTH_CALLBACK_PATH,
@@ -10,6 +11,7 @@ import { HEALTH_PATH } from "@yomawari/shared/health";
 import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
+import type { ActivityController } from "../activity/presentation/activity.controller";
 import type { JumpBridgeController } from "../cartography/presentation/jump-bridge.controller";
 import type { MapController } from "../cartography/presentation/map.controller";
 import type { SystemController } from "../cartography/presentation/system.controller";
@@ -67,6 +69,7 @@ export interface ApiControllers {
   >;
   readonly settings: Pick<SettingsController, "get" | "update">;
   readonly diplomacy: Pick<DiplomacyController, "sovereignty">;
+  readonly activity: Pick<ActivityController, "systems">;
 }
 
 export interface ApiRouteOptions {
@@ -267,6 +270,11 @@ export function createApiRoutes(
           noStore: true,
         };
       },
+    },
+    {
+      method: "GET",
+      path: ACTIVITY_SYSTEMS_PATH,
+      handle: () => reply(controllers.activity.systems()),
     },
   ];
 }

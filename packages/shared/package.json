@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./activity": "./src/activity.ts",
     "./api-error": "./src/api-error.ts",
     "./auth": "./src/auth.ts",
     "./diplomacy": "./src/diplomacy.ts",

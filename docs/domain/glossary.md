@@ -22,7 +22,8 @@
 | 連絡先 | `ContactList` | 出どころ（個人・コーポ・アライアンス）ごとの、相手とスタンディングの一覧。決まりは contexts.md |
 | 主権 | `Sovereignty` | 星系を持っているアライアンス・コーポ・勢力（なければ `null`） |
 | キルメール | `Killmail` | 船が撃沈された記録。被害者と攻撃者を持つ |
-| 船の役割 | `ShipRole` | 探索、採掘、戦闘、泡を張る船、HIC、ブラックオプス、サイノなど |
+| 宇宙の活動 | `SystemActivity` | 星系ごとの直近1時間のジャンプ数・船キル数・ポッドキル数・NPC キル数と観測時刻 |
+| 船の役割 | `ShipRole` | 探索、採掘、輸送・産業、戦闘、泡を張る船、HIC、ブラックオプス、サイノ、キャピタル、不明 |
 | パイロットの評価 | `ThreatAssessment` | hunter / prey / unknown と、その理由 |
 | インテル | `IntelMessage` / `IntelReport` | インテルのチャンネルに書かれた行と、その解釈の結果 |
 | nv | `IntelStatus.notVisible` | 報告した人から見えなくなった（ドックした、クロークしたなど） |

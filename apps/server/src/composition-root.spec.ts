@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
 import {
   AUTH_CALLBACK_PATH,
   AUTH_LOGIN_PATH,
@@ -10,6 +11,16 @@ import { HEALTH_PATH } from "@yomawari/shared/health";
 import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
+import {
+  ACTIVITY_SOURCE_TOKEN,
+  type ActivitySource,
+} from "./activity/application/activity-source.port";
+import {
+  KILLMAIL_SOURCE_TOKEN,
+  type KillmailSource,
+} from "./activity/application/killmail-source.port";
+import { createKillmail } from "./activity/domain/killmail.entity";
+import { createSystemActivity } from "./activity/domain/system-activity.value";
 import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "./cartography/application/jump-bridge-set-repository.port";
 import { MemoryJumpBridgeSetRepository } from "./cartography/infrastructure/jump-bridge/memory-jump-bridge-set.repository";
 import { SqliteJumpBridgeSetRepository } from "./cartography/infrastructure/jump-bridge/sqlite-jump-bridge-set.repository";
@@ -725,6 +736,164 @@ describe("createApp diplomacy", () => {
       error: {
         code: "unavailable",
         message: "Sovereignty data is temporarily unavailable",
+      },
+    });
+  });
+});
+
+describe("createApp activity", () => {
+  it("serves merged ESI activity and recent kills sorted by systemId ascending", async () => {
+    const now = new Date();
+    const tenMinutesAgo = new Date(now.getTime() - 10 * 60 * 1000);
+    const stubActivity: ActivitySource = {
+      fetchSystemActivity: () =>
+        Promise.resolve([
+          createSystemActivity({
+            systemId: 30000145,
+            shipJumps: 40,
+            shipKills: 2,
+            podKills: 1,
+            npcKills: 15,
+            observedAt: now,
+          }),
+          createSystemActivity({
+            systemId: 30000142,
+            shipJumps: 900,
+            shipKills: 0,
+            podKills: 0,
+            npcKills: 5,
+            observedAt: now,
+          }),
+        ]),
+    };
+    const stubKillmails: KillmailSource = {
+      fetchRecentKills: () =>
+        Promise.resolve([
+          createKillmail({
+            id: 5001,
+            occurredAt: tenMinutesAgo,
+            systemId: 30000145,
+            victim: {
+              characterId: 90000001,
+              corporationId: 98000001,
+              allianceId: null,
+              shipTypeId: 603,
+              shipGroupId: 25,
+            },
+            attackers: [],
+            totalValue: 1_000_000,
+          }),
+          createKillmail({
+            id: 5002,
+            occurredAt: tenMinutesAgo,
+            systemId: 30000144,
+            victim: {
+              characterId: null,
+              corporationId: null,
+              allianceId: null,
+              shipTypeId: null,
+              shipGroupId: null,
+            },
+            attackers: [],
+            totalValue: 500_000,
+          }),
+        ]),
+    };
+
+    const container = createContainer(starMap, auth(false));
+    container.register(ACTIVITY_SOURCE_TOKEN, { useValue: stubActivity });
+    container.register(KILLMAIL_SOURCE_TOKEN, { useValue: stubKillmails });
+    const app = createAppFromContainer(container, auth(false));
+
+    const response = await app.request(ACTIVITY_SYSTEMS_PATH);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { systems: unknown[]; observedAt: string };
+    expect(body.systems).toEqual([
+      {
+        systemId: 30000142,
+        shipJumps: 900,
+        shipKills: 0,
+        podKills: 0,
+        npcKills: 5,
+        recentKills: 0,
+      },
+      {
+        systemId: 30000144,
+        shipJumps: 0,
+        shipKills: 0,
+        podKills: 0,
+        npcKills: 0,
+        recentKills: 1,
+      },
+      {
+        systemId: 30000145,
+        shipJumps: 40,
+        shipKills: 2,
+        podKills: 1,
+        npcKills: 15,
+        recentKills: 1,
+      },
+    ]);
+    expect(Number.isFinite(Date.parse(body.observedAt))).toBe(true);
+  });
+
+  it("still returns ESI stats when the recent killmail source fails, and returns 503 when ESI fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const now = new Date();
+    const container = createContainer(starMap, auth(false));
+    container.register(ACTIVITY_SOURCE_TOKEN, {
+      useValue: {
+        fetchSystemActivity: () =>
+          Promise.resolve([
+            createSystemActivity({
+              systemId: 30000142,
+              shipJumps: 100,
+              shipKills: 1,
+              podKills: 0,
+              npcKills: 2,
+              observedAt: now,
+            }),
+          ]),
+      },
+    });
+    container.register(KILLMAIL_SOURCE_TOKEN, {
+      useValue: {
+        fetchRecentKills: () => Promise.reject(new Error("zKillboard answered 503")),
+      },
+    });
+    const app = createAppFromContainer(container, auth(false));
+
+    const degraded = await app.request(ACTIVITY_SYSTEMS_PATH);
+    expect(degraded.status).toBe(200);
+    const degradedBody = (await degraded.json()) as { systems: unknown[] };
+    expect(degradedBody.systems).toEqual([
+      {
+        systemId: 30000142,
+        shipJumps: 100,
+        shipKills: 1,
+        podKills: 0,
+        npcKills: 2,
+        recentKills: 0,
+      },
+    ]);
+
+    const failingContainer = createContainer(starMap, auth(false));
+    failingContainer.register(ACTIVITY_SOURCE_TOKEN, {
+      useValue: {
+        fetchSystemActivity: () => Promise.reject(new Error("ESI answered 503")),
+      },
+    });
+    failingContainer.register(KILLMAIL_SOURCE_TOKEN, {
+      useValue: { fetchRecentKills: () => Promise.resolve([]) },
+    });
+    const failingApp = createAppFromContainer(failingContainer, auth(false));
+
+    const unavailable = await failingApp.request(ACTIVITY_SYSTEMS_PATH);
+    expect(unavailable.status).toBe(503);
+    expect(await unavailable.json()).toEqual({
+      error: {
+        code: "unavailable",
+        message: "System activity data is temporarily unavailable",
       },
     });
   });
