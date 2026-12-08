@@ -1,0 +1,7 @@
+import { createToken } from "../../di/token";
+import type { JumpGraph } from "../domain/jump-graph.service";
+import type { SdeVersion } from "../domain/sde-version.value";
+
+/** DI tokens for the star map data loaded at startup. */
+export const JUMP_GRAPH_TOKEN = createToken<JumpGraph>("cartography.JumpGraph");
+export const SDE_VERSION_TOKEN = createToken<SdeVersion>("cartography.SdeVersion");

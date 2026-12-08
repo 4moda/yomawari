@@ -1,7 +1,10 @@
+import { inject } from "../../di/inject";
+import { injectable } from "../../di/injectable";
+import { createToken } from "../../di/token";
 import type { CharacterId } from "../../shared-kernel/character-id.value";
 import { ownerIdForCharacter } from "../domain/owner-id.value";
 import { createSettings, defaultSettings, type Settings } from "../domain/settings.entity";
-import type { SettingsRepository } from "./settings-repository.port";
+import { SETTINGS_REPOSITORY_TOKEN, type SettingsRepository } from "./settings-repository.port";
 
 /** Settings fields supplied when updating a character's settings. */
 export interface SaveSettingsInput {
@@ -11,8 +14,9 @@ export interface SaveSettingsInput {
 }
 
 /** Reading and saving a character's settings, falling back to defaults when unsaved. */
+@injectable()
 export class SettingsUseCase {
-  constructor(private readonly repository: SettingsRepository) {}
+  constructor(@inject(SETTINGS_REPOSITORY_TOKEN) private readonly repository: SettingsRepository) {}
 
   /** Saved settings for the character, or defaults when none have been saved yet. */
   async getForCharacter(characterId: CharacterId): Promise<Settings> {
@@ -27,3 +31,5 @@ export class SettingsUseCase {
     return settings;
   }
 }
+
+export const SETTINGS_USECASE_TOKEN = createToken<SettingsUseCase>("identity.SettingsUseCase");

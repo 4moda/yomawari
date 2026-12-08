@@ -4,10 +4,9 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { UniverseFileRepository } from "./cartography/infrastructure/universe-file.repository";
 import { createApp } from "./composition-root";
+import { registerSqliteStorage } from "./composition/sqlite.registry";
 import { loadAuthSettings } from "./identity/infrastructure/auth-settings.loader";
 import { EveSsoClient } from "./identity/infrastructure/eve-sso.client";
-import { SqliteSessionRepository } from "./identity/infrastructure/session.repository";
-import { SqliteSettingsRepository } from "./identity/infrastructure/settings.repository";
 import { openSqliteDatabase } from "./identity/infrastructure/sqlite-database.loader";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
@@ -49,8 +48,9 @@ console.log(
 
 // The process just ends on Ctrl+C; SQLite keeps the file consistent without a close.
 const app = createApp(starMap, {
-  sessions: new SqliteSessionRepository(db),
-  settings: new SqliteSettingsRepository(db),
+  registerStorage: (container) => {
+    registerSqliteStorage(container, db);
+  },
   sso: auth.sso === null ? null : new EveSsoClient(auth.sso),
   webUrl: auth.webUrl,
   secureCookies: auth.secureCookies,

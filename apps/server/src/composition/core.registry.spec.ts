@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { loadStarMap } from "../cartography/infrastructure/star-map.loader";
+import { MAP_CONTROLLER_TOKEN, MapController } from "../cartography/presentation/map.controller";
+import {
+  SYSTEM_CONTROLLER_TOKEN,
+  SystemController,
+} from "../cartography/presentation/system.controller";
+import { Container } from "../di/container";
+import {
+  HEALTH_CONTROLLER_TOKEN,
+  HealthController,
+} from "../health/presentation/health.controller";
+import type { EveSso } from "../identity/application/eve-sso.port";
+import { LOGIN_USECASE_TOKEN, LoginUseCase } from "../identity/application/login.usecase";
+import { AUTH_CONTROLLER_TOKEN, AuthController } from "../identity/presentation/auth.controller";
+import {
+  SETTINGS_CONTROLLER_TOKEN,
+  SettingsController,
+} from "../identity/presentation/settings.controller";
+import { toCharacterId } from "../shared-kernel/character-id.value";
+import { registerCore } from "./core.registry";
+import { registerMemoryStorage } from "./memory.registry";
+
+const starMap = loadStarMap({
+  formatVersion: 2,
+  sde: { buildNumber: 3772124, releaseDate: "2026-12-02T11:06:48Z" },
+  universeMapBox: { width: 10000, height: 10000 },
+  regions: [{ id: 10000002, name: "The Forge" }],
+  constellations: [{ id: 20000020, name: "Kimotoro", regionId: 10000002 }],
+  systems: [
+    {
+      id: 30000142,
+      name: "Jita",
+      securityStatus: 0.945913,
+      securityBand: "high",
+      regionId: 10000002,
+      constellationId: 20000020,
+      position: { x: 0, y: 0, z: 0 },
+      position2D: { x: 0, y: 0 },
+      universeMap: { x: 0, y: 0 },
+    },
+  ],
+  stargates: [],
+});
+
+const stubSso: EveSso = {
+  startLogin: () => ({ url: "https://sso.test/authorize", state: "s", codeVerifier: "v" }),
+  exchangeCode: () =>
+    Promise.resolve({
+      characterId: toCharacterId(1),
+      characterName: "Pilot",
+      scopes: [],
+      refreshToken: null,
+    }),
+  revoke: () => Promise.resolve(),
+};
+
+function withMemoryStorage(sso: EveSso | null): Container {
+  const container = new Container();
+  registerMemoryStorage(container);
+  registerCore(container, { starMap, sso, webUrl: "http://localhost:5173/" });
+  return container;
+}
+
+describe("registerCore", () => {
+  it("resolves all controllers and yields null LoginUseCase when SSO is absent", () => {
+    const container = withMemoryStorage(null);
+
+    expect(container.resolve(HEALTH_CONTROLLER_TOKEN)).toBeInstanceOf(HealthController);
+    expect(container.resolve(MAP_CONTROLLER_TOKEN)).toBeInstanceOf(MapController);
+    expect(container.resolve(SYSTEM_CONTROLLER_TOKEN)).toBeInstanceOf(SystemController);
+    expect(container.resolve(AUTH_CONTROLLER_TOKEN)).toBeInstanceOf(AuthController);
+    expect(container.resolve(SETTINGS_CONTROLLER_TOKEN)).toBeInstanceOf(SettingsController);
+    expect(container.resolve(LOGIN_USECASE_TOKEN)).toBeNull();
+  });
+
+  it("constructs LoginUseCase when SSO is configured", () => {
+    const container = withMemoryStorage(stubSso);
+
+    expect(container.resolve(LOGIN_USECASE_TOKEN)).toBeInstanceOf(LoginUseCase);
+  });
+});

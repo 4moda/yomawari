@@ -9,10 +9,21 @@ import { HEALTH_PATH } from "@yomawari/shared/health";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
 import { loadStarMap } from "./cartography/infrastructure/star-map.loader";
-import { createApp, type AppAuth } from "./composition-root";
+import { createApp, createContainer, type AppAuth } from "./composition-root";
+import { registerMemoryStorage } from "./composition/memory.registry";
+import { registerSqliteStorage } from "./composition/sqlite.registry";
 import type { EveSso } from "./identity/application/eve-sso.port";
-import { MemorySessionRepository } from "./identity/infrastructure/session.repository";
-import { MemorySettingsRepository } from "./identity/infrastructure/settings.repository";
+import { SESSION_REPOSITORY_TOKEN } from "./identity/application/session-repository.port";
+import { SETTINGS_REPOSITORY_TOKEN } from "./identity/application/settings-repository.port";
+import {
+  MemorySessionRepository,
+  SqliteSessionRepository,
+} from "./identity/infrastructure/session.repository";
+import {
+  MemorySettingsRepository,
+  SqliteSettingsRepository,
+} from "./identity/infrastructure/settings.repository";
+import { openSqliteDatabase } from "./identity/infrastructure/sqlite-database.loader";
 import { toCharacterId } from "./shared-kernel/character-id.value";
 
 function system(id: number, name: string, securityStatus: number, x: number) {
@@ -66,8 +77,7 @@ const sso: EveSso = {
 
 function auth(configured: boolean): AppAuth {
   return {
-    sessions: new MemorySessionRepository(),
-    settings: new MemorySettingsRepository(),
+    registerStorage: registerMemoryStorage,
     sso: configured ? sso : null,
     webUrl: `${WEB}/`,
     secureCookies: false,
@@ -272,5 +282,96 @@ describe("createApp login", () => {
       error: { code: "unavailable", message: "SSO not configured" },
     });
     expect(await me.json()).toEqual({ character: null, loginAvailable: false });
+  });
+});
+
+describe("DI storage swapping", () => {
+  it("resolves SQLite repositories via registerSqliteStorage and persists sessions/settings in :memory: SQLite", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const db = openSqliteDatabase(":memory:");
+    try {
+      const sqliteAuth: AppAuth = {
+        registerStorage: (container) => {
+          registerSqliteStorage(container, db);
+        },
+        sso,
+        webUrl: `${WEB}/`,
+        secureCookies: false,
+      };
+      const container = createContainer(starMap, sqliteAuth);
+      expect(container.resolve(SESSION_REPOSITORY_TOKEN)).toBeInstanceOf(SqliteSessionRepository);
+      expect(container.resolve(SETTINGS_REPOSITORY_TOKEN)).toBeInstanceOf(SqliteSettingsRepository);
+
+      const app = createApp(starMap, sqliteAuth);
+      const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
+        headers: { Cookie: "yomawari_login=st.ver" },
+      });
+      const sessionCookie = callback.headers
+        .getSetCookie()
+        .map((line) => line.split(";")[0] ?? "")
+        .find((pair) => pair.startsWith("yomawari_session="));
+      expect(sessionCookie).toBeDefined();
+      const headers = { Cookie: sessionCookie ?? "" };
+
+      const saved = await app.request(SETTINGS_PATH, {
+        method: "PUT",
+        headers: { ...headers, Origin: WEB, "Content-Type": "application/json" },
+        body: JSON.stringify({ intelChannels: ["Delve"], watchRange: 4, locale: "en" }),
+      });
+      expect(saved.status).toBe(200);
+
+      const reloaded = await app.request(SETTINGS_PATH, { headers });
+      expect(await reloaded.json()).toEqual({
+        intelChannels: ["Delve"],
+        watchRange: 4,
+        locale: "en",
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("switches between Memory and SQLite registries on the same composition root", () => {
+    const memoryContainer = createContainer(starMap, auth(false));
+    expect(memoryContainer.resolve(SESSION_REPOSITORY_TOKEN)).toBeInstanceOf(
+      MemorySessionRepository,
+    );
+    expect(memoryContainer.resolve(SETTINGS_REPOSITORY_TOKEN)).toBeInstanceOf(
+      MemorySettingsRepository,
+    );
+
+    const db = openSqliteDatabase(":memory:");
+    try {
+      const container = createContainer(starMap, {
+        registerStorage: (c) => {
+          registerSqliteStorage(c, db);
+        },
+        sso: null,
+        webUrl: `${WEB}/`,
+        secureCookies: false,
+      });
+
+      // Individual tokens can still be overridden directly in tests.
+      container.register(SESSION_REPOSITORY_TOKEN, { useClass: MemorySessionRepository });
+      expect(container.resolve(SESSION_REPOSITORY_TOKEN)).toBeInstanceOf(MemorySessionRepository);
+      expect(container.resolve(SETTINGS_REPOSITORY_TOKEN)).toBeInstanceOf(SqliteSettingsRepository);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("still accepts explicit repository instances in AppAuth", () => {
+    const sessions = new MemorySessionRepository();
+    const settings = new MemorySettingsRepository();
+    const container = createContainer(starMap, {
+      sessions,
+      settings,
+      sso: null,
+      webUrl: `${WEB}/`,
+      secureCookies: false,
+    });
+
+    expect(container.resolve(SESSION_REPOSITORY_TOKEN)).toBe(sessions);
+    expect(container.resolve(SETTINGS_REPOSITORY_TOKEN)).toBe(settings);
   });
 });

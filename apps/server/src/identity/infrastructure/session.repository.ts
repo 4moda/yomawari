@@ -1,10 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import { inject } from "../../di/inject";
+import { injectable } from "../../di/injectable";
 import { toCharacterId } from "../../shared-kernel/character-id.value";
 import type { SessionRepository } from "../application/session-repository.port";
 import { createSession, type Session, type SessionId } from "../domain/session.entity";
+import { SQLITE_DATABASE_TOKEN } from "./sqlite-database.loader";
 
 /** Sessions in a Map: for specs, and the reference the SQLite store must behave like. */
+@injectable()
 export class MemorySessionRepository implements SessionRepository {
   private readonly sessions = new Map<SessionId, Session>();
 
@@ -43,9 +47,10 @@ const bodySchema = z.object({
  * Sessions in SQLite (node:sqlite), one JSON document per row of the `sessions` table (ADR 0009).
  * The caller opens the database, so all repositories can share one file.
  */
+@injectable()
 export class SqliteSessionRepository implements SessionRepository {
   constructor(
-    private readonly db: DatabaseSync,
+    @inject(SQLITE_DATABASE_TOKEN) private readonly db: DatabaseSync,
     private readonly now: () => Date = () => new Date(),
   ) {
     db.exec(`CREATE TABLE IF NOT EXISTS sessions (

@@ -1,15 +1,19 @@
+import { inject } from "../../di/inject";
+import { injectable } from "../../di/injectable";
+import { createToken } from "../../di/token";
 import { isSessionActive, type Session } from "../domain/session.entity";
-import type { EveSso } from "./eve-sso.port";
-import type { SessionRepository } from "./session-repository.port";
-import type { SessionSecrets } from "./session-secrets.port";
+import { EVE_SSO_TOKEN, type EveSso } from "./eve-sso.port";
+import { SESSION_REPOSITORY_TOKEN, type SessionRepository } from "./session-repository.port";
+import { SESSION_SECRETS_TOKEN, type SessionSecrets } from "./session-secrets.port";
 
 /** Reading and ending the session of a browser, by the secret in its session cookie. */
+@injectable()
 export class SessionUseCase {
   /** `sso` is null when EVE SSO is not configured; then logout cannot revoke. */
   constructor(
-    private readonly sessions: SessionRepository,
-    private readonly secrets: SessionSecrets,
-    private readonly sso: EveSso | null,
+    @inject(SESSION_REPOSITORY_TOKEN) private readonly sessions: SessionRepository,
+    @inject(SESSION_SECRETS_TOKEN) private readonly secrets: SessionSecrets,
+    @inject(EVE_SSO_TOKEN) private readonly sso: EveSso | null,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -44,3 +48,5 @@ export class SessionUseCase {
     }
   }
 }
+
+export const SESSION_USECASE_TOKEN = createToken<SessionUseCase>("identity.SessionUseCase");

@@ -4,14 +4,25 @@ import {
   NEIGHBORHOOD_MAX_JUMPS,
   type NeighborhoodResponse,
 } from "@yomawari/shared/map";
+import { inject } from "../../di/inject";
+import { injectable } from "../../di/injectable";
+import { createToken } from "../../di/token";
 import { toSystemId } from "../../shared-kernel/system-id.value";
-import type { GetNeighborhoodUseCase, Neighborhood } from "../application/get-neighborhood.usecase";
+import {
+  GET_NEIGHBORHOOD_USECASE_TOKEN,
+  type GetNeighborhoodUseCase,
+  type Neighborhood,
+} from "../application/get-neighborhood.usecase";
 
 const WHOLE_NUMBER = /^[0-9]+$/;
 
 /** Answers map queries. Checks the raw query values; knows nothing about HTTP. */
+@injectable()
 export class MapController {
-  constructor(private readonly getNeighborhood: GetNeighborhoodUseCase) {}
+  constructor(
+    @inject(GET_NEIGHBORHOOD_USECASE_TOKEN)
+    private readonly getNeighborhood: GetNeighborhoodUseCase,
+  ) {}
 
   /** Query: `system` (required), `jumps` (0 to NEIGHBORHOOD_MAX_JUMPS), `jumpBridges` (true/false). */
   neighborhood(query: Readonly<Record<string, string>>): NeighborhoodResponse | ApiErrorResponse {
@@ -65,3 +76,5 @@ function toResponse(neighborhood: Neighborhood): NeighborhoodResponse {
     sdeBuildNumber: sdeVersion.buildNumber,
   };
 }
+
+export const MAP_CONTROLLER_TOKEN = createToken<MapController>("cartography.MapController");

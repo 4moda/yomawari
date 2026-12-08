@@ -1,7 +1,10 @@
+import { inject } from "../../di/inject";
+import { injectable } from "../../di/injectable";
+import { createToken } from "../../di/token";
 import { InvalidSessionError, startSession, type Session } from "../domain/session.entity";
-import type { EveSso, SsoLogin, SsoLoginStart } from "./eve-sso.port";
-import type { SessionRepository } from "./session-repository.port";
-import type { SessionSecrets } from "./session-secrets.port";
+import { EVE_SSO_TOKEN, type EveSso, type SsoLogin, type SsoLoginStart } from "./eve-sso.port";
+import { SESSION_REPOSITORY_TOKEN, type SessionRepository } from "./session-repository.port";
+import { SESSION_SECRETS_TOKEN, type SessionSecrets } from "./session-secrets.port";
 
 /** What the login cookie holds between the start and the callback. */
 export interface PendingLogin {
@@ -25,11 +28,12 @@ export type FinishLoginResult =
   | { readonly kind: "failed"; readonly reason: string };
 
 /** Logging in with EVE SSO: start (redirect to CCP) and finish (the callback). */
+@injectable()
 export class LoginUseCase {
   constructor(
-    private readonly sso: EveSso,
-    private readonly sessions: SessionRepository,
-    private readonly secrets: SessionSecrets,
+    @inject(EVE_SSO_TOKEN) private readonly sso: EveSso,
+    @inject(SESSION_REPOSITORY_TOKEN) private readonly sessions: SessionRepository,
+    @inject(SESSION_SECRETS_TOKEN) private readonly secrets: SessionSecrets,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -79,3 +83,6 @@ function failed(reason: string): FinishLoginResult {
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+/** DI token for LoginUseCase; resolves to null when EVE SSO is not configured. */
+export const LOGIN_USECASE_TOKEN = createToken<LoginUseCase | null>("identity.LoginUseCase");

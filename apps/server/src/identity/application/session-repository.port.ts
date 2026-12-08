@@ -1,3 +1,4 @@
+import { createToken } from "../../di/token";
 import type { Session, SessionId } from "../domain/session.entity";
 
 /**
@@ -15,3 +16,7 @@ export interface SessionRepository {
   /** Removes the session. Removing one that is not there is not an error. */
   delete(id: SessionId): Promise<void>;
 }
+
+export const SESSION_REPOSITORY_TOKEN = createToken<SessionRepository>(
+  "identity.SessionRepository",
+);

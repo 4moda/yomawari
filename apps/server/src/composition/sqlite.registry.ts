@@ -1,0 +1,18 @@
+import type { DatabaseSync } from "node:sqlite";
+import type { Container } from "../di/container";
+import { SESSION_REPOSITORY_TOKEN } from "../identity/application/session-repository.port";
+import { SETTINGS_REPOSITORY_TOKEN } from "../identity/application/settings-repository.port";
+import { SqliteSessionRepository } from "../identity/infrastructure/session.repository";
+import { SqliteSettingsRepository } from "../identity/infrastructure/settings.repository";
+import { SQLITE_DATABASE_TOKEN } from "../identity/infrastructure/sqlite-database.loader";
+
+/**
+ * Registers SQLite storage repositories backed by `db` (ADR 0009).
+ * Used locally with a file DB and in tests with `:memory:`.
+ * Cloud entry points swap this registry for their own storage registry (e.g. DynamoDB or KV).
+ */
+export function registerSqliteStorage(container: Container, db: DatabaseSync): void {
+  container.register(SQLITE_DATABASE_TOKEN, { useValue: db });
+  container.register(SESSION_REPOSITORY_TOKEN, { useClass: SqliteSessionRepository });
+  container.register(SETTINGS_REPOSITORY_TOKEN, { useClass: SqliteSettingsRepository });
+}

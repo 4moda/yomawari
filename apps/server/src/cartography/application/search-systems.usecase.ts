@@ -1,7 +1,11 @@
+import { inject } from "../../di/inject";
+import { injectable } from "../../di/injectable";
+import { createToken } from "../../di/token";
 import type { SystemId } from "../../shared-kernel/system-id.value";
 import type { JumpGraph } from "../domain/jump-graph.service";
 import { securityBandOf, type SecurityBand } from "../domain/security-band.value";
 import type { SolarSystem } from "../domain/solar-system.entity";
+import { JUMP_GRAPH_TOKEN } from "./star-map.port";
 
 export interface SearchSystemsInput {
   /**
@@ -29,11 +33,12 @@ interface IndexedSystem {
  * Finds systems by name: names that start with the text first, then names that contain it,
  * each group sorted by name (without regard to case, then as written, then by id).
  */
+@injectable()
 export class SearchSystemsUseCase {
   /** Every system, sorted by name once, so a search only filters. */
   private readonly index: readonly IndexedSystem[];
 
-  constructor(graph: JumpGraph) {
+  constructor(@inject(JUMP_GRAPH_TOKEN) graph: JumpGraph) {
     this.index = graph
       .systems()
       .map((system) => ({ system, lowerName: system.name.toLowerCase() }))
@@ -77,3 +82,7 @@ function byName(a: IndexedSystem, b: IndexedSystem): number {
     compare(a.system.id, b.system.id)
   );
 }
+
+export const SEARCH_SYSTEMS_USECASE_TOKEN = createToken<SearchSystemsUseCase>(
+  "cartography.SearchSystemsUseCase",
+);

@@ -4,11 +4,20 @@ import {
   SYSTEM_SEARCH_MIN_LENGTH,
   type SystemSearchResponse,
 } from "@yomawari/shared/map";
-import type { SearchSystemsUseCase } from "../application/search-systems.usecase";
+import { inject } from "../../di/inject";
+import { injectable } from "../../di/injectable";
+import { createToken } from "../../di/token";
+import {
+  SEARCH_SYSTEMS_USECASE_TOKEN,
+  type SearchSystemsUseCase,
+} from "../application/search-systems.usecase";
 
 /** Answers system queries. Checks the raw query values; knows nothing about HTTP. */
+@injectable()
 export class SystemController {
-  constructor(private readonly searchSystems: SearchSystemsUseCase) {}
+  constructor(
+    @inject(SEARCH_SYSTEMS_USECASE_TOKEN) private readonly searchSystems: SearchSystemsUseCase,
+  ) {}
 
   /** Query: `q`, at least SYSTEM_SEARCH_MIN_LENGTH characters after trimming. */
   search(query: Readonly<Record<string, string>>): SystemSearchResponse | ApiErrorResponse {
@@ -31,3 +40,7 @@ export class SystemController {
     };
   }
 }
+
+export const SYSTEM_CONTROLLER_TOKEN = createToken<SystemController>(
+  "cartography.SystemController",
+);

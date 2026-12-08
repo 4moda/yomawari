@@ -1,8 +1,17 @@
 import { apiError, type ApiErrorResponse } from "@yomawari/shared/api-error";
 import { AUTH_FAILED_QUERY, type AuthMeResponse } from "@yomawari/shared/auth";
-import type { LoginUseCase, PendingLogin } from "../application/login.usecase";
-import type { SessionUseCase } from "../application/session.usecase";
+import { inject } from "../../di/inject";
+import { injectable } from "../../di/injectable";
+import { createToken } from "../../di/token";
+import {
+  LOGIN_USECASE_TOKEN,
+  type LoginUseCase,
+  type PendingLogin,
+} from "../application/login.usecase";
+import { SESSION_USECASE_TOKEN, type SessionUseCase } from "../application/session.usecase";
 import type { Session } from "../domain/session.entity";
+
+export const AUTH_WEB_URL_TOKEN = createToken<string>("identity.AuthWebUrl");
 
 /** The values of the two auth cookies a request carried (ADR 0010); the routes read them. */
 export interface AuthCookieValues {
@@ -28,15 +37,16 @@ export interface CallbackResult {
  * The EVE SSO login and the session (ADR 0010). Knows nothing about HTTP: the routes turn its
  * results into redirects and cookies.
  */
+@injectable()
 export class AuthController {
   /**
    * `login` is null when EVE SSO is not configured. `webUrl` is the web's root, where the
    * callback sends the browser back.
    */
   constructor(
-    private readonly login: LoginUseCase | null,
-    private readonly sessions: SessionUseCase,
-    private readonly webUrl: string,
+    @inject(LOGIN_USECASE_TOKEN) private readonly login: LoginUseCase | null,
+    @inject(SESSION_USECASE_TOKEN) private readonly sessions: SessionUseCase,
+    @inject(AUTH_WEB_URL_TOKEN) private readonly webUrl: string,
   ) {}
 
   startLogin(): LoginStart | ApiErrorResponse {
@@ -121,3 +131,5 @@ function logLogin(session: Session): void {
     `EVE SSO login: character ${String(session.characterId)}, scopes: ${scopes}, refresh token: ${refresh}`,
   );
 }
+
+export const AUTH_CONTROLLER_TOKEN = createToken<AuthController>("identity.AuthController");

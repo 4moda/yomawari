@@ -1,10 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import { inject } from "../../di/inject";
+import { injectable } from "../../di/injectable";
 import type { SettingsRepository } from "../application/settings-repository.port";
 import type { OwnerId } from "../domain/owner-id.value";
 import { createSettings, type Settings } from "../domain/settings.entity";
+import { SQLITE_DATABASE_TOKEN } from "./sqlite-database.loader";
 
 /** Settings in a Map: for specs, and the reference the SQLite store must behave like. */
+@injectable()
 export class MemorySettingsRepository implements SettingsRepository {
   private readonly items = new Map<OwnerId, Settings>();
 
@@ -40,8 +44,9 @@ const bodySchema = z.object({
  * Settings in SQLite (node:sqlite), one JSON document per row of the `settings` table (ADR 0009).
  * Settings do not expire, so `expires_at` is always NULL.
  */
+@injectable()
 export class SqliteSettingsRepository implements SettingsRepository {
-  constructor(private readonly db: DatabaseSync) {
+  constructor(@inject(SQLITE_DATABASE_TOKEN) private readonly db: DatabaseSync) {
     db.exec(`CREATE TABLE IF NOT EXISTS settings (
       id TEXT PRIMARY KEY,
       shape INTEGER NOT NULL,
