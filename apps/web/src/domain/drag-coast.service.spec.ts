@@ -18,10 +18,51 @@ describe("coastBy", () => {
     expect(coastBy(moves(1000, 0.2), 1000, 1)).toBeNull();
     // 0.5 units a ms is 0.25 px a ms at 2 units a pixel: too slow.
     expect(coastBy(moves(1000, 0.5), 1000, 2)).toBeNull();
-    expect(coastBy(moves(1000, 1), 1100, 1)).toBeNull();
+    // All 5 moves are within 100 ms (40 ms span >= 10 ms), but held still for 60 ms (> 50 ms).
+    expect(coastBy(moves(1000, 1), 1060, 1)).toBeNull();
     const pinch = moves(1000, 1).map((move, i) => ({ ...move, k: 1 + i / 10 }));
     expect(coastBy(pinch, 1000, 1)).toBeNull();
+    // A pinch that returned to its starting scale before release still counts as a pinch.
+    const roundTripPinch = moves(1000, 1).map((move, i) => ({ ...move, k: i === 2 ? 1.5 : 1 }));
+    expect(coastBy(roundTripPinch, 1000, 1)).toBeNull();
     expect(coastBy([], 1000, 1)).toBeNull();
+  });
+
+  it("ignores moves older than 100 ms", () => {
+    const stale = { time: 800, x: -5000, y: 0, k: 1 };
+    const by = coastBy([stale, ...moves(1000, 1)], 1000, 1);
+
+    expect(by?.y).toBe(0);
+    expect(by?.x).toBeCloseTo(100 * (1 - Math.exp(-4)));
+    expect(coastBy([stale, ...moves(1000, 0.1)], 1000, 1)).toBeNull();
+  });
+
+  it("does not coast when the drag is too brief or the unit or speed is invalid", () => {
+    // 5 ms between first and last move: below the 10 ms minimum window.
+    expect(
+      coastBy(
+        [
+          { time: 995, x: 0, y: 0, k: 1 },
+          { time: 1000, x: 100, y: 0, k: 1 },
+        ],
+        1000,
+        1,
+      ),
+    ).toBeNull();
+    expect(coastBy(moves(1000, 1), 1000, 0)).toBeNull();
+    expect(coastBy(moves(1000, 1), 1000, -1)).toBeNull();
+    expect(coastBy(moves(1000, 1), 1000, Number.NaN)).toBeNull();
+    expect(coastBy(moves(1000, 1), 1000, Number.POSITIVE_INFINITY)).toBeNull();
+    expect(
+      coastBy(
+        [
+          { time: 960, x: Number.NaN, y: 0, k: 1 },
+          { time: 1000, x: 100, y: 0, k: 1 },
+        ],
+        1000,
+        1,
+      ),
+    ).toBeNull();
   });
 
   it("eases from the release speed to a stop at the end of the glide", () => {
