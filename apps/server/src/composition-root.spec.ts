@@ -83,6 +83,7 @@ const sso: EveSso = {
           refreshToken: null,
         })
       : Promise.reject(new Error("invalid_grant")),
+  refresh: () => Promise.reject(new Error("not used")),
   revoke: () => Promise.resolve(),
 };
 

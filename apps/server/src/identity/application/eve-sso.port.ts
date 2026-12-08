@@ -18,6 +18,18 @@ export interface SsoLogin {
   readonly refreshToken: string | null;
 }
 
+/** What a refresh gives: a new checked access token, and a new refresh token if CCP rotated it. */
+export interface SsoRefreshedToken {
+  readonly characterId: CharacterId;
+  readonly accessToken: string;
+  /** When the access token ends (its `exp` claim). */
+  readonly expiresAt: Date;
+  /** The scopes of the access token. */
+  readonly scopes: readonly string[];
+  /** CCP rotates refresh tokens (ADR 0010): the one to keep from now on; null when it sent none. */
+  readonly refreshToken: string | null;
+}
+
 /** EVE SSO (ADR 0010). Implemented in infrastructure; faked in specs. */
 export interface EveSso {
   /** A new state and PKCE verifier, and the authorize URL that carries them. */
@@ -27,6 +39,12 @@ export interface EveSso {
    * expiry). Rejects when CCP refuses or the token does not check out.
    */
   exchangeCode(code: string, codeVerifier: string): Promise<SsoLogin>;
+  /**
+   * Trades a refresh token for a new access token, checked like the one of a login. Rejects when
+   * CCP refuses (e.g. the token was revoked) or the token does not check out. A used refresh token
+   * may stop working, so two refreshes of one token must not run at the same time.
+   */
+  refresh(refreshToken: string): Promise<SsoRefreshedToken>;
   /** Revokes a refresh token at CCP. Rejects when the request fails. */
   revoke(refreshToken: string): Promise<void>;
 }

@@ -2,7 +2,12 @@ import { createHash, randomBytes } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "zod";
 import { toCharacterId } from "../../shared-kernel/character-id.value";
-import type { EveSso, SsoLogin, SsoLoginStart } from "../application/eve-sso.port";
+import type {
+  EveSso,
+  SsoLogin,
+  SsoLoginStart,
+  SsoRefreshedToken,
+} from "../application/eve-sso.port";
 
 /** CCP's EVE SSO endpoints (ADR 0010; the revoke URL is from CCP's "revoking refresh tokens" page). */
 export const EVE_SSO_URLS = {
@@ -46,6 +51,7 @@ const claimsSchema = z.object({
   sub: z.string().regex(/^CHARACTER:EVE:[1-9][0-9]*$/),
   name: z.string().min(1),
   aud: z.array(z.string()),
+  exp: z.number().positive(),
   // One scope comes as a string, several as an array, none as no claim.
   scp: z.union([z.string(), z.array(z.string())]).optional(),
 });
@@ -91,7 +97,37 @@ export class EveSsoClient implements EveSso {
       code_verifier: codeVerifier,
     });
     const tokens = tokenResponseSchema.parse(JSON.parse(text));
-    const { payload } = await jwtVerify(tokens.access_token, this.keys, {
+    const verified = await this.verifyAccessToken(tokens.access_token);
+    return {
+      characterId: verified.characterId,
+      characterName: verified.characterName,
+      scopes: verified.scopes,
+      refreshToken: tokens.refresh_token ?? null,
+    };
+  }
+
+  async refresh(refreshToken: string): Promise<SsoRefreshedToken> {
+    const text = await this.post(EVE_SSO_URLS.token, {
+      grant_type: "refresh_token",
+      refresh_token: refreshToken,
+    });
+    const tokens = tokenResponseSchema.parse(JSON.parse(text));
+    const verified = await this.verifyAccessToken(tokens.access_token);
+    return {
+      characterId: verified.characterId,
+      accessToken: tokens.access_token,
+      expiresAt: verified.expiresAt,
+      scopes: verified.scopes,
+      refreshToken: tokens.refresh_token ?? null,
+    };
+  }
+
+  async revoke(refreshToken: string): Promise<void> {
+    await this.post(EVE_SSO_URLS.revoke, { token_type_hint: "refresh_token", token: refreshToken });
+  }
+
+  private async verifyAccessToken(accessToken: string) {
+    const { payload } = await jwtVerify(accessToken, this.keys, {
       // CCP's docs give these forms of the issuer.
       issuer: [
         "login.eveonline.com",
@@ -108,12 +144,8 @@ export class EveSsoClient implements EveSso {
       characterId: toCharacterId(Number(claims.sub.slice("CHARACTER:EVE:".length))),
       characterName: claims.name,
       scopes: [...new Set(typeof claims.scp === "string" ? [claims.scp] : (claims.scp ?? []))],
-      refreshToken: tokens.refresh_token ?? null,
+      expiresAt: new Date(claims.exp * 1000),
     };
-  }
-
-  async revoke(refreshToken: string): Promise<void> {
-    await this.post(EVE_SSO_URLS.revoke, { token_type_hint: "refresh_token", token: refreshToken });
   }
 
   /**
