@@ -257,7 +257,7 @@ describe("UniverseMap", () => {
     expect(names(svg)).toContain("Tama");
   });
 
-  it("resets to where the system names start around the panned centre when no system is selected", () => {
+  it("resets to where the system names start around the panned centre when no system is selected", async () => {
     const { svg, layer } = show();
 
     // 2.25x around (500, 500) -> translate(-625, -625); drag (+100, +50) -> translate(-525, -575).
@@ -266,6 +266,8 @@ describe("UniverseMap", () => {
     mouse(window, "mousemove", 600, 550);
     mouse(window, "mouseup", 600, 550);
     expect(layer.getAttribute("transform")).toBe("translate(-525,-575) scale(2.25)");
+    // d3-drag swallows clicks on window until the next tick after a drag ends.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
     // The point now in the middle of the box, (500, 500), stays there at 16/1.5x.
     const centreX = (500 - -525) / 2.25;
