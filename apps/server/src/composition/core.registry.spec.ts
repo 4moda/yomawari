@@ -1,4 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { ACTIVITY_SOURCE_TOKEN } from "../activity/application/activity-source.port";
+import { KILLMAIL_SOURCE_TOKEN } from "../activity/application/killmail-source.port";
+import { EsiActivityClient } from "../activity/infrastructure/esi-activity.client";
+import { ZkillboardClient } from "../activity/infrastructure/zkillboard.client";
+import {
+  ACTIVITY_CONTROLLER_TOKEN,
+  ActivityController,
+} from "../activity/presentation/activity.controller";
 import { loadStarMap } from "../cartography/infrastructure/star-map.loader";
 import {
   JUMP_BRIDGE_CONTROLLER_TOKEN,
@@ -89,6 +97,9 @@ describe("registerCore", () => {
     expect(container.resolve(AUTH_CONTROLLER_TOKEN)).toBeInstanceOf(AuthController);
     expect(container.resolve(SETTINGS_CONTROLLER_TOKEN)).toBeInstanceOf(SettingsController);
     expect(container.resolve(DIPLOMACY_CONTROLLER_TOKEN)).toBeInstanceOf(DiplomacyController);
+    expect(container.resolve(ACTIVITY_CONTROLLER_TOKEN)).toBeInstanceOf(ActivityController);
+    expect(container.resolve(ACTIVITY_SOURCE_TOKEN)).toBeInstanceOf(EsiActivityClient);
+    expect(container.resolve(KILLMAIL_SOURCE_TOKEN)).toBeInstanceOf(ZkillboardClient);
     expect(container.resolve(ESI_TOKEN_USECASE_TOKEN)).toBeInstanceOf(EsiTokenUseCase);
     expect(container.resolve(LOGIN_USECASE_TOKEN)).toBeNull();
   });

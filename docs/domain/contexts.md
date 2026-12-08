@@ -72,10 +72,16 @@
 
 ## Activity（宇宙の活動）
 
-- エンティティ: *Killmail*（ID、時刻、星系、被害者、攻撃者の一覧、合計額）。届いた事実なので変えない。
-- 値: *SystemActivity*（1時間ごとのジャンプ・キル・NPC キルと基準時刻）、*ShipRole*（explorer、miner、combat、interdictor、heavyInterdictor、blackOps、cyno など）。
-- `ShipRoleClassifier`: 船の種類（SDE のグループ）から *ShipRole* を決める。
-- ⚡`KillObserved`
+- エンティティ `Killmail`: ID（正の整数）、発生時刻（`occurredAt`、有効な UTC の `Date`）、星系（*SystemId*）、被害者（*KillmailParticipant*）、攻撃者の一覧（*KillmailParticipant* の並び）、合計額（`totalValue`、0 以上の有限の数）。届いた事実なので作った後は変えない。
+  - 値 *KillmailParticipant*: `characterId`（*CharacterId* または `null`）、`corporationId`・`allianceId`・`shipTypeId`・`shipGroupId`（それぞれ正の整数または `null`）。NPC や未知の項目は `null`。
+  - 決まり: ID・各種 ID は正の整数（または `null`）、`occurredAt` は有効な時刻、`totalValue` は 0 以上の有限の数。範囲の外は `RangeError`。
+- 値 *SystemActivity*: 星系（*SystemId*）、直近1時間のジャンプ数（`shipJumps`）・船のキル数（`shipKills`）・ポッドのキル数（`podKills`）・NPC キル数（`npcKills`）、観測時刻（`observedAt`、有効な UTC の `Date`）。件数は 0 以上の整数（範囲の外は `RangeError`）。
+- 値 *ShipRole*: `explorer` / `miner` / `industrial` / `combat` / `interdictor` / `heavyInterdictor` / `blackOps` / `cyno` / `capital` / `unknown`。
+- `ShipRoleClassifier`: 船の SDE グループ ID とサイノ装備の有無（`hasCyno`）から *ShipRole* を決める。
+  - `hasCyno: true` のときは船のグループより先に `cyno` とする。
+  - Interdictor（541）は `interdictor`、Heavy Interdiction Cruiser（894）は `heavyInterdictor`、Black Ops（898）は `blackOps`、キャピタル艦（Titan 30・Dreadnought 485・Lancer Dreadnought 4594・Carrier 547・Supercarrier 659・Force Auxiliary 1538）は `capital`、探索艦（Covert Ops 830・Prototype Exploration Ship 1022）は `explorer`、採掘艦（Mining Barge 463・Exhumer 543・Expedition Frigate 1283）は `miner`、輸送・産業艦（Industrial 28・Deep Space Transport 380・Freighter 513・Capital Industrial Ship 883・Jump Freighter 902・Industrial Command Ship 941・Blockade Runner 1202）は `industrial`、一般の戦闘艦（Frigate 25・Cruiser 26・Battleship 27・Assault Frigate 324・Heavy Assault Cruiser 358・Elite Battleship 381・Combat Battlecruiser 419・Destroyer 420・Command Ship 540・Interceptor 831・Logistics 832・Force Recon Ship 833・Stealth Bomber 834・Electronic Attack Ship 893・Marauder 900・Combat Recon Ship 906・Strategic Cruiser 963・Attack Battlecruiser 1201・Tactical Destroyer 1305・Logistics Frigate 1527・Command Destroyer 1534・Flag Cruiser 1972）は `combat`、それ以外は `unknown`。
+- ⚡`KillObserved`: キルメールを観測したドメインイベント（`killmail` と観測時刻 `observedAt`）。作った後は変えない。
+- ユースケース `GetSystemActivity`: ESI の星系活動（`ActivitySource`、1時間のジャンプ・船キル・ポッドキル・NPC キル）と zKillboard の直近キル（`KillmailSource`、直近1時間）を星系ごとに合算して返す。いずれかの件数が 0 より大きい星系だけを星系 ID の昇順で返す。直近キルの取得に失敗しても、警告ログを出して `recentKills: 0` として ESI の統計を返す。
 
 ## Pilot（パイロット）
 

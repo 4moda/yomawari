@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
 import { apiError } from "@yomawari/shared/api-error";
 import {
   AUTH_CALLBACK_PATH,
@@ -140,6 +141,23 @@ const diplomacy: ApiControllers["diplomacy"] = {
     ),
 };
 
+const activity: ApiControllers["activity"] = {
+  systems: () =>
+    Promise.resolve({
+      systems: [
+        {
+          systemId: 30000142,
+          shipJumps: 900,
+          shipKills: 2,
+          podKills: 1,
+          npcKills: 15,
+          recentKills: 1,
+        },
+      ],
+      observedAt: "2026-12-08T12:00:00.000Z",
+    }),
+};
+
 const controllers = {
   health: new HealthController(),
   map,
@@ -148,6 +166,7 @@ const controllers = {
   auth,
   settings,
   diplomacy,
+  activity,
 };
 const routes = createApiRoutes(controllers, { secureCookies: false });
 
@@ -497,6 +516,44 @@ describe("createApiRoutes", () => {
       },
       cookies: [],
       noStore: true,
+    });
+  });
+
+  it("routes GET /api/activity/systems to the activity controller and maps unavailable to 503", async () => {
+    expect(await route(ACTIVITY_SYSTEMS_PATH).handle(noCookies)).toEqual({
+      status: 200,
+      body: {
+        systems: [
+          {
+            systemId: 30000142,
+            shipJumps: 900,
+            shipKills: 2,
+            podKills: 1,
+            npcKills: 15,
+            recentKills: 1,
+          },
+        ],
+        observedAt: "2026-12-08T12:00:00.000Z",
+      },
+    });
+
+    const failingTable = createApiRoutes(
+      {
+        ...controllers,
+        activity: {
+          systems: () =>
+            Promise.resolve(
+              apiError("unavailable", "System activity data is temporarily unavailable"),
+            ),
+        },
+      },
+      { secureCookies: false },
+    );
+    expect(await find("GET", ACTIVITY_SYSTEMS_PATH, failingTable).handle(noCookies)).toEqual({
+      status: 503,
+      body: {
+        error: { code: "unavailable", message: "System activity data is temporarily unavailable" },
+      },
     });
   });
 

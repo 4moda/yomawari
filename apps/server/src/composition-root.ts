@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import { ACTIVITY_CONTROLLER_TOKEN } from "./activity/presentation/activity.controller";
 import type { StarMap } from "./cartography/infrastructure/star-map.loader";
 import { JUMP_BRIDGE_CONTROLLER_TOKEN } from "./cartography/presentation/jump-bridge.controller";
 import { MAP_CONTROLLER_TOKEN } from "./cartography/presentation/map.controller";
@@ -51,6 +52,7 @@ export function createAppFromContainer(
       auth: container.resolve(AUTH_CONTROLLER_TOKEN),
       settings: container.resolve(SETTINGS_CONTROLLER_TOKEN),
       diplomacy: container.resolve(DIPLOMACY_CONTROLLER_TOKEN),
+      activity: container.resolve(ACTIVITY_CONTROLLER_TOKEN),
     },
     { secureCookies: options.secureCookies },
   );

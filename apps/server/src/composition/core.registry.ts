@@ -1,3 +1,15 @@
+import { ACTIVITY_SOURCE_TOKEN } from "../activity/application/activity-source.port";
+import {
+  GET_SYSTEM_ACTIVITY_USECASE_TOKEN,
+  GetSystemActivityUseCase,
+} from "../activity/application/get-system-activity.usecase";
+import { KILLMAIL_SOURCE_TOKEN } from "../activity/application/killmail-source.port";
+import { EsiActivityClient } from "../activity/infrastructure/esi-activity.client";
+import { ZkillboardClient } from "../activity/infrastructure/zkillboard.client";
+import {
+  ACTIVITY_CONTROLLER_TOKEN,
+  ActivityController,
+} from "../activity/presentation/activity.controller";
 import {
   GET_NEIGHBORHOOD_USECASE_TOKEN,
   GetNeighborhoodUseCase,
@@ -117,6 +129,14 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
     useClass: GetSovereigntyRelationsUseCase,
   });
   container.register(DIPLOMACY_CONTROLLER_TOKEN, { useClass: DiplomacyController });
+
+  // Activity
+  container.register(ACTIVITY_SOURCE_TOKEN, { useClass: EsiActivityClient });
+  container.register(KILLMAIL_SOURCE_TOKEN, { useClass: ZkillboardClient });
+  container.register(GET_SYSTEM_ACTIVITY_USECASE_TOKEN, {
+    useClass: GetSystemActivityUseCase,
+  });
+  container.register(ACTIVITY_CONTROLLER_TOKEN, { useClass: ActivityController });
 
   // Health
   container.register(HEALTH_CONTROLLER_TOKEN, { useClass: HealthController });
