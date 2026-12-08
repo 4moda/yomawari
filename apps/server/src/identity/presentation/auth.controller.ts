@@ -5,6 +5,11 @@ import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
 import type { CharacterId } from "../../shared-kernel/character-id.value";
 import {
+  ESI_TOKEN_USECASE_TOKEN,
+  type EsiAccessToken,
+  type EsiTokenUseCase,
+} from "../application/esi-token.usecase";
+import {
   LOGIN_USECASE_TOKEN,
   type LoginUseCase,
   type PendingLogin,
@@ -34,6 +39,12 @@ export interface AuthSessionResult {
   readonly clearSession: boolean;
 }
 
+/** Result of resolving a valid ESI access token for a request's session cookie. */
+export interface AuthEsiTokenResult {
+  readonly token: EsiAccessToken | null;
+  readonly clearSession: boolean;
+}
+
 /** Back to the web, with the new session's secret and lifetime on success. */
 export interface CallbackResult {
   readonly redirect: string;
@@ -54,6 +65,8 @@ export class AuthController {
     @inject(LOGIN_USECASE_TOKEN) private readonly login: LoginUseCase | null,
     @inject(SESSION_USECASE_TOKEN) private readonly sessions: SessionUseCase,
     @inject(AUTH_WEB_URL_TOKEN) private readonly webUrl: string,
+    @inject(ESI_TOKEN_USECASE_TOKEN)
+    private readonly esiTokens: Pick<EsiTokenUseCase, "getAccessToken"> | null = null,
   ) {}
 
   startLogin(): LoginStart | ApiErrorResponse {
@@ -110,6 +123,31 @@ export class AuthController {
     };
   }
 
+  /**
+   * Resolves an ESI access token for the session cookie, if active and refreshable. Clears an
+   * expired/unknown session cookie; on refresh failure (revoked token or upstream error), logs a
+   * brief warning without secrets and returns `token: null` so public endpoints can fall back.
+   */
+  async esiToken(cookies: AuthCookieValues): Promise<AuthEsiTokenResult> {
+    const session = await this.sessions.current(cookies.session ?? null);
+    if (session === null) {
+      return { token: null, clearSession: cookies.session !== undefined };
+    }
+    if (this.esiTokens === null) {
+      return { token: null, clearSession: false };
+    }
+    try {
+      const token = await this.esiTokens.getAccessToken(session.id);
+      return { token, clearSession: false };
+    } catch (error) {
+      // Never log refresh/access tokens; only character id and error message go to the log.
+      console.warn(
+        `Could not refresh ESI access token for character ${String(session.characterId)}: ${messageOf(error)}`,
+      );
+      return { token: null, clearSession: false };
+    }
+  }
+
   /** Who is logged in. `clearSession` when the cookie names no active session. */
   async me(cookies: AuthCookieValues): Promise<{ body: AuthMeResponse; clearSession: boolean }> {
     const session = await this.sessions.current(cookies.session ?? null);
@@ -146,6 +184,10 @@ function logLogin(session: Session): void {
   console.log(
     `EVE SSO login: character ${String(session.characterId)}, scopes: ${scopes}, refresh token: ${refresh}`,
   );
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 export const AUTH_CONTROLLER_TOKEN = createToken<AuthController>("identity.AuthController");

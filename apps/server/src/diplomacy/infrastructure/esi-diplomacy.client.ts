@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { injectable } from "../../di/injectable";
+import { createToken } from "../../di/token";
 import type { CharacterId } from "../../shared-kernel/character-id.value";
 import {
   ESI_SCOPE_ALLIANCE_CONTACTS,
@@ -426,3 +427,7 @@ function safeJson(text: string): unknown {
     return null;
   }
 }
+
+export const ESI_DIPLOMACY_CLIENT_TOKEN = createToken<EsiDiplomacyClient>(
+  "diplomacy.EsiDiplomacyClient",
+);

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toCharacterId } from "../../shared-kernel/character-id.value";
+import type { EsiAccessToken, EsiTokenUseCase } from "../application/esi-token.usecase";
 import type { EveSso } from "../application/eve-sso.port";
 import { LoginUseCase } from "../application/login.usecase";
 import type { SessionRepository } from "../application/session-repository.port";
@@ -44,12 +45,17 @@ function fakeSessions(): SessionRepository {
   };
 }
 
-function controller(configured = true, sessions = fakeSessions()) {
+function controller(
+  configured = true,
+  sessions = fakeSessions(),
+  esiTokens: Pick<EsiTokenUseCase, "getAccessToken"> | null = null,
+) {
   const secrets = fakeSecrets();
   return new AuthController(
     configured ? new LoginUseCase(sso, sessions, secrets) : null,
     new SessionUseCase(sessions, secrets, configured ? sso : null),
     WEB,
+    esiTokens,
   );
 }
 
@@ -164,6 +170,57 @@ describe("AuthController", () => {
     expect(await auth.authenticate({ login: undefined, session: "stale" })).toEqual({
       characterId: null,
       clearSession: true,
+    });
+  });
+
+  it("resolves an ESI access token for an active session, flags stale cookies, and falls back on refresh error", async () => {
+    const sampleToken: EsiAccessToken = {
+      characterId: toCharacterId(90000001),
+      accessToken: "access-token-secret",
+      scopes: ["esi-characters.read_contacts.v1"],
+    };
+    const getAccessToken = vi
+      .fn<EsiTokenUseCase["getAccessToken"]>()
+      .mockResolvedValueOnce(sampleToken)
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error("EVE SSO answered 400 (invalid_grant)"));
+    const auth = controller(true, fakeSessions(), { getAccessToken });
+    await auth.callback({ code: "good", state: "st" }, pending);
+
+    expect(await auth.esiToken(none)).toEqual({ token: null, clearSession: false });
+    expect(await auth.esiToken({ login: undefined, session: "stale" })).toEqual({
+      token: null,
+      clearSession: true,
+    });
+    expect(await auth.esiToken({ login: undefined, session: "secret-1" })).toEqual({
+      token: sampleToken,
+      clearSession: false,
+    });
+    expect(getAccessToken).toHaveBeenCalledWith(toSessionId("id-secret-1"));
+
+    // Session active, but EsiTokenUseCase returned null (e.g., no refresh token).
+    expect(await auth.esiToken({ login: undefined, session: "secret-1" })).toEqual({
+      token: null,
+      clearSession: false,
+    });
+
+    // Upstream/revoked refresh failure logs warning without secrets and falls back gracefully.
+    expect(await auth.esiToken({ login: undefined, session: "secret-1" })).toEqual({
+      token: null,
+      clearSession: false,
+    });
+    expect(console.warn).toHaveBeenCalledWith(
+      "Could not refresh ESI access token for character 90000001: EVE SSO answered 400 (invalid_grant)",
+    );
+  });
+
+  it("returns null token when EsiTokenUseCase is not provided", async () => {
+    const auth = controller(true);
+    await auth.callback({ code: "good", state: "st" }, pending);
+
+    expect(await auth.esiToken({ login: undefined, session: "secret-1" })).toEqual({
+      token: null,
+      clearSession: false,
     });
   });
 

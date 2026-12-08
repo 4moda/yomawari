@@ -10,10 +10,21 @@ import {
   SystemController,
 } from "../cartography/presentation/system.controller";
 import { Container } from "../di/container";
+import { CONTACTS_SOURCE_TOKEN } from "../diplomacy/application/contacts-source.port";
+import { SOVEREIGNTY_SOURCE_TOKEN } from "../diplomacy/application/sovereignty-source.port";
+import { EsiDiplomacyClient } from "../diplomacy/infrastructure/esi-diplomacy.client";
+import {
+  DIPLOMACY_CONTROLLER_TOKEN,
+  DiplomacyController,
+} from "../diplomacy/presentation/diplomacy.controller";
 import {
   HEALTH_CONTROLLER_TOKEN,
   HealthController,
 } from "../health/presentation/health.controller";
+import {
+  ESI_TOKEN_USECASE_TOKEN,
+  EsiTokenUseCase,
+} from "../identity/application/esi-token.usecase";
 import type { EveSso } from "../identity/application/eve-sso.port";
 import { LOGIN_USECASE_TOKEN, LoginUseCase } from "../identity/application/login.usecase";
 import { AUTH_CONTROLLER_TOKEN, AuthController } from "../identity/presentation/auth.controller";
@@ -77,6 +88,8 @@ describe("registerCore", () => {
     expect(container.resolve(SYSTEM_CONTROLLER_TOKEN)).toBeInstanceOf(SystemController);
     expect(container.resolve(AUTH_CONTROLLER_TOKEN)).toBeInstanceOf(AuthController);
     expect(container.resolve(SETTINGS_CONTROLLER_TOKEN)).toBeInstanceOf(SettingsController);
+    expect(container.resolve(DIPLOMACY_CONTROLLER_TOKEN)).toBeInstanceOf(DiplomacyController);
+    expect(container.resolve(ESI_TOKEN_USECASE_TOKEN)).toBeInstanceOf(EsiTokenUseCase);
     expect(container.resolve(LOGIN_USECASE_TOKEN)).toBeNull();
   });
 
@@ -84,5 +97,15 @@ describe("registerCore", () => {
     const container = withMemoryStorage(stubSso);
 
     expect(container.resolve(LOGIN_USECASE_TOKEN)).toBeInstanceOf(LoginUseCase);
+  });
+
+  it("shares one EsiDiplomacyClient singleton across SovereigntySource and ContactsSource", () => {
+    const container = withMemoryStorage(null);
+
+    const sovereigntySource = container.resolve(SOVEREIGNTY_SOURCE_TOKEN);
+    const contactsSource = container.resolve(CONTACTS_SOURCE_TOKEN);
+
+    expect(sovereigntySource).toBeInstanceOf(EsiDiplomacyClient);
+    expect(sovereigntySource).toBe(contactsSource);
   });
 });

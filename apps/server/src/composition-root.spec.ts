@@ -5,6 +5,7 @@ import {
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
 } from "@yomawari/shared/auth";
+import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
@@ -13,9 +14,26 @@ import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "./cartography/application/jump
 import { MemoryJumpBridgeSetRepository } from "./cartography/infrastructure/jump-bridge/memory-jump-bridge-set.repository";
 import { SqliteJumpBridgeSetRepository } from "./cartography/infrastructure/jump-bridge/sqlite-jump-bridge-set.repository";
 import { loadStarMap } from "./cartography/infrastructure/star-map.loader";
-import { createApp, createContainer, type AppAuth } from "./composition-root";
+import {
+  createApp,
+  createAppFromContainer,
+  createContainer,
+  type AppAuth,
+} from "./composition-root";
 import { registerMemoryStorage } from "./composition/memory.registry";
 import { registerSqliteStorage } from "./composition/sqlite.registry";
+import {
+  CONTACTS_SOURCE_TOKEN,
+  ESI_SCOPE_ALLIANCE_CONTACTS,
+  ESI_SCOPE_CHAR_CONTACTS,
+  type ContactsSource,
+} from "./diplomacy/application/contacts-source.port";
+import {
+  SOVEREIGNTY_SOURCE_TOKEN,
+  type SovereigntySource,
+} from "./diplomacy/application/sovereignty-source.port";
+import { createContactList } from "./diplomacy/domain/contact-list.entity";
+import { createSovereignty } from "./diplomacy/domain/sovereignty.entity";
 import type { EveSso } from "./identity/application/eve-sso.port";
 import { SESSION_REPOSITORY_TOKEN } from "./identity/application/session-repository.port";
 import { SETTINGS_REPOSITORY_TOKEN } from "./identity/application/settings-repository.port";
@@ -545,5 +563,169 @@ describe("DI storage swapping", () => {
 
     expect(container.resolve(SESSION_REPOSITORY_TOKEN)).toBe(sessions);
     expect(container.resolve(SETTINGS_REPOSITORY_TOKEN)).toBe(settings);
+  });
+});
+
+describe("createApp diplomacy", () => {
+  const diplomacySso: EveSso = {
+    startLogin: () => ({ url: "https://sso.test/authorize", state: "st", codeVerifier: "ver" }),
+    exchangeCode: (code, verifier) =>
+      code === "good" && verifier === "ver"
+        ? Promise.resolve({
+            characterId: toCharacterId(90000001),
+            characterName: "Test Pilot",
+            scopes: [ESI_SCOPE_CHAR_CONTACTS, ESI_SCOPE_ALLIANCE_CONTACTS],
+            refreshToken: "refresh-1",
+          })
+        : Promise.reject(new Error("invalid_grant")),
+    refresh: (refreshToken) =>
+      refreshToken === "refresh-1"
+        ? Promise.resolve({
+            characterId: toCharacterId(90000001),
+            accessToken: "access-1",
+            expiresAt: new Date(Date.now() + 20 * 60 * 1000),
+            scopes: [ESI_SCOPE_CHAR_CONTACTS, ESI_SCOPE_ALLIANCE_CONTACTS],
+            refreshToken: "refresh-1",
+          })
+        : Promise.reject(new Error("invalid_grant")),
+    revoke: () => Promise.resolve(),
+  };
+
+  const diplomacyAuth: AppAuth = {
+    registerStorage: registerMemoryStorage,
+    sso: diplomacySso,
+    webUrl: `${WEB}/`,
+    secureCookies: false,
+  };
+
+  const stubSovereignty: SovereigntySource = {
+    fetchSovereigntyMap: () =>
+      Promise.resolve([
+        createSovereignty({
+          systemId: 30004759,
+          allianceId: 99000002,
+          corporationId: 98000002,
+          factionId: null,
+        }),
+        createSovereignty({
+          systemId: 30000142,
+          allianceId: null,
+          corporationId: null,
+          factionId: null,
+        }),
+        createSovereignty({
+          systemId: 30001000,
+          allianceId: 99000001,
+          corporationId: 98000001,
+          factionId: null,
+        }),
+        createSovereignty({
+          systemId: 30002000,
+          allianceId: null,
+          corporationId: null,
+          factionId: 500001,
+        }),
+      ]),
+  };
+
+  const stubContacts: ContactsSource = {
+    fetchAffiliation: () => Promise.resolve({ corporationId: 98000001, allianceId: 99000001 }),
+    fetchContacts: () =>
+      Promise.resolve([
+        createContactList("character", [
+          { targetKind: "alliance", targetId: 99000002, standing: -10 },
+        ]),
+      ]),
+  };
+
+  function sessionCookieFrom(response: Response): string {
+    return (
+      response.headers
+        .getSetCookie()
+        .map((line) => line.split(";")[0] ?? "")
+        .find((pair) => pair.startsWith("yomawari_session=")) ?? ""
+    );
+  }
+
+  it("serves neutral sovereignty when unauthenticated, personalized standings when logged in, and evicts tokens on logout", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const container = createContainer(starMap, diplomacyAuth);
+    container.register(SOVEREIGNTY_SOURCE_TOKEN, { useValue: stubSovereignty });
+    container.register(CONTACTS_SOURCE_TOKEN, { useValue: stubContacts });
+    const app = createAppFromContainer(container, diplomacyAuth);
+
+    const anonymous = await app.request(DIPLOMACY_SOVEREIGNTY_PATH);
+    expect(anonymous.status).toBe(200);
+    expect(anonymous.headers.get("cache-control")).toBe("no-store");
+    expect(await anonymous.json()).toEqual({
+      systems: [
+        { systemId: 30001000, relation: "neutral" },
+        { systemId: 30002000, relation: "neutral" },
+        { systemId: 30004759, relation: "neutral" },
+      ],
+      personalized: false,
+    });
+
+    const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
+      headers: { Cookie: "yomawari_login=st.ver" },
+    });
+    const sessionCookie = sessionCookieFrom(callback);
+    expect(sessionCookie).not.toBe("");
+
+    const authed = await app.request(DIPLOMACY_SOVEREIGNTY_PATH, {
+      headers: { Cookie: sessionCookie },
+    });
+    expect(authed.status).toBe(200);
+    expect(authed.headers.get("cache-control")).toBe("no-store");
+    expect(await authed.json()).toEqual({
+      systems: [
+        { systemId: 30001000, relation: "friendly" },
+        { systemId: 30002000, relation: "neutral" },
+        { systemId: 30004759, relation: "hostile" },
+      ],
+      personalized: true,
+    });
+
+    // Logging out deletes the session and evicts the cached ESI access token.
+    const logout = await app.request(AUTH_LOGOUT_PATH, {
+      method: "POST",
+      headers: { Cookie: sessionCookie, Origin: WEB },
+    });
+    expect(logout.status).toBe(200);
+
+    const afterLogout = await app.request(DIPLOMACY_SOVEREIGNTY_PATH, {
+      headers: { Cookie: sessionCookie },
+    });
+    expect(afterLogout.status).toBe(200);
+    expect(afterLogout.headers.get("cache-control")).toBe("no-store");
+    expect(afterLogout.headers.getSetCookie().join(";")).toContain("yomawari_session=;");
+    expect(await afterLogout.json()).toEqual({
+      systems: [
+        { systemId: 30001000, relation: "neutral" },
+        { systemId: 30002000, relation: "neutral" },
+        { systemId: 30004759, relation: "neutral" },
+      ],
+      personalized: false,
+    });
+  });
+
+  it("returns 503 unavailable with Cache-Control: no-store when upstream sovereignty fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const container = createContainer(starMap, diplomacyAuth);
+    container.register(SOVEREIGNTY_SOURCE_TOKEN, {
+      useValue: { fetchSovereigntyMap: () => Promise.reject(new Error("ESI answered 503")) },
+    });
+    container.register(CONTACTS_SOURCE_TOKEN, { useValue: stubContacts });
+    const app = createAppFromContainer(container, diplomacyAuth);
+
+    const response = await app.request(DIPLOMACY_SOVEREIGNTY_PATH);
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({
+      error: {
+        code: "unavailable",
+        message: "Sovereignty data is temporarily unavailable",
+      },
+    });
   });
 });

@@ -68,6 +68,7 @@
   - §同じ相手を複数の出どころで引くときは、個人 → コーポ → アライアンスの順に、最初に見つかったものを使う（個人の連絡先がコーポの連絡先に、コーポのがアライアンスのに勝つ）。渡す一覧の順には左右されない。
   - §どこにもなければ neutral。
   - 主権の星系は、持ち主の `corporationId` と `allianceId` を相手として同じ決まりで決める。`factionId` は使わない（NPC の勢力だけが持つ星系は、プレイヤーのコーポやアライアンスがないので neutral）。
+- ユースケース `GetSovereigntyRelations`: 主権の地図から、持ち主（`allianceId`・`corporationId`・`factionId` のいずれか）がある星系だけを星系 ID の昇順で出し、各星系への *Relation* と個人化の有無（`personalized`）を返す。ログインしていないときや、ESI トークン・所属・連絡先の取得に失敗したときは、すべて neutral・`personalized: false` で返す。
 
 ## Activity（宇宙の活動）
 

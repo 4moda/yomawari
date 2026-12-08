@@ -6,6 +6,7 @@ import {
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
 } from "@yomawari/shared/auth";
+import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import {
@@ -69,6 +70,18 @@ const auth: ApiControllers["auth"] = {
       characterId: cookies.session === "s1" ? toCharacterId(90000001) : null,
       clearSession: cookies.session !== undefined && cookies.session !== "s1",
     }),
+  esiToken: (cookies) =>
+    Promise.resolve({
+      token:
+        cookies.session === "s1"
+          ? {
+              characterId: toCharacterId(90000001),
+              accessToken: "token-1",
+              scopes: ["esi-characters.read_contacts.v1"],
+            }
+          : null,
+      clearSession: cookies.session !== undefined && cookies.session !== "s1",
+    }),
 };
 const unconfigured: Pick<AuthController, "startLogin" | "callback"> = {
   startLogin: () => apiError("unavailable", "SSO not configured"),
@@ -118,7 +131,24 @@ const jumpBridges: ApiControllers["jumpBridges"] = {
     ),
 };
 
-const controllers = { health: new HealthController(), map, system, jumpBridges, auth, settings };
+const diplomacy: ApiControllers["diplomacy"] = {
+  sovereignty: (token) =>
+    Promise.resolve(
+      token === null
+        ? { systems: [{ systemId: 30004759, relation: "neutral" }], personalized: false }
+        : { systems: [{ systemId: 30004759, relation: "friendly" }], personalized: true },
+    ),
+};
+
+const controllers = {
+  health: new HealthController(),
+  map,
+  system,
+  jumpBridges,
+  auth,
+  settings,
+  diplomacy,
+};
 const routes = createApiRoutes(controllers, { secureCookies: false });
 
 function find(method: "GET" | "POST" | "PUT", path: string, table = routes): ApiRoute {
@@ -422,6 +452,50 @@ describe("createApiRoutes", () => {
       cookies: [
         { name: "yomawari_session", value: "", path: "/", secure: false, maxAgeSeconds: 0 },
       ],
+      noStore: true,
+    });
+  });
+
+  it("routes GET /api/diplomacy/sovereignty with noStore, optional auth, stale cookie cleanup, and 503", async () => {
+    const sovereignty = route(DIPLOMACY_SOVEREIGNTY_PATH);
+
+    expect(await sovereignty.handle(noCookies)).toEqual({
+      status: 200,
+      body: { systems: [{ systemId: 30004759, relation: "neutral" }], personalized: false },
+      cookies: [],
+      noStore: true,
+    });
+    expect(await sovereignty.handle({ query: {}, cookies: { yomawari_session: "s1" } })).toEqual({
+      status: 200,
+      body: { systems: [{ systemId: 30004759, relation: "friendly" }], personalized: true },
+      cookies: [],
+      noStore: true,
+    });
+    expect(await sovereignty.handle({ query: {}, cookies: { yomawari_session: "old" } })).toEqual({
+      status: 200,
+      body: { systems: [{ systemId: 30004759, relation: "neutral" }], personalized: false },
+      cookies: [
+        { name: "yomawari_session", value: "", path: "/", secure: false, maxAgeSeconds: 0 },
+      ],
+      noStore: true,
+    });
+
+    const failingTable = createApiRoutes(
+      {
+        ...controllers,
+        diplomacy: {
+          sovereignty: () =>
+            Promise.resolve(apiError("unavailable", "Sovereignty data is temporarily unavailable")),
+        },
+      },
+      { secureCookies: false },
+    );
+    expect(await find("GET", DIPLOMACY_SOVEREIGNTY_PATH, failingTable).handle(noCookies)).toEqual({
+      status: 503,
+      body: {
+        error: { code: "unavailable", message: "Sovereignty data is temporarily unavailable" },
+      },
+      cookies: [],
       noStore: true,
     });
   });

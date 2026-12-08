@@ -6,6 +6,7 @@
   "exports": {
     "./api-error": "./src/api-error.ts",
     "./auth": "./src/auth.ts",
+    "./diplomacy": "./src/diplomacy.ts",
     "./health": "./src/health.ts",
     "./jump-bridges": "./src/jump-bridges.ts",
     "./map": "./src/map.ts",

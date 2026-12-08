@@ -2,6 +2,7 @@ import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
 import { isSessionActive, type Session } from "../domain/session.entity";
+import { ESI_TOKEN_USECASE_TOKEN, type EsiTokenUseCase } from "./esi-token.usecase";
 import { EVE_SSO_TOKEN, type EveSso } from "./eve-sso.port";
 import { SESSION_REPOSITORY_TOKEN, type SessionRepository } from "./session-repository.port";
 import { SESSION_SECRETS_TOKEN, type SessionSecrets } from "./session-secrets.port";
@@ -14,6 +15,8 @@ export class SessionUseCase {
     @inject(SESSION_REPOSITORY_TOKEN) private readonly sessions: SessionRepository,
     @inject(SESSION_SECRETS_TOKEN) private readonly secrets: SessionSecrets,
     @inject(EVE_SSO_TOKEN) private readonly sso: EveSso | null,
+    @inject(ESI_TOKEN_USECASE_TOKEN)
+    private readonly esiTokens: Pick<EsiTokenUseCase, "evict"> | null = null,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -24,6 +27,7 @@ export class SessionUseCase {
     const session = await this.sessions.get(id);
     if (session === null) return null;
     if (!isSessionActive(session, this.now())) {
+      this.esiTokens?.evict(id);
       await this.sessions.delete(id);
       return null;
     }
@@ -37,6 +41,7 @@ export class SessionUseCase {
   async logOut(secret: string | null): Promise<void> {
     if (secret === null) return;
     const id = this.secrets.idOf(secret);
+    this.esiTokens?.evict(id);
     const session = await this.sessions.get(id);
     await this.sessions.delete(id);
     const refreshToken = session?.refreshToken ?? null;

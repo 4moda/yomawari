@@ -5,6 +5,7 @@ import { MAP_CONTROLLER_TOKEN } from "./cartography/presentation/map.controller"
 import { SYSTEM_CONTROLLER_TOKEN } from "./cartography/presentation/system.controller";
 import { registerCore } from "./composition/core.registry";
 import { Container } from "./di/container";
+import { DIPLOMACY_CONTROLLER_TOKEN } from "./diplomacy/presentation/diplomacy.controller";
 import { createApiRoutes } from "./handler/api.routes";
 import { createHttpHandler } from "./handler/http.handler";
 import { HEALTH_CONTROLLER_TOKEN } from "./health/presentation/health.controller";
@@ -36,9 +37,11 @@ export function createContainer(starMap: StarMap, auth: AppAuth): Container {
   return container;
 }
 
-/** Builds the HTTP app: resolves controllers from the DI container, wires routes and handler. */
-export function createApp(starMap: StarMap, auth: AppAuth): Hono {
-  const container = createContainer(starMap, auth);
+/** Builds the HTTP app from an already-configured DI container. */
+export function createAppFromContainer(
+  container: Container,
+  options: Pick<AppAuth, "webUrl" | "secureCookies">,
+): Hono {
   const routes = createApiRoutes(
     {
       health: container.resolve(HEALTH_CONTROLLER_TOKEN),
@@ -47,8 +50,14 @@ export function createApp(starMap: StarMap, auth: AppAuth): Hono {
       jumpBridges: container.resolve(JUMP_BRIDGE_CONTROLLER_TOKEN),
       auth: container.resolve(AUTH_CONTROLLER_TOKEN),
       settings: container.resolve(SETTINGS_CONTROLLER_TOKEN),
+      diplomacy: container.resolve(DIPLOMACY_CONTROLLER_TOKEN),
     },
-    { secureCookies: auth.secureCookies },
+    { secureCookies: options.secureCookies },
   );
-  return createHttpHandler(routes, { webOrigin: new URL(auth.webUrl).origin });
+  return createHttpHandler(routes, { webOrigin: new URL(options.webUrl).origin });
+}
+
+/** Builds the HTTP app: resolves controllers from the DI container, wires routes and handler. */
+export function createApp(starMap: StarMap, auth: AppAuth): Hono {
+  return createAppFromContainer(createContainer(starMap, auth), auth);
 }

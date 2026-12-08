@@ -1,5 +1,6 @@
 import { createToken } from "../../di/token";
 import { InvalidSessionError, startSession, type Session } from "../domain/session.entity";
+import type { EsiTokenUseCase } from "./esi-token.usecase";
 import type { EveSso, SsoLogin, SsoLoginStart } from "./eve-sso.port";
 import type { SessionRepository } from "./session-repository.port";
 import type { SessionSecrets } from "./session-secrets.port";
@@ -31,6 +32,7 @@ export class LoginUseCase {
     private readonly sso: EveSso,
     private readonly sessions: SessionRepository,
     private readonly secrets: SessionSecrets,
+    private readonly esiTokens: Pick<EsiTokenUseCase, "evict"> | null = null,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -67,7 +69,11 @@ export class LoginUseCase {
       if (error instanceof InvalidSessionError) return failed(messageOf(error));
       throw error;
     }
-    if (oldSecret !== null) await this.sessions.delete(this.secrets.idOf(oldSecret));
+    if (oldSecret !== null) {
+      const oldId = this.secrets.idOf(oldSecret);
+      this.esiTokens?.evict(oldId);
+      await this.sessions.delete(oldId);
+    }
     await this.sessions.put(session);
     return { kind: "loggedIn", secret, session };
   }

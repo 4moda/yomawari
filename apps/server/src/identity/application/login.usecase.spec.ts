@@ -56,8 +56,11 @@ const callback: FinishLoginInput = {
   oldSecret: null,
 };
 
-function useCase(sessions = fakeSessions()) {
-  return new LoginUseCase(fakeSso(), sessions, fakeSecrets(), now);
+function useCase(
+  sessions = fakeSessions(),
+  esiTokens: { evict: (id: SessionId) => void } | null = null,
+) {
+  return new LoginUseCase(fakeSso(), sessions, fakeSecrets(), esiTokens, now);
 }
 
 describe("LoginUseCase", () => {
@@ -87,15 +90,18 @@ describe("LoginUseCase", () => {
     expect([...sessions.saved.keys()]).toEqual(["id-secret-1"]);
   });
 
-  it("deletes the session the browser had and gives a new secret", async () => {
+  it("deletes the session the browser had, evicts its cached ESI token, and gives a new secret", async () => {
     const sessions = fakeSessions();
-    const use = useCase(sessions);
+    const evict = vi.fn();
+    const use = useCase(sessions, { evict });
     await use.finish(callback);
 
     const second = await use.finish({ ...callback, oldSecret: "secret-1" });
 
     expect(second).toMatchObject({ kind: "loggedIn", secret: "secret-2" });
     expect([...sessions.saved.keys()]).toEqual(["id-secret-2"]);
+    expect(evict).toHaveBeenCalledTimes(1);
+    expect(evict).toHaveBeenCalledWith("id-secret-1");
   });
 
   it.each<[string, Partial<FinishLoginInput>, RegExp]>([
