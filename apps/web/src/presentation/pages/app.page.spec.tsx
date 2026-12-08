@@ -1,12 +1,14 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UniverseFile } from "@yomawari/shared/universe";
 import type { AuthApi } from "../../application/auth-api.port";
+import type { JumpBridgesApi } from "../../application/jump-bridges-api.port";
 import type { MapApi } from "../../application/map-api.port";
 import type { UniverseSource } from "../../application/universe-source.port";
 import { AuthApiProvider } from "../providers/auth-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
+import { JumpBridgesApiProvider } from "../providers/jump-bridges-api.provider";
 import { MapApiProvider } from "../providers/map-api.provider";
 import { UniverseSourceProvider } from "../providers/universe-source.provider";
 import { AppPage } from "./app.page";
@@ -73,14 +75,38 @@ function fakeAuth(...answers: (typeof loggedOut | typeof pilot)[]) {
   };
 }
 
-function show(api: MapApi, source: UniverseSource = universe, auth: AuthApi = fakeAuth()) {
+/** One jump bridge between Jita and Perimeter when `registered`, else a 401 like a user without a session. */
+function fakeJumpBridges(registered = false) {
+  const end = (system: typeof jita, id: number) => ({ ...system, id });
+  return {
+    get: vi.fn<JumpBridgesApi["get"]>(() =>
+      Promise.resolve(
+        registered
+          ? {
+              kind: "ok",
+              value: { bridges: [{ from: end(jita, 30000142), to: end(jita, 30000144) }] },
+            }
+          : { kind: "error", code: "unauthorized" },
+      ),
+    ),
+  };
+}
+
+function show(
+  api: MapApi,
+  source: UniverseSource = universe,
+  auth: AuthApi = fakeAuth(),
+  jumpBridges: JumpBridgesApi = fakeJumpBridges(),
+) {
   render(<AppPage />, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <I18nProvider>
         <AuthApiProvider api={auth}>
-          <MapApiProvider api={api}>
-            <UniverseSourceProvider source={source}>{children}</UniverseSourceProvider>
-          </MapApiProvider>
+          <JumpBridgesApiProvider api={jumpBridges}>
+            <MapApiProvider api={api}>
+              <UniverseSourceProvider source={source}>{children}</UniverseSourceProvider>
+            </MapApiProvider>
+          </JumpBridgesApiProvider>
         </AuthApiProvider>
       </I18nProvider>
     ),
@@ -99,6 +125,28 @@ describe("AppPage", () => {
     expect(map.closest("[hidden]")).toBeNull();
     expect(screen.queryByRole("button", { name: "Universe" })).toBeNull();
     expect(screen.queryByLabelText("Jumps")).toBeNull();
+  });
+
+  it("asks for no jump bridges and draws none while logged out", async () => {
+    const bridges = fakeJumpBridges(true);
+    show(fakeApi(), universeWithJita, fakeAuth(), bridges);
+    const map = await screen.findByRole("img", { name: "Universe map" });
+
+    expect(map.querySelectorAll("path")).toHaveLength(4);
+    expect(bridges.get).not.toHaveBeenCalled();
+  });
+
+  it("draws the jump bridges of a logged-in pilot as a path below the dots", async () => {
+    const bridges = fakeJumpBridges(true);
+    show(fakeApi(), universeWithJita, fakeAuth(pilot), bridges);
+    const map = await screen.findByRole("img", { name: "Universe map" });
+
+    await waitFor(() => {
+      expect(map.querySelectorAll("path")).toHaveLength(5);
+    });
+    const paths = [...map.querySelectorAll("path")];
+    expect(paths[1]?.getAttribute("class")).toMatch(/jump-bridges/);
+    expect(paths[1]?.getAttribute("d")).toBe("M100 200L120 200");
   });
 
   it("searches only from 2 characters, without spaces around them", () => {

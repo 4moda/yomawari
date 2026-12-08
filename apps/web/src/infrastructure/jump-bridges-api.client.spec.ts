@@ -1,0 +1,81 @@
+import { describe, expect, it, vi } from "vitest";
+import type { JumpBridgesResponse } from "@yomawari/shared/jump-bridges";
+import { JumpBridgesApiClient } from "./jump-bridges-api.client";
+
+function answering(status: number, body: unknown) {
+  return vi.fn<typeof fetch>(() => Promise.resolve(Response.json(body, { status })));
+}
+
+const jita = {
+  id: 30000142,
+  name: "Jita",
+  securityStatus: 0.945913,
+  securityBand: "high",
+} as const;
+const perimeter = {
+  id: 30000144,
+  name: "Perimeter",
+  securityStatus: 0.9,
+  securityBand: "high",
+} as const;
+const sample: JumpBridgesResponse = { bridges: [{ from: jita, to: perimeter }] };
+
+describe("JumpBridgesApiClient", () => {
+  it("loads the user's jump bridges with GET", async () => {
+    const fetchFn = answering(200, sample);
+
+    const result = await new JumpBridgesApiClient(fetchFn).get();
+
+    expect(fetchFn).toHaveBeenCalledWith("/api/jump-bridges");
+    expect(result).toEqual({ kind: "ok", value: sample });
+  });
+
+  it("accepts an empty list", async () => {
+    expect(await new JumpBridgesApiClient(answering(200, { bridges: [] })).get()).toEqual({
+      kind: "ok",
+      value: { bridges: [] },
+    });
+  });
+
+  it.each([
+    ["unauthorized", 401, "unauthorized", "Login required"],
+    ["internal", 500, "internal", "Oops"],
+  ] as const)("returns the %s error code from an error body", async (_name, status, code, msg) => {
+    const fetchFn = answering(status, { error: { code, message: msg } });
+
+    expect(await new JumpBridgesApiClient(fetchFn).get()).toEqual({ kind: "error", code });
+  });
+
+  it.each([
+    ["no bridges list", 200, {}],
+    ["a bridge without an end", 200, { bridges: [{ from: jita }] }],
+    [
+      "an unknown band",
+      200,
+      { bridges: [{ from: jita, to: { ...perimeter, securityBand: "x" } }] },
+    ],
+    ["a non-integer id", 200, { bridges: [{ from: jita, to: { ...perimeter, id: 1.5 } }] }],
+    ["a failed status without an error body", 502, sample],
+  ])("treats %s as internal", async (_name, status, body) => {
+    expect(await new JumpBridgesApiClient(answering(status, body)).get()).toEqual({
+      kind: "error",
+      code: "internal",
+    });
+  });
+
+  it("treats a failed request or non-JSON body as internal", async () => {
+    const offline = vi.fn<typeof fetch>(() => Promise.reject(new TypeError("Failed to fetch")));
+    const notJson = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response("<html>error</html>", { status: 500 })),
+    );
+
+    expect(await new JumpBridgesApiClient(offline).get()).toEqual({
+      kind: "error",
+      code: "internal",
+    });
+    expect(await new JumpBridgesApiClient(notJson).get()).toEqual({
+      kind: "error",
+      code: "internal",
+    });
+  });
+});

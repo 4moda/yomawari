@@ -54,6 +54,9 @@ const FOUND_ZOOM = 16;
  */
 const RING_RADIUS = 9;
 
+/** The same empty list every time, so the paths are not made again for nothing. */
+const NO_JUMP_BRIDGES: readonly [number, number][] = [];
+
 /** A k-space system on the map, with what its name and its region's name need. */
 interface UniverseMapSystem extends MapSystem {
   name: string;
@@ -62,6 +65,11 @@ interface UniverseMapSystem extends MapSystem {
 
 interface UniverseMapProps {
   universe: UniverseState;
+  /**
+   * The user's Ansiblex jump bridges as pairs of system ids, drawn like gates but dashed. A pair
+   * with an end that is not on the map is left out.
+   */
+  jumpBridges?: readonly [number, number][];
   /** The selected system, ringed if it is in k-space. */
   selected: number | null;
   /**
@@ -251,7 +259,8 @@ function viewOf(
 
 /**
  * Every k-space system and gate as SVG, in four paths (ADR 0008): the gates, then the dots of each
- * band, and the names on top. The strokes do not scale, so the zoom changes nothing but the
+ * band, and the names on top. The user's Ansiblex jump bridges are one more path, dashed, right
+ * after the gates. The strokes do not scale, so the zoom changes nothing but the
  * layer's transform, `--map-zoom` (which undoes the zoom on the names and the ring in the SCSS)
  * and `--map-dot` (the dots' size, `dotSize`). d3-zoom writes them straight to the DOM, with no
  * React render.
@@ -266,6 +275,7 @@ function viewOf(
  */
 function UniverseSvg({
   universe,
+  jumpBridges = NO_JUMP_BRIDGES,
   selected,
   centreOn,
   onPick,
@@ -299,7 +309,7 @@ function UniverseSvg({
     area: { left: 0, top: 0, width, height },
   }));
 
-  const { paths, regions, systems } = useMemo(() => {
+  const { regions, systems } = useMemo(() => {
     // J-space has no place on the map (universeMap is null there).
     const onMap = universe.systems.flatMap(
       ({ id, name, regionId, securityBand, universeMap }): UniverseMapSystem[] =>
@@ -307,12 +317,19 @@ function UniverseSvg({
           ? []
           : [{ id, name, regionId, ...universeMap, band: securityBand }],
     );
-    return {
-      paths: universePaths(onMap, universe.stargates),
-      regions: regionPoints(universe.regions, onMap),
-      systems: onMap,
-    };
+    return { regions: regionPoints(universe.regions, onMap), systems: onMap };
   }, [universe]);
+  // Apart from the memo above: the jump bridges arrive later, and `systems` must keep its identity
+  // (a new one would centre the map on a found system again).
+  const paths = useMemo(
+    () =>
+      universePaths(
+        systems,
+        universe.stargates,
+        jumpBridges.map(([from, to]) => ({ from, to })),
+      ),
+    [systems, universe.stargates, jumpBridges],
+  );
   const names = useMemo(() => universeNames(view, regions, systems), [view, regions, systems]);
   const ringed = useMemo(() => systems.find(({ id }) => id === selected), [systems, selected]);
 
@@ -526,6 +543,10 @@ function UniverseSvg({
         {/* The zoom sets this group's transform; React does not. */}
         <g ref={layerRef}>
           <path className={styles.gates} d={paths.gates} />
+          {/* Ansiblex jump bridges: the same layer as the gates, dashed (SCSS). */}
+          {paths.jumpBridges !== "" && (
+            <path className={styles["jump-bridges"]} d={paths.jumpBridges} />
+          )}
           {BANDS.map((band) => (
             <path
               key={band}

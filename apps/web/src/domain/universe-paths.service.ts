@@ -13,31 +13,47 @@ export interface MapSystem {
 export interface UniversePaths {
   /** One `M x y L x y` segment per gate. */
   gates: string;
+  /** One segment per Ansiblex jump bridge, in the same form as a gate. */
+  jumpBridges: string;
   /** One zero-length segment (`M x y h0`) per system; a round cap draws it as a dot. */
   dots: Record<MapBand, string>;
 }
 
-/**
- * The path data for the whole map: every gate between two of the systems, and every system as a
- * dot of its band. A gate with an end not in `systems` (J-space) is left out.
- */
-export function universePaths(
-  systems: readonly MapSystem[],
-  gates: readonly { from: number; to: number }[],
-): UniversePaths {
-  const byId = new Map(systems.map((system) => [system.id, system]));
+/** A line between two systems, by id. */
+interface Link {
+  from: number;
+  to: number;
+}
+
+/** One `M x y L x y` segment per link whose two ends are both in `byId`; the others are left out. */
+function segments(byId: ReadonlyMap<number, MapSystem>, links: readonly Link[]): string {
   const lines: string[] = [];
-  for (const { from, to } of gates) {
+  for (const { from, to } of links) {
     const a = byId.get(from);
     const b = byId.get(to);
     if (a !== undefined && b !== undefined) {
       lines.push(`M${String(a.x)} ${String(a.y)}L${String(b.x)} ${String(b.y)}`);
     }
   }
+  return lines.join("");
+}
+
+/**
+ * The path data for the whole map: every gate and every Ansiblex jump bridge between two of the
+ * systems, and every system as a dot of its band. A link with an end not in `systems` (J-space)
+ * is left out.
+ */
+export function universePaths(
+  systems: readonly MapSystem[],
+  gates: readonly Link[],
+  jumpBridges: readonly Link[] = [],
+): UniversePaths {
+  const byId = new Map(systems.map((system) => [system.id, system]));
   const dots: Record<MapBand, string[]> = { high: [], low: [], null: [] };
   for (const { x, y, band } of systems) dots[band].push(`M${String(x)} ${String(y)}h0`);
   return {
-    gates: lines.join(""),
+    gates: segments(byId, gates),
+    jumpBridges: segments(byId, jumpBridges),
     dots: { high: dots.high.join(""), low: dots.low.join(""), null: dots.null.join("") },
   };
 }

@@ -221,6 +221,53 @@ describe("UniverseMap", () => {
     ]);
   });
 
+  it("draws the jump bridges in their own path right after the gates, leaving out J-space", () => {
+    const { layer } = show({
+      jumpBridges: [
+        [30000142, 30001000],
+        [30001000, 31000005], // left out: J-space is not on the map
+      ],
+    });
+
+    const paths = [...layer.querySelectorAll("path")];
+    expect(paths.map((p) => p.getAttribute("class"))).toEqual([
+      expect.stringMatching(/gates/),
+      expect.stringMatching(/jump-bridges/),
+      expect.stringMatching(/dots.*high/),
+      expect.stringMatching(/dots.*low/),
+      expect.stringMatching(/dots.*null/),
+    ]);
+    expect(paths[1]?.getAttribute("d")).toBe("M100 200L500 520");
+    expect(paths[0]?.getAttribute("d")).toBe("M100 200L300 400.5M500 520L300 400.5");
+  });
+
+  it("draws no jump bridge path without a jump bridge on the map", () => {
+    const { layer, rerender } = show({ jumpBridges: [[30001000, 31000005]] });
+
+    expect(layer.querySelector("[class*=jump-bridges]")).toBeNull();
+    rerender(<UniverseMap universe={{ status: "ok", value: universe }} {...noPick} />);
+    expect(layer.querySelector("[class*=jump-bridges]")).toBeNull();
+  });
+
+  it("adds jump bridges that arrive later without centring on a found system again", () => {
+    const centreOn = { id: 30000142 };
+    const { svg, layer, rerender } = show({ centreOn });
+    press("Reset zoom");
+    const moved = layer.getAttribute("transform");
+
+    rerender(
+      <UniverseMap
+        universe={{ status: "ok", value: universe }}
+        {...noPick}
+        centreOn={centreOn}
+        jumpBridges={[[30000142, 30001000]]}
+      />,
+    );
+
+    expect(svg.querySelector("[class*=jump-bridges]")?.getAttribute("d")).toBe("M100 200L500 520");
+    expect(layer.getAttribute("transform")).toBe(moved);
+  });
+
   // Wheel, drag and pinch belong to d3-zoom and are checked in the E2E test; the buttons use the
   // same zoom. The box is 1000 x 1000, so a button zooms around (500, 500).
   it("zooms the map layer with the buttons, between 1x and 54x, and resets", () => {

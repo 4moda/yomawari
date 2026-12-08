@@ -1,0 +1,136 @@
+import { createElement, type ReactNode, StrictMode } from "react";
+import { renderHook, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { JumpBridgesResponse } from "@yomawari/shared/jump-bridges";
+import type { JumpBridgesApi } from "../../application/jump-bridges-api.port";
+import { JumpBridgesApiProvider } from "../providers/jump-bridges-api.provider";
+import { useJumpBridges } from "./use-jump-bridges.hook";
+
+const end = (id: number) =>
+  ({ id, name: `S${String(id)}`, securityStatus: 0.5, securityBand: "high" }) as const;
+const response = (...pairs: [number, number][]): JumpBridgesResponse => ({
+  bridges: pairs.map(([from, to]) => ({ from: end(from), to: end(to) })),
+});
+
+function render(api: JumpBridgesApi, characterId: number | null, strict = false) {
+  const wrapper = ({ children }: { children: ReactNode }) => {
+    const provider = createElement(JumpBridgesApiProvider, { api, children });
+    return strict ? createElement(StrictMode, null, provider) : provider;
+  };
+  return renderHook(({ id }) => useJumpBridges(id), { wrapper, initialProps: { id: characterId } });
+}
+
+describe("useJumpBridges", () => {
+  it("gives the pairs of system ids once loaded", async () => {
+    const api = {
+      get: vi.fn(() => Promise.resolve({ kind: "ok", value: response([1, 2], [3, 4]) } as const)),
+    };
+
+    const { result } = render(api, 91000001);
+
+    expect(result.current).toEqual([]);
+    await waitFor(() => {
+      expect(result.current).toEqual([
+        [1, 2],
+        [3, 4],
+      ]);
+    });
+  });
+
+  it("loads nothing while logged out", () => {
+    const api = { get: vi.fn<JumpBridgesApi["get"]>() };
+
+    const { result } = render(api, null);
+
+    expect(result.current).toEqual([]);
+    expect(api.get).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "an unauthorized answer",
+      () => Promise.resolve({ kind: "error", code: "unauthorized" } as const),
+    ],
+    ["an error answer", () => Promise.resolve({ kind: "error", code: "internal" } as const)],
+    ["a rejection", () => Promise.reject(new Error("offline"))],
+  ])("stays empty after %s", async (_name, get) => {
+    const spy = vi.fn(get);
+    const { result } = render({ get: spy }, 91000001);
+
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalled();
+    });
+    await Promise.resolve();
+    expect(result.current).toEqual([]);
+  });
+
+  it("asks again for a new character and drops the old one's bridges at once", async () => {
+    const api = {
+      get: vi
+        .fn<JumpBridgesApi["get"]>()
+        .mockResolvedValueOnce({ kind: "ok", value: response([1, 2]) })
+        .mockResolvedValueOnce({ kind: "ok", value: response([5, 6]) }),
+    };
+    const { result, rerender } = render(api, 91000001);
+    await waitFor(() => {
+      expect(result.current).toEqual([[1, 2]]);
+    });
+
+    rerender({ id: 91000002 });
+    expect(result.current).toEqual([]);
+    await waitFor(() => {
+      expect(result.current).toEqual([[5, 6]]);
+    });
+  });
+
+  it("is empty again after the log out", async () => {
+    const api = {
+      get: vi.fn(() => Promise.resolve({ kind: "ok", value: response([1, 2]) } as const)),
+    };
+    const { result, rerender } = render(api, 91000001);
+    await waitFor(() => {
+      expect(result.current).toEqual([[1, 2]]);
+    });
+
+    rerender({ id: null });
+
+    expect(result.current).toEqual([]);
+  });
+
+  it("drops an answer that arrives after the character changed", async () => {
+    let late: (value: { kind: "ok"; value: JumpBridgesResponse }) => void = () => undefined;
+    const api = {
+      get: vi
+        .fn<JumpBridgesApi["get"]>()
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              late = resolve;
+            }),
+        )
+        .mockResolvedValueOnce({ kind: "ok", value: response([5, 6]) }),
+    };
+    const { result, rerender } = render(api, 91000001);
+
+    rerender({ id: 91000002 });
+    await waitFor(() => {
+      expect(result.current).toEqual([[5, 6]]);
+    });
+    late({ kind: "ok", value: response([1, 2]) });
+    await Promise.resolve();
+
+    expect(result.current).toEqual([[5, 6]]);
+  });
+
+  it("works under StrictMode, which runs the effect twice", async () => {
+    const api = {
+      get: vi.fn(() => Promise.resolve({ kind: "ok", value: response([1, 2]) } as const)),
+    };
+
+    const { result } = render(api, 91000001, true);
+
+    await waitFor(() => {
+      expect(result.current).toEqual([[1, 2]]);
+    });
+  });
+});
