@@ -4,6 +4,7 @@ import { SYSTEM_SEARCH_MIN_LENGTH } from "@yomawari/shared/map";
 import { DismissibleNotice } from "../atoms/dismissible-notice.component";
 import { useApiResult } from "../hooks/use-api-result.hook";
 import { useAuth } from "../hooks/use-auth.hook";
+import { useJumpBridges } from "../hooks/use-jump-bridges.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import { useLoginFailed } from "../hooks/use-login-failed.hook";
 import { useUniverse } from "../hooks/use-universe.hook";
@@ -33,6 +34,10 @@ export function AppPage() {
   );
   const universe = useUniverse();
   const auth = useAuth();
+  // The logged-in character's Ansiblex jump bridges, drawn on the map; none while logged out.
+  const jumpBridges = useJumpBridges(
+    auth.state.status === "ok" ? (auth.state.value.character?.id ?? null) : null,
+  );
   const loginFailed = useLoginFailed();
   // One message at a time, below the header: a failed login (from the address), a failed log out,
   // or a search pick in J-space.
@@ -98,6 +103,7 @@ export function AppPage() {
     >
       <UniverseMap
         universe={universe}
+        jumpBridges={jumpBridges}
         selected={selected}
         centreOn={found}
         onPick={(id) => {

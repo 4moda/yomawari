@@ -3,11 +3,13 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { UniverseFile } from "@yomawari/shared/universe";
 import type { AuthApi } from "../../application/auth-api.port";
+import type { JumpBridgesApi } from "../../application/jump-bridges-api.port";
 import type { MapApi } from "../../application/map-api.port";
 import type { SettingsApi } from "../../application/settings-api.port";
 import type { UniverseSource } from "../../application/universe-source.port";
 import { AuthApiProvider } from "../providers/auth-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
+import { JumpBridgesApiProvider } from "../providers/jump-bridges-api.provider";
 import { MapApiProvider } from "../providers/map-api.provider";
 import { SettingsApiProvider } from "../providers/settings-api.provider";
 import { UniverseSourceProvider } from "../providers/universe-source.provider";
@@ -24,6 +26,9 @@ const settings: SettingsApi = {
   get: () => Promise.resolve({ kind: "error", code: "unauthorized" }),
   update: () => Promise.resolve({ kind: "error", code: "unauthorized" }),
 };
+const jumpBridges: JumpBridgesApi = {
+  get: () => Promise.resolve({ kind: "ok", value: { bridges: [] } }),
+};
 const universe: UniverseSource = {
   load: () => Promise.resolve({ sde: { buildNumber: 3772124 } } as unknown as UniverseFile),
 };
@@ -34,9 +39,11 @@ function show() {
       <I18nProvider>
         <AuthApiProvider api={auth}>
           <SettingsApiProvider api={settings}>
-            <MapApiProvider api={api}>
-              <UniverseSourceProvider source={universe}>{children}</UniverseSourceProvider>
-            </MapApiProvider>
+            <JumpBridgesApiProvider api={jumpBridges}>
+              <MapApiProvider api={api}>
+                <UniverseSourceProvider source={universe}>{children}</UniverseSourceProvider>
+              </MapApiProvider>
+            </JumpBridgesApiProvider>
           </SettingsApiProvider>
         </AuthApiProvider>
       </I18nProvider>

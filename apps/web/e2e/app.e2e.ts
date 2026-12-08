@@ -233,6 +233,66 @@ test("the universe map finds a system with the search and selects a clicked one"
   await page.mouse.up();
 });
 
+test("the universe map draws the logged-in user's Ansiblex jump bridges dashed (server mocked)", async ({
+  page,
+}) => {
+  // Three bridges from Jita (the real ids): to Kisogo, Hirtamon and Ahtulaima.
+  const end = (id: number, name: string) => ({
+    id,
+    name,
+    securityStatus: 0.9,
+    securityBand: "high",
+  });
+  const jita = end(30000142, "Jita");
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({
+      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+    }),
+  );
+  await page.route("**/api/jump-bridges", (route) =>
+    route.fulfill({
+      json: {
+        bridges: [
+          { from: end(30000125, "Ahtulaima"), to: jita },
+          { from: end(30000133, "Hirtamon"), to: jita },
+          { from: end(30000141, "Kisogo"), to: jita },
+        ],
+      },
+    }),
+  );
+  // The portrait would come from CCP's image server; a plain square keeps the screenshot stable.
+  await page.route("https://images.evetech.net/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
+    }),
+  );
+
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map).toBeVisible();
+
+  // The bridges are one more path in the lines layer, right after the gates and dashed.
+  const layer = map.locator("g").first();
+  const bridges = layer.locator("path").nth(1);
+  await expect(bridges).toHaveClass(/jump-bridges/);
+  await expect(layer.locator("path")).toHaveCount(5);
+  const d = (await bridges.getAttribute("d")) ?? "";
+  expect(d.split("M").length - 1).toBe(3);
+  const style = await bridges.evaluate((path) => {
+    const { strokeDasharray, vectorEffect } = getComputedStyle(path);
+    return { strokeDasharray, vectorEffect };
+  });
+  expect(style.vectorEffect).toBe("non-scaling-stroke");
+  expect(style.strokeDasharray).not.toBe("none");
+
+  // Zoom to Jita by the search: the dashed lines run from its dot to the three systems.
+  await page.getByLabel("Find a system").fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+  await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(map.getByText("Kisogo", { exact: true })).toBeVisible();
+  await expect(page).toHaveScreenshot("universe-map-jump-bridges.png", { fullPage: true });
+});
 test("a J-space system found with the search shows a notice and clears the ring", async ({
   page,
 }) => {
