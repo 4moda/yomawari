@@ -1,0 +1,52 @@
+import { isApiErrorResponse } from "@yomawari/shared/api-error";
+import {
+  INTEL_CHANNEL_MAX_LENGTH,
+  INTEL_CHANNELS_MAX,
+  SETTINGS_PATH,
+  SUPPORTED_LOCALES,
+  WATCH_RANGE_MAX,
+  WATCH_RANGE_MIN,
+  type SettingsDto,
+} from "@yomawari/shared/settings";
+import { z } from "zod";
+import type { ApiResult } from "../application/map-api.port";
+import type { SettingsApi } from "../application/settings-api.port";
+
+// The type annotation fails the build if the schema and the shared SettingsDto drift apart.
+const settingsSchema: z.ZodType<SettingsDto> = z.object({
+  intelChannels: z.array(z.string().max(INTEL_CHANNEL_MAX_LENGTH)).max(INTEL_CHANNELS_MAX),
+  watchRange: z.number().int().min(WATCH_RANGE_MIN).max(WATCH_RANGE_MAX),
+  locale: z.enum(SUPPORTED_LOCALES),
+});
+
+/** The settings API over HTTP, on the same origin (the session cookie goes with it). */
+export class SettingsApiClient implements SettingsApi {
+  constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
+
+  get(): Promise<ApiResult<SettingsDto>> {
+    return this.request(SETTINGS_PATH);
+  }
+
+  update(settings: SettingsDto): Promise<ApiResult<SettingsDto>> {
+    // The browser adds the Origin header, which the server checks on every PUT.
+    return this.request(SETTINGS_PATH, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(settings),
+    });
+  }
+
+  private async request(url: string, init?: RequestInit): Promise<ApiResult<SettingsDto>> {
+    try {
+      const response = await (init === undefined ? this.fetchFn(url) : this.fetchFn(url, init));
+      const body: unknown = await response.json();
+      if (isApiErrorResponse(body)) return { kind: "error", code: body.error.code };
+      const parsed = settingsSchema.safeParse(body);
+      if (!response.ok || !parsed.success) return { kind: "error", code: "internal" };
+      return { kind: "ok", value: parsed.data };
+    } catch {
+      // The server is down, or the body is not JSON.
+      return { kind: "error", code: "internal" };
+    }
+  }
+}

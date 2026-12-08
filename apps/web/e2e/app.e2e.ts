@@ -79,6 +79,10 @@ test("the header shows the logged-in character and logs out (server and CCP mock
     "src",
     "https://images.evetech.net/characters/91000001/portrait?size=32",
   );
+  await expect(banner.getByRole("link", { name: "Settings" })).toHaveAttribute(
+    "href",
+    "#/settings",
+  );
   await expect(page).toHaveScreenshot("header-logged-in.png", { fullPage: true });
 
   await banner.getByRole("button", { name: "Log out" }).click();
@@ -86,6 +90,7 @@ test("the header shows the logged-in character and logs out (server and CCP mock
     "href",
     "/api/auth/login",
   );
+  await expect(banner.getByRole("link", { name: "Settings" })).toHaveCount(0);
   await expect(banner.getByText("Some Pilot", { exact: true })).toHaveCount(0);
   await expect(banner.getByRole("link", { name: "Log in with EVE Online" })).toBeFocused();
   await page.mouse.move(0, 0); // off the link, which the click left hovered
@@ -289,4 +294,94 @@ test("the footer opens the about page with the CCP notice and the licences, and 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("yomawari");
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   await expect(page.getByLabel("Find a system")).toBeVisible();
+});
+
+test("the settings page edits and saves settings and preserves map state on return", async ({
+  page,
+}) => {
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({
+      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+    }),
+  );
+  await page.route("https://images.evetech.net/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
+    }),
+  );
+
+  let saved: unknown = null;
+  let stored = { intelChannels: ["Existing Intel"], watchRange: 2, locale: "en" };
+  await page.route("**/api/settings", (route) => {
+    if (route.request().method() === "PUT") {
+      saved = route.request().postDataJSON();
+      stored = saved as typeof stored;
+      return route.fulfill({ json: stored });
+    }
+    return route.fulfill({ json: stored });
+  });
+
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+
+  // Zoom and select Jita so we can verify the map state survives the trip to #/settings.
+  await page.getByLabel("Find a system").fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+  const layer = map.locator("g").first();
+  await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(map.locator("circle")).toHaveCount(1);
+  const before = await layer.getAttribute("transform");
+
+  await page.getByRole("banner").getByRole("link", { name: "Settings" }).click();
+  await expect(page).toHaveURL(/#\/settings$/);
+  await expect(page).toHaveTitle("Settings – yomawari");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Settings");
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+  await expect(page.getByText("Existing Intel", { exact: true })).toBeVisible();
+
+  const channelInput = page.getByLabel("Add an intel channel");
+  await channelInput.fill("Delve Intel");
+  await page.getByRole("button", { name: "Add" }).click();
+  await channelInput.fill("Querious Intel");
+  await channelInput.press("Enter");
+  await page.getByRole("button", { name: "Remove Existing Intel" }).click();
+
+  await page.getByLabel("Watch range").selectOption("5");
+  await expect(page.getByLabel("Language")).toHaveValue("en");
+
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByRole("status")).toHaveText("Settings saved.");
+  expect(saved).toEqual({
+    intelChannels: ["Delve Intel", "Querious Intel"],
+    watchRange: 5,
+    locale: "en",
+  });
+
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("settings-page.png", { fullPage: true });
+
+  await page.getByRole("link", { name: "Back to the map" }).click();
+  await expect(page).toHaveTitle("yomawari");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("yomawari");
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+  await expect(layer).toHaveAttribute("transform", before ?? "");
+  await expect(map.locator("circle")).toHaveCount(1);
+});
+
+test("opening #/settings while logged out shows the login-required notice", async ({ page }) => {
+  // Hits the real E2E server without a session cookie (401 unauthorized through the Vite proxy).
+  await page.goto("/#/settings");
+
+  await expect(page).toHaveTitle("Settings – yomawari");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Settings");
+  await expect(
+    page.getByText("Log in with EVE Online to view and change your settings."),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save settings" })).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Back to the map" }).click();
+  await expect(page).toHaveTitle("yomawari");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("yomawari");
 });

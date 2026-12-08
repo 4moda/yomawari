@@ -2,6 +2,7 @@ import { AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { AuthState } from "../hooks/use-auth.hook";
+import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import styles from "./account-status.module.scss";
 
 /** CCP's image server: the character's portrait, 32 pixels square (the header's line height). */
@@ -49,6 +50,9 @@ export function AccountStatus({ state, loggingOut, onLogOut }: AccountStatusProp
             height={32}
           />
           <span className={styles.name}>{me.character.name}</span>
+          <a className={styles.button} href={PAGE_HASH.settings}>
+            {t("auth.settings")}
+          </a>
           <button
             ref={button}
             type="button"
