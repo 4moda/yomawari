@@ -10,6 +10,12 @@ export const MAX_ZOOM = 54;
 export const SYSTEM_NAMES_FROM = 16 / 1.5;
 
 /**
+ * Margin around the visible screen (in screen widths/heights on each side) where system names are
+ * drawn in advance (ADR 0008), so systems entering during a drag already have their names.
+ */
+export const SYSTEM_NAMES_MARGIN = 1;
+
+/**
  * Sizes in screen pixels, as in the SCSS of the universe map. A region name is centred on its
  * point; a system name hangs below its dot, with its baseline `SYSTEM_BASELINE` below it.
  */
@@ -82,6 +88,18 @@ export function sameView(a: MapView, b: MapView): boolean {
   );
 }
 
+/** Whether `view` has panned (at the same zoom, showing system names) past `placed`'s margin. */
+export function outsideSystemNamesMargin(placed: MapView, view: MapView): boolean {
+  if (!showsSystemNames(placed.k) || view.k !== placed.k) return false;
+  const visible: LabelBox = {
+    left: view.area.left + placed.x - view.x,
+    top: view.area.top + placed.y - view.y,
+    width: view.area.width,
+    height: view.area.height,
+  };
+  return !within(visible, bufferedArea(placed.area));
+}
+
 /** The names to draw: region names or system names, at their points in the map's box. */
 export interface UniverseNames {
   kind: "region" | "system";
@@ -111,21 +129,24 @@ export function regionPoints(
 /**
  * The names to show for a view. Below `SYSTEM_NAMES_FROM`, region names, larger regions (more
  * systems) first, decluttered by `placeLabels`: no two overlap, none is cut by the edge of the
- * screen, and they may lie over dots. From `SYSTEM_NAMES_FROM`, the name of every system in view,
- * overlapping or not.
+ * screen, and they may lie over dots. From `SYSTEM_NAMES_FROM`, the name of every system in view
+ * and within `SYSTEM_NAMES_MARGIN` screens around it, overlapping or not.
  */
 export function universeNames(
   view: MapView,
   regions: readonly RegionPoint[],
   systems: readonly NamedPoint[],
 ): UniverseNames {
-  // The zoom is multiplied step by step, so the threshold may come out a hair under it; a small
-  // tolerance counts that as reached.
-  if (view.k >= SYSTEM_NAMES_FROM - 1e-3) {
+  if (showsSystemNames(view.k)) {
+    const area = bufferedArea(view.area);
     const inView = systems.filter((system) => {
       const [x, y] = onScreen(view, system);
-      const { left, top, width, height } = view.area;
-      return x >= left && x <= left + width && y >= top && y <= top + height;
+      return (
+        x >= area.left &&
+        x <= area.left + area.width &&
+        y >= area.top &&
+        y <= area.top + area.height
+      );
     });
     return { kind: "system", names: inView.map(({ id, name, x, y }) => ({ id, name, x, y })) };
   }
@@ -137,6 +158,26 @@ export function universeNames(
   return {
     kind: "region",
     names: regions.flatMap(({ id, name, x, y }) => (shown.has(id) ? [{ id, name, x, y }] : [])),
+  };
+}
+
+/**
+ * Whether `k` is at or above the system-names zoom threshold. The zoom is multiplied step by step,
+ * so the threshold may come out a hair under it; a small tolerance counts that as reached.
+ */
+function showsSystemNames(k: number): boolean {
+  return k >= SYSTEM_NAMES_FROM - 1e-3;
+}
+
+/** The screen area extended by `SYSTEM_NAMES_MARGIN` screens on each side. */
+function bufferedArea(area: LabelBox): LabelBox {
+  const dx = area.width * SYSTEM_NAMES_MARGIN;
+  const dy = area.height * SYSTEM_NAMES_MARGIN;
+  return {
+    left: area.left - dx,
+    top: area.top - dy,
+    width: area.width + 2 * dx,
+    height: area.height + 2 * dy,
   };
 }
 
