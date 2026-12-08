@@ -1,4 +1,7 @@
 import { NEIGHBORHOOD_MAX_JUMPS } from "@yomawari/shared/map";
+import { inject } from "../../di/inject";
+import { injectable } from "../../di/injectable";
+import { createToken } from "../../di/token";
 import type { SystemId } from "../../shared-kernel/system-id.value";
 import type { Connection } from "../domain/connection.value";
 import type { JumpGraph } from "../domain/jump-graph.service";
@@ -6,6 +9,7 @@ import { MapProjection, type Viewport } from "../domain/map-projection.service";
 import { NeighborhoodFinder, type JumpDistance } from "../domain/neighborhood-finder.service";
 import type { SdeVersion } from "../domain/sde-version.value";
 import { securityBandOf, type SecurityBand } from "../domain/security-band.value";
+import { JUMP_GRAPH_TOKEN, SDE_VERSION_TOKEN } from "./star-map.port";
 
 /**
  * The fixed logical box the systems are projected into. The web scales it with the SVG `viewBox`,
@@ -45,13 +49,14 @@ export type GetNeighborhoodResult =
   | { readonly kind: "unknownSystem"; readonly systemId: SystemId };
 
 /** The systems within N jumps of one system, the connections between them, and their places. */
+@injectable()
 export class GetNeighborhoodUseCase {
   private readonly finder: NeighborhoodFinder;
   private readonly projection = new MapProjection(NEIGHBORHOOD_VIEWPORT);
 
   constructor(
-    private readonly graph: JumpGraph,
-    private readonly sdeVersion: SdeVersion,
+    @inject(JUMP_GRAPH_TOKEN) private readonly graph: JumpGraph,
+    @inject(SDE_VERSION_TOKEN) private readonly sdeVersion: SdeVersion,
   ) {
     this.finder = new NeighborhoodFinder(graph);
   }
@@ -101,3 +106,7 @@ export class GetNeighborhoodUseCase {
     };
   }
 }
+
+export const GET_NEIGHBORHOOD_USECASE_TOKEN = createToken<GetNeighborhoodUseCase>(
+  "cartography.GetNeighborhoodUseCase",
+);

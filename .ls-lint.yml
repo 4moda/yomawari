@@ -89,6 +89,24 @@ ls:
     .loader.ts: kebab-case
     .loader.spec.ts: kebab-case
 
+  # Server DI container: pure TypeScript module (kebab-case .ts and .spec.ts only).
+  "apps/server/src/di/**":
+    .dir: kebab-case
+    .*: exists:0
+    .*.*: exists:0
+    .*.*.*: exists:0
+    .ts: kebab-case
+    .spec.ts: kebab-case
+
+  # Server composition registries: runtime/environment DI wiring (*.registry.ts and specs).
+  "apps/server/src/composition/**":
+    .dir: kebab-case
+    .*: exists:0
+    .*.*: exists:0
+    .*.*.*: exists:0
+    .registry.ts: kebab-case
+    .registry.spec.ts: kebab-case
+
   # Server only: the one handler folder (routing table + HTTP entry) and controllers without HTTP.
   "apps/server/src/handler/**":
     .dir: kebab-case

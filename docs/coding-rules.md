@@ -15,6 +15,8 @@
 | `handler`（server だけ。`src/handler/` の1か所） | ルーティングの表（`api.routes.ts`、Hono を知らない）と、表から HTTP の入口を作る handler（`http.handler.ts`）。Hono を読み込んでよいのは `http.handler.ts` だけ | `presentation` |
 
 - server の `shared-kernel` は、どのレイヤーからも使えます。`shared-kernel` からはコンテキストを読み込まず、`domain` と同じく JavaScript の標準の機能だけを使います。
+- server の `di/`（軽量 DI コンテナー、[ADR 0012](adr/0012-server-di-container.md)）は `application`・`infrastructure`・`presentation`・`composition`・`composition-root.ts` から使えます。`domain`・`shared-kernel`・`handler` からは読み込みません。`di/` 自身も `domain` と同じく JavaScript の標準の機能だけを使い、ほかのフォルダを読み込みません。
+- server の `composition/`（`*.registry.ts`）はコンテナーへの登録をまとめる組み立て層です。コンテキスト、`domain`、`shared-kernel`、`di`、`handler` からは読み込まず、`composition/` から `handler` や Hono も読み込みません。
 - 外部の API の JSON の形は `infrastructure` の中で翻訳して止めます（腐敗防止層）。`domain` に ESI の型を持ち込みません。
 - 外部の JSON（SDE、ESI、zKillboard）は、`infrastructure` で zod のスキーマで確かめます。`domain` と `application` は zod を使わず、zod の型も見ません（dependency-cruiser）。
 - 新しい機能は、まず `docs/domain/` の用語とモデルに足してから、コードを書きます。
@@ -34,6 +36,8 @@
 - infrastructure: `repository`、`client`、`loader`
 - presentation: server は `controller`、web は `component`、`template`、`page`、`hook`、`provider`
 - handler（server の `src/handler/` だけ）: `handler`、`routes`
+- composition（server の `src/composition/` だけ）: `registry`
+- di（server の `src/di/` だけ）: 役割の接尾辞は付けず、ケバブケースの `.ts` / `.spec.ts`
 
 ## テスト
 
@@ -57,9 +61,9 @@
 
 | 決まり | 道具 |
 |---|---|
-| ファイル名とフォルダ名がケバブケース、レイヤーのフォルダでは決まった役割だけ、`src` に JavaScript を置かない、`locales/<小文字の言語コード>/<ケバブケース>.json`（言語のフォルダの下にフォルダを作らない、`src` の直下に JSON・CSS・SCSS を置かない）、presentation の Atomic Design のフォルダごとの役割と `*.module.scss`、`styles/` には `global.scss` だけ、`styles/themes/` には `_<ケバブケース>.scss` だけ | ls-lint（`.ls-lint.yml`） |
+| ファイル名とフォルダ名がケバブケース、レイヤーのフォルダでは決まった役割だけ、`di/` は `.ts` / `.spec.ts` だけ、`composition/` は `*.registry.ts` / `*.registry.spec.ts` だけ、`src` に JavaScript を置かない、`locales/<小文字の言語コード>/<ケバブケース>.json`（言語のフォルダの下にフォルダを作らない、`src` の直下に JSON・CSS・SCSS を置かない）、presentation の Atomic Design のフォルダごとの役割と `*.module.scss`、`styles/` には `global.scss` だけ、`styles/themes/` には `_<ケバブケース>.scss` だけ | ls-lint（`.ls-lint.yml`） |
 | ソースは spec から届く、spec は隣のソースを読み込む、どこからも使われないファイルを置かない | dependency-cruiser（`.dependency-cruiser.cjs`） |
-| レイヤーの依存の向き、Hono を読み込めるのは `http.handler.ts` だけ、zod を読み込めるのは `infrastructure` だけ（`composition-root.ts` は型だけ）、コンテキストをまたいで `domain`・`application`・`infrastructure` を読み込まない、`domain` と `shared-kernel` は npm のパッケージと Node の組み込みモジュールを読み込まない、`application` は Node の組み込みモジュールを読み込まない（使うときは infrastructure のポートの実装に包む）、`domain` は `packages/shared` を読み込まない、`packages/shared` は `apps` も npm のパッケージも Node の組み込みモジュールも読み込まない、`apps/<app>/src` は `apps` の中の自分の `src` の外を読み込まない、web の `locales/` を読み込めるのは presentation だけ、Atomic Design の段は下の段だけを読み込む、hooks と providers は atoms〜pages を読み込まない | dependency-cruiser（`.dependency-cruiser.cjs`） |
+| レイヤーの依存の向き、Hono を読み込めるのは `http.handler.ts` だけ、zod を読み込めるのは `infrastructure` だけ（`composition-root.ts` は型だけ）、コンテキストをまたいで `domain`・`application`・`infrastructure` を読み込まない（組み立ての `composition/` は除く）、`domain`・`shared-kernel`・`di` は npm のパッケージと Node の組み込みモジュールを読み込まない、`di` は自分のフォルダの外を読み込まない、`domain`・`shared-kernel`・`handler` は `di` と `composition` を読み込まない、`composition` は `handler` と `composition-root.ts` を読み込まない、`application` は Node の組み込みモジュールを読み込まない（使うときは infrastructure のポートの実装に包む）、`domain` は `packages/shared` を読み込まない、`packages/shared` は `apps` も npm のパッケージも Node の組み込みモジュールも読み込まない、`apps/<app>/src` は `apps` の中の自分の `src` の外を読み込まない、web の `locales/` を読み込めるのは presentation だけ、Atomic Design の段は下の段だけを読み込む、hooks と providers は atoms〜pages を読み込まない | dependency-cruiser（`.dependency-cruiser.cjs`） |
 | 型、書き方 | TypeScript、ESLint、Prettier |
 | SCSS の書き方、テーマのファイル以外に色の値を書かない | Stylelint（`stylelint.config.js`、`stylelint-config-standard-scss`） |
 | web の presentation の JSX のタグの間に文字列を直書きしない（spec は除く） | ESLint（eslint-plugin-i18next の `no-literal-string`、`jsx-text-only`） |

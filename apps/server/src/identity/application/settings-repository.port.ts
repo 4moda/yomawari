@@ -1,3 +1,4 @@
+import { createToken } from "../../di/token";
 import type { OwnerId } from "../domain/owner-id.value";
 import type { Settings } from "../domain/settings.entity";
 
@@ -13,3 +14,7 @@ export interface SettingsRepository {
   /** Removes settings for the owner. Removing a missing one is not an error. */
   delete(ownerId: OwnerId): Promise<void>;
 }
+
+export const SETTINGS_REPOSITORY_TOKEN = createToken<SettingsRepository>(
+  "identity.SettingsRepository",
+);

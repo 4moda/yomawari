@@ -1,3 +1,4 @@
+import { createToken } from "../../di/token";
 import type { CharacterId } from "../../shared-kernel/character-id.value";
 
 /** Where to send the browser to log in, and what to keep in the login cookie until the callback. */
@@ -29,3 +30,6 @@ export interface EveSso {
   /** Revokes a refresh token at CCP. Rejects when the request fails. */
   revoke(refreshToken: string): Promise<void>;
 }
+
+/** DI token for EVE SSO; resolves to null when SSO is not configured. */
+export const EVE_SSO_TOKEN = createToken<EveSso | null>("identity.EveSso");

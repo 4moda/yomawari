@@ -17,10 +17,10 @@ const ENTRY_AND_CONFIG = [
 
 /**
  * Plain JavaScript only (no npm packages, no Node built-ins): server and web domain, the server
- * shared-kernel, and packages/shared (API types and constants only).
+ * shared-kernel and di module, and packages/shared (API types and constants only).
  */
 const PLAIN_JS =
-  "^(apps/(server/src/([^/]+/domain|shared-kernel)|web/src/domain)|packages/shared/src)/";
+  "^(apps/(server/src/([^/]+/domain|shared-kernel|di)|web/src/domain)|packages/shared/src)/";
 
 /** @type {import("dependency-cruiser").IConfiguration} */
 module.exports = {
@@ -82,33 +82,49 @@ module.exports = {
       to: { pathNot: ["^apps/server/src/[^/]+/presentation/", "^packages/shared/src/"] },
     },
     {
+      name: "server-handler-no-di-or-composition",
+      comment: "handler/ knows nothing about the DI container or composition registries.",
+      severity: "error",
+      from: { path: "^apps/server/src/handler/" },
+      to: { path: "^apps/server/src/(di|composition)/" },
+    },
+    {
+      name: "server-composition-no-handler-or-root",
+      comment:
+        "composition/ registers dependencies on the DI container and does not import handler/ or composition-root.",
+      severity: "error",
+      from: { path: "^apps/server/src/composition/" },
+      to: { path: "^apps/server/src/(handler/|composition-root[.]ts$)" },
+    },
+    {
       name: "server-presentation-inward",
-      comment: "presentation imports only presentation, application, domain and shared-kernel.",
+      comment: "presentation imports only presentation, application, domain, shared-kernel and di.",
       severity: "error",
       from: { path: "^apps/server/src/[^/]+/presentation/" },
       to: {
         path: "^apps/server/src/",
-        pathNot: "^apps/server/src/(shared-kernel|[^/]+/(presentation|application|domain))/",
+        pathNot: "^apps/server/src/(shared-kernel|di|[^/]+/(presentation|application|domain))/",
       },
     },
     {
       name: "server-application-inward",
-      comment: "application imports only application, domain and shared-kernel.",
+      comment: "application imports only application, domain, shared-kernel and di.",
       severity: "error",
       from: { path: "^apps/server/src/[^/]+/application/" },
       to: {
         path: "^apps/server/src/",
-        pathNot: "^apps/server/src/(shared-kernel|[^/]+/(application|domain))/",
+        pathNot: "^apps/server/src/(shared-kernel|di|[^/]+/(application|domain))/",
       },
     },
     {
       name: "server-infrastructure-inward",
-      comment: "infrastructure imports only infrastructure, application, domain and shared-kernel.",
+      comment:
+        "infrastructure imports only infrastructure, application, domain, shared-kernel and di.",
       severity: "error",
       from: { path: "^apps/server/src/[^/]+/infrastructure/" },
       to: {
         path: "^apps/server/src/",
-        pathNot: "^apps/server/src/(shared-kernel|[^/]+/(infrastructure|application|domain))/",
+        pathNot: "^apps/server/src/(shared-kernel|di|[^/]+/(infrastructure|application|domain))/",
       },
     },
     {
@@ -126,10 +142,18 @@ module.exports = {
       to: { path: "^apps/server/src/", pathNot: "^apps/server/src/shared-kernel/" },
     },
     {
+      name: "server-di-standalone",
+      comment:
+        "di imports only within apps/server/src/di/ (no contexts, shared-kernel, handler, composition root or packages/shared).",
+      severity: "error",
+      from: { path: "^apps/server/src/di/" },
+      to: { path: "^(apps/server/src|packages/shared)/", pathNot: "^apps/server/src/di/" },
+    },
+    {
       name: "server-no-cross-context-internals",
       comment: "A context does not import another context's domain, application or infrastructure.",
       severity: "error",
-      from: { path: "^apps/server/src/([^/]+)/" },
+      from: { path: "^apps/server/src/([^/]+)/", pathNot: "^apps/server/src/composition/" },
       to: {
         path: "^apps/server/src/[^/]+/(domain|application|infrastructure)/",
         pathNot: "^apps/server/src/$1/",
@@ -218,7 +242,7 @@ module.exports = {
     // Plain JavaScript only (see PLAIN_JS). Specs are exempt, so they may use test libraries.
     {
       name: "plain-js-no-packages",
-      comment: "domain, shared-kernel and packages/shared import no npm packages.",
+      comment: "domain, shared-kernel, di and packages/shared import no npm packages.",
       severity: "error",
       from: { path: PLAIN_JS, pathNot: "[.]spec[.]tsx?$" },
       to: { path: "(^|/)node_modules/" },
@@ -226,7 +250,7 @@ module.exports = {
     {
       name: "plain-js-no-node-builtins",
       comment:
-        "domain, shared-kernel and packages/shared import no Node built-ins (fs, node:fs, ...).",
+        "domain, shared-kernel, di and packages/shared import no Node built-ins (fs, node:fs, ...).",
       severity: "error",
       from: { path: PLAIN_JS, pathNot: "[.]spec[.]tsx?$" },
       to: { dependencyTypes: ["core"] }, // "core" covers names with and without "node:"

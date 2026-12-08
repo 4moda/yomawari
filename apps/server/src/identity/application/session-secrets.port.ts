@@ -1,3 +1,4 @@
+import { createToken } from "../../di/token";
 import type { SessionId } from "../domain/session.entity";
 
 /** Makes the secret of a session cookie and the stored key derived from it (ADR 0010). */
@@ -7,3 +8,5 @@ export interface SessionSecrets {
   /** The key a session is stored under: derived one way, so stored data is no usable cookie. */
   idOf(secret: string): SessionId;
 }
+
+export const SESSION_SECRETS_TOKEN = createToken<SessionSecrets>("identity.SessionSecrets");

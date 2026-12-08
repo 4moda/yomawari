@@ -63,6 +63,8 @@ docs/               設計、ドメイン、ADR、決まり
 
 ```
 apps/server/src/
+  composition/       DI コンテナーへの登録（core.registry.ts、sqlite.registry.ts、memory.registry.ts）
+  di/                軽量な DI コンテナー（token.ts、injectable.ts、inject.ts、container.ts）。依存なし
   handler/           入口（1つだけ）
     api.routes.ts    ルーティングの表（メソッド、パス、どの controller を呼ぶか）。Hono を知らない。controller と、packages/shared の API の定数（パスなど）だけを使う。エラーの code を状態コードに変えるのもここ
     http.handler.ts  表から Hono のアプリを作り、route の返す状態コードと本文を JSON で返す
@@ -83,7 +85,7 @@ apps/server/src/
 - 表にないパスやメソッドは、`http.handler.ts` が `notFound`（404）の本文で返す。投げられた例外は、サーバーのログに書き、利用者には中身を出さずに `internal`（500）の本文で返す。エラーの本文は、どれも `ApiErrorResponse` の形になる。
 - server の起動時に、宇宙のファイル（既定は `data/universe.json`、環境変数 `UNIVERSE_PATH` で替えられる）を読み、`JumpGraph` をメモリに持つ。
 - 入口（server の `src/main.ts` と SDE の取り込みのコマンド `src/import-sde.ts`、web の `src/main.tsx`）は、組み立てたものを起動するだけです。ロジックを置かず、spec も置きません。
-- `src/composition-root.ts` は、部品を組み立ててつなぐだけの場所です。判断や計算は置きません。
+- `src/composition-root.ts` と `src/composition/*.registry.ts` は、`src/di/` の軽量 DI コンテナーに部品を登録して組み立てるだけの場所です。判断や計算は置きません。保存先の切り替え（SQLite・メモリー・将来のクラウド）もレジストリーで行います（[ADR 0012](adr/0012-server-di-container.md)）。
 - `health` のように、ドメインのコンテキストではない技術的なモジュールも、同じレイヤーのフォルダの形にします。ドメインの文書には載せません。
 
 ### web の中のレイヤー

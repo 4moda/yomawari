@@ -1,6 +1,9 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { createToken } from "../../di/token";
+
+export const SQLITE_DATABASE_TOKEN = createToken<DatabaseSync>("identity.SqliteDatabase");
 
 /**
  * Opens (or creates) the local database file (ADR 0009). Creates its folder first: node:sqlite

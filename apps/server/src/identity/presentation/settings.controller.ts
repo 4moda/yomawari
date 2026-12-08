@@ -1,7 +1,14 @@
 import { apiError, isApiErrorResponse, type ApiErrorResponse } from "@yomawari/shared/api-error";
 import type { SettingsDto } from "@yomawari/shared/settings";
-import type { SessionUseCase } from "../application/session.usecase";
-import type { SaveSettingsInput, SettingsUseCase } from "../application/settings.usecase";
+import { inject } from "../../di/inject";
+import { injectable } from "../../di/injectable";
+import { createToken } from "../../di/token";
+import { SESSION_USECASE_TOKEN, type SessionUseCase } from "../application/session.usecase";
+import {
+  SETTINGS_USECASE_TOKEN,
+  type SaveSettingsInput,
+  type SettingsUseCase,
+} from "../application/settings.usecase";
 import { InvalidSettingsError, type Settings } from "../domain/settings.entity";
 
 /** The session cookie value a request carried; the routes extract it. */
@@ -19,10 +26,11 @@ export interface SettingsReply {
  * Reading and updating the logged-in user's settings. Knows nothing about HTTP: the routes map
  * the error code to a status and clear expired session cookies.
  */
+@injectable()
 export class SettingsController {
   constructor(
-    private readonly sessions: SessionUseCase,
-    private readonly settings: SettingsUseCase,
+    @inject(SESSION_USECASE_TOKEN) private readonly sessions: SessionUseCase,
+    @inject(SETTINGS_USECASE_TOKEN) private readonly settings: SettingsUseCase,
   ) {}
 
   async get(cookies: SettingsCookieValues): Promise<SettingsReply> {
@@ -89,3 +97,7 @@ function toDto(settings: Settings): SettingsDto {
     locale: settings.locale,
   };
 }
+
+export const SETTINGS_CONTROLLER_TOKEN = createToken<SettingsController>(
+  "identity.SettingsController",
+);
