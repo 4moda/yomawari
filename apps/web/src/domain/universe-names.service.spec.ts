@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   type MapView,
   type NamedPoint,
+  outsideSystemNamesMargin,
   regionPoints,
   sameView,
   screenArea,
   SYSTEM_NAMES_FROM,
+  SYSTEM_NAMES_MARGIN,
   universeNames,
 } from "./universe-names.service";
 
@@ -152,9 +154,10 @@ describe("universeNames", () => {
     }
   });
 
-  it("names every system in view at 16x, even where names overlap, and no regions", () => {
-    // At 16x a point p is drawn at 16p: Jita and Maurasi 8 px apart, Amarr off the screen.
-    const names = universeNames(view(16), [near], [...systems, system(12, "Amarr", 100, 100)]);
+  it("names every system in view and its margin at 16x, even where names overlap, and no regions", () => {
+    // At 16x a point p is drawn at 16p: Jita and Maurasi 8 px apart, Amarr at (3200, 3200) beyond
+    // the 1-screen margin ([-1000, 2000]).
+    const names = universeNames(view(16), [near], [...systems, system(12, "Amarr", 200, 200)]);
 
     expect(names).toEqual({
       kind: "system",
@@ -165,11 +168,85 @@ describe("universeNames", () => {
     });
   });
 
+  it("includes systems within one screen around the view on every side, and leaves out farther ones", () => {
+    // At 16x with area [0, 1000] x [0, 1000], the margin reaches [-1000, 2000] on both axes.
+    const margin = 1000 * SYSTEM_NAMES_MARGIN;
+    const at = (id: number, name: string, screenX: number, screenY: number) =>
+      system(id, name, screenX / 16, screenY / 16);
+    const candidates = [
+      at(1, "LeftIn", -margin, 500),
+      at(2, "LeftOut", -margin - 1, 500),
+      at(3, "RightIn", 1000 + margin, 500),
+      at(4, "RightOut", 1000 + margin + 1, 500),
+      at(5, "TopIn", 500, -margin),
+      at(6, "TopOut", 500, -margin - 1),
+      at(7, "BottomIn", 500, 1000 + margin),
+      at(8, "BottomOut", 500, 1000 + margin + 1),
+    ];
+
+    expect(ids(universeNames(view(16), [near], candidates))).toEqual([1, 3, 5, 7]);
+  });
+
   it("names the systems from one press of a zoom button below 16x, and up to 54x", () => {
     // 16 / 1.5 (about 10.67x), a hair under it (rounding), six presses from 1x, and two wheel
     // notches below 16x (d3-zoom: 2 ** 0.2 a notch).
     for (const k of [SYSTEM_NAMES_FROM, 16 / 1.5 - 1e-6, 1.5 ** 6, 16 / 2 ** 0.4, 54]) {
       expect(universeNames(view(k), [near], systems).kind).toBe("system");
     }
+  });
+});
+
+describe("outsideSystemNamesMargin", () => {
+  it("stays false below the system-names threshold or when the zoom changes", () => {
+    // Region mode: never triggers mid-pan, even after panning several screens.
+    expect(outsideSystemNamesMargin(view(4, 0, 0), view(4, -5000, 0))).toBe(false);
+    // Zooming: scale changed, so names wait until the zoom ends.
+    expect(outsideSystemNamesMargin(view(16, 0, 0), view(24, -5000, 0))).toBe(false);
+    expect(outsideSystemNamesMargin(view(16, 0, 0), view(10, -5000, 0))).toBe(false);
+  });
+
+  it("turns true only after panning past the margin in any direction at the same zoom", () => {
+    const placed = view(16, -2000, -3000);
+    const limitX = placed.area.width * SYSTEM_NAMES_MARGIN;
+    const limitY = placed.area.height * SYSTEM_NAMES_MARGIN;
+
+    // Inside and right on the edge of the margin on every side.
+    for (const [dx, dy] of [
+      [0, 0],
+      [limitX, 0],
+      [-limitX, 0],
+      [0, limitY],
+      [0, -limitY],
+      [limitX, -limitY],
+    ] as const) {
+      expect(outsideSystemNamesMargin(placed, view(16, placed.x + dx, placed.y + dy))).toBe(false);
+    }
+
+    // One unit past the margin on each side.
+    for (const [dx, dy] of [
+      [limitX + 1, 0],
+      [-limitX - 1, 0],
+      [0, limitY + 1],
+      [0, -limitY - 1],
+    ] as const) {
+      expect(outsideSystemNamesMargin(placed, view(16, placed.x + dx, placed.y + dy))).toBe(true);
+    }
+  });
+
+  it("respects the screen area's shape and the threshold's rounding tolerance", () => {
+    const wide: MapView = {
+      k: SYSTEM_NAMES_FROM - 1e-6,
+      x: 0,
+      y: 0,
+      unit: 2,
+      area: { left: -1500, top: 0, width: 4000, height: 1000 },
+    };
+    expect(outsideSystemNamesMargin(wide, { ...wide, x: 4000 * SYSTEM_NAMES_MARGIN })).toBe(false);
+    expect(outsideSystemNamesMargin(wide, { ...wide, x: 4000 * SYSTEM_NAMES_MARGIN + 1 })).toBe(
+      true,
+    );
+    expect(outsideSystemNamesMargin(wide, { ...wide, y: -1000 * SYSTEM_NAMES_MARGIN - 1 })).toBe(
+      true,
+    );
   });
 });

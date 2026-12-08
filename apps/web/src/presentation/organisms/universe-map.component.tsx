@@ -26,6 +26,7 @@ import { useTranslation } from "react-i18next";
 import {
   type MapView,
   MAX_ZOOM,
+  outsideSystemNamesMargin,
   regionPoints,
   sameView,
   screenArea,
@@ -255,9 +256,10 @@ function viewOf(
  * and `--map-dot` (the dots' size, `dotSize`). d3-zoom writes them straight to the DOM, with no
  * React render.
  *
- * The names are chosen again when a zoom or pan ends: one React render per gesture, none during
- * it. Below about 10.7x (`SYSTEM_NAMES_FROM`) they are region names, from it the names of every
- * system in view.
+ * The names are chosen again when a zoom or pan ends, and once during a pan whenever the screen
+ * leaves the margin around the last placed system names; zoom gestures never re-render mid-zoom.
+ * Below about 10.7x (`SYSTEM_NAMES_FROM`) they are region names, from it the names of every
+ * system in view and in the margin around it.
  *
  * A click picks the nearest system (ADR 0008); the search is the keyboard path to the same
  * systems (`centreOn`).
@@ -348,10 +350,26 @@ function UniverseSvg({
           svg.style.setProperty("--map-zoom", String(transform.k));
           svg.style.setProperty("--map-dot", String(dotSize(transform.k)));
         }
-        if (isDragMove(sourceEvent)) {
+        const dragMove = isDragMove(sourceEvent);
+        if (dragMove) {
           const time = performance.now();
           moves = moves.filter((move) => time - move.time <= 100);
           moves.push({ time, x: transform.x, y: transform.y, k: transform.k });
+        }
+        // During a pan (drag or drag coast) in system-name mode, re-centre the buffered names once
+        // whenever the screen leaves the margin covered by `placed`. Reuse `placed`'s screen area
+        // here so a move inside the margin does not read layout.
+        if (
+          placed !== null &&
+          (dragMove || target.current?.coast === true) &&
+          outsideSystemNamesMargin(placed, {
+            ...placed,
+            k: transform.k,
+            x: transform.x,
+            y: transform.y,
+          })
+        ) {
+          place(transform);
         }
       })
       .on("end", ({ transform, sourceEvent }: D3ZoomEvent<SVGSVGElement, unknown>) => {

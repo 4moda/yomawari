@@ -432,21 +432,24 @@ describe("UniverseMap", () => {
   describe("without reduced motion", () => {
     const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 
-    function showGliding() {
+    function showGliding(
+      customUniverse: UniverseFile = universe,
+      props: Partial<Omit<ComponentProps<typeof UniverseMap>, "universe">> = {},
+    ) {
       vi.stubGlobal("matchMedia", (query: string) => ({
         matches: query.includes("no-preference"),
       }));
       const onRender = vi.fn();
-      const { container, unmount } = render(
+      const { container, rerender, unmount } = render(
         <Profiler id="universe" onRender={onRender}>
-          <UniverseMap universe={{ status: "ok", value: universe }} {...noPick} />
+          <UniverseMap universe={{ status: "ok", value: customUniverse }} {...noPick} {...props} />
         </Profiler>,
         { wrapper: I18nProvider },
       );
       const svg = container.querySelector<SVGSVGElement>("svg[aria-label]");
       const layer = svg?.querySelector(":scope > g");
       if (!svg || !layer) throw new Error("no map");
-      return { svg, layer, onRender, unmount, commits: onRender.mock.calls.length };
+      return { svg, layer, onRender, rerender, unmount, commits: onRender.mock.calls.length };
     }
 
     const scaleOf = (layer: Element) =>
@@ -642,6 +645,162 @@ describe("UniverseMap", () => {
         vi.unstubAllGlobals();
       }
     });
+
+    it("does not re-render mid-glide when search pans far across the map at 16x", async () => {
+      const farUniverse = {
+        universeMapBox: { width: 1000, height: 1000 },
+        regions: [{ id: 1, name: "The Forge" }],
+        systems: [
+          system(1, "Origin", 1, "high", { x: 500, y: 500 }),
+          system(2, "FarOffscreen", 1, "high", { x: 650, y: 500 }),
+        ],
+        stargates: [],
+      } as unknown as UniverseFile;
+      try {
+        const { svg, onRender, rerender } = showGliding(farUniverse, { centreOn: { id: 1 } });
+        await wait(300);
+        const before = onRender.mock.calls.length;
+
+        // Centre on a system 2.4 screens away at the same 16x zoom: panStraight runs a glide at
+        // constant scale, which must not refresh names until the glide finishes.
+        rerender(
+          <Profiler id="universe" onRender={onRender}>
+            <UniverseMap
+              universe={{ status: "ok", value: farUniverse }}
+              {...noPick}
+              centreOn={{ id: 2 }}
+            />
+          </Profiler>,
+        );
+        const afterProp = onRender.mock.calls.length;
+        await wait(100);
+        expect(onRender).toHaveBeenCalledTimes(afterProp);
+
+        await wait(250);
+        expect(onRender).toHaveBeenCalledTimes(afterProp + 1);
+        expect(names(svg)).toContain("FarOffscreen");
+        expect(before).toBeLessThan(afterProp);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("refreshes once mid-coast when inertia carries a 16x drag past the margin", async () => {
+      const panUniverse = {
+        universeMapBox: { width: 1000, height: 1000 },
+        regions: [{ id: 1, name: "The Forge" }],
+        systems: [
+          system(1, "Origin", 1, "high", { x: 500, y: 500 }),
+          system(2, "FarOffscreen", 1, "high", { x: 650, y: 500 }),
+        ],
+        stargates: [],
+      } as unknown as UniverseFile;
+      try {
+        const { svg, onRender } = showGliding(panUniverse, { centreOn: { id: 1 } });
+        await wait(300);
+        expect(names(svg)).toEqual(["Origin"]);
+        const before = onRender.mock.calls.length;
+
+        // Drag 920 px left (still inside the 1000 px margin), ending fast so inertia coasts past
+        // the 1-screen margin.
+        mouse(svg, "mousedown", 1000);
+        mouse(window, "mousemove", 330);
+        for (let i = 1; i <= 5; i++) {
+          await wait(10);
+          mouse(window, "mousemove", 330 - 50 * i);
+        }
+        expect(onRender).toHaveBeenCalledTimes(before);
+        mouse(window, "mouseup", 80);
+
+        // Mid-coast: past the margin, FarOffscreen is named before the coast finishes.
+        await wait(120);
+        expect(names(svg)).toContain("FarOffscreen");
+        expect(onRender).toHaveBeenCalledTimes(before + 1);
+
+        // Coast settles and recentres the buffer.
+        await wait(400);
+        expect(onRender).toHaveBeenCalledTimes(before + 2);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+  });
+
+  it("names systems in the margin around the screen and refreshes once mid-drag when leaving it", async () => {
+    // At 16x around (500, 500) in a 1000 x 1000 box: Origin is at 500, NearOffscreen at 1500
+    // (0.5 screen past the right edge, inside the 1-screen margin), and FarOffscreen at 2900
+    // (beyond the initial margin, entering the new margin once dragged past 1000 px).
+    const panUniverse = {
+      universeMapBox: { width: 1000, height: 1000 },
+      regions: [{ id: 1, name: "The Forge" }],
+      systems: [
+        system(1, "Origin", 1, "high", { x: 500, y: 500 }),
+        system(2, "NearOffscreen", 1, "high", { x: 562.5, y: 500 }),
+        system(3, "FarOffscreen", 1, "high", { x: 650, y: 500 }),
+      ],
+      stargates: [],
+    } as unknown as UniverseFile;
+    const onRender = vi.fn();
+    const { container } = render(
+      <Profiler id="universe" onRender={onRender}>
+        <UniverseMap
+          universe={{ status: "ok", value: panUniverse }}
+          {...noPick}
+          centreOn={{ id: 1 }}
+        />
+      </Profiler>,
+      { wrapper: I18nProvider },
+    );
+    const svg = container.querySelector<SVGSVGElement>("svg[aria-label]");
+    if (svg === null) throw new Error("no svg");
+
+    // NearOffscreen is already named before dragging; FarOffscreen is outside the initial margin.
+    expect(names(svg)).toEqual(["Origin", "NearOffscreen"]);
+    const before = onRender.mock.calls.length;
+
+    // Drag 600 px left (inside the 1000 px margin): no React render during the drag.
+    mouse(svg, "mousedown", 800);
+    mouse(window, "mousemove", 500);
+    mouse(window, "mousemove", 200);
+    expect(onRender).toHaveBeenCalledTimes(before);
+
+    // Drag past 1000 px (-1050 px): crosses the margin and refreshes once, picking up FarOffscreen.
+    mouse(window, "mousemove", -250);
+    expect(onRender).toHaveBeenCalledTimes(before + 1);
+    expect(names(svg)).toContain("FarOffscreen");
+
+    // Further movement stays inside the re-centred margin: no additional render mid-drag.
+    mouse(window, "mousemove", -500);
+    expect(onRender).toHaveBeenCalledTimes(before + 1);
+
+    // Releasing ends the drag and re-centres the buffer around the resting view.
+    mouse(window, "mouseup", -500);
+    expect(onRender).toHaveBeenCalledTimes(before + 2);
+    // Let d3-zoom remove its post-drag click suppressor on window before the next test.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  });
+
+  it("does not refresh mid-drag in region mode even after dragging more than a screen", async () => {
+    const onRender = vi.fn();
+    const { container } = render(
+      <Profiler id="universe" onRender={onRender}>
+        <UniverseMap universe={{ status: "ok", value: universe }} {...noPick} />
+      </Profiler>,
+      { wrapper: I18nProvider },
+    );
+    const svg = container.querySelector<SVGSVGElement>("svg[aria-label]");
+    if (svg === null) throw new Error("no svg");
+    press("Zoom in", 4); // ~5x: still region mode, plenty of room to pan > 1000 px
+    const before = onRender.mock.calls.length;
+
+    mouse(svg, "mousedown", 1500);
+    mouse(window, "mousemove", 900);
+    mouse(window, "mousemove", 200);
+    expect(onRender).toHaveBeenCalledTimes(before);
+
+    mouse(window, "mouseup", 200);
+    expect(onRender).toHaveBeenCalledTimes(before + 1);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
   });
 
   it("renders in React once per gesture, when it ends, and not during it", () => {

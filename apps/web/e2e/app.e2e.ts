@@ -205,6 +205,27 @@ test("the universe map finds a system with the search and selects a clicked one"
   ).toBeLessThan(3);
   expect(Math.abs(ringBox.y + ringBox.height / 2 - perimeter.y)).toBeLessThan(6);
   await expect(page).toHaveScreenshot("universe-map-clicked.png", { fullPage: true });
+
+  // Systems in the 1-screen margin around the screen are already named as they are dragged in,
+  // before the mouse is released, and crossing the margin refreshes names once mid-drag.
+  const mapBox = await map.boundingBox();
+  if (mapBox === null) throw new Error("the map is not drawn");
+  const startX = mapBox.x + mapBox.width / 2;
+  const startY = mapBox.y + mapBox.height - 20;
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX, startY - Math.round(mapBox.height * 0.55), { steps: 10 });
+  const kino = await map.getByText("Kino", { exact: true }).boundingBox();
+  if (kino === null) throw new Error("Kino is not named mid-drag");
+  expect(kino.y).toBeGreaterThanOrEqual(mapBox.y);
+  expect(kino.y + kino.height).toBeLessThanOrEqual(mapBox.y + mapBox.height);
+  // Drag past the 1-screen margin: a farther system (Gallant) enters and is named mid-drag.
+  await page.mouse.move(startX, startY - Math.round(mapBox.height * 1.25), { steps: 10 });
+  const gallant = await map.getByText("Gallant", { exact: true }).boundingBox();
+  if (gallant === null) throw new Error("Gallant is not named after crossing the margin");
+  expect(gallant.y).toBeGreaterThanOrEqual(mapBox.y);
+  expect(gallant.y + gallant.height).toBeLessThanOrEqual(mapBox.y + mapBox.height);
+  await page.mouse.up();
 });
 
 test("a J-space system found with the search shows a notice and clears the ring", async ({
