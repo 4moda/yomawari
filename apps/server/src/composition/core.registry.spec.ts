@@ -56,6 +56,7 @@ const stubSso: EveSso = {
       scopes: [],
       refreshToken: null,
     }),
+  refresh: () => Promise.reject(new Error("not used")),
   revoke: () => Promise.resolve(),
 };
 

@@ -41,6 +41,7 @@ function fakeSso(revoke: EveSso["revoke"]): EveSso {
   return {
     startLogin: () => ({ url: "", state: "", codeVerifier: "" }),
     exchangeCode: () => Promise.reject(new Error("not used")),
+    refresh: () => Promise.reject(new Error("not used")),
     revoke,
   };
 }

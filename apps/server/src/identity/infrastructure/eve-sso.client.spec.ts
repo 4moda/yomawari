@@ -20,7 +20,10 @@ const config: EveSsoConfig = {
 
 // A test key pair stands in for CCP's: tokens are signed with the private key, and the client
 // checks them against a local key set with the public key. Nothing reaches CCP.
-let sign: (claims: JWTPayload, options?: { expiresIn?: string; alg?: string }) => Promise<string>;
+let sign: (
+  claims: JWTPayload,
+  options?: { expiresIn?: string | number | null; alg?: string },
+) => Promise<string>;
 let keys: ReturnType<typeof createLocalJWKSet>;
 
 beforeAll(async () => {
@@ -32,11 +35,11 @@ beforeAll(async () => {
       { ...(await exportJWK(ec.publicKey)), kid: "es", alg: "ES256" },
     ],
   });
-  sign = (claims, { expiresIn = "20m", alg = "RS256" } = {}) =>
-    new SignJWT(claims)
-      .setProtectedHeader({ alg, kid: alg === "RS256" ? "rs" : "es" })
-      .setExpirationTime(expiresIn)
-      .sign(alg === "RS256" ? rsa.privateKey : ec.privateKey);
+  sign = (claims, { expiresIn = "20m", alg = "RS256" } = {}) => {
+    const jwt = new SignJWT(claims).setProtectedHeader({ alg, kid: alg === "RS256" ? "rs" : "es" });
+    if (expiresIn !== null) jwt.setExpirationTime(expiresIn);
+    return jwt.sign(alg === "RS256" ? rsa.privateKey : ec.privateKey);
+  };
 });
 
 /** Claims as CCP gives them (the shape of its docs; the values are made up). */
@@ -61,6 +64,10 @@ function tokenFetch(accessToken: string, status = 200) {
 
 function exchange(fetchFn: typeof fetch) {
   return new EveSsoClient(config, fetchFn, keys).exchangeCode("code-1", "ver-1");
+}
+
+function refresh(fetchFn: typeof fetch, token = "refresh-1") {
+  return new EveSsoClient(config, fetchFn, keys).refresh(token);
 }
 
 describe("EveSsoClient.startLogin", () => {
@@ -194,6 +201,65 @@ describe("EveSsoClient.revoke", () => {
   it("rejects when CCP answers with an error", async () => {
     await expect(new EveSsoClient(config, answer(null, 500), keys).revoke("r")).rejects.toThrow(
       EveSsoError,
+    );
+  });
+});
+
+describe("EveSsoClient.refresh", () => {
+  it("posts the refresh token with Basic credentials and returns the checked access token", async () => {
+    const expSeconds = Math.floor(Date.now() / 1000) + 1200;
+    const accessToken = await sign(claims, { expiresIn: expSeconds });
+    const fetchFn = answer({ access_token: accessToken, refresh_token: "refresh-2" });
+
+    expect(await refresh(fetchFn, "refresh-1")).toEqual({
+      accessToken,
+      expiresAt: new Date(expSeconds * 1000),
+      scopes: ["esi-location.read_location.v1", "esi-skills.read_skills.v1"],
+      refreshToken: "refresh-2",
+    });
+
+    const [url, init] = fetchFn.mock.calls[0] ?? [];
+    expect(url).toBe(EVE_SSO_URLS.token);
+    expect(init?.method).toBe("POST");
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+    expect(new Headers(init?.headers).get("Authorization")).toBe(
+      `Basic ${Buffer.from("client-1:secret-1").toString("base64")}`,
+    );
+    expect(new Headers(init?.headers).get("User-Agent")).toBe("yomawari");
+    expect(Object.fromEntries(init?.body as URLSearchParams)).toEqual({
+      grant_type: "refresh_token",
+      refresh_token: "refresh-1",
+    });
+  });
+
+  it("returns null refreshToken when CCP does not rotate it, and deduplicates scopes", async () => {
+    const accessToken = await sign({ ...claims, scp: ["a.v1", "a.v1"] }, { alg: "ES256" });
+
+    expect(await refresh(answer({ access_token: accessToken }))).toMatchObject({
+      accessToken,
+      scopes: ["a.v1"],
+      refreshToken: null,
+    });
+  });
+
+  it("rejects an expired token, a token without exp, and a wrong audience", async () => {
+    await expect(refresh(tokenFetch(await sign(claims, { expiresIn: "-1m" })))).rejects.toThrow(
+      errors.JWTExpired,
+    );
+    await expect(refresh(tokenFetch(await sign(claims, { expiresIn: null })))).rejects.toThrow(
+      ZodError,
+    );
+    await expect(refresh(tokenFetch(await sign({ ...claims, aud: ["client-1"] })))).rejects.toThrow(
+      EveSsoError,
+    );
+  });
+
+  it("rejects when CCP refuses the refresh token or fails", async () => {
+    await expect(refresh(answer({ error: "invalid_grant" }, 400))).rejects.toThrow(
+      new EveSsoError(`EVE SSO answered 400 (invalid_grant) at ${EVE_SSO_URLS.token}`),
+    );
+    await expect(refresh(answer(null, 503))).rejects.toThrow(
+      new EveSsoError(`EVE SSO answered 503 at ${EVE_SSO_URLS.token}`),
     );
   });
 });

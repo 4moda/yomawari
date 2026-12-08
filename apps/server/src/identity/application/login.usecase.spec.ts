@@ -23,6 +23,7 @@ function fakeSso(): EveSso {
       if (code === "blank") return Promise.resolve({ ...login, characterName: " " });
       return Promise.reject(new Error("invalid_grant"));
     },
+    refresh: () => Promise.reject(new Error("not used")),
     revoke: () => Promise.resolve(),
   };
 }
