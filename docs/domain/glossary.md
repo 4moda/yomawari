@@ -5,7 +5,7 @@
 | 星系 | `SolarSystem` | EVE の星系。SDE から読む |
 | SDE の版 | `SdeVersion` | 地図を作った SDE の `buildNumber` と、出た日時（UTC） |
 | ゲート | `Connection`（種類 `stargate`） | 隣の星系へつながる門。SDE の `mapStargates` から読む |
-| Ansiblex | `JumpBridge` | 利用者やグループが登録する、2つの星系をつなぐ橋 |
+| Ansiblex | `Connection`（種類 `jumpBridge`） / `JumpBridgeSet` | 利用者やグループが登録する、2つの k-space 星系をつなぐ橋と、持ち主ごとのその集まり |
 | つながり | `Connection` | 2つの星系の間の双方向のジャンプ。種類（`ConnectionKind`）はゲート（`stargate`）か Ansiblex（`jumpBridge`） |
 | ルート | `Route` | 出発地から目的地までの星系の並び。出発地と *Hop* の並びで持つ |
 | ジャンプ | `Hop` | 隣の星系への1回のジャンプ。行き先と、つながりの種類（ゲートか Ansiblex）を持つ |
@@ -40,7 +40,7 @@
 | ログイン | （EVE SSO） | 利用者が EVE SSO でキャラクターを確かめてもらうこと。終わるとセッションができる |
 | セッション | `Session` | ログインしたブラウザーとキャラクターを結ぶ、サーバーの記録。期限があり、ログアウトで消える |
 | リフレッシュトークン | （`Session` の中） | SSO から受け取る、ESI のアクセストークンを取り直すための秘密。サーバーの中だけに置く |
-| 持ち主 | `OwnerId` | 設定などの持ち主を示すキー。今はログインしたキャラクター（`character:<CharacterId>`） |
+| 持ち主 | `OwnerId` | 設定や Ansiblex などの持ち主を示すキー（shared-kernel）。今はログインしたキャラクター（`character:<CharacterId>`） |
 | 設定 | `Settings` | 持ち主ごとの設定（インテルのチャンネル名、見張りの範囲、表示の言語）。時刻は EVE Time（UTC）に固定 |
 | エージェント | `AgentDevice` | 利用者の PC で動き、ログを送る常駐ツール |
 | ログの行 | `LogLine` | エージェントが送る、チャットログかゲームログの1行 |

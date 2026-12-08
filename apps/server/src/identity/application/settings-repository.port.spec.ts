@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "vitest";
-import type { OwnerId } from "../domain/owner-id.value";
+import type { OwnerId } from "../../shared-kernel/owner-id.value";
 import type { Settings } from "../domain/settings.entity";
 import type { SettingsRepository } from "./settings-repository.port";
 

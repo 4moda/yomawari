@@ -141,4 +141,47 @@ describe("GetNeighborhoodUseCase", () => {
       RangeError,
     );
   });
+
+  it("overlays caller-supplied jumpBridges only when includeJumpBridges is true without mutating the base graph", () => {
+    const stargateOnlyGraph = JumpGraph.build(
+      [
+        system(1, 0.9, { x: 0, y: 0 }),
+        system(2, 0.3, { x: 10, y: 0 }),
+        system(4, 0.5, { x: 20, y: 10 }),
+      ],
+      [createConnection(id(1), id(2), "stargate")],
+    );
+    const uc = new GetNeighborhoodUseCase(stargateOnlyGraph, sdeVersion);
+    const extra = [createConnection(id(1), id(4), "jumpBridge")];
+
+    const withExtra = uc.execute({
+      systemId: id(1),
+      jumps: 1,
+      includeJumpBridges: true,
+      jumpBridges: extra,
+    });
+    expect(withExtra.kind).toBe("found");
+    if (withExtra.kind === "found") {
+      expect(withExtra.neighborhood.systems.map((s) => s.id)).toEqual([1, 2, 4]);
+      expect(pairs(withExtra.neighborhood)).toEqual(["1-2:stargate", "1-4:jumpBridge"]);
+    }
+
+    // Disabled jumpBridges ignores the overlay, and the shared base graph remains untouched.
+    const disabled = uc.execute({
+      systemId: id(1),
+      jumps: 1,
+      includeJumpBridges: false,
+      jumpBridges: extra,
+    });
+    expect(disabled.kind).toBe("found");
+    if (disabled.kind === "found") {
+      expect(disabled.neighborhood.systems.map((s) => s.id)).toEqual([1, 2]);
+    }
+
+    const withoutExtra = uc.execute({ systemId: id(1), jumps: 1, includeJumpBridges: true });
+    expect(withoutExtra.kind).toBe("found");
+    if (withoutExtra.kind === "found") {
+      expect(withoutExtra.neighborhood.systems.map((s) => s.id)).toEqual([1, 2]);
+    }
+  });
 });

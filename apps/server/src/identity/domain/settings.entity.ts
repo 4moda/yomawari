@@ -1,4 +1,4 @@
-import type { OwnerId } from "./owner-id.value";
+import type { OwnerId } from "../../shared-kernel/owner-id.value";
 
 /** Minimum jumps from a route to watch. */
 export const WATCH_RANGE_MIN = 0;

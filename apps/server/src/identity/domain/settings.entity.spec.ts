@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toOwnerId } from "./owner-id.value";
+import { toOwnerId } from "../../shared-kernel/owner-id.value";
 import {
   createSettings,
   DEFAULT_LOCALE,

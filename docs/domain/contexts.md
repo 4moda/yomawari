@@ -7,8 +7,10 @@
 - エンティティ: 星系 `SolarSystem`（ID、名前、星座、地域、セキュリティ、*Position*、*Position2D*）。SDE から読み、変えない。ID が 32000000 以上の星系（Abyssal などの特別な空間）は読み込まない。
   - J-space の星系には、SDE に *Position2D* がない（`null` で持つ）。それ以外の星系にないときは、SDE の取り込みで誤りにする。
 - ゲート: エンティティにせず、種類 `stargate` の *Connection* として持つ（SDE の `mapStargates` から読み込む）。
-- **集約 JumpBridgeSet**: 利用者かグループが登録した Ansiblex の組の集まり。
-  - 決まり: 同じ組の重複を許さない。両端は実在する星系。
+- **集約 JumpBridgeSet**: 持ち主（*OwnerId*、shared-kernel に置き、今はログインしたキャラクター `character:<CharacterId>`、将来の複数キャラクターやグループにも対応）ごとに登録した Ansiblex の組の集まり。
+  - 各組は種類 `jumpBridge` の *Connection* として、小さい星系 ID が先（`from < to`）になるようにそろえ、`from` → `to` の順に並べて持つ。
+  - 決まり: 両端は実在する別の k-space 星系（同じ星系どうしは `SelfLoopError`、知らない星系は `UnknownSystemError`、wormhole / J-space 星系は誤り）。同じ組の重複を許さない（向きを区別せず A-B と B-A は同じ組とみなす）。最大 200 組（`JUMP_BRIDGES_MAX`）。
+  - まだ保存していない持ち主は空の `JumpBridgeSet` として読む。保存はキーだけで引く（`JumpBridgeSetRepository` の get・put・delete、[ADR 0009](../adr/0009-key-based-storage.md)）。知らない `shape` の行は未保存（空）とみなす。
 - 値: *SystemId*、*SdeVersion*（SDE の `_sde` の `buildNumber` と `releaseDate`）。セキュリティは SDE の生の数（`securityStatus`）のまま持つ。
 - 値 *SecurityBand*（high / low / null / wormhole）: 地図の色分けに使う。
   - wormhole: 星系 ID が J-space の範囲（31000000〜31999999、Thera を含む）。セキュリティより先に見る。ADR 0004 で確かめた SDE の列には wormhole を示す列がないため、ID で決める。
@@ -23,6 +25,7 @@
   - つながりのない星系も持てる。
   - 隣の星系を、Ansiblex を含めるか除くかを選んで出す。
   - 星系から出るジャンプを *Hop*（行き先と種類）の並びで出す。行き先の ID 順で、同じ組ではゲートが先。すべての星系も ID 順で出せる。
+  - 元のグラフを変えずに Ansiblex を重ねた新しい `JumpGraph` を作れる（`withJumpBridges`。渡した組が空なら元のグラフをそのまま返す）。
 - `RoutePlanner`: ジャンプ数が最短の *Route*（出発地と *Hop* の並び）を出す（幅優先探索）。Ansiblex を使うかを選べ、各ジャンプの種類が分かる。
   - 避ける星系を指定できる。出発地と目的地は、避ける星系に入っていても避けない（全体の回避リストを持ったまま、その星系へ行けるように）。地図にない ID は無視する。
   - ルートの星系の並び（出発地と各ジャンプの行き先）は `routeSystems(route)` で出す。
@@ -43,7 +46,7 @@
   - 見つけた星系だけを、論理的な枠 1000×1000（余白 50）に投影する。*Position2D* のない星系の点は `null`。
   - つながりは、見つけた星系どうしのものを、組と種類ごとに1つ（小さい ID が先）。いちばん外の輪どうしのつながりも含む。
   - 知らない星系は、例外にせず結果 `unknownSystem` で返す。結果には SDE の版も付ける。
-  - コミットした地図にはまだ Ansiblex がないので、ステップ 11 で登録できるようになるまで、Ansiblex を含めるか（API の `jumpBridges`）で結果は変わらない。
+  - ログインしていて `jumpBridges=true` のときは、その利用者が登録した Ansiblex をグラフに重ねて周辺の地図を出す（ログインしていないときや `jumpBridges=false` のときは、SDE のゲートだけを使う）。
 - ユースケース `SearchSystems`（星系の検索）: 利用者が入れた文字で、地図の星系（J-space を含む）を名前で探し、*SystemMatch*（ID、名前、セキュリティ、*SecurityBand*）の並びを出す。利用者が星系を選ぶために使う。
   - 文字は前後の空白を除き、途中の続いた空白を1つの空白にして（星系の名前の空白は1つずつ）、大文字と小文字を区別せずに比べる。空の文字は `RangeError`。
   - 名前が文字で始まる星系を先に、名前の途中に文字を含む星系を後にする。それぞれの中は名前の順（大文字と小文字を区別しない順、同じなら書いたままの文字の順、それも同じなら ID の順。実行環境の言語の設定に左右されない文字コードの順）。
@@ -117,7 +120,7 @@
   - 期限を過ぎたセッションは使わない（利用者はログインし直す）。期限はログインから 30 日（`SESSION_LIFETIME_DAYS`）で、使っても延ばさない。ログアウトで消す。
   - リフレッシュトークンはサーバーの中だけに置き、web に渡さない。ログアウトでは、あれば CCP で取り消す。アクセストークンは持たず、ESI を呼ぶようになったら（ステップ 12 から）リフレッシュトークンで取る。
   - 保存はキーだけで引く（`SessionRepository` の get・put・delete）。期限を過ぎた記録は、保存の側が消してよい。
-- 値 *OwnerId*: 設定などの持ち主を示すキー。今はログインしたキャラクター（`character:<CharacterId>`）。将来、複数キャラクターをまとめるアカウントへ移っても、リポジトリの形を変えずに `account:<id>` へ広げられる。
+- 値 *OwnerId*（shared-kernel）: 設定や Ansiblex などの持ち主を示すキー。今はログインしたキャラクター（`character:<CharacterId>`）。将来、複数キャラクターをまとめるアカウントやグループへ移っても、リポジトリの形を変えずに広げられる。
 - **集約 Settings**: 持ち主（*OwnerId*）ごとの利用者の設定。インテルのチャンネル名の並び（`intelChannels`、既定は空）、見張りの範囲（`watchRange`、ルートから見張るジャンプ数、0〜10 の整数、既定 2）、表示の言語（`locale`、今は `"en"` だけ、既定 `"en"`）を持つ。時刻の表示は EVE Time（UTC）に固定し、タイムゾーンの設定は持たない。
   - 決まり: チャンネル名は前後の空白を除いて空でなく、制御文字を含まず、100 文字以内（`INTEL_CHANNEL_MAX_LENGTH`）、最大 50 件（`INTEL_CHANNELS_MAX`）。大文字と小文字を区別せずに重なるチャンネル名は誤り（黙って捨てない）。`watchRange` は 0〜10 の整数（`WATCH_RANGE_MIN`〜`WATCH_RANGE_MAX`）。`locale` は対応する言語（今は `"en"`）だけ。
   - まだ保存していない持ち主は既定の設定（空のチャンネル、範囲 2、言語 `"en"`）として読む。保存はキーだけで引く（`SettingsRepository` の get・put・delete、[ADR 0009](../adr/0009-key-based-storage.md)）。

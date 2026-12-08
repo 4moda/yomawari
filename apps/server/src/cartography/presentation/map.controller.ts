@@ -7,12 +7,17 @@ import {
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
+import type { CharacterId } from "../../shared-kernel/character-id.value";
 import { toSystemId } from "../../shared-kernel/system-id.value";
 import {
   GET_NEIGHBORHOOD_USECASE_TOKEN,
   type GetNeighborhoodUseCase,
   type Neighborhood,
 } from "../application/get-neighborhood.usecase";
+import {
+  JUMP_BRIDGES_USECASE_TOKEN,
+  type JumpBridgesUseCase,
+} from "../application/jump-bridges.usecase";
 
 const WHOLE_NUMBER = /^[0-9]+$/;
 
@@ -22,10 +27,15 @@ export class MapController {
   constructor(
     @inject(GET_NEIGHBORHOOD_USECASE_TOKEN)
     private readonly getNeighborhood: GetNeighborhoodUseCase,
+    @inject(JUMP_BRIDGES_USECASE_TOKEN)
+    private readonly jumpBridges?: Pick<JumpBridgesUseCase, "getConnectionsForCharacter">,
   ) {}
 
   /** Query: `system` (required), `jumps` (0 to NEIGHBORHOOD_MAX_JUMPS), `jumpBridges` (true/false). */
-  neighborhood(query: Readonly<Record<string, string>>): NeighborhoodResponse | ApiErrorResponse {
+  async neighborhood(
+    query: Readonly<Record<string, string>>,
+    characterId?: CharacterId,
+  ): Promise<NeighborhoodResponse | ApiErrorResponse> {
     const { system, jumps = String(NEIGHBORHOOD_DEFAULT_JUMPS), jumpBridges = "true" } = query;
     const systemNumber = system !== undefined && WHOLE_NUMBER.test(system) ? Number(system) : 0;
     if (!Number.isSafeInteger(systemNumber) || systemNumber <= 0) {
@@ -42,10 +52,17 @@ export class MapController {
       return apiError("badRequest", "jumpBridges must be true or false");
     }
 
+    const includeJumpBridges = jumpBridges === "true";
+    const userBridges =
+      includeJumpBridges && characterId !== undefined && this.jumpBridges !== undefined
+        ? await this.jumpBridges.getConnectionsForCharacter(characterId)
+        : undefined;
+
     const result = this.getNeighborhood.execute({
       systemId: toSystemId(systemNumber),
       jumps: jumpCount,
-      includeJumpBridges: jumpBridges === "true",
+      includeJumpBridges,
+      ...(userBridges !== undefined ? { jumpBridges: userBridges } : {}),
     });
     if (result.kind === "unknownSystem") {
       return apiError("notFound", `System ${String(result.systemId)} is not on the map`);

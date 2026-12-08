@@ -1,5 +1,5 @@
 import type { SystemId } from "../../shared-kernel/system-id.value";
-import type { Connection, ConnectionKind, Hop } from "./connection.value";
+import { SelfLoopError, type Connection, type ConnectionKind, type Hop } from "./connection.value";
 import { createSolarSystem, type SolarSystem } from "./solar-system.entity";
 
 export class UnknownSystemError extends Error {
@@ -94,6 +94,31 @@ export class JumpGraph {
   /** The systems one jump away, sorted by id. Throws UnknownSystemError for an unknown system. */
   neighbors(id: SystemId, options: NeighborOptions = {}): readonly SystemId[] {
     return [...new Set(this.connectionsOf(id, options).map((hop) => hop.to))];
+  }
+
+  /**
+   * Returns a graph with the same systems and stargates plus the given Ansiblex jump bridges,
+   * without mutating this graph. Reuses this graph when `connections` is empty.
+   */
+  withJumpBridges(connections: readonly Connection[]): JumpGraph {
+    if (connections.length === 0) return this;
+    const jumpBridges: Adjacency = new Map(
+      [...this.jumpBridges.entries()].map(([id, neighbors]) => [id, new Set(neighbors)]),
+    );
+    for (const { from, to, kind } of connections) {
+      if (kind !== "jumpBridge") {
+        throw new RangeError(`withJumpBridges accepts only jumpBridge connections, got ${kind}`);
+      }
+      if (from === to) {
+        throw new SelfLoopError(`A jumpBridge cannot connect system ${String(from)} to itself`);
+      }
+      for (const end of [from, to]) {
+        if (!this.byId.has(end)) throw new UnknownSystemError(end);
+      }
+      link(jumpBridges, from, to);
+      link(jumpBridges, to, from);
+    }
+    return new JumpGraph(this.byId, this.stargates, jumpBridges);
   }
 }
 

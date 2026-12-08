@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { toOwnerId } from "../../domain/owner-id.value";
+import { toOwnerId } from "../../../shared-kernel/owner-id.value";
 import { createSettings, type Settings, type SettingsInput } from "../../domain/settings.entity";
 import { SqliteSettingsRepository } from "./sqlite-settings.repository";
 

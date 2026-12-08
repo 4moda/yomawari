@@ -6,8 +6,12 @@ import {
   AUTH_ME_PATH,
 } from "@yomawari/shared/auth";
 import { HEALTH_PATH } from "@yomawari/shared/health";
+import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
+import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "./cartography/application/jump-bridge-set-repository.port";
+import { MemoryJumpBridgeSetRepository } from "./cartography/infrastructure/jump-bridge/memory-jump-bridge-set.repository";
+import { SqliteJumpBridgeSetRepository } from "./cartography/infrastructure/jump-bridge/sqlite-jump-bridge-set.repository";
 import { loadStarMap } from "./cartography/infrastructure/star-map.loader";
 import { createApp, createContainer, type AppAuth } from "./composition-root";
 import { registerMemoryStorage } from "./composition/memory.registry";
@@ -47,6 +51,17 @@ const starMap = loadStarMap({
     system(30000142, "Jita", 0.945913, 0),
     system(30000144, "Perimeter", 0.954729, 10),
     system(30000145, "Niyabainen", 0.947663, 20),
+    {
+      id: 31000005,
+      name: "Thera",
+      securityStatus: -1.0,
+      securityBand: "wormhole" as const,
+      regionId: 11000031,
+      constellationId: 21000324,
+      position: { x: 0, y: 0, z: 0 },
+      position2D: null,
+      universeMap: null,
+    },
   ],
   stargates: [
     { from: 30000142, to: 30000144 },
@@ -267,6 +282,134 @@ describe("createApp login", () => {
     expect(crossOrigin.status).toBe(403);
   });
 
+  it("serves jump bridges only to a logged-in session, validates input, and applies them to neighborhood", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const app = createApp(starMap, auth(true));
+
+    const anonymousGet = await app.request(JUMP_BRIDGES_PATH);
+    expect(anonymousGet.status).toBe(401);
+    expect(anonymousGet.headers.get("cache-control")).toBe("no-store");
+
+    const anonymousPut = await app.request(JUMP_BRIDGES_PATH, {
+      method: "PUT",
+      headers: { Origin: WEB, "Content-Type": "application/json" },
+      body: JSON.stringify({ bridges: [] }),
+    });
+    expect(anonymousPut.status).toBe(401);
+
+    const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
+      headers: { Cookie: "yomawari_login=st.ver" },
+    });
+    const secret = cookies(callback)["yomawari_session"] ?? "";
+    const sessionHeader = { Cookie: `yomawari_session=${secret}` };
+    const putHeaders = { ...sessionHeader, Origin: WEB, "Content-Type": "application/json" };
+
+    const initial = await app.request(JUMP_BRIDGES_PATH, { headers: sessionHeader });
+    expect(initial.status).toBe(200);
+    expect(initial.headers.get("cache-control")).toBe("no-store");
+    expect(await initial.json()).toEqual({ bridges: [] });
+
+    // Save Ansiblex Jita <-> Niyabainen (given reversed to test normalization).
+    const saved = await app.request(JUMP_BRIDGES_PATH, {
+      method: "PUT",
+      headers: putHeaders,
+      body: JSON.stringify({ bridges: [{ from: 30000145, to: 30000142 }] }),
+    });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({
+      bridges: [
+        {
+          from: { id: 30000142, name: "Jita", securityStatus: 0.945913, securityBand: "high" },
+          to: {
+            id: 30000145,
+            name: "Niyabainen",
+            securityStatus: 0.947663,
+            securityBand: "high",
+          },
+        },
+      ],
+    });
+
+    const reloaded = await app.request(JUMP_BRIDGES_PATH, { headers: sessionHeader });
+    expect(reloaded.status).toBe(200);
+    expect(await reloaded.json()).toEqual({
+      bridges: [
+        {
+          from: { id: 30000142, name: "Jita", securityStatus: 0.945913, securityBand: "high" },
+          to: {
+            id: 30000145,
+            name: "Niyabainen",
+            securityStatus: 0.947663,
+            securityBand: "high",
+          },
+        },
+      ],
+    });
+
+    // Neighborhood reflects the user's Ansiblex when authenticated with jumpBridges=true (default).
+    const authedMap = await app.request(`${NEIGHBORHOOD_PATH}?system=30000142&jumps=1`, {
+      headers: sessionHeader,
+    });
+    expect(authedMap.status).toBe(200);
+    expect(authedMap.headers.get("cache-control")).toBe("no-store");
+    const authedBody = (await authedMap.json()) as {
+      systems: { id: number }[];
+      connections: { from: number; to: number; kind: string }[];
+    };
+    expect(authedBody.systems.map((s) => s.id)).toEqual([30000142, 30000144, 30000145]);
+    expect(authedBody.connections).toEqual([
+      { from: 30000142, to: 30000144, kind: "stargate" },
+      { from: 30000142, to: 30000145, kind: "jumpBridge" },
+      { from: 30000144, to: 30000145, kind: "stargate" },
+    ]);
+
+    // jumpBridges=false and unauthenticated requests do not include the user's Ansiblex.
+    const disabledMap = await app.request(
+      `${NEIGHBORHOOD_PATH}?system=30000142&jumps=1&jumpBridges=false`,
+      { headers: sessionHeader },
+    );
+    expect(
+      ((await disabledMap.json()) as { systems: { id: number }[] }).systems.map((s) => s.id),
+    ).toEqual([30000142, 30000144]);
+    const anonMap = await app.request(`${NEIGHBORHOOD_PATH}?system=30000142&jumps=1`);
+    expect(
+      ((await anonMap.json()) as { systems: { id: number }[] }).systems.map((s) => s.id),
+    ).toEqual([30000142, 30000144]);
+
+    // Invalid payloads return 400 badRequest (self-loop, duplicate, wormhole, unknown).
+    for (const invalid of [
+      { bridges: [{ from: 30000142, to: 30000142 }] },
+      {
+        bridges: [
+          { from: 30000142, to: 30000145 },
+          { from: 30000145, to: 30000142 },
+        ],
+      },
+      { bridges: [{ from: 30000142, to: 31000005 }] },
+      { bridges: [{ from: 30000142, to: 30009999 }] },
+    ]) {
+      const bad = await app.request(JUMP_BRIDGES_PATH, {
+        method: "PUT",
+        headers: putHeaders,
+        body: JSON.stringify(invalid),
+      });
+      expect(bad.status).toBe(400);
+      expect(await bad.json()).toMatchObject({ error: { code: "badRequest" } });
+    }
+
+    // Cross-origin PUT is refused with 403.
+    const crossOrigin = await app.request(JUMP_BRIDGES_PATH, {
+      method: "PUT",
+      headers: {
+        ...sessionHeader,
+        Origin: "http://evil.test",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ bridges: [] }),
+    });
+    expect(crossOrigin.status).toBe(403);
+  });
+
   it("answers 503 for the login without SSO settings, and me says login is unavailable", async () => {
     const app = createApp(starMap, auth(false));
 
@@ -297,6 +440,9 @@ describe("DI storage swapping", () => {
       const container = createContainer(starMap, sqliteAuth);
       expect(container.resolve(SESSION_REPOSITORY_TOKEN)).toBeInstanceOf(SqliteSessionRepository);
       expect(container.resolve(SETTINGS_REPOSITORY_TOKEN)).toBeInstanceOf(SqliteSettingsRepository);
+      expect(container.resolve(JUMP_BRIDGE_SET_REPOSITORY_TOKEN)).toBeInstanceOf(
+        SqliteJumpBridgeSetRepository,
+      );
 
       const app = createApp(starMap, sqliteAuth);
       const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
@@ -322,6 +468,27 @@ describe("DI storage swapping", () => {
         watchRange: 4,
         locale: "en",
       });
+
+      const savedBridges = await app.request(JUMP_BRIDGES_PATH, {
+        method: "PUT",
+        headers: { ...headers, Origin: WEB, "Content-Type": "application/json" },
+        body: JSON.stringify({ bridges: [{ from: 30000142, to: 30000145 }] }),
+      });
+      expect(savedBridges.status).toBe(200);
+      const reloadedBridges = await app.request(JUMP_BRIDGES_PATH, { headers });
+      expect(await reloadedBridges.json()).toEqual({
+        bridges: [
+          {
+            from: { id: 30000142, name: "Jita", securityStatus: 0.945913, securityBand: "high" },
+            to: {
+              id: 30000145,
+              name: "Niyabainen",
+              securityStatus: 0.947663,
+              securityBand: "high",
+            },
+          },
+        ],
+      });
     } finally {
       db.close();
     }
@@ -334,6 +501,9 @@ describe("DI storage swapping", () => {
     );
     expect(memoryContainer.resolve(SETTINGS_REPOSITORY_TOKEN)).toBeInstanceOf(
       MemorySettingsRepository,
+    );
+    expect(memoryContainer.resolve(JUMP_BRIDGE_SET_REPOSITORY_TOKEN)).toBeInstanceOf(
+      MemoryJumpBridgeSetRepository,
     );
 
     const db = openSqliteDatabase(":memory:");
@@ -351,6 +521,9 @@ describe("DI storage swapping", () => {
       container.register(SESSION_REPOSITORY_TOKEN, { useClass: MemorySessionRepository });
       expect(container.resolve(SESSION_REPOSITORY_TOKEN)).toBeInstanceOf(MemorySessionRepository);
       expect(container.resolve(SETTINGS_REPOSITORY_TOKEN)).toBeInstanceOf(SqliteSettingsRepository);
+      expect(container.resolve(JUMP_BRIDGE_SET_REPOSITORY_TOKEN)).toBeInstanceOf(
+        SqliteJumpBridgeSetRepository,
+      );
     } finally {
       db.close();
     }

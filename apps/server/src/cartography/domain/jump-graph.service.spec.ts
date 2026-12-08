@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toSystemId, type SystemId } from "../../shared-kernel/system-id.value";
-import { createConnection } from "./connection.value";
+import { createConnection, SelfLoopError } from "./connection.value";
 import { DuplicateSystemError, JumpGraph, UnknownSystemError } from "./jump-graph.service";
 import { createSolarSystem, type SolarSystem } from "./solar-system.entity";
 
@@ -112,5 +112,40 @@ describe("JumpGraph", () => {
     expect(Object.isFrozen(built.system(jita).position2D)).toBe(true);
     expect(built.has(perimeter)).toBe(true);
     expect(built.neighbors(jita)).toEqual([perimeter]);
+  });
+
+  it("overlays jump bridges immutably via withJumpBridges and reuses itself when empty", () => {
+    const base = JumpGraph.build(systems, [createConnection(jita, perimeter, "stargate")]);
+
+    expect(base.withJumpBridges([])).toBe(base);
+
+    const overlaid = base.withJumpBridges([createConnection(jita, isolated, "jumpBridge")]);
+
+    expect(overlaid).not.toBe(base);
+    expect(base.neighbors(jita)).toEqual([perimeter]);
+    expect(overlaid.neighbors(jita)).toEqual([isolated, perimeter]);
+    expect(overlaid.neighbors(isolated)).toEqual([jita]);
+    expect(overlaid.connectionsOf(jita, { includeJumpBridges: false })).toEqual([
+      { to: perimeter, kind: "stargate" },
+    ]);
+  });
+
+  it("preserves existing jump bridges when adding more via withJumpBridges", () => {
+    const overlaid = graph.withJumpBridges([createConnection(jita, isolated, "jumpBridge")]);
+
+    expect(graph.neighbors(jita)).toEqual([urlen, perimeter]);
+    expect(overlaid.neighbors(jita)).toEqual([isolated, urlen, perimeter]);
+  });
+
+  it("rejects non-jumpBridge, self-loop, and unknown-system connections in withJumpBridges", () => {
+    expect(() => graph.withJumpBridges([createConnection(jita, isolated, "stargate")])).toThrow(
+      RangeError,
+    );
+    expect(() => graph.withJumpBridges([{ from: jita, to: jita, kind: "jumpBridge" }])).toThrow(
+      SelfLoopError,
+    );
+    expect(() =>
+      graph.withJumpBridges([createConnection(jita, toSystemId(31000005), "jumpBridge")]),
+    ).toThrow(UnknownSystemError);
   });
 });

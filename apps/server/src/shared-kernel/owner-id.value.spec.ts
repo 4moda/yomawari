@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
+import { toCharacterId } from "./character-id.value";
 import { ownerIdForCharacter, toOwnerId } from "./owner-id.value";
 
 describe("ownerIdForCharacter", () => {

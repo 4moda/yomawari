@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "../cartography/application/jump-bridge-set-repository.port";
+import { restoreJumpBridgeSet } from "../cartography/domain/jump-bridge-set.entity";
+import {
+  CARTOGRAPHY_SQLITE_DB_TOKEN,
+  SqliteJumpBridgeSetRepository,
+} from "../cartography/infrastructure/jump-bridge/sqlite-jump-bridge-set.repository";
 import { Container } from "../di/container";
 import { SESSION_REPOSITORY_TOKEN } from "../identity/application/session-repository.port";
 import { SETTINGS_REPOSITORY_TOKEN } from "../identity/application/settings-repository.port";
-import { ownerIdForCharacter } from "../identity/domain/owner-id.value";
+import { ownerIdForCharacter } from "../shared-kernel/owner-id.value";
 import { startSession, toSessionId } from "../identity/domain/session.entity";
 import { createSettings } from "../identity/domain/settings.entity";
 import { SqliteSessionRepository } from "../identity/infrastructure/session/sqlite-session.repository";
@@ -22,10 +28,13 @@ describe("registerSqliteStorage", () => {
       registerSqliteStorage(container, db);
 
       expect(container.resolve(SQLITE_DATABASE_TOKEN)).toBe(db);
+      expect(container.resolve(CARTOGRAPHY_SQLITE_DB_TOKEN)).toBe(db);
       const sessions = container.resolve(SESSION_REPOSITORY_TOKEN);
       const settings = container.resolve(SETTINGS_REPOSITORY_TOKEN);
+      const jumpBridges = container.resolve(JUMP_BRIDGE_SET_REPOSITORY_TOKEN);
       expect(sessions).toBeInstanceOf(SqliteSessionRepository);
       expect(settings).toBeInstanceOf(SqliteSettingsRepository);
+      expect(jumpBridges).toBeInstanceOf(SqliteJumpBridgeSetRepository);
 
       const session = startSession({
         id: toSessionId("0".repeat(64)),
@@ -47,6 +56,10 @@ describe("registerSqliteStorage", () => {
       });
       await settings.put(saved);
       expect(await settings.get(ownerId)).toEqual(saved);
+
+      const bridgeSet = restoreJumpBridgeSet(ownerId, [{ from: 30000142, to: 30004759 }]);
+      await jumpBridges.put(bridgeSet);
+      expect(await jumpBridges.get(ownerId)).toEqual(bridgeSet);
     } finally {
       db.close();
     }

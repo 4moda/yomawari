@@ -1,4 +1,4 @@
-import { isApiErrorResponse, type ApiErrorCode } from "@yomawari/shared/api-error";
+import { apiError, isApiErrorResponse, type ApiErrorCode } from "@yomawari/shared/api-error";
 import {
   AUTH_CALLBACK_PATH,
   AUTH_LOGIN_PATH,
@@ -6,8 +6,10 @@ import {
   AUTH_ME_PATH,
 } from "@yomawari/shared/auth";
 import { HEALTH_PATH } from "@yomawari/shared/health";
+import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
+import type { JumpBridgeController } from "../cartography/presentation/jump-bridge.controller";
 import type { MapController } from "../cartography/presentation/map.controller";
 import type { SystemController } from "../cartography/presentation/system.controller";
 import type { HealthController } from "../health/presentation/health.controller";
@@ -56,7 +58,8 @@ export interface ApiControllers {
   readonly health: HealthController;
   readonly map: Pick<MapController, "neighborhood">;
   readonly system: Pick<SystemController, "search">;
-  readonly auth: Pick<AuthController, "startLogin" | "callback" | "me" | "logout">;
+  readonly jumpBridges: Pick<JumpBridgeController, "get" | "update">;
+  readonly auth: Pick<AuthController, "startLogin" | "callback" | "me" | "logout" | "authenticate">;
   readonly settings: Pick<SettingsController, "get" | "update">;
 }
 
@@ -95,7 +98,7 @@ export function createApiRoutes(
   controllers: ApiControllers,
   { secureCookies }: ApiRouteOptions,
 ): readonly ApiRoute[] {
-  const { auth, settings } = controllers;
+  const { auth, settings, jumpBridges } = controllers;
   // ADR 0010: with Secure, the names get the __Host- prefix, which requires Path=/.
   const prefix = secureCookies ? "__Host-" : "";
   const loginName = `${prefix}yomawari_login`;
@@ -117,7 +120,19 @@ export function createApiRoutes(
     {
       method: "GET",
       path: NEIGHBORHOOD_PATH,
-      handle: ({ query }) => reply(controllers.map.neighborhood(query)),
+      handle: async ({ query, cookies }) => {
+        if (cookies[sessionName] === undefined || query["jumpBridges"] === "false") {
+          return reply(controllers.map.neighborhood(query));
+        }
+        const authResult = await auth.authenticate(cookieValues(cookies));
+        const body = await controllers.map.neighborhood(query, authResult.characterId ?? undefined);
+        return {
+          status: statusOf(body),
+          body,
+          ...(authResult.clearSession ? { cookies: [cookie(sessionName, "", 0)] } : {}),
+          noStore: true,
+        };
+      },
     },
     {
       method: "GET",
@@ -196,6 +211,41 @@ export function createApiRoutes(
           cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
           noStore: true,
         };
+      },
+    },
+    {
+      method: "GET",
+      path: JUMP_BRIDGES_PATH,
+      handle: async ({ cookies }) => {
+        const authResult = await auth.authenticate(cookieValues(cookies));
+        if (authResult.characterId === null) {
+          return {
+            status: 401,
+            body: apiError("unauthorized", "Login required"),
+            cookies: authResult.clearSession ? [cookie(sessionName, "", 0)] : [],
+            noStore: true,
+          };
+        }
+        const body = await jumpBridges.get(authResult.characterId);
+        return { status: statusOf(body), body, cookies: [], noStore: true };
+      },
+    },
+    {
+      // The handler refuses it from other origins (ADR 0010).
+      method: "PUT",
+      path: JUMP_BRIDGES_PATH,
+      handle: async ({ cookies, body: requestBody }) => {
+        const authResult = await auth.authenticate(cookieValues(cookies));
+        if (authResult.characterId === null) {
+          return {
+            status: 401,
+            body: apiError("unauthorized", "Login required"),
+            cookies: authResult.clearSession ? [cookie(sessionName, "", 0)] : [],
+            noStore: true,
+          };
+        }
+        const body = await jumpBridges.update(authResult.characterId, requestBody);
+        return { status: statusOf(body), body, cookies: [], noStore: true };
       },
     },
   ];
