@@ -4,11 +4,13 @@ import { apiError } from "@yomawari/shared/api-error";
 import type { ApiRoute } from "./api.routes";
 
 export interface HttpHandlerOptions {
-  /** The web's origin: the only one a POST may come from (ADR 0010). */
+  /** The web's origin: the only one an unsafe method (POST, PUT, …) may come from (ADR 0010). */
   readonly webOrigin: string;
 }
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+/** Maximum JSON request body accepted by the HTTP handler (64 KiB). */
+const MAX_BODY_BYTES = 64 * 1024;
 
 /**
  * The HTTP entry: one Hono route per table entry, each answering with its status and JSON, or a
@@ -34,7 +36,13 @@ export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHand
   });
   for (const route of routes) {
     app.on(route.method, route.path, async (c) => {
-      const reply = await route.handle({ query: c.req.query(), cookies: getCookie(c) });
+      let body: unknown;
+      if (!SAFE_METHODS.has(route.method)) {
+        const parsed = await readJsonBody(c.req.raw);
+        if (!parsed.ok) return c.json(apiError("badRequest", parsed.message), 400);
+        body = parsed.value;
+      }
+      const reply = await route.handle({ query: c.req.query(), cookies: getCookie(c), body });
       for (const cookie of reply.cookies ?? []) {
         setCookie(c, cookie.name, cookie.value, {
           httpOnly: true,
@@ -58,4 +66,52 @@ export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHand
     return c.json(apiError("internal", "Internal server error"), 500);
   });
   return app;
+}
+
+type ParsedBody =
+  { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly message: string };
+
+/** Reads and parses a JSON body up to MAX_BODY_BYTES; an empty body becomes undefined. */
+async function readJsonBody(request: Request): Promise<ParsedBody> {
+  const contentLength = request.headers.get("content-length");
+  if (contentLength !== null && Number(contentLength) > MAX_BODY_BYTES) {
+    return { ok: false, message: "Request body is too large" };
+  }
+  if (request.body === null) return { ok: true, value: undefined };
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const result = await reader.read();
+      if (result.done) break;
+      const chunk: unknown = result.value;
+      if (!(chunk instanceof Uint8Array)) {
+        await reader.cancel();
+        return { ok: false, message: "Request body must be valid JSON" };
+      }
+      total += chunk.byteLength;
+      if (total > MAX_BODY_BYTES) {
+        await reader.cancel();
+        return { ok: false, message: "Request body is too large" };
+      }
+      chunks.push(chunk);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (total === 0) return { ok: true, value: undefined };
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    if (text.trim() === "") return { ok: true, value: undefined };
+    return { ok: true, value: JSON.parse(text) as unknown };
+  } catch {
+    return { ok: false, message: "Request body must be valid JSON" };
+  }
 }

@@ -7,19 +7,23 @@ import {
 } from "@yomawari/shared/auth";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
+import { SETTINGS_PATH } from "@yomawari/shared/settings";
 import type { MapController } from "../cartography/presentation/map.controller";
 import type { SystemController } from "../cartography/presentation/system.controller";
 import type { HealthController } from "../health/presentation/health.controller";
 import type { AuthController, AuthCookieValues } from "../identity/presentation/auth.controller";
+import type { SettingsController } from "../identity/presentation/settings.controller";
 
-/** What a route reads from a request. A body comes with the first POST that needs one. */
+/** What a route reads from a request. */
 export interface ApiRequest {
   /** One value per name; a repeated name keeps its first value. */
   readonly query: Readonly<Record<string, string>>;
   readonly cookies: Readonly<Record<string, string>>;
+  /** Parsed JSON body for methods that carry one (undefined when absent or empty). */
+  readonly body?: unknown;
 }
 
-export type ApiStatus = 200 | 302 | 400 | 403 | 404 | 500 | 503;
+export type ApiStatus = 200 | 302 | 400 | 401 | 403 | 404 | 500 | 503;
 
 /** A cookie to set: always HttpOnly and SameSite=Lax (ADR 0010). Max-Age 0 removes it. */
 export interface ApiCookie {
@@ -42,7 +46,7 @@ export type ApiReply = (
 
 /** One API endpoint: which request it answers and which controller call answers it. */
 export interface ApiRoute {
-  readonly method: "GET" | "POST";
+  readonly method: "GET" | "POST" | "PUT";
   readonly path: string;
   readonly handle: (request: ApiRequest) => Promise<ApiReply>;
 }
@@ -53,6 +57,7 @@ export interface ApiControllers {
   readonly map: Pick<MapController, "neighborhood">;
   readonly system: Pick<SystemController, "search">;
   readonly auth: Pick<AuthController, "startLogin" | "callback" | "me" | "logout">;
+  readonly settings: Pick<SettingsController, "get" | "update">;
 }
 
 export interface ApiRouteOptions {
@@ -62,6 +67,7 @@ export interface ApiRouteOptions {
 
 const STATUS_OF_ERROR: Readonly<Record<ApiErrorCode, Exclude<ApiStatus, 302>>> = {
   badRequest: 400,
+  unauthorized: 401,
   forbidden: 403,
   notFound: 404,
   internal: 500,
@@ -71,13 +77,17 @@ const STATUS_OF_ERROR: Readonly<Record<ApiErrorCode, Exclude<ApiStatus, 302>>> =
 /** How long the login cookie lives: the user has this long at CCP. */
 const LOGIN_COOKIE_SECONDS = 10 * 60;
 
+function statusOf(body: unknown): Exclude<ApiStatus, 302> {
+  return isApiErrorResponse(body) ? STATUS_OF_ERROR[body.error.code] : 200;
+}
+
 /**
  * 200 for a result; the error's status for an ApiErrorResponse. Takes a controller's result or
  * its promise. A success body must never have a top-level `error` key.
  */
 async function reply(result: unknown): Promise<ApiReply> {
   const body: unknown = await result;
-  return { status: isApiErrorResponse(body) ? STATUS_OF_ERROR[body.error.code] : 200, body };
+  return { status: statusOf(body), body };
 }
 
 /** The routing table. No Hono here, so any handler (HTTP, serverless) can reuse it. */
@@ -85,7 +95,7 @@ export function createApiRoutes(
   controllers: ApiControllers,
   { secureCookies }: ApiRouteOptions,
 ): readonly ApiRoute[] {
-  const { auth } = controllers;
+  const { auth, settings } = controllers;
   // ADR 0010: with Secure, the names get the __Host- prefix, which requires Path=/.
   const prefix = secureCookies ? "__Host-" : "";
   const loginName = `${prefix}yomawari_login`;
@@ -160,6 +170,33 @@ export function createApiRoutes(
         cookies: [cookie(sessionName, "", 0)],
         noStore: true,
       }),
+    },
+    {
+      method: "GET",
+      path: SETTINGS_PATH,
+      handle: async ({ cookies }) => {
+        const { body, clearSession } = await settings.get(cookieValues(cookies));
+        return {
+          status: statusOf(body),
+          body,
+          cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
+          noStore: true,
+        };
+      },
+    },
+    {
+      // The handler refuses it from other origins (ADR 0010).
+      method: "PUT",
+      path: SETTINGS_PATH,
+      handle: async ({ cookies, body: requestBody }) => {
+        const { body, clearSession } = await settings.update(cookieValues(cookies), requestBody);
+        return {
+          status: statusOf(body),
+          body,
+          cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
+          noStore: true,
+        };
+      },
     },
   ];
 }

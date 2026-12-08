@@ -8,6 +8,7 @@
     "./auth": "./src/auth.ts",
     "./health": "./src/health.ts",
     "./map": "./src/map.ts",
+    "./settings": "./src/settings.ts",
     "./universe": "./src/universe.ts"
   },
   "scripts": {

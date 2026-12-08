@@ -1,9 +1,16 @@
-const API_ERROR_CODES = ["badRequest", "forbidden", "notFound", "internal", "unavailable"] as const;
+const API_ERROR_CODES = [
+  "badRequest",
+  "unauthorized",
+  "forbidden",
+  "notFound",
+  "internal",
+  "unavailable",
+] as const;
 
 /**
- * `badRequest` is answered with HTTP 400, `forbidden` (a request from another origin) with 403,
- * `notFound` with 404, `internal` with 500, and
- * `unavailable` (a feature the server is not configured for, such as EVE SSO) with 503.
+ * `badRequest` is answered with HTTP 400, `unauthorized` (login required) with 401,
+ * `forbidden` (a request from another origin) with 403, `notFound` with 404, `internal` with 500,
+ * and `unavailable` (a feature the server is not configured for, such as EVE SSO) with 503.
  */
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
 

@@ -12,6 +12,11 @@ const routes: readonly ApiRoute[] = [
   { method: "GET", path: "/api/thing", handle: answer({ status: 200, body: { name: "thing" } }) },
   { method: "POST", path: "/api/thing", handle: answer({ status: 200, body: { saved: true } }) },
   {
+    method: "PUT",
+    path: "/api/echo-body",
+    handle: ({ body }) => Promise.resolve({ status: 200, body: { received: body ?? null } }),
+  },
+  {
     method: "GET",
     path: "/api/echo",
     handle: ({ query, cookies }) => Promise.resolve({ status: 200, body: { query, cookies } }),
@@ -79,9 +84,11 @@ describe("createHttpHandler", () => {
     ]);
   });
 
-  it("refuses a POST from another origin, whatever its content type, with 403", async () => {
+  it("refuses a POST or PUT from another origin, whatever its content type, with 403", async () => {
     const post = (headers: Record<string, string>) =>
       app.request("/api/thing", { method: "POST", headers });
+    const put = (headers: Record<string, string>) =>
+      app.request("/api/echo-body", { method: "PUT", headers, body: JSON.stringify({ ok: true }) });
 
     const json = await post({ Origin: "http://evil.test", "Content-Type": "application/json" });
     const otherPort = await post({
@@ -89,10 +96,64 @@ describe("createHttpHandler", () => {
       "Sec-Fetch-Site": "same-site",
     });
     const crossSite = await post({ "Sec-Fetch-Site": "cross-site" });
+    const putOtherOrigin = await put({
+      Origin: "http://evil.test",
+      "Content-Type": "application/json",
+    });
+    const putCrossSite = await put({ "Sec-Fetch-Site": "cross-site" });
 
-    for (const refused of [json, otherPort, crossSite]) expect(refused.status).toBe(403);
+    for (const refused of [json, otherPort, crossSite, putOtherOrigin, putCrossSite]) {
+      expect(refused.status).toBe(403);
+    }
     expect(await json.json()).toEqual({
       error: { code: "forbidden", message: "Requests from other origins are refused" },
+    });
+  });
+
+  it("parses JSON bodies for PUT, treats an empty body as undefined, and rejects malformed or oversized bodies", async () => {
+    const ok = await app.request("/api/echo-body", {
+      method: "PUT",
+      headers: { Origin: WEB, "Content-Type": "application/json" },
+      body: JSON.stringify({ watchRange: 4 }),
+    });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ received: { watchRange: 4 } });
+
+    const empty = await app.request("/api/echo-body", {
+      method: "PUT",
+      headers: { Origin: WEB },
+    });
+    expect(empty.status).toBe(200);
+    expect(await empty.json()).toEqual({ received: null });
+
+    const malformed = await app.request("/api/echo-body", {
+      method: "PUT",
+      headers: { Origin: WEB, "Content-Type": "application/json" },
+      body: "{not json",
+    });
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toEqual({
+      error: { code: "badRequest", message: "Request body must be valid JSON" },
+    });
+
+    const oversized = await app.request("/api/echo-body", {
+      method: "PUT",
+      headers: { Origin: WEB, "Content-Type": "application/json" },
+      body: JSON.stringify({ pad: "x".repeat(65 * 1024) }),
+    });
+    expect(oversized.status).toBe(400);
+    expect(await oversized.json()).toEqual({
+      error: { code: "badRequest", message: "Request body is too large" },
+    });
+
+    const oversizedHeader = await app.request("/api/echo-body", {
+      method: "PUT",
+      headers: { Origin: WEB, "Content-Length": String(70 * 1024) },
+      body: "{}",
+    });
+    expect(oversizedHeader.status).toBe(400);
+    expect(await oversizedHeader.json()).toEqual({
+      error: { code: "badRequest", message: "Request body is too large" },
     });
   });
 

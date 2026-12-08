@@ -12,6 +12,7 @@ import {
   SYSTEM_SEARCH_PATH,
   type NeighborhoodResponse,
 } from "@yomawari/shared/map";
+import { SETTINGS_PATH } from "@yomawari/shared/settings";
 import type { MapController } from "../cartography/presentation/map.controller";
 import type { SystemController } from "../cartography/presentation/system.controller";
 import { HealthController } from "../health/presentation/health.controller";
@@ -64,11 +65,37 @@ const unconfigured: Pick<AuthController, "startLogin" | "callback"> = {
   startLogin: () => apiError("unavailable", "SSO not configured"),
   callback: () => Promise.resolve(apiError("unavailable", "SSO not configured")),
 };
+/** Knows session "s1"; echoes valid update body, rejects "bad" with badRequest. */
+const settings: ApiControllers["settings"] = {
+  get: (cookies) =>
+    Promise.resolve(
+      cookies.session === "s1"
+        ? { body: { intelChannels: [], watchRange: 2, locale: "en" }, clearSession: false }
+        : {
+            body: apiError("unauthorized", "Login required"),
+            clearSession: cookies.session !== undefined,
+          },
+    ),
+  update: (cookies, body) =>
+    Promise.resolve(
+      cookies.session !== "s1"
+        ? {
+            body: apiError("unauthorized", "Login required"),
+            clearSession: cookies.session !== undefined,
+          }
+        : body === "bad"
+          ? { body: apiError("badRequest", "invalid"), clearSession: false }
+          : {
+              body: { intelChannels: ["Delve Intel"], watchRange: 4, locale: "en" },
+              clearSession: false,
+            },
+    ),
+};
 
-const controllers = { health: new HealthController(), map, system, auth };
+const controllers = { health: new HealthController(), map, system, auth, settings };
 const routes = createApiRoutes(controllers, { secureCookies: false });
 
-function find(method: "GET" | "POST", path: string, table = routes): ApiRoute {
+function find(method: "GET" | "POST" | "PUT", path: string, table = routes): ApiRoute {
   const found = table.find((r) => r.method === method && r.path === path);
   if (found === undefined) throw new Error(`No ${method} ${path}`);
   return found;
@@ -213,6 +240,57 @@ describe("createApiRoutes", () => {
       body: { error: { code: "unavailable", message: "SSO not configured" } },
     });
     expect((await find("GET", AUTH_CALLBACK_PATH, table).handle(noCookies)).status).toBe(503);
+  });
+
+  it("routes GET and PUT /api/settings with noStore, 401 unauthorized, and stale cookie cleanup", async () => {
+    const getSettings = find("GET", SETTINGS_PATH);
+    const putSettings = find("PUT", SETTINGS_PATH);
+
+    expect(await getSettings.handle({ query: {}, cookies: { yomawari_session: "s1" } })).toEqual({
+      status: 200,
+      body: { intelChannels: [], watchRange: 2, locale: "en" },
+      cookies: [],
+      noStore: true,
+    });
+    expect(await getSettings.handle(noCookies)).toEqual({
+      status: 401,
+      body: { error: { code: "unauthorized", message: "Login required" } },
+      cookies: [],
+      noStore: true,
+    });
+    expect(await getSettings.handle({ query: {}, cookies: { yomawari_session: "old" } })).toEqual({
+      status: 401,
+      body: { error: { code: "unauthorized", message: "Login required" } },
+      cookies: [
+        { name: "yomawari_session", value: "", path: "/", secure: false, maxAgeSeconds: 0 },
+      ],
+      noStore: true,
+    });
+
+    expect(
+      await putSettings.handle({
+        query: {},
+        cookies: { yomawari_session: "s1" },
+        body: { intelChannels: ["Delve Intel"], watchRange: 4, locale: "en" },
+      }),
+    ).toEqual({
+      status: 200,
+      body: { intelChannels: ["Delve Intel"], watchRange: 4, locale: "en" },
+      cookies: [],
+      noStore: true,
+    });
+    expect(
+      await putSettings.handle({
+        query: {},
+        cookies: { yomawari_session: "s1" },
+        body: "bad",
+      }),
+    ).toEqual({
+      status: 400,
+      body: { error: { code: "badRequest", message: "invalid" } },
+      cookies: [],
+      noStore: true,
+    });
   });
 
   it("has no duplicate method and path pairs", () => {

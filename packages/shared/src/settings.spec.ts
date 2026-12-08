@@ -1,0 +1,33 @@
+import { describe, expect, expectTypeOf, it } from "vitest";
+import {
+  DEFAULT_LOCALE,
+  INTEL_CHANNEL_MAX_LENGTH,
+  INTEL_CHANNELS_MAX,
+  SETTINGS_PATH,
+  SUPPORTED_LOCALES,
+  WATCH_RANGE_DEFAULT,
+  WATCH_RANGE_MAX,
+  WATCH_RANGE_MIN,
+  type SettingsDto,
+  type SettingsLocale,
+} from "./settings";
+
+describe("settings shared constants", () => {
+  it("exports the API path and limits", () => {
+    expect(SETTINGS_PATH).toBe("/api/settings");
+    expect([WATCH_RANGE_MIN, WATCH_RANGE_DEFAULT, WATCH_RANGE_MAX]).toEqual([0, 2, 10]);
+    expect([INTEL_CHANNELS_MAX, INTEL_CHANNEL_MAX_LENGTH]).toEqual([50, 100]);
+    expect(SUPPORTED_LOCALES).toEqual(["en"]);
+    expect(DEFAULT_LOCALE).toBe("en");
+  });
+});
+
+describe("SettingsDto", () => {
+  it("holds intelChannels, watchRange and locale", () => {
+    expectTypeOf<SettingsDto>().toEqualTypeOf<{
+      readonly intelChannels: readonly string[];
+      readonly watchRange: number;
+      readonly locale: SettingsLocale;
+    }>();
+  });
+});
