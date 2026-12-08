@@ -104,6 +104,16 @@ describe("SettingsPage", () => {
 
     expect(await screen.findByText("Existing Intel")).toBeTruthy();
 
+    // Help texts are linked to the selects via aria-describedby.
+    const watchRange = screen.getByLabelText<HTMLSelectElement>("Watch range");
+    const watchRangeHelp = screen.getByText("Jumps from a route to watch for threats.");
+    expect(watchRange.getAttribute("aria-describedby")).toBe(watchRangeHelp.id);
+    const locale = screen.getByLabelText<HTMLSelectElement>("Language");
+    const localeHelp = screen.getByText(
+      "Display language. Times are always shown in EVE Time (UTC).",
+    );
+    expect(locale.getAttribute("aria-describedby")).toBe(localeHelp.id);
+
     // Add a new channel and remove the existing one.
     const input = screen.getByLabelText("Add an intel channel");
     fireEvent.change(input, { target: { value: "Delve Intel" } });
@@ -111,9 +121,7 @@ describe("SettingsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove Existing Intel" }));
 
     // Change watch range and check language options.
-    const watchRange = screen.getByLabelText<HTMLSelectElement>("Watch range");
     fireEvent.change(watchRange, { target: { value: "6" } });
-    const locale = screen.getByLabelText<HTMLSelectElement>("Language");
     expect(locale.value).toBe("en");
 
     // Submit the form.
@@ -136,9 +144,46 @@ describe("SettingsPage", () => {
     });
 
     expect(screen.getByRole("status").textContent).toBe("Settings saved.");
-    // Editing again clears the saved confirmation.
-    fireEvent.change(watchRange, { target: { value: "3" } });
+    // Typing into the channel draft clears the saved confirmation too.
+    fireEvent.change(input, { target: { value: "Querious" } });
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("includes a valid pending channel draft when saving without clicking Add first", async () => {
+    const settings = fakeSettings({
+      kind: "ok",
+      value: { intelChannels: ["Existing Intel"], watchRange: 2, locale: "en" },
+    });
+    show(settings);
+
+    const input = await screen.findByLabelText<HTMLInputElement>("Add an intel channel");
+    fireEvent.change(input, { target: { value: "  Delve Intel  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+
+    expect(settings.update).toHaveBeenCalledWith({
+      intelChannels: ["Existing Intel", "Delve Intel"],
+      watchRange: 2,
+      locale: "en",
+    });
+    expect(await screen.findByRole("status")).toBeTruthy();
+    expect(input.value).toBe("");
+    expect(screen.getByText("Delve Intel")).toBeTruthy();
+  });
+
+  it("blocks saving and focuses the channel input when a pending draft is invalid", async () => {
+    const settings = fakeSettings({
+      kind: "ok",
+      value: { intelChannels: ["Existing Intel"], watchRange: 2, locale: "en" },
+    });
+    show(settings);
+
+    const input = await screen.findByLabelText<HTMLInputElement>("Add an intel channel");
+    fireEvent.change(input, { target: { value: "existing intel" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+
+    expect(settings.update).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe("That channel is already in the list.");
+    expect(document.activeElement).toBe(input);
   });
 
   it("shows an error alert when saving fails", async () => {

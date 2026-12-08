@@ -6,12 +6,16 @@ import {
   type SettingsDto,
   type SettingsLocale,
 } from "@yomawari/shared/settings";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../hooks/use-auth.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import { useSettings, type SettingsSaveState } from "../hooks/use-settings.hook";
-import { IntelChannelList } from "../molecules/intel-channel-list.component";
+import {
+  IntelChannelList,
+  validateIntelChannel,
+  type IntelChannelError,
+} from "../molecules/intel-channel-list.component";
 import { AppShellTemplate } from "../templates/app-shell.template";
 import styles from "./settings.module.scss";
 
@@ -34,8 +38,13 @@ interface SettingsFormProps {
 function SettingsForm({ initial, saveState, onSave, onEdit }: SettingsFormProps) {
   const { t } = useTranslation();
   const watchRangeId = useId();
+  const watchRangeHelpId = useId();
   const localeId = useId();
+  const localeHelpId = useId();
+  const channelInputRef = useRef<HTMLInputElement>(null);
   const [intelChannels, setIntelChannels] = useState<readonly string[]>(initial.intelChannels);
+  const [channelDraft, setChannelDraft] = useState("");
+  const [channelError, setChannelError] = useState<IntelChannelError | null>(null);
   const [watchRange, setWatchRange] = useState<number>(initial.watchRange);
   const [locale, setLocale] = useState<SettingsLocale>(initial.locale);
   const saving = saveState === "saving";
@@ -45,7 +54,23 @@ function SettingsForm({ initial, saveState, onSave, onEdit }: SettingsFormProps)
       className={styles.form}
       onSubmit={(event) => {
         event.preventDefault();
-        void onSave({ intelChannels, watchRange, locale }).then((saved) => {
+        let nextChannels = intelChannels;
+        if (channelDraft !== "") {
+          // Validate pending input so typed channels are not silently dropped on Save.
+          const problem = validateIntelChannel(channelDraft, intelChannels);
+          if (problem !== null) {
+            setChannelError(problem);
+            channelInputRef.current?.focus();
+            return;
+          }
+          nextChannels = [...intelChannels, channelDraft.trim()];
+          setIntelChannels(nextChannels);
+          setChannelDraft("");
+          setChannelError(null);
+        } else if (channelError !== null) {
+          setChannelError(null);
+        }
+        void onSave({ intelChannels: nextChannels, watchRange, locale }).then((saved) => {
           if (saved !== null) {
             setIntelChannels(saved.intelChannels);
             setWatchRange(saved.watchRange);
@@ -56,7 +81,15 @@ function SettingsForm({ initial, saveState, onSave, onEdit }: SettingsFormProps)
     >
       <IntelChannelList
         channels={intelChannels}
+        draft={channelDraft}
+        error={channelError}
         disabled={saving}
+        inputRef={channelInputRef}
+        onDraftChange={(nextDraft) => {
+          setChannelDraft(nextDraft);
+          onEdit();
+        }}
+        onErrorChange={setChannelError}
         onChange={(next) => {
           setIntelChannels(next);
           onEdit();
@@ -67,12 +100,15 @@ function SettingsForm({ initial, saveState, onSave, onEdit }: SettingsFormProps)
         <label className={styles.label} htmlFor={watchRangeId}>
           {t("settings.watchRange.label")}
         </label>
-        <p className={styles.help}>{t("settings.watchRange.help")}</p>
+        <p id={watchRangeHelpId} className={styles.help}>
+          {t("settings.watchRange.help")}
+        </p>
         <select
           id={watchRangeId}
           className={styles.select}
           value={watchRange}
           disabled={saving}
+          aria-describedby={watchRangeHelpId}
           onChange={(event) => {
             setWatchRange(Number(event.target.value));
             onEdit();
@@ -90,12 +126,15 @@ function SettingsForm({ initial, saveState, onSave, onEdit }: SettingsFormProps)
         <label className={styles.label} htmlFor={localeId}>
           {t("settings.locale.label")}
         </label>
-        <p className={styles.help}>{t("settings.locale.help")}</p>
+        <p id={localeHelpId} className={styles.help}>
+          {t("settings.locale.help")}
+        </p>
         <select
           id={localeId}
           className={styles.select}
           value={locale}
           disabled={saving}
+          aria-describedby={localeHelpId}
           onChange={(event) => {
             if (isSettingsLocale(event.target.value)) {
               setLocale(event.target.value);

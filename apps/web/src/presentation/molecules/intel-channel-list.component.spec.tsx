@@ -3,18 +3,33 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { INTEL_CHANNEL_MAX_LENGTH, INTEL_CHANNELS_MAX } from "@yomawari/shared/settings";
 import { I18nProvider } from "../providers/i18n.provider";
-import { IntelChannelList } from "./intel-channel-list.component";
+import { IntelChannelList, type IntelChannelError } from "./intel-channel-list.component";
 
 function Harness({ initial = [] as readonly string[], disabled = false }) {
   const [channels, setChannels] = useState<readonly string[]>(initial);
-  return <IntelChannelList channels={channels} disabled={disabled} onChange={setChannels} />;
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState<IntelChannelError | null>(null);
+  return (
+    <IntelChannelList
+      channels={channels}
+      draft={draft}
+      error={error}
+      disabled={disabled}
+      onDraftChange={setDraft}
+      onErrorChange={setError}
+      onChange={setChannels}
+    />
+  );
 }
 
 describe("IntelChannelList", () => {
-  it("shows an empty message when no channels are configured", () => {
+  it("shows an empty message when no channels are configured and links help via aria-describedby", () => {
     render(<Harness />, { wrapper: I18nProvider });
 
     expect(screen.getByText("No intel channels configured.")).toBeTruthy();
+    const input = screen.getByLabelText("Add an intel channel");
+    const help = screen.getByText("Chat channels to watch for intel reports.");
+    expect(input.getAttribute("aria-describedby")).toBe(help.id);
   });
 
   it("adds trimmed channels via button and Enter key, and removes them", () => {
@@ -47,15 +62,46 @@ describe("IntelChannelList", () => {
     expect(screen.getByText("Querious Intel")).toBeTruthy();
   });
 
+  it("ignores Enter while an IME composition is active", () => {
+    render(<Harness />, { wrapper: I18nProvider });
+    const input = screen.getByLabelText<HTMLInputElement>("Add an intel channel");
+
+    fireEvent.change(input, { target: { value: "Delve Intel" } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+
+    expect(screen.getByText("No intel channels configured.")).toBeTruthy();
+    expect(input.value).toBe("Delve Intel");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("moves focus to a neighbouring remove button, or to the input when the list becomes empty", () => {
+    render(<Harness initial={["Alpha", "Beta", "Gamma"]} />, { wrapper: I18nProvider });
+
+    // Removing the middle item keeps focus at the same index (now Gamma).
+    fireEvent.click(screen.getByRole("button", { name: "Remove Beta" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove Gamma" }));
+
+    // Removing the last item moves focus to the new last item (Alpha).
+    fireEvent.click(screen.getByRole("button", { name: "Remove Gamma" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove Alpha" }));
+
+    // Removing the only remaining item moves focus to the add input.
+    fireEvent.click(screen.getByRole("button", { name: "Remove Alpha" }));
+    expect(document.activeElement).toBe(screen.getByLabelText("Add an intel channel"));
+  });
+
   it("rejects empty, control-character, too-long, duplicate, and over-limit channels", () => {
     render(<Harness initial={["Delve Intel"]} />, { wrapper: I18nProvider });
     const input = screen.getByLabelText("Add an intel channel");
     const add = screen.getByRole("button", { name: "Add" });
+    const help = screen.getByText("Chat channels to watch for intel reports.");
 
     // Empty / whitespace only
     fireEvent.change(input, { target: { value: "   " } });
     fireEvent.click(add);
-    expect(screen.getByRole("alert").textContent).toBe("Enter a channel name.");
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toBe("Enter a channel name.");
+    expect(input.getAttribute("aria-describedby")).toBe(`${help.id} ${alert.id}`);
 
     // Control characters (checked before trimming)
     fireEvent.change(input, { target: { value: "Bad\u0007Name" } });

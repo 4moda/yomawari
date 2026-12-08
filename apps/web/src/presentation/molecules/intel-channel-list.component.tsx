@@ -1,13 +1,17 @@
 import { INTEL_CHANNEL_MAX_LENGTH, INTEL_CHANNELS_MAX } from "@yomawari/shared/settings";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import styles from "./intel-channel-list.module.scss";
 
 const CONTROL_CHAR = /\p{Cc}/u;
 
-type ChannelError = "empty" | "controlChars" | "tooLong" | "tooMany" | "duplicate";
+export type IntelChannelError = "empty" | "controlChars" | "tooLong" | "tooMany" | "duplicate";
 
-function validateChannel(raw: string, existing: readonly string[]): ChannelError | null {
+/** Checks a candidate channel name against the same rules enforced by the server's Settings entity. */
+export function validateIntelChannel(
+  raw: string,
+  existing: readonly string[],
+): IntelChannelError | null {
   if (CONTROL_CHAR.test(raw)) return "controlChars";
   const trimmed = raw.trim();
   if (trimmed === "") return "empty";
@@ -20,43 +24,79 @@ function validateChannel(raw: string, existing: readonly string[]): ChannelError
 
 interface IntelChannelListProps {
   readonly channels: readonly string[];
+  readonly draft: string;
+  readonly error: IntelChannelError | null;
   readonly disabled: boolean;
+  readonly inputRef?: RefObject<HTMLInputElement | null>;
+  readonly onDraftChange: (draft: string) => void;
+  readonly onErrorChange: (error: IntelChannelError | null) => void;
   readonly onChange: (channels: readonly string[]) => void;
 }
 
+type RemoveFocusTarget =
+  { readonly target: "input" } | { readonly target: "remove"; index: number };
+
 /**
  * Editable list of intel channel names, enforcing the same rules as the server's Settings entity
- * before the user submits the settings form.
+ * before the user submits the settings form. Keeps keyboard focus on a sensible neighbour when an
+ * item is removed.
  */
-export function IntelChannelList({ channels, disabled, onChange }: IntelChannelListProps) {
+export function IntelChannelList({
+  channels,
+  draft,
+  error,
+  disabled,
+  inputRef,
+  onDraftChange,
+  onErrorChange,
+  onChange,
+}: IntelChannelListProps) {
   const { t } = useTranslation();
   const inputId = useId();
+  const helpId = useId();
   const errorId = useId();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [draft, setDraft] = useState("");
-  const [error, setError] = useState<ChannelError | null>(null);
+  const fallbackInputRef = useRef<HTMLInputElement>(null);
+  const resolvedInputRef = inputRef ?? fallbackInputRef;
+  const listRef = useRef<HTMLUListElement>(null);
+  // A new object per removal so the effect runs after the DOM updates.
+  const [focusTo, setFocusTo] = useState<RemoveFocusTarget | null>(null);
+
+  useEffect(() => {
+    if (focusTo === null) return;
+    if (focusTo.target === "input") {
+      resolvedInputRef.current?.focus();
+    } else {
+      listRef.current?.querySelectorAll<HTMLButtonElement>("button")[focusTo.index]?.focus();
+    }
+  }, [focusTo, resolvedInputRef]);
 
   function addChannel() {
     if (disabled) return;
-    const problem = validateChannel(draft, channels);
+    const problem = validateIntelChannel(draft, channels);
     if (problem !== null) {
-      setError(problem);
-      inputRef.current?.focus();
+      onErrorChange(problem);
+      resolvedInputRef.current?.focus();
       return;
     }
     onChange([...channels, draft.trim()]);
-    setDraft("");
-    setError(null);
-    inputRef.current?.focus();
+    onDraftChange("");
+    onErrorChange(null);
+    resolvedInputRef.current?.focus();
   }
 
   function removeChannel(index: number) {
     if (disabled) return;
-    onChange(channels.filter((_, i) => i !== index));
-    setError(null);
+    const next = channels.filter((_, i) => i !== index);
+    onChange(next);
+    onErrorChange(null);
+    setFocusTo(
+      next.length === 0
+        ? { target: "input" }
+        : { target: "remove", index: Math.min(index, next.length - 1) },
+    );
   }
 
-  function errorMessage(problem: ChannelError): string {
+  function errorMessage(problem: IntelChannelError): string {
     switch (problem) {
       case "empty":
         return t("settings.channels.errors.empty");
@@ -74,12 +114,14 @@ export function IntelChannelList({ channels, disabled, onChange }: IntelChannelL
   return (
     <div className={styles.section}>
       <h2 className={styles.heading}>{t("settings.channels.heading")}</h2>
-      <p className={styles.help}>{t("settings.channels.help")}</p>
+      <p id={helpId} className={styles.help}>
+        {t("settings.channels.help")}
+      </p>
 
       {channels.length === 0 ? (
         <p className={styles.empty}>{t("settings.channels.empty")}</p>
       ) : (
-        <ul className={styles.list}>
+        <ul ref={listRef} className={styles.list}>
           {channels.map((channel, index) => (
             <li key={channel.toLowerCase()} className={styles.item}>
               <span className={styles.name}>{channel}</span>
@@ -104,7 +146,7 @@ export function IntelChannelList({ channels, disabled, onChange }: IntelChannelL
       </label>
       <div className={styles.row}>
         <input
-          ref={inputRef}
+          ref={resolvedInputRef}
           id={inputId}
           type="text"
           className={styles.input}
@@ -112,13 +154,14 @@ export function IntelChannelList({ channels, disabled, onChange }: IntelChannelL
           disabled={disabled}
           placeholder={t("settings.channels.placeholder")}
           aria-invalid={error !== null}
-          aria-describedby={error !== null ? errorId : undefined}
+          aria-describedby={error !== null ? `${helpId} ${errorId}` : helpId}
           onChange={(event) => {
-            setDraft(event.target.value);
-            if (error !== null) setError(null);
+            onDraftChange(event.target.value);
+            if (error !== null) onErrorChange(null);
           }}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
+              if (event.nativeEvent.isComposing) return;
               // Add to the list without submitting the surrounding settings form.
               event.preventDefault();
               addChannel();
