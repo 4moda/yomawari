@@ -1,6 +1,12 @@
 /** The security bands drawn on the universe map; J-space has no place on it. */
 export type MapBand = "high" | "low" | "null";
 
+/** Standing relation of a sovereignty holder to the viewer. */
+export type SovereigntyRelation = "friendly" | "neutral" | "hostile";
+
+/** The sovereignty dot bands drawn on the universe map. */
+export type SovereigntyBand = SovereigntyRelation | "unheld";
+
 /** A system on the universe map: its place in the map's box and its band. */
 export interface MapSystem {
   id: number;
@@ -55,5 +61,31 @@ export function universePaths(
     gates: segments(byId, gates),
     jumpBridges: segments(byId, jumpBridges),
     dots: { high: dots.high.join(""), low: dots.low.join(""), null: dots.null.join("") },
+  };
+}
+
+/**
+ * One zero-length segment (`M x y h0`) per system, grouped by its sovereignty standing relation
+ * (`friendly`, `hostile`, `neutral`) or `unheld` when the system is not in `relations`.
+ */
+export function sovereigntyDotPaths(
+  systems: readonly MapSystem[],
+  relations: ReadonlyMap<number, SovereigntyRelation>,
+): Record<SovereigntyBand, string> {
+  const dots: Record<SovereigntyBand, string[]> = {
+    friendly: [],
+    hostile: [],
+    neutral: [],
+    unheld: [],
+  };
+  for (const { id, x, y } of systems) {
+    const band: SovereigntyBand = relations.get(id) ?? "unheld";
+    dots[band].push(`M${String(x)} ${String(y)}h0`);
+  }
+  return {
+    friendly: dots.friendly.join(""),
+    hostile: dots.hostile.join(""),
+    neutral: dots.neutral.join(""),
+    unheld: dots.unheld.join(""),
   };
 }

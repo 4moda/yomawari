@@ -79,6 +79,24 @@
   stroke: var(--color-sec-null);
 }
 
+// Sovereignty mode: held systems by standing relation, unheld space dimmed beneath them.
+.friendly {
+  stroke: var(--color-ok);
+}
+
+.hostile {
+  stroke: var(--color-danger);
+}
+
+.neutral {
+  stroke: var(--color-warning);
+}
+
+.unheld {
+  stroke: var(--color-text-muted);
+  stroke-opacity: 0.4;
+}
+
 // The ring around the selected system, above the dots and below the names. Like the names, the
 // scale undoes the zoom and the box's scale, so the radius and the stroke are screen pixels. The
 // radius follows the dot: 7 px past its edge (9 px around a 4 px dot).
