@@ -3,36 +3,58 @@ import { useTranslation } from "react-i18next";
 import { PAGE_HASH, useLocationHash } from "../hooks/use-location-hash.hook";
 import { AboutPage } from "./about.page";
 import { AppPage } from "./app.page";
+import { SettingsPage } from "./settings.page";
+
+type Page = "map" | "about" | "settings";
+
+function pageForHash(hash: string): Page {
+  if (hash === PAGE_HASH.about) return "about";
+  if (hash === PAGE_HASH.settings) return "settings";
+  return "map";
+}
 
 /**
- * The site's pages, picked by the address's hash (ADR 0011): the map, or the about page at
- * `#/about`. The map page stays mounted and is only hidden, so its state (search, zoom) is
- * still there when the reader comes back. `hidden` also takes it out of the Tab order.
+ * The site's pages, picked by the address's hash (ADR 0011): the map, the about page at
+ * `#/about`, or the settings page at `#/settings`. The map page stays mounted and is only hidden,
+ * so its state (search, zoom) is still there when the reader comes back. `hidden` also takes it
+ * out of the Tab order.
  */
 export function SitePage() {
   const { t } = useTranslation();
-  const about = useLocationHash() === PAGE_HASH.about;
+  const page = pageForHash(useLocationHash());
   const map = useRef<HTMLDivElement>(null);
   const aboutPage = useRef<HTMLDivElement>(null);
+  const settingsPage = useRef<HTMLDivElement>(null);
   // The page shown at the last render, so the focus moves only when the page changes.
-  const shown = useRef(about);
+  const shown = useRef<Page>(page);
 
   useEffect(() => {
-    document.title = about ? t("about.documentTitle") : t("app.title");
-    if (shown.current === about) return;
-    shown.current = about;
+    document.title =
+      page === "about"
+        ? t("about.documentTitle")
+        : page === "settings"
+          ? t("settings.documentTitle")
+          : t("app.title");
+    if (shown.current === page) return;
+    shown.current = page;
     // The new page's title takes the focus, as after a page load the reader starts at the top.
-    (about ? aboutPage : map).current?.querySelector("h1")?.focus();
-  }, [about, t]);
+    const target = page === "about" ? aboutPage : page === "settings" ? settingsPage : map;
+    target.current?.querySelector("h1")?.focus();
+  }, [page, t]);
 
   return (
     <>
-      <div ref={map} hidden={about}>
+      <div ref={map} hidden={page !== "map"}>
         <AppPage />
       </div>
-      {about && (
+      {page === "about" && (
         <div ref={aboutPage}>
           <AboutPage />
+        </div>
+      )}
+      {page === "settings" && (
+        <div ref={settingsPage}>
+          <SettingsPage />
         </div>
       )}
     </>

@@ -25,6 +25,7 @@
   "auth": {
     "logIn": "Log in with EVE Online",
     "logOut": "Log out",
+    "settings": "Settings",
     "failed": "The EVE Online login did not finish. Try again.",
     "logoutFailed": "Could not log out. Try again."
   },
@@ -44,5 +45,48 @@
     "license": "The star map data comes from CCP's static data export and is used under the <license>EVE Developer License</license>. © 2014 CCP hf. All rights reserved. \"EVE\", \"EVE Online\", \"CCP\", and all related logos and images are trademarks or registered trademarks of CCP hf. This project is not affiliated with CCP.",
     "openSourceHeading": "Open-source licences",
     "openSource": "This web page is built with open-source packages. Their names, versions, licences and licence texts are in the <list>third-party licences</list> file."
+  },
+  "settings": {
+    "title": "Settings",
+    "documentTitle": "Settings – yomawari",
+    "back": "Back to the map",
+    "loading": "Loading settings…",
+    "unauthorized": "Log in with EVE Online to view and change your settings.",
+    "failed": "Could not load your settings. Try again.",
+    "retry": "Retry",
+    "save": "Save settings",
+    "saving": "Saving…",
+    "saved": "Settings saved.",
+    "saveFailed": "Could not save your settings. Try again.",
+    "channels": {
+      "heading": "Intel channels",
+      "help": "Chat channels to watch for intel reports.",
+      "inputLabel": "Add an intel channel",
+      "placeholder": "Channel name",
+      "add": "Add",
+      "empty": "No intel channels configured.",
+      "remove": "Remove",
+      "removeLabel": "Remove {{channel}}",
+      "errors": {
+        "empty": "Enter a channel name.",
+        "controlChars": "Channel names cannot contain control characters.",
+        "tooLong": "Channel names must be at most {{max}} characters.",
+        "tooMany": "You can add at most {{max}} intel channels.",
+        "duplicate": "That channel is already in the list."
+      }
+    },
+    "watchRange": {
+      "label": "Watch range",
+      "help": "Jumps from a route to watch for threats.",
+      "option_one": "{{count}} jump",
+      "option_other": "{{count}} jumps"
+    },
+    "locale": {
+      "label": "Language",
+      "help": "Display language. Times are always shown in EVE Time (UTC).",
+      "options": {
+        "en": "English"
+      }
+    }
   }
 }

@@ -32,14 +32,15 @@ function Harness({ ok }: { ok: boolean }) {
 }
 
 describe("AccountStatus", () => {
-  it("links to the login when logged out", () => {
+  it("links to the login when logged out and hides settings", () => {
     show({ status: "ok", value: loggedOut });
 
     const link = screen.getByRole("link", { name: "Log in with EVE Online" });
     expect(link.getAttribute("href")).toBe("/api/auth/login");
+    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
   });
 
-  it("shows the portrait, the name and a log out button when logged in", () => {
+  it("shows the portrait, the name, a settings link and a log out button when logged in", () => {
     const onLogOut = vi.fn(() => Promise.resolve(true));
     const box = show({ status: "ok", value: pilot }, false, onLogOut);
 
@@ -49,7 +50,8 @@ describe("AccountStatus", () => {
     );
     expect(portrait?.getAttribute("alt")).toBe("");
     expect(screen.getByText("Some Pilot")).toBeTruthy();
-    expect(screen.queryByRole("link")).toBeNull();
+    const settingsLink = screen.getByRole("link", { name: "Settings" });
+    expect(settingsLink.getAttribute("href")).toBe("#/settings");
 
     fireEvent.click(screen.getByRole("button", { name: "Log out" }));
     expect(onLogOut).toHaveBeenCalledTimes(1);
