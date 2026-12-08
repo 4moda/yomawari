@@ -52,29 +52,37 @@ afterEach(() => {
 
 describe("SessionUseCase.current", () => {
   it("finds the active session by the secret", async () => {
-    const use = new SessionUseCase(fakeSessions(), secrets, null, during);
+    const use = new SessionUseCase(fakeSessions(), secrets, null, null, during);
 
     expect(await use.current("secret-1")).toEqual(session("refresh-1"));
     expect(await use.current("other")).toBeNull();
     expect(await use.current(null)).toBeNull();
   });
 
-  it("deletes an expired session and gives null", async () => {
+  it("deletes an expired session, evicts its cached ESI token, and gives null", async () => {
     const sessions = fakeSessions();
+    const evict = vi.fn();
 
-    expect(await new SessionUseCase(sessions, secrets, null, after).current("secret-1")).toBeNull();
+    expect(
+      await new SessionUseCase(sessions, secrets, null, { evict }, after).current("secret-1"),
+    ).toBeNull();
     expect(sessions.saved.size).toBe(0);
+    expect(evict).toHaveBeenCalledWith(secrets.idOf("secret-1"));
   });
 });
 
 describe("SessionUseCase.logOut", () => {
-  it("deletes the session and revokes its refresh token", async () => {
+  it("deletes the session, evicts its cached ESI token, and revokes its refresh token", async () => {
     const sessions = fakeSessions();
     const revoke = vi.fn<EveSso["revoke"]>(() => Promise.resolve());
+    const evict = vi.fn();
 
-    await new SessionUseCase(sessions, secrets, fakeSso(revoke), during).logOut("secret-1");
+    await new SessionUseCase(sessions, secrets, fakeSso(revoke), { evict }, during).logOut(
+      "secret-1",
+    );
 
     expect(sessions.saved.size).toBe(0);
+    expect(evict).toHaveBeenCalledWith(secrets.idOf("secret-1"));
     expect(revoke).toHaveBeenCalledWith("refresh-1");
   });
 
@@ -82,7 +90,7 @@ describe("SessionUseCase.logOut", () => {
     const sessions = fakeSessions(session(null));
     const revoke = vi.fn<EveSso["revoke"]>(() => Promise.resolve());
 
-    await new SessionUseCase(sessions, secrets, fakeSso(revoke), during).logOut("secret-1");
+    await new SessionUseCase(sessions, secrets, fakeSso(revoke), null, during).logOut("secret-1");
 
     expect(sessions.saved.size).toBe(0);
     expect(revoke).not.toHaveBeenCalled();
@@ -93,7 +101,7 @@ describe("SessionUseCase.logOut", () => {
     const log = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const sso = fakeSso(() => Promise.reject(new TypeError("fetch failed")));
 
-    await new SessionUseCase(sessions, secrets, sso, during).logOut("secret-1");
+    await new SessionUseCase(sessions, secrets, sso, null, during).logOut("secret-1");
 
     expect(sessions.saved.size).toBe(0);
     expect(log).toHaveBeenCalledWith(
@@ -106,12 +114,12 @@ describe("SessionUseCase.logOut", () => {
     const sessions = fakeSessions();
     const revoke = vi.fn<EveSso["revoke"]>(() => Promise.resolve());
 
-    await new SessionUseCase(sessions, secrets, fakeSso(revoke), during).logOut("other");
-    await new SessionUseCase(sessions, secrets, fakeSso(revoke), during).logOut(null);
+    await new SessionUseCase(sessions, secrets, fakeSso(revoke), null, during).logOut("other");
+    await new SessionUseCase(sessions, secrets, fakeSso(revoke), null, during).logOut(null);
     expect(sessions.saved.size).toBe(1);
     expect(revoke).not.toHaveBeenCalled();
 
-    await new SessionUseCase(sessions, secrets, null, during).logOut("secret-1");
+    await new SessionUseCase(sessions, secrets, null, null, during).logOut("secret-1");
     expect(sessions.saved.size).toBe(0);
   });
 });

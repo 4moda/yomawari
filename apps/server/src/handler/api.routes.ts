@@ -5,6 +5,7 @@ import {
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
 } from "@yomawari/shared/auth";
+import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
@@ -12,6 +13,7 @@ import { SETTINGS_PATH } from "@yomawari/shared/settings";
 import type { JumpBridgeController } from "../cartography/presentation/jump-bridge.controller";
 import type { MapController } from "../cartography/presentation/map.controller";
 import type { SystemController } from "../cartography/presentation/system.controller";
+import type { DiplomacyController } from "../diplomacy/presentation/diplomacy.controller";
 import type { HealthController } from "../health/presentation/health.controller";
 import type { AuthController, AuthCookieValues } from "../identity/presentation/auth.controller";
 import type { SettingsController } from "../identity/presentation/settings.controller";
@@ -59,8 +61,12 @@ export interface ApiControllers {
   readonly map: Pick<MapController, "neighborhood">;
   readonly system: Pick<SystemController, "search">;
   readonly jumpBridges: Pick<JumpBridgeController, "get" | "update">;
-  readonly auth: Pick<AuthController, "startLogin" | "callback" | "me" | "logout" | "authenticate">;
+  readonly auth: Pick<
+    AuthController,
+    "startLogin" | "callback" | "me" | "logout" | "authenticate" | "esiToken"
+  >;
   readonly settings: Pick<SettingsController, "get" | "update">;
+  readonly diplomacy: Pick<DiplomacyController, "sovereignty">;
 }
 
 export interface ApiRouteOptions {
@@ -246,6 +252,20 @@ export function createApiRoutes(
         }
         const body = await jumpBridges.update(authResult.characterId, requestBody);
         return { status: statusOf(body), body, cookies: [], noStore: true };
+      },
+    },
+    {
+      method: "GET",
+      path: DIPLOMACY_SOVEREIGNTY_PATH,
+      handle: async ({ cookies }) => {
+        const { token, clearSession } = await auth.esiToken(cookieValues(cookies));
+        const body = await controllers.diplomacy.sovereignty(token);
+        return {
+          status: statusOf(body),
+          body,
+          cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
+          noStore: true,
+        };
       },
     },
   ];
