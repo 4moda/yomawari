@@ -77,6 +77,7 @@ describe("LocalController", () => {
           reasons: ["moreLossesThanKills"],
         },
       ],
+      gangs: [],
       personalized: false,
       analyzedAt: "2026-12-08T12:00:00.000Z",
     });

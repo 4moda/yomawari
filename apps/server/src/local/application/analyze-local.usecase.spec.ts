@@ -27,6 +27,7 @@ describe("AnalyzeLocalUseCase", () => {
       verdict: "safe",
       reasons: [],
       pilots: [],
+      gangs: [],
       personalized: false,
       analyzedAt: NOW,
     });

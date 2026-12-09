@@ -46,6 +46,16 @@ export class LocalController {
           classification: pilot.classification,
           reasons: [...pilot.reasons],
         })),
+        gangs: assessment.gangs.map((gang) => ({
+          gangId: gang.gangId,
+          memberCount: gang.memberCount,
+          matchedNames: [...gang.matchedNames],
+          lastSystemId: gang.lastSystemId,
+          lastSystemName: gang.lastSystemName,
+          lastSeenAt: gang.lastSeenAt.toISOString(),
+          capabilities: [...gang.capabilities],
+          confidence: gang.confidence,
+        })),
         personalized: assessment.personalized,
         analyzedAt: assessment.analyzedAt.toISOString(),
       };

@@ -1,4 +1,5 @@
 import type { DiplomacyRelation } from "./diplomacy";
+import type { GangCapability } from "./threat";
 
 /**
  * Path of the local chat analysis endpoint.
@@ -28,7 +29,21 @@ export type ThreatReason =
 export type LocalVerdict = "safe" | "caution" | "leave";
 
 /** Machine-readable reason codes behind a `LocalVerdict`. */
-export type LocalVerdictReason = "hostilePresent" | "hunterPresent" | "unknownPilotPresent";
+export type LocalVerdictReason =
+  "hostilePresent" | "hunterPresent" | "gangMemberPresent" | "unknownPilotPresent";
+
+/** Summary of an active gang matched to pilots present in Local. */
+export interface LocalGangMatchDto {
+  readonly gangId: string;
+  readonly memberCount: number;
+  readonly matchedNames: readonly string[];
+  readonly lastSystemId: number;
+  readonly lastSystemName: string | null;
+  /** UTC ISO 8601 timestamp of the gang's most recent sighting. */
+  readonly lastSeenAt: string;
+  readonly capabilities: readonly GangCapability[];
+  readonly confidence: number;
+}
 
 /** Assessed local pilot returned by `POST /api/local/analyze`. */
 export interface LocalPilotDto {
@@ -58,6 +73,7 @@ export interface LocalAnalyzeResponse {
   readonly verdict: LocalVerdict;
   readonly reasons: readonly LocalVerdictReason[];
   readonly pilots: readonly LocalPilotDto[];
+  readonly gangs: readonly LocalGangMatchDto[];
   readonly personalized: boolean;
   /** UTC ISO 8601 timestamp when the snapshot was analyzed. */
   readonly analyzedAt: string;

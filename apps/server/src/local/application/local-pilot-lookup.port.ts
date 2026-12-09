@@ -1,6 +1,6 @@
 import { createToken } from "../../di/token";
 import type { CharacterId } from "../../shared-kernel/character-id.value";
-import type { LocalPilotAssessment } from "../domain/local-assessment.value";
+import type { LocalGangMatch, LocalPilotAssessment } from "../domain/local-assessment.value";
 
 /** Credentials passed in from an authenticated viewer for standing resolution. */
 export interface LocalViewerAuth {
@@ -9,9 +9,10 @@ export interface LocalViewerAuth {
   readonly scopes: readonly string[];
 }
 
-/** Result of looking up and assessing all pilots in a Local snapshot. */
+/** Result of looking up and assessing all pilots (and any matched active gangs) in a Local snapshot. */
 export interface LocalPilotLookupResult {
   readonly pilots: readonly LocalPilotAssessment[];
+  readonly gangs?: readonly LocalGangMatch[];
   readonly personalized: boolean;
 }
 

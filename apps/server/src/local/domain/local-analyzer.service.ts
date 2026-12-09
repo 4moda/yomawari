@@ -1,6 +1,7 @@
 import {
   createLocalAssessment,
   type LocalAssessment,
+  type LocalGangMatch,
   type LocalPilotAssessment,
   type LocalVerdict,
   type LocalVerdictReason,
@@ -10,12 +11,14 @@ import {
 export interface AnalyzeLocalOptions {
   readonly personalized: boolean;
   readonly analyzedAt: Date;
+  readonly gangs?: readonly LocalGangMatch[];
 }
 
 /**
- * Evaluates a set of assessed pilots into an overall `LocalAssessment` (domain service
- * `LocalAnalyzer` in docs/domain/contexts.md):
- * - `leave` if any pilot is `hostile` OR any non-friendly pilot is classified as `hunter`
+ * Evaluates a set of assessed pilots and matched active gangs into an overall `LocalAssessment`
+ * (domain service `LocalAnalyzer` in docs/domain/contexts.md):
+ * - `leave` if any pilot is `hostile`, any non-friendly pilot is classified as `hunter`, OR any
+ *   matched active gang is present
  * - `caution` otherwise if any non-friendly pilot is classified as `unknown`
  * - `safe` otherwise (all pilots are `friendly` or `prey`, or the list is empty)
  * Pilots are sorted from highest to lowest risk, then by name ascending.
@@ -24,10 +27,12 @@ export function analyzeLocalPilots(
   pilots: readonly LocalPilotAssessment[],
   options: AnalyzeLocalOptions,
 ): LocalAssessment {
+  const matchedGangs = options.gangs ?? [];
   const hasHostile = pilots.some((pilot) => pilot.relation === "hostile");
   const hasHunter = pilots.some(
     (pilot) => pilot.relation !== "friendly" && pilot.classification === "hunter",
   );
+  const hasGangMember = matchedGangs.length > 0;
   const hasUnknown = pilots.some(
     (pilot) => pilot.relation !== "friendly" && pilot.classification === "unknown",
   );
@@ -35,10 +40,11 @@ export function analyzeLocalPilots(
   let verdict: LocalVerdict;
   const reasons: LocalVerdictReason[] = [];
 
-  if (hasHostile || hasHunter) {
+  if (hasHostile || hasHunter || hasGangMember) {
     verdict = "leave";
     if (hasHostile) reasons.push("hostilePresent");
     if (hasHunter) reasons.push("hunterPresent");
+    if (hasGangMember) reasons.push("gangMemberPresent");
   } else if (hasUnknown) {
     verdict = "caution";
     reasons.push("unknownPilotPresent");
@@ -54,10 +60,19 @@ export function analyzeLocalPilots(
     return compareCodeUnits(a.name, b.name);
   });
 
+  const sortedGangs = [...matchedGangs].sort((a, b) => {
+    const timeDiff = b.lastSeenAt.getTime() - a.lastSeenAt.getTime();
+    if (timeDiff !== 0) return timeDiff;
+    const sizeDiff = b.memberCount - a.memberCount;
+    if (sizeDiff !== 0) return sizeDiff;
+    return compareCodeUnits(a.gangId, b.gangId);
+  });
+
   return createLocalAssessment({
     verdict,
     reasons,
     pilots: sorted,
+    gangs: sortedGangs,
     personalized: options.personalized,
     analyzedAt: options.analyzedAt,
   });

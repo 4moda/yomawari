@@ -101,22 +101,22 @@
 
 ## Threat（脅威）― 中核
 
-- **集約 Gang**: メンバー（CharacterId の集まり）、目撃の履歴 *Sighting*（星系・時刻・出どころ: killmail / intel / local）、構成 *Capability* の集まり（泡、HIC、ブラックオプス、サイノ）、最後の目撃。
-  - 決まり: メンバーは最低人数以上。最後の目撃から「覚えておく時間」が過ぎたら、追跡を終える。
-- 値: *GangPolicy*（覚えておく時間、最低人数）。決まりは [gang-rules.md](gang-rules.md)。
-- `GangDetector`: キルメールとインテルから、ギャングを作り、更新し、合わせる。
-- ⚡`GangSighted`、⚡`GangMoved`、⚡`GangExpired`
+- **集約 Gang**: ID（*GangId*）、メンバー（重複のない *CharacterId* の昇順並び）、目撃の履歴 *Sighting*（星系・時刻・出どころ: `killmail` / `intel` / `local`、時刻順）、構成 *Capability* の集まり（`interdictor`・`heavyInterdictor`・`blackOps`・`cyno`・`capital`）、最後の目撃（`lastSeen`）。作った後は変えない。
+  - 決まり: メンバーは `GangPolicy.minMembers` 以上、目撃は 1 件以上（満たさないと `RangeError`）。最後の目撃から `GangPolicy.memoryWindowMs` が過ぎたら期限切れ（`isGangExpired`）となり追跡を終える。確からしさ（`gangConfidence`）は最後の目撃からの経過時間で `1` から `0` へ線形に下がる。
+- 値 *GangPolicy*: 覚えておく時間（`memoryWindowMs`、既定 2 時間）と最低人数（`minMembers`、既定 3 人、下限 2）。決まりは [gang-rules.md](gang-rules.md)。
+- `GangDetector`: 観測（キルメール・インテルなど）と前回のギャング一覧から、記憶時間内の共闘者・共出現者をつないで連結成分を作り、`minMembers` 以上の塊をギャングにする。前回のギャングとメンバーが重なれば ID を引き継いで更新し、星系が変われば ⚡`GangMoved`、新規・更新は ⚡`GangSighted`、期限切れは ⚡`GangExpired` を出す。結果は最後の目撃が新しい順に並べる。
+- ユースケース `GetActiveGangs`: `GangKillSource` から記憶時間内のキル観測を取り、`GangDetector` で活動中のギャングを出して星系名と確からしさを付ける。取得に失敗しても空の一覧を返す。
 
 ## Local（ローカル）
 
 - 値 *LocalSnapshot*: 貼り付けた行から作った、重複のないパイロット名の並び（前後の空白を除き、空行を捨て、大文字と小文字を区別せずに最初の表記でまとめる。上限 500 人 `LOCAL_MAX_PILOTS`、超えたら `LocalSnapshotTooLargeError`）と、取り込んだ時刻（`capturedAt`）。（将来: 星系と *LocalDiff*）
-- 値 *LocalAssessment*: 人ごとの評価（名前・ID・所属・セキュリティ・生まれた日・戦闘履歴・関係・脅威分類と理由）、全体の判定 `verdict`（`safe` / `caution` / `leave`）、判定理由（`hostilePresent` / `hunterPresent` / `unknownPilotPresent`）、個人化の有無（`personalized`）、分析時刻（`analyzedAt`）。（将来: その場にいるギャング）
-- `LocalAnalyzer`: 人ごとの評価から全体の判定を出し、危険度の高い順（敵 → 味方以外の hunter → 味方以外の unknown → 味方以外の prey → 味方、同じ帯は名前の昇順）に並べる。
-  - §`leave`: 敵（`hostile`）がいる、または味方以外の `hunter` がいる。
+- 値 *LocalAssessment*: 人ごとの評価（名前・ID・所属・セキュリティ・生まれた日・戦闘履歴・関係・脅威分類と理由）、一致したギャングの一覧（`gangs`: ギャング ID・本隊人数・一致した名前・最後の星系・時刻・構成・確からしさ）、全体の判定 `verdict`（`safe` / `caution` / `leave`）、判定理由（`hostilePresent` / `hunterPresent` / `gangMemberPresent` / `unknownPilotPresent`）、個人化の有無（`personalized`）、分析時刻（`analyzedAt`）。
+- `LocalAnalyzer`: 人ごとの評価と一致したギャングから全体の判定を出し、危険度の高い順（敵 → 味方以外の hunter → 味方以外の unknown → 味方以外の prey → 味方、同じ帯は名前の昇順）に並べる。
+  - §`leave`: 敵（`hostile`）がいる、味方以外の `hunter` がいる、または活動中のギャングのメンバー（味方以外）がいる。
   - §`caution`: `leave` ではなく、味方以外の `unknown` がいる。
   - §`safe`: それ以外（全員が味方か `prey`、または空の一覧）。
-  - §（将来）ローカルにいる人がギャングの一部なら、「本隊の人数、最後の目撃、次の星系にいるかもしれない」を出す。
-- ユースケース `AnalyzeLocal`: 貼り付けたテキストを *LocalSnapshot* にし、ポート `LocalPilotLookup`（コンテキスト境界を保つため `composition/` で Pilot・Diplomacy とつなぐ）で各パイロットを調べて `LocalAnalyzer` で評価する。空の一覧は外部に問い合わせず `safe` を返す。
+  - §ローカルにいる味方以外のパイロットが活動中のギャングのメンバーなら、`gangMemberPresent` とともに本隊の人数・一致した名前・最後の目撃星系・構成を `gangs` に出す。
+- ユースケース `AnalyzeLocal`: 貼り付けたテキストを *LocalSnapshot* にし、ポート `LocalPilotLookup`（コンテキスト境界を保つため `composition/` で Pilot・Diplomacy・Threat とつなぐ）で各パイロットと一致するギャングを調べて `LocalAnalyzer` で評価する。空の一覧は外部に問い合わせず `safe` を返す。
 
 ## Travel Watch（移動の見張り）― 中核
 
