@@ -6,6 +6,7 @@ import type { ActivityApi } from "../../application/activity-api.port";
 import type { AuthApi } from "../../application/auth-api.port";
 import type { DiplomacyApi } from "../../application/diplomacy-api.port";
 import type { JumpBridgesApi } from "../../application/jump-bridges-api.port";
+import type { LocalApi } from "../../application/local-api.port";
 import type { MapApi } from "../../application/map-api.port";
 import type { SettingsApi } from "../../application/settings-api.port";
 import type { UniverseSource } from "../../application/universe-source.port";
@@ -14,6 +15,7 @@ import { AuthApiProvider } from "../providers/auth-api.provider";
 import { DiplomacyApiProvider } from "../providers/diplomacy-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
 import { JumpBridgesApiProvider } from "../providers/jump-bridges-api.provider";
+import { LocalApiProvider } from "../providers/local-api.provider";
 import { MapApiProvider } from "../providers/map-api.provider";
 import { SettingsApiProvider } from "../providers/settings-api.provider";
 import { UniverseSourceProvider } from "../providers/universe-source.provider";
@@ -40,6 +42,20 @@ const activity: ActivityApi = {
   systems: () =>
     Promise.resolve({ kind: "ok", value: { systems: [], observedAt: "2026-12-09T09:00:00.000Z" } }),
 };
+const local: LocalApi = {
+  analyze: () =>
+    Promise.resolve({
+      kind: "ok",
+      value: {
+        verdict: "safe",
+        reasons: [],
+        pilots: [],
+        gangs: [],
+        personalized: false,
+        analyzedAt: "2026-12-09T09:15:00.000Z",
+      },
+    }),
+};
 const universe: UniverseSource = {
   load: () => Promise.resolve({ sde: { buildNumber: 3772124 } } as unknown as UniverseFile),
 };
@@ -53,9 +69,11 @@ function show() {
             <JumpBridgesApiProvider api={jumpBridges}>
               <DiplomacyApiProvider api={diplomacy}>
                 <ActivityApiProvider api={activity}>
-                  <MapApiProvider api={api}>
-                    <UniverseSourceProvider source={universe}>{children}</UniverseSourceProvider>
-                  </MapApiProvider>
+                  <LocalApiProvider api={local}>
+                    <MapApiProvider api={api}>
+                      <UniverseSourceProvider source={universe}>{children}</UniverseSourceProvider>
+                    </MapApiProvider>
+                  </LocalApiProvider>
                 </ActivityApiProvider>
               </DiplomacyApiProvider>
             </JumpBridgesApiProvider>
@@ -145,6 +163,36 @@ describe("SitePage", () => {
 
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Settings");
     expect(document.title).toBe("Settings – yomawari");
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("opens the local page at #/local, with its title focused, and goes back to the map", () => {
+    show();
+    const search = screen.getByLabelText<HTMLInputElement>("Find a system");
+
+    goTo("#/local");
+    const title = screen.getByRole("heading", { level: 1 });
+    expect(title.textContent).toBe("Local");
+    expect(document.activeElement).toBe(title);
+    expect(document.title).toBe("Local – yomawari");
+    expect(search.isConnected).toBe(true);
+    expect(search.closest("[hidden]")).not.toBeNull();
+
+    goTo("#/");
+    const mapTitle = screen.getByRole("heading", { level: 1 });
+    expect(mapTitle.textContent).toBe("yomawari");
+    expect(document.activeElement).toBe(mapTitle);
+    expect(document.title).toBe("yomawari");
+    expect(screen.getByLabelText<HTMLInputElement>("Find a system")).toBe(search);
+    expect(search.closest("[hidden]")).toBeNull();
+  });
+
+  it("opens straight on the local page when the address has #/local", () => {
+    window.history.replaceState(null, "", "/#/local");
+    show();
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Local");
+    expect(document.title).toBe("Local – yomawari");
     expect(document.activeElement).toBe(document.body);
   });
 });

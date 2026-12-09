@@ -2,6 +2,9 @@
   "app": {
     "title": "yomawari"
   },
+  "nav": {
+    "local": "Local"
+  },
   "search": {
     "label": "Find a system",
     "placeholder": "System name",
@@ -97,6 +100,69 @@
       "options": {
         "en": "English"
       }
+    }
+  },
+  "local": {
+    "title": "Local",
+    "documentTitle": "Local – yomawari",
+    "back": "Back to the map",
+    "input": {
+      "label": "Local pilot list",
+      "help": "Paste pilot names copied from Local chat, one per line (up to {{max}} pilots).",
+      "placeholder": "Pilot Alpha\nPilot Bravo"
+    },
+    "actions": {
+      "analyze": "Analyze",
+      "analyzing": "Analyzing…",
+      "clear": "Clear"
+    },
+    "errors": {
+      "badRequest": "Invalid input or more than {{max}} unique pilots.",
+      "failed": "Could not analyze local. Try again."
+    },
+    "verdict": {
+      "regionLabel": "Local assessment summary",
+      "safe": "Safe",
+      "caution": "Caution",
+      "leave": "Leave",
+      "unpersonalized": "Log in with EVE Online to include personal standings.",
+      "summary": "{{total}} pilots · {{hunters}} hunters · {{prey}} prey · {{unknown}} unknown · {{hostile}} hostile",
+      "reason": {
+        "hostilePresent": "Hostile pilot in local",
+        "hunterPresent": "Likely hunter in local",
+        "gangMemberPresent": "Known gang member in local",
+        "unknownPilotPresent": "Unclassified pilot in local"
+      }
+    },
+    "relation": {
+      "friendly": "Friendly",
+      "neutral": "Neutral",
+      "hostile": "Hostile"
+    },
+    "classification": {
+      "hunter": "Hunter",
+      "prey": "Prey",
+      "unknown": "Unknown"
+    },
+    "threatReason": {
+      "hostileStanding": "Hostile standing",
+      "lowSecurityStatus": "Low security status",
+      "highKillRatio": "High kill ratio",
+      "recentKills": "Recent PvP kills",
+      "moreLossesThanKills": "More losses than kills",
+      "youngCharacter": "Young character",
+      "npcCorpLowKills": "NPC corporation, low kills"
+    },
+    "table": {
+      "empty": "No pilots found in the pasted text.",
+      "pilot": "Pilot",
+      "relation": "Relation",
+      "classification": "Threat",
+      "record": "Kills / Losses",
+      "reasons": "Reasons",
+      "ratio": "{{kills}} / {{losses}}",
+      "recentKills": "{{count}} in 72h",
+      "none": "—"
     }
   }
 }

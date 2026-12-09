@@ -340,6 +340,14 @@ describe("AppPage", () => {
     expect(screen.getByRole("contentinfo").contains(link)).toBe(true);
     expect(link.getAttribute("href")).toBe("#/about");
   });
+
+  it("links to the local analysis page from the header", () => {
+    show(fakeApi());
+
+    const link = screen.getByRole("link", { name: "Local" });
+    expect(screen.getByRole("banner").contains(link)).toBe(true);
+    expect(link.getAttribute("href")).toBe("#/local");
+  });
   it("puts the login link in the header when logged out", async () => {
     show(fakeApi());
 

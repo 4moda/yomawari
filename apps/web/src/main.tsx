@@ -4,6 +4,7 @@ import { ActivityApiClient } from "./infrastructure/activity-api.client";
 import { AuthApiClient } from "./infrastructure/auth-api.client";
 import { DiplomacyApiClient } from "./infrastructure/diplomacy-api.client";
 import { JumpBridgesApiClient } from "./infrastructure/jump-bridges-api.client";
+import { LocalApiClient } from "./infrastructure/local-api.client";
 import { MapApiClient } from "./infrastructure/map-api.client";
 import { SettingsApiClient } from "./infrastructure/settings-api.client";
 import { UniverseFileClient } from "./infrastructure/universe-file.client";
@@ -13,6 +14,7 @@ import { AuthApiProvider } from "./presentation/providers/auth-api.provider";
 import { DiplomacyApiProvider } from "./presentation/providers/diplomacy-api.provider";
 import { I18nProvider } from "./presentation/providers/i18n.provider";
 import { JumpBridgesApiProvider } from "./presentation/providers/jump-bridges-api.provider";
+import { LocalApiProvider } from "./presentation/providers/local-api.provider";
 import { MapApiProvider } from "./presentation/providers/map-api.provider";
 import { SettingsApiProvider } from "./presentation/providers/settings-api.provider";
 import { UniverseSourceProvider } from "./presentation/providers/universe-source.provider";
@@ -31,11 +33,13 @@ createRoot(root).render(
           <JumpBridgesApiProvider api={new JumpBridgesApiClient()}>
             <DiplomacyApiProvider api={new DiplomacyApiClient()}>
               <ActivityApiProvider api={new ActivityApiClient()}>
-                <MapApiProvider api={new MapApiClient()}>
-                  <UniverseSourceProvider source={new UniverseFileClient()}>
-                    <SitePage />
-                  </UniverseSourceProvider>
-                </MapApiProvider>
+                <LocalApiProvider api={new LocalApiClient()}>
+                  <MapApiProvider api={new MapApiClient()}>
+                    <UniverseSourceProvider source={new UniverseFileClient()}>
+                      <SitePage />
+                    </UniverseSourceProvider>
+                  </MapApiProvider>
+                </LocalApiProvider>
               </ActivityApiProvider>
             </DiplomacyApiProvider>
           </JumpBridgesApiProvider>

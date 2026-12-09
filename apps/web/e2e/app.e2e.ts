@@ -27,9 +27,12 @@ test("the auth API answers through the proxy, with login off when SSO is not con
   const login = await page.request.get("/api/auth/login", { maxRedirects: 0 });
   expect(login.status()).toBe(503);
 
-  // So the header shows neither the login link nor a character.
+  // So the header shows neither the login link nor a character (only the Local link).
   await page.goto("/");
-  await expect(page.getByRole("banner").getByRole("link")).toHaveCount(0);
+  await expect(
+    page.getByRole("banner").getByRole("link", { name: "Log in with EVE Online" }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("banner").getByRole("link", { name: "Settings" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Log out" })).toHaveCount(0);
 
   // A log out from the page goes through the Vite proxy and passes the server's origin check.
@@ -652,4 +655,100 @@ test("opening #/settings while logged out shows the login-required notice", asyn
   await page.getByRole("link", { name: "Back to the map" }).click();
   await expect(page).toHaveTitle("yomawari");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("yomawari");
+});
+
+test("the local page analyzes pasted pilot names and preserves map state on return (server mocked)", async ({
+  page,
+}) => {
+  let receivedText: string | null = null;
+  await page.route("**/api/local/analyze", (route) => {
+    const body = route.request().postDataJSON() as { text: string };
+    receivedText = body.text;
+    return route.fulfill({
+      json: {
+        verdict: "leave",
+        reasons: ["hostilePresent", "hunterPresent"],
+        pilots: [
+          {
+            name: "Pilot Alpha",
+            characterId: 91000010,
+            corporationId: 98000010,
+            allianceId: 99000010,
+            securityStatus: -4.2,
+            birthday: "2018-04-12T00:00:00.000Z",
+            isNpcCorp: false,
+            kills: 210,
+            losses: 15,
+            recentKillCount72h: 4,
+            relation: "hostile",
+            classification: "hunter",
+            reasons: ["hostileStanding", "lowSecurityStatus", "highKillRatio", "recentKills"],
+          },
+          {
+            name: "Pilot Bravo",
+            characterId: 91000011,
+            corporationId: 98000011,
+            allianceId: null,
+            securityStatus: 0.4,
+            birthday: "2022-01-10T00:00:00.000Z",
+            isNpcCorp: false,
+            kills: 12,
+            losses: 10,
+            recentKillCount72h: 0,
+            relation: "neutral",
+            classification: "unknown",
+            reasons: [],
+          },
+          {
+            name: "Pilot Charlie",
+            characterId: 91000012,
+            corporationId: 1000167,
+            allianceId: null,
+            securityStatus: 2.1,
+            birthday: "2026-11-01T00:00:00.000Z",
+            isNpcCorp: true,
+            kills: 1,
+            losses: 8,
+            recentKillCount72h: 0,
+            relation: "friendly",
+            classification: "prey",
+            reasons: ["moreLossesThanKills", "youngCharacter", "npcCorpLowKills"],
+          },
+        ],
+        gangs: [],
+        personalized: true,
+        analyzedAt: "2026-12-09T09:15:00.000Z",
+      },
+    });
+  });
+
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+
+  await page.getByRole("banner").getByRole("link", { name: "Local" }).click();
+  await expect(page).toHaveURL(/#\/local$/);
+  await expect(page).toHaveTitle("Local – yomawari");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Local");
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+
+  await page.getByLabel("Local pilot list").fill("Pilot Alpha\nPilot Bravo\nPilot Charlie");
+  await page.getByRole("button", { name: "Analyze" }).click();
+
+  await expect(page.getByRole("status")).toContainText("Leave");
+  await expect(page.getByRole("status")).toContainText(
+    "3 pilots · 1 hunters · 1 prey · 1 unknown · 1 hostile",
+  );
+  await expect(page.getByRole("rowheader", { name: "Pilot Alpha" })).toBeVisible();
+  await expect(page.getByRole("rowheader", { name: "Pilot Bravo" })).toBeVisible();
+  await expect(page.getByRole("rowheader", { name: "Pilot Charlie" })).toBeVisible();
+  expect(receivedText).toBe("Pilot Alpha\nPilot Bravo\nPilot Charlie");
+
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("local-page.png", { fullPage: true });
+
+  await page.getByRole("link", { name: "Back to the map" }).click();
+  await expect(page).toHaveTitle("yomawari");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("yomawari");
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
 });
