@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  activityDotPaths,
   sovereigntyDotPaths,
   type SovereigntyRelation,
+  type SystemActivityCounts,
   universePaths,
 } from "./universe-paths.service";
 
@@ -118,6 +120,59 @@ describe("sovereigntyDotPaths", () => {
       hostile: "",
       neutral: "",
       unheld: "M10 20h0M30 40h0",
+    });
+  });
+});
+
+describe("activityDotPaths", () => {
+  const counts = (part: Partial<SystemActivityCounts> = {}): SystemActivityCounts => ({
+    shipJumps: part.shipJumps ?? 0,
+    shipKills: part.shipKills ?? 0,
+    podKills: part.podKills ?? 0,
+    npcKills: part.npcKills ?? 0,
+    recentKills: part.recentKills ?? 0,
+  });
+
+  it("classifies systems into flashpoint, hot, busy, and quiet tiers", () => {
+    const systems = [
+      { id: 1, x: 10, y: 10, band: "low" as const }, // flashpoint: 2 + 1 + 2 = 5
+      { id: 2, x: 20, y: 20, band: "low" as const }, // hot: 1 + 2 + 1 = 4
+      { id: 3, x: 30, y: 30, band: "high" as const }, // busy: shipJumps >= 10
+      { id: 4, x: 40, y: 40, band: "null" as const }, // busy: npcKills >= 20
+      { id: 5, x: 50, y: 50, band: "high" as const }, // quiet: below thresholds (9 jumps, 19 npc)
+      { id: 6, x: 60, y: 60, band: "null" as const }, // quiet: absent from map
+    ];
+    const activity = new Map<number, SystemActivityCounts>([
+      [1, counts({ shipKills: 2, podKills: 1, recentKills: 2, shipJumps: 100 })],
+      [2, counts({ shipKills: 1, podKills: 2, recentKills: 1 })],
+      [3, counts({ shipJumps: 10 })],
+      [4, counts({ npcKills: 20 })],
+      [5, counts({ shipJumps: 9, npcKills: 19 })],
+      [999, counts({ shipKills: 50 })], // ignored: not in systems
+    ]);
+
+    expect(activityDotPaths(systems, activity)).toEqual({
+      flashpoint: "M10 10h0",
+      hot: "M20 20h0",
+      busy: "M30 30h0M40 40h0",
+      quiet: "M50 50h0M60 60h0",
+    });
+  });
+
+  it("places every system in quiet when activity is empty", () => {
+    expect(
+      activityDotPaths(
+        [
+          { id: 1, x: 10, y: 20, band: "high" },
+          { id: 2, x: 30, y: 40.5, band: "null" },
+        ],
+        new Map(),
+      ),
+    ).toEqual({
+      flashpoint: "",
+      hot: "",
+      busy: "",
+      quiet: "M10 20h0M30 40.5h0",
     });
   });
 });

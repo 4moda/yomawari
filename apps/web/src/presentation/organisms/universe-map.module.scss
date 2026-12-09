@@ -97,6 +97,24 @@
   stroke-opacity: 0.4;
 }
 
+// Activity mode: quiet systems dimmed beneath traffic/ratting (busy) and PvP kills (hot, flashpoint).
+.flashpoint {
+  stroke: var(--color-danger);
+}
+
+.hot {
+  stroke: var(--color-warning);
+}
+
+.busy {
+  stroke: var(--color-accent);
+}
+
+.quiet {
+  stroke: var(--color-text-muted);
+  stroke-opacity: 0.4;
+}
+
 // The ring around the selected system, above the dots and below the names. Like the names, the
 // scale undoes the zoom and the box's scale, so the radius and the stroke are screen pixels. The
 // radius follows the dot: 7 px past its edge (9 px around a 4 px dot).

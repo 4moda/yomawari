@@ -1,6 +1,6 @@
 # 0008 全体の地図の描き方
 
-- 状態: 決定（2026-12-07）、10f-1・10f-1b・10f-2・10f-4・11c-2・12d で更新（2026-12-08）
+- 状態: 決定（2026-12-07）、10f-1・10f-1b・10f-2・10f-4・11c-2・12d・13b で更新（2026-12-09）
 
 ## 決定
 
@@ -11,7 +11,7 @@
   - 色はテーマの `var(--color-sec-*)` と `var(--color-text-muted)`。
   - path の文字列は web の domain の純粋な関数（`universe-paths.service.ts`）で作る。
   - 利用者が登録した Ansiblex のジャンプブリッジ（11c-2）は、ゲートと同じ線の層に、ゲートの直後の別の `<path>` として描く（ゲートと違うのは線の種類だけ）。破線（`stroke-dasharray`）、`vector-effect: non-scaling-stroke`、色は `var(--color-accent)`。ゲートの path と同じ作り方（`M x y L x y`）で、端が地図にない組（J-space）は除き、1つもなければ `<path>` を出さない。ログインしている時だけ `GET /api/jump-bridges` から読み、読めない間や失敗した時は描かないだけで、地図は止めない。ズームの間に React が描き直さないのは同じ。
-  - 星系の点の色モード切り替え（12d）は、地図の左上に重ねた `Security` / `Sovereignty` の切り替えボタン（`MapModeSwitch`、右上のズームボタンと対になる不透明な背景）で行う。`Security`（既定）はセキュリティ帯の `<path>` 3つ、`Sovereignty` は主権のスタンディング関係ごとの `<path>` 4つ（下に `unheld`、上に `neutral`・`friendly`・`hostile`。`sovereigntyDotPaths` で同じ `M x y h0` 形式にまとめる）に切り替える。色はテーマの `var(--color-ok)`（friendly）・`var(--color-danger)`（hostile）・`var(--color-warning)`（neutral）・`var(--color-text-muted)`（unheld、不透明度を下げて主権星系を引き立てる）。`GET /api/diplomacy/sovereignty` は `Sovereignty` を選んだ時だけ読み込み、ログイン状態が変わったら読み直す。読み込み中や失敗しても地図は止めず、切り替えの下に控えめな状態表示を出す。ズームやドラッグの間に React が描き直さないのは同じ。
+  - 星系の点の色モード切り替え（12d・13b）は、地図の左上に重ねた `Security` / `Sovereignty` / `Activity` の切り替えボタン（`MapModeSwitch`、右上のズームボタンと対になる不透明な背景）で行う。`Security`（既定）はセキュリティ帯の `<path>` 3つ、`Sovereignty` は主権のスタンディング関係ごとの `<path>` 4つ（下に `unheld`、上に `neutral`・`friendly`・`hostile`。`sovereigntyDotPaths`）、`Activity` は直近の活動度ごとの `<path>` 4つ（下に `quiet`、上に `busy`・`hot`・`flashpoint`。`activityDotPaths`）に、同じ `M x y h0` 形式で切り替える。色はテーマ変数のみ使い、`Sovereignty` は `var(--color-ok)`・`var(--color-danger)`・`var(--color-warning)`・低不透明度の `var(--color-text-muted)`、`Activity` は `var(--color-danger)`（flashpoint: `shipKills + podKills + recentKills >= 5`）・`var(--color-warning)`（hot: `>= 1`）・`var(--color-accent)`（busy: `shipJumps >= 10 || npcKills >= 20`）・低不透明度の `var(--color-text-muted)`（quiet）。`GET /api/diplomacy/sovereignty` と `GET /api/activity/systems` は対応するモードを選んだ時だけ読み込み（`Sovereignty` はログイン状態が変わったら読み直す）、読み込み中や失敗しても地図は止めず切り替えの下に控えめな状態表示を出す。ズームやドラッグの間に React が描き直さないのは同じ。
 - 層は下から、ゲートの線、星系の点、これから足す情報（主権、キル、インテル、ルート）、名前。上の2つは React の SVG で、印や文字の大きさを `--map-zoom` で戻す（10d と同じ）。
 - ズームは d3-zoom で、ズームの間は層の `transform` を DOM に直接書き、React は描き直さない（10d-1 と同じ）。
 - ズームの1段は 1.5 倍で、ボタン1回とホイール1目盛り（100 px か 3 行）を同じにする（10f-1）。d3-zoom の `wheelDelta` を変える。目盛りは整数に丸めるので、画面の拡大率やブラウザーのズームで 125 px や 111 px になっても1段（10f-1b）。半目盛りより小さい動き（トラックパッドのスクロール）とピンチ（ctrlKey）は、d3-zoom のままの速さにする（同じだけ速めると速すぎる。10f-1b）。

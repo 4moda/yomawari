@@ -1,0 +1,119 @@
+import { describe, expect, it, vi } from "vitest";
+import type { SystemActivityResponse } from "@yomawari/shared/activity";
+import { ActivityApiClient } from "./activity-api.client";
+
+function answering(status: number, body: unknown) {
+  return vi.fn<typeof fetch>(() => Promise.resolve(Response.json(body, { status })));
+}
+
+const sample: SystemActivityResponse = {
+  systems: [
+    {
+      systemId: 30000142,
+      shipJumps: 420,
+      shipKills: 2,
+      podKills: 1,
+      npcKills: 15,
+      recentKills: 0,
+    },
+    {
+      systemId: 30002813,
+      shipJumps: 85,
+      shipKills: 4,
+      podKills: 2,
+      npcKills: 0,
+      recentKills: 3,
+    },
+  ],
+  observedAt: "2026-12-09T09:00:00.000Z",
+};
+
+describe("ActivityApiClient", () => {
+  it("loads per-system activity with GET", async () => {
+    const fetchFn = answering(200, sample);
+
+    const result = await new ActivityApiClient(fetchFn).systems();
+
+    expect(fetchFn).toHaveBeenCalledWith("/api/activity/systems");
+    expect(result).toEqual({ kind: "ok", value: sample });
+  });
+
+  it("accepts an empty systems list", async () => {
+    const empty: SystemActivityResponse = { systems: [], observedAt: "2026-12-09T09:00:00.000Z" };
+
+    expect(await new ActivityApiClient(answering(200, empty)).systems()).toEqual({
+      kind: "ok",
+      value: empty,
+    });
+  });
+
+  it.each([
+    ["unavailable", 503, "unavailable", "ESI unreachable"],
+    ["internal", 500, "internal", "Oops"],
+  ] as const)("returns the %s error code from an error body", async (_name, status, code, msg) => {
+    const fetchFn = answering(status, { error: { code, message: msg } });
+
+    expect(await new ActivityApiClient(fetchFn).systems()).toEqual({ kind: "error", code });
+  });
+
+  it.each([
+    ["no systems list", 200, { observedAt: "2026-12-09T09:00:00.000Z" }],
+    ["missing observedAt", 200, { systems: [] }],
+    [
+      "a negative count",
+      200,
+      {
+        systems: [
+          {
+            systemId: 30000142,
+            shipJumps: -1,
+            shipKills: 0,
+            podKills: 0,
+            npcKills: 0,
+            recentKills: 0,
+          },
+        ],
+        observedAt: "2026-12-09T09:00:00.000Z",
+      },
+    ],
+    [
+      "a non-integer system id",
+      200,
+      {
+        systems: [
+          {
+            systemId: 1.5,
+            shipJumps: 0,
+            shipKills: 0,
+            podKills: 0,
+            npcKills: 0,
+            recentKills: 0,
+          },
+        ],
+        observedAt: "2026-12-09T09:00:00.000Z",
+      },
+    ],
+    ["a failed status without an error body", 502, sample],
+  ])("treats %s as internal", async (_name, status, body) => {
+    expect(await new ActivityApiClient(answering(status, body)).systems()).toEqual({
+      kind: "error",
+      code: "internal",
+    });
+  });
+
+  it("treats a failed request or non-JSON body as internal", async () => {
+    const offline = vi.fn<typeof fetch>(() => Promise.reject(new TypeError("Failed to fetch")));
+    const notJson = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response("<html>error</html>", { status: 500 })),
+    );
+
+    expect(await new ActivityApiClient(offline).systems()).toEqual({
+      kind: "error",
+      code: "internal",
+    });
+    expect(await new ActivityApiClient(notJson).systems()).toEqual({
+      kind: "error",
+      code: "internal",
+    });
+  });
+});

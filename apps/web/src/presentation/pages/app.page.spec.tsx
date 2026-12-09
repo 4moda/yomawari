@@ -2,11 +2,13 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UniverseFile } from "@yomawari/shared/universe";
+import type { ActivityApi } from "../../application/activity-api.port";
 import type { AuthApi } from "../../application/auth-api.port";
 import type { DiplomacyApi } from "../../application/diplomacy-api.port";
 import type { JumpBridgesApi } from "../../application/jump-bridges-api.port";
 import type { MapApi } from "../../application/map-api.port";
 import type { UniverseSource } from "../../application/universe-source.port";
+import { ActivityApiProvider } from "../providers/activity-api.provider";
 import { AuthApiProvider } from "../providers/auth-api.provider";
 import { DiplomacyApiProvider } from "../providers/diplomacy-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
@@ -111,12 +113,44 @@ function fakeDiplomacy() {
   };
 }
 
+function fakeActivity() {
+  return {
+    systems: vi.fn<ActivityApi["systems"]>(() =>
+      Promise.resolve({
+        kind: "ok",
+        value: {
+          systems: [
+            {
+              systemId: 30000142,
+              shipJumps: 250,
+              shipKills: 0,
+              podKills: 0,
+              npcKills: 0,
+              recentKills: 0,
+            },
+            {
+              systemId: 30000144,
+              shipJumps: 40,
+              shipKills: 4,
+              podKills: 1,
+              npcKills: 0,
+              recentKills: 1,
+            },
+          ],
+          observedAt: "2026-12-09T09:00:00.000Z",
+        },
+      }),
+    ),
+  };
+}
+
 function show(
   api: MapApi,
   source: UniverseSource = universe,
   auth: AuthApi = fakeAuth(),
   jumpBridges: JumpBridgesApi = fakeJumpBridges(),
   diplomacy: DiplomacyApi = fakeDiplomacy(),
+  activity: ActivityApi = fakeActivity(),
 ) {
   render(<AppPage />, {
     wrapper: ({ children }: { children: ReactNode }) => (
@@ -124,9 +158,11 @@ function show(
         <AuthApiProvider api={auth}>
           <JumpBridgesApiProvider api={jumpBridges}>
             <DiplomacyApiProvider api={diplomacy}>
-              <MapApiProvider api={api}>
-                <UniverseSourceProvider source={source}>{children}</UniverseSourceProvider>
-              </MapApiProvider>
+              <ActivityApiProvider api={activity}>
+                <MapApiProvider api={api}>
+                  <UniverseSourceProvider source={source}>{children}</UniverseSourceProvider>
+                </MapApiProvider>
+              </ActivityApiProvider>
             </DiplomacyApiProvider>
           </JumpBridgesApiProvider>
         </AuthApiProvider>
@@ -416,5 +452,23 @@ describe("AppPage", () => {
       expect(map.querySelector("[class*=neutral]")?.getAttribute("d")).toBe("M100 200h0");
     });
     expect(map.querySelector("[class*=friendly]")?.getAttribute("d")).toBe("");
+  });
+
+  it("loads activity only when switching to activity mode and draws activity dot paths", async () => {
+    const activity = fakeActivity();
+    show(fakeApi(), universeWithJita, fakeAuth(), fakeJumpBridges(), fakeDiplomacy(), activity);
+    const map = await screen.findByRole("img", { name: "Universe map" });
+
+    expect(activity.systems).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Activity" }));
+    await waitFor(() => {
+      expect(map.querySelector("[class*=busy]")?.getAttribute("d")).toBe("M100 200h0");
+    });
+    expect(map.querySelector("[class*=flashpoint]")?.getAttribute("d")).toBe("M120 200h0");
+    expect(activity.systems).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Security" }));
+    expect(map.querySelectorAll("path")).toHaveLength(4);
   });
 });

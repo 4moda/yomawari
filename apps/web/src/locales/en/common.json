@@ -26,8 +26,11 @@
     "label": "Map colour mode",
     "security": "Security",
     "sovereignty": "Sovereignty",
-    "loading": "Loading sovereignty…",
-    "failed": "Could not load sovereignty."
+    "activity": "Activity",
+    "loadingSovereignty": "Loading sovereignty…",
+    "failedSovereignty": "Could not load sovereignty.",
+    "loadingActivity": "Loading activity…",
+    "failedActivity": "Could not load activity."
   },
   "auth": {
     "logIn": "Log in with EVE Online",

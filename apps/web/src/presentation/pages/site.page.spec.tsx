@@ -2,12 +2,14 @@ import { act, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { UniverseFile } from "@yomawari/shared/universe";
+import type { ActivityApi } from "../../application/activity-api.port";
 import type { AuthApi } from "../../application/auth-api.port";
 import type { DiplomacyApi } from "../../application/diplomacy-api.port";
 import type { JumpBridgesApi } from "../../application/jump-bridges-api.port";
 import type { MapApi } from "../../application/map-api.port";
 import type { SettingsApi } from "../../application/settings-api.port";
 import type { UniverseSource } from "../../application/universe-source.port";
+import { ActivityApiProvider } from "../providers/activity-api.provider";
 import { AuthApiProvider } from "../providers/auth-api.provider";
 import { DiplomacyApiProvider } from "../providers/diplomacy-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
@@ -34,6 +36,10 @@ const jumpBridges: JumpBridgesApi = {
 const diplomacy: DiplomacyApi = {
   sovereignty: () => Promise.resolve({ kind: "ok", value: { systems: [], personalized: false } }),
 };
+const activity: ActivityApi = {
+  systems: () =>
+    Promise.resolve({ kind: "ok", value: { systems: [], observedAt: "2026-12-09T09:00:00.000Z" } }),
+};
 const universe: UniverseSource = {
   load: () => Promise.resolve({ sde: { buildNumber: 3772124 } } as unknown as UniverseFile),
 };
@@ -46,9 +52,11 @@ function show() {
           <SettingsApiProvider api={settings}>
             <JumpBridgesApiProvider api={jumpBridges}>
               <DiplomacyApiProvider api={diplomacy}>
-                <MapApiProvider api={api}>
-                  <UniverseSourceProvider source={universe}>{children}</UniverseSourceProvider>
-                </MapApiProvider>
+                <ActivityApiProvider api={activity}>
+                  <MapApiProvider api={api}>
+                    <UniverseSourceProvider source={universe}>{children}</UniverseSourceProvider>
+                  </MapApiProvider>
+                </ActivityApiProvider>
               </DiplomacyApiProvider>
             </JumpBridgesApiProvider>
           </SettingsApiProvider>
