@@ -7,6 +7,7 @@ import type { AuthApi } from "../../application/auth-api.port";
 import type { DiplomacyApi } from "../../application/diplomacy-api.port";
 import type { JumpBridgesApi } from "../../application/jump-bridges-api.port";
 import type { MapApi } from "../../application/map-api.port";
+import type { ThreatApi } from "../../application/threat-api.port";
 import type { UniverseSource } from "../../application/universe-source.port";
 import { ActivityApiProvider } from "../providers/activity-api.provider";
 import { AuthApiProvider } from "../providers/auth-api.provider";
@@ -14,6 +15,7 @@ import { DiplomacyApiProvider } from "../providers/diplomacy-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
 import { JumpBridgesApiProvider } from "../providers/jump-bridges-api.provider";
 import { MapApiProvider } from "../providers/map-api.provider";
+import { ThreatApiProvider } from "../providers/threat-api.provider";
 import { UniverseSourceProvider } from "../providers/universe-source.provider";
 import { AppPage } from "./app.page";
 
@@ -144,6 +146,32 @@ function fakeActivity() {
   };
 }
 
+function fakeThreat() {
+  return {
+    gangs: vi.fn<ThreatApi["gangs"]>(() =>
+      Promise.resolve({
+        kind: "ok",
+        value: {
+          gangs: [
+            {
+              id: "gang-1",
+              memberCount: 5,
+              memberIds: [1, 2, 3, 4, 5],
+              lastSystemId: 30000142,
+              lastSystemName: "Jita",
+              lastSeenAt: "2026-12-09T09:30:00.000Z",
+              capabilities: ["interdictor"],
+              confidence: 0.9,
+              sightings: [],
+            },
+          ],
+          observedAt: "2026-12-09T09:35:00.000Z",
+        },
+      }),
+    ),
+  };
+}
+
 function show(
   api: MapApi,
   source: UniverseSource = universe,
@@ -151,6 +179,7 @@ function show(
   jumpBridges: JumpBridgesApi = fakeJumpBridges(),
   diplomacy: DiplomacyApi = fakeDiplomacy(),
   activity: ActivityApi = fakeActivity(),
+  threat: ThreatApi = fakeThreat(),
 ) {
   render(<AppPage />, {
     wrapper: ({ children }: { children: ReactNode }) => (
@@ -159,9 +188,11 @@ function show(
           <JumpBridgesApiProvider api={jumpBridges}>
             <DiplomacyApiProvider api={diplomacy}>
               <ActivityApiProvider api={activity}>
-                <MapApiProvider api={api}>
-                  <UniverseSourceProvider source={source}>{children}</UniverseSourceProvider>
-                </MapApiProvider>
+                <ThreatApiProvider api={threat}>
+                  <MapApiProvider api={api}>
+                    <UniverseSourceProvider source={source}>{children}</UniverseSourceProvider>
+                  </MapApiProvider>
+                </ThreatApiProvider>
               </ActivityApiProvider>
             </DiplomacyApiProvider>
           </JumpBridgesApiProvider>
@@ -477,6 +508,32 @@ describe("AppPage", () => {
     expect(activity.systems).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Security" }));
+    expect(map.querySelectorAll("path")).toHaveLength(4);
+  });
+
+  it("loads threats only when switching to threats mode and draws active gang rings", async () => {
+    const threat = fakeThreat();
+    show(
+      fakeApi(),
+      universeWithJita,
+      fakeAuth(),
+      fakeJumpBridges(),
+      fakeDiplomacy(),
+      fakeActivity(),
+      threat,
+    );
+    const map = await screen.findByRole("img", { name: "Universe map" });
+
+    expect(threat.gangs).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Threats" }));
+    await waitFor(() => {
+      expect(map.querySelectorAll("[class*=gang-ring]")).toHaveLength(1);
+    });
+    expect(threat.gangs).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Security" }));
+    expect(map.querySelectorAll("[class*=gang-ring]")).toHaveLength(0);
     expect(map.querySelectorAll("path")).toHaveLength(4);
   });
 });

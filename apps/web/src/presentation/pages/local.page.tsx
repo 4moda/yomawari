@@ -2,6 +2,7 @@ import { LOCAL_MAX_PILOTS, type LocalAnalyzeResponse } from "@yomawari/shared/lo
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
+import { LocalGangAlerts } from "../molecules/local-gang-alerts.component";
 import { LocalPilotTable } from "../molecules/local-pilot-table.component";
 import { useLocalApi } from "../providers/local-api.provider";
 import { AppShellTemplate } from "../templates/app-shell.template";
@@ -149,6 +150,7 @@ export function LocalPage() {
               )}
             </div>
 
+            <LocalGangAlerts gangs={result.gangs} />
             <LocalPilotTable pilots={result.pilots} />
           </section>
         )}

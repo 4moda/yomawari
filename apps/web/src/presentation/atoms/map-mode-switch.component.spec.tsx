@@ -4,7 +4,7 @@ import { I18nProvider } from "../providers/i18n.provider";
 import { MapModeSwitch } from "./map-mode-switch.component";
 
 describe("MapModeSwitch", () => {
-  it("is a labelled group of three toggle buttons with aria-pressed", () => {
+  it("is a labelled group of four toggle buttons with aria-pressed", () => {
     render(<MapModeSwitch mode="security" onChange={vi.fn()} />, { wrapper: I18nProvider });
 
     const group = screen.getByRole("group", { name: "Map colour mode" });
@@ -13,14 +13,12 @@ describe("MapModeSwitch", () => {
       ["button", "Security"],
       ["button", "Sovereignty"],
       ["button", "Activity"],
+      ["button", "Threats"],
     ]);
     expect(screen.getByRole("button", { name: "Security" }).getAttribute("aria-pressed")).toBe(
       "true",
     );
-    expect(screen.getByRole("button", { name: "Sovereignty" }).getAttribute("aria-pressed")).toBe(
-      "false",
-    );
-    expect(screen.getByRole("button", { name: "Activity" }).getAttribute("aria-pressed")).toBe(
+    expect(screen.getByRole("button", { name: "Threats" }).getAttribute("aria-pressed")).toBe(
       "false",
     );
   });
@@ -40,8 +38,11 @@ describe("MapModeSwitch", () => {
     fireEvent.click(screen.getByRole("button", { name: "Activity" }));
     expect(onChange).toHaveBeenLastCalledWith("activity");
 
-    rerender(<MapModeSwitch mode="activity" onChange={onChange} />);
-    expect(screen.getByRole("button", { name: "Activity" }).getAttribute("aria-pressed")).toBe(
+    fireEvent.click(screen.getByRole("button", { name: "Threats" }));
+    expect(onChange).toHaveBeenLastCalledWith("threats");
+
+    rerender(<MapModeSwitch mode="threats" onChange={onChange} />);
+    expect(screen.getByRole("button", { name: "Threats" }).getAttribute("aria-pressed")).toBe(
       "true",
     );
     fireEvent.click(screen.getByRole("button", { name: "Security" }));
@@ -55,16 +56,16 @@ describe("MapModeSwitch", () => {
     );
     expect(screen.getByRole("status").textContent).toBe("Loading sovereignty…");
 
-    rerender(<MapModeSwitch mode="sovereignty" onChange={vi.fn()} status="failed" />);
-    expect(screen.getByRole("alert").textContent).toBe("Could not load sovereignty.");
-
-    rerender(<MapModeSwitch mode="activity" onChange={vi.fn()} status="loading" />);
-    expect(screen.getByRole("status").textContent).toBe("Loading activity…");
-
     rerender(<MapModeSwitch mode="activity" onChange={vi.fn()} status="failed" />);
     expect(screen.getByRole("alert").textContent).toBe("Could not load activity.");
 
-    rerender(<MapModeSwitch mode="activity" onChange={vi.fn()} status="ok" />);
+    rerender(<MapModeSwitch mode="threats" onChange={vi.fn()} status="loading" />);
+    expect(screen.getByRole("status").textContent).toBe("Loading threats…");
+
+    rerender(<MapModeSwitch mode="threats" onChange={vi.fn()} status="failed" />);
+    expect(screen.getByRole("alert").textContent).toBe("Could not load threats.");
+
+    rerender(<MapModeSwitch mode="threats" onChange={vi.fn()} status="ok" />);
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });

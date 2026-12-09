@@ -30,10 +30,13 @@
     "security": "Security",
     "sovereignty": "Sovereignty",
     "activity": "Activity",
+    "threats": "Threats",
     "loadingSovereignty": "Loading sovereignty…",
     "failedSovereignty": "Could not load sovereignty.",
     "loadingActivity": "Loading activity…",
-    "failedActivity": "Could not load activity."
+    "failedActivity": "Could not load activity.",
+    "loadingThreats": "Loading threats…",
+    "failedThreats": "Could not load threats."
   },
   "auth": {
     "logIn": "Log in with EVE Online",
@@ -163,6 +166,21 @@
       "ratio": "{{kills}} / {{losses}}",
       "recentKills": "{{count}} in 72h",
       "none": "—"
+    },
+    "gangs": {
+      "heading": "Active gangs detected in local",
+      "matchedSummary": "{{matched}} of {{total}} members in local",
+      "pilotsLabel": "Matched: {{names}}",
+      "lastSeen": "Last seen: {{system}}",
+      "unknownSystem": "Unknown system",
+      "confidence": "{{percent}}% confidence",
+      "capability": {
+        "interdictor": "Interdictor",
+        "heavyInterdictor": "Heavy Interdictor",
+        "blackOps": "Black Ops",
+        "cyno": "Cyno",
+        "capital": "Capital"
+      }
     }
   }
 }

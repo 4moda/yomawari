@@ -504,6 +504,117 @@ test("the universe map switches dot colour mode to activity and back (server moc
   await expect(securityButton).toHaveAttribute("aria-pressed", "true");
   await expect(layer.locator("path")).toHaveCount(4);
 });
+
+test("the universe map switches dot colour mode to threats and draws active gang rings (server mocked)", async ({
+  page,
+}) => {
+  // Three realistic active gangs in different regions with decreasing confidence (fresh -> aged):
+  // Tama (Black Rise), Amamake (Heimatar), and 1DQ1-A (Delve).
+  const universeResponse = await page.request.get("/data/universe.json");
+  const universe = (await universeResponse.json()) as {
+    systems: { id: number; name: string }[];
+  };
+  const idByName = new Map(universe.systems.map((s) => [s.name, s.id]));
+  const tama = idByName.get("Tama") ?? 30002813;
+  const amamake = idByName.get("Amamake") ?? 30002537;
+  const delveHub = idByName.get("1DQ1-A") ?? 30004759;
+
+  let threatRequests = 0;
+  await page.route("**/api/threats/gangs", (route) => {
+    threatRequests += 1;
+    return route.fulfill({
+      json: {
+        gangs: [
+          {
+            id: "gang-tama",
+            memberCount: 8,
+            memberIds: [1, 2, 3, 4, 5, 6, 7, 8],
+            lastSystemId: tama,
+            lastSystemName: "Tama",
+            lastSeenAt: "2026-12-09T09:30:00.000Z",
+            capabilities: ["interdictor", "cyno"],
+            confidence: 0.95,
+            sightings: [
+              {
+                systemId: tama,
+                systemName: "Tama",
+                observedAt: "2026-12-09T09:30:00.000Z",
+                source: "killmail",
+              },
+            ],
+          },
+          {
+            id: "gang-amamake",
+            memberCount: 5,
+            memberIds: [11, 12, 13, 14, 15],
+            lastSystemId: amamake,
+            lastSystemName: "Amamake",
+            lastSeenAt: "2026-12-09T08:50:00.000Z",
+            capabilities: ["blackOps"],
+            confidence: 0.65,
+            sightings: [
+              {
+                systemId: amamake,
+                systemName: "Amamake",
+                observedAt: "2026-12-09T08:50:00.000Z",
+                source: "killmail",
+              },
+            ],
+          },
+          {
+            id: "gang-delve",
+            memberCount: 4,
+            memberIds: [21, 22, 23, 24],
+            lastSystemId: delveHub,
+            lastSystemName: "1DQ1-A",
+            lastSeenAt: "2026-12-09T08:15:00.000Z",
+            capabilities: ["heavyInterdictor"],
+            confidence: 0.35,
+            sightings: [
+              {
+                systemId: delveHub,
+                systemName: "1DQ1-A",
+                observedAt: "2026-12-09T08:15:00.000Z",
+                source: "killmail",
+              },
+            ],
+          },
+        ],
+        observedAt: "2026-12-09T09:35:00.000Z",
+      },
+    });
+  });
+
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+
+  const securityButton = page.getByRole("button", { name: "Security" });
+  const threatsButton = page.getByRole("button", { name: "Threats" });
+  await expect(securityButton).toHaveAttribute("aria-pressed", "true");
+  await expect(threatsButton).toHaveAttribute("aria-pressed", "false");
+  expect(threatRequests).toBe(0);
+
+  await threatsButton.click();
+  await expect(threatsButton).toHaveAttribute("aria-pressed", "true");
+  await expect(securityButton).toHaveAttribute("aria-pressed", "false");
+
+  const layer = map.locator("g").first();
+  // One path of gates + one dimmed base dot path, plus three active gang danger rings.
+  await expect(layer.locator("path")).toHaveCount(2);
+  await expect(layer.locator("[class*=gang-ring]")).toHaveCount(3);
+  expect(threatRequests).toBe(1);
+
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("universe-map-threats.png", { fullPage: true });
+
+  // Switching back to Security removes gang markers and restores the 4 security paths.
+  await securityButton.click();
+  await expect(securityButton).toHaveAttribute("aria-pressed", "true");
+  await expect(layer.locator("[class*=gang-ring]")).toHaveCount(0);
+  await expect(layer.locator("path")).toHaveCount(4);
+});
+
 test("a J-space system found with the search shows a notice and clears the ring", async ({
   page,
 }) => {
@@ -667,7 +778,7 @@ test("the local page analyzes pasted pilot names and preserves map state on retu
     return route.fulfill({
       json: {
         verdict: "leave",
-        reasons: ["hostilePresent", "hunterPresent"],
+        reasons: ["hostilePresent", "hunterPresent", "gangMemberPresent"],
         pilots: [
           {
             name: "Pilot Alpha",
@@ -715,7 +826,18 @@ test("the local page analyzes pasted pilot names and preserves map state on retu
             reasons: ["moreLossesThanKills", "youngCharacter", "npcCorpLowKills"],
           },
         ],
-        gangs: [],
+        gangs: [
+          {
+            gangId: "gang-1",
+            memberCount: 7,
+            matchedNames: ["Pilot Alpha"],
+            lastSystemId: 30002813,
+            lastSystemName: "Tama",
+            lastSeenAt: "2026-12-09T09:10:00.000Z",
+            capabilities: ["interdictor", "cyno"],
+            confidence: 0.85,
+          },
+        ],
         personalized: true,
         analyzedAt: "2026-12-09T09:15:00.000Z",
       },
@@ -739,6 +861,10 @@ test("the local page analyzes pasted pilot names and preserves map state on retu
   await expect(page.getByRole("status")).toContainText(
     "3 pilots · 1 hunters · 1 prey · 1 unknown · 1 hostile",
   );
+  await expect(page.getByRole("region", { name: "Active gangs detected in local" })).toBeVisible();
+  await expect(page.getByText("1 of 7 members in local")).toBeVisible();
+  await expect(page.getByText("Last seen: Tama")).toBeVisible();
+  await expect(page.getByText("85% confidence")).toBeVisible();
   await expect(page.getByRole("rowheader", { name: "Pilot Alpha" })).toBeVisible();
   await expect(page.getByRole("rowheader", { name: "Pilot Bravo" })).toBeVisible();
   await expect(page.getByRole("rowheader", { name: "Pilot Charlie" })).toBeVisible();

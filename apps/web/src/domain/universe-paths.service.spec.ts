@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   activityDotPaths,
+  allDotsPath,
   sovereigntyDotPaths,
   type SovereigntyRelation,
   type SystemActivityCounts,
@@ -174,5 +175,16 @@ describe("activityDotPaths", () => {
       busy: "",
       quiet: "M10 20h0M30 40.5h0",
     });
+  });
+});
+
+describe("allDotsPath", () => {
+  it("combines every system into one zero-length dot path", () => {
+    expect(
+      allDotsPath([
+        { id: 1, x: 10, y: 20, band: "high" },
+        { id: 2, x: 30, y: 40.5, band: "null" },
+      ]),
+    ).toBe("M10 20h0M30 40.5h0");
   });
 });
