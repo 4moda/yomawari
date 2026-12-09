@@ -130,6 +130,7 @@
       "reason": {
         "hostilePresent": "Hostile pilot in local",
         "hunterPresent": "Likely hunter in local",
+        "gangMemberPresent": "Known gang member in local",
         "unknownPilotPresent": "Unclassified pilot in local"
       }
     },

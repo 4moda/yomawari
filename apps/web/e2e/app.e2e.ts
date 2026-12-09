@@ -715,6 +715,7 @@ test("the local page analyzes pasted pilot names and preserves map state on retu
             reasons: ["moreLossesThanKills", "youngCharacter", "npcCorpLowKills"],
           },
         ],
+        gangs: [],
         personalized: true,
         analyzedAt: "2026-12-09T09:15:00.000Z",
       },

@@ -50,6 +50,7 @@ const local: LocalApi = {
         verdict: "safe",
         reasons: [],
         pilots: [],
+        gangs: [],
         personalized: false,
         analyzedAt: "2026-12-09T09:15:00.000Z",
       },

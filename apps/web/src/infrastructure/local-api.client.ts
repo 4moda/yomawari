@@ -2,6 +2,7 @@ import { isApiErrorResponse } from "@yomawari/shared/api-error";
 import {
   LOCAL_ANALYZE_PATH,
   type LocalAnalyzeResponse,
+  type LocalGangMatchDto,
   type LocalPilotDto,
 } from "@yomawari/shared/local";
 import { z } from "zod";
@@ -36,11 +37,33 @@ const localPilotSchema: z.ZodType<LocalPilotDto> = z.object({
   reasons: z.array(threatReasonSchema),
 });
 
+const gangCapabilitySchema = z.enum([
+  "interdictor",
+  "heavyInterdictor",
+  "blackOps",
+  "cyno",
+  "capital",
+]);
+
+const localGangMatchSchema: z.ZodType<LocalGangMatchDto> = z.object({
+  gangId: z.string(),
+  memberCount: nonNegativeInt,
+  matchedNames: z.array(z.string()),
+  lastSystemId: z.number().int(),
+  lastSystemName: z.string().nullable(),
+  lastSeenAt: z.string(),
+  capabilities: z.array(gangCapabilitySchema),
+  confidence: z.number().min(0).max(1),
+});
+
 // The type annotation fails the build if the schema and the shared LocalAnalyzeResponse drift apart.
 const localAnalyzeResponseSchema: z.ZodType<LocalAnalyzeResponse> = z.object({
   verdict: z.enum(["safe", "caution", "leave"]),
-  reasons: z.array(z.enum(["hostilePresent", "hunterPresent", "unknownPilotPresent"])),
+  reasons: z.array(
+    z.enum(["hostilePresent", "hunterPresent", "gangMemberPresent", "unknownPilotPresent"]),
+  ),
   pilots: z.array(localPilotSchema),
+  gangs: z.array(localGangMatchSchema),
   personalized: z.boolean(),
   analyzedAt: z.string(),
 });
