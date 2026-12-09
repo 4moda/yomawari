@@ -4,7 +4,12 @@ import { useSyncExternalStore } from "react";
  * The pages' addresses, as hashes (ADR 0011). The map is also the page for any other hash, and
  * for none.
  */
-export const PAGE_HASH = { map: "#/", about: "#/about", settings: "#/settings" } as const;
+export const PAGE_HASH = {
+  map: "#/",
+  about: "#/about",
+  settings: "#/settings",
+  local: "#/local",
+} as const;
 
 function subscribe(onChange: () => void): () => void {
   window.addEventListener("hashchange", onChange);

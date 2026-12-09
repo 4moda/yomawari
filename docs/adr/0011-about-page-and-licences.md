@@ -1,6 +1,6 @@
 # 0011 About のページはハッシュで開き、OSS のライセンスは Vite のビルドで書き出す
 
-- 状態: 決定（2026-12-08。11b-2 で `#/settings` を足して更新）
+- 状態: 決定（2026-12-08。11b-2 で `#/settings`、14b で `#/local` を足して更新）
 
 ## 背景
 
@@ -8,8 +8,8 @@
 
 ## 決定
 
-- ページは、アドレスのハッシュで選ぶ。`#/about` が About のページ、`#/settings` が設定のページで、それ以外（ハッシュなしも）は地図のページ。
-  - `pages/site.page.tsx` が `hooks/use-location-hash.hook.ts`（`hashchange` を `useSyncExternalStore` で読むだけ）でページを選ぶ。ページへのリンクは、ふつうの `<a href="#/about">`、`<a href="#/settings">` と `<a href="#/">` で、ブラウザーの戻るも効く。
+- ページは、アドレスのハッシュで選ぶ。`#/about` が About のページ、`#/settings` が設定のページ、`#/local` がローカル貼り付け・パイロット評価のページで、それ以外（ハッシュなしも）は地図のページ。
+  - `pages/site.page.tsx` が `hooks/use-location-hash.hook.ts`（`hashchange` を `useSyncExternalStore` で読むだけ）でページを選ぶ。ページへのリンクは、ふつうの `<a href="#/about">`、`<a href="#/settings">`、`<a href="#/local">` と `<a href="#/">` で、ブラウザーの戻るも効く。
   - 地図のページは外さずに `hidden` で隠す。戻ったとき、検索や地図の拡大がそのまま残る。
   - ページが替わったら、新しいページの `h1` にフォーカスを移し、`document.title` を替える。
   - ルーターのライブラリ（React Router など）は入れない。ページはまだ少なく、ハッシュならサーバーの設定（どのパスでも `index.html` を返す）も要らない。ページが増えて、パスの引数や入れ子が要るようになったら、ライブラリを入れ直して考える。

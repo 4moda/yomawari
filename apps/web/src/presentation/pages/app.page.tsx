@@ -87,6 +87,9 @@ export function AppPage() {
               setNotice((previous) => (previous === "search.wormhole" ? null : previous));
             }}
           />
+          <a className={styles["nav-link"]} href={PAGE_HASH.local}>
+            {t("nav.local")}
+          </a>
           <AccountStatus
             state={auth.state}
             loggingOut={auth.loggingOut}

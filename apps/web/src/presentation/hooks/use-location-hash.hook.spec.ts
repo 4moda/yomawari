@@ -28,6 +28,8 @@ describe("useLocationHash", () => {
     expect(result.current).toBe("#/about");
     goTo("#/settings");
     expect(result.current).toBe("#/settings");
+    goTo("#/local");
+    expect(result.current).toBe("#/local");
     goTo("#/");
     expect(result.current).toBe("#/");
   });
