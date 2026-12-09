@@ -28,12 +28,12 @@ export class AnalyzeLocalUseCase {
       return analyzeLocalPilots([], { personalized: false, analyzedAt });
     }
 
-    const { pilots, personalized } = await this.pilotLookup.lookupPilots(
+    const { pilots, gangs, personalized } = await this.pilotLookup.lookupPilots(
       snapshot.names,
       auth,
       analyzedAt,
     );
-    return analyzeLocalPilots(pilots, { personalized, analyzedAt });
+    return analyzeLocalPilots(pilots, { personalized, analyzedAt, gangs: gangs ?? [] });
   }
 }
 

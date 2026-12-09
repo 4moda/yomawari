@@ -1,4 +1,5 @@
 import type { CharacterId } from "../../shared-kernel/character-id.value";
+import type { SystemId } from "../../shared-kernel/system-id.value";
 
 /** Standing relation of a pilot in Local. */
 export type LocalRelation = "friendly" | "neutral" | "hostile";
@@ -20,7 +21,24 @@ export type LocalThreatReason =
 export type LocalVerdict = "safe" | "caution" | "leave";
 
 /** Machine-readable reasons supporting the overall Local verdict. */
-export type LocalVerdictReason = "hostilePresent" | "hunterPresent" | "unknownPilotPresent";
+export type LocalVerdictReason =
+  "hostilePresent" | "hunterPresent" | "gangMemberPresent" | "unknownPilotPresent";
+
+/** High-threat ship capabilities reported for a gang matched in Local. */
+export type LocalGangCapability =
+  "interdictor" | "heavyInterdictor" | "blackOps" | "cyno" | "capital";
+
+/** Active gang matched to one or more non-friendly pilots present in Local. */
+export interface LocalGangMatch {
+  readonly gangId: string;
+  readonly memberCount: number;
+  readonly matchedNames: readonly string[];
+  readonly lastSystemId: SystemId;
+  readonly lastSystemName: string | null;
+  readonly lastSeenAt: Date;
+  readonly capabilities: readonly LocalGangCapability[];
+  readonly confidence: number;
+}
 
 /** Assessed attributes for one pilot in a Local snapshot. */
 export interface LocalPilotAssessment {
@@ -44,6 +62,7 @@ export interface LocalAssessment {
   readonly verdict: LocalVerdict;
   readonly reasons: readonly LocalVerdictReason[];
   readonly pilots: readonly LocalPilotAssessment[];
+  readonly gangs: readonly LocalGangMatch[];
   readonly personalized: boolean;
   readonly analyzedAt: Date;
 }
@@ -74,10 +93,27 @@ export function createLocalAssessment(input: LocalAssessment): LocalAssessment {
     });
   });
 
+  const gangs = input.gangs.map((gang) => {
+    if (!Number.isFinite(gang.lastSeenAt.getTime())) {
+      throw new RangeError(`Gang ${gang.gangId} has an invalid lastSeenAt Date`);
+    }
+    return Object.freeze({
+      gangId: gang.gangId,
+      memberCount: gang.memberCount,
+      matchedNames: Object.freeze([...new Set(gang.matchedNames)]),
+      lastSystemId: gang.lastSystemId,
+      lastSystemName: gang.lastSystemName,
+      lastSeenAt: new Date(gang.lastSeenAt.getTime()),
+      capabilities: Object.freeze([...new Set(gang.capabilities)]),
+      confidence: gang.confidence,
+    });
+  });
+
   return Object.freeze({
     verdict: input.verdict,
     reasons: Object.freeze([...new Set(input.reasons)]),
     pilots: Object.freeze(pilots),
+    gangs: Object.freeze(gangs),
     personalized: input.personalized,
     analyzedAt: new Date(input.analyzedAt.getTime()),
   });

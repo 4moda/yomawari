@@ -17,6 +17,7 @@ import {
   type NeighborhoodResponse,
 } from "@yomawari/shared/map";
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
+import { THREAT_GANGS_PATH } from "@yomawari/shared/threat";
 import type { MapController } from "../cartography/presentation/map.controller";
 import type { SystemController } from "../cartography/presentation/system.controller";
 import { HealthController } from "../health/presentation/health.controller";
@@ -168,10 +169,38 @@ const local: ApiControllers["local"] = {
             verdict: "safe",
             reasons: [],
             pilots: [],
+            gangs: [],
             personalized: token !== null,
             analyzedAt: "2026-12-08T12:00:00.000Z",
           },
     ),
+};
+
+const threat: ApiControllers["threat"] = {
+  gangs: () =>
+    Promise.resolve({
+      gangs: [
+        {
+          id: "gang-1",
+          memberCount: 3,
+          memberIds: [1, 2, 3],
+          lastSystemId: 30000142,
+          lastSystemName: "Jita",
+          lastSeenAt: "2026-12-08T11:30:00.000Z",
+          capabilities: ["interdictor"],
+          confidence: 0.75,
+          sightings: [
+            {
+              systemId: 30000142,
+              systemName: "Jita",
+              observedAt: "2026-12-08T11:30:00.000Z",
+              source: "killmail",
+            },
+          ],
+        },
+      ],
+      observedAt: "2026-12-08T12:00:00.000Z",
+    }),
 };
 
 const controllers = {
@@ -184,6 +213,7 @@ const controllers = {
   diplomacy,
   activity,
   local,
+  threat,
 };
 const routes = createApiRoutes(controllers, { secureCookies: false });
 
@@ -242,6 +272,35 @@ describe("createApiRoutes", () => {
         { name: "yomawari_session", value: "", path: "/", secure: false, maxAgeSeconds: 0 },
       ],
       noStore: true,
+    });
+  });
+
+  it("routes GET /api/threats/gangs to the threat controller", async () => {
+    expect(await route(THREAT_GANGS_PATH).handle(noCookies)).toEqual({
+      status: 200,
+      body: {
+        gangs: [
+          {
+            id: "gang-1",
+            memberCount: 3,
+            memberIds: [1, 2, 3],
+            lastSystemId: 30000142,
+            lastSystemName: "Jita",
+            lastSeenAt: "2026-12-08T11:30:00.000Z",
+            capabilities: ["interdictor"],
+            confidence: 0.75,
+            sightings: [
+              {
+                systemId: 30000142,
+                systemName: "Jita",
+                observedAt: "2026-12-08T11:30:00.000Z",
+                source: "killmail",
+              },
+            ],
+          },
+        ],
+        observedAt: "2026-12-08T12:00:00.000Z",
+      },
     });
   });
 
@@ -492,6 +551,35 @@ describe("createApiRoutes", () => {
     });
   });
 
+  it("routes GET /api/threats/gangs to the threat controller", async () => {
+    expect(await route(THREAT_GANGS_PATH).handle(noCookies)).toEqual({
+      status: 200,
+      body: {
+        gangs: [
+          {
+            id: "gang-1",
+            memberCount: 3,
+            memberIds: [1, 2, 3],
+            lastSystemId: 30000142,
+            lastSystemName: "Jita",
+            lastSeenAt: "2026-12-08T11:30:00.000Z",
+            capabilities: ["interdictor"],
+            confidence: 0.75,
+            sightings: [
+              {
+                systemId: 30000142,
+                systemName: "Jita",
+                observedAt: "2026-12-08T11:30:00.000Z",
+                source: "killmail",
+              },
+            ],
+          },
+        ],
+        observedAt: "2026-12-08T12:00:00.000Z",
+      },
+    });
+  });
+
   it("routes GET /api/diplomacy/sovereignty with noStore, optional auth, stale cookie cleanup, and 503", async () => {
     const sovereignty = route(DIPLOMACY_SOVEREIGNTY_PATH);
 
@@ -583,6 +671,7 @@ describe("createApiRoutes", () => {
         verdict: "safe",
         reasons: [],
         pilots: [],
+        gangs: [],
         personalized: false,
         analyzedAt: "2026-12-08T12:00:00.000Z",
       },
@@ -602,6 +691,7 @@ describe("createApiRoutes", () => {
         verdict: "safe",
         reasons: [],
         pilots: [],
+        gangs: [],
         personalized: true,
         analyzedAt: "2026-12-08T12:00:00.000Z",
       },
@@ -622,6 +712,35 @@ describe("createApiRoutes", () => {
         { name: "yomawari_session", value: "", path: "/", secure: false, maxAgeSeconds: 0 },
       ],
       noStore: true,
+    });
+  });
+
+  it("routes GET /api/threats/gangs to the threat controller", async () => {
+    expect(await route(THREAT_GANGS_PATH).handle(noCookies)).toEqual({
+      status: 200,
+      body: {
+        gangs: [
+          {
+            id: "gang-1",
+            memberCount: 3,
+            memberIds: [1, 2, 3],
+            lastSystemId: 30000142,
+            lastSystemName: "Jita",
+            lastSeenAt: "2026-12-08T11:30:00.000Z",
+            capabilities: ["interdictor"],
+            confidence: 0.75,
+            sightings: [
+              {
+                systemId: 30000142,
+                systemName: "Jita",
+                observedAt: "2026-12-08T11:30:00.000Z",
+                source: "killmail",
+              },
+            ],
+          },
+        ],
+        observedAt: "2026-12-08T12:00:00.000Z",
+      },
     });
   });
 

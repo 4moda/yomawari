@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { toSystemId } from "../../shared-kernel/system-id.value";
 import { analyzeLocalPilots } from "./local-analyzer.service";
-import type { LocalPilotAssessment } from "./local-assessment.value";
+import type { LocalGangMatch, LocalPilotAssessment } from "./local-assessment.value";
 
 const NOW = new Date("2026-12-08T12:00:00Z");
 
@@ -32,6 +33,7 @@ describe("analyzeLocalPilots", () => {
       verdict: "safe",
       reasons: [],
       pilots: [],
+      gangs: [],
       personalized: false,
       analyzedAt: NOW,
     });
@@ -95,5 +97,37 @@ describe("analyzeLocalPilots", () => {
 
     expect(assessment.verdict).toBe("leave");
     expect(assessment.reasons).toEqual(["hostilePresent"]);
+  });
+
+  it("returns leave with gangMemberPresent when an active gang matches even if pilots look like prey", () => {
+    const gangOlder: LocalGangMatch = {
+      gangId: "gang-1",
+      memberCount: 4,
+      matchedNames: ["Scout One"],
+      lastSystemId: toSystemId(30000142),
+      lastSystemName: "Jita",
+      lastSeenAt: new Date("2026-12-08T11:00:00Z"),
+      capabilities: ["interdictor"],
+      confidence: 0.5,
+    };
+    const gangNewer: LocalGangMatch = {
+      gangId: "gang-2",
+      memberCount: 8,
+      matchedNames: ["Scout Two"],
+      lastSystemId: toSystemId(30004759),
+      lastSystemName: "1DQ1-A",
+      lastSeenAt: new Date("2026-12-08T11:45:00Z"),
+      capabilities: ["blackOps", "cyno"],
+      confidence: 0.875,
+    };
+
+    const assessment = analyzeLocalPilots(
+      [makePilot("Scout One", "neutral", "prey"), makePilot("Scout Two", "neutral", "prey")],
+      { personalized: false, analyzedAt: NOW, gangs: [gangOlder, gangNewer] },
+    );
+
+    expect(assessment.verdict).toBe("leave");
+    expect(assessment.reasons).toEqual(["gangMemberPresent"]);
+    expect(assessment.gangs.map((g) => g.gangId)).toEqual(["gang-2", "gang-1"]);
   });
 });

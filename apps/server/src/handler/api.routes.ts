@@ -12,6 +12,7 @@ import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCAL_ANALYZE_PATH } from "@yomawari/shared/local";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
+import { THREAT_GANGS_PATH } from "@yomawari/shared/threat";
 import type { ActivityController } from "../activity/presentation/activity.controller";
 import type { JumpBridgeController } from "../cartography/presentation/jump-bridge.controller";
 import type { MapController } from "../cartography/presentation/map.controller";
@@ -21,6 +22,7 @@ import type { HealthController } from "../health/presentation/health.controller"
 import type { AuthController, AuthCookieValues } from "../identity/presentation/auth.controller";
 import type { SettingsController } from "../identity/presentation/settings.controller";
 import type { LocalController } from "../local/presentation/local.controller";
+import type { ThreatController } from "../threat/presentation/threat.controller";
 
 /** What a route reads from a request. */
 export interface ApiRequest {
@@ -73,6 +75,7 @@ export interface ApiControllers {
   readonly diplomacy: Pick<DiplomacyController, "sovereignty">;
   readonly activity: Pick<ActivityController, "systems">;
   readonly local: Pick<LocalController, "analyze">;
+  readonly threat: Pick<ThreatController, "gangs">;
 }
 
 export interface ApiRouteOptions {
@@ -293,6 +296,11 @@ export function createApiRoutes(
           noStore: true,
         };
       },
+    },
+    {
+      method: "GET",
+      path: THREAT_GANGS_PATH,
+      handle: () => reply(controllers.threat.gangs()),
     },
   ];
 }

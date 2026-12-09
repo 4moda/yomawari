@@ -3,7 +3,11 @@ import {
   GET_SYSTEM_ACTIVITY_USECASE_TOKEN,
   GetSystemActivityUseCase,
 } from "../activity/application/get-system-activity.usecase";
-import { KILLMAIL_SOURCE_TOKEN } from "../activity/application/killmail-source.port";
+import {
+  KILLMAIL_SOURCE_TOKEN,
+  type KillmailSource,
+} from "../activity/application/killmail-source.port";
+import { classifyShipRole } from "../activity/domain/ship-role-classifier.service";
 import { EsiActivityClient } from "../activity/infrastructure/esi-activity.client";
 import { ZkillboardClient } from "../activity/infrastructure/zkillboard.client";
 import {
@@ -89,11 +93,27 @@ import {
   type LocalPilotLookup,
   type LocalViewerAuth,
 } from "../local/application/local-pilot-lookup.port";
-import type { LocalPilotAssessment } from "../local/domain/local-assessment.value";
+import type { LocalGangMatch, LocalPilotAssessment } from "../local/domain/local-assessment.value";
 import { LOCAL_CONTROLLER_TOKEN, LocalController } from "../local/presentation/local.controller";
 import { PILOT_SOURCE_TOKEN, type PilotSource } from "../pilot/application/pilot-source.port";
 import { assessThreat } from "../pilot/domain/threat-assessor.service";
 import { EsiPilotClient } from "../pilot/infrastructure/esi-pilot.client";
+import type { CharacterId } from "../shared-kernel/character-id.value";
+import {
+  GANG_KILL_SOURCE_TOKEN,
+  THREAT_SYSTEM_NAME_LOOKUP_TOKEN,
+  type GangKillSource,
+} from "../threat/application/gang-kill-source.port";
+import {
+  GET_ACTIVE_GANGS_USECASE_TOKEN,
+  GetActiveGangsUseCase,
+  type ActiveGang,
+} from "../threat/application/get-active-gangs.usecase";
+import { GANG_CAPABILITIES, type Capability } from "../threat/domain/gang.entity";
+import {
+  THREAT_CONTROLLER_TOKEN,
+  ThreatController,
+} from "../threat/presentation/threat.controller";
 
 /** Runtime inputs shared across all storage/deployment environments. */
 export interface CoreInputs {
@@ -160,12 +180,29 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   });
   container.register(ACTIVITY_CONTROLLER_TOKEN, { useClass: ActivityController });
 
-  // Pilot & Local — composition bridges Local's lookup port to Pilot and Diplomacy without
-  // creating cross-context imports inside the contexts themselves.
+  // Threat — composition bridges Activity killmails and Cartography system names into Threat ports.
+  container.register(GANG_KILL_SOURCE_TOKEN, {
+    useFactory: (c) => createGangKillSource(c.resolve(KILLMAIL_SOURCE_TOKEN)),
+  });
+  container.register(THREAT_SYSTEM_NAME_LOOKUP_TOKEN, {
+    useFactory: (c) => {
+      const graph = c.resolve(JUMP_GRAPH_TOKEN);
+      return { findSystemName: (id) => (graph.has(id) ? graph.system(id).name : null) };
+    },
+  });
+  container.register(GET_ACTIVE_GANGS_USECASE_TOKEN, { useClass: GetActiveGangsUseCase });
+  container.register(THREAT_CONTROLLER_TOKEN, { useClass: ThreatController });
+
+  // Pilot & Local — composition bridges Local's lookup port to Pilot, Diplomacy, and Threat
+  // without creating cross-context imports inside the contexts themselves.
   container.register(PILOT_SOURCE_TOKEN, { useClass: EsiPilotClient });
   container.register(LOCAL_PILOT_LOOKUP_TOKEN, {
     useFactory: (c) =>
-      createLocalPilotLookup(c.resolve(PILOT_SOURCE_TOKEN), c.resolve(CONTACTS_SOURCE_TOKEN)),
+      createLocalPilotLookup(
+        c.resolve(PILOT_SOURCE_TOKEN),
+        c.resolve(CONTACTS_SOURCE_TOKEN),
+        c.resolve(GET_ACTIVE_GANGS_USECASE_TOKEN),
+      ),
   });
   container.register(ANALYZE_LOCAL_USECASE_TOKEN, { useClass: AnalyzeLocalUseCase });
   container.register(LOCAL_CONTROLLER_TOKEN, { useClass: LocalController });
@@ -175,16 +212,53 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
 }
 
 const PILOT_LOOKUP_CONCURRENCY = 10;
+const CAPABILITY_SET = new Set<string>(GANG_CAPABILITIES);
+
+function isGangCapability(role: string): role is Capability {
+  return CAPABILITY_SET.has(role);
+}
+
+function createGangKillSource(killmailSource: KillmailSource): GangKillSource {
+  return {
+    async fetchKillObservations(since) {
+      const kills = await killmailSource.fetchRecentKills(since);
+      return kills.map((kill) => {
+        const memberIds: CharacterId[] = [];
+        const capabilities: Capability[] = [];
+        for (const attacker of kill.attackers) {
+          if (attacker.characterId !== null) {
+            memberIds.push(attacker.characterId);
+          }
+          if (attacker.shipGroupId !== null) {
+            const role = classifyShipRole(attacker.shipGroupId);
+            if (isGangCapability(role)) {
+              capabilities.push(role);
+            }
+          }
+        }
+        return {
+          systemId: kill.systemId,
+          observedAt: kill.occurredAt,
+          source: "killmail",
+          memberIds,
+          capabilities,
+        };
+      });
+    },
+  };
+}
 
 function createLocalPilotLookup(
   pilotSource: PilotSource,
   contactsSource: ContactsSource,
+  getActiveGangs: GetActiveGangsUseCase,
 ): LocalPilotLookup {
   return {
     async lookupPilots(names, auth, now) {
-      const [viewerContext, resolvedMap] = await Promise.all([
+      const [viewerContext, resolvedMap, activeGangs] = await Promise.all([
         loadViewerContacts(contactsSource, auth),
         pilotSource.resolveCharacterIds(names),
+        loadActiveGangs(getActiveGangs),
       ]);
 
       const pilots = await mapWithConcurrency(names, PILOT_LOOKUP_CONCURRENCY, async (name) => {
@@ -221,9 +295,57 @@ function createLocalPilotLookup(
         );
       });
 
-      return { pilots, personalized: viewerContext.personalized };
+      const gangs = matchActiveGangs(pilots, activeGangs);
+      return { pilots, gangs, personalized: viewerContext.personalized };
     },
   };
+}
+
+async function loadActiveGangs(
+  getActiveGangs: GetActiveGangsUseCase,
+): Promise<readonly ActiveGang[]> {
+  try {
+    return (await getActiveGangs.execute()).gangs;
+  } catch (error) {
+    console.warn(`Could not load active gangs for local analysis: ${messageOf(error)}`);
+    return [];
+  }
+}
+
+function matchActiveGangs(
+  pilots: readonly LocalPilotAssessment[],
+  activeGangs: readonly ActiveGang[],
+): LocalGangMatch[] {
+  if (activeGangs.length === 0) return [];
+  const nonFriendlyById = new Map<CharacterId, string>();
+  for (const pilot of pilots) {
+    if (pilot.relation !== "friendly" && pilot.characterId !== null) {
+      nonFriendlyById.set(pilot.characterId, pilot.name);
+    }
+  }
+  if (nonFriendlyById.size === 0) return [];
+
+  const matches: LocalGangMatch[] = [];
+  for (const gang of activeGangs) {
+    const matchedNames: string[] = [];
+    for (const memberId of gang.members) {
+      const name = nonFriendlyById.get(memberId);
+      if (name !== undefined) matchedNames.push(name);
+    }
+    if (matchedNames.length === 0) continue;
+    matchedNames.sort();
+    matches.push({
+      gangId: gang.id,
+      memberCount: gang.memberCount,
+      matchedNames,
+      lastSystemId: gang.lastSystemId,
+      lastSystemName: gang.lastSystemName,
+      lastSeenAt: gang.lastSeenAt,
+      capabilities: gang.capabilities,
+      confidence: gang.confidence,
+    });
+  }
+  return matches;
 }
 
 async function loadViewerContacts(

@@ -5,12 +5,14 @@ import {
   LOCAL_MAX_PILOTS,
   type LocalAnalyzeRequest,
   type LocalAnalyzeResponse,
+  type LocalGangMatchDto,
   type LocalPilotDto,
   type LocalVerdict,
   type LocalVerdictReason,
   type ThreatClassification,
   type ThreatReason,
 } from "./local";
+import type { GangCapability } from "./threat";
 
 describe("local shared constants", () => {
   it("exports the local analyze API path and pilot limit", () => {
@@ -33,8 +35,18 @@ describe("local DTO types", () => {
     >();
     expectTypeOf<LocalVerdict>().toEqualTypeOf<"safe" | "caution" | "leave">();
     expectTypeOf<LocalVerdictReason>().toEqualTypeOf<
-      "hostilePresent" | "hunterPresent" | "unknownPilotPresent"
+      "hostilePresent" | "hunterPresent" | "gangMemberPresent" | "unknownPilotPresent"
     >();
+    expectTypeOf<LocalGangMatchDto>().toEqualTypeOf<{
+      readonly gangId: string;
+      readonly memberCount: number;
+      readonly matchedNames: readonly string[];
+      readonly lastSystemId: number;
+      readonly lastSystemName: string | null;
+      readonly lastSeenAt: string;
+      readonly capabilities: readonly GangCapability[];
+      readonly confidence: number;
+    }>();
     expectTypeOf<LocalAnalyzeRequest>().toEqualTypeOf<{ readonly text: string }>();
     expectTypeOf<LocalPilotDto>().toEqualTypeOf<{
       readonly name: string;
@@ -55,6 +67,7 @@ describe("local DTO types", () => {
       readonly verdict: LocalVerdict;
       readonly reasons: readonly LocalVerdictReason[];
       readonly pilots: readonly LocalPilotDto[];
+      readonly gangs: readonly LocalGangMatchDto[];
       readonly personalized: boolean;
       readonly analyzedAt: string;
     }>();

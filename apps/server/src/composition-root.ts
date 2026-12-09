@@ -14,6 +14,7 @@ import type { EveSso } from "./identity/application/eve-sso.port";
 import { AUTH_CONTROLLER_TOKEN } from "./identity/presentation/auth.controller";
 import { SETTINGS_CONTROLLER_TOKEN } from "./identity/presentation/settings.controller";
 import { LOCAL_CONTROLLER_TOKEN } from "./local/presentation/local.controller";
+import { THREAT_CONTROLLER_TOKEN } from "./threat/presentation/threat.controller";
 
 /**
  * Storage configuration for `createContainer` / `createApp`: a storage registry hook
@@ -55,6 +56,7 @@ export function createAppFromContainer(
       diplomacy: container.resolve(DIPLOMACY_CONTROLLER_TOKEN),
       activity: container.resolve(ACTIVITY_CONTROLLER_TOKEN),
       local: container.resolve(LOCAL_CONTROLLER_TOKEN),
+      threat: container.resolve(THREAT_CONTROLLER_TOKEN),
     },
     { secureCookies: options.secureCookies },
   );
