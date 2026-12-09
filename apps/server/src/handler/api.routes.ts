@@ -9,6 +9,7 @@ import {
 import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
+import { LOCAL_ANALYZE_PATH } from "@yomawari/shared/local";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
 import type { ActivityController } from "../activity/presentation/activity.controller";
@@ -19,6 +20,7 @@ import type { DiplomacyController } from "../diplomacy/presentation/diplomacy.co
 import type { HealthController } from "../health/presentation/health.controller";
 import type { AuthController, AuthCookieValues } from "../identity/presentation/auth.controller";
 import type { SettingsController } from "../identity/presentation/settings.controller";
+import type { LocalController } from "../local/presentation/local.controller";
 
 /** What a route reads from a request. */
 export interface ApiRequest {
@@ -70,6 +72,7 @@ export interface ApiControllers {
   readonly settings: Pick<SettingsController, "get" | "update">;
   readonly diplomacy: Pick<DiplomacyController, "sovereignty">;
   readonly activity: Pick<ActivityController, "systems">;
+  readonly local: Pick<LocalController, "analyze">;
 }
 
 export interface ApiRouteOptions {
@@ -275,6 +278,21 @@ export function createApiRoutes(
       method: "GET",
       path: ACTIVITY_SYSTEMS_PATH,
       handle: () => reply(controllers.activity.systems()),
+    },
+    {
+      // The handler refuses it from other origins (ADR 0010).
+      method: "POST",
+      path: LOCAL_ANALYZE_PATH,
+      handle: async ({ cookies, body: requestBody }) => {
+        const { token, clearSession } = await auth.esiToken(cookieValues(cookies));
+        const body = await controllers.local.analyze(requestBody, token);
+        return {
+          status: statusOf(body),
+          body,
+          cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
+          noStore: true,
+        };
+      },
     },
   ];
 }

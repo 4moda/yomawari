@@ -40,6 +40,9 @@ import {
   SETTINGS_CONTROLLER_TOKEN,
   SettingsController,
 } from "../identity/presentation/settings.controller";
+import { LOCAL_CONTROLLER_TOKEN, LocalController } from "../local/presentation/local.controller";
+import { PILOT_SOURCE_TOKEN } from "../pilot/application/pilot-source.port";
+import { EsiPilotClient } from "../pilot/infrastructure/esi-pilot.client";
 import { toCharacterId } from "../shared-kernel/character-id.value";
 import { registerCore } from "./core.registry";
 import { registerMemoryStorage } from "./memory.registry";
@@ -100,6 +103,8 @@ describe("registerCore", () => {
     expect(container.resolve(ACTIVITY_CONTROLLER_TOKEN)).toBeInstanceOf(ActivityController);
     expect(container.resolve(ACTIVITY_SOURCE_TOKEN)).toBeInstanceOf(EsiActivityClient);
     expect(container.resolve(KILLMAIL_SOURCE_TOKEN)).toBeInstanceOf(ZkillboardClient);
+    expect(container.resolve(PILOT_SOURCE_TOKEN)).toBeInstanceOf(EsiPilotClient);
+    expect(container.resolve(LOCAL_CONTROLLER_TOKEN)).toBeInstanceOf(LocalController);
     expect(container.resolve(ESI_TOKEN_USECASE_TOKEN)).toBeInstanceOf(EsiTokenUseCase);
     expect(container.resolve(LOGIN_USECASE_TOKEN)).toBeNull();
   });

@@ -10,6 +10,7 @@
     "./diplomacy": "./src/diplomacy.ts",
     "./health": "./src/health.ts",
     "./jump-bridges": "./src/jump-bridges.ts",
+    "./local": "./src/local.ts",
     "./map": "./src/map.ts",
     "./settings": "./src/settings.ts",
     "./universe": "./src/universe.ts"

@@ -10,6 +10,7 @@ import {
 import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
+import { LOCAL_ANALYZE_PATH } from "@yomawari/shared/local";
 import {
   NEIGHBORHOOD_PATH,
   SYSTEM_SEARCH_PATH,
@@ -158,6 +159,21 @@ const activity: ApiControllers["activity"] = {
     }),
 };
 
+const local: ApiControllers["local"] = {
+  analyze: (body, token) =>
+    Promise.resolve(
+      body === "bad"
+        ? apiError("badRequest", "invalid")
+        : {
+            verdict: "safe",
+            reasons: [],
+            pilots: [],
+            personalized: token !== null,
+            analyzedAt: "2026-12-08T12:00:00.000Z",
+          },
+    ),
+};
+
 const controllers = {
   health: new HealthController(),
   map,
@@ -167,6 +183,7 @@ const controllers = {
   settings,
   diplomacy,
   activity,
+  local,
 };
 const routes = createApiRoutes(controllers, { secureCookies: false });
 
@@ -554,6 +571,57 @@ describe("createApiRoutes", () => {
       body: {
         error: { code: "unavailable", message: "System activity data is temporarily unavailable" },
       },
+    });
+  });
+
+  it("routes POST /api/local/analyze with optional auth, noStore, stale cookie cleanup, and 400", async () => {
+    const analyze = find("POST", LOCAL_ANALYZE_PATH);
+
+    expect(await analyze.handle({ query: {}, cookies: {}, body: { text: "Alice" } })).toEqual({
+      status: 200,
+      body: {
+        verdict: "safe",
+        reasons: [],
+        pilots: [],
+        personalized: false,
+        analyzedAt: "2026-12-08T12:00:00.000Z",
+      },
+      cookies: [],
+      noStore: true,
+    });
+
+    expect(
+      await analyze.handle({
+        query: {},
+        cookies: { yomawari_session: "s1" },
+        body: { text: "Alice" },
+      }),
+    ).toEqual({
+      status: 200,
+      body: {
+        verdict: "safe",
+        reasons: [],
+        pilots: [],
+        personalized: true,
+        analyzedAt: "2026-12-08T12:00:00.000Z",
+      },
+      cookies: [],
+      noStore: true,
+    });
+
+    expect(
+      await analyze.handle({
+        query: {},
+        cookies: { yomawari_session: "old" },
+        body: "bad",
+      }),
+    ).toEqual({
+      status: 400,
+      body: { error: { code: "badRequest", message: "invalid" } },
+      cookies: [
+        { name: "yomawari_session", value: "", path: "/", secure: false, maxAgeSeconds: 0 },
+      ],
+      noStore: true,
     });
   });
 

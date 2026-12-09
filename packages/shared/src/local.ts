@@ -1,0 +1,64 @@
+import type { DiplomacyRelation } from "./diplomacy";
+
+/**
+ * Path of the local chat analysis endpoint.
+ * POST accepts `{ text: string }` (newline-separated pilot names pasted from EVE Local) and
+ * returns a `LocalAnalyzeResponse` with per-pilot assessments and an overall verdict.
+ * Errors: ApiErrorResponse (api-error.ts).
+ */
+export const LOCAL_ANALYZE_PATH = "/api/local/analyze";
+
+/** Maximum unique pilot names accepted in one local analysis request. */
+export const LOCAL_MAX_PILOTS = 500;
+
+/** Pilot threat classification produced by Pilot v1 rules. */
+export type ThreatClassification = "hunter" | "prey" | "unknown";
+
+/** Machine-readable reason codes behind a pilot's `ThreatClassification`. */
+export type ThreatReason =
+  | "hostileStanding"
+  | "lowSecurityStatus"
+  | "highKillRatio"
+  | "recentKills"
+  | "moreLossesThanKills"
+  | "youngCharacter"
+  | "npcCorpLowKills";
+
+/** Overall safety verdict for a local snapshot. */
+export type LocalVerdict = "safe" | "caution" | "leave";
+
+/** Machine-readable reason codes behind a `LocalVerdict`. */
+export type LocalVerdictReason = "hostilePresent" | "hunterPresent" | "unknownPilotPresent";
+
+/** Assessed local pilot returned by `POST /api/local/analyze`. */
+export interface LocalPilotDto {
+  readonly name: string;
+  readonly characterId: number | null;
+  readonly corporationId: number | null;
+  readonly allianceId: number | null;
+  readonly securityStatus: number | null;
+  /** UTC ISO 8601 character creation timestamp, or null when profile lookup failed. */
+  readonly birthday: string | null;
+  readonly isNpcCorp: boolean | null;
+  readonly kills: number | null;
+  readonly losses: number | null;
+  readonly recentKillCount72h: number | null;
+  readonly relation: DiplomacyRelation;
+  readonly classification: ThreatClassification;
+  readonly reasons: readonly ThreatReason[];
+}
+
+/** Body of `POST /api/local/analyze`. */
+export interface LocalAnalyzeRequest {
+  readonly text: string;
+}
+
+/** Response body of `POST /api/local/analyze`. */
+export interface LocalAnalyzeResponse {
+  readonly verdict: LocalVerdict;
+  readonly reasons: readonly LocalVerdictReason[];
+  readonly pilots: readonly LocalPilotDto[];
+  readonly personalized: boolean;
+  /** UTC ISO 8601 timestamp when the snapshot was analyzed. */
+  readonly analyzedAt: string;
+}

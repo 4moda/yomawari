@@ -34,12 +34,20 @@ import {
   SystemController,
 } from "../cartography/presentation/system.controller";
 import type { Container } from "../di/container";
-import { CONTACTS_SOURCE_TOKEN } from "../diplomacy/application/contacts-source.port";
+import {
+  CONTACTS_SOURCE_TOKEN,
+  type ContactsSource,
+} from "../diplomacy/application/contacts-source.port";
 import {
   GET_SOVEREIGNTY_RELATIONS_USECASE_TOKEN,
   GetSovereigntyRelationsUseCase,
 } from "../diplomacy/application/get-sovereignty-relations.usecase";
 import { SOVEREIGNTY_SOURCE_TOKEN } from "../diplomacy/application/sovereignty-source.port";
+import type { ContactList } from "../diplomacy/domain/contact-list.entity";
+import {
+  resolveRelation,
+  type ViewerAffiliation,
+} from "../diplomacy/domain/standing-resolver.service";
 import {
   ESI_DIPLOMACY_CLIENT_TOKEN,
   EsiDiplomacyClient,
@@ -72,6 +80,20 @@ import {
   SETTINGS_CONTROLLER_TOKEN,
   SettingsController,
 } from "../identity/presentation/settings.controller";
+import {
+  ANALYZE_LOCAL_USECASE_TOKEN,
+  AnalyzeLocalUseCase,
+} from "../local/application/analyze-local.usecase";
+import {
+  LOCAL_PILOT_LOOKUP_TOKEN,
+  type LocalPilotLookup,
+  type LocalViewerAuth,
+} from "../local/application/local-pilot-lookup.port";
+import type { LocalPilotAssessment } from "../local/domain/local-assessment.value";
+import { LOCAL_CONTROLLER_TOKEN, LocalController } from "../local/presentation/local.controller";
+import { PILOT_SOURCE_TOKEN, type PilotSource } from "../pilot/application/pilot-source.port";
+import { assessThreat } from "../pilot/domain/threat-assessor.service";
+import { EsiPilotClient } from "../pilot/infrastructure/esi-pilot.client";
 
 /** Runtime inputs shared across all storage/deployment environments. */
 export interface CoreInputs {
@@ -138,6 +160,153 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   });
   container.register(ACTIVITY_CONTROLLER_TOKEN, { useClass: ActivityController });
 
+  // Pilot & Local — composition bridges Local's lookup port to Pilot and Diplomacy without
+  // creating cross-context imports inside the contexts themselves.
+  container.register(PILOT_SOURCE_TOKEN, { useClass: EsiPilotClient });
+  container.register(LOCAL_PILOT_LOOKUP_TOKEN, {
+    useFactory: (c) =>
+      createLocalPilotLookup(c.resolve(PILOT_SOURCE_TOKEN), c.resolve(CONTACTS_SOURCE_TOKEN)),
+  });
+  container.register(ANALYZE_LOCAL_USECASE_TOKEN, { useClass: AnalyzeLocalUseCase });
+  container.register(LOCAL_CONTROLLER_TOKEN, { useClass: LocalController });
+
   // Health
   container.register(HEALTH_CONTROLLER_TOKEN, { useClass: HealthController });
+}
+
+const PILOT_LOOKUP_CONCURRENCY = 10;
+
+function createLocalPilotLookup(
+  pilotSource: PilotSource,
+  contactsSource: ContactsSource,
+): LocalPilotLookup {
+  return {
+    async lookupPilots(names, auth, now) {
+      const [viewerContext, resolvedMap] = await Promise.all([
+        loadViewerContacts(contactsSource, auth),
+        pilotSource.resolveCharacterIds(names),
+      ]);
+
+      const pilots = await mapWithConcurrency(names, PILOT_LOOKUP_CONCURRENCY, async (name) => {
+        const resolved = resolvedMap.get(name.toLowerCase());
+        if (resolved === undefined) {
+          const assessment = assessThreat({
+            relation: "neutral",
+            profile: null,
+            combatRecord: null,
+            now,
+          });
+          return buildLocalPilot(name, null, null, null, "neutral", assessment);
+        }
+
+        const [profile, combatRecord] = await Promise.all([
+          pilotSource.fetchPilotProfile(resolved.id),
+          pilotSource.fetchCombatRecord(resolved.id),
+        ]);
+        const relation = viewerContext.personalized
+          ? resolveRelation(viewerContext.affiliation, viewerContext.contacts, {
+              characterId: resolved.id,
+              corporationId: profile?.corporationId ?? null,
+              allianceId: profile?.allianceId ?? null,
+            })
+          : "neutral";
+        const assessment = assessThreat({ relation, profile, combatRecord, now });
+        return buildLocalPilot(
+          profile?.name ?? resolved.name,
+          resolved.id,
+          profile,
+          combatRecord,
+          relation,
+          assessment,
+        );
+      });
+
+      return { pilots, personalized: viewerContext.personalized };
+    },
+  };
+}
+
+async function loadViewerContacts(
+  contactsSource: ContactsSource,
+  auth: LocalViewerAuth | null,
+): Promise<{
+  readonly affiliation: ViewerAffiliation;
+  readonly contacts: readonly ContactList[];
+  readonly personalized: boolean;
+}> {
+  if (auth === null) {
+    return {
+      affiliation: { corporationId: null, allianceId: null },
+      contacts: [],
+      personalized: false,
+    };
+  }
+  try {
+    const affiliation = await contactsSource.fetchAffiliation(auth.characterId);
+    const contacts = await contactsSource.fetchContacts({
+      characterId: auth.characterId,
+      affiliation,
+      accessToken: auth.accessToken,
+      scopes: auth.scopes,
+    });
+    return { affiliation, contacts, personalized: true };
+  } catch (error) {
+    // Never log accessToken; only character id and error message go into the warning.
+    console.warn(
+      `Could not load diplomacy contacts for character ${String(auth.characterId)}: ${messageOf(error)}`,
+    );
+    return {
+      affiliation: { corporationId: null, allianceId: null },
+      contacts: [],
+      personalized: false,
+    };
+  }
+}
+
+function buildLocalPilot(
+  name: string,
+  characterId: LocalPilotAssessment["characterId"],
+  profile: Awaited<ReturnType<PilotSource["fetchPilotProfile"]>>,
+  combatRecord: Awaited<ReturnType<PilotSource["fetchCombatRecord"]>>,
+  relation: LocalPilotAssessment["relation"],
+  assessment: ReturnType<typeof assessThreat>,
+): LocalPilotAssessment {
+  return {
+    name,
+    characterId,
+    corporationId: profile?.corporationId ?? null,
+    allianceId: profile?.allianceId ?? null,
+    securityStatus: profile?.securityStatus ?? null,
+    birthday: profile?.birthday ?? null,
+    isNpcCorp: profile?.isNpcCorp ?? null,
+    kills: combatRecord?.kills ?? null,
+    losses: combatRecord?.losses ?? null,
+    recentKillCount72h: combatRecord?.recentKillCount72h ?? null,
+    relation,
+    classification: assessment.classification,
+    reasons: assessment.reasons,
+  };
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const runWorker = async (): Promise<void> => {
+    while (cursor < items.length) {
+      const index = cursor;
+      cursor += 1;
+      results[index] = await worker(items[index] as T);
+    }
+  };
+  const workers = Array.from({ length: Math.min(limit, items.length) }, () => runWorker());
+  await Promise.all(workers);
+  return results;
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
