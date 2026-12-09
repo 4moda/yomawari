@@ -397,6 +397,110 @@ test("the universe map switches dot colour mode to sovereignty and back (server 
   await expect(securityButton).toHaveAttribute("aria-pressed", "true");
   await expect(layer.locator("path")).toHaveCount(4);
 });
+
+test("the universe map switches dot colour mode to activity and back (server mocked)", async ({
+  page,
+}) => {
+  // Build realistic mocked activity across regions from the real universe file:
+  // busy trade/ratting hubs, hot border/low-sec skirmishes, and flashpoint warzones.
+  const universeResponse = await page.request.get("/data/universe.json");
+  const universe = (await universeResponse.json()) as {
+    regions: { id: number; name: string }[];
+    systems: { id: number; regionId: number; securityBand: string }[];
+  };
+  const regionNameById = new Map(universe.regions.map((r) => [r.id, r.name]));
+  const busyRegions = new Set(["The Forge", "Domain", "Sinq Laison", "Heimatar", "Delve"]);
+  const hotRegions = new Set(["Black Rise", "The Bleak Lands", "Metropolis", "Catch"]);
+  const flashpointRegions = new Set(["Placid", "Syndicate", "Providence", "Fountain"]);
+
+  const activitySystems = universe.systems.flatMap((system) => {
+    if (system.securityBand === "wormhole") return [];
+    const region = regionNameById.get(system.regionId);
+    if (region === undefined) return [];
+    if (flashpointRegions.has(region) && system.id % 3 === 0) {
+      return [
+        {
+          systemId: system.id,
+          shipJumps: 90,
+          shipKills: 4,
+          podKills: 2,
+          npcKills: 10,
+          recentKills: 2,
+        },
+      ];
+    }
+    if (hotRegions.has(region) && system.id % 2 === 0) {
+      return [
+        {
+          systemId: system.id,
+          shipJumps: 45,
+          shipKills: 2,
+          podKills: 0,
+          npcKills: 5,
+          recentKills: 0,
+        },
+      ];
+    }
+    if (busyRegions.has(region)) {
+      return [
+        {
+          systemId: system.id,
+          shipJumps: 80,
+          shipKills: 0,
+          podKills: 0,
+          npcKills: 40,
+          recentKills: 0,
+        },
+      ];
+    }
+    return [];
+  });
+
+  let activityRequests = 0;
+  await page.route("**/api/activity/systems", (route) => {
+    activityRequests += 1;
+    return route.fulfill({
+      json: { systems: activitySystems, observedAt: "2026-12-09T09:00:00.000Z" },
+    });
+  });
+
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+
+  const securityButton = page.getByRole("button", { name: "Security" });
+  const activityButton = page.getByRole("button", { name: "Activity" });
+  await expect(securityButton).toHaveAttribute("aria-pressed", "true");
+  await expect(activityButton).toHaveAttribute("aria-pressed", "false");
+  expect(activityRequests).toBe(0);
+
+  await activityButton.click();
+  await expect(activityButton).toHaveAttribute("aria-pressed", "true");
+  await expect(securityButton).toHaveAttribute("aria-pressed", "false");
+
+  const layer = map.locator("g").first();
+  // One path of gates + four activity dot paths (quiet, busy, hot, flashpoint).
+  await expect(layer.locator("path")).toHaveCount(5);
+  await expect
+    .poll(async () => {
+      const counts = await layer
+        .locator("path")
+        .evaluateAll((paths) =>
+          paths.map((p) => (p.getAttribute("d") ?? "").split("M").length - 1),
+        );
+      return counts.length === 5 && counts.every((count) => count > 50);
+    })
+    .toBe(true);
+  expect(activityRequests).toBe(1);
+
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("universe-map-activity.png", { fullPage: true });
+
+  // Switching back to Security restores the three security-band dot paths (4 total paths).
+  await securityButton.click();
+  await expect(securityButton).toHaveAttribute("aria-pressed", "true");
+  await expect(layer.locator("path")).toHaveCount(4);
+});
 test("a J-space system found with the search shows a notice and clears the ring", async ({
   page,
 }) => {

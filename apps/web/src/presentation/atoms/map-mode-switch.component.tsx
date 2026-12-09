@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import styles from "./map-mode-switch.module.scss";
 
 /** How system dots on the universe map are coloured. */
-export type MapColorMode = "security" | "sovereignty";
+export type MapColorMode = "security" | "sovereignty" | "activity";
 
 interface MapModeSwitchProps {
   mode: MapColorMode;
@@ -14,14 +14,29 @@ interface MapModeSwitchProps {
 const MODES = [
   { value: "security", labelKey: "mapMode.security" },
   { value: "sovereignty", labelKey: "mapMode.sovereignty" },
+  { value: "activity", labelKey: "mapMode.activity" },
 ] as const;
 
 /**
- * Switches how system dots on the universe map are coloured: by security band or by sovereignty
- * standing relation. Laid over the top-left corner of the map, mirroring ZoomControls.
+ * Switches how system dots on the universe map are coloured: by security band, sovereignty
+ * standing relation, or recent activity. Laid over the top-left corner of the map, mirroring
+ * ZoomControls.
  */
 export function MapModeSwitch({ mode, onChange, status }: MapModeSwitchProps) {
   const { t } = useTranslation();
+
+  const loadingText =
+    mode === "sovereignty"
+      ? t("mapMode.loadingSovereignty")
+      : mode === "activity"
+        ? t("mapMode.loadingActivity")
+        : null;
+  const failedText =
+    mode === "sovereignty"
+      ? t("mapMode.failedSovereignty")
+      : mode === "activity"
+        ? t("mapMode.failedActivity")
+        : null;
 
   return (
     <div className={styles.overlay}>
@@ -43,14 +58,14 @@ export function MapModeSwitch({ mode, onChange, status }: MapModeSwitchProps) {
           );
         })}
       </div>
-      {status === "loading" && (
+      {status === "loading" && loadingText !== null && (
         <p className={styles.status} role="status">
-          {t("mapMode.loading")}
+          {loadingText}
         </p>
       )}
-      {status === "failed" && (
+      {status === "failed" && failedText !== null && (
         <p className={`${styles.status ?? ""} ${styles.failed ?? ""}`} role="alert">
-          {t("mapMode.failed")}
+          {failedText}
         </p>
       )}
     </div>

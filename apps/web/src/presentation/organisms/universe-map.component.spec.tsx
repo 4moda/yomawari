@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { type ComponentProps, Profiler } from "react";
 import { describe, expect, it, vi } from "vitest";
+import type { SystemActivityDto } from "@yomawari/shared/activity";
 import type { DiplomacyRelation } from "@yomawari/shared/diplomacy";
 import type { UniverseFile, UniverseSystem } from "@yomawari/shared/universe";
 import { I18nProvider } from "../providers/i18n.provider";
@@ -232,7 +233,7 @@ describe("UniverseMap", () => {
       colorMode: "sovereignty",
       onColorModeChange,
       sovereigntyRelations: relations,
-      sovereigntyStatus: "ok",
+      modeStatus: "ok",
     });
 
     const paths = [...layer.querySelectorAll("path")];
@@ -246,6 +247,48 @@ describe("UniverseMap", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Security" }));
     expect(onColorModeChange).toHaveBeenCalledWith("security");
+  });
+
+  it("draws four activity dot paths in activity mode", () => {
+    const activity = new Map<number, SystemActivityDto>([
+      [
+        30000142,
+        {
+          systemId: 30000142,
+          shipJumps: 25,
+          shipKills: 0,
+          podKills: 0,
+          npcKills: 0,
+          recentKills: 0,
+        },
+      ],
+      [
+        30002813,
+        {
+          systemId: 30002813,
+          shipJumps: 10,
+          shipKills: 3,
+          podKills: 2,
+          npcKills: 0,
+          recentKills: 1,
+        },
+      ],
+    ]);
+    const { layer } = show({
+      colorMode: "activity",
+      onColorModeChange: vi.fn(),
+      activityBySystemId: activity,
+      modeStatus: "ok",
+    });
+
+    const paths = [...layer.querySelectorAll("path")];
+    expect(paths.map((p) => [p.getAttribute("class"), p.getAttribute("d")])).toEqual([
+      [expect.stringMatching(/gates/), "M100 200L300 400.5M500 520L300 400.5"],
+      [expect.stringMatching(/dots.*quiet/), "M500 520h0"],
+      [expect.stringMatching(/dots.*busy/), "M100 200h0"],
+      [expect.stringMatching(/dots.*hot/), ""],
+      [expect.stringMatching(/dots.*flashpoint/), "M300 400.5h0"],
+    ]);
   });
 
   it("zooms the map, not the page, for the wheel over the colour mode switch", () => {

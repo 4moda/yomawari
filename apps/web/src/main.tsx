@@ -1,5 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { ActivityApiClient } from "./infrastructure/activity-api.client";
 import { AuthApiClient } from "./infrastructure/auth-api.client";
 import { DiplomacyApiClient } from "./infrastructure/diplomacy-api.client";
 import { JumpBridgesApiClient } from "./infrastructure/jump-bridges-api.client";
@@ -7,6 +8,7 @@ import { MapApiClient } from "./infrastructure/map-api.client";
 import { SettingsApiClient } from "./infrastructure/settings-api.client";
 import { UniverseFileClient } from "./infrastructure/universe-file.client";
 import { SitePage } from "./presentation/pages/site.page";
+import { ActivityApiProvider } from "./presentation/providers/activity-api.provider";
 import { AuthApiProvider } from "./presentation/providers/auth-api.provider";
 import { DiplomacyApiProvider } from "./presentation/providers/diplomacy-api.provider";
 import { I18nProvider } from "./presentation/providers/i18n.provider";
@@ -28,11 +30,13 @@ createRoot(root).render(
         <SettingsApiProvider api={new SettingsApiClient()}>
           <JumpBridgesApiProvider api={new JumpBridgesApiClient()}>
             <DiplomacyApiProvider api={new DiplomacyApiClient()}>
-              <MapApiProvider api={new MapApiClient()}>
-                <UniverseSourceProvider source={new UniverseFileClient()}>
-                  <SitePage />
-                </UniverseSourceProvider>
-              </MapApiProvider>
+              <ActivityApiProvider api={new ActivityApiClient()}>
+                <MapApiProvider api={new MapApiClient()}>
+                  <UniverseSourceProvider source={new UniverseFileClient()}>
+                    <SitePage />
+                  </UniverseSourceProvider>
+                </MapApiProvider>
+              </ActivityApiProvider>
             </DiplomacyApiProvider>
           </JumpBridgesApiProvider>
         </SettingsApiProvider>

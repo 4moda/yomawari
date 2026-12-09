@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { SYSTEM_SEARCH_MIN_LENGTH } from "@yomawari/shared/map";
 import { DismissibleNotice } from "../atoms/dismissible-notice.component";
 import type { MapColorMode } from "../atoms/map-mode-switch.component";
+import { useActivity } from "../hooks/use-activity.hook";
 import { useApiResult } from "../hooks/use-api-result.hook";
 import { useAuth } from "../hooks/use-auth.hook";
 import { useJumpBridges } from "../hooks/use-jump-bridges.hook";
@@ -43,6 +44,14 @@ export function AppPage() {
   const jumpBridges = useJumpBridges(characterId);
   // Sovereignty standing relations: loaded only in sovereignty mode, refreshed when login changes.
   const sovereignty = useSovereignty(colorMode === "sovereignty", characterId);
+  // Per-system activity statistics: loaded only in activity mode.
+  const activity = useActivity(colorMode === "activity");
+  const modeStatus =
+    colorMode === "sovereignty"
+      ? sovereignty.status
+      : colorMode === "activity"
+        ? activity.status
+        : "idle";
   const loginFailed = useLoginFailed();
   // One message at a time, below the header: a failed login (from the address), a failed log out,
   // or a search pick in J-space.
@@ -112,7 +121,8 @@ export function AppPage() {
         colorMode={colorMode}
         onColorModeChange={setColorMode}
         sovereigntyRelations={sovereignty.relations}
-        sovereigntyStatus={sovereignty.status}
+        activityBySystemId={activity.bySystemId}
+        modeStatus={modeStatus}
         selected={selected}
         centreOn={found}
         onPick={(id) => {
