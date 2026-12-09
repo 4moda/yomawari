@@ -150,4 +150,42 @@ describe("LocalPage", () => {
       expect(screen.getByRole("alert").textContent).toBe(message);
     });
   });
+
+  it("renders active gang alert cards above the pilot table when gangs are matched", async () => {
+    const api = {
+      analyze: vi.fn<LocalApi["analyze"]>(() =>
+        Promise.resolve({
+          kind: "ok",
+          value: {
+            ...leaveResponse,
+            reasons: ["hostilePresent", "hunterPresent", "gangMemberPresent"],
+            gangs: [
+              {
+                gangId: "gang-1",
+                memberCount: 7,
+                matchedNames: ["Pilot Alpha"],
+                lastSystemId: 30002813,
+                lastSystemName: "Tama",
+                lastSeenAt: "2026-12-09T09:30:00.000Z",
+                capabilities: ["interdictor", "cyno"],
+                confidence: 0.85,
+              },
+            ],
+          },
+        }),
+      ),
+    };
+    show(api);
+
+    fireEvent.change(screen.getByLabelText("Local pilot list"), {
+      target: { value: "Pilot Alpha" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Analyze" }));
+
+    expect(
+      await screen.findByRole("region", { name: "Active gangs detected in local" }),
+    ).toBeTruthy();
+    expect(screen.getByText("1 of 7 members in local")).toBeTruthy();
+    expect(screen.getByText("Interdictor")).toBeTruthy();
+  });
 });

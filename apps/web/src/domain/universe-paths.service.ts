@@ -137,3 +137,8 @@ export function activityDotPaths(
     quiet: dots.quiet.join(""),
   };
 }
+
+/** One zero-length segment (`M x y h0`) per system in a single path, for dimmed base layers. */
+export function allDotsPath(systems: readonly MapSystem[]): string {
+  return systems.map(({ x, y }) => `M${String(x)} ${String(y)}h0`).join("");
+}

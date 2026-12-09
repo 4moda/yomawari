@@ -1,0 +1,61 @@
+import type { GangDto } from "@yomawari/shared/threat";
+import { useEffect, useState } from "react";
+import type { ThreatApi } from "../../application/threat-api.port";
+import { useThreatApi } from "../providers/threat-api.provider";
+
+/** The same empty list every time, so a map that depends on it is not redrawn for nothing. */
+const EMPTY: readonly GangDto[] = [];
+
+export type GangsState =
+  | { readonly status: "idle"; readonly gangs: readonly GangDto[] }
+  | { readonly status: "loading"; readonly gangs: readonly GangDto[] }
+  | { readonly status: "ok"; readonly gangs: readonly GangDto[]; readonly observedAt: string }
+  | { readonly status: "failed"; readonly gangs: readonly GangDto[] };
+
+const IDLE: GangsState = { status: "idle", gangs: EMPTY };
+const LOADING: GangsState = { status: "loading", gangs: EMPTY };
+
+interface LoadedGangs {
+  readonly api: ThreatApi;
+  readonly state: Extract<GangsState, { status: "ok" | "failed" }>;
+}
+
+/**
+ * Active gangs for the universe map, loaded from the ThreatApiProvider ONLY while `enabled` is
+ * true (threats colour mode). While loading or after any failure, `gangs` is an empty list so the
+ * map keeps drawing. An answer that arrives after the mode closed or the component went away is
+ * dropped.
+ */
+export function useGangs(enabled: boolean): GangsState {
+  const api = useThreatApi();
+  const [loaded, setLoaded] = useState<LoadedGangs | null>(null);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let current = true;
+    void api
+      .gangs()
+      .catch(() => null)
+      .then((result) => {
+        if (!current) return;
+        if (result?.kind === "ok") {
+          setLoaded({
+            api,
+            state: {
+              status: "ok",
+              gangs: result.value.gangs,
+              observedAt: result.value.observedAt,
+            },
+          });
+        } else {
+          setLoaded({ api, state: { status: "failed", gangs: EMPTY } });
+        }
+      });
+    return () => {
+      current = false;
+    };
+  }, [api, enabled]);
+
+  if (!enabled) return IDLE;
+  return loaded !== null && loaded.api === api ? loaded.state : LOADING;
+}

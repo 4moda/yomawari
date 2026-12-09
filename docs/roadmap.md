@@ -29,7 +29,7 @@
 | 12 | Diplomacy | スタンディングと主権を ESI から取り、地図に色を付ける。4つに分ける。12a（完了）: Diplomacy のドメイン（`Standing`・`ContactList`・`Sovereignty`・`StandingResolver`）。12b（完了）: Identity の ESI トークン更新の直列化・ローテーションと、Diplomacy の ESI クライアント・キャッシュ。12c（完了）: Diplomacy の API `GET /api/diplomacy/sovereignty` と DI 配線。12d（完了）: web の地図の色モードの切り替え（`Security` / `Sovereignty`）と E2E・スクリーンショット | 完了 |
 | 13 | Activity | 1時間ごとの統計と直近のキルを地図に重ねる。2つに分ける。13a（完了）: Activity のドメイン（`ShipRole`・`ShipRoleClassifier`・`Killmail`・`SystemActivity`・`KillObserved`）、ESI・zKillboard のクライアントとキャッシュ、`GET /api/activity/systems` API と DI 配線。13b（完了）: web の地図の色モード `Activity`（`flashpoint`・`hot`・`busy`・`quiet`）と E2E・スクリーンショット | 完了 |
 | 14 | Pilot と Local | ローカルの貼り付けと、パイロットの評価。2つに分ける。14a（完了）: Pilot と Local のドメイン（`PilotProfile`・`CombatRecord`・`ThreatAssessment`・`LocalSnapshot`・`LocalAssessment`・`LocalAnalyzer`）、ESI・zKillboard クライアント、`POST /api/local/analyze` API と DI 配線。14b（完了）: web の `#/local` 画面（貼り付け・判定バナー・パイロット一覧）、ヘッダーの `Local` リンクと E2E・スクリーンショット | 完了 |
-| 15 | Threat | ギャングの追跡（キルメールから） | 予定 |
+| 15 | Threat | ギャングの追跡（キルメールから）。2つに分ける。15a（完了）: Threat のドメイン（`GangPolicy`・`Gang`・`GangDetector`・`GangSighted`/`GangMoved`/`GangExpired`）、`GET /api/threats/gangs` API、Local へのギャング照合統合と DI 配線。15b（完了）: web の地図の色モード `Threats`（確からしさに応じた危険色の輪）と `#/local` のギャング警告カード、E2E・スクリーンショット | 完了 |
 | 16 | 取り込み API と agent | REST の取り込み、Rust の agent（タスクトレイ） | 予定 |
 | 17 | Intel | インテルの解釈とギャングへの反映 | 予定 |
 | 18 | Travel Watch | ルートの見張りと警告（音） | 予定 |

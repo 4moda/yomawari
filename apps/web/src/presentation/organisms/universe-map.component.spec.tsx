@@ -3,6 +3,7 @@ import { type ComponentProps, Profiler } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { SystemActivityDto } from "@yomawari/shared/activity";
 import type { DiplomacyRelation } from "@yomawari/shared/diplomacy";
+import type { GangDto } from "@yomawari/shared/threat";
 import type { UniverseFile, UniverseSystem } from "@yomawari/shared/universe";
 import { I18nProvider } from "../providers/i18n.provider";
 import { UniverseMap } from "./universe-map.component";
@@ -289,6 +290,63 @@ describe("UniverseMap", () => {
       [expect.stringMatching(/dots.*hot/), ""],
       [expect.stringMatching(/dots.*flashpoint/), "M300 400.5h0"],
     ]);
+  });
+
+  it("draws dimmed base dots and confidence-scaled gang rings in threats mode, ignoring J-space", () => {
+    const gangs: GangDto[] = [
+      {
+        id: "gang-1",
+        memberCount: 6,
+        memberIds: [1, 2, 3, 4, 5, 6],
+        lastSystemId: 30002813,
+        lastSystemName: "Tama",
+        lastSeenAt: "2026-12-09T09:30:00.000Z",
+        capabilities: ["interdictor"],
+        confidence: 1,
+        sightings: [],
+      },
+      {
+        id: "gang-2",
+        memberCount: 4,
+        memberIds: [7, 8, 9, 10],
+        lastSystemId: 30001000,
+        lastSystemName: "Amamake",
+        lastSeenAt: "2026-12-09T08:30:00.000Z",
+        capabilities: [],
+        confidence: 0.4,
+        sightings: [],
+      },
+      {
+        id: "gang-jspace",
+        memberCount: 3,
+        memberIds: [11, 12, 13],
+        lastSystemId: 31000005, // J-space: left out
+        lastSystemName: "Thera",
+        lastSeenAt: "2026-12-09T09:30:00.000Z",
+        capabilities: [],
+        confidence: 0.9,
+        sightings: [],
+      },
+    ];
+    const { layer } = show({
+      colorMode: "threats",
+      onColorModeChange: vi.fn(),
+      gangs,
+      modeStatus: "ok",
+    });
+
+    const paths = [...layer.querySelectorAll("path")];
+    expect(paths.map((p) => [p.getAttribute("class"), p.getAttribute("d")])).toEqual([
+      [expect.stringMatching(/gates/), "M100 200L300 400.5M500 520L300 400.5"],
+      [expect.stringMatching(/dots.*muted/), "M100 200h0M300 400.5h0M500 520h0"],
+    ]);
+
+    const markers = [...layer.querySelectorAll<SVGGElement>("[class*=gang-ring]")];
+    expect(markers).toHaveLength(2);
+    expect(markers[0]?.getAttribute("transform")).toBe("translate(300 400.5)");
+    expect(markers[0]?.style.getPropertyValue("--gang-opacity")).toBe("1");
+    expect(markers[1]?.getAttribute("transform")).toBe("translate(500 520)");
+    expect(markers[1]?.style.getPropertyValue("--gang-opacity")).toBe("0.55");
   });
 
   it("zooms the map, not the page, for the wheel over the colour mode switch", () => {

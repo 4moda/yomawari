@@ -1,5 +1,6 @@
 import type { SystemActivityDto } from "@yomawari/shared/activity";
 import type { DiplomacyRelation } from "@yomawari/shared/diplomacy";
+import type { GangDto } from "@yomawari/shared/threat";
 import type { UniverseFile } from "@yomawari/shared/universe";
 import { easeCubicOut } from "d3-ease";
 import { interpolateZoom, type ZoomView } from "d3-interpolate";
@@ -38,6 +39,7 @@ import {
 } from "../../domain/universe-names.service";
 import {
   activityDotPaths,
+  allDotsPath,
   type MapSystem,
   sovereigntyDotPaths,
   universePaths,
@@ -72,6 +74,10 @@ const NO_JUMP_BRIDGES: readonly [number, number][] = [];
 const NO_SOVEREIGNTY: ReadonlyMap<number, DiplomacyRelation> = new Map();
 /** The same empty map every time, so activity paths are not made again for nothing. */
 const NO_ACTIVITY: ReadonlyMap<number, SystemActivityDto> = new Map();
+/** The same empty list every time, so threat rings are not made again for nothing. */
+const NO_GANGS: readonly GangDto[] = [];
+/** Fallback radius (screen pixels) for a gang danger ring when CSS `r` is unsupported. */
+const GANG_RING_RADIUS = 10;
 
 /** A k-space system on the map, with what its name and its region's name need. */
 interface UniverseMapSystem extends MapSystem {
@@ -94,6 +100,8 @@ interface UniverseMapProps {
   sovereigntyRelations?: ReadonlyMap<number, DiplomacyRelation>;
   /** Per-system activity statistics by system id, drawn when `colorMode` is `"activity"`. */
   activityBySystemId?: ReadonlyMap<number, SystemActivityDto>;
+  /** Active gangs drawn as confidence-scaled danger rings when `colorMode` is `"threats"`. */
+  gangs?: readonly GangDto[];
   /** Loading/failure state for the active colour mode, shown non-blockingly under the switch. */
   modeStatus?: "idle" | "loading" | "ok" | "failed";
   /** The selected system, ringed if it is in k-space. */
@@ -306,6 +314,7 @@ function UniverseSvg({
   onColorModeChange,
   sovereigntyRelations = NO_SOVEREIGNTY,
   activityBySystemId = NO_ACTIVITY,
+  gangs = NO_GANGS,
   modeStatus = "idle",
   selected,
   centreOn,
@@ -370,8 +379,25 @@ function UniverseSvg({
       const dots = activityDotPaths(systems, activityBySystemId);
       return ACTIVITY_BANDS.map((band) => ({ band, d: dots[band] }));
     }
+    if (colorMode === "threats") {
+      return [{ band: "muted", d: allDotsPath(systems) }];
+    }
     return BANDS.map((band) => ({ band, d: paths.dots[band] }));
   }, [colorMode, systems, sovereigntyRelations, activityBySystemId, paths.dots]);
+  // Gang danger markers in the information layer (above dots, below selection ring & names).
+  // Confidence decays linearly from 1 -> 0 over memoryWindow; floor opacity at 0.25 so aged
+  // sightings stay subtly visible while clearly dimmer than fresh ones (docs/domain/gang-rules.md).
+  const gangMarkers = useMemo(() => {
+    if (colorMode !== "threats" || gangs.length === 0) return [];
+    const byId = new Map(systems.map((system) => [system.id, system]));
+    return gangs.flatMap((gang) => {
+      const system = byId.get(gang.lastSystemId);
+      if (system === undefined) return [];
+      const clamped = Math.min(Math.max(gang.confidence, 0), 1);
+      const opacity = Number((0.25 + 0.75 * clamped).toFixed(3));
+      return [{ id: gang.id, x: system.x, y: system.y, opacity }];
+    });
+  }, [colorMode, gangs, systems]);
   const names = useMemo(() => universeNames(view, regions, systems), [view, regions, systems]);
   const ringed = useMemo(() => systems.find(({ id }) => id === selected), [systems, selected]);
 
@@ -594,6 +620,18 @@ function UniverseSvg({
           )}
           {dotPaths.map(({ band, d }) => (
             <path key={band} className={`${styles.dots ?? ""} ${styles[band] ?? ""}`} d={d} />
+          ))}
+          {/* Information layer: active gang danger rings scaled in screen pixels, opacity by confidence. */}
+          {gangMarkers.map(({ id, x, y, opacity }) => (
+            <g
+              key={id}
+              className={styles["gang-ring"]}
+              transform={`translate(${String(x)} ${String(y)})`}
+              style={{ "--map-unit": view.unit, "--gang-opacity": opacity } as CSSProperties}
+              aria-hidden="true"
+            >
+              <circle r={GANG_RING_RADIUS} />
+            </g>
           ))}
           {/* Above the dots and below the names; sized in screen pixels around the dot (SCSS). */}
           {ringed !== undefined && (

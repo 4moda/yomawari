@@ -6,6 +6,7 @@ import type { MapColorMode } from "../atoms/map-mode-switch.component";
 import { useActivity } from "../hooks/use-activity.hook";
 import { useApiResult } from "../hooks/use-api-result.hook";
 import { useAuth } from "../hooks/use-auth.hook";
+import { useGangs } from "../hooks/use-gangs.hook";
 import { useJumpBridges } from "../hooks/use-jump-bridges.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import { useLoginFailed } from "../hooks/use-login-failed.hook";
@@ -46,12 +47,16 @@ export function AppPage() {
   const sovereignty = useSovereignty(colorMode === "sovereignty", characterId);
   // Per-system activity statistics: loaded only in activity mode.
   const activity = useActivity(colorMode === "activity");
+  // Active gangs: loaded ONLY in threats mode so default Security mode makes zero threat requests.
+  const gangs = useGangs(colorMode === "threats");
   const modeStatus =
     colorMode === "sovereignty"
       ? sovereignty.status
       : colorMode === "activity"
         ? activity.status
-        : "idle";
+        : colorMode === "threats"
+          ? gangs.status
+          : "idle";
   const loginFailed = useLoginFailed();
   // One message at a time, below the header: a failed login (from the address), a failed log out,
   // or a search pick in J-space.
@@ -125,6 +130,7 @@ export function AppPage() {
         onColorModeChange={setColorMode}
         sovereigntyRelations={sovereignty.relations}
         activityBySystemId={activity.bySystemId}
+        gangs={gangs.gangs}
         modeStatus={modeStatus}
         selected={selected}
         centreOn={found}

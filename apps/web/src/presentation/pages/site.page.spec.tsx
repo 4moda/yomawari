@@ -9,6 +9,7 @@ import type { JumpBridgesApi } from "../../application/jump-bridges-api.port";
 import type { LocalApi } from "../../application/local-api.port";
 import type { MapApi } from "../../application/map-api.port";
 import type { SettingsApi } from "../../application/settings-api.port";
+import type { ThreatApi } from "../../application/threat-api.port";
 import type { UniverseSource } from "../../application/universe-source.port";
 import { ActivityApiProvider } from "../providers/activity-api.provider";
 import { AuthApiProvider } from "../providers/auth-api.provider";
@@ -18,6 +19,7 @@ import { JumpBridgesApiProvider } from "../providers/jump-bridges-api.provider";
 import { LocalApiProvider } from "../providers/local-api.provider";
 import { MapApiProvider } from "../providers/map-api.provider";
 import { SettingsApiProvider } from "../providers/settings-api.provider";
+import { ThreatApiProvider } from "../providers/threat-api.provider";
 import { UniverseSourceProvider } from "../providers/universe-source.provider";
 import { SitePage } from "./site.page";
 
@@ -56,6 +58,10 @@ const local: LocalApi = {
       },
     }),
 };
+const threat: ThreatApi = {
+  gangs: () =>
+    Promise.resolve({ kind: "ok", value: { gangs: [], observedAt: "2026-12-09T09:35:00.000Z" } }),
+};
 const universe: UniverseSource = {
   load: () => Promise.resolve({ sde: { buildNumber: 3772124 } } as unknown as UniverseFile),
 };
@@ -69,11 +75,15 @@ function show() {
             <JumpBridgesApiProvider api={jumpBridges}>
               <DiplomacyApiProvider api={diplomacy}>
                 <ActivityApiProvider api={activity}>
-                  <LocalApiProvider api={local}>
-                    <MapApiProvider api={api}>
-                      <UniverseSourceProvider source={universe}>{children}</UniverseSourceProvider>
-                    </MapApiProvider>
-                  </LocalApiProvider>
+                  <ThreatApiProvider api={threat}>
+                    <LocalApiProvider api={local}>
+                      <MapApiProvider api={api}>
+                        <UniverseSourceProvider source={universe}>
+                          {children}
+                        </UniverseSourceProvider>
+                      </MapApiProvider>
+                    </LocalApiProvider>
+                  </ThreatApiProvider>
                 </ActivityApiProvider>
               </DiplomacyApiProvider>
             </JumpBridgesApiProvider>
