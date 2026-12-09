@@ -85,12 +85,13 @@
 
 ## Pilot（パイロット）
 
-- エンティティ: *PilotProfile*（所属、生まれた日、セキュリティステータス）、*CombatRecord*（キル数、ロス数、直近のキルメール）。
-- 値: *ThreatAssessment*（hunter / prey / unknown と、判定の理由の一覧）。
-- `ThreatAssessor`: §判定の決まり（版を持つ）。v1 の目安:
-  - hunter: 敵、セキュリティステータス −3 以下、キルがロスの5倍以上でキル50以上、72時間以内にキルがある、のどれか
-  - prey: キルが少なくロスのほうが多い、または生まれて90日以内か NPC コーポでキル50未満
-  - それ以外は unknown
+- エンティティ `PilotProfile`: `characterId`（*CharacterId*）、名前（空でない文字列）、`corporationId`（正の整数）、`allianceId`（正の整数または `null`）、生まれた日（`birthday`、有効な UTC の `Date`）、`securityStatus`（−10〜+10 の有限の数）、NPC コーポかどうか（`isNpcCorp`、コーポ ID が `1000000..1999999` の範囲）。作った後は変えない。不正な値は `RangeError`。
+- 値 *CombatRecord*: キル数（`kills`）、ロス数（`losses`）、直近のキル数（`recentKillCount72h`）。いずれも 0 以上の整数（範囲の外は `RangeError`）。作った後は変えない。
+- 値 *ThreatAssessment*: 分類（`hunter` / `prey` / `unknown`）、判定理由（*ThreatReason* の重複しない並び）、判定ルールの版（`ruleVersion`、今は `1`）。
+- `ThreatAssessor`: §判定の決まり（v1、`THREAT_RULE_VERSION = 1`）:
+  - hunter（いずれかに当てはまれば hunter、当てはまった理由をすべて載せる）: 敵（`hostileStanding`）、セキュリティステータス −3 以下（`lowSecurityStatus`）、キル 50 以上かつキルがロスの 5 倍以上（`highKillRatio`）、直近 72 時間以内にキルがある（`recentKills`）。
+  - prey（hunter に当てはまらず、いずれかに当てはまれば prey）: キルよりロスのほうが多い（`moreLossesThanKills`）、生まれて 90 日以内（`youngCharacter`）、NPC コーポでキル 50 未満（`npcCorpLowKills`）。
+  - それ以外は unknown（理由なし）。プロフィールや戦闘履歴が取れなかった項目は飛ばして判定する（外部障害で誤って prey にしない）。
 
 ## Intel（インテル）
 
@@ -108,10 +109,14 @@
 
 ## Local（ローカル）
 
-- 値: *LocalSnapshot*（星系、時刻、名前の一覧）、*LocalDiff*（来た人、去った人）。
-- 値: *LocalAssessment*（人ごとの評価、その場にいるギャング、判定 safe / caution / leave、その理由）。
-- `LocalAnalyzer`: スナップショットを、Pilot・Diplomacy・Threat に問い合わせて評価する。
-  - §ローカルにいる人がギャングの一部なら、「本隊の人数、最後の目撃、次の星系にいるかもしれない」を出す。
+- 値 *LocalSnapshot*: 貼り付けた行から作った、重複のないパイロット名の並び（前後の空白を除き、空行を捨て、大文字と小文字を区別せずに最初の表記でまとめる。上限 500 人 `LOCAL_MAX_PILOTS`、超えたら `LocalSnapshotTooLargeError`）と、取り込んだ時刻（`capturedAt`）。（将来: 星系と *LocalDiff*）
+- 値 *LocalAssessment*: 人ごとの評価（名前・ID・所属・セキュリティ・生まれた日・戦闘履歴・関係・脅威分類と理由）、全体の判定 `verdict`（`safe` / `caution` / `leave`）、判定理由（`hostilePresent` / `hunterPresent` / `unknownPilotPresent`）、個人化の有無（`personalized`）、分析時刻（`analyzedAt`）。（将来: その場にいるギャング）
+- `LocalAnalyzer`: 人ごとの評価から全体の判定を出し、危険度の高い順（敵 → 味方以外の hunter → 味方以外の unknown → 味方以外の prey → 味方、同じ帯は名前の昇順）に並べる。
+  - §`leave`: 敵（`hostile`）がいる、または味方以外の `hunter` がいる。
+  - §`caution`: `leave` ではなく、味方以外の `unknown` がいる。
+  - §`safe`: それ以外（全員が味方か `prey`、または空の一覧）。
+  - §（将来）ローカルにいる人がギャングの一部なら、「本隊の人数、最後の目撃、次の星系にいるかもしれない」を出す。
+- ユースケース `AnalyzeLocal`: 貼り付けたテキストを *LocalSnapshot* にし、ポート `LocalPilotLookup`（コンテキスト境界を保つため `composition/` で Pilot・Diplomacy とつなぐ）で各パイロットを調べて `LocalAnalyzer` で評価する。空の一覧は外部に問い合わせず `safe` を返す。
 
 ## Travel Watch（移動の見張り）― 中核
 
