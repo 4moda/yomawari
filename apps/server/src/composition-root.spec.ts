@@ -12,6 +12,7 @@ import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCAL_ANALYZE_PATH } from "@yomawari/shared/local";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
+import { THREAT_GANGS_PATH } from "@yomawari/shared/threat";
 import {
   ACTIVITY_SOURCE_TOKEN,
   type ActivitySource,
@@ -1028,6 +1029,9 @@ describe("createApp local", () => {
     const container = createContainer(starMap, localAuth);
     container.register(PILOT_SOURCE_TOKEN, { useValue: stubPilotSource });
     container.register(CONTACTS_SOURCE_TOKEN, { useValue: stubContacts });
+    container.register(KILLMAIL_SOURCE_TOKEN, {
+      useValue: { fetchRecentKills: () => Promise.resolve([]) },
+    });
     const app = createAppFromContainer(container, localAuth);
 
     // Unauthenticated: Ally Hunter looks like a neutral hunter -> verdict leave, personalized false.
@@ -1116,5 +1120,134 @@ describe("createApp local", () => {
       body: JSON.stringify({ text: "" }),
     });
     expect(crossOrigin.status).toBe(403);
+  });
+});
+
+describe("createApp threats & local gang matching", () => {
+  it("detects active gangs on GET /api/threats/gangs and flags gang members in POST /api/local/analyze", async () => {
+    const recent = new Date(Date.now() - 15 * 60 * 1000);
+    const stubKills: KillmailSource = {
+      fetchRecentKills: () =>
+        Promise.resolve([
+          createKillmail({
+            id: 9001,
+            occurredAt: recent,
+            systemId: 30000142, // Jita
+            victim: {
+              characterId: 90009999,
+              corporationId: 98_000_099,
+              allianceId: null,
+              shipTypeId: 603,
+              shipGroupId: 25,
+            },
+            attackers: [
+              {
+                characterId: 90000101,
+                corporationId: 98_000_010,
+                allianceId: null,
+                shipTypeId: 22456,
+                shipGroupId: 541, // Interdictor
+              },
+              {
+                characterId: 90000102,
+                corporationId: 98_000_010,
+                allianceId: null,
+                shipTypeId: 12017,
+                shipGroupId: 894, // Heavy Interdiction Cruiser
+              },
+              {
+                characterId: 90000103,
+                corporationId: 98_000_010,
+                allianceId: null,
+                shipTypeId: 22428,
+                shipGroupId: 898, // Black Ops
+              },
+            ],
+            totalValue: 50_000_000,
+          }),
+        ]),
+    };
+
+    const stubPilots: PilotSource = {
+      resolveCharacterIds: () =>
+        Promise.resolve(
+          new Map([["gang scout", { id: toCharacterId(90000101), name: "Gang Scout" }]]),
+        ),
+      fetchPilotProfile: (characterId) =>
+        Promise.resolve(
+          createPilotProfile({
+            characterId,
+            name: "Gang Scout",
+            corporationId: 1_000_167,
+            allianceId: null,
+            birthday: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000), // looks like prey alone
+            securityStatus: 0.5,
+          }),
+        ),
+      fetchCombatRecord: () =>
+        Promise.resolve(createCombatRecord({ kills: 0, losses: 3, recentKillCount72h: 0 })),
+    };
+
+    const container = createContainer(starMap, auth(false));
+    container.register(KILLMAIL_SOURCE_TOKEN, { useValue: stubKills });
+    container.register(PILOT_SOURCE_TOKEN, { useValue: stubPilots });
+    const app = createAppFromContainer(container, auth(false));
+
+    const gangsRes = await app.request(THREAT_GANGS_PATH);
+    expect(gangsRes.status).toBe(200);
+    const gangsBody = (await gangsRes.json()) as {
+      gangs: {
+        id: string;
+        memberCount: number;
+        memberIds: number[];
+        lastSystemId: number;
+        lastSystemName: string | null;
+        capabilities: string[];
+        confidence: number;
+      }[];
+      observedAt: string;
+    };
+    expect(gangsBody.gangs).toHaveLength(1);
+    expect(gangsBody.gangs[0]).toMatchObject({
+      id: "gang-90000101",
+      memberCount: 3,
+      memberIds: [90000101, 90000102, 90000103],
+      lastSystemId: 30000142,
+      lastSystemName: "Jita",
+      capabilities: ["interdictor", "heavyInterdictor", "blackOps"],
+    });
+    expect(gangsBody.gangs[0]?.confidence).toBeGreaterThan(0.8);
+
+    // Pasting "Gang Scout" (who looks like prey on individual stats) triggers verdict: leave
+    // because they belong to the active gang!
+    const localRes = await app.request(LOCAL_ANALYZE_PATH, {
+      method: "POST",
+      headers: { Origin: WEB, "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "Gang Scout" }),
+    });
+    expect(localRes.status).toBe(200);
+    const localBody = (await localRes.json()) as {
+      verdict: string;
+      reasons: string[];
+      gangs: {
+        gangId: string;
+        memberCount: number;
+        matchedNames: string[];
+        lastSystemId: number;
+        lastSystemName: string | null;
+        capabilities: string[];
+      }[];
+    };
+    expect(localBody.verdict).toBe("leave");
+    expect(localBody.reasons).toEqual(["gangMemberPresent"]);
+    expect(localBody.gangs).toHaveLength(1);
+    expect(localBody.gangs[0]).toMatchObject({
+      gangId: "gang-90000101",
+      memberCount: 3,
+      matchedNames: ["Gang Scout"],
+      lastSystemId: 30000142,
+      lastSystemName: "Jita",
+      capabilities: ["interdictor", "heavyInterdictor", "blackOps"],
+    });
   });
 });
