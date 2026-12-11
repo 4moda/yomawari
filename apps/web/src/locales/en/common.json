@@ -120,7 +120,7 @@
       "clear": "Clear the result"
     },
     "errors": {
-      "clipboard": "Could not read the clipboard. Allow clipboard access in the browser and try again.",
+      "clipboard": "Could not read the clipboard. Allow clipboard access in the browser and try again. The page must be opened over https or on localhost.",
       "empty": "The clipboard is empty. Copy the Local member list in EVE first.",
       "badRequest": "Invalid input or more than {{max}} unique pilots.",
       "failed": "Could not analyze local. Try again."
@@ -161,10 +161,8 @@
     "table": {
       "empty": "No pilots found in the clipboard text.",
       "pilot": "Pilot",
-      "relation": "Relation",
-      "classification": "Threat",
+      "assessment": "Standing / threat",
       "record": "Kills / Losses",
-      "reasons": "Reasons",
       "ratio": "{{kills}} / {{losses}}",
       "recentKills": "{{count}} in 72h",
       "none": "—"

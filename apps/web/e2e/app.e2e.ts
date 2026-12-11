@@ -902,6 +902,31 @@ test("the Local panel analyzes the clipboard and keeps the result over a visit t
   await page.getByRole("rowheader", { name: "Pilot Charlie" }).scrollIntoViewIfNeeded();
   await expect(page).toHaveScreenshot("local-panel-table.png", { fullPage: true });
 
+  // The whole table fits the panel, at the default width and at the smallest one.
+  const tableFits = () =>
+    local.getByRole("table").evaluate((table) => {
+      const box = table.parentElement;
+      return box !== null && box.scrollWidth <= box.clientWidth;
+    });
+  expect(await tableFits()).toBe(true);
+  const separator = page.getByRole("separator");
+  await separator.focus();
+  await page.keyboard.press("End");
+  await expect.poll(async () => (await local.boundingBox())?.width).toBeLessThanOrEqual(300);
+  expect(await tableFits()).toBe(true);
+  await page.getByRole("rowheader", { name: "Pilot Charlie" }).scrollIntoViewIfNeeded();
+  await expect(page).toHaveScreenshot("local-panel-min-width.png", { fullPage: true });
+
+  // A new import shows its result from the top.
+  const scrolled = () =>
+    local
+      .getByRole("table")
+      .evaluate((table) => table.closest("section")?.parentElement?.scrollTop);
+  expect(await scrolled()).toBeGreaterThan(0);
+  await local.getByRole("button", { name: "Import Local from clipboard" }).click();
+  await expect(local.getByRole("status")).toContainText("Leave");
+  expect(await scrolled()).toBe(0);
+
   await page.getByRole("contentinfo").getByRole("link", { name: "About and licences" }).click();
   await page.getByRole("link", { name: "Back to the map" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();

@@ -18,27 +18,32 @@
 
   th,
   td {
-    padding: 6px 8px;
-    border-bottom: 1px solid var(--color-bg);
-    vertical-align: middle;
+    padding: 6px;
+    vertical-align: top;
   }
 
   thead th {
     color: var(--color-text-muted);
     font-weight: 600;
-    white-space: nowrap;
   }
 
-  tbody tr:last-child th,
-  tbody tr:last-child td {
-    border-bottom: none;
+  // A line above each pilot (its row and its reasons).
+  tbody {
+    border-top: 1px solid var(--color-bg);
   }
 }
 
 .name {
   font-weight: 600;
   color: var(--color-text);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+// Side by side where there is room, one above the other in a narrow panel.
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .record {
@@ -48,20 +53,20 @@
 }
 
 .recent {
-  margin-left: 8px;
+  display: block;
   color: var(--color-danger);
   font-weight: 600;
 }
 
-// Wide enough not to wrap word by word in a narrow panel; the table scrolls sideways instead.
-.reasons {
-  min-width: 220px;
+.table .reasons {
+  padding-top: 0;
   color: var(--color-text-muted);
+  font-size: 0.8125rem;
 }
 
 .badge {
   display: inline-block;
-  padding: 2px 8px;
+  padding: 1px 5px;
   border: 1px solid var(--color-text-muted);
   border-radius: 4px;
   font-size: 0.75rem;

@@ -20,6 +20,7 @@ export function LocalPanel() {
   const api = useLocalApi();
   const headingId = useId();
   const importButton = useRef<HTMLButtonElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<LocalAnalyzeResponse | null>(null);
   const [error, setError] = useState<LocalError | null>(null);
@@ -33,6 +34,10 @@ export function LocalPanel() {
     const token = ++requestId.current;
     setBusy(true);
     setError(null);
+    // The old result goes at once, so it never shows with a new error, and the new one (or its
+    // message) is in sight.
+    setResult(null);
+    if (body.current !== null) body.current.scrollTop = 0;
     const finish = (failure: LocalError | null) => {
       setBusy(false);
       setError(failure);
@@ -119,7 +124,7 @@ export function LocalPanel() {
         </button>
       </div>
 
-      <div className={styles.body}>
+      <div ref={body} className={styles.body}>
         {busy && (
           <p role="status" className={styles.hint}>
             {t("local.actions.analyzing")}

@@ -7,8 +7,9 @@ interface LocalPilotTableProps {
 }
 
 /**
- * Displays assessed local pilots with their standing relation, threat classification, combat
- * record (kills / losses, plus recent 72h kills when present), and localized threat reasons.
+ * Displays assessed local pilots with their standing relation, threat classification and combat
+ * record (kills / losses, plus recent 72h kills when present), and under each pilot the localized
+ * threat reasons. Few columns, so it fits a narrow side panel.
  */
 export function LocalPilotTable({ pilots }: LocalPilotTableProps) {
   const { t } = useTranslation();
@@ -23,33 +24,32 @@ export function LocalPilotTable({ pilots }: LocalPilotTableProps) {
         <thead>
           <tr>
             <th scope="col">{t("local.table.pilot")}</th>
-            <th scope="col">{t("local.table.relation")}</th>
-            <th scope="col">{t("local.table.classification")}</th>
+            <th scope="col">{t("local.table.assessment")}</th>
             <th scope="col">{t("local.table.record")}</th>
-            <th scope="col">{t("local.table.reasons")}</th>
           </tr>
         </thead>
-        <tbody>
-          {pilots.map((pilot) => {
-            const hasRecord = pilot.kills !== null && pilot.losses !== null;
-            const recent = pilot.recentKillCount72h ?? 0;
-            return (
-              <tr key={pilot.name}>
+        {/* One body per pilot: its row, and its reasons across the whole width below. */}
+        {pilots.map((pilot) => {
+          const hasRecord = pilot.kills !== null && pilot.losses !== null;
+          const recent = pilot.recentKillCount72h ?? 0;
+          return (
+            <tbody key={pilot.name}>
+              <tr>
                 <th scope="row" className={styles.name}>
                   {pilot.name}
                 </th>
                 <td>
-                  <span
-                    className={`${styles.badge ?? ""} ${styles[`rel-${pilot.relation}`] ?? ""}`}
-                  >
-                    {t(`local.relation.${pilot.relation}`)}
-                  </span>
-                </td>
-                <td>
-                  <span
-                    className={`${styles.badge ?? ""} ${styles[`class-${pilot.classification}`] ?? ""}`}
-                  >
-                    {t(`local.classification.${pilot.classification}`)}
+                  <span className={styles.badges}>
+                    <span
+                      className={`${styles.badge ?? ""} ${styles[`rel-${pilot.relation}`] ?? ""}`}
+                    >
+                      {t(`local.relation.${pilot.relation}`)}
+                    </span>
+                    <span
+                      className={`${styles.badge ?? ""} ${styles[`class-${pilot.classification}`] ?? ""}`}
+                    >
+                      {t(`local.classification.${pilot.classification}`)}
+                    </span>
                   </span>
                 </td>
                 <td className={styles.record}>
@@ -62,15 +62,17 @@ export function LocalPilotTable({ pilots }: LocalPilotTableProps) {
                     </span>
                   )}
                 </td>
-                <td className={styles.reasons}>
-                  {pilot.reasons.length > 0
-                    ? pilot.reasons.map((reason) => t(`local.threatReason.${reason}`)).join(", ")
-                    : t("local.table.none")}
-                </td>
               </tr>
-            );
-          })}
-        </tbody>
+              {pilot.reasons.length > 0 && (
+                <tr>
+                  <td colSpan={3} className={styles.reasons}>
+                    {pilot.reasons.map((reason) => t(`local.threatReason.${reason}`)).join(", ")}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          );
+        })}
       </table>
     </div>
   );

@@ -154,6 +154,26 @@ describe("LocalPanel", () => {
     expect(api.analyze).not.toHaveBeenCalled();
   });
 
+  it("drops the old result when a new import starts, so it never shows with an error", async () => {
+    const api = {
+      analyze: vi
+        .fn<LocalApi["analyze"]>()
+        .mockResolvedValueOnce({ kind: "ok", value: leaveResponse })
+        .mockResolvedValueOnce({ kind: "error", code: "internal" }),
+    };
+    show(api);
+    fireEvent.click(importButton());
+    await screen.findByRole("table");
+
+    fireEvent.click(importButton());
+
+    expect(screen.queryByRole("table")).toBeNull();
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Could not analyze local. Try again.",
+    );
+    expect(screen.queryByText("Leave")).toBeNull();
+  });
+
   it("shows a note when the response is unpersonalized (logged out)", async () => {
     const api = {
       analyze: vi.fn<LocalApi["analyze"]>(() =>
