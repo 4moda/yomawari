@@ -1,4 +1,4 @@
-import { ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
+import { ACTIVITY_SYSTEM_KILLS_PATH, ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
 import { apiError, isApiErrorResponse, type ApiErrorCode } from "@yomawari/shared/api-error";
 import {
   AUTH_CALLBACK_PATH,
@@ -75,7 +75,7 @@ export interface ApiControllers {
   >;
   readonly settings: Pick<SettingsController, "get" | "update">;
   readonly diplomacy: Pick<DiplomacyController, "sovereignty">;
-  readonly activity: Pick<ActivityController, "systems">;
+  readonly activity: Pick<ActivityController, "systems" | "kills">;
   readonly local: Pick<LocalController, "analyze">;
   readonly threat: Pick<ThreatController, "gangs">;
   readonly location: Pick<LocationController, "current">;
@@ -284,6 +284,11 @@ export function createApiRoutes(
       method: "GET",
       path: ACTIVITY_SYSTEMS_PATH,
       handle: () => reply(controllers.activity.systems()),
+    },
+    {
+      method: "GET",
+      path: ACTIVITY_SYSTEM_KILLS_PATH,
+      handle: ({ query }) => reply(controllers.activity.kills(query)),
     },
     {
       // The handler refuses it from other origins (ADR 0010).

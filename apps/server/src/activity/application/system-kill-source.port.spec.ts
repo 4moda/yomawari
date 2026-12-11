@@ -1,0 +1,16 @@
+import { describe, expect, expectTypeOf, it } from "vitest";
+import type { SystemId } from "../../shared-kernel/system-id.value";
+import {
+  SYSTEM_KILL_SOURCE_TOKEN,
+  type SystemKillmail,
+  type SystemKillSource,
+} from "./system-kill-source.port";
+
+describe("SystemKillSource", () => {
+  it("fetches one system's killmails asynchronously and exposes a DI token", () => {
+    expectTypeOf<SystemKillSource["fetchSystemKills"]>().toEqualTypeOf<
+      (systemId: SystemId) => Promise<readonly SystemKillmail[]>
+    >();
+    expect(typeof SYSTEM_KILL_SOURCE_TOKEN).toBe("symbol");
+  });
+});
