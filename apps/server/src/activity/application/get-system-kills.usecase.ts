@@ -1,4 +1,3 @@
-import { SYSTEM_KILLS_MAX } from "@yomawari/shared/activity";
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
@@ -19,7 +18,7 @@ export interface SystemKill {
 }
 
 export interface SystemKillsResult {
-  /** Newest first, at most `SYSTEM_KILLS_MAX`. */
+  /** Newest first, as the source gives them. */
   readonly kills: readonly SystemKill[];
   readonly observedAt: Date;
 }
@@ -50,9 +49,7 @@ export class GetSystemKillsUseCase {
   }
 
   private async load(systemId: SystemId): Promise<SystemKillsResult> {
-    const killmails = [...(await this.killSource.fetchSystemKills(systemId))]
-      .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime())
-      .slice(0, SYSTEM_KILLS_MAX);
+    const killmails = await this.killSource.fetchSystemKills(systemId);
 
     const ids = new Set<number>();
     for (const { victim } of killmails) {
@@ -66,14 +63,14 @@ export class GetSystemKillsUseCase {
       id === null ? null : (names.get(id) ?? null);
 
     return {
-      kills: killmails.map(({ id, occurredAt, victim, attackers, totalValue }) => ({
+      kills: killmails.map(({ id, occurredAt, victim, attackerCount, totalValue }) => ({
         killmailId: id,
         occurredAt,
         victimShipName: nameOf(victim.shipTypeId),
         victimName: nameOf(victim.characterId),
         victimCorporationName: nameOf(victim.corporationId),
         victimAllianceName: nameOf(victim.allianceId),
-        attackerCount: attackers.length,
+        attackerCount,
         totalValue,
       })),
       observedAt: new Date(this.now().getTime()),

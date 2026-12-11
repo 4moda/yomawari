@@ -1,11 +1,12 @@
+import { SYSTEM_KILLS_MAX } from "@yomawari/shared/activity";
+import { z } from "zod";
 import { injectable } from "../../di/injectable";
 import type { SystemId } from "../../shared-kernel/system-id.value";
-import type { SystemKillSource } from "../application/system-kill-source.port";
-import type { Killmail } from "../domain/killmail.entity";
+import type { SystemKillmail, SystemKillSource } from "../application/system-kill-source.port";
 import {
   toKillmail,
   ZKILLBOARD_USER_AGENT,
-  zkbKillListSchema,
+  zkbKillEntrySchema,
   ZkillboardError,
 } from "./zkillboard.client";
 
@@ -17,23 +18,33 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 const CACHE_MAX_SYSTEMS = 100;
 /** zKillboard asks clients to space requests out. */
 const REQUEST_GAP_MS = 1000;
+/** A request that would have to wait longer than this for its turn is refused. */
+const MAX_WAIT_MS = 5000;
 /** How long to stay away after a 429 without a usable `Retry-After`. */
 const DEFAULT_RETRY_AFTER_SECONDS = 60;
 
+/** The list as a whole; its entries are checked one by one. */
+const listSchema = z.array(z.unknown());
+
+/** Too many requests are already waiting for their turn. */
+export class ZkillboardBusyError extends Error {
+  override readonly name = "ZkillboardBusyError";
+}
+
 interface CacheEntry {
-  readonly kills: readonly Killmail[];
+  readonly kills: readonly SystemKillmail[];
   readonly expiresAtMs: number;
 }
 
 /**
- * zKillboard anti-corruption layer for one system's killmails: cached per system for 5 minutes,
- * overlapping requests shared, requests at least a second apart, and none while a 429's
- * `Retry-After` runs.
+ * zKillboard anti-corruption layer for one system's killmails: the newest ones, cached per system
+ * for 5 minutes, overlapping requests shared, requests at least a second apart with a short queue,
+ * and none while a 429's `Retry-After` runs.
  */
 @injectable()
 export class ZkillboardSystemKillsClient implements SystemKillSource {
   private readonly cache = new Map<SystemId, CacheEntry>();
-  private readonly inFlight = new Map<SystemId, Promise<readonly Killmail[]>>();
+  private readonly inFlight = new Map<SystemId, Promise<readonly SystemKillmail[]>>();
   private nextRequestAtMs = 0;
   private blockedUntilMs = 0;
 
@@ -45,7 +56,7 @@ export class ZkillboardSystemKillsClient implements SystemKillSource {
       new Promise((resolve) => setTimeout(resolve, ms)),
   ) {}
 
-  fetchSystemKills(systemId: SystemId): Promise<readonly Killmail[]> {
+  fetchSystemKills(systemId: SystemId): Promise<readonly SystemKillmail[]> {
     const cached = this.cache.get(systemId);
     if (cached !== undefined && this.now().getTime() < cached.expiresAtMs) {
       return Promise.resolve(cached.kills);
@@ -60,7 +71,7 @@ export class ZkillboardSystemKillsClient implements SystemKillSource {
     return pending;
   }
 
-  private async load(systemId: SystemId): Promise<readonly Killmail[]> {
+  private async load(systemId: SystemId): Promise<readonly SystemKillmail[]> {
     await this.waitForTurn();
     const url = `${ZKILLBOARD_SYSTEM_KILLS_URL}${String(systemId)}/`;
     // fetch asks for a compressed answer by itself, as zKillboard wants.
@@ -83,13 +94,17 @@ export class ZkillboardSystemKillsClient implements SystemKillSource {
     }
 
     // An error can come as a JSON object with status 200; the schema refuses it.
-    const entries = zkbKillListSchema.parse(JSON.parse(text));
+    const entries = listSchema.parse(JSON.parse(text));
     const fetchedAt = this.now();
+    const usable = entries.flatMap((entry) => toSystemKillmail(entry, systemId, fetchedAt));
+    // Entries we cannot read must not look like a quiet system.
+    if (entries.length > 0 && usable.length === 0) {
+      throw new ZkillboardError(`zKillboard sent no readable killmail at ${url}`);
+    }
     const kills = Object.freeze(
-      entries
-        // Without a time and a victim there is nothing to show.
-        .filter((entry) => entry.killmail_time !== undefined && entry.victim !== undefined)
-        .map((entry) => toKillmail(entry, systemId, fetchedAt)),
+      usable
+        .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime())
+        .slice(0, SYSTEM_KILLS_MAX),
     );
     this.remember(systemId, { kills, expiresAtMs: fetchedAt.getTime() + CACHE_TTL_MS });
     return kills;
@@ -107,6 +122,9 @@ export class ZkillboardSystemKillsClient implements SystemKillSource {
     this.refuseWhileBlocked();
     const nowMs = this.now().getTime();
     const atMs = Math.max(nowMs, this.nextRequestAtMs);
+    if (atMs - nowMs > MAX_WAIT_MS) {
+      throw new ZkillboardBusyError("Too many zKillboard requests are waiting");
+    }
     this.nextRequestAtMs = atMs + REQUEST_GAP_MS;
     if (atMs > nowMs) {
       await this.sleep(atMs - nowMs);
@@ -119,4 +137,14 @@ export class ZkillboardSystemKillsClient implements SystemKillSource {
       throw new ZkillboardError("zKillboard rate limit: waiting before the next request", 429);
     }
   }
+}
+
+/** One entry as a kill of the list, or none when it is malformed or has no time or victim. */
+function toSystemKillmail(raw: unknown, systemId: SystemId, fetchedAt: Date): SystemKillmail[] {
+  const parsed = zkbKillEntrySchema.safeParse(raw);
+  if (!parsed.success) return [];
+  const entry = parsed.data;
+  if (entry.killmail_time === undefined || entry.victim === undefined) return [];
+  const { id, occurredAt, victim, attackers, totalValue } = toKillmail(entry, systemId, fetchedAt);
+  return [{ id, occurredAt, victim, totalValue, attackerCount: attackers.length }];
 }
