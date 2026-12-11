@@ -1,14 +1,22 @@
 import { ACTIVITY_SOURCE_TOKEN } from "../activity/application/activity-source.port";
+import { ENTITY_NAME_SOURCE_TOKEN } from "../activity/application/entity-name-source.port";
 import {
   GET_SYSTEM_ACTIVITY_USECASE_TOKEN,
   GetSystemActivityUseCase,
 } from "../activity/application/get-system-activity.usecase";
 import {
+  GET_SYSTEM_KILLS_USECASE_TOKEN,
+  GetSystemKillsUseCase,
+} from "../activity/application/get-system-kills.usecase";
+import {
   KILLMAIL_SOURCE_TOKEN,
   type KillmailSource,
 } from "../activity/application/killmail-source.port";
+import { SYSTEM_KILL_SOURCE_TOKEN } from "../activity/application/system-kill-source.port";
 import { classifyShipRole } from "../activity/domain/ship-role-classifier.service";
 import { EsiActivityClient } from "../activity/infrastructure/esi-activity.client";
+import { EsiNamesClient } from "../activity/infrastructure/esi-names.client";
+import { ZkillboardSystemKillsClient } from "../activity/infrastructure/zkillboard-system-kills.client";
 import { ZkillboardClient } from "../activity/infrastructure/zkillboard.client";
 import {
   ACTIVITY_CONTROLLER_TOKEN,
@@ -188,6 +196,9 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(GET_SYSTEM_ACTIVITY_USECASE_TOKEN, {
     useClass: GetSystemActivityUseCase,
   });
+  container.register(SYSTEM_KILL_SOURCE_TOKEN, { useClass: ZkillboardSystemKillsClient });
+  container.register(ENTITY_NAME_SOURCE_TOKEN, { useClass: EsiNamesClient });
+  container.register(GET_SYSTEM_KILLS_USECASE_TOKEN, { useClass: GetSystemKillsUseCase });
   container.register(ACTIVITY_CONTROLLER_TOKEN, { useClass: ActivityController });
 
   // Threat — composition bridges Activity killmails and Cartography system names into Threat ports.

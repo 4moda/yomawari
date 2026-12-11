@@ -22,3 +22,40 @@ export interface SystemActivityResponse {
   /** UTC ISO 8601 timestamp when the activity snapshot was observed. */
   readonly observedAt: string;
 }
+
+/**
+ * Path of one system's recent killmails: `GET /api/activity/kills?systemId=<id>`.
+ * Errors: ApiErrorResponse (api-error.ts); `badRequest` for a `systemId` that is not a solar
+ * system id, `unavailable` when zKillboard cannot be read.
+ */
+export const ACTIVITY_SYSTEM_KILLS_PATH = "/api/activity/kills";
+
+/** Query parameter of `ACTIVITY_SYSTEM_KILLS_PATH`. */
+export const ACTIVITY_SYSTEM_ID_PARAM = "systemId";
+
+/** The most killmails one answer holds. */
+export const SYSTEM_KILLS_MAX = 15;
+
+/** One killmail of a system. A name is null when there is none (NPC, structure) or it is unknown. */
+export interface SystemKillDto {
+  /** zKillboard shows it at `https://zkillboard.com/kill/<killmailId>/`. */
+  readonly killmailId: number;
+  /** UTC ISO 8601. */
+  readonly occurredAt: string;
+  readonly victimShipName: string | null;
+  readonly victimName: string | null;
+  readonly victimCorporationName: string | null;
+  readonly victimAllianceName: string | null;
+  readonly attackerCount: number;
+  /** zKillboard's estimate of the loss, in ISK. */
+  readonly totalValue: number;
+}
+
+/** Body of `GET /api/activity/kills`. */
+export interface SystemKillsResponse {
+  readonly systemId: number;
+  /** Newest first, at most `SYSTEM_KILLS_MAX`. */
+  readonly kills: readonly SystemKillDto[];
+  /** UTC ISO 8601 time of this answer. */
+  readonly observedAt: string;
+}
