@@ -42,7 +42,7 @@ const zkbMetaSchema = z.object({
  * zKillboard recent-kills entries may be minimal (`killmail_id` + `zkb` metadata) or include
  * enriched killmail fields (`solar_system_id`, `killmail_time`, `victim`, `attackers`).
  */
-const zkbKillEntrySchema = z.object({
+export const zkbKillEntrySchema = z.object({
   killmail_id: z.number().int().positive(),
   solar_system_id: z.number().int().positive().optional(),
   killmail_time: z.iso.datetime().optional(),
@@ -51,8 +51,7 @@ const zkbKillEntrySchema = z.object({
   zkb: zkbMetaSchema.optional(),
 });
 
-/** The shape of a zKillboard killmail list, shared with the per-system client. */
-export const zkbKillListSchema = z.array(zkbKillEntrySchema);
+const zkbKillListSchema = z.array(zkbKillEntrySchema);
 type ZkbKillEntry = z.infer<typeof zkbKillEntrySchema>;
 
 const EMPTY_PARTICIPANT: KillmailParticipantInput = {

@@ -57,10 +57,9 @@ function makeController(
   systemKillSource: SystemKillSource = {
     fetchSystemKills: () =>
       Promise.resolve([
-        createKillmail({
+        {
           id: 1001,
           occurredAt: new Date("2026-12-08T11:45:00Z"),
-          systemId: 30004759,
           victim: {
             characterId: null,
             corporationId: null,
@@ -68,9 +67,9 @@ function makeController(
             shipTypeId: 587,
             shipGroupId: null,
           },
-          attackers: [],
+          attackerCount: 0,
           totalValue: 1000,
-        }),
+        },
       ]),
   },
 ) {

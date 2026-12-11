@@ -1,10 +1,9 @@
-import { SYSTEM_KILLS_MAX } from "@yomawari/shared/activity";
 import { describe, expect, it, vi } from "vitest";
 import { toSystemId } from "../../shared-kernel/system-id.value";
-import { createKillmail, type Killmail } from "../domain/killmail.entity";
+import { createKillmail } from "../domain/killmail.entity";
 import type { EntityNameSource } from "./entity-name-source.port";
 import { GetSystemKillsUseCase } from "./get-system-kills.usecase";
-import type { SystemKillSource } from "./system-kill-source.port";
+import type { SystemKillmail, SystemKillSource } from "./system-kill-source.port";
 
 const NOW = new Date("2026-12-12T12:00:00Z");
 const TAMA = toSystemId(30002813);
@@ -16,18 +15,19 @@ const NOBODY = {
   shipGroupId: null,
 };
 
-function kill(id: number, minutesAgo: number, victim = {}): Killmail {
-  return createKillmail({
+function kill(id: number, minutesAgo: number, victim = {}): SystemKillmail {
+  const killmail = createKillmail({
     id,
     occurredAt: new Date(NOW.getTime() - minutesAgo * 60_000),
     systemId: TAMA,
     victim: { ...NOBODY, ...victim },
-    attackers: [NOBODY, NOBODY],
+    attackers: [],
     totalValue: 1000,
   });
+  return { ...killmail, attackerCount: 2 };
 }
 
-function setUp(kills: Killmail[], names: [number, string][] = []) {
+function setUp(kills: SystemKillmail[], names: [number, string][] = []) {
   const fetchSystemKills = vi.fn<SystemKillSource["fetchSystemKills"]>(() =>
     Promise.resolve(kills),
   );
@@ -66,16 +66,10 @@ describe("GetSystemKillsUseCase", () => {
     expect(resolveNames).toHaveBeenCalledWith([587, 91000001, 98000001]);
   });
 
-  it("gives the newest kills first and no more than the limit", async () => {
-    const total = SYSTEM_KILLS_MAX + 5;
-    // The oldest comes first from the source.
-    const kills = Array.from({ length: total }, (_, i) => kill(i + 1, total - i));
+  it("keeps the source's order", async () => {
+    const result = await setUp([kill(2, 1), kill(1, 5)]).useCase.execute(TAMA);
 
-    const result = await setUp(kills).useCase.execute(TAMA);
-
-    expect(result.kills).toHaveLength(SYSTEM_KILLS_MAX);
-    expect(result.kills[0]?.killmailId).toBe(total);
-    expect(result.kills.at(-1)?.killmailId).toBe(6);
+    expect(result.kills.map((k) => k.killmailId)).toEqual([2, 1]);
   });
 
   it("shares one load between overlapping calls for a system, then loads again", async () => {

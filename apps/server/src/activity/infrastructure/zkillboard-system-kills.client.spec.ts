@@ -1,7 +1,9 @@
+import { SYSTEM_KILLS_MAX } from "@yomawari/shared/activity";
 import { describe, expect, it, vi } from "vitest";
 import { toSystemId } from "../../shared-kernel/system-id.value";
 import {
   ZKILLBOARD_SYSTEM_KILLS_URL,
+  ZkillboardBusyError,
   ZkillboardSystemKillsClient,
 } from "./zkillboard-system-kills.client";
 
@@ -43,17 +45,40 @@ describe("ZkillboardSystemKillsClient", () => {
     expect(kills[0]).toMatchObject({
       id: 140000001,
       occurredAt: new Date("2026-12-12T11:00:00Z"),
-      systemId: TAMA,
       victim: { characterId: 91000001, shipTypeId: 587, allianceId: null },
       totalValue: 1234.5,
     });
-    expect(kills[0]?.attackers).toHaveLength(2);
+    expect(kills[0]?.attackerCount).toBe(2);
+    expect(kills[0]).not.toHaveProperty("attackers");
   });
 
-  it("leaves out entries without a time or a victim", async () => {
-    const { client } = setUp(() => Response.json([{ killmail_id: 1, zkb: { hash: "a" } }, entry]));
+  it("keeps only the newest kills, newest first", async () => {
+    const total = SYSTEM_KILLS_MAX + 5;
+    // The oldest comes first from zKillboard here.
+    const entries = Array.from({ length: total }, (_, i) => ({
+      ...entry,
+      killmail_id: i + 1,
+      killmail_time: `2026-12-12T11:${String(i).padStart(2, "0")}:00Z`,
+    }));
+    const { client } = setUp(() => Response.json(entries));
+
+    const kills = await client.fetchSystemKills(TAMA);
+
+    expect(kills).toHaveLength(SYSTEM_KILLS_MAX);
+    expect(kills[0]?.id).toBe(total);
+    expect(kills.at(-1)?.id).toBe(6);
+  });
+
+  it("leaves out entries that are malformed or have no time or victim", async () => {
+    const { client } = setUp(() =>
+      Response.json([{ killmail_id: 1, zkb: { hash: "a" } }, { killmail_id: "x" }, null, entry]),
+    );
 
     expect((await client.fetchSystemKills(TAMA)).map((kill) => kill.id)).toEqual([140000001]);
+  });
+
+  it("gives an empty list for a system without kills", async () => {
+    expect(await setUp(() => Response.json([])).client.fetchSystemKills(TAMA)).toEqual([]);
   });
 
   it("keeps a system's answer for 5 minutes", async () => {
@@ -87,6 +112,27 @@ describe("ZkillboardSystemKillsClient", () => {
     expect(sleep).toHaveBeenCalledWith(1000);
   });
 
+  it("refuses a request that would wait more than 5 seconds, until the queue moves", async () => {
+    let nowMs = Date.parse("2026-12-12T12:00:00Z");
+    const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(Response.json([])));
+    const waiting: (() => void)[] = [];
+    const sleep = () => new Promise<void>((resolve) => waiting.push(resolve));
+    const client = new ZkillboardSystemKillsClient(fetchFn, () => new Date(nowMs), sleep);
+    const system = (i: number) => toSystemId(30000100 + i);
+
+    // One goes at once, five wait 1 to 5 seconds.
+    const accepted = Array.from({ length: 6 }, (_, i) => client.fetchSystemKills(system(i)));
+    await expect(client.fetchSystemKills(system(6))).rejects.toThrow(ZkillboardBusyError);
+    await expect(client.fetchSystemKills(system(7))).rejects.toThrow(ZkillboardBusyError);
+
+    // A refused request takes no slot: a second later there is room for one again.
+    nowMs += 1000;
+    const next = client.fetchSystemKills(system(6));
+    for (const wake of waiting) wake();
+    await Promise.all([...accepted, next]);
+    expect(fetchFn).toHaveBeenCalledTimes(7);
+  });
+
   it("stays away as long as a 429 says", async () => {
     let limited = true;
     const { client, fetchFn, pass } = setUp(() =>
@@ -108,6 +154,7 @@ describe("ZkillboardSystemKillsClient", () => {
   it.each([
     ["a failure status", () => new Response("bad gateway", { status: 502 })],
     ["an error object", () => Response.json({ error: "Please provide an entity filter first." })],
+    ["a list with nothing readable", () => Response.json([{ killmail_id: 1, zkb: {} }])],
   ])("rejects %s and asks again the next time", async (_, answer) => {
     const { client, fetchFn } = setUp(answer);
 
