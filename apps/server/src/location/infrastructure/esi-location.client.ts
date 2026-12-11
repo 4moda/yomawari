@@ -9,6 +9,8 @@ const USER_AGENT = "yomawari";
 const TIMEOUT_MS = 10_000;
 /** ESI's cache time for the location, used when it sends no usable `Expires`. */
 const DEFAULT_CACHE_TTL_MS = 5_000;
+/** A far-off `Expires` (or a slow local clock) must not freeze the position. */
+const MAX_CACHE_TTL_MS = 60_000;
 
 const locationSchema = z.object({ solar_system_id: z.number().int().positive() });
 
@@ -82,10 +84,13 @@ export class EsiLocationClient implements LocationSource {
       );
     }
     const systemId = toSystemId(locationSchema.parse(JSON.parse(text)).solar_system_id);
+    const nowMs = this.now().getTime();
     const expires = Date.parse(response.headers.get("expires") ?? "");
     this.cache.set(characterId, {
       systemId,
-      expiresAtMs: Number.isFinite(expires) ? expires : this.now().getTime() + DEFAULT_CACHE_TTL_MS,
+      expiresAtMs: Number.isFinite(expires)
+        ? Math.min(expires, nowMs + MAX_CACHE_TTL_MS)
+        : nowMs + DEFAULT_CACHE_TTL_MS,
     });
     return systemId;
   }

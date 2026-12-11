@@ -204,11 +204,15 @@ const threat: ApiControllers["threat"] = {
     }),
 };
 
-/** In Jita with a token; without one, the scope is missing. */
+/** In Jita with a token; without one, the scope is missing, or unavailable if the refresh failed. */
 const location: ApiControllers["location"] = {
-  current: ({ token }) =>
+  current: ({ token, refreshFailed }) =>
     Promise.resolve(
-      token === null ? { status: "scopeMissing" } : { status: "located", systemId: 30000142 },
+      refreshFailed
+        ? apiError("unavailable", "down")
+        : token === null
+          ? { status: "scopeMissing" }
+          : { status: "located", systemId: 30000142 },
     ),
 };
 
@@ -652,20 +656,27 @@ describe("createApiRoutes", () => {
     expect(await current.handle({ query: {}, cookies: { yomawari_session: "old" } })).toMatchObject(
       { status: 401, cookies: [{ name: "yomawari_session", value: "", maxAgeSeconds: 0 }] },
     );
+  });
 
-    const failingTable = createApiRoutes(
-      {
-        ...controllers,
-        location: { current: () => Promise.resolve(apiError("unavailable", "down")) },
-      },
-      { secureCookies: false },
-    );
+  it("answers GET /api/location with 503 when the refresh failed, 401 when the session just ended", async () => {
+    const withEsiToken = (esiToken: ApiControllers["auth"]["esiToken"]) =>
+      find(
+        "GET",
+        LOCATION_PATH,
+        createApiRoutes({ ...controllers, auth: { ...auth, esiToken } }, { secureCookies: false }),
+      ).handle({ query: {}, cookies: { yomawari_session: "s1" } });
+
     expect(
-      await find("GET", LOCATION_PATH, failingTable).handle({
-        query: {},
-        cookies: { yomawari_session: "s1" },
-      }),
+      await withEsiToken(() =>
+        Promise.resolve({ token: null, clearSession: false, refreshFailed: true }),
+      ),
     ).toMatchObject({ status: 503, noStore: true });
+    expect(
+      await withEsiToken(() => Promise.resolve({ token: null, clearSession: true })),
+    ).toMatchObject({
+      status: 401,
+      cookies: [{ name: "yomawari_session", value: "", maxAgeSeconds: 0 }],
+    });
   });
 
   it("routes GET /api/activity/systems to the activity controller and maps unavailable to 503", async () => {

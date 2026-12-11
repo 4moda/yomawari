@@ -3,7 +3,12 @@ import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
 import type { CharacterId } from "../../shared-kernel/character-id.value";
 import { createSession, isSessionActive, type SessionId } from "../domain/session.entity";
-import { EVE_SSO_TOKEN, type EveSso } from "./eve-sso.port";
+import {
+  EVE_SSO_TOKEN,
+  SsoInvalidGrantError,
+  type EveSso,
+  type SsoRefreshedToken,
+} from "./eve-sso.port";
 import { SESSION_REPOSITORY_TOKEN, type SessionRepository } from "./session-repository.port";
 
 /** Refresh an access token once less than 60 seconds of its lifetime remains. */
@@ -41,7 +46,9 @@ export class EsiTokenUseCase {
    * Returns a cached access token if at least ACCESS_TOKEN_REFRESH_MARGIN_MS remains, otherwise
    * refreshes it via EVE SSO (serialized per session) and saves rotated refresh tokens or updated
    * scopes back to the session repository. Returns `null` when SSO is unavailable or the session
-   * is missing, expired (deleting it), or has no refresh token.
+   * is missing, expired (deleting it), or has no refresh token. A refresh token CCP no longer
+   * accepts is removed from the session (so it is never retried) and also gives `null`; other
+   * refresh failures reject.
    */
   getAccessToken(sessionId: SessionId): Promise<EsiAccessToken | null> {
     const cached = this.cache.get(sessionId);
@@ -99,7 +106,18 @@ export class EsiTokenUseCase {
       return null;
     }
 
-    const refreshed = await this.sso.refresh(session.refreshToken);
+    let refreshed: SsoRefreshedToken;
+    try {
+      refreshed = await this.sso.refresh(session.refreshToken);
+    } catch (error) {
+      if (!(error instanceof SsoInvalidGrantError)) throw error;
+      // Never log tokens; the message holds only CCP's status and error code.
+      console.warn(
+        `Dropping the refresh token of character ${String(session.characterId)}: ${error.message}`,
+      );
+      await this.dropRefreshToken(sessionId, session.refreshToken, generation);
+      return null;
+    }
     if ((this.evictedGeneration.get(sessionId) ?? 0) !== generation) return null;
     if (refreshed.characterId !== session.characterId) {
       this.cache.delete(sessionId);
@@ -149,6 +167,22 @@ export class EsiTokenUseCase {
     };
     this.cache.set(sessionId, { ...token, expiresAt: effectiveExpiresAt });
     return token;
+  }
+
+  /** Removes a dead refresh token, unless the session was logged out or changed meanwhile. */
+  private async dropRefreshToken(
+    sessionId: SessionId,
+    deadToken: string,
+    generation: number,
+  ): Promise<void> {
+    this.cache.delete(sessionId);
+    const current = await this.sessions.get(sessionId);
+    if (current?.refreshToken !== deadToken) return;
+    if ((this.evictedGeneration.get(sessionId) ?? 0) !== generation) return;
+    await this.sessions.put(createSession({ ...current, refreshToken: null }));
+    if ((this.evictedGeneration.get(sessionId) ?? 0) !== generation) {
+      await this.sessions.delete(sessionId);
+    }
   }
 }
 

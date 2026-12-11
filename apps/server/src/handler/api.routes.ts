@@ -318,7 +318,17 @@ export function createApiRoutes(
             noStore: true,
           };
         }
-        const body = await controllers.location.current(await auth.esiToken(cookieValues(cookies)));
+        const esi = await auth.esiToken(cookieValues(cookies));
+        if (esi.clearSession) {
+          // The session ended between the two reads.
+          return {
+            status: 401,
+            body: apiError("unauthorized", "Login required"),
+            cookies: [cookie(sessionName, "", 0)],
+            noStore: true,
+          };
+        }
+        const body = await controllers.location.current(esi);
         return { status: statusOf(body), body, cookies: [], noStore: true };
       },
     },

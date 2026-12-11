@@ -71,6 +71,17 @@ describe("EsiLocationClient", () => {
     expect(fetchFn).toHaveBeenCalledTimes(2);
   });
 
+  it("never caches longer than a minute", async () => {
+    const expires = new Date(START + 3_600_000).toUTCString();
+    const { client, clock } = setup(answer(30000142, { expires }), answer(30000144));
+
+    await client.fetchSystemId(pilot, "access-1");
+    clock.ms = START + 59_999;
+    expect(await client.fetchSystemId(pilot, "access-1")).toBe(30000142);
+    clock.ms = START + 60_000;
+    expect(await client.fetchSystemId(pilot, "access-1")).toBe(30000144);
+  });
+
   it("shares one request between simultaneous calls", async () => {
     const { client, fetchFn } = setup(answer(30000142));
 

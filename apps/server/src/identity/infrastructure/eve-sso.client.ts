@@ -2,11 +2,12 @@ import { createHash, randomBytes } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "zod";
 import { toCharacterId } from "../../shared-kernel/character-id.value";
-import type {
-  EveSso,
-  SsoLogin,
-  SsoLoginStart,
-  SsoRefreshedToken,
+import {
+  SsoInvalidGrantError,
+  type EveSso,
+  type SsoLogin,
+  type SsoLoginStart,
+  type SsoRefreshedToken,
 } from "../application/eve-sso.port";
 
 /** CCP's EVE SSO endpoints (ADR 0010; the revoke URL is from CCP's "revoking refresh tokens" page). */
@@ -169,7 +170,9 @@ export class EveSsoClient implements EveSso {
       // Only CCP's error code goes into the message (and so the log), never the request.
       const refused = errorResponseSchema.safeParse(safeJson(text));
       const code = refused.success ? ` (${refused.data.error})` : "";
-      throw new EveSsoError(`EVE SSO answered ${String(response.status)}${code} at ${url}`);
+      const message = `EVE SSO answered ${String(response.status)}${code} at ${url}`;
+      if (refused.data?.error === "invalid_grant") throw new SsoInvalidGrantError(message);
+      throw new EveSsoError(message);
     }
     return text;
   }

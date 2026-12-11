@@ -7,7 +7,12 @@ import {
   ESI_TOKEN_USECASE_TOKEN,
   EsiTokenUseCase,
 } from "./esi-token.usecase";
-import { EVE_SSO_TOKEN, type EveSso, type SsoRefreshedToken } from "./eve-sso.port";
+import {
+  EVE_SSO_TOKEN,
+  SsoInvalidGrantError,
+  type EveSso,
+  type SsoRefreshedToken,
+} from "./eve-sso.port";
 import { SESSION_REPOSITORY_TOKEN, type SessionRepository } from "./session-repository.port";
 
 const SESSION_ID = toSessionId("session-1");
@@ -223,6 +228,36 @@ describe("EsiTokenUseCase", () => {
     await expect(useCase.getAccessToken(SESSION_ID)).rejects.toThrow("transient 502");
     expect(await useCase.getAccessToken(SESSION_ID)).toMatchObject({ accessToken: "recovered" });
     expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops a refresh token CCP no longer accepts, and never retries it", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const sessions = fakeSessions();
+    const refresh = vi
+      .fn<EveSso["refresh"]>()
+      .mockRejectedValue(new SsoInvalidGrantError("EVE SSO answered 400 (invalid_grant)"));
+    const useCase = new EsiTokenUseCase(sessions, fakeSso(refresh), () => DURING);
+
+    expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
+    expect(sessions.saved.get(SESSION_ID)?.refreshToken).toBeNull();
+    expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it("does not bring back a session logged out while CCP refused its token", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const sessions = fakeSessions();
+    const refresh: EveSso["refresh"] = async () => {
+      await sessions.delete(SESSION_ID);
+      throw new SsoInvalidGrantError("EVE SSO answered 400 (invalid_grant)");
+    };
+    const useCase = new EsiTokenUseCase(sessions, fakeSso(refresh), () => DURING);
+
+    expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
+    expect(sessions.putSpy).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it("returns null when SSO is absent, the session is missing, or has no refresh token", async () => {
