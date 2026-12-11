@@ -3,7 +3,7 @@
 Situational awareness for EVE Online pilots, in the browser.
 
 - **Map**: the star map around you, drawn from in-game coordinates, with sovereignty, standings, recent kills and activity.
-- **Local**: paste your local channel and see who is around, who hunts, who is prey, and which pilots fly together as a gang.
+- **Local**: copy your local channel's member list, press one button, and see who is around, who hunts, who is prey, and which pilots fly together as a gang.
 - **Travel watch**: plan a route and get warned, with sound, about gangs and intel reports near it before you take the next gate.
 - **Hunting grounds**: find quiet systems where explorers and miners have been caught recently.
 

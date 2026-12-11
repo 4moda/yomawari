@@ -40,7 +40,7 @@ describe("LocalPilotTable", () => {
   it("shows an empty message when there are no pilots", () => {
     render(<LocalPilotTable pilots={[]} />, { wrapper: I18nProvider });
 
-    expect(screen.getByText("No pilots found in the pasted text.")).toBeTruthy();
+    expect(screen.getByText("No pilots found in the clipboard text.")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
   });
 

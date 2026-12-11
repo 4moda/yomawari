@@ -153,8 +153,8 @@
 }
 
 // The names layer, on top. The names keep their size on screen: the scale undoes the zoom
-// (--map-zoom) and the box's own scale (--map-unit, box units per screen pixel, set by the
-// component), so the sizes here are screen pixels. The region font size matches REGION_FONT in
+// (--map-zoom) and the box's own scale (--map-unit, box units per screen pixel, set on the svg by
+// the component), so the sizes here are screen pixels. The region font size matches REGION_FONT in
 // universe-names.service.ts, which estimates the region name boxes; the system names' baseline is
 // SYSTEM_BASELINE there. A dark halo (stroke painted under the fill) keeps names readable over
 // dots and lines.

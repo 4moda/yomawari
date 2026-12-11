@@ -2,8 +2,14 @@
   "app": {
     "title": "yomawari"
   },
-  "nav": {
-    "local": "Local"
+  "panel": {
+    "label": "Information",
+    "resize": "Resize the information panel"
+  },
+  "system": {
+    "heading": "Selected system",
+    "none": "Click a system on the map, or find one by name, to see it here.",
+    "security": "Security"
   },
   "search": {
     "label": "Find a system",
@@ -107,19 +113,15 @@
   },
   "local": {
     "title": "Local",
-    "documentTitle": "Local – yomawari",
-    "back": "Back to the map",
-    "input": {
-      "label": "Local pilot list",
-      "help": "Paste pilot names copied from Local chat, one per line (up to {{max}} pilots).",
-      "placeholder": "Pilot Alpha\nPilot Bravo"
-    },
+    "hint": "Copy the Local member list in EVE, then press the import button.",
     "actions": {
-      "analyze": "Analyze",
+      "import": "Import Local from clipboard",
       "analyzing": "Analyzing…",
-      "clear": "Clear"
+      "clear": "Clear the result"
     },
     "errors": {
+      "clipboard": "Could not read the clipboard. Allow clipboard access in the browser and try again. The page must be opened over https or on localhost.",
+      "empty": "The clipboard is empty. Copy the Local member list in EVE first.",
       "badRequest": "Invalid input or more than {{max}} unique pilots.",
       "failed": "Could not analyze local. Try again."
     },
@@ -157,12 +159,10 @@
       "npcCorpLowKills": "NPC corporation, low kills"
     },
     "table": {
-      "empty": "No pilots found in the pasted text.",
+      "empty": "No pilots found in the clipboard text.",
       "pilot": "Pilot",
-      "relation": "Relation",
-      "classification": "Threat",
+      "assessment": "Standing / threat",
       "record": "Kills / Losses",
-      "reasons": "Reasons",
       "ratio": "{{kills}} / {{losses}}",
       "recentKills": "{{count}} in 72h",
       "none": "—"

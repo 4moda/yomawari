@@ -14,6 +14,7 @@ import { AuthApiProvider } from "../providers/auth-api.provider";
 import { DiplomacyApiProvider } from "../providers/diplomacy-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
 import { JumpBridgesApiProvider } from "../providers/jump-bridges-api.provider";
+import { LocalApiProvider } from "../providers/local-api.provider";
 import { MapApiProvider } from "../providers/map-api.provider";
 import { ThreatApiProvider } from "../providers/threat-api.provider";
 import { UniverseSourceProvider } from "../providers/universe-source.provider";
@@ -189,9 +190,11 @@ function show(
             <DiplomacyApiProvider api={diplomacy}>
               <ActivityApiProvider api={activity}>
                 <ThreatApiProvider api={threat}>
-                  <MapApiProvider api={api}>
-                    <UniverseSourceProvider source={source}>{children}</UniverseSourceProvider>
-                  </MapApiProvider>
+                  <LocalApiProvider api={{ analyze: vi.fn() }}>
+                    <MapApiProvider api={api}>
+                      <UniverseSourceProvider source={source}>{children}</UniverseSourceProvider>
+                    </MapApiProvider>
+                  </LocalApiProvider>
                 </ThreatApiProvider>
               </ActivityApiProvider>
             </DiplomacyApiProvider>
@@ -372,13 +375,23 @@ describe("AppPage", () => {
     expect(link.getAttribute("href")).toBe("#/about");
   });
 
-  it("links to the local analysis page from the header", () => {
-    show(fakeApi());
+  it("has the Local analysis and the selected system in the panel beside the map", async () => {
+    show(fakeApi(), universeWithJita);
+    const panel = screen.getByRole("complementary", { name: "Information" });
+    const selected = screen.getByRole("region", { name: "Selected system" });
 
-    const link = screen.getByRole("link", { name: "Local" });
-    expect(screen.getByRole("banner").contains(link)).toBe(true);
-    expect(link.getAttribute("href")).toBe("#/local");
+    expect(panel.contains(screen.getByRole("region", { name: "Local" }))).toBe(true);
+    expect(panel.contains(selected)).toBe(true);
+    expect(selected.textContent).toContain("Click a system on the map");
+
+    fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "Jita" } });
+    await screen.findByRole("img", { name: "Universe map" });
+    fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
+
+    expect(selected.textContent).toContain("Jita");
+    expect(selected.textContent).toContain("0.9");
   });
+
   it("puts the login link in the header when logged out", async () => {
     show(fakeApi());
 

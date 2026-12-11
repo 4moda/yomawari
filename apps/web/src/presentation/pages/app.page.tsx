@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SYSTEM_SEARCH_MIN_LENGTH } from "@yomawari/shared/map";
 import { DismissibleNotice } from "../atoms/dismissible-notice.component";
@@ -14,13 +14,16 @@ import { useSovereignty } from "../hooks/use-sovereignty.hook";
 import { useUniverse } from "../hooks/use-universe.hook";
 import { AccountStatus } from "../molecules/account-status.component";
 import { SystemSearch } from "../molecules/system-search.component";
+import { LocalPanel } from "../organisms/local-panel.component";
+import { SystemPanel } from "../organisms/system-panel.component";
 import { UniverseMap } from "../organisms/universe-map.component";
 import { AppShellTemplate } from "../templates/app-shell.template";
+import { SplitViewTemplate } from "../templates/split-view.template";
 import styles from "./app.module.scss";
 
 /**
- * The map page: the whole universe, with a search to find a system. The header ends with the EVE
- * Online login.
+ * The map page: the whole universe, with a search to find a system, and beside it the information
+ * panel (Local analysis, the selected system). The header ends with the EVE Online login.
  */
 export function AppPage() {
   const { t } = useTranslation();
@@ -58,6 +61,13 @@ export function AppPage() {
           ? gangs.status
           : "idle";
   const loginFailed = useLoginFailed();
+  const selectedSystem = useMemo(
+    () =>
+      universe.status === "ok"
+        ? (universe.value.systems.find(({ id }) => id === selected) ?? null)
+        : null,
+    [universe, selected],
+  );
   // One message at a time, below the header: a failed login (from the address), a failed log out,
   // or a search pick in J-space.
   const [notice, setNotice] = useState<
@@ -92,9 +102,6 @@ export function AppPage() {
               setNotice((previous) => (previous === "search.wormhole" ? null : previous));
             }}
           />
-          <a className={styles["nav-link"]} href={PAGE_HASH.local}>
-            {t("nav.local")}
-          </a>
           <AccountStatus
             state={auth.state}
             loggingOut={auth.loggingOut}
@@ -123,22 +130,30 @@ export function AppPage() {
         </a>
       }
     >
-      <UniverseMap
-        universe={universe}
-        jumpBridges={jumpBridges}
-        colorMode={colorMode}
-        onColorModeChange={setColorMode}
-        sovereigntyRelations={sovereignty.relations}
-        activityBySystemId={activity.bySystemId}
-        gangs={gangs.gangs}
-        modeStatus={modeStatus}
-        selected={selected}
-        centreOn={found}
-        onPick={(id) => {
-          // The ring moves to the clicked system; the zoom and pan stay where they are.
-          setSelected(id);
-          setNotice((previous) => (previous === "search.wormhole" ? null : previous));
-        }}
+      <SplitViewTemplate
+        separatorLabel={t("panel.resize")}
+        panelLabel={t("panel.label")}
+        main={
+          <UniverseMap
+            universe={universe}
+            jumpBridges={jumpBridges}
+            colorMode={colorMode}
+            onColorModeChange={setColorMode}
+            sovereigntyRelations={sovereignty.relations}
+            activityBySystemId={activity.bySystemId}
+            gangs={gangs.gangs}
+            modeStatus={modeStatus}
+            selected={selected}
+            centreOn={found}
+            onPick={(id) => {
+              // The ring moves to the clicked system; the zoom and pan stay where they are.
+              setSelected(id);
+              setNotice((previous) => (previous === "search.wormhole" ? null : previous));
+            }}
+          />
+        }
+        panelTop={<LocalPanel />}
+        panelBottom={<SystemPanel system={selectedSystem} />}
       />
     </AppShellTemplate>
   );

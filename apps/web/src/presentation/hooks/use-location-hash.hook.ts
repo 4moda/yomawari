@@ -8,7 +8,6 @@ export const PAGE_HASH = {
   map: "#/",
   about: "#/about",
   settings: "#/settings",
-  local: "#/local",
 } as const;
 
 function subscribe(onChange: () => void): () => void {

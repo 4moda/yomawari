@@ -1,0 +1,97 @@
+.split {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+}
+
+// The line to drag, in the middle of a wider strip that is easier to hit.
+.separator {
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  width: 17px;
+
+  &::after {
+    content: "";
+    width: 1px;
+    background-color: var(--color-text-muted);
+  }
+
+  &:focus-visible {
+    outline: none;
+  }
+
+  // data-separator is the library's state: "hover", "active" while dragged.
+  &:hover::after,
+  &:focus-visible::after,
+  &[data-separator="hover"]::after,
+  &[data-separator="active"]::after {
+    width: 3px;
+    background-color: var(--color-accent);
+  }
+
+  // Stacked (a narrow window): the line lies flat.
+  &[aria-orientation="horizontal"] {
+    flex-direction: column;
+    width: auto;
+    height: 17px;
+
+    &::after {
+      width: auto;
+      height: 1px;
+    }
+
+    &:hover::after,
+    &:focus-visible::after,
+    &[data-separator="hover"]::after,
+    &[data-separator="active"]::after {
+      height: 3px;
+    }
+  }
+}
+
+.side {
+  height: 100%;
+  min-width: 0;
+}
+
+.aside {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+// The upper part takes the room the lower one leaves; its content scrolls inside itself, so the
+// lower one stays in sight.
+.top {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding-bottom: 12px;
+}
+
+.bottom {
+  flex: none;
+  max-height: 50%;
+  overflow: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-text-muted);
+}
+
+// The same width as use-narrow-window.hook.ts. Stacked, both panes need some height; the page
+// scrolls if the window is too short for them.
+@media (width < 800px) {
+  .split {
+    flex: none;
+    height: max(100%, 640px);
+  }
+}

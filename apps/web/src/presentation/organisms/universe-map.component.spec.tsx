@@ -556,12 +556,12 @@ describe("UniverseMap", () => {
 
     expect(layer?.getAttribute("aria-hidden")).toBe("true");
     expect(layer?.getAttribute("class")).toMatch(/names/); // pointer-events: none (SCSS)
-    expect((layer as SVGGElement | null)?.style.getPropertyValue("--map-unit")).toBe("1");
+    expect(svg.style.getPropertyValue("--map-unit")).toBe("1");
     expect(svg.querySelectorAll("[tabindex]")).toHaveLength(0);
     expect(screen.getByRole("img", { name: "Universe map" })).toBe(svg);
   });
 
-  it("places the names again when the svg changes size", () => {
+  it("sets the unit at once when the svg changes size, and places the names when it settles", () => {
     const observers: ResizeObserverCallback[] = [];
     vi.stubGlobal(
       "ResizeObserver",
@@ -573,10 +573,10 @@ describe("UniverseMap", () => {
         disconnect() {}
       },
     );
+    vi.useFakeTimers();
     try {
       const { svg } = show();
-      const unit = () =>
-        svg.querySelector<SVGGElement>("[aria-hidden]")?.style.getPropertyValue("--map-unit");
+      const unit = () => svg.style.getPropertyValue("--map-unit");
       expect(unit()).toBe("1");
 
       // 500 x 250 px: the 1000 x 1000 box is 250 px tall, so 4 units a pixel.
@@ -586,6 +586,11 @@ describe("UniverseMap", () => {
       });
 
       expect(unit()).toBe("4");
+      // The render that places the names waits.
+      expect(vi.getTimerCount()).toBe(1);
+      act(() => {
+        vi.runAllTimers();
+      });
 
       // Hidden (no size): the names stay as they were.
       svg.getBoundingClientRect = () => ({ width: 0, height: 0 }) as DOMRect;
@@ -593,7 +598,9 @@ describe("UniverseMap", () => {
         for (const callback of observers) callback([], {} as ResizeObserver);
       });
       expect(unit()).toBe("4");
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
+      vi.useRealTimers();
       vi.unstubAllGlobals();
     }
   });

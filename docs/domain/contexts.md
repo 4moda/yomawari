@@ -109,14 +109,14 @@
 
 ## Local（ローカル）
 
-- 値 *LocalSnapshot*: 貼り付けた行から作った、重複のないパイロット名の並び（前後の空白を除き、空行を捨て、大文字と小文字を区別せずに最初の表記でまとめる。上限 500 人 `LOCAL_MAX_PILOTS`、超えたら `LocalSnapshotTooLargeError`）と、取り込んだ時刻（`capturedAt`）。（将来: 星系と *LocalDiff*）
+- 値 *LocalSnapshot*: クリップボードから取り込んだ行から作った、重複のないパイロット名の並び（前後の空白を除き、空行を捨て、大文字と小文字を区別せずに最初の表記でまとめる。上限 500 人 `LOCAL_MAX_PILOTS`、超えたら `LocalSnapshotTooLargeError`）と、取り込んだ時刻（`capturedAt`）。（将来: 星系と *LocalDiff*）
 - 値 *LocalAssessment*: 人ごとの評価（名前・ID・所属・セキュリティ・生まれた日・戦闘履歴・関係・脅威分類と理由）、一致したギャングの一覧（`gangs`: ギャング ID・本隊人数・一致した名前・最後の星系・時刻・構成・確からしさ）、全体の判定 `verdict`（`safe` / `caution` / `leave`）、判定理由（`hostilePresent` / `hunterPresent` / `gangMemberPresent` / `unknownPilotPresent`）、個人化の有無（`personalized`）、分析時刻（`analyzedAt`）。
 - `LocalAnalyzer`: 人ごとの評価と一致したギャングから全体の判定を出し、危険度の高い順（敵 → 味方以外の hunter → 味方以外の unknown → 味方以外の prey → 味方、同じ帯は名前の昇順）に並べる。
   - §`leave`: 敵（`hostile`）がいる、味方以外の `hunter` がいる、または活動中のギャングのメンバー（味方以外）がいる。
   - §`caution`: `leave` ではなく、味方以外の `unknown` がいる。
   - §`safe`: それ以外（全員が味方か `prey`、または空の一覧）。
   - §ローカルにいる味方以外のパイロットが活動中のギャングのメンバーなら、`gangMemberPresent` とともに本隊の人数・一致した名前・最後の目撃星系・構成を `gangs` に出す。
-- ユースケース `AnalyzeLocal`: 貼り付けたテキストを *LocalSnapshot* にし、ポート `LocalPilotLookup`（コンテキスト境界を保つため `composition/` で Pilot・Diplomacy・Threat とつなぐ）で各パイロットと一致するギャングを調べて `LocalAnalyzer` で評価する。空の一覧は外部に問い合わせず `safe` を返す。
+- ユースケース `AnalyzeLocal`: 取り込んだテキストを *LocalSnapshot* にし、ポート `LocalPilotLookup`（コンテキスト境界を保つため `composition/` で Pilot・Diplomacy・Threat とつなぐ）で各パイロットと一致するギャングを調べて `LocalAnalyzer` で評価する。空の一覧は外部に問い合わせず `safe` を返す。
 
 ## Location（現在地）
 

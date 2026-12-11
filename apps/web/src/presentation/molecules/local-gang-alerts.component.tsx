@@ -7,7 +7,7 @@ interface LocalGangAlertsProps {
 }
 
 /**
- * Prominent danger alert cards shown on `#/local` when one or more pilots in local match an
+ * Prominent danger alert cards shown in the Local panel when one or more pilots in local match an
  * active roaming gang. Displays matched count vs total gang size, last seen system, capabilities,
  * and confidence percentage.
  */
@@ -18,7 +18,7 @@ export function LocalGangAlerts({ gangs }: LocalGangAlertsProps) {
 
   return (
     <section className={styles.section} aria-label={t("local.gangs.heading")}>
-      <h2 className={styles.heading}>{t("local.gangs.heading")}</h2>
+      <h3 className={styles.heading}>{t("local.gangs.heading")}</h3>
       <ul className={styles.list}>
         {gangs.map((gang) => {
           const percent = Math.round(gang.confidence * 100);
