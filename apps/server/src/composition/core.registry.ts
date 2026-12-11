@@ -95,6 +95,16 @@ import {
 } from "../local/application/local-pilot-lookup.port";
 import type { LocalGangMatch, LocalPilotAssessment } from "../local/domain/local-assessment.value";
 import { LOCAL_CONTROLLER_TOKEN, LocalController } from "../local/presentation/local.controller";
+import {
+  GET_PLAYER_LOCATION_USECASE_TOKEN,
+  GetPlayerLocationUseCase,
+} from "../location/application/get-player-location.usecase";
+import { LOCATION_SOURCE_TOKEN } from "../location/application/location-source.port";
+import { EsiLocationClient } from "../location/infrastructure/esi-location.client";
+import {
+  LOCATION_CONTROLLER_TOKEN,
+  LocationController,
+} from "../location/presentation/location.controller";
 import { PILOT_SOURCE_TOKEN, type PilotSource } from "../pilot/application/pilot-source.port";
 import { assessThreat } from "../pilot/domain/threat-assessor.service";
 import { EsiPilotClient } from "../pilot/infrastructure/esi-pilot.client";
@@ -206,6 +216,11 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   });
   container.register(ANALYZE_LOCAL_USECASE_TOKEN, { useClass: AnalyzeLocalUseCase });
   container.register(LOCAL_CONTROLLER_TOKEN, { useClass: LocalController });
+
+  // Location
+  container.register(LOCATION_SOURCE_TOKEN, { useClass: EsiLocationClient });
+  container.register(GET_PLAYER_LOCATION_USECASE_TOKEN, { useClass: GetPlayerLocationUseCase });
+  container.register(LOCATION_CONTROLLER_TOKEN, { useClass: LocationController });
 
   // Health
   container.register(HEALTH_CONTROLLER_TOKEN, { useClass: HealthController });

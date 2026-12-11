@@ -11,6 +11,7 @@ import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCAL_ANALYZE_PATH } from "@yomawari/shared/local";
+import { LOCATION_PATH } from "@yomawari/shared/location";
 import {
   NEIGHBORHOOD_PATH,
   SYSTEM_SEARCH_PATH,
@@ -203,6 +204,18 @@ const threat: ApiControllers["threat"] = {
     }),
 };
 
+/** In Jita with a token; without one, the scope is missing, or unavailable if the refresh failed. */
+const location: ApiControllers["location"] = {
+  current: ({ token, refreshFailed }) =>
+    Promise.resolve(
+      refreshFailed
+        ? apiError("unavailable", "down")
+        : token === null
+          ? { status: "scopeMissing" }
+          : { status: "located", systemId: 30000142 },
+    ),
+};
+
 const controllers = {
   health: new HealthController(),
   map,
@@ -214,6 +227,7 @@ const controllers = {
   activity,
   local,
   threat,
+  location,
 };
 const routes = createApiRoutes(controllers, { secureCookies: false });
 
@@ -621,6 +635,47 @@ describe("createApiRoutes", () => {
       },
       cookies: [],
       noStore: true,
+    });
+  });
+
+  it("routes GET /api/location for a logged-in character only, with noStore", async () => {
+    const current = route(LOCATION_PATH);
+
+    expect(await current.handle({ query: {}, cookies: { yomawari_session: "s1" } })).toEqual({
+      status: 200,
+      body: { status: "located", systemId: 30000142 },
+      cookies: [],
+      noStore: true,
+    });
+    expect(await current.handle(noCookies)).toEqual({
+      status: 401,
+      body: apiError("unauthorized", "Login required"),
+      cookies: [],
+      noStore: true,
+    });
+    expect(await current.handle({ query: {}, cookies: { yomawari_session: "old" } })).toMatchObject(
+      { status: 401, cookies: [{ name: "yomawari_session", value: "", maxAgeSeconds: 0 }] },
+    );
+  });
+
+  it("answers GET /api/location with 503 when the refresh failed, 401 when the session just ended", async () => {
+    const withEsiToken = (esiToken: ApiControllers["auth"]["esiToken"]) =>
+      find(
+        "GET",
+        LOCATION_PATH,
+        createApiRoutes({ ...controllers, auth: { ...auth, esiToken } }, { secureCookies: false }),
+      ).handle({ query: {}, cookies: { yomawari_session: "s1" } });
+
+    expect(
+      await withEsiToken(() =>
+        Promise.resolve({ token: null, clearSession: false, refreshFailed: true }),
+      ),
+    ).toMatchObject({ status: 503, noStore: true });
+    expect(
+      await withEsiToken(() => Promise.resolve({ token: null, clearSession: true })),
+    ).toMatchObject({
+      status: 401,
+      cookies: [{ name: "yomawari_session", value: "", maxAgeSeconds: 0 }],
     });
   });
 

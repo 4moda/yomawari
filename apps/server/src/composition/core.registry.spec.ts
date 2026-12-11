@@ -41,6 +41,12 @@ import {
   SettingsController,
 } from "../identity/presentation/settings.controller";
 import { LOCAL_CONTROLLER_TOKEN, LocalController } from "../local/presentation/local.controller";
+import { LOCATION_SOURCE_TOKEN } from "../location/application/location-source.port";
+import { EsiLocationClient } from "../location/infrastructure/esi-location.client";
+import {
+  LOCATION_CONTROLLER_TOKEN,
+  LocationController,
+} from "../location/presentation/location.controller";
 import { PILOT_SOURCE_TOKEN } from "../pilot/application/pilot-source.port";
 import { EsiPilotClient } from "../pilot/infrastructure/esi-pilot.client";
 import {
@@ -110,6 +116,8 @@ describe("registerCore", () => {
     expect(container.resolve(PILOT_SOURCE_TOKEN)).toBeInstanceOf(EsiPilotClient);
     expect(container.resolve(LOCAL_CONTROLLER_TOKEN)).toBeInstanceOf(LocalController);
     expect(container.resolve(THREAT_CONTROLLER_TOKEN)).toBeInstanceOf(ThreatController);
+    expect(container.resolve(LOCATION_CONTROLLER_TOKEN)).toBeInstanceOf(LocationController);
+    expect(container.resolve(LOCATION_SOURCE_TOKEN)).toBeInstanceOf(EsiLocationClient);
     expect(container.resolve(ESI_TOKEN_USECASE_TOKEN)).toBeInstanceOf(EsiTokenUseCase);
     expect(container.resolve(LOGIN_USECASE_TOKEN)).toBeNull();
   });
