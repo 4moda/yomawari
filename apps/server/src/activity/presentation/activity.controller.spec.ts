@@ -36,6 +36,7 @@ function makeController(
       ]),
   },
   killmailSource: KillmailSource = {
+    historySince: () => new Date("2026-12-08T09:00:00Z"),
     fetchRecentKills: () =>
       Promise.resolve([
         createKillmail({
@@ -94,7 +95,7 @@ describe("ActivityController", () => {
       useValue: { fetchSystemActivity: () => Promise.resolve([]) },
     });
     container.register(KILLMAIL_SOURCE_TOKEN, {
-      useValue: { fetchRecentKills: () => Promise.resolve([]) },
+      useValue: { fetchRecentKills: () => Promise.resolve([]), historySince: () => null },
     });
     container.register(GET_SYSTEM_ACTIVITY_USECASE_TOKEN, {
       useClass: GetSystemActivityUseCase,
@@ -126,6 +127,7 @@ describe("ActivityController", () => {
         },
       ],
       observedAt: "2026-12-08T12:00:00.000Z",
+      recentKillsSince: "2026-12-08T11:00:00.000Z",
     });
   });
 

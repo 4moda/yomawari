@@ -7,6 +7,7 @@ describe("KillmailSource", () => {
     expectTypeOf<KillmailSource["fetchRecentKills"]>().toEqualTypeOf<
       (since: Date) => Promise<readonly Killmail[]>
     >();
+    expectTypeOf<KillmailSource["historySince"]>().toEqualTypeOf<() => Date | null>();
     expect(typeof KILLMAIL_SOURCE_TOKEN).toBe("symbol");
   });
 });

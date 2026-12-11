@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Container } from "../../di/container";
 import { toCharacterId } from "../../shared-kernel/character-id.value";
 import { toSystemId } from "../../shared-kernel/system-id.value";
@@ -30,6 +30,22 @@ describe("ThreatController", () => {
     container.register(THREAT_CONTROLLER_TOKEN, { useClass: ThreatController });
 
     expect(container.resolve(THREAT_CONTROLLER_TOKEN)).toBeInstanceOf(ThreatController);
+  });
+
+  it("answers unavailable when there is no killmail data", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const controller = new ThreatController(
+      new GetActiveGangsUseCase(
+        { fetchKillObservations: () => Promise.reject(new Error("no data")) },
+        { findSystemName: () => null },
+        DEFAULT_GANG_POLICY,
+        () => NOW,
+      ),
+    );
+
+    expect(await controller.gangs()).toMatchObject({ error: { code: "unavailable" } });
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 
   it("maps active gangs into GangsResponse with UTC ISO 8601 timestamps", async () => {

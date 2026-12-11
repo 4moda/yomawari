@@ -1,7 +1,8 @@
 /**
  * Path of the active threat gangs endpoint.
  * GET returns currently active gangs detected within the memory window, sorted by `lastSeenAt`
- * descending. Errors: ApiErrorResponse (api-error.ts).
+ * descending. Errors: ApiErrorResponse (api-error.ts); `unavailable` while the server has no
+ * killmail data (an empty list means no gangs were seen).
  */
 export const THREAT_GANGS_PATH = "/api/threats/gangs";
 

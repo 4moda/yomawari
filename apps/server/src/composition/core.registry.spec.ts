@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ACTIVITY_SOURCE_TOKEN } from "../activity/application/activity-source.port";
 import { KILLMAIL_SOURCE_TOKEN } from "../activity/application/killmail-source.port";
 import { EsiActivityClient } from "../activity/infrastructure/esi-activity.client";
-import { ZkillboardClient } from "../activity/infrastructure/zkillboard.client";
+import { ZkillboardFeedClient } from "../activity/infrastructure/zkillboard-feed.client";
 import {
   ACTIVITY_CONTROLLER_TOKEN,
   ActivityController,
@@ -112,7 +112,7 @@ describe("registerCore", () => {
     expect(container.resolve(DIPLOMACY_CONTROLLER_TOKEN)).toBeInstanceOf(DiplomacyController);
     expect(container.resolve(ACTIVITY_CONTROLLER_TOKEN)).toBeInstanceOf(ActivityController);
     expect(container.resolve(ACTIVITY_SOURCE_TOKEN)).toBeInstanceOf(EsiActivityClient);
-    expect(container.resolve(KILLMAIL_SOURCE_TOKEN)).toBeInstanceOf(ZkillboardClient);
+    expect(container.resolve(KILLMAIL_SOURCE_TOKEN)).toBeInstanceOf(ZkillboardFeedClient);
     expect(container.resolve(PILOT_SOURCE_TOKEN)).toBeInstanceOf(EsiPilotClient);
     expect(container.resolve(LOCAL_CONTROLLER_TOKEN)).toBeInstanceOf(LocalController);
     expect(container.resolve(THREAT_CONTROLLER_TOKEN)).toBeInstanceOf(ThreatController);

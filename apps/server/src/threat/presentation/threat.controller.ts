@@ -1,3 +1,4 @@
+import { apiError, type ApiErrorResponse } from "@yomawari/shared/api-error";
 import type { GangsResponse } from "@yomawari/shared/threat";
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
@@ -15,8 +16,16 @@ export class ThreatController {
     private readonly getActiveGangs: GetActiveGangsUseCase,
   ) {}
 
-  async gangs(): Promise<GangsResponse> {
-    const result = await this.getActiveGangs.execute();
+  async gangs(): Promise<GangsResponse | ApiErrorResponse> {
+    let result;
+    try {
+      result = await this.getActiveGangs.execute();
+    } catch (error) {
+      console.warn(
+        `Could not detect gangs: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return apiError("unavailable", "Killmail data is not available right now");
+    }
     return {
       gangs: result.gangs.map((gang) => ({
         id: gang.id,

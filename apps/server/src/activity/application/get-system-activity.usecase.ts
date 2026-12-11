@@ -26,6 +26,9 @@ export interface MergedSystemActivity {
 export interface SystemActivityResult {
   readonly systems: readonly MergedSystemActivity[];
   readonly observedAt: Date;
+  /** `recentKills` counts from this time (later than an hour ago while history fills up);
+   * null when there is no killmail data, so the zeros mean "unknown". */
+  readonly recentKillsSince: Date | null;
 }
 
 interface MutableActivityCounts {
@@ -76,7 +79,7 @@ export class GetSystemActivityUseCase {
     }
 
     const sinceMs = since.getTime();
-    for (const kill of recentKills) {
+    for (const kill of recentKills ?? []) {
       if (kill.occurredAt.getTime() < sinceMs) continue;
       ensure(kill.systemId).recentKills += 1;
     }
@@ -96,15 +99,19 @@ export class GetSystemActivityUseCase {
     }
     systems.sort((a, b) => a.systemId - b.systemId);
 
-    return { systems, observedAt };
+    const historySince = recentKills === null ? null : this.killmailSource.historySince();
+    const recentKillsSince =
+      historySince === null ? null : new Date(Math.max(historySince.getTime(), sinceMs));
+
+    return { systems, observedAt, recentKillsSince };
   }
 
-  private async loadRecentKills(since: Date): Promise<readonly Killmail[]> {
+  private async loadRecentKills(since: Date): Promise<readonly Killmail[] | null> {
     try {
       return await this.killmailSource.fetchRecentKills(since);
     } catch (error) {
       console.warn(`Could not load recent killmails: ${messageOf(error)}`);
-      return [];
+      return null;
     }
   }
 }
