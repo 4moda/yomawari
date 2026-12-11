@@ -6,6 +6,7 @@ import { ActivityApiProvider, useActivityApi } from "./activity-api.provider";
 const api: ActivityApi = {
   systems: () =>
     Promise.resolve({ kind: "ok", value: { systems: [], observedAt: "2026-12-09T09:00:00.000Z" } }),
+  systemKills: () => Promise.resolve({ kind: "error", code: "unavailable" }),
 };
 
 describe("ActivityApiProvider", () => {

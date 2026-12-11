@@ -41,6 +41,7 @@ const diplomacy: DiplomacyApi = {
   sovereignty: () => Promise.resolve({ kind: "ok", value: { systems: [], personalized: false } }),
 };
 const activity: ActivityApi = {
+  systemKills: () => Promise.resolve({ kind: "error", code: "unavailable" }),
   systems: () =>
     Promise.resolve({ kind: "ok", value: { systems: [], observedAt: "2026-12-09T09:00:00.000Z" } }),
 };
@@ -68,6 +69,7 @@ const universe: UniverseSource = {
       sde: { buildNumber: 3772124 },
       universeMapBox: { width: 1000, height: 1000 },
       regions: [],
+      constellations: [],
       systems: [],
       stargates: [],
     } as unknown as UniverseFile),

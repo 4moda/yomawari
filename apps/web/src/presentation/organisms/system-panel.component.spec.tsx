@@ -1,24 +1,121 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { ActivityApi } from "../../application/activity-api.port";
+import { ActivityApiProvider } from "../providers/activity-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
-import { SystemPanel } from "./system-panel.component";
+import { SystemPanel, type SelectedSystem } from "./system-panel.component";
+
+const observedAt = "2026-12-12T12:00:00.000Z";
+const jita: SelectedSystem = {
+  id: 30000142,
+  name: "Jita",
+  securityStatus: 0.945913,
+  securityBand: "high",
+  regionName: "The Forge",
+  constellationName: "Kimotoro",
+};
+
+function fakeApi() {
+  return {
+    systems: vi.fn<ActivityApi["systems"]>(() =>
+      Promise.resolve({
+        kind: "ok",
+        value: {
+          systems: [
+            {
+              systemId: jita.id,
+              shipJumps: 1250,
+              shipKills: 4,
+              podKills: 2,
+              npcKills: 37,
+              recentKills: 0,
+            },
+          ],
+          observedAt,
+        },
+      }),
+    ),
+    systemKills: vi.fn<ActivityApi["systemKills"]>((systemId) =>
+      Promise.resolve({
+        kind: "ok",
+        value: {
+          systemId,
+          kills: [
+            {
+              killmailId: 1,
+              occurredAt: "2026-12-12T11:00:00.000Z",
+              victimShipName: "Rifter",
+              victimName: "Some Pilot",
+              victimCorporationName: null,
+              victimAllianceName: null,
+              attackerCount: 2,
+              totalValue: 5_000_000,
+            },
+          ],
+          observedAt,
+        },
+      }),
+    ),
+  };
+}
+
+function show(system: SelectedSystem | null, api: ActivityApi = fakeApi()) {
+  render(
+    <I18nProvider>
+      <ActivityApiProvider api={api}>
+        <SystemPanel system={system} />
+      </ActivityApiProvider>
+    </I18nProvider>,
+  );
+  return screen.getByRole("region", { name: "Selected system" });
+}
 
 describe("SystemPanel", () => {
-  it("asks to select a system when none is selected", () => {
-    render(<SystemPanel system={null} />, { wrapper: I18nProvider });
+  it("asks to select a system when none is selected, and loads nothing", () => {
+    const api = fakeApi();
 
-    expect(screen.getByRole("region", { name: "Selected system" }).textContent).toContain(
+    expect(show(null, api).textContent).toContain(
       "Click a system on the map, or find one by name, to see it here.",
     );
+    expect(api.systems).not.toHaveBeenCalled();
+    expect(api.systemKills).not.toHaveBeenCalled();
   });
 
-  it("shows the selected system's name and rounded security status", () => {
-    render(
-      <SystemPanel system={{ name: "Jita", securityStatus: 0.945913, securityBand: "high" }} />,
-      { wrapper: I18nProvider },
-    );
+  it("shows the system, its place, the last hour's statistics and the kills", async () => {
+    const panel = show(jita);
+    expect(panel.textContent).toContain("Jita 0.9");
+    expect(panel.textContent).toContain("Kimotoro · The Forge");
+    expect(panel.textContent).toContain("Loading kills…");
 
-    expect(screen.getByText("Jita")).toBeTruthy();
-    expect(screen.getByRole("definition").textContent).toBe("0.9");
+    expect(await screen.findByRole("link", { name: /^Rifter on zKillboard/ })).toBeTruthy();
+    expect(screen.getAllByRole("definition").map((d) => d.textContent)).toEqual([
+      "1,250",
+      "4",
+      "2",
+      "37",
+    ]);
+  });
+
+  it("says when there are no recent kills", async () => {
+    const api = fakeApi();
+    api.systemKills.mockResolvedValue({
+      kind: "ok",
+      value: { systemId: jita.id, kills: [], observedAt },
+    });
+    show(jita, api);
+
+    expect(await screen.findByText("No recent kills.")).toBeTruthy();
+  });
+
+  it("says when the kills and the statistics cannot be loaded", async () => {
+    const api = fakeApi();
+    api.systemKills.mockResolvedValue({ kind: "error", code: "unavailable" });
+    api.systems.mockResolvedValue({ kind: "error", code: "unavailable" });
+    show(jita, api);
+
+    expect((await screen.findAllByRole("alert")).map((a) => a.textContent)).toEqual([
+      "Could not load statistics.",
+      "Could not load kills.",
+    ]);
   });
 });

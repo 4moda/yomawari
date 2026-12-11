@@ -61,13 +61,18 @@ export function AppPage() {
           ? gangs.status
           : "idle";
   const loginFailed = useLoginFailed();
-  const selectedSystem = useMemo(
-    () =>
-      universe.status === "ok"
-        ? (universe.value.systems.find(({ id }) => id === selected) ?? null)
-        : null,
-    [universe, selected],
-  );
+  const selectedSystem = useMemo(() => {
+    if (universe.status !== "ok") return null;
+    const { systems, regions, constellations } = universe.value;
+    const system = systems.find(({ id }) => id === selected);
+    if (system === undefined) return null;
+    return {
+      ...system,
+      regionName: regions.find(({ id }) => id === system.regionId)?.name ?? null,
+      constellationName:
+        constellations.find(({ id }) => id === system.constellationId)?.name ?? null,
+    };
+  }, [universe, selected]);
   // One message at a time, below the header: a failed login (from the address), a failed log out,
   // or a search pick in J-space.
   const [notice, setNotice] = useState<
@@ -132,6 +137,7 @@ export function AppPage() {
     >
       <SplitViewTemplate
         separatorLabel={t("panel.resize")}
+        panelSeparatorLabel={t("panel.resizeParts")}
         panelLabel={t("panel.label")}
         main={
           <UniverseMap
