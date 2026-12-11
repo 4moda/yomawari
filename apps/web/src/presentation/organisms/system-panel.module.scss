@@ -23,17 +23,21 @@
   font-weight: 600;
 }
 
-.facts {
-  display: flex;
-  gap: 8px;
+// Four numbers side by side; they fit the narrowest panel (300 px).
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
   margin: 0;
-  font-size: 0.875rem;
 
   dt {
     color: var(--color-text-muted);
+    font-size: 0.75rem;
   }
 
   dd {
     margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
   }
 }

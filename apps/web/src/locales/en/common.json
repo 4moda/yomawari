@@ -9,7 +9,30 @@
   "system": {
     "heading": "Selected system",
     "none": "Click a system on the map, or find one by name, to see it here.",
-    "security": "Security"
+    "security": "Security",
+    "location": "{{constellation}} · {{region}}",
+    "stats": {
+      "heading": "Last hour",
+      "jumps": "Jumps",
+      "shipKills": "Ship kills",
+      "podKills": "Pod kills",
+      "npcKills": "NPC kills",
+      "loading": "Loading statistics…",
+      "failed": "Could not load statistics."
+    },
+    "kills": {
+      "heading": "Recent kills",
+      "loading": "Loading kills…",
+      "failed": "Could not load kills.",
+      "empty": "No recent kills.",
+      "unknownShip": "Unknown ship",
+      "victim": "{{pilot}} · {{group}}",
+      "isk": "{{value}} ISK",
+      "time": "{{ago}} · {{time}} EVE",
+      "attackers_one": "{{count}} attacker",
+      "attackers_other": "{{count}} attackers",
+      "link": "{{ship}} on zKillboard (opens in a new tab)"
+    }
   },
   "search": {
     "label": "Find a system",

@@ -1,5 +1,18 @@
 import { expect, test } from "@playwright/test";
 
+// A selected system asks for its statistics and killmails, which would reach ESI and zKillboard
+// through the E2E server. Nothing happened anywhere, unless a test says otherwise.
+test.beforeEach(async ({ page }) => {
+  const observedAt = "2026-12-12T12:00:00.000Z";
+  await page.route("**/api/activity/systems", (route) =>
+    route.fulfill({ json: { systems: [], observedAt } }),
+  );
+  await page.route("**/api/activity/kills?*", (route) => {
+    const systemId = Number(new URL(route.request().url()).searchParams.get("systemId"));
+    return route.fulfill({ json: { systemId, kills: [], observedAt } });
+  });
+});
+
 test("the app page loads and the server answers through the /api proxy", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "yomawari" })).toBeVisible();
@@ -1033,4 +1046,110 @@ test("the separator between the map and the panel resizes them by dragging and b
   expect(panelBox.y).toBeGreaterThan(mapBox.y + mapBox.height - 1);
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("split-view-narrow.png", { fullPage: true });
+});
+
+test("the panel shows the selected system's statistics and recent kills (server mocked)", async ({
+  page,
+}) => {
+  const observedAt = "2026-12-12T12:00:00.000Z";
+  await page.route("**/api/activity/systems", (route) =>
+    route.fulfill({
+      json: {
+        systems: [
+          {
+            systemId: 30000142,
+            shipJumps: 2481,
+            shipKills: 12,
+            podKills: 5,
+            npcKills: 134,
+            recentKills: 0,
+          },
+        ],
+        observedAt,
+      },
+    }),
+  );
+  const kill = (
+    killmailId: number,
+    minutesAgo: number,
+    victimShipName: string,
+    victimName: string | null,
+    victimAllianceName: string | null,
+    attackerCount: number,
+    totalValue: number,
+  ) => ({
+    killmailId,
+    occurredAt: new Date(Date.parse(observedAt) - minutesAgo * 60_000).toISOString(),
+    victimShipName,
+    victimName,
+    victimCorporationName: "Example Corporation",
+    victimAllianceName,
+    attackerCount,
+    totalValue,
+  });
+  let failing = false;
+  await page.route("**/api/activity/kills?*", (route) =>
+    failing
+      ? route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "down" } } })
+      : route.fulfill({
+          json: {
+            systemId: 30000142,
+            kills: [
+              kill(140000004, 7, "Capsule", "Pilot Alpha", null, 1, 10_000),
+              kill(140000003, 9, "Tayra", "Pilot Alpha", null, 14, 1_840_000_000),
+              kill(140000002, 190, "Mobile Tractor Unit", null, "Example Alliance", 2, 12_500_000),
+              kill(
+                140000001,
+                3000,
+                "Federation Navy Comet",
+                "A Pilot With A Rather Long Name",
+                "An Alliance With An Even Longer Name",
+                3,
+                96_300_000,
+              ),
+            ],
+            observedAt,
+          },
+        }),
+  );
+
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  await page.getByLabel("Find a system").fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
+
+  const selected = page.getByRole("region", { name: "Selected system" });
+  await expect(selected).toContainText("Kimotoro · The Forge");
+  await expect(selected).toContainText("2,481");
+  await expect(selected.getByRole("listitem")).toHaveCount(4);
+  await expect(selected.getByRole("listitem").nth(1)).toContainText("1.8B ISK");
+  await expect(selected.getByRole("listitem").nth(1)).toContainText("9 min. ago");
+  await expect(selected.getByRole("link", { name: /^Tayra on zKillboard/ })).toHaveAttribute(
+    "href",
+    "https://zkillboard.com/kill/140000003/",
+  );
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("system-panel.png", { fullPage: true });
+
+  // At the narrowest panel nothing sticks out sideways.
+  await page.getByRole("separator").focus();
+  await page.keyboard.press("End");
+  await expect.poll(async () => (await selected.boundingBox())?.width).toBeLessThanOrEqual(300);
+  expect(
+    await selected.evaluate((section) => {
+      const box = section.parentElement;
+      return box !== null && box.scrollWidth <= box.clientWidth;
+    }),
+  ).toBe(true);
+  await selected.getByRole("listitem").last().scrollIntoViewIfNeeded();
+  await expect(page).toHaveScreenshot("system-panel-min-width.png", { fullPage: true });
+
+  // Another system, whose kills cannot be read.
+  failing = true;
+  await page.getByLabel("Find a system").fill("Perimeter");
+  await page.getByRole("button", { name: /^Perimeter/ }).click();
+  await expect(selected.getByRole("alert")).toHaveText("Could not load kills.");
+  await expect(selected.getByRole("listitem")).toHaveCount(0);
 });
