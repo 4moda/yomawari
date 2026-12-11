@@ -193,6 +193,16 @@ function isDragEnd(event: unknown): boolean {
   return event instanceof Event && (event.type === "mouseup" || event.type === "touchend");
 }
 
+/** Whether an event of d3-zoom is the mouse button or a finger going down. */
+function isPress(event: unknown): boolean {
+  return event instanceof Event && (event.type === "mousedown" || event.type === "touchstart");
+}
+
+/** Whether an event of d3-zoom is the button or the last finger coming up (or being cancelled). */
+function isRelease(event: unknown): boolean {
+  return isDragEnd(event) || (event instanceof Event && event.type === "touchcancel");
+}
+
 /** Whether zooms glide: not when the user prefers less motion, nor in jsdom (no matchMedia). */
 function glides(): boolean {
   return (
@@ -369,11 +379,10 @@ function UniverseSvg({
   // True once the current drag has moved the map: following is over, and is switched off when the
   // drag ends (no React render during it).
   const draggedAway = useRef(false);
-  // For the zoom's listeners, which are set up once.
-  const followRef = useRef({ following, onFollowingChange });
-  useLayoutEffect(() => {
-    followRef.current = { following, onFollowingChange };
-  }, [following, onFollowingChange]);
+  // While the mouse button or a finger is down on the map, it does not move to the character; the
+  // move waits here for the release.
+  const held = useRef(false);
+  const waitingMove = useRef<(() => void) | null>(null);
   // The view where the last gesture ended; the names are placed for it in a render.
   const [view, setView] = useState<MapView>(() => ({
     k: 1,
@@ -436,6 +445,12 @@ function UniverseSvg({
   const ringed = useMemo(() => systems.find(({ id }) => id === selected), [systems, selected]);
   const playerId = player.status === "located" ? player.systemId : null;
   const here = useMemo(() => systems.find(({ id }) => id === playerId), [systems, playerId]);
+  // For the zoom's listeners, which are set up once. With no known place there is nothing to
+  // follow, so a drag then leaves the user's choice alone.
+  const followRef = useRef({ following: false, onFollowingChange });
+  useLayoutEffect(() => {
+    followRef.current = { following: following && playerId !== null, onFollowingChange };
+  }, [following, playerId, onFollowingChange]);
   // J-space is in the universe file but not on the map; abyssal space is not even in the file.
   const offMapName =
     playerId !== null && here === undefined
@@ -468,9 +483,10 @@ function UniverseSvg({
     behaviour
       .extent(whole)
       .translateExtent(whole)
-      .on("start", () => {
+      .on("start", ({ sourceEvent }: D3ZoomEvent<SVGSVGElement, unknown>) => {
         moves = [];
         startedAt = zoomTransform(svg);
+        if (isPress(sourceEvent)) held.current = true;
       })
       .on("zoom", ({ transform, sourceEvent }: D3ZoomEvent<SVGSVGElement, unknown>) => {
         layerRef.current?.setAttribute("transform", transform.toString());
@@ -507,10 +523,17 @@ function UniverseSvg({
         }
       })
       .on("end", ({ transform, sourceEvent }: D3ZoomEvent<SVGSVGElement, unknown>) => {
-        // A gesture of the user ends (not a glide's): a cancelled touch counts too.
-        if (draggedAway.current && sourceEvent instanceof Event) {
-          draggedAway.current = false;
-          followRef.current.onFollowingChange?.(false);
+        if (isRelease(sourceEvent)) {
+          held.current = false;
+          const move = waitingMove.current;
+          waitingMove.current = null;
+          if (draggedAway.current) {
+            draggedAway.current = false;
+            followRef.current.onFollowingChange?.(false);
+          } else if (move !== null) {
+            move(); // its own `end` places the names
+            return;
+          }
         }
         // A glide interrupted by a newer one ends too; the names wait for the last.
         if (target.current !== null) return;
@@ -618,16 +641,26 @@ function UniverseSvg({
   useEffect(() => {
     const svg = svgRef.current;
     const system = systems.find(({ id }) => id === followedId);
-    if (svg === null || system === undefined || draggedAway.current) return;
-    const k = Math.max(glideFrom(svg, target).k, SYSTEM_NAMES_FROM);
-    const centred = zoomIdentity
-      .translate(width / 2 - system.x * k, height / 2 - system.y * k)
-      .scale(k);
-    const whole: [[number, number], [number, number]] = [
-      [0, 0],
-      [width, height],
-    ];
-    zoomTo(behaviour, svg, target, behaviour.constrain()(centred, whole, whole));
+    if (svg === null || system === undefined) return;
+    const move = () => {
+      const k = Math.max(glideFrom(svg, target).k, SYSTEM_NAMES_FROM);
+      const centred = zoomIdentity
+        .translate(width / 2 - system.x * k, height / 2 - system.y * k)
+        .scale(k);
+      const whole: [[number, number], [number, number]] = [
+        [0, 0],
+        [width, height],
+      ];
+      zoomTo(behaviour, svg, target, behaviour.constrain()(centred, whole, whole));
+    };
+    if (!held.current) {
+      move();
+      return;
+    }
+    waitingMove.current = move;
+    return () => {
+      waitingMove.current = null;
+    };
   }, [followedId, systems, behaviour, width, height]);
 
   // d3-zoom swallows the click after a drag (clickDistance), so this is a click in place.

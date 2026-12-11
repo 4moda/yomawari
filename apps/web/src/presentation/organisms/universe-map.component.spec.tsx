@@ -1091,6 +1091,57 @@ describe("UniverseMap", () => {
       expect(change.mock.calls).toEqual([[false]]);
     });
 
+    it.each<[string, ComponentProps<typeof UniverseMap>["player"]]>([
+      ["unknown (logged out)", { status: "unknown" }],
+      ["not granted", { status: "scopeMissing" }],
+    ])("leaves the choice alone on a drag while the place is %s", (_, player) => {
+      const change = vi.fn();
+      const { svg } = show({
+        ...(player && { player }),
+        following: true,
+        onFollowingChange: change,
+      });
+      press("Zoom in", 2); // room to pan
+
+      mouse(svg, "mousedown", 500);
+      mouse(window, "mousemove", 560);
+      mouse(window, "mouseup", 560);
+
+      expect(change).not.toHaveBeenCalled();
+    });
+
+    it("waits for the button to come up before moving to a new system", () => {
+      const change = vi.fn();
+      const props = { following: true, onFollowingChange: change };
+      const { svg, layer, rerender } = show({ ...props, player: at(30002813) });
+      const before = layer.getAttribute("transform");
+
+      mouse(svg, "mousedown", 500);
+      again(rerender, { ...props, player: at(30001000) });
+      expect(layer.getAttribute("transform")).toBe(before);
+      mouse(window, "mouseup", 500);
+
+      const moved = transformOf(layer);
+      expect(moved.x + 500 * moved.k).toBeCloseTo(500);
+      expect(moved.y + 520 * moved.k).toBeCloseTo(500);
+      expect(change).not.toHaveBeenCalled();
+    });
+
+    it("does not move after the release of a drag, even if the system changed during it", () => {
+      const change = vi.fn();
+      const props = { following: true, onFollowingChange: change };
+      const { svg, layer, rerender } = show({ ...props, player: at(30002813) });
+
+      mouse(svg, "mousedown", 500);
+      mouse(window, "mousemove", 560);
+      const dragged = layer.getAttribute("transform");
+      again(rerender, { ...props, player: at(30001000) });
+      mouse(window, "mouseup", 560);
+
+      expect(layer.getAttribute("transform")).toBe(dragged);
+      expect(change.mock.calls).toEqual([[false]]);
+    });
+
     it("keeps following after a click that shakes a little, and after a zoom", () => {
       const change = vi.fn();
       const { svg } = show({ player: at(30002813), following: true, onFollowingChange: change });

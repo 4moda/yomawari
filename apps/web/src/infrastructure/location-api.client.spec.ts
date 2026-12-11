@@ -13,7 +13,8 @@ describe("LocationApiClient", () => {
       kind: "ok",
       value: { status: "located", systemId: 30000142 },
     });
-    expect(fetchFn).toHaveBeenCalledWith("/api/location");
+    expect(fetchFn.mock.calls[0]?.[0]).toBe("/api/location");
+    expect(fetchFn.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
   });
 
   it("reads a missing scope", async () => {
@@ -32,6 +33,24 @@ describe("LocationApiClient", () => {
       kind: "error",
       code,
     });
+  });
+
+  it("gives up on a request that gets no answer in 10 seconds", async () => {
+    const timeout = new AbortController();
+    const spy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeout.signal);
+    const silent: typeof fetch = (_, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new Error("aborted"));
+        });
+      });
+
+    const answer = new LocationApiClient(silent).current();
+    timeout.abort();
+
+    await expect(answer).resolves.toEqual({ kind: "error", code: "internal" });
+    expect(spy).toHaveBeenCalledWith(10_000);
+    spy.mockRestore();
   });
 
   it("fails on another shape, or when the server cannot be reached", async () => {

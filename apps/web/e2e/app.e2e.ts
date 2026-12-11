@@ -1094,6 +1094,7 @@ test("the universe map marks the player and follows it until dragged away (serve
   await expect(page.getByText("You are in Perimeter.")).toBeAttached(nextPoll);
   await expect(layer).not.toHaveAttribute("transform", atTheStart ?? "");
   await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
+  await page.waitForTimeout(400); // the 200 ms glide has ended, so the drag starts from there
 
   // A drag stops following, and the next jump leaves the map where it is.
   const box = await map.boundingBox();
