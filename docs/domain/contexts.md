@@ -81,7 +81,7 @@
   - `hasCyno: true` のときは船のグループより先に `cyno` とする。
   - Interdictor（541）は `interdictor`、Heavy Interdiction Cruiser（894）は `heavyInterdictor`、Black Ops（898）は `blackOps`、キャピタル艦（Titan 30・Dreadnought 485・Lancer Dreadnought 4594・Carrier 547・Supercarrier 659・Force Auxiliary 1538）は `capital`、探索艦（Covert Ops 830・Prototype Exploration Ship 1022）は `explorer`、採掘艦（Mining Barge 463・Exhumer 543・Expedition Frigate 1283）は `miner`、輸送・産業艦（Industrial 28・Deep Space Transport 380・Freighter 513・Capital Industrial Ship 883・Jump Freighter 902・Industrial Command Ship 941・Blockade Runner 1202）は `industrial`、一般の戦闘艦（Frigate 25・Cruiser 26・Battleship 27・Assault Frigate 324・Heavy Assault Cruiser 358・Elite Battleship 381・Combat Battlecruiser 419・Destroyer 420・Command Ship 540・Interceptor 831・Logistics 832・Force Recon Ship 833・Stealth Bomber 834・Electronic Attack Ship 893・Marauder 900・Combat Recon Ship 906・Strategic Cruiser 963・Attack Battlecruiser 1201・Tactical Destroyer 1305・Logistics Frigate 1527・Command Destroyer 1534・Flag Cruiser 1972）は `combat`、それ以外は `unknown`。
 - ⚡`KillObserved`: キルメールを観測したドメインイベント（`killmail` と観測時刻 `observedAt`）。作った後は変えない。
-- ユースケース `GetSystemActivity`: ESI の星系活動（`ActivitySource`、1時間のジャンプ・船キル・ポッドキル・NPC キル）と zKillboard の直近キル（`KillmailSource`、直近1時間）を星系ごとに合算して返す。いずれかの件数が 0 より大きい星系だけを星系 ID の昇順で返す。直近キルの取得に失敗しても、警告ログを出して `recentKills: 0` として ESI の統計を返す。
+- ユースケース `GetSystemActivity`: ESI の星系活動（`ActivitySource`、1時間のジャンプ・船キル・ポッドキル・NPC キル）と zKillboard の直近キル（`KillmailSource`、直近1時間。server が zKillboard のライブフィードから集めたもの、[ADR 0014](../adr/0014-killmail-feed.md)）を星系ごとに合算して返す。いずれかの件数が 0 より大きい星系だけを星系 ID の昇順で返す。直近キルのデータがなくても、警告ログを出して ESI の統計を返し、`recentKillsSince`（直近キルをいつから数えたか）を `null` にして「0 件」と区別する。起動の直後で集め終わっていない間は、`recentKillsSince` が1時間前より後になる。
 - ユースケース `GetSystemKills`（星系の直近のキル）: 1つの星系のキルメールを zKillboard（`SystemKillSource`、`/api/kills/systemID/<id>/`）から取り、新しい順に最大 15 件（`SYSTEM_KILLS_MAX`）出す。直近1時間に限らない。被害者の船・パイロット・コーポ・アライアンスの名前は ESI（`EntityNameSource`、`POST /universe/names/` を1回）で引き、引けなければ `null`（キルは出す）。読めないキルは飛ばし、返事にキルがあるのに1件も読めなければ失敗とする（「キルなし」にしない）。
   - zKillboard への要求を抑える: 返事は星系ごとに 5 分覚え、同じ星系への同時の問い合わせは1回にまとめ、要求の間は 1 秒以上空け（順番が 5 秒より先になる要求は断り、API は 503）、429 を受けたら `Retry-After` の間は聞かない。zKillboard は 5 分より新しいキルを API に出さない。
   - API `GET /api/activity/kills?systemId=<id>`: `systemId` が星系の ID（30000000〜32999999）でなければ 400、zKillboard が取れなければ 503。
@@ -108,7 +108,7 @@
   - 決まり: メンバーは `GangPolicy.minMembers` 以上、目撃は 1 件以上（満たさないと `RangeError`）。最後の目撃から `GangPolicy.memoryWindowMs` が過ぎたら期限切れ（`isGangExpired`）となり追跡を終える。確からしさ（`gangConfidence`）は最後の目撃からの経過時間で `1` から `0` へ線形に下がる。
 - 値 *GangPolicy*: 覚えておく時間（`memoryWindowMs`、既定 2 時間）と最低人数（`minMembers`、既定 3 人、下限 2）。決まりは [gang-rules.md](gang-rules.md)。
 - `GangDetector`: 観測（キルメール・インテルなど）と前回のギャング一覧から、記憶時間内の共闘者・共出現者をつないで連結成分を作り、`minMembers` 以上の塊をギャングにする。前回のギャングとメンバーが重なれば ID を引き継いで更新し、星系が変われば ⚡`GangMoved`、新規・更新は ⚡`GangSighted`、期限切れは ⚡`GangExpired` を出す。結果は最後の目撃が新しい順に並べる。
-- ユースケース `GetActiveGangs`: `GangKillSource` から記憶時間内のキル観測を取り、`GangDetector` で活動中のギャングを出して星系名と確からしさを付ける。取得に失敗しても空の一覧を返す。
+- ユースケース `GetActiveGangs`: `GangKillSource` から記憶時間内のキル観測を取り、`GangDetector` で活動中のギャングを出して星系名と確からしさを付ける。取得に失敗したら失敗とする（「ギャングなし」にしない。API は 503、ローカルの分析はギャングの照合なしで答える）。
 
 ## Local（ローカル）
 

@@ -789,6 +789,7 @@ describe("createApp activity", () => {
         ]),
     };
     const stubKillmails: KillmailSource = {
+      historySince: () => null,
       fetchRecentKills: () =>
         Promise.resolve([
           createKillmail({
@@ -880,6 +881,7 @@ describe("createApp activity", () => {
     });
     container.register(KILLMAIL_SOURCE_TOKEN, {
       useValue: {
+        historySince: () => null,
         fetchRecentKills: () => Promise.reject(new Error("zKillboard answered 503")),
       },
     });
@@ -906,7 +908,7 @@ describe("createApp activity", () => {
       },
     });
     failingContainer.register(KILLMAIL_SOURCE_TOKEN, {
-      useValue: { fetchRecentKills: () => Promise.resolve([]) },
+      useValue: { fetchRecentKills: () => Promise.resolve([]), historySince: () => null },
     });
     const failingApp = createAppFromContainer(failingContainer, auth(false));
 
@@ -1047,7 +1049,7 @@ describe("createApp local", () => {
     container.register(PILOT_SOURCE_TOKEN, { useValue: stubPilotSource });
     container.register(CONTACTS_SOURCE_TOKEN, { useValue: stubContacts });
     container.register(KILLMAIL_SOURCE_TOKEN, {
-      useValue: { fetchRecentKills: () => Promise.resolve([]) },
+      useValue: { fetchRecentKills: () => Promise.resolve([]), historySince: () => null },
     });
     const app = createAppFromContainer(container, localAuth);
 
@@ -1144,6 +1146,7 @@ describe("createApp threats & local gang matching", () => {
   it("detects active gangs on GET /api/threats/gangs and flags gang members in POST /api/local/analyze", async () => {
     const recent = new Date(Date.now() - 15 * 60 * 1000);
     const stubKills: KillmailSource = {
+      historySince: () => null,
       fetchRecentKills: () =>
         Promise.resolve([
           createKillmail({

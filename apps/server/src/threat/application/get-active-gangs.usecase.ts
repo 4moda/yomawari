@@ -3,7 +3,7 @@ import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
 import type { CharacterId } from "../../shared-kernel/character-id.value";
 import type { SystemId } from "../../shared-kernel/system-id.value";
-import { detectGangs, type GangObservation } from "../domain/gang-detector.service";
+import { detectGangs } from "../domain/gang-detector.service";
 import { DEFAULT_GANG_POLICY, type GangPolicy } from "../domain/gang-policy.value";
 import {
   gangConfidence,
@@ -47,8 +47,8 @@ export interface ActiveGangsResult {
 
 /**
  * Fetches recent kill observations within `policy.memoryWindowMs`, runs `detectGangs`, and
- * enriches each active gang with solar system names and confidence. Gracefully returns an empty
- * gang list when the kill observation source fails.
+ * enriches each active gang with solar system names and confidence. Rejects when the kill
+ * observation source fails, so that missing data does not look like "no gangs".
  */
 @injectable()
 export class GetActiveGangsUseCase {
@@ -63,7 +63,7 @@ export class GetActiveGangsUseCase {
     const observedAt = new Date(this.now().getTime());
     const since = new Date(observedAt.getTime() - this.policy.memoryWindowMs);
 
-    const observations = await this.loadObservations(since);
+    const observations = await this.killSource.fetchKillObservations(since);
     const { gangs } = detectGangs(observations, observedAt, this.policy);
 
     return {
@@ -86,19 +86,6 @@ export class GetActiveGangsUseCase {
       observedAt,
     };
   }
-
-  private async loadObservations(since: Date): Promise<readonly GangObservation[]> {
-    try {
-      return await this.killSource.fetchKillObservations(since);
-    } catch (error) {
-      console.warn(`Could not load kill observations for gang detection: ${messageOf(error)}`);
-      return [];
-    }
-  }
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 export const GET_ACTIVE_GANGS_USECASE_TOKEN = createToken<GetActiveGangsUseCase>(

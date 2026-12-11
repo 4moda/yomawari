@@ -21,6 +21,11 @@ export interface SystemActivityResponse {
   readonly systems: readonly SystemActivityDto[];
   /** UTC ISO 8601 timestamp when the activity snapshot was observed. */
   readonly observedAt: string;
+  /**
+   * UTC ISO 8601 time `recentKills` counts from: an hour ago, or later while the server is still
+   * collecting killmails. null: no killmail data, so `recentKills` is unknown rather than zero.
+   */
+  readonly recentKillsSince?: string | null;
 }
 
 /**

@@ -2,8 +2,9 @@ import { serve } from "@hono/node-server";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ZKILLBOARD_FEED_TOKEN } from "./activity/infrastructure/zkillboard-feed.client";
 import { UniverseFileRepository } from "./cartography/infrastructure/universe-file.repository";
-import { createApp } from "./composition-root";
+import { createAppFromContainer, createContainer, type AppAuth } from "./composition-root";
 import { registerSqliteStorage } from "./composition/sqlite.registry";
 import { loadAuthSettings } from "./identity/infrastructure/auth-settings.loader";
 import { EveSsoClient } from "./identity/infrastructure/eve-sso.client";
@@ -47,14 +48,21 @@ console.log(
 );
 
 // The process just ends on Ctrl+C; SQLite keeps the file consistent without a close.
-const app = createApp(starMap, {
+const options: AppAuth = {
   registerStorage: (container) => {
     registerSqliteStorage(container, db);
   },
   sso: auth.sso === null ? null : new EveSsoClient(auth.sso),
   webUrl: auth.webUrl,
   secureCookies: auth.secureCookies,
-});
+};
+const container = createContainer(starMap, options);
+const app = createAppFromContainer(container, options);
+// Collect killmails in the background (ADR 0014). YOMAWARI_KILL_FEED=off keeps the server off
+// zKillboard's feed (the E2E tests do).
+if (process.env["YOMAWARI_KILL_FEED"] !== "off") {
+  container.resolve(ZKILLBOARD_FEED_TOKEN).start();
+}
 serve({ fetch: app.fetch, port }, (info) => {
   console.log(`yomawari server listening on http://localhost:${String(info.port)}`);
 });

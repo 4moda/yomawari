@@ -77,7 +77,13 @@ describe("GetSystemActivityUseCase", () => {
         ]),
     };
 
-    const useCase = new GetSystemActivityUseCase(activitySource, { fetchRecentKills }, () => NOW);
+    // The source has more than the hour asked for.
+    const historySince = () => new Date("2026-12-08T10:00:00Z");
+    const useCase = new GetSystemActivityUseCase(
+      activitySource,
+      { fetchRecentKills, historySince },
+      () => NOW,
+    );
     const result = await useCase.execute();
 
     expect(fetchRecentKills).toHaveBeenCalledWith(new Date(NOW.getTime() - RECENT_KILLS_WINDOW_MS));
@@ -109,6 +115,7 @@ describe("GetSystemActivityUseCase", () => {
         },
       ],
       observedAt: NOW,
+      recentKillsSince: new Date(NOW.getTime() - RECENT_KILLS_WINDOW_MS),
     });
   });
 
@@ -128,6 +135,7 @@ describe("GetSystemActivityUseCase", () => {
         ]),
     };
     const killmailSource: KillmailSource = {
+      historySince: () => null,
       fetchRecentKills: () => Promise.reject(new Error("zKillboard answered 503")),
     };
 
@@ -146,9 +154,21 @@ describe("GetSystemActivityUseCase", () => {
         },
       ],
       observedAt: NOW,
+      recentKillsSince: null,
     });
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls.flat().join(" ")).toContain("zKillboard answered 503");
+  });
+
+  it("says from when recentKills counts while the source is still filling up", async () => {
+    const filledSince = new Date("2026-12-08T11:40:00Z");
+    const useCase = new GetSystemActivityUseCase(
+      { fetchSystemActivity: () => Promise.resolve([]) },
+      { fetchRecentKills: () => Promise.resolve([]), historySince: () => filledSince },
+      () => NOW,
+    );
+
+    expect((await useCase.execute()).recentKillsSince).toEqual(filledSince);
   });
 
   it("propagates errors when the ESI activity source fails", async () => {
@@ -156,6 +176,7 @@ describe("GetSystemActivityUseCase", () => {
       fetchSystemActivity: () => Promise.reject(new Error("ESI answered 502")),
     };
     const killmailSource: KillmailSource = {
+      historySince: () => null,
       fetchRecentKills: () => Promise.resolve([]),
     };
 
@@ -170,7 +191,7 @@ describe("GetSystemActivityUseCase", () => {
       useValue: { fetchSystemActivity: () => Promise.resolve([]) },
     });
     container.register(KILLMAIL_SOURCE_TOKEN, {
-      useValue: { fetchRecentKills: () => Promise.resolve([]) },
+      useValue: { fetchRecentKills: () => Promise.resolve([]), historySince: () => null },
     });
     container.register(GET_SYSTEM_ACTIVITY_USECASE_TOKEN, {
       useClass: GetSystemActivityUseCase,

@@ -46,6 +46,7 @@ export class ActivityController {
           }),
         ),
         observedAt: result.observedAt.toISOString(),
+        recentKillsSince: result.recentKillsSince?.toISOString() ?? null,
       };
     } catch (error) {
       console.warn(`Could not load system activity: ${messageOf(error)}`);

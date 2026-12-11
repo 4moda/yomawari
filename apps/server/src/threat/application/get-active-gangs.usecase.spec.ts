@@ -73,8 +73,7 @@ describe("GetActiveGangsUseCase", () => {
     });
   });
 
-  it("degrades gracefully to an empty list when the kill source fails", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  it("rejects when the kill source fails, rather than reporting no gangs", async () => {
     const useCase = new GetActiveGangsUseCase(
       { fetchKillObservations: () => Promise.reject(new Error("zKillboard 503")) },
       systemNames,
@@ -82,9 +81,7 @@ describe("GetActiveGangsUseCase", () => {
       () => NOW,
     );
 
-    expect(await useCase.execute()).toEqual({ gangs: [], observedAt: NOW });
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls.flat().join(" ")).toContain("zKillboard 503");
+    await expect(useCase.execute()).rejects.toThrow("zKillboard 503");
   });
 
   it("resolves through the DI container via its token", () => {

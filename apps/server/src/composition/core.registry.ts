@@ -17,7 +17,10 @@ import { classifyShipRole } from "../activity/domain/ship-role-classifier.servic
 import { EsiActivityClient } from "../activity/infrastructure/esi-activity.client";
 import { EsiNamesClient } from "../activity/infrastructure/esi-names.client";
 import { ZkillboardSystemKillsClient } from "../activity/infrastructure/zkillboard-system-kills.client";
-import { ZkillboardClient } from "../activity/infrastructure/zkillboard.client";
+import {
+  ZKILLBOARD_FEED_TOKEN,
+  ZkillboardFeedClient,
+} from "../activity/infrastructure/zkillboard-feed.client";
 import {
   ACTIVITY_CONTROLLER_TOKEN,
   ActivityController,
@@ -192,7 +195,11 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
 
   // Activity
   container.register(ACTIVITY_SOURCE_TOKEN, { useClass: EsiActivityClient });
-  container.register(KILLMAIL_SOURCE_TOKEN, { useClass: ZkillboardClient });
+  // The feed collects killmails only after main.ts starts it.
+  container.register(ZKILLBOARD_FEED_TOKEN, { useClass: ZkillboardFeedClient });
+  container.register(KILLMAIL_SOURCE_TOKEN, {
+    useFactory: (c) => c.resolve(ZKILLBOARD_FEED_TOKEN),
+  });
   container.register(GET_SYSTEM_ACTIVITY_USECASE_TOKEN, {
     useClass: GetSystemActivityUseCase,
   });

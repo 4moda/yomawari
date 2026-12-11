@@ -39,6 +39,7 @@ describe("activity DTO types", () => {
     expectTypeOf<SystemActivityResponse>().toEqualTypeOf<{
       readonly systems: readonly SystemActivityDto[];
       readonly observedAt: string;
+      readonly recentKillsSince?: string | null;
     }>();
   });
 });
