@@ -996,6 +996,114 @@ describe("UniverseMap", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
   });
 
+  describe("the player", () => {
+    const at = (systemId: number) => ({ status: "located", systemId }) as const;
+    const marker = () => screen.queryByTestId("player-marker");
+    const toggle = () => screen.queryByRole("button", { name: "Follow my location" });
+    const onFollowingChange = () => {};
+
+    function again(
+      rerender: ReturnType<typeof show>["rerender"],
+      props: Partial<Omit<ComponentProps<typeof UniverseMap>, "universe">>,
+    ) {
+      rerender(<UniverseMap universe={{ status: "ok", value: universe }} {...noPick} {...props} />);
+    }
+
+    it("is marked on top of the names, and named in text", () => {
+      const { layer } = show({ player: at(30002813), onFollowingChange });
+
+      expect(layer.lastElementChild).toBe(marker());
+      expect(marker()?.getAttribute("transform")).toBe("translate(300 400.5)");
+      expect(screen.getByRole("status").textContent).toBe("You are in Tama.");
+    });
+
+    it("has no marker and no toggle while the place is unknown", () => {
+      show({ onFollowingChange });
+
+      expect(marker()).toBeNull();
+      expect(toggle()).toBeNull();
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it.each([
+      [31000005, "You are in Thera, which is not on the universe map."],
+      [32000001, "You are in a system that is not on the universe map."],
+    ])("says so instead of a marker off the map (%i)", (systemId, text) => {
+      const { layer } = show({ player: at(systemId), following: true, onFollowingChange });
+
+      expect(marker()).toBeNull();
+      expect(screen.getByRole("status").textContent).toBe(text);
+      expect(layer.getAttribute("transform")).toBe("translate(0,0) scale(1)");
+      expect(toggle()).not.toBeNull();
+    });
+
+    it("hints at logging in again when the scope is missing", () => {
+      show({ player: { status: "scopeMissing" }, onFollowingChange });
+
+      expect(screen.getByRole("link", { name: "Log in again" })).toBeTruthy();
+      expect(toggle()).toBeNull();
+    });
+
+    it("centres on the player where the names start, then keeps the zoom as it moves", () => {
+      const { layer, rerender } = show({ player: at(30002813), following: true });
+      const first = transformOf(layer);
+      expect(first.k).toBeCloseTo(16 / 1.5);
+      expect(first.x + 300 * first.k).toBeCloseTo(500);
+      expect(first.y + 400.5 * first.k).toBeCloseTo(500);
+
+      press("Zoom in");
+      again(rerender, { player: at(30001000), following: true });
+
+      const moved = transformOf(layer);
+      expect(moved.k).toBeCloseTo(16);
+      expect(moved.x + 500 * moved.k).toBeCloseTo(500);
+      expect(moved.y + 520 * moved.k).toBeCloseTo(500);
+    });
+
+    it("stays put when the same place is reported again", () => {
+      const { layer, rerender } = show({ player: at(30002813), following: true });
+      press("Zoom out");
+      const before = layer.getAttribute("transform");
+
+      again(rerender, { player: at(30002813), following: true });
+
+      expect(layer.getAttribute("transform")).toBe(before);
+    });
+
+    it("never moves the map while not following, and goes there when switched on", () => {
+      const { layer, rerender } = show({ player: at(30002813) });
+      again(rerender, { player: at(30001000) });
+      expect(layer.getAttribute("transform")).toBe("translate(0,0) scale(1)");
+
+      again(rerender, { player: at(30001000), following: true });
+      expect(transformOf(layer).k).toBeCloseTo(16 / 1.5);
+    });
+
+    it("stops following when a drag moves the map, and says so only when the drag ends", () => {
+      const change = vi.fn();
+      const { svg } = show({ player: at(30002813), following: true, onFollowingChange: change });
+
+      mouse(svg, "mousedown", 500);
+      mouse(window, "mousemove", 560);
+      expect(change).not.toHaveBeenCalled();
+      mouse(window, "mouseup", 560);
+
+      expect(change.mock.calls).toEqual([[false]]);
+    });
+
+    it("keeps following after a click that shakes a little, and after a zoom", () => {
+      const change = vi.fn();
+      const { svg } = show({ player: at(30002813), following: true, onFollowingChange: change });
+
+      mouse(svg, "mousedown", 500);
+      mouse(window, "mousemove", 503);
+      mouse(window, "mouseup", 503);
+      press("Zoom in");
+
+      expect(change).not.toHaveBeenCalled();
+    });
+  });
+
   it("renders in React once per gesture, when it ends, and not during it", () => {
     // d3-zoom ends a wheel gesture 150 ms after the last wheel event.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

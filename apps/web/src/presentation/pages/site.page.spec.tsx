@@ -7,6 +7,7 @@ import type { AuthApi } from "../../application/auth-api.port";
 import type { DiplomacyApi } from "../../application/diplomacy-api.port";
 import type { JumpBridgesApi } from "../../application/jump-bridges-api.port";
 import type { LocalApi } from "../../application/local-api.port";
+import type { LocationApi } from "../../application/location-api.port";
 import type { MapApi } from "../../application/map-api.port";
 import type { SettingsApi } from "../../application/settings-api.port";
 import type { ThreatApi } from "../../application/threat-api.port";
@@ -17,6 +18,7 @@ import { DiplomacyApiProvider } from "../providers/diplomacy-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
 import { JumpBridgesApiProvider } from "../providers/jump-bridges-api.provider";
 import { LocalApiProvider } from "../providers/local-api.provider";
+import { LocationApiProvider } from "../providers/location-api.provider";
 import { MapApiProvider } from "../providers/map-api.provider";
 import { SettingsApiProvider } from "../providers/settings-api.provider";
 import { ThreatApiProvider } from "../providers/threat-api.provider";
@@ -62,6 +64,9 @@ const threat: ThreatApi = {
   gangs: () =>
     Promise.resolve({ kind: "ok", value: { gangs: [], observedAt: "2026-12-09T09:35:00.000Z" } }),
 };
+const location: LocationApi = {
+  current: () => Promise.resolve({ kind: "error", code: "unauthorized" }),
+};
 const universe: UniverseSource = {
   load: () =>
     Promise.resolve({
@@ -84,11 +89,13 @@ function show() {
                 <ActivityApiProvider api={activity}>
                   <ThreatApiProvider api={threat}>
                     <LocalApiProvider api={local}>
-                      <MapApiProvider api={api}>
-                        <UniverseSourceProvider source={universe}>
-                          {children}
-                        </UniverseSourceProvider>
-                      </MapApiProvider>
+                      <LocationApiProvider api={location}>
+                        <MapApiProvider api={api}>
+                          <UniverseSourceProvider source={universe}>
+                            {children}
+                          </UniverseSourceProvider>
+                        </MapApiProvider>
+                      </LocationApiProvider>
                     </LocalApiProvider>
                   </ThreatApiProvider>
                 </ActivityApiProvider>

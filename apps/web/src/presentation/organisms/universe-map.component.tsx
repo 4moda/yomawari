@@ -46,8 +46,11 @@ import {
 } from "../../domain/universe-paths.service";
 import { dotSize, nearestSystem } from "../../domain/universe-pick.service";
 import { COAST_MS, coastBy, type DragMove, easeCoast } from "../../domain/drag-coast.service";
+import { FollowToggle } from "../atoms/follow-toggle.component";
+import { LocationNote } from "../atoms/location-note.component";
 import { type MapColorMode, MapModeSwitch } from "../atoms/map-mode-switch.component";
 import { ZoomControls } from "../atoms/zoom-controls.component";
+import type { PlayerLocation } from "../hooks/use-player-location.hook";
 import type { UniverseState } from "../hooks/use-universe.hook";
 import styles from "./universe-map.module.scss";
 
@@ -78,6 +81,11 @@ const NO_ACTIVITY: ReadonlyMap<number, SystemActivityDto> = new Map();
 const NO_GANGS: readonly GangDto[] = [];
 /** Fallback radius (screen pixels) for a gang danger ring when CSS `r` is unsupported. */
 const GANG_RING_RADIUS = 10;
+/** The "you are here" pin in screen pixels: its tip at (0, 0), its round head above. */
+const PIN_PATH = "M0 0C-2-6-9-10-9-17a9 9 0 1 1 18 0C9-10 2-6 0 0Z";
+/** A drag that moves the map farther than this (screen pixels) stops following the character. */
+const UNFOLLOW_DRAG = 4;
+const NOT_LOCATED: PlayerLocation = { status: "unknown" };
 /** How long the map's size must stay still before the names are placed for it, in ms. */
 const RESIZE_SETTLE_MS = 100;
 
@@ -115,6 +123,12 @@ interface UniverseMapProps {
   centreOn: { id: number } | null;
   /** A click picked the system whose dot is nearest to it (the parent selects it). */
   onPick: (id: number) => void;
+  /** Where the logged-in character is: marked on the map, or a note says why it is not. */
+  player?: PlayerLocation;
+  /** Whether the map moves to the character when first located and whenever the system changes. */
+  following?: boolean;
+  /** The follow toggle was pressed, or a drag moved the map away. */
+  onFollowingChange?: (following: boolean) => void;
 }
 
 /** The universe map, or a message while the universe file loads or after it fails. */
@@ -312,6 +326,9 @@ function viewOf(
  *
  * A click picks the nearest system (ADR 0008); the search is the keyboard path to the same
  * systems (`centreOn`).
+ *
+ * The character (`player`) is marked with a pin. While `following`, the map glides to it when it
+ * moves, keeping the zoom (from far out, to where the names start), and a drag stops following.
  */
 function UniverseSvg({
   universe,
@@ -325,6 +342,9 @@ function UniverseSvg({
   selected,
   centreOn,
   onPick,
+  player = NOT_LOCATED,
+  following = false,
+  onFollowingChange,
 }: Omit<UniverseMapProps, "universe"> & { universe: UniverseFile }) {
   const { t } = useTranslation();
   const { width, height } = universe.universeMapBox;
@@ -346,6 +366,14 @@ function UniverseSvg({
   );
   // Where a running glide heads (zoomTo), or null.
   const target = useRef<GlideTarget | null>(null);
+  // True once the current drag has moved the map: following is over, and is switched off when the
+  // drag ends (no React render during it).
+  const draggedAway = useRef(false);
+  // For the zoom's listeners, which are set up once.
+  const followRef = useRef({ following, onFollowingChange });
+  useLayoutEffect(() => {
+    followRef.current = { following, onFollowingChange };
+  }, [following, onFollowingChange]);
   // The view where the last gesture ended; the names are placed for it in a render.
   const [view, setView] = useState<MapView>(() => ({
     k: 1,
@@ -406,6 +434,13 @@ function UniverseSvg({
   }, [colorMode, gangs, systems]);
   const names = useMemo(() => universeNames(view, regions, systems), [view, regions, systems]);
   const ringed = useMemo(() => systems.find(({ id }) => id === selected), [systems, selected]);
+  const playerId = player.status === "located" ? player.systemId : null;
+  const here = useMemo(() => systems.find(({ id }) => id === playerId), [systems, playerId]);
+  // J-space is in the universe file but not on the map; abyssal space is not even in the file.
+  const offMapName =
+    playerId !== null && here === undefined
+      ? (universe.systems.find(({ id }) => id === playerId)?.name ?? null)
+      : null;
 
   useLayoutEffect(() => {
     const svg = svgRef.current;
@@ -428,11 +463,14 @@ function UniverseSvg({
     // The last moves of a drag (100 ms), for its inertia; and the zoom the variables are set for.
     let moves: DragMove[] = [];
     let shownZoom: number | null = null;
+    // Where the map was when the gesture started, to tell how far a drag has moved it.
+    let startedAt = zoomIdentity;
     behaviour
       .extent(whole)
       .translateExtent(whole)
       .on("start", () => {
         moves = [];
+        startedAt = zoomTransform(svg);
       })
       .on("zoom", ({ transform, sourceEvent }: D3ZoomEvent<SVGSVGElement, unknown>) => {
         layerRef.current?.setAttribute("transform", transform.toString());
@@ -447,6 +485,10 @@ function UniverseSvg({
           const time = performance.now();
           moves = moves.filter((move) => time - move.time <= 100);
           moves.push({ time, x: transform.x, y: transform.y, k: transform.k });
+          const moved = Math.hypot(transform.x - startedAt.x, transform.y - startedAt.y);
+          if (followRef.current.following && moved > UNFOLLOW_DRAG * (placed?.unit ?? 1)) {
+            draggedAway.current = true;
+          }
         }
         // During a pan (drag or drag coast) in system-name mode, re-centre the buffered names once
         // whenever the screen leaves the margin covered by `placed`. Reuse `placed`'s screen area
@@ -465,6 +507,11 @@ function UniverseSvg({
         }
       })
       .on("end", ({ transform, sourceEvent }: D3ZoomEvent<SVGSVGElement, unknown>) => {
+        // A gesture of the user ends (not a glide's): a cancelled touch counts too.
+        if (draggedAway.current && sourceEvent instanceof Event) {
+          draggedAway.current = false;
+          followRef.current.onFollowingChange?.(false);
+        }
         // A glide interrupted by a newer one ends too; the names wait for the last.
         if (target.current !== null) return;
         // A drag released while moving coasts on a little (not with less motion); the names are
@@ -564,6 +611,25 @@ function UniverseSvg({
     zoomTo(behaviour, svg, target, behaviour.constrain()(centred, whole, whole));
   }, [centreOn, systems, behaviour, width, height]);
 
+  // Follows the character: runs when it is first located, when its system changes and when
+  // following is switched on, never otherwise. The zoom stays, unless it is too far out to see
+  // the names around.
+  const followedId = following ? playerId : null;
+  useEffect(() => {
+    const svg = svgRef.current;
+    const system = systems.find(({ id }) => id === followedId);
+    if (svg === null || system === undefined || draggedAway.current) return;
+    const k = Math.max(glideFrom(svg, target).k, SYSTEM_NAMES_FROM);
+    const centred = zoomIdentity
+      .translate(width / 2 - system.x * k, height / 2 - system.y * k)
+      .scale(k);
+    const whole: [[number, number], [number, number]] = [
+      [0, 0],
+      [width, height],
+    ];
+    zoomTo(behaviour, svg, target, behaviour.constrain()(centred, whole, whole));
+  }, [followedId, systems, behaviour, width, height]);
+
   // d3-zoom swallows the click after a drag (clickDistance), so this is a click in place.
   const pick = (event: MouseEvent<SVGSVGElement>) => {
     const svg = event.currentTarget;
@@ -601,17 +667,32 @@ function UniverseSvg({
       {onColorModeChange !== undefined && (
         <MapModeSwitch mode={colorMode} onChange={onColorModeChange} status={modeStatus} />
       )}
-      <ZoomControls
-        onZoomIn={() => {
-          zoomByButton(ZOOM_STEP);
-        }}
-        onZoomOut={() => {
-          zoomByButton(1 / ZOOM_STEP);
-        }}
-        onReset={() => {
-          if (svgRef.current !== null) resetView(svgRef.current);
-        }}
-      />
+      <div className={styles.buttons}>
+        <ZoomControls
+          onZoomIn={() => {
+            zoomByButton(ZOOM_STEP);
+          }}
+          onZoomOut={() => {
+            zoomByButton(1 / ZOOM_STEP);
+          }}
+          onReset={() => {
+            if (svgRef.current !== null) resetView(svgRef.current);
+          }}
+        />
+        {playerId !== null && onFollowingChange !== undefined && (
+          <FollowToggle following={following} onChange={onFollowingChange} />
+        )}
+      </div>
+      {/* The marker's text: the map is one picture, so it is said beside it. */}
+      {here !== undefined && (
+        <p className={styles["visually-hidden"]} role="status">
+          {t("location.here", { system: here.name })}
+        </p>
+      )}
+      {player.status === "scopeMissing" && <LocationNote note={{ kind: "scopeMissing" }} />}
+      {playerId !== null && here === undefined && (
+        <LocationNote note={{ kind: "offMap", system: offMapName }} />
+      )}
       <p id={hintId} className={styles["visually-hidden"]}>
         {t("universe.hint")}
       </p>
@@ -670,6 +751,20 @@ function UniverseSvg({
               </g>
             ))}
           </g>
+          {here !== undefined && (
+            <g
+              className={styles.player}
+              transform={`translate(${String(here.x)} ${String(here.y)})`}
+              aria-hidden="true"
+              data-testid="player-marker"
+            >
+              {/* Drawn around (0, 0), so the SCSS can undo the zoom around the point. */}
+              <g>
+                <path d={PIN_PATH} />
+                <circle cy={-17} r={3.5} />
+              </g>
+            </g>
+          )}
         </g>
       </svg>
     </div>
