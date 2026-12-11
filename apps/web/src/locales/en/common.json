@@ -4,7 +4,8 @@
   },
   "panel": {
     "label": "Information",
-    "resize": "Resize the information panel"
+    "resize": "Resize the information panel",
+    "resizeParts": "Resize Local and the selected system"
   },
   "system": {
     "heading": "Selected system",

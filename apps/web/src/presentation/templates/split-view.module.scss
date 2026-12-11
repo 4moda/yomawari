@@ -64,27 +64,19 @@
 }
 
 .aside {
+  height: 100%;
+}
+
+// The upper part's content fills it and scrolls inside itself.
+.top {
   display: flex;
   flex-direction: column;
   height: 100%;
 }
 
-// The upper part takes the room the lower one leaves; its content scrolls inside itself, so the
-// lower one stays in sight.
-.top {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  padding-bottom: 12px;
-}
-
+// The lower part scrolls as a whole.
 .bottom {
-  flex: none;
-  max-height: 50%;
-  overflow: auto;
-  padding-top: 12px;
-  border-top: 1px solid var(--color-text-muted);
+  height: 100%;
 }
 
 // The same width as use-narrow-window.hook.ts. Stacked, both panes need some height; the page

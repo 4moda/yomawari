@@ -1,6 +1,6 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ActivityApi } from "../../application/activity-api.port";
 import { ActivityApiProvider } from "../providers/activity-api.provider";
 import { useSystemActivity } from "./use-system-activity.hook";
@@ -43,7 +43,58 @@ function render(api: ActivityApi) {
   });
 }
 
+const MINUTE_MS = 60_000;
+const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
 describe("useSystemActivity", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("loads the kills again every 5 minutes, keeping the old list meanwhile", async () => {
+    vi.useFakeTimers();
+    const api = fakeApi();
+    const { result } = render(api);
+    await pass(0);
+    const first = result.current.kills;
+    expect(first.status).toBe("ok");
+
+    await pass(4 * MINUTE_MS);
+    expect(api.systemKills).toHaveBeenCalledTimes(1);
+
+    api.systemKills.mockImplementationOnce(() => new Promise(() => undefined));
+    await pass(MINUTE_MS);
+    expect(api.systemKills).toHaveBeenCalledTimes(2);
+    expect(result.current.kills).toBe(first);
+
+    // A reload that fails keeps the list too, and the next one replaces it.
+    api.systemKills.mockResolvedValueOnce({ kind: "error", code: "unavailable" });
+    await pass(5 * MINUTE_MS);
+    expect(result.current.kills).toBe(first);
+    await pass(5 * MINUTE_MS);
+    expect(result.current.kills).not.toBe(first);
+    expect(result.current.kills.status).toBe("ok");
+    expect(api.systems).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not reload while the tab is hidden, and catches up when it shows again", async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    const api = fakeApi();
+    render(api);
+
+    await pass(20 * MINUTE_MS);
+    expect(api.systemKills).toHaveBeenCalledTimes(1);
+
+    hidden.mockReturnValue(false);
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(api.systemKills).toHaveBeenCalledTimes(2);
+  });
+
   it("loads the system's statistics and kills", async () => {
     const api = fakeApi();
     const { result } = render(api);
@@ -94,8 +145,10 @@ describe("useSystemActivity", () => {
       expect(result.current.kills).toMatchObject({ status: "ok", value: { systemId: TAMA } });
     });
 
-    answerJita();
-    await Promise.resolve();
+    await act(async () => {
+      answerJita();
+      await new Promise((resolve) => setTimeout(resolve));
+    });
 
     expect(result.current.kills).toMatchObject({ status: "ok", value: { systemId: TAMA } });
   });

@@ -14,16 +14,47 @@ export type SystemStats = Pick<
   "shipJumps" | "shipKills" | "podKills" | "npcKills"
 >;
 
+/** How often the kills of the selected system load again. */
+const REFRESH_MS = 5 * 60_000;
+/** How often to look whether a reload is due. */
+const CHECK_MS = 30_000;
 const LOADING = { status: "loading" } as const;
 const NO_ACTIVITY: SystemStats = { shipJumps: 0, shipKills: 0, podKills: 0, npcKills: 0 };
 
 /**
- * One answer for the selected system. It loads again when the system changes, and an answer that
- * arrives after that is dropped.
+ * A number that goes up every 5 minutes while the tab is visible. A tab that was hidden for longer
+ * catches up as soon as it shows again.
+ */
+function useRefreshCount(systemId: number): number {
+  const [count, setCount] = useState(0);
+
+  useEffect(() => {
+    let last = Date.now();
+    const refreshWhenDue = () => {
+      if (document.hidden || Date.now() - last < REFRESH_MS) return;
+      last = Date.now();
+      setCount((previous) => previous + 1);
+    };
+    const timer = setInterval(refreshWhenDue, CHECK_MS);
+    document.addEventListener("visibilitychange", refreshWhenDue);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshWhenDue);
+    };
+  }, [systemId]);
+
+  return count;
+}
+
+/**
+ * One answer for the selected system. It loads again when the system or `refresh` changes, and an
+ * answer that arrives after that is dropped. While the same system loads again, and when that
+ * fails, the last answer stays.
  */
 function useSystemData<T>(
   systemId: number,
   load: (api: ActivityApi, systemId: number) => Promise<ApiResult<T>>,
+  refresh = 0,
 ): SystemDataState<T> {
   const api = useActivityApi();
   const [answer, setAnswer] = useState<{ systemId: number; state: SystemDataState<T> } | null>(
@@ -36,16 +67,19 @@ function useSystemData<T>(
       .catch(() => null)
       .then((result) => {
         if (!current) return;
-        setAnswer({
-          systemId,
-          state:
-            result?.kind === "ok" ? { status: "ok", value: result.value } : { status: "failed" },
+        setAnswer((previous) => {
+          if (result?.kind === "ok") {
+            return { systemId, state: { status: "ok", value: result.value } };
+          }
+          return previous?.systemId === systemId && previous.state.status === "ok"
+            ? previous
+            : { systemId, state: { status: "failed" } };
         });
       });
     return () => {
       current = false;
     };
-  }, [api, load, systemId]);
+  }, [api, load, systemId, refresh]);
 
   return answer?.systemId === systemId ? answer.state : LOADING;
 }
@@ -62,10 +96,14 @@ function loadKills(api: ActivityApi, systemId: number): Promise<ApiResult<System
   return api.systemKills(systemId);
 }
 
-/** The last hour's statistics and the latest killmails of a system, each loading on its own. */
+/**
+ * The last hour's statistics and the latest killmails of a system, each loading on its own. The
+ * killmails load again every 5 minutes.
+ */
 export function useSystemActivity(systemId: number) {
+  const refresh = useRefreshCount(systemId);
   return {
     stats: useSystemData(systemId, loadStats),
-    kills: useSystemData(systemId, loadKills),
+    kills: useSystemData(systemId, loadKills, refresh),
   };
 }

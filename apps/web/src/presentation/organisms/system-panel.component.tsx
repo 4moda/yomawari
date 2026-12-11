@@ -29,9 +29,20 @@ export function SystemPanel({ system }: SystemPanelProps) {
 
   return (
     <section className={styles.panel} aria-labelledby={headingId}>
-      <h2 id={headingId} className={styles.heading}>
-        {t("system.heading")}
-      </h2>
+      {/* Stays in sight while the kill list scrolls under it. */}
+      <div className={styles.header}>
+        <h2 id={headingId} className={styles.heading}>
+          {t("system.heading")}
+        </h2>
+        {system !== null && (
+          <p className={styles.name}>
+            {system.name}{" "}
+            <span title={t("system.security")}>
+              <SecurityBadge securityStatus={system.securityStatus} band={system.securityBand} />
+            </span>
+          </p>
+        )}
+      </div>
       {system === null ? (
         <p className={styles.hint}>{t("system.none")}</p>
       ) : (
@@ -55,22 +66,14 @@ function SystemDetails({ system }: { system: SelectedSystem }) {
 
   return (
     <>
-      <div>
-        <p className={styles.name}>
-          {system.name}{" "}
-          <span title={t("system.security")}>
-            <SecurityBadge securityStatus={system.securityStatus} band={system.securityBand} />
-          </span>
+      {system.regionName !== null && system.constellationName !== null && (
+        <p className={styles.hint}>
+          {t("system.location", {
+            constellation: system.constellationName,
+            region: system.regionName,
+          })}
         </p>
-        {system.regionName !== null && system.constellationName !== null && (
-          <p className={styles.hint}>
-            {t("system.location", {
-              constellation: system.constellationName,
-              region: system.regionName,
-            })}
-          </p>
-        )}
-      </div>
+      )}
 
       <h3 className={styles.heading}>{t("system.stats.heading")}</h3>
       {stats.status === "ok" ? (

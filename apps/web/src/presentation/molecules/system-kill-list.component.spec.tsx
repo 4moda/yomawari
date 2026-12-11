@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../providers/i18n.provider";
 import { SystemKillList } from "./system-kill-list.component";
 
@@ -30,6 +30,18 @@ describe("SystemKillList", () => {
     expect(text).toContain("Some Pilot · Some Alliance");
     expect(text).toContain("5 min. ago · Dec 12, 11:55 EVE");
     expect(text).toContain("3 attackers");
+  });
+
+  it("lets the ages go on while the list stays on screen", () => {
+    vi.useFakeTimers();
+    show([kill]);
+
+    act(() => {
+      vi.advanceTimersByTime(2 * 60_000);
+    });
+
+    expect(screen.getByRole("listitem").textContent).toContain("7 min. ago");
+    vi.useRealTimers();
   });
 
   it("links to the kill on zKillboard in a new tab", () => {

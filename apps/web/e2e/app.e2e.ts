@@ -922,7 +922,7 @@ test("the Local panel analyzes the clipboard and keeps the result over a visit t
       return box !== null && box.scrollWidth <= box.clientWidth;
     });
   expect(await tableFits()).toBe(true);
-  const separator = page.getByRole("separator");
+  const separator = page.getByRole("separator", { name: "Resize the information panel" });
   await separator.focus();
   await page.keyboard.press("End");
   await expect.poll(async () => (await local.boundingBox())?.width).toBeLessThanOrEqual(300);
@@ -1134,7 +1134,7 @@ test("the panel shows the selected system's statistics and recent kills (server 
   await expect(page).toHaveScreenshot("system-panel.png", { fullPage: true });
 
   // At the narrowest panel nothing sticks out sideways.
-  await page.getByRole("separator").focus();
+  await page.getByRole("separator", { name: "Resize the information panel" }).focus();
   await page.keyboard.press("End");
   await expect.poll(async () => (await selected.boundingBox())?.width).toBeLessThanOrEqual(300);
   expect(
@@ -1144,7 +1144,36 @@ test("the panel shows the selected system's statistics and recent kills (server 
     }),
   ).toBe(true);
   await selected.getByRole("listitem").last().scrollIntoViewIfNeeded();
+  // The list scrolls under the system's name, which stays in sight.
+  await expect(selected.getByText("Jita")).toBeInViewport({ ratio: 1 });
+  expect(await selected.evaluate((section) => section.parentElement?.scrollTop)).toBeGreaterThan(0);
   await expect(page).toHaveScreenshot("system-panel-min-width.png", { fullPage: true });
+
+  // The separator between Local and the system moves by dragging and by keys, and its place is
+  // remembered over a reload.
+  const parts = page.getByRole("separator", { name: "Resize Local and the selected system" });
+  await expect(parts).toHaveAttribute("aria-orientation", "horizontal");
+  const top = async () => Math.round((await parts.boundingBox())?.y ?? 0);
+  const start = await top();
+  const box = await parts.boundingBox();
+  if (box === null) throw new Error("the separator is not drawn");
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y - 60, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(top).toBeLessThan(start - 50);
+  await parts.focus();
+  const dragged = await top();
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(top).toBeGreaterThan(dragged);
+  await page.keyboard.press("Home"); // the smallest upper part
+  await expect.poll(top).toBeLessThan(dragged);
+  const highest = await top();
+  await page.reload();
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  await expect.poll(top).toBe(highest);
 
   // Another system, whose kills cannot be read.
   failing = true;

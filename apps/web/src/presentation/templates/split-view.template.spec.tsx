@@ -10,6 +10,7 @@ function show() {
       panelBottom={<span>bottom</span>}
       panelLabel="Information"
       separatorLabel="Resize"
+      panelSeparatorLabel="Resize parts"
     />,
   );
 }
@@ -34,6 +35,17 @@ describe("SplitViewTemplate", () => {
     );
   });
 
+  it("divides the panel with a focusable horizontal separator", () => {
+    show();
+
+    const separator = screen.getByRole("separator", { name: "Resize parts" });
+    expect(separator.getAttribute("aria-orientation")).toBe("horizontal");
+    expect(separator.tabIndex).toBe(0);
+    expect(screen.getByRole("complementary", { name: "Information" }).contains(separator)).toBe(
+      true,
+    );
+  });
+
   it("stacks the panes in a narrow window", () => {
     vi.stubGlobal("matchMedia", () => ({
       matches: true,
@@ -42,7 +54,9 @@ describe("SplitViewTemplate", () => {
     }));
     show();
 
-    expect(screen.getByRole("separator").getAttribute("aria-orientation")).toBe("horizontal");
+    expect(screen.getByRole("separator", { name: "Resize" }).getAttribute("aria-orientation")).toBe(
+      "horizontal",
+    );
   });
 
   it("still shows both sides when the browser refuses localStorage", () => {
@@ -51,7 +65,7 @@ describe("SplitViewTemplate", () => {
     });
     show();
 
-    expect(screen.getByRole("separator")).toBeTruthy();
+    expect(screen.getByRole("separator", { name: "Resize" })).toBeTruthy();
     expect(screen.getByText("map")).toBeTruthy();
   });
 });

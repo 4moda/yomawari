@@ -137,6 +137,7 @@ export function AppPage() {
     >
       <SplitViewTemplate
         separatorLabel={t("panel.resize")}
+        panelSeparatorLabel={t("panel.resizeParts")}
         panelLabel={t("panel.label")}
         main={
           <UniverseMap
