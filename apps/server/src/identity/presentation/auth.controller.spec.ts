@@ -208,6 +208,7 @@ describe("AuthController", () => {
     expect(await auth.esiToken({ login: undefined, session: "secret-1" })).toEqual({
       token: null,
       clearSession: false,
+      refreshFailed: true,
     });
     expect(console.warn).toHaveBeenCalledWith(
       "Could not refresh ESI access token for character 90000001: EVE SSO answered 400 (invalid_grant)",

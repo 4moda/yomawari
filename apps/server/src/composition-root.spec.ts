@@ -7,6 +7,7 @@ import {
   AUTH_ME_PATH,
 } from "@yomawari/shared/auth";
 import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
+import { LOCATION_PATH } from "@yomawari/shared/location";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCAL_ANALYZE_PATH } from "@yomawari/shared/local";
@@ -723,6 +724,22 @@ describe("createApp diplomacy", () => {
       ],
       personalized: false,
     });
+  });
+
+  it("serves the location API: 401 when logged out, scopeMissing without the location scope", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const app = createApp(starMap, diplomacyAuth);
+
+    expect((await app.request(LOCATION_PATH)).status).toBe(401);
+
+    const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
+      headers: { Cookie: "yomawari_login=st.ver" },
+    });
+    const authed = await app.request(LOCATION_PATH, {
+      headers: { Cookie: sessionCookieFrom(callback) },
+    });
+    expect(authed.status).toBe(200);
+    expect(await authed.json()).toEqual({ status: "scopeMissing" });
   });
 
   it("returns 503 unavailable with Cache-Control: no-store when upstream sovereignty fails", async () => {

@@ -43,6 +43,8 @@ export interface AuthSessionResult {
 export interface AuthEsiTokenResult {
   readonly token: EsiAccessToken | null;
   readonly clearSession: boolean;
+  /** Set when the refresh failed, so the `null` token may work next time. */
+  readonly refreshFailed?: true;
 }
 
 /** Back to the web, with the new session's secret and lifetime on success. */
@@ -144,7 +146,7 @@ export class AuthController {
       console.warn(
         `Could not refresh ESI access token for character ${String(session.characterId)}: ${messageOf(error)}`,
       );
-      return { token: null, clearSession: false };
+      return { token: null, clearSession: false, refreshFailed: true };
     }
   }
 

@@ -6,7 +6,7 @@
 |---|---|---|
 | **中核** | 脅威（ギャング）、ローカル、移動の見張り、狩り場 | このツールの価値。モデルを作り込み、テストを厚くする |
 | 支援 | インテル、パイロット、宇宙の活動 | 中核に材料を渡す。外部データを翻訳して持つ |
-| 汎用 | 星図、関係（スタンディング・主権）、利用者、取り込み | SDE・ESI・SSO の写し。薄く作る |
+| 汎用 | 星図、関係（スタンディング・主権）、現在地、利用者、取り込み | SDE・ESI・SSO の写し。薄く作る |
 
 ## つながり
 
@@ -28,6 +28,7 @@ Cartography・Diplomacy・Identity は、すべてのコンテキストが参照
 | Ingestion → Intel / Local / Cartography | 公開イベント | `LogLineReceived` を、解釈したイベント（`IntelMessageReceived`、`LocationChanged` など）に変える |
 | ESI・zKillboard → Activity / Pilot / Diplomacy | 腐敗防止層 | 外部の JSON を、ドメインの値（`Killmail`、`Standing` など）に翻訳する |
 | EVE SSO → Identity | 腐敗防止層 | SSO のトークン（JWT）を確かめ、*CharacterId*・名前・スコープに翻訳する |
+| ESI → Location | 腐敗防止層 | キャラクターが今いる星系（*SystemId*） |
 | Activity → Pilot / Threat | 共有の値 | `Killmail` |
 | Intel → Threat | 公開イベント | `IntelReported` |
 | Threat → Local / Travel Watch / Hunting | 問い合わせ | ギャングの一覧、場所、構成 |

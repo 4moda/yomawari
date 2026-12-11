@@ -9,6 +9,7 @@ import {
 } from "jose";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
+import { SsoInvalidGrantError } from "../application/eve-sso.port";
 import { EVE_SSO_URLS, EveSsoClient, EveSsoError, type EveSsoConfig } from "./eve-sso.client";
 
 const config: EveSsoConfig = {
@@ -173,7 +174,7 @@ describe("EveSsoClient.exchangeCode", () => {
 
   it("rejects a refused code with CCP's error code, and a failed request", async () => {
     await expect(exchange(answer({ error: "invalid_grant" }, 400))).rejects.toThrow(
-      new EveSsoError(`EVE SSO answered 400 (invalid_grant) at ${EVE_SSO_URLS.token}`),
+      new SsoInvalidGrantError(`EVE SSO answered 400 (invalid_grant) at ${EVE_SSO_URLS.token}`),
     );
     await expect(exchange(answer(null, 502))).rejects.toThrow(
       new EveSsoError(`EVE SSO answered 502 at ${EVE_SSO_URLS.token}`),
@@ -257,7 +258,11 @@ describe("EveSsoClient.refresh", () => {
 
   it("rejects when CCP refuses the refresh token or fails", async () => {
     await expect(refresh(answer({ error: "invalid_grant" }, 400))).rejects.toThrow(
-      new EveSsoError(`EVE SSO answered 400 (invalid_grant) at ${EVE_SSO_URLS.token}`),
+      SsoInvalidGrantError,
+    );
+    await expect(refresh(answer(null, 503))).rejects.toThrow(EveSsoError);
+    await expect(refresh(answer({ error: "invalid_grant" }, 400))).rejects.toThrow(
+      new SsoInvalidGrantError(`EVE SSO answered 400 (invalid_grant) at ${EVE_SSO_URLS.token}`),
     );
     await expect(refresh(answer(null, 503))).rejects.toThrow(
       new EveSsoError(`EVE SSO answered 503 at ${EVE_SSO_URLS.token}`),
