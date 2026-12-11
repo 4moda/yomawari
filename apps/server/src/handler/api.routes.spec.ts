@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
+import { ACTIVITY_SYSTEM_KILLS_PATH, ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
 import { apiError } from "@yomawari/shared/api-error";
 import {
   AUTH_CALLBACK_PATH,
@@ -159,6 +159,16 @@ const activity: ApiControllers["activity"] = {
       ],
       observedAt: "2026-12-08T12:00:00.000Z",
     }),
+  kills: (query) =>
+    Promise.resolve(
+      query["systemId"] === undefined
+        ? apiError("badRequest", "systemId must be a solar system id")
+        : {
+            systemId: Number(query["systemId"]),
+            kills: [],
+            observedAt: "2026-12-08T12:00:00.000Z",
+          },
+    ),
 };
 
 const local: ApiControllers["local"] = {
@@ -701,6 +711,7 @@ describe("createApiRoutes", () => {
       {
         ...controllers,
         activity: {
+          ...activity,
           systems: () =>
             Promise.resolve(
               apiError("unavailable", "System activity data is temporarily unavailable"),
@@ -715,6 +726,16 @@ describe("createApiRoutes", () => {
         error: { code: "unavailable", message: "System activity data is temporarily unavailable" },
       },
     });
+  });
+
+  it("routes GET /api/activity/kills with the query", async () => {
+    const kills = find("GET", ACTIVITY_SYSTEM_KILLS_PATH);
+
+    expect(await kills.handle({ query: { systemId: "30000142" }, cookies: {} })).toEqual({
+      status: 200,
+      body: { systemId: 30000142, kills: [], observedAt: "2026-12-08T12:00:00.000Z" },
+    });
+    expect((await kills.handle({ query: {}, cookies: {} })).status).toBe(400);
   });
 
   it("routes POST /api/local/analyze with optional auth, noStore, stale cookie cleanup, and 400", async () => {

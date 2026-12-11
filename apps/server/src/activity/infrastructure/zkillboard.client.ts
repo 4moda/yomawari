@@ -10,7 +10,7 @@ import {
 /** zKillboard endpoint returning killmails from the last hour. */
 export const ZKILLBOARD_RECENT_KILLS_URL = "https://zkillboard.com/api/kills/pastSeconds/3600/";
 
-const USER_AGENT = "yomawari";
+export const ZKILLBOARD_USER_AGENT = "yomawari";
 const TIMEOUT_MS = 10_000;
 const CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes
 
@@ -42,7 +42,7 @@ const zkbMetaSchema = z.object({
  * zKillboard recent-kills entries may be minimal (`killmail_id` + `zkb` metadata) or include
  * enriched killmail fields (`solar_system_id`, `killmail_time`, `victim`, `attackers`).
  */
-const zkbKillEntrySchema = z.object({
+export const zkbKillEntrySchema = z.object({
   killmail_id: z.number().int().positive(),
   solar_system_id: z.number().int().positive().optional(),
   killmail_time: z.iso.datetime().optional(),
@@ -51,7 +51,8 @@ const zkbKillEntrySchema = z.object({
   zkb: zkbMetaSchema.optional(),
 });
 
-const zkbRecentKillsSchema = z.array(zkbKillEntrySchema);
+const zkbKillListSchema = z.array(zkbKillEntrySchema);
+type ZkbKillEntry = z.infer<typeof zkbKillEntrySchema>;
 
 const EMPTY_PARTICIPANT: KillmailParticipantInput = {
   characterId: null,
@@ -124,7 +125,7 @@ export class ZkillboardClient implements KillmailSource {
       method: "GET",
       headers: {
         Accept: "application/json",
-        "User-Agent": USER_AGENT,
+        "User-Agent": ZKILLBOARD_USER_AGENT,
       },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
@@ -136,29 +137,32 @@ export class ZkillboardClient implements KillmailSource {
       );
     }
 
-    const entries = zkbRecentKillsSchema.parse(JSON.parse(text));
+    const entries = zkbKillListSchema.parse(JSON.parse(text));
     const fetchedAt = new Date(this.now().getTime());
     const kills: Killmail[] = [];
 
     for (const entry of entries) {
       // Minimal zKillboard payloads omit solar_system_id (locationID is a celestial, not a system).
       if (entry.solar_system_id === undefined) continue;
-      kills.push(
-        createKillmail({
-          id: entry.killmail_id,
-          occurredAt: entry.killmail_time !== undefined ? new Date(entry.killmail_time) : fetchedAt,
-          systemId: entry.solar_system_id,
-          victim: entry.victim !== undefined ? toParticipant(entry.victim) : EMPTY_PARTICIPANT,
-          attackers: (entry.attackers ?? []).map(toParticipant),
-          totalValue: entry.zkb?.totalValue ?? 0,
-        }),
-      );
+      kills.push(toKillmail(entry, entry.solar_system_id, fetchedAt));
     }
 
     const value = Object.freeze(kills);
     this.cache = { value, expiresAtMs: fetchedAt.getTime() + CACHE_TTL_MS };
     return value;
   }
+}
+
+/** Translates one entry; `fetchedAt` stands in for a missing `killmail_time`. */
+export function toKillmail(entry: ZkbKillEntry, systemId: number, fetchedAt: Date): Killmail {
+  return createKillmail({
+    id: entry.killmail_id,
+    occurredAt: entry.killmail_time !== undefined ? new Date(entry.killmail_time) : fetchedAt,
+    systemId,
+    victim: entry.victim !== undefined ? toParticipant(entry.victim) : EMPTY_PARTICIPANT,
+    attackers: (entry.attackers ?? []).map(toParticipant),
+    totalValue: entry.zkb?.totalValue ?? 0,
+  });
 }
 
 function toParticipant(raw: z.infer<typeof zkbParticipantSchema>): KillmailParticipantInput {

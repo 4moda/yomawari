@@ -1,0 +1,46 @@
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8125rem;
+}
+
+.kill {
+  padding: 6px 0;
+
+  & + & {
+    border-top: 1px solid var(--color-surface);
+  }
+}
+
+.first,
+.details {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ship {
+  overflow: hidden;
+  color: var(--color-accent);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.value {
+  flex: none;
+}
+
+.victim {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.details {
+  flex-wrap: wrap;
+  column-gap: 8px;
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+}

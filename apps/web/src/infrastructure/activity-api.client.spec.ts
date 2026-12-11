@@ -38,6 +38,44 @@ describe("ActivityApiClient", () => {
     expect(result).toEqual({ kind: "ok", value: sample });
   });
 
+  it("loads one system's kills with GET", async () => {
+    const kills = {
+      systemId: 30000142,
+      kills: [
+        {
+          killmailId: 1,
+          occurredAt: "2026-12-09T08:00:00.000Z",
+          victimShipName: "Rifter",
+          victimName: null,
+          victimCorporationName: null,
+          victimAllianceName: null,
+          attackerCount: 1,
+          totalValue: 1000.5,
+        },
+      ],
+      observedAt: "2026-12-09T09:00:00.000Z",
+    };
+    const fetchFn = answering(200, kills);
+
+    const result = await new ActivityApiClient(fetchFn).systemKills(30000142);
+
+    expect(fetchFn).toHaveBeenCalledWith("/api/activity/kills?systemId=30000142");
+    expect(result).toEqual({ kind: "ok", value: kills });
+  });
+
+  it("passes on a kills error and refuses a wrong body", async () => {
+    const unavailable = answering(503, { error: { code: "unavailable", message: "down" } });
+
+    expect(await new ActivityApiClient(unavailable).systemKills(30000142)).toEqual({
+      kind: "error",
+      code: "unavailable",
+    });
+    expect(await new ActivityApiClient(answering(200, sample)).systemKills(30000142)).toEqual({
+      kind: "error",
+      code: "internal",
+    });
+  });
+
   it("accepts an empty systems list", async () => {
     const empty: SystemActivityResponse = { systems: [], observedAt: "2026-12-09T09:00:00.000Z" };
 

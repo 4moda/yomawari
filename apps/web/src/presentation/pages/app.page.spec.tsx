@@ -43,6 +43,7 @@ const universe: UniverseSource = {
       sde: { buildNumber: 3772124 },
       universeMapBox: { width: 1000, height: 1000 },
       regions: [],
+      constellations: [],
       systems: [],
       stargates: [],
     } as unknown as UniverseFile),
@@ -55,13 +56,15 @@ const universeWithJita: UniverseSource = {
       sde: { buildNumber: 3772124 },
       universeMapBox: { width: 1000, height: 1000 },
       regions: [{ id: 10000002, name: "The Forge" }],
+      constellations: [{ id: 20000020, name: "Kimotoro", regionId: 10000002 }],
       systems: [
-        { ...jita, regionId: 10000002, universeMap: { x: 100, y: 200 } },
+        { ...jita, regionId: 10000002, constellationId: 20000020, universeMap: { x: 100, y: 200 } },
         {
           ...jita,
           id: 30000144,
           name: "Perimeter",
           regionId: 10000002,
+          constellationId: 20000020,
           universeMap: { x: 120, y: 200 },
         },
       ],
@@ -120,6 +123,12 @@ function fakeDiplomacy() {
 
 function fakeActivity() {
   return {
+    systemKills: vi.fn<ActivityApi["systemKills"]>((systemId) =>
+      Promise.resolve({
+        kind: "ok",
+        value: { systemId, kills: [], observedAt: "2026-12-09T09:00:00.000Z" },
+      }),
+    ),
     systems: vi.fn<ActivityApi["systems"]>(() =>
       Promise.resolve({
         kind: "ok",
@@ -453,6 +462,8 @@ describe("AppPage", () => {
 
     expect(selected.textContent).toContain("Jita");
     expect(selected.textContent).toContain("0.9");
+    expect(selected.textContent).toContain("Kimotoro · The Forge");
+    expect(await screen.findByText("No recent kills.")).toBeTruthy();
   });
 
   it("puts the login link in the header when logged out", async () => {

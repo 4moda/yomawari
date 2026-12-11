@@ -5,6 +5,15 @@ import {
   GET_SYSTEM_ACTIVITY_USECASE_TOKEN,
   GetSystemActivityUseCase,
 } from "../application/get-system-activity.usecase";
+import { ENTITY_NAME_SOURCE_TOKEN } from "../application/entity-name-source.port";
+import {
+  GET_SYSTEM_KILLS_USECASE_TOKEN,
+  GetSystemKillsUseCase,
+} from "../application/get-system-kills.usecase";
+import {
+  SYSTEM_KILL_SOURCE_TOKEN,
+  type SystemKillSource,
+} from "../application/system-kill-source.port";
 import { KILLMAIL_SOURCE_TOKEN, type KillmailSource } from "../application/killmail-source.port";
 import { createKillmail } from "../domain/killmail.entity";
 import { createSystemActivity } from "../domain/system-activity.value";
@@ -45,9 +54,32 @@ function makeController(
         }),
       ]),
   },
+  systemKillSource: SystemKillSource = {
+    fetchSystemKills: () =>
+      Promise.resolve([
+        {
+          id: 1001,
+          occurredAt: new Date("2026-12-08T11:45:00Z"),
+          victim: {
+            characterId: null,
+            corporationId: null,
+            allianceId: null,
+            shipTypeId: 587,
+            shipGroupId: null,
+          },
+          attackerCount: 0,
+          totalValue: 1000,
+        },
+      ]),
+  },
 ) {
   return new ActivityController(
     new GetSystemActivityUseCase(activitySource, killmailSource, () => NOW),
+    new GetSystemKillsUseCase(
+      systemKillSource,
+      { resolveNames: () => Promise.resolve(new Map([[587, "Rifter"]])) },
+      () => NOW,
+    ),
   );
 }
 
@@ -67,6 +99,13 @@ describe("ActivityController", () => {
     container.register(GET_SYSTEM_ACTIVITY_USECASE_TOKEN, {
       useClass: GetSystemActivityUseCase,
     });
+    container.register(SYSTEM_KILL_SOURCE_TOKEN, {
+      useValue: { fetchSystemKills: () => Promise.resolve([]) },
+    });
+    container.register(ENTITY_NAME_SOURCE_TOKEN, {
+      useValue: { resolveNames: () => Promise.resolve(new Map()) },
+    });
+    container.register(GET_SYSTEM_KILLS_USECASE_TOKEN, { useClass: GetSystemKillsUseCase });
     container.register(ACTIVITY_CONTROLLER_TOKEN, { useClass: ActivityController });
 
     expect(container.resolve(ACTIVITY_CONTROLLER_TOKEN)).toBeInstanceOf(ActivityController);
@@ -104,5 +143,48 @@ describe("ActivityController", () => {
     });
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls.flat().join(" ")).toContain("ESI answered 503");
+  });
+
+  it("returns a system's kills with names and ISO times", async () => {
+    expect(await makeController().kills({ systemId: "30004759" })).toEqual({
+      systemId: 30004759,
+      kills: [
+        {
+          killmailId: 1001,
+          occurredAt: "2026-12-08T11:45:00.000Z",
+          victimShipName: "Rifter",
+          victimName: null,
+          victimCorporationName: null,
+          victimAllianceName: null,
+          attackerCount: 0,
+          totalValue: 1000,
+        },
+      ],
+      observedAt: "2026-12-08T12:00:00.000Z",
+    });
+  });
+
+  it.each([undefined, "", "abc", "30004759.5", "-30004759", "1", "33000000"])(
+    "refuses the system id %s without asking zKillboard",
+    async (systemId) => {
+      const fetchSystemKills = vi.fn<SystemKillSource["fetchSystemKills"]>();
+      const controller = makeController(undefined, undefined, { fetchSystemKills });
+
+      expect(await controller.kills(systemId === undefined ? {} : { systemId })).toMatchObject({
+        error: { code: "badRequest" },
+      });
+      expect(fetchSystemKills).not.toHaveBeenCalled();
+    },
+  );
+
+  it("returns 503 unavailable when the kills cannot be read", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const controller = makeController(undefined, undefined, {
+      fetchSystemKills: () => Promise.reject(new Error("zKillboard answered 502")),
+    });
+
+    expect(await controller.kills({ systemId: "30004759" })).toMatchObject({
+      error: { code: "unavailable" },
+    });
   });
 });
