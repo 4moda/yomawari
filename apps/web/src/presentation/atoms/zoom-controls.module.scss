@@ -1,9 +1,6 @@
-// Laid over the top right corner of the map, one above the other. The background is opaque, so
+// One above the other; the map lays them over its top right corner. The background is opaque, so
 // what is drawn under a button is hidden rather than mixed with it.
 .controls {
-  position: absolute;
-  top: 8px;
-  right: 8px;
   display: flex;
   flex-direction: column;
   gap: 4px;

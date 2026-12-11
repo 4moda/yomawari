@@ -1048,6 +1048,133 @@ test("the separator between the map and the panel resizes them by dragging and b
   await expect(page).toHaveScreenshot("split-view-narrow.png", { fullPage: true });
 });
 
+test("the universe map marks the player and follows it until dragged away (server mocked)", async ({
+  page,
+}) => {
+  test.slow(); // waits for a few polls of the location, 7 s apart
+  let location: object = { status: "located", systemId: 30000142 }; // Jita
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({
+      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+    }),
+  );
+  await page.route("**/api/location", (route) => route.fulfill({ json: location }));
+  await page.route("**/api/jump-bridges", (route) => route.fulfill({ json: { bridges: [] } }));
+  await page.route("https://images.evetech.net/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
+    }),
+  );
+  const nextPoll = { timeout: 15_000 };
+
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  const layer = map.locator("g").first();
+  const marker = page.getByTestId("player-marker");
+  const follow = page.getByRole("button", { name: "Follow my location" });
+
+  // Following by default: the map goes to Jita, where the system names start.
+  await expect(follow).toHaveAttribute("aria-pressed", "true");
+  await expect(layer).toHaveAttribute("transform", /scale\(10\.66666/);
+  await expect(page.getByText("You are in Jita.")).toBeAttached();
+  await expect(map.getByText("Jita", { exact: true })).toBeVisible();
+  // The pin's tip is just above Jita's dot, which is at the top middle of the name below it.
+  const tipOffset = async (system: string) => {
+    const pin = await marker.locator("path").boundingBox();
+    const name = await map.getByText(system, { exact: true }).boundingBox();
+    if (pin === null || name === null) throw new Error("the pin or the name is not drawn");
+    return {
+      x: Math.abs(pin.x + pin.width / 2 - (name.x + name.width / 2)),
+      y: Math.abs(pin.y + pin.height - name.y),
+    };
+  };
+  const atJita = await tipOffset("Jita");
+  expect(atJita.x).toBeLessThan(3);
+  expect(atJita.y).toBeLessThan(8);
+  await expect(page).toHaveScreenshot("player-location.png", { fullPage: true });
+
+  // The pin keeps its size at any zoom.
+  const size = async () => (await marker.locator("path").boundingBox())?.height ?? 0;
+  const near = await size();
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
+  expect(await size()).toBeCloseTo(near, 0);
+
+  // The character jumps: the map follows, at the zoom the user chose.
+  const atTheStart = await layer.getAttribute("transform");
+  location = { status: "located", systemId: 30000144 }; // Perimeter
+  await expect(page.getByText("You are in Perimeter.")).toBeAttached(nextPoll);
+  await expect(layer).not.toHaveAttribute("transform", atTheStart ?? "");
+  await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
+  await page.waitForTimeout(400); // the 200 ms glide has ended, so the drag starts from there
+
+  // A drag stops following, and the next jump leaves the map where it is.
+  const box = await map.boundingBox();
+  if (box === null) throw new Error("the map is not drawn");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2 + 60, { steps: 5 });
+  await page.waitForTimeout(150); // held still, so the map does not coast
+  await page.mouse.up();
+  await expect(follow).toHaveAttribute("aria-pressed", "false");
+  const dragged = await layer.getAttribute("transform");
+  location = { status: "located", systemId: 30000142 };
+  await expect(page.getByText("You are in Jita.")).toBeAttached(nextPoll);
+  await expect(layer).toHaveAttribute("transform", dragged ?? "");
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("player-location-not-following.png", { fullPage: true });
+
+  // The choice is remembered. Switching it on again goes to the character.
+  await page.reload();
+  await expect(follow).toHaveAttribute("aria-pressed", "false");
+  await expect(layer).toHaveAttribute("transform", "translate(0,0) scale(1)");
+  await expect(marker).toBeVisible();
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  await expect(page).toHaveScreenshot("player-location-far-out.png", { fullPage: true });
+  await follow.click();
+  await expect(layer).toHaveAttribute("transform", /scale\(10\.66666/);
+
+  // J-space is not on the map: a note instead of the pin.
+  location = { status: "located", systemId: 31000005 }; // Thera
+  await expect(page.getByText("You are in Thera, which is not on the universe map.")).toBeVisible(
+    nextPoll,
+  );
+  await expect(marker).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("player-location-off-map.png", { fullPage: true });
+});
+
+test("the universe map asks to log in again when the location scope is missing (server mocked)", async ({
+  page,
+}) => {
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({
+      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+    }),
+  );
+  await page.route("**/api/location", (route) =>
+    route.fulfill({ json: { status: "scopeMissing" } }),
+  );
+  await page.route("**/api/jump-bridges", (route) => route.fulfill({ json: { bridges: [] } }));
+  await page.route("https://images.evetech.net/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
+    }),
+  );
+
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Log in again" })).toHaveAttribute(
+    "href",
+    "/api/auth/login",
+  );
+  await expect(page.getByRole("button", { name: "Follow my location" })).toHaveCount(0);
+  await expect(page).toHaveScreenshot("player-location-scope-missing.png", { fullPage: true });
+});
+
 test("the panel shows the selected system's statistics and recent kills (server mocked)", async ({
   page,
 }) => {

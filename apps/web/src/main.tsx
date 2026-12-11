@@ -5,6 +5,7 @@ import { AuthApiClient } from "./infrastructure/auth-api.client";
 import { DiplomacyApiClient } from "./infrastructure/diplomacy-api.client";
 import { JumpBridgesApiClient } from "./infrastructure/jump-bridges-api.client";
 import { LocalApiClient } from "./infrastructure/local-api.client";
+import { LocationApiClient } from "./infrastructure/location-api.client";
 import { MapApiClient } from "./infrastructure/map-api.client";
 import { SettingsApiClient } from "./infrastructure/settings-api.client";
 import { ThreatApiClient } from "./infrastructure/threat-api.client";
@@ -16,6 +17,7 @@ import { DiplomacyApiProvider } from "./presentation/providers/diplomacy-api.pro
 import { I18nProvider } from "./presentation/providers/i18n.provider";
 import { JumpBridgesApiProvider } from "./presentation/providers/jump-bridges-api.provider";
 import { LocalApiProvider } from "./presentation/providers/local-api.provider";
+import { LocationApiProvider } from "./presentation/providers/location-api.provider";
 import { MapApiProvider } from "./presentation/providers/map-api.provider";
 import { SettingsApiProvider } from "./presentation/providers/settings-api.provider";
 import { ThreatApiProvider } from "./presentation/providers/threat-api.provider";
@@ -37,11 +39,13 @@ createRoot(root).render(
               <ActivityApiProvider api={new ActivityApiClient()}>
                 <ThreatApiProvider api={new ThreatApiClient()}>
                   <LocalApiProvider api={new LocalApiClient()}>
-                    <MapApiProvider api={new MapApiClient()}>
-                      <UniverseSourceProvider source={new UniverseFileClient()}>
-                        <SitePage />
-                      </UniverseSourceProvider>
-                    </MapApiProvider>
+                    <LocationApiProvider api={new LocationApiClient()}>
+                      <MapApiProvider api={new MapApiClient()}>
+                        <UniverseSourceProvider source={new UniverseFileClient()}>
+                          <SitePage />
+                        </UniverseSourceProvider>
+                      </MapApiProvider>
+                    </LocationApiProvider>
                   </LocalApiProvider>
                 </ThreatApiProvider>
               </ActivityApiProvider>
