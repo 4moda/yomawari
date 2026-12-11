@@ -1353,6 +1353,7 @@ __metadata:
     react: "npm:^19.3.1"
     react-dom: "npm:^19.3.1"
     react-i18next: "npm:^18.0.3"
+    react-resizable-panels: "npm:^4.27.2"
     sass-embedded: "npm:^1.108.2"
     typescript: "npm:~6.0.3"
     vite: "npm:^8.4.1"
@@ -3285,6 +3286,20 @@ __metadata:
   version: 17.0.2
   resolution: "react-is@npm:17.0.2"
   checksum: 10c0/2bdb6b93fbb1820b024b496042cce405c57e2f85e777c9aabd55f9b26d145408f9f74f5934676ffdc46f3dcff656d78413a6e43968e7b3f92eea35b3052e9053
+  languageName: node
+  linkType: hard
+
+"react-resizable-panels@npm:^4.27.2":
+  version: 4.27.2
+  resolution: "react-resizable-panels@npm:4.27.2"
+  peerDependencies:
+    "@types/react": ^18.2.6 || ^19.0.0
+    react: ^18.0.0 || ^19.0.0
+    react-dom: ^18.0.0 || ^19.0.0
+  peerDependenciesMeta:
+    "@types/react":
+      optional: true
+  checksum: 10c0/0848be62bbe11061d9665211539c6d7305ab28c728557cb5723ecbd0c535a3a78091f0a568d2ad3b173862b9135e2e7198c8b758202c4cb962310f33765a811e
   languageName: node
   linkType: hard
 

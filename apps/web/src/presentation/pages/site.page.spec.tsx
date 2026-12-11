@@ -1,6 +1,6 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UniverseFile } from "@yomawari/shared/universe";
 import type { ActivityApi } from "../../application/activity-api.port";
 import type { AuthApi } from "../../application/auth-api.port";
@@ -63,7 +63,14 @@ const threat: ThreatApi = {
     Promise.resolve({ kind: "ok", value: { gangs: [], observedAt: "2026-12-09T09:35:00.000Z" } }),
 };
 const universe: UniverseSource = {
-  load: () => Promise.resolve({ sde: { buildNumber: 3772124 } } as unknown as UniverseFile),
+  load: () =>
+    Promise.resolve({
+      sde: { buildNumber: 3772124 },
+      universeMapBox: { width: 1000, height: 1000 },
+      regions: [],
+      systems: [],
+      stargates: [],
+    } as unknown as UniverseFile),
 };
 
 function show() {
@@ -105,6 +112,7 @@ function goTo(hash: string) {
 describe("SitePage", () => {
   afterEach(() => {
     window.history.replaceState(null, "", "/");
+    vi.unstubAllGlobals();
   });
 
   it("shows the map page without a hash", () => {
@@ -176,33 +184,18 @@ describe("SitePage", () => {
     expect(document.activeElement).toBe(document.body);
   });
 
-  it("opens the local page at #/local, with its title focused, and goes back to the map", () => {
+  it("keeps the Local result over a visit to another page", async () => {
+    vi.stubGlobal("navigator", {
+      language: "en",
+      clipboard: { readText: () => Promise.resolve("Pilot Alpha") },
+    });
     show();
-    const search = screen.getByLabelText<HTMLInputElement>("Find a system");
+    fireEvent.click(screen.getByRole("button", { name: "Import Local from clipboard" }));
+    const verdict = await screen.findByText("Safe");
 
-    goTo("#/local");
-    const title = screen.getByRole("heading", { level: 1 });
-    expect(title.textContent).toBe("Local");
-    expect(document.activeElement).toBe(title);
-    expect(document.title).toBe("Local – yomawari");
-    expect(search.isConnected).toBe(true);
-    expect(search.closest("[hidden]")).not.toBeNull();
-
+    goTo("#/about");
     goTo("#/");
-    const mapTitle = screen.getByRole("heading", { level: 1 });
-    expect(mapTitle.textContent).toBe("yomawari");
-    expect(document.activeElement).toBe(mapTitle);
-    expect(document.title).toBe("yomawari");
-    expect(screen.getByLabelText<HTMLInputElement>("Find a system")).toBe(search);
-    expect(search.closest("[hidden]")).toBeNull();
-  });
 
-  it("opens straight on the local page when the address has #/local", () => {
-    window.history.replaceState(null, "", "/#/local");
-    show();
-
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Local");
-    expect(document.title).toBe("Local – yomawari");
-    expect(document.activeElement).toBe(document.body);
+    expect(screen.getByText("Safe")).toBe(verdict);
   });
 });

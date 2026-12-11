@@ -27,7 +27,7 @@ test("the auth API answers through the proxy, with login off when SSO is not con
   const login = await page.request.get("/api/auth/login", { maxRedirects: 0 });
   expect(login.status()).toBe(503);
 
-  // So the header shows neither the login link nor a character (only the Local link).
+  // So the header shows neither the login link nor a character.
   await page.goto("/");
   await expect(
     page.getByRole("banner").getByRole("link", { name: "Log in with EVE Online" }),
@@ -121,13 +121,13 @@ test("the universe map draws the whole universe and zooms with the buttons", asy
   const zoomIn = page.getByRole("button", { name: "Zoom in" });
   for (let i = 0; i < 5; i++) await zoomIn.click();
   await expect(layer).toHaveAttribute("transform", /scale\(7\.59375\)$/);
-  await expect(map.getByText("Heimatar", { exact: true })).toBeVisible();
+  await expect(map.getByText("Domain", { exact: true })).toBeVisible();
   await expect(map.getByText("Ashab", { exact: true })).toHaveCount(0);
 
   // The sixth (about 11.4x) passes 16 / 1.5: every system name in view, no region names.
   await zoomIn.click();
   await expect(layer).toHaveAttribute("transform", /scale\(11\.390625\)$/);
-  await expect(map.getByText("Heimatar", { exact: true })).toHaveCount(0);
+  await expect(map.getByText("Domain", { exact: true })).toHaveCount(0);
   await expect(map.getByText("Ashab", { exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot("universe-map-zoomed.png", { fullPage: true });
 
@@ -768,9 +768,11 @@ test("opening #/settings while logged out shows the login-required notice", asyn
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("yomawari");
 });
 
-test("the local page analyzes pasted pilot names and preserves map state on return (server mocked)", async ({
+test("the Local panel analyzes the clipboard and keeps the result over a visit to another page (server mocked)", async ({
   page,
+  context,
 }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   let receivedText: string | null = null;
   await page.route("**/api/local/analyze", (route) => {
     const body = route.request().postDataJSON() as { text: string };
@@ -848,14 +850,26 @@ test("the local page analyzes pasted pilot names and preserves map state on retu
   const map = page.getByRole("img", { name: "Universe map" });
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
 
-  await page.getByRole("banner").getByRole("link", { name: "Local" }).click();
-  await expect(page).toHaveURL(/#\/local$/);
-  await expect(page).toHaveTitle("Local – yomawari");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Local");
-  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+  // A selected system shows in the lower part of the panel.
+  const selected = page.getByRole("region", { name: "Selected system" });
+  await expect(selected).toContainText("Click a system on the map");
+  await page.getByLabel("Find a system").fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+  const layer = map.locator("g").first();
+  await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(selected).toContainText("Jita");
+  await expect(selected).toContainText("0.9");
 
-  await page.getByLabel("Local pilot list").fill("Pilot Alpha\nPilot Bravo\nPilot Charlie");
-  await page.getByRole("button", { name: "Analyze" }).click();
+  const local = page.getByRole("region", { name: "Local", exact: true });
+  await expect(local).toContainText("Copy the Local member list in EVE");
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("local-panel-empty.png", { fullPage: true });
+
+  // The button reads the real clipboard, and it works from the keyboard.
+  await page.evaluate(() =>
+    navigator.clipboard.writeText("Pilot Alpha\nPilot Bravo\nPilot Charlie"),
+  );
+  await local.getByRole("button", { name: "Import Local from clipboard" }).press("Enter");
 
   await expect(page.getByRole("status")).toContainText("Leave");
   await expect(page.getByRole("status")).toContainText(
@@ -868,13 +882,130 @@ test("the local page analyzes pasted pilot names and preserves map state on retu
   await expect(page.getByRole("rowheader", { name: "Pilot Alpha" })).toBeVisible();
   await expect(page.getByRole("rowheader", { name: "Pilot Bravo" })).toBeVisible();
   await expect(page.getByRole("rowheader", { name: "Pilot Charlie" })).toBeVisible();
-  expect(receivedText).toBe("Pilot Alpha\nPilot Bravo\nPilot Charlie");
+  expect(String(receivedText).replaceAll("\r", "")).toBe("Pilot Alpha\nPilot Bravo\nPilot Charlie");
+
+  // The table is wider than the panel: it scrolls in its own box, the page does not.
+  expect(
+    await page.evaluate(() => {
+      const main = document.querySelector("main");
+      const root = document.documentElement;
+      return (
+        root.scrollWidth <= root.clientWidth &&
+        main !== null &&
+        main.scrollWidth <= main.clientWidth
+      );
+    }),
+  ).toBe(true);
 
   await page.mouse.move(0, 0);
-  await expect(page).toHaveScreenshot("local-page.png", { fullPage: true });
+  await expect(page).toHaveScreenshot("local-panel.png", { fullPage: true });
+  await page.getByRole("rowheader", { name: "Pilot Charlie" }).scrollIntoViewIfNeeded();
+  await expect(page).toHaveScreenshot("local-panel-table.png", { fullPage: true });
 
+  await page.getByRole("contentinfo").getByRole("link", { name: "About and licences" }).click();
   await page.getByRole("link", { name: "Back to the map" }).click();
-  await expect(page).toHaveTitle("yomawari");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("yomawari");
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+  await expect(page.getByRole("rowheader", { name: "Pilot Alpha" })).toBeVisible();
+  await expect(selected).toContainText("Jita");
+});
+
+test("the Local panel says so when the clipboard cannot be read or is empty", async ({ page }) => {
+  // A browser that refuses the clipboard, then one whose clipboard is empty.
+  await page.addInitScript(() => {
+    let reads = 0;
+    navigator.clipboard.readText = () =>
+      reads++ === 0
+        ? Promise.reject(new DOMException("denied", "NotAllowedError"))
+        : Promise.resolve("");
+  });
+  await page.goto("/");
+  await expect(
+    page.getByRole("img", { name: "Universe map" }).getByText("The Forge", { exact: true }),
+  ).toBeVisible();
+  const importButton = page.getByRole("button", { name: "Import Local from clipboard" });
+
+  await importButton.click();
+  await expect(page.getByRole("alert")).toContainText("Could not read the clipboard.");
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("local-panel-clipboard-error.png", { fullPage: true });
+
+  await importButton.click();
+  await expect(page.getByRole("alert")).toContainText("The clipboard is empty.");
+});
+
+test("the separator between the map and the panel resizes them by dragging and by keys", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  const panel = page.getByRole("complementary", { name: "Information" });
+  const separator = page.getByRole("separator", { name: "Resize the information panel" });
+  await expect(separator).toHaveAttribute("aria-orientation", "vertical");
+  await expect(separator).toHaveAttribute("aria-valuenow", /\d/);
+  await expect(separator).toHaveAttribute("aria-valuemin", /\d/);
+  await expect(separator).toHaveAttribute("aria-valuemax", /\d/);
+  const width = async () => Math.round((await panel.boundingBox())?.width ?? 0);
+  const mapWidth = async () => Math.round((await map.boundingBox())?.width ?? 0);
+  expect(await width()).toBe(420);
+
+  // Drag 200 px to the left: the panel grows by that much, and the map gives it up.
+  const mapBefore = await mapWidth();
+  const box = await separator.boundingBox();
+  if (box === null) throw new Error("the separator is not drawn");
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 200, y, { steps: 10 });
+  await page.mouse.up();
+  await expect.poll(width).toBeGreaterThan(610);
+  expect(await width()).toBeLessThan(630);
+  expect(await mapWidth()).toBeLessThan(mapBefore - 190);
+  // The map's names keep their size on screen: the unit follows the svg's new size.
+  await expect
+    .poll(() =>
+      map.evaluate((svg: SVGSVGElement) => {
+        const { width, height } = svg.getBoundingClientRect();
+        const box = svg.viewBox.baseVal;
+        const unit = Number(svg.style.getPropertyValue("--map-unit"));
+        return Math.abs(unit - 1 / Math.min(width / box.width, height / box.height)) < 0.001;
+      }),
+    )
+    .toBe(true);
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("split-view-wide-panel.png", { fullPage: true });
+
+  // The width is remembered over a reload.
+  const dragged = await width();
+  await page.reload();
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  await expect.poll(width).toBe(dragged);
+
+  // Keys: the arrows move the separator, Home and End go to the limits.
+  await separator.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(width).toBeLessThan(dragged);
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(width).toBe(dragged);
+  await page.keyboard.press("End"); // the separator to the far right: the panel's smallest width
+  await expect.poll(width).toBe(300);
+  await page.keyboard.press("Home"); // to the far left: the map's smallest width
+  await expect.poll(mapWidth).toBe(420);
+
+  // A smaller window takes the room from the panel, never below the map's smallest width.
+  await page.setViewportSize({ width: 900, height: 720 });
+  await expect.poll(mapWidth).toBeGreaterThanOrEqual(420);
+  await expect.poll(width).toBeGreaterThanOrEqual(300);
+  expect((await width()) + (await mapWidth())).toBeLessThan(900);
+
+  // Below 800 px the panel goes under the map.
+  await page.setViewportSize({ width: 600, height: 900 });
+  await expect(separator).toHaveAttribute("aria-orientation", "horizontal");
+  const mapBox = await map.boundingBox();
+  const panelBox = await panel.boundingBox();
+  if (mapBox === null || panelBox === null) throw new Error("a pane is not drawn");
+  expect(panelBox.y).toBeGreaterThan(mapBox.y + mapBox.height - 1);
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("split-view-narrow.png", { fullPage: true });
 });

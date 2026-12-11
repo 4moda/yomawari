@@ -18,7 +18,7 @@
 
   th,
   td {
-    padding: 8px 12px;
+    padding: 6px 8px;
     border-bottom: 1px solid var(--color-bg);
     vertical-align: middle;
   }
@@ -53,7 +53,9 @@
   font-weight: 600;
 }
 
+// Wide enough not to wrap word by word in a narrow panel; the table scrolls sideways instead.
 .reasons {
+  min-width: 220px;
   color: var(--color-text-muted);
 }
 

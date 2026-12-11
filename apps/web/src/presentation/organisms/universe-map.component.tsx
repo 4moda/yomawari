@@ -78,6 +78,8 @@ const NO_ACTIVITY: ReadonlyMap<number, SystemActivityDto> = new Map();
 const NO_GANGS: readonly GangDto[] = [];
 /** Fallback radius (screen pixels) for a gang danger ring when CSS `r` is unsupported. */
 const GANG_RING_RADIUS = 10;
+/** How long the map's size must stay still before the names are placed for it, in ms. */
+const RESIZE_SETTLE_MS = 100;
 
 /** A k-space system on the map, with what its name and its region's name need. */
 interface UniverseMapSystem extends MapSystem {
@@ -299,6 +301,10 @@ function viewOf(
  * and `--map-dot` (the dots' size, `dotSize`). d3-zoom writes them straight to the DOM, with no
  * React render.
  *
+ * A change of size (the window, or the separator beside the map being dragged) sets `--map-unit`
+ * on the svg at once, so names and rings keep their screen size, and places the names again only
+ * when the size has settled: no React render per pixel of a drag.
+ *
  * The names are chosen again when a zoom or pan ends, and once during a pan whenever the screen
  * leaves the margin around the last placed system names; zoom gestures never re-render mid-zoom.
  * Below about 10.7x (`SYSTEM_NAMES_FROM`) they are region names, from it the names of every
@@ -412,6 +418,7 @@ function UniverseSvg({
       const next = viewOf(svg, transform, { width, height });
       if (placed !== null && sameView(placed, next)) return;
       placed = next;
+      svg.style.setProperty("--map-unit", String(next.unit));
       setView(next);
     };
     const whole: [[number, number], [number, number]] = [
@@ -512,6 +519,7 @@ function UniverseSvg({
     behaviour.transform(selection, zoomIdentity);
     // A new size of the svg changes the area on the screen and the units per pixel. jsdom has no
     // ResizeObserver.
+    let settled: ReturnType<typeof setTimeout> | undefined;
     const resize =
       typeof ResizeObserver === "undefined"
         ? null
@@ -519,7 +527,12 @@ function UniverseSvg({
             // A map with no size (not laid out yet) places nothing: keep the last view.
             const { width: shownWidth, height: shownHeight } = svg.getBoundingClientRect();
             if (shownWidth === 0 || shownHeight === 0) return;
-            place(zoomTransform(svg));
+            const { unit } = viewOf(svg, zoomTransform(svg), { width, height });
+            svg.style.setProperty("--map-unit", String(unit));
+            clearTimeout(settled);
+            settled = setTimeout(() => {
+              place(zoomTransform(svg));
+            }, RESIZE_SETTLE_MS);
           });
     resize?.observe(svg);
     return () => {
@@ -530,6 +543,7 @@ function UniverseSvg({
       target.current = null;
       frame.removeEventListener("wheel", forwardWheel);
       resize?.disconnect();
+      clearTimeout(settled);
     };
   }, [behaviour, width, height]);
 
@@ -627,7 +641,7 @@ function UniverseSvg({
               key={id}
               className={styles["gang-ring"]}
               transform={`translate(${String(x)} ${String(y)})`}
-              style={{ "--map-unit": view.unit, "--gang-opacity": opacity } as CSSProperties}
+              style={{ "--gang-opacity": opacity } as CSSProperties}
               aria-hidden="true"
             >
               <circle r={GANG_RING_RADIUS} />
@@ -638,18 +652,13 @@ function UniverseSvg({
             <g
               className={styles.ring}
               transform={`translate(${String(ringed.x)} ${String(ringed.y)})`}
-              style={{ "--map-unit": view.unit } as CSSProperties}
               aria-hidden="true"
             >
               <circle r={RING_RADIUS} />
             </g>
           )}
           {/* Decorative: the map is one picture, and its label says what it is. */}
-          <g
-            className={`${styles.names ?? ""} ${styles[names.kind] ?? ""}`}
-            style={{ "--map-unit": view.unit } as CSSProperties}
-            aria-hidden="true"
-          >
+          <g className={`${styles.names ?? ""} ${styles[names.kind] ?? ""}`} aria-hidden="true">
             {names.names.map(({ id, name, x, y }) => (
               <g key={id} transform={`translate(${String(x)} ${String(y)})`}>
                 {/* Drawn around (0, 0), so the SCSS can undo the zoom around the point. */}
