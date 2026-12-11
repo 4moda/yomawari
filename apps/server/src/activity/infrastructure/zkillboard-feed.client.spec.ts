@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Container } from "../../di/container";
 import {
-  FEED_REQUEST_GAP_MS,
   FEED_RETENTION_MS,
   FEED_TIP_WAIT_MS,
   R2Z2_URL,
@@ -34,8 +33,12 @@ function file(id: number, minutesAgo: number) {
 /** A fake R2Z2 and a clock that the spec moves by hand. */
 function setup(files: Record<string, unknown>) {
   let nowMs = START;
+  /** The clock's time of every request, by file name. */
+  const times: [string, number][] = [];
   const fetchFn = vi.fn<typeof fetch>((input) => {
-    const body = files[(input as string).slice(R2Z2_URL.length)];
+    const name = (input as string).slice(R2Z2_URL.length);
+    times.push([name, nowMs - START]);
+    const body = files[name];
     if (body instanceof Response) return Promise.resolve(body.clone());
     return Promise.resolve(
       body === undefined
@@ -47,7 +50,8 @@ function setup(files: Record<string, unknown>) {
   return {
     feed,
     fetchFn,
-    requested: () => fetchFn.mock.calls.map(([url]) => (url as string).slice(R2Z2_URL.length)),
+    requested: () => times.map(([name]) => name),
+    timesOf: (wanted: string) => times.filter(([name]) => name === wanted).map(([, at]) => at),
     pass: (ms: number) => {
       nowMs += ms;
     },
@@ -60,6 +64,13 @@ function setup(files: Record<string, unknown>) {
         nowMs += wait;
       }
       return waits;
+    },
+    /** Steps for `ms` of clock time, waiting out errors the way `run` would. */
+    runFor: async (ms: number) => {
+      const end = nowMs + ms;
+      while (nowMs < end) {
+        nowMs += await feed.step().catch(() => FEED_TIP_WAIT_MS);
+      }
     },
   };
 }
@@ -102,7 +113,8 @@ describe("ZkillboardFeedClient", () => {
       "98.json",
       "97.json", // older than 2 hours: the history is filled
     ]);
-    expect(waits.every((wait) => wait === FEED_REQUEST_GAP_MS)).toBe(true);
+    // The last wait is what is left of the 6 seconds since 102 was not there.
+    expect(waits).toEqual([200, 200, 200, 200, 200, 200, FEED_TIP_WAIT_MS - 3 * 200]);
     const kills = await feed.fetchRecentKills(LONG_AGO);
     expect(kills.map((kill) => kill.id).sort()).toEqual([1098, 1099, 1100, 1101]);
     expect(kills[0]).toMatchObject({ systemId: 30000142, totalValue: 1000 });
@@ -115,37 +127,129 @@ describe("ZkillboardFeedClient", () => {
     expect(new Headers(init?.headers).get("User-Agent")).toBe("yomawari");
   });
 
-  it("waits 6 seconds at the tip once the history is filled, and reads what appears", async () => {
+  it("never asks for a missing file again within 6 seconds, also when the backfill ends", async () => {
     const files: Record<string, unknown> = {
       "sequence.json": { sequence: 100 },
       "100.json": file(1100, 5),
     };
-    const { feed, requested, steps } = setup(files);
+    const { feed, timesOf, runFor } = setup(files);
 
-    // sequence, 100, 101 (404), 99 (404: nothing older), then 101 again after its wait.
-    await steps(4);
-    const wait = await feed.step();
-    expect(wait).toBe(FEED_TIP_WAIT_MS);
+    // No old files at all: the backfill ends after 20 of them, 4 seconds in.
+    await runFor(30_000);
+
+    expect(timesOf("80.json")).toHaveLength(1);
+    expect(timesOf("79.json")).toHaveLength(0);
+    const tries = timesOf("101.json");
+    expect(tries.length).toBeGreaterThan(3);
+    expect(tries.slice(1).map((at, i) => at - (tries[i] ?? 0))).toEqual(
+      tries.slice(1).map(() => FEED_TIP_WAIT_MS),
+    );
 
     files["101.json"] = file(1101, 0);
-    await steps(1);
-    expect(requested().at(-1)).toBe("101.json");
+    await runFor(FEED_TIP_WAIT_MS);
     expect(await feed.fetchRecentKills(LONG_AGO)).toHaveLength(2);
   });
 
-  it("jumps over a number without a file when the feed has moved on", async () => {
+  it("steps over missing numbers one at a time, in both directions", async () => {
+    const files: Record<string, unknown> = {
+      "sequence.json": { sequence: 100 },
+      "98.json": file(1098, 30), // 99 is missing
+    };
+    const { feed, timesOf, runFor } = setup(files);
+    await runFor(1000);
+    // The feed moves on, without ever having a file 100, 102 or 103.
+    files["sequence.json"] = { sequence: 104 };
+    files["101.json"] = file(1101, 3);
+    files["104.json"] = file(1104, 1);
+
+    await runFor(90_000);
+
+    const ids = (await feed.fetchRecentKills(LONG_AGO)).map((kill) => kill.id).sort();
+    expect(ids).toEqual([1098, 1101, 1104]);
+    // Only the first gap waits for the minute's check.
+    expect(timesOf("100.json")).toHaveLength(10);
+    expect(timesOf("102.json")).toHaveLength(1);
+    expect(timesOf("103.json")).toHaveLength(1);
+  });
+
+  it.each([
+    ["restarts below", 5],
+    ["jumps far above", 5000],
+  ])("starts over when the numbering %s where it was", async (_, sequence) => {
+    const files: Record<string, unknown> = {
+      "sequence.json": { sequence: 1000 },
+      "1000.json": file(1, 5),
+    };
+    const { feed, runFor } = setup(files);
+    await runFor(10_000);
+    files["sequence.json"] = { sequence };
+    files[`${String(sequence)}.json`] = file(2, 0);
+
+    await runFor(3 * MINUTE);
+
+    expect((await feed.fetchRecentKills(LONG_AGO)).map((kill) => kill.id)).toEqual([2]);
+  });
+
+  it("stays current while the feed is merely quiet, but not when it only answers 404", async () => {
+    const files: Record<string, unknown> = {
+      "sequence.json": { sequence: 100 },
+      "100.json": file(1100, 5),
+    };
+    const { feed, runFor } = setup(files);
+
+    await runFor(15 * MINUTE);
+    expect(feed.historySince()).not.toBeNull();
+
+    delete files["sequence.json"];
+    await runFor(11 * MINUTE);
+    expect(feed.historySince()).toBeNull();
+    await expect(feed.fetchRecentKills(LONG_AGO)).rejects.toThrow("No current data");
+  });
+
+  it("skips a body that is not JSON, new or old", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { feed, timesOf, runFor } = setup({
+      "sequence.json": { sequence: 100 },
+      "100.json": new Response("<html>"),
+      "101.json": file(1101, 1),
+      "99.json": new Response("<html>"),
+      "98.json": file(1098, 30),
+    });
+
+    await runFor(MINUTE);
+
+    expect(await feed.fetchRecentKills(LONG_AGO)).toHaveLength(2);
+    expect(timesOf("100.json")).toHaveLength(1);
+    expect(timesOf("99.json")).toHaveLength(1);
+  });
+
+  it("skips a file after 5 server errors, new or old", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { feed, timesOf, runFor } = setup({
+      "sequence.json": { sequence: 100 },
+      "100.json": new Response("oops", { status: 500 }),
+      "101.json": file(1101, 1),
+      "99.json": new Response("oops", { status: 502 }),
+      "98.json": file(1098, 30),
+    });
+
+    await runFor(5 * MINUTE);
+
+    expect(await feed.fetchRecentKills(LONG_AGO)).toHaveLength(2);
+    expect(timesOf("100.json")).toHaveLength(5);
+    expect(timesOf("99.json")).toHaveLength(5);
+  });
+
+  it("ends the backfill after 20 unreadable files in a row", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const files: Record<string, unknown> = { "sequence.json": { sequence: 100 } };
-    const { requested, pass, feed } = setup(files);
-    await feed.step();
-    files["sequence.json"] = { sequence: 151 };
+    for (let n = 50; n < 100; n += 1) files[`${String(n)}.json`] = {};
+    const { requested, runFor } = setup(files);
 
-    for (let i = 0; i < 25 && !requested().includes("151.json"); i += 1) {
-      await feed.step();
-      pass(FEED_TIP_WAIT_MS);
-    }
+    await runFor(MINUTE);
 
-    expect(requested().filter((name) => name === "100.json")).toHaveLength(10);
-    expect(requested()).toContain("151.json");
+    expect(requested()).toContain("80.json");
+    expect(requested()).not.toContain("79.json");
   });
 
   it("skips a file it cannot read", async () => {
@@ -187,6 +291,8 @@ describe("ZkillboardFeedClient", () => {
       new Response("oops", { status: 500 }),
       new Response("slow down", { status: 429, headers: { "Retry-After": "120" } }),
       new Response("banned", { status: 403 }),
+      new Response("slow down", { status: 429, headers: { "Retry-After": "0.001" } }),
+      new Response("slow down", { status: 429, headers: { "Retry-After": "9999999" } }),
     ];
     const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(responses.shift() as Response));
     const waits: number[] = [];
@@ -195,7 +301,7 @@ describe("ZkillboardFeedClient", () => {
       () => new Date(START),
       (ms) => {
         waits.push(ms);
-        if (waits.length === 4) feed.stop();
+        if (waits.length === 6) feed.stop();
         return Promise.resolve();
       },
     );
@@ -203,11 +309,12 @@ describe("ZkillboardFeedClient", () => {
     feed.start();
     feed.start(); // a second start does nothing
     await vi.waitFor(() => {
-      expect(waits).toHaveLength(4);
+      expect(waits).toHaveLength(6);
     });
 
-    expect(waits).toEqual([6000, 12_000, 120_000, 3_600_000]);
-    expect(fetchFn).toHaveBeenCalledTimes(4);
+    // Retry-After is kept between a second and a day.
+    expect(waits).toEqual([6000, 12_000, 120_000, 3_600_000, 1000, 86_400_000]);
+    expect(fetchFn).toHaveBeenCalledTimes(6);
   });
 
   it("resolves through the DI container without making a request", () => {

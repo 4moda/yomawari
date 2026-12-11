@@ -23,13 +23,23 @@ export const FEED_RETENTION_MS = 2 * 60 * 60 * 1000;
 export const FEED_REQUEST_GAP_MS = 200;
 /** R2Z2 asks for at least 6 seconds before asking again for a file that was not there. */
 export const FEED_TIP_WAIT_MS = 6000;
-/** After this many 404s in a row (a minute), check that the number is not simply missing. */
+/** After this many 404s of the next file (a minute), ask `sequence.json` where the feed is. */
 const MISSES_BEFORE_CHECK = 10;
+/**
+ * `sequence.json` lags behind the newest file by about 50. Further behind than this, or this many
+ * numbers in a row without a file, means the numbering has changed: start over.
+ */
+const SEQUENCE_SLACK = 100;
+/** The backfill ends after this many old files in a row that are missing or unreadable. */
+const BACKFILL_GAP_LIMIT = 20;
+/** A file that answers with a server error this many times is skipped. */
+const MAX_SERVER_ERRORS = 5;
 /** Without a good answer for this long, the history no longer counts as current. */
 const STALE_AFTER_MS = 10 * 60 * 1000;
 const MAX_BACKOFF_MS = 5 * 60 * 1000;
 /** R2Z2 bans for an hour; used when a 403 or 429 comes without `Retry-After`. */
 const BANNED_WAIT_MS = 60 * 60 * 1000;
+const MAX_RETRY_AFTER_SECONDS = 24 * 60 * 60;
 /** A bound on memory, several times what 2 busy hours hold. */
 const MAX_KILLS = 20_000;
 const TIMEOUT_MS = 10_000;
@@ -57,11 +67,19 @@ export class ZkillboardFeedClient implements KillmailSource {
   private next: number | null = null;
   /** The next old file to read; null when the history is filled. */
   private older: number | null = null;
+  /** Old files in a row without a killmail. */
+  private olderGaps = 0;
+  /** The last number `sequence.json` gave. */
+  private head = 0;
   /** Publish time of the oldest file read: how far back the history reaches. */
   private oldestMs: number | null = null;
   private lastAnswerMs = 0;
   private tipRetryAtMs = 0;
+  /** 404s since the last new file. */
   private misses = 0;
+  /** Numbers stepped over since the last new file. */
+  private skipped = 0;
+  private readonly serverErrors = new Map<number, number>();
   private failures = 0;
   private running = false;
 
@@ -130,50 +148,78 @@ export class ZkillboardFeedClient implements KillmailSource {
     if (this.next !== null && this.lastAnswerMs < nowMs - FEED_RETENTION_MS) this.reset();
 
     if (this.next === null) {
-      this.next = await this.readSequence();
-      this.older = this.next - 1;
+      this.head = await this.readSequence();
+      this.next = this.head;
+      this.older = this.head - 1;
       this.lastAnswerMs = nowMs;
       return FEED_REQUEST_GAP_MS;
     }
 
     // While waiting for the next new killmail, fill in the history.
     if (this.older !== null && nowMs < this.tipRetryAtMs) {
-      await this.readOlder(this.older);
-      return FEED_REQUEST_GAP_MS;
+      const filled = await this.readOlder(this.older);
+      return filled ? this.untilTipRetry() : FEED_REQUEST_GAP_MS;
     }
 
     const file = await this.readFile(this.next);
-    if (file !== "missing") {
-      this.next += 1;
-      this.misses = 0;
-      return FEED_REQUEST_GAP_MS;
-    }
-    this.tipRetryAtMs = nowMs + FEED_TIP_WAIT_MS;
-    this.misses += 1;
-    if (this.misses >= MISSES_BEFORE_CHECK) {
-      this.misses = 0;
-      // The feed has moved past a number that has no file: jump over it.
-      const head = await this.readSequence();
-      if (head > this.next) this.next = head;
-    }
-    return this.older === null ? FEED_TIP_WAIT_MS : FEED_REQUEST_GAP_MS;
+    if (file === "missing") return this.afterMissing(this.next);
+    this.next += 1;
+    this.misses = 0;
+    this.skipped = 0;
+    // Slow down on unreadable files: an error page could answer for any number, forever.
+    return file === "unreadable" ? FEED_TIP_WAIT_MS : FEED_REQUEST_GAP_MS;
   }
 
-  private async readOlder(sequence: number): Promise<void> {
+  /** The next file is not there: not yet, or never. */
+  private async afterMissing(next: number): Promise<number> {
+    this.tipRetryAtMs = this.now().getTime() + FEED_TIP_WAIT_MS;
+    this.misses += 1;
+    if (next >= this.head && this.misses % MISSES_BEFORE_CHECK === 0) {
+      this.head = await this.readSequence();
+      if (this.head < next - SEQUENCE_SLACK) {
+        this.reset();
+        return FEED_REQUEST_GAP_MS;
+      }
+      // The feed answers and is about where we are: it is only quiet.
+      if (this.head <= next) this.lastAnswerMs = this.now().getTime();
+    }
+    if (next < this.head) {
+      // Later files exist, so this number never will: try the one after it.
+      this.skipped += 1;
+      if (this.skipped >= SEQUENCE_SLACK) this.reset();
+      else this.next = next + 1;
+      this.tipRetryAtMs = 0;
+      return FEED_REQUEST_GAP_MS;
+    }
+    return this.older === null ? this.untilTipRetry() : FEED_REQUEST_GAP_MS;
+  }
+
+  private untilTipRetry(): number {
+    return Math.max(this.tipRetryAtMs - this.now().getTime(), FEED_REQUEST_GAP_MS);
+  }
+
+  /** Reads one old file; true when that filled the history. */
+  private async readOlder(sequence: number): Promise<boolean> {
     const file = await this.readFile(sequence);
+    const found = typeof file === "object";
+    this.olderGaps = found ? 0 : this.olderGaps + 1;
     const done =
-      file === "missing" ||
-      (file !== "unreadable" && file.uploadedMs < this.now().getTime() - FEED_RETENTION_MS) ||
+      this.olderGaps >= BACKFILL_GAP_LIMIT ||
+      (found && file.uploadedMs < this.now().getTime() - FEED_RETENTION_MS) ||
       this.kills.size >= MAX_KILLS;
     this.older = done ? null : sequence - 1;
+    return done;
   }
 
   private reset(): void {
     this.kills.clear();
+    this.serverErrors.clear();
     this.next = null;
     this.older = null;
     this.oldestMs = null;
+    this.olderGaps = 0;
     this.misses = 0;
+    this.skipped = 0;
     this.tipRetryAtMs = 0;
   }
 
@@ -187,12 +233,26 @@ export class ZkillboardFeedClient implements KillmailSource {
   private async readFile(
     sequence: number,
   ): Promise<{ uploadedMs: number } | "missing" | "unreadable"> {
-    const text = await this.get(`${R2Z2_URL}${String(sequence)}.json`);
-    if (text === null) {
-      this.lastAnswerMs = this.now().getTime();
-      return "missing";
+    let text: string | null;
+    try {
+      text = await this.get(`${R2Z2_URL}${String(sequence)}.json`);
+    } catch (error) {
+      if (!(error instanceof ZkillboardError) || (error.status ?? 0) < 500) throw error;
+      const errors = (this.serverErrors.get(sequence) ?? 0) + 1;
+      this.serverErrors.set(sequence, errors);
+      if (errors < MAX_SERVER_ERRORS) throw error;
+      this.serverErrors.delete(sequence);
+      return this.skip(sequence);
     }
-    const file = fileSchema.safeParse(JSON.parse(text));
+    this.serverErrors.delete(sequence);
+    if (text === null) return "missing";
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return this.skip(sequence);
+    }
+    const file = fileSchema.safeParse(body);
     const entry = file.success
       ? zkbKillEntrySchema.safeParse({
           ...file.data.esi,
@@ -242,7 +302,9 @@ export class ZkillboardFeedClient implements KillmailSource {
       const seconds = Number(response.headers.get("retry-after"));
       throw new FeedRefusedError(
         `zKillboard answered ${String(response.status)} at ${url}`,
-        seconds > 0 ? seconds * 1000 : BANNED_WAIT_MS,
+        seconds > 0
+          ? Math.min(Math.max(seconds, 1), MAX_RETRY_AFTER_SECONDS) * 1000
+          : BANNED_WAIT_MS,
       );
     }
     if (!response.ok) {
