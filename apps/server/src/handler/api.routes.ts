@@ -10,6 +10,7 @@ import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCAL_ANALYZE_PATH } from "@yomawari/shared/local";
+import { LOCATION_PATH } from "@yomawari/shared/location";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
 import { THREAT_GANGS_PATH } from "@yomawari/shared/threat";
@@ -22,6 +23,7 @@ import type { HealthController } from "../health/presentation/health.controller"
 import type { AuthController, AuthCookieValues } from "../identity/presentation/auth.controller";
 import type { SettingsController } from "../identity/presentation/settings.controller";
 import type { LocalController } from "../local/presentation/local.controller";
+import type { LocationController } from "../location/presentation/location.controller";
 import type { ThreatController } from "../threat/presentation/threat.controller";
 
 /** What a route reads from a request. */
@@ -76,6 +78,7 @@ export interface ApiControllers {
   readonly activity: Pick<ActivityController, "systems">;
   readonly local: Pick<LocalController, "analyze">;
   readonly threat: Pick<ThreatController, "gangs">;
+  readonly location: Pick<LocationController, "current">;
 }
 
 export interface ApiRouteOptions {
@@ -301,6 +304,23 @@ export function createApiRoutes(
       method: "GET",
       path: THREAT_GANGS_PATH,
       handle: () => reply(controllers.threat.gangs()),
+    },
+    {
+      method: "GET",
+      path: LOCATION_PATH,
+      handle: async ({ cookies }) => {
+        const { characterId, clearSession } = await auth.authenticate(cookieValues(cookies));
+        if (characterId === null) {
+          return {
+            status: 401,
+            body: apiError("unauthorized", "Login required"),
+            cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
+            noStore: true,
+          };
+        }
+        const body = await controllers.location.current(await auth.esiToken(cookieValues(cookies)));
+        return { status: statusOf(body), body, cookies: [], noStore: true };
+      },
     },
   ];
 }

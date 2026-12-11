@@ -118,6 +118,13 @@
   - §ローカルにいる味方以外のパイロットが活動中のギャングのメンバーなら、`gangMemberPresent` とともに本隊の人数・一致した名前・最後の目撃星系・構成を `gangs` に出す。
 - ユースケース `AnalyzeLocal`: 貼り付けたテキストを *LocalSnapshot* にし、ポート `LocalPilotLookup`（コンテキスト境界を保つため `composition/` で Pilot・Diplomacy・Threat とつなぐ）で各パイロットと一致するギャングを調べて `LocalAnalyzer` で評価する。空の一覧は外部に問い合わせず `safe` を返す。
 
+## Location（現在地）
+
+- ログインしたキャラクターが今いる星系（*SystemId*）。ESI の写しだけで、保存も履歴も持たない。
+- ユースケース `GetPlayerLocation`: ESI の現在地（ポート `LocationSource`、スコープ `esi-location.read_location.v1`）を返す。スコープがないか、リフレッシュトークンがないときは、ESI に聞かずに `scopeMissing`（利用者はスコープを足してログインし直す）。
+- API `GET /api/location`: `{ "status": "located", "systemId" }` か `{ "status": "scopeMissing" }`。ログインしていなければ 401、ESI やアクセストークンの取り直しに失敗したら 503。
+- ESI の返事は `Expires`（約 5 秒）までキャラクターごとに覚えるので、タブをいくつ開いても ESI への要求は増えない。
+
 ## Travel Watch（移動の見張り）― 中核
 
 - **集約 Journey**: ルート、今いる位置、見張る範囲（ルートから N ジャンプ）、出した警告の履歴。

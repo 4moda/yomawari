@@ -11,6 +11,7 @@ import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCAL_ANALYZE_PATH } from "@yomawari/shared/local";
+import { LOCATION_PATH } from "@yomawari/shared/location";
 import {
   NEIGHBORHOOD_PATH,
   SYSTEM_SEARCH_PATH,
@@ -203,6 +204,14 @@ const threat: ApiControllers["threat"] = {
     }),
 };
 
+/** In Jita with a token; without one, the scope is missing. */
+const location: ApiControllers["location"] = {
+  current: ({ token }) =>
+    Promise.resolve(
+      token === null ? { status: "scopeMissing" } : { status: "located", systemId: 30000142 },
+    ),
+};
+
 const controllers = {
   health: new HealthController(),
   map,
@@ -214,6 +223,7 @@ const controllers = {
   activity,
   local,
   threat,
+  location,
 };
 const routes = createApiRoutes(controllers, { secureCookies: false });
 
@@ -622,6 +632,40 @@ describe("createApiRoutes", () => {
       cookies: [],
       noStore: true,
     });
+  });
+
+  it("routes GET /api/location for a logged-in character only, with noStore", async () => {
+    const current = route(LOCATION_PATH);
+
+    expect(await current.handle({ query: {}, cookies: { yomawari_session: "s1" } })).toEqual({
+      status: 200,
+      body: { status: "located", systemId: 30000142 },
+      cookies: [],
+      noStore: true,
+    });
+    expect(await current.handle(noCookies)).toEqual({
+      status: 401,
+      body: apiError("unauthorized", "Login required"),
+      cookies: [],
+      noStore: true,
+    });
+    expect(await current.handle({ query: {}, cookies: { yomawari_session: "old" } })).toMatchObject(
+      { status: 401, cookies: [{ name: "yomawari_session", value: "", maxAgeSeconds: 0 }] },
+    );
+
+    const failingTable = createApiRoutes(
+      {
+        ...controllers,
+        location: { current: () => Promise.resolve(apiError("unavailable", "down")) },
+      },
+      { secureCookies: false },
+    );
+    expect(
+      await find("GET", LOCATION_PATH, failingTable).handle({
+        query: {},
+        cookies: { yomawari_session: "s1" },
+      }),
+    ).toMatchObject({ status: 503, noStore: true });
   });
 
   it("routes GET /api/activity/systems to the activity controller and maps unavailable to 503", async () => {
