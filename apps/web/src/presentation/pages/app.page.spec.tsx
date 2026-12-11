@@ -6,6 +6,7 @@ import type { ActivityApi } from "../../application/activity-api.port";
 import type { AuthApi } from "../../application/auth-api.port";
 import type { DiplomacyApi } from "../../application/diplomacy-api.port";
 import type { JumpBridgesApi } from "../../application/jump-bridges-api.port";
+import type { LocationApi } from "../../application/location-api.port";
 import type { MapApi } from "../../application/map-api.port";
 import type { ThreatApi } from "../../application/threat-api.port";
 import type { UniverseSource } from "../../application/universe-source.port";
@@ -15,6 +16,7 @@ import { DiplomacyApiProvider } from "../providers/diplomacy-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
 import { JumpBridgesApiProvider } from "../providers/jump-bridges-api.provider";
 import { LocalApiProvider } from "../providers/local-api.provider";
+import { LocationApiProvider } from "../providers/location-api.provider";
 import { MapApiProvider } from "../providers/map-api.provider";
 import { ThreatApiProvider } from "../providers/threat-api.provider";
 import { UniverseSourceProvider } from "../providers/universe-source.provider";
@@ -182,6 +184,19 @@ function fakeThreat() {
   };
 }
 
+/** In Perimeter when `located`, else no answer to show (so no marker on the other specs' maps). */
+function fakeLocation(located = false) {
+  return {
+    current: vi.fn<LocationApi["current"]>(() =>
+      Promise.resolve(
+        located
+          ? { kind: "ok", value: { status: "located", systemId: 30000144 } }
+          : { kind: "error", code: "unauthorized" },
+      ),
+    ),
+  };
+}
+
 function show(
   api: MapApi,
   source: UniverseSource = universe,
@@ -190,6 +205,7 @@ function show(
   diplomacy: DiplomacyApi = fakeDiplomacy(),
   activity: ActivityApi = fakeActivity(),
   threat: ThreatApi = fakeThreat(),
+  location: LocationApi = fakeLocation(),
 ) {
   render(<AppPage />, {
     wrapper: ({ children }: { children: ReactNode }) => (
@@ -200,9 +216,11 @@ function show(
               <ActivityApiProvider api={activity}>
                 <ThreatApiProvider api={threat}>
                   <LocalApiProvider api={{ analyze: vi.fn() }}>
-                    <MapApiProvider api={api}>
-                      <UniverseSourceProvider source={source}>{children}</UniverseSourceProvider>
-                    </MapApiProvider>
+                    <LocationApiProvider api={location}>
+                      <MapApiProvider api={api}>
+                        <UniverseSourceProvider source={source}>{children}</UniverseSourceProvider>
+                      </MapApiProvider>
+                    </LocationApiProvider>
                   </LocalApiProvider>
                 </ThreatApiProvider>
               </ActivityApiProvider>
@@ -248,6 +266,51 @@ describe("AppPage", () => {
     const paths = [...map.querySelectorAll("path")];
     expect(paths[1]?.getAttribute("class")).toMatch(/jump-bridges/);
     expect(paths[1]?.getAttribute("d")).toBe("M100 200L120 200");
+  });
+
+  it("asks for no location while logged out", async () => {
+    const location = fakeLocation(true);
+    show(
+      fakeApi(),
+      universeWithJita,
+      fakeAuth(),
+      fakeJumpBridges(),
+      fakeDiplomacy(),
+      fakeActivity(),
+      fakeThreat(),
+      location,
+    );
+    await screen.findByRole("img", { name: "Universe map" });
+
+    expect(location.current).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Follow my location" })).toBeNull();
+  });
+
+  it("marks a logged-in pilot's system and follows it, until switched off", async () => {
+    show(
+      fakeApi(),
+      universeWithJita,
+      fakeAuth(pilot),
+      fakeJumpBridges(),
+      fakeDiplomacy(),
+      fakeActivity(),
+      fakeThreat(),
+      fakeLocation(true),
+    );
+    const map = await screen.findByRole("img", { name: "Universe map" });
+
+    const marker = await screen.findByTestId("player-marker");
+    expect(marker.getAttribute("transform")).toBe("translate(120 200)");
+    expect(screen.getByText("You are in Perimeter.")).toBeTruthy();
+    // Followed: centred on Perimeter where the system names start.
+    expect(map.querySelector("g")?.getAttribute("transform")).toMatch(/scale\(10\.66/);
+
+    const toggle = screen.getByRole("button", { name: "Follow my location" });
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    expect(localStorage.getItem("yomawari.follow-player")).toBe("off");
+    localStorage.clear();
   });
 
   it("searches only from 2 characters, without spaces around them", () => {

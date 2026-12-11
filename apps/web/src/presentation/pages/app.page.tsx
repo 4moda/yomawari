@@ -6,10 +6,12 @@ import type { MapColorMode } from "../atoms/map-mode-switch.component";
 import { useActivity } from "../hooks/use-activity.hook";
 import { useApiResult } from "../hooks/use-api-result.hook";
 import { useAuth } from "../hooks/use-auth.hook";
+import { useFollowPlayer } from "../hooks/use-follow-player.hook";
 import { useGangs } from "../hooks/use-gangs.hook";
 import { useJumpBridges } from "../hooks/use-jump-bridges.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import { useLoginFailed } from "../hooks/use-login-failed.hook";
+import { usePlayerLocation } from "../hooks/use-player-location.hook";
 import { useSovereignty } from "../hooks/use-sovereignty.hook";
 import { useUniverse } from "../hooks/use-universe.hook";
 import { AccountStatus } from "../molecules/account-status.component";
@@ -46,6 +48,9 @@ export function AppPage() {
   const characterId = auth.state.status === "ok" ? (auth.state.value.character?.id ?? null) : null;
   // The logged-in character's Ansiblex jump bridges, drawn on the map; none while logged out.
   const jumpBridges = useJumpBridges(characterId);
+  // Where the character is (asked again and again while logged in), and whether the map follows.
+  const player = usePlayerLocation(characterId);
+  const [following, setFollowing] = useFollowPlayer();
   // Sovereignty standing relations: loaded only in sovereignty mode, refreshed when login changes.
   const sovereignty = useSovereignty(colorMode === "sovereignty", characterId);
   // Per-system activity statistics: loaded only in activity mode.
@@ -151,6 +156,9 @@ export function AppPage() {
             modeStatus={modeStatus}
             selected={selected}
             centreOn={found}
+            player={player}
+            following={following}
+            onFollowingChange={setFollowing}
             onPick={(id) => {
               // The ring moves to the clicked system; the zoom and pan stay where they are.
               setSelected(id);
