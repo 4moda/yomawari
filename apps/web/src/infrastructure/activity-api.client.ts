@@ -63,6 +63,7 @@ const recentPilotSchema: z.ZodType<RecentPilotDto> = z.object({
   shipTypeId: positiveInt.nullable(),
   shipGroupId: positiveInt.nullable(),
   shipName: z.string().nullable(),
+  killmailId: positiveInt,
   lastSeenAt: z.iso.datetime(),
   friendly: z.boolean(),
 });
@@ -74,6 +75,7 @@ const recentPlayersShape = {
     z.object({
       shipGroupId: positiveInt.nullable(),
       shipTypeId: positiveInt.nullable(),
+      shipName: z.string().nullable(),
       count: nonNegativeInt,
       friendlyCount: nonNegativeInt,
     }),

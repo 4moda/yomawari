@@ -1,8 +1,10 @@
 import type { UniverseSystem } from "@yomawari/shared/universe";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
+import type { Report } from "../../domain/report.value";
 import { SecurityBadge } from "../atoms/security-badge.component";
 import { useSystemActivity } from "../hooks/use-system-activity.hook";
+import { ReportDetails } from "../molecules/report-details.component";
 import { SystemKillList } from "../molecules/system-kill-list.component";
 import styles from "./system-panel.module.scss";
 
@@ -17,13 +19,24 @@ export type SelectedSystem = Pick<
 interface SystemPanelProps {
   /** The system selected on the map; null for none. */
   system: SelectedSystem | null;
+  /** The map's report on that system; undefined for none. */
+  report?: Report | undefined;
+  /** The time the report's ages are counted to. */
+  now?: number;
+  /** Whether no report really means none. */
+  reportsComplete?: boolean;
 }
 
 /**
- * What is known about the system selected on the map: where it is, the last hour's statistics and
- * the latest killmails.
+ * What is known about the system selected on the map: where it is, who was reported there, the last
+ * hour's statistics and the latest killmails.
  */
-export function SystemPanel({ system }: SystemPanelProps) {
+export function SystemPanel({
+  system,
+  report,
+  now = 0,
+  reportsComplete = false,
+}: SystemPanelProps) {
   const { t } = useTranslation();
   const headingId = useId();
 
@@ -46,7 +59,12 @@ export function SystemPanel({ system }: SystemPanelProps) {
       {system === null ? (
         <p className={styles.hint}>{t("system.none")}</p>
       ) : (
-        <SystemDetails system={system} />
+        <SystemDetails
+          system={system}
+          report={report}
+          now={now}
+          reportsComplete={reportsComplete}
+        />
       )}
     </section>
   );
@@ -59,7 +77,17 @@ const STATS = [
   ["npcKills", "npcKills"],
 ] as const;
 
-function SystemDetails({ system }: { system: SelectedSystem }) {
+function SystemDetails({
+  system,
+  report,
+  now,
+  reportsComplete,
+}: {
+  system: SelectedSystem;
+  report: Report | undefined;
+  now: number;
+  reportsComplete: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const { stats, kills } = useSystemActivity(system.id);
   const number = new Intl.NumberFormat(i18n.language);
@@ -74,6 +102,9 @@ function SystemDetails({ system }: { system: SelectedSystem }) {
           })}
         </p>
       )}
+
+      <h3 className={styles.heading}>{t("report.heading")}</h3>
+      <ReportDetails report={report} complete={reportsComplete} now={now} detailed />
 
       <h3 className={styles.heading}>{t("system.stats.heading")}</h3>
       {stats.status === "ok" ? (

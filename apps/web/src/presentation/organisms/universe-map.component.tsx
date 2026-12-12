@@ -17,6 +17,7 @@ import {
 import {
   type CSSProperties,
   type MouseEvent,
+  type PointerEvent,
   type RefObject,
   useEffect,
   useId,
@@ -45,6 +46,7 @@ import {
   universePaths,
 } from "../../domain/universe-paths.service";
 import { dotSize, nearestSystem } from "../../domain/universe-pick.service";
+import { jumpDistance } from "../../domain/jump-distance.service";
 import { placeReports } from "../../domain/report-layout.service";
 import { ageMinutes, type Report } from "../../domain/report.value";
 import { COAST_MS, coastBy, type DragMove, easeCoast } from "../../domain/drag-coast.service";
@@ -53,7 +55,9 @@ import { LocationNote } from "../atoms/location-note.component";
 import { type MapColorMode, MapModeSwitch } from "../atoms/map-mode-switch.component";
 import { type Pilot, PilotMarker } from "../atoms/pilot-marker.component";
 import { ZoomControls } from "../atoms/zoom-controls.component";
+import { ReportCard } from "../molecules/report-card.component";
 import { ReportMarker } from "../molecules/report-marker.component";
+import { useMapHover } from "../hooks/use-map-hover.hook";
 import type { PlayerLocation } from "../hooks/use-player-location.hook";
 import type { UniverseState } from "../hooks/use-universe.hook";
 import styles from "./universe-map.module.scss";
@@ -129,6 +133,8 @@ interface UniverseMapProps {
   reports?: readonly Report[];
   /** The time the reports' ages are counted to. */
   now?: number;
+  /** Whether a system without a report really had none. */
+  reportsComplete?: boolean;
   /** The reports cannot tell the logged-in character's friends apart. */
   contactsMissing?: boolean;
   /** A click picked the system whose dot is nearest to it (the parent selects it). */
@@ -353,6 +359,9 @@ function viewOf(
  * ship there. Which markers show details and which move follows the view where the last gesture
  * ended (`placeReports`).
  *
+ * A mouse resting on a system, or the keyboard focus on a reported one, shows its card
+ * (`ReportCard`); a press or a move of the map takes it away. A touch only selects.
+ *
  * Each of `pilots` is marked with its portrait and name. While `following`, the map glides to the
  * character (`player`) when it moves, keeping the zoom (from far out, to where the names start), and
  * a drag stops following.
@@ -373,6 +382,7 @@ function UniverseSvg({
   pilots = NO_PILOTS,
   reports = NO_REPORTS,
   now = 0,
+  reportsComplete = false,
   contactsMissing = false,
   following = false,
   onFollowingChange,
@@ -380,6 +390,8 @@ function UniverseSvg({
   const { t } = useTranslation();
   const { width, height } = universe.universeMapBox;
   const hintId = useId();
+  const cardId = useId();
+  const { shown, point, show, hide } = useMapHover();
   const frameRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const layerRef = useRef<SVGGElement>(null);
@@ -521,6 +533,7 @@ function UniverseSvg({
       .extent(whole)
       .translateExtent(whole)
       .on("start", ({ sourceEvent }: D3ZoomEvent<SVGSVGElement, unknown>) => {
+        hide(); // the card would stay where its system was
         moves = [];
         startedAt = zoomTransform(svg);
         if (isPress(sourceEvent)) held.current = true;
@@ -652,7 +665,7 @@ function UniverseSvg({
       resize?.disconnect();
       clearTimeout(settled);
     };
-  }, [behaviour, width, height]);
+  }, [behaviour, width, height, hide]);
 
   // Centres the system at FOUND_ZOOM, so its name shows. The zoom's `end` places the names.
   useEffect(() => {
@@ -712,6 +725,63 @@ function UniverseSvg({
     if (system !== null) onPick(system.id);
   };
 
+  // Where a system is now in the frame, for its card.
+  const cardAnchor = (svg: SVGSVGElement, system: { x: number; y: number }) => {
+    const transform = zoomTransform(svg);
+    const { unit, area } = viewOf(svg, transform, { width, height });
+    const [px, py] = transform.apply([system.x, system.y]);
+    const { width: shownWidth, height: shownHeight } = svg.getBoundingClientRect();
+    return {
+      point: { x: (px - area.left) / unit, y: (py - area.top) / unit },
+      frame: { width: shownWidth, height: shownHeight },
+    };
+  };
+
+  // The mouse only: a finger has no hover, and its tap selects.
+  const hover = (event: PointerEvent<SVGSVGElement>) => {
+    if (event.pointerType === "touch") return;
+    if (event.buttons !== 0) {
+      hide();
+      return;
+    }
+    const svg = event.currentTarget;
+    const { left, top } = svg.getBoundingClientRect();
+    const system = nearestSystem(viewOf(svg, zoomTransform(svg), { width, height }), systems, {
+      x: event.clientX - left,
+      y: event.clientY - top,
+    });
+    if (system === null) hide();
+    else point(system.id, () => cardAnchor(svg, system));
+  };
+
+  const focusReport = (id: number) => {
+    const svg = svgRef.current;
+    const system = systemsById.get(id);
+    if (svg !== null && system !== undefined) show({ id, at: cardAnchor(svg, system) });
+  };
+
+  // The card of the hovered or focused system, with the report as it is now.
+  const card = (() => {
+    if (shown === null) return null;
+    const system = universe.systems.find(({ id }) => id === shown.id);
+    if (system === undefined) return null;
+    return (
+      <ReportCard
+        id={cardId}
+        system={system}
+        constellationName={
+          universe.constellations.find(({ id }) => id === system.constellationId)?.name ?? null
+        }
+        regionName={universe.regions.find(({ id }) => id === system.regionId)?.name ?? null}
+        jumps={playerId === null ? null : jumpDistance(universe.stargates, playerId, system.id)}
+        report={reports.find(({ systemId }) => systemId === system.id)}
+        complete={reportsComplete}
+        now={now}
+        at={shown.at}
+      />
+    );
+  })();
+
   // The reset goes to where the system names start (not to the whole universe, which a few
   // presses of zoom out reach), centred on the ringed system or else on the middle of the view.
   const resetView = (svg: SVGSVGElement) => {
@@ -766,25 +836,41 @@ function UniverseSvg({
           <LocationNote note={{ kind: "offMap", system: offMapName }} />
         )}
       </div>
-      {/* The report markers' text, beside the picture like the pilots'; not announced on each poll. */}
+      {/* The report markers' text, beside the picture like the pilots', and the keyboard's way to
+          their cards; not announced on each poll. */}
       {markers.length > 0 && (
         <ul className={styles["visually-hidden"]} aria-label={t("report.label")}>
           {markers.map(({ report: { systemId, enemies, losses } }) => {
             const system = systemsById.get(systemId)?.name ?? "";
             return (
               <li key={systemId}>
-                {enemies !== null &&
-                  t("report.summaryEnemies", {
-                    system,
-                    count: enemies.count,
-                    minutes: ageMinutes(enemies.at, now),
-                  })}{" "}
-                {losses !== null &&
-                  t("report.summaryLosses", {
-                    system,
-                    count: losses.count,
-                    minutes: ageMinutes(losses.at, now),
-                  })}
+                <button
+                  type="button"
+                  aria-describedby={shown?.id === systemId ? cardId : undefined}
+                  onFocus={() => {
+                    focusReport(systemId);
+                  }}
+                  onBlur={hide}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") hide();
+                  }}
+                  onClick={() => {
+                    onPick(systemId);
+                  }}
+                >
+                  {enemies !== null &&
+                    t("report.summaryEnemies", {
+                      system,
+                      count: enemies.count,
+                      minutes: ageMinutes(enemies.at, now),
+                    })}{" "}
+                  {losses !== null &&
+                    t("report.summaryLosses", {
+                      system,
+                      count: losses.count,
+                      minutes: ageMinutes(losses.at, now),
+                    })}
+                </button>
               </li>
             );
           })}
@@ -802,6 +888,8 @@ function UniverseSvg({
         aria-label={t("universe.label")}
         aria-describedby={hintId}
         onClick={pick}
+        onPointerMove={hover}
+        onPointerLeave={hide}
       >
         {/* The zoom sets this group's transform; React does not. */}
         <g ref={layerRef}>
@@ -876,6 +964,7 @@ function UniverseSvg({
           ))}
         </g>
       </svg>
+      {card}
     </div>
   );
 }

@@ -1,4 +1,8 @@
-import type { RecentKillsResponse, RecentPlayersDto } from "@yomawari/shared/activity";
+import {
+  RECENT_KILL_WINDOW_MS,
+  type RecentKillsResponse,
+  type RecentPlayersDto,
+} from "@yomawari/shared/activity";
 import { useEffect, useState } from "react";
 import { currentReports, type Report, type Sighting } from "../../domain/report.value";
 import { useActivityApi } from "../providers/activity-api.provider";
@@ -12,11 +16,16 @@ export interface Reports {
   readonly reports: readonly Report[];
   /** The time the ages are counted to, on this computer's clock. */
   readonly now: number;
+  /**
+   * Whether a system without a report really had none: the last answer was read, reaches back the
+   * whole window (the server may be warming up) and left no system out.
+   */
+  readonly complete: boolean;
   /** Logged in, but the server could not read the contacts: friends may show as enemies. */
   readonly contactsMissing: boolean;
 }
 
-const NONE: Reports = { reports: [], now: 0, contactsMissing: false };
+const NONE: Reports = { reports: [], now: 0, complete: false, contactsMissing: false };
 
 /** One side without the viewer's friends; null when nobody is left. */
 function toSighting(side: RecentPlayersDto, toLocal: (time: string) => number): Sighting | null {
@@ -24,11 +33,24 @@ function toSighting(side: RecentPlayersDto, toLocal: (time: string) => number): 
   // The server lists the others first, so they are all here unless there are more than it lists.
   const pilots = side.pilots
     .filter(({ friendly }) => !friendly)
-    .map(({ lastSeenAt, ...pilot }) => ({ ...pilot, seenAt: toLocal(lastSeenAt) }));
+    .map(({ lastSeenAt, killmailId, ...pilot }) => ({
+      ...pilot,
+      link: `https://zkillboard.com/kill/${String(killmailId)}/`,
+      seenAt: toLocal(lastSeenAt),
+    }));
   if (count <= 0 || pilots.length === 0) return null;
+  const ships = side.ships
+    .map(({ shipTypeId, shipGroupId, shipName, count: all, friendlyCount }) => ({
+      shipTypeId,
+      shipGroupId,
+      shipName,
+      count: all - friendlyCount,
+    }))
+    .filter((ship) => ship.count > 0);
   return {
     at: Math.max(...pilots.map(({ seenAt }) => seenAt)),
     count,
+    ships,
     pilots,
   };
 }
@@ -42,6 +64,10 @@ function toReports({ kills, observedAt }: RecentKillsResponse, receivedAt: numbe
     enemies: toSighting(kill.attackers, toLocal),
     losses: toSighting(kill.losses, toLocal),
   }));
+}
+
+function isComplete({ since, truncated, observedAt }: RecentKillsResponse): boolean {
+  return !truncated && Date.parse(observedAt) - Date.parse(since) >= RECENT_KILL_WINDOW_MS;
 }
 
 /**
@@ -77,6 +103,7 @@ export function useKillReports(characterId: number | null): Reports {
         const known = last.characterId === characterId ? last.reports : [];
         const answered = result?.kind === "ok" ? toReports(result.value, now) : known;
         const reports = currentReports(answered, now);
+        const complete = result?.kind === "ok" && isComplete(result.value);
         let contactsMissing = last.characterId === characterId && last.contactsMissing;
         if (result?.kind === "ok") {
           contactsMissing = characterId !== null && !result.value.personalized;
@@ -84,9 +111,10 @@ export function useKillReports(characterId: number | null): Reports {
         const unchanged =
           reports.length === 0 &&
           last.reports.length === 0 &&
+          complete === last.complete &&
           contactsMissing === last.contactsMissing &&
           characterId === last.characterId;
-        return unchanged ? last : { reports, now, contactsMissing, characterId };
+        return unchanged ? last : { reports, now, complete, contactsMissing, characterId };
       });
       if (!document.hidden) timer = setTimeout(() => void ask(), wait);
     };

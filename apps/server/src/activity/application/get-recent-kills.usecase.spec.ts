@@ -92,6 +92,7 @@ function listed(characterId: number, shipTypeId: number | null, shipGroupId: num
     shipTypeId,
     shipGroupId,
     shipName: null,
+    killmailId: 1,
     lastSeenAt: new Date("2026-12-12T11:59:00Z"),
     friendly: false,
   };
@@ -154,15 +155,17 @@ describe("GetRecentKillsUseCase", () => {
         playerCount: 3,
         friendlyCount: 0,
         ships: [
-          { shipGroupId: 541, shipTypeId: SABRE, count: 2, friendlyCount: 0 },
-          { shipGroupId: null, shipTypeId: null, count: 1, friendlyCount: 0 },
+          { shipGroupId: 541, shipTypeId: SABRE, shipName: null, count: 2, friendlyCount: 0 },
+          { shipGroupId: null, shipTypeId: null, shipName: null, count: 1, friendlyCount: 0 },
         ],
         pilots: [listed(92, SABRE, 541), listed(93, SABRE, 541), listed(94, null, null)],
       },
       losses: {
         playerCount: 1,
         friendlyCount: 0,
-        ships: [{ shipGroupId: 25, shipTypeId: RIFTER, count: 1, friendlyCount: 0 }],
+        ships: [
+          { shipGroupId: 25, shipTypeId: RIFTER, shipName: "Rifter", count: 1, friendlyCount: 0 },
+        ],
         pilots: [
           {
             ...listed(91, RIFTER, 25),

@@ -60,11 +60,11 @@ function fakeApi() {
   };
 }
 
-function show(system: SelectedSystem | null, api: ActivityApi = fakeApi()) {
+function show(system: SelectedSystem | null, api: ActivityApi = fakeApi(), complete = true) {
   render(
     <I18nProvider>
       <ActivityApiProvider api={api}>
-        <SystemPanel system={system} />
+        <SystemPanel system={system} reportsComplete={complete} />
       </ActivityApiProvider>
     </I18nProvider>,
   );
@@ -72,6 +72,21 @@ function show(system: SelectedSystem | null, api: ActivityApi = fakeApi()) {
 }
 
 describe("SystemPanel", () => {
+  it("lists the report of the selected system, or says that none is not safe", () => {
+    const system = {
+      id: 30000142,
+      name: "Jita",
+      securityStatus: 0.9,
+      securityBand: "high",
+      regionName: null,
+      constellationName: null,
+    } as const;
+
+    const panel = show(system);
+
+    expect(panel.textContent).toContain("This does not mean the system is safe.");
+  });
+
   it("asks to select a system when none is selected, and loads nothing", () => {
     const api = fakeApi();
 

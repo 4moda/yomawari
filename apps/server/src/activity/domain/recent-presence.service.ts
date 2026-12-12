@@ -7,7 +7,8 @@ export interface SeenPlayer {
   readonly corporationId: number | null;
   readonly allianceId: number | null;
   readonly shipTypeId: number | null;
-  /** When the kill of the latest appearance happened. */
+  /** The kill of the latest appearance, and when it happened. */
+  readonly killmailId: number;
   readonly seenAt: Date;
 }
 
@@ -77,7 +78,14 @@ export function recentPresence(kills: readonly Killmail[]): SystemPresence[] {
     const last = seen.get(characterId);
     if (last === undefined) {
       seen.set(characterId, {
-        player: { characterId, corporationId, allianceId, shipTypeId, seenAt: kill.occurredAt },
+        player: {
+          characterId,
+          corporationId,
+          allianceId,
+          shipTypeId,
+          killmailId: kill.id,
+          seenAt: kill.occurredAt,
+        },
         systemId: kill.systemId,
         attacked,
       });
@@ -89,7 +97,7 @@ export function recentPresence(kills: readonly Killmail[]): SystemPresence[] {
       !isCapsule(who)
     ) {
       // The newest ship lost before the capsule; the time stays that of the capsule.
-      last.player = { ...last.player, shipTypeId };
+      last.player = { ...last.player, shipTypeId, killmailId: kill.id };
       podOnly.delete(characterId);
     } else if (
       // An older attack in the same system fills in a ship the newest one did not tell.
