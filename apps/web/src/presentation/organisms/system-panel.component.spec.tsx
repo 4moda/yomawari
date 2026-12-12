@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ActivityApi } from "../../application/activity-api.port";
 import { ActivityApiProvider } from "../providers/activity-api.provider";
@@ -53,6 +53,7 @@ function fakeApi() {
               totalValue: 5_000_000,
             },
           ],
+          missing: null,
           observedAt,
         },
       }),
@@ -116,11 +117,41 @@ describe("SystemPanel", () => {
     const api = fakeApi();
     api.systemKills.mockResolvedValue({
       kind: "ok",
-      value: { systemId: jita.id, kills: [], observedAt },
+      value: { systemId: jita.id, kills: [], missing: null, observedAt },
     });
     show(jita, api);
 
     expect(await screen.findByText("No recent kills.")).toBeTruthy();
+  });
+
+  it.each([
+    ["recent", "The newest kills may be missing: the live feed is not complete."],
+    ["older", "Older kills are missing: zKillboard could not be read."],
+  ] as const)("says when %s kills may be missing", async (missing, note) => {
+    const api = fakeApi();
+    api.systemKills.mockResolvedValue({
+      kind: "ok",
+      value: { systemId: jita.id, kills: [], missing, observedAt },
+    });
+    show(jita, api);
+
+    expect((await screen.findByRole("status")).textContent).toBe(note);
+  });
+
+  it("says when a refresh fails, and goes on counting the ages of the older list", async () => {
+    vi.useFakeTimers();
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    const api = fakeApi();
+    const panel = show(jita, api);
+    await pass(0);
+    expect(panel.textContent).toContain("1 hr. ago");
+
+    api.systemKills.mockResolvedValue({ kind: "error", code: "unavailable" });
+    await pass(60 * 60_000);
+
+    expect(screen.getByRole("alert").textContent).toBe("Could not refresh, showing older data.");
+    expect(panel.textContent).toContain("2 hr. ago");
+    vi.useRealTimers();
   });
 
   it("says when the kills and the statistics cannot be loaded", async () => {

@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => {
   );
   await page.route("**/api/activity/kills?*", (route) => {
     const systemId = Number(new URL(route.request().url()).searchParams.get("systemId"));
-    return route.fulfill({ json: { systemId, kills: [], observedAt } });
+    return route.fulfill({ json: { systemId, kills: [], missing: null, observedAt } });
   });
   await page.route("**/api/activity/recent-kills", (route) =>
     route.fulfill({
@@ -1262,6 +1262,7 @@ test("the panel shows the selected system's statistics and recent kills (server 
                 96_300_000,
               ),
             ],
+            missing: null,
             observedAt,
           },
         }),
@@ -1335,6 +1336,29 @@ test("the panel shows the selected system's statistics and recent kills (server 
   await page.getByRole("button", { name: /^Perimeter/ }).click();
   await expect(selected.getByRole("alert")).toHaveText("Could not load kills.");
   await expect(selected.getByRole("listitem")).toHaveCount(0);
+});
+
+test("the panel says when the kill list may be incomplete (server mocked)", async ({ page }) => {
+  await page.route("**/api/activity/kills?*", (route) =>
+    route.fulfill({
+      json: {
+        systemId: 30000142,
+        kills: [],
+        missing: "recent",
+        observedAt: "2026-12-12T12:00:00.000Z",
+      },
+    }),
+  );
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  await page.getByLabel("Find a system").fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+
+  const selected = page.getByRole("region", { name: "Selected system" });
+  await expect(selected.getByRole("status")).toContainText("newest kills may be missing");
+  await expect(selected).toContainText("No recent kills.");
+  await expect(selected).toHaveScreenshot("system-panel-missing.png");
 });
 
 // A recent-kills answer for the map's reports.
@@ -1528,6 +1552,35 @@ test("the player's portrait leaves the report on its own system in sight (server
     )
     .toBe(true);
   await expect(page).toHaveScreenshot("universe-map-report-here.png", { fullPage: true });
+});
+
+test("the panel says when a refresh of the kills fails (server mocked)", async ({ page }) => {
+  await page.clock.install();
+  let failing = false;
+  await page.route("**/api/activity/kills?*", (route) =>
+    failing
+      ? route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "down" } } })
+      : route.fulfill({
+          json: {
+            systemId: 30000142,
+            kills: [],
+            missing: null,
+            observedAt: "2026-12-12T12:00:00.000Z",
+          },
+        }),
+  );
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  await page.getByLabel("Find a system").fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+  const selected = page.getByRole("region", { name: "Selected system" });
+  await expect(selected).toContainText("No recent kills.");
+
+  failing = true;
+  await page.clock.runFor(70_000);
+  await expect(selected.getByRole("alert")).toHaveText("Could not refresh, showing older data.");
+  await expect(selected).toHaveScreenshot("system-panel-stale.png");
 });
 
 test("a full report card stays inside the map near mid-height (server mocked)", async ({

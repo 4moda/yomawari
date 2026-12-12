@@ -322,4 +322,26 @@ describe("ZkillboardFeedClient", () => {
     container.register(ZKILLBOARD_FEED_TOKEN, { useClass: ZkillboardFeedClient });
     expect(container.resolve(ZKILLBOARD_FEED_TOKEN)).toBeInstanceOf(ZkillboardFeedClient);
   });
+
+  it("vouches for no history after a break until the missed files are read", async () => {
+    const files: Record<string, unknown> = {
+      "sequence.json": { sequence: 100 },
+      "100.json": file(1100, 1),
+    };
+    const { feed, pass, steps } = setup(files);
+    await steps(2);
+    expect(feed.historySince()).toEqual(new Date(START - MINUTE));
+
+    // Asleep for 30 minutes; two kills were published meanwhile, the second one just now.
+    pass(30 * MINUTE);
+    files["101.json"] = file(1101, -5);
+    files["102.json"] = file(1102, -30);
+    expect(feed.historySince()).toBeNull();
+
+    await steps(1);
+    expect(feed.historySince()?.getTime()).toBeGreaterThan(START + 30 * MINUTE);
+
+    await steps(1);
+    expect(feed.historySince()).toEqual(new Date(START - MINUTE));
+  });
 });

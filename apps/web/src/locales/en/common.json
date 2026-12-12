@@ -27,6 +27,11 @@
       "loading": "Loading kills…",
       "failed": "Could not load kills.",
       "empty": "No recent kills.",
+      "stale": "Could not refresh, showing older data.",
+      "missing": {
+        "recent": "The newest kills may be missing: the live feed is not complete.",
+        "older": "Older kills are missing: zKillboard could not be read."
+      },
       "unknownShip": "Unknown ship",
       "victim": "{{pilot}} · {{group}}",
       "isk": "{{value}} ISK",

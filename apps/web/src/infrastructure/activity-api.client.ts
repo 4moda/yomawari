@@ -48,6 +48,7 @@ const systemKillSchema: z.ZodType<SystemKillDto> = z.object({
 const systemKillsResponseSchema: z.ZodType<SystemKillsResponse> = z.object({
   systemId: z.number().int(),
   kills: z.array(systemKillSchema),
+  missing: z.enum(["recent", "older"]).nullable(),
   observedAt: z.iso.datetime(),
 });
 
@@ -112,6 +113,11 @@ const recentKillsResponseSchema: z.ZodType<RecentKillsResponse> = z.object({
 
 /** How long the poll of the recent kills waits: a request that hangs would stop the polling. */
 const RECENT_KILLS_TIMEOUT_MS = 10_000;
+/**
+ * The same for a system's kills, which the server may take longer over (it waits its turn at
+ * zKillboard). Below the reload interval, so that a hanging reload shows as failed.
+ */
+const SYSTEM_KILLS_TIMEOUT_MS = 30_000;
 
 /** The activity API over HTTP, on the same origin. */
 export class ActivityApiClient implements ActivityApi {
@@ -129,7 +135,13 @@ export class ActivityApiClient implements ActivityApi {
 
   systemKills(systemId: number): Promise<ApiResult<SystemKillsResponse>> {
     const query = new URLSearchParams({ [ACTIVITY_SYSTEM_ID_PARAM]: String(systemId) });
-    return this.get(`${ACTIVITY_SYSTEM_KILLS_PATH}?${query.toString()}`, systemKillsResponseSchema);
+    return this.get(
+      `${ACTIVITY_SYSTEM_KILLS_PATH}?${query.toString()}`,
+      systemKillsResponseSchema,
+      {
+        signal: AbortSignal.timeout(SYSTEM_KILLS_TIMEOUT_MS),
+      },
+    );
   }
 
   private async get<T>(

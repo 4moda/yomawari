@@ -85,6 +85,11 @@ function makeController(
     new GetSystemKillsUseCase(
       systemKillSource,
       { resolveNames: () => Promise.resolve(new Map([[587, "Rifter"]])) },
+      // A live feed of its own, with no kill and two hours of history.
+      {
+        fetchRecentKills: () => Promise.resolve([]),
+        historySince: () => new Date("2026-12-08T10:00:00Z"),
+      },
       () => NOW,
     ),
     new GetRecentKillsUseCase(
@@ -232,6 +237,7 @@ describe("ActivityController", () => {
           totalValue: 1000,
         },
       ],
+      missing: null,
       observedAt: "2026-12-08T12:00:00.000Z",
     });
   });

@@ -53,13 +53,17 @@ describe("ActivityApiClient", () => {
           totalValue: 1000.5,
         },
       ],
+      missing: "older",
       observedAt: "2026-12-09T09:00:00.000Z",
     };
     const fetchFn = answering(200, kills);
 
     const result = await new ActivityApiClient(fetchFn).systemKills(30000142);
 
-    expect(fetchFn).toHaveBeenCalledWith("/api/activity/kills?systemId=30000142");
+    expect(fetchFn).toHaveBeenCalledWith(
+      "/api/activity/kills?systemId=30000142",
+      expect.anything(),
+    );
     expect(result).toEqual({ kind: "ok", value: kills });
   });
 

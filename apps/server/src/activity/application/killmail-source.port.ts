@@ -5,7 +5,10 @@ import type { Killmail } from "../domain/killmail.entity";
 export interface KillmailSource {
   /** Rejects while the source has no current data: that is not the same as no kills. */
   fetchRecentKills(since: Date): Promise<readonly Killmail[]>;
-  /** How far back the kills reach (the source may still be filling up); null without data. */
+  /**
+   * How far back from now the kills reach without a gap; null without data. It is later than asked
+   * for while the source is still filling up, and about now while it catches up after a break.
+   */
   historySince(): Date | null;
 }
 
