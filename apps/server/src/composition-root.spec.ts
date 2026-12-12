@@ -19,6 +19,7 @@ import {
   type ActivitySource,
 } from "./activity/application/activity-source.port";
 import { ENTITY_NAME_SOURCE_TOKEN } from "./activity/application/entity-name-source.port";
+import { SHIP_GROUP_SOURCE_TOKEN } from "./activity/application/ship-group-source.port";
 import {
   KILLMAIL_SOURCE_TOKEN,
   type KillmailSource,
@@ -954,13 +955,18 @@ describe("createApp recent kills", () => {
     container.register(ENTITY_NAME_SOURCE_TOKEN, {
       useValue: { resolveNames: () => Promise.resolve(new Map([[603, "Merlin"]])) },
     });
+    container.register(SHIP_GROUP_SOURCE_TOKEN, {
+      useValue: { resolveShipGroups: () => Promise.resolve(new Map([[603, 25]])) },
+    });
     const app = createAppFromContainer(container, auth(false));
 
     const response = await app.request(ACTIVITY_RECENT_KILLS_PATH);
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
-      kills: [{ killmailId: 5001, systemId: 30000145, victimShipName: "Merlin", attackerCount: 1 }],
+      kills: [
+        { killmailId: 5001, systemId: 30000145, victimShipGroupId: 25, victimShipName: "Merlin" },
+      ],
     });
   });
 });

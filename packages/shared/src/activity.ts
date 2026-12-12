@@ -79,9 +79,20 @@ export const RECENT_KILL_WINDOW_MS = 15 * 60 * 1000;
 /** The most systems one answer holds: the ones with the newest kills. */
 export const RECENT_KILLS_MAX = 200;
 
+/** The most attackers listed for one kill; `attackerCount` counts them all. */
+export const RECENT_KILL_ATTACKERS_MAX = 50;
+
+/** A player among the attackers. */
+export interface RecentKillAttackerDto {
+  readonly characterId: number;
+  readonly shipTypeId: number | null;
+  /** The ship's class (an SDE group id); null without a ship or when it could not be looked up. */
+  readonly shipGroupId: number | null;
+}
+
 /**
  * The newest killmail of one system. A name or id of the victim is null when there is none (NPC,
- * structure, no alliance); a name is also null when it could not be looked up.
+ * structure, no alliance); a name or ship group is also null when it could not be looked up.
  */
 export interface RecentKillDto {
   /** zKillboard shows it at `https://zkillboard.com/kill/<killmailId>/`. */
@@ -96,8 +107,13 @@ export interface RecentKillDto {
   /** The logo is `https://images.evetech.net/alliances/<id>/logo`. */
   readonly victimAllianceId: number | null;
   readonly victimAllianceName: string | null;
+  readonly victimShipTypeId: number | null;
+  /** The ship's class (an SDE group id). */
+  readonly victimShipGroupId: number | null;
   readonly victimShipName: string | null;
   readonly attackerCount: number;
+  /** The players among the attackers, at most `RECENT_KILL_ATTACKERS_MAX`. */
+  readonly attackers: readonly RecentKillAttackerDto[];
 }
 
 /** Body of `GET /api/activity/recent-kills`. */

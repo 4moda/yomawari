@@ -14,6 +14,7 @@ import {
   GET_SYSTEM_KILLS_USECASE_TOKEN,
   GetSystemKillsUseCase,
 } from "../application/get-system-kills.usecase";
+import { SHIP_GROUP_SOURCE_TOKEN } from "../application/ship-group-source.port";
 import {
   SYSTEM_KILL_SOURCE_TOKEN,
   type SystemKillSource,
@@ -88,6 +89,7 @@ function makeController(
     new GetRecentKillsUseCase(
       killmailSource,
       { resolveNames: () => Promise.resolve(new Map()) },
+      { resolveShipGroups: () => Promise.resolve(new Map()) },
       () => NOW,
     ),
   );
@@ -116,6 +118,9 @@ describe("ActivityController", () => {
       useValue: { resolveNames: () => Promise.resolve(new Map()) },
     });
     container.register(GET_SYSTEM_KILLS_USECASE_TOKEN, { useClass: GetSystemKillsUseCase });
+    container.register(SHIP_GROUP_SOURCE_TOKEN, {
+      useValue: { resolveShipGroups: () => Promise.resolve(new Map()) },
+    });
     container.register(GET_RECENT_KILLS_USECASE_TOKEN, { useClass: GetRecentKillsUseCase });
     container.register(ACTIVITY_CONTROLLER_TOKEN, { useClass: ActivityController });
 
@@ -169,8 +174,11 @@ describe("ActivityController", () => {
           victimCorporationName: null,
           victimAllianceId: null,
           victimAllianceName: null,
+          victimShipTypeId: null,
+          victimShipGroupId: null,
           victimShipName: null,
           attackerCount: 0,
+          attackers: [],
         },
       ],
       observedAt: "2026-12-08T12:00:00.000Z",

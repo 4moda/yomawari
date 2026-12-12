@@ -1,10 +1,15 @@
-import { RECENT_KILL_WINDOW_MS, RECENT_KILLS_MAX } from "@yomawari/shared/activity";
+import {
+  RECENT_KILL_ATTACKERS_MAX,
+  RECENT_KILL_WINDOW_MS,
+  RECENT_KILLS_MAX,
+} from "@yomawari/shared/activity";
 import { describe, expect, it, vi } from "vitest";
 import { Container } from "../../di/container";
 import { createKillmail } from "../domain/killmail.entity";
 import { ENTITY_NAME_SOURCE_TOKEN, type EntityNameSource } from "./entity-name-source.port";
 import { GET_RECENT_KILLS_USECASE_TOKEN, GetRecentKillsUseCase } from "./get-recent-kills.usecase";
 import { KILLMAIL_SOURCE_TOKEN, type KillmailSource } from "./killmail-source.port";
+import { SHIP_GROUP_SOURCE_TOKEN, type ShipGroupSource } from "./ship-group-source.port";
 
 const NOW = new Date("2026-12-12T12:00:00Z");
 const NOBODY = {
@@ -15,13 +20,19 @@ const NOBODY = {
   shipGroupId: null,
 };
 
-function kill(id: number, systemId: number, minutesAgo: number, victim = {}) {
+function kill(
+  id: number,
+  systemId: number,
+  minutesAgo: number,
+  victim = {},
+  attackers: Parameters<typeof createKillmail>[0]["attackers"] = [NOBODY, NOBODY],
+) {
   return createKillmail({
     id,
     occurredAt: new Date(NOW.getTime() - minutesAgo * 60_000),
     systemId,
     victim: { ...NOBODY, ...victim },
-    attackers: [NOBODY, NOBODY],
+    attackers,
     totalValue: 1000,
   });
 }
@@ -31,12 +42,22 @@ function setUp(kills: ReturnType<typeof kill>[], names: [number, string][] = [])
   const resolveNames = vi.fn<EntityNameSource["resolveNames"]>(() =>
     Promise.resolve(new Map(names)),
   );
+  // Rifter (587) is a frigate (25), Sabre (22456) an interdictor (541).
+  const resolveShipGroups = vi.fn<ShipGroupSource["resolveShipGroups"]>(() =>
+    Promise.resolve(
+      new Map([
+        [587, 25],
+        [22456, 541],
+      ]),
+    ),
+  );
   const useCase = new GetRecentKillsUseCase(
     { fetchRecentKills, historySince: () => null },
     { resolveNames },
+    { resolveShipGroups },
     () => NOW,
   );
-  return { useCase, fetchRecentKills, resolveNames };
+  return { useCase, fetchRecentKills, resolveNames, resolveShipGroups };
 }
 
 describe("GetRecentKillsUseCase", () => {
@@ -84,10 +105,36 @@ describe("GetRecentKillsUseCase", () => {
       victimCorporationName: null,
       victimAllianceId: 99000001,
       victimAllianceName: "Some Alliance",
+      victimShipTypeId: 587,
+      victimShipGroupId: 25,
       victimShipName: "Rifter",
       attackerCount: 2,
+      attackers: [],
     });
     expect(result.kills[1]).toMatchObject({ victimCharacterId: null, victimName: null });
+  });
+
+  it("gives the player attackers with their ship groups, no more than the maximum", async () => {
+    const players = Array.from({ length: RECENT_KILL_ATTACKERS_MAX + 1 }, (_, i) => ({
+      ...NOBODY,
+      characterId: 92000000 + i,
+      shipTypeId: 22456,
+    }));
+    const npc = { ...NOBODY, shipTypeId: 1234 };
+    const { useCase, resolveShipGroups } = setUp([
+      kill(1, 30000142, 1, { shipTypeId: 587 }, [npc, ...players]),
+    ]);
+
+    const [first] = (await useCase.execute()).kills;
+
+    expect(resolveShipGroups).toHaveBeenCalledWith([587, 22456]);
+    expect(first?.attackerCount).toBe(RECENT_KILL_ATTACKERS_MAX + 2);
+    expect(first?.attackers).toHaveLength(RECENT_KILL_ATTACKERS_MAX);
+    expect(first?.attackers[0]).toEqual({
+      characterId: 92000000,
+      shipTypeId: 22456,
+      shipGroupId: 541,
+    });
   });
 
   it("holds no more than the maximum number of systems, the newest ones", async () => {
@@ -126,6 +173,9 @@ describe("GetRecentKillsUseCase", () => {
     });
     container.register(ENTITY_NAME_SOURCE_TOKEN, {
       useValue: { resolveNames: () => Promise.resolve(new Map()) },
+    });
+    container.register(SHIP_GROUP_SOURCE_TOKEN, {
+      useValue: { resolveShipGroups: () => Promise.resolve(new Map()) },
     });
     container.register(GET_RECENT_KILLS_USECASE_TOKEN, { useClass: GetRecentKillsUseCase });
 
