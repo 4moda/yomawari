@@ -13,6 +13,8 @@ export interface Pilot {
 /** Portrait frame in screen pixels, and the size asked of the image server (2x for sharp screens). */
 const PORTRAIT_DIAMETER = 20;
 const PORTRAIT_REQUEST_SIZE = 64;
+/** From the dot's upper edge to the portrait, so that it clears the selection ring (7 to 8 px). */
+const PORTRAIT_GAP = 9;
 
 interface PilotMarkerProps {
   characterId: number;
@@ -23,8 +25,8 @@ interface PilotMarkerProps {
 }
 
 /**
- * A pilot on the map, for inside an `<svg>`: the portrait in a round frame just above the system's
- * dot, with the name beside it. It keeps its screen size at every zoom (the SCSS undoes the zoom).
+ * A pilot on the map, for inside an `<svg>`: the portrait in a round frame above the system's dot
+ * (and its selection ring), with the name beside it. It keeps its screen size at every zoom (the SCSS undoes the zoom).
  * The picture has a fixed size, so loading it moves nothing; if it fails, the frame shows the
  * name's first letter. The marker is decorative: the map says where the pilot is in text.
  */
@@ -33,6 +35,7 @@ export function PilotMarker({ characterId, name, x, y }: PilotMarkerProps) {
   const clipId = `portrait-${useId().replace(/:/g, "")}`;
   const [failed, setFailed] = useState(false);
   const radius = PORTRAIT_DIAMETER / 2;
+  const middle = -PORTRAIT_GAP - radius;
 
   return (
     <g
@@ -44,23 +47,24 @@ export function PilotMarker({ characterId, name, x, y }: PilotMarkerProps) {
       {/* Drawn around (0, 0), so the SCSS can undo the zoom around the point. */}
       <g>
         <clipPath id={clipId}>
-          <circle cy={-radius - 3} r={radius} />
+          <circle cy={middle} r={radius} />
         </clipPath>
-        <circle className={styles.frame} cy={-radius - 3} r={radius} />
+        {/* Ties the portrait to its dot, across the gap. */}
+        <line className={styles.stem} y2={-PORTRAIT_GAP} />
+        <circle className={styles.frame} cy={middle} r={radius} />
         {failed ? (
-          <text className={styles.initial} y={-radius - 3} dy="0.35em">
+          <text className={styles.initial} y={middle} dy="0.35em">
             {Array.from(name)[0]?.toUpperCase()}
           </text>
         ) : (
           <image
             href={characterPortraitUrl(characterId, PORTRAIT_REQUEST_SIZE)}
             x={-radius}
-            y={-PORTRAIT_DIAMETER - 3}
+            y={middle - radius}
             width={PORTRAIT_DIAMETER}
             height={PORTRAIT_DIAMETER}
             clipPath={`url(#${clipId})`}
             preserveAspectRatio="xMidYMid slice"
-            decoding="async"
             onError={() => {
               setFailed(true);
             }}
@@ -68,8 +72,8 @@ export function PilotMarker({ characterId, name, x, y }: PilotMarkerProps) {
             <title>{t("location.portrait", { name })}</title>
           </image>
         )}
-        <circle className={styles.rim} cy={-radius - 3} r={radius} />
-        <text className={styles.name} x={radius + 4} y={-radius - 3} dy="0.35em">
+        <circle className={styles.rim} cy={middle} r={radius} />
+        <text className={styles.name} x={radius + 4} y={middle} dy="0.35em">
           {name}
         </text>
       </g>

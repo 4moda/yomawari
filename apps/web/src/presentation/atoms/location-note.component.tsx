@@ -10,7 +10,7 @@ interface LocationNoteProps {
   note: { kind: "scopeMissing" } | { kind: "offMap"; system: string | null };
 }
 
-/** A quiet line over the map's bottom left corner about why there is no "you are here" marker. */
+/** A quiet line over the map's bottom left corner about why the character has no marker. */
 export function LocationNote({ note }: LocationNoteProps) {
   const { t } = useTranslation();
 

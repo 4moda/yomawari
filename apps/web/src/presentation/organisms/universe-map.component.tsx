@@ -49,6 +49,7 @@ import { COAST_MS, coastBy, type DragMove, easeCoast } from "../../domain/drag-c
 import { FollowToggle } from "../atoms/follow-toggle.component";
 import { LocationNote } from "../atoms/location-note.component";
 import { type MapColorMode, MapModeSwitch } from "../atoms/map-mode-switch.component";
+import { type Pilot, PilotMarker } from "../atoms/pilot-marker.component";
 import { ZoomControls } from "../atoms/zoom-controls.component";
 import type { PlayerLocation } from "../hooks/use-player-location.hook";
 import type { UniverseState } from "../hooks/use-universe.hook";
@@ -81,11 +82,10 @@ const NO_ACTIVITY: ReadonlyMap<number, SystemActivityDto> = new Map();
 const NO_GANGS: readonly GangDto[] = [];
 /** Fallback radius (screen pixels) for a gang danger ring when CSS `r` is unsupported. */
 const GANG_RING_RADIUS = 10;
-/** The "you are here" pin in screen pixels: its tip at (0, 0), its round head above. */
-const PIN_PATH = "M0 0C-2-6-9-10-9-17a9 9 0 1 1 18 0C9-10 2-6 0 0Z";
 /** A drag that moves the map farther than this (screen pixels) stops following the character. */
 const UNFOLLOW_DRAG = 4;
 const NOT_LOCATED: PlayerLocation = { status: "unknown" };
+const NO_PILOTS: readonly Pilot[] = [];
 /** How long the map's size must stay still before the names are placed for it, in ms. */
 const RESIZE_SETTLE_MS = 100;
 
@@ -123,8 +123,10 @@ interface UniverseMapProps {
   centreOn: { id: number } | null;
   /** A click picked the system whose dot is nearest to it (the parent selects it). */
   onPick: (id: number) => void;
-  /** Where the logged-in character is: marked on the map, or a note says why it is not. */
+  /** Where the logged-in character is: what the map follows, or a note says why it cannot. */
   player?: PlayerLocation;
+  /** The pilots marked on the map; one whose system is not on the map has no marker. */
+  pilots?: readonly Pilot[];
   /** Whether the map moves to the character when first located and whenever the system changes. */
   following?: boolean;
   /** The follow toggle was pressed, or a drag moved the map away. */
@@ -337,8 +339,9 @@ function viewOf(
  * A click picks the nearest system (ADR 0008); the search is the keyboard path to the same
  * systems (`centreOn`).
  *
- * The character (`player`) is marked with a pin. While `following`, the map glides to it when it
- * moves, keeping the zoom (from far out, to where the names start), and a drag stops following.
+ * Each of `pilots` is marked with its portrait and name. While `following`, the map glides to the
+ * character (`player`) when it moves, keeping the zoom (from far out, to where the names start), and
+ * a drag stops following.
  */
 function UniverseSvg({
   universe,
@@ -353,6 +356,7 @@ function UniverseSvg({
   centreOn,
   onPick,
   player = NOT_LOCATED,
+  pilots = NO_PILOTS,
   following = false,
   onFollowingChange,
 }: Omit<UniverseMapProps, "universe"> & { universe: UniverseFile }) {
@@ -445,6 +449,14 @@ function UniverseSvg({
   const ringed = useMemo(() => systems.find(({ id }) => id === selected), [systems, selected]);
   const playerId = player.status === "located" ? player.systemId : null;
   const here = useMemo(() => systems.find(({ id }) => id === playerId), [systems, playerId]);
+  const marked = useMemo(
+    () =>
+      pilots.flatMap((pilot) => {
+        const system = systems.find(({ id }) => id === pilot.systemId);
+        return system === undefined ? [] : [{ pilot, system }];
+      }),
+    [systems, pilots],
+  );
   // For the zoom's listeners, which are set up once. With no known place there is nothing to
   // follow, so a drag then leaves the user's choice alone.
   const followRef = useRef({ following: false, onFollowingChange });
@@ -716,12 +728,12 @@ function UniverseSvg({
           <FollowToggle following={following} onChange={onFollowingChange} />
         )}
       </div>
-      {/* The marker's text: the map is one picture, so it is said beside it. */}
-      {here !== undefined && (
-        <p className={styles["visually-hidden"]} role="status">
-          {t("location.here", { system: here.name })}
+      {/* The markers' text: the map is one picture, so it is said beside it. */}
+      {marked.map(({ pilot, system }) => (
+        <p key={pilot.characterId} className={styles["visually-hidden"]} role="status">
+          {t("location.here", { name: pilot.name, system: system.name })}
         </p>
-      )}
+      ))}
       {player.status === "scopeMissing" && <LocationNote note={{ kind: "scopeMissing" }} />}
       {playerId !== null && here === undefined && (
         <LocationNote note={{ kind: "offMap", system: offMapName }} />
@@ -784,20 +796,16 @@ function UniverseSvg({
               </g>
             ))}
           </g>
-          {here !== undefined && (
-            <g
-              className={styles.player}
-              transform={`translate(${String(here.x)} ${String(here.y)})`}
-              aria-hidden="true"
-              data-testid="player-marker"
-            >
-              {/* Drawn around (0, 0), so the SCSS can undo the zoom around the point. */}
-              <g>
-                <path d={PIN_PATH} />
-                <circle cy={-17} r={3.5} />
-              </g>
-            </g>
-          )}
+          {/* On top, so that no name hides a pilot. */}
+          {marked.map(({ pilot, system }) => (
+            <PilotMarker
+              key={pilot.characterId}
+              characterId={pilot.characterId}
+              name={pilot.name}
+              x={system.x}
+              y={system.y}
+            />
+          ))}
         </g>
       </svg>
     </div>

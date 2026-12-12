@@ -162,29 +162,6 @@
   }
 }
 
-// "You are here": a pin standing on the character's dot, on top of everything so that no name
-// hides it. Light with a dark outline, unlike the accent ring of the selection and the red gang
-// rings. Screen pixels like the ring; the translate lifts the tip to the dot's upper edge.
-.player {
-  pointer-events: none;
-
-  g {
-    transform: scale(calc(var(--map-unit, 1) / var(--map-zoom, 1)))
-      translate(0, calc(var(--map-dot, 2) * -0.5px));
-  }
-
-  path {
-    fill: var(--color-text);
-    stroke: var(--color-bg);
-    stroke-width: 2px;
-    paint-order: stroke;
-  }
-
-  circle {
-    fill: var(--color-bg);
-  }
-}
-
 // The names layer, above the dots and rings. The names keep their size on screen: the scale undoes the zoom
 // (--map-zoom) and the box's own scale (--map-unit, box units per screen pixel, set on the svg by
 // the component), so the sizes here are screen pixels. The region font size matches REGION_FONT in
