@@ -101,6 +101,11 @@ test("the header shows the logged-in character and logs out (server and CCP mock
   );
   await expect(page).toHaveScreenshot("header-logged-in.png", { fullPage: true });
 
+  // Still one row (57 px) at the narrowest side-by-side width.
+  await page.setViewportSize({ width: 800, height: 720 });
+  expect((await banner.boundingBox())?.height).toBe(57);
+  await page.setViewportSize({ width: 1280, height: 720 });
+
   await banner.getByRole("button", { name: "Log out" }).click();
   await expect(banner.getByRole("link", { name: "Log in with EVE Online" })).toHaveAttribute(
     "href",
@@ -656,11 +661,11 @@ test("a J-space system found with the search shows a notice and clears the ring"
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
 });
 
-test("the footer opens the about page with the CCP notice and the licences, and back", async ({
+test("the header link opens the about page with the CCP notice and the licences, and back", async ({
   page,
 }) => {
   await page.goto("/");
-  await page.getByRole("contentinfo").getByRole("link", { name: "About and licences" }).click();
+  await page.getByRole("banner").getByRole("link", { name: "About and licences" }).click();
 
   await expect(page).toHaveURL(/#\/about$/);
   await expect(page).toHaveTitle("About and licences – yomawari");
@@ -940,7 +945,7 @@ test("the Local panel analyzes the clipboard and keeps the result over a visit t
   await expect(local.getByRole("status")).toContainText("Leave");
   expect(await scrolled()).toBe(0);
 
-  await page.getByRole("contentinfo").getByRole("link", { name: "About and licences" }).click();
+  await page.getByRole("banner").getByRole("link", { name: "About and licences" }).click();
   await page.getByRole("link", { name: "Back to the map" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   await expect(page.getByRole("rowheader", { name: "Pilot Alpha" })).toBeVisible();
@@ -983,7 +988,8 @@ test("the separator between the map and the panel resizes them by dragging and b
   await expect(separator).toHaveAttribute("aria-valuenow", /\d/);
   await expect(separator).toHaveAttribute("aria-valuemin", /\d/);
   await expect(separator).toHaveAttribute("aria-valuemax", /\d/);
-  const width = async () => Math.round((await panel.boundingBox())?.width ?? 0);
+  // The pane's width: the panel inside it, plus its 8px inset from the window's edge.
+  const width = async () => Math.round((await panel.boundingBox())?.width ?? 0) + 8;
   const mapWidth = async () => Math.round((await map.boundingBox())?.width ?? 0);
   expect(await width()).toBe(420);
 

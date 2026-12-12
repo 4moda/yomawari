@@ -58,9 +58,13 @@
   }
 }
 
+// The page has no padding around the panes (ADR 0013); this keeps the panel off the window's edges.
+// No left side: the separator's strip is the gap there.
 .side {
+  box-sizing: border-box;
   height: 100%;
   min-width: 0;
+  padding: 8px 8px 8px 0;
 }
 
 .aside {
@@ -85,5 +89,10 @@
   .split {
     flex: none;
     height: max(100%, 640px);
+  }
+
+  // Stacked, the separator is above the panel instead.
+  .side {
+    padding: 0 8px 8px;
   }
 }

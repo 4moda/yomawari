@@ -1,6 +1,5 @@
 import { fireEvent, render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { I18nProvider } from "../providers/i18n.provider";
 import { PilotMarker } from "./pilot-marker.component";
 
 function show() {
@@ -8,7 +7,6 @@ function show() {
     <svg>
       <PilotMarker characterId={91000001} name="some Pilot" x={300} y={400.5} />
     </svg>,
-    { wrapper: I18nProvider },
   );
 }
 
@@ -24,7 +22,6 @@ describe("PilotMarker", () => {
     expect(image?.getAttribute("href")).toBe(
       "https://images.evetech.net/characters/91000001/portrait?size=64",
     );
-    expect(image?.querySelector("title")?.textContent).toBe("Portrait of some Pilot");
   });
 
   it("shows the name's first letter when the portrait cannot be loaded", () => {

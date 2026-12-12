@@ -5,6 +5,16 @@
   font-weight: 600;
 }
 
+// The right end of the header. It wraps as one, and inside only when a line is too narrow for it.
+.end {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  justify-content: flex-end;
+  align-items: center;
+  margin-left: auto;
+}
+
 .link {
   color: inherit;
 }

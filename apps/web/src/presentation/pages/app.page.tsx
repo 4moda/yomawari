@@ -25,7 +25,8 @@ import styles from "./app.module.scss";
 
 /**
  * The map page: the whole universe, with a search to find a system, and beside it the information
- * panel (Local analysis, the selected system). The header ends with the EVE Online login.
+ * panel (Local analysis, the selected system). The header ends with the EVE Online login and the
+ * link to the about page; the map and the panel fill the rest of the window.
  */
 export function AppPage() {
   const { t } = useTranslation();
@@ -127,16 +128,22 @@ export function AppPage() {
               setNotice((previous) => (previous === "search.wormhole" ? null : previous));
             }}
           />
-          <AccountStatus
-            state={auth.state}
-            loggingOut={auth.loggingOut}
-            onLogOut={async () => {
-              setNotice(null);
-              const ok = await auth.logOut();
-              if (!ok) setNotice("auth.logoutFailed");
-              return ok;
-            }}
-          />
+          <div className={styles.end}>
+            <AccountStatus
+              state={auth.state}
+              loggingOut={auth.loggingOut}
+              onLogOut={async () => {
+                setNotice(null);
+                const ok = await auth.logOut();
+                if (!ok) setNotice("auth.logoutFailed");
+                return ok;
+              }}
+            />
+            {/* The CCP notice is on the about page; the EVE Developer License wants it kept (7.1). */}
+            <a className={styles.link} href={PAGE_HASH.about}>
+              {t("app.about")}
+            </a>
+          </div>
           {notice !== null && (
             <DismissibleNotice
               message={t(notice)}
@@ -148,12 +155,7 @@ export function AppPage() {
           )}
         </>
       }
-      footer={
-        // The CCP notice is on the about page; the EVE Developer License wants it kept (7.1).
-        <a className={styles.link} href={PAGE_HASH.about}>
-          {t("footer.about")}
-        </a>
-      }
+      flush
     >
       <SplitViewTemplate
         separatorLabel={t("panel.resize")}

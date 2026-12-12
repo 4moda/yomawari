@@ -1,5 +1,4 @@
 import { useId, useState } from "react";
-import { useTranslation } from "react-i18next";
 import { characterPortraitUrl } from "../../domain/portrait-url.service";
 import styles from "./pilot-marker.module.scss";
 
@@ -31,7 +30,6 @@ interface PilotMarkerProps {
  * name's first letter. The marker is decorative: the map says where the pilot is in text.
  */
 export function PilotMarker({ characterId, name, x, y }: PilotMarkerProps) {
-  const { t } = useTranslation();
   const clipId = `portrait-${useId().replace(/:/g, "")}`;
   const [failed, setFailed] = useState(false);
   const radius = PORTRAIT_DIAMETER / 2;
@@ -68,9 +66,7 @@ export function PilotMarker({ characterId, name, x, y }: PilotMarkerProps) {
             onError={() => {
               setFailed(true);
             }}
-          >
-            <title>{t("location.portrait", { name })}</title>
-          </image>
+          />
         )}
         <circle className={styles.rim} cy={middle} r={radius} />
         <text className={styles.name} x={radius + 4} y={middle} dy="0.35em">

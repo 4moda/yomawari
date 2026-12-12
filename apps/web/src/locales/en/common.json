@@ -1,6 +1,7 @@
 {
   "app": {
-    "title": "yomawari"
+    "title": "yomawari",
+    "about": "About and licences"
   },
   "panel": {
     "label": "Information",
@@ -51,7 +52,6 @@
   },
   "location": {
     "here": "{{name}} is in {{system}}.",
-    "portrait": "Portrait of {{name}}",
     "follow": "Follow my location",
     "scopeMissing": "To see your location here, allow it by logging in again.",
     "logInAgain": "Log in again",
@@ -86,9 +86,6 @@
   },
   "notice": {
     "dismiss": "Dismiss"
-  },
-  "footer": {
-    "about": "About and licences"
   },
   "about": {
     "title": "About and licences",

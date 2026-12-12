@@ -1,7 +1,10 @@
 // The results float below the box, over the page.
 .search {
   position: relative;
-  width: 240px;
+
+  // Shrinks before the header wraps.
+  flex: 1 1 120px;
+  max-width: 240px;
 }
 
 .input {
