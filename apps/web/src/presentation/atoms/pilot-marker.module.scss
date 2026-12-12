@@ -1,0 +1,38 @@
+// Screen pixels, like the selection ring: the scale undoes the zoom (--map-zoom) and the box's own
+// scale (--map-unit), and the translate lifts the marker to the dot's upper edge (--map-dot).
+.pilot {
+  pointer-events: none;
+
+  > g {
+    transform: scale(calc(var(--map-unit, 1) / var(--map-zoom, 1)))
+      translate(0, calc(var(--map-dot, 2) * -0.5px));
+  }
+}
+
+.frame {
+  fill: var(--color-surface);
+}
+
+.rim {
+  fill: none;
+  stroke: var(--color-text);
+  stroke-width: 1.5px;
+}
+
+.initial {
+  fill: var(--color-text);
+  font-size: 12px;
+  font-weight: 600;
+  text-anchor: middle;
+}
+
+// A dark halo (stroke painted under the fill) keeps the name readable over dots and lines.
+.name {
+  fill: var(--color-text);
+  font-size: 12px;
+  font-weight: 600;
+  stroke: var(--color-bg);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
