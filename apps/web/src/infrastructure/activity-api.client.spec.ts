@@ -154,4 +154,16 @@ describe("ActivityApiClient", () => {
       code: "internal",
     });
   });
+
+  it("reads the recent kills and rejects a body of another shape", async () => {
+    const body = { kills: [], personalized: false, observedAt: "2026-12-12T12:00:00.000Z" };
+    const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(Response.json(body)));
+    const client = new ActivityApiClient(fetchFn);
+
+    expect(await client.recentKills()).toEqual({ kind: "ok", value: body });
+    expect(fetchFn).toHaveBeenCalledWith("/api/activity/recent-kills");
+
+    fetchFn.mockResolvedValueOnce(Response.json({ kills: [{}] }));
+    expect(await client.recentKills()).toEqual({ kind: "error", code: "internal" });
+  });
 });

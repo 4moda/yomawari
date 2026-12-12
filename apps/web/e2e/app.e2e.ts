@@ -11,6 +11,9 @@ test.beforeEach(async ({ page }) => {
     const systemId = Number(new URL(route.request().url()).searchParams.get("systemId"));
     return route.fulfill({ json: { systemId, kills: [], observedAt } });
   });
+  await page.route("**/api/activity/recent-kills", (route) =>
+    route.fulfill({ json: { kills: [], personalized: false, observedAt } }),
+  );
 });
 
 test("the app page loads and the server answers through the /api proxy", async ({ page }) => {
@@ -1324,4 +1327,89 @@ test("the panel shows the selected system's statistics and recent kills (server 
   await page.getByRole("button", { name: /^Perimeter/ }).click();
   await expect(selected.getByRole("alert")).toHaveText("Could not load kills.");
   await expect(selected.getByRole("listitem")).toHaveCount(0);
+});
+
+test("the universe map marks enemies seen and enemy losses (server mocked)", async ({ page }) => {
+  const observedAt = "2026-12-12T12:00:00.000Z";
+  const ago = (seconds: number) => new Date(Date.parse(observedAt) - seconds * 1000).toISOString();
+  // Ship groups: Frigate, Cruiser, Battleship, Interdictor.
+  const side = (first: number, groups: number[], seconds: number) => ({
+    playerCount: groups.length,
+    friendlyCount: 0,
+    ships: groups.map((shipGroupId) => ({
+      shipGroupId,
+      shipTypeId: null,
+      count: 1,
+      friendlyCount: 0,
+    })),
+    pilots: groups.map((shipGroupId, i) => ({
+      characterId: first + i,
+      name: `Pilot ${String(first + i)}`,
+      corporationId: null,
+      corporationName: null,
+      allianceId: null,
+      allianceName: null,
+      shipTypeId: null,
+      shipGroupId,
+      shipName: null,
+      lastSeenAt: ago(seconds),
+      friendly: false,
+    })),
+  });
+  const report = (
+    systemId: number,
+    attackers: ReturnType<typeof side>,
+    losses: ReturnType<typeof side>,
+  ) => ({
+    killmailId: systemId,
+    systemId,
+    occurredAt: ago(150),
+    victimCharacterId: null,
+    victimName: null,
+    victimCorporationName: null,
+    victimAllianceId: null,
+    victimAllianceName: null,
+    victimShipTypeId: null,
+    victimShipGroupId: null,
+    victimShipName: null,
+    killCount: 1,
+    newestKillAt: ago(150),
+    attackers,
+    losses: { ...losses, latestAt: null },
+  });
+  const nobody = side(1, [], 0);
+  await page.route("**/api/activity/recent-kills", (route) =>
+    route.fulfill({
+      json: {
+        personalized: false,
+        observedAt,
+        kills: [
+          // Jita: three new enemies, one an interdictor, and a loss.
+          report(30000142, side(10, [541, 26, 27], 90), side(20, [25], 150)),
+          // Perimeter: eight a while ago, shown as a number.
+          report(30000144, side(30, [25, 25, 25, 26, 26, 26, 27, 27], 8 * 60 + 30), nobody),
+          // New Caldari: a stale one, standing still.
+          report(30000145, side(50, [26], 13 * 60 + 30), nobody),
+          // Maurasi: only a loss.
+          report(30000140, nobody, side(60, [27], 4 * 60 + 30)),
+        ],
+      },
+    }),
+  );
+
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  // Far out: dots only.
+  await expect(map.locator("[data-system]")).toHaveCount(4);
+  await expect(map.getByText("3 pilots \u00b7 1m")).toHaveCount(0);
+  await expect(page).toHaveScreenshot("universe-map-reports-far.png", { fullPage: true });
+
+  await page.getByLabel("Find a system").fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(map.getByText("3 pilots \u00b7 1m")).toBeVisible();
+  await expect(map.getByText("interdiction")).toBeVisible();
+  await expect(map.getByText("8 pilots \u00b7 8m")).toBeVisible();
+  await expect(page).toHaveScreenshot("universe-map-reports.png", { fullPage: true });
 });

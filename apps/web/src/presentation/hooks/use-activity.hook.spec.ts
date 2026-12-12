@@ -26,7 +26,11 @@ function response(...systems: SystemActivityDto[]): SystemActivityResponse {
 
 function render(fake: Pick<ActivityApi, "systems">, enabled: boolean, strict = false) {
   // The hook reads only `systems`.
-  const api: ActivityApi = { systemKills: vi.fn<ActivityApi["systemKills"]>(), ...fake };
+  const api: ActivityApi = {
+    systemKills: vi.fn<ActivityApi["systemKills"]>(),
+    recentKills: vi.fn<ActivityApi["recentKills"]>(),
+    ...fake,
+  };
   const wrapper = ({ children }: { children: ReactNode }) => {
     const provider = createElement(ActivityApiProvider, { api, children });
     return strict ? createElement(StrictMode, null, provider) : provider;

@@ -45,12 +45,15 @@ import {
   universePaths,
 } from "../../domain/universe-paths.service";
 import { dotSize, nearestSystem } from "../../domain/universe-pick.service";
+import { placeReports } from "../../domain/report-layout.service";
+import { ageMinutes, type Report } from "../../domain/report.value";
 import { COAST_MS, coastBy, type DragMove, easeCoast } from "../../domain/drag-coast.service";
 import { FollowToggle } from "../atoms/follow-toggle.component";
 import { LocationNote } from "../atoms/location-note.component";
 import { type MapColorMode, MapModeSwitch } from "../atoms/map-mode-switch.component";
 import { type Pilot, PilotMarker } from "../atoms/pilot-marker.component";
 import { ZoomControls } from "../atoms/zoom-controls.component";
+import { ReportMarker } from "../molecules/report-marker.component";
 import type { PlayerLocation } from "../hooks/use-player-location.hook";
 import type { UniverseState } from "../hooks/use-universe.hook";
 import styles from "./universe-map.module.scss";
@@ -86,6 +89,7 @@ const GANG_RING_RADIUS = 10;
 const UNFOLLOW_DRAG = 4;
 const NOT_LOCATED: PlayerLocation = { status: "unknown" };
 const NO_PILOTS: readonly Pilot[] = [];
+const NO_REPORTS: readonly Report[] = [];
 /** How long the map's size must stay still before the names are placed for it, in ms. */
 const RESIZE_SETTLE_MS = 100;
 
@@ -121,6 +125,10 @@ interface UniverseMapProps {
    * even for the same system again.
    */
   centreOn: { id: number } | null;
+  /** Who was seen where lately; a system that is not on the map has no marker. */
+  reports?: readonly Report[];
+  /** The time the reports' ages are counted to. */
+  now?: number;
   /** A click picked the system whose dot is nearest to it (the parent selects it). */
   onPick: (id: number) => void;
   /** Where the logged-in character is: what the map follows, or a note says why it cannot. */
@@ -339,6 +347,10 @@ function viewOf(
  * A click picks the nearest system (ADR 0008); the search is the keyboard path to the same
  * systems (`centreOn`).
  *
+ * Each of `reports` marks its system (`ReportMarker`): enemies seen there, and enemies who lost a
+ * ship there. Which markers show details and which move follows the view where the last gesture
+ * ended (`placeReports`).
+ *
  * Each of `pilots` is marked with its portrait and name. While `following`, the map glides to the
  * character (`player`) when it moves, keeping the zoom (from far out, to where the names start), and
  * a drag stops following.
@@ -357,6 +369,8 @@ function UniverseSvg({
   onPick,
   player = NOT_LOCATED,
   pilots = NO_PILOTS,
+  reports = NO_REPORTS,
+  now = 0,
   following = false,
   onFollowingChange,
 }: Omit<UniverseMapProps, "universe"> & { universe: UniverseFile }) {
@@ -446,6 +460,14 @@ function UniverseSvg({
     });
   }, [colorMode, gangs, systems]);
   const names = useMemo(() => universeNames(view, regions, systems), [view, regions, systems]);
+  const systemsById = useMemo(
+    () => new Map(systems.map((system) => [system.id, system])),
+    [systems],
+  );
+  const markers = useMemo(
+    () => placeReports(view, systemsById, reports),
+    [view, systemsById, reports],
+  );
   const ringed = useMemo(() => systems.find(({ id }) => id === selected), [systems, selected]);
   const playerId = player.status === "located" ? player.systemId : null;
   const here = useMemo(() => systems.find(({ id }) => id === playerId), [systems, playerId]);
@@ -738,6 +760,30 @@ function UniverseSvg({
       {playerId !== null && here === undefined && (
         <LocationNote note={{ kind: "offMap", system: offMapName }} />
       )}
+      {/* The report markers' text, beside the picture like the pilots'; not announced on each poll. */}
+      {markers.length > 0 && (
+        <ul className={styles["visually-hidden"]} aria-label={t("report.label")}>
+          {markers.toReversed().map(({ report: { systemId, enemies, losses } }) => {
+            const system = systemsById.get(systemId)?.name ?? "";
+            return (
+              <li key={systemId}>
+                {enemies !== null &&
+                  t("report.summaryEnemies", {
+                    system,
+                    count: enemies.count,
+                    minutes: ageMinutes(enemies.at, now),
+                  })}{" "}
+                {losses !== null &&
+                  t("report.summaryLosses", {
+                    system,
+                    count: losses.count,
+                    minutes: ageMinutes(losses.at, now),
+                  })}
+              </li>
+            );
+          })}
+        </ul>
+      )}
       <p id={hintId} className={styles["visually-hidden"]}>
         {t("universe.hint")}
       </p>
@@ -783,6 +829,18 @@ function UniverseSvg({
               <circle r={RING_RADIUS} />
             </g>
           )}
+          {/* Information layer: under the names, so that system names stay readable. */}
+          {markers.map(({ report, x, y, detailed, orbiting }) => (
+            <ReportMarker
+              key={report.systemId}
+              report={report}
+              now={now}
+              x={x}
+              y={y}
+              detailed={detailed}
+              orbiting={orbiting}
+            />
+          ))}
           {/* Decorative: the map is one picture, and its label says what it is. */}
           <g className={`${styles.names ?? ""} ${styles[names.kind] ?? ""}`} aria-hidden="true">
             {names.names.map(({ id, name, x, y }) => (
@@ -796,7 +854,7 @@ function UniverseSvg({
               </g>
             ))}
           </g>
-          {/* On top, so that no name hides a pilot. */}
+          {/* On top, so that nothing hides a pilot of the viewer's. */}
           {marked.map(({ pilot, system }) => (
             <PilotMarker
               key={pilot.characterId}

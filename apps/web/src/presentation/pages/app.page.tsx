@@ -9,6 +9,7 @@ import { useAuth } from "../hooks/use-auth.hook";
 import { useFollowPlayer } from "../hooks/use-follow-player.hook";
 import { useGangs } from "../hooks/use-gangs.hook";
 import { useJumpBridges } from "../hooks/use-jump-bridges.hook";
+import { useKillReports } from "../hooks/use-kill-reports.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import { useLoginFailed } from "../hooks/use-login-failed.hook";
 import { usePlayerLocation } from "../hooks/use-player-location.hook";
@@ -49,6 +50,8 @@ export function AppPage() {
   const characterId = auth.state.status === "ok" ? (auth.state.value.character?.id ?? null) : null;
   // The logged-in character's Ansiblex jump bridges, drawn on the map; none while logged out.
   const jumpBridges = useJumpBridges(characterId);
+  // Who was seen where lately, without the character's friends.
+  const { reports, now } = useKillReports(characterId);
   // Where the character is (asked again and again while logged in), and whether the map follows.
   const player = usePlayerLocation(characterId);
   const [following, setFollowing] = useFollowPlayer();
@@ -165,6 +168,8 @@ export function AppPage() {
           <UniverseMap
             universe={universe}
             jumpBridges={jumpBridges}
+            reports={reports}
+            now={now}
             colorMode={colorMode}
             onColorModeChange={setColorMode}
             sovereigntyRelations={sovereignty.relations}

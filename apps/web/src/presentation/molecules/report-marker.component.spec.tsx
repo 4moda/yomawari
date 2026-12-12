@@ -1,0 +1,89 @@
+import { render } from "@testing-library/react";
+import { type ComponentProps } from "react";
+import { describe, expect, it } from "vitest";
+import type { ReportPilot, Sighting } from "../../domain/report.value";
+import { I18nProvider } from "../providers/i18n.provider";
+import { ReportMarker } from "./report-marker.component";
+
+const NOW = 10_000_000;
+const pilot = (characterId: number, shipGroupId: number) =>
+  ({ characterId, shipGroupId }) as ReportPilot;
+
+function side(pilots: ReportPilot[], minutesAgo = 2): Sighting {
+  return {
+    at: NOW - minutesAgo * 60_000,
+    count: pilots.length,
+    ships: pilots.map(({ shipGroupId }) => ({ shipGroupId, count: 1 })),
+    pilots,
+  };
+}
+
+function show(
+  enemies: Sighting | null,
+  losses: Sighting | null = null,
+  props: Partial<ComponentProps<typeof ReportMarker>> = {},
+) {
+  const { container } = render(
+    <svg>
+      <ReportMarker
+        report={{ systemId: 30000142, source: "zkillboard", enemies, losses }}
+        now={NOW}
+        x={1}
+        y={2}
+        detailed
+        orbiting
+        {...props}
+      />
+    </svg>,
+    { wrapper: I18nProvider },
+  );
+  return {
+    container,
+    moving: () => container.querySelector("[class*=orbiting]") !== null,
+    texts: () => [...container.querySelectorAll("text")].map((text) => text.textContent),
+    classes: () =>
+      [...container.querySelectorAll("path[data-ship-class]")].map((p) =>
+        p.getAttribute("data-ship-class"),
+      ),
+  };
+}
+
+describe("ReportMarker", () => {
+  it("shows one icon per enemy and says how many and how long ago", () => {
+    const { texts, classes, moving } = show(side([pilot(1, 25), pilot(2, 26)]));
+
+    expect(classes()).toEqual(["small", "medium"]);
+    expect(texts()).toEqual(["2 pilots · 2m"]);
+    expect(moving()).toBe(true);
+  });
+
+  it("shows a number from six pilots on, and warns of an interdictor", () => {
+    const pilots = [541, 25, 25, 25, 25, 25].map((group, i) => pilot(i, group));
+
+    const { texts, classes } = show(side(pilots));
+
+    expect(classes()).toEqual([]);
+    expect(texts()).toEqual(["6", "6 pilots · 2m", "interdiction"]);
+  });
+
+  it("stands still when the sighting is stale or it is not one of the moving ones", () => {
+    expect(show(side([pilot(1, 25)], 13)).moving()).toBe(false);
+    expect(show(side([pilot(1, 25)]), null, { orbiting: false }).moving()).toBe(false);
+  });
+
+  it("shows enemies' losses with the lost ship's class, without a ring", () => {
+    const { container, classes, texts } = show(null, side([pilot(3, 27)]));
+
+    expect(classes()).toEqual(["large"]);
+    expect(texts()).toEqual([]);
+    expect(container.querySelector("circle")).toBeNull();
+  });
+
+  it("is only a dot when zoomed far out", () => {
+    const { container, classes, texts } = show(side([pilot(1, 25)]), null, { detailed: false });
+
+    expect(container.querySelectorAll("circle")).toHaveLength(1);
+    expect(classes()).toEqual([]);
+    expect(texts()).toEqual([]);
+  });
+});

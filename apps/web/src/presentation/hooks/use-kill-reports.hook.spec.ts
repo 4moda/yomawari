@@ -1,0 +1,140 @@
+import type { RecentKillsResponse, RecentPilotDto } from "@yomawari/shared/activity";
+import { act, renderHook } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ActivityApi } from "../../application/activity-api.port";
+import { ActivityApiProvider } from "../providers/activity-api.provider";
+import { KILL_REPORTS_POLL_MS, useKillReports } from "./use-kill-reports.hook";
+
+const OBSERVED = "2026-12-12T12:00:00.000Z";
+const NOW = Date.parse("2030-01-01T00:00:00Z"); // this computer's clock is off
+
+const pilot = (characterId: number, lastSeenAt: string, friendly = false): RecentPilotDto => ({
+  characterId,
+  name: `Pilot ${String(characterId)}`,
+  corporationId: null,
+  corporationName: null,
+  allianceId: null,
+  allianceName: null,
+  shipTypeId: 22456,
+  shipGroupId: 541,
+  shipName: "Sabre",
+  lastSeenAt,
+  friendly,
+});
+const side = (pilots: RecentPilotDto[]) => ({
+  playerCount: pilots.length,
+  friendlyCount: pilots.filter((p) => p.friendly).length,
+  ships:
+    pilots.length === 0
+      ? []
+      : [
+          {
+            shipGroupId: 541,
+            shipTypeId: 22456,
+            count: pilots.length,
+            friendlyCount: pilots.filter((p) => p.friendly).length,
+          },
+        ],
+  pilots,
+});
+const answer: RecentKillsResponse = {
+  observedAt: OBSERVED,
+  personalized: true,
+  kills: [
+    {
+      killmailId: 1,
+      systemId: 30000142,
+      occurredAt: "2026-12-12T11:58:00.000Z",
+      victimCharacterId: null,
+      victimName: null,
+      victimCorporationName: null,
+      victimAllianceId: null,
+      victimAllianceName: null,
+      victimShipTypeId: null,
+      victimShipGroupId: null,
+      victimShipName: null,
+      killCount: 1,
+      newestKillAt: "2026-12-12T11:58:00.000Z",
+      attackers: side([
+        pilot(1, "2026-12-12T11:58:00.000Z"),
+        pilot(2, "2026-12-12T11:59:00.000Z", true),
+      ]),
+      losses: {
+        ...side([pilot(3, "2026-12-12T11:57:00.000Z", true)]),
+        latestAt: "2026-12-12T11:57:00.000Z",
+      },
+    },
+  ],
+};
+
+function setUp(recentKills: ActivityApi["recentKills"]) {
+  const api = { recentKills } as ActivityApi;
+  return renderHook(({ id }) => useKillReports(id), {
+    initialProps: { id: null as number | null },
+    wrapper: ({ children }: { children: ReactNode }) =>
+      createElement(ActivityApiProvider, { api, children }),
+  });
+}
+const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+describe("useKillReports", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("leaves friends out and counts ages on this computer's clock", async () => {
+    const { result } = setUp(() => Promise.resolve({ kind: "ok", value: answer }));
+    await wait(0);
+
+    expect(result.current.now).toBe(NOW);
+    expect(result.current.reports).toMatchObject([
+      {
+        systemId: 30000142,
+        source: "zkillboard",
+        enemies: {
+          at: NOW - 2 * 60_000,
+          count: 1,
+          ships: [{ shipGroupId: 541, count: 1 }],
+          pilots: [{ characterId: 1 }],
+        },
+        losses: null,
+      },
+    ]);
+  });
+
+  it("keeps what it knows while asking fails, and lets it age away", async () => {
+    const recentKills = vi.fn<ActivityApi["recentKills"]>(() =>
+      Promise.resolve({ kind: "error", code: "unavailable" }),
+    );
+    recentKills.mockResolvedValueOnce({ kind: "ok", value: answer });
+    const { result } = setUp(recentKills);
+    await wait(0);
+
+    await wait(KILL_REPORTS_POLL_MS);
+    expect(result.current.reports).toHaveLength(1);
+    expect(recentKills).toHaveBeenCalledTimes(2);
+
+    await wait(20 * 60_000);
+    expect(result.current.reports).toEqual([]);
+  });
+
+  it("shows nothing of another login's answer, and asks again at once", async () => {
+    const recentKills = vi.fn<ActivityApi["recentKills"]>(() =>
+      Promise.resolve({ kind: "ok", value: answer }),
+    );
+    const { result, rerender } = setUp(recentKills);
+    await wait(0);
+
+    rerender({ id: 91000001 });
+    expect(result.current.reports).toEqual([]);
+    await wait(0);
+
+    expect(recentKills).toHaveBeenCalledTimes(2);
+    expect(result.current.reports).toHaveLength(1);
+  });
+});

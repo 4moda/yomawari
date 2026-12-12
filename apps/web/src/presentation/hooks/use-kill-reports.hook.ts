@@ -1,0 +1,107 @@
+import type { RecentKillsResponse, RecentPlayersDto } from "@yomawari/shared/activity";
+import { useEffect, useState } from "react";
+import { currentReports, type Report, type Sighting } from "../../domain/report.value";
+import { useActivityApi } from "../providers/activity-api.provider";
+
+/** How often the recent kills are asked for. */
+export const KILL_REPORTS_POLL_MS = 10_000;
+/** The longest wait between two tries while they cannot be read. */
+export const KILL_REPORTS_MAX_WAIT_MS = 60_000;
+
+export interface Reports {
+  readonly reports: readonly Report[];
+  /** The time the ages are counted to, on this computer's clock. */
+  readonly now: number;
+}
+
+const NONE: Reports = { reports: [], now: 0 };
+
+/** One side without the viewer's friends; null when nobody is left. */
+function toSighting(side: RecentPlayersDto, toLocal: (time: string) => number): Sighting | null {
+  const count = side.playerCount - side.friendlyCount;
+  // The server lists the others first, so they are all here unless there are more than it lists.
+  const pilots = side.pilots
+    .filter(({ friendly }) => !friendly)
+    .map(({ lastSeenAt, ...pilot }) => ({ ...pilot, seenAt: toLocal(lastSeenAt) }));
+  if (count <= 0 || pilots.length === 0) return null;
+  return {
+    at: Math.max(...pilots.map(({ seenAt }) => seenAt)),
+    count,
+    ships: side.ships
+      .map((ship) => ({ shipGroupId: ship.shipGroupId, count: ship.count - ship.friendlyCount }))
+      .filter((ship) => ship.count > 0),
+    pilots,
+  };
+}
+
+/** The server's ages, moved to this computer's clock, so a wrong clock does not matter. */
+function toReports({ kills, observedAt }: RecentKillsResponse, receivedAt: number): Report[] {
+  const toLocal = (time: string) => receivedAt - (Date.parse(observedAt) - Date.parse(time));
+  return kills.map((kill) => ({
+    systemId: kill.systemId,
+    source: "zkillboard",
+    enemies: toSighting(kill.attackers, toLocal),
+    losses: toSighting(kill.losses, toLocal),
+  }));
+}
+
+/**
+ * The recent kills as reports, asked again every few seconds while the tab is visible, and at once
+ * when the login changes (friends are told apart for each character). A failure (503 while the
+ * server has no data, no network) keeps what is known, which still ages and goes, and doubles the
+ * wait, up to a minute. While there is nothing to show, nothing renders again.
+ */
+export function useKillReports(characterId: number | null): Reports {
+  const api = useActivityApi();
+  const [state, setState] = useState<Reports & { characterId: number | null }>({
+    ...NONE,
+    characterId,
+  });
+
+  useEffect(() => {
+    let ended = false;
+    let asking = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let wait = KILL_REPORTS_POLL_MS;
+
+    const ask = async () => {
+      clearTimeout(timer);
+      timer = undefined;
+      asking = true;
+      const result = await api.recentKills().catch(() => null);
+      asking = false;
+      if (ended) return;
+      const now = Date.now();
+      wait =
+        result?.kind === "ok" ? KILL_REPORTS_POLL_MS : Math.min(wait * 2, KILL_REPORTS_MAX_WAIT_MS);
+      setState((last) => {
+        const known = last.characterId === characterId ? last.reports : [];
+        const answered = result?.kind === "ok" ? toReports(result.value, now) : known;
+        const reports = currentReports(answered, now);
+        return reports.length === 0 && last.reports.length === 0
+          ? last
+          : { reports, now, characterId };
+      });
+      if (!document.hidden) timer = setTimeout(() => void ask(), wait);
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        clearTimeout(timer);
+        timer = undefined;
+      } else if (!asking && timer === undefined) {
+        void ask();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    if (!document.hidden) void ask();
+    return () => {
+      ended = true;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [api, characterId]);
+
+  // Another character's friends are not this one's: show nothing until the next answer.
+  return state.characterId === characterId ? state : NONE;
+}

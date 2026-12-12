@@ -123,6 +123,9 @@ function fakeDiplomacy() {
 
 function fakeActivity() {
   return {
+    recentKills: vi.fn<ActivityApi["recentKills"]>(() =>
+      Promise.resolve({ kind: "error", code: "unavailable" }),
+    ),
     systemKills: vi.fn<ActivityApi["systemKills"]>((systemId) =>
       Promise.resolve({
         kind: "ok",
