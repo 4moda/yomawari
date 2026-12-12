@@ -29,6 +29,8 @@ export interface Pilot {
   readonly shipTypeId: number | null;
   readonly shipGroupId: number | null;
   readonly shipName: string | null;
+  /** The kill of the latest appearance. */
+  readonly killmailId: number;
   readonly lastSeenAt: Date;
   readonly friendly: boolean;
 }
@@ -46,6 +48,7 @@ export interface PlayerTally {
 export interface ShipTally {
   readonly shipGroupId: number | null;
   readonly shipTypeId: number | null;
+  readonly shipName: string | null;
   readonly count: number;
   readonly friendlyCount: number;
 }
@@ -130,6 +133,8 @@ export class GetRecentKillsUseCase {
       for (const player of [system.kill.victim, ...attackers.listed, ...losses.listed]) {
         add(player.shipTypeId, player.characterId, player.corporationId, player.allianceId);
       }
+      // The counts by ship are over everyone, so their ships are named too.
+      for (const { shipTypeId } of [...attackers.players, ...losses.players]) add(shipTypeId);
     }
     // One lookup for all the systems; the source keeps the names it has already seen.
     const names = await this.nameSource.resolveNames([...ids]);
@@ -154,6 +159,7 @@ export class GetRecentKillsUseCase {
       friendlyCount: friendly.size,
       ships: countByShip(players, friendly).map((ship) => ({
         shipGroupId: groupOf(ship.shipTypeId),
+        shipName: nameOf(ship.shipTypeId),
         ...ship,
       })),
       pilots: listed.map(pilotOf(friendly)),
@@ -220,7 +226,7 @@ function sideOf(players: readonly SeenPlayer[], friends: FriendCheck): Side {
 function countByShip(
   players: readonly SeenPlayer[],
   friendly: ReadonlySet<number>,
-): Omit<ShipTally, "shipGroupId">[] {
+): Omit<ShipTally, "shipGroupId" | "shipName">[] {
   const ships = new Map<number | null, { count: number; friendlyCount: number }>();
   for (const { characterId, shipTypeId } of players) {
     const ship = ships.get(shipTypeId) ?? { count: 0, friendlyCount: 0 };

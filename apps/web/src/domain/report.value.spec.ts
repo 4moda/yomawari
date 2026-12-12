@@ -13,6 +13,7 @@ const MINUTE = 60_000;
 const seen = (minutesAgo: number): Sighting => ({
   at: NOW - minutesAgo * MINUTE,
   count: 1,
+  ships: [],
   pilots: [],
 });
 const report = (

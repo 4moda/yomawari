@@ -190,7 +190,13 @@ export function AppPage() {
           />
         }
         panelTop={<LocalPanel />}
-        panelBottom={<SystemPanel system={selectedSystem} />}
+        panelBottom={
+          <SystemPanel
+            system={selectedSystem}
+            report={reports.find(({ systemId }) => systemId === selected)}
+            now={now}
+          />
+        }
       />
     </AppShellTemplate>
   );

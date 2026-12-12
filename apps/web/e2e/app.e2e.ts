@@ -1333,25 +1333,32 @@ test("the universe map marks enemies seen and enemy losses (server mocked)", asy
   const observedAt = "2026-12-12T12:00:00.000Z";
   const ago = (seconds: number) => new Date(Date.parse(observedAt) - seconds * 1000).toISOString();
   // Ship groups: Frigate, Cruiser, Battleship.
+  const shipNames = new Map([
+    [25, "Rifter"],
+    [26, "Rupture"],
+    [27, "Tempest"],
+  ]);
   const side = (first: number, groups: number[], seconds: number) => ({
     playerCount: groups.length,
     friendlyCount: 0,
-    ships: groups.map((shipGroupId) => ({
+    ships: [...new Set(groups)].map((shipGroupId) => ({
       shipGroupId,
       shipTypeId: null,
-      count: 1,
+      shipName: shipNames.get(shipGroupId) ?? null,
+      count: groups.filter((other) => other === shipGroupId).length,
       friendlyCount: 0,
     })),
     pilots: groups.map((shipGroupId, i) => ({
       characterId: first + i,
       name: `Pilot ${String(first + i)}`,
-      corporationId: null,
-      corporationName: null,
-      allianceId: null,
-      allianceName: null,
+      corporationId: 98000001,
+      corporationName: "Some Corporation",
+      allianceId: i === 1 ? null : 99000001,
+      allianceName: i === 1 ? null : "Some Alliance",
       shipTypeId: null,
       shipGroupId,
-      shipName: null,
+      shipName: shipNames.get(shipGroupId) ?? null,
+      killmailId: first + i,
       lastSeenAt: ago(seconds),
       friendly: false,
     })),
@@ -1378,6 +1385,13 @@ test("the universe map marks enemies seen and enemy losses (server mocked)", asy
     losses: { ...losses, latestAt: null },
   });
   const nobody = side(1, [], 0);
+  // Portraits and logos come from CCP's image server: plain squares stand in for them.
+  await page.route("https://images.evetech.net/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
+    }),
+  );
   await page.route("**/api/activity/recent-kills", (route) =>
     route.fulfill({
       json: {
@@ -1406,9 +1420,44 @@ test("the universe map marks enemies seen and enemy losses (server mocked)", asy
   await expect(page).toHaveScreenshot("universe-map-reports-far.png", { fullPage: true });
 
   await page.getByLabel("Find a system").fill("Jita");
-  await page.getByRole("button", { name: /^Jita/ }).click();
+  await page.getByRole("list", { name: "Matching systems" }).getByRole("button").first().click();
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
   await expect(map.getByText("3 pilots \u00b7 1m")).toBeVisible();
   await expect(map.getByText("8 pilots \u00b7 8m")).toBeVisible();
+  // The search picked Jita: the panel lists every pilot, with the names and the kill.
+  const panel = page.getByRole("region", { name: "Selected system" });
+  await expect(panel.getByText("Enemies 3 \u00b7 1m")).toBeVisible();
+  await expect(panel.getByRole("link", { name: /Pilot 10.*zKillboard/ })).toHaveAttribute(
+    "href",
+    "https://zkillboard.com/kill/10/",
+  );
+  await expect
+    .poll(() =>
+      panel
+        .locator("img")
+        .evaluateAll((imgs) => imgs.every((img) => (img as HTMLImageElement).complete)),
+    )
+    .toBe(true);
   await expect(page).toHaveScreenshot("universe-map-reports.png", { fullPage: true });
+
+  // A mouse resting on Jita's dot shows its card.
+  const jita = await map.locator('[data-system="30000142"] circle').boundingBox();
+  if (jita === null) throw new Error("Jita has no ring");
+  await page.mouse.move(jita.x + jita.width / 2, jita.y + jita.height / 2);
+  const card = page.getByRole("tooltip");
+  await expect(card).toContainText("Jita");
+  await expect(card).toContainText("Source: zKillboard");
+  await expect
+    .poll(() =>
+      card
+        .locator("img")
+        .evaluateAll((imgs) => imgs.every((img) => (img as HTMLImageElement).complete)),
+    )
+    .toBe(true);
+  await expect(page).toHaveScreenshot("universe-map-report-card.png", { fullPage: true });
+
+  // It goes when the map is pressed.
+  await page.mouse.down();
+  await expect(card).toHaveCount(0);
+  await page.mouse.up();
 });

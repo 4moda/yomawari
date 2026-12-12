@@ -22,11 +22,24 @@ function toSighting(side: RecentPlayersDto, toLocal: (time: string) => number): 
   // The server lists the others first, so they are all here unless there are more than it lists.
   const pilots = side.pilots
     .filter(({ friendly }) => !friendly)
-    .map(({ lastSeenAt, ...pilot }) => ({ ...pilot, seenAt: toLocal(lastSeenAt) }));
+    .map(({ lastSeenAt, killmailId, ...pilot }) => ({
+      ...pilot,
+      link: `https://zkillboard.com/kill/${String(killmailId)}/`,
+      seenAt: toLocal(lastSeenAt),
+    }));
   if (count <= 0 || pilots.length === 0) return null;
+  const ships = side.ships
+    .map(({ shipTypeId, shipGroupId, shipName, count: all, friendlyCount }) => ({
+      shipTypeId,
+      shipGroupId,
+      shipName,
+      count: all - friendlyCount,
+    }))
+    .filter((ship) => ship.count > 0);
   return {
     at: Math.max(...pilots.map(({ seenAt }) => seenAt)),
     count,
+    ships,
     pilots,
   };
 }

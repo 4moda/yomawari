@@ -8,6 +8,15 @@ const SHAPES: Record<ShipClass, string> = {
   other: "M-4 0a4 4 0 1 0 8 0a4 4 0 1 0-8 0Z",
 };
 
+/** The icon of a ship class among text, in the text's colour. */
+export function ShipClassIcon({ shipClass }: { shipClass: ShipClass }) {
+  return (
+    <svg width="10" height="10" viewBox="-5 -5 10 10" fill="currentColor" aria-hidden="true">
+      <ShipClassShape shipClass={shipClass} />
+    </svg>
+  );
+}
+
 /** The shape of a ship class for use inside an svg; the colour is the parent's `fill`. */
 export function ShipClassShape({ shipClass }: { shipClass: ShipClass }) {
   return <path d={SHAPES[shipClass]} data-ship-class={shipClass} />;

@@ -19,6 +19,7 @@ const pilot = (characterId: number, lastSeenAt: string, friendly = false): Recen
   shipTypeId: 22456,
   shipGroupId: 541,
   shipName: "Sabre",
+  killmailId: 1000 + characterId,
   lastSeenAt,
   friendly,
 });
@@ -32,6 +33,7 @@ const side = (pilots: RecentPilotDto[]) => ({
           {
             shipGroupId: 541,
             shipTypeId: 22456,
+            shipName: "Sabre",
             count: pilots.length,
             friendlyCount: pilots.filter((p) => p.friendly).length,
           },
@@ -99,7 +101,8 @@ describe("useKillReports", () => {
         enemies: {
           at: NOW - 2 * 60_000,
           count: 1,
-          pilots: [{ characterId: 1 }],
+          ships: [{ shipTypeId: 22456, shipName: "Sabre", count: 1 }],
+          pilots: [{ characterId: 1, link: "https://zkillboard.com/kill/1001/" }],
         },
         losses: null,
       },
