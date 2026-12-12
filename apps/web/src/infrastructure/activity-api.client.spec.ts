@@ -53,6 +53,7 @@ describe("ActivityApiClient", () => {
           totalValue: 1000.5,
         },
       ],
+      missing: "older",
       observedAt: "2026-12-09T09:00:00.000Z",
     };
     const fetchFn = answering(200, kills);

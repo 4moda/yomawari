@@ -96,10 +96,20 @@ function SystemDetails({ system }: { system: SelectedSystem }) {
         <p className={styles.hint} role={kills.status === "failed" ? "alert" : undefined}>
           {t(`system.kills.${kills.status}`)}
         </p>
-      ) : kills.value.kills.length === 0 ? (
-        <p className={styles.hint}>{t("system.kills.empty")}</p>
       ) : (
-        <SystemKillList kills={kills.value.kills} observedAt={kills.value.observedAt} />
+        <>
+          {/* Above the list: an incomplete list must not read as a quiet system. */}
+          {kills.value.missing !== null && (
+            <p className={styles.hint} role="status">
+              {t(`system.kills.missing.${kills.value.missing}`)}
+            </p>
+          )}
+          {kills.value.kills.length === 0 ? (
+            <p className={styles.hint}>{t("system.kills.empty")}</p>
+          ) : (
+            <SystemKillList kills={kills.value.kills} observedAt={kills.value.observedAt} />
+          )}
+        </>
       )}
     </>
   );

@@ -30,8 +30,10 @@ export interface SystemActivityResponse {
 
 /**
  * Path of one system's recent killmails: `GET /api/activity/kills?systemId=<id>`.
+ * The kills of the server's live feed, filled up with older ones from zKillboard's system list.
  * Errors: ApiErrorResponse (api-error.ts); `badRequest` for a `systemId` that is not a solar
- * system id, `unavailable` when zKillboard cannot be read.
+ * system id, `unavailable` when zKillboard's list cannot be read and the live feed has no kill of
+ * the system.
  */
 export const ACTIVITY_SYSTEM_KILLS_PATH = "/api/activity/kills";
 
@@ -61,6 +63,12 @@ export interface SystemKillsResponse {
   readonly systemId: number;
   /** Newest first, at most `SYSTEM_KILLS_MAX`. */
   readonly kills: readonly SystemKillDto[];
+  /**
+   * null: nothing is known to be missing. "recent": the live feed does not reach back far enough,
+   * so the newest kills may be missing. "older": zKillboard's system list could not be read, so
+   * only the live feed's kills are here.
+   */
+  readonly missing: "recent" | "older" | null;
   /** UTC ISO 8601 time of this answer. */
   readonly observedAt: string;
 }

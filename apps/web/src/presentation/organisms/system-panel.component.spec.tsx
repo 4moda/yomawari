@@ -52,6 +52,7 @@ function fakeApi() {
               totalValue: 5_000_000,
             },
           ],
+          missing: null,
           observedAt,
         },
       }),
@@ -100,11 +101,25 @@ describe("SystemPanel", () => {
     const api = fakeApi();
     api.systemKills.mockResolvedValue({
       kind: "ok",
-      value: { systemId: jita.id, kills: [], observedAt },
+      value: { systemId: jita.id, kills: [], missing: null, observedAt },
     });
     show(jita, api);
 
     expect(await screen.findByText("No recent kills.")).toBeTruthy();
+  });
+
+  it.each([
+    ["recent", "The newest kills may be missing: the live feed is not complete."],
+    ["older", "Older kills are missing: zKillboard could not be read."],
+  ] as const)("says when %s kills may be missing", async (missing, note) => {
+    const api = fakeApi();
+    api.systemKills.mockResolvedValue({
+      kind: "ok",
+      value: { systemId: jita.id, kills: [], missing, observedAt },
+    });
+    show(jita, api);
+
+    expect((await screen.findByRole("status")).textContent).toBe(note);
   });
 
   it("says when the kills and the statistics cannot be loaded", async () => {

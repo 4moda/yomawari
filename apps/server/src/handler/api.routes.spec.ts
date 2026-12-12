@@ -178,6 +178,7 @@ const activity: ApiControllers["activity"] = {
         : {
             systemId: Number(query["systemId"]),
             kills: [],
+            missing: null,
             observedAt: "2026-12-08T12:00:00.000Z",
           },
     ),
@@ -779,7 +780,12 @@ describe("createApiRoutes", () => {
 
     expect(await kills.handle({ query: { systemId: "30000142" }, cookies: {} })).toEqual({
       status: 200,
-      body: { systemId: 30000142, kills: [], observedAt: "2026-12-08T12:00:00.000Z" },
+      body: {
+        systemId: 30000142,
+        kills: [],
+        missing: null,
+        observedAt: "2026-12-08T12:00:00.000Z",
+      },
     });
     expect((await kills.handle({ query: {}, cookies: {} })).status).toBe(400);
   });

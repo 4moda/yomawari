@@ -43,6 +43,7 @@ const systemKillSchema: z.ZodType<SystemKillDto> = z.object({
 const systemKillsResponseSchema: z.ZodType<SystemKillsResponse> = z.object({
   systemId: z.number().int(),
   kills: z.array(systemKillSchema),
+  missing: z.enum(["recent", "older"]).nullable(),
   observedAt: z.iso.datetime(),
 });
 

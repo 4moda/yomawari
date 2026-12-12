@@ -1,9 +1,21 @@
+import { SYSTEM_KILLS_MAX, type SystemKillsResponse } from "@yomawari/shared/activity";
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
 import type { SystemId } from "../../shared-kernel/system-id.value";
 import { ENTITY_NAME_SOURCE_TOKEN, type EntityNameSource } from "./entity-name-source.port";
-import { SYSTEM_KILL_SOURCE_TOKEN, type SystemKillSource } from "./system-kill-source.port";
+import { KILLMAIL_SOURCE_TOKEN, type KillmailSource } from "./killmail-source.port";
+import {
+  SYSTEM_KILL_SOURCE_TOKEN,
+  type SystemKillmail,
+  type SystemKillSource,
+} from "./system-kill-source.port";
+
+/**
+ * How far behind zKillboard's system list can be: it is served with `max-age=3600`, and our client
+ * keeps it 5 minutes more. A live feed that reaches back less far may leave a gap.
+ */
+const SYSTEM_LIST_MAX_LAG_MS = 65 * 60 * 1000;
 
 /** One killmail with the names of its victim; null where there is no one or no name. */
 export interface SystemKill {
@@ -18,14 +30,18 @@ export interface SystemKill {
 }
 
 export interface SystemKillsResult {
-  /** Newest first, as the source gives them. */
+  /** Newest first. */
   readonly kills: readonly SystemKill[];
+  /** What may be missing from `kills` (`SystemKillsResponse.missing`). */
+  readonly missing: SystemKillsResponse["missing"];
   readonly observedAt: Date;
 }
 
 /**
- * The latest killmails of one system with the victims' names (docs/domain/contexts.md). Calls for
- * the same system that overlap share one answer. Rejects when the killmail source fails.
+ * The latest killmails of one system with the victims' names (docs/domain/contexts.md): the live
+ * feed's (`KillmailSource`), filled up with older ones from the system list (`SystemKillSource`),
+ * which lags behind. Calls for the same system that overlap share one answer. Rejects when the
+ * system list fails and the live feed has no kill of the system.
  */
 @injectable()
 export class GetSystemKillsUseCase {
@@ -34,6 +50,7 @@ export class GetSystemKillsUseCase {
   constructor(
     @inject(SYSTEM_KILL_SOURCE_TOKEN) private readonly killSource: SystemKillSource,
     @inject(ENTITY_NAME_SOURCE_TOKEN) private readonly nameSource: EntityNameSource,
+    @inject(KILLMAIL_SOURCE_TOKEN) private readonly liveSource: KillmailSource,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -49,7 +66,7 @@ export class GetSystemKillsUseCase {
   }
 
   private async load(systemId: SystemId): Promise<SystemKillsResult> {
-    const killmails = await this.killSource.fetchSystemKills(systemId);
+    const { killmails, missing } = await this.collect(systemId);
 
     const ids = new Set<number>();
     for (const { victim } of killmails) {
@@ -73,8 +90,65 @@ export class GetSystemKillsUseCase {
         attackerCount,
         totalValue,
       })),
+      missing,
       observedAt: new Date(this.now().getTime()),
     };
+  }
+
+  private async collect(systemId: SystemId) {
+    let listed: readonly SystemKillmail[] = [];
+    let listFailure: { error: unknown } | null = null;
+    try {
+      listed = await this.killSource.fetchSystemKills(systemId);
+    } catch (error) {
+      listFailure = { error };
+    }
+    // Read after the list, so that kills which arrived during that request are included.
+    const live = await this.liveKills(systemId);
+    if (listFailure !== null) {
+      // No kill at all would look like a quiet system.
+      if (live.length === 0) throw listFailure.error;
+      const { error } = listFailure;
+      console.warn(
+        `Only live kills for system ${String(systemId)}: ` +
+          (error instanceof Error ? error.message : String(error)),
+      );
+    }
+
+    // By id; a kill in both is taken from the live feed, which is set last.
+    const byId = new Map([...listed, ...live].map((kill) => [kill.id, kill]));
+    const killmails = [...byId.values()]
+      .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime())
+      .slice(0, SYSTEM_KILLS_MAX);
+
+    const liveSince = this.liveSource.historySince();
+    let missing: SystemKillsResult["missing"] = null;
+    if (listFailure !== null) {
+      // A full list from the live feed has no room for older kills anyway.
+      if (killmails.length < SYSTEM_KILLS_MAX) missing = "older";
+    } else if (
+      liveSince === null ||
+      this.now().getTime() - liveSince.getTime() < SYSTEM_LIST_MAX_LAG_MS
+    ) {
+      missing = "recent";
+    }
+    return { killmails, missing };
+  }
+
+  /** The system's kills the live feed holds; none while it has no current data. */
+  private async liveKills(systemId: SystemId): Promise<SystemKillmail[]> {
+    if (this.liveSource.historySince() === null) return [];
+    // The epoch: everything the source still holds.
+    const kills = await this.liveSource.fetchRecentKills(new Date(0));
+    return kills
+      .filter((kill) => kill.systemId === systemId)
+      .map(({ id, occurredAt, victim, attackers, totalValue }) => ({
+        id,
+        occurredAt,
+        victim,
+        totalValue,
+        attackerCount: attackers.length,
+      }));
   }
 }
 

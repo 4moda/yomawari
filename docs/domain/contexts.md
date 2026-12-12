@@ -98,7 +98,7 @@
   - 船の艦種（group）はキルメールにないので、ポート `ShipGroupSource`（ESI `GET /universe/types/{id}/`、同時に 10 まで、答えはずっと覚え、失敗したら 1 分は聞かない）で引く。
   - 重なる問い合わせは1回にまとめる。データがない間は失敗にし、「キルなし」にしない。
   - API `GET /api/activity/recent-kills`: ログインは要らない（あれば味方を分ける）。データがない間は 503。
-- ユースケース `GetSystemKills`（星系の直近のキル）: 1つの星系のキルメールを zKillboard（`SystemKillSource`、`/api/kills/systemID/<id>/`）から取り、新しい順に最大 15 件（`SYSTEM_KILLS_MAX`）出す。直近1時間に限らない。被害者の船・パイロット・コーポ・アライアンスの名前は ESI（`EntityNameSource`、`POST /universe/names/` を1回）で引き、引けなければ `null`（キルは出す）。読めないキルは飛ばし、返事にキルがあるのに1件も読めなければ失敗とする（「キルなし」にしない）。
+- ユースケース `GetSystemKills`（星系の直近のキル）: 1つの星系のキルメールを、まず `KillmailSource`（メモリーのライブフィード）から取り、zKillboard の星系の一覧（`SystemKillSource`、`/api/kills/systemID/<id>/`）で古い分を補う。一覧は1時間ほど古いことがあるため（`max-age=3600`）。キルメール ID で重複を除き、新しい順に最大 15 件（`SYSTEM_KILLS_MAX`）。直近1時間に限らない。被害者の船・パイロット・コーポ・アライアンスの名前は ESI（`EntityNameSource`、`POST /universe/names/` を1回）で引き、引けなければ `null`（キルは出す）。一覧の読めないキルは飛ばし、返事にキルがあるのに1件も読めなければ一覧の失敗とする。欠けがありうるときは `missing` で知らせ、「キルなし」と見分ける: 一覧が失敗してライブフィードの分だけなら `older`（15 件に満たないとき。ライブフィードにもこの星系のキルがなければ失敗を返す）、ライブフィードにデータがないか 65 分前まで届いていない（起動の直後など）なら `recent`。
   - zKillboard への要求を抑える: 返事は星系ごとに 5 分覚え、同じ星系への同時の問い合わせは1回にまとめ、要求の間は 1 秒以上空け（順番が 5 秒より先になる要求は断り、API は 503）、429 を受けたら `Retry-After` の間は聞かない。zKillboard は 5 分より新しいキルを API に出さない。
   - API `GET /api/activity/kills?systemId=<id>`: `systemId` が星系の ID（30000000〜32999999）でなければ 400、zKillboard が取れなければ 503。
 

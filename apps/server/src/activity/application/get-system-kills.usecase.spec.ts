@@ -3,6 +3,7 @@ import { toSystemId } from "../../shared-kernel/system-id.value";
 import { createKillmail } from "../domain/killmail.entity";
 import type { EntityNameSource } from "./entity-name-source.port";
 import { GetSystemKillsUseCase } from "./get-system-kills.usecase";
+import type { KillmailSource } from "./killmail-source.port";
 import type { SystemKillmail, SystemKillSource } from "./system-kill-source.port";
 
 const NOW = new Date("2026-12-12T12:00:00Z");
@@ -14,6 +15,21 @@ const NOBODY = {
   shipTypeId: null,
   shipGroupId: null,
 };
+
+function ago(minutes: number): Date {
+  return new Date(NOW.getTime() - minutes * 60_000);
+}
+
+function liveKill(id: number, minutesAgo: number, systemId = TAMA) {
+  return createKillmail({
+    id,
+    occurredAt: ago(minutesAgo),
+    systemId,
+    victim: NOBODY,
+    attackers: [NOBODY, NOBODY, NOBODY],
+    totalValue: 5000,
+  });
+}
 
 function kill(id: number, minutesAgo: number, victim = {}): SystemKillmail {
   const killmail = createKillmail({
@@ -34,8 +50,16 @@ function setUp(kills: SystemKillmail[], names: [number, string][] = []) {
   const resolveNames = vi.fn<EntityNameSource["resolveNames"]>(() =>
     Promise.resolve(new Map(names)),
   );
-  const useCase = new GetSystemKillsUseCase({ fetchSystemKills }, { resolveNames }, () => NOW);
-  return { useCase, fetchSystemKills, resolveNames };
+  // A live feed that holds nothing and covers two hours, unless a test fills it.
+  const fetchRecentKills = vi.fn<KillmailSource["fetchRecentKills"]>(() => Promise.resolve([]));
+  const historySince = vi.fn<KillmailSource["historySince"]>(() => ago(120));
+  const useCase = new GetSystemKillsUseCase(
+    { fetchSystemKills },
+    { resolveNames },
+    { fetchRecentKills, historySince },
+    () => NOW,
+  );
+  return { useCase, fetchSystemKills, resolveNames, fetchRecentKills, historySince };
 }
 
 describe("GetSystemKillsUseCase", () => {
@@ -87,5 +111,62 @@ describe("GetSystemKillsUseCase", () => {
     fetchSystemKills.mockRejectedValueOnce(new Error("zKillboard answered 502"));
 
     await expect(useCase.execute(TAMA)).rejects.toThrow("502");
+  });
+
+  it("puts the live feed's kills first, once each, and fills in older ones from the list", async () => {
+    const { useCase, fetchRecentKills } = setUp([kill(2, 30), kill(1, 40)]);
+    fetchRecentKills.mockResolvedValue([
+      liveKill(2, 30),
+      liveKill(3, 1),
+      liveKill(4, 2, toSystemId(30000142)),
+    ]);
+
+    const result = await useCase.execute(TAMA);
+
+    expect(result.kills.map(({ killmailId }) => killmailId)).toEqual([3, 2, 1]);
+    // From the live feed, not the list.
+    expect(result.kills[1]).toMatchObject({ attackerCount: 3, totalValue: 5000 });
+    expect(result.missing).toBeNull();
+  });
+
+  it("answers from the live feed when the list fails, and says older kills are missing", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { useCase, fetchSystemKills, fetchRecentKills } = setUp([]);
+    fetchSystemKills.mockRejectedValue(new Error("zKillboard answered 500"));
+    fetchRecentKills.mockResolvedValue([liveKill(3, 1)]);
+
+    const result = await useCase.execute(TAMA);
+
+    expect(result.kills.map(({ killmailId }) => killmailId)).toEqual([3]);
+    expect(result.missing).toBe("older");
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it("misses nothing when the list fails but the live feed fills the whole answer", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { useCase, fetchSystemKills, fetchRecentKills } = setUp([]);
+    fetchSystemKills.mockRejectedValue(new Error("zKillboard answered 500"));
+    fetchRecentKills.mockResolvedValue(Array.from({ length: 16 }, (_, i) => liveKill(i + 1, i)));
+
+    const result = await useCase.execute(TAMA);
+
+    expect(result.kills).toHaveLength(15);
+    expect(result.kills[0]?.killmailId).toBe(1);
+    expect(result.missing).toBeNull();
+    warn.mockRestore();
+  });
+
+  it.each([
+    ["has no data", null],
+    ["is still filling up", ago(10)],
+  ])("says the newest may be missing while the live feed %s", async (_, since) => {
+    const { useCase, historySince } = setUp([kill(1, 40)]);
+    historySince.mockReturnValue(since);
+
+    const result = await useCase.execute(TAMA);
+
+    expect(result.kills).toHaveLength(1);
+    expect(result.missing).toBe("recent");
   });
 });
