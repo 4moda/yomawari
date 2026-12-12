@@ -1,9 +1,5 @@
-// Laid over the bottom left corner of the map, clear of the buttons at the top.
+// The map stacks its notes in its bottom left corner.
 .note {
-  position: absolute;
-  bottom: 8px;
-  left: 8px;
-  max-width: calc(100% - 16px);
   box-sizing: border-box;
   margin: 0;
   padding: 4px 8px;

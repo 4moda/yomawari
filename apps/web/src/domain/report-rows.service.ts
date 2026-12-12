@@ -27,6 +27,15 @@ export function reportRows({ ships, pilots }: Sighting, byShip: boolean): Report
   ];
 }
 
+/**
+ * How many of `total` lines each of two lists gets: half each, and what one does not need goes to
+ * the other.
+ */
+export function shareRows(first: number, second: number, total: number): [number, number] {
+  const firstShare = Math.min(first, Math.max(Math.ceil(total / 2), total - second));
+  return [firstShare, Math.min(second, total - firstShare)];
+}
+
 export function shipKey({ shipTypeId, shipName }: ReportShip): number | string | null {
   return shipTypeId ?? shipName;
 }

@@ -52,6 +52,7 @@
   },
   "report": {
     "label": "Reports from the last 15 minutes",
+    "contactsMissing": "Could not read your contacts: friends may show as enemies.",
     "heading": "Last 15 minutes",
     "none": "No reports in the last 15 minutes.",
     "incomplete": "Reports of the last 15 minutes are still coming in.",

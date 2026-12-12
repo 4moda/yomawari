@@ -46,7 +46,6 @@ import {
   universePaths,
 } from "../../domain/universe-paths.service";
 import { dotSize, nearestSystem } from "../../domain/universe-pick.service";
-import { placeCard } from "../../domain/hover-card-placement.service";
 import { jumpDistance } from "../../domain/jump-distance.service";
 import { placeReports } from "../../domain/report-layout.service";
 import { ageMinutes, type Report } from "../../domain/report.value";
@@ -136,6 +135,8 @@ interface UniverseMapProps {
   now?: number;
   /** Whether a system without a report really had none. */
   reportsComplete?: boolean;
+  /** The reports cannot tell the logged-in character's friends apart. */
+  contactsMissing?: boolean;
   /** A click picked the system whose dot is nearest to it (the parent selects it). */
   onPick: (id: number) => void;
   /** Where the logged-in character is: what the map follows, or a note says why it cannot. */
@@ -382,6 +383,7 @@ function UniverseSvg({
   reports = NO_REPORTS,
   now = 0,
   reportsComplete = false,
+  contactsMissing = false,
   following = false,
   onFollowingChange,
 }: Omit<UniverseMapProps, "universe"> & { universe: UniverseFile }) {
@@ -724,15 +726,15 @@ function UniverseSvg({
   };
 
   // Where a system is now in the frame, for its card.
-  const cardPlace = (svg: SVGSVGElement, system: { x: number; y: number }) => {
+  const cardAnchor = (svg: SVGSVGElement, system: { x: number; y: number }) => {
     const transform = zoomTransform(svg);
     const { unit, area } = viewOf(svg, transform, { width, height });
     const [px, py] = transform.apply([system.x, system.y]);
     const { width: shownWidth, height: shownHeight } = svg.getBoundingClientRect();
-    return placeCard(
-      { x: (px - area.left) / unit, y: (py - area.top) / unit },
-      { width: shownWidth, height: shownHeight },
-    );
+    return {
+      point: { x: (px - area.left) / unit, y: (py - area.top) / unit },
+      frame: { width: shownWidth, height: shownHeight },
+    };
   };
 
   // The mouse only: a finger has no hover, and its tap selects.
@@ -749,13 +751,13 @@ function UniverseSvg({
       y: event.clientY - top,
     });
     if (system === null) hide();
-    else point({ id: system.id, place: cardPlace(svg, system) });
+    else point(system.id, () => cardAnchor(svg, system));
   };
 
   const focusReport = (id: number) => {
     const svg = svgRef.current;
     const system = systemsById.get(id);
-    if (svg !== null && system !== undefined) show({ id, place: cardPlace(svg, system) });
+    if (svg !== null && system !== undefined) show({ id, at: cardAnchor(svg, system) });
   };
 
   // The card of the hovered or focused system, with the report as it is now.
@@ -775,7 +777,7 @@ function UniverseSvg({
         report={reports.find(({ systemId }) => systemId === system.id)}
         complete={reportsComplete}
         now={now}
-        place={shown.place}
+        at={shown.at}
       />
     );
   })();
@@ -827,15 +829,18 @@ function UniverseSvg({
           {t("location.here", { name: pilot.name, system: system.name })}
         </p>
       ))}
-      {player.status === "scopeMissing" && <LocationNote note={{ kind: "scopeMissing" }} />}
-      {playerId !== null && here === undefined && (
-        <LocationNote note={{ kind: "offMap", system: offMapName }} />
-      )}
+      <div className={styles.notes}>
+        {contactsMissing && <LocationNote note={{ kind: "contactsMissing" }} />}
+        {player.status === "scopeMissing" && <LocationNote note={{ kind: "scopeMissing" }} />}
+        {playerId !== null && here === undefined && (
+          <LocationNote note={{ kind: "offMap", system: offMapName }} />
+        )}
+      </div>
       {/* The report markers' text, beside the picture like the pilots', and the keyboard's way to
           their cards; not announced on each poll. */}
       {markers.length > 0 && (
         <ul className={styles["visually-hidden"]} aria-label={t("report.label")}>
-          {markers.toReversed().map(({ report: { systemId, enemies, losses } }) => {
+          {markers.map(({ report: { systemId, enemies, losses } }) => {
             const system = systemsById.get(systemId)?.name ?? "";
             return (
               <li key={systemId}>
@@ -946,6 +951,10 @@ function UniverseSvg({
           {/* On top, so that nothing hides a pilot of the viewer's. */}
           {marked.map(({ pilot, system }) => (
             <PilotMarker
+              raised={markers.some(
+                ({ report, detailed }) =>
+                  detailed && report.enemies !== null && report.systemId === system.id,
+              )}
               key={pilot.characterId}
               characterId={pilot.characterId}
               name={pilot.name}

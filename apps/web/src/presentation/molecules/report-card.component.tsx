@@ -1,6 +1,7 @@
 import type { UniverseSystem } from "@yomawari/shared/universe";
+import { useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import type { CardPlacement } from "../../domain/hover-card-placement.service";
+import { type CardAnchor, placeCard } from "../../domain/hover-card-placement.service";
 import type { Report } from "../../domain/report.value";
 import { SecurityBadge } from "../atoms/security-badge.component";
 import { ReportDetails } from "./report-details.component";
@@ -16,10 +17,13 @@ interface ReportCardProps {
   report: Report | undefined;
   complete: boolean;
   now: number;
-  place: CardPlacement;
+  at: CardAnchor;
 }
 
-/** What the map shows beside a system under the pointer or the keyboard focus. */
+/**
+ * What the map shows beside a system under the pointer or the keyboard focus. It measures itself
+ * after each change and moves to where it fits (`placeCard`), before the browser paints.
+ */
 export function ReportCard({
   id,
   system,
@@ -29,12 +33,23 @@ export function ReportCard({
   report,
   complete,
   now,
-  place,
+  at,
 }: ReportCardProps) {
   const { t } = useTranslation();
+  const card = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = card.current;
+    if (element === null) return;
+    const { left, top } = placeCard(at, {
+      width: element.offsetWidth,
+      height: element.offsetHeight,
+    });
+    element.style.left = `${String(left)}px`;
+    element.style.top = `${String(top)}px`;
+  });
 
   return (
-    <div id={id} className={styles.card} style={place} role="tooltip">
+    <div ref={card} id={id} className={styles.card} role="tooltip">
       <p className={styles.title}>
         {system.name}{" "}
         <SecurityBadge securityStatus={system.securityStatus} band={system.securityBand} />

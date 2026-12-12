@@ -15,7 +15,7 @@ function show(props: Partial<ComponentProps<typeof ReportCard>> = {}) {
       report={undefined}
       complete
       now={0}
-      place={{ left: 10, top: 20 }}
+      at={{ point: { x: 10, y: 20 }, frame: { width: 800, height: 600 } }}
       {...props}
     />,
     { wrapper: I18nProvider },
@@ -31,7 +31,8 @@ describe("ReportCard", () => {
     expect(card.textContent).toContain("Kimotoro · The Forge");
     expect(card.textContent).toContain("3 jumps from you");
     expect(card.textContent).toContain("No reports in the last 15 minutes.");
-    expect(card.style.left).toBe("10px");
+    // Unmeasured in this DOM, so beside the point; e2e checks the fit with a real size.
+    expect(card.style.left).toBe("34px");
   });
 
   it("leaves out the distance when the character's place is not known", () => {

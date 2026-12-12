@@ -1,12 +1,12 @@
 import { useTranslation } from "react-i18next";
-import { FLEET_FROM, reportRows, shipKey } from "../../domain/report-rows.service";
+import { FLEET_FROM, reportRows, shareRows, shipKey } from "../../domain/report-rows.service";
 import { ageMinutes, type Report, type Sighting } from "../../domain/report.value";
 import { PilotRow } from "./pilot-row.component";
 import { ShipRow } from "./ship-row.component";
 import styles from "./report-details.module.scss";
 
-/** How many lines of each side the hover card shows. */
-const CARD_ROWS = 5;
+/** How many lines the hover card shows, both sides together. */
+const CARD_ROWS = 8;
 
 interface ReportDetailsProps {
   /** Undefined when nothing was reported in the system. */
@@ -38,9 +38,19 @@ export function ReportDetails({ report, complete, now, detailed = false }: Repor
       </div>
     );
   }
-  const side = (heading: "enemiesHeading" | "lossesHeading", sighting: Sighting) => {
-    const all = reportRows(sighting, !detailed && sighting.count >= FLEET_FROM);
-    const rows = detailed ? all : all.slice(0, CARD_ROWS);
+  const linesOf = (sighting: Sighting | null) =>
+    sighting === null ? [] : reportRows(sighting, !detailed && sighting.count >= FLEET_FROM);
+  const enemies = linesOf(report.enemies);
+  const losses = linesOf(report.losses);
+  const [enemyRows, lossRows] = detailed
+    ? [enemies.length, losses.length]
+    : shareRows(enemies.length, losses.length, CARD_ROWS);
+
+  const side = (
+    heading: "enemiesHeading" | "lossesHeading",
+    sighting: Sighting,
+    rows: ReturnType<typeof reportRows>,
+  ) => {
     const more = sighting.count - rows.reduce((sum, row) => sum + row.count, 0);
     return (
       <>
@@ -70,8 +80,9 @@ export function ReportDetails({ report, complete, now, detailed = false }: Repor
 
   return (
     <div className={styles.details}>
-      {report.enemies !== null && side("enemiesHeading", report.enemies)}
-      {report.losses !== null && side("lossesHeading", report.losses)}
+      {report.enemies !== null &&
+        side("enemiesHeading", report.enemies, enemies.slice(0, enemyRows))}
+      {report.losses !== null && side("lossesHeading", report.losses, losses.slice(0, lossRows))}
       <p className={styles.note}>{t("report.source", { source: "zKillboard" })}</p>
     </div>
   );

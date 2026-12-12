@@ -45,12 +45,12 @@ function show(value: Report | undefined, detailed = false, complete = true) {
 }
 
 describe("ReportDetails", () => {
-  it("lists a few pilots of each side and says how many more there are", () => {
-    const { text, rows } = show(report);
+  it("shows 8 lines over both sides and says how many more there are", () => {
+    const { text, rows } = show({ ...report, enemies: sighting(10) });
 
-    expect(rows).toBe(6);
-    expect(text).toContain("Enemies 6 · 2m");
-    expect(text).toContain("+1 more");
+    expect(rows).toBe(8); // 7 enemies and the one loss
+    expect(text).toContain("Enemies 10 · 2m");
+    expect(text).toContain("+3 more");
     expect(text).toContain("Enemy losses 1 · 2m");
     expect(text).toContain("Source: zKillboard");
   });

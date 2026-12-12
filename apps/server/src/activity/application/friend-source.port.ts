@@ -14,7 +14,10 @@ export interface FriendCheck {
     readonly corporationId: number | null;
     readonly allianceId: number | null;
   }): boolean;
-  /** False when logged out or the contacts could not be read: then nobody is a friend. */
+  /**
+   * False when logged out (nobody is a friend then) or the contacts could not be read (then only
+   * the own corporation and alliance are, if those are known).
+   */
   readonly personalized: boolean;
 }
 

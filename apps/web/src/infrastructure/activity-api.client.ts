@@ -110,6 +110,9 @@ const recentKillsResponseSchema: z.ZodType<RecentKillsResponse> = z.object({
   observedAt: z.iso.datetime(),
 });
 
+/** How long the poll of the recent kills waits: a request that hangs would stop the polling. */
+const RECENT_KILLS_TIMEOUT_MS = 10_000;
+
 /** The activity API over HTTP, on the same origin. */
 export class ActivityApiClient implements ActivityApi {
   constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
@@ -119,7 +122,9 @@ export class ActivityApiClient implements ActivityApi {
   }
 
   recentKills(): Promise<ApiResult<RecentKillsResponse>> {
-    return this.get(ACTIVITY_RECENT_KILLS_PATH, recentKillsResponseSchema);
+    return this.get(ACTIVITY_RECENT_KILLS_PATH, recentKillsResponseSchema, {
+      signal: AbortSignal.timeout(RECENT_KILLS_TIMEOUT_MS),
+    });
   }
 
   systemKills(systemId: number): Promise<ApiResult<SystemKillsResponse>> {
@@ -127,9 +132,13 @@ export class ActivityApiClient implements ActivityApi {
     return this.get(`${ACTIVITY_SYSTEM_KILLS_PATH}?${query.toString()}`, systemKillsResponseSchema);
   }
 
-  private async get<T>(url: string, schema: z.ZodType<T>): Promise<ApiResult<T>> {
+  private async get<T>(
+    url: string,
+    schema: z.ZodType<T>,
+    init?: RequestInit,
+  ): Promise<ApiResult<T>> {
     try {
-      const response = await this.fetchFn(url);
+      const response = await (init ? this.fetchFn(url, init) : this.fetchFn(url));
       const body: unknown = await response.json();
       if (isApiErrorResponse(body)) return { kind: "error", code: body.error.code };
       const parsed = schema.safeParse(body);

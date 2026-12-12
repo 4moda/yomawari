@@ -21,9 +21,11 @@ export interface Reports {
    * whole window (the server may be warming up) and left no system out.
    */
   readonly complete: boolean;
+  /** Logged in, but the server could not read the contacts: friends may show as enemies. */
+  readonly contactsMissing: boolean;
 }
 
-const NONE: Reports = { reports: [], now: 0, complete: false };
+const NONE: Reports = { reports: [], now: 0, complete: false, contactsMissing: false };
 
 /** One side without the viewer's friends; null when nobody is left. */
 function toSighting(side: RecentPlayersDto, toLocal: (time: string) => number): Sighting | null {
@@ -102,12 +104,17 @@ export function useKillReports(characterId: number | null): Reports {
         const answered = result?.kind === "ok" ? toReports(result.value, now) : known;
         const reports = currentReports(answered, now);
         const complete = result?.kind === "ok" && isComplete(result.value);
+        let contactsMissing = last.characterId === characterId && last.contactsMissing;
+        if (result?.kind === "ok") {
+          contactsMissing = characterId !== null && !result.value.personalized;
+        }
         const unchanged =
           reports.length === 0 &&
           last.reports.length === 0 &&
           complete === last.complete &&
+          contactsMissing === last.contactsMissing &&
           characterId === last.characterId;
-        return unchanged ? last : { reports, now, complete, characterId };
+        return unchanged ? last : { reports, now, complete, contactsMissing, characterId };
       });
       if (!document.hidden) timer = setTimeout(() => void ask(), wait);
     };

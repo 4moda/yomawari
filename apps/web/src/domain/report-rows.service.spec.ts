@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reportRows, shipKey } from "./report-rows.service";
+import { reportRows, shipKey, shareRows } from "./report-rows.service";
 import type { ReportPilot, Sighting } from "./report.value";
 
 const hurricane = { shipTypeId: 24702, shipGroupId: 419, shipName: "Hurricane" };
@@ -42,5 +42,14 @@ describe("reportRows", () => {
 
   it("tells ships apart by type, or by name without one", () => {
     expect([hurricane, perseverance].map(shipKey)).toEqual([24702, "Perseverance"]);
+  });
+});
+
+describe("shareRows", () => {
+  it("halves the lines and gives what one side does not need to the other", () => {
+    expect(shareRows(10, 10, 8)).toEqual([4, 4]);
+    expect(shareRows(10, 1, 8)).toEqual([7, 1]);
+    expect(shareRows(2, 10, 8)).toEqual([2, 6]);
+    expect(shareRows(0, 3, 8)).toEqual([0, 3]);
   });
 });
