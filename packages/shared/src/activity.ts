@@ -64,3 +64,45 @@ export interface SystemKillsResponse {
   /** UTC ISO 8601 time of this answer. */
   readonly observedAt: string;
 }
+
+/**
+ * Path of the recent kills on the map: `GET /api/activity/recent-kills`. The newest killmail of
+ * each system with one in the last `RECENT_KILL_WINDOW_MS`, newest first.
+ * Errors: ApiErrorResponse (api-error.ts); `unavailable` while the server has no killmail data,
+ * which is not the same as an empty list (no kills).
+ */
+export const ACTIVITY_RECENT_KILLS_PATH = "/api/activity/recent-kills";
+
+/** How long a kill counts as recent. */
+export const RECENT_KILL_WINDOW_MS = 15 * 60 * 1000;
+
+/** The most systems one answer holds: the ones with the newest kills. */
+export const RECENT_KILLS_MAX = 200;
+
+/**
+ * The newest killmail of one system. A name or id of the victim is null when there is none (NPC,
+ * structure, no alliance); a name is also null when it could not be looked up.
+ */
+export interface RecentKillDto {
+  /** zKillboard shows it at `https://zkillboard.com/kill/<killmailId>/`. */
+  readonly killmailId: number;
+  readonly systemId: number;
+  /** UTC ISO 8601. */
+  readonly occurredAt: string;
+  /** The portrait is `https://images.evetech.net/characters/<id>/portrait`. */
+  readonly victimCharacterId: number | null;
+  readonly victimName: string | null;
+  readonly victimCorporationName: string | null;
+  /** The logo is `https://images.evetech.net/alliances/<id>/logo`. */
+  readonly victimAllianceId: number | null;
+  readonly victimAllianceName: string | null;
+  readonly victimShipName: string | null;
+  readonly attackerCount: number;
+}
+
+/** Body of `GET /api/activity/recent-kills`. */
+export interface RecentKillsResponse {
+  readonly kills: readonly RecentKillDto[];
+  /** UTC ISO 8601 time of this answer: ages are counted from it, not from the browser's clock. */
+  readonly observedAt: string;
+}

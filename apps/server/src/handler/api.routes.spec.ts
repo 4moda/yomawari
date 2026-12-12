@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { ACTIVITY_SYSTEM_KILLS_PATH, ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
+import {
+  ACTIVITY_RECENT_KILLS_PATH,
+  ACTIVITY_SYSTEM_KILLS_PATH,
+  ACTIVITY_SYSTEMS_PATH,
+} from "@yomawari/shared/activity";
 import { apiError } from "@yomawari/shared/api-error";
 import {
   AUTH_CALLBACK_PATH,
@@ -145,6 +149,7 @@ const diplomacy: ApiControllers["diplomacy"] = {
 };
 
 const activity: ApiControllers["activity"] = {
+  recentKills: () => Promise.resolve({ kills: [], observedAt: "2026-12-08T12:00:00.000Z" }),
   systems: () =>
     Promise.resolve({
       systems: [
@@ -726,6 +731,26 @@ describe("createApiRoutes", () => {
         error: { code: "unavailable", message: "System activity data is temporarily unavailable" },
       },
     });
+  });
+
+  it("routes GET /api/activity/recent-kills, with 503 while there is no data", async () => {
+    expect(await route(ACTIVITY_RECENT_KILLS_PATH).handle(noCookies)).toEqual({
+      status: 200,
+      body: { kills: [], observedAt: "2026-12-08T12:00:00.000Z" },
+    });
+
+    const failingTable = createApiRoutes(
+      {
+        ...controllers,
+        activity: {
+          ...activity,
+          recentKills: () => Promise.resolve(apiError("unavailable", "No data")),
+        },
+      },
+      { secureCookies: false },
+    );
+    const failing = find("GET", ACTIVITY_RECENT_KILLS_PATH, failingTable);
+    expect((await failing.handle(noCookies)).status).toBe(503);
   });
 
   it("routes GET /api/activity/kills with the query", async () => {

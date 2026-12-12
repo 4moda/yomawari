@@ -2,6 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Container } from "../../di/container";
 import { ACTIVITY_SOURCE_TOKEN, type ActivitySource } from "../application/activity-source.port";
 import {
+  GET_RECENT_KILLS_USECASE_TOKEN,
+  GetRecentKillsUseCase,
+} from "../application/get-recent-kills.usecase";
+import {
   GET_SYSTEM_ACTIVITY_USECASE_TOKEN,
   GetSystemActivityUseCase,
 } from "../application/get-system-activity.usecase";
@@ -81,6 +85,11 @@ function makeController(
       { resolveNames: () => Promise.resolve(new Map([[587, "Rifter"]])) },
       () => NOW,
     ),
+    new GetRecentKillsUseCase(
+      killmailSource,
+      { resolveNames: () => Promise.resolve(new Map()) },
+      () => NOW,
+    ),
   );
 }
 
@@ -107,6 +116,7 @@ describe("ActivityController", () => {
       useValue: { resolveNames: () => Promise.resolve(new Map()) },
     });
     container.register(GET_SYSTEM_KILLS_USECASE_TOKEN, { useClass: GetSystemKillsUseCase });
+    container.register(GET_RECENT_KILLS_USECASE_TOKEN, { useClass: GetRecentKillsUseCase });
     container.register(ACTIVITY_CONTROLLER_TOKEN, { useClass: ActivityController });
 
     expect(container.resolve(ACTIVITY_CONTROLLER_TOKEN)).toBeInstanceOf(ActivityController);
@@ -145,6 +155,36 @@ describe("ActivityController", () => {
     });
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls.flat().join(" ")).toContain("ESI answered 503");
+  });
+
+  it("returns the recent kills with ISO times", async () => {
+    expect(await makeController().recentKills()).toEqual({
+      kills: [
+        {
+          killmailId: 1001,
+          systemId: 30004759,
+          occurredAt: "2026-12-08T11:45:00.000Z",
+          victimCharacterId: null,
+          victimName: null,
+          victimCorporationName: null,
+          victimAllianceId: null,
+          victimAllianceName: null,
+          victimShipName: null,
+          attackerCount: 0,
+        },
+      ],
+      observedAt: "2026-12-08T12:00:00.000Z",
+    });
+  });
+
+  it("returns 503 unavailable, not an empty list, while there is no killmail data", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const controller = makeController(undefined, {
+      historySince: () => null,
+      fetchRecentKills: () => Promise.reject(new Error("No current data")),
+    });
+
+    expect(await controller.recentKills()).toMatchObject({ error: { code: "unavailable" } });
   });
 
   it("returns a system's kills with names and ISO times", async () => {

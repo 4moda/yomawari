@@ -1,6 +1,10 @@
 import { ACTIVITY_SOURCE_TOKEN } from "../activity/application/activity-source.port";
 import { ENTITY_NAME_SOURCE_TOKEN } from "../activity/application/entity-name-source.port";
 import {
+  GET_RECENT_KILLS_USECASE_TOKEN,
+  GetRecentKillsUseCase,
+} from "../activity/application/get-recent-kills.usecase";
+import {
   GET_SYSTEM_ACTIVITY_USECASE_TOKEN,
   GetSystemActivityUseCase,
 } from "../activity/application/get-system-activity.usecase";
@@ -206,6 +210,7 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(SYSTEM_KILL_SOURCE_TOKEN, { useClass: ZkillboardSystemKillsClient });
   container.register(ENTITY_NAME_SOURCE_TOKEN, { useClass: EsiNamesClient });
   container.register(GET_SYSTEM_KILLS_USECASE_TOKEN, { useClass: GetSystemKillsUseCase });
+  container.register(GET_RECENT_KILLS_USECASE_TOKEN, { useClass: GetRecentKillsUseCase });
   container.register(ACTIVITY_CONTROLLER_TOKEN, { useClass: ActivityController });
 
   // Threat — composition bridges Activity killmails and Cartography system names into Threat ports.

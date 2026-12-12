@@ -1,5 +1,6 @@
 import {
   ACTIVITY_SYSTEM_ID_PARAM,
+  type RecentKillsResponse,
   type SystemActivityResponse,
   type SystemKillsResponse,
 } from "@yomawari/shared/activity";
@@ -8,6 +9,10 @@ import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
 import { toSystemId } from "../../shared-kernel/system-id.value";
+import {
+  GET_RECENT_KILLS_USECASE_TOKEN,
+  type GetRecentKillsUseCase,
+} from "../application/get-recent-kills.usecase";
 import {
   GET_SYSTEM_ACTIVITY_USECASE_TOKEN,
   type GetSystemActivityUseCase,
@@ -29,6 +34,8 @@ export class ActivityController {
     private readonly getSystemActivity: GetSystemActivityUseCase,
     @inject(GET_SYSTEM_KILLS_USECASE_TOKEN)
     private readonly getSystemKills: GetSystemKillsUseCase,
+    @inject(GET_RECENT_KILLS_USECASE_TOKEN)
+    private readonly getRecentKills: GetRecentKillsUseCase,
   ) {}
 
   async systems(): Promise<SystemActivityResponse | ApiErrorResponse> {
@@ -51,6 +58,20 @@ export class ActivityController {
     } catch (error) {
       console.warn(`Could not load system activity: ${messageOf(error)}`);
       return apiError("unavailable", "System activity data is temporarily unavailable");
+    }
+  }
+
+  /** The newest kill of each system in the last 15 minutes. */
+  async recentKills(): Promise<RecentKillsResponse | ApiErrorResponse> {
+    try {
+      const { kills, observedAt } = await this.getRecentKills.execute();
+      return {
+        kills: kills.map((kill) => ({ ...kill, occurredAt: kill.occurredAt.toISOString() })),
+        observedAt: observedAt.toISOString(),
+      };
+    } catch (error) {
+      console.warn(`Could not load recent kills: ${messageOf(error)}`);
+      return apiError("unavailable", "Recent kills are temporarily unavailable");
     }
   }
 
