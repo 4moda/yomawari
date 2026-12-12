@@ -998,7 +998,12 @@ describe("UniverseMap", () => {
 
   describe("the player", () => {
     const at = (systemId: number) => ({ status: "located", systemId }) as const;
-    const marker = () => screen.queryByTestId("player-marker");
+    const marker = () => screen.queryByTestId("pilot-marker");
+    /** The logged-in character in `systemId`, both as the player and as the marked pilot. */
+    const marked = (systemId: number) => ({
+      player: at(systemId),
+      pilots: [{ characterId: 91000001, name: "Some Pilot", systemId }],
+    });
     const toggle = () => screen.queryByRole("button", { name: "Follow my location" });
     const onFollowingChange = () => {};
 
@@ -1010,11 +1015,11 @@ describe("UniverseMap", () => {
     }
 
     it("is marked on top of the names, and named in text", () => {
-      const { layer } = show({ player: at(30002813), onFollowingChange });
+      const { layer } = show({ ...marked(30002813), onFollowingChange });
 
       expect(layer.lastElementChild).toBe(marker());
       expect(marker()?.getAttribute("transform")).toBe("translate(300 400.5)");
-      expect(screen.getByRole("status").textContent).toBe("You are in Tama.");
+      expect(screen.getByRole("status").textContent).toBe("Some Pilot is in Tama.");
     });
 
     it("has no marker and no toggle while the place is unknown", () => {
@@ -1029,7 +1034,7 @@ describe("UniverseMap", () => {
       [31000005, "You are in Thera, which is not on the universe map."],
       [32000001, "You are in a system that is not on the universe map."],
     ])("says so instead of a marker off the map (%i)", (systemId, text) => {
-      const { layer } = show({ player: at(systemId), following: true, onFollowingChange });
+      const { layer } = show({ ...marked(systemId), following: true, onFollowingChange });
 
       expect(marker()).toBeNull();
       expect(screen.getByRole("status").textContent).toBe(text);

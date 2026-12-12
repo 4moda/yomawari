@@ -30,7 +30,7 @@ import styles from "./app.module.scss";
 export function AppPage() {
   const { t } = useTranslation();
   const [text, setText] = useState("");
-  // The selected system, ringed on the map (a click or a search pick); null for none.
+  // The selected system, ringed on the map (a click, a search pick or following); null for none.
   const [selected, setSelected] = useState<number | null>(null);
   // A search pick centres the map on the system (a new object each time, so the same one again too).
   const [found, setFound] = useState<{ id: number } | null>(null);
@@ -51,6 +51,21 @@ export function AppPage() {
   // Where the character is (asked again and again while logged in), and whether the map follows.
   const player = usePlayerLocation(characterId);
   const [following, setFollowing] = useFollowPlayer();
+  // While following, the character's system becomes the selected one: when first located, when it
+  // changes and when following is switched on. A click or a search pick stands until the next of
+  // these. Set while rendering, not in an effect (react.dev: "You might not need an effect").
+  const followedId = following && player.status === "located" ? player.systemId : null;
+  const [lastFollowed, setLastFollowed] = useState<number | null>(null);
+  if (followedId !== lastFollowed) {
+    setLastFollowed(followedId);
+    if (followedId !== null) setSelected(followedId);
+  }
+  // Who is marked on the map: for now only the logged-in character.
+  const character = auth.state.status === "ok" ? auth.state.value.character : null;
+  const pilots =
+    character !== null && player.status === "located"
+      ? [{ characterId: character.id, name: character.name, systemId: player.systemId }]
+      : undefined;
   // Sovereignty standing relations: loaded only in sovereignty mode, refreshed when login changes.
   const sovereignty = useSovereignty(colorMode === "sovereignty", characterId);
   // Per-system activity statistics: loaded only in activity mode.
@@ -157,6 +172,7 @@ export function AppPage() {
             selected={selected}
             centreOn={found}
             player={player}
+            {...(pilots && { pilots })}
             following={following}
             onFollowingChange={setFollowing}
             onPick={(id) => {
