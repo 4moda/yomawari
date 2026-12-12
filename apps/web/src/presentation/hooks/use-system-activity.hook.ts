@@ -14,15 +14,18 @@ export type SystemStats = Pick<
   "shipJumps" | "shipKills" | "podKills" | "npcKills"
 >;
 
-/** How often the kills of the selected system load again. */
-const REFRESH_MS = 5 * 60_000;
+/**
+ * How often the kills of the selected system load again, so that a fight shows. zKillboard is not
+ * asked more often for it: the server keeps each system's list for 5 minutes.
+ */
+const REFRESH_MS = 60_000;
 /** How often to look whether a reload is due. */
-const CHECK_MS = 30_000;
+const CHECK_MS = 10_000;
 const LOADING = { status: "loading" } as const;
 const NO_ACTIVITY: SystemStats = { shipJumps: 0, shipKills: 0, podKills: 0, npcKills: 0 };
 
 /**
- * A number that goes up every 5 minutes while the tab is visible. A tab that was hidden for longer
+ * A number that goes up every `REFRESH_MS` while the tab is visible. A tab that was hidden for longer
  * catches up as soon as it shows again.
  */
 function useRefreshCount(systemId: number): number {
@@ -98,7 +101,7 @@ function loadKills(api: ActivityApi, systemId: number): Promise<ApiResult<System
 
 /**
  * The last hour's statistics and the latest killmails of a system, each loading on its own. The
- * killmails load again every 5 minutes.
+ * killmails load again every minute.
  */
 export function useSystemActivity(systemId: number) {
   const refresh = useRefreshCount(systemId);

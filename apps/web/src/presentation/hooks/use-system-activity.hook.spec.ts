@@ -52,7 +52,7 @@ describe("useSystemActivity", () => {
     vi.restoreAllMocks();
   });
 
-  it("loads the kills again every 5 minutes, keeping the old list meanwhile", async () => {
+  it("loads the kills again every minute, keeping the old list meanwhile", async () => {
     vi.useFakeTimers();
     const api = fakeApi();
     const { result } = render(api);
@@ -60,19 +60,19 @@ describe("useSystemActivity", () => {
     const first = result.current.kills;
     expect(first.status).toBe("ok");
 
-    await pass(4 * MINUTE_MS);
+    await pass(MINUTE_MS - 10_000);
     expect(api.systemKills).toHaveBeenCalledTimes(1);
 
     api.systemKills.mockImplementationOnce(() => new Promise(() => undefined));
-    await pass(MINUTE_MS);
+    await pass(10_000);
     expect(api.systemKills).toHaveBeenCalledTimes(2);
     expect(result.current.kills).toBe(first);
 
     // A reload that fails keeps the list too, and the next one replaces it.
     api.systemKills.mockResolvedValueOnce({ kind: "error", code: "unavailable" });
-    await pass(5 * MINUTE_MS);
+    await pass(MINUTE_MS);
     expect(result.current.kills).toBe(first);
-    await pass(5 * MINUTE_MS);
+    await pass(MINUTE_MS);
     expect(result.current.kills).not.toBe(first);
     expect(result.current.kills.status).toBe("ok");
     expect(api.systems).toHaveBeenCalledTimes(1);

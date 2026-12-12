@@ -155,12 +155,27 @@ describe("ZkillboardSystemKillsClient", () => {
     ["a failure status", () => new Response("bad gateway", { status: 502 })],
     ["an error object", () => Response.json({ error: "Please provide an entity filter first." })],
     ["a list with nothing readable", () => Response.json([{ killmail_id: 1, zkb: {} }])],
-  ])("rejects %s and asks again the next time", async (_, answer) => {
-    const { client, fetchFn } = setUp(answer);
+  ])("rejects %s and does not ask again for 5 minutes", async (_, answer) => {
+    const { client, fetchFn, pass } = setUp(answer);
 
     await expect(client.fetchSystemKills(TAMA)).rejects.toThrow();
+    pass(5 * 60_000 - 1);
     await expect(client.fetchSystemKills(TAMA)).rejects.toThrow();
+    expect(fetchFn).toHaveBeenCalledTimes(1);
 
+    pass(1);
+    await expect(client.fetchSystemKills(TAMA)).rejects.toThrow();
     expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
+  it("remembers a request that got no answer at all", async () => {
+    const { client, fetchFn } = setUp(() => {
+      throw new Error("timed out");
+    });
+
+    await expect(client.fetchSystemKills(TAMA)).rejects.toThrow("timed out");
+    await expect(client.fetchSystemKills(TAMA)).rejects.toThrow("timed out");
+
+    expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 });

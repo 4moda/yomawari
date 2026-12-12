@@ -31,14 +31,15 @@ export class ZkillboardBusyError extends Error {
   override readonly name = "ZkillboardBusyError";
 }
 
-interface CacheEntry {
-  readonly kills: readonly SystemKillmail[];
-  readonly expiresAtMs: number;
-}
+/** A system's last answer: its kills, or the error of a request that failed. */
+type CacheEntry = { readonly expiresAtMs: number } & (
+  { readonly kills: readonly SystemKillmail[] } | { readonly error: Error }
+);
 
 /**
  * zKillboard anti-corruption layer for one system's killmails: the newest ones, cached per system
- * for 5 minutes, overlapping requests shared, requests at least a second apart with a short queue,
+ * for 5 minutes (a failed request too, so that reloading panels do not retry), overlapping requests
+ * shared, requests at least a second apart with a short queue,
  * and none while a 429's `Retry-After` runs.
  */
 @injectable()
@@ -59,7 +60,7 @@ export class ZkillboardSystemKillsClient implements SystemKillSource {
   fetchSystemKills(systemId: SystemId): Promise<readonly SystemKillmail[]> {
     const cached = this.cache.get(systemId);
     if (cached !== undefined && this.now().getTime() < cached.expiresAtMs) {
-      return Promise.resolve(cached.kills);
+      return "kills" in cached ? Promise.resolve(cached.kills) : Promise.reject(cached.error);
     }
     let pending = this.inFlight.get(systemId);
     if (pending === undefined) {
@@ -72,7 +73,18 @@ export class ZkillboardSystemKillsClient implements SystemKillSource {
   }
 
   private async load(systemId: SystemId): Promise<readonly SystemKillmail[]> {
+    // Outside the try: a refused turn sends no request, so there is nothing to remember.
     await this.waitForTurn();
+    try {
+      return await this.request(systemId);
+    } catch (error) {
+      const failure = error instanceof Error ? error : new Error(String(error));
+      this.remember(systemId, { error: failure, expiresAtMs: this.now().getTime() + CACHE_TTL_MS });
+      throw failure;
+    }
+  }
+
+  private async request(systemId: SystemId): Promise<readonly SystemKillmail[]> {
     const url = `${ZKILLBOARD_SYSTEM_KILLS_URL}${String(systemId)}/`;
     // fetch asks for a compressed answer by itself, as zKillboard wants.
     const response = await this.fetchFn(url, {
