@@ -106,3 +106,28 @@ describe("recentPresence", () => {
     expect(recentPresence([kill(1, A, 1, [NPC])])).toEqual([]);
   });
 });
+
+describe("recentPresence capsules", () => {
+  const CAPSULE = 670;
+
+  it("shows the ship lost before the capsule in the same system", () => {
+    const [system] = recentPresence([
+      kill(1, A, 9, [NPC], pilot(91, SABRE)),
+      kill(2, A, 6, [NPC], pilot(91, RIFTER)),
+      kill(3, A, 5, [NPC], pilot(91, CAPSULE)),
+    ]);
+
+    expect(system?.losses).toMatchObject([
+      { shipTypeId: RIFTER, seenAt: new Date(NOON - 5 * 60_000) },
+    ]);
+  });
+
+  it("keeps the capsule when the ship was lost elsewhere", () => {
+    const [system] = recentPresence([
+      kill(1, A, 9, [NPC], pilot(91, RIFTER)),
+      kill(2, B, 5, [NPC], pilot(91, CAPSULE)),
+    ]);
+
+    expect(system?.losses).toMatchObject([{ shipTypeId: CAPSULE }]);
+  });
+});

@@ -42,6 +42,8 @@ const side = (pilots: RecentPilotDto[]) => ({
 });
 const answer: RecentKillsResponse = {
   observedAt: OBSERVED,
+  since: "2026-12-12T11:45:00.000Z",
+  truncated: false,
   personalized: true,
   kills: [
     {

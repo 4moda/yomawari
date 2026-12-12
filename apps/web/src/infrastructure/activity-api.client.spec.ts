@@ -156,7 +156,13 @@ describe("ActivityApiClient", () => {
   });
 
   it("reads the recent kills and rejects a body of another shape", async () => {
-    const body = { kills: [], personalized: false, observedAt: "2026-12-12T12:00:00.000Z" };
+    const body = {
+      kills: [],
+      since: "2026-12-12T11:45:00.000Z",
+      truncated: false,
+      personalized: false,
+      observedAt: "2026-12-12T12:00:00.000Z",
+    };
     const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(Response.json(body)));
     const client = new ActivityApiClient(fetchFn);
 

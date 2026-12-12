@@ -104,6 +104,8 @@ const recentKillSchema: z.ZodType<RecentKillDto> = z.object({
 
 const recentKillsResponseSchema: z.ZodType<RecentKillsResponse> = z.object({
   kills: z.array(recentKillSchema),
+  since: z.iso.datetime(),
+  truncated: z.boolean(),
   personalized: z.boolean(),
   observedAt: z.iso.datetime(),
 });

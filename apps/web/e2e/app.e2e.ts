@@ -12,7 +12,15 @@ test.beforeEach(async ({ page }) => {
     return route.fulfill({ json: { systemId, kills: [], observedAt } });
   });
   await page.route("**/api/activity/recent-kills", (route) =>
-    route.fulfill({ json: { kills: [], personalized: false, observedAt } }),
+    route.fulfill({
+      json: {
+        kills: [],
+        since: "2026-12-12T11:45:00.000Z",
+        truncated: false,
+        personalized: false,
+        observedAt,
+      },
+    }),
   );
 });
 
@@ -1395,6 +1403,8 @@ test("the universe map marks enemies seen and enemy losses (server mocked)", asy
   await page.route("**/api/activity/recent-kills", (route) =>
     route.fulfill({
       json: {
+        since: ago(15 * 60),
+        truncated: false,
         personalized: false,
         observedAt,
         kills: [

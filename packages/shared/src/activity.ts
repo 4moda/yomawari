@@ -168,6 +168,13 @@ export interface RecentKillDto {
 /** Body of `GET /api/activity/recent-kills`. */
 export interface RecentKillsResponse {
   readonly kills: readonly RecentKillDto[];
+  /**
+   * UTC ISO 8601: the kills go back to here. Later than `observedAt - RECENT_KILL_WINDOW_MS` while
+   * the server warms up: then a system without an entry may still have had kills.
+   */
+  readonly since: string;
+  /** More than `RECENT_KILLS_MAX` systems had something: some are left out. */
+  readonly truncated: boolean;
   /** False when logged out or the contacts could not be read: then nobody counts as a friend. */
   readonly personalized: boolean;
   /** UTC ISO 8601 time of this answer: ages are counted from it, not from the browser's clock. */

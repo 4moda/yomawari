@@ -49,6 +49,9 @@ function kill(
 
 function setUp(kills: ReturnType<typeof kill>[], names: [number, string][] = []) {
   const fetchRecentKills = vi.fn<KillmailSource["fetchRecentKills"]>(() => Promise.resolve(kills));
+  const historySince = vi.fn<KillmailSource["historySince"]>(
+    () => new Date(NOW.getTime() - RECENT_KILL_WINDOW_MS),
+  );
   const resolveNames = vi.fn<EntityNameSource["resolveNames"]>(() =>
     Promise.resolve(new Map(names)),
   );
@@ -68,13 +71,13 @@ function setUp(kills: ReturnType<typeof kill>[], names: [number, string][] = [])
     }),
   );
   const useCase = new GetRecentKillsUseCase(
-    { fetchRecentKills, historySince: () => null },
+    { fetchRecentKills, historySince },
     { resolveNames },
     { resolveShipGroups },
     { friendsOf },
     () => NOW,
   );
-  return { useCase, fetchRecentKills, resolveNames, resolveShipGroups, friendsOf };
+  return { useCase, historySince, fetchRecentKills, resolveNames, resolveShipGroups, friendsOf };
 }
 
 /** A listed pilot of kill 1 (a minute ago) with no names. */
@@ -230,8 +233,19 @@ describe("GetRecentKillsUseCase", () => {
     const result = await setUp(kills).useCase.execute();
 
     expect(result.kills).toHaveLength(RECENT_KILLS_MAX);
+    expect(result.truncated).toBe(true);
     expect(result.kills[0]?.killmailId).toBe(RECENT_KILLS_MAX + 5);
     expect(result.kills.at(-1)?.killmailId).toBe(6);
+  });
+
+  it("says how far back the kills go, and that nothing was left out", async () => {
+    const { useCase, historySince } = setUp([kill(1, 30000142, 1)]);
+    const warmingUp = new Date(NOW.getTime() - 60_000);
+    historySince.mockReturnValueOnce(warmingUp);
+
+    expect(await useCase.execute()).toMatchObject({ since: warmingUp, truncated: false });
+    historySince.mockReturnValueOnce(null);
+    expect((await useCase.execute()).since).toEqual(NOW);
   });
 
   it("shares one load between overlapping calls, then loads again", async () => {

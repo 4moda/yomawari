@@ -13,34 +13,66 @@ const BATCH_SIZE = 1000;
 const CACHE_MAX_NAMES = 50_000;
 /** The most refused requests one call makes while it looks for unknown ids (ESI limits errors). */
 export const ESI_NAMES_MAX_REFUSALS = 40;
+/** How long nothing is asked after ESI says to slow down (420, 429) without saying how long. */
+export const ESI_NAMES_PAUSE_MS = 60_000;
 
 const esiNamesSchema = z.array(z.object({ id: z.number().int().positive(), name: z.string() }));
 
 /**
  * ESI `POST /universe/names/` with an in-memory cache. ESI refuses a whole batch (404) when one id
  * in it is unknown, so a refused batch is split until that id is found; it is remembered as
- * nameless. Other failures are logged and leave the ids without a name for this call.
+ * nameless. An id already being asked for is waited for, not asked again, and after 420 or 429
+ * nothing is asked until the time ESI gives. Other failures are logged and leave the ids without a
+ * name for this call.
  */
 @injectable()
 export class EsiNamesClient implements EntityNameSource {
   /** null: ESI does not know the id. */
   private readonly cache = new Map<number, string | null>();
 
-  /** `fetchFn` can be replaced in specs so no request reaches ESI. */
-  constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
+  /** The request under way for an id, so that callers at the same time share it. */
+  private readonly pending = new Map<number, Promise<ReadonlyMap<number, string>>>();
+
+  private pausedUntil = 0;
+
+  /** `fetchFn` and `now` can be replaced in specs so no request reaches ESI. */
+  constructor(
+    private readonly fetchFn: typeof fetch = (...args) => fetch(...args),
+    private readonly now: () => number = Date.now,
+  ) {}
 
   async resolveNames(ids: readonly number[]): Promise<ReadonlyMap<number, string>> {
     const result = new Map<number, string>();
-    const missing: number[] = [];
-    for (const id of new Set(ids)) {
+    const unknown: number[] = [];
+    const waits = new Set<Promise<ReadonlyMap<number, string>>>();
+    const wanted = new Set(ids);
+    for (const id of wanted) {
       const name = this.cache.get(id);
-      if (name === undefined) missing.push(id);
-      else if (name !== null) result.set(id, name);
+      const underWay = this.pending.get(id);
+      if (name !== undefined) {
+        if (name !== null) result.set(id, name);
+      } else if (underWay !== undefined) waits.add(underWay);
+      else unknown.push(id);
     }
 
+    if (unknown.length > 0) {
+      const load = this.load(unknown).finally(() => {
+        for (const id of unknown) this.pending.delete(id);
+      });
+      for (const id of unknown) this.pending.set(id, load);
+      waits.add(load);
+    }
+    for (const names of await Promise.all(waits)) {
+      for (const [id, name] of names) if (wanted.has(id)) result.set(id, name);
+    }
+    return result;
+  }
+
+  private async load(ids: readonly number[]): Promise<ReadonlyMap<number, string>> {
+    const result = new Map<number, string>();
     const budget = { refusals: ESI_NAMES_MAX_REFUSALS };
-    for (let offset = 0; offset < missing.length; offset += BATCH_SIZE) {
-      const batch = await this.fetchBatch(missing.slice(offset, offset + BATCH_SIZE), budget);
+    for (let offset = 0; offset < ids.length; offset += BATCH_SIZE) {
+      const batch = await this.fetchBatch(ids.slice(offset, offset + BATCH_SIZE), budget);
       for (const { id, name } of batch) {
         this.remember(id, name);
         result.set(id, name);
@@ -58,7 +90,7 @@ export class EsiNamesClient implements EntityNameSource {
     ids: readonly number[],
     budget: { refusals: number },
   ): Promise<z.infer<typeof esiNamesSchema>> {
-    if (budget.refusals <= 0) return [];
+    if (budget.refusals <= 0 || this.now() < this.pausedUntil) return [];
     try {
       const response = await this.fetchFn(ESI_NAMES_URL, {
         method: "POST",
@@ -83,6 +115,14 @@ export class EsiNamesClient implements EntityNameSource {
           ...(await this.fetchBatch(ids.slice(0, half), budget)),
           ...(await this.fetchBatch(ids.slice(half), budget)),
         ];
+      }
+      if (response.status === 420 || response.status === 429) {
+        const seconds = Number(
+          response.headers.get("retry-after") ??
+            response.headers.get("x-esi-error-limit-reset") ??
+            NaN,
+        );
+        this.pausedUntil = this.now() + (seconds > 0 ? seconds * 1000 : ESI_NAMES_PAUSE_MS);
       }
       if (!response.ok) {
         console.warn(`ESI /universe/names/ answered ${String(response.status)}`);
