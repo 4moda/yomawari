@@ -23,13 +23,20 @@ interface SystemPanelProps {
   report?: Report | undefined;
   /** The time the report's ages are counted to. */
   now?: number;
+  /** Whether no report really means none. */
+  reportsComplete?: boolean;
 }
 
 /**
  * What is known about the system selected on the map: where it is, who was reported there, the last
  * hour's statistics and the latest killmails.
  */
-export function SystemPanel({ system, report, now = 0 }: SystemPanelProps) {
+export function SystemPanel({
+  system,
+  report,
+  now = 0,
+  reportsComplete = false,
+}: SystemPanelProps) {
   const { t } = useTranslation();
   const headingId = useId();
 
@@ -52,7 +59,12 @@ export function SystemPanel({ system, report, now = 0 }: SystemPanelProps) {
       {system === null ? (
         <p className={styles.hint}>{t("system.none")}</p>
       ) : (
-        <SystemDetails system={system} report={report} now={now} />
+        <SystemDetails
+          system={system}
+          report={report}
+          now={now}
+          reportsComplete={reportsComplete}
+        />
       )}
     </section>
   );
@@ -69,10 +81,12 @@ function SystemDetails({
   system,
   report,
   now,
+  reportsComplete,
 }: {
   system: SelectedSystem;
   report: Report | undefined;
   now: number;
+  reportsComplete: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const { stats, kills } = useSystemActivity(system.id);
@@ -90,7 +104,7 @@ function SystemDetails({
       )}
 
       <h3 className={styles.heading}>{t("report.heading")}</h3>
-      <ReportDetails report={report} now={now} detailed />
+      <ReportDetails report={report} complete={reportsComplete} now={now} detailed />
 
       <h3 className={styles.heading}>{t("system.stats.heading")}</h3>
       {stats.status === "ok" ? (

@@ -54,6 +54,7 @@
     "label": "Reports from the last 15 minutes",
     "heading": "Last 15 minutes",
     "none": "No reports in the last 15 minutes.",
+    "incomplete": "Reports of the last 15 minutes are still coming in.",
     "notSafe": "This does not mean the system is safe.",
     "enemiesHeading": "Enemies {{count}} · {{age}}",
     "lossesHeading": "Enemy losses {{count}} · {{age}}",

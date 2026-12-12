@@ -111,6 +111,42 @@ describe("useKillReports", () => {
     ]);
   });
 
+  it("stays complete over a login with nothing to report", async () => {
+    const { result, rerender } = setUp(() =>
+      Promise.resolve({ kind: "ok", value: { ...answer, kills: [] } }),
+    );
+    await wait(0);
+
+    rerender({ id: 91000001 });
+    await wait(0);
+
+    expect(result.current.complete).toBe(true);
+  });
+
+  it("is complete only with an answer that covers the whole window and every system", async () => {
+    const recentKills = vi.fn<ActivityApi["recentKills"]>();
+    const quiet = { ...answer, kills: [] };
+    recentKills
+      .mockResolvedValueOnce({
+        kind: "ok",
+        value: { ...quiet, since: "2026-12-12T11:59:00.000Z" }, // warming up
+      })
+      .mockResolvedValueOnce({ kind: "ok", value: quiet })
+      .mockResolvedValueOnce({ kind: "ok", value: { ...quiet, truncated: true } })
+      .mockResolvedValueOnce({ kind: "ok", value: quiet })
+      .mockResolvedValue({ kind: "error", code: "unavailable" });
+    const { result } = setUp(recentKills);
+
+    const seen: boolean[] = [];
+    await wait(0);
+    for (let i = 0; i < 5; i++) {
+      seen.push(result.current.complete);
+      await wait(KILL_REPORTS_POLL_MS);
+    }
+
+    expect(seen).toEqual([false, true, false, true, false]);
+  });
+
   it("keeps what it knows while asking fails, and lets it age away", async () => {
     const recentKills = vi.fn<ActivityApi["recentKills"]>(() =>
       Promise.resolve({ kind: "error", code: "unavailable" }),

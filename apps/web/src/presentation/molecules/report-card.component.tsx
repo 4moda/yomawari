@@ -14,6 +14,7 @@ interface ReportCardProps {
   /** Jumps through gates from where the character is; null when that is not known. */
   jumps: number | null;
   report: Report | undefined;
+  complete: boolean;
   now: number;
   place: CardPlacement;
 }
@@ -26,6 +27,7 @@ export function ReportCard({
   regionName,
   jumps,
   report,
+  complete,
   now,
   place,
 }: ReportCardProps) {
@@ -43,7 +45,7 @@ export function ReportCard({
         </p>
       )}
       {jumps !== null && <p className={styles.where}>{t("report.jumps", { count: jumps })}</p>}
-      <ReportDetails report={report} now={now} />
+      <ReportDetails report={report} complete={complete} now={now} />
     </div>
   );
 }

@@ -51,7 +51,7 @@ export function AppPage() {
   // The logged-in character's Ansiblex jump bridges, drawn on the map; none while logged out.
   const jumpBridges = useJumpBridges(characterId);
   // Who was seen where lately, without the character's friends.
-  const { reports, now } = useKillReports(characterId);
+  const { reports, now, complete } = useKillReports(characterId);
   // Where the character is (asked again and again while logged in), and whether the map follows.
   const player = usePlayerLocation(characterId);
   const [following, setFollowing] = useFollowPlayer();
@@ -170,6 +170,7 @@ export function AppPage() {
             jumpBridges={jumpBridges}
             reports={reports}
             now={now}
+            reportsComplete={complete}
             colorMode={colorMode}
             onColorModeChange={setColorMode}
             sovereigntyRelations={sovereignty.relations}
@@ -195,6 +196,7 @@ export function AppPage() {
             system={selectedSystem}
             report={reports.find(({ systemId }) => systemId === selected)}
             now={now}
+            reportsComplete={complete}
           />
         }
       />

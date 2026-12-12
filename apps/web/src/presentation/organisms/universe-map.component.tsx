@@ -134,6 +134,8 @@ interface UniverseMapProps {
   reports?: readonly Report[];
   /** The time the reports' ages are counted to. */
   now?: number;
+  /** Whether a system without a report really had none. */
+  reportsComplete?: boolean;
   /** A click picked the system whose dot is nearest to it (the parent selects it). */
   onPick: (id: number) => void;
   /** Where the logged-in character is: what the map follows, or a note says why it cannot. */
@@ -379,6 +381,7 @@ function UniverseSvg({
   pilots = NO_PILOTS,
   reports = NO_REPORTS,
   now = 0,
+  reportsComplete = false,
   following = false,
   onFollowingChange,
 }: Omit<UniverseMapProps, "universe"> & { universe: UniverseFile }) {
@@ -770,6 +773,7 @@ function UniverseSvg({
         regionName={universe.regions.find(({ id }) => id === system.regionId)?.name ?? null}
         jumps={playerId === null ? null : jumpDistance(universe.stargates, playerId, system.id)}
         report={reports.find(({ systemId }) => systemId === system.id)}
+        complete={reportsComplete}
         now={now}
         place={shown.place}
       />

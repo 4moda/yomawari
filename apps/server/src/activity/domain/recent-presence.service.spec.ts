@@ -118,7 +118,7 @@ describe("recentPresence capsules", () => {
     ]);
 
     expect(system?.losses).toMatchObject([
-      { shipTypeId: RIFTER, seenAt: new Date(NOON - 5 * 60_000) },
+      { shipTypeId: RIFTER, killmailId: 2, seenAt: new Date(NOON - 5 * 60_000) },
     ]);
   });
 

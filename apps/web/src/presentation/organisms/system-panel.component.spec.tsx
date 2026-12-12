@@ -60,11 +60,11 @@ function fakeApi() {
   };
 }
 
-function show(system: SelectedSystem | null, api: ActivityApi = fakeApi()) {
+function show(system: SelectedSystem | null, api: ActivityApi = fakeApi(), complete = true) {
   render(
     <I18nProvider>
       <ActivityApiProvider api={api}>
-        <SystemPanel system={system} />
+        <SystemPanel system={system} reportsComplete={complete} />
       </ActivityApiProvider>
     </I18nProvider>,
   );

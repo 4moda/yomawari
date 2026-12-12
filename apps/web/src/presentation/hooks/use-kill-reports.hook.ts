@@ -1,4 +1,8 @@
-import type { RecentKillsResponse, RecentPlayersDto } from "@yomawari/shared/activity";
+import {
+  RECENT_KILL_WINDOW_MS,
+  type RecentKillsResponse,
+  type RecentPlayersDto,
+} from "@yomawari/shared/activity";
 import { useEffect, useState } from "react";
 import { currentReports, type Report, type Sighting } from "../../domain/report.value";
 import { useActivityApi } from "../providers/activity-api.provider";
@@ -12,9 +16,14 @@ export interface Reports {
   readonly reports: readonly Report[];
   /** The time the ages are counted to, on this computer's clock. */
   readonly now: number;
+  /**
+   * Whether a system without a report really had none: the last answer was read, reaches back the
+   * whole window (the server may be warming up) and left no system out.
+   */
+  readonly complete: boolean;
 }
 
-const NONE: Reports = { reports: [], now: 0 };
+const NONE: Reports = { reports: [], now: 0, complete: false };
 
 /** One side without the viewer's friends; null when nobody is left. */
 function toSighting(side: RecentPlayersDto, toLocal: (time: string) => number): Sighting | null {
@@ -55,6 +64,10 @@ function toReports({ kills, observedAt }: RecentKillsResponse, receivedAt: numbe
   }));
 }
 
+function isComplete({ since, truncated, observedAt }: RecentKillsResponse): boolean {
+  return !truncated && Date.parse(observedAt) - Date.parse(since) >= RECENT_KILL_WINDOW_MS;
+}
+
 /**
  * The recent kills as reports, asked again every few seconds while the tab is visible, and at once
  * when the login changes (friends are told apart for each character). A failure (503 while the
@@ -88,9 +101,13 @@ export function useKillReports(characterId: number | null): Reports {
         const known = last.characterId === characterId ? last.reports : [];
         const answered = result?.kind === "ok" ? toReports(result.value, now) : known;
         const reports = currentReports(answered, now);
-        return reports.length === 0 && last.reports.length === 0
-          ? last
-          : { reports, now, characterId };
+        const complete = result?.kind === "ok" && isComplete(result.value);
+        const unchanged =
+          reports.length === 0 &&
+          last.reports.length === 0 &&
+          complete === last.complete &&
+          characterId === last.characterId;
+        return unchanged ? last : { reports, now, complete, characterId };
       });
       if (!document.hidden) timer = setTimeout(() => void ask(), wait);
     };

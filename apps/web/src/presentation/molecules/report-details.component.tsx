@@ -11,6 +11,8 @@ const CARD_ROWS = 5;
 interface ReportDetailsProps {
   /** Undefined when nothing was reported in the system. */
   report: Report | undefined;
+  /** Whether having no report means that nothing was reported (`Reports.complete`). */
+  complete: boolean;
   /** The time ages are counted to. */
   now: number;
   /**
@@ -22,15 +24,16 @@ interface ReportDetailsProps {
 
 /**
  * The facts of one system's report: enemies seen, then enemies' losses, and where it comes from.
- * Without a report it says so, and that this does not mean safe.
+ * Without a report it says so (or that the reports are not all in yet), and that this does not mean
+ * safe.
  */
-export function ReportDetails({ report, now, detailed = false }: ReportDetailsProps) {
+export function ReportDetails({ report, complete, now, detailed = false }: ReportDetailsProps) {
   const { t } = useTranslation();
 
   if (report === undefined) {
     return (
       <div className={styles.details}>
-        <p className={styles.line}>{t("report.none")}</p>
+        <p className={styles.line}>{t(complete ? "report.none" : "report.incomplete")}</p>
         <p className={styles.note}>{t("report.notSafe")}</p>
       </div>
     );

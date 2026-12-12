@@ -31,10 +31,13 @@ const report: Report = {
   losses: sighting(1),
 };
 
-function show(value: Report | undefined, detailed = false) {
-  const { container } = render(<ReportDetails report={value} now={NOW} detailed={detailed} />, {
-    wrapper: I18nProvider,
-  });
+function show(value: Report | undefined, detailed = false, complete = true) {
+  const { container } = render(
+    <ReportDetails report={value} complete={complete} now={NOW} detailed={detailed} />,
+    {
+      wrapper: I18nProvider,
+    },
+  );
   return {
     text: container.textContent,
     rows: container.querySelectorAll("li").length,
@@ -63,6 +66,13 @@ describe("ReportDetails", () => {
     expect(rows).toBe(1);
     expect(text).toContain("Rifter ×20");
     expect(text).not.toContain("Pilot 1");
+  });
+
+  it("does not claim there is no report while the reports are not all in", () => {
+    const { text } = show(undefined, false, false);
+
+    expect(text).toContain("still coming in");
+    expect(text).not.toContain("No reports");
   });
 
   it("does not call a system without a report safe", () => {

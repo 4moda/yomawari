@@ -97,7 +97,7 @@ export function recentPresence(kills: readonly Killmail[]): SystemPresence[] {
       !isCapsule(who)
     ) {
       // The newest ship lost before the capsule; the time stays that of the capsule.
-      last.player = { ...last.player, shipTypeId };
+      last.player = { ...last.player, shipTypeId, killmailId: kill.id };
       podOnly.delete(characterId);
     } else if (
       // An older attack in the same system fills in a ship the newest one did not tell.
