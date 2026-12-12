@@ -96,6 +96,7 @@ describe("recentPresence", () => {
     ]);
 
     expect(system?.attackers.map((p) => p.shipTypeId)).toEqual([SABRE, RIFTER]);
+    expect(system?.attackers[0]?.seenAt).toEqual(new Date(NOON - 5 * 60_000));
   });
 
   it("leaves out a system with no players", () => {

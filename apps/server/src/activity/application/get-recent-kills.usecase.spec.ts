@@ -1,5 +1,5 @@
 import {
-  RECENT_KILL_ATTACKER_IDS_MAX,
+  RECENT_KILL_PILOTS_MAX,
   RECENT_KILL_WINDOW_MS,
   RECENT_KILLS_MAX,
 } from "@yomawari/shared/activity";
@@ -77,6 +77,23 @@ function setUp(kills: ReturnType<typeof kill>[], names: [number, string][] = [])
   return { useCase, fetchRecentKills, resolveNames, resolveShipGroups, friendsOf };
 }
 
+/** A listed pilot of kill 1 (a minute ago) with no names. */
+function listed(characterId: number, shipTypeId: number | null, shipGroupId: number | null) {
+  return {
+    characterId,
+    name: null,
+    corporationId: null,
+    corporationName: null,
+    allianceId: null,
+    allianceName: null,
+    shipTypeId,
+    shipGroupId,
+    shipName: null,
+    lastSeenAt: new Date("2026-12-12T11:59:00Z"),
+    friendly: false,
+  };
+}
+
 describe("GetRecentKillsUseCase", () => {
   it("asks for the last 15 minutes and gives one entry per system, the newest kill first", async () => {
     const { useCase, fetchRecentKills } = setUp([
@@ -113,7 +130,8 @@ describe("GetRecentKillsUseCase", () => {
     const [system] = (await useCase.execute()).kills;
 
     expect(resolveNames).toHaveBeenCalledTimes(1);
-    expect(resolveNames).toHaveBeenCalledWith([RIFTER, 91, 98, 97]);
+    // The victim (also the loss), then the attackers: every id once.
+    expect(resolveNames).toHaveBeenCalledWith([RIFTER, 91, 98, 97, SABRE, 92, 93, 94]);
     expect(resolveShipGroups).toHaveBeenCalledWith([RIFTER, SABRE]);
     expect(system).toEqual({
       killmailId: 1,
@@ -136,12 +154,22 @@ describe("GetRecentKillsUseCase", () => {
           { shipGroupId: 541, shipTypeId: SABRE, count: 2, friendlyCount: 0 },
           { shipGroupId: null, shipTypeId: null, count: 1, friendlyCount: 0 },
         ],
-        characterIds: [92, 93, 94],
+        pilots: [listed(92, SABRE, 541), listed(93, SABRE, 541), listed(94, null, null)],
       },
       losses: {
         playerCount: 1,
         friendlyCount: 0,
         ships: [{ shipGroupId: 25, shipTypeId: RIFTER, count: 1, friendlyCount: 0 }],
+        pilots: [
+          {
+            ...listed(91, RIFTER, 25),
+            name: "Some Pilot",
+            corporationId: 98,
+            allianceId: 97,
+            allianceName: "Some Alliance",
+            shipName: "Rifter",
+          },
+        ],
         latestAt: new Date("2026-12-12T11:59:00Z"),
       },
     });
@@ -171,16 +199,24 @@ describe("GetRecentKillsUseCase", () => {
     expect(anyone.kills[0]?.attackers.friendlyCount).toBe(0);
   });
 
-  it("counts every player of a large fleet, but lists a bounded number of ids", async () => {
-    const fleet = Array.from({ length: RECENT_KILL_ATTACKER_IDS_MAX + 50 }, (_, i) =>
-      pilot(92000000 + i),
-    );
+  it("counts every player of a large fleet, listing a bounded number, friends last", async () => {
+    const friends = Array.from({ length: RECENT_KILL_PILOTS_MAX }, (_, i) => ({
+      ...pilot(92000000 + i),
+      allianceId: 99,
+    }));
+    const hostile = pilot(93000000);
+    const { useCase } = setUp([kill(1, 30000142, 1, [...friends, hostile])]);
 
-    const [system] = (await setUp([kill(1, 30000142, 1, fleet)]).useCase.execute()).kills;
+    const [system] = (await useCase.execute(VIEWER)).kills;
 
-    expect(system?.attackers.playerCount).toBe(fleet.length);
-    expect(system?.attackers.ships[0]?.count).toBe(fleet.length);
-    expect(system?.attackers.characterIds).toHaveLength(RECENT_KILL_ATTACKER_IDS_MAX);
+    expect(system?.attackers.playerCount).toBe(RECENT_KILL_PILOTS_MAX + 1);
+    expect(system?.attackers.friendlyCount).toBe(RECENT_KILL_PILOTS_MAX);
+    expect(system?.attackers.ships[0]?.count).toBe(RECENT_KILL_PILOTS_MAX + 1);
+    expect(system?.attackers.pilots).toHaveLength(RECENT_KILL_PILOTS_MAX);
+    expect(system?.attackers.pilots.map((p) => [p.characterId, p.friendly]).slice(0, 2)).toEqual([
+      [93000000, false],
+      [92000000, true],
+    ]);
   });
 
   it("holds no more than the maximum number of systems, the newest ones", async () => {

@@ -7,6 +7,8 @@ export interface SeenPlayer {
   readonly corporationId: number | null;
   readonly allianceId: number | null;
   readonly shipTypeId: number | null;
+  /** When the kill of the latest appearance happened. */
+  readonly seenAt: Date;
 }
 
 /** What recent killmails say about one system. */
@@ -31,7 +33,6 @@ interface Appearance {
 
 interface Seen {
   player: SeenPlayer;
-  readonly at: Date;
   readonly systemId: SystemId;
   readonly attacked: boolean;
 }
@@ -65,8 +66,7 @@ export function recentPresence(kills: readonly Killmail[]): SystemPresence[] {
     const last = seen.get(characterId);
     if (last === undefined) {
       seen.set(characterId, {
-        player: { characterId, corporationId, allianceId, shipTypeId },
-        at: kill.occurredAt,
+        player: { characterId, corporationId, allianceId, shipTypeId, seenAt: kill.occurredAt },
         systemId: kill.systemId,
         attacked,
       });
@@ -101,7 +101,7 @@ export function recentPresence(kills: readonly Killmail[]): SystemPresence[] {
         newestKillAt: newest.occurredAt,
         attackers: here.filter((entry) => entry.attacked).map((entry) => entry.player),
         losses: losses.map((entry) => entry.player),
-        latestLossAt: losses[0]?.at ?? null,
+        latestLossAt: losses[0]?.player.seenAt ?? null,
       },
     ];
   });

@@ -80,8 +80,8 @@ export const RECENT_KILL_WINDOW_MS = 15 * 60 * 1000;
 /** The most systems one answer holds: the ones with the newest kills. */
 export const RECENT_KILLS_MAX = 200;
 
-/** The most attacker character ids listed for a system; `playerCount` counts them all. */
-export const RECENT_KILL_ATTACKER_IDS_MAX = 100;
+/** The most pilots listed for one side of a system; the counts are over all of them. */
+export const RECENT_KILL_PILOTS_MAX = 50;
 
 /** How many players were seen in one kind of ship. */
 export interface RecentShipDto {
@@ -93,6 +93,22 @@ export interface RecentShipDto {
   readonly friendlyCount: number;
 }
 
+/** One player of one side. A name is null when there is none or it could not be looked up. */
+export interface RecentPilotDto {
+  readonly characterId: number;
+  readonly name: string | null;
+  readonly corporationId: number | null;
+  readonly corporationName: string | null;
+  readonly allianceId: number | null;
+  readonly allianceName: string | null;
+  readonly shipTypeId: number | null;
+  readonly shipGroupId: number | null;
+  readonly shipName: string | null;
+  /** When the kill of this latest appearance happened, UTC ISO 8601. */
+  readonly lastSeenAt: string;
+  readonly friendly: boolean;
+}
+
 /** The players of one side in a system. NPCs are not counted. */
 export interface RecentPlayersDto {
   /** All of them, friends included: the others number `playerCount - friendlyCount`. */
@@ -101,6 +117,11 @@ export interface RecentPlayersDto {
   readonly friendlyCount: number;
   /** By ship, most first. */
   readonly ships: readonly RecentShipDto[];
+  /**
+   * At most `RECENT_KILL_PILOTS_MAX`: those who are not friends first, newest seen first, then the
+   * friends, so that friends do not push the others out.
+   */
+  readonly pilots: readonly RecentPilotDto[];
 }
 
 /**
@@ -133,10 +154,7 @@ export interface RecentKillDto {
   /** When the newest of them happened, UTC ISO 8601. */
   readonly newestKillAt: string;
   /** Players seen attacking in this system in the last 15 minutes. */
-  readonly attackers: RecentPlayersDto & {
-    /** The newest seen first, at most `RECENT_KILL_ATTACKER_IDS_MAX`, friends included. */
-    readonly characterIds: readonly number[];
-  };
+  readonly attackers: RecentPlayersDto;
   /** Players who lost a ship in this system, and have not been seen since. */
   readonly losses: RecentPlayersDto & {
     /** UTC ISO 8601 time of the newest of these losses; null without any. */

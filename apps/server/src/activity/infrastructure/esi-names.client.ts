@@ -8,8 +8,9 @@ export const ESI_NAMES_URL = "https://esi.evetech.net/latest/universe/names/";
 const USER_AGENT = "yomawari";
 const TIMEOUT_MS = 10_000;
 const BATCH_SIZE = 1000;
-/** Names rarely change, so they are kept until there are too many. */
-const CACHE_MAX_NAMES = 5000;
+/** Names rarely change, so they are kept until there are too many: the pilots, corporations and
+ * alliances of the map's recent kills are thousands. */
+const CACHE_MAX_NAMES = 50_000;
 /** The most refused requests one call makes while it looks for unknown ids (ESI limits errors). */
 export const ESI_NAMES_MAX_REFUSALS = 40;
 

@@ -1,6 +1,7 @@
 import {
   ACTIVITY_SYSTEM_ID_PARAM,
   type RecentKillsResponse,
+  type RecentPlayersDto,
   type SystemActivityResponse,
   type SystemKillsResponse,
 } from "@yomawari/shared/activity";
@@ -13,6 +14,7 @@ import type { ViewerAuth } from "../application/friend-source.port";
 import {
   GET_RECENT_KILLS_USECASE_TOKEN,
   type GetRecentKillsUseCase,
+  type PlayerTally,
 } from "../application/get-recent-kills.usecase";
 import {
   GET_SYSTEM_ACTIVITY_USECASE_TOKEN,
@@ -67,11 +69,12 @@ export class ActivityController {
     try {
       const { kills, personalized, observedAt } = await this.getRecentKills.execute(viewer);
       return {
-        kills: kills.map((kill) => ({
+        kills: kills.map(({ attackers, losses, ...kill }) => ({
           ...kill,
           occurredAt: kill.occurredAt.toISOString(),
           newestKillAt: kill.newestKillAt.toISOString(),
-          losses: { ...kill.losses, latestAt: kill.losses.latestAt?.toISOString() ?? null },
+          attackers: toPlayers(attackers),
+          losses: { ...toPlayers(losses), latestAt: losses.latestAt?.toISOString() ?? null },
         })),
         personalized,
         observedAt: observedAt.toISOString(),
@@ -103,6 +106,15 @@ export class ActivityController {
       return apiError("unavailable", "Killmails are temporarily unavailable");
     }
   }
+}
+
+function toPlayers({ playerCount, friendlyCount, ships, pilots }: PlayerTally): RecentPlayersDto {
+  return {
+    playerCount,
+    friendlyCount,
+    ships,
+    pilots: pilots.map((pilot) => ({ ...pilot, lastSeenAt: pilot.lastSeenAt.toISOString() })),
+  };
 }
 
 function messageOf(error: unknown): string {
