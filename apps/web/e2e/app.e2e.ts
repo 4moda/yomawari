@@ -983,7 +983,8 @@ test("the separator between the map and the panel resizes them by dragging and b
   await expect(separator).toHaveAttribute("aria-valuenow", /\d/);
   await expect(separator).toHaveAttribute("aria-valuemin", /\d/);
   await expect(separator).toHaveAttribute("aria-valuemax", /\d/);
-  const width = async () => Math.round((await panel.boundingBox())?.width ?? 0);
+  // The pane's width: the panel inside it, plus its 8px inset from the window's edge.
+  const width = async () => Math.round((await panel.boundingBox())?.width ?? 0) + 8;
   const mapWidth = async () => Math.round((await map.boundingBox())?.width ?? 0);
   expect(await width()).toBe(420);
 

@@ -25,7 +25,8 @@ import styles from "./app.module.scss";
 
 /**
  * The map page: the whole universe, with a search to find a system, and beside it the information
- * panel (Local analysis, the selected system). The header ends with the EVE Online login and the link to the about page; the map and the panel fill the rest of the window.
+ * panel (Local analysis, the selected system). The header ends with the EVE Online login and the
+ * link to the about page; the map and the panel fill the rest of the window.
  */
 export function AppPage() {
   const { t } = useTranslation();
