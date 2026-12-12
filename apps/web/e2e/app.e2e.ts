@@ -101,6 +101,11 @@ test("the header shows the logged-in character and logs out (server and CCP mock
   );
   await expect(page).toHaveScreenshot("header-logged-in.png", { fullPage: true });
 
+  // Still one row (57 px) at the narrowest side-by-side width.
+  await page.setViewportSize({ width: 800, height: 720 });
+  expect((await banner.boundingBox())?.height).toBe(57);
+  await page.setViewportSize({ width: 1280, height: 720 });
+
   await banner.getByRole("button", { name: "Log out" }).click();
   await expect(banner.getByRole("link", { name: "Log in with EVE Online" })).toHaveAttribute(
     "href",

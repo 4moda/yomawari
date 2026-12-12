@@ -1,10 +1,9 @@
-// Pushed to the right end of the header, and as tall as the portrait in every state.
+// As tall as the portrait in every state.
 .account {
   display: flex;
   gap: 8px;
   align-items: center;
   height: 32px;
-  margin-left: auto;
 }
 
 .portrait {

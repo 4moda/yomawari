@@ -113,20 +113,22 @@ export function AppPage() {
               setNotice((previous) => (previous === "search.wormhole" ? null : previous));
             }}
           />
-          <AccountStatus
-            state={auth.state}
-            loggingOut={auth.loggingOut}
-            onLogOut={async () => {
-              setNotice(null);
-              const ok = await auth.logOut();
-              if (!ok) setNotice("auth.logoutFailed");
-              return ok;
-            }}
-          />
-          {/* The CCP notice is on the about page; the EVE Developer License wants it kept (7.1). */}
-          <a className={styles.link} href={PAGE_HASH.about}>
-            {t("app.about")}
-          </a>
+          <div className={styles.end}>
+            <AccountStatus
+              state={auth.state}
+              loggingOut={auth.loggingOut}
+              onLogOut={async () => {
+                setNotice(null);
+                const ok = await auth.logOut();
+                if (!ok) setNotice("auth.logoutFailed");
+                return ok;
+              }}
+            />
+            {/* The CCP notice is on the about page; the EVE Developer License wants it kept (7.1). */}
+            <a className={styles.link} href={PAGE_HASH.about}>
+              {t("app.about")}
+            </a>
+          </div>
           {notice !== null && (
             <DismissibleNotice
               message={t(notice)}
