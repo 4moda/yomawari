@@ -14,6 +14,10 @@ const PORTRAIT_DIAMETER = 20;
 const PORTRAIT_REQUEST_SIZE = 64;
 /** From the dot's upper edge to the portrait, so that it clears the selection ring (7 to 8 px). */
 const PORTRAIT_GAP = 9;
+/** The gap when the system's report circles the dot: above its icons, which reach 22 px out. */
+const RAISED_GAP = 24;
+/** Where the stem of a raised portrait starts, so that it does not cross the icons. */
+const RAISED_STEM_FROM = 20;
 
 interface PilotMarkerProps {
   characterId: number;
@@ -21,6 +25,8 @@ interface PilotMarkerProps {
   /** Where the system's dot is, in the map's units. */
   x: number;
   y: number;
+  /** Higher up, to leave the report around the dot in sight. */
+  raised?: boolean;
 }
 
 /**
@@ -29,11 +35,12 @@ interface PilotMarkerProps {
  * The picture has a fixed size, so loading it moves nothing; if it fails, the frame shows the
  * name's first letter. The marker is decorative: the map says where the pilot is in text.
  */
-export function PilotMarker({ characterId, name, x, y }: PilotMarkerProps) {
+export function PilotMarker({ characterId, name, x, y, raised = false }: PilotMarkerProps) {
   const clipId = `portrait-${useId().replace(/:/g, "")}`;
   const [failed, setFailed] = useState(false);
   const radius = PORTRAIT_DIAMETER / 2;
-  const middle = -PORTRAIT_GAP - radius;
+  const gap = raised ? RAISED_GAP : PORTRAIT_GAP;
+  const middle = -gap - radius;
 
   return (
     <g
@@ -48,7 +55,7 @@ export function PilotMarker({ characterId, name, x, y }: PilotMarkerProps) {
           <circle cy={middle} r={radius} />
         </clipPath>
         {/* Ties the portrait to its dot, across the gap. */}
-        <line className={styles.stem} y2={-PORTRAIT_GAP} />
+        <line className={styles.stem} y1={raised ? -RAISED_STEM_FROM : 0} y2={-gap} />
         <circle className={styles.frame} cy={middle} r={radius} />
         {failed ? (
           <text className={styles.initial} y={middle} dy="0.35em">

@@ -1,7 +1,12 @@
 import {
+  ACTIVITY_RECENT_KILLS_PATH,
   ACTIVITY_SYSTEM_ID_PARAM,
   ACTIVITY_SYSTEM_KILLS_PATH,
   ACTIVITY_SYSTEMS_PATH,
+  type RecentKillDto,
+  type RecentKillsResponse,
+  type RecentPilotDto,
+  type RecentPlayersDto,
   type SystemActivityDto,
   type SystemActivityResponse,
   type SystemKillDto,
@@ -46,6 +51,66 @@ const systemKillsResponseSchema: z.ZodType<SystemKillsResponse> = z.object({
   observedAt: z.iso.datetime(),
 });
 
+const positiveInt = z.number().int().positive();
+
+const recentPilotSchema: z.ZodType<RecentPilotDto> = z.object({
+  characterId: positiveInt,
+  name: z.string().nullable(),
+  corporationId: positiveInt.nullable(),
+  corporationName: z.string().nullable(),
+  allianceId: positiveInt.nullable(),
+  allianceName: z.string().nullable(),
+  shipTypeId: positiveInt.nullable(),
+  shipGroupId: positiveInt.nullable(),
+  shipName: z.string().nullable(),
+  lastSeenAt: z.iso.datetime(),
+  friendly: z.boolean(),
+});
+
+const recentPlayersShape = {
+  playerCount: nonNegativeInt,
+  friendlyCount: nonNegativeInt,
+  ships: z.array(
+    z.object({
+      shipGroupId: positiveInt.nullable(),
+      shipTypeId: positiveInt.nullable(),
+      count: nonNegativeInt,
+      friendlyCount: nonNegativeInt,
+    }),
+  ),
+  pilots: z.array(recentPilotSchema),
+};
+const recentPlayersSchema: z.ZodType<RecentPlayersDto> = z.object(recentPlayersShape);
+
+const recentKillSchema: z.ZodType<RecentKillDto> = z.object({
+  killmailId: positiveInt,
+  systemId: z.number().int(),
+  occurredAt: z.iso.datetime(),
+  victimCharacterId: positiveInt.nullable(),
+  victimName: z.string().nullable(),
+  victimCorporationName: z.string().nullable(),
+  victimAllianceId: positiveInt.nullable(),
+  victimAllianceName: z.string().nullable(),
+  victimShipTypeId: positiveInt.nullable(),
+  victimShipGroupId: positiveInt.nullable(),
+  victimShipName: z.string().nullable(),
+  killCount: nonNegativeInt,
+  newestKillAt: z.iso.datetime(),
+  attackers: recentPlayersSchema,
+  losses: z.object({ ...recentPlayersShape, latestAt: z.iso.datetime().nullable() }),
+});
+
+const recentKillsResponseSchema: z.ZodType<RecentKillsResponse> = z.object({
+  kills: z.array(recentKillSchema),
+  since: z.iso.datetime(),
+  truncated: z.boolean(),
+  personalized: z.boolean(),
+  observedAt: z.iso.datetime(),
+});
+
+/** How long the poll of the recent kills waits: a request that hangs would stop the polling. */
+const RECENT_KILLS_TIMEOUT_MS = 10_000;
+
 /** The activity API over HTTP, on the same origin. */
 export class ActivityApiClient implements ActivityApi {
   constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
@@ -54,14 +119,24 @@ export class ActivityApiClient implements ActivityApi {
     return this.get(ACTIVITY_SYSTEMS_PATH, systemActivityResponseSchema);
   }
 
+  recentKills(): Promise<ApiResult<RecentKillsResponse>> {
+    return this.get(ACTIVITY_RECENT_KILLS_PATH, recentKillsResponseSchema, {
+      signal: AbortSignal.timeout(RECENT_KILLS_TIMEOUT_MS),
+    });
+  }
+
   systemKills(systemId: number): Promise<ApiResult<SystemKillsResponse>> {
     const query = new URLSearchParams({ [ACTIVITY_SYSTEM_ID_PARAM]: String(systemId) });
     return this.get(`${ACTIVITY_SYSTEM_KILLS_PATH}?${query.toString()}`, systemKillsResponseSchema);
   }
 
-  private async get<T>(url: string, schema: z.ZodType<T>): Promise<ApiResult<T>> {
+  private async get<T>(
+    url: string,
+    schema: z.ZodType<T>,
+    init?: RequestInit,
+  ): Promise<ApiResult<T>> {
     try {
-      const response = await this.fetchFn(url);
+      const response = await (init ? this.fetchFn(url, init) : this.fetchFn(url));
       const body: unknown = await response.json();
       if (isApiErrorResponse(body)) return { kind: "error", code: body.error.code };
       const parsed = schema.safeParse(body);

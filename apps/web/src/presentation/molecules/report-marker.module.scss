@@ -1,0 +1,113 @@
+// Screen pixels, like the selection ring: the scale undoes the zoom (--map-zoom) and the box's own
+// scale (--map-unit). Only CSS moves the icons, so nothing renders while they circle.
+.marker {
+  pointer-events: none;
+}
+
+.screen {
+  transform: scale(calc(var(--map-unit, 1) / var(--map-zoom, 1)));
+}
+
+// Outlined, so that it stands out among the red null-sec dots.
+.enemy-dot {
+  fill: var(--color-danger);
+  stroke: var(--color-text);
+  stroke-width: 1.5px;
+}
+
+.lost-dot {
+  fill: var(--color-text-muted);
+  stroke: var(--color-bg);
+  stroke-width: 1.5px;
+}
+
+.ring {
+  fill: none;
+  stroke: var(--color-danger);
+  stroke-width: 2px;
+}
+
+.icon,
+.count {
+  fill: var(--color-danger);
+  stroke: var(--color-bg);
+  stroke-width: 1.5px;
+  paint-order: stroke;
+}
+
+.count-text {
+  fill: var(--color-bg);
+  font-size: 11px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+// A dark halo keeps the label readable over dots, lines and names.
+.label {
+  fill: var(--color-text);
+  stroke: var(--color-bg);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.cross {
+  fill: none;
+  stroke: var(--color-text-muted);
+  stroke-width: 2.5px;
+  stroke-linecap: round;
+}
+
+.lost-ship {
+  fill: var(--color-text-muted);
+}
+
+// The newer the sighting, the faster the circle; a stale one stands still and fades.
+.new {
+  --orbit: 3s;
+}
+
+.recent {
+  --orbit: 8s;
+}
+
+.older {
+  --orbit: 20s;
+}
+
+.stale {
+  opacity: 0.45;
+}
+
+.orbit,
+.upright {
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.orbiting {
+  .orbit,
+  .upright {
+    animation-name: turn;
+    animation-duration: var(--orbit);
+  }
+
+  .upright {
+    animation-direction: reverse;
+  }
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbiting .orbit,
+  .orbiting .upright {
+    animation-name: none;
+  }
+}

@@ -29,6 +29,7 @@ function fakeApi() {
         },
       }),
     ),
+    recentKills: vi.fn<ActivityApi["recentKills"]>(),
     systemKills: vi.fn<ActivityApi["systemKills"]>((systemId) =>
       Promise.resolve({ kind: "ok", value: { systemId, kills: [], observedAt } }),
     ),

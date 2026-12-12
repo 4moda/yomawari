@@ -50,6 +50,17 @@
     "loading": "Loading the universe map…",
     "failed": "Could not load the universe map. Reload the page to try again."
   },
+  "report": {
+    "label": "Reports from the last 15 minutes",
+    "contactsMissing": "Could not read your contacts: friends may show as enemies.",
+    "enemies_one": "{{count}} pilot · {{age}}",
+    "enemies_other": "{{count}} pilots · {{age}}",
+    "age": "{{count}}m",
+    "summaryEnemies_one": "{{system}}: {{count}} enemy pilot, {{minutes}} min ago.",
+    "summaryEnemies_other": "{{system}}: {{count}} enemy pilots, {{minutes}} min ago.",
+    "summaryLosses_one": "{{system}}: {{count}} enemy ship lost, {{minutes}} min ago.",
+    "summaryLosses_other": "{{system}}: {{count}} enemy ships lost, {{minutes}} min ago."
+  },
   "location": {
     "here": "{{name}} is in {{system}}.",
     "follow": "Follow my location",
