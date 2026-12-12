@@ -1192,3 +1192,24 @@ describe("UniverseMap", () => {
     }
   });
 });
+
+describe("UniverseMap reports", () => {
+  const now = 10_000_000;
+  const enemies = {
+    at: now - 120_000,
+    count: 1,
+    pilots: [],
+  };
+  const reports = [
+    { systemId: 30000142, source: "zkillboard" as const, enemies, losses: null },
+    { systemId: 31000005, source: "zkillboard" as const, enemies, losses: null }, // J-space
+  ];
+
+  it("marks the reported systems on the map and says it beside the map", () => {
+    const { svg } = show({ reports, now });
+
+    expect(svg.querySelectorAll("[data-system]")).toHaveLength(1);
+    const list = screen.getByRole("list", { name: "Reports from the last 15 minutes" });
+    expect(list.textContent).toBe("Jita: 1 enemy pilot, 2 min ago. ");
+  });
+});

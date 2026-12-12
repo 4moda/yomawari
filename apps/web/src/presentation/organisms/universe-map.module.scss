@@ -18,6 +18,18 @@
   gap: 8px;
 }
 
+// Over the bottom left corner, clear of the buttons at the top.
+.notes {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: calc(100% - 16px);
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;

@@ -121,7 +121,7 @@ export interface RecentPilotDto {
 export interface RecentPlayersDto {
   /** All of them, friends included: the others number `playerCount - friendlyCount`. */
   readonly playerCount: number;
-  /** The viewer's friends (own corporation or alliance, or positive contacts); 0 without them. */
+  /** The viewer's friends (own corporation or alliance, or positive contacts); 0 when logged out. */
   readonly friendlyCount: number;
   /** By ship, most first. */
   readonly ships: readonly RecentShipDto[];
@@ -180,7 +180,10 @@ export interface RecentKillsResponse {
   readonly since: string;
   /** More than `RECENT_KILLS_MAX` systems had something: some are left out. */
   readonly truncated: boolean;
-  /** False when logged out or the contacts could not be read: then nobody counts as a friend. */
+  /**
+   * False when logged out (nobody counts as a friend) or the contacts could not be read (only the
+   * own corporation and alliance do).
+   */
   readonly personalized: boolean;
   /** UTC ISO 8601 time of this answer: ages are counted from it, not from the browser's clock. */
   readonly observedAt: string;

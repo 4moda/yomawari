@@ -185,13 +185,20 @@ describe("registerCore friends", () => {
     ]);
   });
 
-  it("takes nobody as a friend without a viewer or without contacts", async () => {
+  it("takes nobody as a friend without a viewer", async () => {
+    const check = await friendsWith(() => Promise.resolve([])).friendsOf(null);
+
+    expect(check.personalized).toBe(false);
+    expect(check.isFriend(corpMate)).toBe(false);
+  });
+
+  it("keeps the own corporation friendly when only the contacts cannot be read", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const friends = friendsWith(() => Promise.reject(new Error("ESI answered 502")));
 
-    for (const check of [await friends.friendsOf(null), await friends.friendsOf(viewer)]) {
-      expect(check.personalized).toBe(false);
-      expect(check.isFriend(corpMate)).toBe(false);
-    }
+    const check = await friends.friendsOf(viewer);
+
+    expect(check.personalized).toBe(false);
+    expect([corpMate, blue].map((p) => check.isFriend(p))).toEqual([true, false]);
   });
 });
