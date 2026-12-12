@@ -13,6 +13,12 @@ function side(pilots: ReportPilot[], minutesAgo = 2): Sighting {
   return {
     at: NOW - minutesAgo * 60_000,
     count: pilots.length,
+    ships: pilots.map(({ shipGroupId }) => ({
+      shipTypeId: null,
+      shipGroupId,
+      shipName: null,
+      count: 1,
+    })),
     pilots,
   };
 }
@@ -54,6 +60,15 @@ describe("ReportMarker", () => {
     expect(classes()).toEqual(["small", "medium"]);
     expect(texts()).toEqual(["2 pilots · 2m"]);
     expect(moving()).toBe(true);
+  });
+
+  it("shows icons for ships with nobody named", () => {
+    const ships = [{ shipTypeId: null, shipGroupId: 419, shipName: "Hurricane", count: 3 }];
+
+    const { classes, texts } = show({ at: NOW, count: 3, ships, pilots: [] });
+
+    expect(classes()).toEqual(["medium", "medium", "medium"]);
+    expect(texts()).toEqual(["3 pilots · 0m"]);
   });
 
   it("shows a number from six pilots on", () => {

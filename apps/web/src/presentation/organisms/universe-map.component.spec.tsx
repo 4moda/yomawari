@@ -1,10 +1,11 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { type ComponentProps, Profiler } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SystemActivityDto } from "@yomawari/shared/activity";
 import type { DiplomacyRelation } from "@yomawari/shared/diplomacy";
 import type { GangDto } from "@yomawari/shared/threat";
 import type { UniverseFile, UniverseSystem } from "@yomawari/shared/universe";
+import { select } from "d3-selection";
 import { I18nProvider } from "../providers/i18n.provider";
 import { UniverseMap } from "./universe-map.component";
 
@@ -35,6 +36,7 @@ const universe = {
     system(30001000, "Amamake", 10000047, "null", { x: 500, y: 520 }),
     system(31000005, "Thera", 11000001, "wormhole", null),
   ],
+  constellations: [],
   stargates: [
     { from: 30000142, to: 30002813 },
     { from: 30001000, to: 30002813 },
@@ -1198,6 +1200,7 @@ describe("UniverseMap reports", () => {
   const enemies = {
     at: now - 120_000,
     count: 1,
+    ships: [],
     pilots: [],
   };
   const reports = [
@@ -1211,5 +1214,70 @@ describe("UniverseMap reports", () => {
     expect(svg.querySelectorAll("[data-system]")).toHaveLength(1);
     const list = screen.getByRole("list", { name: "Reports from the last 15 minutes" });
     expect(list.textContent).toBe("Jita: 1 enemy pilot, 2 min ago. ");
+  });
+});
+
+describe("UniverseMap cards", () => {
+  const reports = [
+    {
+      systemId: 30000142,
+      source: "zkillboard" as const,
+      enemies: { at: 0, count: 1, ships: [], pilots: [] },
+      losses: null,
+    },
+  ];
+  const onPick = vi.fn();
+
+  function hover(svg: SVGSVGElement, x: number, y: number, init: PointerEventInit = {}) {
+    fireEvent.pointerMove(svg, { clientX: x, clientY: y, pointerType: "mouse", ...init });
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+  }
+
+  beforeEach(() => {
+    // After a drag, d3-zoom swallows the next click until a timeout, which the fake timers of the
+    // drag specs above never run.
+    select(window).on("click.drag", null);
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("shows the card of the system under a resting mouse, and hides it off the map", () => {
+    const { svg } = show({ reports, now: 0 });
+
+    hover(svg, 300, 400); // Tama, with nothing reported
+    expect(screen.getByRole("tooltip").textContent).toContain("Tama");
+    expect(screen.getByRole("tooltip").textContent).toContain("still coming in");
+
+    hover(svg, 800, 800);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("shows no card to a finger or while a button is down", () => {
+    const { svg } = show({ reports, now: 0 });
+
+    hover(svg, 100, 200, { pointerType: "touch" });
+    hover(svg, 100, 200, { buttons: 1 });
+
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("shows the card of a reported system on keyboard focus, and selects it", () => {
+    show({ reports, now: 0, onPick });
+    const button = screen.getByRole("button", { name: /Jita: 1 enemy pilot/ });
+
+    act(() => {
+      button.focus();
+    });
+    expect(screen.getByRole("tooltip").textContent).toContain("Enemies 1");
+    expect(button.getAttribute("aria-describedby")).toBe(screen.getByRole("tooltip").id);
+
+    fireEvent.click(button);
+    expect(onPick).toHaveBeenCalledWith(30000142);
+    fireEvent.keyDown(button, { key: "Escape" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
   });
 });

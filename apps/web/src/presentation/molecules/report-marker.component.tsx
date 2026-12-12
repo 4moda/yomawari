@@ -1,6 +1,12 @@
 import { useTranslation } from "react-i18next";
 import { shipClass } from "../../domain/ship-class.service";
-import { ageMinutes, freshness, type Report, type Sighting } from "../../domain/report.value";
+import {
+  ageMinutes,
+  freshness,
+  type Report,
+  type ReportShipCount,
+  type Sighting,
+} from "../../domain/report.value";
 import { ShipClassShape } from "../atoms/ship-class-icon.component";
 import styles from "./report-marker.module.scss";
 
@@ -52,22 +58,26 @@ export function ReportMarker({ report, now, x, y, detailed, orbiting }: ReportMa
 function Enemies({ side, now, orbiting }: { side: Sighting; now: number; orbiting: boolean }) {
   const { t } = useTranslation();
   const age = freshness(side.at, now);
-  const icons = side.count >= COUNT_FROM ? [null] : side.pilots.slice(0, side.count);
+  // One icon each, named or not; from COUNT_FROM a single badge with the number (null).
+  const icons =
+    side.count >= COUNT_FROM
+      ? [null]
+      : side.ships.flatMap((ship) => Array<ReportShipCount>(ship.count).fill(ship));
   const moving = orbiting && age !== "stale" ? (styles.orbiting ?? "") : "";
 
   return (
     <g className={`${styles[age] ?? ""} ${moving}`}>
       <circle className={styles.ring} r={RING} />
       <g className={styles.orbit}>
-        {icons.map((pilot, i) => {
+        {icons.map((ship, i) => {
           // Spread evenly, the first at the top.
           const angle = (i / icons.length) * 2 * Math.PI - Math.PI / 2;
           const at = `${(RING * Math.cos(angle)).toFixed(1)} ${(RING * Math.sin(angle)).toFixed(1)}`;
           return (
-            <g key={pilot?.characterId ?? "count"} transform={`translate(${at})`}>
+            <g key={i} transform={`translate(${at})`}>
               {/* Turns back as much as the orbit turns, so the icon stays upright. */}
               <g className={styles.upright}>
-                {pilot === null ? (
+                {ship === null ? (
                   <>
                     <circle className={styles.count} r={8} />
                     <text className={styles["count-text"]} dy="0.35em">
@@ -76,7 +86,7 @@ function Enemies({ side, now, orbiting }: { side: Sighting; now: number; orbitin
                   </>
                 ) : (
                   <g className={styles.icon}>
-                    <ShipClassShape shipClass={shipClass(pilot.shipGroupId)} />
+                    <ShipClassShape shipClass={shipClass(ship.shipGroupId)} />
                   </g>
                 )}
               </g>
@@ -99,7 +109,9 @@ function Losses({ side, now }: { side: Sighting; now: number }) {
     <g className={styles[freshness(side.at, now)]} transform={`translate(${String(-RING - 12)} 0)`}>
       <path className={styles.cross} d="M-4-4 4 4M4-4-4 4" />
       <g className={styles["lost-ship"]} transform="translate(-13 0)">
-        <ShipClassShape shipClass={shipClass(side.pilots[0]?.shipGroupId ?? null)} />
+        <ShipClassShape
+          shipClass={shipClass((side.pilots[0] ?? side.ships[0])?.shipGroupId ?? null)}
+        />
       </g>
     </g>
   );

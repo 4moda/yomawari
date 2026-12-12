@@ -96,6 +96,7 @@ export interface RecentShipDto {
   /** The ship's class (an SDE group id); null without a ship or when it could not be looked up. */
   readonly shipGroupId: number | null;
   readonly shipTypeId: number | null;
+  readonly shipName: string | null;
   /** All players in this ship, friends included. */
   readonly count: number;
   readonly friendlyCount: number;
@@ -112,7 +113,9 @@ export interface RecentPilotDto {
   readonly shipTypeId: number | null;
   readonly shipGroupId: number | null;
   readonly shipName: string | null;
-  /** When the kill of this latest appearance happened, UTC ISO 8601. */
+  /** The kill of this latest appearance: `https://zkillboard.com/kill/<killmailId>/`. */
+  readonly killmailId: number;
+  /** When it happened, UTC ISO 8601. */
   readonly lastSeenAt: string;
   readonly friendly: boolean;
 }

@@ -19,6 +19,7 @@ const pilot = (characterId: number, lastSeenAt: string, friendly = false): Recen
   shipTypeId: 22456,
   shipGroupId: 541,
   shipName: "Sabre",
+  killmailId: 1000 + characterId,
   lastSeenAt,
   friendly,
 });
@@ -32,6 +33,7 @@ const side = (pilots: RecentPilotDto[]) => ({
           {
             shipGroupId: 541,
             shipTypeId: 22456,
+            shipName: "Sabre",
             count: pilots.length,
             friendlyCount: pilots.filter((p) => p.friendly).length,
           },
@@ -101,11 +103,48 @@ describe("useKillReports", () => {
         enemies: {
           at: NOW - 2 * 60_000,
           count: 1,
-          pilots: [{ characterId: 1 }],
+          ships: [{ shipTypeId: 22456, shipName: "Sabre", count: 1 }],
+          pilots: [{ characterId: 1, link: "https://zkillboard.com/kill/1001/" }],
         },
         losses: null,
       },
     ]);
+  });
+
+  it("stays complete over a login with nothing to report", async () => {
+    const { result, rerender } = setUp(() =>
+      Promise.resolve({ kind: "ok", value: { ...answer, kills: [] } }),
+    );
+    await wait(0);
+
+    rerender({ id: 91000001 });
+    await wait(0);
+
+    expect(result.current.complete).toBe(true);
+  });
+
+  it("is complete only with an answer that covers the whole window and every system", async () => {
+    const recentKills = vi.fn<ActivityApi["recentKills"]>();
+    const quiet = { ...answer, kills: [] };
+    recentKills
+      .mockResolvedValueOnce({
+        kind: "ok",
+        value: { ...quiet, since: "2026-12-12T11:59:00.000Z" }, // warming up
+      })
+      .mockResolvedValueOnce({ kind: "ok", value: quiet })
+      .mockResolvedValueOnce({ kind: "ok", value: { ...quiet, truncated: true } })
+      .mockResolvedValueOnce({ kind: "ok", value: quiet })
+      .mockResolvedValue({ kind: "error", code: "unavailable" });
+    const { result } = setUp(recentKills);
+
+    const seen: boolean[] = [];
+    await wait(0);
+    for (let i = 0; i < 5; i++) {
+      seen.push(result.current.complete);
+      await wait(KILL_REPORTS_POLL_MS);
+    }
+
+    expect(seen).toEqual([false, true, false, true, false]);
   });
 
   it("says when a logged-in character's contacts are missing, also with nothing reported", async () => {

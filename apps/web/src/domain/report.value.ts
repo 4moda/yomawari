@@ -16,23 +16,38 @@ export interface Report {
 export interface Sighting {
   /** When the newest of them was seen, in ms on this computer's clock. */
   readonly at: number;
-  /** How many pilots, all of them. */
+  /** How many there are, with or without a known pilot. */
   readonly count: number;
-  /** The newest first; may be fewer than `count`. */
+  /** All of them by ship, most first; the counts add up to `count`. */
+  readonly ships: readonly ReportShipCount[];
+  /** Those known one by one, the newest first; may be fewer than `count`, or none. */
   readonly pilots: readonly ReportPilot[];
 }
 
-/** Each part is null when there is none (no alliance) or it is not known. */
-export interface ReportPilot {
-  readonly characterId: number;
+/** Each part is null when it is not known. */
+export interface ReportShip {
+  readonly shipTypeId: number | null;
+  readonly shipGroupId: number | null;
+  readonly shipName: string | null;
+}
+
+export interface ReportShipCount extends ReportShip {
+  readonly count: number;
+}
+
+/**
+ * One who was seen. Who it is may be unknown in part or in whole (a source may only say "3 of this
+ * ship"); each part is also null when there is none (no alliance).
+ */
+export interface ReportPilot extends ReportShip {
+  readonly characterId: number | null;
   readonly name: string | null;
   readonly corporationId: number | null;
   readonly corporationName: string | null;
   readonly allianceId: number | null;
   readonly allianceName: string | null;
-  readonly shipTypeId: number | null;
-  readonly shipGroupId: number | null;
-  readonly shipName: string | null;
+  /** Where to read more about this sighting; null for nowhere. */
+  readonly link: string | null;
   readonly seenAt: number;
 }
 
