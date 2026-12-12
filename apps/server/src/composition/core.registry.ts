@@ -17,7 +17,10 @@ import {
   KILLMAIL_SOURCE_TOKEN,
   type KillmailSource,
 } from "../activity/application/killmail-source.port";
-import { SHIP_GROUP_SOURCE_TOKEN } from "../activity/application/ship-group-source.port";
+import {
+  SHIP_GROUP_SOURCE_TOKEN,
+  type ShipGroupSource,
+} from "../activity/application/ship-group-source.port";
 import { SYSTEM_KILL_SOURCE_TOKEN } from "../activity/application/system-kill-source.port";
 import { classifyShipRole } from "../activity/domain/ship-role-classifier.service";
 import { EsiActivityClient } from "../activity/infrastructure/esi-activity.client";
@@ -222,7 +225,8 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
 
   // Threat — composition bridges Activity killmails and Cartography system names into Threat ports.
   container.register(GANG_KILL_SOURCE_TOKEN, {
-    useFactory: (c) => createGangKillSource(c.resolve(KILLMAIL_SOURCE_TOKEN)),
+    useFactory: (c) =>
+      createGangKillSource(c.resolve(KILLMAIL_SOURCE_TOKEN), c.resolve(SHIP_GROUP_SOURCE_TOKEN)),
   });
   container.register(THREAT_SYSTEM_NAME_LOOKUP_TOKEN, {
     useFactory: (c) => {
@@ -263,19 +267,34 @@ function isGangCapability(role: string): role is Capability {
   return CAPABILITY_SET.has(role);
 }
 
-function createGangKillSource(killmailSource: KillmailSource): GangKillSource {
+function createGangKillSource(
+  killmailSource: KillmailSource,
+  shipGroupSource: ShipGroupSource,
+): GangKillSource {
   return {
     async fetchKillObservations(since) {
       const kills = await killmailSource.fetchRecentKills(since);
+      // Killmails carry only the ship type, and the capability follows from its group.
+      // Only players' ships are looked up.
+      const groups = await shipGroupSource.resolveShipGroups([
+        ...new Set(
+          kills.flatMap((kill) =>
+            kill.attackers.flatMap(({ characterId, shipTypeId }) =>
+              characterId !== null && shipTypeId !== null ? [shipTypeId] : [],
+            ),
+          ),
+        ),
+      ]);
       return kills.map((kill) => {
         const memberIds: CharacterId[] = [];
         const capabilities: Capability[] = [];
         for (const attacker of kill.attackers) {
-          if (attacker.characterId !== null) {
-            memberIds.push(attacker.characterId);
-          }
-          if (attacker.shipGroupId !== null) {
-            const role = classifyShipRole(attacker.shipGroupId);
+          if (attacker.characterId === null) continue;
+          memberIds.push(attacker.characterId);
+          const groupId =
+            attacker.shipTypeId === null ? undefined : groups.get(attacker.shipTypeId);
+          if (groupId !== undefined) {
+            const role = classifyShipRole(groupId);
             if (isGangCapability(role)) {
               capabilities.push(role);
             }

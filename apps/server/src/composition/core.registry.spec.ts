@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { ACTIVITY_SOURCE_TOKEN } from "../activity/application/activity-source.port";
 import { FRIEND_SOURCE_TOKEN } from "../activity/application/friend-source.port";
 import { KILLMAIL_SOURCE_TOKEN } from "../activity/application/killmail-source.port";
+import { SHIP_GROUP_SOURCE_TOKEN } from "../activity/application/ship-group-source.port";
+import { createKillmail } from "../activity/domain/killmail.entity";
 import { EsiActivityClient } from "../activity/infrastructure/esi-activity.client";
 import { ZkillboardFeedClient } from "../activity/infrastructure/zkillboard-feed.client";
 import {
@@ -58,6 +60,7 @@ import {
   THREAT_CONTROLLER_TOKEN,
   ThreatController,
 } from "../threat/presentation/threat.controller";
+import { GANG_KILL_SOURCE_TOKEN } from "../threat/application/gang-kill-source.port";
 import { toCharacterId } from "../shared-kernel/character-id.value";
 import { registerCore } from "./core.registry";
 import { registerMemoryStorage } from "./memory.registry";
@@ -200,5 +203,62 @@ describe("registerCore friends", () => {
 
     expect(check.personalized).toBe(false);
     expect([corpMate, blue].map((p) => check.isFriend(p))).toEqual([true, false]);
+  });
+});
+
+describe("registerCore gang kills", () => {
+  const SABRE = 22456;
+  const RIFTER = 587;
+  const UNKNOWN_TYPE = 999;
+  const NPC_TYPE = 17000;
+
+  const participant = (characterId: number | null, shipTypeId: number | null) => ({
+    characterId,
+    corporationId: null,
+    allianceId: null,
+    shipTypeId,
+    // As the zKillboard readers leave it: a killmail has no ship group.
+    shipGroupId: null,
+  });
+
+  it("derives capabilities from the groups of the players' ship types", async () => {
+    const container = withMemoryStorage(null);
+    const kill = createKillmail({
+      id: 1,
+      occurredAt: new Date("2026-12-12T00:00:00Z"),
+      systemId: 30000142,
+      victim: participant(null, null),
+      attackers: [
+        participant(1, SABRE),
+        participant(2, RIFTER),
+        participant(3, UNKNOWN_TYPE),
+        participant(4, null),
+        participant(null, NPC_TYPE),
+      ],
+      totalValue: 0,
+    });
+    container.register(KILLMAIL_SOURCE_TOKEN, {
+      useValue: {
+        fetchRecentKills: () => Promise.resolve([kill]),
+        historySince: () => new Date(0),
+      },
+    });
+    const resolveShipGroups = vi.fn(() =>
+      Promise.resolve(
+        new Map([
+          [SABRE, 541],
+          [RIFTER, 25],
+        ]),
+      ),
+    );
+    container.register(SHIP_GROUP_SOURCE_TOKEN, { useValue: { resolveShipGroups } });
+
+    const [observation] = await container
+      .resolve(GANG_KILL_SOURCE_TOKEN)
+      .fetchKillObservations(new Date(0));
+
+    expect(resolveShipGroups).toHaveBeenCalledWith([SABRE, RIFTER, UNKNOWN_TYPE]);
+    expect(observation?.memberIds).toEqual([1, 2, 3, 4]);
+    expect(observation?.capabilities).toEqual(["interdictor"]);
   });
 });
