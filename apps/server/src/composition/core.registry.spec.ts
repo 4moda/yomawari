@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ACTIVITY_SOURCE_TOKEN } from "../activity/application/activity-source.port";
+import { FRIEND_SOURCE_TOKEN } from "../activity/application/friend-source.port";
 import { KILLMAIL_SOURCE_TOKEN } from "../activity/application/killmail-source.port";
 import { EsiActivityClient } from "../activity/infrastructure/esi-activity.client";
 import { ZkillboardFeedClient } from "../activity/infrastructure/zkillboard-feed.client";
@@ -18,7 +19,11 @@ import {
   SystemController,
 } from "../cartography/presentation/system.controller";
 import { Container } from "../di/container";
-import { CONTACTS_SOURCE_TOKEN } from "../diplomacy/application/contacts-source.port";
+import {
+  CONTACTS_SOURCE_TOKEN,
+  type ContactsSource,
+} from "../diplomacy/application/contacts-source.port";
+import { createContactList } from "../diplomacy/domain/contact-list.entity";
 import { SOVEREIGNTY_SOURCE_TOKEN } from "../diplomacy/application/sovereignty-source.port";
 import { EsiDiplomacyClient } from "../diplomacy/infrastructure/esi-diplomacy.client";
 import {
@@ -136,5 +141,57 @@ describe("registerCore", () => {
 
     expect(sovereigntySource).toBeInstanceOf(EsiDiplomacyClient);
     expect(sovereigntySource).toBe(contactsSource);
+  });
+});
+
+describe("registerCore friends", () => {
+  const viewer = { characterId: toCharacterId(91000001), accessToken: "token", scopes: [] };
+  const stranger = { characterId: 1, corporationId: 2, allianceId: 3 };
+  const corpMate = { characterId: 4, corporationId: 98000001, allianceId: null };
+  const blue = { characterId: 5, corporationId: 6, allianceId: 99000002 };
+  const red = { characterId: 7, corporationId: 8, allianceId: 99000003 };
+
+  function friendsWith(fetchContacts: ContactsSource["fetchContacts"]) {
+    const container = new Container();
+    registerMemoryStorage(container);
+    registerCore(container, { starMap, sso: null, webUrl: "http://web.test/" });
+    container.register(CONTACTS_SOURCE_TOKEN, {
+      useValue: {
+        fetchAffiliation: () => Promise.resolve({ corporationId: 98000001, allianceId: null }),
+        fetchContacts,
+      },
+    });
+    return container.resolve(FRIEND_SOURCE_TOKEN);
+  }
+
+  it("takes the own corporation and positive contacts as friends, nobody else", async () => {
+    const friends = friendsWith(() =>
+      Promise.resolve([
+        createContactList("character", [
+          { targetKind: "alliance", targetId: 99000002, standing: 5 },
+          { targetKind: "alliance", targetId: 99000003, standing: -5 },
+        ]),
+      ]),
+    );
+
+    const check = await friends.friendsOf(viewer);
+
+    expect(check.personalized).toBe(true);
+    expect([corpMate, blue, red, stranger].map((p) => check.isFriend(p))).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it("takes nobody as a friend without a viewer or without contacts", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const friends = friendsWith(() => Promise.reject(new Error("ESI answered 502")));
+
+    for (const check of [await friends.friendsOf(null), await friends.friendsOf(viewer)]) {
+      expect(check.personalized).toBe(false);
+      expect(check.isFriend(corpMate)).toBe(false);
+    }
   });
 });

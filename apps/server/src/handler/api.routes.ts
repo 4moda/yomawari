@@ -297,7 +297,17 @@ export function createApiRoutes(
     {
       method: "GET",
       path: ACTIVITY_RECENT_KILLS_PATH,
-      handle: () => reply(controllers.activity.recentKills()),
+      handle: async ({ cookies }) => {
+        // Logged in, the viewer's friends are counted apart.
+        const { token, clearSession } = await auth.esiToken(cookieValues(cookies));
+        const body = await controllers.activity.recentKills(token);
+        return {
+          status: statusOf(body),
+          body,
+          cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
+          noStore: true,
+        };
+      },
     },
     {
       // The handler refuses it from other origins (ADR 0010).

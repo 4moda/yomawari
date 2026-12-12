@@ -149,7 +149,12 @@ const diplomacy: ApiControllers["diplomacy"] = {
 };
 
 const activity: ApiControllers["activity"] = {
-  recentKills: () => Promise.resolve({ kills: [], observedAt: "2026-12-08T12:00:00.000Z" }),
+  recentKills: (viewer) =>
+    Promise.resolve({
+      kills: [],
+      personalized: viewer !== null,
+      observedAt: "2026-12-08T12:00:00.000Z",
+    }),
   systems: () =>
     Promise.resolve({
       systems: [
@@ -734,9 +739,17 @@ describe("createApiRoutes", () => {
   });
 
   it("routes GET /api/activity/recent-kills, with 503 while there is no data", async () => {
-    expect(await route(ACTIVITY_RECENT_KILLS_PATH).handle(noCookies)).toEqual({
+    const recent = find("GET", ACTIVITY_RECENT_KILLS_PATH);
+    const observedAt = "2026-12-08T12:00:00.000Z";
+
+    expect(await recent.handle(noCookies)).toEqual({
       status: 200,
-      body: { kills: [], observedAt: "2026-12-08T12:00:00.000Z" },
+      body: { kills: [], personalized: false, observedAt },
+      cookies: [],
+      noStore: true,
+    });
+    expect(await recent.handle({ query: {}, cookies: { yomawari_session: "s1" } })).toMatchObject({
+      body: { personalized: true },
     });
 
     const failingTable = createApiRoutes(

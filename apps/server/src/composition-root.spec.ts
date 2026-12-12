@@ -946,7 +946,7 @@ describe("createApp recent kills", () => {
               occurredAt,
               systemId: 30000145,
               victim: { ...nobody, shipTypeId: 603 },
-              attackers: [nobody],
+              attackers: [{ ...nobody, characterId: 91000002 }],
               totalValue: 1000,
             }),
           ]),

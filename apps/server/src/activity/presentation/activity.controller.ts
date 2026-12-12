@@ -9,6 +9,7 @@ import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
 import { toSystemId } from "../../shared-kernel/system-id.value";
+import type { ViewerAuth } from "../application/friend-source.port";
 import {
   GET_RECENT_KILLS_USECASE_TOKEN,
   type GetRecentKillsUseCase,
@@ -61,12 +62,18 @@ export class ActivityController {
     }
   }
 
-  /** The newest kill of each system in the last 15 minutes. */
-  async recentKills(): Promise<RecentKillsResponse | ApiErrorResponse> {
+  /** Where players were seen in the last 15 minutes; `viewer` tells their friends apart. */
+  async recentKills(viewer: ViewerAuth | null): Promise<RecentKillsResponse | ApiErrorResponse> {
     try {
-      const { kills, observedAt } = await this.getRecentKills.execute();
+      const { kills, personalized, observedAt } = await this.getRecentKills.execute(viewer);
       return {
-        kills: kills.map((kill) => ({ ...kill, occurredAt: kill.occurredAt.toISOString() })),
+        kills: kills.map((kill) => ({
+          ...kill,
+          occurredAt: kill.occurredAt.toISOString(),
+          newestKillAt: kill.newestKillAt.toISOString(),
+          losses: { ...kill.losses, latestAt: kill.losses.latestAt?.toISOString() ?? null },
+        })),
+        personalized,
         observedAt: observedAt.toISOString(),
       };
     } catch (error) {

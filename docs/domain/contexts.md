@@ -82,8 +82,19 @@
   - Interdictor（541）は `interdictor`、Heavy Interdiction Cruiser（894）は `heavyInterdictor`、Black Ops（898）は `blackOps`、キャピタル艦（Titan 30・Dreadnought 485・Lancer Dreadnought 4594・Carrier 547・Supercarrier 659・Force Auxiliary 1538）は `capital`、探索艦（Covert Ops 830・Prototype Exploration Ship 1022）は `explorer`、採掘艦（Mining Barge 463・Exhumer 543・Expedition Frigate 1283）は `miner`、輸送・産業艦（Industrial 28・Deep Space Transport 380・Freighter 513・Capital Industrial Ship 883・Jump Freighter 902・Industrial Command Ship 941・Blockade Runner 1202）は `industrial`、一般の戦闘艦（Frigate 25・Cruiser 26・Battleship 27・Assault Frigate 324・Heavy Assault Cruiser 358・Elite Battleship 381・Combat Battlecruiser 419・Destroyer 420・Command Ship 540・Interceptor 831・Logistics 832・Force Recon Ship 833・Stealth Bomber 834・Electronic Attack Ship 893・Marauder 900・Combat Recon Ship 906・Strategic Cruiser 963・Attack Battlecruiser 1201・Tactical Destroyer 1305・Logistics Frigate 1527・Command Destroyer 1534・Flag Cruiser 1972）は `combat`、それ以外は `unknown`。
 - ⚡`KillObserved`: キルメールを観測したドメインイベント（`killmail` と観測時刻 `observedAt`）。作った後は変えない。
 - ユースケース `GetSystemActivity`: ESI の星系活動（`ActivitySource`、1時間のジャンプ・船キル・ポッドキル・NPC キル）と zKillboard の直近キル（`KillmailSource`、直近1時間。server が zKillboard のライブフィードから集めたもの、[ADR 0014](../adr/0014-killmail-feed.md)）を星系ごとに合算して返す。いずれかの件数が 0 より大きい星系だけを星系 ID の昇順で返す。直近キルのデータがなくても、警告ログを出して ESI の統計を返し、`recentKillsSince`（直近キルをいつから数えたか）を `null` にして「0 件」と区別する。起動の直後で集め終わっていない間は、`recentKillsSince` が1時間前より後になる。
-- ユースケース `GetRecentKills`（地図に出す直近のキル）: 直近 15 分（`RECENT_KILL_WINDOW_MS`）にキルがあった星系ごとに、いちばん新しい1件を、新しい順に最大 200 星系（`RECENT_KILLS_MAX`）出す。元は `KillmailSource`（メモリーのライブフィード）で、zKillboard には聞かない。被害者の船・パイロット・コーポ・アライアンスの名前は `EntityNameSource` でまとめて1回で引き（引いた名前は覚える）、引けなければ `null`。船の種類（type）と艦種（group）の ID も返す。キルメールには艦種がないので、ポート `ShipGroupSource`（ESI `GET /universe/types/{id}/`、答えはずっと覚え、失敗したら 1 分は聞かない）で引く。攻撃者は人数と、プレイヤー（キャラクター ID がある人）のキャラクター ID・船・艦種を最大 50 人（`RECENT_KILL_ATTACKERS_MAX`）返す。重なる問い合わせは1回にまとめる。データがない間は失敗にし、「キルなし」にしない。
-  - API `GET /api/activity/recent-kills`: データがない間は 503。
+- ドメインサービス `recentPresence`（直近にプレイヤーを見た場所）: 直近のキルメールから、プレイヤー（キャラクター ID がある人。NPC は数えない）ごとに、キルの時刻でいちばん新しい登場（攻撃者か被害者）を決める。
+  - §プレイヤーは、その星系だけに数える。そのとき攻撃していれば攻撃者、船を失っていれば損失。前にいた星系や、前の役には数えない。
+  - §同じ時刻なら、攻撃を取る（相打ちなど）。
+  - §攻撃者の船は、いちばん新しいもの。分からなければ、同じ星系の古い攻撃で補う。損失の船は、いちばん新しい損失のもの（船の後にポッドを失えば、カプセル）。
+  - §攻撃者も損失もいない星系は出さない（NPC だけのキル、全員が移った後の星系）。
+- ユースケース `GetRecentKills`（地図に出す直近のキル）: 直近 15 分（`RECENT_KILL_WINDOW_MS`）の `KillmailSource`（メモリーのライブフィード。zKillboard には聞かない）を `recentPresence` にかけ、星系ごとに1件を、新しいキルがある順に最大 200 星系（`RECENT_KILLS_MAX`）出す。
+  - 攻撃者（`attackers`、直近 15 分にこの星系で攻撃しているのを見たプレイヤー）と損失（`losses`、ここで船を失い、その後は見ていないプレイヤー）を分け、それぞれ人数と、船ごと（艦種と船の種類、分からなければ `null`）の人数を全員について数える。攻撃者はキャラクター ID も新しく見た順に最大 100 人（`RECENT_KILL_ATTACKER_IDS_MAX`）、損失はいちばん新しい時刻も返す。
+  - キルと被害者の欄は、プレイヤーが攻撃者にいる中でいちばん新しいキル（なければいちばん新しいキル）の記録。後から NPC のキルがあっても、ギャングが隠れないようにする。記録なので、被害者がその後に移っていても出る。数えたキルの数（`killCount`）と、いちばん新しいキルの時刻（`newestKillAt`）も返す。
+  - 敵味方は server がセッションごとに分ける（主権の地図と同じで、連絡先は web に渡さない）。`FriendSource` は `composition/` で Diplomacy の連絡先と `StandingResolver` につなぐ。friendly（自分のコーポとアライアンス、正の連絡先）だけが味方で、neutral と不明は味方にしない。ログインしていないか、連絡先が読めなければ、誰も味方にせず `personalized: false`。人数は味方を含め、味方の数（`friendlyCount`）を別に返す（除くのは web）。
+  - 被害者の船・パイロット・コーポ・アライアンスの名前は `EntityNameSource` でまとめて引き（引いた名前は覚える）、引けなければ `null`。ESI は知らない ID が1つでもあると全部を断る（404）ので、分けて聞き直し、知らない ID は名前なしとして覚える（1回の呼び出しで断られるのは 40 回まで）。
+  - 船の艦種（group）はキルメールにないので、ポート `ShipGroupSource`（ESI `GET /universe/types/{id}/`、同時に 10 まで、答えはずっと覚え、失敗したら 1 分は聞かない）で引く。
+  - 重なる問い合わせは1回にまとめる。データがない間は失敗にし、「キルなし」にしない。
+  - API `GET /api/activity/recent-kills`: ログインは要らない（あれば味方を分ける）。データがない間は 503。
 - ユースケース `GetSystemKills`（星系の直近のキル）: 1つの星系のキルメールを zKillboard（`SystemKillSource`、`/api/kills/systemID/<id>/`）から取り、新しい順に最大 15 件（`SYSTEM_KILLS_MAX`）出す。直近1時間に限らない。被害者の船・パイロット・コーポ・アライアンスの名前は ESI（`EntityNameSource`、`POST /universe/names/` を1回）で引き、引けなければ `null`（キルは出す）。読めないキルは飛ばし、返事にキルがあるのに1件も読めなければ失敗とする（「キルなし」にしない）。
   - zKillboard への要求を抑える: 返事は星系ごとに 5 分覚え、同じ星系への同時の問い合わせは1回にまとめ、要求の間は 1 秒以上空け（順番が 5 秒より先になる要求は断り、API は 503）、429 を受けたら `Retry-After` の間は聞かない。zKillboard は 5 分より新しいキルを API に出さない。
   - API `GET /api/activity/kills?systemId=<id>`: `systemId` が星系の ID（30000000〜32999999）でなければ 400、zKillboard が取れなければ 503。

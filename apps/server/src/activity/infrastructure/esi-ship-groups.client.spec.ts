@@ -40,6 +40,30 @@ describe("EsiShipGroupsClient", () => {
     expect(fetchFn).toHaveBeenCalledTimes(3);
   });
 
+  it("asks for at most 10 types at a time", async () => {
+    const waiting: (() => void)[] = [];
+    const fetchFn = vi.fn<typeof fetch>(
+      () =>
+        new Promise((resolve) => {
+          waiting.push(() => {
+            resolve(Response.json({ group_id: 25 }));
+          });
+        }),
+    );
+    const ids = Array.from({ length: 25 }, (_, i) => i + 1);
+    const result = new EsiShipGroupsClient(fetchFn).resolveShipGroups(ids);
+
+    for (const asked of [10, 20, 25]) {
+      await vi.waitFor(() => {
+        expect(fetchFn).toHaveBeenCalledTimes(asked);
+      });
+      expect(waiting.length).toBeLessThanOrEqual(10);
+      for (const answer of waiting.splice(0)) answer();
+    }
+
+    expect((await result).size).toBe(25);
+  });
+
   it("leaves a failed type out and leaves ESI alone for a minute", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { client, fetchFn, pass } = setUp();

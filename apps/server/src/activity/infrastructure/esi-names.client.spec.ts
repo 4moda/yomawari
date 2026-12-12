@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ESI_NAMES_URL, EsiNamesClient } from "./esi-names.client";
+import { ESI_NAMES_MAX_REFUSALS, ESI_NAMES_URL, EsiNamesClient } from "./esi-names.client";
 
 const rifter = { id: 587, name: "Rifter", category: "inventory_type" };
 
@@ -30,8 +30,39 @@ describe("EsiNamesClient", () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
+  it("splits a refused batch to name the rest, and remembers the unknown id", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    // Knows every id but 1.
+    const fetchFn = vi.fn<typeof fetch>((_, init) => {
+      const ids = JSON.parse(init?.body as string) as number[];
+      return Promise.resolve(
+        ids.includes(1)
+          ? new Response("{}", { status: 404 })
+          : Response.json(ids.map((id) => ({ id, name: `#${String(id)}` }))),
+      );
+    });
+    const client = new EsiNamesClient(fetchFn);
+    const ids = [10, 11, 1, 12, 13];
+    const named = new Map([10, 11, 12, 13].map((id) => [id, `#${String(id)}`]));
+
+    expect(await client.resolveNames(ids)).toEqual(named);
+    const calls = fetchFn.mock.calls.length;
+
+    expect(await client.resolveNames(ids)).toEqual(named);
+    expect(fetchFn).toHaveBeenCalledTimes(calls);
+  });
+
+  it("stops splitting after too many refusals", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(new Response("{}", { status: 404 })));
+    const ids = Array.from({ length: 500 }, (_, i) => i + 1);
+
+    expect(await new EsiNamesClient(fetchFn).resolveNames(ids)).toEqual(new Map());
+    expect(fetchFn).toHaveBeenCalledTimes(ESI_NAMES_MAX_REFUSALS);
+  });
+
   it.each([
-    ["ESI refuses", () => Promise.resolve(new Response("{}", { status: 404 }))],
+    ["ESI fails", () => Promise.resolve(new Response("{}", { status: 502 }))],
     ["the request fails", () => Promise.reject(new Error("network down"))],
   ])("gives no names when %s", async (_, answer) => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);

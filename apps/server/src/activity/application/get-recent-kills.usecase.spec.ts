@@ -1,17 +1,21 @@
 import {
-  RECENT_KILL_ATTACKERS_MAX,
+  RECENT_KILL_ATTACKER_IDS_MAX,
   RECENT_KILL_WINDOW_MS,
   RECENT_KILLS_MAX,
 } from "@yomawari/shared/activity";
 import { describe, expect, it, vi } from "vitest";
 import { Container } from "../../di/container";
-import { createKillmail } from "../domain/killmail.entity";
+import { toCharacterId } from "../../shared-kernel/character-id.value";
+import { createKillmail, type KillmailInput } from "../domain/killmail.entity";
 import { ENTITY_NAME_SOURCE_TOKEN, type EntityNameSource } from "./entity-name-source.port";
+import { FRIEND_SOURCE_TOKEN, type FriendSource } from "./friend-source.port";
 import { GET_RECENT_KILLS_USECASE_TOKEN, GetRecentKillsUseCase } from "./get-recent-kills.usecase";
 import { KILLMAIL_SOURCE_TOKEN, type KillmailSource } from "./killmail-source.port";
 import { SHIP_GROUP_SOURCE_TOKEN, type ShipGroupSource } from "./ship-group-source.port";
 
 const NOW = new Date("2026-12-12T12:00:00Z");
+const RIFTER = 587;
+const SABRE = 22456;
 const NOBODY = {
   characterId: null,
   corporationId: null,
@@ -19,19 +23,25 @@ const NOBODY = {
   shipTypeId: null,
   shipGroupId: null,
 };
+const pilot = (characterId: number, shipTypeId: number | null = SABRE) => ({
+  ...NOBODY,
+  characterId,
+  shipTypeId,
+});
+const VIEWER = { characterId: toCharacterId(90000000), accessToken: "token", scopes: [] };
 
 function kill(
   id: number,
   systemId: number,
   minutesAgo: number,
-  victim = {},
-  attackers: Parameters<typeof createKillmail>[0]["attackers"] = [NOBODY, NOBODY],
+  attackers: KillmailInput["attackers"] = [pilot(91000000 + id)],
+  victim: KillmailInput["victim"] = NOBODY,
 ) {
   return createKillmail({
     id,
     occurredAt: new Date(NOW.getTime() - minutesAgo * 60_000),
     systemId,
-    victim: { ...NOBODY, ...victim },
+    victim,
     attackers,
     totalValue: 1000,
   });
@@ -42,99 +52,135 @@ function setUp(kills: ReturnType<typeof kill>[], names: [number, string][] = [])
   const resolveNames = vi.fn<EntityNameSource["resolveNames"]>(() =>
     Promise.resolve(new Map(names)),
   );
-  // Rifter (587) is a frigate (25), Sabre (22456) an interdictor (541).
   const resolveShipGroups = vi.fn<ShipGroupSource["resolveShipGroups"]>(() =>
     Promise.resolve(
       new Map([
-        [587, 25],
-        [22456, 541],
+        [RIFTER, 25],
+        [SABRE, 541],
       ]),
     ),
+  );
+  // A viewer's friends are alliance 99; without a viewer there are none.
+  const friendsOf = vi.fn<FriendSource["friendsOf"]>((viewer) =>
+    Promise.resolve({
+      isFriend: ({ allianceId }) => viewer !== null && allianceId === 99,
+      personalized: viewer !== null,
+    }),
   );
   const useCase = new GetRecentKillsUseCase(
     { fetchRecentKills, historySince: () => null },
     { resolveNames },
     { resolveShipGroups },
+    { friendsOf },
     () => NOW,
   );
-  return { useCase, fetchRecentKills, resolveNames, resolveShipGroups };
+  return { useCase, fetchRecentKills, resolveNames, resolveShipGroups, friendsOf };
 }
 
 describe("GetRecentKillsUseCase", () => {
-  it("asks for the last 15 minutes and keeps the newest kill of each system, newest first", async () => {
+  it("asks for the last 15 minutes and gives one entry per system, the newest kill first", async () => {
     const { useCase, fetchRecentKills } = setUp([
       kill(1, 30000142, 9),
       kill(2, 30002813, 4),
       kill(3, 30000142, 2),
-      kill(4, 30000144, 12),
     ]);
 
     const result = await useCase.execute();
 
     expect(fetchRecentKills).toHaveBeenCalledWith(new Date(NOW.getTime() - RECENT_KILL_WINDOW_MS));
     expect(result.observedAt).toEqual(NOW);
-    expect(result.kills.map((k) => k.killmailId)).toEqual([3, 2, 4]);
+    expect(result.kills.map((k) => [k.killmailId, k.killCount])).toEqual([
+      [3, 2],
+      [2, 1],
+    ]);
   });
 
-  it("names the victims with one lookup, null where there is no one or no name", async () => {
+  it("names the victim, and gives attackers and losses apart with their ships", async () => {
     const victim = {
-      characterId: 91000001,
-      corporationId: 98000001,
-      allianceId: 99000001,
-      shipTypeId: 587,
+      ...pilot(91, RIFTER),
+      corporationId: 98,
+      allianceId: 97,
     };
-    const { useCase, resolveNames } = setUp(
-      [kill(1, 30000142, 1, victim), kill(2, 30002813, 2, { shipTypeId: 587 })],
+    const { useCase, resolveNames, resolveShipGroups } = setUp(
+      [kill(1, 30000142, 1, [pilot(92), pilot(93), pilot(94, null)], victim)],
       [
-        [587, "Rifter"],
-        [91000001, "Some Pilot"],
-        [99000001, "Some Alliance"],
+        [RIFTER, "Rifter"],
+        [91, "Some Pilot"],
+        [97, "Some Alliance"],
       ],
     );
 
-    const result = await useCase.execute();
+    const [system] = (await useCase.execute()).kills;
 
     expect(resolveNames).toHaveBeenCalledTimes(1);
-    expect(resolveNames).toHaveBeenCalledWith([587, 91000001, 98000001, 99000001]);
-    expect(result.kills[0]).toEqual({
+    expect(resolveNames).toHaveBeenCalledWith([RIFTER, 91, 98, 97]);
+    expect(resolveShipGroups).toHaveBeenCalledWith([RIFTER, SABRE]);
+    expect(system).toEqual({
       killmailId: 1,
       systemId: 30000142,
       occurredAt: new Date("2026-12-12T11:59:00Z"),
-      victimCharacterId: 91000001,
+      victimCharacterId: 91,
       victimName: "Some Pilot",
       victimCorporationName: null,
-      victimAllianceId: 99000001,
+      victimAllianceId: 97,
       victimAllianceName: "Some Alliance",
-      victimShipTypeId: 587,
+      victimShipTypeId: RIFTER,
       victimShipGroupId: 25,
       victimShipName: "Rifter",
-      attackerCount: 2,
-      attackers: [],
+      killCount: 1,
+      newestKillAt: new Date("2026-12-12T11:59:00Z"),
+      attackers: {
+        playerCount: 3,
+        friendlyCount: 0,
+        ships: [
+          { shipGroupId: 541, shipTypeId: SABRE, count: 2, friendlyCount: 0 },
+          { shipGroupId: null, shipTypeId: null, count: 1, friendlyCount: 0 },
+        ],
+        characterIds: [92, 93, 94],
+      },
+      losses: {
+        playerCount: 1,
+        friendlyCount: 0,
+        ships: [{ shipGroupId: 25, shipTypeId: RIFTER, count: 1, friendlyCount: 0 }],
+        latestAt: new Date("2026-12-12T11:59:00Z"),
+      },
     });
-    expect(result.kills[1]).toMatchObject({ victimCharacterId: null, victimName: null });
   });
 
-  it("gives the player attackers with their ship groups, no more than the maximum", async () => {
-    const players = Array.from({ length: RECENT_KILL_ATTACKERS_MAX + 1 }, (_, i) => ({
-      ...NOBODY,
-      characterId: 92000000 + i,
-      shipTypeId: 22456,
-    }));
-    const npc = { ...NOBODY, shipTypeId: 1234 };
-    const { useCase, resolveShipGroups } = setUp([
-      kill(1, 30000142, 1, { shipTypeId: 587 }, [npc, ...players]),
+  it("counts the viewer's friends on both sides, and nobody's without a viewer", async () => {
+    const friend = (characterId: number, shipTypeId = SABRE) => ({
+      ...pilot(characterId, shipTypeId),
+      allianceId: 99,
+    });
+    const { useCase, friendsOf } = setUp([
+      kill(1, 30000142, 1, [friend(91), pilot(92)], friend(93, RIFTER)),
     ]);
 
-    const [first] = (await useCase.execute()).kills;
-
-    expect(resolveShipGroups).toHaveBeenCalledWith([587, 22456]);
-    expect(first?.attackerCount).toBe(RECENT_KILL_ATTACKERS_MAX + 2);
-    expect(first?.attackers).toHaveLength(RECENT_KILL_ATTACKERS_MAX);
-    expect(first?.attackers[0]).toEqual({
-      characterId: 92000000,
-      shipTypeId: 22456,
-      shipGroupId: 541,
+    const mine = await useCase.execute(VIEWER);
+    expect(friendsOf).toHaveBeenCalledWith(VIEWER);
+    expect(mine.personalized).toBe(true);
+    expect(mine.kills[0]?.attackers).toMatchObject({
+      playerCount: 2,
+      friendlyCount: 1,
+      ships: [{ count: 2, friendlyCount: 1 }],
     });
+    expect(mine.kills[0]?.losses).toMatchObject({ playerCount: 1, friendlyCount: 1 });
+
+    const anyone = await useCase.execute();
+    expect(anyone.personalized).toBe(false);
+    expect(anyone.kills[0]?.attackers.friendlyCount).toBe(0);
+  });
+
+  it("counts every player of a large fleet, but lists a bounded number of ids", async () => {
+    const fleet = Array.from({ length: RECENT_KILL_ATTACKER_IDS_MAX + 50 }, (_, i) =>
+      pilot(92000000 + i),
+    );
+
+    const [system] = (await setUp([kill(1, 30000142, 1, fleet)]).useCase.execute()).kills;
+
+    expect(system?.attackers.playerCount).toBe(fleet.length);
+    expect(system?.attackers.ships[0]?.count).toBe(fleet.length);
+    expect(system?.attackers.characterIds).toHaveLength(RECENT_KILL_ATTACKER_IDS_MAX);
   });
 
   it("holds no more than the maximum number of systems, the newest ones", async () => {
@@ -152,7 +198,7 @@ describe("GetRecentKillsUseCase", () => {
   it("shares one load between overlapping calls, then loads again", async () => {
     const { useCase, fetchRecentKills } = setUp([kill(1, 30000142, 1)]);
 
-    await Promise.all([useCase.execute(), useCase.execute()]);
+    await Promise.all([useCase.execute(), useCase.execute(VIEWER)]);
     expect(fetchRecentKills).toHaveBeenCalledTimes(1);
 
     await useCase.execute();
@@ -176,6 +222,11 @@ describe("GetRecentKillsUseCase", () => {
     });
     container.register(SHIP_GROUP_SOURCE_TOKEN, {
       useValue: { resolveShipGroups: () => Promise.resolve(new Map()) },
+    });
+    container.register(FRIEND_SOURCE_TOKEN, {
+      useValue: {
+        friendsOf: () => Promise.resolve({ isFriend: () => false, personalized: false }),
+      },
     });
     container.register(GET_RECENT_KILLS_USECASE_TOKEN, { useClass: GetRecentKillsUseCase });
 
