@@ -99,7 +99,6 @@ describe("useKillReports", () => {
         enemies: {
           at: NOW - 2 * 60_000,
           count: 1,
-          ships: [{ shipGroupId: 541, count: 1 }],
           pilots: [{ characterId: 1 }],
         },
         losses: null,

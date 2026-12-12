@@ -1198,7 +1198,6 @@ describe("UniverseMap reports", () => {
   const enemies = {
     at: now - 120_000,
     count: 1,
-    ships: [{ shipGroupId: 25, count: 1 }],
     pilots: [],
   };
   const reports = [

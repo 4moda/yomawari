@@ -13,7 +13,6 @@ function side(pilots: ReportPilot[], minutesAgo = 2): Sighting {
   return {
     at: NOW - minutesAgo * 60_000,
     count: pilots.length,
-    ships: pilots.map(({ shipGroupId }) => ({ shipGroupId, count: 1 })),
     pilots,
   };
 }
@@ -57,13 +56,13 @@ describe("ReportMarker", () => {
     expect(moving()).toBe(true);
   });
 
-  it("shows a number from six pilots on, and warns of an interdictor", () => {
-    const pilots = [541, 25, 25, 25, 25, 25].map((group, i) => pilot(i, group));
+  it("shows a number from six pilots on", () => {
+    const pilots = [25, 25, 25, 26, 26, 27].map((group, i) => pilot(i, group));
 
     const { texts, classes } = show(side(pilots));
 
     expect(classes()).toEqual([]);
-    expect(texts()).toEqual(["6", "6 pilots · 2m", "interdiction"]);
+    expect(texts()).toEqual(["6", "6 pilots · 2m"]);
   });
 
   it("stands still when the sighting is stale or it is not one of the moving ones", () => {

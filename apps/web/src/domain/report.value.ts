@@ -18,8 +18,6 @@ export interface Sighting {
   readonly at: number;
   /** How many pilots, all of them. */
   readonly count: number;
-  /** How many of them in each ship group (null: unknown ship). */
-  readonly ships: readonly { readonly shipGroupId: number | null; readonly count: number }[];
   /** The newest first; may be fewer than `count`. */
   readonly pilots: readonly ReportPilot[];
 }

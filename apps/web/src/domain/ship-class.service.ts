@@ -21,8 +21,3 @@ const CLASSES = new Map<number, ShipClass>([
 export function shipClass(shipGroupId: number | null): ShipClass {
   return (shipGroupId === null ? undefined : CLASSES.get(shipGroupId)) ?? "other";
 }
-
-/** Interdictors and Heavy Interdiction Cruisers: they stop a ship from warping away. */
-export function isInterdictor(shipGroupId: number | null): boolean {
-  return shipGroupId === 541 || shipGroupId === 894;
-}

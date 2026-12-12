@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { isInterdictor, shipClass } from "../../domain/ship-class.service";
+import { shipClass } from "../../domain/ship-class.service";
 import { ageMinutes, freshness, type Report, type Sighting } from "../../domain/report.value";
 import { ShipClassShape } from "../atoms/ship-class-icon.component";
 import styles from "./report-marker.module.scss";
@@ -53,7 +53,6 @@ function Enemies({ side, now, orbiting }: { side: Sighting; now: number; orbitin
   const { t } = useTranslation();
   const age = freshness(side.at, now);
   const icons = side.count >= COUNT_FROM ? [null] : side.pilots.slice(0, side.count);
-  const interdiction = side.ships.some(({ shipGroupId }) => isInterdictor(shipGroupId));
   const moving = orbiting && age !== "stale" ? (styles.orbiting ?? "") : "";
 
   return (
@@ -91,11 +90,6 @@ function Enemies({ side, now, orbiting }: { side: Sighting; now: number; orbitin
           age: t("report.age", { count: ageMinutes(side.at, now) }),
         })}
       </text>
-      {interdiction && (
-        <text className={`${styles.label ?? ""} ${styles.warning ?? ""}`} x={RING + 9} y={17}>
-          {t("report.interdiction")}
-        </text>
-      )}
     </g>
   );
 }

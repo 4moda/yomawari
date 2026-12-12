@@ -27,9 +27,6 @@ function toSighting(side: RecentPlayersDto, toLocal: (time: string) => number): 
   return {
     at: Math.max(...pilots.map(({ seenAt }) => seenAt)),
     count,
-    ships: side.ships
-      .map((ship) => ({ shipGroupId: ship.shipGroupId, count: ship.count - ship.friendlyCount }))
-      .filter((ship) => ship.count > 0),
     pilots,
   };
 }

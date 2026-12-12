@@ -1332,7 +1332,7 @@ test("the panel shows the selected system's statistics and recent kills (server 
 test("the universe map marks enemies seen and enemy losses (server mocked)", async ({ page }) => {
   const observedAt = "2026-12-12T12:00:00.000Z";
   const ago = (seconds: number) => new Date(Date.parse(observedAt) - seconds * 1000).toISOString();
-  // Ship groups: Frigate, Cruiser, Battleship, Interdictor.
+  // Ship groups: Frigate, Cruiser, Battleship.
   const side = (first: number, groups: number[], seconds: number) => ({
     playerCount: groups.length,
     friendlyCount: 0,
@@ -1384,8 +1384,8 @@ test("the universe map marks enemies seen and enemy losses (server mocked)", asy
         personalized: false,
         observedAt,
         kills: [
-          // Jita: three new enemies, one an interdictor, and a loss.
-          report(30000142, side(10, [541, 26, 27], 90), side(20, [25], 150)),
+          // Jita: three new enemies and a loss.
+          report(30000142, side(10, [25, 26, 27], 90), side(20, [25], 150)),
           // Perimeter: eight a while ago, shown as a number.
           report(30000144, side(30, [25, 25, 25, 26, 26, 26, 27, 27], 8 * 60 + 30), nobody),
           // New Caldari: a stale one, standing still.
@@ -1409,7 +1409,6 @@ test("the universe map marks enemies seen and enemy losses (server mocked)", asy
   await page.getByRole("button", { name: /^Jita/ }).click();
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
   await expect(map.getByText("3 pilots \u00b7 1m")).toBeVisible();
-  await expect(map.getByText("interdiction")).toBeVisible();
   await expect(map.getByText("8 pilots \u00b7 8m")).toBeVisible();
   await expect(page).toHaveScreenshot("universe-map-reports.png", { fullPage: true });
 });

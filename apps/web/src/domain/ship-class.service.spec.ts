@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isInterdictor, shipClass } from "./ship-class.service";
+import { shipClass } from "./ship-class.service";
 
 describe("shipClass", () => {
   it("sorts ship groups into small, medium, large and other", () => {
@@ -15,9 +15,5 @@ describe("shipClass", () => {
       "other",
       "other",
     ]);
-  });
-
-  it("knows the interdicting ships", () => {
-    expect([541, 894, 26, null].map(isInterdictor)).toEqual([true, true, false, false]);
   });
 });

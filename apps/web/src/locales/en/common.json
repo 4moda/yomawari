@@ -55,7 +55,6 @@
     "enemies_one": "{{count}} pilot · {{age}}",
     "enemies_other": "{{count}} pilots · {{age}}",
     "age": "{{count}}m",
-    "interdiction": "interdiction",
     "summaryEnemies_one": "{{system}}: {{count}} enemy pilot, {{minutes}} min ago.",
     "summaryEnemies_other": "{{system}}: {{count}} enemy pilots, {{minutes}} min ago.",
     "summaryLosses_one": "{{system}}: {{count}} enemy ship lost, {{minutes}} min ago.",

@@ -99,7 +99,7 @@
 - 地図の報告 *Report*（web の domain。事実だけで、推定はしない）: 1つの星系で、敵を見た（`enemies`）ことと、敵が船を失った（`losses`）こと。それぞれ、いちばん新しい時刻、人数、艦種ごとの人数、人の一覧。キルに限らない形にして、後でインテルも同じ印に出せるようにする（出どころは `source`、今は `zkillboard`）。
   - §敵は、味方でない人すべて（neutral と不明も）。味方は *Report* に入れないので、赤くならない。味方のキルの被害者は、敵の損失に出る。混ざっていれば人ごとに分ける。
   - §`enemies` と `losses` は、それぞれ最後に見てから 15 分で消える。
-  - 艦の大きさ *ShipClass*（web の domain）: 艦種から small（フリゲート、駆逐艦）、medium（巡洋艦、巡洋戦艦）、large（戦艦と大型の戦闘艦）、other。インターディクターは艦種 541 と 894。
+  - 艦の大きさ *ShipClass*（web の domain）: 艦種から small（フリゲート、駆逐艦）、medium（巡洋艦、巡洋戦艦）、large（戦艦と大型の戦闘艦）、other。艦種から推し量る能力（インターディクターなど）は出さない。
 - ユースケース `GetSystemKills`（星系の直近のキル）: 1つの星系のキルメールを zKillboard（`SystemKillSource`、`/api/kills/systemID/<id>/`）から取り、新しい順に最大 15 件（`SYSTEM_KILLS_MAX`）出す。直近1時間に限らない。被害者の船・パイロット・コーポ・アライアンスの名前は ESI（`EntityNameSource`、`POST /universe/names/` を1回）で引き、引けなければ `null`（キルは出す）。読めないキルは飛ばし、返事にキルがあるのに1件も読めなければ失敗とする（「キルなし」にしない）。
   - zKillboard への要求を抑える: 返事は星系ごとに 5 分覚え、同じ星系への同時の問い合わせは1回にまとめ、要求の間は 1 秒以上空け（順番が 5 秒より先になる要求は断り、API は 503）、429 を受けたら `Retry-After` の間は聞かない。zKillboard は 5 分より新しいキルを API に出さない。
   - API `GET /api/activity/kills?systemId=<id>`: `systemId` が星系の ID（30000000〜32999999）でなければ 400、zKillboard が取れなければ 503。
