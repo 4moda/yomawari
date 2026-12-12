@@ -20,6 +20,9 @@ export interface StandingTarget {
   readonly allianceId?: number | null;
 }
 
+/** Player corporations have ids from here; the ones below are NPC corporations. */
+const PLAYER_CORPORATION_FROM = 98_000_000;
+
 /** The order in which the sources are asked: personal contacts win over corporation over alliance. */
 const SOURCE_ORDER: readonly StandingSource[] = ["character", "corporation", "alliance"];
 
@@ -28,7 +31,8 @@ const TARGET_ORDER: readonly ContactTargetKind[] = ["character", "corporation", 
 
 /**
  * The relation of the viewer to a target (StandingResolver in docs/domain/contexts.md):
- * - the viewer's own corporation or alliance is always friendly
+ * - the viewer's own player corporation or alliance is always friendly; an NPC corporation is
+ *   not, as anyone can be in it
  * - otherwise the target's character, then corporation, then alliance is looked up; the first
  *   entity found in any list decides, and within one entity the character list wins over the
  *   corporation list over the alliance list (the order of `contacts` does not matter)
@@ -39,7 +43,10 @@ export function resolveRelation(
   contacts: readonly ContactList[],
   target: StandingTarget,
 ): Relation {
-  if (isOwn(viewer.corporationId, target.corporationId)) return "friendly";
+  const corporationId = viewer.corporationId ?? 0;
+  if (corporationId >= PLAYER_CORPORATION_FROM && target.corporationId === corporationId) {
+    return "friendly";
+  }
   if (isOwn(viewer.allianceId, target.allianceId)) return "friendly";
 
   for (const kind of TARGET_ORDER) {

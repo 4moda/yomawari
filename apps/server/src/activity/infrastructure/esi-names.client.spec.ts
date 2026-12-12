@@ -70,4 +70,34 @@ describe("EsiNamesClient", () => {
     expect(await new EsiNamesClient(answer).resolveNames([587])).toEqual(new Map());
     expect(warn).toHaveBeenCalledTimes(1);
   });
+
+  it("makes one request for calls that overlap", async () => {
+    const fetchFn = vi.fn<typeof fetch>(() =>
+      Promise.resolve(Response.json([{ id: 587, name: "Rifter" }])),
+    );
+    const client = new EsiNamesClient(fetchFn);
+
+    const both = await Promise.all([client.resolveNames([587]), client.resolveNames([587])]);
+
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(both.map((names) => names.get(587))).toEqual(["Rifter", "Rifter"]);
+  });
+
+  it.each([420, 429])("asks nothing for a while after %i", async (status) => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let now = 1_000_000;
+    const fetchFn = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response("slow down", { status, headers: { "retry-after": "30" } })),
+    );
+    const client = new EsiNamesClient(fetchFn, () => now);
+
+    await client.resolveNames([1]);
+    now += 29_000;
+    await client.resolveNames([1]);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+
+    now += 1_000;
+    await client.resolveNames([1]);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
 });

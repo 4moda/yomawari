@@ -75,6 +75,10 @@ export interface RecentKill {
 export interface RecentKillsResult {
   /** One per system, the newest kill first. */
   readonly kills: readonly RecentKill[];
+  /** The kills go back to here; later than the window's start while the server warms up. */
+  readonly since: Date;
+  /** Whether systems beyond the maximum were left out. */
+  readonly truncated: boolean;
   /** Whether the viewer's friends were told apart. */
   readonly personalized: boolean;
   readonly observedAt: Date;
@@ -112,7 +116,7 @@ export class GetRecentKillsUseCase {
     this.inFlight ??= this.load().finally(() => {
       this.inFlight = null;
     });
-    const [{ systems, groups, observedAt }, friends] = await Promise.all([
+    const [{ systems, groups, since, truncated, observedAt }, friends] = await Promise.all([
       this.inFlight,
       this.friendSource.friendsOf(viewer),
     ]);
@@ -180,6 +184,8 @@ export class GetRecentKillsUseCase {
           losses: { ...tallyOf(losses), latestAt: system.latestLossAt },
         };
       }),
+      since,
+      truncated,
       personalized: friends.personalized,
       observedAt,
     };
@@ -187,11 +193,14 @@ export class GetRecentKillsUseCase {
 
   private async load() {
     const observedAt = new Date(this.now().getTime());
-    const systems = recentPresence(
+    const all = recentPresence(
       await this.killmailSource.fetchRecentKills(
         new Date(observedAt.getTime() - RECENT_KILL_WINDOW_MS),
       ),
-    ).slice(0, RECENT_KILLS_MAX);
+    );
+    const systems = all.slice(0, RECENT_KILLS_MAX);
+    // Null only when the source lost its data meanwhile: then nothing is covered.
+    const since = this.killmailSource.historySince() ?? observedAt;
 
     const shipTypeIds = new Set<number>();
     for (const { kill, attackers, losses } of systems) {
@@ -200,7 +209,7 @@ export class GetRecentKillsUseCase {
       }
     }
     const groups = await this.shipGroupSource.resolveShipGroups([...shipTypeIds]);
-    return { systems, groups, observedAt };
+    return { systems, groups, since, truncated: all.length > systems.length, observedAt };
   }
 }
 

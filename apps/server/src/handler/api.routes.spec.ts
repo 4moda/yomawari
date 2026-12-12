@@ -152,6 +152,8 @@ const activity: ApiControllers["activity"] = {
   recentKills: (viewer) =>
     Promise.resolve({
       kills: [],
+      since: "2026-12-08T11:45:00.000Z",
+      truncated: false,
       personalized: viewer !== null,
       observedAt: "2026-12-08T12:00:00.000Z",
     }),
@@ -744,7 +746,13 @@ describe("createApiRoutes", () => {
 
     expect(await recent.handle(noCookies)).toEqual({
       status: 200,
-      body: { kills: [], personalized: false, observedAt },
+      body: {
+        kills: [],
+        since: "2026-12-08T11:45:00.000Z",
+        truncated: false,
+        personalized: false,
+        observedAt,
+      },
       cookies: [],
       noStore: true,
     });

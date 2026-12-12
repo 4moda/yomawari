@@ -67,7 +67,8 @@ export class ActivityController {
   /** Where players were seen in the last 15 minutes; `viewer` tells their friends apart. */
   async recentKills(viewer: ViewerAuth | null): Promise<RecentKillsResponse | ApiErrorResponse> {
     try {
-      const { kills, personalized, observedAt } = await this.getRecentKills.execute(viewer);
+      const { kills, since, truncated, personalized, observedAt } =
+        await this.getRecentKills.execute(viewer);
       return {
         kills: kills.map(({ attackers, losses, ...kill }) => ({
           ...kill,
@@ -76,6 +77,8 @@ export class ActivityController {
           attackers: toPlayers(attackers),
           losses: { ...toPlayers(losses), latestAt: losses.latestAt?.toISOString() ?? null },
         })),
+        since: since.toISOString(),
+        truncated,
         personalized,
         observedAt: observedAt.toISOString(),
       };
