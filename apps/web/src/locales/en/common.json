@@ -52,6 +52,7 @@
   },
   "report": {
     "label": "Reports from the last 15 minutes",
+    "contactsMissing": "Could not read your contacts: friends may show as enemies.",
     "enemies_one": "{{count}} pilot · {{age}}",
     "enemies_other": "{{count}} pilots · {{age}}",
     "age": "{{count}}m",

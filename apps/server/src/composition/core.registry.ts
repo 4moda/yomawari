@@ -301,8 +301,8 @@ function createFriendSource(contactsSource: ContactsSource): FriendSource {
         viewer,
       );
       return {
-        isFriend: (player) =>
-          personalized && resolveRelation(affiliation, contacts, player) === "friendly",
+        // Without a viewer the affiliation and the contacts are empty: nobody is friendly.
+        isFriend: (player) => resolveRelation(affiliation, contacts, player) === "friendly",
         personalized,
       };
     },
@@ -417,15 +417,12 @@ async function loadViewerContacts(
   readonly contacts: readonly ContactList[];
   readonly personalized: boolean;
 }> {
+  let affiliation: ViewerAffiliation = { corporationId: null, allianceId: null };
   if (auth === null) {
-    return {
-      affiliation: { corporationId: null, allianceId: null },
-      contacts: [],
-      personalized: false,
-    };
+    return { affiliation, contacts: [], personalized: false };
   }
   try {
-    const affiliation = await contactsSource.fetchAffiliation(auth.characterId);
+    affiliation = await contactsSource.fetchAffiliation(auth.characterId);
     const contacts = await contactsSource.fetchContacts({
       characterId: auth.characterId,
       affiliation,
@@ -438,11 +435,8 @@ async function loadViewerContacts(
     console.warn(
       `Could not load diplomacy contacts for character ${String(auth.characterId)}: ${messageOf(error)}`,
     );
-    return {
-      affiliation: { corporationId: null, allianceId: null },
-      contacts: [],
-      personalized: false,
-    };
+    // The affiliation may be known even when the contacts are not.
+    return { affiliation, contacts: [], personalized: false };
   }
 }
 

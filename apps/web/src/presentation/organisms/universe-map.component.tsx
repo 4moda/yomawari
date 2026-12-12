@@ -129,6 +129,8 @@ interface UniverseMapProps {
   reports?: readonly Report[];
   /** The time the reports' ages are counted to. */
   now?: number;
+  /** The reports cannot tell the logged-in character's friends apart. */
+  contactsMissing?: boolean;
   /** A click picked the system whose dot is nearest to it (the parent selects it). */
   onPick: (id: number) => void;
   /** Where the logged-in character is: what the map follows, or a note says why it cannot. */
@@ -371,6 +373,7 @@ function UniverseSvg({
   pilots = NO_PILOTS,
   reports = NO_REPORTS,
   now = 0,
+  contactsMissing = false,
   following = false,
   onFollowingChange,
 }: Omit<UniverseMapProps, "universe"> & { universe: UniverseFile }) {
@@ -756,14 +759,17 @@ function UniverseSvg({
           {t("location.here", { name: pilot.name, system: system.name })}
         </p>
       ))}
-      {player.status === "scopeMissing" && <LocationNote note={{ kind: "scopeMissing" }} />}
-      {playerId !== null && here === undefined && (
-        <LocationNote note={{ kind: "offMap", system: offMapName }} />
-      )}
+      <div className={styles.notes}>
+        {contactsMissing && <LocationNote note={{ kind: "contactsMissing" }} />}
+        {player.status === "scopeMissing" && <LocationNote note={{ kind: "scopeMissing" }} />}
+        {playerId !== null && here === undefined && (
+          <LocationNote note={{ kind: "offMap", system: offMapName }} />
+        )}
+      </div>
       {/* The report markers' text, beside the picture like the pilots'; not announced on each poll. */}
       {markers.length > 0 && (
         <ul className={styles["visually-hidden"]} aria-label={t("report.label")}>
-          {markers.toReversed().map(({ report: { systemId, enemies, losses } }) => {
+          {markers.map(({ report: { systemId, enemies, losses } }) => {
             const system = systemsById.get(systemId)?.name ?? "";
             return (
               <li key={systemId}>
@@ -857,6 +863,10 @@ function UniverseSvg({
           {/* On top, so that nothing hides a pilot of the viewer's. */}
           {marked.map(({ pilot, system }) => (
             <PilotMarker
+              raised={markers.some(
+                ({ report, detailed }) =>
+                  detailed && report.enemies !== null && report.systemId === system.id,
+              )}
               key={pilot.characterId}
               characterId={pilot.characterId}
               name={pilot.name}

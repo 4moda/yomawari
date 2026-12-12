@@ -24,3 +24,11 @@ describe("LocationNote", () => {
     expect(screen.getByRole("status").textContent).toBe(text);
   });
 });
+
+describe("LocationNote and contacts", () => {
+  it("says that friends may show as enemies", () => {
+    render(<LocationNote note={{ kind: "contactsMissing" }} />, { wrapper: I18nProvider });
+
+    expect(screen.getByRole("status").textContent).toContain("friends may show as enemies");
+  });
+});

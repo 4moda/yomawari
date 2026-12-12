@@ -108,6 +108,19 @@ describe("useKillReports", () => {
     ]);
   });
 
+  it("says when a logged-in character's contacts are missing, also with nothing reported", async () => {
+    const { result, rerender } = setUp(() =>
+      Promise.resolve({ kind: "ok", value: { ...answer, kills: [], personalized: false } }),
+    );
+    await wait(0);
+    expect(result.current.contactsMissing).toBe(false); // logged out
+
+    rerender({ id: 91000001 });
+    await wait(0);
+
+    expect(result.current.contactsMissing).toBe(true);
+  });
+
   it("keeps what it knows while asking fails, and lets it age away", async () => {
     const recentKills = vi.fn<ActivityApi["recentKills"]>(() =>
       Promise.resolve({ kind: "error", code: "unavailable" }),

@@ -35,3 +35,16 @@ describe("PilotMarker", () => {
     expect(getByText("S")).toBeTruthy();
   });
 });
+
+describe("PilotMarker raised", () => {
+  it("lifts the portrait above a report's icons", () => {
+    const { container } = render(
+      <svg>
+        <PilotMarker characterId={1} name="Some Pilot" x={0} y={0} raised />
+      </svg>,
+    );
+
+    expect(container.querySelector("image")?.getAttribute("y")).toBe("-44");
+    expect(container.querySelector("line")?.getAttribute("y1")).toBe("-20");
+  });
+});

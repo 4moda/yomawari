@@ -19,7 +19,8 @@ export interface PlacedReport {
 
 /**
  * The reports to draw in `view`, as it was when the last zoom or pan ended. A system not on the map
- * (J-space) has no marker. The oldest is first, so that newer ones are drawn over older ones.
+ * (J-space) has no marker. The newest get the moving slots, but the result is in the order of the
+ * system ids: a new order would move the elements on the page, which starts their movement again.
  */
 export function placeReports(
   view: MapView,
@@ -38,7 +39,7 @@ export function placeReports(
       if (orbiting) orbits += 1;
       return [{ report, x: system.x, y: system.y, detailed, orbiting }];
     })
-    .reverse();
+    .sort((a, b) => a.report.systemId - b.report.systemId);
 }
 
 function onScreen({ k, x, y, area }: MapView, point: { x: number; y: number }): boolean {
