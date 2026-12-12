@@ -25,6 +25,10 @@ export interface SystemPresence {
   readonly latestLossAt: Date | null;
 }
 
+/** Capsules (group 29): the second Capsule type is a special edition. */
+const CAPSULE_GROUP_ID = 29;
+const CAPSULE_TYPE_IDS: readonly number[] = [670, 33328];
+
 interface Appearance {
   readonly who: KillmailParticipant;
   readonly kill: Killmail;
@@ -37,10 +41,15 @@ interface Seen {
   readonly attacked: boolean;
 }
 
+const isCapsule = ({ shipTypeId, shipGroupId }: KillmailParticipant): boolean =>
+  shipGroupId === CAPSULE_GROUP_ID ||
+  (shipTypeId !== null && CAPSULE_TYPE_IDS.includes(shipTypeId));
+
 /**
  * Where each player was last seen (RecentPresence in docs/domain/contexts.md). A player counts in
  * one system only, the one of their latest appearance by kill time, and as what they were then:
- * an attacker or a loss. At the same time, an attack counts. Systems where no player was last seen
+ * an attacker or a loss. At the same time, an attack counts. A loss of a capsule shows the ship
+ * lost before it in that system, when the window holds it. Systems where no player was last seen
  * are left out; the system with the newest kill comes first. NPCs are not players.
  */
 export function recentPresence(kills: readonly Killmail[]): SystemPresence[] {
@@ -60,6 +69,8 @@ export function recentPresence(kills: readonly Killmail[]): SystemPresence[] {
     );
 
   const seen = new Map<number, Seen>();
+  /** Players whose loss so far is only a capsule. */
+  const podOnly = new Set<number>();
   for (const { who, kill, attacked } of appearances) {
     const { characterId, corporationId, allianceId, shipTypeId } = who;
     if (characterId === null) continue;
@@ -70,6 +81,16 @@ export function recentPresence(kills: readonly Killmail[]): SystemPresence[] {
         systemId: kill.systemId,
         attacked,
       });
+      if (!attacked && isCapsule(who)) podOnly.add(characterId);
+    } else if (
+      !attacked &&
+      podOnly.has(characterId) &&
+      last.systemId === kill.systemId &&
+      !isCapsule(who)
+    ) {
+      // The newest ship lost before the capsule; the time stays that of the capsule.
+      last.player = { ...last.player, shipTypeId };
+      podOnly.delete(characterId);
     } else if (
       // An older attack in the same system fills in a ship the newest one did not tell.
       last.player.shipTypeId === null &&
