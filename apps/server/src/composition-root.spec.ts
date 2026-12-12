@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
+import { ACTIVITY_RECENT_KILLS_PATH, ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
 import {
   AUTH_CALLBACK_PATH,
   AUTH_LOGIN_PATH,
@@ -18,6 +18,8 @@ import {
   ACTIVITY_SOURCE_TOKEN,
   type ActivitySource,
 } from "./activity/application/activity-source.port";
+import { ENTITY_NAME_SOURCE_TOKEN } from "./activity/application/entity-name-source.port";
+import { SHIP_GROUP_SOURCE_TOKEN } from "./activity/application/ship-group-source.port";
 import {
   KILLMAIL_SOURCE_TOKEN,
   type KillmailSource,
@@ -919,6 +921,52 @@ describe("createApp activity", () => {
         code: "unavailable",
         message: "System activity data is temporarily unavailable",
       },
+    });
+  });
+});
+
+describe("createApp recent kills", () => {
+  it("serves the recent kills of the killmail source with names", async () => {
+    const occurredAt = new Date(Date.now() - 60_000);
+    const nobody = {
+      characterId: null,
+      corporationId: null,
+      allianceId: null,
+      shipTypeId: null,
+      shipGroupId: null,
+    };
+    const container = createContainer(starMap, auth(false));
+    container.register(KILLMAIL_SOURCE_TOKEN, {
+      useValue: {
+        historySince: () => null,
+        fetchRecentKills: () =>
+          Promise.resolve([
+            createKillmail({
+              id: 5001,
+              occurredAt,
+              systemId: 30000145,
+              victim: { ...nobody, shipTypeId: 603 },
+              attackers: [{ ...nobody, characterId: 91000002 }],
+              totalValue: 1000,
+            }),
+          ]),
+      },
+    });
+    container.register(ENTITY_NAME_SOURCE_TOKEN, {
+      useValue: { resolveNames: () => Promise.resolve(new Map([[603, "Merlin"]])) },
+    });
+    container.register(SHIP_GROUP_SOURCE_TOKEN, {
+      useValue: { resolveShipGroups: () => Promise.resolve(new Map([[603, 25]])) },
+    });
+    const app = createAppFromContainer(container, auth(false));
+
+    const response = await app.request(ACTIVITY_RECENT_KILLS_PATH);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      kills: [
+        { killmailId: 5001, systemId: 30000145, victimShipGroupId: 25, victimShipName: "Merlin" },
+      ],
     });
   });
 });

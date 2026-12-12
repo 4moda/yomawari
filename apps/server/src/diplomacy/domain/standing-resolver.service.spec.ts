@@ -8,7 +8,7 @@ import {
 } from "./standing-resolver.service";
 import type { StandingSource } from "./standing.value";
 
-const viewer: ViewerAffiliation = { corporationId: 100, allianceId: 200 };
+const viewer: ViewerAffiliation = { corporationId: 98000100, allianceId: 200 };
 const noAffiliation: ViewerAffiliation = { corporationId: null, allianceId: null };
 
 function list(source: StandingSource, ...entries: ContactEntryInput[]): ContactList {
@@ -26,7 +26,7 @@ function contact(
 describe("resolveRelation", () => {
   describe("own corporation and alliance", () => {
     it("are friendly with no contacts", () => {
-      expect(resolveRelation(viewer, [], { corporationId: 100 })).toBe("friendly");
+      expect(resolveRelation(viewer, [], { corporationId: 98000100 })).toBe("friendly");
       expect(resolveRelation(viewer, [], { allianceId: 200 })).toBe("friendly");
     });
 
@@ -36,20 +36,20 @@ describe("resolveRelation", () => {
         list("alliance", contact("character", 1, -10)),
       ];
 
-      expect(resolveRelation(viewer, contacts, { corporationId: 100 })).toBe("friendly");
+      expect(resolveRelation(viewer, contacts, { corporationId: 98000100 })).toBe("friendly");
       expect(resolveRelation(viewer, contacts, { allianceId: 200 })).toBe("friendly");
     });
 
     it("beat a hostile standing of the target's character", () => {
       const contacts = [list("character", contact("character", 1, -10))];
 
-      expect(resolveRelation(viewer, contacts, { characterId: 1, corporationId: 100 })).toBe(
+      expect(resolveRelation(viewer, contacts, { characterId: 1, corporationId: 98000100 })).toBe(
         "friendly",
       );
     });
 
     it("are not matched when the viewer has none", () => {
-      expect(resolveRelation(noAffiliation, [], { corporationId: 100, allianceId: 200 })).toBe(
+      expect(resolveRelation(noAffiliation, [], { corporationId: 98000100, allianceId: 200 })).toBe(
         "neutral",
       );
       expect(resolveRelation(noAffiliation, [], { corporationId: null, allianceId: null })).toBe(
@@ -217,7 +217,11 @@ describe("resolveSovereigntyRelation", () => {
       resolveSovereigntyRelation(viewer, own, createSovereignty({ ...none, allianceId: 200 })),
     ).toBe("friendly");
     expect(
-      resolveSovereigntyRelation(viewer, own, createSovereignty({ ...none, corporationId: 100 })),
+      resolveSovereigntyRelation(
+        viewer,
+        own,
+        createSovereignty({ ...none, corporationId: 98000100 }),
+      ),
     ).toBe("friendly");
   });
 
@@ -271,5 +275,13 @@ describe("resolveSovereigntyRelation", () => {
 
   it("is neutral without a holder", () => {
     expect(resolveSovereigntyRelation(viewer, [], createSovereignty(none))).toBe("neutral");
+  });
+});
+
+describe("resolveRelation and NPC corporations", () => {
+  it("does not take a member of one's own NPC corporation for a friend", () => {
+    const newbie = { corporationId: 1000167, allianceId: null };
+
+    expect(resolveRelation(newbie, [], { corporationId: 1000167 })).toBe("neutral");
   });
 });

@@ -1,5 +1,10 @@
 import { ACTIVITY_SOURCE_TOKEN } from "../activity/application/activity-source.port";
 import { ENTITY_NAME_SOURCE_TOKEN } from "../activity/application/entity-name-source.port";
+import { FRIEND_SOURCE_TOKEN, type FriendSource } from "../activity/application/friend-source.port";
+import {
+  GET_RECENT_KILLS_USECASE_TOKEN,
+  GetRecentKillsUseCase,
+} from "../activity/application/get-recent-kills.usecase";
 import {
   GET_SYSTEM_ACTIVITY_USECASE_TOKEN,
   GetSystemActivityUseCase,
@@ -12,10 +17,12 @@ import {
   KILLMAIL_SOURCE_TOKEN,
   type KillmailSource,
 } from "../activity/application/killmail-source.port";
+import { SHIP_GROUP_SOURCE_TOKEN } from "../activity/application/ship-group-source.port";
 import { SYSTEM_KILL_SOURCE_TOKEN } from "../activity/application/system-kill-source.port";
 import { classifyShipRole } from "../activity/domain/ship-role-classifier.service";
 import { EsiActivityClient } from "../activity/infrastructure/esi-activity.client";
 import { EsiNamesClient } from "../activity/infrastructure/esi-names.client";
+import { EsiShipGroupsClient } from "../activity/infrastructure/esi-ship-groups.client";
 import { ZkillboardSystemKillsClient } from "../activity/infrastructure/zkillboard-system-kills.client";
 import {
   ZKILLBOARD_FEED_TOKEN,
@@ -206,6 +213,11 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(SYSTEM_KILL_SOURCE_TOKEN, { useClass: ZkillboardSystemKillsClient });
   container.register(ENTITY_NAME_SOURCE_TOKEN, { useClass: EsiNamesClient });
   container.register(GET_SYSTEM_KILLS_USECASE_TOKEN, { useClass: GetSystemKillsUseCase });
+  container.register(SHIP_GROUP_SOURCE_TOKEN, { useClass: EsiShipGroupsClient });
+  container.register(FRIEND_SOURCE_TOKEN, {
+    useFactory: (c) => createFriendSource(c.resolve(CONTACTS_SOURCE_TOKEN)),
+  });
+  container.register(GET_RECENT_KILLS_USECASE_TOKEN, { useClass: GetRecentKillsUseCase });
   container.register(ACTIVITY_CONTROLLER_TOKEN, { useClass: ActivityController });
 
   // Threat — composition bridges Activity killmails and Cartography system names into Threat ports.
@@ -277,6 +289,22 @@ function createGangKillSource(killmailSource: KillmailSource): GangKillSource {
           capabilities,
         };
       });
+    },
+  };
+}
+
+function createFriendSource(contactsSource: ContactsSource): FriendSource {
+  return {
+    async friendsOf(viewer) {
+      const { affiliation, contacts, personalized } = await loadViewerContacts(
+        contactsSource,
+        viewer,
+      );
+      return {
+        isFriend: (player) =>
+          personalized && resolveRelation(affiliation, contacts, player) === "friendly",
+        personalized,
+      };
     },
   };
 }

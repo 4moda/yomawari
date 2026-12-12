@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { ACTIVITY_SYSTEM_KILLS_PATH, ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
+import {
+  ACTIVITY_RECENT_KILLS_PATH,
+  ACTIVITY_SYSTEM_KILLS_PATH,
+  ACTIVITY_SYSTEMS_PATH,
+} from "@yomawari/shared/activity";
 import { apiError } from "@yomawari/shared/api-error";
 import {
   AUTH_CALLBACK_PATH,
@@ -145,6 +149,14 @@ const diplomacy: ApiControllers["diplomacy"] = {
 };
 
 const activity: ApiControllers["activity"] = {
+  recentKills: (viewer) =>
+    Promise.resolve({
+      kills: [],
+      since: "2026-12-08T11:45:00.000Z",
+      truncated: false,
+      personalized: viewer !== null,
+      observedAt: "2026-12-08T12:00:00.000Z",
+    }),
   systems: () =>
     Promise.resolve({
       systems: [
@@ -726,6 +738,40 @@ describe("createApiRoutes", () => {
         error: { code: "unavailable", message: "System activity data is temporarily unavailable" },
       },
     });
+  });
+
+  it("routes GET /api/activity/recent-kills, with 503 while there is no data", async () => {
+    const recent = find("GET", ACTIVITY_RECENT_KILLS_PATH);
+    const observedAt = "2026-12-08T12:00:00.000Z";
+
+    expect(await recent.handle(noCookies)).toEqual({
+      status: 200,
+      body: {
+        kills: [],
+        since: "2026-12-08T11:45:00.000Z",
+        truncated: false,
+        personalized: false,
+        observedAt,
+      },
+      cookies: [],
+      noStore: true,
+    });
+    expect(await recent.handle({ query: {}, cookies: { yomawari_session: "s1" } })).toMatchObject({
+      body: { personalized: true },
+    });
+
+    const failingTable = createApiRoutes(
+      {
+        ...controllers,
+        activity: {
+          ...activity,
+          recentKills: () => Promise.resolve(apiError("unavailable", "No data")),
+        },
+      },
+      { secureCookies: false },
+    );
+    const failing = find("GET", ACTIVITY_RECENT_KILLS_PATH, failingTable);
+    expect((await failing.handle(noCookies)).status).toBe(503);
   });
 
   it("routes GET /api/activity/kills with the query", async () => {

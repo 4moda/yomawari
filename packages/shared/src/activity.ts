@@ -64,3 +64,116 @@ export interface SystemKillsResponse {
   /** UTC ISO 8601 time of this answer. */
   readonly observedAt: string;
 }
+
+/**
+ * Path of the recent kills on the map: `GET /api/activity/recent-kills`. One entry for each system
+ * where a player was last seen attacking or losing a ship in the last `RECENT_KILL_WINDOW_MS`,
+ * the newest kill first. With a session, the viewer's friends are counted apart.
+ * Errors: ApiErrorResponse (api-error.ts); `unavailable` while the server has no killmail data,
+ * which is not the same as an empty list (no kills).
+ */
+export const ACTIVITY_RECENT_KILLS_PATH = "/api/activity/recent-kills";
+
+/** How long a kill counts as recent. */
+export const RECENT_KILL_WINDOW_MS = 15 * 60 * 1000;
+
+/** The most systems one answer holds: the ones with the newest kills. */
+export const RECENT_KILLS_MAX = 200;
+
+/** The most pilots listed for one side of a system; the counts are over all of them. */
+export const RECENT_KILL_PILOTS_MAX = 50;
+
+/** How many players were seen in one kind of ship. */
+export interface RecentShipDto {
+  /** The ship's class (an SDE group id); null without a ship or when it could not be looked up. */
+  readonly shipGroupId: number | null;
+  readonly shipTypeId: number | null;
+  /** All players in this ship, friends included. */
+  readonly count: number;
+  readonly friendlyCount: number;
+}
+
+/** One player of one side. A name is null when there is none or it could not be looked up. */
+export interface RecentPilotDto {
+  readonly characterId: number;
+  readonly name: string | null;
+  readonly corporationId: number | null;
+  readonly corporationName: string | null;
+  readonly allianceId: number | null;
+  readonly allianceName: string | null;
+  readonly shipTypeId: number | null;
+  readonly shipGroupId: number | null;
+  readonly shipName: string | null;
+  /** When the kill of this latest appearance happened, UTC ISO 8601. */
+  readonly lastSeenAt: string;
+  readonly friendly: boolean;
+}
+
+/** The players of one side in a system. NPCs are not counted. */
+export interface RecentPlayersDto {
+  /** All of them, friends included: the others number `playerCount - friendlyCount`. */
+  readonly playerCount: number;
+  /** The viewer's friends (own corporation or alliance, or positive contacts); 0 without them. */
+  readonly friendlyCount: number;
+  /** By ship, most first. */
+  readonly ships: readonly RecentShipDto[];
+  /**
+   * At most `RECENT_KILL_PILOTS_MAX`: those who are not friends first, newest seen first, then the
+   * friends, so that friends do not push the others out.
+   */
+  readonly pilots: readonly RecentPilotDto[];
+}
+
+/**
+ * One system. A player counts in one system only, that of their latest appearance in the window,
+ * under `attackers` if they attacked then and under `losses` if they lost a ship then.
+ *
+ * The kill and victim fields are the record of one kill: the newest with a player attacker (the
+ * newest when none has one). A name or id of the victim is null when there is none (NPC,
+ * structure, no alliance); a name or ship group is also null when it could not be looked up.
+ */
+export interface RecentKillDto {
+  /** zKillboard shows it at `https://zkillboard.com/kill/<killmailId>/`. */
+  readonly killmailId: number;
+  readonly systemId: number;
+  /** When the kill above happened, UTC ISO 8601. */
+  readonly occurredAt: string;
+  /** The portrait is `https://images.evetech.net/characters/<id>/portrait`. */
+  readonly victimCharacterId: number | null;
+  readonly victimName: string | null;
+  readonly victimCorporationName: string | null;
+  /** The logo is `https://images.evetech.net/alliances/<id>/logo`. */
+  readonly victimAllianceId: number | null;
+  readonly victimAllianceName: string | null;
+  readonly victimShipTypeId: number | null;
+  /** The ship's class (an SDE group id). */
+  readonly victimShipGroupId: number | null;
+  readonly victimShipName: string | null;
+  /** How many kills of the window happened in this system. */
+  readonly killCount: number;
+  /** When the newest of them happened, UTC ISO 8601. */
+  readonly newestKillAt: string;
+  /** Players seen attacking in this system in the last 15 minutes. */
+  readonly attackers: RecentPlayersDto;
+  /** Players who lost a ship in this system, and have not been seen since. */
+  readonly losses: RecentPlayersDto & {
+    /** UTC ISO 8601 time of the newest of these losses; null without any. */
+    readonly latestAt: string | null;
+  };
+}
+
+/** Body of `GET /api/activity/recent-kills`. */
+export interface RecentKillsResponse {
+  readonly kills: readonly RecentKillDto[];
+  /**
+   * UTC ISO 8601: the kills go back to here. Later than `observedAt - RECENT_KILL_WINDOW_MS` while
+   * the server warms up: then a system without an entry may still have had kills.
+   */
+  readonly since: string;
+  /** More than `RECENT_KILLS_MAX` systems had something: some are left out. */
+  readonly truncated: boolean;
+  /** False when logged out or the contacts could not be read: then nobody counts as a friend. */
+  readonly personalized: boolean;
+  /** UTC ISO 8601 time of this answer: ages are counted from it, not from the browser's clock. */
+  readonly observedAt: string;
+}

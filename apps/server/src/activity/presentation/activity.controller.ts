@@ -1,5 +1,7 @@
 import {
   ACTIVITY_SYSTEM_ID_PARAM,
+  type RecentKillsResponse,
+  type RecentPlayersDto,
   type SystemActivityResponse,
   type SystemKillsResponse,
 } from "@yomawari/shared/activity";
@@ -8,6 +10,12 @@ import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
 import { toSystemId } from "../../shared-kernel/system-id.value";
+import type { ViewerAuth } from "../application/friend-source.port";
+import {
+  GET_RECENT_KILLS_USECASE_TOKEN,
+  type GetRecentKillsUseCase,
+  type PlayerTally,
+} from "../application/get-recent-kills.usecase";
 import {
   GET_SYSTEM_ACTIVITY_USECASE_TOKEN,
   type GetSystemActivityUseCase,
@@ -29,6 +37,8 @@ export class ActivityController {
     private readonly getSystemActivity: GetSystemActivityUseCase,
     @inject(GET_SYSTEM_KILLS_USECASE_TOKEN)
     private readonly getSystemKills: GetSystemKillsUseCase,
+    @inject(GET_RECENT_KILLS_USECASE_TOKEN)
+    private readonly getRecentKills: GetRecentKillsUseCase,
   ) {}
 
   async systems(): Promise<SystemActivityResponse | ApiErrorResponse> {
@@ -54,6 +64,30 @@ export class ActivityController {
     }
   }
 
+  /** Where players were seen in the last 15 minutes; `viewer` tells their friends apart. */
+  async recentKills(viewer: ViewerAuth | null): Promise<RecentKillsResponse | ApiErrorResponse> {
+    try {
+      const { kills, since, truncated, personalized, observedAt } =
+        await this.getRecentKills.execute(viewer);
+      return {
+        kills: kills.map(({ attackers, losses, ...kill }) => ({
+          ...kill,
+          occurredAt: kill.occurredAt.toISOString(),
+          newestKillAt: kill.newestKillAt.toISOString(),
+          attackers: toPlayers(attackers),
+          losses: { ...toPlayers(losses), latestAt: losses.latestAt?.toISOString() ?? null },
+        })),
+        since: since.toISOString(),
+        truncated,
+        personalized,
+        observedAt: observedAt.toISOString(),
+      };
+    } catch (error) {
+      console.warn(`Could not load recent kills: ${messageOf(error)}`);
+      return apiError("unavailable", "Recent kills are temporarily unavailable");
+    }
+  }
+
   /** The latest killmails of the system in the query's `systemId`. */
   async kills(
     query: Readonly<Record<string, string>>,
@@ -75,6 +109,15 @@ export class ActivityController {
       return apiError("unavailable", "Killmails are temporarily unavailable");
     }
   }
+}
+
+function toPlayers({ playerCount, friendlyCount, ships, pilots }: PlayerTally): RecentPlayersDto {
+  return {
+    playerCount,
+    friendlyCount,
+    ships,
+    pilots: pilots.map((pilot) => ({ ...pilot, lastSeenAt: pilot.lastSeenAt.toISOString() })),
+  };
 }
 
 function messageOf(error: unknown): string {
