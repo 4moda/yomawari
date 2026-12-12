@@ -1,6 +1,7 @@
 {
   "app": {
-    "title": "yomawari"
+    "title": "yomawari",
+    "about": "About and licences"
   },
   "panel": {
     "label": "Information",
@@ -85,9 +86,6 @@
   },
   "notice": {
     "dismiss": "Dismiss"
-  },
-  "footer": {
-    "about": "About and licences"
   },
   "about": {
     "title": "About and licences",

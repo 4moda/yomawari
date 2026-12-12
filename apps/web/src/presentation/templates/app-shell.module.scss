@@ -31,8 +31,7 @@
   overflow: auto;
 }
 
-.footer {
-  padding: 12px 24px;
-  color: var(--color-text-muted);
-  font-size: 0.75rem;
+// The map page: its panes fill the area themselves, and a pane scrolls inside itself.
+.flush {
+  padding: 0;
 }

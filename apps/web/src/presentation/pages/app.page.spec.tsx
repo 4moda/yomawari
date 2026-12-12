@@ -439,11 +439,11 @@ describe("AppPage", () => {
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
   });
 
-  it("links to the about page (with the CCP notice) from the footer", () => {
+  it("links to the about page (with the CCP notice) from the header", () => {
     show(fakeApi());
 
     const link = screen.getByRole("link", { name: "About and licences" });
-    expect(screen.getByRole("contentinfo").contains(link)).toBe(true);
+    expect(screen.getByRole("banner").contains(link)).toBe(true);
     expect(link.getAttribute("href")).toBe("#/about");
   });
 

@@ -656,11 +656,11 @@ test("a J-space system found with the search shows a notice and clears the ring"
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
 });
 
-test("the footer opens the about page with the CCP notice and the licences, and back", async ({
+test("the header link opens the about page with the CCP notice and the licences, and back", async ({
   page,
 }) => {
   await page.goto("/");
-  await page.getByRole("contentinfo").getByRole("link", { name: "About and licences" }).click();
+  await page.getByRole("banner").getByRole("link", { name: "About and licences" }).click();
 
   await expect(page).toHaveURL(/#\/about$/);
   await expect(page).toHaveTitle("About and licences – yomawari");
@@ -940,7 +940,7 @@ test("the Local panel analyzes the clipboard and keeps the result over a visit t
   await expect(local.getByRole("status")).toContainText("Leave");
   expect(await scrolled()).toBe(0);
 
-  await page.getByRole("contentinfo").getByRole("link", { name: "About and licences" }).click();
+  await page.getByRole("banner").getByRole("link", { name: "About and licences" }).click();
   await page.getByRole("link", { name: "Back to the map" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   await expect(page.getByRole("rowheader", { name: "Pilot Alpha" })).toBeVisible();
