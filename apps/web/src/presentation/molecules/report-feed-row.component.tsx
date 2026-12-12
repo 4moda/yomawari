@@ -1,0 +1,49 @@
+import type { UniverseSystem } from "@yomawari/shared/universe";
+import { useTranslation } from "react-i18next";
+import { ageMinutes, newestAt, type Report } from "../../domain/report.value";
+import { SecurityBadge } from "../atoms/security-badge.component";
+import { ReportSides } from "./report-sides.component";
+import styles from "./report-feed-row.module.scss";
+
+interface ReportFeedRowProps {
+  report: Report;
+  system: Pick<UniverseSystem, "name" | "securityStatus" | "securityBand">;
+  /** Jumps through gates from where the character is; null when that is not known. */
+  jumps: number | null;
+  now: number;
+  /** New since the answer before: lit up for a moment. */
+  fresh: boolean;
+  onOpen: () => void;
+}
+
+/**
+ * One report of the feed. The whole row is clickable: the system's button is stretched over it
+ * (SCSS), since a button cannot hold the lists itself.
+ */
+export function ReportFeedRow({ report, system, jumps, now, fresh, onOpen }: ReportFeedRowProps) {
+  const { t } = useTranslation();
+  const age = t("report.age", { count: ageMinutes(newestAt(report), now) });
+
+  return (
+    <li
+      className={`${styles.row ?? ""} ${fresh ? (styles.fresh ?? "") : ""}`}
+      {...(fresh && { "data-fresh": true })}
+    >
+      <p className={styles.head}>
+        <button
+          type="button"
+          className={styles.open}
+          aria-label={t("feed.open", { system: system.name })}
+          onClick={onOpen}
+        >
+          {system.name}
+        </button>
+        <SecurityBadge securityStatus={system.securityStatus} band={system.securityBand} />
+        <span className={styles.meta}>
+          {jumps === null ? age : t("feed.jumpsAge", { count: jumps, age })}
+        </span>
+      </p>
+      <ReportSides report={report} now={now} />
+    </li>
+  );
+}

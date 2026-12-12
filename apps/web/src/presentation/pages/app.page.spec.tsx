@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { RecentKillsResponse } from "@yomawari/shared/activity";
 import type { UniverseFile } from "@yomawari/shared/universe";
 import type { ActivityApi } from "../../application/activity-api.port";
 import type { AuthApi } from "../../application/auth-api.port";
@@ -235,6 +236,11 @@ function show(
   });
 }
 
+/** The panel's lower part starts with the feed; this shows the selected system instead. */
+function showSystemView() {
+  fireEvent.click(screen.getByRole("button", { name: "System" }));
+}
+
 describe("AppPage", () => {
   it("shows the app title as the heading in the banner and the universe map in the main area", async () => {
     show(fakeApi(), universeWithJita);
@@ -343,6 +349,7 @@ describe("AppPage", () => {
       location,
     );
     const map = await screen.findByRole("img", { name: "Universe map" });
+    showSystemView();
     const panel = screen.getByRole("region", { name: "Selected system" });
     // Jita's dot is at (100, 200) and Perimeter's at (120, 200) in the box.
     const pick = (x: number) => {
@@ -512,6 +519,7 @@ describe("AppPage", () => {
   it("has the Local analysis and the selected system in the panel beside the map", async () => {
     show(fakeApi(), universeWithJita);
     const panel = screen.getByRole("complementary", { name: "Information" });
+    showSystemView();
     const selected = screen.getByRole("region", { name: "Selected system" });
 
     expect(panel.contains(screen.getByRole("region", { name: "Local" }))).toBe(true);
@@ -526,6 +534,71 @@ describe("AppPage", () => {
     expect(selected.textContent).toContain("0.9");
     expect(selected.textContent).toContain("Kimotoro · The Forge");
     expect(await screen.findByText("No recent kills.")).toBeTruthy();
+  });
+
+  it("shows the feed first, and the system once one is asked for on the map or by search", async () => {
+    show(fakeApi(), universeWithJita);
+    const feed = () => screen.queryByRole("region", { name: "Enemy reports" });
+    const system = () => screen.queryByRole("region", { name: "Selected system" });
+    expect(feed()).not.toBeNull();
+    expect(system()).toBeNull();
+
+    const map = await screen.findByRole("img", { name: "Universe map" });
+    fireEvent.click(map, { clientX: 100, clientY: 200 });
+    expect(system()?.textContent).toContain("Jita");
+    expect(feed()).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Feed" }));
+    expect(system()).toBeNull();
+    fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "Jita" } });
+    fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
+    expect(system()?.textContent).toContain("Jita");
+  });
+
+  it("centres and selects the system of a clicked row of the feed, which stays", async () => {
+    const activity = fakeActivity();
+    const observedAt = "2026-12-09T09:00:00.000Z";
+    const nobody = { playerCount: 0, friendlyCount: 0, ships: [], pilots: [] };
+    activity.recentKills.mockResolvedValue({
+      kind: "ok",
+      value: {
+        since: "2026-12-09T08:45:00.000Z",
+        truncated: false,
+        personalized: true,
+        observedAt,
+        kills: [
+          {
+            systemId: 30000142,
+            attackers: {
+              ...nobody,
+              playerCount: 1,
+              ships: [
+                {
+                  shipGroupId: 25,
+                  shipTypeId: 587,
+                  shipName: "Rifter",
+                  count: 1,
+                  friendlyCount: 0,
+                },
+              ],
+              pilots: [
+                { characterId: 1, name: "Some Enemy", friendly: false, lastSeenAt: observedAt },
+              ],
+            },
+            losses: nobody,
+          },
+        ],
+      } as unknown as RecentKillsResponse,
+    });
+    show(fakeApi(), universeWithJita, fakeAuth(), fakeJumpBridges(), fakeDiplomacy(), activity);
+    const map = await screen.findByRole("img", { name: "Universe map" });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Show Jita on the map" }));
+
+    expect(map.querySelector("g")?.getAttribute("transform")).toMatch(/scale\(16\)$/);
+    expect(screen.getByRole("region", { name: "Enemy reports" })).toBeTruthy();
+    showSystemView();
+    expect(screen.getByRole("region", { name: "Selected system" }).textContent).toContain("Jita");
   });
 
   it("puts the login link in the header when logged out", async () => {
@@ -587,7 +660,7 @@ describe("AppPage", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
 
-    expect((await screen.findByRole("alert")).textContent).toContain("Could not log out.");
+    expect(await screen.findByText("Could not log out. Try again.")).toBeTruthy();
     expect(screen.getByText("Some Pilot")).toBeTruthy();
     expect(auth.me).toHaveBeenCalledTimes(1);
   });

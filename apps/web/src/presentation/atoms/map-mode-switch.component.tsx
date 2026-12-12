@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { SegmentedSwitch } from "./segmented-switch.component";
 import styles from "./map-mode-switch.module.scss";
 
 /** How system dots and overlays on the universe map are coloured. */
@@ -43,24 +44,12 @@ export function MapModeSwitch({ mode, onChange, status }: MapModeSwitchProps) {
 
   return (
     <div className={styles.overlay}>
-      <div className={styles.controls} role="group" aria-label={t("mapMode.label")}>
-        {MODES.map(({ value, labelKey }) => {
-          const active = mode === value;
-          return (
-            <button
-              key={value}
-              type="button"
-              className={`${styles.button ?? ""} ${active ? (styles.active ?? "") : ""}`}
-              aria-pressed={active}
-              onClick={() => {
-                if (!active) onChange(value);
-              }}
-            >
-              {t(labelKey)}
-            </button>
-          );
-        })}
-      </div>
+      <SegmentedSwitch
+        label={t("mapMode.label")}
+        options={MODES.map(({ value, labelKey }) => ({ value, text: t(labelKey) }))}
+        value={mode}
+        onChange={onChange}
+      />
       {status === "loading" && loadingText !== null && (
         <p className={styles.status} role="status">
           {loadingText}

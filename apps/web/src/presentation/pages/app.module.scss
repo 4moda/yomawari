@@ -18,3 +18,17 @@
 .link {
   color: inherit;
 }
+
+// The panel's lower part: its switch stays in sight, the view below scrolls by itself.
+.lower {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+}
+
+.view {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}

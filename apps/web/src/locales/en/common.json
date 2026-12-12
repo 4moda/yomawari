@@ -6,7 +6,10 @@
   "panel": {
     "label": "Information",
     "resize": "Resize the information panel",
-    "resizeParts": "Resize Local and the selected system"
+    "resizeParts": "Resize Local and the lower part",
+    "view": "Lower part of the panel",
+    "feed": "Feed",
+    "system": "System"
   },
   "system": {
     "heading": "Selected system",
@@ -80,6 +83,41 @@
     "summaryEnemies_other": "{{system}}: {{count}} enemy pilots, {{minutes}} min ago.",
     "summaryLosses_one": "{{system}}: {{count}} enemy ship lost, {{minutes}} min ago.",
     "summaryLosses_other": "{{system}}: {{count}} enemy ships lost, {{minutes}} min ago."
+  },
+  "feed": {
+    "heading": "Enemy reports",
+    "search": "System or pilot",
+    "open": "Show {{system}} on the map",
+    "jumpsAge_one": "{{count}} jump · {{age}}",
+    "jumpsAge_other": "{{count}} jumps · {{age}}",
+    "sort": {
+      "label": "Sort",
+      "newest": "Newest",
+      "nearest": "Nearest"
+    },
+    "kind": {
+      "label": "Kind",
+      "all": "Attacks and losses",
+      "enemies": "Enemy attacks",
+      "losses": "Enemy losses"
+    },
+    "jumps": {
+      "label": "Distance",
+      "any": "Any distance",
+      "within_one": "Within {{count}} jump",
+      "within_other": "Within {{count}} jumps"
+    },
+    "loading": "Loading reports…",
+    "failed": "Could not load reports.",
+    "stale": "Could not refresh, showing older data.",
+    "collecting": "History is still loading: only the last {{count}} min so far.",
+    "truncated": "Too many systems to show all: some are left out.",
+    "loggedOut": "Logged out: friends are not told apart.",
+    "noLocation": "Jumps need your character's location.",
+    "noUniverse": "Waiting for the universe map…",
+    "noneYet": "No reports received yet.",
+    "noMatches": "No reports match the filters.",
+    "notSafe": "This does not mean anywhere is safe."
   },
   "location": {
     "here": "{{name}} is in {{system}}.",

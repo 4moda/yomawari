@@ -1,0 +1,157 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { Report, ReportPilot } from "../../domain/report.value";
+import type { Reports } from "../hooks/use-kill-reports.hook";
+import { I18nProvider } from "../providers/i18n.provider";
+import { type FeedSystem, ReportFeed } from "./report-feed.component";
+
+const pilot = (kill: number) =>
+  ({
+    characterId: kill,
+    name: `Pilot ${String(kill)}`,
+    corporationId: null,
+    corporationName: null,
+    allianceId: null,
+    allianceName: null,
+    shipTypeId: 587,
+    shipGroupId: 25,
+    shipName: "Rifter",
+    link: `kill/${String(kill)}`,
+    seenAt: 0,
+  }) satisfies ReportPilot;
+const report = (systemId: number, kill: number): Report => ({
+  systemId,
+  source: "zkillboard",
+  enemies: {
+    at: 0,
+    count: 1,
+    ships: [{ shipTypeId: 587, shipGroupId: 25, shipName: "Rifter", count: 1 }],
+    pilots: [pilot(kill)],
+  },
+  losses: null,
+});
+const read: Reports = {
+  reports: [report(1, 10)],
+  now: 60_000,
+  complete: true,
+  contactsMissing: false,
+  loaded: true,
+  failed: false,
+  historyFrom: null,
+  truncated: false,
+  personalized: true,
+};
+const system = (name: string): FeedSystem => ({
+  name,
+  securityStatus: 0.9,
+  securityBand: "high",
+});
+const systems = new Map([
+  [1, system("Jita")],
+  [2, system("Perimeter")],
+]);
+const distances = new Map([
+  [1, 0],
+  [2, 1],
+]);
+
+function show(reports: Reports, from: ReadonlyMap<number, number> | null = distances) {
+  const onOpen = vi.fn();
+  const feed = (value: Reports) => (
+    <ReportFeed reports={value} systems={systems} distances={from} onOpen={onOpen} />
+  );
+  const { container, rerender } = render(feed(reports), { wrapper: I18nProvider });
+  return {
+    onOpen,
+    text: () => container.textContent,
+    update: (next: Reports) => {
+      rerender(feed(next));
+    },
+    fresh: () => [...container.querySelectorAll("li[data-fresh] button")].map((b) => b.textContent),
+  };
+}
+
+describe("ReportFeed", () => {
+  it("lists the reports and opens a clicked one", () => {
+    const { onOpen, text } = show(read);
+
+    expect(text()).toContain("0 jumps · 1m");
+    expect(text()).toContain("Source: zKillboard");
+    fireEvent.click(screen.getByRole("button", { name: "Show Jita on the map" }));
+    expect(onOpen).toHaveBeenCalledWith(1);
+  });
+
+  it("lights up what is new since the answer before, until the next one", () => {
+    const { update, fresh } = show(read);
+    expect(fresh()).toEqual([]);
+
+    update({ ...read, reports: [report(2, 20), report(1, 10)] });
+    expect(fresh()).toEqual(["Perimeter"]);
+
+    update({ ...read, reports: [report(2, 20), report(1, 10)] });
+    expect(fresh()).toEqual([]);
+
+    update({ ...read, reports: [report(2, 20), report(1, 11)] });
+    expect(fresh()).toEqual(["Jita"]);
+  });
+
+  it("lights nothing up with the first answer", () => {
+    const { update, fresh } = show({ ...read, reports: [], loaded: false });
+
+    update(read);
+
+    expect(fresh()).toEqual([]);
+  });
+
+  it("says it is loading or could not load, and claims nothing", () => {
+    const none = { ...read, reports: [], loaded: false, complete: false };
+    const { text, update } = show(none);
+    expect(text()).toContain("Loading reports…");
+
+    update({ ...none, failed: true });
+
+    expect(screen.getByRole("alert").textContent).toBe("Could not load reports.");
+    expect(text()).not.toContain("No reports");
+  });
+
+  it("says what it does not know about an answer", () => {
+    const { text } = show(
+      {
+        ...read,
+        reports: [],
+        complete: false,
+        failed: true,
+        historyFrom: read.now - 4 * 60_000,
+        truncated: true,
+        personalized: false,
+      },
+      null,
+    );
+
+    expect(text()).toContain("Could not refresh, showing older data.");
+    expect(text()).toContain("History is still loading: only the last 4 min so far.");
+    expect(text()).toContain("some are left out");
+    expect(text()).toContain("friends are not told apart");
+    expect(text()).toContain("Jumps need your character's location.");
+    expect(text()).toContain("No reports received yet.");
+    expect(text()).toContain("This does not mean anywhere is safe.");
+  });
+
+  it("says when the contacts could not be read", () => {
+    const { text } = show({ ...read, personalized: false, contactsMissing: true });
+
+    expect(text()).toContain("friends may show as enemies");
+  });
+
+  it("does not call a quiet or filtered-out list safe", () => {
+    const { text, update } = show({ ...read, reports: [] });
+    expect(text()).toContain("No reports in the last 15 minutes.");
+    expect(text()).toContain("This does not mean anywhere is safe.");
+
+    update(read);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "nowhere" } });
+
+    expect(text()).toContain("No reports match the filters.");
+    expect(text()).toContain("This does not mean anywhere is safe.");
+  });
+});
