@@ -299,9 +299,9 @@ describe("AppPage", () => {
     );
     const map = await screen.findByRole("img", { name: "Universe map" });
 
-    const marker = await screen.findByTestId("player-marker");
+    const marker = await screen.findByTestId("pilot-marker");
     expect(marker.getAttribute("transform")).toBe("translate(120 200)");
-    expect(screen.getByText("You are in Perimeter.")).toBeTruthy();
+    expect(screen.getByText("Some Pilot is in Perimeter.")).toBeTruthy();
     // Followed: centred on Perimeter where the system names start.
     expect(map.querySelector("g")?.getAttribute("transform")).toMatch(/scale\(10\.66/);
 
@@ -310,6 +310,65 @@ describe("AppPage", () => {
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
     expect(localStorage.getItem("yomawari.follow-player")).toBe("off");
+    localStorage.clear();
+  });
+
+  it("selects the character's system while following: first, on a move and when switched on", async () => {
+    // The answers change with `systemId`; a tab that shows again asks at once, without the wait.
+    let systemId = 30000144;
+    const location = fakeLocation(true);
+    location.current.mockImplementation(() =>
+      Promise.resolve({ kind: "ok", value: { status: "located", systemId } }),
+    );
+    const moveTo = async (id: number, name: string) => {
+      systemId = id;
+      const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+      fireEvent(document, new Event("visibilitychange"));
+      hidden.mockReturnValue(false);
+      fireEvent(document, new Event("visibilitychange"));
+      await screen.findByText(`Some Pilot is in ${name}.`);
+      hidden.mockRestore();
+    };
+    show(
+      fakeApi(),
+      universeWithJita,
+      fakeAuth(pilot),
+      fakeJumpBridges(),
+      fakeDiplomacy(),
+      fakeActivity(),
+      fakeThreat(),
+      location,
+    );
+    const map = await screen.findByRole("img", { name: "Universe map" });
+    const panel = screen.getByRole("region", { name: "Selected system" });
+    // Jita's dot is at (100, 200) and Perimeter's at (120, 200) in the box.
+    const pick = (x: number) => {
+      const layer = map.querySelector("g")?.getAttribute("transform") ?? "";
+      const [tx = 0, ty = 0, k = 1] = (layer.match(/-?[\d.]+/g) ?? []).map(Number);
+      fireEvent.click(map, { clientX: tx + k * x, clientY: ty + k * 200 });
+    };
+
+    await screen.findByText("Some Pilot is in Perimeter.");
+    expect(panel.textContent).toContain("Perimeter");
+
+    // Another system can still be picked, and stays while the character does not move.
+    pick(100);
+    expect(panel.textContent).toContain("Jita");
+    await moveTo(30000144, "Perimeter");
+    expect(panel.textContent).toContain("Jita");
+
+    // The next move selects the new system.
+    await moveTo(30000142, "Jita");
+    await moveTo(30000144, "Perimeter");
+    expect(panel.textContent).toContain("Perimeter");
+
+    // Not following: nothing is selected by itself. Switching it on selects the current system.
+    const toggle = screen.getByRole("button", { name: "Follow my location" });
+    fireEvent.click(toggle);
+    await moveTo(30000142, "Jita");
+    expect(panel.textContent).toContain("Perimeter");
+    fireEvent.click(toggle);
+    expect(panel.textContent).toContain("Jita");
     localStorage.clear();
   });
 

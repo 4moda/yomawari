@@ -1,14 +1,10 @@
 import { AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { characterPortraitUrl } from "../../domain/portrait-url.service";
 import type { AuthState } from "../hooks/use-auth.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import styles from "./account-status.module.scss";
-
-/** CCP's image server: the character's portrait, 32 pixels square (the header's line height). */
-function portraitUrl(characterId: number): string {
-  return `https://images.evetech.net/characters/${String(characterId)}/portrait?size=32`;
-}
 
 interface AccountStatusProps {
   state: AuthState;
@@ -44,7 +40,7 @@ export function AccountStatus({ state, loggingOut, onLogOut }: AccountStatusProp
           {/* The name stands next to it, so the picture itself says nothing more. */}
           <img
             className={styles.portrait}
-            src={portraitUrl(me.character.id)}
+            src={characterPortraitUrl(me.character.id, 32)}
             alt=""
             width={32}
             height={32}

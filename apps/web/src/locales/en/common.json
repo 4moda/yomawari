@@ -51,7 +51,7 @@
     "failed": "Could not load the universe map. Reload the page to try again."
   },
   "location": {
-    "here": "You are in {{system}}.",
+    "here": "{{name}} is in {{system}}.",
     "follow": "Follow my location",
     "scopeMissing": "To see your location here, allow it by logging in again.",
     "logInAgain": "Log in again",
