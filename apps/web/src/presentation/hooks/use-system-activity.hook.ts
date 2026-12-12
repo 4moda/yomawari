@@ -6,7 +6,8 @@ import { useActivityApi } from "../providers/activity-api.provider";
 
 export type SystemDataState<T> =
   | { readonly status: "loading" }
-  | { readonly status: "ok"; readonly value: T }
+  /** `stale`: loading it again failed, so this is an earlier answer. */
+  | { readonly status: "ok"; readonly value: T; readonly stale?: boolean }
   | { readonly status: "failed" };
 
 export type SystemStats = Pick<
@@ -51,8 +52,8 @@ function useRefreshCount(systemId: number): number {
 
 /**
  * One answer for the selected system. It loads again when the system or `refresh` changes, and an
- * answer that arrives after that is dropped. While the same system loads again, and when that
- * fails, the last answer stays.
+ * answer that arrives after that is dropped. While the same system loads again, the last answer
+ * stays; when that fails, it stays marked `stale`.
  */
 function useSystemData<T>(
   systemId: number,
@@ -75,7 +76,7 @@ function useSystemData<T>(
             return { systemId, state: { status: "ok", value: result.value } };
           }
           return previous?.systemId === systemId && previous.state.status === "ok"
-            ? previous
+            ? { systemId, state: { ...previous.state, stale: true } }
             : { systemId, state: { status: "failed" } };
         });
       });

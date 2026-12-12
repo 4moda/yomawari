@@ -98,7 +98,12 @@ function SystemDetails({ system }: { system: SelectedSystem }) {
         </p>
       ) : (
         <>
-          {/* Above the list: an incomplete list must not read as a quiet system. */}
+          {/* Above the list: an old or incomplete list must not read as a quiet system. */}
+          {kills.stale === true && (
+            <p className={styles.hint} role="alert">
+              {t("system.kills.stale")}
+            </p>
+          )}
           {kills.value.missing !== null && (
             <p className={styles.hint} role="status">
               {t(`system.kills.missing.${kills.value.missing}`)}

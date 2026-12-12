@@ -1494,3 +1494,32 @@ test("the player's portrait leaves the report on its own system in sight (server
   expect(portrait.y + portrait.height).toBeLessThanOrEqual(text.y);
   await expect(page).toHaveScreenshot("universe-map-report-here.png", { fullPage: true });
 });
+
+test("the panel says when a refresh of the kills fails (server mocked)", async ({ page }) => {
+  await page.clock.install();
+  let failing = false;
+  await page.route("**/api/activity/kills?*", (route) =>
+    failing
+      ? route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "down" } } })
+      : route.fulfill({
+          json: {
+            systemId: 30000142,
+            kills: [],
+            missing: null,
+            observedAt: "2026-12-12T12:00:00.000Z",
+          },
+        }),
+  );
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  await page.getByLabel("Find a system").fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+  const selected = page.getByRole("region", { name: "Selected system" });
+  await expect(selected).toContainText("No recent kills.");
+
+  failing = true;
+  await page.clock.runFor(70_000);
+  await expect(selected.getByRole("alert")).toHaveText("Could not refresh, showing older data.");
+  await expect(selected).toHaveScreenshot("system-panel-stale.png");
+});

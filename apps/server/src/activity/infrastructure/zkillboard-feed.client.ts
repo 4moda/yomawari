@@ -36,6 +36,13 @@ const BACKFILL_GAP_LIMIT = 20;
 const MAX_SERVER_ERRORS = 5;
 /** Without a good answer for this long, the history no longer counts as current. */
 const STALE_AFTER_MS = 10 * 60 * 1000;
+/**
+ * Without a good answer for this long (an outage, a sleeping PC), the kills published meanwhile
+ * still have to be read. A quiet feed answers about once a minute.
+ */
+const BREAK_MS = 3 * 60 * 1000;
+/** After a break, a file published this recently means the reading has caught up. */
+const CAUGHT_UP_MS = 2 * 60 * 1000;
 const MAX_BACKOFF_MS = 5 * 60 * 1000;
 /** R2Z2 bans for an hour; used when a 403 or 429 comes without `Retry-After`. */
 const BANNED_WAIT_MS = 60 * 60 * 1000;
@@ -74,6 +81,8 @@ export class ZkillboardFeedClient implements KillmailSource {
   /** Publish time of the oldest file read: how far back the history reaches. */
   private oldestMs: number | null = null;
   private lastAnswerMs = 0;
+  /** True after a break, until the new files read are recent again. */
+  private catchingUp = false;
   private tipRetryAtMs = 0;
   /** 404s since the last new file. */
   private misses = 0;
@@ -115,7 +124,13 @@ export class ZkillboardFeedClient implements KillmailSource {
   historySince(): Date | null {
     const nowMs = this.now().getTime();
     if (this.oldestMs === null || nowMs - this.lastAnswerMs > STALE_AFTER_MS) return null;
+    // While the kills of a break are still being read, the history does not reach back from now.
+    if (this.catchingUp || this.hadBreak(nowMs)) return new Date(nowMs);
     return new Date(Math.max(this.oldestMs, nowMs - FEED_RETENTION_MS));
+  }
+
+  private hadBreak(nowMs: number): boolean {
+    return nowMs - this.lastAnswerMs > BREAK_MS;
   }
 
   private async run(): Promise<void> {
@@ -155,6 +170,8 @@ export class ZkillboardFeedClient implements KillmailSource {
       return FEED_REQUEST_GAP_MS;
     }
 
+    if (this.hadBreak(nowMs)) this.catchingUp = true;
+
     // While waiting for the next new killmail, fill in the history.
     if (this.older !== null && nowMs < this.tipRetryAtMs) {
       const filled = await this.readOlder(this.older);
@@ -163,6 +180,7 @@ export class ZkillboardFeedClient implements KillmailSource {
 
     const file = await this.readFile(this.next);
     if (file === "missing") return this.afterMissing(this.next);
+    if (typeof file === "object" && nowMs - file.uploadedMs < CAUGHT_UP_MS) this.catchingUp = false;
     this.next += 1;
     this.misses = 0;
     this.skipped = 0;
@@ -181,7 +199,10 @@ export class ZkillboardFeedClient implements KillmailSource {
         return FEED_REQUEST_GAP_MS;
       }
       // The feed answers and is about where we are: it is only quiet.
-      if (this.head <= next) this.lastAnswerMs = this.now().getTime();
+      if (this.head <= next) {
+        this.lastAnswerMs = this.now().getTime();
+        this.catchingUp = false;
+      }
     }
     if (next < this.head) {
       // Later files exist, so this number never will: try the one after it.
@@ -217,6 +238,7 @@ export class ZkillboardFeedClient implements KillmailSource {
     this.next = null;
     this.older = null;
     this.oldestMs = null;
+    this.catchingUp = false;
     this.olderGaps = 0;
     this.misses = 0;
     this.skipped = 0;

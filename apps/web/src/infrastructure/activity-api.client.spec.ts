@@ -60,7 +60,10 @@ describe("ActivityApiClient", () => {
 
     const result = await new ActivityApiClient(fetchFn).systemKills(30000142);
 
-    expect(fetchFn).toHaveBeenCalledWith("/api/activity/kills?systemId=30000142");
+    expect(fetchFn).toHaveBeenCalledWith(
+      "/api/activity/kills?systemId=30000142",
+      expect.anything(),
+    );
     expect(result).toEqual({ kind: "ok", value: kills });
   });
 

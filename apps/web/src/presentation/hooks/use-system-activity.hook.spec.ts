@@ -69,13 +69,13 @@ describe("useSystemActivity", () => {
     expect(api.systemKills).toHaveBeenCalledTimes(2);
     expect(result.current.kills).toBe(first);
 
-    // A reload that fails keeps the list too, and the next one replaces it.
+    // A reload that fails keeps the list too, marked stale, and the next one replaces it.
     api.systemKills.mockResolvedValueOnce({ kind: "error", code: "unavailable" });
     await pass(MINUTE_MS);
-    expect(result.current.kills).toBe(first);
+    expect(result.current.kills).toEqual({ ...first, stale: true });
     await pass(MINUTE_MS);
+    expect(result.current.kills).toEqual(first);
     expect(result.current.kills).not.toBe(first);
-    expect(result.current.kills.status).toBe("ok");
     expect(api.systems).toHaveBeenCalledTimes(1);
   });
 
