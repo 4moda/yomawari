@@ -1,13 +1,14 @@
 import { createToken } from "../../di/token";
 import type { SystemId } from "../../shared-kernel/system-id.value";
-import type { GangObservation } from "../../domain/threat/gang-detector.service";
+import type { GangKill } from "../../domain/threat/kill-observation.service";
 
 /**
- * Provides recent killmail observations to Threat without coupling `threat/` to `activity/`.
+ * Provides recent kills to Threat without coupling `threat/` to `activity/`.
  * Bridged in `composition/core.registry.ts`.
  */
 export interface GangKillSource {
-  fetchKillObservations(since: Date): Promise<readonly GangObservation[]>;
+  /** Rejects while there is no data: that is not the same as no kills. */
+  fetchKills(since: Date): Promise<readonly GangKill[]>;
 }
 
 export const GANG_KILL_SOURCE_TOKEN = createToken<GangKillSource>("threat.GangKillSource");

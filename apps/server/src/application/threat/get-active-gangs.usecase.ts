@@ -11,12 +11,14 @@ import {
   type GangId,
   type SightingSource,
 } from "../../domain/threat/gang.entity";
+import { observationOfKill, playerShipTypeIds } from "../../domain/threat/kill-observation.service";
 import {
   GANG_KILL_SOURCE_TOKEN,
   THREAT_SYSTEM_NAME_LOOKUP_TOKEN,
   type GangKillSource,
   type SystemNameLookup,
 } from "./gang-kill-source.port";
+import { GANG_SHIP_SOURCE_TOKEN, type GangShipSource } from "./gang-ship-source.port";
 
 /** One sighting enriched with its solar system name. */
 export interface ActiveGangSighting {
@@ -46,14 +48,15 @@ export interface ActiveGangsResult {
 }
 
 /**
- * Fetches recent kill observations within `policy.memoryWindowMs`, runs `detectGangs`, and
- * enriches each active gang with solar system names and confidence. Rejects when the kill
- * observation source fails, so that missing data does not look like "no gangs".
+ * Fetches recent kills within `policy.memoryWindowMs`, runs `detectGangs` on what they show
+ * (`observationOfKill`), and enriches each active gang with solar system names and confidence.
+ * Rejects when the kill source fails, so that missing data does not look like "no gangs".
  */
 @injectable()
 export class GetActiveGangsUseCase {
   constructor(
     @inject(GANG_KILL_SOURCE_TOKEN) private readonly killSource: GangKillSource,
+    @inject(GANG_SHIP_SOURCE_TOKEN) private readonly shipSource: GangShipSource,
     @inject(THREAT_SYSTEM_NAME_LOOKUP_TOKEN) private readonly systemNameLookup: SystemNameLookup,
     private readonly policy: GangPolicy = DEFAULT_GANG_POLICY,
     private readonly now: () => Date = () => new Date(),
@@ -63,7 +66,14 @@ export class GetActiveGangsUseCase {
     const observedAt = new Date(this.now().getTime());
     const since = new Date(observedAt.getTime() - this.policy.memoryWindowMs);
 
-    const observations = await this.killSource.fetchKillObservations(since);
+    const kills = await this.killSource.fetchKills(since);
+    // Killmails carry only the ship type, and the role follows from its group.
+    const groups = await this.shipSource.resolveShipGroups(playerShipTypeIds(kills));
+    const roleOf = (shipTypeId: number): string | undefined => {
+      const groupId = groups.get(shipTypeId);
+      return groupId === undefined ? undefined : this.shipSource.roleOfShipGroup(groupId);
+    };
+    const observations = kills.map((kill) => observationOfKill(kill, roleOf));
     const { gangs } = detectGangs(observations, observedAt, this.policy);
 
     return {

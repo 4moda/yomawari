@@ -1,6 +1,6 @@
 import { ACTIVITY_SOURCE_TOKEN } from "../application/activity/activity-source.port";
 import { ENTITY_NAME_SOURCE_TOKEN } from "../application/activity/entity-name-source.port";
-import { FRIEND_SOURCE_TOKEN, type FriendSource } from "../application/activity/friend-source.port";
+import { FRIEND_SOURCE_TOKEN } from "../application/activity/friend-source.port";
 import {
   GET_RECENT_KILLS_USECASE_TOKEN,
   GetRecentKillsUseCase,
@@ -13,14 +13,8 @@ import {
   GET_SYSTEM_KILLS_USECASE_TOKEN,
   GetSystemKillsUseCase,
 } from "../application/activity/get-system-kills.usecase";
-import {
-  KILLMAIL_SOURCE_TOKEN,
-  type KillmailSource,
-} from "../application/activity/killmail-source.port";
-import {
-  SHIP_GROUP_SOURCE_TOKEN,
-  type ShipGroupSource,
-} from "../application/activity/ship-group-source.port";
+import { KILLMAIL_SOURCE_TOKEN } from "../application/activity/killmail-source.port";
+import { SHIP_GROUP_SOURCE_TOKEN } from "../application/activity/ship-group-source.port";
 import { SYSTEM_KILL_SOURCE_TOKEN } from "../application/activity/system-kill-source.port";
 import { classifyShipRole } from "../domain/activity/ship-role-classifier.service";
 import { EsiActivityClient } from "../infrastructure/activity/esi-activity.client";
@@ -59,20 +53,16 @@ import {
   SystemController,
 } from "../presentation/cartography/system.controller";
 import type { Container } from "../di/container";
-import {
-  CONTACTS_SOURCE_TOKEN,
-  type ContactsSource,
-} from "../application/diplomacy/contacts-source.port";
+import { CONTACTS_SOURCE_TOKEN } from "../application/diplomacy/contacts-source.port";
 import {
   GET_SOVEREIGNTY_RELATIONS_USECASE_TOKEN,
   GetSovereigntyRelationsUseCase,
 } from "../application/diplomacy/get-sovereignty-relations.usecase";
-import { SOVEREIGNTY_SOURCE_TOKEN } from "../application/diplomacy/sovereignty-source.port";
-import type { ContactList } from "../domain/diplomacy/contact-list.entity";
 import {
-  resolveRelation,
-  type ViewerAffiliation,
-} from "../domain/diplomacy/standing-resolver.service";
+  GET_VIEWER_RELATIONS_USECASE_TOKEN,
+  GetViewerRelationsUseCase,
+} from "../application/diplomacy/get-viewer-relations.usecase";
+import { SOVEREIGNTY_SOURCE_TOKEN } from "../application/diplomacy/sovereignty-source.port";
 import {
   ESI_DIPLOMACY_CLIENT_TOKEN,
   EsiDiplomacyClient,
@@ -109,12 +99,11 @@ import {
   ANALYZE_LOCAL_USECASE_TOKEN,
   AnalyzeLocalUseCase,
 } from "../application/local/analyze-local.usecase";
-import {
-  LOCAL_PILOT_LOOKUP_TOKEN,
-  type LocalPilotLookup,
-  type LocalViewerAuth,
-} from "../application/local/local-pilot-lookup.port";
-import type { LocalGangMatch, LocalPilotAssessment } from "../domain/local/local-assessment.value";
+import { LOCAL_GANG_SOURCE_TOKEN } from "../application/local/local-gang-source.port";
+import { LOCAL_PILOT_LOOKUP_TOKEN } from "../application/local/local-pilot-lookup.port";
+import { LOCAL_PILOT_SOURCE_TOKEN } from "../application/local/local-pilot-source.port";
+import { LOCAL_RELATION_SOURCE_TOKEN } from "../application/local/local-relation-source.port";
+import { LookupLocalPilotsUseCase } from "../application/local/lookup-local-pilots.usecase";
 import { LOCAL_CONTROLLER_TOKEN, LocalController } from "../presentation/local/local.controller";
 import {
   GET_PLAYER_LOCATION_USECASE_TOKEN,
@@ -126,21 +115,18 @@ import {
   LOCATION_CONTROLLER_TOKEN,
   LocationController,
 } from "../presentation/location/location.controller";
-import { PILOT_SOURCE_TOKEN, type PilotSource } from "../application/pilot/pilot-source.port";
+import { PILOT_SOURCE_TOKEN } from "../application/pilot/pilot-source.port";
 import { assessThreat } from "../domain/pilot/threat-assessor.service";
 import { EsiPilotClient } from "../infrastructure/pilot/esi-pilot.client";
-import type { CharacterId } from "../shared-kernel/character-id.value";
 import {
   GANG_KILL_SOURCE_TOKEN,
   THREAT_SYSTEM_NAME_LOOKUP_TOKEN,
-  type GangKillSource,
 } from "../application/threat/gang-kill-source.port";
+import { GANG_SHIP_SOURCE_TOKEN } from "../application/threat/gang-ship-source.port";
 import {
   GET_ACTIVE_GANGS_USECASE_TOKEN,
   GetActiveGangsUseCase,
-  type ActiveGang,
 } from "../application/threat/get-active-gangs.usecase";
-import { GANG_CAPABILITIES, type Capability } from "../domain/threat/gang.entity";
 import {
   THREAT_CONTROLLER_TOKEN,
   ThreatController,
@@ -201,6 +187,7 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(GET_SOVEREIGNTY_RELATIONS_USECASE_TOKEN, {
     useClass: GetSovereigntyRelationsUseCase,
   });
+  container.register(GET_VIEWER_RELATIONS_USECASE_TOKEN, { useClass: GetViewerRelationsUseCase });
   container.register(DIPLOMACY_CONTROLLER_TOKEN, { useClass: DiplomacyController });
 
   // Activity
@@ -218,15 +205,30 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(GET_SYSTEM_KILLS_USECASE_TOKEN, { useClass: GetSystemKillsUseCase });
   container.register(SHIP_GROUP_SOURCE_TOKEN, { useClass: EsiShipGroupsClient });
   container.register(FRIEND_SOURCE_TOKEN, {
-    useFactory: (c) => createFriendSource(c.resolve(CONTACTS_SOURCE_TOKEN)),
+    useFactory: (c) => {
+      const relations = c.resolve(GET_VIEWER_RELATIONS_USECASE_TOKEN);
+      return { friendsOf: (viewer) => relations.execute(viewer) };
+    },
   });
   container.register(GET_RECENT_KILLS_USECASE_TOKEN, { useClass: GetRecentKillsUseCase });
   container.register(ACTIVITY_CONTROLLER_TOKEN, { useClass: ActivityController });
 
-  // Threat — composition bridges Activity killmails and Cartography system names into Threat ports.
+  // Threat — composition bridges Activity kills and ship roles, and Cartography system names,
+  // into Threat ports.
   container.register(GANG_KILL_SOURCE_TOKEN, {
-    useFactory: (c) =>
-      createGangKillSource(c.resolve(KILLMAIL_SOURCE_TOKEN), c.resolve(SHIP_GROUP_SOURCE_TOKEN)),
+    useFactory: (c) => {
+      const killmails = c.resolve(KILLMAIL_SOURCE_TOKEN);
+      return { fetchKills: (since) => killmails.fetchRecentKills(since) };
+    },
+  });
+  container.register(GANG_SHIP_SOURCE_TOKEN, {
+    useFactory: (c) => {
+      const shipGroups = c.resolve(SHIP_GROUP_SOURCE_TOKEN);
+      return {
+        resolveShipGroups: (shipTypeIds) => shipGroups.resolveShipGroups(shipTypeIds),
+        roleOfShipGroup: (groupId) => classifyShipRole(groupId),
+      };
+    },
   });
   container.register(THREAT_SYSTEM_NAME_LOOKUP_TOKEN, {
     useFactory: (c) => {
@@ -237,17 +239,33 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(GET_ACTIVE_GANGS_USECASE_TOKEN, { useClass: GetActiveGangsUseCase });
   container.register(THREAT_CONTROLLER_TOKEN, { useClass: ThreatController });
 
-  // Pilot & Local — composition bridges Local's lookup port to Pilot, Diplomacy, and Threat
+  // Pilot & Local — composition bridges Local's ports to Pilot, Diplomacy, and Threat
   // without creating cross-context imports inside the contexts themselves.
   container.register(PILOT_SOURCE_TOKEN, { useClass: EsiPilotClient });
-  container.register(LOCAL_PILOT_LOOKUP_TOKEN, {
-    useFactory: (c) =>
-      createLocalPilotLookup(
-        c.resolve(PILOT_SOURCE_TOKEN),
-        c.resolve(CONTACTS_SOURCE_TOKEN),
-        c.resolve(GET_ACTIVE_GANGS_USECASE_TOKEN),
-      ),
+  container.register(LOCAL_PILOT_SOURCE_TOKEN, {
+    useFactory: (c) => {
+      const pilots = c.resolve(PILOT_SOURCE_TOKEN);
+      return {
+        resolveCharacterIds: (names) => pilots.resolveCharacterIds(names),
+        fetchPilotProfile: (characterId) => pilots.fetchPilotProfile(characterId),
+        fetchCombatRecord: (characterId) => pilots.fetchCombatRecord(characterId),
+        assessThreat: (query) => assessThreat(query),
+      };
+    },
   });
+  container.register(LOCAL_RELATION_SOURCE_TOKEN, {
+    useFactory: (c) => {
+      const relations = c.resolve(GET_VIEWER_RELATIONS_USECASE_TOKEN);
+      return { relationsOf: (viewer) => relations.execute(viewer) };
+    },
+  });
+  container.register(LOCAL_GANG_SOURCE_TOKEN, {
+    useFactory: (c) => {
+      const activeGangs = c.resolve(GET_ACTIVE_GANGS_USECASE_TOKEN);
+      return { fetchActiveGangs: async () => (await activeGangs.execute()).gangs };
+    },
+  });
+  container.register(LOCAL_PILOT_LOOKUP_TOKEN, { useClass: LookupLocalPilotsUseCase });
   container.register(ANALYZE_LOCAL_USECASE_TOKEN, { useClass: AnalyzeLocalUseCase });
   container.register(LOCAL_CONTROLLER_TOKEN, { useClass: LocalController });
 
@@ -258,251 +276,4 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
 
   // Health
   container.register(HEALTH_CONTROLLER_TOKEN, { useClass: HealthController });
-}
-
-const PILOT_LOOKUP_CONCURRENCY = 10;
-const CAPABILITY_SET = new Set<string>(GANG_CAPABILITIES);
-
-function isGangCapability(role: string): role is Capability {
-  return CAPABILITY_SET.has(role);
-}
-
-function createGangKillSource(
-  killmailSource: KillmailSource,
-  shipGroupSource: ShipGroupSource,
-): GangKillSource {
-  return {
-    async fetchKillObservations(since) {
-      const kills = await killmailSource.fetchRecentKills(since);
-      // Killmails carry only the ship type, and the capability follows from its group.
-      // Only players' ships are looked up.
-      const groups = await shipGroupSource.resolveShipGroups([
-        ...new Set(
-          kills.flatMap((kill) =>
-            kill.attackers.flatMap(({ characterId, shipTypeId }) =>
-              characterId !== null && shipTypeId !== null ? [shipTypeId] : [],
-            ),
-          ),
-        ),
-      ]);
-      return kills.map((kill) => {
-        const memberIds: CharacterId[] = [];
-        const capabilities: Capability[] = [];
-        for (const attacker of kill.attackers) {
-          if (attacker.characterId === null) continue;
-          memberIds.push(attacker.characterId);
-          const groupId =
-            attacker.shipTypeId === null ? undefined : groups.get(attacker.shipTypeId);
-          if (groupId !== undefined) {
-            const role = classifyShipRole(groupId);
-            if (isGangCapability(role)) {
-              capabilities.push(role);
-            }
-          }
-        }
-        return {
-          systemId: kill.systemId,
-          observedAt: kill.occurredAt,
-          source: "killmail",
-          memberIds,
-          capabilities,
-        };
-      });
-    },
-  };
-}
-
-function createFriendSource(contactsSource: ContactsSource): FriendSource {
-  return {
-    async friendsOf(viewer) {
-      const { affiliation, contacts, personalized } = await loadViewerContacts(
-        contactsSource,
-        viewer,
-      );
-      return {
-        // Without a viewer the affiliation and the contacts are empty: nobody is friendly.
-        isFriend: (player) => resolveRelation(affiliation, contacts, player) === "friendly",
-        personalized,
-      };
-    },
-  };
-}
-
-function createLocalPilotLookup(
-  pilotSource: PilotSource,
-  contactsSource: ContactsSource,
-  getActiveGangs: GetActiveGangsUseCase,
-): LocalPilotLookup {
-  return {
-    async lookupPilots(names, auth, now) {
-      const [viewerContext, resolvedMap, activeGangs] = await Promise.all([
-        loadViewerContacts(contactsSource, auth),
-        pilotSource.resolveCharacterIds(names),
-        loadActiveGangs(getActiveGangs),
-      ]);
-
-      const pilots = await mapWithConcurrency(names, PILOT_LOOKUP_CONCURRENCY, async (name) => {
-        const resolved = resolvedMap.get(name.toLowerCase());
-        if (resolved === undefined) {
-          const assessment = assessThreat({
-            relation: "neutral",
-            profile: null,
-            combatRecord: null,
-            now,
-          });
-          return buildLocalPilot(name, null, null, null, "neutral", assessment);
-        }
-
-        const [profile, combatRecord] = await Promise.all([
-          pilotSource.fetchPilotProfile(resolved.id),
-          pilotSource.fetchCombatRecord(resolved.id),
-        ]);
-        const relation = viewerContext.personalized
-          ? resolveRelation(viewerContext.affiliation, viewerContext.contacts, {
-              characterId: resolved.id,
-              corporationId: profile?.corporationId ?? null,
-              allianceId: profile?.allianceId ?? null,
-            })
-          : "neutral";
-        const assessment = assessThreat({ relation, profile, combatRecord, now });
-        return buildLocalPilot(
-          profile?.name ?? resolved.name,
-          resolved.id,
-          profile,
-          combatRecord,
-          relation,
-          assessment,
-        );
-      });
-
-      const gangs = matchActiveGangs(pilots, activeGangs);
-      return { pilots, gangs, personalized: viewerContext.personalized };
-    },
-  };
-}
-
-async function loadActiveGangs(
-  getActiveGangs: GetActiveGangsUseCase,
-): Promise<readonly ActiveGang[]> {
-  try {
-    return (await getActiveGangs.execute()).gangs;
-  } catch (error) {
-    console.warn(`Could not load active gangs for local analysis: ${messageOf(error)}`);
-    return [];
-  }
-}
-
-function matchActiveGangs(
-  pilots: readonly LocalPilotAssessment[],
-  activeGangs: readonly ActiveGang[],
-): LocalGangMatch[] {
-  if (activeGangs.length === 0) return [];
-  const nonFriendlyById = new Map<CharacterId, string>();
-  for (const pilot of pilots) {
-    if (pilot.relation !== "friendly" && pilot.characterId !== null) {
-      nonFriendlyById.set(pilot.characterId, pilot.name);
-    }
-  }
-  if (nonFriendlyById.size === 0) return [];
-
-  const matches: LocalGangMatch[] = [];
-  for (const gang of activeGangs) {
-    const matchedNames: string[] = [];
-    for (const memberId of gang.members) {
-      const name = nonFriendlyById.get(memberId);
-      if (name !== undefined) matchedNames.push(name);
-    }
-    if (matchedNames.length === 0) continue;
-    matchedNames.sort();
-    matches.push({
-      gangId: gang.id,
-      memberCount: gang.memberCount,
-      matchedNames,
-      lastSystemId: gang.lastSystemId,
-      lastSystemName: gang.lastSystemName,
-      lastSeenAt: gang.lastSeenAt,
-      capabilities: gang.capabilities,
-      confidence: gang.confidence,
-    });
-  }
-  return matches;
-}
-
-async function loadViewerContacts(
-  contactsSource: ContactsSource,
-  auth: LocalViewerAuth | null,
-): Promise<{
-  readonly affiliation: ViewerAffiliation;
-  readonly contacts: readonly ContactList[];
-  readonly personalized: boolean;
-}> {
-  let affiliation: ViewerAffiliation = { corporationId: null, allianceId: null };
-  if (auth === null) {
-    return { affiliation, contacts: [], personalized: false };
-  }
-  try {
-    affiliation = await contactsSource.fetchAffiliation(auth.characterId);
-    const contacts = await contactsSource.fetchContacts({
-      characterId: auth.characterId,
-      affiliation,
-      accessToken: auth.accessToken,
-      scopes: auth.scopes,
-    });
-    return { affiliation, contacts, personalized: true };
-  } catch (error) {
-    // Never log accessToken; only character id and error message go into the warning.
-    console.warn(
-      `Could not load diplomacy contacts for character ${String(auth.characterId)}: ${messageOf(error)}`,
-    );
-    // The affiliation may be known even when the contacts are not.
-    return { affiliation, contacts: [], personalized: false };
-  }
-}
-
-function buildLocalPilot(
-  name: string,
-  characterId: LocalPilotAssessment["characterId"],
-  profile: Awaited<ReturnType<PilotSource["fetchPilotProfile"]>>,
-  combatRecord: Awaited<ReturnType<PilotSource["fetchCombatRecord"]>>,
-  relation: LocalPilotAssessment["relation"],
-  assessment: ReturnType<typeof assessThreat>,
-): LocalPilotAssessment {
-  return {
-    name,
-    characterId,
-    corporationId: profile?.corporationId ?? null,
-    allianceId: profile?.allianceId ?? null,
-    securityStatus: profile?.securityStatus ?? null,
-    birthday: profile?.birthday ?? null,
-    isNpcCorp: profile?.isNpcCorp ?? null,
-    kills: combatRecord?.kills ?? null,
-    losses: combatRecord?.losses ?? null,
-    recentKillCount72h: combatRecord?.recentKillCount72h ?? null,
-    relation,
-    classification: assessment.classification,
-    reasons: assessment.reasons,
-  };
-}
-
-async function mapWithConcurrency<T, R>(
-  items: readonly T[],
-  limit: number,
-  worker: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let cursor = 0;
-  const runWorker = async (): Promise<void> => {
-    while (cursor < items.length) {
-      const index = cursor;
-      cursor += 1;
-      results[index] = await worker(items[index] as T);
-    }
-  };
-  const workers = Array.from({ length: Math.min(limit, items.length) }, () => runWorker());
-  await Promise.all(workers);
-  return results;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

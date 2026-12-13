@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import type { SystemId } from "../../shared-kernel/system-id.value";
-import type { GangObservation } from "../../domain/threat/gang-detector.service";
+import type { GangKill } from "../../domain/threat/kill-observation.service";
 import {
   GANG_KILL_SOURCE_TOKEN,
   THREAT_SYSTEM_NAME_LOOKUP_TOKEN,
@@ -10,8 +10,8 @@ import {
 
 describe("GangKillSource & SystemNameLookup", () => {
   it("define the threat application ports and expose DI tokens", () => {
-    expectTypeOf<GangKillSource["fetchKillObservations"]>().toEqualTypeOf<
-      (since: Date) => Promise<readonly GangObservation[]>
+    expectTypeOf<GangKillSource["fetchKills"]>().toEqualTypeOf<
+      (since: Date) => Promise<readonly GangKill[]>
     >();
     expectTypeOf<SystemNameLookup["findSystemName"]>().toEqualTypeOf<
       (systemId: SystemId) => string | null

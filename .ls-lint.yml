@@ -95,6 +95,7 @@ ls:
     .*: exists:0
     .*.*: exists:0
     .*.*.*: exists:0
+    .*.*.*.*: exists:0
 
   # Server DI container: pure TypeScript module (kebab-case .ts and .spec.ts only).
   "apps/server/src/di/**":

@@ -68,6 +68,7 @@
   - §同じ相手を複数の出どころで引くときは、個人 → コーポ → アライアンスの順に、最初に見つかったものを使う（個人の連絡先がコーポの連絡先に、コーポのがアライアンスのに勝つ）。渡す一覧の順には左右されない。
   - §どこにもなければ neutral。
   - 主権の星系は、持ち主の `corporationId` と `allianceId` を相手として同じ決まりで決める。`factionId` は使わない（NPC の勢力だけが持つ星系は、プレイヤーのコーポやアライアンスがないので neutral）。
+- ユースケース `GetViewerRelations`（ほかのコンテキストが相手との関係を聞く）: 利用者の所属と連絡先を読み、`StandingResolver` で決める。失敗しない。ログインしていなければ全員 neutral。連絡先が読めなければ、所属が分かる分（自分のコーポとアライアンス）だけが friendly。どちらも `personalized: false`。
 - ユースケース `GetSovereigntyRelations`: 主権の地図から、持ち主（`allianceId`・`corporationId`・`factionId` のいずれか）がある星系だけを星系 ID の昇順で出し、各星系への *Relation* と個人化の有無（`personalized`）を返す。ログインしていないときや、ESI トークン・所属・連絡先の取得に失敗したときは、すべて neutral・`personalized: false` で返す。
 
 ## Activity（宇宙の活動）
@@ -93,7 +94,7 @@
   - どちらも人ごとの一覧（`pilots`: キャラクター・コーポ・アライアンスの ID と名前、船の種類・艦種・名前、最後に見たキルとその時刻、味方かどうか）を最大 50 人（`RECENT_KILL_PILOTS_MAX`）返す。味方でない人が先、その中は新しく見た順で、その後に味方（味方が多くても、ほかの人が一覧から落ちないようにする）。
   - キルと被害者の欄は、プレイヤーが攻撃者にいる中でいちばん新しいキル（なければいちばん新しいキル）の記録。後から NPC のキルがあっても、ギャングが隠れないようにする。記録なので、被害者がその後に移っていても出る。数えたキルの数（`killCount`）と、いちばん新しいキルの時刻（`newestKillAt`）も返す。
   - キルがどこまで遡れるか（`since`、`KillmailSource.historySince`）と、200 星系を超えて省いたか（`truncated`）も返す。N 分より浅い間と省いた時は、出ていない星系を「報告なし」と言えない。
-  - 敵味方は server がセッションごとに分ける（主権の地図と同じで、連絡先は web に渡さない）。`FriendSource` は `composition/` で Diplomacy の連絡先と `StandingResolver` につなぐ。friendly（自分のコーポとアライアンス、正の連絡先）だけが味方で、neutral と不明は味方にしない。ログインしていなければ誰も味方にしない。連絡先が読めなければ、所属が分かる分（自分のコーポとアライアンス）だけを味方にする。どちらも `personalized: false` で、ログイン中なら web は「味方が敵に見えることがある」と出す。人数は味方を含め、味方の数（`friendlyCount`）を別に返す（除くのは web）。
+  - 敵味方は server がセッションごとに分ける（主権の地図と同じで、連絡先は web に渡さない）。味方かどうかは `FriendSource` が返す *Relation* で決める（`composition/` で Diplomacy の `GetViewerRelations` につなぐ）。friendly（自分のコーポとアライアンス、正の連絡先）だけが味方で、neutral と不明は味方にしない。ログインしていなければ誰も味方にしない。連絡先が読めなければ、所属が分かる分（自分のコーポとアライアンス）だけを味方にする。どちらも `personalized: false` で、ログイン中なら web は「味方が敵に見えることがある」と出す。人数は味方を含め、味方の数（`friendlyCount`）を別に返す（除くのは web）。
   - 被害者と一覧の人の、船・パイロット・コーポ・アライアンスの名前は `EntityNameSource` でまとめて引き（引いた名前は 50,000 まで覚える）、引けなければ `null`。ESI は知らない ID が1つでもあると全部を断る（404）ので、分けて聞き直し、知らない ID は名前なしとして覚える（1回の呼び出しで断られるのは 40 回まで）。
   - 船の艦種（group）はキルメールにないので、ポート `ShipGroupSource`（ESI `GET /universe/types/{id}/`、同時に 10 まで、答えはずっと覚え、失敗したら 1 分は聞かない）で引く。
   - 同じ N の重なる問い合わせは1回にまとめる。データがない間は失敗にし、「キルなし」にしない。
@@ -151,7 +152,7 @@
 - 値 *GangPolicy*: 覚えておく時間（`memoryWindowMs`、既定 2 時間）と最低人数（`minMembers`、既定 3 人、下限 2）。決まりは [gang-rules.md](gang-rules.md)。
 - `GangDetector`: 観測（キルメール・インテルなど）と前回のギャング一覧から、記憶時間内の共闘者・共出現者をつないで連結成分を作り、`minMembers` 以上の塊をギャングにする。前回のギャングとメンバーが重なれば ID を引き継いで更新し、星系が変われば ⚡`GangMoved`、新規・更新は ⚡`GangSighted`、期限切れは ⚡`GangExpired` を出す。結果は最後の目撃が新しい順に並べる。
 - ユースケース `GetActiveGangs`: `GangKillSource` から記憶時間内のキル観測を取り、`GangDetector` で活動中のギャングを出して星系名と確からしさを付ける。取得に失敗したら失敗とする（「ギャングなし」にしない。API は 503、ローカルの分析はギャングの照合なしで答える）。
-  - 構成は、攻撃者（プレイヤー）の艦種から `ShipGroupSource` で group を引き、`ShipRoleClassifier` で決める（組み立ては `composition/`）。引けなかった艦種は数えないので、構成が空でも「能力なし」とは言えない（画面は構成があるときだけ出し、「なし」とは書かない）。`cyno` は装備で決まるため、キルメールの艦種からは分からない。
+  - 構成は、攻撃者（プレイヤー）の艦種から `GangShipSource` で group と *ShipRole* を引いて決める（`composition/` で Activity の `ShipGroupSource` と `ShipRoleClassifier` につなぐ）。引けなかった艦種は数えないので、構成が空でも「能力なし」とは言えない（画面は構成があるときだけ出し、「なし」とは書かない）。`cyno` は装備で決まるため、キルメールの艦種からは分からない。
 
 ## Local（ローカル）
 
@@ -162,7 +163,8 @@
   - §`caution`: `leave` ではなく、味方以外の `unknown` がいる。
   - §`safe`: それ以外（全員が味方か `prey`、または空の一覧）。
   - §ローカルにいる味方以外のパイロットが活動中のギャングのメンバーなら、`gangMemberPresent` とともに本隊の人数・一致した名前・最後の目撃星系・構成を `gangs` に出す。
-- ユースケース `AnalyzeLocal`: 取り込んだテキストを *LocalSnapshot* にし、ポート `LocalPilotLookup`（コンテキスト境界を保つため `composition/` で Pilot・Diplomacy・Threat とつなぐ）で各パイロットと一致するギャングを調べて `LocalAnalyzer` で評価する。空の一覧は外部に問い合わせず `safe` を返す。
+- ユースケース `AnalyzeLocal`: 取り込んだテキストを *LocalSnapshot* にし、ポート `LocalPilotLookup` で各パイロットと一致するギャングを調べて `LocalAnalyzer` で評価する。空の一覧は外部に問い合わせず `safe` を返す。
+- ユースケース `LookupLocalPilots`（`LocalPilotLookup` の中身）: 名前を ID にし、プロフィールと戦闘履歴を読んで分類し（同時に 10 人まで）、ギャングと突き合わせる。名前が分からない人と、関係が `personalized` でないときの全員は neutral。ギャングが読めなければ、ギャングなしで答える。ほかのコンテキストから要るものは `LocalPilotSource`・`LocalRelationSource`・`LocalGangSource` で受け、`composition/` で Pilot・Diplomacy・Threat につなぐ。
 
 ## Location（現在地）
 

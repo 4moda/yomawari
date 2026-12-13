@@ -12,6 +12,7 @@ import {
   type GangKillSource,
   type SystemNameLookup,
 } from "./gang-kill-source.port";
+import { GANG_SHIP_SOURCE_TOKEN, type GangShipSource } from "./gang-ship-source.port";
 import { GET_ACTIVE_GANGS_USECASE_TOKEN, GetActiveGangsUseCase } from "./get-active-gangs.usecase";
 
 const NOW = new Date("2026-12-08T12:00:00Z");
@@ -22,33 +23,58 @@ const systemNames: SystemNameLookup = {
   findSystemName: (id) => (id === JITA ? "Jita" : null),
 };
 
+const INTERDICTOR = 22456;
+const CYNO_SHIP = 33;
+const UNKNOWN_TYPE = 999;
+const ships: GangShipSource = {
+  resolveShipGroups: () =>
+    Promise.resolve(
+      new Map([
+        [INTERDICTOR, 541],
+        [CYNO_SHIP, 1],
+      ]),
+    ),
+  roleOfShipGroup: (groupId) => (groupId === 541 ? "interdictor" : "cyno"),
+};
+const attacker = (characterId: number, shipTypeId: number) => ({
+  characterId: toCharacterId(characterId),
+  shipTypeId,
+});
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
 describe("GetActiveGangsUseCase", () => {
   it("detects active gangs and attaches system names and confidence", async () => {
-    const fetchKillObservations = vi.fn<GangKillSource["fetchKillObservations"]>(() =>
+    const fetchKills = vi.fn<GangKillSource["fetchKills"]>(() =>
       Promise.resolve([
         {
           systemId: JITA,
-          observedAt: ONE_HOUR_AGO,
-          source: "killmail",
-          memberIds: [toCharacterId(10), toCharacterId(20), toCharacterId(30)],
-          capabilities: ["interdictor", "cyno"],
+          occurredAt: ONE_HOUR_AGO,
+          attackers: [
+            attacker(10, INTERDICTOR),
+            attacker(20, CYNO_SHIP),
+            attacker(30, UNKNOWN_TYPE),
+          ],
         },
       ]),
     );
+    const resolveShipGroups = vi.fn<GangShipSource["resolveShipGroups"]>((ids) =>
+      ships.resolveShipGroups(ids),
+    );
 
     const useCase = new GetActiveGangsUseCase(
-      { fetchKillObservations },
+      { fetchKills },
+      { ...ships, resolveShipGroups },
       systemNames,
       DEFAULT_GANG_POLICY,
       () => NOW,
     );
     const result = await useCase.execute();
 
-    expect(fetchKillObservations).toHaveBeenCalledWith(
+    expect(resolveShipGroups).toHaveBeenCalledWith([INTERDICTOR, CYNO_SHIP, UNKNOWN_TYPE]);
+    expect(fetchKills).toHaveBeenCalledWith(
       new Date(NOW.getTime() - DEFAULT_GANG_MEMORY_WINDOW_MS),
     );
     expect(result).toEqual({
@@ -78,7 +104,8 @@ describe("GetActiveGangsUseCase", () => {
 
   it("rejects when the kill source fails, rather than reporting no gangs", async () => {
     const useCase = new GetActiveGangsUseCase(
-      { fetchKillObservations: () => Promise.reject(new Error("zKillboard 503")) },
+      { fetchKills: () => Promise.reject(new Error("zKillboard 503")) },
+      ships,
       systemNames,
       DEFAULT_GANG_POLICY,
       () => NOW,
@@ -90,8 +117,9 @@ describe("GetActiveGangsUseCase", () => {
   it("resolves through the DI container via its token", () => {
     const container = new Container();
     container.register(GANG_KILL_SOURCE_TOKEN, {
-      useValue: { fetchKillObservations: () => Promise.resolve([]) },
+      useValue: { fetchKills: () => Promise.resolve([]) },
     });
+    container.register(GANG_SHIP_SOURCE_TOKEN, { useValue: ships });
     container.register(THREAT_SYSTEM_NAME_LOOKUP_TOKEN, { useValue: systemNames });
     container.register(GET_ACTIVE_GANGS_USECASE_TOKEN, { useClass: GetActiveGangsUseCase });
 
