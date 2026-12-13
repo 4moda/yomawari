@@ -1,0 +1,57 @@
+import { inject } from "../../di/inject";
+import { injectable } from "../../di/injectable";
+import { createToken } from "../../di/token";
+import { isSessionActive, type Session } from "../../domain/identity/session.entity";
+import { ESI_TOKEN_USECASE_TOKEN, type EsiTokenUseCase } from "./esi-token.usecase";
+import { EVE_SSO_TOKEN, type EveSso } from "./eve-sso.port";
+import { SESSION_REPOSITORY_TOKEN, type SessionRepository } from "./session-repository.port";
+import { SESSION_SECRETS_TOKEN, type SessionSecrets } from "./session-secrets.port";
+
+/** Reading and ending the session of a browser, by the secret in its session cookie. */
+@injectable()
+export class SessionUseCase {
+  /** `sso` is null when EVE SSO is not configured; then logout cannot revoke. */
+  constructor(
+    @inject(SESSION_REPOSITORY_TOKEN) private readonly sessions: SessionRepository,
+    @inject(SESSION_SECRETS_TOKEN) private readonly secrets: SessionSecrets,
+    @inject(EVE_SSO_TOKEN) private readonly sso: EveSso | null,
+    @inject(ESI_TOKEN_USECASE_TOKEN)
+    private readonly esiTokens: Pick<EsiTokenUseCase, "evict"> | null = null,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  /** The active session, or null. An expired session is deleted (the caller clears the cookie). */
+  async current(secret: string | null): Promise<Session | null> {
+    if (secret === null) return null;
+    const id = this.secrets.idOf(secret);
+    const session = await this.sessions.get(id);
+    if (session === null) return null;
+    if (!isSessionActive(session, this.now())) {
+      this.esiTokens?.evict(id);
+      await this.sessions.delete(id);
+      return null;
+    }
+    return session;
+  }
+
+  /**
+   * Deletes the session and revokes its refresh token at CCP, if it has one. The revocation is
+   * best effort: a failure is logged and the logout still counts.
+   */
+  async logOut(secret: string | null): Promise<void> {
+    if (secret === null) return;
+    const id = this.secrets.idOf(secret);
+    this.esiTokens?.evict(id);
+    const session = await this.sessions.get(id);
+    await this.sessions.delete(id);
+    const refreshToken = session?.refreshToken ?? null;
+    if (refreshToken === null || this.sso === null) return;
+    try {
+      await this.sso.revoke(refreshToken);
+    } catch (error) {
+      console.warn("Could not revoke the refresh token at EVE SSO:", error);
+    }
+  }
+}
+
+export const SESSION_USECASE_TOKEN = createToken<SessionUseCase>("identity.SessionUseCase");

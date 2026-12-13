@@ -23,10 +23,10 @@ import {
 } from "@yomawari/shared/map";
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
 import { THREAT_GANGS_PATH } from "@yomawari/shared/threat";
-import type { MapController } from "../cartography/presentation/map.controller";
-import type { SystemController } from "../cartography/presentation/system.controller";
-import { HealthController } from "../health/presentation/health.controller";
-import type { AuthController } from "../identity/presentation/auth.controller";
+import type { MapController } from "../presentation/cartography/map.controller";
+import type { SystemController } from "../presentation/cartography/system.controller";
+import { HealthController } from "../presentation/health/health.controller";
+import type { AuthController } from "../presentation/identity/auth.controller";
 import { toCharacterId } from "../shared-kernel/character-id.value";
 import { createApiRoutes, type ApiControllers, type ApiRoute } from "./api.routes";
 

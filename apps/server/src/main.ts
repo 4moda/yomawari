@@ -5,9 +5,9 @@ import { fileURLToPath } from "node:url";
 import {
   R2Z2_STATE_PATH,
   R2z2StateRepository,
-} from "./activity/infrastructure/r2z2-state.repository";
-import { ZKILLBOARD_FEED_TOKEN } from "./activity/infrastructure/zkillboard-feed.client";
-import { UniverseFileRepository } from "./cartography/infrastructure/universe-file.repository";
+} from "./infrastructure/activity/r2z2-state.repository";
+import { ZKILLBOARD_FEED_TOKEN } from "./infrastructure/activity/zkillboard-feed.client";
+import { UniverseFileRepository } from "./infrastructure/cartography/universe-file.repository";
 import {
   createAppFromContainer,
   createContainer,
@@ -15,9 +15,9 @@ import {
   type AppAuth,
 } from "./composition-root";
 import { registerSqliteStorage } from "./composition/sqlite.registry";
-import { loadAuthSettings } from "./identity/infrastructure/auth-settings.loader";
-import { EveSsoClient } from "./identity/infrastructure/eve-sso.client";
-import { openSqliteDatabase } from "./identity/infrastructure/sqlite-database.loader";
+import { loadAuthSettings } from "./infrastructure/identity/auth-settings.loader";
+import { EveSsoClient } from "./infrastructure/identity/eve-sso.client";
+import { openSqliteDatabase } from "./infrastructure/identity/sqlite-database.loader";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 

@@ -1,27 +1,27 @@
 import type { Hono } from "hono";
-import { ACTIVITY_CONTROLLER_TOKEN } from "./activity/presentation/activity.controller";
-import type { StarMap } from "./cartography/infrastructure/star-map.loader";
-import { JUMP_BRIDGE_CONTROLLER_TOKEN } from "./cartography/presentation/jump-bridge.controller";
-import { MAP_CONTROLLER_TOKEN } from "./cartography/presentation/map.controller";
-import { SYSTEM_CONTROLLER_TOKEN } from "./cartography/presentation/system.controller";
+import { ACTIVITY_CONTROLLER_TOKEN } from "./presentation/activity/activity.controller";
+import type { StarMap } from "./infrastructure/cartography/star-map.loader";
+import { JUMP_BRIDGE_CONTROLLER_TOKEN } from "./presentation/cartography/jump-bridge.controller";
+import { MAP_CONTROLLER_TOKEN } from "./presentation/cartography/map.controller";
+import { SYSTEM_CONTROLLER_TOKEN } from "./presentation/cartography/system.controller";
 import { registerCore } from "./composition/core.registry";
 import { Container } from "./di/container";
 import {
   ESI_SCOPE_ALLIANCE_CONTACTS,
   ESI_SCOPE_CHAR_CONTACTS,
   ESI_SCOPE_CORP_CONTACTS,
-} from "./diplomacy/application/contacts-source.port";
-import { DIPLOMACY_CONTROLLER_TOKEN } from "./diplomacy/presentation/diplomacy.controller";
+} from "./application/diplomacy/contacts-source.port";
+import { DIPLOMACY_CONTROLLER_TOKEN } from "./presentation/diplomacy/diplomacy.controller";
 import { createApiRoutes } from "./handler/api.routes";
 import { createHttpHandler } from "./handler/http.handler";
-import { HEALTH_CONTROLLER_TOKEN } from "./health/presentation/health.controller";
-import type { EveSso } from "./identity/application/eve-sso.port";
-import { AUTH_CONTROLLER_TOKEN } from "./identity/presentation/auth.controller";
-import { SETTINGS_CONTROLLER_TOKEN } from "./identity/presentation/settings.controller";
-import { LOCAL_CONTROLLER_TOKEN } from "./local/presentation/local.controller";
-import { ESI_SCOPE_READ_LOCATION } from "./location/application/location-source.port";
-import { LOCATION_CONTROLLER_TOKEN } from "./location/presentation/location.controller";
-import { THREAT_CONTROLLER_TOKEN } from "./threat/presentation/threat.controller";
+import { HEALTH_CONTROLLER_TOKEN } from "./presentation/health/health.controller";
+import type { EveSso } from "./application/identity/eve-sso.port";
+import { AUTH_CONTROLLER_TOKEN } from "./presentation/identity/auth.controller";
+import { SETTINGS_CONTROLLER_TOKEN } from "./presentation/identity/settings.controller";
+import { LOCAL_CONTROLLER_TOKEN } from "./presentation/local/local.controller";
+import { ESI_SCOPE_READ_LOCATION } from "./application/location/location-source.port";
+import { LOCATION_CONTROLLER_TOKEN } from "./presentation/location/location.controller";
+import { THREAT_CONTROLLER_TOKEN } from "./presentation/threat/threat.controller";
 
 /**
  * The ESI scopes a login asks for: those the features use, each declared next to its port.

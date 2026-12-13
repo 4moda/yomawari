@@ -69,15 +69,14 @@ apps/server/src/
   handler/           入口（1つだけ）
     api.routes.ts    ルーティングの表（メソッド、パス、どの controller を呼ぶか）。Hono を知らない。controller と、packages/shared の API の定数（パスなど）だけを使う。エラーの code を状態コードに変えるのもここ
     http.handler.ts  表から Hono のアプリを作り、route の返す状態コードと本文を JSON で返す
-  <コンテキスト名>/
-    presentation/    controller（HTTP を知らない）
-    application/
-    domain/
-    infrastructure/
+  presentation/<コンテキスト名>/    controller（HTTP を知らない）
+  application/<コンテキスト名>/
+  domain/<コンテキスト名>/
+  infrastructure/<コンテキスト名>/
   shared-kernel/     どのコンテキストからも使う値（SystemId、CharacterId、EveTime など）
 ```
 
-コンテキストの分け方は [docs/domain/context-map.md](domain/context-map.md) にあります。コンテキストは `src/` のすぐ下の1段だけです（`src/<コンテキスト>/<レイヤー>/...`）。
+`src/` はレイヤーで先に区切り、その下をコンテキストで区切ります（`src/<レイヤー>/<コンテキスト>/...`、[ADR 0017](adr/0017-server-layer-first-folders.md)）。コンテキストの分け方は [docs/domain/context-map.md](domain/context-map.md) にあります。
 
 - 呼び出しの流れは handler → routes → controller → application → domain です。サーバーレスやキューの入口が要るときは、同じ `api.routes.ts` を使う2つ目の handler を足します。
 - route の `handle` は、実行環境を知らない入力 `ApiRequest`（クエリ、Cookie、および GET・HEAD・OPTIONS 以外の JSON 本文。クエリは同じ名前が2つあれば最初の値。本文が空なら `undefined`、壊れた JSON や大きすぎる本文は `http.handler.ts` が 400 `badRequest` で断る）を受け、`ApiReply`（状態コードと本文、またはリダイレクト先。それと付ける Cookie）を返す。メソッドは `GET`・`POST`・`PUT` を使う。Cookie の名前と属性は routes が決め、`http.handler.ts` が HttpOnly・SameSite=Lax で付ける。GET・HEAD・OPTIONS 以外の要求は、ブラウザーがほかのオリジンからと示したら（`Origin` が web のオリジンと違う、または `Sec-Fetch-Site: cross-site`）、`Content-Type` によらず 403（`forbidden`）で断る。CORS は足さない。本文の形は `packages/shared` の型で決める。

@@ -1,15 +1,15 @@
 import type { DatabaseSync } from "node:sqlite";
-import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "../cartography/application/jump-bridge-set-repository.port";
+import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "../application/cartography/jump-bridge-set-repository.port";
 import {
   CARTOGRAPHY_SQLITE_DB_TOKEN,
   SqliteJumpBridgeSetRepository,
-} from "../cartography/infrastructure/jump-bridge/sqlite-jump-bridge-set.repository";
+} from "../infrastructure/cartography/jump-bridge/sqlite-jump-bridge-set.repository";
 import type { Container } from "../di/container";
-import { SESSION_REPOSITORY_TOKEN } from "../identity/application/session-repository.port";
-import { SETTINGS_REPOSITORY_TOKEN } from "../identity/application/settings-repository.port";
-import { SqliteSessionRepository } from "../identity/infrastructure/session/sqlite-session.repository";
-import { SqliteSettingsRepository } from "../identity/infrastructure/settings/sqlite-settings.repository";
-import { SQLITE_DATABASE_TOKEN } from "../identity/infrastructure/sqlite-database.loader";
+import { SESSION_REPOSITORY_TOKEN } from "../application/identity/session-repository.port";
+import { SETTINGS_REPOSITORY_TOKEN } from "../application/identity/settings-repository.port";
+import { SqliteSessionRepository } from "../infrastructure/identity/session/sqlite-session.repository";
+import { SqliteSettingsRepository } from "../infrastructure/identity/settings/sqlite-settings.repository";
+import { SQLITE_DATABASE_TOKEN } from "../infrastructure/identity/sqlite-database.loader";
 
 /**
  * Registers SQLite storage repositories backed by `db` (ADR 0009).

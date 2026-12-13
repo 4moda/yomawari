@@ -49,9 +49,10 @@ ls:
     .css: exists:0 # styles live in presentation/ (CSS Modules, styles/)
     .scss: exists:0
 
-  # Layer folders: web has them under src/, server under src/<context>/ (one level only).
+  # Layer folders: web has them under src/, server under src/ with one folder per context in them
+  # (src/<layer>/<context>/), so the server keys start at the context folder.
   # Only the roles of the layer (and their specs) are allowed; everything else fails.
-  "{apps/web/src,apps/server/src/*}/domain/**":
+  "{apps/web/src/domain,apps/server/src/domain/*}/**":
     .dir: kebab-case
     .*: exists:0
     .*.*: exists:0
@@ -67,7 +68,7 @@ ls:
     .policy.ts: kebab-case
     .policy.spec.ts: kebab-case
 
-  "{apps/web/src,apps/server/src/*}/application/**":
+  "{apps/web/src/application,apps/server/src/application/*}/**":
     .dir: kebab-case
     .*: exists:0
     .*.*: exists:0
@@ -77,7 +78,7 @@ ls:
     .port.ts: kebab-case
     .port.spec.ts: kebab-case
 
-  "{apps/web/src,apps/server/src/*}/infrastructure/**":
+  "{apps/web/src/infrastructure,apps/server/src/infrastructure/*}/**":
     .dir: kebab-case
     .*: exists:0
     .*.*: exists:0
@@ -88,6 +89,12 @@ ls:
     .client.spec.ts: kebab-case
     .loader.ts: kebab-case
     .loader.spec.ts: kebab-case
+
+  # Server layer folders hold context folders only, no files. ("exists" counts this folder only.)
+  "apps/server/src/{domain,application,infrastructure,presentation}":
+    .*: exists:0
+    .*.*: exists:0
+    .*.*.*: exists:0
 
   # Server DI container: pure TypeScript module (kebab-case .ts and .spec.ts only).
   "apps/server/src/di/**":
@@ -118,7 +125,7 @@ ls:
     .routes.ts: kebab-case
     .routes.spec.ts: kebab-case
 
-  "apps/server/src/*/presentation/**":
+  "apps/server/src/presentation/*/**":
     .dir: kebab-case
     .*: exists:0
     .*.*: exists:0
