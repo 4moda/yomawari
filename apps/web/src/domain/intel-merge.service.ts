@@ -34,11 +34,13 @@ export type Seen = ReadonlyMap<number, { readonly systemId: number; readonly at:
 
 /**
  * `previous` with the enemies of `lines`, without those seen at or before `since`. Kept from answer
- * to answer: a "clr" removes a line, but the pilot it named has still been there.
+ * to answer: a "clr" removes a line, but the pilot it named has still been there. A "clr" line is
+ * not a sighting of anyone it names.
  */
 export function seeIntel(previous: Seen, lines: readonly IntelLine[], since: number): Seen {
   const seen = new Map([...previous].filter(([, { at }]) => at > since));
-  for (const { systemId, at, pilots } of lines) {
+  for (const { systemId, at, status, pilots } of lines) {
+    if (status === "clear") continue;
     for (const { characterId, friendly } of pilots) {
       if (!friendly && at > since && at > (seen.get(characterId)?.at ?? 0)) {
         seen.set(characterId, { systemId, at });
@@ -71,6 +73,8 @@ const namesNobody = ({ pilots, ships, others }: Said) =>
 
 interface State extends Said {
   readonly at: number;
+  /** When what is said of the enemies was said: `at` can be a later line that named nobody. */
+  readonly saidAt: number;
   readonly id: string;
   readonly notVisible: boolean;
 }
@@ -88,7 +92,7 @@ function newestBySystem(lines: readonly IntelLine[]): Map<number, State> {
     const before = states.get(line.systemId);
     const { at, id, status } = line;
     states.set(line.systemId, {
-      ...(before && namesNobody(said) ? before : said),
+      ...(before && namesNobody(said) ? before : { ...said, saidAt: at }),
       at,
       id,
       notVisible: status === "notVisible",
@@ -101,14 +105,16 @@ const shipCount = (ships: readonly ReportShipCount[]) =>
   ships.reduce((sum, { count }) => sum + count, 0);
 
 /**
- * The system's intel as a sighting. `moved` tells who has been seen elsewhere since: each takes one
- * off the number, and when none is left the sighting goes. Null also for that.
+ * The system's intel as a sighting. `movedSince` tells who has been seen elsewhere since a time:
+ * each takes one off the number, and when none is left the sighting goes (null). A line that named
+ * nobody after one had left still tells of someone, of unknown number.
  */
 function intelSighting(
   state: State,
-  moved: (characterId: number) => boolean,
+  movedSince: (characterId: number, time: number) => boolean,
 ): IntelSighting | null {
-  const { at, id, notVisible } = state;
+  const { at, saidAt, id, notVisible } = state;
+  const moved = (characterId: number) => movedSince(characterId, saidAt);
   const stayed = state.pilots.filter(({ characterId }) => !moved(characterId));
   const gone = state.pilots.length - stayed.length;
   // One name and one ship alone are read as that pilot's ship.
@@ -116,7 +122,10 @@ function intelSighting(
   const paired = state.pilots.length === 1 && state.others === 0 && shipCount(state.ships) === 1;
   const said = Math.max(state.pilots.length, shipCount(state.ships)) + state.others;
   const count = paired && gone > 0 ? 0 : said - gone;
-  if (gone > 0 && count === 0) return null;
+  if (gone > 0 && count === 0) {
+    const leftBefore = state.pilots.some(({ characterId }) => !movedSince(characterId, at));
+    return leftBefore ? { at, id, notVisible, count: 0, ships: [], pilots: [] } : null;
+  }
   const pilots = stayed.map((pilot): ReportPilot => ({
     characterId: pilot.characterId,
     name: pilot.name,
@@ -200,7 +209,7 @@ export function mergeReports(
       const sighting =
         state === undefined
           ? null
-          : intelSighting(state, (characterId) => elsewhere(characterId, systemId, state.at));
+          : intelSighting(state, (characterId, time) => elsewhere(characterId, systemId, time));
       if (enemies === null && losses === null && sighting === null) return [];
       return [{ systemId, enemies, losses, ...(sighting && { intel: sighting }) }];
     })
