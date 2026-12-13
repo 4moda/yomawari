@@ -23,9 +23,32 @@ export interface Reports {
   readonly complete: boolean;
   /** Logged in, but the server could not read the contacts: friends may show as enemies. */
   readonly contactsMissing: boolean;
+  /** An answer has been read (for this login). */
+  readonly loaded: boolean;
+  /** The last try failed: what is here is older data, or nothing. */
+  readonly failed: boolean;
+  /**
+   * While the server is warming up: the time its reports go back to, on this computer's clock.
+   * null when they reach back the whole window, or nothing was read yet.
+   */
+  readonly historyFrom: number | null;
+  /** The server left some systems out. */
+  readonly truncated: boolean;
+  /** Friends are told apart (`personalized` of the answer): not when logged out. */
+  readonly personalized: boolean;
 }
 
-const NONE: Reports = { reports: [], now: 0, complete: false, contactsMissing: false };
+const NONE: Reports = {
+  reports: [],
+  now: 0,
+  complete: false,
+  contactsMissing: false,
+  loaded: false,
+  failed: false,
+  historyFrom: null,
+  truncated: false,
+  personalized: false,
+};
 
 /** One side without the viewer's friends; null when nobody is left. */
 function toSighting(side: RecentPlayersDto, toLocal: (time: string) => number): Sighting | null {
@@ -66,8 +89,15 @@ function toReports({ kills, observedAt }: RecentKillsResponse, receivedAt: numbe
   }));
 }
 
-function isComplete({ since, truncated, observedAt }: RecentKillsResponse): boolean {
-  return !truncated && Date.parse(observedAt) - Date.parse(since) >= RECENT_KILL_WINDOW_MS;
+/** What an answer says about itself. */
+function toCoverage(response: RecentKillsResponse, receivedAt: number) {
+  const { since, truncated, personalized, observedAt } = response;
+  const covered = Date.parse(observedAt) - Date.parse(since);
+  return {
+    historyFrom: covered >= RECENT_KILL_WINDOW_MS ? null : receivedAt - covered,
+    truncated,
+    personalized,
+  };
 }
 
 /**
@@ -103,18 +133,31 @@ export function useKillReports(characterId: number | null): Reports {
         const known = last.characterId === characterId ? last.reports : [];
         const answered = result?.kind === "ok" ? toReports(result.value, now) : known;
         const reports = currentReports(answered, now);
-        const complete = result?.kind === "ok" && isComplete(result.value);
-        let contactsMissing = last.characterId === characterId && last.contactsMissing;
-        if (result?.kind === "ok") {
-          contactsMissing = characterId !== null && !result.value.personalized;
-        }
+        // A failed try says nothing new about the answer before it.
+        const before = last.characterId === characterId ? last : NONE;
+        const { historyFrom, truncated, personalized } =
+          result?.kind === "ok" ? toCoverage(result.value, now) : before;
+        const loaded = result?.kind === "ok" || before.loaded;
+        const next = {
+          reports,
+          now,
+          complete: result?.kind === "ok" && historyFrom === null && !truncated,
+          // Before the first answer nothing is known, so nothing is missing either.
+          contactsMissing: loaded && characterId !== null && !personalized,
+          loaded,
+          failed: result?.kind !== "ok",
+          historyFrom,
+          truncated,
+          personalized,
+          characterId,
+        };
         const unchanged =
           reports.length === 0 &&
           last.reports.length === 0 &&
-          complete === last.complete &&
-          contactsMissing === last.contactsMissing &&
-          characterId === last.characterId;
-        return unchanged ? last : { reports, now, complete, contactsMissing, characterId };
+          (Object.keys(next) as (keyof typeof next)[]).every(
+            (key) => key === "reports" || key === "now" || next[key] === last[key],
+          );
+        return unchanged ? last : next;
       });
       if (!document.hidden) timer = setTimeout(() => void ask(), wait);
     };

@@ -176,6 +176,36 @@ describe("useKillReports", () => {
     expect(result.current.reports).toEqual([]);
   });
 
+  it("says what is known: loading, failed, warming up, systems left out, friends", async () => {
+    const recentKills = vi.fn<ActivityApi["recentKills"]>(() =>
+      Promise.resolve({ kind: "error", code: "unavailable" }),
+    );
+    recentKills
+      .mockResolvedValueOnce({ kind: "error", code: "unavailable" })
+      .mockResolvedValueOnce({
+        kind: "ok",
+        value: {
+          ...answer,
+          since: "2026-12-12T11:55:00.000Z",
+          truncated: true,
+          personalized: false,
+        },
+      });
+    const { result } = setUp(recentKills);
+    expect(result.current).toMatchObject({ loaded: false, failed: false });
+
+    await wait(0);
+    expect(result.current).toMatchObject({ loaded: false, failed: true });
+
+    await wait(2 * KILL_REPORTS_POLL_MS);
+    const historyFrom = Date.now() - 5 * 60_000;
+    const read = { loaded: true, historyFrom, truncated: true, personalized: false };
+    expect(result.current).toMatchObject({ ...read, failed: false, contactsMissing: false });
+
+    await wait(KILL_REPORTS_POLL_MS);
+    expect(result.current).toMatchObject({ ...read, failed: true });
+  });
+
   it("shows nothing of another login's answer, and asks again at once", async () => {
     const recentKills = vi.fn<ActivityApi["recentKills"]>(() =>
       Promise.resolve({ kind: "ok", value: answer }),

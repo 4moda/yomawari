@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { jumpDistance } from "./jump-distance.service";
+import { jumpDistance, jumpDistances } from "./jump-distance.service";
 
 const gates = [
   { from: 1, to: 2 },
@@ -17,5 +17,16 @@ describe("jumpDistance", () => {
 
   it("is null without a way", () => {
     expect(jumpDistance(gates, 1, 9)).toBeNull();
+  });
+});
+
+describe("jumpDistances", () => {
+  it("counts the jumps to every system that can be reached", () => {
+    expect([...jumpDistances(gates, 1)].sort(([a], [b]) => a - b)).toEqual([
+      [1, 0],
+      [2, 1],
+      [3, 1],
+      [4, 2],
+    ]);
   });
 });

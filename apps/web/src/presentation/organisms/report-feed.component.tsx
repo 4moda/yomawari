@@ -1,0 +1,144 @@
+import type { UniverseSystem } from "@yomawari/shared/universe";
+import { memo, useId, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { type FeedFilter, feedEntries, sightingKeys } from "../../domain/report-feed.service";
+import { ageMinutes, type Report } from "../../domain/report.value";
+import type { Reports } from "../hooks/use-kill-reports.hook";
+import { ReportFeedControls } from "../molecules/report-feed-controls.component";
+import { ReportFeedRow } from "../molecules/report-feed-row.component";
+import styles from "./report-feed.module.scss";
+
+export type FeedSystem = Pick<UniverseSystem, "name" | "securityStatus" | "securityBand">;
+
+interface ReportFeedProps {
+  /** The same reports as the map's markers, with what is known about the answers. */
+  reports: Reports;
+  /** Every system by id; null while the universe file is not there. */
+  systems: ReadonlyMap<number, FeedSystem> | null;
+  /** Jumps from where the character is, by system id; null while they cannot be counted. */
+  distances: ReadonlyMap<number, number> | null;
+  /** The character's system has no stargates (J-space): why there are no jumps. */
+  noGates?: boolean;
+  /** A row was clicked. */
+  onOpen: (systemId: number) => void;
+}
+
+const ALL: FeedFilter = { sort: "newest", kind: "all", maxJumps: null, text: "" };
+
+/**
+ * The systems with something that was not in the answer before, to light them up until the next
+ * one. None for the first answer: everything would be new.
+ */
+function useFresh({ reports, loaded }: Reports): ReadonlySet<number> {
+  const [seen, setSeen] = useState<{
+    reports: readonly Report[] | null;
+    keys: ReadonlyMap<string, number> | null;
+    fresh: ReadonlySet<number>;
+  }>({ reports: null, keys: null, fresh: new Set() });
+  // Set while rendering, not in an effect (react.dev: "You might not need an effect").
+  if (seen.reports !== reports) {
+    const keys = loaded ? sightingKeys(reports) : null;
+    const before = seen.keys;
+    const added =
+      before === null || keys === null ? [] : [...keys].filter(([key]) => !before.has(key));
+    setSeen({ reports, keys, fresh: new Set(added.map(([, systemId]) => systemId)) });
+  }
+  return seen.fresh;
+}
+
+/**
+ * The map's reports as a list, newest or nearest first, with filters. It says what it does not
+ * know (still loading, left out, old data) and never that anywhere is safe. Only the list scrolls;
+ * the controls and notes above it stay in sight.
+ *
+ * Everything comes in as props and it uses no window or document of its own, so it can also be
+ * drawn into another window (issue #78).
+ *
+ * Memoized: the page renders on every key typed into its search, and a full feed is slow to draw.
+ */
+export const ReportFeed = memo(function ReportFeed({
+  reports: state,
+  systems,
+  distances,
+  noGates = false,
+  onOpen,
+}: ReportFeedProps) {
+  const { t } = useTranslation();
+  const headingId = useId();
+  const [filter, setFilter] = useState(ALL);
+  const fresh = useFresh(state);
+  const { reports, now, loaded, failed, historyFrom, truncated, personalized } = state;
+  const entries = feedEntries(reports, (id) => systems?.get(id)?.name, distances, filter);
+  // All that could be listed: those of a system with a name.
+  const total = reports.filter(({ systemId }) => systems?.has(systemId) === true).length;
+
+  const note = (text: string, alert = false) => (
+    <p className={styles.note} role={alert ? "alert" : "status"}>
+      {text}
+    </p>
+  );
+
+  return (
+    <section className={styles.feed} aria-labelledby={headingId}>
+      <h2 id={headingId} className={styles.heading}>
+        {t("feed.heading")}
+      </h2>
+      <ReportFeedControls filter={filter} onChange={setFilter} located={distances !== null} />
+      {!loaded && note(t(failed ? "feed.failed" : "feed.loading"), failed)}
+      {loaded && failed && note(t("feed.stale"), true)}
+      {historyFrom !== null && note(t("feed.collecting", { count: ageMinutes(historyFrom, now) }))}
+      {truncated && note(t("feed.truncated"))}
+      {loaded &&
+        !personalized &&
+        note(t(state.contactsMissing ? "report.contactsMissing" : "feed.loggedOut"))}
+      {distances === null && note(t(noGates ? "feed.noGates" : "feed.noLocation"))}
+      {entries.length < total && note(t("feed.showing", { shown: entries.length, total }))}
+      {systems === null ? (
+        note(t("feed.noUniverse"))
+      ) : (
+        <div className={styles.body}>
+          {entries.length > 0 ? (
+            <ul className={styles.list}>
+              {entries.map(({ report, jumps }) => {
+                const system = systems.get(report.systemId);
+                return (
+                  system !== undefined && (
+                    <ReportFeedRow
+                      key={report.systemId}
+                      report={report}
+                      system={system}
+                      jumps={jumps}
+                      now={now}
+                      fresh={fresh.has(report.systemId)}
+                      onOpen={() => {
+                        onOpen(report.systemId);
+                      }}
+                    />
+                  )
+                );
+              })}
+            </ul>
+          ) : (
+            loaded && (
+              <>
+                <p className={styles.line}>
+                  {t(
+                    reports.length > 0
+                      ? "feed.noMatches"
+                      : failed
+                        ? "feed.noneLeft"
+                        : state.complete
+                          ? "report.none"
+                          : "feed.noneYet",
+                  )}
+                </p>
+                <p className={styles.note}>{t("feed.notSafe")}</p>
+              </>
+            )
+          )}
+          <p className={styles.note}>{t("report.source", { source: "zKillboard" })}</p>
+        </div>
+      )}
+    </section>
+  );
+});

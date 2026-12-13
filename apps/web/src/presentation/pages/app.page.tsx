@@ -1,8 +1,11 @@
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SYSTEM_SEARCH_MIN_LENGTH } from "@yomawari/shared/map";
+import type { UniverseSystem } from "@yomawari/shared/universe";
+import { jumpDistances } from "../../domain/jump-distance.service";
 import { DismissibleNotice } from "../atoms/dismissible-notice.component";
 import type { MapColorMode } from "../atoms/map-mode-switch.component";
+import { SegmentedSwitch } from "../atoms/segmented-switch.component";
 import { useActivity } from "../hooks/use-activity.hook";
 import { useApiResult } from "../hooks/use-api-result.hook";
 import { useAuth } from "../hooks/use-auth.hook";
@@ -18,6 +21,7 @@ import { useUniverse } from "../hooks/use-universe.hook";
 import { AccountStatus } from "../molecules/account-status.component";
 import { SystemSearch } from "../molecules/system-search.component";
 import { LocalPanel } from "../organisms/local-panel.component";
+import { ReportFeed } from "../organisms/report-feed.component";
 import { SystemPanel } from "../organisms/system-panel.component";
 import { UniverseMap } from "../organisms/universe-map.component";
 import { AppShellTemplate } from "../templates/app-shell.template";
@@ -26,7 +30,7 @@ import styles from "./app.module.scss";
 
 /**
  * The map page: the whole universe, with a search to find a system, and beside it the information
- * panel (Local analysis, the selected system). The header ends with the EVE Online login and the
+ * panel (Local analysis; below it the feed of enemy reports or the selected system). The header ends with the EVE Online login and the
  * link to the about page; the map and the panel fill the rest of the window.
  */
 export function AppPage() {
@@ -50,11 +54,14 @@ export function AppPage() {
   const characterId = auth.state.status === "ok" ? (auth.state.value.character?.id ?? null) : null;
   // The logged-in character's Ansiblex jump bridges, drawn on the map; none while logged out.
   const jumpBridges = useJumpBridges(characterId);
-  // Who was seen where lately, without the character's friends.
-  const { reports, now, complete, contactsMissing } = useKillReports(characterId);
+  // Who was seen where lately, without the character's friends: the map's markers and the feed.
+  const killReports = useKillReports(characterId);
+  const { reports, now, complete, contactsMissing } = killReports;
   // Where the character is (asked again and again while logged in), and whether the map follows.
   const player = usePlayerLocation(characterId);
   const [following, setFollowing] = useFollowPlayer();
+  // What the panel's lower part shows: the feed of reports, or the selected system.
+  const [panelView, setPanelView] = useState<"feed" | "system">("feed");
   // While following, the character's system becomes the selected one: when first located, when it
   // changes and when following is switched on. A click or a search pick stands until the next of
   // these. Set while rendering, not in an effect (react.dev: "You might not need an effect").
@@ -85,6 +92,25 @@ export function AppPage() {
           ? gangs.status
           : "idle";
   const loginFailed = useLoginFailed();
+  const systemsById = useMemo(
+    () =>
+      universe.status === "ok"
+        ? new Map(universe.value.systems.map((system) => [system.id, system]))
+        : null,
+    [universe],
+  );
+  // The jumps from where the character is; null while that is not known.
+  const playerId = player.status === "located" ? player.systemId : null;
+  const reachable = useMemo(
+    () =>
+      universe.status === "ok" && playerId !== null
+        ? jumpDistances(universe.value.stargates, playerId)
+        : null,
+    [universe, playerId],
+  );
+  // Only itself reachable: a system without stargates (J-space), from where nothing can be counted.
+  const noGates = reachable?.size === 1;
+  const distances = noGates ? null : reachable;
   const selectedSystem = useMemo(() => {
     if (universe.status !== "ok") return null;
     const { systems, regions, constellations } = universe.value;
@@ -105,6 +131,29 @@ export function AppPage() {
   // Where the focus goes when the message closes (its button goes away with it).
   const title = useRef<HTMLHeadingElement>(null);
 
+  // Selects a system and centres the map on it (a search pick or a row of the feed).
+  const goTo = useCallback((system: Pick<UniverseSystem, "id" | "securityBand">) => {
+    if (system.securityBand === "wormhole") {
+      // J-space is not on the universe map: say so, and leave no ring on another system.
+      setSelected(null);
+      setFound(null);
+      setNotice("search.wormhole");
+      return;
+    }
+    setSelected(system.id);
+    setFound({ id: system.id });
+    setNotice((previous) => (previous === "search.wormhole" ? null : previous));
+  }, []);
+  // Kept the same over renders, so that the feed is not drawn again with each one.
+  const openFromFeed = useCallback(
+    (id: number) => {
+      // The feed stays: the user is reading it.
+      const system = systemsById?.get(id);
+      if (system !== undefined) goTo(system);
+    },
+    [systemsById, goTo],
+  );
+
   return (
     <AppShellTemplate
       header={
@@ -119,16 +168,9 @@ export function AppPage() {
             result={search}
             onPick={(system) => {
               setText("");
-              if (system.securityBand === "wormhole") {
-                // J-space is not on the universe map: say so, and leave no ring on another system.
-                setSelected(null);
-                setFound(null);
-                setNotice("search.wormhole");
-                return;
-              }
-              setSelected(system.id);
-              setFound({ id: system.id });
-              setNotice((previous) => (previous === "search.wormhole" ? null : previous));
+              // The user asked for this system: show it.
+              setPanelView("system");
+              goTo(system);
             }}
           />
           <div className={styles.end}>
@@ -187,18 +229,44 @@ export function AppPage() {
             onPick={(id) => {
               // The ring moves to the clicked system; the zoom and pan stay where they are.
               setSelected(id);
+              setPanelView("system");
               setNotice((previous) => (previous === "search.wormhole" ? null : previous));
             }}
           />
         }
         panelTop={<LocalPanel />}
         panelBottom={
-          <SystemPanel
-            system={selectedSystem}
-            report={reports.find(({ systemId }) => systemId === selected)}
-            now={now}
-            reportsComplete={complete}
-          />
+          <div className={styles.lower}>
+            <SegmentedSwitch
+              label={t("panel.view")}
+              options={[
+                { value: "feed", text: t("panel.feed") },
+                { value: "system", text: t("panel.system") },
+              ]}
+              value={panelView}
+              onChange={setPanelView}
+            />
+            {/* Hidden rather than removed: the feed keeps its filters and what it has seen. */}
+            <div className={styles.view} hidden={panelView !== "feed"}>
+              <ReportFeed
+                reports={killReports}
+                systems={systemsById}
+                distances={distances}
+                noGates={noGates}
+                onOpen={openFromFeed}
+              />
+            </div>
+            {panelView === "system" && (
+              <div className={styles.view}>
+                <SystemPanel
+                  system={selectedSystem}
+                  report={reports.find(({ systemId }) => systemId === selected)}
+                  now={now}
+                  reportsComplete={complete}
+                />
+              </div>
+            )}
+          </div>
         }
       />
     </AppShellTemplate>

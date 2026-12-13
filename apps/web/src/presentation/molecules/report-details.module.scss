@@ -6,35 +6,11 @@
 }
 
 .line,
-.note,
-.enemies,
-.losses {
+.note {
   margin: 0;
 }
 
 .note {
   color: var(--color-text-muted);
   font-size: 0.75rem;
-}
-
-.enemies,
-.losses {
-  font-weight: 600;
-}
-
-.enemies {
-  color: var(--color-danger);
-}
-
-.losses {
-  color: var(--color-text-muted);
-}
-
-.list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }

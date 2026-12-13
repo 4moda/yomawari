@@ -879,7 +879,8 @@ test("the Local panel analyzes the clipboard and keeps the result over a visit t
   const map = page.getByRole("img", { name: "Universe map" });
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
 
-  // A selected system shows in the lower part of the panel.
+  // The lower part starts with the feed; a selected system shows in its "System" view.
+  await page.getByRole("button", { name: "System", exact: true }).click();
   const selected = page.getByRole("region", { name: "Selected system" });
   await expect(selected).toContainText("Click a system on the map");
   await page.getByLabel("Find a system").fill("Jita");
@@ -1097,7 +1098,8 @@ test("the universe map marks the player, follows and selects it until dragged aw
   await expect(layer).toHaveAttribute("transform", /scale\(10\.66666/);
   await expect(page.getByText("Some Pilot is in Jita.")).toBeAttached();
   await expect(map.getByText("Jita", { exact: true })).toBeVisible();
-  // Following selects the character's system too.
+  // Following selects the character's system too, without leaving the feed by itself.
+  await page.getByRole("button", { name: "System", exact: true }).click();
   await expect(selected).toContainText("Jita");
   // The portrait, from CCP's image server (mocked above), with the name beside it.
   await expect(marker.locator("image")).toHaveAttribute(
@@ -1153,6 +1155,7 @@ test("the universe map marks the player, follows and selects it until dragged aw
   await page.reload();
   await expect(follow).toHaveAttribute("aria-pressed", "false");
   await expect(layer).toHaveAttribute("transform", "translate(0,0) scale(1)");
+  await page.getByRole("button", { name: "System", exact: true }).click();
   await expect(selected).toContainText("Click a system on the map");
   await expect(marker).toBeVisible();
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
@@ -1306,7 +1309,7 @@ test("the panel shows the selected system's statistics and recent kills (server 
 
   // The separator between Local and the system moves by dragging and by keys, and its place is
   // remembered over a reload.
-  const parts = page.getByRole("separator", { name: "Resize Local and the selected system" });
+  const parts = page.getByRole("separator", { name: "Resize Local and the lower part" });
   await expect(parts).toHaveAttribute("aria-orientation", "horizontal");
   const top = async () => Math.round((await parts.boundingBox())?.y ?? 0);
   const start = await top();
@@ -1542,6 +1545,7 @@ test("the player's portrait leaves the report on its own system in sight (server
   expect(portrait.y + portrait.height).toBeLessThanOrEqual(badge.y);
   expect(portrait.y + portrait.height).toBeLessThanOrEqual(text.y);
   // The panel has the pilots and their pictures too.
+  await page.getByRole("button", { name: "System", exact: true }).click();
   const panel = page.getByRole("region", { name: "Selected system" });
   await expect(panel.getByText("Enemies 6 \u00b7 1m")).toBeVisible();
   await expect
@@ -1626,4 +1630,95 @@ test("a full report card stays inside the map near mid-height (server mocked)", 
   expect(box.y + box.height).toBeLessThanOrEqual(frame.y + frame.height);
   // All of it: nothing is cut off by the card's own limit.
   expect(await card.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+});
+
+test("the feed lists the reports, filters them and takes the map to a clicked one (server mocked)", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({
+      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+    }),
+  );
+  // In Jita, with following off so that the map stays where the test puts it.
+  await page.addInitScript(() => {
+    localStorage.setItem("yomawari.follow-player", "false");
+  });
+  await page.route("**/api/location", (route) =>
+    route.fulfill({ json: { status: "located", systemId: 30000142 } }),
+  );
+  await page.route("**/api/jump-bridges", (route) => route.fulfill({ json: { bridges: [] } }));
+  await page.route("https://images.evetech.net/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
+    }),
+  );
+  const jita = report(30000142, side(10, [25, 26], 90), side(20, [27], 150));
+  const fleet = report(30000145, side(30, Array<number>(12).fill(26), 6 * 60), nobody);
+  let kills = [jita, fleet];
+  await page.route("**/api/activity/recent-kills", (route) =>
+    route.fulfill({
+      json: { since: ago(15 * 60), truncated: false, personalized: true, observedAt, kills },
+    }),
+  );
+
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  const feed = page.getByRole("region", { name: "Enemy reports" });
+  const rows = feed.getByRole("button", { name: /^Show / });
+  await expect(rows).toHaveText(["Jita", "New Caldari"]);
+  await expect(feed).toContainText("0 jumps · 1m");
+  await expect(feed).toContainText("Rupture ×12");
+
+  // A system that was not in the answer before lights up.
+  kills = [report(30000140, nobody, side(60, [27], 30)), jita, fleet];
+  await page.clock.runFor(11_000);
+  await expect(rows).toHaveText(["Maurasi", "Jita", "New Caldari"]);
+  await expect(feed.locator("li[data-fresh]")).toHaveCount(1);
+  await expect
+    .poll(() =>
+      feed
+        .locator("img")
+        .evaluateAll((imgs) => imgs.every((img) => (img as HTMLImageElement).complete)),
+    )
+    .toBe(true);
+  await expect(page).toHaveScreenshot("report-feed.png", { fullPage: true });
+
+  await feed.getByRole("combobox", { name: "Kind" }).selectOption("losses");
+  await expect(rows).toHaveText(["Maurasi", "Jita"]);
+  await feed.getByRole("combobox", { name: "Kind" }).selectOption("all");
+  await feed.getByRole("combobox", { name: "Sort" }).selectOption("nearest");
+  await expect(rows.first()).toHaveText("Jita");
+  await feed.getByRole("searchbox").fill("Pilot 30");
+  await expect(rows).toHaveText(["New Caldari"]);
+  await expect(feed).toContainText("Showing 1 of 3");
+  await feed.getByRole("searchbox").fill("");
+
+  // A click anywhere on a row takes the map there, and the feed stays.
+  await feed.getByText("0 jumps · 1m").click();
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(feed).toBeVisible();
+  await page.getByRole("button", { name: "System", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Selected system" })).toContainText("Jita");
+  await page.getByRole("button", { name: "Feed", exact: true }).click();
+  // The filters are as they were left.
+  await expect(feed.getByRole("combobox", { name: "Sort" })).toHaveValue("nearest");
+
+  // At the narrowest panel nothing sticks out sideways.
+  await page.getByRole("separator", { name: "Resize the information panel" }).focus();
+  await page.keyboard.press("End");
+  await expect
+    .poll(async () => (await page.getByRole("complementary").boundingBox())?.width)
+    .toBeLessThanOrEqual(300);
+  expect(
+    await feed.evaluate((el) => (el.parentElement?.scrollWidth ?? 0) - el.clientWidth),
+  ).toBeLessThanOrEqual(0);
+  await page.mouse.move(0, 0);
+  // A new row is lit up until the next answer: have one come, however slow the steps above were.
+  await page.clock.runFor(11_000);
+  await expect(feed.locator("li[data-fresh]")).toHaveCount(0);
+  await expect(page).toHaveScreenshot("report-feed-min-width.png", { fullPage: true });
 });
