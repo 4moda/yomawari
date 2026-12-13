@@ -133,9 +133,11 @@ export class IntelInterpreter {
       }
     }
 
-    // A "clr" without a system clears the speaker's last one, so a line with a word that is not
-    // understood ("AB clr": a shortened system) must not.
-    const unread = (token: Token) => token.kind === "word" && !COMMON_WORDS.has(token.word);
+    // A "clr" without a system clears the speaker's last one, so a line with a name or a word that
+    // is not understood ("AB clr": a shortened system, which may also be a character's name) must
+    // not: a false "clear" is the unsafe mistake.
+    const unread = (token: Token) =>
+      token.kind === "pilot" || (token.kind === "word" && !COMMON_WORDS.has(token.word));
     if (systemId === null && status === "clear" && tokens.some(unread)) return { kind: "chat" };
 
     const empty =

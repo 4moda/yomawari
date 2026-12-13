@@ -66,6 +66,7 @@ import { createPilotProfile } from "./domain/pilot/pilot-profile.entity";
 import { toCharacterId } from "./shared-kernel/character-id.value";
 import { toSystemId } from "./shared-kernel/system-id.value";
 import { ownerIdForCharacter } from "./shared-kernel/owner-id.value";
+import { CHARACTER_NAME_SOURCE_TOKEN } from "./application/intel/character-name-source.port";
 import { SPEAKER_REPORT_REPOSITORY_TOKEN } from "./application/intel/speaker-report-repository.port";
 
 function system(id: number, name: string, securityStatus: number, x: number) {
@@ -354,6 +355,10 @@ describe("createApp login", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     const config = auth(true);
     const container = createContainer(starMap, config, [{ id: 587, names: { en: "Rifter" } }]);
+    // No request reaches ESI: it knows no name here.
+    container.register(CHARACTER_NAME_SOURCE_TOKEN, {
+      useValue: { resolveCharacters: () => Promise.resolve(new Map()) },
+    });
     const app = createAppFromContainer(container, config);
     const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
       headers: { Cookie: "yomawari_login=st.ver" },

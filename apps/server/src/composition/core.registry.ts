@@ -145,10 +145,12 @@ import {
   RECEIVE_INTEL_USECASE_TOKEN,
   ReceiveIntelUseCase,
 } from "../application/intel/receive-intel.usecase";
+import { CHARACTER_NAME_SOURCE_TOKEN } from "../application/intel/character-name-source.port";
 import { SPEAKER_REPORT_REPOSITORY_TOKEN } from "../application/intel/speaker-report-repository.port";
 import { createIntelDictionary } from "../domain/intel/intel-dictionary.value";
 import { IntelInterpreter } from "../domain/intel/intel-interpreter.service";
 import { MemorySeenLineRepository } from "../infrastructure/ingestion/memory-seen-line.repository";
+import { EsiCharacterNamesClient } from "../infrastructure/intel/esi-character-names.client";
 import { MemorySpeakerReportRepository } from "../infrastructure/intel/memory-speaker-report.repository";
 import type { ShipNames } from "../infrastructure/intel/ship-name.loader";
 import {
@@ -310,6 +312,7 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
       ),
   });
   container.register(SPEAKER_REPORT_REPOSITORY_TOKEN, { useClass: MemorySpeakerReportRepository });
+  container.register(CHARACTER_NAME_SOURCE_TOKEN, { useClass: EsiCharacterNamesClient });
   container.register(RECEIVE_INTEL_USECASE_TOKEN, { useClass: ReceiveIntelUseCase });
 
   // Ingestion — composition bridges its ports to Identity and Intel.
@@ -338,7 +341,7 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
       const intel = c.resolve(RECEIVE_INTEL_USECASE_TOKEN);
       return {
         receive: async (ownerId, messages) => {
-          // Keeping and serving the reports is step 17c.
+          // Keeping and serving the reports is step 17c-2.
           await intel.execute(ownerId, messages);
         },
       };
