@@ -1,6 +1,7 @@
 import type { PlayerLocationResponse } from "@yomawari/shared/location";
 import { useEffect, useState } from "react";
 import { useLocationApi } from "../providers/location-api.provider";
+import { pollTimer } from "./use-own-window.hook";
 
 /** How often the location is asked for. ESI's answer is about 5 seconds old at most. */
 export const LOCATION_POLL_MS = 7_000;
@@ -37,11 +38,8 @@ export function usePlayerLocation(
     if (characterId === null) return;
     let ended = false;
     let asking = false;
-    let timer: number | undefined;
     let wait = LOCATION_POLL_MS;
-    // As in use-kill-reports: the open window's timers are not slowed like a hidden tab's.
-    const timers = ownWindow ?? window;
-    const wanted = () => ownWindow !== null || !document.hidden;
+    const timer = pollTimer(ownWindow, () => void ask());
 
     // The same object while nothing changed, so a poll does not render the page again.
     const learn = (location: PlayerLocation) => {
@@ -52,8 +50,7 @@ export function usePlayerLocation(
       );
     };
     const ask = async () => {
-      timers.clearTimeout(timer);
-      timer = undefined;
+      timer.cancel();
       asking = true;
       const result = await api.current().catch(() => null);
       asking = false;
@@ -68,22 +65,19 @@ export function usePlayerLocation(
       } else {
         wait = Math.min(wait * 2, LOCATION_MAX_WAIT_MS);
       }
-      if (!ended && wanted()) timer = timers.setTimeout(() => void ask(), wait);
+      if (!ended && timer.wanted()) timer.start(wait);
     };
     const onVisibilityChange = () => {
-      if (!wanted()) {
-        timers.clearTimeout(timer);
-        timer = undefined;
-      } else if (!ended && !asking && timer === undefined) {
-        void ask();
-      }
+      if (!timer.wanted()) timer.cancel();
+      else if (timer.pending()) timer.move();
+      else if (!ended && !asking) void ask();
     };
 
     document.addEventListener("visibilitychange", onVisibilityChange);
-    if (wanted()) void ask();
+    if (timer.wanted()) void ask();
     return () => {
       ended = true;
-      timers.clearTimeout(timer);
+      timer.cancel();
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [api, characterId, ownWindow]);

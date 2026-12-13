@@ -3,6 +3,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 /** The first size; the reader can change it. */
 const SIZE = { width: 360, height: 640 };
 
+/** How often the page looks whether the window is still there. */
+export const CLOSED_CHECK_MS = 1_000;
+
 /** What is used of Document Picture-in-Picture, which TypeScript's DOM types do not have. */
 interface PictureInPicture {
   requestWindow(size: typeof SIZE): Promise<Window>;
@@ -51,6 +54,43 @@ function prepare({ document: target }: Window, title: string): void {
 }
 
 /**
+ * The timer of a poll that also goes on for a second window. It is set on the page's own timers
+ * while the tab is visible, and on that window's while the tab is hidden (a hidden tab's timers are
+ * slowed to as little as one a minute). A minimized window's timers are slowed too, so a visible
+ * tab does not use them.
+ */
+export function pollTimer(ownWindow: Window | null, run: () => void) {
+  let host: Window = window;
+  let id: number | undefined;
+  let due = 0;
+
+  const cancel = () => {
+    host.clearTimeout(id);
+    id = undefined;
+  };
+  const start = (ms: number) => {
+    cancel();
+    host = document.hidden && ownWindow !== null ? ownWindow : window;
+    due = Date.now() + ms;
+    id = host.setTimeout(() => {
+      id = undefined;
+      run();
+    }, ms);
+  };
+  return {
+    start,
+    cancel,
+    /** Whether anyone is there to see the answers. */
+    wanted: () => ownWindow !== null || !document.hidden,
+    pending: () => id !== undefined,
+    /** After the tab is hidden or shown: a pending run moves to the timers that now fit. */
+    move: () => {
+      if (id !== undefined) start(Math.max(0, due - Date.now()));
+    },
+  };
+}
+
+/**
  * A second window of this page, to draw into with a portal. `window` is null while there is none,
  * also after the reader closed it. It is closed with the page.
  */
@@ -81,7 +121,12 @@ export function useOwnWindow(title: string) {
     };
     own.addEventListener("pagehide", close);
     window.addEventListener("pagehide", leave);
+    // In case the window goes without a pagehide: what it showed would stop being updated.
+    const check = setInterval(() => {
+      if (own.closed) close();
+    }, CLOSED_CHECK_MS);
     return () => {
+      clearInterval(check);
       own.removeEventListener("pagehide", close);
       window.removeEventListener("pagehide", leave);
       own.close();
