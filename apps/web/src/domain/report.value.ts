@@ -1,16 +1,30 @@
 /**
  * A report: who was seen lately in one system, as the map shows it (docs/domain/contexts.md). It
- * holds facts only, and says nothing about kills as such, so that intel from the game chat can feed
- * the same markers later. Friends of the viewer are not in it: what is here is the enemy.
+ * holds facts only, from killmails and from intel chat. Friends of the viewer are not in it: what
+ * is here is the enemy.
  */
 export interface Report {
   readonly systemId: number;
-  /** Where it comes from, for the credit beside it. */
-  readonly source: "zkillboard";
-  /** Enemies seen there (as killers, for zKillboard); null for none. */
+  /** Enemies seen attacking there, by killmails; null for none. */
   readonly enemies: Sighting | null;
   /** Enemies who lost a ship there; null for none. */
   readonly losses: Sighting | null;
+  /**
+   * Enemies seen there, by intel chat. Kept apart from `enemies`: they may be the same ships, so
+   * the two are never added up.
+   */
+  readonly intel?: IntelSighting | null;
+}
+
+/**
+ * What intel chat last said about a system. `count` 0 means the number is not known. Its `ships`
+ * are those written, which may be flown by the named pilots, so they need not add up to `count`.
+ */
+export interface IntelSighting extends Sighting {
+  /** "nv": an enemy is there but cannot be seen. */
+  readonly notVisible: boolean;
+  /** Stays the same while the newest line about the system does. */
+  readonly id: string;
 }
 
 export interface Sighting {
@@ -69,8 +83,20 @@ export function ageMinutes(at: number, now: number): number {
 }
 
 /** When the newest thing in the report was seen. */
-export function newestAt({ enemies, losses }: Report): number {
-  return Math.max(enemies?.at ?? 0, losses?.at ?? 0);
+export function newestAt({ enemies, losses, intel }: Report): number {
+  return Math.max(enemies?.at ?? 0, losses?.at ?? 0, intel?.at ?? 0);
+}
+
+/**
+ * The enemies a system's marker shows: the newer of what killmails and intel say (killmails when
+ * both are as new); null for neither.
+ */
+export function newestEnemies({
+  enemies,
+  intel,
+}: Report): { side: Sighting; intel: IntelSighting | null } | null {
+  if (intel && (enemies === null || intel.at > enemies.at)) return { side: intel, intel };
+  return enemies === null ? null : { side: enemies, intel: null };
 }
 
 /**
@@ -82,15 +108,16 @@ export function currentReports(
   now: number,
   lifetime: number,
 ): Report[] {
-  const current = (side: Sighting | null) =>
+  const current = <T extends Sighting>(side: T | null) =>
     side !== null && now - side.at < lifetime * 60_000 ? side : null;
   return reports
     .map((report) => ({
       ...report,
       enemies: current(report.enemies),
       losses: current(report.losses),
+      ...(report.intel && { intel: current(report.intel) }),
     }))
-    .filter(({ enemies, losses }) => enemies !== null || losses !== null)
+    .filter(({ enemies, losses, intel }) => enemies !== null || losses !== null || !!intel)
     .sort((a, b) => newestAt(b) - newestAt(a));
 }
 
@@ -110,8 +137,12 @@ export function shareReports(previous: readonly Report[], next: readonly Report[
 }
 
 /** Whether a report reads the same at both times: ages, and so freshness, go by whole minutes. */
-export function sameAges({ enemies, losses }: Report, before: number, after: number): boolean {
-  return [enemies, losses].every(
-    (side) => side === null || ageMinutes(side.at, before) === ageMinutes(side.at, after),
+export function sameAges(
+  { enemies, losses, intel }: Report,
+  before: number,
+  after: number,
+): boolean {
+  return [enemies, losses, intel].every(
+    (side) => !side || ageMinutes(side.at, before) === ageMinutes(side.at, after),
   );
 }

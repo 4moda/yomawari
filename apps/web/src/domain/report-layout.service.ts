@@ -1,4 +1,4 @@
-import { newestAt, type Report } from "./report.value";
+import { newestAt, newestEnemies, type Report } from "./report.value";
 import type { MapView } from "./universe-names.service";
 
 /** Below this zoom a report is only a coloured dot. */
@@ -35,7 +35,7 @@ export function placeReports(
       const system = systems.get(report.systemId);
       if (system === undefined) return [];
       const orbiting =
-        detailed && report.enemies !== null && orbits < ORBITS_MAX && onScreen(view, system);
+        detailed && newestEnemies(report) !== null && orbits < ORBITS_MAX && onScreen(view, system);
       if (orbiting) orbits += 1;
       return [{ report, x: system.x, y: system.y, detailed, orbiting }];
     })

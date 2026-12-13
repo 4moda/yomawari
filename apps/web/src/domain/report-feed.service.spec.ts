@@ -12,7 +12,7 @@ const report = (
   systemId: number,
   enemies: Sighting | null,
   losses: Sighting | null = null,
-): Report => ({ systemId, source: "zkillboard", enemies, losses });
+): Report => ({ systemId, enemies, losses });
 
 const reports = [
   report(1, sighting(100, "Alpha")),
@@ -62,12 +62,35 @@ describe("feedEntries", () => {
     expect(entries.map(({ report: { enemies } }) => enemies)).toEqual([null, null]);
   });
 
+  it("shows intel with everything or by itself", () => {
+    const intel = { ...sighting(500), notVisible: false, id: "a" };
+    const both = [{ ...report(1, sighting(100, "Alpha")), intel }];
+    const only = (kind: FeedFilter["kind"]) =>
+      feedEntries(both, isKnown, null, { ...all, kind })[0]?.report;
+
+    expect(only("all")?.intel).toBe(intel);
+    expect(only("intel")).toMatchObject({ enemies: null, losses: null, intel });
+    expect(only("enemies")?.intel).toBeNull();
+    expect(only("losses")).toBeUndefined();
+  });
+
   it("leaves out a system that is not known", () => {
     expect(feedEntries([report(9, sighting(1, "Zulu"))], isKnown, null, all)).toEqual([]);
   });
 });
 
 describe("sightingKeys", () => {
+  it("has a new key for a newer intel line", () => {
+    const withIntel = (id: string) => ({
+      ...report(1, null),
+      intel: { ...sighting(100), notVisible: false, id },
+    });
+
+    const [a, b] = [sightingKeys([withIntel("a")]), sightingKeys([withIntel("b")])];
+
+    expect([...b.keys()].some((key) => a.has(key))).toBe(false);
+  });
+
   it("has a new key for a new kill, and the same one otherwise", () => {
     const before = sightingKeys([report(1, sighting(100, "Alpha"))]);
     const again = sightingKeys([report(1, sighting(100, "Alpha"))]);

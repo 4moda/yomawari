@@ -127,7 +127,6 @@ describe("useKillReports", () => {
     expect(result.current.reports).toMatchObject([
       {
         systemId: 30000142,
-        source: "zkillboard",
         enemies: {
           at: NOW - 2 * 60_000,
           count: 1,

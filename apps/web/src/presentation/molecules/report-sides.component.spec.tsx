@@ -6,7 +6,6 @@ import { ReportSides } from "./report-sides.component";
 
 const report: Report = {
   systemId: 30000142,
-  source: "zkillboard",
   enemies: null,
   losses: {
     at: 0,

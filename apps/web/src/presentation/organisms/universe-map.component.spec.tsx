@@ -1239,8 +1239,8 @@ describe("UniverseMap reports", () => {
     pilots: [],
   };
   const reports = [
-    { systemId: 30000142, source: "zkillboard" as const, enemies, losses: null },
-    { systemId: 31000005, source: "zkillboard" as const, enemies, losses: null }, // J-space
+    { systemId: 30000142, enemies, losses: null },
+    { systemId: 31000005, enemies, losses: null }, // J-space
   ];
 
   it("marks the reported systems on the map and says it beside the map", () => {
@@ -1256,7 +1256,6 @@ describe("UniverseMap cards", () => {
   const reports = [
     {
       systemId: 30000142,
-      source: "zkillboard" as const,
       enemies: { at: 0, count: 1, ships: [], pilots: [] },
       losses: null,
     },

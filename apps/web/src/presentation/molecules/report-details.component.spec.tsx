@@ -26,7 +26,6 @@ const sighting = (count: number): Sighting => ({
 });
 const report: Report = {
   systemId: 30000142,
-  source: "zkillboard",
   enemies: sighting(6),
   losses: sighting(1),
 };

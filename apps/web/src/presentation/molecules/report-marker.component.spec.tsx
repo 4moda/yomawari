@@ -31,7 +31,7 @@ function show(
   const { container } = render(
     <svg>
       <ReportMarker
-        report={{ systemId: 30000142, source: "zkillboard", enemies, losses }}
+        report={{ systemId: 30000142, enemies, losses }}
         now={NOW}
         minutes={15}
         x={1}
