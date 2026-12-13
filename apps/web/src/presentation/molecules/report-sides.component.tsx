@@ -74,7 +74,7 @@ export function ReportSides({ report, now, detailed = false, flow = false }: Rep
     const more = unlisted(side.sighting, rows, side.kind === "intel");
     return (
       <Fragment key={side.kind}>
-        <p className={styles[side.kind === "losses" ? "losses" : "enemies"]}>{heading(side)}</p>
+        <p className={styles[side.kind]}>{heading(side)}</p>
         {side.kind === "intel" && report.intel?.notVisible && (
           <p className={styles.note}>{t("report.notVisible")}</p>
         )}

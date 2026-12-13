@@ -38,8 +38,8 @@ interface ReportMarkerProps {
 
 /**
  * The marker of one system on the map, drawn in screen pixels around its dot. Enemies seen, by the
- * newer of killmails and intel: a red ring (dashed for intel), their ship classes circling it
- * (faster when newer) and a label. Enemies' losses: a grey cross with the lost ship's class, to the
+ * newer of killmails and intel: a red ring, their ship classes circling it (faster when
+ * newer; orange with a dashed ring for intel) and a label. Enemies' losses: a grey cross with the lost ship's class, to the
  * left. Not detailed: a coloured dot only. Decorative: the map says the same in text beside it.
  */
 function Marker({ report, now, minutes, x, y, detailed, orbiting }: ReportMarkerProps) {
@@ -55,7 +55,7 @@ function Marker({ report, now, minutes, x, y, detailed, orbiting }: ReportMarker
     >
       <g className={styles.screen}>
         {!detailed ? (
-          <circle className={`${styles[dot] ?? ""} ${dashed(enemies?.intel)}`} r={4} />
+          <circle className={`${styles[dot] ?? ""} ${intelClass(enemies?.intel)}`} r={4} />
         ) : (
           <>
             {enemies !== null && (
@@ -88,8 +88,8 @@ interface SideProps {
   minutes: number;
 }
 
-/** The class that dashes what comes from intel. */
-const dashed = (intel: IntelSighting | null | undefined) => (intel ? (styles.intel ?? "") : "");
+/** The class that sets apart what comes from intel. */
+const intelClass = (intel: IntelSighting | null | undefined) => (intel ? (styles.intel ?? "") : "");
 
 /**
  * One icon each, named or not (of no class where the ship is not known); a single badge with the
@@ -119,8 +119,8 @@ function Enemies({
   const moving = orbiting && age !== "stale" ? (styles.orbiting ?? "") : "";
 
   return (
-    <g className={`${styles[age] ?? ""} ${moving}`}>
-      <circle className={`${styles.ring ?? ""} ${dashed(intel)}`} r={RING} />
+    <g className={`${styles[age] ?? ""} ${moving} ${intelClass(intel)}`}>
+      <circle className={styles.ring} r={RING} />
       <g className={styles.orbit}>
         {icons.map((ship, i) => {
           // Spread evenly, the first at the top.

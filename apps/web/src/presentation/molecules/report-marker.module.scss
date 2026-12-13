@@ -45,12 +45,21 @@
   text-anchor: middle;
 }
 
-// Intel from the game chat: the same marks and colours as a killmail's, with a broken line.
-.ring.intel {
-  stroke-dasharray: 5 3;
+// Enemies told by intel chat look apart from a killmail's: orange, with a broken line.
+.intel {
+  .ring {
+    stroke: var(--color-intel);
+    stroke-dasharray: 5 3;
+  }
+
+  .icon,
+  .count {
+    fill: var(--color-intel);
+  }
 }
 
 .enemy-dot.intel {
+  fill: var(--color-intel);
   stroke-dasharray: 3 2;
 }
 
