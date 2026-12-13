@@ -20,7 +20,10 @@ export const ESI_IDS_BUDGET_MS = 5_000;
 /** How long nothing is asked after a failed request, unless ESI says how long. */
 export const ESI_IDS_PAUSE_MS = 60_000;
 /** Phrases remembered; all are forgotten when there are too many. */
-const CACHE_MAX_PHRASES = 50_000;
+export const ESI_IDS_CACHE_MAX = 50_000;
+
+/** By the phrase in lower case. */
+type Characters = ReadonlyMap<string, NamedCharacter>;
 
 const esiIdsSchema = z.object({
   characters: z.array(z.object({ id: z.int().positive(), name: z.string().min(1) })).optional(),
@@ -36,7 +39,8 @@ const esiIdsSchema = z.object({
 export class EsiCharacterNamesClient implements CharacterNameSource {
   /** By the phrase in lower case; null: no character has that name. */
   private readonly cache = new Map<string, NamedCharacter | null>();
-  private readonly pending = new Map<string, Promise<void>>();
+  /** The request under way for a phrase, giving the characters it finds. */
+  private readonly pending = new Map<string, Promise<Characters>>();
   private pausedUntil = 0;
 
   /** `fetchFn` and `now` can be replaced in specs so no request reaches ESI. */
@@ -53,12 +57,17 @@ export class EsiCharacterNamesClient implements CharacterNameSource {
       if (phrase.length <= NAME_MAX_LENGTH) wanted.set(phrase.toLowerCase(), phrase);
     }
 
+    // Collected here and by each request, not read from the cache afterwards: it may be
+    // forgotten while this call still waits.
+    const result = new Map<string, NamedCharacter>();
     const unasked = new Map<string, string>();
-    const waits = new Set<Promise<void>>();
+    const waits = new Set<Promise<Characters>>();
     for (const [key, phrase] of wanted) {
+      const known = this.cache.get(key);
       const underWay = this.pending.get(key);
-      if (underWay !== undefined) waits.add(underWay);
-      else if (!this.cache.has(key)) unasked.set(key, phrase);
+      if (known) result.set(key, known);
+      else if (underWay !== undefined) waits.add(underWay);
+      else if (known === undefined) unasked.set(key, phrase);
     }
     if (unasked.size > 0) {
       const load = this.load([...unasked.values()]).finally(() => {
@@ -67,26 +76,25 @@ export class EsiCharacterNamesClient implements CharacterNameSource {
       for (const key of unasked.keys()) this.pending.set(key, load);
       waits.add(load);
     }
-    await Promise.all(waits);
-
-    const result = new Map<string, NamedCharacter>();
-    for (const key of wanted.keys()) {
-      const character = this.cache.get(key);
-      if (character) result.set(key, character);
+    for (const found of await Promise.all(waits)) {
+      for (const [key, character] of found) if (wanted.has(key)) result.set(key, character);
     }
     return result;
   }
 
-  private async load(phrases: readonly string[]): Promise<void> {
+  private async load(phrases: readonly string[]): Promise<Characters> {
+    const found = new Map<string, NamedCharacter>();
     const started = this.now();
     for (let offset = 0; offset < phrases.length; offset += ESI_IDS_BATCH_SIZE) {
       const time = this.now();
-      if (time < this.pausedUntil || time - started >= ESI_IDS_BUDGET_MS) return;
-      await this.ask(phrases.slice(offset, offset + ESI_IDS_BATCH_SIZE));
+      if (time < this.pausedUntil || time - started >= ESI_IDS_BUDGET_MS) break;
+      const batch = phrases.slice(offset, offset + ESI_IDS_BATCH_SIZE);
+      for (const [key, character] of await this.ask(batch)) found.set(key, character);
     }
+    return found;
   }
 
-  private async ask(batch: readonly string[]): Promise<void> {
+  private async ask(batch: readonly string[]): Promise<Characters> {
     try {
       const response = await this.fetchFn(ESI_IDS_URL, {
         method: "POST",
@@ -106,20 +114,23 @@ export class EsiCharacterNamesClient implements CharacterNameSource {
         );
         this.pause(seconds > 0 ? seconds * 1000 : ESI_IDS_PAUSE_MS);
         console.warn(`ESI /universe/ids/ answered ${String(response.status)}`);
-        return;
+        return new Map();
       }
       const { characters = [] } = esiIdsSchema.parse(await response.json());
-      if (this.cache.size >= CACHE_MAX_PHRASES) this.cache.clear();
+      if (this.cache.size >= ESI_IDS_CACHE_MAX) this.cache.clear();
       for (const phrase of batch) this.cache.set(phrase.toLowerCase(), null);
-      for (const { id, name } of characters) {
-        this.cache.set(name.toLowerCase(), { id: toCharacterId(id), name });
-      }
+      const found = new Map(
+        characters.map(({ id, name }) => [name.toLowerCase(), { id: toCharacterId(id), name }]),
+      );
+      for (const [key, character] of found) this.cache.set(key, character);
+      return found;
     } catch (error) {
       this.pause(ESI_IDS_PAUSE_MS);
       // The name of the error only: its message could quote what was sent or answered.
       console.warn(
         `Could not ask ESI for character ids: ${error instanceof Error ? error.name : "unknown"}`,
       );
+      return new Map();
     }
   }
 

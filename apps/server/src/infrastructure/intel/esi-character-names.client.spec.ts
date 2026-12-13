@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ESI_IDS_BATCH_SIZE,
   ESI_IDS_BUDGET_MS,
+  ESI_IDS_CACHE_MAX,
   ESI_IDS_PAUSE_MS,
   ESI_IDS_URL,
   EsiCharacterNamesClient,
@@ -97,6 +98,20 @@ describe("EsiCharacterNamesClient", () => {
     clock.now = 120_000;
     await client.resolveCharacters(["some pilot"]);
     expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a call's hits when the cache is forgotten meanwhile", async () => {
+    const { client } = setup();
+    await client.resolveCharacters(["some pilot"]);
+
+    // More phrases than the cache holds.
+    const found = await client.resolveCharacters([
+      "some pilot",
+      "other one",
+      ...phrases(ESI_IDS_CACHE_MAX + ESI_IDS_BATCH_SIZE),
+    ]);
+
+    expect([...found.keys()]).toEqual(["some pilot", "other one"]);
   });
 
   it("starts no more requests when a call has taken too long", async () => {
