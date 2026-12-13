@@ -140,7 +140,7 @@
 - §本文は保存しない。報告はメモリーに持つ（直近キルと同じ。[ADR 0014](../adr/0014-killmail-feed.md)）。
 - §味方（直近のキルと同じ `FriendSource` の判断）は、敵の目撃にしない。
 - 船名の辞書: 公開されている船の typeID と、英語・日本語・中国語の名前。`sde:import` で作る `data/ships.json`（[ADR 0004](../adr/0004-ccp-sde-static-data.md)）。
-- `IntelInterpreter`: 書き方の決まりは [intel-grammar.md](intel-grammar.md)。星系名・船名の辞書と名前の検索は、ポートから受け取る。
+- `IntelInterpreter`: 書き方の決まりは [intel-grammar.md](intel-grammar.md)。星系名と船名の辞書（*IntelDictionary*）を持つ。名前の検索はしない。行ごとに名前の候補を出し、呼ぶ側が確かめた名前を受け取って、*IntelReport* か、報告でない理由（システム、撃墜、質問、雑談）を返す。星系名のない行の *IntelReport* は星系が空で、直前の報告につなぐのは取り込みの側（ステップ 16c）。
 - ⚡`IntelReported`
 
 ## Threat（脅威）― 中核
