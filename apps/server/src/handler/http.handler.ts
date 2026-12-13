@@ -38,7 +38,10 @@ export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHand
     app.on(route.method, route.path, async (c) => {
       const request = { query: c.req.query(), cookies: getCookie(c) };
       const refusal = await route.refuse?.(request);
-      if (refusal != null) return send(c, refusal);
+      if (refusal != null) {
+        await discardBody(c.req.raw, route.maxBodyBytes ?? MAX_BODY_BYTES);
+        return send(c, refusal);
+      }
       let body: unknown;
       if (!SAFE_METHODS.has(route.method)) {
         const parsed = await readJsonBody(c.req.raw, route.maxBodyBytes ?? MAX_BODY_BYTES);
@@ -70,6 +73,20 @@ function send(c: Context, reply: ApiReply): Response {
   // Answers about the user (the session) must not be kept by the browser or a proxy.
   if (reply.noStore === true) c.header("Cache-Control", "no-store");
   return reply.status === 302 ? c.redirect(reply.location, 302) : c.json(reply.body, reply.status);
+}
+
+/**
+ * Reads a refused request's body and throws it away, up to maxBytes. Answering and closing while
+ * a proxy (Vite's) still writes the body makes the proxy report a reset instead of the answer.
+ */
+async function discardBody(request: Request, maxBytes: number): Promise<void> {
+  if (request.body === null) return;
+  let total = 0;
+  // Leaving the loop early cancels the stream.
+  for await (const chunk of request.body as AsyncIterable<Uint8Array>) {
+    total += chunk.byteLength;
+    if (total > maxBytes) break;
+  }
 }
 
 type ParsedBody =
