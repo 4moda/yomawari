@@ -127,7 +127,7 @@ export function IntelChannelList({
 
   return (
     <div className={styles.section}>
-      <h2 className={styles.heading}>{t("settings.channels.heading")}</h2>
+      <h3 className={styles.heading}>{t("settings.channels.heading")}</h3>
       <p id={helpId} className={styles.help}>
         {t("settings.channels.help")}
       </p>

@@ -9,5 +9,19 @@ globalThis.ResizeObserver = class {
   disconnect() {}
 };
 
+// jsdom has the dialog element without its methods. Only what the app uses: open and close, with
+// the close event. The focus, Esc and the backdrop are the browser's, and tested by the E2E tests.
+// Some specs run without a DOM.
+if (typeof HTMLDialogElement !== "undefined") {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    if (!this.open) return;
+    this.open = false;
+    this.dispatchEvent(new Event("close"));
+  };
+}
+
 // Unmount what each test rendered, so tests do not see each other's DOM.
 afterEach(cleanup);

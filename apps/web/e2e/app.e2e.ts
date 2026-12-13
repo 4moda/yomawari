@@ -707,7 +707,7 @@ test("the header link opens the about page with the CCP notice and the licences,
   await expect(page.getByLabel("Find a system")).toBeVisible();
 });
 
-test("the settings page edits and saves settings and preserves map state on return", async ({
+test("the settings dialog edits and saves settings over the map (server mocked)", async ({
   page,
 }) => {
   await page.route("**/api/auth/me", (route) =>
@@ -738,13 +738,11 @@ test("the settings page edits and saves settings and preserves map state on retu
     return route.fulfill({ json: stored });
   });
 
-  // Tall enough for the whole settings page, which scrolls inside itself.
-  await page.setViewportSize({ width: 1280, height: 960 });
   await page.goto("/");
   const map = page.getByRole("img", { name: "Universe map" });
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
 
-  // Zoom and select Jita so we can verify the map state survives the trip to #/settings.
+  // Zoom and select Jita so we can verify the map stays as it is behind the dialog.
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   const layer = map.locator("g").first();
@@ -752,46 +750,96 @@ test("the settings page edits and saves settings and preserves map state on retu
   await expect(map.locator("circle")).toHaveCount(1);
   const before = await layer.getAttribute("transform");
 
-  await page.getByRole("banner").getByRole("link", { name: "Settings" }).click();
+  const link = page.getByRole("banner").getByRole("link", { name: "Settings" });
+  await link.click();
   await expect(page).toHaveURL(/#\/settings$/);
   await expect(page).toHaveTitle("Settings – yomawari");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Settings");
-  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
-  await expect(page.getByText("Existing Intel", { exact: true })).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const close = dialog.getByRole("button", { name: "Close settings" });
+  await expect(close).toBeFocused(); // the browser moved the focus in
+  await expect(map).toBeVisible();
+  await expect(dialog.getByText("Existing Intel", { exact: true })).toBeVisible();
 
-  const channelInput = page.getByLabel("Add an intel channel");
+  const channelInput = dialog.getByLabel("Add an intel channel");
   await channelInput.fill("Delve Intel");
-  await page.getByRole("button", { name: "Add" }).click();
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
   await channelInput.fill("Querious Intel");
   await channelInput.press("Enter");
-  await page.getByRole("button", { name: "Remove Existing Intel" }).click();
+  await dialog.getByRole("button", { name: "Remove Existing Intel" }).click();
 
-  await page.getByLabel("Watch range").selectOption("5");
-  await page.getByLabel("Enemy report duration").selectOption("30");
-  await expect(page.getByLabel("Language")).toHaveValue("en");
+  // With unsaved edits, a click beside the dialog leaves it open.
+  await page.mouse.click(20, 360);
+  await expect(dialog).toBeVisible();
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("settings-page.png");
 
-  await page.getByRole("button", { name: "Save settings" }).click();
-  await expect(page.getByRole("status")).toHaveText("Settings saved.");
+  await dialog.getByRole("button", { name: "Reports" }).click();
+  await dialog.getByLabel("Watch range").selectOption("5");
+  await dialog.getByLabel("Enemy report duration").selectOption("30");
+  await dialog.getByRole("button", { name: "General" }).click();
+  await expect(dialog.getByLabel("Language")).toHaveValue("en");
+  await dialog.getByRole("button", { name: "Reports" }).click();
+
+  await dialog.getByRole("button", { name: "Save settings" }).click();
+  await expect(dialog.getByRole("status")).toHaveText("Settings saved.");
   expect(saved).toEqual({
     intelChannels: ["Delve Intel", "Querious Intel"],
     watchRange: 5,
     locale: "en",
     reportMinutes: 30,
   });
-
   await page.mouse.move(0, 0);
-  await expect(page).toHaveScreenshot("settings-page.png", { fullPage: true });
+  await expect(page).toHaveScreenshot("settings-reports.png");
 
-  await page.getByRole("link", { name: "Back to the map" }).click();
-  await expect(page).toHaveTitle("yomawari");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("yomawari");
-  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+  // In a narrow window the categories are a row above the content.
+  await page.setViewportSize({ width: 420, height: 640 });
+  await dialog.getByRole("button", { name: "Intel" }).click();
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("settings-narrow.png");
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // Each way of closing goes back to the map as it was, with the focus on the link again.
+  const closed = async () => {
+    await expect(dialog).toBeHidden();
+    await expect(page).toHaveTitle("yomawari");
+    await expect(page).toHaveURL(/#\/$|:4173\/$/);
+    await expect(link).toBeFocused();
+  };
+  await page.mouse.click(20, 360); // saved, so the backdrop closes it
+  await closed();
+  await link.click();
+  await close.click();
+  await closed();
+  await link.click();
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Escape");
+  await closed();
+  await link.click();
+  await expect(dialog).toBeVisible();
+  await page.goBack();
+  await closed();
+
+  // Closing went back in the history: going back once more does not open it again.
+  await page.goForward();
+  await expect(dialog).toBeVisible();
+  await close.click();
+  await closed();
+
   await expect(layer).toHaveAttribute("transform", before ?? "");
   await expect(map.locator("circle")).toHaveCount(1);
   // The saved duration holds on the map at once, without a reload.
   await expect(page.getByRole("region", { name: "Selected system" })).toContainText(
     "No reports in the last 30 minutes.",
   );
+
+  // A reload opens the dialog again, and closing it stays on the site.
+  await link.click();
+  await page.reload();
+  await expect(dialog).toBeVisible();
+  await close.click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/#\/$/);
 });
 
 test("the map gets the login back after the server was unreachable at load (server mocked)", async ({
@@ -816,10 +864,10 @@ test("the map gets the login back after the server was unreachable at load (serv
   await page.goto("/");
   await failed;
   await page.goto("/#/settings"); // the same document: only the hash changes
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Settings");
+  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
 
   down = false;
-  await page.getByRole("link", { name: "Back to the map" }).click();
+  await page.getByRole("button", { name: "Close settings" }).click();
 
   // The next try is a few seconds away at most.
   await expect(page.getByRole("banner")).toContainText("Some Pilot", { timeout: 10_000 });
@@ -831,13 +879,14 @@ test("opening #/settings while logged out shows the login-required notice", asyn
   await page.goto("/#/settings");
 
   await expect(page).toHaveTitle("Settings – yomawari");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Settings");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
   await expect(
-    page.getByText("Log in with EVE Online to view and change your settings."),
+    dialog.getByText("Log in with EVE Online to view and change your settings."),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save settings" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Save settings" })).toHaveCount(0);
 
-  await page.getByRole("link", { name: "Back to the map" }).click();
+  await dialog.getByRole("button", { name: "Close settings" }).click();
+  await expect(dialog).toBeHidden();
   await expect(page).toHaveTitle("yomawari");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("yomawari");
 });
@@ -1938,14 +1987,14 @@ test("the intel channels' new log lines are sent, also after a reload (server mo
   await page.getByRole("button", { name: "Add North Intel" }).click();
   await page.getByRole("button", { name: "Save settings" }).click();
 
-  const main = page.getByRole("main").filter({ visible: true });
-  await expect(main.getByText("Intel logs: watching North Intel")).toBeVisible();
-  await expect(main.getByText("1 line sent")).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await expect(dialog.getByText("Intel logs: watching North Intel")).toBeVisible();
+  await expect(dialog.getByText("1 line sent")).toBeVisible();
   await page.mouse.move(0, 0);
-  await expect(page).toHaveScreenshot("settings-intel-logs.png", { fullPage: true });
+  await expect(page).toHaveScreenshot("settings-intel-logs.png");
 
   // On the map too, and only what was added.
-  await page.getByRole("link", { name: "Back to the map" }).click();
+  await dialog.getByRole("button", { name: "Close settings" }).click();
   await write("North Intel", ["made up two"]);
   await expect(page.getByRole("banner")).toContainText("2 lines sent", { timeout: 10_000 });
   expect(sent).toEqual([

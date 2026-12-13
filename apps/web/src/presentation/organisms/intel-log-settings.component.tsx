@@ -10,7 +10,7 @@ export function IntelLogSettings() {
 
   return (
     <section className={styles.section}>
-      <h2 className={styles.heading}>{t("intelLogs.heading")}</h2>
+      <h3 className={styles.heading}>{t("intelLogs.heading")}</h3>
       {supported ? (
         <>
           <p className={styles.help}>{t("intelLogs.help")}</p>

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UniverseFile } from "@yomawari/shared/universe";
@@ -167,25 +167,33 @@ describe("SitePage", () => {
     expect(search.closest("[hidden]")).toBeNull();
   });
 
-  it("opens the settings page at #/settings, with its title focused, and goes back to the map", () => {
+  it("opens the settings as a dialog over the map at #/settings", () => {
     show();
     const search = screen.getByLabelText<HTMLInputElement>("Find a system");
 
     goTo("#/settings");
-    const title = screen.getByRole("heading", { level: 1 });
-    expect(title.textContent).toBe("Settings");
-    expect(document.activeElement).toBe(title);
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
     expect(document.title).toBe("Settings – yomawari");
+    // The map stays on the page, not hidden.
     expect(search.isConnected).toBe(true);
-    expect(search.closest("[hidden]")).not.toBeNull();
+    expect(search.closest("[hidden]")).toBeNull();
 
+    // As with the browser's back button.
     goTo("#/");
-    const mapTitle = screen.getByRole("heading", { level: 1 });
-    expect(mapTitle.textContent).toBe("yomawari");
-    expect(document.activeElement).toBe(mapTitle);
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.title).toBe("yomawari");
     expect(screen.getByLabelText<HTMLInputElement>("Find a system")).toBe(search);
-    expect(search.closest("[hidden]")).toBeNull();
+  });
+
+  it("goes back in the history when the settings opened over the map are closed", () => {
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => undefined);
+    show();
+    goTo("#/settings");
+
+    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
+
+    expect(back).toHaveBeenCalledTimes(1);
+    back.mockRestore();
   });
 
   it("opens straight on the about page when the address has #/about", () => {
@@ -197,13 +205,21 @@ describe("SitePage", () => {
     expect(document.activeElement).toBe(document.body);
   });
 
-  it("opens straight on the settings page when the address has #/settings", () => {
+  it("opens straight on the dialog at #/settings, and closing it replaces the address", async () => {
     window.history.replaceState(null, "", "/#/settings");
+    const length = window.history.length;
     show();
 
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Settings");
-    expect(document.title).toBe("Settings – yomawari");
-    expect(document.activeElement).toBe(document.body);
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("yomawari");
+
+    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(window.location.hash).toBe("#/");
+    expect(window.history.length).toBe(length);
   });
 
   it("keeps the Local result over a visit to another page", async () => {

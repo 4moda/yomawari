@@ -42,7 +42,8 @@ const noLogs = {
 };
 
 function show(settings: SettingsApi, auth: AuthApi = fakeAuth()) {
-  render(<SettingsPage />, {
+  const onClose = vi.fn();
+  const view = render(<SettingsPage open onClose={onClose} />, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <I18nProvider>
         <AuthApiProvider api={auth}>
@@ -53,21 +54,119 @@ function show(settings: SettingsApi, auth: AuthApi = fakeAuth()) {
       </I18nProvider>
     ),
   });
+  return { ...view, onClose };
 }
 
+/** A click on the backdrop: the press and the release on the dialog itself. */
+function clickBeside() {
+  const dialog = screen.getByRole("dialog");
+  fireEvent.pointerDown(dialog);
+  fireEvent.click(dialog);
+}
+
+const category = (name: string) => screen.getByRole("button", { name });
+
 describe("SettingsPage", () => {
-  it("shows its heading and link back to the map, and loading text while fetching", () => {
+  it("is a dialog with its title and close button, and loading text while fetching", () => {
     const settings: SettingsApi = {
       get: () => new Promise(() => undefined),
       update: () => Promise.reject(new Error("not used")),
     };
-    show(settings);
+    const { onClose } = show(settings);
 
-    const heading = screen.getByRole("heading", { level: 1 });
-    expect(heading.textContent).toBe("Settings");
-    expect(screen.getByRole("banner").contains(heading)).toBe(true);
-    expect(screen.getByRole("link", { name: "Back to the map" }).getAttribute("href")).toBe("#/");
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Settings");
     expect(screen.getByText("Loading settings…")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows one category at a time and keeps the others' edits", async () => {
+    show(fakeSettings());
+
+    const input = await screen.findByRole("textbox", { name: "Add an intel channel" });
+    expect(category("Intel").getAttribute("aria-current")).toBe("true");
+    expect(screen.queryByRole("combobox")).toBeNull();
+
+    fireEvent.click(category("Reports"));
+    expect(category("Reports").getAttribute("aria-current")).toBe("true");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    fireEvent.change(screen.getByRole("combobox", { name: "Watch range" }), {
+      target: { value: "6" },
+    });
+
+    fireEvent.click(category("General"));
+    expect(screen.getByRole("combobox", { name: "Language" })).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: "Watch range" })).toBeNull();
+
+    fireEvent.click(category("Reports"));
+    expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Watch range" }).value).toBe(
+      "6",
+    );
+    fireEvent.click(category("Intel"));
+    expect(screen.getByRole("textbox")).toBe(input);
+  });
+
+  it("closes on a click beside it, but not on one inside or a drag that ends outside", async () => {
+    const { onClose } = show(fakeSettings());
+    const save = await screen.findByRole("button", { name: "Save settings" });
+
+    fireEvent.pointerDown(save);
+    fireEvent.click(screen.getByRole("dialog"));
+    fireEvent.pointerDown(screen.getByRole("heading", { level: 2 }));
+    fireEvent.click(screen.getByRole("heading", { level: 2 }));
+    expect(onClose).not.toHaveBeenCalled();
+
+    clickBeside();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps unsaved edits from a click beside it, until they are saved or undone", async () => {
+    const { onClose } = show(fakeSettings());
+    const input = await screen.findByLabelText("Add an intel channel");
+
+    fireEvent.change(input, { target: { value: "Delve" } });
+    clickBeside();
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.click(category("Reports"));
+    const range = screen.getByLabelText("Watch range");
+    fireEvent.change(range, { target: { value: "6" } });
+    clickBeside();
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await screen.findByRole("status");
+    clickBeside();
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // The close button closes also with unsaved edits.
+    fireEvent.change(range, { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks to close when the browser closed it (Esc)", () => {
+    const { onClose } = show(fakeSettings());
+
+    act(() => {
+      screen.getByRole<HTMLDialogElement>("dialog").close();
+    });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes back to the channel input from another category when the draft is invalid", async () => {
+    const settings = fakeSettings();
+    show(settings);
+    const input = await screen.findByLabelText("Add an intel channel");
+    fireEvent.change(input, { target: { value: "  " } });
+    fireEvent.click(category("General"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+
+    expect(category("Intel").getAttribute("aria-current")).toBe("true");
+    expect(document.activeElement).toBe(input);
+    expect(settings.update).not.toHaveBeenCalled();
   });
 
   it("shows a login-required notice when unauthorized, with a login link only if SSO is available", async () => {
@@ -126,7 +225,7 @@ describe("SettingsPage", () => {
 
     expect(await screen.findByText("Existing Intel")).toBeTruthy();
 
-    // Help texts are linked to the selects via aria-describedby.
+    // Help texts are linked to the selects via aria-describedby (also in a hidden category).
     const watchRange = screen.getByLabelText<HTMLSelectElement>("Watch range");
     const watchRangeHelp = screen.getByText("Jumps from a route to watch for threats.");
     expect(watchRange.getAttribute("aria-describedby")).toBe(watchRangeHelp.id);
