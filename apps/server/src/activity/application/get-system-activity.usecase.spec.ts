@@ -81,7 +81,7 @@ describe("GetSystemActivityUseCase", () => {
     const historySince = () => new Date("2026-12-08T10:00:00Z");
     const useCase = new GetSystemActivityUseCase(
       activitySource,
-      { fetchRecentKills, historySince },
+      { fetchRecentKills, historySince, blockedUntil: () => null },
       () => NOW,
     );
     const result = await useCase.execute();
@@ -135,6 +135,7 @@ describe("GetSystemActivityUseCase", () => {
         ]),
     };
     const killmailSource: KillmailSource = {
+      blockedUntil: () => null,
       historySince: () => null,
       fetchRecentKills: () => Promise.reject(new Error("zKillboard answered 503")),
     };
@@ -164,7 +165,11 @@ describe("GetSystemActivityUseCase", () => {
     const filledSince = new Date("2026-12-08T11:40:00Z");
     const useCase = new GetSystemActivityUseCase(
       { fetchSystemActivity: () => Promise.resolve([]) },
-      { fetchRecentKills: () => Promise.resolve([]), historySince: () => filledSince },
+      {
+        fetchRecentKills: () => Promise.resolve([]),
+        blockedUntil: () => null,
+        historySince: () => filledSince,
+      },
       () => NOW,
     );
 
@@ -176,6 +181,7 @@ describe("GetSystemActivityUseCase", () => {
       fetchSystemActivity: () => Promise.reject(new Error("ESI answered 502")),
     };
     const killmailSource: KillmailSource = {
+      blockedUntil: () => null,
       historySince: () => null,
       fetchRecentKills: () => Promise.resolve([]),
     };
@@ -191,7 +197,11 @@ describe("GetSystemActivityUseCase", () => {
       useValue: { fetchSystemActivity: () => Promise.resolve([]) },
     });
     container.register(KILLMAIL_SOURCE_TOKEN, {
-      useValue: { fetchRecentKills: () => Promise.resolve([]), historySince: () => null },
+      useValue: {
+        fetchRecentKills: () => Promise.resolve([]),
+        blockedUntil: () => null,
+        historySince: () => null,
+      },
     });
     container.register(GET_SYSTEM_ACTIVITY_USECASE_TOKEN, {
       useClass: GetSystemActivityUseCase,

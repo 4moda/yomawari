@@ -42,6 +42,7 @@ function makeController(
       ]),
   },
   killmailSource: KillmailSource = {
+    blockedUntil: () => null,
     historySince: () => new Date("2026-12-08T09:00:00Z"),
     fetchRecentKills: () =>
       Promise.resolve([
@@ -88,6 +89,7 @@ function makeController(
       // A live feed of its own, with no kill and two hours of history.
       {
         fetchRecentKills: () => Promise.resolve([]),
+        blockedUntil: () => null,
         historySince: () => new Date("2026-12-08T10:00:00Z"),
       },
       () => NOW,
@@ -113,7 +115,11 @@ describe("ActivityController", () => {
       useValue: { fetchSystemActivity: () => Promise.resolve([]) },
     });
     container.register(KILLMAIL_SOURCE_TOKEN, {
-      useValue: { fetchRecentKills: () => Promise.resolve([]), historySince: () => null },
+      useValue: {
+        fetchRecentKills: () => Promise.resolve([]),
+        blockedUntil: () => null,
+        historySince: () => null,
+      },
     });
     container.register(GET_SYSTEM_ACTIVITY_USECASE_TOKEN, {
       useClass: GetSystemActivityUseCase,
@@ -183,6 +189,7 @@ describe("ActivityController", () => {
       shipGroupId: null,
     };
     const controller = makeController(undefined, {
+      blockedUntil: () => null,
       historySince: () => null,
       fetchRecentKills: () =>
         Promise.resolve([
@@ -215,11 +222,24 @@ describe("ActivityController", () => {
   it("returns 503 unavailable, not an empty list, while there is no killmail data", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const controller = makeController(undefined, {
+      blockedUntil: () => null,
       historySince: () => null,
       fetchRecentKills: () => Promise.reject(new Error("No current data")),
     });
 
     expect(await controller.recentKills(null)).toMatchObject({ error: { code: "unavailable" } });
+  });
+
+  it("says until when the feed is blocked, also while older kills are still there", async () => {
+    const controller = makeController(undefined, {
+      blockedUntil: () => new Date("2026-12-08T13:00:00Z"),
+      historySince: () => new Date("2026-12-08T11:00:00Z"),
+      fetchRecentKills: () => Promise.resolve([]),
+    });
+
+    expect(await controller.recentKills(null)).toMatchObject({
+      error: { code: "unavailable", retryAt: "2026-12-08T13:00:00.000Z" },
+    });
   });
 
   it("returns a system's kills with names and ISO times", async () => {

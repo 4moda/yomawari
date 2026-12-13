@@ -240,6 +240,7 @@ describe("registerCore gang kills", () => {
     container.register(KILLMAIL_SOURCE_TOKEN, {
       useValue: {
         fetchRecentKills: () => Promise.resolve([kill]),
+        blockedUntil: () => null,
         historySince: () => new Date(0),
       },
     });

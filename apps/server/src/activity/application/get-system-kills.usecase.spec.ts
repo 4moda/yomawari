@@ -56,7 +56,7 @@ function setUp(kills: SystemKillmail[], names: [number, string][] = []) {
   const useCase = new GetSystemKillsUseCase(
     { fetchSystemKills },
     { resolveNames },
-    { fetchRecentKills, historySince },
+    { fetchRecentKills, historySince, blockedUntil: () => null },
     () => NOW,
   );
   return { useCase, fetchSystemKills, resolveNames, fetchRecentKills, historySince };

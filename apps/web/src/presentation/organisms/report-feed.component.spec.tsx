@@ -37,6 +37,7 @@ const read: Reports = {
   contactsMissing: false,
   loaded: true,
   failed: false,
+  blockedUntil: null,
   historyFrom: null,
   truncated: false,
   personalized: true,
@@ -134,6 +135,15 @@ describe("ReportFeed", () => {
 
     expect(screen.getByRole("alert").textContent).toBe("Could not load reports.");
     expect(text()).not.toContain("No reports");
+  });
+
+  it("says until when zKillboard blocks the live feed, instead of a mere failure", () => {
+    const blockedUntil = new Date(2026, 11, 12, 13, 5).getTime();
+    show({ ...read, failed: true, blockedUntil });
+
+    expect(screen.getByRole("alert").textContent).toBe(
+      "zKillboard has blocked the live feed until 13:05. No new reports before then.",
+    );
   });
 
   it("says what it does not know about an answer", () => {

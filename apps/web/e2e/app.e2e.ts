@@ -1635,6 +1635,30 @@ test("a full report card stays inside the map near mid-height (server mocked)", 
   expect(await card.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
 });
 
+test.describe("with the clock in UTC", () => {
+  test.use({ timezoneId: "UTC" });
+
+  test("the feed says until when zKillboard blocks the live feed (server mocked)", async ({
+    page,
+  }) => {
+    await page.route("**/api/activity/recent-kills", (route) =>
+      route.fulfill({
+        status: 503,
+        json: {
+          error: { code: "unavailable", message: "blocked", retryAt: "2026-12-12T13:05:00.000Z" },
+        },
+      }),
+    );
+
+    await page.goto("/");
+    const feed = page.getByRole("region", { name: "Enemy reports" });
+    await expect(feed.getByRole("alert")).toHaveText(
+      "zKillboard has blocked the live feed until 13:05. No new reports before then.",
+    );
+    await expect(feed).toHaveScreenshot("report-feed-blocked.png");
+  });
+});
+
 test("the feed lists the reports, filters them and takes the map to a clicked one (server mocked)", async ({
   page,
 }) => {

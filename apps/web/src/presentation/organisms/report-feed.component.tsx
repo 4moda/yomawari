@@ -25,6 +25,11 @@ interface ReportFeedProps {
 
 const ALL: FeedFilter = { sort: "newest", kind: "all", maxJumps: null };
 
+/** HH:MM on this computer's clock. */
+function clockTime(time: number): string {
+  return new Date(time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+}
+
 /**
  * The systems with something that was not in the answer before, to light them up until the next
  * one. None for the first answer: everything would be new.
@@ -71,6 +76,7 @@ export const ReportFeed = memo(function ReportFeed({
   const [filter, setFilter] = useState(ALL);
   const fresh = useFresh(state);
   const { reports, now, loaded, failed, historyFrom, truncated, personalized } = state;
+  const { blockedUntil } = state;
   const entries = feedEntries(reports, (id) => systems?.has(id) === true, distances, filter);
   // All that could be listed: those of a known system.
   const total = reports.filter(({ systemId }) => systems?.has(systemId) === true).length;
@@ -87,8 +93,9 @@ export const ReportFeed = memo(function ReportFeed({
         {t("feed.heading")}
       </h2>
       <ReportFeedControls filter={filter} onChange={setFilter} located={distances !== null} />
-      {!loaded && note(t(failed ? "feed.failed" : "feed.loading"), failed)}
-      {loaded && failed && note(t("feed.stale"), true)}
+      {blockedUntil !== null && note(t("feed.blocked", { time: clockTime(blockedUntil) }), true)}
+      {!loaded && blockedUntil === null && note(t(failed ? "feed.failed" : "feed.loading"), failed)}
+      {loaded && failed && blockedUntil === null && note(t("feed.stale"), true)}
       {historyFrom !== null && note(t("feed.collecting", { count: ageMinutes(historyFrom, now) }))}
       {truncated && note(t("feed.truncated"))}
       {loaded &&

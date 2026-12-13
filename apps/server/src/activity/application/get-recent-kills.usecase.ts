@@ -115,6 +115,11 @@ export class GetRecentKillsUseCase {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
+  /** Until when zKillboard keeps the server off its feed; null when it does not. */
+  blockedUntil(): Date | null {
+    return this.killmailSource.blockedUntil();
+  }
+
   async execute(viewer: ViewerAuth | null = null): Promise<RecentKillsResult> {
     this.inFlight ??= this.load().finally(() => {
       this.inFlight = null;

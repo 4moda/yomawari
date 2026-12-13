@@ -2,6 +2,10 @@ import { serve } from "@hono/node-server";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  R2Z2_STATE_PATH,
+  R2z2StateRepository,
+} from "./activity/infrastructure/r2z2-state.repository";
 import { ZKILLBOARD_FEED_TOKEN } from "./activity/infrastructure/zkillboard-feed.client";
 import { UniverseFileRepository } from "./cartography/infrastructure/universe-file.repository";
 import {
@@ -64,9 +68,10 @@ const options: AppAuth = {
 const container = createContainer(starMap, options);
 const app = createAppFromContainer(container, options);
 // Collect killmails in the background (ADR 0014). YOMAWARI_KILL_FEED=off keeps the server off
-// zKillboard's feed (the E2E tests do).
+// zKillboard's feed (the E2E tests do; set it for any second server on this PC too).
 if (process.env["YOMAWARI_KILL_FEED"] !== "off") {
-  container.resolve(ZKILLBOARD_FEED_TOKEN).start();
+  console.log(`zKillboard feed: on, state in ${R2Z2_STATE_PATH}`);
+  container.resolve(ZKILLBOARD_FEED_TOKEN).start(new R2z2StateRepository(R2Z2_STATE_PATH));
 }
 serve({ fetch: app.fetch, port }, (info) => {
   console.log(`yomawari server listening on http://localhost:${String(info.port)}`);

@@ -152,7 +152,10 @@ export class ActivityApiClient implements ActivityApi {
     try {
       const response = await (init ? this.fetchFn(url, init) : this.fetchFn(url));
       const body: unknown = await response.json();
-      if (isApiErrorResponse(body)) return { kind: "error", code: body.error.code };
+      if (isApiErrorResponse(body)) {
+        const { code, retryAt } = body.error;
+        return { kind: "error", code, ...(retryAt === undefined ? {} : { retryAt }) };
+      }
       const parsed = schema.safeParse(body);
       if (!response.ok || !parsed.success) return { kind: "error", code: "internal" };
       return { kind: "ok", value: parsed.data };
