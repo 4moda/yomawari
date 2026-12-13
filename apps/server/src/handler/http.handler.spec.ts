@@ -27,6 +27,13 @@ const routes: readonly ApiRoute[] = [
     maxBodyBytes: 200 * 1024,
     handle: answer({ status: 200, body: { saved: true } }),
   },
+  {
+    method: "POST",
+    path: "/api/guarded",
+    refuse: ({ cookies }) =>
+      Promise.resolve(cookies["in"] === "1" ? null : { status: 401, body: { refused: true } }),
+    handle: ({ body }) => Promise.resolve({ status: 200, body: { received: body } }),
+  },
   { method: "GET", path: "/api/missing", handle: answer({ status: 404, body: { gone: true } }) },
   { method: "GET", path: "/api/broken", handle: () => Promise.reject(new Error("secret detail")) },
   {
@@ -122,6 +129,51 @@ describe("createHttpHandler", () => {
 
     expect((await post(100 * 1024)).status).toBe(200);
     expect((await post(200 * 1024)).status).toBe(400);
+  });
+
+  it("gives a route's refusal after reading the body away, not parsing it", async () => {
+    const post = (cookie: string, body: string) =>
+      new Request("http://localhost/api/guarded", {
+        method: "POST",
+        headers: { Cookie: cookie },
+        body,
+      });
+    const refused = post("in=0", "{not json");
+
+    const response = await app.request(refused);
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ refused: true });
+    // Consumed, so that a proxy can finish writing it.
+    expect(refused.bodyUsed).toBe(true);
+    expect(await (await app.request(post("in=1", "[1]"))).json()).toEqual({ received: [1] });
+  });
+
+  it("stops reading a refused body at the route's limit", async () => {
+    let sent = 0;
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 16 * 1024;
+        controller.enqueue(new Uint8Array(16 * 1024));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+
+    const response = await app.request(
+      // `duplex` is what a streamed request body needs.
+      new Request("http://localhost/api/guarded", {
+        method: "POST",
+        body,
+        duplex: "half",
+      }),
+    );
+
+    expect(response.status).toBe(401);
+    expect(cancelled).toBe(true);
+    expect(sent).toBeLessThan(128 * 1024);
   });
 
   it("parses JSON bodies for PUT, treats an empty body as undefined, and rejects malformed or oversized bodies", async () => {

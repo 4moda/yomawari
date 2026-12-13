@@ -1,7 +1,7 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { apiError } from "@yomawari/shared/api-error";
-import type { ApiRoute } from "./api.routes";
+import type { ApiReply, ApiRoute } from "./api.routes";
 
 export interface HttpHandlerOptions {
   /** The web's origin: the only one an unsafe method (POST, PUT, …) may come from (ADR 0010). */
@@ -36,27 +36,19 @@ export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHand
   });
   for (const route of routes) {
     app.on(route.method, route.path, async (c) => {
+      const request = { query: c.req.query(), cookies: getCookie(c) };
+      const refusal = await route.refuse?.(request);
+      if (refusal != null) {
+        await discardBody(c.req.raw, route.maxBodyBytes ?? MAX_BODY_BYTES);
+        return send(c, refusal);
+      }
       let body: unknown;
       if (!SAFE_METHODS.has(route.method)) {
         const parsed = await readJsonBody(c.req.raw, route.maxBodyBytes ?? MAX_BODY_BYTES);
         if (!parsed.ok) return c.json(apiError("badRequest", parsed.message), 400);
         body = parsed.value;
       }
-      const reply = await route.handle({ query: c.req.query(), cookies: getCookie(c), body });
-      for (const cookie of reply.cookies ?? []) {
-        setCookie(c, cookie.name, cookie.value, {
-          httpOnly: true,
-          sameSite: "Lax",
-          path: cookie.path,
-          secure: cookie.secure,
-          maxAge: cookie.maxAgeSeconds,
-        });
-      }
-      // Answers about the user (the session) must not be kept by the browser or a proxy.
-      if (reply.noStore === true) c.header("Cache-Control", "no-store");
-      return reply.status === 302
-        ? c.redirect(reply.location, 302)
-        : c.json(reply.body, reply.status);
+      return send(c, await route.handle({ ...request, body }));
     });
   }
   app.notFound((c) => c.json(apiError("notFound", `No API at ${c.req.method} ${c.req.path}`), 404));
@@ -66,6 +58,35 @@ export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHand
     return c.json(apiError("internal", "Internal server error"), 500);
   });
   return app;
+}
+
+function send(c: Context, reply: ApiReply): Response {
+  for (const cookie of reply.cookies ?? []) {
+    setCookie(c, cookie.name, cookie.value, {
+      httpOnly: true,
+      sameSite: "Lax",
+      path: cookie.path,
+      secure: cookie.secure,
+      maxAge: cookie.maxAgeSeconds,
+    });
+  }
+  // Answers about the user (the session) must not be kept by the browser or a proxy.
+  if (reply.noStore === true) c.header("Cache-Control", "no-store");
+  return reply.status === 302 ? c.redirect(reply.location, 302) : c.json(reply.body, reply.status);
+}
+
+/**
+ * Reads a refused request's body and throws it away, up to maxBytes. Answering and closing while
+ * a proxy (Vite's) still writes the body makes the proxy report a reset instead of the answer.
+ */
+async function discardBody(request: Request, maxBytes: number): Promise<void> {
+  if (request.body === null) return;
+  let total = 0;
+  // Leaving the loop early cancels the stream.
+  for await (const chunk of request.body as AsyncIterable<Uint8Array>) {
+    total += chunk.byteLength;
+    if (total > maxBytes) break;
+  }
 }
 
 type ParsedBody =

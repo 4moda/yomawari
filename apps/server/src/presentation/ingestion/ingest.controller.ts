@@ -12,6 +12,7 @@ import { toCharacterId } from "../../shared-kernel/character-id.value";
 import {
   INGEST_AUTHENTICATOR_TOKEN,
   type IngestAuthenticator,
+  type IngestSender,
 } from "../../application/ingestion/ingest-authenticator.port";
 import {
   INGEST_EVENTS_USECASE_TOKEN,
@@ -41,16 +42,14 @@ export class IngestController {
     @inject(INGEST_EVENTS_USECASE_TOKEN) private readonly ingest: IngestEventsUseCase,
   ) {}
 
+  /** The answer for a sender without a login, to give before the body is read; else null. */
+  async refuse(cookies: IngestCookieValues): Promise<IngestReply | null> {
+    return (await this.sender(cookies)) === null ? unauthorized(cookies) : null;
+  }
+
   async post(cookies: IngestCookieValues, body: unknown): Promise<IngestReply> {
-    const sender = await this.authenticator.authenticate({
-      sessionSecret: cookies.session ?? null,
-    });
-    if (sender === null) {
-      return {
-        body: apiError("unauthorized", "Login required"),
-        clearSession: cookies.session !== undefined,
-      };
-    }
+    const sender = await this.sender(cookies);
+    if (sender === null) return unauthorized(cookies);
     const events =
       typeof body === "object" && body !== null
         ? (body as Record<string, unknown>)["events"]
@@ -69,6 +68,17 @@ export class IngestController {
     const result = await this.ingest.execute(sender.characterId, lines);
     return { body: { ...result, ignored: result.ignored + tooLong }, clearSession: false };
   }
+
+  private sender(cookies: IngestCookieValues): Promise<IngestSender | null> {
+    return this.authenticator.authenticate({ sessionSecret: cookies.session ?? null });
+  }
+}
+
+function unauthorized(cookies: IngestCookieValues): IngestReply {
+  return {
+    body: apiError("unauthorized", "Login required"),
+    clearSession: cookies.session !== undefined,
+  };
 }
 
 function invalid(message: string): IngestReply {
