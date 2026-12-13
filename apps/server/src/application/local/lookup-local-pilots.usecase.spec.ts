@@ -4,16 +4,13 @@ import { toCharacterId } from "../../shared-kernel/character-id.value";
 import { toSystemId } from "../../shared-kernel/system-id.value";
 import type { LocalActiveGang } from "../../domain/local/gang-matcher.service";
 import { LOCAL_GANG_SOURCE_TOKEN, type LocalGangSource } from "./local-gang-source.port";
-import type { LocalViewerAuth } from "./local-pilot-lookup.port";
+import { LOCAL_PILOT_LOOKUP_TOKEN, type LocalViewerAuth } from "./local-pilot-lookup.port";
 import { LOCAL_PILOT_SOURCE_TOKEN, type LocalPilotSource } from "./local-pilot-source.port";
 import {
   LOCAL_RELATION_SOURCE_TOKEN,
   type LocalRelationSource,
 } from "./local-relation-source.port";
-import {
-  LOOKUP_LOCAL_PILOTS_USECASE_TOKEN,
-  LookupLocalPilotsUseCase,
-} from "./lookup-local-pilots.usecase";
+import { LookupLocalPilotsUseCase } from "./lookup-local-pilots.usecase";
 
 const NOW = new Date("2026-12-08T12:00:00Z");
 const VIEWER: LocalViewerAuth = {
@@ -191,10 +188,8 @@ describe("LookupLocalPilotsUseCase", () => {
     container.register(LOCAL_PILOT_SOURCE_TOKEN, { useValue: pilotSource });
     container.register(LOCAL_RELATION_SOURCE_TOKEN, { useValue: { relationsOf } });
     container.register(LOCAL_GANG_SOURCE_TOKEN, { useValue: { fetchActiveGangs } });
-    container.register(LOOKUP_LOCAL_PILOTS_USECASE_TOKEN, { useClass: LookupLocalPilotsUseCase });
+    container.register(LOCAL_PILOT_LOOKUP_TOKEN, { useClass: LookupLocalPilotsUseCase });
 
-    expect(container.resolve(LOOKUP_LOCAL_PILOTS_USECASE_TOKEN)).toBeInstanceOf(
-      LookupLocalPilotsUseCase,
-    );
+    expect(container.resolve(LOCAL_PILOT_LOOKUP_TOKEN)).toBeInstanceOf(LookupLocalPilotsUseCase);
   });
 });

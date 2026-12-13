@@ -151,7 +151,8 @@
   - 決まり: メンバーは `GangPolicy.minMembers` 以上、目撃は 1 件以上（満たさないと `RangeError`）。最後の目撃から `GangPolicy.memoryWindowMs` が過ぎたら期限切れ（`isGangExpired`）となり追跡を終える。確からしさ（`gangConfidence`）は最後の目撃からの経過時間で `1` から `0` へ線形に下がる。
 - 値 *GangPolicy*: 覚えておく時間（`memoryWindowMs`、既定 2 時間）と最低人数（`minMembers`、既定 3 人、下限 2）。決まりは [gang-rules.md](gang-rules.md)。
 - `GangDetector`: 観測（キルメール・インテルなど）と前回のギャング一覧から、記憶時間内の共闘者・共出現者をつないで連結成分を作り、`minMembers` 以上の塊をギャングにする。前回のギャングとメンバーが重なれば ID を引き継いで更新し、星系が変われば ⚡`GangMoved`、新規・更新は ⚡`GangSighted`、期限切れは ⚡`GangExpired` を出す。結果は最後の目撃が新しい順に並べる。
-- ユースケース `GetActiveGangs`: `GangKillSource` から記憶時間内のキル観測を取り、`GangDetector` で活動中のギャングを出して星系名と確からしさを付ける。取得に失敗したら失敗とする（「ギャングなし」にしない。API は 503、ローカルの分析はギャングの照合なしで答える）。
+- `observationOfKill`（キルから観測を作る）: プレイヤーの攻撃者（NPC は数えない）をメンバーにし、その船の *ShipRole* のうち *Capability* に当たるものを構成にする。
+- ユースケース `GetActiveGangs`: `GangKillSource` から記憶時間内のキルを取り、`observationOfKill` で観測にして、`GangDetector` で活動中のギャングを出して星系名と確からしさを付ける。取得に失敗したら失敗とする（「ギャングなし」にしない。API は 503、ローカルの分析はギャングの照合なしで答える）。
   - 構成は、攻撃者（プレイヤー）の艦種から `GangShipSource` で group と *ShipRole* を引いて決める（`composition/` で Activity の `ShipGroupSource` と `ShipRoleClassifier` につなぐ）。引けなかった艦種は数えないので、構成が空でも「能力なし」とは言えない（画面は構成があるときだけ出し、「なし」とは書かない）。`cyno` は装備で決まるため、キルメールの艦種からは分からない。
 
 ## Local（ローカル）
@@ -163,8 +164,9 @@
   - §`caution`: `leave` ではなく、味方以外の `unknown` がいる。
   - §`safe`: それ以外（全員が味方か `prey`、または空の一覧）。
   - §ローカルにいる味方以外のパイロットが活動中のギャングのメンバーなら、`gangMemberPresent` とともに本隊の人数・一致した名前・最後の目撃星系・構成を `gangs` に出す。
+- `matchActiveGangs`（ギャングの突き合わせ）: 味方以外のパイロットがメンバーにいる活動中のギャングを、その人たちの名前（文字コード順）を付けて出す。
 - ユースケース `AnalyzeLocal`: 取り込んだテキストを *LocalSnapshot* にし、ポート `LocalPilotLookup` で各パイロットと一致するギャングを調べて `LocalAnalyzer` で評価する。空の一覧は外部に問い合わせず `safe` を返す。
-- ユースケース `LookupLocalPilots`（`LocalPilotLookup` の中身）: 名前を ID にし、プロフィールと戦闘履歴を読んで分類し（同時に 10 人まで）、ギャングと突き合わせる。名前が分からない人と、関係が `personalized` でないときの全員は neutral。ギャングが読めなければ、ギャングなしで答える。ほかのコンテキストから要るものは `LocalPilotSource`・`LocalRelationSource`・`LocalGangSource` で受け、`composition/` で Pilot・Diplomacy・Threat につなぐ。
+- ユースケース `LookupLocalPilots`（`LocalPilotLookup` の中身）: 名前を ID にし、プロフィールと戦闘履歴を読んで分類し（同時に 10 人まで）、ギャングと突き合わせる。突き合わせは `matchActiveGangs`。名前が分からない人と、関係が `personalized` でないときの全員は neutral。ギャングが読めなければ、ギャングなしで答える。ほかのコンテキストから要るものは `LocalPilotSource`・`LocalRelationSource`・`LocalGangSource` で受け、`composition/` で Pilot・Diplomacy・Threat につなぐ。
 
 ## Location（現在地）
 

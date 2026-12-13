@@ -1,6 +1,5 @@
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
-import { createToken } from "../../di/token";
 import type { CharacterId } from "../../shared-kernel/character-id.value";
 import { matchActiveGangs, type LocalActiveGang } from "../../domain/local/gang-matcher.service";
 import type {
@@ -154,7 +153,3 @@ async function mapWithConcurrency<T, R>(
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
-
-export const LOOKUP_LOCAL_PILOTS_USECASE_TOKEN = createToken<LookupLocalPilotsUseCase>(
-  "local.LookupLocalPilotsUseCase",
-);
