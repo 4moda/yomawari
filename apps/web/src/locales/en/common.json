@@ -86,7 +86,6 @@
   },
   "feed": {
     "heading": "Enemy reports",
-    "search": "System or pilot",
     "open": "Show {{system}} on the map",
     "jumpsAge_one": "{{count}} jump · {{age}}",
     "jumpsAge_other": "{{count}} jumps · {{age}}",

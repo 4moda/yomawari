@@ -22,11 +22,32 @@
   color: var(--color-text-muted);
 }
 
-.list {
+.list,
+.flow {
   display: flex;
-  flex-direction: column;
   gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.list {
+  flex-direction: column;
+}
+
+// Each pilot or ship only as wide as it needs, and never wider than the line (then its text is
+// cut off with an ellipsis).
+.flow {
+  flex-wrap: wrap;
+  column-gap: 12px;
+
+  > li {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  // The place kept for a missing portrait or logo, which lines rows up in a list, is not needed.
+  > li > span:empty {
+    display: none;
+  }
 }

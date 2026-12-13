@@ -37,7 +37,7 @@ describe("ReportFeedRow", () => {
     expect(row?.textContent).toContain("Jita0.92 jumps · 4m");
     expect(row?.hasAttribute("data-fresh")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Show Jita on the map" }));
-    expect(onOpen).toHaveBeenCalled();
+    expect(onOpen).toHaveBeenCalledWith(30000142);
   });
 
   it("shows no jumps while they are unknown, and marks a new report", () => {

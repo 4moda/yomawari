@@ -4,7 +4,7 @@ import type { FeedFilter } from "../../domain/report-feed.service";
 import { I18nProvider } from "../providers/i18n.provider";
 import { ReportFeedControls } from "./report-feed-controls.component";
 
-const filter: FeedFilter = { sort: "nearest", kind: "all", maxJumps: 5, text: "" };
+const filter: FeedFilter = { sort: "nearest", kind: "all", maxJumps: 5 };
 
 function show(located: boolean) {
   const onChange = vi.fn<(next: FeedFilter) => void>();
@@ -22,15 +22,11 @@ describe("ReportFeedControls", () => {
     fireEvent.change(select("Sort"), { target: { value: "newest" } });
     fireEvent.change(select("Kind"), { target: { value: "losses" } });
     fireEvent.change(select("Distance"), { target: { value: "" } });
-    fireEvent.change(screen.getByRole("searchbox", { name: "System or pilot" }), {
-      target: { value: "jita" },
-    });
 
     expect(onChange.mock.calls.map(([next]) => next)).toEqual([
       { ...filter, sort: "newest" },
       { ...filter, kind: "losses" },
       { ...filter, maxJumps: null },
-      { ...filter, text: "jita" },
     ]);
   });
 

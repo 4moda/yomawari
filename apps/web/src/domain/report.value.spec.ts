@@ -5,6 +5,8 @@ import {
   freshness,
   REPORT_LIFETIME_MS,
   type Report,
+  sameAges,
+  shareReports,
   type Sighting,
 } from "./report.value";
 
@@ -46,5 +48,29 @@ describe("report", () => {
     );
 
     expect(result).toEqual([report(2, null, seen(2)), report(1, seen(8), null)]);
+  });
+});
+
+describe("shareReports", () => {
+  const known = [report(1, seen(1)), report(2, seen(2))];
+
+  it("is the list from before when nothing changed", () => {
+    expect(shareReports(known, [report(1, seen(1)), report(2, seen(2))])).toBe(known);
+  });
+
+  it("keeps the object of a report that did not change", () => {
+    const next = shareReports(known, [report(2, seen(0)), report(1, seen(1))]);
+
+    expect(next).toEqual([report(2, seen(0)), report(1, seen(1))]);
+    expect(next[1]).toBe(known[0]);
+  });
+});
+
+describe("sameAges", () => {
+  it("holds until a side gets a minute older", () => {
+    const both = report(1, seen(1), seen(2.5));
+
+    expect(sameAges(both, NOW, NOW + 20_000)).toBe(true);
+    expect(sameAges(both, NOW, NOW + 40_000)).toBe(false);
   });
 });

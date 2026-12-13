@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { shipClass } from "../../domain/ship-class.service";
 import {
@@ -6,6 +7,7 @@ import {
   type Report,
   type ReportShip,
   type ReportShipCount,
+  sameAges,
   type Sighting,
 } from "../../domain/report.value";
 import { ShipClassShape } from "../atoms/ship-class-icon.component";
@@ -36,7 +38,7 @@ interface ReportMarkerProps {
  * cross with the lost ship's class, to the left. Not detailed: a coloured dot only. Decorative: the
  * map says the same in text beside it.
  */
-export function ReportMarker({ report, now, x, y, detailed, orbiting }: ReportMarkerProps) {
+function Marker({ report, now, x, y, detailed, orbiting }: ReportMarkerProps) {
   const { enemies, losses } = report;
   return (
     <g
@@ -58,6 +60,18 @@ export function ReportMarker({ report, now, x, y, detailed, orbiting }: ReportMa
     </g>
   );
 }
+
+/** Memoized: the map is drawn again with each answer, mostly with the same markers. */
+export const ReportMarker = memo(Marker, (before, after) => {
+  return (
+    before.report === after.report &&
+    before.x === after.x &&
+    before.y === after.y &&
+    before.detailed === after.detailed &&
+    before.orbiting === after.orbiting &&
+    sameAges(after.report, before.now, after.now)
+  );
+});
 
 function Enemies({ side, now, orbiting }: { side: Sighting; now: number; orbiting: boolean }) {
   const { t } = useTranslation();
