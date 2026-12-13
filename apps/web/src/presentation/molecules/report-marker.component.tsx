@@ -25,6 +25,8 @@ interface ReportMarkerProps {
   report: Report;
   /** The time ages are counted to. */
   now: number;
+  /** How long a report stays, in minutes: how fast it turns old. */
+  minutes: number;
   /** The system's point in the map's box. */
   x: number;
   y: number;
@@ -38,7 +40,7 @@ interface ReportMarkerProps {
  * cross with the lost ship's class, to the left. Not detailed: a coloured dot only. Decorative: the
  * map says the same in text beside it.
  */
-function Marker({ report, now, x, y, detailed, orbiting }: ReportMarkerProps) {
+function Marker({ report, now, minutes, x, y, detailed, orbiting }: ReportMarkerProps) {
   const { enemies, losses } = report;
   return (
     <g
@@ -52,8 +54,10 @@ function Marker({ report, now, x, y, detailed, orbiting }: ReportMarkerProps) {
           <circle className={styles[enemies === null ? "lost-dot" : "enemy-dot"]} r={4} />
         ) : (
           <>
-            {enemies !== null && <Enemies side={enemies} now={now} orbiting={orbiting} />}
-            {losses !== null && <Losses side={losses} now={now} />}
+            {enemies !== null && (
+              <Enemies side={enemies} now={now} minutes={minutes} orbiting={orbiting} />
+            )}
+            {losses !== null && <Losses side={losses} now={now} minutes={minutes} />}
           </>
         )}
       </g>
@@ -65,6 +69,7 @@ function Marker({ report, now, x, y, detailed, orbiting }: ReportMarkerProps) {
 export const ReportMarker = memo(Marker, (before, after) => {
   return (
     before.report === after.report &&
+    before.minutes === after.minutes &&
     before.x === after.x &&
     before.y === after.y &&
     before.detailed === after.detailed &&
@@ -73,9 +78,15 @@ export const ReportMarker = memo(Marker, (before, after) => {
   );
 });
 
-function Enemies({ side, now, orbiting }: { side: Sighting; now: number; orbiting: boolean }) {
+interface SideProps {
+  side: Sighting;
+  now: number;
+  minutes: number;
+}
+
+function Enemies({ side, now, minutes, orbiting }: SideProps & { orbiting: boolean }) {
   const { t } = useTranslation();
-  const age = freshness(side.at, now);
+  const age = freshness(side.at, now, minutes);
   // One icon each, named or not; from COUNT_FROM a single badge with the number (null).
   const icons =
     side.count >= COUNT_FROM
@@ -123,9 +134,12 @@ function Enemies({ side, now, orbiting }: { side: Sighting; now: number; orbitin
   );
 }
 
-function Losses({ side, now }: { side: Sighting; now: number }) {
+function Losses({ side, now, minutes }: SideProps) {
   return (
-    <g className={styles[freshness(side.at, now)]} transform={`translate(${String(-RING - 12)} 0)`}>
+    <g
+      className={styles[freshness(side.at, now, minutes)]}
+      transform={`translate(${String(-RING - 12)} 0)`}
+    >
       <path className={styles.cross} d="M-4-4 4 4M4-4-4 4" />
       <g className={styles["lost-ship"]} transform="translate(-15 0)">
         <circle className={styles.backing} r={8} />

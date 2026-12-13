@@ -3,6 +3,7 @@ import {
   ACTIVITY_SYSTEM_ID_PARAM,
   ACTIVITY_SYSTEM_KILLS_PATH,
   ACTIVITY_SYSTEMS_PATH,
+  RECENT_KILL_MINUTES_PARAM,
   type RecentKillDto,
   type RecentKillsResponse,
   type RecentPilotDto,
@@ -13,6 +14,7 @@ import {
   type SystemKillsResponse,
 } from "@yomawari/shared/activity";
 import { isApiErrorResponse } from "@yomawari/shared/api-error";
+import type { ReportMinutes } from "@yomawari/shared/settings";
 import { z } from "zod";
 import type { ActivityApi } from "../application/activity-api.port";
 import type { ApiResult } from "../application/map-api.port";
@@ -127,10 +129,13 @@ export class ActivityApiClient implements ActivityApi {
     return this.get(ACTIVITY_SYSTEMS_PATH, systemActivityResponseSchema);
   }
 
-  recentKills(): Promise<ApiResult<RecentKillsResponse>> {
-    return this.get(ACTIVITY_RECENT_KILLS_PATH, recentKillsResponseSchema, {
-      signal: AbortSignal.timeout(RECENT_KILLS_TIMEOUT_MS),
-    });
+  recentKills(minutes: ReportMinutes): Promise<ApiResult<RecentKillsResponse>> {
+    const query = new URLSearchParams({ [RECENT_KILL_MINUTES_PARAM]: String(minutes) });
+    return this.get(
+      `${ACTIVITY_RECENT_KILLS_PATH}?${query.toString()}`,
+      recentKillsResponseSchema,
+      { signal: AbortSignal.timeout(RECENT_KILLS_TIMEOUT_MS) },
+    );
   }
 
   systemKills(systemId: number): Promise<ApiResult<SystemKillsResponse>> {

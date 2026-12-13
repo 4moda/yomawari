@@ -35,6 +35,7 @@ describe("SettingsUseCase", () => {
       intelChannels: ["  Delve Intel  ", "Querious Intel"],
       watchRange: 5,
       locale: "en",
+      reportMinutes: 10,
     });
 
     expect(saved).toEqual({
@@ -42,6 +43,7 @@ describe("SettingsUseCase", () => {
       intelChannels: ["Delve Intel", "Querious Intel"],
       watchRange: 5,
       locale: "en",
+      reportMinutes: 10,
     });
     expect(await use.getForCharacter(pilotA)).toEqual(saved);
     expect(await use.getForCharacter(pilotB)).toEqual(defaultSettings(ownerIdForCharacter(pilotB)));
@@ -56,6 +58,7 @@ describe("SettingsUseCase", () => {
         intelChannels: ["Delve", "delve"],
         watchRange: 2,
         locale: "en",
+        reportMinutes: 10,
       }),
     ).rejects.toThrow(InvalidSettingsError);
     expect(repo.saved.size).toBe(0);

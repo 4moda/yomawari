@@ -1,8 +1,4 @@
-import {
-  RECENT_KILL_PILOTS_MAX,
-  RECENT_KILL_WINDOW_MS,
-  RECENT_KILLS_MAX,
-} from "@yomawari/shared/activity";
+import { RECENT_KILL_PILOTS_MAX, RECENT_KILLS_MAX } from "@yomawari/shared/activity";
 import { describe, expect, it, vi } from "vitest";
 import { Container } from "../../di/container";
 import { toCharacterId } from "../../shared-kernel/character-id.value";
@@ -50,7 +46,7 @@ function kill(
 function setUp(kills: ReturnType<typeof kill>[], names: [number, string][] = []) {
   const fetchRecentKills = vi.fn<KillmailSource["fetchRecentKills"]>(() => Promise.resolve(kills));
   const historySince = vi.fn<KillmailSource["historySince"]>(
-    () => new Date(NOW.getTime() - RECENT_KILL_WINDOW_MS),
+    () => new Date(NOW.getTime() - 10 * 60 * 1000),
   );
   const blockedUntil = vi.fn<KillmailSource["blockedUntil"]>(() => null);
   const resolveNames = vi.fn<EntityNameSource["resolveNames"]>(() =>
@@ -108,7 +104,22 @@ function listed(characterId: number, shipTypeId: number | null, shipGroupId: num
 }
 
 describe("GetRecentKillsUseCase", () => {
-  it("asks for the last 15 minutes and gives one entry per system, the newest kill first", async () => {
+  it("loads each window on its own, and shares the load of calls for the same one", async () => {
+    const { useCase, fetchRecentKills } = setUp([kill(1, 30000142, 9)]);
+
+    await Promise.all([
+      useCase.execute(null, 30),
+      useCase.execute(null, 30),
+      useCase.execute(null, 5),
+    ]);
+
+    expect(fetchRecentKills.mock.calls).toEqual([
+      [new Date(NOW.getTime() - 30 * 60 * 1000)],
+      [new Date(NOW.getTime() - 5 * 60 * 1000)],
+    ]);
+  });
+
+  it("asks for the last 10 minutes by default and gives one entry per system, the newest kill first", async () => {
     const { useCase, fetchRecentKills } = setUp([
       kill(1, 30000142, 9),
       kill(2, 30002813, 4),
@@ -117,7 +128,7 @@ describe("GetRecentKillsUseCase", () => {
 
     const result = await useCase.execute();
 
-    expect(fetchRecentKills).toHaveBeenCalledWith(new Date(NOW.getTime() - RECENT_KILL_WINDOW_MS));
+    expect(fetchRecentKills).toHaveBeenCalledWith(new Date(NOW.getTime() - 10 * 60 * 1000));
     expect(result.observedAt).toEqual(NOW);
     expect(result.kills.map((k) => [k.killmailId, k.killCount])).toEqual([
       [3, 2],

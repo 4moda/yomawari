@@ -297,10 +297,10 @@ export function createApiRoutes(
     {
       method: "GET",
       path: ACTIVITY_RECENT_KILLS_PATH,
-      handle: async ({ cookies }) => {
+      handle: async ({ query, cookies }) => {
         // Logged in, the viewer's friends are counted apart.
         const { token, clearSession } = await auth.esiToken(cookieValues(cookies));
-        const body = await controllers.activity.recentKills(token);
+        const body = await controllers.activity.recentKills(query, token);
         return {
           status: statusOf(body),
           body,

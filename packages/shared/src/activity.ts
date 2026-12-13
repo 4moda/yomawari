@@ -75,15 +75,16 @@ export interface SystemKillsResponse {
 
 /**
  * Path of the recent kills on the map: `GET /api/activity/recent-kills`. One entry for each system
- * where a player was last seen attacking or losing a ship in the last `RECENT_KILL_WINDOW_MS`,
- * the newest kill first. With a session, the viewer's friends are counted apart.
+ * where a player was last seen attacking or losing a ship in the window, the newest kill first.
+ * The window is the query's `RECENT_KILL_MINUTES_PARAM`: one of the report durations of the
+ * settings (settings.ts, `REPORT_MINUTES_CHOICES`), `REPORT_MINUTES_DEFAULT` without it. With a session, the viewer's friends are counted apart.
  * Errors: ApiErrorResponse (api-error.ts); `unavailable` while the server has no killmail data,
- * which is not the same as an empty list (no kills).
+ * which is not the same as an empty list (no kills); `badRequest` for another window.
  */
 export const ACTIVITY_RECENT_KILLS_PATH = "/api/activity/recent-kills";
 
-/** How long a kill counts as recent. */
-export const RECENT_KILL_WINDOW_MS = 15 * 60 * 1000;
+/** Query parameter of `ACTIVITY_RECENT_KILLS_PATH`: the window in minutes. */
+export const RECENT_KILL_MINUTES_PARAM = "minutes";
 
 /** The most systems one answer holds: the ones with the newest kills. */
 export const RECENT_KILLS_MAX = 200;
@@ -164,7 +165,7 @@ export interface RecentKillDto {
   readonly killCount: number;
   /** When the newest of them happened, UTC ISO 8601. */
   readonly newestKillAt: string;
-  /** Players seen attacking in this system in the last 15 minutes. */
+  /** Players seen attacking in this system in the window. */
   readonly attackers: RecentPlayersDto;
   /** Players who lost a ship in this system, and have not been seen since. */
   readonly losses: RecentPlayersDto & {
@@ -177,7 +178,7 @@ export interface RecentKillDto {
 export interface RecentKillsResponse {
   readonly kills: readonly RecentKillDto[];
   /**
-   * UTC ISO 8601: the kills go back to here. Later than `observedAt - RECENT_KILL_WINDOW_MS` while
+   * UTC ISO 8601: the kills go back to here. Later than `observedAt` minus the window while
    * the server warms up: then a system without an entry may still have had kills.
    */
   readonly since: string;

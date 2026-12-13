@@ -204,7 +204,7 @@ describe("ActivityController", () => {
         ]),
     });
 
-    expect(await controller.recentKills(null)).toMatchObject({
+    expect(await controller.recentKills({}, null)).toMatchObject({
       kills: [
         {
           killmailId: 1001,
@@ -227,7 +227,9 @@ describe("ActivityController", () => {
       fetchRecentKills: () => Promise.reject(new Error("No current data")),
     });
 
-    expect(await controller.recentKills(null)).toMatchObject({ error: { code: "unavailable" } });
+    expect(await controller.recentKills({}, null)).toMatchObject({
+      error: { code: "unavailable" },
+    });
   });
 
   it("says until when the feed is blocked, also while older kills are still there", async () => {
@@ -237,7 +239,7 @@ describe("ActivityController", () => {
       fetchRecentKills: () => Promise.resolve([]),
     });
 
-    expect(await controller.recentKills(null)).toMatchObject({
+    expect(await controller.recentKills({}, null)).toMatchObject({
       error: { code: "unavailable", retryAt: "2026-12-08T13:00:00.000Z" },
     });
   });

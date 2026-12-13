@@ -1247,7 +1247,7 @@ describe("UniverseMap reports", () => {
     const { svg } = show({ reports, now });
 
     expect(svg.querySelectorAll("[data-system]")).toHaveLength(1);
-    const list = screen.getByRole("list", { name: "Reports from the last 15 minutes" });
+    const list = screen.getByRole("list", { name: "Reports from the last 10 minutes" });
     expect(list.textContent).toBe("Jita: 1 enemy pilot, 2 min ago. ");
   });
 });

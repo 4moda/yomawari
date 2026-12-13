@@ -8,6 +8,8 @@ interface ReportDetailsProps {
   report: Report | undefined;
   /** Whether having no report means that nothing was reported (`Reports.complete`). */
   complete: boolean;
+  /** How long a report stays, in minutes. */
+  minutes: number;
   /** The time ages are counted to. */
   now: number;
   /**
@@ -22,13 +24,21 @@ interface ReportDetailsProps {
  * Without a report it says so (or that the reports are not all in yet), and that this does not mean
  * safe.
  */
-export function ReportDetails({ report, complete, now, detailed = false }: ReportDetailsProps) {
+export function ReportDetails({
+  report,
+  complete,
+  minutes,
+  now,
+  detailed = false,
+}: ReportDetailsProps) {
   const { t } = useTranslation();
 
   if (report === undefined) {
     return (
       <div className={styles.details}>
-        <p className={styles.line}>{t(complete ? "report.none" : "report.incomplete")}</p>
+        <p className={styles.line}>
+          {t(complete ? "report.none" : "report.incomplete", { minutes })}
+        </p>
         <p className={styles.note}>{t("report.notSafe")}</p>
       </div>
     );

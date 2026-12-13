@@ -14,6 +14,7 @@ function show(props: Partial<ComponentProps<typeof ReportCard>> = {}) {
       jumps={3}
       report={undefined}
       complete
+      minutes={5}
       now={0}
       at={{ point: { x: 10, y: 20 }, frame: { width: 800, height: 600 } }}
       {...props}
@@ -30,7 +31,7 @@ describe("ReportCard", () => {
     expect(card.textContent).toContain("Jita 0.9");
     expect(card.textContent).toContain("Kimotoro · The Forge");
     expect(card.textContent).toContain("3 jumps from you");
-    expect(card.textContent).toContain("No reports in the last 15 minutes.");
+    expect(card.textContent).toContain("No reports in the last 5 minutes.");
     // Unmeasured in this DOM, so beside the point; e2e checks the fit with a real size.
     expect(card.style.left).toBe("34px");
   });

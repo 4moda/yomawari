@@ -19,6 +19,7 @@ function settings(
     intelChannels: ["Delve Intel", "Querious Intel"],
     watchRange: 4,
     locale: "en",
+    reportMinutes: 10,
     ...overrides,
   });
 }
@@ -91,6 +92,18 @@ describe("SqliteSettingsRepository", () => {
     );
 
     expect(await store.get(ownerA)).toBeNull();
+  });
+
+  it("reads a row saved before the report duration with the default, keeping the rest", async () => {
+    const db = new DatabaseSync(":memory:");
+    const store = new SqliteSettingsRepository(db);
+    const body = JSON.stringify({ intelChannels: ["Delve Intel"], watchRange: 4, locale: "en" });
+    db.prepare("INSERT INTO settings (id, shape, body, expires_at) VALUES (?, 1, ?, NULL)").run(
+      ownerA,
+      body,
+    );
+
+    expect(await store.get(ownerA)).toMatchObject({ watchRange: 4, reportMinutes: 10 });
   });
 
   it("throws for a row of the current shape that is not valid settings", async () => {

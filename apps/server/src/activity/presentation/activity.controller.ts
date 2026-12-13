@@ -1,11 +1,13 @@
 import {
   ACTIVITY_SYSTEM_ID_PARAM,
+  RECENT_KILL_MINUTES_PARAM,
   type RecentKillsResponse,
   type RecentPlayersDto,
   type SystemActivityResponse,
   type SystemKillsResponse,
 } from "@yomawari/shared/activity";
 import { apiError, type ApiErrorResponse } from "@yomawari/shared/api-error";
+import { REPORT_MINUTES_CHOICES, REPORT_MINUTES_DEFAULT } from "@yomawari/shared/settings";
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
@@ -64,8 +66,19 @@ export class ActivityController {
     }
   }
 
-  /** Where players were seen in the last 15 minutes; `viewer` tells their friends apart. */
-  async recentKills(viewer: ViewerAuth | null): Promise<RecentKillsResponse | ApiErrorResponse> {
+  /** Where players were seen in the query's window; `viewer` tells their friends apart. */
+  async recentKills(
+    query: Readonly<Record<string, string>>,
+    viewer: ViewerAuth | null,
+  ): Promise<RecentKillsResponse | ApiErrorResponse> {
+    const text = query[RECENT_KILL_MINUTES_PARAM] ?? String(REPORT_MINUTES_DEFAULT);
+    const minutes = REPORT_MINUTES_CHOICES.find((choice) => String(choice) === text);
+    if (minutes === undefined) {
+      return apiError(
+        "badRequest",
+        `${RECENT_KILL_MINUTES_PARAM} must be one of: ${REPORT_MINUTES_CHOICES.join(", ")}`,
+      );
+    }
     // Said even while older kills are still here: they are no longer being refreshed.
     const blocked = this.getRecentKills.blockedUntil();
     if (blocked !== null) {
@@ -73,7 +86,7 @@ export class ActivityController {
     }
     try {
       const { kills, since, truncated, personalized, observedAt } =
-        await this.getRecentKills.execute(viewer);
+        await this.getRecentKills.execute(viewer, minutes);
       return {
         kills: kills.map(({ attackers, losses, ...kill }) => ({
           ...kill,

@@ -1,9 +1,6 @@
-import {
-  RECENT_KILL_WINDOW_MS,
-  type RecentKillsResponse,
-  type RecentPlayersDto,
-} from "@yomawari/shared/activity";
-import { startTransition, useEffect, useState } from "react";
+import type { RecentKillsResponse, RecentPlayersDto } from "@yomawari/shared/activity";
+import { REPORT_MINUTES_DEFAULT, type ReportMinutes } from "@yomawari/shared/settings";
+import { startTransition, useEffect, useMemo, useState } from "react";
 import {
   currentReports,
   type Report,
@@ -25,12 +22,14 @@ export const KILL_REPORTS_MAX_WAIT_MS = 60_000;
 const CLOCK_TOLERANCE_MS = 5_000;
 
 export interface Reports {
+  /** How long a report stays, in minutes: what the answers were asked for. */
+  readonly minutes: ReportMinutes;
   readonly reports: readonly Report[];
   /** The time the ages are counted to, on this computer's clock. */
   readonly now: number;
   /**
    * Whether a system without a report really had none: the last answer was read, reaches back the
-   * whole window (the server may be warming up) and left no system out.
+   * whole window, `minutes` (the server may be warming up) and left no system out.
    */
   readonly complete: boolean;
   /** Logged in, but the server could not read the contacts: friends may show as enemies. */
@@ -53,6 +52,7 @@ export interface Reports {
 }
 
 const NONE: Reports = {
+  minutes: REPORT_MINUTES_DEFAULT,
   reports: [],
   now: 0,
   complete: false,
@@ -107,18 +107,18 @@ function toReports({ kills }: RecentKillsResponse, offset: number): Report[] {
 }
 
 /** What an answer says about itself. */
-function toCoverage(response: RecentKillsResponse, offset: number) {
+function toCoverage(response: RecentKillsResponse, offset: number, minutes: ReportMinutes) {
   const { since, truncated, personalized, observedAt } = response;
   const covered = Date.parse(observedAt) - Date.parse(since);
   return {
-    historyFrom: covered >= RECENT_KILL_WINDOW_MS ? null : Date.parse(since) + offset,
+    historyFrom: covered >= minutes * 60_000 ? null : Date.parse(since) + offset,
     truncated,
     personalized,
   };
 }
 
 /**
- * The recent kills as reports, asked again every few seconds while the tab is visible or
+ * The recent kills of the last `minutes` as reports, asked again every few seconds while the tab is visible or
  * `ownWindow` (a window showing them) is open, and at once
  * when the login changes (friends are told apart for each character). A failure (503 while the
  * server has no data, no network) keeps what is known, which still ages and goes, and doubles the
@@ -127,12 +127,15 @@ function toCoverage(response: RecentKillsResponse, offset: number) {
 export function useKillReports(
   characterId: number | null,
   ownWindow: Window | null = null,
+  minutes: ReportMinutes = REPORT_MINUTES_DEFAULT,
 ): Reports {
   const api = useActivityApi();
   // `offset`: this computer's clock minus the server's, as last used.
   const [state, setState] = useState<
     Reports & { characterId: number | null; offset: number | null }
-  >({ ...NONE, characterId, offset: null });
+  >({ ...NONE, minutes, characterId, offset: null });
+  // The same object over renders: the feed goes by it to tell what is new.
+  const none = useMemo(() => ({ ...NONE, minutes }), [minutes]);
 
   useEffect(() => {
     let ended = false;
@@ -143,7 +146,7 @@ export function useKillReports(
     const ask = async () => {
       timer.cancel();
       asking = true;
-      const result = await api.recentKills().catch(() => null);
+      const result = await api.recentKills(minutes).catch(() => null);
       asking = false;
       if (ended) return;
       const now = Date.now();
@@ -152,7 +155,9 @@ export function useKillReports(
       // A transition: React draws a new answer in small slices, and input stays responsive.
       startTransition(() => {
         setState((last) => {
-          const known = last.characterId === characterId ? last.reports : [];
+          // An answer for another login or window says nothing about this one.
+          const same = last.characterId === characterId && last.minutes === minutes;
+          const known = same ? last.reports : [];
           let { offset } = last;
           if (result?.kind === "ok") {
             const measured = now - Date.parse(result.value.observedAt);
@@ -160,13 +165,14 @@ export function useKillReports(
               offset = measured;
           }
           const answered = result?.kind === "ok" ? toReports(result.value, offset ?? 0) : known;
-          const reports = shareReports(known, currentReports(answered, now));
+          const reports = shareReports(known, currentReports(answered, now, minutes));
           // A failed try says nothing new about the answer before it.
-          const before = last.characterId === characterId ? last : NONE;
+          const before = same ? last : NONE;
           const { historyFrom, truncated, personalized } =
-            result?.kind === "ok" ? toCoverage(result.value, offset ?? 0) : before;
+            result?.kind === "ok" ? toCoverage(result.value, offset ?? 0, minutes) : before;
           const loaded = result?.kind === "ok" || before.loaded;
           const next = {
+            minutes,
             reports,
             now,
             complete: result?.kind === "ok" && historyFrom === null && !truncated,
@@ -208,8 +214,9 @@ export function useKillReports(
       timer.cancel();
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [api, characterId, ownWindow]);
+  }, [api, characterId, ownWindow, minutes]);
 
-  // Another character's friends are not this one's: show nothing until the next answer.
-  return state.characterId === characterId ? state : NONE;
+  // Another character's friends are not this one's, and one window's answer does not cover another:
+  // show nothing until the next answer.
+  return state.characterId === characterId && state.minutes === minutes ? state : none;
 }

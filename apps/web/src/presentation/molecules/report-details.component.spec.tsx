@@ -33,7 +33,7 @@ const report: Report = {
 
 function show(value: Report | undefined, detailed = false, complete = true) {
   const { container } = render(
-    <ReportDetails report={value} complete={complete} now={NOW} detailed={detailed} />,
+    <ReportDetails report={value} complete={complete} minutes={10} now={NOW} detailed={detailed} />,
     {
       wrapper: I18nProvider,
     },
@@ -77,7 +77,7 @@ describe("ReportDetails", () => {
 
   it("does not call a system without a report safe", () => {
     expect(show(undefined).text).toBe(
-      "No reports in the last 15 minutes.This does not mean the system is safe.",
+      "No reports in the last 10 minutes.This does not mean the system is safe.",
     );
   });
 });

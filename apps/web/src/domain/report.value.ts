@@ -51,17 +51,16 @@ export interface ReportPilot extends ReportShip {
   readonly seenAt: number;
 }
 
-/** How long a sighting stays on the map. */
-export const REPORT_LIFETIME_MS = 15 * 60 * 1000;
-
 /** How new a sighting is: what the marker's movement and strength say. */
 export type Freshness = "new" | "recent" | "older" | "stale";
 
-export function freshness(at: number, now: number): Freshness {
+export function freshness(at: number, now: number, lifetime: number): Freshness {
   const minutes = (now - at) / 60_000;
-  if (minutes < 3) return "new";
-  if (minutes < 7) return "recent";
-  return minutes < 12 ? "older" : "stale";
+  // Shares of the lifetime (in minutes), in whole minutes: ages are drawn by the minute (`sameAges`).
+  const until = (share: number) => Math.round(share * lifetime);
+  if (minutes < until(0.2)) return "new";
+  if (minutes < until(0.45)) return "recent";
+  return minutes < until(0.8) ? "older" : "stale";
 }
 
 /** Whole minutes since `at`, 0 for one from the future (a clock that is off). */
@@ -75,12 +74,16 @@ export function newestAt({ enemies, losses }: Report): number {
 }
 
 /**
- * The reports still on the map at `now`: each side goes `REPORT_LIFETIME_MS` after it was seen,
+ * The reports still on the map at `now`: each side goes `lifetime` minutes after it was seen,
  * and a report with neither goes. The newest comes first.
  */
-export function currentReports(reports: readonly Report[], now: number): Report[] {
+export function currentReports(
+  reports: readonly Report[],
+  now: number,
+  lifetime: number,
+): Report[] {
   const current = (side: Sighting | null) =>
-    side !== null && now - side.at < REPORT_LIFETIME_MS ? side : null;
+    side !== null && now - side.at < lifetime * 60_000 ? side : null;
   return reports
     .map((report) => ({
       ...report,

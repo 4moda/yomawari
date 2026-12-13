@@ -19,6 +19,7 @@ import { useKillReports } from "../hooks/use-kill-reports.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import { useLoginFailed } from "../hooks/use-login-failed.hook";
 import { usePlayerLocation } from "../hooks/use-player-location.hook";
+import { useReportMinutes } from "../hooks/use-report-minutes.hook";
 import { useSovereignty } from "../hooks/use-sovereignty.hook";
 import { useUniverse } from "../hooks/use-universe.hook";
 import { AccountStatus } from "../molecules/account-status.component";
@@ -64,7 +65,8 @@ export function AppPage() {
     close: closeFeedWindow,
   } = useOwnWindow(t("feed.window.title"));
   // Who was seen where lately, without the character's friends: the map's markers and the feed.
-  const killReports = useKillReports(characterId, feedWindow);
+  const reportMinutes = useReportMinutes(characterId);
+  const killReports = useKillReports(characterId, feedWindow, reportMinutes);
   const { reports, now, complete, contactsMissing } = killReports;
   // Where the character is (asked again and again while logged in), and whether the map follows.
   const player = usePlayerLocation(characterId, feedWindow);
@@ -241,6 +243,7 @@ export function AppPage() {
             universe={universe}
             jumpBridges={jumpBridges}
             reports={reports}
+            reportMinutes={reportMinutes}
             now={now}
             reportsComplete={complete}
             contactsMissing={contactsMissing}
@@ -298,6 +301,7 @@ export function AppPage() {
                   system={selectedSystem}
                   report={reports.find(({ systemId }) => systemId === selected)}
                   now={now}
+                  reportMinutes={reportMinutes}
                   reportsComplete={complete}
                 />
               </div>
