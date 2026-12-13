@@ -362,8 +362,12 @@ export function SettingsPage({ open, onClose }: SettingsPageProps) {
       ref={dialog}
       className={styles.dialog}
       aria-labelledby={titleId}
-      // Esc closes the dialog by itself.
-      onClose={onClose}
+      // Esc closes the dialog by itself, and only that asks to close. The close() above sends
+      // this event too, but later, at the browser's next frame: by then back or forward may
+      // have asked for the dialog again (`open`), or even reopened it (`element.open`).
+      onClose={(event) => {
+        if (open && !event.currentTarget.open) onClose();
+      }}
       // A click on the backdrop has the dialog itself as its target, and so has one whose press
       // and release are on different sides of the dialog's edge. Both must be on the backdrop,
       // so that a text selection dragged out of or into the dialog does not close it.
