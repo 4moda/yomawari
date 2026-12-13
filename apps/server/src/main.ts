@@ -4,7 +4,12 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ZKILLBOARD_FEED_TOKEN } from "./activity/infrastructure/zkillboard-feed.client";
 import { UniverseFileRepository } from "./cartography/infrastructure/universe-file.repository";
-import { createAppFromContainer, createContainer, type AppAuth } from "./composition-root";
+import {
+  createAppFromContainer,
+  createContainer,
+  ESI_SCOPES,
+  type AppAuth,
+} from "./composition-root";
 import { registerSqliteStorage } from "./composition/sqlite.registry";
 import { loadAuthSettings } from "./identity/infrastructure/auth-settings.loader";
 import { EveSsoClient } from "./identity/infrastructure/eve-sso.client";
@@ -44,7 +49,7 @@ console.log(`Database: ${dbPath}`);
 console.log(
   auth.sso === null
     ? "EVE SSO is not configured (set EVE_SSO_CLIENT_ID and EVE_SSO_CLIENT_SECRET): login is off"
-    : `EVE SSO: callback ${auth.sso.callbackUrl}, scopes: ${auth.sso.scopes.join(" ") || "none"}`,
+    : `EVE SSO: callback ${auth.sso.callbackUrl}, scopes: ${ESI_SCOPES.join(" ")}`,
 );
 
 // The process just ends on Ctrl+C; SQLite keeps the file consistent without a close.
@@ -52,7 +57,7 @@ const options: AppAuth = {
   registerStorage: (container) => {
     registerSqliteStorage(container, db);
   },
-  sso: auth.sso === null ? null : new EveSsoClient(auth.sso),
+  sso: auth.sso === null ? null : new EveSsoClient({ ...auth.sso, scopes: ESI_SCOPES }),
   webUrl: auth.webUrl,
   secureCookies: auth.secureCookies,
 };

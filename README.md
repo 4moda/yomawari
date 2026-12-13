@@ -35,6 +35,24 @@ yarn check     # lint, format, types, file rules, tests, build
 
 `yarn workspace @yomawari/server sde:import` refreshes the universe file (`data/universe.json`, the map for the server and the web) from CCP's static data export; commit the changed file. The server loads this file at startup; set `UNIVERSE_PATH` to load another one.
 
+### EVE SSO login
+
+Without it the server runs, but nobody can log in. To enable it:
+
+1. Create an application at [developers.eveonline.com](https://developers.eveonline.com/) with the callback URL `http://localhost:5173/api/auth/callback`.
+2. Add all of these scopes to the application. The server asks for them at every login, and CCP refuses the login with `invalid_scope` if one is missing.
+
+   | Scope | Used for |
+   |---|---|
+   | `esi-location.read_location.v1` | your position on the map |
+   | `esi-characters.read_contacts.v1` | standings from your contacts |
+   | `esi-corporations.read_contacts.v1` | standings from your corporation's contacts |
+   | `esi-alliances.read_contacts.v1` | standings from your alliance's contacts |
+
+3. Copy `apps/server/.env.example` to `apps/server/.env` and fill in the client ID and secret.
+
+A login keeps the scopes it was made with: log in again after the list grows.
+
 `yarn e2e` starts both and runs the browser tests with screenshots (`yarn e2e:update` refreshes them; first run `yarn workspace @yomawari/web playwright install chromium`).
 
 EVE Online and all related materials are trademarks of CCP hf. This project is not affiliated with CCP.

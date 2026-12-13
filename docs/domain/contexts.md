@@ -149,7 +149,7 @@
 ## Location（現在地）
 
 - ログインしたキャラクターが今いる星系（*SystemId*）。ESI の写しだけで、保存も履歴も持たない。
-- ユースケース `GetPlayerLocation`: ESI の現在地（ポート `LocationSource`、スコープ `esi-location.read_location.v1`）を返す。スコープがないか、使えるリフレッシュトークンがない（もらえなかった、CCP で取り消された）ときは、ESI に聞かずに `scopeMissing`（利用者はログインし直す。スコープが足りなければ先にサーバーの設定に足す）。
+- ユースケース `GetPlayerLocation`: ESI の現在地（ポート `LocationSource`、スコープ `esi-location.read_location.v1`）を返す。スコープがないか、使えるリフレッシュトークンがない（もらえなかった、CCP で取り消された）ときは、ESI に聞かずに `scopeMissing`（利用者はログインし直す。求めるスコープはコードが持つ。[ADR 0010](../adr/0010-eve-sso-and-sessions.md)）。
 - API `GET /api/location`: `{ "status": "located", "systemId" }` か `{ "status": "scopeMissing" }`。ログインしていなければ 401、ESI やアクセストークンの取り直しに失敗したら 503。
 - ESI の返事は `Expires`（約 5 秒）までキャラクターごとに覚えるので、タブをいくつ開いても ESI への要求は増えない。
 - web は、ログイン中でタブが見えている間、約 7 秒ごとに聞く。503 などで読めなければ、前の星系のまま、間隔を倍にする（最長 1 分）。`scopeMissing` と 401 では聞くのをやめる。

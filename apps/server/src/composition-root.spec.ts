@@ -34,6 +34,7 @@ import {
   createApp,
   createAppFromContainer,
   createContainer,
+  ESI_SCOPES,
   type AppAuth,
 } from "./composition-root";
 import { registerMemoryStorage } from "./composition/memory.registry";
@@ -135,6 +136,18 @@ function auth(configured: boolean): AppAuth {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe("ESI_SCOPES", () => {
+  // The README lists the same ones for developers.eveonline.com.
+  it("asks only for the scopes the features use", () => {
+    expect(ESI_SCOPES).toEqual([
+      "esi-location.read_location.v1",
+      "esi-characters.read_contacts.v1",
+      "esi-corporations.read_contacts.v1",
+      "esi-alliances.read_contacts.v1",
+    ]);
+  });
 });
 
 describe("createApp", () => {

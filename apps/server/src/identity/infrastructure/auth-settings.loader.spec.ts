@@ -19,12 +19,11 @@ describe("loadAuthSettings", () => {
     expect(loadAuthSettings(env).sso).toBeNull();
   });
 
-  it("reads the client, the callback URL and the scopes", () => {
+  it("reads the client and the callback URL", () => {
     const settings = loadAuthSettings({
       EVE_SSO_CLIENT_ID: "id",
       EVE_SSO_CLIENT_SECRET: "secret",
       EVE_SSO_CALLBACK_URL: "https://yomawari.example/api/auth/callback",
-      EVE_SSO_SCOPES: "  a.v1   b.v1 ",
     });
 
     expect(settings).toEqual({
@@ -32,17 +31,20 @@ describe("loadAuthSettings", () => {
         clientId: "id",
         clientSecret: "secret",
         callbackUrl: "https://yomawari.example/api/auth/callback",
-        scopes: ["a.v1", "b.v1"],
       },
       webUrl: "https://yomawari.example/",
       secureCookies: true,
     });
   });
 
-  it("asks for no scopes by default", () => {
-    const env = { EVE_SSO_CLIENT_ID: "id", EVE_SSO_CLIENT_SECRET: "secret", EVE_SSO_SCOPES: "" };
+  it("ignores EVE_SSO_SCOPES, which an older .env may still have", () => {
+    const env = {
+      EVE_SSO_CLIENT_ID: "id",
+      EVE_SSO_CLIENT_SECRET: "secret",
+      EVE_SSO_SCOPES: "a.v1",
+    };
 
-    expect(loadAuthSettings(env).sso?.scopes).toEqual([]);
+    expect(loadAuthSettings(env).sso).not.toHaveProperty("scopes");
   });
 
   it.each(["not a url", "localhost:5173/api/auth/callback"])(

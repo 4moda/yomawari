@@ -6,7 +6,7 @@ export const DEFAULT_CALLBACK_URL = "http://localhost:5173/api/auth/callback";
 /** The auth settings the server is built with. */
 export interface AuthSettings {
   /** null when EVE_SSO_CLIENT_ID or EVE_SSO_CLIENT_SECRET is missing: login is unavailable. */
-  readonly sso: EveSsoConfig | null;
+  readonly sso: Omit<EveSsoConfig, "scopes"> | null;
   /** The web's root (the callback URL's origin): where a login ends, and the CSRF origin. */
   readonly webUrl: string;
   /** Secure (__Host-) cookies when the callback URL is https. */
@@ -21,16 +21,12 @@ export function loadAuthSettings(env: Readonly<Record<string, string | undefined
   const clientId = env["EVE_SSO_CLIENT_ID"]?.trim() ?? "";
   const clientSecret = env["EVE_SSO_CLIENT_SECRET"]?.trim() ?? "";
   const callbackUrl = env["EVE_SSO_CALLBACK_URL"]?.trim() || DEFAULT_CALLBACK_URL;
-  const scopes = (env["EVE_SSO_SCOPES"] ?? "").split(/\s+/).filter((scope) => scope !== "");
   const callback = new URL(callbackUrl);
   if (callback.protocol !== "http:" && callback.protocol !== "https:") {
     throw new Error(`EVE_SSO_CALLBACK_URL must be an http or https URL, got ${callbackUrl}`);
   }
   return {
-    sso:
-      clientId === "" || clientSecret === ""
-        ? null
-        : { clientId, clientSecret, callbackUrl, scopes },
+    sso: clientId === "" || clientSecret === "" ? null : { clientId, clientSecret, callbackUrl },
     webUrl: `${callback.origin}/`,
     secureCookies: callback.protocol === "https:",
   };
