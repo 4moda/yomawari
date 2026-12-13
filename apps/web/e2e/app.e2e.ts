@@ -1722,3 +1722,69 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
   await expect(feed.locator("li[data-fresh]")).toHaveCount(0);
   await expect(page).toHaveScreenshot("report-feed-min-width.png", { fullPage: true });
 });
+
+// The feed's own window (ADR 0016). Playwright never delivers what a new window loads while any
+// route is set, so its pictures stay empty here (they load in a browser) and are masked.
+for (const kind of ["Picture-in-Picture", "popup"] as const) {
+  test(`the feed moves to its own window and back: ${kind} (server mocked)`, async ({ page }) => {
+    test.slow(); // It waits for real polls in the new window.
+    if (kind === "popup") {
+      // As in a browser without Document Picture-in-Picture.
+      await page.addInitScript(() => {
+        Object.defineProperty(window, "documentPictureInPicture", { value: undefined });
+      });
+    }
+    let kills: ReturnType<typeof report>[] = [];
+    await page.route("**/api/activity/recent-kills", (route) =>
+      route.fulfill({
+        json: { since: ago(15 * 60), truncated: false, personalized: true, observedAt, kills },
+      }),
+    );
+    await page.route("https://images.evetech.net/**", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
+      }),
+    );
+    await page.goto("/");
+    const map = page.getByRole("img", { name: "Universe map" });
+    await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+    const here = page.getByRole("region", { name: "Enemy reports" });
+    await expect(here).toContainText("No reports in the last 15 minutes.");
+
+    const opened = page.context().waitForEvent("page");
+    await here.getByRole("button", { name: "Open the feed in its own window" }).click();
+    const own = await opened;
+    const feed = own.getByRole("region", { name: "Enemy reports" });
+    await expect(feed).toContainText("No reports in the last 15 minutes.");
+    await expect(here).toBeHidden();
+    await expect(page.getByText("The feed is in its own window.")).toBeVisible();
+    await expect(own).toHaveTitle("Enemy reports – yomawari");
+    // The theme is there, and no quirks mode.
+    await expect(own.locator("html")).toHaveCSS("background-color", "rgb(15, 20, 25)");
+    expect(await own.evaluate(() => document.compatMode)).toBe("CSS1Compat");
+
+    // The tab goes behind the game: the open window still gets news.
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    kills = [report(30000142, side(10, [25], 90), nobody)];
+    await expect(feed).toContainText("Jita", { timeout: 20_000 });
+    kills = [report(30000145, side(30, [26], 30), nobody), ...kills];
+    await expect(feed).toContainText("New Caldari", { timeout: 20_000 });
+    if (kind === "Picture-in-Picture") {
+      await own.setViewportSize({ width: 360, height: 640 });
+      await expect(feed.locator("li[data-fresh]")).toHaveCount(0, { timeout: 20_000 });
+      await expect(own).toHaveScreenshot("report-feed-window.png", { mask: [own.locator("img")] });
+    }
+
+    // A row takes the main map there.
+    await feed.getByRole("button", { name: "Show Jita on the map" }).click();
+    await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
+
+    await own.close();
+    await expect(here).toContainText("New Caldari");
+    await expect(page.getByText("The feed is in its own window.")).toBeHidden();
+  });
+}

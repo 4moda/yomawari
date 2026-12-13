@@ -119,7 +119,14 @@
     "noGates": "Jumps cannot be counted from a system without stargates (wormhole space).",
     "showing": "Showing {{shown}} of {{total}}",
     "noMatches": "No reports match the filters.",
-    "notSafe": "This does not mean anywhere is safe."
+    "notSafe": "This does not mean anywhere is safe.",
+    "window": {
+      "open": "Open the feed in its own window",
+      "title": "Enemy reports – yomawari",
+      "detached": "The feed is in its own window.",
+      "close": "Show it here",
+      "blocked": "The browser did not open the window. Allow pop-ups for this page and try again."
+    }
   },
   "location": {
     "here": "{{name}} is in {{system}}.",

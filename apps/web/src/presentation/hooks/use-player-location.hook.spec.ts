@@ -149,4 +149,17 @@ describe("usePlayerLocation", () => {
     await wait(0);
     expect(api.current).toHaveBeenCalledTimes(2);
   });
+
+  it("goes on from a hidden tab while its own window is open", async () => {
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    const api = fakeApi(jita);
+    renderHook(() => usePlayerLocation(91000001, window), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(LocationApiProvider, { api, children }),
+    });
+
+    await wait(7000);
+
+    expect(api.current).toHaveBeenCalledTimes(2);
+  });
 });

@@ -114,12 +114,16 @@ function toCoverage(response: RecentKillsResponse, offset: number) {
 }
 
 /**
- * The recent kills as reports, asked again every few seconds while the tab is visible, and at once
+ * The recent kills as reports, asked again every few seconds while the tab is visible or
+ * `ownWindow` (a window showing them) is open, and at once
  * when the login changes (friends are told apart for each character). A failure (503 while the
  * server has no data, no network) keeps what is known, which still ages and goes, and doubles the
  * wait, up to a minute. While there is nothing to show, nothing renders again.
  */
-export function useKillReports(characterId: number | null): Reports {
+export function useKillReports(
+  characterId: number | null,
+  ownWindow: Window | null = null,
+): Reports {
   const api = useActivityApi();
   // `offset`: this computer's clock minus the server's, as last used.
   const [state, setState] = useState<
@@ -129,11 +133,14 @@ export function useKillReports(characterId: number | null): Reports {
   useEffect(() => {
     let ended = false;
     let asking = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: number | undefined;
     let wait = KILL_REPORTS_POLL_MS;
+    // A hidden tab's timers are slowed to as little as one a minute: the open window's are not.
+    const timers = ownWindow ?? window;
+    const wanted = () => ownWindow !== null || !document.hidden;
 
     const ask = async () => {
-      clearTimeout(timer);
+      timers.clearTimeout(timer);
       timer = undefined;
       asking = true;
       const result = await api.recentKills().catch(() => null);
@@ -182,11 +189,11 @@ export function useKillReports(characterId: number | null): Reports {
           return unchanged ? last : next;
         });
       });
-      if (!document.hidden) timer = setTimeout(() => void ask(), wait);
+      if (wanted()) timer = timers.setTimeout(() => void ask(), wait);
     };
     const onVisibilityChange = () => {
-      if (document.hidden) {
-        clearTimeout(timer);
+      if (!wanted()) {
+        timers.clearTimeout(timer);
         timer = undefined;
       } else if (!asking && timer === undefined) {
         void ask();
@@ -194,13 +201,13 @@ export function useKillReports(characterId: number | null): Reports {
     };
 
     document.addEventListener("visibilitychange", onVisibilityChange);
-    if (!document.hidden) void ask();
+    if (wanted()) void ask();
     return () => {
       ended = true;
-      clearTimeout(timer);
+      timers.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [api, characterId]);
+  }, [api, characterId, ownWindow]);
 
   // Another character's friends are not this one's: show nothing until the next answer.
   return state.characterId === characterId ? state : NONE;
