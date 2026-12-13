@@ -161,6 +161,18 @@ describe("SettingsPage", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("ignores the close event of its own close() that arrives late", () => {
+    const { onClose, rerender } = show(fakeSettings());
+    const dialog = screen.getByRole<HTMLDialogElement>("dialog");
+    // Reopened before the event of an earlier close() arrived.
+    fireEvent(dialog, new Event("close"));
+    // Closed by the page, and asked for again before it could reopen.
+    rerender(<SettingsPage open={false} onClose={onClose} />);
+    fireEvent(dialog, new Event("close"));
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("goes back to the channel input from another category when the draft is invalid", async () => {
     const settings = fakeSettings();
     show(settings);
