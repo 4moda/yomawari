@@ -2,7 +2,7 @@ import type { UniverseSystem } from "@yomawari/shared/universe";
 import { memo, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type FeedFilter, feedEntries, sightingKeys } from "../../domain/report-feed.service";
-import { ageMinutes, type Report } from "../../domain/report.value";
+import { ageMinutes } from "../../domain/report.value";
 import type { Reports } from "../hooks/use-kill-reports.hook";
 import { ReportFeedControls } from "../molecules/report-feed-controls.component";
 import { ReportFeedRow } from "../molecules/report-feed-row.component";
@@ -28,20 +28,23 @@ const ALL: FeedFilter = { sort: "newest", kind: "all", maxJumps: null };
 /**
  * The systems with something that was not in the answer before, to light them up until the next
  * one. None for the first answer: everything would be new.
+ *
+ * Goes by the whole `state`, new with each answer: its `reports` stay the same array while they say
+ * the same.
  */
-function useFresh({ reports, loaded }: Reports): ReadonlySet<number> {
+function useFresh(state: Reports): ReadonlySet<number> {
   const [seen, setSeen] = useState<{
-    reports: readonly Report[] | null;
+    state: Reports | null;
     keys: ReadonlyMap<string, number> | null;
     fresh: ReadonlySet<number>;
-  }>({ reports: null, keys: null, fresh: new Set() });
+  }>({ state: null, keys: null, fresh: new Set() });
   // Set while rendering, not in an effect (react.dev: "You might not need an effect").
-  if (seen.reports !== reports) {
-    const keys = loaded ? sightingKeys(reports) : null;
+  if (seen.state !== state) {
+    const keys = state.loaded ? sightingKeys(state.reports) : null;
     const before = seen.keys;
     const added =
       before === null || keys === null ? [] : [...keys].filter(([key]) => !before.has(key));
-    setSeen({ reports, keys, fresh: new Set(added.map(([, systemId]) => systemId)) });
+    setSeen({ state, keys, fresh: new Set(added.map(([, systemId]) => systemId)) });
   }
   return seen.fresh;
 }

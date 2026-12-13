@@ -95,6 +95,28 @@ describe("ReportFeed", () => {
     expect(fresh()).toEqual(["Jita"]);
   });
 
+  it("puts a light out with the next answer, also one with the very same reports", () => {
+    const { update, fresh } = show(read);
+    const reports = [report(2, 20), report(1, 10)];
+    update({ ...read, reports });
+    expect(fresh()).toEqual(["Perimeter"]);
+
+    update({ ...read, reports, now: read.now + 10_000 });
+
+    expect(fresh()).toEqual([]);
+  });
+
+  it("lights up the first kill after an empty first answer", () => {
+    // The same empty array before and with the first answer, as the hook gives it.
+    const reports: Reports["reports"] = [];
+    const { update, fresh } = show({ ...read, reports, loaded: false });
+    update({ ...read, reports });
+
+    update({ ...read, reports: [report(1, 10)] });
+
+    expect(fresh()).toEqual(["Jita"]);
+  });
+
   it("lights nothing up with the first answer", () => {
     const { update, fresh } = show({ ...read, reports: [], loaded: false });
 
