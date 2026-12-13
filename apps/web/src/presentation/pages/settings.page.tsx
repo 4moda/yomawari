@@ -97,6 +97,7 @@ function SettingsForm({
       data-unsaved={unsaved || undefined}
       onSubmit={(event) => {
         event.preventDefault();
+        if (saving) return;
         let nextChannels = intelChannels;
         if (channelDraft !== "") {
           // Validate pending input so typed channels are not silently dropped on Save.
@@ -238,7 +239,8 @@ function SettingsForm({
       </div>
 
       <div className={styles.actions}>
-        <button type="submit" className={styles.primary} disabled={saving}>
+        {/* Not `disabled`, which would drop the keyboard focus to the page. */}
+        <button type="submit" className={styles.primary} aria-disabled={saving}>
           {saving ? t("settings.saving") : t("settings.save")}
         </button>
         {saveState === "saved" && (
@@ -343,6 +345,7 @@ export function SettingsPage({ open, onClose }: SettingsPageProps) {
   const { t } = useTranslation();
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  // Whether the pointer was pressed, and released, on the backdrop.
   const pressedBeside = useRef(false);
 
   // No cleanup: closing there would send a close event in StrictMode's second run.
@@ -361,10 +364,14 @@ export function SettingsPage({ open, onClose }: SettingsPageProps) {
       aria-labelledby={titleId}
       // Esc closes the dialog by itself.
       onClose={onClose}
-      // A click on the backdrop has the dialog itself as its target. The press must start there
-      // too, so that a text selection dragged out of the dialog does not close it.
+      // A click on the backdrop has the dialog itself as its target, and so has one whose press
+      // and release are on different sides of the dialog's edge. Both must be on the backdrop,
+      // so that a text selection dragged out of or into the dialog does not close it.
       onPointerDown={(event) => {
         pressedBeside.current = event.target === event.currentTarget;
+      }}
+      onPointerUp={(event) => {
+        pressedBeside.current &&= event.target === event.currentTarget;
       }}
       onClick={(event) => {
         if (!pressedBeside.current || event.target !== event.currentTarget) return;
