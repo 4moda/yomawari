@@ -17,6 +17,7 @@ import { createHttpHandler } from "./handler/http.handler";
 import { HEALTH_CONTROLLER_TOKEN } from "./presentation/health/health.controller";
 import type { ShipNames } from "./infrastructure/intel/ship-name.loader";
 import { INGEST_CONTROLLER_TOKEN } from "./presentation/ingestion/ingest.controller";
+import { INTEL_CONTROLLER_TOKEN } from "./presentation/intel/intel.controller";
 import type { EveSso } from "./application/identity/eve-sso.port";
 import { AUTH_CONTROLLER_TOKEN } from "./presentation/identity/auth.controller";
 import { SETTINGS_CONTROLLER_TOKEN } from "./presentation/identity/settings.controller";
@@ -101,6 +102,7 @@ export function createAppFromContainer(
       threat: container.resolve(THREAT_CONTROLLER_TOKEN),
       location: container.resolve(LOCATION_CONTROLLER_TOKEN),
       ingest: container.resolve(INGEST_CONTROLLER_TOKEN),
+      intel: container.resolve(INTEL_CONTROLLER_TOKEN),
     },
     { secureCookies: options.secureCookies },
   );

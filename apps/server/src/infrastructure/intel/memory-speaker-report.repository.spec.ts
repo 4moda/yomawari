@@ -3,7 +3,7 @@ import { toCharacterId } from "../../shared-kernel/character-id.value";
 import { ownerIdForCharacter } from "../../shared-kernel/owner-id.value";
 import { toSystemId } from "../../shared-kernel/system-id.value";
 import { CLEAR_WINDOW_MS } from "../../domain/intel/intel-continuation.service";
-import type { IntelReport } from "../../domain/intel/intel-report.value";
+import type { PlacedReport } from "../../domain/intel/intel-report.value";
 import {
   MemorySpeakerReportRepository,
   SPEAKERS_PER_OWNER_MAX,
@@ -12,7 +12,7 @@ import {
 const owner = ownerIdForCharacter(toCharacterId(1));
 const other = ownerIdForCharacter(toCharacterId(2));
 const start = Date.parse("2026-01-02T03:00:00Z");
-const report: IntelReport = {
+const report: PlacedReport = {
   time: new Date(start),
   systemId: toSystemId(30000001),
   gateSystemId: null,
