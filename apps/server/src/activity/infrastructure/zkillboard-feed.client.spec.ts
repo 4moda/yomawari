@@ -422,11 +422,84 @@ describe("ZkillboardFeedClient", () => {
       },
     );
 
-    feed.start(state);
+    feed.start(() => state);
     await Promise.resolve();
 
     expect(fetchFn).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("2026-12-12T12:01:00.000Z"));
+  });
+
+  it("stays off, asking nothing, when the state cannot be opened", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const fetchFn = vi.fn<typeof fetch>();
+    const feed = new ZkillboardFeedClient(fetchFn);
+
+    feed.start(() => {
+      throw new Error("database is locked");
+    });
+    await Promise.resolve();
+
+    expect(fetchFn).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("database is locked"));
+    expect(feed.historySince()).toBeNull();
+  });
+
+  it("stays off, with no half history, when a saved killmail is damaged", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const s = setup({ "sequence.json": { sequence: 100 }, "100.json": file(1100, 5) });
+    await s.steps(2);
+    s.state.keepKill(1, START, "not JSON");
+    const fetchFn = vi.fn<typeof fetch>();
+    const feed = new ZkillboardFeedClient(fetchFn, () => new Date(START));
+
+    feed.start(() => s.state);
+    await Promise.resolve();
+
+    expect(fetchFn).not.toHaveBeenCalled();
+    expect(feed.historySince()).toBeNull();
+  });
+
+  it("holds a block that cannot be saved", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const s = setup({ "sequence.json": new Response("blocked", { status: 429 }) });
+    vi.spyOn(s.state, "block").mockImplementation(() => {
+      throw new Error("disk is full");
+    });
+
+    await expect(s.feed.step()).rejects.toThrow("blocked the live feed");
+
+    expect(s.feed.blockedUntil()).toEqual(new Date(START + 60 * MINUTE));
+    expect(await s.steps(1)).toEqual([MINUTE]);
+    expect(s.requested()).toEqual(["sequence.json"]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("disk is full"));
+  });
+
+  it("keeps running, asking nothing, while the state cannot be read or written", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const state = new R2z2StateRepository(":memory:");
+    const fetchFn = vi.fn<typeof fetch>();
+    const waits: number[] = [];
+    const feed: ZkillboardFeedClient = new ZkillboardFeedClient(
+      fetchFn,
+      () => new Date(START),
+      (ms) => {
+        waits.push(ms);
+        if (waits.length === 3) feed.stop();
+        return Promise.resolve();
+      },
+      state,
+    );
+    state.close();
+
+    feed.start();
+    await vi.waitFor(() => {
+      expect(waits).toHaveLength(3);
+    });
+
+    expect(waits).toEqual([12_000, 24_000, 48_000]);
+    expect(feed.blockedUntil()).toBeNull();
+    expect(fetchFn).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("cannot read the state"));
   });
 
   it("resolves through the DI container without making a request", () => {

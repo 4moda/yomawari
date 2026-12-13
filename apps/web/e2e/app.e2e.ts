@@ -1656,6 +1656,12 @@ test.describe("with the clock in UTC", () => {
       "zKillboard has blocked the live feed until 13:05. No new reports before then.",
     );
     await expect(feed).toHaveScreenshot("report-feed-blocked.png");
+
+    // Also when the feed has its own window.
+    const opened = page.context().waitForEvent("page");
+    await feed.getByRole("button", { name: "Open the feed in its own window" }).click();
+    const own = (await opened).getByRole("region", { name: "Enemy reports" });
+    await expect(own.getByRole("alert")).toHaveText(/blocked the live feed until 13:05/);
   });
 });
 

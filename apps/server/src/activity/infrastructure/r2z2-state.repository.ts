@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 
 /**
  * Per user, not per clone: zKillboard's limits are per IP address, so every server on this PC has
- * to see the same block and the same count of 404s.
+ * to see the same block, and only one of them may read the feed.
  */
 export const R2Z2_STATE_PATH = join(homedir(), ".yomawari", "r2z2-feed.sqlite");
 
@@ -26,14 +26,37 @@ export interface FeedPosition {
 
 /**
  * What the feed reader keeps over a restart: the block, what it asked for lately, its position and
- * the killmails. `:memory:` keeps nothing on disk.
+ * the killmails. One process at a time: two would overwrite each other's position and history.
+ * `:memory:` keeps nothing on disk.
  */
 export class R2z2StateRepository {
   private readonly db: DatabaseSync;
+  private readonly lock: DatabaseSync | null = null;
 
-  constructor(path: string) {
-    if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+  /** Throws when the file cannot be used, also when another process has it open. */
+  constructor(path: string, lockWaitMs = 5000) {
+    if (path !== ":memory:") {
+      mkdirSync(dirname(path), { recursive: true });
+      // SQLite's own file lock, held as long as this is open: the system releases it when the
+      // process ends, however it ends. The wait lets a restarting server's old process go.
+      this.lock = new DatabaseSync(`${path}.lock`, { timeout: lockWaitMs });
+      try {
+        this.lock.exec("BEGIN EXCLUSIVE");
+      } catch (error) {
+        this.lock.close();
+        throw error;
+      }
+    }
     this.db = new DatabaseSync(path);
+    try {
+      this.createTables();
+    } catch (error) {
+      this.close();
+      throw error;
+    }
+  }
+
+  private createTables(): void {
     this.db.exec(`
       PRAGMA busy_timeout = 5000;
       CREATE TABLE IF NOT EXISTS value (name TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -41,6 +64,12 @@ export class R2z2StateRepository {
       CREATE TABLE IF NOT EXISTS kill
         (id INTEGER PRIMARY KEY, occurred INTEGER NOT NULL, body TEXT NOT NULL);
     `);
+  }
+
+  /** Releases the file and its lock. */
+  close(): void {
+    this.db.close();
+    this.lock?.close();
   }
 
   /** No request before this time (ms); 0 without a block. */

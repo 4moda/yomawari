@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -7,12 +7,7 @@ import { R2z2StateRepository } from "./r2z2-state.repository";
 const folder = mkdtempSync(join(tmpdir(), "yomawari-r2z2-"));
 
 afterAll(() => {
-  // The connections stay open until the process ends; Windows may still hold the file.
-  try {
-    rmSync(folder, { recursive: true, force: true });
-  } catch {
-    // Left in the temporary folder.
-  }
+  rmSync(folder, { recursive: true, force: true });
 });
 
 describe("R2z2StateRepository", () => {
@@ -51,6 +46,7 @@ describe("R2z2StateRepository", () => {
     first.keepKill(1, 300, "new");
     first.keepKill(2, 200, "old");
     first.keepKill(1, 300, "republished");
+    first.close();
 
     const second = new R2z2StateRepository(path);
 
@@ -61,6 +57,27 @@ describe("R2z2StateRepository", () => {
     expect(second.killsSince(0)).toEqual(["old", "republished"]);
     expect(second.killsSince(250)).toEqual(["republished"]);
     second.clearKills();
-    expect(first.killsSince(0)).toEqual([]);
+    expect(second.killsSince(0)).toEqual([]);
+    second.close();
+  });
+
+  it("can be open only once at a time", () => {
+    const path = join(folder, "locked.sqlite");
+    const first = new R2z2StateRepository(path);
+
+    expect(() => new R2z2StateRepository(path, 0)).toThrow("database is locked");
+
+    first.close();
+    new R2z2StateRepository(path, 0).close();
+  });
+
+  it("refuses a file that is not a database, and releases it", () => {
+    const path = join(folder, "damaged.sqlite");
+    writeFileSync(path, "this is not a database, but long enough to be read as one".repeat(10));
+
+    expect(() => new R2z2StateRepository(path, 0)).toThrow("not a database");
+
+    rmSync(path);
+    new R2z2StateRepository(path, 0).close();
   });
 });
