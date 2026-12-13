@@ -1,7 +1,7 @@
 // @vitest-environment node
 // jsdom's Blob cannot give its bytes; Node's can, as a browser's does.
 import { describe, expect, it, vi } from "vitest";
-import { decodeLog, listChatChannels, readChannelName } from "./list-chat-channels.usecase";
+import { decodeLog, listChatChannels, readLogHeader } from "./list-chat-channels.usecase";
 import type { LogFolder } from "./log-folder.port";
 
 const utf16 = (text: string) => new Blob([Buffer.from(text, "utf16le")]);
@@ -29,12 +29,12 @@ describe("decodeLog", () => {
   });
 });
 
-describe("readChannelName", () => {
+describe("readLogHeader", () => {
   it("reads the header, or null without one", async () => {
     const { folder } = folderOf({ a: header("North Intel"), b: "" });
 
-    await expect(readChannelName(folder, "a")).resolves.toBe("North Intel");
-    await expect(readChannelName(folder, "b")).resolves.toBeNull();
+    await expect(readLogHeader(folder, "a")).resolves.toMatchObject({ channel: "North Intel" });
+    await expect(readLogHeader(folder, "b")).resolves.toBeNull();
   });
 });
 
@@ -59,9 +59,13 @@ describe("listChatChannels", () => {
       "Local_20261214_010000_91000001.txt": header("Local"),
       "ローカル_20261214_010000_91000001.txt": header("ローカル"),
       "Odd_20261214_010000_91000001.txt": header("Local"),
+      "Lokal_20261214_010000_91000001.txt": `  Channel ID:      local\n${header("Lokal")}`,
     });
 
     await expect(listChatChannels(folder, now)).resolves.toEqual([]);
-    expect(read.mock.calls).toEqual([["Odd_20261214_010000_91000001.txt"]]);
+    expect(read.mock.calls).toEqual([
+      ["Odd_20261214_010000_91000001.txt"],
+      ["Lokal_20261214_010000_91000001.txt"],
+    ]);
   });
 });

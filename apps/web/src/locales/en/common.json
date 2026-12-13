@@ -318,7 +318,9 @@
     "problem": {
       "read": "Some log files could not be read.",
       "send": "Sending failed, trying again.",
-      "loggedOut": "Log in again to send."
+      "loggedOut": "Log in again to send.",
+      "permission": "The folder can no longer be read.",
+      "ignored": "The server ignored the lines. Check your PC's clock."
     }
   }
 }

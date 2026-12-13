@@ -44,8 +44,7 @@ export function IntelLogsProvider({ folders, api, timer, children }: IntelLogsPr
   const [characterId, setCharacterId] = useState<number | null>(null);
   const [access, setAccess] = useState<{ folder: LogFolder; granted: boolean } | null>(null);
   const [report, setReport] = useState<{ of: IntelLogSender; value: SendReport } | null>(null);
-  const settings = useCurrentSettings(characterId);
-
+  const { settings, reload } = useCurrentSettings(characterId);
   useEffect(() => {
     if (!folders.supported) return;
     let current = true;
@@ -64,8 +63,14 @@ export function IntelLogsProvider({ folders, api, timer, children }: IntelLogsPr
 
   // A new sender, which fills in the last minutes again, for each folder and character.
   const sender = useMemo(
-    () => (access?.granted && characterId !== null ? new IntelLogSender(access.folder, api) : null),
-    [access, characterId, api],
+    () =>
+      access?.granted && characterId !== null
+        ? new IntelLogSender(access.folder, api, async () => {
+            const saved = await reload();
+            return saved?.intelChannels ?? null;
+          })
+        : null,
+    [access, characterId, api, reload],
   );
 
   useEffect(() => {
@@ -76,6 +81,11 @@ export function IntelLogsProvider({ folders, api, timer, children }: IntelLogsPr
         .poll(settings.intelChannels, settings.reportMinutes)
         .then((value) => {
           if (!current) return;
+          // Taken back in the browser: offer to allow it again.
+          if (value.problem === "permission") {
+            setAccess((last) => last && { folder: last.folder, granted: false });
+            return;
+          }
           // The same object while nothing changed, so that nothing is drawn again.
           setReport((last) =>
             last?.of === sender && sameReport(last.value, value) ? last : { of: sender, value },

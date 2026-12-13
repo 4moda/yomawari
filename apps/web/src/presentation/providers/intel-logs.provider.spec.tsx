@@ -26,8 +26,14 @@ function fakeFolder(granted: boolean) {
     mayRead: () => Promise.resolve(granted),
     askToRead: () => Promise.resolve(true),
     fileNames: vi.fn<LogFolder["fileNames"]>(() => Promise.resolve([])),
-    read: () => Promise.reject(new Error("no files")),
+    read: vi.fn<LogFolder["read"]>(() => Promise.reject(new Error("being written"))),
   };
+}
+
+/** A log file of a session started just now. */
+function recentFile() {
+  const now = new Date().toISOString().slice(0, 19).replaceAll(/[-:]/g, "").replace("T", "_");
+  return `North_Intel_${now}_91000001.txt`;
 }
 
 function setUp(folders: LogFolders, characterId: number | null = 91000001) {
@@ -66,19 +72,20 @@ const remembering = (folder: LogFolder | null): LogFolders => ({
 describe("IntelLogsProvider", () => {
   it("resumes a readable folder at once, at each tick, and stops at log out", async () => {
     const folder = fakeFolder(true);
+    folder.fileNames.mockResolvedValue([recentFile()]);
     const { result, ticks, rerender } = setUp(remembering(folder));
     await act(async () => {});
 
     expect(result.current.needsPermission).toBe(false);
-    expect(result.current.report).toEqual({ watching: [], sent: 0, problem: null });
-    expect(folder.fileNames).toHaveBeenCalledTimes(1);
+    expect(result.current.report).toEqual({ watching: [], sent: 0, problem: "read" });
+    expect(folder.read).toHaveBeenCalledTimes(1);
     await act(async () => {
       ticks.forEach((tick) => {
         tick();
       });
       await Promise.resolve();
     });
-    expect(folder.fileNames).toHaveBeenCalledTimes(2);
+    expect(folder.read).toHaveBeenCalledTimes(2);
 
     rerender(null);
     await act(async () => {});
@@ -100,6 +107,18 @@ describe("IntelLogsProvider", () => {
 
     expect(result.current.needsPermission).toBe(false);
     expect(ticks.size).toBe(1);
+  });
+
+  it("offers to allow again when the permission is taken back", async () => {
+    const folder = fakeFolder(true);
+    folder.fileNames.mockResolvedValue([recentFile()]);
+    folder.mayRead = vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false);
+    const { result, ticks } = setUp(remembering(folder));
+    await act(async () => {});
+
+    expect(result.current.needsPermission).toBe(true);
+    expect(result.current.report).toBeNull();
+    expect(ticks.size).toBe(0);
   });
 
   it("starts with the folder the user chooses, and reads nothing while logged out", async () => {

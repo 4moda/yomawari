@@ -1,4 +1,9 @@
-import { channelNameOf, isLocalChannel, parseLogFileName } from "../domain/chat-log.service";
+import {
+  isLocalChannel,
+  parseLogFileName,
+  parseLogHeader,
+  type LogHeader,
+} from "../domain/chat-log.service";
 import type { LogFolder } from "./log-folder.port";
 
 /** Channels used longer ago than this are not offered. */
@@ -11,10 +16,13 @@ export function decodeLog(bytes: ArrayBuffer): string {
   return new TextDecoder("utf-16le", { ignoreBOM: true }).decode(bytes);
 }
 
-/** The channel of a log file, from its header; null while the header is not there. */
-export async function readChannelName(folder: LogFolder, fileName: string): Promise<string | null> {
+/** The header of a log file; null while it is not there. */
+export async function readLogHeader(
+  folder: LogFolder,
+  fileName: string,
+): Promise<LogHeader | null> {
   const file = await folder.read(fileName);
-  return channelNameOf(decodeLog(await file.slice(0, HEADER_BYTES).arrayBuffer()));
+  return parseLogHeader(decodeLog(await file.slice(0, HEADER_BYTES).arrayBuffer()));
 }
 
 /** The channels to choose intel channels from, by name. The Local channel is not one. */
@@ -33,9 +41,9 @@ export async function listChatChannels(folder: LogFolder, now: Date): Promise<st
   }
   const channels = new Map<string, string>();
   for (const { fileName } of newest.values()) {
-    const channel = await readChannelName(folder, fileName).catch(() => null);
-    if (channel !== null && !isLocalChannel(channel)) {
-      channels.set(channel.toLowerCase(), channel);
+    const header = await readLogHeader(folder, fileName).catch(() => null);
+    if (header !== null && !header.isLocal) {
+      channels.set(header.channel.toLowerCase(), header.channel);
     }
   }
   return [...channels.values()].sort((a, b) => a.localeCompare(b));
