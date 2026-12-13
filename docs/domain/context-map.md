@@ -12,7 +12,7 @@
 
 ```
                  ┌──────────────┐
-agent ──REST──▶ │ Ingestion    │──(LogLineReceived)──┐
+送り手 ─REST──▶ │ Ingestion    │──(LogLineReceived)──┐
                  └──────────────┘                     ▼
 ESI/zKill ─ACL─▶ Activity ──▶ Pilot ──▶ Threat ◀── Intel
                                            │
@@ -25,7 +25,7 @@ Cartography・Diplomacy・Identity は、すべてのコンテキストが参照
 
 | 上流 → 下流 | 関係 | 渡すもの |
 |---|---|---|
-| Ingestion → Intel / Local / Cartography | 公開イベント | `LogLineReceived` を、解釈したイベント（`IntelMessageReceived`、`LocationChanged` など）に変える |
+| Ingestion → Intel | 公開イベント | `LogLineReceived` を、解釈したイベント（`IntelMessageReceived` など）に変える |
 | ESI・zKillboard → Activity / Pilot / Diplomacy | 腐敗防止層 | 外部の JSON を、ドメインの値（`Killmail`、`Standing` など）に翻訳する |
 | EVE SSO → Identity | 腐敗防止層 | SSO のトークン（JWT）を確かめ、*CharacterId*・名前・スコープに翻訳する |
 | ESI → Location | 腐敗防止層 | キャラクターが今いる星系（*SystemId*） |

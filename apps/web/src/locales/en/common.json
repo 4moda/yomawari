@@ -86,7 +86,6 @@
   },
   "feed": {
     "heading": "Enemy reports",
-    "search": "System or pilot",
     "open": "Show {{system}} on the map",
     "jumpsAge_one": "{{count}} jump · {{age}}",
     "jumpsAge_other": "{{count}} jumps · {{age}}",
@@ -173,7 +172,7 @@
     "summary": "yomawari is a web app for EVE Online pilots: a star map of New Eden, with intel tools to come.",
     "eveHeading": "EVE Online",
     "mapData": "Map data: SDE build {{build}}",
-    "license": "The star map data comes from CCP's static data export and is used under the <license>EVE Developer License</license>. © 2014 CCP hf. All rights reserved. \"EVE\", \"EVE Online\", \"CCP\", and all related logos and images are trademarks or registered trademarks of CCP hf. This project is not affiliated with CCP.",
+    "license": "The star map data comes from CCP's static data export and the ship icons from the EVE Online client; they are used under the <license>EVE Developer License</license>. © 2014 CCP hf. All rights reserved. \"EVE\", \"EVE Online\", \"CCP\", and all related logos and images are trademarks or registered trademarks of CCP hf. This project is not affiliated with CCP.",
     "openSourceHeading": "Open-source licences",
     "openSource": "This web page is built with open-source packages. Their names, versions, licences and licence texts are in the <list>third-party licences</list> file."
   },

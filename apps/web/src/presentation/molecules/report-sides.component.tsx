@@ -17,13 +17,15 @@ interface ReportSidesProps {
    * feed), which sum a fleet up by ship.
    */
   detailed?: boolean;
+  /** Lays a side's pilots and ships next to each other, wrapping, rather than one a line (the feed). */
+  flow?: boolean;
 }
 
 /**
  * Who a report has: enemies seen, then enemies' losses, each with its age. The items are siblings,
  * laid out by the parent.
  */
-export function ReportSides({ report, now, detailed = false }: ReportSidesProps) {
+export function ReportSides({ report, now, detailed = false, flow = false }: ReportSidesProps) {
   const { t } = useTranslation();
   const linesOf = (sighting: Sighting | null) =>
     sighting === null ? [] : reportRows(sighting, !detailed && sighting.count >= FLEET_FROM);
@@ -47,7 +49,7 @@ export function ReportSides({ report, now, detailed = false }: ReportSidesProps)
             age: t("report.age", { count: ageMinutes(sighting.at, now) }),
           })}
         </p>
-        <ul className={styles.list}>
+        <ul className={flow ? styles.flow : styles.list}>
           {rows.map((row, i) =>
             row.kind === "pilot" ? (
               <PilotRow key={row.pilot.characterId ?? i} pilot={row.pilot} detailed={detailed} />

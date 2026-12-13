@@ -57,7 +57,7 @@ export function AppPage() {
   const characterId = auth.state.status === "ok" ? (auth.state.value.character?.id ?? null) : null;
   // The logged-in character's Ansiblex jump bridges, drawn on the map; none while logged out.
   const jumpBridges = useJumpBridges(characterId);
-  // The feed's own window, while it is detached from the panel (ADR 0015).
+  // The feed's own window, while it is detached from the panel (ADR 0016).
   const {
     window: feedWindow,
     open: openWindow,

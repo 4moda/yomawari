@@ -118,6 +118,28 @@ describe("ReportFeed", () => {
     expect(fresh()).toEqual(["Jita"]);
   });
 
+  it("puts a light out with the next answer, also one with the very same reports", () => {
+    const { update, fresh } = show(read);
+    const reports = [report(2, 20), report(1, 10)];
+    update({ ...read, reports });
+    expect(fresh()).toEqual(["Perimeter"]);
+
+    update({ ...read, reports, now: read.now + 10_000 });
+
+    expect(fresh()).toEqual([]);
+  });
+
+  it("lights up the first kill after an empty first answer", () => {
+    // The same empty array before and with the first answer, as the hook gives it.
+    const reports: Reports["reports"] = [];
+    const { update, fresh } = show({ ...read, reports, loaded: false });
+    update({ ...read, reports });
+
+    update({ ...read, reports: [report(1, 10)] });
+
+    expect(fresh()).toEqual(["Jita"]);
+  });
+
   it("lights nothing up with the first answer", () => {
     const { update, fresh } = show({ ...read, reports: [], loaded: false });
 
@@ -167,10 +189,16 @@ describe("ReportFeed", () => {
   });
 
   it("counts what the filters hide", () => {
-    const { text } = show({ ...read, reports: [report(1, 10), report(2, 20)] });
+    const far = new Map([
+      [1, 0],
+      [2, 2],
+    ]);
+    const { text } = show({ ...read, reports: [report(1, 10), report(2, 20)] }, far);
     expect(text()).not.toContain("Showing");
 
-    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "peri" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Distance" }), {
+      target: { value: "1" },
+    });
 
     expect(text()).toContain("Showing 1 of 2");
   });
@@ -197,7 +225,9 @@ describe("ReportFeed", () => {
     expect(text()).toContain("This does not mean anywhere is safe.");
 
     update(read);
-    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "nowhere" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Kind" }), {
+      target: { value: "losses" },
+    });
 
     expect(text()).toContain("No reports match the filters.");
     expect(text()).toContain("This does not mean anywhere is safe.");

@@ -3,7 +3,7 @@ import { PictureInPicture2 } from "lucide-react";
 import { memo, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type FeedFilter, feedEntries, sightingKeys } from "../../domain/report-feed.service";
-import { ageMinutes, type Report } from "../../domain/report.value";
+import { ageMinutes } from "../../domain/report.value";
 import type { Reports } from "../hooks/use-kill-reports.hook";
 import { ReportFeedControls } from "../molecules/report-feed-controls.component";
 import { ReportFeedRow } from "../molecules/report-feed-row.component";
@@ -32,20 +32,23 @@ interface ReportFeedProps {
 /**
  * The systems with something that was not in the answer before, to light them up until the next
  * one. None for the first answer: everything would be new.
+ *
+ * Goes by the whole `state`, new with each answer: its `reports` stay the same array while they say
+ * the same.
  */
-function useFresh({ reports, loaded }: Reports): ReadonlySet<number> {
+function useFresh(state: Reports): ReadonlySet<number> {
   const [seen, setSeen] = useState<{
-    reports: readonly Report[] | null;
+    state: Reports | null;
     keys: ReadonlyMap<string, number> | null;
     fresh: ReadonlySet<number>;
-  }>({ reports: null, keys: null, fresh: new Set() });
+  }>({ state: null, keys: null, fresh: new Set() });
   // Set while rendering, not in an effect (react.dev: "You might not need an effect").
-  if (seen.reports !== reports) {
-    const keys = loaded ? sightingKeys(reports) : null;
+  if (seen.state !== state) {
+    const keys = state.loaded ? sightingKeys(state.reports) : null;
     const before = seen.keys;
     const added =
       before === null || keys === null ? [] : [...keys].filter(([key]) => !before.has(key));
-    setSeen({ reports, keys, fresh: new Set(added.map(([, systemId]) => systemId)) });
+    setSeen({ state, keys, fresh: new Set(added.map(([, systemId]) => systemId)) });
   }
   return seen.fresh;
 }
@@ -56,7 +59,7 @@ function useFresh({ reports, loaded }: Reports): ReadonlySet<number> {
  * the controls and notes above it stay in sight.
  *
  * Everything comes in as props and it uses no window or document of its own, so it can also be
- * drawn into another window (ADR 0015).
+ * drawn into another window (ADR 0016).
  *
  * Memoized: the page renders on every key typed into its search, and a full feed is slow to draw.
  */
@@ -74,8 +77,8 @@ export const ReportFeed = memo(function ReportFeed({
   const headingId = useId();
   const fresh = useFresh(state);
   const { reports, now, loaded, failed, historyFrom, truncated, personalized } = state;
-  const entries = feedEntries(reports, (id) => systems?.get(id)?.name, distances, filter);
-  // All that could be listed: those of a system with a name.
+  const entries = feedEntries(reports, (id) => systems?.has(id) === true, distances, filter);
+  // All that could be listed: those of a known system.
   const total = reports.filter(({ systemId }) => systems?.has(systemId) === true).length;
 
   const note = (text: string, alert = false) => (
@@ -129,9 +132,7 @@ export const ReportFeed = memo(function ReportFeed({
                       jumps={jumps}
                       now={now}
                       fresh={fresh.has(report.systemId)}
-                      onOpen={() => {
-                        onOpen(report.systemId);
-                      }}
+                      onOpen={onOpen}
                     />
                   )
                 );

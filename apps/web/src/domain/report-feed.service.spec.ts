@@ -20,31 +20,25 @@ const reports = [
   report(3, null, sighting(200, "Delta")),
   report(4, sighting(400, "Echo")),
 ];
-const names = new Map([
-  [1, "Jita"],
-  [2, "Perimeter"],
-  [3, "Maurasi"],
-  [4, "Urlen"],
-]);
+const isKnown = (systemId: number) => systemId <= 4;
 const distances = new Map([
   [1, 0],
   [2, 3],
   [3, 1],
 ]);
-const all: FeedFilter = { sort: "newest", kind: "all", maxJumps: null, text: "" };
+const all: FeedFilter = { sort: "newest", kind: "all", maxJumps: null };
 const ids = (
   filter: Partial<FeedFilter>,
   from: ReadonlyMap<number, number> | null = distances,
 ): number[] =>
-  feedEntries(reports, (id) => names.get(id), from, { ...all, ...filter }).map(
+  feedEntries(reports, isKnown, from, { ...all, ...filter }).map(
     ({ report: { systemId } }) => systemId,
   );
 
 describe("feedEntries", () => {
   it("lists the newest first, with the jumps to each system", () => {
     expect(ids({})).toEqual([4, 2, 3, 1]);
-    expect(feedEntries(reports, (id) => names.get(id), distances, all)[1]).toMatchObject({
-      systemName: "Perimeter",
+    expect(feedEntries(reports, isKnown, distances, all)[1]).toMatchObject({
       jumps: 3,
     });
   });
@@ -64,18 +58,12 @@ describe("feedEntries", () => {
   it("keeps one kind, and only that side of a report", () => {
     expect(ids({ kind: "enemies" })).toEqual([4, 2, 1]);
     expect(ids({ kind: "losses" })).toEqual([3, 2]);
-    const entries = feedEntries(reports, (id) => names.get(id), null, { ...all, kind: "losses" });
+    const entries = feedEntries(reports, isKnown, null, { ...all, kind: "losses" });
     expect(entries.map(({ report: { enemies } }) => enemies)).toEqual([null, null]);
   });
 
-  it("searches system and pilot names, in any case", () => {
-    expect(ids({ text: " peri " })).toEqual([2]);
-    expect(ids({ text: "DELTA" })).toEqual([3]);
-    expect(ids({ text: "charlie", kind: "enemies" })).toEqual([]);
-  });
-
-  it("leaves out a system that has no name", () => {
-    expect(feedEntries([report(9, sighting(1, "Zulu"))], () => undefined, null, all)).toEqual([]);
+  it("leaves out a system that is not known", () => {
+    expect(feedEntries([report(9, sighting(1, "Zulu"))], isKnown, null, all)).toEqual([]);
   });
 });
 

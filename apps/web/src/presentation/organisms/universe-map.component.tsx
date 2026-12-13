@@ -16,6 +16,7 @@ import {
 } from "d3-zoom";
 import {
   type CSSProperties,
+  memo,
   type MouseEvent,
   type PointerEvent,
   type RefObject,
@@ -148,6 +149,28 @@ interface UniverseMapProps {
   /** The follow toggle was pressed, or a drag moved the map away. */
   onFollowingChange?: (following: boolean) => void;
 }
+
+/**
+ * The names on the map. Memoized: they are hundreds of elements, and only a move of the map changes
+ * them, while the map is drawn again with each answer of the kill reports.
+ */
+const MapNames = memo(function MapNames({ names }: { names: ReturnType<typeof universeNames> }) {
+  return (
+    // Decorative: the map is one picture, and its label says what it is.
+    <g className={`${styles.names ?? ""} ${styles[names.kind] ?? ""}`} aria-hidden="true">
+      {names.names.map(({ id, name, x, y }) => (
+        <g key={id} transform={`translate(${String(x)} ${String(y)})`}>
+          {/* Drawn around (0, 0), so the SCSS can undo the zoom around the point. */}
+          {names.kind === "region" ? (
+            <text dy="0.3em">{name}</text>
+          ) : (
+            <text y={SYSTEM_BASELINE}>{name}</text>
+          )}
+        </g>
+      ))}
+    </g>
+  );
+});
 
 /** The universe map, or a message while the universe file loads or after it fails. */
 export function UniverseMap({ universe, ...props }: UniverseMapProps) {
@@ -935,19 +958,7 @@ function UniverseSvg({
               orbiting={orbiting}
             />
           ))}
-          {/* Decorative: the map is one picture, and its label says what it is. */}
-          <g className={`${styles.names ?? ""} ${styles[names.kind] ?? ""}`} aria-hidden="true">
-            {names.names.map(({ id, name, x, y }) => (
-              <g key={id} transform={`translate(${String(x)} ${String(y)})`}>
-                {/* Drawn around (0, 0), so the SCSS can undo the zoom around the point. */}
-                {names.kind === "region" ? (
-                  <text dy="0.3em">{name}</text>
-                ) : (
-                  <text y={SYSTEM_BASELINE}>{name}</text>
-                )}
-              </g>
-            ))}
-          </g>
+          <MapNames names={names} />
           {/* On top, so that nothing hides a pilot of the viewer's. */}
           {marked.map(({ pilot, system }) => (
             <PilotMarker

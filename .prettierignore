@@ -2,3 +2,4 @@ yarn.lock
 .yarn
 *.md
 data/universe.json
+data/ships.json

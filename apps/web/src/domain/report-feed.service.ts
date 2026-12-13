@@ -1,4 +1,4 @@
-import { newestAt, type Report, type Sighting } from "./report.value";
+import { newestAt, type Report } from "./report.value";
 
 /** The feed of reports (docs/domain/contexts.md): the map's reports as a filtered, sorted list. */
 export type FeedSort = "newest" | "nearest";
@@ -10,49 +10,39 @@ export interface FeedFilter {
   readonly kind: FeedKind;
   /** Only systems at most this many jumps away; null for any. */
   readonly maxJumps: number | null;
-  /** Part of a system's or a pilot's name, in any case; empty for any. */
-  readonly text: string;
 }
 
 /** Every report, newest first: where the feed starts. */
-export const EVERY_REPORT: FeedFilter = { sort: "newest", kind: "all", maxJumps: null, text: "" };
+export const EVERY_REPORT: FeedFilter = { sort: "newest", kind: "all", maxJumps: null };
 
 export interface FeedEntry {
   /** The report, without the side that `kind` leaves out. */
   readonly report: Report;
-  readonly systemName: string;
   /** Jumps from where the character is; null when that is not known, or there is no way. */
   readonly jumps: number | null;
 }
 
 /**
- * The reports the filter lets through, in its order. A report of a system without a name (not in
- * the universe file) is left out. `distances` is null while the character's place is unknown: then
+ * The reports the filter lets through, in its order. A report of a system that is not known (not in the
+ * universe file) is left out. `distances` is null while the character's place is unknown: then
  * `maxJumps` and the "nearest" sort have nothing to work with and are ignored.
  */
 export function feedEntries(
   reports: readonly Report[],
-  systemName: (systemId: number) => string | undefined,
+  isKnown: (systemId: number) => boolean,
   distances: ReadonlyMap<number, number> | null,
-  { sort, kind, maxJumps, text }: FeedFilter,
+  { sort, kind, maxJumps }: FeedFilter,
 ): FeedEntry[] {
-  const wanted = text.trim().toLowerCase();
-  const matches = (name: string | null) => name !== null && name.toLowerCase().includes(wanted);
-  const named = (side: Sighting | null) => side?.pilots.some(({ name }) => matches(name)) ?? false;
   const entries = reports.flatMap((whole): FeedEntry[] => {
     const report = {
       ...whole,
       enemies: kind === "losses" ? null : whole.enemies,
       losses: kind === "enemies" ? null : whole.losses,
     };
-    const name = systemName(report.systemId);
-    if (name === undefined || (report.enemies === null && report.losses === null)) return [];
+    if (!isKnown(report.systemId) || (report.enemies === null && report.losses === null)) return [];
     const jumps = distances?.get(report.systemId) ?? null;
     if (distances !== null && maxJumps !== null && (jumps === null || jumps > maxJumps)) return [];
-    if (wanted !== "" && !matches(name) && !named(report.enemies) && !named(report.losses)) {
-      return [];
-    }
-    return [{ report, systemName: name, jumps }];
+    return [{ report, jumps }];
   });
   const newest = (a: FeedEntry, b: FeedEntry) => newestAt(b.report) - newestAt(a.report);
   // A system with no way to it is farther than any with one.

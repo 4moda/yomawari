@@ -111,6 +111,23 @@ describe("useKillReports", () => {
     ]);
   });
 
+  it("keeps the same objects over answers that say the same, however long they took", async () => {
+    // The server's clock moves a little less than this one: the answer took longer.
+    const later = new Date(Date.parse(OBSERVED) + KILL_REPORTS_POLL_MS - 300).toISOString();
+    const recentKills = vi.fn<ActivityApi["recentKills"]>(() =>
+      Promise.resolve({ kind: "ok", value: { ...answer, observedAt: later } }),
+    );
+    recentKills.mockResolvedValueOnce({ kind: "ok", value: answer });
+    const { result } = setUp(recentKills);
+    await wait(0);
+    const first = result.current.reports;
+
+    await wait(KILL_REPORTS_POLL_MS);
+
+    expect(result.current.now).toBe(NOW + KILL_REPORTS_POLL_MS);
+    expect(result.current.reports).toBe(first);
+  });
+
   it("stays complete over a login with nothing to report", async () => {
     const { result, rerender } = setUp(() =>
       Promise.resolve({ kind: "ok", value: { ...answer, kills: [] } }),

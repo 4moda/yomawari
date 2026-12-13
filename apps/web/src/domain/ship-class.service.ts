@@ -1,23 +1,69 @@
-/**
- * The rough size of a ship, from its SDE group id (docs/domain/contexts.md). The map, and later the
- * cards, draw one placeholder shape per class until official class icons replace them.
- */
-export type ShipClass = "small" | "medium" | "large" | "other";
+/** The game's overview bracket a ship is drawn with (docs/domain/contexts.md). */
+export type ShipClass =
+  | "rookie"
+  | "shuttle"
+  | "capsule"
+  | "frigate"
+  | "destroyer"
+  | "cruiser"
+  | "battlecruiser"
+  | "battleship"
+  | "carrier"
+  | "supercarrier"
+  | "dreadnought"
+  | "forceauxiliary"
+  | "titan"
+  | "industrial"
+  | "industrialcommand"
+  | "freighter"
+  | "miningfrigate"
+  | "miningdestroyer"
+  | "miningbarge"
+  | "unknown";
 
-/** Frigates (all kinds), destroyers and corvettes. */
-const SMALL = [25, 237, 324, 420, 541, 830, 831, 834, 893, 1283, 1305, 1527, 1534];
-/** Cruisers (all kinds) and battlecruisers. */
-const MEDIUM = [26, 358, 419, 540, 832, 833, 894, 906, 963, 1201, 1972];
-/** Battleships and capital combat ships. */
-const LARGE = [27, 30, 485, 547, 659, 898, 900, 1538, 4594];
+// SDE ship groups, as the game client assigns brackets to them (assets/ship-brackets/README.md).
+const GROUPS: Record<Exclude<ShipClass, "unknown" | "miningdestroyer">, readonly number[]> = {
+  rookie: [237, 1022],
+  shuttle: [31],
+  capsule: [29],
+  frigate: [25, 324, 830, 831, 834, 893, 1527],
+  destroyer: [420, 541, 1305, 1534],
+  cruiser: [26, 358, 832, 833, 894, 906, 963, 1972, 5087],
+  battlecruiser: [419, 540, 1201, 4902],
+  battleship: [27, 898, 900],
+  carrier: [547, 5120],
+  supercarrier: [659],
+  dreadnought: [485, 4594],
+  forceauxiliary: [1538],
+  titan: [30],
+  industrial: [28, 380, 1202],
+  industrialcommand: [941],
+  freighter: [513, 883, 902],
+  miningfrigate: [1283],
+  miningbarge: [463, 543],
+};
 
-const CLASSES = new Map<number, ShipClass>([
-  ...SMALL.map((id) => [id, "small"] as const),
-  ...MEDIUM.map((id) => [id, "medium"] as const),
-  ...LARGE.map((id) => [id, "large"] as const),
+// Ship types whose bracket is not their group's: the mining hulls among frigates and destroyers,
+// and the Echelon.
+const TYPES = new Map<number, ShipClass>([
+  [3532, "rookie"],
+  [32880, "miningfrigate"],
+  [89648, "miningfrigate"],
+  [89240, "miningdestroyer"],
+  [89647, "miningdestroyer"],
+  [89649, "miningdestroyer"],
+  [91174, "miningdestroyer"],
 ]);
 
-/** "other" for industrials, pods, shuttles and unknown ships. */
-export function shipClass(shipGroupId: number | null): ShipClass {
-  return (shipGroupId === null ? undefined : CLASSES.get(shipGroupId)) ?? "other";
+const CLASSES = new Map(
+  Object.entries(GROUPS).flatMap(([shipClass, ids]) =>
+    ids.map((id) => [id, shipClass as ShipClass] as const),
+  ),
+);
+
+/** "unknown" when neither the type nor the group is known. */
+export function shipClass(shipGroupId: number | null, shipTypeId: number | null): ShipClass {
+  const ofType = shipTypeId === null ? undefined : TYPES.get(shipTypeId);
+  const ofGroup = shipGroupId === null ? undefined : CLASSES.get(shipGroupId);
+  return ofType ?? ofGroup ?? "unknown";
 }

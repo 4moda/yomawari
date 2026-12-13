@@ -1479,7 +1479,7 @@ test("the universe map marks enemies seen and enemy losses (server mocked)", asy
   await expect(page).toHaveScreenshot("universe-map-reports.png", { fullPage: true });
 
   // A mouse resting on Jita's dot shows its card.
-  const jita = await map.locator('[data-system="30000142"] circle').boundingBox();
+  const jita = await map.locator('[data-system="30000142"] circle[class*=ring]').boundingBox();
   if (jita === null) throw new Error("Jita has no ring");
   await page.mouse.move(jita.x + jita.width / 2, jita.y + jita.height / 2);
   const card = page.getByRole("tooltip");
@@ -1615,7 +1615,10 @@ test("a full report card stays inside the map near mid-height (server mocked)", 
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("list", { name: "Matching systems" }).getByRole("button").first().click();
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
-  const dot = await map.locator('[data-system="30000142"] circle').first().boundingBox();
+  const dot = await map
+    .locator('[data-system="30000142"] circle[class*=ring]')
+    .first()
+    .boundingBox();
   if (dot === null) throw new Error("Jita has no ring");
   await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2);
 
@@ -1689,13 +1692,10 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
 
   await feed.getByRole("combobox", { name: "Kind" }).selectOption("losses");
   await expect(rows).toHaveText(["Maurasi", "Jita"]);
+  await expect(feed).toContainText("Showing 2 of 3");
   await feed.getByRole("combobox", { name: "Kind" }).selectOption("all");
   await feed.getByRole("combobox", { name: "Sort" }).selectOption("nearest");
   await expect(rows.first()).toHaveText("Jita");
-  await feed.getByRole("searchbox").fill("Pilot 30");
-  await expect(rows).toHaveText(["New Caldari"]);
-  await expect(feed).toContainText("Showing 1 of 3");
-  await feed.getByRole("searchbox").fill("");
 
   // A click anywhere on a row takes the map there, and the feed stays.
   await feed.getByText("0 jumps · 1m").click();
@@ -1723,7 +1723,7 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
   await expect(page).toHaveScreenshot("report-feed-min-width.png", { fullPage: true });
 });
 
-// The feed's own window (ADR 0015). Playwright never delivers what a new window loads while any
+// The feed's own window (ADR 0016). Playwright never delivers what a new window loads while any
 // route is set, so its pictures stay empty here (they load in a browser) and are masked.
 for (const kind of ["Picture-in-Picture", "popup"] as const) {
   test(`the feed moves to its own window and back: ${kind} (server mocked)`, async ({ page }) => {

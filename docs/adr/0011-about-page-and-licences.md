@@ -23,4 +23,5 @@
 ## 確かめたこと（2026-12-08）
 
 - [EVE Developer License](https://developers.eveonline.com/license-agreement) の 7.1 は、CCP の権利の表示（「© 2014 CCP hf. All rights reserved.」と商標の文を「substantially as follows」）を残すことを求める。画面と README の表示は、この年も含めて文のとおりにした。どこに、どれほど目立たせて出すかは書いていない。CCP と関係がないと書くことも求めていない（2.7 は CCP やその代理人を名乗ることを禁じる）。About のページとフッターのリンクで足りると考える。
+- 艦の印の画像（ゲームのクライアントの `res:/ui/texture/shared/brackets/`）も CCP のもので、同じライセンスと表示で同梱する（2026-12-13）。2.1(a) は、非営利のアプリの中で Game Data（画像を含む）を使い、表示し、配ることを許す。ただし、クライアントから取り出した画像がそれに当たるとは名指しで書いていない（当たると読んだ）。CCP が外すよう求めたら `apps/web/src/assets/ship-brackets/` を外して自前の形に戻す。有料にする時は 4 章を読み直す。
 - 2026-12-08 のビルドで `licenses.txt` に入ったのは 16 のパッケージ（react、react-dom、scheduler、i18next、react-i18next、html-parse-stringify、zod、d3 の 9 つ）で、約 16 KB。

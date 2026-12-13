@@ -1,4 +1,4 @@
-# 0015 フィードは Document Picture-in-Picture の別の窓に出せる
+# 0016 フィードは Document Picture-in-Picture の別の窓に出せる
 
 - 状態: 決定（2026-12-13、イシュー #78 の段階1）
 
