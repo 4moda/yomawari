@@ -60,10 +60,13 @@ function setUp(kills: ReturnType<typeof kill>[], names: [number, string][] = [])
       ]),
     ),
   );
-  // A viewer's friends are alliance 99; without a viewer there are none.
+  // For a viewer, alliance 99 is friendly and 66 hostile; without a viewer all are neutral.
   const friendsOf = vi.fn<FriendSource["friendsOf"]>((viewer) =>
     Promise.resolve({
-      isFriend: ({ allianceId }) => viewer !== null && allianceId === 99,
+      relationOf: ({ allianceId }) => {
+        if (viewer !== null && allianceId === 99) return "friendly";
+        return viewer !== null && allianceId === 66 ? "hostile" : "neutral";
+      },
       personalized: viewer !== null,
     }),
   );
@@ -225,6 +228,20 @@ describe("GetRecentKillsUseCase", () => {
     expect(anyone.kills[0]?.attackers.friendlyCount).toBe(0);
   });
 
+  it("takes only friendly players as friends, not hostile or neutral ones", async () => {
+    const of = (characterId: number, allianceId: number) => ({ ...pilot(characterId), allianceId });
+    const { useCase } = setUp([kill(1, 30000142, 1, [of(91, 99), of(92, 66), of(93, 55)])]);
+
+    const [system] = (await useCase.execute(VIEWER)).kills;
+
+    expect(system?.attackers.friendlyCount).toBe(1);
+    expect(system?.attackers.pilots.map((p) => [p.characterId, p.friendly])).toEqual([
+      [92, false],
+      [93, false],
+      [91, true],
+    ]);
+  });
+
   it("counts every player of a large fleet, listing a bounded number, friends last", async () => {
     const friends = Array.from({ length: RECENT_KILL_PILOTS_MAX }, (_, i) => ({
       ...pilot(92000000 + i),
@@ -302,7 +319,7 @@ describe("GetRecentKillsUseCase", () => {
     });
     container.register(FRIEND_SOURCE_TOKEN, {
       useValue: {
-        friendsOf: () => Promise.resolve({ isFriend: () => false, personalized: false }),
+        friendsOf: () => Promise.resolve({ relationOf: () => "neutral", personalized: false }),
       },
     });
     container.register(GET_RECENT_KILLS_USECASE_TOKEN, { useClass: GetRecentKillsUseCase });

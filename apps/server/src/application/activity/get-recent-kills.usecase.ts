@@ -231,7 +231,9 @@ export class GetRecentKillsUseCase {
 /** Tells the friends of one side apart and chooses whom to list: the others first. */
 function sideOf(players: readonly SeenPlayer[], friends: FriendCheck): Side {
   const friendly = new Set(
-    players.filter((player) => friends.isFriend(player)).map(({ characterId }) => characterId),
+    players
+      .filter((player) => friends.relationOf(player) === "friendly")
+      .map(({ characterId }) => characterId),
   );
   // Stable: each part stays newest first.
   const listed = [...players]

@@ -7,6 +7,10 @@ import {
   THREAT_SYSTEM_NAME_LOOKUP_TOKEN,
 } from "../../application/threat/gang-kill-source.port";
 import {
+  GANG_SHIP_SOURCE_TOKEN,
+  type GangShipSource,
+} from "../../application/threat/gang-ship-source.port";
+import {
   GET_ACTIVE_GANGS_USECASE_TOKEN,
   GetActiveGangsUseCase,
 } from "../../application/threat/get-active-gangs.usecase";
@@ -16,13 +20,18 @@ import { THREAT_CONTROLLER_TOKEN, ThreatController } from "./threat.controller";
 const NOW = new Date("2026-12-08T12:00:00Z");
 const SEEN = new Date("2026-12-08T11:30:00Z");
 const JITA = toSystemId(30000142);
+const ships: GangShipSource = {
+  resolveShipGroups: () => Promise.resolve(new Map([[1, 898]])),
+  roleOfShipGroup: () => "blackOps",
+};
 
 describe("ThreatController", () => {
   it("resolves through the DI container via its token", () => {
     const container = new Container();
     container.register(GANG_KILL_SOURCE_TOKEN, {
-      useValue: { fetchKillObservations: () => Promise.resolve([]) },
+      useValue: { fetchKills: () => Promise.resolve([]) },
     });
+    container.register(GANG_SHIP_SOURCE_TOKEN, { useValue: ships });
     container.register(THREAT_SYSTEM_NAME_LOOKUP_TOKEN, {
       useValue: { findSystemName: () => null },
     });
@@ -36,7 +45,8 @@ describe("ThreatController", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const controller = new ThreatController(
       new GetActiveGangsUseCase(
-        { fetchKillObservations: () => Promise.reject(new Error("no data")) },
+        { fetchKills: () => Promise.reject(new Error("no data")) },
+        ships,
         { findSystemName: () => null },
         DEFAULT_GANG_POLICY,
         () => NOW,
@@ -52,17 +62,19 @@ describe("ThreatController", () => {
     const controller = new ThreatController(
       new GetActiveGangsUseCase(
         {
-          fetchKillObservations: () =>
+          fetchKills: () =>
             Promise.resolve([
               {
                 systemId: JITA,
-                observedAt: SEEN,
-                source: "killmail",
-                memberIds: [toCharacterId(1), toCharacterId(2), toCharacterId(3)],
-                capabilities: ["blackOps"],
+                occurredAt: SEEN,
+                attackers: [1, 2, 3].map((id) => ({
+                  characterId: toCharacterId(id),
+                  shipTypeId: 1,
+                })),
               },
             ]),
         },
+        ships,
         { findSystemName: (id) => (id === JITA ? "Jita" : null) },
         DEFAULT_GANG_POLICY,
         () => NOW,

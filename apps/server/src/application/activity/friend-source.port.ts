@@ -9,11 +9,12 @@ export interface ViewerAuth {
 }
 
 export interface FriendCheck {
-  isFriend(player: {
+  /** Only a `friendly` player counts as a friend. */
+  relationOf(player: {
     readonly characterId: number;
     readonly corporationId: number | null;
     readonly allianceId: number | null;
-  }): boolean;
+  }): "friendly" | "neutral" | "hostile";
   /**
    * False when logged out (nobody is a friend then) or the contacts could not be read (then only
    * the own corporation and alliance are, if those are known).

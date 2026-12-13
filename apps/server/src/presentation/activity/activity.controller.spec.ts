@@ -104,7 +104,7 @@ function makeController(
       killmailSource,
       { resolveNames: () => Promise.resolve(new Map()) },
       { resolveShipGroups: () => Promise.resolve(new Map()) },
-      { friendsOf: () => Promise.resolve({ isFriend: () => false, personalized: false }) },
+      { friendsOf: () => Promise.resolve({ relationOf: () => "neutral", personalized: false }) },
       () => NOW,
     ),
   );
@@ -142,7 +142,7 @@ describe("ActivityController", () => {
     });
     container.register(FRIEND_SOURCE_TOKEN, {
       useValue: {
-        friendsOf: () => Promise.resolve({ isFriend: () => false, personalized: false }),
+        friendsOf: () => Promise.resolve({ relationOf: () => "neutral", personalized: false }),
       },
     });
     container.register(GET_RECENT_KILLS_USECASE_TOKEN, { useClass: GetRecentKillsUseCase });
