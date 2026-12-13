@@ -100,7 +100,6 @@ function toReports({ kills }: RecentKillsResponse, offset: number): Report[] {
   const toLocal = (time: string) => Date.parse(time) + offset;
   return kills.map((kill) => ({
     systemId: kill.systemId,
-    source: "zkillboard",
     enemies: toSighting(kill.attackers, toLocal),
     losses: toSighting(kill.losses, toLocal),
   }));

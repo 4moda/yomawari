@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reportRows, shipKey, shareRows } from "./report-rows.service";
+import { reportRows, shipKey, shareRows, unlisted } from "./report-rows.service";
 import type { ReportPilot, Sighting } from "./report.value";
 
 const hurricane = { shipTypeId: 24702, shipGroupId: 419, shipName: "Hurricane" };
@@ -51,5 +51,17 @@ describe("shareRows", () => {
     expect(shareRows(10, 1, 8)).toEqual([7, 1]);
     expect(shareRows(2, 10, 8)).toEqual([2, 6]);
     expect(shareRows(0, 3, 8)).toEqual([0, 3]);
+  });
+});
+
+describe("unlisted", () => {
+  const rows = reportRows(sighting, false);
+
+  it("counts those without a row", () => {
+    expect(unlisted(sighting, rows.slice(0, 2), false)).toBe(8);
+  });
+
+  it("does not add intel's pilots and ships, which may be the same", () => {
+    expect(unlisted(sighting, rows, true)).toBe(10 - 8);
   });
 });

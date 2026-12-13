@@ -3,6 +3,7 @@ import {
   ageMinutes,
   currentReports,
   freshness,
+  newestEnemies,
   type Report,
   sameAges,
   shareReports,
@@ -21,7 +22,7 @@ const report = (
   systemId: number,
   enemies: Sighting | null,
   losses: Sighting | null = null,
-): Report => ({ systemId, source: "zkillboard", enemies, losses });
+): Report => ({ systemId, enemies, losses });
 
 describe("report", () => {
   it.each([
@@ -76,5 +77,23 @@ describe("sameAges", () => {
 
     expect(sameAges(both, NOW, NOW + 20_000)).toBe(true);
     expect(sameAges(both, NOW, NOW + 40_000)).toBe(false);
+  });
+});
+
+describe("intel in a report", () => {
+  const intel = { ...seen(2), notVisible: false, id: "a" };
+  const withIntel = (enemies: Sighting | null): Report => ({ ...report(1, enemies), intel });
+
+  it("shows the newer of killmails and intel", () => {
+    expect(newestEnemies(withIntel(seen(3)))?.side).toBe(intel);
+    expect(newestEnemies(withIntel(seen(1)))?.intel).toBeNull();
+    // As new: the killmail.
+    expect(newestEnemies(withIntel(seen(2)))?.intel).toBeNull();
+    expect(newestEnemies(report(1, null, seen(1)))).toBeNull();
+  });
+
+  it("goes when it is as old as a report stays", () => {
+    expect(currentReports([withIntel(null)], NOW, 10)).toHaveLength(1);
+    expect(currentReports([withIntel(null)], NOW, 2)).toEqual([]);
   });
 });

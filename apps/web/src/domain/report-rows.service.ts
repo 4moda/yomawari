@@ -28,6 +28,17 @@ export function reportRows({ ships, pilots }: Sighting, byShip: boolean): Report
 }
 
 /**
+ * How many people of a sighting the `rows` leave out. With intel, a ship line may be the ship of a
+ * named pilot, so pilots and ships are not added.
+ */
+export function unlisted({ count }: Sighting, rows: readonly ReportRow[], intel: boolean): number {
+  const sum = (kind: ReportRow["kind"]) =>
+    rows.reduce((total, row) => total + (row.kind === kind ? row.count : 0), 0);
+  const [pilots, ships] = [sum("pilot"), sum("ship")];
+  return Math.max(0, count - (intel ? Math.max(pilots, ships) : pilots + ships));
+}
+
+/**
  * How many of `total` lines each of two lists gets: half each, and what one does not need goes to
  * the other.
  */

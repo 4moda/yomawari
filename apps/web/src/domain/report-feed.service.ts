@@ -2,8 +2,8 @@ import { newestAt, type Report } from "./report.value";
 
 /** The feed of reports (docs/domain/contexts.md): the map's reports as a filtered, sorted list. */
 export type FeedSort = "newest" | "nearest";
-/** Both sides of a report, only the enemies seen (attacks), or only their losses. */
-export type FeedKind = "all" | "enemies" | "losses";
+/** All of a report, only the enemies seen attacking, only their losses, or only intel. */
+export type FeedKind = "all" | "enemies" | "losses" | "intel";
 
 export interface FeedFilter {
   readonly sort: FeedSort;
@@ -36,10 +36,12 @@ export function feedEntries(
   const entries = reports.flatMap((whole): FeedEntry[] => {
     const report = {
       ...whole,
-      enemies: kind === "losses" ? null : whole.enemies,
-      losses: kind === "enemies" ? null : whole.losses,
+      enemies: kind === "all" || kind === "enemies" ? whole.enemies : null,
+      losses: kind === "all" || kind === "losses" ? whole.losses : null,
+      intel: kind === "all" || kind === "intel" ? (whole.intel ?? null) : null,
     };
-    if (!isKnown(report.systemId) || (report.enemies === null && report.losses === null)) return [];
+    const empty = report.enemies === null && report.losses === null && report.intel === null;
+    if (!isKnown(report.systemId) || empty) return [];
     const jumps = distances?.get(report.systemId) ?? null;
     if (distances !== null && maxJumps !== null && (jumps === null || jumps > maxJumps)) return [];
     return [{ report, jumps }];
@@ -54,12 +56,13 @@ export function feedEntries(
 
 /**
  * One key for each pilot seen in each report, with the system it is in. A key that was not there
- * before is something new: a pilot's link changes with each newer kill. (The times of sightings
- * cannot tell this, since they shift a little with each answer.)
+ * before is something new: a pilot's link changes with each newer kill, and intel's id with each
+ * newer line. (The times of sightings cannot tell this, since they shift a little with each answer.)
  */
 export function sightingKeys(reports: readonly Report[]): Map<string, number> {
   const keys = new Map<string, number>();
-  for (const { systemId, enemies, losses } of reports) {
+  for (const { systemId, enemies, losses, intel } of reports) {
+    if (intel) keys.set(`${String(systemId)} intel ${intel.id}`, systemId);
     for (const [side, sighting] of [
       ["enemies", enemies],
       ["losses", losses],

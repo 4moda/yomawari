@@ -6,7 +6,6 @@ import { ReportFeedRow } from "./report-feed-row.component";
 
 const report: Report = {
   systemId: 30000142,
-  source: "zkillboard",
   enemies: { at: 0, count: 1, ships: [], pilots: [] },
   losses: null,
 };

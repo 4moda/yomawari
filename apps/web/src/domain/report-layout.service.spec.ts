@@ -11,7 +11,6 @@ const view = {
 };
 const enemies = (systemId: number, at: number): Report => ({
   systemId,
-  source: "zkillboard",
   enemies: { at, count: 1, ships: [], pilots: [] },
   losses: null,
 });

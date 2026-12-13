@@ -23,7 +23,6 @@ const pilot = (kill: number) =>
   }) satisfies ReportPilot;
 const report = (systemId: number, kill: number): Report => ({
   systemId,
-  source: "zkillboard",
   enemies: {
     at: 0,
     count: 1,
