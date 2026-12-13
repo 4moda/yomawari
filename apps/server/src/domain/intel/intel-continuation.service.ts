@@ -1,4 +1,9 @@
-import { boundReport, type IntelReport, type PlacedReport } from "./intel-report.value";
+import {
+  boundReport,
+  type IntelReport,
+  type PlacedReport,
+  type ReportedPilot,
+} from "./intel-report.value";
 
 // The rules are in docs/domain/intel-grammar.md.
 
@@ -7,7 +12,8 @@ export const CONTINUATION_WINDOW_MS = 60_000;
 /** How long after a report its speaker's "clr" without a system still clears that system. */
 export const CLEAR_WINDOW_MS = 30 * 60_000;
 
-const isPlaced = (report: IntelReport): report is PlacedReport => report.systemId !== null;
+const isPlaced = (report: IntelReport<ReportedPilot>): report is PlacedReport =>
+  report.systemId !== null;
 
 /**
  * The report a line stands for, after the same speaker's last one in the same channel: the line's
@@ -16,7 +22,7 @@ const isPlaced = (report: IntelReport): report is PlacedReport => report.systemI
  */
 export function continueReport(
   previous: PlacedReport | null,
-  line: IntelReport,
+  line: IntelReport<ReportedPilot>,
 ): PlacedReport | null {
   if (isPlaced(line)) return line;
   if (previous === null) return null;
@@ -31,7 +37,7 @@ export function continueReport(
     systemId: previous.systemId,
     gateSystemId: line.gateSystemId ?? previous.gateSystemId,
     status: [previous.status, line.status].includes("notVisible") ? "notVisible" : "sighting",
-    pilots: [...new Set([...previous.pilots, ...line.pilots])],
+    pilots: [...new Map([...previous.pilots, ...line.pilots].map((p) => [p.id, p])).values()],
     shipTypeIds: [...previous.shipTypeIds, ...line.shipTypeIds],
     count:
       previous.count === null && line.count === null

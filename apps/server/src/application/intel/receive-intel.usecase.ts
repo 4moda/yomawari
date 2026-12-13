@@ -5,10 +5,16 @@ import type { OwnerId } from "../../shared-kernel/owner-id.value";
 import { keepReport } from "../../domain/intel/intel-board.service";
 import { continueReport } from "../../domain/intel/intel-continuation.service";
 import type { IntelInterpreter } from "../../domain/intel/intel-interpreter.service";
-import type { IntelMessage, PlacedReport } from "../../domain/intel/intel-report.value";
+import type {
+  IntelMessage,
+  IntelReport,
+  PlacedReport,
+  ReportedPilot,
+} from "../../domain/intel/intel-report.value";
 import {
   CHARACTER_NAME_SOURCE_TOKEN,
   type CharacterNameSource,
+  type NamedCharacter,
 } from "./character-name-source.port";
 import {
   INTEL_REPORT_REPOSITORY_TOKEN,
@@ -53,7 +59,7 @@ export class ReceiveIntelUseCase {
     const turn = before
       // A call that failed must not stop the ones after it.
       .catch(() => undefined)
-      .then(async () => this.read(ownerId, messages, new Set((await names).keys())));
+      .then(async () => this.read(ownerId, messages, await names));
     this.turns.set(ownerId, turn);
     try {
       return await turn;
@@ -65,21 +71,29 @@ export class ReceiveIntelUseCase {
   private async read(
     ownerId: OwnerId,
     messages: readonly ChannelMessage[],
-    knownNames: ReadonlySet<string>,
+    characters: ReadonlyMap<string, NamedCharacter>,
   ): Promise<PlacedReport[]> {
     const read: PlacedReport[] = [];
     let kept = await this.reports.get(ownerId);
+    const knownNames = new Set(characters.keys());
     for (const message of messages) {
       const line = this.interpreter.interpret(message, knownNames);
       if (line.kind !== "report") continue;
       const { channel, speaker } = message;
       const previous = await this.latest.get(ownerId, channel, speaker);
-      const report = continueReport(previous, line.report);
+      // A line without a system that is not a "clr" adds to the last report, but not to one that
+      // is no longer kept: a "clr" removed it, and adding to it would bring it back.
+      const adds = line.report.systemId === null && line.report.status !== "clear";
+      if (adds && previous !== null && !kept.some((other) => other.report === previous)) continue;
+      // The characters are kept with the report, so that reading it asks nothing again.
+      const named: IntelReport<ReportedPilot> = {
+        ...line.report,
+        pilots: line.report.pilots.flatMap((name) => characters.get(name.toLowerCase()) ?? []),
+      };
+      const report = continueReport(previous, named);
       if (report === null) continue;
       read.push(report);
-      // A line without a system that is not a "clr" was added to the last report.
-      const extended = line.report.systemId === null && report.status !== "clear";
-      kept = keepReport(kept, report, extended ? previous : null, this.now());
+      kept = keepReport(kept, report, adds ? previous : null, this.now());
       // A line that arrives late does not replace a newer report.
       if (previous === null || report.time >= previous.time) {
         await this.latest.put(ownerId, channel, speaker, report);

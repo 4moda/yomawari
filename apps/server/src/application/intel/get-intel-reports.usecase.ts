@@ -3,11 +3,7 @@ import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
 import type { OwnerId } from "../../shared-kernel/owner-id.value";
 import { reportsSince } from "../../domain/intel/intel-board.service";
-import type { PlacedReport } from "../../domain/intel/intel-report.value";
-import {
-  CHARACTER_NAME_SOURCE_TOKEN,
-  type CharacterNameSource,
-} from "./character-name-source.port";
+import type { PlacedReport, ReportedPilot } from "../../domain/intel/intel-report.value";
 import { INTEL_DIRECTORY_TOKEN, type IntelDirectory } from "./intel-directory.port";
 import {
   INTEL_FRIEND_SOURCE_TOKEN,
@@ -19,9 +15,9 @@ import {
   type IntelReportRepository,
 } from "./intel-report-repository.port";
 
-/** One pilot of a report; an id or name is null when there is none or it is not known. */
+/** One pilot of a report; a corporation or alliance is null when there is none or it is not known. */
 export interface IntelPilot {
-  readonly characterId: number | null;
+  readonly characterId: number;
   readonly name: string;
   readonly corporationId: number | null;
   readonly corporationName: string | null;
@@ -59,7 +55,6 @@ export interface IntelReportsResult {
 export class GetIntelReportsUseCase {
   constructor(
     @inject(INTEL_REPORT_REPOSITORY_TOKEN) private readonly repository: IntelReportRepository,
-    @inject(CHARACTER_NAME_SOURCE_TOKEN) private readonly characters: CharacterNameSource,
     @inject(INTEL_DIRECTORY_TOKEN) private readonly directory: IntelDirectory,
     @inject(INTEL_FRIEND_SOURCE_TOKEN) private readonly friendSource: IntelFriendSource,
     private readonly now: () => Date = () => new Date(),
@@ -76,11 +71,7 @@ export class GetIntelReportsUseCase {
       .map(({ report }) => report)
       .sort((a, b) => b.time.getTime() - a.time.getTime());
 
-    // Answered from the source's memory: the names were asked when the lines came.
-    const characters = await this.characters.resolveCharacters(
-      reports.flatMap((report) => report.pilots),
-    );
-    const characterIds = [...new Set([...characters.values()].map(({ id }) => id))];
+    const characterIds = [...new Set(reports.flatMap((r) => r.pilots.map(({ id }) => id)))];
     const shipTypeIds = [...new Set(reports.flatMap((report) => report.shipTypeIds))];
     const [affiliations, groups, friends] = await Promise.all([
       this.directory.affiliationsOf(characterIds),
@@ -95,21 +86,18 @@ export class GetIntelReportsUseCase {
     ]);
     const nameOf = (id: number | null) => (id === null ? null : (names.get(id) ?? null));
 
-    const pilotOf = (written: string): IntelPilot => {
-      const character = characters.get(written.toLowerCase());
-      const affiliation = character && affiliations.get(character.id);
+    const pilotOf = ({ id, name }: ReportedPilot): IntelPilot => {
+      const affiliation = affiliations.get(id);
       const corporationId = affiliation?.corporationId ?? null;
       const allianceId = affiliation?.allianceId ?? null;
-      const relation =
-        character && friends.relationOf({ characterId: character.id, corporationId, allianceId });
       return {
-        characterId: character?.id ?? null,
-        name: character?.name ?? written,
+        characterId: id,
+        name,
         corporationId,
         corporationName: nameOf(corporationId),
         allianceId,
         allianceName: nameOf(allianceId),
-        friendly: relation === "friendly",
+        friendly: friends.relationOf({ characterId: id, corporationId, allianceId }) === "friendly",
       };
     };
     const shipsOf = (typeIds: readonly number[]): IntelShip[] =>
@@ -123,8 +111,8 @@ export class GetIntelReportsUseCase {
     return {
       reports: reports.map(({ pilots, shipTypeIds: typeIds, ...report }) => ({
         ...report,
-        // The same pilot written in two ways ("some pilot", "Some Pilot") is listed once.
-        pilots: [...new Map(pilots.map((name) => [name.toLowerCase(), pilotOf(name)])).values()],
+        // A pilot written twice in a line is listed once.
+        pilots: [...new Map(pilots.map((pilot) => [pilot.id, pilotOf(pilot)])).values()],
         ships: shipsOf(typeIds),
       })),
       personalized: friends.personalized && characterIds.every((id) => affiliations.has(id)),

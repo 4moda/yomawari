@@ -118,7 +118,7 @@ describe("ReceiveIntelUseCase", () => {
       message("CD-456  Nobody Known", 10, "Scout Two"),
     ]);
 
-    expect(reports.map((r) => r.pilots)).toEqual([["Some Pilot"], []]);
+    expect(reports.map((r) => r.pilots)).toEqual([[{ id: 2, name: "Some Pilot" }], []]);
     expect(resolve).toHaveBeenCalledOnce();
     // The newest line's candidates come first.
     const asked = resolve.mock.calls[0]?.[0] ?? [];
@@ -175,6 +175,22 @@ describe("ReceiveIntelUseCase", () => {
     await useCase.execute(owner, [message("AB-123 clr", 30, "Scout Two")]);
     expect(await kept()).toEqual([
       [CD, "sighting", 0, 1],
+      [AB, "clear", 0, null],
+    ]);
+  });
+
+  it("does not add to a report that another speaker's clr removed", async () => {
+    const reports = memoryReports();
+    const useCase = setup(noNames, reports);
+
+    await useCase.execute(owner, [
+      message("AB-123 +2", 0),
+      message("AB-123 clr", 20, "Scout Two"),
+      message("Loki", 30),
+      message("Loki", 40),
+    ]);
+
+    expect(summary((await reports.get(owner)).map((k) => k.report))).toEqual([
       [AB, "clear", 0, null],
     ]);
   });

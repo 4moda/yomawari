@@ -10,6 +10,8 @@ const owner = ownerIdForCharacter(toCharacterId(1));
 const now = new Date("2026-01-02T03:00:00Z");
 
 // Every name here is made up.
+const somePilot = { id: toCharacterId(11), name: "Some Pilot" };
+const goodFriend = { id: toCharacterId(12), name: "Good Friend" };
 const kept = (minutesAgo: number, part: Partial<PlacedReport> = {}): KeptReport => ({
   scope: "private",
   report: {
@@ -25,10 +27,6 @@ const kept = (minutesAgo: number, part: Partial<PlacedReport> = {}): KeptReport 
   },
 });
 
-const CHARACTERS = new Map([
-  ["some pilot", { id: toCharacterId(11), name: "Some Pilot" }],
-  ["good friend", { id: toCharacterId(12), name: "Good Friend" }],
-]);
 const AFFILIATIONS = new Map([
   [11, { corporationId: 111, allianceId: null }],
   [12, { corporationId: 112, allianceId: 900 }],
@@ -40,7 +38,6 @@ function setup(reports: readonly KeptReport[], affiliations = AFFILIATIONS) {
       get: (ownerId) => Promise.resolve(ownerId === owner ? reports : []),
       put: () => Promise.resolve(),
     },
-    { resolveCharacters: () => Promise.resolve(CHARACTERS) },
     {
       affiliationsOf: () => Promise.resolve(affiliations),
       resolveNames: (ids) => Promise.resolve(new Map(ids.map((id) => [id, `Name ${String(id)}`]))),
@@ -62,7 +59,7 @@ describe("GetIntelReportsUseCase", () => {
     const useCase = setup([
       kept(20),
       kept(8, { status: "clear" }),
-      kept(1, { pilots: ["some pilot", "Good Friend", "Some Pilot"], shipTypeIds: [2, 3, 2] }),
+      kept(1, { pilots: [somePilot, goodFriend, somePilot], shipTypeIds: [2, 3, 2] }),
     ]);
 
     const result = await useCase.execute(owner, null, 10);
@@ -96,7 +93,7 @@ describe("GetIntelReportsUseCase", () => {
   });
 
   it("says friends may be missed when an affiliation is not known", async () => {
-    const useCase = setup([kept(1, { pilots: ["Some Pilot"] })], new Map());
+    const useCase = setup([kept(1, { pilots: [somePilot] })], new Map());
 
     const result = await useCase.execute(owner, null, 10);
 

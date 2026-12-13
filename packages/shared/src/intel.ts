@@ -16,8 +16,7 @@ export type IntelNoteDto =
   "gate" | "camp" | "bubble" | "cyno" | "ess" | "spike" | "docked" | "dscan";
 
 export interface IntelPilotDto {
-  /** Null when it could not be looked up again. */
-  readonly characterId: number | null;
+  readonly characterId: number;
   readonly name: string;
   readonly corporationId: number | null;
   readonly corporationName: string | null;

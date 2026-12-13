@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { toCharacterId } from "../../shared-kernel/character-id.value";
 import { toSystemId } from "../../shared-kernel/system-id.value";
 import {
   CLEAR_WINDOW_MS,
@@ -11,12 +12,18 @@ import {
   REPORT_SHIPS_MAX,
   type IntelReport,
   type PlacedReport,
+  type ReportedPilot,
 } from "./intel-report.value";
 
 const AB = toSystemId(30000001);
 const CD = toSystemId(30000002);
 const start = Date.parse("2026-01-02T03:04:05Z");
-const report = (part: Partial<IntelReport>, afterMs = 0): IntelReport => ({
+const pilot = (id: number, name: string) => ({ id: toCharacterId(id), name });
+const somePilot = pilot(11, "Some Pilot");
+const report = (
+  part: Partial<IntelReport<ReportedPilot>>,
+  afterMs = 0,
+): IntelReport<ReportedPilot> => ({
   time: new Date(start + afterMs),
   systemId: null,
   gateSystemId: null,
@@ -34,7 +41,7 @@ const placed = (part: Partial<PlacedReport>, afterMs = 0): PlacedReport => ({
 });
 const seen = placed({
   gateSystemId: CD,
-  pilots: ["Some Pilot"],
+  pilots: [somePilot],
   shipTypeIds: [1],
   count: 2,
   notes: ["gate"],
@@ -49,7 +56,12 @@ describe("continueReport", () => {
 
   it("adds ships, names, a count and nv to the last report within 60 seconds", () => {
     const line = report(
-      { status: "notVisible", pilots: ["Some Pilot", "Other Guy"], shipTypeIds: [1], count: 3 },
+      {
+        status: "notVisible",
+        pilots: [somePilot, pilot(12, "Other Guy")],
+        shipTypeIds: [1],
+        count: 3,
+      },
       CONTINUATION_WINDOW_MS,
     );
 
@@ -57,7 +69,7 @@ describe("continueReport", () => {
       ...seen,
       time: line.time,
       status: "notVisible",
-      pilots: ["Some Pilot", "Other Guy"],
+      pilots: [somePilot, pilot(12, "Other Guy")],
       shipTypeIds: [1, 1],
       count: 5,
     });
@@ -76,7 +88,7 @@ describe("continueReport", () => {
     for (let i = 1; i <= 200; i++) {
       const line = report(
         {
-          pilots: [`Pilot ${String(i)}`],
+          pilots: [pilot(100 + i, `Pilot ${String(i)}`)],
           shipTypeIds: Array.from({ length: 100 }, () => 1),
           count: 999,
         },
