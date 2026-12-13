@@ -9,6 +9,15 @@ import { select } from "d3-selection";
 import { I18nProvider } from "../providers/i18n.provider";
 import { UniverseMap } from "./universe-map.component";
 
+// d3-timer, which runs the glides, keeps the window.requestAnimationFrame it finds when it loads.
+// Making frames with setTimeout before that lets a test's fake timers drive them.
+vi.hoisted(() => {
+  window.requestAnimationFrame = (frame) =>
+    window.setTimeout(() => {
+      frame(performance.now());
+    }, 16);
+});
+
 function system(
   id: number,
   name: string,
@@ -890,9 +899,31 @@ describe("UniverseMap", () => {
         ],
         stargates: [],
       } as unknown as UniverseFile;
+      // d3-timer may still wait for a real frame from an earlier test; it must get it first.
+      await wait(50);
+      // Time moves only by hand: on a slow machine, real timers miss the middle of the coast.
+      // d3-timer keeps the real performance object, so its now() is made to follow the fake Date
+      // (faking "performance" would only swap the global object).
+      const startedAt = performance.now();
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+      });
+      const fakedAt = Date.now();
+      const clock = vi
+        .spyOn(performance, "now")
+        .mockImplementation(() => startedAt + Date.now() - fakedAt);
+      // One act per millisecond: within one act, React would merge the renders of many frames and
+      // the render counts below would not see the extra ones.
+      const advance = (ms: number) => {
+        for (let i = 0; i < ms; i++) {
+          act(() => {
+            vi.advanceTimersByTime(1);
+          });
+        }
+      };
       try {
         const { svg, onRender } = showGliding(panUniverse, { centreOn: { id: 1 } });
-        await wait(300);
+        advance(300);
         expect(names(svg)).toEqual(["Origin"]);
         const before = onRender.mock.calls.length;
 
@@ -901,21 +932,25 @@ describe("UniverseMap", () => {
         mouse(svg, "mousedown", 1000);
         mouse(window, "mousemove", 330);
         for (let i = 1; i <= 5; i++) {
-          await wait(10);
+          advance(10);
           mouse(window, "mousemove", 330 - 50 * i);
         }
         expect(onRender).toHaveBeenCalledTimes(before);
         mouse(window, "mouseup", 80);
 
         // Mid-coast: past the margin, FarOffscreen is named before the coast finishes.
-        await wait(120);
+        advance(120);
         expect(names(svg)).toContain("FarOffscreen");
         expect(onRender).toHaveBeenCalledTimes(before + 1);
 
         // Coast settles and recentres the buffer.
-        await wait(400);
+        advance(400);
         expect(onRender).toHaveBeenCalledTimes(before + 2);
       } finally {
+        // d3-timer must get its last frame, or it waits for it for the rest of the file.
+        vi.runOnlyPendingTimers();
+        vi.useRealTimers();
+        clock.mockRestore();
         vi.unstubAllGlobals();
       }
     });
