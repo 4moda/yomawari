@@ -1,4 +1,5 @@
 import type { UniverseSystem } from "@yomawari/shared/universe";
+import { PictureInPicture2 } from "lucide-react";
 import { memo, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type FeedFilter, feedEntries, sightingKeys } from "../../domain/report-feed.service";
@@ -21,9 +22,12 @@ interface ReportFeedProps {
   noGates?: boolean;
   /** A row was clicked. */
   onOpen: (systemId: number) => void;
+  /** The sort and filters, kept by the parent: the feed starts over when it changes windows. */
+  filter: FeedFilter;
+  onFilterChange: (filter: FeedFilter) => void;
+  /** Shows a button that moves the feed to its own window. */
+  onDetach?: (() => void) | undefined;
 }
-
-const ALL: FeedFilter = { sort: "newest", kind: "all", maxJumps: null, text: "" };
 
 /**
  * The systems with something that was not in the answer before, to light them up until the next
@@ -52,7 +56,7 @@ function useFresh({ reports, loaded }: Reports): ReadonlySet<number> {
  * the controls and notes above it stay in sight.
  *
  * Everything comes in as props and it uses no window or document of its own, so it can also be
- * drawn into another window (issue #78).
+ * drawn into another window (ADR 0015).
  *
  * Memoized: the page renders on every key typed into its search, and a full feed is slow to draw.
  */
@@ -62,10 +66,12 @@ export const ReportFeed = memo(function ReportFeed({
   distances,
   noGates = false,
   onOpen,
+  filter,
+  onFilterChange,
+  onDetach,
 }: ReportFeedProps) {
   const { t } = useTranslation();
   const headingId = useId();
-  const [filter, setFilter] = useState(ALL);
   const fresh = useFresh(state);
   const { reports, now, loaded, failed, historyFrom, truncated, personalized } = state;
   const entries = feedEntries(reports, (id) => systems?.get(id)?.name, distances, filter);
@@ -80,10 +86,23 @@ export const ReportFeed = memo(function ReportFeed({
 
   return (
     <section className={styles.feed} aria-labelledby={headingId}>
-      <h2 id={headingId} className={styles.heading}>
-        {t("feed.heading")}
-      </h2>
-      <ReportFeedControls filter={filter} onChange={setFilter} located={distances !== null} />
+      <div className={styles.top}>
+        <h2 id={headingId} className={styles.heading}>
+          {t("feed.heading")}
+        </h2>
+        {onDetach !== undefined && (
+          <button
+            type="button"
+            className={styles.detach}
+            aria-label={t("feed.window.open")}
+            title={t("feed.window.open")}
+            onClick={onDetach}
+          >
+            <PictureInPicture2 size={16} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      <ReportFeedControls filter={filter} onChange={onFilterChange} located={distances !== null} />
       {!loaded && note(t(failed ? "feed.failed" : "feed.loading"), failed)}
       {loaded && failed && note(t("feed.stale"), true)}
       {historyFrom !== null && note(t("feed.collecting", { count: ageMinutes(historyFrom, now) }))}

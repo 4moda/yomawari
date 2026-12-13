@@ -14,6 +14,9 @@ export interface FeedFilter {
   readonly text: string;
 }
 
+/** Every report, newest first: where the feed starts. */
+export const EVERY_REPORT: FeedFilter = { sort: "newest", kind: "all", maxJumps: null, text: "" };
+
 export interface FeedEntry {
   /** The report, without the side that `kind` leaves out. */
   readonly report: Report;

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RecentKillsResponse } from "@yomawari/shared/activity";
@@ -599,6 +599,44 @@ describe("AppPage", () => {
     expect(screen.getByRole("region", { name: "Enemy reports" })).toBeTruthy();
     showSystemView();
     expect(screen.getByRole("region", { name: "Selected system" }).textContent).toContain("Jita");
+
+    // The feed moves to its own window with its filters; a row there still takes the map along.
+    fireEvent.click(screen.getByRole("button", { name: "Feed" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Kind" }), {
+      target: { value: "enemies" },
+    });
+    // An iframe's document has a window of its own, which Testing Library needs.
+    const frame = document.body.appendChild(document.createElement("iframe"));
+    const own = Object.assign(new EventTarget(), {
+      document: frame.contentDocument as Document,
+      close: vi.fn(),
+      setTimeout: window.setTimeout.bind(window),
+      clearTimeout: window.clearTimeout.bind(window),
+    });
+    const popup = vi.spyOn(window, "open").mockReturnValue(own as unknown as Window);
+    fireEvent.click(screen.getByRole("button", { name: "Open the feed in its own window" }));
+    expect(await screen.findByText("The feed is in its own window.")).toBeTruthy();
+    // Asked for now: opening replaced the empty document's body.
+    const there = within(own.document.body);
+    expect(there.getByRole("region", { name: "Enemy reports" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Enemy reports" })).toBeNull();
+    expect(there.getByRole<HTMLSelectElement>("combobox", { name: "Kind" }).value).toBe("enemies");
+    expect(there.queryByRole("button", { name: "Open the feed in its own window" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "System" }));
+    fireEvent.click(there.getByRole("button", { name: "Show Jita on the map" }));
+    expect(screen.getByRole("region", { name: "Selected system" }).textContent).toContain("Jita");
+
+    fireEvent.click(screen.getByRole("button", { name: "Feed" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show it here" }));
+    expect(own.close).toHaveBeenCalled();
+    expect(own.document.body.textContent).toBe("");
+    expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Kind" }).value).toBe("enemies");
+
+    popup.mockReturnValue(null);
+    fireEvent.click(screen.getByRole("button", { name: "Open the feed in its own window" }));
+    expect(await screen.findByText(/did not open the window/)).toBeTruthy();
+    frame.remove();
+    vi.restoreAllMocks();
   });
 
   it("puts the login link in the header when logged out", async () => {

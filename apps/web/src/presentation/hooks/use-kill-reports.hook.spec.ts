@@ -206,6 +206,39 @@ describe("useKillReports", () => {
     expect(result.current).toMatchObject({ ...read, failed: true });
   });
 
+  it("keeps asking from a hidden tab while its own window is open, on that window's timers", async () => {
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    const recentKills = vi.fn<ActivityApi["recentKills"]>(() =>
+      Promise.resolve({ kind: "ok", value: answer }),
+    );
+    const setTimeoutThere = vi.fn((run: () => void, ms: number) => window.setTimeout(run, ms));
+    const own = {
+      setTimeout: setTimeoutThere,
+      clearTimeout: (id: number | undefined) => {
+        window.clearTimeout(id);
+      },
+    } as unknown as Window;
+    const api = { recentKills } as unknown as ActivityApi;
+    const { result, rerender } = renderHook(({ to }) => useKillReports(null, to), {
+      initialProps: { to: null as Window | null },
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(ActivityApiProvider, { api, children }),
+    });
+    await wait(5 * KILL_REPORTS_POLL_MS);
+    expect(recentKills).not.toHaveBeenCalled();
+
+    rerender({ to: own });
+    await wait(KILL_REPORTS_POLL_MS);
+    expect(recentKills).toHaveBeenCalledTimes(2);
+    expect(setTimeoutThere).toHaveBeenCalled();
+    expect(result.current.now).toBe(Date.now());
+
+    rerender({ to: null });
+    await wait(5 * KILL_REPORTS_POLL_MS);
+    expect(recentKills).toHaveBeenCalledTimes(2);
+    vi.restoreAllMocks();
+  });
+
   it("shows nothing of another login's answer, and asks again at once", async () => {
     const recentKills = vi.fn<ActivityApi["recentKills"]>(() =>
       Promise.resolve({ kind: "ok", value: answer }),
