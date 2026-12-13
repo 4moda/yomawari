@@ -182,6 +182,67 @@ describe("mergeReports: a pilot is only where they were seen last", () => {
     expect(seeIntel(later, [], 200).size).toBe(0);
   });
 
+  it.each([
+    ["nv", { status: "notVisible" as const }],
+    ["the system alone", {}],
+  ])("counts from when they were named, not from a later %s", (_, said) => {
+    const bob = { pilots: [named(1)] };
+    const moved = line(200, { ...bob, systemId: 2 });
+
+    const reports = merge([line(100, { pilots: [named(1), named(2)] }), moved, line(300, said)]);
+
+    const intel = reports.find(({ systemId }) => systemId === 1)?.intel;
+    expect(intel).toMatchObject({ at: 300, count: 1 });
+    expect(intel?.pilots.map(({ characterId }) => characterId)).toEqual([2]);
+  });
+
+  it("still tells of someone, unnamed, for a line after the only one named had left", () => {
+    const bob = { pilots: [named(1)] };
+    const lines = [line(100, bob), line(200, { ...bob, systemId: 2 })];
+
+    const reports = merge([...lines, line(300, { status: "notVisible" })]);
+
+    expect(reports.find(({ systemId }) => systemId === 1)?.intel).toMatchObject({
+      at: 300,
+      count: 0,
+      pilots: [],
+      notVisible: true,
+    });
+  });
+
+  it("drops the system when they left after its last line", () => {
+    const bob = { pilots: [named(1)] };
+
+    const reports = merge([
+      line(100, bob),
+      line(200, { status: "notVisible" }),
+      line(300, { ...bob, systemId: 2 }),
+    ]);
+
+    expect(reports.map(({ systemId }) => systemId)).toEqual([2]);
+  });
+
+  it("does not take a clr that names a pilot as a sighting of them: intel", () => {
+    const lines = [
+      line(100, { systemId: 2, pilots: [named(1)] }),
+      line(200, { status: "clear", pilots: [named(1)] }),
+    ];
+
+    const reports = merge(lines);
+
+    expect(reports.map(({ systemId }) => systemId)).toEqual([2]);
+    expect(reports[0]?.intel?.count).toBe(1);
+  });
+
+  it("does not take a clr that names a pilot as a sighting of them: killmail", () => {
+    const [report] = merge(
+      [line(200, { status: "clear", pilots: [named(1)] })],
+      [kill(2, side(100, 1))],
+    );
+
+    expect(report).toEqual(kill(2, side(100, 1)));
+  });
+
   it("does not move a friend", () => {
     const seen = seeIntel(new Map(), [line(100, { pilots: [named(1, true)] })], 0);
 
