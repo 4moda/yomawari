@@ -1,4 +1,4 @@
-import { boundReport, type IntelReport } from "./intel-report.value";
+import { boundReport, type IntelReport, type PlacedReport } from "./intel-report.value";
 
 // The rules are in docs/domain/intel-grammar.md.
 
@@ -7,16 +7,18 @@ export const CONTINUATION_WINDOW_MS = 60_000;
 /** How long after a report its speaker's "clr" without a system still clears that system. */
 export const CLEAR_WINDOW_MS = 30 * 60_000;
 
+const isPlaced = (report: IntelReport): report is PlacedReport => report.systemId !== null;
+
 /**
  * The report a line stands for, after the same speaker's last one in the same channel: the line's
  * own report when it names a system, the last one with the line added or cleared when it does not,
  * and null when there is nothing it can belong to.
  */
 export function continueReport(
-  previous: IntelReport | null,
+  previous: PlacedReport | null,
   line: IntelReport,
-): IntelReport | null {
-  if (line.systemId !== null) return line;
+): PlacedReport | null {
+  if (isPlaced(line)) return line;
   if (previous === null) return null;
   const elapsed = line.time.getTime() - previous.time.getTime();
   if (elapsed < 0) return null;

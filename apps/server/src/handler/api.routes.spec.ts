@@ -14,6 +14,7 @@ import {
 import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { INGEST_EVENTS_PATH, INGEST_MAX_BODY_BYTES } from "@yomawari/shared/ingest";
+import { INTEL_REPORTS_PATH } from "@yomawari/shared/intel";
 import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCAL_ANALYZE_PATH } from "@yomawari/shared/local";
 import { LOCATION_PATH } from "@yomawari/shared/location";
@@ -266,6 +267,15 @@ const ingest: ApiControllers["ingest"] = {
     ),
 };
 
+const intel: ApiControllers["intel"] = {
+  reports: (query, characterId, viewer) =>
+    Promise.resolve({
+      reports: [],
+      personalized: viewer !== null,
+      observedAt: `${String(characterId)} ${query["minutes"] ?? ""}`,
+    }),
+};
+
 const controllers = {
   health: new HealthController(),
   map,
@@ -279,6 +289,7 @@ const controllers = {
   threat,
   location,
   ingest,
+  intel,
 };
 const routes = createApiRoutes(controllers, { secureCookies: false });
 
@@ -336,6 +347,23 @@ describe("createApiRoutes", () => {
       cookies: [
         { name: "yomawari_session", value: "", path: "/", secure: false, maxAgeSeconds: 0 },
       ],
+      noStore: true,
+    });
+  });
+
+  it("routes GET /api/intel/reports to the logged-in character's own reports only", async () => {
+    const reports = find("GET", INTEL_REPORTS_PATH);
+
+    expect(
+      await reports.handle({ query: { minutes: "30" }, cookies: { yomawari_session: "s1" } }),
+    ).toEqual({
+      status: 200,
+      body: { reports: [], personalized: true, observedAt: "90000001 30" },
+      cookies: [],
+      noStore: true,
+    });
+    expect(await reports.handle({ query: {}, cookies: {} })).toMatchObject({
+      status: 401,
       noStore: true,
     });
   });

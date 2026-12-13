@@ -146,13 +146,23 @@ import {
   ReceiveIntelUseCase,
 } from "../application/intel/receive-intel.usecase";
 import { CHARACTER_NAME_SOURCE_TOKEN } from "../application/intel/character-name-source.port";
+import {
+  GET_INTEL_REPORTS_USECASE_TOKEN,
+  GetIntelReportsUseCase,
+} from "../application/intel/get-intel-reports.usecase";
+import { INTEL_DIRECTORY_TOKEN } from "../application/intel/intel-directory.port";
+import { INTEL_FRIEND_SOURCE_TOKEN } from "../application/intel/intel-friend-source.port";
+import { INTEL_REPORT_REPOSITORY_TOKEN } from "../application/intel/intel-report-repository.port";
 import { SPEAKER_REPORT_REPOSITORY_TOKEN } from "../application/intel/speaker-report-repository.port";
 import { createIntelDictionary } from "../domain/intel/intel-dictionary.value";
 import { IntelInterpreter } from "../domain/intel/intel-interpreter.service";
 import { MemorySeenLineRepository } from "../infrastructure/ingestion/memory-seen-line.repository";
 import { EsiCharacterNamesClient } from "../infrastructure/intel/esi-character-names.client";
+import { EsiAffiliationClient } from "../infrastructure/intel/esi-affiliation.client";
+import { MemoryIntelReportRepository } from "../infrastructure/intel/memory-intel-report.repository";
 import { MemorySpeakerReportRepository } from "../infrastructure/intel/memory-speaker-report.repository";
 import type { ShipNames } from "../infrastructure/intel/ship-name.loader";
+import { INTEL_CONTROLLER_TOKEN, IntelController } from "../presentation/intel/intel.controller";
 import {
   INGEST_CONTROLLER_TOKEN,
   IngestController,
@@ -313,7 +323,29 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   });
   container.register(SPEAKER_REPORT_REPOSITORY_TOKEN, { useClass: MemorySpeakerReportRepository });
   container.register(CHARACTER_NAME_SOURCE_TOKEN, { useClass: EsiCharacterNamesClient });
+  container.register(INTEL_REPORT_REPOSITORY_TOKEN, { useClass: MemoryIntelReportRepository });
   container.register(RECEIVE_INTEL_USECASE_TOKEN, { useClass: ReceiveIntelUseCase });
+  // Intel's ports are bridged to Activity (names, ship groups) and Diplomacy (friends).
+  container.register(INTEL_DIRECTORY_TOKEN, {
+    useFactory: (c) => {
+      const affiliations = new EsiAffiliationClient();
+      const names = c.resolve(ENTITY_NAME_SOURCE_TOKEN);
+      const shipGroups = c.resolve(SHIP_GROUP_SOURCE_TOKEN);
+      return {
+        affiliationsOf: (ids) => affiliations.affiliationsOf(ids),
+        resolveNames: (ids) => names.resolveNames(ids),
+        resolveShipGroups: (ids) => shipGroups.resolveShipGroups(ids),
+      };
+    },
+  });
+  container.register(INTEL_FRIEND_SOURCE_TOKEN, {
+    useFactory: (c) => {
+      const relations = c.resolve(GET_VIEWER_RELATIONS_USECASE_TOKEN);
+      return { friendsOf: (viewer) => relations.execute(viewer) };
+    },
+  });
+  container.register(GET_INTEL_REPORTS_USECASE_TOKEN, { useClass: GetIntelReportsUseCase });
+  container.register(INTEL_CONTROLLER_TOKEN, { useClass: IntelController });
 
   // Ingestion — composition bridges its ports to Identity and Intel.
   container.register(INGEST_AUTHENTICATOR_TOKEN, {
@@ -341,7 +373,6 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
       const intel = c.resolve(RECEIVE_INTEL_USECASE_TOKEN);
       return {
         receive: async (ownerId, messages) => {
-          // Keeping and serving the reports is step 17c-2.
           await intel.execute(ownerId, messages);
         },
       };

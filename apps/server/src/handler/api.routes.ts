@@ -13,6 +13,7 @@ import {
 import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { INGEST_EVENTS_PATH, INGEST_MAX_BODY_BYTES } from "@yomawari/shared/ingest";
+import { INTEL_REPORTS_PATH } from "@yomawari/shared/intel";
 import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCAL_ANALYZE_PATH } from "@yomawari/shared/local";
 import { LOCATION_PATH } from "@yomawari/shared/location";
@@ -28,6 +29,7 @@ import type { HealthController } from "../presentation/health/health.controller"
 import type { AuthController, AuthCookieValues } from "../presentation/identity/auth.controller";
 import type { SettingsController } from "../presentation/identity/settings.controller";
 import type { IngestController } from "../presentation/ingestion/ingest.controller";
+import type { IntelController } from "../presentation/intel/intel.controller";
 import type { LocalController } from "../presentation/local/local.controller";
 import type { LocationController } from "../presentation/location/location.controller";
 import type { ThreatController } from "../presentation/threat/threat.controller";
@@ -88,6 +90,7 @@ export interface ApiControllers {
   readonly threat: Pick<ThreatController, "gangs">;
   readonly location: Pick<LocationController, "current">;
   readonly ingest: Pick<IngestController, "post">;
+  readonly intel: Pick<IntelController, "reports">;
 }
 
 export interface ApiRouteOptions {
@@ -359,6 +362,30 @@ export function createApiRoutes(
         }
         const body = await controllers.location.current(esi);
         return { status: statusOf(body), body, cookies: [], noStore: true };
+      },
+    },
+    {
+      method: "GET",
+      path: INTEL_REPORTS_PATH,
+      handle: async ({ query, cookies }) => {
+        const { characterId, clearSession } = await auth.authenticate(cookieValues(cookies));
+        if (characterId === null) {
+          return {
+            status: 401,
+            body: apiError("unauthorized", "Login required"),
+            cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
+            noStore: true,
+          };
+        }
+        // The token is to read the viewer's contacts with; without one nobody is a friend.
+        const esi = await auth.esiToken(cookieValues(cookies));
+        const body = await controllers.intel.reports(query, characterId, esi.token);
+        return {
+          status: statusOf(body),
+          body,
+          cookies: esi.clearSession ? [cookie(sessionName, "", 0)] : [],
+          noStore: true,
+        };
       },
     },
     {

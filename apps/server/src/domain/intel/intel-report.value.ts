@@ -30,6 +30,9 @@ export interface IntelReport {
   readonly notes: readonly IntelNote[];
 }
 
+/** A report whose system is known, after its speaker's last one was looked at. */
+export type PlacedReport = IntelReport & { readonly systemId: SystemId };
+
 /**
  * The most ships (one entry each), names and people a report holds. Anyone in the channel can
  * write its lines, so without a bound "x999" lines joined together would fill the memory.
@@ -39,7 +42,7 @@ export const REPORT_PILOTS_MAX = 100;
 export const REPORT_COUNT_MAX = 999;
 
 /** The report cut to the bounds; what comes first is kept. Notes are a fixed set already. */
-export function boundReport(report: IntelReport): IntelReport {
+export function boundReport<T extends IntelReport>(report: T): T {
   return {
     ...report,
     pilots: report.pilots.slice(0, REPORT_PILOTS_MAX),

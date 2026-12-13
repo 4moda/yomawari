@@ -2,13 +2,18 @@ import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
 import type { OwnerId } from "../../shared-kernel/owner-id.value";
+import { keepReport } from "../../domain/intel/intel-board.service";
 import { continueReport } from "../../domain/intel/intel-continuation.service";
 import type { IntelInterpreter } from "../../domain/intel/intel-interpreter.service";
-import type { IntelMessage, IntelReport } from "../../domain/intel/intel-report.value";
+import type { IntelMessage, PlacedReport } from "../../domain/intel/intel-report.value";
 import {
   CHARACTER_NAME_SOURCE_TOKEN,
   type CharacterNameSource,
 } from "./character-name-source.port";
+import {
+  INTEL_REPORT_REPOSITORY_TOKEN,
+  type IntelReportRepository,
+} from "./intel-report-repository.port";
 import {
   SPEAKER_REPORT_REPOSITORY_TOKEN,
   type SpeakerReportRepository,
@@ -19,9 +24,10 @@ export const INTEL_INTERPRETER_TOKEN = createToken<IntelInterpreter>("intel.Inte
 export type ChannelMessage = IntelMessage & { readonly channel: string };
 
 /**
- * Reads new intel lines into reports, joining a speaker's lines that belong together. An owner's
+ * Reads new intel lines into reports and keeps them for their owner, joining a speaker's lines
+ * that belong together. An owner's
  * lines are read one call at a time, in the order of the calls, so that two senders (two tabs) do
- * not change a speaker's last report under each other.
+ * not change the reports under each other.
  */
 @injectable()
 export class ReceiveIntelUseCase {
@@ -32,10 +38,12 @@ export class ReceiveIntelUseCase {
     @inject(INTEL_INTERPRETER_TOKEN) private readonly interpreter: IntelInterpreter,
     @inject(SPEAKER_REPORT_REPOSITORY_TOKEN) private readonly latest: SpeakerReportRepository,
     @inject(CHARACTER_NAME_SOURCE_TOKEN) private readonly characters: CharacterNameSource,
+    @inject(INTEL_REPORT_REPOSITORY_TOKEN) private readonly reports: IntelReportRepository,
+    private readonly now: () => Date = () => new Date(),
   ) {}
 
   /** The new and extended reports of the lines, given oldest first. */
-  async execute(ownerId: OwnerId, messages: readonly ChannelMessage[]): Promise<IntelReport[]> {
+  async execute(ownerId: OwnerId, messages: readonly ChannelMessage[]): Promise<PlacedReport[]> {
     // Asked at once, for all the lines together; only the reading waits for the call before.
     const names = this.characters.resolveCharacters(
       messages.flatMap((message) => this.interpreter.nameCandidates(message)),
@@ -57,8 +65,9 @@ export class ReceiveIntelUseCase {
     ownerId: OwnerId,
     messages: readonly ChannelMessage[],
     knownNames: ReadonlySet<string>,
-  ): Promise<IntelReport[]> {
-    const reports: IntelReport[] = [];
+  ): Promise<PlacedReport[]> {
+    const read: PlacedReport[] = [];
+    let kept = await this.reports.get(ownerId);
     for (const message of messages) {
       const line = this.interpreter.interpret(message, knownNames);
       if (line.kind !== "report") continue;
@@ -66,13 +75,17 @@ export class ReceiveIntelUseCase {
       const previous = await this.latest.get(ownerId, channel, speaker);
       const report = continueReport(previous, line.report);
       if (report === null) continue;
-      reports.push(report);
+      read.push(report);
+      // A line without a system that is not a "clr" was added to the last report.
+      const extended = line.report.systemId === null && report.status !== "clear";
+      kept = keepReport(kept, report, extended ? previous : null, this.now());
       // A line that arrives late does not replace a newer report.
       if (previous === null || report.time >= previous.time) {
         await this.latest.put(ownerId, channel, speaker, report);
       }
     }
-    return reports;
+    await this.reports.put(ownerId, kept);
+    return read;
   }
 }
 

@@ -10,6 +10,7 @@ import {
   REPORT_PILOTS_MAX,
   REPORT_SHIPS_MAX,
   type IntelReport,
+  type PlacedReport,
 } from "./intel-report.value";
 
 const AB = toSystemId(30000001);
@@ -26,8 +27,12 @@ const report = (part: Partial<IntelReport>, afterMs = 0): IntelReport => ({
   notes: [],
   ...part,
 });
-const seen = report({
-  systemId: AB,
+/** A report with a system, as the last one of a speaker always is. */
+const placed = (part: Partial<PlacedReport>, afterMs = 0): PlacedReport => ({
+  ...report(part, afterMs),
+  systemId: part.systemId ?? AB,
+});
+const seen = placed({
   gateSystemId: CD,
   pilots: ["Some Pilot"],
   shipTypeIds: [1],
@@ -61,9 +66,9 @@ describe("continueReport", () => {
   it("adds nothing later than 60 seconds, to a clear, or without a report before", () => {
     const ship = report({ shipTypeIds: [1] }, 1000);
     expect(continueReport(seen, report({ count: 1 }, CONTINUATION_WINDOW_MS + 1))).toBeNull();
-    expect(continueReport(report({ systemId: AB, status: "clear" }), ship)).toBeNull();
+    expect(continueReport(placed({ status: "clear" }), ship)).toBeNull();
     expect(continueReport(null, ship)).toBeNull();
-    expect(continueReport(report({ systemId: AB }, 2000), ship)).toBeNull();
+    expect(continueReport(placed({}, 2000), ship)).toBeNull();
   });
 
   it("stays within the bounds however many lines are added", () => {
