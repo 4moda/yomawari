@@ -31,6 +31,8 @@ export function ReportImage({ src, label, alt, title }: ReportImageProps) {
   return (
     <img
       className={styles.image}
+      // Before src, so that a long list asks only for the pictures in sight.
+      loading="lazy"
       src={src}
       alt={alt}
       title={title}

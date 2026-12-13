@@ -1694,13 +1694,11 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
   await expect(rows.first()).toHaveText("Jita");
   await feed.getByRole("searchbox").fill("Pilot 30");
   await expect(rows).toHaveText(["New Caldari"]);
+  await expect(feed).toContainText("Showing 1 of 3");
   await feed.getByRole("searchbox").fill("");
 
   // A click anywhere on a row takes the map there, and the feed stays.
-  // By the pointer's place: the system's button lies over the whole row.
-  const meta = await feed.getByText("0 jumps · 1m").boundingBox();
-  if (meta === null) throw new Error("no row");
-  await page.mouse.click(meta.x + meta.width / 2, meta.y + meta.height / 2);
+  await feed.getByText("0 jumps · 1m").click();
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
   await expect(feed).toBeVisible();
   await page.getByRole("button", { name: "System", exact: true }).click();

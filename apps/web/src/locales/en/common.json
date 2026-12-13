@@ -115,7 +115,10 @@
     "loggedOut": "Logged out: friends are not told apart.",
     "noLocation": "Jumps need your character's location.",
     "noUniverse": "Waiting for the universe map…",
-    "noneYet": "No reports received yet.",
+    "noneYet": "No reports to show yet.",
+    "noneLeft": "No reports to show while the refresh is failing.",
+    "noGates": "Jumps cannot be counted from a system without stargates (wormhole space).",
+    "showing": "Showing {{shown}} of {{total}}",
     "noMatches": "No reports match the filters.",
     "notSafe": "This does not mean anywhere is safe."
   },

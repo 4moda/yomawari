@@ -1,5 +1,5 @@
 import type { UniverseSystem } from "@yomawari/shared/universe";
-import { useId, useState } from "react";
+import { memo, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type FeedFilter, feedEntries, sightingKeys } from "../../domain/report-feed.service";
 import { ageMinutes, type Report } from "../../domain/report.value";
@@ -15,8 +15,10 @@ interface ReportFeedProps {
   reports: Reports;
   /** Every system by id; null while the universe file is not there. */
   systems: ReadonlyMap<number, FeedSystem> | null;
-  /** Jumps from where the character is, by system id; null while that is not known. */
+  /** Jumps from where the character is, by system id; null while they cannot be counted. */
   distances: ReadonlyMap<number, number> | null;
+  /** The character's system has no stargates (J-space): why there are no jumps. */
+  noGates?: boolean;
   /** A row was clicked. */
   onOpen: (systemId: number) => void;
 }
@@ -46,18 +48,29 @@ function useFresh({ reports, loaded }: Reports): ReadonlySet<number> {
 
 /**
  * The map's reports as a list, newest or nearest first, with filters. It says what it does not
- * know (still loading, left out, old data) and never that anywhere is safe.
+ * know (still loading, left out, old data) and never that anywhere is safe. Only the list scrolls;
+ * the controls and notes above it stay in sight.
  *
  * Everything comes in as props and it uses no window or document of its own, so it can also be
  * drawn into another window (issue #78).
+ *
+ * Memoized: the page renders on every key typed into its search, and a full feed is slow to draw.
  */
-export function ReportFeed({ reports: state, systems, distances, onOpen }: ReportFeedProps) {
+export const ReportFeed = memo(function ReportFeed({
+  reports: state,
+  systems,
+  distances,
+  noGates = false,
+  onOpen,
+}: ReportFeedProps) {
   const { t } = useTranslation();
   const headingId = useId();
   const [filter, setFilter] = useState(ALL);
   const fresh = useFresh(state);
   const { reports, now, loaded, failed, historyFrom, truncated, personalized } = state;
   const entries = feedEntries(reports, (id) => systems?.get(id)?.name, distances, filter);
+  // All that could be listed: those of a system with a name.
+  const total = reports.filter(({ systemId }) => systems?.has(systemId) === true).length;
 
   const note = (text: string, alert = false) => (
     <p className={styles.note} role={alert ? "alert" : "status"}>
@@ -78,11 +91,12 @@ export function ReportFeed({ reports: state, systems, distances, onOpen }: Repor
       {loaded &&
         !personalized &&
         note(t(state.contactsMissing ? "report.contactsMissing" : "feed.loggedOut"))}
-      {distances === null && note(t("feed.noLocation"))}
+      {distances === null && note(t(noGates ? "feed.noGates" : "feed.noLocation"))}
+      {entries.length < total && note(t("feed.showing", { shown: entries.length, total }))}
       {systems === null ? (
         note(t("feed.noUniverse"))
       ) : (
-        <>
+        <div className={styles.body}>
           {entries.length > 0 ? (
             <ul className={styles.list}>
               {entries.map(({ report, jumps }) => {
@@ -111,9 +125,11 @@ export function ReportFeed({ reports: state, systems, distances, onOpen }: Repor
                   {t(
                     reports.length > 0
                       ? "feed.noMatches"
-                      : state.complete
-                        ? "report.none"
-                        : "feed.noneYet",
+                      : failed
+                        ? "feed.noneLeft"
+                        : state.complete
+                          ? "report.none"
+                          : "feed.noneYet",
                   )}
                 </p>
                 <p className={styles.note}>{t("feed.notSafe")}</p>
@@ -121,8 +137,8 @@ export function ReportFeed({ reports: state, systems, distances, onOpen }: Repor
             )
           )}
           <p className={styles.note}>{t("report.source", { source: "zKillboard" })}</p>
-        </>
+        </div>
       )}
     </section>
   );
-}
+});

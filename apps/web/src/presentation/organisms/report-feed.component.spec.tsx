@@ -133,7 +133,7 @@ describe("ReportFeed", () => {
     expect(text()).toContain("some are left out");
     expect(text()).toContain("friends are not told apart");
     expect(text()).toContain("Jumps need your character's location.");
-    expect(text()).toContain("No reports received yet.");
+    expect(text()).toContain("No reports to show while the refresh is failing.");
     expect(text()).toContain("This does not mean anywhere is safe.");
   });
 
@@ -141,6 +141,31 @@ describe("ReportFeed", () => {
     const { text } = show({ ...read, personalized: false, contactsMissing: true });
 
     expect(text()).toContain("friends may show as enemies");
+  });
+
+  it("counts what the filters hide", () => {
+    const { text } = show({ ...read, reports: [report(1, 10), report(2, 20)] });
+    expect(text()).not.toContain("Showing");
+
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "peri" } });
+
+    expect(text()).toContain("Showing 1 of 2");
+  });
+
+  it("says why there are no jumps from a system without stargates", () => {
+    const { container } = render(
+      <ReportFeed reports={read} systems={systems} distances={null} noGates onOpen={vi.fn()} />,
+      { wrapper: I18nProvider },
+    );
+
+    expect(container.textContent).toContain("without stargates");
+    expect(container.textContent).not.toContain("need your character");
+  });
+
+  it("says nothing was received yet while the server is warming up", () => {
+    const { text } = show({ ...read, reports: [], complete: false, historyFrom: 0 });
+
+    expect(text()).toContain("No reports to show yet.");
   });
 
   it("does not call a quiet or filtered-out list safe", () => {

@@ -17,8 +17,8 @@ interface ReportFeedRowProps {
 }
 
 /**
- * One report of the feed. The whole row is clickable: the system's button is stretched over it
- * (SCSS), since a button cannot hold the lists itself.
+ * One report of the feed. The whole row is clickable, since a button cannot hold the lists itself:
+ * the system's button is the keyboard's way, and its click reaches the row like any other.
  */
 export function ReportFeedRow({ report, system, jumps, now, fresh, onOpen }: ReportFeedRowProps) {
   const { t } = useTranslation();
@@ -28,13 +28,13 @@ export function ReportFeedRow({ report, system, jumps, now, fresh, onOpen }: Rep
     <li
       className={`${styles.row ?? ""} ${fresh ? (styles.fresh ?? "") : ""}`}
       {...(fresh && { "data-fresh": true })}
+      onClick={onOpen}
     >
       <p className={styles.head}>
         <button
           type="button"
           className={styles.open}
           aria-label={t("feed.open", { system: system.name })}
-          onClick={onOpen}
         >
           {system.name}
         </button>

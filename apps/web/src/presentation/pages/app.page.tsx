@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SYSTEM_SEARCH_MIN_LENGTH } from "@yomawari/shared/map";
 import type { UniverseSystem } from "@yomawari/shared/universe";
@@ -99,15 +99,18 @@ export function AppPage() {
         : null,
     [universe],
   );
-  // The feed's jumps, from where the character is; null while that is not known.
+  // The jumps from where the character is; null while that is not known.
   const playerId = player.status === "located" ? player.systemId : null;
-  const distances = useMemo(
+  const reachable = useMemo(
     () =>
       universe.status === "ok" && playerId !== null
         ? jumpDistances(universe.value.stargates, playerId)
         : null,
     [universe, playerId],
   );
+  // Only itself reachable: a system without stargates (J-space), from where nothing can be counted.
+  const noGates = reachable?.size === 1;
+  const distances = noGates ? null : reachable;
   const selectedSystem = useMemo(() => {
     if (universe.status !== "ok") return null;
     const { systems, regions, constellations } = universe.value;
@@ -129,7 +132,7 @@ export function AppPage() {
   const title = useRef<HTMLHeadingElement>(null);
 
   // Selects a system and centres the map on it (a search pick or a row of the feed).
-  const goTo = (system: Pick<UniverseSystem, "id" | "securityBand">) => {
+  const goTo = useCallback((system: Pick<UniverseSystem, "id" | "securityBand">) => {
     if (system.securityBand === "wormhole") {
       // J-space is not on the universe map: say so, and leave no ring on another system.
       setSelected(null);
@@ -140,7 +143,16 @@ export function AppPage() {
     setSelected(system.id);
     setFound({ id: system.id });
     setNotice((previous) => (previous === "search.wormhole" ? null : previous));
-  };
+  }, []);
+  // Kept the same over renders, so that the feed is not drawn again with each one.
+  const openFromFeed = useCallback(
+    (id: number) => {
+      // The feed stays: the user is reading it.
+      const system = systemsById?.get(id);
+      if (system !== undefined) goTo(system);
+    },
+    [systemsById, goTo],
+  );
 
   return (
     <AppShellTemplate
@@ -240,11 +252,8 @@ export function AppPage() {
                 reports={killReports}
                 systems={systemsById}
                 distances={distances}
-                onOpen={(id) => {
-                  // The feed stays: the user is reading it.
-                  const system = systemsById?.get(id);
-                  if (system !== undefined) goTo(system);
-                }}
+                noGates={noGates}
+                onOpen={openFromFeed}
               />
             </div>
             {panelView === "system" && (

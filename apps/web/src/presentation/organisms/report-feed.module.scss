@@ -1,7 +1,19 @@
+// Fills its place; the body below the controls and notes scrolls by itself.
 .feed {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  height: 100%;
+}
+
+// Keeps some height in a low panel, where the whole feed then scrolls in its place.
+.body {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 8rem;
+  overflow: auto;
 }
 
 .heading {
@@ -13,6 +25,7 @@
 
 .list {
   display: flex;
+  flex-shrink: 0;
   flex-direction: column;
   gap: 8px;
   margin: 0;

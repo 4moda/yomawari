@@ -1,5 +1,4 @@
 .row {
-  position: relative; // holds the stretched button
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -7,9 +6,16 @@
   border-radius: 4px;
   padding: 8px;
   font-size: 0.8125rem;
+  cursor: pointer;
 
   &:hover {
     background-color: var(--color-surface);
+  }
+
+  // The outline goes around the row, which is what a click takes.
+  &:has(.open:focus-visible) {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
   }
 }
 
@@ -30,21 +36,8 @@
   font-weight: 600;
   cursor: pointer;
 
-  &::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-  }
-
-  // The outline goes around the row, which is what a click takes.
   &:focus-visible {
     outline: none;
-  }
-
-  &:focus-visible::after {
-    border-radius: 4px;
-    outline: 2px solid var(--color-accent);
-    outline-offset: 1px;
   }
 }
 
