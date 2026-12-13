@@ -41,6 +41,16 @@ describe("IngestController", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
+  it("refuses before the body only without a sender", async () => {
+    const { controller } = setup();
+
+    expect(await controller.refuse({ session: "good" })).toBeNull();
+    expect(await controller.refuse({ session: "old" })).toMatchObject({
+      body: { error: { code: "unauthorized" } },
+      clearSession: true,
+    });
+  });
+
   it("passes the sender's lines on", async () => {
     const { controller, execute } = setup();
 
