@@ -27,9 +27,6 @@ export function SitePage() {
   const aboutPage = useRef<HTMLDivElement>(null);
   // The view at the last render.
   const shown = useRef<View>(view);
-  // True when the settings were opened over the map here, so the history entry before is the map's.
-  const openedOverMap = useRef(false);
-
   useEffect(() => {
     document.title =
       view === "about"
@@ -38,9 +35,13 @@ export function SitePage() {
           ? t("settings.documentTitle")
           : t("app.title");
     const before = shown.current;
-    if (before === view) return;
     shown.current = view;
-    openedOverMap.current = view === "settings" && before === "map";
+    // A history entry of the settings remembers, from its first visit (no state yet), whether
+    // the entry before it is the map's: back and forward bring the same answer with them.
+    if (view === "settings" && window.history.state === null) {
+      window.history.replaceState({ overMap: before === "map" }, "");
+    }
+    if (before === view) return;
     // The focus moves only when the page changes (the dialog looks after its own): the new
     // page's title takes it, as after a page load the reader starts at the top.
     if ((before === "about") === (view === "about")) return;
@@ -53,7 +54,8 @@ export function SitePage() {
   const closeSettings = useCallback(() => {
     // Already closed, by the browser's back button.
     if (window.location.hash !== PAGE_HASH.settings) return;
-    if (openedOverMap.current) window.history.back();
+    const entry = window.history.state as { readonly overMap?: boolean } | null;
+    if (entry?.overMap === true) window.history.back();
     else window.location.replace(PAGE_HASH.map);
   }, []);
 

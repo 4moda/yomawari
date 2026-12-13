@@ -61,6 +61,7 @@ function show(settings: SettingsApi, auth: AuthApi = fakeAuth()) {
 function clickBeside() {
   const dialog = screen.getByRole("dialog");
   fireEvent.pointerDown(dialog);
+  fireEvent.pointerUp(dialog);
   fireEvent.click(dialog);
 }
 
@@ -107,11 +108,16 @@ describe("SettingsPage", () => {
     expect(screen.getByRole("textbox")).toBe(input);
   });
 
-  it("closes on a click beside it, but not on one inside or a drag that ends outside", async () => {
+  it("closes on a click beside it, but not on one inside or a drag across its edge", async () => {
     const { onClose } = show(fakeSettings());
     const save = await screen.findByRole("button", { name: "Save settings" });
 
+    // Dragged out of the dialog, then into it: both clicks have the dialog as their target.
     fireEvent.pointerDown(save);
+    fireEvent.pointerUp(screen.getByRole("dialog"));
+    fireEvent.click(screen.getByRole("dialog"));
+    fireEvent.pointerDown(screen.getByRole("dialog"));
+    fireEvent.pointerUp(save);
     fireEvent.click(screen.getByRole("dialog"));
     fireEvent.pointerDown(screen.getByRole("heading", { level: 2 }));
     fireEvent.click(screen.getByRole("heading", { level: 2 }));
@@ -264,7 +270,11 @@ describe("SettingsPage", () => {
       locale: "en",
     });
     const savingButton = screen.getByRole("button", { name: "Saving…" });
-    expect(savingButton.hasAttribute("disabled")).toBe(true);
+    // Marked as busy but still focusable, and a second press saves nothing more.
+    expect(savingButton.getAttribute("aria-disabled")).toBe("true");
+    expect(savingButton.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(savingButton);
+    expect(settings.update).toHaveBeenCalledTimes(1);
 
     await act(async () => {
       finishSave({
