@@ -7,6 +7,13 @@ export const WATCH_RANGE_MAX = 10;
 /** Default jumps from a route to watch for an unsaved owner. */
 export const WATCH_RANGE_DEFAULT = 2;
 
+/** How long an enemy report stays shown, in minutes: the choices. */
+export const REPORT_MINUTES_CHOICES = [5, 10, 15, 30] as const;
+/** Default report duration for an unsaved owner. */
+export const REPORT_MINUTES_DEFAULT = 10;
+
+export type ReportMinutes = (typeof REPORT_MINUTES_CHOICES)[number];
+
 /** Maximum number of intel channels allowed in settings. */
 export const INTEL_CHANNELS_MAX = 50;
 /** Maximum length of one intel channel name after trimming. */
@@ -28,6 +35,7 @@ export interface Settings {
   /** Whole number of jumps from a route to watch (WATCH_RANGE_MIN..WATCH_RANGE_MAX). */
   readonly watchRange: number;
   readonly locale: SettingsLocale;
+  readonly reportMinutes: ReportMinutes;
 }
 
 /** Unvalidated values used to construct Settings. */
@@ -36,6 +44,7 @@ export interface SettingsInput {
   readonly intelChannels: readonly string[];
   readonly watchRange: number;
   readonly locale: string;
+  readonly reportMinutes: number;
 }
 
 export class InvalidSettingsError extends Error {
@@ -46,6 +55,10 @@ function isSettingsLocale(value: string): value is SettingsLocale {
   return SUPPORTED_LOCALES.some((locale) => locale === value);
 }
 
+function isReportMinutes(value: number): value is ReportMinutes {
+  return REPORT_MINUTES_CHOICES.some((minutes) => minutes === value);
+}
+
 /** Default settings returned when an owner has not saved any yet. */
 export function defaultSettings(ownerId: OwnerId): Settings {
   return createSettings({
@@ -53,12 +66,13 @@ export function defaultSettings(ownerId: OwnerId): Settings {
     intelChannels: [],
     watchRange: WATCH_RANGE_DEFAULT,
     locale: DEFAULT_LOCALE,
+    reportMinutes: REPORT_MINUTES_DEFAULT,
   });
 }
 
 /** Checks every rule, trims channel names, and returns a frozen copy with only Settings fields. */
 export function createSettings(input: SettingsInput): Settings {
-  const { ownerId, intelChannels, watchRange, locale } = input;
+  const { ownerId, intelChannels, watchRange, locale, reportMinutes } = input;
   if (intelChannels.length > INTEL_CHANNELS_MAX) {
     throw new InvalidSettingsError(
       `intelChannels must contain at most ${String(INTEL_CHANNELS_MAX)} channels`,
@@ -98,10 +112,16 @@ export function createSettings(input: SettingsInput): Settings {
   if (!isSettingsLocale(locale)) {
     throw new InvalidSettingsError(`locale must be one of: ${SUPPORTED_LOCALES.join(", ")}`);
   }
+  if (!isReportMinutes(reportMinutes)) {
+    throw new InvalidSettingsError(
+      `reportMinutes must be one of: ${REPORT_MINUTES_CHOICES.join(", ")}`,
+    );
+  }
   return Object.freeze({
     ownerId,
     intelChannels: Object.freeze(channels),
     watchRange,
     locale,
+    reportMinutes,
   });
 }

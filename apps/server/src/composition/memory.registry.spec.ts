@@ -45,6 +45,7 @@ describe("registerMemoryStorage", () => {
       intelChannels: ["Delve"],
       watchRange: 3,
       locale: "en",
+      reportMinutes: 10,
     });
     await settings.put(saved);
     expect(await settings.get(ownerId)).toEqual(saved);

@@ -11,11 +11,11 @@ test.beforeEach(async ({ page }) => {
     const systemId = Number(new URL(route.request().url()).searchParams.get("systemId"));
     return route.fulfill({ json: { systemId, kills: [], missing: null, observedAt } });
   });
-  await page.route("**/api/activity/recent-kills", (route) =>
+  await page.route("**/api/activity/recent-kills?*", (route) =>
     route.fulfill({
       json: {
         kills: [],
-        since: "2026-12-12T11:45:00.000Z",
+        since: "2026-12-12T11:30:00.000Z",
         truncated: false,
         personalized: true,
         observedAt,
@@ -723,7 +723,12 @@ test("the settings page edits and saves settings and preserves map state on retu
   );
 
   let saved: unknown = null;
-  let stored = { intelChannels: ["Existing Intel"], watchRange: 2, locale: "en" };
+  let stored = {
+    intelChannels: ["Existing Intel"],
+    watchRange: 2,
+    locale: "en",
+    reportMinutes: 10,
+  };
   await page.route("**/api/settings", (route) => {
     if (route.request().method() === "PUT") {
       saved = route.request().postDataJSON();
@@ -760,6 +765,7 @@ test("the settings page edits and saves settings and preserves map state on retu
   await page.getByRole("button", { name: "Remove Existing Intel" }).click();
 
   await page.getByLabel("Watch range").selectOption("5");
+  await page.getByLabel("Enemy report duration").selectOption("30");
   await expect(page.getByLabel("Language")).toHaveValue("en");
 
   await page.getByRole("button", { name: "Save settings" }).click();
@@ -768,6 +774,7 @@ test("the settings page edits and saves settings and preserves map state on retu
     intelChannels: ["Delve Intel", "Querious Intel"],
     watchRange: 5,
     locale: "en",
+    reportMinutes: 30,
   });
 
   await page.mouse.move(0, 0);
@@ -779,6 +786,10 @@ test("the settings page edits and saves settings and preserves map state on retu
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   await expect(layer).toHaveAttribute("transform", before ?? "");
   await expect(map.locator("circle")).toHaveCount(1);
+  // The saved duration holds on the map at once, without a reload.
+  await expect(page.getByRole("region", { name: "Selected system" })).toContainText(
+    "No reports in the last 30 minutes.",
+  );
 });
 
 test("opening #/settings while logged out shows the login-required notice", async ({ page }) => {
@@ -1428,10 +1439,10 @@ test("the universe map marks enemies seen and enemy losses (server mocked)", asy
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
     }),
   );
-  await page.route("**/api/activity/recent-kills", (route) =>
+  await page.route("**/api/activity/recent-kills?*", (route) =>
     route.fulfill({
       json: {
-        since: ago(15 * 60),
+        since: ago(30 * 60),
         truncated: false,
         personalized: true,
         observedAt,
@@ -1439,9 +1450,9 @@ test("the universe map marks enemies seen and enemy losses (server mocked)", asy
           // Jita: three new enemies and a loss.
           report(30000142, side(10, [25, 26, 27], 90), side(20, [25], 150)),
           // Perimeter: eight a while ago, shown as a number.
-          report(30000144, side(30, [25, 25, 25, 26, 26, 26, 27, 27], 8 * 60 + 30), nobody),
+          report(30000144, side(30, [25, 25, 25, 26, 26, 26, 27, 27], 6 * 60 + 30), nobody),
           // New Caldari: a stale one, standing still.
-          report(30000145, side(50, [26], 13 * 60 + 30), nobody),
+          report(30000145, side(50, [26], 8 * 60 + 40), nobody),
           // Maurasi: only a loss.
           report(30000140, nobody, side(60, [27], 4 * 60 + 30)),
         ],
@@ -1461,7 +1472,7 @@ test("the universe map marks enemies seen and enemy losses (server mocked)", asy
   await page.getByRole("list", { name: "Matching systems" }).getByRole("button").first().click();
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
   await expect(map.getByText("3 pilots \u00b7 1m")).toBeVisible();
-  await expect(map.getByText("8 pilots \u00b7 8m")).toBeVisible();
+  await expect(map.getByText("8 pilots \u00b7 6m")).toBeVisible();
   // The search picked Jita: the panel lists every pilot, with the names and the kill.
   const panel = page.getByRole("region", { name: "Selected system" });
   await expect(panel.getByText("Enemies 3 \u00b7 1m")).toBeVisible();
@@ -1519,10 +1530,10 @@ test("the player's portrait leaves the report on its own system in sight (server
     }),
   );
   // Six new enemies in Jita, shown as a number at the top of the ring.
-  await page.route("**/api/activity/recent-kills", (route) =>
+  await page.route("**/api/activity/recent-kills?*", (route) =>
     route.fulfill({
       json: {
-        since: ago(15 * 60),
+        since: ago(30 * 60),
         truncated: false,
         personalized: true,
         observedAt,
@@ -1598,10 +1609,10 @@ test("a full report card stays inside the map near mid-height (server mocked)", 
   );
   // Ten enemies and ten losses, each with a line of its own.
   const ten = [25, 25, 25, 25, 26, 26, 26, 27, 27, 27];
-  await page.route("**/api/activity/recent-kills", (route) =>
+  await page.route("**/api/activity/recent-kills?*", (route) =>
     route.fulfill({
       json: {
-        since: ago(15 * 60),
+        since: ago(30 * 60),
         truncated: false,
         personalized: true,
         observedAt,
@@ -1641,7 +1652,7 @@ test.describe("with the clock in UTC", () => {
   test("the feed says until when zKillboard blocks the live feed (server mocked)", async ({
     page,
   }) => {
-    await page.route("**/api/activity/recent-kills", (route) =>
+    await page.route("**/api/activity/recent-kills?*", (route) =>
       route.fulfill({
         status: 503,
         json: {
@@ -1691,9 +1702,9 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
   const jita = report(30000142, side(10, [25, 26], 90), side(20, [27], 150));
   const fleet = report(30000145, side(30, Array<number>(12).fill(26), 6 * 60), nobody);
   let kills = [jita, fleet];
-  await page.route("**/api/activity/recent-kills", (route) =>
+  await page.route("**/api/activity/recent-kills?*", (route) =>
     route.fulfill({
-      json: { since: ago(15 * 60), truncated: false, personalized: true, observedAt, kills },
+      json: { since: ago(30 * 60), truncated: false, personalized: true, observedAt, kills },
     }),
   );
 
@@ -1765,9 +1776,9 @@ for (const kind of ["Picture-in-Picture", "popup"] as const) {
       });
     }
     let kills: ReturnType<typeof report>[] = [];
-    await page.route("**/api/activity/recent-kills", (route) =>
+    await page.route("**/api/activity/recent-kills?*", (route) =>
       route.fulfill({
-        json: { since: ago(15 * 60), truncated: false, personalized: true, observedAt, kills },
+        json: { since: ago(30 * 60), truncated: false, personalized: true, observedAt, kills },
       }),
     );
     await page.route("https://images.evetech.net/**", (route) =>
@@ -1780,13 +1791,13 @@ for (const kind of ["Picture-in-Picture", "popup"] as const) {
     const map = page.getByRole("img", { name: "Universe map" });
     await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
     const here = page.getByRole("region", { name: "Enemy reports" });
-    await expect(here).toContainText("No reports in the last 15 minutes.");
+    await expect(here).toContainText("No reports in the last 10 minutes.");
 
     const opened = page.context().waitForEvent("page");
     await here.getByRole("button", { name: "Open the feed in its own window" }).click();
     const own = await opened;
     const feed = own.getByRole("region", { name: "Enemy reports" });
-    await expect(feed).toContainText("No reports in the last 15 minutes.");
+    await expect(feed).toContainText("No reports in the last 10 minutes.");
     await expect(here).toBeHidden();
     await expect(page.getByText("The feed is in its own window.")).toBeVisible();
     await expect(own).toHaveTitle("Enemy reports – yomawari");

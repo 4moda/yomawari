@@ -12,6 +12,13 @@ export const WATCH_RANGE_MAX = 10;
 /** Default jumps from a route to watch when the user has not saved settings yet. */
 export const WATCH_RANGE_DEFAULT = 2;
 
+/** How long an enemy report stays shown, in minutes: the choices. */
+export const REPORT_MINUTES_CHOICES = [5, 10, 15, 30] as const;
+/** For a viewer who is logged out or has not chosen. */
+export const REPORT_MINUTES_DEFAULT = 10;
+
+export type ReportMinutes = (typeof REPORT_MINUTES_CHOICES)[number];
+
 /** Maximum number of intel channels a user may configure. */
 export const INTEL_CHANNELS_MAX = 50;
 /** Maximum length of one intel channel name (after trimming). */
@@ -28,4 +35,5 @@ export interface SettingsDto {
   readonly intelChannels: readonly string[];
   readonly watchRange: number;
   readonly locale: SettingsLocale;
+  readonly reportMinutes: ReportMinutes;
 }

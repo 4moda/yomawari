@@ -1,3 +1,4 @@
+import { REPORT_MINUTES_DEFAULT } from "@yomawari/shared/settings";
 import type { UniverseSystem } from "@yomawari/shared/universe";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
@@ -23,6 +24,8 @@ interface SystemPanelProps {
   report?: Report | undefined;
   /** The time the report's ages are counted to. */
   now?: number;
+  /** How long a report stays, in minutes. */
+  reportMinutes?: number;
   /** Whether no report really means none. */
   reportsComplete?: boolean;
 }
@@ -35,6 +38,7 @@ export function SystemPanel({
   system,
   report,
   now = 0,
+  reportMinutes = REPORT_MINUTES_DEFAULT,
   reportsComplete = false,
 }: SystemPanelProps) {
   const { t } = useTranslation();
@@ -63,6 +67,7 @@ export function SystemPanel({
           system={system}
           report={report}
           now={now}
+          reportMinutes={reportMinutes}
           reportsComplete={reportsComplete}
         />
       )}
@@ -81,11 +86,13 @@ function SystemDetails({
   system,
   report,
   now,
+  reportMinutes,
   reportsComplete,
 }: {
   system: SelectedSystem;
   report: Report | undefined;
   now: number;
+  reportMinutes: number;
   reportsComplete: boolean;
 }) {
   const { t, i18n } = useTranslation();
@@ -103,8 +110,14 @@ function SystemDetails({
         </p>
       )}
 
-      <h3 className={styles.heading}>{t("report.heading")}</h3>
-      <ReportDetails report={report} complete={reportsComplete} now={now} detailed />
+      <h3 className={styles.heading}>{t("report.heading", { minutes: reportMinutes })}</h3>
+      <ReportDetails
+        report={report}
+        complete={reportsComplete}
+        minutes={reportMinutes}
+        now={now}
+        detailed
+      />
 
       <h3 className={styles.heading}>{t("system.stats.heading")}</h3>
       {stats.status === "ok" ? (

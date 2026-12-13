@@ -33,6 +33,7 @@ function show(
       <ReportMarker
         report={{ systemId: 30000142, source: "zkillboard", enemies, losses }}
         now={NOW}
+        minutes={15}
         x={1}
         y={2}
         detailed

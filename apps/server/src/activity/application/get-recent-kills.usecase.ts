@@ -1,8 +1,5 @@
-import {
-  RECENT_KILL_PILOTS_MAX,
-  RECENT_KILL_WINDOW_MS,
-  RECENT_KILLS_MAX,
-} from "@yomawari/shared/activity";
+import { RECENT_KILL_PILOTS_MAX, RECENT_KILLS_MAX } from "@yomawari/shared/activity";
+import { REPORT_MINUTES_DEFAULT, type ReportMinutes } from "@yomawari/shared/settings";
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
@@ -99,13 +96,13 @@ interface Side {
 
 /**
  * The kills the map reports (docs/domain/contexts.md): where players were last seen attacking or
- * losing ships in the last 15 minutes (`recentPresence`), with names, ship groups and the viewer's
- * friends told apart. Calls that overlap share one load. Rejects while the killmail source has no
+ * losing ships in the last `minutes` (`recentPresence`), with names, ship groups and the viewer's
+ * friends told apart. Calls for the same window that overlap share one load. Rejects while the killmail source has no
  * data, so that this does not look like "no kills".
  */
 @injectable()
 export class GetRecentKillsUseCase {
-  private inFlight: Promise<Loaded> | null = null;
+  private readonly inFlight = new Map<ReportMinutes, Promise<Loaded>>();
 
   constructor(
     @inject(KILLMAIL_SOURCE_TOKEN) private readonly killmailSource: KillmailSource,
@@ -120,12 +117,19 @@ export class GetRecentKillsUseCase {
     return this.killmailSource.blockedUntil();
   }
 
-  async execute(viewer: ViewerAuth | null = null): Promise<RecentKillsResult> {
-    this.inFlight ??= this.load().finally(() => {
-      this.inFlight = null;
-    });
+  async execute(
+    viewer: ViewerAuth | null = null,
+    minutes: ReportMinutes = REPORT_MINUTES_DEFAULT,
+  ): Promise<RecentKillsResult> {
+    let loading = this.inFlight.get(minutes);
+    if (loading === undefined) {
+      loading = this.load(minutes).finally(() => {
+        this.inFlight.delete(minutes);
+      });
+      this.inFlight.set(minutes, loading);
+    }
     const [{ systems, groups, since, truncated, observedAt }, friends] = await Promise.all([
-      this.inFlight,
+      loading,
       this.friendSource.friendsOf(viewer),
     ]);
     const sides = systems.map((system) => ({
@@ -202,11 +206,11 @@ export class GetRecentKillsUseCase {
     };
   }
 
-  private async load() {
+  private async load(minutes: ReportMinutes) {
     const observedAt = new Date(this.now().getTime());
     const all = recentPresence(
       await this.killmailSource.fetchRecentKills(
-        new Date(observedAt.getTime() - RECENT_KILL_WINDOW_MS),
+        new Date(observedAt.getTime() - minutes * 60 * 1000),
       ),
     );
     const systems = all.slice(0, RECENT_KILLS_MAX);

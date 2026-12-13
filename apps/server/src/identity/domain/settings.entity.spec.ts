@@ -21,6 +21,7 @@ function input(overrides: Partial<SettingsInput> = {}): SettingsInput {
     intelChannels: ["Delve Intel", "Querious Intel"],
     watchRange: 3,
     locale: "en",
+    reportMinutes: 10,
     ...overrides,
   };
 }
@@ -32,6 +33,7 @@ describe("defaultSettings", () => {
       intelChannels: [],
       watchRange: WATCH_RANGE_DEFAULT,
       locale: DEFAULT_LOCALE,
+      reportMinutes: 10,
     });
   });
 });
@@ -48,6 +50,7 @@ describe("createSettings", () => {
       intelChannels: ["Delve Intel", "Querious Intel"],
       watchRange: 3,
       locale: "en",
+      reportMinutes: 10,
     });
     expect(settings).not.toHaveProperty("timezone");
     expect(Object.isFrozen(settings)).toBe(true);
@@ -88,7 +91,8 @@ describe("createSettings", () => {
     ["watchRange above max", { watchRange: WATCH_RANGE_MAX + 1 }],
     ["non-integer watchRange", { watchRange: 2.5 }],
     ["NaN watchRange", { watchRange: Number.NaN }],
-    ["unsupported locale", { locale: "ja" }],
+    ["a reportMinutes that is not a choice", { reportMinutes: 20 }],
+    ["unsupported locale", { locale: "ja", reportMinutes: 10 }],
     ["empty locale", { locale: "" }],
   ])("rejects %s", (_, overrides) => {
     expect(() => createSettings(input(overrides))).toThrow(InvalidSettingsError);

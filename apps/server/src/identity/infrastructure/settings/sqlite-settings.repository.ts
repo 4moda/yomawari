@@ -4,7 +4,11 @@ import { inject } from "../../../di/inject";
 import { injectable } from "../../../di/injectable";
 import type { SettingsRepository } from "../../application/settings-repository.port";
 import type { OwnerId } from "../../../shared-kernel/owner-id.value";
-import { createSettings, type Settings } from "../../domain/settings.entity";
+import {
+  createSettings,
+  REPORT_MINUTES_DEFAULT,
+  type Settings,
+} from "../../domain/settings.entity";
 import { SQLITE_DATABASE_TOKEN } from "../sqlite-database.loader";
 
 /**
@@ -18,6 +22,8 @@ const bodySchema = z.object({
   intelChannels: z.array(z.string()),
   watchRange: z.number(),
   locale: z.string(),
+  // Added later: a row saved before has none, and keeps its other settings.
+  reportMinutes: z.number().default(REPORT_MINUTES_DEFAULT),
 });
 
 /**
@@ -53,6 +59,7 @@ export class SqliteSettingsRepository implements SettingsRepository {
         intelChannels: [...settings.intelChannels],
         watchRange: settings.watchRange,
         locale: settings.locale,
+        reportMinutes: settings.reportMinutes,
       };
       this.db
         .prepare(

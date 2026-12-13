@@ -15,6 +15,7 @@ function settings(
     intelChannels: ["Delve Intel", "Querious Intel"],
     watchRange: 4,
     locale: "en",
+    reportMinutes: 10,
     ...overrides,
   });
 }

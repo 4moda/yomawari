@@ -100,7 +100,10 @@ const settings: ApiControllers["settings"] = {
   get: (cookies) =>
     Promise.resolve(
       cookies.session === "s1"
-        ? { body: { intelChannels: [], watchRange: 2, locale: "en" }, clearSession: false }
+        ? {
+            body: { intelChannels: [], watchRange: 2, locale: "en", reportMinutes: 10 },
+            clearSession: false,
+          }
         : {
             body: apiError("unauthorized", "Login required"),
             clearSession: cookies.session !== undefined,
@@ -116,7 +119,12 @@ const settings: ApiControllers["settings"] = {
         : body === "bad"
           ? { body: apiError("badRequest", "invalid"), clearSession: false }
           : {
-              body: { intelChannels: ["Delve Intel"], watchRange: 4, locale: "en" },
+              body: {
+                intelChannels: ["Delve Intel"],
+                watchRange: 4,
+                locale: "en",
+                reportMinutes: 10,
+              },
               clearSession: false,
             },
     ),
@@ -149,7 +157,7 @@ const diplomacy: ApiControllers["diplomacy"] = {
 };
 
 const activity: ApiControllers["activity"] = {
-  recentKills: (viewer) =>
+  recentKills: (_query, viewer) =>
     Promise.resolve({
       kills: [],
       since: "2026-12-08T11:45:00.000Z",
@@ -471,7 +479,7 @@ describe("createApiRoutes", () => {
 
     expect(await getSettings.handle({ query: {}, cookies: { yomawari_session: "s1" } })).toEqual({
       status: 200,
-      body: { intelChannels: [], watchRange: 2, locale: "en" },
+      body: { intelChannels: [], watchRange: 2, locale: "en", reportMinutes: 10 },
       cookies: [],
       noStore: true,
     });
@@ -494,11 +502,11 @@ describe("createApiRoutes", () => {
       await putSettings.handle({
         query: {},
         cookies: { yomawari_session: "s1" },
-        body: { intelChannels: ["Delve Intel"], watchRange: 4, locale: "en" },
+        body: { intelChannels: ["Delve Intel"], watchRange: 4, locale: "en", reportMinutes: 10 },
       }),
     ).toEqual({
       status: 200,
-      body: { intelChannels: ["Delve Intel"], watchRange: 4, locale: "en" },
+      body: { intelChannels: ["Delve Intel"], watchRange: 4, locale: "en", reportMinutes: 10 },
       cookies: [],
       noStore: true,
     });

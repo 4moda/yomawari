@@ -10,7 +10,7 @@ import { I18nProvider } from "../providers/i18n.provider";
 import { SettingsApiProvider } from "../providers/settings-api.provider";
 import { SettingsPage } from "./settings.page";
 
-const defaults: SettingsDto = { intelChannels: [], watchRange: 2, locale: "en" };
+const defaults: SettingsDto = { intelChannels: [], watchRange: 2, locale: "en", reportMinutes: 10 };
 
 function fakeAuth(loginAvailable = true): AuthApi {
   return {
@@ -94,7 +94,15 @@ describe("SettingsPage", () => {
   it("edits intel channels, watch range and language, saves them, and shows confirmation", async () => {
     let finishSave: (value: ApiResult<SettingsDto>) => void = () => undefined;
     const settings = fakeSettings(
-      { kind: "ok", value: { intelChannels: ["Existing Intel"], watchRange: 2, locale: "en" } },
+      {
+        kind: "ok",
+        value: {
+          intelChannels: ["Existing Intel"],
+          watchRange: 2,
+          locale: "en",
+          reportMinutes: 10,
+        },
+      },
       () =>
         new Promise((resolve) => {
           finishSave = resolve;
@@ -122,6 +130,15 @@ describe("SettingsPage", () => {
 
     // Change watch range and check language options.
     fireEvent.change(watchRange, { target: { value: "6" } });
+    const duration = screen.getByLabelText<HTMLSelectElement>("Enemy report duration");
+    expect(duration.value).toBe("10");
+    expect([...duration.options].map(({ text }) => text)).toEqual([
+      "5 minutes",
+      "10 minutes",
+      "15 minutes",
+      "30 minutes",
+    ]);
+    fireEvent.change(duration, { target: { value: "30" } });
     expect(locale.value).toBe("en");
 
     // Submit the form.
@@ -130,6 +147,7 @@ describe("SettingsPage", () => {
     expect(settings.update).toHaveBeenCalledWith({
       intelChannels: ["Delve Intel"],
       watchRange: 6,
+      reportMinutes: 30,
       locale: "en",
     });
     const savingButton = screen.getByRole("button", { name: "Saving…" });
@@ -138,7 +156,7 @@ describe("SettingsPage", () => {
     await act(async () => {
       finishSave({
         kind: "ok",
-        value: { intelChannels: ["Delve Intel"], watchRange: 6, locale: "en" },
+        value: { intelChannels: ["Delve Intel"], watchRange: 6, locale: "en", reportMinutes: 30 },
       });
       await Promise.resolve();
     });
@@ -152,7 +170,7 @@ describe("SettingsPage", () => {
   it("includes a valid pending channel draft when saving without clicking Add first", async () => {
     const settings = fakeSettings({
       kind: "ok",
-      value: { intelChannels: ["Existing Intel"], watchRange: 2, locale: "en" },
+      value: { intelChannels: ["Existing Intel"], watchRange: 2, locale: "en", reportMinutes: 10 },
     });
     show(settings);
 
@@ -163,6 +181,7 @@ describe("SettingsPage", () => {
     expect(settings.update).toHaveBeenCalledWith({
       intelChannels: ["Existing Intel", "Delve Intel"],
       watchRange: 2,
+      reportMinutes: 10,
       locale: "en",
     });
     expect(await screen.findByRole("status")).toBeTruthy();
@@ -173,7 +192,7 @@ describe("SettingsPage", () => {
   it("blocks saving and focuses the channel input when a pending draft is invalid", async () => {
     const settings = fakeSettings({
       kind: "ok",
-      value: { intelChannels: ["Existing Intel"], watchRange: 2, locale: "en" },
+      value: { intelChannels: ["Existing Intel"], watchRange: 2, locale: "en", reportMinutes: 10 },
     });
     show(settings);
 

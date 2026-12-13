@@ -3,7 +3,6 @@ import {
   ageMinutes,
   currentReports,
   freshness,
-  REPORT_LIFETIME_MS,
   type Report,
   sameAges,
   shareReports,
@@ -25,13 +24,17 @@ const report = (
 ): Report => ({ systemId, source: "zkillboard", enemies, losses });
 
 describe("report", () => {
-  it("gets older in four steps", () => {
-    expect([0, 3, 7, 12].map((m) => freshness(NOW - m * MINUTE, NOW))).toEqual([
-      "new",
-      "recent",
-      "older",
-      "stale",
-    ]);
+  it.each([
+    [5, [0, 1, 2, 4]],
+    [10, [0, 2, 5, 8]],
+    [15, [0, 3, 7, 12]],
+    [30, [0, 6, 14, 24]],
+  ])("gets older in four steps over %i minutes", (lifetime, starts) => {
+    const at = (minutes: number) => freshness(NOW - minutes * MINUTE, NOW, lifetime);
+
+    expect(starts.map(at)).toEqual(["new", "recent", "older", "stale"]);
+    // Just before each step it is still the one before.
+    expect(starts.slice(1).map((start) => at(start - 0.01))).toEqual(["new", "recent", "older"]);
   });
 
   it("counts whole minutes, never below zero", () => {
@@ -40,11 +43,12 @@ describe("report", () => {
   });
 
   it("drops each side after the lifetime, and orders the newest first", () => {
-    const gone = seen(REPORT_LIFETIME_MS / MINUTE);
+    const gone = seen(10);
 
     const result = currentReports(
       [report(1, seen(8), null), report(2, gone, seen(2)), report(3, gone, null)],
       NOW,
+      10,
     );
 
     expect(result).toEqual([report(2, null, seen(2)), report(1, seen(8), null)]);

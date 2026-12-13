@@ -166,7 +166,7 @@ describe("ActivityApiClient", () => {
       Promise.resolve(new Response(JSON.stringify(body), { status: 503 })),
     );
 
-    expect(await client.recentKills()).toStrictEqual({
+    expect(await client.recentKills(30)).toStrictEqual({
       kind: "error",
       code: "unavailable",
       retryAt,
@@ -184,12 +184,15 @@ describe("ActivityApiClient", () => {
     const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(Response.json(body)));
     const client = new ActivityApiClient(fetchFn);
 
-    expect(await client.recentKills()).toEqual({ kind: "ok", value: body });
-    expect(fetchFn).toHaveBeenCalledWith("/api/activity/recent-kills", expect.anything());
+    expect(await client.recentKills(30)).toEqual({ kind: "ok", value: body });
+    expect(fetchFn).toHaveBeenCalledWith(
+      "/api/activity/recent-kills?minutes=30",
+      expect.anything(),
+    );
     // It gives up in time, so that the polling goes on.
     expect(fetchFn.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
 
     fetchFn.mockResolvedValueOnce(Response.json({ kills: [{}] }));
-    expect(await client.recentKills()).toEqual({ kind: "error", code: "internal" });
+    expect(await client.recentKills(30)).toEqual({ kind: "error", code: "internal" });
   });
 });

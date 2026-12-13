@@ -7,10 +7,16 @@ import type { SettingsApi } from "../../application/settings-api.port";
 import { SettingsApiProvider } from "../providers/settings-api.provider";
 import { useSettings } from "./use-settings.hook";
 
-const initial: SettingsDto = { intelChannels: ["Delve Intel"], watchRange: 2, locale: "en" };
+const initial: SettingsDto = {
+  intelChannels: ["Delve Intel"],
+  watchRange: 2,
+  reportMinutes: 10,
+  locale: "en",
+};
 const updated: SettingsDto = {
   intelChannels: ["Delve Intel", "Querious Intel"],
   watchRange: 5,
+  reportMinutes: 10,
   locale: "en",
 };
 

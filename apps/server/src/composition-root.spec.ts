@@ -296,7 +296,12 @@ describe("createApp login", () => {
 
     const defaults = await app.request(SETTINGS_PATH, { headers: sessionHeader });
     expect(defaults.status).toBe(200);
-    expect(await defaults.json()).toEqual({ intelChannels: [], watchRange: 2, locale: "en" });
+    expect(await defaults.json()).toEqual({
+      intelChannels: [],
+      watchRange: 2,
+      locale: "en",
+      reportMinutes: 10,
+    });
 
     const saved = await app.request(SETTINGS_PATH, {
       method: "PUT",
@@ -305,6 +310,7 @@ describe("createApp login", () => {
         intelChannels: ["  Delve Intel  ", "Querious Intel"],
         watchRange: 5,
         locale: "en",
+        reportMinutes: 10,
       }),
     });
     expect(saved.status).toBe(200);
@@ -312,6 +318,7 @@ describe("createApp login", () => {
       intelChannels: ["Delve Intel", "Querious Intel"],
       watchRange: 5,
       locale: "en",
+      reportMinutes: 10,
     });
 
     const reloaded = await app.request(SETTINGS_PATH, { headers: sessionHeader });
@@ -319,6 +326,7 @@ describe("createApp login", () => {
       intelChannels: ["Delve Intel", "Querious Intel"],
       watchRange: 5,
       locale: "en",
+      reportMinutes: 10,
     });
 
     const crossOrigin = await app.request(SETTINGS_PATH, {
@@ -328,7 +336,7 @@ describe("createApp login", () => {
         Origin: "http://evil.test",
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ intelChannels: [], watchRange: 2, locale: "en" }),
+      body: JSON.stringify({ intelChannels: [], watchRange: 2, locale: "en", reportMinutes: 10 }),
     });
     expect(crossOrigin.status).toBe(403);
   });
@@ -509,7 +517,12 @@ describe("DI storage swapping", () => {
       const saved = await app.request(SETTINGS_PATH, {
         method: "PUT",
         headers: { ...headers, Origin: WEB, "Content-Type": "application/json" },
-        body: JSON.stringify({ intelChannels: ["Delve"], watchRange: 4, locale: "en" }),
+        body: JSON.stringify({
+          intelChannels: ["Delve"],
+          watchRange: 4,
+          locale: "en",
+          reportMinutes: 10,
+        }),
       });
       expect(saved.status).toBe(200);
 
@@ -518,6 +531,7 @@ describe("DI storage swapping", () => {
         intelChannels: ["Delve"],
         watchRange: 4,
         locale: "en",
+        reportMinutes: 10,
       });
 
       const savedBridges = await app.request(JUMP_BRIDGES_PATH, {

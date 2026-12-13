@@ -58,16 +58,26 @@ describe("SettingsController", () => {
     const { controller } = setup();
 
     expect(await controller.get({ session: "secret-1" })).toEqual({
-      body: { intelChannels: [], watchRange: 2, locale: "en" },
+      body: { intelChannels: [], watchRange: 2, locale: "en", reportMinutes: 10 },
       clearSession: false,
     });
 
     const updated = await controller.update(
       { session: "secret-1" },
-      { intelChannels: ["  Delve Intel  ", "Querious Intel"], watchRange: 6, locale: "en" },
+      {
+        intelChannels: ["  Delve Intel  ", "Querious Intel"],
+        watchRange: 6,
+        locale: "en",
+        reportMinutes: 10,
+      },
     );
     expect(updated).toEqual({
-      body: { intelChannels: ["Delve Intel", "Querious Intel"], watchRange: 6, locale: "en" },
+      body: {
+        intelChannels: ["Delve Intel", "Querious Intel"],
+        watchRange: 6,
+        locale: "en",
+        reportMinutes: 10,
+      },
       clearSession: false,
     });
     expect(await controller.get({ session: "secret-1" })).toEqual(updated);
@@ -98,7 +108,7 @@ describe("SettingsController", () => {
 
     const updated = await controller.update(
       { session: "unknown" },
-      { intelChannels: [], watchRange: 2, locale: "en" },
+      { intelChannels: [], watchRange: 2, locale: "en", reportMinutes: 10 },
     );
     expect(updated).toEqual({
       body: { error: { code: "unauthorized", message: "Login required" } },
@@ -111,10 +121,21 @@ describe("SettingsController", () => {
     ["null", null],
     ["an array", []],
     ["a string", "hello"],
-    ["non-array intelChannels", { intelChannels: "Delve", watchRange: 2, locale: "en" }],
-    ["non-string channel entry", { intelChannels: [123], watchRange: 2, locale: "en" }],
-    ["string watchRange", { intelChannels: [], watchRange: "2", locale: "en" }],
-    ["non-string locale", { intelChannels: [], watchRange: 2, locale: 1 }],
+    [
+      "non-array intelChannels",
+      { intelChannels: "Delve", watchRange: 2, locale: "en", reportMinutes: 10 },
+    ],
+    [
+      "non-string channel entry",
+      { intelChannels: [123], watchRange: 2, locale: "en", reportMinutes: 10 },
+    ],
+    ["string watchRange", { intelChannels: [], watchRange: "2", locale: "en", reportMinutes: 10 }],
+    ["missing reportMinutes", { intelChannels: [], watchRange: 2, locale: "en" }],
+    [
+      "a reportMinutes that is not a choice",
+      { intelChannels: [], watchRange: 2, locale: "en", reportMinutes: 7 },
+    ],
+    ["non-string locale", { intelChannels: [], watchRange: 2, locale: 1, reportMinutes: 10 }],
   ])("returns badRequest when the body has invalid shape (%s)", async (_, body) => {
     const { controller } = setup();
 
@@ -125,11 +146,23 @@ describe("SettingsController", () => {
   });
 
   it.each<[string, unknown]>([
-    ["duplicate channels", { intelChannels: ["Delve", "delve"], watchRange: 2, locale: "en" }],
-    ["control char in channel", { intelChannels: ["Delve\nIntel"], watchRange: 2, locale: "en" }],
-    ["watchRange out of bounds", { intelChannels: [], watchRange: 11, locale: "en" }],
-    ["non-integer watchRange", { intelChannels: [], watchRange: 1.5, locale: "en" }],
-    ["unsupported locale", { intelChannels: [], watchRange: 2, locale: "ja" }],
+    [
+      "duplicate channels",
+      { intelChannels: ["Delve", "delve"], watchRange: 2, locale: "en", reportMinutes: 10 },
+    ],
+    [
+      "control char in channel",
+      { intelChannels: ["Delve\nIntel"], watchRange: 2, locale: "en", reportMinutes: 10 },
+    ],
+    [
+      "watchRange out of bounds",
+      { intelChannels: [], watchRange: 11, locale: "en", reportMinutes: 10 },
+    ],
+    [
+      "non-integer watchRange",
+      { intelChannels: [], watchRange: 1.5, locale: "en", reportMinutes: 10 },
+    ],
+    ["unsupported locale", { intelChannels: [], watchRange: 2, locale: "ja", reportMinutes: 10 }],
   ])("returns badRequest for domain rule violations (%s)", async (_, body) => {
     const { controller } = setup();
 

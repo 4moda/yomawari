@@ -11,6 +11,7 @@ export interface SaveSettingsInput {
   readonly intelChannels: readonly string[];
   readonly watchRange: number;
   readonly locale: string;
+  readonly reportMinutes: number;
 }
 
 /** Reading and saving a character's settings, falling back to defaults when unsaved. */

@@ -81,7 +81,7 @@ export const ReportFeed = memo(function ReportFeed({
   const { t } = useTranslation();
   const headingId = useId();
   const fresh = useFresh(state);
-  const { reports, now, loaded, failed, historyFrom, truncated, personalized } = state;
+  const { reports, now, minutes, loaded, failed, historyFrom, truncated, personalized } = state;
   const { blockedUntil } = state;
   const entries = feedEntries(reports, (id) => systems?.has(id) === true, distances, filter);
   // All that could be listed: those of a known system.
@@ -157,6 +157,7 @@ export const ReportFeed = memo(function ReportFeed({
                         : state.complete
                           ? "report.none"
                           : "feed.noneYet",
+                    { minutes },
                   )}
                 </p>
                 <p className={styles.note}>{t("feed.notSafe")}</p>

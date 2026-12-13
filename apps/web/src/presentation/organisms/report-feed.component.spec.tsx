@@ -33,6 +33,7 @@ const report = (systemId: number, kill: number): Report => ({
   losses: null,
 });
 const read: Reports = {
+  minutes: 30,
   reports: [report(1, 10)],
   now: 60_000,
   complete: true,
@@ -231,7 +232,7 @@ describe("ReportFeed", () => {
 
   it("does not call a quiet or filtered-out list safe", () => {
     const { text, update } = show({ ...read, reports: [] });
-    expect(text()).toContain("No reports in the last 15 minutes.");
+    expect(text()).toContain("No reports in the last 30 minutes.");
     expect(text()).toContain("This does not mean anywhere is safe.");
 
     update(read);

@@ -16,6 +16,8 @@ interface ReportCardProps {
   jumps: number | null;
   report: Report | undefined;
   complete: boolean;
+  /** How long a report stays, in minutes. */
+  minutes: number;
   now: number;
   at: CardAnchor;
 }
@@ -32,6 +34,7 @@ export function ReportCard({
   jumps,
   report,
   complete,
+  minutes,
   now,
   at,
 }: ReportCardProps) {
@@ -60,7 +63,7 @@ export function ReportCard({
         </p>
       )}
       {jumps !== null && <p className={styles.where}>{t("report.jumps", { count: jumps })}</p>}
-      <ReportDetails report={report} complete={complete} now={now} />
+      <ReportDetails report={report} complete={complete} minutes={minutes} now={now} />
     </div>
   );
 }

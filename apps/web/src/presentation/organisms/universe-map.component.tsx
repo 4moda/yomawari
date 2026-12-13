@@ -1,5 +1,6 @@
 import type { SystemActivityDto } from "@yomawari/shared/activity";
 import type { DiplomacyRelation } from "@yomawari/shared/diplomacy";
+import { REPORT_MINUTES_DEFAULT } from "@yomawari/shared/settings";
 import type { GangDto } from "@yomawari/shared/threat";
 import type { UniverseFile } from "@yomawari/shared/universe";
 import { easeCubicOut } from "d3-ease";
@@ -134,6 +135,8 @@ interface UniverseMapProps {
   reports?: readonly Report[];
   /** The time the reports' ages are counted to. */
   now?: number;
+  /** How long a report stays, in minutes. */
+  reportMinutes?: number;
   /** Whether a system without a report really had none. */
   reportsComplete?: boolean;
   /** The reports cannot tell the logged-in character's friends apart. */
@@ -405,6 +408,7 @@ function UniverseSvg({
   pilots = NO_PILOTS,
   reports = NO_REPORTS,
   now = 0,
+  reportMinutes = REPORT_MINUTES_DEFAULT,
   reportsComplete = false,
   contactsMissing = false,
   following = false,
@@ -799,6 +803,7 @@ function UniverseSvg({
         jumps={playerId === null ? null : jumpDistance(universe.stargates, playerId, system.id)}
         report={reports.find(({ systemId }) => systemId === system.id)}
         complete={reportsComplete}
+        minutes={reportMinutes}
         now={now}
         at={shown.at}
       />
@@ -862,7 +867,10 @@ function UniverseSvg({
       {/* The report markers' text, beside the picture like the pilots', and the keyboard's way to
           their cards; not announced on each poll. */}
       {markers.length > 0 && (
-        <ul className={styles["visually-hidden"]} aria-label={t("report.label")}>
+        <ul
+          className={styles["visually-hidden"]}
+          aria-label={t("report.label", { minutes: reportMinutes })}
+        >
           {markers.map(({ report: { systemId, enemies, losses } }) => {
             const system = systemsById.get(systemId)?.name ?? "";
             return (
@@ -952,6 +960,7 @@ function UniverseSvg({
               key={report.systemId}
               report={report}
               now={now}
+              minutes={reportMinutes}
               x={x}
               y={y}
               detailed={detailed}

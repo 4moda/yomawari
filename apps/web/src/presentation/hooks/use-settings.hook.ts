@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SettingsDto } from "@yomawari/shared/settings";
-import { useSettingsApi } from "../providers/settings-api.provider";
+import { useSavedSettings, useSettingsApi } from "../providers/settings-api.provider";
 
 export type SettingsState =
   | { readonly status: "loading" }
@@ -26,6 +26,7 @@ export interface UseSettingsResult {
  */
 export function useSettings(): UseSettingsResult {
   const api = useSettingsApi();
+  const { publish } = useSavedSettings();
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<SettingsState>({ status: "loading" });
   const [saveState, setSaveState] = useState<SettingsSaveState>("idle");
@@ -63,6 +64,8 @@ export function useSettings(): UseSettingsResult {
       const current = generation.current;
       setSaveState("saving");
       const result = await api.update(next).catch(() => null);
+      // Before the check below: it is saved, even when the page was left meanwhile.
+      if (result?.kind === "ok") publish(result.value);
       if (generation.current !== current) return null;
       if (result?.kind === "ok") {
         setState({ status: "ok", value: result.value });
@@ -77,7 +80,7 @@ export function useSettings(): UseSettingsResult {
       setSaveState("error");
       return null;
     },
-    [api],
+    [api, publish],
   );
 
   const clearSaveState = useCallback(() => {

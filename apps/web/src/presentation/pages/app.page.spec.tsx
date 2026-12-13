@@ -9,6 +9,7 @@ import type { DiplomacyApi } from "../../application/diplomacy-api.port";
 import type { JumpBridgesApi } from "../../application/jump-bridges-api.port";
 import type { LocationApi } from "../../application/location-api.port";
 import type { MapApi } from "../../application/map-api.port";
+import type { SettingsApi } from "../../application/settings-api.port";
 import type { ThreatApi } from "../../application/threat-api.port";
 import type { UniverseSource } from "../../application/universe-source.port";
 import { ActivityApiProvider } from "../providers/activity-api.provider";
@@ -19,6 +20,7 @@ import { JumpBridgesApiProvider } from "../providers/jump-bridges-api.provider";
 import { LocalApiProvider } from "../providers/local-api.provider";
 import { LocationApiProvider } from "../providers/location-api.provider";
 import { MapApiProvider } from "../providers/map-api.provider";
+import { SettingsApiProvider } from "../providers/settings-api.provider";
 import { ThreatApiProvider } from "../providers/threat-api.provider";
 import { UniverseSourceProvider } from "../providers/universe-source.provider";
 import { AppPage } from "./app.page";
@@ -201,6 +203,14 @@ function fakeLocation(located = false) {
   };
 }
 
+function fakeSettings(): SettingsApi {
+  const value = { intelChannels: [], watchRange: 2, locale: "en", reportMinutes: 10 } as const;
+  return {
+    get: () => Promise.resolve({ kind: "ok", value }),
+    update: () => Promise.resolve({ kind: "ok", value }),
+  };
+}
+
 function show(
   api: MapApi,
   source: UniverseSource = universe,
@@ -215,21 +225,25 @@ function show(
     wrapper: ({ children }: { children: ReactNode }) => (
       <I18nProvider>
         <AuthApiProvider api={auth}>
-          <JumpBridgesApiProvider api={jumpBridges}>
-            <DiplomacyApiProvider api={diplomacy}>
-              <ActivityApiProvider api={activity}>
-                <ThreatApiProvider api={threat}>
-                  <LocalApiProvider api={{ analyze: vi.fn() }}>
-                    <LocationApiProvider api={location}>
-                      <MapApiProvider api={api}>
-                        <UniverseSourceProvider source={source}>{children}</UniverseSourceProvider>
-                      </MapApiProvider>
-                    </LocationApiProvider>
-                  </LocalApiProvider>
-                </ThreatApiProvider>
-              </ActivityApiProvider>
-            </DiplomacyApiProvider>
-          </JumpBridgesApiProvider>
+          <SettingsApiProvider api={fakeSettings()}>
+            <JumpBridgesApiProvider api={jumpBridges}>
+              <DiplomacyApiProvider api={diplomacy}>
+                <ActivityApiProvider api={activity}>
+                  <ThreatApiProvider api={threat}>
+                    <LocalApiProvider api={{ analyze: vi.fn() }}>
+                      <LocationApiProvider api={location}>
+                        <MapApiProvider api={api}>
+                          <UniverseSourceProvider source={source}>
+                            {children}
+                          </UniverseSourceProvider>
+                        </MapApiProvider>
+                      </LocationApiProvider>
+                    </LocalApiProvider>
+                  </ThreatApiProvider>
+                </ActivityApiProvider>
+              </DiplomacyApiProvider>
+            </JumpBridgesApiProvider>
+          </SettingsApiProvider>
         </AuthApiProvider>
       </I18nProvider>
     ),

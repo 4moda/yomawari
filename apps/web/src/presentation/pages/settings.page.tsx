@@ -1,8 +1,10 @@
 import { AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
 import {
+  REPORT_MINUTES_CHOICES,
   SUPPORTED_LOCALES,
   WATCH_RANGE_MAX,
   WATCH_RANGE_MIN,
+  type ReportMinutes,
   type SettingsDto,
   type SettingsLocale,
 } from "@yomawari/shared/settings";
@@ -39,6 +41,8 @@ function SettingsForm({ initial, saveState, onSave, onEdit }: SettingsFormProps)
   const { t } = useTranslation();
   const watchRangeId = useId();
   const watchRangeHelpId = useId();
+  const reportMinutesId = useId();
+  const reportMinutesHelpId = useId();
   const localeId = useId();
   const localeHelpId = useId();
   const channelInputRef = useRef<HTMLInputElement>(null);
@@ -47,6 +51,7 @@ function SettingsForm({ initial, saveState, onSave, onEdit }: SettingsFormProps)
   const [channelError, setChannelError] = useState<IntelChannelError | null>(null);
   const [watchRange, setWatchRange] = useState<number>(initial.watchRange);
   const [locale, setLocale] = useState<SettingsLocale>(initial.locale);
+  const [reportMinutes, setReportMinutes] = useState<ReportMinutes>(initial.reportMinutes);
   const saving = saveState === "saving";
 
   return (
@@ -70,11 +75,13 @@ function SettingsForm({ initial, saveState, onSave, onEdit }: SettingsFormProps)
         } else if (channelError !== null) {
           setChannelError(null);
         }
-        void onSave({ intelChannels: nextChannels, watchRange, locale }).then((saved) => {
+        const next = { intelChannels: nextChannels, watchRange, locale, reportMinutes };
+        void onSave(next).then((saved) => {
           if (saved !== null) {
             setIntelChannels(saved.intelChannels);
             setWatchRange(saved.watchRange);
             setLocale(saved.locale);
+            setReportMinutes(saved.reportMinutes);
           }
         });
       }}
@@ -117,6 +124,37 @@ function SettingsForm({ initial, saveState, onSave, onEdit }: SettingsFormProps)
           {WATCH_RANGES.map((jumps) => (
             <option key={jumps} value={jumps}>
               {t("settings.watchRange.option", { count: jumps })}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className={styles.field}>
+        <label className={styles.label} htmlFor={reportMinutesId}>
+          {t("settings.reportMinutes.label")}
+        </label>
+        <p id={reportMinutesHelpId} className={styles.help}>
+          {t("settings.reportMinutes.help")}
+        </p>
+        <select
+          id={reportMinutesId}
+          className={styles.select}
+          value={reportMinutes}
+          disabled={saving}
+          aria-describedby={reportMinutesHelpId}
+          onChange={(event) => {
+            const chosen = REPORT_MINUTES_CHOICES.find(
+              (minutes) => String(minutes) === event.target.value,
+            );
+            if (chosen !== undefined) {
+              setReportMinutes(chosen);
+              onEdit();
+            }
+          }}
+        >
+          {REPORT_MINUTES_CHOICES.map((minutes) => (
+            <option key={minutes} value={minutes}>
+              {t("settings.reportMinutes.option", { count: minutes })}
             </option>
           ))}
         </select>
@@ -170,7 +208,8 @@ function SettingsForm({ initial, saveState, onSave, onEdit }: SettingsFormProps)
 }
 
 /**
- * The logged-in pilot's settings: intel channels, route watch range, and display language.
+ * The logged-in pilot's settings: intel channels, route watch range, how long enemy
+ * reports stay, and display language.
  * Reached at `#/settings` from the header when logged in.
  */
 export function SettingsPage() {

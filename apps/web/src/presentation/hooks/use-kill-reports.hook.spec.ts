@@ -42,7 +42,7 @@ const side = (pilots: RecentPilotDto[]) => ({
 });
 const answer: RecentKillsResponse = {
   observedAt: OBSERVED,
-  since: "2026-12-12T11:45:00.000Z",
+  since: "2026-12-12T11:50:00.000Z",
   truncated: false,
   personalized: true,
   kills: [
@@ -89,6 +89,34 @@ describe("useKillReports", () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("asks for the chosen window, and claims nothing that an answer does not reach", async () => {
+    const recentKills = vi.fn<ActivityApi["recentKills"]>(() =>
+      Promise.resolve({ kind: "ok", value: answer }),
+    );
+    const api = { recentKills } as unknown as ActivityApi;
+    const { result, rerender } = renderHook(
+      ({ minutes }: { minutes: 10 | 30 }) => useKillReports(null, null, minutes),
+      {
+        initialProps: { minutes: 10 },
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(ActivityApiProvider, { api, children }),
+      },
+    );
+    await wait(0);
+    expect(recentKills).toHaveBeenLastCalledWith(10);
+    expect(result.current).toMatchObject({ minutes: 10, complete: true, historyFrom: null });
+
+    // The same ten minutes of history do not cover thirty.
+    rerender({ minutes: 30 });
+    expect(result.current).toMatchObject({ minutes: 30, loaded: false, complete: false });
+    await wait(0);
+    expect(recentKills).toHaveBeenLastCalledWith(30);
+    expect(result.current).toMatchObject({
+      complete: false,
+      historyFrom: NOW - 10 * 60_000,
+    });
   });
 
   it("leaves friends out and counts ages on this computer's clock", async () => {
