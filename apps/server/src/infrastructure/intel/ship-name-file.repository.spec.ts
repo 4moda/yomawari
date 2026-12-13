@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -19,6 +19,19 @@ describe("ShipNameFileRepository", () => {
     await new ShipNameFileRepository(path).save(file);
 
     expect(await readFile(path, "utf8")).toBe(`${JSON.stringify(file, null, 2)}\n`);
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("loads what it saved, and refuses another format", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "yomawari-ships-"));
+    const path = join(dir, "ships.json");
+    const repository = new ShipNameFileRepository(path);
+
+    await repository.save(file);
+    expect(await repository.load()).toEqual(file);
+
+    await writeFile(path, JSON.stringify({ ...file, formatVersion: 2 }));
+    await expect(repository.load()).rejects.toThrow();
     await rm(dir, { recursive: true, force: true });
   });
 });

@@ -1,6 +1,13 @@
 import type { SystemId } from "../../shared-kernel/system-id.value";
 import type { IntelDictionary } from "./intel-dictionary.value";
-import type { IntelLine, IntelMessage, IntelNote, IntelStatus } from "./intel-report.value";
+import {
+  boundReport,
+  REPORT_SHIPS_MAX,
+  type IntelLine,
+  type IntelMessage,
+  type IntelNote,
+  type IntelStatus,
+} from "./intel-report.value";
 
 // The rules are in docs/domain/intel-grammar.md.
 
@@ -20,28 +27,31 @@ const SCANNER_PROBES = /\b(sisters )?((combat|core)( scanner)?|scanner) probes?\
 /** Characters that no character name has, so they end a segment like two spaces do. "*" marks a link. */
 const SEGMENT_BREAK = /\s{2,}|[*,，、/()（）=|]|\t/;
 
-const STATUS_WORDS: Readonly<Record<string, IntelStatus>> = {
-  clr: "clear",
-  clear: "clear",
-  nv: "notVisible",
-};
+// Maps, so that a word like "constructor" is not found on an object's prototype.
+const STATUS_WORDS: ReadonlyMap<string, IntelStatus> = new Map([
+  ["clr", "clear"],
+  ["clear", "clear"],
+  ["nv", "notVisible"],
+]);
 
-const NOTE_WORDS: Readonly<Record<string, readonly IntelNote[]>> = {
-  gate: ["gate"],
-  camp: ["camp"],
-  camped: ["camp"],
-  camping: ["camp"],
-  gatecamp: ["gate", "camp"],
-  gatecamping: ["gate", "camp"],
-  bubble: ["bubble"],
-  bubbles: ["bubble"],
-  bubbled: ["bubble"],
-  cyno: ["cyno"],
-  ess: ["ess"],
-  spike: ["spike"],
-  docked: ["docked"],
-  dscan: ["dscan"],
-};
+const NOTE_WORDS: ReadonlyMap<string, readonly IntelNote[]> = new Map<string, readonly IntelNote[]>(
+  [
+    ["gate", ["gate"]],
+    ["camp", ["camp"]],
+    ["camped", ["camp"]],
+    ["camping", ["camp"]],
+    ["gatecamp", ["gate", "camp"]],
+    ["gatecamping", ["gate", "camp"]],
+    ["bubble", ["bubble"]],
+    ["bubbles", ["bubble"]],
+    ["bubbled", ["bubble"]],
+    ["cyno", ["cyno"]],
+    ["ess", ["ess"]],
+    ["spike", ["spike"]],
+    ["docked", ["docked"]],
+    ["dscan", ["dscan"]],
+  ],
+);
 
 /** Everyday words that are also character names. They are never taken as a pilot on their own. */
 const COMMON_WORDS = new Set(
@@ -104,7 +114,8 @@ export class IntelInterpreter {
     for (const [i, token] of tokens.entries()) {
       if (token.kind === "pilot") pilots.push(token.name);
       else if (token.kind === "ship") shipTypeIds.push(token.typeId);
-      else if (token.kind === "word") NOTE_WORDS[token.word]?.forEach((note) => notes.add(note));
+      else if (token.kind === "word")
+        NOTE_WORDS.get(token.word)?.forEach((note) => notes.add(note));
       else if (token.kind === "status") {
         // "clr" wins over "nv" in the same line.
         if (status !== "clear") status = token.status;
@@ -115,7 +126,9 @@ export class IntelInterpreter {
         const ship = before?.kind === "ship" ? before : after?.kind === "ship" ? after : undefined;
         if (token.times && ship) {
           // The ship itself is already one of them.
-          for (let n = 1; n < token.count; n++) shipTypeIds.push(ship.typeId);
+          for (let n = 1; n < token.count && shipTypeIds.length < REPORT_SHIPS_MAX; n++) {
+            shipTypeIds.push(ship.typeId);
+          }
         } else count = (count ?? 0) + token.count;
       }
     }
@@ -134,7 +147,7 @@ export class IntelInterpreter {
     if (empty) return { kind: "chat" };
     return {
       kind: "report",
-      report: {
+      report: boundReport({
         time: message.time,
         systemId,
         gateSystemId,
@@ -143,7 +156,7 @@ export class IntelInterpreter {
         shipTypeIds,
         count,
         notes: [...notes],
-      },
+      }),
     };
   }
 
@@ -174,13 +187,13 @@ export class IntelInterpreter {
     knownNames: ReadonlySet<string>,
   ): Token | undefined {
     const lower = phrase.toLowerCase();
-    const status = STATUS_WORDS[lower];
+    const status = STATUS_WORDS.get(lower);
     if (status !== undefined) return { kind: "status", status };
     const count = readCount(lower);
     if (count !== undefined) return count;
     const systemId = this.dictionary.systemId(phrase);
     if (systemId !== undefined) return { kind: "system", id: systemId };
-    if (NOTE_WORDS[lower] !== undefined || COMMON_WORDS.has(lower)) return undefined;
+    if (NOTE_WORDS.has(lower) || COMMON_WORDS.has(lower)) return undefined;
     const typeId = this.dictionary.shipTypeId(phrase);
     if (typeId !== undefined) return { kind: "ship", typeId };
     if (length <= MAX_NAME_WORDS && knownNames.has(lower)) return { kind: "pilot", name: phrase };
@@ -190,12 +203,12 @@ export class IntelInterpreter {
   private mayBeName(phrase: string, words: readonly string[], whole: boolean): boolean {
     if (phrase.length < MIN_NAME_LENGTH || words.length > MAX_NAME_WORDS) return false;
     const lower = words.map((word) => word.toLowerCase());
-    if (lower.some((word) => STATUS_WORDS[word] !== undefined || readCount(word))) return false;
+    if (lower.some((word) => STATUS_WORDS.has(word) || readCount(word))) return false;
     // "on AB-123 gate" and the like: nothing in it can be a name.
     const nameless = (word: string) =>
       word.length < 2 ||
       COMMON_WORDS.has(word) ||
-      NOTE_WORDS[word] !== undefined ||
+      NOTE_WORDS.has(word) ||
       this.dictionary.systemId(word) !== undefined;
     if (lower.every(nameless)) return false;
     if (this.dictionary.systemId(phrase) !== undefined) return false;

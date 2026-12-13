@@ -13,6 +13,7 @@ import {
 } from "@yomawari/shared/auth";
 import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import { HEALTH_PATH } from "@yomawari/shared/health";
+import { INGEST_EVENTS_PATH, INGEST_MAX_BODY_BYTES } from "@yomawari/shared/ingest";
 import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCAL_ANALYZE_PATH } from "@yomawari/shared/local";
 import { LOCATION_PATH } from "@yomawari/shared/location";
@@ -247,6 +248,24 @@ const location: ApiControllers["location"] = {
     ),
 };
 
+const ingest: ApiControllers["ingest"] = {
+  post: (cookies, body) =>
+    Promise.resolve(
+      cookies.session === "s1"
+        ? {
+            body:
+              body === "bad"
+                ? apiError("badRequest", "invalid")
+                : { accepted: 1, duplicates: 0, ignored: 0 },
+            clearSession: false,
+          }
+        : {
+            body: apiError("unauthorized", "Login required"),
+            clearSession: cookies.session !== undefined,
+          },
+    ),
+};
+
 const controllers = {
   health: new HealthController(),
   map,
@@ -259,6 +278,7 @@ const controllers = {
   local,
   threat,
   location,
+  ingest,
 };
 const routes = createApiRoutes(controllers, { secureCookies: false });
 
@@ -317,6 +337,25 @@ describe("createApiRoutes", () => {
         { name: "yomawari_session", value: "", path: "/", secure: false, maxAgeSeconds: 0 },
       ],
       noStore: true,
+    });
+  });
+
+  it("routes POST /api/ingest/events with its own body limit, noStore and cookie cleanup", async () => {
+    const ingest = find("POST", INGEST_EVENTS_PATH);
+
+    expect(ingest.maxBodyBytes).toBe(INGEST_MAX_BODY_BYTES);
+    expect(await ingest.handle({ query: {}, cookies: { yomawari_session: "s1" } })).toEqual({
+      status: 200,
+      body: { accepted: 1, duplicates: 0, ignored: 0 },
+      cookies: [],
+      noStore: true,
+    });
+    expect(
+      await ingest.handle({ query: {}, cookies: { yomawari_session: "s1" }, body: "bad" }),
+    ).toMatchObject({ status: 400 });
+    expect(await ingest.handle({ query: {}, cookies: { yomawari_session: "old" } })).toMatchObject({
+      status: 401,
+      cookies: [{ name: "yomawari_session", value: "", maxAgeSeconds: 0 }],
     });
   });
 

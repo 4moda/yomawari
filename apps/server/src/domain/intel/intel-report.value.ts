@@ -30,6 +30,24 @@ export interface IntelReport {
   readonly notes: readonly IntelNote[];
 }
 
+/**
+ * The most ships (one entry each), names and people a report holds. Anyone in the channel can
+ * write its lines, so without a bound "x999" lines joined together would fill the memory.
+ */
+export const REPORT_SHIPS_MAX = 500;
+export const REPORT_PILOTS_MAX = 100;
+export const REPORT_COUNT_MAX = 999;
+
+/** The report cut to the bounds; what comes first is kept. Notes are a fixed set already. */
+export function boundReport(report: IntelReport): IntelReport {
+  return {
+    ...report,
+    pilots: report.pilots.slice(0, REPORT_PILOTS_MAX),
+    shipTypeIds: report.shipTypeIds.slice(0, REPORT_SHIPS_MAX),
+    count: report.count === null ? null : Math.min(report.count, REPORT_COUNT_MAX),
+  };
+}
+
 /** The reading of one line: a report, or why it is not one. */
 export type IntelLine =
   | { readonly kind: "report"; readonly report: IntelReport }

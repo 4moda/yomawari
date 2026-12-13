@@ -9,6 +9,7 @@ import {
 import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import { LOCATION_PATH } from "@yomawari/shared/location";
 import { HEALTH_PATH } from "@yomawari/shared/health";
+import { INGEST_EVENTS_PATH } from "@yomawari/shared/ingest";
 import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCAL_ANALYZE_PATH } from "@yomawari/shared/local";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
@@ -63,6 +64,9 @@ import { PILOT_SOURCE_TOKEN, type PilotSource } from "./application/pilot/pilot-
 import { createCombatRecord } from "./domain/pilot/combat-record.value";
 import { createPilotProfile } from "./domain/pilot/pilot-profile.entity";
 import { toCharacterId } from "./shared-kernel/character-id.value";
+import { toSystemId } from "./shared-kernel/system-id.value";
+import { ownerIdForCharacter } from "./shared-kernel/owner-id.value";
+import { SPEAKER_REPORT_REPOSITORY_TOKEN } from "./application/intel/speaker-report-repository.port";
 
 function system(id: number, name: string, securityStatus: number, x: number) {
   return {
@@ -339,6 +343,57 @@ describe("createApp login", () => {
       body: JSON.stringify({ intelChannels: [], watchRange: 2, locale: "en", reportMinutes: 10 }),
     });
     expect(crossOrigin.status).toBe(403);
+  });
+
+  it("takes intel lines from a logged-in browser and joins them into a report", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const config = auth(true);
+    const container = createContainer(starMap, config, [{ id: 587, names: { en: "Rifter" } }]);
+    const app = createAppFromContainer(container, config);
+    const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
+      headers: { Cookie: "yomawari_login=st.ver" },
+    });
+    const session = `yomawari_session=${cookies(callback)["yomawari_session"] ?? ""}`;
+    const send = (path: string, method: string, body: unknown, origin = WEB) =>
+      app.request(path, {
+        method,
+        headers: { Cookie: session, Origin: origin, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    await send(SETTINGS_PATH, "PUT", {
+      intelChannels: ["Sample Intel"],
+      watchRange: 2,
+      locale: "en",
+      reportMinutes: 10,
+    });
+    // Made up.
+    const event = (text: string) => ({
+      kind: "chat",
+      channel: "Sample Intel",
+      timestamp: new Date().toISOString(),
+      speaker: "Scout One",
+      text,
+      characterId: 90000001,
+    });
+    const events = [event("Jita +2"), event("Rifter nv")];
+
+    const first = await send(INGEST_EVENTS_PATH, "POST", { events });
+    const again = await send(INGEST_EVENTS_PATH, "POST", { events });
+
+    expect(await first.json()).toEqual({ accepted: 2, duplicates: 0, ignored: 0 });
+    expect(await again.json()).toEqual({ accepted: 0, duplicates: 2, ignored: 0 });
+    const owner = ownerIdForCharacter(toCharacterId(90000001));
+    const reports = container.resolve(SPEAKER_REPORT_REPOSITORY_TOKEN);
+    expect(await reports.get(owner, "Sample Intel", "Scout One")).toMatchObject({
+      systemId: toSystemId(30000142),
+      status: "notVisible",
+      shipTypeIds: [587],
+      count: 2,
+    });
+    expect((await send(INGEST_EVENTS_PATH, "POST", { events }, "http://evil.test")).status).toBe(
+      403,
+    );
+    expect(log.mock.calls.flat().join(" ")).not.toContain("Rifter");
   });
 
   it("serves jump bridges only to a logged-in session, validates input, and applies them to neighborhood", async () => {

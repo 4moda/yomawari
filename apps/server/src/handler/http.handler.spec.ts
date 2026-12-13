@@ -21,6 +21,12 @@ const routes: readonly ApiRoute[] = [
     path: "/api/echo",
     handle: ({ query, cookies }) => Promise.resolve({ status: 200, body: { query, cookies } }),
   },
+  {
+    method: "POST",
+    path: "/api/big",
+    maxBodyBytes: 200 * 1024,
+    handle: answer({ status: 200, body: { saved: true } }),
+  },
   { method: "GET", path: "/api/missing", handle: answer({ status: 404, body: { gone: true } }) },
   { method: "GET", path: "/api/broken", handle: () => Promise.reject(new Error("secret detail")) },
   {
@@ -108,6 +114,14 @@ describe("createHttpHandler", () => {
     expect(await json.json()).toEqual({
       error: { code: "forbidden", message: "Requests from other origins are refused" },
     });
+  });
+
+  it("takes a larger body where the route says so", async () => {
+    const post = (bytes: number) =>
+      app.request("/api/big", { method: "POST", body: JSON.stringify("x".repeat(bytes)) });
+
+    expect((await post(100 * 1024)).status).toBe(200);
+    expect((await post(200 * 1024)).status).toBe(400);
   });
 
   it("parses JSON bodies for PUT, treats an empty body as undefined, and rejects malformed or oversized bodies", async () => {
