@@ -9,7 +9,7 @@ export interface HttpHandlerOptions {
 }
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
-/** Maximum JSON request body accepted by the HTTP handler (64 KiB). */
+/** Maximum JSON request body accepted (64 KiB), unless a route says otherwise. */
 const MAX_BODY_BYTES = 64 * 1024;
 
 /**
@@ -38,7 +38,7 @@ export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHand
     app.on(route.method, route.path, async (c) => {
       let body: unknown;
       if (!SAFE_METHODS.has(route.method)) {
-        const parsed = await readJsonBody(c.req.raw);
+        const parsed = await readJsonBody(c.req.raw, route.maxBodyBytes ?? MAX_BODY_BYTES);
         if (!parsed.ok) return c.json(apiError("badRequest", parsed.message), 400);
         body = parsed.value;
       }
@@ -71,10 +71,10 @@ export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHand
 type ParsedBody =
   { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly message: string };
 
-/** Reads and parses a JSON body up to MAX_BODY_BYTES; an empty body becomes undefined. */
-async function readJsonBody(request: Request): Promise<ParsedBody> {
+/** Reads and parses a JSON body up to maxBytes; an empty body becomes undefined. */
+async function readJsonBody(request: Request, maxBytes: number): Promise<ParsedBody> {
   const contentLength = request.headers.get("content-length");
-  if (contentLength !== null && Number(contentLength) > MAX_BODY_BYTES) {
+  if (contentLength !== null && Number(contentLength) > maxBytes) {
     return { ok: false, message: "Request body is too large" };
   }
   if (request.body === null) return { ok: true, value: undefined };
@@ -91,7 +91,7 @@ async function readJsonBody(request: Request): Promise<ParsedBody> {
         return { ok: false, message: "Request body must be valid JSON" };
       }
       total += chunk.byteLength;
-      if (total > MAX_BODY_BYTES) {
+      if (total > maxBytes) {
         await reader.cancel();
         return { ok: false, message: "Request body is too large" };
       }

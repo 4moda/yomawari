@@ -18,7 +18,7 @@
 
 ## 取り込み（送り手 → server）
 
-- `POST /api/ingest/events` に、イベントの配列を送ります。
+- `POST /api/ingest/events` に、イベントの配列（`{ "events": [...] }`）を送ります。1回の行数と長さに上限があります（[contexts.md](domain/contexts.md) の Ingestion）。
 - 送る単位はログの1行です。`kind`（`chat` / `game`）、`channel`、`timestamp`（UTC）、`speaker`、`text`、`characterId` を持ちます。
 - 認証は差し替えられる形にします（ポート `IngestAuthenticator`）。
   - ブラウザー（最初の送り手）: ログインのセッションを使う。
@@ -79,7 +79,7 @@ apps/server/src/
 `src/` はレイヤーで先に区切り、その下をコンテキストで区切ります（`src/<レイヤー>/<コンテキスト>/...`、[ADR 0017](adr/0017-server-layer-first-folders.md)）。コンテキストの分け方は [docs/domain/context-map.md](domain/context-map.md) にあります。
 
 - 呼び出しの流れは handler → routes → controller → application → domain です。サーバーレスやキューの入口が要るときは、同じ `api.routes.ts` を使う2つ目の handler を足します。
-- route の `handle` は、実行環境を知らない入力 `ApiRequest`（クエリ、Cookie、および GET・HEAD・OPTIONS 以外の JSON 本文。クエリは同じ名前が2つあれば最初の値。本文が空なら `undefined`、壊れた JSON や大きすぎる本文は `http.handler.ts` が 400 `badRequest` で断る）を受け、`ApiReply`（状態コードと本文、またはリダイレクト先。それと付ける Cookie）を返す。メソッドは `GET`・`POST`・`PUT` を使う。Cookie の名前と属性は routes が決め、`http.handler.ts` が HttpOnly・SameSite=Lax で付ける。GET・HEAD・OPTIONS 以外の要求は、ブラウザーがほかのオリジンからと示したら（`Origin` が web のオリジンと違う、または `Sec-Fetch-Site: cross-site`）、`Content-Type` によらず 403（`forbidden`）で断る。CORS は足さない。本文の形は `packages/shared` の型で決める。
+- route の `handle` は、実行環境を知らない入力 `ApiRequest`（クエリ、Cookie、および GET・HEAD・OPTIONS 以外の JSON 本文。クエリは同じ名前が2つあれば最初の値。本文が空なら `undefined`、壊れた JSON や大きすぎる本文（上限は 64 KiB、取り込みの API だけは route の `maxBodyBytes`）は `http.handler.ts` が 400 `badRequest` で断る）を受け、`ApiReply`（状態コードと本文、またはリダイレクト先。それと付ける Cookie）を返す。メソッドは `GET`・`POST`・`PUT` を使う。Cookie の名前と属性は routes が決め、`http.handler.ts` が HttpOnly・SameSite=Lax で付ける。GET・HEAD・OPTIONS 以外の要求は、ブラウザーがほかのオリジンからと示したら（`Origin` が web のオリジンと違う、または `Sec-Fetch-Site: cross-site`）、`Content-Type` によらず 403（`forbidden`）で断る。CORS は足さない。本文の形は `packages/shared` の型で決める。
 - controller は HTTP を知らず、結果か `ApiErrorResponse`（`{ "error": { "code", "message" } }`、`packages/shared/src/api-error.ts`）を返す。routes が `code` を状態コードに変える: `badRequest` は 400（クエリや本文の値が正しくない）、`unauthorized` は 401（ログインしていない）、`forbidden` は 403（ほかのオリジンからの要求）、`notFound` は 404（星系が地図にないなど）、`internal` は 500、`unavailable` は 503（EVE SSO の設定がないなど）。`message` は開発者向けの英語で、画面には出さない。
 - route の `handle` は非同期（`Promise<ApiReply>`）。controller は同期でも非同期でもよい。
 - 表にないパスやメソッドは、`http.handler.ts` が `notFound`（404）の本文で返す。投げられた例外は、サーバーのログに書き、利用者には中身を出さずに `internal`（500）の本文で返す。エラーの本文は、どれも `ApiErrorResponse` の形になる。

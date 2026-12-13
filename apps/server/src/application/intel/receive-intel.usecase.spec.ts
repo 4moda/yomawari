@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import { toCharacterId } from "../../shared-kernel/character-id.value";
+import { ownerIdForCharacter } from "../../shared-kernel/owner-id.value";
+import { toSystemId } from "../../shared-kernel/system-id.value";
+import { createIntelDictionary } from "../../domain/intel/intel-dictionary.value";
+import { IntelInterpreter } from "../../domain/intel/intel-interpreter.service";
+import type { IntelReport } from "../../domain/intel/intel-report.value";
+import { ReceiveIntelUseCase, type ChannelMessage } from "./receive-intel.usecase";
+
+const AB = toSystemId(30000001);
+const CD = toSystemId(30000002);
+const owner = ownerIdForCharacter(toCharacterId(1));
+const interpreter = new IntelInterpreter(
+  createIntelDictionary(
+    [
+      { id: AB, name: "AB-123" },
+      { id: CD, name: "CD-456" },
+    ],
+    [{ id: 2, names: ["Loki"] }],
+  ),
+);
+
+// Every line and name here is made up.
+const message = (
+  text: string,
+  second: number,
+  speaker = "Scout One",
+  channel = "Sample Intel",
+): ChannelMessage => ({
+  channel,
+  speaker,
+  text,
+  time: new Date(Date.parse("2026-01-02T03:00:00Z") + second * 1000),
+});
+
+function setup() {
+  const latest = new Map<string, IntelReport>();
+  return new ReceiveIntelUseCase(interpreter, {
+    get: (...key) => Promise.resolve(latest.get(key.join("/")) ?? null),
+    put: (ownerId, channel, speaker, report) => {
+      latest.set([ownerId, channel, speaker].join("/"), report);
+      return Promise.resolve();
+    },
+  });
+}
+
+const summary = (reports: readonly IntelReport[]) =>
+  reports.map((r) => [r.systemId, r.status, r.shipTypeIds.length, r.count]);
+
+describe("ReceiveIntelUseCase", () => {
+  it("joins the speaker's following lines, also from a later request", async () => {
+    const useCase = setup();
+
+    await useCase.execute(owner, [message("AB-123 +2", 0)]);
+    const reports = await useCase.execute(owner, [message("Loki nv", 30), message("clr", 90)]);
+
+    expect(summary(reports)).toEqual([
+      [AB, "notVisible", 1, 2],
+      [AB, "clear", 0, null],
+    ]);
+  });
+
+  it("does not join another speaker's or channel's line, or chatter", async () => {
+    const useCase = setup();
+
+    const reports = await useCase.execute(owner, [
+      message("AB-123 +2", 0),
+      message("Loki", 10, "Scout Two"),
+      message("Loki", 10, "Scout One", "Other Intel"),
+      message("hello there", 20),
+    ]);
+
+    expect(summary(reports)).toEqual([[AB, "sighting", 0, 2]]);
+  });
+
+  it("keeps the newer report when an older line arrives late", async () => {
+    const useCase = setup();
+
+    await useCase.execute(owner, [message("CD-456 +1", 100)]);
+    await useCase.execute(owner, [message("AB-123 +2", 10)]);
+    const reports = await useCase.execute(owner, [message("Loki", 120)]);
+
+    expect(summary(reports)).toEqual([[CD, "sighting", 1, 1]]);
+  });
+});

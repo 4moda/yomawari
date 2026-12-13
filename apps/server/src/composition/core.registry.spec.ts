@@ -58,6 +58,10 @@ import {
 import { GANG_KILL_SOURCE_TOKEN } from "../application/threat/gang-kill-source.port";
 import { GANG_SHIP_SOURCE_TOKEN } from "../application/threat/gang-ship-source.port";
 import { toCharacterId } from "../shared-kernel/character-id.value";
+import {
+  INGEST_CONTROLLER_TOKEN,
+  IngestController,
+} from "../presentation/ingestion/ingest.controller";
 import { registerCore } from "./core.registry";
 import { registerMemoryStorage } from "./memory.registry";
 
@@ -99,7 +103,7 @@ const stubSso: EveSso = {
 function withMemoryStorage(sso: EveSso | null): Container {
   const container = new Container();
   registerMemoryStorage(container);
-  registerCore(container, { starMap, sso, webUrl: "http://localhost:5173/" });
+  registerCore(container, { starMap, ships: [], sso, webUrl: "http://localhost:5173/" });
   return container;
 }
 
@@ -123,6 +127,7 @@ describe("registerCore", () => {
     expect(container.resolve(LOCATION_CONTROLLER_TOKEN)).toBeInstanceOf(LocationController);
     expect(container.resolve(LOCATION_SOURCE_TOKEN)).toBeInstanceOf(EsiLocationClient);
     expect(container.resolve(ESI_TOKEN_USECASE_TOKEN)).toBeInstanceOf(EsiTokenUseCase);
+    expect(container.resolve(INGEST_CONTROLLER_TOKEN)).toBeInstanceOf(IngestController);
     expect(container.resolve(LOGIN_USECASE_TOKEN)).toBeNull();
   });
 

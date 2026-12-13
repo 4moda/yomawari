@@ -8,6 +8,7 @@ import {
 } from "./infrastructure/activity/r2z2-state.repository";
 import { ZKILLBOARD_FEED_TOKEN } from "./infrastructure/activity/zkillboard-feed.client";
 import { UniverseFileRepository } from "./infrastructure/cartography/universe-file.repository";
+import { ShipNameFileRepository } from "./infrastructure/intel/ship-name-file.repository";
 import {
   createAppFromContainer,
   createContainer,
@@ -47,6 +48,9 @@ console.log(
   `Star map (SDE build ${String(starMap.sdeVersion.buildNumber)}) loaded in ${String(Math.round(performance.now() - loadStart))} ms`,
 );
 
+// The committed ship names, to read intel with.
+const { ships } = await new ShipNameFileRepository(resolve(repoRoot, "data/ships.json")).load();
+
 const auth = loadAuthSettings(process.env);
 const db = openSqliteDatabase(dbPath);
 console.log(`Database: ${dbPath}`);
@@ -65,7 +69,7 @@ const options: AppAuth = {
   webUrl: auth.webUrl,
   secureCookies: auth.secureCookies,
 };
-const container = createContainer(starMap, options);
+const container = createContainer(starMap, options, ships);
 const app = createAppFromContainer(container, options);
 // Collect killmails in the background (ADR 0014). YOMAWARI_KILL_FEED=off keeps the server off
 // zKillboard's feed (the E2E tests do; only one server on this PC can read it).

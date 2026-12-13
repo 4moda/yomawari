@@ -15,6 +15,8 @@ import { DIPLOMACY_CONTROLLER_TOKEN } from "./presentation/diplomacy/diplomacy.c
 import { createApiRoutes } from "./handler/api.routes";
 import { createHttpHandler } from "./handler/http.handler";
 import { HEALTH_CONTROLLER_TOKEN } from "./presentation/health/health.controller";
+import type { ShipNames } from "./infrastructure/intel/ship-name.loader";
+import { INGEST_CONTROLLER_TOKEN } from "./presentation/ingestion/ingest.controller";
 import type { EveSso } from "./application/identity/eve-sso.port";
 import { AUTH_CONTROLLER_TOKEN } from "./presentation/identity/auth.controller";
 import { SETTINGS_CONTROLLER_TOKEN } from "./presentation/identity/settings.controller";
@@ -51,11 +53,18 @@ export type AppAuth = AppStorage & {
   readonly secureCookies: boolean;
 };
 
-/** Wires the server's dependencies into a fresh DI container via the storage and core registries. */
-export function createContainer(starMap: StarMap, auth: AppAuth): Container {
+/**
+ * Wires the server's dependencies into a fresh DI container via the storage and core registries.
+ * `ships` are the names intel is read with (data/ships.json); without them no ship is recognised.
+ */
+export function createContainer(
+  starMap: StarMap,
+  auth: AppAuth,
+  ships: readonly ShipNames[] = [],
+): Container {
   const container = new Container();
   auth.registerStorage(container);
-  registerCore(container, { starMap, sso: auth.sso, webUrl: auth.webUrl });
+  registerCore(container, { starMap, ships, sso: auth.sso, webUrl: auth.webUrl });
   return container;
 }
 
@@ -77,6 +86,7 @@ export function createAppFromContainer(
       local: container.resolve(LOCAL_CONTROLLER_TOKEN),
       threat: container.resolve(THREAT_CONTROLLER_TOKEN),
       location: container.resolve(LOCATION_CONTROLLER_TOKEN),
+      ingest: container.resolve(INGEST_CONTROLLER_TOKEN),
     },
     { secureCookies: options.secureCookies },
   );

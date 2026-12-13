@@ -132,9 +132,34 @@ import {
   ThreatController,
 } from "../presentation/threat/threat.controller";
 
+import { INGEST_AUTHENTICATOR_TOKEN } from "../application/ingestion/ingest-authenticator.port";
+import {
+  INGEST_EVENTS_USECASE_TOKEN,
+  IngestEventsUseCase,
+} from "../application/ingestion/ingest-events.usecase";
+import { INTEL_CHANNEL_SOURCE_TOKEN } from "../application/ingestion/intel-channel-source.port";
+import { INTEL_MESSAGE_SINK_TOKEN } from "../application/ingestion/intel-message-sink.port";
+import { SEEN_LINE_REPOSITORY_TOKEN } from "../application/ingestion/seen-line-repository.port";
+import {
+  INTEL_INTERPRETER_TOKEN,
+  RECEIVE_INTEL_USECASE_TOKEN,
+  ReceiveIntelUseCase,
+} from "../application/intel/receive-intel.usecase";
+import { SPEAKER_REPORT_REPOSITORY_TOKEN } from "../application/intel/speaker-report-repository.port";
+import { createIntelDictionary } from "../domain/intel/intel-dictionary.value";
+import { IntelInterpreter } from "../domain/intel/intel-interpreter.service";
+import { MemorySeenLineRepository } from "../infrastructure/ingestion/memory-seen-line.repository";
+import { MemorySpeakerReportRepository } from "../infrastructure/intel/memory-speaker-report.repository";
+import type { ShipNames } from "../infrastructure/intel/ship-name.loader";
+import {
+  INGEST_CONTROLLER_TOKEN,
+  IngestController,
+} from "../presentation/ingestion/ingest.controller";
+
 /** Runtime inputs shared across all storage/deployment environments. */
 export interface CoreInputs {
   readonly starMap: StarMap;
+  readonly ships: readonly ShipNames[];
   readonly sso: EveSso | null;
   readonly webUrl: string;
 }
@@ -273,6 +298,55 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(LOCATION_SOURCE_TOKEN, { useClass: EsiLocationClient });
   container.register(GET_PLAYER_LOCATION_USECASE_TOKEN, { useClass: GetPlayerLocationUseCase });
   container.register(LOCATION_CONTROLLER_TOKEN, { useClass: LocationController });
+
+  // Intel — kept in memory only, whatever the storage (docs/domain/contexts.md).
+  container.register(INTEL_INTERPRETER_TOKEN, {
+    useFactory: (c) =>
+      new IntelInterpreter(
+        createIntelDictionary(
+          c.resolve(JUMP_GRAPH_TOKEN).systems(),
+          inputs.ships.map(({ id, names }) => ({ id, names: [names.en, names.ja, names.zh] })),
+        ),
+      ),
+  });
+  container.register(SPEAKER_REPORT_REPOSITORY_TOKEN, { useClass: MemorySpeakerReportRepository });
+  container.register(RECEIVE_INTEL_USECASE_TOKEN, { useClass: ReceiveIntelUseCase });
+
+  // Ingestion — composition bridges its ports to Identity and Intel.
+  container.register(INGEST_AUTHENTICATOR_TOKEN, {
+    useFactory: (c) => {
+      const sessions = c.resolve(SESSION_USECASE_TOKEN);
+      return {
+        authenticate: async ({ sessionSecret }) => {
+          const session = await sessions.current(sessionSecret);
+          return session === null ? null : { characterId: session.characterId };
+        },
+      };
+    },
+  });
+  container.register(INTEL_CHANNEL_SOURCE_TOKEN, {
+    useFactory: (c) => {
+      const settings = c.resolve(SETTINGS_USECASE_TOKEN);
+      return {
+        channelsOf: async (characterId) =>
+          (await settings.getForCharacter(characterId)).intelChannels,
+      };
+    },
+  });
+  container.register(INTEL_MESSAGE_SINK_TOKEN, {
+    useFactory: (c) => {
+      const intel = c.resolve(RECEIVE_INTEL_USECASE_TOKEN);
+      return {
+        receive: async (ownerId, messages) => {
+          // Keeping and serving the reports is step 17c.
+          await intel.execute(ownerId, messages);
+        },
+      };
+    },
+  });
+  container.register(SEEN_LINE_REPOSITORY_TOKEN, { useClass: MemorySeenLineRepository });
+  container.register(INGEST_EVENTS_USECASE_TOKEN, { useClass: IngestEventsUseCase });
+  container.register(INGEST_CONTROLLER_TOKEN, { useClass: IngestController });
 
   // Health
   container.register(HEALTH_CONTROLLER_TOKEN, { useClass: HealthController });

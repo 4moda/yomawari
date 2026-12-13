@@ -12,6 +12,7 @@ import {
 } from "@yomawari/shared/auth";
 import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import { HEALTH_PATH } from "@yomawari/shared/health";
+import { INGEST_EVENTS_PATH, INGEST_MAX_BODY_BYTES } from "@yomawari/shared/ingest";
 import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCAL_ANALYZE_PATH } from "@yomawari/shared/local";
 import { LOCATION_PATH } from "@yomawari/shared/location";
@@ -26,6 +27,7 @@ import type { DiplomacyController } from "../presentation/diplomacy/diplomacy.co
 import type { HealthController } from "../presentation/health/health.controller";
 import type { AuthController, AuthCookieValues } from "../presentation/identity/auth.controller";
 import type { SettingsController } from "../presentation/identity/settings.controller";
+import type { IngestController } from "../presentation/ingestion/ingest.controller";
 import type { LocalController } from "../presentation/local/local.controller";
 import type { LocationController } from "../presentation/location/location.controller";
 import type { ThreatController } from "../presentation/threat/threat.controller";
@@ -64,6 +66,8 @@ export type ApiReply = (
 export interface ApiRoute {
   readonly method: "GET" | "POST" | "PUT";
   readonly path: string;
+  /** The largest request body taken, when the handler's default is too small. */
+  readonly maxBodyBytes?: number;
   readonly handle: (request: ApiRequest) => Promise<ApiReply>;
 }
 
@@ -83,6 +87,7 @@ export interface ApiControllers {
   readonly local: Pick<LocalController, "analyze">;
   readonly threat: Pick<ThreatController, "gangs">;
   readonly location: Pick<LocationController, "current">;
+  readonly ingest: Pick<IngestController, "post">;
 }
 
 export interface ApiRouteOptions {
@@ -354,6 +359,24 @@ export function createApiRoutes(
         }
         const body = await controllers.location.current(esi);
         return { status: statusOf(body), body, cookies: [], noStore: true };
+      },
+    },
+    {
+      // The handler refuses it from other origins (ADR 0010).
+      method: "POST",
+      path: INGEST_EVENTS_PATH,
+      maxBodyBytes: INGEST_MAX_BODY_BYTES,
+      handle: async ({ cookies, body: requestBody }) => {
+        const { body, clearSession } = await controllers.ingest.post(
+          cookieValues(cookies),
+          requestBody,
+        );
+        return {
+          status: statusOf(body),
+          body,
+          cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
+          noStore: true,
+        };
       },
     },
   ];

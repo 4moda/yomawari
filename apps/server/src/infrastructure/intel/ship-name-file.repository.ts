@@ -1,6 +1,18 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { z } from "zod";
 import type { ShipNameFile } from "./ship-name.loader";
+
+const shipNameFileSchema = z.object({
+  formatVersion: z.literal(1),
+  sde: z.object({ buildNumber: z.number(), releaseDate: z.string() }),
+  ships: z.array(
+    z.object({
+      id: z.number(),
+      names: z.object({ en: z.string(), ja: z.string().optional(), zh: z.string().optional() }),
+    }),
+  ),
+});
 
 /** The ship dictionary on disk (data/ships.json, committed). */
 export class ShipNameFileRepository {
@@ -11,5 +23,11 @@ export class ShipNameFileRepository {
     await mkdir(dirname(this.path), { recursive: true });
     // Not atomic: a failed write leaves a broken file, which git shows and sde:import replaces.
     await writeFile(this.path, `${JSON.stringify(file, null, 2)}\n`, "utf8");
+  }
+
+  /** Throws a ZodError for a file of another shape or format version. */
+  async load(): Promise<ShipNameFile> {
+    // zod types an optional field as `string | undefined`; JSON has no undefined.
+    return shipNameFileSchema.parse(JSON.parse(await readFile(this.path, "utf8"))) as ShipNameFile;
   }
 }
