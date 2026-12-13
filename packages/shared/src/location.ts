@@ -8,8 +8,8 @@ export const LOCATION_PATH = "/api/location";
 
 /**
  * Body of `GET /api/location`. `scopeMissing`: ESI cannot be asked until the user logs in again,
- * because the login did not grant `esi-location.read_location.v1` (add it to the server's settings
- * first), or there is no usable refresh token (none given, or CCP revoked it).
+ * because the login did not grant `esi-location.read_location.v1` (a session from before the server
+ * asked for it), or there is no usable refresh token (none given, or CCP revoked it).
  */
 export type PlayerLocationResponse =
   { readonly status: "located"; readonly systemId: number } | { readonly status: "scopeMissing" };

@@ -6,6 +6,11 @@ import { MAP_CONTROLLER_TOKEN } from "./cartography/presentation/map.controller"
 import { SYSTEM_CONTROLLER_TOKEN } from "./cartography/presentation/system.controller";
 import { registerCore } from "./composition/core.registry";
 import { Container } from "./di/container";
+import {
+  ESI_SCOPE_ALLIANCE_CONTACTS,
+  ESI_SCOPE_CHAR_CONTACTS,
+  ESI_SCOPE_CORP_CONTACTS,
+} from "./diplomacy/application/contacts-source.port";
 import { DIPLOMACY_CONTROLLER_TOKEN } from "./diplomacy/presentation/diplomacy.controller";
 import { createApiRoutes } from "./handler/api.routes";
 import { createHttpHandler } from "./handler/http.handler";
@@ -14,8 +19,21 @@ import type { EveSso } from "./identity/application/eve-sso.port";
 import { AUTH_CONTROLLER_TOKEN } from "./identity/presentation/auth.controller";
 import { SETTINGS_CONTROLLER_TOKEN } from "./identity/presentation/settings.controller";
 import { LOCAL_CONTROLLER_TOKEN } from "./local/presentation/local.controller";
+import { ESI_SCOPE_READ_LOCATION } from "./location/application/location-source.port";
 import { LOCATION_CONTROLLER_TOKEN } from "./location/presentation/location.controller";
 import { THREAT_CONTROLLER_TOKEN } from "./threat/presentation/threat.controller";
+
+/**
+ * The ESI scopes a login asks for: those the features use, each declared next to its port.
+ * A new one goes here and in the README: it must also be registered for the application at
+ * developers.eveonline.com, or every login fails with invalid_scope.
+ */
+export const ESI_SCOPES: readonly string[] = [
+  ESI_SCOPE_READ_LOCATION,
+  ESI_SCOPE_CHAR_CONTACTS,
+  ESI_SCOPE_CORP_CONTACTS,
+  ESI_SCOPE_ALLIANCE_CONTACTS,
+];
 
 /**
  * Storage configuration for `createContainer` / `createApp`: a storage registry hook
