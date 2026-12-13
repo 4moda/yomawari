@@ -110,9 +110,7 @@ export const ReportFeed = memo(function ReportFeed({
                       jumps={jumps}
                       now={now}
                       fresh={fresh.has(report.systemId)}
-                      onOpen={() => {
-                        onOpen(report.systemId);
-                      }}
+                      onOpen={onOpen}
                     />
                   )
                 );

@@ -3,14 +3,25 @@ import {
   type RecentKillsResponse,
   type RecentPlayersDto,
 } from "@yomawari/shared/activity";
-import { useEffect, useState } from "react";
-import { currentReports, type Report, type Sighting } from "../../domain/report.value";
+import { startTransition, useEffect, useState } from "react";
+import {
+  currentReports,
+  type Report,
+  shareReports,
+  type Sighting,
+} from "../../domain/report.value";
 import { useActivityApi } from "../providers/activity-api.provider";
 
 /** How often the recent kills are asked for. */
 export const KILL_REPORTS_POLL_MS = 10_000;
 /** The longest wait between two tries while they cannot be read. */
 export const KILL_REPORTS_MAX_WAIT_MS = 60_000;
+/**
+ * How far the server's clock may seem to move from this computer's before the times are moved
+ * along. Each answer takes a different while to arrive; followed exactly, every time (and so every
+ * report) would look new with each one.
+ */
+const CLOCK_TOLERANCE_MS = 5_000;
 
 export interface Reports {
   readonly reports: readonly Report[];
@@ -78,9 +89,11 @@ function toSighting(side: RecentPlayersDto, toLocal: (time: string) => number): 
   };
 }
 
-/** The server's ages, moved to this computer's clock, so a wrong clock does not matter. */
-function toReports({ kills, observedAt }: RecentKillsResponse, receivedAt: number): Report[] {
-  const toLocal = (time: string) => receivedAt - (Date.parse(observedAt) - Date.parse(time));
+/**
+ * The server's times, moved to this computer's clock by `offset`, so a wrong clock does not matter.
+ */
+function toReports({ kills }: RecentKillsResponse, offset: number): Report[] {
+  const toLocal = (time: string) => Date.parse(time) + offset;
   return kills.map((kill) => ({
     systemId: kill.systemId,
     source: "zkillboard",
@@ -90,11 +103,11 @@ function toReports({ kills, observedAt }: RecentKillsResponse, receivedAt: numbe
 }
 
 /** What an answer says about itself. */
-function toCoverage(response: RecentKillsResponse, receivedAt: number) {
+function toCoverage(response: RecentKillsResponse, offset: number) {
   const { since, truncated, personalized, observedAt } = response;
   const covered = Date.parse(observedAt) - Date.parse(since);
   return {
-    historyFrom: covered >= RECENT_KILL_WINDOW_MS ? null : receivedAt - covered,
+    historyFrom: covered >= RECENT_KILL_WINDOW_MS ? null : Date.parse(since) + offset,
     truncated,
     personalized,
   };
@@ -108,10 +121,10 @@ function toCoverage(response: RecentKillsResponse, receivedAt: number) {
  */
 export function useKillReports(characterId: number | null): Reports {
   const api = useActivityApi();
-  const [state, setState] = useState<Reports & { characterId: number | null }>({
-    ...NONE,
-    characterId,
-  });
+  // `offset`: this computer's clock minus the server's, as last used.
+  const [state, setState] = useState<
+    Reports & { characterId: number | null; offset: number | null }
+  >({ ...NONE, characterId, offset: null });
 
   useEffect(() => {
     let ended = false;
@@ -129,35 +142,45 @@ export function useKillReports(characterId: number | null): Reports {
       const now = Date.now();
       wait =
         result?.kind === "ok" ? KILL_REPORTS_POLL_MS : Math.min(wait * 2, KILL_REPORTS_MAX_WAIT_MS);
-      setState((last) => {
-        const known = last.characterId === characterId ? last.reports : [];
-        const answered = result?.kind === "ok" ? toReports(result.value, now) : known;
-        const reports = currentReports(answered, now);
-        // A failed try says nothing new about the answer before it.
-        const before = last.characterId === characterId ? last : NONE;
-        const { historyFrom, truncated, personalized } =
-          result?.kind === "ok" ? toCoverage(result.value, now) : before;
-        const loaded = result?.kind === "ok" || before.loaded;
-        const next = {
-          reports,
-          now,
-          complete: result?.kind === "ok" && historyFrom === null && !truncated,
-          // Before the first answer nothing is known, so nothing is missing either.
-          contactsMissing: loaded && characterId !== null && !personalized,
-          loaded,
-          failed: result?.kind !== "ok",
-          historyFrom,
-          truncated,
-          personalized,
-          characterId,
-        };
-        const unchanged =
-          reports.length === 0 &&
-          last.reports.length === 0 &&
-          (Object.keys(next) as (keyof typeof next)[]).every(
-            (key) => key === "reports" || key === "now" || next[key] === last[key],
-          );
-        return unchanged ? last : next;
+      // A transition: React draws a new answer in small slices, and input stays responsive.
+      startTransition(() => {
+        setState((last) => {
+          const known = last.characterId === characterId ? last.reports : [];
+          let { offset } = last;
+          if (result?.kind === "ok") {
+            const measured = now - Date.parse(result.value.observedAt);
+            if (offset === null || Math.abs(measured - offset) > CLOCK_TOLERANCE_MS)
+              offset = measured;
+          }
+          const answered = result?.kind === "ok" ? toReports(result.value, offset ?? 0) : known;
+          const reports = shareReports(known, currentReports(answered, now));
+          // A failed try says nothing new about the answer before it.
+          const before = last.characterId === characterId ? last : NONE;
+          const { historyFrom, truncated, personalized } =
+            result?.kind === "ok" ? toCoverage(result.value, offset ?? 0) : before;
+          const loaded = result?.kind === "ok" || before.loaded;
+          const next = {
+            reports,
+            now,
+            complete: result?.kind === "ok" && historyFrom === null && !truncated,
+            // Before the first answer nothing is known, so nothing is missing either.
+            contactsMissing: loaded && characterId !== null && !personalized,
+            loaded,
+            failed: result?.kind !== "ok",
+            historyFrom,
+            truncated,
+            personalized,
+            characterId,
+            offset,
+          };
+          const unchanged =
+            reports.length === 0 &&
+            last.reports.length === 0 &&
+            (Object.keys(next) as (keyof typeof next)[]).every(
+              (key) => key === "reports" || key === "now" || next[key] === last[key],
+            );
+          return unchanged ? last : next;
+        });
       });
       if (!document.hidden) timer = setTimeout(() => void ask(), wait);
     };

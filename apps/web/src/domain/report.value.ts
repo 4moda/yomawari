@@ -90,3 +90,25 @@ export function currentReports(reports: readonly Report[], now: number): Report[
     .filter(({ enemies, losses }) => enemies !== null || losses !== null)
     .sort((a, b) => newestAt(b) - newestAt(a));
 }
+
+/**
+ * `next`, with each report that says the same as before kept as the same object (and the same array
+ * if nothing changed), so that what was drawn from it is not drawn again. JSON is enough to compare
+ * them: they are plain data, built by the same code.
+ */
+export function shareReports(previous: readonly Report[], next: readonly Report[]) {
+  const before = new Map(previous.map((report) => [report.systemId, report]));
+  const shared = next.map((report) => {
+    const old = before.get(report.systemId);
+    return old !== undefined && JSON.stringify(old) === JSON.stringify(report) ? old : report;
+  });
+  const same = shared.length === previous.length && shared.every((r, i) => r === previous[i]);
+  return same ? previous : shared;
+}
+
+/** Whether a report reads the same at both times: ages, and so freshness, go by whole minutes. */
+export function sameAges({ enemies, losses }: Report, before: number, after: number): boolean {
+  return [enemies, losses].every(
+    (side) => side === null || ageMinutes(side.at, before) === ageMinutes(side.at, after),
+  );
+}

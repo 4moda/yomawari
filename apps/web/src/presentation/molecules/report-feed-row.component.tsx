@@ -1,6 +1,7 @@
 import type { UniverseSystem } from "@yomawari/shared/universe";
+import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { ageMinutes, newestAt, type Report } from "../../domain/report.value";
+import { ageMinutes, newestAt, type Report, sameAges } from "../../domain/report.value";
 import { SecurityBadge } from "../atoms/security-badge.component";
 import { ReportSides } from "./report-sides.component";
 import styles from "./report-feed-row.module.scss";
@@ -13,14 +14,14 @@ interface ReportFeedRowProps {
   now: number;
   /** New since the answer before: lit up for a moment. */
   fresh: boolean;
-  onOpen: () => void;
+  onOpen: (systemId: number) => void;
 }
 
 /**
  * One report of the feed. The whole row is clickable, since a button cannot hold the lists itself:
  * the system's button is the keyboard's way, and its click reaches the row like any other.
  */
-export function ReportFeedRow({ report, system, jumps, now, fresh, onOpen }: ReportFeedRowProps) {
+function Row({ report, system, jumps, now, fresh, onOpen }: ReportFeedRowProps) {
   const { t } = useTranslation();
   const age = t("report.age", { count: ageMinutes(newestAt(report), now) });
 
@@ -28,7 +29,9 @@ export function ReportFeedRow({ report, system, jumps, now, fresh, onOpen }: Rep
     <li
       className={`${styles.row ?? ""} ${fresh ? (styles.fresh ?? "") : ""}`}
       {...(fresh && { "data-fresh": true })}
-      onClick={onOpen}
+      onClick={() => {
+        onOpen(report.systemId);
+      }}
     >
       <p className={styles.head}>
         <button
@@ -47,3 +50,20 @@ export function ReportFeedRow({ report, system, jumps, now, fresh, onOpen }: Rep
     </li>
   );
 }
+
+/**
+ * Memoized: a feed has hundreds of pilots, and most rows say the same after the next answer. The
+ * sides are compared, not the report, which a filter of one kind makes anew.
+ */
+export const ReportFeedRow = memo(Row, (before, after) => {
+  return (
+    before.report.systemId === after.report.systemId &&
+    before.report.enemies === after.report.enemies &&
+    before.report.losses === after.report.losses &&
+    before.system === after.system &&
+    before.jumps === after.jumps &&
+    before.fresh === after.fresh &&
+    before.onOpen === after.onOpen &&
+    sameAges(after.report, before.now, after.now)
+  );
+});
