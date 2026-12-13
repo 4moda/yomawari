@@ -21,7 +21,9 @@ const FILE_NAME = /^(.+)_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})_(\d+)\.txt$
 const CHAT_LINE = /^\uFEFF*\[ (\d{4})\.(\d{2})\.(\d{2}) (\d{2}:\d{2}:\d{2}) \] (.+?) > (.*)$/;
 // The end of the line is required: a header still being written would give half a name.
 const CHANNEL_NAME = /Channel Name:[ \t]*([^\r\n]*[^\s])[ \t]*\r?\n/;
-/** The Local channel, by the client's language. It is never read (ADR 0015). */
+// Local has this ID in every client language; its name differs.
+const LOCAL_ID = /Channel ID:[ \t]*local[ \t]*\r?\n/;
+/** Names of Local, for what is known before the header. Local is never read (ADR 0015). */
 const LOCAL_NAMES = new Set(["local", "ローカル"]);
 
 /** Null for a file that is not a chat log of one character. */
@@ -39,9 +41,17 @@ export function isLocalChannel(channel: string): boolean {
   return LOCAL_NAMES.has(channel.trim().toLowerCase());
 }
 
-/** The `Channel Name:` of a log's header; null when the text has none. */
-export function channelNameOf(header: string): string | null {
-  return CHANNEL_NAME.exec(header)?.[1] ?? null;
+export interface LogHeader {
+  readonly channel: string;
+  /** Local, by the channel's ID or its name. */
+  readonly isLocal: boolean;
+}
+
+/** What a log's header says; null while it has no complete `Channel Name:` line. */
+export function parseLogHeader(text: string): LogHeader | null {
+  const channel = CHANNEL_NAME.exec(text)?.[1];
+  if (channel === undefined) return null;
+  return { channel, isLocal: LOCAL_ID.test(text) || isLocalChannel(channel) };
 }
 
 /** The chat lines in a part of a log; everything else (the header, blank lines) is left out. */

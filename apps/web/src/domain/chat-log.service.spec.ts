@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  channelNameOf,
   isLocalChannel,
   parseChatLines,
   parseLogFileName,
+  parseLogHeader,
 } from "./chat-log.service";
 
 describe("parseLogFileName", () => {
@@ -28,16 +28,25 @@ describe("isLocalChannel", () => {
   });
 });
 
-describe("channelNameOf", () => {
-  const header = "\uFEFF\r\n  Channel ID:      player_1\r\n  Channel Name:    North Intel\r\n";
+describe("parseLogHeader", () => {
+  const header = (id: string, name: string) =>
+    `  Channel ID:      ${id}\r\n  Channel Name:    ${name}\r\n`;
 
-  it("reads the name from the header", () => {
-    expect(channelNameOf(header)).toBe("North Intel");
+  it("reads the channel's name", () => {
+    expect(parseLogHeader(header("player_1", "North Intel"))).toEqual({
+      channel: "North Intel",
+      isLocal: false,
+    });
+  });
+
+  it("knows Local by its ID, whatever the client calls it, or by its name", () => {
+    expect(parseLogHeader(header("local", "Lokal"))?.isLocal).toBe(true);
+    expect(parseLogHeader(header("player_2", "Local"))?.isLocal).toBe(true);
   });
 
   it("waits for the whole line", () => {
-    expect(channelNameOf("  Channel Name:    North In")).toBeNull();
-    expect(channelNameOf("no header here\n")).toBeNull();
+    expect(parseLogHeader("  Channel Name:    North In")).toBeNull();
+    expect(parseLogHeader("no header here\n")).toBeNull();
   });
 });
 
