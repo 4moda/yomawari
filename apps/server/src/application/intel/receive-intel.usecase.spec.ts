@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { toCharacterId } from "../../shared-kernel/character-id.value";
 import { ownerIdForCharacter } from "../../shared-kernel/owner-id.value";
 import { toSystemId } from "../../shared-kernel/system-id.value";
 import { createIntelDictionary } from "../../domain/intel/intel-dictionary.value";
 import { IntelInterpreter } from "../../domain/intel/intel-interpreter.service";
 import type { IntelReport } from "../../domain/intel/intel-report.value";
+import type { CharacterNameSource } from "./character-name-source.port";
 import { ReceiveIntelUseCase, type ChannelMessage } from "./receive-intel.usecase";
 
 const AB = toSystemId(30000001);
@@ -33,16 +34,24 @@ const message = (
   time: new Date(Date.parse("2026-01-02T03:00:00Z") + second * 1000),
 });
 
-function setup() {
+const noNames: CharacterNameSource["resolveCharacters"] = () => Promise.resolve(new Map());
+
+function setup(resolveCharacters = noNames) {
   const latest = new Map<string, IntelReport>();
-  return new ReceiveIntelUseCase(interpreter, {
-    get: (...key) => Promise.resolve(latest.get(key.join("/")) ?? null),
-    put: (ownerId, channel, speaker, report) => {
-      latest.set([ownerId, channel, speaker].join("/"), report);
-      return Promise.resolve();
+  return new ReceiveIntelUseCase(
+    interpreter,
+    {
+      get: (...key) => Promise.resolve(latest.get(key.join("/")) ?? null),
+      put: (ownerId, channel, speaker, report) => {
+        latest.set([ownerId, channel, speaker].join("/"), report);
+        return Promise.resolve();
+      },
     },
-  });
+    { resolveCharacters },
+  );
 }
+
+const somePilot = new Map([["some pilot", { id: toCharacterId(2), name: "Some Pilot" }]]);
 
 const summary = (reports: readonly IntelReport[]) =>
   reports.map((r) => [r.systemId, r.status, r.shipTypeIds.length, r.count]);
@@ -81,5 +90,57 @@ describe("ReceiveIntelUseCase", () => {
     const reports = await useCase.execute(owner, [message("Loki", 120)]);
 
     expect(summary(reports)).toEqual([[CD, "sighting", 1, 1]]);
+  });
+
+  it("asks once for the names of all the lines, and puts the found ones in the reports", async () => {
+    const resolve = vi.fn<CharacterNameSource["resolveCharacters"]>(() =>
+      Promise.resolve(somePilot),
+    );
+    const useCase = setup(resolve);
+
+    const reports = await useCase.execute(owner, [
+      message("AB-123  Some Pilot", 0),
+      message("CD-456  Nobody Known", 10, "Scout Two"),
+    ]);
+
+    expect(reports.map((r) => r.pilots)).toEqual([["Some Pilot"], []]);
+    expect(resolve).toHaveBeenCalledOnce();
+    expect(resolve.mock.calls[0]?.[0]).toEqual(
+      expect.arrayContaining(["Some Pilot", "Nobody Known"]),
+    );
+  });
+
+  it("reads an owner's calls in their order, however long the names take", async () => {
+    const answers: (() => void)[] = [];
+    const useCase = setup(
+      () =>
+        new Promise((resolve) => {
+          answers.push(() => {
+            resolve(new Map());
+          });
+        }),
+    );
+
+    const first = useCase.execute(owner, [message("AB-123 +2", 0)]);
+    const second = useCase.execute(owner, [message("Loki", 10)]);
+    // The second call's names come first; its line still waits for the line it continues.
+    answers[1]?.();
+    answers[0]?.();
+
+    await first;
+    expect(summary(await second)).toEqual([[AB, "sighting", 1, 2]]);
+  });
+
+  it("goes on after a call that failed", async () => {
+    let failures = 1;
+    const useCase = setup(() =>
+      failures-- > 0 ? Promise.reject(new Error("broken")) : Promise.resolve(new Map()),
+    );
+
+    const first = useCase.execute(owner, [message("AB-123 +2", 0)]);
+    const second = useCase.execute(owner, [message("AB-123 +3", 10)]);
+
+    await expect(first).rejects.toThrow("broken");
+    expect(summary(await second)).toEqual([[AB, "sighting", 0, 3]]);
   });
 });

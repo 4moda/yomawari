@@ -142,7 +142,8 @@
 - §本文は保存しない。報告はメモリーに持つ（直近キルと同じ。[ADR 0014](../adr/0014-killmail-feed.md)）。
 - §味方（直近のキルと同じ `FriendSource` の判断）は、敵の目撃にしない。
 - 船名の辞書: 公開されている船の typeID と、英語・日本語・中国語の名前。`sde:import` で作る `data/ships.json`（[ADR 0004](../adr/0004-ccp-sde-static-data.md)）。
-- ユースケース `ReceiveIntel`: 受け取った行を `IntelInterpreter` で読み、同じチャンネルで同じ人の直前の報告につなぐ（§続きの行、[intel-grammar.md](intel-grammar.md)）。直前の報告（`SpeakerReportRepository`）はメモリーに持つ。30 分を過ぎた報告にはつながず、同じ持ち主の次の追加のときに捨てる。名前の解決と、報告の保存・取得はステップ 17c。
+- ユースケース `ReceiveIntel`: 受け取った行を `IntelInterpreter` で読み、同じチャンネルで同じ人の直前の報告につなぐ（§続きの行、[intel-grammar.md](intel-grammar.md)）。直前の報告（`SpeakerReportRepository`）はメモリーに持つ。30 分を過ぎた報告にはつながず、同じ持ち主の次の追加のときに捨てる。同じ持ち主の行は、要求が届いた順に1つずつ読む（2つのタブが同時に送っても、直前の報告を取り違えない）。報告の保存・取得はステップ 17c-2。
+- 名前の解決（ポート `CharacterNameSource`）: 1回の要求の名前の候補をまとめて ESI `POST /universe/ids/` に聞く（1回に 150 まで、37 文字より長い候補は聞かない）。当たりも外れもメモリーに覚え（50,000 で全部忘れる）、同じ候補は二度聞かない。§ESI が遅くても落ちていても、行は読む: 1回の聞き取りは 3 秒で打ち切り、5 秒を超えたら次を聞かず、失敗の後は 60 秒（ESI が指定すればその間）聞かない。聞けなかった名前は、名前でないものとして読む（後から足さない）。候補は本文の一部なので、ログに書かない。
 - `IntelInterpreter`: 書き方の決まりは [intel-grammar.md](intel-grammar.md)。星系名と船名の辞書（*IntelDictionary*）を持つ。名前の検索はしない。行ごとに名前の候補を出し、呼ぶ側が確かめた名前を受け取って、*IntelReport* か、報告でない理由（システム、撃墜、質問、雑談）を返す。星系名のない行の *IntelReport* は星系が空で、直前の報告につなぐのは取り込みの側（ステップ 16c）。
 - ⚡`IntelReported`
 
