@@ -10,6 +10,7 @@ import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import { LOCATION_PATH } from "@yomawari/shared/location";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { INGEST_EVENTS_PATH } from "@yomawari/shared/ingest";
+import { INTEL_REPORTS_PATH } from "@yomawari/shared/intel";
 import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCAL_ANALYZE_PATH } from "@yomawari/shared/local";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
@@ -67,6 +68,7 @@ import { toCharacterId } from "./shared-kernel/character-id.value";
 import { toSystemId } from "./shared-kernel/system-id.value";
 import { ownerIdForCharacter } from "./shared-kernel/owner-id.value";
 import { CHARACTER_NAME_SOURCE_TOKEN } from "./application/intel/character-name-source.port";
+import { INTEL_DIRECTORY_TOKEN } from "./application/intel/intel-directory.port";
 import { SPEAKER_REPORT_REPOSITORY_TOKEN } from "./application/intel/speaker-report-repository.port";
 
 function system(id: number, name: string, securityStatus: number, x: number) {
@@ -359,6 +361,19 @@ describe("createApp login", () => {
     container.register(CHARACTER_NAME_SOURCE_TOKEN, {
       useValue: { resolveCharacters: () => Promise.resolve(new Map()) },
     });
+    container.register(INTEL_DIRECTORY_TOKEN, {
+      useValue: {
+        affiliationsOf: () => Promise.resolve(new Map()),
+        resolveNames: () => Promise.resolve(new Map([[587, "Rifter"]])),
+        resolveShipGroups: () => Promise.resolve(new Map([[587, 25]])),
+      },
+    });
+    container.register(CONTACTS_SOURCE_TOKEN, {
+      useValue: {
+        fetchAffiliation: () => Promise.resolve({ corporationId: null, allianceId: null }),
+        fetchContacts: () => Promise.resolve([]),
+      },
+    });
     const app = createAppFromContainer(container, config);
     const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
       headers: { Cookie: "yomawari_login=st.ver" },
@@ -400,6 +415,14 @@ describe("createApp login", () => {
       shipTypeIds: [587],
       count: 2,
     });
+    const read = await app.request(INTEL_REPORTS_PATH, { headers: { Cookie: session } });
+    const body = await read.text();
+    expect(JSON.parse(body)).toMatchObject({
+      reports: [{ systemId: 30000142, count: 2, ships: [{ shipName: "Rifter", shipGroupId: 25 }] }],
+    });
+    // Neither who said it nor what was written.
+    expect(body).not.toMatch(/Scout|Jita/);
+    expect((await app.request(INTEL_REPORTS_PATH)).status).toBe(401);
     expect((await send(INGEST_EVENTS_PATH, "POST", { events }, "http://evil.test")).status).toBe(
       403,
     );

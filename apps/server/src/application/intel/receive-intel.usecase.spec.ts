@@ -4,8 +4,10 @@ import { ownerIdForCharacter } from "../../shared-kernel/owner-id.value";
 import { toSystemId } from "../../shared-kernel/system-id.value";
 import { createIntelDictionary } from "../../domain/intel/intel-dictionary.value";
 import { IntelInterpreter } from "../../domain/intel/intel-interpreter.service";
-import type { IntelReport } from "../../domain/intel/intel-report.value";
+import type { PlacedReport } from "../../domain/intel/intel-report.value";
 import type { CharacterNameSource } from "./character-name-source.port";
+import type { IntelReportRepository } from "./intel-report-repository.port";
+import type { KeptReport } from "../../domain/intel/intel-board.service";
 import { ReceiveIntelUseCase, type ChannelMessage } from "./receive-intel.usecase";
 
 const AB = toSystemId(30000001);
@@ -36,8 +38,19 @@ const message = (
 
 const noNames: CharacterNameSource["resolveCharacters"] = () => Promise.resolve(new Map());
 
-function setup(resolveCharacters = noNames) {
-  const latest = new Map<string, IntelReport>();
+function memoryReports(): IntelReportRepository {
+  const owners = new Map<string, readonly KeptReport[]>();
+  return {
+    get: (ownerId) => Promise.resolve(owners.get(ownerId) ?? []),
+    put: (ownerId, reports) => {
+      owners.set(ownerId, reports);
+      return Promise.resolve();
+    },
+  };
+}
+
+function setup(resolveCharacters = noNames, reports = memoryReports()) {
+  const latest = new Map<string, PlacedReport>();
   return new ReceiveIntelUseCase(
     interpreter,
     {
@@ -48,12 +61,14 @@ function setup(resolveCharacters = noNames) {
       },
     },
     { resolveCharacters },
+    reports,
+    () => new Date("2026-01-02T03:05:00Z"),
   );
 }
 
 const somePilot = new Map([["some pilot", { id: toCharacterId(2), name: "Some Pilot" }]]);
 
-const summary = (reports: readonly IntelReport[]) =>
+const summary = (reports: readonly PlacedReport[]) =>
   reports.map((r) => [r.systemId, r.status, r.shipTypeIds.length, r.count]);
 
 describe("ReceiveIntelUseCase", () => {
@@ -103,7 +118,7 @@ describe("ReceiveIntelUseCase", () => {
       message("CD-456  Nobody Known", 10, "Scout Two"),
     ]);
 
-    expect(reports.map((r) => r.pilots)).toEqual([["Some Pilot"], []]);
+    expect(reports.map((r) => r.pilots)).toEqual([[{ id: 2, name: "Some Pilot" }], []]);
     expect(resolve).toHaveBeenCalledOnce();
     // The newest line's candidates come first.
     const asked = resolve.mock.calls[0]?.[0] ?? [];
@@ -143,5 +158,40 @@ describe("ReceiveIntelUseCase", () => {
 
     await expect(first).rejects.toThrow("broken");
     expect(summary(await second)).toEqual([[AB, "sighting", 0, 3]]);
+  });
+
+  it("keeps the owner's reports: a continued one once, and nothing cleared", async () => {
+    const reports = memoryReports();
+    const useCase = setup(noNames, reports);
+    const kept = async () => summary((await reports.get(owner)).map((k) => k.report));
+
+    await useCase.execute(owner, [message("AB-123 +2", 0), message("CD-456 +1", 10, "Scout Two")]);
+    await useCase.execute(owner, [message("Loki", 20)]);
+    expect(await kept()).toEqual([
+      [CD, "sighting", 0, 1],
+      [AB, "sighting", 1, 2],
+    ]);
+
+    await useCase.execute(owner, [message("AB-123 clr", 30, "Scout Two")]);
+    expect(await kept()).toEqual([
+      [CD, "sighting", 0, 1],
+      [AB, "clear", 0, null],
+    ]);
+  });
+
+  it("does not add to a report that another speaker's clr removed", async () => {
+    const reports = memoryReports();
+    const useCase = setup(noNames, reports);
+
+    await useCase.execute(owner, [
+      message("AB-123 +2", 0),
+      message("AB-123 clr", 20, "Scout Two"),
+      message("Loki", 30),
+      message("Loki", 40),
+    ]);
+
+    expect(summary((await reports.get(owner)).map((k) => k.report))).toEqual([
+      [AB, "clear", 0, null],
+    ]);
   });
 });
