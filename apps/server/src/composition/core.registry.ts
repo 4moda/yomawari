@@ -122,6 +122,8 @@ import {
   GANG_KILL_SOURCE_TOKEN,
   THREAT_SYSTEM_NAME_LOOKUP_TOKEN,
 } from "../application/threat/gang-kill-source.port";
+import { GANG_FRIEND_SOURCE_TOKEN } from "../application/threat/gang-friend-source.port";
+import { GANG_INTEL_SOURCE_TOKEN } from "../application/threat/gang-intel-source.port";
 import { GANG_SHIP_SOURCE_TOKEN } from "../application/threat/gang-ship-source.port";
 import {
   GET_ACTIVE_GANGS_USECASE_TOKEN,
@@ -150,6 +152,10 @@ import {
   GET_INTEL_REPORTS_USECASE_TOKEN,
   GetIntelReportsUseCase,
 } from "../application/intel/get-intel-reports.usecase";
+import {
+  GET_INTEL_SIGHTINGS_USECASE_TOKEN,
+  GetIntelSightingsUseCase,
+} from "../application/intel/get-intel-sightings.usecase";
 import { INTEL_DIRECTORY_TOKEN } from "../application/intel/intel-directory.port";
 import { INTEL_FRIEND_SOURCE_TOKEN } from "../application/intel/intel-friend-source.port";
 import { INTEL_REPORT_REPOSITORY_TOKEN } from "../application/intel/intel-report-repository.port";
@@ -250,8 +256,8 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(GET_RECENT_KILLS_USECASE_TOKEN, { useClass: GetRecentKillsUseCase });
   container.register(ACTIVITY_CONTROLLER_TOKEN, { useClass: ActivityController });
 
-  // Threat — composition bridges Activity kills and ship roles, and Cartography system names,
-  // into Threat ports.
+  // Threat — composition bridges Activity kills and ship roles, Cartography system names, the
+  // owner's Intel sightings and Diplomacy's friends into Threat ports.
   container.register(GANG_KILL_SOURCE_TOKEN, {
     useFactory: (c) => {
       const killmails = c.resolve(KILLMAIL_SOURCE_TOKEN);
@@ -271,6 +277,18 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
     useFactory: (c) => {
       const graph = c.resolve(JUMP_GRAPH_TOKEN);
       return { findSystemName: (id) => (graph.has(id) ? graph.system(id).name : null) };
+    },
+  });
+  container.register(GANG_INTEL_SOURCE_TOKEN, {
+    useFactory: (c) => {
+      const sightings = c.resolve(GET_INTEL_SIGHTINGS_USECASE_TOKEN);
+      return { fetchIntel: (ownerId) => sightings.execute(ownerId) };
+    },
+  });
+  container.register(GANG_FRIEND_SOURCE_TOKEN, {
+    useFactory: (c) => {
+      const relations = c.resolve(GET_VIEWER_RELATIONS_USECASE_TOKEN);
+      return { friendsOf: (viewer) => relations.execute(viewer) };
     },
   });
   container.register(GET_ACTIVE_GANGS_USECASE_TOKEN, { useClass: GetActiveGangsUseCase });
@@ -299,7 +317,7 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(LOCAL_GANG_SOURCE_TOKEN, {
     useFactory: (c) => {
       const activeGangs = c.resolve(GET_ACTIVE_GANGS_USECASE_TOKEN);
-      return { fetchActiveGangs: async () => (await activeGangs.execute()).gangs };
+      return { fetchActiveGangs: async (viewer) => (await activeGangs.execute(viewer)).gangs };
     },
   });
   container.register(LOCAL_PILOT_LOOKUP_TOKEN, { useClass: LookupLocalPilotsUseCase });
@@ -345,6 +363,7 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
     },
   });
   container.register(GET_INTEL_REPORTS_USECASE_TOKEN, { useClass: GetIntelReportsUseCase });
+  container.register(GET_INTEL_SIGHTINGS_USECASE_TOKEN, { useClass: GetIntelSightingsUseCase });
   container.register(INTEL_CONTROLLER_TOKEN, { useClass: IntelController });
 
   // Ingestion — composition bridges its ports to Identity and Intel.

@@ -11,6 +11,7 @@ const match: LocalGangMatchDto = {
   lastSystemId: 30002813,
   lastSystemName: "Tama",
   lastSeenAt: "2026-12-09T09:30:00.000Z",
+  lastSource: "killmail",
   capabilities: ["interdictor", "cyno"],
   confidence: 0.85,
 };
@@ -32,6 +33,14 @@ describe("LocalGangAlerts", () => {
     expect(screen.getByText("Matched: Pilot Alpha, Pilot Delta")).toBeTruthy();
     expect(screen.getByText("Interdictor")).toBeTruthy();
     expect(screen.getByText("Cyno")).toBeTruthy();
+  });
+
+  it("says when the last sighting is from intel, not from a kill", () => {
+    render(<LocalGangAlerts gangs={[{ ...match, lastSource: "intel" }]} />, {
+      wrapper: I18nProvider,
+    });
+
+    expect(screen.getByText("Last seen: Tama (intel)")).toBeTruthy();
   });
 
   it("falls back to Unknown system when lastSystemName is null", () => {

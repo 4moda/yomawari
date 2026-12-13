@@ -12,7 +12,7 @@ import {
   type ThreatClassification,
   type ThreatReason,
 } from "./local";
-import type { GangCapability } from "./threat";
+import type { GangCapability, GangSightingSource } from "./threat";
 
 describe("local shared constants", () => {
   it("exports the local analyze API path and pilot limit", () => {
@@ -44,6 +44,7 @@ describe("local DTO types", () => {
       readonly lastSystemId: number;
       readonly lastSystemName: string | null;
       readonly lastSeenAt: string;
+      readonly lastSource: GangSightingSource;
       readonly capabilities: readonly GangCapability[];
       readonly confidence: number;
     }>();

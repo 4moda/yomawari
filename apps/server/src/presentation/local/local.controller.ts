@@ -53,6 +53,7 @@ export class LocalController {
           lastSystemId: gang.lastSystemId,
           lastSystemName: gang.lastSystemName,
           lastSeenAt: gang.lastSeenAt.toISOString(),
+          lastSource: gang.lastSource,
           capabilities: [...gang.capabilities],
           confidence: gang.confidence,
         })),

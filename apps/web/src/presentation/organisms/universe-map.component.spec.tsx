@@ -312,6 +312,7 @@ describe("UniverseMap", () => {
         lastSystemId: 30002813,
         lastSystemName: "Tama",
         lastSeenAt: "2026-12-09T09:30:00.000Z",
+        lastSource: "killmail",
         capabilities: ["interdictor"],
         confidence: 1,
         sightings: [],
@@ -323,6 +324,7 @@ describe("UniverseMap", () => {
         lastSystemId: 30001000,
         lastSystemName: "Amamake",
         lastSeenAt: "2026-12-09T08:30:00.000Z",
+        lastSource: "killmail",
         capabilities: [],
         confidence: 0.4,
         sightings: [],
@@ -334,6 +336,7 @@ describe("UniverseMap", () => {
         lastSystemId: 31000005, // J-space: left out
         lastSystemName: "Thera",
         lastSeenAt: "2026-12-09T09:30:00.000Z",
+        lastSource: "killmail",
         capabilities: [],
         confidence: 0.9,
         sightings: [],
@@ -358,6 +361,30 @@ describe("UniverseMap", () => {
     expect(markers[0]?.style.getPropertyValue("--gang-opacity")).toBe("1");
     expect(markers[1]?.getAttribute("transform")).toBe("translate(500 520)");
     expect(markers[1]?.style.getPropertyValue("--gang-opacity")).toBe("0.55");
+    expect(markers[1]?.getAttribute("class")).not.toMatch(/gang-intel/);
+  });
+
+  it("draws the ring of a gang last seen by intel in the intel style", () => {
+    const gang: GangDto = {
+      id: "gang-1",
+      memberCount: 3,
+      memberIds: [1, 2, 3],
+      lastSystemId: 30002813,
+      lastSystemName: "Tama",
+      lastSeenAt: "2026-12-09T09:30:00.000Z",
+      lastSource: "intel",
+      capabilities: [],
+      confidence: 1,
+      sightings: [],
+    };
+    const { layer } = show({
+      colorMode: "threats",
+      onColorModeChange: vi.fn(),
+      gangs: [gang],
+      modeStatus: "ok",
+    });
+
+    expect(layer.querySelector("[class*=gang-ring]")?.getAttribute("class")).toMatch(/gang-intel/);
   });
 
   it("zooms the map, not the page, for the wheel over the colour mode switch", () => {

@@ -48,7 +48,7 @@ export class LookupLocalPilotsUseCase implements LocalPilotLookup {
     const [relations, resolvedMap, activeGangs] = await Promise.all([
       this.relationSource.relationsOf(auth),
       this.pilotSource.resolveCharacterIds(names),
-      this.loadActiveGangs(),
+      this.loadActiveGangs(auth),
     ]);
 
     const pilots = await mapWithConcurrency(names, PILOT_LOOKUP_CONCURRENCY, async (name) => {
@@ -96,9 +96,11 @@ export class LookupLocalPilotsUseCase implements LocalPilotLookup {
     );
   }
 
-  private async loadActiveGangs(): Promise<readonly LocalActiveGang[]> {
+  private async loadActiveGangs(
+    viewer: LocalViewerAuth | null,
+  ): Promise<readonly LocalActiveGang[]> {
     try {
-      return await this.gangSource.fetchActiveGangs();
+      return await this.gangSource.fetchActiveGangs(viewer);
     } catch (error) {
       console.warn(`Could not load active gangs for local analysis: ${messageOf(error)}`);
       return [];

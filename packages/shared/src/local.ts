@@ -1,5 +1,5 @@
 import type { DiplomacyRelation } from "./diplomacy";
-import type { GangCapability } from "./threat";
+import type { GangCapability, GangSightingSource } from "./threat";
 
 /**
  * Path of the local chat analysis endpoint.
@@ -41,6 +41,8 @@ export interface LocalGangMatchDto {
   readonly lastSystemName: string | null;
   /** UTC ISO 8601 timestamp of the gang's most recent sighting. */
   readonly lastSeenAt: string;
+  /** Where that sighting is from: "intel" is what a channel said, not a record. */
+  readonly lastSource: GangSightingSource;
   readonly capabilities: readonly GangCapability[];
   readonly confidence: number;
 }

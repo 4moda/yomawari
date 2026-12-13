@@ -159,6 +159,13 @@
   }
 }
 
+// A gang last seen by intel only, not by a kill: orange and dashed, like the other intel marks.
+.gang-intel circle {
+  fill: var(--color-intel);
+  stroke: var(--color-intel);
+  stroke-dasharray: 4px 3px;
+}
+
 // The ring around the selected system, above the dots and below the names. Like the names, the
 // scale undoes the zoom and the box's scale, so the radius and the stroke are screen pixels. The
 // radius follows the dot: 7 px past its edge (9 px around a 4 px dot).

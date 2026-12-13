@@ -344,7 +344,17 @@ export function createApiRoutes(
     {
       method: "GET",
       path: THREAT_GANGS_PATH,
-      handle: () => reply(controllers.threat.gangs()),
+      handle: async ({ cookies }) => {
+        // Logged in, the viewer's own intel is used and their friends are left out.
+        const { token, clearSession } = await auth.esiToken(cookieValues(cookies));
+        const body = await controllers.threat.gangs(token);
+        return {
+          status: statusOf(body),
+          body,
+          cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
+          noStore: true,
+        };
+      },
     },
     {
       method: "GET",

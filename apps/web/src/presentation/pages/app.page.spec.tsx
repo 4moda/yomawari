@@ -181,6 +181,7 @@ function fakeThreat() {
               lastSystemId: 30000142,
               lastSystemName: "Jita",
               lastSeenAt: "2026-12-09T09:30:00.000Z",
+              lastSource: "killmail",
               capabilities: ["interdictor"],
               confidence: 0.9,
               sightings: [],

@@ -34,6 +34,7 @@ const GANG: LocalActiveGang = {
   lastSystemId: toSystemId(30000142),
   lastSystemName: "Jita",
   lastSeenAt: new Date("2026-12-08T11:00:00Z"),
+  lastSource: "killmail",
   capabilities: [],
   confidence: 0.5,
 };
@@ -76,7 +77,7 @@ afterEach(() => {
 
 describe("LookupLocalPilotsUseCase", () => {
   it("assesses the pilots with the viewer's relations and matches the gangs", async () => {
-    const { useCase, pilotSource, relationOf, relationsOf } = setUp();
+    const { useCase, pilotSource, relationOf, relationsOf, fetchActiveGangs } = setUp();
 
     const result = await useCase.lookupPilots(["scout"], VIEWER, NOW);
 
@@ -113,6 +114,8 @@ describe("LookupLocalPilotsUseCase", () => {
       ],
       gangs: [expect.objectContaining({ gangId: "gang-90000010", matchedNames: ["Scout"] })],
     });
+    // The gangs are asked for as this viewer, whose intel may add to them.
+    expect(fetchActiveGangs).toHaveBeenCalledWith(VIEWER);
   });
 
   it("takes an unresolved name as neutral and loads nothing about it", async () => {

@@ -7,6 +7,14 @@ import {
   THREAT_SYSTEM_NAME_LOOKUP_TOKEN,
 } from "../../application/threat/gang-kill-source.port";
 import {
+  GANG_FRIEND_SOURCE_TOKEN,
+  type GangFriendSource,
+} from "../../application/threat/gang-friend-source.port";
+import {
+  GANG_INTEL_SOURCE_TOKEN,
+  type GangIntelSource,
+} from "../../application/threat/gang-intel-source.port";
+import {
   GANG_SHIP_SOURCE_TOKEN,
   type GangShipSource,
 } from "../../application/threat/gang-ship-source.port";
@@ -25,6 +33,11 @@ const ships: GangShipSource = {
   roleOfShipGroup: () => "blackOps",
 };
 
+const noIntel: GangIntelSource = { fetchIntel: () => Promise.resolve([]) };
+const noFriends: GangFriendSource = {
+  friendsOf: () => Promise.resolve({ relationOf: () => "neutral", personalized: false }),
+};
+
 describe("ThreatController", () => {
   it("resolves through the DI container via its token", () => {
     const container = new Container();
@@ -32,6 +45,8 @@ describe("ThreatController", () => {
       useValue: { fetchKills: () => Promise.resolve([]) },
     });
     container.register(GANG_SHIP_SOURCE_TOKEN, { useValue: ships });
+    container.register(GANG_INTEL_SOURCE_TOKEN, { useValue: noIntel });
+    container.register(GANG_FRIEND_SOURCE_TOKEN, { useValue: noFriends });
     container.register(THREAT_SYSTEM_NAME_LOOKUP_TOKEN, {
       useValue: { findSystemName: () => null },
     });
@@ -48,12 +63,14 @@ describe("ThreatController", () => {
         { fetchKills: () => Promise.reject(new Error("no data")) },
         ships,
         { findSystemName: () => null },
+        noIntel,
+        noFriends,
         DEFAULT_GANG_POLICY,
         () => NOW,
       ),
     );
 
-    expect(await controller.gangs()).toMatchObject({ error: { code: "unavailable" } });
+    expect(await controller.gangs(null)).toMatchObject({ error: { code: "unavailable" } });
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });
@@ -69,6 +86,8 @@ describe("ThreatController", () => {
                 occurredAt: SEEN,
                 attackers: [1, 2, 3].map((id) => ({
                   characterId: toCharacterId(id),
+                  corporationId: null,
+                  allianceId: null,
                   shipTypeId: 1,
                 })),
               },
@@ -76,12 +95,14 @@ describe("ThreatController", () => {
         },
         ships,
         { findSystemName: (id) => (id === JITA ? "Jita" : null) },
+        noIntel,
+        noFriends,
         DEFAULT_GANG_POLICY,
         () => NOW,
       ),
     );
 
-    expect(await controller.gangs()).toEqual({
+    expect(await controller.gangs(null)).toEqual({
       gangs: [
         {
           id: "gang-1",
@@ -90,6 +111,7 @@ describe("ThreatController", () => {
           lastSystemId: 30000142,
           lastSystemName: "Jita",
           lastSeenAt: "2026-12-08T11:30:00.000Z",
+          lastSource: "killmail",
           capabilities: ["blackOps"],
           confidence: 0.75,
           sightings: [

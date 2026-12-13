@@ -307,6 +307,7 @@
       "matchedSummary": "{{matched}} of {{total}} members in local",
       "pilotsLabel": "Matched: {{names}}",
       "lastSeen": "Last seen: {{system}}",
+      "lastSeenIntel": "Last seen: {{system}} (intel)",
       "unknownSystem": "Unknown system",
       "confidence": "{{percent}}% confidence",
       "capability": {

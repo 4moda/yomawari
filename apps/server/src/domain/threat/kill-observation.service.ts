@@ -3,12 +3,24 @@ import type { SystemId } from "../../shared-kernel/system-id.value";
 import type { GangObservation } from "./gang-detector.service";
 import { GANG_CAPABILITIES, type Capability } from "./gang.entity";
 
+/** A player as far as telling friends apart needs; a corporation is null when it is not known. */
+export interface GangPlayer {
+  readonly characterId: CharacterId;
+  readonly corporationId: number | null;
+  readonly allianceId: number | null;
+}
+
+/** A friend of the viewer is never a gang member. */
+export type IsFriend = (player: GangPlayer) => boolean;
+
 /** What a gang observation takes from a kill. An attacker without a character is an NPC. */
 export interface GangKill {
   readonly systemId: SystemId;
   readonly occurredAt: Date;
   readonly attackers: readonly {
     readonly characterId: CharacterId | null;
+    readonly corporationId: number | null;
+    readonly allianceId: number | null;
     readonly shipTypeId: number | null;
   }[];
 }
@@ -27,17 +39,19 @@ export function playerShipTypeIds(kills: readonly GangKill[]): number[] {
 }
 
 /**
- * The player attackers of a kill, seen together, with the high-threat capabilities among their
- * ships' roles. `roleOf` answers `undefined` for a ship type it does not know.
+ * The player attackers of a kill who are not the viewer's friends, seen together, with the
+ * high-threat capabilities among their ships' roles. `roleOf` answers `undefined` for a ship type
+ * it does not know.
  */
 export function observationOfKill(
   kill: GangKill,
   roleOf: (shipTypeId: number) => string | undefined,
+  isFriend: IsFriend,
 ): GangObservation {
   const memberIds: CharacterId[] = [];
   const capabilities: Capability[] = [];
-  for (const { characterId, shipTypeId } of kill.attackers) {
-    if (characterId === null) continue;
+  for (const { characterId, corporationId, allianceId, shipTypeId } of kill.attackers) {
+    if (characterId === null || isFriend({ characterId, corporationId, allianceId })) continue;
     memberIds.push(characterId);
     const role = shipTypeId === null ? undefined : roleOf(shipTypeId);
     if (isCapability(role)) capabilities.push(role);
@@ -51,6 +65,6 @@ export function observationOfKill(
   };
 }
 
-function isCapability(role: string | undefined): role is Capability {
+export function isCapability(role: string | undefined): role is Capability {
   return (GANG_CAPABILITIES as readonly (string | undefined)[]).includes(role);
 }

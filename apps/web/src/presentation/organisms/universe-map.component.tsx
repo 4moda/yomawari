@@ -498,7 +498,8 @@ function UniverseSvg({
       if (system === undefined) return [];
       const clamped = Math.min(Math.max(gang.confidence, 0), 1);
       const opacity = Number((0.25 + 0.75 * clamped).toFixed(3));
-      return [{ id: gang.id, x: system.x, y: system.y, opacity }];
+      const intel = gang.lastSource === "intel";
+      return [{ id: gang.id, x: system.x, y: system.y, opacity, intel }];
     });
   }, [colorMode, gangs, systems]);
   const names = useMemo(() => universeNames(view, regions, systems), [view, regions, systems]);
@@ -944,10 +945,10 @@ function UniverseSvg({
             <path key={band} className={`${styles.dots ?? ""} ${styles[band] ?? ""}`} d={d} />
           ))}
           {/* Information layer: active gang danger rings scaled in screen pixels, opacity by confidence. */}
-          {gangMarkers.map(({ id, x, y, opacity }) => (
+          {gangMarkers.map(({ id, x, y, opacity, intel }) => (
             <g
               key={id}
-              className={styles["gang-ring"]}
+              className={`${styles["gang-ring"] ?? ""} ${intel ? (styles["gang-intel"] ?? "") : ""}`}
               transform={`translate(${String(x)} ${String(y)})`}
               style={{ "--gang-opacity": opacity } as CSSProperties}
               aria-hidden="true"

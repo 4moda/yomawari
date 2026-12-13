@@ -6,6 +6,8 @@ import { observationOfKill, playerShipTypeIds, type GangKill } from "./kill-obse
 const AT = new Date("2026-12-12T00:00:00Z");
 const attacker = (characterId: number | null, shipTypeId: number | null) => ({
   characterId: characterId === null ? null : toCharacterId(characterId),
+  corporationId: null,
+  allianceId: null,
   shipTypeId,
 });
 const kill: GangKill = {
@@ -37,7 +39,7 @@ describe("observationOfKill", () => {
       ]).get(shipTypeId),
     );
 
-    expect(observationOfKill(kill, roleOf)).toEqual({
+    expect(observationOfKill(kill, roleOf, () => false)).toEqual({
       systemId: 30000142,
       observedAt: AT,
       source: "killmail",
@@ -45,5 +47,16 @@ describe("observationOfKill", () => {
       capabilities: ["interdictor", "interdictor"],
     });
     expect(roleOf).not.toHaveBeenCalledWith(900);
+  });
+
+  it("leaves out friends and their ships", () => {
+    const seen = observationOfKill(
+      kill,
+      () => "interdictor",
+      ({ characterId }) => characterId !== 2,
+    );
+
+    expect(seen.memberIds).toEqual([2]);
+    expect(seen.capabilities).toEqual(["interdictor"]);
   });
 });

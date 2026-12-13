@@ -37,6 +37,7 @@ export function matchActiveGangs(
       lastSystemId: gang.lastSystemId,
       lastSystemName: gang.lastSystemName,
       lastSeenAt: gang.lastSeenAt,
+      lastSource: gang.lastSource,
       capabilities: gang.capabilities,
       confidence: gang.confidence,
     });

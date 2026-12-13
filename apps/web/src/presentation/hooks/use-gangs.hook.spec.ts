@@ -13,6 +13,7 @@ const gang: GangDto = {
   lastSystemId: 30002813,
   lastSystemName: "Tama",
   lastSeenAt: "2026-12-09T09:30:00.000Z",
+  lastSource: "killmail",
   capabilities: ["interdictor"],
   confidence: 0.85,
   sightings: [
@@ -30,9 +31,10 @@ function render(api: ThreatApi, enabled: boolean, strict = false) {
     const provider = createElement(ThreatApiProvider, { api, children });
     return strict ? createElement(StrictMode, null, provider) : provider;
   };
-  return renderHook(({ on }) => useGangs(on), {
+  const initialProps: { on: boolean; character?: number | null } = { on: enabled };
+  return renderHook(({ on, character = 1 }: typeof initialProps) => useGangs(on, character), {
     wrapper,
-    initialProps: { on: enabled },
+    initialProps,
   });
 }
 
@@ -107,6 +109,29 @@ describe("useGangs", () => {
     await Promise.resolve();
     expect(result.current.status).toBe("idle");
     expect(result.current.gangs).toEqual([]);
+  });
+
+  it("asks again for another login, and never shows it the gangs of the one before", async () => {
+    const api = {
+      gangs: vi.fn(() =>
+        Promise.resolve({
+          kind: "ok",
+          value: { gangs: [gang], observedAt: "2026-12-09T09:35:00.000Z" },
+        } as const),
+      ),
+    };
+    const { result, rerender } = render(api, true);
+    await waitFor(() => {
+      expect(result.current.status).toBe("ok");
+    });
+
+    rerender({ on: true, character: null });
+
+    expect(result.current.gangs).toEqual([]);
+    await waitFor(() => {
+      expect(result.current.status).toBe("ok");
+    });
+    expect(api.gangs).toHaveBeenCalledTimes(2);
   });
 
   it("works under StrictMode, which runs the effect twice", async () => {

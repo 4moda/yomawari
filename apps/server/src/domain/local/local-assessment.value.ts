@@ -36,6 +36,8 @@ export interface LocalGangMatch {
   readonly lastSystemId: SystemId;
   readonly lastSystemName: string | null;
   readonly lastSeenAt: Date;
+  /** Where the last sighting is from. */
+  readonly lastSource: "killmail" | "intel" | "local";
   readonly capabilities: readonly LocalGangCapability[];
   readonly confidence: number;
 }
@@ -104,6 +106,7 @@ export function createLocalAssessment(input: LocalAssessment): LocalAssessment {
       lastSystemId: gang.lastSystemId,
       lastSystemName: gang.lastSystemName,
       lastSeenAt: new Date(gang.lastSeenAt.getTime()),
+      lastSource: gang.lastSource,
       capabilities: Object.freeze([...new Set(gang.capabilities)]),
       confidence: gang.confidence,
     });

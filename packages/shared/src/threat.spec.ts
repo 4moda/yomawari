@@ -33,6 +33,7 @@ describe("threat DTO types", () => {
       readonly lastSystemId: number;
       readonly lastSystemName: string | null;
       readonly lastSeenAt: string;
+      readonly lastSource: GangSightingSource;
       readonly capabilities: readonly GangCapability[];
       readonly confidence: number;
       readonly sightings: readonly GangSightingDto[];
