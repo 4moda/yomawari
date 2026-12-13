@@ -1,4 +1,5 @@
 import type { IntelReportsResponse } from "@yomawari/shared/intel";
+import type { ReportMinutes } from "@yomawari/shared/settings";
 import { act, renderHook } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,8 +28,9 @@ const answer: IntelReportsResponse = {
 };
 
 function setUp(reports: IntelApi["reports"], characterId: number | null = 91) {
-  return renderHook(({ id }) => useIntelReports(id, null, 10), {
-    initialProps: { id: characterId },
+  const first: { id: number | null; minutes?: ReportMinutes } = { id: characterId };
+  return renderHook(({ id, minutes = 10 }) => useIntelReports(id, null, minutes), {
+    initialProps: first,
     wrapper: ({ children }: { children: ReactNode }) =>
       createElement(IntelApiProvider, { api: { reports }, children }),
   });
@@ -82,6 +84,36 @@ describe("useIntelReports", () => {
     expect(result.current?.lines).toHaveLength(1);
     await wait(9 * 60_000);
     expect(result.current?.lines).toEqual([]);
+  });
+
+  it("remembers where pilots were seen over a change of the duration", async () => {
+    const pilot = {
+      characterId: 1,
+      name: "Some Pilot",
+      corporationId: null,
+      corporationName: null,
+      allianceId: null,
+      allianceName: null,
+      friendly: false,
+    };
+    const [report] = answer.reports;
+    const withPilot = { ...answer, reports: report ? [{ ...report, pilots: [pilot] }] : [] };
+    const reports = vi
+      .fn<IntelApi["reports"]>(() =>
+        Promise.resolve({ kind: "ok", value: { ...answer, reports: [] } }),
+      )
+      .mockResolvedValueOnce({ kind: "ok", value: withPilot });
+    const { result, rerender } = setUp(reports);
+    await wait(0);
+    await wait(6 * 60_000); // older than the shortest duration
+
+    rerender({ id: 91, minutes: 5 });
+    await wait(0);
+    rerender({ id: 91, minutes: 30 });
+    await wait(0);
+
+    expect(reports).toHaveBeenLastCalledWith(30);
+    expect(result.current?.seen.get(1)).toEqual({ systemId: 30000142, at: NOW - 2 * 60_000 });
   });
 
   it("shows nothing of another character", async () => {

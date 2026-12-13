@@ -1,5 +1,5 @@
 import type { IntelReportsResponse } from "@yomawari/shared/intel";
-import type { ReportMinutes } from "@yomawari/shared/settings";
+import { REPORT_MINUTES_CHOICES, type ReportMinutes } from "@yomawari/shared/settings";
 import { startTransition, useEffect, useState } from "react";
 import { type IntelLine, type Seen, seeIntel } from "../../domain/intel-merge.service";
 import { useIntelApi } from "../providers/intel-api.provider";
@@ -8,6 +8,12 @@ import { pollTimer } from "./use-own-window.hook";
 
 /** The same tolerance as for the kill reports: each answer takes a different while to arrive. */
 const CLOCK_TOLERANCE_MS = 5_000;
+
+/**
+ * Where a pilot was seen is kept as long as any report can stay, not only the chosen minutes: it
+ * must still hold after the duration setting is changed.
+ */
+const SEEN_MS = Math.max(...REPORT_MINUTES_CHOICES) * 60_000;
 
 export interface Intel {
   /** What intel said in the last `minutes`, on this computer's clock. */
@@ -56,7 +62,8 @@ export function useIntelReports(
   minutes: ReportMinutes,
 ): Intel | null {
   const api = useIntelApi();
-  const key = `${String(characterId)}:${String(minutes)}`;
+  // What is known stays over a change of `minutes`, until the next answer.
+  const key = String(characterId);
   const [state, setState] = useState({ ...NONE, key, offset: null as number | null });
 
   useEffect(() => {
@@ -77,7 +84,7 @@ export function useIntelReports(
       wait = answer ? KILL_REPORTS_POLL_MS : Math.min(wait * 2, KILL_REPORTS_MAX_WAIT_MS);
       startTransition(() => {
         setState((last) => {
-          // An answer for another login or window says nothing about this one.
+          // An answer for another login says nothing about this one.
           const before = last.key === key ? last : { ...NONE, key, offset: null };
           let { offset } = before;
           if (answer) {
@@ -93,7 +100,7 @@ export function useIntelReports(
             key,
             offset,
             lines,
-            seen: seeIntel(before.seen, lines, since),
+            seen: seeIntel(before.seen, lines, now - SEEN_MS),
             now,
             loaded: answer !== null || before.loaded,
             failed: answer === null,
