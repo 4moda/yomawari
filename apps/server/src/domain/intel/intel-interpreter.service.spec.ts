@@ -55,6 +55,19 @@ describe("IntelInterpreter.interpret", () => {
     ["Some Pilot  AB-123", { pilots: ["Some Pilot"] }],
     ["AB-123* Some Pilot Other Guy", { pilots: ["Some Pilot", "Other Guy"] }],
     ["ab-123 clr", { status: "clear" }],
+    ["AB-123 no, clr", { status: "clear" }],
+    ["AB-123 not in local, clr", { status: "clear" }],
+    ["AB-123 not clear", {}],
+    ["AB-123 not clr yet", {}],
+    ["AB-123 NOT  Clear.", {}],
+    ["AB-123 isnt clear", {}],
+    ["AB-123 isn't clr", {}],
+    ["AB-123 isn’t yet clear", {}],
+    ["AB-123 not yet clr", {}],
+    ["AB-123 not sure if clear", {}],
+    ["AB-123 no clr", {}],
+    ["AB-123 not clr, nv", { status: "notVisible" }],
+    ["AB-123  Some Pilot not clr", { pilots: ["Some Pilot"] }],
     ["AB-123 Clear.", { status: "clear" }],
     ["AB-123  Some Pilot nv", { pilots: ["Some Pilot"], status: "notVisible" }],
     ["Some Pilot  AB-123 n/v", { pilots: ["Some Pilot"], status: "notVisible" }],
@@ -109,6 +122,8 @@ describe("IntelInterpreter.interpret", () => {
 
   it.each([
     "hello there",
+    "not clr yet", // without a system, a denied clr says nothing
+    "isn't clear",
     "cd4 clr", // a shortened system is not understood, so it must not clear another one
     "1DQ clr", // a shortened system that is also a character's name
     "Some Pilot  clr",
