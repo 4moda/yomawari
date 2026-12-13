@@ -103,9 +103,16 @@ export class GetActiveGangsUseCase {
       const groupId = groups.get(shipTypeId);
       return groupId === undefined ? undefined : this.shipSource.roleOfShipGroup(groupId);
     };
+    const fromKills = kills.map((kill) => observationOfKill(kill, roleOf, isFriend));
+    // Who is in a gang without any intel: only they are trusted by a name of one word.
+    const killGangMembers = new Set(
+      detectGangs(fromKills, observedAt, this.policy).gangs.flatMap((gang) => gang.members),
+    );
     const observations = [
-      ...kills.map((kill) => observationOfKill(kill, roleOf, isFriend)),
-      ...intel.map((sighting) => observationOfIntel(sighting, roleOf, isFriend)),
+      ...fromKills,
+      ...intel.map((sighting) =>
+        observationOfIntel(sighting, roleOf, isFriend, (id) => killGangMembers.has(id)),
+      ),
     ];
     const { gangs } = detectGangs(observations, observedAt, this.policy);
 

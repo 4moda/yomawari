@@ -28,7 +28,7 @@ const kept = (part: Partial<PlacedReport>): KeptReport => ({
     pilots: [
       { id: toCharacterId(10), name: "Pilot Ten" },
       { id: toCharacterId(10), name: "Pilot Ten" },
-      { id: toCharacterId(11), name: "Pilot Eleven" },
+      { id: toCharacterId(11), name: "Eleven" },
     ],
     shipTypeIds: [587],
     count: 2,
@@ -67,9 +67,14 @@ describe("GetIntelSightingsUseCase", () => {
         systemId: JITA,
         observedAt: new Date(NOW.getTime() - 60_000),
         pilots: [
-          { characterId: 10, corporationId: 98_000_001, allianceId: 99_000_001 },
+          {
+            characterId: 10,
+            corporationId: 98_000_001,
+            allianceId: 99_000_001,
+            oneWordName: false,
+          },
           // Not known: it cannot be told whether this one is a friend.
-          { characterId: 11, corporationId: null, allianceId: null },
+          { characterId: 11, corporationId: null, allianceId: null, oneWordName: true },
         ],
         shipTypeIds: [587],
         count: 2,

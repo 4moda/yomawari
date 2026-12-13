@@ -154,6 +154,7 @@ describe("GetActiveGangsUseCase", () => {
         characterId: toCharacterId(id),
         corporationId: 98_000_001,
         allianceId: null,
+        oneWordName: false,
       })),
       shipTypeIds: [],
       count: null,
@@ -210,6 +211,61 @@ describe("GetActiveGangsUseCase", () => {
       expect(anonymous.gangs[0]).toMatchObject({ members: [10, 20, 30], lastSource: "killmail" });
       // For the other viewer the friend is gone, which leaves too few pilots for a gang.
       expect(other.gangs).toEqual([]);
+    });
+
+    /** A sighting whose pilots' names are one word for the ids in `words`. */
+    const named = (words: readonly number[], ...ids: number[]) => {
+      const seen = sighting(...ids);
+      return {
+        ...seen,
+        pilots: seen.pilots.map((p) => ({ ...p, oneWordName: words.includes(p.characterId) })),
+      };
+    };
+    const gangsOf = async (killed: readonly number[][], intel: ReturnType<typeof sighting>[]) => {
+      const result = await new GetActiveGangsUseCase(
+        {
+          fetchKills: () =>
+            Promise.resolve(
+              killed.map((ids) => ({
+                systemId: JITA,
+                occurredAt: ONE_HOUR_AGO,
+                attackers: ids.map((id) => attacker(id, UNKNOWN_TYPE)),
+              })),
+            ),
+        },
+        ships,
+        systemNames,
+        { fetchIntel: () => Promise.resolve(intel) },
+        friends(),
+        DEFAULT_GANG_POLICY,
+        () => NOW,
+      ).execute(viewer(1));
+      return result.gangs;
+    };
+
+    it("makes no gang out of words taken for characters", async () => {
+      expect(await gangsOf([], [named([60, 61, 62], 60, 61, 62)])).toEqual([]);
+    });
+
+    it("does not join two gangs through a word taken for a character", async () => {
+      const gangs = await gangsOf(
+        [
+          [10, 11, 12],
+          [20, 21, 22],
+        ],
+        [named([99], 10, 99), named([99], 20, 99)],
+      );
+
+      expect(gangs.map((gang) => gang.members)).toEqual([
+        [10, 11, 12],
+        [20, 21, 22],
+      ]);
+    });
+
+    it("still sights a gang by the one-word name of a member from killmails", async () => {
+      const gangs = await gangsOf([[10, 11, 12]], [named([10], 10)]);
+
+      expect(gangs[0]).toMatchObject({ lastSystemId: OTHER, lastSource: "intel" });
     });
 
     it("does not use intel when the viewer's contacts cannot be read", async () => {

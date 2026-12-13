@@ -15,11 +15,15 @@ import {
 export interface IntelSighting {
   readonly systemId: SystemId;
   readonly observedAt: Date;
-  /** Each once; corporation and alliance are null when the corporation could not be read. */
+  /**
+   * Each once; corporation and alliance are null when the corporation could not be read. A name of
+   * one word may be an everyday word that was taken for a character.
+   */
   readonly pilots: readonly {
     readonly characterId: CharacterId;
     readonly corporationId: number | null;
     readonly allianceId: number | null;
+    readonly oneWordName: boolean;
   }[];
   readonly shipTypeIds: readonly number[];
   readonly count: number | null;
@@ -48,11 +52,14 @@ export class GetIntelSightingsUseCase {
     return reports.map((report) => ({
       systemId: report.systemId,
       observedAt: report.time,
-      pilots: [...new Set(report.pilots.map(({ id }) => id))].map((characterId) => ({
-        characterId,
-        corporationId: affiliations.get(characterId)?.corporationId ?? null,
-        allianceId: affiliations.get(characterId)?.allianceId ?? null,
-      })),
+      pilots: [...new Map(report.pilots.map(({ id, name }) => [id, name]))].map(
+        ([characterId, name]) => ({
+          characterId,
+          corporationId: affiliations.get(characterId)?.corporationId ?? null,
+          allianceId: affiliations.get(characterId)?.allianceId ?? null,
+          oneWordName: !name.includes(" "),
+        }),
+      ),
       shipTypeIds: report.shipTypeIds,
       count: report.count,
     }));
