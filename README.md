@@ -7,7 +7,7 @@ Situational awareness for EVE Online pilots, in the browser.
 - **Travel watch**: plan a route and get warned, with sound, about gangs and intel reports near it before you take the next gate.
 - **Hunting grounds**: find quiet systems where explorers and miners have been caught recently.
 
-A small tray agent on your PC reads the game's chat and game logs and sends them to the server, so your location and intel channels stay up to date without copy and paste.
+Choose your EVE chat log folder once, and the browser reads your intel channels and sends them to the server, without copy and paste. Your location comes from EVE SSO. Local chat logs are not read.
 
 > Status: design phase. See [docs/](docs/).
 
@@ -17,7 +17,7 @@ A small tray agent on your PC reads the game's chat and game logs and sends them
 |---|---|
 | `apps/web` | React UI |
 | `apps/server` | Node.js + TypeScript server |
-| `agent` | Rust tray agent |
+| `agent` | Rust tray agent (not yet; see docs/adr/0015) |
 | `packages/shared` | Types and small dependency-free helpers shared by the UI and the server |
 | `docs` | Architecture, domain model, decisions (ADR), coding rules |
 
