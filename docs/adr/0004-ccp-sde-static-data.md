@@ -5,7 +5,7 @@
 ## 決定
 
 - `https://sde.evetech.net/tranquility/latest/` の目録から、表ごとの JSONL（gzip）を取る。
-- 使う表: `mapSolarSystems`、`mapStargates`、`mapRegions`、`mapConstellations`。後から船の種類のために `types` と `groups`。
+- 使う表: `mapSolarSystems`、`mapStargates`、`mapRegions`、`mapConstellations`。船名の辞書のために `types` と `groups`。
 - ビルドの時（またはサーバーの起動前の準備の段階）に、地図用の小さな JSON に変える。`buildNumber` と一緒に保存し、新しい版が出たら作り直す。
 
 ## 確かめたこと（2026-12-06）
@@ -23,12 +23,13 @@
 - ゲートは 13982 行で、どれも行き先の星系があり、両向きにそろっている（組にして 6991）。
 - 地図の JSON（星系 8089、ゲートの組 6991）は、詰めて約 2 MB、字下げして約 3 MB。
 
-## 地図のファイルを作り直す
+## 生成するファイルを作り直す
 
-- `yarn workspace @yomawari/server sde:import` を走らせ、変わった `data/universe.json`（宇宙のファイル。形は [ADR 0007](0007-one-universe-file.md)）をコミットする。2026-12-07 までは `apps/server/data/star-map.json` だった。
-- コマンドは、目録（`latest/`）から5つの表（`_sde`、`mapSolarSystems`、`mapStargates`、`mapRegions`、`mapConstellations`）を取り、地図の JSON に変えて、いつも書き直す。表示は版の番号と地域・星座・星系・ゲートの数で、版が前と同じなら `unchanged` と出す。
+- `yarn workspace @yomawari/server sde:import` を走らせ、変わった `data/universe.json`（宇宙のファイル。形は [ADR 0007](0007-one-universe-file.md)）と `data/ships.json`（船名の辞書）をコミットする。2026-12-07 までは `apps/server/data/star-map.json` だった。
+- コマンドは、目録（`latest/`）から7つの表（`_sde`、`mapSolarSystems`、`mapStargates`、`mapRegions`、`mapConstellations`、`groups`、`types`）を取り、2つの JSON に変えて、いつも書き直す。表示は版の番号と地域・星座・星系・ゲート・船の数で、版が前と同じなら `unchanged` と出す。
 - 目録の `buildNumber` と `_sde` の `buildNumber` が違えば止まる。ファイルは `Content-Encoding: gzip` で届き、`fetch` がほどく。User-Agent は `yomawari` だけを送る。
-- 地図の JSON は生成物なので、Prettier にかけず（`.prettierignore`）、GitHub では `linguist-generated` にする。
+- 船名の辞書は、公開されている（`published`）船（`groups.categoryID` が 6）の typeID と、英語・日本語・中国語の名前（`ja`、`zh` はないことがある）。インテルの解釈（ステップ 17）が使い、server だけが読む。
+- 2つの JSON は生成物なので、Prettier にかけず（`.prettierignore`）、GitHub では `linguist-generated` にする。
 
 ## 地図
 
