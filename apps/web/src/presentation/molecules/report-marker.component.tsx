@@ -4,6 +4,8 @@ import { shipClass } from "../../domain/ship-class.service";
 import {
   ageMinutes,
   freshness,
+  type IntelSighting,
+  newestEnemies,
   type Report,
   type ReportShip,
   type ReportShipCount,
@@ -35,13 +37,15 @@ interface ReportMarkerProps {
 }
 
 /**
- * The marker of one system on the map, drawn in screen pixels around its dot. Enemies seen: a red
- * ring, their ship classes circling it (faster when newer) and a label. Enemies' losses: a grey
- * cross with the lost ship's class, to the left. Not detailed: a coloured dot only. Decorative: the
- * map says the same in text beside it.
+ * The marker of one system on the map, drawn in screen pixels around its dot. Enemies seen, by the
+ * newer of killmails and intel: a red ring, their ship classes circling it (faster when
+ * newer; orange with a dashed ring for intel) and a label. Enemies' losses: a grey cross with the lost ship's class, to the
+ * left. Not detailed: a coloured dot only. Decorative: the map says the same in text beside it.
  */
 function Marker({ report, now, minutes, x, y, detailed, orbiting }: ReportMarkerProps) {
-  const { enemies, losses } = report;
+  const { losses } = report;
+  const enemies = newestEnemies(report);
+  const dot = enemies === null ? "lost-dot" : "enemy-dot";
   return (
     <g
       className={styles.marker}
@@ -51,11 +55,11 @@ function Marker({ report, now, minutes, x, y, detailed, orbiting }: ReportMarker
     >
       <g className={styles.screen}>
         {!detailed ? (
-          <circle className={styles[enemies === null ? "lost-dot" : "enemy-dot"]} r={4} />
+          <circle className={`${styles[dot] ?? ""} ${intelClass(enemies?.intel)}`} r={4} />
         ) : (
           <>
             {enemies !== null && (
-              <Enemies side={enemies} now={now} minutes={minutes} orbiting={orbiting} />
+              <Enemies {...enemies} now={now} minutes={minutes} orbiting={orbiting} />
             )}
             {losses !== null && <Losses side={losses} now={now} minutes={minutes} />}
           </>
@@ -84,18 +88,38 @@ interface SideProps {
   minutes: number;
 }
 
-function Enemies({ side, now, minutes, orbiting }: SideProps & { orbiting: boolean }) {
+/** The class that sets apart what comes from intel. */
+const intelClass = (intel: IntelSighting | null | undefined) => (intel ? (styles.intel ?? "") : "");
+
+/**
+ * One icon each, named or not (of no class where the ship is not known); a single badge with the
+ * number from COUNT_FROM, and with "?" when the number is not known.
+ */
+function iconsOf({ count, ships }: Sighting): (ReportShipCount | "unknown" | "badge")[] {
+  if (count === 0 || count >= COUNT_FROM) return ["badge"];
+  const known = ships.flatMap((ship) => Array<ReportShipCount>(ship.count).fill(ship));
+  return [...known, ...Array<"unknown">(Math.max(0, count - known.length)).fill("unknown")];
+}
+
+function Enemies({
+  side,
+  intel,
+  now,
+  minutes,
+  orbiting,
+}: SideProps & { intel: IntelSighting | null; orbiting: boolean }) {
   const { t } = useTranslation();
   const age = freshness(side.at, now, minutes);
-  // One icon each, named or not; from COUNT_FROM a single badge with the number (null).
-  const icons =
-    side.count >= COUNT_FROM
-      ? [null]
-      : side.ships.flatMap((ship) => Array<ReportShipCount>(ship.count).fill(ship));
+  const icons = iconsOf(side);
+  const since = t("report.age", { count: ageMinutes(side.at, now) });
+  const label =
+    side.count === 0
+      ? t("report.intelLabel", { age: since })
+      : t("report.enemies", { count: side.count, age: since });
   const moving = orbiting && age !== "stale" ? (styles.orbiting ?? "") : "";
 
   return (
-    <g className={`${styles[age] ?? ""} ${moving}`}>
+    <g className={`${styles[age] ?? ""} ${moving} ${intelClass(intel)}`}>
       <circle className={styles.ring} r={RING} />
       <g className={styles.orbit}>
         {icons.map((ship, i) => {
@@ -106,17 +130,17 @@ function Enemies({ side, now, minutes, orbiting }: SideProps & { orbiting: boole
             <g key={i} transform={`translate(${at})`}>
               {/* Turns back as much as the orbit turns, so the icon stays upright. */}
               <g className={styles.upright}>
-                {ship === null ? (
+                {ship === "badge" ? (
                   <>
                     <circle className={styles.count} r={8} />
                     <text className={styles["count-text"]} dy="0.35em">
-                      {side.count}
+                      {side.count || "?"}
                     </text>
                   </>
                 ) : (
                   <g className={styles.icon}>
                     <circle className={styles.backing} r={8} />
-                    <ShipClassShape shipClass={classOf(ship)} />
+                    <ShipClassShape shipClass={classOf(ship === "unknown" ? undefined : ship)} />
                   </g>
                 )}
               </g>
@@ -125,10 +149,7 @@ function Enemies({ side, now, minutes, orbiting }: SideProps & { orbiting: boole
         })}
       </g>
       <text className={styles.label} x={RING + 9} dy="0.35em">
-        {t("report.enemies", {
-          count: side.count,
-          age: t("report.age", { count: ageMinutes(side.at, now) }),
-        })}
+        {intel?.notVisible ? t("report.notVisibleLabel", { label }) : label}
       </text>
     </g>
   );

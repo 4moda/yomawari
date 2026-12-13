@@ -49,7 +49,8 @@ function useFresh(state: Reports): ReadonlySet<number> {
   }>({ state: null, keys: null, fresh: new Set() });
   // Set while rendering, not in an effect (react.dev: "You might not need an effect").
   if (seen.state !== state) {
-    const keys = state.loaded ? sightingKeys(state.reports) : null;
+    // Not before intel's first answer either, or everything it brings would light up.
+    const keys = state.loaded && !state.intelPending ? sightingKeys(state.reports) : null;
     const before = seen.keys;
     const added =
       before === null || keys === null ? [] : [...keys].filter(([key]) => !before.has(key));
@@ -86,6 +87,9 @@ export const ReportFeed = memo(function ReportFeed({
   const entries = feedEntries(reports, (id) => systems?.has(id) === true, distances, filter);
   // All that could be listed: those of a known system.
   const total = reports.filter(({ systemId }) => systems?.has(systemId) === true).length;
+  const sources = reports.some(({ intel }) => intel)
+    ? ["zKillboard", t("report.intelSource")]
+    : ["zKillboard"];
 
   const note = (text: string, alert = false) => (
     <p className={styles.note} role={alert ? "alert" : "status"}>
@@ -115,6 +119,7 @@ export const ReportFeed = memo(function ReportFeed({
       {blockedUntil !== null && note(t("feed.blocked", { time: clockTime(blockedUntil) }), true)}
       {!loaded && blockedUntil === null && note(t(failed ? "feed.failed" : "feed.loading"), failed)}
       {loaded && failed && blockedUntil === null && note(t("feed.stale"), true)}
+      {state.intelFailed && note(t("feed.intelFailed"), true)}
       {historyFrom !== null && note(t("feed.collecting", { count: ageMinutes(historyFrom, now) }))}
       {truncated && note(t("feed.truncated"))}
       {loaded &&
@@ -164,7 +169,7 @@ export const ReportFeed = memo(function ReportFeed({
               </>
             )
           )}
-          <p className={styles.note}>{t("report.source", { source: "zKillboard" })}</p>
+          <p className={styles.note}>{t("report.source", { source: sources.join(", ") })}</p>
         </div>
       )}
     </section>

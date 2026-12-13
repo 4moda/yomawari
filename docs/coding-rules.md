@@ -81,7 +81,7 @@ SCSS の `@use` の向きも、レビューで見ます。
 - hooks と providers は Atomic Design の段より下にあります。どの段からも使えますが、hooks と providers からは atoms〜pages を読み込みません。
 - スタイルは SCSS だけで書きます。コンポーネントごとに、隣に `*.module.scss` を1つ置きます。名前はコンポーネントの名前から役割を除いたものです（`local-panel.component.tsx` → `local-panel.module.scss`）。この名前の対応はレビューで見ます。SCSS は Vite の機能で読み込み、`*.module.scss` の型は `vite/client` から来ます。
 - 色は `var(--color-…)` だけで使います。値は `styles/themes/` で決めます。テーマのファイルは Sass の partial なので `_` で始めます（`_dark.scss` など）。テーマのファイル以外に色の値（16 進、色の名前、`rgb()`・`hsl()` などの色の関数）を直接書きません。
-- テーマは `@mixin colors` で `--color-bg`、`--color-surface`、`--color-text`、`--color-text-muted`、`--color-accent`、`--color-danger`、`--color-warning`、`--color-ok`、`--color-backdrop`（ダイアログの後ろを暗くする色）と、セキュリティ帯の `--color-sec-high`、`--color-sec-low`、`--color-sec-null`、`--color-sec-wormhole` を決めます。`styles/global.scss` が `:root` にテーマを当て、フォント（`"Segoe UI", system-ui, sans-serif`）と body の余白を決めます。`global.scss` は `main.tsx` で1度だけ読み込みます。
+- テーマは `@mixin colors` で `--color-bg`、`--color-surface`、`--color-text`、`--color-text-muted`、`--color-accent`、`--color-danger`、`--color-warning`、`--color-ok`、`--color-intel`（インテルで知らせた敵）、`--color-backdrop`（ダイアログの後ろを暗くする色）と、セキュリティ帯の `--color-sec-high`、`--color-sec-low`、`--color-sec-null`、`--color-sec-wormhole` を決めます。`styles/global.scss` が `:root` にテーマを当て、フォント（`"Segoe UI", system-ui, sans-serif`）と body の余白を決めます。`global.scss` は `main.tsx` で1度だけ読み込みます。
 - フォントは Windows 11 と CI のランナー（`windows-2025`）の両方にある Segoe UI を先頭にして、スクリーンショットがぶれないようにします。
 
 ## 多言語化（UI）

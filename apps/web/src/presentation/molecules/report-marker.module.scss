@@ -45,6 +45,24 @@
   text-anchor: middle;
 }
 
+// Enemies told by intel chat look apart from a killmail's: orange, with a broken line.
+.intel {
+  .ring {
+    stroke: var(--color-intel);
+    stroke-dasharray: 5 3;
+  }
+
+  .icon,
+  .count {
+    fill: var(--color-intel);
+  }
+}
+
+.enemy-dot.intel {
+  fill: var(--color-intel);
+  stroke-dasharray: 3 2;
+}
+
 // A dark halo keeps the label readable over dots, lines and names.
 .label {
   fill: var(--color-text);

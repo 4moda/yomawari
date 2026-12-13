@@ -49,6 +49,10 @@ export interface Reports {
   readonly truncated: boolean;
   /** Friends are told apart (`personalized` of the answer): not when logged out. */
   readonly personalized: boolean;
+  /** With intel merged in (`useMapReports`): its last try failed. */
+  readonly intelFailed?: boolean;
+  /** With intel merged in: its first answer is still to come. */
+  readonly intelPending?: boolean;
 }
 
 const NONE: Reports = {

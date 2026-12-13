@@ -1,5 +1,6 @@
 .note,
 .enemies,
+.intel,
 .losses {
   margin: 0;
 }
@@ -10,6 +11,7 @@
 }
 
 .enemies,
+.intel,
 .losses {
   font-weight: 600;
 }
@@ -20,6 +22,11 @@
 
 .losses {
   color: var(--color-text-muted);
+}
+
+// Intel's sighting, apart from a killmail's as on the map.
+.intel {
+  color: var(--color-intel);
 }
 
 .list,

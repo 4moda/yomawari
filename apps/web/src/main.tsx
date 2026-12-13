@@ -5,6 +5,7 @@ import { AuthApiClient } from "./infrastructure/auth-api.client";
 import { DiplomacyApiClient } from "./infrastructure/diplomacy-api.client";
 import { BrowserLogFolders } from "./infrastructure/browser-log-folder.repository";
 import { IngestApiClient } from "./infrastructure/ingest-api.client";
+import { IntelApiClient } from "./infrastructure/intel-api.client";
 import { JumpBridgesApiClient } from "./infrastructure/jump-bridges-api.client";
 import { LocalApiClient } from "./infrastructure/local-api.client";
 import { LocationApiClient } from "./infrastructure/location-api.client";
@@ -18,6 +19,7 @@ import { ActivityApiProvider } from "./presentation/providers/activity-api.provi
 import { AuthApiProvider } from "./presentation/providers/auth-api.provider";
 import { DiplomacyApiProvider } from "./presentation/providers/diplomacy-api.provider";
 import { I18nProvider } from "./presentation/providers/i18n.provider";
+import { IntelApiProvider } from "./presentation/providers/intel-api.provider";
 import { IntelLogsProvider } from "./presentation/providers/intel-logs.provider";
 import { JumpBridgesApiProvider } from "./presentation/providers/jump-bridges-api.provider";
 import { LocalApiProvider } from "./presentation/providers/local-api.provider";
@@ -51,7 +53,9 @@ createRoot(root).render(
                             api={new IngestApiClient()}
                             timer={new WorkerPollTimer()}
                           >
-                            <SitePage />
+                            <IntelApiProvider api={new IntelApiClient()}>
+                              <SitePage />
+                            </IntelApiProvider>
                           </IntelLogsProvider>
                         </UniverseSourceProvider>
                       </MapApiProvider>

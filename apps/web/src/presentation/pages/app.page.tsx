@@ -12,6 +12,8 @@ import { useActivity } from "../hooks/use-activity.hook";
 import { useApiResult } from "../hooks/use-api-result.hook";
 import { useAuth } from "../hooks/use-auth.hook";
 import { useFollowPlayer } from "../hooks/use-follow-player.hook";
+import { useIntelReports } from "../hooks/use-intel-reports.hook";
+import { useMapReports } from "../hooks/use-map-reports.hook";
 import { useGangs } from "../hooks/use-gangs.hook";
 import { useOwnWindow } from "../hooks/use-own-window.hook";
 import { useJumpBridges } from "../hooks/use-jump-bridges.hook";
@@ -71,7 +73,10 @@ export function AppPage() {
   // Who was seen where lately, without the character's friends: the map's markers and the feed.
   const reportMinutes = useReportMinutes(characterId);
   const killReports = useKillReports(characterId, feedWindow, reportMinutes);
-  const { reports, now, complete, contactsMissing } = killReports;
+  // What the character's intel channels said, merged in (none while logged out).
+  const intel = useIntelReports(characterId, feedWindow, reportMinutes);
+  const mapReports = useMapReports(killReports, intel);
+  const { reports, now, complete, contactsMissing } = mapReports;
   // Where the character is (asked again and again while logged in), and whether the map follows.
   const player = usePlayerLocation(characterId, feedWindow);
   const [following, setFollowing] = useFollowPlayer();
@@ -179,7 +184,7 @@ export function AppPage() {
   // One feed, in the panel or in its own window.
   const feed = (
     <ReportFeed
-      reports={killReports}
+      reports={mapReports}
       systems={systemsById}
       distances={distances}
       noGates={noGates}

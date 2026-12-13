@@ -20,7 +20,8 @@ interface ReportDetailsProps {
 }
 
 /**
- * The facts of one system's report: enemies seen, then enemies' losses, and where it comes from.
+ * The facts of one system's report: enemies seen, by killmails and by intel, then enemies' losses,
+ * and where they come from.
  * Without a report it says so (or that the reports are not all in yet), and that this does not mean
  * safe.
  */
@@ -43,10 +44,14 @@ export function ReportDetails({
       </div>
     );
   }
+  const sources = [
+    ...(report.enemies !== null || report.losses !== null ? ["zKillboard"] : []),
+    ...(report.intel ? [t("report.intelSource")] : []),
+  ];
   return (
     <div className={styles.details}>
       <ReportSides report={report} now={now} detailed={detailed} />
-      <p className={styles.note}>{t("report.source", { source: "zKillboard" })}</p>
+      <p className={styles.note}>{t("report.source", { source: sources.join(", ") })}</p>
     </div>
   );
 }

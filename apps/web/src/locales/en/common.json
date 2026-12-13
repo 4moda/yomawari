@@ -74,6 +74,12 @@
     "unknownPilot": "Unknown pilot",
     "unknownShip": "Unknown ship",
     "shipCount": "{{ship}} ×{{count}}",
+    "intelHeading": "Intel: enemies {{count}} · {{age}}",
+    "intelUnknownHeading": "Intel: enemies, number unknown · {{age}}",
+    "intelLabel": "intel · {{age}}",
+    "intelSource": "intel channels",
+    "notVisible": "No visual (nv): there, but not seen.",
+    "notVisibleLabel": "{{label}} · nv",
     "kill": "Kill",
     "killLink": "{{pilot}}'s kill on zKillboard (opens in a new tab)",
     "enemies_one": "{{count}} pilot · {{age}}",
@@ -81,6 +87,9 @@
     "age": "{{count}}m",
     "summaryEnemies_one": "{{system}}: {{count}} enemy pilot, {{minutes}} min ago.",
     "summaryEnemies_other": "{{system}}: {{count}} enemy pilots, {{minutes}} min ago.",
+    "summaryIntel_one": "{{system}}: intel of {{count}} enemy, {{minutes}} min ago.",
+    "summaryIntel_other": "{{system}}: intel of {{count}} enemies, {{minutes}} min ago.",
+    "summaryIntelUnknown": "{{system}}: intel of enemies, number unknown, {{minutes}} min ago.",
     "summaryLosses_one": "{{system}}: {{count}} enemy ship lost, {{minutes}} min ago.",
     "summaryLosses_other": "{{system}}: {{count}} enemy ships lost, {{minutes}} min ago."
   },
@@ -96,9 +105,10 @@
     },
     "kind": {
       "label": "Kind",
-      "all": "Attacks and losses",
+      "all": "All reports",
       "enemies": "Enemy attacks",
-      "losses": "Enemy losses"
+      "losses": "Enemy losses",
+      "intel": "Intel"
     },
     "jumps": {
       "label": "Distance",
@@ -109,6 +119,7 @@
     "loading": "Loading reports…",
     "failed": "Could not load reports.",
     "stale": "Could not refresh, showing older data.",
+    "intelFailed": "Could not read your intel reports.",
     "blocked": "zKillboard has blocked the live feed until {{time}}. No new reports before then.",
     "collecting": "History is still loading: only the last {{count}} min so far.",
     "truncated": "Too many systems to show all: some are left out.",
