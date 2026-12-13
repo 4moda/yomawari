@@ -1,0 +1,294 @@
+// @vitest-environment node
+// jsdom's Blob cannot give its bytes; Node's can, as a browser's does.
+import type { IngestEventDto } from "@yomawari/shared/ingest";
+import { describe, expect, it, vi } from "vitest";
+import type { IngestApi } from "./ingest-api.port";
+import type { LogFolder } from "./log-folder.port";
+import { IntelLogSender, LIST_EVERY_MS } from "./send-intel-logs.usecase";
+
+const NOW = new Date("2026-12-14T12:00:00Z");
+const NORTH = "North_Intel_20261214_110000_91000001.txt";
+const header = (channel: string) => `\uFEFF\r\n  Channel Name:    ${channel}\r\n\r\n`;
+/** A made-up line, `seconds` before NOW. */
+const line = (seconds: number, text: string) => {
+  const time = new Date(NOW.getTime() - seconds * 1000).toISOString();
+  const stamp = `${time.slice(0, 10).replaceAll("-", ".")} ${time.slice(11, 19)}`;
+  return `\uFEFF[ ${stamp} ] Some Pilot > ${text}\r\n`;
+};
+
+function setUp(files: Record<string, string>) {
+  const read = vi.fn<LogFolder["read"]>((name) =>
+    Promise.resolve(new Blob([Buffer.from(files[name] ?? "", "utf16le")])),
+  );
+  const fileNames = vi.fn(() => Promise.resolve(Object.keys(files)));
+  const mayRead = vi.fn(() => Promise.resolve(true));
+  const folder: LogFolder = {
+    name: "Chatlogs",
+    mayRead,
+    askToRead: () => Promise.resolve(true),
+    fileNames,
+    read,
+  };
+  const posted: IngestEventDto[][] = [];
+  const post = vi.fn<IngestApi["post"]>((events) => {
+    posted.push([...events]);
+    return Promise.resolve({
+      kind: "ok",
+      value: { accepted: events.length, duplicates: 0, ignored: 0 },
+    });
+  });
+  const savedChannels = vi.fn(() =>
+    Promise.resolve<readonly string[] | null>(["North Intel", "South Intel"]),
+  );
+  let now = NOW.getTime();
+  const sender = new IntelLogSender(folder, { post }, savedChannels, () => new Date(now));
+  const wait = (ms: number) => {
+    now += ms;
+  };
+  const poll = (channels = ["north intel"]) => sender.poll(channels, 10);
+  const texts = () => posted.map((batch) => batch.map(({ text }) => text));
+  return { read, post, poll, texts, posted, fileNames, mayRead, savedChannels, wait };
+}
+
+describe("IntelLogSender", () => {
+  it("fills in the last minutes first, then sends only what is added", async () => {
+    const files = {
+      [NORTH]: header("North Intel") + line(900, "too old") + line(60, "first"),
+    };
+    const { poll, texts, posted } = setUp(files);
+
+    await expect(poll()).resolves.toEqual({
+      watching: ["North Intel"],
+      sent: 1,
+      problem: null,
+    });
+    files[NORTH] += line(5, "second");
+    await poll();
+    await poll();
+
+    expect(texts()).toEqual([["first"], ["second"]]);
+    expect(posted[0]?.[0]).toEqual({
+      kind: "chat",
+      channel: "North Intel",
+      timestamp: "2026-12-14T11:59:00Z",
+      speaker: "Some Pilot",
+      text: "first",
+      characterId: 91000001,
+    });
+  });
+
+  it("reads only the configured channels, and never Local", async () => {
+    const local = "Local_20261214_110000_91000001.txt";
+    const odd = "Odd_20261214_110000_91000001.txt";
+    const corp = "Corp_20261214_110000_91000001.txt";
+    const { poll, post, read } = setUp({
+      [local]: header("Local") + line(60, "a"),
+      [odd]: header("ローカル") + line(60, "b"),
+      [corp]: header("Corp") + line(60, "c"),
+    });
+
+    await poll(["Local", "ローカル", "North Intel"]);
+
+    expect(post).not.toHaveBeenCalled();
+    expect(read.mock.calls.map(([name]) => name)).toEqual([odd, corp]);
+  });
+
+  it("opens nothing without intel channels, or a file of an old session", async () => {
+    const { poll, read } = setUp({
+      [NORTH]: header("North Intel") + line(60, "a"),
+      "North_Intel_20261201_110000_91000001.txt": header("North Intel"),
+    });
+
+    await poll([]);
+    expect(read).not.toHaveBeenCalled();
+    await poll();
+    expect(read.mock.calls.every(([name]) => name === NORTH)).toBe(true);
+  });
+
+  it("waits for the end of a line that may be half written", async () => {
+    const files = { [NORTH]: header("North Intel") + line(60, "whole") };
+    const { poll, texts } = setUp(files);
+    await poll();
+
+    const next = line(30, "in two parts");
+    files[NORTH] += next.slice(0, -10);
+    await poll();
+    expect(texts()).toEqual([["whole"]]);
+    files[NORTH] += next.slice(-10);
+    await poll();
+
+    expect(texts()).toEqual([["whole"], ["in two parts"]]);
+  });
+
+  it("takes a last line without a line break once the file stops growing", async () => {
+    const files = { [NORTH]: header("North Intel") + line(60, "no break").trimEnd() };
+    const { poll, texts } = setUp(files);
+
+    await poll();
+    expect(texts()).toEqual([]);
+    await poll();
+    await poll();
+
+    expect(texts()).toEqual([["no break"]]);
+  });
+
+  it("sends at most 200 lines a request, in time order over the files", async () => {
+    const many = (from: number) =>
+      Array.from({ length: 150 }, (_, i) => line(from - i * 2, String(from - i * 2))).join("");
+    const { poll, posted } = setUp({
+      [NORTH]: header("North Intel") + many(400),
+      "North_Intel_20261214_110000_91000002.txt": header("North Intel") + many(399),
+    });
+
+    await expect(poll()).resolves.toMatchObject({ sent: 300 });
+
+    expect(posted.map((batch) => batch.length)).toEqual([200, 100]);
+    const times = posted.flat().map(({ timestamp }) => timestamp);
+    expect(times).toEqual([...times].sort());
+  });
+
+  it("sends a failed request again before anything newer", async () => {
+    const files = { [NORTH]: header("North Intel") + line(60, "first") };
+    const { poll, post, texts } = setUp(files);
+    post.mockResolvedValueOnce({ kind: "error", code: "internal" });
+
+    await expect(poll()).resolves.toMatchObject({ sent: 0, problem: "send" });
+    files[NORTH] += line(5, "second");
+    await expect(poll()).resolves.toMatchObject({ sent: 2, problem: null });
+
+    expect(post.mock.calls[1]?.[0].map(({ text }) => text)).toEqual(["first", "second"]);
+    expect(texts()).toEqual([["first", "second"]]);
+  });
+
+  it("says when the server no longer knows the sender", async () => {
+    const { poll, post } = setUp({ [NORTH]: header("North Intel") + line(60, "a") });
+    post.mockResolvedValue({ kind: "error", code: "unauthorized" });
+
+    await expect(poll()).resolves.toMatchObject({ problem: "loggedOut" });
+  });
+
+  it("sends no line older than one already queued for the channel", async () => {
+    const files: Record<string, string> = {
+      [NORTH]: header("North Intel") + line(30, "newer"),
+    };
+    const { poll, texts, wait } = setUp(files);
+    await poll();
+
+    wait(LIST_EVERY_MS);
+    files["North_Intel_20261214_110000_91000002.txt"] =
+      header("North Intel") + line(90, "late") + line(30, "newer");
+    await poll();
+
+    expect(texts()).toEqual([["newer"], ["newer"]]);
+  });
+
+  it("reads a file again at the next poll after a failed read", async () => {
+    const { poll, read, texts } = setUp({ [NORTH]: header("North Intel") + line(60, "a") });
+    read.mockRejectedValueOnce(new Error("being written"));
+
+    await expect(poll()).resolves.toMatchObject({ problem: "read" });
+    await poll();
+
+    expect(texts()).toEqual([["a"]]);
+  });
+
+  it("lists the folder now and then, and takes a new session's file", async () => {
+    const files: Record<string, string> = { [NORTH]: header("North Intel") + line(60, "old") };
+    const { poll, texts, fileNames, wait } = setUp(files);
+    await poll();
+
+    files["North_Intel_20261214_120000_91000001.txt"] =
+      header("North Intel") + line(1, "new session");
+    wait(LIST_EVERY_MS - 1);
+    await poll();
+    expect(fileNames).toHaveBeenCalledTimes(1);
+    wait(1);
+    await poll();
+
+    expect(texts()).toEqual([["old"], ["new session"]]);
+  });
+
+  it("drops the waiting lines of a channel that was removed", async () => {
+    const { poll, post, texts } = setUp({
+      [NORTH]: header("North Intel") + line(60, "north"),
+      "South_Intel_20261214_110000_91000001.txt": header("South Intel") + line(60, "south"),
+    });
+    post.mockResolvedValueOnce({ kind: "error", code: "internal" });
+    await poll(["North Intel", "South Intel"]);
+
+    await poll(["South Intel"]);
+
+    expect(texts()).toEqual([["south"]]);
+  });
+
+  it("asks for the saved channels before it goes on after a failure", async () => {
+    const { poll, post, savedChannels } = setUp({
+      [NORTH]: header("North Intel") + line(60, "a"),
+    });
+    post.mockResolvedValueOnce({ kind: "error", code: "internal" });
+    await poll();
+    expect(savedChannels).not.toHaveBeenCalled();
+
+    savedChannels.mockResolvedValueOnce(null);
+    await expect(poll()).resolves.toMatchObject({ problem: "send" });
+    // Removed on another device, while this tab still has the old settings.
+    savedChannels.mockResolvedValueOnce([]);
+    await poll();
+
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("never reads a line of a file that is Local by its ID", async () => {
+    const { poll, post } = setUp({
+      "Lokal_20261214_110000_91000001.txt": `  Channel ID:      local\n${header("Lokal")}${line(60, "a")}`,
+    });
+
+    await expect(poll(["Lokal"])).resolves.toMatchObject({ watching: [] });
+
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("keeps saying logged out after the waiting lines are too old, until one gets through", async () => {
+    const files = { [NORTH]: header("North Intel") + line(60, "a") };
+    const { poll, post, wait } = setUp(files);
+    post.mockResolvedValueOnce({ kind: "error", code: "unauthorized" });
+    await poll();
+
+    wait(11 * 60_000);
+    await expect(poll()).resolves.toMatchObject({ problem: "loggedOut" });
+    files[NORTH] += line(-11 * 60, "later");
+
+    await expect(poll()).resolves.toMatchObject({ problem: null, sent: 1 });
+  });
+
+  it("counts the accepted lines, and says when the server ignores all of them", async () => {
+    const files = { [NORTH]: header("North Intel") + line(60, "a") };
+    const { poll, post } = setUp(files);
+    post.mockResolvedValueOnce({ kind: "ok", value: { accepted: 0, duplicates: 0, ignored: 1 } });
+
+    await expect(poll()).resolves.toMatchObject({ sent: 0, problem: "ignored" });
+    files[NORTH] += line(5, "b");
+
+    await expect(poll()).resolves.toMatchObject({ sent: 1, problem: null });
+  });
+
+  it("says when lines written just now are too old for this PC's clock", async () => {
+    const files = { [NORTH]: header("North Intel") };
+    const { poll, post, wait } = setUp(files);
+    await poll();
+
+    wait(20 * 60_000);
+    files[NORTH] += line(0, "a");
+
+    await expect(poll()).resolves.toMatchObject({ problem: "ignored" });
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("says when the folder may no longer be read", async () => {
+    const { poll, read, mayRead } = setUp({ [NORTH]: header("North Intel") });
+    read.mockRejectedValue(new DOMException("revoked", "NotAllowedError"));
+    mayRead.mockResolvedValue(false);
+
+    await expect(poll()).resolves.toMatchObject({ problem: "permission" });
+  });
+});
