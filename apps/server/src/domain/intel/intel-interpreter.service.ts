@@ -22,6 +22,12 @@ const SYSTEM_SPEAKER = /^EVE ?(System|システム|系统)$/i;
 const QUESTION = /[?？]\s*$|\bstatus\b/i;
 const KILL_SHARE = /(Kill|击杀|Победа)\s*[:：]/i;
 const URL = /https?:\/\/\S+/gi;
+/**
+ * "not clr yet", "isnt clear", "not sure if clear": the opposite of a "clr", so the status word is
+ * taken out with the denial.
+ */
+const NOT_CLEAR =
+  /\b(not|no|nt|never|isn['’]?t|ain['’]?t)(\s+(yet|quite|fully|all|completely|entirely|totally|100%|sure|if|it['’]?s))*\s+(clr|clear)\b/gi;
 /** Probes being scanned with, not the frigate called Probe. */
 const SCANNER_PROBES = /\b(sisters )?((combat|core)( scanner)?|scanner) probes?\b/gi;
 /** Characters that no character name has, so they end a segment like two spaces do. "*" marks a link. */
@@ -235,6 +241,7 @@ function segments(text: string): string[][] {
     text
       .replace(URL, "  ")
       .replace(SCANNER_PROBES, "  ")
+      .replace(NOT_CLEAR, "  ")
       .replace(/\bn\/v\b|\bno[ -]?vis(ual)?\b/gi, "nv")
       // "x 12", "+ 5" and "8 +" are one word; "name+3" is two.
       .replace(/(^|\s)([x×+])\s+(\d)/gi, "$1$2$3")
