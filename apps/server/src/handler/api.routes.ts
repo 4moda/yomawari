@@ -18,17 +18,17 @@ import { LOCATION_PATH } from "@yomawari/shared/location";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
 import { THREAT_GANGS_PATH } from "@yomawari/shared/threat";
-import type { ActivityController } from "../activity/presentation/activity.controller";
-import type { JumpBridgeController } from "../cartography/presentation/jump-bridge.controller";
-import type { MapController } from "../cartography/presentation/map.controller";
-import type { SystemController } from "../cartography/presentation/system.controller";
-import type { DiplomacyController } from "../diplomacy/presentation/diplomacy.controller";
-import type { HealthController } from "../health/presentation/health.controller";
-import type { AuthController, AuthCookieValues } from "../identity/presentation/auth.controller";
-import type { SettingsController } from "../identity/presentation/settings.controller";
-import type { LocalController } from "../local/presentation/local.controller";
-import type { LocationController } from "../location/presentation/location.controller";
-import type { ThreatController } from "../threat/presentation/threat.controller";
+import type { ActivityController } from "../presentation/activity/activity.controller";
+import type { JumpBridgeController } from "../presentation/cartography/jump-bridge.controller";
+import type { MapController } from "../presentation/cartography/map.controller";
+import type { SystemController } from "../presentation/cartography/system.controller";
+import type { DiplomacyController } from "../presentation/diplomacy/diplomacy.controller";
+import type { HealthController } from "../presentation/health/health.controller";
+import type { AuthController, AuthCookieValues } from "../presentation/identity/auth.controller";
+import type { SettingsController } from "../presentation/identity/settings.controller";
+import type { LocalController } from "../presentation/local/local.controller";
+import type { LocationController } from "../presentation/location/location.controller";
+import type { ThreatController } from "../presentation/threat/threat.controller";
 
 /** What a route reads from a request. */
 export interface ApiRequest {

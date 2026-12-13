@@ -1,22 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "../cartography/application/jump-bridge-set-repository.port";
-import { restoreJumpBridgeSet } from "../cartography/domain/jump-bridge-set.entity";
+import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "../application/cartography/jump-bridge-set-repository.port";
+import { restoreJumpBridgeSet } from "../domain/cartography/jump-bridge-set.entity";
 import {
   CARTOGRAPHY_SQLITE_DB_TOKEN,
   SqliteJumpBridgeSetRepository,
-} from "../cartography/infrastructure/jump-bridge/sqlite-jump-bridge-set.repository";
+} from "../infrastructure/cartography/jump-bridge/sqlite-jump-bridge-set.repository";
 import { Container } from "../di/container";
-import { SESSION_REPOSITORY_TOKEN } from "../identity/application/session-repository.port";
-import { SETTINGS_REPOSITORY_TOKEN } from "../identity/application/settings-repository.port";
+import { SESSION_REPOSITORY_TOKEN } from "../application/identity/session-repository.port";
+import { SETTINGS_REPOSITORY_TOKEN } from "../application/identity/settings-repository.port";
 import { ownerIdForCharacter } from "../shared-kernel/owner-id.value";
-import { startSession, toSessionId } from "../identity/domain/session.entity";
-import { createSettings } from "../identity/domain/settings.entity";
-import { SqliteSessionRepository } from "../identity/infrastructure/session/sqlite-session.repository";
-import { SqliteSettingsRepository } from "../identity/infrastructure/settings/sqlite-settings.repository";
+import { startSession, toSessionId } from "../domain/identity/session.entity";
+import { createSettings } from "../domain/identity/settings.entity";
+import { SqliteSessionRepository } from "../infrastructure/identity/session/sqlite-session.repository";
+import { SqliteSettingsRepository } from "../infrastructure/identity/settings/sqlite-settings.repository";
 import {
   openSqliteDatabase,
   SQLITE_DATABASE_TOKEN,
-} from "../identity/infrastructure/sqlite-database.loader";
+} from "../infrastructure/identity/sqlite-database.loader";
 import { toCharacterId } from "../shared-kernel/character-id.value";
 import { registerSqliteStorage } from "./sqlite.registry";
 

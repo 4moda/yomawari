@@ -1,10 +1,10 @@
-import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "../cartography/application/jump-bridge-set-repository.port";
-import { MemoryJumpBridgeSetRepository } from "../cartography/infrastructure/jump-bridge/memory-jump-bridge-set.repository";
+import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "../application/cartography/jump-bridge-set-repository.port";
+import { MemoryJumpBridgeSetRepository } from "../infrastructure/cartography/jump-bridge/memory-jump-bridge-set.repository";
 import type { Container } from "../di/container";
-import { SESSION_REPOSITORY_TOKEN } from "../identity/application/session-repository.port";
-import { SETTINGS_REPOSITORY_TOKEN } from "../identity/application/settings-repository.port";
-import { MemorySessionRepository } from "../identity/infrastructure/session/memory-session.repository";
-import { MemorySettingsRepository } from "../identity/infrastructure/settings/memory-settings.repository";
+import { SESSION_REPOSITORY_TOKEN } from "../application/identity/session-repository.port";
+import { SETTINGS_REPOSITORY_TOKEN } from "../application/identity/settings-repository.port";
+import { MemorySessionRepository } from "../infrastructure/identity/session/memory-session.repository";
+import { MemorySettingsRepository } from "../infrastructure/identity/settings/memory-settings.repository";
 
 /** Registers in-memory storage repositories (for tests without SQLite). */
 export function registerMemoryStorage(container: Container): void {

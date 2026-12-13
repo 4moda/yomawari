@@ -1,150 +1,150 @@
-import { ACTIVITY_SOURCE_TOKEN } from "../activity/application/activity-source.port";
-import { ENTITY_NAME_SOURCE_TOKEN } from "../activity/application/entity-name-source.port";
-import { FRIEND_SOURCE_TOKEN, type FriendSource } from "../activity/application/friend-source.port";
+import { ACTIVITY_SOURCE_TOKEN } from "../application/activity/activity-source.port";
+import { ENTITY_NAME_SOURCE_TOKEN } from "../application/activity/entity-name-source.port";
+import { FRIEND_SOURCE_TOKEN, type FriendSource } from "../application/activity/friend-source.port";
 import {
   GET_RECENT_KILLS_USECASE_TOKEN,
   GetRecentKillsUseCase,
-} from "../activity/application/get-recent-kills.usecase";
+} from "../application/activity/get-recent-kills.usecase";
 import {
   GET_SYSTEM_ACTIVITY_USECASE_TOKEN,
   GetSystemActivityUseCase,
-} from "../activity/application/get-system-activity.usecase";
+} from "../application/activity/get-system-activity.usecase";
 import {
   GET_SYSTEM_KILLS_USECASE_TOKEN,
   GetSystemKillsUseCase,
-} from "../activity/application/get-system-kills.usecase";
+} from "../application/activity/get-system-kills.usecase";
 import {
   KILLMAIL_SOURCE_TOKEN,
   type KillmailSource,
-} from "../activity/application/killmail-source.port";
+} from "../application/activity/killmail-source.port";
 import {
   SHIP_GROUP_SOURCE_TOKEN,
   type ShipGroupSource,
-} from "../activity/application/ship-group-source.port";
-import { SYSTEM_KILL_SOURCE_TOKEN } from "../activity/application/system-kill-source.port";
-import { classifyShipRole } from "../activity/domain/ship-role-classifier.service";
-import { EsiActivityClient } from "../activity/infrastructure/esi-activity.client";
-import { EsiNamesClient } from "../activity/infrastructure/esi-names.client";
-import { EsiShipGroupsClient } from "../activity/infrastructure/esi-ship-groups.client";
-import { ZkillboardSystemKillsClient } from "../activity/infrastructure/zkillboard-system-kills.client";
+} from "../application/activity/ship-group-source.port";
+import { SYSTEM_KILL_SOURCE_TOKEN } from "../application/activity/system-kill-source.port";
+import { classifyShipRole } from "../domain/activity/ship-role-classifier.service";
+import { EsiActivityClient } from "../infrastructure/activity/esi-activity.client";
+import { EsiNamesClient } from "../infrastructure/activity/esi-names.client";
+import { EsiShipGroupsClient } from "../infrastructure/activity/esi-ship-groups.client";
+import { ZkillboardSystemKillsClient } from "../infrastructure/activity/zkillboard-system-kills.client";
 import {
   ZKILLBOARD_FEED_TOKEN,
   ZkillboardFeedClient,
-} from "../activity/infrastructure/zkillboard-feed.client";
+} from "../infrastructure/activity/zkillboard-feed.client";
 import {
   ACTIVITY_CONTROLLER_TOKEN,
   ActivityController,
-} from "../activity/presentation/activity.controller";
+} from "../presentation/activity/activity.controller";
 import {
   GET_NEIGHBORHOOD_USECASE_TOKEN,
   GetNeighborhoodUseCase,
-} from "../cartography/application/get-neighborhood.usecase";
+} from "../application/cartography/get-neighborhood.usecase";
 import {
   JUMP_BRIDGES_USECASE_TOKEN,
   JumpBridgesUseCase,
-} from "../cartography/application/jump-bridges.usecase";
+} from "../application/cartography/jump-bridges.usecase";
 import {
   SEARCH_SYSTEMS_USECASE_TOKEN,
   SearchSystemsUseCase,
-} from "../cartography/application/search-systems.usecase";
-import { JUMP_GRAPH_TOKEN, SDE_VERSION_TOKEN } from "../cartography/application/star-map.port";
-import type { StarMap } from "../cartography/infrastructure/star-map.loader";
+} from "../application/cartography/search-systems.usecase";
+import { JUMP_GRAPH_TOKEN, SDE_VERSION_TOKEN } from "../application/cartography/star-map.port";
+import type { StarMap } from "../infrastructure/cartography/star-map.loader";
 import {
   JUMP_BRIDGE_CONTROLLER_TOKEN,
   JumpBridgeController,
-} from "../cartography/presentation/jump-bridge.controller";
-import { MAP_CONTROLLER_TOKEN, MapController } from "../cartography/presentation/map.controller";
+} from "../presentation/cartography/jump-bridge.controller";
+import { MAP_CONTROLLER_TOKEN, MapController } from "../presentation/cartography/map.controller";
 import {
   SYSTEM_CONTROLLER_TOKEN,
   SystemController,
-} from "../cartography/presentation/system.controller";
+} from "../presentation/cartography/system.controller";
 import type { Container } from "../di/container";
 import {
   CONTACTS_SOURCE_TOKEN,
   type ContactsSource,
-} from "../diplomacy/application/contacts-source.port";
+} from "../application/diplomacy/contacts-source.port";
 import {
   GET_SOVEREIGNTY_RELATIONS_USECASE_TOKEN,
   GetSovereigntyRelationsUseCase,
-} from "../diplomacy/application/get-sovereignty-relations.usecase";
-import { SOVEREIGNTY_SOURCE_TOKEN } from "../diplomacy/application/sovereignty-source.port";
-import type { ContactList } from "../diplomacy/domain/contact-list.entity";
+} from "../application/diplomacy/get-sovereignty-relations.usecase";
+import { SOVEREIGNTY_SOURCE_TOKEN } from "../application/diplomacy/sovereignty-source.port";
+import type { ContactList } from "../domain/diplomacy/contact-list.entity";
 import {
   resolveRelation,
   type ViewerAffiliation,
-} from "../diplomacy/domain/standing-resolver.service";
+} from "../domain/diplomacy/standing-resolver.service";
 import {
   ESI_DIPLOMACY_CLIENT_TOKEN,
   EsiDiplomacyClient,
-} from "../diplomacy/infrastructure/esi-diplomacy.client";
+} from "../infrastructure/diplomacy/esi-diplomacy.client";
 import {
   DIPLOMACY_CONTROLLER_TOKEN,
   DiplomacyController,
-} from "../diplomacy/presentation/diplomacy.controller";
+} from "../presentation/diplomacy/diplomacy.controller";
 import {
   HEALTH_CONTROLLER_TOKEN,
   HealthController,
-} from "../health/presentation/health.controller";
+} from "../presentation/health/health.controller";
 import {
   ESI_TOKEN_USECASE_TOKEN,
   EsiTokenUseCase,
-} from "../identity/application/esi-token.usecase";
-import { EVE_SSO_TOKEN, type EveSso } from "../identity/application/eve-sso.port";
-import { LOGIN_USECASE_TOKEN, LoginUseCase } from "../identity/application/login.usecase";
-import { SESSION_REPOSITORY_TOKEN } from "../identity/application/session-repository.port";
-import { SESSION_SECRETS_TOKEN } from "../identity/application/session-secrets.port";
-import { SESSION_USECASE_TOKEN, SessionUseCase } from "../identity/application/session.usecase";
-import { SETTINGS_USECASE_TOKEN, SettingsUseCase } from "../identity/application/settings.usecase";
-import { NodeSessionSecrets } from "../identity/infrastructure/session-secrets.client";
+} from "../application/identity/esi-token.usecase";
+import { EVE_SSO_TOKEN, type EveSso } from "../application/identity/eve-sso.port";
+import { LOGIN_USECASE_TOKEN, LoginUseCase } from "../application/identity/login.usecase";
+import { SESSION_REPOSITORY_TOKEN } from "../application/identity/session-repository.port";
+import { SESSION_SECRETS_TOKEN } from "../application/identity/session-secrets.port";
+import { SESSION_USECASE_TOKEN, SessionUseCase } from "../application/identity/session.usecase";
+import { SETTINGS_USECASE_TOKEN, SettingsUseCase } from "../application/identity/settings.usecase";
+import { NodeSessionSecrets } from "../infrastructure/identity/session-secrets.client";
 import {
   AUTH_CONTROLLER_TOKEN,
   AUTH_WEB_URL_TOKEN,
   AuthController,
-} from "../identity/presentation/auth.controller";
+} from "../presentation/identity/auth.controller";
 import {
   SETTINGS_CONTROLLER_TOKEN,
   SettingsController,
-} from "../identity/presentation/settings.controller";
+} from "../presentation/identity/settings.controller";
 import {
   ANALYZE_LOCAL_USECASE_TOKEN,
   AnalyzeLocalUseCase,
-} from "../local/application/analyze-local.usecase";
+} from "../application/local/analyze-local.usecase";
 import {
   LOCAL_PILOT_LOOKUP_TOKEN,
   type LocalPilotLookup,
   type LocalViewerAuth,
-} from "../local/application/local-pilot-lookup.port";
-import type { LocalGangMatch, LocalPilotAssessment } from "../local/domain/local-assessment.value";
-import { LOCAL_CONTROLLER_TOKEN, LocalController } from "../local/presentation/local.controller";
+} from "../application/local/local-pilot-lookup.port";
+import type { LocalGangMatch, LocalPilotAssessment } from "../domain/local/local-assessment.value";
+import { LOCAL_CONTROLLER_TOKEN, LocalController } from "../presentation/local/local.controller";
 import {
   GET_PLAYER_LOCATION_USECASE_TOKEN,
   GetPlayerLocationUseCase,
-} from "../location/application/get-player-location.usecase";
-import { LOCATION_SOURCE_TOKEN } from "../location/application/location-source.port";
-import { EsiLocationClient } from "../location/infrastructure/esi-location.client";
+} from "../application/location/get-player-location.usecase";
+import { LOCATION_SOURCE_TOKEN } from "../application/location/location-source.port";
+import { EsiLocationClient } from "../infrastructure/location/esi-location.client";
 import {
   LOCATION_CONTROLLER_TOKEN,
   LocationController,
-} from "../location/presentation/location.controller";
-import { PILOT_SOURCE_TOKEN, type PilotSource } from "../pilot/application/pilot-source.port";
-import { assessThreat } from "../pilot/domain/threat-assessor.service";
-import { EsiPilotClient } from "../pilot/infrastructure/esi-pilot.client";
+} from "../presentation/location/location.controller";
+import { PILOT_SOURCE_TOKEN, type PilotSource } from "../application/pilot/pilot-source.port";
+import { assessThreat } from "../domain/pilot/threat-assessor.service";
+import { EsiPilotClient } from "../infrastructure/pilot/esi-pilot.client";
 import type { CharacterId } from "../shared-kernel/character-id.value";
 import {
   GANG_KILL_SOURCE_TOKEN,
   THREAT_SYSTEM_NAME_LOOKUP_TOKEN,
   type GangKillSource,
-} from "../threat/application/gang-kill-source.port";
+} from "../application/threat/gang-kill-source.port";
 import {
   GET_ACTIVE_GANGS_USECASE_TOKEN,
   GetActiveGangsUseCase,
   type ActiveGang,
-} from "../threat/application/get-active-gangs.usecase";
-import { GANG_CAPABILITIES, type Capability } from "../threat/domain/gang.entity";
+} from "../application/threat/get-active-gangs.usecase";
+import { GANG_CAPABILITIES, type Capability } from "../domain/threat/gang.entity";
 import {
   THREAT_CONTROLLER_TOKEN,
   ThreatController,
-} from "../threat/presentation/threat.controller";
+} from "../presentation/threat/threat.controller";
 
 /** Runtime inputs shared across all storage/deployment environments. */
 export interface CoreInputs {

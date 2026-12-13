@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "../cartography/application/jump-bridge-set-repository.port";
-import { restoreJumpBridgeSet } from "../cartography/domain/jump-bridge-set.entity";
-import { MemoryJumpBridgeSetRepository } from "../cartography/infrastructure/jump-bridge/memory-jump-bridge-set.repository";
+import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "../application/cartography/jump-bridge-set-repository.port";
+import { restoreJumpBridgeSet } from "../domain/cartography/jump-bridge-set.entity";
+import { MemoryJumpBridgeSetRepository } from "../infrastructure/cartography/jump-bridge/memory-jump-bridge-set.repository";
 import { Container } from "../di/container";
-import { SESSION_REPOSITORY_TOKEN } from "../identity/application/session-repository.port";
-import { SETTINGS_REPOSITORY_TOKEN } from "../identity/application/settings-repository.port";
+import { SESSION_REPOSITORY_TOKEN } from "../application/identity/session-repository.port";
+import { SETTINGS_REPOSITORY_TOKEN } from "../application/identity/settings-repository.port";
 import { ownerIdForCharacter } from "../shared-kernel/owner-id.value";
-import { startSession, toSessionId } from "../identity/domain/session.entity";
-import { createSettings } from "../identity/domain/settings.entity";
-import { MemorySessionRepository } from "../identity/infrastructure/session/memory-session.repository";
-import { MemorySettingsRepository } from "../identity/infrastructure/settings/memory-settings.repository";
+import { startSession, toSessionId } from "../domain/identity/session.entity";
+import { createSettings } from "../domain/identity/settings.entity";
+import { MemorySessionRepository } from "../infrastructure/identity/session/memory-session.repository";
+import { MemorySettingsRepository } from "../infrastructure/identity/settings/memory-settings.repository";
 import { toCharacterId } from "../shared-kernel/character-id.value";
 import { registerMemoryStorage } from "./memory.registry";
 

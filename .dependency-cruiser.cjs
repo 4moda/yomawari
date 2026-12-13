@@ -20,7 +20,7 @@ const ENTRY_AND_CONFIG = [
  * shared-kernel and di module, and packages/shared (API types and constants only).
  */
 const PLAIN_JS =
-  "^(apps/(server/src/([^/]+/domain|shared-kernel|di)|web/src/domain)|packages/shared/src)/";
+  "^(apps/(server/src/(domain|shared-kernel|di)|web/src/domain)|packages/shared/src)/";
 
 /** @type {import("dependency-cruiser").IConfiguration} */
 module.exports = {
@@ -52,7 +52,7 @@ module.exports = {
     // Entry points (main.ts, main.tsx) and composition-root.ts wire everything and are exempt.
     // Specs follow the layer rules of their folder, but may import test libraries (vitest).
 
-    // --- server: apps/server/src/<context>/<layer>/ ---
+    // --- server: apps/server/src/<layer>/<context>/ ---
     {
       name: "server-hono-only-in-http-handler",
       comment: "Only handler/http.handler.ts imports Hono (main.ts starts the server).",
@@ -79,7 +79,7 @@ module.exports = {
       comment: "*.routes.ts imports only controllers (presentation) and packages/shared.",
       severity: "error",
       from: { path: "^apps/server/src/handler/[^/]+[.]routes[.]ts$" },
-      to: { pathNot: ["^apps/server/src/[^/]+/presentation/", "^packages/shared/src/"] },
+      to: { pathNot: ["^apps/server/src/presentation/", "^packages/shared/src/"] },
     },
     {
       name: "server-handler-no-di-or-composition",
@@ -100,20 +100,20 @@ module.exports = {
       name: "server-presentation-inward",
       comment: "presentation imports only presentation, application, domain, shared-kernel and di.",
       severity: "error",
-      from: { path: "^apps/server/src/[^/]+/presentation/" },
+      from: { path: "^apps/server/src/presentation/" },
       to: {
         path: "^apps/server/src/",
-        pathNot: "^apps/server/src/(shared-kernel|di|[^/]+/(presentation|application|domain))/",
+        pathNot: "^apps/server/src/(shared-kernel|di|presentation|application|domain)/",
       },
     },
     {
       name: "server-application-inward",
       comment: "application imports only application, domain, shared-kernel and di.",
       severity: "error",
-      from: { path: "^apps/server/src/[^/]+/application/" },
+      from: { path: "^apps/server/src/application/" },
       to: {
         path: "^apps/server/src/",
-        pathNot: "^apps/server/src/(shared-kernel|di|[^/]+/(application|domain))/",
+        pathNot: "^apps/server/src/(shared-kernel|di|application|domain)/",
       },
     },
     {
@@ -121,18 +121,18 @@ module.exports = {
       comment:
         "infrastructure imports only infrastructure, application, domain, shared-kernel and di.",
       severity: "error",
-      from: { path: "^apps/server/src/[^/]+/infrastructure/" },
+      from: { path: "^apps/server/src/infrastructure/" },
       to: {
         path: "^apps/server/src/",
-        pathNot: "^apps/server/src/(shared-kernel|di|[^/]+/(infrastructure|application|domain))/",
+        pathNot: "^apps/server/src/(shared-kernel|di|infrastructure|application|domain)/",
       },
     },
     {
       name: "server-domain-inward",
       comment: "domain imports only domain and shared-kernel.",
       severity: "error",
-      from: { path: "^apps/server/src/[^/]+/domain/" },
-      to: { path: "^apps/server/src/", pathNot: "^apps/server/src/(shared-kernel|[^/]+/domain)/" },
+      from: { path: "^apps/server/src/domain/" },
+      to: { path: "^apps/server/src/", pathNot: "^apps/server/src/(shared-kernel|domain)/" },
     },
     {
       name: "server-shared-kernel-standalone",
@@ -150,13 +150,35 @@ module.exports = {
       to: { path: "^(apps/server/src|packages/shared)/", pathNot: "^apps/server/src/di/" },
     },
     {
+      name: "server-handler-no-context-internals",
+      comment: "handler/ does not import domain, application or infrastructure.",
+      severity: "error",
+      from: { path: "^apps/server/src/handler/" },
+      to: { path: "^apps/server/src/(domain|application|infrastructure)/" },
+    },
+    {
       name: "server-no-cross-context-internals",
       comment: "A context does not import another context's domain, application or infrastructure.",
       severity: "error",
-      from: { path: "^apps/server/src/([^/]+)/", pathNot: "^apps/server/src/composition/" },
+      // $1 is the context of the importing file (composition/ has none, so it may import them all).
+      from: {
+        path: "^apps/server/src/(?:domain|application|infrastructure|presentation)/([^/]+)/",
+      },
       to: {
-        path: "^apps/server/src/[^/]+/(domain|application|infrastructure)/",
-        pathNot: "^apps/server/src/$1/",
+        path: "^apps/server/src/(domain|application|infrastructure)/",
+        pathNot: "^apps/server/src/(domain|application|infrastructure)/$1/",
+      },
+    },
+    {
+      name: "server-known-folders",
+      comment:
+        "A folder elsewhere in src/ (such as the old <context>/<layer>/) would escape the rules above.",
+      severity: "error",
+      from: {},
+      to: {
+        path: "^apps/server/src/[^/]+/",
+        pathNot:
+          "^apps/server/src/(domain|application|infrastructure|presentation|handler|composition|di|shared-kernel)/",
       },
     },
 
@@ -259,21 +281,21 @@ module.exports = {
       name: "application-no-node-builtins",
       comment: "application (server and web) imports no Node built-ins; infrastructure wraps them.",
       severity: "error",
-      from: { path: "^apps/(server/src/[^/]+|web/src)/application/", pathNot: "[.]spec[.]tsx?$" },
+      from: { path: "^apps/(server|web)/src/application/", pathNot: "[.]spec[.]tsx?$" },
       to: { dependencyTypes: ["core"] },
     },
     {
       name: "zod-only-in-infrastructure",
       comment: "External JSON is checked with zod in infrastructure only (docs/coding-rules.md).",
       severity: "error",
-      from: { path: "^apps/", pathNot: "^apps/(server/src/[^/]+|web/src)/infrastructure/" },
+      from: { path: "^apps/", pathNot: "^apps/(server|web)/src/infrastructure/" },
       to: { path: "(^|/)node_modules/zod/" },
     },
     {
       name: "domain-no-shared-package",
       comment: "domain (server and web) does not import packages/shared; other layers may.",
       severity: "error",
-      from: { path: "^apps/(server/src/[^/]+|web/src)/domain/" },
+      from: { path: "^apps/(server|web)/src/domain/" },
       to: { path: "^packages/shared/" },
     },
     {

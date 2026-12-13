@@ -1,66 +1,66 @@
 import { describe, expect, it, vi } from "vitest";
-import { ACTIVITY_SOURCE_TOKEN } from "../activity/application/activity-source.port";
-import { FRIEND_SOURCE_TOKEN } from "../activity/application/friend-source.port";
-import { KILLMAIL_SOURCE_TOKEN } from "../activity/application/killmail-source.port";
-import { SHIP_GROUP_SOURCE_TOKEN } from "../activity/application/ship-group-source.port";
-import { createKillmail } from "../activity/domain/killmail.entity";
-import { EsiActivityClient } from "../activity/infrastructure/esi-activity.client";
-import { ZkillboardFeedClient } from "../activity/infrastructure/zkillboard-feed.client";
+import { ACTIVITY_SOURCE_TOKEN } from "../application/activity/activity-source.port";
+import { FRIEND_SOURCE_TOKEN } from "../application/activity/friend-source.port";
+import { KILLMAIL_SOURCE_TOKEN } from "../application/activity/killmail-source.port";
+import { SHIP_GROUP_SOURCE_TOKEN } from "../application/activity/ship-group-source.port";
+import { createKillmail } from "../domain/activity/killmail.entity";
+import { EsiActivityClient } from "../infrastructure/activity/esi-activity.client";
+import { ZkillboardFeedClient } from "../infrastructure/activity/zkillboard-feed.client";
 import {
   ACTIVITY_CONTROLLER_TOKEN,
   ActivityController,
-} from "../activity/presentation/activity.controller";
-import { loadStarMap } from "../cartography/infrastructure/star-map.loader";
+} from "../presentation/activity/activity.controller";
+import { loadStarMap } from "../infrastructure/cartography/star-map.loader";
 import {
   JUMP_BRIDGE_CONTROLLER_TOKEN,
   JumpBridgeController,
-} from "../cartography/presentation/jump-bridge.controller";
-import { MAP_CONTROLLER_TOKEN, MapController } from "../cartography/presentation/map.controller";
+} from "../presentation/cartography/jump-bridge.controller";
+import { MAP_CONTROLLER_TOKEN, MapController } from "../presentation/cartography/map.controller";
 import {
   SYSTEM_CONTROLLER_TOKEN,
   SystemController,
-} from "../cartography/presentation/system.controller";
+} from "../presentation/cartography/system.controller";
 import { Container } from "../di/container";
 import {
   CONTACTS_SOURCE_TOKEN,
   type ContactsSource,
-} from "../diplomacy/application/contacts-source.port";
-import { createContactList } from "../diplomacy/domain/contact-list.entity";
-import { SOVEREIGNTY_SOURCE_TOKEN } from "../diplomacy/application/sovereignty-source.port";
-import { EsiDiplomacyClient } from "../diplomacy/infrastructure/esi-diplomacy.client";
+} from "../application/diplomacy/contacts-source.port";
+import { createContactList } from "../domain/diplomacy/contact-list.entity";
+import { SOVEREIGNTY_SOURCE_TOKEN } from "../application/diplomacy/sovereignty-source.port";
+import { EsiDiplomacyClient } from "../infrastructure/diplomacy/esi-diplomacy.client";
 import {
   DIPLOMACY_CONTROLLER_TOKEN,
   DiplomacyController,
-} from "../diplomacy/presentation/diplomacy.controller";
+} from "../presentation/diplomacy/diplomacy.controller";
 import {
   HEALTH_CONTROLLER_TOKEN,
   HealthController,
-} from "../health/presentation/health.controller";
+} from "../presentation/health/health.controller";
 import {
   ESI_TOKEN_USECASE_TOKEN,
   EsiTokenUseCase,
-} from "../identity/application/esi-token.usecase";
-import type { EveSso } from "../identity/application/eve-sso.port";
-import { LOGIN_USECASE_TOKEN, LoginUseCase } from "../identity/application/login.usecase";
-import { AUTH_CONTROLLER_TOKEN, AuthController } from "../identity/presentation/auth.controller";
+} from "../application/identity/esi-token.usecase";
+import type { EveSso } from "../application/identity/eve-sso.port";
+import { LOGIN_USECASE_TOKEN, LoginUseCase } from "../application/identity/login.usecase";
+import { AUTH_CONTROLLER_TOKEN, AuthController } from "../presentation/identity/auth.controller";
 import {
   SETTINGS_CONTROLLER_TOKEN,
   SettingsController,
-} from "../identity/presentation/settings.controller";
-import { LOCAL_CONTROLLER_TOKEN, LocalController } from "../local/presentation/local.controller";
-import { LOCATION_SOURCE_TOKEN } from "../location/application/location-source.port";
-import { EsiLocationClient } from "../location/infrastructure/esi-location.client";
+} from "../presentation/identity/settings.controller";
+import { LOCAL_CONTROLLER_TOKEN, LocalController } from "../presentation/local/local.controller";
+import { LOCATION_SOURCE_TOKEN } from "../application/location/location-source.port";
+import { EsiLocationClient } from "../infrastructure/location/esi-location.client";
 import {
   LOCATION_CONTROLLER_TOKEN,
   LocationController,
-} from "../location/presentation/location.controller";
-import { PILOT_SOURCE_TOKEN } from "../pilot/application/pilot-source.port";
-import { EsiPilotClient } from "../pilot/infrastructure/esi-pilot.client";
+} from "../presentation/location/location.controller";
+import { PILOT_SOURCE_TOKEN } from "../application/pilot/pilot-source.port";
+import { EsiPilotClient } from "../infrastructure/pilot/esi-pilot.client";
 import {
   THREAT_CONTROLLER_TOKEN,
   ThreatController,
-} from "../threat/presentation/threat.controller";
-import { GANG_KILL_SOURCE_TOKEN } from "../threat/application/gang-kill-source.port";
+} from "../presentation/threat/threat.controller";
+import { GANG_KILL_SOURCE_TOKEN } from "../application/threat/gang-kill-source.port";
 import { toCharacterId } from "../shared-kernel/character-id.value";
 import { registerCore } from "./core.registry";
 import { registerMemoryStorage } from "./memory.registry";

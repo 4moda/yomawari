@@ -17,19 +17,19 @@ import { THREAT_GANGS_PATH } from "@yomawari/shared/threat";
 import {
   ACTIVITY_SOURCE_TOKEN,
   type ActivitySource,
-} from "./activity/application/activity-source.port";
-import { ENTITY_NAME_SOURCE_TOKEN } from "./activity/application/entity-name-source.port";
-import { SHIP_GROUP_SOURCE_TOKEN } from "./activity/application/ship-group-source.port";
+} from "./application/activity/activity-source.port";
+import { ENTITY_NAME_SOURCE_TOKEN } from "./application/activity/entity-name-source.port";
+import { SHIP_GROUP_SOURCE_TOKEN } from "./application/activity/ship-group-source.port";
 import {
   KILLMAIL_SOURCE_TOKEN,
   type KillmailSource,
-} from "./activity/application/killmail-source.port";
-import { createKillmail } from "./activity/domain/killmail.entity";
-import { createSystemActivity } from "./activity/domain/system-activity.value";
-import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "./cartography/application/jump-bridge-set-repository.port";
-import { MemoryJumpBridgeSetRepository } from "./cartography/infrastructure/jump-bridge/memory-jump-bridge-set.repository";
-import { SqliteJumpBridgeSetRepository } from "./cartography/infrastructure/jump-bridge/sqlite-jump-bridge-set.repository";
-import { loadStarMap } from "./cartography/infrastructure/star-map.loader";
+} from "./application/activity/killmail-source.port";
+import { createKillmail } from "./domain/activity/killmail.entity";
+import { createSystemActivity } from "./domain/activity/system-activity.value";
+import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "./application/cartography/jump-bridge-set-repository.port";
+import { MemoryJumpBridgeSetRepository } from "./infrastructure/cartography/jump-bridge/memory-jump-bridge-set.repository";
+import { SqliteJumpBridgeSetRepository } from "./infrastructure/cartography/jump-bridge/sqlite-jump-bridge-set.repository";
+import { loadStarMap } from "./infrastructure/cartography/star-map.loader";
 import {
   createApp,
   createAppFromContainer,
@@ -44,24 +44,24 @@ import {
   ESI_SCOPE_ALLIANCE_CONTACTS,
   ESI_SCOPE_CHAR_CONTACTS,
   type ContactsSource,
-} from "./diplomacy/application/contacts-source.port";
+} from "./application/diplomacy/contacts-source.port";
 import {
   SOVEREIGNTY_SOURCE_TOKEN,
   type SovereigntySource,
-} from "./diplomacy/application/sovereignty-source.port";
-import { createContactList } from "./diplomacy/domain/contact-list.entity";
-import { createSovereignty } from "./diplomacy/domain/sovereignty.entity";
-import type { EveSso } from "./identity/application/eve-sso.port";
-import { SESSION_REPOSITORY_TOKEN } from "./identity/application/session-repository.port";
-import { SETTINGS_REPOSITORY_TOKEN } from "./identity/application/settings-repository.port";
-import { MemorySessionRepository } from "./identity/infrastructure/session/memory-session.repository";
-import { SqliteSessionRepository } from "./identity/infrastructure/session/sqlite-session.repository";
-import { MemorySettingsRepository } from "./identity/infrastructure/settings/memory-settings.repository";
-import { SqliteSettingsRepository } from "./identity/infrastructure/settings/sqlite-settings.repository";
-import { openSqliteDatabase } from "./identity/infrastructure/sqlite-database.loader";
-import { PILOT_SOURCE_TOKEN, type PilotSource } from "./pilot/application/pilot-source.port";
-import { createCombatRecord } from "./pilot/domain/combat-record.value";
-import { createPilotProfile } from "./pilot/domain/pilot-profile.entity";
+} from "./application/diplomacy/sovereignty-source.port";
+import { createContactList } from "./domain/diplomacy/contact-list.entity";
+import { createSovereignty } from "./domain/diplomacy/sovereignty.entity";
+import type { EveSso } from "./application/identity/eve-sso.port";
+import { SESSION_REPOSITORY_TOKEN } from "./application/identity/session-repository.port";
+import { SETTINGS_REPOSITORY_TOKEN } from "./application/identity/settings-repository.port";
+import { MemorySessionRepository } from "./infrastructure/identity/session/memory-session.repository";
+import { SqliteSessionRepository } from "./infrastructure/identity/session/sqlite-session.repository";
+import { MemorySettingsRepository } from "./infrastructure/identity/settings/memory-settings.repository";
+import { SqliteSettingsRepository } from "./infrastructure/identity/settings/sqlite-settings.repository";
+import { openSqliteDatabase } from "./infrastructure/identity/sqlite-database.loader";
+import { PILOT_SOURCE_TOKEN, type PilotSource } from "./application/pilot/pilot-source.port";
+import { createCombatRecord } from "./domain/pilot/combat-record.value";
+import { createPilotProfile } from "./domain/pilot/pilot-profile.entity";
 import { toCharacterId } from "./shared-kernel/character-id.value";
 
 function system(id: number, name: string, securityStatus: number, x: number) {

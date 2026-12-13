@@ -1,10 +1,10 @@
 // Refreshes data/universe.json and data/ships.json from the newest SDE: `yarn workspace @yomawari/server sde:import`.
 import { fileURLToPath } from "node:url";
-import { SdeClient } from "./cartography/infrastructure/sde.client";
-import { convertSde } from "./cartography/infrastructure/sde-map.loader";
-import { UniverseFileRepository } from "./cartography/infrastructure/universe-file.repository";
-import { ShipNameFileRepository } from "./intel/infrastructure/ship-name-file.repository";
-import { convertShipNames } from "./intel/infrastructure/ship-name.loader";
+import { SdeClient } from "./infrastructure/cartography/sde.client";
+import { convertSde } from "./infrastructure/cartography/sde-map.loader";
+import { UniverseFileRepository } from "./infrastructure/cartography/universe-file.repository";
+import { ShipNameFileRepository } from "./infrastructure/intel/ship-name-file.repository";
+import { convertShipNames } from "./infrastructure/intel/ship-name.loader";
 
 const repository = new UniverseFileRepository(
   fileURLToPath(new URL("../../../data/universe.json", import.meta.url)),
