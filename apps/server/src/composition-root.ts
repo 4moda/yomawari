@@ -27,8 +27,21 @@ import { LOCATION_CONTROLLER_TOKEN } from "./presentation/location/location.cont
 import { THREAT_CONTROLLER_TOKEN } from "./presentation/threat/threat.controller";
 
 /**
- * The ESI scopes a login asks for: those the features use, each declared next to its port.
- * A new one goes here and in the README: it must also be registered for the application at
+ * Asked for before their features exist (the user's choice), so that one login is enough:
+ * waypoints and in-game windows (#76, the only ones that are not read-only), online state (#76)
+ * and Ansiblex structures (#48). Each moves next to its feature's port when that is built.
+ */
+const ESI_SCOPES_AHEAD: readonly string[] = [
+  "esi-ui.write_waypoint.v1",
+  "esi-ui.open_window.v1",
+  "esi-location.read_online.v1",
+  "esi-search.search_structures.v1",
+  "esi-universe.read_structures.v1",
+];
+
+/**
+ * The ESI scopes a login asks for: those the features use, each declared next to its port,
+ * and those asked for ahead. A new one goes here and in the README: it must also be registered for the application at
  * developers.eveonline.com, or every login fails with invalid_scope.
  */
 export const ESI_SCOPES: readonly string[] = [
@@ -36,6 +49,7 @@ export const ESI_SCOPES: readonly string[] = [
   ESI_SCOPE_CHAR_CONTACTS,
   ESI_SCOPE_CORP_CONTACTS,
   ESI_SCOPE_ALLIANCE_CONTACTS,
+  ...ESI_SCOPES_AHEAD,
 ];
 
 /**

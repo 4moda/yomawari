@@ -45,8 +45,9 @@ export class ReceiveIntelUseCase {
   /** The new and extended reports of the lines, given oldest first. */
   async execute(ownerId: OwnerId, messages: readonly ChannelMessage[]): Promise<PlacedReport[]> {
     // Asked at once, for all the lines together; only the reading waits for the call before.
+    // The newest lines first, so that they are asked before the time for asking runs out.
     const names = this.characters.resolveCharacters(
-      messages.flatMap((message) => this.interpreter.nameCandidates(message)),
+      [...messages].reverse().flatMap((message) => this.interpreter.nameCandidates(message)),
     );
     const before = this.turns.get(ownerId) ?? Promise.resolve();
     const turn = before

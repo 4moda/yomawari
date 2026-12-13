@@ -22,7 +22,14 @@ const interpreter = new IntelInterpreter(
     ],
   ),
 );
-const names = new Set(["some pilot", "other guy", "mira", "raven of dawn", "old raptor hand"]);
+const names = new Set([
+  "some pilot",
+  "other guy",
+  "mira",
+  "raven of dawn",
+  "old raptor hand",
+  "1dq",
+]);
 const time = new Date("2026-01-02T03:04:05Z");
 const message = (text: string, speaker = "Scout One") => ({ time, speaker, text });
 const read = (text: string) => interpreter.interpret(message(text), names);
@@ -103,6 +110,8 @@ describe("IntelInterpreter.interpret", () => {
   it.each([
     "hello there",
     "cd4 clr", // a shortened system is not understood, so it must not clear another one
+    "1DQ clr", // a shortened system that is also a character's name
+    "Some Pilot  clr",
     "gate",
     "https://dscan.info/v/0123abcd",
   ])("takes %j for chat", (text) => {

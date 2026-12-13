@@ -120,9 +120,10 @@ describe("ReceiveIntelUseCase", () => {
 
     expect(reports.map((r) => r.pilots)).toEqual([["Some Pilot"], []]);
     expect(resolve).toHaveBeenCalledOnce();
-    expect(resolve.mock.calls[0]?.[0]).toEqual(
-      expect.arrayContaining(["Some Pilot", "Nobody Known"]),
-    );
+    // The newest line's candidates come first.
+    const asked = resolve.mock.calls[0]?.[0] ?? [];
+    expect(asked.indexOf("Nobody Known")).toBeGreaterThanOrEqual(0);
+    expect(asked.indexOf("Nobody Known")).toBeLessThan(asked.indexOf("Some Pilot"));
   });
 
   it("reads an owner's calls in their order, however long the names take", async () => {
