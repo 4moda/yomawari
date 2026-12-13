@@ -151,6 +151,11 @@ describe("ESI_SCOPES", () => {
       "esi-characters.read_contacts.v1",
       "esi-corporations.read_contacts.v1",
       "esi-alliances.read_contacts.v1",
+      "esi-ui.write_waypoint.v1",
+      "esi-ui.open_window.v1",
+      "esi-location.read_online.v1",
+      "esi-search.search_structures.v1",
+      "esi-universe.read_structures.v1",
     ]);
   });
 });
