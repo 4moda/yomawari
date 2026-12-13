@@ -18,16 +18,6 @@ export function ReportFeedControls({ filter, onChange, located }: ReportFeedCont
 
   return (
     <div className={styles.controls}>
-      <input
-        type="search"
-        className={styles.text}
-        aria-label={t("feed.search")}
-        placeholder={t("feed.search")}
-        value={filter.text}
-        onChange={(event) => {
-          onChange({ ...filter, text: event.target.value });
-        }}
-      />
       <select
         aria-label={t("feed.sort.label")}
         value={located ? filter.sort : "newest"}

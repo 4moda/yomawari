@@ -1692,13 +1692,10 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
 
   await feed.getByRole("combobox", { name: "Kind" }).selectOption("losses");
   await expect(rows).toHaveText(["Maurasi", "Jita"]);
+  await expect(feed).toContainText("Showing 2 of 3");
   await feed.getByRole("combobox", { name: "Kind" }).selectOption("all");
   await feed.getByRole("combobox", { name: "Sort" }).selectOption("nearest");
   await expect(rows.first()).toHaveText("Jita");
-  await feed.getByRole("searchbox").fill("Pilot 30");
-  await expect(rows).toHaveText(["New Caldari"]);
-  await expect(feed).toContainText("Showing 1 of 3");
-  await feed.getByRole("searchbox").fill("");
 
   // A click anywhere on a row takes the map there, and the feed stays.
   await feed.getByText("0 jumps · 1m").click();

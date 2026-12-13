@@ -43,7 +43,7 @@ export function ReportFeedRow({ report, system, jumps, now, fresh, onOpen }: Rep
           {jumps === null ? age : t("feed.jumpsAge", { count: jumps, age })}
         </span>
       </p>
-      <ReportSides report={report} now={now} />
+      <ReportSides report={report} now={now} flow />
     </li>
   );
 }

@@ -23,7 +23,7 @@ interface ReportFeedProps {
   onOpen: (systemId: number) => void;
 }
 
-const ALL: FeedFilter = { sort: "newest", kind: "all", maxJumps: null, text: "" };
+const ALL: FeedFilter = { sort: "newest", kind: "all", maxJumps: null };
 
 /**
  * The systems with something that was not in the answer before, to light them up until the next
@@ -68,8 +68,8 @@ export const ReportFeed = memo(function ReportFeed({
   const [filter, setFilter] = useState(ALL);
   const fresh = useFresh(state);
   const { reports, now, loaded, failed, historyFrom, truncated, personalized } = state;
-  const entries = feedEntries(reports, (id) => systems?.get(id)?.name, distances, filter);
-  // All that could be listed: those of a system with a name.
+  const entries = feedEntries(reports, (id) => systems?.has(id) === true, distances, filter);
+  // All that could be listed: those of a known system.
   const total = reports.filter(({ systemId }) => systems?.has(systemId) === true).length;
 
   const note = (text: string, alert = false) => (

@@ -144,10 +144,16 @@ describe("ReportFeed", () => {
   });
 
   it("counts what the filters hide", () => {
-    const { text } = show({ ...read, reports: [report(1, 10), report(2, 20)] });
+    const far = new Map([
+      [1, 0],
+      [2, 2],
+    ]);
+    const { text } = show({ ...read, reports: [report(1, 10), report(2, 20)] }, far);
     expect(text()).not.toContain("Showing");
 
-    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "peri" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Distance" }), {
+      target: { value: "1" },
+    });
 
     expect(text()).toContain("Showing 1 of 2");
   });
@@ -174,7 +180,9 @@ describe("ReportFeed", () => {
     expect(text()).toContain("This does not mean anywhere is safe.");
 
     update(read);
-    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "nowhere" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Kind" }), {
+      target: { value: "losses" },
+    });
 
     expect(text()).toContain("No reports match the filters.");
     expect(text()).toContain("This does not mean anywhere is safe.");

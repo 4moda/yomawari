@@ -1,11 +1,11 @@
-// The search on a line of its own; the three choices share the next one and wrap when narrow.
+// The three choices share a line and wrap when narrow.
 .controls {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
 
-  input,
   select {
+    flex: 1;
     border: 1px solid var(--color-text-muted);
     border-radius: 4px;
     padding: 4px 6px;
@@ -23,12 +23,4 @@
       color: var(--color-text-muted);
     }
   }
-
-  select {
-    flex: 1;
-  }
-}
-
-.text {
-  flex: 1 0 100%;
 }
