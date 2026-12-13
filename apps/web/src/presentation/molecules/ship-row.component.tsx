@@ -13,7 +13,7 @@ export function ShipRow({ ship, count }: { ship: ReportShip; count: number }) {
       <span className={styles.empty} />
       <span className={styles.empty} />
       <span className={styles.ship}>
-        <ShipClassIcon shipClass={shipClass(ship.shipGroupId)} />
+        <ShipClassIcon shipClass={shipClass(ship.shipGroupId, ship.shipTypeId)} />
         {t("report.shipCount", { ship: ship.shipName ?? t("report.unknownShip"), count })}
       </span>
     </li>

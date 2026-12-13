@@ -47,7 +47,7 @@ function show(
     moving: () => container.querySelector("[class*=orbiting]") !== null,
     texts: () => [...container.querySelectorAll("text")].map((text) => text.textContent),
     classes: () =>
-      [...container.querySelectorAll("path[data-ship-class]")].map((p) =>
+      [...container.querySelectorAll("[data-ship-class]")].map((p) =>
         p.getAttribute("data-ship-class"),
       ),
   };
@@ -57,7 +57,7 @@ describe("ReportMarker", () => {
   it("shows one icon per enemy and says how many and how long ago", () => {
     const { texts, classes, moving } = show(side([pilot(1, 25), pilot(2, 26)]));
 
-    expect(classes()).toEqual(["small", "medium"]);
+    expect(classes()).toEqual(["frigate", "cruiser"]);
     expect(texts()).toEqual(["2 pilots · 2m"]);
     expect(moving()).toBe(true);
   });
@@ -67,7 +67,7 @@ describe("ReportMarker", () => {
 
     const { classes, texts } = show({ at: NOW, count: 3, ships, pilots: [] });
 
-    expect(classes()).toEqual(["medium", "medium", "medium"]);
+    expect(classes()).toEqual(["battlecruiser", "battlecruiser", "battlecruiser"]);
     expect(texts()).toEqual(["3 pilots · 0m"]);
   });
 
@@ -88,9 +88,10 @@ describe("ReportMarker", () => {
   it("shows enemies' losses with the lost ship's class, without a ring", () => {
     const { container, classes, texts } = show(null, side([pilot(3, 27)]));
 
-    expect(classes()).toEqual(["large"]);
+    expect(classes()).toEqual(["battleship"]);
     expect(texts()).toEqual([]);
-    expect(container.querySelector("circle")).toBeNull();
+    // Only the disc behind the lost ship.
+    expect(container.querySelectorAll("circle")).toHaveLength(1);
   });
 
   it("is only a dot when zoomed far out", () => {
