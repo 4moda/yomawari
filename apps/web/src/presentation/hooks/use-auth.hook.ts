@@ -2,6 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import type { AuthMeResponse } from "@yomawari/shared/auth";
 import { useAuthApi } from "../providers/auth-api.provider";
 
+/** The wait before asking who is logged in again after a failure; it doubles each time. */
+export const AUTH_RETRY_MS = 1_000;
+/** The longest wait between two tries. */
+export const AUTH_RETRY_MAX_MS = 60_000;
+
 export type AuthState =
   | { readonly status: "loading" }
   | { readonly status: "ok"; readonly value: AuthMeResponse }
@@ -16,7 +21,9 @@ export interface Auth {
 }
 
 /**
- * Who is logged in, loaded once from the AuthApiProvider, and the log out.
+ * Who is logged in, loaded from the AuthApiProvider, and the log out.
+ * A failed load is tried again until it succeeds: the map page stays mounted across pages, so one
+ * short outage (a server restart) would otherwise leave it logged out until a reload.
  * The log out's answer is the same body as `me`, so it becomes the state without asking again.
  * A failed log out keeps the last state: the session may still be there, and the caller says so.
  */
@@ -27,17 +34,21 @@ export function useAuth(): Auth {
 
   useEffect(() => {
     let current = true;
-    void api
-      .me()
-      .catch(() => null)
-      .then((result) => {
-        if (!current) return;
-        setState(
-          result?.kind === "ok" ? { status: "ok", value: result.value } : { status: "error" },
-        );
-      });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = async (wait: number) => {
+      const result = await api.me().catch(() => null);
+      if (!current) return;
+      if (result?.kind === "ok") {
+        setState({ status: "ok", value: result.value });
+        return;
+      }
+      setState({ status: "error" });
+      timer = setTimeout(() => void ask(Math.min(wait * 2, AUTH_RETRY_MAX_MS)), wait);
+    };
+    void ask(AUTH_RETRY_MS);
     return () => {
       current = false;
+      clearTimeout(timer);
     };
   }, [api]);
 
