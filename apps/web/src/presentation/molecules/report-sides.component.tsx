@@ -21,8 +21,8 @@ interface ReportSidesProps {
   /** The time ages are counted to. */
   now: number;
   /**
-   * Every known pilot with names and links (the panel), or a few lines (the hover card and the
-   * feed), which sum a fleet up by ship.
+   * Every known pilot with names and links, or a few lines (the hover card and the feed), which
+   * sum a fleet up by ship.
    */
   detailed?: boolean;
   /** Lays a side's pilots and ships next to each other, wrapping, rather than one a line (the feed). */

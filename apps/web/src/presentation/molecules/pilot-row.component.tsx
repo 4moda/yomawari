@@ -12,7 +12,7 @@ import styles from "./pilot-row.module.scss";
 
 interface PilotRowProps {
   pilot: ReportPilot;
-  /** Also the corporation and alliance as text, and the link to the kill (the panel). */
+  /** Also the corporation and alliance as text, and the link to the kill. */
   detailed?: boolean;
   /** Leaves the ship out when nothing is known of it, rather than saying so (intel). */
   optionalShip?: boolean;

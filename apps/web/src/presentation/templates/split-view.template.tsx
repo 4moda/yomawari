@@ -15,6 +15,11 @@ const PANEL_MIN_HEIGHT = 300;
 const BOTTOM_SIZE = "60%";
 const TOP_MIN_HEIGHT = 100;
 const BOTTOM_MIN_HEIGHT = 160;
+/** The dock below the main area before the user changes it, and the smallest heights, in px. */
+const DOCK_HEIGHT = 240;
+const DOCK_MIN_HEIGHT = 120;
+/** The separator's strip (split-view.module.scss). */
+const SEPARATOR_SIZE = 17;
 
 /**
  * localStorage that does nothing when the browser refuses it (blocked storage, a full quota): the
@@ -40,12 +45,16 @@ const layoutStorage = {
 interface SplitViewTemplateProps {
   /** The left side, which takes the room the panel leaves. */
   main: ReactNode;
+  /** Below the main area, under a separator that changes its height; it scrolls its own content. */
+  dock?: ReactNode;
   /** The panel's upper part; it scrolls its own content. */
   panelTop: ReactNode;
   /** The panel's lower part; it scrolls when its content is taller. */
   panelBottom: ReactNode;
   panelLabel: string;
   separatorLabel: string;
+  /** The name of the separator between the main area and the dock. */
+  dockSeparatorLabel: string;
   /** The name of the separator between the panel's two parts. */
   panelSeparatorLabel: string;
 }
@@ -53,15 +62,18 @@ interface SplitViewTemplateProps {
 /**
  * Two panes with a separator to drag (or move with the arrow keys, Home and End): the main area
  * and an information panel on its right. In a narrow window the panel goes below. A second
- * separator divides the panel into an upper and a lower part. The width and the parts' heights are
+ * separator divides the panel into an upper and a lower part, a third one the main area from the
+ * dock below it, while there is one. The width and the parts' and the dock's heights are
  * remembered in the browser (ADR 0013). Layout only, no data.
  */
 export function SplitViewTemplate({
   main,
+  dock,
   panelTop,
   panelBottom,
   panelLabel,
   separatorLabel,
+  dockSeparatorLabel,
   panelSeparatorLabel,
 }: SplitViewTemplateProps) {
   const narrow = useNarrowWindow();
@@ -71,6 +83,14 @@ export function SplitViewTemplate({
     // Not when the window changes size: that would forget the width the user chose.
     onlySaveAfterUserInteractions: true,
   });
+  const docked = dock !== undefined;
+  const mainLayout = useDefaultLayout({
+    id: "yomawari.main-dock",
+    // The dock comes and goes: its height is remembered apart from the layout without it.
+    panelIds: docked ? ["map", "dock"] : ["map"],
+    storage: layoutStorage,
+    onlySaveAfterUserInteractions: true,
+  });
   const parts = useDefaultLayout({
     id: "yomawari.side-panel",
     storage: layoutStorage,
@@ -78,7 +98,7 @@ export function SplitViewTemplate({
   });
 
   return (
-    <div className={styles.split}>
+    <div className={docked ? `${styles.split ?? ""} ${styles.docked ?? ""}` : styles.split}>
       <Group
         orientation={narrow ? "vertical" : "horizontal"}
         // Only the width is remembered: the stacked layout neither uses nor saves it.
@@ -88,9 +108,39 @@ export function SplitViewTemplate({
         <Panel
           id="main"
           className={styles.main ?? ""}
-          minSize={narrow ? MAIN_MIN_HEIGHT : MAIN_MIN_WIDTH}
+          minSize={
+            narrow
+              ? MAIN_MIN_HEIGHT + (docked ? SEPARATOR_SIZE + DOCK_MIN_HEIGHT : 0)
+              : MAIN_MIN_WIDTH
+          }
         >
-          {main}
+          {/* The map stays where it is in the tree when the dock comes and goes, so it keeps its
+              zoom. */}
+          <Group
+            orientation="vertical"
+            {...(mainLayout.defaultLayout === undefined
+              ? {}
+              : { defaultLayout: mainLayout.defaultLayout })}
+            onLayoutChanged={mainLayout.onLayoutChanged}
+          >
+            <Panel id="map" className={styles.main ?? ""} minSize={MAIN_MIN_HEIGHT}>
+              {main}
+            </Panel>
+            {docked && (
+              <Separator className={styles.separator ?? ""} aria-label={dockSeparatorLabel} />
+            )}
+            {docked && (
+              <Panel
+                id="dock"
+                className={styles.fill ?? ""}
+                defaultSize={DOCK_HEIGHT}
+                minSize={DOCK_MIN_HEIGHT}
+                groupResizeBehavior="preserve-pixel-size"
+              >
+                {dock}
+              </Panel>
+            )}
+          </Group>
         </Panel>
         <Separator className={styles.separator ?? ""} aria-label={separatorLabel} />
         <Panel

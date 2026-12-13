@@ -67,7 +67,8 @@
   padding: 8px 8px 8px 0;
 }
 
-.aside {
+.aside,
+.fill {
   height: 100%;
 }
 
@@ -89,6 +90,11 @@
   .split {
     flex: none;
     height: max(100%, 640px);
+  }
+
+  // The dock needs its own room under the map.
+  .docked {
+    height: max(100%, 940px);
   }
 
   // Stacked, the separator is above the panel instead.

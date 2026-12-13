@@ -1,9 +1,9 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ActivityApi } from "../../application/activity-api.port";
 import { ActivityApiProvider } from "../providers/activity-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
-import { SystemPanel, type SelectedSystem } from "./system-panel.component";
+import { SystemDock, type SelectedSystem } from "./system-dock.component";
 
 const observedAt = "2026-12-12T12:00:00.000Z";
 const jita: SelectedSystem = {
@@ -12,7 +12,6 @@ const jita: SelectedSystem = {
   securityStatus: 0.945913,
   securityBand: "high",
   regionName: "The Forge",
-  constellationName: "Kimotoro",
 };
 
 function fakeApi() {
@@ -61,48 +60,25 @@ function fakeApi() {
   };
 }
 
-function show(system: SelectedSystem | null, api: ActivityApi = fakeApi(), complete = true) {
+function show(api: ActivityApi = fakeApi(), props: Partial<Parameters<typeof SystemDock>[0]> = {}) {
   render(
     <I18nProvider>
       <ActivityApiProvider api={api}>
-        <SystemPanel system={system} reportsComplete={complete} />
+        <SystemDock system={jita} jumps={null} sovereignty={null} onClose={() => {}} {...props} />
       </ActivityApiProvider>
     </I18nProvider>,
   );
   return screen.getByRole("region", { name: "Selected system" });
 }
 
-describe("SystemPanel", () => {
-  it("lists the report of the selected system, or says that none is not safe", () => {
-    const system = {
-      id: 30000142,
-      name: "Jita",
-      securityStatus: 0.9,
-      securityBand: "high",
-      regionName: null,
-      constellationName: null,
-    } as const;
-
-    const panel = show(system);
-
-    expect(panel.textContent).toContain("This does not mean the system is safe.");
-  });
-
-  it("asks to select a system when none is selected, and loads nothing", () => {
-    const api = fakeApi();
-
-    expect(show(null, api).textContent).toContain(
-      "Click a system on the map, or find one by name, to see it here.",
-    );
-    expect(api.systems).not.toHaveBeenCalled();
-    expect(api.systemKills).not.toHaveBeenCalled();
-  });
-
-  it("shows the system, its place, the last hour's statistics and the kills", async () => {
-    const panel = show(jita);
-    expect(panel.textContent).toContain("Jita 0.9");
-    expect(panel.textContent).toContain("Kimotoro · The Forge");
-    expect(panel.textContent).toContain("Loading kills…");
+describe("SystemDock", () => {
+  it("sums the system and its last hour up, and lists the kills", async () => {
+    const dock = show(fakeApi(), { jumps: 3, sovereignty: "hostile" });
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Jita 0.9");
+    expect(dock.textContent).toContain("The Forge");
+    expect(dock.textContent).toContain("3 jumps from you");
+    expect(dock.textContent).toContain("Sovereignty: hostile");
+    expect(dock.textContent).toContain("Loading kills…");
 
     expect(await screen.findByRole("link", { name: /^Rifter on zKillboard/ })).toBeTruthy();
     expect(screen.getAllByRole("definition").map((d) => d.textContent)).toEqual([
@@ -113,13 +89,46 @@ describe("SystemPanel", () => {
     ]);
   });
 
+  it("leaves out what is not known", () => {
+    const dock = show(fakeApi(), { system: { ...jita, regionName: null } });
+
+    expect(dock.textContent).not.toContain("The Forge");
+    expect(dock.textContent).not.toContain("from you");
+    expect(dock.textContent).not.toContain("Sovereignty");
+  });
+
+  it("links to the system on zKillboard and Dotlan in a new tab", () => {
+    show(fakeApi(), { system: { ...jita, name: "New Caldari" } });
+
+    const links = ["zKillboard", "Dotlan"].map((site) =>
+      screen.getByRole("link", { name: `New Caldari on ${site} (opens in a new tab)` }),
+    );
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "https://zkillboard.com/system/30000142/",
+      "https://evemaps.dotlan.net/system/New_Caldari",
+    ]);
+    for (const link of links) {
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    }
+  });
+
+  it("closes with its button", () => {
+    const onClose = vi.fn();
+    show(fakeApi(), { onClose });
+
+    fireEvent.click(screen.getByRole("button", { name: "Close the system dock" }));
+
+    expect(onClose).toHaveBeenCalled();
+  });
+
   it("says when there are no recent kills", async () => {
     const api = fakeApi();
     api.systemKills.mockResolvedValue({
       kind: "ok",
       value: { systemId: jita.id, kills: [], missing: null, observedAt },
     });
-    show(jita, api);
+    show(api);
 
     expect(await screen.findByText("No recent kills.")).toBeTruthy();
   });
@@ -133,7 +142,7 @@ describe("SystemPanel", () => {
       kind: "ok",
       value: { systemId: jita.id, kills: [], missing, observedAt },
     });
-    show(jita, api);
+    show(api);
 
     expect((await screen.findByRole("status")).textContent).toBe(note);
   });
@@ -142,15 +151,15 @@ describe("SystemPanel", () => {
     vi.useFakeTimers();
     const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
     const api = fakeApi();
-    const panel = show(jita, api);
+    const dock = show(api);
     await pass(0);
-    expect(panel.textContent).toContain("1 hr. ago");
+    expect(dock.textContent).toContain("1hRifter");
 
     api.systemKills.mockResolvedValue({ kind: "error", code: "unavailable" });
     await pass(60 * 60_000);
 
     expect(screen.getByRole("alert").textContent).toBe("Could not refresh, showing older data.");
-    expect(panel.textContent).toContain("2 hr. ago");
+    expect(dock.textContent).toContain("2hRifter");
     vi.useRealTimers();
   });
 
@@ -158,7 +167,7 @@ describe("SystemPanel", () => {
     const api = fakeApi();
     api.systemKills.mockResolvedValue({ kind: "error", code: "unavailable" });
     api.systems.mockResolvedValue({ kind: "error", code: "unavailable" });
-    show(jita, api);
+    show(api);
 
     expect((await screen.findAllByRole("alert")).map((a) => a.textContent)).toEqual([
       "Could not load statistics.",

@@ -25,7 +25,7 @@
 | キルメール | `Killmail` | 船が撃沈された記録。被害者と攻撃者を持つ |
 | 宇宙の活動 | `SystemActivity` | 星系ごとの直近1時間のジャンプ数・船キル数・ポッドキル数・NPC キル数と観測時刻 |
 | 直近のキル | `GetRecentKills` / `RecentKill` | 直近 N 分（既定 10、設定で変える）にプレイヤーを最後に見た星系ごとの、キルメール1件と、攻撃者と損失。地図に出す |
-| 星系の直近のキル | `GetSystemKills` / `SystemKill` | 1つの星系の新しいキルメールと、被害者の名前。選んだ星系のパネルに出す |
+| 星系の直近のキル | `GetSystemKills` / `SystemKill` | 1つの星系の新しいキルメールと、被害者の名前。地図の下の System の欄に出す |
 | 船の役割 | `ShipRole` | 探索、採掘、輸送・産業、戦闘、泡を張る船、HIC、ブラックオプス、サイノ、キャピタル、不明 |
 | パイロットの評価 | `ThreatAssessment` | hunter / prey / unknown と、その理由 |
 | インテル | `IntelMessage` / `IntelReport` | インテルのチャンネルに書かれた行と、その解釈の結果 |

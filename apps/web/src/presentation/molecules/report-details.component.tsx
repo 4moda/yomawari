@@ -13,8 +13,8 @@ interface ReportDetailsProps {
   /** The time ages are counted to. */
   now: number;
   /**
-   * Every known pilot with names and links (the panel), or a few lines (the hover card), which
-   * sums a fleet up by ship.
+   * Every known pilot with names and links, or a few lines (the hover card), which sums a fleet up
+   * by ship. No screen asks for every pilot at present: the System dock leaves this list out (#119).
    */
   detailed?: boolean;
 }

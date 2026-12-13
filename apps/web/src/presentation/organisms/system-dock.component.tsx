@@ -1,0 +1,134 @@
+import type { DiplomacyRelation } from "@yomawari/shared/diplomacy";
+import type { UniverseSystem } from "@yomawari/shared/universe";
+import { useTranslation } from "react-i18next";
+import { SecurityBadge } from "../atoms/security-badge.component";
+import { useSystemActivity } from "../hooks/use-system-activity.hook";
+import { SystemKillList } from "../molecules/system-kill-list.component";
+import styles from "./system-dock.module.scss";
+
+export type SelectedSystem = Pick<
+  UniverseSystem,
+  "id" | "name" | "securityStatus" | "securityBand"
+> & {
+  readonly regionName: string | null;
+};
+
+interface SystemDockProps {
+  system: SelectedSystem;
+  /** Jumps from where the character is; null when that cannot be counted. */
+  jumps: number | null;
+  /** Who holds the system, seen from the character; null when nobody does or it is not known. */
+  sovereignty: DiplomacyRelation | "claimed" | null;
+  onClose: () => void;
+}
+
+const STATS = [
+  ["jumps", "shipJumps"],
+  ["shipKills", "shipKills"],
+  ["podKills", "podKills"],
+  ["npcKills", "npcKills"],
+] as const;
+
+/**
+ * The system selected on the map, below it: one line about it and the last hour, then its latest
+ * killmails.
+ */
+export function SystemDock({ system, jumps, sovereignty, onClose }: SystemDockProps) {
+  const { t, i18n } = useTranslation();
+  const { stats, kills } = useSystemActivity(system.id);
+  const number = new Intl.NumberFormat(i18n.language);
+  const sites = [
+    ["zkillboard", `https://zkillboard.com/system/${String(system.id)}/`],
+    [
+      "dotlan",
+      // Dotlan writes the spaces of a name as underscores.
+      `https://evemaps.dotlan.net/system/${encodeURIComponent(system.name.replaceAll(" ", "_"))}`,
+    ],
+  ] as const;
+
+  return (
+    <section className={styles.dock} aria-label={t("system.heading")}>
+      <div className={styles.header}>
+        <div className={styles.summary}>
+          <h2 className={styles.name}>
+            {system.name}{" "}
+            <span title={t("system.security")}>
+              <SecurityBadge securityStatus={system.securityStatus} band={system.securityBand} />
+            </span>
+          </h2>
+          {system.regionName !== null && <span>{system.regionName}</span>}
+          {jumps !== null && <span>{t("report.jumps", { count: jumps })}</span>}
+          {sovereignty !== null && <span>{t(`system.sovereignty.${sovereignty}`)}</span>}
+          {stats.status === "ok" ? (
+            <div className={styles.hour}>
+              <span className={styles.muted}>{t("system.stats.heading")}</span>
+              <dl className={styles.stats}>
+                {STATS.map(([label, field]) => (
+                  <div key={field}>
+                    <dt>{t(`system.stats.${label}`)}</dt>
+                    <dd>{number.format(stats.value[field])}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ) : (
+            <span className={styles.muted} role={stats.status === "failed" ? "alert" : undefined}>
+              {t(`system.stats.${stats.status}`)}
+            </span>
+          )}
+          {sites.map(([site, href]) => (
+            <a
+              key={site}
+              className={styles.link}
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={t("system.links.label", {
+                system: system.name,
+                site: t(`system.links.${site}`),
+              })}
+            >
+              {t(`system.links.${site}`)}
+            </a>
+          ))}
+        </div>
+        <button
+          type="button"
+          className={styles.close}
+          aria-label={t("system.close")}
+          title={t("system.close")}
+          onClick={onClose}
+        >
+          <span aria-hidden="true">×</span>
+        </button>
+      </div>
+
+      <div className={styles.kills}>
+        {kills.status !== "ok" ? (
+          <p className={styles.note} role={kills.status === "failed" ? "alert" : undefined}>
+            {t(`system.kills.${kills.status}`)}
+          </p>
+        ) : (
+          <>
+            {/* Above the list: an old or incomplete list must not read as a quiet system. */}
+            {kills.stale === true && (
+              <p className={styles.note} role="alert">
+                {t("system.kills.stale")}
+              </p>
+            )}
+            {kills.value.missing !== null && (
+              <p className={styles.note} role="status">
+                {t(`system.kills.missing.${kills.value.missing}`)}
+              </p>
+            )}
+            {kills.value.kills.length === 0 ? (
+              <p className={styles.note}>{t("system.kills.empty")}</p>
+            ) : (
+              <SystemKillList kills={kills.value.kills} observedAt={kills.value.observedAt} />
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
