@@ -30,8 +30,8 @@
 | 13 | Activity | 1時間ごとの統計と直近のキルを地図に重ねる。2つに分ける。13a（完了）: Activity のドメイン（`ShipRole`・`ShipRoleClassifier`・`Killmail`・`SystemActivity`・`KillObserved`）、ESI・zKillboard のクライアントとキャッシュ、`GET /api/activity/systems` API と DI 配線。13b（完了）: web の地図の色モード `Activity`（`flashpoint`・`hot`・`busy`・`quiet`）と E2E・スクリーンショット | 完了 |
 | 14 | Pilot と Local | ローカルの貼り付けと、パイロットの評価。2つに分ける。14a（完了）: Pilot と Local のドメイン（`PilotProfile`・`CombatRecord`・`ThreatAssessment`・`LocalSnapshot`・`LocalAssessment`・`LocalAnalyzer`）、ESI・zKillboard クライアント、`POST /api/local/analyze` API と DI 配線。14b（完了）: web の `#/local` 画面（貼り付け・判定バナー・パイロット一覧）、ヘッダーの `Local` リンクと E2E・スクリーンショット | 完了 |
 | 15 | Threat | ギャングの追跡（キルメールから）。2つに分ける。15a（完了）: Threat のドメイン（`GangPolicy`・`Gang`・`GangDetector`・`GangSighted`/`GangMoved`/`GangExpired`）、`GET /api/threats/gangs` API、Local へのギャング照合統合と DI 配線。15b（完了）: web の地図の色モード `Threats`（確からしさに応じた危険色の輪）と `#/local` のギャング警告カード、E2E・スクリーンショット | 完了 |
-| 16 | 取り込み API と agent | REST の取り込み、Rust の agent（タスクトレイ） | 予定 |
-| 17 | Intel | インテルの解釈とギャングへの反映 | 予定 |
+| 16 | ログの取り込み | 送り手はまずブラウザー（[ADR 0015](adr/0015-browser-reads-logs.md)）。インテルのチャンネルだけを読み、ローカルのログは読まない。16a: 設計の文書（完了）。16b: 試作（マージしない）で、裏のタブの読み取りの遅れと権限の確認を確かめ、結果を ADR 0015 に書く。16c: 取り込み API `POST /api/ingest/events`、重複の除去、続きの行をつなぐ。16d: web のフォルダー選択と追い読み、設定画面のチャンネル選択（イシュー #41） | 進行中 |
+| 17 | Intel | インテルの解釈と地図への反映。17a: 船名の辞書（英語・日本語・中国語）を `sde:import` で作る。17b: `IntelInterpreter`（[intel-grammar.md](domain/intel-grammar.md)、作り物の例文の spec）。17c: 名前の解決（ESI `/universe/ids/` は少なめに分けて聞く）、持ち主ごとのメモリー保存、取得 API。17d: 地図の合流、破線の印、一覧。17e: ギャングへの反映 | 予定 |
 | 18 | Travel Watch | ルートの見張りと警告（音） | 予定 |
 | 19 | Hunting | 狩り場探しの画面 | 予定 |
 | 20 | 画面の分割（イシュー #62） | 左に地図、右に情報パネル。境界は左右に動かせて（ドラッグとキー）、幅を覚える。20a: 分割の画面と境界、右の上にローカルの分析（`#/local` の画面は外し、中身をパネルに移す）。ローカルは貼り付けの欄をなくし、枠の見出しのボタンでクリップボードを読んですぐ分析する（利用者の要望、2026-12-12。[ADR 0013](adr/0013-split-view.md)）。20b: その下に、選んでいる星系の情報（名前、セキュリティ、地域と星座、直近1時間の統計、直近のキルメール） | 完了 |
@@ -46,14 +46,14 @@
 1. #74 ギャングの能力（インターディクターなど）の検出（完了）
 2. #77 敵の報告の一覧（フィード。段階1のキルの記録は完了）
 3. #78 の段階1: フィードを Document Picture-in-Picture の窓に出す
-4. ゲーム内のインテルの取り込み（ステップ 16・17。#41 を含む）
+4. ゲーム内のインテルの取り込み（ステップ 16・17。順は 16b → 17a → 17b → 16c → 17c → 16d → 17d → 17e）
 5. #76 右クリックのメニュー（1キャラクター）
 6. #48 Ansiblex の取り込み
 7. #32・#31 複数のキャラクター・アカウント
 
 #62（ステップ 20）は実装済みで、利用者が試してから閉じる。
 
-agent の最初の版は Windows だけを対象にし、Rust の GNU ツールチェーン（`x86_64-pc-windows-gnu`）でビルドする。
+agent を足すときは、最初の版は Windows だけを対象にし、Rust の GNU ツールチェーン（`x86_64-pc-windows-gnu`）でビルドする。
 
 2つ目の言語を足すときは、言語の間でキーがそろっているかを確かめる仕組みも足す（キーの型は `en` だけから作るため）。
 

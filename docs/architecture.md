@@ -3,25 +3,26 @@
 ## 全体
 
 ```
-[agent（Rust、タスクトレイに常駐）]
-   チャットログ・ゲームログを読む ── REST（POST /api/ingest/events）──▶ [server（Node.js + TypeScript）] ◀── REST ──▶ [web（React）]
-                                                                          │
-                                                ESI / EVE SSO / zKillboard / CCP SDE
+[web（React）] ── インテルのログを読んで送る（POST /api/ingest/events）──▶ [server（Node.js + TypeScript）]
+      ◀──────────────────────────── REST ───────────────────────────▶          │
+                                                        ESI / EVE SSO / zKillboard / CCP SDE
+
+（後で足せる送り手: 常駐の agent。同じ取り込みの API を使う）
 ```
 
 | 部品 | 役割 | しないこと |
 |---|---|---|
-| **agent** | 利用者の PC で、ゲームのログフォルダを見張る。新しい行を「ログの種類・チャンネル名・時刻・話した人・本文」の形にして、まとめてサーバーへ送る | 意味の解釈（星系名、`nv`、`clr` など）。解釈はサーバーのドメインで行い、決まりが変わっても agent を配り直さずに済むようにする |
+| **送り手**（まず web、後で agent も可。[ADR 0015](adr/0015-browser-reads-logs.md)） | 利用者の PC で、インテルのチャンネルのログを見張る。新しい行を「ログの種類・チャンネル名・時刻・話した人・本文」の形にして、まとめてサーバーへ送る。ローカルのログは読まない | 意味の解釈（星系名、`nv`、`clr` など）。解釈はサーバーのドメインで行い、決まりが変わっても送り手を直さずに済むようにする |
 | **server** | EVE SSO のログイン、ESI と zKillboard の取得とキャッシュ、SDE の読み込み、取り込んだログの解釈、ギャングの追跡、ローカルの分析、ルートの見張り、狩り場の評価 | 画面の描画 |
 | **web** | 地図と各画面。サーバーの REST API を呼ぶ | ゲームのデータの直接取得 |
 
-## 取り込み（agent → server）
+## 取り込み（送り手 → server）
 
 - `POST /api/ingest/events` に、イベントの配列を送ります。
 - 送る単位はログの1行です。`kind`（`chat` / `game`）、`channel`、`timestamp`（UTC）、`speaker`、`text`、`characterId` を持ちます。
 - 認証は差し替えられる形にします（ポート `IngestAuthenticator`）。
-  - ローカルで動かすとき: Web の画面で発行した登録トークンを、agent の設定に入れる。
-  - クラウドで動かすとき: Web の画面で API キーを発行し、失効もできるようにする。
+  - ブラウザー（最初の送り手）: ログインのセッションを使う。
+  - agent を足すとき: Web の画面で登録トークンか API キーを発行し、失効もできるようにする。
 - WebSocket は使いません。クラウドでの運用（ロードバランサーや水平分割）をやりやすくするためです。
 
 ## 画面の更新（server → web）
@@ -53,7 +54,7 @@
 ```
 apps/web/           React（Vite）
 apps/server/        Node.js + TypeScript
-agent/              Rust（タスクトレイ）
+agent/              Rust（タスクトレイ。足すときに作る）
 packages/shared/    UI とサーバーで共有する型と、依存のない小さな補助関数（取り込みイベント、API の入出力、宇宙のファイルの型）
 data/               server と web が読む生成物（universe.json）
 docs/               設計、ドメイン、ADR、決まり
