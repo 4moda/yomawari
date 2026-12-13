@@ -1,8 +1,10 @@
 import { useCallback, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { SYSTEM_SEARCH_MIN_LENGTH } from "@yomawari/shared/map";
 import type { UniverseSystem } from "@yomawari/shared/universe";
 import { jumpDistances } from "../../domain/jump-distance.service";
+import { EVERY_REPORT } from "../../domain/report-feed.service";
 import { DismissibleNotice } from "../atoms/dismissible-notice.component";
 import type { MapColorMode } from "../atoms/map-mode-switch.component";
 import { SegmentedSwitch } from "../atoms/segmented-switch.component";
@@ -11,6 +13,7 @@ import { useApiResult } from "../hooks/use-api-result.hook";
 import { useAuth } from "../hooks/use-auth.hook";
 import { useFollowPlayer } from "../hooks/use-follow-player.hook";
 import { useGangs } from "../hooks/use-gangs.hook";
+import { useOwnWindow } from "../hooks/use-own-window.hook";
 import { useJumpBridges } from "../hooks/use-jump-bridges.hook";
 import { useKillReports } from "../hooks/use-kill-reports.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
@@ -54,12 +57,20 @@ export function AppPage() {
   const characterId = auth.state.status === "ok" ? (auth.state.value.character?.id ?? null) : null;
   // The logged-in character's Ansiblex jump bridges, drawn on the map; none while logged out.
   const jumpBridges = useJumpBridges(characterId);
+  // The feed's own window, while it is detached from the panel (ADR 0016).
+  const {
+    window: feedWindow,
+    open: openWindow,
+    close: closeFeedWindow,
+  } = useOwnWindow(t("feed.window.title"));
   // Who was seen where lately, without the character's friends: the map's markers and the feed.
-  const killReports = useKillReports(characterId);
+  const killReports = useKillReports(characterId, feedWindow);
   const { reports, now, complete, contactsMissing } = killReports;
   // Where the character is (asked again and again while logged in), and whether the map follows.
-  const player = usePlayerLocation(characterId);
+  const player = usePlayerLocation(characterId, feedWindow);
   const [following, setFollowing] = useFollowPlayer();
+  // Here, not in the feed, so that they stay when it moves between the panel and its window.
+  const [feedFilter, setFeedFilter] = useState(EVERY_REPORT);
   // What the panel's lower part shows: the feed of reports, or the selected system.
   const [panelView, setPanelView] = useState<"feed" | "system">("feed");
   // While following, the character's system becomes the selected one: when first located, when it
@@ -126,7 +137,7 @@ export function AppPage() {
   // One message at a time, below the header: a failed login (from the address), a failed log out,
   // or a search pick in J-space.
   const [notice, setNotice] = useState<
-    "auth.failed" | "auth.logoutFailed" | "search.wormhole" | null
+    "auth.failed" | "auth.logoutFailed" | "search.wormhole" | "feed.window.blocked" | null
   >(loginFailed ? "auth.failed" : null);
   // Where the focus goes when the message closes (its button goes away with it).
   const title = useRef<HTMLHeadingElement>(null);
@@ -152,6 +163,25 @@ export function AppPage() {
       if (system !== undefined) goTo(system);
     },
     [systemsById, goTo],
+  );
+  const detachFeed = useCallback(() => {
+    setNotice(null);
+    void openWindow().then((opened) => {
+      if (!opened) setNotice("feed.window.blocked");
+    });
+  }, [openWindow]);
+  // One feed, in the panel or in its own window.
+  const feed = (
+    <ReportFeed
+      reports={killReports}
+      systems={systemsById}
+      distances={distances}
+      noGates={noGates}
+      onOpen={openFromFeed}
+      filter={feedFilter}
+      onFilterChange={setFeedFilter}
+      onDetach={feedWindow === null ? detachFeed : undefined}
+    />
   );
 
   return (
@@ -246,16 +276,22 @@ export function AppPage() {
               value={panelView}
               onChange={setPanelView}
             />
-            {/* Hidden rather than removed: the feed keeps its filters and what it has seen. */}
+            {/* Hidden rather than removed: the feed keeps what it has seen. */}
             <div className={styles.view} hidden={panelView !== "feed"}>
-              <ReportFeed
-                reports={killReports}
-                systems={systemsById}
-                distances={distances}
-                noGates={noGates}
-                onOpen={openFromFeed}
-              />
+              {feedWindow === null ? (
+                feed
+              ) : (
+                <div className={styles.detached}>
+                  <p>{t("feed.window.detached")}</p>
+                  <button type="button" onClick={closeFeedWindow}>
+                    {t("feed.window.close")}
+                  </button>
+                </div>
+              )}
             </div>
+            {/* A portal keeps the same React tree: texts, data and clicks work as in the panel. */}
+            {feedWindow !== null &&
+              createPortal(<div className={styles.window}>{feed}</div>, feedWindow.document.body)}
             {panelView === "system" && (
               <div className={styles.view}>
                 <SystemPanel

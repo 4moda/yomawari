@@ -1,5 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { type ComponentProps, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { EVERY_REPORT } from "../../domain/report-feed.service";
 import type { Report, ReportPilot } from "../../domain/report.value";
 import type { Reports } from "../hooks/use-kill-reports.hook";
 import { I18nProvider } from "../providers/i18n.provider";
@@ -56,10 +58,18 @@ const distances = new Map([
   [2, 1],
 ]);
 
+type Props = Omit<ComponentProps<typeof ReportFeed>, "filter" | "onFilterChange">;
+
+/** The feed with its filters held here, as the page holds them. */
+function Filtered(props: Props) {
+  const [filter, setFilter] = useState(EVERY_REPORT);
+  return <ReportFeed {...props} filter={filter} onFilterChange={setFilter} />;
+}
+
 function show(reports: Reports, from: ReadonlyMap<number, number> | null = distances) {
   const onOpen = vi.fn();
   const feed = (value: Reports) => (
-    <ReportFeed reports={value} systems={systems} distances={from} onOpen={onOpen} />
+    <Filtered reports={value} systems={systems} distances={from} onOpen={onOpen} />
   );
   const { container, rerender } = render(feed(reports), { wrapper: I18nProvider });
   return {
@@ -80,6 +90,19 @@ describe("ReportFeed", () => {
     expect(text()).toContain("Source: zKillboard");
     fireEvent.click(screen.getByRole("button", { name: "Show Jita on the map" }));
     expect(onOpen).toHaveBeenCalledWith(1);
+  });
+
+  it("offers its own window only when it can be moved there", () => {
+    const name = { name: "Open the feed in its own window" };
+    const onDetach = vi.fn();
+    const props = { reports: read, systems, distances, onOpen: vi.fn() };
+    const { rerender } = render(<Filtered {...props} />, { wrapper: I18nProvider });
+    expect(screen.queryByRole("button", name)).toBeNull();
+
+    rerender(<Filtered {...props} onDetach={onDetach} />);
+    fireEvent.click(screen.getByRole("button", name));
+
+    expect(onDetach).toHaveBeenCalledOnce();
   });
 
   it("lights up what is new since the answer before, until the next one", () => {
@@ -192,7 +215,7 @@ describe("ReportFeed", () => {
 
   it("says why there are no jumps from a system without stargates", () => {
     const { container } = render(
-      <ReportFeed reports={read} systems={systems} distances={null} noGates onOpen={vi.fn()} />,
+      <Filtered reports={read} systems={systems} distances={null} noGates onOpen={vi.fn()} />,
       { wrapper: I18nProvider },
     );
 

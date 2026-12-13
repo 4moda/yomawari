@@ -19,11 +19,15 @@ function same(a: PlayerLocation, b: PlayerLocation): boolean {
 
 /**
  * Where the logged-in character is, asked again every few seconds. Nothing is asked while logged
- * out or while the tab is hidden. A failure (503, no network) keeps the last known place and
+ * out, or while the tab is hidden and `ownWindow` (the feed's window, which counts jumps from
+ * here) is not open. A failure (503, no network) keeps the last known place and
  * doubles the wait, up to a minute. `scopeMissing` and 401 end the asking: only a new login (which
  * loads the page again) changes them.
  */
-export function usePlayerLocation(characterId: number | null): PlayerLocation {
+export function usePlayerLocation(
+  characterId: number | null,
+  ownWindow: Window | null = null,
+): PlayerLocation {
   const api = useLocationApi();
   const [known, setKnown] = useState<{ characterId: number; location: PlayerLocation } | null>(
     null,
@@ -33,8 +37,11 @@ export function usePlayerLocation(characterId: number | null): PlayerLocation {
     if (characterId === null) return;
     let ended = false;
     let asking = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: number | undefined;
     let wait = LOCATION_POLL_MS;
+    // As in use-kill-reports: the open window's timers are not slowed like a hidden tab's.
+    const timers = ownWindow ?? window;
+    const wanted = () => ownWindow !== null || !document.hidden;
 
     // The same object while nothing changed, so a poll does not render the page again.
     const learn = (location: PlayerLocation) => {
@@ -45,7 +52,7 @@ export function usePlayerLocation(characterId: number | null): PlayerLocation {
       );
     };
     const ask = async () => {
-      clearTimeout(timer);
+      timers.clearTimeout(timer);
       timer = undefined;
       asking = true;
       const result = await api.current().catch(() => null);
@@ -61,11 +68,11 @@ export function usePlayerLocation(characterId: number | null): PlayerLocation {
       } else {
         wait = Math.min(wait * 2, LOCATION_MAX_WAIT_MS);
       }
-      if (!ended && !document.hidden) timer = setTimeout(() => void ask(), wait);
+      if (!ended && wanted()) timer = timers.setTimeout(() => void ask(), wait);
     };
     const onVisibilityChange = () => {
-      if (document.hidden) {
-        clearTimeout(timer);
+      if (!wanted()) {
+        timers.clearTimeout(timer);
         timer = undefined;
       } else if (!ended && !asking && timer === undefined) {
         void ask();
@@ -73,13 +80,13 @@ export function usePlayerLocation(characterId: number | null): PlayerLocation {
     };
 
     document.addEventListener("visibilitychange", onVisibilityChange);
-    if (!document.hidden) void ask();
+    if (wanted()) void ask();
     return () => {
       ended = true;
-      clearTimeout(timer);
+      timers.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [api, characterId]);
+  }, [api, characterId, ownWindow]);
 
   return known !== null && known.characterId === characterId ? known.location : UNKNOWN;
 }
