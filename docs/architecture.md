@@ -56,7 +56,7 @@ apps/web/           React（Vite）
 apps/server/        Node.js + TypeScript
 agent/              Rust（タスクトレイ。足すときに作る）
 packages/shared/    UI とサーバーで共有する型と、依存のない小さな補助関数（取り込みイベント、API の入出力、宇宙のファイルの型）
-data/               server と web が読む生成物（universe.json）
+data/               sde:import の生成物（server と web が読む universe.json、server が読む ships.json）
 docs/               設計、ドメイン、ADR、決まり
 ```
 

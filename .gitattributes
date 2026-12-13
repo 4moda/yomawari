@@ -2,3 +2,4 @@
 *.png binary
 *.ico binary
 data/universe.json linguist-generated
+data/ships.json linguist-generated
