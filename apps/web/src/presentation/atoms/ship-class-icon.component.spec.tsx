@@ -3,25 +3,42 @@ import { describe, expect, it } from "vitest";
 import { ShipClassIcon, ShipClassShape } from "./ship-class-icon.component";
 
 describe("ShipClassShape", () => {
-  it("draws its own shape for each class", () => {
+  it("masks each class with its own image", () => {
     const { container } = render(
       <svg>
-        {(["small", "medium", "large", "other"] as const).map((shipClass) => (
+        {(["frigate", "cruiser", "miningbarge"] as const).map((shipClass) => (
           <ShipClassShape key={shipClass} shipClass={shipClass} />
         ))}
       </svg>,
     );
-    const shapes = [...container.querySelectorAll("path")].map((p) => p.getAttribute("d"));
+    const images = [...container.querySelectorAll("image")].map((i) => i.getAttribute("href"));
+    const masks = [...container.querySelectorAll("mask")].map((m) => `url(#${m.id})`);
 
-    expect(new Set(shapes).size).toBe(4);
+    expect(new Set(images).size).toBe(3);
+    expect([...container.querySelectorAll("path")].map((p) => p.getAttribute("mask"))).toEqual(
+      masks,
+    );
+  });
+
+  it("draws a plain shape for an unknown ship", () => {
+    const { container } = render(
+      <svg>
+        <ShipClassShape shipClass="unknown" />
+      </svg>,
+    );
+
+    expect(container.querySelector("image")).toBeNull();
+    expect(container.querySelector("path[data-ship-class=unknown]")).not.toBeNull();
   });
 });
 
 describe("ShipClassIcon", () => {
-  it("is a small svg with the class's shape, hidden from screen readers", () => {
-    const { container } = render(<ShipClassIcon shipClass="large" />);
+  it("is a small svg with the class's icon, hidden from screen readers", () => {
+    const { container } = render(<ShipClassIcon shipClass="battleship" />);
 
     expect(container.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
-    expect(container.querySelector("path")?.getAttribute("data-ship-class")).toBe("large");
+    expect(container.querySelector("[data-ship-class]")?.getAttribute("data-ship-class")).toBe(
+      "battleship",
+    );
   });
 });

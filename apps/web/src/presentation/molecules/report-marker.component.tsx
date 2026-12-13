@@ -4,6 +4,7 @@ import {
   ageMinutes,
   freshness,
   type Report,
+  type ReportShip,
   type ReportShipCount,
   type Sighting,
 } from "../../domain/report.value";
@@ -11,9 +12,12 @@ import { ShipClassShape } from "../atoms/ship-class-icon.component";
 import styles from "./report-marker.module.scss";
 
 /** The radius of the enemies' ring and of the icons' circle, in screen pixels. */
-const RING = 13;
+const RING = 16;
 /** From this many pilots, one badge with their number circles instead of an icon each. */
 const COUNT_FROM = 6;
+
+const classOf = (ship: ReportShip | undefined) =>
+  shipClass(ship?.shipGroupId ?? null, ship?.shipTypeId ?? null);
 
 interface ReportMarkerProps {
   report: Report;
@@ -72,7 +76,7 @@ function Enemies({ side, now, orbiting }: { side: Sighting; now: number; orbitin
         {icons.map((ship, i) => {
           // Spread evenly, the first at the top.
           const angle = (i / icons.length) * 2 * Math.PI - Math.PI / 2;
-          const at = `${(RING * Math.cos(angle)).toFixed(1)} ${(RING * Math.sin(angle)).toFixed(1)}`;
+          const at = `${(RING * Math.cos(angle)).toFixed(0)} ${(RING * Math.sin(angle)).toFixed(0)}`;
           return (
             <g key={i} transform={`translate(${at})`}>
               {/* Turns back as much as the orbit turns, so the icon stays upright. */}
@@ -86,7 +90,8 @@ function Enemies({ side, now, orbiting }: { side: Sighting; now: number; orbitin
                   </>
                 ) : (
                   <g className={styles.icon}>
-                    <ShipClassShape shipClass={shipClass(ship.shipGroupId)} />
+                    <circle className={styles.backing} r={8} />
+                    <ShipClassShape shipClass={classOf(ship)} />
                   </g>
                 )}
               </g>
@@ -108,10 +113,9 @@ function Losses({ side, now }: { side: Sighting; now: number }) {
   return (
     <g className={styles[freshness(side.at, now)]} transform={`translate(${String(-RING - 12)} 0)`}>
       <path className={styles.cross} d="M-4-4 4 4M4-4-4 4" />
-      <g className={styles["lost-ship"]} transform="translate(-13 0)">
-        <ShipClassShape
-          shipClass={shipClass((side.pilots[0] ?? side.ships[0])?.shipGroupId ?? null)}
-        />
+      <g className={styles["lost-ship"]} transform="translate(-15 0)">
+        <circle className={styles.backing} r={8} />
+        <ShipClassShape shipClass={classOf(side.pilots[0] ?? side.ships[0])} />
       </g>
     </g>
   );

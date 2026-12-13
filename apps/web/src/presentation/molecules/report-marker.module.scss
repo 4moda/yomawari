@@ -27,7 +27,10 @@
   stroke-width: 2px;
 }
 
-.icon,
+.icon {
+  fill: var(--color-danger);
+}
+
 .count {
   fill: var(--color-danger);
   stroke: var(--color-bg);
@@ -62,6 +65,11 @@
 
 .lost-ship {
   fill: var(--color-text-muted);
+}
+
+// The bracket icons are thin lines: a dark disc keeps them apart from the ring, dots and lines.
+.backing {
+  fill: var(--color-bg);
 }
 
 // The newer the sighting, the faster the circle; a stale one stands still and fades.

@@ -106,4 +106,5 @@ apps/web/src/
     styles/        全体のスタイル（global.scss）
       themes/      色のテーマ（CSS のカスタムプロパティ）
   locales/en/      表示の文字列
+  assets/          画像（presentation が読む）
 ```
