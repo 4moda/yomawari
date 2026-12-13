@@ -115,6 +115,21 @@
   }
 }
 
+.found {
+  margin: 12px 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}
+
+.offers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
 .error {
   margin: 6px 0 0;
   color: var(--color-danger);

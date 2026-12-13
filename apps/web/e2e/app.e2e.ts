@@ -738,6 +738,8 @@ test("the settings page edits and saves settings and preserves map state on retu
     return route.fulfill({ json: stored });
   });
 
+  // Tall enough for the whole settings page, which scrolls inside itself.
+  await page.setViewportSize({ width: 1280, height: 960 });
   await page.goto("/");
   const map = page.getByRole("img", { name: "Universe map" });
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
@@ -1861,3 +1863,114 @@ for (const kind of ["Picture-in-Picture", "popup"] as const) {
     await expect(page.getByText("The feed is in its own window.")).toBeHidden();
   });
 }
+
+test("the intel channels' new log lines are sent, also after a reload (server mocked)", async ({
+  page,
+}) => {
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({
+      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+    }),
+  );
+  await page.route("https://images.evetech.net/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
+    }),
+  );
+  await page.setViewportSize({ width: 1280, height: 960 });
+  await page.route("**/api/location", (route) =>
+    route.fulfill({ json: { status: "located", systemId: 30000142 } }),
+  );
+  await page.route("**/api/jump-bridges", (route) => route.fulfill({ json: { bridges: [] } }));
+  let stored: object = { intelChannels: [], watchRange: 2, locale: "en", reportMinutes: 10 };
+  await page.route("**/api/settings", (route) => {
+    if (route.request().method() === "PUT") stored = route.request().postDataJSON() as object;
+    return route.fulfill({ json: stored });
+  });
+  const sent: { channel: string; text: string }[] = [];
+  await page.route("**/api/ingest/events", (route) => {
+    const { events } = route.request().postDataJSON() as { events: typeof sent };
+    sent.push(...events.map(({ channel, text }) => ({ channel, text })));
+    return route.fulfill({ json: { accepted: events.length, duplicates: 0, ignored: 0 } });
+  });
+  // The folder picker cannot be driven, so it gives a folder of the page's private file system:
+  // a real handle, which IndexedDB keeps and which is read like any other.
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      showDirectoryPicker: async () =>
+        (await navigator.storage.getDirectory()).getDirectoryHandle("Chatlogs", { create: true }),
+    });
+  });
+
+  /** Appends made-up lines to a log as the game writes one: UTF-16LE, a mark before each line. */
+  const write = (channel: string, texts: string[]) =>
+    page.evaluate(
+      async ([channelName, lines]) => {
+        const now = new Date().toISOString();
+        const time = `${now.slice(0, 10).replaceAll("-", ".")} ${now.slice(11, 19)}`;
+        const day = now.slice(0, 10).replaceAll("-", "");
+        const folder = await (
+          await navigator.storage.getDirectory()
+        ).getDirectoryHandle("Chatlogs", { create: true });
+        const file = await folder.getFileHandle(`${channelName}_${day}_000000_91000001.txt`, {
+          create: true,
+        });
+        const { size } = await file.getFile();
+        const header = size === 0 ? `\uFEFF\r\n  Channel Name:    ${channelName}\r\n\r\n` : "";
+        const text = header + lines.map((line) => `\uFEFF[ ${time} ] Scout > ${line}\r\n`).join("");
+        const bytes = Uint16Array.from({ length: text.length }, (_, i) => text.charCodeAt(i));
+        const writable = await file.createWritable({ keepExistingData: true });
+        await writable.write({ type: "write", position: size, data: bytes });
+        await writable.close();
+      },
+      [channel, texts] as const,
+    );
+
+  await page.goto("/#/settings");
+  await write("North Intel", ["made up one"]);
+  await write("Corp", ["not for the server"]);
+  await write("Local", ["never read"]);
+  await page.getByRole("button", { name: "Choose the Chatlogs folder" }).click();
+  await expect(page.getByText("Folder: Chatlogs")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add Corp" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add Local" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Add North Intel" }).click();
+  await page.getByRole("button", { name: "Save settings" }).click();
+
+  const main = page.getByRole("main").filter({ visible: true });
+  await expect(main.getByText("Intel logs: watching North Intel")).toBeVisible();
+  await expect(main.getByText("1 line sent")).toBeVisible();
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("settings-intel-logs.png", { fullPage: true });
+
+  // On the map too, and only what was added.
+  await page.getByRole("link", { name: "Back to the map" }).click();
+  await write("North Intel", ["made up two"]);
+  await expect(page.getByRole("banner")).toContainText("2 lines sent", { timeout: 10_000 });
+  expect(sent).toEqual([
+    { channel: "North Intel", text: "made up one" },
+    { channel: "North Intel", text: "made up two" },
+  ]);
+
+  // A reload resumes without a click, and fills in the last minutes again.
+  await page.reload();
+  await expect(page.getByRole("banner")).toContainText("Intel logs: watching 1 channel");
+  await expect(page.getByRole("banner")).toContainText("2 lines sent");
+
+  // As after a browser restart without "Allow on every visit": one button.
+  await page.addInitScript(() => {
+    Object.assign(FileSystemHandle.prototype, {
+      queryPermission: () => Promise.resolve("prompt"),
+      requestPermission: () => Promise.resolve("granted"),
+    });
+  });
+  await page.reload();
+  const resume = page.getByRole("button", { name: "Resume reading intel logs" });
+  await expect(resume).toBeVisible();
+  await expect(page.getByRole("banner")).toContainText("Some Pilot");
+  await page.mouse.move(0, 0);
+  await expect(page.getByRole("banner")).toHaveScreenshot("header-intel-resume.png");
+  await resume.click();
+  await expect(page.getByRole("banner")).toContainText("2 lines sent");
+});

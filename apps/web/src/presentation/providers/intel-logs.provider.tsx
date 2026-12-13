@@ -1,0 +1,140 @@
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import type { IngestApi } from "../../application/ingest-api.port";
+import { listChatChannels } from "../../application/list-chat-channels.usecase";
+import type { LogFolder, LogFolders } from "../../application/log-folder.port";
+import type { PollTimer } from "../../application/poll-timer.port";
+import { IntelLogSender, type SendReport } from "../../application/send-intel-logs.usecase";
+import { useCurrentSettings } from "../hooks/use-current-settings.hook";
+
+export interface IntelLogs {
+  /** False in a browser that cannot open folders. */
+  readonly supported: boolean;
+  /** The chosen log folder; null when there is none. */
+  readonly folder: LogFolder | null;
+  /** True when the user has to allow reading the folder again. */
+  readonly needsPermission: boolean;
+  /** How the sending goes; null while nothing is being sent. */
+  readonly report: SendReport | null;
+  /** The channels found in the folder; null while it cannot be read. */
+  readonly channelNames: () => Promise<readonly string[] | null>;
+  /** Both ask the user, so call them from a click. */
+  readonly chooseFolder: () => Promise<void>;
+  readonly allowReading: () => Promise<void>;
+}
+
+const IntelLogsContext = createContext<IntelLogs | null>(null);
+// Apart from the state, so that telling who is logged in does not draw the map at each report.
+const CharacterContext = createContext<((characterId: number | null) => void) | null>(null);
+
+const sameReport = (a: SendReport, b: SendReport) =>
+  a.sent === b.sent && a.problem === b.problem && a.watching.join("\n") === b.watching.join("\n");
+
+interface IntelLogsProviderProps {
+  readonly folders: LogFolders;
+  readonly api: IngestApi;
+  readonly timer: PollTimer;
+  readonly children: ReactNode;
+}
+
+/**
+ * Sends the new lines of the intel channels while a character is logged in and a folder may be
+ * read, whatever page is shown. Sits above the pages so that moving between them changes nothing.
+ */
+export function IntelLogsProvider({ folders, api, timer, children }: IntelLogsProviderProps) {
+  const [characterId, setCharacterId] = useState<number | null>(null);
+  const [access, setAccess] = useState<{ folder: LogFolder; granted: boolean } | null>(null);
+  const [report, setReport] = useState<{ of: IntelLogSender; value: SendReport } | null>(null);
+  const settings = useCurrentSettings(characterId);
+
+  useEffect(() => {
+    if (!folders.supported) return;
+    let current = true;
+    void folders
+      .remembered()
+      .then(async (folder) => folder && { folder, granted: await folder.mayRead() })
+      .then((saved) => {
+        // Not over a folder the user chose meanwhile.
+        if (current && saved !== null) setAccess((chosen) => chosen ?? saved);
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [folders]);
+
+  // A new sender, which fills in the last minutes again, for each folder and character.
+  const sender = useMemo(
+    () => (access?.granted && characterId !== null ? new IntelLogSender(access.folder, api) : null),
+    [access, characterId, api],
+  );
+
+  useEffect(() => {
+    if (sender === null || settings === null) return;
+    let current = true;
+    const poll = () => {
+      void sender
+        .poll(settings.intelChannels, settings.reportMinutes)
+        .then((value) => {
+          if (!current) return;
+          // The same object while nothing changed, so that nothing is drawn again.
+          setReport((last) =>
+            last?.of === sender && sameReport(last.value, value) ? last : { of: sender, value },
+          );
+        })
+        .catch(() => undefined);
+    };
+    poll();
+    const stop = timer.start(poll);
+    return () => {
+      current = false;
+      stop();
+    };
+  }, [sender, settings, timer]);
+
+  const actions = useMemo(
+    () => ({
+      channelNames: async () =>
+        access?.granted ? listChatChannels(access.folder, new Date()).catch(() => null) : null,
+      chooseFolder: async () => {
+        const folder = await folders.choose();
+        if (folder !== null) setAccess({ folder, granted: true });
+      },
+      allowReading: async () => {
+        if (access !== null && (await access.folder.askToRead())) {
+          setAccess({ folder: access.folder, granted: true });
+        }
+      },
+    }),
+    [access, folders],
+  );
+
+  const value: IntelLogs = {
+    supported: folders.supported,
+    folder: access?.folder ?? null,
+    needsPermission: access !== null && !access.granted,
+    report: sender !== null && report?.of === sender ? report.value : null,
+    ...actions,
+  };
+
+  return (
+    <CharacterContext value={setCharacterId}>
+      <IntelLogsContext value={value}>{children}</IntelLogsContext>
+    </CharacterContext>
+  );
+}
+
+/** The log reading, from the nearest IntelLogsProvider. Throws without one. */
+export function useIntelLogs(): IntelLogs {
+  const logs = useContext(IntelLogsContext);
+  if (logs === null) throw new Error("useIntelLogs needs an IntelLogsProvider above it");
+  return logs;
+}
+
+/** Tells the provider who is logged in: the logs are read only then. */
+export function useIntelLogsFor(characterId: number | null): void {
+  const set = useContext(CharacterContext);
+  if (set === null) throw new Error("useIntelLogsFor needs an IntelLogsProvider above it");
+  useEffect(() => {
+    set(characterId);
+  }, [set, characterId]);
+}

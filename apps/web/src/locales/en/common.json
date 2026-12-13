@@ -204,7 +204,10 @@
         "tooLong": "Channel names must be at most {{max}} characters.",
         "tooMany": "You can add at most {{max}} intel channels.",
         "duplicate": "That channel is already in the list."
-      }
+      },
+      "addLabel": "Add {{channel}}",
+      "found": "Found in your logs:",
+      "noneFound": "No chat logs found in this folder. Choose Documents\\EVE\\logs\\Chatlogs."
     },
     "watchRange": {
       "label": "Watch range",
@@ -296,6 +299,26 @@
         "cyno": "Cyno",
         "capital": "Capital"
       }
+    }
+  },
+  "intelLogs": {
+    "heading": "Intel logs",
+    "help": "Choose your Chatlogs folder (usually Documents\\EVE\\logs\\Chatlogs). Only the lines of your intel channels are sent, never Local. Keep this tab open while you play.",
+    "unsupported": "Reading game logs needs Chrome or Edge, over https or on localhost.",
+    "choose": "Choose the Chatlogs folder",
+    "folder": "Folder: {{name}}",
+    "resume": "Resume reading intel logs",
+    "resumeHint": "Choose “Allow on every visit” to skip this next time.",
+    "watching_one": "Intel logs: watching {{count}} channel",
+    "watching_other": "Intel logs: watching {{count}} channels",
+    "watchingNames": "Intel logs: watching {{channels}}",
+    "watchingNone": "Intel logs: no log file of an intel channel",
+    "sent_one": "{{count}} line sent",
+    "sent_other": "{{count}} lines sent",
+    "problem": {
+      "read": "Some log files could not be read.",
+      "send": "Sending failed, trying again.",
+      "loggedOut": "Log in again to send."
     }
   }
 }

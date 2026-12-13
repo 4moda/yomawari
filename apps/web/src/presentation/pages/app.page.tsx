@@ -23,7 +23,9 @@ import { useReportMinutes } from "../hooks/use-report-minutes.hook";
 import { useSovereignty } from "../hooks/use-sovereignty.hook";
 import { useUniverse } from "../hooks/use-universe.hook";
 import { AccountStatus } from "../molecules/account-status.component";
+import { IntelLogStatus } from "../molecules/intel-log-status.component";
 import { SystemSearch } from "../molecules/system-search.component";
+import { useIntelLogsFor } from "../providers/intel-logs.provider";
 import { LocalPanel } from "../organisms/local-panel.component";
 import { ReportFeed } from "../organisms/report-feed.component";
 import { SystemPanel } from "../organisms/system-panel.component";
@@ -58,6 +60,8 @@ export function AppPage() {
   const characterId = auth.state.status === "ok" ? (auth.state.value.character?.id ?? null) : null;
   // The logged-in character's Ansiblex jump bridges, drawn on the map; none while logged out.
   const jumpBridges = useJumpBridges(characterId);
+  // The intel logs are sent while logged in, whatever page is shown.
+  useIntelLogsFor(characterId);
   // The feed's own window, while it is detached from the panel (ADR 0016).
   const {
     window: feedWindow,
@@ -206,6 +210,7 @@ export function AppPage() {
             }}
           />
           <div className={styles.end}>
+            {characterId !== null && <IntelLogStatus />}
             <AccountStatus
               state={auth.state}
               loggingOut={auth.loggingOut}

@@ -17,6 +17,12 @@
   max-width: 560px;
 }
 
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
 .content {
   gap: 16px;
   align-items: flex-start;

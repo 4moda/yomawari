@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import { ActivityApiClient } from "./infrastructure/activity-api.client";
 import { AuthApiClient } from "./infrastructure/auth-api.client";
 import { DiplomacyApiClient } from "./infrastructure/diplomacy-api.client";
+import { BrowserLogFolders } from "./infrastructure/browser-log-folder.repository";
+import { IngestApiClient } from "./infrastructure/ingest-api.client";
 import { JumpBridgesApiClient } from "./infrastructure/jump-bridges-api.client";
 import { LocalApiClient } from "./infrastructure/local-api.client";
 import { LocationApiClient } from "./infrastructure/location-api.client";
@@ -10,11 +12,13 @@ import { MapApiClient } from "./infrastructure/map-api.client";
 import { SettingsApiClient } from "./infrastructure/settings-api.client";
 import { ThreatApiClient } from "./infrastructure/threat-api.client";
 import { UniverseFileClient } from "./infrastructure/universe-file.client";
+import { WorkerPollTimer } from "./infrastructure/worker-timer.client";
 import { SitePage } from "./presentation/pages/site.page";
 import { ActivityApiProvider } from "./presentation/providers/activity-api.provider";
 import { AuthApiProvider } from "./presentation/providers/auth-api.provider";
 import { DiplomacyApiProvider } from "./presentation/providers/diplomacy-api.provider";
 import { I18nProvider } from "./presentation/providers/i18n.provider";
+import { IntelLogsProvider } from "./presentation/providers/intel-logs.provider";
 import { JumpBridgesApiProvider } from "./presentation/providers/jump-bridges-api.provider";
 import { LocalApiProvider } from "./presentation/providers/local-api.provider";
 import { LocationApiProvider } from "./presentation/providers/location-api.provider";
@@ -42,7 +46,13 @@ createRoot(root).render(
                     <LocationApiProvider api={new LocationApiClient()}>
                       <MapApiProvider api={new MapApiClient()}>
                         <UniverseSourceProvider source={new UniverseFileClient()}>
-                          <SitePage />
+                          <IntelLogsProvider
+                            folders={new BrowserLogFolders()}
+                            api={new IngestApiClient()}
+                            timer={new WorkerPollTimer()}
+                          >
+                            <SitePage />
+                          </IntelLogsProvider>
                         </UniverseSourceProvider>
                       </MapApiProvider>
                     </LocationApiProvider>

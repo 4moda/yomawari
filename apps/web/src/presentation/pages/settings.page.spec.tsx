@@ -7,6 +7,7 @@ import type { ApiResult } from "../../application/map-api.port";
 import type { SettingsApi } from "../../application/settings-api.port";
 import { AuthApiProvider } from "../providers/auth-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
+import { IntelLogsProvider } from "../providers/intel-logs.provider";
 import { SettingsApiProvider } from "../providers/settings-api.provider";
 import { SettingsPage } from "./settings.page";
 
@@ -29,12 +30,25 @@ function fakeSettings(
   };
 }
 
+// A browser without folder access: nothing is read or sent.
+const noLogs = {
+  folders: {
+    supported: false,
+    remembered: () => Promise.resolve(null),
+    choose: () => Promise.resolve(null),
+  },
+  api: { post: () => Promise.reject(new Error("not used")) },
+  timer: { start: () => () => undefined },
+};
+
 function show(settings: SettingsApi, auth: AuthApi = fakeAuth()) {
   render(<SettingsPage />, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <I18nProvider>
         <AuthApiProvider api={auth}>
-          <SettingsApiProvider api={settings}>{children}</SettingsApiProvider>
+          <SettingsApiProvider api={settings}>
+            <IntelLogsProvider {...noLogs}>{children}</IntelLogsProvider>
+          </SettingsApiProvider>
         </AuthApiProvider>
       </I18nProvider>
     ),
