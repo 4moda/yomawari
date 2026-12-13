@@ -1,9 +1,9 @@
 import { createElement, type ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthApi } from "../../application/auth-api.port";
 import { AuthApiProvider } from "../providers/auth-api.provider";
-import { useAuth } from "./use-auth.hook";
+import { AUTH_RETRY_MAX_MS, AUTH_RETRY_MS, useAuth } from "./use-auth.hook";
 
 const pilot = { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true };
 const loggedOut = { character: null, loginAvailable: true };
@@ -23,6 +23,54 @@ function meOnce() {
 }
 
 describe("useAuth", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("asks again after a failure, waiting twice as long each time, until it is answered", async () => {
+    vi.useFakeTimers();
+    let up = false;
+    const me = vi.fn<AuthApi["me"]>(() =>
+      Promise.resolve(up ? { kind: "ok", value: pilot } : { kind: "error", code: "internal" }),
+    );
+    const { result } = render({ me, logout: () => Promise.reject(new Error("not used")) });
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+    await pass(0);
+    expect(result.current.state).toEqual({ status: "error" });
+    await pass(AUTH_RETRY_MS);
+    expect(me).toHaveBeenCalledTimes(2);
+    await pass(2 * AUTH_RETRY_MS - 1);
+    expect(me).toHaveBeenCalledTimes(2);
+    await pass(1);
+    expect(me).toHaveBeenCalledTimes(3);
+    // The wait stops growing at the maximum.
+    await pass(10 * AUTH_RETRY_MAX_MS);
+    const calls = me.mock.calls.length;
+    await pass(AUTH_RETRY_MAX_MS);
+    expect(me).toHaveBeenCalledTimes(calls + 1);
+
+    up = true;
+    await pass(AUTH_RETRY_MAX_MS);
+    expect(result.current.state).toEqual({ status: "ok", value: pilot });
+    // Answered: no more asking.
+    const answered = me.mock.calls.length;
+    await pass(10 * AUTH_RETRY_MAX_MS);
+    expect(me).toHaveBeenCalledTimes(answered);
+  });
+
+  it("stops asking once it is gone", async () => {
+    vi.useFakeTimers();
+    const me = vi.fn<AuthApi["me"]>(() => Promise.reject(new Error("offline")));
+    const { unmount } = render({ me, logout: () => Promise.reject(new Error("not used")) });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+
+    unmount();
+    await vi.advanceTimersByTimeAsync(10 * AUTH_RETRY_MAX_MS);
+
+    expect(me).toHaveBeenCalledTimes(1);
+  });
+
   it("is loading, then gives who is logged in", async () => {
     const { result } = render({
       me: () => Promise.resolve({ kind: "ok", value: pilot }),

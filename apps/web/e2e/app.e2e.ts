@@ -792,6 +792,38 @@ test("the settings page edits and saves settings and preserves map state on retu
   );
 });
 
+test("the map gets the login back after the server was unreachable at load (server mocked)", async ({
+  page,
+}) => {
+  // As while the API server restarts: the proxy answers 500 with no body.
+  let down = true;
+  await page.route("**/api/auth/me", (route) =>
+    down
+      ? route.fulfill({ status: 500, body: "" })
+      : route.fulfill({
+          json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+        }),
+  );
+  await page.route("**/api/location", (route) =>
+    route.fulfill({ json: { status: "located", systemId: 30000142 } }),
+  );
+  await page.route("**/api/jump-bridges", (route) => route.fulfill({ json: { bridges: [] } }));
+  await page.route("https://images.evetech.net/**", (route) => route.abort());
+
+  const failed = page.waitForResponse("**/api/auth/me");
+  await page.goto("/");
+  await failed;
+  await page.goto("/#/settings"); // the same document: only the hash changes
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Settings");
+
+  down = false;
+  await page.getByRole("link", { name: "Back to the map" }).click();
+
+  // The next try is a few seconds away at most.
+  await expect(page.getByRole("banner")).toContainText("Some Pilot", { timeout: 10_000 });
+  await expect(page.getByRole("button", { name: "Follow my location" })).toBeVisible();
+});
+
 test("opening #/settings while logged out shows the login-required notice", async ({ page }) => {
   // Hits the real E2E server without a session cookie (401 unauthorized through the Vite proxy).
   await page.goto("/#/settings");
