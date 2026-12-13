@@ -17,6 +17,7 @@ const LOADING: GangsState = { status: "loading", gangs: EMPTY };
 
 interface LoadedGangs {
   readonly api: ThreatApi;
+  readonly characterId: number | null;
   readonly state: Extract<GangsState, { status: "ok" | "failed" }>;
 }
 
@@ -24,9 +25,10 @@ interface LoadedGangs {
  * Active gangs for the universe map, loaded from the ThreatApiProvider ONLY while `enabled` is
  * true (threats colour mode). While loading or after any failure, `gangs` is an empty list so the
  * map keeps drawing. An answer that arrives after the mode closed or the component went away is
- * dropped.
+ * dropped. The answer depends on who is logged in (their intel and friends), so it is asked again
+ * when `characterId` changes, and another login's gangs are not shown.
  */
-export function useGangs(enabled: boolean): GangsState {
+export function useGangs(enabled: boolean, characterId: number | null): GangsState {
   const api = useThreatApi();
   const [loaded, setLoaded] = useState<LoadedGangs | null>(null);
 
@@ -41,6 +43,7 @@ export function useGangs(enabled: boolean): GangsState {
         if (result?.kind === "ok") {
           setLoaded({
             api,
+            characterId,
             state: {
               status: "ok",
               gangs: result.value.gangs,
@@ -48,14 +51,16 @@ export function useGangs(enabled: boolean): GangsState {
             },
           });
         } else {
-          setLoaded({ api, state: { status: "failed", gangs: EMPTY } });
+          setLoaded({ api, characterId, state: { status: "failed", gangs: EMPTY } });
         }
       });
     return () => {
       current = false;
     };
-  }, [api, enabled]);
+  }, [api, enabled, characterId]);
 
   if (!enabled) return IDLE;
-  return loaded !== null && loaded.api === api ? loaded.state : LOADING;
+  return loaded !== null && loaded.api === api && loaded.characterId === characterId
+    ? loaded.state
+    : LOADING;
 }

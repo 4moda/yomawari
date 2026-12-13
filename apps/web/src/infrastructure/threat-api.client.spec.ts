@@ -15,6 +15,7 @@ const sample: GangsResponse = {
       lastSystemId: 30002813,
       lastSystemName: "Tama",
       lastSeenAt: "2026-12-09T09:30:00.000Z",
+      lastSource: "killmail",
       capabilities: ["interdictor", "cyno"],
       confidence: 0.9,
       sightings: [

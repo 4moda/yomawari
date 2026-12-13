@@ -1,7 +1,8 @@
 /**
  * Path of the active threat gangs endpoint.
  * GET returns currently active gangs detected within the memory window, sorted by `lastSeenAt`
- * descending. Errors: ApiErrorResponse (api-error.ts); `unavailable` while the server has no
+ * descending. They come from killmails; with an active session also from that character's own
+ * intel, and without that character's friends as members. Errors: ApiErrorResponse (api-error.ts); `unavailable` while the server has no
  * killmail data (an empty list means no gangs were seen).
  */
 export const THREAT_GANGS_PATH = "/api/threats/gangs";
@@ -30,6 +31,8 @@ export interface GangDto {
   readonly lastSystemName: string | null;
   /** UTC ISO 8601 timestamp of the most recent sighting. */
   readonly lastSeenAt: string;
+  /** Where that sighting is from: "intel" is what a channel said, not a record. */
+  readonly lastSource: GangSightingSource;
   readonly capabilities: readonly GangCapability[];
   /** Linear decay from 1 (just seen) to 0 (expired). */
   readonly confidence: number;

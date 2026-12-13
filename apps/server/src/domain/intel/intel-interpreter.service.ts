@@ -59,9 +59,19 @@ const NOTE_WORDS: ReadonlyMap<string, readonly IntelNote[]> = new Map<string, re
   ],
 );
 
+/**
+ * Words of intel talk that are also character names. No pilot either, but unlike the words below
+ * they may say where a "clr" is meant ("home clr"), so they keep a "clr" without a system from
+ * clearing the speaker's last one.
+ */
+const INTEL_WORDS = new Set(
+  "again anom cloaky fast home hostile hostiles interceptor moving station sun undock".split(" "),
+);
+
 /** Everyday words that are also character names. They are never taken as a pilot on their own. */
-const COMMON_WORDS = new Set(
-  (
+const COMMON_WORDS = new Set([
+  ...INTEL_WORDS,
+  ...(
     "a all also an and ansiblex are as at back be been blue bookmark bookmarked but by can care cloaked " +
     "coming dead did do down fleet for from gang gates go going gone got has have he help here " +
     "his hole i in inside into is it jump jumped jumping just killed left local look looks many " +
@@ -70,7 +80,7 @@ const COMMON_WORDS = new Set(
     "show sig sorry still system that the their them then there they thera this to tried up " +
     "warp warped was we well went were wh will with wormhole you your"
   ).split(" "),
-);
+]);
 
 type Token =
   | { readonly kind: "system"; readonly id: SystemId }
@@ -143,7 +153,8 @@ export class IntelInterpreter {
     // is not understood ("AB clr": a shortened system, which may also be a character's name) must
     // not: a false "clear" is the unsafe mistake.
     const unread = (token: Token) =>
-      token.kind === "pilot" || (token.kind === "word" && !COMMON_WORDS.has(token.word));
+      token.kind === "pilot" ||
+      (token.kind === "word" && (!COMMON_WORDS.has(token.word) || INTEL_WORDS.has(token.word)));
     if (systemId === null && status === "clear" && tokens.some(unread)) return { kind: "chat" };
 
     const empty =

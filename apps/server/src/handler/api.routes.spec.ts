@@ -221,6 +221,7 @@ const threat: ApiControllers["threat"] = {
           lastSystemId: 30000142,
           lastSystemName: "Jita",
           lastSeenAt: "2026-12-08T11:30:00.000Z",
+          lastSource: "killmail",
           capabilities: ["interdictor"],
           confidence: 0.75,
           sightings: [
@@ -417,6 +418,7 @@ describe("createApiRoutes", () => {
             lastSystemId: 30000142,
             lastSystemName: "Jita",
             lastSeenAt: "2026-12-08T11:30:00.000Z",
+            lastSource: "killmail",
             capabilities: ["interdictor"],
             confidence: 0.75,
             sightings: [
@@ -431,6 +433,8 @@ describe("createApiRoutes", () => {
         ],
         observedAt: "2026-12-08T12:00:00.000Z",
       },
+      cookies: [],
+      noStore: true,
     });
   });
 
@@ -693,6 +697,7 @@ describe("createApiRoutes", () => {
             lastSystemId: 30000142,
             lastSystemName: "Jita",
             lastSeenAt: "2026-12-08T11:30:00.000Z",
+            lastSource: "killmail",
             capabilities: ["interdictor"],
             confidence: 0.75,
             sightings: [
@@ -707,6 +712,8 @@ describe("createApiRoutes", () => {
         ],
         observedAt: "2026-12-08T12:00:00.000Z",
       },
+      cookies: [],
+      noStore: true,
     });
   });
 
@@ -948,6 +955,7 @@ describe("createApiRoutes", () => {
             lastSystemId: 30000142,
             lastSystemName: "Jita",
             lastSeenAt: "2026-12-08T11:30:00.000Z",
+            lastSource: "killmail",
             capabilities: ["interdictor"],
             confidence: 0.75,
             sightings: [
@@ -962,6 +970,8 @@ describe("createApiRoutes", () => {
         ],
         observedAt: "2026-12-08T12:00:00.000Z",
       },
+      cookies: [],
+      noStore: true,
     });
   });
 

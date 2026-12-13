@@ -155,7 +155,8 @@
 - ユースケース `GetIntelReports`: 本人の報告のうち直近 N 分（N は直近のキルと同じ 5・10・15・30）を新しい順に返す。パイロットは ID と、所属のコーポ・アライアンス（ESI `POST /characters/affiliation/`、1 時間覚える）と名前、船は名前と艦種を付ける。味方は `friendly` で印を付け、除くのは web（直近のキルと同じ）。連絡先か所属が読めなければ `personalized: false`。取れないものは `null` のまま返し、失敗にしない。
 - API `GET /api/intel/reports?minutes=N`（`packages/shared/src/intel.ts`）: ログインしていなければ 401、ほかの N は 400。話した人と本文は返さない。
 - `IntelInterpreter`: 書き方の決まりは [intel-grammar.md](intel-grammar.md)。星系名と船名の辞書（*IntelDictionary*）を持つ。名前の検索はしない。行ごとに名前の候補を出し、呼ぶ側が確かめた名前を受け取って、*IntelReport* か、報告でない理由（システム、撃墜、質問、雑談）を返す。星系名のない行の *IntelReport* は星系が空で、直前の報告につなぐのは取り込みの側（ステップ 16c）。
-- ⚡`IntelReported`
+- ユースケース `GetIntelSightings`: 持ち主の持っている報告（30 分まで）のうち、`clr` でなく名前のあるものを、星系・時刻・パイロット（所属の ID。読めなければ `null`）・船・人数にして返す。話した人と本文は持たない。
+- ⚡`IntelReported`: Threat への受け渡し。今はイベントを送らず、Threat が問い合わせのたびに `GetIntelSightings` を呼ぶ（キルメールと同じく読み取り。`composition/` でつなぐ）。
 
 ## Threat（脅威）― 中核
 
@@ -163,8 +164,9 @@
   - 決まり: メンバーは `GangPolicy.minMembers` 以上、目撃は 1 件以上（満たさないと `RangeError`）。最後の目撃から `GangPolicy.memoryWindowMs` が過ぎたら期限切れ（`isGangExpired`）となり追跡を終える。確からしさ（`gangConfidence`）は最後の目撃からの経過時間で `1` から `0` へ線形に下がる。
 - 値 *GangPolicy*: 覚えておく時間（`memoryWindowMs`、既定 2 時間）と最低人数（`minMembers`、既定 3 人、下限 2）。決まりは [gang-rules.md](gang-rules.md)。
 - `GangDetector`: 観測（キルメール・インテルなど）と前回のギャング一覧から、記憶時間内の共闘者・共出現者をつないで連結成分を作り、`minMembers` 以上の塊をギャングにする。前回のギャングとメンバーが重なれば ID を引き継いで更新し、星系が変われば ⚡`GangMoved`、新規・更新は ⚡`GangSighted`、期限切れは ⚡`GangExpired` を出す。結果は最後の目撃が新しい順に並べる。
-- `observationOfKill`（キルから観測を作る）: プレイヤーの攻撃者（NPC は数えない）をメンバーにし、その船の *ShipRole* のうち *Capability* に当たるものを構成にする。
-- ユースケース `GetActiveGangs`: `GangKillSource` から記憶時間内のキルを取り、`observationOfKill` で観測にして、`GangDetector` で活動中のギャングを出して星系名と確からしさを付ける。取得に失敗したら失敗とする（「ギャングなし」にしない。API は 503、ローカルの分析はギャングの照合なしで答える）。
+- `observationOfKill`（キルから観測を作る）: プレイヤーの攻撃者（NPC は数えない。味方も除く）をメンバーにし、その船の *ShipRole* のうち *Capability* に当たるものを構成にする。
+- `observationOfIntel`（インテルの目撃から観測を作る。出どころは `intel`）: 名前の出た人（味方と、所属の分からない人は除く）をメンバーにする。決まりは [gang-rules.md](gang-rules.md)。
+- ユースケース `GetActiveGangs`: `GangKillSource` から記憶時間内のキルを取り、`observationOfKill` で観測にする。ログインしていて連絡先が読めれば、本人のインテル（`GangIntelSource`。持ち主を指定してしか聞けない）を `observationOfIntel` で足す。味方（`GangFriendSource`）と本人はメンバーにしない。`GangDetector` で活動中のギャングを出して星系名と確からしさを付ける。取得に失敗したら失敗とする（「ギャングなし」にしない。API は 503、ローカルの分析はギャングの照合なしで答える）。
   - 構成は、攻撃者（プレイヤー）の艦種から `GangShipSource` で group と *ShipRole* を引いて決める（`composition/` で Activity の `ShipGroupSource` と `ShipRoleClassifier` につなぐ）。引けなかった艦種は数えないので、構成が空でも「能力なし」とは言えない（画面は構成があるときだけ出し、「なし」とは書かない）。`cyno` は装備で決まるため、キルメールの艦種からは分からない。
 
 ## Local（ローカル）
@@ -178,7 +180,7 @@
   - §ローカルにいる味方以外のパイロットが活動中のギャングのメンバーなら、`gangMemberPresent` とともに本隊の人数・一致した名前・最後の目撃星系・構成を `gangs` に出す。
 - `matchActiveGangs`（ギャングの突き合わせ）: 味方以外のパイロットがメンバーにいる活動中のギャングを、その人たちの名前（文字コード順）を付けて出す。
 - ユースケース `AnalyzeLocal`: 取り込んだテキストを *LocalSnapshot* にし、ポート `LocalPilotLookup` で各パイロットと一致するギャングを調べて `LocalAnalyzer` で評価する。空の一覧は外部に問い合わせず `safe` を返す。
-- ユースケース `LookupLocalPilots`（`LocalPilotLookup` の中身）: 名前を ID にし、プロフィールと戦闘履歴を読んで分類し（同時に 10 人まで）、ギャングと突き合わせる。突き合わせは `matchActiveGangs`。名前が分からない人と、関係が `personalized` でないときの全員は neutral。ギャングが読めなければ、ギャングなしで答える。ほかのコンテキストから要るものは `LocalPilotSource`・`LocalRelationSource`・`LocalGangSource` で受け、`composition/` で Pilot・Diplomacy・Threat につなぐ。
+- ユースケース `LookupLocalPilots`（`LocalPilotLookup` の中身）: 名前を ID にし、プロフィールと戦闘履歴を読んで分類し（同時に 10 人まで）、ギャングと突き合わせる。突き合わせは `matchActiveGangs`。名前が分からない人と、関係が `personalized` でないときの全員は neutral。ギャングが読めなければ、ギャングなしで答える。ほかのコンテキストから要るものは `LocalPilotSource`・`LocalRelationSource`・`LocalGangSource` で受け、`composition/` で Pilot・Diplomacy・Threat につなぐ。ギャングは見ている人のもの（本人のインテルを含み、味方を除く）を聞く。
 
 ## Location（現在地）
 

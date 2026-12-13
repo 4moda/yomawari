@@ -178,6 +178,25 @@ describe("IntelInterpreter.nameCandidates", () => {
   });
 });
 
+describe("IntelInterpreter with intel words that are character names", () => {
+  const words =
+    "again anom cloaky fast home hostile hostiles interceptor moving station sun undock";
+
+  it("never asks about them or takes them as a pilot", () => {
+    for (const word of words.split(" ")) {
+      expect(interpreter.nameCandidates(message(word))).toEqual([]);
+      expect(interpreter.interpret(message(`AB-123  ${word}`), new Set([word]))).toEqual({
+        kind: "report",
+        report: nothing,
+      });
+    }
+  });
+
+  it("does not let one of them beside a clr without a system clear the last one", () => {
+    expect(read("home clr")).toEqual({ kind: "chat" });
+  });
+});
+
 describe("IntelInterpreter with hostile lines", () => {
   it("takes words that are on every object for plain words", () => {
     for (const word of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {

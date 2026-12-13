@@ -32,7 +32,14 @@ export function LocalGangAlerts({ gangs }: LocalGangAlertsProps) {
                     total: gang.memberCount,
                   })}
                 </span>
-                <span className={styles.meta}>{t("local.gangs.lastSeen", { system })}</span>
+                <span className={styles.meta}>
+                  {t(
+                    gang.lastSource === "intel"
+                      ? "local.gangs.lastSeenIntel"
+                      : "local.gangs.lastSeen",
+                    { system },
+                  )}
+                </span>
                 <span className={styles.confidence}>
                   {t("local.gangs.confidence", { percent })}
                 </span>

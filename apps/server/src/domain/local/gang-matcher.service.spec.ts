@@ -27,6 +27,7 @@ const facts = {
   lastSystemId: toSystemId(30000142),
   lastSystemName: "Jita",
   lastSeenAt: new Date("2026-12-08T11:00:00Z"),
+  lastSource: "killmail" as const,
   capabilities: ["interdictor" as const],
   confidence: 0.5,
 };

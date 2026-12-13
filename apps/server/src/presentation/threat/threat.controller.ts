@@ -7,6 +7,7 @@ import {
   GET_ACTIVE_GANGS_USECASE_TOKEN,
   type GetActiveGangsUseCase,
 } from "../../application/threat/get-active-gangs.usecase";
+import type { GangViewer } from "../../application/threat/gang-friend-source.port";
 
 /** Threat endpoints. Knows nothing about HTTP or external API shapes. */
 @injectable()
@@ -16,10 +17,11 @@ export class ThreatController {
     private readonly getActiveGangs: GetActiveGangsUseCase,
   ) {}
 
-  async gangs(): Promise<GangsResponse | ApiErrorResponse> {
+  /** `viewer` alone decides whose intel is used; null uses killmails only. */
+  async gangs(viewer: GangViewer | null): Promise<GangsResponse | ApiErrorResponse> {
     let result;
     try {
-      result = await this.getActiveGangs.execute();
+      result = await this.getActiveGangs.execute(viewer);
     } catch (error) {
       console.warn(
         `Could not detect gangs: ${error instanceof Error ? error.message : String(error)}`,
@@ -34,6 +36,7 @@ export class ThreatController {
         lastSystemId: gang.lastSystemId,
         lastSystemName: gang.lastSystemName,
         lastSeenAt: gang.lastSeenAt.toISOString(),
+        lastSource: gang.lastSource,
         capabilities: [...gang.capabilities],
         confidence: gang.confidence,
         sightings: gang.sightings.map((sighting) => ({

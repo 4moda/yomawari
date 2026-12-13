@@ -107,6 +107,7 @@ describe("analyzeLocalPilots", () => {
       lastSystemId: toSystemId(30000142),
       lastSystemName: "Jita",
       lastSeenAt: new Date("2026-12-08T11:00:00Z"),
+      lastSource: "killmail",
       capabilities: ["interdictor"],
       confidence: 0.5,
     };
@@ -117,6 +118,7 @@ describe("analyzeLocalPilots", () => {
       lastSystemId: toSystemId(30004759),
       lastSystemName: "1DQ1-A",
       lastSeenAt: new Date("2026-12-08T11:45:00Z"),
+      lastSource: "killmail",
       capabilities: ["blackOps", "cyno"],
       confidence: 0.875,
     };

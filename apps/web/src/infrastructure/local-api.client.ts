@@ -52,6 +52,7 @@ const localGangMatchSchema: z.ZodType<LocalGangMatchDto> = z.object({
   lastSystemId: z.number().int(),
   lastSystemName: z.string().nullable(),
   lastSeenAt: z.string(),
+  lastSource: z.enum(["killmail", "intel", "local"]),
   capabilities: z.array(gangCapabilitySchema),
   confidence: z.number().min(0).max(1),
 });

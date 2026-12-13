@@ -1445,4 +1445,105 @@ describe("createApp threats & local gang matching", () => {
       capabilities: ["interdictor", "heavyInterdictor", "blackOps"],
     });
   });
+
+  it("uses a character's intel in their own gangs only", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    // A login with a token for ESI, which reading the contacts (and so using intel) needs.
+    const config: AppAuth = {
+      ...auth(true),
+      sso: {
+        ...sso,
+        exchangeCode: async (code, verifier) => ({
+          ...(await sso.exchangeCode(code, verifier)),
+          refreshToken: "refresh-gang",
+        }),
+        refresh: () =>
+          Promise.resolve({
+            characterId: toCharacterId(90000001),
+            accessToken: "access-gang",
+            expiresAt: new Date(Date.now() + 20 * 60 * 1000),
+            scopes: [],
+            refreshToken: "refresh-gang",
+          }),
+      },
+    };
+    const container = createContainer(starMap, config);
+    const noKills: KillmailSource = {
+      blockedUntil: () => null,
+      historySince: () => null,
+      fetchRecentKills: () => Promise.resolve([]),
+    };
+    container.register(KILLMAIL_SOURCE_TOKEN, { useValue: noKills });
+    // Made up. No request reaches ESI.
+    const named = ["Sample Alpha", "Sample Bravo", "Sample Carol"].map((name, index) => ({
+      id: toCharacterId(90000201 + index),
+      name,
+    }));
+    container.register(CHARACTER_NAME_SOURCE_TOKEN, {
+      useValue: {
+        resolveCharacters: () =>
+          Promise.resolve(new Map(named.map((pilot) => [pilot.name.toLowerCase(), pilot]))),
+      },
+    });
+    container.register(INTEL_DIRECTORY_TOKEN, {
+      useValue: {
+        affiliationsOf: () =>
+          Promise.resolve(
+            new Map(named.map(({ id }) => [id, { corporationId: 98_000_010, allianceId: null }])),
+          ),
+        resolveNames: () => Promise.resolve(new Map()),
+        resolveShipGroups: () => Promise.resolve(new Map()),
+      },
+    });
+    container.register(CONTACTS_SOURCE_TOKEN, {
+      useValue: {
+        fetchAffiliation: () => Promise.resolve({ corporationId: null, allianceId: null }),
+        fetchContacts: () => Promise.resolve([]),
+      },
+    });
+    const app = createAppFromContainer(container, config);
+    const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
+      headers: { Cookie: "yomawari_login=st.ver" },
+    });
+    const session =
+      callback.headers
+        .getSetCookie()
+        .map((line) => line.split(";")[0] ?? "")
+        .find((pair) => pair.startsWith("yomawari_session=")) ?? "";
+    const send = (path: string, method: string, body: unknown) =>
+      app.request(path, {
+        method,
+        headers: { Cookie: session, Origin: WEB, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    await send(SETTINGS_PATH, "PUT", {
+      intelChannels: ["Sample Intel"],
+      watchRange: 2,
+      locale: "en",
+      reportMinutes: 10,
+    });
+    await send(INGEST_EVENTS_PATH, "POST", {
+      events: [
+        {
+          kind: "chat",
+          channel: "Sample Intel",
+          timestamp: new Date().toISOString(),
+          speaker: "Scout One",
+          text: `Jita  ${named.map(({ name }) => name).join("  ")}`,
+          characterId: 90000001,
+        },
+      ],
+    });
+    // The same three, held as the gangs of the sender only.
+    const gangsFor = async (headers: Record<string, string>) =>
+      (await (await app.request(THREAT_GANGS_PATH, { headers })).json()) as {
+        gangs: { memberIds: number[]; lastSource: string }[];
+      };
+
+    expect((await gangsFor({ Cookie: session })).gangs).toMatchObject([
+      { memberIds: [90000201, 90000202, 90000203], lastSource: "intel" },
+    ]);
+    expect((await gangsFor({})).gangs).toEqual([]);
+    expect((await gangsFor({ Cookie: "yomawari_session=someone-else" })).gangs).toEqual([]);
+  });
 });

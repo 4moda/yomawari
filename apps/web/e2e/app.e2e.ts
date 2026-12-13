@@ -564,6 +564,7 @@ test("the universe map switches dot colour mode to threats and draws active gang
             lastSystemId: tama,
             lastSystemName: "Tama",
             lastSeenAt: "2026-12-09T09:30:00.000Z",
+            lastSource: "killmail",
             capabilities: ["interdictor", "cyno"],
             confidence: 0.95,
             sightings: [
@@ -582,6 +583,7 @@ test("the universe map switches dot colour mode to threats and draws active gang
             lastSystemId: amamake,
             lastSystemName: "Amamake",
             lastSeenAt: "2026-12-09T08:50:00.000Z",
+            lastSource: "killmail",
             capabilities: ["blackOps"],
             confidence: 0.65,
             sightings: [
@@ -600,6 +602,7 @@ test("the universe map switches dot colour mode to threats and draws active gang
             lastSystemId: delveHub,
             lastSystemName: "1DQ1-A",
             lastSeenAt: "2026-12-09T08:15:00.000Z",
+            lastSource: "intel",
             capabilities: ["heavyInterdictor"],
             confidence: 0.35,
             sightings: [
@@ -607,7 +610,7 @@ test("the universe map switches dot colour mode to threats and draws active gang
                 systemId: delveHub,
                 systemName: "1DQ1-A",
                 observedAt: "2026-12-09T08:15:00.000Z",
-                source: "killmail",
+                source: "intel",
               },
             ],
           },
@@ -635,6 +638,7 @@ test("the universe map switches dot colour mode to threats and draws active gang
   // One path of gates + one dimmed base dot path, plus three active gang danger rings.
   await expect(layer.locator("path")).toHaveCount(2);
   await expect(layer.locator("[class*=gang-ring]")).toHaveCount(3);
+  await expect(layer.locator("[class*=gang-intel]")).toHaveCount(1);
   expect(threatRequests).toBe(1);
 
   await page.mouse.move(0, 0);
@@ -985,6 +989,7 @@ test("the Local panel analyzes the clipboard and keeps the result over a visit t
             lastSystemId: 30002813,
             lastSystemName: "Tama",
             lastSeenAt: "2026-12-09T09:10:00.000Z",
+            lastSource: "killmail",
             capabilities: ["interdictor", "cyno"],
             confidence: 0.85,
           },

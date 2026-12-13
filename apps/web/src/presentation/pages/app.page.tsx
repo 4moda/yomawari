@@ -104,7 +104,7 @@ export function AppPage() {
   // Per-system activity statistics: loaded only in activity mode.
   const activity = useActivity(colorMode === "activity");
   // Active gangs: loaded ONLY in threats mode so default Security mode makes zero threat requests.
-  const gangs = useGangs(colorMode === "threats");
+  const gangs = useGangs(colorMode === "threats", characterId);
   const modeStatus =
     colorMode === "sovereignty"
       ? sovereignty.status
@@ -277,7 +277,8 @@ export function AppPage() {
             }}
           />
         }
-        panelTop={<LocalPanel />}
+        // A result holds what this login may see, so it does not outlive it.
+        panelTop={<LocalPanel key={characterId ?? "loggedOut"} />}
         panelBottom={
           <div className={styles.lower}>
             <SegmentedSwitch
