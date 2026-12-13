@@ -1717,5 +1717,8 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
     await feed.evaluate((el) => (el.parentElement?.scrollWidth ?? 0) - el.clientWidth),
   ).toBeLessThanOrEqual(0);
   await page.mouse.move(0, 0);
+  // A new row is lit up until the next answer: have one come, however slow the steps above were.
+  await page.clock.runFor(11_000);
+  await expect(feed.locator("li[data-fresh]")).toHaveCount(0);
   await expect(page).toHaveScreenshot("report-feed-min-width.png", { fullPage: true });
 });
