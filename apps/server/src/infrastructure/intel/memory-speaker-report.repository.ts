@@ -7,7 +7,10 @@ import type { IntelReport } from "../../domain/intel/intel-report.value";
 /** The most speakers remembered for one owner; the one longest silent goes first. */
 export const SPEAKERS_PER_OWNER_MAX = 1000;
 
-/** Speakers' last reports, in memory only; dropped once no line can join them. */
+/**
+ * Speakers' last reports, in memory only. Reports that no line can join any more are dropped when
+ * the same owner puts the next one.
+ */
 @injectable()
 export class MemorySpeakerReportRepository implements SpeakerReportRepository {
   private readonly owners = new Map<OwnerId, Map<string, IntelReport>>();

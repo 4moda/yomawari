@@ -8,8 +8,8 @@ import { LOG_LINE_MAX_AGE_MS, type LogLine } from "../../domain/ingestion/log-li
 export const SEEN_LINES_PER_OWNER_MAX = 10_000;
 
 /**
- * The lines seen, in memory, as hashes only (the text is not kept). A line is forgotten once it is
- * too old to be taken again.
+ * The lines seen, in memory, as hashes only (the text is not kept). Lines too old to be taken
+ * again are dropped when the same owner adds the next one.
  */
 @injectable()
 export class MemorySeenLineRepository implements SeenLineRepository {

@@ -1,6 +1,8 @@
 /**
  * Path where a sender (the browser, later an agent) posts log lines (ADR 0015).
  * POST requires an active session. Errors: ApiErrorResponse (api-error.ts).
+ * The sender posts the lines of a channel in time order: after newer lines succeeded, it posts no
+ * older ones (a failed request is retried first), or follow-up lines cannot be joined.
  */
 export const INGEST_EVENTS_PATH = "/api/ingest/events";
 

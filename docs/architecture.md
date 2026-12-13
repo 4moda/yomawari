@@ -20,6 +20,7 @@
 
 - `POST /api/ingest/events` に、イベントの配列（`{ "events": [...] }`）を送ります。1回の行数と長さに上限があります（[contexts.md](domain/contexts.md) の Ingestion）。
 - 送る単位はログの1行です。`kind`（`chat` / `game`）、`channel`、`timestamp`（UTC）、`speaker`、`text`、`characterId` を持ちます。
+- 送り手は、同じチャンネルの行を時刻の順に送ります。新しい行の送信が成功した後に、それより古い行は送りません（失敗した分は、先に送り直します）。server は1回の要求の中は並べ直しますが、要求をまたいで古い行が後から届くと、続きの行をつなげません。
 - 認証は差し替えられる形にします（ポート `IngestAuthenticator`）。
   - ブラウザー（最初の送り手）: ログインのセッションを使う。
   - agent を足すとき: Web の画面で登録トークンか API キーを発行し、失効もできるようにする。

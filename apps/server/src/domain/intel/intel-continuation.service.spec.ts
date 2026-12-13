@@ -5,7 +5,12 @@ import {
   CONTINUATION_WINDOW_MS,
   continueReport,
 } from "./intel-continuation.service";
-import type { IntelReport } from "./intel-report.value";
+import {
+  REPORT_COUNT_MAX,
+  REPORT_PILOTS_MAX,
+  REPORT_SHIPS_MAX,
+  type IntelReport,
+} from "./intel-report.value";
 
 const AB = toSystemId(30000001);
 const CD = toSystemId(30000002);
@@ -59,6 +64,25 @@ describe("continueReport", () => {
     expect(continueReport(report({ systemId: AB, status: "clear" }), ship)).toBeNull();
     expect(continueReport(null, ship)).toBeNull();
     expect(continueReport(report({ systemId: AB }, 2000), ship)).toBeNull();
+  });
+
+  it("stays within the bounds however many lines are added", () => {
+    let joined = seen;
+    for (let i = 1; i <= 200; i++) {
+      const line = report(
+        {
+          pilots: [`Pilot ${String(i)}`],
+          shipTypeIds: Array.from({ length: 100 }, () => 1),
+          count: 999,
+        },
+        i * 1000,
+      );
+      joined = continueReport(joined, line) ?? joined;
+    }
+
+    expect(joined.pilots).toHaveLength(REPORT_PILOTS_MAX);
+    expect(joined.shipTypeIds).toHaveLength(REPORT_SHIPS_MAX);
+    expect(joined.count).toBe(REPORT_COUNT_MAX);
   });
 
   it("clears the last system on a clr without one, as long as the report can be shown", () => {

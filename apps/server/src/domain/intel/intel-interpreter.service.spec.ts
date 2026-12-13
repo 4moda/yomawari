@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { toSystemId } from "../../shared-kernel/system-id.value";
 import { createIntelDictionary } from "./intel-dictionary.value";
 import { IntelInterpreter } from "./intel-interpreter.service";
-import type { IntelReport } from "./intel-report.value";
+import { REPORT_COUNT_MAX, REPORT_SHIPS_MAX, type IntelReport } from "./intel-report.value";
 
 // Every line and name here is made up; only the shapes are those of intel.
 const AB = toSystemId(30000001);
@@ -151,5 +151,21 @@ describe("IntelInterpreter.nameCandidates", () => {
   it("asks about nothing that cannot be a name", () => {
     expect(interpreter.nameCandidates(message("on AB-123 gate  Raptor  x3 -> go"))).toEqual([]);
     expect(interpreter.nameCandidates(message("Some Pilot status?"))).toEqual([]);
+  });
+});
+
+describe("IntelInterpreter with hostile lines", () => {
+  it("takes words that are on every object for plain words", () => {
+    for (const word of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+      expect(read(`AB-123 ${word}`)).toEqual({ kind: "report", report: nothing });
+      expect(interpreter.nameCandidates(message(word))).toEqual([word]);
+    }
+  });
+
+  it("bounds the ships and people of one line", () => {
+    const line = read(`AB-123 ${"Loki x999  ".repeat(80)}${"+999  ".repeat(20)}`);
+
+    expect(line.kind === "report" && line.report.shipTypeIds).toHaveLength(REPORT_SHIPS_MAX);
+    expect(line.kind === "report" && line.report.count).toBe(REPORT_COUNT_MAX);
   });
 });

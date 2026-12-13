@@ -142,7 +142,7 @@
 - §本文は保存しない。報告はメモリーに持つ（直近キルと同じ。[ADR 0014](../adr/0014-killmail-feed.md)）。
 - §味方（直近のキルと同じ `FriendSource` の判断）は、敵の目撃にしない。
 - 船名の辞書: 公開されている船の typeID と、英語・日本語・中国語の名前。`sde:import` で作る `data/ships.json`（[ADR 0004](../adr/0004-ccp-sde-static-data.md)）。
-- ユースケース `ReceiveIntel`: 受け取った行を `IntelInterpreter` で読み、同じチャンネルで同じ人の直前の報告につなぐ（§続きの行、[intel-grammar.md](intel-grammar.md)）。直前の報告（`SpeakerReportRepository`）はメモリーに 30 分まで持つ。名前の解決と、報告の保存・取得はステップ 17c。
+- ユースケース `ReceiveIntel`: 受け取った行を `IntelInterpreter` で読み、同じチャンネルで同じ人の直前の報告につなぐ（§続きの行、[intel-grammar.md](intel-grammar.md)）。直前の報告（`SpeakerReportRepository`）はメモリーに持つ。30 分を過ぎた報告にはつながず、同じ持ち主の次の追加のときに捨てる。名前の解決と、報告の保存・取得はステップ 17c。
 - `IntelInterpreter`: 書き方の決まりは [intel-grammar.md](intel-grammar.md)。星系名と船名の辞書（*IntelDictionary*）を持つ。名前の検索はしない。行ごとに名前の候補を出し、呼ぶ側が確かめた名前を受け取って、*IntelReport* か、報告でない理由（システム、撃墜、質問、雑談）を返す。星系名のない行の *IntelReport* は星系が空で、直前の報告につなぐのは取り込みの側（ステップ 16c）。
 - ⚡`IntelReported`
 
@@ -217,7 +217,7 @@
   - （後で）ゲームログのジャンプ・戦闘の行 → ⚡`JumpObserved`、⚡`CombatObserved`
 - §ローカルのチャンネルは取り込まない。現在地は ESI から取る（[ADR 0015](../adr/0015-browser-reads-logs.md)）。
 - §どの送り手（ブラウザー、後で agent）からも同じ形で受け取る。同じチャンネル・時刻・話した人・本文の行は1回として扱う（複数のキャラクターが同じ行を書くため）。
-  - 除くのは持ち主ごと。本文は持たず、ハッシュだけをメモリーに持つ。
+  - 除くのは持ち主ごと。本文は持たず、ハッシュだけをメモリーに持つ。受け付けない古さになったハッシュは、同じ持ち主の次の行が来たときに捨てる。
 - §受け付けるのは、server の時計で 35 分前から 5 分先までの行（敵の報告を残すいちばん長い時間 30 分と、時計のずれ）。外れた行は使わない。
 - ゲームの表示言語ごとの文言の違いは、ここで吸収する。
 - 認証はポート `IngestAuthenticator`（今はブラウザーのセッション）。送った人が持ち主になる。行の `characterId`（どのキャラクターのログか）は持ち主を決めない。

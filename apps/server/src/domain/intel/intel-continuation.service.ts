@@ -1,4 +1,4 @@
-import type { IntelReport } from "./intel-report.value";
+import { boundReport, type IntelReport } from "./intel-report.value";
 
 // The rules are in docs/domain/intel-grammar.md.
 
@@ -24,7 +24,7 @@ export function continueReport(
     return elapsed <= CLEAR_WINDOW_MS ? { ...line, systemId: previous.systemId } : null;
   }
   if (elapsed > CONTINUATION_WINDOW_MS || previous.status === "clear") return null;
-  return {
+  return boundReport({
     time: line.time,
     systemId: previous.systemId,
     gateSystemId: line.gateSystemId ?? previous.gateSystemId,
@@ -36,5 +36,5 @@ export function continueReport(
         ? null
         : (previous.count ?? 0) + (line.count ?? 0),
     notes: [...new Set([...previous.notes, ...line.notes])],
-  };
+  });
 }
