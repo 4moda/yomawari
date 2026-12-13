@@ -48,6 +48,11 @@ Without it the server runs, but nobody can log in. To enable it:
    | `esi-characters.read_contacts.v1` | standings from your contacts |
    | `esi-corporations.read_contacts.v1` | standings from your corporation's contacts |
    | `esi-alliances.read_contacts.v1` | standings from your alliance's contacts |
+   | `esi-ui.write_waypoint.v1` | set destination in the game (planned, #76) |
+   | `esi-ui.open_window.v1` | open the information window in the game (planned, #76) |
+   | `esi-location.read_online.v1` | whether a character is online (planned, #76) |
+   | `esi-search.search_structures.v1` | finding Ansiblex gates (planned, #48) |
+   | `esi-universe.read_structures.v1` | reading Ansiblex gates (planned, #48) |
 
 3. Copy `apps/server/.env.example` to `apps/server/.env` and fill in the client ID and secret.
 

@@ -181,11 +181,12 @@
   text-decoration: none;
   cursor: pointer;
 
-  &:hover:not(:disabled) {
+  &:hover:not(:disabled, [aria-disabled="true"]) {
     border-color: var(--color-accent);
   }
 
-  &:disabled {
+  &:disabled,
+  &[aria-disabled="true"] {
     color: var(--color-text-muted);
     cursor: wait;
   }

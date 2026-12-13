@@ -222,6 +222,28 @@ describe("SitePage", () => {
     expect(window.history.length).toBe(length);
   });
 
+  it("does not leave the site on close after a direct open, a move to the map and back", async () => {
+    window.history.replaceState(null, "", "/#/settings");
+    const back = vi.spyOn(window.history, "back");
+    show();
+    goTo("#/");
+
+    // jsdom goes through its history on its own time.
+    window.history.back();
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toBeTruthy();
+    });
+    back.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
+
+    expect(back).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(window.location.hash).toBe("#/");
+    back.mockRestore();
+  });
+
   it("keeps the Local result over a visit to another page", async () => {
     vi.stubGlobal("navigator", {
       language: "en",

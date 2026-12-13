@@ -782,6 +782,8 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
 
   await dialog.getByRole("button", { name: "Save settings" }).click();
   await expect(dialog.getByRole("status")).toHaveText("Settings saved.");
+  // The focus stays on the button through the save.
+  await expect(dialog.getByRole("button", { name: "Save settings" })).toBeFocused();
   expect(saved).toEqual({
     intelChannels: ["Delve Intel", "Querious Intel"],
     watchRange: 5,
@@ -806,6 +808,12 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
     await expect(page).toHaveURL(/#\/$|:4173\/$/);
     await expect(link).toBeFocused();
   };
+  // A press on the backdrop released inside the dialog does not close it.
+  await page.mouse.move(20, 360);
+  await page.mouse.down();
+  await page.mouse.move(640, 360);
+  await page.mouse.up();
+  await expect(dialog).toBeVisible();
   await page.mouse.click(20, 360); // saved, so the backdrop closes it
   await closed();
   await link.click();
@@ -836,6 +844,21 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
   // A reload opens the dialog again, and closing it stays on the site.
   await link.click();
   await page.reload();
+  await expect(dialog).toBeVisible();
+  await close.click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/#\/$|:4173\/$/);
+
+  // Opened by its address, moved to the map by hand, back to the settings: there is no map to
+  // go back to from there, so closing must not leave the site.
+  await page.goto("about:blank");
+  await page.goto("/#/settings");
+  await expect(dialog).toBeVisible();
+  await page.evaluate(() => {
+    window.location.hash = "#/";
+  });
+  await expect(dialog).toBeHidden();
+  await page.goBack();
   await expect(dialog).toBeVisible();
   await close.click();
   await expect(dialog).toBeHidden();
