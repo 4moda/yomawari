@@ -1248,7 +1248,20 @@ describe("UniverseMap reports", () => {
 
     expect(svg.querySelectorAll("[data-system]")).toHaveLength(1);
     const list = screen.getByRole("list", { name: "Reports from the last 10 minutes" });
-    expect(list.textContent).toBe("Jita: 1 enemy pilot, 2 min ago. ");
+    expect(list.textContent).toBe("Jita: 1 enemy pilot, 2 min ago.");
+  });
+
+  it("marks a system that only intel reported, and says so", () => {
+    const intel = { ...enemies, count: 0, id: "a", notVisible: true };
+    const { svg } = show({
+      reports: [{ systemId: 30000142, enemies: null, losses: null, intel }],
+      now,
+    });
+
+    expect(svg.querySelectorAll("[data-system]")).toHaveLength(1);
+    expect(screen.getByRole("list", { name: /^Reports/ }).textContent).toBe(
+      "Jita: intel of enemies, number unknown, 2 min ago. No visual (nv): there, but not seen.",
+    );
   });
 });
 

@@ -5,6 +5,7 @@ import type { UniverseFile } from "@yomawari/shared/universe";
 import type { ActivityApi } from "../../application/activity-api.port";
 import type { AuthApi } from "../../application/auth-api.port";
 import type { DiplomacyApi } from "../../application/diplomacy-api.port";
+import type { IntelApi } from "../../application/intel-api.port";
 import type { JumpBridgesApi } from "../../application/jump-bridges-api.port";
 import type { LocalApi } from "../../application/local-api.port";
 import type { LocationApi } from "../../application/location-api.port";
@@ -16,6 +17,7 @@ import { ActivityApiProvider } from "../providers/activity-api.provider";
 import { AuthApiProvider } from "../providers/auth-api.provider";
 import { DiplomacyApiProvider } from "../providers/diplomacy-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
+import { IntelApiProvider } from "../providers/intel-api.provider";
 import { IntelLogsProvider } from "../providers/intel-logs.provider";
 import { JumpBridgesApiProvider } from "../providers/jump-bridges-api.provider";
 import { LocalApiProvider } from "../providers/local-api.provider";
@@ -93,6 +95,10 @@ const noLogs = {
   timer: { start: () => () => undefined },
 };
 
+const intel: IntelApi = {
+  reports: () => Promise.resolve({ kind: "error", code: "unauthorized" }),
+};
+
 function show() {
   render(<SitePage />, {
     wrapper: ({ children }: { children: ReactNode }) => (
@@ -107,7 +113,9 @@ function show() {
                       <LocationApiProvider api={location}>
                         <MapApiProvider api={api}>
                           <UniverseSourceProvider source={universe}>
-                            <IntelLogsProvider {...noLogs}>{children}</IntelLogsProvider>
+                            <IntelApiProvider api={intel}>
+                              <IntelLogsProvider {...noLogs}>{children}</IntelLogsProvider>
+                            </IntelApiProvider>
                           </UniverseSourceProvider>
                         </MapApiProvider>
                       </LocationApiProvider>

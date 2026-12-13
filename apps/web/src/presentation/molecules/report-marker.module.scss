@@ -45,6 +45,15 @@
   text-anchor: middle;
 }
 
+// Intel from the game chat: the same marks and colours as a killmail's, with a broken line.
+.ring.intel {
+  stroke-dasharray: 5 3;
+}
+
+.enemy-dot.intel {
+  stroke-dasharray: 3 2;
+}
+
 // A dark halo keeps the label readable over dots, lines and names.
 .label {
   fill: var(--color-text);

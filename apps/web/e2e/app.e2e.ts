@@ -22,6 +22,9 @@ test.beforeEach(async ({ page }) => {
       },
     }),
   );
+  await page.route("**/api/intel/reports?*", (route) =>
+    route.fulfill({ json: { reports: [], personalized: true, observedAt } }),
+  );
 });
 
 test("the app page loads and the server answers through the /api proxy", async ({ page }) => {
@@ -2045,4 +2048,122 @@ test("the intel channels' new log lines are sent, also after a reload (server mo
   await expect(page.getByRole("banner")).toHaveScreenshot("header-intel-resume.png");
   await resume.click();
   await expect(page.getByRole("banner")).toContainText("2 lines sent");
+});
+
+test("intel reports are shown with the kills, on the map and in the feed (server mocked)", async ({
+  page,
+}) => {
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({
+      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+    }),
+  );
+  await page.route("**/api/location", (route) =>
+    route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "down" } } }),
+  );
+  await page.route("**/api/jump-bridges", (route) => route.fulfill({ json: { bridges: [] } }));
+  await page.route("https://images.evetech.net/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
+    }),
+  );
+  const pilot = (characterId: number, friendly = false) => ({
+    characterId,
+    name: `Pilot ${String(characterId)}`,
+    corporationId: 98000001,
+    corporationName: "Some Corporation",
+    allianceId: 99000001,
+    allianceName: "Some Alliance",
+    friendly,
+  });
+  const line = (systemId: number, seconds: number, said: object) => ({
+    systemId,
+    gateSystemId: null,
+    reportedAt: ago(seconds),
+    status: "sighting",
+    pilots: [],
+    ships: [],
+    count: null,
+    notes: [],
+    ...said,
+  });
+  const sabre = { shipTypeId: 22456, shipGroupId: 541, shipName: "Sabre", count: 1 };
+  await page.route("**/api/intel/reports?*", (route) =>
+    route.fulfill({
+      json: {
+        personalized: true,
+        observedAt,
+        reports: [
+          // Jita: two named (one of them moved on from a kill in Perimeter), a ship and one more.
+          line(30000142, 60, { pilots: [pilot(1), pilot(30)], ships: [sabre], count: 1 }),
+          // New Caldari: seen by nobody now.
+          line(30000145, 120, { status: "notVisible" }),
+          // Maurasi: a friend, who is no enemy.
+          line(30000140, 30, { pilots: [pilot(2, true)] }),
+          // Niyabainen: cleared.
+          line(30000143, 45, { status: "clear" }),
+        ],
+      },
+    }),
+  );
+  await page.route("**/api/activity/recent-kills?*", (route) =>
+    route.fulfill({
+      json: {
+        since: ago(30 * 60),
+        truncated: false,
+        personalized: true,
+        observedAt,
+        kills: [
+          report(30000144, side(30, [25, 26], 5 * 60), nobody),
+          // Cleared by intel: only the loss stays.
+          report(30000143, side(40, [27], 4 * 60), side(50, [25], 4 * 60)),
+        ],
+      },
+    }),
+  );
+
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  const feed = page.getByRole("region", { name: "Enemy reports" });
+  await expect(feed.getByRole("button", { name: /^Show / })).toHaveText([
+    "Jita",
+    "New Caldari",
+    "Niyabainen",
+    "Perimeter",
+  ]);
+  await expect(feed).toContainText("Intel: enemies 3 \u00b7 1m");
+  await expect(feed).toContainText("Intel: enemies, number unknown \u00b7 2m");
+  // Pilot 30 is in Jita now.
+  await expect(feed).toContainText("Enemies 1 \u00b7 5m");
+  await expect(feed).not.toContainText("Pilot 2");
+
+  await page.getByLabel("Find a system").fill("Jita");
+  await page.getByRole("list", { name: "Matching systems" }).getByRole("button").first().click();
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(map.getByText("3 pilots \u00b7 1m")).toBeVisible();
+  await expect(map.getByText("intel \u00b7 2m \u00b7 nv")).toBeVisible();
+  const panel = page.getByRole("region", { name: "Selected system" });
+  await expect(panel).toContainText("Source: intel channels");
+  await expect
+    .poll(() =>
+      panel
+        .locator("img")
+        .evaluateAll((imgs) => imgs.every((img) => (img as HTMLImageElement).complete)),
+    )
+    .toBe(true);
+  await expect(page).toHaveScreenshot("universe-map-intel.png", { fullPage: true });
+
+  await page.getByRole("button", { name: "Feed", exact: true }).click();
+  await page.mouse.move(0, 0);
+  await expect
+    .poll(() =>
+      feed
+        .locator("img")
+        .evaluateAll((imgs) => imgs.every((img) => (img as HTMLImageElement).complete)),
+    )
+    .toBe(true);
+  await expect(page).toHaveScreenshot("report-feed-intel.png", { fullPage: true });
+  await feed.getByRole("combobox", { name: "Kind" }).selectOption("intel");
+  await expect(feed).toContainText("Showing 2 of 4");
 });

@@ -1,11 +1,19 @@
+import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
-import { FLEET_FROM, reportRows, shareRows, shipKey } from "../../domain/report-rows.service";
+import {
+  FLEET_FROM,
+  reportRows,
+  type ReportRow,
+  shareRows,
+  shipKey,
+  unlisted,
+} from "../../domain/report-rows.service";
 import { ageMinutes, type Report, type Sighting } from "../../domain/report.value";
 import { PilotRow } from "./pilot-row.component";
 import { ShipRow } from "./ship-row.component";
 import styles from "./report-sides.module.scss";
 
-/** How many lines of a short list are shown, both sides together. */
+/** How many lines of a short list are shown, all sides together. */
 const SHORT_ROWS = 8;
 
 interface ReportSidesProps {
@@ -21,38 +29,64 @@ interface ReportSidesProps {
   flow?: boolean;
 }
 
+/** One list: the killers, what intel said, or the losses. */
+interface Side {
+  readonly kind: "enemies" | "intel" | "losses";
+  readonly sighting: Sighting;
+  readonly rows: readonly ReportRow[];
+}
+
 /**
- * Who a report has: enemies seen, then enemies' losses, each with its age. The items are siblings,
- * laid out by the parent.
+ * Who a report has: enemies seen (killmails and intel apart, the newer first), then enemies'
+ * losses, each with its age. The items are siblings, laid out by the parent.
  */
 export function ReportSides({ report, now, detailed = false, flow = false }: ReportSidesProps) {
   const { t } = useTranslation();
-  const linesOf = (sighting: Sighting | null) =>
-    sighting === null ? [] : reportRows(sighting, !detailed && sighting.count >= FLEET_FROM);
-  const enemies = linesOf(report.enemies);
-  const losses = linesOf(report.losses);
-  const [enemyRows, lossRows] = detailed
-    ? [enemies.length, losses.length]
-    : shareRows(enemies.length, losses.length, SHORT_ROWS);
+  const sideOf = (kind: Side["kind"], sighting: Sighting | null | undefined): Side[] => {
+    if (!sighting) return [];
+    // Intel may name a fleet without its ships: then there is nothing to sum it up by.
+    const byShip = !detailed && sighting.count >= FLEET_FROM && sighting.ships.length > 0;
+    return [{ kind, sighting, rows: reportRows(sighting, byShip) }];
+  };
+  const seen = [...sideOf("enemies", report.enemies), ...sideOf("intel", report.intel)].sort(
+    (a, b) => b.sighting.at - a.sighting.at,
+  );
+  const lost = sideOf("losses", report.losses);
+  const total = (sides: Side[]) => sides.reduce((sum, { rows }) => sum + rows.length, 0);
+  const [seenLimit, lossLimit] = detailed
+    ? [total(seen), total(lost)]
+    : shareRows(total(seen), total(lost), SHORT_ROWS);
+  // The newer of the two sightings takes what it needs of their lines, the older the rest.
+  const newerLimit = Math.min(seenLimit, seen[0]?.rows.length ?? 0);
+  const limits = [newerLimit, seenLimit - newerLimit];
 
-  const side = (
-    heading: "enemiesHeading" | "lossesHeading",
-    sighting: Sighting,
-    rows: ReturnType<typeof reportRows>,
-  ) => {
-    const more = sighting.count - rows.reduce((sum, row) => sum + row.count, 0);
+  const heading = ({ kind, sighting }: Side) => {
+    const age = t("report.age", { count: ageMinutes(sighting.at, now) });
+    const { count } = sighting;
+    if (kind === "losses") return t("report.lossesHeading", { count, age });
+    if (kind === "enemies") return t("report.enemiesHeading", { count, age });
+    return count === 0
+      ? t("report.intelUnknownHeading", { age })
+      : t("report.intelHeading", { count, age });
+  };
+  const list = (side: Side, limit: number) => {
+    const rows = side.rows.slice(0, limit);
+    const more = unlisted(side.sighting, rows, side.kind === "intel");
     return (
-      <>
-        <p className={styles[heading === "enemiesHeading" ? "enemies" : "losses"]}>
-          {t(`report.${heading}`, {
-            count: sighting.count,
-            age: t("report.age", { count: ageMinutes(sighting.at, now) }),
-          })}
-        </p>
+      <Fragment key={side.kind}>
+        <p className={styles[side.kind === "losses" ? "losses" : "enemies"]}>{heading(side)}</p>
+        {side.kind === "intel" && report.intel?.notVisible && (
+          <p className={styles.note}>{t("report.notVisible")}</p>
+        )}
         <ul className={flow ? styles.flow : styles.list}>
           {rows.map((row, i) =>
             row.kind === "pilot" ? (
-              <PilotRow key={row.pilot.characterId ?? i} pilot={row.pilot} detailed={detailed} />
+              <PilotRow
+                key={row.pilot.characterId ?? i}
+                pilot={row.pilot}
+                detailed={detailed}
+                optionalShip={side.kind === "intel"}
+              />
             ) : (
               <ShipRow
                 key={`ship:${String(shipKey(row.ship))}`}
@@ -63,15 +97,14 @@ export function ReportSides({ report, now, detailed = false, flow = false }: Rep
           )}
         </ul>
         {more > 0 && <p className={styles.note}>{t("report.more", { count: more })}</p>}
-      </>
+      </Fragment>
     );
   };
 
   return (
     <>
-      {report.enemies !== null &&
-        side("enemiesHeading", report.enemies, enemies.slice(0, enemyRows))}
-      {report.losses !== null && side("lossesHeading", report.losses, losses.slice(0, lossRows))}
+      {seen.map((side, i) => list(side, limits[i] ?? 0))}
+      {lost.map((side) => list(side, lossLimit))}
     </>
   );
 }

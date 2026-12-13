@@ -14,13 +14,15 @@ interface PilotRowProps {
   pilot: ReportPilot;
   /** Also the corporation and alliance as text, and the link to the kill (the panel). */
   detailed?: boolean;
+  /** Leaves the ship out when nothing is known of it, rather than saying so (intel). */
+  optionalShip?: boolean;
 }
 
 /**
  * One pilot of a report: portrait, one logo (the alliance's, or the corporation's without one),
  * name and ship.
  */
-export function PilotRow({ pilot, detailed = false }: PilotRowProps) {
+export function PilotRow({ pilot, detailed = false, optionalShip = false }: PilotRowProps) {
   const { t } = useTranslation();
   const name = pilot.name ?? t("report.unknownPilot");
   const ship = pilot.shipName ?? t("report.unknownShip");
@@ -52,10 +54,12 @@ export function PilotRow({ pilot, detailed = false }: PilotRowProps) {
       <span className={styles.text}>
         <span className={styles.name}>{name}</span>
         {detailed && group !== "" && <span className={styles.group}>{group}</span>}
-        <span className={styles.ship}>
-          <ShipClassIcon shipClass={shipClass(pilot.shipGroupId, pilot.shipTypeId)} />
-          {ship}
-        </span>
+        {!(optionalShip && pilot.shipName === null && pilot.shipTypeId === null) && (
+          <span className={styles.ship}>
+            <ShipClassIcon shipClass={shipClass(pilot.shipGroupId, pilot.shipTypeId)} />
+            {ship}
+          </span>
+        )}
       </span>
       {detailed && pilot.link !== null && (
         <a

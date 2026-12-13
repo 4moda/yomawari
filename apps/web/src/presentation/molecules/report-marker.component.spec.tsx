@@ -103,3 +103,35 @@ describe("ReportMarker", () => {
     expect(texts()).toEqual([]);
   });
 });
+
+describe("ReportMarker with intel", () => {
+  const intel = (count: number, notVisible = false) => ({
+    ...side([]),
+    at: NOW - 60_000,
+    count,
+    id: "a",
+    notVisible,
+  });
+  const showIntel = (value: ReturnType<typeof intel>, enemies: Sighting | null = null) =>
+    show(enemies, null, { report: { systemId: 30000142, enemies, losses: null, intel: value } });
+  const dashed = (container: HTMLElement) => container.querySelector("[class*=intel]") !== null;
+
+  it("has a dashed ring, an icon of no class for each one, and says nv", () => {
+    const { container, classes, texts } = showIntel(intel(2, true));
+
+    expect(dashed(container)).toBe(true);
+    expect(classes()).toEqual(["unknown", "unknown"]);
+    expect(texts()).toEqual(["2 pilots · 1m · nv"]);
+  });
+
+  it("shows a question mark when the number is not known", () => {
+    expect(showIntel(intel(0)).texts()).toEqual(["?", "intel · 1m"]);
+  });
+
+  it("shows the killmails instead when they are newer", () => {
+    const { container, classes } = showIntel(intel(3), { ...side([pilot(1, 25)]), at: NOW });
+
+    expect(dashed(container)).toBe(false);
+    expect(classes()).toEqual(["frigate"]);
+  });
+});

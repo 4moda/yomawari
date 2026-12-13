@@ -60,6 +60,7 @@ export const ReportFeedRow = memo(Row, (before, after) => {
     before.report.systemId === after.report.systemId &&
     before.report.enemies === after.report.enemies &&
     before.report.losses === after.report.losses &&
+    before.report.intel === after.report.intel &&
     before.system === after.system &&
     before.jumps === after.jumps &&
     before.fresh === after.fresh &&

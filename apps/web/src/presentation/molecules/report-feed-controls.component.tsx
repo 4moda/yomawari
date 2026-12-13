@@ -40,6 +40,7 @@ export function ReportFeedControls({ filter, onChange, located }: ReportFeedCont
         <option value="all">{t("feed.kind.all")}</option>
         <option value="enemies">{t("feed.kind.enemies")}</option>
         <option value="losses">{t("feed.kind.losses")}</option>
+        <option value="intel">{t("feed.kind.intel")}</option>
       </select>
       <select
         aria-label={t("feed.jumps.label")}

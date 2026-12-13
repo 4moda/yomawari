@@ -50,7 +50,7 @@ import {
 import { dotSize, nearestSystem } from "../../domain/universe-pick.service";
 import { jumpDistance } from "../../domain/jump-distance.service";
 import { placeReports } from "../../domain/report-layout.service";
-import { ageMinutes, type Report } from "../../domain/report.value";
+import { ageMinutes, newestEnemies, type Report } from "../../domain/report.value";
 import { COAST_MS, coastBy, type DragMove, easeCoast } from "../../domain/drag-coast.service";
 import { FollowToggle } from "../atoms/follow-toggle.component";
 import { LocationNote } from "../atoms/location-note.component";
@@ -381,8 +381,8 @@ function viewOf(
  * A click picks the nearest system (ADR 0008); the search is the keyboard path to the same
  * systems (`centreOn`).
  *
- * Each of `reports` marks its system (`ReportMarker`): enemies seen there, and enemies who lost a
- * ship there. Which markers show details and which move follows the view where the last gesture
+ * Each of `reports` marks its system (`ReportMarker`): enemies seen there, by killmails or intel,
+ * and enemies who lost a ship there. Which markers show details and which move follows the view where the last gesture
  * ended (`placeReports`).
  *
  * A mouse resting on a system, or the keyboard focus on a reported one, shows its card
@@ -871,7 +871,7 @@ function UniverseSvg({
           className={styles["visually-hidden"]}
           aria-label={t("report.label", { minutes: reportMinutes })}
         >
-          {markers.map(({ report: { systemId, enemies, losses } }) => {
+          {markers.map(({ report: { systemId, enemies, losses, intel } }) => {
             const system = systemsById.get(systemId)?.name ?? "";
             return (
               <li key={systemId}>
@@ -889,18 +889,29 @@ function UniverseSvg({
                     onPick(systemId);
                   }}
                 >
-                  {enemies !== null &&
-                    t("report.summaryEnemies", {
-                      system,
-                      count: enemies.count,
-                      minutes: ageMinutes(enemies.at, now),
-                    })}{" "}
-                  {losses !== null &&
-                    t("report.summaryLosses", {
-                      system,
-                      count: losses.count,
-                      minutes: ageMinutes(losses.at, now),
-                    })}
+                  {[
+                    enemies !== null &&
+                      t("report.summaryEnemies", {
+                        system,
+                        count: enemies.count,
+                        minutes: ageMinutes(enemies.at, now),
+                      }),
+                    intel &&
+                      t(intel.count === 0 ? "report.summaryIntelUnknown" : "report.summaryIntel", {
+                        system,
+                        count: intel.count,
+                        minutes: ageMinutes(intel.at, now),
+                      }),
+                    intel?.notVisible && t("report.notVisible"),
+                    losses !== null &&
+                      t("report.summaryLosses", {
+                        system,
+                        count: losses.count,
+                        minutes: ageMinutes(losses.at, now),
+                      }),
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
                 </button>
               </li>
             );
@@ -973,7 +984,7 @@ function UniverseSvg({
             <PilotMarker
               raised={markers.some(
                 ({ report, detailed }) =>
-                  detailed && report.enemies !== null && report.systemId === system.id,
+                  detailed && newestEnemies(report) !== null && report.systemId === system.id,
               )}
               key={pilot.characterId}
               characterId={pilot.characterId}
