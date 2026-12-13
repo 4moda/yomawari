@@ -8,10 +8,11 @@ import {
   type SettingsDto,
   type SettingsLocale,
 } from "@yomawari/shared/settings";
+import { X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../hooks/use-auth.hook";
-import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import { useSettings, type SettingsSaveState } from "../hooks/use-settings.hook";
 import {
   IntelChannelList,
@@ -20,7 +21,6 @@ import {
 } from "../molecules/intel-channel-list.component";
 import { IntelLogSettings } from "../organisms/intel-log-settings.component";
 import { useIntelLogs } from "../providers/intel-logs.provider";
-import { AppShellTemplate } from "../templates/app-shell.template";
 import styles from "./settings.module.scss";
 
 const WATCH_RANGES = Array.from(
@@ -32,14 +32,27 @@ function isSettingsLocale(value: string): value is SettingsLocale {
   return SUPPORTED_LOCALES.some((locale) => locale === value);
 }
 
+const CATEGORIES = ["intel", "reports", "general"] as const;
+type Category = (typeof CATEGORIES)[number];
+
 interface SettingsFormProps {
+  /** The category shown; the others' fields are hidden but kept. */
+  readonly category: Category;
+  readonly onShowCategory: (category: Category) => void;
   readonly initial: SettingsDto;
   readonly saveState: SettingsSaveState;
   readonly onSave: (next: SettingsDto) => Promise<SettingsDto | null>;
   readonly onEdit: () => void;
 }
 
-function SettingsForm({ initial, saveState, onSave, onEdit }: SettingsFormProps) {
+function SettingsForm({
+  category,
+  onShowCategory,
+  initial,
+  saveState,
+  onSave,
+  onEdit,
+}: SettingsFormProps) {
   const { t } = useTranslation();
   const watchRangeId = useId();
   const watchRangeHelpId = useId();
@@ -55,6 +68,15 @@ function SettingsForm({ initial, saveState, onSave, onEdit }: SettingsFormProps)
   const [locale, setLocale] = useState<SettingsLocale>(initial.locale);
   const [reportMinutes, setReportMinutes] = useState<ReportMinutes>(initial.reportMinutes);
   const saving = saveState === "saving";
+  const unsaved =
+    channelDraft !== "" ||
+    JSON.stringify([intelChannels, watchRange, locale, reportMinutes]) !==
+      JSON.stringify([
+        initial.intelChannels,
+        initial.watchRange,
+        initial.locale,
+        initial.reportMinutes,
+      ]);
   // The channels the log folder shows, to choose from; listed again for another folder.
   const { channelNames } = useIntelLogs();
   const [found, setFound] = useState<readonly string[] | null>(null);
@@ -71,6 +93,8 @@ function SettingsForm({ initial, saveState, onSave, onEdit }: SettingsFormProps)
   return (
     <form
       className={styles.form}
+      // Read by the dialog: a click beside it must not throw these edits away.
+      data-unsaved={unsaved || undefined}
       onSubmit={(event) => {
         event.preventDefault();
         let nextChannels = intelChannels;
@@ -78,7 +102,11 @@ function SettingsForm({ initial, saveState, onSave, onEdit }: SettingsFormProps)
           // Validate pending input so typed channels are not silently dropped on Save.
           const problem = validateIntelChannel(channelDraft, intelChannels);
           if (problem !== null) {
-            setChannelError(problem);
+            // Shown first: a hidden input cannot take the focus.
+            flushSync(() => {
+              onShowCategory("intel");
+              setChannelError(problem);
+            });
             channelInputRef.current?.focus();
             return;
           }
@@ -100,107 +128,113 @@ function SettingsForm({ initial, saveState, onSave, onEdit }: SettingsFormProps)
         });
       }}
     >
-      <IntelChannelList
-        channels={intelChannels}
-        draft={channelDraft}
-        error={channelError}
-        disabled={saving}
-        inputRef={channelInputRef}
-        found={found}
-        onDraftChange={(nextDraft) => {
-          setChannelDraft(nextDraft);
-          onEdit();
-        }}
-        onErrorChange={setChannelError}
-        onChange={(next) => {
-          setIntelChannels(next);
-          onEdit();
-        }}
-      />
-
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor={watchRangeId}>
-          {t("settings.watchRange.label")}
-        </label>
-        <p id={watchRangeHelpId} className={styles.help}>
-          {t("settings.watchRange.help")}
-        </p>
-        <select
-          id={watchRangeId}
-          className={styles.select}
-          value={watchRange}
+      <div hidden={category !== "intel"}>
+        <IntelChannelList
+          channels={intelChannels}
+          draft={channelDraft}
+          error={channelError}
           disabled={saving}
-          aria-describedby={watchRangeHelpId}
-          onChange={(event) => {
-            setWatchRange(Number(event.target.value));
+          inputRef={channelInputRef}
+          found={found}
+          onDraftChange={(nextDraft) => {
+            setChannelDraft(nextDraft);
             onEdit();
           }}
-        >
-          {WATCH_RANGES.map((jumps) => (
-            <option key={jumps} value={jumps}>
-              {t("settings.watchRange.option", { count: jumps })}
-            </option>
-          ))}
-        </select>
+          onErrorChange={setChannelError}
+          onChange={(next) => {
+            setIntelChannels(next);
+            onEdit();
+          }}
+        />
       </div>
 
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor={reportMinutesId}>
-          {t("settings.reportMinutes.label")}
-        </label>
-        <p id={reportMinutesHelpId} className={styles.help}>
-          {t("settings.reportMinutes.help")}
-        </p>
-        <select
-          id={reportMinutesId}
-          className={styles.select}
-          value={reportMinutes}
-          disabled={saving}
-          aria-describedby={reportMinutesHelpId}
-          onChange={(event) => {
-            const chosen = REPORT_MINUTES_CHOICES.find(
-              (minutes) => String(minutes) === event.target.value,
-            );
-            if (chosen !== undefined) {
-              setReportMinutes(chosen);
+      <div className={styles.group} hidden={category !== "reports"}>
+        <div className={styles.field}>
+          <label className={styles.label} htmlFor={watchRangeId}>
+            {t("settings.watchRange.label")}
+          </label>
+          <p id={watchRangeHelpId} className={styles.help}>
+            {t("settings.watchRange.help")}
+          </p>
+          <select
+            id={watchRangeId}
+            className={styles.select}
+            value={watchRange}
+            disabled={saving}
+            aria-describedby={watchRangeHelpId}
+            onChange={(event) => {
+              setWatchRange(Number(event.target.value));
               onEdit();
-            }
-          }}
-        >
-          {REPORT_MINUTES_CHOICES.map((minutes) => (
-            <option key={minutes} value={minutes}>
-              {t("settings.reportMinutes.option", { count: minutes })}
-            </option>
-          ))}
-        </select>
+            }}
+          >
+            {WATCH_RANGES.map((jumps) => (
+              <option key={jumps} value={jumps}>
+                {t("settings.watchRange.option", { count: jumps })}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className={styles.field}>
+          <label className={styles.label} htmlFor={reportMinutesId}>
+            {t("settings.reportMinutes.label")}
+          </label>
+          <p id={reportMinutesHelpId} className={styles.help}>
+            {t("settings.reportMinutes.help")}
+          </p>
+          <select
+            id={reportMinutesId}
+            className={styles.select}
+            value={reportMinutes}
+            disabled={saving}
+            aria-describedby={reportMinutesHelpId}
+            onChange={(event) => {
+              const chosen = REPORT_MINUTES_CHOICES.find(
+                (minutes) => String(minutes) === event.target.value,
+              );
+              if (chosen !== undefined) {
+                setReportMinutes(chosen);
+                onEdit();
+              }
+            }}
+          >
+            {REPORT_MINUTES_CHOICES.map((minutes) => (
+              <option key={minutes} value={minutes}>
+                {t("settings.reportMinutes.option", { count: minutes })}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor={localeId}>
-          {t("settings.locale.label")}
-        </label>
-        <p id={localeHelpId} className={styles.help}>
-          {t("settings.locale.help")}
-        </p>
-        <select
-          id={localeId}
-          className={styles.select}
-          value={locale}
-          disabled={saving}
-          aria-describedby={localeHelpId}
-          onChange={(event) => {
-            if (isSettingsLocale(event.target.value)) {
-              setLocale(event.target.value);
-              onEdit();
-            }
-          }}
-        >
-          {SUPPORTED_LOCALES.map((code) => (
-            <option key={code} value={code}>
-              {t(`settings.locale.options.${code}`)}
-            </option>
-          ))}
-        </select>
+      <div hidden={category !== "general"}>
+        <div className={styles.field}>
+          <label className={styles.label} htmlFor={localeId}>
+            {t("settings.locale.label")}
+          </label>
+          <p id={localeHelpId} className={styles.help}>
+            {t("settings.locale.help")}
+          </p>
+          <select
+            id={localeId}
+            className={styles.select}
+            value={locale}
+            disabled={saving}
+            aria-describedby={localeHelpId}
+            onChange={(event) => {
+              if (isSettingsLocale(event.target.value)) {
+                setLocale(event.target.value);
+                onEdit();
+              }
+            }}
+          >
+            {SUPPORTED_LOCALES.map((code) => (
+              <option key={code} value={code}>
+                {t(`settings.locale.options.${code}`)}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       <div className={styles.actions}>
@@ -222,67 +256,140 @@ function SettingsForm({ initial, saveState, onSave, onEdit }: SettingsFormProps)
   );
 }
 
-/**
- * The logged-in pilot's settings: intel channels, route watch range, how long enemy
- * reports stay, and display language.
- * Reached at `#/settings` from the header when logged in.
- */
-export function SettingsPage() {
+/** The dialog's inside, mounted only while it is open: it reads the settings each time. */
+function SettingsContent() {
   const { t } = useTranslation();
   const auth = useAuth();
   const { state, saveState, reload, save, clearSaveState } = useSettings();
   const loginAvailable = auth.state.status === "ok" && auth.state.value.loginAvailable;
+  const [category, setCategory] = useState<Category>("intel");
+
+  if (state.status !== "ok") {
+    return (
+      <div className={styles.content}>
+        {state.status === "loading" && <p className={styles.message}>{t("settings.loading")}</p>}
+
+        {state.status === "unauthorized" && (
+          <>
+            <p className={styles.message}>{t("settings.unauthorized")}</p>
+            {loginAvailable && (
+              <a className={styles.button} href={AUTH_LOGIN_PATH}>
+                {t("auth.logIn")}
+              </a>
+            )}
+          </>
+        )}
+
+        {state.status === "failed" && (
+          <>
+            <p role="alert" className={styles.error}>
+              {t("settings.failed")}
+            </p>
+            <button type="button" className={styles.button} onClick={reload}>
+              {t("settings.retry")}
+            </button>
+          </>
+        )}
+      </div>
+    );
+  }
 
   return (
-    <AppShellTemplate
-      header={
-        <>
-          {/* Takes the focus when the page opens (tabindex -1: from code only). */}
-          <h1 className={styles.title} tabIndex={-1}>
-            {t("settings.title")}
-          </h1>
-          <a className={styles.link} href={PAGE_HASH.map}>
-            {t("settings.back")}
-          </a>
-        </>
-      }
-    >
-      {state.status === "loading" && <p className={styles.message}>{t("settings.loading")}</p>}
-
-      {state.status === "unauthorized" && (
-        <div className={styles.content}>
-          <p className={styles.message}>{t("settings.unauthorized")}</p>
-          {loginAvailable && (
-            <a className={styles.button} href={AUTH_LOGIN_PATH}>
-              {t("auth.logIn")}
-            </a>
-          )}
-        </div>
-      )}
-
-      {state.status === "failed" && (
-        <div className={styles.content}>
-          <p role="alert" className={styles.error}>
-            {t("settings.failed")}
-          </p>
-          <button type="button" className={styles.button} onClick={reload}>
-            {t("settings.retry")}
+    <div className={styles.body}>
+      <nav className={styles.categories} aria-label={t("settings.categories.label")}>
+        {CATEGORIES.map((name) => (
+          <button
+            key={name}
+            type="button"
+            className={styles.category}
+            aria-current={category === name}
+            onClick={() => {
+              setCategory(name);
+            }}
+          >
+            {t(`settings.categories.${name}`)}
           </button>
-        </div>
-      )}
-
-      {state.status === "ok" && (
-        <div className={styles.sections}>
-          {/* Outside the form: the folder is this browser's, not a saved setting. */}
+        ))}
+      </nav>
+      <div className={styles.content}>
+        {/* Outside the form: the folder is this browser's, not a saved setting. */}
+        <div hidden={category !== "intel"}>
           <IntelLogSettings />
-          <SettingsForm
-            initial={state.value}
-            saveState={saveState}
-            onSave={save}
-            onEdit={clearSaveState}
-          />
         </div>
+        <SettingsForm
+          category={category}
+          onShowCategory={setCategory}
+          initial={state.value}
+          saveState={saveState}
+          onSave={save}
+          onEdit={clearSaveState}
+        />
+      </div>
+    </div>
+  );
+}
+
+interface SettingsPageProps {
+  readonly open: boolean;
+  /** Asked to close: the close button, Esc or a click beside the dialog. May be called twice. */
+  readonly onClose: () => void;
+}
+
+/**
+ * The logged-in pilot's settings: intel channels, route watch range, how long enemy
+ * reports stay, and display language. A modal dialog over the page, open at `#/settings`.
+ */
+export function SettingsPage({ open, onClose }: SettingsPageProps) {
+  const { t } = useTranslation();
+  const titleId = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const pressedBeside = useRef(false);
+
+  // No cleanup: closing there would send a close event in StrictMode's second run.
+  useEffect(() => {
+    const element = dialog.current;
+    if (element === null || element.open === open) return;
+    // The browser moves the focus in, keeps it there, and gives it back on close().
+    if (open) element.showModal();
+    else element.close();
+  }, [open]);
+
+  return (
+    <dialog
+      ref={dialog}
+      className={styles.dialog}
+      aria-labelledby={titleId}
+      // Esc closes the dialog by itself.
+      onClose={onClose}
+      // A click on the backdrop has the dialog itself as its target. The press must start there
+      // too, so that a text selection dragged out of the dialog does not close it.
+      onPointerDown={(event) => {
+        pressedBeside.current = event.target === event.currentTarget;
+      }}
+      onClick={(event) => {
+        if (!pressedBeside.current || event.target !== event.currentTarget) return;
+        // Easy to do by accident, so not with unsaved edits.
+        if (event.currentTarget.querySelector("[data-unsaved]") === null) onClose();
+      }}
+    >
+      {open && (
+        <>
+          <div className={styles.header}>
+            <h2 id={titleId} className={styles.title}>
+              {t("settings.title")}
+            </h2>
+            <button
+              type="button"
+              className={styles.close}
+              aria-label={t("settings.close")}
+              onClick={onClose}
+            >
+              <X size={18} aria-hidden />
+            </button>
+          </div>
+          <SettingsContent />
+        </>
       )}
-    </AppShellTemplate>
+    </dialog>
   );
 }
