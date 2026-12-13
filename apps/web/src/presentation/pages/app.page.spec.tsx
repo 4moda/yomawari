@@ -16,6 +16,7 @@ import { ActivityApiProvider } from "../providers/activity-api.provider";
 import { AuthApiProvider } from "../providers/auth-api.provider";
 import { DiplomacyApiProvider } from "../providers/diplomacy-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
+import { IntelLogsProvider } from "../providers/intel-logs.provider";
 import { JumpBridgesApiProvider } from "../providers/jump-bridges-api.provider";
 import { LocalApiProvider } from "../providers/local-api.provider";
 import { LocationApiProvider } from "../providers/location-api.provider";
@@ -211,6 +212,17 @@ function fakeSettings(): SettingsApi {
   };
 }
 
+// A browser without folder access: nothing is read or sent.
+const noLogs = {
+  folders: {
+    supported: false,
+    remembered: () => Promise.resolve(null),
+    choose: () => Promise.resolve(null),
+  },
+  api: { post: () => Promise.reject(new Error("not used")) },
+  timer: { start: () => () => undefined },
+};
+
 function show(
   api: MapApi,
   source: UniverseSource = universe,
@@ -234,7 +246,7 @@ function show(
                       <LocationApiProvider api={location}>
                         <MapApiProvider api={api}>
                           <UniverseSourceProvider source={source}>
-                            {children}
+                            <IntelLogsProvider {...noLogs}>{children}</IntelLogsProvider>
                           </UniverseSourceProvider>
                         </MapApiProvider>
                       </LocationApiProvider>

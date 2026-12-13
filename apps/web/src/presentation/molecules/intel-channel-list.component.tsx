@@ -28,6 +28,8 @@ interface IntelChannelListProps {
   readonly error: IntelChannelError | null;
   readonly disabled: boolean;
   readonly inputRef?: RefObject<HTMLInputElement | null>;
+  /** Channels found in the log folder, to add with a click; null while there is no listing. */
+  readonly found?: readonly string[] | null;
   readonly onDraftChange: (draft: string) => void;
   readonly onErrorChange: (error: IntelChannelError | null) => void;
   readonly onChange: (channels: readonly string[]) => void;
@@ -47,6 +49,7 @@ export function IntelChannelList({
   error,
   disabled,
   inputRef,
+  found = null,
   onDraftChange,
   onErrorChange,
   onChange,
@@ -81,6 +84,17 @@ export function IntelChannelList({
     onChange([...channels, draft.trim()]);
     onDraftChange("");
     onErrorChange(null);
+    resolvedInputRef.current?.focus();
+  }
+
+  // Without those in the list already, and those the list would refuse.
+  const offered = (found ?? []).filter((name) => validateIntelChannel(name, channels) === null);
+
+  function addFound(name: string) {
+    if (disabled) return;
+    onChange([...channels, name]);
+    onErrorChange(null);
+    // The pressed button goes away.
     resolvedInputRef.current?.focus();
   }
 
@@ -176,6 +190,32 @@ export function IntelChannelList({
         <p id={errorId} role="alert" className={styles.error}>
           {errorMessage(error)}
         </p>
+      )}
+
+      {found !== null && found.length === 0 && (
+        <p className={styles.found}>{t("settings.channels.noneFound")}</p>
+      )}
+      {offered.length > 0 && (
+        <div className={styles.found}>
+          {t("settings.channels.found")}
+          <ul className={styles.offers}>
+            {offered.map((name) => (
+              <li key={name.toLowerCase()}>
+                <button
+                  type="button"
+                  className={styles.add}
+                  disabled={disabled}
+                  aria-label={t("settings.channels.addLabel", { channel: name })}
+                  onClick={() => {
+                    addFound(name);
+                  }}
+                >
+                  {name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   );

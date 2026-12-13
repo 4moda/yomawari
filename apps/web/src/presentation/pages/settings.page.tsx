@@ -8,7 +8,7 @@ import {
   type SettingsDto,
   type SettingsLocale,
 } from "@yomawari/shared/settings";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../hooks/use-auth.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
@@ -18,6 +18,8 @@ import {
   validateIntelChannel,
   type IntelChannelError,
 } from "../molecules/intel-channel-list.component";
+import { IntelLogSettings } from "../organisms/intel-log-settings.component";
+import { useIntelLogs } from "../providers/intel-logs.provider";
 import { AppShellTemplate } from "../templates/app-shell.template";
 import styles from "./settings.module.scss";
 
@@ -53,6 +55,18 @@ function SettingsForm({ initial, saveState, onSave, onEdit }: SettingsFormProps)
   const [locale, setLocale] = useState<SettingsLocale>(initial.locale);
   const [reportMinutes, setReportMinutes] = useState<ReportMinutes>(initial.reportMinutes);
   const saving = saveState === "saving";
+  // The channels the log folder shows, to choose from; listed again for another folder.
+  const { channelNames } = useIntelLogs();
+  const [found, setFound] = useState<readonly string[] | null>(null);
+  useEffect(() => {
+    let current = true;
+    void channelNames().then((names) => {
+      if (current) setFound(names);
+    });
+    return () => {
+      current = false;
+    };
+  }, [channelNames]);
 
   return (
     <form
@@ -92,6 +106,7 @@ function SettingsForm({ initial, saveState, onSave, onEdit }: SettingsFormProps)
         error={channelError}
         disabled={saving}
         inputRef={channelInputRef}
+        found={found}
         onDraftChange={(nextDraft) => {
           setChannelDraft(nextDraft);
           onEdit();
@@ -257,12 +272,16 @@ export function SettingsPage() {
       )}
 
       {state.status === "ok" && (
-        <SettingsForm
-          initial={state.value}
-          saveState={saveState}
-          onSave={save}
-          onEdit={clearSaveState}
-        />
+        <div className={styles.sections}>
+          {/* Outside the form: the folder is this browser's, not a saved setting. */}
+          <IntelLogSettings />
+          <SettingsForm
+            initial={state.value}
+            saveState={saveState}
+            onSave={save}
+            onEdit={clearSaveState}
+          />
+        </div>
       )}
     </AppShellTemplate>
   );
