@@ -30,6 +30,8 @@ if (process.env["YOMAWARI_NO_ENV_FILE"] !== "1" && existsSync(envFile)) {
 }
 
 const port = Number(process.env["PORT"] ?? 3000);
+// Only this PC reaches the server, unless YOMAWARI_HOST names another address to listen on.
+const hostname = process.env["YOMAWARI_HOST"] || "127.0.0.1";
 // The committed universe file by default; UNIVERSE_PATH (when not empty) points to another one.
 const universePath = process.env["UNIVERSE_PATH"] || resolve(repoRoot, "data/universe.json");
 // The local database (ADR 0009): a relative YOMAWARI_DB_PATH is taken from the repository root,
@@ -77,6 +79,7 @@ if (process.env["YOMAWARI_KILL_FEED"] !== "off") {
   console.log(`zKillboard feed: state in ${R2Z2_STATE_PATH}`);
   container.resolve(ZKILLBOARD_FEED_TOKEN).start(() => new R2z2StateRepository(R2Z2_STATE_PATH));
 }
-serve({ fetch: app.fetch, port }, (info) => {
-  console.log(`yomawari server listening on http://localhost:${String(info.port)}`);
+serve({ fetch: app.fetch, port, hostname }, (info) => {
+  const host = info.family === "IPv6" ? `[${info.address}]` : info.address;
+  console.log(`yomawari server listening on http://${host}:${String(info.port)}`);
 });

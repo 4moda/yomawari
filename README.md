@@ -31,7 +31,7 @@ yarn install
 yarn check     # lint, format, types, file rules, tests, build
 ```
 
-`yarn workspace @yomawari/server dev` starts the API on port 3000. `yarn workspace @yomawari/web dev` starts the UI and proxies `/api` to it.
+`yarn workspace @yomawari/server dev` starts the API on port 3000, reachable from this PC only (set `YOMAWARI_HOST` to listen on another address). `yarn workspace @yomawari/web dev` starts the UI and proxies `/api` to it.
 
 `yarn workspace @yomawari/server sde:import` refreshes the universe file (`data/universe.json`, the map for the server and the web) from CCP's static data export; commit the changed file. The server loads this file at startup; set `UNIVERSE_PATH` to load another one.
 

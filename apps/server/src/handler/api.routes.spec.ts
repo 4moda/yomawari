@@ -249,6 +249,15 @@ const location: ApiControllers["location"] = {
 };
 
 const ingest: ApiControllers["ingest"] = {
+  refuse: (cookies) =>
+    Promise.resolve(
+      cookies.session === "s1"
+        ? null
+        : {
+            body: apiError("unauthorized", "Login required"),
+            clearSession: cookies.session !== undefined,
+          },
+    ),
   post: (cookies, body) =>
     Promise.resolve(
       cookies.session === "s1"
@@ -356,6 +365,15 @@ describe("createApiRoutes", () => {
     expect(await ingest.handle({ query: {}, cookies: { yomawari_session: "old" } })).toMatchObject({
       status: 401,
       cookies: [{ name: "yomawari_session", value: "", maxAgeSeconds: 0 }],
+    });
+    // Before the body is read, only a sender without a login is turned away.
+    expect(await ingest.refuse?.({ query: {}, cookies: { yomawari_session: "s1" } })).toBeNull();
+    expect(
+      await ingest.refuse?.({ query: {}, cookies: { yomawari_session: "old" } }),
+    ).toMatchObject({
+      status: 401,
+      cookies: [{ name: "yomawari_session", value: "", maxAgeSeconds: 0 }],
+      noStore: true,
     });
   });
 

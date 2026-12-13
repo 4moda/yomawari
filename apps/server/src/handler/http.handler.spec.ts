@@ -27,6 +27,13 @@ const routes: readonly ApiRoute[] = [
     maxBodyBytes: 200 * 1024,
     handle: answer({ status: 200, body: { saved: true } }),
   },
+  {
+    method: "POST",
+    path: "/api/guarded",
+    refuse: ({ cookies }) =>
+      Promise.resolve(cookies["in"] === "1" ? null : { status: 401, body: { refused: true } }),
+    handle: ({ body }) => Promise.resolve({ status: 200, body: { received: body } }),
+  },
   { method: "GET", path: "/api/missing", handle: answer({ status: 404, body: { gone: true } }) },
   { method: "GET", path: "/api/broken", handle: () => Promise.reject(new Error("secret detail")) },
   {
@@ -122,6 +129,23 @@ describe("createHttpHandler", () => {
 
     expect((await post(100 * 1024)).status).toBe(200);
     expect((await post(200 * 1024)).status).toBe(400);
+  });
+
+  it("gives a route's refusal without reading the body", async () => {
+    const post = (cookie: string, body: string) =>
+      new Request("http://localhost/api/guarded", {
+        method: "POST",
+        headers: { Cookie: cookie },
+        body,
+      });
+    const refused = post("in=0", "{not json");
+
+    const response = await app.request(refused);
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ refused: true });
+    expect(refused.bodyUsed).toBe(false);
+    expect(await (await app.request(post("in=1", "[1]"))).json()).toEqual({ received: [1] });
   });
 
   it("parses JSON bodies for PUT, treats an empty body as undefined, and rejects malformed or oversized bodies", async () => {

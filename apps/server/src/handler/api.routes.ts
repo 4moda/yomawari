@@ -27,7 +27,7 @@ import type { DiplomacyController } from "../presentation/diplomacy/diplomacy.co
 import type { HealthController } from "../presentation/health/health.controller";
 import type { AuthController, AuthCookieValues } from "../presentation/identity/auth.controller";
 import type { SettingsController } from "../presentation/identity/settings.controller";
-import type { IngestController } from "../presentation/ingestion/ingest.controller";
+import type { IngestController, IngestReply } from "../presentation/ingestion/ingest.controller";
 import type { LocalController } from "../presentation/local/local.controller";
 import type { LocationController } from "../presentation/location/location.controller";
 import type { ThreatController } from "../presentation/threat/threat.controller";
@@ -68,6 +68,8 @@ export interface ApiRoute {
   readonly path: string;
   /** The largest request body taken, when the handler's default is too small. */
   readonly maxBodyBytes?: number;
+  /** Asked before the body is read: an answer here ends the request, null lets it on. */
+  readonly refuse?: (request: ApiRequest) => Promise<ApiReply | null>;
   readonly handle: (request: ApiRequest) => Promise<ApiReply>;
 }
 
@@ -87,7 +89,7 @@ export interface ApiControllers {
   readonly local: Pick<LocalController, "analyze">;
   readonly threat: Pick<ThreatController, "gangs">;
   readonly location: Pick<LocationController, "current">;
-  readonly ingest: Pick<IngestController, "post">;
+  readonly ingest: Pick<IngestController, "refuse" | "post">;
 }
 
 export interface ApiRouteOptions {
@@ -140,6 +142,13 @@ export function createApiRoutes(
   const cookieValues = (cookies: ApiRequest["cookies"]): AuthCookieValues => ({
     login: cookies[loginName],
     session: cookies[sessionName],
+  });
+
+  const ingestReply = ({ body, clearSession }: IngestReply): ApiReply => ({
+    status: statusOf(body),
+    body,
+    cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
+    noStore: true,
   });
 
   return [
@@ -366,18 +375,13 @@ export function createApiRoutes(
       method: "POST",
       path: INGEST_EVENTS_PATH,
       maxBodyBytes: INGEST_MAX_BODY_BYTES,
-      handle: async ({ cookies, body: requestBody }) => {
-        const { body, clearSession } = await controllers.ingest.post(
-          cookieValues(cookies),
-          requestBody,
-        );
-        return {
-          status: statusOf(body),
-          body,
-          cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
-          noStore: true,
-        };
+      // The body is large: without a login it is not even read.
+      refuse: async ({ cookies }) => {
+        const refusal = await controllers.ingest.refuse(cookieValues(cookies));
+        return refusal === null ? null : ingestReply(refusal);
       },
+      handle: async ({ cookies, body }) =>
+        ingestReply(await controllers.ingest.post(cookieValues(cookies), body)),
     },
   ];
 }
