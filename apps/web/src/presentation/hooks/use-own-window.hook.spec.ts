@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useOwnWindow } from "./use-own-window.hook";
+import { CLOSED_CHECK_MS, pollTimer, useOwnWindow } from "./use-own-window.hook";
 
 /** What the hook uses of a window; `closed` counts the calls of its `close`. */
 function fakeWindow() {
@@ -8,8 +8,12 @@ function fakeWindow() {
   const fake = Object.assign(new EventTarget(), {
     document: document.implementation.createHTMLDocument(""),
     close: closed,
+    closed: false,
   });
-  return { window: fake as unknown as Window, closed };
+  const gone = () => {
+    fake.closed = true;
+  };
+  return { window: fake as unknown as Window, closed, gone };
 }
 
 function offerPictureInPicture(requestWindow: () => Promise<Window>) {
@@ -94,5 +98,60 @@ describe("useOwnWindow", () => {
     await open(result);
     window.dispatchEvent(new Event("pagehide"));
     expect(third.closed).toHaveBeenCalled();
+  });
+
+  it("is done with a window that went without telling", async () => {
+    vi.useFakeTimers();
+    const own = fakeWindow();
+    offerPictureInPicture(() => Promise.resolve(own.window));
+    const { result } = renderHook(() => useOwnWindow("Reports"));
+    await open(result);
+
+    await act(() => vi.advanceTimersByTimeAsync(CLOSED_CHECK_MS));
+    expect(result.current.window).toBe(own.window);
+    own.gone();
+    await act(() => vi.advanceTimersByTimeAsync(CLOSED_CHECK_MS));
+
+    expect(result.current.window).toBeNull();
+    vi.useRealTimers();
+  });
+});
+
+describe("pollTimer", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("runs on the page's timers while visible, on the window's while hidden", () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const there = vi.fn((run: () => void, ms: number) => window.setTimeout(run, ms));
+    const own = {
+      setTimeout: there,
+      clearTimeout: (id: number) => {
+        window.clearTimeout(id);
+      },
+    } as unknown as Window;
+    const run = vi.fn();
+    const timer = pollTimer(own, run);
+
+    timer.start(10_000);
+    expect(there).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(4_000);
+
+    hidden.mockReturnValue(true);
+    timer.move();
+    expect(there).toHaveBeenLastCalledWith(expect.any(Function), 6_000);
+    vi.advanceTimersByTime(6_000);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(timer.pending()).toBe(false);
+  });
+
+  it("is wanted only by a visible tab or an open window", () => {
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+
+    expect(pollTimer(null, vi.fn()).wanted()).toBe(false);
+    expect(pollTimer(window, vi.fn()).wanted()).toBe(true);
   });
 });

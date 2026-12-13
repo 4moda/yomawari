@@ -11,6 +11,7 @@ import {
   type Sighting,
 } from "../../domain/report.value";
 import { useActivityApi } from "../providers/activity-api.provider";
+import { pollTimer } from "./use-own-window.hook";
 
 /** How often the recent kills are asked for. */
 export const KILL_REPORTS_POLL_MS = 10_000;
@@ -133,15 +134,11 @@ export function useKillReports(
   useEffect(() => {
     let ended = false;
     let asking = false;
-    let timer: number | undefined;
     let wait = KILL_REPORTS_POLL_MS;
-    // A hidden tab's timers are slowed to as little as one a minute: the open window's are not.
-    const timers = ownWindow ?? window;
-    const wanted = () => ownWindow !== null || !document.hidden;
+    const timer = pollTimer(ownWindow, () => void ask());
 
     const ask = async () => {
-      timers.clearTimeout(timer);
-      timer = undefined;
+      timer.cancel();
       asking = true;
       const result = await api.recentKills().catch(() => null);
       asking = false;
@@ -189,22 +186,19 @@ export function useKillReports(
           return unchanged ? last : next;
         });
       });
-      if (wanted()) timer = timers.setTimeout(() => void ask(), wait);
+      if (timer.wanted()) timer.start(wait);
     };
     const onVisibilityChange = () => {
-      if (!wanted()) {
-        timers.clearTimeout(timer);
-        timer = undefined;
-      } else if (!asking && timer === undefined) {
-        void ask();
-      }
+      if (!timer.wanted()) timer.cancel();
+      else if (timer.pending()) timer.move();
+      else if (!asking) void ask();
     };
 
     document.addEventListener("visibilitychange", onVisibilityChange);
-    if (wanted()) void ask();
+    if (timer.wanted()) void ask();
     return () => {
       ended = true;
-      timers.clearTimeout(timer);
+      timer.cancel();
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [api, characterId, ownWindow]);
