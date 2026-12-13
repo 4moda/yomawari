@@ -1479,7 +1479,7 @@ test("the universe map marks enemies seen and enemy losses (server mocked)", asy
   await expect(page).toHaveScreenshot("universe-map-reports.png", { fullPage: true });
 
   // A mouse resting on Jita's dot shows its card.
-  const jita = await map.locator('[data-system="30000142"] circle').boundingBox();
+  const jita = await map.locator('[data-system="30000142"] circle[class*=ring]').boundingBox();
   if (jita === null) throw new Error("Jita has no ring");
   await page.mouse.move(jita.x + jita.width / 2, jita.y + jita.height / 2);
   const card = page.getByRole("tooltip");
@@ -1615,7 +1615,10 @@ test("a full report card stays inside the map near mid-height (server mocked)", 
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("list", { name: "Matching systems" }).getByRole("button").first().click();
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
-  const dot = await map.locator('[data-system="30000142"] circle').first().boundingBox();
+  const dot = await map
+    .locator('[data-system="30000142"] circle[class*=ring]')
+    .first()
+    .boundingBox();
   if (dot === null) throw new Error("Jita has no ring");
   await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2);
 

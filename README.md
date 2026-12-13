@@ -57,4 +57,4 @@ A login keeps the scopes it was made with: log in again after the list grows.
 
 EVE Online and all related materials are trademarks of CCP hf. This project is not affiliated with CCP.
 
-The star map data comes from CCP's static data export and is used under the [EVE Developer License](https://developers.eveonline.com/license-agreement). © 2014 CCP hf. All rights reserved. "EVE", "EVE Online", "CCP", and all related logos and images are trademarks or registered trademarks of CCP hf.
+The star map data comes from CCP's static data export and the [ship icons](apps/web/src/assets/ship-brackets/README.md) from the EVE Online client; they are used under the [EVE Developer License](https://developers.eveonline.com/license-agreement). © 2014 CCP hf. All rights reserved. "EVE", "EVE Online", "CCP", and all related logos and images are trademarks or registered trademarks of CCP hf.

@@ -53,7 +53,7 @@ export function PilotRow({ pilot, detailed = false }: PilotRowProps) {
         <span className={styles.name}>{name}</span>
         {detailed && group !== "" && <span className={styles.group}>{group}</span>}
         <span className={styles.ship}>
-          <ShipClassIcon shipClass={shipClass(pilot.shipGroupId)} />
+          <ShipClassIcon shipClass={shipClass(pilot.shipGroupId, pilot.shipTypeId)} />
           {ship}
         </span>
       </span>

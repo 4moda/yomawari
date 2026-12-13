@@ -2,18 +2,28 @@ import { describe, expect, it } from "vitest";
 import { shipClass } from "./ship-class.service";
 
 describe("shipClass", () => {
-  it("sorts ship groups into small, medium, large and other", () => {
-    // Frigate, destroyer, cruiser, battlecruiser, battleship, titan, capsule, industrial, unknown.
-    expect([25, 420, 26, 419, 27, 30, 29, 28, null].map(shipClass)).toEqual([
-      "small",
-      "small",
-      "medium",
-      "medium",
-      "large",
-      "large",
-      "other",
-      "other",
-      "other",
+  it("gives each ship group its bracket", () => {
+    expect([25, 420, 26, 419, 27, 30, 29, 28, 463].map((group) => shipClass(group, null))).toEqual([
+      "frigate",
+      "destroyer",
+      "cruiser",
+      "battlecruiser",
+      "battleship",
+      "titan",
+      "capsule",
+      "industrial",
+      "miningbarge",
     ]);
+  });
+
+  it("prefers the bracket of the ship type where the game has one", () => {
+    // Venture (a frigate) and Pioneer (a destroyer).
+    expect(shipClass(25, 32880)).toBe("miningfrigate");
+    expect(shipClass(420, 89240)).toBe("miningdestroyer");
+  });
+
+  it("is unknown without a known group or type", () => {
+    expect(shipClass(null, null)).toBe("unknown");
+    expect(shipClass(999999, 587)).toBe("unknown");
   });
 });

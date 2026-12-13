@@ -185,12 +185,12 @@ module.exports = {
     {
       name: "web-presentation-inward",
       comment:
-        "presentation imports only presentation, application, domain and the UI texts (locales).",
+        "presentation imports only presentation, application, domain, the UI texts (locales) and images (assets).",
       severity: "error",
       from: { path: "^apps/web/src/presentation/" },
       to: {
         path: "^apps/web/src/",
-        pathNot: "^apps/web/src/(presentation|application|domain|locales)/",
+        pathNot: "^apps/web/src/(presentation|application|domain|locales|assets)/",
       },
     },
     {
