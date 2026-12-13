@@ -10,6 +10,8 @@ export interface KillmailSource {
    * for while the source is still filling up, and about now while it catches up after a break.
    */
   historySince(): Date | null;
+  /** While the source has been told to stay away: until when. */
+  blockedUntil(): Date | null;
 }
 
 export const KILLMAIL_SOURCE_TOKEN = createToken<KillmailSource>("activity.KillmailSource");

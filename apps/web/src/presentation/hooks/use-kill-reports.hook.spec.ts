@@ -223,6 +223,23 @@ describe("useKillReports", () => {
     expect(result.current).toMatchObject({ ...read, failed: true });
   });
 
+  it("says until when the server's feed is blocked, until an answer is read again", async () => {
+    const recentKills = vi.fn<ActivityApi["recentKills"]>(() =>
+      Promise.resolve({ kind: "ok", value: answer }),
+    );
+    recentKills.mockResolvedValueOnce({
+      kind: "error",
+      code: "unavailable",
+      retryAt: "2026-12-12T13:00:00.000Z",
+    });
+    const { result } = setUp(recentKills);
+    await wait(0);
+    expect(result.current.blockedUntil).toBe(Date.parse("2026-12-12T13:00:00Z"));
+
+    await wait(2 * KILL_REPORTS_POLL_MS);
+    expect(result.current.blockedUntil).toBeNull();
+  });
+
   it("keeps asking from a hidden tab while its own window is open, on that window's timers", async () => {
     vi.spyOn(document, "hidden", "get").mockReturnValue(true);
     const recentKills = vi.fn<ActivityApi["recentKills"]>(() =>

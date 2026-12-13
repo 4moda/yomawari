@@ -16,11 +16,16 @@ export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
 
 /** The body of every API error. `message` is English, for developers; the UI shows its own text. */
 export interface ApiErrorResponse {
-  readonly error: { readonly code: ApiErrorCode; readonly message: string };
+  readonly error: {
+    readonly code: ApiErrorCode;
+    readonly message: string;
+    /** UTC ISO 8601: what is `unavailable` will not be tried again before this time. */
+    readonly retryAt?: string;
+  };
 }
 
-export function apiError(code: ApiErrorCode, message: string): ApiErrorResponse {
-  return { error: { code, message } };
+export function apiError(code: ApiErrorCode, message: string, retryAt?: string): ApiErrorResponse {
+  return { error: { code, message, ...(retryAt === undefined ? {} : { retryAt }) } };
 }
 
 /** Checks a value (a controller result, or a body received over HTTP) for the error shape. */
@@ -33,6 +38,7 @@ export function isApiErrorResponse(value: unknown): value is ApiErrorResponse {
     "code" in error &&
     API_ERROR_CODES.some((code) => code === error.code) &&
     "message" in error &&
-    typeof error.message === "string"
+    typeof error.message === "string" &&
+    (!("retryAt" in error) || typeof error.retryAt === "string")
   );
 }

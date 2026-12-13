@@ -38,5 +38,6 @@
 - main に直接コミットしない。コミットには署名し、AI を共著者として書く行を入れない。
 - `apps/server/.env`（EVE SSO の秘密）を読まない、コミットしない。
 - 利用者が動かしている開発サーバー（:3000、:5173）を止めない。E2E は別のポートで動く（[coding-rules.md](coding-rules.md)）。
+- 利用者の開発サーバー以外の server は、`YOMAWARI_KILL_FEED=off` を付けて起動する（zKillboard の制限は IP ごと、[ADR 0014](adr/0014-killmail-feed.md)）。
 - 手元の `yarn`・`node` は `mise exec -- ...` で走らせ、`mise.toml` の版を使う（新しい worktree では先に `mise trust` する）。
 - 権限の確認で止められた操作を、別の方法で回り込まない。利用者に伝える。

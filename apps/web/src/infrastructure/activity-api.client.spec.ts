@@ -159,6 +159,20 @@ describe("ActivityApiClient", () => {
     });
   });
 
+  it("passes on when the server says it will try again", async () => {
+    const retryAt = "2026-12-12T13:00:00.000Z";
+    const body = { error: { code: "unavailable", message: "blocked", retryAt } };
+    const client = new ActivityApiClient(() =>
+      Promise.resolve(new Response(JSON.stringify(body), { status: 503 })),
+    );
+
+    expect(await client.recentKills()).toStrictEqual({
+      kind: "error",
+      code: "unavailable",
+      retryAt,
+    });
+  });
+
   it("reads the recent kills and rejects a body of another shape", async () => {
     const body = {
       kills: [],

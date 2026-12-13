@@ -66,6 +66,11 @@ export class ActivityController {
 
   /** Where players were seen in the last 15 minutes; `viewer` tells their friends apart. */
   async recentKills(viewer: ViewerAuth | null): Promise<RecentKillsResponse | ApiErrorResponse> {
+    // Said even while older kills are still here: they are no longer being refreshed.
+    const blocked = this.getRecentKills.blockedUntil();
+    if (blocked !== null) {
+      return apiError("unavailable", "zKillboard has blocked the live feed", blocked.toISOString());
+    }
     try {
       const { kills, since, truncated, personalized, observedAt } =
         await this.getRecentKills.execute(viewer);

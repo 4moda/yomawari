@@ -109,6 +109,7 @@
     "loading": "Loading reports…",
     "failed": "Could not load reports.",
     "stale": "Could not refresh, showing older data.",
+    "blocked": "zKillboard has blocked the live feed until {{time}}. No new reports before then.",
     "collecting": "History is still loading: only the last {{count}} min so far.",
     "truncated": "Too many systems to show all: some are left out.",
     "loggedOut": "Logged out: friends are not told apart.",

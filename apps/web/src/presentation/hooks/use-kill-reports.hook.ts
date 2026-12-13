@@ -39,6 +39,8 @@ export interface Reports {
   readonly loaded: boolean;
   /** The last try failed: what is here is older data, or nothing. */
   readonly failed: boolean;
+  /** zKillboard keeps the server off its live feed until this time; null when it does not. */
+  readonly blockedUntil: number | null;
   /**
    * While the server is warming up: the time its reports go back to, on this computer's clock.
    * null when they reach back the whole window, or nothing was read yet.
@@ -57,6 +59,7 @@ const NONE: Reports = {
   contactsMissing: false,
   loaded: false,
   failed: false,
+  blockedUntil: null,
   historyFrom: null,
   truncated: false,
   personalized: false,
@@ -171,6 +174,10 @@ export function useKillReports(
             contactsMissing: loaded && characterId !== null && !personalized,
             loaded,
             failed: result?.kind !== "ok",
+            blockedUntil:
+              result?.kind === "error" && result.retryAt !== undefined
+                ? Date.parse(result.retryAt) + (offset ?? 0)
+                : null,
             historyFrom,
             truncated,
             personalized,

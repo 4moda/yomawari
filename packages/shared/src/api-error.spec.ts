@@ -32,3 +32,16 @@ describe("isApiErrorResponse", () => {
     expect(isApiErrorResponse(value)).toBe(false);
   });
 });
+
+describe("retryAt", () => {
+  it("is there only when given, and must be a string", () => {
+    const error = apiError("unavailable", "blocked", "2026-12-12T13:00:00.000Z");
+
+    expect(error.error.retryAt).toBe("2026-12-12T13:00:00.000Z");
+    expect(isApiErrorResponse(error)).toBe(true);
+    expect(apiError("unavailable", "down").error).not.toHaveProperty("retryAt");
+    expect(isApiErrorResponse({ error: { code: "unavailable", message: "", retryAt: 1 } })).toBe(
+      false,
+    );
+  });
+});

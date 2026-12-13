@@ -9,6 +9,7 @@ describe("MapApi", () => {
           readonly kind: "error";
           readonly code:
             "badRequest" | "unauthorized" | "forbidden" | "notFound" | "internal" | "unavailable";
+          readonly retryAt?: string;
         }
     >();
     expectTypeOf<MapApi["searchSystems"]>().parameters.toEqualTypeOf<[string]>();

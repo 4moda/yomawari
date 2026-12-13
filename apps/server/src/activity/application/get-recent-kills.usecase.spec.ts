@@ -52,6 +52,7 @@ function setUp(kills: ReturnType<typeof kill>[], names: [number, string][] = [])
   const historySince = vi.fn<KillmailSource["historySince"]>(
     () => new Date(NOW.getTime() - RECENT_KILL_WINDOW_MS),
   );
+  const blockedUntil = vi.fn<KillmailSource["blockedUntil"]>(() => null);
   const resolveNames = vi.fn<EntityNameSource["resolveNames"]>(() =>
     Promise.resolve(new Map(names)),
   );
@@ -71,13 +72,21 @@ function setUp(kills: ReturnType<typeof kill>[], names: [number, string][] = [])
     }),
   );
   const useCase = new GetRecentKillsUseCase(
-    { fetchRecentKills, historySince },
+    { fetchRecentKills, historySince, blockedUntil },
     { resolveNames },
     { resolveShipGroups },
     { friendsOf },
     () => NOW,
   );
-  return { useCase, historySince, fetchRecentKills, resolveNames, resolveShipGroups, friendsOf };
+  return {
+    useCase,
+    historySince,
+    blockedUntil,
+    fetchRecentKills,
+    resolveNames,
+    resolveShipGroups,
+    friendsOf,
+  };
 }
 
 /** A listed pilot of kill 1 (a minute ago) with no names. */
@@ -268,7 +277,11 @@ describe("GetRecentKillsUseCase", () => {
   it("resolves through the DI container via its token", () => {
     const container = new Container();
     container.register(KILLMAIL_SOURCE_TOKEN, {
-      useValue: { fetchRecentKills: () => Promise.resolve([]), historySince: () => null },
+      useValue: {
+        fetchRecentKills: () => Promise.resolve([]),
+        blockedUntil: () => null,
+        historySince: () => null,
+      },
     });
     container.register(ENTITY_NAME_SOURCE_TOKEN, {
       useValue: { resolveNames: () => Promise.resolve(new Map()) },
