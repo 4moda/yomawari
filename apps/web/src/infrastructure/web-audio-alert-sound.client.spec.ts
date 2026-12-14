@@ -68,6 +68,19 @@ describe("WebAudioAlertSound", () => {
     expect(changed).toHaveBeenCalledOnce();
   });
 
+  it("has two falling notes of its own for alerts that stopped", () => {
+    const { context, beeps } = fakeContext();
+    const sound = new WebAudioAlertSound(() => context as unknown as AudioContext);
+    sound.unlock();
+
+    sound.play("stopped");
+
+    expect(beeps.map(({ type, hz }) => `${type} ${String(hz)}`)).toEqual([
+      "triangle 440",
+      "triangle 294",
+    ]);
+  });
+
   it("makes the close alarm longer and sharper than the near one", () => {
     const { context, beeps } = fakeContext();
     const sound = new WebAudioAlertSound(() => context as unknown as AudioContext);

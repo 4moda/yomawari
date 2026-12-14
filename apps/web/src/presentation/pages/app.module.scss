@@ -67,6 +67,17 @@
   max-width: calc(100% - 16px);
 }
 
+// At the bottom of the window, over whatever page is shown.
+.stopped {
+  position: fixed;
+  z-index: 2;
+  bottom: 8px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  transform: translateX(-50%);
+}
+
 // At the bottom of the feed's own window.
 .popup {
   position: fixed;
@@ -74,6 +85,9 @@
   right: 8px;
   bottom: 8px;
   left: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .unheard {

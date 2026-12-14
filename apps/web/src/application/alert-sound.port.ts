@@ -1,5 +1,8 @@
-/** `close`: in the character's system or next to it, heard as more urgent than `near`. */
-export type AlertStrength = "near" | "close";
+/**
+ * `close`: an enemy in the character's system or next to it, heard as more urgent than `near`.
+ * `stopped`: no enemy, but the alerts themselves have stopped.
+ */
+export type AlertStrength = "near" | "close" | "stopped";
 
 /** The sounds of the enemy alerts. */
 export interface AlertSound {

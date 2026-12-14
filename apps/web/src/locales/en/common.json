@@ -134,7 +134,12 @@
     "jumps_other": "{{count}} jumps",
     "ship": "· {{ship}}",
     "more_one": "+{{count}} more alert",
-    "more_other": "+{{count}} more alerts"
+    "more_other": "+{{count}} more alerts",
+    "mayBeFriend": "May be a friend: contacts not read.",
+    "stopped": {
+      "sessionEnded": "Enemy alerts stopped: your login has ended.",
+      "locationDenied": "Enemy alerts stopped: your location can no longer be read."
+    }
   },
   "feed": {
     "heading": "Recent reports",

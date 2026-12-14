@@ -56,6 +56,24 @@ describe("AlertStack", () => {
     expect(onDismiss).toHaveBeenCalledWith(1);
   });
 
+  it("says that a friend may be among them while the contacts are not read", () => {
+    render(
+      <AlertStack
+        alerts={[alert(1)]}
+        systems={systems}
+        distances={null}
+        contactsMissing
+        onOpen={vi.fn()}
+        onDismiss={vi.fn()}
+      />,
+      { wrapper: I18nProvider },
+    );
+
+    expect(screen.getByRole("button", { name: /System 1/ }).textContent).toContain(
+      "May be a friend: contacts not read.",
+    );
+  });
+
   it("says a pilot as name and ticker, then the ship", () => {
     const pilot = {
       characterId: 1,

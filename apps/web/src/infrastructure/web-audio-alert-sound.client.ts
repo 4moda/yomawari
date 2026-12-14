@@ -3,7 +3,10 @@ import type { AlertSound, AlertStrength } from "../application/alert-sound.port"
 /** One beep: its pitch in Hz, and when it starts and how long it is, in seconds. */
 type Beep = readonly [hz: number, at: number, length: number];
 
-/** `near`: two soft notes going up. `close`: a louder, sharper alarm of four. */
+/**
+ * `near`: two soft notes going up. `close`: a louder, sharper alarm of four. `stopped`: two low notes
+ * going down.
+ */
 const SOUNDS: Record<
   AlertStrength,
   { wave: OscillatorType; volume: number; beeps: readonly Beep[] }
@@ -24,6 +27,14 @@ const SOUNDS: Record<
       [880, 0.13, 0.1],
       [1175, 0.26, 0.1],
       [880, 0.39, 0.2],
+    ],
+  },
+  stopped: {
+    wave: "triangle",
+    volume: 0.3,
+    beeps: [
+      [440, 0, 0.25],
+      [294, 0.3, 0.4],
     ],
   },
 };

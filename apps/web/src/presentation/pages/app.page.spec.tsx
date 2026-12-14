@@ -211,7 +211,7 @@ function fakeLocation(located = false) {
       Promise.resolve(
         located
           ? { kind: "ok", value: { status: "located", systemId: 30000144 } }
-          : { kind: "error", code: "unauthorized" },
+          : { kind: "error", code: "unavailable" },
       ),
     ),
   };
@@ -403,6 +403,34 @@ describe("AppPage", () => {
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
     expect(localStorage.getItem("yomawari.follow-player")).toBe("off");
     localStorage.clear();
+  });
+
+  it("asks for nothing behind a hidden tab once no alert can come", async () => {
+    const location = fakeLocation();
+    location.current.mockImplementation(() =>
+      Promise.resolve({ kind: "ok", value: { status: "scopeMissing" } }),
+    );
+    const activity = fakeActivity();
+    show(
+      fakeApi(),
+      universeWithJita,
+      fakeAuth(pilot),
+      fakeJumpBridges(),
+      fakeDiplomacy(),
+      activity,
+      fakeThreat(),
+      location,
+    );
+    await screen.findByRole("link", { name: "Log in again" });
+
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    fireEvent(document, new Event("visibilitychange"));
+    const asked = activity.recentKills.mock.calls.length;
+    // The background timer of these specs is due at once, so a poll left on it would show.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(activity.recentKills).toHaveBeenCalledTimes(asked);
+    hidden.mockRestore();
   });
 
   it("selects the character's system while following: first, on a move and when switched on", async () => {

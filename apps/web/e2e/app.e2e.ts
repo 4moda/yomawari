@@ -32,6 +32,10 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/diplomacy/sovereignty", (route) =>
     route.fulfill({ json: { systems: [], personalized: false } }),
   );
+  // A login mocked in the page is none to the server, whose 401 would mean that it has ended.
+  await page.route("**/api/location", (route) =>
+    route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "down" } } }),
+  );
 });
 
 test("the app page loads and the server answers through the /api proxy", async ({ page }) => {
@@ -2551,7 +2555,8 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   );
   await page.goto("/");
   const map = page.getByRole("img", { name: "Universe map" });
-  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  // Not a region's name: following zooms in on the character, where regions are not named.
+  await expect(map.getByText("Some Pilot", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Recent reports" })).toContainText("Perimeter");
   const alerts = page.getByRole("region", { name: "Enemy alerts" });
   await expect(alerts.getByRole("listitem")).toHaveCount(0);
@@ -2585,6 +2590,8 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   await expect(alerts.getByRole("listitem").first()).toContainText("Jita");
   await expect.poll(async () => (await played()).length - before).toBe(4);
   await page.mouse.move(0, 0);
+  // The masks are as wide as the ages, which count up: with digits of one width they stay put.
+  await page.addStyleTag({ content: "* { font-variant-numeric: tabular-nums !important; }" });
   await expect(page).toHaveScreenshot("enemy-alerts.png", {
     // The ages count up.
     mask: [
@@ -2613,4 +2620,104 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   await expect(alerts.getByRole("listitem")).toHaveCount(1);
   await expect(page).toHaveURL(/#\/$/);
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
+});
+
+test("the alerts say that they stopped when the session ends behind the game (server mocked)", async ({
+  page,
+}) => {
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({
+      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+    }),
+  );
+  let session = true;
+  let asked = 0;
+  await page.route("**/api/location", (route) => {
+    asked += 1;
+    return session
+      ? route.fulfill({ json: { status: "located", systemId: 30000142 } })
+      : route.fulfill({
+          status: 401,
+          json: { error: { code: "unauthorized", message: "Login required" } },
+        });
+  });
+  await page.route("**/api/jump-bridges", (route) => route.fulfill({ json: { bridges: [] } }));
+  await page.route("https://images.evetech.net/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
+    }),
+  );
+  await page.route("**/api/settings", (route) =>
+    route.fulfill({
+      json: {
+        intelChannels: [],
+        watchRange: 2,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+      },
+    }),
+  );
+  // As where the page may play at once, counting the notes started.
+  await page.addInitScript(() => {
+    const started: number[] = [];
+    class CountingContext {
+      state = "running";
+      currentTime = 0;
+      destination = {};
+      resume = () => Promise.resolve();
+      createGain() {
+        return {
+          gain: { setValueAtTime: () => 0, linearRampToValueAtTime: () => 0 },
+          connect: () => ({}),
+        };
+      }
+      createOscillator() {
+        const frequency = { value: 0 };
+        return {
+          frequency,
+          connect: (node: object) => node,
+          start: () => started.push(frequency.value),
+          stop: () => 0,
+        };
+      }
+    }
+    Object.assign(window, { AudioContext: CountingContext, started });
+  });
+  const played = () => page.evaluate(() => (window as unknown as { started: number[] }).started);
+
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map.getByText("Some Pilot", { exact: true })).toBeVisible();
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  session = false;
+  const stopped = page.getByRole("alert").filter({ hasText: "Enemy alerts stopped" });
+  await expect(stopped).toContainText("your login has ended", { timeout: 15_000 });
+  await expect(stopped.getByRole("link", { name: "Log in again" })).toHaveAttribute(
+    "href",
+    "/api/auth/login",
+  );
+  await expect.poll(played).toHaveLength(2);
+  const askedWhenStopped = asked;
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.mouse.move(0, 0);
+  await expect(stopped).toHaveScreenshot("alerts-stopped.png");
+  await page.getByRole("link", { name: "Capsuleers" }).click();
+  await expect(stopped).toBeVisible();
+  await page.getByRole("link", { name: "About and licences" }).click();
+  await expect(stopped).toBeVisible();
+  await stopped.getByRole("button", { name: "Dismiss" }).click();
+  await expect(stopped).toHaveCount(0);
+  expect(await played()).toHaveLength(2);
+  expect(asked).toBe(askedWhenStopped);
 });

@@ -19,11 +19,12 @@ interface AlertCardProps {
   readonly alert: EnemyAlert;
   readonly system: string;
   readonly jumps: number | null;
+  readonly contactsMissing: boolean;
   readonly onOpen: (systemId: number) => void;
   readonly onDismiss: (id: number) => void;
 }
 
-function AlertCard({ alert, system, jumps, onOpen, onDismiss }: AlertCardProps) {
+function AlertCard({ alert, system, jumps, contactsMissing, onOpen, onDismiss }: AlertCardProps) {
   const { t } = useTranslation();
   const { id, systemId, source, side, at, notVisible } = alert;
   const card = useRef<HTMLLIElement>(null);
@@ -101,6 +102,7 @@ function AlertCard({ alert, system, jumps, onOpen, onDismiss }: AlertCardProps) 
         )}
         {more > 0 && <span>{t("report.more", { count: more })}</span>}
         {shown.length === 0 && more === 0 && <span>{t("report.numberUnknown")}</span>}
+        {contactsMissing && <span>{t("alert.mayBeFriend")}</span>}
         <span className={styles.source}>
           <span>{t(source === "intel" ? "report.intelTag" : "feed.kind.killmail")}</span>
           {notVisible && <span>{t("report.notVisible")}</span>}
@@ -127,6 +129,8 @@ interface AlertStackProps {
   readonly systems: ReadonlyMap<number, { readonly name: string }> | null;
   /** Jumps from where the character is now. */
   readonly distances: ReadonlyMap<number, number> | null;
+  /** The contacts could not be read: who is named may be a friend. */
+  readonly contactsMissing?: boolean;
   /** A card was clicked. */
   readonly onOpen: (systemId: number) => void;
   readonly onDismiss: (id: number) => void;
@@ -136,7 +140,14 @@ interface AlertStackProps {
  * The newest enemy alerts, one card a system. It uses no window or document of its own, so it can
  * also be drawn into the feed's window.
  */
-export function AlertStack({ alerts, systems, distances, onOpen, onDismiss }: AlertStackProps) {
+export function AlertStack({
+  alerts,
+  systems,
+  distances,
+  contactsMissing = false,
+  onOpen,
+  onDismiss,
+}: AlertStackProps) {
   const { t } = useTranslation();
   const hidden = alerts.length - CARDS_MAX;
 
@@ -150,6 +161,7 @@ export function AlertStack({ alerts, systems, distances, onOpen, onDismiss }: Al
               alert={alert}
               system={systems?.get(alert.systemId)?.name ?? ""}
               jumps={distances?.get(alert.systemId) ?? null}
+              contactsMissing={contactsMissing}
               onOpen={onOpen}
               onDismiss={onDismiss}
             />

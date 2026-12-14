@@ -29,7 +29,19 @@ describe("useSoundLocked", () => {
       fireEvent.keyDown(window, { key: "a" });
     });
     expect(result.current).toBe(false);
+    fireEvent.click(window);
+    expect(sound.unlock).toHaveBeenCalledOnce();
+  });
+
+  it("unlocks on the click, not while the button is still held", () => {
+    const sound = fakeSound();
+    renderHook(() => useSoundLocked(sound, true));
+
     fireEvent.pointerDown(window);
+    expect(sound.unlock).not.toHaveBeenCalled();
+    act(() => {
+      fireEvent.click(window);
+    });
     expect(sound.unlock).toHaveBeenCalledOnce();
   });
 
@@ -37,7 +49,7 @@ describe("useSoundLocked", () => {
     const sound = fakeSound();
     const { result } = renderHook(() => useSoundLocked(sound, false));
 
-    fireEvent.pointerDown(window);
+    fireEvent.click(window);
     expect(result.current).toBe(false);
     expect(sound.unlock).not.toHaveBeenCalled();
   });

@@ -122,7 +122,7 @@ describe("usePlayerLocation", () => {
 
   it.each<[string, Answer, string]>([
     ["a missing scope", { kind: "ok", value: { status: "scopeMissing" } }, "scopeMissing"],
-    ["no session", { kind: "error", code: "unauthorized" }, "unknown"],
+    ["no session", { kind: "error", code: "unauthorized" }, "sessionEnded"],
   ])("stops asking after %s", async (_, answer, status) => {
     const api = fakeApi(answer);
     const { result } = show(api);
