@@ -1,10 +1,11 @@
 import * as ContextMenu from "@radix-ui/react-context-menu";
-import type { ReactElement } from "react";
+import { Fragment, type KeyboardEvent, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { characterPortraitUrl } from "../../domain/portrait-url.service";
 import { dotlanSystemUrl, zkillboardSystemUrl } from "../../domain/system-links.service";
 import { SecurityBadge } from "../atoms/security-badge.component";
 import type { MenuCharacter, MenuSystem, SystemMenuActions } from "../hooks/use-game-client.hook";
+import { useNarrowWindow } from "../hooks/use-narrow-window.hook";
 import styles from "./system-menu.module.scss";
 
 interface SystemMenuProps {
@@ -23,11 +24,25 @@ const WAYPOINTS = [
 ] as const;
 
 /**
+ * Radix picks an item on every Enter or Space keydown, so a key held on "Set destination" would open
+ * the submenu and then send by its auto-repeat. A command needs a press of its own.
+ */
+function ignoreKeyRepeat(event: KeyboardEvent) {
+  if (!event.repeat || (event.key !== "Enter" && event.key !== " ")) return;
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+/**
  * The menu of a solar system (ADR 0019). A destination or waypoint is sent only by picking a
  * character from its submenu, even when there is just one.
  */
 export function SystemMenu({ system, actions, onOpen, children }: SystemMenuProps) {
   const { t } = useTranslation();
+  const narrow = useNarrowWindow();
+  // On a narrow window neither the menu nor a submenu fits beside the pointer: the menu is a sheet
+  // at the top, and a submenu opens inside it, below its item.
+  const SubPlace = narrow ? Fragment : ContextMenu.Portal;
   if (actions === undefined) return children;
   const { characters } = actions;
   // With more characters, this one gets the information window (issue #76, stage 2).
@@ -46,7 +61,12 @@ export function SystemMenu({ system, actions, onOpen, children }: SystemMenuProp
       <ContextMenu.Trigger asChild>{children}</ContextMenu.Trigger>
       {system !== null && (
         <ContextMenu.Portal>
-          <ContextMenu.Content className={styles.menu} collisionPadding={8}>
+          <ContextMenu.Content
+            className={`${styles.menu ?? ""} ${narrow ? (styles.sheet ?? "") : ""}`}
+            collisionPadding={8}
+            // Also for the submenus: their events come through here.
+            onKeyDownCapture={ignoreKeyRepeat}
+          >
             <ContextMenu.Label className={styles.title}>
               <strong>{system.name}</strong>{" "}
               <SecurityBadge securityStatus={system.securityStatus} band={system.securityBand} />{" "}
@@ -63,8 +83,11 @@ export function SystemMenu({ system, actions, onOpen, children }: SystemMenuProp
                         ›
                       </span>
                     </ContextMenu.SubTrigger>
-                    <ContextMenu.Portal>
-                      <ContextMenu.SubContent className={styles.menu} collisionPadding={8}>
+                    <SubPlace>
+                      <ContextMenu.SubContent
+                        className={`${styles.menu ?? ""} ${narrow ? (styles.inline ?? "") : ""}`}
+                        collisionPadding={8}
+                      >
                         {characters.map((character) => (
                           <ContextMenu.Item
                             key={character.id}
@@ -87,7 +110,7 @@ export function SystemMenu({ system, actions, onOpen, children }: SystemMenuProp
                           </ContextMenu.Item>
                         ))}
                       </ContextMenu.SubContent>
-                    </ContextMenu.Portal>
+                    </SubPlace>
                   </ContextMenu.Sub>
                 ))}
                 <ContextMenu.Separator className={styles.separator} />

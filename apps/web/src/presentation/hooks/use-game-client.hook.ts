@@ -26,14 +26,17 @@ export interface SystemMenuActions {
   readonly copyName: (system: MenuSystem) => void;
 }
 
-/** `scopeMissing` and `loggedOut` are cured by logging in again. */
+/**
+ * `scopeMissing` and `loggedOut` are cured by logging in again. `unknown`: no answer in time, so the
+ * command may or may not have reached the game.
+ */
 export interface CommandNotice {
   /** One notice per character (and one for the clipboard): a newer one replaces it. */
   readonly key: string;
   /** New for every notice, so that a replaced one starts its time again. */
   readonly serial: number;
   readonly command: GameCommand | "copy";
-  readonly outcome: "done" | "scopeMissing" | "loggedOut" | "failed";
+  readonly outcome: "done" | "scopeMissing" | "loggedOut" | "failed" | "unknown";
   /** Null for the clipboard. */
   readonly characterName: string | null;
   readonly systemName: string;
@@ -93,7 +96,7 @@ export function useGameClient(character: { id: number; name: string } | null) {
               result.kind === "ok"
                 ? result.value.status === "sent"
                   ? "done"
-                  : "scopeMissing"
+                  : result.value.status
                 : result.code === "unauthorized"
                   ? "loggedOut"
                   : "failed",

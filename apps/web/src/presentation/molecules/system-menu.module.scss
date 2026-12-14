@@ -10,6 +10,31 @@
   font-size: 0.875rem;
 }
 
+// On a narrow window the menu is a sheet at the top, with a submenu inside it: from the top a list
+// opens downwards, and the item that was pressed stays under the finger. Radix places both
+// by the styles of a
+// wrapper of its own, which have to give way.
+[data-radix-popper-content-wrapper]:has(> .sheet) {
+  inset: 8px 8px auto !important;
+  min-width: 0 !important;
+  transform: none !important;
+}
+
+.sheet {
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+}
+
+.menu > [data-radix-popper-content-wrapper] {
+  position: static !important;
+  min-width: 0 !important;
+  transform: none !important;
+}
+
+.inline {
+  margin: 0 0 4px 16px;
+}
+
 .title {
   padding: 4px 8px;
 }

@@ -209,6 +209,7 @@
   "command": {
     "of": "{{name}}: {{what}}",
     "logInNeeded": "not allowed yet.",
+    "unknown": "no answer in time, so the result is unknown. Check the game before retrying.",
     "destination": {
       "done": "destination set to {{system}}.",
       "failed": "could not set the destination to {{system}}."

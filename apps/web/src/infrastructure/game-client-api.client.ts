@@ -15,10 +15,10 @@ import type { ApiResult } from "../application/map-api.port";
 // The type annotations fail the build if the schemas and the shared types drift apart.
 const onlineSchema: z.ZodType<GameOnlineResponse> = z.object({ online: z.boolean().nullable() });
 const commandSchema: z.ZodType<GameCommandResponse> = z.object({
-  status: z.enum(["sent", "scopeMissing"]),
+  status: z.enum(["sent", "scopeMissing", "unknown"]),
 });
 
-/** A request with no answer by then fails. */
+/** A request with no answer by then is given up; the server may still send its command. */
 const TIMEOUT_MS = 15_000;
 
 /** The game client API over HTTP, on the same origin (the session cookie goes with it). */
@@ -57,7 +57,12 @@ export class GameClientApiClient implements GameClientApi {
       const parsed = schema.safeParse(answer);
       if (!response.ok || !parsed.success) return { kind: "error", code: "internal" };
       return { kind: "ok", value: parsed.data };
-    } catch {
+    } catch (error) {
+      // A command given up on may still reach the game: that is not a failure.
+      if (body !== undefined && error instanceof DOMException && error.name === "TimeoutError") {
+        const unknown = schema.safeParse({ status: "unknown" });
+        if (unknown.success) return { kind: "ok", value: unknown.data };
+      }
       // The server is down or too slow, or the body is not JSON.
       return { kind: "error", code: "internal" };
     }

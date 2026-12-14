@@ -36,7 +36,9 @@ function Notice({
 
   const what = logInAgain
     ? t("command.logInNeeded")
-    : t(`command.${command}.${done ? "done" : "failed"}`, { system: systemName });
+    : outcome === "unknown"
+      ? t("command.unknown")
+      : t(`command.${command}.${done ? "done" : "failed"}`, { system: systemName });
 
   return (
     <div

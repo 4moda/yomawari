@@ -82,6 +82,15 @@ describe("GameClientController", () => {
     expect(game.setWaypoint).toHaveBeenCalledTimes(1);
   });
 
+  it("does not call a command that got no answer in time failed", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const controller = new GameClientController({
+      setWaypoint: () => Promise.reject(new DOMException("timed out", "TimeoutError")),
+    } as unknown as ControlGameClientUseCase);
+
+    expect(await controller.waypoint(toJita, pilot, esi)).toEqual({ status: "unknown" });
+  });
+
   it("tells the online state, or null when it cannot be read", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
 

@@ -24,6 +24,20 @@ afterEach(() => {
 });
 
 describe("CommandNotices", () => {
+  it("says to check the game when the result is unknown, and stays", () => {
+    vi.useFakeTimers();
+    const onDismiss = show({ ...sent, outcome: "unknown" });
+
+    act(() => {
+      vi.advanceTimersByTime(DONE_NOTICE_MS * 2);
+    });
+
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Test Pilot: no answer in time, so the result is unknown. Check the game before retrying.",
+    );
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
   it("says what was done for whom, and takes the success away after a while", () => {
     vi.useFakeTimers();
     const onDismiss = show(sent);

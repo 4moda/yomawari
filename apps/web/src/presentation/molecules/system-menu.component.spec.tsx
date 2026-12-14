@@ -38,6 +38,20 @@ function openSubmenu(name: RegExp) {
 }
 
 describe("SystemMenu", () => {
+  it("does not send by the auto-repeat of a held Enter or Space", () => {
+    const actions = open([pilot]);
+    openSubmenu(/Set destination/);
+
+    for (const key of ["Enter", " "]) {
+      fireEvent.keyDown(item(/Test Pilot/), { key, repeat: true });
+      fireEvent.keyDown(item(/Show info/), { key, repeat: true });
+    }
+    expect(actions.send).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(item(/Test Pilot/), { key: "Enter" });
+    expect(actions.send).toHaveBeenCalledExactlyOnceWith("destination", pilot, system);
+  });
+
   it("opens on a right-click with the system, the commands and the links", () => {
     const actions = open([pilot]);
 

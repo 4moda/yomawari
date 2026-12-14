@@ -90,6 +90,8 @@ export class GameClientController {
     } catch (error) {
       // Never log tokens; only the upstream failure message goes to the log.
       console.warn(`Could not send a command to the game: ${messageOf(error)}`);
+      // Given up on an answer: ESI may still carry the command out, so it has not failed.
+      if (error instanceof Error && error.name === "TimeoutError") return { status: "unknown" };
       return unavailable();
     }
   }

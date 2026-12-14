@@ -2859,6 +2859,56 @@ test("the system menu dims a character who is not in the game, also on the dock'
   expect(commands).toEqual([]);
 });
 
+test("the system menu sends nothing by a held Enter (server mocked)", async ({ page }) => {
+  const commands = await mockGameClient(page, { online: true });
+  await page.goto("/");
+  const { map } = await findJita(page);
+
+  await map.focus();
+  await page.keyboard.press("Shift+F10");
+  await expect(page.getByRole("menuitem", { name: /Set destination/ })).toBeFocused();
+  // Held: a second keydown of a key that is still down is an auto-repeat.
+  await page.keyboard.down("Enter");
+  const character = page.getByRole("menuitem", { name: /Some Pilot/ });
+  await expect(character).toBeFocused();
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await expect(character).toBeVisible();
+  expect(commands).toEqual([]);
+
+  // A press of its own sends.
+  await page.keyboard.up("Enter");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => commands).toHaveLength(1);
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
+
+  test("the system menu and its characters stay on the screen (server mocked)", async ({
+    page,
+  }) => {
+    const commands = await mockGameClient(page, { online: true });
+    await page.goto("/");
+    const { x, y } = await findJita(page);
+
+    const touch = await page.context().newCDPSession(page);
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await expect(page.getByRole("menu")).toContainText("Jita");
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.getByRole("menuitem", { name: /Add waypoint/ }).tap();
+    const character = page.getByRole("menuitem", { name: /Some Pilot/ });
+
+    await expect(character).toBeInViewport({ ratio: 1 });
+    for (const menu of await page.getByRole("menu").all()) {
+      await expect(menu).toBeInViewport({ ratio: 1 });
+    }
+    await expect(page).toHaveScreenshot("system-menu-phone.png");
+    await character.tap();
+    await expect.poll(() => commands).toMatchObject([{ body: { mode: "waypoint" } }]);
+  });
+});
+
 test.describe("on a touch screen", () => {
   test.use({ hasTouch: true });
 

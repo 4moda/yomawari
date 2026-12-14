@@ -40,6 +40,21 @@ describe("GameClientApiClient", () => {
     );
   });
 
+  it("answers unknown, not an error, for a command given up on for time", async () => {
+    const fetchFn = vi.fn<typeof fetch>(() =>
+      Promise.reject(new DOMException("timed out", "TimeoutError")),
+    );
+    const client = new GameClientApiClient(fetchFn);
+    const request = { characterId: 90000001, systemId: 30000142 };
+    const unknown = { kind: "ok", value: { status: "unknown" } };
+
+    expect(await client.setWaypoint({ ...request, mode: "waypoint" })).toEqual(unknown);
+    expect(await client.showInformation(request)).toEqual(unknown);
+    // Asking who is online changes nothing in the game: that one just fails.
+    expect(await client.online()).toEqual({ kind: "error", code: "internal" });
+    expect(fetchFn).toHaveBeenCalledTimes(3);
+  });
+
   it("gives the error's code, or internal for an answer it cannot read", async () => {
     const refused = answering({ error: { code: "unauthorized", message: "no" } }, 401);
     const odd = answering({ status: "maybe" });

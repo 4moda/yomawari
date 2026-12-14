@@ -26,10 +26,11 @@ export interface GameWaypointRequest extends GameInformationRequest {
 
 /**
  * `sent`: ESI took the command (it does not say whether the game showed it). `scopeMissing`: the
- * user logs in again to allow it.
+ * user logs in again to allow it. `unknown`: no answer in time, so the command may or may not have
+ * reached the game, and the user checks there before sending it again.
  */
 export interface GameCommandResponse {
-  readonly status: "sent" | "scopeMissing";
+  readonly status: "sent" | "scopeMissing" | "unknown";
 }
 
 /** `online` is null when it cannot be told: the scope is missing, or ESI did not answer. */
