@@ -125,7 +125,7 @@
     "soundOff": "Sound off — click to enable",
     "jumps_one": "{{count}} jump",
     "jumps_other": "{{count}} jumps",
-    "pilot": "{{pilot}} · {{ship}}",
+    "ship": "· {{ship}}",
     "more_one": "+{{count}} more alert",
     "more_other": "+{{count}} more alerts"
   },

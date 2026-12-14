@@ -113,6 +113,9 @@ function fakeJumpBridges(registered = false) {
 
 function fakeDiplomacy() {
   return {
+    holder: vi.fn<DiplomacyApi["holder"]>(() =>
+      Promise.resolve({ kind: "ok", value: { holder: null } }),
+    ),
     sovereignty: vi.fn<DiplomacyApi["sovereignty"]>(() =>
       Promise.resolve({
         kind: "ok",

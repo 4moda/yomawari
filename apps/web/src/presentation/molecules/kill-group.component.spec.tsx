@@ -49,7 +49,7 @@ afterEach(() => {
 
 describe("KillGroup", () => {
   it("shows the labelled victim first, then who did it", () => {
-    expect(show(kill)).toBe("RifterVictimSOMELoss2:00byRifterFirstSOMERifterSecondSOME");
+    expect(show(kill)).toBe("RifterVictim [SOME]Loss2:00byRifterFirst [SOME]RifterSecond [SOME]");
     expect(screen.getByRole("link", { name: /^Killmail of Victim's (kill|loss)/ })).toBeTruthy();
   });
 
@@ -93,7 +93,7 @@ describe("KillGroup", () => {
     const text = show([kill, second]);
 
     expect(text).toBe(
-      "RifterVictimSOMELoss2:00RifterOther VictimSOMEKill3:00byRifterFirstSOMERifterSecondSOME",
+      "RifterVictim [SOME]Loss2:00RifterOther Victim [SOME]Kill3:00byRifterFirst [SOME]RifterSecond [SOME]",
     );
   });
 
@@ -112,8 +112,8 @@ describe("KillGroup", () => {
 
     const text = show({ ...kill, attackers });
 
-    expect(text).toContain("SecondSOMEFriend");
-    expect(text).not.toContain("FirstSOMEFriend");
+    expect(text).toContain("Second [SOME]Friend");
+    expect(text).not.toContain("First [SOME]Friend");
     expect(text).toContain("+2 more: Rifter ×2 · 1 of them a friend");
   });
 
@@ -131,7 +131,7 @@ describe("KillGroup", () => {
   it("sums up attackers who are all friends in one line, which opens to their rows", () => {
     const text = show({ ...kill, attackers: allFriends }, true);
 
-    expect(text).toContain("by×22 friendsSOME");
+    expect(text).toContain("by×22 friends[SOME]");
     expect(text).not.toContain("First");
     const line = screen.getByRole("button", { name: /2 friends/ });
     expect(line.getAttribute("aria-expanded")).toBe("false");

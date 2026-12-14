@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { ReportPilot } from "../../domain/report.value";
 import styles from "./zkill-link.module.scss";
 
 interface ZkillLinkProps {
@@ -54,37 +53,5 @@ export function ZkillLink({
     >
       {children}
     </a>
-  );
-}
-
-type Affiliation = Partial<
-  Pick<ReportPilot, "ticker" | "allianceId" | "allianceName" | "corporationId" | "corporationName">
->;
-
-/**
- * The short word for whom a pilot flies with: the ticker, else the alliance's or the
- * corporation's name, linking to the one it stands for. Nothing when none is known.
- */
-export function AffiliationLink({
-  who,
-  className,
-}: {
-  who: Affiliation;
-  className?: string | undefined;
-}) {
-  const { ticker, allianceId, allianceName, corporationId, corporationName } = who;
-  const tag = ticker ?? allianceName ?? corporationName;
-  if (!tag) return null;
-  // A ticker is the alliance's when there is one.
-  const alliance = !!allianceId && !!(ticker ?? allianceName);
-  return (
-    <ZkillLink
-      kind={alliance ? "alliance" : "corporation"}
-      id={alliance ? allianceId : corporationId}
-      name={tag}
-      className={className}
-    >
-      {tag}
-    </ZkillLink>
   );
 }

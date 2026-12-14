@@ -4,6 +4,7 @@ import type { DiplomacyApi } from "../../application/diplomacy-api.port";
 import { DiplomacyApiProvider, useDiplomacyApi } from "./diplomacy-api.provider";
 
 const api: DiplomacyApi = {
+  holder: () => Promise.resolve({ kind: "ok", value: { holder: null } }),
   sovereignty: () => Promise.resolve({ kind: "ok", value: { systems: [], personalized: false } }),
 };
 

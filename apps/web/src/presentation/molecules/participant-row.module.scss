@@ -44,27 +44,19 @@
   }
 }
 
-// The name has a width of its own, so that every ticker starts at the same place.
+// The pilot, then a word about the row.
 .who {
   grid-area: who;
-  display: grid;
-  grid-template-columns: min(9rem, 60%) minmax(0, 1fr);
-  column-gap: 4px;
+  display: flex;
+  overflow: hidden;
+  gap: 4px;
   min-width: 0;
 }
 
 .alone {
   display: flex;
   overflow: hidden;
-  grid-column: 1 / -1;
-  min-width: 0;
-}
-
-// The ticker, and a word about the row.
-.after {
-  display: flex;
-  overflow: hidden;
-  gap: 4px;
+  flex: 1;
   min-width: 0;
 }
 
@@ -79,25 +71,15 @@
   color: var(--color-text-muted);
 }
 
-.ship-name,
-.name,
-.tag {
+.ship-name {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-// The block or the row around may set the weight. The link is as wide as the name, so that the
-// room beside it still belongs to the row.
+// The block or the row around may set the weight.
 .name {
-  justify-self: start;
-  max-width: 100%;
   font-weight: var(--row-name-weight, 600);
-}
-
-.tag {
-  color: var(--color-text-muted);
-  font-weight: 400;
 }
 
 .unknown {

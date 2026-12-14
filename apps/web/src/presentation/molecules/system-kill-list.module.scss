@@ -32,10 +32,10 @@
   display: flex;
 }
 
-// Ship, ticker, pilot.
+// Ship, then pilot and ticker.
 .names {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 3.5rem minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: baseline;
   column-gap: 8px;
   min-width: 0;
@@ -48,13 +48,6 @@
   min-width: 0;
 }
 
-.group {
-  display: flex;
-  min-width: 0;
-  color: var(--color-text-muted);
-}
-
-.cut,
 .ship {
   overflow: hidden;
   min-width: 0;
@@ -65,12 +58,6 @@
   color: var(--color-accent);
   font-weight: 600;
   text-decoration: underline;
-}
-
-.pilot {
-  justify-self: start;
-  grid-column: 3;
-  max-width: 100%;
 }
 
 .attackers {
@@ -88,15 +75,17 @@
   color: var(--color-text-muted);
 }
 
-// A phone, or the narrowest map: the pilot's name goes (the portrait stays), so that the ship's can
-// be read.
+// A phone, or the narrowest map: the pilot's name goes (the portrait and the ticker stay), so that
+// the ship's can be read.
 @container (width < 36rem) {
+  // The numbers close up, to leave the ship its room beside the bracketed ticker.
   .row {
+    grid-template-columns: 2rem 32px 32px minmax(0, 1fr) 4rem 2.75rem 1.75rem;
     column-gap: 4px;
   }
 
   .names {
-    grid-template-columns: minmax(0, 1fr) 2.75rem;
+    grid-template-columns: minmax(0, 1fr) 3.5rem;
     column-gap: 4px;
   }
 

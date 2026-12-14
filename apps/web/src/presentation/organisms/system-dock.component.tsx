@@ -2,6 +2,8 @@ import type { DiplomacyRelation } from "@yomawari/shared/diplomacy";
 import type { UniverseSystem } from "@yomawari/shared/universe";
 import { useTranslation } from "react-i18next";
 import { SecurityBadge } from "../atoms/security-badge.component";
+import { ZkillLink } from "../atoms/zkill-link.component";
+import { useSovereigntyHolder } from "../hooks/use-sovereignty-holder.hook";
 import { useSystemActivity } from "../hooks/use-system-activity.hook";
 import { SystemKillList } from "../molecules/system-kill-list.component";
 import styles from "./system-dock.module.scss";
@@ -38,6 +40,7 @@ const STATS = [
 export function SystemDock({ system, jumps, sovereignty, loggedIn, onClose }: SystemDockProps) {
   const { t, i18n } = useTranslation();
   const { stats, kills } = useSystemActivity(system.id);
+  const holder = useSovereigntyHolder(system.id, sovereignty !== null);
   const number = new Intl.NumberFormat(i18n.language);
   const sites = [
     ["zkillboard", `https://zkillboard.com/system/${String(system.id)}/`],
@@ -60,7 +63,24 @@ export function SystemDock({ system, jumps, sovereignty, loggedIn, onClose }: Sy
           </h2>
           {system.regionName !== null && <span>{system.regionName}</span>}
           {jumps !== null && <span>{t("report.jumps", { count: jumps })}</span>}
-          {sovereignty !== null && <span>{t(`system.sovereignty.${sovereignty}`)}</span>}
+          {sovereignty !== null && (
+            <span>
+              {t(`system.sovereignty.${sovereignty}`)}
+              {holder !== null && (
+                <>
+                  {" · "}
+                  <ZkillLink
+                    kind="alliance"
+                    id={holder.allianceId}
+                    name={holder.name}
+                    className={styles.link}
+                  >
+                    {holder.name} [{holder.ticker}]
+                  </ZkillLink>
+                </>
+              )}
+            </span>
+          )}
           {stats.status === "ok" ? (
             <div className={styles.hour}>
               <span className={styles.muted}>{t("system.stats.heading")}</span>

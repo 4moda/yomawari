@@ -69,6 +69,13 @@
   font-size: 1rem;
 }
 
+// The pilot and ticker, then the ship.
+.pilot {
+  display: flex;
+  column-gap: 0.25em;
+  min-width: 0;
+}
+
 .source {
   display: flex;
   gap: 8px;

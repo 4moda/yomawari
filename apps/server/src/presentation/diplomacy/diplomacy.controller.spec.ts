@@ -10,6 +10,11 @@ import {
   GetSovereigntyRelationsUseCase,
   type SovereigntyViewerAuth,
 } from "../../application/diplomacy/get-sovereignty-relations.usecase";
+import { ALLIANCE_SOURCE_TOKEN } from "../../application/diplomacy/alliance-source.port";
+import {
+  GET_SOVEREIGNTY_HOLDER_USECASE_TOKEN,
+  GetSovereigntyHolderUseCase,
+} from "../../application/diplomacy/get-sovereignty-holder.usecase";
 import {
   SOVEREIGNTY_SOURCE_TOKEN,
   type SovereigntySource,
@@ -55,6 +60,9 @@ function makeController(
 ) {
   return new DiplomacyController(
     new GetSovereigntyRelationsUseCase(sovereigntySource, contactsSource),
+    new GetSovereigntyHolderUseCase(sovereigntySource, {
+      fetchAlliance: () => Promise.resolve({ name: "Some Alliance", ticker: "SOME" }),
+    }),
   );
 }
 
@@ -77,9 +85,38 @@ describe("DiplomacyController", () => {
     container.register(GET_SOVEREIGNTY_RELATIONS_USECASE_TOKEN, {
       useClass: GetSovereigntyRelationsUseCase,
     });
+    container.register(ALLIANCE_SOURCE_TOKEN, {
+      useValue: { fetchAlliance: () => Promise.resolve({ name: "A", ticker: "A" }) },
+    });
+    container.register(GET_SOVEREIGNTY_HOLDER_USECASE_TOKEN, {
+      useClass: GetSovereigntyHolderUseCase,
+    });
     container.register(DIPLOMACY_CONTROLLER_TOKEN, { useClass: DiplomacyController });
 
     expect(container.resolve(DIPLOMACY_CONTROLLER_TOKEN)).toBeInstanceOf(DiplomacyController);
+  });
+
+  it("names the holder of a system, and checks the id", async () => {
+    const controller = makeController();
+
+    expect(await controller.holder({ systemId: "30004759" })).toEqual({
+      holder: { allianceId: 99000002, name: "Some Alliance", ticker: "SOME" },
+    });
+    expect(await controller.holder({ systemId: "30000142" })).toEqual({ holder: null });
+    expect(await controller.holder({ systemId: "1.5" })).toMatchObject({
+      error: { code: "badRequest" },
+    });
+  });
+
+  it("returns unavailable when the holder cannot be read", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const controller = makeController({
+      fetchSovereigntyMap: () => Promise.reject(new Error("ESI answered 502")),
+    });
+
+    expect(await controller.holder({ systemId: "30004759" })).toMatchObject({
+      error: { code: "unavailable" },
+    });
   });
 
   it("returns neutral sovereignty relations when unauthenticated", async () => {

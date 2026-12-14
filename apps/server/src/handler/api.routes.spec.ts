@@ -11,7 +11,7 @@ import {
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
 } from "@yomawari/shared/auth";
-import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
+import { DIPLOMACY_HOLDER_PATH, DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { INGEST_EVENTS_PATH, INGEST_MAX_BODY_BYTES } from "@yomawari/shared/ingest";
 import { INTEL_REPORTS_PATH } from "@yomawari/shared/intel";
@@ -159,6 +159,12 @@ const jumpBridges: ApiControllers["jumpBridges"] = {
 };
 
 const diplomacy: ApiControllers["diplomacy"] = {
+  holder: (query) =>
+    Promise.resolve(
+      query["systemId"] === undefined
+        ? apiError("badRequest", "systemId must be a solar system id")
+        : { holder: null },
+    ),
   sovereignty: (token) =>
     Promise.resolve(
       token === null
@@ -750,6 +756,16 @@ describe("createApiRoutes", () => {
     });
   });
 
+  it("routes GET /api/diplomacy/sovereignty/holder with the query", async () => {
+    const holder = route(DIPLOMACY_HOLDER_PATH);
+
+    expect(await holder.handle({ query: { systemId: "30004759" }, cookies: {} })).toEqual({
+      status: 200,
+      body: { holder: null },
+    });
+    expect((await holder.handle(noCookies)).status).toBe(400);
+  });
+
   it("routes GET /api/diplomacy/sovereignty with noStore, optional auth, stale cookie cleanup, and 503", async () => {
     const sovereignty = route(DIPLOMACY_SOVEREIGNTY_PATH);
 
@@ -778,6 +794,7 @@ describe("createApiRoutes", () => {
       {
         ...controllers,
         diplomacy: {
+          ...diplomacy,
           sovereignty: () =>
             Promise.resolve(apiError("unavailable", "Sovereignty data is temporarily unavailable")),
         },

@@ -25,6 +25,14 @@ describe("DiplomacyApiClient", () => {
     expect(result).toEqual({ kind: "ok", value: sample });
   });
 
+  it("loads the holder of one system", async () => {
+    const value = { holder: { allianceId: 99000001, name: "Some Alliance", ticker: "SOME" } };
+    const fetchFn = answering(200, value);
+
+    expect(await new DiplomacyApiClient(fetchFn).holder(30004759)).toEqual({ kind: "ok", value });
+    expect(fetchFn).toHaveBeenCalledWith("/api/diplomacy/sovereignty/holder?systemId=30004759");
+  });
+
   it("accepts an empty unpersonalized response", async () => {
     const empty: SovereigntyRelationsResponse = { systems: [], personalized: false };
 

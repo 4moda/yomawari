@@ -1,5 +1,5 @@
 // The one set of columns of every row in the feed and the hover card, so that ships, pilots,
-// tickers, "Kill" or "Intel" and ages line up, whoever told of them. The widths do not depend on
+// "Kill" or "Intel" and ages line up, whoever told of them. The widths do not depend on
 // what is in a row, as each row is a grid of its own. Nothing in a row wraps: what does not fit is
 // cut with an ellipsis.
 @mixin columns {
