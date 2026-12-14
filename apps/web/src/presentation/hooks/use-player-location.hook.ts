@@ -9,8 +9,9 @@ export const LOCATION_POLL_MS = 7_000;
 /** The longest wait between two tries while the location cannot be read. */
 export const LOCATION_MAX_WAIT_MS = 60_000;
 
-/** `unknown`: logged out, or no answer yet. */
-export type PlayerLocation = PlayerLocationResponse | { readonly status: "unknown" };
+/** `unknown`: logged out, or no answer yet. `sessionEnded`: the server no longer knows the login. */
+export type PlayerLocation =
+  PlayerLocationResponse | { readonly status: "unknown" } | { readonly status: "sessionEnded" };
 
 const UNKNOWN: PlayerLocation = { status: "unknown" };
 
@@ -62,7 +63,7 @@ export function usePlayerLocation(
         learn(result.value);
         ended = result.value.status === "scopeMissing";
       } else if (result?.kind === "error" && result.code === "unauthorized") {
-        learn(UNKNOWN);
+        learn({ status: "sessionEnded" });
         ended = true;
       } else {
         wait = Math.min(wait * 2, LOCATION_MAX_WAIT_MS);

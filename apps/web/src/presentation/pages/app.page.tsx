@@ -8,6 +8,7 @@ import { jumpDistances } from "../../domain/jump-distance.service";
 import { DismissibleNotice } from "../atoms/dismissible-notice.component";
 import type { MapColorMode } from "../atoms/map-mode-switch.component";
 import { useActivity } from "../hooks/use-activity.hook";
+import { useAlertsStopped } from "../hooks/use-alerts-stopped.hook";
 import { useApiResult } from "../hooks/use-api-result.hook";
 import { useAuth } from "../hooks/use-auth.hook";
 import { useCurrentSettings } from "../hooks/use-current-settings.hook";
@@ -28,6 +29,7 @@ import { useSovereignty } from "../hooks/use-sovereignty.hook";
 import { useUniverse } from "../hooks/use-universe.hook";
 import { AccountStatus } from "../molecules/account-status.component";
 import { AlertStack } from "../molecules/alert-stack.component";
+import { AlertsStoppedNotice } from "../molecules/alerts-stopped-notice.component";
 import { IntelLogStatus } from "../molecules/intel-log-status.component";
 import { SystemSearch } from "../molecules/system-search.component";
 import { useAlertTools } from "../providers/alerts.provider";
@@ -92,8 +94,18 @@ export function AppPage({ page, pasteEnabled }: AppPageProps) {
   // Enemy alerts: their sound, and the timer that keeps the polls going behind the game.
   const { timer, sound } = useAlertTools();
   const soundOn = settings?.alertSound ?? true;
-  const background = characterId !== null && soundOn ? timer : null;
-  const soundLocked = useSoundLocked(sound, characterId !== null && soundOn);
+  const hiddenTimer = characterId !== null && soundOn ? timer : null;
+  // Where the character is (asked again and again while logged in).
+  const player = usePlayerLocation(characterId, feedWindow, hiddenTimer);
+  // Nothing can alert until a new login: then nothing is asked for behind the game, and there is
+  // no sound to enable.
+  const noAlerts = player.status === "sessionEnded" || player.status === "scopeMissing";
+  const background = noAlerts ? null : hiddenTimer;
+  const soundLocked = useSoundLocked(sound, characterId !== null && soundOn && !noAlerts);
+  const stopped = useAlertsStopped(
+    { characterId, player, loggingOut: auth.loggingOut },
+    soundOn ? sound : null,
+  );
   // Who was seen where lately, without the character's friends: the map's markers and the feed.
   const reportMinutes = settings?.reportMinutes ?? REPORT_MINUTES_DEFAULT;
   const killReports = useKillReports(characterId, feedWindow, reportMinutes, background);
@@ -101,8 +113,7 @@ export function AppPage({ page, pasteEnabled }: AppPageProps) {
   const intel = useIntelReports(characterId, feedWindow, reportMinutes, background);
   const mapReports = useMapReports(killReports, intel);
   const { reports, records, now, complete, contactsMissing } = mapReports;
-  // Where the character is (asked again and again while logged in), and whether the map follows.
-  const player = usePlayerLocation(characterId, feedWindow, background);
+  // Whether the map follows the character.
   const [following, setFollowing] = useFollowPlayer();
   // Here, not in the feed, so that they stay when it moves between the panel and its window.
   const [feedFilter, setFeedFilter] = useFeedFilter();
@@ -229,6 +240,7 @@ export function AppPage({ page, pasteEnabled }: AppPageProps) {
       alerts={alerts.alerts}
       systems={systemsById}
       distances={reachable}
+      contactsMissing={contactsMissing}
       onOpen={openFromFeed}
       onDismiss={alerts.dismiss}
     />
@@ -387,7 +399,13 @@ export function AppPage({ page, pasteEnabled }: AppPageProps) {
               {feedWindow !== null &&
                 createPortal(
                   <>
-                    <div className={styles.popup}>{alertStack}</div>
+                    <div className={styles.popup}>
+                      {stopped.reason !== null && (
+                        // Without the link: this small window cannot be taken to the login.
+                        <AlertsStoppedNotice reason={stopped.reason} onDismiss={stopped.dismiss} />
+                      )}
+                      {alertStack}
+                    </div>
                     <div className={styles.window}>{feed}</div>
                   </>,
                   feedWindow.document.body,
@@ -406,6 +424,14 @@ export function AppPage({ page, pasteEnabled }: AppPageProps) {
           }}
         />
       </div>
+      {/* Outside the page, so that it also shows over the about page, which hides this one. */}
+      {stopped.reason !== null &&
+        createPortal(
+          <div className={styles.stopped}>
+            <AlertsStoppedNotice reason={stopped.reason} onDismiss={stopped.dismiss} withLogin />
+          </div>,
+          document.body,
+        )}
     </AppShellTemplate>
   );
 }
