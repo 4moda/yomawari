@@ -4,6 +4,7 @@ import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LocalGangAlerts } from "../molecules/local-gang-alerts.component";
 import { LocalPilotTable } from "../molecules/local-pilot-table.component";
+import { looksLikeLocalList } from "../../domain/local-list.service";
 import { usePasteText } from "../hooks/use-paste-text.hook";
 import { useLocalApi } from "../providers/local-api.provider";
 import styles from "./local-analysis.module.scss";
@@ -19,7 +20,7 @@ interface LocalAnalysisProps {
 
 /**
  * The Capsuleers page's Local analysis: reads the Local member list (pilot names, one per line),
- * pasted with Ctrl+V or read from the clipboard by the import button, and shows the overall verdict
+ * pasted with Ctrl+V (only what looks like such a list) or read from the clipboard by the import button, and shows the overall verdict
  * (`safe` / `caution` / `leave`), the counts, the gangs and the pilots.
  */
 export function LocalAnalysis({ listening, onPaste }: LocalAnalysisProps) {
@@ -78,8 +79,10 @@ export function LocalAnalysis({ listening, onPaste }: LocalAnalysisProps) {
     }
   };
 
-  // A paste starts over, also while another list is still being analyzed.
+  // A paste starts over, also while another list is still being analyzed. Anything else pasted by
+  // mistake is left alone.
   usePasteText(listening, (text) => {
+    if (!looksLikeLocalList(text)) return;
     onPaste();
     void analyze(() => Promise.resolve(text));
   });

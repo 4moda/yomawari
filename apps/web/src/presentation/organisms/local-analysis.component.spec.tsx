@@ -135,6 +135,26 @@ describe("LocalAnalysis", () => {
     expect(readText).not.toHaveBeenCalled();
   });
 
+  it("ignores a paste that is no Local list, and keeps the result", async () => {
+    const api = {
+      analyze: vi.fn<LocalApi["analyze"]>(() =>
+        Promise.resolve({ kind: "ok", value: leaveResponse }),
+      ),
+    };
+    const { onPaste } = show(api);
+    const paste = (text: string) =>
+      fireEvent.paste(document.body, { clipboardData: { getData: () => text } });
+    paste("Pilot Alpha");
+    await screen.findByRole("table");
+
+    paste("https://example.com/");
+    paste("hunter2");
+
+    expect(screen.getByRole("table")).toBeTruthy();
+    expect(api.analyze).toHaveBeenCalledTimes(1);
+    expect(onPaste).toHaveBeenCalledTimes(1);
+  });
+
   it("shows it is busy, and drops a response that arrives after Clear", async () => {
     let answer: (value: Awaited<ReturnType<LocalApi["analyze"]>>) => void = () => {};
     const api = {
