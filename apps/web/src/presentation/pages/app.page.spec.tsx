@@ -281,6 +281,13 @@ function show(
   });
 }
 
+/** The map starts one zoom step in; at 1x one box unit is one pixel, as jsdom does not lay out. */
+async function mapAtOne() {
+  const map = await screen.findByRole("img", { name: "Universe map" });
+  fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+  return map;
+}
+
 describe("AppPage", () => {
   it("shows the app title as the heading in the banner and the universe map in the main area", async () => {
     show(fakeApi(), universeWithJita);
@@ -351,8 +358,8 @@ describe("AppPage", () => {
     const marker = await screen.findByTestId("pilot-marker");
     expect(marker.getAttribute("transform")).toBe("translate(120 200)");
     expect(screen.getByText("Some Pilot is in Perimeter.")).toBeTruthy();
-    // Followed: centred on Perimeter where the system names start.
-    expect(map.querySelector("g")?.getAttribute("transform")).toMatch(/scale\(10\.66/);
+    // Followed: centred on Perimeter at 16x.
+    expect(map.querySelector("g")?.getAttribute("transform")).toMatch(/scale\(16\)$/);
 
     const toggle = screen.getByRole("button", { name: "Follow my location" });
     expect(toggle.getAttribute("aria-pressed")).toBe("true");
@@ -440,7 +447,7 @@ describe("AppPage", () => {
 
   it("rings a clicked system without moving the zoom", async () => {
     show(fakeApi(), universeWithJita);
-    const map = await screen.findByRole("img", { name: "Universe map" });
+    const map = await mapAtOne();
     const layer = () => map.querySelector("g")?.getAttribute("transform");
     expect(map.querySelector("circle")).toBeNull();
     const before = layer();
@@ -489,7 +496,7 @@ describe("AppPage", () => {
     const api = fakeApi();
     api.searchSystems.mockResolvedValue({ kind: "ok", value: { systems: [thera] } });
     show(api, universeWithJita);
-    const map = await screen.findByRole("img", { name: "Universe map" });
+    const map = await mapAtOne();
     fireEvent.click(map, { clientX: 120, clientY: 200 });
     expect(map.querySelector("circle")).not.toBeNull();
 
@@ -573,7 +580,7 @@ describe("AppPage", () => {
 
   it("opens the dock below the map for a clicked or found system, and closes it", async () => {
     show(fakeApi(), universeWithJita);
-    const map = await screen.findByRole("img", { name: "Universe map" });
+    const map = await mapAtOne();
     const panel = screen.getByRole("complementary", { name: "Information" });
     const dock = () => screen.queryByRole("region", { name: "Selected system" });
 
@@ -599,7 +606,7 @@ describe("AppPage", () => {
   it("says who holds the system in the dock", async () => {
     const diplomacy = fakeDiplomacy();
     show(fakeApi(), universeWithJita, fakeAuth(), fakeJumpBridges(), diplomacy);
-    const map = await screen.findByRole("img", { name: "Universe map" });
+    const map = await mapAtOne();
     expect(diplomacy.sovereignty).not.toHaveBeenCalled();
 
     fireEvent.click(map, { clientX: 120, clientY: 200 });
@@ -614,7 +621,7 @@ describe("AppPage", () => {
       value: { systems: [{ systemId: 30000142, relation: "neutral" }], personalized: false },
     });
     show(fakeApi(), universeWithJita, fakeAuth(), fakeJumpBridges(), diplomacy);
-    const map = await screen.findByRole("img", { name: "Universe map" });
+    const map = await mapAtOne();
 
     fireEvent.click(map, { clientX: 100, clientY: 200 });
 

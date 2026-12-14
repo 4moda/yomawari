@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 
 // A selected system asks for its statistics, killmails and sovereignty, which would reach ESI and
 // zKillboard through the E2E server. Nothing happened anywhere, unless a test says otherwise.
@@ -139,6 +139,30 @@ test("the header shows the logged-in character and logs out (server and CCP mock
   await expect(page).toHaveScreenshot("header-logged-out.png", { fullPage: true });
 });
 
+/** Where the map is on the screen: screen pixels per unit of the map, and what is in its middle. */
+function onScreen(map: Locator) {
+  return map.evaluate(async (svg: SVGSVGElement) => {
+    // Two frames: the map has then taken a new size in (its ResizeObserver runs after layout).
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const matrix = svg.querySelector("g")?.getScreenCTM();
+    if (!matrix) throw new Error("the map is not drawn");
+    const { x, y, width, height } = svg.getBoundingClientRect();
+    const middle = new DOMPoint(x + width / 2, y + height / 2).matrixTransform(matrix.inverse());
+    return { scale: matrix.a, x: middle.x, y: middle.y };
+  });
+}
+
+/** A resize neither zooms the map nor moves what is in its middle (to half a screen pixel). */
+async function expectSameScale(map: Locator, before: Awaited<ReturnType<typeof onScreen>>) {
+  await expect
+    .poll(async () => {
+      const now = await onScreen(map);
+      const moved = Math.hypot(now.x - before.x, now.y - before.y) * before.scale;
+      return Math.abs(now.scale / before.scale - 1) < 0.001 && moved < 0.5;
+    })
+    .toBe(true);
+}
+
 test("the universe map draws the whole universe and zooms with the buttons", async ({ page }) => {
   await page.goto("/");
 
@@ -152,27 +176,29 @@ test("the universe map draws the whole universe and zooms with the buttons", asy
   for (const count of lengths) expect(count).toBeGreaterThan(500);
   // Region names when zoomed out (decorative text over the picture).
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  // The map starts one zoom step in from the whole universe.
+  const layer = map.locator("g").first();
+  await expect(layer).toHaveAttribute("transform", /scale\(1\.5\)$/);
   await expect(page).toHaveScreenshot("universe-map.png", { fullPage: true });
 
-  // Five presses (1.5x each, about 7.6x) around the middle of the map: still region names only.
-  // The zoom glides; the transform polls until it ends.
-  const layer = map.locator("g").first();
+  // Four more presses (1.5x each, to about 7.6x) around the middle of the map: still region names
+  // only. The zoom glides; the transform polls until it ends.
   const zoomIn = page.getByRole("button", { name: "Zoom in" });
-  for (let i = 0; i < 5; i++) await zoomIn.click();
+  for (let i = 0; i < 4; i++) await zoomIn.click();
   await expect(layer).toHaveAttribute("transform", /scale\(7\.59375\)$/);
   await expect(map.getByText("Domain", { exact: true })).toBeVisible();
   await expect(map.getByText("Ashab", { exact: true })).toHaveCount(0);
 
-  // The sixth (about 11.4x) passes 16 / 1.5: every system name in view, no region names.
+  // The fifth (about 11.4x) passes 16 / 1.5: every system name in view, no region names.
   await zoomIn.click();
   await expect(layer).toHaveAttribute("transform", /scale\(11\.390625\)$/);
   await expect(map.getByText("Domain", { exact: true })).toHaveCount(0);
   await expect(map.getByText("Ashab", { exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot("universe-map-zoomed.png", { fullPage: true });
 
-  // The reset goes to where the system names start (16 / 1.5), around the middle of the view.
+  // The reset goes to 16x, around the middle of the view.
   await page.getByRole("button", { name: "Reset zoom" }).click();
-  await expect(layer).toHaveAttribute("transform", /scale\(10\.66666/);
+  await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
   await expect(map.getByText("Ashab", { exact: true })).toBeVisible();
 
   // One wheel notch is one press; the cursor grabs while the left button is held.
@@ -182,11 +208,11 @@ test("the universe map draws the whole universe and zooms with the buttons", asy
   if (box === null) throw new Error("the map is not drawn");
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, -100);
-  await expect.poll(scale).toBeCloseTo(16);
+  await expect.poll(scale).toBeCloseTo(24);
   // Over the zoom buttons (laid over the map) the wheel zooms the map too.
   await page.getByRole("button", { name: "Zoom in" }).hover();
   await page.mouse.wheel(0, -100);
-  await expect.poll(scale).toBeCloseTo(24);
+  await expect.poll(scale).toBeCloseTo(36);
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   const cursor = () => map.evaluate((svg) => getComputedStyle(svg).cursor);
   expect(await cursor()).toBe("grab");
@@ -252,6 +278,10 @@ test("the universe map finds a system with the search and selects a clicked one"
   ).toBeLessThan(3);
   expect(Math.abs(ringBox.y + ringBox.height / 2 - perimeter.y)).toBeLessThan(6);
   await expect(page).toHaveScreenshot("universe-map-clicked.png", { fullPage: true });
+
+  // With the dock closed, so that the map has its whole height for the drags below.
+  await page.getByRole("button", { name: "Close the system dock" }).click();
+  await expect(page.getByRole("region", { name: "Selected system" })).toHaveCount(0);
 
   // Systems in the 1-screen margin around the screen are already named as they are dragged in,
   // before the mouse is released, and crossing the margin refreshes names once mid-drag.
@@ -1136,6 +1166,7 @@ test("the separator between the map and the panel resizes them by dragging and b
   expect(await width()).toBe(420);
 
   // Drag 200 px to the left: the panel grows by that much, and the map gives it up.
+  const atFirst = await onScreen(map);
   const mapBefore = await mapWidth();
   const box = await separator.boundingBox();
   if (box === null) throw new Error("the separator is not drawn");
@@ -1148,17 +1179,8 @@ test("the separator between the map and the panel resizes them by dragging and b
   await expect.poll(width).toBeGreaterThan(610);
   expect(await width()).toBeLessThan(630);
   expect(await mapWidth()).toBeLessThan(mapBefore - 190);
-  // The map's names keep their size on screen: the unit follows the svg's new size.
-  await expect
-    .poll(() =>
-      map.evaluate((svg: SVGSVGElement) => {
-        const { width, height } = svg.getBoundingClientRect();
-        const box = svg.viewBox.baseVal;
-        const unit = Number(svg.style.getPropertyValue("--map-unit"));
-        return Math.abs(unit - 1 / Math.min(width / box.width, height / box.height)) < 0.001;
-      }),
-    )
-    .toBe(true);
+  // The map is cropped around its middle, not drawn smaller.
+  await expectSameScale(map, atFirst);
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("split-view-wide-panel.png", { fullPage: true });
 
@@ -1178,6 +1200,11 @@ test("the separator between the map and the panel resizes them by dragging and b
   await expect.poll(width).toBe(300);
   await page.keyboard.press("Home"); // to the far left: the map's smallest width
   await expect.poll(mapWidth).toBe(420);
+
+  // A smaller window keeps the scale too.
+  const beforeWindow = await onScreen(map);
+  await page.setViewportSize({ width: 900, height: 600 });
+  await expectSameScale(map, beforeWindow);
 
   // A smaller window takes the room from the panel, never below the map's smallest width.
   await page.setViewportSize({ width: 900, height: 720 });
@@ -1223,9 +1250,9 @@ test("the universe map marks the player, follows and selects it until dragged aw
   const selected = page.getByRole("region", { name: "Selected system" });
   const follow = page.getByRole("button", { name: "Follow my location" });
 
-  // Following by default: the map goes to Jita, where the system names start.
+  // Following by default: the map goes to Jita at 16x.
   await expect(follow).toHaveAttribute("aria-pressed", "true");
-  await expect(layer).toHaveAttribute("transform", /scale\(10\.66666/);
+  await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
   await expect(page.getByText("Some Pilot is in Jita.")).toBeAttached();
   await expect(map.getByText("Jita", { exact: true })).toBeVisible();
   // Following selects the character's system too, without opening the dock by itself.
@@ -1250,7 +1277,7 @@ test("the universe map marks the player, follows and selects it until dragged aw
   const near = await size();
   expect(near).toBeCloseTo(20, 0);
   await page.getByRole("button", { name: "Zoom in" }).click();
-  await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
   expect(await size()).toBeCloseTo(near, 0);
 
   // The character jumps: the map follows, at the zoom the user chose.
@@ -1258,7 +1285,7 @@ test("the universe map marks the player, follows and selects it until dragged aw
   location = { status: "located", systemId: 30000144 }; // Perimeter
   await expect(page.getByText("Some Pilot is in Perimeter.")).toBeAttached(nextPoll);
   await expect(layer).not.toHaveAttribute("transform", atTheStart ?? "");
-  await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
   // Picked by the search, the character's system opens the dock.
   await page.getByLabel("Find a system").fill("Perimeter");
   await page.getByRole("button", { name: /^Perimeter/ }).click();
@@ -1287,13 +1314,13 @@ test("the universe map marks the player, follows and selects it until dragged aw
   // The choice is remembered. Switching it on again goes to the character.
   await page.reload();
   await expect(follow).toHaveAttribute("aria-pressed", "false");
-  await expect(layer).toHaveAttribute("transform", "translate(0,0) scale(1)");
+  await expect(layer).toHaveAttribute("transform", /scale\(1\.5\)$/);
   await expect(selected).toHaveCount(0);
   await expect(marker).toBeVisible();
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot("player-location-far-out.png", { fullPage: true });
   await follow.click();
-  await expect(layer).toHaveAttribute("transform", /scale\(10\.66666/);
+  await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   await expect(selected).toContainText("Jita");
@@ -1457,6 +1484,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
   const dockSeparator = page.getByRole("separator", { name: "Resize the system dock" });
   await expect(dockSeparator).toHaveAttribute("aria-orientation", "horizontal");
   const full = await height();
+  const docked = await onScreen(map);
   const handle = await dockSeparator.boundingBox();
   if (handle === null) throw new Error("the separator is not drawn");
   const gripX = handle.x + handle.width / 2;
@@ -1466,6 +1494,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
   await page.mouse.move(gripX, gripY - 100, { steps: 6 });
   await page.mouse.up();
   await expect.poll(height).toBeLessThan(full - 90);
+  await expectSameScale(map, docked);
   const shrunk = await height();
   await dockSeparator.focus();
   await page.keyboard.press("ArrowDown");
@@ -1488,12 +1517,14 @@ test("the dock below the map sums up the selected system and lists its kills (se
   await dockSeparator.dblclick(); // back to the height it started with
   await expect.poll(height).toBe(full);
 
-  // Closed, the map has the whole height again, and keeps its zoom.
+  // Closed, the map has the whole height again, and keeps its zoom and scale.
+  const beforeClose = await onScreen(map);
   await selected.getByRole("button", { name: "Close the system dock" }).click();
   await expect(selected).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   await expect.poll(height).toBe(720 - 57);
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
+  await expectSameScale(map, beforeClose);
 
   // At the narrowest map beside the panel, nothing sticks out sideways.
   await page.getByLabel("Find a system").fill("Jita");
@@ -1571,8 +1602,8 @@ test("the dock below the map sums up the selected system and lists its kills (se
   await expect(selected.getByRole("table")).toHaveCount(0);
 });
 
-// A map taller than wide is limited by its width: a lower one cuts the top and bottom off rather
-// than drawing smaller, so it pans to keep the selected system in sight.
+// A lower map cuts the top and bottom off rather than drawing smaller, so it pans to keep the
+// selected system in sight.
 for (const edge of ["top", "bottom"] as const) {
   test(`a system clicked near the ${edge} of a tall map stays in sight when the dock opens (server mocked)`, async ({
     page,
@@ -2042,10 +2073,11 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
   await line.scrollIntoViewIfNeeded();
   await expect(card).toHaveScreenshot("report-feed-friends.png");
   await line.focus();
+  const view = await map.locator("g").first().getAttribute("transform");
   await page.keyboard.press("Enter");
   await expect(line).toHaveAttribute("aria-expanded", "true");
   await expect(feed).toContainText("Pilot 42");
-  await expect(map.locator("g").first()).not.toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(map.locator("g").first()).toHaveAttribute("transform", view ?? "");
   await page.keyboard.press("Space");
   await expect(feed).not.toContainText("Pilot 42");
 

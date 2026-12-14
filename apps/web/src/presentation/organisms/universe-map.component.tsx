@@ -30,6 +30,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  fitUnit,
   type MapView,
   MAX_ZOOM,
   outsideSystemNamesMargin,
@@ -74,8 +75,11 @@ const BANDS = ["high", "low", "null"] as const;
 const SOVEREIGNTY_BANDS = ["unheld", "neutral", "friendly", "hostile"] as const;
 /** Activity bands in paint order: quiet beneath traffic/ratting and PvP hotspots. */
 const ACTIVITY_BANDS = ["quiet", "busy", "hot", "flashpoint"] as const;
-/** The zoom a found system is centred at: its name and its neighbours' names show. */
-const FOUND_ZOOM = 16;
+/**
+ * The zoom the map goes to by itself: for a found system, the reset, and following from far out.
+ * One step past where the system names start.
+ */
+const CLOSE_ZOOM = 16;
 /**
  * The ring's radius in screen pixels around a 4 px dot. The SCSS sets it from the dot's size
  * (CSS `r`); this attribute is the fallback where CSS `r` does not work.
@@ -129,7 +133,7 @@ interface UniverseMapProps {
   /** The selected system, ringed if it is in k-space. */
   selected: number | null;
   /**
-   * A request to centre the map on a system at `FOUND_ZOOM` (16x). A new object is a new request,
+   * A request to centre the map on a system at `CLOSE_ZOOM` (16x). A new object is a new request,
    * even for the same system again.
    */
   centreOn: { id: number } | null;
@@ -335,6 +339,12 @@ function zoomTo(
   behaviour.transform(transition, next, point);
 }
 
+/** `transform`, moved back where the zoom may go (d3-zoom does this itself only for gestures). */
+function constrained(behaviour: MapZoom, svg: SVGSVGElement, transform: ZoomTransform) {
+  const extent = behaviour.extent().call(svg, undefined);
+  return behaviour.constrain()(transform, extent, behaviour.translateExtent());
+}
+
 /** Zooms by `factor` around `point` (box units; the middle if none), from where a glide heads. */
 function zoomBy(
   behaviour: MapZoom,
@@ -351,18 +361,49 @@ function zoomBy(
   const [min, max] = behaviour.scaleExtent();
   const k = Math.min(Math.max(from.k * factor, min), max);
   const next = zoomIdentity.translate(at[0] - x * k, at[1] - y * k).scale(k);
-  zoomTo(behaviour, svg, target, behaviour.constrain()(next, box, box), at);
+  zoomTo(behaviour, svg, target, constrained(behaviour, svg, next), at);
 }
 
-/** The view for the svg as it is now on the screen, under the zoom. */
+/**
+ * The view for the svg as it is now on the screen, under the zoom. `unit` is null until the map
+ * has had a size.
+ */
 function viewOf(
   svg: SVGSVGElement,
   transform: ZoomTransform,
   box: { width: number; height: number },
+  unit: number | null,
 ): MapView {
   const { k, x, y } = transform;
   const { width, height } = svg.getBoundingClientRect();
-  return { k, x, y, ...screenArea(box, { width, height }) };
+  return { k, x, y, ...screenArea(box, { width, height }, unit ?? undefined) };
+}
+
+/**
+ * Shows the box at `unit` box units per screen pixel, whatever the svg's size: the viewBox is that
+ * much of the box around its middle. So a resize crops or reveals around the middle of the map, and
+ * nothing gets larger or smaller. Also sets what the zoom may do in this size: pan while the part
+ * of the box on the screen stays in the box, and zoom out until the whole box shows. An svg with no
+ * size is left as it is.
+ */
+function frameMap(
+  behaviour: MapZoom,
+  svg: SVGSVGElement,
+  box: { width: number; height: number },
+  unit: number,
+) {
+  const screen = svg.getBoundingClientRect();
+  if (screen.width === 0 || screen.height === 0) return;
+  const { left, top, width, height } = screenArea(box, screen, unit).area;
+  // React sets the viewBox only when the universe's box changes, so it leaves this in place.
+  svg.setAttribute("viewBox", [left, top, width, height].join(" "));
+  svg.style.setProperty("--map-unit", String(unit));
+  behaviour
+    .extent([
+      [Math.max(left, 0), Math.max(top, 0)],
+      [Math.min(left + width, box.width), Math.min(top + height, box.height)],
+    ])
+    .scaleExtent([Math.min(1, unit / fitUnit(box, screen)), MAX_ZOOM]);
 }
 
 /**
@@ -373,9 +414,11 @@ function viewOf(
  * and `--map-dot` (the dots' size, `dotSize`). d3-zoom writes them straight to the DOM, with no
  * React render.
  *
- * A change of size (the window, or the separator beside the map being dragged) sets `--map-unit`
- * on the svg at once, so names and rings keep their screen size, and places the names again only
- * when the size has settled: no React render per pixel of a drag.
+ * The scale on the screen is the zoom over `--map-unit`, the box units per screen pixel: the fit of
+ * the size the map first had, or had at the last reset. A change of size (the window, or a
+ * separator being dragged) does not change it, it only crops or reveals the map around its middle
+ * (`frameMap`). The names are placed again only when the size has settled: no React render per
+ * pixel of a drag. The map starts one zoom step in from that fit.
  *
  * The names are chosen again when a zoom or pan ends, and once during a pan whenever the screen
  * leaves the margin around the last placed system names; zoom gestures never re-render mid-zoom.
@@ -393,7 +436,7 @@ function viewOf(
  * (`ReportCard`); a press or a move of the map takes it away. A touch only selects.
  *
  * Each of `pilots` is marked with its portrait and name. While `following`, the map glides to the
- * character (`player`) when it moves, keeping the zoom (from far out, to where the names start), and
+ * character (`player`) when it moves, keeping the zoom (from far out, to `CLOSE_ZOOM`), and
  * a drag stops following. When the map changes size (the dock below it opens or is resized), it
  * pans just enough for the selected system to stay in sight.
  */
@@ -449,6 +492,8 @@ function UniverseSvg({
   // move waits here for the release.
   const held = useRef(false);
   const waitingMove = useRef<(() => void) | null>(null);
+  // Box units per screen pixel (see above); null until the map has had a size.
+  const unitRef = useRef<number | null>(null);
   // The view where the last gesture ended; the names are placed for it in a render.
   const [view, setView] = useState<MapView>(() => ({
     k: 1,
@@ -553,7 +598,7 @@ function UniverseSvg({
     // Only this effect sets the view, so it remembers the last one it set.
     let placed: MapView | null = null;
     const place = (transform: ZoomTransform) => {
-      const next = viewOf(svg, transform, { width, height });
+      const next = viewOf(svg, transform, { width, height }, unitRef.current);
       if (placed !== null && sameView(placed, next)) return;
       placed = next;
       svg.style.setProperty("--map-unit", String(next.unit));
@@ -628,7 +673,7 @@ function UniverseSvg({
         if (target.current !== null) return;
         // A drag released while moving coasts on a little (not with less motion); the names are
         // placed when that glide ends.
-        const unit = () => viewOf(svg, transform, { width, height }).unit;
+        const unit = () => viewOf(svg, transform, { width, height }, unitRef.current).unit;
         const by =
           isDragEnd(sourceEvent) && glides() ? coastBy(moves, performance.now(), unit()) : null;
         if (by === null) {
@@ -636,16 +681,12 @@ function UniverseSvg({
           return;
         }
         const coast = transform.translate(by.x / transform.k, by.y / transform.k);
-        const constrained = behaviour.constrain()(coast, whole, whole);
-        if (
-          constrained.x === transform.x &&
-          constrained.y === transform.y &&
-          constrained.k === transform.k
-        ) {
+        const end = constrained(behaviour, svg, coast);
+        if (end.x === transform.x && end.y === transform.y && end.k === transform.k) {
           place(transform);
           return;
         }
-        zoomTo(behaviour, svg, target, constrained, undefined, {
+        zoomTo(behaviour, svg, target, end, undefined, {
           duration: COAST_MS,
           ease: easeCoast,
           coast: true,
@@ -675,27 +716,32 @@ function UniverseSvg({
     };
     frame.addEventListener("wheel", forwardWheel, { passive: false });
     // Ends at once, so the first names are placed for the svg's real size before the first paint.
-    behaviour.transform(selection, zoomIdentity);
-    // A new size of the svg changes the area on the screen and the units per pixel. jsdom has no
+    // One zoom step in from the whole universe, around its middle.
+    const out = (1 - ZOOM_STEP) / 2;
+    behaviour.transform(
+      selection,
+      zoomIdentity.translate(width * out, height * out).scale(ZOOM_STEP),
+    );
+    // A new size of the svg changes the area on the screen, not the units per pixel. jsdom has no
     // ResizeObserver.
     let settled: ReturnType<typeof setTimeout> | undefined;
-    // What the screen showed at the last size, to tell whether the new one cuts the ringed system
-    // off.
-    let screen: MapView | null = null;
-    const keepRinged = () => {
-      // Where the map is, or is gliding to.
-      const transform = glideFrom(svg, target);
-      const before = screen;
-      screen = viewOf(svg, transform, { width, height });
+    // The size before the last change, to tell whether the new one cuts the ringed system off.
+    let sized: { width: number; height: number } | null = null;
+    const keepRinged = (size: { width: number; height: number }, unit: number) => {
+      const before = sized;
+      sized = { width: size.width, height: size.height };
       const system = ringedRef.current;
       if (before === null || system === undefined) return;
+      // Where the map is, or is gliding to.
+      const transform = glideFrom(svg, target);
       const [x, y] = transform.apply([system.x, system.y]);
-      const by = panToKeep({ x, y }, before, screen);
+      const box = { width, height };
+      const by = panToKeep({ x, y }, screenArea(box, before, unit), screenArea(box, size, unit));
       if (by.x === 0 && by.y === 0) return;
-      const moved = behaviour.constrain()(
+      const moved = constrained(
+        behaviour,
+        svg,
         transform.translate(by.x / transform.k, by.y / transform.k),
-        whole,
-        whole,
       );
       if (target.current === null) behaviour.transform(selection, moved);
       else zoomTo(behaviour, svg, target, moved);
@@ -705,11 +751,11 @@ function UniverseSvg({
         ? null
         : new ResizeObserver(() => {
             // A map with no size (not laid out yet) places nothing: keep the last view.
-            const { width: shownWidth, height: shownHeight } = svg.getBoundingClientRect();
-            if (shownWidth === 0 || shownHeight === 0) return;
-            const { unit } = viewOf(svg, zoomTransform(svg), { width, height });
-            svg.style.setProperty("--map-unit", String(unit));
-            keepRinged();
+            const size = svg.getBoundingClientRect();
+            if (size.width === 0 || size.height === 0) return;
+            unitRef.current ??= fitUnit({ width, height }, size);
+            frameMap(behaviour, svg, { width, height }, unitRef.current);
+            keepRinged(size, unitRef.current);
             clearTimeout(settled);
             settled = setTimeout(() => {
               place(zoomTransform(svg));
@@ -728,21 +774,17 @@ function UniverseSvg({
     };
   }, [behaviour, width, height, hide]);
 
-  // Centres the system at FOUND_ZOOM, so its name shows. The zoom's `end` places the names.
+  // Centres the system at CLOSE_ZOOM, so its name shows. The zoom's `end` places the names.
   useEffect(() => {
     const svg = svgRef.current;
     const system = systems.find(({ id }) => id === centreOn?.id);
     if (svg === null || system === undefined) return;
     const centred = zoomIdentity
-      .translate(width / 2 - system.x * FOUND_ZOOM, height / 2 - system.y * FOUND_ZOOM)
-      .scale(FOUND_ZOOM);
-    // zoom.transform does not keep to the translate extent by itself; near the edge of the box
-    // the system is centred as far as the extent allows, or the next gesture would snap back.
-    const whole: [[number, number], [number, number]] = [
-      [0, 0],
-      [width, height],
-    ];
-    zoomTo(behaviour, svg, target, behaviour.constrain()(centred, whole, whole));
+      .translate(width / 2 - system.x * CLOSE_ZOOM, height / 2 - system.y * CLOSE_ZOOM)
+      .scale(CLOSE_ZOOM);
+    // Near the edge of the box the system is centred as far as the extent allows, or the next
+    // gesture would snap back.
+    zoomTo(behaviour, svg, target, constrained(behaviour, svg, centred));
   }, [centreOn, systems, behaviour, width, height]);
 
   // Follows the character: runs when it is first located, when its system changes and when
@@ -754,15 +796,12 @@ function UniverseSvg({
     const system = systems.find(({ id }) => id === followedId);
     if (svg === null || system === undefined) return;
     const move = () => {
-      const k = Math.max(glideFrom(svg, target).k, SYSTEM_NAMES_FROM);
+      const now = glideFrom(svg, target).k;
+      const k = now > SYSTEM_NAMES_FROM - 1e-3 ? now : CLOSE_ZOOM;
       const centred = zoomIdentity
         .translate(width / 2 - system.x * k, height / 2 - system.y * k)
         .scale(k);
-      const whole: [[number, number], [number, number]] = [
-        [0, 0],
-        [width, height],
-      ];
-      zoomTo(behaviour, svg, target, behaviour.constrain()(centred, whole, whole));
+      zoomTo(behaviour, svg, target, constrained(behaviour, svg, centred));
     };
     if (!held.current) {
       move();
@@ -778,7 +817,7 @@ function UniverseSvg({
   const pick = (event: MouseEvent<SVGSVGElement>) => {
     const svg = event.currentTarget;
     const { left, top } = svg.getBoundingClientRect();
-    const view = viewOf(svg, zoomTransform(svg), { width, height });
+    const view = viewOf(svg, zoomTransform(svg), { width, height }, unitRef.current);
     const system = nearestSystem(view, systems, {
       x: event.clientX - left,
       y: event.clientY - top,
@@ -789,7 +828,7 @@ function UniverseSvg({
   // Where a system is now in the frame, for its card.
   const cardAnchor = (svg: SVGSVGElement, system: { x: number; y: number }) => {
     const transform = zoomTransform(svg);
-    const { unit, area } = viewOf(svg, transform, { width, height });
+    const { unit, area } = viewOf(svg, transform, { width, height }, unitRef.current);
     const [px, py] = transform.apply([system.x, system.y]);
     const { width: shownWidth, height: shownHeight } = svg.getBoundingClientRect();
     return {
@@ -807,7 +846,8 @@ function UniverseSvg({
     }
     const svg = event.currentTarget;
     const { left, top } = svg.getBoundingClientRect();
-    const system = nearestSystem(viewOf(svg, zoomTransform(svg), { width, height }), systems, {
+    const view = viewOf(svg, zoomTransform(svg), { width, height }, unitRef.current);
+    const system = nearestSystem(view, systems, {
       x: event.clientX - left,
       y: event.clientY - top,
     });
@@ -845,20 +885,39 @@ function UniverseSvg({
     );
   })();
 
-  // The reset goes to where the system names start (not to the whole universe, which a few
+  // Takes the fit of the map's size now as the scale's base, keeping the picture as it is (the
+  // same transform, scaled around the middle of the box).
+  const refit = (svg: SVGSVGElement) => {
+    const before = unitRef.current;
+    if (before === null) return;
+    const size = svg.getBoundingClientRect();
+    if (size.width === 0 || size.height === 0) return;
+    const unit = fitUnit({ width, height }, size);
+    if (unit === before) return;
+    const by = unit / before;
+    const { k, x, y } = zoomTransform(svg);
+    unitRef.current = unit;
+    frameMap(behaviour, svg, { width, height }, unit);
+    behaviour.transform(
+      select(svg),
+      zoomIdentity
+        .translate(width / 2 + (x - width / 2) * by, height / 2 + (y - height / 2) * by)
+        .scale(k * by),
+    );
+  };
+
+  // The reset goes to `CLOSE_ZOOM` of the map's size now (not to the whole universe, which a few
   // presses of zoom out reach), centred on the ringed system or else on the middle of the view.
   const resetView = (svg: SVGSVGElement) => {
     const [x, y] =
       ringed !== undefined
         ? [ringed.x, ringed.y]
         : glideFrom(svg, target).invert([width / 2, height / 2]);
-    const k = SYSTEM_NAMES_FROM;
-    const next = zoomIdentity.translate(width / 2 - x * k, height / 2 - y * k).scale(k);
-    const whole: [[number, number], [number, number]] = [
-      [0, 0],
-      [width, height],
-    ];
-    zoomTo(behaviour, svg, target, behaviour.constrain()(next, whole, whole));
+    refit(svg);
+    const next = zoomIdentity
+      .translate(width / 2 - x * CLOSE_ZOOM, height / 2 - y * CLOSE_ZOOM)
+      .scale(CLOSE_ZOOM);
+    zoomTo(behaviour, svg, target, constrained(behaviour, svg, next));
   };
 
   const zoomByButton = (factor: number) => {
