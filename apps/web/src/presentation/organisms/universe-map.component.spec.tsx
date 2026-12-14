@@ -412,6 +412,19 @@ describe("UniverseMap", () => {
     expect(layer.getAttribute("transform")).toMatch(/scale\(1\.5\)$/);
   });
 
+  it("leaves the wheel to what keeps it over the map, such as the search results", () => {
+    const { layer } = show({ search: <div data-keeps-wheel="">matches</div> });
+    const before = layer.getAttribute("transform");
+
+    const wheel = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -100 });
+    act(() => {
+      screen.getByText("matches").dispatchEvent(wheel);
+    });
+
+    expect(wheel.defaultPrevented).toBe(false); // so the list scrolls
+    expect(layer.getAttribute("transform")).toBe(before);
+  });
+
   it("draws the jump bridges in their own path right after the gates, leaving out J-space", () => {
     const { layer } = show({
       jumpBridges: [

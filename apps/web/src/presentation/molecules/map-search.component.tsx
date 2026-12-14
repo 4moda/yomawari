@@ -1,5 +1,5 @@
 import { Search } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import styles from "./map-search.module.scss";
 import { SystemSearch, type SystemSearchProps } from "./system-search.component";
@@ -9,23 +9,43 @@ const TAKES_THE_KEY = "input, textarea, select, [contenteditable], [role=menu], 
 
 /**
  * The system search as a button among the map's controls: the button, or "/" while `shortcut`, opens
- * the name box beside it, focused. Esc, the button and a pick close it.
+ * the name box beside it, focused. Esc, the button, a pick and a press elsewhere (a click or the start
+ * of a pan of the map) close it.
  */
 export function MapSearch({
   shortcut,
   onPick,
+  onTextChange,
   ...search
 }: SystemSearchProps & { shortcut: boolean }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  // The next opening starts empty; the focus goes back to the button, as the box goes away.
-  const close = () => {
+  // The next opening starts empty.
+  const dismiss = useCallback(() => {
     setOpen(false);
-    search.onTextChange("");
+    onTextChange("");
+  }, [onTextChange]);
+  // The focus goes back to the button, as the box goes away.
+  const close = () => {
+    dismiss();
     button.current?.focus();
   };
+
+  // A press elsewhere takes the focus where it lands. Caught on the way down, as the map's zoom
+  // stops the events of its own.
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !root.current?.contains(event.target)) dismiss();
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+    };
+  }, [open, dismiss]);
 
   useEffect(() => {
     if (!shortcut) return;
@@ -44,6 +64,7 @@ export function MapSearch({
 
   return (
     <div
+      ref={root}
       className={styles.search}
       onKeyDown={(event) => {
         if (!open || event.key !== "Escape") return;
@@ -67,9 +88,11 @@ export function MapSearch({
         <Search size={18} aria-hidden="true" />
       </button>
       {open && (
-        <div ref={panel} className={styles.panel}>
+        // The wheel here is for the list, not for the map's zoom (UniverseMap).
+        <div ref={panel} className={styles.panel} data-keeps-wheel="">
           <SystemSearch
             {...search}
+            onTextChange={onTextChange}
             onPick={(system) => {
               close();
               onPick(system);

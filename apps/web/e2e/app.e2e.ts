@@ -2992,6 +2992,35 @@ test('the search opens on the map by its button or "/", and closes by Esc and by
   await box.fill("Jit");
   await expect(page.getByRole("list", { name: "Matching systems" })).toBeVisible();
   await expect(page).toHaveScreenshot("system-search.png");
+  // The wheel over a long list scrolls it, and leaves the map alone.
+  await box.fill("an");
+  const matches = page.getByRole("list", { name: "Matching systems" });
+  await expect(matches.getByRole("listitem")).toHaveCount(10);
+  const layer = map.locator("g").first();
+  const before = await layer.getAttribute("transform");
+  await matches.hover();
+  await page.mouse.wheel(0, 100);
+  await expect.poll(() => matches.evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
+  await expect(layer).toHaveAttribute("transform", before ?? "");
+
+  // Panning the map closes the box, and so does a click on it.
+  const area = await map.boundingBox();
+  if (area === null) throw new Error("the map is not drawn");
+  const x = area.x + area.width / 4;
+  const y = area.y + area.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 40, y, { steps: 4 });
+  await page.mouse.up();
+  await expect(box).toHaveCount(0);
+  await expect(layer).not.toHaveAttribute("transform", before ?? "");
+  await button.click();
+  await page.mouse.click(x, y);
+  await expect(box).toHaveCount(0);
+  await button.click();
+  await box.fill("Jit");
+  await expect(matches.getByRole("listitem")).toHaveCount(1);
+
   // Enter picks the first match, and the same press does not open the box again.
   await page.keyboard.press("Enter");
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);

@@ -64,6 +64,20 @@ describe("MapSearch", () => {
     expect(box()).toBeNull();
   });
 
+  it("closes and empties the text on a press elsewhere, not on one inside", () => {
+    const { onTextChange } = show();
+    fireEvent.click(button());
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Jita 0.9" }));
+    expect(box()).not.toBeNull();
+
+    fireEvent.pointerDown(screen.getByLabelText("Elsewhere"));
+    expect(box()).toBeNull();
+    expect(onTextChange).toHaveBeenCalledWith("");
+    // The focus is left to the press.
+    expect(document.activeElement).not.toBe(button());
+  });
+
   it('opens on "/", but not while typing elsewhere or with a modifier', () => {
     show();
 

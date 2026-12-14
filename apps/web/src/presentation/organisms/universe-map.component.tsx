@@ -773,9 +773,10 @@ function UniverseSvg({
         { passive: false },
       );
     // The wheel over the zoom buttons (laid over the map) zooms the map too, instead of scrolling
-    // the page: the same event, sent on to the svg.
+    // the page: the same event, sent on to the svg. Not over what scrolls itself (`data-keeps-wheel`).
     const forwardWheel = (event: WheelEvent) => {
       if (event.target instanceof Node && svg.contains(event.target)) return;
+      if (event.target instanceof Element && event.target.closest("[data-keeps-wheel]")) return;
       event.preventDefault();
       event.stopPropagation();
       svg.dispatchEvent(new WheelEvent(event.type, event));

@@ -29,6 +29,9 @@
 }
 
 .results {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  max-height: min(240px, 40dvh);
   padding: 4px 0;
   list-style: none;
 }
