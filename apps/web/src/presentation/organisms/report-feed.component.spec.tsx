@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { type ComponentProps, useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
 import { DEFAULT_FEED_FILTER } from "../../domain/report-feed.service";
 import type { KillRecord, ReportPilot } from "../../domain/report.value";
 import type { Reports } from "../hooks/use-kill-reports.hook";
@@ -82,12 +82,18 @@ function show(reports: Reports, from: ReadonlyMap<number, number> | null = dista
   };
 }
 
+beforeEach(() => {
+  vi.setSystemTime(60_000);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("ReportFeed", () => {
   it("lists the reports and opens a clicked one", () => {
     const { onOpen, text } = show(read);
 
-    expect(text()).toContain("0 jumps · 1m");
-    expect(text()).toContain("Source: zKillboard");
+    expect(text()).toContain("0 jumps · 1:00");
     fireEvent.click(screen.getByRole("button", { name: "Show Jita on the map" }));
     expect(onOpen).toHaveBeenCalledWith(1);
   });
@@ -160,12 +166,12 @@ describe("ReportFeed", () => {
     expect(text()).not.toContain("No reports");
   });
 
-  it("says until when zKillboard blocks the live feed, instead of a mere failure", () => {
+  it("says until when the server is blocked from the live feed, instead of a mere failure", () => {
     const blockedUntil = new Date(2026, 11, 12, 13, 5).getTime();
     show({ ...read, failed: true, blockedUntil });
 
     expect(screen.getByRole("alert").textContent).toBe(
-      "zKillboard has blocked the live feed until 13:05. No new reports before then.",
+      "The live killmail feed is blocked until 13:05. No new reports before then.",
     );
   });
 
@@ -260,8 +266,8 @@ describe("ReportFeed", () => {
     ];
     const { text } = show({ ...read, records });
 
-    expect(text()).toContain("RifterLossPilot 111mby NPCs");
-    expect(text()).toContain("RifterKillPilot 101mbySabrePilot 7");
+    expect(text()).toContain("RifterPilot 11Loss1:00by NPCs");
+    expect(text()).toContain("RifterPilot 10Kill1:00bySabrePilot 7");
     expect(text()).not.toMatch(/Enemies|losses/);
   });
 
@@ -271,7 +277,6 @@ describe("ReportFeed", () => {
     const { text } = show({ ...read, reports });
     const list = { name: "Intel sighting of 2 pilots, not a kill" };
     expect(screen.getByRole("list", list)).toBeTruthy();
-    expect(text()).toContain("Source: zKillboard, intel channels");
 
     fireEvent.change(screen.getByRole("combobox", { name: "Source" }), {
       target: { value: "zkillboard" },

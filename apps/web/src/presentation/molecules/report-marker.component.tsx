@@ -2,7 +2,6 @@ import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { shipClass } from "../../domain/ship-class.service";
 import {
-  ageMinutes,
   freshness,
   type IntelSighting,
   newestEnemies,
@@ -12,6 +11,7 @@ import {
   sameAges,
   type Sighting,
 } from "../../domain/report.value";
+import { Age } from "../atoms/age.component";
 import { ShipClassShape } from "../atoms/ship-class-icon.component";
 import styles from "./report-marker.module.scss";
 
@@ -111,11 +111,13 @@ function Enemies({
   const { t } = useTranslation();
   const age = freshness(side.at, now, minutes);
   const icons = iconsOf(side);
-  const since = t("report.age", { count: ageMinutes(side.at, now) });
-  const label =
-    side.count === 0
-      ? t("report.intelLabel", { age: since })
-      : t("report.enemies", { count: side.count, age: since });
+  const label = (since: string) => {
+    const said =
+      side.count === 0
+        ? t("report.intelLabel", { age: since })
+        : t("report.enemies", { count: side.count, age: since });
+    return intel?.notVisible ? t("report.notVisibleLabel", { label: said }) : said;
+  };
   const moving = orbiting && age !== "stale" ? (styles.orbiting ?? "") : "";
 
   return (
@@ -148,9 +150,14 @@ function Enemies({
           );
         })}
       </g>
-      <text className={styles.label} x={RING + 9} dy="0.35em">
-        {intel?.notVisible ? t("report.notVisibleLabel", { label }) : label}
-      </text>
+      <Age
+        as="text"
+        at={side.at}
+        format={label}
+        className={styles.label}
+        x={RING + 9}
+        dy="0.35em"
+      />
     </g>
   );
 }

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, afterEach, beforeEach, vi } from "vitest";
 import type { KillRecord, ReportPilot } from "../../domain/report.value";
 import { I18nProvider } from "../providers/i18n.provider";
 import { KillGroup } from "./kill-group.component";
@@ -35,15 +35,22 @@ const kill: KillRecord = {
 const show = (value: KillRecord | KillRecord[], expandable = false) =>
   render(
     <ul>
-      <KillGroup kills={[value].flat()} now={2 * 60_000} expandable={expandable} />
+      <KillGroup kills={[value].flat()} expandable={expandable} />
     </ul>,
     { wrapper: I18nProvider },
   ).container.textContent;
 
+beforeEach(() => {
+  vi.setSystemTime(2 * 60_000);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("KillGroup", () => {
   it("shows the labelled victim first, then who did it", () => {
-    expect(show(kill)).toBe("RifterLossVictimSOME2mbyRifterFirstSOMERifterSecondSOME");
-    expect(screen.getByRole("link", { name: /Victim.*zKillboard/ })).toBeTruthy();
+    expect(show(kill)).toBe("RifterVictimSOMELoss2:00byRifterFirstSOMERifterSecondSOME");
+    expect(screen.getByRole("link", { name: /^Killmail of Victim's (kill|loss)/ })).toBeTruthy();
   });
 
   it("names two of many and sums up the rest by ship", () => {
@@ -86,7 +93,7 @@ describe("KillGroup", () => {
     const text = show([kill, second]);
 
     expect(text).toBe(
-      "RifterLossVictimSOME2mRifterKillOther VictimSOME3mbyRifterFirstSOMERifterSecondSOME",
+      "RifterVictimSOMELoss2:00RifterOther VictimSOMEKill3:00byRifterFirstSOMERifterSecondSOME",
     );
   });
 

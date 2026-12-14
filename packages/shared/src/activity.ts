@@ -68,9 +68,14 @@ export interface SystemKillDto {
   readonly killmailId: number;
   /** UTC ISO 8601. */
   readonly occurredAt: string;
+  /** An id is null where there is no one, as is its name. */
+  readonly victimShipTypeId: number | null;
   readonly victimShipName: string | null;
+  readonly victimCharacterId: number | null;
   readonly victimName: string | null;
+  readonly victimCorporationId: number | null;
   readonly victimCorporationName: string | null;
+  readonly victimAllianceId: number | null;
   readonly victimAllianceName: string | null;
   readonly victimStanding: VictimStandingDto;
   /** Those of the pod's killmail too. */

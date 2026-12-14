@@ -10,7 +10,12 @@ import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
 import type { SystemId } from "../../shared-kernel/system-id.value";
 import type { Killmail, KillmailParticipant } from "../../domain/activity/killmail.entity";
-import { mergePods, type PodLoss } from "../../domain/activity/pod-merge.service";
+import {
+  lastLossAt,
+  mergePods,
+  POD_WINDOW_MS,
+  type PodLoss,
+} from "../../domain/activity/pod-merge.service";
 import { recentPresence, type SeenPlayer } from "../../domain/activity/recent-presence.service";
 import { ENTITY_NAME_SOURCE_TOKEN, type EntityNameSource } from "./entity-name-source.port";
 import {
@@ -311,12 +316,15 @@ export class GetRecentKillsUseCase {
 
   private async load(minutes: ReportMinutes) {
     const observedAt = new Date(this.now().getTime());
-    const kills = await this.killmailSource.fetchRecentKills(
-      new Date(observedAt.getTime() - minutes * 60 * 1000),
+    const cutoff = new Date(observedAt.getTime() - minutes * 60 * 1000);
+    // Also the ships just before the window, whose pods may be in it: without them such a pod would
+    // turn into a kill of its own.
+    const fetched = await this.killmailSource.fetchRecentKills(
+      new Date(cutoff.getTime() - POD_WINDOW_MS),
     );
-    const all = recentPresence(kills);
+    const all = recentPresence(fetched.filter(({ occurredAt }) => occurredAt >= cutoff));
     const systems = all.slice(0, RECENT_KILLS_MAX);
-    const allRecords = recordsOf(kills);
+    const allRecords = recordsOf(fetched, cutoff);
     const records = boundedRecords(
       allRecords,
       systems.map(({ systemId }) => systemId),
@@ -352,12 +360,13 @@ export class GetRecentKillsUseCase {
 type Player = KillmailParticipant & { readonly characterId: number };
 
 /**
- * The kills with a player on either side, the newest first, each with its player attackers. A pod
- * lost after a ship is one with it (`mergePods`).
+ * The kills since `cutoff` with a player on either side, the newest first, each with its player
+ * attackers. A pod lost after a ship is one with it (`mergePods`), as new as the pod.
  */
-function recordsOf(kills: readonly Killmail[]) {
+function recordsOf(kills: readonly Killmail[], cutoff: Date) {
   return mergePods(kills)
-    .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime() || b.id - a.id)
+    .filter((kill) => lastLossAt(kill) >= cutoff)
+    .sort((a, b) => lastLossAt(b).getTime() - lastLossAt(a).getTime() || b.id - a.id)
     .map((kill) => ({
       kill,
       players: kill.attackers.filter((who): who is Player => who.characterId !== null),

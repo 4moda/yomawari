@@ -42,6 +42,14 @@ describe("AboutPage", () => {
     );
   });
 
+  it("credits the source of the killmails", () => {
+    show();
+
+    expect(screen.getByRole("link", { name: "zKillboard" }).getAttribute("href")).toBe(
+      "https://zkillboard.com/",
+    );
+  });
+
   it("shows the SDE build of the map data", async () => {
     show();
 

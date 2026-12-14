@@ -4,6 +4,7 @@ import {
   type KillRecord,
   ageMinutes,
   currentReports,
+  formatAge,
   freshness,
   newestEnemies,
   type Report,
@@ -124,5 +125,18 @@ describe("byAttackers", () => {
       [2],
       [4],
     ]);
+  });
+});
+
+describe("formatAge", () => {
+  it.each([
+    [0, "0:00"],
+    [34_900, "0:34"],
+    [154_000, "2:34"],
+    [3_599_000, "59:59"],
+    [3_723_000, "1:02:03"],
+    [-5_000, "0:00"],
+  ])("writes %i ms as %s", (ms, text) => {
+    expect(formatAge(1_000_000, 1_000_000 + ms)).toBe(text);
   });
 });

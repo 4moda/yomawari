@@ -31,7 +31,11 @@ describe("ParticipantRow", () => {
       "https://images.evetech.net/types/587/render?size=32",
     ]);
     expect(screen.getByTitle("Some Pilot · Some Corporation · Some Alliance")).toBeTruthy();
-    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "https://zkillboard.com/ship/587/",
+      "https://zkillboard.com/character/1/",
+      "https://zkillboard.com/alliance/99000001/",
+    ]);
   });
 
   it("names the alliance while its ticker is not known", () => {
@@ -46,5 +50,7 @@ describe("ParticipantRow", () => {
     expect(show(<ParticipantRow pilot={null} ship={ship} count={3} />).textContent).toBe(
       "??Unknown ship ×3Unknown pilot",
     );
+    // No id, no link.
+    expect(screen.queryByRole("link")).toBeNull();
   });
 });

@@ -45,9 +45,13 @@ describe("ActivityApiClient", () => {
         {
           killmailId: 1,
           occurredAt: "2026-12-09T08:00:00.000Z",
+          victimShipTypeId: 587,
           victimShipName: "Rifter",
+          victimCharacterId: null,
           victimName: null,
+          victimCorporationId: 98000001,
           victimCorporationName: null,
+          victimAllianceId: 99000001,
           victimAllianceName: null,
           victimStanding: "friendly",
           attackerCount: 1,

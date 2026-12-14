@@ -93,9 +93,13 @@ describe("GetSystemKillsUseCase", () => {
     expect(result.kills[0]).toEqual({
       killmailId: 1,
       occurredAt: new Date("2026-12-12T11:50:00Z"),
+      victimShipTypeId: 587,
       victimShipName: "Rifter",
+      victimCharacterId: 91000001,
       victimName: "Some Pilot",
+      victimCorporationId: 98000001,
       victimCorporationName: null,
+      victimAllianceId: null,
       victimAllianceName: null,
       victimStanding: "neutral",
       attackerCount: 2,
@@ -148,6 +152,19 @@ describe("GetSystemKillsUseCase", () => {
       attackerCount: 3,
       pod: { killmailId: 2, occurredAt: ago(9), totalValue: 10 },
     });
+  });
+
+  it("sorts a ship and its pod by the pod's time", async () => {
+    const pilot = { characterId: 91000001 };
+    const { useCase } = setUp([
+      kill(1, 10, { ...pilot, shipTypeId: 587 }),
+      kill(2, 7),
+      kill(3, 6, { ...pilot, shipTypeId: 670 }),
+    ]);
+
+    const { kills } = await useCase.execute(TAMA);
+
+    expect(kills.map(({ killmailId }) => killmailId)).toEqual([1, 2]);
   });
 
   it("keeps the source's order", async () => {

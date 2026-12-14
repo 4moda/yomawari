@@ -5,6 +5,7 @@ import type { ReportPilot, ReportShip } from "../../domain/report.value";
 import { shipClass } from "../../domain/ship-class.service";
 import { ReportImage } from "../atoms/report-image.component";
 import { ShipClassIcon } from "../atoms/ship-class-icon.component";
+import { AffiliationLink, ZkillLink } from "../atoms/zkill-link.component";
 import styles from "./participant-row.module.scss";
 
 interface ParticipantRowProps {
@@ -17,14 +18,23 @@ interface ParticipantRowProps {
   lead?: ReactNode;
   /** After the ticker: a word about the row. */
   label?: ReactNode;
-  /** At the row's end: the age. */
-  tail?: ReactNode;
+  /** "Kill", "Loss" or "Intel", at the row's end before the age. */
+  mark?: ReactNode;
+  age?: ReactNode;
+  /** A second line under the ship. */
+  extra?: ReactNode;
+  /** The kill the ship was lost in, which its picture then links to. */
+  killmailId?: number;
+  /** Where the pilot has no name: by default "Unknown pilot". */
+  noName?: string;
+  /** A large ship picture: the victim's. */
+  big?: boolean;
   className?: string | undefined;
 }
 
 /**
- * One who was in a kill or a sighting, in the same columns for all of them: portrait, ship picture,
- * ship, then pilot and ticker. What is not known keeps its place.
+ * One who was in a kill or a sighting, the victim too, all in the same columns: portrait, ship
+ * picture, ship, pilot, ticker, then what and when. What is not known keeps its place.
  */
 export function ParticipantRow({
   pilot,
@@ -32,18 +42,22 @@ export function ParticipantRow({
   count = 1,
   lead,
   label,
-  tail,
+  mark,
+  age,
+  extra,
+  killmailId,
+  noName,
+  big = false,
   className,
 }: ParticipantRowProps) {
   const { t } = useTranslation();
-  const name = pilot?.name ?? t("report.unknownPilot");
+  const name = pilot?.name ?? noName ?? t("report.unknownPilot");
   const shipName = ship.shipName ?? t("report.unknownShip");
   const groups = [pilot?.corporationName, pilot?.allianceName].filter((n) => !!n);
-  const tag = pilot?.ticker ?? pilot?.allianceName ?? pilot?.corporationName ?? null;
   const unknown = styles.unknown ?? "";
 
   return (
-    <li className={`${styles.row ?? ""} ${className ?? ""}`}>
+    <li className={`${styles.row ?? ""} ${big ? (styles.big ?? "") : ""} ${className ?? ""}`}>
       <span className={styles.lead}>{lead}</span>
       <span className={styles.portrait}>
         <ReportImage
@@ -52,26 +66,41 @@ export function ParticipantRow({
           alt=""
         />
       </span>
-      <span className={styles.picture}>
+      <ZkillLink kind="kill" id={killmailId} className={styles.picture} mouseOnly>
         <ReportImage
-          src={ship.shipTypeId === null ? null : shipImageUrl(ship.shipTypeId, 32)}
+          src={ship.shipTypeId === null ? null : shipImageUrl(ship.shipTypeId, big ? 64 : 32)}
           label={ship.shipName ?? "?"}
           alt=""
         />
-      </span>
+      </ZkillLink>
       <span
         className={`${styles.ship ?? ""} ${ship.shipName === null ? unknown : ""}`}
         title={shipName}
       >
         <ShipClassIcon shipClass={shipClass(ship.shipGroupId, ship.shipTypeId)} />
-        <span>{count > 1 ? t("report.shipCount", { ship: shipName, count }) : shipName}</span>
+        <ZkillLink kind="ship" id={ship.shipTypeId} name={shipName} className={styles["ship-name"]}>
+          {count > 1 ? t("report.shipCount", { ship: shipName, count }) : shipName}
+        </ZkillLink>
       </span>
       <span className={styles.who} title={[name, ...groups].join(" · ")}>
-        <span className={`${styles.name ?? ""} ${pilot?.name ? "" : unknown}`}>{name}</span>
-        {tag !== null && <span className={styles.tag}>{tag}</span>}
-        {label}
+        <ZkillLink
+          kind="character"
+          id={pilot?.characterId}
+          name={name}
+          className={`${styles.name ?? ""} ${pilot?.name ? "" : unknown}`}
+        >
+          {name}
+        </ZkillLink>
+        <span className={styles.after}>
+          {pilot && <AffiliationLink who={pilot} className={styles.tag} />}
+          {label}
+        </span>
       </span>
-      <span className={styles.tail}>{tail}</span>
+      <span className={styles.tail}>
+        <span>{mark}</span>
+        <span>{age}</span>
+      </span>
+      {extra && <span className={styles.extra}>{extra}</span>}
     </li>
   );
 }

@@ -83,7 +83,11 @@ export function sightingKeys(
   records: readonly KillRecord[],
 ): Map<string, number> {
   const keys = new Map<string, number>();
-  for (const { killmailId, systemId } of records) keys.set(`kill ${String(killmailId)}`, systemId);
+  for (const { killmailId, systemId, pod } of records) {
+    keys.set(`kill ${String(killmailId)}`, systemId);
+    // A pod lost since the answer before is news too, though it has no line of its own.
+    if (pod) keys.set(`kill ${String(pod.killmailId)}`, systemId);
+  }
   for (const { systemId, intel } of reports) {
     if (intel) keys.set(`intel ${String(systemId)} ${intel.id}`, systemId);
   }

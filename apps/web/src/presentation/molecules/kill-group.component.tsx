@@ -14,8 +14,6 @@ const SHORT_ATTACKERS = 2;
 interface KillGroupProps {
   /** Kills by the very same attackers, the newest first. */
   kills: readonly KillRecord[];
-  /** The time ages are counted to. */
-  now: number;
   /** A line of friends can be opened (the feed; the map's hover card takes no clicks). */
   expandable?: boolean;
 }
@@ -24,7 +22,7 @@ interface KillGroupProps {
  * A headline for each victim, then once who did it: a row each, or, when they are all friends
  * (no threat), one line that opens to the rows.
  */
-export function KillGroup({ kills, now, expandable = false }: KillGroupProps) {
+export function KillGroup({ kills, expandable = false }: KillGroupProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const attackers = kills[0]?.attackers;
@@ -60,22 +58,24 @@ export function KillGroup({ kills, now, expandable = false }: KillGroupProps) {
   const friends = (
     <>
       <span className={styles.lead}>{t("report.by")}</span>
-      <span className={styles.icons}>
-        {attackers.ships.map((ship) => {
-          const name = t("report.shipCount", {
-            ship: ship.shipName ?? t("report.unknownShip"),
-            count: ship.count,
-          });
-          return (
-            <span key={String(shipKey(ship))} role="img" aria-label={name} title={name}>
-              <ShipClassIcon shipClass={shipClass(ship.shipGroupId, ship.shipTypeId)} />
-              {ship.count > 1 && `×${String(ship.count)}`}
-            </span>
-          );
-        })}
+      <span className={styles.summary}>
+        <span className={styles.icons}>
+          {attackers.ships.map((ship) => {
+            const name = t("report.shipCount", {
+              ship: ship.shipName ?? t("report.unknownShip"),
+              count: ship.count,
+            });
+            return (
+              <span key={String(shipKey(ship))} role="img" aria-label={name} title={name}>
+                <ShipClassIcon shipClass={shipClass(ship.shipGroupId, ship.shipTypeId)} />
+                {ship.count > 1 && `×${String(ship.count)}`}
+              </span>
+            );
+          })}
+        </span>
+        <span className={styles["friend-word"]}>{t("report.friends", { count })}</span>
+        {ticker !== null && <span className={styles.tag}>{ticker}</span>}
       </span>
-      <span className={styles["friend-word"]}>{t("report.friends", { count })}</span>
-      {ticker !== null && <span className={styles.tag}>{ticker}</span>}
     </>
   );
 
@@ -83,7 +83,7 @@ export function KillGroup({ kills, now, expandable = false }: KillGroupProps) {
     <li className={styles.group}>
       <ul className={styles.list}>
         {kills.map((kill) => (
-          <VictimRow key={kill.killmailId} kill={kill} now={now} />
+          <VictimRow key={kill.killmailId} kill={kill} />
         ))}
       </ul>
       {allFriends &&
