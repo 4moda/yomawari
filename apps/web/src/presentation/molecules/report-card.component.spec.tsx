@@ -16,7 +16,6 @@ function show(props: Partial<ComponentProps<typeof ReportCard>> = {}) {
       kills={[]}
       complete
       minutes={5}
-      now={0}
       at={{ point: { x: 10, y: 20 }, frame: { width: 800, height: 600 } }}
       {...props}
     />,

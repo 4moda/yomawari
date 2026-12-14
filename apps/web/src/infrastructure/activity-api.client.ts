@@ -49,9 +49,13 @@ const podSchema: z.ZodType<PodLossDto> = z.object({
 const systemKillSchema: z.ZodType<SystemKillDto> = z.object({
   killmailId: z.number().int().positive(),
   occurredAt: z.iso.datetime(),
+  victimShipTypeId: positiveInt.nullable(),
   victimShipName: z.string().nullable(),
+  victimCharacterId: positiveInt.nullable(),
   victimName: z.string().nullable(),
+  victimCorporationId: positiveInt.nullable(),
   victimCorporationName: z.string().nullable(),
+  victimAllianceId: positiveInt.nullable(),
   victimAllianceName: z.string().nullable(),
   victimStanding,
   attackerCount: nonNegativeInt,

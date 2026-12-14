@@ -21,7 +21,7 @@
       "claimed": "Sovereignty: claimed"
     },
     "links": {
-      "zkillboard": "zKillboard",
+      "zkillboard": "Killmails",
       "dotlan": "Dotlan",
       "label": "{{system}} on {{site}} (opens in a new tab)"
     },
@@ -42,7 +42,7 @@
       "stale": "Could not refresh, showing older data.",
       "missing": {
         "recent": "The newest kills may be missing: the live feed is not complete.",
-        "older": "Older kills are missing: zKillboard could not be read."
+        "older": "Older kills are missing: their killmails could not be read."
       },
       "unknownShip": "Unknown ship",
       "time": "{{time}} EVE",
@@ -53,8 +53,7 @@
         "group": "Corporation · alliance",
         "attackers": "Attackers",
         "value": "ISK"
-      },
-      "link": "{{ship}} on zKillboard (opens in a new tab)"
+      }
     }
   },
   "search": {
@@ -81,7 +80,6 @@
     "moreKills_one": "+{{count}} more kill",
     "moreKills_other": "+{{count}} more kills",
     "fewerKills": "Show fewer kills",
-    "source": "Source: {{source}}",
     "jumps_one": "{{count}} jump from you",
     "jumps_other": "{{count}} jumps from you",
     "unknownPilot": "Unknown pilot",
@@ -91,18 +89,18 @@
     "byNpcs": "by NPCs",
     "shipCount": "{{ship}} ×{{count}}",
     "intelLabel": "intel · {{age}}",
-    "intelSource": "intel channels",
-    "notVisible": "No visual (nv): there, but not seen.",
+    "notVisible": "No visual",
     "notVisibleLabel": "{{label}} · nv",
     "kill": "Kill",
     "pod": "+ pod {{value}}",
-    "podHint": "Pod lost too at {{time}} EVE, {{value}} ISK. Its killmail on zKillboard (opens in a new tab)",
+    "podHint": "Pod lost too at {{time}} EVE, {{value}} ISK. Opens its killmail in a new tab",
     "friends_one": "{{count}} friend",
     "friends_other": "{{count}} friends",
-    "killLink": "{{pilot}}'s kill on zKillboard (opens in a new tab)",
+    "killLink": "Killmail of {{pilot}}'s kill (opens in a new tab)",
+    "lossLink": "Killmail of {{pilot}}'s loss (opens in a new tab)",
+    "zkillLink": "Killmails of {{name}} (opens in a new tab)",
     "enemies_one": "{{count}} pilot · {{age}}",
     "enemies_other": "{{count}} pilots · {{age}}",
-    "age": "{{count}}m",
     "summaryEnemies_one": "{{system}}: {{count}} enemy pilot, {{minutes}} min ago.",
     "summaryEnemies_other": "{{system}}: {{count}} enemy pilots, {{minutes}} min ago.",
     "summaryIntel_one": "{{system}}: intel of {{count}} enemy, {{minutes}} min ago.",
@@ -125,7 +123,7 @@
     "intelHint_one": "Intel sighting of {{count}} pilot, not a kill",
     "intelHint_other": "Intel sighting of {{count}} pilots, not a kill",
     "intelUnknownHint": "Intel sighting, not a kill",
-    "numberUnknown": "Number unknown."
+    "numberUnknown": "Number unknown"
   },
   "feed": {
     "heading": "Recent reports",
@@ -140,7 +138,7 @@
     "kind": {
       "label": "Source",
       "all": "All sources",
-      "zkillboard": "zKillboard",
+      "zkillboard": "Killmail",
       "intel": "Intel"
     },
     "jumps": {
@@ -153,7 +151,7 @@
     "failed": "Could not load reports.",
     "stale": "Could not refresh, showing older data.",
     "intelFailed": "Could not read your intel reports.",
-    "blocked": "zKillboard has blocked the live feed until {{time}}. No new reports before then.",
+    "blocked": "The live killmail feed is blocked until {{time}}. No new reports before then.",
     "collecting": "History is still loading: only the last {{count}} min so far.",
     "truncated": "Too many systems to show all: some are left out.",
     "recordsTruncated": "Too many kills to show all: the oldest of busy systems are left out.",
@@ -219,6 +217,7 @@
     "summary": "yomawari is a web app for EVE Online pilots: a star map of New Eden, with intel tools to come.",
     "eveHeading": "EVE Online",
     "mapData": "Map data: SDE build {{build}}",
+    "killmails": "Killmail data comes from <zkill>zKillboard</zkill>.",
     "license": "The star map data comes from CCP's static data export and the ship icons from the EVE Online client; they are used under the <license>EVE Developer License</license>. © 2014 CCP hf. All rights reserved. \"EVE\", \"EVE Online\", \"CCP\", and all related logos and images are trademarks or registered trademarks of CCP hf. This project is not affiliated with CCP.",
     "openSourceHeading": "Open-source licences",
     "openSource": "This web page is built with open-source packages. Their names, versions, licences and licence texts are in the <list>third-party licences</list> file."

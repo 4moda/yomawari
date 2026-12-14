@@ -77,7 +77,7 @@ export type VictimStanding = "friendly" | "neutral" | "bad" | "terrible";
 
 export interface PodLoss {
   readonly killmailId: number;
-  /** ISO 8601, the server's: it is shown as EVE time, not counted from. */
+  /** ISO 8601, the server's. It is no earlier than the ship's, and so the time of the whole kill. */
   readonly occurredAt: string;
   readonly totalValue: number;
 }
@@ -89,13 +89,22 @@ export interface PodLoss {
 export interface KillRecord {
   readonly killmailId: number;
   readonly systemId: number;
-  /** When it happened, in ms on this computer's clock. */
+  /** When it happened (with a pod: when that was lost), in ms on this computer's clock. */
   readonly at: number;
   readonly victim: ReportPilot & { readonly standing: VictimStanding };
   /** The victim's pod, lost soon after; null without one. */
   readonly pod: PodLoss | null;
   /** The players who did it; a `count` of 0 means NPCs only. */
   readonly attackers: Sighting & { readonly friendlyCount: number };
+}
+
+/** The same for kills by the very same attackers, and for no others. */
+export function attackersKey({ attackers: { count, ships, pilots } }: KillRecord): string {
+  return JSON.stringify([
+    count,
+    ships.map((ship) => `${String(ship.shipTypeId ?? ship.shipName)}:${String(ship.count)}`).sort(),
+    pilots.map(({ characterId, name }) => String(characterId ?? name)).sort(),
+  ]);
 }
 
 /**
@@ -105,14 +114,7 @@ export interface KillRecord {
 export function byAttackers(kills: readonly KillRecord[]): KillRecord[][] {
   const groups = new Map<string, KillRecord[]>();
   for (const kill of kills) {
-    const { count, ships, pilots } = kill.attackers;
-    const key = JSON.stringify([
-      count,
-      ships
-        .map((ship) => `${String(ship.shipTypeId ?? ship.shipName)}:${String(ship.count)}`)
-        .sort(),
-      pilots.map(({ characterId, name }) => String(characterId ?? name)).sort(),
-    ]);
+    const key = attackersKey(kill);
     const group = groups.get(key);
     if (group) group.push(kill);
     else groups.set(key, [kill]);
@@ -135,6 +137,15 @@ export function freshness(at: number, now: number, lifetime: number): Freshness 
 /** Whole minutes since `at`, 0 for one from the future (a clock that is off). */
 export function ageMinutes(at: number, now: number): number {
   return Math.max(0, Math.floor((now - at) / 60_000));
+}
+
+const two = (value: number) => String(value).padStart(2, "0");
+
+/** The time since `at` as m:ss, from an hour as h:mm:ss; 0:00 for one from the future. */
+export function formatAge(at: number, now: number): string {
+  const seconds = Math.max(0, Math.floor((now - at) / 1000));
+  const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
+  return h === 0 ? `${String(m)}:${two(s)}` : `${String(h)}:${two(m)}:${two(s)}`;
 }
 
 /** When the newest thing in the report was seen. */

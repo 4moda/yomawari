@@ -176,29 +176,29 @@ test("the universe map draws the whole universe and zooms with the buttons", asy
   for (const count of lengths) expect(count).toBeGreaterThan(500);
   // Region names when zoomed out (decorative text over the picture).
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
-  // The map starts one zoom step in from the whole universe.
+  // The map starts two zoom steps in from the whole universe.
   const layer = map.locator("g").first();
-  await expect(layer).toHaveAttribute("transform", /scale\(1\.5\)$/);
+  await expect(layer).toHaveAttribute("transform", /scale\(2\.25\)$/);
   await expect(page).toHaveScreenshot("universe-map.png", { fullPage: true });
 
-  // Four more presses (1.5x each, to about 7.6x) around the middle of the map: still region names
+  // Three more presses (1.5x each, to about 7.6x) around the middle of the map: still region names
   // only. The zoom glides; the transform polls until it ends.
   const zoomIn = page.getByRole("button", { name: "Zoom in" });
-  for (let i = 0; i < 4; i++) await zoomIn.click();
+  for (let i = 0; i < 3; i++) await zoomIn.click();
   await expect(layer).toHaveAttribute("transform", /scale\(7\.59375\)$/);
   await expect(map.getByText("Domain", { exact: true })).toBeVisible();
   await expect(map.getByText("Ashab", { exact: true })).toHaveCount(0);
 
-  // The fifth (about 11.4x) passes 16 / 1.5: every system name in view, no region names.
+  // The fourth (about 11.4x) passes 16 / 1.5: every system name in view, no region names.
   await zoomIn.click();
   await expect(layer).toHaveAttribute("transform", /scale\(11\.390625\)$/);
   await expect(map.getByText("Domain", { exact: true })).toHaveCount(0);
   await expect(map.getByText("Ashab", { exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot("universe-map-zoomed.png", { fullPage: true });
 
-  // The reset goes to 16x, around the middle of the view.
+  // The reset goes to 24x, around the middle of the view.
   await page.getByRole("button", { name: "Reset zoom" }).click();
-  await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
   await expect(map.getByText("Ashab", { exact: true })).toBeVisible();
 
   // One wheel notch is one press; the cursor grabs while the left button is held.
@@ -208,11 +208,11 @@ test("the universe map draws the whole universe and zooms with the buttons", asy
   if (box === null) throw new Error("the map is not drawn");
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, -100);
-  await expect.poll(scale).toBeCloseTo(24);
+  await expect.poll(scale).toBeCloseTo(36);
   // Over the zoom buttons (laid over the map) the wheel zooms the map too.
   await page.getByRole("button", { name: "Zoom in" }).hover();
   await page.mouse.wheel(0, -100);
-  await expect.poll(scale).toBeCloseTo(36);
+  await expect.poll(scale).toBeCloseTo(54);
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   const cursor = () => map.evaluate((svg) => getComputedStyle(svg).cursor);
   expect(await cursor()).toBe("grab");
@@ -231,17 +231,18 @@ test("the universe map finds a system with the search and selects a clicked one"
   const map = page.getByRole("img", { name: "Universe map" });
   await expect(map).toBeVisible();
 
-  // The search is the keyboard path: it centres the map on the system at 16x, with a ring.
+  // The search is the keyboard path: it centres the map on the system at 24x, with a ring.
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
-  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
   await expect(map.getByText("Jita", { exact: true })).toBeVisible();
   await expect(map.locator("circle")).toHaveCount(1);
   await expect(page).toHaveScreenshot("universe-map-picked.png", { fullPage: true });
 
-  // One press out (16 / 1.5, about 10.7x) still names the systems.
+  // Two presses out (24 / 1.5 / 1.5, about 10.7x) still name the systems.
   const layer = map.locator("g").first();
-  await page.getByRole("button", { name: "Zoom out" }).click();
+  const zoomOut = page.getByRole("button", { name: "Zoom out" });
+  for (let i = 0; i < 2; i++) await zoomOut.click();
   await expect(layer).toHaveAttribute("transform", /scale\(10\.66666/);
   await expect(map.getByText("Jita", { exact: true })).toBeVisible();
   await expect(map.getByText("The Forge", { exact: true })).toHaveCount(0);
@@ -254,10 +255,10 @@ test("the universe map finds a system with the search and selects a clicked one"
   await expect(map.getByText("Jita", { exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot("universe-map-deep.png", { fullPage: true });
 
-  // Back to 16x on Jita by the search.
+  // Back to 24x on Jita by the search.
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
-  await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
 
   // A click a few pixels from Perimeter's dot (its name hangs below it) selects it: the ring
   // moves there, and the zoom and the view stay.
@@ -282,6 +283,9 @@ test("the universe map finds a system with the search and selects a clicked one"
   // With the dock closed, so that the map has its whole height for the drags below.
   await page.getByRole("button", { name: "Close the system dock" }).click();
   await expect(page.getByRole("region", { name: "Selected system" })).toHaveCount(0);
+  // Back to 16x, where the drags below cross the margin within the mouse's reach.
+  await page.getByRole("button", { name: "Zoom out" }).click();
+  await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
 
   // Systems in the 1-screen margin around the screen are already named as they are dragged in,
   // before the mouse is released, and crossing the margin refreshes names once mid-drag.
@@ -361,7 +365,7 @@ test("the universe map draws the logged-in user's Ansiblex jump bridges dashed (
   // Zoom to Jita by the search: the dashed lines run from its dot to the three systems.
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
-  await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
   await expect(map.getByText("Kisogo", { exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot("universe-map-jump-bridges.png", { fullPage: true });
 });
@@ -698,7 +702,7 @@ test("a J-space system found with the search shows a notice and clears the ring"
   await page.getByRole("button", { name: /^Jita/ }).click();
   await expect(map.locator("circle")).toHaveCount(1);
   const layer = map.locator("g").first();
-  await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
   const before = await layer.getAttribute("transform");
 
   // J-space is not on the universe map: a notice says so, the ring goes, the zoom stays.
@@ -790,7 +794,7 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   const layer = map.locator("g").first();
-  await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
   await expect(map.locator("circle")).toHaveCount(1);
   const before = await layer.getAttribute("transform");
 
@@ -1045,7 +1049,7 @@ test("the Local panel analyzes the clipboard and keeps the result over a visit t
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   const layer = map.locator("g").first();
-  await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
   await expect(selected).toContainText("Jita");
   await expect(selected).toContainText("0.9");
 
@@ -1250,9 +1254,9 @@ test("the universe map marks the player, follows and selects it until dragged aw
   const selected = page.getByRole("region", { name: "Selected system" });
   const follow = page.getByRole("button", { name: "Follow my location" });
 
-  // Following by default: the map goes to Jita at 16x.
+  // Following by default: the map goes to Jita at 24x.
   await expect(follow).toHaveAttribute("aria-pressed", "true");
-  await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
   await expect(page.getByText("Some Pilot is in Jita.")).toBeAttached();
   await expect(map.getByText("Jita", { exact: true })).toBeVisible();
   // Following selects the character's system too, without opening the dock by itself.
@@ -1277,7 +1281,7 @@ test("the universe map marks the player, follows and selects it until dragged aw
   const near = await size();
   expect(near).toBeCloseTo(20, 0);
   await page.getByRole("button", { name: "Zoom in" }).click();
-  await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
+  await expect(layer).toHaveAttribute("transform", /scale\(36\)$/);
   expect(await size()).toBeCloseTo(near, 0);
 
   // The character jumps: the map follows, at the zoom the user chose.
@@ -1285,7 +1289,7 @@ test("the universe map marks the player, follows and selects it until dragged aw
   location = { status: "located", systemId: 30000144 }; // Perimeter
   await expect(page.getByText("Some Pilot is in Perimeter.")).toBeAttached(nextPoll);
   await expect(layer).not.toHaveAttribute("transform", atTheStart ?? "");
-  await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
+  await expect(layer).toHaveAttribute("transform", /scale\(36\)$/);
   // Picked by the search, the character's system opens the dock.
   await page.getByLabel("Find a system").fill("Perimeter");
   await page.getByRole("button", { name: /^Perimeter/ }).click();
@@ -1314,13 +1318,13 @@ test("the universe map marks the player, follows and selects it until dragged aw
   // The choice is remembered. Switching it on again goes to the character.
   await page.reload();
   await expect(follow).toHaveAttribute("aria-pressed", "false");
-  await expect(layer).toHaveAttribute("transform", /scale\(1\.5\)$/);
+  await expect(layer).toHaveAttribute("transform", /scale\(2\.25\)$/);
   await expect(selected).toHaveCount(0);
   await expect(marker).toBeVisible();
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot("player-location-far-out.png", { fullPage: true });
   await follow.click();
-  await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   await expect(selected).toContainText("Jita");
@@ -1399,9 +1403,13 @@ test("the dock below the map sums up the selected system and lists its kills (se
     killmailId,
     victimStanding: ["friendly", "terrible", "bad", "neutral"][killmailId % 4],
     occurredAt: new Date(Date.parse(observedAt) - minutesAgo * 60_000).toISOString(),
+    victimShipTypeId: 648,
     victimShipName,
+    victimCharacterId: victimName === null ? null : killmailId,
     victimName,
+    victimCorporationId: 98000001,
     victimCorporationName: "Example Corporation",
+    victimAllianceId: victimAllianceName === null ? null : 99000001,
     victimAllianceName,
     attackerCount,
     totalValue,
@@ -1423,7 +1431,11 @@ test("the dock below the map sums up the selected system and lists its kills (se
               kill(140000004, 7, "Capsule", "Pilot Beta", null, 1, 10_000),
               {
                 ...kill(140000003, 9, "Tayra", "Pilot Alpha", null, 14, 1_840_000_000),
-                pod: { killmailId: 140000005, occurredAt: observedAt, totalValue: 12_000_000 },
+                pod: {
+                  killmailId: 140000005,
+                  occurredAt: new Date(Date.parse(observedAt) - 8 * 60_000).toISOString(),
+                  totalValue: 12_000_000,
+                },
               },
               kill(140000002, 190, "Mobile Tractor Unit", null, "Example Alliance", 2, 12_500_000),
               kill(
@@ -1448,7 +1460,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
-  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
 
   const selected = page.getByRole("region", { name: "Selected system" });
   await expect(selected).toContainText("The Forge");
@@ -1462,11 +1474,11 @@ test("the dock below the map sums up the selected system and lists its kills (se
   const rows = selected.getByRole("row");
   await expect(rows).toHaveCount(5);
   await expect(rows.nth(2)).toContainText("1.8B");
-  await expect(rows.nth(2)).toContainText("9m");
+  await expect(rows.nth(2)).toContainText("8m");
   expect((await rows.nth(2).boundingBox())?.height).toBeLessThan(28);
-  await expect(selected.getByRole("link", { name: /^Tayra on zKillboard/ })).toHaveAttribute(
+  await expect(selected.getByRole("link", { name: /^Killmails of Tayra/ })).toHaveAttribute(
     "href",
-    "https://zkillboard.com/kill/140000003/",
+    "https://zkillboard.com/ship/648/",
   );
   // The dock is under the map, beside the panel, and leaves the map most of the height.
   const height = async () => Math.round((await map.boundingBox())?.height ?? 0);
@@ -1523,7 +1535,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
   await expect(selected).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   await expect.poll(height).toBe(720 - 57);
-  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
   await expectSameScale(map, beforeClose);
 
   // At the narrowest map beside the panel, nothing sticks out sideways.
@@ -1548,7 +1560,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
-  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
   await expect(dockSeparator).toHaveAttribute("aria-orientation", "horizontal");
   expect(await fits()).toBe(true);
   expect(await height()).toBeGreaterThanOrEqual(240);
@@ -1615,7 +1627,7 @@ for (const edge of ["top", "bottom"] as const) {
     await page.getByLabel("Find a system").fill("Jita");
     await page.getByRole("button", { name: /^Jita/ }).click();
     const layer = map.locator("g").first();
-    await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
+    await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
     await page.getByRole("button", { name: "Close the system dock" }).click();
     const whole = await map.boundingBox();
     if (whole === null) throw new Error("the map is not drawn");
@@ -1788,6 +1800,8 @@ const answer = (kills: readonly ReturnType<typeof report>[]) => ({
   recordsTruncated: false,
 });
 test("the universe map marks enemies seen and enemy losses (server mocked)", async ({ page }) => {
+  // The ages count up: they are held still, at the time of the answers.
+  await page.clock.setFixedTime("2026-12-12T12:00:00.000Z");
   // Portraits and logos come from CCP's image server: plain squares stand in for them.
   await page.route("https://images.evetech.net/**", (route) =>
     route.fulfill({
@@ -1815,14 +1829,14 @@ test("the universe map marks enemies seen and enemy losses (server mocked)", asy
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
   // Far out: dots only.
   await expect(map.locator("[data-system]")).toHaveCount(4);
-  await expect(map.getByText("3 pilots \u00b7 1m")).toHaveCount(0);
+  await expect(map.getByText("3 pilots \u00b7 1:30")).toHaveCount(0);
   await expect(page).toHaveScreenshot("universe-map-reports-far.png", { fullPage: true });
 
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("list", { name: "Matching systems" }).getByRole("button").first().click();
-  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
-  await expect(map.getByText("3 pilots \u00b7 1m")).toBeVisible();
-  await expect(map.getByText("8 pilots \u00b7 6m")).toBeVisible();
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
+  await expect(map.getByText("3 pilots \u00b7 1:30")).toBeVisible();
+  await expect(map.getByText("8 pilots \u00b7 6:30")).toBeVisible();
   await expect(page).toHaveScreenshot("universe-map-reports.png", { fullPage: true });
 
   // A mouse resting on Jita's dot shows its card.
@@ -1831,7 +1845,7 @@ test("the universe map marks enemies seen and enemy losses (server mocked)", asy
   await page.mouse.move(jita.x + jita.width / 2, jita.y + jita.height / 2);
   const card = page.getByRole("tooltip");
   await expect(card).toContainText("Jita");
-  await expect(card).toContainText("Source: zKillboard");
+  await expect(card).not.toContainText("zKillboard");
   await expect
     .poll(() =>
       card
@@ -1850,6 +1864,8 @@ test("the universe map marks enemies seen and enemy losses (server mocked)", asy
 test("the player's portrait leaves the report on its own system in sight (server mocked)", async ({
   page,
 }) => {
+  // The ages count up: they are held still, at the time of the answers.
+  await page.clock.setFixedTime("2026-12-12T12:00:00.000Z");
   await page.route("**/api/auth/me", (route) =>
     route.fulfill({
       json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
@@ -1874,7 +1890,7 @@ test("the player's portrait leaves the report on its own system in sight (server
 
   await page.goto("/");
   const map = page.getByRole("img", { name: "Universe map" });
-  const label = map.getByText("6 pilots \u00b7 1m");
+  const label = map.getByText("6 pilots \u00b7 1:30");
   await expect(label).toBeVisible();
   const marker = page.getByTestId("pilot-marker");
   await expect(marker.locator("image")).toBeVisible();
@@ -1921,6 +1937,8 @@ test("the dock says when a refresh of the kills fails (server mocked)", async ({
 test("a full report card stays inside the map near mid-height (server mocked)", async ({
   page,
 }) => {
+  // The ages count up: they are held still, at the time of the answers.
+  await page.clock.setFixedTime("2026-12-12T12:00:00.000Z");
   await page.route("https://images.evetech.net/**", (route) =>
     route.fulfill({
       contentType: "image/svg+xml",
@@ -1939,7 +1957,7 @@ test("a full report card stays inside the map near mid-height (server mocked)", 
   const map = page.getByRole("img", { name: "Universe map" });
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("list", { name: "Matching systems" }).getByRole("button").first().click();
-  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
   // The dock leaves the map too low for so full a card: close it.
   await page.getByRole("button", { name: "Close the system dock" }).click();
   const dot = await map
@@ -1965,9 +1983,11 @@ test("a full report card stays inside the map near mid-height (server mocked)", 
 test.describe("with the clock in UTC", () => {
   test.use({ timezoneId: "UTC" });
 
-  test("the feed says until when zKillboard blocks the live feed (server mocked)", async ({
+  test("the feed says until when the server is blocked from the live feed (server mocked)", async ({
     page,
   }) => {
+    // The ages count up: they are held still, at the time of the answers.
+    await page.clock.setFixedTime("2026-12-12T12:00:00.000Z");
     await page.route("**/api/activity/recent-kills?*", (route) =>
       route.fulfill({
         status: 503,
@@ -1980,7 +2000,7 @@ test.describe("with the clock in UTC", () => {
     await page.goto("/");
     const feed = page.getByRole("region", { name: "Recent reports" });
     await expect(feed.getByRole("alert")).toHaveText(
-      "zKillboard has blocked the live feed until 13:05. No new reports before then.",
+      "The live killmail feed is blocked until 13:05. No new reports before then.",
     );
     await expect(feed).toHaveScreenshot("report-feed-blocked.png");
 
@@ -1988,7 +2008,7 @@ test.describe("with the clock in UTC", () => {
     const opened = page.context().waitForEvent("page");
     await feed.getByRole("button", { name: "Open the feed in its own window" }).click();
     const own = (await opened).getByRole("region", { name: "Recent reports" });
-    await expect(own.getByRole("alert")).toHaveText(/blocked the live feed until 13:05/);
+    await expect(own.getByRole("alert")).toHaveText(/feed is blocked until 13:05/);
   });
 });
 
@@ -1996,6 +2016,8 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
   page,
 }) => {
   await page.clock.install();
+  // The ages count up: they are held still, at the time of the answers.
+  await page.clock.setFixedTime("2026-12-12T12:00:00.000Z");
   await page.route("**/api/auth/me", (route) =>
     route.fulfill({
       json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
@@ -2045,7 +2067,7 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
   const feed = page.getByRole("region", { name: "Recent reports" });
   const rows = feed.getByRole("button", { name: /^Show / });
   await expect(rows).toHaveText(["Jita", "New Caldari"]);
-  await expect(feed).toContainText("0 jumps · 1m");
+  await expect(feed).toContainText("0 jumps · 1:00");
   // Many who did it: two are named, the rest summed up by ship.
   await expect(feed).toContainText("+10 more: Rupture ×10");
   // A friend's loss is told too, as a loss rather than a kill.
@@ -2093,8 +2115,8 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
   await expect(rows.first()).toHaveText("Maurasi");
 
   // A click anywhere on a row takes the map there, and the feed stays.
-  await feed.getByText("0 jumps · 1m").click();
-  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
+  await feed.getByText("0 jumps · 1:00").click();
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
   await expect(feed).toBeVisible();
   await expect(page.getByRole("region", { name: "Selected system" })).toContainText("Jita");
   // The filters are as they were left.
@@ -2120,6 +2142,8 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
 // route is set, so its pictures stay empty here (they load in a browser) and are masked.
 for (const kind of ["Picture-in-Picture", "popup"] as const) {
   test(`the feed moves to its own window and back: ${kind} (server mocked)`, async ({ page }) => {
+    // The ages count up: they are held still, at the time of the answers.
+    await page.clock.setFixedTime("2026-12-12T12:00:00.000Z");
     test.slow(); // It waits for real polls in the new window.
     if (kind === "popup") {
       // As in a browser without Document Picture-in-Picture.
@@ -2174,7 +2198,7 @@ for (const kind of ["Picture-in-Picture", "popup"] as const) {
 
     // A row takes the main map there.
     await feed.getByRole("button", { name: "Show Jita on the map" }).click();
-    await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
+    await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
 
     await own.close();
     await expect(here).toContainText("New Caldari");
@@ -2296,6 +2320,8 @@ test("the intel channels' new log lines are sent, also after a reload (server mo
 test("intel reports are shown with the kills, on the map and in the feed (server mocked)", async ({
   page,
 }) => {
+  // The ages count up: they are held still, at the time of the answers.
+  await page.clock.setFixedTime("2026-12-12T12:00:00.000Z");
   await page.route("**/api/auth/me", (route) =>
     route.fulfill({
       json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
@@ -2355,6 +2381,8 @@ test("intel reports are shown with the kills, on the map and in the feed (server
     route.fulfill({
       json: answer([
         report(30000144, side(30, [25, 26], 5 * 60), nobody),
+        // Jita: a kill as well, so that one card has both.
+        report(30000142, side(60, [25, 26], 3 * 60), side(70, [27], 3 * 60)),
         // Cleared by intel: only the loss stays.
         report(30000143, side(40, [27], 4 * 60), side(50, [25], 4 * 60)),
       ]),
@@ -2366,8 +2394,8 @@ test("intel reports are shown with the kills, on the map and in the feed (server
   const feed = page.getByRole("region", { name: "Recent reports" });
   await expect(feed.getByRole("button", { name: /^Show / })).toHaveText([
     "Jita",
-    "New Caldari",
     "Niyabainen",
+    "New Caldari",
     "Perimeter",
   ]);
   // Sightings, not kills.
@@ -2375,14 +2403,24 @@ test("intel reports are shown with the kills, on the map and in the feed (server
     feed.getByRole("list", { name: "Intel sighting of 3 pilots, not a kill" }),
   ).toBeVisible();
   await expect(feed.getByRole("list", { name: "Intel sighting, not a kill" })).toBeVisible();
-  await expect(feed).toContainText("Number unknown.");
+  await expect(feed).toContainText("Number unknown");
   await expect(feed).not.toContainText("Pilot 2");
 
+  // One card with a kill and intel: every pilot's name starts at the same place, and so does
+  // every ship's.
+  const jita = feed.getByRole("listitem").filter({ hasText: "Pilot 70" }).first();
+  for (const name of [/^Killmails of Pilot \d+/, /^Killmails of (Rifter|Rupture|Tempest|Sabre)/]) {
+    const starts = await jita
+      .getByRole("link", { name })
+      .evaluateAll((links) => links.map((link) => Math.round(link.getBoundingClientRect().x)));
+    expect(starts.length).toBeGreaterThan(2);
+    expect(new Set(starts).size).toBe(1);
+  }
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("list", { name: "Matching systems" }).getByRole("button").first().click();
-  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
-  await expect(map.getByText("3 pilots \u00b7 1m")).toBeVisible();
-  await expect(map.getByText("intel \u00b7 2m \u00b7 nv")).toBeVisible();
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
+  await expect(map.getByText("3 pilots \u00b7 1:00")).toBeVisible();
+  await expect(map.getByText("intel \u00b7 2:00 \u00b7 nv")).toBeVisible();
   await expect
     .poll(() =>
       feed

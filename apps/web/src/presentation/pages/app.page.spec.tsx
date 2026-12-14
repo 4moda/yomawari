@@ -281,10 +281,10 @@ function show(
   });
 }
 
-/** The map starts one zoom step in; at 1x one box unit is one pixel, as jsdom does not lay out. */
+/** The map starts two zoom steps in; at 1x one box unit is one pixel, as jsdom does not lay out. */
 async function mapAtOne() {
   const map = await screen.findByRole("img", { name: "Universe map" });
-  fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+  for (let i = 0; i < 2; i++) fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
   return map;
 }
 
@@ -358,8 +358,8 @@ describe("AppPage", () => {
     const marker = await screen.findByTestId("pilot-marker");
     expect(marker.getAttribute("transform")).toBe("translate(120 200)");
     expect(screen.getByText("Some Pilot is in Perimeter.")).toBeTruthy();
-    // Followed: centred on Perimeter at 16x.
-    expect(map.querySelector("g")?.getAttribute("transform")).toMatch(/scale\(16\)$/);
+    // Followed: centred on Perimeter at 24x.
+    expect(map.querySelector("g")?.getAttribute("transform")).toMatch(/scale\(24\)$/);
 
     const toggle = screen.getByRole("button", { name: "Follow my location" });
     expect(toggle.getAttribute("aria-pressed")).toBe("true");
@@ -469,17 +469,17 @@ describe("AppPage", () => {
     fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "jita" } });
     fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
 
-    // At 16x on Jita, ringed; the search box is empty again.
-    const transform = "translate(-1100,-2700) scale(16)";
+    // At 24x on Jita, ringed; the search box is empty again.
+    const transform = "translate(-1900,-4300) scale(24)";
     expect(map.querySelector("g")?.getAttribute("transform")).toBe(transform);
     expect(map.querySelector("circle")?.parentElement?.getAttribute("transform")).toBe(
       "translate(100 200)",
     );
     expect(screen.getByLabelText<HTMLInputElement>("Find a system").value).toBe("");
 
-    // A click on Perimeter's dot, drawn at 16x at (500 + 16 * 20, 500): the ring moves there and
+    // A click on Perimeter's dot, drawn at 24x at (500 + 24 * 20, 500): the ring moves there and
     // the zoom stays.
-    fireEvent.click(map, { clientX: 820, clientY: 500 });
+    fireEvent.click(map, { clientX: 980, clientY: 500 });
     expect(map.querySelector("circle")?.parentElement?.getAttribute("transform")).toBe(
       "translate(120 200)",
     );
@@ -679,7 +679,7 @@ describe("AppPage", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Show Jita on the map" }));
 
-    expect(map.querySelector("g")?.getAttribute("transform")).toMatch(/scale\(16\)$/);
+    expect(map.querySelector("g")?.getAttribute("transform")).toMatch(/scale\(24\)$/);
     expect(screen.getByRole("region", { name: "Recent reports" })).toBeTruthy();
     expect(screen.getByRole("region", { name: "Selected system" }).textContent).toContain("Jita");
 

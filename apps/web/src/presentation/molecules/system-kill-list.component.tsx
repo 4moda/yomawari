@@ -1,8 +1,9 @@
 import type { SystemKillDto } from "@yomawari/shared/activity";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { KillLabel } from "../atoms/kill-label.component";
 import { PodMarker } from "../atoms/pod-marker.component";
+import { ZkillLink } from "../atoms/zkill-link.component";
 import styles from "./system-kill-list.module.scss";
 
 interface SystemKillListProps {
@@ -60,8 +61,8 @@ const COLUMNS = [
 ] as const;
 
 /**
- * Killmails, one line each: age, ship (a link to zKillboard, with the pod if that went too), the
- * kill's label and the victim, attackers and value.
+ * Killmails, one line each: age, ship (with the pod if that went too), the kill's label (a link to
+ * the killmail) and the victim, attackers and value. Names link to their zKillboard pages.
  */
 export function SystemKillList({ kills, observedAt }: SystemKillListProps) {
   const { t, i18n } = useTranslation();
@@ -96,15 +97,19 @@ export function SystemKillList({ kills, observedAt }: SystemKillListProps) {
         <tbody>
           {kills.map((kill) => {
             const ship = kill.victimShipName ?? t("system.kills.unknownShip");
-            const group = [kill.victimCorporationName, kill.victimAllianceName]
-              .filter((name) => name !== null)
-              .join(" · ");
-            const occurredAt = new Date(kill.occurredAt);
+            const groups = [
+              ["corporation", kill.victimCorporationId, kill.victimCorporationName] as const,
+              ["alliance", kill.victimAllianceId, kill.victimAllianceName] as const,
+            ].filter(([, , name]) => name !== null);
+            const group = groups.map(([, , name]) => name).join(" · ");
+            // As new as the last loss: the pod's, if that went too.
+            const lostAt = kill.pod?.occurredAt ?? kill.occurredAt;
+            const occurredAt = new Date(lostAt);
             return (
               <tr key={kill.killmailId}>
                 <td>
                   <time
-                    dateTime={kill.occurredAt}
+                    dateTime={lostAt}
                     title={t("system.kills.time", { time: eveTime.format(occurredAt) })}
                   >
                     {age(i18n.language, now - occurredAt.getTime())}
@@ -112,24 +117,44 @@ export function SystemKillList({ kills, observedAt }: SystemKillListProps) {
                 </td>
                 <td>
                   <span className={styles["ship-cell"]}>
-                    <a
-                      className={styles.ship}
-                      href={`https://zkillboard.com/kill/${String(kill.killmailId)}/`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={t("system.kills.link", { ship })}
+                    <ZkillLink
+                      kind="ship"
+                      id={kill.victimShipTypeId}
+                      name={ship}
                       title={ship}
+                      className={styles.ship}
                     >
                       {ship}
-                    </a>
+                    </ZkillLink>
                     {kill.pod && <PodMarker pod={kill.pod} />}
                   </span>
                 </td>
                 <td title={kill.victimName ?? undefined}>
-                  <KillLabel standing={kill.victimStanding} /> {kill.victimName}
+                  <ZkillLink
+                    kind="kill"
+                    id={kill.killmailId}
+                    label={t(
+                      kill.victimStanding === "friendly" ? "report.lossLink" : "report.killLink",
+                      { pilot: kill.victimName ?? ship },
+                    )}
+                  >
+                    <KillLabel standing={kill.victimStanding} />
+                  </ZkillLink>{" "}
+                  {kill.victimName !== null && (
+                    <ZkillLink kind="character" id={kill.victimCharacterId} name={kill.victimName}>
+                      {kill.victimName}
+                    </ZkillLink>
+                  )}
                 </td>
                 <td className={styles.group} title={group || undefined}>
-                  {group}
+                  {groups.map(([kind, id, name], i) => (
+                    <Fragment key={kind}>
+                      {i > 0 && " · "}
+                      <ZkillLink kind={kind} id={id} name={name ?? ""}>
+                        {name}
+                      </ZkillLink>
+                    </Fragment>
+                  ))}
                 </td>
                 <td className={styles.count}>{number.format(kill.attackerCount)}</td>
                 <td className={styles.value}>{isk.format(kill.totalValue)}</td>

@@ -49,6 +49,27 @@ const report = (part: Partial<IntelReport>) => ({
   report: { ...nothing, ...part },
 });
 
+describe("IntelInterpreter with links pasted from the game", () => {
+  it("reads the ships after the pilots, with their trailing marks", () => {
+    const pasted = new IntelInterpreter(
+      createIntelDictionary(
+        [{ id: AB, name: "AB-123" }],
+        [
+          { id: 585, names: ["Slasher", "伐木者级"] },
+          { id: 17718, names: ["Phantasm", "幽灵级"] },
+        ],
+      ),
+    );
+    const line = "AB-123*  Alpha One  Bravo Two  Charlie Three  伐木者级*  幽灵级*";
+
+    expect(
+      pasted.interpret(message(line), new Set(["alpha one", "bravo two", "charlie three"])),
+    ).toMatchObject(
+      report({ pilots: ["Alpha One", "Bravo Two", "Charlie Three"], shipTypeIds: [585, 17718] }),
+    );
+  });
+});
+
 describe("IntelInterpreter.interpret", () => {
   it.each<[string, Partial<IntelReport>]>([
     ["AB-123  Some Pilot", { pilots: ["Some Pilot"] }],

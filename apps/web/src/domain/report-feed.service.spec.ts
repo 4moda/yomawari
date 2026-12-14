@@ -101,4 +101,12 @@ describe("sightingKeys", () => {
     expect([...newer.keys()].some((key) => before.has(key))).toBe(false);
     expect([...newer.values()]).toEqual([2, 1]);
   });
+
+  it("has a new key when the pod of a known kill turns up", () => {
+    const pod = { killmailId: 2, occurredAt: "2026-12-12T12:00:00.000Z", totalValue: 1 };
+    const before = sightingKeys([], [{ ...kill(1, 7, 1), pod: null }]);
+    const after = sightingKeys([], [{ ...kill(1, 7, 2), pod }]);
+
+    expect([...after].filter(([key]) => !before.has(key))).toEqual([["kill 2", 7]]);
+  });
 });

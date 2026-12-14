@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
 import type { IntelSighting, KillRecord, ReportPilot } from "../../domain/report.value";
 import { I18nProvider } from "../providers/i18n.provider";
 import { ReportEntries } from "./report-entries.component";
@@ -34,9 +34,16 @@ const intel: IntelSighting = {
   pilots: [pilot],
 };
 const show = (said: IntelSighting | null, kills: KillRecord[] = [], limit = 2) =>
-  render(<ReportEntries intel={said} kills={kills} now={3 * 60_000} limit={limit} />, {
+  render(<ReportEntries intel={said} kills={kills} limit={limit} />, {
     wrapper: I18nProvider,
   }).container.textContent;
+
+beforeEach(() => {
+  vi.setSystemTime(3 * 60_000);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("ReportEntries", () => {
   it("counts the kills it does not show", () => {
@@ -51,17 +58,94 @@ describe("ReportEntries", () => {
     const click = vi.fn();
     const view = render(
       <div onClick={click}>
-        <ReportEntries intel={null} kills={[kill(1), kill(2)]} now={0} limit={1} expandable />
+        <ReportEntries intel={null} kills={[kill(1), kill(2)]} limit={1} expandable />
       </div>,
       { wrapper: I18nProvider },
     ).container;
 
     fireEvent.click(screen.getByRole("button", { name: "+1 more kill" }));
 
-    expect(view.querySelectorAll("a")).toHaveLength(2);
+    expect(view.querySelectorAll('a[aria-label$="kill (opens in a new tab)"]')).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: "Show fewer kills" }));
-    expect(view.querySelectorAll("a")).toHaveLength(1);
+    expect(view.querySelectorAll('a[aria-label$="kill (opens in a new tab)"]')).toHaveLength(1);
     expect(click).not.toHaveBeenCalled();
+  });
+
+  it("keeps an opened line of friends open when a newer kill pushes an older one out", () => {
+    const friends = {
+      at: 0,
+      count: 1,
+      friendlyCount: 1,
+      ships: [],
+      pilots: [{ ...pilot, name: "Own Friend", friendly: true }],
+    };
+    const by = (killmailId: number) => ({ ...kill(killmailId), attackers: friends });
+    const entries = (kills: KillRecord[]) => (
+      <ReportEntries intel={null} kills={kills} limit={2} expandable />
+    );
+    const view = render(entries([by(2), by(1)]), { wrapper: I18nProvider });
+    const line = () => screen.getByRole("button", { name: /1 friend/ });
+    fireEvent.click(line());
+
+    view.rerender(entries([by(3), by(2), by(1)]));
+
+    expect(line().getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("gives a pilot who is in a kill no intel row, even when intel saw them later", () => {
+    const named = (characterId: number, name: string) => ({ ...pilot, characterId, name });
+    const fight: KillRecord = {
+      ...kill(1),
+      victim: { ...named(7, "Lost One"), standing: "neutral" },
+      attackers: {
+        at: 0,
+        count: 1,
+        friendlyCount: 0,
+        ships: [],
+        pilots: [named(8, "Did It")],
+      },
+    };
+    const later = {
+      ...intel,
+      count: 3,
+      ships: [],
+      pilots: [named(7, "Lost One"), named(8, "Did It"), named(9, "Only Seen")],
+    };
+
+    const text = show(later, [fight]);
+
+    expect(text.match(/Lost One/g)).toHaveLength(1);
+    expect(text.match(/Did It/g)).toHaveLength(1);
+    expect(text).toContain("Only Seen");
+    expect(text).not.toContain("more");
+  });
+
+  it("leaves intel out when the kills tell of everyone it named", () => {
+    const fight = { ...kill(1), victim: { ...pilot, standing: "neutral" as const } };
+
+    expect(show({ ...intel, count: 1, ships: [] }, [fight])).not.toContain("Intel");
+  });
+
+  it("shows every ship of intel, however many pilots are named beside them", () => {
+    const named = (characterId: number, name: string) => ({ ...pilot, characterId, name });
+    const ship = (shipTypeId: number, shipName: string) => ({
+      shipTypeId,
+      shipGroupId: null,
+      shipName,
+      count: 1,
+    });
+
+    const text = show({
+      ...intel,
+      notVisible: false,
+      count: 3,
+      ships: [ship(585, "Slasher"), ship(17718, "Phantasm")],
+      pilots: [named(1, "Alpha One"), named(2, "Bravo Two"), named(3, "Charlie Three")],
+    });
+
+    for (const said of ["Alpha One", "Bravo Two", "Charlie Three", "Slasher", "Phantasm"]) {
+      expect(text).toContain(said);
+    }
   });
 
   it("puts the newer of intel and the kills first", () => {
@@ -73,9 +157,7 @@ describe("ReportEntries", () => {
   });
 
   it("shows intel as a sighting, in the same rows, with its nv and the people not written", () => {
-    expect(show(intel)).toBe(
-      "?Unknown shipSome PilotIntel2m?SabreUnknown pilot+3 moreNo visual (nv): there, but not seen.",
-    );
+    expect(show(intel)).toBe("?Unknown shipSome PilotNo visualIntel2:00?SabreUnknown pilot+3 more");
     expect(
       screen.getByRole("list", { name: "Intel sighting of 4 pilots, not a kill" }),
     ).toBeTruthy();
@@ -84,6 +166,6 @@ describe("ReportEntries", () => {
   it("keeps a row of placeholders when nothing but the system is known", () => {
     const text = show({ ...intel, notVisible: false, count: 0, ships: [], pilots: [] });
 
-    expect(text).toBe("??Unknown shipUnknown pilotIntel2mNumber unknown.");
+    expect(text).toBe("??Unknown shipUnknown pilotNumber unknownIntel2:00");
   });
 });

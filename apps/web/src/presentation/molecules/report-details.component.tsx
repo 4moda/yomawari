@@ -15,16 +15,13 @@ interface ReportDetailsProps {
   complete: boolean;
   /** How long a report stays, in minutes. */
   minutes: number;
-  /** The time ages are counted to. */
-  now: number;
 }
 
 /**
- * The facts of one system: its kills and what intel said, and where they come from.
- * With neither it says so (or that the reports are not all in yet), and that this does not mean
+ * The facts of one system: its kills and what intel said. With neither it says so (or that the reports are not all in yet), and that this does not mean
  * safe.
  */
-export function ReportDetails({ report, kills, complete, minutes, now }: ReportDetailsProps) {
+export function ReportDetails({ report, kills, complete, minutes }: ReportDetailsProps) {
   const { t } = useTranslation();
 
   if (report === undefined && kills.length === 0) {
@@ -37,14 +34,9 @@ export function ReportDetails({ report, kills, complete, minutes, now }: ReportD
       </div>
     );
   }
-  const sources = [
-    ...(kills.length > 0 || report?.enemies || report?.losses ? ["zKillboard"] : []),
-    ...(report?.intel ? [t("report.intelSource")] : []),
-  ];
   return (
     <div className={styles.details}>
-      <ReportEntries intel={report?.intel} kills={kills} now={now} limit={CARD_KILLS} />
-      <p className={styles.note}>{t("report.source", { source: sources.join(", ") })}</p>
+      <ReportEntries intel={report?.intel} kills={kills} limit={CARD_KILLS} />
     </div>
   );
 }

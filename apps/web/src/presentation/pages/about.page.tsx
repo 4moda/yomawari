@@ -4,6 +4,7 @@ import { useUniverse } from "../hooks/use-universe.hook";
 import { AppShellTemplate } from "../templates/app-shell.template";
 import styles from "./about.module.scss";
 
+const ZKILLBOARD_URL = "https://zkillboard.com/";
 const LICENSE_URL = "https://developers.eveonline.com/license-agreement";
 /** Written by the build (build.license in vite.config.ts); the dev server has no such file. */
 const THIRD_PARTY_LICENSES_URL = `${import.meta.env.BASE_URL}licenses.txt`;
@@ -40,6 +41,9 @@ export function AboutPage() {
         {universe.status === "ok" && (
           <p>{t("about.mapData", { build: String(universe.value.sde.buildNumber) })}</p>
         )}
+        <p>
+          <Trans i18nKey="about.killmails" components={{ zkill: <a href={ZKILLBOARD_URL} /> }} />
+        </p>
         <h2 className={styles.heading}>{t("about.openSourceHeading")}</h2>
         <p>
           <Trans

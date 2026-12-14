@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createKillmail } from "./killmail.entity";
-import { mergePods, POD_WINDOW_MS } from "./pod-merge.service";
+import { lastLossAt, mergePods, POD_WINDOW_MS } from "./pod-merge.service";
 
 const CAPSULE = 670;
 const RIFTER = 587;
@@ -45,6 +45,16 @@ describe("mergePods", () => {
       pod: { killmailId: 2, occurredAt: new Date(30_000), totalValue: 200 },
     });
     expect(merged[0]?.attackers.map(({ characterId }) => characterId)).toEqual([7, 8, null, 9]);
+  });
+
+  it("dates a merged kill by the pod", () => {
+    const merged = mergePods([
+      kill(1, 0, 1, RIFTER),
+      kill(2, 30, 1, CAPSULE),
+      kill(3, 10, 2, RIFTER),
+    ]);
+
+    expect(merged.map(lastLossAt)).toEqual([new Date(30_000), new Date(10_000)]);
   });
 
   it("holds the window, to the second", () => {

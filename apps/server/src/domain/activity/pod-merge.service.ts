@@ -15,6 +15,9 @@ export interface PodLoss {
 /** A killmail with the victim's pod, lost after it; null without one. */
 export type KillWithPod = Killmail & { readonly pod: PodLoss | null };
 
+/** A merged kill's time: that of its last loss, the pod's if there is one. */
+export const lastLossAt = ({ occurredAt, pod }: KillWithPod): Date => pod?.occurredAt ?? occurredAt;
+
 /** The same attacker on two killmails: a player by id, an NPC by owner and ship. */
 const attackerKey = ({ characterId, corporationId, shipTypeId }: KillmailParticipant) =>
   characterId ?? `${String(corporationId)}:${String(shipTypeId)}`;

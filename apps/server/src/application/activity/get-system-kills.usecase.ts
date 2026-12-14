@@ -1,6 +1,6 @@
 import { SYSTEM_KILLS_MAX, type SystemKillsResponse } from "@yomawari/shared/activity";
 import type { Killmail } from "../../domain/activity/killmail.entity";
-import { mergePods, type PodLoss } from "../../domain/activity/pod-merge.service";
+import { lastLossAt, mergePods, type PodLoss } from "../../domain/activity/pod-merge.service";
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
@@ -25,9 +25,13 @@ const SYSTEM_LIST_MAX_LAG_MS = 65 * 60 * 1000;
 export interface SystemKill {
   readonly killmailId: number;
   readonly occurredAt: Date;
+  readonly victimShipTypeId: number | null;
   readonly victimShipName: string | null;
+  readonly victimCharacterId: number | null;
   readonly victimName: string | null;
+  readonly victimCorporationId: number | null;
   readonly victimCorporationName: string | null;
+  readonly victimAllianceId: number | null;
   readonly victimAllianceName: string | null;
   readonly victimStanding: VictimStanding;
   readonly attackerCount: number;
@@ -119,9 +123,13 @@ export class GetSystemKillsUseCase {
         killmailId: id,
         occurredAt,
         victim,
+        victimShipTypeId: victim.shipTypeId,
         victimShipName: nameOf(victim.shipTypeId),
+        victimCharacterId: victim.characterId,
         victimName: nameOf(victim.characterId),
+        victimCorporationId: victim.corporationId,
         victimCorporationName: nameOf(victim.corporationId),
+        victimAllianceId: victim.allianceId,
         victimAllianceName: nameOf(victim.allianceId),
         attackerCount: attackers.length,
         totalValue,
@@ -155,7 +163,7 @@ export class GetSystemKillsUseCase {
     // By id; a kill in both is taken from the live feed, which is set last.
     const byId = new Map([...listed, ...live].map((kill) => [kill.id, kill]));
     const killmails = mergePods([...byId.values()])
-      .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime())
+      .sort((a, b) => lastLossAt(b).getTime() - lastLossAt(a).getTime())
       .slice(0, SYSTEM_KILLS_MAX);
 
     const liveSince = this.liveSource.historySince();

@@ -77,9 +77,11 @@ const SOVEREIGNTY_BANDS = ["unheld", "neutral", "friendly", "hostile"] as const;
 const ACTIVITY_BANDS = ["quiet", "busy", "hot", "flashpoint"] as const;
 /**
  * The zoom the map goes to by itself: for a found system, the reset, and following from far out.
- * One step past where the system names start.
+ * Two steps past where the system names start.
  */
-const CLOSE_ZOOM = 16;
+const CLOSE_ZOOM = 24;
+/** Where the map starts: two steps in from the whole universe. */
+const FIRST_ZOOM = ZOOM_STEP ** 2;
 /**
  * The ring's radius in screen pixels around a 4 px dot. The SCSS sets it from the dot's size
  * (CSS `r`); this attribute is the fallback where CSS `r` does not work.
@@ -133,7 +135,7 @@ interface UniverseMapProps {
   /** The selected system, ringed if it is in k-space. */
   selected: number | null;
   /**
-   * A request to centre the map on a system at `CLOSE_ZOOM` (16x). A new object is a new request,
+   * A request to centre the map on a system at `CLOSE_ZOOM` (24x). A new object is a new request,
    * even for the same system again.
    */
   centreOn: { id: number } | null;
@@ -716,11 +718,11 @@ function UniverseSvg({
     };
     frame.addEventListener("wheel", forwardWheel, { passive: false });
     // Ends at once, so the first names are placed for the svg's real size before the first paint.
-    // One zoom step in from the whole universe, around its middle.
-    const out = (1 - ZOOM_STEP) / 2;
+    // In from the whole universe, around its middle.
+    const out = (1 - FIRST_ZOOM) / 2;
     behaviour.transform(
       selection,
-      zoomIdentity.translate(width * out, height * out).scale(ZOOM_STEP),
+      zoomIdentity.translate(width * out, height * out).scale(FIRST_ZOOM),
     );
     // A new size of the svg changes the area on the screen, not the units per pixel. jsdom has no
     // ResizeObserver.
@@ -879,7 +881,6 @@ function UniverseSvg({
         kills={killRecords.filter(({ systemId }) => systemId === system.id)}
         complete={reportsComplete}
         minutes={reportMinutes}
-        now={now}
         at={shown.at}
       />
     );
@@ -996,7 +997,7 @@ function UniverseSvg({
                         count: intel.count,
                         minutes: ageMinutes(intel.at, now),
                       }),
-                    intel?.notVisible && t("report.notVisible"),
+                    intel?.notVisible && `${t("report.notVisible")}.`,
                     losses !== null &&
                       t("report.summaryLosses", {
                         system,
