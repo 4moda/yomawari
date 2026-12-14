@@ -34,7 +34,7 @@ export interface SystemActivityResponse {
  * zKillboard's system list (ADR 0018).
  * With a session, the viewer's standing towards each victim is told (`victimStanding`).
  * Errors: ApiErrorResponse (api-error.ts); `badRequest` for a `systemId` that is not a solar
- * system id, `unavailable` when there is no kill to show and zKillboard's list, needed for that,
+ * system id, `notFound` for one that is not on the map, `unavailable` when there is no kill to show and zKillboard's list, needed for that,
  * cannot be read.
  */
 export const ACTIVITY_SYSTEM_KILLS_PATH = "/api/activity/kills";

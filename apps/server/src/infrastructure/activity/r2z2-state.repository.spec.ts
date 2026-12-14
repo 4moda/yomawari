@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it } from "vitest";
 import { R2z2StateRepository } from "./r2z2-state.repository";
 
@@ -54,11 +55,29 @@ describe("R2z2StateRepository", () => {
     expect(second.blockedUntilMs()).toBe(5000);
     expect(second.sequenceAskedMs()).toBe(100);
     expect(second.missesSince(0)).toEqual([70]);
-    expect(second.killsSince(0)).toEqual(["old", "republished"]);
-    expect(second.killsSince(250)).toEqual(["republished"]);
+    expect(second.killsSince(0)).toEqual([
+      { publishedMs: 200, body: "old" },
+      { publishedMs: 300, body: "republished" },
+    ]);
+    expect(second.killsSince(250)).toEqual([{ publishedMs: 300, body: "republished" }]);
     second.clearKills();
     expect(second.killsSince(0)).toEqual([]);
     second.close();
+  });
+
+  it("takes over the kills an older version saved", () => {
+    const path = join(folder, "older.sqlite");
+    const older = new DatabaseSync(path);
+    older.exec(`
+      CREATE TABLE kill (id INTEGER PRIMARY KEY, occurred INTEGER NOT NULL, body TEXT NOT NULL);
+      INSERT INTO kill VALUES (1, 300, 'saved before');
+    `);
+    older.close();
+
+    const state = new R2z2StateRepository(path);
+
+    expect(state.killsSince(0)).toEqual([{ publishedMs: 300, body: "saved before" }]);
+    state.close();
   });
 
   it("can be open only once at a time", () => {

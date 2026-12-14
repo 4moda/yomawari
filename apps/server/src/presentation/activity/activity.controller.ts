@@ -28,6 +28,10 @@ import {
   GET_SYSTEM_KILLS_USECASE_TOKEN,
   type GetSystemKillsUseCase,
 } from "../../application/activity/get-system-kills.usecase";
+import {
+  KNOWN_SYSTEM_SOURCE_TOKEN,
+  type KnownSystemSource,
+} from "../../application/activity/known-system-source.port";
 
 /** Solar system ids: k-space, J-space and the special regions after it. */
 const FIRST_SYSTEM_ID = 30_000_000;
@@ -43,6 +47,7 @@ export class ActivityController {
     private readonly getSystemKills: GetSystemKillsUseCase,
     @inject(GET_RECENT_KILLS_USECASE_TOKEN)
     private readonly getRecentKills: GetRecentKillsUseCase,
+    @inject(KNOWN_SYSTEM_SOURCE_TOKEN) private readonly knownSystems: KnownSystemSource,
   ) {}
 
   async systems(): Promise<SystemActivityResponse | ApiErrorResponse> {
@@ -123,6 +128,10 @@ export class ActivityController {
     const systemId = /^\d+$/.test(text) ? Number(text) : 0;
     if (systemId < FIRST_SYSTEM_ID || systemId > LAST_SYSTEM_ID) {
       return apiError("badRequest", `${ACTIVITY_SYSTEM_ID_PARAM} must be a solar system id`);
+    }
+    // Only systems of the map are asked for and saved.
+    if (!this.knownSystems.has(toSystemId(systemId))) {
+      return apiError("notFound", `System ${String(systemId)} is not on the map`);
     }
     try {
       const { kills, missing, personalized, observedAt } = await this.getSystemKills.execute(

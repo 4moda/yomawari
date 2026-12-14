@@ -359,6 +359,21 @@ describe("ZkillboardFeedClient", () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps a kill for 2 hours from when it was published, also over a restart", async () => {
+    // Happened 3 hours before START, posted to zKillboard only now.
+    const late = { ...file(1100, 180), uploaded_at: START / 1000 };
+    const s = setup({ "sequence.json": { sequence: 100 }, "100.json": late });
+    await s.steps(2);
+
+    s.restart();
+    expect((await s.feed.fetchRecentKills(LONG_AGO)).map((kill) => kill.id)).toEqual([1100]);
+    expect(await s.feed.fetchRecentKills(new Date(START - MINUTE))).toEqual([]);
+
+    s.pass(FEED_RETENTION_MS);
+    s.restart();
+    expect(s.state.killsSince(0)).toEqual([]);
+  });
+
   it("forgets old killmails and stops vouching for its data when the feed goes quiet", async () => {
     const s = setup({ "sequence.json": { sequence: 100 }, "100.json": file(1100, 5) });
     await s.steps(2);

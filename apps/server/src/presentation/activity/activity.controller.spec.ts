@@ -14,6 +14,7 @@ import {
   GetSystemActivityUseCase,
 } from "../../application/activity/get-system-activity.usecase";
 import { SYSTEM_KILL_LIST_REPOSITORY_TOKEN } from "../../application/activity/system-kill-list-repository.port";
+import { KNOWN_SYSTEM_SOURCE_TOKEN } from "../../application/activity/known-system-source.port";
 import { ENTITY_NAME_SOURCE_TOKEN } from "../../application/activity/entity-name-source.port";
 import {
   GET_SYSTEM_KILLS_USECASE_TOKEN,
@@ -128,6 +129,8 @@ function makeController(
       { knownTickers: () => new Map() },
       () => NOW,
     ),
+    // The one system of the test map.
+    { has: (systemId) => systemId === 30004759 },
   );
 }
 
@@ -176,6 +179,7 @@ describe("ActivityController", () => {
     });
     container.register(TICKER_SOURCE_TOKEN, { useValue: { knownTickers: () => new Map() } });
     container.register(GET_RECENT_KILLS_USECASE_TOKEN, { useClass: GetRecentKillsUseCase });
+    container.register(KNOWN_SYSTEM_SOURCE_TOKEN, { useValue: { has: () => true } });
     container.register(ACTIVITY_CONTROLLER_TOKEN, { useClass: ActivityController });
 
     expect(container.resolve(ACTIVITY_CONTROLLER_TOKEN)).toBeInstanceOf(ActivityController);
@@ -315,6 +319,16 @@ describe("ActivityController", () => {
       personalized: false,
       observedAt: "2026-12-08T12:00:00.000Z",
     });
+  });
+
+  it("refuses a system that is not on the map, without asking for it", async () => {
+    const fetchSystemKills = vi.fn<SystemKillSource["fetchSystemKills"]>();
+    const controller = makeController(undefined, undefined, { fetchSystemKills });
+
+    expect(await controller.kills({ systemId: "30000001" }, null)).toMatchObject({
+      error: { code: "notFound" },
+    });
+    expect(fetchSystemKills).not.toHaveBeenCalled();
   });
 
   it.each([undefined, "", "abc", "30004759.5", "-30004759", "1", "33000000"])(

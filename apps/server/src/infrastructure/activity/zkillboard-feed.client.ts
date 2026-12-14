@@ -20,7 +20,10 @@ import {
 export const R2Z2_URL = "https://r2z2.zkillboard.com/ephemeral/";
 
 const MINUTE_MS = 60 * 1000;
-/** History kept: gang detection looks back 2 hours, activity 1 hour. */
+/**
+ * History kept, counted from when a kill was published, as `historySince` is: a kill posted late
+ * stays as long as any other. Gang detection looks back 2 hours, activity 1 hour.
+ */
 export const FEED_RETENTION_MS = 2 * 60 * MINUTE_MS;
 /** Between requests: 2 a second. R2Z2 allows one IP address 15. */
 export const FEED_REQUEST_GAP_MS = 500;
@@ -87,7 +90,7 @@ const savedKillSchema = zkbKillEntrySchema.required({ solar_system_id: true, kil
  */
 @injectable()
 export class ZkillboardFeedClient implements KillmailSource {
-  private readonly kills = new Map<number, Killmail>();
+  private readonly kills = new Map<number, { kill: Killmail; publishedMs: number }>();
   /** The next new file to read; null until `sequence.json` has been read. */
   private next: number | null = null;
   /** The next old file to read; null when the history is filled. */
@@ -166,7 +169,9 @@ export class ZkillboardFeedClient implements KillmailSource {
     }
     const sinceMs = since.getTime();
     return Promise.resolve(
-      [...this.kills.values()].filter((k) => k.occurredAt.getTime() >= sinceMs),
+      [...this.kills.values()]
+        .map(({ kill }) => kill)
+        .filter((kill) => kill.occurredAt.getTime() >= sinceMs),
     );
   }
 
@@ -374,9 +379,9 @@ export class ZkillboardFeedClient implements KillmailSource {
     if (saved === null) return;
     // Read everything before changing anything: a damaged file must not leave half a history.
     const nowMs = this.now().getTime();
-    const kills = this.state.killsSince(nowMs - FEED_RETENTION_MS).map((body) => {
+    const kills = this.state.killsSince(nowMs - FEED_RETENTION_MS).map(({ publishedMs, body }) => {
       const entry = savedKillSchema.parse(JSON.parse(body));
-      return toKillmail(entry, entry.solar_system_id, new Date(nowMs));
+      return { kill: toKillmail(entry, entry.solar_system_id, new Date(nowMs)), publishedMs };
     });
     this.next = saved.next;
     this.older = saved.older;
@@ -390,7 +395,7 @@ export class ZkillboardFeedClient implements KillmailSource {
     this.misses = saved.misses;
     this.skipped = saved.skipped;
     this.kills.clear();
-    for (const kill of kills) this.kills.set(kill.id, kill);
+    for (const saved of kills) this.kills.set(saved.kill.id, saved);
   }
 
   private async readSequence(): Promise<number> {
@@ -440,7 +445,7 @@ export class ZkillboardFeedClient implements KillmailSource {
     this.lastAnswerMs = nowMs;
     this.oldestMs = Math.min(this.oldestMs ?? uploadedMs, uploadedMs);
     const kill = toKillmail(entry.data, systemId, new Date(nowMs));
-    this.keep(kill, JSON.stringify(entry.data), nowMs);
+    this.keep(kill, JSON.stringify(entry.data), uploadedMs, nowMs);
     return { uploadedMs };
   }
 
@@ -450,15 +455,18 @@ export class ZkillboardFeedClient implements KillmailSource {
   }
 
   /** Keeps a killmail (a republished one replaces itself) and drops those that grew too old. */
-  private keep(kill: Killmail, body: string, nowMs: number): void {
+  private keep(kill: Killmail, body: string, uploadedMs: number, nowMs: number): void {
     const cutoff = nowMs - FEED_RETENTION_MS;
-    if (kill.occurredAt.getTime() < cutoff) return;
-    this.kills.set(kill.id, kill);
-    this.state.keepKill(kill.id, kill.occurredAt.getTime(), body);
+    // The backfill can read an earlier copy of a killmail after a later one.
+    const publishedMs = Math.max(uploadedMs, this.kills.get(kill.id)?.publishedMs ?? 0);
+    if (publishedMs < cutoff) return;
+    this.kills.delete(kill.id);
+    this.kills.set(kill.id, { kill, publishedMs });
+    this.state.keepKill(kill.id, publishedMs, body);
     this.state.dropKillsBefore(cutoff);
     // The Map is roughly in order of arrival, so looking at its first entries is enough.
     for (const [id, old] of this.kills) {
-      if (this.kills.size <= MAX_KILLS && old.occurredAt.getTime() >= cutoff) break;
+      if (this.kills.size <= MAX_KILLS && old.publishedMs >= cutoff) break;
       this.kills.delete(id);
     }
   }

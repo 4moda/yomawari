@@ -14,6 +14,7 @@ import {
   GetSystemKillsUseCase,
 } from "../application/activity/get-system-kills.usecase";
 import { KILLMAIL_SOURCE_TOKEN } from "../application/activity/killmail-source.port";
+import { KNOWN_SYSTEM_SOURCE_TOKEN } from "../application/activity/known-system-source.port";
 import { SHIP_GROUP_SOURCE_TOKEN } from "../application/activity/ship-group-source.port";
 import { SYSTEM_KILL_SOURCE_TOKEN } from "../application/activity/system-kill-source.port";
 import { TICKER_SOURCE_TOKEN } from "../application/activity/ticker-source.port";
@@ -248,6 +249,9 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(SYSTEM_KILL_SOURCE_TOKEN, { useClass: ZkillboardSystemKillsClient });
   container.register(ENTITY_NAME_SOURCE_TOKEN, { useClass: EsiNamesClient });
   container.register(GET_SYSTEM_KILLS_USECASE_TOKEN, { useClass: GetSystemKillsUseCase });
+  container.register(KNOWN_SYSTEM_SOURCE_TOKEN, {
+    useFactory: (c) => c.resolve(JUMP_GRAPH_TOKEN),
+  });
   container.register(SHIP_GROUP_SOURCE_TOKEN, { useClass: EsiShipGroupsClient });
   container.register(TICKER_SOURCE_TOKEN, { useClass: EsiTickersClient });
   container.register(FRIEND_SOURCE_TOKEN, {
