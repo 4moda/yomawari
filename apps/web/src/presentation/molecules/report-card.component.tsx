@@ -20,7 +20,6 @@ interface ReportCardProps {
   complete: boolean;
   /** How long a report stays, in minutes. */
   minutes: number;
-  now: number;
   at: CardAnchor;
 }
 
@@ -38,7 +37,6 @@ export function ReportCard({
   kills,
   complete,
   minutes,
-  now,
   at,
 }: ReportCardProps) {
   const { t } = useTranslation();
@@ -66,13 +64,7 @@ export function ReportCard({
         </p>
       )}
       {jumps !== null && <p className={styles.where}>{t("report.jumps", { count: jumps })}</p>}
-      <ReportDetails
-        report={report}
-        kills={kills}
-        complete={complete}
-        minutes={minutes}
-        now={now}
-      />
+      <ReportDetails report={report} kills={kills} complete={complete} minutes={minutes} />
     </div>
   );
 }

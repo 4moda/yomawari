@@ -2,11 +2,12 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { reportRows, shipKey, unlisted } from "../../domain/report-rows.service";
 import {
-  ageMinutes,
+  attackersKey,
   byAttackers,
   type IntelSighting,
   type KillRecord,
 } from "../../domain/report.value";
+import { Age } from "../atoms/age.component";
 import { KillGroup } from "./kill-group.component";
 import { ParticipantRow } from "./participant-row.component";
 import styles from "./report-entries.module.scss";
@@ -20,8 +21,6 @@ interface ReportEntriesProps {
   intel: IntelSighting | null | undefined;
   /** The newest first. */
   kills: readonly KillRecord[];
-  /** The time ages are counted to. */
-  now: number;
   /** The most kills shown; the rest are counted. */
   limit: number;
   /** Buttons show what is left out: kills past the limit, a line of friends (the feed). */
@@ -30,33 +29,56 @@ interface ReportEntriesProps {
 
 /**
  * What is known of one system: its kills and what intel said, which is a sighting and not a kill,
- * the newer first, all in the same rows. The items are siblings, laid out by the parent.
+ * the newer first, all in the same rows. A pilot who is in a kill has no intel row. The items are
+ * siblings, laid out by the parent.
  */
-export function ReportEntries({
-  intel,
-  kills,
-  now,
-  limit,
-  expandable = false,
-}: ReportEntriesProps) {
+export function ReportEntries({ intel, kills, limit, expandable = false }: ReportEntriesProps) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const hidden = Math.max(0, kills.length - limit);
 
   const sighting = () => {
     if (!intel) return null;
-    const rows = reportRows(intel).slice(0, SHORT_ROWS);
-    const more = unlisted(intel, rows, true);
+    // A killmail is surer than intel: a pilot in a kill here has no intel row, however new.
+    const inKills = new Set(
+      kills.flatMap(({ victim, attackers }) =>
+        [victim, ...attackers.pilots].map(({ characterId }) => characterId),
+      ),
+    );
+    const all = reportRows(intel);
+    const told = all.filter(
+      (row) =>
+        row.kind === "pilot" &&
+        row.pilot.characterId !== null &&
+        inKills.has(row.pilot.characterId),
+    );
+    const left = all.filter((row) => !told.includes(row));
+    // Every ship: intel does not say who flies which, so pilots must not push them out.
+    const rows = [
+      ...left.filter(({ kind }) => kind === "pilot").slice(0, SHORT_ROWS),
+      ...left.filter(({ kind }) => kind === "ship"),
+    ];
+    const more = unlisted(intel, [...told, ...rows], true);
+    // Everyone intel spoke of is in the kills.
+    if (told.length > 0 && rows.length === 0 && more === 0) return null;
     const hint =
       intel.count === 0
         ? t("report.intelUnknownHint")
         : t("report.intelHint", { count: intel.count });
-    const label = (
-      <span className={styles.label} title={hint}>
+    // Said beside the first pilot, so that it takes no line of its own.
+    const notes = [
+      ...(intel.count === 0 ? [t("report.numberUnknown")] : []),
+      ...(intel.notVisible ? [t("report.notVisible")] : []),
+    ];
+    const label =
+      notes.length === 0 ? null : <span className={styles.label}>{notes.join(" · ")}</span>;
+    // Where a kill says "Kill" or "Loss".
+    const mark = (
+      <span className={styles.tag} title={hint}>
         {t("report.intelTag")}
       </span>
     );
-    const age = t("report.age", { count: ageMinutes(intel.at, now) });
+    const age = <Age at={intel.at} />;
     return (
       <div key="intel" className={styles.intel}>
         <ul className={styles.list} aria-label={hint}>
@@ -67,16 +89,15 @@ export function ReportEntries({
               ship={row.kind === "pilot" ? row.pilot : row.ship}
               count={row.count}
               label={i === 0 ? label : null}
-              tail={i === 0 ? age : null}
+              mark={i === 0 ? mark : null}
+              age={i === 0 ? age : null}
             />
           ))}
           {rows.length === 0 && (
-            <ParticipantRow pilot={null} ship={NO_SHIP} label={label} tail={age} />
+            <ParticipantRow pilot={null} ship={NO_SHIP} label={label} mark={mark} age={age} />
           )}
         </ul>
         {more > 0 && <p className={styles.note}>{t("report.more", { count: more })}</p>}
-        {intel.count === 0 && <p className={styles.note}>{t("report.numberUnknown")}</p>}
-        {intel.notVisible && <p className={styles.note}>{t("report.notVisible")}</p>}
       </div>
     );
   };
@@ -85,11 +106,10 @@ export function ReportEntries({
       <div key="kills" className={styles.kills}>
         <ul className={styles.list}>
           {byAttackers(expanded ? kills : kills.slice(0, limit)).map((group) => (
-            // Keyed by the oldest, so that an opened line stays open when a newer kill joins.
+            // Keyed by who did it, not by a kill: an opened line stays open while kills come and go.
             <KillGroup
-              key={group.at(-1)?.killmailId}
+              key={group[0] && attackersKey(group[0])}
               kills={group}
-              now={now}
               expandable={expandable}
             />
           ))}

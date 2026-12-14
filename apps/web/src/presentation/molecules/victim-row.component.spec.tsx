@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
 import type { KillRecord } from "../../domain/report.value";
 import { I18nProvider } from "../providers/i18n.provider";
 import { VictimRow } from "./victim-row.component";
@@ -29,23 +29,51 @@ const kill: KillRecord = {
 const show = (value: KillRecord) =>
   render(
     <ul>
-      <VictimRow kill={value} now={2 * 60_000} />
+      <VictimRow kill={value} />
     </ul>,
     { wrapper: I18nProvider },
   ).container.textContent;
 
+beforeEach(() => {
+  vi.setSystemTime(2 * 60_000);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("VictimRow", () => {
   it("says the ship, then the pilot, and links the kill", () => {
-    expect(show(kill)).toBe("RifterKillVictimSOME2m");
-    expect(screen.getByRole("link", { name: /Victim.*zKillboard/ }).getAttribute("href")).toBe(
-      "https://zkillboard.com/kill/7/",
+    expect(show(kill)).toBe("RifterVictimSOMEKill2:00");
+    expect(
+      screen.getByRole("link", { name: /^Killmail of Victim's kill/ }).getAttribute("href"),
+    ).toBe("https://zkillboard.com/kill/7/");
+  });
+
+  it("links the picture and the label to the kill, and each name to its own page", () => {
+    const victim = { ...kill.victim, characterId: 5, shipTypeId: 587, allianceId: 99 };
+    const { container } = render(
+      <ul>
+        <VictimRow kill={{ ...kill, victim: { ...victim, ticker: "TICK" } }} />
+      </ul>,
+      { wrapper: I18nProvider },
     );
+
+    const links = [...container.querySelectorAll("a")];
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "https://zkillboard.com/kill/7/",
+      "https://zkillboard.com/ship/587/",
+      "https://zkillboard.com/character/5/",
+      "https://zkillboard.com/alliance/99/",
+      "https://zkillboard.com/kill/7/",
+    ]);
+    // The picture is for the pointer only: the label beside it is the same link.
+    expect(links.map((link) => link.tabIndex)).toEqual([-1, 0, 0, 0, 0]);
   });
 
   it("marks a pod lost after the ship", () => {
     const pod = { killmailId: 8, occurredAt: "2026-12-12T12:00:00.000Z", totalValue: 10_000 };
 
-    expect(show({ ...kill, pod })).toContain("Rifter+ pod 10KKill");
+    expect(show({ ...kill, pod })).toContain("Kill2:00+ pod 10K");
     expect(screen.getByRole("link", { name: /^Pod lost too/ })).toBeTruthy();
   });
 
@@ -54,7 +82,7 @@ describe("VictimRow", () => {
     const pod = { killmailId: 8, occurredAt: "2026-12-12T12:00:00.000Z", totalValue: 10_000 };
     render(
       <ul onClick={click}>
-        <VictimRow kill={{ ...kill, pod }} now={0} />
+        <VictimRow kill={{ ...kill, pod }} />
       </ul>,
       { wrapper: I18nProvider },
     );

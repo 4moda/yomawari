@@ -7,9 +7,13 @@ import { SystemKillList } from "./system-kill-list.component";
 const kill = {
   killmailId: 140000001,
   occurredAt: "2026-12-12T11:55:00.000Z",
+  victimShipTypeId: 587,
   victimShipName: "Rifter",
+  victimCharacterId: 91000001,
   victimName: "Some Pilot",
+  victimCorporationId: 98000001,
   victimCorporationName: "Some Corp",
+  victimAllianceId: 99000001,
   victimAllianceName: "Some Alliance",
   victimStanding: "terrible" as SystemKillDto["victimStanding"],
   attackerCount: 3,
@@ -64,6 +68,19 @@ describe("SystemKillList", () => {
     expect(screen.getByRole("link", { name: /^Pod lost too at 11:56 EVE/ })).toBeTruthy();
   });
 
+  it("counts the age from the pod, if that went too", () => {
+    const pod = {
+      killmailId: 140000002,
+      occurredAt: "2026-12-12T11:58:00.000Z",
+      totalValue: 20_000,
+    };
+
+    const [cells] = show([{ ...kill, pod }]);
+
+    expect(cells?.[0]).toBe("2m");
+    expect(screen.getByText("2m").title).toBe("Dec 12, 11:58 EVE");
+  });
+
   it("labels each kill by the standing towards its victim", () => {
     show([{ ...kill, victimStanding: "friendly" }]);
 
@@ -82,13 +99,21 @@ describe("SystemKillList", () => {
     vi.useRealTimers();
   });
 
-  it("links to the kill on zKillboard in a new tab", () => {
+  it("links to the kill and each name on zKillboard in a new tab", () => {
     show([kill]);
 
-    const link = screen.getByRole("link", { name: "Rifter on zKillboard (opens in a new tab)" });
-    expect(link.getAttribute("href")).toBe("https://zkillboard.com/kill/140000001/");
-    expect(link.getAttribute("target")).toBe("_blank");
-    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    const links = screen.getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "https://zkillboard.com/ship/587/",
+      "https://zkillboard.com/kill/140000001/",
+      "https://zkillboard.com/character/91000001/",
+      "https://zkillboard.com/corporation/98000001/",
+      "https://zkillboard.com/alliance/99000001/",
+    ]);
+    for (const link of links) {
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    }
   });
 
   it("leaves unknown names empty, and counts hours and days", () => {
@@ -96,6 +121,7 @@ describe("SystemKillList", () => {
       ...kill,
       victimShipName: null,
       victimName: null,
+      victimAllianceId: 99000001,
       victimAllianceName: null,
       attackerCount: 1,
     };

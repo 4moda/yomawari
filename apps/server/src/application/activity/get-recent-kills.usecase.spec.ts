@@ -131,8 +131,9 @@ describe("GetRecentKillsUseCase", () => {
     ]);
 
     expect(fetchRecentKills.mock.calls).toEqual([
-      [new Date(NOW.getTime() - 30 * 60 * 1000)],
-      [new Date(NOW.getTime() - 5 * 60 * 1000)],
+      [new Date(NOW.getTime() - 35 * 60 * 1000)],
+      // 5 minutes more than asked for, for the ships of pods in the window.
+      [new Date(NOW.getTime() - 10 * 60 * 1000)],
     ]);
   });
 
@@ -145,7 +146,7 @@ describe("GetRecentKillsUseCase", () => {
 
     const result = await useCase.execute();
 
-    expect(fetchRecentKills).toHaveBeenCalledWith(new Date(NOW.getTime() - 10 * 60 * 1000));
+    expect(fetchRecentKills).toHaveBeenCalledWith(new Date(NOW.getTime() - 15 * 60 * 1000));
     expect(result.observedAt).toEqual(NOW);
     expect(result.kills.map((k) => [k.killmailId, k.killCount])).toEqual([
       [3, 2],
@@ -398,6 +399,22 @@ describe("GetRecentKillsUseCase", () => {
       pod: { killmailId: 2, occurredAt: pod.occurredAt, totalValue: 1000 },
       attackers: { playerCount: 2 },
     });
+  });
+
+  it("keeps a ship older than the window with its pod inside, as new as the pod", async () => {
+    // The window is 10 minutes.
+    const ship = kill(1, 30000142, 12, [pilot(92)], pilot(91, RIFTER));
+    const pod = kill(2, 30000142, 8, [pilot(92)], pilot(91, 670));
+    const between = kill(3, 30000142, 9, [pilot(93)]);
+    const gone = kill(4, 30000142, 11, [pilot(93)]);
+    const { useCase } = setUp([pod, between, gone, ship]);
+
+    const { records } = await useCase.execute();
+
+    expect(records.map(({ killmailId, pod }) => [killmailId, pod?.killmailId ?? null])).toEqual([
+      [1, 2],
+      [3, null],
+    ]);
   });
 
   it("records no kill without a player", async () => {

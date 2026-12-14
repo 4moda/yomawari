@@ -1,17 +1,13 @@
 // The headline of a kill, in the colour of the standing towards the pilot; the label (KillLabel)
-// says it in words.
+// says it in words. The bar is a shadow: a border or padding would move the columns.
 .victim {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) auto;
-  grid-template-areas:
-    "picture ship label"
-    "picture who age";
-  align-items: center;
-  column-gap: 6px;
-  min-width: 0;
-  border-left: 3px solid var(--side);
+  box-shadow: -3px 0 0 var(--side);
   padding: 3px 0;
   background-color: var(--tint);
+  font-size: 0.8125rem;
+  font-weight: 700;
+
+  --row-name-weight: 700;
 }
 
 .friendly {
@@ -32,85 +28,4 @@
 .terrible {
   --side: var(--color-danger);
   --tint: var(--color-tint-terrible);
-}
-
-.picture {
-  grid-area: picture;
-  margin-left: 2px;
-
-  img,
-  > span {
-    display: flex;
-    width: 34px;
-    height: 34px;
-  }
-}
-
-.ship,
-.who {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-.ship {
-  grid-area: ship;
-  font-size: 0.875rem;
-
-  svg {
-    flex: none;
-  }
-}
-
-.who {
-  grid-area: who;
-}
-
-.portrait img,
-.portrait > span {
-  display: flex;
-  width: 16px;
-  height: 16px;
-}
-
-.ship-name,
-.name,
-.tag {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.ship-name {
-  font-weight: 700;
-}
-
-.name {
-  color: inherit;
-  text-decoration: none;
-}
-
-.name:hover,
-.name:focus-visible {
-  text-decoration: underline;
-}
-
-.tag {
-  color: var(--color-text-muted);
-}
-
-.label,
-.age {
-  justify-self: end;
-  padding-right: 3px;
-}
-
-.label {
-  grid-area: label;
-}
-
-.age {
-  grid-area: age;
-  color: var(--color-text-muted);
 }

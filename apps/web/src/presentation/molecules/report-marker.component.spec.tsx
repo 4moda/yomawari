@@ -1,6 +1,6 @@
 import { render } from "@testing-library/react";
 import { type ComponentProps } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, afterEach, beforeEach, vi } from "vitest";
 import type { ReportPilot, Sighting } from "../../domain/report.value";
 import { I18nProvider } from "../providers/i18n.provider";
 import { ReportMarker } from "./report-marker.component";
@@ -54,12 +54,19 @@ function show(
   };
 }
 
+beforeEach(() => {
+  vi.setSystemTime(NOW);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("ReportMarker", () => {
   it("shows one icon per enemy and says how many and how long ago", () => {
     const { texts, classes, moving } = show(side([pilot(1, 25), pilot(2, 26)]));
 
     expect(classes()).toEqual(["frigate", "cruiser"]);
-    expect(texts()).toEqual(["2 pilots · 2m"]);
+    expect(texts()).toEqual(["2 pilots · 2:00"]);
     expect(moving()).toBe(true);
   });
 
@@ -69,7 +76,7 @@ describe("ReportMarker", () => {
     const { classes, texts } = show({ at: NOW, count: 3, ships, pilots: [] });
 
     expect(classes()).toEqual(["battlecruiser", "battlecruiser", "battlecruiser"]);
-    expect(texts()).toEqual(["3 pilots · 0m"]);
+    expect(texts()).toEqual(["3 pilots · 0:00"]);
   });
 
   it("shows a number from six pilots on", () => {
@@ -78,7 +85,7 @@ describe("ReportMarker", () => {
     const { texts, classes } = show(side(pilots));
 
     expect(classes()).toEqual([]);
-    expect(texts()).toEqual(["6", "6 pilots · 2m"]);
+    expect(texts()).toEqual(["6", "6 pilots · 2:00"]);
   });
 
   it("stands still when the sighting is stale or it is not one of the moving ones", () => {
@@ -121,11 +128,11 @@ describe("ReportMarker with intel", () => {
 
     expect(dashed(container)).toBe(true);
     expect(classes()).toEqual(["unknown", "unknown"]);
-    expect(texts()).toEqual(["2 pilots · 1m · nv"]);
+    expect(texts()).toEqual(["2 pilots · 1:00 · nv"]);
   });
 
   it("shows a question mark when the number is not known", () => {
-    expect(showIntel(intel(0)).texts()).toEqual(["?", "intel · 1m"]);
+    expect(showIntel(intel(0)).texts()).toEqual(["?", "intel · 1:00"]);
   });
 
   it("shows the killmails instead when they are newer", () => {

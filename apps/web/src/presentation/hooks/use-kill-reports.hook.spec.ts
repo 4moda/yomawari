@@ -159,6 +159,27 @@ describe("useKillReports", () => {
     expect(result.current.records).toEqual([]);
   });
 
+  it("ages and drops a ship and its pod by the pod's time", async () => {
+    const pod = { killmailId: 10, occurredAt: "2026-12-12T11:59:00.000Z", totalValue: 1 };
+    const { result } = setUp(
+      vi
+        .fn<ActivityApi["recentKills"]>()
+        .mockResolvedValueOnce({
+          kind: "ok",
+          value: { ...answer, records: [{ ...record, pod }] },
+        })
+        .mockResolvedValue({ kind: "error", code: "unavailable" }),
+    );
+    await wait(0);
+
+    expect(result.current.records[0]?.at).toBe(NOW - 60_000);
+    // The ship is 10 minutes old by now, the pod not yet.
+    await wait(8 * 60_000);
+    expect(result.current.records).toHaveLength(1);
+    await wait(2 * 60_000);
+    expect(result.current.records).toEqual([]);
+  });
+
   it("leaves friends out and counts ages on this computer's clock", async () => {
     const { result } = setUp(() => Promise.resolve({ kind: "ok", value: answer }));
     await wait(0);

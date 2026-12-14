@@ -1,11 +1,11 @@
 import { type LabelBox, type LabelCandidate, placeLabels } from "./label-placement.service";
 
-/** The universe map zooms from 1x to 54x (ADR 0008): three presses of a zoom button (1.5x) past 16x. */
+/** The universe map zooms from 1x to 54x (ADR 0008): two presses of a zoom button (1.5x) past 24x. */
 export const MAX_ZOOM = 54;
 
 /**
- * From this zoom the map names every system in view instead of the regions (ADR 0008): one press
- * of a zoom button (1.5x) below 16x, about 10.7x.
+ * From this zoom the map names every system in view instead of the regions (ADR 0008): two presses
+ * of a zoom button (1.5x) below 24x, about 10.7x.
  */
 export const SYSTEM_NAMES_FROM = 16 / 1.5;
 

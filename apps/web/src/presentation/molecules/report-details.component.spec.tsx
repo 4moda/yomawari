@@ -1,5 +1,5 @@
 import { render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, afterEach, beforeEach, vi } from "vitest";
 import type { KillRecord, Report, ReportPilot } from "../../domain/report.value";
 import { I18nProvider } from "../providers/i18n.provider";
 import { ReportDetails } from "./report-details.component";
@@ -29,11 +29,21 @@ const report: Report = { systemId: 30000142, enemies: null, losses: null };
 
 function show(value: Report | undefined, shown: KillRecord[] = [], complete = true) {
   const { container } = render(
-    <ReportDetails report={value} kills={shown} complete={complete} minutes={10} now={NOW} />,
+    <ReportDetails report={value} kills={shown} complete={complete} minutes={10} />,
     { wrapper: I18nProvider },
   );
-  return { text: container.textContent, rows: container.querySelectorAll("a").length };
+  return {
+    text: container.textContent,
+    rows: container.querySelectorAll('a[aria-label$="kill (opens in a new tab)"]').length,
+  };
 }
+
+beforeEach(() => {
+  vi.setSystemTime(NOW);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("ReportDetails", () => {
   it("shows two kills on the card and counts the rest", () => {
@@ -41,17 +51,10 @@ describe("ReportDetails", () => {
 
     expect(card.rows).toBe(2);
     expect(card.text).toContain("+1 more kill");
-    expect(card.text).toContain("Source: zKillboard");
   });
 
   it("shows kills also without a report on the map, as of a friend's loss", () => {
     expect(show(undefined, kills).text).not.toContain("No reports");
-  });
-
-  it("names intel as a source by itself", () => {
-    const intel = { at: NOW, id: "a", count: 1, ships: [], pilots: [], notVisible: false };
-
-    expect(show({ ...report, intel }).text).toContain("Source: intel channels");
   });
 
   it("does not claim there is no report while the reports are not all in", () => {

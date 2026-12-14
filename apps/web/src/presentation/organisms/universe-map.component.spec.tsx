@@ -68,11 +68,11 @@ function show(props: Partial<Omit<ComponentProps<typeof UniverseMap>, "universe"
 }
 
 /**
- * The map starts one zoom step in, unless it goes to a system at once. Most tests count in box
- * pixels at 1x, so this takes that step back.
+ * The map starts two zoom steps in, unless it goes to a system at once. Most tests count in box
+ * pixels at 1x, so this takes those steps back.
  */
 function zoomOutToWhole(layer: Element) {
-  if (layer.getAttribute("transform")?.endsWith(" scale(1.5)")) press("Zoom out");
+  if (layer.getAttribute("transform")?.endsWith(" scale(2.25)")) press("Zoom out", 2);
 }
 
 /** The names on the map, as drawn. */
@@ -149,7 +149,7 @@ describe("UniverseMap", () => {
   it("picks from farther away when the zoom makes the dots bigger", () => {
     const onPick = vi.fn();
     const { svg, rerender } = show({ onPick });
-    // Amamake centred at 16x, at (500, 500): a click 14 px away is past the 12 px there.
+    // Amamake centred at 24x, at (500, 500): a click 14 px away is past the 12 px there.
     rerender(
       <UniverseMap
         universe={{ status: "ok", value: universe }}
@@ -204,21 +204,21 @@ describe("UniverseMap", () => {
       { wrapper: I18nProvider },
     );
 
-    // Centred would be translate(-1100, 340); the top of the box stays at the top of the screen.
+    // Centred would be translate(-1900, 260); the top of the box stays at the top of the screen.
     expect(container.querySelector("svg[aria-label] > g")?.getAttribute("transform")).toBe(
-      "translate(-1100,0) scale(16)",
+      "translate(-1900,0) scale(24)",
     );
   });
 
-  it("centres a found system at 16x, so its name shows", () => {
+  it("centres a found system at 24x, so its name shows", () => {
     const { svg, layer, rerender } = show();
     const centreOn = { id: 30000142 };
 
     rerender(
       <UniverseMap universe={{ status: "ok", value: universe }} {...noPick} centreOn={centreOn} />,
     );
-    // Jita (100, 200) at 16x lands on the middle of the box, (500, 500).
-    expect(layer.getAttribute("transform")).toBe("translate(-1100,-2700) scale(16)");
+    // Jita (100, 200) at 24x lands on the middle of the box, (500, 500).
+    expect(layer.getAttribute("transform")).toBe("translate(-1900,-4300) scale(24)");
     expect(names(svg)).toEqual(["Jita"]);
 
     // The same system again, after the map moved, is a new request.
@@ -230,7 +230,7 @@ describe("UniverseMap", () => {
         centreOn={{ id: 30000142 }}
       />,
     );
-    expect(layer.getAttribute("transform")).toBe("translate(-1100,-2700) scale(16)");
+    expect(layer.getAttribute("transform")).toBe("translate(-1900,-4300) scale(24)");
   });
 
   it("draws the gates in one path and the k-space systems in one path per band", () => {
@@ -469,22 +469,22 @@ describe("UniverseMap", () => {
     press("Zoom in", 10);
     expect(layer.getAttribute("transform")).toBe("translate(-26500,-26500) scale(54)");
     expect(svg.style.getPropertyValue("--map-dot")).toBe("10");
-    // The reset goes to 16x, around the middle of the view.
+    // The reset goes to 24x, around the middle of the view.
     press("Reset zoom");
-    expect(layer.getAttribute("transform")).toBe("translate(-7500,-7500) scale(16)");
+    expect(layer.getAttribute("transform")).toBe("translate(-11500,-11500) scale(24)");
   });
 
-  it("resets to 16x around the ringed system", () => {
+  it("resets to 24x around the ringed system", () => {
     const { svg, layer } = show({ selected: 30002813 });
 
     press("Zoom in");
     press("Reset zoom");
     // Tama (300, 400.5) in the middle of the box.
-    expect(layer.getAttribute("transform")).toBe("translate(-4300,-5908) scale(16)");
+    expect(layer.getAttribute("transform")).toBe("translate(-6700,-9112) scale(24)");
     expect(names(svg)).toContain("Tama");
   });
 
-  it("resets to 16x around the panned centre when no system is selected", async () => {
+  it("resets to 24x around the panned centre when no system is selected", async () => {
     const { svg, layer } = show();
 
     // 2.25x around (500, 500) -> translate(-625, -625); drag (+100, +50) -> translate(-525, -575).
@@ -496,12 +496,12 @@ describe("UniverseMap", () => {
     // d3-drag swallows clicks on window until the next tick after a drag ends.
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
-    // The point now in the middle of the box, (500, 500), stays there at 16x.
+    // The point now in the middle of the box, (500, 500), stays there at 24x.
     const centreX = (500 - -525) / 2.25;
     const centreY = (500 - -575) / 2.25;
     press("Reset zoom");
     const after = transformOf(layer);
-    expect(after.k).toBeCloseTo(16, 6);
+    expect(after.k).toBeCloseTo(24, 6);
     expect((500 - after.x) / after.k).toBeCloseTo(centreX, 6);
     expect((500 - after.y) / after.k).toBeCloseTo(centreY, 6);
   });
@@ -623,14 +623,14 @@ describe("UniverseMap", () => {
     };
   }
 
-  it("starts one zoom step in from the whole universe, around its middle", () => {
+  it("starts two zoom steps in from the whole universe, around its middle", () => {
     const { container } = render(
       <UniverseMap universe={{ status: "ok", value: universe }} {...noPick} />,
       { wrapper: I18nProvider },
     );
 
     expect(container.querySelector("svg[aria-label] > g")?.getAttribute("transform")).toBe(
-      "translate(-250,-250) scale(1.5)",
+      "translate(-625,-625) scale(2.25)",
     );
   });
 
@@ -685,8 +685,8 @@ describe("UniverseMap", () => {
 
       expect(svg.style.getPropertyValue("--map-unit")).toBe("2");
       expect(svg.getAttribute("viewBox")).toBe("0 0 1000 1000");
-      // Tama (300, 400.5) in the middle at 16x.
-      expect(layer.getAttribute("transform")).toBe("translate(-4300,-5908) scale(16)");
+      // Tama (300, 400.5) in the middle at 24x.
+      expect(layer.getAttribute("transform")).toBe("translate(-6700,-9112) scale(24)");
     } finally {
       vi.unstubAllGlobals();
     }
@@ -727,9 +727,9 @@ describe("UniverseMap", () => {
       const layer = svg?.querySelector(":scope > g");
       if (!svg || !layer) throw new Error("no map");
       resize(svg, 1000, 1000);
-      const before = transformOf(layer); // 1.5x around the middle: North is at y = -100
-      press("Zoom out"); // 1x: North is at y = 100
-      expect(before.k).toBe(1.5);
+      const before = transformOf(layer); // 2.25x around the middle: North is at y = -400
+      press("Zoom out", 2); // 1x: North is at y = 100
+      expect(before.k).toBe(2.25);
       const whole = transformOf(layer);
 
       // Lower, but the system is still well inside: nothing moves.
@@ -754,7 +754,7 @@ describe("UniverseMap", () => {
       </Profiler>,
       { wrapper: I18nProvider },
     );
-    press("Zoom out"); // to 1x
+    press("Zoom out", 2); // to 1x
     const commits = onRender.mock.calls.length;
 
     // Already at 1x: d3-zoom still starts and ends a gesture, as it does for a click.
@@ -989,7 +989,7 @@ describe("UniverseMap", () => {
         regions: [{ id: 1, name: "The Forge" }],
         systems: [
           system(1, "Origin", 1, "high", { x: 500, y: 500 }),
-          system(2, "FarOffscreen", 1, "high", { x: 650, y: 500 }),
+          system(2, "FarOffscreen", 1, "high", { x: 600, y: 500 }),
         ],
         stargates: [],
       } as unknown as UniverseFile;
@@ -998,7 +998,7 @@ describe("UniverseMap", () => {
         await wait(300);
         const before = onRender.mock.calls.length;
 
-        // Centre on a system 2.4 screens away at the same 16x zoom: panStraight runs a glide at
+        // Centre on a system 2.4 screens away at the same 24x zoom: panStraight runs a glide at
         // constant scale, which must not refresh names until the glide finishes.
         rerender(
           <Profiler id="universe" onRender={onRender}>
@@ -1022,13 +1022,13 @@ describe("UniverseMap", () => {
       }
     });
 
-    it("refreshes once mid-coast when inertia carries a 16x drag past the margin", async () => {
+    it("refreshes once mid-coast when inertia carries a 24x drag past the margin", async () => {
       const panUniverse = {
         universeMapBox: { width: 1000, height: 1000 },
         regions: [{ id: 1, name: "The Forge" }],
         systems: [
           system(1, "Origin", 1, "high", { x: 500, y: 500 }),
-          system(2, "FarOffscreen", 1, "high", { x: 650, y: 500 }),
+          system(2, "FarOffscreen", 1, "high", { x: 600, y: 500 }),
         ],
         stargates: [],
       } as unknown as UniverseFile;
@@ -1090,7 +1090,7 @@ describe("UniverseMap", () => {
   });
 
   it("names systems in the margin around the screen and refreshes once mid-drag when leaving it", async () => {
-    // At 16x around (500, 500) in a 1000 x 1000 box: Origin is at 500, NearOffscreen at 1500
+    // At 24x around (500, 500) in a 1000 x 1000 box: Origin is at 500, NearOffscreen at 1500
     // (0.5 screen past the right edge, inside the 1-screen margin), and FarOffscreen at 2900
     // (beyond the initial margin, entering the new margin once dragged past 1000 px).
     const panUniverse = {
@@ -1098,8 +1098,8 @@ describe("UniverseMap", () => {
       regions: [{ id: 1, name: "The Forge" }],
       systems: [
         system(1, "Origin", 1, "high", { x: 500, y: 500 }),
-        system(2, "NearOffscreen", 1, "high", { x: 562.5, y: 500 }),
-        system(3, "FarOffscreen", 1, "high", { x: 650, y: 500 }),
+        system(2, "NearOffscreen", 1, "high", { x: 500 + 1000 / 24, y: 500 }),
+        system(3, "FarOffscreen", 1, "high", { x: 600, y: 500 }),
       ],
       stargates: [],
     } as unknown as UniverseFile;
@@ -1153,7 +1153,7 @@ describe("UniverseMap", () => {
     );
     const svg = container.querySelector<SVGSVGElement>("svg[aria-label]");
     if (svg === null) throw new Error("no svg");
-    press("Zoom in", 4); // ~5x: still region mode, plenty of room to pan > 1000 px
+    press("Zoom in", 3); // ~7.6x: still region mode, plenty of room to pan > 1000 px
     const before = onRender.mock.calls.length;
 
     mouse(svg, "mousedown", 1500);
@@ -1219,10 +1219,10 @@ describe("UniverseMap", () => {
       expect(toggle()).toBeNull();
     });
 
-    it("centres on the player at 16x from far out, then keeps the zoom as it moves", () => {
+    it("centres on the player at 24x from far out, then keeps the zoom as it moves", () => {
       const { layer, rerender } = show({ player: at(30002813), following: true });
       const first = transformOf(layer);
-      expect(first.k).toBeCloseTo(16);
+      expect(first.k).toBeCloseTo(24);
       expect(first.x + 300 * first.k).toBeCloseTo(500);
       expect(first.y + 400.5 * first.k).toBeCloseTo(500);
 
@@ -1230,7 +1230,7 @@ describe("UniverseMap", () => {
       again(rerender, { player: at(30001000), following: true });
 
       const moved = transformOf(layer);
-      expect(moved.k).toBeCloseTo(24);
+      expect(moved.k).toBeCloseTo(36);
       expect(moved.x + 500 * moved.k).toBeCloseTo(500);
       expect(moved.y + 520 * moved.k).toBeCloseTo(500);
     });
@@ -1251,7 +1251,7 @@ describe("UniverseMap", () => {
       expect(layer.getAttribute("transform")).toBe("translate(0,0) scale(1)");
 
       again(rerender, { player: at(30001000), following: true });
-      expect(transformOf(layer).k).toBeCloseTo(16);
+      expect(transformOf(layer).k).toBeCloseTo(24);
     });
 
     it("stops following when a drag moves the map, and says so only when the drag ends", () => {
@@ -1393,7 +1393,7 @@ describe("UniverseMap reports", () => {
 
     expect(svg.querySelectorAll("[data-system]")).toHaveLength(1);
     expect(screen.getByRole("list", { name: /^Reports/ }).textContent).toBe(
-      "Jita: intel of enemies, number unknown, 2 min ago. No visual (nv): there, but not seen.",
+      "Jita: intel of enemies, number unknown, 2 min ago. No visual.",
     );
   });
 });
@@ -1452,7 +1452,7 @@ describe("UniverseMap cards", () => {
     act(() => {
       button.focus();
     });
-    expect(screen.getByRole("tooltip").textContent).toContain("Source: zKillboard");
+    expect(screen.getByRole("tooltip").textContent).toContain("Jita");
     expect(button.getAttribute("aria-describedby")).toBe(screen.getByRole("tooltip").id);
 
     fireEvent.click(button);

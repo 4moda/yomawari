@@ -1,11 +1,7 @@
-// The same columns in every row, so that ships and pilots line up.
+@use "./row-grid.module.scss" as row-grid;
+
 .row {
-  display: grid;
-  grid-template-columns: 1.1rem 18px 18px minmax(0, 6.5rem) minmax(0, 1fr) auto;
-  grid-template-areas: "lead portrait picture ship who tail";
-  align-items: center;
-  column-gap: 4px;
-  min-width: 0;
+  @include row-grid.columns;
 
   img,
   .portrait > span,
@@ -27,35 +23,66 @@
 
 .picture {
   grid-area: picture;
+  justify-self: center;
 }
 
-.ship,
-.who {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
+// The lost ship of a kill, large.
+.row.big .picture > * {
+  width: 34px;
+  height: 34px;
 }
 
 .ship {
   grid-area: ship;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
 
   svg {
     flex: none;
   }
 }
 
+// The name has a width of its own, so that every ticker starts at the same place.
 .who {
   grid-area: who;
+  display: grid;
+  grid-template-columns: min(9rem, 60%) minmax(0, 1fr);
+  column-gap: 4px;
+  min-width: 0;
 }
 
+// The ticker, and a word about the row.
+.after {
+  display: flex;
+  overflow: hidden;
+  gap: 4px;
+  min-width: 0;
+}
+
+// "Kill", "Loss" or "Intel", then the age.
 .tail {
   grid-area: tail;
-  justify-self: end;
+  display: grid;
+  grid-template-columns: 2rem auto;
+  column-gap: 4px;
+  justify-content: start;
+  white-space: nowrap;
   color: var(--color-text-muted);
 }
 
-.ship span,
+// Under the ship: the pod.
+.extra {
+  grid-column: 4 / -1;
+}
+
+// With a pod under the ship, the large picture stands beside both lines.
+.row.big:has(.extra) .picture {
+  grid-row: 1 / span 2;
+}
+
+.ship-name,
 .name,
 .tag {
   overflow: hidden;
@@ -63,25 +90,17 @@
   text-overflow: ellipsis;
 }
 
+// The block or the row around may set the weight.
 .name {
-  font-weight: 600;
+  font-weight: var(--row-name-weight, 600);
 }
 
 .tag {
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .unknown {
   color: var(--color-text-muted);
   font-weight: 400;
-}
-
-// Too narrow for one line (the hover card): the pilot goes under the ship.
-@container participants (max-width: 340px) {
-  .row {
-    grid-template-columns: 1.1rem 18px 18px minmax(0, 1fr) auto;
-    grid-template-areas:
-      "lead portrait picture ship tail"
-      "lead portrait picture who tail";
-  }
 }

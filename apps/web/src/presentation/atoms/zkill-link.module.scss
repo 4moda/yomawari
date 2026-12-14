@@ -1,0 +1,11 @@
+// Reads as the text it stands for, until pointed at or focused. `:where` lets the caller's class
+// give a colour of its own.
+:where(.link) {
+  color: inherit;
+  text-decoration: none;
+}
+
+.link:hover,
+.link:focus-visible {
+  text-decoration: underline;
+}

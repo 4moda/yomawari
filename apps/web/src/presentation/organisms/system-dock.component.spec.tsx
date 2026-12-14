@@ -45,9 +45,13 @@ function fakeApi() {
             {
               killmailId: 1,
               occurredAt: "2026-12-12T11:00:00.000Z",
+              victimShipTypeId: 587,
               victimShipName: "Rifter",
+              victimCharacterId: 91000001,
               victimName: "Some Pilot",
+              victimCorporationId: 98000001,
               victimCorporationName: null,
+              victimAllianceId: 99000001,
               victimAllianceName: null,
               victimStanding: "neutral",
               attackerCount: 2,
@@ -91,7 +95,7 @@ describe("SystemDock", () => {
     expect(dock.textContent).toContain("Sovereignty: hostile");
     expect(dock.textContent).toContain("Loading kills…");
 
-    expect(await screen.findByRole("link", { name: /^Rifter on zKillboard/ })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: /^Killmails of Rifter/ })).toBeTruthy();
     expect(screen.getAllByRole("definition").map((d) => d.textContent)).toEqual([
       "1,250",
       "4",
@@ -123,10 +127,10 @@ describe("SystemDock", () => {
     expect(await screen.findByText(note)).toBeTruthy();
   });
 
-  it("links to the system on zKillboard and Dotlan in a new tab", () => {
+  it("links to the system's killmails and Dotlan in a new tab", () => {
     show(fakeApi(), { system: { ...jita, name: "New Caldari" } });
 
-    const links = ["zKillboard", "Dotlan"].map((site) =>
+    const links = ["Killmails", "Dotlan"].map((site) =>
       screen.getByRole("link", { name: `New Caldari on ${site} (opens in a new tab)` }),
     );
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
@@ -161,7 +165,7 @@ describe("SystemDock", () => {
 
   it.each([
     ["recent", "The newest kills may be missing: the live feed is not complete."],
-    ["older", "Older kills are missing: zKillboard could not be read."],
+    ["older", "Older kills are missing: their killmails could not be read."],
   ] as const)("says when %s kills may be missing", async (missing, note) => {
     const api = fakeApi();
     api.systemKills.mockResolvedValue({

@@ -111,7 +111,8 @@ function toSighting(side: RecentPlayersDto, toLocal: (time: string) => number): 
 
 function toRecord(record: KillRecordDto, toLocal: (time: string) => number): KillRecord {
   const { killmailId, systemId, victim, attackers, pod } = record;
-  const at = toLocal(record.occurredAt);
+  // As new as the last loss: the pod's, if that went too.
+  const at = toLocal(pod?.occurredAt ?? record.occurredAt);
   const link = `https://zkillboard.com/kill/${String(killmailId)}/`;
   return {
     killmailId,

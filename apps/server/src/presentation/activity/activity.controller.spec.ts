@@ -231,7 +231,7 @@ describe("ActivityController", () => {
         Promise.resolve([
           createKillmail({
             id: 1001,
-            occurredAt: new Date("2026-12-08T11:45:00Z"),
+            occurredAt: new Date("2026-12-08T11:55:00Z"),
             systemId: 30004759,
             victim: player,
             attackers: [],
@@ -244,17 +244,17 @@ describe("ActivityController", () => {
       kills: [
         {
           killmailId: 1001,
-          occurredAt: "2026-12-08T11:45:00.000Z",
-          newestKillAt: "2026-12-08T11:45:00.000Z",
+          occurredAt: "2026-12-08T11:55:00.000Z",
+          newestKillAt: "2026-12-08T11:55:00.000Z",
           attackers: { playerCount: 0 },
-          losses: { playerCount: 1, latestAt: "2026-12-08T11:45:00.000Z" },
+          losses: { playerCount: 1, latestAt: "2026-12-08T11:55:00.000Z" },
         },
       ],
       records: [
         {
           killmailId: 1001,
           systemId: 30004759,
-          occurredAt: "2026-12-08T11:45:00.000Z",
+          occurredAt: "2026-12-08T11:55:00.000Z",
           victim: { characterId: 91000001, standing: "neutral" },
           attackers: { playerCount: 0 },
         },
@@ -297,9 +297,13 @@ describe("ActivityController", () => {
         {
           killmailId: 1001,
           occurredAt: "2026-12-08T11:45:00.000Z",
+          victimShipTypeId: 587,
           victimShipName: "Rifter",
+          victimCharacterId: null,
           victimName: null,
+          victimCorporationId: null,
           victimCorporationName: null,
+          victimAllianceId: null,
           victimAllianceName: null,
           victimStanding: "neutral",
           attackerCount: 0,

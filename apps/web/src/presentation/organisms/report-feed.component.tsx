@@ -91,9 +91,6 @@ export const ReportFeed = memo(function ReportFeed({
   // All that could be listed: the systems with a kill or intel.
   const everything = { ...filter, kind: "all" as const };
   const total = feedEntries(reports, records, isKnown, null, everything).length;
-  const sources = reports.some(({ intel }) => intel)
-    ? ["zKillboard", t("report.intelSource")]
-    : ["zKillboard"];
 
   const note = (text: string, alert = false) => (
     <p className={styles.note} role={alert ? "alert" : "status"}>
@@ -146,7 +143,6 @@ export const ReportFeed = memo(function ReportFeed({
                       key={entry.systemId}
                       entry={entry}
                       system={system}
-                      now={now}
                       fresh={fresh.has(entry.systemId)}
                       onOpen={onOpen}
                     />
@@ -175,7 +171,6 @@ export const ReportFeed = memo(function ReportFeed({
               </>
             )
           )}
-          <p className={styles.note}>{t("report.source", { source: sources.join(", ") })}</p>
         </div>
       )}
     </section>
