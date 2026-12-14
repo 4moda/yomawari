@@ -14,6 +14,7 @@ import type { SettingsApi } from "../../application/settings-api.port";
 import type { ThreatApi } from "../../application/threat-api.port";
 import type { UniverseSource } from "../../application/universe-source.port";
 import { ActivityApiProvider } from "../providers/activity-api.provider";
+import { AlertsProvider } from "../providers/alerts.provider";
 import { AuthApiProvider } from "../providers/auth-api.provider";
 import { DiplomacyApiProvider } from "../providers/diplomacy-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
@@ -214,12 +215,37 @@ function fakeLocation(located = false) {
 }
 
 function fakeSettings(): SettingsApi {
-  const value = { intelChannels: [], watchRange: 2, locale: "en", reportMinutes: 10 } as const;
+  const value = {
+    intelChannels: [],
+    watchRange: 2,
+    locale: "en",
+    reportMinutes: 10,
+    alertJumps: 5,
+    alertSound: true,
+  } as const;
   return {
     get: () => Promise.resolve({ kind: "ok", value }),
     update: () => Promise.resolve({ kind: "ok", value }),
   };
 }
+
+// Nothing to hear; the timer behind a hidden page is always due at once.
+const noAlerts = {
+  timer: {
+    start: (tick: () => void) => {
+      const id = setTimeout(tick, 0);
+      return () => {
+        clearTimeout(id);
+      };
+    },
+  },
+  sound: {
+    ready: () => true,
+    unlock: () => undefined,
+    subscribe: () => () => undefined,
+    play: () => undefined,
+  },
+};
 
 // A browser without folder access: nothing is read or sent.
 const noLogs = {
@@ -264,7 +290,9 @@ function show(
                         <MapApiProvider api={api}>
                           <UniverseSourceProvider source={source}>
                             <IntelApiProvider api={intel}>
-                              <IntelLogsProvider {...noLogs}>{children}</IntelLogsProvider>
+                              <IntelLogsProvider {...noLogs}>
+                                <AlertsProvider {...noAlerts}>{children}</AlertsProvider>
+                              </IntelLogsProvider>
                             </IntelApiProvider>
                           </UniverseSourceProvider>
                         </MapApiProvider>
@@ -375,7 +403,7 @@ describe("AppPage", () => {
   });
 
   it("selects the character's system while following: first, on a move and when switched on", async () => {
-    // The answers change with `systemId`; a tab that shows again asks at once, without the wait.
+    // The answers change with `systemId`; a hidden tab goes on asking, on the background timer.
     let systemId = 30000144;
     const location = fakeLocation(true);
     location.current.mockImplementation(() =>
@@ -385,10 +413,9 @@ describe("AppPage", () => {
       systemId = id;
       const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
       fireEvent(document, new Event("visibilitychange"));
-      hidden.mockReturnValue(false);
-      fireEvent(document, new Event("visibilitychange"));
       await screen.findByText(`Some Pilot is in ${name}.`);
       hidden.mockRestore();
+      fireEvent(document, new Event("visibilitychange"));
     };
     show(
       fakeApi(),

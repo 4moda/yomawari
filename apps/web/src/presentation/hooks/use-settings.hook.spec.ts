@@ -11,12 +11,16 @@ const initial: SettingsDto = {
   intelChannels: ["Delve Intel"],
   watchRange: 2,
   reportMinutes: 10,
+  alertJumps: 5,
+  alertSound: true,
   locale: "en",
 };
 const updated: SettingsDto = {
   intelChannels: ["Delve Intel", "Querious Intel"],
   watchRange: 5,
   reportMinutes: 10,
+  alertJumps: 5,
+  alertSound: true,
   locale: "en",
 };
 

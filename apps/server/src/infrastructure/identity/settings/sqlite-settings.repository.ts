@@ -6,6 +6,7 @@ import type { SettingsRepository } from "../../../application/identity/settings-
 import type { OwnerId } from "../../../shared-kernel/owner-id.value";
 import {
   createSettings,
+  ALERT_JUMPS_DEFAULT,
   REPORT_MINUTES_DEFAULT,
   type Settings,
 } from "../../../domain/identity/settings.entity";
@@ -24,6 +25,8 @@ const bodySchema = z.object({
   locale: z.string(),
   // Added later: a row saved before has none, and keeps its other settings.
   reportMinutes: z.number().default(REPORT_MINUTES_DEFAULT),
+  alertJumps: z.number().default(ALERT_JUMPS_DEFAULT),
+  alertSound: z.boolean().default(true),
 });
 
 /**
@@ -60,6 +63,8 @@ export class SqliteSettingsRepository implements SettingsRepository {
         watchRange: settings.watchRange,
         locale: settings.locale,
         reportMinutes: settings.reportMinutes,
+        alertJumps: settings.alertJumps,
+        alertSound: settings.alertSound,
       };
       this.db
         .prepare(

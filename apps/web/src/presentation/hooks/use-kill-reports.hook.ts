@@ -13,6 +13,7 @@ import {
   shareReports,
   type Sighting,
 } from "../../domain/report.value";
+import type { PollTimer } from "../../application/poll-timer.port";
 import { useActivityApi } from "../providers/activity-api.provider";
 import { pollTimer } from "./use-own-window.hook";
 
@@ -159,8 +160,9 @@ function toCoverage(response: RecentKillsResponse, offset: number, minutes: Repo
 }
 
 /**
- * The recent kills of the last `minutes` as reports, asked again every few seconds while the tab is visible or
- * `ownWindow` (a window showing them) is open, and at once
+ * The recent kills of the last `minutes` as reports, asked again every few seconds while the tab is
+ * visible, `ownWindow` (a window showing them) is open or there is a `background` timer (alerts),
+ * and at once
  * when the login changes (friends are told apart for each character). A failure (503 while the
  * server has no data, no network) keeps what is known, which still ages and goes, and doubles the
  * wait, up to a minute. While there is nothing to show, nothing renders again.
@@ -169,6 +171,7 @@ export function useKillReports(
   characterId: number | null,
   ownWindow: Window | null = null,
   minutes: ReportMinutes = REPORT_MINUTES_DEFAULT,
+  background: PollTimer | null = null,
 ): Reports {
   const api = useActivityApi();
   // `offset`: this computer's clock minus the server's, as last used.
@@ -182,7 +185,7 @@ export function useKillReports(
     let ended = false;
     let asking = false;
     let wait = KILL_REPORTS_POLL_MS;
-    const timer = pollTimer(ownWindow, () => void ask());
+    const timer = pollTimer(ownWindow, () => void ask(), background);
 
     const ask = async () => {
       timer.cancel();
@@ -267,7 +270,7 @@ export function useKillReports(
       timer.cancel();
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [api, characterId, ownWindow, minutes]);
+  }, [api, characterId, ownWindow, minutes, background]);
 
   // Another character's friends are not this one's, and one window's answer does not cover another:
   // show nothing until the next answer.

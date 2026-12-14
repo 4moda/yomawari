@@ -136,6 +136,14 @@
   font-weight: 600;
 }
 
+.check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
 .help {
   margin: 0 0 8px;
   color: var(--color-text-muted);

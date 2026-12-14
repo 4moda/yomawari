@@ -59,6 +59,8 @@ describe("registerSqliteStorage", () => {
         watchRange: 3,
         locale: "en",
         reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
       });
       await settings.put(saved);
       expect(await settings.get(ownerId)).toEqual(saved);

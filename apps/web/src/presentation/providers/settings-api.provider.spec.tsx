@@ -4,7 +4,14 @@ import type { SettingsDto } from "@yomawari/shared/settings";
 import type { SettingsApi } from "../../application/settings-api.port";
 import { SettingsApiProvider, useSavedSettings, useSettingsApi } from "./settings-api.provider";
 
-const defaults: SettingsDto = { intelChannels: [], watchRange: 2, locale: "en", reportMinutes: 10 };
+const defaults: SettingsDto = {
+  intelChannels: [],
+  watchRange: 2,
+  locale: "en",
+  reportMinutes: 10,
+  alertJumps: 5,
+  alertSound: true,
+};
 const api: SettingsApi = {
   get: () => Promise.resolve({ kind: "ok", value: defaults }),
   update: () => Promise.resolve({ kind: "ok", value: defaults }),

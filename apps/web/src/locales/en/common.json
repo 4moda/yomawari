@@ -125,6 +125,15 @@
     "intelUnknownHint": "Intel sighting, not a kill",
     "numberUnknown": "Number unknown"
   },
+  "alert": {
+    "label": "Enemy alerts",
+    "soundOff": "Sound off — click to enable",
+    "jumps_one": "{{count}} jump",
+    "jumps_other": "{{count}} jumps",
+    "pilot": "{{pilot}} · {{ship}}",
+    "more_one": "+{{count}} more alert",
+    "more_other": "+{{count}} more alerts"
+  },
   "feed": {
     "heading": "Recent reports",
     "open": "Show {{system}} on the map",
@@ -230,6 +239,7 @@
       "label": "Settings categories",
       "intel": "Intel",
       "reports": "Reports",
+      "alerts": "Alerts",
       "general": "General"
     },
     "loading": "Loading settings…",
@@ -271,6 +281,16 @@
       "help": "How long a report stays on the map and in the feed.",
       "option_one": "{{count}} minute",
       "option_other": "{{count}} minutes"
+    },
+    "alertJumps": {
+      "label": "Alert distance",
+      "help": "A new enemy report this many jumps away or nearer (through stargates) alerts. No alerts while your character's location is unknown.",
+      "option_one": "Within {{count}} jump",
+      "option_other": "Within {{count}} jumps"
+    },
+    "alertSound": {
+      "label": "Play alert sounds",
+      "help": "Off: alerts are only shown, and nothing is asked for while the tab is hidden."
     },
     "locale": {
       "label": "Language",

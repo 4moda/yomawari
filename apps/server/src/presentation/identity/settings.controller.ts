@@ -77,7 +77,7 @@ function parseUpdateBody(body: unknown): SaveSettingsInput | ApiErrorResponse {
     return apiError("badRequest", "Request body must be a JSON object");
   }
   const record = body as Record<string, unknown>;
-  const { intelChannels, watchRange, locale, reportMinutes } = record;
+  const { intelChannels, watchRange, locale, reportMinutes, alertJumps, alertSound } = record;
   if (
     !Array.isArray(intelChannels) ||
     !intelChannels.every((channel): channel is string => typeof channel === "string")
@@ -93,7 +93,13 @@ function parseUpdateBody(body: unknown): SaveSettingsInput | ApiErrorResponse {
   if (typeof reportMinutes !== "number") {
     return apiError("badRequest", "reportMinutes must be a number");
   }
-  return { intelChannels, watchRange, locale, reportMinutes };
+  if (typeof alertJumps !== "number") {
+    return apiError("badRequest", "alertJumps must be a number");
+  }
+  if (typeof alertSound !== "boolean") {
+    return apiError("badRequest", "alertSound must be a boolean");
+  }
+  return { intelChannels, watchRange, locale, reportMinutes, alertJumps, alertSound };
 }
 
 function toDto(settings: Settings): SettingsDto {
@@ -102,6 +108,8 @@ function toDto(settings: Settings): SettingsDto {
     watchRange: settings.watchRange,
     locale: settings.locale,
     reportMinutes: settings.reportMinutes,
+    alertJumps: settings.alertJumps,
+    alertSound: settings.alertSound,
   };
 }
 

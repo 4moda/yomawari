@@ -1,5 +1,6 @@
 import type { PlayerLocationResponse } from "@yomawari/shared/location";
 import { useEffect, useState } from "react";
+import type { PollTimer } from "../../application/poll-timer.port";
 import { useLocationApi } from "../providers/location-api.provider";
 import { pollTimer } from "./use-own-window.hook";
 
@@ -20,14 +21,15 @@ function same(a: PlayerLocation, b: PlayerLocation): boolean {
 
 /**
  * Where the logged-in character is, asked again every few seconds. Nothing is asked while logged
- * out, or while the tab is hidden and `ownWindow` (the feed's window, which counts jumps from
- * here) is not open. A failure (503, no network) keeps the last known place and
+ * out, or while the tab is hidden with neither `ownWindow` (the feed's window, which counts jumps
+ * from here) open nor a `background` timer (alerts). A failure (503, no network) keeps the last known place and
  * doubles the wait, up to a minute. `scopeMissing` and 401 end the asking: only a new login (which
  * loads the page again) changes them.
  */
 export function usePlayerLocation(
   characterId: number | null,
   ownWindow: Window | null = null,
+  background: PollTimer | null = null,
 ): PlayerLocation {
   const api = useLocationApi();
   const [known, setKnown] = useState<{ characterId: number; location: PlayerLocation } | null>(
@@ -39,7 +41,7 @@ export function usePlayerLocation(
     let ended = false;
     let asking = false;
     let wait = LOCATION_POLL_MS;
-    const timer = pollTimer(ownWindow, () => void ask());
+    const timer = pollTimer(ownWindow, () => void ask(), background);
 
     // The same object while nothing changed, so a poll does not render the page again.
     const learn = (location: PlayerLocation) => {
@@ -80,7 +82,7 @@ export function usePlayerLocation(
       timer.cancel();
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [api, characterId, ownWindow]);
+  }, [api, characterId, ownWindow, background]);
 
   return known !== null && known.characterId === characterId ? known.location : UNKNOWN;
 }

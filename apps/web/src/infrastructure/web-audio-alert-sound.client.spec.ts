@@ -1,0 +1,96 @@
+import { describe, expect, it, vi } from "vitest";
+import { WebAudioAlertSound } from "./web-audio-alert-sound.client";
+
+/** A context that is suspended until resumed, as before the first click; it records the beeps. */
+function fakeContext() {
+  const beeps: { type: string; hz: number; start: number; stop: number }[] = [];
+  const context = {
+    state: "suspended",
+    currentTime: 1,
+    destination: {},
+    onstatechange: null as (() => void) | null,
+    resume: vi.fn(() => {
+      context.state = "running";
+      context.onstatechange?.();
+      return Promise.resolve();
+    }),
+    createGain: () => {
+      const gain = {
+        gain: { setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn() },
+        connect: () => ({}),
+      };
+      return gain;
+    },
+    createOscillator: () => {
+      const beep = { type: "", hz: 0, start: 0, stop: 0 };
+      beeps.push(beep);
+      return {
+        set type(type: string) {
+          beep.type = type;
+        },
+        frequency: {
+          set value(hz: number) {
+            beep.hz = hz;
+          },
+        },
+        connect: (node: { connect: () => unknown }) => node,
+        start: (at: number) => {
+          beep.start = at;
+        },
+        stop: (at: number) => {
+          beep.stop = at;
+        },
+      };
+    },
+  };
+  return { context, beeps };
+}
+
+describe("WebAudioAlertSound", () => {
+  it("plays nothing until a gesture unlocks it, and tells when it is ready", () => {
+    const { context, beeps } = fakeContext();
+    const create = vi.fn(() => context as unknown as AudioContext);
+    const sound = new WebAudioAlertSound(create);
+    const changed = vi.fn();
+    const stop = sound.subscribe(changed);
+
+    sound.play("near");
+    expect(sound.ready()).toBe(false);
+    expect(beeps).toHaveLength(0);
+
+    sound.unlock();
+    expect(sound.ready()).toBe(true);
+    expect(changed).toHaveBeenCalledOnce();
+    expect(create).toHaveBeenCalledOnce();
+
+    stop();
+    context.onstatechange?.();
+    expect(changed).toHaveBeenCalledOnce();
+  });
+
+  it("makes the close alarm longer and sharper than the near one", () => {
+    const { context, beeps } = fakeContext();
+    const sound = new WebAudioAlertSound(() => context as unknown as AudioContext);
+    sound.unlock();
+
+    sound.play("near");
+    expect(beeps.map(({ type, hz }) => `${type} ${String(hz)}`)).toEqual(["sine 660", "sine 880"]);
+    expect(beeps.every(({ start, stop }) => start >= 1 && stop > start)).toBe(true);
+
+    beeps.length = 0;
+    sound.play("close");
+    expect(beeps).toHaveLength(4);
+    expect(beeps.every(({ type }) => type === "square")).toBe(true);
+  });
+
+  it("stays silent in a browser without Web Audio", () => {
+    const sound = new WebAudioAlertSound(() => {
+      throw new ReferenceError("AudioContext is not defined");
+    });
+    sound.subscribe(() => undefined);
+    sound.unlock();
+    sound.play("close");
+
+    expect(sound.ready()).toBe(false);
+  });
+});

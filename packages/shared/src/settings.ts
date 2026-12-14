@@ -19,6 +19,12 @@ export const REPORT_MINUTES_DEFAULT = 10;
 
 export type ReportMinutes = (typeof REPORT_MINUTES_CHOICES)[number];
 
+/** How far a new enemy report may be to raise an alert, in jumps: the choices. */
+export const ALERT_JUMPS_CHOICES = [1, 3, 5, 10] as const;
+export const ALERT_JUMPS_DEFAULT = 5;
+
+export type AlertJumps = (typeof ALERT_JUMPS_CHOICES)[number];
+
 /** Maximum number of intel channels a user may configure. */
 export const INTEL_CHANNELS_MAX = 50;
 /** Maximum length of one intel channel name (after trimming). */
@@ -36,4 +42,7 @@ export interface SettingsDto {
   readonly watchRange: number;
   readonly locale: SettingsLocale;
   readonly reportMinutes: ReportMinutes;
+  readonly alertJumps: AlertJumps;
+  /** Whether an alert is heard; it is shown either way. */
+  readonly alertSound: boolean;
 }

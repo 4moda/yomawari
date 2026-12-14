@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { PollTimer } from "../../application/poll-timer.port";
 
 /** The first size; the reader can change it. */
 const SIZE = { width: 360, height: 640 };
@@ -54,38 +55,50 @@ function prepare({ document: target }: Window, title: string): void {
 }
 
 /**
- * The timer of a poll that also goes on for a second window. It is set on the page's own timers
- * while the tab is visible, and on that window's while the tab is hidden (a hidden tab's timers are
- * slowed to as little as one a minute). A minimized window's timers are slowed too, so a visible
- * tab does not use them.
+ * The timer of a poll that may also go on while the tab is hidden, where a page's own timers are
+ * slowed to as little as one a minute: then it is set on `background` (a worker's timer, for
+ * alerts), or without one on `ownWindow`'s. A minimized window's timers are slowed too, so a
+ * visible tab does not use them.
  */
-export function pollTimer(ownWindow: Window | null, run: () => void) {
-  let host: Window = window;
-  let id: number | undefined;
+export function pollTimer(
+  ownWindow: Window | null,
+  run: () => void,
+  background: PollTimer | null = null,
+) {
+  // Stops the pending run; null while there is none.
+  let stop: (() => void) | null = null;
   let due = 0;
 
   const cancel = () => {
-    host.clearTimeout(id);
-    id = undefined;
+    stop?.();
+    stop = null;
+  };
+  const once = () => {
+    cancel();
+    run();
   };
   const start = (ms: number) => {
     cancel();
-    host = document.hidden && ownWindow !== null ? ownWindow : window;
     due = Date.now() + ms;
-    id = host.setTimeout(() => {
-      id = undefined;
-      run();
-    }, ms);
+    if (document.hidden && background !== null) {
+      stop = background.start(once, ms);
+      return;
+    }
+    const host = document.hidden && ownWindow !== null ? ownWindow : window;
+    const id = host.setTimeout(once, ms);
+    stop = () => {
+      host.clearTimeout(id);
+    };
   };
   return {
     start,
     cancel,
-    /** Whether anyone is there to see the answers. */
-    wanted: () => ownWindow !== null || !document.hidden,
-    pending: () => id !== undefined,
+    /** Whether anyone is there to see (or hear) the answers. */
+    wanted: () => background !== null || ownWindow !== null || !document.hidden,
+    pending: () => stop !== null,
     /** After the tab is hidden or shown: a pending run moves to the timers that now fit. */
     move: () => {
-      if (id !== undefined) start(Math.max(0, due - Date.now()));
+      if (stop !== null) start(Math.max(0, due - Date.now()));
     },
   };
 }

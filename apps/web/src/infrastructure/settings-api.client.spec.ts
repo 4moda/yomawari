@@ -10,6 +10,8 @@ const sample: SettingsDto = {
   intelChannels: ["Delve Intel", "Querious Intel"],
   watchRange: 4,
   reportMinutes: 15,
+  alertJumps: 5,
+  alertSound: true,
   locale: "en",
 };
 
@@ -50,7 +52,11 @@ describe("SettingsApiClient", () => {
     ["an unsupported locale", 200, { ...sample, locale: "ja" }],
     ["an out-of-range watchRange", 200, { ...sample, watchRange: 11 }],
     ["a non-integer watchRange", 200, { ...sample, watchRange: 2.5 }],
-    ["a reportMinutes that is not a choice", 200, { ...sample, reportMinutes: 20 }],
+    [
+      "a reportMinutes that is not a choice",
+      200,
+      { ...sample, reportMinutes: 20, alertJumps: 5, alertSound: true },
+    ],
     ["non-string intelChannels", 200, { ...sample, intelChannels: [123] }],
     ["a failed status without an error body", 502, sample],
   ])("treats %s as internal", async (_name, status, body) => {

@@ -40,6 +40,8 @@ describe("SettingsUseCase", () => {
       watchRange: 5,
       locale: "en",
       reportMinutes: 10,
+      alertJumps: 5,
+      alertSound: true,
     });
 
     expect(saved).toEqual({
@@ -48,6 +50,8 @@ describe("SettingsUseCase", () => {
       watchRange: 5,
       locale: "en",
       reportMinutes: 10,
+      alertJumps: 5,
+      alertSound: true,
     });
     expect(await use.getForCharacter(pilotA)).toEqual(saved);
     expect(await use.getForCharacter(pilotB)).toEqual(defaultSettings(ownerIdForCharacter(pilotB)));
@@ -63,6 +67,8 @@ describe("SettingsUseCase", () => {
         watchRange: 2,
         locale: "en",
         reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
       }),
     ).rejects.toThrow(InvalidSettingsError);
     expect(repo.saved.size).toBe(0);

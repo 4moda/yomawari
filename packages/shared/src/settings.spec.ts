@@ -23,12 +23,14 @@ describe("settings shared constants", () => {
 });
 
 describe("SettingsDto", () => {
-  it("holds intelChannels, watchRange, locale and reportMinutes", () => {
+  it("holds the channels, the watch range, the locale, the report duration and the alert choices", () => {
     expectTypeOf<SettingsDto>().toEqualTypeOf<{
       readonly intelChannels: readonly string[];
       readonly watchRange: number;
       readonly locale: SettingsLocale;
       readonly reportMinutes: 5 | 10 | 15 | 30;
+      readonly alertJumps: 1 | 3 | 5 | 10;
+      readonly alertSound: boolean;
     }>();
   });
 });

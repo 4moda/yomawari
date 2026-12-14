@@ -15,6 +15,8 @@ const stored: SettingsDto = {
   watchRange: 2,
   locale: "en",
   reportMinutes: 15,
+  alertJumps: 5,
+  alertSound: true,
 };
 const emptied: SettingsDto = { ...stored, intelChannels: [] };
 
