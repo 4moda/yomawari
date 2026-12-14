@@ -34,16 +34,30 @@ function useTimeOnScreen(observedAt: string): number {
   return shown.observedAt === observedAt ? shown.ms : 0;
 }
 
-/** "5 min. ago", "3 hr. ago" or "2 days ago": whole units, rounded down. */
-function timeAgo(language: string, elapsedMs: number): string {
-  const format = new Intl.RelativeTimeFormat(language, { style: "short" });
+/** "5m", "3h" or "2d": whole units, rounded down, short enough for a column. */
+function age(language: string, elapsedMs: number): string {
   const ms = Math.max(0, elapsedMs);
-  if (ms < HOUR_MS) return format.format(-Math.floor(ms / MINUTE_MS), "minute");
-  if (ms < DAY_MS) return format.format(-Math.floor(ms / HOUR_MS), "hour");
-  return format.format(-Math.floor(ms / DAY_MS), "day");
+  const [unit, size] =
+    ms < HOUR_MS
+      ? (["minute", MINUTE_MS] as const)
+      : ms < DAY_MS
+        ? (["hour", HOUR_MS] as const)
+        : (["day", DAY_MS] as const);
+  return new Intl.NumberFormat(language, { style: "unit", unit, unitDisplay: "narrow" }).format(
+    Math.floor(ms / size),
+  );
 }
 
-/** Killmails, one block each: the ship (a link to zKillboard), its value, the victim and when. */
+const COLUMNS = [
+  ["age", "age"],
+  ["ship", undefined],
+  ["victim", undefined],
+  ["group", "group"],
+  ["attackers", "count"],
+  ["value", "value"],
+] as const;
+
+/** Killmails, one line each: age, ship (a link to zKillboard), victim, attackers and value. */
 export function SystemKillList({ kills, observedAt }: SystemKillListProps) {
   const { t, i18n } = useTranslation();
   const now = Date.parse(observedAt) + useTimeOnScreen(observedAt);
@@ -55,51 +69,65 @@ export function SystemKillList({ kills, observedAt }: SystemKillListProps) {
     hourCycle: "h23",
     timeZone: "UTC",
   });
+  const number = new Intl.NumberFormat(i18n.language);
   const isk = new Intl.NumberFormat(i18n.language, {
     notation: "compact",
     maximumFractionDigits: 1,
   });
 
   return (
-    <ul className={styles.list}>
-      {kills.map((kill) => {
-        const ship = kill.victimShipName ?? t("system.kills.unknownShip");
-        const pilot = kill.victimName;
-        const group = kill.victimAllianceName ?? kill.victimCorporationName;
-        const victim =
-          pilot !== null && group !== null
-            ? t("system.kills.victim", { pilot, group })
-            : (pilot ?? group);
-        const occurredAt = new Date(kill.occurredAt);
-        return (
-          <li key={kill.killmailId} className={styles.kill}>
-            <div className={styles.first}>
-              <a
-                className={styles.ship}
-                href={`https://zkillboard.com/kill/${String(kill.killmailId)}/`}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={t("system.kills.link", { ship })}
-              >
-                {ship}
-              </a>
-              <span className={styles.value}>
-                {t("system.kills.isk", { value: isk.format(kill.totalValue) })}
-              </span>
-            </div>
-            {victim !== null && <div className={styles.victim}>{victim}</div>}
-            <div className={styles.details}>
-              <time dateTime={kill.occurredAt}>
-                {t("system.kills.time", {
-                  ago: timeAgo(i18n.language, now - occurredAt.getTime()),
-                  time: eveTime.format(occurredAt),
-                })}
-              </time>
-              <span>{t("system.kills.attackers", { count: kill.attackerCount })}</span>
-            </div>
-          </li>
-        );
-      })}
-    </ul>
+    // The box whose width decides which columns there is room for.
+    <div className={styles.box}>
+      <table className={styles.table} aria-label={t("system.kills.heading")}>
+        <thead>
+          <tr>
+            {COLUMNS.map(([column, size]) => (
+              <th key={column} scope="col" className={size && styles[size]}>
+                {t(`system.kills.columns.${column}`)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {kills.map((kill) => {
+            const ship = kill.victimShipName ?? t("system.kills.unknownShip");
+            const group = [kill.victimCorporationName, kill.victimAllianceName]
+              .filter((name) => name !== null)
+              .join(" · ");
+            const occurredAt = new Date(kill.occurredAt);
+            return (
+              <tr key={kill.killmailId}>
+                <td>
+                  <time
+                    dateTime={kill.occurredAt}
+                    title={t("system.kills.time", { time: eveTime.format(occurredAt) })}
+                  >
+                    {age(i18n.language, now - occurredAt.getTime())}
+                  </time>
+                </td>
+                <td>
+                  <a
+                    className={styles.ship}
+                    href={`https://zkillboard.com/kill/${String(kill.killmailId)}/`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={t("system.kills.link", { ship })}
+                    title={ship}
+                  >
+                    {ship}
+                  </a>
+                </td>
+                <td title={kill.victimName ?? undefined}>{kill.victimName}</td>
+                <td className={styles.group} title={group || undefined}>
+                  {group}
+                </td>
+                <td className={styles.count}>{number.format(kill.attackerCount)}</td>
+                <td className={styles.value}>{isk.format(kill.totalValue)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }

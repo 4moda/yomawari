@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-// A selected system asks for its statistics and killmails, which would reach ESI and zKillboard
-// through the E2E server. Nothing happened anywhere, unless a test says otherwise.
+// A selected system asks for its statistics, killmails and sovereignty, which would reach ESI and
+// zKillboard through the E2E server. Nothing happened anywhere, unless a test says otherwise.
 test.beforeEach(async ({ page }) => {
   const observedAt = "2026-12-12T12:00:00.000Z";
   await page.route("**/api/activity/systems", (route) =>
@@ -24,6 +24,9 @@ test.beforeEach(async ({ page }) => {
   );
   await page.route("**/api/intel/reports?*", (route) =>
     route.fulfill({ json: { reports: [], personalized: true, observedAt } }),
+  );
+  await page.route("**/api/diplomacy/sovereignty", (route) =>
+    route.fulfill({ json: { systems: [], personalized: false } }),
   );
 });
 
@@ -844,9 +847,7 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
   await expect(layer).toHaveAttribute("transform", before ?? "");
   await expect(map.locator("circle")).toHaveCount(1);
   // The saved duration holds on the map at once, without a reload.
-  await expect(page.getByRole("region", { name: "Selected system" })).toContainText(
-    "No reports in the last 30 minutes.",
-  );
+  await expect(page.getByRole("region", { name: "Enemy reports" })).toContainText("30 min");
 
   // A reload opens the dialog again, and closing it stays on the site.
   await link.click();
@@ -1004,10 +1005,9 @@ test("the Local panel analyzes the clipboard and keeps the result over a visit t
   const map = page.getByRole("img", { name: "Universe map" });
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
 
-  // The lower part starts with the feed; a selected system shows in its "System" view.
-  await page.getByRole("button", { name: "System", exact: true }).click();
+  // A selected system opens its dock below the map.
   const selected = page.getByRole("region", { name: "Selected system" });
-  await expect(selected).toContainText("Click a system on the map");
+  await expect(selected).toHaveCount(0);
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   const layer = map.locator("g").first();
@@ -1026,8 +1026,8 @@ test("the Local panel analyzes the clipboard and keeps the result over a visit t
   );
   await local.getByRole("button", { name: "Import Local from clipboard" }).press("Enter");
 
-  await expect(page.getByRole("status")).toContainText("Leave");
-  await expect(page.getByRole("status")).toContainText(
+  await expect(local.getByRole("status")).toContainText("Leave");
+  await expect(local.getByRole("status")).toContainText(
     "3 pilots · 1 hunters · 1 prey · 1 unknown · 1 hostile",
   );
   await expect(page.getByRole("region", { name: "Active gangs detected in local" })).toBeVisible();
@@ -1102,15 +1102,16 @@ test("the Local panel says so when the clipboard cannot be read or is empty", as
   await expect(
     page.getByRole("img", { name: "Universe map" }).getByText("The Forge", { exact: true }),
   ).toBeVisible();
+  const local = page.getByRole("region", { name: "Local", exact: true });
   const importButton = page.getByRole("button", { name: "Import Local from clipboard" });
 
   await importButton.click();
-  await expect(page.getByRole("alert")).toContainText("Could not read the clipboard.");
+  await expect(local.getByRole("alert")).toContainText("Could not read the clipboard.");
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("local-panel-clipboard-error.png", { fullPage: true });
 
   await importButton.click();
-  await expect(page.getByRole("alert")).toContainText("The clipboard is empty.");
+  await expect(local.getByRole("alert")).toContainText("The clipboard is empty.");
 });
 
 test("the separator between the map and the panel resizes them by dragging and by keys", async ({
@@ -1223,9 +1224,8 @@ test("the universe map marks the player, follows and selects it until dragged aw
   await expect(layer).toHaveAttribute("transform", /scale\(10\.66666/);
   await expect(page.getByText("Some Pilot is in Jita.")).toBeAttached();
   await expect(map.getByText("Jita", { exact: true })).toBeVisible();
-  // Following selects the character's system too, without leaving the feed by itself.
-  await page.getByRole("button", { name: "System", exact: true }).click();
-  await expect(selected).toContainText("Jita");
+  // Following selects the character's system too, without opening the dock by itself.
+  await expect(selected).toHaveCount(0);
   // The portrait, from CCP's image server (mocked above), with the name beside it.
   await expect(marker.locator("image")).toHaveAttribute(
     "href",
@@ -1255,7 +1255,11 @@ test("the universe map marks the player, follows and selects it until dragged aw
   await expect(page.getByText("Some Pilot is in Perimeter.")).toBeAttached(nextPoll);
   await expect(layer).not.toHaveAttribute("transform", atTheStart ?? "");
   await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
-  await expect(selected).toContainText("Perimeter");
+  // Picked by the search, the character's system opens the dock.
+  await page.getByLabel("Find a system").fill("Perimeter");
+  await page.getByRole("button", { name: /^Perimeter/ }).click();
+  await expect(selected).toContainText("0 jumps from you");
+  await expect(follow).toHaveAttribute("aria-pressed", "true");
   await page.waitForTimeout(400); // the 200 ms glide has ended, so the drag starts from there
 
   // A drag stops following, and the next jump leaves the map where it is.
@@ -1280,16 +1284,17 @@ test("the universe map marks the player, follows and selects it until dragged aw
   await page.reload();
   await expect(follow).toHaveAttribute("aria-pressed", "false");
   await expect(layer).toHaveAttribute("transform", "translate(0,0) scale(1)");
-  await page.getByRole("button", { name: "System", exact: true }).click();
-  await expect(selected).toContainText("Click a system on the map");
+  await expect(selected).toHaveCount(0);
   await expect(marker).toBeVisible();
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot("player-location-far-out.png", { fullPage: true });
   await follow.click();
-  await expect(selected).toContainText("Jita");
   await expect(layer).toHaveAttribute("transform", /scale\(10\.66666/);
+  await page.getByLabel("Find a system").fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+  await expect(selected).toContainText("Jita");
 
-  // J-space is not on the map: a note instead of the marker, and the panel still shows the system.
+  // J-space is not on the map: a note instead of the marker, and the dock still shows the system.
   location = { status: "located", systemId: 31000005 }; // Thera
   await expect(page.getByText("You are in Thera, which is not on the universe map.")).toBeVisible(
     nextPoll,
@@ -1330,7 +1335,7 @@ test("the universe map asks to log in again when the location scope is missing (
   await expect(page).toHaveScreenshot("player-location-scope-missing.png", { fullPage: true });
 });
 
-test("the panel shows the selected system's statistics and recent kills (server mocked)", async ({
+test("the dock below the map sums up the selected system and lists its kills (server mocked)", async ({
   page,
 }) => {
   const observedAt = "2026-12-12T12:00:00.000Z";
@@ -1369,6 +1374,11 @@ test("the panel shows the selected system's statistics and recent kills (server 
     attackerCount,
     totalValue,
   });
+  await page.route("**/api/diplomacy/sovereignty", (route) =>
+    route.fulfill({
+      json: { systems: [{ systemId: 30000142, relation: "neutral" }], personalized: true },
+    }),
+  );
   let failing = false;
   await page.route("**/api/activity/kills?*", (route) =>
     failing
@@ -1404,37 +1414,120 @@ test("the panel shows the selected system's statistics and recent kills (server 
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
 
   const selected = page.getByRole("region", { name: "Selected system" });
-  await expect(selected).toContainText("Kimotoro · The Forge");
+  await expect(selected).toContainText("The Forge");
+  await expect(selected).toContainText("Sovereignty: neutral");
   await expect(selected).toContainText("2,481");
-  await expect(selected.getByRole("listitem")).toHaveCount(4);
-  await expect(selected.getByRole("listitem").nth(1)).toContainText("1.8B ISK");
-  await expect(selected.getByRole("listitem").nth(1)).toContainText("9 min. ago");
+  await expect(selected.getByRole("link", { name: /^Jita on Dotlan/ })).toHaveAttribute(
+    "href",
+    "https://evemaps.dotlan.net/system/Jita",
+  );
+  // The row of column names and one line per kill.
+  const rows = selected.getByRole("row");
+  await expect(rows).toHaveCount(5);
+  await expect(rows.nth(2)).toContainText("1.8B");
+  await expect(rows.nth(2)).toContainText("9m");
+  expect((await rows.nth(2).boundingBox())?.height).toBeLessThan(28);
   await expect(selected.getByRole("link", { name: /^Tayra on zKillboard/ })).toHaveAttribute(
     "href",
     "https://zkillboard.com/kill/140000003/",
   );
+  // The dock is under the map, beside the panel, and leaves the map most of the height.
+  const height = async () => Math.round((await map.boundingBox())?.height ?? 0);
+  const mapBox = await map.boundingBox();
+  const dockBox = await selected.boundingBox();
+  if (mapBox === null || dockBox === null) throw new Error("the map or the dock is not drawn");
+  expect(dockBox.y).toBeGreaterThan(mapBox.y + mapBox.height);
+  expect(dockBox.y + dockBox.height).toBe(720);
+  expect(mapBox.height).toBeGreaterThan(380);
   await page.mouse.move(0, 0);
-  await expect(page).toHaveScreenshot("system-panel.png", { fullPage: true });
+  await expect(page).toHaveScreenshot("system-dock.png", { fullPage: true });
 
-  // At the narrowest panel nothing sticks out sideways.
-  await page.getByRole("separator", { name: "Resize the information panel" }).focus();
-  await page.keyboard.press("End");
-  await expect.poll(async () => (await selected.boundingBox())?.width).toBeLessThanOrEqual(300);
-  expect(
-    await selected.evaluate((section) => {
-      const box = section.parentElement;
-      return box !== null && box.scrollWidth <= box.clientWidth;
-    }),
-  ).toBe(true);
-  await selected.getByRole("listitem").last().scrollIntoViewIfNeeded();
-  // The list scrolls under the system's name, which stays in sight.
-  await expect(selected.getByText("Jita")).toBeInViewport({ ratio: 1 });
-  expect(await selected.evaluate((section) => section.parentElement?.scrollTop)).toBeGreaterThan(0);
-  await expect(page).toHaveScreenshot("system-panel-min-width.png", { fullPage: true });
-
-  // The separator between Local and the system moves by dragging and by keys, and its place is
+  // The separator between the map and the dock moves by dragging and by keys, and the height is
   // remembered over a reload.
-  const parts = page.getByRole("separator", { name: "Resize Local and the lower part" });
+  const dockSeparator = page.getByRole("separator", { name: "Resize the system dock" });
+  await expect(dockSeparator).toHaveAttribute("aria-orientation", "horizontal");
+  const full = await height();
+  const handle = await dockSeparator.boundingBox();
+  if (handle === null) throw new Error("the separator is not drawn");
+  const gripX = handle.x + handle.width / 2;
+  const gripY = handle.y + handle.height / 2;
+  await page.mouse.move(gripX, gripY);
+  await page.mouse.down();
+  await page.mouse.move(gripX, gripY - 100, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(height).toBeLessThan(full - 90);
+  const shrunk = await height();
+  await dockSeparator.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(height).toBeGreaterThan(shrunk);
+  await page.keyboard.press("End"); // the separator to the bottom: the smallest dock
+  await expect.poll(async () => Math.round((await selected.boundingBox())?.height ?? 0)).toBe(120);
+  // The kills scroll under the summary, which stays in sight, and so do the column names.
+  await selected.getByRole("row").last().scrollIntoViewIfNeeded();
+  await expect(selected.getByRole("heading", { name: /Jita/ })).toBeInViewport({ ratio: 1 });
+  await expect(selected.getByRole("columnheader", { name: "Ship" })).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Home"); // to the top: the smallest map
+  await expect.poll(height).toBe(240);
+  await page.keyboard.press("ArrowDown");
+  const kept = await height();
+  await page.reload();
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  await page.getByLabel("Find a system").fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+  await expect.poll(height).toBe(kept);
+  await dockSeparator.dblclick(); // back to the height it started with
+  await expect.poll(height).toBe(full);
+
+  // Closed, the map has the whole height again, and keeps its zoom.
+  await selected.getByRole("button", { name: "Close the system dock" }).click();
+  await expect(selected).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+  await expect.poll(height).toBe(720 - 57);
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
+
+  // At the narrowest map beside the panel, nothing sticks out sideways.
+  await page.getByLabel("Find a system").fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+  await page.getByRole("separator", { name: "Resize the information panel" }).focus();
+  await page.keyboard.press("Home");
+  await expect.poll(async () => (await selected.boundingBox())?.width).toBeLessThanOrEqual(420);
+  const fits = () =>
+    selected.evaluate((section) =>
+      [section, ...section.querySelectorAll("div")].every(
+        (box) => box.scrollWidth <= box.clientWidth,
+      ),
+    );
+  expect(await fits()).toBe(true);
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("system-dock-min-width.png", { fullPage: true });
+
+  // In a narrow window the dock is still under the map, above the panel.
+  await page.setViewportSize({ width: 600, height: 900 });
+  await page.reload();
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  await page.getByLabel("Find a system").fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
+  await expect(dockSeparator).toHaveAttribute("aria-orientation", "horizontal");
+  expect(await fits()).toBe(true);
+  expect(await height()).toBeGreaterThanOrEqual(240);
+  const dockBelow = await selected.boundingBox();
+  const panelBelow = await page.getByRole("complementary").boundingBox();
+  if (dockBelow === null || panelBelow === null) throw new Error("a pane is not drawn");
+  expect(panelBelow.y).toBeGreaterThan(dockBelow.y + dockBelow.height);
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("system-dock-narrow.png", { fullPage: true });
+
+  // At a phone's width the group and attacker columns go, so that the names can be read.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(selected.getByRole("columnheader")).toHaveText(["Age", "Ship", "Victim", "ISK"]);
+  expect(await fits()).toBe(true);
+  await expect(page).toHaveScreenshot("system-dock-phone.png", { fullPage: true });
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // The separator between Local and the feed moves by dragging and by keys, and its place is
+  // remembered over a reload.
+  const parts = page.getByRole("separator", { name: "Resize Local and the feed" });
   await expect(parts).toHaveAttribute("aria-orientation", "horizontal");
   const top = async () => Math.round((await parts.boundingBox())?.y ?? 0);
   const start = await top();
@@ -1457,16 +1550,73 @@ test("the panel shows the selected system's statistics and recent kills (server 
   await page.reload();
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
   await expect.poll(top).toBe(highest);
+  await page.getByLabel("Find a system").fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
 
   // Another system, whose kills cannot be read.
   failing = true;
   await page.getByLabel("Find a system").fill("Perimeter");
   await page.getByRole("button", { name: /^Perimeter/ }).click();
   await expect(selected.getByRole("alert")).toHaveText("Could not load kills.");
-  await expect(selected.getByRole("listitem")).toHaveCount(0);
+  await expect(selected.getByRole("table")).toHaveCount(0);
 });
 
-test("the panel says when the kill list may be incomplete (server mocked)", async ({ page }) => {
+// A map taller than wide is limited by its width: a lower one cuts the top and bottom off rather
+// than drawing smaller, so it pans to keep the selected system in sight.
+for (const edge of ["top", "bottom"] as const) {
+  test(`a system clicked near the ${edge} of a tall map stays in sight when the dock opens (server mocked)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 960, height: 1040 });
+    await page.goto("/");
+    const map = page.getByRole("img", { name: "Universe map" });
+    await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+    await page.getByLabel("Find a system").fill("Jita");
+    await page.getByRole("button", { name: /^Jita/ }).click();
+    const layer = map.locator("g").first();
+    await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
+    await page.getByRole("button", { name: "Close the system dock" }).click();
+    const whole = await map.boundingBox();
+    if (whole === null) throw new Error("the map is not drawn");
+
+    // Drag Jita (in the middle) to near the edge, and click it there.
+    const x = whole.x + whole.width / 2;
+    const y = whole.y + whole.height / 2;
+    const at = edge === "top" ? whole.y + 60 : whole.y + whole.height - 60;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, at, { steps: 10 });
+    await page.waitForTimeout(150); // held still, so the map does not coast
+    await page.mouse.up();
+    const ring = map.locator("circle");
+    const dragged = await ring.boundingBox();
+    if (dragged === null) throw new Error("Jita has no ring");
+    await page.mouse.click(dragged.x + dragged.width / 2, dragged.y + dragged.height / 2);
+
+    const dock = page.getByRole("region", { name: "Selected system" });
+    await expect(dock).toContainText("Jita");
+    const inside = async () => {
+      const frame = await map.boundingBox();
+      const box = await ring.boundingBox();
+      if (frame === null || box === null) return false;
+      return (
+        box.x >= frame.x &&
+        box.x + box.width <= frame.x + frame.width &&
+        box.y >= frame.y &&
+        box.y + box.height <= frame.y + frame.height
+      );
+    };
+    await expect.poll(inside).toBe(true);
+
+    // And when the dock is made as tall as it goes.
+    await page.getByRole("separator", { name: "Resize the system dock" }).focus();
+    await page.keyboard.press("Home");
+    await expect.poll(async () => (await map.boundingBox())?.height).toBe(240);
+    await expect.poll(inside).toBe(true);
+  });
+}
+
+test("the dock says when the kill list may be incomplete (server mocked)", async ({ page }) => {
   await page.route("**/api/activity/kills?*", (route) =>
     route.fulfill({
       json: {
@@ -1486,7 +1636,7 @@ test("the panel says when the kill list may be incomplete (server mocked)", asyn
   const selected = page.getByRole("region", { name: "Selected system" });
   await expect(selected.getByRole("status")).toContainText("newest kills may be missing");
   await expect(selected).toContainText("No recent kills.");
-  await expect(selected).toHaveScreenshot("system-panel-missing.png");
+  await expect(selected).toHaveScreenshot("system-dock-missing.png");
 });
 
 // A recent-kills answer for the map's reports.
@@ -1587,20 +1737,6 @@ test("the universe map marks enemies seen and enemy losses (server mocked)", asy
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
   await expect(map.getByText("3 pilots \u00b7 1m")).toBeVisible();
   await expect(map.getByText("8 pilots \u00b7 6m")).toBeVisible();
-  // The search picked Jita: the panel lists every pilot, with the names and the kill.
-  const panel = page.getByRole("region", { name: "Selected system" });
-  await expect(panel.getByText("Enemies 3 \u00b7 1m")).toBeVisible();
-  await expect(panel.getByRole("link", { name: /Pilot 10.*zKillboard/ })).toHaveAttribute(
-    "href",
-    "https://zkillboard.com/kill/10/",
-  );
-  await expect
-    .poll(() =>
-      panel
-        .locator("img")
-        .evaluateAll((imgs) => imgs.every((img) => (img as HTMLImageElement).complete)),
-    )
-    .toBe(true);
   await expect(page).toHaveScreenshot("universe-map-reports.png", { fullPage: true });
 
   // A mouse resting on Jita's dot shows its card.
@@ -1669,21 +1805,10 @@ test("the player's portrait leaves the report on its own system in sight (server
   if (portrait === null || badge === null || text === null) throw new Error("not drawn");
   expect(portrait.y + portrait.height).toBeLessThanOrEqual(badge.y);
   expect(portrait.y + portrait.height).toBeLessThanOrEqual(text.y);
-  // The panel has the pilots and their pictures too.
-  await page.getByRole("button", { name: "System", exact: true }).click();
-  const panel = page.getByRole("region", { name: "Selected system" });
-  await expect(panel.getByText("Enemies 6 \u00b7 1m")).toBeVisible();
-  await expect
-    .poll(() =>
-      panel
-        .locator("img")
-        .evaluateAll((imgs) => imgs.every((img) => (img as HTMLImageElement).complete)),
-    )
-    .toBe(true);
   await expect(page).toHaveScreenshot("universe-map-report-here.png", { fullPage: true });
 });
 
-test("the panel says when a refresh of the kills fails (server mocked)", async ({ page }) => {
+test("the dock says when a refresh of the kills fails (server mocked)", async ({ page }) => {
   await page.clock.install();
   let failing = false;
   await page.route("**/api/activity/kills?*", (route) =>
@@ -1709,7 +1834,7 @@ test("the panel says when a refresh of the kills fails (server mocked)", async (
   failing = true;
   await page.clock.runFor(70_000);
   await expect(selected.getByRole("alert")).toHaveText("Could not refresh, showing older data.");
-  await expect(selected).toHaveScreenshot("system-panel-stale.png");
+  await expect(selected).toHaveScreenshot("system-dock-stale.png");
 });
 
 test("a full report card stays inside the map near mid-height (server mocked)", async ({
@@ -1740,6 +1865,8 @@ test("a full report card stays inside the map near mid-height (server mocked)", 
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("list", { name: "Matching systems" }).getByRole("button").first().click();
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
+  // The dock leaves the map too low for so full a card: close it.
+  await page.getByRole("button", { name: "Close the system dock" }).click();
   const dot = await map
     .locator('[data-system="30000142"] circle[class*=ring]')
     .first()
@@ -1856,9 +1983,7 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
   await feed.getByText("0 jumps · 1m").click();
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
   await expect(feed).toBeVisible();
-  await page.getByRole("button", { name: "System", exact: true }).click();
   await expect(page.getByRole("region", { name: "Selected system" })).toContainText("Jita");
-  await page.getByRole("button", { name: "Feed", exact: true }).click();
   // The filters are as they were left.
   await expect(feed.getByRole("combobox", { name: "Sort" })).toHaveValue("nearest");
 
@@ -2148,18 +2273,15 @@ test("intel reports are shown with the kills, on the map and in the feed (server
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(16\)$/);
   await expect(map.getByText("3 pilots \u00b7 1m")).toBeVisible();
   await expect(map.getByText("intel \u00b7 2m \u00b7 nv")).toBeVisible();
-  const panel = page.getByRole("region", { name: "Selected system" });
-  await expect(panel).toContainText("Source: intel channels");
   await expect
     .poll(() =>
-      panel
+      feed
         .locator("img")
         .evaluateAll((imgs) => imgs.every((img) => (img as HTMLImageElement).complete)),
     )
     .toBe(true);
   await expect(page).toHaveScreenshot("universe-map-intel.png", { fullPage: true });
 
-  await page.getByRole("button", { name: "Feed", exact: true }).click();
   await page.mouse.move(0, 0);
   await expect
     .poll(() =>

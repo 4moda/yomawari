@@ -6,16 +6,25 @@
   "panel": {
     "label": "Information",
     "resize": "Resize the information panel",
-    "resizeParts": "Resize Local and the lower part",
-    "view": "Lower part of the panel",
-    "feed": "Feed",
-    "system": "System"
+    "resizeParts": "Resize Local and the feed"
   },
   "system": {
     "heading": "Selected system",
-    "none": "Click a system on the map, or find one by name, to see it here.",
     "security": "Security",
     "location": "{{constellation}} · {{region}}",
+    "close": "Close the system dock",
+    "resize": "Resize the system dock",
+    "sovereignty": {
+      "friendly": "Sovereignty: friendly",
+      "neutral": "Sovereignty: neutral",
+      "hostile": "Sovereignty: hostile",
+      "claimed": "Sovereignty: claimed"
+    },
+    "links": {
+      "zkillboard": "zKillboard",
+      "dotlan": "Dotlan",
+      "label": "{{system}} on {{site}} (opens in a new tab)"
+    },
     "stats": {
       "heading": "Last hour",
       "jumps": "Jumps",
@@ -36,11 +45,15 @@
         "older": "Older kills are missing: zKillboard could not be read."
       },
       "unknownShip": "Unknown ship",
-      "victim": "{{pilot}} · {{group}}",
-      "isk": "{{value}} ISK",
-      "time": "{{ago}} · {{time}} EVE",
-      "attackers_one": "{{count}} attacker",
-      "attackers_other": "{{count}} attackers",
+      "time": "{{time}} EVE",
+      "columns": {
+        "age": "Age",
+        "ship": "Ship",
+        "victim": "Victim",
+        "group": "Corporation · alliance",
+        "attackers": "Attackers",
+        "value": "ISK"
+      },
       "link": "{{ship}} on zKillboard (opens in a new tab)"
     }
   },
@@ -61,7 +74,6 @@
   "report": {
     "label": "Reports from the last {{minutes}} minutes",
     "contactsMissing": "Could not read your contacts: friends may show as enemies.",
-    "heading": "Last {{minutes}} minutes",
     "none": "No reports in the last {{minutes}} minutes.",
     "incomplete": "Reports of the last {{minutes}} minutes are still coming in.",
     "notSafe": "This does not mean the system is safe.",

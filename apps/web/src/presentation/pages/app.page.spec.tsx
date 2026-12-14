@@ -275,11 +275,6 @@ function show(
   });
 }
 
-/** The panel's lower part starts with the feed; this shows the selected system instead. */
-function showSystemView() {
-  fireEvent.click(screen.getByRole("button", { name: "System" }));
-}
-
 describe("AppPage", () => {
   it("shows the app title as the heading in the banner and the universe map in the main area", async () => {
     show(fakeApi(), universeWithJita);
@@ -388,8 +383,6 @@ describe("AppPage", () => {
       location,
     );
     const map = await screen.findByRole("img", { name: "Universe map" });
-    showSystemView();
-    const panel = screen.getByRole("region", { name: "Selected system" });
     // Jita's dot is at (100, 200) and Perimeter's at (120, 200) in the box.
     const pick = (x: number) => {
       const layer = map.querySelector("g")?.getAttribute("transform") ?? "";
@@ -398,26 +391,33 @@ describe("AppPage", () => {
     };
 
     await screen.findByText("Some Pilot is in Perimeter.");
-    expect(panel.textContent).toContain("Perimeter");
+    // Following selects, but does not open the dock by itself.
+    expect(screen.queryByRole("region", { name: "Selected system" })).toBeNull();
+    pick(120);
+    const first = screen.getByRole("region", { name: "Selected system" });
+    expect(first.textContent).toContain("Perimeter");
+    expect(first.textContent).toContain("0 jumps from you");
 
     // Another system can still be picked, and stays while the character does not move.
     pick(100);
-    expect(panel.textContent).toContain("Jita");
+    // The dock is a new one for each system.
+    const dock = () => screen.getByRole("region", { name: "Selected system" });
+    expect(dock().textContent).toContain("Jita");
     await moveTo(30000144, "Perimeter");
-    expect(panel.textContent).toContain("Jita");
+    expect(dock().textContent).toContain("Jita");
 
     // The next move selects the new system.
     await moveTo(30000142, "Jita");
     await moveTo(30000144, "Perimeter");
-    expect(panel.textContent).toContain("Perimeter");
+    expect(dock().textContent).toContain("Perimeter");
 
     // Not following: nothing is selected by itself. Switching it on selects the current system.
     const toggle = screen.getByRole("button", { name: "Follow my location" });
     fireEvent.click(toggle);
     await moveTo(30000142, "Jita");
-    expect(panel.textContent).toContain("Perimeter");
+    expect(dock().textContent).toContain("Perimeter");
     fireEvent.click(toggle);
-    expect(panel.textContent).toContain("Jita");
+    expect(dock().textContent).toContain("Jita");
     localStorage.clear();
   });
 
@@ -490,7 +490,7 @@ describe("AppPage", () => {
     fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "thera" } });
     fireEvent.click(await screen.findByRole("button", { name: /^Thera/ }));
 
-    const alert = screen.getByRole("alert");
+    const alert = within(screen.getByRole("banner")).getByRole("alert");
     expect(alert.textContent).toContain("Wormhole space is not on the universe map.");
     expect(screen.getByRole("banner").contains(alert)).toBe(true);
     expect(map.querySelector("circle")).toBeNull();
@@ -499,7 +499,7 @@ describe("AppPage", () => {
 
     // A click on a system selects it, and the message has done its job.
     fireEvent.click(map, { clientX: 100, clientY: 200 });
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(within(screen.getByRole("banner")).queryByRole("alert")).toBeNull();
     expect(map.querySelector("circle")).not.toBeNull();
   });
 
@@ -519,11 +519,11 @@ describe("AppPage", () => {
 
     fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "thera" } });
     fireEvent.click(await screen.findByRole("button", { name: /^Thera/ }));
-    expect(screen.getByRole("alert")).toBeDefined();
+    expect(within(screen.getByRole("banner")).getByRole("alert")).toBeDefined();
     fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "jita" } });
     fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
 
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(within(screen.getByRole("banner")).queryByRole("alert")).toBeNull();
     expect(map.querySelector("circle")).not.toBeNull();
   });
 
@@ -543,7 +543,7 @@ describe("AppPage", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Thera/ }));
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
 
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(within(screen.getByRole("banner")).queryByRole("alert")).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
   });
 
@@ -555,43 +555,64 @@ describe("AppPage", () => {
     expect(link.getAttribute("href")).toBe("#/about");
   });
 
-  it("has the Local analysis and the selected system in the panel beside the map", async () => {
+  it("has the Local analysis and the feed in the panel, and no dock at first", async () => {
     show(fakeApi(), universeWithJita);
     const panel = screen.getByRole("complementary", { name: "Information" });
-    showSystemView();
-    const selected = screen.getByRole("region", { name: "Selected system" });
+    await screen.findByRole("img", { name: "Universe map" });
 
     expect(panel.contains(screen.getByRole("region", { name: "Local" }))).toBe(true);
-    expect(panel.contains(selected)).toBe(true);
-    expect(selected.textContent).toContain("Click a system on the map");
-
-    fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "Jita" } });
-    await screen.findByRole("img", { name: "Universe map" });
-    fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
-
-    expect(selected.textContent).toContain("Jita");
-    expect(selected.textContent).toContain("0.9");
-    expect(selected.textContent).toContain("Kimotoro · The Forge");
-    expect(await screen.findByText("No recent kills.")).toBeTruthy();
+    expect(panel.contains(screen.getByRole("region", { name: "Enemy reports" }))).toBe(true);
+    expect(screen.queryByRole("region", { name: "Selected system" })).toBeNull();
   });
 
-  it("shows the feed first, and the system once one is asked for on the map or by search", async () => {
+  it("opens the dock below the map for a clicked or found system, and closes it", async () => {
     show(fakeApi(), universeWithJita);
-    const feed = () => screen.queryByRole("region", { name: "Enemy reports" });
-    const system = () => screen.queryByRole("region", { name: "Selected system" });
-    expect(feed()).not.toBeNull();
-    expect(system()).toBeNull();
-
     const map = await screen.findByRole("img", { name: "Universe map" });
-    fireEvent.click(map, { clientX: 100, clientY: 200 });
-    expect(system()?.textContent).toContain("Jita");
-    expect(feed()).toBeNull();
+    const panel = screen.getByRole("complementary", { name: "Information" });
+    const dock = () => screen.queryByRole("region", { name: "Selected system" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Feed" }));
-    expect(system()).toBeNull();
+    fireEvent.click(map, { clientX: 100, clientY: 200 });
+    expect(dock()?.textContent).toContain("Jita");
+    expect(dock()?.textContent).toContain("0.9");
+    expect(dock()?.textContent).toContain("The Forge");
+    expect(panel.contains(dock())).toBe(false);
+    expect(await screen.findByText("No recent kills.")).toBeTruthy();
+    // The same map as before the dock: it keeps its zoom.
+    expect(screen.getByRole("img", { name: "Universe map" })).toBe(map);
+
+    fireEvent.click(screen.getByRole("button", { name: "Close the system dock" }));
+    expect(dock()).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+    expect(map.querySelector("circle")).not.toBeNull();
+
     fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "Jita" } });
     fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
-    expect(system()?.textContent).toContain("Jita");
+    expect(dock()?.textContent).toContain("Jita");
+  });
+
+  it("says who holds the system in the dock", async () => {
+    const diplomacy = fakeDiplomacy();
+    show(fakeApi(), universeWithJita, fakeAuth(), fakeJumpBridges(), diplomacy);
+    const map = await screen.findByRole("img", { name: "Universe map" });
+    expect(diplomacy.sovereignty).not.toHaveBeenCalled();
+
+    fireEvent.click(map, { clientX: 120, clientY: 200 });
+
+    expect(await screen.findByText("Sovereignty: hostile")).toBeTruthy();
+  });
+
+  it("only says that a system is held when friends are not told apart", async () => {
+    const diplomacy = fakeDiplomacy();
+    diplomacy.sovereignty.mockResolvedValue({
+      kind: "ok",
+      value: { systems: [{ systemId: 30000142, relation: "neutral" }], personalized: false },
+    });
+    show(fakeApi(), universeWithJita, fakeAuth(), fakeJumpBridges(), diplomacy);
+    const map = await screen.findByRole("img", { name: "Universe map" });
+
+    fireEvent.click(map, { clientX: 100, clientY: 200 });
+
+    expect(await screen.findByText("Sovereignty: claimed")).toBeTruthy();
   });
 
   it("centres and selects the system of a clicked row of the feed, which stays", async () => {
@@ -636,11 +657,9 @@ describe("AppPage", () => {
 
     expect(map.querySelector("g")?.getAttribute("transform")).toMatch(/scale\(16\)$/);
     expect(screen.getByRole("region", { name: "Enemy reports" })).toBeTruthy();
-    showSystemView();
     expect(screen.getByRole("region", { name: "Selected system" }).textContent).toContain("Jita");
 
     // The feed moves to its own window with its filters; a row there still takes the map along.
-    fireEvent.click(screen.getByRole("button", { name: "Feed" }));
     fireEvent.change(screen.getByRole("combobox", { name: "Kind" }), {
       target: { value: "enemies" },
     });
@@ -661,11 +680,10 @@ describe("AppPage", () => {
     expect(screen.queryByRole("region", { name: "Enemy reports" })).toBeNull();
     expect(there.getByRole<HTMLSelectElement>("combobox", { name: "Kind" }).value).toBe("enemies");
     expect(there.queryByRole("button", { name: "Open the feed in its own window" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "System" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close the system dock" }));
     fireEvent.click(there.getByRole("button", { name: "Show Jita on the map" }));
     expect(screen.getByRole("region", { name: "Selected system" }).textContent).toContain("Jita");
 
-    fireEvent.click(screen.getByRole("button", { name: "Feed" }));
     fireEvent.click(screen.getByRole("button", { name: "Show it here" }));
     expect(own.close).toHaveBeenCalled();
     expect(own.document.body.textContent).toBe("");
@@ -707,11 +725,11 @@ describe("AppPage", () => {
       show(fakeApi());
 
       expect(window.location.search).toBe("");
-      const alert = screen.getByRole("alert");
+      const alert = within(screen.getByRole("banner")).getByRole("alert");
       expect(alert.textContent).toContain("The EVE Online login did not finish.");
       expect(screen.getByRole("banner").contains(alert)).toBe(true);
       fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-      expect(screen.queryByRole("alert")).toBeNull();
+      expect(within(screen.getByRole("banner")).queryByRole("alert")).toBeNull();
       expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
     });
 
@@ -724,7 +742,7 @@ describe("AppPage", () => {
       fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "jita" } });
       fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
 
-      expect(screen.getByRole("alert").textContent).toContain(
+      expect(within(screen.getByRole("banner")).getByRole("alert").textContent).toContain(
         "The EVE Online login did not finish.",
       );
     });
