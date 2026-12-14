@@ -1,11 +1,6 @@
 // The results float below the box, over the page.
 .search {
   position: relative;
-
-  // Shrinks before the header wraps.
-  flex: 1 1 120px;
-  min-width: 0;
-  max-width: 240px;
 }
 
 .input {
@@ -34,6 +29,9 @@
 }
 
 .results {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  max-height: min(240px, 40dvh);
   padding: 4px 0;
   list-style: none;
 }

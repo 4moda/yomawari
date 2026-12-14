@@ -33,7 +33,7 @@ import { AlertStack } from "../molecules/alert-stack.component";
 import { AlertsStoppedNotice } from "../molecules/alerts-stopped-notice.component";
 import { CommandNotices } from "../molecules/command-notices.component";
 import { IntelLogStatus } from "../molecules/intel-log-status.component";
-import { SystemSearch } from "../molecules/system-search.component";
+import { MapSearch } from "../molecules/map-search.component";
 import { useAlertTools } from "../providers/alerts.provider";
 import { useIntelLogsFor } from "../providers/intel-logs.provider";
 import { LocalAnalysis } from "../organisms/local-analysis.component";
@@ -60,8 +60,8 @@ interface AppPageProps {
 /**
  * The two pages under one header. Intel: the whole universe, below it the dock of the selected
  * system, beside them the feed of enemy reports. Capsuleers: the analysis of the Local list. Both
- * stay mounted, and the alerts sound and show on both. The header has the menu, the system search
- * (a pick goes to Intel), the EVE Online login and the link to the about page.
+ * stay mounted, and the alerts sound and show on both. The header has the menu, the EVE Online
+ * login and the link to the about page; the system search is one of the map's buttons.
  */
 export function AppPage({ page, pasteEnabled }: AppPageProps) {
   const { t } = useTranslation();
@@ -281,16 +281,6 @@ export function AppPage({ page, pasteEnabled }: AppPageProps) {
               </a>
             ))}
           </nav>
-          {/* The keyboard path to a system on the map. */}
-          <SystemSearch
-            text={text}
-            onTextChange={setText}
-            result={search}
-            onPick={(system) => {
-              setText("");
-              goTo(system);
-            }}
-          />
           <div className={styles.end}>
             {/* Only once the settings are read: a muted pilot is not asked. */}
             {soundLocked && settings !== null && (
@@ -357,6 +347,17 @@ export function AppPage({ page, pasteEnabled }: AppPageProps) {
               modeStatus={modeStatus}
               selected={selected}
               centreOn={found}
+              // The keyboard path to a system on the map.
+              search={
+                <MapSearch
+                  text={text}
+                  onTextChange={setText}
+                  result={search}
+                  onPick={goTo}
+                  // Only while Intel is what is read: not under the about page or the settings.
+                  shortcut={pasteEnabled && page === "intel"}
+                />
+              }
               menu={game.menu}
               player={player}
               {...(pilots && { pilots })}

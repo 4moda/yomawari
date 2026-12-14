@@ -59,6 +59,8 @@
     }
   },
   "search": {
+    "open": "Search systems",
+    "openHint": "Search systems (/)",
     "label": "Find a system",
     "placeholder": "System name",
     "results": "Matching systems",

@@ -1,11 +1,10 @@
 import type { SystemSearchResponse, SystemSearchResponseSystem } from "@yomawari/shared/map";
-import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { SecurityBadge } from "../atoms/security-badge.component";
 import type { LoadState } from "../hooks/use-api-result.hook";
 import styles from "./system-search.module.scss";
 
-interface SystemSearchProps {
+export interface SystemSearchProps {
   text: string;
   onTextChange: (text: string) => void;
   /** The search for the current text; idle while the text is too short. */
@@ -14,28 +13,24 @@ interface SystemSearchProps {
 }
 
 /**
- * A name box with the matching systems below it. While a new search loads, the last results
- * stay, so the list does not flicker. Enter picks the first match; after a pick the box keeps focus.
+ * A name box, focused as it appears, with the matching systems below it. While a new search loads,
+ * the last results stay, so the list does not flicker. Enter picks the first match.
  */
 export function SystemSearch({ text, onTextChange, result, onPick }: SystemSearchProps) {
   const { t } = useTranslation();
-  const input = useRef<HTMLInputElement>(null);
+
   const shown =
     result.status === "ok"
       ? result.value.systems
       : result.status === "loading"
         ? (result.last?.systems ?? [])
         : [];
-  const pick = (system: SystemSearchResponseSystem) => {
-    onPick(system);
-    input.current?.focus();
-  };
 
   return (
     <div className={styles.search}>
       <input
-        ref={input}
         type="search"
+        autoFocus
         className={styles.input}
         aria-label={t("search.label")}
         placeholder={t("search.placeholder")}
@@ -46,7 +41,10 @@ export function SystemSearch({ text, onTextChange, result, onPick }: SystemSearc
         onKeyDown={(event) => {
           // Only a finished search: the last results may no longer match the text.
           const first = result.status === "ok" ? result.value.systems[0] : undefined;
-          if (event.key === "Enter" && first !== undefined) pick(first);
+          if (event.key !== "Enter" || first === undefined) return;
+          // Or the same press reaches what takes the focus after the pick.
+          event.preventDefault();
+          onPick(first);
         }}
       />
       {shown.length > 0 && (
@@ -57,7 +55,7 @@ export function SystemSearch({ text, onTextChange, result, onPick }: SystemSearc
                 type="button"
                 className={styles.result}
                 onClick={() => {
-                  pick(system);
+                  onPick(system);
                 }}
               >
                 <span>{system.name}</span>{" "}

@@ -3,6 +3,7 @@
 Situational awareness for EVE Online pilots, in the browser.
 
 - **Map**: the star map around you, drawn from in-game coordinates, with sovereignty, standings, recent kills and activity.
+- **System search**: the magnifying glass on the map, or `/`.
 - **System menu**: right-click (or long-press, or Shift+F10) a system to set your destination or a waypoint in the game, open its information window, copy its name or look it up.
 - **Capsuleers**: copy your local channel's member list and press Ctrl+V to see who is around, who hunts, who is prey, and which pilots fly together as a gang.
 - **Enemy alerts**: a sound and a card when a new enemy report appears a few jumps from your character, also while the tab is behind the game.

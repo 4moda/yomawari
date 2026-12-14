@@ -38,6 +38,12 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
+/** Opens the search by its button on the map, and gives its box. */
+async function openSearch(page: Page) {
+  await page.getByRole("button", { name: "Search systems" }).click();
+  return page.getByLabel("Find a system");
+}
+
 test("the app page loads and the server answers through the /api proxy", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "yomawari" })).toBeVisible();
@@ -236,7 +242,7 @@ test("the universe map finds a system with the search and selects a clicked one"
   await expect(map).toBeVisible();
 
   // The search is the keyboard path: it centres the map on the system at 24x, with a ring.
-  await page.getByLabel("Find a system").fill("Jita");
+  await (await openSearch(page)).fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
   await expect(map.getByText("Jita", { exact: true })).toBeVisible();
@@ -260,7 +266,7 @@ test("the universe map finds a system with the search and selects a clicked one"
   await expect(page).toHaveScreenshot("universe-map-deep.png", { fullPage: true });
 
   // Back to 24x on Jita by the search.
-  await page.getByLabel("Find a system").fill("Jita");
+  await (await openSearch(page)).fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
 
@@ -368,7 +374,7 @@ test("the universe map draws the logged-in user's Ansiblex jump bridges dashed (
   expect(style.strokeDasharray).not.toBe("none");
 
   // Zoom to Jita by the search: the dashed lines run from its dot to the three systems.
-  await page.getByLabel("Find a system").fill("Jita");
+  await (await openSearch(page)).fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
   await expect(map.getByText("Kisogo", { exact: true })).toBeVisible();
@@ -703,7 +709,7 @@ test("a J-space system found with the search shows a notice and clears the ring"
   await page.goto("/");
   const map = page.getByRole("img", { name: "Universe map" });
   await expect(map).toBeVisible();
-  await page.getByLabel("Find a system").fill("Jita");
+  await (await openSearch(page)).fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   await expect(map.getByTestId("selected-ring").locator("circle")).toHaveCount(1);
   const layer = map.locator("g").first();
@@ -711,7 +717,7 @@ test("a J-space system found with the search shows a notice and clears the ring"
   const before = await layer.getAttribute("transform");
 
   // J-space is not on the universe map: a notice says so, the ring goes, the zoom stays.
-  await page.getByLabel("Find a system").fill("Thera");
+  await (await openSearch(page)).fill("Thera");
   await page.getByRole("button", { name: /^Thera/ }).click();
   const notice = page.getByRole("banner").getByRole("alert");
   await expect(notice).toHaveText(/Wormhole space is not on the universe map\./);
@@ -757,7 +763,7 @@ test("the header link opens the about page with the CCP notice and the licences,
   await expect(page).toHaveTitle("yomawari");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("yomawari");
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
-  await expect(page.getByLabel("Find a system")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Search systems" })).toBeVisible();
 });
 
 test("the settings dialog edits and saves settings over the map (server mocked)", async ({
@@ -798,7 +804,7 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
 
   // Zoom and select Jita so we can verify the map stays as it is behind the dialog.
-  await page.getByLabel("Find a system").fill("Jita");
+  await (await openSearch(page)).fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   const layer = map.locator("g").first();
   await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
@@ -1071,7 +1077,7 @@ test("Capsuleers analyzes a pasted Local list and keeps the result over a visit 
   await expect(page.getByRole("region", { name: "Local", exact: true })).toBeHidden();
 
   // A paste into a field is just that.
-  const search = page.getByLabel("Find a system");
+  const search = await openSearch(page);
   await copy("Jita");
   await search.focus();
   await page.keyboard.press("ControlOrMeta+V");
@@ -1307,7 +1313,7 @@ test("the universe map marks the player, follows and selects it until dragged aw
   await expect(layer).not.toHaveAttribute("transform", atTheStart ?? "");
   await expect(layer).toHaveAttribute("transform", /scale\(36\)$/);
   // Picked by the search, the character's system opens the dock.
-  await page.getByLabel("Find a system").fill("Perimeter");
+  await (await openSearch(page)).fill("Perimeter");
   await page.getByRole("button", { name: /^Perimeter/ }).click();
   await expect(selected).toContainText("0 jumps from you");
   await expect(follow).toHaveAttribute("aria-pressed", "true");
@@ -1348,7 +1354,7 @@ test("the universe map marks the player, follows and selects it until dragged aw
   await expect(page).toHaveScreenshot("player-location-far-out.png", { fullPage: true });
   await follow.click();
   await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
-  await page.getByLabel("Find a system").fill("Jita");
+  await (await openSearch(page)).fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   await expect(selected).toContainText("Jita");
 
@@ -1496,7 +1502,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
   await page.goto("/");
   const map = page.getByRole("img", { name: "Universe map" });
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
-  await page.getByLabel("Find a system").fill("Jita");
+  await (await openSearch(page)).fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
 
@@ -1563,7 +1569,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
   const kept = await height();
   await page.reload();
   await expect(map).toBeVisible();
-  await page.getByLabel("Find a system").fill("Jita");
+  await (await openSearch(page)).fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   // The search glides there: the map is measured below, so wait until it has arrived.
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
@@ -1581,7 +1587,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
   await expectSameScale(map, beforeClose);
 
   // At the narrowest map beside the panel, nothing sticks out sideways.
-  await page.getByLabel("Find a system").fill("Jita");
+  await (await openSearch(page)).fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   await page.getByRole("separator", { name: "Resize the information panel" }).focus();
   await page.keyboard.press("Home");
@@ -1600,7 +1606,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
   await page.setViewportSize({ width: 600, height: 900 });
   await page.reload();
   await expect(map).toBeVisible();
-  await page.getByLabel("Find a system").fill("Jita");
+  await (await openSearch(page)).fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
   await expect(dockSeparator).toHaveAttribute("aria-orientation", "horizontal");
@@ -1628,7 +1634,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
 
   // Another system, whose kills cannot be read.
   failing = true;
-  await page.getByLabel("Find a system").fill("Perimeter");
+  await (await openSearch(page)).fill("Perimeter");
   await page.getByRole("button", { name: /^Perimeter/ }).click();
   await expect(selected.getByRole("alert")).toHaveText("Could not load kills.");
   await expect(selected.getByRole("listitem")).toHaveCount(0);
@@ -1644,7 +1650,7 @@ for (const edge of ["top", "bottom"] as const) {
     await page.goto("/");
     const map = page.getByRole("img", { name: "Universe map" });
     await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
-    await page.getByLabel("Find a system").fill("Jita");
+    await (await openSearch(page)).fill("Jita");
     await page.getByRole("button", { name: /^Jita/ }).click();
     const layer = map.locator("g").first();
     await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
@@ -1704,7 +1710,7 @@ test("the dock says when the kill list may be incomplete (server mocked)", async
   await page.goto("/");
   const map = page.getByRole("img", { name: "Universe map" });
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
-  await page.getByLabel("Find a system").fill("Jita");
+  await (await openSearch(page)).fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
 
   const selected = page.getByRole("region", { name: "Selected system" });
@@ -1852,7 +1858,7 @@ test("the universe map marks enemies seen and enemy losses (server mocked)", asy
   await expect(map.getByText("3 pilots \u00b7 1:30")).toHaveCount(0);
   await expect(page).toHaveScreenshot("universe-map-reports-far.png", { fullPage: true });
 
-  await page.getByLabel("Find a system").fill("Jita");
+  await (await openSearch(page)).fill("Jita");
   await page.getByRole("list", { name: "Matching systems" }).getByRole("button").first().click();
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
   await expect(map.getByText("3 pilots \u00b7 1:30")).toBeVisible();
@@ -1943,7 +1949,7 @@ test("the dock says when a refresh of the kills fails (server mocked)", async ({
   await page.goto("/");
   const map = page.getByRole("img", { name: "Universe map" });
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
-  await page.getByLabel("Find a system").fill("Jita");
+  await (await openSearch(page)).fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   const selected = page.getByRole("region", { name: "Selected system" });
   await expect(selected).toContainText("No recent kills.");
@@ -1975,7 +1981,7 @@ test("a full report card stays inside the map near mid-height (server mocked)", 
 
   await page.goto("/");
   const map = page.getByRole("img", { name: "Universe map" });
-  await page.getByLabel("Find a system").fill("Jita");
+  await (await openSearch(page)).fill("Jita");
   await page.getByRole("list", { name: "Matching systems" }).getByRole("button").first().click();
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
   // The dock leaves the map too low for so full a card: close it.
@@ -2444,7 +2450,7 @@ test("intel reports are shown with the kills, on the map and in the feed (server
     expect(starts.length).toBeGreaterThan(2);
     expect(new Set(starts).size).toBe(1);
   }
-  await page.getByLabel("Find a system").fill("Jita");
+  await (await openSearch(page)).fill("Jita");
   await page.getByRole("list", { name: "Matching systems" }).getByRole("button").first().click();
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
   await expect(map.getByText("3 pilots \u00b7 1:00")).toBeVisible();
@@ -2753,7 +2759,7 @@ async function mockGameClient(page: Page, state: { online: boolean; answer?: str
 /** Centres Jita with the search, and says where its ring is on the screen. */
 async function findJita(page: Page) {
   const map = page.getByRole("img", { name: "Universe map" });
-  await page.getByLabel("Find a system").fill("Jita");
+  await (await openSearch(page)).fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
   // The dock opens on a pick and moves the middle of the map: wait for it, then close it.
@@ -2960,5 +2966,78 @@ test.describe("on a touch screen", () => {
     await page.getByRole("menuitem", { name: /Set destination/ }).tap();
     await expect(page.getByRole("menuitem", { name: /Some Pilot/ })).toBeVisible();
     expect(commands).toEqual([]);
+  });
+});
+
+test('the search opens on the map by its button or "/", and closes by Esc and by a pick', async ({
+  page,
+}) => {
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  const box = page.getByLabel("Find a system");
+  const button = page.getByRole("button", { name: "Search systems" });
+  await expect(box).toHaveCount(0);
+  await expect(page.getByRole("banner").getByRole("searchbox")).toHaveCount(0);
+
+  await page.keyboard.press("/");
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+  await expect(button).toBeFocused();
+
+  await button.click();
+  await expect(box).toBeFocused();
+  await box.fill("Jit");
+  await expect(page.getByRole("list", { name: "Matching systems" })).toBeVisible();
+  await expect(page).toHaveScreenshot("system-search.png");
+  // The wheel over a long list scrolls it, and leaves the map alone.
+  await box.fill("an");
+  const matches = page.getByRole("list", { name: "Matching systems" });
+  await expect(matches.getByRole("listitem")).toHaveCount(10);
+  const layer = map.locator("g").first();
+  const before = await layer.getAttribute("transform");
+  await matches.hover();
+  await page.mouse.wheel(0, 100);
+  await expect.poll(() => matches.evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
+  await expect(layer).toHaveAttribute("transform", before ?? "");
+
+  // Panning the map closes the box, and so does a click on it.
+  const area = await map.boundingBox();
+  if (area === null) throw new Error("the map is not drawn");
+  const x = area.x + area.width / 4;
+  const y = area.y + area.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 40, y, { steps: 4 });
+  await page.mouse.up();
+  await expect(box).toHaveCount(0);
+  await expect(layer).not.toHaveAttribute("transform", before ?? "");
+  await button.click();
+  await page.mouse.click(x, y);
+  await expect(box).toHaveCount(0);
+  await button.click();
+  await box.fill("Jit");
+  await expect(matches.getByRole("listitem")).toHaveCount(1);
+
+  // Enter picks the first match, and the same press does not open the box again.
+  await page.keyboard.press("Enter");
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
+  await expect(box).toHaveCount(0);
+});
+
+test.describe("search on a phone", () => {
+  test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
+
+  test("the search and its matches stay on the screen", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByRole("img", { name: "Universe map" })).toBeVisible();
+    await page.getByRole("button", { name: "Search systems" }).tap();
+    await page.getByLabel("Find a system").fill("Jit");
+    const matches = page.getByRole("list", { name: "Matching systems" });
+    await expect(matches).toBeInViewport({ ratio: 1 });
+    await expect(page.getByLabel("Find a system")).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot("system-search-phone.png");
   });
 });
