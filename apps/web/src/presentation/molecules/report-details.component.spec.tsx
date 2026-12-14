@@ -26,34 +26,21 @@ const kills: KillRecord[] = [1, 2, 3].map((killmailId) => ({
 }));
 const report: Report = { systemId: 30000142, enemies: null, losses: null };
 
-function show(
-  value: Report | undefined,
-  shown: KillRecord[] = [],
-  detailed = false,
-  complete = true,
-) {
+function show(value: Report | undefined, shown: KillRecord[] = [], complete = true) {
   const { container } = render(
-    <ReportDetails
-      report={value}
-      kills={shown}
-      complete={complete}
-      minutes={10}
-      now={NOW}
-      detailed={detailed}
-    />,
+    <ReportDetails report={value} kills={shown} complete={complete} minutes={10} now={NOW} />,
     { wrapper: I18nProvider },
   );
   return { text: container.textContent, rows: container.querySelectorAll("a").length };
 }
 
 describe("ReportDetails", () => {
-  it("shows two kills on the card, and every one when detailed", () => {
+  it("shows two kills on the card and counts the rest", () => {
     const card = show(report, kills);
 
     expect(card.rows).toBe(2);
     expect(card.text).toContain("+1 more kill");
     expect(card.text).toContain("Source: zKillboard");
-    expect(show(report, kills, true).rows).toBe(3);
   });
 
   it("shows kills also without a report on the map, as of a friend's loss", () => {
@@ -67,7 +54,7 @@ describe("ReportDetails", () => {
   });
 
   it("does not claim there is no report while the reports are not all in", () => {
-    const { text } = show(undefined, [], false, false);
+    const { text } = show(undefined, [], false);
 
     expect(text).toContain("still coming in");
     expect(text).not.toContain("No reports");

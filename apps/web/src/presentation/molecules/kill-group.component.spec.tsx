@@ -30,10 +30,10 @@ const kill: KillRecord = {
     pilots: [pilot(2, "First"), pilot(3, "Second")],
   },
 };
-const show = (value: KillRecord | KillRecord[], detailed = false) =>
+const show = (value: KillRecord | KillRecord[]) =>
   render(
     <ul>
-      <KillGroup kills={[value].flat()} now={2 * 60_000} detailed={detailed} />
+      <KillGroup kills={[value].flat()} now={2 * 60_000} />
     </ul>,
     { wrapper: I18nProvider },
   ).container.textContent;
@@ -44,7 +44,7 @@ describe("KillGroup", () => {
     expect(screen.getByRole("link", { name: /Victim.*zKillboard/ })).toBeTruthy();
   });
 
-  it("names two of many and sums up the rest by ship, or names all listed in detail", () => {
+  it("names two of many and sums up the rest by ship", () => {
     const attackers = {
       at: 0,
       count: 12,
@@ -59,7 +59,6 @@ describe("KillGroup", () => {
 
     expect(short).toContain("+10 more: Rifter ×7, Unknown ship ×3");
     expect(short).not.toContain("Third");
-    expect(show({ ...kill, attackers }, true)).toContain("Third");
   });
 
   it("says when NPCs did it, and calls a stranger's loss a kill", () => {

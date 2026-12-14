@@ -17,8 +17,6 @@ interface ReportDetailsProps {
   minutes: number;
   /** The time ages are counted to. */
   now: number;
-  /** Every kill and intel pilot (the panel), or a few lines (the hover card). */
-  detailed?: boolean;
 }
 
 /**
@@ -26,14 +24,7 @@ interface ReportDetailsProps {
  * With neither it says so (or that the reports are not all in yet), and that this does not mean
  * safe.
  */
-export function ReportDetails({
-  report,
-  kills,
-  complete,
-  minutes,
-  now,
-  detailed = false,
-}: ReportDetailsProps) {
+export function ReportDetails({ report, kills, complete, minutes, now }: ReportDetailsProps) {
   const { t } = useTranslation();
 
   if (report === undefined && kills.length === 0) {
@@ -52,13 +43,7 @@ export function ReportDetails({
   ];
   return (
     <div className={styles.details}>
-      <ReportEntries
-        intel={report?.intel}
-        kills={kills}
-        now={now}
-        limit={detailed ? kills.length : CARD_KILLS}
-        detailed={detailed}
-      />
+      <ReportEntries intel={report?.intel} kills={kills} now={now} limit={CARD_KILLS} />
       <p className={styles.note}>{t("report.source", { source: sources.join(", ") })}</p>
     </div>
   );

@@ -1,52 +1,50 @@
-.list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.8125rem;
-}
+// One line per kill. The fixed layout shares the room left among the three text columns, whose
+// long names are cut off with an ellipsis.
+.table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
 
-.kill {
-  padding: 6px 0;
+  th,
+  td {
+    overflow: hidden;
+    padding: 2px 8px 2px 0;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 
-  & + & {
+  // The column names stay in sight while the list scrolls.
+  th {
+    position: sticky;
+    top: 0;
+    background-color: var(--color-bg);
+    color: var(--color-text-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  td {
     border-top: 1px solid var(--color-surface);
+  }
+
+  // The short columns are only as wide as they need, so that the text has the rest.
+  .age {
+    width: 2.75rem;
+  }
+
+  .count {
+    width: 4.5rem;
+    text-align: right;
+  }
+
+  .value {
+    width: 3.75rem;
+    text-align: right;
   }
 }
 
-.first,
-.details {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-}
-
 .ship {
-  overflow: hidden;
   color: var(--color-accent);
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.value {
-  flex: none;
-}
-
-.line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.victim {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.details {
-  flex-wrap: wrap;
-  column-gap: 8px;
-  color: var(--color-text-muted);
-  font-size: 0.75rem;
 }

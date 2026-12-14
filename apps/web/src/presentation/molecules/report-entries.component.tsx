@@ -24,8 +24,6 @@ interface ReportEntriesProps {
   now: number;
   /** The most kills shown; the rest are counted. */
   limit: number;
-  /** Everyone listed (the panel), rather than a few of them. */
-  detailed?: boolean;
   /** The kills past the limit can be shown with a button (the feed). */
   expandable?: boolean;
 }
@@ -39,7 +37,6 @@ export function ReportEntries({
   kills,
   now,
   limit,
-  detailed = false,
   expandable = false,
 }: ReportEntriesProps) {
   const { t } = useTranslation();
@@ -48,7 +45,7 @@ export function ReportEntries({
 
   const sighting = () => {
     if (!intel) return null;
-    const rows = reportRows(intel, false).slice(0, detailed ? undefined : SHORT_ROWS);
+    const rows = reportRows(intel, false).slice(0, SHORT_ROWS);
     const more = unlisted(intel, rows, true);
     const hint =
       intel.count === 0
@@ -88,7 +85,7 @@ export function ReportEntries({
       <div key="kills" className={styles.kills}>
         <ul className={styles.list}>
           {byAttackers(expanded ? kills : kills.slice(0, limit)).map((group) => (
-            <KillGroup key={group[0]?.killmailId} kills={group} now={now} detailed={detailed} />
+            <KillGroup key={group[0]?.killmailId} kills={group} now={now} />
           ))}
         </ul>
         {hidden > 0 &&

@@ -20,18 +20,34 @@ function show(kills: (typeof kill)[] | Parameters<typeof SystemKillList>[0]["kil
   render(<SystemKillList kills={kills} observedAt="2026-12-12T12:00:00.000Z" />, {
     wrapper: I18nProvider,
   });
-  return screen.getAllByRole("listitem").map((item) => item.textContent);
+  // Without the row of column names.
+  return screen
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent));
 }
 
 describe("SystemKillList", () => {
-  it("shows the ship, value, victim, age, EVE time and attackers", () => {
-    const [text] = show([kill]);
+  it("shows one line with the age, ship, victim, its groups, attackers and value", () => {
+    const [cells] = show([kill]);
 
-    expect(text).toContain("Rifter");
-    expect(text).toContain("1.2B ISK");
-    expect(text).toContain("Some Pilot · Some Alliance");
-    expect(text).toContain("5 min. ago · Dec 12, 11:55 EVE");
-    expect(text).toContain("3 attackers");
+    expect(cells).toEqual([
+      "5m",
+      "Rifter",
+      "Kill Some Pilot",
+      "Some Corp · Some Alliance",
+      "3",
+      "1.2B",
+    ]);
+    expect(screen.getByText("5m").title).toBe("Dec 12, 11:55 EVE");
+    expect(screen.getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
+      "Age",
+      "Ship",
+      "Victim",
+      "Corporation · alliance",
+      "Attackers",
+      "ISK",
+    ]);
   });
 
   it("labels each kill by the standing towards its victim", () => {
@@ -48,7 +64,7 @@ describe("SystemKillList", () => {
       vi.advanceTimersByTime(2 * 60_000);
     });
 
-    expect(screen.getByRole("listitem").textContent).toContain("7 min. ago");
+    expect(screen.getByText("7m")).toBeTruthy();
     vi.useRealTimers();
   });
 
@@ -61,7 +77,7 @@ describe("SystemKillList", () => {
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
   });
 
-  it("says what it can without names, and counts hours and days", () => {
+  it("leaves unknown names empty, and counts hours and days", () => {
     const nameless = {
       ...kill,
       victimShipName: null,
@@ -74,10 +90,7 @@ describe("SystemKillList", () => {
       { ...nameless, killmailId: 2, occurredAt: "2026-12-10T09:00:00.000Z" },
     ]);
 
-    expect(corpOnly).toContain("Unknown ship");
-    expect(corpOnly).toContain("Some Corp");
-    expect(corpOnly).toContain("3 hr. ago");
-    expect(corpOnly).toContain("1 attacker");
-    expect(old).toContain("2 days ago");
+    expect(corpOnly).toEqual(["3h", "Unknown ship", "Kill ", "Some Corp", "1", "1.2B"]);
+    expect(old?.[0]).toBe("2d");
   });
 });

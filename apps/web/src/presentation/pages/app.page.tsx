@@ -6,7 +6,6 @@ import type { UniverseSystem } from "@yomawari/shared/universe";
 import { jumpDistances } from "../../domain/jump-distance.service";
 import { DismissibleNotice } from "../atoms/dismissible-notice.component";
 import type { MapColorMode } from "../atoms/map-mode-switch.component";
-import { SegmentedSwitch } from "../atoms/segmented-switch.component";
 import { useActivity } from "../hooks/use-activity.hook";
 import { useApiResult } from "../hooks/use-api-result.hook";
 import { useAuth } from "../hooks/use-auth.hook";
@@ -30,16 +29,17 @@ import { SystemSearch } from "../molecules/system-search.component";
 import { useIntelLogsFor } from "../providers/intel-logs.provider";
 import { LocalPanel } from "../organisms/local-panel.component";
 import { ReportFeed } from "../organisms/report-feed.component";
-import { SystemPanel } from "../organisms/system-panel.component";
+import { SystemDock } from "../organisms/system-dock.component";
 import { UniverseMap } from "../organisms/universe-map.component";
 import { AppShellTemplate } from "../templates/app-shell.template";
 import { SplitViewTemplate } from "../templates/split-view.template";
 import styles from "./app.module.scss";
 
 /**
- * The map page: the whole universe, with a search to find a system, and beside it the information
- * panel (Local analysis; below it the feed of enemy reports or the selected system). The header ends with the EVE Online login and the
- * link to the about page; the map and the panel fill the rest of the window.
+ * The map page: the whole universe, with a search to find a system, below it the dock of the
+ * selected system, and beside them the information panel (Local analysis; below it the feed of
+ * enemy reports). The header ends with the EVE Online login and the link to the about page; the
+ * map and the panel fill the rest of the window.
  */
 export function AppPage() {
   const { t } = useTranslation();
@@ -82,8 +82,9 @@ export function AppPage() {
   const [following, setFollowing] = useFollowPlayer();
   // Here, not in the feed, so that they stay when it moves between the panel and its window.
   const [feedFilter, setFeedFilter] = useFeedFilter();
-  // What the panel's lower part shows: the feed of reports, or the selected system.
-  const [panelView, setPanelView] = useState<"feed" | "system">("feed");
+  // Whether the dock of the selected system is open: the user's picks open it, its button closes
+  // it. Following only changes what an open dock shows.
+  const [dockOpen, setDockOpen] = useState(false);
   // While following, the character's system becomes the selected one: when first located, when it
   // changes and when following is switched on. A click or a search pick stands until the next of
   // these. Set while rendering, not in an effect (react.dev: "You might not need an effect").
@@ -99,8 +100,9 @@ export function AppPage() {
     character !== null && player.status === "located"
       ? [{ characterId: character.id, name: character.name, systemId: player.systemId }]
       : undefined;
-  // Sovereignty standing relations: loaded only in sovereignty mode, refreshed when login changes.
-  const sovereignty = useSovereignty(colorMode === "sovereignty", characterId);
+  // Sovereignty standing relations: loaded for the sovereignty mode and the dock, refreshed when
+  // login changes.
+  const sovereignty = useSovereignty(colorMode === "sovereignty" || dockOpen, characterId);
   // Per-system activity statistics: loaded only in activity mode.
   const activity = useActivity(colorMode === "activity");
   // Active gangs: loaded ONLY in threats mode so default Security mode makes zero threat requests.
@@ -135,16 +137,25 @@ export function AppPage() {
   const distances = noGates ? null : reachable;
   const selectedSystem = useMemo(() => {
     if (universe.status !== "ok") return null;
-    const { systems, regions, constellations } = universe.value;
+    const { systems, regions } = universe.value;
     const system = systems.find(({ id }) => id === selected);
     if (system === undefined) return null;
     return {
       ...system,
       regionName: regions.find(({ id }) => id === system.regionId)?.name ?? null,
-      constellationName:
-        constellations.find(({ id }) => id === system.constellationId)?.name ?? null,
     };
   }, [universe, selected]);
+  // Who holds the selected system, as far as known: nothing when unheld or not loaded.
+  const relation =
+    sovereignty.status === "ok" && selected !== null
+      ? sovereignty.relations.get(selected)
+      : undefined;
+  const held =
+    sovereignty.status === "ok" && relation !== undefined
+      ? sovereignty.personalized
+        ? relation
+        : "claimed"
+      : null;
   // One message at a time, below the header: a failed login (from the address), a failed log out,
   // or a search pick in J-space.
   const [notice, setNotice] = useState<
@@ -164,12 +175,12 @@ export function AppPage() {
     }
     setSelected(system.id);
     setFound({ id: system.id });
+    setDockOpen(true);
     setNotice((previous) => (previous === "search.wormhole" ? null : previous));
   }, []);
   // Kept the same over renders, so that the feed is not drawn again with each one.
   const openFromFeed = useCallback(
     (id: number) => {
-      // The feed stays: the user is reading it.
       const system = systemsById?.get(id);
       if (system !== undefined) goTo(system);
     },
@@ -209,8 +220,6 @@ export function AppPage() {
             result={search}
             onPick={(system) => {
               setText("");
-              // The user asked for this system: show it.
-              setPanelView("system");
               goTo(system);
             }}
           />
@@ -246,6 +255,7 @@ export function AppPage() {
     >
       <SplitViewTemplate
         separatorLabel={t("panel.resize")}
+        dockSeparatorLabel={t("system.resize")}
         panelSeparatorLabel={t("panel.resizeParts")}
         panelLabel={t("panel.label")}
         main={
@@ -273,53 +283,45 @@ export function AppPage() {
             onPick={(id) => {
               // The ring moves to the clicked system; the zoom and pan stay where they are.
               setSelected(id);
-              setPanelView("system");
+              setDockOpen(true);
               setNotice((previous) => (previous === "search.wormhole" ? null : previous));
             }}
           />
         }
+        {...(dockOpen &&
+          selectedSystem !== null && {
+            dock: (
+              <SystemDock
+                // A new system starts at the top of its list.
+                key={selectedSystem.id}
+                system={selectedSystem}
+                jumps={distances?.get(selectedSystem.id) ?? null}
+                sovereignty={held}
+                onClose={() => {
+                  setDockOpen(false);
+                  title.current?.focus();
+                }}
+              />
+            ),
+          })}
         // A result holds what this login may see, so it does not outlive it.
         panelTop={<LocalPanel key={characterId ?? "loggedOut"} />}
         panelBottom={
-          <div className={styles.lower}>
-            <SegmentedSwitch
-              label={t("panel.view")}
-              options={[
-                { value: "feed", text: t("panel.feed") },
-                { value: "system", text: t("panel.system") },
-              ]}
-              value={panelView}
-              onChange={setPanelView}
-            />
-            {/* Hidden rather than removed: the feed keeps what it has seen. */}
-            <div className={styles.view} hidden={panelView !== "feed"}>
-              {feedWindow === null ? (
-                feed
-              ) : (
-                <div className={styles.detached}>
-                  <p>{t("feed.window.detached")}</p>
-                  <button type="button" onClick={closeFeedWindow}>
-                    {t("feed.window.close")}
-                  </button>
-                </div>
-              )}
-            </div>
+          <>
+            {feedWindow === null ? (
+              feed
+            ) : (
+              <div className={styles.detached}>
+                <p>{t("feed.window.detached")}</p>
+                <button type="button" onClick={closeFeedWindow}>
+                  {t("feed.window.close")}
+                </button>
+              </div>
+            )}
             {/* A portal keeps the same React tree: texts, data and clicks work as in the panel. */}
             {feedWindow !== null &&
               createPortal(<div className={styles.window}>{feed}</div>, feedWindow.document.body)}
-            {panelView === "system" && (
-              <div className={styles.view}>
-                <SystemPanel
-                  system={selectedSystem}
-                  report={reports.find(({ systemId }) => systemId === selected)}
-                  killRecords={records.filter(({ systemId }) => systemId === selected)}
-                  now={now}
-                  reportMinutes={reportMinutes}
-                  reportsComplete={complete}
-                />
-              </div>
-            )}
-          </div>
+          </>
         }
       />
     </AppShellTemplate>

@@ -13,16 +13,14 @@ interface KillGroupProps {
   kills: readonly KillRecord[];
   /** The time ages are counted to. */
   now: number;
-  /** Every one who did it that is listed (the panel), rather than two. */
-  detailed?: boolean;
 }
 
 /** A line for each victim, marked as destroyed and labelled, then once who did it. */
-export function KillGroup({ kills, now, detailed = false }: KillGroupProps) {
+export function KillGroup({ kills, now }: KillGroupProps) {
   const { t } = useTranslation();
   const attackers = kills[0]?.attackers;
   if (!attackers) return null;
-  const shown = attackers.pilots.slice(0, detailed ? undefined : SHORT_ATTACKERS);
+  const shown = attackers.pilots.slice(0, SHORT_ATTACKERS);
   const rows = reportRows({ ...attackers, pilots: shown }, false);
   const pilots = rows.filter((row) => row.kind === "pilot");
   const rest = rows.flatMap((row: ReportRow) =>
