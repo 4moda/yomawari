@@ -1525,6 +1525,8 @@ test("the dock below the map sums up the selected system and lists its kills (se
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
+  // The search glides there: the map is measured below, so wait until it has arrived.
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
   await expect.poll(height).toBe(kept);
   await dockSeparator.dblclick(); // back to the height it started with
   await expect.poll(height).toBe(full);
