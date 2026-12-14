@@ -22,6 +22,7 @@ const zkbParticipantSchema = z.object({
   corporation_id: optionalPositiveIdSchema,
   alliance_id: optionalPositiveIdSchema,
   ship_type_id: optionalPositiveIdSchema,
+  final_blow: z.boolean().optional(),
 });
 
 const zkbMetaSchema = z.object({
@@ -66,14 +67,19 @@ export class ZkillboardError extends Error {
   }
 }
 
-/** Translates one entry; `fetchedAt` stands in for a missing `killmail_time`. */
+/**
+ * Translates one entry; `fetchedAt` stands in for a missing `killmail_time`. The attacker who dealt
+ * the final blow comes first.
+ */
 export function toKillmail(entry: ZkbKillEntry, systemId: number, fetchedAt: Date): Killmail {
   return createKillmail({
     id: entry.killmail_id,
     occurredAt: entry.killmail_time !== undefined ? new Date(entry.killmail_time) : fetchedAt,
     systemId,
     victim: entry.victim !== undefined ? toParticipant(entry.victim) : EMPTY_PARTICIPANT,
-    attackers: (entry.attackers ?? []).map(toParticipant),
+    attackers: [...(entry.attackers ?? [])]
+      .sort((a, b) => Number(b.final_blow ?? false) - Number(a.final_blow ?? false))
+      .map(toParticipant),
     totalValue: entry.zkb?.totalValue ?? 0,
   });
 }

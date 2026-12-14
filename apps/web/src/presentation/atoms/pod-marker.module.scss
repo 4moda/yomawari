@@ -7,6 +7,13 @@
   text-decoration: none;
 }
 
+// In a narrow list the ship's name needs the room: the card, a narrow column, a phone.
+@container (width < 30rem) {
+  .value {
+    display: none;
+  }
+}
+
 .pod:hover,
 .pod:focus-visible {
   text-decoration: underline;

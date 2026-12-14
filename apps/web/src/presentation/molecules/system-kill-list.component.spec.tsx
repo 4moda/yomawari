@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../providers/i18n.provider";
 import { SystemKillList } from "./system-kill-list.component";
 
-const kill = {
+const kill: SystemKillDto = {
   killmailId: 140000001,
   occurredAt: "2026-12-12T11:55:00.000Z",
   victimShipTypeId: 587,
@@ -15,69 +15,54 @@ const kill = {
   victimCorporationName: "Some Corp",
   victimAllianceId: 99000001,
   victimAllianceName: "Some Alliance",
-  victimStanding: "terrible" as SystemKillDto["victimStanding"],
+  victimTicker: "SOME",
+  victimStanding: "terrible",
+  attackerShipTypeId: 603,
+  attackerShipName: "Merlin",
   attackerCount: 3,
   totalValue: 1_234_000_000,
   pod: null,
 };
 
-function show(kills: (typeof kill)[] | Parameters<typeof SystemKillList>[0]["kills"]) {
+const pod = {
+  killmailId: 140000002,
+  occurredAt: "2026-12-12T11:58:00.000Z",
+  totalValue: 20_000,
+};
+
+function show(kills: SystemKillDto[]) {
   render(<SystemKillList kills={kills} observedAt="2026-12-12T12:00:00.000Z" />, {
     wrapper: I18nProvider,
   });
-  // Without the row of column names.
-  return screen
-    .getAllByRole("row")
-    .slice(1)
-    .map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent));
+  return screen.getAllByRole("listitem");
 }
 
 describe("SystemKillList", () => {
-  it("shows one line with the age, ship, victim, its groups, attackers and value", () => {
-    const [cells] = show([kill]);
+  it("shows one line with the label, names, attackers, value and age", () => {
+    const [row] = show([kill]);
 
-    expect(cells).toEqual([
-      "5m",
-      "Rifter",
-      "Kill Some Pilot",
-      "Some Corp · Some Alliance",
-      "3",
-      "1.2B",
-    ]);
+    expect(row?.textContent).toBe("KillRifterSOMESome Pilot×31.2B5m");
     expect(screen.getByText("5m").title).toBe("Dec 12, 11:55 EVE");
-    expect(screen.getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
-      "Age",
-      "Ship",
-      "Victim",
-      "Corporation · alliance",
-      "Attackers",
-      "ISK",
+  });
+
+  it("shows the victim's ship and face, and the ship of the final blow", () => {
+    const [row] = show([kill]);
+
+    expect([...(row?.querySelectorAll("img") ?? [])].map((i) => i.getAttribute("src"))).toEqual([
+      "https://images.evetech.net/types/587/render?size=64",
+      "https://images.evetech.net/characters/91000001/portrait?size=64",
+      "https://images.evetech.net/types/603/render?size=64",
     ]);
+    expect(
+      screen.getByRole("img", { name: "Merlin: final blow or first listed. 3 attackers" }),
+    ).toBeTruthy();
   });
 
-  it("marks the pod in the ship's cell, with what it was worth", () => {
-    const pod = {
-      killmailId: 140000002,
-      occurredAt: "2026-12-12T11:56:00.000Z",
-      totalValue: 20_000,
-    };
+  it("marks the pod beside the ship, and counts the age from it", () => {
+    const [row] = show([{ ...kill, pod }]);
 
-    const [cells] = show([{ ...kill, pod }]);
-
-    expect(cells?.[1]).toBe("Rifter+ pod 20K");
-    expect(screen.getByRole("link", { name: /^Pod lost too at 11:56 EVE/ })).toBeTruthy();
-  });
-
-  it("counts the age from the pod, if that went too", () => {
-    const pod = {
-      killmailId: 140000002,
-      occurredAt: "2026-12-12T11:58:00.000Z",
-      totalValue: 20_000,
-    };
-
-    const [cells] = show([{ ...kill, pod }]);
-
-    expect(cells?.[0]).toBe("2m");
+    expect(row?.textContent).toContain("Rifter+ pod 20K");
+    expect(screen.getByRole("link", { name: /^Pod lost too at 11:58 EVE/ })).toBeTruthy();
     expect(screen.getByText("2m").title).toBe("Dec 12, 11:58 EVE");
   });
 
@@ -99,30 +84,34 @@ describe("SystemKillList", () => {
     vi.useRealTimers();
   });
 
-  it("links to the kill and each name on zKillboard in a new tab", () => {
-    show([kill]);
+  it("links to the kill, the pilot, the ship and the alliance on zKillboard", () => {
+    const [row] = show([kill]);
 
-    const links = screen.getAllByRole("link");
-    expect(links.map((link) => link.getAttribute("href"))).toEqual([
-      "https://zkillboard.com/ship/587/",
+    // Those for keys and readers; the pictures and the name are the pointer's second way there.
+    expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
       "https://zkillboard.com/kill/140000001/",
       "https://zkillboard.com/character/91000001/",
-      "https://zkillboard.com/corporation/98000001/",
+      "https://zkillboard.com/ship/587/",
       "https://zkillboard.com/alliance/99000001/",
     ]);
-    for (const link of links) {
+    for (const link of row?.querySelectorAll("a") ?? []) {
       expect(link.getAttribute("target")).toBe("_blank");
       expect(link.getAttribute("rel")).toBe("noopener noreferrer");
     }
   });
 
-  it("leaves unknown names empty, and counts hours and days", () => {
+  it("names the corporation while no ticker is known, and copes without pictures", () => {
     const nameless = {
       ...kill,
+      victimShipTypeId: null,
       victimShipName: null,
+      victimCharacterId: null,
       victimName: null,
-      victimAllianceId: 99000001,
+      victimAllianceId: null,
       victimAllianceName: null,
+      victimTicker: null,
+      attackerShipTypeId: null,
+      attackerShipName: null,
       attackerCount: 1,
     };
     const [corpOnly, old] = show([
@@ -130,7 +119,8 @@ describe("SystemKillList", () => {
       { ...nameless, killmailId: 2, occurredAt: "2026-12-10T09:00:00.000Z" },
     ]);
 
-    expect(corpOnly).toEqual(["3h", "Unknown ship", "Kill ", "Some Corp", "1", "1.2B"]);
-    expect(old?.[0]).toBe("2d");
+    expect(corpOnly?.querySelector("img")).toBeNull();
+    expect(corpOnly?.textContent).toBe("Kill??Unknown shipSome Corp?×11.2B3h");
+    expect(old?.textContent).toContain("2d");
   });
 });

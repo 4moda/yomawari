@@ -112,6 +112,7 @@ function makeController(
       },
       // Nothing saved yet.
       { get: () => Promise.resolve(null), put: () => Promise.resolve() },
+      { knownTickers: () => new Map() },
       () => NOW,
     ),
     new GetRecentKillsUseCase(
@@ -309,7 +310,10 @@ describe("ActivityController", () => {
           victimCorporationName: null,
           victimAllianceId: null,
           victimAllianceName: null,
+          victimTicker: null,
           victimStanding: "neutral",
+          attackerShipTypeId: null,
+          attackerShipName: null,
           attackerCount: 0,
           totalValue: 1000,
           pod: null,

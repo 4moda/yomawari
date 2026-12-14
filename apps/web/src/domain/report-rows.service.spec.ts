@@ -82,4 +82,13 @@ describe("the pilots whom kills name", () => {
 
     expect([...namedInKills(kills)]).toEqual([4, 1, 2]);
   });
+
+  it("names those of the first kill when others list the same attackers in another order", () => {
+    const kills = [
+      kill(pilot(4, "Lost"), attackers(3, 0, some)),
+      kill(pilot(5, "Also lost"), attackers(3, 0, [...some].reverse())),
+    ];
+
+    expect([...namedInKills(kills)]).toEqual([4, 5, 1, 2]);
+  });
 });

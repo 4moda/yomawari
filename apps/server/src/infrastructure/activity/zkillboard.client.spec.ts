@@ -77,6 +77,17 @@ describe("zKillboard killmail translation", () => {
     expect(zkbKillEntrySchema.safeParse(entry).success).toBe(true);
   });
 
+  it("puts the attacker who dealt the final blow first", () => {
+    const entry = zkbKillEntrySchema.parse({
+      killmail_id: 1,
+      attackers: [{ ship_type_id: 587 }, { ship_type_id: 603, final_blow: true }],
+    });
+
+    expect(toKillmail(entry, 30000142, FETCHED).attackers.map((a) => a.shipTypeId)).toEqual([
+      603, 587,
+    ]);
+  });
+
   it("refuses an entry without a killmail id", () => {
     expect(zkbKillEntrySchema.safeParse({ killmail_id: "x" }).success).toBe(false);
   });

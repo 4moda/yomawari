@@ -53,7 +53,10 @@ function fakeApi() {
               victimCorporationName: null,
               victimAllianceId: 99000001,
               victimAllianceName: null,
+              victimTicker: null,
               victimStanding: "neutral",
+              attackerShipTypeId: null,
+              attackerShipName: null,
               attackerCount: 2,
               totalValue: 5_000_000,
               pod: null,
@@ -181,15 +184,15 @@ describe("SystemDock", () => {
     vi.useFakeTimers();
     const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
     const api = fakeApi();
-    const dock = show(api);
+    show(api);
     await pass(0);
-    expect(dock.textContent).toContain("1hRifter");
+    expect(screen.getByText("1h")).toBeTruthy();
 
     api.systemKills.mockResolvedValue({ kind: "error", code: "unavailable" });
     await pass(60 * 60_000);
 
     expect(screen.getByRole("alert").textContent).toBe("Could not refresh, showing older data.");
-    expect(dock.textContent).toContain("2hRifter");
+    expect(screen.getByText("2h")).toBeTruthy();
     vi.useRealTimers();
   });
 
