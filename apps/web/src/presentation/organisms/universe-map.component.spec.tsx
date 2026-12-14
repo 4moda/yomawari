@@ -643,6 +643,68 @@ describe("UniverseMap", () => {
     }
   });
 
+  it("pans just enough for the ringed system when the map gets lower", () => {
+    const observers: ResizeObserverCallback[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          observers.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.useFakeTimers();
+    try {
+      // One more system, above the middle of the 1000 x 1000 box.
+      const north = system(30000999, "North", 10000002, "null", { x: 500, y: 100 });
+      const { container } = render(
+        <UniverseMap
+          universe={{
+            status: "ok",
+            value: { ...universe, systems: [...universe.systems, north] },
+          }}
+          {...noPick}
+          selected={north.id}
+        />,
+        { wrapper: I18nProvider },
+      );
+      const svg = container.querySelector<SVGSVGElement>("svg[aria-label]");
+      const layer = svg?.querySelector(":scope > g");
+      if (!svg || !layer) throw new Error("no map");
+      const resize = (height: number) => {
+        svg.getBoundingClientRect = () => ({ width: 1000, height }) as DOMRect;
+        act(() => {
+          for (const callback of observers) callback([], {} as ResizeObserver);
+        });
+      };
+      // As wide as the box and twice as high: the box is in the middle of the screen.
+      resize(2000);
+      const press = (name: string) => {
+        fireEvent.click(screen.getByRole("button", { name }));
+        act(() => {
+          vi.runAllTimers();
+        });
+      };
+      // Around the middle: the system goes up, above where a box-sized map ends.
+      press("Zoom in");
+      const before = transformOf(layer);
+      // Lower, but the system is still well inside: nothing moves.
+      resize(1600);
+      expect(transformOf(layer)).toEqual(before);
+
+      // So low that the system is above the top edge: it comes back to 24 px inside, and no further.
+      resize(1000);
+      const after = transformOf(layer);
+      expect(after.k).toBe(before.k);
+      expect(100 * after.k + after.y).toBeCloseTo(24);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("does not render again for a gesture that moves nothing", () => {
     const onRender = vi.fn();
     render(

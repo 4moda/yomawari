@@ -49,6 +49,7 @@ import {
 } from "../../domain/universe-paths.service";
 import { dotSize, nearestSystem } from "../../domain/universe-pick.service";
 import { jumpDistance } from "../../domain/jump-distance.service";
+import { panToKeep } from "../../domain/keep-in-view.service";
 import { placeReports } from "../../domain/report-layout.service";
 import { ageMinutes, type KillRecord, newestEnemies, type Report } from "../../domain/report.value";
 import { COAST_MS, coastBy, type DragMove, easeCoast } from "../../domain/drag-coast.service";
@@ -393,7 +394,8 @@ function viewOf(
  *
  * Each of `pilots` is marked with its portrait and name. While `following`, the map glides to the
  * character (`player`) when it moves, keeping the zoom (from far out, to where the names start), and
- * a drag stops following.
+ * a drag stops following. When the map changes size (the dock below it opens or is resized), it
+ * pans just enough for the selected system to stay in sight.
  */
 function UniverseSvg({
   universe,
@@ -532,6 +534,11 @@ function UniverseSvg({
   useLayoutEffect(() => {
     followRef.current = { following: following && playerId !== null, onFollowingChange };
   }, [following, playerId, onFollowingChange]);
+  // For the resize observer, which is set up once.
+  const ringedRef = useRef(ringed);
+  useLayoutEffect(() => {
+    ringedRef.current = ringed;
+  }, [ringed]);
   // J-space is in the universe file but not on the map; abyssal space is not even in the file.
   const offMapName =
     playerId !== null && here === undefined
@@ -672,6 +679,27 @@ function UniverseSvg({
     // A new size of the svg changes the area on the screen and the units per pixel. jsdom has no
     // ResizeObserver.
     let settled: ReturnType<typeof setTimeout> | undefined;
+    // What the screen showed at the last size, to tell whether the new one cuts the ringed system
+    // off.
+    let screen: MapView | null = null;
+    const keepRinged = () => {
+      // Where the map is, or is gliding to.
+      const transform = glideFrom(svg, target);
+      const before = screen;
+      screen = viewOf(svg, transform, { width, height });
+      const system = ringedRef.current;
+      if (before === null || system === undefined) return;
+      const [x, y] = transform.apply([system.x, system.y]);
+      const by = panToKeep({ x, y }, before, screen);
+      if (by.x === 0 && by.y === 0) return;
+      const moved = behaviour.constrain()(
+        transform.translate(by.x / transform.k, by.y / transform.k),
+        whole,
+        whole,
+      );
+      if (target.current === null) behaviour.transform(selection, moved);
+      else zoomTo(behaviour, svg, target, moved);
+    };
     const resize =
       typeof ResizeObserver === "undefined"
         ? null
@@ -681,6 +709,7 @@ function UniverseSvg({
             if (shownWidth === 0 || shownHeight === 0) return;
             const { unit } = viewOf(svg, zoomTransform(svg), { width, height });
             svg.style.setProperty("--map-unit", String(unit));
+            keepRinged();
             clearTimeout(settled);
             settled = setTimeout(() => {
               place(zoomTransform(svg));
