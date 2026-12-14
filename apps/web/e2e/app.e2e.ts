@@ -2048,7 +2048,7 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
   );
   // In Jita, with following off so that the map stays where the test puts it.
   await page.addInitScript(() => {
-    localStorage.setItem("yomawari.follow-player", "false");
+    localStorage.setItem("yomawari.follow-player", "off");
   });
   await page.route("**/api/location", (route) =>
     route.fulfill({ json: { status: "located", systemId: 30000142 } }),
