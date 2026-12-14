@@ -35,7 +35,8 @@ const ships: GangShipSource = {
 
 const noIntel: GangIntelSource = { fetchIntel: () => Promise.resolve([]) };
 const noFriends: GangFriendSource = {
-  friendsOf: () => Promise.resolve({ relationOf: () => "neutral", personalized: false }),
+  friendsOf: () =>
+    Promise.resolve({ relationOf: () => "neutral", bandOf: () => "neutral", personalized: false }),
 };
 
 describe("ThreatController", () => {

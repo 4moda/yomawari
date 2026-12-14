@@ -1,3 +1,4 @@
+import type { SystemKillDto } from "@yomawari/shared/activity";
 import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../providers/i18n.provider";
@@ -10,6 +11,7 @@ const kill = {
   victimName: "Some Pilot",
   victimCorporationName: "Some Corp",
   victimAllianceName: "Some Alliance",
+  victimStanding: "terrible" as SystemKillDto["victimStanding"],
   attackerCount: 3,
   totalValue: 1_234_000_000,
 };
@@ -29,7 +31,14 @@ describe("SystemKillList", () => {
   it("shows one line with the age, ship, victim, its groups, attackers and value", () => {
     const [cells] = show([kill]);
 
-    expect(cells).toEqual(["5m", "Rifter", "Some Pilot", "Some Corp · Some Alliance", "3", "1.2B"]);
+    expect(cells).toEqual([
+      "5m",
+      "Rifter",
+      "Kill Some Pilot",
+      "Some Corp · Some Alliance",
+      "3",
+      "1.2B",
+    ]);
     expect(screen.getByText("5m").title).toBe("Dec 12, 11:55 EVE");
     expect(screen.getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
       "Age",
@@ -39,6 +48,12 @@ describe("SystemKillList", () => {
       "Attackers",
       "ISK",
     ]);
+  });
+
+  it("labels each kill by the standing towards its victim", () => {
+    show([{ ...kill, victimStanding: "friendly" }]);
+
+    expect(screen.getByText("Loss")).toBeTruthy();
   });
 
   it("lets the ages go on while the list stays on screen", () => {
@@ -75,7 +90,7 @@ describe("SystemKillList", () => {
       { ...nameless, killmailId: 2, occurredAt: "2026-12-10T09:00:00.000Z" },
     ]);
 
-    expect(corpOnly).toEqual(["3h", "Unknown ship", "", "Some Corp", "1", "1.2B"]);
+    expect(corpOnly).toEqual(["3h", "Unknown ship", "Kill ", "Some Corp", "1", "1.2B"]);
     expect(old?.[0]).toBe("2d");
   });
 });

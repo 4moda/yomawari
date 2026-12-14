@@ -22,6 +22,8 @@ export interface IntelPilotDto {
   readonly corporationName: string | null;
   readonly allianceId: number | null;
   readonly allianceName: string | null;
+  /** The alliance's, else the corporation's; null while not known. */
+  readonly ticker: string | null;
   /** The viewer's friend (own corporation or alliance, or a positive contact): not an enemy. */
   readonly friendly: boolean;
 }

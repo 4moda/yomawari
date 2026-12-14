@@ -42,6 +42,7 @@ function setup(reports: readonly KeptReport[], affiliations = AFFILIATIONS) {
       affiliationsOf: () => Promise.resolve(affiliations),
       resolveNames: (ids) => Promise.resolve(new Map(ids.map((id) => [id, `Name ${String(id)}`]))),
       resolveShipGroups: () => Promise.resolve(new Map([[2, 25]])),
+      knownTickers: () => new Map([[900, "PALS"]]),
     },
     {
       friendsOf: () =>
@@ -73,9 +74,15 @@ describe("GetIntelReportsUseCase", () => {
         corporationName: "Name 111",
         allianceId: null,
         allianceName: null,
+        ticker: null,
         friendly: false,
       },
-      expect.objectContaining({ name: "Good Friend", allianceName: "Name 900", friendly: true }),
+      expect.objectContaining({
+        name: "Good Friend",
+        allianceName: "Name 900",
+        ticker: "PALS",
+        friendly: true,
+      }),
     ]);
     expect(result.reports[0]?.ships).toEqual([
       { shipTypeId: 2, shipGroupId: 25, shipName: "Name 2", count: 2 },

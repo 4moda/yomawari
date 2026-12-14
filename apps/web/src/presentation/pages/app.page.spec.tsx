@@ -135,7 +135,13 @@ function fakeActivity() {
     systemKills: vi.fn<ActivityApi["systemKills"]>((systemId) =>
       Promise.resolve({
         kind: "ok",
-        value: { systemId, kills: [], missing: null, observedAt: "2026-12-09T09:00:00.000Z" },
+        value: {
+          systemId,
+          kills: [],
+          missing: null,
+          personalized: true,
+          observedAt: "2026-12-09T09:00:00.000Z",
+        },
       }),
     ),
     systems: vi.fn<ActivityApi["systems"]>(() =>
@@ -561,7 +567,7 @@ describe("AppPage", () => {
     await screen.findByRole("img", { name: "Universe map" });
 
     expect(panel.contains(screen.getByRole("region", { name: "Local" }))).toBe(true);
-    expect(panel.contains(screen.getByRole("region", { name: "Enemy reports" }))).toBe(true);
+    expect(panel.contains(screen.getByRole("region", { name: "Recent reports" }))).toBe(true);
     expect(screen.queryByRole("region", { name: "Selected system" })).toBeNull();
   });
 
@@ -626,6 +632,16 @@ describe("AppPage", () => {
         truncated: false,
         personalized: true,
         observedAt,
+        records: [
+          {
+            killmailId: 1,
+            systemId: 30000142,
+            occurredAt: observedAt,
+            victim: { characterId: 2, name: "Some Victim", standing: "neutral" },
+            attackers: { playerCount: 0, ships: [], pilots: [] },
+          },
+        ],
+        recordsTruncated: false,
         kills: [
           {
             systemId: 30000142,
@@ -656,12 +672,12 @@ describe("AppPage", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Show Jita on the map" }));
 
     expect(map.querySelector("g")?.getAttribute("transform")).toMatch(/scale\(16\)$/);
-    expect(screen.getByRole("region", { name: "Enemy reports" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Recent reports" })).toBeTruthy();
     expect(screen.getByRole("region", { name: "Selected system" }).textContent).toContain("Jita");
 
     // The feed moves to its own window with its filters; a row there still takes the map along.
-    fireEvent.change(screen.getByRole("combobox", { name: "Kind" }), {
-      target: { value: "enemies" },
+    fireEvent.change(screen.getByRole("combobox", { name: "Source" }), {
+      target: { value: "zkillboard" },
     });
     // An iframe's document has a window of its own, which Testing Library needs.
     const frame = document.body.appendChild(document.createElement("iframe"));
@@ -676,9 +692,11 @@ describe("AppPage", () => {
     expect(await screen.findByText("The feed is in its own window.")).toBeTruthy();
     // Asked for now: opening replaced the empty document's body.
     const there = within(own.document.body);
-    expect(there.getByRole("region", { name: "Enemy reports" })).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "Enemy reports" })).toBeNull();
-    expect(there.getByRole<HTMLSelectElement>("combobox", { name: "Kind" }).value).toBe("enemies");
+    expect(there.getByRole("region", { name: "Recent reports" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Recent reports" })).toBeNull();
+    expect(there.getByRole<HTMLSelectElement>("combobox", { name: "Source" }).value).toBe(
+      "zkillboard",
+    );
     expect(there.queryByRole("button", { name: "Open the feed in its own window" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Close the system dock" }));
     fireEvent.click(there.getByRole("button", { name: "Show Jita on the map" }));
@@ -687,7 +705,9 @@ describe("AppPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show it here" }));
     expect(own.close).toHaveBeenCalled();
     expect(own.document.body.textContent).toBe("");
-    expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Kind" }).value).toBe("enemies");
+    expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Source" }).value).toBe(
+      "zkillboard",
+    );
 
     popup.mockReturnValue(null);
     fireEvent.click(screen.getByRole("button", { name: "Open the feed in its own window" }));

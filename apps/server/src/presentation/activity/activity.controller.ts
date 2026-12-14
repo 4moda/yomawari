@@ -85,9 +85,14 @@ export class ActivityController {
       return apiError("unavailable", "zKillboard has blocked the live feed", blocked.toISOString());
     }
     try {
-      const { kills, since, truncated, personalized, observedAt } =
+      const { kills, records, recordsTruncated, since, truncated, personalized, observedAt } =
         await this.getRecentKills.execute(viewer, minutes);
       return {
+        records: records.map((record) => ({
+          ...record,
+          occurredAt: record.occurredAt.toISOString(),
+        })),
+        recordsTruncated,
         kills: kills.map(({ attackers, losses, ...kill }) => ({
           ...kill,
           occurredAt: kill.occurredAt.toISOString(),
@@ -106,9 +111,10 @@ export class ActivityController {
     }
   }
 
-  /** The latest killmails of the system in the query's `systemId`. */
+  /** The latest killmails of the system in the query's `systemId`; `viewer` tells friends apart. */
   async kills(
     query: Readonly<Record<string, string>>,
+    viewer: ViewerAuth | null,
   ): Promise<SystemKillsResponse | ApiErrorResponse> {
     const text = query[ACTIVITY_SYSTEM_ID_PARAM] ?? "";
     const systemId = /^\d+$/.test(text) ? Number(text) : 0;
@@ -116,13 +122,15 @@ export class ActivityController {
       return apiError("badRequest", `${ACTIVITY_SYSTEM_ID_PARAM} must be a solar system id`);
     }
     try {
-      const { kills, missing, observedAt } = await this.getSystemKills.execute(
+      const { kills, missing, personalized, observedAt } = await this.getSystemKills.execute(
         toSystemId(systemId),
+        viewer,
       );
       return {
         systemId,
         kills: kills.map((kill) => ({ ...kill, occurredAt: kill.occurredAt.toISOString() })),
         missing,
+        personalized,
         observedAt: observedAt.toISOString(),
       };
     } catch (error) {

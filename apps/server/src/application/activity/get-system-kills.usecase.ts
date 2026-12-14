@@ -4,6 +4,12 @@ import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
 import type { SystemId } from "../../shared-kernel/system-id.value";
 import { ENTITY_NAME_SOURCE_TOKEN, type EntityNameSource } from "./entity-name-source.port";
+import {
+  FRIEND_SOURCE_TOKEN,
+  type FriendSource,
+  type VictimStanding,
+  type ViewerAuth,
+} from "./friend-source.port";
 import { KILLMAIL_SOURCE_TOKEN, type KillmailSource } from "./killmail-source.port";
 import {
   SYSTEM_KILL_SOURCE_TOKEN,
@@ -25,6 +31,7 @@ export interface SystemKill {
   readonly victimName: string | null;
   readonly victimCorporationName: string | null;
   readonly victimAllianceName: string | null;
+  readonly victimStanding: VictimStanding;
   readonly attackerCount: number;
   readonly totalValue: number;
 }
@@ -34,27 +41,55 @@ export interface SystemKillsResult {
   readonly kills: readonly SystemKill[];
   /** What may be missing from `kills` (`SystemKillsResponse.missing`). */
   readonly missing: SystemKillsResponse["missing"];
+  /** Whether the viewer's standings were read. */
+  readonly personalized: boolean;
   readonly observedAt: Date;
 }
+
+/** What is the same for every viewer: the kills, with the ids to tell friends by. */
+type Loaded = Omit<SystemKillsResult, "kills" | "personalized"> & {
+  readonly kills: readonly (Omit<SystemKill, "victimStanding"> & {
+    readonly victim: SystemKillmail["victim"];
+  })[];
+};
 
 /**
  * The latest killmails of one system with the victims' names (docs/domain/contexts.md): the live
  * feed's (`KillmailSource`), filled up with older ones from the system list (`SystemKillSource`),
- * which lags behind. Calls for the same system that overlap share one answer. Rejects when the
+ * which lags behind. Calls for the same system that overlap share one load. Rejects when the
  * system list fails and the live feed has no kill of the system.
  */
 @injectable()
 export class GetSystemKillsUseCase {
-  private readonly inFlight = new Map<SystemId, Promise<SystemKillsResult>>();
+  private readonly inFlight = new Map<SystemId, Promise<Loaded>>();
 
   constructor(
     @inject(SYSTEM_KILL_SOURCE_TOKEN) private readonly killSource: SystemKillSource,
     @inject(ENTITY_NAME_SOURCE_TOKEN) private readonly nameSource: EntityNameSource,
     @inject(KILLMAIL_SOURCE_TOKEN) private readonly liveSource: KillmailSource,
+    @inject(FRIEND_SOURCE_TOKEN) private readonly friendSource: FriendSource,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  execute(systemId: SystemId): Promise<SystemKillsResult> {
+  async execute(systemId: SystemId, viewer: ViewerAuth | null = null): Promise<SystemKillsResult> {
+    const [loaded, friends] = await Promise.all([
+      this.shared(systemId),
+      this.friendSource.friendsOf(viewer),
+    ]);
+    return {
+      ...loaded,
+      personalized: friends.personalized,
+      kills: loaded.kills.map(({ victim, ...kill }) => ({
+        ...kill,
+        victimStanding:
+          viewer !== null && victim.characterId === viewer.characterId
+            ? "friendly"
+            : friends.bandOf(victim),
+      })),
+    };
+  }
+
+  private shared(systemId: SystemId): Promise<Loaded> {
     let pending = this.inFlight.get(systemId);
     if (pending === undefined) {
       pending = this.load(systemId).finally(() => {
@@ -65,7 +100,7 @@ export class GetSystemKillsUseCase {
     return pending;
   }
 
-  private async load(systemId: SystemId): Promise<SystemKillsResult> {
+  private async load(systemId: SystemId): Promise<Loaded> {
     const { killmails, missing } = await this.collect(systemId);
 
     const ids = new Set<number>();
@@ -83,6 +118,7 @@ export class GetSystemKillsUseCase {
       kills: killmails.map(({ id, occurredAt, victim, attackerCount, totalValue }) => ({
         killmailId: id,
         occurredAt,
+        victim,
         victimShipName: nameOf(victim.shipTypeId),
         victimName: nameOf(victim.characterId),
         victimCorporationName: nameOf(victim.corporationId),

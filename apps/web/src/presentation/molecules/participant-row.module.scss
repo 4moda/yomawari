@@ -1,0 +1,94 @@
+// The same columns in every row, so that ships and pilots line up.
+.row {
+  display: grid;
+  grid-template-columns: 1.1rem 18px 18px minmax(0, 6.5rem) minmax(0, 1fr) auto;
+  grid-template-areas: "lead portrait picture ship who tail";
+  align-items: center;
+  column-gap: 4px;
+  min-width: 0;
+
+  img,
+  .portrait > span,
+  .picture > span {
+    display: flex;
+    width: 18px;
+    height: 18px;
+  }
+}
+
+.lead {
+  grid-area: lead;
+  color: var(--color-text-muted);
+}
+
+.portrait {
+  grid-area: portrait;
+}
+
+.picture {
+  grid-area: picture;
+}
+
+.ship,
+.who {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ship {
+  grid-area: ship;
+
+  svg {
+    flex: none;
+  }
+}
+
+.who {
+  grid-area: who;
+}
+
+.tail {
+  grid-area: tail;
+  justify-self: end;
+  color: var(--color-text-muted);
+}
+
+.ship span,
+.name,
+.tag {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.name {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+a.name:hover,
+a.name:focus-visible {
+  text-decoration: underline;
+}
+
+.tag {
+  color: var(--color-text-muted);
+}
+
+.unknown {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+// Too narrow for one line (the hover card): the pilot goes under the ship.
+@container participants (max-width: 340px) {
+  .row {
+    grid-template-columns: 1.1rem 18px 18px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "lead portrait picture ship tail"
+      "lead portrait picture who tail";
+  }
+}

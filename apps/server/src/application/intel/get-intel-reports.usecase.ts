@@ -23,6 +23,8 @@ export interface IntelPilot {
   readonly corporationName: string | null;
   readonly allianceId: number | null;
   readonly allianceName: string | null;
+  /** The alliance's, else the corporation's; null while not known. */
+  readonly ticker: string | null;
   readonly friendly: boolean;
 }
 
@@ -85,6 +87,10 @@ export class GetIntelReportsUseCase {
       ),
     ]);
     const nameOf = (id: number | null) => (id === null ? null : (names.get(id) ?? null));
+    const tickers = this.directory.knownTickers(
+      [...affiliations.values()].flatMap((a) => (a.allianceId === null ? [a.corporationId] : [])),
+      [...affiliations.values()].flatMap((a) => (a.allianceId === null ? [] : [a.allianceId])),
+    );
 
     const pilotOf = ({ id, name }: ReportedPilot): IntelPilot => {
       const affiliation = affiliations.get(id);
@@ -97,6 +103,7 @@ export class GetIntelReportsUseCase {
         corporationName: nameOf(corporationId),
         allianceId,
         allianceName: nameOf(allianceId),
+        ticker: tickers.get(allianceId ?? corporationId ?? 0) ?? null,
         friendly: friends.relationOf({ characterId: id, corporationId, allianceId }) === "friendly",
       };
     };

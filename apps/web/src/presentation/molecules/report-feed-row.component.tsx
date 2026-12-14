@@ -1,16 +1,18 @@
 import type { UniverseSystem } from "@yomawari/shared/universe";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { ageMinutes, newestAt, type Report, sameAges } from "../../domain/report.value";
+import type { FeedEntry } from "../../domain/report-feed.service";
+import { ageMinutes } from "../../domain/report.value";
 import { SecurityBadge } from "../atoms/security-badge.component";
-import { ReportSides } from "./report-sides.component";
+import { ReportEntries } from "./report-entries.component";
 import styles from "./report-feed-row.module.scss";
 
+/** How many kills a row shows. */
+const ROW_KILLS = 3;
+
 interface ReportFeedRowProps {
-  report: Report;
+  entry: FeedEntry;
   system: Pick<UniverseSystem, "name" | "securityStatus" | "securityBand">;
-  /** Jumps through gates from where the character is; null when that is not known. */
-  jumps: number | null;
   now: number;
   /** New since the answer before: lit up for a moment. */
   fresh: boolean;
@@ -18,19 +20,20 @@ interface ReportFeedRowProps {
 }
 
 /**
- * One report of the feed. The whole row is clickable, since a button cannot hold the lists itself:
+ * One system of the feed. The whole row is clickable, since a button cannot hold the lists itself:
  * the system's button is the keyboard's way, and its click reaches the row like any other.
  */
-function Row({ report, system, jumps, now, fresh, onOpen }: ReportFeedRowProps) {
+function Row({ entry, system, now, fresh, onOpen }: ReportFeedRowProps) {
   const { t } = useTranslation();
-  const age = t("report.age", { count: ageMinutes(newestAt(report), now) });
+  const { systemId, kills, intel, jumps } = entry;
+  const age = t("report.age", { count: ageMinutes(entry.at, now) });
 
   return (
     <li
       className={`${styles.row ?? ""} ${fresh ? (styles.fresh ?? "") : ""}`}
       {...(fresh && { "data-fresh": true })}
       onClick={() => {
-        onOpen(report.systemId);
+        onOpen(systemId);
       }}
     >
       <p className={styles.head}>
@@ -42,29 +45,33 @@ function Row({ report, system, jumps, now, fresh, onOpen }: ReportFeedRowProps) 
           {system.name}
         </button>
         <SecurityBadge securityStatus={system.securityStatus} band={system.securityBand} />
+        {kills.length > 0 && <span className={styles.source}>{t("feed.kind.zkillboard")}</span>}
+        {intel && <span className={styles.source}>{t("feed.kind.intel")}</span>}
         <span className={styles.meta}>
           {jumps === null ? age : t("feed.jumpsAge", { count: jumps, age })}
         </span>
       </p>
-      <ReportSides report={report} now={now} flow />
+      <ReportEntries intel={intel} kills={kills} now={now} limit={ROW_KILLS} expandable />
     </li>
   );
 }
 
 /**
  * Memoized: a feed has hundreds of pilots, and most rows say the same after the next answer. The
- * sides are compared, not the report, which a filter of one kind makes anew.
+ * kills are compared one by one, not the entry, which each filtering makes anew.
  */
 export const ReportFeedRow = memo(Row, (before, after) => {
+  const [a, b] = [before.entry, after.entry];
+  const ages = (now: number) => [a.intel, ...a.kills].map((s) => s && ageMinutes(s.at, now));
   return (
-    before.report.systemId === after.report.systemId &&
-    before.report.enemies === after.report.enemies &&
-    before.report.losses === after.report.losses &&
-    before.report.intel === after.report.intel &&
+    a.systemId === b.systemId &&
+    a.jumps === b.jumps &&
+    a.intel === b.intel &&
+    a.kills.length === b.kills.length &&
+    a.kills.every((kill, i) => kill === b.kills[i]) &&
     before.system === after.system &&
-    before.jumps === after.jumps &&
     before.fresh === after.fresh &&
     before.onOpen === after.onOpen &&
-    sameAges(after.report, before.now, after.now)
+    ages(before.now).join() === ages(after.now).join()
   );
 });

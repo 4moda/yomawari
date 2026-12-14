@@ -8,13 +8,22 @@ export interface ViewerAuth {
   readonly scopes: readonly string[];
 }
 
+/** The viewer's standing towards a victim; "friendly" also for the viewer themselves. */
+export type VictimStanding = "friendly" | "neutral" | "bad" | "terrible";
+
 export interface FriendCheck {
   /** Only a `friendly` player counts as a friend. */
   relationOf(player: {
-    readonly characterId: number;
+    readonly characterId: number | null;
     readonly corporationId: number | null;
     readonly allianceId: number | null;
   }): "friendly" | "neutral" | "hostile";
+  /** The same, with the two hostile standings apart: "terrible" is below -5, "bad" the rest. */
+  bandOf(player: {
+    readonly characterId: number | null;
+    readonly corporationId: number | null;
+    readonly allianceId: number | null;
+  }): VictimStanding;
   /**
    * False when logged out (nobody is a friend then) or the contacts could not be read (then only
    * the own corporation and alliance are, if those are known).

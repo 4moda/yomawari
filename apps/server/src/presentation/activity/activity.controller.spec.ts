@@ -29,6 +29,7 @@ import {
 } from "../../application/activity/killmail-source.port";
 import { createKillmail } from "../../domain/activity/killmail.entity";
 import { createSystemActivity } from "../../domain/activity/system-activity.value";
+import { TICKER_SOURCE_TOKEN } from "../../application/activity/ticker-source.port";
 import { ACTIVITY_CONTROLLER_TOKEN, ActivityController } from "./activity.controller";
 
 const NOW = new Date("2026-12-08T12:00:00Z");
@@ -98,13 +99,29 @@ function makeController(
         blockedUntil: () => null,
         historySince: () => new Date("2026-12-08T10:00:00Z"),
       },
+      {
+        friendsOf: () =>
+          Promise.resolve({
+            relationOf: () => "neutral",
+            bandOf: () => "neutral",
+            personalized: false,
+          }),
+      },
       () => NOW,
     ),
     new GetRecentKillsUseCase(
       killmailSource,
       { resolveNames: () => Promise.resolve(new Map()) },
       { resolveShipGroups: () => Promise.resolve(new Map()) },
-      { friendsOf: () => Promise.resolve({ relationOf: () => "neutral", personalized: false }) },
+      {
+        friendsOf: () =>
+          Promise.resolve({
+            relationOf: () => "neutral",
+            bandOf: () => "neutral",
+            personalized: false,
+          }),
+      },
+      { knownTickers: () => new Map() },
       () => NOW,
     ),
   );
@@ -142,9 +159,15 @@ describe("ActivityController", () => {
     });
     container.register(FRIEND_SOURCE_TOKEN, {
       useValue: {
-        friendsOf: () => Promise.resolve({ relationOf: () => "neutral", personalized: false }),
+        friendsOf: () =>
+          Promise.resolve({
+            relationOf: () => "neutral",
+            bandOf: () => "neutral",
+            personalized: false,
+          }),
       },
     });
+    container.register(TICKER_SOURCE_TOKEN, { useValue: { knownTickers: () => new Map() } });
     container.register(GET_RECENT_KILLS_USECASE_TOKEN, { useClass: GetRecentKillsUseCase });
     container.register(ACTIVITY_CONTROLLER_TOKEN, { useClass: ActivityController });
 
@@ -220,6 +243,16 @@ describe("ActivityController", () => {
           losses: { playerCount: 1, latestAt: "2026-12-08T11:45:00.000Z" },
         },
       ],
+      records: [
+        {
+          killmailId: 1001,
+          systemId: 30004759,
+          occurredAt: "2026-12-08T11:45:00.000Z",
+          victim: { characterId: 91000001, standing: "neutral" },
+          attackers: { playerCount: 0 },
+        },
+      ],
+      recordsTruncated: false,
       personalized: false,
       observedAt: "2026-12-08T12:00:00.000Z",
     });
@@ -251,7 +284,7 @@ describe("ActivityController", () => {
   });
 
   it("returns a system's kills with names and ISO times", async () => {
-    expect(await makeController().kills({ systemId: "30004759" })).toEqual({
+    expect(await makeController().kills({ systemId: "30004759" }, null)).toEqual({
       systemId: 30004759,
       kills: [
         {
@@ -261,11 +294,13 @@ describe("ActivityController", () => {
           victimName: null,
           victimCorporationName: null,
           victimAllianceName: null,
+          victimStanding: "neutral",
           attackerCount: 0,
           totalValue: 1000,
         },
       ],
       missing: null,
+      personalized: false,
       observedAt: "2026-12-08T12:00:00.000Z",
     });
   });
@@ -276,7 +311,9 @@ describe("ActivityController", () => {
       const fetchSystemKills = vi.fn<SystemKillSource["fetchSystemKills"]>();
       const controller = makeController(undefined, undefined, { fetchSystemKills });
 
-      expect(await controller.kills(systemId === undefined ? {} : { systemId })).toMatchObject({
+      expect(
+        await controller.kills(systemId === undefined ? {} : { systemId }, null),
+      ).toMatchObject({
         error: { code: "badRequest" },
       });
       expect(fetchSystemKills).not.toHaveBeenCalled();
@@ -289,7 +326,7 @@ describe("ActivityController", () => {
       fetchSystemKills: () => Promise.reject(new Error("zKillboard answered 502")),
     });
 
-    expect(await controller.kills({ systemId: "30004759" })).toMatchObject({
+    expect(await controller.kills({ systemId: "30004759" }, null)).toMatchObject({
       error: { code: "unavailable" },
     });
   });

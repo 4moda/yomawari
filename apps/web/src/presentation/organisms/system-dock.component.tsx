@@ -19,6 +19,8 @@ interface SystemDockProps {
   jumps: number | null;
   /** Who holds the system, seen from the character; null when nobody does or it is not known. */
   sovereignty: DiplomacyRelation | "claimed" | null;
+  /** Without a login no one is a friend, which the note says in other words. */
+  loggedIn: boolean;
   onClose: () => void;
 }
 
@@ -33,7 +35,7 @@ const STATS = [
  * The system selected on the map, below it: one line about it and the last hour, then its latest
  * killmails.
  */
-export function SystemDock({ system, jumps, sovereignty, onClose }: SystemDockProps) {
+export function SystemDock({ system, jumps, sovereignty, loggedIn, onClose }: SystemDockProps) {
   const { t, i18n } = useTranslation();
   const { stats, kills } = useSystemActivity(system.id);
   const number = new Intl.NumberFormat(i18n.language);
@@ -119,6 +121,11 @@ export function SystemDock({ system, jumps, sovereignty, onClose }: SystemDockPr
             {kills.value.missing !== null && (
               <p className={styles.note} role="status">
                 {t(`system.kills.missing.${kills.value.missing}`)}
+              </p>
+            )}
+            {kills.value.kills.length > 0 && !kills.value.personalized && (
+              <p className={styles.note} role="status">
+                {t(loggedIn ? "report.contactsMissing" : "feed.loggedOut")}
               </p>
             )}
             {kills.value.kills.length === 0 ? (

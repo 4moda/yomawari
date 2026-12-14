@@ -37,6 +37,7 @@ const kept = (part: Partial<PlacedReport>): KeptReport => ({
   },
 });
 const directory: IntelDirectory = {
+  knownTickers: () => new Map(),
   affiliationsOf: () =>
     Promise.resolve(new Map([[10, { corporationId: 98_000_001, allianceId: 99_000_001 }]])),
   resolveNames: () => Promise.resolve(new Map()),

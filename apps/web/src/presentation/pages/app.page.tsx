@@ -4,12 +4,12 @@ import { useTranslation } from "react-i18next";
 import { SYSTEM_SEARCH_MIN_LENGTH } from "@yomawari/shared/map";
 import type { UniverseSystem } from "@yomawari/shared/universe";
 import { jumpDistances } from "../../domain/jump-distance.service";
-import { EVERY_REPORT } from "../../domain/report-feed.service";
 import { DismissibleNotice } from "../atoms/dismissible-notice.component";
 import type { MapColorMode } from "../atoms/map-mode-switch.component";
 import { useActivity } from "../hooks/use-activity.hook";
 import { useApiResult } from "../hooks/use-api-result.hook";
 import { useAuth } from "../hooks/use-auth.hook";
+import { useFeedFilter } from "../hooks/use-feed-filter.hook";
 import { useFollowPlayer } from "../hooks/use-follow-player.hook";
 import { useIntelReports } from "../hooks/use-intel-reports.hook";
 import { useMapReports } from "../hooks/use-map-reports.hook";
@@ -76,12 +76,12 @@ export function AppPage() {
   // What the character's intel channels said, merged in (none while logged out).
   const intel = useIntelReports(characterId, feedWindow, reportMinutes);
   const mapReports = useMapReports(killReports, intel);
-  const { reports, now, complete, contactsMissing } = mapReports;
+  const { reports, records, now, complete, contactsMissing } = mapReports;
   // Where the character is (asked again and again while logged in), and whether the map follows.
   const player = usePlayerLocation(characterId, feedWindow);
   const [following, setFollowing] = useFollowPlayer();
   // Here, not in the feed, so that they stay when it moves between the panel and its window.
-  const [feedFilter, setFeedFilter] = useState(EVERY_REPORT);
+  const [feedFilter, setFeedFilter] = useFeedFilter();
   // Whether the dock of the selected system is open: the user's picks open it, its button closes
   // it. Following only changes what an open dock shows.
   const [dockOpen, setDockOpen] = useState(false);
@@ -263,6 +263,7 @@ export function AppPage() {
             universe={universe}
             jumpBridges={jumpBridges}
             reports={reports}
+            killRecords={records}
             reportMinutes={reportMinutes}
             now={now}
             reportsComplete={complete}
@@ -292,7 +293,9 @@ export function AppPage() {
             dock: (
               <SystemDock
                 // A new system starts at the top of its list.
-                key={selectedSystem.id}
+                // Also by who looks: the standings in the list are theirs.
+                key={`${String(characterId)}:${String(selectedSystem.id)}`}
+                loggedIn={characterId !== null}
                 system={selectedSystem}
                 jumps={distances?.get(selectedSystem.id) ?? null}
                 sovereignty={held}

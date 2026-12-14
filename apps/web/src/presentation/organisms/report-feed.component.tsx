@@ -50,7 +50,8 @@ function useFresh(state: Reports): ReadonlySet<number> {
   // Set while rendering, not in an effect (react.dev: "You might not need an effect").
   if (seen.state !== state) {
     // Not before intel's first answer either, or everything it brings would light up.
-    const keys = state.loaded && !state.intelPending ? sightingKeys(state.reports) : null;
+    const keys =
+      state.loaded && !state.intelPending ? sightingKeys(state.reports, state.records) : null;
     const before = seen.keys;
     const added =
       before === null || keys === null ? [] : [...keys].filter(([key]) => !before.has(key));
@@ -60,7 +61,7 @@ function useFresh(state: Reports): ReadonlySet<number> {
 }
 
 /**
- * The map's reports as a list, newest or nearest first, with filters. It says what it does not
+ * The kills and intel sightings by system, nearest or newest first, with filters. It says what it does not
  * know (still loading, left out, old data) and never that anywhere is safe. Only the list scrolls;
  * the controls and notes above it stay in sight.
  *
@@ -84,9 +85,12 @@ export const ReportFeed = memo(function ReportFeed({
   const fresh = useFresh(state);
   const { reports, now, minutes, loaded, failed, historyFrom, truncated, personalized } = state;
   const { blockedUntil } = state;
-  const entries = feedEntries(reports, (id) => systems?.has(id) === true, distances, filter);
-  // All that could be listed: those of a known system.
-  const total = reports.filter(({ systemId }) => systems?.has(systemId) === true).length;
+  const { records } = state;
+  const isKnown = (id: number) => systems?.has(id) === true;
+  const entries = feedEntries(reports, records, isKnown, distances, filter);
+  // All that could be listed: the systems with a kill or intel.
+  const everything = { ...filter, kind: "all" as const };
+  const total = feedEntries(reports, records, isKnown, null, everything).length;
   const sources = reports.some(({ intel }) => intel)
     ? ["zKillboard", t("report.intelSource")]
     : ["zKillboard"];
@@ -122,6 +126,7 @@ export const ReportFeed = memo(function ReportFeed({
       {state.intelFailed && note(t("feed.intelFailed"), true)}
       {historyFrom !== null && note(t("feed.collecting", { count: ageMinutes(historyFrom, now) }))}
       {truncated && note(t("feed.truncated"))}
+      {state.recordsTruncated && note(t("feed.recordsTruncated"))}
       {loaded &&
         !personalized &&
         note(t(state.contactsMissing ? "report.contactsMissing" : "feed.loggedOut"))}
@@ -133,17 +138,16 @@ export const ReportFeed = memo(function ReportFeed({
         <div className={styles.body}>
           {entries.length > 0 ? (
             <ul className={styles.list}>
-              {entries.map(({ report, jumps }) => {
-                const system = systems.get(report.systemId);
+              {entries.map((entry) => {
+                const system = systems.get(entry.systemId);
                 return (
                   system !== undefined && (
                     <ReportFeedRow
-                      key={report.systemId}
-                      report={report}
+                      key={entry.systemId}
+                      entry={entry}
                       system={system}
-                      jumps={jumps}
                       now={now}
-                      fresh={fresh.has(report.systemId)}
+                      fresh={fresh.has(entry.systemId)}
                       onOpen={onOpen}
                     />
                   )
@@ -155,13 +159,15 @@ export const ReportFeed = memo(function ReportFeed({
               <>
                 <p className={styles.line}>
                   {t(
-                    reports.length > 0
+                    total > 0
                       ? "feed.noMatches"
                       : failed
                         ? "feed.noneLeft"
-                        : state.complete
-                          ? "report.none"
-                          : "feed.noneYet",
+                        : truncated || state.recordsTruncated
+                          ? "feed.noneShown"
+                          : state.complete
+                            ? "report.none"
+                            : "feed.noneYet",
                     { minutes },
                   )}
                 </p>

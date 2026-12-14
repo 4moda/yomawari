@@ -261,7 +261,7 @@ describe("SettingsPage", () => {
 
     // Change watch range and check language options.
     fireEvent.change(watchRange, { target: { value: "6" } });
-    const duration = screen.getByLabelText<HTMLSelectElement>("Enemy report duration");
+    const duration = screen.getByLabelText<HTMLSelectElement>("Report duration");
     expect(duration.value).toBe("10");
     expect([...duration.options].map(({ text }) => text)).toEqual([
       "5 minutes",

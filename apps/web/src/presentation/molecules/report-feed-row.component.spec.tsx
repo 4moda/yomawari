@@ -1,28 +1,17 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { Report } from "../../domain/report.value";
+import type { FeedEntry } from "../../domain/report-feed.service";
 import { I18nProvider } from "../providers/i18n.provider";
 import { ReportFeedRow } from "./report-feed-row.component";
 
-const report: Report = {
-  systemId: 30000142,
-  enemies: { at: 0, count: 1, ships: [], pilots: [] },
-  losses: null,
-};
 const system = { name: "Jita", securityStatus: 0.94, securityBand: "high" } as const;
 
 function show(jumps: number | null, fresh = false) {
   const onOpen = vi.fn();
+  const entry: FeedEntry = { systemId: 30000142, kills: [], intel: null, at: 0, jumps };
   render(
     <ul>
-      <ReportFeedRow
-        report={report}
-        system={system}
-        jumps={jumps}
-        now={4 * 60_000}
-        fresh={fresh}
-        onOpen={onOpen}
-      />
+      <ReportFeedRow entry={entry} system={system} now={4 * 60_000} fresh={fresh} onOpen={onOpen} />
     </ul>,
     { wrapper: I18nProvider },
   );

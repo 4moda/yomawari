@@ -94,6 +94,7 @@ describe("useIntelReports", () => {
       corporationName: null,
       allianceId: null,
       allianceName: null,
+      ticker: null,
       friendly: false,
     };
     const [report] = answer.reports;

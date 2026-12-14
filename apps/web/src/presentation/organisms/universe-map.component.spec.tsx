@@ -1386,7 +1386,7 @@ describe("UniverseMap cards", () => {
 
     hover(svg, 300, 400); // Tama, with nothing reported
     expect(screen.getByRole("tooltip").textContent).toContain("Tama");
-    expect(screen.getByRole("tooltip").textContent).toContain("still coming in");
+    expect(screen.getByRole("tooltip").textContent).toContain("Not all reports");
 
     hover(svg, 800, 800);
     expect(screen.queryByRole("tooltip")).toBeNull();
@@ -1408,7 +1408,7 @@ describe("UniverseMap cards", () => {
     act(() => {
       button.focus();
     });
-    expect(screen.getByRole("tooltip").textContent).toContain("Enemies 1");
+    expect(screen.getByRole("tooltip").textContent).toContain("Source: zKillboard");
     expect(button.getAttribute("aria-describedby")).toBe(screen.getByRole("tooltip").id);
 
     fireEvent.click(button);

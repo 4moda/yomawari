@@ -9,6 +9,8 @@ const NOW = 10_000_000;
 const kills: Reports = {
   minutes: 10,
   reports: [],
+  records: [],
+  recordsTruncated: false,
   now: 0,
   complete: true,
   contactsMissing: false,

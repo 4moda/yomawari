@@ -363,6 +363,7 @@ describe("createApp login", () => {
     });
     container.register(INTEL_DIRECTORY_TOKEN, {
       useValue: {
+        knownTickers: () => new Map(),
         affiliationsOf: () => Promise.resolve(new Map()),
         resolveNames: () => Promise.resolve(new Map([[587, "Rifter"]])),
         resolveShipGroups: () => Promise.resolve(new Map([[587, 25]])),
@@ -1487,6 +1488,7 @@ describe("createApp threats & local gang matching", () => {
     });
     container.register(INTEL_DIRECTORY_TOKEN, {
       useValue: {
+        knownTickers: () => new Map(),
         affiliationsOf: () =>
           Promise.resolve(
             new Map(named.map(({ id }) => [id, { corporationId: 98_000_010, allianceId: null }])),

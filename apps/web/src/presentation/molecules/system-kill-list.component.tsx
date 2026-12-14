@@ -1,6 +1,7 @@
 import type { SystemKillDto } from "@yomawari/shared/activity";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { KillLabel } from "../atoms/kill-label.component";
 import styles from "./system-kill-list.module.scss";
 
 interface SystemKillListProps {
@@ -57,7 +58,10 @@ const COLUMNS = [
   ["value", "value"],
 ] as const;
 
-/** Killmails, one line each: age, ship (a link to zKillboard), victim, attackers and value. */
+/**
+ * Killmails, one line each: age, ship (a link to zKillboard), the kill's label and the victim,
+ * attackers and value.
+ */
 export function SystemKillList({ kills, observedAt }: SystemKillListProps) {
   const { t, i18n } = useTranslation();
   const now = Date.parse(observedAt) + useTimeOnScreen(observedAt);
@@ -117,7 +121,9 @@ export function SystemKillList({ kills, observedAt }: SystemKillListProps) {
                     {ship}
                   </a>
                 </td>
-                <td title={kill.victimName ?? undefined}>{kill.victimName}</td>
+                <td title={kill.victimName ?? undefined}>
+                  <KillLabel standing={kill.victimStanding} /> {kill.victimName}
+                </td>
                 <td className={styles.group} title={group || undefined}>
                   {group}
                 </td>

@@ -1,16 +1,16 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { type ComponentProps, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { EVERY_REPORT } from "../../domain/report-feed.service";
-import type { Report, ReportPilot } from "../../domain/report.value";
+import { DEFAULT_FEED_FILTER } from "../../domain/report-feed.service";
+import type { KillRecord, ReportPilot } from "../../domain/report.value";
 import type { Reports } from "../hooks/use-kill-reports.hook";
 import { I18nProvider } from "../providers/i18n.provider";
 import { type FeedSystem, ReportFeed } from "./report-feed.component";
 
-const pilot = (kill: number) =>
+const pilot = (characterId: number) =>
   ({
-    characterId: kill,
-    name: `Pilot ${String(kill)}`,
+    characterId,
+    name: `Pilot ${String(characterId)}`,
     corporationId: null,
     corporationName: null,
     allianceId: null,
@@ -18,22 +18,21 @@ const pilot = (kill: number) =>
     shipTypeId: 587,
     shipGroupId: 25,
     shipName: "Rifter",
-    link: `kill/${String(kill)}`,
+    link: `kill/${String(characterId)}`,
     seenAt: 0,
   }) satisfies ReportPilot;
-const report = (systemId: number, kill: number): Report => ({
+const kill = (systemId: number, killmailId: number): KillRecord => ({
+  killmailId,
   systemId,
-  enemies: {
-    at: 0,
-    count: 1,
-    ships: [{ shipTypeId: 587, shipGroupId: 25, shipName: "Rifter", count: 1 }],
-    pilots: [pilot(kill)],
-  },
-  losses: null,
+  at: 0,
+  victim: { ...pilot(killmailId), standing: "neutral" },
+  attackers: { at: 0, count: 0, friendlyCount: 0, ships: [], pilots: [] },
 });
 const read: Reports = {
   minutes: 30,
-  reports: [report(1, 10)],
+  reports: [],
+  records: [kill(1, 10)],
+  recordsTruncated: false,
   now: 60_000,
   complete: true,
   contactsMissing: false,
@@ -62,7 +61,7 @@ type Props = Omit<ComponentProps<typeof ReportFeed>, "filter" | "onFilterChange"
 
 /** The feed with its filters held here, as the page holds them. */
 function Filtered(props: Props) {
-  const [filter, setFilter] = useState(EVERY_REPORT);
+  const [filter, setFilter] = useState(DEFAULT_FEED_FILTER);
   return <ReportFeed {...props} filter={filter} onFilterChange={setFilter} />;
 }
 
@@ -109,40 +108,40 @@ describe("ReportFeed", () => {
     const { update, fresh } = show(read);
     expect(fresh()).toEqual([]);
 
-    update({ ...read, reports: [report(2, 20), report(1, 10)] });
+    update({ ...read, records: [kill(2, 20), kill(1, 10)] });
     expect(fresh()).toEqual(["Perimeter"]);
 
-    update({ ...read, reports: [report(2, 20), report(1, 10)] });
+    update({ ...read, records: [kill(2, 20), kill(1, 10)] });
     expect(fresh()).toEqual([]);
 
-    update({ ...read, reports: [report(2, 20), report(1, 11)] });
+    update({ ...read, records: [kill(2, 20), kill(1, 11), kill(1, 10)] });
     expect(fresh()).toEqual(["Jita"]);
   });
 
   it("puts a light out with the next answer, also one with the very same reports", () => {
     const { update, fresh } = show(read);
-    const reports = [report(2, 20), report(1, 10)];
-    update({ ...read, reports });
+    const records = [kill(2, 20), kill(1, 10)];
+    update({ ...read, records });
     expect(fresh()).toEqual(["Perimeter"]);
 
-    update({ ...read, reports, now: read.now + 10_000 });
+    update({ ...read, records, now: read.now + 10_000 });
 
     expect(fresh()).toEqual([]);
   });
 
   it("lights up the first kill after an empty first answer", () => {
     // The same empty array before and with the first answer, as the hook gives it.
-    const reports: Reports["reports"] = [];
-    const { update, fresh } = show({ ...read, reports, loaded: false });
-    update({ ...read, reports });
+    const records: Reports["records"] = [];
+    const { update, fresh } = show({ ...read, records, loaded: false });
+    update({ ...read, records });
 
-    update({ ...read, reports: [report(1, 10)] });
+    update({ ...read, records: [kill(1, 10)] });
 
     expect(fresh()).toEqual(["Jita"]);
   });
 
   it("lights nothing up with the first answer", () => {
-    const { update, fresh } = show({ ...read, reports: [], loaded: false });
+    const { update, fresh } = show({ ...read, records: [], loaded: false });
 
     update(read);
 
@@ -150,7 +149,7 @@ describe("ReportFeed", () => {
   });
 
   it("says it is loading or could not load, and claims nothing", () => {
-    const none = { ...read, reports: [], loaded: false, complete: false };
+    const none = { ...read, records: [], loaded: false, complete: false };
     const { text, update } = show(none);
     expect(text()).toContain("Loading reports…");
 
@@ -173,7 +172,7 @@ describe("ReportFeed", () => {
     const { text } = show(
       {
         ...read,
-        reports: [],
+        records: [],
         complete: false,
         failed: true,
         historyFrom: read.now - 4 * 60_000,
@@ -203,7 +202,7 @@ describe("ReportFeed", () => {
       [1, 0],
       [2, 2],
     ]);
-    const { text } = show({ ...read, reports: [report(1, 10), report(2, 20)] }, far);
+    const { text } = show({ ...read, records: [kill(1, 10), kill(2, 20)] }, far);
     expect(text()).not.toContain("Showing");
 
     fireEvent.change(screen.getByRole("combobox", { name: "Distance" }), {
@@ -224,22 +223,83 @@ describe("ReportFeed", () => {
   });
 
   it("says nothing was received yet while the server is warming up", () => {
-    const { text } = show({ ...read, reports: [], complete: false, historyFrom: 0 });
+    const { text } = show({ ...read, records: [], complete: false, historyFrom: 0 });
 
     expect(text()).toContain("No reports to show yet.");
   });
 
   it("does not call a quiet or filtered-out list safe", () => {
-    const { text, update } = show({ ...read, reports: [] });
+    const { text, update } = show({ ...read, reports: [], records: [] });
     expect(text()).toContain("No reports in the last 30 minutes.");
     expect(text()).toContain("This does not mean anywhere is safe.");
 
     update(read);
-    fireEvent.change(screen.getByRole("combobox", { name: "Kind" }), {
-      target: { value: "losses" },
+    fireEvent.change(screen.getByRole("combobox", { name: "Source" }), {
+      target: { value: "intel" },
     });
 
     expect(text()).toContain("No reports match the filters.");
     expect(text()).toContain("This does not mean anywhere is safe.");
+  });
+
+  it("tells the victim first with their side, then who did it", () => {
+    const mine = kill(1, 11);
+    const records = [
+      { ...mine, victim: { ...mine.victim, standing: "friendly" as const } },
+      {
+        ...kill(1, 10),
+        attackers: {
+          at: 0,
+          count: 1,
+          friendlyCount: 0,
+          ships: [],
+          pilots: [{ ...pilot(7), shipName: "Sabre" }],
+        },
+      },
+    ];
+    const { text } = show({ ...read, records });
+
+    expect(text()).toContain("RifterPilot 11Loss1mby NPCs");
+    expect(text()).toContain("RifterPilot 10Kill1mbySabrePilot 7");
+    expect(text()).not.toMatch(/Enemies|losses/);
+  });
+
+  it("shows intel as a sighting, and keeps to the chosen source", () => {
+    const sighting = { at: 0, id: "a", count: 2, ships: [], pilots: [], notVisible: false };
+    const reports = [{ systemId: 2, enemies: null, losses: null, intel: sighting }];
+    const { text } = show({ ...read, reports });
+    const list = { name: "Intel sighting of 2 pilots, not a kill" };
+    expect(screen.getByRole("list", list)).toBeTruthy();
+    expect(text()).toContain("Source: zKillboard, intel channels");
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Source" }), {
+      target: { value: "zkillboard" },
+    });
+
+    expect(screen.queryByRole("list", list)).toBeNull();
+    expect(text()).toContain("Showing 1 of 2");
+  });
+
+  it("keeps to 10 jumps until told otherwise", () => {
+    const far = new Map([
+      [1, 0],
+      [2, 11],
+    ]);
+    const { text } = show({ ...read, records: [kill(1, 10), kill(2, 20)] }, far);
+
+    expect(text()).toContain("Showing 1 of 2");
+  });
+
+  it("does not say there are no reports while something is left out", () => {
+    const { text } = show({ ...read, records: [], recordsTruncated: true, complete: false });
+
+    expect(text()).toContain("No reports to show, but some were left out.");
+    expect(text()).not.toContain("No reports in the last");
+  });
+
+  it("says when older kills were left out", () => {
+    const { text } = show({ ...read, recordsTruncated: true });
+
+    expect(text()).toContain("the oldest of busy systems are left out");
   });
 });

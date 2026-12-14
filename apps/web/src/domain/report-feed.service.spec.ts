@@ -1,24 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { type FeedFilter, feedEntries, sightingKeys } from "./report-feed.service";
-import type { Report, ReportPilot, Sighting } from "./report.value";
+import {
+  DEFAULT_FEED_FILTER,
+  type FeedFilter,
+  feedEntries,
+  sightingKeys,
+} from "./report-feed.service";
+import type { IntelSighting, KillRecord, Report } from "./report.value";
 
-const sighting = (at: number, ...names: string[]): Sighting => ({
+const kill = (killmailId: number, systemId: number, at: number) =>
+  ({ killmailId, systemId, at }) as KillRecord;
+const intel = (id: string, at: number): IntelSighting => ({
+  id,
   at,
-  count: names.length,
+  count: 1,
   ships: [],
-  pilots: names.map((name) => ({ name, link: `kill/${name}/${String(at)}` }) as ReportPilot),
+  pilots: [],
+  notVisible: false,
 });
-const report = (
-  systemId: number,
-  enemies: Sighting | null,
-  losses: Sighting | null = null,
-): Report => ({ systemId, enemies, losses });
+const report = (systemId: number, said: IntelSighting | null): Report => ({
+  systemId,
+  enemies: null,
+  losses: null,
+  intel: said,
+});
 
-const reports = [
-  report(1, sighting(100, "Alpha")),
-  report(2, sighting(300, "Bravo"), sighting(50, "Charlie")),
-  report(3, null, sighting(200, "Delta")),
-  report(4, sighting(400, "Echo")),
+const records = [
+  kill(1, 1, 100),
+  kill(2, 2, 300),
+  kill(3, 2, 50),
+  kill(4, 3, 200),
+  kill(5, 4, 400),
 ];
 const isKnown = (systemId: number) => systemId <= 4;
 const distances = new Map([
@@ -31,16 +42,18 @@ const ids = (
   filter: Partial<FeedFilter>,
   from: ReadonlyMap<number, number> | null = distances,
 ): number[] =>
-  feedEntries(reports, isKnown, from, { ...all, ...filter }).map(
-    ({ report: { systemId } }) => systemId,
-  );
+  feedEntries([], records, isKnown, from, { ...all, ...filter }).map(({ systemId }) => systemId);
 
 describe("feedEntries", () => {
-  it("lists the newest first, with the jumps to each system", () => {
+  it("starts with the nearest, within 10 jumps, of both sources", () => {
+    expect(DEFAULT_FEED_FILTER).toEqual({ sort: "nearest", kind: "all", maxJumps: 10 });
+  });
+
+  it("lists a system once, with its kills and jumps, the newest first", () => {
     expect(ids({})).toEqual([4, 2, 3, 1]);
-    expect(feedEntries(reports, isKnown, distances, all)[1]).toMatchObject({
-      jumps: 3,
-    });
+    const second = feedEntries([], records, isKnown, distances, all)[1];
+    expect(second).toMatchObject({ jumps: 3, at: 300 });
+    expect(second?.kills.map((k) => k.killmailId)).toEqual([2, 3]);
   });
 
   it("lists the nearest first, a system without a way last", () => {
@@ -55,49 +68,37 @@ describe("feedEntries", () => {
     expect(ids({ sort: "nearest", maxJumps: 1 }, null)).toEqual([4, 2, 3, 1]);
   });
 
-  it("keeps one kind, and only that side of a report", () => {
-    expect(ids({ kind: "enemies" })).toEqual([4, 2, 1]);
-    expect(ids({ kind: "losses" })).toEqual([3, 2]);
-    const entries = feedEntries(reports, isKnown, null, { ...all, kind: "losses" });
-    expect(entries.map(({ report: { enemies } }) => enemies)).toEqual([null, null]);
-  });
+  it("keeps to one source", () => {
+    const reports = [report(1, intel("a", 500)), report(2, null)];
+    const of = (kind: FeedFilter["kind"]) =>
+      feedEntries(reports, [kill(1, 1, 100), kill(2, 2, 300)], isKnown, null, { ...all, kind }).map(
+        ({ systemId, kills, intel: said }) => [systemId, kills.length, said?.id ?? null],
+      );
 
-  it("shows intel with everything or by itself", () => {
-    const intel = { ...sighting(500), notVisible: false, id: "a" };
-    const both = [{ ...report(1, sighting(100, "Alpha")), intel }];
-    const only = (kind: FeedFilter["kind"]) =>
-      feedEntries(both, isKnown, null, { ...all, kind })[0]?.report;
-
-    expect(only("all")?.intel).toBe(intel);
-    expect(only("intel")).toMatchObject({ enemies: null, losses: null, intel });
-    expect(only("enemies")?.intel).toBeNull();
-    expect(only("losses")).toBeUndefined();
+    expect(of("all")).toEqual([
+      [1, 1, "a"],
+      [2, 1, null],
+    ]);
+    expect(of("zkillboard")).toEqual([
+      [2, 1, null],
+      [1, 1, null],
+    ]);
+    expect(of("intel")).toEqual([[1, 0, "a"]]);
   });
 
   it("leaves out a system that is not known", () => {
-    expect(feedEntries([report(9, sighting(1, "Zulu"))], isKnown, null, all)).toEqual([]);
+    expect(feedEntries([], [kill(1, 9, 1)], isKnown, null, all)).toEqual([]);
   });
 });
 
 describe("sightingKeys", () => {
-  it("has a new key for a newer intel line", () => {
-    const withIntel = (id: string) => ({
-      ...report(1, null),
-      intel: { ...sighting(100), notVisible: false, id },
-    });
-
-    const [a, b] = [sightingKeys([withIntel("a")]), sightingKeys([withIntel("b")])];
-
-    expect([...b.keys()].some((key) => a.has(key))).toBe(false);
-  });
-
-  it("has a new key for a new kill, and the same one otherwise", () => {
-    const before = sightingKeys([report(1, sighting(100, "Alpha"))]);
-    const again = sightingKeys([report(1, sighting(100, "Alpha"))]);
-    const newer = sightingKeys([report(1, sighting(200, "Alpha"))]);
+  it("has a new key for a newer intel line and for a new kill, and the same ones otherwise", () => {
+    const before = sightingKeys([report(1, intel("a", 1))], [kill(1, 2, 1)]);
+    const again = sightingKeys([report(1, intel("a", 2))], [kill(1, 2, 2)]);
+    const newer = sightingKeys([report(1, intel("b", 3))], [kill(2, 2, 3)]);
 
     expect([...again.keys()]).toEqual([...before.keys()]);
     expect([...newer.keys()].some((key) => before.has(key))).toBe(false);
-    expect([...newer.values()]).toEqual([1]);
+    expect([...newer.values()]).toEqual([2, 1]);
   });
 });

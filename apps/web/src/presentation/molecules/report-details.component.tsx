@@ -1,40 +1,33 @@
 import { useTranslation } from "react-i18next";
-import type { Report } from "../../domain/report.value";
-import { ReportSides } from "./report-sides.component";
+import type { KillRecord, Report } from "../../domain/report.value";
+import { ReportEntries } from "./report-entries.component";
 import styles from "./report-details.module.scss";
+
+/** How many kills the hover card shows. */
+const CARD_KILLS = 2;
 
 interface ReportDetailsProps {
   /** Undefined when nothing was reported in the system. */
   report: Report | undefined;
+  /** The system's kills, the newest first. */
+  kills: readonly KillRecord[];
   /** Whether having no report means that nothing was reported (`Reports.complete`). */
   complete: boolean;
   /** How long a report stays, in minutes. */
   minutes: number;
   /** The time ages are counted to. */
   now: number;
-  /**
-   * Every known pilot with names and links, or a few lines (the hover card), which sums a fleet up
-   * by ship. No screen asks for every pilot at present: the System dock leaves this list out (#119).
-   */
-  detailed?: boolean;
 }
 
 /**
- * The facts of one system's report: enemies seen, by killmails and by intel, then enemies' losses,
- * and where they come from.
- * Without a report it says so (or that the reports are not all in yet), and that this does not mean
+ * The facts of one system: its kills and what intel said, and where they come from.
+ * With neither it says so (or that the reports are not all in yet), and that this does not mean
  * safe.
  */
-export function ReportDetails({
-  report,
-  complete,
-  minutes,
-  now,
-  detailed = false,
-}: ReportDetailsProps) {
+export function ReportDetails({ report, kills, complete, minutes, now }: ReportDetailsProps) {
   const { t } = useTranslation();
 
-  if (report === undefined) {
+  if (report === undefined && kills.length === 0) {
     return (
       <div className={styles.details}>
         <p className={styles.line}>
@@ -45,12 +38,12 @@ export function ReportDetails({
     );
   }
   const sources = [
-    ...(report.enemies !== null || report.losses !== null ? ["zKillboard"] : []),
-    ...(report.intel ? [t("report.intelSource")] : []),
+    ...(kills.length > 0 || report?.enemies || report?.losses ? ["zKillboard"] : []),
+    ...(report?.intel ? [t("report.intelSource")] : []),
   ];
   return (
     <div className={styles.details}>
-      <ReportSides report={report} now={now} detailed={detailed} />
+      <ReportEntries intel={report?.intel} kills={kills} now={now} limit={CARD_KILLS} />
       <p className={styles.note}>{t("report.source", { source: sources.join(", ") })}</p>
     </div>
   );

@@ -1,7 +1,7 @@
 /**
  * A report: who was seen lately in one system, as the map shows it (docs/domain/contexts.md). It
  * holds facts only, from killmails and from intel chat. Friends of the viewer are not in it: what
- * is here is the enemy.
+ * is here is the enemy. (The kills, friends' losses too, are listed apart: `KillRecord`.)
  */
 export interface Report {
   readonly systemId: number;
@@ -60,9 +60,55 @@ export interface ReportPilot extends ReportShip {
   readonly corporationName: string | null;
   readonly allianceId: number | null;
   readonly allianceName: string | null;
+  /** Their alliance's ticker, else the corporation's; only kills and intel carry it. */
+  readonly ticker?: string | null;
+  /** The viewer or their friend: only told of those who did a kill. */
+  readonly friendly?: boolean;
   /** Where to read more about this sighting; null for nowhere. */
   readonly link: string | null;
   readonly seenAt: number;
+}
+
+/**
+ * The viewer's standing towards a victim: "friendly" also for themselves, "bad" a negative one
+ * down to -5, "terrible" below that.
+ */
+export type VictimStanding = "friendly" | "neutral" | "bad" | "terrible";
+
+/**
+ * One kill, as the feed and the hover card tell it: the victim first, then who did it. A record of
+ * what happened, so friends' losses are in it too and a later "clr" does not take it away.
+ */
+export interface KillRecord {
+  readonly killmailId: number;
+  readonly systemId: number;
+  /** When it happened, in ms on this computer's clock. */
+  readonly at: number;
+  readonly victim: ReportPilot & { readonly standing: VictimStanding };
+  /** The players who did it; a `count` of 0 means NPCs only. */
+  readonly attackers: Sighting & { readonly friendlyCount: number };
+}
+
+/**
+ * The kills, those by the very same attackers together (a fight's losses to one gang), each group
+ * and each kill in it in the order given.
+ */
+export function byAttackers(kills: readonly KillRecord[]): KillRecord[][] {
+  const groups = new Map<string, KillRecord[]>();
+  for (const kill of kills) {
+    const { count, ships, pilots } = kill.attackers;
+    const key = JSON.stringify([
+      count,
+      ships
+        .map((ship) => `${String(ship.shipTypeId ?? ship.shipName)}:${String(ship.count)}`)
+        .sort(),
+      pilots.map(({ characterId, name }) => String(characterId ?? name)).sort(),
+    ]);
+    const group = groups.get(key);
+    if (group) group.push(kill);
+    else groups.set(key, [kill]);
+  }
+  return [...groups.values()];
 }
 
 /** How new a sighting is: what the marker's movement and strength say. */
@@ -122,19 +168,25 @@ export function currentReports(
 }
 
 /**
- * `next`, with each report that says the same as before kept as the same object (and the same array
+ * `next`, with each item that says the same as before kept as the same object (and the same array
  * if nothing changed), so that what was drawn from it is not drawn again. JSON is enough to compare
  * them: they are plain data, built by the same code.
  */
-export function shareReports(previous: readonly Report[], next: readonly Report[]) {
-  const before = new Map(previous.map((report) => [report.systemId, report]));
-  const shared = next.map((report) => {
-    const old = before.get(report.systemId);
-    return old !== undefined && JSON.stringify(old) === JSON.stringify(report) ? old : report;
+function share<T>(previous: readonly T[], next: readonly T[], keyOf: (item: T) => number) {
+  const before = new Map(previous.map((item) => [keyOf(item), item]));
+  const shared = next.map((item) => {
+    const old = before.get(keyOf(item));
+    return old !== undefined && JSON.stringify(old) === JSON.stringify(item) ? old : item;
   });
-  const same = shared.length === previous.length && shared.every((r, i) => r === previous[i]);
+  const same = shared.length === previous.length && shared.every((item, i) => item === previous[i]);
   return same ? previous : shared;
 }
+
+export const shareReports = (previous: readonly Report[], next: readonly Report[]) =>
+  share(previous, next, ({ systemId }) => systemId);
+
+export const shareKillRecords = (previous: readonly KillRecord[], next: readonly KillRecord[]) =>
+  share(previous, next, ({ killmailId }) => killmailId);
 
 /** Whether a report reads the same at both times: ages, and so freshness, go by whole minutes. */
 export function sameAges(

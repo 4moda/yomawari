@@ -1,8 +1,10 @@
 import { standingOf, type ContactList, type ContactTargetKind } from "./contact-list.entity";
 import type { Sovereignty } from "./sovereignty.entity";
 import {
-  relationOfStanding,
+  bandOfStanding,
+  relationOfBand,
   type Relation,
+  type StandingBand,
   type Standing,
   type StandingSource,
 } from "./standing.value";
@@ -43,6 +45,15 @@ export function resolveRelation(
   contacts: readonly ContactList[],
   target: StandingTarget,
 ): Relation {
+  return relationOfBand(resolveStandingBand(viewer, contacts, target));
+}
+
+/** The same resolution, keeping the two hostile standings apart (`StandingBand`). */
+export function resolveStandingBand(
+  viewer: ViewerAffiliation,
+  contacts: readonly ContactList[],
+  target: StandingTarget,
+): StandingBand {
   const corporationId = viewer.corporationId ?? 0;
   if (corporationId >= PLAYER_CORPORATION_FROM && target.corporationId === corporationId) {
     return "friendly";
@@ -53,7 +64,7 @@ export function resolveRelation(
     const id = targetIdOf(target, kind);
     if (id === undefined || id === null) continue;
     const standing = standingFromSources(contacts, kind, id);
-    if (standing !== null) return relationOfStanding(standing);
+    if (standing !== null) return bandOfStanding(standing);
   }
   return "neutral";
 }

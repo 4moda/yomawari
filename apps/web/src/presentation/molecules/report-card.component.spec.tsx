@@ -13,6 +13,7 @@ function show(props: Partial<ComponentProps<typeof ReportCard>> = {}) {
       regionName="The Forge"
       jumps={3}
       report={undefined}
+      kills={[]}
       complete
       minutes={5}
       now={0}

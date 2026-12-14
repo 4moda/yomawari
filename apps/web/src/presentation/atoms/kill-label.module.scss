@@ -1,0 +1,23 @@
+.friendly,
+.neutral,
+.bad,
+.terrible {
+  flex: none;
+  font-weight: 700;
+}
+
+.friendly {
+  color: var(--color-friend);
+}
+
+.neutral {
+  color: var(--color-text);
+}
+
+.bad {
+  color: var(--color-warning);
+}
+
+.terrible {
+  color: var(--color-danger);
+}

@@ -133,6 +133,7 @@ function intelSighting(
     corporationName: pilot.corporationName,
     allianceId: pilot.allianceId,
     allianceName: pilot.allianceName,
+    ticker: pilot.ticker ?? null,
     shipTypeId: (paired && ship?.shipTypeId) || null,
     shipGroupId: (paired && ship?.shipGroupId) || null,
     shipName: (paired && ship?.shipName) || null,

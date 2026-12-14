@@ -1,9 +1,15 @@
-import type { RecentKillsResponse, RecentPlayersDto } from "@yomawari/shared/activity";
+import type {
+  KillRecordDto,
+  RecentKillsResponse,
+  RecentPlayersDto,
+} from "@yomawari/shared/activity";
 import { REPORT_MINUTES_DEFAULT, type ReportMinutes } from "@yomawari/shared/settings";
 import { startTransition, useEffect, useMemo, useState } from "react";
 import {
   currentReports,
+  type KillRecord,
   type Report,
+  shareKillRecords,
   shareReports,
   type Sighting,
 } from "../../domain/report.value";
@@ -25,6 +31,10 @@ export interface Reports {
   /** How long a report stays, in minutes: what the answers were asked for. */
   readonly minutes: ReportMinutes;
   readonly reports: readonly Report[];
+  /** The window's kills one by one, the newest first. */
+  readonly records: readonly KillRecord[];
+  /** The server left older kills out of `records`. */
+  readonly recordsTruncated: boolean;
   /** The time the ages are counted to, on this computer's clock. */
   readonly now: number;
   /**
@@ -58,6 +68,8 @@ export interface Reports {
 const NONE: Reports = {
   minutes: REPORT_MINUTES_DEFAULT,
   reports: [],
+  records: [],
+  recordsTruncated: false,
   now: 0,
   complete: false,
   contactsMissing: false,
@@ -97,6 +109,25 @@ function toSighting(side: RecentPlayersDto, toLocal: (time: string) => number): 
   };
 }
 
+function toRecord(record: KillRecordDto, toLocal: (time: string) => number): KillRecord {
+  const { killmailId, systemId, victim, attackers } = record;
+  const at = toLocal(record.occurredAt);
+  const link = `https://zkillboard.com/kill/${String(killmailId)}/`;
+  return {
+    killmailId,
+    systemId,
+    at,
+    victim: { ...victim, link, seenAt: at },
+    attackers: {
+      at,
+      count: attackers.playerCount,
+      friendlyCount: attackers.friendlyCount,
+      ships: attackers.ships,
+      pilots: attackers.pilots.map((pilot) => ({ ...pilot, link, seenAt: at })),
+    },
+  };
+}
+
 /**
  * The server's times, moved to this computer's clock by `offset`, so a wrong clock does not matter.
  */
@@ -109,13 +140,18 @@ function toReports({ kills }: RecentKillsResponse, offset: number): Report[] {
   }));
 }
 
+function toRecords({ records }: RecentKillsResponse, offset: number): KillRecord[] {
+  return records.map((record) => toRecord(record, (time) => Date.parse(time) + offset));
+}
+
 /** What an answer says about itself. */
 function toCoverage(response: RecentKillsResponse, offset: number, minutes: ReportMinutes) {
-  const { since, truncated, personalized, observedAt } = response;
+  const { since, truncated, recordsTruncated, personalized, observedAt } = response;
   const covered = Date.parse(observedAt) - Date.parse(since);
   return {
     historyFrom: covered >= minutes * 60_000 ? null : Date.parse(since) + offset,
     truncated,
+    recordsTruncated,
     personalized,
   };
 }
@@ -169,16 +205,26 @@ export function useKillReports(
           }
           const answered = result?.kind === "ok" ? toReports(result.value, offset ?? 0) : known;
           const reports = shareReports(known, currentReports(answered, now, minutes));
+          const knownRecords = same ? last.records : [];
+          const answeredRecords =
+            result?.kind === "ok" ? toRecords(result.value, offset ?? 0) : knownRecords;
+          const records = shareKillRecords(
+            knownRecords,
+            answeredRecords.filter(({ at }) => now - at < minutes * 60_000),
+          );
           // A failed try says nothing new about the answer before it.
           const before = same ? last : NONE;
-          const { historyFrom, truncated, personalized } =
+          const { historyFrom, truncated, recordsTruncated, personalized } =
             result?.kind === "ok" ? toCoverage(result.value, offset ?? 0, minutes) : before;
           const loaded = result?.kind === "ok" || before.loaded;
           const next = {
             minutes,
             reports,
+            records,
+            recordsTruncated,
             now,
-            complete: result?.kind === "ok" && historyFrom === null && !truncated,
+            complete:
+              result?.kind === "ok" && historyFrom === null && !truncated && !recordsTruncated,
             // Before the first answer nothing is known, so nothing is missing either.
             contactsMissing: loaded && characterId !== null && !personalized,
             loaded,
@@ -196,8 +242,10 @@ export function useKillReports(
           const unchanged =
             reports.length === 0 &&
             last.reports.length === 0 &&
+            records.length === 0 &&
+            last.records.length === 0 &&
             (Object.keys(next) as (keyof typeof next)[]).every(
-              (key) => key === "reports" || key === "now" || next[key] === last[key],
+              (key) => ["reports", "records", "now"].includes(key) || next[key] === last[key],
             );
           return unchanged ? last : next;
         });

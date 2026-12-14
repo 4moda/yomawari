@@ -2,7 +2,7 @@ import type { UniverseSystem } from "@yomawari/shared/universe";
 import { useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { type CardAnchor, placeCard } from "../../domain/hover-card-placement.service";
-import type { Report } from "../../domain/report.value";
+import type { KillRecord, Report } from "../../domain/report.value";
 import { SecurityBadge } from "../atoms/security-badge.component";
 import { ReportDetails } from "./report-details.component";
 import styles from "./report-card.module.scss";
@@ -15,6 +15,8 @@ interface ReportCardProps {
   /** Jumps through gates from where the character is; null when that is not known. */
   jumps: number | null;
   report: Report | undefined;
+  /** The system's kills, the newest first. */
+  kills: readonly KillRecord[];
   complete: boolean;
   /** How long a report stays, in minutes. */
   minutes: number;
@@ -33,6 +35,7 @@ export function ReportCard({
   regionName,
   jumps,
   report,
+  kills,
   complete,
   minutes,
   now,
@@ -63,7 +66,13 @@ export function ReportCard({
         </p>
       )}
       {jumps !== null && <p className={styles.where}>{t("report.jumps", { count: jumps })}</p>}
-      <ReportDetails report={report} complete={complete} minutes={minutes} now={now} />
+      <ReportDetails
+        report={report}
+        kills={kills}
+        complete={complete}
+        minutes={minutes}
+        now={now}
+      />
     </div>
   );
 }

@@ -162,6 +162,8 @@ const activity: ApiControllers["activity"] = {
   recentKills: (_query, viewer) =>
     Promise.resolve({
       kills: [],
+      records: [],
+      recordsTruncated: false,
       since: "2026-12-08T11:45:00.000Z",
       truncated: false,
       personalized: viewer !== null,
@@ -189,6 +191,7 @@ const activity: ApiControllers["activity"] = {
             systemId: Number(query["systemId"]),
             kills: [],
             missing: null,
+            personalized: false,
             observedAt: "2026-12-08T12:00:00.000Z",
           },
     ),
@@ -849,6 +852,8 @@ describe("createApiRoutes", () => {
       status: 200,
       body: {
         kills: [],
+        records: [],
+        recordsTruncated: false,
         since: "2026-12-08T11:45:00.000Z",
         truncated: false,
         personalized: false,
@@ -884,8 +889,11 @@ describe("createApiRoutes", () => {
         systemId: 30000142,
         kills: [],
         missing: null,
+        personalized: false,
         observedAt: "2026-12-08T12:00:00.000Z",
       },
+      cookies: [],
+      noStore: true,
     });
     expect((await kills.handle({ query: {}, cookies: {} })).status).toBe(400);
   });

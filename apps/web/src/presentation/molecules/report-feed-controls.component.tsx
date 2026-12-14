@@ -1,9 +1,6 @@
 import { useTranslation } from "react-i18next";
-import type { FeedFilter } from "../../domain/report-feed.service";
+import { FEED_MAX_JUMPS, type FeedFilter } from "../../domain/report-feed.service";
 import styles from "./report-feed-controls.module.scss";
-
-/** The choices of the jumps filter; "any" besides them. */
-const MAX_JUMPS = [1, 3, 5, 10, 15, 20];
 
 interface ReportFeedControlsProps {
   filter: FeedFilter;
@@ -38,8 +35,7 @@ export function ReportFeedControls({ filter, onChange, located }: ReportFeedCont
         }}
       >
         <option value="all">{t("feed.kind.all")}</option>
-        <option value="enemies">{t("feed.kind.enemies")}</option>
-        <option value="losses">{t("feed.kind.losses")}</option>
+        <option value="zkillboard">{t("feed.kind.zkillboard")}</option>
         <option value="intel">{t("feed.kind.intel")}</option>
       </select>
       <select
@@ -52,7 +48,7 @@ export function ReportFeedControls({ filter, onChange, located }: ReportFeedCont
         }}
       >
         <option value="">{t("feed.jumps.any")}</option>
-        {MAX_JUMPS.map((jumps) => (
+        {FEED_MAX_JUMPS.map((jumps) => (
           <option key={jumps} value={jumps}>
             {t("feed.jumps.within", { count: jumps })}
           </option>

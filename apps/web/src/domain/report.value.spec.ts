@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  byAttackers,
+  type KillRecord,
   ageMinutes,
   currentReports,
   freshness,
@@ -95,5 +97,31 @@ describe("intel in a report", () => {
   it("goes when it is as old as a report stays", () => {
     expect(currentReports([withIntel(null)], NOW, 10)).toHaveLength(1);
     expect(currentReports([withIntel(null)], NOW, 2)).toEqual([]);
+  });
+});
+
+describe("byAttackers", () => {
+  const kill = (killmailId: number, ...pilots: number[]): KillRecord => ({
+    killmailId,
+    systemId: 30000142,
+    at: 0,
+    victim: {} as KillRecord["victim"],
+    attackers: {
+      at: 0,
+      count: pilots.length,
+      friendlyCount: 0,
+      ships: [],
+      pilots: pilots.map((characterId) => ({ characterId }) as KillRecord["victim"]),
+    },
+  });
+
+  it("puts the kills of the same attackers together, in the order given", () => {
+    const groups = byAttackers([kill(1, 7, 8), kill(2, 9), kill(3, 8, 7), kill(4)]);
+
+    expect(groups.map((group) => group.map(({ killmailId }) => killmailId))).toEqual([
+      [1, 3],
+      [2],
+      [4],
+    ]);
   });
 });
