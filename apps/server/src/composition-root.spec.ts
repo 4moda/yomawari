@@ -313,6 +313,8 @@ describe("createApp login", () => {
       watchRange: 2,
       locale: "en",
       reportMinutes: 10,
+      alertJumps: 5,
+      alertSound: true,
     });
 
     const saved = await app.request(SETTINGS_PATH, {
@@ -323,6 +325,8 @@ describe("createApp login", () => {
         watchRange: 5,
         locale: "en",
         reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
       }),
     });
     expect(saved.status).toBe(200);
@@ -331,6 +335,8 @@ describe("createApp login", () => {
       watchRange: 5,
       locale: "en",
       reportMinutes: 10,
+      alertJumps: 5,
+      alertSound: true,
     });
 
     const reloaded = await app.request(SETTINGS_PATH, { headers: sessionHeader });
@@ -339,6 +345,8 @@ describe("createApp login", () => {
       watchRange: 5,
       locale: "en",
       reportMinutes: 10,
+      alertJumps: 5,
+      alertSound: true,
     });
 
     const crossOrigin = await app.request(SETTINGS_PATH, {
@@ -348,7 +356,14 @@ describe("createApp login", () => {
         Origin: "http://evil.test",
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ intelChannels: [], watchRange: 2, locale: "en", reportMinutes: 10 }),
+      body: JSON.stringify({
+        intelChannels: [],
+        watchRange: 2,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+      }),
     });
     expect(crossOrigin.status).toBe(403);
   });
@@ -391,6 +406,8 @@ describe("createApp login", () => {
       watchRange: 2,
       locale: "en",
       reportMinutes: 10,
+      alertJumps: 5,
+      alertSound: true,
     });
     // Made up.
     const event = (text: string) => ({
@@ -611,6 +628,8 @@ describe("DI storage swapping", () => {
           watchRange: 4,
           locale: "en",
           reportMinutes: 10,
+          alertJumps: 5,
+          alertSound: true,
         }),
       });
       expect(saved.status).toBe(200);
@@ -621,6 +640,8 @@ describe("DI storage swapping", () => {
         watchRange: 4,
         locale: "en",
         reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
       });
 
       const savedBridges = await app.request(JUMP_BRIDGES_PATH, {
@@ -1523,6 +1544,8 @@ describe("createApp threats & local gang matching", () => {
       watchRange: 2,
       locale: "en",
       reportMinutes: 10,
+      alertJumps: 5,
+      alertSound: true,
     });
     await send(INGEST_EVENTS_PATH, "POST", {
       events: [

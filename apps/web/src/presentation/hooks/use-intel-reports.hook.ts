@@ -2,6 +2,7 @@ import type { IntelReportsResponse } from "@yomawari/shared/intel";
 import { REPORT_MINUTES_CHOICES, type ReportMinutes } from "@yomawari/shared/settings";
 import { startTransition, useEffect, useState } from "react";
 import { type IntelLine, type Seen, seeIntel } from "../../domain/intel-merge.service";
+import type { PollTimer } from "../../application/poll-timer.port";
 import { useIntelApi } from "../providers/intel-api.provider";
 import { KILL_REPORTS_MAX_WAIT_MS, KILL_REPORTS_POLL_MS } from "./use-kill-reports.hook";
 import { pollTimer } from "./use-own-window.hook";
@@ -60,6 +61,7 @@ export function useIntelReports(
   characterId: number | null,
   ownWindow: Window | null,
   minutes: ReportMinutes,
+  background: PollTimer | null = null,
 ): Intel | null {
   const api = useIntelApi();
   // What is known stays over a change of `minutes`, until the next answer.
@@ -71,7 +73,7 @@ export function useIntelReports(
     let ended = false;
     let asking = false;
     let wait = KILL_REPORTS_POLL_MS;
-    const timer = pollTimer(ownWindow, () => void ask());
+    const timer = pollTimer(ownWindow, () => void ask(), background);
 
     const ask = async () => {
       timer.cancel();
@@ -133,7 +135,7 @@ export function useIntelReports(
       timer.cancel();
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [api, characterId, ownWindow, minutes, key]);
+  }, [api, characterId, ownWindow, minutes, key, background]);
 
   if (characterId === null) return null;
   // Another character's intel is not this one's: show nothing until the next answer.

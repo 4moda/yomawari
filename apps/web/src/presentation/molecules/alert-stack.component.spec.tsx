@@ -1,0 +1,82 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { EnemyAlert } from "../hooks/use-enemy-alerts.hook";
+import { I18nProvider } from "../providers/i18n.provider";
+import { ALERT_FADE_MS, ALERT_SHOWN_MS, AlertStack } from "./alert-stack.component";
+
+const alert = (id: number): EnemyAlert => ({
+  id,
+  systemId: id,
+  source: "intel",
+  at: Date.now(),
+  notVisible: false,
+  sounds: true,
+  side: {
+    at: Date.now(),
+    count: 3,
+    ships: [{ shipTypeId: 22456, shipGroupId: 541, shipName: "Sabre", count: 1 }],
+    pilots: [],
+  },
+});
+
+const systems = new Map([1, 2, 3, 4].map((id) => [id, { name: `System ${String(id)}` }]));
+
+function draw(alerts: readonly EnemyAlert[]) {
+  const onOpen = vi.fn();
+  const onDismiss = vi.fn();
+  render(
+    <AlertStack
+      alerts={alerts}
+      systems={systems}
+      distances={new Map([[1, 2]])}
+      onOpen={onOpen}
+      onDismiss={onDismiss}
+    />,
+    { wrapper: I18nProvider },
+  );
+  return { onOpen, onDismiss };
+}
+
+describe("AlertStack", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
+  });
+
+  it("says where, how far, what and by which source, and opens the system on a click", () => {
+    const { onOpen, onDismiss } = draw([alert(1)]);
+
+    const card = screen.getByRole("button", { name: /System 1/ });
+    expect(card.textContent).toContain("2 jumps");
+    expect(card.textContent).toContain("Sabre ×1");
+    expect(card.textContent).toContain("+2 more");
+    expect(card.textContent).toContain("Intel");
+    fireEvent.click(card);
+    expect(onOpen).toHaveBeenCalledWith(1);
+    expect(onDismiss).toHaveBeenCalledWith(1);
+  });
+
+  it("shows three cards and counts the rest", () => {
+    draw([alert(1), alert(2), alert(3), alert(4)]);
+
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    expect(screen.getByText("+1 more alert")).toBeDefined();
+  });
+
+  it("goes away after a while, counted only while the page can be seen", () => {
+    vi.useFakeTimers();
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    const { onDismiss } = draw([alert(1)]);
+    act(() => {
+      vi.advanceTimersByTime(10 * ALERT_SHOWN_MS);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      vi.advanceTimersByTime(ALERT_SHOWN_MS + ALERT_FADE_MS);
+    });
+    expect(onDismiss).toHaveBeenCalledWith(1);
+  });
+});

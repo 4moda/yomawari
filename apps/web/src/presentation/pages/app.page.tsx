@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { SYSTEM_SEARCH_MIN_LENGTH } from "@yomawari/shared/map";
+import { ALERT_JUMPS_DEFAULT, REPORT_MINUTES_DEFAULT } from "@yomawari/shared/settings";
 import type { UniverseSystem } from "@yomawari/shared/universe";
 import { jumpDistances } from "../../domain/jump-distance.service";
 import { DismissibleNotice } from "../atoms/dismissible-notice.component";
@@ -9,6 +10,8 @@ import type { MapColorMode } from "../atoms/map-mode-switch.component";
 import { useActivity } from "../hooks/use-activity.hook";
 import { useApiResult } from "../hooks/use-api-result.hook";
 import { useAuth } from "../hooks/use-auth.hook";
+import { useCurrentSettings } from "../hooks/use-current-settings.hook";
+import { useEnemyAlerts } from "../hooks/use-enemy-alerts.hook";
 import { useFeedFilter } from "../hooks/use-feed-filter.hook";
 import { useFollowPlayer } from "../hooks/use-follow-player.hook";
 import { useIntelReports } from "../hooks/use-intel-reports.hook";
@@ -20,12 +23,14 @@ import { useKillReports } from "../hooks/use-kill-reports.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import { useLoginFailed } from "../hooks/use-login-failed.hook";
 import { usePlayerLocation } from "../hooks/use-player-location.hook";
-import { useReportMinutes } from "../hooks/use-report-minutes.hook";
+import { useSoundLocked } from "../hooks/use-sound-locked.hook";
 import { useSovereignty } from "../hooks/use-sovereignty.hook";
 import { useUniverse } from "../hooks/use-universe.hook";
 import { AccountStatus } from "../molecules/account-status.component";
+import { AlertStack } from "../molecules/alert-stack.component";
 import { IntelLogStatus } from "../molecules/intel-log-status.component";
 import { SystemSearch } from "../molecules/system-search.component";
+import { useAlertTools } from "../providers/alerts.provider";
 import { useIntelLogsFor } from "../providers/intel-logs.provider";
 import { LocalPanel } from "../organisms/local-panel.component";
 import { ReportFeed } from "../organisms/report-feed.component";
@@ -70,15 +75,21 @@ export function AppPage() {
     open: openWindow,
     close: closeFeedWindow,
   } = useOwnWindow(t("feed.window.title"));
+  const { settings } = useCurrentSettings(characterId);
+  // Enemy alerts: their sound, and the timer that keeps the polls going behind the game.
+  const { timer, sound } = useAlertTools();
+  const soundOn = settings?.alertSound ?? true;
+  const background = characterId !== null && soundOn ? timer : null;
+  const soundLocked = useSoundLocked(sound, characterId !== null && soundOn);
   // Who was seen where lately, without the character's friends: the map's markers and the feed.
-  const reportMinutes = useReportMinutes(characterId);
-  const killReports = useKillReports(characterId, feedWindow, reportMinutes);
+  const reportMinutes = settings?.reportMinutes ?? REPORT_MINUTES_DEFAULT;
+  const killReports = useKillReports(characterId, feedWindow, reportMinutes, background);
   // What the character's intel channels said, merged in (none while logged out).
-  const intel = useIntelReports(characterId, feedWindow, reportMinutes);
+  const intel = useIntelReports(characterId, feedWindow, reportMinutes, background);
   const mapReports = useMapReports(killReports, intel);
   const { reports, records, now, complete, contactsMissing } = mapReports;
   // Where the character is (asked again and again while logged in), and whether the map follows.
-  const player = usePlayerLocation(characterId, feedWindow);
+  const player = usePlayerLocation(characterId, feedWindow, background);
   const [following, setFollowing] = useFollowPlayer();
   // Here, not in the feed, so that they stay when it moves between the panel and its window.
   const [feedFilter, setFeedFilter] = useFeedFilter();
@@ -135,6 +146,12 @@ export function AppPage() {
   // Only itself reachable: a system without stargates (J-space), from where nothing can be counted.
   const noGates = reachable?.size === 1;
   const distances = noGates ? null : reachable;
+  // Also in J-space, where only the character's own system can be counted.
+  const alerts = useEnemyAlerts(
+    mapReports,
+    { characterId, distances: reachable, maxJumps: settings?.alertJumps ?? ALERT_JUMPS_DEFAULT },
+    soundOn ? sound : null,
+  );
   const selectedSystem = useMemo(() => {
     if (universe.status !== "ok") return null;
     const { systems, regions } = universe.value;
@@ -192,6 +209,16 @@ export function AppPage() {
       if (!opened) setNotice("feed.window.blocked");
     });
   }, [openWindow]);
+  // In the page and, when open, in the feed's window.
+  const alertStack = (
+    <AlertStack
+      alerts={alerts.alerts}
+      systems={systemsById}
+      distances={reachable}
+      onOpen={openFromFeed}
+      onDismiss={alerts.dismiss}
+    />
+  );
   // One feed, in the panel or in its own window.
   const feed = (
     <ReportFeed
@@ -224,6 +251,18 @@ export function AppPage() {
             }}
           />
           <div className={styles.end}>
+            {/* Only once the settings are read: a muted pilot is not asked. */}
+            {soundLocked && settings !== null && (
+              <button
+                type="button"
+                className={styles.unheard}
+                onClick={() => {
+                  sound.unlock();
+                }}
+              >
+                {t("alert.soundOff")}
+              </button>
+            )}
             {characterId !== null && <IntelLogStatus />}
             <AccountStatus
               state={auth.state}
@@ -240,6 +279,7 @@ export function AppPage() {
               {t("app.about")}
             </a>
           </div>
+          <div className={styles.alerts}>{alertStack}</div>
           {notice !== null && (
             <DismissibleNotice
               message={t(notice)}
@@ -322,7 +362,13 @@ export function AppPage() {
             )}
             {/* A portal keeps the same React tree: texts, data and clicks work as in the panel. */}
             {feedWindow !== null &&
-              createPortal(<div className={styles.window}>{feed}</div>, feedWindow.document.body)}
+              createPortal(
+                <>
+                  <div className={styles.popup}>{alertStack}</div>
+                  <div className={styles.window}>{feed}</div>
+                </>,
+                feedWindow.document.body,
+              )}
           </>
         }
       />

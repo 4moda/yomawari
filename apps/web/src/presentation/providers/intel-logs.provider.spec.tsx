@@ -12,7 +12,14 @@ const settings: SettingsApi = {
   get: () =>
     Promise.resolve({
       kind: "ok",
-      value: { intelChannels: ["North Intel"], watchRange: 2, locale: "en", reportMinutes: 10 },
+      value: {
+        intelChannels: ["North Intel"],
+        watchRange: 2,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+      },
     }),
   update: (next) => Promise.resolve({ kind: "ok", value: next }),
 };

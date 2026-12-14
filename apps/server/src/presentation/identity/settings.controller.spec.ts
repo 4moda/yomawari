@@ -63,7 +63,14 @@ describe("SettingsController", () => {
     const { controller } = setup();
 
     expect(await controller.get({ session: "secret-1" })).toEqual({
-      body: { intelChannels: [], watchRange: 2, locale: "en", reportMinutes: 10 },
+      body: {
+        intelChannels: [],
+        watchRange: 2,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+      },
       clearSession: false,
     });
 
@@ -74,6 +81,8 @@ describe("SettingsController", () => {
         watchRange: 6,
         locale: "en",
         reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
       },
     );
     expect(updated).toEqual({
@@ -82,6 +91,8 @@ describe("SettingsController", () => {
         watchRange: 6,
         locale: "en",
         reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
       },
       clearSession: false,
     });
@@ -113,7 +124,14 @@ describe("SettingsController", () => {
 
     const updated = await controller.update(
       { session: "unknown" },
-      { intelChannels: [], watchRange: 2, locale: "en", reportMinutes: 10 },
+      {
+        intelChannels: [],
+        watchRange: 2,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+      },
     );
     expect(updated).toEqual({
       body: { error: { code: "unauthorized", message: "Login required" } },
@@ -128,19 +146,60 @@ describe("SettingsController", () => {
     ["a string", "hello"],
     [
       "non-array intelChannels",
-      { intelChannels: "Delve", watchRange: 2, locale: "en", reportMinutes: 10 },
+      {
+        intelChannels: "Delve",
+        watchRange: 2,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+      },
     ],
     [
       "non-string channel entry",
-      { intelChannels: [123], watchRange: 2, locale: "en", reportMinutes: 10 },
+      {
+        intelChannels: [123],
+        watchRange: 2,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+      },
     ],
-    ["string watchRange", { intelChannels: [], watchRange: "2", locale: "en", reportMinutes: 10 }],
+    [
+      "string watchRange",
+      {
+        intelChannels: [],
+        watchRange: "2",
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+      },
+    ],
     ["missing reportMinutes", { intelChannels: [], watchRange: 2, locale: "en" }],
     [
       "a reportMinutes that is not a choice",
-      { intelChannels: [], watchRange: 2, locale: "en", reportMinutes: 7 },
+      {
+        intelChannels: [],
+        watchRange: 2,
+        locale: "en",
+        reportMinutes: 7,
+        alertJumps: 5,
+        alertSound: true,
+      },
     ],
-    ["non-string locale", { intelChannels: [], watchRange: 2, locale: 1, reportMinutes: 10 }],
+    [
+      "non-string locale",
+      {
+        intelChannels: [],
+        watchRange: 2,
+        locale: 1,
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+      },
+    ],
   ])("returns badRequest when the body has invalid shape (%s)", async (_, body) => {
     const { controller } = setup();
 
@@ -153,21 +212,59 @@ describe("SettingsController", () => {
   it.each<[string, unknown]>([
     [
       "duplicate channels",
-      { intelChannels: ["Delve", "delve"], watchRange: 2, locale: "en", reportMinutes: 10 },
+      {
+        intelChannels: ["Delve", "delve"],
+        watchRange: 2,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+      },
     ],
     [
       "control char in channel",
-      { intelChannels: ["Delve\nIntel"], watchRange: 2, locale: "en", reportMinutes: 10 },
+      {
+        intelChannels: ["Delve\nIntel"],
+        watchRange: 2,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+      },
     ],
     [
       "watchRange out of bounds",
-      { intelChannels: [], watchRange: 11, locale: "en", reportMinutes: 10 },
+      {
+        intelChannels: [],
+        watchRange: 11,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+      },
     ],
     [
       "non-integer watchRange",
-      { intelChannels: [], watchRange: 1.5, locale: "en", reportMinutes: 10 },
+      {
+        intelChannels: [],
+        watchRange: 1.5,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+      },
     ],
-    ["unsupported locale", { intelChannels: [], watchRange: 2, locale: "ja", reportMinutes: 10 }],
+    [
+      "unsupported locale",
+      {
+        intelChannels: [],
+        watchRange: 2,
+        locale: "ja",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+      },
+    ],
   ])("returns badRequest for domain rule violations (%s)", async (_, body) => {
     const { controller } = setup();
 

@@ -19,14 +19,18 @@ describe("WorkerPollTimer", () => {
       },
     );
     // jsdom has neither.
-    URL.createObjectURL = vi.fn(() => "blob:timer");
+    const createObjectURL = vi.fn<typeof URL.createObjectURL>(() => "blob:timer");
+    URL.createObjectURL = createObjectURL;
     URL.revokeObjectURL = vi.fn();
     const tick = vi.fn();
 
-    const stop = new WorkerPollTimer().start(tick);
+    const stop = new WorkerPollTimer().start(tick, 7000);
     workers[0]?.onmessage?.();
     stop();
 
+    // The worker's own interval, as asked for.
+    const code = createObjectURL.mock.calls[0]?.[0] as Blob;
+    expect(code.size).toBe("setInterval(() => postMessage(null), 7000);".length);
     expect(tick).toHaveBeenCalledOnce();
     expect(workers[0]?.terminate).toHaveBeenCalledOnce();
   });

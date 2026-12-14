@@ -1,9 +1,11 @@
 import { AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
 import {
+  ALERT_JUMPS_CHOICES,
   REPORT_MINUTES_CHOICES,
   SUPPORTED_LOCALES,
   WATCH_RANGE_MAX,
   WATCH_RANGE_MIN,
+  type AlertJumps,
   type ReportMinutes,
   type SettingsDto,
   type SettingsLocale,
@@ -32,7 +34,7 @@ function isSettingsLocale(value: string): value is SettingsLocale {
   return SUPPORTED_LOCALES.some((locale) => locale === value);
 }
 
-const CATEGORIES = ["intel", "reports", "general"] as const;
+const CATEGORIES = ["intel", "reports", "alerts", "general"] as const;
 type Category = (typeof CATEGORIES)[number];
 
 interface SettingsFormProps {
@@ -58,6 +60,10 @@ function SettingsForm({
   const watchRangeHelpId = useId();
   const reportMinutesId = useId();
   const reportMinutesHelpId = useId();
+  const alertJumpsId = useId();
+  const alertJumpsHelpId = useId();
+  const alertSoundId = useId();
+  const alertSoundHelpId = useId();
   const localeId = useId();
   const localeHelpId = useId();
   const channelInputRef = useRef<HTMLInputElement>(null);
@@ -67,15 +73,19 @@ function SettingsForm({
   const [watchRange, setWatchRange] = useState<number>(initial.watchRange);
   const [locale, setLocale] = useState<SettingsLocale>(initial.locale);
   const [reportMinutes, setReportMinutes] = useState<ReportMinutes>(initial.reportMinutes);
+  const [alertJumps, setAlertJumps] = useState<AlertJumps>(initial.alertJumps);
+  const [alertSound, setAlertSound] = useState(initial.alertSound);
   const saving = saveState === "saving";
   const unsaved =
     channelDraft !== "" ||
-    JSON.stringify([intelChannels, watchRange, locale, reportMinutes]) !==
+    JSON.stringify([intelChannels, watchRange, locale, reportMinutes, alertJumps, alertSound]) !==
       JSON.stringify([
         initial.intelChannels,
         initial.watchRange,
         initial.locale,
         initial.reportMinutes,
+        initial.alertJumps,
+        initial.alertSound,
       ]);
   // The channels the log folder shows, to choose from; listed again for another folder.
   const { channelNames } = useIntelLogs();
@@ -118,13 +128,22 @@ function SettingsForm({
         } else if (channelError !== null) {
           setChannelError(null);
         }
-        const next = { intelChannels: nextChannels, watchRange, locale, reportMinutes };
+        const next = {
+          intelChannels: nextChannels,
+          watchRange,
+          locale,
+          reportMinutes,
+          alertJumps,
+          alertSound,
+        };
         void onSave(next).then((saved) => {
           if (saved !== null) {
             setIntelChannels(saved.intelChannels);
             setWatchRange(saved.watchRange);
             setLocale(saved.locale);
             setReportMinutes(saved.reportMinutes);
+            setAlertJumps(saved.alertJumps);
+            setAlertSound(saved.alertSound);
           }
         });
       }}
@@ -205,6 +224,59 @@ function SettingsForm({
               </option>
             ))}
           </select>
+        </div>
+      </div>
+
+      <div className={styles.group} hidden={category !== "alerts"}>
+        <div className={styles.field}>
+          <label className={styles.label} htmlFor={alertJumpsId}>
+            {t("settings.alertJumps.label")}
+          </label>
+          <p id={alertJumpsHelpId} className={styles.help}>
+            {t("settings.alertJumps.help")}
+          </p>
+          <select
+            id={alertJumpsId}
+            className={styles.select}
+            value={alertJumps}
+            disabled={saving}
+            aria-describedby={alertJumpsHelpId}
+            onChange={(event) => {
+              const chosen = ALERT_JUMPS_CHOICES.find(
+                (jumps) => String(jumps) === event.target.value,
+              );
+              if (chosen !== undefined) {
+                setAlertJumps(chosen);
+                onEdit();
+              }
+            }}
+          >
+            {ALERT_JUMPS_CHOICES.map((jumps) => (
+              <option key={jumps} value={jumps}>
+                {t("settings.alertJumps.option", { count: jumps })}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className={styles.field}>
+          <label className={styles.check} htmlFor={alertSoundId}>
+            <input
+              id={alertSoundId}
+              type="checkbox"
+              checked={alertSound}
+              disabled={saving}
+              aria-describedby={alertSoundHelpId}
+              onChange={(event) => {
+                setAlertSound(event.target.checked);
+                onEdit();
+              }}
+            />
+            {t("settings.alertSound.label")}
+          </label>
+          <p id={alertSoundHelpId} className={styles.help}>
+            {t("settings.alertSound.help")}
+          </p>
         </div>
       </div>
 
@@ -339,7 +411,7 @@ interface SettingsPageProps {
 
 /**
  * The logged-in pilot's settings: intel channels, route watch range, how long enemy
- * reports stay, and display language. A modal dialog over the page, open at `#/settings`.
+ * reports stay, the enemy alerts, and display language. A modal dialog over the page, open at `#/settings`.
  */
 export function SettingsPage({ open, onClose }: SettingsPageProps) {
   const { t } = useTranslation();

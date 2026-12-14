@@ -24,6 +24,8 @@ function settings(
     watchRange: 4,
     locale: "en",
     reportMinutes: 10,
+    alertJumps: 5,
+    alertSound: true,
     ...overrides,
   });
 }
@@ -107,7 +109,12 @@ describe("SqliteSettingsRepository", () => {
       body,
     );
 
-    expect(await store.get(ownerA)).toMatchObject({ watchRange: 4, reportMinutes: 10 });
+    expect(await store.get(ownerA)).toMatchObject({
+      watchRange: 4,
+      reportMinutes: 10,
+      alertJumps: 5,
+      alertSound: true,
+    });
   });
 
   it("throws for a row of the current shape that is not valid settings", async () => {

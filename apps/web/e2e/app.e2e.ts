@@ -776,6 +776,8 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
     watchRange: 2,
     locale: "en",
     reportMinutes: 10,
+    alertJumps: 5,
+    alertSound: true,
   };
   await page.route("**/api/settings", (route) => {
     if (route.request().method() === "PUT") {
@@ -824,6 +826,11 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
   await dialog.getByRole("button", { name: "Reports" }).click();
   await dialog.getByLabel("Watch range").selectOption("5");
   await dialog.getByLabel("Report duration").selectOption("30");
+  await dialog.getByRole("button", { name: "Alerts" }).click();
+  await expect(dialog.getByLabel("Alert distance")).toHaveValue("5");
+  await expect(dialog.getByLabel("Play alert sounds")).toBeChecked();
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("settings-alerts.png");
   await dialog.getByRole("button", { name: "General" }).click();
   await expect(dialog.getByLabel("Language")).toHaveValue("en");
   await dialog.getByRole("button", { name: "Reports" }).click();
@@ -837,6 +844,8 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
     watchRange: 5,
     locale: "en",
     reportMinutes: 30,
+    alertJumps: 5,
+    alertSound: true,
   });
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("settings-reports.png");
@@ -2248,7 +2257,14 @@ test("the intel channels' new log lines are sent, also after a reload (server mo
     route.fulfill({ json: { status: "located", systemId: 30000142 } }),
   );
   await page.route("**/api/jump-bridges", (route) => route.fulfill({ json: { bridges: [] } }));
-  let stored: object = { intelChannels: [], watchRange: 2, locale: "en", reportMinutes: 10 };
+  let stored: object = {
+    intelChannels: [],
+    watchRange: 2,
+    locale: "en",
+    reportMinutes: 10,
+    alertJumps: 5,
+    alertSound: true,
+  };
   await page.route("**/api/settings", (route) => {
     if (route.request().method() === "PUT") stored = route.request().postDataJSON() as object;
     return route.fulfill({ json: stored });
@@ -2464,4 +2480,145 @@ test("intel reports are shown with the kills, on the map and in the feed (server
   await expect(page).toHaveScreenshot("report-feed-intel.png", { fullPage: true });
   await feed.getByRole("combobox", { name: "Source" }).selectOption("intel");
   await expect(feed).toContainText("Showing 2 of 4");
+});
+
+test("a new enemy report nearby raises an alert, also from a hidden tab (server mocked)", async ({
+  page,
+}) => {
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({
+      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+    }),
+  );
+  await page.route("**/api/location", (route) =>
+    route.fulfill({ json: { status: "located", systemId: 30000142 } }),
+  );
+  await page.route("**/api/jump-bridges", (route) => route.fulfill({ json: { bridges: [] } }));
+  await page.route("https://images.evetech.net/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
+    }),
+  );
+  await page.route("**/api/settings", (route) =>
+    route.fulfill({
+      json: {
+        intelChannels: [],
+        watchRange: 2,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+      },
+    }),
+  );
+  // As in a browser that plays nothing before a click, and counting the notes started.
+  await page.addInitScript(() => {
+    const started: number[] = [];
+    class SilentContext {
+      state = "suspended";
+      currentTime = 0;
+      destination = {};
+      onstatechange: (() => void) | null = null;
+      resume() {
+        this.state = "running";
+        this.onstatechange?.();
+        return Promise.resolve();
+      }
+      createGain() {
+        return {
+          gain: { setValueAtTime: () => 0, linearRampToValueAtTime: () => 0 },
+          connect: () => ({}),
+        };
+      }
+      createOscillator() {
+        const frequency = { value: 0 };
+        return {
+          frequency,
+          connect: (node: object) => node,
+          start: () => started.push(frequency.value),
+          stop: () => 0,
+        };
+      }
+    }
+    Object.assign(window, { AudioContext: SilentContext, started });
+  });
+  const played = () => page.evaluate(() => (window as unknown as { started: number[] }).started);
+
+  // Intel as the server tells it, each line written just now.
+  const lines: object[] = [];
+  const say = (systemId: number, ship: string) =>
+    lines.push({
+      systemId,
+      gateSystemId: null,
+      reportedAt: new Date(Date.now()).toISOString(),
+      status: "sighting",
+      pilots: [],
+      ships: [{ shipTypeId: 22456, shipGroupId: 541, shipName: ship, count: 2 }],
+      count: null,
+      notes: [],
+    });
+  // There before the page is opened: no news.
+  say(30000144, "Sabre");
+  await page.route("**/api/intel/reports?*", (route) =>
+    route.fulfill({
+      json: { reports: lines, personalized: true, observedAt: new Date().toISOString() },
+    }),
+  );
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Recent reports" })).toContainText("Perimeter");
+  const alerts = page.getByRole("region", { name: "Enemy alerts" });
+  await expect(alerts.getByRole("listitem")).toHaveCount(0);
+
+  const enable = page.getByRole("button", { name: "Sound off — click to enable" });
+  await expect(enable).toBeVisible();
+  await expect(page.getByRole("banner")).toHaveScreenshot("header-sound-off.png", {
+    mask: [page.getByRole("banner").locator("img")],
+  });
+  await enable.click();
+  await expect(enable).toHaveCount(0);
+
+  // The tab goes behind the game: what is new is still asked for, and heard.
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  say(30000145, "Loki");
+  await expect(alerts.getByRole("listitem")).toContainText("New Caldari", { timeout: 25_000 });
+  await expect(alerts.getByRole("listitem")).toContainText("Loki");
+  await expect.poll(played).not.toHaveLength(0);
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  // The character's own system: the other sound, and its card on top.
+  const before = (await played()).length;
+  say(30000142, "Stratios");
+  await expect(alerts.getByRole("listitem")).toHaveCount(2, { timeout: 15_000 });
+  await expect(alerts.getByRole("listitem").first()).toContainText("Jita");
+  await expect.poll(async () => (await played()).length - before).toBe(4);
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("enemy-alerts.png", {
+    // The ages count up.
+    mask: [
+      alerts.getByText(/^\d+:\d\d$/),
+      page.getByRole("region", { name: "Recent reports" }),
+      map.locator("text", { hasText: /\d:\d\d/ }),
+      page.getByRole("banner").locator("img"),
+    ],
+  });
+
+  // In the feed's window too.
+  const opened = page.context().waitForEvent("page");
+  await page.getByRole("button", { name: "Open the feed in its own window" }).click();
+  const own = await opened;
+  await expect(own.getByRole("region", { name: "Enemy alerts" })).toContainText("Jita");
+
+  // A card takes the map to its system, and goes.
+  await alerts.getByRole("button", { name: /Jita/ }).click();
+  await expect(alerts.getByRole("listitem")).toHaveCount(1);
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
 });

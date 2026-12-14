@@ -13,9 +13,11 @@ import { MapApiClient } from "./infrastructure/map-api.client";
 import { SettingsApiClient } from "./infrastructure/settings-api.client";
 import { ThreatApiClient } from "./infrastructure/threat-api.client";
 import { UniverseFileClient } from "./infrastructure/universe-file.client";
+import { WebAudioAlertSound } from "./infrastructure/web-audio-alert-sound.client";
 import { WorkerPollTimer } from "./infrastructure/worker-timer.client";
 import { SitePage } from "./presentation/pages/site.page";
 import { ActivityApiProvider } from "./presentation/providers/activity-api.provider";
+import { AlertsProvider } from "./presentation/providers/alerts.provider";
 import { AuthApiProvider } from "./presentation/providers/auth-api.provider";
 import { DiplomacyApiProvider } from "./presentation/providers/diplomacy-api.provider";
 import { I18nProvider } from "./presentation/providers/i18n.provider";
@@ -54,7 +56,12 @@ createRoot(root).render(
                             timer={new WorkerPollTimer()}
                           >
                             <IntelApiProvider api={new IntelApiClient()}>
-                              <SitePage />
+                              <AlertsProvider
+                                timer={new WorkerPollTimer()}
+                                sound={new WebAudioAlertSound()}
+                              >
+                                <SitePage />
+                              </AlertsProvider>
                             </IntelApiProvider>
                           </IntelLogsProvider>
                         </UniverseSourceProvider>

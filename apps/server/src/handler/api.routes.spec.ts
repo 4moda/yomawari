@@ -103,7 +103,14 @@ const settings: ApiControllers["settings"] = {
     Promise.resolve(
       cookies.session === "s1"
         ? {
-            body: { intelChannels: [], watchRange: 2, locale: "en", reportMinutes: 10 },
+            body: {
+              intelChannels: [],
+              watchRange: 2,
+              locale: "en",
+              reportMinutes: 10,
+              alertJumps: 5,
+              alertSound: true,
+            },
             clearSession: false,
           }
         : {
@@ -126,6 +133,8 @@ const settings: ApiControllers["settings"] = {
                 watchRange: 4,
                 locale: "en",
                 reportMinutes: 10,
+                alertJumps: 5,
+                alertSound: true,
               },
               clearSession: false,
             },
@@ -571,7 +580,14 @@ describe("createApiRoutes", () => {
 
     expect(await getSettings.handle({ query: {}, cookies: { yomawari_session: "s1" } })).toEqual({
       status: 200,
-      body: { intelChannels: [], watchRange: 2, locale: "en", reportMinutes: 10 },
+      body: {
+        intelChannels: [],
+        watchRange: 2,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+      },
       cookies: [],
       noStore: true,
     });
@@ -594,11 +610,25 @@ describe("createApiRoutes", () => {
       await putSettings.handle({
         query: {},
         cookies: { yomawari_session: "s1" },
-        body: { intelChannels: ["Delve Intel"], watchRange: 4, locale: "en", reportMinutes: 10 },
+        body: {
+          intelChannels: ["Delve Intel"],
+          watchRange: 4,
+          locale: "en",
+          reportMinutes: 10,
+          alertJumps: 5,
+          alertSound: true,
+        },
       }),
     ).toEqual({
       status: 200,
-      body: { intelChannels: ["Delve Intel"], watchRange: 4, locale: "en", reportMinutes: 10 },
+      body: {
+        intelChannels: ["Delve Intel"],
+        watchRange: 4,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+      },
       cookies: [],
       noStore: true,
     });

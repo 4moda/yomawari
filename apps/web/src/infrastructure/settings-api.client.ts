@@ -1,5 +1,6 @@
 import { isApiErrorResponse } from "@yomawari/shared/api-error";
 import {
+  ALERT_JUMPS_CHOICES,
   INTEL_CHANNEL_MAX_LENGTH,
   INTEL_CHANNELS_MAX,
   REPORT_MINUTES_CHOICES,
@@ -19,6 +20,8 @@ const settingsSchema: z.ZodType<SettingsDto> = z.object({
   watchRange: z.number().int().min(WATCH_RANGE_MIN).max(WATCH_RANGE_MAX),
   locale: z.enum(SUPPORTED_LOCALES),
   reportMinutes: z.literal(REPORT_MINUTES_CHOICES),
+  alertJumps: z.literal(ALERT_JUMPS_CHOICES),
+  alertSound: z.boolean(),
 });
 
 /** The settings API over HTTP, on the same origin (the session cookie goes with it). */

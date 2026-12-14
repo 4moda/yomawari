@@ -16,6 +16,8 @@ export interface SaveSettingsInput {
   readonly watchRange: number;
   readonly locale: string;
   readonly reportMinutes: number;
+  readonly alertJumps: number;
+  readonly alertSound: boolean;
 }
 
 /** Reading and saving a character's settings, falling back to defaults when unsaved. */

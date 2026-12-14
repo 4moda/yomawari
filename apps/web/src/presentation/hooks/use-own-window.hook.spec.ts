@@ -154,4 +154,30 @@ describe("pollTimer", () => {
     expect(pollTimer(null, vi.fn()).wanted()).toBe(false);
     expect(pollTimer(window, vi.fn()).wanted()).toBe(true);
   });
+
+  it("goes to the background timer while hidden, also with nothing but it to see the answers", () => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    const ticks: (() => void)[] = [];
+    const stop = vi.fn();
+    const background = {
+      start: vi.fn((tick: () => void) => {
+        ticks.push(tick);
+        return stop;
+      }),
+    };
+    const run = vi.fn();
+    const timer = pollTimer(null, run, background);
+    expect(timer.wanted()).toBe(true);
+
+    timer.start(10_000);
+    expect(background.start).toHaveBeenCalledWith(expect.any(Function), 10_000);
+    expect(timer.pending()).toBe(true);
+
+    // Once only, though the timer repeats.
+    ticks[0]?.();
+    expect(run).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalledOnce();
+    expect(timer.pending()).toBe(false);
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
+  });
 });

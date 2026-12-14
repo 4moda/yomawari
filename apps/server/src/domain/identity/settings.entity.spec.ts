@@ -22,6 +22,8 @@ function input(overrides: Partial<SettingsInput> = {}): SettingsInput {
     watchRange: 3,
     locale: "en",
     reportMinutes: 10,
+    alertJumps: 5,
+    alertSound: true,
     ...overrides,
   };
 }
@@ -34,6 +36,8 @@ describe("defaultSettings", () => {
       watchRange: WATCH_RANGE_DEFAULT,
       locale: DEFAULT_LOCALE,
       reportMinutes: 10,
+      alertJumps: 5,
+      alertSound: true,
     });
   });
 });
@@ -51,6 +55,8 @@ describe("createSettings", () => {
       watchRange: 3,
       locale: "en",
       reportMinutes: 10,
+      alertJumps: 5,
+      alertSound: true,
     });
     expect(settings).not.toHaveProperty("timezone");
     expect(Object.isFrozen(settings)).toBe(true);
@@ -91,8 +97,12 @@ describe("createSettings", () => {
     ["watchRange above max", { watchRange: WATCH_RANGE_MAX + 1 }],
     ["non-integer watchRange", { watchRange: 2.5 }],
     ["NaN watchRange", { watchRange: Number.NaN }],
-    ["a reportMinutes that is not a choice", { reportMinutes: 20 }],
-    ["unsupported locale", { locale: "ja", reportMinutes: 10 }],
+    [
+      "a reportMinutes that is not a choice",
+      { reportMinutes: 20, alertJumps: 5, alertSound: true },
+    ],
+    ["an alertJumps that is not a choice", { reportMinutes: 10, alertJumps: 4, alertSound: true }],
+    ["unsupported locale", { locale: "ja", reportMinutes: 10, alertJumps: 5, alertSound: true }],
     ["empty locale", { locale: "" }],
   ])("rejects %s", (_, overrides) => {
     expect(() => createSettings(input(overrides))).toThrow(InvalidSettingsError);

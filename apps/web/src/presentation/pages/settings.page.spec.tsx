@@ -11,7 +11,14 @@ import { IntelLogsProvider } from "../providers/intel-logs.provider";
 import { SettingsApiProvider } from "../providers/settings-api.provider";
 import { SettingsPage } from "./settings.page";
 
-const defaults: SettingsDto = { intelChannels: [], watchRange: 2, locale: "en", reportMinutes: 10 };
+const defaults: SettingsDto = {
+  intelChannels: [],
+  watchRange: 2,
+  locale: "en",
+  reportMinutes: 10,
+  alertJumps: 5,
+  alertSound: true,
+};
 
 function fakeAuth(loginAvailable = true): AuthApi {
   return {
@@ -232,6 +239,8 @@ describe("SettingsPage", () => {
           watchRange: 2,
           locale: "en",
           reportMinutes: 10,
+          alertJumps: 5,
+          alertSound: true,
         },
       },
       () =>
@@ -279,6 +288,8 @@ describe("SettingsPage", () => {
       intelChannels: ["Delve Intel"],
       watchRange: 6,
       reportMinutes: 30,
+      alertJumps: 5,
+      alertSound: true,
       locale: "en",
     });
     const savingButton = screen.getByRole("button", { name: "Saving…" });
@@ -291,7 +302,14 @@ describe("SettingsPage", () => {
     await act(async () => {
       finishSave({
         kind: "ok",
-        value: { intelChannels: ["Delve Intel"], watchRange: 6, locale: "en", reportMinutes: 30 },
+        value: {
+          intelChannels: ["Delve Intel"],
+          watchRange: 6,
+          locale: "en",
+          reportMinutes: 30,
+          alertJumps: 5,
+          alertSound: true,
+        },
       });
       await Promise.resolve();
     });
@@ -305,7 +323,14 @@ describe("SettingsPage", () => {
   it("includes a valid pending channel draft when saving without clicking Add first", async () => {
     const settings = fakeSettings({
       kind: "ok",
-      value: { intelChannels: ["Existing Intel"], watchRange: 2, locale: "en", reportMinutes: 10 },
+      value: {
+        intelChannels: ["Existing Intel"],
+        watchRange: 2,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+      },
     });
     show(settings);
 
@@ -317,6 +342,8 @@ describe("SettingsPage", () => {
       intelChannels: ["Existing Intel", "Delve Intel"],
       watchRange: 2,
       reportMinutes: 10,
+      alertJumps: 5,
+      alertSound: true,
       locale: "en",
     });
     expect(await screen.findByRole("status")).toBeTruthy();
@@ -327,7 +354,14 @@ describe("SettingsPage", () => {
   it("blocks saving and focuses the channel input when a pending draft is invalid", async () => {
     const settings = fakeSettings({
       kind: "ok",
-      value: { intelChannels: ["Existing Intel"], watchRange: 2, locale: "en", reportMinutes: 10 },
+      value: {
+        intelChannels: ["Existing Intel"],
+        watchRange: 2,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+      },
     });
     show(settings);
 

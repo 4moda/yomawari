@@ -14,6 +14,7 @@ import type { SettingsApi } from "../../application/settings-api.port";
 import type { ThreatApi } from "../../application/threat-api.port";
 import type { UniverseSource } from "../../application/universe-source.port";
 import { ActivityApiProvider } from "../providers/activity-api.provider";
+import { AlertsProvider } from "../providers/alerts.provider";
 import { AuthApiProvider } from "../providers/auth-api.provider";
 import { DiplomacyApiProvider } from "../providers/diplomacy-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
@@ -84,6 +85,17 @@ const universe: UniverseSource = {
     } as unknown as UniverseFile),
 };
 
+// Nothing to hear, and no timer behind a hidden page.
+const noAlerts = {
+  timer: { start: () => () => undefined },
+  sound: {
+    ready: () => true,
+    unlock: () => undefined,
+    subscribe: () => () => undefined,
+    play: () => undefined,
+  },
+};
+
 // A browser without folder access: nothing is read or sent.
 const noLogs = {
   folders: {
@@ -114,7 +126,9 @@ function show() {
                         <MapApiProvider api={api}>
                           <UniverseSourceProvider source={universe}>
                             <IntelApiProvider api={intel}>
-                              <IntelLogsProvider {...noLogs}>{children}</IntelLogsProvider>
+                              <IntelLogsProvider {...noLogs}>
+                                <AlertsProvider {...noAlerts}>{children}</AlertsProvider>
+                              </IntelLogsProvider>
                             </IntelApiProvider>
                           </UniverseSourceProvider>
                         </MapApiProvider>
