@@ -8,11 +8,9 @@ function view(dock?: string) {
       main={<span>map</span>}
       {...(dock !== undefined && { dock: <span>{dock}</span> })}
       dockSeparatorLabel="Resize dock"
-      panelTop={<span>top</span>}
-      panelBottom={<span>bottom</span>}
+      panel={<span>feed</span>}
       panelLabel="Information"
       separatorLabel="Resize"
-      panelSeparatorLabel="Resize parts"
     />
   );
 }
@@ -36,20 +34,7 @@ describe("SplitViewTemplate", () => {
     expect(separator.getAttribute("aria-orientation")).toBe("vertical");
     expect(separator.tabIndex).toBe(0);
     expect(screen.getByText("map")).toBeTruthy();
-    expect(screen.getByRole("complementary", { name: "Information" }).textContent).toBe(
-      "topbottom",
-    );
-  });
-
-  it("divides the panel with a focusable horizontal separator", () => {
-    show();
-
-    const separator = screen.getByRole("separator", { name: "Resize parts" });
-    expect(separator.getAttribute("aria-orientation")).toBe("horizontal");
-    expect(separator.tabIndex).toBe(0);
-    expect(screen.getByRole("complementary", { name: "Information" }).contains(separator)).toBe(
-      true,
-    );
+    expect(screen.getByRole("complementary", { name: "Information" }).textContent).toBe("feed");
   });
 
   it("adds and removes the dock below the main area, which stays as it is", () => {

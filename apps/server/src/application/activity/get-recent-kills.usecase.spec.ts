@@ -88,7 +88,7 @@ function setUp(kills: ReturnType<typeof kill>[], names: [number, string][] = [])
     { resolveNames },
     { resolveShipGroups },
     { friendsOf },
-    { knownTickers },
+    { knownTickers, loadTickers: () => Promise.resolve(new Map()) },
     () => NOW,
   );
   return {
@@ -482,7 +482,9 @@ describe("GetRecentKillsUseCase", () => {
           }),
       },
     });
-    container.register(TICKER_SOURCE_TOKEN, { useValue: { knownTickers: () => new Map() } });
+    container.register(TICKER_SOURCE_TOKEN, {
+      useValue: { knownTickers: () => new Map(), loadTickers: () => Promise.resolve(new Map()) },
+    });
     container.register(GET_RECENT_KILLS_USECASE_TOKEN, { useClass: GetRecentKillsUseCase });
 
     expect(container.resolve(GET_RECENT_KILLS_USECASE_TOKEN)).toBeInstanceOf(GetRecentKillsUseCase);

@@ -193,7 +193,7 @@
 ## Local（ローカル）
 
 - 値 *LocalSnapshot*: クリップボードから取り込んだ行から作った、重複のないパイロット名の並び（前後の空白を除き、空行を捨て、大文字と小文字を区別せずに最初の表記でまとめる。上限 500 人 `LOCAL_MAX_PILOTS`、超えたら `LocalSnapshotTooLargeError`）と、取り込んだ時刻（`capturedAt`）。（将来: 星系と *LocalDiff*）
-- 値 *LocalAssessment*: 人ごとの評価（名前・ID・所属・セキュリティ・生まれた日・戦闘履歴・関係・脅威分類と理由）、一致したギャングの一覧（`gangs`: ギャング ID・本隊人数・一致した名前・最後の星系・時刻・構成・確からしさ）、全体の判定 `verdict`（`safe` / `caution` / `leave`）、判定理由（`hostilePresent` / `hunterPresent` / `gangMemberPresent` / `unknownPilotPresent`）、個人化の有無（`personalized`）、分析時刻（`analyzedAt`）。
+- 値 *LocalAssessment*: 人ごとの評価（名前・ID・所属の ID と名前と略称（`ticker`: アライアンス、なければコーポ）・セキュリティ・生まれた日・戦闘履歴・関係・脅威分類と理由）、一致したギャングの一覧（`gangs`: ギャング ID・本隊人数・一致した名前・最後の星系・時刻・構成・確からしさ）、全体の判定 `verdict`（`safe` / `caution` / `leave`）、判定理由（`hostilePresent` / `hunterPresent` / `gangMemberPresent` / `unknownPilotPresent`）、個人化の有無（`personalized`）、分析時刻（`analyzedAt`）。
 - `LocalAnalyzer`: 人ごとの評価と一致したギャングから全体の判定を出し、危険度の高い順（敵 → 味方以外の hunter → 味方以外の unknown → 味方以外の prey → 味方、同じ帯は名前の昇順）に並べる。
   - §`leave`: 敵（`hostile`）がいる、味方以外の `hunter` がいる、または活動中のギャングのメンバー（味方以外）がいる。
   - §`caution`: `leave` ではなく、味方以外の `unknown` がいる。
@@ -201,7 +201,8 @@
   - §ローカルにいる味方以外のパイロットが活動中のギャングのメンバーなら、`gangMemberPresent` とともに本隊の人数・一致した名前・最後の目撃星系・構成を `gangs` に出す。
 - `matchActiveGangs`（ギャングの突き合わせ）: 味方以外のパイロットがメンバーにいる活動中のギャングを、その人たちの名前（文字コード順）を付けて出す。
 - ユースケース `AnalyzeLocal`: 取り込んだテキストを *LocalSnapshot* にし、ポート `LocalPilotLookup` で各パイロットと一致するギャングを調べて `LocalAnalyzer` で評価する。空の一覧は外部に問い合わせず `safe` を返す。
-- ユースケース `LookupLocalPilots`（`LocalPilotLookup` の中身）: 名前を ID にし、プロフィールと戦闘履歴を読んで分類し（同時に 10 人まで）、ギャングと突き合わせる。突き合わせは `matchActiveGangs`。名前が分からない人と、関係が `personalized` でないときの全員は neutral。ギャングが読めなければ、ギャングなしで答える。ほかのコンテキストから要るものは `LocalPilotSource`・`LocalRelationSource`・`LocalGangSource` で受け、`composition/` で Pilot・Diplomacy・Threat につなぐ。ギャングは見ている人のもの（本人のインテルを含み、味方を除く）を聞く。
+- ユースケース `LookupLocalPilots`（`LocalPilotLookup` の中身）: 名前を ID にし、プロフィールと戦闘履歴を読んで分類し（同時に 10 人まで）、ギャングと突き合わせる。突き合わせは `matchActiveGangs`。名前が分からない人と、関係が `personalized` でないときの全員は neutral。ギャングが読めなければ、ギャングなしで答える。ほかのコンテキストから要るものは `LocalPilotSource`・`LocalRelationSource`・`LocalGangSource` で受け、`composition/` で Pilot・Diplomacy・Threat につなぐ。ギャングは見ている人のもの（本人のインテルを含み、味方を除く）を聞く。所属の名前と略称は、全員ぶんをまとめて `LocalAffiliationSource`（Activity の `EntityNameSource` と `TickerSource`）で引く。分析は1回きりなので、略称は数秒まで待つ（取れなければ名前だけ）。
+- Capsuleers のページ（web）: 判定と集計（ローカルの人数・敵・中立・味方）、ギャングの警告、危ない順の1人1行（関係の色の帯、肖像、「名前 [略称]」、タグ Hunter / Prey / ?、kill / loss、直近72時間のキル。理由はポインターを置くか行を開くと出る）。味方は「N friendly pilots」の1行にたたむ。名前が引けない人は ID がないのでリンクもない。
 
 ## Location（現在地）
 

@@ -6,6 +6,10 @@ import type {
   LocalPilotAssessment,
   LocalRelation,
 } from "../../domain/local/local-assessment.value";
+import {
+  LOCAL_AFFILIATION_SOURCE_TOKEN,
+  type LocalAffiliationSource,
+} from "./local-affiliation-source.port";
 import { LOCAL_GANG_SOURCE_TOKEN, type LocalGangSource } from "./local-gang-source.port";
 import type {
   LocalPilotLookup,
@@ -38,6 +42,8 @@ export class LookupLocalPilotsUseCase implements LocalPilotLookup {
     @inject(LOCAL_PILOT_SOURCE_TOKEN) private readonly pilotSource: LocalPilotSource,
     @inject(LOCAL_RELATION_SOURCE_TOKEN) private readonly relationSource: LocalRelationSource,
     @inject(LOCAL_GANG_SOURCE_TOKEN) private readonly gangSource: LocalGangSource,
+    @inject(LOCAL_AFFILIATION_SOURCE_TOKEN)
+    private readonly affiliationSource: LocalAffiliationSource,
   ) {}
 
   async lookupPilots(
@@ -66,7 +72,30 @@ export class LookupLocalPilotsUseCase implements LocalPilotLookup {
     });
 
     const gangs = matchActiveGangs(pilots, activeGangs);
-    return { pilots, gangs, personalized: relations.personalized };
+    return {
+      pilots: await this.withAffiliations(pilots),
+      gangs,
+      personalized: relations.personalized,
+    };
+  }
+
+  /** Adds the names and the ticker: the alliance's, else the corporation's. Asked once for all. */
+  private async withAffiliations(
+    pilots: readonly LocalPilotAssessment[],
+  ): Promise<LocalPilotAssessment[]> {
+    const idsOf = (key: "corporationId" | "allianceId") => [
+      ...new Set(pilots.flatMap((pilot) => pilot[key] ?? [])),
+    ];
+    const { names, tickers } = await this.affiliationSource.affiliationsOf(
+      idsOf("corporationId"),
+      idsOf("allianceId"),
+    );
+    return pilots.map((pilot) => ({
+      ...pilot,
+      corporationName: names.get(pilot.corporationId ?? 0) ?? null,
+      allianceName: names.get(pilot.allianceId ?? 0) ?? null,
+      ticker: tickers.get(pilot.allianceId ?? pilot.corporationId ?? 0) ?? null,
+    }));
   }
 
   private async assessPilot(
@@ -121,6 +150,9 @@ function buildLocalPilot(
     characterId,
     corporationId: profile?.corporationId ?? null,
     allianceId: profile?.allianceId ?? null,
+    corporationName: null,
+    allianceName: null,
+    ticker: null,
     securityStatus: profile?.securityStatus ?? null,
     birthday: profile?.birthday ?? null,
     isNpcCorp: profile?.isNpcCorp ?? null,

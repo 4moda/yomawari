@@ -190,6 +190,42 @@ describe("SitePage", () => {
     expect(search.closest("[hidden]")).toBeNull();
   });
 
+  it("goes between Intel and Capsuleers by the menu's addresses, keeping both", () => {
+    show();
+    const search = screen.getByLabelText<HTMLInputElement>("Find a system");
+    const current = () => screen.getByRole("link", { current: "page" }).textContent;
+    expect(current()).toBe("Intel");
+    expect(screen.queryByRole("heading", { name: "Local" })).toBeNull();
+
+    goTo("#/capsuleers");
+    expect(current()).toBe("Capsuleers");
+    expect(document.title).toBe("Capsuleers – yomawari");
+    expect(screen.getByRole("heading", { name: "Local" })).toBeTruthy();
+    expect(search.closest("[hidden]")).toBeNull();
+
+    // The settings lie over the page they were opened from.
+    goTo("#/settings");
+    expect(screen.getByRole("heading", { name: "Local", hidden: true })).toBeTruthy();
+    expect(current()).toBe("Capsuleers");
+
+    goTo("#/");
+    expect(current()).toBe("Intel");
+    expect(screen.getByLabelText<HTMLInputElement>("Find a system")).toBe(search);
+  });
+
+  it("switches to Capsuleers on a paste anywhere but into a field", async () => {
+    show();
+
+    fireEvent.paste(screen.getByLabelText("Find a system"), {
+      clipboardData: { getData: () => "Jita" },
+    });
+    expect(window.location.hash).toBe("");
+
+    fireEvent.paste(document.body, { clipboardData: { getData: () => "Pilot Alpha" } });
+    expect(window.location.hash).toBe("#/capsuleers");
+    expect(await screen.findByText("Safe")).toBeTruthy();
+  });
+
   it("opens the settings as a dialog over the map at #/settings", () => {
     show();
     const search = screen.getByLabelText<HTMLInputElement>("Find a system");
@@ -268,6 +304,7 @@ describe("SitePage", () => {
   });
 
   it("keeps the Local result over a visit to another page", async () => {
+    window.history.replaceState(null, "", "/#/capsuleers");
     vi.stubGlobal("navigator", {
       language: "en",
       clipboard: { readText: () => Promise.resolve("Pilot Alpha") },
@@ -276,8 +313,9 @@ describe("SitePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Import Local from clipboard" }));
     const verdict = await screen.findByText("Safe");
 
-    goTo("#/about");
     goTo("#/");
+    goTo("#/about");
+    goTo("#/capsuleers");
 
     expect(screen.getByText("Safe")).toBe(verdict);
   });

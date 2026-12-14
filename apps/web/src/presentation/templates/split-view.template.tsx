@@ -11,10 +11,6 @@ const MAIN_MIN_WIDTH = 420;
 /** Smallest heights when stacked, in a narrow window. */
 const MAIN_MIN_HEIGHT = 240;
 const PANEL_MIN_HEIGHT = 300;
-/** The panel's lower part before the user changes it, and the smallest heights of both parts. */
-const BOTTOM_SIZE = "60%";
-const TOP_MIN_HEIGHT = 100;
-const BOTTOM_MIN_HEIGHT = 160;
 /** The dock below the main area before the user changes it, and the smallest heights, in px. */
 const DOCK_HEIGHT = 240;
 const DOCK_MIN_HEIGHT = 120;
@@ -47,34 +43,27 @@ interface SplitViewTemplateProps {
   main: ReactNode;
   /** Below the main area, under a separator that changes its height; it scrolls its own content. */
   dock?: ReactNode;
-  /** The panel's upper part; it scrolls its own content. */
-  panelTop: ReactNode;
-  /** The panel's lower part; it scrolls when its content is taller. */
-  panelBottom: ReactNode;
+  /** The panel's content; it scrolls when it is taller. */
+  panel: ReactNode;
   panelLabel: string;
   separatorLabel: string;
   /** The name of the separator between the main area and the dock. */
   dockSeparatorLabel: string;
-  /** The name of the separator between the panel's two parts. */
-  panelSeparatorLabel: string;
 }
 
 /**
  * Two panes with a separator to drag (or move with the arrow keys, Home and End): the main area
  * and an information panel on its right. In a narrow window the panel goes below. A second
- * separator divides the panel into an upper and a lower part, a third one the main area from the
- * dock below it, while there is one. The width and the parts' and the dock's heights are
- * remembered in the browser (ADR 0013). Layout only, no data.
+ * separator divides the main area from the dock below it, while there is one. The width and the
+ * dock's height are remembered in the browser (ADR 0013). Layout only, no data.
  */
 export function SplitViewTemplate({
   main,
   dock,
-  panelTop,
-  panelBottom,
+  panel,
   panelLabel,
   separatorLabel,
   dockSeparatorLabel,
-  panelSeparatorLabel,
 }: SplitViewTemplateProps) {
   const narrow = useNarrowWindow();
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
@@ -88,11 +77,6 @@ export function SplitViewTemplate({
     id: "yomawari.main-dock",
     // The dock comes and goes: its height is remembered apart from the layout without it.
     panelIds: docked ? ["map", "dock"] : ["map"],
-    storage: layoutStorage,
-    onlySaveAfterUserInteractions: true,
-  });
-  const parts = useDefaultLayout({
-    id: "yomawari.side-panel",
     storage: layoutStorage,
     onlySaveAfterUserInteractions: true,
   });
@@ -152,24 +136,7 @@ export function SplitViewTemplate({
           groupResizeBehavior={narrow ? "preserve-relative-size" : "preserve-pixel-size"}
         >
           <aside className={styles.aside} aria-label={panelLabel}>
-            <Group
-              orientation="vertical"
-              {...(parts.defaultLayout === undefined ? {} : { defaultLayout: parts.defaultLayout })}
-              onLayoutChanged={parts.onLayoutChanged}
-            >
-              <Panel id="top" className={styles.top ?? ""} minSize={TOP_MIN_HEIGHT}>
-                {panelTop}
-              </Panel>
-              <Separator className={styles.separator ?? ""} aria-label={panelSeparatorLabel} />
-              <Panel
-                id="bottom"
-                className={styles.bottom ?? ""}
-                defaultSize={BOTTOM_SIZE}
-                minSize={BOTTOM_MIN_HEIGHT}
-              >
-                {panelBottom}
-              </Panel>
-            </Group>
+            {panel}
           </aside>
         </Panel>
       </Group>

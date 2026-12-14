@@ -35,6 +35,15 @@ describe("PilotName", () => {
     );
   });
 
+  it("keeps the link to a pilot whose name is not known", () => {
+    const container = show(
+      <PilotName name={null} characterId={1} who={who} fallback="Unknown pilot" />,
+    );
+
+    expect(container.textContent).toBe("Unknown pilot [TICK]");
+    expect(hrefs()[0]).toBe("https://zkillboard.com/character/1/");
+  });
+
   it("links a corporation's ticker to it, and names it while no ticker is known", () => {
     show(<PilotName name={null} who={{ ...who, allianceId: null, allianceName: null }} />);
     const container = show(

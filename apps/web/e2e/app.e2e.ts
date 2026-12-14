@@ -969,65 +969,74 @@ test("opening #/settings while logged out shows the login-required notice", asyn
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("yomawari");
 });
 
-test("the Local panel analyzes the clipboard and keeps the result over a visit to another page (server mocked)", async ({
+const pilot = (name: string, id: number | null, rest: object) => ({
+  name,
+  characterId: id,
+  corporationId: id === null ? null : 98000000 + (id % 100),
+  allianceId: null,
+  corporationName: id === null ? null : "Some Corporation",
+  allianceName: null,
+  ticker: id === null ? null : "CORP",
+  securityStatus: null,
+  birthday: null,
+  isNpcCorp: null,
+  kills: null,
+  losses: null,
+  recentKillCount72h: null,
+  relation: "neutral",
+  classification: "unknown",
+  reasons: [],
+  ...rest,
+});
+
+test("Capsuleers analyzes a pasted Local list and keeps the result over a visit to Intel (server mocked)", async ({
   page,
   context,
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  let receivedText: string | null = null;
+  await page.route("https://images.evetech.net/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
+    }),
+  );
+  const received: string[] = [];
   await page.route("**/api/local/analyze", (route) => {
-    const body = route.request().postDataJSON() as { text: string };
-    receivedText = body.text;
+    received.push((route.request().postDataJSON() as { text: string }).text);
     return route.fulfill({
       json: {
         verdict: "leave",
         reasons: ["hostilePresent", "hunterPresent", "gangMemberPresent"],
+        // As the server sorts them: by danger, friends last.
         pilots: [
-          {
-            name: "Pilot Alpha",
-            characterId: 91000010,
-            corporationId: 98000010,
+          pilot("Pilot Alpha", 91000010, {
             allianceId: 99000010,
-            securityStatus: -4.2,
-            birthday: "2018-04-12T00:00:00.000Z",
-            isNpcCorp: false,
+            allianceName: "Some Alliance",
+            ticker: "SOME",
             kills: 210,
             losses: 15,
             recentKillCount72h: 4,
             relation: "hostile",
             classification: "hunter",
             reasons: ["hostileStanding", "lowSecurityStatus", "highKillRatio", "recentKills"],
-          },
-          {
-            name: "Pilot Bravo",
-            characterId: 91000011,
-            corporationId: 98000011,
-            allianceId: null,
-            securityStatus: 0.4,
-            birthday: "2022-01-10T00:00:00.000Z",
-            isNpcCorp: false,
-            kills: 12,
-            losses: 10,
-            recentKillCount72h: 0,
-            relation: "neutral",
-            classification: "unknown",
-            reasons: [],
-          },
-          {
-            name: "Pilot Charlie",
-            characterId: 91000012,
-            corporationId: 1000167,
-            allianceId: null,
-            securityStatus: 2.1,
-            birthday: "2026-11-01T00:00:00.000Z",
-            isNpcCorp: true,
+          }),
+          pilot("Pilot With A Rather Long Name", 91000011, {
+            kills: 48,
+            losses: 6,
+            recentKillCount72h: 1,
+            classification: "hunter",
+            reasons: ["highKillRatio", "recentKills"],
+          }),
+          pilot("Pilot Bravo", null, {}),
+          pilot("Pilot Charlie", 91000012, {
             kills: 1,
             losses: 8,
             recentKillCount72h: 0,
-            relation: "friendly",
             classification: "prey",
             reasons: ["moreLossesThanKills", "youngCharacter", "npcCorpLowKills"],
-          },
+          }),
+          pilot("Pilot Delta", 91000013, { relation: "friendly", kills: 3, losses: 3 }),
+          pilot("Pilot Echo", 91000014, { relation: "friendly" }),
         ],
         gangs: [
           {
@@ -1047,96 +1056,89 @@ test("the Local panel analyzes the clipboard and keeps the result over a visit t
       },
     });
   });
+  const copy = (text: string) => page.evaluate((t) => navigator.clipboard.writeText(t), text);
 
   await page.goto("/");
   const map = page.getByRole("img", { name: "Universe map" });
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  const menu = page.getByRole("navigation", { name: "Pages" });
+  await expect(menu.getByRole("link", { name: "Intel" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("region", { name: "Local", exact: true })).toBeHidden();
 
-  // A selected system opens its dock below the map.
-  const selected = page.getByRole("region", { name: "Selected system" });
-  await expect(selected).toHaveCount(0);
-  await page.getByLabel("Find a system").fill("Jita");
+  // A paste into a field is just that.
+  const search = page.getByLabel("Find a system");
+  await copy("Jita");
+  await search.focus();
+  await page.keyboard.press("ControlOrMeta+V");
+  await expect(search).toHaveValue("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
-  const layer = map.locator("g").first();
-  await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
+  const selected = page.getByRole("region", { name: "Selected system" });
   await expect(selected).toContainText("Jita");
-  await expect(selected).toContainText("0.9");
 
+  // Anywhere else it is the Local list: the page goes to Capsuleers and analyzes it.
+  const list = "Pilot Alpha\nPilot Bravo\nPilot Charlie";
+  await copy(list);
+  await page.getByRole("heading", { level: 1 }).focus(); // out of the search box
+  await page.keyboard.press("ControlOrMeta+V");
+  await expect(page).toHaveURL(/#\/capsuleers$/);
+  await expect(page).toHaveTitle("Capsuleers – yomawari");
   const local = page.getByRole("region", { name: "Local", exact: true });
-  await expect(local).toContainText("Copy the Local member list in EVE");
-  await page.mouse.move(0, 0);
-  await expect(page).toHaveScreenshot("local-panel-empty.png", { fullPage: true });
-
-  // The button reads the real clipboard, and it works from the keyboard.
-  await page.evaluate(() =>
-    navigator.clipboard.writeText("Pilot Alpha\nPilot Bravo\nPilot Charlie"),
-  );
-  await local.getByRole("button", { name: "Import Local from clipboard" }).press("Enter");
-
   await expect(local.getByRole("status")).toContainText("Leave");
-  await expect(local.getByRole("status")).toContainText(
-    "3 pilots · 1 hunters · 1 prey · 1 unknown · 1 hostile",
-  );
+  await expect(local.getByRole("status")).toContainText("In local6Hostile1Neutral3Friendly2");
+  expect(received.at(-1)?.replaceAll("\r", "")).toBe(list);
   await expect(page.getByRole("region", { name: "Active gangs detected in local" })).toBeVisible();
-  await expect(page.getByText("1 of 7 members in local")).toBeVisible();
-  await expect(page.getByText("Last seen: Tama")).toBeVisible();
-  await expect(page.getByText("85% confidence")).toBeVisible();
-  await expect(page.getByRole("rowheader", { name: "Pilot Alpha" })).toBeVisible();
-  await expect(page.getByRole("rowheader", { name: "Pilot Bravo" })).toBeVisible();
-  await expect(page.getByRole("rowheader", { name: "Pilot Charlie" })).toBeVisible();
-  expect(String(receivedText).replaceAll("\r", "")).toBe("Pilot Alpha\nPilot Bravo\nPilot Charlie");
-
-  // The table is wider than the panel: it scrolls in its own box, the page does not.
-  expect(
-    await page.evaluate(() => {
-      const main = document.querySelector("main");
-      const root = document.documentElement;
-      return (
-        root.scrollWidth <= root.clientWidth &&
-        main !== null &&
-        main.scrollWidth <= main.clientWidth
-      );
-    }),
-  ).toBe(true);
-
+  const table = local.getByRole("table", { name: "Pilots in local" });
+  await expect(table.getByRole("rowheader")).toHaveCount(4);
+  await expect(table.getByRole("link", { name: /^Killmails of Pilot Alpha/ })).toBeVisible();
+  await expect(table.getByRole("link", { name: /Pilot Bravo/ })).toHaveCount(0);
   await page.mouse.move(0, 0);
-  await expect(page).toHaveScreenshot("local-panel.png", { fullPage: true });
-  await page.getByRole("rowheader", { name: "Pilot Charlie" }).scrollIntoViewIfNeeded();
-  await expect(page).toHaveScreenshot("local-panel-table.png", { fullPage: true });
+  await expect(page).toHaveScreenshot("capsuleers.png", { fullPage: true });
 
-  // The whole table fits the panel, at the default width and at the smallest one.
-  const tableFits = () =>
-    local.getByRole("table").evaluate((table) => {
-      const box = table.parentElement;
-      return box !== null && box.scrollWidth <= box.clientWidth;
-    });
-  expect(await tableFits()).toBe(true);
-  const separator = page.getByRole("separator", { name: "Resize the information panel" });
-  await separator.focus();
-  await page.keyboard.press("End");
-  await expect.poll(async () => (await local.boundingBox())?.width).toBeLessThanOrEqual(300);
-  expect(await tableFits()).toBe(true);
-  await page.getByRole("rowheader", { name: "Pilot Charlie" }).scrollIntoViewIfNeeded();
-  await expect(page).toHaveScreenshot("local-panel-min-width.png", { fullPage: true });
+  // The reasons open under the row, and the friends from their one line.
+  await table.getByRole("button", { name: "Why Pilot Alpha" }).click();
+  await expect(table.getByText("Hostile standing, Low security status")).toBeVisible();
+  await table.getByRole("button", { name: "2 friendly pilots" }).click();
+  await expect(table.getByRole("rowheader")).toHaveCount(6);
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("capsuleers-open.png", { fullPage: true });
 
-  // A new import shows its result from the top.
-  const scrolled = () =>
-    local
-      .getByRole("table")
-      .evaluate((table) => table.closest("section")?.parentElement?.scrollTop);
-  expect(await scrolled()).toBeGreaterThan(0);
-  await local.getByRole("button", { name: "Import Local from clipboard" }).click();
-  await expect(local.getByRole("status")).toContainText("Leave");
-  expect(await scrolled()).toBe(0);
-
+  // Intel is as it was left, and so is Capsuleers.
+  await menu.getByRole("link", { name: "Intel" }).click();
+  await expect(selected).toContainText("Jita");
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
+  await expect(local).toBeHidden();
   await page.getByRole("banner").getByRole("link", { name: "About and licences" }).click();
   await page.getByRole("link", { name: "Back to the map" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
-  await expect(page.getByRole("rowheader", { name: "Pilot Alpha" })).toBeVisible();
-  await expect(selected).toContainText("Jita");
+  await menu.getByRole("link", { name: "Capsuleers" }).click();
+  await expect(table.getByRole("rowheader")).toHaveCount(6);
+
+  // A narrow window: the rows are cut at the names, and nothing scrolls sideways.
+  await page.setViewportSize({ width: 375, height: 700 });
+  const fits = () =>
+    local.evaluate((section) => {
+      const header = document.querySelector("header");
+      return (
+        section.scrollWidth <= section.clientWidth &&
+        header !== null &&
+        header.scrollWidth <= header.clientWidth
+      );
+    });
+  expect(await fits()).toBe(true);
+  await table.scrollIntoViewIfNeeded();
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("capsuleers-phone.png", { fullPage: true });
+
+  // The button reads the clipboard too, from the keyboard, and shows the new result from the top.
+  expect(await local.evaluate((section) => section.scrollTop)).toBeGreaterThan(0);
+  await copy("Pilot Alpha");
+  await local.getByRole("button", { name: "Import Local from clipboard" }).press("Enter");
+  await expect(table.getByRole("rowheader")).toHaveCount(4);
+  expect(received.at(-1)).toBe("Pilot Alpha");
+  expect(await local.evaluate((section) => section.scrollTop)).toBe(0);
 });
 
-test("the Local panel says so when the clipboard cannot be read or is empty", async ({ page }) => {
+test("Capsuleers says so when the clipboard cannot be read or is empty", async ({ page }) => {
   // A browser that refuses the clipboard, then one whose clipboard is empty.
   await page.addInitScript(() => {
     let reads = 0;
@@ -1145,17 +1147,17 @@ test("the Local panel says so when the clipboard cannot be read or is empty", as
         ? Promise.reject(new DOMException("denied", "NotAllowedError"))
         : Promise.resolve("");
   });
-  await page.goto("/");
-  await expect(
-    page.getByRole("img", { name: "Universe map" }).getByText("The Forge", { exact: true }),
-  ).toBeVisible();
+  await page.goto("/#/capsuleers");
   const local = page.getByRole("region", { name: "Local", exact: true });
+  await expect(local).toContainText("Copy the Local member list in EVE");
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("capsuleers-empty.png", { fullPage: true });
   const importButton = page.getByRole("button", { name: "Import Local from clipboard" });
 
   await importButton.click();
   await expect(local.getByRole("alert")).toContainText("Could not read the clipboard.");
   await page.mouse.move(0, 0);
-  await expect(page).toHaveScreenshot("local-panel-clipboard-error.png", { fullPage: true });
+  await expect(page).toHaveScreenshot("capsuleers-clipboard-error.png", { fullPage: true });
 
   await importButton.click();
   await expect(local.getByRole("alert")).toContainText("The clipboard is empty.");
@@ -1618,34 +1620,6 @@ test("the dock below the map sums up the selected system and lists its kills (se
   expect(await fits()).toBe(true);
   await expect(page).toHaveScreenshot("system-dock-phone.png", { fullPage: true });
   await page.setViewportSize({ width: 1280, height: 720 });
-
-  // The separator between Local and the feed moves by dragging and by keys, and its place is
-  // remembered over a reload.
-  const parts = page.getByRole("separator", { name: "Resize Local and the feed" });
-  await expect(parts).toHaveAttribute("aria-orientation", "horizontal");
-  const top = async () => Math.round((await parts.boundingBox())?.y ?? 0);
-  const start = await top();
-  const box = await parts.boundingBox();
-  if (box === null) throw new Error("the separator is not drawn");
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x, y - 60, { steps: 6 });
-  await page.mouse.up();
-  await expect.poll(top).toBeLessThan(start - 50);
-  await parts.focus();
-  const dragged = await top();
-  await page.keyboard.press("ArrowDown");
-  await expect.poll(top).toBeGreaterThan(dragged);
-  await page.keyboard.press("Home"); // the smallest upper part
-  await expect.poll(top).toBeLessThan(dragged);
-  const highest = await top();
-  await page.reload();
-  await expect(map).toBeVisible();
-  await expect.poll(top).toBe(highest);
-  await page.getByLabel("Find a system").fill("Jita");
-  await page.getByRole("button", { name: /^Jita/ }).click();
 
   // Another system, whose kills cannot be read.
   failing = true;
@@ -2621,14 +2595,22 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
     ],
   });
 
+  // On Capsuleers too: the card stays.
+  await page.getByRole("link", { name: "Capsuleers" }).click();
+  await expect(alerts.getByRole("listitem")).toHaveCount(2);
+  await expect(alerts.getByRole("listitem").first()).toBeVisible();
+
   // In the feed's window too.
+  await page.getByRole("link", { name: "Intel", exact: true }).click();
   const opened = page.context().waitForEvent("page");
   await page.getByRole("button", { name: "Open the feed in its own window" }).click();
   const own = await opened;
   await expect(own.getByRole("region", { name: "Enemy alerts" })).toContainText("Jita");
 
-  // A card takes the map to its system, and goes.
+  // A card goes to Intel, takes the map to its system, and goes.
+  await page.getByRole("link", { name: "Capsuleers" }).click();
   await alerts.getByRole("button", { name: /Jita/ }).click();
   await expect(alerts.getByRole("listitem")).toHaveCount(1);
+  await expect(page).toHaveURL(/#\/$/);
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
 });

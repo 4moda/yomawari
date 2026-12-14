@@ -54,6 +54,9 @@ describe("local DTO types", () => {
       readonly characterId: number | null;
       readonly corporationId: number | null;
       readonly allianceId: number | null;
+      readonly corporationName: string | null;
+      readonly allianceName: string | null;
+      readonly ticker: string | null;
       readonly securityStatus: number | null;
       readonly birthday: string | null;
       readonly isNpcCorp: boolean | null;

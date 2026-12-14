@@ -72,16 +72,8 @@
   height: 100%;
 }
 
-// The upper part's content fills it and scrolls inside itself.
-.top {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-
-// The lower part scrolls as a whole.
-.bottom {
-  height: 100%;
+.aside {
+  overflow: auto;
 }
 
 // The same width as use-narrow-window.hook.ts. Stacked, both panes need some height; the page

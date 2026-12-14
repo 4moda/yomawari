@@ -1,12 +1,19 @@
 {
   "app": {
     "title": "yomawari",
-    "about": "About and licences"
+    "about": "About and licences",
+    "nav": {
+      "label": "Pages",
+      "intel": "Intel",
+      "capsuleers": "Capsuleers"
+    }
+  },
+  "capsuleers": {
+    "documentTitle": "Capsuleers – yomawari"
   },
   "panel": {
     "label": "Information",
-    "resize": "Resize the information panel",
-    "resizeParts": "Resize Local and the feed"
+    "resize": "Resize the information panel"
   },
   "system": {
     "heading": "Selected system",
@@ -297,7 +304,7 @@
   },
   "local": {
     "title": "Local",
-    "hint": "Copy the Local member list in EVE, then press the import button.",
+    "hint": "Copy the Local member list in EVE, then press Ctrl+V here or on Intel, or use the import button.",
     "actions": {
       "import": "Import Local from clipboard",
       "analyzing": "Analyzing…",
@@ -315,13 +322,18 @@
       "caution": "Caution",
       "leave": "Leave",
       "unpersonalized": "Log in with EVE Online to include personal standings.",
-      "summary": "{{total}} pilots · {{hunters}} hunters · {{prey}} prey · {{unknown}} unknown · {{hostile}} hostile",
       "reason": {
         "hostilePresent": "Hostile pilot in local",
         "hunterPresent": "Likely hunter in local",
         "gangMemberPresent": "Known gang member in local",
         "unknownPilotPresent": "Unclassified pilot in local"
       }
+    },
+    "counts": {
+      "total": "In local",
+      "hostile": "Hostile",
+      "neutral": "Neutral",
+      "friendly": "Friendly"
     },
     "relation": {
       "friendly": "Friendly",
@@ -331,7 +343,8 @@
     "classification": {
       "hunter": "Hunter",
       "prey": "Prey",
-      "unknown": "Unknown"
+      "unknown": "?",
+      "unknownHint": "Unknown"
     },
     "threatReason": {
       "hostileStanding": "Hostile standing",
@@ -344,11 +357,17 @@
     },
     "table": {
       "empty": "No pilots found in the clipboard text.",
+      "label": "Pilots in local",
+      "standing": "Standing",
       "pilot": "Pilot",
-      "assessment": "Standing / threat",
-      "record": "Kills / Losses",
+      "tag": "Tag",
+      "record": "Kill / Loss",
+      "recent": "72h",
+      "reasons": "Reasons",
+      "why": "Why {{name}}",
+      "friends_one": "{{count}} friendly pilot",
+      "friends_other": "{{count}} friendly pilots",
       "ratio": "{{kills}} / {{losses}}",
-      "recentKills": "{{count}} in 72h",
       "none": "—"
     },
     "gangs": {

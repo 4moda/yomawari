@@ -1,11 +1,12 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * The pages' addresses, as hashes (ADR 0011). The map is also the page for any other hash, and
- * for none.
+ * The pages' addresses, as hashes (ADR 0011). Intel (the map) is also the page for any other hash,
+ * and for none.
  */
 export const PAGE_HASH = {
-  map: "#/",
+  intel: "#/",
+  capsuleers: "#/capsuleers",
   about: "#/about",
   settings: "#/settings",
 } as const;

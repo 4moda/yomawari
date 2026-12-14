@@ -279,7 +279,7 @@ function show(
   threat: ThreatApi = fakeThreat(),
   location: LocationApi = fakeLocation(),
 ) {
-  render(<AppPage />, {
+  render(<AppPage page="intel" pasteEnabled={false} />, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <I18nProvider>
         <AuthApiProvider api={auth}>
@@ -603,12 +603,12 @@ describe("AppPage", () => {
     expect(link.getAttribute("href")).toBe("#/about");
   });
 
-  it("has the Local analysis and the feed in the panel, and no dock at first", async () => {
+  it("has only the feed in the panel, and no dock at first", async () => {
     show(fakeApi(), universeWithJita);
     const panel = screen.getByRole("complementary", { name: "Information" });
     await screen.findByRole("img", { name: "Universe map" });
 
-    expect(panel.contains(screen.getByRole("region", { name: "Local" }))).toBe(true);
+    expect(screen.queryByRole("region", { name: "Local" })).toBeNull();
     expect(panel.contains(screen.getByRole("region", { name: "Recent reports" }))).toBe(true);
     expect(screen.queryByRole("region", { name: "Selected system" })).toBeNull();
   });

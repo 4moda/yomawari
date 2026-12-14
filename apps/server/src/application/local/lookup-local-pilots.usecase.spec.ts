@@ -3,6 +3,10 @@ import { Container } from "../../di/container";
 import { toCharacterId } from "../../shared-kernel/character-id.value";
 import { toSystemId } from "../../shared-kernel/system-id.value";
 import type { LocalActiveGang } from "../../domain/local/gang-matcher.service";
+import {
+  LOCAL_AFFILIATION_SOURCE_TOKEN,
+  type LocalAffiliationSource,
+} from "./local-affiliation-source.port";
 import { LOCAL_GANG_SOURCE_TOKEN, type LocalGangSource } from "./local-gang-source.port";
 import { LOCAL_PILOT_LOOKUP_TOKEN, type LocalViewerAuth } from "./local-pilot-lookup.port";
 import { LOCAL_PILOT_SOURCE_TOKEN, type LocalPilotSource } from "./local-pilot-source.port";
@@ -67,8 +71,22 @@ function setUp(personalized = true) {
   const fetchActiveGangs = vi.fn<LocalGangSource["fetchActiveGangs"]>(() =>
     Promise.resolve([GANG]),
   );
-  const useCase = new LookupLocalPilotsUseCase(pilotSource, { relationsOf }, { fetchActiveGangs });
-  return { useCase, pilotSource, relationOf, relationsOf, fetchActiveGangs };
+  const affiliationsOf = vi.fn<LocalAffiliationSource["affiliationsOf"]>(() =>
+    Promise.resolve({
+      names: new Map([
+        [98_000_001, "Some Corp"],
+        [99_000_001, "Some Alliance"],
+      ]),
+      tickers: new Map([[99_000_001, "SOME"]]),
+    }),
+  );
+  const useCase = new LookupLocalPilotsUseCase(
+    pilotSource,
+    { relationsOf },
+    { fetchActiveGangs },
+    { affiliationsOf },
+  );
+  return { useCase, pilotSource, relationOf, relationsOf, fetchActiveGangs, affiliationsOf };
 }
 
 afterEach(() => {
@@ -101,6 +119,9 @@ describe("LookupLocalPilotsUseCase", () => {
           characterId: PROFILE.characterId,
           corporationId: 98_000_001,
           allianceId: 99_000_001,
+          corporationName: "Some Corp",
+          allianceName: "Some Alliance",
+          ticker: "SOME",
           securityStatus: -4.5,
           birthday: PROFILE.birthday,
           isNpcCorp: false,
@@ -116,6 +137,14 @@ describe("LookupLocalPilotsUseCase", () => {
     });
     // The gangs are asked for as this viewer, whose intel may add to them.
     expect(fetchActiveGangs).toHaveBeenCalledWith(VIEWER);
+  });
+
+  it("asks for the names and tickers once, for all pilots together", async () => {
+    const { useCase, affiliationsOf } = setUp();
+
+    await useCase.lookupPilots(["One", "Two", "Ghost"], VIEWER, NOW);
+
+    expect(affiliationsOf.mock.calls).toEqual([[[98_000_001], [99_000_001]]]);
   });
 
   it("takes an unresolved name as neutral and loads nothing about it", async () => {
@@ -186,11 +215,12 @@ describe("LookupLocalPilotsUseCase", () => {
   });
 
   it("resolves through the DI container via its token", () => {
-    const { pilotSource, relationsOf, fetchActiveGangs } = setUp();
+    const { pilotSource, relationsOf, fetchActiveGangs, affiliationsOf } = setUp();
     const container = new Container();
     container.register(LOCAL_PILOT_SOURCE_TOKEN, { useValue: pilotSource });
     container.register(LOCAL_RELATION_SOURCE_TOKEN, { useValue: { relationsOf } });
     container.register(LOCAL_GANG_SOURCE_TOKEN, { useValue: { fetchActiveGangs } });
+    container.register(LOCAL_AFFILIATION_SOURCE_TOKEN, { useValue: { affiliationsOf } });
     container.register(LOCAL_PILOT_LOOKUP_TOKEN, { useClass: LookupLocalPilotsUseCase });
 
     expect(container.resolve(LOCAL_PILOT_LOOKUP_TOKEN)).toBeInstanceOf(LookupLocalPilotsUseCase);

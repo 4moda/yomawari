@@ -26,7 +26,7 @@ export function AboutPage() {
           <h1 className={styles.title} tabIndex={-1}>
             {t("about.title")}
           </h1>
-          <a className={styles.link} href={PAGE_HASH.map}>
+          <a className={styles.link} href={PAGE_HASH.intel}>
             {t("about.back")}
           </a>
         </>

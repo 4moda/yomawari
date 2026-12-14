@@ -7,7 +7,7 @@ type Affiliation = Partial<
 >;
 
 interface PilotNameProps {
-  /** Null when not known: then the ticker stands where the name would be. */
+  /** Null when not known: then the ticker stands where the name would be, unless it can link. */
   name: string | null;
   characterId?: number | null | undefined;
   /** Whom they fly with; null when nothing of it is known. */
@@ -43,7 +43,8 @@ export function PilotName({
   const tag = ticker ?? allianceName ?? corporationName;
   // A ticker is the alliance's when there is one.
   const alliance = !!allianceId && !!(ticker ?? allianceName);
-  const shownName = name ?? (tag ? undefined : fallback);
+  // A pilot known only by id keeps a name to click, the way to their page.
+  const shownName = name ?? (tag && !(linked && characterId) ? undefined : fallback);
   // Who the ticker stands for, told on hover and to readers.
   const full = [allianceName, corporationName].filter((n) => !!n).join(" · ");
 

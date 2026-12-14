@@ -4,6 +4,7 @@
 
   // Shrinks before the header wraps.
   flex: 1 1 120px;
+  min-width: 0;
   max-width: 240px;
 }
 

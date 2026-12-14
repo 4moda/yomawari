@@ -107,6 +107,7 @@ import {
   ANALYZE_LOCAL_USECASE_TOKEN,
   AnalyzeLocalUseCase,
 } from "../application/local/analyze-local.usecase";
+import { LOCAL_AFFILIATION_SOURCE_TOKEN } from "../application/local/local-affiliation-source.port";
 import { LOCAL_GANG_SOURCE_TOKEN } from "../application/local/local-gang-source.port";
 import { LOCAL_PILOT_LOOKUP_TOKEN } from "../application/local/local-pilot-lookup.port";
 import { LOCAL_PILOT_SOURCE_TOKEN } from "../application/local/local-pilot-source.port";
@@ -336,6 +337,21 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
     useFactory: (c) => {
       const activeGangs = c.resolve(GET_ACTIVE_GANGS_USECASE_TOKEN);
       return { fetchActiveGangs: async (viewer) => (await activeGangs.execute(viewer)).gangs };
+    },
+  });
+  container.register(LOCAL_AFFILIATION_SOURCE_TOKEN, {
+    useFactory: (c) => {
+      const names = c.resolve(ENTITY_NAME_SOURCE_TOKEN);
+      const tickers = c.resolve(TICKER_SOURCE_TOKEN);
+      return {
+        affiliationsOf: async (corporationIds, allianceIds) => {
+          const [named, tagged] = await Promise.all([
+            names.resolveNames([...corporationIds, ...allianceIds]),
+            tickers.loadTickers(corporationIds, allianceIds),
+          ]);
+          return { names: named, tickers: tagged };
+        },
+      };
     },
   });
   container.register(LOCAL_PILOT_LOOKUP_TOKEN, { useClass: LookupLocalPilotsUseCase });

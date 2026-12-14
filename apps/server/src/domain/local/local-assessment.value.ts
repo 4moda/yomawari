@@ -48,6 +48,10 @@ export interface LocalPilotAssessment {
   readonly characterId: CharacterId | null;
   readonly corporationId: number | null;
   readonly allianceId: number | null;
+  readonly corporationName: string | null;
+  readonly allianceName: string | null;
+  /** Their alliance's ticker, else the corporation's; null while not known. */
+  readonly ticker: string | null;
   readonly securityStatus: number | null;
   readonly birthday: Date | null;
   readonly isNpcCorp: boolean | null;
@@ -83,6 +87,9 @@ export function createLocalAssessment(input: LocalAssessment): LocalAssessment {
       characterId: pilot.characterId,
       corporationId: pilot.corporationId,
       allianceId: pilot.allianceId,
+      corporationName: pilot.corporationName,
+      allianceName: pilot.allianceName,
+      ticker: pilot.ticker,
       securityStatus: pilot.securityStatus,
       birthday: pilot.birthday === null ? null : new Date(pilot.birthday.getTime()),
       isNpcCorp: pilot.isNpcCorp,
