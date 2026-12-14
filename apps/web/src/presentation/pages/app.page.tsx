@@ -4,13 +4,13 @@ import { useTranslation } from "react-i18next";
 import { SYSTEM_SEARCH_MIN_LENGTH } from "@yomawari/shared/map";
 import type { UniverseSystem } from "@yomawari/shared/universe";
 import { jumpDistances } from "../../domain/jump-distance.service";
-import { EVERY_REPORT } from "../../domain/report-feed.service";
 import { DismissibleNotice } from "../atoms/dismissible-notice.component";
 import type { MapColorMode } from "../atoms/map-mode-switch.component";
 import { SegmentedSwitch } from "../atoms/segmented-switch.component";
 import { useActivity } from "../hooks/use-activity.hook";
 import { useApiResult } from "../hooks/use-api-result.hook";
 import { useAuth } from "../hooks/use-auth.hook";
+import { useFeedFilter } from "../hooks/use-feed-filter.hook";
 import { useFollowPlayer } from "../hooks/use-follow-player.hook";
 import { useIntelReports } from "../hooks/use-intel-reports.hook";
 import { useMapReports } from "../hooks/use-map-reports.hook";
@@ -76,12 +76,12 @@ export function AppPage() {
   // What the character's intel channels said, merged in (none while logged out).
   const intel = useIntelReports(characterId, feedWindow, reportMinutes);
   const mapReports = useMapReports(killReports, intel);
-  const { reports, now, complete, contactsMissing } = mapReports;
+  const { reports, records, now, complete, contactsMissing } = mapReports;
   // Where the character is (asked again and again while logged in), and whether the map follows.
   const player = usePlayerLocation(characterId, feedWindow);
   const [following, setFollowing] = useFollowPlayer();
   // Here, not in the feed, so that they stay when it moves between the panel and its window.
-  const [feedFilter, setFeedFilter] = useState(EVERY_REPORT);
+  const [feedFilter, setFeedFilter] = useFeedFilter();
   // What the panel's lower part shows: the feed of reports, or the selected system.
   const [panelView, setPanelView] = useState<"feed" | "system">("feed");
   // While following, the character's system becomes the selected one: when first located, when it
@@ -253,6 +253,7 @@ export function AppPage() {
             universe={universe}
             jumpBridges={jumpBridges}
             reports={reports}
+            killRecords={records}
             reportMinutes={reportMinutes}
             now={now}
             reportsComplete={complete}
@@ -311,6 +312,7 @@ export function AppPage() {
                 <SystemPanel
                   system={selectedSystem}
                   report={reports.find(({ systemId }) => systemId === selected)}
+                  killRecords={records.filter(({ systemId }) => systemId === selected)}
                   now={now}
                   reportMinutes={reportMinutes}
                   reportsComplete={complete}

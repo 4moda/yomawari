@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import { toCharacterId } from "../../shared-kernel/character-id.value";
 import { toSystemId } from "../../shared-kernel/system-id.value";
 import { createKillmail } from "../../domain/activity/killmail.entity";
 import type { EntityNameSource } from "./entity-name-source.port";
+import type { FriendSource } from "./friend-source.port";
 import { GetSystemKillsUseCase } from "./get-system-kills.usecase";
 import type { KillmailSource } from "./killmail-source.port";
 import type { SystemKillmail, SystemKillSource } from "./system-kill-source.port";
@@ -53,10 +55,23 @@ function setUp(kills: SystemKillmail[], names: [number, string][] = []) {
   // A live feed that holds nothing and covers two hours, unless a test fills it.
   const fetchRecentKills = vi.fn<KillmailSource["fetchRecentKills"]>(() => Promise.resolve([]));
   const historySince = vi.fn<KillmailSource["historySince"]>(() => ago(120));
+  // For a viewer, corporation 98000009 is friendly.
+  const friendsOf = vi.fn<FriendSource["friendsOf"]>((viewer) =>
+    Promise.resolve({
+      relationOf: ({ corporationId }) =>
+        viewer !== null && corporationId === 98000009 ? "friendly" : "neutral",
+      bandOf: ({ corporationId }) => {
+        if (viewer === null) return "neutral";
+        return corporationId === 98000009 ? "friendly" : "terrible";
+      },
+      personalized: viewer !== null,
+    }),
+  );
   const useCase = new GetSystemKillsUseCase(
     { fetchSystemKills },
     { resolveNames },
     { fetchRecentKills, historySince, blockedUntil: () => null },
+    { friendsOf },
     () => NOW,
   );
   return { useCase, fetchSystemKills, resolveNames, fetchRecentKills, historySince };
@@ -83,11 +98,30 @@ describe("GetSystemKillsUseCase", () => {
       victimName: "Some Pilot",
       victimCorporationName: null,
       victimAllianceName: null,
+      victimStanding: "neutral",
       attackerCount: 2,
       totalValue: 1000,
     });
     expect(resolveNames).toHaveBeenCalledTimes(1);
     expect(resolveNames).toHaveBeenCalledWith([587, 91000001, 98000001]);
+  });
+
+  it("marks the viewer and their friends as victims, and nobody without a viewer", async () => {
+    const viewer = { characterId: toCharacterId(91000001), accessToken: "token", scopes: [] };
+    const { useCase, fetchSystemKills } = setUp([
+      kill(1, 1, { characterId: 91000001 }),
+      kill(2, 2, { characterId: 91000002, corporationId: 98000009 }),
+      kill(3, 3, { characterId: 91000003 }),
+    ]);
+
+    const [mine, anyone] = await Promise.all([
+      useCase.execute(TAMA, viewer),
+      useCase.execute(TAMA),
+    ]);
+
+    expect(mine.kills.map((k) => k.victimStanding)).toEqual(["friendly", "friendly", "terrible"]);
+    expect(anyone.kills.map((k) => k.victimStanding)).toEqual(["neutral", "neutral", "neutral"]);
+    expect(fetchSystemKills).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the source's order", async () => {

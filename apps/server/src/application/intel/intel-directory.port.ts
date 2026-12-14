@@ -6,6 +6,11 @@ export interface IntelDirectory {
   affiliationsOf(characterIds: readonly number[]): Promise<ReadonlyMap<number, Affiliation>>;
   /** Names of ship types, corporations and alliances. */
   resolveNames(ids: readonly number[]): Promise<ReadonlyMap<number, string>>;
+  /** The tickers known now, by corporation or alliance id; never waits for the others. */
+  knownTickers(
+    corporationIds: readonly number[],
+    allianceIds: readonly number[],
+  ): ReadonlyMap<number, string>;
   /** The group (ship class) of ship types. */
   resolveShipGroups(shipTypeIds: readonly number[]): Promise<ReadonlyMap<number, number>>;
 }

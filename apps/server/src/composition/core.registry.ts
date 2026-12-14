@@ -16,6 +16,8 @@ import {
 import { KILLMAIL_SOURCE_TOKEN } from "../application/activity/killmail-source.port";
 import { SHIP_GROUP_SOURCE_TOKEN } from "../application/activity/ship-group-source.port";
 import { SYSTEM_KILL_SOURCE_TOKEN } from "../application/activity/system-kill-source.port";
+import { TICKER_SOURCE_TOKEN } from "../application/activity/ticker-source.port";
+import { EsiTickersClient } from "../infrastructure/activity/esi-tickers.client";
 import { classifyShipRole } from "../domain/activity/ship-role-classifier.service";
 import { EsiActivityClient } from "../infrastructure/activity/esi-activity.client";
 import { EsiNamesClient } from "../infrastructure/activity/esi-names.client";
@@ -247,6 +249,7 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(ENTITY_NAME_SOURCE_TOKEN, { useClass: EsiNamesClient });
   container.register(GET_SYSTEM_KILLS_USECASE_TOKEN, { useClass: GetSystemKillsUseCase });
   container.register(SHIP_GROUP_SOURCE_TOKEN, { useClass: EsiShipGroupsClient });
+  container.register(TICKER_SOURCE_TOKEN, { useClass: EsiTickersClient });
   container.register(FRIEND_SOURCE_TOKEN, {
     useFactory: (c) => {
       const relations = c.resolve(GET_VIEWER_RELATIONS_USECASE_TOKEN);
@@ -349,7 +352,10 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
       const affiliations = new EsiAffiliationClient();
       const names = c.resolve(ENTITY_NAME_SOURCE_TOKEN);
       const shipGroups = c.resolve(SHIP_GROUP_SOURCE_TOKEN);
+      const tickers = c.resolve(TICKER_SOURCE_TOKEN);
       return {
+        knownTickers: (corporationIds, allianceIds) =>
+          tickers.knownTickers(corporationIds, allianceIds),
         affiliationsOf: (ids) => affiliations.affiliationsOf(ids),
         resolveNames: (ids) => names.resolveNames(ids),
         resolveShipGroups: (ids) => shipGroups.resolveShipGroups(ids),

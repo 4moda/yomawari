@@ -1346,7 +1346,7 @@ describe("UniverseMap cards", () => {
     act(() => {
       button.focus();
     });
-    expect(screen.getByRole("tooltip").textContent).toContain("Enemies 1");
+    expect(screen.getByRole("tooltip").textContent).toContain("Source: zKillboard");
     expect(button.getAttribute("aria-describedby")).toBe(screen.getByRole("tooltip").id);
 
     fireEvent.click(button);

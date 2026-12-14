@@ -25,6 +25,7 @@ const reportSchema: z.ZodType<IntelReportDto> = z.object({
       corporationName: z.string().nullable(),
       allianceId: id.nullable(),
       allianceName: z.string().nullable(),
+      ticker: z.string().nullable(),
       friendly: z.boolean(),
     }),
   ),

@@ -4,6 +4,7 @@ import {
   ACTIVITY_SYSTEM_KILLS_PATH,
   ACTIVITY_SYSTEMS_PATH,
   RECENT_KILL_MINUTES_PARAM,
+  type KillRecordDto,
   type RecentKillDto,
   type RecentKillsResponse,
   type RecentPilotDto,
@@ -20,6 +21,8 @@ import type { ActivityApi } from "../application/activity-api.port";
 import type { ApiResult } from "../application/map-api.port";
 
 const nonNegativeInt = z.number().int().min(0);
+const positiveInt = z.number().int().positive();
+const victimStanding = z.enum(["friendly", "neutral", "bad", "terrible"]);
 
 const systemActivitySchema: z.ZodType<SystemActivityDto> = z.object({
   systemId: z.number().int(),
@@ -43,6 +46,7 @@ const systemKillSchema: z.ZodType<SystemKillDto> = z.object({
   victimName: z.string().nullable(),
   victimCorporationName: z.string().nullable(),
   victimAllianceName: z.string().nullable(),
+  victimStanding,
   attackerCount: nonNegativeInt,
   totalValue: z.number().min(0),
 });
@@ -53,8 +57,6 @@ const systemKillsResponseSchema: z.ZodType<SystemKillsResponse> = z.object({
   missing: z.enum(["recent", "older"]).nullable(),
   observedAt: z.iso.datetime(),
 });
-
-const positiveInt = z.number().int().positive();
 
 const recentPilotSchema: z.ZodType<RecentPilotDto> = z.object({
   characterId: positiveInt,
@@ -105,8 +107,43 @@ const recentKillSchema: z.ZodType<RecentKillDto> = z.object({
   losses: z.object({ ...recentPlayersShape, latestAt: z.iso.datetime().nullable() }),
 });
 
+const killParticipantShape = {
+  characterId: positiveInt.nullable(),
+  name: z.string().nullable(),
+  corporationId: positiveInt.nullable(),
+  corporationName: z.string().nullable(),
+  allianceId: positiveInt.nullable(),
+  allianceName: z.string().nullable(),
+  shipTypeId: positiveInt.nullable(),
+  shipGroupId: positiveInt.nullable(),
+  shipName: z.string().nullable(),
+};
+
+const killCombatantShape = { ...killParticipantShape, ticker: z.string().nullable() };
+
+const killRecordSchema: z.ZodType<KillRecordDto> = z.object({
+  killmailId: positiveInt,
+  systemId: z.number().int(),
+  occurredAt: z.iso.datetime(),
+  victim: z.object({ ...killCombatantShape, standing: victimStanding }),
+  attackers: z.object({
+    playerCount: nonNegativeInt,
+    ships: z.array(
+      z.object({
+        shipGroupId: positiveInt.nullable(),
+        shipTypeId: positiveInt.nullable(),
+        shipName: z.string().nullable(),
+        count: nonNegativeInt,
+      }),
+    ),
+    pilots: z.array(z.object(killCombatantShape)),
+  }),
+});
+
 const recentKillsResponseSchema: z.ZodType<RecentKillsResponse> = z.object({
   kills: z.array(recentKillSchema),
+  records: z.array(killRecordSchema),
+  recordsTruncated: z.boolean(),
   since: z.iso.datetime(),
   truncated: z.boolean(),
   personalized: z.boolean(),

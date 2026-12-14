@@ -1,0 +1,55 @@
+// A victim's row takes the colour of the standing towards its pilot; the label (KillLabel) says it
+// in words.
+.group {
+  min-width: 0;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.victim {
+  border-left: 3px solid var(--side);
+  padding: 1px 0;
+  background-color: var(--tint);
+}
+
+.friendly {
+  --side: var(--color-friend);
+  --tint: var(--color-tint-friendly);
+}
+
+.neutral {
+  --side: var(--color-text-muted);
+  --tint: var(--color-tint-neutral);
+}
+
+.bad {
+  --side: var(--color-warning);
+  --tint: var(--color-tint-bad);
+}
+
+.terrible {
+  --side: var(--color-danger);
+  --tint: var(--color-tint-terrible);
+}
+
+.attacker {
+  padding-left: 3px;
+  font-size: 0.6875rem;
+}
+
+.note {
+  overflow: hidden;
+  margin: 0;
+  padding-left: calc(1.1rem + 7px);
+  color: var(--color-text-muted);
+  font-size: 0.6875rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

@@ -2,7 +2,7 @@ import { REPORT_MINUTES_DEFAULT } from "@yomawari/shared/settings";
 import type { UniverseSystem } from "@yomawari/shared/universe";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
-import type { Report } from "../../domain/report.value";
+import type { KillRecord, Report } from "../../domain/report.value";
 import { SecurityBadge } from "../atoms/security-badge.component";
 import { useSystemActivity } from "../hooks/use-system-activity.hook";
 import { ReportDetails } from "../molecules/report-details.component";
@@ -22,6 +22,8 @@ interface SystemPanelProps {
   system: SelectedSystem | null;
   /** The map's report on that system; undefined for none. */
   report?: Report | undefined;
+  /** That system's kills, the newest first. */
+  killRecords?: readonly KillRecord[];
   /** The time the report's ages are counted to. */
   now?: number;
   /** How long a report stays, in minutes. */
@@ -37,6 +39,7 @@ interface SystemPanelProps {
 export function SystemPanel({
   system,
   report,
+  killRecords = [],
   now = 0,
   reportMinutes = REPORT_MINUTES_DEFAULT,
   reportsComplete = false,
@@ -66,6 +69,7 @@ export function SystemPanel({
         <SystemDetails
           system={system}
           report={report}
+          killRecords={killRecords}
           now={now}
           reportMinutes={reportMinutes}
           reportsComplete={reportsComplete}
@@ -85,12 +89,14 @@ const STATS = [
 function SystemDetails({
   system,
   report,
+  killRecords,
   now,
   reportMinutes,
   reportsComplete,
 }: {
   system: SelectedSystem;
   report: Report | undefined;
+  killRecords: readonly KillRecord[];
   now: number;
   reportMinutes: number;
   reportsComplete: boolean;
@@ -113,6 +119,7 @@ function SystemDetails({
       <h3 className={styles.heading}>{t("report.heading", { minutes: reportMinutes })}</h3>
       <ReportDetails
         report={report}
+        kills={killRecords}
         complete={reportsComplete}
         minutes={reportMinutes}
         now={now}

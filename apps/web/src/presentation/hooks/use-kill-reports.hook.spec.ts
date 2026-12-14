@@ -45,6 +45,8 @@ const answer: RecentKillsResponse = {
   since: "2026-12-12T11:50:00.000Z",
   truncated: false,
   personalized: true,
+  records: [],
+  recordsTruncated: false,
   kills: [
     {
       killmailId: 1,
@@ -82,6 +84,18 @@ function setUp(recentKills: ActivityApi["recentKills"]) {
 }
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
+const record = {
+  killmailId: 9,
+  systemId: 30000142,
+  occurredAt: "2026-12-12T11:58:00.000Z",
+  victim: { ...pilot(3, "2026-12-12T11:58:00.000Z"), ticker: null, standing: "friendly" as const },
+  attackers: {
+    playerCount: 1,
+    ships: [{ shipTypeId: 22456, shipGroupId: 541, shipName: "Sabre", count: 1 }],
+    pilots: [{ ...pilot(1, "2026-12-12T11:58:00.000Z"), ticker: null }],
+  },
+};
+
 describe("useKillReports", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -117,6 +131,30 @@ describe("useKillReports", () => {
       complete: false,
       historyFrom: NOW - 10 * 60_000,
     });
+  });
+
+  it("keeps each kill, a friend's loss too, until it is too old", async () => {
+    const recentKills = vi.fn<ActivityApi["recentKills"]>(() =>
+      Promise.resolve({ kind: "error" } as never),
+    );
+    recentKills.mockResolvedValueOnce({
+      kind: "ok",
+      value: { ...answer, records: [record], recordsTruncated: true },
+    });
+    const { result } = setUp(recentKills);
+    await wait(0);
+
+    expect(result.current.recordsTruncated).toBe(true);
+    expect(result.current.records).toMatchObject([
+      {
+        killmailId: 9,
+        at: NOW - 2 * 60_000,
+        victim: { standing: "friendly", link: "https://zkillboard.com/kill/9/" },
+        attackers: { count: 1, pilots: [{ characterId: 1 }] },
+      },
+    ]);
+    await wait(9 * 60_000);
+    expect(result.current.records).toEqual([]);
   });
 
   it("leaves friends out and counts ages on this computer's clock", async () => {

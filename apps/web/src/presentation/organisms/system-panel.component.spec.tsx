@@ -49,6 +49,7 @@ function fakeApi() {
               victimName: "Some Pilot",
               victimCorporationName: null,
               victimAllianceName: null,
+              victimStanding: "neutral",
               attackerCount: 2,
               totalValue: 5_000_000,
             },

@@ -1,0 +1,90 @@
+import { z } from "zod";
+import type { TickerSource } from "../../application/activity/ticker-source.port";
+import { injectable } from "../../di/injectable";
+
+/** ESI endpoints that describe one corporation or alliance: `<url><id>/`. There is no batch form. */
+export const ESI_CORPORATIONS_URL = "https://esi.evetech.net/latest/corporations/";
+export const ESI_ALLIANCES_URL = "https://esi.evetech.net/latest/alliances/";
+
+const USER_AGENT = "yomawari";
+const TIMEOUT_MS = 10_000;
+const CONCURRENCY = 5;
+/** After a failure, ESI is left alone this long (it limits how many errors a client may cause). */
+export const ESI_TICKERS_RETRY_MS = 60_000;
+
+const tickerSchema = z.object({ ticker: z.string() });
+
+/** Fetches tickers in the background and keeps every answer: a ticker does not change. */
+@injectable()
+export class EsiTickersClient implements TickerSource {
+  /** null: ESI does not know the id. */
+  private readonly cache = new Map<number, string | null>();
+  /** The addresses still to be asked, by id. */
+  private readonly queue = new Map<number, string>();
+  private readonly loading = new Set<number>();
+  private running = 0;
+  private retryAtMs = 0;
+
+  /** The arguments can be replaced in specs so no request reaches ESI. */
+  constructor(
+    private readonly fetchFn: typeof fetch = (...args) => fetch(...args),
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  knownTickers(
+    corporationIds: readonly number[],
+    allianceIds: readonly number[],
+  ): ReadonlyMap<number, string> {
+    const known = new Map<number, string>();
+    for (const [url, ids] of [
+      [ESI_CORPORATIONS_URL, corporationIds],
+      [ESI_ALLIANCES_URL, allianceIds],
+    ] as const) {
+      for (const id of ids) {
+        const ticker = this.cache.get(id);
+        if (typeof ticker === "string") known.set(id, ticker);
+        else if (ticker === undefined && !this.loading.has(id))
+          this.queue.set(id, `${url}${String(id)}/`);
+      }
+    }
+    // Each worker takes its first id off the queue before it waits, so this ends.
+    while (this.mayAsk() && this.running < CONCURRENCY && this.queue.size > 0) void this.work();
+    return known;
+  }
+
+  private mayAsk(): boolean {
+    return this.now().getTime() >= this.retryAtMs;
+  }
+
+  private async work(): Promise<void> {
+    this.running += 1;
+    while (this.mayAsk()) {
+      const [next] = this.queue;
+      if (next === undefined) break;
+      this.queue.delete(next[0]);
+      this.loading.add(next[0]);
+      await this.load(...next);
+      this.loading.delete(next[0]);
+    }
+    this.running -= 1;
+  }
+
+  private async load(id: number, url: string): Promise<void> {
+    try {
+      const response = await this.fetchFn(url, {
+        headers: { Accept: "application/json", "User-Agent": USER_AGENT },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (response.status === 404) {
+        this.cache.set(id, null);
+        return;
+      }
+      if (!response.ok) throw new Error(`ESI answered ${String(response.status)}`);
+      this.cache.set(id, tickerSchema.parse(await response.json()).ticker);
+    } catch (error) {
+      this.retryAtMs = this.now().getTime() + ESI_TICKERS_RETRY_MS;
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn(`Could not load a ticker from ${url}: ${message}`);
+    }
+  }
+}

@@ -309,7 +309,17 @@ export function createApiRoutes(
     {
       method: "GET",
       path: ACTIVITY_SYSTEM_KILLS_PATH,
-      handle: ({ query }) => reply(controllers.activity.kills(query)),
+      handle: async ({ query, cookies }) => {
+        // Logged in, the viewer's friends are marked.
+        const { token, clearSession } = await auth.esiToken(cookieValues(cookies));
+        const body = await controllers.activity.kills(query, token);
+        return {
+          status: statusOf(body),
+          body,
+          cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
+          noStore: true,
+        };
+      },
     },
     {
       method: "GET",

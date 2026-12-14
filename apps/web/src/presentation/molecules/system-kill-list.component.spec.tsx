@@ -1,3 +1,4 @@
+import type { SystemKillDto } from "@yomawari/shared/activity";
 import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../providers/i18n.provider";
@@ -10,6 +11,7 @@ const kill = {
   victimName: "Some Pilot",
   victimCorporationName: "Some Corp",
   victimAllianceName: "Some Alliance",
+  victimStanding: "terrible" as SystemKillDto["victimStanding"],
   attackerCount: 3,
   totalValue: 1_234_000_000,
 };
@@ -30,6 +32,12 @@ describe("SystemKillList", () => {
     expect(text).toContain("Some Pilot · Some Alliance");
     expect(text).toContain("5 min. ago · Dec 12, 11:55 EVE");
     expect(text).toContain("3 attackers");
+  });
+
+  it("labels each kill by the standing towards its victim", () => {
+    show([{ ...kill, victimStanding: "friendly" }]);
+
+    expect(screen.getByText("Loss")).toBeTruthy();
   });
 
   it("lets the ages go on while the list stays on screen", () => {

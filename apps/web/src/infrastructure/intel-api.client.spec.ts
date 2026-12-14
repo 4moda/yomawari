@@ -21,6 +21,7 @@ const sample: IntelReportsResponse = {
           corporationName: "Some Corporation",
           allianceId: null,
           allianceName: null,
+          ticker: null,
           friendly: false,
         },
       ],

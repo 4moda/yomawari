@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { allianceLogoUrl, characterPortraitUrl, corporationLogoUrl } from "./portrait-url.service";
+import {
+  shipImageUrl,
+  allianceLogoUrl,
+  characterPortraitUrl,
+  corporationLogoUrl,
+} from "./portrait-url.service";
 
 describe("characterPortraitUrl", () => {
   it("points at CCP's image server with the character and the size", () => {
@@ -17,5 +22,11 @@ describe("logo URLs", () => {
     expect(corporationLogoUrl(98000001, 32)).toBe(
       "https://images.evetech.net/corporations/98000001/logo?size=32",
     );
+  });
+});
+
+describe("shipImageUrl", () => {
+  it("points at the type's render", () => {
+    expect(shipImageUrl(587, 32)).toBe("https://images.evetech.net/types/587/render?size=32");
   });
 });

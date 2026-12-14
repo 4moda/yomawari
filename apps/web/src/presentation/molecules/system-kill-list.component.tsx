@@ -1,6 +1,7 @@
 import type { SystemKillDto } from "@yomawari/shared/activity";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { KillLabel } from "../atoms/kill-label.component";
 import styles from "./system-kill-list.module.scss";
 
 interface SystemKillListProps {
@@ -43,7 +44,10 @@ function timeAgo(language: string, elapsedMs: number): string {
   return format.format(-Math.floor(ms / DAY_MS), "day");
 }
 
-/** Killmails, one block each: the ship (a link to zKillboard), its value, the victim and when. */
+/**
+ * Killmails, one block each: the ship (a link to zKillboard), its value, the victim (after the
+ * kill's label) and when.
+ */
 export function SystemKillList({ kills, observedAt }: SystemKillListProps) {
   const { t, i18n } = useTranslation();
   const now = Date.parse(observedAt) + useTimeOnScreen(observedAt);
@@ -87,7 +91,10 @@ export function SystemKillList({ kills, observedAt }: SystemKillListProps) {
                 {t("system.kills.isk", { value: isk.format(kill.totalValue) })}
               </span>
             </div>
-            {victim !== null && <div className={styles.victim}>{victim}</div>}
+            <div className={styles.line}>
+              <KillLabel standing={kill.victimStanding} />
+              <span className={styles.victim}>{victim}</span>
+            </div>
             <div className={styles.details}>
               <time dateTime={kill.occurredAt}>
                 {t("system.kills.time", {

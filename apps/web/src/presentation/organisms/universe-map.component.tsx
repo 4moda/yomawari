@@ -50,7 +50,7 @@ import {
 import { dotSize, nearestSystem } from "../../domain/universe-pick.service";
 import { jumpDistance } from "../../domain/jump-distance.service";
 import { placeReports } from "../../domain/report-layout.service";
-import { ageMinutes, newestEnemies, type Report } from "../../domain/report.value";
+import { ageMinutes, type KillRecord, newestEnemies, type Report } from "../../domain/report.value";
 import { COAST_MS, coastBy, type DragMove, easeCoast } from "../../domain/drag-coast.service";
 import { FollowToggle } from "../atoms/follow-toggle.component";
 import { LocationNote } from "../atoms/location-note.component";
@@ -96,6 +96,7 @@ const UNFOLLOW_DRAG = 4;
 const NOT_LOCATED: PlayerLocation = { status: "unknown" };
 const NO_PILOTS: readonly Pilot[] = [];
 const NO_REPORTS: readonly Report[] = [];
+const NO_KILLS: readonly KillRecord[] = [];
 /** How long the map's size must stay still before the names are placed for it, in ms. */
 const RESIZE_SETTLE_MS = 100;
 
@@ -133,6 +134,8 @@ interface UniverseMapProps {
   centreOn: { id: number } | null;
   /** Who was seen where lately; a system that is not on the map has no marker. */
   reports?: readonly Report[];
+  /** The kills one by one, for the hover card. */
+  killRecords?: readonly KillRecord[];
   /** The time the reports' ages are counted to. */
   now?: number;
   /** How long a report stays, in minutes. */
@@ -407,6 +410,7 @@ function UniverseSvg({
   player = NOT_LOCATED,
   pilots = NO_PILOTS,
   reports = NO_REPORTS,
+  killRecords = NO_KILLS,
   now = 0,
   reportMinutes = REPORT_MINUTES_DEFAULT,
   reportsComplete = false,
@@ -803,6 +807,7 @@ function UniverseSvg({
         regionName={universe.regions.find(({ id }) => id === system.regionId)?.name ?? null}
         jumps={playerId === null ? null : jumpDistance(universe.stargates, playerId, system.id)}
         report={reports.find(({ systemId }) => systemId === system.id)}
+        kills={killRecords.filter(({ systemId }) => systemId === system.id)}
         complete={reportsComplete}
         minutes={reportMinutes}
         now={now}

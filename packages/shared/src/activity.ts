@@ -31,6 +31,7 @@ export interface SystemActivityResponse {
 /**
  * Path of one system's recent killmails: `GET /api/activity/kills?systemId=<id>`.
  * The kills of the server's live feed, filled up with older ones from zKillboard's system list.
+ * With a session, the viewer's standing towards each victim is told (`victimStanding`).
  * Errors: ApiErrorResponse (api-error.ts); `badRequest` for a `systemId` that is not a solar
  * system id, `unavailable` when zKillboard's list cannot be read and the live feed has no kill of
  * the system.
@@ -43,6 +44,13 @@ export const ACTIVITY_SYSTEM_ID_PARAM = "systemId";
 /** The most killmails one answer holds. */
 export const SYSTEM_KILLS_MAX = 15;
 
+/**
+ * The viewer's standing towards a victim: "friendly" (themselves, own corporation or alliance, or
+ * a positive contact), "neutral" (also everyone when logged out), "bad" (a negative contact down
+ * to -5) or "terrible" (below -5). The contacts themselves stay on the server.
+ */
+export type VictimStandingDto = "friendly" | "neutral" | "bad" | "terrible";
+
 /** One killmail of a system. A name is null when there is none (NPC, structure) or it is unknown. */
 export interface SystemKillDto {
   /** zKillboard shows it at `https://zkillboard.com/kill/<killmailId>/`. */
@@ -53,6 +61,7 @@ export interface SystemKillDto {
   readonly victimName: string | null;
   readonly victimCorporationName: string | null;
   readonly victimAllianceName: string | null;
+  readonly victimStanding: VictimStandingDto;
   readonly attackerCount: number;
   /** zKillboard's estimate of the loss, in ISK. */
   readonly totalValue: number;
@@ -91,6 +100,50 @@ export const RECENT_KILLS_MAX = 200;
 
 /** The most pilots listed for one side of a system; the counts are over all of them. */
 export const RECENT_KILL_PILOTS_MAX = 50;
+
+/**
+ * The most kills `RecentKillsResponse.records` holds: the newest ones. It covers about 30 minutes
+ * of all of New Eden.
+ */
+export const RECENT_KILL_RECORDS_MAX = 500;
+
+/** The most attackers listed for one kill; the counts are over all of them. */
+export const RECENT_KILL_ATTACKERS_MAX = 5;
+
+/** Who took part in a kill. An id or name is null when there is none or it is not known. */
+export interface KillParticipantDto {
+  readonly characterId: number | null;
+  readonly name: string | null;
+  readonly corporationId: number | null;
+  readonly corporationName: string | null;
+  readonly allianceId: number | null;
+  readonly allianceName: string | null;
+  readonly shipTypeId: number | null;
+  readonly shipGroupId: number | null;
+  readonly shipName: string | null;
+}
+
+/** One kill: who lost what, and the players who did it. */
+/** A participant with the ticker of their alliance (else corporation); null while not known. */
+export type KillCombatantDto = KillParticipantDto & { readonly ticker: string | null };
+
+export interface KillRecordDto {
+  /** zKillboard shows it at `https://zkillboard.com/kill/<killmailId>/`. */
+  readonly killmailId: number;
+  readonly systemId: number;
+  /** UTC ISO 8601. */
+  readonly occurredAt: string;
+  readonly victim: KillCombatantDto & { readonly standing: VictimStandingDto };
+  /** Players only; NPCs are not counted. */
+  readonly attackers: {
+    /** 0 when only NPCs did it. */
+    readonly playerCount: number;
+    /** By ship, most first; the counts add up to `playerCount`. */
+    readonly ships: readonly Omit<RecentShipDto, "friendlyCount">[];
+    /** At most `RECENT_KILL_ATTACKERS_MAX`. */
+    readonly pilots: readonly KillCombatantDto[];
+  };
+}
 
 /** How many players were seen in one kind of ship. */
 export interface RecentShipDto {
@@ -177,6 +230,13 @@ export interface RecentKillDto {
 /** Body of `GET /api/activity/recent-kills`. */
 export interface RecentKillsResponse {
   readonly kills: readonly RecentKillDto[];
+  /**
+   * Each kill of the window with a player on either side, the newest first, at most
+   * `RECENT_KILL_RECORDS_MAX`. Unlike `kills`, friends and those who have since moved on are in it.
+   */
+  readonly records: readonly KillRecordDto[];
+  /** Older kills were left out of `records`. */
+  readonly recordsTruncated: boolean;
   /**
    * UTC ISO 8601: the kills go back to here. Later than `observedAt` minus the window while
    * the server warms up: then a system without an entry may still have had kills.

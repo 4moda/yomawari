@@ -49,6 +49,7 @@ describe("ActivityApiClient", () => {
           victimName: null,
           victimCorporationName: null,
           victimAllianceName: null,
+          victimStanding: "friendly",
           attackerCount: 1,
           totalValue: 1000.5,
         },
@@ -174,8 +175,29 @@ describe("ActivityApiClient", () => {
   });
 
   it("reads the recent kills and rejects a body of another shape", async () => {
+    const who = {
+      characterId: 91000001,
+      name: "Some Pilot",
+      corporationId: 98000001,
+      corporationName: null,
+      allianceId: null,
+      allianceName: null,
+      shipTypeId: null,
+      shipGroupId: null,
+      shipName: null,
+    };
     const body = {
       kills: [],
+      records: [
+        {
+          killmailId: 1,
+          systemId: 30000142,
+          occurredAt: "2026-12-12T11:59:00.000Z",
+          victim: { ...who, ticker: "TICK", standing: "bad" },
+          attackers: { playerCount: 1, ships: [], pilots: [{ ...who, ticker: null }] },
+        },
+      ],
+      recordsTruncated: false,
       since: "2026-12-12T11:45:00.000Z",
       truncated: false,
       personalized: false,

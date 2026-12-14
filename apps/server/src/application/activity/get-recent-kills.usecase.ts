@@ -1,19 +1,27 @@
-import { RECENT_KILL_PILOTS_MAX, RECENT_KILLS_MAX } from "@yomawari/shared/activity";
+import {
+  RECENT_KILL_ATTACKERS_MAX,
+  RECENT_KILL_PILOTS_MAX,
+  RECENT_KILL_RECORDS_MAX,
+  RECENT_KILLS_MAX,
+} from "@yomawari/shared/activity";
 import { REPORT_MINUTES_DEFAULT, type ReportMinutes } from "@yomawari/shared/settings";
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
 import type { SystemId } from "../../shared-kernel/system-id.value";
+import type { Killmail, KillmailParticipant } from "../../domain/activity/killmail.entity";
 import { recentPresence, type SeenPlayer } from "../../domain/activity/recent-presence.service";
 import { ENTITY_NAME_SOURCE_TOKEN, type EntityNameSource } from "./entity-name-source.port";
 import {
   FRIEND_SOURCE_TOKEN,
   type FriendCheck,
   type FriendSource,
+  type VictimStanding,
   type ViewerAuth,
 } from "./friend-source.port";
 import { KILLMAIL_SOURCE_TOKEN, type KillmailSource } from "./killmail-source.port";
 import { SHIP_GROUP_SOURCE_TOKEN, type ShipGroupSource } from "./ship-group-source.port";
+import { TICKER_SOURCE_TOKEN, type TickerSource } from "./ticker-source.port";
 
 /** One listed player; a name is null when there is none or it is not known. */
 export interface Pilot {
@@ -72,9 +80,44 @@ export interface RecentKill {
   readonly losses: PlayerTally & { readonly latestAt: Date | null };
 }
 
+/** Who took part in a kill, with names; an id or name is null when there is none or it is not known. */
+export interface Participant {
+  readonly characterId: number | null;
+  readonly name: string | null;
+  readonly corporationId: number | null;
+  readonly corporationName: string | null;
+  readonly allianceId: number | null;
+  readonly allianceName: string | null;
+  readonly shipTypeId: number | null;
+  readonly shipGroupId: number | null;
+  readonly shipName: string | null;
+}
+
+/** The same, with the ticker of their alliance (else their corporation); null while not known. */
+export type Combatant = Participant & { readonly ticker: string | null };
+
+/** One kill: who lost what, and the players who did it. */
+export interface KillRecord {
+  readonly killmailId: number;
+  readonly systemId: SystemId;
+  readonly occurredAt: Date;
+  readonly victim: Combatant & { readonly standing: VictimStanding };
+  readonly attackers: {
+    /** 0 when only NPCs did it. */
+    readonly playerCount: number;
+    readonly ships: readonly Omit<ShipTally, "friendlyCount">[];
+    /** A bounded list. */
+    readonly pilots: readonly Combatant[];
+  };
+}
+
 export interface RecentKillsResult {
   /** One per system, the newest kill first. */
   readonly kills: readonly RecentKill[];
+  /** Each kill of a player or by players, the newest first. */
+  readonly records: readonly KillRecord[];
+  /** Whether older kills were left out of `records`. */
+  readonly recordsTruncated: boolean;
   /** The kills go back to here; later than the window's start while the server warms up. */
   readonly since: Date;
   /** Whether systems beyond the maximum were left out. */
@@ -109,6 +152,7 @@ export class GetRecentKillsUseCase {
     @inject(ENTITY_NAME_SOURCE_TOKEN) private readonly nameSource: EntityNameSource,
     @inject(SHIP_GROUP_SOURCE_TOKEN) private readonly shipGroupSource: ShipGroupSource,
     @inject(FRIEND_SOURCE_TOKEN) private readonly friendSource: FriendSource,
+    @inject(TICKER_SOURCE_TOKEN) private readonly tickerSource: TickerSource,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -128,10 +172,8 @@ export class GetRecentKillsUseCase {
       });
       this.inFlight.set(minutes, loading);
     }
-    const [{ systems, groups, since, truncated, observedAt }, friends] = await Promise.all([
-      loading,
-      this.friendSource.friendsOf(viewer),
-    ]);
+    const [loaded, friends] = await Promise.all([loading, this.friendSource.friendsOf(viewer)]);
+    const { systems, records, groups, since, observedAt } = loaded;
     const sides = systems.map((system) => ({
       system,
       attackers: sideOf(system.attackers, friends),
@@ -148,6 +190,12 @@ export class GetRecentKillsUseCase {
       }
       // The counts by ship are over everyone, so their ships are named too.
       for (const { shipTypeId } of [...attackers.players, ...losses.players]) add(shipTypeId);
+    }
+    for (const { kill, players } of records) {
+      for (const who of [kill.victim, ...players.slice(0, RECENT_KILL_ATTACKERS_MAX)]) {
+        add(who.shipTypeId, who.characterId, who.corporationId, who.allianceId);
+      }
+      for (const { shipTypeId } of players) add(shipTypeId);
     }
     // One lookup for all the systems; the source keeps the names it has already seen.
     const names = await this.nameSource.resolveNames([...ids]);
@@ -178,7 +226,49 @@ export class GetRecentKillsUseCase {
       pilots: listed.map(pilotOf(friendly)),
     });
 
+    const listed = records.flatMap(({ kill, players }) => [
+      kill.victim,
+      ...players.slice(0, RECENT_KILL_ATTACKERS_MAX),
+    ]);
+    const tickers = this.tickerSource.knownTickers(
+      // An alliance's ticker is shown before the corporation's, which is then not needed.
+      listed.flatMap((w) => (w.allianceId === null && w.corporationId ? [w.corporationId] : [])),
+      listed.flatMap(({ allianceId }) => (allianceId === null ? [] : [allianceId])),
+    );
+    const participantOf = (who: KillmailParticipant): Combatant => ({
+      characterId: who.characterId,
+      name: nameOf(who.characterId),
+      corporationId: who.corporationId,
+      corporationName: nameOf(who.corporationId),
+      allianceId: who.allianceId,
+      allianceName: nameOf(who.allianceId),
+      shipTypeId: who.shipTypeId,
+      shipGroupId: groupOf(who.shipTypeId),
+      shipName: nameOf(who.shipTypeId),
+      ticker: tickers.get(who.allianceId ?? who.corporationId ?? 0) ?? null,
+    });
+    // The viewer is their own friend, also in an NPC corporation, which makes no one else one.
+    const standingOf = (who: KillmailParticipant): VictimStanding =>
+      viewer !== null && who.characterId === viewer.characterId ? "friendly" : friends.bandOf(who);
+
     return {
+      records: records.map(({ kill, players }) => ({
+        killmailId: kill.id,
+        systemId: kill.systemId,
+        occurredAt: kill.occurredAt,
+        victim: { ...participantOf(kill.victim), standing: standingOf(kill.victim) },
+        attackers: {
+          playerCount: players.length,
+          ships: countByShip(players, new Set()).map(({ shipTypeId, count }) => ({
+            shipTypeId,
+            shipGroupId: groupOf(shipTypeId),
+            shipName: nameOf(shipTypeId),
+            count,
+          })),
+          pilots: players.slice(0, RECENT_KILL_ATTACKERS_MAX).map(participantOf),
+        },
+      })),
+      recordsTruncated: loaded.recordsTruncated,
       kills: sides.map(({ system, attackers, losses }) => {
         const { kill } = system;
         return {
@@ -200,7 +290,7 @@ export class GetRecentKillsUseCase {
         };
       }),
       since,
-      truncated,
+      truncated: loaded.truncated,
       personalized: friends.personalized,
       observedAt,
     };
@@ -208,11 +298,12 @@ export class GetRecentKillsUseCase {
 
   private async load(minutes: ReportMinutes) {
     const observedAt = new Date(this.now().getTime());
-    const all = recentPresence(
-      await this.killmailSource.fetchRecentKills(
-        new Date(observedAt.getTime() - minutes * 60 * 1000),
-      ),
+    const kills = await this.killmailSource.fetchRecentKills(
+      new Date(observedAt.getTime() - minutes * 60 * 1000),
     );
+    const all = recentPresence(kills);
+    const allRecords = recordsOf(kills);
+    const records = allRecords.slice(0, RECENT_KILL_RECORDS_MAX);
     const systems = all.slice(0, RECENT_KILLS_MAX);
     // Null only when the source lost its data meanwhile: then nothing is covered.
     const since = this.killmailSource.historySince() ?? observedAt;
@@ -223,9 +314,36 @@ export class GetRecentKillsUseCase {
         if (shipTypeId !== null) shipTypeIds.add(shipTypeId);
       }
     }
+    for (const { kill, players } of records) {
+      for (const { shipTypeId } of [kill.victim, ...players]) {
+        if (shipTypeId !== null) shipTypeIds.add(shipTypeId);
+      }
+    }
     const groups = await this.shipGroupSource.resolveShipGroups([...shipTypeIds]);
-    return { systems, groups, since, truncated: all.length > systems.length, observedAt };
+    return {
+      systems,
+      records,
+      groups,
+      since,
+      truncated: all.length > systems.length,
+      recordsTruncated: allRecords.length > records.length,
+      observedAt,
+    };
   }
+}
+
+/** A player in an attacker list, not an NPC. */
+type Player = KillmailParticipant & { readonly characterId: number };
+
+/** The kills with a player on either side, the newest first, each with its player attackers. */
+function recordsOf(kills: readonly Killmail[]): { kill: Killmail; players: Player[] }[] {
+  return [...kills]
+    .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime() || b.id - a.id)
+    .map((kill) => ({
+      kill,
+      players: kill.attackers.filter((who): who is Player => who.characterId !== null),
+    }))
+    .filter(({ kill, players }) => kill.victim.characterId !== null || players.length > 0);
 }
 
 /** Tells the friends of one side apart and chooses whom to list: the others first. */
@@ -244,7 +362,7 @@ function sideOf(players: readonly SeenPlayer[], friends: FriendCheck): Side {
 
 /** Counts players by ship type (null: unknown), most first. */
 function countByShip(
-  players: readonly SeenPlayer[],
+  players: readonly Pick<SeenPlayer, "characterId" | "shipTypeId">[],
   friendly: ReadonlySet<number>,
 ): Omit<ShipTally, "shipGroupId" | "shipName">[] {
   const ships = new Map<number | null, { count: number; friendlyCount: number }>();
