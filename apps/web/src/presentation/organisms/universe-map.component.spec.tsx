@@ -1590,3 +1590,85 @@ describe("UniverseMap system menu", () => {
     expect(svg.getAttribute("tabindex")).toBeNull();
   });
 });
+
+describe("UniverseMap target mark", () => {
+  const menu = () => ({
+    characters: [{ id: 90000001, name: "Test Pilot", online: true }],
+    refresh: vi.fn(),
+    send: vi.fn(),
+    copyName: vi.fn(),
+  });
+  const marked = () => screen.queryByTestId("target-marker")?.textContent ?? null;
+  const move = (svg: SVGSVGElement, clientX: number, clientY: number, init = {}) =>
+    fireEvent.pointerMove(svg, { clientX, clientY, pointerType: "mouse", ...init });
+
+  it("marks the system under the mouse, by the reach of a click, and shows a pointer", () => {
+    const { svg } = show();
+
+    move(svg, 107, 193);
+    expect(marked()).toBe("Jita");
+    expect(svg.hasAttribute("data-target")).toBe(true);
+
+    move(svg, 700, 100);
+    expect(marked()).toBeNull();
+    expect(svg.hasAttribute("data-target")).toBe(false);
+
+    move(svg, 300, 400);
+    fireEvent.pointerLeave(svg);
+    expect(marked()).toBeNull();
+  });
+
+  it("marks nothing for a finger or while a button is down", () => {
+    const { svg } = show();
+
+    move(svg, 100, 200, { pointerType: "touch" });
+    move(svg, 100, 200, { buttons: 1 });
+
+    expect(marked()).toBeNull();
+  });
+
+  it("marks what is under a resting mouse after the map has moved", () => {
+    const { svg } = show();
+
+    move(svg, 500, 500); // 28 px from Amamake, out of reach
+    expect(marked()).toBeNull();
+
+    press("Zoom in", 8); // around the middle of the box, so Amamake moves far off
+    expect(marked()).toBeNull();
+
+    press("Zoom out", 8);
+    move(svg, 500, 520);
+    press("Zoom in");
+    press("Zoom out");
+    expect(marked()).toBe("Amamake");
+  });
+
+  it("keeps the menu's system marked while it is open, also opened by the keyboard", () => {
+    const { svg } = show({ menu: menu(), selected: 30001000 });
+
+    move(svg, 100, 200);
+    fireEvent.keyDown(svg, { key: "F10", shiftKey: true });
+    expect(marked()).toBe("Amamake");
+
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(marked()).toBeNull();
+  });
+
+  it("does not render the map as the mouse moves over it", () => {
+    const onRender = vi.fn();
+    const { container } = render(
+      <Profiler id="map" onRender={onRender}>
+        <UniverseMap universe={{ status: "ok", value: universe }} {...noPick} />
+      </Profiler>,
+      { wrapper: I18nProvider },
+    );
+    const svg = container.querySelector<SVGSVGElement>("svg[aria-label]");
+    if (!svg) throw new Error("no map");
+    onRender.mockClear();
+
+    move(svg, 700, 100);
+    move(svg, 710, 110);
+
+    expect(onRender).not.toHaveBeenCalled();
+  });
+});

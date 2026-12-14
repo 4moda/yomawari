@@ -13,7 +13,7 @@ interface SystemMenuProps {
   system: MenuSystem | null;
   /** Without them there is no menu. */
   actions?: SystemMenuActions | undefined;
-  onOpen?: () => void;
+  onOpenChange?: (open: boolean) => void;
   /** The one element whose right-click, long press or Menu key opens the menu. */
   children: ReactElement;
 }
@@ -37,7 +37,7 @@ function ignoreKeyRepeat(event: KeyboardEvent) {
  * The menu of a solar system (ADR 0019). A destination or waypoint is sent only by picking a
  * character from its submenu, even when there is just one.
  */
-export function SystemMenu({ system, actions, onOpen, children }: SystemMenuProps) {
+export function SystemMenu({ system, actions, onOpenChange, children }: SystemMenuProps) {
   const { t } = useTranslation();
   const narrow = useNarrowWindow();
   // On a narrow window neither the menu nor a submenu fits beside the pointer: the menu is a sheet
@@ -53,9 +53,8 @@ export function SystemMenu({ system, actions, onOpen, children }: SystemMenuProp
   return (
     <ContextMenu.Root
       onOpenChange={(open) => {
-        if (!open) return;
-        actions.refresh();
-        onOpen?.();
+        if (open) actions.refresh();
+        onOpenChange?.(open);
       }}
     >
       <ContextMenu.Trigger asChild>{children}</ContextMenu.Trigger>
