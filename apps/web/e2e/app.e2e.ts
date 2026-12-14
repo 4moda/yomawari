@@ -826,6 +826,11 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
   await dialog.getByRole("button", { name: "Reports" }).click();
   await dialog.getByLabel("Watch range").selectOption("5");
   await dialog.getByLabel("Report duration").selectOption("30");
+  await dialog.getByRole("button", { name: "Alerts" }).click();
+  await expect(dialog.getByLabel("Alert distance")).toHaveValue("5");
+  await expect(dialog.getByLabel("Play alert sounds")).toBeChecked();
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("settings-alerts.png");
   await dialog.getByRole("button", { name: "General" }).click();
   await expect(dialog.getByLabel("Language")).toHaveValue("en");
   await dialog.getByRole("button", { name: "Reports" }).click();
