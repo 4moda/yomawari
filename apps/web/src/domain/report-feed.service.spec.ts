@@ -79,7 +79,7 @@ describe("feedEntries", () => {
       [1, 1, "a"],
       [2, 1, null],
     ]);
-    expect(of("zkillboard")).toEqual([
+    expect(of("killmail")).toEqual([
       [2, 1, null],
       [1, 1, null],
     ]);

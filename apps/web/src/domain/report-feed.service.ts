@@ -5,8 +5,8 @@ import type { IntelSighting, KillRecord, Report } from "./report.value";
  * filtered, sorted list.
  */
 export type FeedSort = "newest" | "nearest";
-/** Both sources, only the kills of zKillboard, or only intel. */
-export type FeedKind = "all" | "zkillboard" | "intel";
+/** Both sources, only the killmails, or only intel. */
+export type FeedKind = "all" | "killmail" | "intel";
 
 export interface FeedFilter {
   readonly sort: FeedSort;
@@ -55,7 +55,7 @@ export function feedEntries(
       of(record.systemId).kills.push(record);
     }
   }
-  if (kind !== "zkillboard") {
+  if (kind !== "killmail") {
     for (const { systemId, intel } of reports) if (intel) of(systemId).intel = intel;
   }
 

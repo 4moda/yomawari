@@ -720,7 +720,7 @@ describe("AppPage", () => {
 
     // The feed moves to its own window with its filters; a row there still takes the map along.
     fireEvent.change(screen.getByRole("combobox", { name: "Source" }), {
-      target: { value: "zkillboard" },
+      target: { value: "killmail" },
     });
     // An iframe's document has a window of its own, which Testing Library needs.
     const frame = document.body.appendChild(document.createElement("iframe"));
@@ -738,7 +738,7 @@ describe("AppPage", () => {
     expect(there.getByRole("region", { name: "Recent reports" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Recent reports" })).toBeNull();
     expect(there.getByRole<HTMLSelectElement>("combobox", { name: "Source" }).value).toBe(
-      "zkillboard",
+      "killmail",
     );
     expect(there.queryByRole("button", { name: "Open the feed in its own window" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Close the system dock" }));
@@ -749,7 +749,7 @@ describe("AppPage", () => {
     expect(own.close).toHaveBeenCalled();
     expect(own.document.body.textContent).toBe("");
     expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Source" }).value).toBe(
-      "zkillboard",
+      "killmail",
     );
 
     popup.mockReturnValue(null);

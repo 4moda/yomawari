@@ -279,7 +279,7 @@ describe("ReportFeed", () => {
     expect(screen.getByRole("list", list)).toBeTruthy();
 
     fireEvent.change(screen.getByRole("combobox", { name: "Source" }), {
-      target: { value: "zkillboard" },
+      target: { value: "killmail" },
     });
 
     expect(screen.queryByRole("list", list)).toBeNull();
