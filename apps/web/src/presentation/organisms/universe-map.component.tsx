@@ -21,6 +21,7 @@ import {
   type MouseEvent,
   type PointerEvent,
   type RefObject,
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -502,8 +503,12 @@ function UniverseSvg({
   const unitRef = useRef<number | null>(null);
   // Where the map was left at the last visit, and how to remember where it is.
   const [leftAt, rememberView] = useMapView();
-  // True until the first move to the character of a map that opens following it.
-  const opensOnPlayer = useRef(following);
+  // How a map that opens following the character first moves there: "fresh" to CLOSE_ZOOM,
+  // "zoomed" at the zoom the user chose while the character was not located yet.
+  const opening = useRef<"fresh" | "zoomed" | "done">(following ? "fresh" : "done");
+  const userZoomed = useCallback(() => {
+    if (opening.current === "fresh") opening.current = "zoomed";
+  }, []);
   // The view where the last gesture ended; the names are placed for it in a render.
   const [view, setView] = useState<MapView>(() => ({
     k: 1,
@@ -640,6 +645,8 @@ function UniverseSvg({
         layerRef.current?.setAttribute("transform", transform.toString());
         // A pan keeps the zoom: no need to set (and restyle) the same values on every move.
         if (transform.k !== shownZoom) {
+          // A pinch or a trackpad; buttons and wheel notches glide, with no source event.
+          if (sourceEvent) userZoomed();
           shownZoom = transform.k;
           svg.style.setProperty("--map-zoom", String(transform.k));
           svg.style.setProperty("--map-dot", String(dotSize(transform.k)));
@@ -716,6 +723,7 @@ function UniverseSvg({
         (event: WheelEvent) => {
           if (!glidesWheel(event)) return;
           event.preventDefault();
+          userZoomed();
           zoomBy(behaviour, svg, target, ZOOM_STEP ** wheelSteps(event), pointer(event, svg));
         },
         { passive: false },
@@ -786,7 +794,7 @@ function UniverseSvg({
       resize?.disconnect();
       clearTimeout(settled);
     };
-  }, [behaviour, width, height, hide, rememberView]);
+  }, [behaviour, width, height, hide, rememberView, userZoomed]);
 
   // Back to where the map was left. After the effect above, which sets the zoom up.
   useLayoutEffect(() => {
@@ -818,9 +826,13 @@ function UniverseSvg({
     if (svg === null || system === undefined) return;
     const move = () => {
       const now = glideFrom(svg, target).k;
-      // A map that opens on the character does so at its own zoom, not at the one it was left at.
-      const k = !opensOnPlayer.current && now > SYSTEM_NAMES_FROM - 1e-3 ? now : CLOSE_ZOOM;
-      opensOnPlayer.current = false;
+      // A map that opens on the character does so at its own zoom, not at the one it was left at,
+      // but never over a zoom the user has chosen since.
+      const keeps =
+        opening.current === "zoomed" ||
+        (opening.current === "done" && now > SYSTEM_NAMES_FROM - 1e-3);
+      const k = keeps ? now : CLOSE_ZOOM;
+      opening.current = "done";
       const centred = zoomIdentity
         .translate(width / 2 - system.x * k, height / 2 - system.y * k)
         .scale(k);
@@ -931,6 +943,7 @@ function UniverseSvg({
   // The reset goes to `CLOSE_ZOOM` of the map's size now (not to the whole universe, which a few
   // presses of zoom out reach), centred on the ringed system or else on the middle of the view.
   const resetView = (svg: SVGSVGElement) => {
+    userZoomed();
     const [x, y] =
       ringed !== undefined
         ? [ringed.x, ringed.y]
@@ -943,6 +956,7 @@ function UniverseSvg({
   };
 
   const zoomByButton = (factor: number) => {
+    userZoomed();
     if (svgRef.current !== null) zoomBy(behaviour, svgRef.current, target, factor);
   };
 

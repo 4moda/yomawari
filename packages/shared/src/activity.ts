@@ -78,7 +78,12 @@ export interface SystemKillDto {
   readonly victimCorporationName: string | null;
   readonly victimAllianceId: number | null;
   readonly victimAllianceName: string | null;
+  /** Their alliance's ticker, else the corporation's; null while not known. */
+  readonly victimTicker: string | null;
   readonly victimStanding: VictimStandingDto;
+  /** The ship of the final blow, else of the first attacker listed. */
+  readonly attackerShipTypeId: number | null;
+  readonly attackerShipName: string | null;
   /** Those of the pod's killmail too. */
   readonly attackerCount: number;
   /** zKillboard's estimate of the loss, in ISK. */

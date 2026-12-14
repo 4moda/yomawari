@@ -33,7 +33,9 @@ export function PodMarker({ pod }: { pod: PodLossDto }) {
         event.stopPropagation();
       }}
     >
-      {t("report.pod", { value })}
+      {t("report.pod")}
+      {/* Left out where room is short: the hint has it. */}
+      <span className={styles.value}> {value}</span>
     </a>
   );
 }

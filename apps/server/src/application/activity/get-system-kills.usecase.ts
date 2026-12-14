@@ -27,6 +27,7 @@ import {
   SYSTEM_KILL_LIST_REPOSITORY_TOKEN,
   type SystemKillListRepository,
 } from "./system-kill-list-repository.port";
+import { TICKER_SOURCE_TOKEN, type TickerSource } from "./ticker-source.port";
 
 /** One killmail with the names of its victim; null where there is no one or no name. */
 export interface SystemKill {
@@ -40,7 +41,12 @@ export interface SystemKill {
   readonly victimCorporationName: string | null;
   readonly victimAllianceId: number | null;
   readonly victimAllianceName: string | null;
+  /** Their alliance's ticker, else the corporation's; null while not known. */
+  readonly victimTicker: string | null;
   readonly victimStanding: VictimStanding;
+  /** The ship of the final blow, else of the first attacker listed. */
+  readonly attackerShipTypeId: number | null;
+  readonly attackerShipName: string | null;
   readonly attackerCount: number;
   readonly totalValue: number;
   /** The victim's pod, lost after this ship; its attackers are counted in `attackerCount`. */
@@ -82,6 +88,7 @@ export class GetSystemKillsUseCase {
     @inject(KILLMAIL_SOURCE_TOKEN) private readonly liveSource: KillmailSource,
     @inject(FRIEND_SOURCE_TOKEN) private readonly friendSource: FriendSource,
     @inject(SYSTEM_KILL_LIST_REPOSITORY_TOKEN) private readonly lists: SystemKillListRepository,
+    @inject(TICKER_SOURCE_TOKEN) private readonly tickerSource: TickerSource,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -118,15 +125,23 @@ export class GetSystemKillsUseCase {
     const { killmails, missing } = await this.collect(systemId);
 
     const ids = new Set<number>();
-    for (const { victim } of killmails) {
+    for (const { victim, attackers } of killmails) {
       const { shipTypeId, characterId, corporationId, allianceId } = victim;
       for (const id of [shipTypeId, characterId, corporationId, allianceId]) {
         if (id !== null) ids.add(id);
       }
+      const attackerShip = attackers[0]?.shipTypeId;
+      if (attackerShip) ids.add(attackerShip);
     }
     const names = await this.nameSource.resolveNames([...ids]);
     const nameOf = (id: number | null): string | null =>
       id === null ? null : (names.get(id) ?? null);
+    const victims = killmails.map(({ victim }) => victim);
+    const tickers = this.tickerSource.knownTickers(
+      // An alliance's ticker is shown before the corporation's, which is then not needed.
+      victims.flatMap((v) => (v.allianceId === null && v.corporationId ? [v.corporationId] : [])),
+      victims.flatMap(({ allianceId }) => (allianceId === null ? [] : [allianceId])),
+    );
 
     return {
       kills: killmails.map(({ id, occurredAt, victim, attackers, totalValue, pod }) => ({
@@ -141,6 +156,9 @@ export class GetSystemKillsUseCase {
         victimCorporationName: nameOf(victim.corporationId),
         victimAllianceId: victim.allianceId,
         victimAllianceName: nameOf(victim.allianceId),
+        victimTicker: tickers.get(victim.allianceId ?? victim.corporationId ?? 0) ?? null,
+        attackerShipTypeId: attackers[0]?.shipTypeId ?? null,
+        attackerShipName: nameOf(attackers[0]?.shipTypeId ?? null),
         attackerCount: attackers.length,
         totalValue,
         pod,

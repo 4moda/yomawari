@@ -46,14 +46,9 @@
       },
       "unknownShip": "Unknown ship",
       "time": "{{time}} EVE",
-      "columns": {
-        "age": "Age",
-        "ship": "Ship",
-        "victim": "Victim",
-        "group": "Corporation · alliance",
-        "attackers": "Attackers",
-        "value": "ISK"
-      }
+      "attackers_one": "{{count}} attacker",
+      "attackers_other": "{{count}} attackers",
+      "finalBlow": "{{ship}}: final blow or first listed. {{attackers}}"
     }
   },
   "search": {
@@ -92,7 +87,7 @@
     "notVisible": "No visual",
     "notVisibleLabel": "{{label}} · nv",
     "kill": "Kill",
-    "pod": "+ pod {{value}}",
+    "pod": "+ pod",
     "podHint": "Pod lost too at {{time}} EVE, {{value}} ISK. Opens its killmail in a new tab",
     "friends_one": "{{count}} friend",
     "friends_other": "{{count}} friends",

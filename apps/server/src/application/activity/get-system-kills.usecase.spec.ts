@@ -90,12 +90,33 @@ function setUp(kills: Killmail[], names: [number, string][] = [], lists = listSt
     { fetchRecentKills, historySince, blockedUntil: () => null },
     { friendsOf },
     lists,
+    // Only alliance 99000001 has a ticker yet.
+    { knownTickers: () => new Map([[99000001, "SOME"]]) },
     () => new Date(nowMs),
   );
   return { useCase, fetchSystemKills, resolveNames, fetchRecentKills, historySince, pass, lists };
 }
 
 describe("GetSystemKillsUseCase", () => {
+  it("tells the victim's ticker and the ship of the first attacker listed", async () => {
+    const lost = createKillmail({
+      ...kill(1, 10, { allianceId: 99000001 }),
+      attackers: [
+        { ...NOBODY, shipTypeId: 587 },
+        { ...NOBODY, shipTypeId: 603 },
+      ],
+    });
+    const { useCase } = setUp([lost], [[587, "Rifter"]]);
+
+    const [first] = (await useCase.execute(TAMA)).kills;
+
+    expect(first).toMatchObject({
+      victimTicker: "SOME",
+      attackerShipTypeId: 587,
+      attackerShipName: "Rifter",
+    });
+  });
+
   it("names the victim with one lookup, null where there is no name", async () => {
     const victim = { shipTypeId: 587, characterId: 91000001, corporationId: 98000001 };
     const { useCase, resolveNames } = setUp(
@@ -120,7 +141,10 @@ describe("GetSystemKillsUseCase", () => {
       victimCorporationName: null,
       victimAllianceId: null,
       victimAllianceName: null,
+      victimTicker: null,
       victimStanding: "neutral",
+      attackerShipTypeId: null,
+      attackerShipName: null,
       attackerCount: 2,
       totalValue: 1000,
       pod: null,

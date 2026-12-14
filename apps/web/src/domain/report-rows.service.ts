@@ -1,4 +1,10 @@
-import type { KillRecord, ReportPilot, ReportShip, Sighting } from "./report.value";
+import {
+  byAttackers,
+  type KillRecord,
+  type ReportPilot,
+  type ReportShip,
+  type Sighting,
+} from "./report.value";
 
 /** A line of a sighting's list: one pilot, or a number of ships with nobody to name. */
 export type ReportRow =
@@ -43,10 +49,17 @@ export function listedAttackers({ count, friendlyCount, pilots }: KillRecord["at
  * nobody.
  */
 export function namedInKills(kills: readonly KillRecord[]): ReadonlySet<number> {
-  const named = kills.flatMap(({ victim, attackers }) => [
-    victim,
-    ...(attackers.friendlyCount >= attackers.count ? [] : listedAttackers(attackers)),
-  ]);
+  // Kills by the same attackers share the rows of the first one (`byAttackers`), whose pilots may
+  // be listed in another order than the others'.
+  const named = byAttackers(kills).flatMap((group) => {
+    const attackers = group[0]?.attackers;
+    return [
+      ...group.map(({ victim }) => victim),
+      ...(!attackers || attackers.friendlyCount >= attackers.count
+        ? []
+        : listedAttackers(attackers)),
+    ];
+  });
   return new Set(
     named.flatMap(({ characterId, name }) =>
       characterId === null || name === null ? [] : [characterId],

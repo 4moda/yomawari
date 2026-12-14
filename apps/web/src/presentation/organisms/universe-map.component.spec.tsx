@@ -1285,6 +1285,18 @@ describe("UniverseMap", () => {
       expect(moved.y + 520 * moved.k).toBeCloseTo(500);
     });
 
+    it("keeps a zoom chosen before the character was located", () => {
+      const { layer, rerender } = show({ following: true });
+      press("Zoom in", 4); // about 5x: room to centre on the character
+      const chosen = transformOf(layer).k;
+
+      again(rerender, { player: at(30002813), following: true });
+
+      const moved = transformOf(layer);
+      expect(moved.k).toBeCloseTo(chosen);
+      expect(moved.x + 300 * moved.k).toBeCloseTo(500);
+    });
+
     it("stays put when the same place is reported again", () => {
       const { layer, rerender } = show({ player: at(30002813), following: true });
       press("Zoom out");
