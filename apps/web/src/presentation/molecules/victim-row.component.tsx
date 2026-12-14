@@ -9,8 +9,8 @@ import styles from "./victim-row.module.scss";
 
 /**
  * The headline of a kill: the lost ship and its pilot in the same columns as everyone else, set
- * apart by a large picture, their weight and the colour of the standing, with "Kill" or "Loss" at the end and the
- * pod under the ship, if that went too.
+ * apart by their weight and the colour of the standing, with "Kill" or "Loss" at the end and the pod
+ * after the ship, if that went too.
  */
 export function VictimRow({ kill: { killmailId, victim, pod, at } }: { kill: KillRecord }) {
   const { t } = useTranslation();
@@ -27,14 +27,13 @@ export function VictimRow({ kill: { killmailId, victim, pod, at } }: { kill: Kil
       ship={victim}
       noName={noName}
       killmailId={killmailId}
-      big
       mark={
         <ZkillLink kind="kill" id={killmailId} label={killLink}>
           <KillLabel standing={victim.standing} />
         </ZkillLink>
       }
       age={<Age at={at} />}
-      extra={pod && <PodMarker pod={pod} />}
+      pod={pod && <PodMarker pod={pod} />}
     />
   );
 }

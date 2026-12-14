@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { reportRows, shipKey, unlisted } from "../../domain/report-rows.service";
+import { namedInKills, reportRows, shipKey, unlisted } from "../../domain/report-rows.service";
 import {
   attackersKey,
   byAttackers,
@@ -29,22 +29,20 @@ interface ReportEntriesProps {
 
 /**
  * What is known of one system: its kills and what intel said, which is a sighting and not a kill,
- * the newer first, all in the same rows. A pilot who is in a kill has no intel row. The items are
- * siblings, laid out by the parent.
+ * the newer first, all in the same rows. A pilot whom a kill names has no intel row. The items
+ * are siblings, laid out by the parent.
  */
 export function ReportEntries({ intel, kills, limit, expandable = false }: ReportEntriesProps) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const hidden = Math.max(0, kills.length - limit);
+  const shownKills = expanded ? kills : kills.slice(0, limit);
 
   const sighting = () => {
     if (!intel) return null;
-    // A killmail is surer than intel: a pilot in a kill here has no intel row, however new.
-    const inKills = new Set(
-      kills.flatMap(({ victim, attackers }) =>
-        [victim, ...attackers.pilots].map(({ characterId }) => characterId),
-      ),
-    );
+    // A killmail is surer than intel: a pilot whom a kill here names has no intel row, however
+    // new. One whom the card does not name stays, or the name would be nowhere.
+    const inKills = namedInKills(shownKills);
     const all = reportRows(intel);
     const told = all.filter(
       (row) =>
@@ -66,12 +64,19 @@ export function ReportEntries({ intel, kills, limit, expandable = false }: Repor
         ? t("report.intelUnknownHint")
         : t("report.intelHint", { count: intel.count });
     // Said beside the first pilot, so that it takes no line of its own.
+    // "No visual" first: it is the one that must not be cut off.
     const notes = [
-      ...(intel.count === 0 ? [t("report.numberUnknown")] : []),
       ...(intel.notVisible ? [t("report.notVisible")] : []),
+      ...(intel.count === 0 ? [t("report.numberUnknown")] : []),
     ];
+    const note = notes.join(" · ");
+    // Cut short where the row is narrow: the title has all of it.
     const label =
-      notes.length === 0 ? null : <span className={styles.label}>{notes.join(" · ")}</span>;
+      note === "" ? null : (
+        <span className={styles.label} title={note}>
+          {note}
+        </span>
+      );
     // Where a kill says "Kill" or "Loss".
     const mark = (
       <span className={styles.tag} title={hint}>
@@ -105,7 +110,7 @@ export function ReportEntries({ intel, kills, limit, expandable = false }: Repor
     kills.length === 0 ? null : (
       <div key="kills" className={styles.kills}>
         <ul className={styles.list}>
-          {byAttackers(expanded ? kills : kills.slice(0, limit)).map((group) => (
+          {byAttackers(shownKills).map((group) => (
             // Keyed by who did it, not by a kill: an opened line stays open while kills come and go.
             <KillGroup
               key={group[0] && attackersKey(group[0])}

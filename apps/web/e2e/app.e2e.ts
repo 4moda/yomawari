@@ -1315,9 +1315,16 @@ test("the universe map marks the player, follows and selects it until dragged aw
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("player-location-not-following.png", { fullPage: true });
 
-  // The choice is remembered. Switching it on again goes to the character.
+  // The choice is remembered, and so is where the map was left (#142).
   await page.reload();
   await expect(follow).toHaveAttribute("aria-pressed", "false");
+  await expect(layer).toHaveAttribute("transform", dragged ?? "");
+
+  // As a first visit: from far out, switching it on again goes to the character.
+  await page.evaluate(() => {
+    localStorage.removeItem("yomawari.map-view");
+  });
+  await page.reload();
   await expect(layer).toHaveAttribute("transform", /scale\(2\.25\)$/);
   await expect(selected).toHaveCount(0);
   await expect(marker).toBeVisible();
@@ -1522,7 +1529,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
   await page.keyboard.press("ArrowDown");
   const kept = await height();
   await page.reload();
-  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  await expect(map).toBeVisible();
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   // The search glides there: the map is measured below, so wait until it has arrived.
@@ -1559,7 +1566,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
   // In a narrow window the dock is still under the map, above the panel.
   await page.setViewportSize({ width: 600, height: 900 });
   await page.reload();
-  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  await expect(map).toBeVisible();
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
@@ -1603,7 +1610,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
   await expect.poll(top).toBeLessThan(dragged);
   const highest = await top();
   await page.reload();
-  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  await expect(map).toBeVisible();
   await expect.poll(top).toBe(highest);
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();

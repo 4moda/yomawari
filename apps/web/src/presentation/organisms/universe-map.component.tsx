@@ -62,6 +62,7 @@ import { ZoomControls } from "../atoms/zoom-controls.component";
 import { ReportCard } from "../molecules/report-card.component";
 import { ReportMarker } from "../molecules/report-marker.component";
 import { useMapHover } from "../hooks/use-map-hover.hook";
+import { useMapView } from "../hooks/use-map-view.hook";
 import type { PlayerLocation } from "../hooks/use-player-location.hook";
 import type { UniverseState } from "../hooks/use-universe.hook";
 import styles from "./universe-map.module.scss";
@@ -427,6 +428,9 @@ function frameMap(
  * Below about 10.7x (`SYSTEM_NAMES_FROM`) they are region names, from it the names of every
  * system in view and in the margin around it.
  *
+ * Where the map is left is remembered in the browser and restored at the next visit; while
+ * `following`, the first place of the character then takes it there at `CLOSE_ZOOM`.
+ *
  * A click picks the nearest system (ADR 0008); the search is the keyboard path to the same
  * systems (`centreOn`).
  *
@@ -496,6 +500,10 @@ function UniverseSvg({
   const waitingMove = useRef<(() => void) | null>(null);
   // Box units per screen pixel (see above); null until the map has had a size.
   const unitRef = useRef<number | null>(null);
+  // Where the map was left at the last visit, and how to remember where it is.
+  const [leftAt, rememberView] = useMapView();
+  // True until the first move to the character of a map that opens following it.
+  const opensOnPlayer = useRef(following);
   // The view where the last gesture ended; the names are placed for it in a render.
   const [view, setView] = useState<MapView>(() => ({
     k: 1,
@@ -602,6 +610,10 @@ function UniverseSvg({
     const place = (transform: ZoomTransform) => {
       const next = viewOf(svg, transform, { width, height }, unitRef.current);
       if (placed !== null && sameView(placed, next)) return;
+      // Not the view the map opens with, nor a change of its size alone.
+      if (placed !== null && (placed.k !== next.k || placed.x !== next.x || placed.y !== next.y)) {
+        rememberView(next);
+      }
       placed = next;
       svg.style.setProperty("--map-unit", String(next.unit));
       setView(next);
@@ -774,8 +786,15 @@ function UniverseSvg({
       resize?.disconnect();
       clearTimeout(settled);
     };
-  }, [behaviour, width, height, hide]);
+  }, [behaviour, width, height, hide, rememberView]);
 
+  // Back to where the map was left. After the effect above, which sets the zoom up.
+  useLayoutEffect(() => {
+    const svg = svgRef.current;
+    if (svg === null || leftAt === null) return;
+    const { k, x, y } = leftAt;
+    behaviour.transform(select(svg), zoomIdentity.translate(x, y).scale(k));
+  }, [behaviour, leftAt]);
   // Centres the system at CLOSE_ZOOM, so its name shows. The zoom's `end` places the names.
   useEffect(() => {
     const svg = svgRef.current;
@@ -799,7 +818,9 @@ function UniverseSvg({
     if (svg === null || system === undefined) return;
     const move = () => {
       const now = glideFrom(svg, target).k;
-      const k = now > SYSTEM_NAMES_FROM - 1e-3 ? now : CLOSE_ZOOM;
+      // A map that opens on the character does so at its own zoom, not at the one it was left at.
+      const k = !opensOnPlayer.current && now > SYSTEM_NAMES_FROM - 1e-3 ? now : CLOSE_ZOOM;
+      opensOnPlayer.current = false;
       const centred = zoomIdentity
         .translate(width / 2 - system.x * k, height / 2 - system.y * k)
         .scale(k);

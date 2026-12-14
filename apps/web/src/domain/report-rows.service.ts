@@ -1,4 +1,4 @@
-import type { ReportPilot, ReportShip, Sighting } from "./report.value";
+import type { KillRecord, ReportPilot, ReportShip, Sighting } from "./report.value";
 
 /** A line of a sighting's list: one pilot, or a number of ships with nobody to name. */
 export type ReportRow =
@@ -28,6 +28,30 @@ export function unlisted({ count }: Sighting, rows: readonly ReportRow[], intel:
     rows.reduce((total, row) => total + (row.kind === kind ? row.count : 0), 0);
   const [pilots, ships] = [sum("pilot"), sum("ship")];
   return Math.max(0, count - (intel ? Math.max(pilots, ships) : pilots + ships));
+}
+
+/** How many of those who did it a short list names; the rest are summed up by ship. */
+const SHORT_ATTACKERS = 2;
+
+/** Those who did it that have a row of their own: all of them when they are all friends. */
+export function listedAttackers({ count, friendlyCount, pilots }: KillRecord["attackers"]) {
+  return count > 0 && friendlyCount >= count ? pilots : pilots.slice(0, SHORT_ATTACKERS);
+}
+
+/**
+ * The pilots whom the rows of `kills` name. A line of friends is left out: closed, it names
+ * nobody.
+ */
+export function namedInKills(kills: readonly KillRecord[]): ReadonlySet<number> {
+  const named = kills.flatMap(({ victim, attackers }) => [
+    victim,
+    ...(attackers.friendlyCount >= attackers.count ? [] : listedAttackers(attackers)),
+  ]);
+  return new Set(
+    named.flatMap(({ characterId, name }) =>
+      characterId === null || name === null ? [] : [characterId],
+    ),
+  );
 }
 
 export function shipKey({ shipTypeId, shipName }: ReportShip): number | string | null {

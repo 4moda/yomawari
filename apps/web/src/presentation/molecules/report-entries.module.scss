@@ -25,7 +25,10 @@
 }
 
 .label {
-  flex: none;
+  overflow: hidden;
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: 0.6875rem;
 }
 

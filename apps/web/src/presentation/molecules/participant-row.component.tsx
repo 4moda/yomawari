@@ -21,14 +21,12 @@ interface ParticipantRowProps {
   /** "Kill", "Loss" or "Intel", at the row's end before the age. */
   mark?: ReactNode;
   age?: ReactNode;
-  /** A second line under the ship. */
-  extra?: ReactNode;
+  /** After the ship's name: the pod. */
+  pod?: ReactNode;
   /** The kill the ship was lost in, which its picture then links to. */
   killmailId?: number;
   /** Where the pilot has no name: by default "Unknown pilot". */
   noName?: string;
-  /** A large ship picture: the victim's. */
-  big?: boolean;
   className?: string | undefined;
 }
 
@@ -44,10 +42,9 @@ export function ParticipantRow({
   label,
   mark,
   age,
-  extra,
+  pod,
   killmailId,
   noName,
-  big = false,
   className,
 }: ParticipantRowProps) {
   const { t } = useTranslation();
@@ -57,7 +54,7 @@ export function ParticipantRow({
   const unknown = styles.unknown ?? "";
 
   return (
-    <li className={`${styles.row ?? ""} ${big ? (styles.big ?? "") : ""} ${className ?? ""}`}>
+    <li className={`${styles.row ?? ""} ${className ?? ""}`}>
       <span className={styles.lead}>{lead}</span>
       <span className={styles.portrait}>
         <ReportImage
@@ -68,7 +65,7 @@ export function ParticipantRow({
       </span>
       <ZkillLink kind="kill" id={killmailId} className={styles.picture} mouseOnly>
         <ReportImage
-          src={ship.shipTypeId === null ? null : shipImageUrl(ship.shipTypeId, big ? 64 : 32)}
+          src={ship.shipTypeId === null ? null : shipImageUrl(ship.shipTypeId, 32)}
           label={ship.shipName ?? "?"}
           alt=""
         />
@@ -81,6 +78,7 @@ export function ParticipantRow({
         <ZkillLink kind="ship" id={ship.shipTypeId} name={shipName} className={styles["ship-name"]}>
           {count > 1 ? t("report.shipCount", { ship: shipName, count }) : shipName}
         </ZkillLink>
+        {pod}
       </span>
       <span className={styles.who} title={[name, ...groups].join(" · ")}>
         <ZkillLink
@@ -100,7 +98,6 @@ export function ParticipantRow({
         <span>{mark}</span>
         <span>{age}</span>
       </span>
-      {extra && <span className={styles.extra}>{extra}</span>}
     </li>
   );
 }

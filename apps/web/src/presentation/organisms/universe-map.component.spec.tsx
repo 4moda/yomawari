@@ -55,6 +55,11 @@ const universe = {
 
 const noPick = { selected: null, centreOn: null, onPick: () => {} };
 
+// The map remembers where it was left.
+afterEach(() => {
+  localStorage.clear();
+});
+
 function show(props: Partial<Omit<ComponentProps<typeof UniverseMap>, "universe">> = {}) {
   const { container, rerender } = render(
     <UniverseMap universe={{ status: "ok", value: universe }} {...noPick} {...props} />,
@@ -1164,6 +1169,51 @@ describe("UniverseMap", () => {
     mouse(window, "mouseup", 200);
     expect(onRender).toHaveBeenCalledTimes(before + 1);
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  });
+
+  describe("where it was left", () => {
+    const layerOf = (props: Partial<ComponentProps<typeof UniverseMap>> = {}) => {
+      const view = render(
+        <UniverseMap universe={{ status: "ok", value: universe }} {...noPick} {...props} />,
+        { wrapper: I18nProvider },
+      );
+      const layer = view.container.querySelector("svg[aria-label] > g");
+      if (!layer) throw new Error("no map");
+      return { ...view, layer };
+    };
+
+    it("opens there again", () => {
+      const first = layerOf();
+      press("Zoom in", 3);
+      const left = first.layer.getAttribute("transform");
+      first.unmount();
+
+      expect(layerOf().layer.getAttribute("transform")).toBe(left);
+    });
+
+    it("remembers nothing until the map is moved", () => {
+      layerOf();
+
+      expect(localStorage.getItem("yomawari.map-view")).toBeNull();
+    });
+
+    it("goes to the character at 24x when following, whatever zoom it was left at", () => {
+      localStorage.setItem("yomawari.map-view", '{"k":54,"x":-100,"y":-200}');
+      const player = { status: "located", systemId: 30002813 } as const;
+      const { layer } = layerOf({ player, following: true });
+
+      const { x, y, k } = transformOf(layer);
+      expect(k).toBeCloseTo(24);
+      expect(x + 300 * k).toBeCloseTo(500);
+      expect(y + 400.5 * k).toBeCloseTo(500);
+    });
+
+    it("stays there when not following, wherever the character is", () => {
+      localStorage.setItem("yomawari.map-view", '{"k":54,"x":-100,"y":-200}');
+      const { layer } = layerOf({ player: { status: "located", systemId: 30002813 } });
+
+      expect(layer.getAttribute("transform")).toBe("translate(-100,-200) scale(54)");
+    });
   });
 
   describe("the player", () => {

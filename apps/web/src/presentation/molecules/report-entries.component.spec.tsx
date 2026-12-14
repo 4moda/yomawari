@@ -120,6 +120,30 @@ describe("ReportEntries", () => {
     expect(text).not.toContain("more");
   });
 
+  it("keeps the intel row of a pilot whom the kills do not name", () => {
+    const named = (characterId: number, name: string) => ({ ...pilot, characterId, name });
+    const fight: KillRecord = {
+      ...kill(1),
+      attackers: {
+        at: 0,
+        count: 3,
+        friendlyCount: 0,
+        ships: [],
+        pilots: [named(7, "First One"), named(8, "Second One"), named(9, "Summed Up")],
+      },
+    };
+    const folded: KillRecord = {
+      ...kill(2),
+      victim: { ...named(10, "Folded Away"), standing: "neutral" },
+    };
+    const said = { ...intel, ships: [], pilots: [named(9, "Summed Up"), named(10, "Folded Away")] };
+
+    const text = show(said, [fight, folded], 1);
+
+    expect(text).toContain("Summed Up");
+    expect(text).toContain("Folded Away");
+  });
+
   it("leaves intel out when the kills tell of everyone it named", () => {
     const fight = { ...kill(1), victim: { ...pilot, standing: "neutral" as const } };
 
