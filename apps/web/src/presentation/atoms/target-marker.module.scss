@@ -1,0 +1,34 @@
+// Screen pixels, like the selection ring: the scale undoes the zoom (--map-zoom) and the box's own
+// scale (--map-unit). Light and filled, unlike the thin accent ring of the selected system, and
+// 3 px wider, so that both show on the same system.
+.target {
+  pointer-events: none;
+
+  > g {
+    transform: scale(calc(var(--map-unit, 1) / var(--map-zoom, 1)));
+  }
+}
+
+.ring {
+  r: calc(var(--map-dot, 2) * 0.5px + 10px);
+  fill: var(--color-text);
+  fill-opacity: 0.2;
+  stroke: var(--color-text);
+  stroke-width: 2px;
+}
+
+// The name hangs just under the dot, over the usual one, so it is not read twice.
+.label {
+  transform: translate(0, calc(var(--map-dot, 2) * 0.5px + 4px));
+
+  rect {
+    fill: var(--color-text);
+  }
+
+  text {
+    fill: var(--color-bg);
+    font-size: 13px;
+    font-weight: 700;
+    text-anchor: middle;
+  }
+}

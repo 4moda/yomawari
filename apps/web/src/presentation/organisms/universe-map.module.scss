@@ -58,6 +58,11 @@
     outline-offset: -2px;
   }
 
+  // A system is under the mouse: a click or a right-click acts on it.
+  &[data-target] {
+    cursor: pointer;
+  }
+
   // While the left button is held (d3-zoom does not cancel the mousedown, so :active works).
   &:active {
     cursor: grabbing;

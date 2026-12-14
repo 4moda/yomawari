@@ -60,6 +60,7 @@ import { FollowToggle } from "../atoms/follow-toggle.component";
 import { LocationNote } from "../atoms/location-note.component";
 import { type MapColorMode, MapModeSwitch } from "../atoms/map-mode-switch.component";
 import { type Pilot, PilotMarker } from "../atoms/pilot-marker.component";
+import { TargetMarker, type TargetMarkerHandle } from "../atoms/target-marker.component";
 import { ZoomControls } from "../atoms/zoom-controls.component";
 import { ReportCard } from "../molecules/report-card.component";
 import { ReportMarker } from "../molecules/report-marker.component";
@@ -445,7 +446,8 @@ function frameMap(
  * ended (`placeReports`).
  *
  * A right-click or long press on a system, or the Menu key or Shift+F10 for the ringed one, opens
- * its menu (`SystemMenu`).
+ * its menu (`SystemMenu`). The system a mouse is over, by the same reach, is marked with its name
+ * and a pointer cursor, and so is the system of the open menu (`TargetMarker`).
  *
  * A mouse resting on a system, or the keyboard focus on a reported one, shows its card
  * (`ReportCard`); a press or a move of the map takes it away. A touch only selects.
@@ -603,6 +605,30 @@ function UniverseSvg({
   useLayoutEffect(() => {
     followRef.current = { following: following && playerId !== null, onFollowingChange };
   }, [following, playerId, onFollowingChange]);
+  // The system a right-click would act on is marked (TargetMarker), without rendering the map.
+  const marker = useRef<TargetMarkerHandle>(null);
+  // Where the mouse rests on the map, to mark anew when the map moves under it.
+  const mouseAt = useRef<{ clientX: number; clientY: number } | null>(null);
+  const aimAt = useCallback((svg: SVGSVGElement, system: UniverseMapSystem | null) => {
+    marker.current?.point(system);
+    svg.toggleAttribute("data-target", system !== null); // the pointer cursor (SCSS)
+  }, []);
+  // The system a click or a right-click at this place of the window picks.
+  const systemAt = useCallback(
+    (svg: SVGSVGElement, { clientX, clientY }: { clientX: number; clientY: number }) => {
+      const { left, top } = svg.getBoundingClientRect();
+      const view = viewOf(svg, zoomTransform(svg), { width, height }, unitRef.current);
+      return nearestSystem(view, systems, { x: clientX - left, y: clientY - top });
+    },
+    [systems, width, height],
+  );
+  // For the zoom's listeners.
+  const aimAgain = useRef<(svg: SVGSVGElement) => void>(() => {});
+  useLayoutEffect(() => {
+    aimAgain.current = (svg) => {
+      if (mouseAt.current !== null) aimAt(svg, systemAt(svg, mouseAt.current));
+    };
+  }, [aimAt, systemAt]);
   // For the resize observer, which is set up once.
   const ringedRef = useRef(ringed);
   useLayoutEffect(() => {
@@ -646,6 +672,7 @@ function UniverseSvg({
       .translateExtent(whole)
       .on("start", ({ sourceEvent }: D3ZoomEvent<SVGSVGElement, unknown>) => {
         hide(); // the card would stay where its system was
+        aimAt(svg, null);
         moves = [];
         startedAt = zoomTransform(svg);
         if (isPress(sourceEvent)) held.current = true;
@@ -722,6 +749,10 @@ function UniverseSvg({
           coast: true,
         });
       });
+    // After the listener above, which may start a glide: the mark waits for the map to rest.
+    behaviour.on("end.target", () => {
+      if (target.current === null) aimAgain.current(svg);
+    });
     // No double-click zoom: a click picks a system (10e-3b-2).
     // A wheel notch glides one step around the pointer.
     const selection = select(svg)
@@ -790,12 +821,13 @@ function UniverseSvg({
             clearTimeout(settled);
             settled = setTimeout(() => {
               place(zoomTransform(svg));
+              aimAgain.current(svg);
             }, RESIZE_SETTLE_MS);
           });
     resize?.observe(svg);
     return () => {
       selection.on(".zoom", null).on(".glide", null);
-      behaviour.on("start", null).on("zoom", null).on("end", null);
+      behaviour.on("start", null).on("zoom", null).on("end", null).on("end.target", null);
       // A glide still running would write to the svg after the map is gone.
       selection.interrupt();
       target.current = null;
@@ -803,7 +835,7 @@ function UniverseSvg({
       resize?.disconnect();
       clearTimeout(settled);
     };
-  }, [behaviour, width, height, hide, rememberView, userZoomed]);
+  }, [behaviour, width, height, hide, aimAt, rememberView, userZoomed]);
 
   // Back to where the map was left. After the effect above, which sets the zoom up.
   useLayoutEffect(() => {
@@ -859,18 +891,13 @@ function UniverseSvg({
 
   // d3-zoom swallows the click after a drag (clickDistance), so this is a click in place.
   const pick = (event: MouseEvent<SVGSVGElement>) => {
-    const svg = event.currentTarget;
-    const { left, top } = svg.getBoundingClientRect();
-    const view = viewOf(svg, zoomTransform(svg), { width, height }, unitRef.current);
-    const system = nearestSystem(view, systems, {
-      x: event.clientX - left,
-      y: event.clientY - top,
-    });
+    const system = systemAt(event.currentTarget, event);
     if (system !== null) onPick(system.id);
   };
 
   // The system of the open menu. A key has no place on the map, so it names its system here.
   const [menuId, setMenuId] = useState<number | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const keyed = useRef<number | null>(null);
   const menuSystem = useMemo(() => {
     const system = universe.systems.find(({ id }) => id === menuId);
@@ -882,12 +909,7 @@ function UniverseSvg({
   // Which system the menu about to open is of: the one a key named, else the one under the press.
   // Away from every system, no menu (and no long press).
   const aim = (event: MouseEvent<SVGSVGElement>) => {
-    const svg = event.currentTarget;
-    const { left, top } = svg.getBoundingClientRect();
-    const view = viewOf(svg, zoomTransform(svg), { width, height }, unitRef.current);
-    const id =
-      keyed.current ??
-      nearestSystem(view, systems, { x: event.clientX - left, y: event.clientY - top })?.id;
+    const id = keyed.current ?? systemAt(event.currentTarget, event)?.id;
     if (id === undefined) event.preventDefault();
     else setMenuId(id);
   };
@@ -929,20 +951,27 @@ function UniverseSvg({
 
   // The mouse only: a finger has no hover, and its tap selects.
   const hover = (event: PointerEvent<SVGSVGElement>) => {
-    if (event.pointerType === "touch") return;
-    if (event.buttons !== 0) {
-      hide();
+    const svg = event.currentTarget;
+    if (event.pointerType === "touch") {
+      mouseAt.current = null;
       return;
     }
-    const svg = event.currentTarget;
-    const { left, top } = svg.getBoundingClientRect();
-    const view = viewOf(svg, zoomTransform(svg), { width, height }, unitRef.current);
-    const system = nearestSystem(view, systems, {
-      x: event.clientX - left,
-      y: event.clientY - top,
-    });
+    mouseAt.current = { clientX: event.clientX, clientY: event.clientY };
+    if (event.buttons !== 0) {
+      hide();
+      aimAt(svg, null);
+      return;
+    }
+    const system = systemAt(svg, event);
+    aimAt(svg, system);
     if (system === null) hide();
     else point(system.id, () => cardAnchor(svg, system));
+  };
+
+  const leave = (event: PointerEvent<SVGSVGElement>) => {
+    mouseAt.current = null;
+    aimAt(event.currentTarget, null);
+    hide();
   };
 
   const focusReport = (id: number) => {
@@ -1107,7 +1136,18 @@ function UniverseSvg({
       <p id={hintId} className={styles["visually-hidden"]}>
         {t("universe.hint")}
       </p>
-      <SystemMenu system={menuSystem} actions={menu} onOpen={hide}>
+      <SystemMenu
+        system={menuSystem}
+        actions={menu}
+        onOpenChange={(open) => {
+          setMenuOpen(open);
+          if (!open) return;
+          hide();
+          // The open menu takes the mouse: its own system stays marked, by `held`.
+          mouseAt.current = null;
+          if (svgRef.current !== null) aimAt(svgRef.current, null);
+        }}
+      >
         <svg
           ref={svgRef}
           className={styles.map}
@@ -1128,7 +1168,7 @@ function UniverseSvg({
           }}
           onClick={pick}
           onPointerMove={hover}
-          onPointerLeave={hide}
+          onPointerLeave={leave}
         >
           {/* The zoom sets this group's transform; React does not. */}
           <g ref={layerRef}>
@@ -1156,6 +1196,7 @@ function UniverseSvg({
             {ringed !== undefined && (
               <g
                 className={styles.ring}
+                data-testid="selected-ring"
                 transform={`translate(${String(ringed.x)} ${String(ringed.y)})`}
                 aria-hidden="true"
               >
@@ -1190,6 +1231,11 @@ function UniverseSvg({
                 y={system.y}
               />
             ))}
+            {/* Over everything, so that it reads among crowded neighbours. */}
+            <TargetMarker
+              ref={marker}
+              held={menuOpen && menuId !== null ? (systemsById.get(menuId) ?? null) : null}
+            />
           </g>
         </svg>
       </SystemMenu>

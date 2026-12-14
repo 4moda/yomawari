@@ -240,7 +240,7 @@ test("the universe map finds a system with the search and selects a clicked one"
   await page.getByRole("button", { name: /^Jita/ }).click();
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
   await expect(map.getByText("Jita", { exact: true })).toBeVisible();
-  await expect(map.locator("circle")).toHaveCount(1);
+  await expect(map.getByTestId("selected-ring").locator("circle")).toHaveCount(1);
   await expect(page).toHaveScreenshot("universe-map-picked.png", { fullPage: true });
 
   // Two presses out (24 / 1.5 / 1.5, about 10.7x) still name the systems.
@@ -270,8 +270,9 @@ test("the universe map finds a system with the search and selects a clicked one"
   if (name === null) throw new Error("Perimeter is not named");
   const before = await layer.getAttribute("transform");
   await page.mouse.click(name.x + name.width / 2 + 3, name.y - 3);
+  await page.mouse.move(0, 0); // off the map: its mark would name Perimeter a second time
   await expect(map).toBeVisible();
-  const ring = map.locator("circle");
+  const ring = map.getByTestId("selected-ring").locator("circle");
   await expect(ring).toHaveCount(1);
   await expect(layer).toHaveAttribute("transform", before ?? "");
   const perimeter = await map.getByText("Perimeter", { exact: true }).boundingBox();
@@ -704,7 +705,7 @@ test("a J-space system found with the search shows a notice and clears the ring"
   await expect(map).toBeVisible();
   await page.getByLabel("Find a system").fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
-  await expect(map.locator("circle")).toHaveCount(1);
+  await expect(map.getByTestId("selected-ring").locator("circle")).toHaveCount(1);
   const layer = map.locator("g").first();
   await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
   const before = await layer.getAttribute("transform");
@@ -714,7 +715,7 @@ test("a J-space system found with the search shows a notice and clears the ring"
   await page.getByRole("button", { name: /^Thera/ }).click();
   const notice = page.getByRole("banner").getByRole("alert");
   await expect(notice).toHaveText(/Wormhole space is not on the universe map\./);
-  await expect(map.locator("circle")).toHaveCount(0);
+  await expect(map.getByTestId("selected-ring").locator("circle")).toHaveCount(0);
   await expect(layer).toHaveAttribute("transform", before ?? "");
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("universe-map-wormhole-notice.png", { fullPage: true });
@@ -801,7 +802,7 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
   await page.getByRole("button", { name: /^Jita/ }).click();
   const layer = map.locator("g").first();
   await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
-  await expect(map.locator("circle")).toHaveCount(1);
+  await expect(map.getByTestId("selected-ring").locator("circle")).toHaveCount(1);
   const before = await layer.getAttribute("transform");
 
   const link = page.getByRole("banner").getByRole("link", { name: "Settings" });
@@ -896,7 +897,7 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
   await closed();
 
   await expect(layer).toHaveAttribute("transform", before ?? "");
-  await expect(map.locator("circle")).toHaveCount(1);
+  await expect(map.getByTestId("selected-ring").locator("circle")).toHaveCount(1);
   // The saved duration holds on the map at once, without a reload.
   await expect(page.getByRole("region", { name: "Recent reports" })).toContainText("30 min");
 
@@ -1660,7 +1661,7 @@ for (const edge of ["top", "bottom"] as const) {
     await page.mouse.move(x, at, { steps: 10 });
     await page.waitForTimeout(150); // held still, so the map does not coast
     await page.mouse.up();
-    const ring = map.locator("circle");
+    const ring = map.getByTestId("selected-ring").locator("circle");
     const dragged = await ring.boundingBox();
     if (dragged === null) throw new Error("Jita has no ring");
     await page.mouse.click(dragged.x + dragged.width / 2, dragged.y + dragged.height / 2);
@@ -2758,10 +2759,41 @@ async function findJita(page: Page) {
   // The dock opens on a pick and moves the middle of the map: wait for it, then close it.
   await page.getByRole("button", { name: "Close the system dock" }).click();
   await expect(map.getByText("Jita", { exact: true })).toBeVisible();
-  const ring = await map.locator("circle").boundingBox();
+  const ring = await map.getByTestId("selected-ring").locator("circle").boundingBox();
   if (ring === null) throw new Error("no ring");
   return { map, x: ring.x + ring.width / 2, y: ring.y + ring.height / 2 };
 }
+
+test("the universe map marks the system that a right-click would act on (server mocked)", async ({
+  page,
+}) => {
+  await mockGameClient(page, { online: true });
+  await page.goto("/");
+  const { map } = await findJita(page);
+  const zoomOut = page.getByRole("button", { name: "Zoom out" });
+  for (let i = 0; i < 2; i++) await zoomOut.click();
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(10\.66666/);
+  const name = await map.getByText("Perimeter", { exact: true }).boundingBox();
+  if (name === null) throw new Error("Perimeter is not named");
+  // A few pixels off the dot, which is at the top middle of the name hanging below it.
+  const x = name.x + name.width / 2 + 3;
+  const y = name.y - 3;
+  const marker = page.getByTestId("target-marker");
+
+  await page.mouse.move(x, y);
+  await expect(marker).toHaveText("Perimeter");
+  await expect(map).toHaveCSS("cursor", "pointer");
+  await expect(page).toHaveScreenshot("universe-map-hover.png");
+
+  // The right-click acts on what was marked, and the mark stays with the menu, away from it.
+  await page.mouse.click(x, y, { button: "right" });
+  const menu = page.getByRole("menu");
+  await expect(menu).toContainText("Perimeter");
+  await page.mouse.move(x + 100, y + 100);
+  await expect(marker).toHaveText("Perimeter");
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+});
 
 test("the system menu sends a destination only by the character picked in its submenu (server mocked)", async ({
   page,
