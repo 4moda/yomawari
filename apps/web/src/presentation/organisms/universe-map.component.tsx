@@ -21,6 +21,7 @@ import {
   memo,
   type MouseEvent,
   type PointerEvent,
+  type ReactNode,
   type RefObject,
   useCallback,
   useEffect,
@@ -157,6 +158,8 @@ interface UniverseMapProps {
   reportsComplete?: boolean;
   /** The reports cannot tell the logged-in character's friends apart. */
   contactsMissing?: boolean;
+  /** The system search, shown first among the buttons over the map. */
+  search?: ReactNode;
   /** What the menu of a system can do; without it the map has no menu. */
   menu?: SystemMenuActions;
   /** A click picked the system whose dot is nearest to it (the parent selects it). */
@@ -438,8 +441,8 @@ function frameMap(
  * Where the map is left is remembered in the browser and restored at the next visit; while
  * `following`, the first place of the character then takes it there at `CLOSE_ZOOM`.
  *
- * A click picks the nearest system (ADR 0008); the search is the keyboard path to the same
- * systems (`centreOn`).
+ * A click picks the nearest system (ADR 0008); the search (`search`) is the keyboard path to the
+ * same systems (`centreOn`).
  *
  * Each of `reports` marks its system (`ReportMarker`): enemies seen there, by killmails or intel,
  * and enemies who lost a ship there. Which markers show details and which move follows the view where the last gesture
@@ -468,6 +471,7 @@ function UniverseSvg({
   modeStatus = "idle",
   selected,
   centreOn,
+  search,
   menu,
   onPick,
   player = NOT_LOCATED,
@@ -1050,6 +1054,7 @@ function UniverseSvg({
         <MapModeSwitch mode={colorMode} onChange={onColorModeChange} status={modeStatus} />
       )}
       <div className={styles.buttons}>
+        {search}
         <ZoomControls
           onZoomIn={() => {
             zoomByButton(ZOOM_STEP);

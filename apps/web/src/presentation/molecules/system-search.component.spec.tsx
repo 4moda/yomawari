@@ -33,6 +33,11 @@ describe("SystemSearch", () => {
     fireEvent.click(screen.getByRole("button", { name: "Jita 0.9" }));
 
     expect(onPick).toHaveBeenCalledWith(jita);
+  });
+
+  it("has the focus as it appears", () => {
+    show({ status: "idle" }, "");
+
     expect(document.activeElement).toBe(screen.getByLabelText("Find a system"));
   });
 

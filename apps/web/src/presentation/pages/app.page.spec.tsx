@@ -334,6 +334,12 @@ afterEach(() => {
   localStorage.clear();
 });
 
+/** The search box on the map, opened by its button if it is not open yet. */
+async function searchBox() {
+  const open = await screen.findByRole("button", { name: "Search systems" });
+  if (open.getAttribute("aria-expanded") !== "true") fireEvent.click(open);
+  return screen.getByLabelText<HTMLInputElement>("Find a system");
+}
 describe("AppPage", () => {
   it("shows the app title as the heading in the banner and the universe map in the main area", async () => {
     show(fakeApi(), universeWithJita);
@@ -507,10 +513,10 @@ describe("AppPage", () => {
     localStorage.clear();
   });
 
-  it("searches only from 2 characters, without spaces around them", () => {
+  it("searches only from 2 characters, without spaces around them", async () => {
     const api = fakeApi();
     show(api);
-    const box = screen.getByLabelText("Find a system");
+    const box = await searchBox();
 
     fireEvent.change(box, { target: { value: " j " } });
     expect(api.searchSystems).not.toHaveBeenCalled();
@@ -539,16 +545,16 @@ describe("AppPage", () => {
     show(fakeApi(), universeWithJita);
     const map = await screen.findByRole("img", { name: "Universe map" });
 
-    fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "jita" } });
+    fireEvent.change(await searchBox(), { target: { value: "jita" } });
     fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
 
-    // At 24x on Jita, ringed; the search box is empty again.
+    // At 24x on Jita, ringed; the search box is closed again.
     const transform = "translate(-1900,-4300) scale(24)";
     expect(map.querySelector("g")?.getAttribute("transform")).toBe(transform);
     expect(map.querySelector("circle")?.parentElement?.getAttribute("transform")).toBe(
       "translate(100 200)",
     );
-    expect(screen.getByLabelText<HTMLInputElement>("Find a system").value).toBe("");
+    expect(screen.queryByLabelText("Find a system")).toBeNull();
 
     // A click on Perimeter's dot, drawn at 24x at (500 + 24 * 20, 500): the ring moves there and
     // the zoom stays.
@@ -573,7 +579,7 @@ describe("AppPage", () => {
     fireEvent.click(map, { clientX: 120, clientY: 200 });
     expect(map.querySelector("circle")).not.toBeNull();
 
-    fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "thera" } });
+    fireEvent.change(await searchBox(), { target: { value: "thera" } });
     fireEvent.click(await screen.findByRole("button", { name: /^Thera/ }));
 
     const alert = within(screen.getByRole("banner")).getByRole("alert");
@@ -581,7 +587,7 @@ describe("AppPage", () => {
     expect(screen.getByRole("banner").contains(alert)).toBe(true);
     expect(map.querySelector("circle")).toBeNull();
     expect(screen.getByRole("img", { name: "Universe map" })).toBe(map);
-    expect(screen.getByLabelText<HTMLInputElement>("Find a system").value).toBe("");
+    expect(screen.queryByLabelText("Find a system")).toBeNull();
 
     // A click on a system selects it, and the message has done its job.
     fireEvent.click(map, { clientX: 100, clientY: 200 });
@@ -603,10 +609,10 @@ describe("AppPage", () => {
     show(api, universeWithJita);
     const map = await screen.findByRole("img", { name: "Universe map" });
 
-    fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "thera" } });
+    fireEvent.change(await searchBox(), { target: { value: "thera" } });
     fireEvent.click(await screen.findByRole("button", { name: /^Thera/ }));
     expect(within(screen.getByRole("banner")).getByRole("alert")).toBeDefined();
-    fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "jita" } });
+    fireEvent.change(await searchBox(), { target: { value: "jita" } });
     fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
 
     expect(within(screen.getByRole("banner")).queryByRole("alert")).toBeNull();
@@ -625,7 +631,7 @@ describe("AppPage", () => {
     show(api, universeWithJita);
     await screen.findByRole("img", { name: "Universe map" });
 
-    fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "thera" } });
+    fireEvent.change(await searchBox(), { target: { value: "thera" } });
     fireEvent.click(await screen.findByRole("button", { name: /^Thera/ }));
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
 
@@ -671,7 +677,7 @@ describe("AppPage", () => {
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
     expect(map.querySelector("circle")).not.toBeNull();
 
-    fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "Jita" } });
+    fireEvent.change(await searchBox(), { target: { value: "Jita" } });
     fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
     expect(dock()?.textContent).toContain("Jita");
   });
@@ -840,7 +846,7 @@ describe("AppPage", () => {
       const map = await screen.findByRole("img", { name: "Universe map" });
 
       fireEvent.click(map, { clientX: 120, clientY: 200 });
-      fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "jita" } });
+      fireEvent.change(await searchBox(), { target: { value: "jita" } });
       fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
 
       expect(within(screen.getByRole("banner")).getByRole("alert").textContent).toContain(

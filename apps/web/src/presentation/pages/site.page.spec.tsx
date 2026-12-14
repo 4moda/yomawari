@@ -162,6 +162,12 @@ function goTo(hash: string) {
   });
 }
 
+/** The search box on the map, opened by its button if it is not open yet. */
+async function searchBox() {
+  const open = await screen.findByRole("button", { name: "Search systems" });
+  if (open.getAttribute("aria-expanded") !== "true") fireEvent.click(open);
+  return screen.getByLabelText<HTMLInputElement>("Find a system");
+}
 describe("SitePage", () => {
   afterEach(() => {
     window.history.replaceState(null, "", "/");
@@ -175,10 +181,10 @@ describe("SitePage", () => {
     expect(document.title).toBe("yomawari");
   });
 
-  it("opens the about page at #/about, with its title focused, and goes back to the map", () => {
+  it("opens the about page at #/about, with its title focused, and goes back to the map", async () => {
     show();
     // The same element when the map page comes back: it was kept, not drawn again.
-    const search = screen.getByLabelText<HTMLInputElement>("Find a system");
+    const search = await searchBox();
 
     goTo("#/about");
     const title = screen.getByRole("heading", { level: 1 });
@@ -198,9 +204,9 @@ describe("SitePage", () => {
     expect(search.closest("[hidden]")).toBeNull();
   });
 
-  it("goes between Intel and Capsuleers by the menu's addresses, keeping both", () => {
+  it("goes between Intel and Capsuleers by the menu's addresses, keeping both", async () => {
     show();
-    const search = screen.getByLabelText<HTMLInputElement>("Find a system");
+    const search = await searchBox();
     const current = () => screen.getByRole("link", { current: "page" }).textContent;
     expect(current()).toBe("Intel");
     expect(screen.queryByRole("heading", { name: "Local" })).toBeNull();
@@ -209,7 +215,8 @@ describe("SitePage", () => {
     expect(current()).toBe("Capsuleers");
     expect(document.title).toBe("Capsuleers – yomawari");
     expect(screen.getByRole("heading", { name: "Local" })).toBeTruthy();
-    expect(search.closest("[hidden]")).toBeNull();
+    // The search is one of the map's buttons, so it is hidden with Intel.
+    expect(search.closest("[hidden]")).not.toBeNull();
 
     // The settings lie over the page they were opened from.
     goTo("#/settings");
@@ -224,7 +231,7 @@ describe("SitePage", () => {
   it("switches to Capsuleers on a paste anywhere but into a field", async () => {
     show();
 
-    fireEvent.paste(screen.getByLabelText("Find a system"), {
+    fireEvent.paste(await searchBox(), {
       clipboardData: { getData: () => "Jita" },
     });
     expect(window.location.hash).toBe("");
@@ -234,9 +241,9 @@ describe("SitePage", () => {
     expect(await screen.findByText("Safe")).toBeTruthy();
   });
 
-  it("opens the settings as a dialog over the map at #/settings", () => {
+  it("opens the settings as a dialog over the map at #/settings", async () => {
     show();
-    const search = screen.getByLabelText<HTMLInputElement>("Find a system");
+    const search = await searchBox();
 
     goTo("#/settings");
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
