@@ -41,7 +41,7 @@ describe("SystemKillList", () => {
   it("shows one line with the label, names, attackers, value and age", () => {
     const [row] = show([kill]);
 
-    expect(row?.textContent).toBe("KillRifterSOMESome Pilot×31.2B5m");
+    expect(row?.textContent).toBe("KillRifterSome Pilot [SOME]×31.2B5m");
     expect(screen.getByText("5m").title).toBe("Dec 12, 11:55 EVE");
   });
 
@@ -120,7 +120,7 @@ describe("SystemKillList", () => {
     ]);
 
     expect(corpOnly?.querySelector("img")).toBeNull();
-    expect(corpOnly?.textContent).toBe("Kill??Unknown shipSome Corp?×11.2B3h");
+    expect(corpOnly?.textContent).toBe("Kill??Unknown ship[Some Corp]?×11.2B3h");
     expect(old?.textContent).toContain("2d");
   });
 });

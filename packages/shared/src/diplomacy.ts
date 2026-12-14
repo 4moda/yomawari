@@ -15,6 +15,24 @@ export interface SovereigntyRelationDto {
   readonly relation: DiplomacyRelation;
 }
 
+/**
+ * `GET ...?systemId=` answers with a `SovereigntyHolderResponse`: the alliance that holds one
+ * system, by name. It needs no login.
+ */
+export const DIPLOMACY_HOLDER_PATH = "/api/diplomacy/sovereignty/holder";
+export const DIPLOMACY_SYSTEM_ID_PARAM = "systemId";
+
+export interface SovereigntyHolderDto {
+  readonly allianceId: number;
+  readonly name: string;
+  readonly ticker: string;
+}
+
+export interface SovereigntyHolderResponse {
+  /** Null when no alliance holds the system. */
+  readonly holder: SovereigntyHolderDto | null;
+}
+
 /** Body of `GET /api/diplomacy/sovereignty`. */
 export interface SovereigntyRelationsResponse {
   readonly systems: readonly SovereigntyRelationDto[];

@@ -61,6 +61,11 @@ import {
   GET_SOVEREIGNTY_RELATIONS_USECASE_TOKEN,
   GetSovereigntyRelationsUseCase,
 } from "../application/diplomacy/get-sovereignty-relations.usecase";
+import { ALLIANCE_SOURCE_TOKEN } from "../application/diplomacy/alliance-source.port";
+import {
+  GET_SOVEREIGNTY_HOLDER_USECASE_TOKEN,
+  GetSovereigntyHolderUseCase,
+} from "../application/diplomacy/get-sovereignty-holder.usecase";
 import {
   GET_VIEWER_RELATIONS_USECASE_TOKEN,
   GetViewerRelationsUseCase,
@@ -229,6 +234,12 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   });
   container.register(CONTACTS_SOURCE_TOKEN, {
     useFactory: (c) => c.resolve(ESI_DIPLOMACY_CLIENT_TOKEN),
+  });
+  container.register(ALLIANCE_SOURCE_TOKEN, {
+    useFactory: (c) => c.resolve(ESI_DIPLOMACY_CLIENT_TOKEN),
+  });
+  container.register(GET_SOVEREIGNTY_HOLDER_USECASE_TOKEN, {
+    useClass: GetSovereigntyHolderUseCase,
   });
   container.register(GET_SOVEREIGNTY_RELATIONS_USECASE_TOKEN, {
     useClass: GetSovereigntyRelationsUseCase,

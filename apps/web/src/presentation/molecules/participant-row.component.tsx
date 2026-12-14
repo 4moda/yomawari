@@ -3,9 +3,10 @@ import { useTranslation } from "react-i18next";
 import { characterPortraitUrl, shipImageUrl } from "../../domain/portrait-url.service";
 import type { ReportPilot, ReportShip } from "../../domain/report.value";
 import { shipClass } from "../../domain/ship-class.service";
+import { PilotName } from "../atoms/pilot-name.component";
 import { ReportImage } from "../atoms/report-image.component";
 import { ShipClassIcon } from "../atoms/ship-class-icon.component";
-import { AffiliationLink, ZkillLink } from "../atoms/zkill-link.component";
+import { ZkillLink } from "../atoms/zkill-link.component";
 import styles from "./participant-row.module.scss";
 
 interface ParticipantRowProps {
@@ -16,7 +17,7 @@ interface ParticipantRowProps {
   count?: number;
   /** Before the portrait: "by". */
   lead?: ReactNode;
-  /** After the ticker: a word about the row. */
+  /** After the pilot: a word about the row. */
   label?: ReactNode;
   /** "Kill", "Loss" or "Intel", at the row's end before the age. */
   mark?: ReactNode;
@@ -32,7 +33,7 @@ interface ParticipantRowProps {
 
 /**
  * One who was in a kill or a sighting, the victim too, all in the same columns: portrait, ship
- * picture, ship, pilot, ticker, then what and when. What is not known keeps its place.
+ * picture, ship, pilot, then what and when. What is not known keeps its place.
  */
 export function ParticipantRow({
   pilot,
@@ -86,18 +87,14 @@ export function ParticipantRow({
           <span className={styles.alone}>{label}</span>
         ) : (
           <>
-            <ZkillLink
-              kind="character"
-              id={pilot?.characterId}
-              name={name}
-              className={`${styles.name ?? ""} ${pilot?.name ? "" : unknown}`}
-            >
-              {name}
-            </ZkillLink>
-            <span className={styles.after}>
-              {pilot && <AffiliationLink who={pilot} className={styles.tag} />}
-              {label}
-            </span>
+            <PilotName
+              name={pilot?.name ?? null}
+              characterId={pilot?.characterId}
+              who={pilot}
+              fallback={noName ?? t("report.unknownPilot")}
+              nameClassName={`${styles.name ?? ""} ${pilot?.name ? "" : unknown}`}
+            />
+            {label}
           </>
         )}
       </span>

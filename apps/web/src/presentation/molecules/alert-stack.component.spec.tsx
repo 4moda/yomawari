@@ -56,6 +56,29 @@ describe("AlertStack", () => {
     expect(onDismiss).toHaveBeenCalledWith(1);
   });
 
+  it("says a pilot as name and ticker, then the ship", () => {
+    const pilot = {
+      characterId: 1,
+      name: "Some Pilot",
+      corporationId: 98,
+      corporationName: "Some Corp",
+      allianceId: 99,
+      allianceName: "Some Alliance",
+      ticker: "SOME",
+      shipTypeId: 22456,
+      shipGroupId: 541,
+      shipName: "Sabre",
+      link: null,
+      seenAt: 0,
+    };
+    const base = alert(1);
+    draw([{ ...base, side: { ...base.side, count: 1, pilots: [pilot] } }]);
+
+    expect(screen.getByRole("button", { name: /System 1/ }).textContent).toContain(
+      "Some Pilot [SOME] · Sabre",
+    );
+  });
+
   it("shows three cards and counts the rest", () => {
     draw([alert(1), alert(2), alert(3), alert(4)]);
 

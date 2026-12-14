@@ -3,9 +3,10 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { characterPortraitUrl, shipImageUrl } from "../../domain/portrait-url.service";
 import { KillLabel } from "../atoms/kill-label.component";
+import { PilotName } from "../atoms/pilot-name.component";
 import { PodMarker } from "../atoms/pod-marker.component";
 import { ReportImage } from "../atoms/report-image.component";
-import { AffiliationLink, ZkillLink } from "../atoms/zkill-link.component";
+import { ZkillLink } from "../atoms/zkill-link.component";
 import styles from "./system-kill-list.module.scss";
 
 interface SystemKillListProps {
@@ -57,7 +58,7 @@ function age(language: string, elapsedMs: number): string {
 
 /**
  * Killmails, one line each, pictures first: the kill's label (a link to the killmail), the lost ship
- * and its pilot, their names (ship, the pod if that went too, ticker, pilot), the ship of the final
+ * and its pilot, their names (ship, the pod if that went too, pilot and ticker), the ship of the final
  * blow with the number of attackers, ISK and age. Pictures and names link to zKillboard.
  */
 export function SystemKillList({ kills, observedAt }: SystemKillListProps) {
@@ -89,7 +90,6 @@ export function SystemKillList({ kills, observedAt }: SystemKillListProps) {
             ship: attackerShip,
             attackers: t("system.kills.attackers", { count: kill.attackerCount }),
           });
-          const groups = [kill.victimCorporationName, kill.victimAllianceName].filter((n) => !!n);
           // As new as the last loss: the pod's, if that went too.
           const lostAt = kill.pod?.occurredAt ?? kill.occurredAt;
           const occurredAt = new Date(lostAt);
@@ -148,30 +148,20 @@ export function SystemKillList({ kills, observedAt }: SystemKillListProps) {
                   </ZkillLink>
                   {kill.pod && <PodMarker pod={kill.pod} />}
                 </span>
-                <span className={styles.group} title={groups.join(" · ") || undefined}>
-                  <AffiliationLink
-                    who={{
-                      ticker: kill.victimTicker,
-                      corporationId: kill.victimCorporationId,
-                      corporationName: kill.victimCorporationName,
-                      allianceId: kill.victimAllianceId,
-                      allianceName: kill.victimAllianceName,
-                    }}
-                    className={styles.cut}
-                  />
-                </span>
-                {pilot !== null && (
-                  <ZkillLink
-                    kind="character"
-                    id={kill.victimCharacterId}
-                    name={pilot}
-                    title={pilot}
-                    className={`${styles.cut ?? ""} ${styles.pilot ?? ""}`}
-                    mouseOnly
-                  >
-                    {pilot}
-                  </ZkillLink>
-                )}
+                <PilotName
+                  name={pilot}
+                  characterId={kill.victimCharacterId}
+                  who={{
+                    ticker: kill.victimTicker,
+                    corporationId: kill.victimCorporationId,
+                    corporationName: kill.victimCorporationName,
+                    allianceId: kill.victimAllianceId,
+                    allianceName: kill.victimAllianceName,
+                  }}
+                  title={pilot ?? undefined}
+                  nameClassName={styles.pilot}
+                  nameMouseOnly
+                />
               </span>
               <span className={styles.attackers} title={attackers}>
                 <span className={styles.picture}>

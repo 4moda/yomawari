@@ -10,7 +10,7 @@ import {
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
 } from "@yomawari/shared/auth";
-import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
+import { DIPLOMACY_HOLDER_PATH, DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { INGEST_EVENTS_PATH, INGEST_MAX_BODY_BYTES } from "@yomawari/shared/ingest";
 import { INTEL_REPORTS_PATH } from "@yomawari/shared/intel";
@@ -86,7 +86,7 @@ export interface ApiControllers {
     "startLogin" | "callback" | "me" | "logout" | "authenticate" | "esiToken"
   >;
   readonly settings: Pick<SettingsController, "get" | "update">;
-  readonly diplomacy: Pick<DiplomacyController, "sovereignty">;
+  readonly diplomacy: Pick<DiplomacyController, "sovereignty" | "holder">;
   readonly activity: Pick<ActivityController, "systems" | "kills" | "recentKills">;
   readonly local: Pick<LocalController, "analyze">;
   readonly threat: Pick<ThreatController, "gangs">;
@@ -300,6 +300,11 @@ export function createApiRoutes(
           noStore: true,
         };
       },
+    },
+    {
+      method: "GET",
+      path: DIPLOMACY_HOLDER_PATH,
+      handle: ({ query }) => reply(controllers.diplomacy.holder(query)),
     },
     {
       method: "GET",

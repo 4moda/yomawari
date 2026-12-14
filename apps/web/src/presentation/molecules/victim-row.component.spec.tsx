@@ -43,7 +43,7 @@ afterEach(() => {
 
 describe("VictimRow", () => {
   it("says the ship, then the pilot, and links the kill", () => {
-    expect(show(kill)).toBe("RifterVictimSOMEKill2:00");
+    expect(show(kill)).toBe("RifterVictim [SOME]Kill2:00");
     expect(
       screen.getByRole("link", { name: /^Killmail of Victim's kill/ }).getAttribute("href"),
     ).toBe("https://zkillboard.com/kill/7/");
@@ -92,9 +92,15 @@ describe("VictimRow", () => {
     expect(click).not.toHaveBeenCalled();
   });
 
-  it("has no pilot to name for a structure", () => {
-    expect(show({ ...kill, victim: { ...kill.victim, characterId: null, name: null } })).toContain(
-      "No pilot",
-    );
+  it("shows a structure's ticker in the name's place, else says it has no pilot", () => {
+    const structure = { ...kill.victim, characterId: null, name: null };
+
+    expect(show({ ...kill, victim: structure })).toBe("?Rifter[SOME]Kill2:00");
+    expect(
+      show({
+        ...kill,
+        victim: { ...structure, ticker: null, corporationName: null, allianceName: null },
+      }),
+    ).toContain("No pilot");
   });
 });

@@ -2,7 +2,9 @@ import type { SystemKillsResponse } from "@yomawari/shared/activity";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ActivityApi } from "../../application/activity-api.port";
+import type { DiplomacyApi } from "../../application/diplomacy-api.port";
 import { ActivityApiProvider } from "../providers/activity-api.provider";
+import { DiplomacyApiProvider } from "../providers/diplomacy-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
 import { SystemDock, type SelectedSystem } from "./system-dock.component";
 
@@ -71,18 +73,29 @@ function fakeApi() {
   };
 }
 
+const diplomacy: DiplomacyApi = {
+  sovereignty: () => Promise.resolve({ kind: "error", code: "unavailable" }),
+  holder: () =>
+    Promise.resolve({
+      kind: "ok",
+      value: { holder: { allianceId: 99000001, name: "Some Alliance", ticker: "SOME" } },
+    }),
+};
+
 function show(api: ActivityApi = fakeApi(), props: Partial<Parameters<typeof SystemDock>[0]> = {}) {
   render(
     <I18nProvider>
       <ActivityApiProvider api={api}>
-        <SystemDock
-          system={jita}
-          jumps={null}
-          sovereignty={null}
-          loggedIn
-          onClose={() => {}}
-          {...props}
-        />
+        <DiplomacyApiProvider api={diplomacy}>
+          <SystemDock
+            system={jita}
+            jumps={null}
+            sovereignty={null}
+            loggedIn
+            onClose={() => {}}
+            {...props}
+          />
+        </DiplomacyApiProvider>
       </ActivityApiProvider>
     </I18nProvider>,
   );
@@ -105,6 +118,14 @@ describe("SystemDock", () => {
       "2",
       "37",
     ]);
+  });
+
+  it("names the alliance that holds the system, beside the standing", async () => {
+    const dock = show(fakeApi(), { sovereignty: "friendly" });
+
+    const holder = await screen.findByRole("link", { name: /Some Alliance/ });
+    expect(holder.getAttribute("href")).toBe("https://zkillboard.com/alliance/99000001/");
+    expect(dock.textContent).toContain("Sovereignty: friendly · Some Alliance [SOME]");
   });
 
   it("leaves out what is not known", () => {

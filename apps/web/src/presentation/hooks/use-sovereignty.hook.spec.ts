@@ -29,7 +29,10 @@ function render(api: DiplomacyApi, enabled: boolean, characterId: number | null,
 
 describe("useSovereignty", () => {
   it("stays idle and fetches nothing while disabled", () => {
-    const api = { sovereignty: vi.fn<DiplomacyApi["sovereignty"]>() };
+    const api = {
+      holder: vi.fn<DiplomacyApi["holder"]>(),
+      sovereignty: vi.fn<DiplomacyApi["sovereignty"]>(),
+    };
 
     const { result } = render(api, false, 91000001);
 
@@ -40,6 +43,7 @@ describe("useSovereignty", () => {
 
   it("loads sovereignty relations when enabled (even while logged out)", async () => {
     const api = {
+      holder: vi.fn<DiplomacyApi["holder"]>(),
       sovereignty: vi.fn(() =>
         Promise.resolve({
           kind: "ok",
@@ -71,7 +75,8 @@ describe("useSovereignty", () => {
     ["a rejection", () => Promise.reject(new Error("offline"))],
   ])("reports failed with an empty map after %s", async (_name, sovereignty) => {
     const spy = vi.fn(sovereignty);
-    const { result } = render({ sovereignty: spy }, true, 91000001);
+    const holder = vi.fn<DiplomacyApi["holder"]>();
+    const { result } = render({ sovereignty: spy, holder }, true, 91000001);
 
     await waitFor(() => {
       expect(result.current.status).toBe("failed");
@@ -81,6 +86,7 @@ describe("useSovereignty", () => {
 
   it("re-fetches when the character changes and drops the old relations immediately", async () => {
     const api = {
+      holder: vi.fn<DiplomacyApi["holder"]>(),
       sovereignty: vi
         .fn<DiplomacyApi["sovereignty"]>()
         .mockResolvedValueOnce({
@@ -110,6 +116,7 @@ describe("useSovereignty", () => {
 
   it("returns idle when disabled after loading", async () => {
     const api = {
+      holder: vi.fn<DiplomacyApi["holder"]>(),
       sovereignty: vi.fn(() =>
         Promise.resolve({
           kind: "ok",
@@ -131,6 +138,7 @@ describe("useSovereignty", () => {
     let late: (value: { kind: "ok"; value: SovereigntyRelationsResponse }) => void = () =>
       undefined;
     const api = {
+      holder: vi.fn<DiplomacyApi["holder"]>(),
       sovereignty: vi
         .fn<DiplomacyApi["sovereignty"]>()
         .mockImplementationOnce(
@@ -158,6 +166,7 @@ describe("useSovereignty", () => {
 
   it("works under StrictMode, which runs the effect twice", async () => {
     const api = {
+      holder: vi.fn<DiplomacyApi["holder"]>(),
       sovereignty: vi.fn(() =>
         Promise.resolve({
           kind: "ok",

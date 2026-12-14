@@ -9,6 +9,7 @@ import {
 } from "../../domain/report-rows.service";
 import type { KillRecord } from "../../domain/report.value";
 import { shipClass } from "../../domain/ship-class.service";
+import { PilotName } from "../atoms/pilot-name.component";
 import { ShipClassIcon } from "../atoms/ship-class-icon.component";
 import { ParticipantRow } from "./participant-row.component";
 import { VictimRow } from "./victim-row.component";
@@ -52,9 +53,11 @@ export function KillGroup({ kills, expandable = false }: KillGroupProps) {
   ].join(" · ");
 
   // A ticker only when it is known to be everyone's: not all of a large group are listed.
-  const first = attackers.pilots[0]?.ticker ?? null;
-  const ticker =
-    attackers.pilots.length === count && attackers.pilots.every((pilot) => pilot.ticker === first)
+  const first = attackers.pilots[0];
+  const shared =
+    first?.ticker &&
+    attackers.pilots.length === count &&
+    attackers.pilots.every((pilot) => pilot.ticker === first.ticker)
       ? first
       : null;
   const friends = (
@@ -76,7 +79,18 @@ export function KillGroup({ kills, expandable = false }: KillGroupProps) {
           })}
         </span>
         <span className={styles["friend-word"]}>{t("report.friends", { count })}</span>
-        {ticker !== null && <span className={styles.tag}>{ticker}</span>}
+        {shared && (
+          // The alliance they share, else the corporation: the others' corporations may differ.
+          <PilotName
+            name={null}
+            who={
+              shared.allianceName
+                ? { ticker: shared.ticker ?? null, allianceName: shared.allianceName }
+                : { ticker: shared.ticker ?? null, corporationName: shared.corporationName }
+            }
+            linked={false}
+          />
+        )}
       </span>
     </>
   );

@@ -1439,6 +1439,11 @@ test("the dock below the map sums up the selected system and lists its kills (se
       json: { systems: [{ systemId: 30000142, relation: "neutral" }], personalized: true },
     }),
   );
+  await page.route("**/api/diplomacy/sovereignty/holder?*", (route) =>
+    route.fulfill({
+      json: { holder: { allianceId: 99000001, name: "Example Alliance", ticker: "EXAL" } },
+    }),
+  );
   // Plain squares for CCP's pictures: ships one colour, faces another.
   await page.route("https://images.evetech.net/**", (route) =>
     route.fulfill({
@@ -1490,7 +1495,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
 
   const selected = page.getByRole("region", { name: "Selected system" });
   await expect(selected).toContainText("The Forge");
-  await expect(selected).toContainText("Sovereignty: neutral");
+  await expect(selected).toContainText("Sovereignty: neutral · Example Alliance [EXAL]");
   await expect(selected).toContainText("2,481");
   await expect(selected.getByRole("link", { name: /^Jita on Dotlan/ })).toHaveAttribute(
     "href",
@@ -1601,9 +1606,13 @@ test("the dock below the map sums up the selected system and lists its kills (se
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("system-dock-narrow.png", { fullPage: true });
 
-  // At a phone's width the pilot's name and the pod's value go, so that the ship's can be read.
+  // At a phone's width the pilot's name and the pod's value go, so that the ship's can be read. The
+  // ticker stays.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(selected.getByText("Pilot Alpha", { exact: true })).toBeHidden();
+  const ticker = rows.nth(1).getByText("[EXCO]");
+  await expect(ticker).toBeVisible();
+  expect(await ticker.evaluate((tag) => tag.scrollWidth <= tag.clientWidth)).toBe(true);
   await expect(selected.getByRole("link", { name: /^Killmails of Pilot Alpha/ })).toBeVisible();
   await oneLine();
   expect(await fits()).toBe(true);
@@ -2122,7 +2131,8 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
   await expect(page).toHaveScreenshot("report-feed.png", { fullPage: true });
 
   // The line of friends opens to their rows by keyboard, without taking the map along.
-  const line = feed.getByRole("button", { name: /3 friends FRND/ });
+  const line = feed.getByRole("button", { name: /3 friends/ });
+  await expect(line).toContainText("[FRND]");
   const card = feed.locator("li", { has: page.getByRole("button", { name: "Show New Caldari" }) });
   await line.scrollIntoViewIfNeeded();
   await expect(card).toHaveScreenshot("report-feed-friends.png");

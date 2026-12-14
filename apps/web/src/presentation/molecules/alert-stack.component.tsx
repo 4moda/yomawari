@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { CLOSE_JUMPS } from "../../domain/enemy-alert.service";
 import { reportRows, unlisted } from "../../domain/report-rows.service";
 import { Age } from "../atoms/age.component";
+import { PilotName } from "../atoms/pilot-name.component";
 import type { EnemyAlert } from "../hooks/use-enemy-alerts.hook";
 import styles from "./alert-stack.module.scss";
 
@@ -78,19 +79,26 @@ function AlertCard({ alert, system, jumps, onOpen, onDismiss }: AlertCardProps) 
           <strong>{system}</strong>
           {jumps !== null && <span>{t("alert.jumps", { count: jumps })}</span>}
         </span>
-        {shown.map((row, index) => (
-          <span key={index}>
-            {row.kind === "pilot"
-              ? t("alert.pilot", {
-                  pilot: row.pilot.name ?? t("report.unknownPilot"),
-                  ship: row.pilot.shipName ?? unknownShip,
-                })
-              : t("report.shipCount", {
-                  ship: row.ship.shipName ?? unknownShip,
-                  count: row.count,
-                })}
-          </span>
-        ))}
+        {shown.map((row, index) =>
+          row.kind === "pilot" ? (
+            <span key={index} className={styles.pilot}>
+              <PilotName
+                name={row.pilot.name}
+                who={row.pilot}
+                fallback={t("report.unknownPilot")}
+                linked={false}
+              />{" "}
+              <span>{t("alert.ship", { ship: row.pilot.shipName ?? unknownShip })}</span>
+            </span>
+          ) : (
+            <span key={index}>
+              {t("report.shipCount", {
+                ship: row.ship.shipName ?? unknownShip,
+                count: row.count,
+              })}
+            </span>
+          ),
+        )}
         {more > 0 && <span>{t("report.more", { count: more })}</span>}
         {shown.length === 0 && more === 0 && <span>{t("report.numberUnknown")}</span>}
         <span className={styles.source}>

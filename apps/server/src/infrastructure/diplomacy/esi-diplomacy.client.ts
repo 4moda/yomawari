@@ -9,6 +9,10 @@ import {
   type ContactsSource,
   type FetchContactsInput,
 } from "../../application/diplomacy/contacts-source.port";
+import type {
+  AllianceNames,
+  AllianceSource,
+} from "../../application/diplomacy/alliance-source.port";
 import type { SovereigntySource } from "../../application/diplomacy/sovereignty-source.port";
 import {
   createContactList,
@@ -47,6 +51,8 @@ const sovereigntyEntrySchema = z.object({
 });
 
 const sovereigntyMapSchema = z.array(sovereigntyEntrySchema);
+
+const allianceSchema = z.object({ name: z.string().min(1), ticker: z.string().min(1) });
 
 const characterPublicSchema = z.object({
   corporation_id: z.number().int().positive(),
@@ -102,7 +108,10 @@ interface FetchedContactSource {
  * caches results in memory with in-flight deduplication.
  */
 @injectable()
-export class EsiDiplomacyClient implements SovereigntySource, ContactsSource {
+export class EsiDiplomacyClient implements SovereigntySource, ContactsSource, AllianceSource {
+  /** Kept for good: an alliance is never renamed. A failure is forgotten, to be asked again. */
+  private readonly alliances = new Map<number, Promise<AllianceNames>>();
+
   private sovereigntyCache: CacheEntry<readonly Sovereignty[]> | null = null;
   private sovereigntyInFlight: Promise<readonly Sovereignty[]> | null = null;
 
@@ -132,6 +141,18 @@ export class EsiDiplomacyClient implements SovereigntySource, ContactsSource {
     });
     this.sovereigntyInFlight = promise;
     return promise;
+  }
+
+  fetchAlliance(allianceId: number): Promise<AllianceNames> {
+    let names = this.alliances.get(allianceId);
+    if (names === undefined) {
+      names = this.getJson(`${ESI_BASE_URL}/alliances/${String(allianceId)}/`).then(({ json }) =>
+        allianceSchema.parse(json),
+      );
+      this.alliances.set(allianceId, names);
+      names.catch(() => this.alliances.delete(allianceId));
+    }
+    return names;
   }
 
   fetchAffiliation(characterId: CharacterId): Promise<ViewerAffiliation> {

@@ -44,6 +44,7 @@ const jumpBridges: JumpBridgesApi = {
   get: () => Promise.resolve({ kind: "ok", value: { bridges: [] } }),
 };
 const diplomacy: DiplomacyApi = {
+  holder: () => Promise.resolve({ kind: "ok", value: { holder: null } }),
   sovereignty: () => Promise.resolve({ kind: "ok", value: { systems: [], personalized: false } }),
 };
 const activity: ActivityApi = {

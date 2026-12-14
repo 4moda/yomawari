@@ -25,7 +25,7 @@ describe("ParticipantRow", () => {
   it("shows the pictures, the ship, the pilot and their ticker", () => {
     const row = show(<ParticipantRow pilot={pilot} ship={pilot} />);
 
-    expect(row.textContent).toBe("RifterSome PilotSOME");
+    expect(row.textContent).toBe("RifterSome Pilot [SOME]");
     expect([...row.querySelectorAll("img")].map((image) => image.getAttribute("src"))).toEqual([
       "https://images.evetech.net/characters/1/portrait?size=32",
       "https://images.evetech.net/types/587/render?size=32",
@@ -36,6 +36,12 @@ describe("ParticipantRow", () => {
       "https://zkillboard.com/character/1/",
       "https://zkillboard.com/alliance/99000001/",
     ]);
+  });
+
+  it("shows only the ticker for a pilot without a name", () => {
+    const row = show(<ParticipantRow pilot={{ ...pilot, name: null }} ship={pilot} />);
+
+    expect(row.textContent).toBe("Rifter[SOME]");
   });
 
   it("names the alliance while its ticker is not known", () => {
