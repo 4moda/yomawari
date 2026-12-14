@@ -21,7 +21,7 @@ export function KillGroup({ kills, now }: KillGroupProps) {
   const attackers = kills[0]?.attackers;
   if (!attackers) return null;
   const shown = attackers.pilots.slice(0, SHORT_ATTACKERS);
-  const rows = reportRows({ ...attackers, pilots: shown }, false);
+  const rows = reportRows({ ...attackers, pilots: shown });
   const pilots = rows.filter((row) => row.kind === "pilot");
   const rest = rows.flatMap((row: ReportRow) =>
     row.kind === "ship"

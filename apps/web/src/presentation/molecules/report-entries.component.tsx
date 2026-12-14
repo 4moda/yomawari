@@ -45,7 +45,7 @@ export function ReportEntries({
 
   const sighting = () => {
     if (!intel) return null;
-    const rows = reportRows(intel, false).slice(0, SHORT_ROWS);
+    const rows = reportRows(intel).slice(0, SHORT_ROWS);
     const more = unlisted(intel, rows, true);
     const hint =
       intel.count === 0
