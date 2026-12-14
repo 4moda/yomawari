@@ -288,6 +288,11 @@ async function mapAtOne() {
   return map;
 }
 
+// The map remembers where it was left.
+afterEach(() => {
+  localStorage.clear();
+});
+
 describe("AppPage", () => {
   it("shows the app title as the heading in the banner and the universe map in the main area", async () => {
     show(fakeApi(), universeWithJita);

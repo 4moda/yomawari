@@ -73,7 +73,7 @@ describe("VictimRow", () => {
   it("marks a pod lost after the ship", () => {
     const pod = { killmailId: 8, occurredAt: "2026-12-12T12:00:00.000Z", totalValue: 10_000 };
 
-    expect(show({ ...kill, pod })).toContain("Kill2:00+ pod 10K");
+    expect(show({ ...kill, pod })).toContain("Rifter+ pod 10KVictim");
     expect(screen.getByRole("link", { name: /^Pod lost too/ })).toBeTruthy();
   });
 

@@ -1,15 +1,18 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { reportRows, shipKey, unlisted, type ReportRow } from "../../domain/report-rows.service";
+import {
+  listedAttackers,
+  reportRows,
+  shipKey,
+  unlisted,
+  type ReportRow,
+} from "../../domain/report-rows.service";
 import type { KillRecord } from "../../domain/report.value";
 import { shipClass } from "../../domain/ship-class.service";
 import { ShipClassIcon } from "../atoms/ship-class-icon.component";
 import { ParticipantRow } from "./participant-row.component";
 import { VictimRow } from "./victim-row.component";
 import styles from "./kill-group.module.scss";
-
-/** How many of those who did it a short list names; the rest are summed up by ship. */
-const SHORT_ATTACKERS = 2;
 
 interface KillGroupProps {
   /** Kills by the very same attackers, the newest first. */
@@ -29,8 +32,7 @@ export function KillGroup({ kills, expandable = false }: KillGroupProps) {
   if (!attackers) return null;
   const { count, friendlyCount } = attackers;
   const allFriends = count > 0 && friendlyCount >= count;
-  const shown = allFriends ? attackers.pilots : attackers.pilots.slice(0, SHORT_ATTACKERS);
-  const rows = reportRows({ ...attackers, pilots: shown });
+  const rows = reportRows({ ...attackers, pilots: listedAttackers(attackers) });
   const pilots = rows.filter((row) => row.kind === "pilot");
   const rest = rows.flatMap((row: ReportRow) =>
     row.kind === "ship"

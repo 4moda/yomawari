@@ -17,19 +17,18 @@
   color: var(--color-text-muted);
 }
 
+// One size of picture in every row.
+.portrait,
+.picture {
+  display: flex;
+}
+
 .portrait {
   grid-area: portrait;
 }
 
 .picture {
   grid-area: picture;
-  justify-self: center;
-}
-
-// The lost ship of a kill, large.
-.row.big .picture > * {
-  width: 34px;
-  height: 34px;
 }
 
 .ship {
@@ -37,6 +36,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
+  overflow: hidden;
   min-width: 0;
 
   svg {
@@ -53,6 +53,13 @@
   min-width: 0;
 }
 
+.alone {
+  display: flex;
+  overflow: hidden;
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
 // The ticker, and a word about the row.
 .after {
   display: flex;
@@ -65,21 +72,11 @@
 .tail {
   grid-area: tail;
   display: grid;
-  grid-template-columns: 2rem auto;
+  grid-template-columns: 1.75rem auto;
   column-gap: 4px;
   justify-content: start;
   white-space: nowrap;
   color: var(--color-text-muted);
-}
-
-// Under the ship: the pod.
-.extra {
-  grid-column: 4 / -1;
-}
-
-// With a pod under the ship, the large picture stands beside both lines.
-.row.big:has(.extra) .picture {
-  grid-row: 1 / span 2;
 }
 
 .ship-name,
@@ -90,8 +87,11 @@
   text-overflow: ellipsis;
 }
 
-// The block or the row around may set the weight.
+// The block or the row around may set the weight. The link is as wide as the name, so that the
+// room beside it still belongs to the row.
 .name {
+  justify-self: start;
+  max-width: 100%;
   font-weight: var(--row-name-weight, 600);
 }
 
