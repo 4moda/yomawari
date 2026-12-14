@@ -24,9 +24,11 @@
   color: var(--color-text-muted);
 }
 
+// It has only the room the ticker leaves, and so much of it that "No visual" stays in sight.
 .label {
+  flex: 1 1 0;
   overflow: hidden;
-  min-width: 0;
+  min-width: 4.5em;
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: 0.6875rem;

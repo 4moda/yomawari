@@ -1418,6 +1418,9 @@ test("the dock below the map sums up the selected system and lists its kills (se
     victimCorporationName: "Example Corporation",
     victimAllianceId: victimAllianceName === null ? null : 99000001,
     victimAllianceName,
+    victimTicker: victimAllianceName === null ? "EXCO" : "EXAL",
+    attackerShipTypeId: 587,
+    attackerShipName: "Rifter",
     attackerCount,
     totalValue,
     pod: null,
@@ -1425,6 +1428,13 @@ test("the dock below the map sums up the selected system and lists its kills (se
   await page.route("**/api/diplomacy/sovereignty", (route) =>
     route.fulfill({
       json: { systems: [{ systemId: 30000142, relation: "neutral" }], personalized: true },
+    }),
+  );
+  // Plain squares for CCP's pictures: ships one colour, faces another.
+  await page.route("https://images.evetech.net/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="${route.request().url().includes("/characters/") ? "#c08a5f" : "#5fa8d3"}"/></svg>`,
     }),
   );
   let failing = false;
@@ -1477,12 +1487,15 @@ test("the dock below the map sums up the selected system and lists its kills (se
     "href",
     "https://evemaps.dotlan.net/system/Jita",
   );
-  // The row of column names and one line per kill.
-  const rows = selected.getByRole("row");
-  await expect(rows).toHaveCount(5);
-  await expect(rows.nth(2)).toContainText("1.8B");
-  await expect(rows.nth(2)).toContainText("8m");
-  expect((await rows.nth(2).boundingBox())?.height).toBeLessThan(28);
+  // One line per kill, as high as its pictures.
+  const rows = selected.getByRole("listitem");
+  await expect(rows).toHaveCount(4);
+  await expect(rows.nth(1)).toContainText("1.8B");
+  await expect(rows.nth(1)).toContainText("8m");
+  const oneLine = async () => {
+    for (const row of await rows.all()) expect((await row.boundingBox())?.height).toBeLessThan(40);
+  };
+  await oneLine();
   await expect(selected.getByRole("link", { name: /^Killmails of Tayra/ })).toHaveAttribute(
     "href",
     "https://zkillboard.com/ship/648/",
@@ -1520,10 +1533,9 @@ test("the dock below the map sums up the selected system and lists its kills (se
   await expect.poll(height).toBeGreaterThan(shrunk);
   await page.keyboard.press("End"); // the separator to the bottom: the smallest dock
   await expect.poll(async () => Math.round((await selected.boundingBox())?.height ?? 0)).toBe(120);
-  // The kills scroll under the summary, which stays in sight, and so do the column names.
-  await selected.getByRole("row").last().scrollIntoViewIfNeeded();
+  // The kills scroll under the summary, which stays in sight.
+  await rows.last().scrollIntoViewIfNeeded();
   await expect(selected.getByRole("heading", { name: /Jita/ })).toBeInViewport({ ratio: 1 });
-  await expect(selected.getByRole("columnheader", { name: "Ship" })).toBeInViewport({ ratio: 1 });
   await page.keyboard.press("Home"); // to the top: the smallest map
   await expect.poll(height).toBe(240);
   await page.keyboard.press("ArrowDown");
@@ -1580,9 +1592,11 @@ test("the dock below the map sums up the selected system and lists its kills (se
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("system-dock-narrow.png", { fullPage: true });
 
-  // At a phone's width the group and attacker columns go, so that the names can be read.
+  // At a phone's width the pilot's name and the pod's value go, so that the ship's can be read.
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(selected.getByRole("columnheader")).toHaveText(["Age", "Ship", "Victim", "ISK"]);
+  await expect(selected.getByText("Pilot Alpha", { exact: true })).toBeHidden();
+  await expect(selected.getByRole("link", { name: /^Killmails of Pilot Alpha/ })).toBeVisible();
+  await oneLine();
   expect(await fits()).toBe(true);
   await expect(page).toHaveScreenshot("system-dock-phone.png", { fullPage: true });
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -1620,7 +1634,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
   await page.getByLabel("Find a system").fill("Perimeter");
   await page.getByRole("button", { name: /^Perimeter/ }).click();
   await expect(selected.getByRole("alert")).toHaveText("Could not load kills.");
-  await expect(selected.getByRole("table")).toHaveCount(0);
+  await expect(selected.getByRole("listitem")).toHaveCount(0);
 });
 
 // A lower map cuts the top and bottom off rather than drawing smaller, so it pans to keep the
