@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   type MapView,
   type NamedPoint,
+  fitUnit,
   outsideSystemNamesMargin,
   regionPoints,
   sameView,
@@ -61,6 +62,22 @@ describe("screenArea", () => {
       unit: 2,
       area: { left: 0, top: 0, width: 1000, height: 1000 },
     });
+  });
+
+  it("crops or reveals around the box's middle at a unit chosen for another size", () => {
+    expect(screenArea(box, { width: 250, height: 100 }, 2)).toEqual({
+      unit: 2,
+      area: { left: 250, top: 400, width: 500, height: 200 },
+    });
+    expect(screenArea(box, { width: 1000, height: 600 }, 2)).toEqual({
+      unit: 2,
+      area: { left: -500, top: -100, width: 2000, height: 1200 },
+    });
+  });
+
+  it("fits the whole box by its tighter side", () => {
+    expect(fitUnit(box, { width: 2000, height: 500 })).toBe(2);
+    expect(fitUnit(box, { width: 0, height: 0 })).toBe(1);
   });
 
   it("is the whole box, one unit a pixel, for an svg with no size", () => {

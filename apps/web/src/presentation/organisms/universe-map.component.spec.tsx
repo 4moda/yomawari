@@ -63,7 +63,16 @@ function show(props: Partial<Omit<ComponentProps<typeof UniverseMap>, "universe"
   const svg = container.querySelector<SVGSVGElement>("svg[aria-label]");
   const layer = svg?.querySelector(":scope > g");
   if (!svg || !layer) throw new Error("no map");
+  zoomOutToWhole(layer);
   return { svg, layer, rerender };
+}
+
+/**
+ * The map starts one zoom step in, unless it goes to a system at once. Most tests count in box
+ * pixels at 1x, so this takes that step back.
+ */
+function zoomOutToWhole(layer: Element) {
+  if (layer.getAttribute("transform")?.endsWith(" scale(1.5)")) press("Zoom out");
 }
 
 /** The names on the map, as drawn. */
@@ -460,28 +469,22 @@ describe("UniverseMap", () => {
     press("Zoom in", 10);
     expect(layer.getAttribute("transform")).toBe("translate(-26500,-26500) scale(54)");
     expect(svg.style.getPropertyValue("--map-dot")).toBe("10");
-    // The reset goes to where the system names start, around the middle of the view.
-    const k = 16 / 1.5;
+    // The reset goes to 16x, around the middle of the view.
     press("Reset zoom");
-    expect(layer.getAttribute("transform")).toBe(
-      `translate(${String(500 - 500 * k)},${String(500 - 500 * k)}) scale(${String(k)})`,
-    );
+    expect(layer.getAttribute("transform")).toBe("translate(-7500,-7500) scale(16)");
   });
 
-  it("resets to where the system names start, around the ringed system", () => {
+  it("resets to 16x around the ringed system", () => {
     const { svg, layer } = show({ selected: 30002813 });
-    const k = 16 / 1.5;
 
     press("Zoom in");
     press("Reset zoom");
     // Tama (300, 400.5) in the middle of the box.
-    expect(layer.getAttribute("transform")).toBe(
-      `translate(${String(500 - 300 * k)},${String(500 - 400.5 * k)}) scale(${String(k)})`,
-    );
+    expect(layer.getAttribute("transform")).toBe("translate(-4300,-5908) scale(16)");
     expect(names(svg)).toContain("Tama");
   });
 
-  it("resets to where the system names start around the panned centre when no system is selected", async () => {
+  it("resets to 16x around the panned centre when no system is selected", async () => {
     const { svg, layer } = show();
 
     // 2.25x around (500, 500) -> translate(-625, -625); drag (+100, +50) -> translate(-525, -575).
@@ -493,12 +496,12 @@ describe("UniverseMap", () => {
     // d3-drag swallows clicks on window until the next tick after a drag ends.
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
-    // The point now in the middle of the box, (500, 500), stays there at 16/1.5x.
+    // The point now in the middle of the box, (500, 500), stays there at 16x.
     const centreX = (500 - -525) / 2.25;
     const centreY = (500 - -575) / 2.25;
     press("Reset zoom");
     const after = transformOf(layer);
-    expect(after.k).toBeCloseTo(16 / 1.5, 6);
+    expect(after.k).toBeCloseTo(16, 6);
     expect((500 - after.x) / after.k).toBeCloseTo(centreX, 6);
     expect((500 - after.y) / after.k).toBeCloseTo(centreY, 6);
   });
@@ -599,7 +602,8 @@ describe("UniverseMap", () => {
     expect(screen.getByRole("img", { name: "Universe map" })).toBe(svg);
   });
 
-  it("sets the unit at once when the svg changes size, and places the names when it settles", () => {
+  /** Stands in for the browser's ResizeObserver: `resize` gives the svg a size, then reports it. */
+  function fakeResizes() {
     const observers: ResizeObserverCallback[] = [];
     vi.stubGlobal(
       "ResizeObserver",
@@ -611,31 +615,57 @@ describe("UniverseMap", () => {
         disconnect() {}
       },
     );
-    vi.useFakeTimers();
-    try {
-      const { svg } = show();
-      const unit = () => svg.style.getPropertyValue("--map-unit");
-      expect(unit()).toBe("1");
-
-      // 500 x 250 px: the 1000 x 1000 box is 250 px tall, so 4 units a pixel.
-      svg.getBoundingClientRect = () => ({ width: 500, height: 250 }) as DOMRect;
+    return (svg: SVGSVGElement, width: number, height: number) => {
+      svg.getBoundingClientRect = () => ({ left: 0, top: 0, width, height }) as DOMRect;
       act(() => {
         for (const callback of observers) callback([], {} as ResizeObserver);
       });
+    };
+  }
 
-      expect(unit()).toBe("4");
-      // The render that places the names waits.
-      expect(vi.getTimerCount()).toBe(1);
+  it("starts one zoom step in from the whole universe, around its middle", () => {
+    const { container } = render(
+      <UniverseMap universe={{ status: "ok", value: universe }} {...noPick} />,
+      { wrapper: I18nProvider },
+    );
+
+    expect(container.querySelector("svg[aria-label] > g")?.getAttribute("transform")).toBe(
+      "translate(-250,-250) scale(1.5)",
+    );
+  });
+
+  it("keeps the scale on the screen when the svg changes size, cropping around the middle", () => {
+    const resize = fakeResizes();
+    vi.useFakeTimers();
+    try {
+      const { svg, layer } = show();
+      const unit = () => svg.style.getPropertyValue("--map-unit");
+
+      // The first size fits the box: 500 px of height for 1000 units, so 2 units a pixel.
+      resize(svg, 800, 500);
+      expect(unit()).toBe("2");
+      expect(svg.getAttribute("viewBox")).toBe("-300 0 1600 1000");
+      const transform = layer.getAttribute("transform");
       act(() => {
         vi.runAllTimers();
       });
 
-      // Hidden (no size): the names stay as they were.
-      svg.getBoundingClientRect = () => ({ width: 0, height: 0 }) as DOMRect;
+      // Smaller, then larger: still 2 units a pixel around the box's middle.
+      resize(svg, 400, 250);
+      expect(svg.getAttribute("viewBox")).toBe("100 250 800 500");
+      // The render that places the names waits.
+      expect(vi.getTimerCount()).toBe(1);
+      resize(svg, 1000, 1000);
+      expect(svg.getAttribute("viewBox")).toBe("-500 -500 2000 2000");
+      expect(unit()).toBe("2");
+      expect(layer.getAttribute("transform")).toBe(transform);
       act(() => {
-        for (const callback of observers) callback([], {} as ResizeObserver);
+        vi.runAllTimers();
       });
-      expect(unit()).toBe("4");
+
+      // Hidden (no size): everything stays as it was.
+      resize(svg, 0, 0);
+      expect(svg.getAttribute("viewBox")).toBe("-500 -500 2000 2000");
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
@@ -643,22 +673,45 @@ describe("UniverseMap", () => {
     }
   });
 
-  it("pans just enough for the ringed system when the map gets lower", () => {
-    const observers: ResizeObserverCallback[] = [];
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        constructor(callback: ResizeObserverCallback) {
-          observers.push(callback);
-        }
-        observe() {}
-        disconnect() {}
-      },
-    );
-    vi.useFakeTimers();
+  it("fits the scale to the svg's size again at a reset", () => {
+    const resize = fakeResizes();
     try {
-      // One more system, above the middle of the 1000 x 1000 box.
-      const north = system(30000999, "North", 10000002, "null", { x: 500, y: 100 });
+      const { svg, layer } = show({ selected: 30002813 });
+      resize(svg, 1000, 1000);
+      resize(svg, 500, 500);
+      expect(svg.getAttribute("viewBox")).toBe("250 250 500 500");
+
+      press("Reset zoom");
+
+      expect(svg.style.getPropertyValue("--map-unit")).toBe("2");
+      expect(svg.getAttribute("viewBox")).toBe("0 0 1000 1000");
+      // Tama (300, 400.5) in the middle at 16x.
+      expect(layer.getAttribute("transform")).toBe("translate(-4300,-5908) scale(16)");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("can zoom out until the whole universe shows after the map got smaller", () => {
+    const resize = fakeResizes();
+    try {
+      const { svg, layer } = show();
+      resize(svg, 1000, 1000);
+      resize(svg, 500, 500);
+
+      press("Zoom out", 2);
+
+      expect(transformOf(layer).k).toBe(0.5);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("pans just enough for the ringed system when the map gets lower", () => {
+    const resize = fakeResizes();
+    // One more system, near the top of the 1000 x 1000 box.
+    const north = system(30000999, "North", 10000002, "null", { x: 500, y: 100 });
+    try {
       const { container } = render(
         <UniverseMap
           universe={{
@@ -673,34 +726,22 @@ describe("UniverseMap", () => {
       const svg = container.querySelector<SVGSVGElement>("svg[aria-label]");
       const layer = svg?.querySelector(":scope > g");
       if (!svg || !layer) throw new Error("no map");
-      const resize = (height: number) => {
-        svg.getBoundingClientRect = () => ({ width: 1000, height }) as DOMRect;
-        act(() => {
-          for (const callback of observers) callback([], {} as ResizeObserver);
-        });
-      };
-      // As wide as the box and twice as high: the box is in the middle of the screen.
-      resize(2000);
-      const press = (name: string) => {
-        fireEvent.click(screen.getByRole("button", { name }));
-        act(() => {
-          vi.runAllTimers();
-        });
-      };
-      // Around the middle: the system goes up, above where a box-sized map ends.
-      press("Zoom in");
-      const before = transformOf(layer);
+      resize(svg, 1000, 1000);
+      const before = transformOf(layer); // 1.5x around the middle: North is at y = -100
+      press("Zoom out"); // 1x: North is at y = 100
+      expect(before.k).toBe(1.5);
+      const whole = transformOf(layer);
+
       // Lower, but the system is still well inside: nothing moves.
-      resize(1600);
-      expect(transformOf(layer)).toEqual(before);
+      resize(svg, 1000, 900);
+      expect(transformOf(layer)).toEqual(whole);
 
       // So low that the system is above the top edge: it comes back to 24 px inside, and no further.
-      resize(1000);
+      resize(svg, 1000, 500);
       const after = transformOf(layer);
-      expect(after.k).toBe(before.k);
-      expect(100 * after.k + after.y).toBeCloseTo(24);
+      expect(after.k).toBe(1);
+      expect(100 + after.y).toBeCloseTo(250 + 24);
     } finally {
-      vi.useRealTimers();
       vi.unstubAllGlobals();
     }
   });
@@ -713,6 +754,7 @@ describe("UniverseMap", () => {
       </Profiler>,
       { wrapper: I18nProvider },
     );
+    press("Zoom out"); // to 1x
     const commits = onRender.mock.calls.length;
 
     // Already at 1x: d3-zoom still starts and ends a gesture, as it does for a click.
@@ -729,9 +771,6 @@ describe("UniverseMap", () => {
       customUniverse: UniverseFile = universe,
       props: Partial<Omit<ComponentProps<typeof UniverseMap>, "universe">> = {},
     ) {
-      vi.stubGlobal("matchMedia", (query: string) => ({
-        matches: query.includes("no-preference"),
-      }));
       const onRender = vi.fn();
       const { container, rerender, unmount } = render(
         <Profiler id="universe" onRender={onRender}>
@@ -742,6 +781,11 @@ describe("UniverseMap", () => {
       const svg = container.querySelector<SVGSVGElement>("svg[aria-label]");
       const layer = svg?.querySelector(":scope > g");
       if (!svg || !layer) throw new Error("no map");
+      zoomOutToWhole(layer);
+      // Glides only from here: the steps above are instant.
+      vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: query.includes("no-preference"),
+      }));
       return { svg, layer, onRender, rerender, unmount, commits: onRender.mock.calls.length };
     }
 
@@ -1175,10 +1219,10 @@ describe("UniverseMap", () => {
       expect(toggle()).toBeNull();
     });
 
-    it("centres on the player where the names start, then keeps the zoom as it moves", () => {
+    it("centres on the player at 16x from far out, then keeps the zoom as it moves", () => {
       const { layer, rerender } = show({ player: at(30002813), following: true });
       const first = transformOf(layer);
-      expect(first.k).toBeCloseTo(16 / 1.5);
+      expect(first.k).toBeCloseTo(16);
       expect(first.x + 300 * first.k).toBeCloseTo(500);
       expect(first.y + 400.5 * first.k).toBeCloseTo(500);
 
@@ -1186,7 +1230,7 @@ describe("UniverseMap", () => {
       again(rerender, { player: at(30001000), following: true });
 
       const moved = transformOf(layer);
-      expect(moved.k).toBeCloseTo(16);
+      expect(moved.k).toBeCloseTo(24);
       expect(moved.x + 500 * moved.k).toBeCloseTo(500);
       expect(moved.y + 520 * moved.k).toBeCloseTo(500);
     });
@@ -1207,7 +1251,7 @@ describe("UniverseMap", () => {
       expect(layer.getAttribute("transform")).toBe("translate(0,0) scale(1)");
 
       again(rerender, { player: at(30001000), following: true });
-      expect(transformOf(layer).k).toBeCloseTo(16 / 1.5);
+      expect(transformOf(layer).k).toBeCloseTo(16);
     });
 
     it("stops following when a drag moves the map, and says so only when the drag ends", () => {

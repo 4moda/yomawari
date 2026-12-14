@@ -52,19 +52,31 @@ export interface MapView {
 }
 
 /**
- * The part of the box on the screen and the box units per screen pixel, for a box drawn in an svg
- * of `screen` pixels. The svg fits the box inside itself and centres it ("meet"), so a screen of
- * another shape shows more of the map beside the box (or above and below it). An svg with no size
- * (before layout, and in jsdom) counts as the whole box, one unit a pixel.
+ * The box units per screen pixel at which the whole box just fits in a screen of `screen` pixels.
+ * 1 for a screen with no size (before layout, and in jsdom).
+ */
+export function fitUnit(
+  box: { width: number; height: number },
+  screen: { width: number; height: number },
+): number {
+  if (screen.width === 0 || screen.height === 0) return 1;
+  return Math.max(box.width / screen.width, box.height / screen.height);
+}
+
+/**
+ * The part of the box a screen of `screen` pixels shows around the box's middle, at `unit` box
+ * units per screen pixel (by default, the whole box fitted in). A screen of another shape or size
+ * than the unit was chosen for shows more of the map beside the box, or crops it. A screen with no
+ * size counts as the whole box, one unit a pixel.
  */
 export function screenArea(
   box: { width: number; height: number },
   screen: { width: number; height: number },
+  unit = fitUnit(box, screen),
 ): { unit: number; area: LabelBox } {
   if (screen.width === 0 || screen.height === 0) {
     return { unit: 1, area: { left: 0, top: 0, width: box.width, height: box.height } };
   }
-  const unit = Math.max(box.width / screen.width, box.height / screen.height);
   const area = {
     left: (box.width - screen.width * unit) / 2,
     top: (box.height - screen.height * unit) / 2,
