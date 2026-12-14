@@ -141,7 +141,9 @@ test("the header shows the logged-in character and logs out (server and CCP mock
 
 /** Where the map is on the screen: screen pixels per unit of the map, and what is in its middle. */
 function onScreen(map: Locator) {
-  return map.evaluate((svg: SVGSVGElement) => {
+  return map.evaluate(async (svg: SVGSVGElement) => {
+    // Two frames: the map has then taken a new size in (its ResizeObserver runs after layout).
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
     const matrix = svg.querySelector("g")?.getScreenCTM();
     if (!matrix) throw new Error("the map is not drawn");
     const { x, y, width, height } = svg.getBoundingClientRect();
