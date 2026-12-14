@@ -4,12 +4,14 @@ Situational awareness for EVE Online pilots, in the browser.
 
 - **Map**: the star map around you, drawn from in-game coordinates, with sovereignty, standings, recent kills and activity.
 - **Local**: copy your local channel's member list, press one button, and see who is around, who hunts, who is prey, and which pilots fly together as a gang.
-- **Travel watch**: plan a route and get warned, with sound, about gangs and intel reports near it before you take the next gate.
-- **Hunting grounds**: find quiet systems where explorers and miners have been caught recently.
+- **Travel watch** (planned): plan a route and get warned, with sound, about gangs and intel reports near it before you take the next gate.
+- **Hunting grounds** (planned): find quiet systems where explorers and miners have been caught recently.
 
 Choose your EVE chat log folder once, and the browser reads your intel channels and sends them to the server, without copy and paste. Your location comes from EVE SSO. Local chat logs are not read.
 
-> Status: design phase. See [docs/](docs/).
+> Status: early development, built for personal use. It runs on your own PC. See [docs/](docs/) (mostly in Japanese) and the [roadmap](docs/roadmap.md).
+>
+> No open-source licence is granted: you may read the code, but not reuse it without permission.
 
 ## Layout
 
