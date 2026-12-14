@@ -1517,6 +1517,12 @@ test("the dock below the map sums up the selected system and lists its kills (se
   expect(panelBelow.y).toBeGreaterThan(dockBelow.y + dockBelow.height);
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("system-dock-narrow.png", { fullPage: true });
+
+  // At a phone's width the group and attacker columns go, so that the names can be read.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(selected.getByRole("columnheader")).toHaveText(["Age", "Ship", "Victim", "ISK"]);
+  expect(await fits()).toBe(true);
+  await expect(page).toHaveScreenshot("system-dock-phone.png", { fullPage: true });
   await page.setViewportSize({ width: 1280, height: 720 });
 
   // The separator between Local and the feed moves by dragging and by keys, and its place is
@@ -1554,6 +1560,61 @@ test("the dock below the map sums up the selected system and lists its kills (se
   await expect(selected.getByRole("alert")).toHaveText("Could not load kills.");
   await expect(selected.getByRole("table")).toHaveCount(0);
 });
+
+// A map taller than wide is limited by its width: a lower one cuts the top and bottom off rather
+// than drawing smaller, so it pans to keep the selected system in sight.
+for (const edge of ["top", "bottom"] as const) {
+  test(`a system clicked near the ${edge} of a tall map stays in sight when the dock opens (server mocked)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 960, height: 1040 });
+    await page.goto("/");
+    const map = page.getByRole("img", { name: "Universe map" });
+    await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+    await page.getByLabel("Find a system").fill("Jita");
+    await page.getByRole("button", { name: /^Jita/ }).click();
+    const layer = map.locator("g").first();
+    await expect(layer).toHaveAttribute("transform", /scale\(16\)$/);
+    await page.getByRole("button", { name: "Close the system dock" }).click();
+    const whole = await map.boundingBox();
+    if (whole === null) throw new Error("the map is not drawn");
+
+    // Drag Jita (in the middle) to near the edge, and click it there.
+    const x = whole.x + whole.width / 2;
+    const y = whole.y + whole.height / 2;
+    const at = edge === "top" ? whole.y + 60 : whole.y + whole.height - 60;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, at, { steps: 10 });
+    await page.waitForTimeout(150); // held still, so the map does not coast
+    await page.mouse.up();
+    const ring = map.locator("circle");
+    const dragged = await ring.boundingBox();
+    if (dragged === null) throw new Error("Jita has no ring");
+    await page.mouse.click(dragged.x + dragged.width / 2, dragged.y + dragged.height / 2);
+
+    const dock = page.getByRole("region", { name: "Selected system" });
+    await expect(dock).toContainText("Jita");
+    const inside = async () => {
+      const frame = await map.boundingBox();
+      const box = await ring.boundingBox();
+      if (frame === null || box === null) return false;
+      return (
+        box.x >= frame.x &&
+        box.x + box.width <= frame.x + frame.width &&
+        box.y >= frame.y &&
+        box.y + box.height <= frame.y + frame.height
+      );
+    };
+    await expect.poll(inside).toBe(true);
+
+    // And when the dock is made as tall as it goes.
+    await page.getByRole("separator", { name: "Resize the system dock" }).focus();
+    await page.keyboard.press("Home");
+    await expect.poll(async () => (await map.boundingBox())?.height).toBe(240);
+    await expect.poll(inside).toBe(true);
+  });
+}
 
 test("the dock says when the kill list may be incomplete (server mocked)", async ({ page }) => {
   await page.route("**/api/activity/kills?*", (route) =>

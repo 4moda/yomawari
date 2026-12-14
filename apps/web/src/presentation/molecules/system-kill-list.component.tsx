@@ -52,7 +52,7 @@ const COLUMNS = [
   ["age", "age"],
   ["ship", undefined],
   ["victim", undefined],
-  ["group", undefined],
+  ["group", "group"],
   ["attackers", "count"],
   ["value", "value"],
 ] as const;
@@ -76,53 +76,58 @@ export function SystemKillList({ kills, observedAt }: SystemKillListProps) {
   });
 
   return (
-    <table className={styles.table} aria-label={t("system.kills.heading")}>
-      <thead>
-        <tr>
-          {COLUMNS.map(([column, size]) => (
-            <th key={column} scope="col" className={size && styles[size]}>
-              {t(`system.kills.columns.${column}`)}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {kills.map((kill) => {
-          const ship = kill.victimShipName ?? t("system.kills.unknownShip");
-          const group = [kill.victimCorporationName, kill.victimAllianceName]
-            .filter((name) => name !== null)
-            .join(" · ");
-          const occurredAt = new Date(kill.occurredAt);
-          return (
-            <tr key={kill.killmailId}>
-              <td>
-                <time
-                  dateTime={kill.occurredAt}
-                  title={t("system.kills.time", { time: eveTime.format(occurredAt) })}
-                >
-                  {age(i18n.language, now - occurredAt.getTime())}
-                </time>
-              </td>
-              <td>
-                <a
-                  className={styles.ship}
-                  href={`https://zkillboard.com/kill/${String(kill.killmailId)}/`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={t("system.kills.link", { ship })}
-                  title={ship}
-                >
-                  {ship}
-                </a>
-              </td>
-              <td title={kill.victimName ?? undefined}>{kill.victimName}</td>
-              <td title={group || undefined}>{group}</td>
-              <td className={styles.count}>{number.format(kill.attackerCount)}</td>
-              <td className={styles.value}>{isk.format(kill.totalValue)}</td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    // The box whose width decides which columns there is room for.
+    <div className={styles.box}>
+      <table className={styles.table} aria-label={t("system.kills.heading")}>
+        <thead>
+          <tr>
+            {COLUMNS.map(([column, size]) => (
+              <th key={column} scope="col" className={size && styles[size]}>
+                {t(`system.kills.columns.${column}`)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {kills.map((kill) => {
+            const ship = kill.victimShipName ?? t("system.kills.unknownShip");
+            const group = [kill.victimCorporationName, kill.victimAllianceName]
+              .filter((name) => name !== null)
+              .join(" · ");
+            const occurredAt = new Date(kill.occurredAt);
+            return (
+              <tr key={kill.killmailId}>
+                <td>
+                  <time
+                    dateTime={kill.occurredAt}
+                    title={t("system.kills.time", { time: eveTime.format(occurredAt) })}
+                  >
+                    {age(i18n.language, now - occurredAt.getTime())}
+                  </time>
+                </td>
+                <td>
+                  <a
+                    className={styles.ship}
+                    href={`https://zkillboard.com/kill/${String(kill.killmailId)}/`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={t("system.kills.link", { ship })}
+                    title={ship}
+                  >
+                    {ship}
+                  </a>
+                </td>
+                <td title={kill.victimName ?? undefined}>{kill.victimName}</td>
+                <td className={styles.group} title={group || undefined}>
+                  {group}
+                </td>
+                <td className={styles.count}>{number.format(kill.attackerCount)}</td>
+                <td className={styles.value}>{isk.format(kill.totalValue)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }

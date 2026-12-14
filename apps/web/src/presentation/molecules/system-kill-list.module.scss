@@ -1,3 +1,7 @@
+.box {
+  container-type: inline-size;
+}
+
 // One line per kill. The fixed layout shares the room left among the three text columns, whose
 // long names are cut off with an ellipsis.
 .table {
@@ -47,4 +51,13 @@
 .ship {
   color: var(--color-accent);
   font-weight: 600;
+}
+
+// A phone, or the narrowest map: the two short facts that matter least go, so that ship and victim
+// names can be read.
+@container (width < 30rem) {
+  .table .group,
+  .table .count {
+    display: none;
+  }
 }
