@@ -81,18 +81,25 @@ export function ParticipantRow({
         {pod}
       </span>
       <span className={styles.who} title={[name, ...groups].join(" · ")}>
-        <ZkillLink
-          kind="character"
-          id={pilot?.characterId}
-          name={name}
-          className={`${styles.name ?? ""} ${pilot?.name ? "" : unknown}`}
-        >
-          {name}
-        </ZkillLink>
-        <span className={styles.after}>
-          {pilot && <AffiliationLink who={pilot} className={styles.tag} />}
-          {label}
-        </span>
+        {pilot === null && label ? (
+          // With nobody to name, the word about the row takes the pilot's place, to be read whole.
+          <span className={styles.alone}>{label}</span>
+        ) : (
+          <>
+            <ZkillLink
+              kind="character"
+              id={pilot?.characterId}
+              name={name}
+              className={`${styles.name ?? ""} ${pilot?.name ? "" : unknown}`}
+            >
+              {name}
+            </ZkillLink>
+            <span className={styles.after}>
+              {pilot && <AffiliationLink who={pilot} className={styles.tag} />}
+              {label}
+            </span>
+          </>
+        )}
       </span>
       <span className={styles.tail}>
         <span>{mark}</span>

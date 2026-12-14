@@ -190,6 +190,6 @@ describe("ReportEntries", () => {
   it("keeps a row of placeholders when nothing but the system is known", () => {
     const text = show({ ...intel, notVisible: false, count: 0, ships: [], pilots: [] });
 
-    expect(text).toBe("??Unknown shipUnknown pilotNumber unknownIntel2:00");
+    expect(text).toBe("??Unknown shipNumber unknownIntel2:00");
   });
 });
