@@ -6,7 +6,9 @@ import type { EntityNameSource } from "./entity-name-source.port";
 import type { FriendSource } from "./friend-source.port";
 import { GetSystemKillsUseCase } from "./get-system-kills.usecase";
 import type { KillmailSource } from "./killmail-source.port";
+import type { SystemKillListRepository } from "./system-kill-list-repository.port";
 import type { SystemKillSource } from "./system-kill-source.port";
+import type { SystemKillList } from "../../domain/activity/system-kill-list.value";
 
 const NOW = new Date("2026-12-12T12:00:00Z");
 const TAMA = toSystemId(30002813);
@@ -44,7 +46,23 @@ function kill(id: number, minutesAgo: number, victim = {}): Killmail {
   });
 }
 
-function setUp(kills: Killmail[], names: [number, string][] = []) {
+// A store that outlives the use case, as a database does a restart.
+function listStore(): SystemKillListRepository {
+  const items = new Map<number, SystemKillList>();
+  return {
+    get: (systemId) => Promise.resolve(items.get(systemId) ?? null),
+    put: (list) => {
+      items.set(list.systemId, list);
+      return Promise.resolve();
+    },
+  };
+}
+
+function setUp(kills: Killmail[], names: [number, string][] = [], lists = listStore()) {
+  let nowMs = NOW.getTime();
+  const pass = (minutes: number) => {
+    nowMs += minutes * 60_000;
+  };
   const fetchSystemKills = vi.fn<SystemKillSource["fetchSystemKills"]>(() =>
     Promise.resolve(kills),
   );
@@ -53,7 +71,7 @@ function setUp(kills: Killmail[], names: [number, string][] = []) {
   );
   // A live feed that holds nothing and covers two hours, unless a test fills it.
   const fetchRecentKills = vi.fn<KillmailSource["fetchRecentKills"]>(() => Promise.resolve([]));
-  const historySince = vi.fn<KillmailSource["historySince"]>(() => ago(120));
+  const historySince = vi.fn<KillmailSource["historySince"]>(() => new Date(nowMs - 120 * 60_000));
   // For a viewer, corporation 98000009 is friendly.
   const friendsOf = vi.fn<FriendSource["friendsOf"]>((viewer) =>
     Promise.resolve({
@@ -71,9 +89,10 @@ function setUp(kills: Killmail[], names: [number, string][] = []) {
     { resolveNames },
     { fetchRecentKills, historySince, blockedUntil: () => null },
     { friendsOf },
-    () => NOW,
+    lists,
+    () => new Date(nowMs),
   );
-  return { useCase, fetchSystemKills, resolveNames, fetchRecentKills, historySince };
+  return { useCase, fetchSystemKills, resolveNames, fetchRecentKills, historySince, pass, lists };
 }
 
 describe("GetSystemKillsUseCase", () => {
@@ -173,14 +192,14 @@ describe("GetSystemKillsUseCase", () => {
     expect(result.kills.map((k) => k.killmailId)).toEqual([2, 1]);
   });
 
-  it("shares one load between overlapping calls for a system, then loads again", async () => {
+  it("shares one load between overlapping calls for a system", async () => {
     const { useCase, fetchSystemKills } = setUp([kill(1, 1)]);
 
     await Promise.all([useCase.execute(TAMA), useCase.execute(TAMA)]);
     expect(fetchSystemKills).toHaveBeenCalledTimes(1);
 
     await useCase.execute(TAMA);
-    expect(fetchSystemKills).toHaveBeenCalledTimes(2);
+    expect(fetchSystemKills).toHaveBeenCalledTimes(1);
   });
 
   it("rejects when the killmail source fails", async () => {
@@ -245,5 +264,116 @@ describe("GetSystemKillsUseCase", () => {
 
     expect(result.kills).toHaveLength(1);
     expect(result.missing).toBe("recent");
+  });
+});
+
+const ids = async (result: ReturnType<GetSystemKillsUseCase["execute"]>) =>
+  (await result).kills.map(({ killmailId }) => killmailId);
+
+// Lets a refresh that runs behind an answer finish.
+const settle = () => new Promise((resolve) => setTimeout(resolve));
+
+describe("GetSystemKillsUseCase with a saved list", () => {
+  it("does not ask again while the live feed covers it, also after a restart", async () => {
+    const first = setUp([kill(1, 80)]);
+    first.fetchRecentKills.mockResolvedValue([liveKill(2, 1)]);
+    await first.useCase.execute(TAMA);
+
+    const second = setUp([], [], first.lists);
+    // Each time the feed still reaches back to the last look, long after it dropped kill 2.
+    second.pass(100);
+    await second.useCase.execute(TAMA);
+    second.pass(100);
+    const result = await second.useCase.execute(TAMA);
+
+    expect(result.kills.map(({ killmailId }) => killmailId)).toEqual([2, 1]);
+    expect(result.missing).toBeNull();
+    expect(second.fetchSystemKills).not.toHaveBeenCalled();
+  });
+
+  it("asks behind the answer after 6 hours of being covered", async () => {
+    const { useCase, fetchSystemKills, pass } = setUp([kill(1, 80)]);
+    await useCase.execute(TAMA);
+    for (let i = 0; i < 3; i += 1) {
+      pass(100);
+      await useCase.execute(TAMA);
+    }
+    expect(fetchSystemKills).toHaveBeenCalledTimes(1);
+
+    pass(60);
+    expect((await useCase.execute(TAMA)).missing).toBeNull();
+    expect(fetchSystemKills).toHaveBeenCalledTimes(2);
+  });
+
+  it("answers from it at once after a gap, says so, and reads the new list behind", async () => {
+    const { useCase, fetchSystemKills, pass } = setUp([kill(1, 80)]);
+    await useCase.execute(TAMA);
+    pass(180);
+    let arrive: (kills: Killmail[]) => void = () => undefined;
+    fetchSystemKills.mockReturnValueOnce(new Promise((resolve) => (arrive = resolve)));
+
+    const stale = await useCase.execute(TAMA);
+
+    expect(stale.kills.map(({ killmailId }) => killmailId)).toEqual([1]);
+    expect(stale.missing).toBe("recent");
+    expect(fetchSystemKills).toHaveBeenCalledTimes(2);
+
+    arrive([kill(2, -100), kill(1, 80)]);
+    await settle();
+    const fresh = await useCase.execute(TAMA);
+
+    expect(fresh.kills.map(({ killmailId }) => killmailId)).toEqual([2, 1]);
+    expect(fresh.missing).toBeNull();
+    expect(fetchSystemKills).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks no sooner than 5 minutes later while the live feed has no data", async () => {
+    const { useCase, fetchSystemKills, historySince, pass } = setUp([]);
+    historySince.mockReturnValue(null);
+    await useCase.execute(TAMA);
+    pass(4);
+    expect((await useCase.execute(TAMA)).missing).toBe("recent");
+    expect(fetchSystemKills).toHaveBeenCalledTimes(1);
+
+    pass(1);
+    await useCase.execute(TAMA);
+    expect(fetchSystemKills).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps showing it, as incomplete, when zKillboard fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { useCase, fetchSystemKills, pass } = setUp([kill(1, 80)]);
+    await useCase.execute(TAMA);
+    pass(180);
+    fetchSystemKills.mockRejectedValue(new Error("zKillboard answered 500"));
+
+    const result = await useCase.execute(TAMA);
+    await settle();
+
+    expect(result.kills).toHaveLength(1);
+    expect(result.missing).toBe("recent");
+    expect(warn).toHaveBeenCalledOnce();
+    expect(await ids(useCase.execute(TAMA))).toEqual([1]);
+    warn.mockRestore();
+  });
+
+  it("waits for zKillboard rather than answer an empty list that may miss kills", async () => {
+    const { useCase, fetchSystemKills, pass } = setUp([]);
+    await useCase.execute(TAMA);
+    pass(180);
+    fetchSystemKills.mockRejectedValueOnce(new Error("zKillboard answered 500"));
+    await expect(useCase.execute(TAMA)).rejects.toThrow("500");
+
+    fetchSystemKills.mockResolvedValueOnce([kill(2, -100)]);
+    expect(await ids(useCase.execute(TAMA))).toEqual([2]);
+  });
+
+  it("forgets a list after a week", async () => {
+    const { useCase, fetchSystemKills, pass } = setUp([kill(1, 80)]);
+    await useCase.execute(TAMA);
+    pass(7 * 24 * 60);
+    fetchSystemKills.mockRejectedValue(new Error("zKillboard answered 500"));
+
+    await expect(useCase.execute(TAMA)).rejects.toThrow("500");
   });
 });

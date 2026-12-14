@@ -24,6 +24,12 @@ export interface FeedPosition {
   readonly skipped: number;
 }
 
+/** A killmail as it was saved, and when zKillboard published it. */
+export interface SavedKill {
+  readonly publishedMs: number;
+  readonly body: string;
+}
+
 /**
  * What the feed reader keeps over a restart: the block, what it asked for lately, its position and
  * the killmails. One process at a time: two would overwrite each other's position and history.
@@ -61,8 +67,24 @@ export class R2z2StateRepository {
       PRAGMA busy_timeout = 5000;
       CREATE TABLE IF NOT EXISTS value (name TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS miss (at INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS kill
-        (id INTEGER PRIMARY KEY, occurred INTEGER NOT NULL, body TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS published_kill
+        (id INTEGER PRIMARY KEY, published INTEGER NOT NULL, body TEXT NOT NULL);
+    `);
+    this.moveOldKills();
+  }
+
+  /**
+   * Older versions kept kills by when they happened, in `kill`. Moved over, so that the saved
+   * position keeps its history; that time is never later than the publish time.
+   */
+  private moveOldKills(): void {
+    const old = this.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'kill'").get();
+    if (old === undefined) return;
+    this.db.exec(`
+      BEGIN;
+      INSERT OR IGNORE INTO published_kill SELECT id, occurred, body FROM kill;
+      DROP TABLE kill;
+      COMMIT;
     `);
   }
 
@@ -112,25 +134,30 @@ export class R2z2StateRepository {
     this.write("position", JSON.stringify(position));
   }
 
-  keepKill(id: number, occurredMs: number, body: string): void {
+  keepKill(id: number, publishedMs: number, body: string): void {
     this.db
-      .prepare("INSERT OR REPLACE INTO kill (id, occurred, body) VALUES (?, ?, ?)")
-      .run(id, occurredMs, body);
+      .prepare("INSERT OR REPLACE INTO published_kill (id, published, body) VALUES (?, ?, ?)")
+      .run(id, publishedMs, body);
   }
 
-  /** Drops the killmails older than `cutoffMs` and returns the rest, oldest first. */
-  killsSince(cutoffMs: number): string[] {
+  /** Drops the killmails published before `cutoffMs` and returns the rest, oldest first. */
+  killsSince(cutoffMs: number): SavedKill[] {
     this.dropKillsBefore(cutoffMs);
-    const rows = this.db.prepare("SELECT body FROM kill ORDER BY occurred").all();
-    return rows.map((row) => String(row["body"]));
+    const rows = this.db
+      .prepare("SELECT published, body FROM published_kill ORDER BY published")
+      .all();
+    return rows.map((row) => ({
+      publishedMs: Number(row["published"]),
+      body: String(row["body"]),
+    }));
   }
 
   dropKillsBefore(cutoffMs: number): void {
-    this.db.prepare("DELETE FROM kill WHERE occurred < ?").run(cutoffMs);
+    this.db.prepare("DELETE FROM published_kill WHERE published < ?").run(cutoffMs);
   }
 
   clearKills(): void {
-    this.db.exec("DELETE FROM kill");
+    this.db.exec("DELETE FROM published_kill");
   }
 
   private read(name: string): string | null {

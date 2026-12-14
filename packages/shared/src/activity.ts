@@ -30,11 +30,12 @@ export interface SystemActivityResponse {
 
 /**
  * Path of one system's recent killmails: `GET /api/activity/kills?systemId=<id>`.
- * The kills of the server's live feed, filled up with older ones from zKillboard's system list.
+ * The kills of the server's live feed, filled up with older ones from the saved copy of
+ * zKillboard's system list (ADR 0018).
  * With a session, the viewer's standing towards each victim is told (`victimStanding`).
  * Errors: ApiErrorResponse (api-error.ts); `badRequest` for a `systemId` that is not a solar
- * system id, `unavailable` when zKillboard's list cannot be read and the live feed has no kill of
- * the system.
+ * system id, `notFound` for one that is not on the map, `unavailable` when there is no kill to show and zKillboard's list, needed for that,
+ * cannot be read.
  */
 export const ACTIVITY_SYSTEM_KILLS_PATH = "/api/activity/kills";
 
@@ -91,9 +92,9 @@ export interface SystemKillsResponse {
   /** Newest first, at most `SYSTEM_KILLS_MAX`. */
   readonly kills: readonly SystemKillDto[];
   /**
-   * null: nothing is known to be missing. "recent": the live feed does not reach back far enough,
-   * so the newest kills may be missing. "older": zKillboard's system list could not be read, so
-   * only the live feed's kills are here.
+   * null: nothing is known to be missing. "recent": the live feed does not reach back to what the
+   * system list covers, so the newest kills may be missing. "older": there is no list, saved or
+   * read now, so only the live feed's kills are here.
    */
   readonly missing: "recent" | "older" | null;
   /** Whether the viewer's standings were read: false when logged out or the contacts failed. */

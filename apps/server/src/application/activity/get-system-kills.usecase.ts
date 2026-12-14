@@ -1,6 +1,15 @@
 import { SYSTEM_KILLS_MAX, type SystemKillsResponse } from "@yomawari/shared/activity";
 import type { Killmail } from "../../domain/activity/killmail.entity";
 import { lastLossAt, mergePods, type PodLoss } from "../../domain/activity/pod-merge.service";
+import {
+  fetchedKillList,
+  isCoveredByLiveFeed,
+  isRefreshDue,
+  killListExpiresAt,
+  mergeKillLists,
+  withLiveKills,
+  type SystemKillList,
+} from "../../domain/activity/system-kill-list.value";
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
@@ -14,12 +23,10 @@ import {
 } from "./friend-source.port";
 import { KILLMAIL_SOURCE_TOKEN, type KillmailSource } from "./killmail-source.port";
 import { SYSTEM_KILL_SOURCE_TOKEN, type SystemKillSource } from "./system-kill-source.port";
-
-/**
- * How far behind zKillboard's system list can be: it is served with `max-age=3600`, and our client
- * keeps it 5 minutes more. A live feed that reaches back less far may leave a gap.
- */
-const SYSTEM_LIST_MAX_LAG_MS = 65 * 60 * 1000;
+import {
+  SYSTEM_KILL_LIST_REPOSITORY_TOKEN,
+  type SystemKillListRepository,
+} from "./system-kill-list-repository.port";
 
 /** One killmail with the names of its victim; null where there is no one or no name. */
 export interface SystemKill {
@@ -58,10 +65,12 @@ type Loaded = Omit<SystemKillsResult, "kills" | "personalized"> & {
 };
 
 /**
- * The latest killmails of one system with the victims' names (docs/domain/contexts.md): the live
- * feed's (`KillmailSource`), filled up with older ones from the system list (`SystemKillSource`),
- * which lags behind. Calls for the same system that overlap share one load. Rejects when the
- * system list fails and the live feed has no kill of the system.
+ * The latest killmails of one system with the victims' names (docs/domain/contexts.md): the saved
+ * list (`SystemKillListRepository`) with the live feed's kills (`KillmailSource`). zKillboard's
+ * system list (`SystemKillSource`) is asked when there is no saved one, and again when it is due
+ * (ADR 0018) — behind the answer, unless the answer would be an empty one that may miss kills.
+ * Calls for the same system that overlap share one load. Rejects when there is no kill to show and
+ * the system list, needed for that, fails.
  */
 @injectable()
 export class GetSystemKillsUseCase {
@@ -72,6 +81,7 @@ export class GetSystemKillsUseCase {
     @inject(ENTITY_NAME_SOURCE_TOKEN) private readonly nameSource: EntityNameSource,
     @inject(KILLMAIL_SOURCE_TOKEN) private readonly liveSource: KillmailSource,
     @inject(FRIEND_SOURCE_TOKEN) private readonly friendSource: FriendSource,
+    @inject(SYSTEM_KILL_LIST_REPOSITORY_TOKEN) private readonly lists: SystemKillListRepository,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -141,43 +151,76 @@ export class GetSystemKillsUseCase {
   }
 
   private async collect(systemId: SystemId) {
-    let listed: readonly Killmail[] = [];
+    let list = await this.saved(systemId);
+    let live = await this.liveKills(systemId);
+    let covered = list !== null && this.isCovered(list);
+    const due = list === null || isRefreshDue(list, covered, this.now());
+    // No saved list, or nothing to show from one that may miss kills: wait for zKillboard.
+    const waits =
+      list === null || (due && !covered && list.kills.length === 0 && live.length === 0);
     let listFailure: { error: unknown } | null = null;
-    try {
-      listed = await this.killSource.fetchSystemKills(systemId);
-    } catch (error) {
-      listFailure = { error };
+    if (waits) {
+      try {
+        list = await this.refresh(systemId);
+      } catch (error) {
+        listFailure = { error };
+      }
+      // Read after the list, so that kills which arrived during that request are included.
+      live = await this.liveKills(systemId);
+      covered = list !== null && this.isCovered(list);
     }
-    // Read after the list, so that kills which arrived during that request are included.
-    const live = await this.liveKills(systemId);
     if (listFailure !== null) {
       // No kill at all would look like a quiet system.
       if (live.length === 0) throw listFailure.error;
-      const { error } = listFailure;
-      console.warn(
-        `Only live kills for system ${String(systemId)}: ` +
-          (error instanceof Error ? error.message : String(error)),
-      );
+      warnListFailure(systemId, listFailure.error);
+    }
+    // Saved, so that the live feed's kills outlast what the feed holds.
+    if (list !== null) {
+      list = await this.keep(withLiveKills(list, live, covered, this.now(), SYSTEM_KILLS_MAX));
+    }
+    if (due && !waits) {
+      this.refresh(systemId).catch((error: unknown) => {
+        warnListFailure(systemId, error);
+      });
     }
 
     // By id; a kill in both is taken from the live feed, which is set last.
-    const byId = new Map([...listed, ...live].map((kill) => [kill.id, kill]));
+    const byId = new Map([...(list?.kills ?? []), ...live].map((kill) => [kill.id, kill]));
     const killmails = mergePods([...byId.values()])
       .sort((a, b) => lastLossAt(b).getTime() - lastLossAt(a).getTime())
       .slice(0, SYSTEM_KILLS_MAX);
 
-    const liveSince = this.liveSource.historySince();
     let missing: SystemKillsResult["missing"] = null;
-    if (listFailure !== null) {
+    if (list === null) {
       // A full list from the live feed has no room for older kills anyway.
       if (killmails.length < SYSTEM_KILLS_MAX) missing = "older";
-    } else if (
-      liveSince === null ||
-      this.now().getTime() - liveSince.getTime() < SYSTEM_LIST_MAX_LAG_MS
-    ) {
+    } else if (!covered) {
       missing = "recent";
     }
     return { killmails, missing };
+  }
+
+  private isCovered(list: SystemKillList): boolean {
+    return isCoveredByLiveFeed(list, this.liveSource.historySince());
+  }
+
+  /** The saved list, unless it has expired. */
+  private async saved(systemId: SystemId): Promise<SystemKillList | null> {
+    const list = await this.lists.get(systemId);
+    return list !== null && this.now() < killListExpiresAt(list) ? list : null;
+  }
+
+  /** Saves what `list` adds to the saved one, which may have changed meanwhile. */
+  private async keep(list: SystemKillList): Promise<SystemKillList> {
+    const merged = mergeKillLists(await this.saved(list.systemId), list, SYSTEM_KILLS_MAX);
+    await this.lists.put(merged);
+    return merged;
+  }
+
+  /** Reads zKillboard's list (the client paces and caches its requests) and saves it. */
+  private async refresh(systemId: SystemId): Promise<SystemKillList> {
+    const kills = await this.killSource.fetchSystemKills(systemId);
+    return this.keep(fetchedKillList(systemId, kills, this.now()));
   }
 
   /** The system's kills the live feed holds; none while it has no current data. */
@@ -187,6 +230,13 @@ export class GetSystemKillsUseCase {
     const kills = await this.liveSource.fetchRecentKills(new Date(0));
     return kills.filter((kill) => kill.systemId === systemId);
   }
+}
+
+function warnListFailure(systemId: SystemId, error: unknown): void {
+  console.warn(
+    `Could not read zKillboard's kills of system ${String(systemId)}: ` +
+      (error instanceof Error ? error.message : String(error)),
+  );
 }
 
 export const GET_SYSTEM_KILLS_USECASE_TOKEN = createToken<GetSystemKillsUseCase>(

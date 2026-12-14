@@ -18,6 +18,8 @@ import {
   SQLITE_DATABASE_TOKEN,
 } from "../infrastructure/identity/sqlite-database.loader";
 import { toCharacterId } from "../shared-kernel/character-id.value";
+import { SYSTEM_KILL_LIST_REPOSITORY_TOKEN } from "../application/activity/system-kill-list-repository.port";
+import { SqliteSystemKillListRepository } from "../infrastructure/activity/sqlite-system-kill-list.repository";
 import { registerSqliteStorage } from "./sqlite.registry";
 
 describe("registerSqliteStorage", () => {
@@ -35,6 +37,9 @@ describe("registerSqliteStorage", () => {
       expect(sessions).toBeInstanceOf(SqliteSessionRepository);
       expect(settings).toBeInstanceOf(SqliteSettingsRepository);
       expect(jumpBridges).toBeInstanceOf(SqliteJumpBridgeSetRepository);
+      expect(container.resolve(SYSTEM_KILL_LIST_REPOSITORY_TOKEN)).toBeInstanceOf(
+        SqliteSystemKillListRepository,
+      );
 
       const session = startSession({
         id: toSessionId("0".repeat(64)),
