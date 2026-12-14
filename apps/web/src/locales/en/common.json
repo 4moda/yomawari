@@ -149,7 +149,7 @@
     "kind": {
       "label": "Source",
       "all": "All sources",
-      "zkillboard": "Killmail",
+      "killmail": "Killmail",
       "intel": "Intel"
     },
     "jumps": {

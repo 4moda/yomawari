@@ -102,7 +102,7 @@ function AlertCard({ alert, system, jumps, onOpen, onDismiss }: AlertCardProps) 
         {more > 0 && <span>{t("report.more", { count: more })}</span>}
         {shown.length === 0 && more === 0 && <span>{t("report.numberUnknown")}</span>}
         <span className={styles.source}>
-          <span>{t(source === "intel" ? "report.intelTag" : "feed.kind.zkillboard")}</span>
+          <span>{t(source === "intel" ? "report.intelTag" : "feed.kind.killmail")}</span>
           {notVisible && <span>{t("report.notVisible")}</span>}
           <Age at={at} />
         </span>

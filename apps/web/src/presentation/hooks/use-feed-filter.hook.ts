@@ -12,13 +12,13 @@ function remembered(): FeedFilter {
   try {
     const stored: unknown = JSON.parse(window.localStorage.getItem(KEY) ?? "null");
     if (typeof stored !== "object" || stored === null) return DEFAULT_FEED_FILTER;
-    const { sort, kind, maxJumps } = stored as Record<string, unknown>;
+    const { sort, kind: storedKind, maxJumps } = stored as Record<string, unknown>;
+    // Browsers that chose the killmails before issue #141 have them stored as "zkillboard".
+    const kind = storedKind === "zkillboard" ? "killmail" : storedKind;
     return {
       sort: sort === "newest" || sort === "nearest" ? sort : DEFAULT_FEED_FILTER.sort,
       kind:
-        kind === "all" || kind === "zkillboard" || kind === "intel"
-          ? kind
-          : DEFAULT_FEED_FILTER.kind,
+        kind === "all" || kind === "killmail" || kind === "intel" ? kind : DEFAULT_FEED_FILTER.kind,
       maxJumps:
         maxJumps === null || FEED_MAX_JUMPS.includes(maxJumps as number)
           ? (maxJumps as number | null)

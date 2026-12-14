@@ -20,12 +20,12 @@ describe("ReportFeedControls", () => {
     const { onChange, select } = show(true);
 
     fireEvent.change(select("Sort"), { target: { value: "newest" } });
-    fireEvent.change(select("Source"), { target: { value: "zkillboard" } });
+    fireEvent.change(select("Source"), { target: { value: "killmail" } });
     fireEvent.change(select("Distance"), { target: { value: "" } });
 
     expect(onChange.mock.calls.map(([next]) => next)).toEqual([
       { ...filter, sort: "newest" },
-      { ...filter, kind: "zkillboard" },
+      { ...filter, kind: "killmail" },
       { ...filter, maxJumps: null },
     ]);
   });

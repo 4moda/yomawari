@@ -25,6 +25,16 @@ describe("useFeedFilter", () => {
     });
   });
 
+  it('reads the "zkillboard" stored by earlier versions as "killmail"', () => {
+    window.localStorage.setItem(KEY, '{"sort":"newest","kind":"zkillboard","maxJumps":5}');
+
+    expect(renderHook(() => useFeedFilter()).result.current[0]).toEqual({
+      sort: "newest",
+      kind: "killmail",
+      maxJumps: 5,
+    });
+  });
+
   it.each([
     "not json",
     "null",
