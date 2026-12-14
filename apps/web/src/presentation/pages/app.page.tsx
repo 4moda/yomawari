@@ -15,6 +15,7 @@ import { useCurrentSettings } from "../hooks/use-current-settings.hook";
 import { useEnemyAlerts } from "../hooks/use-enemy-alerts.hook";
 import { useFeedFilter } from "../hooks/use-feed-filter.hook";
 import { useFollowPlayer } from "../hooks/use-follow-player.hook";
+import { useGameClient } from "../hooks/use-game-client.hook";
 import { useIntelReports } from "../hooks/use-intel-reports.hook";
 import { useMapReports } from "../hooks/use-map-reports.hook";
 import { useGangs } from "../hooks/use-gangs.hook";
@@ -30,6 +31,7 @@ import { useUniverse } from "../hooks/use-universe.hook";
 import { AccountStatus } from "../molecules/account-status.component";
 import { AlertStack } from "../molecules/alert-stack.component";
 import { AlertsStoppedNotice } from "../molecules/alerts-stopped-notice.component";
+import { CommandNotices } from "../molecules/command-notices.component";
 import { IntelLogStatus } from "../molecules/intel-log-status.component";
 import { SystemSearch } from "../molecules/system-search.component";
 import { useAlertTools } from "../providers/alerts.provider";
@@ -135,6 +137,8 @@ export function AppPage({ page, pasteEnabled }: AppPageProps) {
     character !== null && player.status === "located"
       ? [{ characterId: character.id, name: character.name, systemId: player.systemId }]
       : undefined;
+  // The system menu's commands to the character's game, and what came of them.
+  const game = useGameClient(character);
   // Sovereignty standing relations: loaded for the sovereignty mode and the dock, refreshed when
   // login changes.
   const sovereignty = useSovereignty(colorMode === "sovereignty" || dockOpen, characterId);
@@ -353,6 +357,7 @@ export function AppPage({ page, pasteEnabled }: AppPageProps) {
               modeStatus={modeStatus}
               selected={selected}
               centreOn={found}
+              menu={game.menu}
               player={player}
               {...(pilots && { pilots })}
               following={following}
@@ -376,6 +381,7 @@ export function AppPage({ page, pasteEnabled }: AppPageProps) {
                   system={selectedSystem}
                   jumps={distances?.get(selectedSystem.id) ?? null}
                   sovereignty={held}
+                  menu={game.menu}
                   onClose={() => {
                     setDockOpen(false);
                     title.current?.focus();
@@ -423,6 +429,9 @@ export function AppPage({ page, pasteEnabled }: AppPageProps) {
             show("capsuleers");
           }}
         />
+      </div>
+      <div className={styles.commands}>
+        <CommandNotices notices={game.notices} onDismiss={game.dismiss} />
       </div>
       {/* Outside the page, so that it also shows over the about page, which hides this one. */}
       {stopped.reason !== null &&

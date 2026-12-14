@@ -3,6 +3,7 @@
 Situational awareness for EVE Online pilots, in the browser.
 
 - **Map**: the star map around you, drawn from in-game coordinates, with sovereignty, standings, recent kills and activity.
+- **System menu**: right-click (or long-press, or Shift+F10) a system to set your destination or a waypoint in the game, open its information window, copy its name or look it up.
 - **Capsuleers**: copy your local channel's member list and press Ctrl+V to see who is around, who hunts, who is prey, and which pilots fly together as a gang.
 - **Enemy alerts**: a sound and a card when a new enemy report appears a few jumps from your character, also while the tab is behind the game.
 - **Travel watch** (planned): plan a route and get warned, with sound, about gangs and intel reports near it before you take the next gate.
@@ -51,9 +52,9 @@ Without it the server runs, but nobody can log in. To enable it:
    | `esi-characters.read_contacts.v1` | standings from your contacts |
    | `esi-corporations.read_contacts.v1` | standings from your corporation's contacts |
    | `esi-alliances.read_contacts.v1` | standings from your alliance's contacts |
-   | `esi-ui.write_waypoint.v1` | set destination in the game (planned, #76) |
-   | `esi-ui.open_window.v1` | open the information window in the game (planned, #76) |
-   | `esi-location.read_online.v1` | whether a character is online (planned, #76) |
+   | `esi-ui.write_waypoint.v1` | set destination and add waypoints in the game |
+   | `esi-ui.open_window.v1` | open the information window in the game |
+   | `esi-location.read_online.v1` | whether your character is in the game |
    | `esi-search.search_structures.v1` | finding Ansiblex gates (planned, #48) |
    | `esi-universe.read_structures.v1` | reading Ansiblex gates (planned, #48) |
 

@@ -8,6 +8,8 @@ import {
 } from "@yomawari/shared/auth";
 import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import { LOCATION_PATH } from "@yomawari/shared/location";
+import { GAME_WAYPOINT_PATH } from "@yomawari/shared/game-client";
+import { GAME_CLIENT_TOKEN, type GameClient } from "./application/game-client/game-client.port";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { INGEST_EVENTS_PATH } from "@yomawari/shared/ingest";
 import { INTEL_REPORTS_PATH } from "@yomawari/shared/intel";
@@ -279,6 +281,60 @@ describe("createApp login", () => {
       headers: { Cookie: `yomawari_session=${secret}` },
     });
     expect(await after.json()).toEqual({ character: null, loginAvailable: true });
+  });
+
+  it("sends a waypoint to the game only for the session's own page and character", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    // A fake game client: nothing reaches ESI.
+    const setWaypoint = vi.fn<GameClient["setWaypoint"]>(() => Promise.resolve());
+    const writing: EveSso = {
+      ...sso,
+      exchangeCode: () =>
+        Promise.resolve({
+          characterId: toCharacterId(90000001),
+          characterName: "Test Pilot",
+          scopes: ["esi-ui.write_waypoint.v1"],
+          refreshToken: "refresh-1",
+        }),
+      refresh: () =>
+        Promise.resolve({
+          characterId: toCharacterId(90000001),
+          accessToken: "access-1",
+          refreshToken: "refresh-1",
+          scopes: ["esi-ui.write_waypoint.v1"],
+          expiresAt: new Date(Date.now() + 600_000),
+        }),
+    };
+    const container = createContainer(starMap, { ...auth(true), sso: writing });
+    container.register(GAME_CLIENT_TOKEN, {
+      useValue: {
+        setWaypoint,
+        openInformation: () => Promise.reject(new Error("not used")),
+        isOnline: () => Promise.reject(new Error("not used")),
+      },
+    });
+    const app = createAppFromContainer(container, auth(true));
+    const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
+      headers: { Cookie: "yomawari_login=st.ver" },
+    });
+    const secret = /yomawari_session=([^;]+)/.exec(callback.headers.get("set-cookie") ?? "")?.[1];
+    const post = (headers: Record<string, string>) =>
+      app.request(GAME_WAYPOINT_PATH, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify({ characterId: 90000001, systemId: 30000142, mode: "waypoint" }),
+      });
+    const cookie = `yomawari_session=${secret ?? ""}`;
+
+    expect((await post({ Origin: "http://evil.test", Cookie: cookie })).status).toBe(403);
+    expect((await post({ "Sec-Fetch-Site": "cross-site", Cookie: cookie })).status).toBe(403);
+    expect((await post({ Origin: WEB })).status).toBe(401);
+    expect(setWaypoint).not.toHaveBeenCalled();
+
+    const response = await post({ Origin: WEB, Cookie: cookie });
+    expect(await response.json()).toEqual({ status: "sent" });
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(setWaypoint).toHaveBeenCalledExactlyOnceWith(30000142, false, "access-1");
   });
 
   it("refuses a logout POST from another origin", async () => {

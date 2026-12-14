@@ -3,9 +3,12 @@ import type { UniverseSystem } from "@yomawari/shared/universe";
 import { useTranslation } from "react-i18next";
 import { SecurityBadge } from "../atoms/security-badge.component";
 import { ZkillLink } from "../atoms/zkill-link.component";
+import { dotlanSystemUrl, zkillboardSystemUrl } from "../../domain/system-links.service";
+import type { SystemMenuActions } from "../hooks/use-game-client.hook";
 import { useSovereigntyHolder } from "../hooks/use-sovereignty-holder.hook";
 import { useSystemActivity } from "../hooks/use-system-activity.hook";
 import { SystemKillList } from "../molecules/system-kill-list.component";
+import { SystemMenu } from "../molecules/system-menu.component";
 import styles from "./system-dock.module.scss";
 
 export type SelectedSystem = Pick<
@@ -23,6 +26,8 @@ interface SystemDockProps {
   sovereignty: DiplomacyRelation | "claimed" | null;
   /** Without a login no one is a friend, which the note says in other words. */
   loggedIn: boolean;
+  /** What the menu on the system's name can do; without it there is none. */
+  menu?: SystemMenuActions;
   onClose: () => void;
 }
 
@@ -37,30 +42,35 @@ const STATS = [
  * The system selected on the map, below it: one line about it and the last hour, then its latest
  * killmails.
  */
-export function SystemDock({ system, jumps, sovereignty, loggedIn, onClose }: SystemDockProps) {
+export function SystemDock({
+  system,
+  jumps,
+  sovereignty,
+  loggedIn,
+  menu,
+  onClose,
+}: SystemDockProps) {
   const { t, i18n } = useTranslation();
   const { stats, kills } = useSystemActivity(system.id);
   const holder = useSovereigntyHolder(system.id, sovereignty !== null);
   const number = new Intl.NumberFormat(i18n.language);
   const sites = [
-    ["zkillboard", `https://zkillboard.com/system/${String(system.id)}/`],
-    [
-      "dotlan",
-      // Dotlan writes the spaces of a name as underscores.
-      `https://evemaps.dotlan.net/system/${encodeURIComponent(system.name.replaceAll(" ", "_"))}`,
-    ],
+    ["zkillboard", zkillboardSystemUrl(system.id)],
+    ["dotlan", dotlanSystemUrl(system.name)],
   ] as const;
 
   return (
     <section className={styles.dock} aria-label={t("system.heading")}>
       <div className={styles.header}>
         <div className={styles.summary}>
-          <h2 className={styles.name}>
-            {system.name}{" "}
-            <span title={t("system.security")}>
-              <SecurityBadge securityStatus={system.securityStatus} band={system.securityBand} />
-            </span>
-          </h2>
+          <SystemMenu system={system} actions={menu}>
+            <h2 className={styles.name} tabIndex={menu === undefined ? undefined : 0}>
+              {system.name}{" "}
+              <span title={t("system.security")}>
+                <SecurityBadge securityStatus={system.securityStatus} band={system.securityBand} />
+              </span>
+            </h2>
+          </SystemMenu>
           {system.regionName !== null && <span>{system.regionName}</span>}
           {jumps !== null && <span>{t("report.jumps", { count: jumps })}</span>}
           {sovereignty !== null && (

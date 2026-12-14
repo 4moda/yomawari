@@ -17,6 +17,7 @@ import { ActivityApiProvider } from "../providers/activity-api.provider";
 import { AlertsProvider } from "../providers/alerts.provider";
 import { AuthApiProvider } from "../providers/auth-api.provider";
 import { DiplomacyApiProvider } from "../providers/diplomacy-api.provider";
+import { GameClientApiProvider } from "../providers/game-client-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
 import { IntelApiProvider } from "../providers/intel-api.provider";
 import { IntelLogsProvider } from "../providers/intel-logs.provider";
@@ -232,6 +233,13 @@ function fakeSettings(): SettingsApi {
   };
 }
 
+// No command is picked here.
+const noGame = {
+  online: () => Promise.resolve({ kind: "ok" as const, value: { online: null } }),
+  setWaypoint: () => Promise.reject(new Error("not used")),
+  showInformation: () => Promise.reject(new Error("not used")),
+};
+
 // Nothing to hear; the timer behind a hidden page is always due at once.
 const noAlerts = {
   timer: {
@@ -282,31 +290,33 @@ function show(
   render(<AppPage page="intel" pasteEnabled={false} />, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <I18nProvider>
-        <AuthApiProvider api={auth}>
-          <SettingsApiProvider api={fakeSettings()}>
-            <JumpBridgesApiProvider api={jumpBridges}>
-              <DiplomacyApiProvider api={diplomacy}>
-                <ActivityApiProvider api={activity}>
-                  <ThreatApiProvider api={threat}>
-                    <LocalApiProvider api={{ analyze: vi.fn() }}>
-                      <LocationApiProvider api={location}>
-                        <MapApiProvider api={api}>
-                          <UniverseSourceProvider source={source}>
-                            <IntelApiProvider api={intel}>
-                              <IntelLogsProvider {...noLogs}>
-                                <AlertsProvider {...noAlerts}>{children}</AlertsProvider>
-                              </IntelLogsProvider>
-                            </IntelApiProvider>
-                          </UniverseSourceProvider>
-                        </MapApiProvider>
-                      </LocationApiProvider>
-                    </LocalApiProvider>
-                  </ThreatApiProvider>
-                </ActivityApiProvider>
-              </DiplomacyApiProvider>
-            </JumpBridgesApiProvider>
-          </SettingsApiProvider>
-        </AuthApiProvider>
+        <GameClientApiProvider api={noGame}>
+          <AuthApiProvider api={auth}>
+            <SettingsApiProvider api={fakeSettings()}>
+              <JumpBridgesApiProvider api={jumpBridges}>
+                <DiplomacyApiProvider api={diplomacy}>
+                  <ActivityApiProvider api={activity}>
+                    <ThreatApiProvider api={threat}>
+                      <LocalApiProvider api={{ analyze: vi.fn() }}>
+                        <LocationApiProvider api={location}>
+                          <MapApiProvider api={api}>
+                            <UniverseSourceProvider source={source}>
+                              <IntelApiProvider api={intel}>
+                                <IntelLogsProvider {...noLogs}>
+                                  <AlertsProvider {...noAlerts}>{children}</AlertsProvider>
+                                </IntelLogsProvider>
+                              </IntelApiProvider>
+                            </UniverseSourceProvider>
+                          </MapApiProvider>
+                        </LocationApiProvider>
+                      </LocalApiProvider>
+                    </ThreatApiProvider>
+                  </ActivityApiProvider>
+                </DiplomacyApiProvider>
+              </JumpBridgesApiProvider>
+            </SettingsApiProvider>
+          </AuthApiProvider>
+        </GameClientApiProvider>
       </I18nProvider>
     ),
   });

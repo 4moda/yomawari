@@ -124,6 +124,19 @@ import {
   LOCATION_CONTROLLER_TOKEN,
   LocationController,
 } from "../presentation/location/location.controller";
+import {
+  CONTROL_GAME_CLIENT_USECASE_TOKEN,
+  ControlGameClientUseCase,
+} from "../application/game-client/control-game-client.usecase";
+import {
+  GAME_CLIENT_TOKEN,
+  KNOWN_TARGETS_TOKEN,
+} from "../application/game-client/game-client.port";
+import { EsiGameClient } from "../infrastructure/game-client/esi-game-client.client";
+import {
+  GAME_CLIENT_CONTROLLER_TOKEN,
+  GameClientController,
+} from "../presentation/game-client/game-client.controller";
 import { PILOT_SOURCE_TOKEN } from "../application/pilot/pilot-source.port";
 import { assessThreat } from "../domain/pilot/threat-assessor.service";
 import { EsiPilotClient } from "../infrastructure/pilot/esi-pilot.client";
@@ -362,6 +375,12 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(LOCATION_SOURCE_TOKEN, { useClass: EsiLocationClient });
   container.register(GET_PLAYER_LOCATION_USECASE_TOKEN, { useClass: GetPlayerLocationUseCase });
   container.register(LOCATION_CONTROLLER_TOKEN, { useClass: LocationController });
+
+  // Game client — the systems it may target are the ones of the universe file.
+  container.register(GAME_CLIENT_TOKEN, { useClass: EsiGameClient });
+  container.register(KNOWN_TARGETS_TOKEN, { useFactory: (c) => c.resolve(JUMP_GRAPH_TOKEN) });
+  container.register(CONTROL_GAME_CLIENT_USECASE_TOKEN, { useClass: ControlGameClientUseCase });
+  container.register(GAME_CLIENT_CONTROLLER_TOKEN, { useClass: GameClientController });
 
   // Intel — kept in memory only, whatever the storage (docs/domain/contexts.md).
   container.register(INTEL_INTERPRETER_TOKEN, {

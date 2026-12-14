@@ -47,6 +47,17 @@
   overflow: hidden;
   cursor: grab;
 
+  // Focused by the keyboard, for the menu of the ringed system. Chromium rings a focused SVG
+  // after a mouse click too, which the first rule takes away.
+  &:focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
+  }
+
   // While the left button is held (d3-zoom does not cancel the mousedown, so :active works).
   &:active {
     cursor: grabbing;

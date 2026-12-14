@@ -135,7 +135,7 @@ describe("UniverseMap", () => {
     expect(
       screen.getByRole("img", {
         description:
-          "Click near a system to select it, or find a system by name to centre the map on it.",
+          "Click near a system to select it, or find a system by name to centre the map on it. Right-click or long-press a system for its menu; the Menu key or Shift+F10 opens the selected system's.",
       }),
     ).toBe(svg);
   });
@@ -1521,5 +1521,72 @@ describe("UniverseMap cards", () => {
     expect(onPick).toHaveBeenCalledWith(30000142);
     fireEvent.keyDown(button, { key: "Escape" });
     expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+});
+
+describe("UniverseMap system menu", () => {
+  const menu = () => ({
+    characters: [{ id: 90000001, name: "Test Pilot", online: true }],
+    refresh: vi.fn(),
+    send: vi.fn(),
+    copyName: vi.fn(),
+  });
+  const title = () => screen.queryByRole("menu")?.textContent;
+
+  it("opens on a right-click for the nearest system, and not away from all", () => {
+    const { svg } = show({ menu: menu() });
+
+    fireEvent.contextMenu(svg, { clientX: 700, clientY: 100 });
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    fireEvent.contextMenu(svg, { clientX: 107, clientY: 193 });
+    expect(title()).toContain("Jita");
+    expect(title()).toContain("The Forge");
+  });
+
+  it.each([
+    ["ContextMenu", {}],
+    ["F10", { shiftKey: true }],
+  ])("opens for the ringed system by the %s key", (key, init) => {
+    const actions = menu();
+    const { svg } = show({ menu: actions, selected: 30001000 });
+
+    expect(svg.getAttribute("tabindex")).toBe("0");
+    fireEvent.keyDown(svg, { key, ...init });
+
+    expect(title()).toContain("Amamake");
+    expect(actions.send).not.toHaveBeenCalled();
+  });
+
+  it("opens nothing by key without a selected system", () => {
+    const { svg } = show({ menu: menu() });
+
+    fireEvent.keyDown(svg, { key: "F10", shiftKey: true });
+    fireEvent.keyDown(svg, { key: "F10" });
+
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("opens after a long press by touch", () => {
+    vi.useFakeTimers();
+    const { svg } = show({ menu: menu() });
+
+    fireEvent.pointerDown(svg, { pointerType: "touch", clientX: 300, clientY: 400 });
+    act(() => {
+      vi.advanceTimersByTime(700);
+    });
+
+    expect(title()).toContain("Tama");
+    vi.useRealTimers();
+  });
+
+  it("has no menu without actions", () => {
+    const { svg } = show({ selected: 30001000 });
+
+    fireEvent.contextMenu(svg, { clientX: 107, clientY: 193 });
+    fireEvent.keyDown(svg, { key: "F10", shiftKey: true });
+
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(svg.getAttribute("tabindex")).toBeNull();
   });
 });

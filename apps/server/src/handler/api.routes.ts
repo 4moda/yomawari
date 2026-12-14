@@ -11,6 +11,11 @@ import {
   AUTH_ME_PATH,
 } from "@yomawari/shared/auth";
 import { DIPLOMACY_HOLDER_PATH, DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
+import {
+  GAME_INFORMATION_PATH,
+  GAME_ONLINE_PATH,
+  GAME_WAYPOINT_PATH,
+} from "@yomawari/shared/game-client";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { INGEST_EVENTS_PATH, INGEST_MAX_BODY_BYTES } from "@yomawari/shared/ingest";
 import { INTEL_REPORTS_PATH } from "@yomawari/shared/intel";
@@ -25,8 +30,13 @@ import type { JumpBridgeController } from "../presentation/cartography/jump-brid
 import type { MapController } from "../presentation/cartography/map.controller";
 import type { SystemController } from "../presentation/cartography/system.controller";
 import type { DiplomacyController } from "../presentation/diplomacy/diplomacy.controller";
+import type { GameClientController } from "../presentation/game-client/game-client.controller";
 import type { HealthController } from "../presentation/health/health.controller";
-import type { AuthController, AuthCookieValues } from "../presentation/identity/auth.controller";
+import type {
+  AuthController,
+  AuthCookieValues,
+  AuthSessionResult,
+} from "../presentation/identity/auth.controller";
 import type { SettingsController } from "../presentation/identity/settings.controller";
 import type { IngestController, IngestReply } from "../presentation/ingestion/ingest.controller";
 import type { IntelController } from "../presentation/intel/intel.controller";
@@ -91,6 +101,7 @@ export interface ApiControllers {
   readonly local: Pick<LocalController, "analyze">;
   readonly threat: Pick<ThreatController, "gangs">;
   readonly location: Pick<LocationController, "current">;
+  readonly gameClient: Pick<GameClientController, "online" | "waypoint" | "information">;
   readonly ingest: Pick<IngestController, "refuse" | "post">;
   readonly intel: Pick<IntelController, "reports">;
 }
@@ -153,6 +164,29 @@ export function createApiRoutes(
     cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
     noStore: true,
   });
+
+  /** For what needs the character's own ESI token: 401 without a session, never stored. */
+  const asCharacter = async (
+    cookies: ApiRequest["cookies"],
+    call: (
+      esi: Awaited<ReturnType<typeof auth.esiToken>>,
+      characterId: NonNullable<AuthSessionResult["characterId"]>,
+    ) => unknown,
+  ): Promise<ApiReply> => {
+    const loginRequired = (clearSession: boolean): ApiReply => ({
+      status: 401,
+      body: apiError("unauthorized", "Login required"),
+      cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
+      noStore: true,
+    });
+    const { characterId, clearSession } = await auth.authenticate(cookieValues(cookies));
+    if (characterId === null) return loginRequired(clearSession);
+    const esi = await auth.esiToken(cookieValues(cookies));
+    // The session ended between the two reads.
+    if (esi.clearSession) return loginRequired(true);
+    const body = await call(esi, characterId);
+    return { status: statusOf(body), body, cookies: [], noStore: true };
+  };
 
   return [
     { method: "GET", path: HEALTH_PATH, handle: () => reply(controllers.health.check()) },
@@ -374,29 +408,30 @@ export function createApiRoutes(
     {
       method: "GET",
       path: LOCATION_PATH,
-      handle: async ({ cookies }) => {
-        const { characterId, clearSession } = await auth.authenticate(cookieValues(cookies));
-        if (characterId === null) {
-          return {
-            status: 401,
-            body: apiError("unauthorized", "Login required"),
-            cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
-            noStore: true,
-          };
-        }
-        const esi = await auth.esiToken(cookieValues(cookies));
-        if (esi.clearSession) {
-          // The session ended between the two reads.
-          return {
-            status: 401,
-            body: apiError("unauthorized", "Login required"),
-            cookies: [cookie(sessionName, "", 0)],
-            noStore: true,
-          };
-        }
-        const body = await controllers.location.current(esi);
-        return { status: statusOf(body), body, cookies: [], noStore: true };
-      },
+      handle: ({ cookies }) => asCharacter(cookies, (esi) => controllers.location.current(esi)),
+    },
+    {
+      method: "GET",
+      path: GAME_ONLINE_PATH,
+      handle: ({ cookies }) => asCharacter(cookies, (esi) => controllers.gameClient.online(esi)),
+    },
+    {
+      // Writes to the game client. The handler refuses it from other origins (ADR 0010).
+      method: "POST",
+      path: GAME_WAYPOINT_PATH,
+      handle: ({ cookies, body }) =>
+        asCharacter(cookies, (esi, characterId) =>
+          controllers.gameClient.waypoint(body, characterId, esi),
+        ),
+    },
+    {
+      // Writes to the game client. The handler refuses it from other origins (ADR 0010).
+      method: "POST",
+      path: GAME_INFORMATION_PATH,
+      handle: ({ cookies, body }) =>
+        asCharacter(cookies, (esi, characterId) =>
+          controllers.gameClient.information(body, characterId, esi),
+        ),
     },
     {
       method: "GET",

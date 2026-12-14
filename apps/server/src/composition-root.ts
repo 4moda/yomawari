@@ -12,6 +12,12 @@ import {
   ESI_SCOPE_CORP_CONTACTS,
 } from "./application/diplomacy/contacts-source.port";
 import { DIPLOMACY_CONTROLLER_TOKEN } from "./presentation/diplomacy/diplomacy.controller";
+import {
+  ESI_SCOPE_OPEN_WINDOW,
+  ESI_SCOPE_READ_ONLINE,
+  ESI_SCOPE_WRITE_WAYPOINT,
+} from "./application/game-client/game-client.port";
+import { GAME_CLIENT_CONTROLLER_TOKEN } from "./presentation/game-client/game-client.controller";
 import { createApiRoutes } from "./handler/api.routes";
 import { createHttpHandler } from "./handler/http.handler";
 import { HEALTH_CONTROLLER_TOKEN } from "./presentation/health/health.controller";
@@ -27,14 +33,10 @@ import { LOCATION_CONTROLLER_TOKEN } from "./presentation/location/location.cont
 import { THREAT_CONTROLLER_TOKEN } from "./presentation/threat/threat.controller";
 
 /**
- * Asked for before their features exist (the user's choice), so that one login is enough:
- * waypoints and in-game windows (#76, the only ones that are not read-only), online state (#76)
- * and Ansiblex structures (#48). Each moves next to its feature's port when that is built.
+ * Asked for before their feature exists (the user's choice), so that one login is enough:
+ * Ansiblex structures (#48). They move next to its port when it is built.
  */
 const ESI_SCOPES_AHEAD: readonly string[] = [
-  "esi-ui.write_waypoint.v1",
-  "esi-ui.open_window.v1",
-  "esi-location.read_online.v1",
   "esi-search.search_structures.v1",
   "esi-universe.read_structures.v1",
 ];
@@ -49,6 +51,10 @@ export const ESI_SCOPES: readonly string[] = [
   ESI_SCOPE_CHAR_CONTACTS,
   ESI_SCOPE_CORP_CONTACTS,
   ESI_SCOPE_ALLIANCE_CONTACTS,
+  // The only ones that write (to the game client).
+  ESI_SCOPE_WRITE_WAYPOINT,
+  ESI_SCOPE_OPEN_WINDOW,
+  ESI_SCOPE_READ_ONLINE,
   ...ESI_SCOPES_AHEAD,
 ];
 
@@ -101,6 +107,7 @@ export function createAppFromContainer(
       local: container.resolve(LOCAL_CONTROLLER_TOKEN),
       threat: container.resolve(THREAT_CONTROLLER_TOKEN),
       location: container.resolve(LOCATION_CONTROLLER_TOKEN),
+      gameClient: container.resolve(GAME_CLIENT_CONTROLLER_TOKEN),
       ingest: container.resolve(INGEST_CONTROLLER_TOKEN),
       intel: container.resolve(INTEL_CONTROLLER_TOKEN),
     },

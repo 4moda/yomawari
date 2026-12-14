@@ -17,6 +17,7 @@ import { ActivityApiProvider } from "../providers/activity-api.provider";
 import { AlertsProvider } from "../providers/alerts.provider";
 import { AuthApiProvider } from "../providers/auth-api.provider";
 import { DiplomacyApiProvider } from "../providers/diplomacy-api.provider";
+import { GameClientApiProvider } from "../providers/game-client-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
 import { IntelApiProvider } from "../providers/intel-api.provider";
 import { IntelLogsProvider } from "../providers/intel-logs.provider";
@@ -71,6 +72,11 @@ const threat: ThreatApi = {
   gangs: () =>
     Promise.resolve({ kind: "ok", value: { gangs: [], observedAt: "2026-12-09T09:35:00.000Z" } }),
 };
+const noGame = {
+  online: () => Promise.reject(new Error("not used")),
+  setWaypoint: () => Promise.reject(new Error("not used")),
+  showInformation: () => Promise.reject(new Error("not used")),
+};
 const location: LocationApi = {
   current: () => Promise.resolve({ kind: "error", code: "unauthorized" }),
 };
@@ -116,31 +122,33 @@ function show() {
   render(<SitePage />, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <I18nProvider>
-        <AuthApiProvider api={auth}>
-          <SettingsApiProvider api={settings}>
-            <JumpBridgesApiProvider api={jumpBridges}>
-              <DiplomacyApiProvider api={diplomacy}>
-                <ActivityApiProvider api={activity}>
-                  <ThreatApiProvider api={threat}>
-                    <LocalApiProvider api={local}>
-                      <LocationApiProvider api={location}>
-                        <MapApiProvider api={api}>
-                          <UniverseSourceProvider source={universe}>
-                            <IntelApiProvider api={intel}>
-                              <IntelLogsProvider {...noLogs}>
-                                <AlertsProvider {...noAlerts}>{children}</AlertsProvider>
-                              </IntelLogsProvider>
-                            </IntelApiProvider>
-                          </UniverseSourceProvider>
-                        </MapApiProvider>
-                      </LocationApiProvider>
-                    </LocalApiProvider>
-                  </ThreatApiProvider>
-                </ActivityApiProvider>
-              </DiplomacyApiProvider>
-            </JumpBridgesApiProvider>
-          </SettingsApiProvider>
-        </AuthApiProvider>
+        <GameClientApiProvider api={noGame}>
+          <AuthApiProvider api={auth}>
+            <SettingsApiProvider api={settings}>
+              <JumpBridgesApiProvider api={jumpBridges}>
+                <DiplomacyApiProvider api={diplomacy}>
+                  <ActivityApiProvider api={activity}>
+                    <ThreatApiProvider api={threat}>
+                      <LocalApiProvider api={local}>
+                        <LocationApiProvider api={location}>
+                          <MapApiProvider api={api}>
+                            <UniverseSourceProvider source={universe}>
+                              <IntelApiProvider api={intel}>
+                                <IntelLogsProvider {...noLogs}>
+                                  <AlertsProvider {...noAlerts}>{children}</AlertsProvider>
+                                </IntelLogsProvider>
+                              </IntelApiProvider>
+                            </UniverseSourceProvider>
+                          </MapApiProvider>
+                        </LocationApiProvider>
+                      </LocalApiProvider>
+                    </ThreatApiProvider>
+                  </ActivityApiProvider>
+                </DiplomacyApiProvider>
+              </JumpBridgesApiProvider>
+            </SettingsApiProvider>
+          </AuthApiProvider>
+        </GameClientApiProvider>
       </I18nProvider>
     ),
   });
