@@ -1,5 +1,4 @@
-// A victim's row takes the colour of the standing towards its pilot; the label (KillLabel) says it
-// in words.
+// Who did the kills, under the victims' headlines (VictimRow).
 .group {
   min-width: 0;
 }
@@ -13,32 +12,6 @@
   list-style: none;
 }
 
-.victim {
-  border-left: 3px solid var(--side);
-  padding: 1px 0;
-  background-color: var(--tint);
-}
-
-.friendly {
-  --side: var(--color-friend);
-  --tint: var(--color-tint-friendly);
-}
-
-.neutral {
-  --side: var(--color-text-muted);
-  --tint: var(--color-tint-neutral);
-}
-
-.bad {
-  --side: var(--color-warning);
-  --tint: var(--color-tint-bad);
-}
-
-.terrible {
-  --side: var(--color-danger);
-  --tint: var(--color-tint-terrible);
-}
-
 .attacker {
   padding-left: 3px;
   font-size: 0.6875rem;
@@ -50,10 +23,63 @@
   background-color: var(--color-tint-friendly);
 }
 
+// The one line of attackers who are all friends: quieter than the victim above.
+.friends {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  padding: 0 0 0 3px;
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 0.6875rem;
+  white-space: nowrap;
+  text-align: left;
+}
+
+button.friends {
+  cursor: pointer;
+
+  &::after {
+    content: "▸";
+  }
+
+  &[aria-expanded="true"]::after {
+    content: "▾";
+  }
+}
+
+// As wide as the rows' first column, so that "by" lines up.
+.lead {
+  flex: none;
+  width: 1.1rem;
+}
+
+.icons {
+  display: flex;
+  overflow: hidden;
+  gap: 3px;
+
+  > span {
+    display: flex;
+    flex: none;
+    align-items: center;
+  }
+}
+
 .friend-word {
   flex: none;
   color: var(--color-friend);
   font-weight: 700;
+}
+
+.tag {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .note {

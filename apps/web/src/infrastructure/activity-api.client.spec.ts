@@ -52,6 +52,7 @@ describe("ActivityApiClient", () => {
           victimStanding: "friendly",
           attackerCount: 1,
           totalValue: 1000.5,
+          pod: { killmailId: 2, occurredAt: "2026-12-09T08:01:00.000Z", totalValue: 10 },
         },
       ],
       missing: "older",
@@ -194,6 +195,7 @@ describe("ActivityApiClient", () => {
           killmailId: 1,
           systemId: 30000142,
           occurredAt: "2026-12-12T11:59:00.000Z",
+          pod: null,
           victim: { ...who, ticker: "TICK", standing: "bad" },
           attackers: {
             playerCount: 1,

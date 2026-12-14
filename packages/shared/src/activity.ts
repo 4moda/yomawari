@@ -51,6 +51,17 @@ export const SYSTEM_KILLS_MAX = 15;
  */
 export type VictimStandingDto = "friendly" | "neutral" | "bad" | "terrible";
 
+/**
+ * The victim's capsule, lost in the same system soon after the ship of the kill it is part of
+ * (docs/domain/contexts.md): it has no line of its own.
+ */
+export interface PodLossDto {
+  readonly killmailId: number;
+  /** UTC ISO 8601. */
+  readonly occurredAt: string;
+  readonly totalValue: number;
+}
+
 /** One killmail of a system. A name is null when there is none (NPC, structure) or it is unknown. */
 export interface SystemKillDto {
   /** zKillboard shows it at `https://zkillboard.com/kill/<killmailId>/`. */
@@ -62,9 +73,11 @@ export interface SystemKillDto {
   readonly victimCorporationName: string | null;
   readonly victimAllianceName: string | null;
   readonly victimStanding: VictimStandingDto;
+  /** Those of the pod's killmail too. */
   readonly attackerCount: number;
   /** zKillboard's estimate of the loss, in ISK. */
   readonly totalValue: number;
+  readonly pod: PodLossDto | null;
 }
 
 /** Body of `GET /api/activity/kills`. */
@@ -136,7 +149,8 @@ export interface KillRecordDto {
   /** UTC ISO 8601. */
   readonly occurredAt: string;
   readonly victim: KillCombatantDto & { readonly standing: VictimStandingDto };
-  /** Players only; NPCs are not counted. */
+  readonly pod: PodLossDto | null;
+  /** Players only; NPCs are not counted. Those of the pod's killmail too. */
   readonly attackers: {
     /** 0 when only NPCs did it. */
     readonly playerCount: number;

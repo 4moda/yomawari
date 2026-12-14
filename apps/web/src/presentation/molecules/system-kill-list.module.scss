@@ -48,7 +48,15 @@
   }
 }
 
+.ship-cell {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
 .ship {
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--color-accent);
   font-weight: 600;
 }

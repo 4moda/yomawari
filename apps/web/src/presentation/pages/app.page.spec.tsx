@@ -644,6 +644,7 @@ describe("AppPage", () => {
             killmailId: 1,
             systemId: 30000142,
             occurredAt: observedAt,
+            pod: null,
             victim: { characterId: 2, name: "Some Victim", standing: "neutral" },
             attackers: { playerCount: 0, ships: [], pilots: [] },
           },

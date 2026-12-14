@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { toCharacterId } from "../../shared-kernel/character-id.value";
 import { toSystemId } from "../../shared-kernel/system-id.value";
-import { createKillmail } from "../../domain/activity/killmail.entity";
+import { createKillmail, type Killmail } from "../../domain/activity/killmail.entity";
 import type { EntityNameSource } from "./entity-name-source.port";
 import type { FriendSource } from "./friend-source.port";
 import { GetSystemKillsUseCase } from "./get-system-kills.usecase";
 import type { KillmailSource } from "./killmail-source.port";
-import type { SystemKillmail, SystemKillSource } from "./system-kill-source.port";
+import type { SystemKillSource } from "./system-kill-source.port";
 
 const NOW = new Date("2026-12-12T12:00:00Z");
 const TAMA = toSystemId(30002813);
@@ -33,19 +33,18 @@ function liveKill(id: number, minutesAgo: number, systemId = TAMA) {
   });
 }
 
-function kill(id: number, minutesAgo: number, victim = {}): SystemKillmail {
-  const killmail = createKillmail({
+function kill(id: number, minutesAgo: number, victim = {}): Killmail {
+  return createKillmail({
     id,
     occurredAt: new Date(NOW.getTime() - minutesAgo * 60_000),
     systemId: TAMA,
     victim: { ...NOBODY, ...victim },
-    attackers: [],
+    attackers: [NOBODY, NOBODY],
     totalValue: 1000,
   });
-  return { ...killmail, attackerCount: 2 };
 }
 
-function setUp(kills: SystemKillmail[], names: [number, string][] = []) {
+function setUp(kills: Killmail[], names: [number, string][] = []) {
   const fetchSystemKills = vi.fn<SystemKillSource["fetchSystemKills"]>(() =>
     Promise.resolve(kills),
   );
@@ -101,6 +100,7 @@ describe("GetSystemKillsUseCase", () => {
       victimStanding: "neutral",
       attackerCount: 2,
       totalValue: 1000,
+      pod: null,
     });
     expect(resolveNames).toHaveBeenCalledTimes(1);
     expect(resolveNames).toHaveBeenCalledWith([587, 91000001, 98000001]);
@@ -124,6 +124,30 @@ describe("GetSystemKillsUseCase", () => {
     expect(mine.kills.map((k) => k.victimStanding)).toEqual(["friendly", "friendly", "terrible"]);
     expect(anyone.kills.map((k) => k.victimStanding)).toEqual(["neutral", "neutral", "neutral"]);
     expect(fetchSystemKills).toHaveBeenCalledTimes(1);
+  });
+
+  it("makes one line of a ship and its pod, also across the live feed and the list", async () => {
+    const pilot = { characterId: 91000001 };
+    const { useCase, fetchRecentKills } = setUp([kill(1, 10, { ...pilot, shipTypeId: 587 })]);
+    fetchRecentKills.mockResolvedValue([
+      createKillmail({
+        id: 2,
+        occurredAt: ago(9),
+        systemId: TAMA,
+        victim: { ...NOBODY, ...pilot, shipTypeId: 670 },
+        attackers: [{ ...NOBODY, characterId: 91000002 }],
+        totalValue: 10,
+      }),
+    ]);
+
+    const { kills } = await useCase.execute(TAMA);
+
+    expect(kills).toHaveLength(1);
+    expect(kills[0]).toMatchObject({
+      killmailId: 1,
+      attackerCount: 3,
+      pod: { killmailId: 2, occurredAt: ago(9), totalValue: 10 },
+    });
   });
 
   it("keeps the source's order", async () => {

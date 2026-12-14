@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { KillRecord, ReportPilot } from "../../domain/report.value";
 import { I18nProvider } from "../providers/i18n.provider";
@@ -22,6 +22,7 @@ const kill: KillRecord = {
   killmailId: 7,
   systemId: 30000142,
   at: 0,
+  pod: null,
   victim: { ...pilot(1, "Victim"), standing: "friendly" },
   attackers: {
     at: 0,
@@ -31,17 +32,17 @@ const kill: KillRecord = {
     pilots: [pilot(2, "First"), pilot(3, "Second")],
   },
 };
-const show = (value: KillRecord | KillRecord[]) =>
+const show = (value: KillRecord | KillRecord[], expandable = false) =>
   render(
     <ul>
-      <KillGroup kills={[value].flat()} now={2 * 60_000} />
+      <KillGroup kills={[value].flat()} now={2 * 60_000} expandable={expandable} />
     </ul>,
     { wrapper: I18nProvider },
   ).container.textContent;
 
 describe("KillGroup", () => {
   it("shows the labelled victim first, then who did it", () => {
-    expect(show(kill)).toBe("RifterVictimSOMELoss2mbyRifterFirstSOMERifterSecondSOME");
+    expect(show(kill)).toBe("RifterLossVictimSOME2mbyRifterFirstSOMERifterSecondSOME");
     expect(screen.getByRole("link", { name: /Victim.*zKillboard/ })).toBeTruthy();
   });
 
@@ -85,7 +86,7 @@ describe("KillGroup", () => {
     const text = show([kill, second]);
 
     expect(text).toBe(
-      "RifterVictimSOMELoss2mRifterOther VictimSOMEKill3mbyRifterFirstSOMERifterSecondSOME",
+      "RifterLossVictimSOME2mRifterKillOther VictimSOME3mbyRifterFirstSOMERifterSecondSOME",
     );
   });
 
@@ -107,5 +108,43 @@ describe("KillGroup", () => {
     expect(text).toContain("SecondSOMEFriend");
     expect(text).not.toContain("FirstSOMEFriend");
     expect(text).toContain("+2 more: Rifter ×2 · 1 of them a friend");
+  });
+
+  const allFriends = {
+    at: 0,
+    count: 2,
+    friendlyCount: 2,
+    ships: [{ shipTypeId: 587, shipGroupId: 25, shipName: "Rifter", count: 2 }],
+    pilots: [
+      { ...pilot(2, "First"), friendly: true },
+      { ...pilot(3, "Second"), friendly: true },
+    ],
+  };
+
+  it("sums up attackers who are all friends in one line, which opens to their rows", () => {
+    const text = show({ ...kill, attackers: allFriends }, true);
+
+    expect(text).toContain("by×22 friendsSOME");
+    expect(text).not.toContain("First");
+    const line = screen.getByRole("button", { name: /2 friends/ });
+    expect(line.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(line);
+    expect(line.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("First")).toBeTruthy();
+    expect(screen.getByText("Second")).toBeTruthy();
+  });
+
+  it("leaves the line shut where nothing can be clicked", () => {
+    expect(show({ ...kill, attackers: allFriends })).toContain("2 friends");
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("names a ticker only when all of them are known to share it", () => {
+    const other = { ...pilot(3, "Second"), friendly: true, ticker: "ELSE" };
+    const mixed = { ...allFriends, pilots: [{ ...pilot(2, "First"), friendly: true }, other] };
+    const unlisted = { ...allFriends, count: 9, friendlyCount: 9 };
+
+    expect(show({ ...kill, attackers: mixed })).toMatch(/2 friends$/);
+    expect(show({ ...kill, attackers: unlisted })).toMatch(/9 friends$/);
   });
 });

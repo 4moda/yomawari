@@ -11,6 +11,7 @@ import {
   type RecentPlayersDto,
   type SystemActivityDto,
   type SystemActivityResponse,
+  type PodLossDto,
   type SystemKillDto,
   type SystemKillsResponse,
 } from "@yomawari/shared/activity";
@@ -39,6 +40,12 @@ const systemActivityResponseSchema: z.ZodType<SystemActivityResponse> = z.object
   observedAt: z.string(),
 });
 
+const podSchema: z.ZodType<PodLossDto> = z.object({
+  killmailId: z.number().int().positive(),
+  occurredAt: z.iso.datetime(),
+  totalValue: z.number().min(0),
+});
+
 const systemKillSchema: z.ZodType<SystemKillDto> = z.object({
   killmailId: z.number().int().positive(),
   occurredAt: z.iso.datetime(),
@@ -49,6 +56,7 @@ const systemKillSchema: z.ZodType<SystemKillDto> = z.object({
   victimStanding,
   attackerCount: nonNegativeInt,
   totalValue: z.number().min(0),
+  pod: podSchema.nullable(),
 });
 
 const systemKillsResponseSchema: z.ZodType<SystemKillsResponse> = z.object({
@@ -126,6 +134,7 @@ const killRecordSchema: z.ZodType<KillRecordDto> = z.object({
   killmailId: positiveInt,
   systemId: z.number().int(),
   occurredAt: z.iso.datetime(),
+  pod: podSchema.nullable(),
   victim: z.object({ ...killCombatantShape, standing: victimStanding }),
   attackers: z.object({
     playerCount: nonNegativeInt,

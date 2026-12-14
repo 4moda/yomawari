@@ -1405,6 +1405,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
     victimAllianceName,
     attackerCount,
     totalValue,
+    pod: null,
   });
   await page.route("**/api/diplomacy/sovereignty", (route) =>
     route.fulfill({
@@ -1419,8 +1420,11 @@ test("the dock below the map sums up the selected system and lists its kills (se
           json: {
             systemId: 30000142,
             kills: [
-              kill(140000004, 7, "Capsule", "Pilot Alpha", null, 1, 10_000),
-              kill(140000003, 9, "Tayra", "Pilot Alpha", null, 14, 1_840_000_000),
+              kill(140000004, 7, "Capsule", "Pilot Beta", null, 1, 10_000),
+              {
+                ...kill(140000003, 9, "Tayra", "Pilot Alpha", null, 14, 1_840_000_000),
+                pod: { killmailId: 140000005, occurredAt: observedAt, totalValue: 12_000_000 },
+              },
               kill(140000002, 190, "Mobile Tractor Unit", null, "Example Alliance", 2, 12_500_000),
               kill(
                 140000001,
@@ -1757,6 +1761,11 @@ const recordsOf = (kills: readonly ReturnType<typeof report>[]) =>
       killmailId: systemId * 100 + i,
       systemId,
       occurredAt: attackers.pilots[0]?.lastSeenAt ?? victim.lastSeenAt,
+      // The first pilot to lose a ship lost the pod too.
+      pod:
+        losses.pilots.length > 0 && i === 0
+          ? { killmailId: systemId * 100 + 99, occurredAt: ago(60), totalValue: 35_000_000 }
+          : null,
       victim: {
         ...victim,
         standing: losses.pilots.length === 0 ? "friendly" : (["terrible", "bad"][i] ?? "neutral"),
@@ -2009,9 +2018,24 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
   const jita = report(30000142, side(10, [25, 26], 90), side(20, [27, 25], 150));
   const fleet = report(30000145, side(30, Array<number>(12).fill(26), 6 * 60), nobody);
   let kills = [jita, fleet];
+  // Friends alone caught one in New Caldari.
+  const friends = side(40, [25, 25, 26], 6 * 60);
+  const caught = {
+    killmailId: 1,
+    systemId: 30000145,
+    occurredAt: ago(7 * 60),
+    pod: null,
+    victim: { ...side(70, [27], 0).pilots[0], standing: "terrible" },
+    attackers: {
+      playerCount: 3,
+      friendlyCount: 3,
+      ships: friends.ships,
+      pilots: friends.pilots.map((p) => ({ ...p, ticker: "FRND", friendly: true })),
+    },
+  };
   await page.route("**/api/activity/recent-kills?*", (route) =>
     route.fulfill({
-      json: answer(kills),
+      json: { ...answer(kills), records: [...recordsOf(kills), caught] },
     }),
   );
 
@@ -2042,6 +2066,20 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
     )
     .toBe(true);
   await expect(page).toHaveScreenshot("report-feed.png", { fullPage: true });
+
+  // The line of friends opens to their rows by keyboard, without taking the map along.
+  const line = feed.getByRole("button", { name: /3 friends FRND/ });
+  const card = feed.locator("li", { has: page.getByRole("button", { name: "Show New Caldari" }) });
+  await line.scrollIntoViewIfNeeded();
+  await expect(card).toHaveScreenshot("report-feed-friends.png");
+  await line.focus();
+  const view = await map.locator("g").first().getAttribute("transform");
+  await page.keyboard.press("Enter");
+  await expect(line).toHaveAttribute("aria-expanded", "true");
+  await expect(feed).toContainText("Pilot 42");
+  await expect(map.locator("g").first()).toHaveAttribute("transform", view ?? "");
+  await page.keyboard.press("Space");
+  await expect(feed).not.toContainText("Pilot 42");
 
   await feed.getByRole("combobox", { name: "Source" }).selectOption("intel");
   await expect(feed).toContainText("No reports match the filters.");

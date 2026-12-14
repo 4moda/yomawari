@@ -21,6 +21,7 @@ const kills: KillRecord[] = [1, 2, 3].map((killmailId) => ({
   killmailId,
   systemId: 30000142,
   at: NOW - 120_000,
+  pod: null,
   victim: { ...pilot, standing: "neutral" },
   attackers: { at: NOW - 120_000, count: 0, friendlyCount: 0, ships: [], pilots: [] },
 }));

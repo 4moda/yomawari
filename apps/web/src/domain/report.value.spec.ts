@@ -105,6 +105,7 @@ describe("byAttackers", () => {
     killmailId,
     systemId: 30000142,
     at: 0,
+    pod: null,
     victim: {} as KillRecord["victim"],
     attackers: {
       at: 0,

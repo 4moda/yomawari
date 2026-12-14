@@ -48,8 +48,7 @@ describe("ZkillboardSystemKillsClient", () => {
       victim: { characterId: 91000001, shipTypeId: 587, allianceId: null },
       totalValue: 1234.5,
     });
-    expect(kills[0]?.attackerCount).toBe(2);
-    expect(kills[0]).not.toHaveProperty("attackers");
+    expect(kills[0]?.attackers).toHaveLength(2);
   });
 
   it("keeps only the newest kills, newest first", async () => {

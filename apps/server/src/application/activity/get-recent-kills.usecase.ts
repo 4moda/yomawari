@@ -10,6 +10,7 @@ import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
 import type { SystemId } from "../../shared-kernel/system-id.value";
 import type { Killmail, KillmailParticipant } from "../../domain/activity/killmail.entity";
+import { mergePods, type PodLoss } from "../../domain/activity/pod-merge.service";
 import { recentPresence, type SeenPlayer } from "../../domain/activity/recent-presence.service";
 import { ENTITY_NAME_SOURCE_TOKEN, type EntityNameSource } from "./entity-name-source.port";
 import {
@@ -96,12 +97,13 @@ export interface Participant {
 /** The same, with the ticker of their alliance (else their corporation); null while not known. */
 export type Combatant = Participant & { readonly ticker: string | null };
 
-/** One kill: who lost what, and the players who did it. */
+/** One kill: who lost what, and the players who did it. A pod lost after a ship is part of it. */
 export interface KillRecord {
   readonly killmailId: number;
   readonly systemId: SystemId;
   readonly occurredAt: Date;
   readonly victim: Combatant & { readonly standing: VictimStanding };
+  readonly pod: PodLoss | null;
   readonly attackers: {
     /** 0 when only NPCs did it. */
     readonly playerCount: number;
@@ -265,6 +267,7 @@ export class GetRecentKillsUseCase {
         killmailId: kill.id,
         systemId: kill.systemId,
         occurredAt: kill.occurredAt,
+        pod: kill.pod,
         victim: { ...participantOf(kill.victim), standing: standingOf(kill.victim) },
         attackers: {
           playerCount: players.length,
@@ -348,9 +351,12 @@ export class GetRecentKillsUseCase {
 /** A player in an attacker list, not an NPC. */
 type Player = KillmailParticipant & { readonly characterId: number };
 
-/** The kills with a player on either side, the newest first, each with its player attackers. */
-function recordsOf(kills: readonly Killmail[]): { kill: Killmail; players: Player[] }[] {
-  return [...kills]
+/**
+ * The kills with a player on either side, the newest first, each with its player attackers. A pod
+ * lost after a ship is one with it (`mergePods`).
+ */
+function recordsOf(kills: readonly Killmail[]) {
+  return mergePods(kills)
     .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime() || b.id - a.id)
     .map((kill) => ({
       kill,

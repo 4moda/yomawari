@@ -15,12 +15,10 @@ interface ParticipantRowProps {
   count?: number;
   /** Before the portrait: "by". */
   lead?: ReactNode;
-  /** After the ticker: the kill's label. */
+  /** After the ticker: a word about the row. */
   label?: ReactNode;
   /** At the row's end: the age. */
   tail?: ReactNode;
-  /** The pilot's name opens the kill on zKillboard. */
-  link?: boolean;
   className?: string | undefined;
 }
 
@@ -35,13 +33,10 @@ export function ParticipantRow({
   lead,
   label,
   tail,
-  link = false,
   className,
 }: ParticipantRowProps) {
   const { t } = useTranslation();
-  // A structure or a deployable in a kill has no pilot.
-  const nobody = link && pilot?.characterId === null;
-  const name = pilot?.name ?? t(nobody ? "report.noPilot" : "report.unknownPilot");
+  const name = pilot?.name ?? t("report.unknownPilot");
   const shipName = ship.shipName ?? t("report.unknownShip");
   const groups = [pilot?.corporationName, pilot?.allianceName].filter((n) => !!n);
   const tag = pilot?.ticker ?? pilot?.allianceName ?? pilot?.corporationName ?? null;
@@ -72,23 +67,7 @@ export function ParticipantRow({
         <span>{count > 1 ? t("report.shipCount", { ship: shipName, count }) : shipName}</span>
       </span>
       <span className={styles.who} title={[name, ...groups].join(" · ")}>
-        {link ? (
-          <a
-            className={styles.name}
-            href={pilot?.link ?? undefined}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={t("report.killLink", { pilot: name })}
-            // A link of its own: not the click of the card around it, which goes to the map.
-            onClick={(event) => {
-              event.stopPropagation();
-            }}
-          >
-            {name}
-          </a>
-        ) : (
-          <span className={`${styles.name ?? ""} ${pilot?.name ? "" : unknown}`}>{name}</span>
-        )}
+        <span className={`${styles.name ?? ""} ${pilot?.name ? "" : unknown}`}>{name}</span>
         {tag !== null && <span className={styles.tag}>{tag}</span>}
         {label}
       </span>
