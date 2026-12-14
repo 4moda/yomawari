@@ -10,6 +10,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@radix-ui/react-context-menu": "^2.4.4",
     "@yomawari/shared": "workspace:*",
     "d3-ease": "^3.0.2",
     "d3-interpolate": "^3.0.2",

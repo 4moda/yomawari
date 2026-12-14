@@ -1,0 +1,109 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { MenuCharacter, SystemMenuActions } from "../hooks/use-game-client.hook";
+import { I18nProvider } from "../providers/i18n.provider";
+import { SystemMenu } from "./system-menu.component";
+
+const system = {
+  id: 30000142,
+  name: "New Caldari",
+  securityStatus: 0.9,
+  securityBand: "high" as const,
+  regionName: "The Forge",
+};
+const pilot: MenuCharacter = { id: 90000001, name: "Test Pilot", online: true };
+
+function open(characters: readonly MenuCharacter[]) {
+  const actions = {
+    characters,
+    refresh: vi.fn<SystemMenuActions["refresh"]>(),
+    send: vi.fn<SystemMenuActions["send"]>(),
+    copyName: vi.fn<SystemMenuActions["copyName"]>(),
+  };
+  render(
+    <SystemMenu system={system} actions={actions}>
+      <p>trigger</p>
+    </SystemMenu>,
+    { wrapper: I18nProvider },
+  );
+  fireEvent.contextMenu(screen.getByText("trigger"));
+  return actions;
+}
+
+const item = (name: RegExp) => screen.getByRole("menuitem", { name });
+
+/** As the keyboard does: the arrow on the parent item opens its submenu. */
+function openSubmenu(name: RegExp) {
+  fireEvent.keyDown(item(name), { key: "ArrowRight" });
+}
+
+describe("SystemMenu", () => {
+  it("opens on a right-click with the system, the commands and the links", () => {
+    const actions = open([pilot]);
+
+    expect(screen.getByRole("menu").textContent).toContain("New Caldari 0.9 The Forge");
+    expect(actions.refresh).toHaveBeenCalledTimes(1);
+    expect(item(/zKillboard/).getAttribute("href")).toBe("https://zkillboard.com/system/30000142/");
+    expect(item(/Dotlan/).getAttribute("href")).toBe(
+      "https://evemaps.dotlan.net/system/New_Caldari",
+    );
+  });
+
+  it("sends a destination only by the character in the submenu, also when there is one", () => {
+    const actions = open([pilot]);
+
+    fireEvent.click(item(/Set destination/));
+    expect(actions.send).not.toHaveBeenCalled();
+    openSubmenu(/Set destination/);
+    fireEvent.click(item(/Test Pilot/));
+
+    expect(actions.send).toHaveBeenCalledExactlyOnceWith("destination", pilot, system);
+  });
+
+  it("adds a waypoint, shows information and copies the name", () => {
+    const actions = open([pilot]);
+    openSubmenu(/Add waypoint/);
+    fireEvent.click(item(/Test Pilot/));
+    expect(actions.send).toHaveBeenLastCalledWith("waypoint", pilot, system);
+
+    fireEvent.contextMenu(screen.getByText("trigger"));
+    fireEvent.click(item(/Show info/));
+    expect(actions.send).toHaveBeenLastCalledWith("information", pilot, system);
+
+    fireEvent.contextMenu(screen.getByText("trigger"));
+    fireEvent.click(item(/Copy name/));
+    expect(actions.copyName).toHaveBeenCalledExactlyOnceWith(system);
+  });
+
+  it("dims an offline character, who cannot be picked", () => {
+    const actions = open([{ ...pilot, online: false }]);
+
+    expect(item(/Show info/).getAttribute("data-disabled")).toBe("");
+    openSubmenu(/Set destination/);
+    const character = item(/Test Pilot/);
+    expect(character.getAttribute("aria-disabled")).toBe("true");
+    expect(character.textContent).toContain("offline");
+    fireEvent.click(character);
+
+    expect(actions.send).not.toHaveBeenCalled();
+  });
+
+  it("has no in-game commands while logged out", () => {
+    open([]);
+
+    expect(screen.queryByRole("menuitem", { name: /destination|waypoint|Show info/ })).toBeNull();
+    expect(item(/Copy name/)).toBeDefined();
+  });
+
+  it("is just its trigger without actions", () => {
+    render(
+      <SystemMenu system={system}>
+        <p>bare</p>
+      </SystemMenu>,
+      { wrapper: I18nProvider },
+    );
+    fireEvent.contextMenu(screen.getByText("bare"));
+
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+});

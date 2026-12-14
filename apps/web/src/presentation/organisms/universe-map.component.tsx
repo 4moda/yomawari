@@ -17,6 +17,7 @@ import {
 } from "d3-zoom";
 import {
   type CSSProperties,
+  type KeyboardEvent,
   memo,
   type MouseEvent,
   type PointerEvent,
@@ -62,6 +63,8 @@ import { type Pilot, PilotMarker } from "../atoms/pilot-marker.component";
 import { ZoomControls } from "../atoms/zoom-controls.component";
 import { ReportCard } from "../molecules/report-card.component";
 import { ReportMarker } from "../molecules/report-marker.component";
+import { SystemMenu } from "../molecules/system-menu.component";
+import type { SystemMenuActions } from "../hooks/use-game-client.hook";
 import { useMapHover } from "../hooks/use-map-hover.hook";
 import { useMapView } from "../hooks/use-map-view.hook";
 import type { PlayerLocation } from "../hooks/use-player-location.hook";
@@ -153,6 +156,8 @@ interface UniverseMapProps {
   reportsComplete?: boolean;
   /** The reports cannot tell the logged-in character's friends apart. */
   contactsMissing?: boolean;
+  /** What the menu of a system can do; without it the map has no menu. */
+  menu?: SystemMenuActions;
   /** A click picked the system whose dot is nearest to it (the parent selects it). */
   onPick: (id: number) => void;
   /** Where the logged-in character is: what the map follows, or a note says why it cannot. */
@@ -439,6 +444,9 @@ function frameMap(
  * and enemies who lost a ship there. Which markers show details and which move follows the view where the last gesture
  * ended (`placeReports`).
  *
+ * A right-click or long press on a system, or the Menu key or Shift+F10 for the ringed one, opens
+ * its menu (`SystemMenu`).
+ *
  * A mouse resting on a system, or the keyboard focus on a reported one, shows its card
  * (`ReportCard`); a press or a move of the map takes it away. A touch only selects.
  *
@@ -458,6 +466,7 @@ function UniverseSvg({
   modeStatus = "idle",
   selected,
   centreOn,
+  menu,
   onPick,
   player = NOT_LOCATED,
   pilots = NO_PILOTS,
@@ -860,6 +869,52 @@ function UniverseSvg({
     if (system !== null) onPick(system.id);
   };
 
+  // The system of the open menu. A key has no place on the map, so it names its system here.
+  const [menuId, setMenuId] = useState<number | null>(null);
+  const keyed = useRef<number | null>(null);
+  const menuSystem = useMemo(() => {
+    const system = universe.systems.find(({ id }) => id === menuId);
+    if (system === undefined) return null;
+    const regionName = universe.regions.find(({ id }) => id === system.regionId)?.name ?? null;
+    return { ...system, regionName };
+  }, [universe, menuId]);
+
+  // Which system the menu about to open is of: the one a key named, else the one under the press.
+  // Away from every system, no menu (and no long press).
+  const aim = (event: MouseEvent<SVGSVGElement>) => {
+    const svg = event.currentTarget;
+    const { left, top } = svg.getBoundingClientRect();
+    const view = viewOf(svg, zoomTransform(svg), { width, height }, unitRef.current);
+    const id =
+      keyed.current ??
+      nearestSystem(view, systems, { x: event.clientX - left, y: event.clientY - top })?.id;
+    if (id === undefined) event.preventDefault();
+    else setMenuId(id);
+  };
+
+  // The Menu key or Shift+F10: a right-click at the system's place, kept inside the map.
+  const openMenuByKey = (event: KeyboardEvent, id: number | null) => {
+    if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return;
+    event.preventDefault(); // or the browser makes its own contextmenu event
+    const svg = svgRef.current;
+    const system = id === null ? undefined : systemsById.get(id);
+    if (svg === null || system === undefined) return;
+    const { point, frame } = cardAnchor(svg, system);
+    const { left, top } = svg.getBoundingClientRect();
+    const within = (value: number, size: number) => Math.min(Math.max(value, 0), size);
+    keyed.current = system.id;
+    svg.dispatchEvent(
+      new window.MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+        clientX: left + within(point.x, frame.width),
+        clientY: top + within(point.y, frame.height),
+      }),
+    );
+    keyed.current = null;
+  };
+
   // Where a system is now in the frame, for its card.
   const cardAnchor = (svg: SVGSVGElement, system: { x: number; y: number }) => {
     const transform = zoomTransform(svg);
@@ -1014,6 +1069,7 @@ function UniverseSvg({
                   onBlur={hide}
                   onKeyDown={(event) => {
                     if (event.key === "Escape") hide();
+                    openMenuByKey(event, systemId);
                   }}
                   onClick={() => {
                     onPick(systemId);
@@ -1051,80 +1107,92 @@ function UniverseSvg({
       <p id={hintId} className={styles["visually-hidden"]}>
         {t("universe.hint")}
       </p>
-      <svg
-        ref={svgRef}
-        className={styles.map}
-        viewBox={`0 0 ${String(width)} ${String(height)}`}
-        preserveAspectRatio="xMidYMid meet"
-        role="img"
-        aria-label={t("universe.label")}
-        aria-describedby={hintId}
-        onClick={pick}
-        onPointerMove={hover}
-        onPointerLeave={hide}
-      >
-        {/* The zoom sets this group's transform; React does not. */}
-        <g ref={layerRef}>
-          <path className={styles.gates} d={paths.gates} />
-          {/* Ansiblex jump bridges: the same layer as the gates, dashed (SCSS). */}
-          {paths.jumpBridges !== "" && (
-            <path className={styles["jump-bridges"]} d={paths.jumpBridges} />
-          )}
-          {dotPaths.map(({ band, d }) => (
-            <path key={band} className={`${styles.dots ?? ""} ${styles[band] ?? ""}`} d={d} />
-          ))}
-          {/* Information layer: active gang danger rings scaled in screen pixels, opacity by confidence. */}
-          {gangMarkers.map(({ id, x, y, opacity, intel }) => (
-            <g
-              key={id}
-              className={`${styles["gang-ring"] ?? ""} ${intel ? (styles["gang-intel"] ?? "") : ""}`}
-              transform={`translate(${String(x)} ${String(y)})`}
-              style={{ "--gang-opacity": opacity } as CSSProperties}
-              aria-hidden="true"
-            >
-              <circle r={GANG_RING_RADIUS} />
-            </g>
-          ))}
-          {/* Above the dots and below the names; sized in screen pixels around the dot (SCSS). */}
-          {ringed !== undefined && (
-            <g
-              className={styles.ring}
-              transform={`translate(${String(ringed.x)} ${String(ringed.y)})`}
-              aria-hidden="true"
-            >
-              <circle r={RING_RADIUS} />
-            </g>
-          )}
-          {/* Information layer: under the names, so that system names stay readable. */}
-          {markers.map(({ report, x, y, detailed, orbiting }) => (
-            <ReportMarker
-              key={report.systemId}
-              report={report}
-              now={now}
-              minutes={reportMinutes}
-              x={x}
-              y={y}
-              detailed={detailed}
-              orbiting={orbiting}
-            />
-          ))}
-          <MapNames names={names} />
-          {/* On top, so that nothing hides a pilot of the viewer's. */}
-          {marked.map(({ pilot, system }) => (
-            <PilotMarker
-              raised={markers.some(
-                ({ report, detailed }) =>
-                  detailed && newestEnemies(report) !== null && report.systemId === system.id,
-              )}
-              key={pilot.characterId}
-              characterId={pilot.characterId}
-              name={pilot.name}
-              x={system.x}
-              y={system.y}
-            />
-          ))}
-        </g>
-      </svg>
+      <SystemMenu system={menuSystem} actions={menu} onOpen={hide}>
+        <svg
+          ref={svgRef}
+          className={styles.map}
+          viewBox={`0 0 ${String(width)} ${String(height)}`}
+          preserveAspectRatio="xMidYMid meet"
+          role="img"
+          aria-label={t("universe.label")}
+          aria-describedby={hintId}
+          // For the keyboard's menu of the ringed system.
+          tabIndex={menu === undefined ? undefined : 0}
+          onKeyDown={(event) => {
+            openMenuByKey(event, selected);
+          }}
+          onContextMenu={menu === undefined ? undefined : aim}
+          // A long press opens the menu without a contextmenu event (iOS).
+          onPointerDown={(event) => {
+            if (menu !== undefined && event.pointerType !== "mouse") aim(event);
+          }}
+          onClick={pick}
+          onPointerMove={hover}
+          onPointerLeave={hide}
+        >
+          {/* The zoom sets this group's transform; React does not. */}
+          <g ref={layerRef}>
+            <path className={styles.gates} d={paths.gates} />
+            {/* Ansiblex jump bridges: the same layer as the gates, dashed (SCSS). */}
+            {paths.jumpBridges !== "" && (
+              <path className={styles["jump-bridges"]} d={paths.jumpBridges} />
+            )}
+            {dotPaths.map(({ band, d }) => (
+              <path key={band} className={`${styles.dots ?? ""} ${styles[band] ?? ""}`} d={d} />
+            ))}
+            {/* Information layer: active gang danger rings scaled in screen pixels, opacity by confidence. */}
+            {gangMarkers.map(({ id, x, y, opacity, intel }) => (
+              <g
+                key={id}
+                className={`${styles["gang-ring"] ?? ""} ${intel ? (styles["gang-intel"] ?? "") : ""}`}
+                transform={`translate(${String(x)} ${String(y)})`}
+                style={{ "--gang-opacity": opacity } as CSSProperties}
+                aria-hidden="true"
+              >
+                <circle r={GANG_RING_RADIUS} />
+              </g>
+            ))}
+            {/* Above the dots and below the names; sized in screen pixels around the dot (SCSS). */}
+            {ringed !== undefined && (
+              <g
+                className={styles.ring}
+                transform={`translate(${String(ringed.x)} ${String(ringed.y)})`}
+                aria-hidden="true"
+              >
+                <circle r={RING_RADIUS} />
+              </g>
+            )}
+            {/* Information layer: under the names, so that system names stay readable. */}
+            {markers.map(({ report, x, y, detailed, orbiting }) => (
+              <ReportMarker
+                key={report.systemId}
+                report={report}
+                now={now}
+                minutes={reportMinutes}
+                x={x}
+                y={y}
+                detailed={detailed}
+                orbiting={orbiting}
+              />
+            ))}
+            <MapNames names={names} />
+            {/* On top, so that nothing hides a pilot of the viewer's. */}
+            {marked.map(({ pilot, system }) => (
+              <PilotMarker
+                raised={markers.some(
+                  ({ report, detailed }) =>
+                    detailed && newestEnemies(report) !== null && report.systemId === system.id,
+                )}
+                key={pilot.characterId}
+                characterId={pilot.characterId}
+                name={pilot.name}
+                x={system.x}
+                y={system.y}
+              />
+            ))}
+          </g>
+        </svg>
+      </SystemMenu>
       {card}
     </div>
   );

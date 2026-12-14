@@ -12,6 +12,11 @@ import {
   AUTH_ME_PATH,
 } from "@yomawari/shared/auth";
 import { DIPLOMACY_HOLDER_PATH, DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
+import {
+  GAME_INFORMATION_PATH,
+  GAME_ONLINE_PATH,
+  GAME_WAYPOINT_PATH,
+} from "@yomawari/shared/game-client";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { INGEST_EVENTS_PATH, INGEST_MAX_BODY_BYTES } from "@yomawari/shared/ingest";
 import { INTEL_REPORTS_PATH } from "@yomawari/shared/intel";
@@ -268,6 +273,16 @@ const location: ApiControllers["location"] = {
     ),
 };
 
+/** Echoes what it was given, so a spec sees what the route passed on. */
+const gameClient: ApiControllers["gameClient"] = {
+  online: ({ token }) => Promise.resolve({ online: token !== null }),
+  waypoint: () => Promise.resolve({ status: "sent" }),
+  information: (body, characterId) =>
+    Promise.resolve(
+      body === characterId ? { status: "sent" } : apiError("forbidden", "another character"),
+    ),
+};
+
 const ingest: ApiControllers["ingest"] = {
   refuse: (cookies) =>
     Promise.resolve(
@@ -316,6 +331,7 @@ const controllers = {
   local,
   threat,
   location,
+  gameClient,
   ingest,
   intel,
 };
@@ -850,6 +866,30 @@ describe("createApiRoutes", () => {
       status: 401,
       cookies: [{ name: "yomawari_session", value: "", maxAgeSeconds: 0 }],
     });
+  });
+
+  it("routes the game client commands for a logged-in character only", async () => {
+    const session = { yomawari_session: "s1" };
+    const information = find("POST", GAME_INFORMATION_PATH);
+
+    expect(await route(GAME_ONLINE_PATH).handle({ query: {}, cookies: session })).toMatchObject({
+      status: 200,
+      noStore: true,
+    });
+    expect(
+      await find("POST", GAME_WAYPOINT_PATH).handle({ query: {}, cookies: session, body: {} }),
+    ).toEqual({ status: 200, body: { status: "sent" }, cookies: [], noStore: true });
+    // The session's character reaches the controller, and its refusal becomes a 403.
+    expect(await information.handle({ query: {}, cookies: session, body: 90000001 })).toMatchObject(
+      { status: 200 },
+    );
+    expect(await information.handle({ query: {}, cookies: session, body: 1 })).toMatchObject({
+      status: 403,
+    });
+    for (const path of [GAME_WAYPOINT_PATH, GAME_INFORMATION_PATH]) {
+      expect(await find("POST", path).handle(noCookies)).toMatchObject({ status: 401 });
+    }
+    expect(await route(GAME_ONLINE_PATH).handle(noCookies)).toMatchObject({ status: 401 });
   });
 
   it("routes GET /api/activity/systems to the activity controller and maps unavailable to 503", async () => {

@@ -4,6 +4,7 @@ import { ActivityApiClient } from "./infrastructure/activity-api.client";
 import { AuthApiClient } from "./infrastructure/auth-api.client";
 import { DiplomacyApiClient } from "./infrastructure/diplomacy-api.client";
 import { BrowserLogFolders } from "./infrastructure/browser-log-folder.repository";
+import { GameClientApiClient } from "./infrastructure/game-client-api.client";
 import { IngestApiClient } from "./infrastructure/ingest-api.client";
 import { IntelApiClient } from "./infrastructure/intel-api.client";
 import { JumpBridgesApiClient } from "./infrastructure/jump-bridges-api.client";
@@ -20,6 +21,7 @@ import { ActivityApiProvider } from "./presentation/providers/activity-api.provi
 import { AlertsProvider } from "./presentation/providers/alerts.provider";
 import { AuthApiProvider } from "./presentation/providers/auth-api.provider";
 import { DiplomacyApiProvider } from "./presentation/providers/diplomacy-api.provider";
+import { GameClientApiProvider } from "./presentation/providers/game-client-api.provider";
 import { I18nProvider } from "./presentation/providers/i18n.provider";
 import { IntelApiProvider } from "./presentation/providers/intel-api.provider";
 import { IntelLogsProvider } from "./presentation/providers/intel-logs.provider";
@@ -60,7 +62,9 @@ createRoot(root).render(
                                 timer={new WorkerPollTimer()}
                                 sound={new WebAudioAlertSound()}
                               >
-                                <SitePage />
+                                <GameClientApiProvider api={new GameClientApiClient()}>
+                                  <SitePage />
+                                </GameClientApiProvider>
                               </AlertsProvider>
                             </IntelApiProvider>
                           </IntelLogsProvider>

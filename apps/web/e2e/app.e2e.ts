@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 // A selected system asks for its statistics, killmails and sovereignty, which would reach ESI and
 // zKillboard through the E2E server. Nothing happened anywhere, unless a test says otherwise.
@@ -2720,4 +2720,163 @@ test("the alerts say that they stopped when the session ends behind the game (se
   await expect(stopped).toHaveCount(0);
   expect(await played()).toHaveLength(2);
   expect(asked).toBe(askedWhenStopped);
+});
+
+/**
+ * A logged-in character for the system menu. The game client API is answered here, so no command
+ * goes to any server, let alone to a game; `commands` collects what the page sent.
+ */
+async function mockGameClient(page: Page, state: { online: boolean; answer?: string }) {
+  const commands: { path: string; body: unknown }[] = [];
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({
+      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+    }),
+  );
+  await page.route("**/api/game/**", (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "GET") return route.fulfill({ json: { online: state.online } });
+    commands.push({ path, body: request.postDataJSON() as unknown });
+    return route.fulfill({ json: { status: state.answer ?? "sent" } });
+  });
+  await page.route("https://images.evetech.net/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
+    }),
+  );
+  return commands;
+}
+
+/** Centres Jita with the search, and says where its ring is on the screen. */
+async function findJita(page: Page) {
+  const map = page.getByRole("img", { name: "Universe map" });
+  await page.getByLabel("Find a system").fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
+  // The dock opens on a pick and moves the middle of the map: wait for it, then close it.
+  await page.getByRole("button", { name: "Close the system dock" }).click();
+  await expect(map.getByText("Jita", { exact: true })).toBeVisible();
+  const ring = await map.locator("circle").boundingBox();
+  if (ring === null) throw new Error("no ring");
+  return { map, x: ring.x + ring.width / 2, y: ring.y + ring.height / 2 };
+}
+
+test("the system menu sends a destination only by the character picked in its submenu (server mocked)", async ({
+  page,
+}) => {
+  const commands = await mockGameClient(page, { online: true });
+  await page.goto("/");
+  const { x, y } = await findJita(page);
+
+  await page.mouse.click(x, y, { button: "right" });
+  const menu = page.getByRole("menu").first();
+  await expect(menu).toContainText("Jita");
+  await expect(menu).toContainText("The Forge");
+  await expect(page.getByRole("menuitem", { name: /zKillboard/ })).toHaveAttribute(
+    "href",
+    "https://zkillboard.com/system/30000142/",
+  );
+
+  // Pressing the parent only opens the submenu.
+  await page.getByRole("menuitem", { name: /Set destination/ }).click();
+  const character = page.getByRole("menuitem", { name: /Some Pilot/ });
+  await expect(character).toBeVisible();
+  expect(commands).toEqual([]);
+  await expect
+    .poll(() => character.locator("img").evaluate((img: HTMLImageElement) => img.complete))
+    .toBe(true);
+  await expect(page).toHaveScreenshot("system-menu.png");
+
+  await character.click();
+  await expect(page.getByRole("status").filter({ hasText: "Some Pilot" })).toContainText(
+    "destination set to Jita.",
+  );
+  expect(commands).toEqual([
+    {
+      path: "/api/game/waypoint",
+      body: { characterId: 91000001, systemId: 30000142, mode: "destination" },
+    },
+  ]);
+  await expect(page.getByRole("menu")).toHaveCount(0);
+});
+
+test("the system menu works by the keyboard, and says to log in again without the scope (server mocked)", async ({
+  page,
+}) => {
+  const commands = await mockGameClient(page, { online: true, answer: "scopeMissing" });
+  await page.goto("/");
+  const { map } = await findJita(page);
+
+  await map.focus();
+  await page.keyboard.press("Shift+F10");
+  await expect(page.getByRole("menu")).toContainText("Jita");
+  await expect(page.getByRole("menuitem", { name: /Set destination/ })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("menuitem", { name: /Some Pilot/ })).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  const notice = page.getByRole("alert").filter({ hasText: "Some Pilot" });
+  await expect(notice).toContainText("not allowed yet.");
+  await expect(notice.getByRole("link", { name: "Log in again" })).toHaveAttribute(
+    "href",
+    "/api/auth/login",
+  );
+  expect(commands).toMatchObject([{ body: { mode: "waypoint" } }]);
+  await expect(map).toBeFocused();
+  await expect(page).toHaveScreenshot("system-menu-log-in-again.png");
+
+  // The Menu key opens it too, and Escape closes it.
+  await page.keyboard.press("ContextMenu");
+  await expect(page.getByRole("menu")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  expect(commands).toHaveLength(1);
+});
+
+test("the system menu dims a character who is not in the game, also on the dock's name (server mocked)", async ({
+  page,
+}) => {
+  const commands = await mockGameClient(page, { online: false });
+  await page.goto("/");
+  const { x, y } = await findJita(page);
+  // The click opens the dock again; the menu of its system is on its name too.
+  await page.mouse.click(x, y);
+  await page.getByRole("heading", { level: 2, name: /^Jita/ }).click({ button: "right" });
+
+  await expect(page.getByRole("menuitem", { name: /Show info/ })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await page.getByRole("menuitem", { name: /Add waypoint/ }).click();
+  const character = page.getByRole("menuitem", { name: /Some Pilot/ });
+  await expect(character).toHaveAttribute("aria-disabled", "true");
+  await expect(character).toContainText("offline");
+  await expect(page).toHaveScreenshot("system-menu-offline.png");
+  await character.click({ force: true });
+  expect(commands).toEqual([]);
+});
+
+test.describe("on a touch screen", () => {
+  test.use({ hasTouch: true });
+
+  test("a long press opens the system menu (server mocked)", async ({ page }) => {
+    const commands = await mockGameClient(page, { online: true });
+    await page.goto("/");
+    const { x, y } = await findJita(page);
+
+    // Playwright has no long press: Chromium's own touch events, held past the 700 ms.
+    const touch = await page.context().newCDPSession(page);
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await expect(page.getByRole("menu")).toContainText("Jita");
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+
+    // Lifting the finger picks nothing: the menu stays, and nothing is sent.
+    await expect(page.getByRole("menu")).toHaveCount(1);
+    await page.getByRole("menuitem", { name: /Set destination/ }).tap();
+    await expect(page.getByRole("menuitem", { name: /Some Pilot/ })).toBeVisible();
+    expect(commands).toEqual([]);
+  });
 });

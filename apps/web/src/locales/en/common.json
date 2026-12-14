@@ -68,7 +68,7 @@
   },
   "universe": {
     "label": "Universe map",
-    "hint": "Click near a system to select it, or find a system by name to centre the map on it.",
+    "hint": "Click near a system to select it, or find a system by name to centre the map on it. Right-click or long-press a system for its menu; the Menu key or Shift+F10 opens the selected system's.",
     "loading": "Loading the universe map…",
     "failed": "Could not load the universe map. Reload the page to try again."
   },
@@ -196,6 +196,35 @@
     "logInAgain": "Log in again",
     "offMap": "You are in {{system}}, which is not on the universe map.",
     "offMapUnknown": "You are in a system that is not on the universe map."
+  },
+  "menu": {
+    "destination": "Set destination",
+    "waypoint": "Add waypoint",
+    "information": "Show info (in game)",
+    "copyName": "Copy name",
+    "zkillboard": "zKillboard",
+    "dotlan": "Dotlan",
+    "offline": "offline"
+  },
+  "command": {
+    "of": "{{name}}: {{what}}",
+    "logInNeeded": "not allowed yet.",
+    "destination": {
+      "done": "destination set to {{system}}.",
+      "failed": "could not set the destination to {{system}}."
+    },
+    "waypoint": {
+      "done": "waypoint added at {{system}}.",
+      "failed": "could not add a waypoint at {{system}}."
+    },
+    "information": {
+      "done": "information on {{system}} opened in the game.",
+      "failed": "could not open the information on {{system}}."
+    },
+    "copy": {
+      "done": "Copied “{{system}}”.",
+      "failed": "Could not copy “{{system}}”."
+    }
   },
   "zoom": {
     "label": "Zoom",

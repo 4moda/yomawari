@@ -8,6 +8,7 @@
     "./api-error": "./src/api-error.ts",
     "./auth": "./src/auth.ts",
     "./diplomacy": "./src/diplomacy.ts",
+    "./game-client": "./src/game-client.ts",
     "./health": "./src/health.ts",
     "./ingest": "./src/ingest.ts",
     "./intel": "./src/intel.ts",
