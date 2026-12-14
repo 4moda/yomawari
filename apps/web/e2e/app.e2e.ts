@@ -9,7 +9,9 @@ test.beforeEach(async ({ page }) => {
   );
   await page.route("**/api/activity/kills?*", (route) => {
     const systemId = Number(new URL(route.request().url()).searchParams.get("systemId"));
-    return route.fulfill({ json: { systemId, kills: [], missing: null, observedAt } });
+    return route.fulfill({
+      json: { systemId, kills: [], missing: null, personalized: true, observedAt },
+    });
   });
   await page.route("**/api/activity/recent-kills?*", (route) =>
     route.fulfill({
@@ -1404,6 +1406,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
               ),
             ],
             missing: null,
+            personalized: true,
             observedAt,
           },
         }),
@@ -1626,6 +1629,7 @@ test("the dock says when the kill list may be incomplete (server mocked)", async
         systemId: 30000142,
         kills: [],
         missing: "recent",
+        personalized: true,
         observedAt: "2026-12-12T12:00:00.000Z",
       },
     }),
@@ -1728,6 +1732,7 @@ const recordsOf = (kills: readonly ReturnType<typeof report>[]) =>
       },
       attackers: {
         playerCount: attackers.playerCount,
+        friendlyCount: 0,
         ships: attackers.ships,
         pilots: attackers.pilots.slice(0, 5),
       },
@@ -1854,6 +1859,7 @@ test("the dock says when a refresh of the kills fails (server mocked)", async ({
             systemId: 30000142,
             kills: [],
             missing: null,
+            personalized: true,
             observedAt: "2026-12-12T12:00:00.000Z",
           },
         }),

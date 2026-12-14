@@ -135,7 +135,13 @@ function fakeActivity() {
     systemKills: vi.fn<ActivityApi["systemKills"]>((systemId) =>
       Promise.resolve({
         kind: "ok",
-        value: { systemId, kills: [], missing: null, observedAt: "2026-12-09T09:00:00.000Z" },
+        value: {
+          systemId,
+          kills: [],
+          missing: null,
+          personalized: true,
+          observedAt: "2026-12-09T09:00:00.000Z",
+        },
       }),
     ),
     systems: vi.fn<ActivityApi["systems"]>(() =>

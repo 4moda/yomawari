@@ -121,6 +121,7 @@ function toRecord(record: KillRecordDto, toLocal: (time: string) => number): Kil
     attackers: {
       at,
       count: attackers.playerCount,
+      friendlyCount: attackers.friendlyCount,
       ships: attackers.ships,
       pilots: attackers.pilots.map((pilot) => ({ ...pilot, link, seenAt: at })),
     },
@@ -222,7 +223,8 @@ export function useKillReports(
             records,
             recordsTruncated,
             now,
-            complete: result?.kind === "ok" && historyFrom === null && !truncated,
+            complete:
+              result?.kind === "ok" && historyFrom === null && !truncated && !recordsTruncated,
             // Before the first answer nothing is known, so nothing is missing either.
             contactsMissing: loaded && characterId !== null && !personalized,
             loaded,

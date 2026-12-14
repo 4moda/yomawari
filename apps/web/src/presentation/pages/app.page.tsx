@@ -293,7 +293,9 @@ export function AppPage() {
             dock: (
               <SystemDock
                 // A new system starts at the top of its list.
-                key={selectedSystem.id}
+                // Also by who looks: the standings in the list are theirs.
+                key={`${String(characterId)}:${String(selectedSystem.id)}`}
+                loggedIn={characterId !== null}
                 system={selectedSystem}
                 jumps={distances?.get(selectedSystem.id) ?? null}
                 sovereignty={held}

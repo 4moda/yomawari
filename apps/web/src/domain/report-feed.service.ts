@@ -16,6 +16,9 @@ export interface FeedFilter {
 }
 
 /** Where the feed starts until the user chooses otherwise. */
+/** The choices of the jumps filter, besides any distance (null). */
+export const FEED_MAX_JUMPS = [1, 3, 5, 10, 15, 20];
+
 export const DEFAULT_FEED_FILTER: FeedFilter = { sort: "nearest", kind: "all", maxJumps: 10 };
 
 export interface FeedEntry {

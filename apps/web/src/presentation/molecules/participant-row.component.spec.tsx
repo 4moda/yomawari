@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import type { ReportPilot } from "../../domain/report.value";
 import { I18nProvider } from "../providers/i18n.provider";
 import { ParticipantRow } from "./participant-row.component";
@@ -54,5 +54,19 @@ describe("ParticipantRow", () => {
     expect(screen.getByRole("link", { name: /No pilot.*zKillboard/ }).getAttribute("href")).toBe(
       "https://zkillboard.com/kill/7/",
     );
+  });
+
+  it("keeps the click of its link from what holds the row", () => {
+    const click = vi.fn();
+    render(
+      <ul onClick={click}>
+        <ParticipantRow pilot={pilot} ship={pilot} link />
+      </ul>,
+      { wrapper: I18nProvider },
+    );
+
+    fireEvent.click(screen.getByRole("link"));
+
+    expect(click).not.toHaveBeenCalled();
   });
 });

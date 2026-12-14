@@ -1,7 +1,7 @@
 import {
   RECENT_KILL_ATTACKERS_MAX,
   RECENT_KILL_PILOTS_MAX,
-  RECENT_KILL_RECORDS_MAX,
+  RECENT_KILL_RECORDS_PER_SYSTEM,
   RECENT_KILLS_MAX,
 } from "@yomawari/shared/activity";
 import { REPORT_MINUTES_DEFAULT, type ReportMinutes } from "@yomawari/shared/settings";
@@ -106,8 +106,10 @@ export interface KillRecord {
     /** 0 when only NPCs did it. */
     readonly playerCount: number;
     readonly ships: readonly Omit<ShipTally, "friendlyCount">[];
-    /** A bounded list. */
-    readonly pilots: readonly Combatant[];
+    /** How many of them are the viewer or their friends. */
+    readonly friendlyCount: number;
+    /** A bounded list: not friends first. */
+    readonly pilots: readonly (Combatant & { readonly friendly: boolean })[];
   };
 }
 
@@ -173,7 +175,20 @@ export class GetRecentKillsUseCase {
       this.inFlight.set(minutes, loading);
     }
     const [loaded, friends] = await Promise.all([loading, this.friendSource.friendsOf(viewer)]);
-    const { systems, records, groups, since, observedAt } = loaded;
+    const { systems, groups, since, observedAt } = loaded;
+    // The viewer is their own friend, also in an NPC corporation, which makes no one else one.
+    const standingOf = (who: KillmailParticipant): VictimStanding =>
+      viewer !== null && who.characterId === viewer.characterId ? "friendly" : friends.bandOf(who);
+    const isFriend = (who: KillmailParticipant) => standingOf(who) === "friendly";
+    const records = loaded.records.map(({ kill, players }) => ({
+      kill,
+      players,
+      friendlyCount: players.filter(isFriend).length,
+      // Stable: the others first, so that friends do not push them off the list.
+      listed: [...players]
+        .sort((a, b) => Number(isFriend(a)) - Number(isFriend(b)))
+        .slice(0, RECENT_KILL_ATTACKERS_MAX),
+    }));
     const sides = systems.map((system) => ({
       system,
       attackers: sideOf(system.attackers, friends),
@@ -191,8 +206,8 @@ export class GetRecentKillsUseCase {
       // The counts by ship are over everyone, so their ships are named too.
       for (const { shipTypeId } of [...attackers.players, ...losses.players]) add(shipTypeId);
     }
-    for (const { kill, players } of records) {
-      for (const who of [kill.victim, ...players.slice(0, RECENT_KILL_ATTACKERS_MAX)]) {
+    for (const { kill, players, listed } of records) {
+      for (const who of [kill.victim, ...listed]) {
         add(who.shipTypeId, who.characterId, who.corporationId, who.allianceId);
       }
       for (const { shipTypeId } of players) add(shipTypeId);
@@ -226,14 +241,11 @@ export class GetRecentKillsUseCase {
       pilots: listed.map(pilotOf(friendly)),
     });
 
-    const listed = records.flatMap(({ kill, players }) => [
-      kill.victim,
-      ...players.slice(0, RECENT_KILL_ATTACKERS_MAX),
-    ]);
+    const shown = records.flatMap(({ kill, listed }) => [kill.victim, ...listed]);
     const tickers = this.tickerSource.knownTickers(
       // An alliance's ticker is shown before the corporation's, which is then not needed.
-      listed.flatMap((w) => (w.allianceId === null && w.corporationId ? [w.corporationId] : [])),
-      listed.flatMap(({ allianceId }) => (allianceId === null ? [] : [allianceId])),
+      shown.flatMap((w) => (w.allianceId === null && w.corporationId ? [w.corporationId] : [])),
+      shown.flatMap(({ allianceId }) => (allianceId === null ? [] : [allianceId])),
     );
     const participantOf = (who: KillmailParticipant): Combatant => ({
       characterId: who.characterId,
@@ -247,12 +259,9 @@ export class GetRecentKillsUseCase {
       shipName: nameOf(who.shipTypeId),
       ticker: tickers.get(who.allianceId ?? who.corporationId ?? 0) ?? null,
     });
-    // The viewer is their own friend, also in an NPC corporation, which makes no one else one.
-    const standingOf = (who: KillmailParticipant): VictimStanding =>
-      viewer !== null && who.characterId === viewer.characterId ? "friendly" : friends.bandOf(who);
 
     return {
-      records: records.map(({ kill, players }) => ({
+      records: records.map(({ kill, players, friendlyCount, listed }) => ({
         killmailId: kill.id,
         systemId: kill.systemId,
         occurredAt: kill.occurredAt,
@@ -265,7 +274,8 @@ export class GetRecentKillsUseCase {
             shipName: nameOf(shipTypeId),
             count,
           })),
-          pilots: players.slice(0, RECENT_KILL_ATTACKERS_MAX).map(participantOf),
+          friendlyCount,
+          pilots: listed.map((who) => ({ ...participantOf(who), friendly: isFriend(who) })),
         },
       })),
       recordsTruncated: loaded.recordsTruncated,
@@ -302,9 +312,12 @@ export class GetRecentKillsUseCase {
       new Date(observedAt.getTime() - minutes * 60 * 1000),
     );
     const all = recentPresence(kills);
-    const allRecords = recordsOf(kills);
-    const records = allRecords.slice(0, RECENT_KILL_RECORDS_MAX);
     const systems = all.slice(0, RECENT_KILLS_MAX);
+    const allRecords = recordsOf(kills);
+    const records = boundedRecords(
+      allRecords,
+      systems.map(({ systemId }) => systemId),
+    );
     // Null only when the source lost its data meanwhile: then nothing is covered.
     const since = this.killmailSource.historySince() ?? observedAt;
 
@@ -344,6 +357,23 @@ function recordsOf(kills: readonly Killmail[]): { kill: Killmail; players: Playe
       players: kill.attackers.filter((who): who is Player => who.characterId !== null),
     }))
     .filter(({ kill, players }) => kill.victim.characterId !== null || players.length > 0);
+}
+
+/**
+ * The newest kills of each system, for every system of the map's reports, and for others (where
+ * all have moved on) while there is room.
+ */
+function boundedRecords<T extends { readonly kill: Killmail }>(
+  records: readonly T[],
+  reported: readonly SystemId[],
+): T[] {
+  const counts = new Map<SystemId, number>(reported.map((systemId) => [systemId, 0]));
+  return records.filter(({ kill }) => {
+    const count = counts.get(kill.systemId) ?? (counts.size < RECENT_KILLS_MAX ? 0 : null);
+    if (count === null || count >= RECENT_KILL_RECORDS_PER_SYSTEM) return false;
+    counts.set(kill.systemId, count + 1);
+    return true;
+  });
 }
 
 /** Tells the friends of one side apart and chooses whom to list: the others first. */

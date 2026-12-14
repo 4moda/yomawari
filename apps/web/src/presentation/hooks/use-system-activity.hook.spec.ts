@@ -31,7 +31,10 @@ function fakeApi() {
     ),
     recentKills: vi.fn<ActivityApi["recentKills"]>(),
     systemKills: vi.fn<ActivityApi["systemKills"]>((systemId) =>
-      Promise.resolve({ kind: "ok", value: { systemId, kills: [], missing: null, observedAt } }),
+      Promise.resolve({
+        kind: "ok",
+        value: { systemId, kills: [], missing: null, personalized: true, observedAt },
+      }),
     ),
   };
 }
@@ -104,7 +107,7 @@ describe("useSystemActivity", () => {
     await waitFor(() => {
       expect(result.current.kills).toEqual({
         status: "ok",
-        value: { systemId: JITA, kills: [], missing: null, observedAt },
+        value: { systemId: JITA, kills: [], missing: null, personalized: true, observedAt },
       });
     });
     expect(result.current.stats).toMatchObject({ status: "ok", value: { shipJumps: 250 } });
@@ -136,7 +139,10 @@ describe("useSystemActivity", () => {
       (systemId) =>
         new Promise((resolve) => {
           answerJita = () => {
-            resolve({ kind: "ok", value: { systemId, kills: [], missing: null, observedAt } });
+            resolve({
+              kind: "ok",
+              value: { systemId, kills: [], missing: null, personalized: true, observedAt },
+            });
           };
         }),
     );

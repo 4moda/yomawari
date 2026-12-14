@@ -55,6 +55,7 @@ describe("ActivityApiClient", () => {
         },
       ],
       missing: "older",
+      personalized: true,
       observedAt: "2026-12-09T09:00:00.000Z",
     };
     const fetchFn = answering(200, kills);
@@ -194,7 +195,12 @@ describe("ActivityApiClient", () => {
           systemId: 30000142,
           occurredAt: "2026-12-12T11:59:00.000Z",
           victim: { ...who, ticker: "TICK", standing: "bad" },
-          attackers: { playerCount: 1, ships: [], pilots: [{ ...who, ticker: null }] },
+          attackers: {
+            playerCount: 1,
+            friendlyCount: 1,
+            ships: [],
+            pilots: [{ ...who, ticker: null, friendly: true }],
+          },
         },
       ],
       recordsTruncated: false,

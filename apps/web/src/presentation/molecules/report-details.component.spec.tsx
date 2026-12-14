@@ -22,7 +22,7 @@ const kills: KillRecord[] = [1, 2, 3].map((killmailId) => ({
   systemId: 30000142,
   at: NOW - 120_000,
   victim: { ...pilot, standing: "neutral" },
-  attackers: { at: NOW - 120_000, count: 0, ships: [], pilots: [] },
+  attackers: { at: NOW - 120_000, count: 0, friendlyCount: 0, ships: [], pilots: [] },
 }));
 const report: Report = { systemId: 30000142, enemies: null, losses: null };
 
@@ -56,7 +56,7 @@ describe("ReportDetails", () => {
   it("does not claim there is no report while the reports are not all in", () => {
     const { text } = show(undefined, [], false);
 
-    expect(text).toContain("still coming in");
+    expect(text).toContain("Not all reports");
     expect(text).not.toContain("No reports");
   });
 

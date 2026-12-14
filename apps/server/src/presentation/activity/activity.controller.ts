@@ -122,7 +122,7 @@ export class ActivityController {
       return apiError("badRequest", `${ACTIVITY_SYSTEM_ID_PARAM} must be a solar system id`);
     }
     try {
-      const { kills, missing, observedAt } = await this.getSystemKills.execute(
+      const { kills, missing, personalized, observedAt } = await this.getSystemKills.execute(
         toSystemId(systemId),
         viewer,
       );
@@ -130,6 +130,7 @@ export class ActivityController {
         systemId,
         kills: kills.map((kill) => ({ ...kill, occurredAt: kill.occurredAt.toISOString() })),
         missing,
+        personalized,
         observedAt: observedAt.toISOString(),
       };
     } catch (error) {

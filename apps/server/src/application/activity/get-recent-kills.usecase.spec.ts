@@ -1,7 +1,7 @@
 import {
   RECENT_KILL_ATTACKERS_MAX,
   RECENT_KILL_PILOTS_MAX,
-  RECENT_KILL_RECORDS_MAX,
+  RECENT_KILL_RECORDS_PER_SYSTEM,
   RECENT_KILLS_MAX,
 } from "@yomawari/shared/activity";
 import { describe, expect, it, vi } from "vitest";
@@ -339,7 +339,12 @@ describe("GetRecentKillsUseCase", () => {
     expect(records[0]?.attackers.ships).toEqual([
       { shipTypeId: SABRE, shipGroupId: 541, shipName: null, count: RECENT_KILL_ATTACKERS_MAX + 2 },
     ]);
-    expect(records[1]?.attackers).toEqual({ playerCount: 0, ships: [], pilots: [] });
+    expect(records[1]?.attackers).toEqual({
+      playerCount: 0,
+      friendlyCount: 0,
+      ships: [],
+      pilots: [],
+    });
     // The map's side of the system stays as it was: the friend is only counted apart.
     expect(kills[0]?.losses).toMatchObject({ playerCount: 1, friendlyCount: 1 });
   });
@@ -361,17 +366,56 @@ describe("GetRecentKillsUseCase", () => {
     expect(records.map((r) => r.victim.standing)).toEqual(["bad", "terrible", "neutral"]);
   });
 
-  it("records no kill without a player, and no more than the maximum", async () => {
+  it("tells the friends among those who did a kill, and lists the others first", async () => {
+    const friend = { ...pilot(95), allianceId: 99 };
+    const others = Array.from({ length: RECENT_KILL_ATTACKERS_MAX }, (_, i) => pilot(200 + i));
+    const { useCase } = setUp([kill(1, 30000142, 1, [friend, ...others])]);
+
+    const mine = (await useCase.execute(VIEWER)).records[0]?.attackers;
+    const anyone = (await useCase.execute()).records[0]?.attackers;
+
+    expect(mine?.friendlyCount).toBe(1);
+    expect(mine?.pilots.map((p) => p.friendly)).toEqual([false, false, false, false, false]);
+    expect(anyone?.friendlyCount).toBe(0);
+    expect(anyone?.pilots[0]?.characterId).toBe(95);
+    const few = setUp([kill(1, 30000142, 1, [friend, pilot(200)])]).useCase;
+    expect((await few.execute(VIEWER)).records[0]?.attackers.pilots).toMatchObject([
+      { characterId: 200, friendly: false },
+      { characterId: 95, friendly: true },
+    ]);
+  });
+
+  it("records no kill without a player", async () => {
     const npc = kill(1, 30000142, 1, [NOBODY], NOBODY);
     expect((await setUp([npc]).useCase.execute()).records).toEqual([]);
+  });
 
-    const kills = Array.from({ length: RECENT_KILL_RECORDS_MAX + 1 }, (_, i) =>
+  it("bounds the records of each system, so that a busy one does not push another's out", async () => {
+    const busy = Array.from({ length: RECENT_KILL_RECORDS_PER_SYSTEM * 30 }, (_, i) =>
       kill(i + 1, 30000142, 1, [pilot(92)]),
     );
-    const result = await setUp(kills).useCase.execute();
+    // Older than all of the busy system's.
+    const quiet = kill(9000, 30000144, 9, [pilot(93)]);
+    const result = await setUp([...busy, quiet]).useCase.execute();
 
-    expect(result.records).toHaveLength(RECENT_KILL_RECORDS_MAX);
+    expect(result.records).toHaveLength(RECENT_KILL_RECORDS_PER_SYSTEM + 1);
+    expect(result.records.at(-1)?.systemId).toBe(30000144);
     expect(result.recordsTruncated).toBe(true);
+  });
+
+  it("has records for every system of the map, also beyond the newest with only records", async () => {
+    // Pilot 92 moves through more systems than are reported: only the last one has a presence, the
+    // others only records. An older system with its own player is still reported and recorded.
+    const moves = Array.from({ length: RECENT_KILLS_MAX + 5 }, (_, i) =>
+      kill(i + 1, 30000200 + i, 1, [pilot(92)]),
+    );
+    const quiet = kill(9000, 30000144, 9, [pilot(93)]);
+    const { records, kills, recordsTruncated } = await setUp([...moves, quiet]).useCase.execute();
+
+    const recorded = new Set(records.map((r) => r.systemId));
+    expect(kills.every((k) => recorded.has(k.systemId))).toBe(true);
+    expect(recorded.size).toBe(RECENT_KILLS_MAX);
+    expect(recordsTruncated).toBe(true);
   });
 
   it("rejects while the killmail source has no data", async () => {

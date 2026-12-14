@@ -6,7 +6,7 @@ import { KillLabel } from "./kill-label.component";
 describe("KillLabel", () => {
   it.each([
     ["friendly", "Loss", "A friend's loss"],
-    ["neutral", "Kill", "Victim with no standing"],
+    ["neutral", "Kill", "Victim with no known standing"],
     ["bad", "Kill", "Victim with bad standing"],
     ["terrible", "Kill", "Victim with terrible standing"],
   ] as const)("calls the kill of a %s victim %s", (standing, word, hint) => {

@@ -79,6 +79,10 @@ export function ParticipantRow({
             target="_blank"
             rel="noopener noreferrer"
             aria-label={t("report.killLink", { pilot: name })}
+            // A link of its own: not the click of the card around it, which goes to the map.
+            onClick={(event) => {
+              event.stopPropagation();
+            }}
           >
             {name}
           </a>

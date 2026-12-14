@@ -1,5 +1,9 @@
 import { useCallback, useState } from "react";
-import { DEFAULT_FEED_FILTER, type FeedFilter } from "../../domain/report-feed.service";
+import {
+  DEFAULT_FEED_FILTER,
+  FEED_MAX_JUMPS,
+  type FeedFilter,
+} from "../../domain/report-feed.service";
 
 const KEY = "yomawari.feed-filter";
 
@@ -16,7 +20,9 @@ function remembered(): FeedFilter {
           ? kind
           : DEFAULT_FEED_FILTER.kind,
       maxJumps:
-        maxJumps === null || typeof maxJumps === "number" ? maxJumps : DEFAULT_FEED_FILTER.maxJumps,
+        maxJumps === null || FEED_MAX_JUMPS.includes(maxJumps as number)
+          ? (maxJumps as number | null)
+          : DEFAULT_FEED_FILTER.maxJumps,
     };
   } catch {
     // A browser that refuses localStorage, or something else under the key.

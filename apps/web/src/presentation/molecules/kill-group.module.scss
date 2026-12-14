@@ -44,6 +44,18 @@
   font-size: 0.6875rem;
 }
 
+.friend-attacker {
+  border-left: 3px solid var(--color-friend);
+  padding-left: 0;
+  background-color: var(--color-tint-friendly);
+}
+
+.friend-word {
+  flex: none;
+  color: var(--color-friend);
+  font-weight: 700;
+}
+
 .note {
   overflow: hidden;
   margin: 0;

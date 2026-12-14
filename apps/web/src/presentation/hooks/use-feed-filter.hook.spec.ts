@@ -25,12 +25,16 @@ describe("useFeedFilter", () => {
     });
   });
 
-  it.each(["not json", "null", "3", '{"sort":"far","kind":"losses","maxJumps":"5"}'])(
-    "takes the default for a stored %s",
-    (stored) => {
-      window.localStorage.setItem(KEY, stored);
+  it.each([
+    "not json",
+    "null",
+    "3",
+    '{"sort":"far","kind":"losses","maxJumps":"5"}',
+    '{"maxJumps":-1}',
+    '{"maxJumps":7}',
+  ])("takes the default for a stored %s", (stored) => {
+    window.localStorage.setItem(KEY, stored);
 
-      expect(renderHook(() => useFeedFilter()).result.current[0]).toEqual(DEFAULT_FEED_FILTER);
-    },
-  );
+    expect(renderHook(() => useFeedFilter()).result.current[0]).toEqual(DEFAULT_FEED_FILTER);
+  });
 });

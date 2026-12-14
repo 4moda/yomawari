@@ -62,6 +62,8 @@ export interface ReportPilot extends ReportShip {
   readonly allianceName: string | null;
   /** Their alliance's ticker, else the corporation's; only kills and intel carry it. */
   readonly ticker?: string | null;
+  /** The viewer or their friend: only told of those who did a kill. */
+  readonly friendly?: boolean;
   /** Where to read more about this sighting; null for nowhere. */
   readonly link: string | null;
   readonly seenAt: number;
@@ -84,7 +86,7 @@ export interface KillRecord {
   readonly at: number;
   readonly victim: ReportPilot & { readonly standing: VictimStanding };
   /** The players who did it; a `count` of 0 means NPCs only. */
-  readonly attackers: Sighting;
+  readonly attackers: Sighting & { readonly friendlyCount: number };
 }
 
 /**

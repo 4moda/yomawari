@@ -41,11 +41,13 @@ export interface SystemKillsResult {
   readonly kills: readonly SystemKill[];
   /** What may be missing from `kills` (`SystemKillsResponse.missing`). */
   readonly missing: SystemKillsResponse["missing"];
+  /** Whether the viewer's standings were read. */
+  readonly personalized: boolean;
   readonly observedAt: Date;
 }
 
 /** What is the same for every viewer: the kills, with the ids to tell friends by. */
-type Loaded = Omit<SystemKillsResult, "kills"> & {
+type Loaded = Omit<SystemKillsResult, "kills" | "personalized"> & {
   readonly kills: readonly (Omit<SystemKill, "victimStanding"> & {
     readonly victim: SystemKillmail["victim"];
   })[];
@@ -76,6 +78,7 @@ export class GetSystemKillsUseCase {
     ]);
     return {
       ...loaded,
+      personalized: friends.personalized,
       kills: loaded.kills.map(({ victim, ...kill }) => ({
         ...kill,
         victimStanding:

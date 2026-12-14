@@ -91,6 +91,7 @@ const record = {
   victim: { ...pilot(3, "2026-12-12T11:58:00.000Z"), ticker: null, standing: "friendly" as const },
   attackers: {
     playerCount: 1,
+    friendlyCount: 0,
     ships: [{ shipTypeId: 22456, shipGroupId: 541, shipName: "Sabre", count: 1 }],
     pilots: [{ ...pilot(1, "2026-12-12T11:58:00.000Z"), ticker: null }],
   },

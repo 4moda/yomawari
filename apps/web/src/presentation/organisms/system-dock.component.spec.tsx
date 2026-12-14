@@ -1,3 +1,4 @@
+import type { SystemKillsResponse } from "@yomawari/shared/activity";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ActivityApi } from "../../application/activity-api.port";
@@ -54,6 +55,7 @@ function fakeApi() {
             },
           ],
           missing: null,
+          personalized: true,
           observedAt,
         },
       }),
@@ -65,7 +67,14 @@ function show(api: ActivityApi = fakeApi(), props: Partial<Parameters<typeof Sys
   render(
     <I18nProvider>
       <ActivityApiProvider api={api}>
-        <SystemDock system={jita} jumps={null} sovereignty={null} onClose={() => {}} {...props} />
+        <SystemDock
+          system={jita}
+          jumps={null}
+          sovereignty={null}
+          loggedIn
+          onClose={() => {}}
+          {...props}
+        />
       </ActivityApiProvider>
     </I18nProvider>,
   );
@@ -98,6 +107,21 @@ describe("SystemDock", () => {
     expect(dock.textContent).not.toContain("Sovereignty");
   });
 
+  it.each([
+    [true, "Could not read your contacts: friends may show as enemies."],
+    [false, "Logged out: friends are not told apart."],
+  ])("says that friends are not told apart (logged in: %s)", async (loggedIn, note) => {
+    const api = fakeApi();
+    const value = (await api.systemKills(jita.id)) as { value: SystemKillsResponse };
+    api.systemKills.mockResolvedValue({
+      kind: "ok",
+      value: { ...value.value, personalized: false },
+    });
+    show(api, { loggedIn });
+
+    expect(await screen.findByText(note)).toBeTruthy();
+  });
+
   it("links to the system on zKillboard and Dotlan in a new tab", () => {
     show(fakeApi(), { system: { ...jita, name: "New Caldari" } });
 
@@ -127,7 +151,7 @@ describe("SystemDock", () => {
     const api = fakeApi();
     api.systemKills.mockResolvedValue({
       kind: "ok",
-      value: { systemId: jita.id, kills: [], missing: null, observedAt },
+      value: { systemId: jita.id, kills: [], missing: null, personalized: true, observedAt },
     });
     show(api);
 
@@ -141,7 +165,7 @@ describe("SystemDock", () => {
     const api = fakeApi();
     api.systemKills.mockResolvedValue({
       kind: "ok",
-      value: { systemId: jita.id, kills: [], missing, observedAt },
+      value: { systemId: jita.id, kills: [], missing, personalized: true, observedAt },
     });
     show(api);
 

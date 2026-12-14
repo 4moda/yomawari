@@ -34,7 +34,12 @@ export function KillGroup({ kills, now }: KillGroupProps) {
       : [],
   );
   const more = unlisted(attackers, pilots, false);
-  const moreText = t("report.moreAttackers", { count: more, ships: rest.join(", ") });
+  const hiddenFriends =
+    attackers.friendlyCount - pilots.filter(({ pilot }) => pilot.friendly).length;
+  const moreText = [
+    t("report.moreAttackers", { count: more, ships: rest.join(", ") }),
+    ...(hiddenFriends > 0 ? [t("report.moreFriends", { count: hiddenFriends })] : []),
+  ].join(" · ");
 
   return (
     <li className={styles.group}>
@@ -56,7 +61,13 @@ export function KillGroup({ kills, now }: KillGroupProps) {
             pilot={pilot}
             ship={pilot}
             lead={i === 0 ? t("report.by") : null}
-            className={styles.attacker}
+            // A friend among them must not read as an enemy: the word as well as the colour.
+            label={
+              pilot.friendly ? (
+                <span className={styles["friend-word"]}>{t("report.friend")}</span>
+              ) : null
+            }
+            className={`${styles.attacker ?? ""} ${pilot.friendly ? (styles["friend-attacker"] ?? "") : ""}`}
           />
         ))}
       </ul>

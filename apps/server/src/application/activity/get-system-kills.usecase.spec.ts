@@ -119,6 +119,8 @@ describe("GetSystemKillsUseCase", () => {
       useCase.execute(TAMA),
     ]);
 
+    expect(mine.personalized).toBe(true);
+    expect(anyone.personalized).toBe(false);
     expect(mine.kills.map((k) => k.victimStanding)).toEqual(["friendly", "friendly", "terrible"]);
     expect(anyone.kills.map((k) => k.victimStanding)).toEqual(["neutral", "neutral", "neutral"]);
     expect(fetchSystemKills).toHaveBeenCalledTimes(1);

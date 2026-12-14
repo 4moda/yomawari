@@ -109,6 +109,7 @@ describe("byAttackers", () => {
     attackers: {
       at: 0,
       count: pilots.length,
+      friendlyCount: 0,
       ships: [],
       pilots: pilots.map((characterId) => ({ characterId }) as KillRecord["victim"]),
     },

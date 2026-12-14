@@ -300,6 +300,7 @@ describe("ActivityController", () => {
         },
       ],
       missing: null,
+      personalized: false,
       observedAt: "2026-12-08T12:00:00.000Z",
     });
   });

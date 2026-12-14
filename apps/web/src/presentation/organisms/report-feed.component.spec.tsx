@@ -26,7 +26,7 @@ const kill = (systemId: number, killmailId: number): KillRecord => ({
   systemId,
   at: 0,
   victim: { ...pilot(killmailId), standing: "neutral" },
-  attackers: { at: 0, count: 0, ships: [], pilots: [] },
+  attackers: { at: 0, count: 0, friendlyCount: 0, ships: [], pilots: [] },
 });
 const read: Reports = {
   minutes: 30,
@@ -248,7 +248,13 @@ describe("ReportFeed", () => {
       { ...mine, victim: { ...mine.victim, standing: "friendly" as const } },
       {
         ...kill(1, 10),
-        attackers: { at: 0, count: 1, ships: [], pilots: [{ ...pilot(7), shipName: "Sabre" }] },
+        attackers: {
+          at: 0,
+          count: 1,
+          friendlyCount: 0,
+          ships: [],
+          pilots: [{ ...pilot(7), shipName: "Sabre" }],
+        },
       },
     ];
     const { text } = show({ ...read, records });
@@ -284,9 +290,16 @@ describe("ReportFeed", () => {
     expect(text()).toContain("Showing 1 of 2");
   });
 
+  it("does not say there are no reports while something is left out", () => {
+    const { text } = show({ ...read, records: [], recordsTruncated: true, complete: false });
+
+    expect(text()).toContain("No reports to show, but some were left out.");
+    expect(text()).not.toContain("No reports in the last");
+  });
+
   it("says when older kills were left out", () => {
     const { text } = show({ ...read, recordsTruncated: true });
 
-    expect(text()).toContain("older ones are left out");
+    expect(text()).toContain("the oldest of busy systems are left out");
   });
 });

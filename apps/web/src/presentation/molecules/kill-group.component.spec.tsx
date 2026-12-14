@@ -26,6 +26,7 @@ const kill: KillRecord = {
   attackers: {
     at: 0,
     count: 2,
+    friendlyCount: 0,
     ships: [{ shipTypeId: 587, shipGroupId: 25, shipName: "Rifter", count: 2 }],
     pilots: [pilot(2, "First"), pilot(3, "Second")],
   },
@@ -48,6 +49,7 @@ describe("KillGroup", () => {
     const attackers = {
       at: 0,
       count: 12,
+      friendlyCount: 0,
       ships: [
         { shipTypeId: 587, shipGroupId: 25, shipName: "Rifter", count: 9 },
         { shipTypeId: 2, shipGroupId: 26, shipName: null, count: 3 },
@@ -65,7 +67,7 @@ describe("KillGroup", () => {
     const text = show({
       ...kill,
       victim: { ...kill.victim, standing: "neutral" },
-      attackers: { at: 0, count: 0, ships: [], pilots: [] },
+      attackers: { at: 0, count: 0, friendlyCount: 0, ships: [], pilots: [] },
     });
 
     expect(text).toContain("Kill");
@@ -89,5 +91,21 @@ describe("KillGroup", () => {
 
   it("draws nothing for no kills", () => {
     expect(show([])).toBe("");
+  });
+
+  it("marks a friend among those who did it, in the rows and in the sum", () => {
+    const attackers = {
+      at: 0,
+      count: 4,
+      friendlyCount: 2,
+      ships: [{ shipTypeId: 587, shipGroupId: 25, shipName: "Rifter", count: 4 }],
+      pilots: [pilot(2, "First"), { ...pilot(3, "Second"), friendly: true }],
+    };
+
+    const text = show({ ...kill, attackers });
+
+    expect(text).toContain("SecondSOMEFriend");
+    expect(text).not.toContain("FirstSOMEFriend");
+    expect(text).toContain("+2 more: Rifter ×2 · 1 of them a friend");
   });
 });

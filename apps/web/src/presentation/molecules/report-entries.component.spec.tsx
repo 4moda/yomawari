@@ -22,7 +22,7 @@ const kill = (killmailId: number): KillRecord => ({
   systemId: 30000142,
   at: 0,
   victim: { ...pilot, shipName: "Rifter", standing: "neutral" },
-  attackers: { at: 0, count: 0, ships: [], pilots: [] },
+  attackers: { at: 0, count: 0, friendlyCount: 0, ships: [], pilots: [] },
 });
 const intel: IntelSighting = {
   at: 60_000,

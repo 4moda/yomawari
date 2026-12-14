@@ -78,6 +78,8 @@ export interface SystemKillsResponse {
    * only the live feed's kills are here.
    */
   readonly missing: "recent" | "older" | null;
+  /** Whether the viewer's standings were read: false when logged out or the contacts failed. */
+  readonly personalized: boolean;
   /** UTC ISO 8601 time of this answer. */
   readonly observedAt: string;
 }
@@ -102,10 +104,10 @@ export const RECENT_KILLS_MAX = 200;
 export const RECENT_KILL_PILOTS_MAX = 50;
 
 /**
- * The most kills `RecentKillsResponse.records` holds: the newest ones. It covers about 30 minutes
- * of all of New Eden.
+ * The most kills `RecentKillsResponse.records` holds of one system: its newest. Every system of
+ * `kills` has its records.
  */
-export const RECENT_KILL_RECORDS_MAX = 500;
+export const RECENT_KILL_RECORDS_PER_SYSTEM = 20;
 
 /** The most attackers listed for one kill; the counts are over all of them. */
 export const RECENT_KILL_ATTACKERS_MAX = 5;
@@ -140,8 +142,10 @@ export interface KillRecordDto {
     readonly playerCount: number;
     /** By ship, most first; the counts add up to `playerCount`. */
     readonly ships: readonly Omit<RecentShipDto, "friendlyCount">[];
-    /** At most `RECENT_KILL_ATTACKERS_MAX`. */
-    readonly pilots: readonly KillCombatantDto[];
+    /** How many of `playerCount` are the viewer or their friends. */
+    readonly friendlyCount: number;
+    /** At most `RECENT_KILL_ATTACKERS_MAX`, those who are not friends first. */
+    readonly pilots: readonly (KillCombatantDto & { readonly friendly: boolean })[];
   };
 }
 
@@ -232,7 +236,8 @@ export interface RecentKillsResponse {
   readonly kills: readonly RecentKillDto[];
   /**
    * Each kill of the window with a player on either side, the newest first, at most
-   * `RECENT_KILL_RECORDS_MAX`. Unlike `kills`, friends and those who have since moved on are in it.
+   * `RECENT_KILL_RECORDS_PER_SYSTEM` of a system, for every system of `kills` (and others while
+   * there is room). Unlike `kills`, friends and those who have since moved on are in it.
    */
   readonly records: readonly KillRecordDto[];
   /** Older kills were left out of `records`. */

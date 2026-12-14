@@ -163,9 +163,11 @@ export const ReportFeed = memo(function ReportFeed({
                       ? "feed.noMatches"
                       : failed
                         ? "feed.noneLeft"
-                        : state.complete
-                          ? "report.none"
-                          : "feed.noneYet",
+                        : truncated || state.recordsTruncated
+                          ? "feed.noneShown"
+                          : state.complete
+                            ? "report.none"
+                            : "feed.noneYet",
                     { minutes },
                   )}
                 </p>

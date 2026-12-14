@@ -55,6 +55,7 @@ const systemKillsResponseSchema: z.ZodType<SystemKillsResponse> = z.object({
   systemId: z.number().int(),
   kills: z.array(systemKillSchema),
   missing: z.enum(["recent", "older"]).nullable(),
+  personalized: z.boolean(),
   observedAt: z.iso.datetime(),
 });
 
@@ -136,7 +137,8 @@ const killRecordSchema: z.ZodType<KillRecordDto> = z.object({
         count: nonNegativeInt,
       }),
     ),
-    pilots: z.array(z.object(killCombatantShape)),
+    friendlyCount: nonNegativeInt,
+    pilots: z.array(z.object({ ...killCombatantShape, friendly: z.boolean() })),
   }),
 });
 
