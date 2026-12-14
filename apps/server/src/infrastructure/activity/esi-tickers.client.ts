@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import type { TickerSource } from "../../application/activity/ticker-source.port";
 import { injectable } from "../../di/injectable";
@@ -9,6 +10,8 @@ export const ESI_ALLIANCES_URL = "https://esi.evetech.net/latest/alliances/";
 const USER_AGENT = "yomawari";
 const TIMEOUT_MS = 10_000;
 const CONCURRENCY = 5;
+/** The longest `loadTickers` keeps its caller waiting. */
+export const ESI_TICKERS_WAIT_MS = 5_000;
 /** After a failure, ESI is left alone this long (it limits how many errors a client may cause). */
 export const ESI_TICKERS_RETRY_MS = 60_000;
 
@@ -22,7 +25,7 @@ export class EsiTickersClient implements TickerSource {
   /** The addresses still to be asked, by id. */
   private readonly queue = new Map<number, string>();
   private readonly loading = new Set<number>();
-  private running = 0;
+  private readonly workers = new Set<Promise<void>>();
   private retryAtMs = 0;
 
   /** The arguments can be replaced in specs so no request reaches ESI. */
@@ -48,8 +51,24 @@ export class EsiTickersClient implements TickerSource {
       }
     }
     // Each worker takes its first id off the queue before it waits, so this ends.
-    while (this.mayAsk() && this.running < CONCURRENCY && this.queue.size > 0) void this.work();
+    while (this.mayAsk() && this.workers.size < CONCURRENCY && this.queue.size > 0) {
+      const worker: Promise<void> = this.work().finally(() => this.workers.delete(worker));
+      this.workers.add(worker);
+    }
     return known;
+  }
+
+  async loadTickers(
+    corporationIds: readonly number[],
+    allianceIds: readonly number[],
+  ): Promise<ReadonlyMap<number, string>> {
+    this.knownTickers(corporationIds, allianceIds); // queues what is missing
+    // The workers stop only when the queue is empty (or ESI fails).
+    await Promise.race([
+      Promise.all(this.workers),
+      delay(ESI_TICKERS_WAIT_MS, undefined, { ref: false }),
+    ]);
+    return this.knownTickers(corporationIds, allianceIds);
   }
 
   private mayAsk(): boolean {
@@ -57,7 +76,6 @@ export class EsiTickersClient implements TickerSource {
   }
 
   private async work(): Promise<void> {
-    this.running += 1;
     while (this.mayAsk()) {
       const [next] = this.queue;
       if (next === undefined) break;
@@ -66,7 +84,6 @@ export class EsiTickersClient implements TickerSource {
       await this.load(...next);
       this.loading.delete(next[0]);
     }
-    this.running -= 1;
   }
 
   private async load(id: number, url: string): Promise<void> {

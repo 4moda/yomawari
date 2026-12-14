@@ -43,3 +43,16 @@
     outline-offset: 2px;
   }
 }
+
+// A narrow header keeps one row with the menu: the portrait stands for the name, which readers
+// still get.
+@media (width < 900px) {
+  .name {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

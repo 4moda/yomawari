@@ -91,7 +91,10 @@ function setUp(kills: Killmail[], names: [number, string][] = [], lists = listSt
     { friendsOf },
     lists,
     // Only alliance 99000001 has a ticker yet.
-    { knownTickers: () => new Map([[99000001, "SOME"]]) },
+    {
+      knownTickers: () => new Map([[99000001, "SOME"]]),
+      loadTickers: () => Promise.resolve(new Map()),
+    },
     () => new Date(nowMs),
   );
   return { useCase, fetchSystemKills, resolveNames, fetchRecentKills, historySince, pass, lists };

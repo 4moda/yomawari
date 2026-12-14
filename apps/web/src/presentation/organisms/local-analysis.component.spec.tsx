@@ -5,13 +5,16 @@ import type { LocalAnalyzeResponse, LocalPilotDto } from "@yomawari/shared/local
 import type { LocalApi } from "../../application/local-api.port";
 import { I18nProvider } from "../providers/i18n.provider";
 import { LocalApiProvider } from "../providers/local-api.provider";
-import { LocalPanel } from "./local-panel.component";
+import { LocalAnalysis } from "./local-analysis.component";
 
 const pilotBravo: LocalPilotDto = {
   name: "Pilot Bravo",
   characterId: 91000011,
   corporationId: 1000167,
   allianceId: null,
+  corporationName: null,
+  allianceName: null,
+  ticker: null,
   securityStatus: 0.5,
   birthday: "2026-11-01T00:00:00.000Z",
   isNpcCorp: true,
@@ -32,6 +35,9 @@ const leaveResponse: LocalAnalyzeResponse = {
       characterId: 91000010,
       corporationId: 98000010,
       allianceId: 99000010,
+      corporationName: null,
+      allianceName: null,
+      ticker: null,
       securityStatus: -4.2,
       birthday: "2018-04-12T00:00:00.000Z",
       isNpcCorp: false,
@@ -49,28 +55,30 @@ const leaveResponse: LocalAnalyzeResponse = {
   analyzedAt: "2026-12-09T09:15:00.000Z",
 };
 
-/** Renders the panel with a clipboard that holds `clipboard` (or refuses, when it is an Error). */
+/** Renders the analysis with a clipboard that holds `clipboard` (or refuses, when it is an Error). */
 function show(api: LocalApi, clipboard: string | Error = "Pilot Alpha\nPilot Bravo") {
   const readText = vi.fn(() =>
     clipboard instanceof Error ? Promise.reject(clipboard) : Promise.resolve(clipboard),
   );
   vi.stubGlobal("navigator", { language: "en", clipboard: { readText } });
-  render(<LocalPanel />, {
+  const onPaste = vi.fn();
+  render(<LocalAnalysis listening onPaste={onPaste} />, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <I18nProvider>
         <LocalApiProvider api={api}>{children}</LocalApiProvider>
       </I18nProvider>
     ),
   });
-  return { readText };
+  return { readText, onPaste };
 }
 
 const importButton = () => screen.getByRole("button", { name: "Import Local from clipboard" });
 const clearButton = () =>
   screen.getByRole<HTMLButtonElement>("button", { name: "Clear the result" });
-const HINT = "Copy the Local member list in EVE, then press the import button.";
+const HINT =
+  "Copy the Local member list in EVE, then press Ctrl+V here or on Intel, or use the import button.";
 
-describe("LocalPanel", () => {
+describe("LocalAnalysis", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -85,7 +93,7 @@ describe("LocalPanel", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 
-  it("analyzes the clipboard at once, shows verdict, summary and pilots, and clears", async () => {
+  it("analyzes the clipboard at once, shows verdict, counts and pilots, and clears", async () => {
     const api = {
       analyze: vi.fn<LocalApi["analyze"]>(() =>
         Promise.resolve({ kind: "ok", value: leaveResponse }),
@@ -99,15 +107,52 @@ describe("LocalPanel", () => {
     expect(api.analyze).toHaveBeenCalledWith("Pilot Alpha\nPilot Bravo");
     const status = screen.getByRole("status");
     expect(status.textContent).toContain("Leave");
-    expect(status.textContent).toContain("2 pilots · 1 hunters · 1 prey · 0 unknown · 1 hostile");
+    expect(status.textContent).toContain("In local2Hostile1Neutral0Friendly1");
     expect(status.textContent).toContain("Hostile pilot in local · Likely hunter in local");
-    expect(table.textContent).toContain("Pilot Bravo");
+    expect(table.textContent).toContain("Pilot Alpha");
+    expect(table.textContent).toContain("1 friendly pilot");
     expect(screen.queryByText(HINT)).toBeNull();
 
     fireEvent.click(clearButton());
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.getByText(HINT)).toBeTruthy();
     expect(document.activeElement).toBe(importButton());
+  });
+
+  it("analyzes a pasted list without reading the clipboard, and tells of the paste", async () => {
+    const api = {
+      analyze: vi.fn<LocalApi["analyze"]>(() =>
+        Promise.resolve({ kind: "ok", value: leaveResponse }),
+      ),
+    };
+    const { readText, onPaste } = show(api);
+
+    fireEvent.paste(document.body, { clipboardData: { getData: () => "Pilot Alpha" } });
+
+    expect(await screen.findByRole("table")).toBeTruthy();
+    expect(api.analyze).toHaveBeenCalledWith("Pilot Alpha");
+    expect(onPaste).toHaveBeenCalledTimes(1);
+    expect(readText).not.toHaveBeenCalled();
+  });
+
+  it("ignores a paste that is no Local list, and keeps the result", async () => {
+    const api = {
+      analyze: vi.fn<LocalApi["analyze"]>(() =>
+        Promise.resolve({ kind: "ok", value: leaveResponse }),
+      ),
+    };
+    const { onPaste } = show(api);
+    const paste = (text: string) =>
+      fireEvent.paste(document.body, { clipboardData: { getData: () => text } });
+    paste("Pilot Alpha");
+    await screen.findByRole("table");
+
+    paste("https://example.com/");
+    paste("hunter2");
+
+    expect(screen.getByRole("table")).toBeTruthy();
+    expect(api.analyze).toHaveBeenCalledTimes(1);
+    expect(onPaste).toHaveBeenCalledTimes(1);
   });
 
   it("shows it is busy, and drops a response that arrives after Clear", async () => {

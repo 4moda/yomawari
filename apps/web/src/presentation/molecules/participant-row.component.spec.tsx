@@ -38,10 +38,11 @@ describe("ParticipantRow", () => {
     ]);
   });
 
-  it("shows only the ticker for a pilot without a name", () => {
+  it("keeps the link to a pilot whose name is not known", () => {
     const row = show(<ParticipantRow pilot={{ ...pilot, name: null }} ship={pilot} />);
 
-    expect(row.textContent).toBe("Rifter[SOME]");
+    expect(row.textContent).toBe("RifterUnknown pilot [SOME]");
+    expect(screen.getByRole("link", { name: /^Killmails of Unknown pilot/ })).toBeTruthy();
   });
 
   it("names the alliance while its ticker is not known", () => {

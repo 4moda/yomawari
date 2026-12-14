@@ -10,6 +10,15 @@ export interface TickerSource {
     corporationIds: readonly number[],
     allianceIds: readonly number[],
   ): ReadonlyMap<number, string>;
+
+  /**
+   * The same, but waits a few seconds at most for those not known yet: for an answer that is
+   * asked for once and so cannot fill them in later.
+   */
+  loadTickers(
+    corporationIds: readonly number[],
+    allianceIds: readonly number[],
+  ): Promise<ReadonlyMap<number, string>>;
 }
 
 export const TICKER_SOURCE_TOKEN = createToken<TickerSource>("activity.TickerSource");

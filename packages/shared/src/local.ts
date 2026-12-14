@@ -53,6 +53,10 @@ export interface LocalPilotDto {
   readonly characterId: number | null;
   readonly corporationId: number | null;
   readonly allianceId: number | null;
+  readonly corporationName: string | null;
+  readonly allianceName: string | null;
+  /** Their alliance's ticker, else the corporation's; null while not known. */
+  readonly ticker: string | null;
   readonly securityStatus: number | null;
   /** UTC ISO 8601 character creation timestamp, or null when profile lookup failed. */
   readonly birthday: string | null;

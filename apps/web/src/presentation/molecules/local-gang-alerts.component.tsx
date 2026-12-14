@@ -7,7 +7,7 @@ interface LocalGangAlertsProps {
 }
 
 /**
- * Prominent danger alert cards shown in the Local panel when one or more pilots in local match an
+ * Prominent danger alert cards shown on the Capsuleers page when one or more pilots in local match an
  * active roaming gang. Displays matched count vs total gang size, last seen system, capabilities,
  * and confidence percentage.
  */

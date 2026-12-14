@@ -112,7 +112,7 @@ function makeController(
       },
       // Nothing saved yet.
       { get: () => Promise.resolve(null), put: () => Promise.resolve() },
-      { knownTickers: () => new Map() },
+      { knownTickers: () => new Map(), loadTickers: () => Promise.resolve(new Map()) },
       () => NOW,
     ),
     new GetRecentKillsUseCase(
@@ -127,7 +127,7 @@ function makeController(
             personalized: false,
           }),
       },
-      { knownTickers: () => new Map() },
+      { knownTickers: () => new Map(), loadTickers: () => Promise.resolve(new Map()) },
       () => NOW,
     ),
     // The one system of the test map.
@@ -178,7 +178,9 @@ describe("ActivityController", () => {
           }),
       },
     });
-    container.register(TICKER_SOURCE_TOKEN, { useValue: { knownTickers: () => new Map() } });
+    container.register(TICKER_SOURCE_TOKEN, {
+      useValue: { knownTickers: () => new Map(), loadTickers: () => Promise.resolve(new Map()) },
+    });
     container.register(GET_RECENT_KILLS_USECASE_TOKEN, { useClass: GetRecentKillsUseCase });
     container.register(KNOWN_SYSTEM_SOURCE_TOKEN, { useValue: { has: () => true } });
     container.register(ACTIVITY_CONTROLLER_TOKEN, { useClass: ActivityController });

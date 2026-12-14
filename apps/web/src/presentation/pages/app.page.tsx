@@ -32,7 +32,7 @@ import { IntelLogStatus } from "../molecules/intel-log-status.component";
 import { SystemSearch } from "../molecules/system-search.component";
 import { useAlertTools } from "../providers/alerts.provider";
 import { useIntelLogsFor } from "../providers/intel-logs.provider";
-import { LocalPanel } from "../organisms/local-panel.component";
+import { LocalAnalysis } from "../organisms/local-analysis.component";
 import { ReportFeed } from "../organisms/report-feed.component";
 import { SystemDock } from "../organisms/system-dock.component";
 import { UniverseMap } from "../organisms/universe-map.component";
@@ -40,13 +40,26 @@ import { AppShellTemplate } from "../templates/app-shell.template";
 import { SplitViewTemplate } from "../templates/split-view.template";
 import styles from "./app.module.scss";
 
+export type AppPageName = "intel" | "capsuleers";
+
+function show(page: AppPageName) {
+  window.location.hash = PAGE_HASH[page];
+}
+
+interface AppPageProps {
+  /** The one of the two that is shown. */
+  readonly page: AppPageName;
+  /** Whether a paste is taken as the Local list: not under the about page or the settings. */
+  readonly pasteEnabled: boolean;
+}
+
 /**
- * The map page: the whole universe, with a search to find a system, below it the dock of the
- * selected system, and beside them the information panel (Local analysis; below it the feed of
- * enemy reports). The header ends with the EVE Online login and the link to the about page; the
- * map and the panel fill the rest of the window.
+ * The two pages under one header. Intel: the whole universe, below it the dock of the selected
+ * system, beside them the feed of enemy reports. Capsuleers: the analysis of the Local list. Both
+ * stay mounted, and the alerts sound and show on both. The header has the menu, the system search
+ * (a pick goes to Intel), the EVE Online login and the link to the about page.
  */
-export function AppPage() {
+export function AppPage({ page, pasteEnabled }: AppPageProps) {
   const { t } = useTranslation();
   const [text, setText] = useState("");
   // The selected system, ringed on the map (a click, a search pick or following); null for none.
@@ -190,6 +203,7 @@ export function AppPage() {
       setNotice("search.wormhole");
       return;
     }
+    show("intel");
     setSelected(system.id);
     setFound({ id: system.id });
     setDockOpen(true);
@@ -240,6 +254,17 @@ export function AppPage() {
           <h1 ref={title} className={styles.title} tabIndex={-1}>
             {t("app.title")}
           </h1>
+          <nav className={styles.nav} aria-label={t("app.nav.label")}>
+            {(["intel", "capsuleers"] as const).map((name) => (
+              <a
+                key={name}
+                href={PAGE_HASH[name]}
+                aria-current={name === page ? "page" : undefined}
+              >
+                {t(`app.nav.${name}`)}
+              </a>
+            ))}
+          </nav>
           {/* The keyboard path to a system on the map. */}
           <SystemSearch
             text={text}
@@ -293,85 +318,94 @@ export function AppPage() {
       }
       flush
     >
-      <SplitViewTemplate
-        separatorLabel={t("panel.resize")}
-        dockSeparatorLabel={t("system.resize")}
-        panelSeparatorLabel={t("panel.resizeParts")}
-        panelLabel={t("panel.label")}
-        main={
-          <UniverseMap
-            universe={universe}
-            jumpBridges={jumpBridges}
-            reports={reports}
-            killRecords={records}
-            reportMinutes={reportMinutes}
-            now={now}
-            reportsComplete={complete}
-            contactsMissing={contactsMissing}
-            colorMode={colorMode}
-            onColorModeChange={setColorMode}
-            sovereigntyRelations={sovereignty.relations}
-            activityBySystemId={activity.bySystemId}
-            gangs={gangs.gangs}
-            modeStatus={modeStatus}
-            selected={selected}
-            centreOn={found}
-            player={player}
-            {...(pilots && { pilots })}
-            following={following}
-            onFollowingChange={setFollowing}
-            onPick={(id) => {
-              // The ring moves to the clicked system; the zoom and pan stay where they are.
-              setSelected(id);
-              setDockOpen(true);
-              setNotice((previous) => (previous === "search.wormhole" ? null : previous));
-            }}
-          />
-        }
-        {...(dockOpen &&
-          selectedSystem !== null && {
-            dock: (
-              <SystemDock
-                // A new system starts at the top of its list.
-                // Also by who looks: the standings in the list are theirs.
-                key={`${String(characterId)}:${String(selectedSystem.id)}`}
-                loggedIn={characterId !== null}
-                system={selectedSystem}
-                jumps={distances?.get(selectedSystem.id) ?? null}
-                sovereignty={held}
-                onClose={() => {
-                  setDockOpen(false);
-                  title.current?.focus();
-                }}
-              />
-            ),
-          })}
-        // A result holds what this login may see, so it does not outlive it.
-        panelTop={<LocalPanel key={characterId ?? "loggedOut"} />}
-        panelBottom={
-          <>
-            {feedWindow === null ? (
-              feed
-            ) : (
-              <div className={styles.detached}>
-                <p>{t("feed.window.detached")}</p>
-                <button type="button" onClick={closeFeedWindow}>
-                  {t("feed.window.close")}
-                </button>
-              </div>
-            )}
-            {/* A portal keeps the same React tree: texts, data and clicks work as in the panel. */}
-            {feedWindow !== null &&
-              createPortal(
-                <>
-                  <div className={styles.popup}>{alertStack}</div>
-                  <div className={styles.window}>{feed}</div>
-                </>,
-                feedWindow.document.body,
+      <div className={styles.page} hidden={page !== "intel"}>
+        <SplitViewTemplate
+          separatorLabel={t("panel.resize")}
+          dockSeparatorLabel={t("system.resize")}
+          panelLabel={t("panel.label")}
+          main={
+            <UniverseMap
+              universe={universe}
+              jumpBridges={jumpBridges}
+              reports={reports}
+              killRecords={records}
+              reportMinutes={reportMinutes}
+              now={now}
+              reportsComplete={complete}
+              contactsMissing={contactsMissing}
+              colorMode={colorMode}
+              onColorModeChange={setColorMode}
+              sovereigntyRelations={sovereignty.relations}
+              activityBySystemId={activity.bySystemId}
+              gangs={gangs.gangs}
+              modeStatus={modeStatus}
+              selected={selected}
+              centreOn={found}
+              player={player}
+              {...(pilots && { pilots })}
+              following={following}
+              onFollowingChange={setFollowing}
+              onPick={(id) => {
+                // The ring moves to the clicked system; the zoom and pan stay where they are.
+                setSelected(id);
+                setDockOpen(true);
+                setNotice((previous) => (previous === "search.wormhole" ? null : previous));
+              }}
+            />
+          }
+          {...(dockOpen &&
+            selectedSystem !== null && {
+              dock: (
+                <SystemDock
+                  // A new system starts at the top of its list.
+                  // Also by who looks: the standings in the list are theirs.
+                  key={`${String(characterId)}:${String(selectedSystem.id)}`}
+                  loggedIn={characterId !== null}
+                  system={selectedSystem}
+                  jumps={distances?.get(selectedSystem.id) ?? null}
+                  sovereignty={held}
+                  onClose={() => {
+                    setDockOpen(false);
+                    title.current?.focus();
+                  }}
+                />
+              ),
+            })}
+          panel={
+            <>
+              {feedWindow === null ? (
+                feed
+              ) : (
+                <div className={styles.detached}>
+                  <p>{t("feed.window.detached")}</p>
+                  <button type="button" onClick={closeFeedWindow}>
+                    {t("feed.window.close")}
+                  </button>
+                </div>
               )}
-          </>
-        }
-      />
+              {/* A portal keeps the same React tree: texts, data and clicks work as in the panel. */}
+              {feedWindow !== null &&
+                createPortal(
+                  <>
+                    <div className={styles.popup}>{alertStack}</div>
+                    <div className={styles.window}>{feed}</div>
+                  </>,
+                  feedWindow.document.body,
+                )}
+            </>
+          }
+        />
+      </div>
+      <div className={styles.page} hidden={page !== "capsuleers"}>
+        {/* A result holds what this login may see, so it does not outlive it. */}
+        <LocalAnalysis
+          key={characterId ?? "loggedOut"}
+          listening={pasteEnabled}
+          onPaste={() => {
+            show("capsuleers");
+          }}
+        />
+      </div>
     </AppShellTemplate>
   );
 }

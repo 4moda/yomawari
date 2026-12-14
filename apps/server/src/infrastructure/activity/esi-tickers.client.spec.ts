@@ -44,6 +44,14 @@ describe("EsiTickersClient", () => {
     ]);
   });
 
+  it("can wait for the tickers not known yet", async () => {
+    const { client } = setUp();
+
+    await expect(client.loadTickers([98000001], [99000001])).resolves.toEqual(
+      new Map([[99000001, "ALLY"]]),
+    );
+  });
+
   it("leaves ESI alone for a minute after a failure", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { client, fetchFn, pass } = setUp();

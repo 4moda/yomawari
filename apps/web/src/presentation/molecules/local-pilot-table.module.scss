@@ -3,95 +3,124 @@
   color: var(--color-text-muted);
 }
 
-.wrap {
-  overflow-x: auto;
-  border: 1px solid var(--color-text-muted);
-  border-radius: 4px;
-  background-color: var(--color-surface);
-}
-
 .table {
   width: 100%;
   border-collapse: collapse;
+  background-color: var(--color-surface);
   font-size: 0.875rem;
   text-align: left;
 
   th,
   td {
-    padding: 6px;
-    vertical-align: top;
+    padding: 4px 6px;
+    white-space: nowrap;
   }
 
   thead th {
     color: var(--color-text-muted);
+    font-size: 0.75rem;
     font-weight: 600;
   }
 
-  // A line above each pilot (its row and its reasons).
-  tbody {
+  tr {
     border-top: 1px solid var(--color-bg);
+  }
+
+  // The bar by standing, at the left edge of each row.
+  .bar {
+    width: 4px;
+    padding: 0;
+  }
+
+  // Takes the room the other columns leave, and is cut there.
+  .pilot {
+    width: 100%;
+    max-width: 0;
+    font-weight: 600;
+  }
+
+  .number {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
+  .reasons {
+    color: var(--color-text-muted);
+    font-size: 0.8125rem;
+    white-space: normal;
+  }
+
+  .recent {
+    color: var(--color-danger);
+    font-weight: 700;
   }
 }
 
-.name {
-  font-weight: 600;
-  color: var(--color-text);
-  overflow-wrap: anywhere;
-}
-
-// Side by side where there is room, one above the other in a narrow panel.
-.badges {
+.who {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  gap: 8px;
+  align-items: center;
 }
 
-.record {
-  color: var(--color-text);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.recent {
-  display: block;
-  color: var(--color-danger);
-  font-weight: 600;
-}
-
-.table .reasons {
-  padding-top: 0;
-  color: var(--color-text-muted);
-  font-size: 0.8125rem;
-}
-
-.badge {
-  display: inline-block;
-  padding: 1px 5px;
-  border: 1px solid var(--color-text-muted);
-  border-radius: 4px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.rel-friendly,
-.class-prey {
-  border-color: var(--color-ok);
-  color: var(--color-ok);
+.rel-friendly {
+  background-color: var(--color-friend);
 }
 
 .rel-neutral {
-  border-color: var(--color-text-muted);
-  color: var(--color-text-muted);
+  background-color: var(--color-text-muted);
 }
 
-.rel-hostile,
+.rel-hostile {
+  background-color: var(--color-danger);
+}
+
 .class-hunter {
-  border-color: var(--color-danger);
   color: var(--color-danger);
+  font-weight: 700;
+}
+
+.class-prey {
+  color: var(--color-ok);
 }
 
 .class-unknown {
-  border-color: var(--color-warning);
   color: var(--color-warning);
+  font-weight: 700;
+}
+
+.why,
+.friends {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--color-text);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+.why {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+
+// On a phone the ticker goes under the name, which then has the whole column.
+@media (width < 600px) {
+  .table :is(th, td):not(.bar) {
+    padding-inline: 3px;
+  }
+
+  .table .name {
+    flex-direction: column;
+  }
 }

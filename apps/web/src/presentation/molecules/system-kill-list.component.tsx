@@ -151,6 +151,7 @@ export function SystemKillList({ kills, observedAt }: SystemKillListProps) {
                 <PilotName
                   name={pilot}
                   characterId={kill.victimCharacterId}
+                  fallback={t("report.unknownPilot")}
                   who={{
                     ticker: kill.victimTicker,
                     corporationId: kill.victimCorporationId,
