@@ -1,8 +1,11 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { reportRows, unlisted, type ReportRow } from "../../domain/report-rows.service";
-import { ageMinutes, type KillRecord } from "../../domain/report.value";
-import { KillLabel } from "../atoms/kill-label.component";
+import { reportRows, shipKey, unlisted, type ReportRow } from "../../domain/report-rows.service";
+import type { KillRecord } from "../../domain/report.value";
+import { shipClass } from "../../domain/ship-class.service";
+import { ShipClassIcon } from "../atoms/ship-class-icon.component";
 import { ParticipantRow } from "./participant-row.component";
+import { VictimRow } from "./victim-row.component";
 import styles from "./kill-group.module.scss";
 
 /** How many of those who did it a short list names; the rest are summed up by ship. */
@@ -13,14 +16,22 @@ interface KillGroupProps {
   kills: readonly KillRecord[];
   /** The time ages are counted to. */
   now: number;
+  /** A line of friends can be opened (the feed; the map's hover card takes no clicks). */
+  expandable?: boolean;
 }
 
-/** A line for each victim, marked as destroyed and labelled, then once who did it. */
-export function KillGroup({ kills, now }: KillGroupProps) {
+/**
+ * A headline for each victim, then once who did it: a row each, or, when they are all friends
+ * (no threat), one line that opens to the rows.
+ */
+export function KillGroup({ kills, now, expandable = false }: KillGroupProps) {
   const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
   const attackers = kills[0]?.attackers;
   if (!attackers) return null;
-  const shown = attackers.pilots.slice(0, SHORT_ATTACKERS);
+  const { count, friendlyCount } = attackers;
+  const allFriends = count > 0 && friendlyCount >= count;
+  const shown = allFriends ? attackers.pilots : attackers.pilots.slice(0, SHORT_ATTACKERS);
   const rows = reportRows({ ...attackers, pilots: shown });
   const pilots = rows.filter((row) => row.kind === "pilot");
   const rest = rows.flatMap((row: ReportRow) =>
@@ -34,49 +45,91 @@ export function KillGroup({ kills, now }: KillGroupProps) {
       : [],
   );
   const more = unlisted(attackers, pilots, false);
-  const hiddenFriends =
-    attackers.friendlyCount - pilots.filter(({ pilot }) => pilot.friendly).length;
+  const hiddenFriends = friendlyCount - pilots.filter(({ pilot }) => pilot.friendly).length;
   const moreText = [
     t("report.moreAttackers", { count: more, ships: rest.join(", ") }),
     ...(hiddenFriends > 0 ? [t("report.moreFriends", { count: hiddenFriends })] : []),
   ].join(" · ");
 
+  // A ticker only when it is known to be everyone's: not all of a large group are listed.
+  const first = attackers.pilots[0]?.ticker ?? null;
+  const ticker =
+    attackers.pilots.length === count && attackers.pilots.every((pilot) => pilot.ticker === first)
+      ? first
+      : null;
+  const friends = (
+    <>
+      <span className={styles.lead}>{t("report.by")}</span>
+      <span className={styles.icons}>
+        {attackers.ships.map((ship) => {
+          const name = t("report.shipCount", {
+            ship: ship.shipName ?? t("report.unknownShip"),
+            count: ship.count,
+          });
+          return (
+            <span key={String(shipKey(ship))} role="img" aria-label={name} title={name}>
+              <ShipClassIcon shipClass={shipClass(ship.shipGroupId, ship.shipTypeId)} />
+              {ship.count > 1 && `×${String(ship.count)}`}
+            </span>
+          );
+        })}
+      </span>
+      <span className={styles["friend-word"]}>{t("report.friends", { count })}</span>
+      {ticker !== null && <span className={styles.tag}>{ticker}</span>}
+    </>
+  );
+
   return (
     <li className={styles.group}>
       <ul className={styles.list}>
-        {kills.map(({ killmailId, victim, at }) => (
-          <ParticipantRow
-            key={killmailId}
-            pilot={victim}
-            ship={victim}
-            label={<KillLabel standing={victim.standing} />}
-            tail={t("report.age", { count: ageMinutes(at, now) })}
-            link
-            className={`${styles.victim ?? ""} ${styles[victim.standing] ?? ""}`}
-          />
-        ))}
-        {pilots.map(({ pilot }, i) => (
-          <ParticipantRow
-            key={`by:${String(pilot.characterId ?? i)}`}
-            pilot={pilot}
-            ship={pilot}
-            lead={i === 0 ? t("report.by") : null}
-            // A friend among them must not read as an enemy: the word as well as the colour.
-            label={
-              pilot.friendly ? (
-                <span className={styles["friend-word"]}>{t("report.friend")}</span>
-              ) : null
-            }
-            className={`${styles.attacker ?? ""} ${pilot.friendly ? (styles["friend-attacker"] ?? "") : ""}`}
-          />
+        {kills.map((kill) => (
+          <VictimRow key={kill.killmailId} kill={kill} now={now} />
         ))}
       </ul>
-      {attackers.count === 0 && <p className={styles.note}>{t("report.byNpcs")}</p>}
-      {more > 0 && (
-        <p className={styles.note} title={moreText}>
-          {moreText}
-        </p>
+      {allFriends &&
+        (expandable ? (
+          <button
+            type="button"
+            className={styles.friends}
+            aria-expanded={open}
+            // Not the card's click, which goes to the map.
+            onClick={(event) => {
+              event.stopPropagation();
+              setOpen(!open);
+            }}
+          >
+            {friends}
+          </button>
+        ) : (
+          <p className={styles.friends}>{friends}</p>
+        ))}
+      {(!allFriends || open) && (
+        <>
+          <ul className={styles.list}>
+            {pilots.map(({ pilot }, i) => (
+              <ParticipantRow
+                key={String(pilot.characterId ?? i)}
+                pilot={pilot}
+                ship={pilot}
+                lead={i === 0 && !allFriends ? t("report.by") : null}
+                // A friend among them must not read as an enemy: the word as well as the colour.
+                label={
+                  pilot.friendly ? (
+                    <span className={styles["friend-word"]}>{t("report.friend")}</span>
+                  ) : null
+                }
+                className={`${styles.attacker ?? ""} ${pilot.friendly ? (styles["friend-attacker"] ?? "") : ""}`}
+              />
+            ))}
+          </ul>
+          {more > 0 && (
+            <p className={styles.note} title={moreText}>
+              {moreText}
+            </p>
+          )}
+        </>
       )}
+      {count === 0 && <p className={styles.note}>{t("report.byNpcs")}</p>}
     </li>
   );
 }

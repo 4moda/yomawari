@@ -385,6 +385,21 @@ describe("GetRecentKillsUseCase", () => {
     ]);
   });
 
+  it("records a ship and its pod once, with the attackers of both", async () => {
+    const ship = kill(1, 30000142, 3, [pilot(92)], pilot(91, RIFTER));
+    const pod = kill(2, 30000142, 2, [pilot(92), pilot(93)], pilot(91, 670));
+    const { useCase } = setUp([pod, ship]);
+
+    const { records } = await useCase.execute();
+
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      killmailId: 1,
+      pod: { killmailId: 2, occurredAt: pod.occurredAt, totalValue: 1000 },
+      attackers: { playerCount: 2 },
+    });
+  });
+
   it("records no kill without a player", async () => {
     const npc = kill(1, 30000142, 1, [NOBODY], NOBODY);
     expect((await setUp([npc]).useCase.execute()).records).toEqual([]);

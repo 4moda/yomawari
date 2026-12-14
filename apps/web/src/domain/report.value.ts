@@ -75,6 +75,13 @@ export interface ReportPilot extends ReportShip {
  */
 export type VictimStanding = "friendly" | "neutral" | "bad" | "terrible";
 
+export interface PodLoss {
+  readonly killmailId: number;
+  /** ISO 8601, the server's: it is shown as EVE time, not counted from. */
+  readonly occurredAt: string;
+  readonly totalValue: number;
+}
+
 /**
  * One kill, as the feed and the hover card tell it: the victim first, then who did it. A record of
  * what happened, so friends' losses are in it too and a later "clr" does not take it away.
@@ -85,6 +92,8 @@ export interface KillRecord {
   /** When it happened, in ms on this computer's clock. */
   readonly at: number;
   readonly victim: ReportPilot & { readonly standing: VictimStanding };
+  /** The victim's pod, lost soon after; null without one. */
+  readonly pod: PodLoss | null;
   /** The players who did it; a `count` of 0 means NPCs only. */
   readonly attackers: Sighting & { readonly friendlyCount: number };
 }

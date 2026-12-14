@@ -52,6 +52,7 @@ function fakeApi() {
               victimStanding: "neutral",
               attackerCount: 2,
               totalValue: 5_000_000,
+              pod: null,
             },
           ],
           missing: null,

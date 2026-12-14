@@ -25,6 +25,7 @@ const kill = (systemId: number, killmailId: number): KillRecord => ({
   killmailId,
   systemId,
   at: 0,
+  pod: null,
   victim: { ...pilot(killmailId), standing: "neutral" },
   attackers: { at: 0, count: 0, friendlyCount: 0, ships: [], pilots: [] },
 });
@@ -259,8 +260,8 @@ describe("ReportFeed", () => {
     ];
     const { text } = show({ ...read, records });
 
-    expect(text()).toContain("RifterPilot 11Loss1mby NPCs");
-    expect(text()).toContain("RifterPilot 10Kill1mbySabrePilot 7");
+    expect(text()).toContain("RifterLossPilot 111mby NPCs");
+    expect(text()).toContain("RifterKillPilot 101mbySabrePilot 7");
     expect(text()).not.toMatch(/Enemies|losses/);
   });
 

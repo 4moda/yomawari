@@ -88,6 +88,7 @@ const record = {
   killmailId: 9,
   systemId: 30000142,
   occurredAt: "2026-12-12T11:58:00.000Z",
+  pod: null,
   victim: { ...pilot(3, "2026-12-12T11:58:00.000Z"), ticker: null, standing: "friendly" as const },
   attackers: {
     playerCount: 1,

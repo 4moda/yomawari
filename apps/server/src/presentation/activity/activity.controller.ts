@@ -1,6 +1,7 @@
 import {
   ACTIVITY_SYSTEM_ID_PARAM,
   RECENT_KILL_MINUTES_PARAM,
+  type PodLossDto,
   type RecentKillsResponse,
   type RecentPlayersDto,
   type SystemActivityResponse,
@@ -11,6 +12,7 @@ import { REPORT_MINUTES_CHOICES, REPORT_MINUTES_DEFAULT } from "@yomawari/shared
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
+import type { PodLoss } from "../../domain/activity/pod-merge.service";
 import { toSystemId } from "../../shared-kernel/system-id.value";
 import type { ViewerAuth } from "../../application/activity/friend-source.port";
 import {
@@ -91,6 +93,7 @@ export class ActivityController {
         records: records.map((record) => ({
           ...record,
           occurredAt: record.occurredAt.toISOString(),
+          pod: toPod(record.pod),
         })),
         recordsTruncated,
         kills: kills.map(({ attackers, losses, ...kill }) => ({
@@ -128,7 +131,11 @@ export class ActivityController {
       );
       return {
         systemId,
-        kills: kills.map((kill) => ({ ...kill, occurredAt: kill.occurredAt.toISOString() })),
+        kills: kills.map((kill) => ({
+          ...kill,
+          occurredAt: kill.occurredAt.toISOString(),
+          pod: toPod(kill.pod),
+        })),
         missing,
         personalized,
         observedAt: observedAt.toISOString(),
@@ -138,6 +145,10 @@ export class ActivityController {
       return apiError("unavailable", "Killmails are temporarily unavailable");
     }
   }
+}
+
+function toPod(pod: PodLoss | null): PodLossDto | null {
+  return pod && { ...pod, occurredAt: pod.occurredAt.toISOString() };
 }
 
 function toPlayers({ playerCount, friendlyCount, ships, pilots }: PlayerTally): RecentPlayersDto {

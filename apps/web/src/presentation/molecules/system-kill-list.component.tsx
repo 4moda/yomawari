@@ -2,6 +2,7 @@ import type { SystemKillDto } from "@yomawari/shared/activity";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { KillLabel } from "../atoms/kill-label.component";
+import { PodMarker } from "../atoms/pod-marker.component";
 import styles from "./system-kill-list.module.scss";
 
 interface SystemKillListProps {
@@ -59,8 +60,8 @@ const COLUMNS = [
 ] as const;
 
 /**
- * Killmails, one line each: age, ship (a link to zKillboard), the kill's label and the victim,
- * attackers and value.
+ * Killmails, one line each: age, ship (a link to zKillboard, with the pod if that went too), the
+ * kill's label and the victim, attackers and value.
  */
 export function SystemKillList({ kills, observedAt }: SystemKillListProps) {
   const { t, i18n } = useTranslation();
@@ -110,16 +111,19 @@ export function SystemKillList({ kills, observedAt }: SystemKillListProps) {
                   </time>
                 </td>
                 <td>
-                  <a
-                    className={styles.ship}
-                    href={`https://zkillboard.com/kill/${String(kill.killmailId)}/`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={t("system.kills.link", { ship })}
-                    title={ship}
-                  >
-                    {ship}
-                  </a>
+                  <span className={styles["ship-cell"]}>
+                    <a
+                      className={styles.ship}
+                      href={`https://zkillboard.com/kill/${String(kill.killmailId)}/`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={t("system.kills.link", { ship })}
+                      title={ship}
+                    >
+                      {ship}
+                    </a>
+                    {kill.pod && <PodMarker pod={kill.pod} />}
+                  </span>
                 </td>
                 <td title={kill.victimName ?? undefined}>
                   <KillLabel standing={kill.victimStanding} /> {kill.victimName}

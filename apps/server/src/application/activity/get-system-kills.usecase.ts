@@ -1,4 +1,6 @@
 import { SYSTEM_KILLS_MAX, type SystemKillsResponse } from "@yomawari/shared/activity";
+import type { Killmail } from "../../domain/activity/killmail.entity";
+import { mergePods, type PodLoss } from "../../domain/activity/pod-merge.service";
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
@@ -11,11 +13,7 @@ import {
   type ViewerAuth,
 } from "./friend-source.port";
 import { KILLMAIL_SOURCE_TOKEN, type KillmailSource } from "./killmail-source.port";
-import {
-  SYSTEM_KILL_SOURCE_TOKEN,
-  type SystemKillmail,
-  type SystemKillSource,
-} from "./system-kill-source.port";
+import { SYSTEM_KILL_SOURCE_TOKEN, type SystemKillSource } from "./system-kill-source.port";
 
 /**
  * How far behind zKillboard's system list can be: it is served with `max-age=3600`, and our client
@@ -34,6 +32,8 @@ export interface SystemKill {
   readonly victimStanding: VictimStanding;
   readonly attackerCount: number;
   readonly totalValue: number;
+  /** The victim's pod, lost after this ship; its attackers are counted in `attackerCount`. */
+  readonly pod: PodLoss | null;
 }
 
 export interface SystemKillsResult {
@@ -49,7 +49,7 @@ export interface SystemKillsResult {
 /** What is the same for every viewer: the kills, with the ids to tell friends by. */
 type Loaded = Omit<SystemKillsResult, "kills" | "personalized"> & {
   readonly kills: readonly (Omit<SystemKill, "victimStanding"> & {
-    readonly victim: SystemKillmail["victim"];
+    readonly victim: Killmail["victim"];
   })[];
 };
 
@@ -115,7 +115,7 @@ export class GetSystemKillsUseCase {
       id === null ? null : (names.get(id) ?? null);
 
     return {
-      kills: killmails.map(({ id, occurredAt, victim, attackerCount, totalValue }) => ({
+      kills: killmails.map(({ id, occurredAt, victim, attackers, totalValue, pod }) => ({
         killmailId: id,
         occurredAt,
         victim,
@@ -123,8 +123,9 @@ export class GetSystemKillsUseCase {
         victimName: nameOf(victim.characterId),
         victimCorporationName: nameOf(victim.corporationId),
         victimAllianceName: nameOf(victim.allianceId),
-        attackerCount,
+        attackerCount: attackers.length,
         totalValue,
+        pod,
       })),
       missing,
       observedAt: new Date(this.now().getTime()),
@@ -132,7 +133,7 @@ export class GetSystemKillsUseCase {
   }
 
   private async collect(systemId: SystemId) {
-    let listed: readonly SystemKillmail[] = [];
+    let listed: readonly Killmail[] = [];
     let listFailure: { error: unknown } | null = null;
     try {
       listed = await this.killSource.fetchSystemKills(systemId);
@@ -153,7 +154,7 @@ export class GetSystemKillsUseCase {
 
     // By id; a kill in both is taken from the live feed, which is set last.
     const byId = new Map([...listed, ...live].map((kill) => [kill.id, kill]));
-    const killmails = [...byId.values()]
+    const killmails = mergePods([...byId.values()])
       .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime())
       .slice(0, SYSTEM_KILLS_MAX);
 
@@ -172,19 +173,11 @@ export class GetSystemKillsUseCase {
   }
 
   /** The system's kills the live feed holds; none while it has no current data. */
-  private async liveKills(systemId: SystemId): Promise<SystemKillmail[]> {
+  private async liveKills(systemId: SystemId): Promise<Killmail[]> {
     if (this.liveSource.historySince() === null) return [];
     // The epoch: everything the source still holds.
     const kills = await this.liveSource.fetchRecentKills(new Date(0));
-    return kills
-      .filter((kill) => kill.systemId === systemId)
-      .map(({ id, occurredAt, victim, attackers, totalValue }) => ({
-        id,
-        occurredAt,
-        victim,
-        totalValue,
-        attackerCount: attackers.length,
-      }));
+    return kills.filter((kill) => kill.systemId === systemId);
   }
 }
 

@@ -1,5 +1,5 @@
 import type { SystemId } from "../../shared-kernel/system-id.value";
-import type { Killmail, KillmailParticipant } from "./killmail.entity";
+import { isCapsule, type Killmail, type KillmailParticipant } from "./killmail.entity";
 
 /** A player where last seen, with the ship seen there (null: unknown). */
 export interface SeenPlayer {
@@ -26,10 +26,6 @@ export interface SystemPresence {
   readonly latestLossAt: Date | null;
 }
 
-/** Capsules (group 29): the second Capsule type is a special edition. */
-const CAPSULE_GROUP_ID = 29;
-const CAPSULE_TYPE_IDS: readonly number[] = [670, 33328];
-
 interface Appearance {
   readonly who: KillmailParticipant;
   readonly kill: Killmail;
@@ -41,10 +37,6 @@ interface Seen {
   readonly systemId: SystemId;
   readonly attacked: boolean;
 }
-
-const isCapsule = ({ shipTypeId, shipGroupId }: KillmailParticipant): boolean =>
-  shipGroupId === CAPSULE_GROUP_ID ||
-  (shipTypeId !== null && CAPSULE_TYPE_IDS.includes(shipTypeId));
 
 /**
  * Where each player was last seen (RecentPresence in docs/domain/contexts.md). A player counts in

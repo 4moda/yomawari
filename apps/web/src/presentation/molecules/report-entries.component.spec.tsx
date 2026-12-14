@@ -21,6 +21,7 @@ const kill = (killmailId: number): KillRecord => ({
   killmailId,
   systemId: 30000142,
   at: 0,
+  pod: null,
   victim: { ...pilot, shipName: "Rifter", standing: "neutral" },
   attackers: { at: 0, count: 0, friendlyCount: 0, ships: [], pilots: [] },
 });

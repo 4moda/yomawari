@@ -1,11 +1,9 @@
 import { SYSTEM_KILLS_MAX } from "@yomawari/shared/activity";
 import { z } from "zod";
+import type { Killmail } from "../../domain/activity/killmail.entity";
 import { injectable } from "../../di/injectable";
 import type { SystemId } from "../../shared-kernel/system-id.value";
-import type {
-  SystemKillmail,
-  SystemKillSource,
-} from "../../application/activity/system-kill-source.port";
+import type { SystemKillSource } from "../../application/activity/system-kill-source.port";
 import {
   toKillmail,
   ZKILLBOARD_USER_AGENT,
@@ -36,7 +34,7 @@ export class ZkillboardBusyError extends Error {
 
 /** A system's last answer: its kills, or the error of a request that failed. */
 type CacheEntry = { readonly expiresAtMs: number } & (
-  { readonly kills: readonly SystemKillmail[] } | { readonly error: Error }
+  { readonly kills: readonly Killmail[] } | { readonly error: Error }
 );
 
 /**
@@ -48,7 +46,7 @@ type CacheEntry = { readonly expiresAtMs: number } & (
 @injectable()
 export class ZkillboardSystemKillsClient implements SystemKillSource {
   private readonly cache = new Map<SystemId, CacheEntry>();
-  private readonly inFlight = new Map<SystemId, Promise<readonly SystemKillmail[]>>();
+  private readonly inFlight = new Map<SystemId, Promise<readonly Killmail[]>>();
   private nextRequestAtMs = 0;
   private blockedUntilMs = 0;
 
@@ -60,7 +58,7 @@ export class ZkillboardSystemKillsClient implements SystemKillSource {
       new Promise((resolve) => setTimeout(resolve, ms)),
   ) {}
 
-  fetchSystemKills(systemId: SystemId): Promise<readonly SystemKillmail[]> {
+  fetchSystemKills(systemId: SystemId): Promise<readonly Killmail[]> {
     const cached = this.cache.get(systemId);
     if (cached !== undefined && this.now().getTime() < cached.expiresAtMs) {
       return "kills" in cached ? Promise.resolve(cached.kills) : Promise.reject(cached.error);
@@ -75,7 +73,7 @@ export class ZkillboardSystemKillsClient implements SystemKillSource {
     return pending;
   }
 
-  private async load(systemId: SystemId): Promise<readonly SystemKillmail[]> {
+  private async load(systemId: SystemId): Promise<readonly Killmail[]> {
     // Outside the try: a refused turn sends no request, so there is nothing to remember.
     await this.waitForTurn();
     try {
@@ -87,7 +85,7 @@ export class ZkillboardSystemKillsClient implements SystemKillSource {
     }
   }
 
-  private async request(systemId: SystemId): Promise<readonly SystemKillmail[]> {
+  private async request(systemId: SystemId): Promise<readonly Killmail[]> {
     const url = `${ZKILLBOARD_SYSTEM_KILLS_URL}${String(systemId)}/`;
     // fetch asks for a compressed answer by itself, as zKillboard wants.
     const response = await this.fetchFn(url, {
@@ -155,11 +153,10 @@ export class ZkillboardSystemKillsClient implements SystemKillSource {
 }
 
 /** One entry as a kill of the list, or none when it is malformed or has no time or victim. */
-function toSystemKillmail(raw: unknown, systemId: SystemId, fetchedAt: Date): SystemKillmail[] {
+function toSystemKillmail(raw: unknown, systemId: SystemId, fetchedAt: Date): Killmail[] {
   const parsed = zkbKillEntrySchema.safeParse(raw);
   if (!parsed.success) return [];
   const entry = parsed.data;
   if (entry.killmail_time === undefined || entry.victim === undefined) return [];
-  const { id, occurredAt, victim, attackers, totalValue } = toKillmail(entry, systemId, fetchedAt);
-  return [{ id, occurredAt, victim, totalValue, attackerCount: attackers.length }];
+  return [toKillmail(entry, systemId, fetchedAt)];
 }

@@ -14,6 +14,7 @@ const kill = {
   victimStanding: "terrible" as SystemKillDto["victimStanding"],
   attackerCount: 3,
   totalValue: 1_234_000_000,
+  pod: null,
 };
 
 function show(kills: (typeof kill)[] | Parameters<typeof SystemKillList>[0]["kills"]) {
@@ -48,6 +49,19 @@ describe("SystemKillList", () => {
       "Attackers",
       "ISK",
     ]);
+  });
+
+  it("marks the pod in the ship's cell, with what it was worth", () => {
+    const pod = {
+      killmailId: 140000002,
+      occurredAt: "2026-12-12T11:56:00.000Z",
+      totalValue: 20_000,
+    };
+
+    const [cells] = show([{ ...kill, pod }]);
+
+    expect(cells?.[1]).toBe("Rifter+ pod 20K");
+    expect(screen.getByRole("link", { name: /^Pod lost too at 11:56 EVE/ })).toBeTruthy();
   });
 
   it("labels each kill by the standing towards its victim", () => {

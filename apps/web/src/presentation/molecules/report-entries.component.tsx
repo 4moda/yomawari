@@ -24,7 +24,7 @@ interface ReportEntriesProps {
   now: number;
   /** The most kills shown; the rest are counted. */
   limit: number;
-  /** The kills past the limit can be shown with a button (the feed). */
+  /** Buttons show what is left out: kills past the limit, a line of friends (the feed). */
   expandable?: boolean;
 }
 
@@ -85,7 +85,13 @@ export function ReportEntries({
       <div key="kills" className={styles.kills}>
         <ul className={styles.list}>
           {byAttackers(expanded ? kills : kills.slice(0, limit)).map((group) => (
-            <KillGroup key={group[0]?.killmailId} kills={group} now={now} />
+            // Keyed by the oldest, so that an opened line stays open when a newer kill joins.
+            <KillGroup
+              key={group.at(-1)?.killmailId}
+              kills={group}
+              now={now}
+              expandable={expandable}
+            />
           ))}
         </ul>
         {hidden > 0 &&

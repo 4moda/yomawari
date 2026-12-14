@@ -42,6 +42,14 @@ export interface Killmail {
   readonly totalValue: number;
 }
 
+/** Capsules (group 29): the second Capsule type is a special edition. */
+const CAPSULE_GROUP_ID = 29;
+const CAPSULE_TYPE_IDS: readonly number[] = [670, 33328];
+
+export const isCapsule = ({ shipTypeId, shipGroupId }: KillmailParticipant): boolean =>
+  shipGroupId === CAPSULE_GROUP_ID ||
+  (shipTypeId !== null && CAPSULE_TYPE_IDS.includes(shipTypeId));
+
 /** Validates invariants and returns a deeply frozen `Killmail` copy (with cloned `occurredAt`). */
 export function createKillmail(input: KillmailInput): Killmail {
   if (!Number.isSafeInteger(input.id) || input.id <= 0) {

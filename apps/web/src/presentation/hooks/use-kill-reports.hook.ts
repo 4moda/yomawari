@@ -110,7 +110,7 @@ function toSighting(side: RecentPlayersDto, toLocal: (time: string) => number): 
 }
 
 function toRecord(record: KillRecordDto, toLocal: (time: string) => number): KillRecord {
-  const { killmailId, systemId, victim, attackers } = record;
+  const { killmailId, systemId, victim, attackers, pod } = record;
   const at = toLocal(record.occurredAt);
   const link = `https://zkillboard.com/kill/${String(killmailId)}/`;
   return {
@@ -118,6 +118,7 @@ function toRecord(record: KillRecordDto, toLocal: (time: string) => number): Kil
     systemId,
     at,
     victim: { ...victim, link, seenAt: at },
+    pod,
     attackers: {
       at,
       count: attackers.playerCount,
