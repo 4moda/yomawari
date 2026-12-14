@@ -13,6 +13,7 @@ import {
   GET_SYSTEM_ACTIVITY_USECASE_TOKEN,
   GetSystemActivityUseCase,
 } from "../../application/activity/get-system-activity.usecase";
+import { SYSTEM_KILL_LIST_REPOSITORY_TOKEN } from "../../application/activity/system-kill-list-repository.port";
 import { ENTITY_NAME_SOURCE_TOKEN } from "../../application/activity/entity-name-source.port";
 import {
   GET_SYSTEM_KILLS_USECASE_TOKEN,
@@ -108,6 +109,8 @@ function makeController(
             personalized: false,
           }),
       },
+      // Nothing saved yet.
+      { get: () => Promise.resolve(null), put: () => Promise.resolve() },
       () => NOW,
     ),
     new GetRecentKillsUseCase(
@@ -153,6 +156,9 @@ describe("ActivityController", () => {
     });
     container.register(ENTITY_NAME_SOURCE_TOKEN, {
       useValue: { resolveNames: () => Promise.resolve(new Map()) },
+    });
+    container.register(SYSTEM_KILL_LIST_REPOSITORY_TOKEN, {
+      useValue: { get: () => Promise.resolve(null), put: () => Promise.resolve() },
     });
     container.register(GET_SYSTEM_KILLS_USECASE_TOKEN, { useClass: GetSystemKillsUseCase });
     container.register(SHIP_GROUP_SOURCE_TOKEN, {
