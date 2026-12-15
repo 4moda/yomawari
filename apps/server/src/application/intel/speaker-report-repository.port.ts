@@ -1,6 +1,6 @@
 import { createToken } from "../../di/token";
-import type { OwnerId } from "../../shared-kernel/owner-id.value";
-import type { PlacedReport } from "../../domain/intel/intel-report.value";
+import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
+import type { PlacedReport } from "@yomawari/domain/intel/intel-report.value";
 
 /**
  * The last report of each speaker in each channel (without case) of an owner, to join the lines

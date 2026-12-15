@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { injectable } from "../../di/injectable";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 import type {
   CharacterNameSource,
   NamedCharacter,

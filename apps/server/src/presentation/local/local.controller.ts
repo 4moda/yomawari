@@ -8,7 +8,7 @@ import {
   type AnalyzeLocalUseCase,
 } from "../../application/local/analyze-local.usecase";
 import type { LocalViewerAuth } from "../../application/local/local-pilot-lookup.port";
-import { LocalSnapshotTooLargeError } from "../../domain/local/local-snapshot.value";
+import { LocalSnapshotTooLargeError } from "@yomawari/domain/local/local-snapshot.value";
 
 /** Local analysis endpoints. Knows nothing about HTTP, cookies, or external API shapes. */
 @injectable()

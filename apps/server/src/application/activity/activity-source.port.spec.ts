@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import type { SystemActivity } from "../../domain/activity/system-activity.value";
+import type { SystemActivity } from "@yomawari/domain/activity/system-activity.value";
 import { ACTIVITY_SOURCE_TOKEN, type ActivitySource } from "./activity-source.port";
 
 describe("ActivitySource", () => {

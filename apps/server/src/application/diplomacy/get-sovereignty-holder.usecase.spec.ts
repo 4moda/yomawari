@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { createSovereignty } from "../../domain/diplomacy/sovereignty.entity";
-import { toSystemId } from "../../shared-kernel/system-id.value";
+import { createSovereignty } from "@yomawari/domain/diplomacy/sovereignty.entity";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
 import type { AllianceSource } from "./alliance-source.port";
 import { GetSovereigntyHolderUseCase } from "./get-sovereignty-holder.usecase";
 

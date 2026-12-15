@@ -3,13 +3,13 @@ import { z } from "zod";
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { SystemId } from "../../shared-kernel/system-id.value";
+import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
 import type { SystemKillListRepository } from "../../application/activity/system-kill-list-repository.port";
-import { createKillmail } from "../../domain/activity/killmail.entity";
+import { createKillmail } from "@yomawari/domain/activity/killmail.entity";
 import {
   killListExpiresAt,
   type SystemKillList,
-} from "../../domain/activity/system-kill-list.value";
+} from "@yomawari/domain/activity/system-kill-list.value";
 
 /** Local SQLite database token for the activity context. */
 export const ACTIVITY_SQLITE_DB_TOKEN = createToken<DatabaseSync>("activity.SqliteDatabase");

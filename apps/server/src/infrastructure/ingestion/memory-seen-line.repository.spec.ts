@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
-import { ownerIdForCharacter } from "../../shared-kernel/owner-id.value";
-import { LOG_LINE_MAX_AGE_MS, type LogLine } from "../../domain/ingestion/log-line.value";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { ownerIdForCharacter } from "@yomawari/domain/shared-kernel/owner-id.value";
+import { LOG_LINE_MAX_AGE_MS, type LogLine } from "@yomawari/domain/ingestion/log-line.value";
 import { MemorySeenLineRepository, SEEN_LINES_PER_OWNER_MAX } from "./memory-seen-line.repository";
 
 const owner = ownerIdForCharacter(toCharacterId(1));

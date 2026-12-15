@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
-import { ownerIdForCharacter } from "../../shared-kernel/owner-id.value";
-import { toSystemId } from "../../shared-kernel/system-id.value";
-import { createIntelDictionary } from "../../domain/intel/intel-dictionary.value";
-import { IntelInterpreter } from "../../domain/intel/intel-interpreter.service";
-import type { PlacedReport } from "../../domain/intel/intel-report.value";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { ownerIdForCharacter } from "@yomawari/domain/shared-kernel/owner-id.value";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import { createIntelDictionary } from "@yomawari/domain/intel/intel-dictionary.value";
+import { IntelInterpreter } from "@yomawari/domain/intel/intel-interpreter.service";
+import type { PlacedReport } from "@yomawari/domain/intel/intel-report.value";
 import type { CharacterNameSource } from "./character-name-source.port";
 import type { IntelReportRepository } from "./intel-report-repository.port";
-import type { KeptReport } from "../../domain/intel/intel-board.service";
+import type { KeptReport } from "@yomawari/domain/intel/intel-board.service";
 import { ReceiveIntelUseCase, type ChannelMessage } from "./receive-intel.usecase";
 
 const AB = toSystemId(30000001);

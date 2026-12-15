@@ -1,5 +1,5 @@
 import { createToken } from "../../di/token";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
+import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 
 /** What a request shows to prove who sends. An agent's token or API key is added here. */
 export interface IngestCredentials {

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Container } from "../../di/container";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
-import { createContactList } from "../../domain/diplomacy/contact-list.entity";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { createContactList } from "@yomawari/domain/diplomacy/contact-list.entity";
 import { CONTACTS_SOURCE_TOKEN, type ContactsSource } from "./contacts-source.port";
 import {
   GET_VIEWER_RELATIONS_USECASE_TOKEN,

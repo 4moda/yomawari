@@ -28,8 +28,8 @@ import {
   KILLMAIL_SOURCE_TOKEN,
   type KillmailSource,
 } from "./application/activity/killmail-source.port";
-import { createKillmail } from "./domain/activity/killmail.entity";
-import { createSystemActivity } from "./domain/activity/system-activity.value";
+import { createKillmail } from "@yomawari/domain/activity/killmail.entity";
+import { createSystemActivity } from "@yomawari/domain/activity/system-activity.value";
 import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "./application/cartography/jump-bridge-set-repository.port";
 import { MemoryJumpBridgeSetRepository } from "./infrastructure/cartography/jump-bridge/memory-jump-bridge-set.repository";
 import { SqliteJumpBridgeSetRepository } from "./infrastructure/cartography/jump-bridge/sqlite-jump-bridge-set.repository";
@@ -53,8 +53,8 @@ import {
   SOVEREIGNTY_SOURCE_TOKEN,
   type SovereigntySource,
 } from "./application/diplomacy/sovereignty-source.port";
-import { createContactList } from "./domain/diplomacy/contact-list.entity";
-import { createSovereignty } from "./domain/diplomacy/sovereignty.entity";
+import { createContactList } from "@yomawari/domain/diplomacy/contact-list.entity";
+import { createSovereignty } from "@yomawari/domain/diplomacy/sovereignty.entity";
 import type { EveSso } from "./application/identity/eve-sso.port";
 import { SESSION_REPOSITORY_TOKEN } from "./application/identity/session-repository.port";
 import { SETTINGS_REPOSITORY_TOKEN } from "./application/identity/settings-repository.port";
@@ -64,11 +64,11 @@ import { MemorySettingsRepository } from "./infrastructure/identity/settings/mem
 import { SqliteSettingsRepository } from "./infrastructure/identity/settings/sqlite-settings.repository";
 import { openSqliteDatabase } from "./infrastructure/identity/sqlite-database.loader";
 import { PILOT_SOURCE_TOKEN, type PilotSource } from "./application/pilot/pilot-source.port";
-import { createCombatRecord } from "./domain/pilot/combat-record.value";
-import { createPilotProfile } from "./domain/pilot/pilot-profile.entity";
-import { toCharacterId } from "./shared-kernel/character-id.value";
-import { toSystemId } from "./shared-kernel/system-id.value";
-import { ownerIdForCharacter } from "./shared-kernel/owner-id.value";
+import { createCombatRecord } from "@yomawari/domain/pilot/combat-record.value";
+import { createPilotProfile } from "@yomawari/domain/pilot/pilot-profile.entity";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import { ownerIdForCharacter } from "@yomawari/domain/shared-kernel/owner-id.value";
 import { CHARACTER_NAME_SOURCE_TOKEN } from "./application/intel/character-name-source.port";
 import { INTEL_DIRECTORY_TOKEN } from "./application/intel/intel-directory.port";
 import { SPEAKER_REPORT_REPOSITORY_TOKEN } from "./application/intel/speaker-report-repository.port";

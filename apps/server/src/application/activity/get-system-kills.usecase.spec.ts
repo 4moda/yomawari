@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
-import { toSystemId } from "../../shared-kernel/system-id.value";
-import { createKillmail, type Killmail } from "../../domain/activity/killmail.entity";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import { createKillmail, type Killmail } from "@yomawari/domain/activity/killmail.entity";
 import type { EntityNameSource } from "./entity-name-source.port";
 import type { FriendSource } from "./friend-source.port";
 import { GetSystemKillsUseCase } from "./get-system-kills.usecase";
 import type { KillmailSource } from "./killmail-source.port";
 import type { SystemKillListRepository } from "./system-kill-list-repository.port";
 import type { SystemKillSource } from "./system-kill-source.port";
-import type { SystemKillList } from "../../domain/activity/system-kill-list.value";
+import type { SystemKillList } from "@yomawari/domain/activity/system-kill-list.value";
 
 const NOW = new Date("2026-12-12T12:00:00Z");
 const TAMA = toSystemId(30002813);

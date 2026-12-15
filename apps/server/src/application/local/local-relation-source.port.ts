@@ -1,6 +1,6 @@
 import { createToken } from "../../di/token";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
-import type { LocalRelation } from "../../domain/local/local-assessment.value";
+import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import type { LocalRelation } from "@yomawari/domain/local/local-assessment.value";
 import type { LocalViewerAuth } from "./local-pilot-lookup.port";
 
 export interface LocalViewerRelations {

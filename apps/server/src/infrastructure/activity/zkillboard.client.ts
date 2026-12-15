@@ -3,7 +3,7 @@ import {
   createKillmail,
   type Killmail,
   type KillmailParticipantInput,
-} from "../../domain/activity/killmail.entity";
+} from "@yomawari/domain/activity/killmail.entity";
 
 // What the zKillboard readers share: the shape of a killmail and its translation to the domain.
 

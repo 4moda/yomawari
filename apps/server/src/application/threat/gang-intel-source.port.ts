@@ -1,6 +1,6 @@
 import { createToken } from "../../di/token";
-import type { OwnerId } from "../../shared-kernel/owner-id.value";
-import type { GangIntel } from "../../domain/threat/intel-observation.service";
+import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
+import type { GangIntel } from "@yomawari/domain/threat/intel-observation.service";
 
 /**
  * The sightings of one owner's own intel, without coupling `threat/` to `intel/`. There is no way

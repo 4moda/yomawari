@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import type { Sovereignty } from "../../domain/diplomacy/sovereignty.entity";
+import type { Sovereignty } from "@yomawari/domain/diplomacy/sovereignty.entity";
 import { SOVEREIGNTY_SOURCE_TOKEN, type SovereigntySource } from "./sovereignty-source.port";
 
 describe("SovereigntySource", () => {

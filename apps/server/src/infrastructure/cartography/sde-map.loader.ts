@@ -7,9 +7,12 @@ import {
   type UniverseSystem,
 } from "@yomawari/shared/universe";
 import { z } from "zod";
-import { toSystemId } from "../../shared-kernel/system-id.value";
-import { MapProjection, type Viewport } from "../../domain/cartography/map-projection.service";
-import { isWormholeSystemId, securityBandOf } from "../../domain/cartography/security-band.value";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import { MapProjection, type Viewport } from "@yomawari/domain/cartography/map-projection.service";
+import {
+  isWormholeSystemId,
+  securityBandOf,
+} from "@yomawari/domain/cartography/security-band.value";
 import { loadStarMap } from "./star-map.loader";
 
 /** The parsed JSONL rows of the SDE tables the map is made from (ADR 0004). */

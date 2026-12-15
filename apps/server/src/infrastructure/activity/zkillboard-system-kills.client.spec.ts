@@ -1,6 +1,6 @@
 import { SYSTEM_KILLS_MAX } from "@yomawari/shared/activity";
 import { describe, expect, it, vi } from "vitest";
-import { toSystemId } from "../../shared-kernel/system-id.value";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
 import {
   ZKILLBOARD_SYSTEM_KILLS_URL,
   ZkillboardBusyError,

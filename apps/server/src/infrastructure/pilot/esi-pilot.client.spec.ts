@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Container } from "../../di/container";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 import { PILOT_SOURCE_TOKEN } from "../../application/pilot/pilot-source.port";
-import { createCombatRecord } from "../../domain/pilot/combat-record.value";
-import { createPilotProfile } from "../../domain/pilot/pilot-profile.entity";
+import { createCombatRecord } from "@yomawari/domain/pilot/combat-record.value";
+import { createPilotProfile } from "@yomawari/domain/pilot/pilot-profile.entity";
 import {
   ESI_PILOT_BASE_URL,
   EsiPilotClient,

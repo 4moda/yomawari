@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from "vitest";
-import type { OwnerId } from "../../shared-kernel/owner-id.value";
-import type { IntelMessageReceived } from "../../domain/ingestion/intel-message-received.event";
+import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
+import type { IntelMessageReceived } from "@yomawari/domain/ingestion/intel-message-received.event";
 import type { IntelMessageSink } from "./intel-message-sink.port";
 
 describe("IntelMessageSink", () => {

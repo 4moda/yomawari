@@ -1,10 +1,13 @@
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { SystemId } from "../../shared-kernel/system-id.value";
-import type { JumpGraph } from "../../domain/cartography/jump-graph.service";
-import { securityBandOf, type SecurityBand } from "../../domain/cartography/security-band.value";
-import type { SolarSystem } from "../../domain/cartography/solar-system.entity";
+import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import type { JumpGraph } from "@yomawari/domain/cartography/jump-graph.service";
+import {
+  securityBandOf,
+  type SecurityBand,
+} from "@yomawari/domain/cartography/security-band.value";
+import type { SolarSystem } from "@yomawari/domain/cartography/solar-system.entity";
 import { JUMP_GRAPH_TOKEN } from "./star-map.port";
 
 export interface SearchSystemsInput {

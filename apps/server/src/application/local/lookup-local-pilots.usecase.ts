@@ -1,11 +1,14 @@
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
-import { matchActiveGangs, type LocalActiveGang } from "../../domain/local/gang-matcher.service";
+import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import {
+  matchActiveGangs,
+  type LocalActiveGang,
+} from "@yomawari/domain/local/gang-matcher.service";
 import type {
   LocalPilotAssessment,
   LocalRelation,
-} from "../../domain/local/local-assessment.value";
+} from "@yomawari/domain/local/local-assessment.value";
 import {
   LOCAL_AFFILIATION_SOURCE_TOKEN,
   type LocalAffiliationSource,

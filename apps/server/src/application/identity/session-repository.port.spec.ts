@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "vitest";
-import type { Session, SessionId } from "../../domain/identity/session.entity";
+import type { Session, SessionId } from "@yomawari/domain/identity/session.entity";
 import type { SessionRepository } from "./session-repository.port";
 
 describe("SessionRepository", () => {

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Container } from "../../di/container";
-import { toSystemId } from "../../shared-kernel/system-id.value";
-import { createKillmail } from "../../domain/activity/killmail.entity";
-import { createSystemActivity } from "../../domain/activity/system-activity.value";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import { createKillmail } from "@yomawari/domain/activity/killmail.entity";
+import { createSystemActivity } from "@yomawari/domain/activity/system-activity.value";
 import { ACTIVITY_SOURCE_TOKEN, type ActivitySource } from "./activity-source.port";
 import {
   GET_SYSTEM_ACTIVITY_USECASE_TOKEN,

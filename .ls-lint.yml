@@ -59,7 +59,7 @@ ls:
   # Layer folders: web has them under src/, server under src/ with one folder per context in them
   # (src/<layer>/<context>/), so the server keys start at the context folder.
   # Only the roles of the layer (and their specs) are allowed; everything else fails.
-  "{apps/web/src/domain,apps/server/src/domain/*}/**":
+  "{apps/web/src/domain,packages/domain/src/*}/**":
     .dir: kebab-case
     .*: exists:0
     .*.*: exists:0
@@ -98,7 +98,14 @@ ls:
     .loader.spec.ts: kebab-case
 
   # Server layer folders hold context folders only, no files. ("exists" counts this folder only.)
-  "apps/server/src/{domain,application,infrastructure,presentation}":
+  "apps/server/src/{application,infrastructure,presentation}":
+    .*: exists:0
+    .*.*: exists:0
+    .*.*.*: exists:0
+    .*.*.*.*: exists:0
+
+  # The shared domain holds context folders only.
+  "packages/domain/src":
     .*: exists:0
     .*.*: exists:0
     .*.*.*: exists:0

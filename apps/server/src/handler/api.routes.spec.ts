@@ -37,7 +37,7 @@ import type { MapController } from "../presentation/cartography/map.controller";
 import type { SystemController } from "../presentation/cartography/system.controller";
 import { HealthController } from "../presentation/health/health.controller";
 import type { AuthController } from "../presentation/identity/auth.controller";
-import { toCharacterId } from "../shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 import { createApiRoutes, type ApiControllers, type ApiRoute } from "./api.routes";
 import { createHttpHandler } from "./http.handler";
 

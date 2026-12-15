@@ -16,11 +16,10 @@ const ENTRY_AND_CONFIG = [
 ];
 
 /**
- * Plain JavaScript only (no npm packages, no Node built-ins): server and web domain, the server
- * shared-kernel and di module, and packages/shared (API types and constants only).
+ * Plain JavaScript only (no npm packages, no Node built-ins): the common and web domains,
+ * server DI, and packages/shared (API types and constants only).
  */
-const PLAIN_JS =
-  "^(apps/(server/src/(domain|shared-kernel|di)|web/src/domain)|packages/shared/src)/";
+const PLAIN_JS = "^(apps/(server/src/di|web/src/domain)|packages/(domain|shared)/src)/";
 
 /** @type {import("dependency-cruiser").IConfiguration} */
 module.exports = {
@@ -103,7 +102,7 @@ module.exports = {
       from: { path: "^apps/server/src/presentation/" },
       to: {
         path: "^apps/server/src/",
-        pathNot: "^apps/server/src/(shared-kernel|di|presentation|application|domain)/",
+        pathNot: "^apps/server/src/(di|presentation|application)/",
       },
     },
     {
@@ -113,7 +112,7 @@ module.exports = {
       from: { path: "^apps/server/src/application/" },
       to: {
         path: "^apps/server/src/",
-        pathNot: "^apps/server/src/(shared-kernel|di|application|domain)/",
+        pathNot: "^apps/server/src/(di|application)/",
       },
     },
     {
@@ -124,22 +123,23 @@ module.exports = {
       from: { path: "^apps/server/src/infrastructure/" },
       to: {
         path: "^apps/server/src/",
-        pathNot: "^apps/server/src/(shared-kernel|di|infrastructure|application|domain)/",
+        pathNot: "^apps/server/src/(di|infrastructure|application)/",
       },
     },
     {
-      name: "server-domain-inward",
-      comment: "domain imports only domain and shared-kernel.",
+      name: "domain-no-external-dependencies",
+      comment: "The shared domain imports only its own source; colocated specs may use Vitest.",
       severity: "error",
-      from: { path: "^apps/server/src/domain/" },
-      to: { path: "^apps/server/src/", pathNot: "^apps/server/src/(shared-kernel|domain)/" },
+      from: { path: "^packages/domain/src/" },
+      to: { pathNot: ["^packages/domain/src/", "(^|/)node_modules/vitest/"] },
     },
     {
-      name: "server-shared-kernel-standalone",
-      comment: "shared-kernel imports nothing from the contexts, handler or composition root.",
+      name: "domain-no-cross-context-internals",
+      comment:
+        "A domain context only imports itself and shared-kernel. Shared-kernel is standalone.",
       severity: "error",
-      from: { path: "^apps/server/src/shared-kernel/" },
-      to: { path: "^apps/server/src/", pathNot: "^apps/server/src/shared-kernel/" },
+      from: { path: "^packages/domain/src/([^/]+)/" },
+      to: { path: "^packages/domain/src/", pathNot: "^packages/domain/src/($1|shared-kernel)/" },
     },
     {
       name: "server-di-standalone",
@@ -147,14 +147,17 @@ module.exports = {
         "di imports only within apps/server/src/di/ (no contexts, shared-kernel, handler, composition root or packages/shared).",
       severity: "error",
       from: { path: "^apps/server/src/di/" },
-      to: { path: "^(apps/server/src|packages/shared)/", pathNot: "^apps/server/src/di/" },
+      to: { path: "^(apps/server/src|packages/(domain|shared))/", pathNot: "^apps/server/src/di/" },
     },
     {
       name: "server-handler-no-context-internals",
       comment: "handler/ does not import domain, application or infrastructure.",
       severity: "error",
       from: { path: "^apps/server/src/handler/" },
-      to: { path: "^apps/server/src/(domain|application|infrastructure)/" },
+      to: {
+        path: "^(apps/server/src/(application|infrastructure)|packages/domain/src)/",
+        pathNot: "^packages/domain/src/shared-kernel/",
+      },
     },
     {
       name: "server-no-cross-context-internals",
@@ -162,11 +165,21 @@ module.exports = {
       severity: "error",
       // $1 is the context of the importing file (composition/ has none, so it may import them all).
       from: {
-        path: "^apps/server/src/(?:domain|application|infrastructure|presentation)/([^/]+)/",
+        path: "^apps/server/src/(?:application|infrastructure|presentation)/([^/]+)/",
       },
       to: {
-        path: "^apps/server/src/(domain|application|infrastructure)/",
-        pathNot: "^apps/server/src/(domain|application|infrastructure)/$1/",
+        path: "^apps/server/src/(application|infrastructure)/",
+        pathNot: "^apps/server/src/(application|infrastructure)/$1/",
+      },
+    },
+    {
+      name: "server-no-cross-context-domain",
+      comment: "A server context only imports its own domain and shared-kernel.",
+      severity: "error",
+      from: { path: "^apps/server/src/(?:application|infrastructure|presentation)/([^/]+)/" },
+      to: {
+        path: "^packages/domain/src/",
+        pathNot: "^packages/domain/src/($1|shared-kernel)/",
       },
     },
     {
@@ -178,7 +191,7 @@ module.exports = {
       to: {
         path: "^apps/server/src/[^/]+/",
         pathNot:
-          "^apps/server/src/(domain|application|infrastructure|presentation|handler|composition|di|shared-kernel)/",
+          "^apps/server/src/(application|infrastructure|presentation|handler|composition|di)/",
       },
     },
 
@@ -293,9 +306,9 @@ module.exports = {
     },
     {
       name: "domain-no-shared-package",
-      comment: "domain (server and web) does not import packages/shared; other layers may.",
+      comment: "The web domain does not import packages/shared.",
       severity: "error",
-      from: { path: "^apps/(server|web)/src/domain/" },
+      from: { path: "^apps/web/src/domain/" },
       to: { path: "^packages/shared/" },
     },
     {

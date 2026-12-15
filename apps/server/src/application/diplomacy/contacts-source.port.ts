@@ -1,7 +1,7 @@
 import { createToken } from "../../di/token";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
-import type { ContactList } from "../../domain/diplomacy/contact-list.entity";
-import type { ViewerAffiliation } from "../../domain/diplomacy/standing-resolver.service";
+import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import type { ContactList } from "@yomawari/domain/diplomacy/contact-list.entity";
+import type { ViewerAffiliation } from "@yomawari/domain/diplomacy/standing-resolver.service";
 
 /** ESI scopes for reading personal, corporation and alliance contacts. */
 export const ESI_SCOPE_CHAR_CONTACTS = "esi-characters.read_contacts.v1";

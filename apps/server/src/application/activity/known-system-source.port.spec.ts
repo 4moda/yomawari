@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import type { SystemId } from "../../shared-kernel/system-id.value";
+import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
 import { KNOWN_SYSTEM_SOURCE_TOKEN, type KnownSystemSource } from "./known-system-source.port";
 
 describe("KnownSystemSource", () => {

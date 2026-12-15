@@ -1,6 +1,6 @@
 import { createToken } from "../../di/token";
-import type { SystemId } from "../../shared-kernel/system-id.value";
-import type { SystemKillList } from "../../domain/activity/system-kill-list.value";
+import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import type { SystemKillList } from "@yomawari/domain/activity/system-kill-list.value";
 
 /**
  * Keeps each system's killmail list over restarts (ADR 0009, ADR 0018): one document per system,

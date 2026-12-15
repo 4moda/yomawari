@@ -1,5 +1,5 @@
 import { createToken } from "../../di/token";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
+import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 
 /** The logged-in viewer, to read their contacts with. */
 export interface IntelViewer {

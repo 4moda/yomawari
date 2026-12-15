@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import type { SystemId } from "../../shared-kernel/system-id.value";
-import type { SystemKillList } from "../../domain/activity/system-kill-list.value";
+import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import type { SystemKillList } from "@yomawari/domain/activity/system-kill-list.value";
 import {
   SYSTEM_KILL_LIST_REPOSITORY_TOKEN,
   type SystemKillListRepository,

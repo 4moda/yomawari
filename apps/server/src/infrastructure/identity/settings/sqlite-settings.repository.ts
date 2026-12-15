@@ -3,13 +3,13 @@ import { z } from "zod";
 import { inject } from "../../../di/inject";
 import { injectable } from "../../../di/injectable";
 import type { SettingsRepository } from "../../../application/identity/settings-repository.port";
-import type { OwnerId } from "../../../shared-kernel/owner-id.value";
+import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
 import {
   createSettings,
   ALERT_JUMPS_DEFAULT,
   REPORT_MINUTES_DEFAULT,
   type Settings,
-} from "../../../domain/identity/settings.entity";
+} from "@yomawari/domain/identity/settings.entity";
 import { SQLITE_DATABASE_TOKEN } from "../sqlite-database.loader";
 
 /**

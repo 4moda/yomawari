@@ -1,7 +1,7 @@
 import { injectable } from "../../di/injectable";
-import type { SystemId } from "../../shared-kernel/system-id.value";
+import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
 import type { SystemKillListRepository } from "../../application/activity/system-kill-list-repository.port";
-import type { SystemKillList } from "../../domain/activity/system-kill-list.value";
+import type { SystemKillList } from "@yomawari/domain/activity/system-kill-list.value";
 
 /** Killmail lists in a Map: for specs, and the reference the SQLite store must behave like. */
 @injectable()

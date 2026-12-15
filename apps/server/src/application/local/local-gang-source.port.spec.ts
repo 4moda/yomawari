@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import type { LocalActiveGang } from "../../domain/local/gang-matcher.service";
+import type { LocalActiveGang } from "@yomawari/domain/local/gang-matcher.service";
 import { LOCAL_GANG_SOURCE_TOKEN, type LocalGangSource } from "./local-gang-source.port";
 import type { LocalViewerAuth } from "./local-pilot-lookup.port";
 

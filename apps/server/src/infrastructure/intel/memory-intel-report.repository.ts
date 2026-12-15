@@ -1,7 +1,7 @@
 import { injectable } from "../../di/injectable";
-import type { OwnerId } from "../../shared-kernel/owner-id.value";
+import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
 import type { IntelReportRepository } from "../../application/intel/intel-report-repository.port";
-import type { KeptReport } from "../../domain/intel/intel-board.service";
+import type { KeptReport } from "@yomawari/domain/intel/intel-board.service";
 
 /** Owners' reports, in memory only: a restart forgets them. */
 @injectable()

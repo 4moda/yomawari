@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "vitest";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
+import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 import type { IntelChannelSource } from "./intel-channel-source.port";
 
 describe("IntelChannelSource", () => {

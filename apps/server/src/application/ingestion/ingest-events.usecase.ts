@@ -1,11 +1,11 @@
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
-import { ownerIdForCharacter } from "../../shared-kernel/owner-id.value";
-import type { IntelMessageReceived } from "../../domain/ingestion/intel-message-received.event";
-import { routeLogLine } from "../../domain/ingestion/log-line-router.service";
-import { isCurrentLogLine, type LogLine } from "../../domain/ingestion/log-line.value";
+import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { ownerIdForCharacter } from "@yomawari/domain/shared-kernel/owner-id.value";
+import type { IntelMessageReceived } from "@yomawari/domain/ingestion/intel-message-received.event";
+import { routeLogLine } from "@yomawari/domain/ingestion/log-line-router.service";
+import { isCurrentLogLine, type LogLine } from "@yomawari/domain/ingestion/log-line.value";
 import { INTEL_CHANNEL_SOURCE_TOKEN, type IntelChannelSource } from "./intel-channel-source.port";
 import { INTEL_MESSAGE_SINK_TOKEN, type IntelMessageSink } from "./intel-message-sink.port";
 import { SEEN_LINE_REPOSITORY_TOKEN, type SeenLineRepository } from "./seen-line-repository.port";

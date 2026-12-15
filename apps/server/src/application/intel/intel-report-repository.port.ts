@@ -1,6 +1,6 @@
 import { createToken } from "../../di/token";
-import type { OwnerId } from "../../shared-kernel/owner-id.value";
-import type { KeptReport } from "../../domain/intel/intel-board.service";
+import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
+import type { KeptReport } from "@yomawari/domain/intel/intel-board.service";
 
 /** The reports each owner can be shown. Intel is kept in memory only (docs/domain/contexts.md). */
 export interface IntelReportRepository {
