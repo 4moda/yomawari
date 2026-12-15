@@ -1,0 +1,19 @@
+meta {
+  name: Session with pilot
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/v1/sessions/current
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+  res.headers['cache-control']: eq no-store
+  res.body.loginAvailable: eq true
+  res.body.session.characterId: eq 90000001
+  res.body.session.characterName: eq Test Pilot
+}

@@ -1,0 +1,17 @@
+meta {
+  name: System search with a session
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/api/v1/systems?name=Jita
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+  res.body.systemMatches[0].id: eq 30000142
+  res.body.systemMatches[0].name: eq Jita
+}

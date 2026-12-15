@@ -38,6 +38,9 @@ jobs:
 
       - run: yarn check
 
+      - name: Test HTTP API with Bruno
+        run: yarn test:api
+
       - name: Get the Playwright version
         id: playwright
         working-directory: apps/web

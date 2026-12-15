@@ -8,7 +8,7 @@ import { ShipNameFileRepository } from "../src/infrastructure/intel/ship-name-fi
 import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 
 // The actual login and callback validate state and set the session cookie. The fake provider
-// redirects straight to the callback, and is only wired into this Playwright entry point.
+// redirects straight to the callback, and is only wired into this test server.
 const webUrl = process.env["YOMAWARI_E2E_WEB_URL"] ?? "http://localhost:4173";
 const callbackUrl = new URL("/api/auth/callback?code=test&state=test-state", webUrl);
 const sso: EveSso = {

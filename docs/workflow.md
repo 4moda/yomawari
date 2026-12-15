@@ -26,9 +26,9 @@
    - 先に読む文書（AGENTS.md、関係する ADR と domain の文書）
    - やること、決まっていること、やらないこと、並行して作業中の別のエージェントが触るファイル
    - ドキュメント（ADR、domain、ロードマップの状態、クラウド化の設計 `docs/cloud/`）の更新
-   - テスト（隣の spec、ローカルで `mise` 経由の `yarn check`・`yarn e2e` を動かして撮り直した画像を自分の目で見ること。ズーム・ドラッグ慣性など動きを変えるときは、Playwright で連続スクリーンショットや動画を一時的に撮って動き・手触りを目で確かめ、一時ファイルはコミットしない）
+   - テスト（隣の spec、ローカルで `mise` 経由の `yarn check`・`yarn e2e` を動かして撮り直した画像を自分の目で見ること。HTTP API を変えたら `yarn test:api` も動かす。ズーム・ドラッグ慣性など動きを変えるときは、Playwright で連続スクリーンショットや動画を一時的に撮って動き・手触りを目で確かめ、一時ファイルはコミットしない）
    - プルリクエストを作り、CI の `check` が終わるまで待って報告すること。マージはしない
-3. **レビューを頼む:** 実装とは別のエージェントが、detached の worktree で `mise trust` してから `mise exec -- yarn check` と、必要なら `mise exec -- yarn e2e`（動きを変える変更では連続スクリーンショットや動画での実動作確認も）を走らせ、コードと実動作の両面を見て指摘を「止める・直す・細かい」に分けて返します。終わったら worktree を消します。
+3. **レビューを頼む:** 実装とは別のエージェントが、detached の worktree で `mise trust` してから `mise exec -- yarn check` と、変更に応じて `mise exec -- yarn test:api`（HTTP API）・`mise exec -- yarn e2e`（画面）を走らせます。画面の動きを変えたら、連続スクリーンショットや動画でも確かめます。指摘は「止める・直す・細かい」に分けて返し、終わったら worktree を消します。
 4. **直す:** 指摘は実装のエージェントに戻します。直しは新しいコミットで足します（force push しない。squash でまとまる）。
 5. **マージ:** CI の `check` が通ったのを `gh pr checks` で確かめてから、`gh pr merge <番号> --squash` します。利用者が早く試したいときは、止める指摘がなければ先にマージし、残りは次のプルリクエストで直します。
 6. **片付け:** リモートのブランチ、ローカルのブランチ、worktree を消します（`git worktree remove` が「Directory not empty」で止まったら、フォルダーを消して `git worktree prune`）。

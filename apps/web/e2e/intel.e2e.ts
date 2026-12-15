@@ -114,6 +114,9 @@ test("the intel channels' new log lines are sent, also after a reload (server mo
   await expect(page.getByRole("banner")).toContainText("Intel logs: watching 1 channel");
   await expect(page.getByRole("banner")).toContainText("2 lines sent");
 
+  // Keep the resume snapshot independent of the browser's audio permission.
+  stored = { ...stored, alertSound: false };
+
   // As after a browser restart without "Allow on every visit": one button.
   await page.addInitScript(() => {
     Object.assign(FileSystemHandle.prototype, {
