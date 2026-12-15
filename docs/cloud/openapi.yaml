@@ -1,7 +1,7 @@
-# The REST API of the cloud target: paths /api/ only (issue #172, proposal under review).
+# The REST API of the cloud target: every /api/ operation, one file (issue #172, proposal under review).
 # OpenAPI 3.0.3, because API Gateway imports 3.0 (not 3.1). The single source of the REST spec; the
 # API Gateway definition is built from it (docs/adr/0028). The killmail files and the cloud-only file
-# grant: openapi-files.yaml. WebSocket and SNS messages: asyncapi.yaml. A CI check keeps every path
+# grant (this file, x-cloud-only). The killmail files: openapi-files.yaml. WebSocket and SNS messages: asyncapi.yaml. A CI check keeps every path
 # here starting with /api/. Reasons for the decisions: docs/adr/0020-0029; the overall picture:
 # docs/cloud/architecture.md.
 #   x-planned: not built yet; names the step of refactoring-plan.md that adds it.
@@ -19,7 +19,7 @@ info:
 
     この仕様書と、server の Hono のルーティングの表は、**1対1**です（メソッドとパス、返す状態コード。CI が両方向で確かめます）。API Gateway の定義は、この仕様書から作ります（ADR 0028）。パスはすべて `/api/` で始まります（CI が確かめます）。
 
-    仕様書の印: `x-planned: <手順>`（まだ作っていない操作。検査から外す）、`x-legacy: <手順>`（その手順で消える今の操作。検査に入れ、状態コードは比べない）、`x-cloud-only`（クラウドにだけある操作や状態コード。検査から外す。openapi-files.yaml にだけある）。手元の server は、この仕様書の全部の操作を同じ契約で守ります。
+    仕様書の印: `x-planned: <手順>`（まだ作っていない操作。検査から外す）、`x-legacy: <手順>`（その手順で消える今の操作。検査に入れ、状態コードは比べない）、`x-cloud-only`（クラウドにだけある操作や状態コード。検査から外す。例: `POST /api/v1/file-grants`）。手元の server は、この仕様書の全部の操作を同じ契約で守ります。ただし `sovereignties` と `system-activities` の本文は R5・R6 の後の形で、それまでは今の形で返します（refactoring-plan.md）。
 
     パスは、ドメインモデルの名前（docs/domain/glossary.md）の複数形です。入れ子にするのは、持ち主が
     いる時だけです（`/characters/{characterId}/settings`）。パスに動詞は入れず、操作は HTTP のメソッド
@@ -72,6 +72,7 @@ paths:
       responses:
         "200":
           description: ok
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
           content:
             application/json:
               schema:
@@ -86,7 +87,7 @@ paths:
       security: []
       responses:
         "302": { description: "To CCP, with the login cookie" }
-        "503": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /api/auth/callback:
     get:
       summary: SSO redirect target registered with CCP. Not a resource and not versioned
@@ -126,6 +127,24 @@ paths:
           content:
             application/json: { schema: { $ref: "#/components/schemas/EventTicket" } }
         "401": { $ref: "#/components/responses/Error" }
+  /api/v1/file-grants:
+    post:
+      summary: Cloud only. Grant the caller the killmail files
+      description: >-
+        x-cloud-only. In the cloud the killmail files (openapi-files.yaml) are read from S3 through
+        CloudFront, which accepts a request only with CloudFront signed cookies (CloudFront-Policy,
+        CloudFront-Signature, CloudFront-Key-Pair-Id, a day at most, never longer than the session).
+        This operation sets them. The local server has no such step: it checks the session on
+        every file request, and the web client reaches this through a port that does nothing there.
+      x-cloud-only: true
+      x-planned: B5
+      responses:
+        "201":
+          description: Created, with the Set-Cookie headers
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/FileGrant" } }
+        "401": { $ref: "#/components/responses/Error" }
   /api/v1/characters:
     get:
       summary: PilotProfiles by name (the Intel and Local lookups). Unknown names are left out
@@ -153,7 +172,7 @@ paths:
                     items: { $ref: "#/components/schemas/PilotProfile" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
-        "503": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /api/v1/characters/{characterId}:
     get:
       summary: A PilotProfile
@@ -189,7 +208,7 @@ paths:
                     items: { $ref: "#/components/schemas/ContactList" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
-        "503": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /api/v1/characters/{characterId}/settings:
     parameters:
       - $ref: "#/components/parameters/OwnerCharacterId"
@@ -225,6 +244,7 @@ paths:
       responses:
         "200":
           description: ok
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
           content:
             application/json: { schema: { $ref: "#/components/schemas/JumpBridgeSet" } }
         "401": { $ref: "#/components/responses/Error" }
@@ -263,11 +283,8 @@ paths:
           content:
             application/json: { schema: { $ref: "#/components/schemas/PlayerLocation" } }
         "401": { $ref: "#/components/responses/Error" }
-        "403":
-          {
-            description: "Another character's, or the location scope is missing (reason scopeMissing)",
-          }
-        "503": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /api/v1/characters/{characterId}/online-status:
     get:
       summary: Whether the character is in the game
@@ -295,7 +312,7 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-        "503": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /api/v1/characters/{characterId}/information-windows:
     post:
       summary: Open a system's information window in the game. Never retried automatically
@@ -310,7 +327,7 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-        "503": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /api/v1/combat-records:
     get:
       summary: CombatRecords (zKillboard statistics) of characters. A character without one is left out
@@ -337,7 +354,7 @@ paths:
                     items: { $ref: "#/components/schemas/CharacterCombatRecord" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
-        "503": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /api/v1/corporations:
     get:
       summary: Corporations (name, ticker) by ID
@@ -359,7 +376,7 @@ paths:
                     items: { $ref: "#/components/schemas/Corporation" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
-        "503": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /api/v1/alliances:
     get:
       summary: Alliances (name, ticker) by ID
@@ -381,7 +398,7 @@ paths:
                     items: { $ref: "#/components/schemas/Alliance" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
-        "503": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /api/v1/sovereignties:
     get:
       summary: The Sovereignty of every system that has a holder (the relation is the browser's)
@@ -399,7 +416,7 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/Sovereignty" }
         "401": { $ref: "#/components/responses/Error" }
-        "503": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /api/v1/systems:
     get:
       summary: SystemMatches by name (prefix matches first, at most 10)
@@ -454,7 +471,7 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/SystemActivity" }
         "401": { $ref: "#/components/responses/Error" }
-        "503": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /api/v1/sovereignties/holders:
     get:
       summary: Legacy. The alliance that holds one system
@@ -538,6 +555,12 @@ components:
       explode: true
       schema: { type: array, minItems: 1, maxItems: 50, items: { type: integer } }
   responses:
+    Unavailable:
+      description: ApiError with retryAt, and the Retry-After header (seconds)
+      headers:
+        Retry-After: { schema: { type: integer, minimum: 0 } }
+      content:
+        application/json: { schema: { $ref: "#/components/schemas/ApiError" } }
     Error:
       description: ApiError. 429 and the gateway's own errors have other bodies
       content:
@@ -776,6 +799,12 @@ components:
       required: [v]
       properties:
         v: { type: integer, description: The message version the client reads }
+    FileGrant:
+      x-group: command
+      type: object
+      required: [expiresAt]
+      properties:
+        expiresAt: { type: string, format: date-time }
     EventTicket:
       x-group: command
       description: expiresAt limits the time to connect, not the life of the connection

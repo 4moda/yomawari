@@ -12,7 +12,7 @@ REST の本文と、WebSocket と SNS のメッセージが、画面ごとの形
 - `components/schemas` は、まず `apps/server/src/domain` のエンティティと値の名前で定義する。応答は、エンティティか、その集まり。メッセージは、エンティティとイベントの情報（`v`、`type`、`id`、`at`）。
 - 画面ごとの形は作らない。例外は、要求の命令（`command`）と封筒（`envelope`: エラー、メッセージ）で、別のグループにする。ドメインにまだない概念は `concept` にして、用語の質問に挙げる。
 - すべてのスキーマに `x-group`（`entity`、`value`、`concept`、`command`、`envelope`）を付け、ドメインに対応するものは `x-domain` でファイルを示す。
-- 仕様書は3つ（`openapi.yaml`: `/api/` の REST、`openapi-files.yaml`: キルメールのファイル、`asyncapi.yaml`: メッセージ）。互いを `$ref` しない。複数に出るスキーマは、同じ名前で、それぞれに書く（`Killmail` などはファイルとメッセージ、`ApiError` は REST とファイル）。
+- 仕様書は3つ（`openapi.yaml`: `/api/` の REST、`openapi-files.yaml`: キルメールのファイル、`asyncapi.yaml`: メッセージ）。互いを `$ref` しない。複数に出るスキーマは、同じ名前で、それぞれに書く（`Killmail` などはファイルとメッセージ、`ApiError` は REST とファイル。`latest.json` の項目 `LatestEntry` はファイルだけ）。
 
 ## 外に出さないもの（ドメインの形をそのまま出さない）
 

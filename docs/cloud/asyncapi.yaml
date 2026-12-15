@@ -28,10 +28,11 @@ info:
     ### 画面の動き
     - 開く時と再接続の時は、先に接続し、その後 `/killmails/v1/latest.json` を取って、`id` で重ねます
       （すき間を作らない）。
-    - 受けた `sequence` が、知っている最後の番号 + 1 より大きければ、抜けたとみなして `latest.json`
-      を取り直します（`ETag` で再検証、**30 秒に1回まで**。提案）。番号に本当に欠けがあっても、
-      取り直した後の最後の番号は `max(受けた番号, lastSequence)` なので、繰り返し取り直しません。
-      再生の手順はありません。
+    - 抜けの検出は、openapi-files.yaml の「抜けの検出」と同じです。要点: 受けた `sequence` が
+      `knownLast + 1` より大きければ、数秒（提案: 5 秒）待ち、間の番号が届かなければ
+      `latest.json?fresh=<値>` を取り直します。取り直した後は `knownLast = lastSequence`（`max` は使わない）。
+      `lastSequence` が受けた最大の番号より小さければ、まだ古いので 30 秒、60 秒後に取り直します
+      （上限 3 回。提案）。以上なら、間の番号は本当に存在しないと見なして終わります。
     - `feed.status` は毎分届きます。3分来なければ、知らせが止まっていると表示します。
       `coverage.updatedAt` が 10 分より古ければ「キルなし」と言いません。
     - API Gateway の接続は、最長2時間で切れ、10 分無通信でも切れます（どちらも変えられない）。
@@ -43,8 +44,7 @@ info:
     ### 大きさ
     - `killmail.observed` の本文は 30 KB までです（WebSocket のフレームは 32 KB、メッセージは
       128 KB まで。SNS は 256 KB まで）。超える分は、次の通知に分けます。
-    - 1件だけで 30 KB を超えるキルメールは `omitted` に入れます。画面は、`latest.json` を再検証つきで
-      取り直します（30 秒に1回まで）。
+    - 1件だけで 30 KB を超えるキルメールは `omitted` に入れます。画面は、上の規則で `latest.json` を取り直します。
 
     ### 順序（Feed の側）
     - ファイルを書き、通知を出し、読んだ位置を保存する順です。途中で失敗したら次の回にやり直し、
@@ -74,7 +74,7 @@ channels:
       The event stream to one browser. The URL is the server's host and, in the cloud, the stage
       (wss://host/{stage}); the API Gateway WebSocket API has no paths, so the version is the v
       query parameter. Whether anything after the stage is accepted is checked in S1.
-       Query parameters are signed in the cloud (SigV4 presigned
+      Query parameters are signed in the cloud (SigV4 presigned
       URL); locally ticket is a short-lived value the server checks.
     servers:
       - $ref: "#/servers/realtime"
@@ -159,12 +159,13 @@ components:
               items: { $ref: "#/components/schemas/PublishedKillmail" }
             omitted:
               type: array
-              description: Killmails too large to carry. The browser fetches the system's file
+              description: Killmails too large to carry. The browser refetches latest.json
               items:
                 type: object
-                required: [id, systemId, occurredAt]
+                required: [id, sequence, systemId, occurredAt]
                 properties:
                   id: { type: integer }
+                  sequence: { type: integer, minimum: 0 }
                   systemId: { type: integer }
                   occurredAt: { type: string, format: date-time }
       examples:
@@ -206,7 +207,7 @@ components:
           {
             type: integer,
             minimum: 0,
-            description: The R2Z2 sequence number. Rises with publication; numbers can be missing,
+            description: "The R2Z2 sequence number. Rises with publication; numbers can be missing. A republished killmail keeps one entry per id in latest.json (the one with the greatest sequence)",
           }
         occurredAt: { type: string, format: date-time }
         systemId: { type: integer }

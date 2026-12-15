@@ -12,7 +12,7 @@
 - クラウドは API Gateway の WebSocket。`$connect` は AWS_IAM で、API が出すチケット（`POST /api/v1/event-tickets`）の URL でつなぐ。URL は SigV4 の署名付き URL で、キャラクター ID とセッションの識別子のハッシュを署名に含め、5分で切れる。**この期限は、つなぐまでの時間だけを縛る。** 接続そのものは、期限に関係なく最長2時間続く（再接続は普段の動き）。署名付き URL の寿命は、署名に使う認証情報の寿命にも縛られる。
 - 手元は Node の WebSocket サーバと期限付きの券で、同じポートの後ろに置く。
 - 流れは Feed の SNS、環境と枠ごとの SQS（保持 10 分、DLQ 14 日）、fanout の Lambda。
-- 開いた時と再接続の時は、先に接続し、その後 `latest.json` を取る。受けた `sequence` に抜け（最後の番号 + 1 より大きい）があれば、取り直す（30 秒に1回まで。提案）。
+- 開いた時と再接続の時は、先に接続し、その後 `latest.json` を取る。受けた `sequence` に抜け（`knownLast + 1` より大きい）があれば、数秒待ってから、`latest.json?fresh=` で取り直す。取り直した後は `knownLast = lastSequence`（`max` は使わない）。足りなければ 30 秒、60 秒後に再試行（上限 3 回。提案）。規則は [architecture.md](../cloud/architecture.md#抜けの検出websocket-にスナップショットを載せない理由)。
 
 ## 確かめたことと、確かめていないこと
 

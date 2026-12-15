@@ -1,8 +1,9 @@
-# The killmail files (latest.json, system history) and the cloud-only file grant (issue #172, proposal under review).
+# The killmail files, latest.json and the system history (issue #172, proposal under review).
 # OpenAPI 3.0.3. The REST API is openapi.yaml; WebSocket and SNS messages are asyncapi.yaml. The
 # schemas shared with those two (Killmail and the others, ApiError) are written in each file under
 # the same name, and a CI test keeps them equal (docs/adr/0027).
-# Not a source of the API Gateway definition, except the one x-cloud-only operation (docs/adr/0028).
+# Not a source of the API Gateway definition: the files are served from S3 (docs/adr/0028). The cloud-only
+# file grant is POST /api/v1/file-grants in openapi.yaml.
 openapi: 3.0.3
 info:
   title: yomawari killmail files
@@ -13,23 +14,28 @@ info:
     Feed が出すキルメールのファイルです。ローカルの server も、同じパスで返します（別のルーティングの表を持ち、この仕様書と1対1。`x-cloud-only` は除く。ADR 0028）。
 
     - 版はパスの `/v1` と本文の `v` です。壊す変更の定義と、切り替えの時の新旧は、openapi.yaml の「版」と同じです。
-    - 読むにはログインが要ります。**ローカルの server は、セッションがなければ 401** を返します。**クラウドでは、署名付き Cookie がなければ CloudFront が 403** を返します（`x-cloud-only`）。
+    - 読むにはログインが要ります（クラウドの許可を出す操作は、openapi.yaml の `POST /api/v1/file-grants`）。**ローカルの server は、セッションがなければ 401** を返します。**クラウドでは、署名付き Cookie がなければ CloudFront が 403** を返します（`x-cloud-only`）。
     - ファイルは、利用者に関係なく全員に同じです（味方の判定と、星系ごとの絞り込みはブラウザ）。
 
     ### ファイル
-    - ファイルは2つだけです。**`latest.json`**（一覧の画面と、すき間を作らない組み立てに使う。1時間ごとのジョブがまだ取り除いていないキルメールの全部。ふだんは 1〜2 時間分。Feed が毎分更新）と、**`systems/{systemId}/history.json`**（星系の画面に使う。新しい 100 件以上。1時間ごとのジョブが書く）。
-    - **1時間ごとのジョブ**（同じ Feed の関数を、1時間ごとの Scheduler が `history` の入力で起動する。時刻の条件を毎分の関数に入れるより単純）: `latest.json` の**全部**を星系の履歴に写し（`id` で重複を除いて新しい 100 件以上を残す）、その後 `latest.json` から**1時間より古い**（`publishedAt`）ものだけを取り除きます（前回のジョブですでに写してある）。このため `latest.json` は 1〜2 時間分で、履歴と重なります（画面が `id` で重複を除く）。毎分の回は時計では切らず、ジョブだけが切るので、ジョブが止まっても何も失わず、`latest.json` が大きくなるだけです。
-    - **すき間を作らない決まり**: `履歴の max-age(20 分) + ジョブの遅れ < 1 時間`。ブラウザとエッジの保存が重なって数えられても 40 分です。この式と、S3 への書き込みが `CacheControl` を付けることを、テストで確かめます。ジョブが 2 時間動いていない時と、`latest.json` が大きすぎる時に警告を出します。
-    - **抜けの検出**: `Killmail` は R2Z2 の番号 `sequence` を持ち、`latest.json` は `lastSequence`（入っている最後の番号）を持ちます。WebSocket にはスナップショットを載せません（ADR 0023）。画面は、(1) 初めてつないだ時、(2) 受けた `sequence` が、知っている最後の番号 + 1 より大きい時に、`latest.json` を取り直し（`ETag` で再検証）、`id` で重複を除きます。再生の手順はありません。
-    - **番号に本当に欠けがある時**（R2Z2 の番号が飛ぶことがある）: 取り直した後、画面は知っている最後の番号を `max(受けた番号, lastSequence)` にするので、同じ欠けでは2回取り直しません。それでも続けて取り直さないように、**取り直しは 30 秒に1回まで**にします（**提案**。実測で調整）。
+    - ファイルは2つだけです。**`latest.json`**（一覧の画面と、すき間を作らない組み立てに使う。ジョブがまだ取り除いていないキルメールの全部。ふだんは 1〜2 時間分。Feed が毎分更新）と、**`systems/{systemId}/history.json`**（星系の画面に使う。新しい 100 件以上。1時間ごとのジョブが書く）。
+    - `latest.json` の各項目は、`PublishedKillmail` に、**`latest.json` に入った時刻 `addedAt`** を足したものです。同じ `id` が再び来た時（再公開）は、`sequence` が最大の1件だけを残します。
+    - **1時間ごとのジョブ**（同じ Feed の関数を、毎時 5 分に、1時間ごとの Scheduler が `history` の入力で起動する。毎分の回と重ならないため。時間幅は付けない）: `latest.json` の**全部**を星系の履歴に写し（`id` で重複を除いて新しい 100 件以上を残す）、その後 `latest.json` から、**`addedAt` が 1 時間より前**のものだけを取り除きます。写した物は、少なくとも 1 時間は `latest.json` に残ります（遅れて来たものや、さかのぼって読んだものも、入った時刻で数えるため）。`latest.json` は 1〜2 時間分で、履歴と重なります（画面が `id` で重複を除く）。毎分の回は時計では切らず、ジョブだけが切るので、ジョブが止まっても何も失わず、`latest.json` が大きくなるだけです。
+    - **すき間を作らない決まり**: 履歴は、ブラウザとエッジの保存が重なると `max-age` の 2 倍まで古くなりえます。**`2 × 履歴の max-age(20 分) + ジョブの遅れ < 1 時間`**（ふだんは、重ならない `max-age + 遅れ`）。この式と、S3 への書き込みが `CacheControl` を付けることを、テストで確かめます。ジョブが 2 時間動いていない時と、`latest.json` が大きすぎる時（生で 10 MB）に警告を出します。
+    - **抜けの検出**（WebSocket にはスナップショットを載せません。ADR 0023）。`Killmail` は R2Z2 の番号 `sequence` を持ち、`latest.json` は `lastSequence`（入っている最後の番号）を持ちます。画面は**先に WebSocket をつなぎ**、その後 `latest.json` を取り、次の規則を使います。
+      - *知っている最後の番号*（`knownLast`）: 画面が、そこまで揃っていると考える番号。取った `latest.json` では `lastSequence`。WebSocket の通知は、番号が `knownLast + 1` の時だけ `knownLast` を進めます。
+      - 番号が `knownLast + 1` より大きい通知は、抜けの疑い。**数秒（提案: 5 秒）待ち**、順序のずれで間の番号が届けば何もしません（SQS は順序を保証しない）。届かなければ `latest.json` を取り直します。`omitted` の項目も `sequence` を持ち、同じように数えます。
+      - 取り直しは、**キャッシュを避けて**行います。`latest.json?fresh=<値>` のように、他の誰も使っていない値を付けます（キャッシュの鍵が変わるため、ブラウザもエッジも古い写しを返せない。初めてつなぐ時は現在時刻、抜けの時は受けた最大の番号）。サーバーは `fresh` を無視します。CloudFront が問い合わせ文字列を鍵に入れるかは、管理された方針（`UseOriginCacheControlHeaders-QueryStrings`）で**未確認**（B5）。
+      - 取り直した後、`knownLast = lastSequence`（`max` は使わない）。**`lastSequence` が、受けた最大の番号以上なら**、間の番号は本当に存在しない（R2Z2 の番号の欠け）と見なして終わります。**未満なら**、取り直した物が古いので、30 秒後、60 秒後と同じように取り直し（**上限 3 回**。提案）、それでも足りなければ、受けた最大の番号を `knownLast` にして次の抜けを待ちます。
+      - 番号に本当の欠けがあっても、取り直しは1回で終わり、同じ欠けでは繰り返しません。再生の手順はありません。
 
     ### キャッシュ
-    - 書く時に、S3 の物に `Cache-Control` を付けます。手元の server も同じ値を返します。
-    - `latest.json`: `Cache-Control: max-age=60`。`ETag` で再検証できます。
-    - `history.json`: `Cache-Control: max-age=1200`（20 分）。`ETag` で再検証できます。`s-maxage` と `Expires` は使いません。CloudFront は、管理されたキャッシュの方針（`UseOriginCacheControlHeaders`）でこの値に従います。
+    - 値は、元の物の `Cache-Control` だけで決めます。S3 の物のメタデータに Feed が書き、手元の server は同じ定数から同じ値を返します。
+    - `latest.json`: `Cache-Control: max-age=60`。`ETag` で再検証できます（`If-None-Match` に `304`）。
+    - `history.json`: `Cache-Control: max-age=1200`（20 分）。`ETag` で再検証できます。`s-maxage` と `Expires` は使いません。CloudFront は、管理されたキャッシュの方針でこの値に従います。方針に `Cache-Control` のない物を渡した時は、キャッシュしない、または TTL 0 で再検証する、のどちらかです（**未確認**。B5）。
+    - 圧縮は Feed が行い（`Content-Encoding: gzip` を付けて書く。手元も同じ）、CloudFront の自動圧縮（10 MB の上限）には頼りません。
     - **署名付き Cookie のある要求を CloudFront が保存して返せるかは、公式の文書で未確認**（B5 で確かめる）。保存しなくても、正しさは変わりません（S3 から返るだけ）。
-    - `404`: `latest.json` は、集め始める前だけ。履歴は、その星系のキルメールが、写される前、または集め始めてからない時。
-    - AWS の名前は、`x-cloud-only` の操作の説明にだけ書きます。
+    - 状態コード: `404` は、`latest.json` は集め始める前だけ。履歴は、その星系のキルメールが写される前、または集め始めてからない時。バケットに `s3:ListBucket` を許すので、無い物は 403 ではなく **404** になります。クラウドの **403** は、署名付き Cookie がない時の CloudFront の応答だけです（`x-cloud-only`）。画面は、403 なら許可を取り直し、404 なら「ない」と扱います。
 servers:
   - url: /
 security:
@@ -37,8 +43,13 @@ security:
 paths:
   /killmails/v1/latest.json:
     get:
-      summary: "Every killmail the hourly job has not removed yet, with the Coverage. Needs the session (cloud: see file-grants)"
+      summary: "Every killmail the hourly job has not removed yet, with the Coverage. Needs the session"
       x-planned: R4
+      parameters:
+        - name: fresh
+          in: query
+          description: A value nobody else uses forces a fresh copy (it only changes the cache key). The server ignores it
+          schema: { type: string }
       responses:
         "200":
           description: ok
@@ -47,12 +58,13 @@ paths:
             ETag: { schema: { type: string } }
           content:
             application/json: { schema: { $ref: "#/components/schemas/LatestKillmails" } }
+        "304": { $ref: "#/components/responses/NotModified" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { description: "Cloud only: no valid file grant", x-cloud-only: true }
         "404": { description: Before the collection started }
   /killmails/v1/systems/{systemId}/history.json:
     get:
-      summary: "The newest killmails of one system that the hourly job has copied. Needs the session (cloud: see file-grants)"
+      summary: "The newest killmails of one system that the hourly job has copied. Needs the session"
       x-planned: R4
       parameters:
         - { name: systemId, in: path, required: true, schema: { type: integer } }
@@ -64,27 +76,10 @@ paths:
             ETag: { schema: { type: string } }
           content:
             application/json: { schema: { $ref: "#/components/schemas/SystemKillmails" } }
+        "304": { $ref: "#/components/responses/NotModified" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { description: "Cloud only: no valid file grant", x-cloud-only: true }
         "404": { description: "No killmail of this system has been copied yet" }
-  /api/v1/file-grants:
-    post:
-      summary: Cloud only. Grant the caller the killmail files
-      description: >-
-        x-cloud-only. In the cloud the killmail files are read from S3 through CloudFront, which
-        accepts a request only with CloudFront signed cookies (CloudFront-Policy,
-        CloudFront-Signature, CloudFront-Key-Pair-Id, a day at most, never longer than the session).
-        This operation sets them. The local server has no such step: it checks the session on
-        every file request, and the web client reaches this through a port that does nothing there.
-      x-cloud-only: true
-      x-planned: B5
-      responses:
-        "201":
-          description: Created, with the Set-Cookie headers
-          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
-          content:
-            application/json: { schema: { $ref: "#/components/schemas/FileGrant" } }
-        "401": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     session:
@@ -97,12 +92,11 @@ components:
       description: "max-age=60"
       schema: { type: string, example: "max-age=60" }
     HistoryCache:
-      description: "max-age=1200. Keeps the no-gap rule"
+      description: "max-age=1200. Keeps the no-gap rule (2 x max-age + lateness < 1 h)"
       schema: { type: string, example: "max-age=1200" }
-    NoStore:
-      description: Always fetch again
-      schema: { type: string, enum: [no-store] }
   responses:
+    NotModified:
+      description: The copy the client holds is current (If-None-Match matched the ETag)
     Error:
       description: ApiError
       content:
@@ -119,7 +113,7 @@ components:
           {
             type: integer,
             minimum: 0,
-            description: The R2Z2 sequence number. Rises with publication; numbers can be missing,
+            description: "The R2Z2 sequence number. Rises with publication; numbers can be missing. A republished killmail keeps one entry per id in latest.json (the one with the greatest sequence)",
           }
         occurredAt: { type: string, format: date-time }
         systemId: { type: integer }
@@ -207,8 +201,17 @@ components:
             coverage: { $ref: "#/components/schemas/Coverage" }
             killmails:
               type: array
-              description: One per ID. Only the hourly job removes any
-              items: { $ref: "#/components/schemas/PublishedKillmail" }
+              description: One per ID (the greatest sequence). Only the hourly job removes any
+              items: { $ref: "#/components/schemas/LatestEntry" }
+    LatestEntry:
+      x-group: concept
+      description: A PublishedKillmail with when it entered latest.json. The hourly job trims by this time
+      allOf:
+        - { $ref: "#/components/schemas/PublishedKillmail" }
+        - type: object
+          required: [addedAt]
+          properties:
+            addedAt: { type: string, format: date-time }
     SystemKillmails:
       x-group: concept
       description: The file killmails/v1/systems/{systemId}/history.json
@@ -224,12 +227,6 @@ components:
               type: array
               description: The newest first by occurredAt, one per ID. 100 or more (a setting)
               items: { $ref: "#/components/schemas/PublishedKillmail" }
-    FileGrant:
-      x-group: command
-      type: object
-      required: [expiresAt]
-      properties:
-        expiresAt: { type: string, format: date-time }
     ApiError:
       x-group: envelope
       type: object

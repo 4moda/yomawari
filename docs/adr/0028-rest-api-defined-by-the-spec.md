@@ -9,14 +9,14 @@ REST API の仕様書（[openapi.yaml](../cloud/openapi.yaml)）と、API Gatewa
 ## 決定
 
 - **仕様書は OpenAPI 3.0.3** で書く（`nullable`、`enum`、`example`）。3.1 の書き方（型の配列、`const`、`examples`）は使わない。AsyncAPI は変えない。
-- 仕様書は3つ: `openapi.yaml`（`/api/` のパスだけ。API Gateway の元）、`openapi-files.yaml`（`/killmails/v1/**` のファイルと、クラウドだけの `POST /api/v1/file-grants`）、`asyncapi.yaml`（メッセージ）。
+- 仕様書は3つ: `openapi.yaml`（`/api/` の操作の全部。クラウドだけの `POST /api/v1/file-grants` を含む。API Gateway の元は**この1つ**）、`openapi-files.yaml`（`/killmails/v1/**` のファイルだけ）、`asyncapi.yaml`（メッセージ）。
 - **API Gateway の REST API は、`openapi.yaml` から作る。** CloudFormation の `AWS::ApiGateway::RestApi` の `Body`（または `BodyS3Location`）に、仕様書から作った定義を渡す。どの操作も、**Hono の1つの Lambda**に、Lambda プロキシ統合（`aws_proxy`）でつなぐ。Hono がルーティング、認証、本文の検査を行う。
 - **仕様書には AWS 固有のものを書かない。** `x-amazon-apigateway-*` は、仕様書を読み込み用に変える小さな手順（`scripts/build-gateway-spec.mjs`。B2 で書く）が足す。手順は仕様書と、AWS 側の設定（統合の定型、検証の種類、API キー）を入れて、読み込み用の定義を出す。
   - 統合: 全操作に `x-amazon-apigateway-integration`（`type: aws_proxy`、`httpMethod: POST`、`uri` は Lambda の **Version の ARN**）。
   - API キー: 全操作に `security: [api_key]` を足し、`securitySchemes` を `api_key`（ヘッダー `x-api-key`）だけにする。仕様書の `session`（Cookie）は外す。API Gateway は、`securitySchemes` の型が `apiKey` のものだけを扱い、ルートの `security` は使わないので、操作ごとに足す。
   - 要求の検査: `x-amazon-apigateway-request-validators` に、パラメーターだけを検査するもの（`validateRequestParameters`）を置き、操作に付ける。本文の検査は Hono が行う（API Gateway のモデルは JSON Schema draft 4 で、`$ref` を使う `allOf` に制限があるため、本文のスキーマは渡さない）。
   - 渡さないもの: `components/schemas`、`requestBody`、`responses` の `content`、`x-group` などの `x-` の印、`example`、`deprecated`。プロキシ統合では要らず、読み込みで警告や非対応になりうるため。
-  - 渡す範囲: `openapi.yaml` の全操作（パスは全部 `/api/` で始まり、CI が確かめる）と、`openapi-files.yaml` の `x-cloud-only` の操作（`file-grants` だけ）。`/killmails/*` は S3 から返すので渡さない。
+  - 渡す範囲: `openapi.yaml` の全操作（パスは全部 `/api/` で始まり、CI が確かめる。`file-grants` を含む）。`openapi-files.yaml` は渡さない（`/killmails/*` は S3 から返す）。
 - 流量の制限と API キーの使用量プランは、仕様書ではなく CloudFormation の `Stage` の `MethodSettings` と `UsagePlan` に書く。
 - `AWS::Include` と `Fn::Transform` は、1つの断片を差し込むだけなので、全操作に同じものを足す用途には合わない。そのため、小さな手順で作る。OpenAPI Overlay を適用する既存のツールで同じことができるなら、そちらに替えてよい（未確認）。
 - **版と枠（live と staged）:**
@@ -28,7 +28,7 @@ REST API の仕様書（[openapi.yaml](../cloud/openapi.yaml)）と、API Gatewa
 ## 仕様書と Hono を1対1にする
 
 - ルーティングの表は、**アプリと検査が同じものを使う**。表は2つ: `apps/server/src/handler/api.routes.ts`（`/api/`。`openapi.yaml` と対）と `killmail-files.routes.ts`（`/killmails/`。`openapi-files.yaml` と対。R4 で作る）。Hono の登録（`http.handler.ts`）が表を読み、検査も同じ表を読む。表の各行は、メソッド、パス（Hono の `:id` 形式）、返しうる状態コードの一覧（`responses`）を持つ。
-- 印: `x-planned`（まだ作っていない。検査から外す）、`x-legacy: <手順>`（その手順で消える今の操作。検査に入れ、状態コードは比べない）、`x-cloud-only`（クラウドにだけある操作と状態コード。手元の表に行がないので外す。例: `file-grants`、ファイルの 403）。
+- 印: `x-planned`（まだ作っていない。検査から外す）、`x-legacy: <手順>`（その手順で消える今の操作。検査に入れ、状態コードは比べない）、`x-cloud-only`（クラウドにだけある操作と状態コード。手元の表に行がないので外す。例: `openapi.yaml` の `file-grants`、`openapi-files.yaml` の 403）。`x-cloud-only` の操作は API Gateway の定義には入り、手元のルーティングの表には行がない。
 - 検査（段階を分けて入れる。[refactoring-plan.md](../cloud/refactoring-plan.md)）:
   1. 【R1b】`openapi.yaml` のパスがすべて `/api/` で始まる。
   2. 【R1c】表のすべての行（メソッドとパスの `:id` を `{id}` にならしたもの）に、仕様書の操作がある。仕様書のすべての操作（上の印を除く）に、表の行がある。
@@ -49,6 +49,6 @@ REST API の仕様書（[openapi.yaml](../cloud/openapi.yaml)）と、API Gatewa
 ## 結果
 
 - 仕様書を直せば、API Gateway の定義も変わる。仕様書と Hono がずれると、CI が止める。
-- クラウドだけの操作（`file-grants`）は、ファイルの仕様書にあり、API Gateway の定義に混ぜる手順が1つ要る。ファイルの仕様書から `/api/` の操作を外して `openapi.yaml` に置く案もある（利用者が選ぶ）。
+- クラウドだけの操作（`file-grants`）は `openapi.yaml` にあり、API Gateway の定義を作る手順に特別な扱いは要らない（`x-cloud-only` は1対1の検査だけが除く）。
 - 1つの Lambda に全部をつなぐので、操作ごとの Lambda の分割や権限の分離はしない。
 - API Gateway の統合の定型は、手順に1か所だけある。

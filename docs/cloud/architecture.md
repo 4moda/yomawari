@@ -101,10 +101,10 @@ sequenceDiagram
   B->>A: GET /api/v1/characters/{id}/contact-lists
   B->>A: POST /api/v1/event-tickets
   A-->>B: チケットの URL
-  B->>W: 接続
-  B->>C: GET /killmails/v1/latest.json
+  B->>W: 接続（先）
+  B->>C: GET /killmails/v1/latest.json?fresh=<現在時刻>（その後）
   W-->>B: 以後の killmail.observed と feed.status
-  Note over B: 先に接続してから取り、id で重ねる（すき間を作らない）
+  Note over B: 先に接続してから取り、id で重ねる。抜けの規則は下の「抜けの検出」
   B->>C: 星系を選んだ時に /killmails/v1/systems/{id}/history.json（新しい分は latest.json から画面が絞る）
 ```
 
@@ -142,7 +142,7 @@ sequenceDiagram
 | `/killmails/*` | **クラウドだけ**、CloudFront の署名付き Cookie（1日。セッションより長くしない。なければ 403）。手元は、server がセッションを確かめる（なければ 401）。web は小さなポートを通し、手元の実装は何もしない |
 | dev と staged の配信全体 | 上に加えて、CloudFront Functions のベーシック認証 |
 
-- ログイン必須は手元も同じです（テストは偽の SSO を使う）。ログインしていない人が使えるのは、画面の静的ファイル（地図のデータを含む）、ログインの入口、`/api/health`、後で作る紹介ページ（#157）だけです。
+- ログイン必須は手元も同じです（テストは偽の SSO を使う）。ログインしていない人が使えるのは、画面の静的ファイル（地図のデータを含む）、ログインの入口（`/api/auth/login`、`/api/auth/callback`）、`GET /api/v1/sessions/current` と `DELETE /api/v1/sessions/current`、`/api/health`、後で作る紹介ページ（#157）だけです。
 - EVE のトークンは server にだけ置きます。秘密の値（Client Secret、署名の秘密鍵）は SSM Parameter Store の SecureString に置きます。
 - EVE の開発者アプリは配信ごとに分けます（dev、dev staged、prod、prod staged の4つ。手元は今のアプリ）。
 
@@ -167,12 +167,12 @@ sequenceDiagram
 
 | もの | `Cache-Control` | 理由 |
 |---|---|---|
-| `latest.json` | `max-age=60`、`ETag` | 毎分書き換わる。再検証できる |
-| 星系の履歴（`systems/{id}/history.json`） | `max-age=1200`（20 分）、`ETag` | 1時間ごとにしか変わらない。長さは、すき間なしの決まりに入る（下） |
+| `latest.json` | `max-age=60`、`ETag`（`If-None-Match` に 304）。gzip で書く | 毎分書き換わる。再検証できる |
+| 星系の履歴（`systems/{id}/history.json`） | `max-age=1200`（20 分）、`ETag`（304）。gzip で書く | 1時間ごとにしか変わらない。長さは、すき間なしの決まりに入る（下） |
 | 画面の `assets/`（ハッシュ付き） | 長く（`max-age=31536000, immutable`） | ファイル名が変わる |
 | 画面の `index.html` | `no-cache`（再検証） | 切り替えの後すぐ新しい版を読ませる |
 | `data/universe.json`、`data/ships.json`（ハッシュなし） | 提案: `max-age=3600` と `ETag`。今は画面の配信の既定のまま（未確認） | SDE の更新はまれ |
-| REST: セッション、チケット、設定、現在地、オンライン、周辺の地図（自分の Ansiblex を含む） | `no-store` | 本人に固有、または毎回変わる |
+| REST: セッション、チケット、設定、現在地、オンライン、ジャンプブリッジ（Ansiblex）、周辺の地図（自分の Ansiblex を含む）、`/api/health` | `no-store` | 本人に固有、または毎回変わる |
 | REST: 名前（キャラクター、軍団、同盟）、主権、星系の一覧、戦績、連絡先、星系の動き | `private, max-age=300` | ブラウザだけが5分持つ。共有のキャッシュは使わない |
 | 署名付き Cookie（ファイルの許可） | 1 日。切れる前に取り直す | セッションの期限を超えない |
 
@@ -182,15 +182,29 @@ sequenceDiagram
 
 - ファイルは2つ。`latest.json`（一覧の画面と組み立てに使う。ジョブがまだ取り除いていないキルメールの全部、ふだん 1〜2 時間分。Feed が毎分更新）と、星系ごとの `history.json`（新しい 100 件以上。1時間ごとのジョブが書く）。
 - **1時間ごとのジョブ**は、同じ Feed の関数を、1時間ごとの Scheduler が `history` の入力で起動します（毎分の関数に時刻の条件を入れるより単純で、失敗を別に数えられる）。ジョブは、`latest.json` の**全部**を星系の履歴に写し（`id` で重複を除き、新しい 100 件以上を残す）、その後、`latest.json` から**1時間より古いものだけ**を取り除きます（それらは前回のジョブですでに写してある）。このため `latest.json` は 1〜2 時間分で、履歴とは重なります（画面が `id` で重複を除く）。毎分の回は `latest.json` を時計では切らず、ジョブだけが切るので、ジョブが止まっても何も失いません（大きくなるだけ）。
-- **すき間を作らない決まり**: **履歴の `max-age`（20 分）+ ジョブの遅れ < 1 時間**。写したものが `latest.json` から消える（次のジョブ）前に、キャッシュされた履歴にも入っている、という条件です。ブラウザの保存とエッジの保存が重なって数えられても 40 分で、1 時間に収まります。CloudFront はキャッシュから返す時に `Age` を付けるので、ブラウザは通常エッジの分も数えますが、**正しさはこれに頼りません**（B5 で確かめる）。止まったジョブの後の最初の回は、写したものをすぐ取り除くので、そのキャッシュの分（最大 20 分）だけ、古い履歴が見えることがあります。
-- 守るもの（テスト）: (1) 定数が上の式を満たすこと、(2) Feed の S3 への `PutObject` が、必ず `CacheControl`（`latest.json` は `max-age=60`、履歴は `max-age=1200`）を付けること、(3) ジョブが全部を写してから古いものを取り除くこと。警告: ジョブが 2 時間動いていない時、`latest.json` が大きくなりすぎた時。B5 では、管理された方針が `Cache-Control` のない物をキャッシュしないことも確かめる。
-- `latest.json` と履歴の書き換えは、Feed の関数の予約同時実行 1 で順番に行います（毎分の回と重ならない）。
+- **すき間を作らない決まり**: 履歴は、ブラウザの保存とエッジの保存が重なると、`max-age` の 2 倍まで古くなりえます。**`2 × 履歴の max-age（20 分）+ ジョブの遅れ < 1 時間`**（40 分 + 遅れ）。重ならないふつうの場合は `max-age + 遅れ`。CloudFront はキャッシュから返す時に `Age` を付けるので、ブラウザは通常エッジの分も数えますが、**正しさはこれに頼りません**（B5 で確かめる）。止まったジョブの後の最初の回は、写したものを `addedAt` で数えて取り除くので、写した物は少なくとも 1 時間は `latest.json` に残ります。
+- 守るもの（テスト）: (1) 定数が上の**重なる場合の式**を満たすこと、(2) Feed の S3 への `PutObject` が、必ず `CacheControl`（`latest.json` は `max-age=60`、履歴は `max-age=1200`）と gzip の `Content-Encoding` を付けること、(3) ジョブが全部を写してから `addedAt` が 1 時間より前のものだけを取り除くこと。警告: ジョブが 2 時間動いていない時、`latest.json` が大きくなりすぎた時（生で **10 MB**）。B5 では、管理された方針が `Cache-Control` のない物を、キャッシュしない、または TTL 0 で再検証するか（**未確認**）も確かめる。
+- `latest.json` の各項目は `PublishedKillmail` に **`addedAt`（`latest.json` に入った時刻）** を足したもので、ジョブはこれで取り除きます（zKillboard の公開の時刻 `publishedAt` だと、遅れて来たものやさかのぼって読んだものが、1 時間残らずに消える）。同じ `id` の再公開は、`sequence` が最大の1件だけを残します。
+- **書き手が複数いる:** `latest.json` を書くのは、毎分の回と1時間ごとのジョブです。
+  - ジョブは**毎時 5 分**に起動し（毎分の回の「毎時 0 分」とぶつからない）、Scheduler の時間幅（flexible time window）は**付けません**。
+  - 同じ関数の**予約同時実行は 1**。ジョブの実行中は、毎分の回が起動できず飛ばされます（R2Z2 の位置は残るので、データは失われず、次の回で追いつく）。この時、Scheduler の非同期呼び出しの再試行の設定（`MaximumRetryAttempts` と `MaximumEventAgeInSeconds`）は、毎分の回は再試行なし・古い起動は捨てる、ジョブは再試行ありにする（値と挙動は**未確認**。B2）。
+  - ジョブの時間の見積もり: 星系の履歴を並列で書く（並列数は設定）、Lambda のタイムアウトは 15 分以内、途中で終わっても続きから同じ結果になる（冪等。星系ごとに `id` で重複を除くため）。S3 への書き込みの失敗は、次の回でやり直す。
+  - 保険として、S3 の条件付き書き込み（`If-Match`、`If-None-Match`）で、二重に書く事故を防げる（**未確認**。使うかは B4 で決める）。
+  - アカウントの Lambda の同時実行の上限が小さく、予約同時実行を取れない新しいアカウントがありえます。**B1 の確認項目**（上限を引き上げる申請が要るかを見る）。
 
 ### 抜けの検出（WebSocket にスナップショットを載せない理由）
 
-- キルメールは R2Z2 の番号 `sequence` を持ち、`latest.json` は `lastSequence` を持ちます。画面は、初めてつないだ時と、受けた番号が知っている最後の番号 + 1 より大きい時に、`latest.json` を取り直し（`ETag` で再検証）、`id` で重複を除きます。再生の手順はありません。
-- 番号に本当に欠けがある時: 取り直した後の最後の番号を `max(受けた番号, lastSequence)` にするので、同じ欠けでは繰り返しません。それでも念のため、**取り直しは 30 秒に1回まで**（提案。実測で調整）。
-- WebSocket は新しい出来事だけを運びます。理由は [ADR 0023](../adr/0023-websocket-realtime.md)。
+- キルメールは R2Z2 の番号 `sequence` を持ち、`latest.json` は `lastSequence` を持ちます。**先に WebSocket をつなぎ**、その後 `latest.json` を取って、次の規則を使います（仕様書の本文は [openapi-files.yaml](openapi-files.yaml)）。
+- **`knownLast`**: 画面が「ここまで揃っている」と考える番号。取った `latest.json` では `lastSequence`。通知は、番号が `knownLast + 1` の時だけ進めます。`omitted` の項目も `sequence` を持ちます。
+- 番号が `knownLast + 1` より大きい通知は、抜けの疑い。標準の SQS は順序を保証しないので、**数秒（提案: 5 秒）待ち**、間の番号が届けば何もしません。
+- 取り直しは **`latest.json?fresh=<値>`**（他の誰も使っていない値）で行い、ブラウザとエッジの古い写し（最大 60 秒 + 60 秒）を避けます。初めてつなぐ時の値は現在時刻、抜けの時は受けた最大の番号。サーバーは無視します。**CloudFront が問い合わせ文字列を鍵に入れるか（管理された方針 `UseOriginCacheControlHeaders-QueryStrings`）は未確認**（B5）。リクエストの `Cache-Control: no-cache` は CloudFront が使わないので、これは選びません。
+- 取り直した後、`knownLast = lastSequence`（`max` は使わない）。**`lastSequence` が受けた最大の番号以上**なら、間の番号は本当に存在しない（R2Z2 の番号の欠け）と見なして終わります（同じ欠けで繰り返さない）。**未満**なら、取った物が古いので、30 秒後、60 秒後に取り直します（**上限 3 回**。提案。実測で調整）。それでも足りなければ、受けた最大の番号を `knownLast` にして、次の抜けを待ちます。
+- 再生の手順はありません。WebSocket は新しい出来事だけを運びます。理由は [ADR 0023](../adr/0023-websocket-realtime.md)。
+
+### 転送量の見積もり
+
+- 式: **利用者の数 × 1人あたりの `latest.json` の取得回数（初回 + 取り直し + 再検証）× `latest.json` の gzip の大きさ**（+ 履歴）。数字は、B4 の実測（gzip の大きさ、1時間のキル数、取り直しの頻度）を入れて出す。取り直しの上限（30 秒に1回以内の規則）が、頻度の上限になる。
+- 圧縮は Feed が書く時に行います（`Content-Encoding: gzip`。手元の server も同じ）。CloudFront の自動圧縮は、10 MB の上限と、管理された方針で効くかが未確認なので頼りません。
 
 ## スタック
 
@@ -202,7 +216,7 @@ sequenceDiagram
 | `feed-<env>-stateful` | S3、SNS（live と staged）、DynamoDB、Lambda の IAM ロールと LogGroup | すぐ本番に効くので、前の版と合う変更だけ |
 | `feed-<env>-release` | Lambda の関数（コードはリリースごとの S3 のキー）と Version、呼び出しの権限 | リリースごと |
 | `feed-<env>-switching` | Scheduler の定期起動（毎分と1時間ごと。live と staged）の向き先 | 切り替え |
-| `feed-prod-access` | 本番の Feed の S3 のバケットポリシー（4つの配信に読み取りを許す） | 配信を作った後 |
+| `feed-prod-access` | 本番の Feed の S3 のバケットポリシー（4つの配信に `s3:GetObject` と **`s3:ListBucket`** を許す。`ListBucket` がないと、無い物が 404 でなく 403 になり、「許可がない」と区別できない） | 配信を作った後 |
 | `app-<env>-stateful` | 画面の S3、DynamoDB、KMS の鍵、SQS と DLQ（live と staged）、本番の Feed の SNS の購読、Lambda の IAM ロールと LogGroup、WebSocket の API 本体 | 同上 |
 | `app-<env>-release` | Lambda の関数と Version、REST API（`Body` を仕様書から作る）と Deployment、WebSocket のルートと統合と Deployment、呼び出しの権限 | リリースごと |
 | `app-<env>-switching` | REST と WebSocket の Stage（live と staged。流量制限を含む）、EventSourceMapping、API キーと使用量プラン | 切り替え |
@@ -299,7 +313,7 @@ flowchart LR
   sts --> fn
 ```
 
-- 手順は、`/api/` で始まる操作だけを取り、全操作に `x-amazon-apigateway-integration`（`aws_proxy`、Version の ARN）、API キーの要求、パラメーターの検査を足します。`components/schemas`、本文、`x-` の印、`example` は渡しません。
+- 手順は、`openapi.yaml` の全操作（`POST /api/v1/file-grants` を含む。ファイルの仕様書は渡さない）を取り、全操作に `x-amazon-apigateway-integration`（`aws_proxy`、Version の ARN）、API キーの要求、パラメーターの検査を足します。`components/schemas`、本文、`x-` の印、`example` は渡しません。
 - 仕様書と Hono のルーティングは1対1で、CI が両方向で確かめます（メソッドとパス、返す状態コード）。
 - `RestApi` の本文はリリースごとに変わり、Deployment はその時のスナップショットです。`live` の Stage は前の Deployment を指したままなので、新しい版の本文を入れても `live` は変わりません。切り替えは、`live` の Stage の Deployment の ID を替えます。
 - 流量制限と使用量プランは、仕様書ではなく Stage の `MethodSettings` と `UsagePlan` です。
@@ -327,7 +341,7 @@ application 層は同じです。入口（手元は `main.ts`、クラウドは 
 | ポート | 手元 | クラウド |
 |---|---|---|
 | 保存 | SQLite、メモリ | DynamoDB |
-| Feed のファイル | `~/.yomawari/feed/` のファイルを server が返す（セッションを確認。キャッシュの見出しも同じ値） | S3 と CloudFront |
+| Feed のファイル | `~/.yomawari/r2z2-feed.sqlite`（と `.lock`）の状態を、server が仕様書と同じ形のファイルとして返す（セッションを確認。キャッシュの見出しも同じ値） | S3 と CloudFront |
 | ドメインイベント | プロセス内の非同期の通知 | SNS と SQS |
 | 画面への送信 | Node の WebSocket サーバ | API Gateway の `@connections` |
 | 接続のチケット | 期限付きの券 | SigV4 の署名付き URL（または署名付きチケット） |
@@ -379,8 +393,10 @@ application 層は同じです。入口（手元は `main.ts`、クラウドは 
 | AsyncAPI の WebSocket のバインド（`0.1.0`）は、クエリを書けるが認証の書き方を決めていない。SigV4 に当たるセキュリティの型もない（`httpApiKey` で近似）。Spectral と OpenAPI の検証は、手元で3つの仕様書に通した（このリポジトリの PR の時点）が、AsyncAPI の `$ref` の扱いは使っていない（互いを参照しない） | R1b で CI に入れる時 |
 | EventBridge Scheduler が Lambda の版を指せること、API Gateway の Deployment の挙動（公式の文書は読まず、一般の知識で書いた） | B2 |
 | REST の読み込み（試験 S4）: 知らない `x-` の項目（`x-group`、`x-domain`、`x-planned`）を無視するか、警告にするか。API キーの要求と、パスのパラメーター、`OPTIONS` と CORS の扱い（同じオリジンなので要らない前提）。読み込みの大きさの上限。`aws cloudformation package` が `Body` の手元のファイルを S3 に上げるか。公式の文書で確かめたのは、3.0 を読み込めること、非対応のキーワード（`nullable`、`example`、`default`、別のファイルへの `$ref` など）、`securitySchemes` が `apiKey` だけであること、ルートの `security` を使わないことまで | **B2 の前に S4** |
+| Lambda の同時実行の上限（予約同時実行を取れるか）、Scheduler の非同期呼び出しの再試行の設定の挙動、S3 の条件付き書き込み | B1、B2、B4 |
 | API Gateway のアクセスログの形式が、名前の問い合わせ（GET の問い合わせ文字列）を含めずに書けること | B6 |
-| 費用（S3 の書き込み、WebSocket の通数）。書き込みの見積もり（推定）: `latest.json` 1,440 回/日 + 履歴は1時間ごとに、新しいキルのあった星系だけ（その数は未測定。例えば 1 時間に 500 星系なら 12,000 回/日。例示で、実測ではない）。キルごとに星系のファイルを書く案の約 29,000 回/日と比べる | S2 と B4 で実測 |
-| `latest.json` の大きさ（gzip。1〜2 時間分）、1時間のキル数、1時間に新しいキルのあった星系の数。`latest.json` が大きすぎれば、地域で分けるか、ジョブの間隔を短くする | S2 と B4 の実測で決める |
-| 履歴のジョブの間隔（1 時間）、ジョブの遅れ、履歴の `max-age`（20 分）が、上の式を満たすこと。管理された方針が、`Cache-Control` のない物をキャッシュしないこと、`Age` をブラウザが数えること | B4、B5 で実測。値は設定 |
+| 費用（S3 の書き込み、WebSocket の通数、`latest.json` の転送量）。ファイルは小さく、書き込みは予測しやすい（毎分 1 回 + 1時間ごとのジョブ）。それ以上の数字は、実測するまで出さない | S2 と B4 で実測（B6 で見直す） |
+| `latest.json` の大きさ（生と gzip。1〜2 時間分）、1時間のキル数、1時間に新しいキルのあった星系の数、ジョブの所要時間。大きすぎれば、地域で分けるか、ジョブの間隔を短くする | S2 と B4 の実測で決める |
+| 履歴のジョブの間隔（1 時間）、ジョブの遅れ、履歴の `max-age`（20 分）が、`2 × max-age + 遅れ < 1 時間` を満たすこと。管理された方針が、`Cache-Control` のない物を、キャッシュしないか TTL 0 で再検証するか。`Age` をブラウザが数えるか。問い合わせ文字列（`fresh`）が鍵に入るか | B4、B5 で実測。値は設定 |
+| CloudFront の標準ログとリアルタイムログは、問い合わせ文字列も記録する（名前の検索の GET に名前が入る）。ログを有効にしないか、リアルタイムログから `cs-uri-query` を外す | B6 |
 | 署名付き Cookie の要求を CloudFront が保存するか、`private` で保存をやめるか | B5 |
