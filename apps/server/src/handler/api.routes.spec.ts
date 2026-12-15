@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse as parseYaml } from "yaml";
 import {
   ACTIVITY_RECENT_KILLS_PATH,
   ACTIVITY_SYSTEM_KILLS_PATH,
@@ -1167,5 +1170,38 @@ describe("createApiRoutes", () => {
     const keys = routes.map((r) => `${r.method} ${r.path}`);
 
     expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("matches docs/cloud/openapi.yaml 1-to-1 by method and path (excluding x-planned and x-cloud-only)", () => {
+    const specPath = resolve(import.meta.dirname, "../../../../docs/cloud/openapi.yaml");
+    const doc = parseYaml(readFileSync(specPath, "utf8")) as {
+      paths?: Record<string, Record<string, unknown>>;
+    };
+    const httpMethods = new Set([
+      "get",
+      "post",
+      "put",
+      "delete",
+      "patch",
+      "options",
+      "head",
+      "trace",
+    ]);
+    const specKeys: string[] = [];
+    for (const [path, pathItem] of Object.entries(doc.paths ?? {})) {
+      for (const [method, rawOp] of Object.entries(pathItem)) {
+        if (!httpMethods.has(method)) continue;
+        if (typeof rawOp !== "object" || rawOp === null) continue;
+        const operation = rawOp as Record<string, unknown>;
+        if (Boolean(operation["x-planned"]) || Boolean(operation["x-cloud-only"])) continue;
+        specKeys.push(`${method.toUpperCase()} ${path}`);
+      }
+    }
+
+    const routeKeys = routes.map(
+      (r) => `${r.method} ${r.path.replace(/:([A-Za-z0-9_]+)(?:\{[^}]+\})?/g, "{$1}")}`,
+    );
+
+    expect(routeKeys.sort()).toEqual(specKeys.sort());
   });
 });
