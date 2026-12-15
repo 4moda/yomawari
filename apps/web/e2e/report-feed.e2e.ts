@@ -1,0 +1,240 @@
+import { expect, test } from "./support/browser.fixture";
+import { ago, answer, nobody, recordsOf, report, side } from "./support/recent-kills";
+
+test.describe("with the clock in UTC", () => {
+  test.use({ timezoneId: "UTC" });
+
+  test("the feed says until when the server is blocked from the live feed (server mocked)", async ({
+    page,
+  }) => {
+    // The ages count up: they are held still, at the time of the answers.
+    await page.clock.setFixedTime("2026-12-12T12:00:00.000Z");
+    await page.route("**/api/activity/recent-kills?*", (route) =>
+      route.fulfill({
+        status: 503,
+        json: {
+          error: { code: "unavailable", message: "blocked", retryAt: "2026-12-12T13:05:00.000Z" },
+        },
+      }),
+    );
+
+    await page.goto("/");
+    const feed = page.getByRole("region", { name: "Recent reports" });
+    await expect(feed.getByRole("alert")).toHaveText(
+      "The live killmail feed is blocked until 13:05. No new reports before then.",
+    );
+    await expect(feed).toHaveScreenshot("report-feed-blocked.png");
+
+    // Also when the feed has its own window.
+    const opened = page.context().waitForEvent("page");
+    await feed.getByRole("button", { name: "Open the feed in its own window" }).click();
+    const own = (await opened).getByRole("region", { name: "Recent reports" });
+    await expect(own.getByRole("alert")).toHaveText(/feed is blocked until 13:05/);
+  });
+});
+
+test("the feed lists the reports, filters them and takes the map to a clicked one (server mocked)", async ({
+  page,
+}) => {
+  await page.clock.install();
+  // The ages count up: they are held still, at the time of the answers.
+  await page.clock.setFixedTime("2026-12-12T12:00:00.000Z");
+  await page.route("**/api/v1/sessions/current", (route) =>
+    route.fulfill({
+      json: {
+        loginAvailable: true,
+        session: {
+          characterId: 91000001,
+          characterName: "Some Pilot",
+          scopes: [],
+          createdAt: "2026-12-08T12:00:00.000Z",
+          expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+        },
+      },
+    }),
+  );
+  // In Jita, with following off so that the map stays where the test puts it.
+  await page.addInitScript(() => {
+    localStorage.setItem("yomawari.follow-player", "off");
+  });
+  await page.route("**/api/v1/characters/*/location", (route) =>
+    route.fulfill({ json: { systemId: 30000142 } }),
+  );
+  await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
+    route.fulfill({ json: { bridges: [] } }),
+  );
+  await page.route("https://images.evetech.net/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
+    }),
+  );
+  const jita = report(30000142, side(10, [25, 26], 90), side(20, [27, 25], 150));
+  const fleet = report(30000145, side(30, Array<number>(12).fill(26), 6 * 60), nobody);
+  let kills = [jita, fleet];
+  // Friends alone caught one in New Caldari.
+  const friends = side(40, [25, 25, 26], 6 * 60);
+  const caught = {
+    killmailId: 1,
+    systemId: 30000145,
+    occurredAt: ago(7 * 60),
+    pod: null,
+    victim: { ...side(70, [27], 0).pilots[0], standing: "terrible" },
+    attackers: {
+      playerCount: 3,
+      friendlyCount: 3,
+      ships: friends.ships,
+      pilots: friends.pilots.map((p) => ({ ...p, ticker: "FRND", friendly: true })),
+    },
+  };
+  await page.route("**/api/activity/recent-kills?*", (route) =>
+    route.fulfill({
+      json: { ...answer(kills), records: [...recordsOf(kills), caught] },
+    }),
+  );
+
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  const feed = page.getByRole("region", { name: "Recent reports" });
+  const rows = feed.getByRole("button", { name: /^Show / });
+  await expect(rows).toHaveText(["Jita", "New Caldari"]);
+  await expect(feed).toContainText("0 jumps · 1:00");
+  // Many who did it: two are named, the rest summed up by ship.
+  await expect(feed).toContainText("+10 more: Rupture ×10");
+  // A friend's loss is told too, as a loss rather than a kill.
+  await expect(feed.locator('[data-standing="friendly"]')).toHaveText("Loss");
+  await expect(feed.getByRole("combobox", { name: "Sort" })).toHaveValue("nearest");
+  await expect(feed.getByRole("combobox", { name: "Distance" })).toHaveValue("10");
+
+  // A system that was not in the answer before lights up.
+  kills = [report(30000140, nobody, side(60, [27], 30)), jita, fleet];
+  await page.clock.runFor(11_000);
+  await expect(rows).toHaveText(["Jita", "Maurasi", "New Caldari"]);
+  await expect(feed.locator("li[data-fresh]")).toHaveCount(1);
+  await expect
+    .poll(() =>
+      feed
+        .locator("img")
+        .evaluateAll((imgs) => imgs.every((img) => (img as HTMLImageElement).complete)),
+    )
+    .toBe(true);
+  await expect(page).toHaveScreenshot("report-feed.png", { fullPage: true });
+
+  // The line of friends opens to their rows by keyboard, without taking the map along.
+  const line = feed.getByRole("button", { name: /3 friends/ });
+  await expect(line).toContainText("[FRND]");
+  const card = feed.locator("li", { has: page.getByRole("button", { name: "Show New Caldari" }) });
+  await line.scrollIntoViewIfNeeded();
+  await expect(card).toHaveScreenshot("report-feed-friends.png");
+  await line.focus();
+  const view = await map.locator("g").first().getAttribute("transform");
+  await page.keyboard.press("Enter");
+  await expect(line).toHaveAttribute("aria-expanded", "true");
+  await expect(feed).toContainText("Pilot 42");
+  await expect(map.locator("g").first()).toHaveAttribute("transform", view ?? "");
+  await page.keyboard.press("Space");
+  await expect(feed).not.toContainText("Pilot 42");
+
+  await feed.getByRole("combobox", { name: "Source" }).selectOption("intel");
+  await expect(feed).toContainText("No reports match the filters.");
+  await feed.getByRole("combobox", { name: "Source" }).selectOption("all");
+  await feed.getByRole("combobox", { name: "Sort" }).selectOption("newest");
+  await expect(rows.first()).toHaveText("Maurasi");
+
+  // The choices are there again on the next visit.
+  await page.reload();
+  await expect(feed.getByRole("combobox", { name: "Sort" })).toHaveValue("newest");
+  await expect(rows.first()).toHaveText("Maurasi");
+
+  // A click anywhere on a row takes the map there, and the feed stays.
+  await feed.getByText("0 jumps · 1:00").click();
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
+  await expect(feed).toBeVisible();
+  await expect(page.getByRole("region", { name: "Selected system" })).toContainText("Jita");
+  // The filters are as they were left.
+  await expect(feed.getByRole("combobox", { name: "Sort" })).toHaveValue("newest");
+
+  // At the narrowest panel nothing sticks out sideways.
+  await page.getByRole("separator", { name: "Resize the information panel" }).focus();
+  await page.keyboard.press("End");
+  await expect
+    .poll(async () => (await page.getByRole("complementary").boundingBox())?.width)
+    .toBeLessThanOrEqual(300);
+  expect(
+    await feed.evaluate((el) => (el.parentElement?.scrollWidth ?? 0) - el.clientWidth),
+  ).toBeLessThanOrEqual(0);
+  await page.mouse.move(0, 0);
+  // A new row is lit up until the next answer: have one come, however slow the steps above were.
+  await page.clock.runFor(11_000);
+  await expect(feed.locator("li[data-fresh]")).toHaveCount(0);
+  await expect(page).toHaveScreenshot("report-feed-min-width.png", { fullPage: true });
+});
+
+// The feed's own window (ADR 0016). Playwright never delivers what a new window loads while any
+// route is set, so its pictures stay empty here (they load in a browser) and are masked.
+for (const kind of ["Picture-in-Picture", "popup"] as const) {
+  test(`the feed moves to its own window and back: ${kind} (server mocked)`, async ({ page }) => {
+    // The ages count up: they are held still, at the time of the answers.
+    await page.clock.setFixedTime("2026-12-12T12:00:00.000Z");
+    test.slow(); // It waits for real polls in the new window.
+    if (kind === "popup") {
+      // As in a browser without Document Picture-in-Picture.
+      await page.addInitScript(() => {
+        Object.defineProperty(window, "documentPictureInPicture", { value: undefined });
+      });
+    }
+    let kills: ReturnType<typeof report>[] = [];
+    await page.route("**/api/activity/recent-kills?*", (route) =>
+      route.fulfill({
+        json: answer(kills),
+      }),
+    );
+    await page.route("https://images.evetech.net/**", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
+      }),
+    );
+    await page.goto("/");
+    const map = page.getByRole("img", { name: "Universe map" });
+    await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+    const here = page.getByRole("region", { name: "Recent reports" });
+    await expect(here).toContainText("No reports in the last 10 minutes.");
+
+    const opened = page.context().waitForEvent("page");
+    await here.getByRole("button", { name: "Open the feed in its own window" }).click();
+    const own = await opened;
+    const feed = own.getByRole("region", { name: "Recent reports" });
+    await expect(feed).toContainText("No reports in the last 10 minutes.");
+    await expect(here).toBeHidden();
+    await expect(page.getByText("The feed is in its own window.")).toBeVisible();
+    await expect(own).toHaveTitle("Reports – yomawari");
+    // The theme is there, and no quirks mode.
+    await expect(own.locator("html")).toHaveCSS("background-color", "rgb(15, 20, 25)");
+    expect(await own.evaluate(() => document.compatMode)).toBe("CSS1Compat");
+
+    // The tab goes behind the game: the open window still gets news.
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    kills = [report(30000142, side(10, [25], 90), nobody)];
+    await expect(feed).toContainText("Jita", { timeout: 20_000 });
+    kills = [report(30000145, side(30, [26], 30), nobody), ...kills];
+    await expect(feed).toContainText("New Caldari", { timeout: 20_000 });
+    if (kind === "Picture-in-Picture") {
+      await own.setViewportSize({ width: 360, height: 640 });
+      await expect(feed.locator("li[data-fresh]")).toHaveCount(0, { timeout: 20_000 });
+      await expect(own).toHaveScreenshot("report-feed-window.png", { mask: [own.locator("img")] });
+    }
+
+    // A row takes the main map there.
+    await feed.getByRole("button", { name: "Show Jita on the map" }).click();
+    await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
+
+    await own.close();
+    await expect(here).toContainText("New Caldari");
+    await expect(page.getByText("The feed is in its own window.")).toBeHidden();
+  });
+}
