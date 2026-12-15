@@ -5,11 +5,14 @@
 | 文書 | 中身 |
 |---|---|
 | この文書 | 全体の図、データの流れ、認証、デプロイ、機能の置き場所 |
-| [openapi.yaml](openapi.yaml) | REST（OpenAPI 3.0.3）と、Feed のキルメールのファイル。決まり（版、認証、エラー、キャッシュ）も中に書く。API Gateway の定義の元（[ADR 0028](../adr/0028-rest-api-defined-by-the-spec.md)） |
+| [openapi.yaml](openapi.yaml) | REST（`/api/` のパスだけ。OpenAPI 3.0.3）。決まり（版、認証、エラー、キャッシュ）も中に書く。API Gateway の定義の元（[ADR 0028](../adr/0028-rest-api-defined-by-the-spec.md)） |
+| [openapi-files.yaml](openapi-files.yaml) | Feed のキルメールのファイル（`/killmails/v1/**`）と、クラウドだけのファイルの許可 |
 | [asyncapi.yaml](asyncapi.yaml) | WebSocket と Feed の SNS のメッセージ。決まり（重複、順序、大きさ、版）も中に書く |
 | [refactoring-plan.md](refactoring-plan.md) | クラウドに載せる前のリファクタリングの順番 |
 
 - 仕様書の決まりは、**仕様書の YAML を正**とし、ここには書き写しません。決めた理由は ADR に書きます。
+- 3つの仕様書は互いを参照せず、重なるスキーマは同じ名前で書いて、CI が等しさを確かめます（[ADR 0027](../adr/0027-wire-schemas-follow-the-domain.md)）。
+- 仕様書にある CloudFront や API Gateway などの名前は、クラウドの構成の説明です。手元の server も同じ契約を守ります（`x-cloud-only` の操作だけが、手元にありません）。
 - パスとメッセージの名前は、ドメインモデルの名前（[用語集](../domain/glossary.md)）に合わせます。
 
 ## 全体
@@ -94,7 +97,7 @@ sequenceDiagram
   participant W as WebSocket
   participant C as CloudFront
   B->>A: GET /api/v1/sessions/current
-  B->>A: POST /api/v1/file-grants
+  B->>A: POST /api/v1/file-grants（クラウドだけ）
   B->>A: GET /api/v1/characters/{id}/contact-lists
   B->>A: POST /api/v1/event-tickets
   A-->>B: チケットの URL
@@ -136,7 +139,7 @@ sequenceDiagram
 | REST | セッションの Cookie をアプリのミドルウェアで確かめる（authorizer と Cognito は使わない） |
 | REST の直接呼び出し | API キーを必須にし、CloudFront だけがキーを付ける。認証ではなく、入口を1つにするため |
 | WebSocket | `$connect` は AWS_IAM。API が出すチケット（キャラクター ID とセッションの識別子のハッシュを署名に含めた SigV4 の署名付き URL、5分）。**未確認の前提**（下の「確かめていないこと」）で、だめなら `$connect` の Lambda が確かめる短い期限の署名付きチケットにする |
-| `/killmails/*` | CloudFront の署名付き Cookie（1日。セッションより長くしない） |
+| `/killmails/*` | **クラウドだけ**、CloudFront の署名付き Cookie（1日。セッションより長くしない。なければ 403）。手元は、server がセッションを確かめる（なければ 401）。web は小さなポートを通し、手元の実装は何もしない |
 | dev と staged の配信全体 | 上に加えて、CloudFront Functions のベーシック認証 |
 
 - ログイン必須は手元も同じです（テストは偽の SSO を使う）。ログインしていない人が使えるのは、画面の静的ファイル（地図のデータを含む）、ログインの入口、`/api/health`、後で作る紹介ページ（#157）だけです。
@@ -152,7 +155,7 @@ sequenceDiagram
 | パス | 向き先 | 認証 | キャッシュ |
 |---|---|---|---|
 | `/api/*` | その環境の REST API のステージ（`live` か `staged`）。`x-api-key` を付け、Host 以外のヘッダと Cookie を渡す | アプリのセッション | しない |
-| `/killmails/*` | 本番の Feed の S3（OAC） | 署名付き Cookie | 毎回オリジンに確かめる |
+| `/killmails/*` | 本番の Feed の S3（OAC）。staged の Feed を試す時は `staged/` の接頭辞（下の表） | 署名付き Cookie | 毎回オリジンに確かめる |
 | その他 | その環境の画面の S3（`live/` か `staged/`） | なし（dev と staged はベーシック認証） | `assets/` は長く、`index.html` は短く |
 
 - カスタムエラー応答は使いません（配信全体に効き、API と `/killmails/*` のエラーまで `index.html` になるため）。画面はハッシュでページを切り替えるので不要です。
@@ -165,16 +168,19 @@ sequenceDiagram
 | スタック | 中身 | 更新 |
 |---|---|---|
 | `ci`（1つ） | GitHub の OIDC、dev と prod のデプロイのロール、成果物の S3 | 手で |
-| `feed-<env>-stateful` | S3、SNS（live と staged）、DynamoDB、Lambda の関数と LogGroup | すぐ本番に効くので、前の版と合う変更だけ |
-| `feed-<env>-release` | Lambda の Version | リリースごと |
+| `feed-<env>-stateful` | S3、SNS（live と staged）、DynamoDB、Lambda の IAM ロールと LogGroup | すぐ本番に効くので、前の版と合う変更だけ |
+| `feed-<env>-release` | Lambda の関数（コードはリリースごとの S3 のキー）と Version、呼び出しの権限 | リリースごと |
 | `feed-<env>-switching` | Scheduler の定期起動（live と staged）の向き先 | 切り替え |
 | `feed-prod-access` | 本番の Feed の S3 のバケットポリシー（4つの配信に読み取りを許す） | 配信を作った後 |
-| `app-<env>-stateful` | 画面の S3、DynamoDB、KMS の鍵、SQS と DLQ（live と staged）、本番の Feed の SNS の購読、Lambda の関数と LogGroup、WebSocket の API 本体 | 同上 |
-| `app-<env>-release` | Lambda の Version、REST API（`Body` を仕様書から作る）と Deployment、呼び出しの権限 | リリースごと |
-| `app-<env>-switching` | Stage（live と staged。流量制限を含む）、EventSourceMapping、API キーと使用量プラン | 切り替え |
+| `app-<env>-stateful` | 画面の S3、DynamoDB、KMS の鍵、SQS と DLQ（live と staged）、本番の Feed の SNS の購読、Lambda の IAM ロールと LogGroup、WebSocket の API 本体 | 同上 |
+| `app-<env>-release` | Lambda の関数と Version、REST API（`Body` を仕様書から作る）と Deployment、WebSocket のルートと統合と Deployment、呼び出しの権限 | リリースごと |
+| `app-<env>-switching` | REST と WebSocket の Stage（live と staged。流量制限を含む）、EventSourceMapping、API キーと使用量プラン | 切り替え |
 | `app-<env>-edge` | CloudFront（2つ）、Functions、OAC、鍵グループ、DNS。証明書は `us-east-1` | まれに |
 
-- `release` の Version と Deployment は、論理 ID にリリースのハッシュを入れて毎回作り直し、`DeletionPolicy` と `UpdateReplacePolicy` を `Retain` にします。Retain がないと、置き換えの時に本番が指している版が消えます。
+- `release` の Version と Deployment と **Lambda の呼び出しの権限（Permission）** は、論理 ID にリリースのハッシュを入れて毎回作り直し、`DeletionPolicy` と `UpdateReplacePolicy` を `Retain` にします。Retain がないと、置き換えの時に本番が指している版と、その権限が消えます。
+- **新しい関数のコードを、stateful を更新せずに版にする:** 関数（`AWS::Lambda::Function`）は release のスタックに置き、コードをリリースごとの S3 のキー（成果物のハッシュ）にして、毎回更新します。Version は、その更新の後に作ります。ロール、LogGroup、DynamoDB は stateful に残り、リリースでは変わりません。
+- **release から switching へ値を渡す:** Version の ARN と Deployment の ID は、デプロイの手順が release の出力から読み、switching の**パラメーター**（または SSM Parameter Store）に入れます。`Fn::ImportValue` は、使われている間は出力を変えられないので使いません。
+- **WebSocket の枠:** API 本体は stateful、ルートと統合（Version の ARN）と Deployment は release、Stage（live と staged）は switching に置きます。REST と同じ分け方です。
 - Feed のバケットのポリシーは、配信の ID が決まらないと書けないので別のスタックにします（`app-*-edge` と `feed-*-stateful` が互いを待たないため）。
 
 ## Blue/Green（`live` と `staged`）とデプロイ
@@ -202,7 +208,8 @@ flowchart TB
 - `X.Y.Z` は、そのサービスの最新の semver タグの次のマイナス版（最初は `0.1.0`）です。`N` は、同じ `X.Y.Z` の snapshot の数で、1から増えます。`1.3.0-snapshot.5` は semver の約束どおり `1.3.0` より前です。
 - 本番に出すには、利用者が **dev に反映済みの snapshot のコミット**に semver タグを付けます。ワークフローは、そのコミットの成果物（snapshot の時に作って保存したもの）をそのまま使い、作り直しません（確かめたものと同じものが本番に行く）。
 - 版の選び方は利用者が決めます。壊す変更（[openapi.yaml](openapi.yaml) の「版」）を入れる時はメジャー、機能の追加はマイナス、直すだけならパッチ。`X.Y.Z` は、最新の semver タグより大きくなければ拒みます。snapshot が付いていない、または dev の反映が失敗したコミットへの semver タグも拒みます。
-- GitHub のタグの規則（ruleset）で、semver タグを作れる人を利用者に絞ります。snapshot タグはワークフローだけが作ります。
+- GitHub のタグの規則（ruleset）で、semver タグを作れる人を利用者に絞り、snapshot タグはワークフローだけが作る、という形にします（**ruleset でタグの作成者をこのように絞れるかは、公式の文書で未確認**）。
+- snapshot タグは、30 日たったものを週1回のワークフローで消します（本番に上げたコミットのものは残す）。
 - Actions のトークンで付けたタグは、別のワークフローを起こさないので、タグを付けるワークフローが、そのまま dev への反映までやります。
 - 版の文字列は成果物に入れ、`/api/health` に出します。
 
@@ -218,13 +225,18 @@ flowchart LR
 - **版の中に枠ごとの設定を焼き込みません。** どちらの枠かは、呼び出し（REST と WebSocket はステージ変数、SQS はキューの ARN、定期起動は入力）から決め、その枠の設定（画面のオリジン、EVE アプリ、出力先）を読みます。こうしないと、確かめた版をそのまま `live` に移せません。
 - 画面は `releases/<タグ>/` に置き、`staged/` と `live/` へ複製します。`assets/` を先に、`index.html` を後にし、古いファイルは消しません（開いたままのタブが読むため）。
 - 切り替えは API、画面の順。戻すのは画面、API の順です（[openapi.yaml](openapi.yaml) の「版」）。
-- `staged` の Feed は、別の S3 の接頭辞と別の SNS に出します。定期起動は止めておき、手で1回ずつ動かして確かめます。
+- `staged` の Feed は、別の S3 の接頭辞（`staged/killmails/v1/`）と別の SNS に出します。定期起動は止めておき、手で1回ずつ動かして確かめます。その出力を読む方法:
+
+| 試すもの | 読む側の設定（切り替えのスタックのパラメーター `feedSlot`） |
+|---|---|
+| 新しい app（staged） | `feedSlot = live`（既定）: staged のキューは live の Feed の SNS を購読し、staged の配信の `/killmails/*` は live の Feed の S3（接頭辞なし）を読む |
+| 新しい Feed（staged） | `feedSlot = staged`: 試す側の app の staged のキューが、staged の SNS を購読し、staged の配信の `/killmails/*` のオリジンのパスが `staged/` になる。終わったら `live` に戻す |
 - DynamoDB は両方の枠で共有します。保存の形は、前の版でも読める変え方にします。
 - CodeDeploy と canary は最初は使いません（提案）。
 
 ## Feed の送信元 IP（未解決の危険）
 
-R2Z2 は、1つの IP が毎秒 15 回を超えると 1 時間締め出します（今のクライアントは 2 回/秒以内で、403 と 429 では 1 時間待つ。[ADR 0014](../adr/0014-killmail-feed.md)）。Lambda の送信元 IP は、AWS が公開しておらず、ほかの利用者と共有されるかも分かりません。**共有されていれば、他人の使い方のせいで締め出される恐れがあります。** 今は確かめられていません。
+R2Z2 は、1つの IP が毎秒 15 回を超える、UTC の 1 分間に 404 が 50 回を超える、または `sequence.json` が 1 分に 10 回を超えると、その IP を 1 時間締め出します（404 の後は 6 秒以上待つ決まり。今のクライアントは、これよりずっと控えめで、403 と 429 では 1 時間待つ。[ADR 0014](../adr/0014-killmail-feed.md)）。Lambda の送信元 IP は、AWS が公開しておらず、ほかの利用者と共有されるかも分かりません。**共有されていれば、他人の使い方のせいで締め出される恐れがあります。** 今は確かめられていません。
 
 分かっていること（調べた事実）:
 - VPC の外の Lambda は、IPv6 で外に出られません。IPv4 の送信元は決められません。
@@ -233,10 +245,11 @@ R2Z2 は、1つの IP が毎秒 15 回を超えると 1 時間締め出します
 - DynamoDB と S3 のゲートウェイエンドポイントは無料ですが、IPv4 だけです。NAT ゲートウェイは月に数十ドルかかるので使いません。
 
 進め方:
-1. **まず測る。** 追加の仕組みなしで、dev の Feed を動かし、403 と 429 が出るかを見る。出たら、今のクライアントと同じ待ち（締め出しを DynamoDB に記録して 1 時間止める）で守る。
-2. 起きるなら、**zKillboard を読む関数と、ESI で名前を付ける関数を分ける。** 読む関数だけを dual-stack の VPC に置き、DynamoDB と S3 のゲートウェイエンドポイントで、生のキルメールと読んだ位置を保存する。名前を付けて、ファイルを書き、SNS に出す関数は VPC の外に置き、S3 への書き込みのイベントで起こす。
+1. **まず測る（試験 S2。[refactoring-plan.md](refactoring-plan.md#先に確かめること)）。** B4 の Feed を作る前に、使い捨てのスタックの Lambda が、Feed と同じ規則で R2Z2 を読む試験を、毎分、7 日間、続ける。成功の条件は、403 と 429 が 0 回。送信元 IP も記録する。
+2. 出るなら、**zKillboard を読む関数と、ESI で名前を付ける関数を分ける。** 読む関数だけを dual-stack の VPC に置き、DynamoDB と S3 のゲートウェイエンドポイントで、生のキルメールと読んだ位置を保存する。名前を付けて、ファイルを書き、SNS に出す関数は VPC の外に置き、S3 への書き込みのイベントで起こす。同じ試験をやり直す。
+3. それでもだめなら、安く固定 IP を得る手を検討する。NAT ゲートウェイより安い、小さな EC2 の NAT インスタンスと固定 IP（Elastic IP）。費用と運用の手間は、まだ見積もっていない。
 
-確かめていない点: Lambda の IPv6 の IP を R2Z2 が1つの送信元として数える範囲（`/64` ごとか）、dual-stack の Lambda から r2z2 への実際の到達、読む関数が SNS に触れないことで足りるか（SNS にゲートウェイエンドポイントはない）、分けた時の遅れ。
+確かめていない点: Lambda の IPv6 の IP を R2Z2 が1つの送信元として数える範囲（`/64` ごとか）、dual-stack の Lambda から r2z2 への実際の到達、読む関数が SNS に触れないことで足りるか（SNS にゲートウェイエンドポイントはない）、分けた時の遅れ、NAT インスタンスの費用。
 
 ## REST API Gateway の定義（[ADR 0028](../adr/0028-rest-api-defined-by-the-spec.md)）
 
@@ -272,7 +285,7 @@ flowchart LR
 
 - 読む順は「ウォーム状態のメモリ、DynamoDB、ESI」です。読んだ位置やトークンは、メモリだけに置きません。
 - SQS は標準キュー。保持は 10 分（古い通知は役に立たず、開き直せばファイルで埋まる）。DLQ は 14 日（DLQ の期限は元の送信時刻から数えるため、長くする）。
-- DynamoDB は集約ごとに `pk = <種類>#<キー>`（[ADR 0009](../adr/0009-key-based-storage.md)）。接続だけは「枠の接続を全部」引くので、`pk = connection#<枠>`、`sk = <接続 ID>` にします。
+- DynamoDB は集約ごとに `pk = <種類>#<キー>`（[ADR 0009](../adr/0009-key-based-storage.md)）。接続だけは「枠の接続を全部」引くので、`pk = connection#<枠>#<シャード 0〜7>`、`sk = <接続 ID>` にします（1つの枠の全部を1つのパーティションに置くと、接続が増えた時に偏るため。fanout は8つのシャードを順に Query し、ページを最後まで読む）。ログアウトで、そのセッションの接続を切るために、セッションの識別子のハッシュで引く GSI を足します。接続の行には TTL（2 時間 + 余裕で 3 時間）を付け、切れた接続が残らないようにします。
 - API Gateway のステージに流量制限を掛けます（値は #183）。
 - 後で足す共有（コーポ・アライアンス）のために、持ち主のキー（*OwnerId*）は `character:` に加えて `corporation:`・`alliance:` を取れる形にします。パスも `/characters/{id}/...` と同じ形で `/corporations/{id}/...` を足せます。利用者の設定に共有の許可の項目を足せるようにします。今は作りません。
 
@@ -315,6 +328,7 @@ application 層は同じです。入口（手元は `main.ts`、クラウドは 
 | 味方の判定（`StandingResolver`） | ブラウザ。`characters/{id}` と `contact-lists` から決める |
 | Intel の取り込みと報告 | **API をなくす。** ブラウザで解釈し、名前だけ `characters` で引く |
 | 現在地 | Local のログが先。ESI は予備（api） |
+| キルメールのファイルの許可 | **クラウドだけ**（署名付き Cookie）。手元は何もしない（server がセッションを確認）。web は小さなポートを通す |
 | ゲームの操作（接続中か、目的地、情報の窓） | api。命令は再試行しない |
 | 敵の知らせ、別の窓、追跡、地図の位置の記憶 | ブラウザだけ。変えない |
 | R2Z2 の読み取り | Feed |
@@ -327,11 +341,12 @@ application 層は同じです。入口（手元は `main.ts`、クラウドは 
 | 内容 | 確かめ方と時期 |
 |---|---|
 | WebSocket の `$connect` が、クエリの SigV4 署名（署名付き URL）を受けること、期限が守られること。公式の文書で確かめられたのは、接続が最長2時間、無通信 10 分で切れる（変えられない）ことだけ。署名の期限は、接続するまでの時間だけを縛る意図で、接続の寿命は縛らない。署名付き URL の寿命は、署名に使う認証情報の寿命にも縛られる | **使い捨てのスタックで小さな試験（S1）をしてから、R9 に入る。** だめなら、`$connect` の Lambda が確かめる署名付きチケットにする（手元と同じ形） |
-| Lambda の送信元 IP が共有されるか、R2Z2 に締め出されるか（上の節） | dev で測る（S2）。B4 の前に結論を出す |
+| Lambda の送信元 IP が共有されるか、R2Z2 に締め出されるか（上の節） | 使い捨てのスタックで7日間測る（S2）。B4 の前に結論を出す |
 | EVE の開発者アプリ1つに戻り先 URL を複数登録できるか（CCP の文書は「登録した URL のうちの1つ」と書く）。アプリを4つに分ける決定は変わらない | B1 |
 | Local のログの移動の行の形（言語ごとの文言、星系名が翻訳されるか） | R10 の最初 |
 | 同じ Deployment を2つの Stage に割り当て、ステージ変数で枠を分ける形が、CloudFormation で期待どおり更新できるか | B2 |
-| AsyncAPI の WebSocket のバインド（`0.1.0`）は、クエリを書けるが認証の書き方を決めていない。SigV4 に当たるセキュリティの型もない（`httpApiKey` で近似）。OpenAPI（3.1）のスキーマを AsyncAPI（3.1）から `$ref` で使えることは、仕様の文書にあるが、実際の linter で確かめていない | R1a で linter を入れた時 |
+| AsyncAPI の WebSocket のバインド（`0.1.0`）は、クエリを書けるが認証の書き方を決めていない。SigV4 に当たるセキュリティの型もない（`httpApiKey` で近似）。Spectral と OpenAPI の検証は、手元で3つの仕様書に通した（このリポジトリの PR の時点）が、AsyncAPI の `$ref` の扱いは使っていない（互いを参照しない） | R1b で CI に入れる時 |
 | EventBridge Scheduler が Lambda の版を指せること、API Gateway の Deployment の挙動（公式の文書は読まず、一般の知識で書いた） | B2 |
 | REST の読み込み（試験 S4）: 知らない `x-` の項目（`x-group`、`x-domain`、`x-planned`）を無視するか、警告にするか。API キーの要求と、パスのパラメーター、`OPTIONS` と CORS の扱い（同じオリジンなので要らない前提）。読み込みの大きさの上限。`aws cloudformation package` が `Body` の手元のファイルを S3 に上げるか。公式の文書で確かめたのは、3.0 を読み込めること、非対応のキーワード（`nullable`、`example`、`default`、別のファイルへの `$ref` など）、`securitySchemes` が `apiKey` だけであること、ルートの `security` を使わないことまで | **B2 の前に S4** |
+| API Gateway のアクセスログの形式が、名前の問い合わせ（GET の問い合わせ文字列）を含めずに書けること | B6 |
 | 費用（S3 の書き込み、WebSocket の通数） | B6 |

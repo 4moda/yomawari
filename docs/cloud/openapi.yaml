@@ -1,9 +1,11 @@
-# REST API and the static killmail files of the cloud target (issue #172, proposal under review).
-# OpenAPI 3.0.3, because API Gateway imports 3.0 (not 3.1). The single source of the REST spec;
-# the API Gateway definition is built from it (docs/adr/0028). WebSocket and SNS messages: asyncapi.yaml, which uses the
-# schemas below. Reasons for the decisions: docs/adr/0020-0028; the overall picture:
+# The REST API of the cloud target: paths /api/ only (issue #172, proposal under review).
+# OpenAPI 3.0.3, because API Gateway imports 3.0 (not 3.1). The single source of the REST spec; the
+# API Gateway definition is built from it (docs/adr/0028). The killmail files and the cloud-only file
+# grant: openapi-files.yaml. WebSocket and SNS messages: asyncapi.yaml. A CI check keeps every path
+# here starting with /api/. Reasons for the decisions: docs/adr/0020-0029; the overall picture:
 # docs/cloud/architecture.md.
 #   x-planned: not built yet; names the step of refactoring-plan.md that adds it.
+#   x-legacy: a current operation that goes away in the named step.
 #   Every schema has x-group: entity and value (the domain model's, named as in
 #   apps/server/src/domain, with x-domain naming the file), concept (not in the domain yet),
 #   command (a request body or a result), envelope (error, message). Responses are an entity or a
@@ -15,7 +17,9 @@ info:
   description: |
     ## 決まり
 
-    この仕様書と、server の Hono のルーティングの表は、**1対1**です（メソッドとパス、返す状態コード。CI が両方向で確かめます）。API Gateway の定義は、この仕様書から作ります（ADR 0028）。仕様書には AWS 固有のものを書きません。
+    この仕様書と、server の Hono のルーティングの表は、**1対1**です（メソッドとパス、返す状態コード。CI が両方向で確かめます）。API Gateway の定義は、この仕様書から作ります（ADR 0028）。パスはすべて `/api/` で始まります（CI が確かめます）。
+
+    仕様書の印: `x-planned: <手順>`（まだ作っていない操作。検査から外す）、`x-legacy: <手順>`（その手順で消える今の操作。検査に入れ、状態コードは比べない）、`x-cloud-only`（クラウドにだけある操作や状態コード。検査から外す。openapi-files.yaml にだけある）。手元の server は、この仕様書の全部の操作を同じ契約で守ります。
 
     パスは、ドメインモデルの名前（docs/domain/glossary.md）の複数形です。入れ子にするのは、持ち主が
     いる時だけです（`/characters/{characterId}/settings`）。パスに動詞は入れず、操作は HTTP のメソッド
@@ -37,7 +41,7 @@ info:
       （次のリリース以降で1日後）`v1` を消す。
     - 互換の約束は本番の最初のリリースからです。それまでの `v1` はリファクタリングで変えてよく、
       画面と server を同じプルリクエストで直します。
-    - 版はファイル（`/killmails/v1`）、WebSocket と SNS のメッセージ（`v`。asyncapi.yaml）にもあり、
+    - 版は、ファイル（`/killmails/v1`。openapi-files.yaml）、WebSocket と SNS のメッセージ（`v`。asyncapi.yaml）にもあり、
       種類ごとに上げます。
 
     ### 認証とエラー
@@ -55,6 +59,7 @@ info:
     - 読み取りは `NoStore`（常に取り直す）か `PrivateCache`（ブラウザだけが残す）を付けます。変えない
       データには `ETag` を付け、`If-None-Match` に 304 を返します。
     - 命令は、同じ要求を自動で再試行しません。
+    - 権限がないことは `403`、`reason` で理由を分けます（`scopeMissing`: ESI の権限を許していない）。
 servers:
   - url: /
 security:
@@ -74,13 +79,13 @@ paths:
                 required: [status, version]
                 properties:
                   status: { type: string, enum: [ok] }
-                  version: { type: string, description: The release tag }
+                  version: { type: string, description: The release tag. Added in R1d }
   /api/auth/login:
     get:
       summary: Browser navigation to EVE SSO. Not a resource and not versioned
       security: []
       responses:
-        "302": { description: To CCP, with the login cookie }
+        "302": { description: "To CCP, with the login cookie" }
         "503": { $ref: "#/components/responses/Error" }
   /api/auth/callback:
     get:
@@ -93,16 +98,17 @@ paths:
         "302": { description: "To the web, with the session cookie, or with ?login=failed" }
   /api/v1/sessions/current:
     get:
-      summary: The caller's Session
+      summary: The caller's session state. Always 200, also without login and without SSO settings
+      security: []
       responses:
         "200":
           description: ok
           headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
           content:
-            application/json: { schema: { $ref: "#/components/schemas/Session" } }
-        "401": { $ref: "#/components/responses/Error" }
+            application/json: { schema: { $ref: "#/components/schemas/SessionState" } }
     delete:
-      summary: Log out. Clears the cookies and closes the session's event connections
+      summary: Log out. Clears the cookies and closes the session's event connections. 204 also without a session
+      security: []
       responses:
         "204": { description: Ended }
   /api/v1/event-tickets:
@@ -119,17 +125,6 @@ paths:
           headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
           content:
             application/json: { schema: { $ref: "#/components/schemas/EventTicket" } }
-        "401": { $ref: "#/components/responses/Error" }
-  /api/v1/file-grants:
-    post:
-      summary: Grant the caller the killmail files (CloudFront signed cookies; none locally)
-      x-planned: R4
-      responses:
-        "201":
-          description: Created, with the Set-Cookie headers
-          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
-          content:
-            application/json: { schema: { $ref: "#/components/schemas/FileGrant" } }
         "401": { $ref: "#/components/responses/Error" }
   /api/v1/characters:
     get:
@@ -178,7 +173,7 @@ paths:
       summary: The character's ContactLists (one per source), to judge relations in the browser
       x-planned: R5
       parameters:
-        - $ref: "#/components/parameters/CharacterId"
+        - $ref: "#/components/parameters/OwnerCharacterId"
       responses:
         "200":
           description: ok
@@ -197,7 +192,7 @@ paths:
         "503": { $ref: "#/components/responses/Error" }
   /api/v1/characters/{characterId}/settings:
     parameters:
-      - $ref: "#/components/parameters/CharacterId"
+      - $ref: "#/components/parameters/OwnerCharacterId"
     get:
       summary: The character's Settings
       responses:
@@ -213,7 +208,7 @@ paths:
       requestBody:
         required: true
         content:
-          application/json: { schema: { $ref: "#/components/schemas/Settings" } }
+          application/json: { schema: { $ref: "#/components/schemas/SettingsInput" } }
       responses:
         "200":
           description: ok
@@ -224,7 +219,7 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
   /api/v1/characters/{characterId}/jump-bridges:
     parameters:
-      - $ref: "#/components/parameters/CharacterId"
+      - $ref: "#/components/parameters/OwnerCharacterId"
     get:
       summary: The character's JumpBridgeSet (Ansiblex)
       responses:
@@ -260,7 +255,7 @@ paths:
     get:
       summary: The character's PlayerLocation from ESI (the fallback without the Local log)
       parameters:
-        - $ref: "#/components/parameters/CharacterId"
+        - $ref: "#/components/parameters/OwnerCharacterId"
       responses:
         "200":
           description: ok
@@ -268,13 +263,16 @@ paths:
           content:
             application/json: { schema: { $ref: "#/components/schemas/PlayerLocation" } }
         "401": { $ref: "#/components/responses/Error" }
-        "403": { description: Another character's, or the location scope is missing }
+        "403":
+          {
+            description: "Another character's, or the location scope is missing (reason scopeMissing)",
+          }
         "503": { $ref: "#/components/responses/Error" }
   /api/v1/characters/{characterId}/online-status:
     get:
       summary: Whether the character is in the game
       parameters:
-        - $ref: "#/components/parameters/CharacterId"
+        - $ref: "#/components/parameters/OwnerCharacterId"
       responses:
         "200":
           description: ok
@@ -287,7 +285,7 @@ paths:
     post:
       summary: Send a waypoint to the game client. Never retried automatically
       parameters:
-        - $ref: "#/components/parameters/CharacterId"
+        - $ref: "#/components/parameters/OwnerCharacterId"
       requestBody:
         required: true
         content:
@@ -302,7 +300,7 @@ paths:
     post:
       summary: Open a system's information window in the game. Never retried automatically
       parameters:
-        - $ref: "#/components/parameters/CharacterId"
+        - $ref: "#/components/parameters/OwnerCharacterId"
       requestBody:
         required: true
         content:
@@ -425,15 +423,15 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
   /api/v1/systems/{systemId}/neighborhood:
     get:
-      summary: The Neighborhood of a system, with the caller's Ansiblex when asked
+      summary: The Neighborhood of a system, with the caller's Ansiblex when jumpBridges is true
       parameters:
         - { name: systemId, in: path, required: true, schema: { type: integer } }
         - { name: jumps, in: query, schema: { type: integer, minimum: 0, maximum: 10, default: 3 } }
-        - { name: jumpBridges, in: query, schema: { type: boolean } }
+        - { name: jumpBridges, in: query, schema: { type: boolean, default: true } }
       responses:
         "200":
           description: ok
-          headers: { Cache-Control: { $ref: "#/components/headers/PrivateCache" } }
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
           content:
             application/json: { schema: { $ref: "#/components/schemas/Neighborhood" } }
         "400": { $ref: "#/components/responses/Error" }
@@ -457,44 +455,61 @@ paths:
                     items: { $ref: "#/components/schemas/SystemActivity" }
         "401": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
-  /killmails/v1/recent.json:
+  /api/v1/sovereignties/holders:
     get:
-      summary: Killmails of the last two hours, with the Coverage. Served from S3 by CloudFront
-      x-planned: R4
-      security:
-        - fileGrant: []
+      summary: Legacy. The alliance that holds one system
+      x-legacy: R5
+      parameters:
+        - { name: systemId, in: query, required: true, schema: { type: integer } }
       responses:
-        "200":
-          description: ok
-          content:
-            application/json: { schema: { $ref: "#/components/schemas/RecentKillmails" } }
-        "403": { description: No file grant }
-  /killmails/v1/systems/{systemId}.json:
+        "200": { description: The current type SovereigntyHolderResponse }
+  /api/v1/systems/{systemId}/killmails:
     get:
-      summary: The newest Killmails of one system. 404 means none since the collection started
-      x-planned: R4
-      security:
-        - fileGrant: []
+      summary: Legacy. A system's recent killmails (replaced by the file)
+      x-legacy: R5
       parameters:
         - { name: systemId, in: path, required: true, schema: { type: integer } }
       responses:
-        "200":
-          description: ok
-          content:
-            application/json: { schema: { $ref: "#/components/schemas/SystemKillmails" } }
-        "403": { description: No file grant }
-        "404": { description: No killmail of this system since the collection started }
+        "200": { description: The current type SystemKillsResponse }
+  /api/v1/killmails:
+    get:
+      summary: Legacy. Recent killmails of the last minutes (replaced by the file)
+      x-legacy: R6
+      parameters:
+        - { name: minutes, in: query, schema: { type: integer } }
+      responses:
+        "200": { description: The current type RecentKillsResponse }
+  /api/v1/gangs:
+    get:
+      summary: Legacy. Detected gangs (moves to the browser)
+      x-legacy: R7
+      responses:
+        "200": { description: The current type GangsResponse }
+  /api/v1/local-snapshots:
+    post:
+      summary: Legacy. Analyze a pasted Local list (moves to the browser)
+      x-legacy: R7
+      responses:
+        "200": { description: The current type LocalAnalyzeResponse }
+  /api/v1/log-lines:
+    post:
+      summary: Legacy. Receive Intel log lines (the browser interprets them)
+      x-legacy: R8
+      responses:
+        "200": { description: The current type IngestEventsResponse }
+  /api/v1/intel-reports:
+    get:
+      summary: Legacy. Intel reports (the browser keeps them)
+      x-legacy: R8
+      responses:
+        "200": { description: The current type IntelReportsResponse }
 components:
   securitySchemes:
     session:
       type: apiKey
       in: cookie
-      name: __Host-yomawari_session
-    fileGrant:
-      type: apiKey
-      in: cookie
-      name: CloudFront-Signature
-      description: Locally the session cookie is checked instead
+      name: yomawari_session
+      description: Over https the name has the prefix __Host-
   headers:
     NoStore:
       description: Always fetch again
@@ -504,6 +519,12 @@ components:
       schema: { type: string, example: "private, max-age=300" }
   parameters:
     CharacterId:
+      name: characterId
+      in: path
+      required: true
+      description: Any character (404 when unknown)
+      schema: { type: integer }
+    OwnerCharacterId:
       name: characterId
       in: path
       required: true
@@ -542,6 +563,17 @@ components:
         scopes: { type: array, items: { type: string } }
         createdAt: { type: string, format: date-time }
         expiresAt: { type: string, format: date-time }
+    SessionState:
+      x-group: envelope
+      description: The session if any, and whether the login can be used (false without SSO settings)
+      type: object
+      required: [loginAvailable, session]
+      properties:
+        loginAvailable: { type: boolean }
+        session:
+          allOf:
+            - { $ref: "#/components/schemas/Session" }
+          nullable: true
     Settings:
       x-group: entity
       x-domain: apps/server/src/domain/identity/settings.entity.ts
@@ -693,33 +725,6 @@ components:
       required: [systemId]
       properties:
         systemId: { type: integer }
-    Killmail:
-      x-group: entity
-      x-domain: apps/server/src/domain/activity/killmail.entity.ts
-      type: object
-      required: [id, occurredAt, systemId, totalValue, victim, attackers]
-      properties:
-        id: { type: integer }
-        occurredAt: { type: string, format: date-time }
-        systemId: { type: integer }
-        totalValue: { type: number, minimum: 0 }
-        victim: { $ref: "#/components/schemas/KillmailParticipant" }
-        attackers:
-          type: array
-          description: The final blow first
-          items: { $ref: "#/components/schemas/KillmailParticipant" }
-    KillmailParticipant:
-      x-group: value
-      x-domain: apps/server/src/domain/activity/killmail.entity.ts
-      description: A victim or an attacker. A missing ID (an NPC, a structure) is null
-      type: object
-      required: [characterId, corporationId, allianceId, shipTypeId, shipGroupId]
-      properties:
-        characterId: { type: integer, nullable: true }
-        corporationId: { type: integer, nullable: true }
-        allianceId: { type: integer, nullable: true }
-        shipTypeId: { type: integer, nullable: true }
-        shipGroupId: { type: integer, nullable: true }
     # ---- Concepts the domain model does not have yet (x-group: concept) ----
     # Each is a question in refactoring-plan.md; R4 and R5 add them to docs/domain.
     Corporation:
@@ -738,45 +743,6 @@ components:
         id: { type: integer }
         name: { type: string }
         ticker: { type: string }
-    KillmailNames:
-      x-group: concept
-      description: Names of the IDs the Killmails mention. An ID that could not be resolved is left out
-      type: object
-      required: [names, tickers]
-      properties:
-        names:
-          type: object
-          description: ID (as a string) to name, for characters, corporations, alliances and ship types
-          additionalProperties: { type: string }
-        tickers:
-          type: object
-          additionalProperties: { type: string }
-    Coverage:
-      x-group: concept
-      description: How far the Feed has read. The browser shows it so a gap is not taken for no kills
-      type: object
-      required: [collectingSince, since, updatedAt, caughtUp, blockedUntil, gaps]
-      properties:
-        collectingSince: { type: string, format: date-time, description: Where the history starts }
-        since:
-          {
-            type: string,
-            format: date-time,
-            description: The start of the unbroken stretch up to now,
-          }
-        updatedAt: { type: string, format: date-time, description: The last good answer from R2Z2 }
-        caughtUp: { type: boolean }
-        blockedUntil: { type: string, nullable: true, format: date-time }
-        gaps:
-          type: array
-          maxItems: 100
-          description: Periods in the last 30 days that were not read
-          items:
-            type: object
-            required: [from, to]
-            properties:
-              from: { type: string, format: date-time }
-              to: { type: string, format: date-time }
     OnlineStatus:
       x-group: concept
       type: object
@@ -791,47 +757,19 @@ components:
       properties:
         characterId: { type: integer }
         combatRecord: { $ref: "#/components/schemas/CombatRecord" }
-    RecentKillmails:
-      x-group: concept
-      description: The file killmails/v1/recent.json
-      allOf:
-        - { $ref: "#/components/schemas/KillmailNames" }
-        - type: object
-          required: [v, generatedAt, coverage, killmails]
-          properties:
-            v: { type: integer, enum: [1] }
-            generatedAt: { type: string, format: date-time }
-            coverage: { $ref: "#/components/schemas/Coverage" }
-            killmails:
-              type: array
-              description: Published in the last two hours
-              items: { $ref: "#/components/schemas/PublishedKillmail" }
-    SystemKillmails:
-      x-group: concept
-      description: The file killmails/v1/systems/{systemId}.json
-      allOf:
-        - { $ref: "#/components/schemas/KillmailNames" }
-        - type: object
-          required: [v, systemId, updatedAt, killmails]
-          properties:
-            v: { type: integer, enum: [1] }
-            systemId: { type: integer }
-            updatedAt: { type: string, format: date-time }
-            killmails:
-              type: array
-              maxItems: 100
-              description: The newest first by occurredAt, one per ID
-              items: { $ref: "#/components/schemas/PublishedKillmail" }
-    PublishedKillmail:
-      x-group: concept
-      description: A Killmail with when zKillboard published it
-      allOf:
-        - { $ref: "#/components/schemas/Killmail" }
-        - type: object
-          required: [publishedAt]
-          properties:
-            publishedAt: { type: string, format: date-time }
     # ---- Request commands and results (x-group: command) ----
+    SettingsInput:
+      x-group: command
+      description: A Settings to save. A field added later is optional here and keeps its saved value
+      type: object
+      required: [intelChannels, watchRange, locale, reportMinutes, alertJumps, alertSound]
+      properties:
+        intelChannels: { type: array, maxItems: 50, items: { type: string, maxLength: 100 } }
+        watchRange: { type: integer, minimum: 0, maximum: 10 }
+        locale: { type: string, enum: [en] }
+        reportMinutes: { type: integer, enum: [5, 10, 15, 30] }
+        alertJumps: { type: integer, enum: [1, 3, 5, 10] }
+        alertSound: { type: boolean }
     EventTicketCommand:
       x-group: command
       type: object
@@ -845,12 +783,6 @@ components:
       required: [url, expiresAt]
       properties:
         url: { type: string, format: uri }
-        expiresAt: { type: string, format: date-time }
-    FileGrant:
-      x-group: command
-      type: object
-      required: [expiresAt]
-      properties:
         expiresAt: { type: string, format: date-time }
     JumpBridgePair:
       x-group: command
@@ -878,7 +810,7 @@ components:
       type: object
       required: [status]
       properties:
-        status: { enum: [sent, unknown] }
+        status: { type: string, enum: [sent, unknown] }
     # ---- Envelopes (x-group: envelope) ----
     ApiError:
       x-group: envelope
@@ -891,4 +823,10 @@ components:
           properties:
             code: { enum: [badRequest, unauthorized, forbidden, notFound, internal, unavailable] }
             message: { type: string }
+            reason:
+              {
+                type: string,
+                enum: [scopeMissing],
+                description: "Why a 403 happened, when it matters",
+              }
             retryAt: { type: string, format: date-time }

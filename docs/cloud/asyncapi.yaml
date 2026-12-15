@@ -1,9 +1,9 @@
 # The messages of the cloud target (issue #172, proposal under review): the WebSocket event stream
-# to the browser, and the Feed's SNS topic that feeds it. REST and the killmail files:
-# openapi.yaml. This file does not reference it: the schemas the two share (Killmail,
-# KillmailParticipant, KillmailNames, Coverage) are defined in both, under the same name, and a CI
-# test keeps them equal (docs/adr/0027-wire-schemas-follow-the-domain.md). Reasons for the
-# decisions: docs/adr/0022, 0023, 0025. Schemas keep to what JSON Schema draft-07 and 2020-12 read.
+# to the browser, and the Feed's SNS topic that feeds it. REST: openapi.yaml; the killmail files:
+# openapi-files.yaml. This file references neither: the schemas it shares with openapi-files.yaml
+# (Killmail, KillmailParticipant, KillmailNames, Coverage, PublishedKillmail) are written in both under
+# the same name, and a CI test keeps them equal (docs/adr/0027). Reasons for the decisions:
+# docs/adr/0022, 0023, 0025. Schemas keep to what JSON Schema draft-07 and 2020-12 both read.
 asyncapi: 3.1.0
 info:
   title: yomawari events
@@ -65,9 +65,12 @@ servers:
     description: The production Feed's topic. Each environment's queues subscribe with raw message delivery
 channels:
   events:
-    address: /v1/events
+    address: /
     description: >-
-      The event stream to one browser. Query parameters are signed in the cloud (SigV4 presigned
+      The event stream to one browser. The URL is the server's host and, in the cloud, the stage
+      (wss://host/{stage}); the API Gateway WebSocket API has no paths, so the version is the v
+      query parameter. Whether anything after the stage is accepted is checked in S1.
+       Query parameters are signed in the cloud (SigV4 presigned
       URL); locally ticket is a short-lived value the server checks.
     servers:
       - $ref: "#/servers/realtime"
@@ -138,6 +141,7 @@ components:
         id: { type: string, description: The message's ID, not the killmail's }
         at: { type: string, format: date-time, description: When the message was made }
     KillmailObserved:
+      x-group: envelope
       description: A message carries Killmails and the metadata of the event
       allOf:
         - { $ref: "#/components/schemas/Envelope" }
@@ -168,6 +172,7 @@ components:
           names: {}
           tickers: {}
     FeedStatus:
+      x-group: envelope
       description: Sent once per run, also when R2Z2 could not be asked
       allOf:
         - { $ref: "#/components/schemas/Envelope" }

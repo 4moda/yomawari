@@ -22,7 +22,7 @@ Choose your EVE chat log folder once, and the browser reads your intel channels 
 |---|---|
 | `apps/web` | React UI |
 | `apps/server` | Node.js + TypeScript server |
-| `agent` | Rust tray agent (not yet; see docs/adr/0015) |
+| `agent` | Rust tray agent (not yet; see docs/adr/0015; proposed: not built, ADR 0026) |
 | `packages/shared` | Types and small dependency-free helpers shared by the UI and the server |
 | `docs` | Architecture, domain model, decisions (ADR), coding rules |
 

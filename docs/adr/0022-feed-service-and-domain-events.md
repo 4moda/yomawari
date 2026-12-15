@@ -5,7 +5,7 @@
 ## 決定
 
 - Feed は R2Z2 を読むだけのサービス。毎分の起動（同時に1つ）で、保存した位置から先端まで読む。
-- 出すものは2つ。ドメインイベント `KillmailObserved`（クラウドは SNS、手元はプロセス内）と、キルメールのファイル（直近2時間、星系ごとの新しい最大 100 件）。形は [openapi.yaml](../cloud/openapi.yaml) と [asyncapi.yaml](../cloud/asyncapi.yaml)。
+- 出すものは2つ。ドメインイベント `KillmailObserved`（クラウドは SNS、手元はプロセス内）と、キルメールのファイル（直近2時間、星系ごとの新しい最大 100 件）。形は [openapi-files.yaml](../cloud/openapi-files.yaml) と [asyncapi.yaml](../cloud/asyncapi.yaml)。
 - application 層はクラウドと手元で同じ。送受信と保存はポートの後ろに置き、入口（`main.ts`、Lambda のハンドラ）がアダプタを登録する。ビルドの切り替えはしない。外の形は境界で変換し、版を付ける。
 - 通知は少なくとも1回、順序は保証しない。受け手は ID で重複を除き、時刻で並べる。受け手の失敗は送り手に伝えない。
 - 星系ごとの zKillboard への問い合わせを、server もブラウザもやめる。履歴は集め始めてからで、いつからかと、読めなかった期間を画面に出す。

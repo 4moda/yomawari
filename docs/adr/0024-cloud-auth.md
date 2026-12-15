@@ -6,7 +6,7 @@
 
 - サービス全体で EVE のログインを必須にする。**手元も同じ**で、テストは偽の SSO を使う。例外は、ログインの入口、`/api/health`、画面の静的ファイル、後で作る紹介ページ。
 - REST はセッションの Cookie をアプリのミドルウェアで確かめる（authorizer と Cognito は使わない）。
-- `/killmails/*` は CloudFront の署名付き Cookie（1日。セッションの期限を超えない）。`POST /api/v1/file-grants` が出し、ログアウトで消す。手元は server がセッションを確かめる。
+- `/killmails/*` は、**クラウドだけ**、CloudFront の署名付き Cookie（1日。セッションの期限を超えない）で守る。`POST /api/v1/file-grants`（`openapi-files.yaml` の `x-cloud-only`）が出し、ログアウトで消す。手元には許可の手順がなく、server がファイルの要求ごとにセッションを確かめる（なければ 401。クラウドで Cookie がなければ CloudFront が 403）。web は小さなポートを通し、手元の実装は何もしない。
 - EVE のトークンは server にだけ置き、リフレッシュトークンは KMS で暗号化して DynamoDB に置く。
 - 秘密の値は SSM Parameter Store の SecureString。
 - EVE の開発者アプリは配信ごと（dev、dev staged、prod、prod staged）に分ける。

@@ -1,0 +1,214 @@
+# The killmail files and the cloud-only file grant (issue #172, proposal under review).
+# OpenAPI 3.0.3. The REST API is openapi.yaml; WebSocket and SNS messages are asyncapi.yaml. The
+# schemas shared with those two (Killmail and the others, ApiError) are written in each file under
+# the same name, and a CI test keeps them equal (docs/adr/0027).
+# Not a source of the API Gateway definition, except the one x-cloud-only operation (docs/adr/0028).
+openapi: 3.0.3
+info:
+  title: yomawari killmail files
+  version: "1"
+  description: |
+    ## 決まり
+
+    Feed が出すキルメールのファイルです。ローカルの server も、同じパスで返します（別のルーティングの表を持ち、この仕様書と1対1。`x-cloud-only` は除く。ADR 0028）。
+
+    - 版はパスの `/v1` と本文の `v` です。壊す変更の定義と、切り替えの時の新旧は、openapi.yaml の「版」と同じです。
+    - 読むにはログインが要ります。**ローカルの server は、セッションがなければ 401** を返します。**クラウドでは、署名付き Cookie がなければ CloudFront が 403** を返します（`x-cloud-only`）。
+    - ファイルは、利用者に関係なく全員に同じです（味方の判定はブラウザ）。常に取り直します（`Cache-Control: no-cache`）。
+    - `404` は、集め始めてからキルメールがないことです。集め始めた時刻は `recent.json` の `coverage` から分かります。
+    - AWS の名前は、`x-cloud-only` の操作の説明にだけ書きます。
+servers:
+  - url: /
+security:
+  - session: []
+paths:
+  /killmails/v1/recent.json:
+    get:
+      summary: "Killmails of the last two hours, with the Coverage. Needs the session (cloud: see file-grants)"
+      x-planned: R4
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/RecentKillmails" } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { description: "Cloud only: no valid file grant", x-cloud-only: true }
+  /killmails/v1/systems/{systemId}.json:
+    get:
+      summary: "The newest Killmails of one system. 404 means none since the collection started. Needs the session (cloud: see file-grants)"
+      x-planned: R4
+      parameters:
+        - { name: systemId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/SystemKillmails" } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { description: "Cloud only: no valid file grant", x-cloud-only: true }
+        "404": { description: No killmail of this system since the collection started }
+  /api/v1/file-grants:
+    post:
+      summary: Cloud only. Grant the caller the killmail files
+      description: >-
+        x-cloud-only. In the cloud the killmail files are read from S3 through CloudFront, which
+        accepts a request only with CloudFront signed cookies (CloudFront-Policy,
+        CloudFront-Signature, CloudFront-Key-Pair-Id, a day at most, never longer than the session).
+        This operation sets them. The local server has no such step: it checks the session on
+        every file request, and the web client reaches this through a port that does nothing there.
+      x-cloud-only: true
+      x-planned: B5
+      responses:
+        "201":
+          description: Created, with the Set-Cookie headers
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/FileGrant" } }
+        "401": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: yomawari_session
+      description: Over https the name has the prefix __Host-
+  headers:
+    NoStore:
+      description: Always fetch again
+      schema: { type: string, enum: [no-store] }
+  responses:
+    Error:
+      description: ApiError
+      content:
+        application/json: { schema: { $ref: "#/components/schemas/ApiError" } }
+  schemas:
+    Killmail:
+      x-group: entity
+      x-domain: apps/server/src/domain/activity/killmail.entity.ts
+      type: object
+      required: [id, occurredAt, systemId, totalValue, victim, attackers]
+      properties:
+        id: { type: integer }
+        occurredAt: { type: string, format: date-time }
+        systemId: { type: integer }
+        totalValue: { type: number, minimum: 0 }
+        victim: { $ref: "#/components/schemas/KillmailParticipant" }
+        attackers:
+          type: array
+          description: The final blow first
+          items: { $ref: "#/components/schemas/KillmailParticipant" }
+    KillmailParticipant:
+      x-group: value
+      x-domain: apps/server/src/domain/activity/killmail.entity.ts
+      description: A victim or an attacker. A missing ID (an NPC, a structure) is null
+      type: object
+      required: [characterId, corporationId, allianceId, shipTypeId, shipGroupId]
+      properties:
+        characterId: { type: integer, nullable: true }
+        corporationId: { type: integer, nullable: true }
+        allianceId: { type: integer, nullable: true }
+        shipTypeId: { type: integer, nullable: true }
+        shipGroupId: { type: integer, nullable: true }
+    PublishedKillmail:
+      x-group: concept
+      description: A Killmail with when zKillboard published it
+      allOf:
+        - { $ref: "#/components/schemas/Killmail" }
+        - type: object
+          required: [publishedAt]
+          properties:
+            publishedAt: { type: string, format: date-time }
+    KillmailNames:
+      x-group: concept
+      description: Names of the IDs the Killmails mention. An ID that could not be resolved is left out
+      type: object
+      required: [names, tickers]
+      properties:
+        names:
+          type: object
+          description: ID (as a string) to name, for characters, corporations, alliances and ship types
+          additionalProperties: { type: string }
+        tickers:
+          type: object
+          additionalProperties: { type: string }
+    Coverage:
+      x-group: concept
+      description: How far the Feed has read. The browser shows it so a gap is not taken for no kills
+      type: object
+      required: [collectingSince, since, updatedAt, caughtUp, blockedUntil, gaps]
+      properties:
+        collectingSince: { type: string, format: date-time, description: Where the history starts }
+        since:
+          {
+            type: string,
+            format: date-time,
+            description: The start of the unbroken stretch up to now,
+          }
+        updatedAt: { type: string, format: date-time, description: The last good answer from R2Z2 }
+        caughtUp: { type: boolean }
+        blockedUntil: { type: string, nullable: true, format: date-time }
+        gaps:
+          type: array
+          maxItems: 100
+          description: Periods in the last 30 days that were not read
+          items:
+            type: object
+            required: [from, to]
+            properties:
+              from: { type: string, format: date-time }
+              to: { type: string, format: date-time }
+    RecentKillmails:
+      x-group: concept
+      description: The file killmails/v1/recent.json
+      allOf:
+        - { $ref: "#/components/schemas/KillmailNames" }
+        - type: object
+          required: [v, generatedAt, coverage, killmails]
+          properties:
+            v: { type: integer, enum: [1] }
+            generatedAt: { type: string, format: date-time }
+            coverage: { $ref: "#/components/schemas/Coverage" }
+            killmails:
+              type: array
+              description: Published in the last two hours
+              items: { $ref: "#/components/schemas/PublishedKillmail" }
+    SystemKillmails:
+      x-group: concept
+      description: The file killmails/v1/systems/{systemId}.json
+      allOf:
+        - { $ref: "#/components/schemas/KillmailNames" }
+        - type: object
+          required: [v, systemId, updatedAt, killmails]
+          properties:
+            v: { type: integer, enum: [1] }
+            systemId: { type: integer }
+            updatedAt: { type: string, format: date-time }
+            killmails:
+              type: array
+              maxItems: 100
+              description: The newest first by occurredAt, one per ID
+              items: { $ref: "#/components/schemas/PublishedKillmail" }
+    FileGrant:
+      x-group: command
+      type: object
+      required: [expiresAt]
+      properties:
+        expiresAt: { type: string, format: date-time }
+    ApiError:
+      x-group: envelope
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { enum: [badRequest, unauthorized, forbidden, notFound, internal, unavailable] }
+            message: { type: string }
+            reason:
+              {
+                type: string,
+                enum: [scopeMissing],
+                description: "Why a 403 happened, when it matters",
+              }
+            retryAt: { type: string, format: date-time }
