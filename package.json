@@ -11,10 +11,11 @@
     "packages/*"
   ],
   "scripts": {
-    "check": "yarn lint && yarn lint:styles && yarn format:check && yarn typecheck && yarn check:files && yarn test && yarn build",
+    "check": "yarn lint && yarn lint:styles && yarn lint:specs && yarn format:check && yarn typecheck && yarn check:files && yarn test && yarn build",
     "build": "yarn workspaces foreach -A --exclude yomawari run build",
     "lint": "eslint .",
     "lint:styles": "stylelint \"**/*.{scss,css}\"",
+    "lint:specs": "spectral lint --fail-severity=warn docs/cloud/openapi.yaml docs/cloud/openapi-files.yaml docs/cloud/asyncapi.yaml",
     "typecheck": "yarn workspaces foreach -A --exclude yomawari run typecheck && tsc -p tsconfig.json",
     "test": "vitest run",
     "format": "prettier --write .",
@@ -37,6 +38,8 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@ls-lint/ls-lint": "^2.3.2",
+    "@seriousme/openapi-schema-validator": "^2.12.0",
+    "@stoplight/spectral-cli": "^6.17.1",
     "@types/node": "^26.6.11",
     "dependency-cruiser": "^18.9.0",
     "eslint": "^10.0.0",
@@ -50,6 +53,7 @@
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.74.0",
     "vite": "^8.4.1",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "yaml": "^2.9.1"
   }
 }

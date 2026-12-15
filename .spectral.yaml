@@ -1,0 +1,13 @@
+extends:
+  - spectral:oas
+  - spectral:asyncapi
+rules:
+  info-contact: off
+  operation-tags: off
+  operation-operationId: off
+  operation-description: off
+  asyncapi-info-contact: off
+  asyncapi-info-license: off
+  asyncapi-info-license-url: off
+  asyncapi-3-tags: off
+  asyncapi-3-operation-description: off

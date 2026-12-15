@@ -9,6 +9,7 @@ export default defineConfig({
     projects: [
       { test: { name: "server", root: "apps/server", include: ["src/**/*.spec.ts"], exclude } },
       { test: { name: "shared", root: "packages/shared", include: ["src/**/*.spec.ts"], exclude } },
+      { test: { name: "specs", root: ".", include: ["docs/cloud/*.spec.ts"], exclude } },
       "apps/web", // apps/web/vite.config.ts
     ],
   },
