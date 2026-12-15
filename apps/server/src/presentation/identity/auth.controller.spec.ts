@@ -91,8 +91,11 @@ describe("AuthController", () => {
     expect(console.log).toHaveBeenCalledWith(
       "EVE SSO login: character 90000001, scopes: none, refresh token: no",
     );
-    expect(await auth.me({ login: undefined, session: "secret-1" })).toEqual({
-      body: { character: { id: 90000001, name: "Test Pilot" }, loginAvailable: true },
+    expect(await auth.me({ login: undefined, session: "secret-1" })).toMatchObject({
+      body: {
+        loginAvailable: true,
+        session: { characterId: 90000001, characterName: "Test Pilot", scopes: [] },
+      },
       clearSession: false,
     });
   });
@@ -152,7 +155,7 @@ describe("AuthController", () => {
     const auth = controller();
 
     expect(await auth.me(none)).toEqual({
-      body: { character: null, loginAvailable: true },
+      body: { loginAvailable: true, session: null },
       clearSession: false,
     });
     expect((await auth.me({ login: undefined, session: "unknown" })).clearSession).toBe(true);
@@ -229,11 +232,8 @@ describe("AuthController", () => {
     const auth = controller();
     await auth.callback({ code: "good", state: "st" }, pending);
 
-    expect(await auth.logout({ login: undefined, session: "secret-1" })).toEqual({
-      character: null,
-      loginAvailable: true,
-    });
-    expect((await auth.me({ login: undefined, session: "secret-1" })).body.character).toBeNull();
+    await auth.logout({ login: undefined, session: "secret-1" });
+    expect((await auth.me({ login: undefined, session: "secret-1" })).body.session).toBeNull();
   });
 
   it("without SSO settings: login and callback are unavailable, me and logout still answer", async () => {
@@ -242,7 +242,7 @@ describe("AuthController", () => {
 
     expect(auth.startLogin()).toEqual(unavailable);
     expect(await auth.callback({ code: "good", state: "st" }, pending)).toEqual(unavailable);
-    expect((await auth.me(none)).body).toEqual({ character: null, loginAvailable: false });
-    expect(await auth.logout(none)).toEqual({ character: null, loginAvailable: false });
+    expect((await auth.me(none)).body).toEqual({ loginAvailable: false, session: null });
+    await expect(auth.logout(none)).resolves.toBeUndefined();
   });
 });

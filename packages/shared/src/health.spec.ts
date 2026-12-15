@@ -8,15 +8,17 @@ describe("HEALTH_PATH", () => {
 });
 
 describe("isHealthResponse", () => {
-  it("accepts an ok body", () => {
-    expect(isHealthResponse({ status: "ok" })).toBe(true);
+  it("accepts an ok body with version", () => {
+    expect(isHealthResponse({ status: "ok", version: "dev" })).toBe(true);
   });
 
   it.each([
     ["null", null],
     ["a string", "ok"],
     ["an empty object", {}],
-    ["another status", { status: "down" }],
+    ["missing version", { status: "ok" }],
+    ["non-string version", { status: "ok", version: 1 }],
+    ["another status", { status: "down", version: "dev" }],
   ])("rejects %s", (_label, value) => {
     expect(isHealthResponse(value)).toBe(false);
   });

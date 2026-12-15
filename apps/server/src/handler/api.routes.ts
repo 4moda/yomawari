@@ -55,7 +55,7 @@ export interface ApiRequest {
   readonly body?: unknown;
 }
 
-export type ApiStatus = 200 | 302 | 400 | 401 | 403 | 404 | 500 | 503;
+export type ApiStatus = 200 | 202 | 204 | 302 | 400 | 401 | 403 | 404 | 500 | 503;
 
 /** A cookie to set: always HttpOnly and SameSite=Lax (ADR 0010). Max-Age 0 removes it. */
 export interface ApiCookie {
@@ -66,9 +66,10 @@ export interface ApiCookie {
   readonly maxAgeSeconds: number;
 }
 
-/** What the handler sends back: the status and JSON body, or a redirect; and cookies to set. */
+/** What the handler sends back: the status and JSON body, 204 without a body, or a redirect; and cookies to set. */
 export type ApiReply = (
-  | { readonly status: Exclude<ApiStatus, 302>; readonly body: unknown }
+  | { readonly status: Exclude<ApiStatus, 204 | 302>; readonly body: unknown }
+  | { readonly status: 204 }
   | { readonly status: 302; readonly location: string }
 ) & {
   readonly cookies?: readonly ApiCookie[];
@@ -80,6 +81,8 @@ export type ApiReply = (
 export interface ApiRoute {
   readonly method: "GET" | "POST" | "PUT" | "DELETE";
   readonly path: string;
+  /** Documented HTTP status codes this route may return (checked 1-to-1 against openapi.yaml). */
+  readonly responses: readonly ApiStatus[];
   /** The largest request body taken, when the handler's default is too small. */
   readonly maxBodyBytes?: number;
   /** Asked before the body is read: an answer here ends the request, null lets it on. */
@@ -113,7 +116,7 @@ export interface ApiRouteOptions {
   readonly secureCookies: boolean;
 }
 
-const STATUS_OF_ERROR: Readonly<Record<ApiErrorCode, Exclude<ApiStatus, 302>>> = {
+const STATUS_OF_ERROR: Readonly<Record<ApiErrorCode, Exclude<ApiStatus, 200 | 202 | 204 | 302>>> = {
   badRequest: 400,
   unauthorized: 401,
   forbidden: 403,
@@ -125,8 +128,8 @@ const STATUS_OF_ERROR: Readonly<Record<ApiErrorCode, Exclude<ApiStatus, 302>>> =
 /** How long the login cookie lives: the user has this long at CCP. */
 const LOGIN_COOKIE_SECONDS = 10 * 60;
 
-function statusOf(body: unknown): Exclude<ApiStatus, 302> {
-  return isApiErrorResponse(body) ? STATUS_OF_ERROR[body.error.code] : 200;
+function statusOf(body: unknown, okStatus: 200 | 202 = 200): Exclude<ApiStatus, 204 | 302> {
+  return isApiErrorResponse(body) ? STATUS_OF_ERROR[body.error.code] : okStatus;
 }
 
 /**
@@ -208,6 +211,7 @@ export function createApiRoutes(
       esi: Awaited<ReturnType<typeof auth.esiToken>>,
       characterId: NonNullable<AuthSessionResult["characterId"]>,
     ) => unknown,
+    okStatus: 200 | 202 = 200,
   ): Promise<ApiReply> => {
     const loginRequired = (clearSession: boolean): ApiReply => ({
       status: 401,
@@ -223,14 +227,21 @@ export function createApiRoutes(
     // The session ended between the two reads.
     if (esi.clearSession) return loginRequired(true);
     const body = await call(esi, characterId);
-    return { status: statusOf(body), body, cookies: [], noStore: true };
+    return { status: statusOf(body, okStatus), body, cookies: [], noStore: true };
   };
 
   return [
-    { method: "GET", path: HEALTH_PATH, handle: () => reply(controllers.health.check()) },
+    {
+      method: "GET",
+      path: HEALTH_PATH,
+      responses: [200],
+      handle: () =>
+        Promise.resolve({ status: 200, body: controllers.health.check(), noStore: true }),
+    },
     {
       method: "GET",
       path: NEIGHBORHOOD_PATH,
+      responses: [200, 400, 401, 404],
       handle: async ({ params, query, cookies }) => {
         const withSystem = { ...query, system: params?.["systemId"] ?? "" };
         if (cookies[sessionName] === undefined || query["jumpBridges"] === "false") {
@@ -252,11 +263,13 @@ export function createApiRoutes(
     {
       method: "GET",
       path: SYSTEM_SEARCH_PATH,
+      responses: [200, 400, 401],
       handle: ({ query }) => reply(controllers.system.search(query)),
     },
     {
       method: "GET",
       path: AUTH_LOGIN_PATH,
+      responses: [302, 503],
       handle: () => {
         const start = auth.startLogin();
         if (isApiErrorResponse(start)) return reply(start);
@@ -271,6 +284,7 @@ export function createApiRoutes(
     {
       method: "GET",
       path: AUTH_CALLBACK_PATH,
+      responses: [302, 503],
       handle: async ({ query, cookies }) => {
         const result = await auth.callback(query, cookieValues(cookies));
         if (isApiErrorResponse(result)) return reply(result);
@@ -284,6 +298,7 @@ export function createApiRoutes(
     {
       method: "GET",
       path: AUTH_ME_PATH,
+      responses: [200],
       handle: async ({ cookies }) => {
         const { body, clearSession } = await auth.me(cookieValues(cookies));
         const set = clearSession ? [cookie(sessionName, "", 0)] : [];
@@ -294,16 +309,20 @@ export function createApiRoutes(
       // The handler refuses it from other origins (ADR 0010).
       method: "DELETE",
       path: AUTH_LOGOUT_PATH,
-      handle: async ({ cookies }) => ({
-        status: 200,
-        body: await auth.logout(cookieValues(cookies)),
-        cookies: [cookie(sessionName, "", 0)],
-        noStore: true,
-      }),
+      responses: [204],
+      handle: async ({ cookies }) => {
+        await auth.logout(cookieValues(cookies));
+        return {
+          status: 204,
+          cookies: [cookie(sessionName, "", 0)],
+          noStore: true,
+        };
+      },
     },
     {
       method: "GET",
       path: SETTINGS_PATH,
+      responses: [200, 400, 401, 403],
       handle: async ({ params, cookies }) => {
         const authResult = await auth.authenticate(cookieValues(cookies));
         if (authResult.characterId === null) {
@@ -329,6 +348,7 @@ export function createApiRoutes(
       // The handler refuses it from other origins (ADR 0010).
       method: "PUT",
       path: SETTINGS_PATH,
+      responses: [200, 400, 401, 403],
       handle: async ({ params, cookies, body: requestBody }) => {
         const authResult = await auth.authenticate(cookieValues(cookies));
         if (authResult.characterId === null) {
@@ -353,6 +373,7 @@ export function createApiRoutes(
     {
       method: "GET",
       path: JUMP_BRIDGES_PATH,
+      responses: [200, 400, 401, 403],
       handle: async ({ params, cookies }) => {
         const authResult = await auth.authenticate(cookieValues(cookies));
         if (authResult.characterId === null) {
@@ -373,6 +394,7 @@ export function createApiRoutes(
       // The handler refuses it from other origins (ADR 0010).
       method: "PUT",
       path: JUMP_BRIDGES_PATH,
+      responses: [200, 400, 401, 403],
       handle: async ({ params, cookies, body: requestBody }) => {
         const authResult = await auth.authenticate(cookieValues(cookies));
         if (authResult.characterId === null) {
@@ -392,6 +414,7 @@ export function createApiRoutes(
     {
       method: "GET",
       path: DIPLOMACY_SOVEREIGNTY_PATH,
+      responses: [200, 401, 503],
       handle: async ({ cookies }) => {
         const { token, clearSession } = await auth.esiToken(cookieValues(cookies));
         const body = await controllers.diplomacy.sovereignty(token);
@@ -406,16 +429,19 @@ export function createApiRoutes(
     {
       method: "GET",
       path: DIPLOMACY_HOLDER_PATH,
+      responses: [200, 400, 404, 503],
       handle: ({ query }) => reply(controllers.diplomacy.holder(query)),
     },
     {
       method: "GET",
       path: ACTIVITY_SYSTEMS_PATH,
+      responses: [200, 401, 503],
       handle: () => reply(controllers.activity.systems()),
     },
     {
       method: "GET",
       path: ACTIVITY_SYSTEM_KILLS_PATH,
+      responses: [200, 400, 404, 503],
       handle: async ({ query, cookies }) => {
         // Logged in, the viewer's friends are marked.
         const { token, clearSession } = await auth.esiToken(cookieValues(cookies));
@@ -431,6 +457,7 @@ export function createApiRoutes(
     {
       method: "GET",
       path: ACTIVITY_RECENT_KILLS_PATH,
+      responses: [200, 400, 503],
       handle: async ({ query, cookies }) => {
         // Logged in, the viewer's friends are counted apart.
         const { token, clearSession } = await auth.esiToken(cookieValues(cookies));
@@ -447,6 +474,7 @@ export function createApiRoutes(
       // The handler refuses it from other origins (ADR 0010).
       method: "POST",
       path: LOCAL_ANALYZE_PATH,
+      responses: [200, 400, 503],
       handle: async ({ cookies, body: requestBody }) => {
         const { token, clearSession } = await auth.esiToken(cookieValues(cookies));
         const body = await controllers.local.analyze(requestBody, token);
@@ -461,6 +489,7 @@ export function createApiRoutes(
     {
       method: "GET",
       path: THREAT_GANGS_PATH,
+      responses: [200, 503],
       handle: async ({ cookies }) => {
         // Logged in, the viewer's own intel is used and their friends are left out.
         const { token, clearSession } = await auth.esiToken(cookieValues(cookies));
@@ -476,12 +505,14 @@ export function createApiRoutes(
     {
       method: "GET",
       path: LOCATION_PATH,
+      responses: [200, 400, 401, 403, 503],
       handle: ({ params, cookies }) =>
         asCharacter(cookies, params, (esi) => controllers.location.current(esi)),
     },
     {
       method: "GET",
       path: GAME_ONLINE_PATH,
+      responses: [200, 400, 401, 403],
       handle: ({ params, cookies }) =>
         asCharacter(cookies, params, (esi) => controllers.gameClient.online(esi)),
     },
@@ -489,23 +520,22 @@ export function createApiRoutes(
       // Writes to the game client. The handler refuses it from other origins (ADR 0010).
       method: "POST",
       path: GAME_WAYPOINT_PATH,
+      responses: [202, 400, 401, 403, 404, 503],
       handle: ({ params, cookies, body }) =>
-        asCharacter(cookies, params, (esi, characterId) =>
-          controllers.gameClient.waypoint(body, characterId, esi),
-        ),
+        asCharacter(cookies, params, (esi) => controllers.gameClient.waypoint(body, esi), 202),
     },
     {
       // Writes to the game client. The handler refuses it from other origins (ADR 0010).
       method: "POST",
       path: GAME_INFORMATION_PATH,
+      responses: [202, 400, 401, 403, 404, 503],
       handle: ({ params, cookies, body }) =>
-        asCharacter(cookies, params, (esi, characterId) =>
-          controllers.gameClient.information(body, characterId, esi),
-        ),
+        asCharacter(cookies, params, (esi) => controllers.gameClient.information(body, esi), 202),
     },
     {
       method: "GET",
       path: INTEL_REPORTS_PATH,
+      responses: [200, 400, 401],
       handle: async ({ query, cookies }) => {
         const { characterId, clearSession } = await auth.authenticate(cookieValues(cookies));
         if (characterId === null) {
@@ -531,6 +561,7 @@ export function createApiRoutes(
       // The handler refuses it from other origins (ADR 0010).
       method: "POST",
       path: INGEST_EVENTS_PATH,
+      responses: [200, 400, 401],
       maxBodyBytes: INGEST_MAX_BODY_BYTES,
       // The body is large: without a login it is not even read.
       refuse: async ({ cookies }) => {

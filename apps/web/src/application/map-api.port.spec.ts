@@ -9,6 +9,7 @@ describe("MapApi", () => {
           readonly kind: "error";
           readonly code:
             "badRequest" | "unauthorized" | "forbidden" | "notFound" | "internal" | "unavailable";
+          readonly reason?: "scopeMissing";
           readonly retryAt?: string;
         }
     >();

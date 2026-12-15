@@ -26,10 +26,16 @@ describe("AUTH_FAILED_QUERY", () => {
 });
 
 describe("AuthMeResponse", () => {
-  it("has the character or null, and whether login is available", () => {
+  it("has loginAvailable and the session or null", () => {
     expectTypeOf<AuthMeResponse>().toEqualTypeOf<{
-      readonly character: { readonly id: number; readonly name: string } | null;
       readonly loginAvailable: boolean;
+      readonly session: {
+        readonly characterId: number;
+        readonly characterName: string;
+        readonly scopes: readonly string[];
+        readonly createdAt: string;
+        readonly expiresAt: string;
+      } | null;
     }>();
   });
 });

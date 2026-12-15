@@ -13,15 +13,20 @@ export const AUTH_ME_PATH = "/api/v1/sessions/current";
  */
 export const AUTH_FAILED_QUERY = { name: "login", value: "failed" } as const;
 
-/** The logged-in character. Game names are never translated. */
-export interface AuthCharacter {
-  readonly id: number;
-  readonly name: string;
+/** The logged-in character's session, without internal tokens. Game names are never translated. */
+export interface AuthSession {
+  readonly characterId: number;
+  readonly characterName: string;
+  readonly scopes: readonly string[];
+  /** UTC ISO 8601. */
+  readonly createdAt: string;
+  /** UTC ISO 8601. */
+  readonly expiresAt: string;
 }
 
-/** Body of `GET /api/v1/sessions/current` and `DELETE /api/v1/sessions/current`. Being logged out is not an error. */
+/** Body of `GET /api/v1/sessions/current`. Being logged out is not an error. */
 export interface AuthMeResponse {
-  readonly character: AuthCharacter | null;
   /** False when the server has no EVE SSO settings: the login cannot be used. */
   readonly loginAvailable: boolean;
+  readonly session: AuthSession | null;
 }

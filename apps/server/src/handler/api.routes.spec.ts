@@ -58,11 +58,11 @@ const map: Pick<MapController, "neighborhood"> = {
     return Promise.resolve(body);
   },
 };
-/** Finds Jita for "ji"; any other q is a bad request. */
+/** Finds Jita for "ji"; any other name is a bad request. */
 const system: Pick<SystemController, "search"> = {
-  search: ({ q }) =>
-    q === "ji"
-      ? { systems: [{ id: 1, name: "Jita", securityStatus: 0.9, securityBand: "high" }] }
+  search: ({ name }) =>
+    name === "ji"
+      ? { systemMatches: [{ id: 1, name: "Jita", securityStatus: 0.9, securityBand: "high" }] }
       : apiError("badRequest", "bad"),
 };
 /** Logs in for the code "good" and knows the session secret "s1"; echoes the cookie values. */
@@ -77,12 +77,21 @@ const auth: ApiControllers["auth"] = {
   me: (cookies) =>
     Promise.resolve({
       body: {
-        character: cookies.session === "s1" ? { id: 90000001, name: "Test Pilot" } : null,
         loginAvailable: true,
+        session:
+          cookies.session === "s1"
+            ? {
+                characterId: 90000001,
+                characterName: "Test Pilot",
+                scopes: ["esi-characters.read_contacts.v1"],
+                createdAt: "2026-12-08T12:00:00.000Z",
+                expiresAt: "2027-01-07T12:00:00.000Z",
+              }
+            : null,
       },
       clearSession: cookies.session !== undefined && cookies.session !== "s1",
     }),
-  logout: () => Promise.resolve({ character: null, loginAvailable: true }),
+  logout: () => Promise.resolve(),
   authenticate: (cookies) =>
     Promise.resolve({
       characterId: cookies.session === "s1" ? toCharacterId(90000001) : null,
@@ -156,12 +165,7 @@ const jumpBridges: ApiControllers["jumpBridges"] = {
       body === "bad"
         ? apiError("badRequest", "invalid")
         : {
-            bridges: [
-              {
-                from: { id: 30000142, name: "Jita", securityStatus: 0.95, securityBand: "high" },
-                to: { id: 30004759, name: "1DQ1-A", securityStatus: -0.35, securityBand: "null" },
-              },
-            ],
+            bridges: [{ from: 30000142, to: 30004759, kind: "jumpBridge" }],
           },
     ),
 };
@@ -271,8 +275,8 @@ const location: ApiControllers["location"] = {
       refreshFailed
         ? apiError("unavailable", "down")
         : token === null
-          ? { status: "scopeMissing" }
-          : { status: "located", systemId: 30000142 },
+          ? apiError("forbidden", "Location scope is missing", { reason: "scopeMissing" })
+          : { systemId: 30000142 },
     ),
 };
 
@@ -280,9 +284,11 @@ const location: ApiControllers["location"] = {
 const gameClient: ApiControllers["gameClient"] = {
   online: ({ token }) => Promise.resolve({ online: token !== null }),
   waypoint: () => Promise.resolve({ status: "sent" }),
-  information: (body, characterId) =>
+  information: (body) =>
     Promise.resolve(
-      body === characterId ? { status: "sent" } : apiError("forbidden", "another character"),
+      body === "missing-scope"
+        ? apiError("forbidden", "Game client scope is missing", { reason: "scopeMissing" })
+        : { status: "sent" },
     ),
 };
 
@@ -354,7 +360,8 @@ describe("createApiRoutes", () => {
   it("routes GET /api/health to the health controller", async () => {
     expect(await route(HEALTH_PATH).handle(noCookies)).toEqual({
       status: 200,
-      body: { status: "ok" },
+      body: { status: "ok", version: "dev" },
+      noStore: true,
     });
   });
 
@@ -496,12 +503,12 @@ describe("createApiRoutes", () => {
     });
   });
 
-  it("routes GET /api/systems/search to the system controller with the query", async () => {
+  it("routes GET /api/v1/systems to the system controller with the query", async () => {
     const search = route(SYSTEM_SEARCH_PATH);
 
-    expect(await search.handle({ query: { q: "ji" }, cookies: {} })).toEqual({
+    expect(await search.handle({ query: { name: "ji" }, cookies: {} })).toEqual({
       status: 200,
-      body: { systems: [{ id: 1, name: "Jita", securityStatus: 0.9, securityBand: "high" }] },
+      body: { systemMatches: [{ id: 1, name: "Jita", securityStatus: 0.9, securityBand: "high" }] },
     });
     expect((await search.handle(noCookies)).status).toBe(400);
   });
@@ -552,7 +559,16 @@ describe("createApiRoutes", () => {
 
     expect(await me.handle({ query: {}, cookies: { yomawari_session: "s1" } })).toEqual({
       status: 200,
-      body: { character: { id: 90000001, name: "Test Pilot" }, loginAvailable: true },
+      body: {
+        loginAvailable: true,
+        session: {
+          characterId: 90000001,
+          characterName: "Test Pilot",
+          scopes: ["esi-characters.read_contacts.v1"],
+          createdAt: "2026-12-08T12:00:00.000Z",
+          expiresAt: "2027-01-07T12:00:00.000Z",
+        },
+      },
       cookies: [],
       noStore: true,
     });
@@ -562,14 +578,19 @@ describe("createApiRoutes", () => {
     ]);
   });
 
-  it("logs out with DELETE and clears the session cookie", async () => {
+  it("logs out with DELETE, returns 204 without a body, and clears the session cookie", async () => {
     const reply = await find("DELETE", AUTH_LOGOUT_PATH).handle({
       query: {},
       cookies: { yomawari_session: "s1" },
     });
 
-    expect(reply).toMatchObject({ status: 200, body: { character: null }, noStore: true });
-    expect(reply.cookies?.map((c) => [c.name, c.maxAgeSeconds])).toEqual([["yomawari_session", 0]]);
+    expect(reply).toEqual({
+      status: 204,
+      cookies: [
+        { name: "yomawari_session", value: "", path: "/", secure: false, maxAgeSeconds: 0 },
+      ],
+      noStore: true,
+    });
   });
 
   it("uses Secure __Host- cookies on Path=/ when the web is on https", async () => {
@@ -762,12 +783,7 @@ describe("createApiRoutes", () => {
     ).toEqual({
       status: 200,
       body: {
-        bridges: [
-          {
-            from: { id: 30000142, name: "Jita", securityStatus: 0.95, securityBand: "high" },
-            to: { id: 30004759, name: "1DQ1-A", securityStatus: -0.35, securityBand: "null" },
-          },
-        ],
+        bridges: [{ from: 30000142, to: 30004759, kind: "jumpBridge" }],
       },
       cookies: [],
       noStore: true,
@@ -896,7 +912,7 @@ describe("createApiRoutes", () => {
       await current.handle({ params: ownerParams, query: {}, cookies: { yomawari_session: "s1" } }),
     ).toEqual({
       status: 200,
-      body: { status: "located", systemId: 30000142 },
+      body: { systemId: 30000142 },
       cookies: [],
       noStore: true,
     });
@@ -946,7 +962,7 @@ describe("createApiRoutes", () => {
     });
   });
 
-  it("routes the game client commands for a logged-in character only", async () => {
+  it("routes the game client commands for a logged-in character only, returning 202 on success", async () => {
     const session = { yomawari_session: "s1" };
     const information = find("POST", GAME_INFORMATION_PATH);
 
@@ -963,21 +979,34 @@ describe("createApiRoutes", () => {
         cookies: session,
         body: {},
       }),
-    ).toEqual({ status: 200, body: { status: "sent" }, cookies: [], noStore: true });
-    // The session's character reaches the controller, and its refusal becomes a 403.
+    ).toEqual({ status: 202, body: { status: "sent" }, cookies: [], noStore: true });
     expect(
       await information.handle({
         params: ownerParams,
         query: {},
         cookies: session,
-        body: 90000001,
+        body: { systemId: 30000142 },
       }),
-    ).toMatchObject({ status: 200 });
+    ).toEqual({ status: 202, body: { status: "sent" }, cookies: [], noStore: true });
     expect(
-      await information.handle({ params: ownerParams, query: {}, cookies: session, body: 1 }),
+      await information.handle({
+        params: ownerParams,
+        query: {},
+        cookies: session,
+        body: "missing-scope",
+      }),
     ).toMatchObject({
       status: 403,
+      body: { error: { code: "forbidden", reason: "scopeMissing" } },
     });
+    expect(
+      await information.handle({
+        params: { characterId: "999" },
+        query: {},
+        cookies: session,
+        body: { systemId: 30000142 },
+      }),
+    ).toMatchObject({ status: 403 });
     for (const path of [GAME_WAYPOINT_PATH, GAME_INFORMATION_PATH]) {
       expect(await find("POST", path).handle({ params: ownerParams, ...noCookies })).toMatchObject({
         status: 401,
@@ -1172,7 +1201,7 @@ describe("createApiRoutes", () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it("matches docs/cloud/openapi.yaml 1-to-1 by method and path (excluding x-planned and x-cloud-only)", () => {
+  it("matches docs/cloud/openapi.yaml 1-to-1 by method, path, and response status codes (excluding x-planned, x-cloud-only, and x-legacy status codes)", () => {
     const specPath = resolve(import.meta.dirname, "../../../../docs/cloud/openapi.yaml");
     const doc = parseYaml(readFileSync(specPath, "utf8")) as {
       paths?: Record<string, Record<string, unknown>>;
@@ -1188,20 +1217,133 @@ describe("createApiRoutes", () => {
       "trace",
     ]);
     const specKeys: string[] = [];
+    const specResponses = new Map<string, number[]>();
     for (const [path, pathItem] of Object.entries(doc.paths ?? {})) {
       for (const [method, rawOp] of Object.entries(pathItem)) {
         if (!httpMethods.has(method)) continue;
         if (typeof rawOp !== "object" || rawOp === null) continue;
         const operation = rawOp as Record<string, unknown>;
         if (Boolean(operation["x-planned"]) || Boolean(operation["x-cloud-only"])) continue;
-        specKeys.push(`${method.toUpperCase()} ${path}`);
+        const key = `${method.toUpperCase()} ${path}`;
+        specKeys.push(key);
+        if (operation["x-legacy"] !== undefined && operation["x-legacy"] !== false) continue;
+        const responses = (operation["responses"] ?? {}) as Record<string, unknown>;
+        const codes = Object.entries(responses)
+          .filter(
+            ([, resp]) =>
+              !(
+                typeof resp === "object" &&
+                resp !== null &&
+                Boolean((resp as Record<string, unknown>)["x-cloud-only"])
+              ),
+          )
+          .map(([code]) => Number(code))
+          .filter((code) => Number.isInteger(code))
+          .sort((a, b) => a - b);
+        specResponses.set(key, codes);
       }
     }
 
-    const routeKeys = routes.map(
-      (r) => `${r.method} ${r.path.replace(/:([A-Za-z0-9_]+)(?:\{[^}]+\})?/g, "{$1}")}`,
-    );
+    const toSpecKey = (r: ApiRoute) =>
+      `${r.method} ${r.path.replace(/:([A-Za-z0-9_]+)(?:\{[^}]+\})?/g, "{$1}")}`;
 
+    const routeKeys = routes.map(toSpecKey);
     expect(routeKeys.sort()).toEqual(specKeys.sort());
+
+    const routeResponses = new Map(
+      routes
+        .filter((r) => specResponses.has(toSpecKey(r)))
+        .map((r) => [toSpecKey(r), [...r.responses].sort((a, b) => a - b)]),
+    );
+    expect([...routeResponses.entries()].sort()).toEqual([...specResponses.entries()].sort());
+  });
+
+  it("returns only status codes declared in each route's responses list", async () => {
+    const authed = { params: ownerParams, query: {}, cookies: { yomawari_session: "s1" } };
+    const checks: readonly [ApiRoute, Awaited<ReturnType<ApiRoute["handle"]>>][] = [
+      [route(HEALTH_PATH), await route(HEALTH_PATH).handle(noCookies)],
+      [
+        route(NEIGHBORHOOD_PATH),
+        await route(NEIGHBORHOOD_PATH).handle({
+          params: { systemId: "7" },
+          query: {},
+          cookies: {},
+        }),
+      ],
+      [
+        route(NEIGHBORHOOD_PATH),
+        await route(NEIGHBORHOOD_PATH).handle({
+          params: { systemId: "x" },
+          query: {},
+          cookies: {},
+        }),
+      ],
+      [
+        route(NEIGHBORHOOD_PATH),
+        await route(NEIGHBORHOOD_PATH).handle({
+          params: { systemId: "8" },
+          query: {},
+          cookies: {},
+        }),
+      ],
+      [
+        route(SYSTEM_SEARCH_PATH),
+        await route(SYSTEM_SEARCH_PATH).handle({ query: { name: "ji" }, cookies: {} }),
+      ],
+      [route(SYSTEM_SEARCH_PATH), await route(SYSTEM_SEARCH_PATH).handle(noCookies)],
+      [route(AUTH_LOGIN_PATH), await route(AUTH_LOGIN_PATH).handle(noCookies)],
+      [
+        route(AUTH_CALLBACK_PATH),
+        await route(AUTH_CALLBACK_PATH).handle({
+          query: { code: "good" },
+          cookies: { yomawari_login: "st.ver" },
+        }),
+      ],
+      [route(AUTH_ME_PATH), await route(AUTH_ME_PATH).handle(noCookies)],
+      [find("DELETE", AUTH_LOGOUT_PATH), await find("DELETE", AUTH_LOGOUT_PATH).handle(noCookies)],
+      [find("GET", SETTINGS_PATH), await find("GET", SETTINGS_PATH).handle(authed)],
+      [
+        find("GET", SETTINGS_PATH),
+        await find("GET", SETTINGS_PATH).handle({ params: ownerParams, ...noCookies }),
+      ],
+      [
+        find("PUT", SETTINGS_PATH),
+        await find("PUT", SETTINGS_PATH).handle({ ...authed, body: {} }),
+      ],
+      [find("GET", JUMP_BRIDGES_PATH), await find("GET", JUMP_BRIDGES_PATH).handle(authed)],
+      [
+        find("PUT", JUMP_BRIDGES_PATH),
+        await find("PUT", JUMP_BRIDGES_PATH).handle({ ...authed, body: {} }),
+      ],
+      [
+        route(DIPLOMACY_SOVEREIGNTY_PATH),
+        await route(DIPLOMACY_SOVEREIGNTY_PATH).handle(noCookies),
+      ],
+      [route(ACTIVITY_SYSTEMS_PATH), await route(ACTIVITY_SYSTEMS_PATH).handle(noCookies)],
+      [route(LOCATION_PATH), await route(LOCATION_PATH).handle(authed)],
+      [route(GAME_ONLINE_PATH), await route(GAME_ONLINE_PATH).handle(authed)],
+      [
+        find("POST", GAME_WAYPOINT_PATH),
+        await find("POST", GAME_WAYPOINT_PATH).handle({ ...authed, body: {} }),
+      ],
+      [
+        find("POST", GAME_INFORMATION_PATH),
+        await find("POST", GAME_INFORMATION_PATH).handle({
+          ...authed,
+          body: { systemId: 30000142 },
+        }),
+      ],
+      [
+        find("POST", GAME_INFORMATION_PATH),
+        await find("POST", GAME_INFORMATION_PATH).handle({ ...authed, body: "missing-scope" }),
+      ],
+    ];
+
+    for (const [entry, reply] of checks) {
+      expect(
+        entry.responses,
+        `${entry.method} ${entry.path} returned undeclared status ${String(reply.status)}`,
+      ).toContain(reply.status);
+    }
   });
 });

@@ -1,4 +1,3 @@
-import type { PlayerLocationResponse } from "@yomawari/shared/location";
 import { useEffect, useState } from "react";
 import type { PollTimer } from "../../application/poll-timer.port";
 import { useLocationApi } from "../providers/location-api.provider";
@@ -11,7 +10,10 @@ export const LOCATION_MAX_WAIT_MS = 60_000;
 
 /** `unknown`: logged out, or no answer yet. `sessionEnded`: the server no longer knows the login. */
 export type PlayerLocation =
-  PlayerLocationResponse | { readonly status: "unknown" } | { readonly status: "sessionEnded" };
+  | { readonly status: "located"; readonly systemId: number }
+  | { readonly status: "scopeMissing" }
+  | { readonly status: "unknown" }
+  | { readonly status: "sessionEnded" };
 
 const UNKNOWN: PlayerLocation = { status: "unknown" };
 
@@ -60,10 +62,16 @@ export function usePlayerLocation(
       if (ended) return;
       if (result?.kind === "ok") {
         wait = LOCATION_POLL_MS;
-        learn(result.value);
-        ended = result.value.status === "scopeMissing";
+        learn({ status: "located", systemId: result.value.systemId });
       } else if (result?.kind === "error" && result.code === "unauthorized") {
         learn({ status: "sessionEnded" });
+        ended = true;
+      } else if (
+        result?.kind === "error" &&
+        result.code === "forbidden" &&
+        result.reason === "scopeMissing"
+      ) {
+        learn({ status: "scopeMissing" });
         ended = true;
       } else {
         wait = Math.min(wait * 2, LOCATION_MAX_WAIT_MS);

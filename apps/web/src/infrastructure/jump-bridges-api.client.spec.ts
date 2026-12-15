@@ -6,19 +6,11 @@ function answering(status: number, body: unknown) {
   return vi.fn<typeof fetch>(() => Promise.resolve(Response.json(body, { status })));
 }
 
-const jita = {
-  id: 30000142,
-  name: "Jita",
-  securityStatus: 0.945913,
-  securityBand: "high",
-} as const;
-const perimeter = {
-  id: 30000144,
-  name: "Perimeter",
-  securityStatus: 0.9,
-  securityBand: "high",
-} as const;
-const sample: JumpBridgesResponse = { bridges: [{ from: jita, to: perimeter }] };
+const jita = 30000142;
+const perimeter = 30000144;
+const sample: JumpBridgesResponse = {
+  bridges: [{ from: jita, to: perimeter, kind: "jumpBridge" }],
+};
 
 describe("JumpBridgesApiClient", () => {
   it("loads the user's jump bridges with GET", async () => {
@@ -48,13 +40,9 @@ describe("JumpBridgesApiClient", () => {
 
   it.each([
     ["no bridges list", 200, {}],
-    ["a bridge without an end", 200, { bridges: [{ from: jita }] }],
-    [
-      "an unknown band",
-      200,
-      { bridges: [{ from: jita, to: { ...perimeter, securityBand: "x" } }] },
-    ],
-    ["a non-integer id", 200, { bridges: [{ from: jita, to: { ...perimeter, id: 1.5 } }] }],
+    ["a bridge without an end", 200, { bridges: [{ from: jita, kind: "jumpBridge" }] }],
+    ["another kind", 200, { bridges: [{ from: jita, to: perimeter, kind: "stargate" }] }],
+    ["a non-integer id", 200, { bridges: [{ from: jita, to: 1.5, kind: "jumpBridge" }] }],
     ["a failed status without an error body", 502, sample],
   ])("treats %s as internal", async (_name, status, body) => {
     expect(await new JumpBridgesApiClient(answering(status, body)).get(90000001)).toEqual({

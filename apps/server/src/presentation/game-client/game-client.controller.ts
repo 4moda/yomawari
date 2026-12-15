@@ -7,7 +7,6 @@ import {
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
 import { toSystemId, type SystemId } from "../../shared-kernel/system-id.value";
 import {
   CONTROL_GAME_CLIENT_USECASE_TOKEN,
@@ -24,7 +23,7 @@ export interface GameEsiToken {
 
 /**
  * The game client endpoints for a logged-in character. Knows nothing about HTTP: the routes check
- * the login and pass the session's character and its ESI token here.
+ * the login and path owner, and pass the ESI token here.
  */
 @injectable()
 export class GameClientController {
@@ -42,50 +41,38 @@ export class GameClientController {
     }
   }
 
-  waypoint(
-    body: unknown,
-    sessionCharacter: CharacterId,
-    esi: GameEsiToken,
-  ): Promise<GameCommandResponse | ApiErrorResponse> {
+  waypoint(body: unknown, esi: GameEsiToken): Promise<GameCommandResponse | ApiErrorResponse> {
     const mode = field(body, "mode");
     if (!WAYPOINT_MODES.some((known) => known === mode)) {
       return Promise.resolve(
         apiError("badRequest", `mode must be one of ${WAYPOINT_MODES.join(", ")}`),
       );
     }
-    return this.command(body, sessionCharacter, esi, (systemId, token) =>
+    return this.command(body, esi, (systemId, token) =>
       this.game.setWaypoint(systemId, mode === "destination", token),
     );
   }
 
-  information(
-    body: unknown,
-    sessionCharacter: CharacterId,
-    esi: GameEsiToken,
-  ): Promise<GameCommandResponse | ApiErrorResponse> {
-    return this.command(body, sessionCharacter, esi, (systemId, token) =>
-      this.game.showInformation(systemId, token),
-    );
+  information(body: unknown, esi: GameEsiToken): Promise<GameCommandResponse | ApiErrorResponse> {
+    return this.command(body, esi, (systemId, token) => this.game.showInformation(systemId, token));
   }
 
   private async command(
     body: unknown,
-    sessionCharacter: CharacterId,
     { token, refreshFailed = false }: GameEsiToken,
     send: (systemId: SystemId, token: GameViewerAuth | null) => Promise<CommandResult>,
   ): Promise<GameCommandResponse | ApiErrorResponse> {
-    const characterId = field(body, "characterId");
     const systemId = field(body, "systemId");
-    if (!isId(characterId) || !isId(systemId)) {
-      return apiError("badRequest", "characterId and systemId must be positive integers");
-    }
-    if (characterId !== sessionCharacter) {
-      return apiError("forbidden", "The session is another character's");
+    if (!isId(systemId)) {
+      return apiError("badRequest", "systemId must be a positive integer");
     }
     if (refreshFailed) return unavailable();
     try {
       const { status } = await send(toSystemId(systemId), token);
       if (status === "unknownSystem") return apiError("notFound", "No such solar system");
+      if (status === "scopeMissing") {
+        return apiError("forbidden", "Game client scope is missing", { reason: "scopeMissing" });
+      }
       return { status };
     } catch (error) {
       // Never log tokens; only the upstream failure message goes to the log.

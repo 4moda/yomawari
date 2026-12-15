@@ -49,7 +49,7 @@ test("the app page loads and the server answers through the /api proxy", async (
   await expect(page.getByRole("heading", { level: 1, name: "yomawari" })).toBeVisible();
 
   const health = await page.request.get("/api/health");
-  expect(await health.json()).toEqual({ status: "ok" });
+  expect(await health.json()).toEqual({ status: "ok", version: "dev" });
   const universe = await page.request.get("/data/universe.json");
   expect(universe.headers()["content-type"]).toContain("application/json"); // not the HTML fallback
 
@@ -66,7 +66,7 @@ test("the auth API answers through the proxy, with login off when SSO is not con
 }) => {
   // The E2E server runs without EVE SSO settings, so nothing here reaches CCP.
   const me = await page.request.get("/api/v1/sessions/current");
-  expect(await me.json()).toEqual({ character: null, loginAvailable: false });
+  expect(await me.json()).toEqual({ loginAvailable: false, session: null });
 
   const login = await page.request.get("/api/auth/login", { maxRedirects: 0 });
   expect(login.status()).toBe(503);
@@ -84,7 +84,7 @@ test("the auth API answers through the proxy, with login off when SSO is not con
     await page.evaluate(() =>
       fetch("/api/v1/sessions/current", { method: "DELETE" }).then((r) => r.status),
     ),
-  ).toBe(200);
+  ).toBe(204);
 });
 
 test("the header shows the logged-in character and logs out (server and CCP mocked)", async ({
@@ -92,10 +92,25 @@ test("the header shows the logged-in character and logs out (server and CCP mock
 }) => {
   // No real login: the browser's calls are answered here. The portrait would come from CCP's
   // image server, so a plain square stands in for it (and keeps the screenshot stable).
-  let character: { id: number; name: string } | null = { id: 91000001, name: "Some Pilot" };
+  let session: {
+    characterId: number;
+    characterName: string;
+    scopes: string[];
+    createdAt: string;
+    expiresAt: string;
+  } | null = {
+    characterId: 91000001,
+    characterName: "Some Pilot",
+    scopes: [],
+    createdAt: "2026-12-08T12:00:00.000Z",
+    expiresAt: "2027-01-07T12:00:00.000Z",
+  };
   await page.route("**/api/v1/sessions/current", (route) => {
-    if (route.request().method() === "DELETE") character = null;
-    return route.fulfill({ json: { character, loginAvailable: true } });
+    if (route.request().method() === "DELETE") {
+      session = null;
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ json: { loginAvailable: true, session } });
   });
   await page.route("https://images.evetech.net/**", (route) =>
     route.fulfill({
@@ -323,25 +338,28 @@ test("the universe map draws the logged-in user's Ansiblex jump bridges dashed (
   page,
 }) => {
   // Three bridges from Jita (the real ids): to Kisogo, Hirtamon and Ahtulaima.
-  const end = (id: number, name: string) => ({
-    id,
-    name,
-    securityStatus: 0.9,
-    securityBand: "high",
-  });
-  const jita = end(30000142, "Jita");
+  const jita = 30000142;
   await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
-      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+      json: {
+        loginAvailable: true,
+        session: {
+          characterId: 91000001,
+          characterName: "Some Pilot",
+          scopes: [],
+          createdAt: "2026-12-08T12:00:00.000Z",
+          expiresAt: "2027-01-07T12:00:00.000Z",
+        },
+      },
     }),
   );
   await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
     route.fulfill({
       json: {
         bridges: [
-          { from: end(30000125, "Ahtulaima"), to: jita },
-          { from: end(30000133, "Hirtamon"), to: jita },
-          { from: end(30000141, "Kisogo"), to: jita },
+          { from: 30000125, to: jita, kind: "jumpBridge" },
+          { from: 30000133, to: jita, kind: "jumpBridge" },
+          { from: 30000141, to: jita, kind: "jumpBridge" },
         ],
       },
     }),
@@ -385,7 +403,16 @@ test("the universe map switches dot colour mode to sovereignty and back (server 
 }) => {
   await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
-      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+      json: {
+        loginAvailable: true,
+        session: {
+          characterId: 91000001,
+          characterName: "Some Pilot",
+          scopes: [],
+          createdAt: "2026-12-08T12:00:00.000Z",
+          expiresAt: "2027-01-07T12:00:00.000Z",
+        },
+      },
     }),
   );
   await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
@@ -772,7 +799,16 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
 }) => {
   await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
-      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+      json: {
+        loginAvailable: true,
+        session: {
+          characterId: 91000001,
+          characterName: "Some Pilot",
+          scopes: [],
+          createdAt: "2026-12-08T12:00:00.000Z",
+          expiresAt: "2027-01-07T12:00:00.000Z",
+        },
+      },
     }),
   );
   await page.route("https://images.evetech.net/**", (route) =>
@@ -941,11 +977,20 @@ test("the map gets the login back after the server was unreachable at load (serv
     down
       ? route.fulfill({ status: 500, body: "" })
       : route.fulfill({
-          json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+          json: {
+            loginAvailable: true,
+            session: {
+              characterId: 91000001,
+              characterName: "Some Pilot",
+              scopes: [],
+              createdAt: "2026-12-08T12:00:00.000Z",
+              expiresAt: "2027-01-07T12:00:00.000Z",
+            },
+          },
         }),
   );
   await page.route("**/api/v1/characters/*/location", (route) =>
-    route.fulfill({ json: { status: "located", systemId: 30000142 } }),
+    route.fulfill({ json: { systemId: 30000142 } }),
   );
   await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
     route.fulfill({ json: { bridges: [] } }),
@@ -1256,10 +1301,19 @@ test("the universe map marks the player, follows and selects it until dragged aw
   page,
 }) => {
   test.slow(); // waits for a few polls of the location, 7 s apart
-  let location: object = { status: "located", systemId: 30000142 }; // Jita
+  let location: object = { systemId: 30000142 }; // Jita
   await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
-      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+      json: {
+        loginAvailable: true,
+        session: {
+          characterId: 91000001,
+          characterName: "Some Pilot",
+          scopes: [],
+          createdAt: "2026-12-08T12:00:00.000Z",
+          expiresAt: "2027-01-07T12:00:00.000Z",
+        },
+      },
     }),
   );
   await page.route("**/api/v1/characters/*/location", (route) => route.fulfill({ json: location }));
@@ -1313,7 +1367,7 @@ test("the universe map marks the player, follows and selects it until dragged aw
 
   // The character jumps: the map follows, at the zoom the user chose.
   const atTheStart = await layer.getAttribute("transform");
-  location = { status: "located", systemId: 30000144 }; // Perimeter
+  location = { systemId: 30000144 }; // Perimeter
   await expect(page.getByText("Some Pilot is in Perimeter.")).toBeAttached(nextPoll);
   await expect(layer).not.toHaveAttribute("transform", atTheStart ?? "");
   await expect(layer).toHaveAttribute("transform", /scale\(36\)$/);
@@ -1334,7 +1388,7 @@ test("the universe map marks the player, follows and selects it until dragged aw
   await page.mouse.up();
   await expect(follow).toHaveAttribute("aria-pressed", "false");
   const dragged = await layer.getAttribute("transform");
-  location = { status: "located", systemId: 30000142 };
+  location = { systemId: 30000142 };
   await expect(page.getByText("Some Pilot is in Jita.")).toBeAttached(nextPoll);
   await expect(layer).toHaveAttribute("transform", dragged ?? "");
   // Not following: the selection stays too.
@@ -1364,7 +1418,7 @@ test("the universe map marks the player, follows and selects it until dragged aw
   await expect(selected).toContainText("Jita");
 
   // J-space is not on the map: a note instead of the marker, and the dock still shows the system.
-  location = { status: "located", systemId: 31000005 }; // Thera
+  location = { systemId: 31000005 }; // Thera
   await expect(page.getByText("You are in Thera, which is not on the universe map.")).toBeVisible(
     nextPoll,
   );
@@ -1379,11 +1433,25 @@ test("the universe map asks to log in again when the location scope is missing (
 }) => {
   await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
-      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+      json: {
+        loginAvailable: true,
+        session: {
+          characterId: 91000001,
+          characterName: "Some Pilot",
+          scopes: [],
+          createdAt: "2026-12-08T12:00:00.000Z",
+          expiresAt: "2027-01-07T12:00:00.000Z",
+        },
+      },
     }),
   );
   await page.route("**/api/v1/characters/*/location", (route) =>
-    route.fulfill({ json: { status: "scopeMissing" } }),
+    route.fulfill({
+      status: 403,
+      json: {
+        error: { code: "forbidden", message: "Location scope is missing", reason: "scopeMissing" },
+      },
+    }),
   );
   await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
     route.fulfill({ json: { bridges: [] } }),
@@ -1901,11 +1969,20 @@ test("the player's portrait leaves the report on its own system in sight (server
   await page.clock.setFixedTime("2026-12-12T12:00:00.000Z");
   await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
-      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+      json: {
+        loginAvailable: true,
+        session: {
+          characterId: 91000001,
+          characterName: "Some Pilot",
+          scopes: [],
+          createdAt: "2026-12-08T12:00:00.000Z",
+          expiresAt: "2027-01-07T12:00:00.000Z",
+        },
+      },
     }),
   );
   await page.route("**/api/v1/characters/*/location", (route) =>
-    route.fulfill({ json: { status: "located", systemId: 30000142 } }),
+    route.fulfill({ json: { systemId: 30000142 } }),
   );
   await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
     route.fulfill({ json: { bridges: [] } }),
@@ -2055,7 +2132,16 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
   await page.clock.setFixedTime("2026-12-12T12:00:00.000Z");
   await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
-      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+      json: {
+        loginAvailable: true,
+        session: {
+          characterId: 91000001,
+          characterName: "Some Pilot",
+          scopes: [],
+          createdAt: "2026-12-08T12:00:00.000Z",
+          expiresAt: "2027-01-07T12:00:00.000Z",
+        },
+      },
     }),
   );
   // In Jita, with following off so that the map stays where the test puts it.
@@ -2063,7 +2149,7 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
     localStorage.setItem("yomawari.follow-player", "off");
   });
   await page.route("**/api/v1/characters/*/location", (route) =>
-    route.fulfill({ json: { status: "located", systemId: 30000142 } }),
+    route.fulfill({ json: { systemId: 30000142 } }),
   );
   await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
     route.fulfill({ json: { bridges: [] } }),
@@ -2249,7 +2335,16 @@ test("the intel channels' new log lines are sent, also after a reload (server mo
 }) => {
   await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
-      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+      json: {
+        loginAvailable: true,
+        session: {
+          characterId: 91000001,
+          characterName: "Some Pilot",
+          scopes: [],
+          createdAt: "2026-12-08T12:00:00.000Z",
+          expiresAt: "2027-01-07T12:00:00.000Z",
+        },
+      },
     }),
   );
   await page.route("https://images.evetech.net/**", (route) =>
@@ -2260,7 +2355,7 @@ test("the intel channels' new log lines are sent, also after a reload (server mo
   );
   await page.setViewportSize({ width: 1280, height: 960 });
   await page.route("**/api/v1/characters/*/location", (route) =>
-    route.fulfill({ json: { status: "located", systemId: 30000142 } }),
+    route.fulfill({ json: { systemId: 30000142 } }),
   );
   await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
     route.fulfill({ json: { bridges: [] } }),
@@ -2371,7 +2466,16 @@ test("intel reports are shown with the kills, on the map and in the feed (server
   await page.clock.setFixedTime("2026-12-12T12:00:00.000Z");
   await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
-      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+      json: {
+        loginAvailable: true,
+        session: {
+          characterId: 91000001,
+          characterName: "Some Pilot",
+          scopes: [],
+          createdAt: "2026-12-08T12:00:00.000Z",
+          expiresAt: "2027-01-07T12:00:00.000Z",
+        },
+      },
     }),
   );
   await page.route("**/api/v1/characters/*/location", (route) =>
@@ -2497,11 +2601,20 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
 }) => {
   await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
-      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+      json: {
+        loginAvailable: true,
+        session: {
+          characterId: 91000001,
+          characterName: "Some Pilot",
+          scopes: [],
+          createdAt: "2026-12-08T12:00:00.000Z",
+          expiresAt: "2027-01-07T12:00:00.000Z",
+        },
+      },
     }),
   );
   await page.route("**/api/v1/characters/*/location", (route) =>
-    route.fulfill({ json: { status: "located", systemId: 30000142 } }),
+    route.fulfill({ json: { systemId: 30000142 } }),
   );
   await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
     route.fulfill({ json: { bridges: [] } }),
@@ -2651,7 +2764,16 @@ test("the alerts say that they stopped when the session ends behind the game (se
 }) => {
   await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
-      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+      json: {
+        loginAvailable: true,
+        session: {
+          characterId: 91000001,
+          characterName: "Some Pilot",
+          scopes: [],
+          createdAt: "2026-12-08T12:00:00.000Z",
+          expiresAt: "2027-01-07T12:00:00.000Z",
+        },
+      },
     }),
   );
   let session = true;
@@ -2659,7 +2781,7 @@ test("the alerts say that they stopped when the session ends behind the game (se
   await page.route("**/api/v1/characters/*/location", (route) => {
     asked += 1;
     return session
-      ? route.fulfill({ json: { status: "located", systemId: 30000142 } })
+      ? route.fulfill({ json: { systemId: 30000142 } })
       : route.fulfill({
           status: 401,
           json: { error: { code: "unauthorized", message: "Login required" } },
@@ -2756,7 +2878,16 @@ async function mockGameClient(page: Page, state: { online: boolean; answer?: str
   const commands: { path: string; body: unknown }[] = [];
   await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
-      json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
+      json: {
+        loginAvailable: true,
+        session: {
+          characterId: 91000001,
+          characterName: "Some Pilot",
+          scopes: [],
+          createdAt: "2026-12-08T12:00:00.000Z",
+          expiresAt: "2027-01-07T12:00:00.000Z",
+        },
+      },
     }),
   );
   await page.route(
@@ -2766,7 +2897,19 @@ async function mockGameClient(page: Page, state: { online: boolean; answer?: str
       const path = new URL(request.url()).pathname;
       if (request.method() === "GET") return route.fulfill({ json: { online: state.online } });
       commands.push({ path, body: request.postDataJSON() as unknown });
-      return route.fulfill({ json: { status: state.answer ?? "sent" } });
+      if (state.answer === "scopeMissing") {
+        return route.fulfill({
+          status: 403,
+          json: {
+            error: {
+              code: "forbidden",
+              message: "Game client scope is missing",
+              reason: "scopeMissing",
+            },
+          },
+        });
+      }
+      return route.fulfill({ status: 202, json: { status: state.answer ?? "sent" } });
     },
   );
   await page.route("https://images.evetech.net/**", (route) =>
@@ -2856,7 +2999,7 @@ test("the system menu sends a destination only by the character picked in its su
   expect(commands).toEqual([
     {
       path: "/api/v1/characters/91000001/waypoints",
-      body: { characterId: 91000001, systemId: 30000142, mode: "destination" },
+      body: { systemId: 30000142, mode: "destination" },
     },
   ]);
   await expect(page.getByRole("menu")).toHaveCount(0);

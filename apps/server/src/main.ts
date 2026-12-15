@@ -70,6 +70,7 @@ const options: AppAuth = {
   sso: auth.sso === null ? null : new EveSsoClient({ ...auth.sso, scopes: ESI_SCOPES }),
   webUrl: auth.webUrl,
   secureCookies: auth.secureCookies,
+  version: process.env["YOMAWARI_VERSION"] || "dev",
 };
 const container = createContainer(starMap, options, ships);
 const app = createAppFromContainer(container, options);

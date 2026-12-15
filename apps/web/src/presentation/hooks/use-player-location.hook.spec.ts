@@ -7,8 +7,8 @@ import { usePlayerLocation } from "./use-player-location.hook";
 
 type Answer = Awaited<ReturnType<LocationApi["current"]>>;
 
-const jita: Answer = { kind: "ok", value: { status: "located", systemId: 30000142 } };
-const perimeter: Answer = { kind: "ok", value: { status: "located", systemId: 30000144 } };
+const jita: Answer = { kind: "ok", value: { systemId: 30000142 } };
+const perimeter: Answer = { kind: "ok", value: { systemId: 30000144 } };
 const unavailable: Answer = { kind: "error", code: "unavailable" };
 
 /** Gives the answers in turn, the last one again after that. */
@@ -121,7 +121,11 @@ describe("usePlayerLocation", () => {
   });
 
   it.each<[string, Answer, string]>([
-    ["a missing scope", { kind: "ok", value: { status: "scopeMissing" } }, "scopeMissing"],
+    [
+      "a missing scope",
+      { kind: "error", code: "forbidden", reason: "scopeMissing" },
+      "scopeMissing",
+    ],
     ["no session", { kind: "error", code: "unauthorized" }, "sessionEnded"],
   ])("stops asking after %s", async (_, answer, status) => {
     const api = fakeApi(answer);

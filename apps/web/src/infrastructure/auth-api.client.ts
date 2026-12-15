@@ -8,31 +8,44 @@ import type { ApiResult } from "../application/map-api.port";
 // another shape counts as a failure (the header then shows nothing). The type annotation fails
 // the build when the schema and the shared type drift apart.
 const authMeSchema: z.ZodType<AuthMeResponse> = z.object({
-  character: z.object({ id: z.number().int().positive(), name: z.string() }).nullable(),
   loginAvailable: z.boolean(),
+  session: z
+    .object({
+      characterId: z.number().int().positive(),
+      characterName: z.string(),
+      scopes: z.array(z.string()),
+      createdAt: z.string(),
+      expiresAt: z.string(),
+    })
+    .nullable(),
 });
 
 /** The login API over HTTP, on the same origin (the session cookie goes with it). */
 export class AuthApiClient implements AuthApi {
   constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
 
-  me(): Promise<ApiResult<AuthMeResponse>> {
-    return this.request(AUTH_ME_PATH);
-  }
-
-  logout(): Promise<ApiResult<AuthMeResponse>> {
-    // The browser adds the Origin header, which the server checks on every DELETE.
-    return this.request(AUTH_LOGOUT_PATH, { method: "DELETE" });
-  }
-
-  private async request(url: string, init?: RequestInit): Promise<ApiResult<AuthMeResponse>> {
+  async me(): Promise<ApiResult<AuthMeResponse>> {
     try {
-      const response = await (init === undefined ? this.fetchFn(url) : this.fetchFn(url, init));
+      const response = await this.fetchFn(AUTH_ME_PATH);
       const body: unknown = await response.json();
       if (isApiErrorResponse(body)) return { kind: "error", code: body.error.code };
       const parsed = authMeSchema.safeParse(body);
       if (!response.ok || !parsed.success) return { kind: "error", code: "internal" };
       return { kind: "ok", value: parsed.data };
+    } catch {
+      // The server is down, or the body is not JSON.
+      return { kind: "error", code: "internal" };
+    }
+  }
+
+  async logout(): Promise<ApiResult<void>> {
+    try {
+      // The browser adds the Origin header, which the server checks on every DELETE.
+      const response = await this.fetchFn(AUTH_LOGOUT_PATH, { method: "DELETE" });
+      if (response.status === 204) return { kind: "ok", value: undefined };
+      const body: unknown = await response.json();
+      if (isApiErrorResponse(body)) return { kind: "error", code: body.error.code };
+      return { kind: "error", code: "internal" };
     } catch {
       // The server is down, or the body is not JSON.
       return { kind: "error", code: "internal" };

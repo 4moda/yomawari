@@ -24,7 +24,7 @@ function fakeApi() {
       Promise.resolve({ kind: "ok", value: { status: "sent" } }),
     ),
     showInformation: vi.fn<GameClientApi["showInformation"]>(() =>
-      Promise.resolve({ kind: "ok", value: { status: "scopeMissing" } }),
+      Promise.resolve({ kind: "error", code: "forbidden", reason: "scopeMissing" }),
     ),
   };
 }
@@ -80,8 +80,7 @@ describe("useGameClient", () => {
     await waitFor(() => {
       expect(result.current.notices).toMatchObject([{ command: "waypoint", outcome: "done" }]);
     });
-    expect(api.setWaypoint).toHaveBeenCalledExactlyOnceWith({
-      characterId: 90000001,
+    expect(api.setWaypoint).toHaveBeenCalledExactlyOnceWith(90000001, {
       systemId: 30000142,
       mode: "waypoint",
     });

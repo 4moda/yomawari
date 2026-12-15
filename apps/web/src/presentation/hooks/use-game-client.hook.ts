@@ -81,11 +81,10 @@ export function useGameClient(character: { id: number; name: string } | null) {
         });
       },
       send: (command, to, system) => {
-        const request = { characterId: to.id, systemId: system.id };
         const sending =
           command === "information"
-            ? api.showInformation(request)
-            : api.setWaypoint({ ...request, mode: command });
+            ? api.showInformation(to.id, { systemId: system.id })
+            : api.setWaypoint(to.id, { systemId: system.id, mode: command });
         void sending.then((result) => {
           tell({
             key: String(to.id),
@@ -99,7 +98,9 @@ export function useGameClient(character: { id: number; name: string } | null) {
                   : result.value.status
                 : result.code === "unauthorized"
                   ? "loggedOut"
-                  : "failed",
+                  : result.code === "forbidden" && result.reason === "scopeMissing"
+                    ? "scopeMissing"
+                    : "failed",
           });
         });
       },

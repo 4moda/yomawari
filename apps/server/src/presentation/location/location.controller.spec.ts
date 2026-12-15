@@ -27,9 +27,11 @@ afterEach(() => {
 });
 
 describe("LocationController", () => {
-  it("answers the character's system, or scopeMissing without a token", async () => {
-    expect(await inJita.current({ token })).toEqual({ status: "located", systemId: 30000142 });
-    expect(await inJita.current({ token: null })).toEqual({ status: "scopeMissing" });
+  it("answers the character's system, or forbidden scopeMissing without a token", async () => {
+    expect(await inJita.current({ token })).toEqual({ systemId: 30000142 });
+    expect(await inJita.current({ token: null })).toMatchObject({
+      error: { code: "forbidden", reason: "scopeMissing" },
+    });
   });
 
   it("is unavailable when the token refresh failed", async () => {

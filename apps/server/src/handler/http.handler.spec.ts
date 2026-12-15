@@ -9,46 +9,73 @@ function answer(reply: ApiReply): ApiRoute["handle"] {
 const WEB = "http://localhost:5173";
 
 const routes: readonly ApiRoute[] = [
-  { method: "GET", path: "/api/thing", handle: answer({ status: 200, body: { name: "thing" } }) },
-  { method: "POST", path: "/api/thing", handle: answer({ status: 200, body: { saved: true } }) },
+  {
+    method: "GET",
+    path: "/api/thing",
+    responses: [200],
+    handle: answer({ status: 200, body: { name: "thing" } }),
+  },
+  {
+    method: "POST",
+    path: "/api/thing",
+    responses: [200],
+    handle: answer({ status: 200, body: { saved: true } }),
+  },
   {
     method: "PUT",
     path: "/api/echo-body",
+    responses: [200],
     handle: ({ body }) => Promise.resolve({ status: 200, body: { received: body ?? null } }),
   },
   {
     method: "GET",
     path: "/api/echo",
+    responses: [200],
     handle: ({ query, cookies }) => Promise.resolve({ status: 200, body: { query, cookies } }),
   },
   {
     method: "GET",
     path: "/api/items/:id",
+    responses: [200],
     handle: ({ params }) => Promise.resolve({ status: 200, body: { params } }),
   },
   {
     method: "DELETE",
     path: "/api/deletable",
-    handle: answer({ status: 200, body: { deleted: true } }),
+    responses: [204],
+    handle: answer({ status: 204, noStore: true }),
   },
   {
     method: "POST",
     path: "/api/big",
+    responses: [200],
     maxBodyBytes: 200 * 1024,
     handle: answer({ status: 200, body: { saved: true } }),
   },
   {
     method: "POST",
     path: "/api/guarded",
+    responses: [200, 401],
     refuse: ({ cookies }) =>
       Promise.resolve(cookies["in"] === "1" ? null : { status: 401, body: { refused: true } }),
     handle: ({ body }) => Promise.resolve({ status: 200, body: { received: body } }),
   },
-  { method: "GET", path: "/api/missing", handle: answer({ status: 404, body: { gone: true } }) },
-  { method: "GET", path: "/api/broken", handle: () => Promise.reject(new Error("secret detail")) },
+  {
+    method: "GET",
+    path: "/api/missing",
+    responses: [404],
+    handle: answer({ status: 404, body: { gone: true } }),
+  },
+  {
+    method: "GET",
+    path: "/api/broken",
+    responses: [200],
+    handle: () => Promise.reject(new Error("secret detail")),
+  },
   {
     method: "GET",
     path: "/api/away",
+    responses: [302],
     handle: answer({
       status: 302,
       location: "https://example.test/next",
@@ -68,7 +95,7 @@ afterEach(() => {
 });
 
 describe("createHttpHandler", () => {
-  it("answers each route with the result as JSON", async () => {
+  it("answers each route with the result as JSON or 204 without a body", async () => {
     const got = await app.request("/api/thing");
     const posted = await app.request("/api/thing", { method: "POST", headers: { Origin: WEB } });
     const deleted = await app.request("/api/deletable", {
@@ -80,7 +107,9 @@ describe("createHttpHandler", () => {
     expect(got.headers.get("content-type")).toContain("application/json");
     expect(await got.json()).toEqual({ name: "thing" });
     expect(await posted.json()).toEqual({ saved: true });
-    expect(await deleted.json()).toEqual({ deleted: true });
+    expect(deleted.status).toBe(204);
+    expect(deleted.headers.get("cache-control")).toBe("no-store");
+    expect(await deleted.text()).toBe("");
   });
 
   it("passes path parameters, the query (first value of a repeated name), and cookies to the route", async () => {

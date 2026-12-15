@@ -158,17 +158,25 @@ export class AuthController {
     const session = await this.sessions.current(cookies.session ?? null);
     return {
       body: {
-        character: session && { id: session.characterId, name: session.characterName },
         loginAvailable: this.login !== null,
+        session:
+          session === null
+            ? null
+            : {
+                characterId: session.characterId,
+                characterName: session.characterName,
+                scopes: [...session.scopes],
+                createdAt: session.createdAt.toISOString(),
+                expiresAt: session.expiresAt.toISOString(),
+              },
       },
       clearSession: session === null && cookies.session !== undefined,
     };
   }
 
-  /** Ends the session (if any); the routes clear the cookie. */
-  async logout(cookies: AuthCookieValues): Promise<AuthMeResponse> {
+  /** Ends the session (if any); the routes clear the cookie and return 204. */
+  async logout(cookies: AuthCookieValues): Promise<void> {
     await this.sessions.logOut(cookies.session ?? null);
-    return { character: null, loginAvailable: this.login !== null };
   }
 }
 

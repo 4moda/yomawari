@@ -11,9 +11,10 @@ export function locationPath(characterId: number): string {
 }
 
 /**
- * Body of `GET /api/location`. `scopeMissing`: ESI cannot be asked until the user logs in again,
- * because the login did not grant `esi-location.read_location.v1` (a session from before the server
- * asked for it), or there is no usable refresh token (none given, or CCP revoked it).
+ * Body of `GET /api/v1/characters/:characterId/location` (200).
+ * When the login did not grant `esi-location.read_location.v1` (or there is no usable refresh
+ * token), the server answers 403 with `code: "forbidden"` and `reason: "scopeMissing"`.
  */
-export type PlayerLocationResponse =
-  { readonly status: "located"; readonly systemId: number } | { readonly status: "scopeMissing" };
+export interface PlayerLocationResponse {
+  readonly systemId: number;
+}

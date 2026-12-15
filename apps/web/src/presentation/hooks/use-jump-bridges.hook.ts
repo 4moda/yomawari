@@ -30,10 +30,7 @@ export function useJumpBridges(characterId: number | null): readonly [number, nu
           result?.kind === "ok"
             ? {
                 characterId,
-                pairs: result.value.bridges.map(({ from, to }): [number, number] => [
-                  from.id,
-                  to.id,
-                ]),
+                pairs: result.value.bridges.map(({ from, to }): [number, number] => [from, to]),
               }
             : null,
         );

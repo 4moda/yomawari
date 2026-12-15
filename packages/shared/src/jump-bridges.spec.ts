@@ -4,12 +4,10 @@ import {
   JUMP_BRIDGES_PATH,
   jumpBridgesPath,
   type JumpBridgeDto,
-  type JumpBridgeEndDto,
   type JumpBridgePairInput,
   type JumpBridgesResponse,
   type PutJumpBridgesRequest,
 } from "./jump-bridges";
-import type { SecurityBand } from "./map";
 
 describe("jump-bridges shared constants", () => {
   it("exports the API path and bridge cap", () => {
@@ -21,15 +19,10 @@ describe("jump-bridges shared constants", () => {
 
 describe("jump-bridges DTO types", () => {
   it("matches the documented GET response and PUT request shapes", () => {
-    expectTypeOf<JumpBridgeEndDto>().toEqualTypeOf<{
-      readonly id: number;
-      readonly name: string;
-      readonly securityStatus: number;
-      readonly securityBand: SecurityBand;
-    }>();
     expectTypeOf<JumpBridgeDto>().toEqualTypeOf<{
-      readonly from: JumpBridgeEndDto;
-      readonly to: JumpBridgeEndDto;
+      readonly from: number;
+      readonly to: number;
+      readonly kind: "jumpBridge";
     }>();
     expectTypeOf<JumpBridgesResponse>().toEqualTypeOf<{
       readonly bridges: readonly JumpBridgeDto[];

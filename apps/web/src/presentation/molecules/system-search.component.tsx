@@ -21,9 +21,9 @@ export function SystemSearch({ text, onTextChange, result, onPick }: SystemSearc
 
   const shown =
     result.status === "ok"
-      ? result.value.systems
+      ? result.value.systemMatches
       : result.status === "loading"
-        ? (result.last?.systems ?? [])
+        ? (result.last?.systemMatches ?? [])
         : [];
 
   return (
@@ -40,7 +40,7 @@ export function SystemSearch({ text, onTextChange, result, onPick }: SystemSearc
         }}
         onKeyDown={(event) => {
           // Only a finished search: the last results may no longer match the text.
-          const first = result.status === "ok" ? result.value.systems[0] : undefined;
+          const first = result.status === "ok" ? result.value.systemMatches[0] : undefined;
           if (event.key !== "Enter" || first === undefined) return;
           // Or the same press reaches what takes the focus after the pick.
           event.preventDefault();
@@ -65,7 +65,7 @@ export function SystemSearch({ text, onTextChange, result, onPick }: SystemSearc
           ))}
         </ul>
       )}
-      {result.status === "ok" && result.value.systems.length === 0 && (
+      {result.status === "ok" && result.value.systemMatches.length === 0 && (
         <p className={styles.message}>{t("search.noMatches")}</p>
       )}
       {result.status === "error" && (

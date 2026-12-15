@@ -76,8 +76,8 @@ export interface SystemSearchResponseSystem {
 
 export interface SystemSearchResponse {
   /**
-   * Names matching `q` without regard to case: names that start with it first, then names that
+   * Names matching `name` without regard to case: names that start with it first, then names that
    * contain it; each group sorted by name. At most SYSTEM_SEARCH_MAX_RESULTS; may be empty.
    */
-  readonly systems: readonly SystemSearchResponseSystem[];
+  readonly systemMatches: readonly SystemSearchResponseSystem[];
 }

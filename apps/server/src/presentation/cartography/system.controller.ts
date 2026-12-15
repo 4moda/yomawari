@@ -32,7 +32,7 @@ export class SystemController {
     }
     const systems = this.searchSystems.execute({ text, limit: SYSTEM_SEARCH_MAX_RESULTS });
     return {
-      systems: systems.map(({ id, name, securityStatus, securityBand }) => ({
+      systemMatches: systems.map(({ id, name, securityStatus, securityBand }) => ({
         id,
         name,
         securityStatus,

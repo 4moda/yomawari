@@ -28,7 +28,7 @@ describe("SystemSearch", () => {
   });
 
   it("lists the matches with their security and reports the picked one", () => {
-    const { onPick } = show({ status: "ok", value: { systems: [jita] } });
+    const { onPick } = show({ status: "ok", value: { systemMatches: [jita] } });
 
     fireEvent.click(screen.getByRole("button", { name: "Jita 0.9" }));
 
@@ -42,7 +42,7 @@ describe("SystemSearch", () => {
   });
 
   it("picks the first match on Enter", () => {
-    const { onPick } = show({ status: "ok", value: { systems: [jita] } });
+    const { onPick } = show({ status: "ok", value: { systemMatches: [jita] } });
 
     fireEvent.keyDown(screen.getByLabelText("Find a system"), { key: "Enter" });
 
@@ -50,7 +50,7 @@ describe("SystemSearch", () => {
   });
 
   it("keeps the last results while the next search loads, but Enter waits for it", () => {
-    const { onPick } = show({ status: "loading", last: { systems: [jita] } });
+    const { onPick } = show({ status: "loading", last: { systemMatches: [jita] } });
 
     fireEvent.keyDown(screen.getByLabelText("Find a system"), { key: "Enter" });
 
@@ -59,7 +59,7 @@ describe("SystemSearch", () => {
   });
 
   it("says when nothing matches", () => {
-    show({ status: "ok", value: { systems: [] } });
+    show({ status: "ok", value: { systemMatches: [] } });
 
     expect(screen.getByText("No systems found.")).toBeDefined();
   });

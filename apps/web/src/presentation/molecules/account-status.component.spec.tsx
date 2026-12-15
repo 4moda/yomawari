@@ -5,8 +5,17 @@ import type { AuthState } from "../hooks/use-auth.hook";
 import { I18nProvider } from "../providers/i18n.provider";
 import { AccountStatus } from "./account-status.component";
 
-const pilot = { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true };
-const loggedOut = { character: null, loginAvailable: true };
+const pilot = {
+  loginAvailable: true,
+  session: {
+    characterId: 91000001,
+    characterName: "Some Pilot",
+    scopes: [],
+    createdAt: "2026-12-08T12:00:00.000Z",
+    expiresAt: "2027-01-07T12:00:00.000Z",
+  },
+};
+const loggedOut = { loginAvailable: true, session: null };
 
 function show(state: AuthState, loggingOut = false, onLogOut = vi.fn(() => Promise.resolve(true))) {
   const { container } = render(
@@ -93,7 +102,7 @@ describe("AccountStatus", () => {
     ["after a failure", { status: "error" }],
     [
       "when the server has no login",
-      { status: "ok", value: { character: null, loginAvailable: false } },
+      { status: "ok", value: { loginAvailable: false, session: null } },
     ],
   ])("is an empty box %s", (_name, state) => {
     const box = show(state);

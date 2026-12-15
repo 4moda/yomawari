@@ -30,7 +30,11 @@ export class LocationController {
   }): Promise<PlayerLocationResponse | ApiErrorResponse> {
     if (refreshFailed) return unavailable();
     try {
-      return await this.getPlayerLocation.execute(token);
+      const result = await this.getPlayerLocation.execute(token);
+      if (result.status === "scopeMissing") {
+        return apiError("forbidden", "Location scope is missing", { reason: "scopeMissing" });
+      }
+      return { systemId: result.systemId };
     } catch (error) {
       // Never log tokens; only the upstream failure message goes to the log.
       const message = error instanceof Error ? error.message : String(error);
