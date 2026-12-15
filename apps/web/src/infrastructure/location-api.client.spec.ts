@@ -7,20 +7,25 @@ function answering(body: unknown, status = 200) {
 
 describe("LocationApiClient", () => {
   it("reads the system the character is in", async () => {
-    const fetchFn = answering({ status: "located", systemId: 30000142 });
+    const fetchFn = answering({ systemId: 30000142 });
 
     await expect(new LocationApiClient(fetchFn).current(90000001)).resolves.toEqual({
       kind: "ok",
-      value: { status: "located", systemId: 30000142 },
+      value: { systemId: 30000142 },
     });
     expect(fetchFn.mock.calls[0]?.[0]).toBe("/api/v1/characters/90000001/location");
     expect(fetchFn.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it("reads a missing scope", async () => {
+  it("reads a missing scope from a 403 error with reason scopeMissing", async () => {
     await expect(
-      new LocationApiClient(answering({ status: "scopeMissing" })).current(90000001),
-    ).resolves.toEqual({ kind: "ok", value: { status: "scopeMissing" } });
+      new LocationApiClient(
+        answering(
+          { error: { code: "forbidden", message: "missing", reason: "scopeMissing" } },
+          403,
+        ),
+      ).current(90000001),
+    ).resolves.toEqual({ kind: "error", code: "forbidden", reason: "scopeMissing" });
   });
 
   it.each([

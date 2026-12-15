@@ -10,6 +10,12 @@ import type { ApiResult } from "./map-api.port";
 export interface GameClientApi {
   /** Whether the logged-in character is in the game. */
   online(characterId: number): Promise<ApiResult<GameOnlineResponse>>;
-  setWaypoint(request: GameWaypointRequest): Promise<ApiResult<GameCommandResponse>>;
-  showInformation(request: GameInformationRequest): Promise<ApiResult<GameCommandResponse>>;
+  setWaypoint(
+    characterId: number,
+    request: GameWaypointRequest,
+  ): Promise<ApiResult<GameCommandResponse>>;
+  showInformation(
+    characterId: number,
+    request: GameInformationRequest,
+  ): Promise<ApiResult<GameCommandResponse>>;
 }

@@ -171,7 +171,7 @@ describe("createApp", () => {
     const response = await app.request(HEALTH_PATH);
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ status: "ok" });
+    expect(await response.json()).toEqual({ status: "ok", version: "dev" });
   });
 
   it("serves the neighbourhood of a system from the star map", async () => {
@@ -222,7 +222,9 @@ describe("createApp", () => {
 
     expect(found.status).toBe(200);
     expect(await found.json()).toEqual({
-      systems: [{ id: 30000142, name: "Jita", securityStatus: 0.945913, securityBand: "high" }],
+      systemMatches: [
+        { id: 30000142, name: "Jita", securityStatus: 0.945913, securityBand: "high" },
+      ],
     });
     expect(tooShort.status).toBe(400);
   });
@@ -266,21 +268,21 @@ describe("createApp login", () => {
     const me = await app.request(AUTH_ME_PATH, {
       headers: { Cookie: `yomawari_session=${secret}` },
     });
-    expect(await me.json()).toEqual({
-      character: { id: 90000001, name: "Test Pilot" },
+    expect(await me.json()).toMatchObject({
       loginAvailable: true,
+      session: { characterId: 90000001, characterName: "Test Pilot" },
     });
 
     const logout = await app.request(AUTH_LOGOUT_PATH, {
       method: "DELETE",
       headers: { Cookie: `yomawari_session=${secret}`, Origin: WEB },
     });
-    expect(logout.status).toBe(200);
+    expect(logout.status).toBe(204);
     expect(cookies(logout)).toEqual({ yomawari_session: "" });
     const after = await app.request(AUTH_ME_PATH, {
       headers: { Cookie: `yomawari_session=${secret}` },
     });
-    expect(await after.json()).toEqual({ character: null, loginAvailable: true });
+    expect(await after.json()).toEqual({ loginAvailable: true, session: null });
   });
 
   it("sends a waypoint to the game only for the session's own page and character", async () => {
@@ -540,13 +542,9 @@ describe("createApp login", () => {
     expect(await saved.json()).toEqual({
       bridges: [
         {
-          from: { id: 30000142, name: "Jita", securityStatus: 0.945913, securityBand: "high" },
-          to: {
-            id: 30000145,
-            name: "Niyabainen",
-            securityStatus: 0.947663,
-            securityBand: "high",
-          },
+          from: 30000142,
+          to: 30000145,
+          kind: "jumpBridge",
         },
       ],
     });
@@ -556,13 +554,9 @@ describe("createApp login", () => {
     expect(await reloaded.json()).toEqual({
       bridges: [
         {
-          from: { id: 30000142, name: "Jita", securityStatus: 0.945913, securityBand: "high" },
-          to: {
-            id: 30000145,
-            name: "Niyabainen",
-            securityStatus: 0.947663,
-            securityBand: "high",
-          },
+          from: 30000142,
+          to: 30000145,
+          kind: "jumpBridge",
         },
       ],
     });
@@ -641,7 +635,7 @@ describe("createApp login", () => {
     expect(await login.json()).toEqual({
       error: { code: "unavailable", message: "SSO not configured" },
     });
-    expect(await me.json()).toEqual({ character: null, loginAvailable: false });
+    expect(await me.json()).toEqual({ loginAvailable: false, session: null });
   });
 });
 
@@ -710,13 +704,9 @@ describe("DI storage swapping", () => {
       expect(await reloadedBridges.json()).toEqual({
         bridges: [
           {
-            from: { id: 30000142, name: "Jita", securityStatus: 0.945913, securityBand: "high" },
-            to: {
-              id: 30000145,
-              name: "Niyabainen",
-              securityStatus: 0.947663,
-              securityBand: "high",
-            },
+            from: 30000142,
+            to: 30000145,
+            kind: "jumpBridge",
           },
         ],
       });
@@ -903,7 +893,7 @@ describe("createApp diplomacy", () => {
       method: "DELETE",
       headers: { Cookie: sessionCookie, Origin: WEB },
     });
-    expect(logout.status).toBe(200);
+    expect(logout.status).toBe(204);
 
     const afterLogout = await app.request(DIPLOMACY_SOVEREIGNTY_PATH, {
       headers: { Cookie: sessionCookie },
@@ -921,7 +911,7 @@ describe("createApp diplomacy", () => {
     });
   });
 
-  it("serves the location API: 401 when logged out, scopeMissing without the location scope", async () => {
+  it("serves the location API: 401 when logged out, 403 scopeMissing without the location scope", async () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     const app = createApp(starMap, diplomacyAuth);
 
@@ -933,8 +923,10 @@ describe("createApp diplomacy", () => {
     const authed = await app.request(locationPath(90000001), {
       headers: { Cookie: sessionCookieFrom(callback) },
     });
-    expect(authed.status).toBe(200);
-    expect(await authed.json()).toEqual({ status: "scopeMissing" });
+    expect(authed.status).toBe(403);
+    expect(await authed.json()).toMatchObject({
+      error: { code: "forbidden", reason: "scopeMissing" },
+    });
   });
 
   it("returns 503 unavailable with Cache-Control: no-store when upstream sovereignty fails", async () => {

@@ -4,7 +4,7 @@ import type { MapApi } from "../../application/map-api.port";
 import { MapApiProvider, useMapApi } from "./map-api.provider";
 
 const api: MapApi = {
-  searchSystems: () => Promise.resolve({ kind: "ok", value: { systems: [] } }),
+  searchSystems: () => Promise.resolve({ kind: "ok", value: { systemMatches: [] } }),
 };
 
 describe("MapApiProvider", () => {

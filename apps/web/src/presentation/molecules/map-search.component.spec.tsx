@@ -16,7 +16,7 @@ function show(shortcut = true) {
     <>
       <MapSearch
         text="ji"
-        result={{ status: "ok", value: { systems: [jita] } }}
+        result={{ status: "ok", value: { systemMatches: [jita] } }}
         shortcut={shortcut}
         {...handlers}
       />

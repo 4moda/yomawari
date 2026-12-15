@@ -27,8 +27,6 @@ export const WAYPOINT_MODES = ["destination", "waypoint"] as const;
 export type WaypointMode = (typeof WAYPOINT_MODES)[number];
 
 export interface GameInformationRequest {
-  /** Whose game client: nothing is sent when the session is another character's by now. */
-  readonly characterId: number;
   readonly systemId: number;
 }
 
@@ -37,12 +35,14 @@ export interface GameWaypointRequest extends GameInformationRequest {
 }
 
 /**
- * `sent`: ESI took the command (it does not say whether the game showed it). `scopeMissing`: the
- * user logs in again to allow it. `unknown`: no answer in time, so the command may or may not have
- * reached the game, and the user checks there before sending it again.
+ * Body of 202 for `POST .../waypoints` and `POST .../information-windows`.
+ * `sent`: ESI took the command (it does not say whether the game showed it).
+ * `unknown`: no answer in time, so the command may or may not have reached the game, and the user
+ * checks there before sending it again.
+ * A missing ESI scope is answered with 403 (`code: "forbidden"`, `reason: "scopeMissing"`).
  */
 export interface GameCommandResponse {
-  readonly status: "sent" | "scopeMissing" | "unknown";
+  readonly status: "sent" | "unknown";
 }
 
 /** `online` is null when it cannot be told: the scope is missing, or ESI did not answer. */

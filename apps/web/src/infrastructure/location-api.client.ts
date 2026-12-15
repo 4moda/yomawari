@@ -5,10 +5,9 @@ import type { LocationApi } from "../application/location-api.port";
 import type { ApiResult } from "../application/map-api.port";
 
 // The type annotation fails the build if the schema and the shared type drift apart.
-const locationSchema: z.ZodType<PlayerLocationResponse> = z.discriminatedUnion("status", [
-  z.object({ status: z.literal("located"), systemId: z.number().int().positive() }),
-  z.object({ status: z.literal("scopeMissing") }),
-]);
+const locationSchema: z.ZodType<PlayerLocationResponse> = z.object({
+  systemId: z.number().int().positive(),
+});
 
 /** A request with no answer by then fails, so that the polling goes on. */
 const TIMEOUT_MS = 10_000;
@@ -23,7 +22,13 @@ export class LocationApiClient implements LocationApi {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       const body: unknown = await response.json();
-      if (isApiErrorResponse(body)) return { kind: "error", code: body.error.code };
+      if (isApiErrorResponse(body)) {
+        return {
+          kind: "error",
+          code: body.error.code,
+          ...(body.error.reason !== undefined ? { reason: body.error.reason } : {}),
+        };
+      }
       const parsed = locationSchema.safeParse(body);
       if (!response.ok || !parsed.success) return { kind: "error", code: "internal" };
       return { kind: "ok", value: parsed.data };

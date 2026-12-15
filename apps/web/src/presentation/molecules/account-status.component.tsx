@@ -35,17 +35,17 @@ export function AccountStatus({ state, loggingOut, onLogOut }: AccountStatusProp
 
   return (
     <div className={styles.account}>
-      {me?.character != null ? (
+      {me?.session != null ? (
         <>
           {/* The name stands next to it, so the picture itself says nothing more. */}
           <img
             className={styles.portrait}
-            src={characterPortraitUrl(me.character.id, 32)}
+            src={characterPortraitUrl(me.session.characterId, 32)}
             alt=""
             width={32}
             height={32}
           />
-          <span className={styles.name}>{me.character.name}</span>
+          <span className={styles.name}>{me.session.characterName}</span>
           <a className={styles.button} href={PAGE_HASH.settings}>
             {t("auth.settings")}
           </a>

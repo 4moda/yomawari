@@ -3,10 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { AuthApi } from "../../application/auth-api.port";
 import { AuthApiProvider, useAuthApi } from "./auth-api.provider";
 
-const loggedOut = { character: null, loginAvailable: true };
+const loggedOut = { loginAvailable: true, session: null };
 const api: AuthApi = {
   me: () => Promise.resolve({ kind: "ok", value: loggedOut }),
-  logout: () => Promise.resolve({ kind: "ok", value: loggedOut }),
+  logout: () => Promise.resolve({ kind: "ok", value: undefined }),
 };
 
 describe("AuthApiProvider", () => {

@@ -72,6 +72,8 @@ export type AppAuth = AppStorage & {
   /** The web's root URL: where a login ends, and the only origin unsafe methods may come from. */
   readonly webUrl: string;
   readonly secureCookies: boolean;
+  /** Release tag reported by /api/health (defaults to "dev"). */
+  readonly version?: string;
 };
 
 /**
@@ -85,7 +87,13 @@ export function createContainer(
 ): Container {
   const container = new Container();
   auth.registerStorage(container);
-  registerCore(container, { starMap, ships, sso: auth.sso, webUrl: auth.webUrl });
+  registerCore(container, {
+    starMap,
+    ships,
+    sso: auth.sso,
+    webUrl: auth.webUrl,
+    ...(auth.version !== undefined ? { version: auth.version } : {}),
+  });
   return container;
 }
 

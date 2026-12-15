@@ -15,7 +15,7 @@ import type { ApiResult } from "../application/map-api.port";
 // The type annotations fail the build if the schemas and the shared types drift apart.
 const onlineSchema: z.ZodType<GameOnlineResponse> = z.object({ online: z.boolean().nullable() });
 const commandSchema: z.ZodType<GameCommandResponse> = z.object({
-  status: z.enum(["sent", "scopeMissing", "unknown"]),
+  status: z.enum(["sent", "unknown"]),
 });
 
 /** A request with no answer by then is given up; the server may still send its command. */
@@ -29,12 +29,18 @@ export class GameClientApiClient implements GameClientApi {
     return this.request(onlineSchema, gameOnlinePath(characterId));
   }
 
-  setWaypoint(request: GameWaypointRequest): Promise<ApiResult<GameCommandResponse>> {
-    return this.request(commandSchema, gameWaypointPath(request.characterId), request);
+  setWaypoint(
+    characterId: number,
+    request: GameWaypointRequest,
+  ): Promise<ApiResult<GameCommandResponse>> {
+    return this.request(commandSchema, gameWaypointPath(characterId), request);
   }
 
-  showInformation(request: GameInformationRequest): Promise<ApiResult<GameCommandResponse>> {
-    return this.request(commandSchema, gameInformationPath(request.characterId), request);
+  showInformation(
+    characterId: number,
+    request: GameInformationRequest,
+  ): Promise<ApiResult<GameCommandResponse>> {
+    return this.request(commandSchema, gameInformationPath(characterId), request);
   }
 
   /** A GET, or a POST of `body`. Never tried twice. */
@@ -53,7 +59,13 @@ export class GameClientApiClient implements GameClientApi {
         }),
       });
       const answer: unknown = await response.json();
-      if (isApiErrorResponse(answer)) return { kind: "error", code: answer.error.code };
+      if (isApiErrorResponse(answer)) {
+        return {
+          kind: "error",
+          code: answer.error.code,
+          ...(answer.error.reason !== undefined ? { reason: answer.error.reason } : {}),
+        };
+      }
       const parsed = schema.safeParse(answer);
       if (!response.ok || !parsed.success) return { kind: "error", code: "internal" };
       return { kind: "ok", value: parsed.data };

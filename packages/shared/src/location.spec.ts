@@ -8,9 +8,6 @@ describe("location shared contract", () => {
   });
 
   it("matches the documented GET location response shape", () => {
-    expectTypeOf<PlayerLocationResponse>().toEqualTypeOf<
-      | { readonly status: "located"; readonly systemId: number }
-      | { readonly status: "scopeMissing" }
-    >();
+    expectTypeOf<PlayerLocationResponse>().toEqualTypeOf<{ readonly systemId: number }>();
   });
 });

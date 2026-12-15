@@ -56,7 +56,7 @@ describe("JumpBridgeController", () => {
     expect(await controller.get(pilot)).toEqual({ bridges: [] });
   });
 
-  it("saves and returns normalized, enriched jump bridges", async () => {
+  it("saves and returns normalized jump bridges as connections", async () => {
     const controller = makeController();
 
     const updated = await controller.update(pilot, {
@@ -64,12 +64,7 @@ describe("JumpBridgeController", () => {
     });
 
     expect(updated).toEqual({
-      bridges: [
-        {
-          from: { id: jita, name: "Jita", securityStatus: 0.945913, securityBand: "high" },
-          to: { id: delve, name: "1DQ1-A", securityStatus: -0.35, securityBand: "null" },
-        },
-      ],
+      bridges: [{ from: jita, to: delve, kind: "jumpBridge" }],
     });
     expect(await controller.get(pilot)).toEqual(updated);
   });

@@ -5,7 +5,16 @@ function answering(status: number, body: unknown) {
   return vi.fn<typeof fetch>(() => Promise.resolve(Response.json(body, { status })));
 }
 
-const loggedIn = { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true };
+const loggedIn = {
+  loginAvailable: true,
+  session: {
+    characterId: 91000001,
+    characterName: "Some Pilot",
+    scopes: [],
+    createdAt: "2026-12-08T12:00:00.000Z",
+    expiresAt: "2027-01-07T12:00:00.000Z",
+  },
+};
 
 describe("AuthApiClient", () => {
   it("asks who is logged in", async () => {
@@ -17,13 +26,13 @@ describe("AuthApiClient", () => {
     expect(result).toEqual({ kind: "ok", value: loggedIn });
   });
 
-  it("logs out with a DELETE", async () => {
-    const fetchFn = answering(200, { character: null, loginAvailable: true });
+  it("logs out with a DELETE and accepts 204 without a body", async () => {
+    const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 204 })));
 
     const result = await new AuthApiClient(fetchFn).logout();
 
     expect(fetchFn).toHaveBeenCalledWith("/api/v1/sessions/current", { method: "DELETE" });
-    expect(result).toEqual({ kind: "ok", value: { character: null, loginAvailable: true } });
+    expect(result).toEqual({ kind: "ok", value: undefined });
   });
 
   it("gives the code of an error body", async () => {
@@ -33,7 +42,11 @@ describe("AuthApiClient", () => {
   });
 
   it.each([
-    ["a body of another shape", 200, { character: { id: "1", name: "x" }, loginAvailable: true }],
+    [
+      "a body of another shape",
+      200,
+      { loginAvailable: true, session: { characterId: "1", characterName: "x" } },
+    ],
     ["a failed status without an error body", 502, loggedIn],
   ])("treats %s as internal", async (_name, status, body) => {
     expect(await new AuthApiClient(answering(status, body)).me()).toEqual({

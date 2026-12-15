@@ -6,5 +6,5 @@ export interface AuthApi {
   /** Who is logged in, and whether the login can be used at all. */
   me(): Promise<ApiResult<AuthMeResponse>>;
   /** Ends the session. The login itself is a plain link to the server, not a call. */
-  logout(): Promise<ApiResult<AuthMeResponse>>;
+  logout(): Promise<ApiResult<void>>;
 }

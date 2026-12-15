@@ -208,9 +208,9 @@
 
 - ログインしたキャラクターが今いる星系（*SystemId*）。ESI の写しだけで、保存も履歴も持たない。
 - ユースケース `GetPlayerLocation`: ESI の現在地（ポート `LocationSource`、スコープ `esi-location.read_location.v1`）を返す。スコープがないか、使えるリフレッシュトークンがない（もらえなかった、CCP で取り消された）ときは、ESI に聞かずに `scopeMissing`（利用者はログインし直す。求めるスコープはコードが持つ。[ADR 0010](../adr/0010-eve-sso-and-sessions.md)）。
-- API `GET /api/location`: `{ "status": "located", "systemId" }` か `{ "status": "scopeMissing" }`。ログインしていなければ 401、ESI やアクセストークンの取り直しに失敗したら 503。
+- API `GET /api/location`: 200 で `{ "systemId" }`。スコープがなければ 403（`error.reason` が `scopeMissing`）。ログインしていなければ 401、ESI やアクセストークンの取り直しに失敗したら 503。
 - ESI の返事は `Expires`（約 5 秒）までキャラクターごとに覚えるので、タブをいくつ開いても ESI への要求は増えない。
-- web は、ログイン中でタブが見えている間、約 7 秒ごとに聞く。503 などで読めなければ、前の星系のまま、間隔を倍にする（最長 1 分）。`scopeMissing` と 401 では聞くのをやめる。
+- web は、ログイン中でタブが見えている間、約 7 秒ごとに聞く。503 などで読めなければ、前の星系のまま、間隔を倍にする（最長 1 分）。403 の `scopeMissing` と 401 では聞くのをやめる。
 - **追跡**: 現在地が変わったら、その星系を選んだ星系にし、地図をそこへ寄せること。利用者が入れ切りし（最初は入）、ブラウザーが覚える。地図の位置と倍率もブラウザーが覚え、次に開いた時に戻す。追跡が入なら、現在地が分かった時点で、地図は現在地を既定の倍率で出す。
 
 ## Game Client（ゲーム画面の操作）
@@ -222,7 +222,7 @@
 - 値 *CommandResult*: `sent`（ESI が受け付けた。ゲームに届いたかは分からない）、`scopeMissing`（ログインし直すと使える）、`unknownSystem`。
 - ユースケース `ControlGameClient`: ポート `GameClient`（ESI）で送る。スコープは `esi-ui.write_waypoint.v1` と `esi-ui.open_window.v1`。スコープがないか、使えるリフレッシュトークンがなければ、ESI に聞かずに `scopeMissing`。
 - ゲームに接続しているか（*online*）は `esi-location.read_online.v1` で聞く（ESI の返事を最長 60 秒覚える）。スコープがない、読めない場合は「分からない」とし、選べるままにする。
-- API: `GET /api/game/online`、`POST /api/game/waypoint`（`characterId`、`systemId`、`mode`）、`POST /api/game/information`（`characterId`、`systemId`）。ログインが要る（401）。`characterId` はセッションのキャラクターでなければ 403（メニューを開いた後で別の人にログインし直しても、別の人には送らない）。ほかのオリジンからの要求は handler が断る。ESI の失敗は 503。
+- API: `GET /api/game/online`、`POST /api/v1/characters/{id}/waypoints`（本文は `systemId`、`mode`）、`POST /api/v1/characters/{id}/information-windows`（本文は `systemId`）。成功は 202 で `sent` か `unknown`。スコープがなければ 403（`reason: scopeMissing`）。ログインが要る（401）。パスの `{id}` がセッションのキャラクターでなければ 403（メニューを開いた後で別の人にログインし直しても、別の人には送らない）。ほかのオリジンからの要求は handler が断る。ESI の失敗は 503。
 - web のメニュー: 見出し（名前、セキュリティ、地域）、「Set destination ›」「Add waypoint ›」（キャラクターの顔と名前の一覧。1人でも一覧を出し、項目を押しただけでは送らない。接続していない人は薄くして選べない）、「Show info (in game)」、「Copy name」、zKillboard と Dotlan のリンク。ログインしていなければ、ゲームの項目は出さない。結果はキャラクターごとに短く知らせる（成功は数秒で消え、失敗は閉じるまで残る）。
 - 開き方: 右クリック、タッチの長押し、キーボード（地図にフォーカスして、選んだ星系にメニューキーか Shift+F10。地図の報告の隠れたボタンと、下の欄の星系名でも）。Feed の行では開かない。
 

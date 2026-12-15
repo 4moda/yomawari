@@ -72,7 +72,9 @@ function send(c: Context, reply: ApiReply): Response {
   }
   // Answers about the user (the session) must not be kept by the browser or a proxy.
   if (reply.noStore === true) c.header("Cache-Control", "no-store");
-  return reply.status === 302 ? c.redirect(reply.location, 302) : c.json(reply.body, reply.status);
+  if (reply.status === 302) return c.redirect(reply.location, 302);
+  if (reply.status === 204) return c.body(null, 204);
+  return c.json(reply.body, reply.status);
 }
 
 /**

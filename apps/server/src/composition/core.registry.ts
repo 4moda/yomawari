@@ -80,6 +80,7 @@ import {
   DiplomacyController,
 } from "../presentation/diplomacy/diplomacy.controller";
 import {
+  APP_VERSION_TOKEN,
   HEALTH_CONTROLLER_TOKEN,
   HealthController,
 } from "../presentation/health/health.controller";
@@ -202,6 +203,7 @@ export interface CoreInputs {
   readonly ships: readonly ShipNames[];
   readonly sso: EveSso | null;
   readonly webUrl: string;
+  readonly version?: string;
 }
 
 /**
@@ -458,5 +460,6 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(INGEST_CONTROLLER_TOKEN, { useClass: IngestController });
 
   // Health
+  container.register(APP_VERSION_TOKEN, { useValue: inputs.version ?? "dev" });
   container.register(HEALTH_CONTROLLER_TOKEN, { useClass: HealthController });
 }

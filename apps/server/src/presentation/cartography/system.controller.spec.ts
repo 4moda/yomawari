@@ -28,7 +28,7 @@ const controller = new SystemController(new SearchSystemsUseCase(graph));
 describe("SystemController.search", () => {
   it("shapes the matches as the API response", () => {
     expect(controller.search({ name: " ji " })).toEqual({
-      systems: [{ id: 1, name: "Jita", securityStatus: 0.945913, securityBand: "high" }],
+      systemMatches: [{ id: 1, name: "Jita", securityStatus: 0.945913, securityBand: "high" }],
     });
   });
 
@@ -36,20 +36,20 @@ describe("SystemController.search", () => {
     const body = controller.search({ name: "system" });
     if (isApiErrorResponse(body)) throw new Error(body.error.message);
 
-    expect(body.systems).toHaveLength(SYSTEM_SEARCH_MAX_RESULTS);
-    expect(body.systems.at(-1)?.name).toBe("System 10");
+    expect(body.systemMatches).toHaveLength(SYSTEM_SEARCH_MAX_RESULTS);
+    expect(body.systemMatches.at(-1)?.name).toBe("System 10");
   });
 
   it("collapses whitespace inside name", () => {
     const body = controller.search({ name: "system \t 01" });
 
-    expect(isApiErrorResponse(body) ? body : body.systems.map((s) => s.name)).toEqual([
+    expect(isApiErrorResponse(body) ? body : body.systemMatches.map((s) => s.name)).toEqual([
       "System 01",
     ]);
   });
 
   it("returns an empty list when nothing matches", () => {
-    expect(controller.search({ name: "xyz" })).toEqual({ systems: [] });
+    expect(controller.search({ name: "xyz" })).toEqual({ systemMatches: [] });
   });
 
   it.each([

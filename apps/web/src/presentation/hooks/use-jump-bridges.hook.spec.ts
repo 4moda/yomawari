@@ -6,10 +6,8 @@ import type { JumpBridgesApi } from "../../application/jump-bridges-api.port";
 import { JumpBridgesApiProvider } from "../providers/jump-bridges-api.provider";
 import { useJumpBridges } from "./use-jump-bridges.hook";
 
-const end = (id: number) =>
-  ({ id, name: `S${String(id)}`, securityStatus: 0.5, securityBand: "high" }) as const;
 const response = (...pairs: [number, number][]): JumpBridgesResponse => ({
-  bridges: pairs.map(([from, to]) => ({ from: end(from), to: end(to) })),
+  bridges: pairs.map(([from, to]) => ({ from, to, kind: "jumpBridge" })),
 });
 
 function render(api: JumpBridgesApi, characterId: number | null, strict = false) {

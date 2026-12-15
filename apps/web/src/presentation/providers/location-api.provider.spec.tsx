@@ -4,7 +4,7 @@ import type { LocationApi } from "../../application/location-api.port";
 import { LocationApiProvider, useLocationApi } from "./location-api.provider";
 
 const api: LocationApi = {
-  current: () => Promise.resolve({ kind: "ok", value: { status: "scopeMissing" } }),
+  current: () => Promise.resolve({ kind: "error", code: "forbidden", reason: "scopeMissing" }),
 };
 
 describe("LocationApiProvider", () => {

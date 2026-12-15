@@ -86,18 +86,9 @@ function parsePutBody(body: unknown): readonly JumpBridgePairInput[] | ApiErrorR
 function toResponse(bridges: readonly EnrichedJumpBridge[]): JumpBridgesResponse {
   return {
     bridges: bridges.map(({ from, to }) => ({
-      from: {
-        id: from.id,
-        name: from.name,
-        securityStatus: from.securityStatus,
-        securityBand: from.securityBand,
-      },
-      to: {
-        id: to.id,
-        name: to.name,
-        securityStatus: to.securityStatus,
-        securityBand: to.securityBand,
-      },
+      from: from.id,
+      to: to.id,
+      kind: "jumpBridge",
     })),
   };
 }

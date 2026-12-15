@@ -25,9 +25,18 @@ function fakeAuth(loginAvailable = true): AuthApi {
     me: () =>
       Promise.resolve({
         kind: "ok",
-        value: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable },
+        value: {
+          loginAvailable,
+          session: {
+            characterId: 91000001,
+            characterName: "Some Pilot",
+            scopes: [],
+            createdAt: "2026-12-08T12:00:00.000Z",
+            expiresAt: "2027-01-07T12:00:00.000Z",
+          },
+        },
       }),
-    logout: () => Promise.resolve({ kind: "ok", value: { character: null, loginAvailable } }),
+    logout: () => Promise.resolve({ kind: "ok", value: undefined }),
   };
 }
 

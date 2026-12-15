@@ -81,7 +81,8 @@ export function AppPage({ page, pasteEnabled }: AppPageProps) {
   );
   const universe = useUniverse();
   const auth = useAuth();
-  const characterId = auth.state.status === "ok" ? (auth.state.value.character?.id ?? null) : null;
+  const session = auth.state.status === "ok" ? auth.state.value.session : null;
+  const characterId = session?.characterId ?? null;
   // The logged-in character's Ansiblex jump bridges, drawn on the map; none while logged out.
   const jumpBridges = useJumpBridges(characterId);
   // The intel logs are sent while logged in, whatever page is shown.
@@ -132,7 +133,8 @@ export function AppPage({ page, pasteEnabled }: AppPageProps) {
     if (followedId !== null) setSelected(followedId);
   }
   // Who is marked on the map: for now only the logged-in character.
-  const character = auth.state.status === "ok" ? auth.state.value.character : null;
+  const character =
+    session !== null ? { id: session.characterId, name: session.characterName } : null;
   const pilots =
     character !== null && player.status === "located"
       ? [{ characterId: character.id, name: character.name, systemId: player.systemId }]

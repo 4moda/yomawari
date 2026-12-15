@@ -16,7 +16,7 @@ const esi = {
     scopes: [ESI_SCOPE_WRITE_WAYPOINT, ESI_SCOPE_READ_ONLINE],
   },
 };
-const toJita = { characterId: 90000001, systemId: 30000142, mode: "destination" };
+const toJita = { systemId: 30000142, mode: "destination" };
 
 function setup(fail = false) {
   const answer = () => (fail ? Promise.reject(new Error("ESI answered 502")) : Promise.resolve());
@@ -42,16 +42,18 @@ describe("GameClientController", () => {
   it("sends a waypoint: the destination replaces the route, a waypoint does not", async () => {
     const { game, controller } = setup();
 
-    expect(await controller.waypoint(toJita, pilot, esi)).toEqual({ status: "sent" });
-    await controller.waypoint({ ...toJita, mode: "waypoint" }, pilot, esi);
+    expect(await controller.waypoint(toJita, esi)).toEqual({ status: "sent" });
+    await controller.waypoint({ ...toJita, mode: "waypoint" }, esi);
 
     expect(game.setWaypoint.mock.calls.map(([, clear]) => clear)).toEqual([true, false]);
   });
 
-  it("answers scopeMissing for a session without the scope", async () => {
+  it("answers forbidden with reason scopeMissing for a session without the scope", async () => {
     const { controller } = setup();
 
-    expect(await controller.information(toJita, pilot, esi)).toEqual({ status: "scopeMissing" });
+    expect(await controller.information(toJita, esi)).toMatchObject({
+      error: { code: "forbidden", reason: "scopeMissing" },
+    });
   });
 
   it.each([
@@ -60,12 +62,11 @@ describe("GameClientController", () => {
     ["a negative system id", { ...toJita, systemId: -1 }, "badRequest"],
     ["a system id that is no integer", { ...toJita, systemId: 30000142.5 }, "badRequest"],
     ["another mode", { ...toJita, mode: "both" }, "badRequest"],
-    ["another character", { ...toJita, characterId: 90000002 }, "forbidden"],
     ["a system that is not in the universe", { ...toJita, systemId: 30009999 }, "notFound"],
   ])("refuses %s and sends nothing", async (_what, body, code) => {
     const { game, controller } = setup();
 
-    expect(await controller.waypoint(body, pilot, esi)).toMatchObject({ error: { code } });
+    expect(await controller.waypoint(body, esi)).toMatchObject({ error: { code } });
     expect(game.setWaypoint).not.toHaveBeenCalled();
   });
 
@@ -74,11 +75,11 @@ describe("GameClientController", () => {
     const { game, controller } = setup(true);
     const unavailable = { error: { code: "unavailable" } };
 
-    expect(await controller.waypoint(toJita, pilot, esi)).toMatchObject(unavailable);
+    expect(await controller.waypoint(toJita, esi)).toMatchObject(unavailable);
     expect(warn).toHaveBeenCalledWith("Could not send a command to the game: ESI answered 502");
-    expect(
-      await controller.waypoint(toJita, pilot, { token: null, refreshFailed: true }),
-    ).toMatchObject(unavailable);
+    expect(await controller.waypoint(toJita, { token: null, refreshFailed: true })).toMatchObject(
+      unavailable,
+    );
     expect(game.setWaypoint).toHaveBeenCalledTimes(1);
   });
 
@@ -88,7 +89,7 @@ describe("GameClientController", () => {
       setWaypoint: () => Promise.reject(new DOMException("timed out", "TimeoutError")),
     } as unknown as ControlGameClientUseCase);
 
-    expect(await controller.waypoint(toJita, pilot, esi)).toEqual({ status: "unknown" });
+    expect(await controller.waypoint(toJita, esi)).toEqual({ status: "unknown" });
   });
 
   it("tells the online state, or null when it cannot be read", async () => {

@@ -5,8 +5,17 @@ import type { AuthApi } from "../../application/auth-api.port";
 import { AuthApiProvider } from "../providers/auth-api.provider";
 import { AUTH_RETRY_MAX_MS, AUTH_RETRY_MS, useAuth } from "./use-auth.hook";
 
-const pilot = { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true };
-const loggedOut = { character: null, loginAvailable: true };
+const pilot = {
+  loginAvailable: true,
+  session: {
+    characterId: 91000001,
+    characterName: "Some Pilot",
+    scopes: [],
+    createdAt: "2026-12-08T12:00:00.000Z",
+    expiresAt: "2027-01-07T12:00:00.000Z",
+  },
+};
+const loggedOut = { loginAvailable: true, session: null };
 
 function render(api: AuthApi) {
   const wrapper = ({ children }: { children: ReactNode }) =>
@@ -94,9 +103,9 @@ describe("useAuth", () => {
     });
   });
 
-  it("logs out and takes the answer as the new state, without asking again", async () => {
+  it("logs out and clears the session without asking again", async () => {
     const me = meOnce();
-    let finish: (value: { kind: "ok"; value: typeof loggedOut }) => void = () => undefined;
+    let finish: (value: { kind: "ok"; value: undefined }) => void = () => undefined;
     const logout = vi.fn<AuthApi["logout"]>(
       () =>
         new Promise((resolve) => {
@@ -114,7 +123,7 @@ describe("useAuth", () => {
     });
     expect(result.current.loggingOut).toBe(true);
     await act(async () => {
-      finish({ kind: "ok", value: loggedOut });
+      finish({ kind: "ok", value: undefined });
       expect(await done).toBe(true);
     });
 

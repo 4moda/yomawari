@@ -31,11 +31,11 @@ import { UniverseSourceProvider } from "../providers/universe-source.provider";
 import { SitePage } from "./site.page";
 
 const api: MapApi = {
-  searchSystems: () => Promise.resolve({ kind: "ok", value: { systems: [] } }),
+  searchSystems: () => Promise.resolve({ kind: "ok", value: { systemMatches: [] } }),
 };
 const auth: AuthApi = {
-  me: () => Promise.resolve({ kind: "ok", value: { character: null, loginAvailable: false } }),
-  logout: () => Promise.resolve({ kind: "ok", value: { character: null, loginAvailable: false } }),
+  me: () => Promise.resolve({ kind: "ok", value: { loginAvailable: false, session: null } }),
+  logout: () => Promise.resolve({ kind: "ok", value: undefined }),
 };
 const settings: SettingsApi = {
   get: () => Promise.resolve({ kind: "error", code: "unauthorized" }),

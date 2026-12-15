@@ -40,7 +40,7 @@ const jita = {
 function fakeApi() {
   return {
     searchSystems: vi.fn<MapApi["searchSystems"]>(() =>
-      Promise.resolve({ kind: "ok", value: { systems: [jita] } }),
+      Promise.resolve({ kind: "ok", value: { systemMatches: [jita] } }),
     ),
   };
 }
@@ -80,8 +80,17 @@ const universeWithJita: UniverseSource = {
     } as unknown as UniverseFile),
 };
 
-const loggedOut = { character: null, loginAvailable: true };
-const pilot = { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true };
+const loggedOut = { loginAvailable: true, session: null };
+const pilot = {
+  loginAvailable: true,
+  session: {
+    characterId: 91000001,
+    characterName: "Some Pilot",
+    scopes: [],
+    createdAt: "2026-12-08T12:00:00.000Z",
+    expiresAt: "2027-01-07T12:00:00.000Z",
+  },
+};
 
 /** Logged out by default; `me` gives the answers in turn (the last one again after that). */
 function fakeAuth(...answers: (typeof loggedOut | typeof pilot)[]) {
@@ -91,20 +100,19 @@ function fakeAuth(...answers: (typeof loggedOut | typeof pilot)[]) {
       const value = answers[Math.min(call++, answers.length - 1)] ?? loggedOut;
       return Promise.resolve({ kind: "ok", value });
     }),
-    logout: vi.fn<AuthApi["logout"]>(() => Promise.resolve({ kind: "ok", value: loggedOut })),
+    logout: vi.fn<AuthApi["logout"]>(() => Promise.resolve({ kind: "ok", value: undefined })),
   };
 }
 
 /** One jump bridge between Jita and Perimeter when `registered`, else a 401 like a user without a session. */
 function fakeJumpBridges(registered = false) {
-  const end = (system: typeof jita, id: number) => ({ ...system, id });
   return {
     get: vi.fn<JumpBridgesApi["get"]>(() =>
       Promise.resolve(
         registered
           ? {
               kind: "ok",
-              value: { bridges: [{ from: end(jita, 30000142), to: end(jita, 30000144) }] },
+              value: { bridges: [{ from: 30000142, to: 30000144, kind: "jumpBridge" }] },
             }
           : { kind: "error", code: "unauthorized" },
       ),
@@ -211,7 +219,7 @@ function fakeLocation(located = false) {
     current: vi.fn<LocationApi["current"]>(() =>
       Promise.resolve(
         located
-          ? { kind: "ok", value: { status: "located", systemId: 30000144 } }
+          ? { kind: "ok", value: { systemId: 30000144 } }
           : { kind: "error", code: "unavailable" },
       ),
     ),
@@ -424,7 +432,7 @@ describe("AppPage", () => {
   it("asks for nothing behind a hidden tab once no alert can come", async () => {
     const location = fakeLocation();
     location.current.mockImplementation(() =>
-      Promise.resolve({ kind: "ok", value: { status: "scopeMissing" } }),
+      Promise.resolve({ kind: "error", code: "forbidden", reason: "scopeMissing" }),
     );
     const activity = fakeActivity();
     show(
@@ -453,9 +461,7 @@ describe("AppPage", () => {
     // The answers change with `systemId`; a hidden tab goes on asking, on the background timer.
     let systemId = 30000144;
     const location = fakeLocation(true);
-    location.current.mockImplementation(() =>
-      Promise.resolve({ kind: "ok", value: { status: "located", systemId } }),
-    );
+    location.current.mockImplementation(() => Promise.resolve({ kind: "ok", value: { systemId } }));
     const moveTo = async (id: number, name: string) => {
       systemId = id;
       const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
@@ -573,7 +579,7 @@ describe("AppPage", () => {
       securityBand: "wormhole",
     } as const;
     const api = fakeApi();
-    api.searchSystems.mockResolvedValue({ kind: "ok", value: { systems: [thera] } });
+    api.searchSystems.mockResolvedValue({ kind: "ok", value: { systemMatches: [thera] } });
     show(api, universeWithJita);
     const map = await mapAtOne();
     fireEvent.click(map, { clientX: 120, clientY: 200 });
@@ -604,7 +610,7 @@ describe("AppPage", () => {
     } as const;
     const api = fakeApi();
     api.searchSystems.mockImplementation((text) =>
-      Promise.resolve({ kind: "ok", value: { systems: [text === "thera" ? thera : jita] } }),
+      Promise.resolve({ kind: "ok", value: { systemMatches: [text === "thera" ? thera : jita] } }),
     );
     show(api, universeWithJita);
     const map = await screen.findByRole("img", { name: "Universe map" });
@@ -627,7 +633,7 @@ describe("AppPage", () => {
       securityBand: "wormhole",
     } as const;
     const api = fakeApi();
-    api.searchSystems.mockResolvedValue({ kind: "ok", value: { systems: [thera] } });
+    api.searchSystems.mockResolvedValue({ kind: "ok", value: { systemMatches: [thera] } });
     show(api, universeWithJita);
     await screen.findByRole("img", { name: "Universe map" });
 

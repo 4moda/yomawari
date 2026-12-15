@@ -57,7 +57,13 @@ export function useAuth(): Auth {
     const result = await api.logout().catch(() => null);
     setLoggingOut(false);
     if (result?.kind !== "ok") return false;
-    setState({ status: "ok", value: result.value });
+    setState((prev) => ({
+      status: "ok",
+      value: {
+        loginAvailable: prev.status === "ok" ? prev.value.loginAvailable : true,
+        session: null,
+      },
+    }));
     return true;
   }, [api]);
 

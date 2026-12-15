@@ -7,7 +7,9 @@ function answering(status: number, body: unknown) {
 
 describe("MapApiClient", () => {
   it("searches systems by name with the text in the query", async () => {
-    const body = { systems: [{ id: 1, name: "Jita", securityStatus: 0.9, securityBand: "high" }] };
+    const body = {
+      systemMatches: [{ id: 1, name: "Jita", securityStatus: 0.9, securityBand: "high" }],
+    };
     const fetchFn = answering(200, body);
 
     const result = await new MapApiClient(fetchFn).searchSystems("ji ta&x");

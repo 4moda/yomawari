@@ -338,7 +338,7 @@ function SettingsContent() {
     auth.state.status === "loading"
       ? undefined
       : auth.state.status === "ok"
-        ? (auth.state.value.character?.id ?? null)
+        ? (auth.state.value.session?.characterId ?? null)
         : null;
   const { state, saveState, reload, save, clearSaveState } = useSettings(characterId);
   const loginAvailable = auth.state.status === "ok" && auth.state.value.loginAvailable;

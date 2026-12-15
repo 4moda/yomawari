@@ -95,6 +95,7 @@ paths:
       responses:
         "302":
           description: "To the web, with the session cookie (and in the cloud, signed cookies for /killmails/*), or with ?login=failed"
+        "503": { $ref: "#/components/responses/Unavailable" }
   /api/v1/sessions/current:
     get:
       summary: The caller's session state, WebSocket event stream URL (R9), and in the cloud, refreshed signed cookies for /killmails/*. Always 200
@@ -191,6 +192,7 @@ paths:
           headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
           content:
             application/json: { schema: { $ref: "#/components/schemas/Settings" } }
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
     put:
@@ -218,6 +220,7 @@ paths:
           headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
           content:
             application/json: { schema: { $ref: "#/components/schemas/JumpBridgeSet" } }
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
     put:
@@ -253,6 +256,7 @@ paths:
           headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
           content:
             application/json: { schema: { $ref: "#/components/schemas/PlayerLocation" } }
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
@@ -267,6 +271,7 @@ paths:
           headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
           content:
             application/json: { schema: { $ref: "#/components/schemas/OnlineStatus" } }
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
   /api/v1/characters/{characterId}/waypoints:
@@ -280,6 +285,7 @@ paths:
           application/json: { schema: { $ref: "#/components/schemas/WaypointCommand" } }
       responses:
         "202": { $ref: "#/components/responses/GameCommandAccepted" }
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
@@ -295,6 +301,7 @@ paths:
           application/json: { schema: { $ref: "#/components/schemas/InformationWindowCommand" } }
       responses:
         "202": { $ref: "#/components/responses/GameCommandAccepted" }
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
