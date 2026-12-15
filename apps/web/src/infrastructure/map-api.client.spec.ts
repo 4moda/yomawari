@@ -12,7 +12,7 @@ describe("MapApiClient", () => {
 
     const result = await new MapApiClient(fetchFn).searchSystems("ji ta&x");
 
-    expect(fetchFn).toHaveBeenCalledWith("/api/systems/search?q=ji+ta%26x");
+    expect(fetchFn).toHaveBeenCalledWith("/api/v1/systems?name=ji+ta%26x");
     expect(result).toEqual({ kind: "ok", value: body });
   });
 

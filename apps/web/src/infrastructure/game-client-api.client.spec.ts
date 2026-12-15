@@ -10,11 +10,11 @@ describe("GameClientApiClient", () => {
   it("asks whether the character is online with a GET", async () => {
     const fetchFn = answering({ online: null });
 
-    expect(await new GameClientApiClient(fetchFn).online()).toEqual({
+    expect(await new GameClientApiClient(fetchFn).online(90000001)).toEqual({
       kind: "ok",
       value: { online: null },
     });
-    expect(fetchFn.mock.calls[0]?.[0]).toBe("/api/game/online");
+    expect(fetchFn.mock.calls[0]?.[0]).toBe("/api/v1/characters/90000001/online-status");
     expect(fetchFn.mock.calls[0]?.[1]?.method).toBeUndefined();
   });
 
@@ -27,7 +27,7 @@ describe("GameClientApiClient", () => {
 
     expect(fetchFn).toHaveBeenNthCalledWith(
       1,
-      "/api/game/waypoint",
+      "/api/v1/characters/90000001/waypoints",
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({ ...request, mode: "destination" }),
@@ -35,7 +35,7 @@ describe("GameClientApiClient", () => {
     );
     expect(fetchFn).toHaveBeenNthCalledWith(
       2,
-      "/api/game/information",
+      "/api/v1/characters/90000001/information-windows",
       expect.objectContaining({ method: "POST", body: JSON.stringify(request) }),
     );
   });
@@ -51,7 +51,7 @@ describe("GameClientApiClient", () => {
     expect(await client.setWaypoint({ ...request, mode: "waypoint" })).toEqual(unknown);
     expect(await client.showInformation(request)).toEqual(unknown);
     // Asking who is online changes nothing in the game: that one just fails.
-    expect(await client.online()).toEqual({ kind: "error", code: "internal" });
+    expect(await client.online(90000001)).toEqual({ kind: "error", code: "internal" });
     expect(fetchFn).toHaveBeenCalledTimes(3);
   });
 

@@ -1,5 +1,9 @@
 import { isApiErrorResponse } from "@yomawari/shared/api-error";
-import { SYSTEM_SEARCH_PATH, type SystemSearchResponse } from "@yomawari/shared/map";
+import {
+  SYSTEM_SEARCH_NAME_PARAM,
+  SYSTEM_SEARCH_PATH,
+  type SystemSearchResponse,
+} from "@yomawari/shared/map";
 import type { ApiResult, MapApi } from "../application/map-api.port";
 
 /**
@@ -11,7 +15,8 @@ export class MapApiClient implements MapApi {
   constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
 
   searchSystems(text: string): Promise<ApiResult<SystemSearchResponse>> {
-    return this.get(`${SYSTEM_SEARCH_PATH}?${new URLSearchParams({ q: text }).toString()}`);
+    const params = new URLSearchParams({ [SYSTEM_SEARCH_NAME_PARAM]: text });
+    return this.get(`${SYSTEM_SEARCH_PATH}?${params.toString()}`);
   }
 
   private async get<T>(url: string): Promise<ApiResult<T>> {

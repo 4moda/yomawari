@@ -4,7 +4,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 // zKillboard through the E2E server. Nothing happened anywhere, unless a test says otherwise.
 test.beforeEach(async ({ page }) => {
   const observedAt = "2026-12-12T12:00:00.000Z";
-  await page.route("**/api/activity/systems", (route) =>
+  await page.route("**/api/v1/system-activities", (route) =>
     route.fulfill({ json: { systems: [], observedAt } }),
   );
   await page.route("**/api/activity/kills?*", (route) => {
@@ -29,11 +29,11 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/intel/reports?*", (route) =>
     route.fulfill({ json: { reports: [], personalized: true, observedAt } }),
   );
-  await page.route("**/api/diplomacy/sovereignty", (route) =>
+  await page.route("**/api/v1/sovereignties", (route) =>
     route.fulfill({ json: { systems: [], personalized: false } }),
   );
   // A login mocked in the page is none to the server, whose 401 would mean that it has ended.
-  await page.route("**/api/location", (route) =>
+  await page.route("**/api/v1/characters/*/location", (route) =>
     route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "down" } } }),
   );
 });
@@ -65,7 +65,7 @@ test("the auth API answers through the proxy, with login off when SSO is not con
   page,
 }) => {
   // The E2E server runs without EVE SSO settings, so nothing here reaches CCP.
-  const me = await page.request.get("/api/auth/me");
+  const me = await page.request.get("/api/v1/sessions/current");
   expect(await me.json()).toEqual({ character: null, loginAvailable: false });
 
   const login = await page.request.get("/api/auth/login", { maxRedirects: 0 });
@@ -81,7 +81,9 @@ test("the auth API answers through the proxy, with login off when SSO is not con
 
   // A log out from the page goes through the Vite proxy and passes the server's origin check.
   expect(
-    await page.evaluate(() => fetch("/api/auth/logout", { method: "POST" }).then((r) => r.status)),
+    await page.evaluate(() =>
+      fetch("/api/v1/sessions/current", { method: "DELETE" }).then((r) => r.status),
+    ),
   ).toBe(200);
 });
 
@@ -91,11 +93,8 @@ test("the header shows the logged-in character and logs out (server and CCP mock
   // No real login: the browser's calls are answered here. The portrait would come from CCP's
   // image server, so a plain square stands in for it (and keeps the screenshot stable).
   let character: { id: number; name: string } | null = { id: 91000001, name: "Some Pilot" };
-  await page.route("**/api/auth/me", (route) =>
-    route.fulfill({ json: { character, loginAvailable: true } }),
-  );
-  await page.route("**/api/auth/logout", (route) => {
-    character = null;
+  await page.route("**/api/v1/sessions/current", (route) => {
+    if (route.request().method() === "DELETE") character = null;
     return route.fulfill({ json: { character, loginAvailable: true } });
   });
   await page.route("https://images.evetech.net/**", (route) =>
@@ -331,12 +330,12 @@ test("the universe map draws the logged-in user's Ansiblex jump bridges dashed (
     securityBand: "high",
   });
   const jita = end(30000142, "Jita");
-  await page.route("**/api/auth/me", (route) =>
+  await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
       json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
     }),
   );
-  await page.route("**/api/jump-bridges", (route) =>
+  await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
     route.fulfill({
       json: {
         bridges: [
@@ -384,12 +383,14 @@ test("the universe map draws the logged-in user's Ansiblex jump bridges dashed (
 test("the universe map switches dot colour mode to sovereignty and back (server mocked)", async ({
   page,
 }) => {
-  await page.route("**/api/auth/me", (route) =>
+  await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
       json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
     }),
   );
-  await page.route("**/api/jump-bridges", (route) => route.fulfill({ json: { bridges: [] } }));
+  await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
+    route.fulfill({ json: { bridges: [] } }),
+  );
   await page.route("https://images.evetech.net/**", (route) =>
     route.fulfill({
       contentType: "image/svg+xml",
@@ -438,7 +439,7 @@ test("the universe map switches dot colour mode to sovereignty and back (server 
   });
 
   let sovRequests = 0;
-  await page.route("**/api/diplomacy/sovereignty", (route) => {
+  await page.route("**/api/v1/sovereignties", (route) => {
     sovRequests += 1;
     return route.fulfill({ json: { systems: sovSystems, personalized: true } });
   });
@@ -544,7 +545,7 @@ test("the universe map switches dot colour mode to activity and back (server moc
   });
 
   let activityRequests = 0;
-  await page.route("**/api/activity/systems", (route) => {
+  await page.route("**/api/v1/system-activities", (route) => {
     activityRequests += 1;
     return route.fulfill({
       json: { systems: activitySystems, observedAt: "2026-12-09T09:00:00.000Z" },
@@ -769,7 +770,7 @@ test("the header link opens the about page with the CCP notice and the licences,
 test("the settings dialog edits and saves settings over the map (server mocked)", async ({
   page,
 }) => {
-  await page.route("**/api/auth/me", (route) =>
+  await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
       json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
     }),
@@ -790,7 +791,7 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
     alertJumps: 5,
     alertSound: true,
   };
-  await page.route("**/api/settings", (route) => {
+  await page.route("**/api/v1/characters/*/settings", (route) => {
     if (route.request().method() === "PUT") {
       saved = route.request().postDataJSON();
       stored = saved as typeof stored;
@@ -936,20 +937,22 @@ test("the map gets the login back after the server was unreachable at load (serv
 }) => {
   // As while the API server restarts: the proxy answers 500 with no body.
   let down = true;
-  await page.route("**/api/auth/me", (route) =>
+  await page.route("**/api/v1/sessions/current", (route) =>
     down
       ? route.fulfill({ status: 500, body: "" })
       : route.fulfill({
           json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
         }),
   );
-  await page.route("**/api/location", (route) =>
+  await page.route("**/api/v1/characters/*/location", (route) =>
     route.fulfill({ json: { status: "located", systemId: 30000142 } }),
   );
-  await page.route("**/api/jump-bridges", (route) => route.fulfill({ json: { bridges: [] } }));
+  await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
+    route.fulfill({ json: { bridges: [] } }),
+  );
   await page.route("https://images.evetech.net/**", (route) => route.abort());
 
-  const failed = page.waitForResponse("**/api/auth/me");
+  const failed = page.waitForResponse("**/api/v1/sessions/current");
   await page.goto("/");
   await failed;
   await page.goto("/#/settings"); // the same document: only the hash changes
@@ -1254,13 +1257,15 @@ test("the universe map marks the player, follows and selects it until dragged aw
 }) => {
   test.slow(); // waits for a few polls of the location, 7 s apart
   let location: object = { status: "located", systemId: 30000142 }; // Jita
-  await page.route("**/api/auth/me", (route) =>
+  await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
       json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
     }),
   );
-  await page.route("**/api/location", (route) => route.fulfill({ json: location }));
-  await page.route("**/api/jump-bridges", (route) => route.fulfill({ json: { bridges: [] } }));
+  await page.route("**/api/v1/characters/*/location", (route) => route.fulfill({ json: location }));
+  await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
+    route.fulfill({ json: { bridges: [] } }),
+  );
   await page.route("https://images.evetech.net/**", (route) =>
     route.fulfill({
       contentType: "image/svg+xml",
@@ -1372,15 +1377,17 @@ test("the universe map marks the player, follows and selects it until dragged aw
 test("the universe map asks to log in again when the location scope is missing (server mocked)", async ({
   page,
 }) => {
-  await page.route("**/api/auth/me", (route) =>
+  await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
       json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
     }),
   );
-  await page.route("**/api/location", (route) =>
+  await page.route("**/api/v1/characters/*/location", (route) =>
     route.fulfill({ json: { status: "scopeMissing" } }),
   );
-  await page.route("**/api/jump-bridges", (route) => route.fulfill({ json: { bridges: [] } }));
+  await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
+    route.fulfill({ json: { bridges: [] } }),
+  );
   await page.route("https://images.evetech.net/**", (route) =>
     route.fulfill({
       contentType: "image/svg+xml",
@@ -1403,7 +1410,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
   page,
 }) => {
   const observedAt = "2026-12-12T12:00:00.000Z";
-  await page.route("**/api/activity/systems", (route) =>
+  await page.route("**/api/v1/system-activities", (route) =>
     route.fulfill({
       json: {
         systems: [
@@ -1447,7 +1454,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
     totalValue,
     pod: null,
   });
-  await page.route("**/api/diplomacy/sovereignty", (route) =>
+  await page.route("**/api/v1/sovereignties", (route) =>
     route.fulfill({
       json: { systems: [{ systemId: 30000142, relation: "neutral" }], personalized: true },
     }),
@@ -1892,15 +1899,17 @@ test("the player's portrait leaves the report on its own system in sight (server
 }) => {
   // The ages count up: they are held still, at the time of the answers.
   await page.clock.setFixedTime("2026-12-12T12:00:00.000Z");
-  await page.route("**/api/auth/me", (route) =>
+  await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
       json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
     }),
   );
-  await page.route("**/api/location", (route) =>
+  await page.route("**/api/v1/characters/*/location", (route) =>
     route.fulfill({ json: { status: "located", systemId: 30000142 } }),
   );
-  await page.route("**/api/jump-bridges", (route) => route.fulfill({ json: { bridges: [] } }));
+  await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
+    route.fulfill({ json: { bridges: [] } }),
+  );
   await page.route("https://images.evetech.net/**", (route) =>
     route.fulfill({
       contentType: "image/svg+xml",
@@ -2044,7 +2053,7 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
   await page.clock.install();
   // The ages count up: they are held still, at the time of the answers.
   await page.clock.setFixedTime("2026-12-12T12:00:00.000Z");
-  await page.route("**/api/auth/me", (route) =>
+  await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
       json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
     }),
@@ -2053,10 +2062,12 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
   await page.addInitScript(() => {
     localStorage.setItem("yomawari.follow-player", "off");
   });
-  await page.route("**/api/location", (route) =>
+  await page.route("**/api/v1/characters/*/location", (route) =>
     route.fulfill({ json: { status: "located", systemId: 30000142 } }),
   );
-  await page.route("**/api/jump-bridges", (route) => route.fulfill({ json: { bridges: [] } }));
+  await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
+    route.fulfill({ json: { bridges: [] } }),
+  );
   await page.route("https://images.evetech.net/**", (route) =>
     route.fulfill({
       contentType: "image/svg+xml",
@@ -2236,7 +2247,7 @@ for (const kind of ["Picture-in-Picture", "popup"] as const) {
 test("the intel channels' new log lines are sent, also after a reload (server mocked)", async ({
   page,
 }) => {
-  await page.route("**/api/auth/me", (route) =>
+  await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
       json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
     }),
@@ -2248,10 +2259,12 @@ test("the intel channels' new log lines are sent, also after a reload (server mo
     }),
   );
   await page.setViewportSize({ width: 1280, height: 960 });
-  await page.route("**/api/location", (route) =>
+  await page.route("**/api/v1/characters/*/location", (route) =>
     route.fulfill({ json: { status: "located", systemId: 30000142 } }),
   );
-  await page.route("**/api/jump-bridges", (route) => route.fulfill({ json: { bridges: [] } }));
+  await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
+    route.fulfill({ json: { bridges: [] } }),
+  );
   let stored: object = {
     intelChannels: [],
     watchRange: 2,
@@ -2260,7 +2273,7 @@ test("the intel channels' new log lines are sent, also after a reload (server mo
     alertJumps: 5,
     alertSound: true,
   };
-  await page.route("**/api/settings", (route) => {
+  await page.route("**/api/v1/characters/*/settings", (route) => {
     if (route.request().method() === "PUT") stored = route.request().postDataJSON() as object;
     return route.fulfill({ json: stored });
   });
@@ -2356,15 +2369,17 @@ test("intel reports are shown with the kills, on the map and in the feed (server
 }) => {
   // The ages count up: they are held still, at the time of the answers.
   await page.clock.setFixedTime("2026-12-12T12:00:00.000Z");
-  await page.route("**/api/auth/me", (route) =>
+  await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
       json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
     }),
   );
-  await page.route("**/api/location", (route) =>
+  await page.route("**/api/v1/characters/*/location", (route) =>
     route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "down" } } }),
   );
-  await page.route("**/api/jump-bridges", (route) => route.fulfill({ json: { bridges: [] } }));
+  await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
+    route.fulfill({ json: { bridges: [] } }),
+  );
   await page.route("https://images.evetech.net/**", (route) =>
     route.fulfill({
       contentType: "image/svg+xml",
@@ -2480,22 +2495,24 @@ test("intel reports are shown with the kills, on the map and in the feed (server
 test("a new enemy report nearby raises an alert, also from a hidden tab (server mocked)", async ({
   page,
 }) => {
-  await page.route("**/api/auth/me", (route) =>
+  await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
       json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
     }),
   );
-  await page.route("**/api/location", (route) =>
+  await page.route("**/api/v1/characters/*/location", (route) =>
     route.fulfill({ json: { status: "located", systemId: 30000142 } }),
   );
-  await page.route("**/api/jump-bridges", (route) => route.fulfill({ json: { bridges: [] } }));
+  await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
+    route.fulfill({ json: { bridges: [] } }),
+  );
   await page.route("https://images.evetech.net/**", (route) =>
     route.fulfill({
       contentType: "image/svg+xml",
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
     }),
   );
-  await page.route("**/api/settings", (route) =>
+  await page.route("**/api/v1/characters/*/settings", (route) =>
     route.fulfill({
       json: {
         intelChannels: [],
@@ -2632,14 +2649,14 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
 test("the alerts say that they stopped when the session ends behind the game (server mocked)", async ({
   page,
 }) => {
-  await page.route("**/api/auth/me", (route) =>
+  await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
       json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
     }),
   );
   let session = true;
   let asked = 0;
-  await page.route("**/api/location", (route) => {
+  await page.route("**/api/v1/characters/*/location", (route) => {
     asked += 1;
     return session
       ? route.fulfill({ json: { status: "located", systemId: 30000142 } })
@@ -2648,14 +2665,16 @@ test("the alerts say that they stopped when the session ends behind the game (se
           json: { error: { code: "unauthorized", message: "Login required" } },
         });
   });
-  await page.route("**/api/jump-bridges", (route) => route.fulfill({ json: { bridges: [] } }));
+  await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
+    route.fulfill({ json: { bridges: [] } }),
+  );
   await page.route("https://images.evetech.net/**", (route) =>
     route.fulfill({
       contentType: "image/svg+xml",
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
     }),
   );
-  await page.route("**/api/settings", (route) =>
+  await page.route("**/api/v1/characters/*/settings", (route) =>
     route.fulfill({
       json: {
         intelChannels: [],
@@ -2735,18 +2754,21 @@ test("the alerts say that they stopped when the session ends behind the game (se
  */
 async function mockGameClient(page: Page, state: { online: boolean; answer?: string }) {
   const commands: { path: string; body: unknown }[] = [];
-  await page.route("**/api/auth/me", (route) =>
+  await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
       json: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable: true },
     }),
   );
-  await page.route("**/api/game/**", (route) => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname;
-    if (request.method() === "GET") return route.fulfill({ json: { online: state.online } });
-    commands.push({ path, body: request.postDataJSON() as unknown });
-    return route.fulfill({ json: { status: state.answer ?? "sent" } });
-  });
+  await page.route(
+    /\/api\/v1\/characters\/\d+\/(online-status|waypoints|information-windows)$/,
+    (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (request.method() === "GET") return route.fulfill({ json: { online: state.online } });
+      commands.push({ path, body: request.postDataJSON() as unknown });
+      return route.fulfill({ json: { status: state.answer ?? "sent" } });
+    },
+  );
   await page.route("https://images.evetech.net/**", (route) =>
     route.fulfill({
       contentType: "image/svg+xml",
@@ -2833,7 +2855,7 @@ test("the system menu sends a destination only by the character picked in its su
   );
   expect(commands).toEqual([
     {
-      path: "/api/game/waypoint",
+      path: "/api/v1/characters/91000001/waypoints",
       body: { characterId: 91000001, systemId: 30000142, mode: "destination" },
     },
   ]);

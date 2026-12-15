@@ -1,5 +1,5 @@
 import { isApiErrorResponse } from "@yomawari/shared/api-error";
-import { LOCATION_PATH, type PlayerLocationResponse } from "@yomawari/shared/location";
+import { locationPath, type PlayerLocationResponse } from "@yomawari/shared/location";
 import { z } from "zod";
 import type { LocationApi } from "../application/location-api.port";
 import type { ApiResult } from "../application/map-api.port";
@@ -17,9 +17,9 @@ const TIMEOUT_MS = 10_000;
 export class LocationApiClient implements LocationApi {
   constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
 
-  async current(): Promise<ApiResult<PlayerLocationResponse>> {
+  async current(characterId: number): Promise<ApiResult<PlayerLocationResponse>> {
     try {
-      const response = await this.fetchFn(LOCATION_PATH, {
+      const response = await this.fetchFn(locationPath(characterId), {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       const body: unknown = await response.json();

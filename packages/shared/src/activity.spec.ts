@@ -11,7 +11,7 @@ import {
 
 describe("activity shared constants", () => {
   it("exports the system activity API path", () => {
-    expect(ACTIVITY_SYSTEMS_PATH).toBe("/api/activity/systems");
+    expect(ACTIVITY_SYSTEMS_PATH).toBe("/api/v1/system-activities");
   });
 
   it("exports the system kills API path, its parameter and its limit", () => {

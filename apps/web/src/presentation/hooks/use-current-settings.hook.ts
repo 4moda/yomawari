@@ -36,7 +36,7 @@ export function useCurrentSettings(characterId: number | null): CurrentSettings 
   const reload = useCallback(async () => {
     if (characterId === null) return null;
     const saved = lastSaved.current;
-    const result = await api.get().catch(() => null);
+    const result = await api.get(characterId).catch(() => null);
     if (result?.kind !== "ok") return null;
     const settings = result.value;
     // The same object while nothing changed, so that nothing starts again.

@@ -55,7 +55,7 @@ export function usePlayerLocation(
     const ask = async () => {
       timer.cancel();
       asking = true;
-      const result = await api.current().catch(() => null);
+      const result = await api.current(characterId).catch(() => null);
       asking = false;
       if (ended) return;
       if (result?.kind === "ok") {

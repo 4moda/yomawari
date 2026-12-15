@@ -34,7 +34,7 @@ describe("ActivityApiClient", () => {
 
     const result = await new ActivityApiClient(fetchFn).systems();
 
-    expect(fetchFn).toHaveBeenCalledWith("/api/activity/systems");
+    expect(fetchFn).toHaveBeenCalledWith("/api/v1/system-activities");
     expect(result).toEqual({ kind: "ok", value: sample });
   });
 

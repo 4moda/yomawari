@@ -1,8 +1,8 @@
 import { isApiErrorResponse } from "@yomawari/shared/api-error";
 import {
-  GAME_INFORMATION_PATH,
-  GAME_ONLINE_PATH,
-  GAME_WAYPOINT_PATH,
+  gameInformationPath,
+  gameOnlinePath,
+  gameWaypointPath,
   type GameCommandResponse,
   type GameInformationRequest,
   type GameOnlineResponse,
@@ -25,16 +25,16 @@ const TIMEOUT_MS = 15_000;
 export class GameClientApiClient implements GameClientApi {
   constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
 
-  online(): Promise<ApiResult<GameOnlineResponse>> {
-    return this.request(onlineSchema, GAME_ONLINE_PATH);
+  online(characterId: number): Promise<ApiResult<GameOnlineResponse>> {
+    return this.request(onlineSchema, gameOnlinePath(characterId));
   }
 
   setWaypoint(request: GameWaypointRequest): Promise<ApiResult<GameCommandResponse>> {
-    return this.request(commandSchema, GAME_WAYPOINT_PATH, request);
+    return this.request(commandSchema, gameWaypointPath(request.characterId), request);
   }
 
   showInformation(request: GameInformationRequest): Promise<ApiResult<GameCommandResponse>> {
-    return this.request(commandSchema, GAME_INFORMATION_PATH, request);
+    return this.request(commandSchema, gameInformationPath(request.characterId), request);
   }
 
   /** A GET, or a POST of `body`. Never tried twice. */

@@ -7,16 +7,16 @@ import {
   AUTH_ME_PATH,
 } from "@yomawari/shared/auth";
 import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
-import { LOCATION_PATH } from "@yomawari/shared/location";
-import { GAME_WAYPOINT_PATH } from "@yomawari/shared/game-client";
+import { locationPath } from "@yomawari/shared/location";
+import { gameWaypointPath } from "@yomawari/shared/game-client";
 import { GAME_CLIENT_TOKEN, type GameClient } from "./application/game-client/game-client.port";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { INGEST_EVENTS_PATH } from "@yomawari/shared/ingest";
 import { INTEL_REPORTS_PATH } from "@yomawari/shared/intel";
-import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
+import { jumpBridgesPath } from "@yomawari/shared/jump-bridges";
 import { LOCAL_ANALYZE_PATH } from "@yomawari/shared/local";
-import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
-import { SETTINGS_PATH } from "@yomawari/shared/settings";
+import { neighborhoodPath, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
+import { settingsPath } from "@yomawari/shared/settings";
 import { THREAT_GANGS_PATH } from "@yomawari/shared/threat";
 import {
   ACTIVITY_SOURCE_TOKEN,
@@ -175,7 +175,7 @@ describe("createApp", () => {
   });
 
   it("serves the neighbourhood of a system from the star map", async () => {
-    const response = await app.request(`${NEIGHBORHOOD_PATH}?system=30000142&jumps=1`);
+    const response = await app.request(`${neighborhoodPath(30000142)}?jumps=1`);
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
@@ -205,8 +205,8 @@ describe("createApp", () => {
   });
 
   it("answers bad query values with 400 and an unknown system with 404", async () => {
-    const bad = await app.request(`${NEIGHBORHOOD_PATH}?system=30000142&jumps=99`);
-    const unknown = await app.request(`${NEIGHBORHOOD_PATH}?system=30000001`);
+    const bad = await app.request(`${neighborhoodPath(30000142)}?jumps=99`);
+    const unknown = await app.request(neighborhoodPath(30000001));
 
     expect(bad.status).toBe(400);
     expect(await bad.json()).toEqual({
@@ -217,8 +217,8 @@ describe("createApp", () => {
   });
 
   it("serves the system name search from the star map", async () => {
-    const found = await app.request(`${SYSTEM_SEARCH_PATH}?q=JI`);
-    const tooShort = await app.request(`${SYSTEM_SEARCH_PATH}?q=J`);
+    const found = await app.request(`${SYSTEM_SEARCH_PATH}?name=JI`);
+    const tooShort = await app.request(`${SYSTEM_SEARCH_PATH}?name=J`);
 
     expect(found.status).toBe(200);
     expect(await found.json()).toEqual({
@@ -272,7 +272,7 @@ describe("createApp login", () => {
     });
 
     const logout = await app.request(AUTH_LOGOUT_PATH, {
-      method: "POST",
+      method: "DELETE",
       headers: { Cookie: `yomawari_session=${secret}`, Origin: WEB },
     });
     expect(logout.status).toBe(200);
@@ -319,7 +319,7 @@ describe("createApp login", () => {
     });
     const secret = /yomawari_session=([^;]+)/.exec(callback.headers.get("set-cookie") ?? "")?.[1];
     const post = (headers: Record<string, string>) =>
-      app.request(GAME_WAYPOINT_PATH, {
+      app.request(gameWaypointPath(90000001), {
         method: "POST",
         headers: { "Content-Type": "application/json", ...headers },
         body: JSON.stringify({ characterId: 90000001, systemId: 30000142, mode: "waypoint" }),
@@ -337,11 +337,11 @@ describe("createApp login", () => {
     expect(setWaypoint).toHaveBeenCalledExactlyOnceWith(30000142, false, "access-1");
   });
 
-  it("refuses a logout POST from another origin", async () => {
+  it("refuses a logout DELETE from another origin", async () => {
     const app = createApp(starMap, auth(true));
 
     const response = await app.request(AUTH_LOGOUT_PATH, {
-      method: "POST",
+      method: "DELETE",
       headers: { Origin: "http://localhost:4000" },
     });
 
@@ -352,7 +352,7 @@ describe("createApp login", () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     const app = createApp(starMap, auth(true));
 
-    const anonymous = await app.request(SETTINGS_PATH);
+    const anonymous = await app.request(settingsPath(90000001));
     expect(anonymous.status).toBe(401);
     expect(anonymous.headers.get("cache-control")).toBe("no-store");
 
@@ -362,7 +362,7 @@ describe("createApp login", () => {
     const secret = cookies(callback)["yomawari_session"] ?? "";
     const sessionHeader = { Cookie: `yomawari_session=${secret}` };
 
-    const defaults = await app.request(SETTINGS_PATH, { headers: sessionHeader });
+    const defaults = await app.request(settingsPath(90000001), { headers: sessionHeader });
     expect(defaults.status).toBe(200);
     expect(await defaults.json()).toEqual({
       intelChannels: [],
@@ -373,7 +373,7 @@ describe("createApp login", () => {
       alertSound: true,
     });
 
-    const saved = await app.request(SETTINGS_PATH, {
+    const saved = await app.request(settingsPath(90000001), {
       method: "PUT",
       headers: { ...sessionHeader, Origin: WEB, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -395,7 +395,7 @@ describe("createApp login", () => {
       alertSound: true,
     });
 
-    const reloaded = await app.request(SETTINGS_PATH, { headers: sessionHeader });
+    const reloaded = await app.request(settingsPath(90000001), { headers: sessionHeader });
     expect(await reloaded.json()).toEqual({
       intelChannels: ["Delve Intel", "Querious Intel"],
       watchRange: 5,
@@ -405,7 +405,7 @@ describe("createApp login", () => {
       alertSound: true,
     });
 
-    const crossOrigin = await app.request(SETTINGS_PATH, {
+    const crossOrigin = await app.request(settingsPath(90000001), {
       method: "PUT",
       headers: {
         ...sessionHeader,
@@ -457,7 +457,7 @@ describe("createApp login", () => {
         headers: { Cookie: session, Origin: origin, "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-    await send(SETTINGS_PATH, "PUT", {
+    await send(settingsPath(90000001), "PUT", {
       intelChannels: ["Sample Intel"],
       watchRange: 2,
       locale: "en",
@@ -507,11 +507,11 @@ describe("createApp login", () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     const app = createApp(starMap, auth(true));
 
-    const anonymousGet = await app.request(JUMP_BRIDGES_PATH);
+    const anonymousGet = await app.request(jumpBridgesPath(90000001));
     expect(anonymousGet.status).toBe(401);
     expect(anonymousGet.headers.get("cache-control")).toBe("no-store");
 
-    const anonymousPut = await app.request(JUMP_BRIDGES_PATH, {
+    const anonymousPut = await app.request(jumpBridgesPath(90000001), {
       method: "PUT",
       headers: { Origin: WEB, "Content-Type": "application/json" },
       body: JSON.stringify({ bridges: [] }),
@@ -525,13 +525,13 @@ describe("createApp login", () => {
     const sessionHeader = { Cookie: `yomawari_session=${secret}` };
     const putHeaders = { ...sessionHeader, Origin: WEB, "Content-Type": "application/json" };
 
-    const initial = await app.request(JUMP_BRIDGES_PATH, { headers: sessionHeader });
+    const initial = await app.request(jumpBridgesPath(90000001), { headers: sessionHeader });
     expect(initial.status).toBe(200);
     expect(initial.headers.get("cache-control")).toBe("no-store");
     expect(await initial.json()).toEqual({ bridges: [] });
 
     // Save Ansiblex Jita <-> Niyabainen (given reversed to test normalization).
-    const saved = await app.request(JUMP_BRIDGES_PATH, {
+    const saved = await app.request(jumpBridgesPath(90000001), {
       method: "PUT",
       headers: putHeaders,
       body: JSON.stringify({ bridges: [{ from: 30000145, to: 30000142 }] }),
@@ -551,7 +551,7 @@ describe("createApp login", () => {
       ],
     });
 
-    const reloaded = await app.request(JUMP_BRIDGES_PATH, { headers: sessionHeader });
+    const reloaded = await app.request(jumpBridgesPath(90000001), { headers: sessionHeader });
     expect(reloaded.status).toBe(200);
     expect(await reloaded.json()).toEqual({
       bridges: [
@@ -568,7 +568,7 @@ describe("createApp login", () => {
     });
 
     // Neighborhood reflects the user's Ansiblex when authenticated with jumpBridges=true (default).
-    const authedMap = await app.request(`${NEIGHBORHOOD_PATH}?system=30000142&jumps=1`, {
+    const authedMap = await app.request(`${neighborhoodPath(30000142)}?jumps=1`, {
       headers: sessionHeader,
     });
     expect(authedMap.status).toBe(200);
@@ -586,13 +586,13 @@ describe("createApp login", () => {
 
     // jumpBridges=false and unauthenticated requests do not include the user's Ansiblex.
     const disabledMap = await app.request(
-      `${NEIGHBORHOOD_PATH}?system=30000142&jumps=1&jumpBridges=false`,
+      `${neighborhoodPath(30000142)}?jumps=1&jumpBridges=false`,
       { headers: sessionHeader },
     );
     expect(
       ((await disabledMap.json()) as { systems: { id: number }[] }).systems.map((s) => s.id),
     ).toEqual([30000142, 30000144]);
-    const anonMap = await app.request(`${NEIGHBORHOOD_PATH}?system=30000142&jumps=1`);
+    const anonMap = await app.request(`${neighborhoodPath(30000142)}?jumps=1`);
     expect(
       ((await anonMap.json()) as { systems: { id: number }[] }).systems.map((s) => s.id),
     ).toEqual([30000142, 30000144]);
@@ -609,7 +609,7 @@ describe("createApp login", () => {
       { bridges: [{ from: 30000142, to: 31000005 }] },
       { bridges: [{ from: 30000142, to: 30009999 }] },
     ]) {
-      const bad = await app.request(JUMP_BRIDGES_PATH, {
+      const bad = await app.request(jumpBridgesPath(90000001), {
         method: "PUT",
         headers: putHeaders,
         body: JSON.stringify(invalid),
@@ -619,7 +619,7 @@ describe("createApp login", () => {
     }
 
     // Cross-origin PUT is refused with 403.
-    const crossOrigin = await app.request(JUMP_BRIDGES_PATH, {
+    const crossOrigin = await app.request(jumpBridgesPath(90000001), {
       method: "PUT",
       headers: {
         ...sessionHeader,
@@ -676,7 +676,7 @@ describe("DI storage swapping", () => {
       expect(sessionCookie).toBeDefined();
       const headers = { Cookie: sessionCookie ?? "" };
 
-      const saved = await app.request(SETTINGS_PATH, {
+      const saved = await app.request(settingsPath(90000001), {
         method: "PUT",
         headers: { ...headers, Origin: WEB, "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -690,7 +690,7 @@ describe("DI storage swapping", () => {
       });
       expect(saved.status).toBe(200);
 
-      const reloaded = await app.request(SETTINGS_PATH, { headers });
+      const reloaded = await app.request(settingsPath(90000001), { headers });
       expect(await reloaded.json()).toEqual({
         intelChannels: ["Delve"],
         watchRange: 4,
@@ -700,13 +700,13 @@ describe("DI storage swapping", () => {
         alertSound: true,
       });
 
-      const savedBridges = await app.request(JUMP_BRIDGES_PATH, {
+      const savedBridges = await app.request(jumpBridgesPath(90000001), {
         method: "PUT",
         headers: { ...headers, Origin: WEB, "Content-Type": "application/json" },
         body: JSON.stringify({ bridges: [{ from: 30000142, to: 30000145 }] }),
       });
       expect(savedBridges.status).toBe(200);
-      const reloadedBridges = await app.request(JUMP_BRIDGES_PATH, { headers });
+      const reloadedBridges = await app.request(jumpBridgesPath(90000001), { headers });
       expect(await reloadedBridges.json()).toEqual({
         bridges: [
           {
@@ -900,7 +900,7 @@ describe("createApp diplomacy", () => {
 
     // Logging out deletes the session and evicts the cached ESI access token.
     const logout = await app.request(AUTH_LOGOUT_PATH, {
-      method: "POST",
+      method: "DELETE",
       headers: { Cookie: sessionCookie, Origin: WEB },
     });
     expect(logout.status).toBe(200);
@@ -925,12 +925,12 @@ describe("createApp diplomacy", () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     const app = createApp(starMap, diplomacyAuth);
 
-    expect((await app.request(LOCATION_PATH)).status).toBe(401);
+    expect((await app.request(locationPath(90000001))).status).toBe(401);
 
     const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
       headers: { Cookie: "yomawari_login=st.ver" },
     });
-    const authed = await app.request(LOCATION_PATH, {
+    const authed = await app.request(locationPath(90000001), {
       headers: { Cookie: sessionCookieFrom(callback) },
     });
     expect(authed.status).toBe(200);
@@ -1595,7 +1595,7 @@ describe("createApp threats & local gang matching", () => {
         headers: { Cookie: session, Origin: WEB, "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-    await send(SETTINGS_PATH, "PUT", {
+    await send(settingsPath(90000001), "PUT", {
       intelChannels: ["Sample Intel"],
       watchRange: 2,
       locale: "en",

@@ -24,7 +24,10 @@ function setUp(characterId: number | null = 91000001, failFirst = false) {
   const get = vi.fn<SettingsApi["get"]>(() => Promise.resolve({ kind: "ok", value: stored }));
   // Before the render: the first read is made at once.
   if (failFirst) get.mockResolvedValueOnce({ kind: "error", code: "internal" });
-  const api: SettingsApi = { get, update: (next) => Promise.resolve({ kind: "ok", value: next }) };
+  const api: SettingsApi = {
+    get,
+    update: (_characterId, next) => Promise.resolve({ kind: "ok", value: next }),
+  };
   const rendered = renderHook(
     () => ({
       ...useCurrentSettings(characterId),

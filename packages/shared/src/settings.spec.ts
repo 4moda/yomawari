@@ -4,6 +4,7 @@ import {
   INTEL_CHANNEL_MAX_LENGTH,
   INTEL_CHANNELS_MAX,
   SETTINGS_PATH,
+  settingsPath,
   SUPPORTED_LOCALES,
   WATCH_RANGE_DEFAULT,
   WATCH_RANGE_MAX,
@@ -14,7 +15,8 @@ import {
 
 describe("settings shared constants", () => {
   it("exports the API path and limits", () => {
-    expect(SETTINGS_PATH).toBe("/api/settings");
+    expect(SETTINGS_PATH).toBe("/api/v1/characters/:characterId/settings");
+    expect(settingsPath(42)).toBe("/api/v1/characters/42/settings");
     expect([WATCH_RANGE_MIN, WATCH_RANGE_DEFAULT, WATCH_RANGE_MAX]).toEqual([0, 2, 10]);
     expect([INTEL_CHANNELS_MAX, INTEL_CHANNEL_MAX_LENGTH]).toEqual([50, 100]);
     expect(SUPPORTED_LOCALES).toEqual(["en"]);

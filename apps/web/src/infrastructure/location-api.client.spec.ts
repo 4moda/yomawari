@@ -9,17 +9,17 @@ describe("LocationApiClient", () => {
   it("reads the system the character is in", async () => {
     const fetchFn = answering({ status: "located", systemId: 30000142 });
 
-    await expect(new LocationApiClient(fetchFn).current()).resolves.toEqual({
+    await expect(new LocationApiClient(fetchFn).current(90000001)).resolves.toEqual({
       kind: "ok",
       value: { status: "located", systemId: 30000142 },
     });
-    expect(fetchFn.mock.calls[0]?.[0]).toBe("/api/location");
+    expect(fetchFn.mock.calls[0]?.[0]).toBe("/api/v1/characters/90000001/location");
     expect(fetchFn.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
   });
 
   it("reads a missing scope", async () => {
     await expect(
-      new LocationApiClient(answering({ status: "scopeMissing" })).current(),
+      new LocationApiClient(answering({ status: "scopeMissing" })).current(90000001),
     ).resolves.toEqual({ kind: "ok", value: { status: "scopeMissing" } });
   });
 
@@ -29,7 +29,7 @@ describe("LocationApiClient", () => {
   ])("passes on the error of a %i answer", async (status, code) => {
     const fetchFn = answering({ error: { code, message: "no" } }, status);
 
-    await expect(new LocationApiClient(fetchFn).current()).resolves.toEqual({
+    await expect(new LocationApiClient(fetchFn).current(90000001)).resolves.toEqual({
       kind: "error",
       code,
     });
@@ -45,7 +45,7 @@ describe("LocationApiClient", () => {
         });
       });
 
-    const answer = new LocationApiClient(silent).current();
+    const answer = new LocationApiClient(silent).current(90000001);
     timeout.abort();
 
     await expect(answer).resolves.toEqual({ kind: "error", code: "internal" });
@@ -57,10 +57,10 @@ describe("LocationApiClient", () => {
     const failed = { kind: "error", code: "internal" };
 
     await expect(
-      new LocationApiClient(answering({ status: "located" })).current(),
+      new LocationApiClient(answering({ status: "located" })).current(90000001),
     ).resolves.toEqual(failed);
     await expect(
-      new LocationApiClient(() => Promise.reject(new Error("offline"))).current(),
+      new LocationApiClient(() => Promise.reject(new Error("offline"))).current(90000001),
     ).resolves.toEqual(failed);
   });
 });

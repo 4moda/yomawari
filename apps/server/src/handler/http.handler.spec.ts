@@ -22,6 +22,16 @@ const routes: readonly ApiRoute[] = [
     handle: ({ query, cookies }) => Promise.resolve({ status: 200, body: { query, cookies } }),
   },
   {
+    method: "GET",
+    path: "/api/items/:id",
+    handle: ({ params }) => Promise.resolve({ status: 200, body: { params } }),
+  },
+  {
+    method: "DELETE",
+    path: "/api/deletable",
+    handle: answer({ status: 200, body: { deleted: true } }),
+  },
+  {
     method: "POST",
     path: "/api/big",
     maxBodyBytes: 200 * 1024,
@@ -61,22 +71,29 @@ describe("createHttpHandler", () => {
   it("answers each route with the result as JSON", async () => {
     const got = await app.request("/api/thing");
     const posted = await app.request("/api/thing", { method: "POST", headers: { Origin: WEB } });
+    const deleted = await app.request("/api/deletable", {
+      method: "DELETE",
+      headers: { Origin: WEB },
+    });
 
     expect(got.status).toBe(200);
     expect(got.headers.get("content-type")).toContain("application/json");
     expect(await got.json()).toEqual({ name: "thing" });
     expect(await posted.json()).toEqual({ saved: true });
+    expect(await deleted.json()).toEqual({ deleted: true });
   });
 
-  it("passes the query (the first value of a repeated name) and the cookies to the route", async () => {
+  it("passes path parameters, the query (first value of a repeated name), and cookies to the route", async () => {
     const response = await app.request("/api/echo?a=1&b=x%20y&a=2", {
       headers: { Cookie: "c=3; d=x%20z" },
     });
+    const paramResponse = await app.request("/api/items/42");
 
     expect(await response.json()).toEqual({
       query: { a: "1", b: "x y" },
       cookies: { c: "3", d: "x z" },
     });
+    expect(await paramResponse.json()).toEqual({ params: { id: "42" } });
   });
 
   it("sends the status the route gives, with its body", async () => {

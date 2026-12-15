@@ -13,16 +13,16 @@ describe("AuthApiClient", () => {
 
     const result = await new AuthApiClient(fetchFn).me();
 
-    expect(fetchFn).toHaveBeenCalledWith("/api/auth/me");
+    expect(fetchFn).toHaveBeenCalledWith("/api/v1/sessions/current");
     expect(result).toEqual({ kind: "ok", value: loggedIn });
   });
 
-  it("logs out with a POST", async () => {
+  it("logs out with a DELETE", async () => {
     const fetchFn = answering(200, { character: null, loginAvailable: true });
 
     const result = await new AuthApiClient(fetchFn).logout();
 
-    expect(fetchFn).toHaveBeenCalledWith("/api/auth/logout", { method: "POST" });
+    expect(fetchFn).toHaveBeenCalledWith("/api/v1/sessions/current", { method: "DELETE" });
     expect(result).toEqual({ kind: "ok", value: { character: null, loginAvailable: true } });
   });
 

@@ -21,8 +21,8 @@ export class AuthApiClient implements AuthApi {
   }
 
   logout(): Promise<ApiResult<AuthMeResponse>> {
-    // The browser adds the Origin header, which the server checks on every POST.
-    return this.request(AUTH_LOGOUT_PATH, { method: "POST" });
+    // The browser adds the Origin header, which the server checks on every DELETE.
+    return this.request(AUTH_LOGOUT_PATH, { method: "DELETE" });
   }
 
   private async request(url: string, init?: RequestInit): Promise<ApiResult<AuthMeResponse>> {

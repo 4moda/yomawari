@@ -4,7 +4,7 @@
  * `systemId` ascending (only systems with at least one non-zero count).
  * Errors: ApiErrorResponse (api-error.ts).
  */
-export const ACTIVITY_SYSTEMS_PATH = "/api/activity/systems";
+export const ACTIVITY_SYSTEMS_PATH = "/api/v1/system-activities";
 
 /** Aggregated activity statistics for a single solar system. */
 export interface SystemActivityDto {
