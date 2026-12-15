@@ -26,7 +26,7 @@ info:
     - fanout は、今の版と1つ前の版を受けられる形にして、Feed より先にリリースします。
 
     ### 画面の動き
-    - 開く時と再接続の時は、先に接続し、その後 `/killmails/v1/recent.json` を取って、`id` で重ねます
+    - 開く時と再接続の時は、先に接続し、その後、`/killmails/v1/recent/<時>.json` を新しい時間から順に取って、`id` で重ねます
       （すき間を作らない）。
     - `feed.status` は毎分届きます。3分来なければ、知らせが止まっていると表示します。
       `coverage.updatedAt` が 10 分より古ければ「キルなし」と言いません。
@@ -39,8 +39,8 @@ info:
     ### 大きさ
     - `killmail.observed` の本文は 30 KB までです（WebSocket のフレームは 32 KB、メッセージは
       128 KB まで。SNS は 256 KB まで）。超える分は、次の通知に分けます。
-    - 1件だけで 30 KB を超えるキルメールは `omitted` に入れます。画面は、その星系のファイルを取り
-      直します（同じ星系は 10 秒に1回まで）。
+    - 1件だけで 30 KB を超えるキルメールは `omitted` に入れます。画面は、その時間のファイルを再検証つきで
+      取り直します（10 秒に1回まで）。
 
     ### 順序（Feed の側）
     - ファイルを書き、通知を出し、読んだ位置を保存する順です。途中で失敗したら次の回にやり直し、
@@ -86,7 +86,7 @@ channels:
             v: { type: integer, description: The message version the client reads. Signed }
             ticket: { type: string, description: Local only }
             X-Amz-Algorithm:
-              { type: string, description: Cloud only, with the other X-Amz-* parameters }
+              { type: string, description: "Cloud only, with the other X-Amz-* parameters" }
         bindingVersion: 0.1.0
   killmailEvents:
     address: killmail-events

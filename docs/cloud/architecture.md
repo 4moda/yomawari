@@ -26,7 +26,7 @@ flowchart LR
   browser["ブラウザ"]
 
   subgraph feed["Feed（本番）"]
-    sch["Scheduler 毎分"] --> feedfn["Lambda feed"]
+    sch["Scheduler 毎分と毎日"] --> feedfn["Lambda feed"]
     feedfn <--> feeddb[("DynamoDB 読んだ位置")]
     feedfn --> files[("S3 killmails/v1/")]
     feedfn --> topic["SNS"]
@@ -76,7 +76,7 @@ sequenceDiagram
   S->>F: 毎分（枠の名前を渡す）
   F->>F: 読んだ位置と締め出しを DynamoDB から読む
   F->>Z: 位置から先端（404）まで読む
-  F->>O: 星系のファイルと直近2時間のファイルを書く
+  F->>O: 今の時間のファイルを書く（毎日の別のジョブだけが、星系の履歴を書く）
   F->>N: killmail.observed と feed.status
   F->>F: 読んだ位置を保存する
   N->>Q: 環境と枠ごとのキューへ
@@ -102,10 +102,10 @@ sequenceDiagram
   B->>A: POST /api/v1/event-tickets
   A-->>B: チケットの URL
   B->>W: 接続
-  B->>C: GET /killmails/v1/recent.json
+  B->>C: GET /killmails/v1/recent/<時>.json（新しい時間から順に）
   W-->>B: 以後の killmail.observed と feed.status
   Note over B: 先に接続してから取り、id で重ねる（すき間を作らない）
-  B->>C: 星系を選んだ時に /killmails/v1/systems/{id}.json
+  B->>C: 星系を選んだ時に /killmails/v1/systems/{id}.json（履歴。新しい分は時間のファイルから画面が絞る）
 ```
 
 ### Intel と現在地
@@ -161,6 +161,35 @@ sequenceDiagram
 - カスタムエラー応答は使いません（配信全体に効き、API と `/killmails/*` のエラーまで `index.html` になるため）。画面はハッシュでページを切り替えるので不要です。
 - WebSocket は CloudFront を通しません（署名はホスト名を含むため）。ベーシック認証は掛かりませんが、チケットを出す REST API がベーシック認証とログインの内側にあります。
 
+## キャッシュの方針
+
+ファイルの値は、S3 の物に書く時に付けます（手元の server も同じ値）。仕様書は [openapi-files.yaml](openapi-files.yaml)。**CloudFront の `/api/*` は、キャッシュの方針 `CachingDisabled`**（API Gateway も CloudFront もキャッシュしない。ブラウザの値だけが効く）。
+
+| もの | `Cache-Control` | 理由 |
+|---|---|---|
+| 終わった時間のファイル（最終版） | `private, max-age=31536000, immutable` | 受け取った時刻で分けるので、終わった時間は変わらない。Feed が、その時間が終わって最初の回で最終版を書く（それまでの版は次の行と同じ） |
+| 今の時間のファイル | `max-age=60, s-maxage=60`、`ETag` | 毎分書き換わる。再検証できる |
+| 星系の履歴のファイル | `max-age=3600, s-maxage=3600`、`ETag` | 毎日1回しか変わらない。遅れの上限は、すき間なしの決まりの余裕に入る（下） |
+| 画面の `assets/`（ハッシュ付き） | 長く（`max-age=31536000, immutable`） | ファイル名が変わる |
+| 画面の `index.html` | `no-cache`（再検証） | 切り替えの後すぐ新しい版を読ませる |
+| `data/universe.json`、`data/ships.json`（ハッシュなし） | 提案: `max-age=3600` と `ETag`。今は画面の配信の既定のまま（未確認） | SDE の更新はまれ |
+| REST: セッション、チケット、設定、現在地、オンライン、周辺の地図（自分の Ansiblex を含む） | `no-store` | 本人に固有、または毎回変わる |
+| REST: 名前（キャラクター、軍団、同盟）、主権、星系の一覧、戦績、連絡先、星系の動き | `private, max-age=300` | ブラウザだけが5分持つ。共有のキャッシュは使わない |
+| 署名付き Cookie（ファイルの許可） | 1 日。切れる前に取り直す | セッションの期限を超えない |
+
+- 署名付き Cookie の要求を CloudFront が保存して返せるか、`private` の時に保存をやめるかは、公式の文書で未確認です（B5 で確かめる）。保存されなくても正しさは変わらず、S3 から返るだけです。
+
+### すき間を作らない決まり（履歴と時間のファイル）
+
+- 時間のファイルは **36 時間**残します（S3 のライフサイクルは日の単位なので、3 日後に消す）。履歴は毎日1回、`coveredUntil`（ジョブの時刻を時の単位に切り捨てたもの）より前の新しい 100 件を持ちます。
+- 画面は、履歴の `coveredUntil` 以降を時間のファイルから、それより前を履歴から取るので、どちらかが古くなっても**すき間ができない**ためには、次が要ります。
+
+  `36h（時間のファイル）>= 24h（ジョブの間隔）+ ジョブの遅れ + 履歴のキャッシュ（1h）`
+
+  つまり、**ジョブの遅れ + 履歴のキャッシュ ≦ 12 時間**。
+- 守るもの: この式を設定の値から確かめるテスト（値を変えると落ちる）と、ジョブが予定から 2 時間たっても終わらない時の警告（失敗が1回でも、余裕の 12 時間を使う前に気付くため）。
+- ジョブは、時間のファイルから `coveredUntil` の前後を取り込み、`id` で重複を除き、星系ごとに新しい 100 件を残します。日次を「毎分の関数の中の時刻の条件」にせず、**2つ目の Scheduler（毎日）で同じ関数を起動する**ほうが単純です（条件の分岐も、見落としもなく、失敗を別に数えられる）。ジョブの時刻は設定の値で、仮に UTC 08:00（JST 17:00）。キル数の少ない時間への調整は実測（推定）。
+
 ## スタック
 
 素の CloudFormation（SAM は使わない）。サービスと環境ごとに分けます。
@@ -170,7 +199,7 @@ sequenceDiagram
 | `ci`（1つ） | GitHub の OIDC、dev と prod のデプロイのロール、成果物の S3 | 手で |
 | `feed-<env>-stateful` | S3、SNS（live と staged）、DynamoDB、Lambda の IAM ロールと LogGroup | すぐ本番に効くので、前の版と合う変更だけ |
 | `feed-<env>-release` | Lambda の関数（コードはリリースごとの S3 のキー）と Version、呼び出しの権限 | リリースごと |
-| `feed-<env>-switching` | Scheduler の定期起動（live と staged）の向き先 | 切り替え |
+| `feed-<env>-switching` | Scheduler の定期起動（毎分と毎日。live と staged）の向き先 | 切り替え |
 | `feed-prod-access` | 本番の Feed の S3 のバケットポリシー（4つの配信に読み取りを許す） | 配信を作った後 |
 | `app-<env>-stateful` | 画面の S3、DynamoDB、KMS の鍵、SQS と DLQ（live と staged）、本番の Feed の SNS の購読、Lambda の IAM ロールと LogGroup、WebSocket の API 本体 | 同上 |
 | `app-<env>-release` | Lambda の関数と Version、REST API（`Body` を仕様書から作る）と Deployment、WebSocket のルートと統合と Deployment、呼び出しの権限 | リリースごと |
@@ -278,7 +307,7 @@ flowchart LR
 
 | Lambda | きっかけ | 注意 |
 |---|---|---|
-| `feed` | 毎分 | 予約同時実行 1（staged の手の起動と重なると片方が後回しになり、次の回で追いつく）。非同期の再試行はしない。1回は1分より短く終え、続きは次の回。読んだ位置は枠ごと |
+| `feed` | 毎分、と毎日（履歴。2つ目の Scheduler。同じ関数で、日次は別の入力） | 予約同時実行 1（staged の手の起動と重なると片方が後回しになり、次の回で追いつく）。非同期の再試行はしない。1回は1分より短く終え、続きは次の回。読んだ位置は枠ごと |
 | `api` | REST | 29 秒以内に答える（API Gateway の既定の上限） |
 | `connect` | `$connect` と `$disconnect` | 接続を DynamoDB に書き、消す |
 | `fanout` | SQS | 消えた接続（410）は削除する |
@@ -296,13 +325,13 @@ application 層は同じです。入口（手元は `main.ts`、クラウドは 
 | ポート | 手元 | クラウド |
 |---|---|---|
 | 保存 | SQLite、メモリ | DynamoDB |
-| Feed のファイル | `var/feed/` のファイルを server が返す（セッションを確認） | S3 と CloudFront |
+| Feed のファイル | `~/.yomawari/feed/` のファイルを server が返す（セッションを確認。キャッシュの見出しも同じ値） | S3 と CloudFront |
 | ドメインイベント | プロセス内の非同期の通知 | SNS と SQS |
 | 画面への送信 | Node の WebSocket サーバ | API Gateway の `@connections` |
 | 接続のチケット | 期限付きの券 | SigV4 の署名付き URL（または署名付きチケット） |
 | ファイルの許可 | 何もしない（`/killmails/*` がセッションを確認） | 署名付き Cookie |
 | トークンの暗号化 | しない | KMS |
-| Feed の起動 | 同じプロセスで繰り返す（今の間隔） | Scheduler で毎分 |
+| Feed の起動 | 同じプロセスで繰り返す（今の間隔）。履歴は1日1回、同じプロセスのタイマー | Scheduler で毎分。履歴は2つ目の Scheduler で毎日（同じ関数に `{job: history}` を渡す） |
 
 手元は1つのコマンドで起動し、自分の Feed を動かします。
 
@@ -321,9 +350,9 @@ application 層は同じです。入口（手元は `main.ts`、クラウドは 
 | 主権（`Sovereignty`）と同盟の名前 | api（ESI。生のデータだけ。味方かどうかはブラウザ） |
 | 宇宙の活動（`SystemActivity`、ESI の1時間の統計） | api。直近キルの数は、ブラウザがキルメールから数える |
 | 直近のキル、地図の報告、一覧（`Feed`） | **API をなくす。** ブラウザが `killmails` のファイルと通知から計算する |
-| 星系のキルの一覧 | **API をなくす。** 星系のファイル |
+| 星系のキルの一覧 | **API をなくす。** 新しい分は時間のファイルから、古い分は星系の履歴のファイルから、画面が合わせる |
 | zKillboard の星系の一覧の取得と保存 | なくす（[ADR 0022](../adr/0022-feed-service-and-domain-events.md)） |
-| ギャングの検出 | **API をなくす。** ブラウザが直近2時間のキルメールと自分の Intel から計算する |
+| ギャングの検出 | **API をなくす。** ブラウザが直近2時間分の時間のファイルと自分の Intel から計算する |
 | ローカルの分析 | 名前から `characters`（`PilotProfile`）、`corporations`、`combat-records` を引き、判定とギャングの突き合わせはブラウザ |
 | 味方の判定（`StandingResolver`） | ブラウザ。`characters/{id}` と `contact-lists` から決める |
 | Intel の取り込みと報告 | **API をなくす。** ブラウザで解釈し、名前だけ `characters` で引く |
@@ -349,4 +378,7 @@ application 層は同じです。入口（手元は `main.ts`、クラウドは 
 | EventBridge Scheduler が Lambda の版を指せること、API Gateway の Deployment の挙動（公式の文書は読まず、一般の知識で書いた） | B2 |
 | REST の読み込み（試験 S4）: 知らない `x-` の項目（`x-group`、`x-domain`、`x-planned`）を無視するか、警告にするか。API キーの要求と、パスのパラメーター、`OPTIONS` と CORS の扱い（同じオリジンなので要らない前提）。読み込みの大きさの上限。`aws cloudformation package` が `Body` の手元のファイルを S3 に上げるか。公式の文書で確かめたのは、3.0 を読み込めること、非対応のキーワード（`nullable`、`example`、`default`、別のファイルへの `$ref` など）、`securitySchemes` が `apiKey` だけであること、ルートの `security` を使わないことまで | **B2 の前に S4** |
 | API Gateway のアクセスログの形式が、名前の問い合わせ（GET の問い合わせ文字列）を含めずに書けること | B6 |
-| 費用（S3 の書き込み、WebSocket の通数） | B6 |
+| 費用（S3 の書き込み、WebSocket の通数）。書き込みの見積もり（推定）: 今の時間のファイル 1,440 回/日 + 履歴 約 1,500 回/日（星系の数。1 日1回）。キルごとに星系のファイルを書く案の約 29,000 回/日から減る | B6 で実測 |
+| 時間のファイルの大きさと、最初の読み込み量（26〜36 個で gzip 2〜3 MB の推定）。大きければ時間のファイルを地域で分ける | S2 と B4 の実測で決める。決める尺度: 初回に落とす合計と、1つの時間のファイルの大きさ |
+| 履歴のジョブの時刻（仮に UTC 08:00 = JST 17:00）。キル数の少ない時間帯を、実測で選ぶ（推定） | B4 で実測。時刻は設定の値 |
+| 署名付き Cookie の要求を CloudFront が保存するか、`private` で保存をやめるか | B5 |

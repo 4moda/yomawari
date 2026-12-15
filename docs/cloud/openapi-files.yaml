@@ -1,4 +1,4 @@
-# The killmail files and the cloud-only file grant (issue #172, proposal under review).
+# The killmail files (hourly files, daily history) and the cloud-only file grant (issue #172, proposal under review).
 # OpenAPI 3.0.3. The REST API is openapi.yaml; WebSocket and SNS messages are asyncapi.yaml. The
 # schemas shared with those two (Killmail and the others, ApiError) are written in each file under
 # the same name, and a CI test keeps them equal (docs/adr/0027).
@@ -14,39 +14,69 @@ info:
 
     - 版はパスの `/v1` と本文の `v` です。壊す変更の定義と、切り替えの時の新旧は、openapi.yaml の「版」と同じです。
     - 読むにはログインが要ります。**ローカルの server は、セッションがなければ 401** を返します。**クラウドでは、署名付き Cookie がなければ CloudFront が 403** を返します（`x-cloud-only`）。
-    - ファイルは、利用者に関係なく全員に同じです（味方の判定はブラウザ）。常に取り直します（`Cache-Control: no-cache`）。
-    - `404` は、集め始めてからキルメールがないことです。集め始めた時刻は `recent.json` の `coverage` から分かります。
+    - ファイルは、利用者に関係なく全員に同じです（味方の判定と、星系ごとの絞り込みはブラウザ）。
+
+    ### ファイルの作り方
+    - **時間のファイル**（`recent/<UTC の時>.json`）: Feed が**受け取った**時刻がその時に入るキルメール（名前、略称、船のグループ付き）。キルメールの発生や zKillboard の公開の時刻ではなく、Feed が受け取った時刻で分けるので、終わった時間のファイルは変わりません。画面は、必要な時間のファイルを取り、`id` で重複を除き、星系ごとの絞り込みも画面で行います。一覧の画面も同じファイルを使います。
+    - 時間のファイルは **36 時間以上**残します（S3 のライフサイクル。日の単位なので、3 日後に消す）。
+    - **履歴のファイル**（`systems/<星系>.json`）: その星系の、`coveredUntil` より前の新しい最大 100 件。**毎日1回のジョブだけ**が書きます（キルのたびには書かない）。ジョブは、時間のファイルのうち、前回の `coveredUntil` から、ジョブの時刻を切り捨てた時（新しい `coveredUntil`）までを取り込み、`id` で重複を除き、新しい 100 件を残します。
+    - **すき間を作らない決まり**: `時間のファイルを残す時間(36h) >= ジョブの間隔(24h) + ジョブの遅れ + 履歴のキャッシュ(1h)`。つまり、ジョブの遅れ + 履歴のキャッシュは **12 時間以下**。この式を、設定の値から確かめるテストを置く。ジョブが1回失敗したら、余裕を使う前に警告を出す（ジョブの予定から 2 時間たっても終わっていなければ）。
+    - ジョブの時刻は設定の値です。仮に UTC 08:00（JST 17:00）で、実測した少ない時間に直します（推定）。
+
+    ### キャッシュ
+    - 書く時に、S3 の物に `Cache-Control` を付けます。手元の server も同じ値を返します。
+    - 終わった時間のファイル（最終版）: `private, max-age=31536000, immutable`。時間が終わって最初の Feed の回が、最終版を書きます。それまでの版は下の「今の時間」と同じ。
+    - 今の時間のファイル: `max-age=60, s-maxage=60`。`ETag` で再検証できます。
+    - 履歴のファイル: `max-age=3600, s-maxage=3600`。`ETag` で再検証できます。
+    - **署名付き Cookie のある要求を CloudFront が保存して返せるか、`private` で CloudFront が保存をやめるかは、公式の文書で未確認**（B5 で確かめる）。保存しなくても、正しさは変わりません（S3 から返るだけ）。
+    - `404`: 時間のファイルは、保存の期間より前、または集め始める前の時間。履歴は、その星系のキルメールが、集め始めてから（履歴に入る時までに）ない時。
     - AWS の名前は、`x-cloud-only` の操作の説明にだけ書きます。
 servers:
   - url: /
 security:
   - session: []
 paths:
-  /killmails/v1/recent.json:
+  /killmails/v1/recent/{hour}.json:
     get:
-      summary: "Killmails of the last two hours, with the Coverage. Needs the session (cloud: see file-grants)"
+      summary: "Killmails the Feed received in one UTC hour, with the Coverage. Needs the session (cloud: see file-grants)"
       x-planned: R4
+      parameters:
+        - name: hour
+          in: path
+          required: true
+          description: UTC year, month, day and hour, for example 2026121508
+          schema: { type: string, pattern: "^[0-9]{10}$" }
       responses:
         "200":
           description: ok
+          headers:
+            Cache-Control: { $ref: "#/components/headers/HourFileCache" }
+            ETag: { schema: { type: string } }
           content:
-            application/json: { schema: { $ref: "#/components/schemas/RecentKillmails" } }
+            application/json: { schema: { $ref: "#/components/schemas/HourKillmails" } }
         "401": { $ref: "#/components/responses/Error" }
         "403": { description: "Cloud only: no valid file grant", x-cloud-only: true }
+        "404": { description: "Before the collection started, or older than the retention" }
   /killmails/v1/systems/{systemId}.json:
     get:
-      summary: "The newest Killmails of one system. 404 means none since the collection started. Needs the session (cloud: see file-grants)"
+      summary: "The history of one system: the newest Killmails before coveredUntil. Written once a day. Needs the session (cloud: see file-grants)"
       x-planned: R4
       parameters:
         - { name: systemId, in: path, required: true, schema: { type: integer } }
       responses:
         "200":
           description: ok
+          headers:
+            Cache-Control: { $ref: "#/components/headers/HistoryFileCache" }
+            ETag: { schema: { type: string } }
           content:
             application/json: { schema: { $ref: "#/components/schemas/SystemKillmails" } }
         "401": { $ref: "#/components/responses/Error" }
         "403": { description: "Cloud only: no valid file grant", x-cloud-only: true }
-        "404": { description: No killmail of this system since the collection started }
+        "404":
+          {
+            description: No killmail of this system before coveredUntil since the collection started,
+          }
   /api/v1/file-grants:
     post:
       summary: Cloud only. Grant the caller the killmail files
@@ -73,6 +103,12 @@ components:
       name: yomawari_session
       description: Over https the name has the prefix __Host-
   headers:
+    HourFileCache:
+      description: "A closed hour (final): private, max-age=31536000, immutable. The current hour, and a closed hour not yet final: max-age=60, s-maxage=60"
+      schema: { type: string, example: "max-age=60, s-maxage=60" }
+    HistoryFileCache:
+      description: Must keep the margin of the no-gap rule
+      schema: { type: string, example: "max-age=3600, s-maxage=3600" }
     NoStore:
       description: Always fetch again
       schema: { type: string, enum: [no-store] }
@@ -157,20 +193,26 @@ components:
             properties:
               from: { type: string, format: date-time }
               to: { type: string, format: date-time }
-    RecentKillmails:
+    HourKillmails:
       x-group: concept
-      description: The file killmails/v1/recent.json
+      description: The file killmails/v1/recent/{hour}.json
       allOf:
         - { $ref: "#/components/schemas/KillmailNames" }
         - type: object
-          required: [v, generatedAt, coverage, killmails]
+          required: [v, hour, final, generatedAt, coverage, killmails]
           properties:
             v: { type: integer, enum: [1] }
+            hour: { type: string, pattern: "^[0-9]{10}$" }
+            final:
+              {
+                type: boolean,
+                description: True once the hour has ended and this is the last write,
+              }
             generatedAt: { type: string, format: date-time }
             coverage: { $ref: "#/components/schemas/Coverage" }
             killmails:
               type: array
-              description: Published in the last two hours
+              description: Received by the Feed in this hour, one per ID
               items: { $ref: "#/components/schemas/PublishedKillmail" }
     SystemKillmails:
       x-group: concept
@@ -178,10 +220,14 @@ components:
       allOf:
         - { $ref: "#/components/schemas/KillmailNames" }
         - type: object
-          required: [v, systemId, updatedAt, killmails]
+          required: [v, systemId, coveredUntil, updatedAt, killmails]
           properties:
             v: { type: integer, enum: [1] }
             systemId: { type: integer }
+            coveredUntil:
+              type: string
+              format: date-time
+              description: Killmails the Feed received before this time are in the history; the hour files carry the rest
             updatedAt: { type: string, format: date-time }
             killmails:
               type: array
