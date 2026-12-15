@@ -32,7 +32,7 @@
 
 | # | 手順 | 変える所 | 守るテスト |
 |---|---|---|---|
-| R1a | パスを `/api/v1/` と、ドメインの名前（下の対応表）にする。仕様書から型を生成して `packages/shared` に置き、仕様書の linter（Spectral。`spectral:oas` と `spectral:asyncapi`）と、2つの仕様書の同名のスキーマが等しいこと・パスがルーティングの表と一致することを確かめるテストを `yarn check` に足す（[ADR 0027](../adr/0027-wire-schemas-follow-the-domain.md)）。今の本文の型を `components/schemas` に移す | `packages/shared/src/*.ts` のパスの定数、`handler/api.routes.ts`、web の API クライアント、`apps/web/e2e/` のモックのパス。devDependency に `@stoplight/spectral-cli`、`openapi-typescript`、`ajv`、`yaml` | `api.routes`・`http.handler`・`composition-root` の spec、web の API クライアントの spec、E2E、パスの一致の spec、linter |
+| R1a | パスを `/api/v1/` と、ドメインの名前（下の対応表）にする。仕様書の linter（Spectral。`spectral:oas` と `spectral:asyncapi`）と、YAML が読めること・2つの仕様書の同名のスキーマが等しいこと・パスがルーティングの表と一致することを確かめるテストを `yarn check` に足す（[ADR 0027](../adr/0027-wire-schemas-follow-the-domain.md)。型の生成はしない）。今の本文の型の形を `components/schemas` に書く（TypeScript の型は手で保守する） | `packages/shared/src/*.ts` のパスの定数、`handler/api.routes.ts`、web の API クライアント、`apps/web/e2e/` のモックのパス。devDependency に `@stoplight/spectral-cli`、`yaml` | `api.routes`・`http.handler`・`composition-root` の spec、web の API クライアントの spec、E2E、パスの一致の spec、linter |
 | R1b | HTTP の意味を仕様書に合わせる: ログアウトは `DELETE`（204）、位置の権限なしは 403、命令は 202、`Cache-Control` と `ETag`、503 の `Retry-After`、持ち主のパスの `characterId` が違えば 403 | `handler/*.controller.ts` と `*.routes.ts`、`http.handler.ts`、web のクライアント | 各操作の状態コードとヘッダーの spec、E2E |
 | R2 | 全部の API にログインを求める（ルーティングの表の各行に `public` か `session`）。手元も同じにし、E2E 用に偽の SSO を置く | `handler/api.routes.ts`、`composition-root.ts`、E2E の起動の入口、ログイン前の画面 | 表の全行の 401 の spec、ログイン前の画面の E2E |
 | R3 | 依存のないドメインを `packages/domain` に移す（中身は変えない） | server の `domain/` と `shared-kernel/`、`.dependency-cruiser.cjs`、`.ls-lint.yml`、tsconfig | 移した spec がそのまま通ること、境界の検査 |
@@ -88,7 +88,7 @@ R11 の後、B1〜B6 に進みます（B1 の手作業は、いつでも始め�
 
 ## 仕様書の同期と、用語の質問
 
-仕様書を正にし、型は生成して、CI が確かめます（[ADR 0027](../adr/0027-wire-schemas-follow-the-domain.md)）。`openapi.yaml` と `asyncapi.yaml` は互いを参照せず、重なるスキーマは両方に書くので、**同名のスキーマが等しいことを確かめるテスト**が R1a で入るまで、手で合わせます。
+仕様書と TypeScript の型は、それぞれ手で保守し（生成しない）、ずれは CI の検査で止めます（[ADR 0027](../adr/0027-wire-schemas-follow-the-domain.md)）。`openapi.yaml` と `asyncapi.yaml` は互いを参照せず、重なるスキーマは両方に書くので、**同名のスキーマが等しいことを確かめるテスト**が R1a で入るまで、手で合わせます。
 
 ### 用語の質問（利用者に決めてほしい）
 

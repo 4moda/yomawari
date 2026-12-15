@@ -41,11 +41,14 @@ REST の本文と、WebSocket と SNS のメッセージが、画面ごとの形
 
 ## 仕様書とコードを合わせる
 
-- **仕様書を正**にする。TypeScript の型は、`openapi.yaml` から `openapi-typescript`（広く使われる生成器）で `packages/shared` に生成してコミットし、CI で、生成し直した結果が同じであることを確かめる。`asyncapi.yaml` のメッセージの型は、同じ手順で `json-schema-to-typescript` から生成するか、手で書いて、例のメッセージが検証を通るテストで守る（R9 で決める）。
-- 応答と WebSocket のメッセージは、ハンドラの spec で、仕様書のスキーマに対して検証する（`ajv`）。
-- 2つの仕様書に重なるスキーマ（`Killmail`、`KillmailParticipant`、`KillmailNames`、`Coverage`、`PublishedKillmail`）は、**同じ名前のものが完全に等しいことを確かめるテスト**で、ずれを止める。
-- `x-group` の抜け、`x-domain` が指すファイルがないこと、`x-planned` でない操作とルーティングの表の不一致、`$ref` の行き先がないことも、同じテストで確かめる。
-- 仕様書の文法と規則は、Spectral（`spectral:oas`、`spectral:asyncapi`）で確かめる。入れるのは [R1a](../cloud/refactoring-plan.md)。この設計の PR では入れない（依存と CI の変更を含み、設計のレビューと分けるため）。
+- **仕様書と TypeScript の型は、それぞれ手で保守する。コードは生成しない。** `packages/shared` の型（と web の zod）は今のとおりコードに置き、仕様書の YAML は別に書く。ずれは、生成ではなく検査で止める。
+- 検査（`yarn check` に入れる。どれも生成を要しない）:
+  - 仕様書の文法と規則を Spectral（`spectral:oas`、`spectral:asyncapi`）で確かめる。
+  - 2つの仕様書の YAML が読めて、`$ref` の行き先があり、すべてのスキーマに `x-group` があり、`x-domain` が指すファイルがあること。
+  - 2つの仕様書に重なるスキーマ（`Killmail`、`KillmailParticipant`、`KillmailNames`、`Coverage`、`PublishedKillmail`）は、**同じ名前のものが完全に等しい**こと。
+  - `x-planned` でない操作の「メソッドとパス」が、ルーティングの表（`api.routes.ts`）と一致すること。
+- 任意（簡単なら）: ハンドラの spec で、実際の応答を仕様書のスキーマに対して検証する。簡単でなければ入れない。
+- 入れるのは [R1a](../cloud/refactoring-plan.md)。この設計の PR では入れない（依存と CI の変更を含み、設計のレビューと分けるため）。
 
 ## 結果
 
