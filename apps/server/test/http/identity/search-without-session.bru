@@ -1,0 +1,17 @@
+meta {
+  name: System search without a session
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{baseUrl}}/api/v1/systems?name=Jita
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 401
+  res.headers['cache-control']: eq no-store
+  res.body.error.code: eq unauthorized
+}
