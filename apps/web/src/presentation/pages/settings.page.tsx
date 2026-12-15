@@ -334,7 +334,13 @@ function SettingsForm({
 function SettingsContent() {
   const { t } = useTranslation();
   const auth = useAuth();
-  const { state, saveState, reload, save, clearSaveState } = useSettings();
+  const characterId =
+    auth.state.status === "loading"
+      ? undefined
+      : auth.state.status === "ok"
+        ? (auth.state.value.character?.id ?? null)
+        : null;
+  const { state, saveState, reload, save, clearSaveState } = useSettings(characterId);
   const loginAvailable = auth.state.status === "ok" && auth.state.value.loginAvailable;
   const [category, setCategory] = useState<Category>("intel");
 

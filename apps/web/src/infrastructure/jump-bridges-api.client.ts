@@ -1,6 +1,6 @@
 import { isApiErrorResponse } from "@yomawari/shared/api-error";
 import {
-  JUMP_BRIDGES_PATH,
+  jumpBridgesPath,
   type JumpBridgeEndDto,
   type JumpBridgesResponse,
 } from "@yomawari/shared/jump-bridges";
@@ -24,9 +24,9 @@ const jumpBridgesSchema: z.ZodType<JumpBridgesResponse> = z.object({
 export class JumpBridgesApiClient implements JumpBridgesApi {
   constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
 
-  async get(): Promise<ApiResult<JumpBridgesResponse>> {
+  async get(characterId: number): Promise<ApiResult<JumpBridgesResponse>> {
     try {
-      const response = await this.fetchFn(JUMP_BRIDGES_PATH);
+      const response = await this.fetchFn(jumpBridgesPath(characterId));
       const body: unknown = await response.json();
       if (isApiErrorResponse(body)) return { kind: "error", code: body.error.code };
       const parsed = jumpBridgesSchema.safeParse(body);

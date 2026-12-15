@@ -22,14 +22,19 @@ const defaults: SettingsDto = {
 
 function fakeAuth(loginAvailable = true): AuthApi {
   return {
-    me: () => Promise.resolve({ kind: "ok", value: { character: null, loginAvailable } }),
+    me: () =>
+      Promise.resolve({
+        kind: "ok",
+        value: { character: { id: 91000001, name: "Some Pilot" }, loginAvailable },
+      }),
     logout: () => Promise.resolve({ kind: "ok", value: { character: null, loginAvailable } }),
   };
 }
 
 function fakeSettings(
   getResult: ApiResult<SettingsDto> = { kind: "ok", value: defaults },
-  updateImpl: SettingsApi["update"] = (next) => Promise.resolve({ kind: "ok", value: next }),
+  updateImpl: SettingsApi["update"] = (_characterId, next) =>
+    Promise.resolve({ kind: "ok", value: next }),
 ) {
   return {
     get: vi.fn<SettingsApi["get"]>(() => Promise.resolve(getResult)),
@@ -284,7 +289,7 @@ describe("SettingsPage", () => {
     // Submit the form.
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
 
-    expect(settings.update).toHaveBeenCalledWith({
+    expect(settings.update).toHaveBeenCalledWith(91000001, {
       intelChannels: ["Delve Intel"],
       watchRange: 6,
       reportMinutes: 30,
@@ -338,7 +343,7 @@ describe("SettingsPage", () => {
     fireEvent.change(input, { target: { value: "  Delve Intel  " } });
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
 
-    expect(settings.update).toHaveBeenCalledWith({
+    expect(settings.update).toHaveBeenCalledWith(91000001, {
       intelChannels: ["Existing Intel", "Delve Intel"],
       watchRange: 2,
       reportMinutes: 10,

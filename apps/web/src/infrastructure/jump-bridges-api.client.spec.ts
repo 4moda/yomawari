@@ -24,14 +24,14 @@ describe("JumpBridgesApiClient", () => {
   it("loads the user's jump bridges with GET", async () => {
     const fetchFn = answering(200, sample);
 
-    const result = await new JumpBridgesApiClient(fetchFn).get();
+    const result = await new JumpBridgesApiClient(fetchFn).get(90000001);
 
-    expect(fetchFn).toHaveBeenCalledWith("/api/jump-bridges");
+    expect(fetchFn).toHaveBeenCalledWith("/api/v1/characters/90000001/jump-bridges");
     expect(result).toEqual({ kind: "ok", value: sample });
   });
 
   it("accepts an empty list", async () => {
-    expect(await new JumpBridgesApiClient(answering(200, { bridges: [] })).get()).toEqual({
+    expect(await new JumpBridgesApiClient(answering(200, { bridges: [] })).get(90000001)).toEqual({
       kind: "ok",
       value: { bridges: [] },
     });
@@ -43,7 +43,7 @@ describe("JumpBridgesApiClient", () => {
   ] as const)("returns the %s error code from an error body", async (_name, status, code, msg) => {
     const fetchFn = answering(status, { error: { code, message: msg } });
 
-    expect(await new JumpBridgesApiClient(fetchFn).get()).toEqual({ kind: "error", code });
+    expect(await new JumpBridgesApiClient(fetchFn).get(90000001)).toEqual({ kind: "error", code });
   });
 
   it.each([
@@ -57,7 +57,7 @@ describe("JumpBridgesApiClient", () => {
     ["a non-integer id", 200, { bridges: [{ from: jita, to: { ...perimeter, id: 1.5 } }] }],
     ["a failed status without an error body", 502, sample],
   ])("treats %s as internal", async (_name, status, body) => {
-    expect(await new JumpBridgesApiClient(answering(status, body)).get()).toEqual({
+    expect(await new JumpBridgesApiClient(answering(status, body)).get(90000001)).toEqual({
       kind: "error",
       code: "internal",
     });
@@ -69,11 +69,11 @@ describe("JumpBridgesApiClient", () => {
       Promise.resolve(new Response("<html>error</html>", { status: 500 })),
     );
 
-    expect(await new JumpBridgesApiClient(offline).get()).toEqual({
+    expect(await new JumpBridgesApiClient(offline).get(90000001)).toEqual({
       kind: "error",
       code: "internal",
     });
-    expect(await new JumpBridgesApiClient(notJson).get()).toEqual({
+    expect(await new JumpBridgesApiClient(notJson).get(90000001)).toEqual({
       kind: "error",
       code: "internal",
     });

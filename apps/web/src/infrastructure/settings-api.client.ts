@@ -4,7 +4,7 @@ import {
   INTEL_CHANNEL_MAX_LENGTH,
   INTEL_CHANNELS_MAX,
   REPORT_MINUTES_CHOICES,
-  SETTINGS_PATH,
+  settingsPath,
   SUPPORTED_LOCALES,
   WATCH_RANGE_MAX,
   WATCH_RANGE_MIN,
@@ -28,13 +28,13 @@ const settingsSchema: z.ZodType<SettingsDto> = z.object({
 export class SettingsApiClient implements SettingsApi {
   constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
 
-  get(): Promise<ApiResult<SettingsDto>> {
-    return this.request(SETTINGS_PATH);
+  get(characterId: number): Promise<ApiResult<SettingsDto>> {
+    return this.request(settingsPath(characterId));
   }
 
-  update(settings: SettingsDto): Promise<ApiResult<SettingsDto>> {
+  update(characterId: number, settings: SettingsDto): Promise<ApiResult<SettingsDto>> {
     // The browser adds the Origin header, which the server checks on every PUT.
-    return this.request(SETTINGS_PATH, {
+    return this.request(settingsPath(characterId), {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(settings),

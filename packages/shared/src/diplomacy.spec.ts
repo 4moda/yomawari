@@ -8,7 +8,7 @@ import {
 
 describe("diplomacy shared constants", () => {
   it("exports the sovereignty API path", () => {
-    expect(DIPLOMACY_SOVEREIGNTY_PATH).toBe("/api/diplomacy/sovereignty");
+    expect(DIPLOMACY_SOVEREIGNTY_PATH).toBe("/api/v1/sovereignties");
   });
 });
 

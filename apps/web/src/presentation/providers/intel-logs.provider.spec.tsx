@@ -21,7 +21,7 @@ const settings: SettingsApi = {
         alertSound: true,
       },
     }),
-  update: (next) => Promise.resolve({ kind: "ok", value: next }),
+  update: (_characterId, next) => Promise.resolve({ kind: "ok", value: next }),
 };
 const api: IngestApi = {
   post: () => Promise.resolve({ kind: "error", code: "internal" }),

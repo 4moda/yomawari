@@ -4,7 +4,11 @@
  * NEIGHBORHOOD_DEFAULT_JUMPS), `jumpBridges` (`true` or `false`, default `true`).
  * Errors: ApiErrorResponse (api-error.ts).
  */
-export const NEIGHBORHOOD_PATH = "/api/map/neighborhood";
+export const NEIGHBORHOOD_PATH = "/api/v1/systems/:systemId/neighborhood";
+
+export function neighborhoodPath(systemId: number): string {
+  return `/api/v1/systems/${String(systemId)}/neighborhood`;
+}
 
 /** The most jumps a neighbourhood may reach. From Jita, 10 jumps is 381 systems (SDE build 3772124). */
 export const NEIGHBORHOOD_MAX_JUMPS = 10;
@@ -48,12 +52,14 @@ export interface NeighborhoodResponse {
 }
 
 /**
- * Path of the system name search. Query: `q`, at least SYSTEM_SEARCH_MIN_LENGTH characters
+ * Path of the system name search. Query: `name`, at least SYSTEM_SEARCH_MIN_LENGTH characters
  * after trimming (shorter is badRequest). Errors: ApiErrorResponse (api-error.ts).
  */
-export const SYSTEM_SEARCH_PATH = "/api/systems/search";
+export const SYSTEM_SEARCH_PATH = "/api/v1/systems";
+/** Query parameter of `SYSTEM_SEARCH_PATH`. */
+export const SYSTEM_SEARCH_NAME_PARAM = "name";
 
-/** A shorter `q` would match too much of the map to be useful. */
+/** A shorter `name` would match too much of the map to be useful. */
 export const SYSTEM_SEARCH_MIN_LENGTH = 2;
 
 /** The most systems one search returns. */

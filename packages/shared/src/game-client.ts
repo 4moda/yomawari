@@ -4,11 +4,23 @@
  * `forbidden` (403); a system that is not in the universe is `notFound` (404); when ESI (or the
  * token refresh) fails it is `unavailable` (503). Errors: ApiErrorResponse.
  */
-export const GAME_ONLINE_PATH = "/api/game/online";
+export const GAME_ONLINE_PATH = "/api/v1/characters/:characterId/online-status";
 /** POST a GameWaypointRequest: sets the autopilot's destination or adds a waypoint. */
-export const GAME_WAYPOINT_PATH = "/api/game/waypoint";
+export const GAME_WAYPOINT_PATH = "/api/v1/characters/:characterId/waypoints";
 /** POST a GameInformationRequest: opens the system's information window in the game. */
-export const GAME_INFORMATION_PATH = "/api/game/information";
+export const GAME_INFORMATION_PATH = "/api/v1/characters/:characterId/information-windows";
+
+export function gameOnlinePath(characterId: number): string {
+  return `/api/v1/characters/${String(characterId)}/online-status`;
+}
+
+export function gameWaypointPath(characterId: number): string {
+  return `/api/v1/characters/${String(characterId)}/waypoints`;
+}
+
+export function gameInformationPath(characterId: number): string {
+  return `/api/v1/characters/${String(characterId)}/information-windows`;
+}
 
 /** `destination` replaces the route; `waypoint` is added to its end. */
 export const WAYPOINT_MODES = ["destination", "waypoint"] as const;

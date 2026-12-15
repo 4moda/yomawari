@@ -2,6 +2,7 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   JUMP_BRIDGES_MAX,
   JUMP_BRIDGES_PATH,
+  jumpBridgesPath,
   type JumpBridgeDto,
   type JumpBridgeEndDto,
   type JumpBridgePairInput,
@@ -12,7 +13,8 @@ import type { SecurityBand } from "./map";
 
 describe("jump-bridges shared constants", () => {
   it("exports the API path and bridge cap", () => {
-    expect(JUMP_BRIDGES_PATH).toBe("/api/jump-bridges");
+    expect(JUMP_BRIDGES_PATH).toBe("/api/v1/characters/:characterId/jump-bridges");
+    expect(jumpBridgesPath(42)).toBe("/api/v1/characters/42/jump-bridges");
     expect(JUMP_BRIDGES_MAX).toBe(200);
   });
 });

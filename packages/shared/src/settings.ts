@@ -3,7 +3,11 @@
  * GET returns the saved settings (or defaults); PUT replaces them. Requires an active session.
  * Errors: ApiErrorResponse (api-error.ts).
  */
-export const SETTINGS_PATH = "/api/settings";
+export const SETTINGS_PATH = "/api/v1/characters/:characterId/settings";
+
+export function settingsPath(characterId: number): string {
+  return `/api/v1/characters/${String(characterId)}/settings`;
+}
 
 /** Minimum jumps from a route to watch. */
 export const WATCH_RANGE_MIN = 0;

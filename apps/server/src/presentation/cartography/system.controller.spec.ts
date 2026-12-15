@@ -27,21 +27,21 @@ const controller = new SystemController(new SearchSystemsUseCase(graph));
 
 describe("SystemController.search", () => {
   it("shapes the matches as the API response", () => {
-    expect(controller.search({ q: " ji " })).toEqual({
+    expect(controller.search({ name: " ji " })).toEqual({
       systems: [{ id: 1, name: "Jita", securityStatus: 0.945913, securityBand: "high" }],
     });
   });
 
   it(`returns at most ${String(SYSTEM_SEARCH_MAX_RESULTS)} systems`, () => {
-    const body = controller.search({ q: "system" });
+    const body = controller.search({ name: "system" });
     if (isApiErrorResponse(body)) throw new Error(body.error.message);
 
     expect(body.systems).toHaveLength(SYSTEM_SEARCH_MAX_RESULTS);
     expect(body.systems.at(-1)?.name).toBe("System 10");
   });
 
-  it("collapses whitespace inside q", () => {
-    const body = controller.search({ q: "system \t 01" });
+  it("collapses whitespace inside name", () => {
+    const body = controller.search({ name: "system \t 01" });
 
     expect(isApiErrorResponse(body) ? body : body.systems.map((s) => s.name)).toEqual([
       "System 01",
@@ -49,14 +49,14 @@ describe("SystemController.search", () => {
   });
 
   it("returns an empty list when nothing matches", () => {
-    expect(controller.search({ q: "xyz" })).toEqual({ systems: [] });
+    expect(controller.search({ name: "xyz" })).toEqual({ systems: [] });
   });
 
   it.each([
-    ["no q", {}],
-    ["an empty q", { q: "" }],
-    ["one character", { q: "j" }],
-    ["one character among spaces", { q: "  j  " }],
+    ["no name", {}],
+    ["an empty name", { name: "" }],
+    ["one character", { name: "j" }],
+    ["one character among spaces", { name: "  j  " }],
   ])("returns badRequest for %s", (_label, query: Record<string, string>) => {
     const body = controller.search(query);
 

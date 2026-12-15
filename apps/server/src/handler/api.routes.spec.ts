@@ -337,7 +337,7 @@ const controllers = {
 };
 const routes = createApiRoutes(controllers, { secureCookies: false });
 
-function find(method: "GET" | "POST" | "PUT", path: string, table = routes): ApiRoute {
+function find(method: "GET" | "POST" | "PUT" | "DELETE", path: string, table = routes): ApiRoute {
   const found = table.find((r) => r.method === method && r.path === path);
   if (found === undefined) throw new Error(`No ${method} ${path}`);
   return found;
@@ -345,6 +345,7 @@ function find(method: "GET" | "POST" | "PUT", path: string, table = routes): Api
 
 const route = (path: string) => find("GET", path);
 const noCookies = { query: {}, cookies: {} };
+const ownerParams = { characterId: "90000001" };
 
 describe("createApiRoutes", () => {
   it("routes GET /api/health to the health controller", async () => {
@@ -354,18 +355,23 @@ describe("createApiRoutes", () => {
     });
   });
 
-  it("routes GET /api/map/neighborhood to the map controller with the query", async () => {
-    const reply = await route(NEIGHBORHOOD_PATH).handle({ query: { system: "7" }, cookies: {} });
+  it("routes GET /api/v1/systems/:systemId/neighborhood to the map controller with params and query", async () => {
+    const reply = await route(NEIGHBORHOOD_PATH).handle({
+      params: { systemId: "7" },
+      query: {},
+      cookies: {},
+    });
 
     expect(reply).toMatchObject({ status: 200, body: { start: 7, connections: [] } });
     expect(reply.noStore).toBeUndefined();
   });
 
-  it("passes authenticated characterId to GET /api/map/neighborhood unless jumpBridges=false", async () => {
+  it("passes authenticated characterId to GET /api/v1/systems/:systemId/neighborhood unless jumpBridges=false", async () => {
     const neighborhood = route(NEIGHBORHOOD_PATH);
 
     const authed = await neighborhood.handle({
-      query: { system: "7" },
+      params: { systemId: "7" },
+      query: {},
       cookies: { yomawari_session: "s1" },
     });
     expect(authed).toMatchObject({
@@ -375,14 +381,16 @@ describe("createApiRoutes", () => {
     });
 
     const disabled = await neighborhood.handle({
-      query: { system: "7", jumpBridges: "false" },
+      params: { systemId: "7" },
+      query: { jumpBridges: "false" },
       cookies: { yomawari_session: "s1" },
     });
     expect(disabled).toMatchObject({ status: 200, body: { start: 7, connections: [] } });
     expect(disabled.noStore).toBeUndefined();
 
     const stale = await neighborhood.handle({
-      query: { system: "7" },
+      params: { systemId: "7" },
+      query: {},
       cookies: { yomawari_session: "old" },
     });
     expect(stale).toMatchObject({
@@ -474,7 +482,8 @@ describe("createApiRoutes", () => {
 
   it("gives 400 for badRequest, 404 for notFound and 500 for internal", async () => {
     const neighborhood = route(NEIGHBORHOOD_PATH);
-    const ask = (id: string) => neighborhood.handle({ query: { system: id }, cookies: {} });
+    const ask = (id: string) =>
+      neighborhood.handle({ params: { systemId: id }, query: {}, cookies: {} });
 
     expect((await ask("x")).status).toBe(400);
     expect((await ask("500")).status).toBe(500);
@@ -550,8 +559,8 @@ describe("createApiRoutes", () => {
     ]);
   });
 
-  it("logs out with POST and clears the session cookie", async () => {
-    const reply = await find("POST", AUTH_LOGOUT_PATH).handle({
+  it("logs out with DELETE and clears the session cookie", async () => {
+    const reply = await find("DELETE", AUTH_LOGOUT_PATH).handle({
       query: {},
       cookies: { yomawari_session: "s1" },
     });
@@ -596,11 +605,17 @@ describe("createApiRoutes", () => {
     expect((await find("GET", AUTH_CALLBACK_PATH, table).handle(noCookies)).status).toBe(503);
   });
 
-  it("routes GET and PUT /api/settings with noStore, 401 unauthorized, and stale cookie cleanup", async () => {
+  it("routes GET and PUT /api/v1/characters/:characterId/settings with noStore, 401, 403, and stale cookie cleanup", async () => {
     const getSettings = find("GET", SETTINGS_PATH);
     const putSettings = find("PUT", SETTINGS_PATH);
 
-    expect(await getSettings.handle({ query: {}, cookies: { yomawari_session: "s1" } })).toEqual({
+    expect(
+      await getSettings.handle({
+        params: ownerParams,
+        query: {},
+        cookies: { yomawari_session: "s1" },
+      }),
+    ).toEqual({
       status: 200,
       body: {
         intelChannels: [],
@@ -613,13 +628,19 @@ describe("createApiRoutes", () => {
       cookies: [],
       noStore: true,
     });
-    expect(await getSettings.handle(noCookies)).toEqual({
+    expect(await getSettings.handle({ params: ownerParams, ...noCookies })).toEqual({
       status: 401,
       body: { error: { code: "unauthorized", message: "Login required" } },
       cookies: [],
       noStore: true,
     });
-    expect(await getSettings.handle({ query: {}, cookies: { yomawari_session: "old" } })).toEqual({
+    expect(
+      await getSettings.handle({
+        params: ownerParams,
+        query: {},
+        cookies: { yomawari_session: "old" },
+      }),
+    ).toEqual({
       status: 401,
       body: { error: { code: "unauthorized", message: "Login required" } },
       cookies: [
@@ -627,9 +648,24 @@ describe("createApiRoutes", () => {
       ],
       noStore: true,
     });
+    expect(
+      await getSettings.handle({
+        params: { characterId: "999" },
+        query: {},
+        cookies: { yomawari_session: "s1" },
+      }),
+    ).toMatchObject({ status: 403, body: { error: { code: "forbidden" } } });
+    expect(
+      await getSettings.handle({
+        params: { characterId: "abc" },
+        query: {},
+        cookies: { yomawari_session: "s1" },
+      }),
+    ).toMatchObject({ status: 400, body: { error: { code: "badRequest" } } });
 
     expect(
       await putSettings.handle({
+        params: ownerParams,
         query: {},
         cookies: { yomawari_session: "s1" },
         body: {
@@ -656,6 +692,7 @@ describe("createApiRoutes", () => {
     });
     expect(
       await putSettings.handle({
+        params: ownerParams,
         query: {},
         cookies: { yomawari_session: "s1" },
         body: "bad",
@@ -668,23 +705,35 @@ describe("createApiRoutes", () => {
     });
   });
 
-  it("routes GET and PUT /api/jump-bridges with noStore, 401 unauthorized, and stale cookie cleanup", async () => {
+  it("routes GET and PUT /api/v1/characters/:characterId/jump-bridges with noStore, 401, 403, and stale cookie cleanup", async () => {
     const getBridges = find("GET", JUMP_BRIDGES_PATH);
     const putBridges = find("PUT", JUMP_BRIDGES_PATH);
 
-    expect(await getBridges.handle({ query: {}, cookies: { yomawari_session: "s1" } })).toEqual({
+    expect(
+      await getBridges.handle({
+        params: ownerParams,
+        query: {},
+        cookies: { yomawari_session: "s1" },
+      }),
+    ).toEqual({
       status: 200,
       body: { bridges: [] },
       cookies: [],
       noStore: true,
     });
-    expect(await getBridges.handle(noCookies)).toEqual({
+    expect(await getBridges.handle({ params: ownerParams, ...noCookies })).toEqual({
       status: 401,
       body: { error: { code: "unauthorized", message: "Login required" } },
       cookies: [],
       noStore: true,
     });
-    expect(await getBridges.handle({ query: {}, cookies: { yomawari_session: "old" } })).toEqual({
+    expect(
+      await getBridges.handle({
+        params: ownerParams,
+        query: {},
+        cookies: { yomawari_session: "old" },
+      }),
+    ).toEqual({
       status: 401,
       body: { error: { code: "unauthorized", message: "Login required" } },
       cookies: [
@@ -692,9 +741,17 @@ describe("createApiRoutes", () => {
       ],
       noStore: true,
     });
+    expect(
+      await getBridges.handle({
+        params: { characterId: "999" },
+        query: {},
+        cookies: { yomawari_session: "s1" },
+      }),
+    ).toMatchObject({ status: 403, body: { error: { code: "forbidden" } } });
 
     expect(
       await putBridges.handle({
+        params: ownerParams,
         query: {},
         cookies: { yomawari_session: "s1" },
         body: { bridges: [{ from: 30000142, to: 30004759 }] },
@@ -714,6 +771,7 @@ describe("createApiRoutes", () => {
     });
     expect(
       await putBridges.handle({
+        params: ownerParams,
         query: {},
         cookies: { yomawari_session: "s1" },
         body: "bad",
@@ -726,6 +784,7 @@ describe("createApiRoutes", () => {
     });
     expect(
       await putBridges.handle({
+        params: ownerParams,
         query: {},
         cookies: { yomawari_session: "old" },
         body: { bridges: [] },
@@ -827,33 +886,49 @@ describe("createApiRoutes", () => {
     });
   });
 
-  it("routes GET /api/location for a logged-in character only, with noStore", async () => {
+  it("routes GET /api/v1/characters/:characterId/location for a logged-in character only, with noStore", async () => {
     const current = route(LOCATION_PATH);
 
-    expect(await current.handle({ query: {}, cookies: { yomawari_session: "s1" } })).toEqual({
+    expect(
+      await current.handle({ params: ownerParams, query: {}, cookies: { yomawari_session: "s1" } }),
+    ).toEqual({
       status: 200,
       body: { status: "located", systemId: 30000142 },
       cookies: [],
       noStore: true,
     });
-    expect(await current.handle(noCookies)).toEqual({
+    expect(await current.handle({ params: ownerParams, ...noCookies })).toEqual({
       status: 401,
       body: apiError("unauthorized", "Login required"),
       cookies: [],
       noStore: true,
     });
-    expect(await current.handle({ query: {}, cookies: { yomawari_session: "old" } })).toMatchObject(
-      { status: 401, cookies: [{ name: "yomawari_session", value: "", maxAgeSeconds: 0 }] },
-    );
+    expect(
+      await current.handle({
+        params: ownerParams,
+        query: {},
+        cookies: { yomawari_session: "old" },
+      }),
+    ).toMatchObject({
+      status: 401,
+      cookies: [{ name: "yomawari_session", value: "", maxAgeSeconds: 0 }],
+    });
+    expect(
+      await current.handle({
+        params: { characterId: "999" },
+        query: {},
+        cookies: { yomawari_session: "s1" },
+      }),
+    ).toMatchObject({ status: 403, body: { error: { code: "forbidden" } } });
   });
 
-  it("answers GET /api/location with 503 when the refresh failed, 401 when the session just ended", async () => {
+  it("answers GET /api/v1/characters/:characterId/location with 503 when the refresh failed, 401 when the session just ended", async () => {
     const withEsiToken = (esiToken: ApiControllers["auth"]["esiToken"]) =>
       find(
         "GET",
         LOCATION_PATH,
         createApiRoutes({ ...controllers, auth: { ...auth, esiToken } }, { secureCookies: false }),
-      ).handle({ query: {}, cookies: { yomawari_session: "s1" } });
+      ).handle({ params: ownerParams, query: {}, cookies: { yomawari_session: "s1" } });
 
     expect(
       await withEsiToken(() =>
@@ -872,24 +947,42 @@ describe("createApiRoutes", () => {
     const session = { yomawari_session: "s1" };
     const information = find("POST", GAME_INFORMATION_PATH);
 
-    expect(await route(GAME_ONLINE_PATH).handle({ query: {}, cookies: session })).toMatchObject({
+    expect(
+      await route(GAME_ONLINE_PATH).handle({ params: ownerParams, query: {}, cookies: session }),
+    ).toMatchObject({
       status: 200,
       noStore: true,
     });
     expect(
-      await find("POST", GAME_WAYPOINT_PATH).handle({ query: {}, cookies: session, body: {} }),
+      await find("POST", GAME_WAYPOINT_PATH).handle({
+        params: ownerParams,
+        query: {},
+        cookies: session,
+        body: {},
+      }),
     ).toEqual({ status: 200, body: { status: "sent" }, cookies: [], noStore: true });
     // The session's character reaches the controller, and its refusal becomes a 403.
-    expect(await information.handle({ query: {}, cookies: session, body: 90000001 })).toMatchObject(
-      { status: 200 },
-    );
-    expect(await information.handle({ query: {}, cookies: session, body: 1 })).toMatchObject({
+    expect(
+      await information.handle({
+        params: ownerParams,
+        query: {},
+        cookies: session,
+        body: 90000001,
+      }),
+    ).toMatchObject({ status: 200 });
+    expect(
+      await information.handle({ params: ownerParams, query: {}, cookies: session, body: 1 }),
+    ).toMatchObject({
       status: 403,
     });
     for (const path of [GAME_WAYPOINT_PATH, GAME_INFORMATION_PATH]) {
-      expect(await find("POST", path).handle(noCookies)).toMatchObject({ status: 401 });
+      expect(await find("POST", path).handle({ params: ownerParams, ...noCookies })).toMatchObject({
+        status: 401,
+      });
     }
-    expect(await route(GAME_ONLINE_PATH).handle(noCookies)).toMatchObject({ status: 401 });
+    expect(
+      await route(GAME_ONLINE_PATH).handle({ params: ownerParams, ...noCookies }),
+    ).toMatchObject({ status: 401 });
   });
 
   it("routes GET /api/activity/systems to the activity controller and maps unavailable to 503", async () => {

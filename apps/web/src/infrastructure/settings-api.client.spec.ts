@@ -19,18 +19,18 @@ describe("SettingsApiClient", () => {
   it("loads the user's settings with GET", async () => {
     const fetchFn = answering(200, sample);
 
-    const result = await new SettingsApiClient(fetchFn).get();
+    const result = await new SettingsApiClient(fetchFn).get(90000001);
 
-    expect(fetchFn).toHaveBeenCalledWith("/api/settings");
+    expect(fetchFn).toHaveBeenCalledWith("/api/v1/characters/90000001/settings");
     expect(result).toEqual({ kind: "ok", value: sample });
   });
 
   it("saves settings with PUT and JSON content type", async () => {
     const fetchFn = answering(200, sample);
 
-    const result = await new SettingsApiClient(fetchFn).update(sample);
+    const result = await new SettingsApiClient(fetchFn).update(90000001, sample);
 
-    expect(fetchFn).toHaveBeenCalledWith("/api/settings", {
+    expect(fetchFn).toHaveBeenCalledWith("/api/v1/characters/90000001/settings", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(sample),
@@ -45,7 +45,7 @@ describe("SettingsApiClient", () => {
   ] as const)("returns the %s error code from an error body", async (_name, status, code, msg) => {
     const fetchFn = answering(status, { error: { code, message: msg } });
 
-    expect(await new SettingsApiClient(fetchFn).get()).toEqual({ kind: "error", code });
+    expect(await new SettingsApiClient(fetchFn).get(90000001)).toEqual({ kind: "error", code });
   });
 
   it.each([
@@ -60,7 +60,7 @@ describe("SettingsApiClient", () => {
     ["non-string intelChannels", 200, { ...sample, intelChannels: [123] }],
     ["a failed status without an error body", 502, sample],
   ])("treats %s as internal", async (_name, status, body) => {
-    expect(await new SettingsApiClient(answering(status, body)).get()).toEqual({
+    expect(await new SettingsApiClient(answering(status, body)).get(90000001)).toEqual({
       kind: "error",
       code: "internal",
     });
@@ -72,8 +72,11 @@ describe("SettingsApiClient", () => {
       Promise.resolve(new Response("<html>error</html>", { status: 500 })),
     );
 
-    expect(await new SettingsApiClient(offline).get()).toEqual({ kind: "error", code: "internal" });
-    expect(await new SettingsApiClient(notJson).update(sample)).toEqual({
+    expect(await new SettingsApiClient(offline).get(90000001)).toEqual({
+      kind: "error",
+      code: "internal",
+    });
+    expect(await new SettingsApiClient(notJson).update(90000001, sample)).toEqual({
       kind: "error",
       code: "internal",
     });

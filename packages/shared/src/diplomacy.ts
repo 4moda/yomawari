@@ -4,7 +4,7 @@
  * (`personalized: true`), or all `neutral` (`personalized: false`) when unauthenticated or when
  * ESI contacts cannot be loaded. Errors: ApiErrorResponse (api-error.ts).
  */
-export const DIPLOMACY_SOVEREIGNTY_PATH = "/api/diplomacy/sovereignty";
+export const DIPLOMACY_SOVEREIGNTY_PATH = "/api/v1/sovereignties";
 
 /** Standing relation of a sovereignty holder to the viewer. */
 export type DiplomacyRelation = "friendly" | "neutral" | "hostile";

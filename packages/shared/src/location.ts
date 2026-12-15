@@ -4,7 +4,11 @@
  * ESI (or the token refresh) fails it is `unavailable` (503). Errors: ApiErrorResponse.
  * ESI updates the location about every 5 seconds, so polling more often gains nothing.
  */
-export const LOCATION_PATH = "/api/location";
+export const LOCATION_PATH = "/api/v1/characters/:characterId/location";
+
+export function locationPath(characterId: number): string {
+  return `/api/v1/characters/${String(characterId)}/location`;
+}
 
 /**
  * Body of `GET /api/location`. `scopeMissing`: ESI cannot be asked until the user logs in again,

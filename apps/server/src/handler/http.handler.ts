@@ -36,7 +36,7 @@ export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHand
   });
   for (const route of routes) {
     app.on(route.method, route.path, async (c) => {
-      const request = { query: c.req.query(), cookies: getCookie(c) };
+      const request = { params: c.req.param(), query: c.req.query(), cookies: getCookie(c) };
       const refusal = await route.refuse?.(request);
       if (refusal != null) {
         await discardBody(c.req.raw, route.maxBodyBytes ?? MAX_BODY_BYTES);

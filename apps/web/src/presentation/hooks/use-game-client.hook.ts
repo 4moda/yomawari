@@ -73,7 +73,7 @@ export function useGameClient(character: { id: number; name: string } | null) {
           : [{ id, name, online: online?.characterId === id ? online.online : null }],
       refresh: () => {
         if (id === null) return;
-        void api.online().then((result) => {
+        void api.online(id).then((result) => {
           setOnline({
             characterId: id,
             online: result.kind === "ok" ? result.value.online : null,

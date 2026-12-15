@@ -5,7 +5,11 @@ import type { SecurityBand } from "./map";
  * GET returns the saved jump bridges (empty list when unsaved); PUT replaces them.
  * Requires an active session. Errors: ApiErrorResponse (api-error.ts).
  */
-export const JUMP_BRIDGES_PATH = "/api/jump-bridges";
+export const JUMP_BRIDGES_PATH = "/api/v1/characters/:characterId/jump-bridges";
+
+export function jumpBridgesPath(characterId: number): string {
+  return `/api/v1/characters/${String(characterId)}/jump-bridges`;
+}
 
 /** Maximum number of Ansiblex jump bridges one owner may register. */
 export const JUMP_BRIDGES_MAX = 200;

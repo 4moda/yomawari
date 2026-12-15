@@ -24,10 +24,10 @@ const updated: SettingsDto = {
   locale: "en",
 };
 
-function render(api: SettingsApi) {
+function render(api: SettingsApi, characterId: number | null | undefined = 91000001) {
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(SettingsApiProvider, { api, children });
-  return renderHook(() => useSettings(), { wrapper });
+  return renderHook(() => useSettings(characterId), { wrapper });
 }
 
 describe("useSettings", () => {

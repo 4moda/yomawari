@@ -21,7 +21,7 @@ describe("DiplomacyApiClient", () => {
 
     const result = await new DiplomacyApiClient(fetchFn).sovereignty();
 
-    expect(fetchFn).toHaveBeenCalledWith("/api/diplomacy/sovereignty");
+    expect(fetchFn).toHaveBeenCalledWith("/api/v1/sovereignties");
     expect(result).toEqual({ kind: "ok", value: sample });
   });
 

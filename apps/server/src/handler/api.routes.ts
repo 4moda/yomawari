@@ -46,6 +46,8 @@ import type { ThreatController } from "../presentation/threat/threat.controller"
 
 /** What a route reads from a request. */
 export interface ApiRequest {
+  /** Path parameters from the route template (e.g. `:characterId`, `:systemId`). */
+  readonly params?: Readonly<Record<string, string>>;
   /** One value per name; a repeated name keeps its first value. */
   readonly query: Readonly<Record<string, string>>;
   readonly cookies: Readonly<Record<string, string>>;
@@ -76,7 +78,7 @@ export type ApiReply = (
 
 /** One API endpoint: which request it answers and which controller call answers it. */
 export interface ApiRoute {
-  readonly method: "GET" | "POST" | "PUT";
+  readonly method: "GET" | "POST" | "PUT" | "DELETE";
   readonly path: string;
   /** The largest request body taken, when the handler's default is too small. */
   readonly maxBodyBytes?: number;
@@ -165,9 +167,43 @@ export function createApiRoutes(
     noStore: true,
   });
 
-  /** For what needs the character's own ESI token: 401 without a session, never stored. */
+  const checkOwnerParam = (
+    params: ApiRequest["params"],
+    characterId: NonNullable<AuthSessionResult["characterId"]>,
+  ): ApiReply | null => {
+    const raw = params?.["characterId"];
+    if (raw === undefined || !/^[1-9]\d*$/.test(raw)) {
+      return {
+        status: 400,
+        body: apiError("badRequest", "characterId must be a positive integer"),
+        cookies: [],
+        noStore: true,
+      };
+    }
+    const parsed = Number(raw);
+    if (!Number.isSafeInteger(parsed)) {
+      return {
+        status: 400,
+        body: apiError("badRequest", "characterId must be a positive integer"),
+        cookies: [],
+        noStore: true,
+      };
+    }
+    if (parsed !== characterId) {
+      return {
+        status: 403,
+        body: apiError("forbidden", "The session is another character's"),
+        cookies: [],
+        noStore: true,
+      };
+    }
+    return null;
+  };
+
+  /** For what needs the character's own ESI token: 401 without a session, 403 for another character. */
   const asCharacter = async (
     cookies: ApiRequest["cookies"],
+    params: ApiRequest["params"],
     call: (
       esi: Awaited<ReturnType<typeof auth.esiToken>>,
       characterId: NonNullable<AuthSessionResult["characterId"]>,
@@ -181,6 +217,8 @@ export function createApiRoutes(
     });
     const { characterId, clearSession } = await auth.authenticate(cookieValues(cookies));
     if (characterId === null) return loginRequired(clearSession);
+    const mismatch = checkOwnerParam(params, characterId);
+    if (mismatch !== null) return mismatch;
     const esi = await auth.esiToken(cookieValues(cookies));
     // The session ended between the two reads.
     if (esi.clearSession) return loginRequired(true);
@@ -193,12 +231,16 @@ export function createApiRoutes(
     {
       method: "GET",
       path: NEIGHBORHOOD_PATH,
-      handle: async ({ query, cookies }) => {
+      handle: async ({ params, query, cookies }) => {
+        const withSystem = { ...query, system: params?.["systemId"] ?? "" };
         if (cookies[sessionName] === undefined || query["jumpBridges"] === "false") {
-          return reply(controllers.map.neighborhood(query));
+          return reply(controllers.map.neighborhood(withSystem));
         }
         const authResult = await auth.authenticate(cookieValues(cookies));
-        const body = await controllers.map.neighborhood(query, authResult.characterId ?? undefined);
+        const body = await controllers.map.neighborhood(
+          withSystem,
+          authResult.characterId ?? undefined,
+        );
         return {
           status: statusOf(body),
           body,
@@ -250,7 +292,7 @@ export function createApiRoutes(
     },
     {
       // The handler refuses it from other origins (ADR 0010).
-      method: "POST",
+      method: "DELETE",
       path: AUTH_LOGOUT_PATH,
       handle: async ({ cookies }) => ({
         status: 200,
@@ -262,7 +304,18 @@ export function createApiRoutes(
     {
       method: "GET",
       path: SETTINGS_PATH,
-      handle: async ({ cookies }) => {
+      handle: async ({ params, cookies }) => {
+        const authResult = await auth.authenticate(cookieValues(cookies));
+        if (authResult.characterId === null) {
+          return {
+            status: 401,
+            body: apiError("unauthorized", "Login required"),
+            cookies: authResult.clearSession ? [cookie(sessionName, "", 0)] : [],
+            noStore: true,
+          };
+        }
+        const mismatch = checkOwnerParam(params, authResult.characterId);
+        if (mismatch !== null) return mismatch;
         const { body, clearSession } = await settings.get(cookieValues(cookies));
         return {
           status: statusOf(body),
@@ -276,7 +329,18 @@ export function createApiRoutes(
       // The handler refuses it from other origins (ADR 0010).
       method: "PUT",
       path: SETTINGS_PATH,
-      handle: async ({ cookies, body: requestBody }) => {
+      handle: async ({ params, cookies, body: requestBody }) => {
+        const authResult = await auth.authenticate(cookieValues(cookies));
+        if (authResult.characterId === null) {
+          return {
+            status: 401,
+            body: apiError("unauthorized", "Login required"),
+            cookies: authResult.clearSession ? [cookie(sessionName, "", 0)] : [],
+            noStore: true,
+          };
+        }
+        const mismatch = checkOwnerParam(params, authResult.characterId);
+        if (mismatch !== null) return mismatch;
         const { body, clearSession } = await settings.update(cookieValues(cookies), requestBody);
         return {
           status: statusOf(body),
@@ -289,7 +353,7 @@ export function createApiRoutes(
     {
       method: "GET",
       path: JUMP_BRIDGES_PATH,
-      handle: async ({ cookies }) => {
+      handle: async ({ params, cookies }) => {
         const authResult = await auth.authenticate(cookieValues(cookies));
         if (authResult.characterId === null) {
           return {
@@ -299,6 +363,8 @@ export function createApiRoutes(
             noStore: true,
           };
         }
+        const mismatch = checkOwnerParam(params, authResult.characterId);
+        if (mismatch !== null) return mismatch;
         const body = await jumpBridges.get(authResult.characterId);
         return { status: statusOf(body), body, cookies: [], noStore: true };
       },
@@ -307,7 +373,7 @@ export function createApiRoutes(
       // The handler refuses it from other origins (ADR 0010).
       method: "PUT",
       path: JUMP_BRIDGES_PATH,
-      handle: async ({ cookies, body: requestBody }) => {
+      handle: async ({ params, cookies, body: requestBody }) => {
         const authResult = await auth.authenticate(cookieValues(cookies));
         if (authResult.characterId === null) {
           return {
@@ -317,6 +383,8 @@ export function createApiRoutes(
             noStore: true,
           };
         }
+        const mismatch = checkOwnerParam(params, authResult.characterId);
+        if (mismatch !== null) return mismatch;
         const body = await jumpBridges.update(authResult.characterId, requestBody);
         return { status: statusOf(body), body, cookies: [], noStore: true };
       },
@@ -408,19 +476,21 @@ export function createApiRoutes(
     {
       method: "GET",
       path: LOCATION_PATH,
-      handle: ({ cookies }) => asCharacter(cookies, (esi) => controllers.location.current(esi)),
+      handle: ({ params, cookies }) =>
+        asCharacter(cookies, params, (esi) => controllers.location.current(esi)),
     },
     {
       method: "GET",
       path: GAME_ONLINE_PATH,
-      handle: ({ cookies }) => asCharacter(cookies, (esi) => controllers.gameClient.online(esi)),
+      handle: ({ params, cookies }) =>
+        asCharacter(cookies, params, (esi) => controllers.gameClient.online(esi)),
     },
     {
       // Writes to the game client. The handler refuses it from other origins (ADR 0010).
       method: "POST",
       path: GAME_WAYPOINT_PATH,
-      handle: ({ cookies, body }) =>
-        asCharacter(cookies, (esi, characterId) =>
+      handle: ({ params, cookies, body }) =>
+        asCharacter(cookies, params, (esi, characterId) =>
           controllers.gameClient.waypoint(body, characterId, esi),
         ),
     },
@@ -428,8 +498,8 @@ export function createApiRoutes(
       // Writes to the game client. The handler refuses it from other origins (ADR 0010).
       method: "POST",
       path: GAME_INFORMATION_PATH,
-      handle: ({ cookies, body }) =>
-        asCharacter(cookies, (esi, characterId) =>
+      handle: ({ params, cookies, body }) =>
+        asCharacter(cookies, params, (esi, characterId) =>
           controllers.gameClient.information(body, characterId, esi),
         ),
     },

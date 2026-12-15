@@ -22,7 +22,7 @@ export function useJumpBridges(characterId: number | null): readonly [number, nu
     if (characterId === null) return;
     let current = true;
     void api
-      .get()
+      .get(characterId)
       .catch(() => null)
       .then((result) => {
         if (!current) return;
