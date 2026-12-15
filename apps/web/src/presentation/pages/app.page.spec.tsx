@@ -28,6 +28,8 @@ import { MapApiProvider } from "../providers/map-api.provider";
 import { SettingsApiProvider } from "../providers/settings-api.provider";
 import { ThreatApiProvider } from "../providers/threat-api.provider";
 import { UniverseSourceProvider } from "../providers/universe-source.provider";
+import { useAuth } from "../hooks/use-auth.hook";
+import { useLoginFailed } from "../hooks/use-login-failed.hook";
 import { AppPage } from "./app.page";
 
 const jita = {
@@ -88,7 +90,7 @@ const pilot = {
     characterName: "Some Pilot",
     scopes: [],
     createdAt: "2026-12-08T12:00:00.000Z",
-    expiresAt: "2027-01-07T12:00:00.000Z",
+    expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
   },
 };
 
@@ -285,6 +287,12 @@ const intel: IntelApi = {
     }),
 };
 
+function TestAppPage() {
+  const auth = useAuth();
+  const loginFailed = useLoginFailed();
+  return <AppPage auth={auth} loginFailed={loginFailed} page="intel" pasteEnabled={false} />;
+}
+
 function show(
   api: MapApi,
   source: UniverseSource = universe,
@@ -295,7 +303,7 @@ function show(
   threat: ThreatApi = fakeThreat(),
   location: LocationApi = fakeLocation(),
 ) {
-  render(<AppPage page="intel" pasteEnabled={false} />, {
+  render(<TestAppPage />, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <I18nProvider>
         <GameClientApiProvider api={noGame}>

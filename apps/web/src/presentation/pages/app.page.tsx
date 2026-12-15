@@ -10,7 +10,7 @@ import type { MapColorMode } from "../atoms/map-mode-switch.component";
 import { useActivity } from "../hooks/use-activity.hook";
 import { useAlertsStopped } from "../hooks/use-alerts-stopped.hook";
 import { useApiResult } from "../hooks/use-api-result.hook";
-import { useAuth } from "../hooks/use-auth.hook";
+import type { Auth } from "../hooks/use-auth.hook";
 import { useCurrentSettings } from "../hooks/use-current-settings.hook";
 import { useEnemyAlerts } from "../hooks/use-enemy-alerts.hook";
 import { useFeedFilter } from "../hooks/use-feed-filter.hook";
@@ -23,7 +23,6 @@ import { useOwnWindow } from "../hooks/use-own-window.hook";
 import { useJumpBridges } from "../hooks/use-jump-bridges.hook";
 import { useKillReports } from "../hooks/use-kill-reports.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
-import { useLoginFailed } from "../hooks/use-login-failed.hook";
 import { usePlayerLocation } from "../hooks/use-player-location.hook";
 import { useSoundLocked } from "../hooks/use-sound-locked.hook";
 import { useSovereignty } from "../hooks/use-sovereignty.hook";
@@ -55,6 +54,8 @@ interface AppPageProps {
   readonly page: AppPageName;
   /** Whether a paste is taken as the Local list: not under the about page or the settings. */
   readonly pasteEnabled: boolean;
+  readonly auth: Auth;
+  readonly loginFailed: boolean;
 }
 
 /**
@@ -63,7 +64,7 @@ interface AppPageProps {
  * stay mounted, and the alerts sound and show on both. The header has the menu, the EVE Online
  * login and the link to the about page; the system search is one of the map's buttons.
  */
-export function AppPage({ page, pasteEnabled }: AppPageProps) {
+export function AppPage({ page, pasteEnabled, auth, loginFailed }: AppPageProps) {
   const { t } = useTranslation();
   const [text, setText] = useState("");
   // The selected system, ringed on the map (a click, a search pick or following); null for none.
@@ -80,7 +81,6 @@ export function AppPage({ page, pasteEnabled }: AppPageProps) {
     api.searchSystems(query),
   );
   const universe = useUniverse();
-  const auth = useAuth();
   const session = auth.state.status === "ok" ? auth.state.value.session : null;
   const characterId = session?.characterId ?? null;
   // The logged-in character's Ansiblex jump bridges, drawn on the map; none while logged out.
@@ -156,7 +156,6 @@ export function AppPage({ page, pasteEnabled }: AppPageProps) {
         : colorMode === "threats"
           ? gangs.status
           : "idle";
-  const loginFailed = useLoginFailed();
   const systemsById = useMemo(
     () =>
       universe.status === "ok"

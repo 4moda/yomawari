@@ -39,6 +39,7 @@ import { HealthController } from "../presentation/health/health.controller";
 import type { AuthController } from "../presentation/identity/auth.controller";
 import { toCharacterId } from "../shared-kernel/character-id.value";
 import { createApiRoutes, type ApiControllers, type ApiRoute } from "./api.routes";
+import { createHttpHandler } from "./http.handler";
 
 /** Knows system 7 only; a system that is not a number is a bad request, "500" fails. */
 const map: Pick<MapController, "neighborhood"> = {
@@ -1201,6 +1202,21 @@ describe("createApiRoutes", () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
+  it("requires an active session on every protected HTTP route before reading the body", async () => {
+    const app = createHttpHandler(routes, { webOrigin: "http://localhost:5173" });
+    for (const { method, path, access } of routes) {
+      if (access !== "session") continue;
+      const url = path.replace(/:[A-Za-z0-9_]+(?:\{[^}]+\})?/g, "7");
+      const response = await app.request(url, {
+        method,
+        ...(method === "GET" ? {} : { body: "malformed JSON" }),
+      });
+      expect(response.status, `${method} ${path}`).toBe(401);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(await response.json()).toMatchObject({ error: { code: "unauthorized" } });
+    }
+  });
+
   it("matches docs/cloud/openapi.yaml 1-to-1 by method, path, and response status codes (excluding x-planned, x-cloud-only, and x-legacy status codes)", () => {
     const specPath = resolve(import.meta.dirname, "../../../../docs/cloud/openapi.yaml");
     const doc = parseYaml(readFileSync(specPath, "utf8")) as {
@@ -1217,6 +1233,7 @@ describe("createApiRoutes", () => {
       "trace",
     ]);
     const specKeys: string[] = [];
+    const specAccess = new Map<string, ApiRoute["access"]>();
     const specResponses = new Map<string, number[]>();
     for (const [path, pathItem] of Object.entries(doc.paths ?? {})) {
       for (const [method, rawOp] of Object.entries(pathItem)) {
@@ -1226,6 +1243,11 @@ describe("createApiRoutes", () => {
         if (Boolean(operation["x-planned"]) || Boolean(operation["x-cloud-only"])) continue;
         const key = `${method.toUpperCase()} ${path}`;
         specKeys.push(key);
+        const security = operation["security"];
+        specAccess.set(
+          key,
+          Array.isArray(security) && security.length === 0 ? "public" : "session",
+        );
         if (operation["x-legacy"] !== undefined && operation["x-legacy"] !== false) continue;
         const responses = (operation["responses"] ?? {}) as Record<string, unknown>;
         const codes = Object.entries(responses)
@@ -1249,6 +1271,7 @@ describe("createApiRoutes", () => {
 
     const routeKeys = routes.map(toSpecKey);
     expect(routeKeys.sort()).toEqual(specKeys.sort());
+    expect(new Map(routes.map((route) => [toSpecKey(route), route.access]))).toEqual(specAccess);
 
     const routeResponses = new Map(
       routes

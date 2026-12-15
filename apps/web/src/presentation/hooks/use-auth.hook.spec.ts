@@ -12,7 +12,7 @@ const pilot = {
     characterName: "Some Pilot",
     scopes: [],
     createdAt: "2026-12-08T12:00:00.000Z",
-    expiresAt: "2027-01-07T12:00:00.000Z",
+    expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
   },
 };
 const loggedOut = { loginAvailable: true, session: null };
@@ -101,6 +101,26 @@ describe("useAuth", () => {
     await waitFor(() => {
       expect(result.current.state).toEqual({ status: "error" });
     });
+  });
+
+  it("hides the session at its advertised expiry after a long-lived login", async () => {
+    vi.useFakeTimers();
+    const duration = 30 * 86_400_000;
+    const expiresAt = new Date(Date.now() + duration).toISOString();
+    const me = {
+      ...pilot,
+      session: { ...pilot.session, expiresAt },
+    };
+    const { result } = render({
+      me: () => Promise.resolve({ kind: "ok", value: me }),
+      logout: () => Promise.reject(new Error("not used")),
+    });
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+    await pass(duration - 1);
+    expect(result.current.state).toEqual({ status: "ok", value: me });
+    await pass(1);
+    expect(result.current.state).toEqual({ status: "ok", value: loggedOut });
   });
 
   it("logs out and clears the session without asking again", async () => {

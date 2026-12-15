@@ -32,7 +32,7 @@ function fakeAuth(loginAvailable = true): AuthApi {
             characterName: "Some Pilot",
             scopes: [],
             createdAt: "2026-12-08T12:00:00.000Z",
-            expiresAt: "2027-01-07T12:00:00.000Z",
+            expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
           },
         },
       }),

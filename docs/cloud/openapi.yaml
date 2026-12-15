@@ -410,6 +410,7 @@ paths:
         - { name: systemId, in: query, required: true, schema: { type: integer } }
       responses:
         "200": { description: The current type SovereigntyHolderResponse }
+        "401": { $ref: "#/components/responses/Error" }
   /api/activity/kills:
     get:
       summary: Legacy. A system's recent killmails (replaced by the file)
@@ -418,6 +419,7 @@ paths:
         - { name: systemId, in: query, required: true, schema: { type: integer } }
       responses:
         "200": { description: The current type SystemKillsResponse }
+        "401": { $ref: "#/components/responses/Error" }
   /api/activity/recent-kills:
     get:
       summary: Legacy. Recent killmails of the last minutes (replaced by the file)
@@ -426,30 +428,35 @@ paths:
         - { name: minutes, in: query, schema: { type: integer } }
       responses:
         "200": { description: The current type RecentKillsResponse }
+        "401": { $ref: "#/components/responses/Error" }
   /api/threats/gangs:
     get:
       summary: Legacy. Detected gangs (moves to the browser)
       x-legacy: R7
       responses:
         "200": { description: The current type GangsResponse }
+        "401": { $ref: "#/components/responses/Error" }
   /api/local/analyze:
     post:
       summary: Legacy. Analyze a pasted Local list (removed in R7)
       x-legacy: R7
       responses:
         "200": { description: The current type LocalAnalyzeResponse }
+        "401": { $ref: "#/components/responses/Error" }
   /api/ingest/events:
     post:
       summary: Legacy. Receive Intel log lines (the browser interprets them)
       x-legacy: R8
       responses:
         "200": { description: The current type IngestEventsResponse }
+        "401": { $ref: "#/components/responses/Error" }
   /api/intel/reports:
     get:
       summary: Legacy. Intel reports (the browser keeps them)
       x-legacy: R8
       responses:
         "200": { description: The current type IntelReportsResponse }
+        "401": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     session:

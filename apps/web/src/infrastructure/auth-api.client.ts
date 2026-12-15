@@ -15,7 +15,7 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z.object({
       characterName: z.string(),
       scopes: z.array(z.string()),
       createdAt: z.string(),
-      expiresAt: z.string(),
+      expiresAt: z.iso.datetime(),
     })
     .nullable(),
 });

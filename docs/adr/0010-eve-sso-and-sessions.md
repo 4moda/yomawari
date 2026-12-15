@@ -9,7 +9,7 @@
 - CCP に登録した Web アプリとして、OAuth 2.0 の認可コード方式でログインする。Client Secret（Basic の認証）に加えて PKCE（S256）も使う。
   - CCP の[文書](https://developers.eveonline.com/docs/services/sso/#authorization-code)は、Web アプリには Basic を、ネイティブのアプリには Basic の代わりに PKCE を示し、両方を一緒に使うことは書いていない。2026-12-07 の本物のログインで、両方を一緒に使っても通ることを確かめた（CCP が断るようになったら、Basic を残して PKCE を外す）。
 - CCP の古い文書「Refreshing access tokens」は、スコープを求めたときにだけリフレッシュトークンを返すと書いている。しかし 2026-12-07 の本物のログインでは、スコープを付けない（`scope` の引数のない）ログインが通り、リフレッシュトークンも返った（ログに `scopes: none, refresh token: yes`）。文書のとおり返らないこともありうるので、セッションのリフレッシュトークンは、ないこともある形のままにする。あればログアウトで取り消し、なければ取り消さない。
-- 設定は環境変数から読む。手元では、git に入らない `apps/server/.env` を `main.ts` が Node の組み込みの `process.loadEnvFile` で読み（ファイルがあるときだけ。先に設定された変数が勝つ。`YOMAWARI_NO_ENV_FILE=1` で読まない。E2E はこれで SSO なしで動く）、値のない `apps/server/.env.example` をコミットする。`tsx` で起動しても読めることを確かめた。名前は、この PC のほかの道具と重ならないよう `EVE_SSO_` で始める。
+- 設定は環境変数から読む。手元では、git に入らない `apps/server/.env` を `main.ts` が Node の組み込みの `process.loadEnvFile` で読み（ファイルがあるときだけ。先に設定された変数が勝つ。`YOMAWARI_NO_ENV_FILE=1` で読まない。E2E は専用の起動入口で偽の SSO を使う）、値のない `apps/server/.env.example` をコミットする。`tsx` で起動しても読めることを確かめた。名前は、この PC のほかの道具と重ならないよう `EVE_SSO_` で始める。
 
   | 名前 | 中身 |
   |---|---|
@@ -17,7 +17,7 @@
   | `EVE_SSO_CALLBACK_URL` | 既定は `http://localhost:5173/api/auth/callback`（Vite の proxy を通り、Cookie が画面と同じオリジンになる）。コールバックの URL は、いつも web のオリジンの上に置く（Cookie を web のものにするため）。CCP のアプリにも同じ URL を登録する |
 
 - ESI のスコープは設定にせず、コードに持つ（2026-12-13 に `EVE_SSO_SCOPES` をやめた。`.env` に残った行は読まない）。何が要るかはアプリが知っていて、設定に書き漏らすと機能が黙って欠けるため。各機能が、自分のポートの隣にスコープの定数を置き、`composition-root.ts` の `ESI_SCOPES` にまとめて、ログインでいつも全部を求める。使うスコープだけを入れる。例外として、作る予定の機能（イシュー #76、#48）の5つは、入り直しを1回で済ませるために先に求める（2026-12-14、利用者の判断）。CCP のアプリへの登録は今も要る（登録のないスコープがあると、ログインは `invalid_scope` で失敗する。一覧は README）。スコープが少ないときに作ったセッションはそのまま使え、足りない機能だけが使えない（ログインし直すと足りる）。
-- ID か Secret がなくてもサーバーは起動する。そのとき、ログインの API は 503（`unavailable`、「SSO not configured」）を返し、web の見出しにはログインのボタンを出さない（何も出さない）。
+- ID か Secret がなくてもサーバーは起動する。そのとき、ログインの API は 503（`unavailable`、「SSO not configured」）を返し、web はログイン画面に設定が必要なことを表示する。ローカルを含む公開範囲は [0024](0024-cloud-auth.md) のとおり。
 - ログインが終わると、サーバーのログに、キャラクターの ID、許されたスコープ、リフレッシュトークンの有無を1行書く（トークンそのものは書かない）。失敗したら理由を1行書く（利用者が断ったときは、CCP の `error` を、英小文字と `_` だけのときに添える）。セッションの保存に失敗しても、`/?login=failed` へ戻す。
 - 外への HTTP は `fetch` で、User-Agent は `yomawari`、トークンと取り消しの要求は 10 秒で打ち切る。SSO の JSON は infrastructure で zod で確かめる。断られたときは、CCP の `error`（`invalid_grant` など）だけをログに書く。
 

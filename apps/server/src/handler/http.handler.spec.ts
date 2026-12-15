@@ -12,42 +12,49 @@ const routes: readonly ApiRoute[] = [
   {
     method: "GET",
     path: "/api/thing",
+    access: "public",
     responses: [200],
     handle: answer({ status: 200, body: { name: "thing" } }),
   },
   {
     method: "POST",
     path: "/api/thing",
+    access: "public",
     responses: [200],
     handle: answer({ status: 200, body: { saved: true } }),
   },
   {
     method: "PUT",
     path: "/api/echo-body",
+    access: "public",
     responses: [200],
     handle: ({ body }) => Promise.resolve({ status: 200, body: { received: body ?? null } }),
   },
   {
     method: "GET",
     path: "/api/echo",
+    access: "public",
     responses: [200],
     handle: ({ query, cookies }) => Promise.resolve({ status: 200, body: { query, cookies } }),
   },
   {
     method: "GET",
     path: "/api/items/:id",
+    access: "public",
     responses: [200],
     handle: ({ params }) => Promise.resolve({ status: 200, body: { params } }),
   },
   {
     method: "DELETE",
     path: "/api/deletable",
+    access: "public",
     responses: [204],
     handle: answer({ status: 204, noStore: true }),
   },
   {
     method: "POST",
     path: "/api/big",
+    access: "public",
     responses: [200],
     maxBodyBytes: 200 * 1024,
     handle: answer({ status: 200, body: { saved: true } }),
@@ -55,6 +62,7 @@ const routes: readonly ApiRoute[] = [
   {
     method: "POST",
     path: "/api/guarded",
+    access: "public",
     responses: [200, 401],
     refuse: ({ cookies }) =>
       Promise.resolve(cookies["in"] === "1" ? null : { status: 401, body: { refused: true } }),
@@ -63,18 +71,21 @@ const routes: readonly ApiRoute[] = [
   {
     method: "GET",
     path: "/api/missing",
+    access: "public",
     responses: [404],
     handle: answer({ status: 404, body: { gone: true } }),
   },
   {
     method: "GET",
     path: "/api/broken",
+    access: "public",
     responses: [200],
     handle: () => Promise.reject(new Error("secret detail")),
   },
   {
     method: "GET",
     path: "/api/away",
+    access: "public",
     responses: [302],
     handle: answer({
       status: 302,

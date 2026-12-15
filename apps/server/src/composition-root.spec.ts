@@ -143,6 +143,17 @@ function auth(configured: boolean): AppAuth {
   };
 }
 
+async function loginHeaders(app: ReturnType<typeof createApp>) {
+  const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
+    headers: { Cookie: "yomawari_login=st.ver" },
+  });
+  const cookie = callback.headers
+    .getSetCookie()
+    .find((line) => line.startsWith("yomawari_session="));
+  if (cookie === undefined) throw new Error("Fake SSO did not issue a session");
+  return { Cookie: cookie.split(";")[0] ?? "" };
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -165,7 +176,7 @@ describe("ESI_SCOPES", () => {
 });
 
 describe("createApp", () => {
-  const app = createApp(starMap, auth(false));
+  const app = createApp(starMap, auth(true));
 
   it("serves the health check", async () => {
     const response = await app.request(HEALTH_PATH);
@@ -175,7 +186,9 @@ describe("createApp", () => {
   });
 
   it("serves the neighbourhood of a system from the star map", async () => {
-    const response = await app.request(`${neighborhoodPath(30000142)}?jumps=1`);
+    const response = await app.request(`${neighborhoodPath(30000142)}?jumps=1`, {
+      headers: await loginHeaders(app),
+    });
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
@@ -205,8 +218,9 @@ describe("createApp", () => {
   });
 
   it("answers bad query values with 400 and an unknown system with 404", async () => {
-    const bad = await app.request(`${neighborhoodPath(30000142)}?jumps=99`);
-    const unknown = await app.request(neighborhoodPath(30000001));
+    const headers = await loginHeaders(app);
+    const bad = await app.request(`${neighborhoodPath(30000142)}?jumps=99`, { headers });
+    const unknown = await app.request(neighborhoodPath(30000001), { headers });
 
     expect(bad.status).toBe(400);
     expect(await bad.json()).toEqual({
@@ -217,8 +231,9 @@ describe("createApp", () => {
   });
 
   it("serves the system name search from the star map", async () => {
-    const found = await app.request(`${SYSTEM_SEARCH_PATH}?name=JI`);
-    const tooShort = await app.request(`${SYSTEM_SEARCH_PATH}?name=J`);
+    const headers = await loginHeaders(app);
+    const found = await app.request(`${SYSTEM_SEARCH_PATH}?name=JI`, { headers });
+    const tooShort = await app.request(`${SYSTEM_SEARCH_PATH}?name=J`, { headers });
 
     expect(found.status).toBe(200);
     expect(await found.json()).toEqual({
@@ -578,7 +593,7 @@ describe("createApp login", () => {
       { from: 30000144, to: 30000145, kind: "stargate" },
     ]);
 
-    // jumpBridges=false and unauthenticated requests do not include the user's Ansiblex.
+    // jumpBridges=false omits the user's Ansiblex and still requires a session.
     const disabledMap = await app.request(
       `${neighborhoodPath(30000142)}?jumps=1&jumpBridges=false`,
       { headers: sessionHeader },
@@ -586,10 +601,8 @@ describe("createApp login", () => {
     expect(
       ((await disabledMap.json()) as { systems: { id: number }[] }).systems.map((s) => s.id),
     ).toEqual([30000142, 30000144]);
-    const anonMap = await app.request(`${neighborhoodPath(30000142)}?jumps=1`);
-    expect(
-      ((await anonMap.json()) as { systems: { id: number }[] }).systems.map((s) => s.id),
-    ).toEqual([30000142, 30000144]);
+    const anonMap = await app.request(`${neighborhoodPath(30000142)}?jumps=1&jumpBridges=false`);
+    expect(anonMap.status).toBe(401);
 
     // Invalid payloads return 400 badRequest (self-loop, duplicate, wormhole, unknown).
     for (const invalid of [
@@ -849,7 +862,7 @@ describe("createApp diplomacy", () => {
     );
   }
 
-  it("serves neutral sovereignty when unauthenticated, personalized standings when logged in, and evicts tokens on logout", async () => {
+  it("requires a session for sovereignty, personalizes standings, and evicts tokens on logout", async () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     const container = createContainer(starMap, diplomacyAuth);
     container.register(SOVEREIGNTY_SOURCE_TOKEN, { useValue: stubSovereignty });
@@ -857,16 +870,8 @@ describe("createApp diplomacy", () => {
     const app = createAppFromContainer(container, diplomacyAuth);
 
     const anonymous = await app.request(DIPLOMACY_SOVEREIGNTY_PATH);
-    expect(anonymous.status).toBe(200);
+    expect(anonymous.status).toBe(401);
     expect(anonymous.headers.get("cache-control")).toBe("no-store");
-    expect(await anonymous.json()).toEqual({
-      systems: [
-        { systemId: 30001000, relation: "neutral" },
-        { systemId: 30002000, relation: "neutral" },
-        { systemId: 30004759, relation: "neutral" },
-      ],
-      personalized: false,
-    });
 
     const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
       headers: { Cookie: "yomawari_login=st.ver" },
@@ -898,17 +903,9 @@ describe("createApp diplomacy", () => {
     const afterLogout = await app.request(DIPLOMACY_SOVEREIGNTY_PATH, {
       headers: { Cookie: sessionCookie },
     });
-    expect(afterLogout.status).toBe(200);
+    expect(afterLogout.status).toBe(401);
     expect(afterLogout.headers.get("cache-control")).toBe("no-store");
     expect(afterLogout.headers.getSetCookie().join(";")).toContain("yomawari_session=;");
-    expect(await afterLogout.json()).toEqual({
-      systems: [
-        { systemId: 30001000, relation: "neutral" },
-        { systemId: 30002000, relation: "neutral" },
-        { systemId: 30004759, relation: "neutral" },
-      ],
-      personalized: false,
-    });
   });
 
   it("serves the location API: 401 when logged out, 403 scopeMissing without the location scope", async () => {
@@ -938,7 +935,9 @@ describe("createApp diplomacy", () => {
     container.register(CONTACTS_SOURCE_TOKEN, { useValue: stubContacts });
     const app = createAppFromContainer(container, diplomacyAuth);
 
-    const response = await app.request(DIPLOMACY_SOVEREIGNTY_PATH);
+    const response = await app.request(DIPLOMACY_SOVEREIGNTY_PATH, {
+      headers: await loginHeaders(app),
+    });
     expect(response.status).toBe(503);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.json()).toEqual({
@@ -1011,12 +1010,12 @@ describe("createApp activity", () => {
         ]),
     };
 
-    const container = createContainer(starMap, auth(false));
+    const container = createContainer(starMap, auth(true));
     container.register(ACTIVITY_SOURCE_TOKEN, { useValue: stubActivity });
     container.register(KILLMAIL_SOURCE_TOKEN, { useValue: stubKillmails });
-    const app = createAppFromContainer(container, auth(false));
+    const app = createAppFromContainer(container, auth(true));
 
-    const response = await app.request(ACTIVITY_SYSTEMS_PATH);
+    const response = await app.request(ACTIVITY_SYSTEMS_PATH, { headers: await loginHeaders(app) });
     expect(response.status).toBe(200);
     const body = (await response.json()) as { systems: unknown[]; observedAt: string };
     expect(body.systems).toEqual([
@@ -1051,7 +1050,7 @@ describe("createApp activity", () => {
   it("still returns ESI stats when the recent killmail source fails, and returns 503 when ESI fails", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const now = new Date();
-    const container = createContainer(starMap, auth(false));
+    const container = createContainer(starMap, auth(true));
     container.register(ACTIVITY_SOURCE_TOKEN, {
       useValue: {
         fetchSystemActivity: () =>
@@ -1074,9 +1073,9 @@ describe("createApp activity", () => {
         fetchRecentKills: () => Promise.reject(new Error("zKillboard answered 503")),
       },
     });
-    const app = createAppFromContainer(container, auth(false));
+    const app = createAppFromContainer(container, auth(true));
 
-    const degraded = await app.request(ACTIVITY_SYSTEMS_PATH);
+    const degraded = await app.request(ACTIVITY_SYSTEMS_PATH, { headers: await loginHeaders(app) });
     expect(degraded.status).toBe(200);
     const degradedBody = (await degraded.json()) as { systems: unknown[] };
     expect(degradedBody.systems).toEqual([
@@ -1090,7 +1089,7 @@ describe("createApp activity", () => {
       },
     ]);
 
-    const failingContainer = createContainer(starMap, auth(false));
+    const failingContainer = createContainer(starMap, auth(true));
     failingContainer.register(ACTIVITY_SOURCE_TOKEN, {
       useValue: {
         fetchSystemActivity: () => Promise.reject(new Error("ESI answered 503")),
@@ -1103,9 +1102,11 @@ describe("createApp activity", () => {
         historySince: () => null,
       },
     });
-    const failingApp = createAppFromContainer(failingContainer, auth(false));
+    const failingApp = createAppFromContainer(failingContainer, auth(true));
 
-    const unavailable = await failingApp.request(ACTIVITY_SYSTEMS_PATH);
+    const unavailable = await failingApp.request(ACTIVITY_SYSTEMS_PATH, {
+      headers: await loginHeaders(failingApp),
+    });
     expect(unavailable.status).toBe(503);
     expect(await unavailable.json()).toEqual({
       error: {
@@ -1126,7 +1127,7 @@ describe("createApp recent kills", () => {
       shipTypeId: null,
       shipGroupId: null,
     };
-    const container = createContainer(starMap, auth(false));
+    const container = createContainer(starMap, auth(true));
     container.register(KILLMAIL_SOURCE_TOKEN, {
       useValue: {
         blockedUntil: () => null,
@@ -1150,9 +1151,11 @@ describe("createApp recent kills", () => {
     container.register(SHIP_GROUP_SOURCE_TOKEN, {
       useValue: { resolveShipGroups: () => Promise.resolve(new Map([[603, 25]])) },
     });
-    const app = createAppFromContainer(container, auth(false));
+    const app = createAppFromContainer(container, auth(true));
 
-    const response = await app.request(ACTIVITY_RECENT_KILLS_PATH);
+    const response = await app.request(ACTIVITY_RECENT_KILLS_PATH, {
+      headers: await loginHeaders(app),
+    });
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
@@ -1283,7 +1286,7 @@ describe("createApp local", () => {
     );
   }
 
-  it("analyzes pasted local unauthenticated and personalized when logged in, and enforces origin/validation", async () => {
+  it("analyzes pasted local for a session and enforces origin and validation", async () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     const container = createContainer(starMap, localAuth);
     container.register(PILOT_SOURCE_TOKEN, { useValue: stubPilotSource });
@@ -1297,27 +1300,12 @@ describe("createApp local", () => {
     });
     const app = createAppFromContainer(container, localAuth);
 
-    // Unauthenticated: Ally Hunter looks like a neutral hunter -> verdict leave, personalized false.
     const anonRes = await app.request(LOCAL_ANALYZE_PATH, {
       method: "POST",
       headers: { Origin: WEB, "Content-Type": "application/json" },
       body: JSON.stringify({ text: "Ally Hunter\nRookie Miner" }),
     });
-    expect(anonRes.status).toBe(200);
-    expect(anonRes.headers.get("cache-control")).toBe("no-store");
-    const anonBody = (await anonRes.json()) as {
-      verdict: string;
-      reasons: string[];
-      personalized: boolean;
-      pilots: { name: string; relation: string; classification: string }[];
-    };
-    expect(anonBody.verdict).toBe("leave");
-    expect(anonBody.reasons).toEqual(["hunterPresent"]);
-    expect(anonBody.personalized).toBe(false);
-    expect(anonBody.pilots.map((p) => [p.name, p.relation, p.classification])).toEqual([
-      ["Ally Hunter", "neutral", "hunter"],
-      ["Rookie Miner", "neutral", "prey"],
-    ]);
+    expect(anonRes.status).toBe(401);
 
     // Log in: Ally Hunter is now friendly (same corp), so Ally Hunter + Rookie Miner -> safe!
     const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
@@ -1372,7 +1360,7 @@ describe("createApp local", () => {
     // Invalid body -> 400; cross-origin POST -> 403.
     const badRes = await app.request(LOCAL_ANALYZE_PATH, {
       method: "POST",
-      headers: { Origin: WEB, "Content-Type": "application/json" },
+      headers: { Cookie: sessionCookie, Origin: WEB, "Content-Type": "application/json" },
       body: JSON.stringify({}),
     });
     expect(badRes.status).toBe(400);
@@ -1453,12 +1441,12 @@ describe("createApp threats & local gang matching", () => {
         Promise.resolve(createCombatRecord({ kills: 0, losses: 3, recentKillCount72h: 0 })),
     };
 
-    const container = createContainer(starMap, auth(false));
+    const container = createContainer(starMap, auth(true));
     container.register(KILLMAIL_SOURCE_TOKEN, { useValue: stubKills });
     container.register(PILOT_SOURCE_TOKEN, { useValue: stubPilots });
-    const app = createAppFromContainer(container, auth(false));
+    const app = createAppFromContainer(container, auth(true));
 
-    const gangsRes = await app.request(THREAT_GANGS_PATH);
+    const gangsRes = await app.request(THREAT_GANGS_PATH, { headers: await loginHeaders(app) });
     expect(gangsRes.status).toBe(200);
     const gangsBody = (await gangsRes.json()) as {
       gangs: {
@@ -1487,7 +1475,7 @@ describe("createApp threats & local gang matching", () => {
     // because they belong to the active gang!
     const localRes = await app.request(LOCAL_ANALYZE_PATH, {
       method: "POST",
-      headers: { Origin: WEB, "Content-Type": "application/json" },
+      headers: { ...(await loginHeaders(app)), Origin: WEB, "Content-Type": "application/json" },
       body: JSON.stringify({ text: "Gang Scout" }),
     });
     expect(localRes.status).toBe(200);
@@ -1616,7 +1604,13 @@ describe("createApp threats & local gang matching", () => {
     expect((await gangsFor({ Cookie: session })).gangs).toMatchObject([
       { memberIds: [90000201, 90000202, 90000203], lastSource: "intel" },
     ]);
-    expect((await gangsFor({})).gangs).toEqual([]);
-    expect((await gangsFor({ Cookie: "yomawari_session=someone-else" })).gangs).toEqual([]);
+    expect((await app.request(THREAT_GANGS_PATH)).status).toBe(401);
+    expect(
+      (
+        await app.request(THREAT_GANGS_PATH, {
+          headers: { Cookie: "yomawari_session=someone-else" },
+        })
+      ).status,
+    ).toBe(401);
   });
 });

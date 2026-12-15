@@ -249,6 +249,9 @@
     "failedThreats": "Could not load threats."
   },
   "auth": {
+    "checkingSession": "Checking your session…",
+    "sessionCheckFailed": "Could not check your session. Retrying…",
+    "notConfigured": "EVE SSO is not configured.",
     "logIn": "Log in with EVE Online",
     "logOut": "Log out",
     "settings": "Settings",

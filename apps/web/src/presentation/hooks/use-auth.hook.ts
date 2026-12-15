@@ -6,6 +6,7 @@ import { useAuthApi } from "../providers/auth-api.provider";
 export const AUTH_RETRY_MS = 1_000;
 /** The longest wait between two tries. */
 export const AUTH_RETRY_MAX_MS = 60_000;
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 export type AuthState =
   | { readonly status: "loading" }
@@ -39,7 +40,12 @@ export function useAuth(): Auth {
       const result = await api.me().catch(() => null);
       if (!current) return;
       if (result?.kind === "ok") {
-        setState({ status: "ok", value: result.value });
+        const value = result.value;
+        const expiresAt = Date.parse(value.session?.expiresAt ?? "");
+        setState({
+          status: "ok",
+          value: expiresAt <= Date.now() ? { ...value, session: null } : value,
+        });
         return;
       }
       setState({ status: "error" });
@@ -51,6 +57,33 @@ export function useAuth(): Auth {
       clearTimeout(timer);
     };
   }, [api]);
+
+  const session = state.status === "ok" ? state.value.session : null;
+  useEffect(() => {
+    if (session === null) return;
+    const expiresAt = Date.parse(session.expiresAt);
+    let timer: ReturnType<typeof setTimeout>;
+    const checkExpiry = () => {
+      clearTimeout(timer);
+      const remaining = expiresAt - Date.now();
+      if (remaining > 0) {
+        // A 30-day session exceeds the longest delay supported by setTimeout.
+        timer = setTimeout(checkExpiry, Math.min(remaining, MAX_TIMEOUT_MS));
+        return;
+      }
+      setState((current) =>
+        current.status === "ok" && current.value.session === session
+          ? { status: "ok", value: { ...current.value, session: null } }
+          : current,
+      );
+    };
+    checkExpiry();
+    window.addEventListener("focus", checkExpiry);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("focus", checkExpiry);
+    };
+  }, [session]);
 
   const logOut = useCallback(async () => {
     setLoggingOut(true);
