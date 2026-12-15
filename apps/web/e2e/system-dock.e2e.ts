@@ -1,0 +1,353 @@
+import { expect, test } from "./support/browser.fixture";
+import { expectSameScale, onScreen } from "./support/map-geometry";
+import { openSearch } from "./support/system-search";
+
+test("the dock below the map sums up the selected system and lists its kills (server mocked)", async ({
+  page,
+}) => {
+  const observedAt = "2026-12-12T12:00:00.000Z";
+  await page.route("**/api/v1/system-activities", (route) =>
+    route.fulfill({
+      json: {
+        systems: [
+          {
+            systemId: 30000142,
+            shipJumps: 2481,
+            shipKills: 12,
+            podKills: 5,
+            npcKills: 134,
+            recentKills: 0,
+          },
+        ],
+        observedAt,
+      },
+    }),
+  );
+  const kill = (
+    killmailId: number,
+    minutesAgo: number,
+    victimShipName: string,
+    victimName: string | null,
+    victimAllianceName: string | null,
+    attackerCount: number,
+    totalValue: number,
+  ) => ({
+    killmailId,
+    victimStanding: ["friendly", "terrible", "bad", "neutral"][killmailId % 4],
+    occurredAt: new Date(Date.parse(observedAt) - minutesAgo * 60_000).toISOString(),
+    victimShipTypeId: 648,
+    victimShipName,
+    victimCharacterId: victimName === null ? null : killmailId,
+    victimName,
+    victimCorporationId: 98000001,
+    victimCorporationName: "Example Corporation",
+    victimAllianceId: victimAllianceName === null ? null : 99000001,
+    victimAllianceName,
+    victimTicker: victimAllianceName === null ? "EXCO" : "EXAL",
+    attackerShipTypeId: 587,
+    attackerShipName: "Rifter",
+    attackerCount,
+    totalValue,
+    pod: null,
+  });
+  await page.route("**/api/v1/sovereignties", (route) =>
+    route.fulfill({
+      json: { systems: [{ systemId: 30000142, relation: "neutral" }], personalized: true },
+    }),
+  );
+  await page.route("**/api/diplomacy/sovereignty/holder?*", (route) =>
+    route.fulfill({
+      json: { holder: { allianceId: 99000001, name: "Example Alliance", ticker: "EXAL" } },
+    }),
+  );
+  // Plain squares for CCP's pictures: ships one colour, faces another.
+  await page.route("https://images.evetech.net/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="${route.request().url().includes("/characters/") ? "#c08a5f" : "#5fa8d3"}"/></svg>`,
+    }),
+  );
+  let failing = false;
+  await page.route("**/api/activity/kills?*", (route) =>
+    failing
+      ? route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "down" } } })
+      : route.fulfill({
+          json: {
+            systemId: 30000142,
+            kills: [
+              kill(140000004, 7, "Capsule", "Pilot Beta", null, 1, 10_000),
+              {
+                ...kill(140000003, 9, "Tayra", "Pilot Alpha", null, 14, 1_840_000_000),
+                pod: {
+                  killmailId: 140000005,
+                  occurredAt: new Date(Date.parse(observedAt) - 8 * 60_000).toISOString(),
+                  totalValue: 12_000_000,
+                },
+              },
+              kill(140000002, 190, "Mobile Tractor Unit", null, "Example Alliance", 2, 12_500_000),
+              kill(
+                140000001,
+                3000,
+                "Federation Navy Comet",
+                "A Pilot With A Rather Long Name",
+                "An Alliance With An Even Longer Name",
+                3,
+                96_300_000,
+              ),
+            ],
+            missing: null,
+            personalized: true,
+            observedAt,
+          },
+        }),
+  );
+
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  await (await openSearch(page)).fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
+
+  const selected = page.getByRole("region", { name: "Selected system" });
+  await expect(selected).toContainText("The Forge");
+  await expect(selected).toContainText("Sovereignty: neutral · Example Alliance [EXAL]");
+  await expect(selected).toContainText("2,481");
+  await expect(selected.getByRole("link", { name: /^Jita on Dotlan/ })).toHaveAttribute(
+    "href",
+    "https://evemaps.dotlan.net/system/Jita",
+  );
+  // One line per kill, as high as its pictures.
+  const rows = selected.getByRole("listitem");
+  await expect(rows).toHaveCount(4);
+  await expect(rows.nth(1)).toContainText("1.8B");
+  await expect(rows.nth(1)).toContainText("8m");
+  const oneLine = async () => {
+    for (const row of await rows.all()) expect((await row.boundingBox())?.height).toBeLessThan(40);
+  };
+  await oneLine();
+  await expect(selected.getByRole("link", { name: /^Killmails of Tayra/ })).toHaveAttribute(
+    "href",
+    "https://zkillboard.com/ship/648/",
+  );
+  // The dock is under the map, beside the panel, and leaves the map most of the height.
+  const height = async () => Math.round((await map.boundingBox())?.height ?? 0);
+  const mapBox = await map.boundingBox();
+  const dockBox = await selected.boundingBox();
+  if (mapBox === null || dockBox === null) throw new Error("the map or the dock is not drawn");
+  expect(dockBox.y).toBeGreaterThan(mapBox.y + mapBox.height);
+  expect(dockBox.y + dockBox.height).toBe(720);
+  expect(mapBox.height).toBeGreaterThan(380);
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("system-dock.png", { fullPage: true });
+
+  // The separator between the map and the dock moves by dragging and by keys, and the height is
+  // remembered over a reload.
+  const dockSeparator = page.getByRole("separator", { name: "Resize the system dock" });
+  await expect(dockSeparator).toHaveAttribute("aria-orientation", "horizontal");
+  const full = await height();
+  const docked = await onScreen(map);
+  const handle = await dockSeparator.boundingBox();
+  if (handle === null) throw new Error("the separator is not drawn");
+  const gripX = handle.x + handle.width / 2;
+  const gripY = handle.y + handle.height / 2;
+  await page.mouse.move(gripX, gripY);
+  await page.mouse.down();
+  await page.mouse.move(gripX, gripY - 100, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(height).toBeLessThan(full - 90);
+  await expectSameScale(map, docked);
+  const shrunk = await height();
+  await dockSeparator.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(height).toBeGreaterThan(shrunk);
+  await page.keyboard.press("End"); // the separator to the bottom: the smallest dock
+  await expect.poll(async () => Math.round((await selected.boundingBox())?.height ?? 0)).toBe(120);
+  // The kills scroll under the summary, which stays in sight.
+  await rows.last().scrollIntoViewIfNeeded();
+  await expect(selected.getByRole("heading", { name: /Jita/ })).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Home"); // to the top: the smallest map
+  await expect.poll(height).toBe(240);
+  await page.keyboard.press("ArrowDown");
+  const kept = await height();
+  await page.reload();
+  await expect(map).toBeVisible();
+  await (await openSearch(page)).fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+  // The search glides there: the map is measured below, so wait until it has arrived.
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
+  await expect.poll(height).toBe(kept);
+  await dockSeparator.dblclick(); // back to the height it started with
+  await expect.poll(height).toBe(full);
+
+  // Closed, the map has the whole height again, and keeps its zoom and scale.
+  const beforeClose = await onScreen(map);
+  await selected.getByRole("button", { name: "Close the system dock" }).click();
+  await expect(selected).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+  await expect.poll(height).toBe(720 - 57);
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
+  await expectSameScale(map, beforeClose);
+
+  // At the narrowest map beside the panel, nothing sticks out sideways.
+  await (await openSearch(page)).fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+  await page.getByRole("separator", { name: "Resize the information panel" }).focus();
+  await page.keyboard.press("Home");
+  await expect.poll(async () => (await selected.boundingBox())?.width).toBeLessThanOrEqual(420);
+  const fits = () =>
+    selected.evaluate((section) =>
+      [section, ...section.querySelectorAll("div")].every(
+        (box) => box.scrollWidth <= box.clientWidth,
+      ),
+    );
+  expect(await fits()).toBe(true);
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("system-dock-min-width.png", { fullPage: true });
+
+  // In a narrow window the dock is still under the map, above the panel.
+  await page.setViewportSize({ width: 600, height: 900 });
+  await page.reload();
+  await expect(map).toBeVisible();
+  await (await openSearch(page)).fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
+  await expect(dockSeparator).toHaveAttribute("aria-orientation", "horizontal");
+  expect(await fits()).toBe(true);
+  expect(await height()).toBeGreaterThanOrEqual(240);
+  const dockBelow = await selected.boundingBox();
+  const panelBelow = await page.getByRole("complementary").boundingBox();
+  if (dockBelow === null || panelBelow === null) throw new Error("a pane is not drawn");
+  expect(panelBelow.y).toBeGreaterThan(dockBelow.y + dockBelow.height);
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("system-dock-narrow.png", { fullPage: true });
+
+  // At a phone's width the pilot's name and the pod's value go, so that the ship's can be read. The
+  // ticker stays.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(selected.getByText("Pilot Alpha", { exact: true })).toBeHidden();
+  const ticker = rows.nth(1).getByText("[EXCO]");
+  await expect(ticker).toBeVisible();
+  expect(await ticker.evaluate((tag) => tag.scrollWidth <= tag.clientWidth)).toBe(true);
+  await expect(selected.getByRole("link", { name: /^Killmails of Pilot Alpha/ })).toBeVisible();
+  await oneLine();
+  expect(await fits()).toBe(true);
+  await expect(page).toHaveScreenshot("system-dock-phone.png", { fullPage: true });
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // Another system, whose kills cannot be read.
+  failing = true;
+  await (await openSearch(page)).fill("Perimeter");
+  await page.getByRole("button", { name: /^Perimeter/ }).click();
+  await expect(selected.getByRole("alert")).toHaveText("Could not load kills.");
+  await expect(selected.getByRole("listitem")).toHaveCount(0);
+});
+
+// A lower map cuts the top and bottom off rather than drawing smaller, so it pans to keep the
+// selected system in sight.
+for (const edge of ["top", "bottom"] as const) {
+  test(`a system clicked near the ${edge} of a tall map stays in sight when the dock opens (server mocked)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 960, height: 1040 });
+    await page.goto("/");
+    const map = page.getByRole("img", { name: "Universe map" });
+    await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+    await (await openSearch(page)).fill("Jita");
+    await page.getByRole("button", { name: /^Jita/ }).click();
+    const layer = map.locator("g").first();
+    await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
+    await page.getByRole("button", { name: "Close the system dock" }).click();
+    const whole = await map.boundingBox();
+    if (whole === null) throw new Error("the map is not drawn");
+
+    // Drag Jita (in the middle) to near the edge, and click it there.
+    const x = whole.x + whole.width / 2;
+    const y = whole.y + whole.height / 2;
+    const at = edge === "top" ? whole.y + 60 : whole.y + whole.height - 60;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, at, { steps: 10 });
+    await page.waitForTimeout(150); // held still, so the map does not coast
+    await page.mouse.up();
+    const ring = map.getByTestId("selected-ring").locator("circle");
+    const dragged = await ring.boundingBox();
+    if (dragged === null) throw new Error("Jita has no ring");
+    await page.mouse.click(dragged.x + dragged.width / 2, dragged.y + dragged.height / 2);
+
+    const dock = page.getByRole("region", { name: "Selected system" });
+    await expect(dock).toContainText("Jita");
+    const inside = async () => {
+      const frame = await map.boundingBox();
+      const box = await ring.boundingBox();
+      if (frame === null || box === null) return false;
+      return (
+        box.x >= frame.x &&
+        box.x + box.width <= frame.x + frame.width &&
+        box.y >= frame.y &&
+        box.y + box.height <= frame.y + frame.height
+      );
+    };
+    await expect.poll(inside).toBe(true);
+
+    // And when the dock is made as tall as it goes.
+    await page.getByRole("separator", { name: "Resize the system dock" }).focus();
+    await page.keyboard.press("Home");
+    await expect.poll(async () => (await map.boundingBox())?.height).toBe(240);
+    await expect.poll(inside).toBe(true);
+  });
+}
+
+test("the dock says when the kill list may be incomplete (server mocked)", async ({ page }) => {
+  await page.route("**/api/activity/kills?*", (route) =>
+    route.fulfill({
+      json: {
+        systemId: 30000142,
+        kills: [],
+        missing: "recent",
+        personalized: true,
+        observedAt: "2026-12-12T12:00:00.000Z",
+      },
+    }),
+  );
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  await (await openSearch(page)).fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+
+  const selected = page.getByRole("region", { name: "Selected system" });
+  await expect(selected.getByRole("status")).toContainText("newest kills may be missing");
+  await expect(selected).toContainText("No recent kills.");
+  await expect(selected).toHaveScreenshot("system-dock-missing.png");
+});
+
+test("the dock says when a refresh of the kills fails (server mocked)", async ({ page }) => {
+  await page.clock.install();
+  let failing = false;
+  await page.route("**/api/activity/kills?*", (route) =>
+    failing
+      ? route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "down" } } })
+      : route.fulfill({
+          json: {
+            systemId: 30000142,
+            kills: [],
+            missing: null,
+            personalized: true,
+            observedAt: "2026-12-12T12:00:00.000Z",
+          },
+        }),
+  );
+  await page.goto("/");
+  const map = page.getByRole("img", { name: "Universe map" });
+  await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
+  await (await openSearch(page)).fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+  const selected = page.getByRole("region", { name: "Selected system" });
+  await expect(selected).toContainText("No recent kills.");
+
+  failing = true;
+  await page.clock.runFor(70_000);
+  await expect(selected.getByRole("alert")).toHaveText("Could not refresh, showing older data.");
+  await expect(selected).toHaveScreenshot("system-dock-stale.png");
+});
