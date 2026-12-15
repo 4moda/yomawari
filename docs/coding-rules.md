@@ -45,7 +45,7 @@
 - ソースファイル1つにつき、同じ階層にテストを1つ置きます。
   - `gang-detector.service.ts` → `gang-detector.service.spec.ts`
   - `local-panel.component.tsx` → `local-panel.component.spec.tsx`
-- テストは Vitest で書きます（UI は Testing Library）。
+- 単体テストとプロセス内の結合テストは Vitest で書きます（UI は Testing Library）。
 - Rust（agent）は、`watcher.rs` の隣に `watcher.spec.rs` を置き、`watcher.rs` の中で `#[cfg(test)] #[path = "watcher.spec.rs"] mod spec;` と読み込みます。
 - ゲームのチャットログを、そのままテストの材料に入れません。形だけをまねた例文を作ります。
 - HTTP API の結合テストは Bruno のコレクション `apps/server/test/http/` に機能ごとに置きます。`yarn test:api` は偽の EVE SSO とメモリ保存を使う専用サーバー（`127.0.0.1:3101`）を起動し、終了時に止めます。CI の `check` ジョブでは `yarn check` と別のステップで実行します。

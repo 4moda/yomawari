@@ -1,11 +1,9 @@
 import { expect, test } from "./support/browser.fixture";
 
-test("the app page loads and the server answers through the /api proxy", async ({ page }) => {
+test("the app page loads the universe map", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "yomawari" })).toBeVisible();
 
-  const health = await page.request.get("/api/health");
-  expect(await health.json()).toEqual({ status: "ok", version: "dev" });
   const universe = await page.request.get("/data/universe.json");
   expect(universe.headers()["content-type"]).toContain("application/json"); // not the HTML fallback
 

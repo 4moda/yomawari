@@ -2,9 +2,6 @@ import { expect, test } from "./support/browser.fixture";
 
 test("a logged-out visitor can read About and log in through the proxy", async ({ page }) => {
   await page.context().clearCookies();
-  const me = await page.request.get("/api/v1/sessions/current");
-  expect(await me.json()).toEqual({ loginAvailable: true, session: null });
-  expect((await page.request.get("/api/v1/systems?name=Jita")).status()).toBe(401);
 
   await page.goto("/#/about");
   await expect(page.getByRole("heading", { name: "About and licences" })).toBeVisible();
