@@ -18,15 +18,15 @@ info:
 
     ### ファイル
     - ファイルは2つだけです。**`latest.json`**（一覧の画面と、すき間を作らない組み立てに使う。1時間ごとのジョブがまだ取り除いていないキルメールの全部。ふだんは 1〜2 時間分。Feed が毎分更新）と、**`systems/{systemId}/history.json`**（星系の画面に使う。新しい 100 件以上。1時間ごとのジョブが書く）。
-    - **1時間ごとのジョブ**（同じ Feed の関数を、1時間ごとの Scheduler が `history` の入力で起動する。時刻の条件を毎分の関数に入れるより単純）: 1時間より古い（`publishedAt`）キルメールを `latest.json` から星系の履歴に写し、`id` で重複を除いて新しい 100 件以上を残す。**`latest.json` から取り除くのは、前回のジョブがすでに写したものだけ**です。このため `latest.json` と履歴は、1回分重なります（画面が `id` で重複を除く）。`latest.json` は時計では切らず、ジョブだけが切ります。ジョブが止まっても何も失わず、`latest.json` が大きくなるだけです。
-    - **すき間を作らない決まり**: `履歴のキャッシュ(5 分) + ジョブの遅れ < 1 時間`。写したキルメールが `latest.json` から消える前（次のジョブ）に、キャッシュされた履歴にも入るためです。この式を設定の値から確かめるテストを置き、ジョブが 2 時間動いていない時と、`latest.json` が大きすぎる時に警告を出します。
+    - **1時間ごとのジョブ**（同じ Feed の関数を、1時間ごとの Scheduler が `history` の入力で起動する。時刻の条件を毎分の関数に入れるより単純）: `latest.json` の**全部**を星系の履歴に写し（`id` で重複を除いて新しい 100 件以上を残す）、その後 `latest.json` から**1時間より古い**（`publishedAt`）ものだけを取り除きます（前回のジョブですでに写してある）。このため `latest.json` は 1〜2 時間分で、履歴と重なります（画面が `id` で重複を除く）。毎分の回は時計では切らず、ジョブだけが切るので、ジョブが止まっても何も失わず、`latest.json` が大きくなるだけです。
+    - **すき間を作らない決まり**: `履歴の max-age(20 分) + ジョブの遅れ < 1 時間`。ブラウザとエッジの保存が重なって数えられても 40 分です。この式と、S3 への書き込みが `CacheControl` を付けることを、テストで確かめます。ジョブが 2 時間動いていない時と、`latest.json` が大きすぎる時に警告を出します。
     - **抜けの検出**: `Killmail` は R2Z2 の番号 `sequence` を持ち、`latest.json` は `lastSequence`（入っている最後の番号）を持ちます。WebSocket にはスナップショットを載せません（ADR 0023）。画面は、(1) 初めてつないだ時、(2) 受けた `sequence` が、知っている最後の番号 + 1 より大きい時に、`latest.json` を取り直し（`ETag` で再検証）、`id` で重複を除きます。再生の手順はありません。
     - **番号に本当に欠けがある時**（R2Z2 の番号が飛ぶことがある）: 取り直した後、画面は知っている最後の番号を `max(受けた番号, lastSequence)` にするので、同じ欠けでは2回取り直しません。それでも続けて取り直さないように、**取り直しは 30 秒に1回まで**にします（**提案**。実測で調整）。
 
     ### キャッシュ
     - 書く時に、S3 の物に `Cache-Control` を付けます。手元の server も同じ値を返します。
-    - `latest.json`: `max-age=60, s-maxage=60`。`ETag` で再検証できます。
-    - `history.json`: `max-age=300, s-maxage=300`。`ETag` で再検証できます。
+    - `latest.json`: `Cache-Control: max-age=60`。`ETag` で再検証できます。
+    - `history.json`: `Cache-Control: max-age=1200`（20 分）。`ETag` で再検証できます。`s-maxage` と `Expires` は使いません。CloudFront は、管理されたキャッシュの方針（`UseOriginCacheControlHeaders`）でこの値に従います。
     - **署名付き Cookie のある要求を CloudFront が保存して返せるかは、公式の文書で未確認**（B5 で確かめる）。保存しなくても、正しさは変わりません（S3 から返るだけ）。
     - `404`: `latest.json` は、集め始める前だけ。履歴は、その星系のキルメールが、写される前、または集め始めてからない時。
     - AWS の名前は、`x-cloud-only` の操作の説明にだけ書きます。
@@ -94,11 +94,11 @@ components:
       description: Over https the name has the prefix __Host-
   headers:
     LatestCache:
-      description: "max-age=60, s-maxage=60"
-      schema: { type: string, example: "max-age=60, s-maxage=60" }
+      description: "max-age=60"
+      schema: { type: string, example: "max-age=60" }
     HistoryCache:
-      description: "max-age=300, s-maxage=300. Keeps the no-gap rule"
-      schema: { type: string, example: "max-age=300, s-maxage=300" }
+      description: "max-age=1200. Keeps the no-gap rule"
+      schema: { type: string, example: "max-age=1200" }
     NoStore:
       description: Always fetch again
       schema: { type: string, enum: [no-store] }

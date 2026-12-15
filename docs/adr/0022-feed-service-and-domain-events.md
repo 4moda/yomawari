@@ -5,10 +5,10 @@
 ## 決定
 
 - Feed は R2Z2 を読むだけのサービス。毎分の起動（同時に1つ）で、保存した位置から先端まで読む。
-- 出すものは2つ。ドメインイベント `KillmailObserved`（クラウドは SNS、手元はプロセス内）と、キルメールのファイル2つ。**`latest.json`**（1時間ごとのジョブがまだ取り除いていないキルメールの全部。ふだん 1〜2 時間分。毎分更新）と、**星系の履歴**（`systems/<星系>/history.json`。新しい 100 件以上。1時間ごとのジョブだけが書く）。キルごとに星系のファイルを書かない。形は [openapi-files.yaml](../cloud/openapi-files.yaml) と [asyncapi.yaml](../cloud/asyncapi.yaml)。
+- 出すものは2つ。ドメインイベント `KillmailObserved`（クラウドは SNS、手元はプロセス内）と、キルメールのファイル2つ。**`latest.json`**（ジョブがまだ取り除いていないキルメールの全部。ふだん 1〜2 時間分。毎分更新）と、**星系の履歴**（`systems/<星系>/history.json`。新しい 100 件以上。1時間ごとのジョブだけが書く）。キルごとに星系のファイルを書かない。形は [openapi-files.yaml](../cloud/openapi-files.yaml) と [asyncapi.yaml](../cloud/asyncapi.yaml)。
 - application 層はクラウドと手元で同じ。送受信と保存はポートの後ろに置き、入口（`main.ts`、Lambda のハンドラ）がアダプタを登録する。ビルドの切り替えはしない。外の形は境界で変換し、版を付ける。
 - 通知は少なくとも1回、順序は保証しない。受け手は ID で重複を除き、時刻で並べる。受け手の失敗は送り手に伝えない。
-- 履歴のジョブは、同じ Feed の関数を、1時間ごとの Scheduler が起動する。`latest.json` から取り除くのは、前回のジョブが写したものだけ。すき間を作らない決まり（履歴のキャッシュ + ジョブの遅れ < 1 時間）と、キャッシュの値は [architecture.md](../cloud/architecture.md#キャッシュの方針) にある。
+- 履歴のジョブは、同じ Feed の関数を、1時間ごとの Scheduler が起動する。`latest.json` の全部を写してから、1時間より古いものだけを取り除く。すき間を作らない決まり（履歴の `max-age` 20 分 + ジョブの遅れ < 1 時間）と、キャッシュの値は [architecture.md](../cloud/architecture.md#キャッシュの方針) にある。
 - 星系ごとの zKillboard への問い合わせを、server もブラウザもやめる。履歴は集め始めてからで、いつからかと、読めなかった期間を画面に出す。
 - 名前と略称は、Feed が ESI で引いてファイルと通知に入れる（全員に同じなので）。
 
