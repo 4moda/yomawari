@@ -236,6 +236,22 @@ describe("AuthController", () => {
     expect((await auth.me({ login: undefined, session: "secret-1" })).body.session).toBeNull();
   });
 
+  it("rejects a saved session while SSO is unconfigured", async () => {
+    const sessions = fakeSessions();
+    await controller(true, sessions).callback({ code: "good", state: "st" }, pending);
+    const auth = controller(false, sessions);
+    const saved = { login: undefined, session: "secret-1" };
+
+    await expect(auth.authenticate(saved)).resolves.toEqual({
+      characterId: null,
+      clearSession: true,
+    });
+    await expect(auth.me(saved)).resolves.toEqual({
+      body: { loginAvailable: false, session: null },
+      clearSession: true,
+    });
+  });
+
   it("without SSO settings: login and callback are unavailable, me and logout still answer", async () => {
     const auth = controller(false);
     const unavailable = { error: { code: "unavailable", message: "SSO not configured" } };

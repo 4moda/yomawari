@@ -121,7 +121,8 @@ export class AuthController {
 
   /** Resolves the logged-in character id from the session cookie, if any. */
   async authenticate(cookies: AuthCookieValues): Promise<AuthSessionResult> {
-    const session = await this.sessions.current(cookies.session ?? null);
+    const session =
+      this.login === null ? null : await this.sessions.current(cookies.session ?? null);
     return {
       characterId: session?.characterId ?? null,
       clearSession: session === null && cookies.session !== undefined,
@@ -131,10 +132,11 @@ export class AuthController {
   /**
    * Resolves an ESI access token for the session cookie, if active and refreshable. Clears an
    * expired/unknown session cookie; on refresh failure (revoked token or upstream error), logs a
-   * brief warning without secrets and returns `token: null` so public endpoints can fall back.
+   * brief warning without secrets and returns `token: null` so the caller can fall back to data without ESI personalization.
    */
   async esiToken(cookies: AuthCookieValues): Promise<AuthEsiTokenResult> {
-    const session = await this.sessions.current(cookies.session ?? null);
+    const session =
+      this.login === null ? null : await this.sessions.current(cookies.session ?? null);
     if (session === null) {
       return { token: null, clearSession: cookies.session !== undefined };
     }
@@ -155,7 +157,8 @@ export class AuthController {
 
   /** Who is logged in. `clearSession` when the cookie names no active session. */
   async me(cookies: AuthCookieValues): Promise<{ body: AuthMeResponse; clearSession: boolean }> {
-    const session = await this.sessions.current(cookies.session ?? null);
+    const session =
+      this.login === null ? null : await this.sessions.current(cookies.session ?? null);
     return {
       body: {
         loginAvailable: this.login !== null,

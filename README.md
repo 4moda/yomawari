@@ -42,7 +42,7 @@ yarn check     # lint, format, types, file rules, tests, build
 
 ### EVE SSO login
 
-Without it the server runs, but nobody can log in. To enable it:
+EVE SSO is required to use the app, including in local development.
 
 1. Create an application at [developers.eveonline.com](https://developers.eveonline.com/) with the callback URL `http://localhost:5173/api/auth/callback`.
 2. Add all of these scopes to the application. The server asks for them at every login, and CCP refuses the login with `invalid_scope` if one is missing.
@@ -63,7 +63,7 @@ Without it the server runs, but nobody can log in. To enable it:
 
 A login keeps the scopes it was made with: log in again after the list grows.
 
-`yarn e2e` starts both and runs the browser tests with screenshots (`yarn e2e:update` refreshes them; first run `yarn workspace @yomawari/web playwright install chromium`).
+`yarn e2e` runs the browser tests with a fake SSO provider and screenshots (`yarn e2e:update` refreshes them; first run `yarn workspace @yomawari/web playwright install chromium`).
 
 EVE Online and all related materials are trademarks of CCP hf. This project is not affiliated with CCP.
 

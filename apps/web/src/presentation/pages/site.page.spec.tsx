@@ -34,7 +34,20 @@ const api: MapApi = {
   searchSystems: () => Promise.resolve({ kind: "ok", value: { systemMatches: [] } }),
 };
 const auth: AuthApi = {
-  me: () => Promise.resolve({ kind: "ok", value: { loginAvailable: false, session: null } }),
+  me: () =>
+    Promise.resolve({
+      kind: "ok",
+      value: {
+        loginAvailable: true,
+        session: {
+          characterId: 90000001,
+          characterName: "Test Pilot",
+          scopes: [],
+          createdAt: "2026-12-15T00:00:00.000Z",
+          expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+        },
+      },
+    }),
   logout: () => Promise.resolve({ kind: "ok", value: undefined }),
 };
 const settings: SettingsApi = {
@@ -118,12 +131,12 @@ const intel: IntelApi = {
   reports: () => Promise.resolve({ kind: "error", code: "unauthorized" }),
 };
 
-function show() {
+function show(authApi: AuthApi = auth) {
   render(<SitePage />, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <I18nProvider>
         <GameClientApiProvider api={noGame}>
-          <AuthApiProvider api={auth}>
+          <AuthApiProvider api={authApi}>
             <SettingsApiProvider api={settings}>
               <JumpBridgesApiProvider api={jumpBridges}>
                 <DiplomacyApiProvider api={diplomacy}>
@@ -174,10 +187,10 @@ describe("SitePage", () => {
     vi.unstubAllGlobals();
   });
 
-  it("shows the map page without a hash", () => {
+  it("shows the map page without a hash", async () => {
     show();
 
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("yomawari");
+    expect(await screen.findByRole("button", { name: "Search systems" })).toBeTruthy();
     expect(document.title).toBe("yomawari");
   });
 
@@ -246,7 +259,7 @@ describe("SitePage", () => {
     const search = await searchBox();
 
     goTo("#/settings");
-    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
     expect(document.title).toBe("Settings – yomawari");
     // The map stays on the page, not hidden.
     expect(search.isConnected).toBe(true);
@@ -259,12 +272,12 @@ describe("SitePage", () => {
     expect(screen.getByLabelText<HTMLInputElement>("Find a system")).toBe(search);
   });
 
-  it("goes back in the history when the settings opened over the map are closed", () => {
+  it("goes back in the history when the settings opened over the map are closed", async () => {
     const back = vi.spyOn(window.history, "back").mockImplementation(() => undefined);
     show();
     goTo("#/settings");
 
-    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Close settings" }));
 
     expect(back).toHaveBeenCalledTimes(1);
     back.mockRestore();
@@ -284,10 +297,10 @@ describe("SitePage", () => {
     const length = window.history.length;
     show();
 
-    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("yomawari");
+    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Search systems" })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Close settings" }));
 
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
@@ -308,7 +321,7 @@ describe("SitePage", () => {
       expect(screen.getByRole("dialog")).toBeTruthy();
     });
     back.mockClear();
-    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Close settings" }));
 
     expect(back).not.toHaveBeenCalled();
     await waitFor(() => {
@@ -325,7 +338,7 @@ describe("SitePage", () => {
       clipboard: { readText: () => Promise.resolve("Pilot Alpha") },
     });
     show();
-    fireEvent.click(screen.getByRole("button", { name: "Import Local from clipboard" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Import Local from clipboard" }));
     const verdict = await screen.findByText("Safe");
 
     goTo("#/");

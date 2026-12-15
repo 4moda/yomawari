@@ -1,9 +1,14 @@
+import { AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useAuth, type AuthState } from "../hooks/use-auth.hook";
+import { useLoginFailed } from "../hooks/use-login-failed.hook";
+import { AppShellTemplate } from "../templates/app-shell.template";
 import { PAGE_HASH, useLocationHash } from "../hooks/use-location-hash.hook";
 import { AboutPage } from "./about.page";
 import { AppPage, type AppPageName } from "./app.page";
 import { SettingsPage } from "./settings.page";
+import styles from "./site.module.scss";
 
 type View = AppPageName | "about" | "settings";
 
@@ -26,6 +31,24 @@ export function SitePage() {
   const { t } = useTranslation();
   const view = viewForHash(useLocationHash());
   const about = view === "about";
+  const auth = useAuth();
+  const loginFailed = useLoginFailed();
+  const signedIn =
+    auth.state.status === "ok" &&
+    auth.state.value.loginAvailable &&
+    auth.state.value.session !== null;
+  const loginLink = useRef<HTMLAnchorElement>(null);
+  const wasSignedIn = useRef(false);
+  const [loggedOut, setLoggedOut] = useState(false);
+  const logOut = async () => {
+    const ok = await auth.logOut();
+    if (ok) setLoggedOut(true);
+    return ok;
+  };
+  useEffect(() => {
+    if (wasSignedIn.current && !signedIn && !about) loginLink.current?.focus();
+    wasSignedIn.current = signedIn;
+  }, [signedIn, about]);
   // Which of the two is shown, or lies behind the dialog or the about page.
   const [page, setPage] = useState<AppPageName>(isAppPage(view) ? view : "intel");
   if (isAppPage(view) && view !== page) setPage(view);
@@ -70,14 +93,65 @@ export function SitePage() {
   return (
     <>
       <div ref={map} hidden={about}>
-        <AppPage page={page} pasteEnabled={isAppPage(view)} />
+        {signedIn ? (
+          <AppPage
+            auth={{ ...auth, logOut }}
+            loginFailed={loginFailed}
+            page={page}
+            pasteEnabled={isAppPage(view)}
+          />
+        ) : !about ? (
+          <LoginScreen
+            state={auth.state}
+            loginFailed={loginFailed && !loggedOut}
+            loginLink={loginLink}
+          />
+        ) : null}
       </div>
       {about && (
         <div ref={aboutPage}>
           <AboutPage />
         </div>
       )}
-      <SettingsPage open={view === "settings"} onClose={closeSettings} />
+      {signedIn && <SettingsPage open={view === "settings"} onClose={closeSettings} />}
     </>
+  );
+}
+
+function LoginScreen({
+  state,
+  loginFailed,
+  loginLink,
+}: {
+  readonly state: AuthState;
+  readonly loginFailed: boolean;
+  readonly loginLink: React.RefObject<HTMLAnchorElement | null>;
+}) {
+  const { t } = useTranslation();
+  return (
+    <AppShellTemplate
+      header={
+        <>
+          <h1 tabIndex={-1} className={styles.title}>
+            {t("app.title")}
+          </h1>
+          <a className={styles.link} href={PAGE_HASH.about}>
+            {t("app.about")}
+          </a>
+        </>
+      }
+    >
+      {loginFailed && <p role="alert">{t("auth.failed")}</p>}
+      {state.status === "loading" && <p role="status">{t("auth.checkingSession")}</p>}
+      {state.status === "error" && <p role="status">{t("auth.sessionCheckFailed")}</p>}
+      {state.status === "ok" &&
+        (state.value.loginAvailable ? (
+          <a className={styles.login} ref={loginLink} href={AUTH_LOGIN_PATH}>
+            {t("auth.logIn")}
+          </a>
+        ) : (
+          <p>{t("auth.notConfigured")}</p>
+        ))}
+    </AppShellTemplate>
   );
 }

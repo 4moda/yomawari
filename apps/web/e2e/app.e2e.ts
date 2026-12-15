@@ -3,6 +3,19 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 // A selected system asks for its statistics, killmails and sovereignty, which would reach ESI and
 // zKillboard through the E2E server. Nothing happened anywhere, unless a test says otherwise.
 test.beforeEach(async ({ page }) => {
+  // Log in through the real API and Vite proxy, using the fake provider. Scenarios that need
+  // another character can still return their own session and data through page.route.
+  expect((await page.request.get("/api/auth/login")).ok()).toBe(true);
+  await page.route("https://images.evetech.net/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
+    }),
+  );
+  await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
+    route.fulfill({ json: { bridges: [] } }),
+  );
+
   const observedAt = "2026-12-12T12:00:00.000Z";
   await page.route("**/api/v1/system-activities", (route) =>
     route.fulfill({ json: { systems: [], observedAt } }),
@@ -61,30 +74,36 @@ test("the app page loads and the server answers through the /api proxy", async (
   await expect(page).toHaveScreenshot("app-page.png", { fullPage: true });
 });
 
-test("the auth API answers through the proxy, with login off when SSO is not configured", async ({
-  page,
-}) => {
-  // The E2E server runs without EVE SSO settings, so nothing here reaches CCP.
+test("a logged-out visitor can read About and log in through the proxy", async ({ page }) => {
+  await page.context().clearCookies();
   const me = await page.request.get("/api/v1/sessions/current");
-  expect(await me.json()).toEqual({ loginAvailable: false, session: null });
+  expect(await me.json()).toEqual({ loginAvailable: true, session: null });
+  expect((await page.request.get("/api/v1/systems?name=Jita")).status()).toBe(401);
 
-  const login = await page.request.get("/api/auth/login", { maxRedirects: 0 });
-  expect(login.status()).toBe(503);
+  await page.goto("/#/about");
+  await expect(page.getByRole("heading", { name: "About and licences" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Universe map" })).toHaveCount(0);
 
-  // So the header shows neither the login link nor a character.
   await page.goto("/");
-  await expect(
-    page.getByRole("banner").getByRole("link", { name: "Log in with EVE Online" }),
-  ).toHaveCount(0);
-  await expect(page.getByRole("banner").getByRole("link", { name: "Settings" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Log out" })).toHaveCount(0);
+  const login = page.getByRole("link", { name: "Log in with EVE Online" });
+  await expect(login).toBeVisible();
+  await login.click();
+  await expect(page.getByRole("banner")).toContainText("Test Pilot");
+  await expect(page.getByRole("img", { name: "Universe map" })).toBeVisible();
+  await page.getByRole("button", { name: "Log out" }).click();
+  await expect(login).toBeFocused();
+  await expect(page.getByRole("img", { name: "Universe map" })).toHaveCount(0);
+});
 
-  // A log out from the page goes through the Vite proxy and passes the server's origin check.
-  expect(
-    await page.evaluate(() =>
-      fetch("/api/v1/sessions/current", { method: "DELETE" }).then((r) => r.status),
-    ),
-  ).toBe(204);
+test("the login screen explains when SSO is not configured", async ({ page }) => {
+  await page.route("**/api/v1/sessions/current", (route) =>
+    route.fulfill({ json: { loginAvailable: false, session: null } }),
+  );
+  await page.goto("/");
+  await expect(page.getByText("EVE SSO is not configured.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Log in with EVE Online" })).toHaveCount(0);
+  await expect(page.getByRole("img", { name: "Universe map" })).toHaveCount(0);
+  await expect(page).toHaveScreenshot("sso-not-configured.png");
 });
 
 test("the header shows the logged-in character and logs out (server and CCP mocked)", async ({
@@ -103,7 +122,7 @@ test("the header shows the logged-in character and logs out (server and CCP mock
     characterName: "Some Pilot",
     scopes: [],
     createdAt: "2026-12-08T12:00:00.000Z",
-    expiresAt: "2027-01-07T12:00:00.000Z",
+    expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
   };
   await page.route("**/api/v1/sessions/current", (route) => {
     if (route.request().method() === "DELETE") {
@@ -152,13 +171,13 @@ test("the header shows the logged-in character and logs out (server and CCP mock
   await page.setViewportSize({ width: 1280, height: 720 });
 
   await banner.getByRole("button", { name: "Log out" }).click();
-  await expect(banner.getByRole("link", { name: "Log in with EVE Online" })).toHaveAttribute(
+  await expect(page.getByRole("link", { name: "Log in with EVE Online" })).toHaveAttribute(
     "href",
     "/api/auth/login",
   );
   await expect(banner.getByRole("link", { name: "Settings" })).toHaveCount(0);
   await expect(banner.getByText("Some Pilot", { exact: true })).toHaveCount(0);
-  await expect(banner.getByRole("link", { name: "Log in with EVE Online" })).toBeFocused();
+  await expect(page.getByRole("link", { name: "Log in with EVE Online" })).toBeFocused();
   await page.mouse.move(0, 0); // off the link, which the click left hovered
   await expect(page).toHaveScreenshot("header-logged-out.png", { fullPage: true });
 });
@@ -348,7 +367,7 @@ test("the universe map draws the logged-in user's Ansiblex jump bridges dashed (
           characterName: "Some Pilot",
           scopes: [],
           createdAt: "2026-12-08T12:00:00.000Z",
-          expiresAt: "2027-01-07T12:00:00.000Z",
+          expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
         },
       },
     }),
@@ -410,7 +429,7 @@ test("the universe map switches dot colour mode to sovereignty and back (server 
           characterName: "Some Pilot",
           scopes: [],
           createdAt: "2026-12-08T12:00:00.000Z",
-          expiresAt: "2027-01-07T12:00:00.000Z",
+          expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
         },
       },
     }),
@@ -806,7 +825,7 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
           characterName: "Some Pilot",
           scopes: [],
           createdAt: "2026-12-08T12:00:00.000Z",
-          expiresAt: "2027-01-07T12:00:00.000Z",
+          expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
         },
       },
     }),
@@ -984,7 +1003,7 @@ test("the map gets the login back after the server was unreachable at load (serv
               characterName: "Some Pilot",
               scopes: [],
               createdAt: "2026-12-08T12:00:00.000Z",
-              expiresAt: "2027-01-07T12:00:00.000Z",
+              expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
             },
           },
         }),
@@ -1000,32 +1019,22 @@ test("the map gets the login back after the server was unreachable at load (serv
   const failed = page.waitForResponse("**/api/v1/sessions/current");
   await page.goto("/");
   await failed;
-  await page.goto("/#/settings"); // the same document: only the hash changes
-  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Could not check your session.");
+  await expect(page.getByRole("img", { name: "Universe map" })).toHaveCount(0);
 
   down = false;
-  await page.getByRole("button", { name: "Close settings" }).click();
 
   // The next try is a few seconds away at most.
   await expect(page.getByRole("banner")).toContainText("Some Pilot", { timeout: 10_000 });
   await expect(page.getByRole("button", { name: "Follow my location" })).toBeVisible();
 });
 
-test("opening #/settings while logged out shows the login-required notice", async ({ page }) => {
-  // Hits the real E2E server without a session cookie (401 unauthorized through the Vite proxy).
+test("opening #/settings while logged out shows the login screen", async ({ page }) => {
+  await page.context().clearCookies();
   await page.goto("/#/settings");
-
-  await expect(page).toHaveTitle("Settings – yomawari");
-  const dialog = page.getByRole("dialog", { name: "Settings" });
-  await expect(
-    dialog.getByText("Log in with EVE Online to view and change your settings."),
-  ).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Save settings" })).toHaveCount(0);
-
-  await dialog.getByRole("button", { name: "Close settings" }).click();
-  await expect(dialog).toBeHidden();
-  await expect(page).toHaveTitle("yomawari");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("yomawari");
+  await expect(page.getByRole("link", { name: "Log in with EVE Online" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Save settings" })).toHaveCount(0);
 });
 
 const pilot = (name: string, id: number | null, rest: object) => ({
@@ -1311,7 +1320,7 @@ test("the universe map marks the player, follows and selects it until dragged aw
           characterName: "Some Pilot",
           scopes: [],
           createdAt: "2026-12-08T12:00:00.000Z",
-          expiresAt: "2027-01-07T12:00:00.000Z",
+          expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
         },
       },
     }),
@@ -1440,7 +1449,7 @@ test("the universe map asks to log in again when the location scope is missing (
           characterName: "Some Pilot",
           scopes: [],
           createdAt: "2026-12-08T12:00:00.000Z",
-          expiresAt: "2027-01-07T12:00:00.000Z",
+          expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
         },
       },
     }),
@@ -1976,7 +1985,7 @@ test("the player's portrait leaves the report on its own system in sight (server
           characterName: "Some Pilot",
           scopes: [],
           createdAt: "2026-12-08T12:00:00.000Z",
-          expiresAt: "2027-01-07T12:00:00.000Z",
+          expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
         },
       },
     }),
@@ -2139,7 +2148,7 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
           characterName: "Some Pilot",
           scopes: [],
           createdAt: "2026-12-08T12:00:00.000Z",
-          expiresAt: "2027-01-07T12:00:00.000Z",
+          expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
         },
       },
     }),
@@ -2342,7 +2351,7 @@ test("the intel channels' new log lines are sent, also after a reload (server mo
           characterName: "Some Pilot",
           scopes: [],
           createdAt: "2026-12-08T12:00:00.000Z",
-          expiresAt: "2027-01-07T12:00:00.000Z",
+          expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
         },
       },
     }),
@@ -2473,7 +2482,7 @@ test("intel reports are shown with the kills, on the map and in the feed (server
           characterName: "Some Pilot",
           scopes: [],
           createdAt: "2026-12-08T12:00:00.000Z",
-          expiresAt: "2027-01-07T12:00:00.000Z",
+          expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
         },
       },
     }),
@@ -2608,7 +2617,7 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
           characterName: "Some Pilot",
           scopes: [],
           createdAt: "2026-12-08T12:00:00.000Z",
-          expiresAt: "2027-01-07T12:00:00.000Z",
+          expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
         },
       },
     }),
@@ -2771,7 +2780,7 @@ test("the alerts say that they stopped when the session ends behind the game (se
           characterName: "Some Pilot",
           scopes: [],
           createdAt: "2026-12-08T12:00:00.000Z",
-          expiresAt: "2027-01-07T12:00:00.000Z",
+          expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
         },
       },
     }),
@@ -2885,7 +2894,7 @@ async function mockGameClient(page: Page, state: { online: boolean; answer?: str
           characterName: "Some Pilot",
           scopes: [],
           createdAt: "2026-12-08T12:00:00.000Z",
-          expiresAt: "2027-01-07T12:00:00.000Z",
+          expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
         },
       },
     }),
@@ -2954,6 +2963,7 @@ test("the universe map marks the system that a right-click would act on (server 
   await page.mouse.move(x, y);
   await expect(marker).toHaveText("Perimeter");
   await expect(map).toHaveCSS("cursor", "pointer");
+  await expect(page.getByRole("tooltip")).toContainText("Perimeter");
   await expect(page).toHaveScreenshot("universe-map-hover.png");
 
   // The right-click acts on what was marked, and the mark stays with the menu, away from it.

@@ -31,21 +31,10 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: "yarn workspace @yomawari/server start",
+      command: "yarn workspace @yomawari/server exec tsx test/main.ts",
       url: `http://localhost:${String(API_PORT)}/api/health`,
       reuseExistingServer: false,
-      // No EVE SSO (no apps/server/.env, and empty values over any set in the OS), so the tests
-      // never reach CCP; no killmail feed, so none reach zKillboard's; and its own database (relative to the repository root), apart from the
-      // dev one. The callback URL only gives the web's origin, for the server's origin check.
-      env: {
-        PORT: String(API_PORT),
-        YOMAWARI_NO_ENV_FILE: "1",
-        YOMAWARI_KILL_FEED: "off",
-        EVE_SSO_CLIENT_ID: "",
-        EVE_SSO_CLIENT_SECRET: "",
-        EVE_SSO_CALLBACK_URL: `${WEB_URL}/api/auth/callback`,
-        YOMAWARI_DB_PATH: "var/e2e/yomawari.sqlite",
-      },
+      env: { PORT: String(API_PORT), YOMAWARI_E2E_WEB_URL: WEB_URL },
     },
     {
       command: `yarn build && yarn preview --port ${String(WEB_PORT)} --strictPort`,
