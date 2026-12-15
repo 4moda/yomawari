@@ -1,14 +1,14 @@
 import { z } from "zod";
 import { injectable } from "../../di/injectable";
-import { toCharacterId, type CharacterId } from "../../shared-kernel/character-id.value";
+import { toCharacterId, type CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 import type { PilotSource, ResolvedCharacter } from "../../application/pilot/pilot-source.port";
-import { createCombatRecord, type CombatRecord } from "../../domain/pilot/combat-record.value";
+import { createCombatRecord, type CombatRecord } from "@yomawari/domain/pilot/combat-record.value";
 import {
   createPilotProfile,
   SECURITY_STATUS_MAX,
   SECURITY_STATUS_MIN,
   type PilotProfile,
-} from "../../domain/pilot/pilot-profile.entity";
+} from "@yomawari/domain/pilot/pilot-profile.entity";
 
 /** Base URL for CCP's EVE Swagger Interface (ESI). */
 export const ESI_PILOT_BASE_URL = "https://esi.evetech.net/latest";

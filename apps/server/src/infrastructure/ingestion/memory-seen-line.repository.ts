@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { injectable } from "../../di/injectable";
-import type { OwnerId } from "../../shared-kernel/owner-id.value";
+import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
 import type { SeenLineRepository } from "../../application/ingestion/seen-line-repository.port";
-import { LOG_LINE_MAX_AGE_MS, type LogLine } from "../../domain/ingestion/log-line.value";
+import { LOG_LINE_MAX_AGE_MS, type LogLine } from "@yomawari/domain/ingestion/log-line.value";
 
 /** The most lines remembered for one owner; the oldest go first. */
 export const SEEN_LINES_PER_OWNER_MAX = 10_000;

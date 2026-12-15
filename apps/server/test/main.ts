@@ -5,7 +5,7 @@ import { createAppFromContainer, createContainer } from "../src/composition-root
 import { registerMemoryStorage } from "../src/composition/memory.registry";
 import { UniverseFileRepository } from "../src/infrastructure/cartography/universe-file.repository";
 import { ShipNameFileRepository } from "../src/infrastructure/intel/ship-name-file.repository";
-import { toCharacterId } from "../src/shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 
 // The actual login and callback validate state and set the session cookie. The fake provider
 // redirects straight to the callback, and is only wired into this test server.

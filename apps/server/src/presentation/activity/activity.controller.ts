@@ -12,8 +12,8 @@ import { REPORT_MINUTES_CHOICES, REPORT_MINUTES_DEFAULT } from "@yomawari/shared
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { PodLoss } from "../../domain/activity/pod-merge.service";
-import { toSystemId } from "../../shared-kernel/system-id.value";
+import type { PodLoss } from "@yomawari/domain/activity/pod-merge.service";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
 import type { ViewerAuth } from "../../application/activity/friend-source.port";
 import {
   GET_RECENT_KILLS_USECASE_TOKEN,

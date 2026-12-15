@@ -1,9 +1,9 @@
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import { analyzeLocalPilots } from "../../domain/local/local-analyzer.service";
-import type { LocalAssessment } from "../../domain/local/local-assessment.value";
-import { parseLocalSnapshot } from "../../domain/local/local-snapshot.value";
+import { analyzeLocalPilots } from "@yomawari/domain/local/local-analyzer.service";
+import type { LocalAssessment } from "@yomawari/domain/local/local-assessment.value";
+import { parseLocalSnapshot } from "@yomawari/domain/local/local-snapshot.value";
 import {
   LOCAL_PILOT_LOOKUP_TOKEN,
   type LocalPilotLookup,

@@ -53,7 +53,7 @@
 | A1 | 設計の文書（[cloud/architecture.md](cloud/architecture.md)） | #172 | 完了 |
 | R1 | 残る API のパスを `/api/v1/` とドメインの名前にし、仕様書の検査を足す（R1a〜R1d。消える API はそのまま残す） | #186 | 完了 |
 | R2 | 全部の API にログインを求める | #187 | 完了 |
-| R3 | 依存のないドメインを `packages/domain` に移す | #188 | 予定 |
+| R3 | 依存のないドメインを `packages/domain` に移す | #188 | 完了 |
 | R4 | Feed を分け、`latest.json` と星系の履歴を書く（1 時間ごとの履歴書き出しも毎分 Lambda 内に統合） | #173、#174 | 予定 |
 | R5 | System の欄を `latest.json` と星系の履歴にし、味方の判定を画面に移す | #174 | 予定 |
 | R6 | 地図の印と Feed を画面で計算する | #171 | 予定 |

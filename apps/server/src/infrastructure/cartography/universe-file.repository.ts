@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { UNIVERSE_FORMAT_VERSION, type UniverseFile } from "@yomawari/shared/universe";
 import { z } from "zod";
-import { createSdeVersion, type SdeVersion } from "../../domain/cartography/sde-version.value";
+import { createSdeVersion, type SdeVersion } from "@yomawari/domain/cartography/sde-version.value";
 import { loadStarMap, type StarMap } from "./star-map.loader";
 
 // The shape of the universe file. The web has the same schema in universe-file.client.ts; keep the

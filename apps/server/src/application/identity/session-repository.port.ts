@@ -1,5 +1,5 @@
 import { createToken } from "../../di/token";
-import type { Session, SessionId } from "../../domain/identity/session.entity";
+import type { Session, SessionId } from "@yomawari/domain/identity/session.entity";
 
 /**
  * Where sessions are kept: by key only, so a cloud store can replace the local one (ADR 0009).

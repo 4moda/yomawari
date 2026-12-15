@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 import { Container } from "../../di/container";
-import { toSystemId } from "../../shared-kernel/system-id.value";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
 import { ACTIVITY_SOURCE_TOKEN } from "../../application/activity/activity-source.port";
-import { createSystemActivity } from "../../domain/activity/system-activity.value";
+import { createSystemActivity } from "@yomawari/domain/activity/system-activity.value";
 import { ESI_ACTIVITY_BASE_URL, EsiActivityClient, EsiActivityError } from "./esi-activity.client";
 
 const BASE_TIME = new Date("2026-12-08T12:00:00Z");

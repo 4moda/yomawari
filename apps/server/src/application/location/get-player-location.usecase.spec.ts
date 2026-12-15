@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
-import { toSystemId } from "../../shared-kernel/system-id.value";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
 import { GetPlayerLocationUseCase } from "./get-player-location.usecase";
 import { ESI_SCOPE_READ_LOCATION, type LocationSource } from "./location-source.port";
 

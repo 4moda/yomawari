@@ -2,7 +2,7 @@ import { z } from "zod";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
 import type { KillmailSource } from "../../application/activity/killmail-source.port";
-import type { Killmail } from "../../domain/activity/killmail.entity";
+import type { Killmail } from "@yomawari/domain/activity/killmail.entity";
 import { R2z2StateRepository } from "./r2z2-state.repository";
 import {
   toKillmail,

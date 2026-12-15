@@ -57,7 +57,7 @@ import {
 } from "../presentation/threat/threat.controller";
 import { GANG_KILL_SOURCE_TOKEN } from "../application/threat/gang-kill-source.port";
 import { GANG_SHIP_SOURCE_TOKEN } from "../application/threat/gang-ship-source.port";
-import { toCharacterId } from "../shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 import {
   INGEST_CONTROLLER_TOKEN,
   IngestController,

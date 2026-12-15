@@ -1,8 +1,8 @@
 import { injectable } from "../../di/injectable";
-import type { OwnerId } from "../../shared-kernel/owner-id.value";
+import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
 import type { SpeakerReportRepository } from "../../application/intel/speaker-report-repository.port";
-import { CLEAR_WINDOW_MS } from "../../domain/intel/intel-continuation.service";
-import type { PlacedReport } from "../../domain/intel/intel-report.value";
+import { CLEAR_WINDOW_MS } from "@yomawari/domain/intel/intel-continuation.service";
+import type { PlacedReport } from "@yomawari/domain/intel/intel-report.value";
 
 /** The most speakers remembered for one owner; the one longest silent goes first. */
 export const SPEAKERS_PER_OWNER_MAX = 1000;

@@ -16,7 +16,7 @@ import {
   GET_SOVEREIGNTY_HOLDER_USECASE_TOKEN,
   type GetSovereigntyHolderUseCase,
 } from "../../application/diplomacy/get-sovereignty-holder.usecase";
-import { toSystemId } from "../../shared-kernel/system-id.value";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
 
 /**
  * Diplomacy endpoints. Knows nothing about HTTP or identity internals: routes resolve any ESI

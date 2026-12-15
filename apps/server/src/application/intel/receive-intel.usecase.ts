@@ -1,16 +1,16 @@
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { OwnerId } from "../../shared-kernel/owner-id.value";
-import { keepReport } from "../../domain/intel/intel-board.service";
-import { continueReport } from "../../domain/intel/intel-continuation.service";
-import type { IntelInterpreter } from "../../domain/intel/intel-interpreter.service";
+import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
+import { keepReport } from "@yomawari/domain/intel/intel-board.service";
+import { continueReport } from "@yomawari/domain/intel/intel-continuation.service";
+import type { IntelInterpreter } from "@yomawari/domain/intel/intel-interpreter.service";
 import type {
   IntelMessage,
   IntelReport,
   PlacedReport,
   ReportedPilot,
-} from "../../domain/intel/intel-report.value";
+} from "@yomawari/domain/intel/intel-report.value";
 import {
   CHARACTER_NAME_SOURCE_TOKEN,
   type CharacterNameSource,

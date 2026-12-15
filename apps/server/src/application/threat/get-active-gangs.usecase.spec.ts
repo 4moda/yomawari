@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Container } from "../../di/container";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
-import { ownerIdForCharacter, type OwnerId } from "../../shared-kernel/owner-id.value";
-import { toSystemId } from "../../shared-kernel/system-id.value";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { ownerIdForCharacter, type OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
 import {
   DEFAULT_GANG_MEMORY_WINDOW_MS,
   DEFAULT_GANG_POLICY,
-} from "../../domain/threat/gang-policy.value";
+} from "@yomawari/domain/threat/gang-policy.value";
 import {
   GANG_KILL_SOURCE_TOKEN,
   THREAT_SYSTEM_NAME_LOOKUP_TOKEN,

@@ -2,13 +2,13 @@ import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { inject } from "../../../di/inject";
 import { injectable } from "../../../di/injectable";
-import { toCharacterId } from "../../../shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 import type { SessionRepository } from "../../../application/identity/session-repository.port";
 import {
   createSession,
   type Session,
   type SessionId,
-} from "../../../domain/identity/session.entity";
+} from "@yomawari/domain/identity/session.entity";
 import { SQLITE_DATABASE_TOKEN } from "../sqlite-database.loader";
 
 /**

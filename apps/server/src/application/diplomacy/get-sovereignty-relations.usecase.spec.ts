@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Container } from "../../di/container";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
-import { toSystemId } from "../../shared-kernel/system-id.value";
-import { createContactList, type ContactList } from "../../domain/diplomacy/contact-list.entity";
-import { createSovereignty, type Sovereignty } from "../../domain/diplomacy/sovereignty.entity";
-import type { ViewerAffiliation } from "../../domain/diplomacy/standing-resolver.service";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import {
+  createContactList,
+  type ContactList,
+} from "@yomawari/domain/diplomacy/contact-list.entity";
+import { createSovereignty, type Sovereignty } from "@yomawari/domain/diplomacy/sovereignty.entity";
+import type { ViewerAffiliation } from "@yomawari/domain/diplomacy/standing-resolver.service";
 import {
   CONTACTS_SOURCE_TOKEN,
   ESI_SCOPE_ALLIANCE_CONTACTS,

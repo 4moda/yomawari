@@ -1,10 +1,10 @@
 import { createToken } from "../../di/token";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
+import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 import type {
   LocalRelation,
   LocalThreatClassification,
   LocalThreatReason,
-} from "../../domain/local/local-assessment.value";
+} from "@yomawari/domain/local/local-assessment.value";
 
 export interface LocalPilotProfile {
   readonly characterId: CharacterId;

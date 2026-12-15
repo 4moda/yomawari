@@ -1,6 +1,6 @@
 import { injectable } from "../../../di/injectable";
 import type { SessionRepository } from "../../../application/identity/session-repository.port";
-import type { Session, SessionId } from "../../../domain/identity/session.entity";
+import type { Session, SessionId } from "@yomawari/domain/identity/session.entity";
 
 /** Sessions in a Map: for specs, and the reference the SQLite store must behave like. */
 @injectable()

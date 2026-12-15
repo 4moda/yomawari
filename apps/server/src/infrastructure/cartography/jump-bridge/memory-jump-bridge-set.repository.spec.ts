@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { toOwnerId } from "../../../shared-kernel/owner-id.value";
+import { toOwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
 import {
   emptyJumpBridgeSet,
   restoreJumpBridgeSet,
   type JumpBridgeSet,
-} from "../../../domain/cartography/jump-bridge-set.entity";
+} from "@yomawari/domain/cartography/jump-bridge-set.entity";
 import { MemoryJumpBridgeSetRepository } from "./memory-jump-bridge-set.repository";
 
 const ownerA = toOwnerId("character:90000001");

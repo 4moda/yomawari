@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
-import type { LogLine } from "../../domain/ingestion/log-line.value";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import type { LogLine } from "@yomawari/domain/ingestion/log-line.value";
 import { IngestEventsUseCase } from "./ingest-events.usecase";
 import type { IntelMessageSink } from "./intel-message-sink.port";
 

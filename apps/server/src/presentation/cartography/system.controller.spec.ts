@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { isApiErrorResponse } from "@yomawari/shared/api-error";
 import { SYSTEM_SEARCH_MAX_RESULTS } from "@yomawari/shared/map";
-import { toSystemId } from "../../shared-kernel/system-id.value";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
 import { SearchSystemsUseCase } from "../../application/cartography/search-systems.usecase";
-import { JumpGraph } from "../../domain/cartography/jump-graph.service";
-import { createSolarSystem } from "../../domain/cartography/solar-system.entity";
+import { JumpGraph } from "@yomawari/domain/cartography/jump-graph.service";
+import { createSolarSystem } from "@yomawari/domain/cartography/solar-system.entity";
 import { SystemController } from "./system.controller";
 
 /** Jita, plus "System 01" … "System 12" to go past the result cap. */

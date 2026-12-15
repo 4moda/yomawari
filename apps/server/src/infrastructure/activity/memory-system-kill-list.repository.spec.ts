@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { toSystemId } from "../../shared-kernel/system-id.value";
-import { fetchedKillList } from "../../domain/activity/system-kill-list.value";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import { fetchedKillList } from "@yomawari/domain/activity/system-kill-list.value";
 import { MemorySystemKillListRepository } from "./memory-system-kill-list.repository";
 
 const TAMA = toSystemId(30002813);

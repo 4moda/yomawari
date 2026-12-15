@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from "vitest";
-import type { OwnerId } from "../../shared-kernel/owner-id.value";
-import type { PlacedReport } from "../../domain/intel/intel-report.value";
+import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
+import type { PlacedReport } from "@yomawari/domain/intel/intel-report.value";
 import type { SpeakerReportRepository } from "./speaker-report-repository.port";
 
 describe("SpeakerReportRepository", () => {

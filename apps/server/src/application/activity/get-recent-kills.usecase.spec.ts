@@ -6,8 +6,8 @@ import {
 } from "@yomawari/shared/activity";
 import { describe, expect, it, vi } from "vitest";
 import { Container } from "../../di/container";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
-import { createKillmail, type KillmailInput } from "../../domain/activity/killmail.entity";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { createKillmail, type KillmailInput } from "@yomawari/domain/activity/killmail.entity";
 import { ENTITY_NAME_SOURCE_TOKEN, type EntityNameSource } from "./entity-name-source.port";
 import { FRIEND_SOURCE_TOKEN, type FriendSource } from "./friend-source.port";
 import { GET_RECENT_KILLS_USECASE_TOKEN, GetRecentKillsUseCase } from "./get-recent-kills.usecase";

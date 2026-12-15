@@ -3,7 +3,7 @@ import {
   InvalidSessionError,
   startSession,
   type Session,
-} from "../../domain/identity/session.entity";
+} from "@yomawari/domain/identity/session.entity";
 import type { EsiTokenUseCase } from "./esi-token.usecase";
 import type { EveSso, SsoLogin, SsoLoginStart } from "./eve-sso.port";
 import type { SessionRepository } from "./session-repository.port";

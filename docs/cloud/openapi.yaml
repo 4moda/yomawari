@@ -6,7 +6,7 @@
 #   x-planned: not built yet; names the step of refactoring-plan.md that adds it.
 #   x-legacy: a current operation kept at its current path until the named step removes it.
 #   Every schema has x-group: entity and value (the domain model's, named as in
-#   apps/server/src/domain, with x-domain naming the file), concept (not in the domain yet),
+#   packages/domain/src, with x-domain naming the file), concept (not in the domain yet),
 #   command (a request body or a result), envelope (error, message). Responses are an entity or a
 #   collection of them. docs/adr/0027-wire-schemas-follow-the-domain.md has the table.
 openapi: 3.0.3
@@ -513,7 +513,7 @@ components:
     # A wire shape is the domain shape without internal fields. Dates are date-time strings.
     Session:
       x-group: entity
-      x-domain: apps/server/src/domain/identity/session.entity.ts
+      x-domain: packages/domain/src/identity/session.entity.ts
       description: Without the session ID and the tokens, which stay in the server
       type: object
       required: [characterId, characterName, scopes, createdAt, expiresAt]
@@ -548,7 +548,7 @@ components:
         expiresAt: { type: string, format: date-time }
     Settings:
       x-group: entity
-      x-domain: apps/server/src/domain/identity/settings.entity.ts
+      x-domain: packages/domain/src/identity/settings.entity.ts
       description: Without the owner, which is the path
       type: object
       required: [intelChannels, watchRange, locale, reportMinutes, alertJumps, alertSound]
@@ -561,7 +561,7 @@ components:
         alertSound: { type: boolean }
     JumpBridgeSet:
       x-group: entity
-      x-domain: apps/server/src/domain/cartography/jump-bridge-set.entity.ts
+      x-domain: packages/domain/src/cartography/jump-bridge-set.entity.ts
       description: Without the owner, which is the path
       type: object
       required: [bridges]
@@ -572,7 +572,7 @@ components:
           items: { $ref: "#/components/schemas/Connection" }
     Connection:
       x-group: value
-      x-domain: apps/server/src/domain/cartography/connection.value.ts
+      x-domain: packages/domain/src/cartography/connection.value.ts
       type: object
       required: [from, to, kind]
       properties:
@@ -581,7 +581,7 @@ components:
         kind: { enum: [stargate, jumpBridge] }
     ContactList:
       x-group: entity
-      x-domain: apps/server/src/domain/diplomacy/contact-list.entity.ts
+      x-domain: packages/domain/src/diplomacy/contact-list.entity.ts
       type: object
       required: [source, entries]
       properties:
@@ -591,7 +591,7 @@ components:
           items: { $ref: "#/components/schemas/ContactEntry" }
     ContactEntry:
       x-group: value
-      x-domain: apps/server/src/domain/diplomacy/contact-list.entity.ts
+      x-domain: packages/domain/src/diplomacy/contact-list.entity.ts
       type: object
       required: [targetKind, targetId, standing]
       properties:
@@ -600,7 +600,7 @@ components:
         standing: { type: number, minimum: -10, maximum: 10, description: Standing }
     Sovereignty:
       x-group: entity
-      x-domain: apps/server/src/domain/diplomacy/sovereignty.entity.ts
+      x-domain: packages/domain/src/diplomacy/sovereignty.entity.ts
       type: object
       required: [systemId, allianceId, corporationId, factionId]
       properties:
@@ -610,7 +610,7 @@ components:
         factionId: { type: integer, nullable: true }
     PilotProfile:
       x-group: entity
-      x-domain: apps/server/src/domain/pilot/pilot-profile.entity.ts
+      x-domain: packages/domain/src/pilot/pilot-profile.entity.ts
       type: object
       required: [characterId, name, corporationId, allianceId, birthday, securityStatus, isNpcCorp]
       properties:
@@ -623,7 +623,7 @@ components:
         isNpcCorp: { type: boolean }
     SystemActivity:
       x-group: value
-      x-domain: apps/server/src/domain/activity/system-activity.value.ts
+      x-domain: packages/domain/src/activity/system-activity.value.ts
       type: object
       required: [systemId, shipJumps, shipKills, podKills, npcKills, observedAt]
       properties:
@@ -666,7 +666,7 @@ components:
         sdeBuildNumber: { type: integer }
     NearbySystem:
       x-group: value
-      x-domain: apps/server/src/domain/cartography/neighborhood-finder.service.ts
+      x-domain: packages/domain/src/cartography/neighborhood-finder.service.ts
       type: object
       required: [id, name, securityStatus, securityBand, distance, point]
       properties:
@@ -718,7 +718,7 @@ components:
         alertSound: { type: boolean }
     JumpBridgePair:
       x-group: command
-      x-domain: apps/server/src/domain/cartography/jump-bridge-set.entity.ts
+      x-domain: packages/domain/src/cartography/jump-bridge-set.entity.ts
       type: object
       required: [from, to]
       properties:

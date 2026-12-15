@@ -4187,12 +4187,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@yomawari/domain@workspace:*, @yomawari/domain@workspace:packages/domain":
+  version: 0.0.0-use.local
+  resolution: "@yomawari/domain@workspace:packages/domain"
+  dependencies:
+    typescript: "npm:~6.0.3"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
+  languageName: unknown
+  linkType: soft
+
 "@yomawari/server@workspace:apps/server":
   version: 0.0.0-use.local
   resolution: "@yomawari/server@workspace:apps/server"
   dependencies:
     "@hono/node-server": "npm:^2.1.11"
     "@types/node": "npm:^26.6.11"
+    "@yomawari/domain": "workspace:*"
     "@yomawari/shared": "workspace:*"
     hono: "npm:^4.13.23"
     jose: "npm:^6.3.0"
@@ -4231,6 +4242,7 @@ __metadata:
     "@types/react": "npm:^19.3.3"
     "@types/react-dom": "npm:^19.3.0"
     "@vitejs/plugin-react": "npm:^6.3.1"
+    "@yomawari/domain": "workspace:*"
     "@yomawari/shared": "workspace:*"
     d3-ease: "npm:^3.0.2"
     d3-interpolate: "npm:^3.0.2"

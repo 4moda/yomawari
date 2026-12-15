@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { INGEST_EVENTS_MAX, INGEST_TEXT_MAX_LENGTH } from "@yomawari/shared/ingest";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 import type { IngestEventsUseCase } from "../../application/ingestion/ingest-events.usecase";
 import { IngestController } from "./ingest.controller";
 

@@ -1,9 +1,9 @@
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { OwnerId } from "../../shared-kernel/owner-id.value";
-import { reportsSince } from "../../domain/intel/intel-board.service";
-import type { PlacedReport, ReportedPilot } from "../../domain/intel/intel-report.value";
+import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
+import { reportsSince } from "@yomawari/domain/intel/intel-board.service";
+import type { PlacedReport, ReportedPilot } from "@yomawari/domain/intel/intel-report.value";
 import { INTEL_DIRECTORY_TOKEN, type IntelDirectory } from "./intel-directory.port";
 import {
   INTEL_FRIEND_SOURCE_TOKEN,

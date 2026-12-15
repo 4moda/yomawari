@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { Container } from "../../di/container";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 import {
   startSession,
   toSessionId,
   type Session,
   type SessionId,
-} from "../../domain/identity/session.entity";
+} from "@yomawari/domain/identity/session.entity";
 import {
   ACCESS_TOKEN_REFRESH_MARGIN_MS,
   ESI_TOKEN_USECASE_TOKEN,

@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import type { Killmail } from "../../domain/activity/killmail.entity";
+import type { Killmail } from "@yomawari/domain/activity/killmail.entity";
 import { KILLMAIL_SOURCE_TOKEN, type KillmailSource } from "./killmail-source.port";
 
 describe("KillmailSource", () => {

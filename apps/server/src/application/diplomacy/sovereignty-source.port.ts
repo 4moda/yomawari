@@ -1,5 +1,5 @@
 import { createToken } from "../../di/token";
-import type { Sovereignty } from "../../domain/diplomacy/sovereignty.entity";
+import type { Sovereignty } from "@yomawari/domain/diplomacy/sovereignty.entity";
 
 /** Reads the current sovereignty map from an external source (ESI). Implemented in infrastructure. */
 export interface SovereigntySource {

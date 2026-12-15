@@ -7,8 +7,8 @@ import {
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
-import { toSystemId } from "../../shared-kernel/system-id.value";
+import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
 import {
   GET_NEIGHBORHOOD_USECASE_TOKEN,
   type GetNeighborhoodUseCase,

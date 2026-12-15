@@ -14,8 +14,8 @@
 | `presentation` | server: controller（入力を確かめ、ユースケースを呼び、出力を整える。HTTP を知らない）。web: ページ、テンプレート、コンポーネント、hook、スタイル | `application`、`domain`、`packages/shared`（API の型と定数） |
 | `handler`（server だけ。`src/handler/` の1か所） | ルーティングの表（`api.routes.ts`、Hono を知らない）と、表から HTTP の入口を作る handler（`http.handler.ts`）。Hono を読み込んでよいのは `http.handler.ts` だけ | `presentation` |
 
-- server のフォルダはレイヤーが先で、その下がコンテキストです（`src/<レイヤー>/<コンテキスト>/...`、[ADR 0017](adr/0017-server-layer-first-folders.md)）。`src/domain/` などのレイヤーのフォルダの直下にはファイルを置きません。
-- server の `shared-kernel` は、どのレイヤーからも使えます。`shared-kernel` からはコンテキストを読み込まず、`domain` と同じく JavaScript の標準の機能だけを使います。
+- server のフォルダはレイヤーが先で、その下がコンテキストです（`src/<レイヤー>/<コンテキスト>/...`、[ADR 0017](adr/0017-server-layer-first-folders.md)）。`src/application/` などのレイヤーのフォルダの直下にはファイルを置きません。
+- 共通のドメインは `packages/domain/src/<コンテキスト名>/` に置きます。同じパッケージの `shared-kernel` は、コンテキスト共通の値です。`shared-kernel` からはコンテキストを読み込まず、`domain` と同じく JavaScript の標準の機能だけを使います。
 - server の `di/`（軽量 DI コンテナー、[ADR 0012](adr/0012-server-di-container.md)）は `application`・`infrastructure`・`presentation`・`composition`・`composition-root.ts` から使えます。`domain`・`shared-kernel`・`handler` からは読み込みません。`di/` 自身も `domain` と同じく JavaScript の標準の機能だけを使い、ほかのフォルダを読み込みません。
 - server の `composition/`（`*.registry.ts`）はコンテナーへの登録をまとめる組み立て層です。コンテキスト、`domain`、`shared-kernel`、`di`、`handler` からは読み込まず、`composition/` から `handler` や Hono も読み込みません。
 - 外部の API の JSON の形は `infrastructure` の中で翻訳して止めます（腐敗防止層）。`domain` に ESI の型を持ち込みません。

@@ -1,5 +1,5 @@
 import { createToken } from "../../di/token";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
+import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 
 /** The intel channel names the user has set. */
 export interface IntelChannelSource {

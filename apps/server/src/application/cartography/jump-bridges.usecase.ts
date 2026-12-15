@@ -1,19 +1,22 @@
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
-import { ownerIdForCharacter } from "../../shared-kernel/owner-id.value";
-import type { SystemId } from "../../shared-kernel/system-id.value";
-import type { Connection } from "../../domain/cartography/connection.value";
+import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { ownerIdForCharacter } from "@yomawari/domain/shared-kernel/owner-id.value";
+import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import type { Connection } from "@yomawari/domain/cartography/connection.value";
 import {
   createJumpBridgeSet,
   emptyJumpBridgeSet,
   type JumpBridgePair,
   type JumpBridgeSet,
-} from "../../domain/cartography/jump-bridge-set.entity";
-import type { JumpGraph } from "../../domain/cartography/jump-graph.service";
-import { securityBandOf, type SecurityBand } from "../../domain/cartography/security-band.value";
-import type { SolarSystem } from "../../domain/cartography/solar-system.entity";
+} from "@yomawari/domain/cartography/jump-bridge-set.entity";
+import type { JumpGraph } from "@yomawari/domain/cartography/jump-graph.service";
+import {
+  securityBandOf,
+  type SecurityBand,
+} from "@yomawari/domain/cartography/security-band.value";
+import type { SolarSystem } from "@yomawari/domain/cartography/solar-system.entity";
 import {
   JUMP_BRIDGE_SET_REPOSITORY_TOKEN,
   type JumpBridgeSetRepository,

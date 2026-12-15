@@ -1,5 +1,5 @@
 import { createToken } from "../../di/token";
-import type { SystemId } from "../../shared-kernel/system-id.value";
+import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
 
 /** Which solar systems exist: those of the star map. */
 export interface KnownSystemSource {

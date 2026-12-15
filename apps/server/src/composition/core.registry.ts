@@ -19,7 +19,7 @@ import { SHIP_GROUP_SOURCE_TOKEN } from "../application/activity/ship-group-sour
 import { SYSTEM_KILL_SOURCE_TOKEN } from "../application/activity/system-kill-source.port";
 import { TICKER_SOURCE_TOKEN } from "../application/activity/ticker-source.port";
 import { EsiTickersClient } from "../infrastructure/activity/esi-tickers.client";
-import { classifyShipRole } from "../domain/activity/ship-role-classifier.service";
+import { classifyShipRole } from "@yomawari/domain/activity/ship-role-classifier.service";
 import { EsiActivityClient } from "../infrastructure/activity/esi-activity.client";
 import { EsiNamesClient } from "../infrastructure/activity/esi-names.client";
 import { EsiShipGroupsClient } from "../infrastructure/activity/esi-ship-groups.client";
@@ -139,7 +139,7 @@ import {
   GameClientController,
 } from "../presentation/game-client/game-client.controller";
 import { PILOT_SOURCE_TOKEN } from "../application/pilot/pilot-source.port";
-import { assessThreat } from "../domain/pilot/threat-assessor.service";
+import { assessThreat } from "@yomawari/domain/pilot/threat-assessor.service";
 import { EsiPilotClient } from "../infrastructure/pilot/esi-pilot.client";
 import {
   GANG_KILL_SOURCE_TOKEN,
@@ -183,8 +183,8 @@ import { INTEL_DIRECTORY_TOKEN } from "../application/intel/intel-directory.port
 import { INTEL_FRIEND_SOURCE_TOKEN } from "../application/intel/intel-friend-source.port";
 import { INTEL_REPORT_REPOSITORY_TOKEN } from "../application/intel/intel-report-repository.port";
 import { SPEAKER_REPORT_REPOSITORY_TOKEN } from "../application/intel/speaker-report-repository.port";
-import { createIntelDictionary } from "../domain/intel/intel-dictionary.value";
-import { IntelInterpreter } from "../domain/intel/intel-interpreter.service";
+import { createIntelDictionary } from "@yomawari/domain/intel/intel-dictionary.value";
+import { IntelInterpreter } from "@yomawari/domain/intel/intel-interpreter.service";
 import { MemorySeenLineRepository } from "../infrastructure/ingestion/memory-seen-line.repository";
 import { EsiCharacterNamesClient } from "../infrastructure/intel/esi-character-names.client";
 import { EsiAffiliationClient } from "../infrastructure/intel/esi-affiliation.client";

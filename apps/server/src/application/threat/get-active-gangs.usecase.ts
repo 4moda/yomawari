@@ -1,23 +1,23 @@
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
-import type { SystemId } from "../../shared-kernel/system-id.value";
-import { detectGangs } from "../../domain/threat/gang-detector.service";
-import { DEFAULT_GANG_POLICY, type GangPolicy } from "../../domain/threat/gang-policy.value";
+import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import { detectGangs } from "@yomawari/domain/threat/gang-detector.service";
+import { DEFAULT_GANG_POLICY, type GangPolicy } from "@yomawari/domain/threat/gang-policy.value";
 import {
   gangConfidence,
   type Capability,
   type GangId,
   type SightingSource,
-} from "../../domain/threat/gang.entity";
-import { observationOfIntel } from "../../domain/threat/intel-observation.service";
+} from "@yomawari/domain/threat/gang.entity";
+import { observationOfIntel } from "@yomawari/domain/threat/intel-observation.service";
 import {
   observationOfKill,
   playerShipTypeIds,
   type IsFriend,
-} from "../../domain/threat/kill-observation.service";
-import { ownerIdForCharacter } from "../../shared-kernel/owner-id.value";
+} from "@yomawari/domain/threat/kill-observation.service";
+import { ownerIdForCharacter } from "@yomawari/domain/shared-kernel/owner-id.value";
 import {
   GANG_FRIEND_SOURCE_TOKEN,
   type GangFriendSource,

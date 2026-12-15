@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import type { SystemId } from "../../shared-kernel/system-id.value";
-import type { GangKill } from "../../domain/threat/kill-observation.service";
+import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import type { GangKill } from "@yomawari/domain/threat/kill-observation.service";
 import {
   GANG_KILL_SOURCE_TOKEN,
   THREAT_SYSTEM_NAME_LOOKUP_TOKEN,

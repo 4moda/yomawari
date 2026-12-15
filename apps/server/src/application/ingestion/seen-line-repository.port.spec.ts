@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from "vitest";
-import type { OwnerId } from "../../shared-kernel/owner-id.value";
-import type { LogLine } from "../../domain/ingestion/log-line.value";
+import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
+import type { LogLine } from "@yomawari/domain/ingestion/log-line.value";
 import type { SeenLineRepository } from "./seen-line-repository.port";
 
 describe("SeenLineRepository", () => {
