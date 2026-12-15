@@ -1,0 +1,254 @@
+# The messages of the cloud target (issue #172, proposal under review): the WebSocket event stream
+# to the browser, and the Feed's SNS topic that feeds it. REST and the killmail files:
+# openapi.yaml. This file does not reference it: the schemas the two share (Killmail,
+# KillmailParticipant, KillmailNames, Coverage) are defined in both, under the same name, and a CI
+# test keeps them equal (docs/adr/0027-wire-schemas-follow-the-domain.md). Reasons for the
+# decisions: docs/adr/0022, 0023, 0025. Schemas keep to what JSON Schema draft-07 and 2020-12 read.
+asyncapi: 3.1.0
+info:
+  title: yomawari events
+  version: "1"
+  description: |
+    ## 決まり
+
+    ### 届き方
+    - **少なくとも1回届き、順序は保証しません。** 同じ通知が重複し、古いものが後から届きます。
+      受け手は、`killmail.observed` をキルメールの `id` で1件にまとめ（後から届いた同じ `id` で置き換える）、`occurredAt` の順に並べます。この処理は、web の domain の1か所で行います。
+    - 音は、まだ持っていないキルメールで、発生が画面を開いた後、かつ敵の報告を残す時間の内の時だけ
+      鳴らします。重複と、遅れて届いた古いキルメールでは鳴らしません。
+    - 後で足す共有のデータは、更新の時刻を持たせ、古い時刻の値で新しい値を上書きしません。
+    - 受け手は、重複と逆順を与えるテストを置きます。
+
+    ### 版
+    - すべてのメッセージが `v`（形の版）を持ちます。知らない項目と知らない `type` は無視します。
+      知らない `v` は処理せず、失敗にします（SNS の購読では DLQ に残る）。
+    - 壊す変更は `v` を上げます。定義は openapi.yaml の「版」と同じです。
+    - fanout は、今の版と1つ前の版を受けられる形にして、Feed より先にリリースします。
+
+    ### 画面の動き
+    - 開く時と再接続の時は、先に接続し、その後 `/killmails/v1/recent.json` を取って、`id` で重ねます
+      （すき間を作らない）。
+    - `feed.status` は毎分届きます。3分来なければ、知らせが止まっていると表示します。
+      `coverage.updatedAt` が 10 分より古ければ「キルなし」と言いません。
+    - API Gateway の接続は、最長2時間で切れ、10 分無通信でも切れます（どちらも変えられない）。
+      切れたらチケットを取り直し、1、2、4…秒（最長1分）の間隔でつなぎ直します。チケットが
+      401 なら、知らせが止まったと表示します。
+    - ログアウトすると、server はそのセッションの接続を切ります。
+    - 画面からは何も送りません（操作は REST）。
+
+    ### 大きさ
+    - `killmail.observed` の本文は 30 KB までです（WebSocket のフレームは 32 KB、メッセージは
+      128 KB まで。SNS は 256 KB まで）。超える分は、次の通知に分けます。
+    - 1件だけで 30 KB を超えるキルメールは `omitted` に入れます。画面は、その星系のファイルを取り
+      直します（同じ星系は 10 秒に1回まで）。
+
+    ### 順序（Feed の側）
+    - ファイルを書き、通知を出し、読んだ位置を保存する順です。途中で失敗したら次の回にやり直し、
+      同じキルメールがもう一度出ます。
+    - `feed.status` は、R2Z2 に聞けなかった回も出します。
+servers:
+  realtime:
+    host: "{host}"
+    pathname: /{stage}
+    protocol: wss
+    description: API Gateway WebSocket (cloud) or the Node server (local). The URL comes from POST /api/v1/event-tickets
+    variables:
+      host: { description: The API's execute-api host (cloud) or the local server }
+      stage: { description: The slot's stage (live or staged). Not used locally }
+    security:
+      - $ref: "#/components/securitySchemes/ticket"
+    bindings:
+      ws: {}
+  feedTopic:
+    host: sns.ap-northeast-1.amazonaws.com
+    protocol: sns
+    description: The production Feed's topic. Each environment's queues subscribe with raw message delivery
+channels:
+  events:
+    address: /v1/events
+    description: >-
+      The event stream to one browser. Query parameters are signed in the cloud (SigV4 presigned
+      URL); locally ticket is a short-lived value the server checks.
+    servers:
+      - $ref: "#/servers/realtime"
+    messages:
+      killmailObserved: { $ref: "#/components/messages/killmailObserved" }
+      feedStatus: { $ref: "#/components/messages/feedStatus" }
+    bindings:
+      ws:
+        method: GET
+        query:
+          type: object
+          properties:
+            v: { type: integer, description: The message version the client reads. Signed }
+            ticket: { type: string, description: Local only }
+            X-Amz-Algorithm:
+              { type: string, description: Cloud only, with the other X-Amz-* parameters }
+        bindingVersion: 0.1.0
+  killmailEvents:
+    address: killmail-events
+    description: The Feed publishes; each queue passes the same bodies to the fanout function
+    servers:
+      - $ref: "#/servers/feedTopic"
+    messages:
+      killmailObserved: { $ref: "#/components/messages/killmailObserved" }
+      feedStatus: { $ref: "#/components/messages/feedStatus" }
+operations:
+  sendEvents:
+    action: send
+    channel: { $ref: "#/channels/events" }
+    summary: Map/Intel's fanout function sends each message to the connections of its slot
+  publishKillmailEvents:
+    action: send
+    channel: { $ref: "#/channels/killmailEvents" }
+    summary: The Feed publishes after it wrote the files
+  receiveKillmailEvents:
+    action: receive
+    channel: { $ref: "#/channels/killmailEvents" }
+    summary: Map/Intel receives them through its SQS queue
+components:
+  securitySchemes:
+    ticket:
+      type: httpApiKey
+      in: query
+      name: X-Amz-Signature
+      description: >-
+        A SigV4 presigned URL made by the API, valid for five minutes to connect. The signed
+        character ID and session hash identify the connection. Locally the `ticket` value
+        replaces it. The AsyncAPI types have no SigV4; httpApiKey is the nearest.
+  messages:
+    killmailObserved:
+      name: killmail.observed
+      title: New killmails
+      summary: Killmails the Feed read since the last message (the domain event KillmailObserved)
+      payload: { $ref: "#/components/schemas/KillmailObserved" }
+    feedStatus:
+      name: feed.status
+      title: Feed status
+      summary: How far the Feed has read, once per run
+      payload: { $ref: "#/components/schemas/FeedStatus" }
+  schemas:
+    Envelope:
+      x-group: envelope
+      type: object
+      required: [v, type, id, at]
+      properties:
+        v: { type: integer, description: The version of the message's shape }
+        type: { type: string }
+        id: { type: string, description: The message's ID, not the killmail's }
+        at: { type: string, format: date-time, description: When the message was made }
+    KillmailObserved:
+      description: A message carries Killmails and the metadata of the event
+      allOf:
+        - { $ref: "#/components/schemas/Envelope" }
+        - { $ref: "#/components/schemas/KillmailNames" }
+        - type: object
+          required: [type, killmails]
+          properties:
+            type: { const: killmail.observed }
+            killmails:
+              type: array
+              items: { $ref: "#/components/schemas/PublishedKillmail" }
+            omitted:
+              type: array
+              description: Killmails too large to carry. The browser fetches the system's file
+              items:
+                type: object
+                required: [id, systemId, occurredAt]
+                properties:
+                  id: { type: integer }
+                  systemId: { type: integer }
+                  occurredAt: { type: string, format: date-time }
+      examples:
+        - v: 1
+          type: killmail.observed
+          id: 0b6f0c8e-0000-4000-8000-000000000000
+          at: "2026-12-15T01:03:00Z"
+          killmails: []
+          names: {}
+          tickers: {}
+    FeedStatus:
+      description: Sent once per run, also when R2Z2 could not be asked
+      allOf:
+        - { $ref: "#/components/schemas/Envelope" }
+        - type: object
+          required: [type, coverage]
+          properties:
+            type: { const: feed.status }
+            coverage: { $ref: "#/components/schemas/Coverage" }
+    # ---- Defined the same in openapi.yaml; a test keeps them equal ----
+    PublishedKillmail:
+      x-group: concept
+      description: A Killmail with when zKillboard published it
+      allOf:
+        - { $ref: "#/components/schemas/Killmail" }
+        - type: object
+          required: [publishedAt]
+          properties:
+            publishedAt: { type: string, format: date-time }
+    Killmail:
+      x-group: entity
+      x-domain: apps/server/src/domain/activity/killmail.entity.ts
+      type: object
+      required: [id, occurredAt, systemId, totalValue, victim, attackers]
+      properties:
+        id: { type: integer }
+        occurredAt: { type: string, format: date-time }
+        systemId: { type: integer }
+        totalValue: { type: number, minimum: 0 }
+        victim: { $ref: "#/components/schemas/KillmailParticipant" }
+        attackers:
+          type: array
+          description: The final blow first
+          items: { $ref: "#/components/schemas/KillmailParticipant" }
+    KillmailParticipant:
+      x-group: value
+      x-domain: apps/server/src/domain/activity/killmail.entity.ts
+      description: A victim or an attacker. A missing ID (an NPC, a structure) is null
+      type: object
+      required: [characterId, corporationId, allianceId, shipTypeId, shipGroupId]
+      properties:
+        characterId: { type: [integer, "null"] }
+        corporationId: { type: [integer, "null"] }
+        allianceId: { type: [integer, "null"] }
+        shipTypeId: { type: [integer, "null"] }
+        shipGroupId: { type: [integer, "null"] }
+    KillmailNames:
+      x-group: concept
+      description: Names of the IDs the Killmails mention. An ID that could not be resolved is left out
+      type: object
+      required: [names, tickers]
+      properties:
+        names:
+          type: object
+          description: ID (as a string) to name, for characters, corporations, alliances and ship types
+          additionalProperties: { type: string }
+        tickers:
+          type: object
+          additionalProperties: { type: string }
+    Coverage:
+      x-group: concept
+      description: How far the Feed has read. The browser shows it so a gap is not taken for no kills
+      type: object
+      required: [collectingSince, since, updatedAt, caughtUp, blockedUntil, gaps]
+      properties:
+        collectingSince: { type: string, format: date-time, description: Where the history starts }
+        since:
+          {
+            type: string,
+            format: date-time,
+            description: The start of the unbroken stretch up to now,
+          }
+        updatedAt: { type: string, format: date-time, description: The last good answer from R2Z2 }
+        caughtUp: { type: boolean }
+        blockedUntil: { type: [string, "null"], format: date-time }
+        gaps:
+          type: array
+          maxItems: 100
+          description: Periods in the last 30 days that were not read
+          items:
+            type: object
+            required: [from, to]
+            properties:
+              from: { type: string, format: date-time }
+              to: { type: string, format: date-time }

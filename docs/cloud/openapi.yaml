@@ -1,277 +1,892 @@
-# REST API of the cloud target (issue #172). Rules common to all operations: api.md.
-# Body types are not repeated here: x-type names the export in packages/shared/src, which is the
-# source of truth. A spec test will keep the paths equal to the routing table (plan step R1).
+# REST API and the static killmail files of the cloud target (issue #172, proposal under review).
+# The single source of the REST spec. WebSocket and SNS messages: asyncapi.yaml, which uses the
+# schemas below. Reasons for the decisions: docs/adr/0020-0026; the overall picture:
+# docs/cloud/architecture.md.
 #   x-planned: not built yet; names the step of refactoring-plan.md that adds it.
-#   x-removed-in: exists today (without /v1 until R1) and goes away in that step.
+#   Every schema has x-group: entity and value (the domain model's, named as in
+#   apps/server/src/domain, with x-domain naming the file), concept (not in the domain yet),
+#   command (a request body or a result), envelope (error, message). Responses are an entity or a
+#   collection of them. docs/adr/0027-wire-schemas-follow-the-domain.md has the table.
 openapi: 3.1.0
 info:
   title: yomawari API
   version: "1"
+  description: |
+    ## 決まり
+
+    パスは、ドメインモデルの名前（docs/domain/glossary.md）の複数形です。入れ子にするのは、持ち主が
+    いる時だけです（`/characters/{characterId}/settings`）。パスに動詞は入れず、操作は HTTP のメソッド
+    で表します。ゲームへの命令は「作るもの」として表します（`POST .../waypoints`）。
+
+    ### 版
+    - 本文を返す API のパスには `/api/v1` を付けます。付けないもの: `/api/auth/login` と
+      `/api/auth/callback`（画面移動で、戻り先を CCP のアプリに登録するため）、`/api/health`（監視が
+      版を知らずに使うため）、画面の静的ファイル。
+    - 壊す変更は、次の版（`/api/v2`）に出します。パス、項目、列挙の値、メッセージの種類を消す・名前を
+      変える。型、意味、単位を変える。必須の項目を、ないことがある項目にする。要求に必須の項目を足す、
+      受け付ける値を狭める。状態コード、エラーの `code`、認証の条件の意味を変える。返事の列挙に値を
+      足す（「知らない値は無視する」と書いた列挙を除く）。
+    - 壊さない変更: パスの追加、返事の項目の追加、要求の任意の項目の追加。受け手は知らない項目を無視します。
+    - `PUT` で省かれた、後から足した項目は、保存済みの値を保ちます（古い画面が新しい設定を消さない）。
+    - 画面と server は別々の時に切り替わります。server は直前の画面の版も受けます。画面は直前の server でも
+      動きます（新しい項目がなくても動く扱いを1リリース持つ）。`v2` を足す順番: server が `v1` と `v2`
+      を両方出す版を出す、画面を `v2` に移す版を出す、戻す可能性と開いたままのタブがなくなってから
+      （次のリリース以降で1日後）`v1` を消す。
+    - 互換の約束は本番の最初のリリースからです。それまでの `v1` はリファクタリングで変えてよく、
+      画面と server を同じプルリクエストで直します。
+    - 版はファイル（`/killmails/v1`）、WebSocket と SNS のメッセージ（`v`。asyncapi.yaml）にもあり、
+      種類ごとに上げます。
+
+    ### 認証とエラー
+    - 認証はセッションの Cookie です。`security: []` の操作以外は、ログインが必要です（401）。
+      別のキャラクターの持ち物は 403 です。変更を伴う要求は、`Origin` と `Sec-Fetch-Site` を確かめます。
+      CORS は足しません。
+    - エラーは `ApiError`。CloudFront と API Gateway が返すエラー（429 など）は別の形で、画面は
+      `internal` として扱います。
+    - 503 は `retryAt` を持ち、`Retry-After` も付けます。データがないことを「ない」と答えません。
+    - クラウドでは、CloudFront が API キーを付け、直接の呼び出しを断ります（認証ではありません）。
+
+    ### 集合とキャッシュ
+    - 集合は上限付きで返します（`maxItems`）。増えうる集合は、`limit` と `cursor` の問い合わせと、
+      次の `cursor` を返す形にします（今はなし）。
+    - 読み取りは `NoStore`（常に取り直す）か `PrivateCache`（ブラウザだけが残す）を付けます。変えない
+      データには `ETag` を付け、`If-None-Match` に 304 を返します。
+    - 命令は、同じ要求を自動で再試行しません。
+servers:
+  - url: /
 security:
   - session: []
 paths:
   /api/health:
     get:
-      summary: Health check
+      summary: Service health. Not versioned
       security: []
       responses:
-        "200": { description: ok, x-type: health.ts#HealthResponse }
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, version]
+                properties:
+                  status: { const: ok }
+                  version: { type: string, description: The release tag }
   /api/auth/login:
     get:
-      summary: Start the EVE SSO login
+      summary: Browser navigation to EVE SSO. Not a resource and not versioned
       security: []
       responses:
         "302": { description: To CCP, with the login cookie }
-        "503": { $ref: "#/components/responses/error" }
+        "503": { $ref: "#/components/responses/Error" }
   /api/auth/callback:
     get:
-      summary: Finish the login
+      summary: SSO redirect target registered with CCP. Not a resource and not versioned
       security: []
       parameters:
         - { name: code, in: query, schema: { type: string } }
         - { name: state, in: query, schema: { type: string } }
       responses:
-        "302": { description: "To the web, with the session cookie or ?login=failed" }
-  /api/v1/auth/me:
+        "302": { description: "To the web, with the session cookie, or with ?login=failed" }
+  /api/v1/sessions/current:
     get:
-      summary: Who is logged in
-      security: []
+      summary: The caller's Session
       responses:
-        "200": { description: ok, x-type: auth.ts#AuthMeResponse }
-  /api/v1/auth/logout:
-    post:
-      summary: End the session, clear the file cookies, close its WebSocket connections
-      security: []
+        "200":
+          description: ok
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Session" } }
+        "401": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Log out. Clears the cookies and closes the session's event connections
       responses:
-        "200": { description: ok, x-type: auth.ts#AuthMeResponse }
-  /api/v1/realtime/connections:
+        "204": { description: Ended }
+  /api/v1/event-tickets:
     post:
-      summary: A URL for one WebSocket connection (api.md)
+      summary: Create a ticket (a URL) for one connection to the event stream (see asyncapi.yaml)
       x-planned: R9
       requestBody:
         required: true
         content:
-          application/json:
-            schema:
-              type: object
-              required: [v]
-              properties:
-                v: { type: integer, description: WebSocket message version }
+          application/json: { schema: { $ref: "#/components/schemas/EventTicketCommand" } }
       responses:
-        "200":
-          description: ok
+        "201":
+          description: Created
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
           content:
-            application/json:
-              schema:
-                type: object
-                required: [url, expiresAt]
-                properties:
-                  url: { type: string, format: uri }
-                  expiresAt: { type: string, format: date-time }
-        "401": { $ref: "#/components/responses/error" }
-  /api/v1/files/cookies:
+            application/json: { schema: { $ref: "#/components/schemas/EventTicket" } }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/file-grants:
     post:
-      summary: Permission to read /kills/* (CloudFront signed cookies; does nothing locally)
+      summary: Grant the caller the killmail files (CloudFront signed cookies; none locally)
       x-planned: R4
       responses:
+        "201":
+          description: Created, with the Set-Cookie headers
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/FileGrant" } }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/characters:
+    get:
+      summary: PilotProfiles by name (the Intel and Local lookups). Unknown names are left out
+      x-planned: R7
+      parameters:
+        - name: name
+          in: query
+          required: true
+          style: form
+          explode: true
+          schema: { type: array, minItems: 1, maxItems: 50, items: { type: string } }
+      responses:
         "200":
-          description: Set-Cookie
+          description: ok
+          headers: { Cache-Control: { $ref: "#/components/headers/PrivateCache" } }
           content:
             application/json:
               schema:
                 type: object
-                required: [expiresAt]
+                required: [pilotProfiles]
                 properties:
-                  expiresAt: { type: string, format: date-time }
-        "401": { $ref: "#/components/responses/error" }
-  /api/v1/diplomacy/relations:
+                  pilotProfiles:
+                    type: array
+                    maxItems: 50
+                    items: { $ref: "#/components/schemas/PilotProfile" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/characters/{characterId}:
     get:
-      summary: The viewer's own affiliation and contacts, to judge friends in the browser
+      summary: A PilotProfile
       x-planned: R5
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+      responses:
+        "200":
+          description: ok
+          headers: { Cache-Control: { $ref: "#/components/headers/PrivateCache" } }
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/PilotProfile" } }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/characters/{characterId}/contact-lists:
+    get:
+      summary: The character's ContactLists (one per source), to judge relations in the browser
+      x-planned: R5
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+      responses:
+        "200":
+          description: ok
+          headers: { Cache-Control: { $ref: "#/components/headers/PrivateCache" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [contactLists]
+                properties:
+                  contactLists:
+                    type: array
+                    items: { $ref: "#/components/schemas/ContactList" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/characters/{characterId}/settings:
+    parameters:
+      - $ref: "#/components/parameters/CharacterId"
+    get:
+      summary: The character's Settings
+      responses:
+        "200":
+          description: ok
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Settings" } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    put:
+      summary: Replace the Settings. A field added later may be left out and keeps its saved value
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: "#/components/schemas/Settings" } }
       responses:
         "200":
           description: ok
           content:
-            application/json:
-              schema:
-                type: object
-                required: [personalized, characterId, corporationId, allianceId, contacts]
-                properties:
-                  personalized: { type: boolean }
-                  characterId: { type: integer }
-                  corporationId: { type: [integer, "null"] }
-                  allianceId: { type: [integer, "null"] }
-                  contacts:
-                    type: array
-                    items:
-                      type: object
-                      required: [source, targetKind, targetId, standing]
-                      properties:
-                        source: { enum: [character, corporation, alliance] }
-                        targetKind: { enum: [character, corporation, alliance] }
-                        targetId: { type: integer }
-                        standing: { type: number }
-        "401": { $ref: "#/components/responses/error" }
-  /api/v1/diplomacy/sovereignty:
+            application/json: { schema: { $ref: "#/components/schemas/Settings" } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/characters/{characterId}/jump-bridges:
+    parameters:
+      - $ref: "#/components/parameters/CharacterId"
     get:
-      summary: Sovereignty with the viewer's relation
+      summary: The character's JumpBridgeSet (Ansiblex)
       responses:
-        "200": { description: ok, x-type: diplomacy.ts#SovereigntyRelationsResponse }
-  /api/v1/diplomacy/sovereignty/holder:
-    get:
-      summary: The alliance that holds a system
-      parameters:
-        - { name: systemId, in: query, required: true, schema: { type: integer } }
-      responses:
-        "200": { description: ok, x-type: diplomacy.ts#SovereigntyHolderResponse }
-  /api/v1/map/neighborhood:
-    get:
-      summary: Systems within N jumps
-      parameters:
-        - { name: system, in: query, required: true, schema: { type: integer } }
-        - { name: jumps, in: query, schema: { type: integer, minimum: 0, maximum: 10 } }
-        - { name: jumpBridges, in: query, schema: { type: boolean } }
-      responses:
-        "200": { description: ok, x-type: map.ts#NeighborhoodResponse }
-        "404": { $ref: "#/components/responses/error" }
-  /api/v1/systems/search:
-    get:
-      summary: Search systems by name
-      parameters:
-        - { name: q, in: query, required: true, schema: { type: string, minLength: 2 } }
-      responses:
-        "200": { description: ok, x-type: map.ts#SystemSearchResponse }
-  /api/v1/settings:
-    get:
-      summary: The user's settings
-      responses:
-        "200": { description: ok, x-type: settings.ts#SettingsDto }
-        "401": { $ref: "#/components/responses/error" }
+        "200":
+          description: ok
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/JumpBridgeSet" } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
     put:
-      summary: Save the settings (a field added later may be left out and keeps its saved value)
-      requestBody:
-        x-type: settings.ts#SettingsDto
-        content: { application/json: {} }
-      responses:
-        "200": { description: ok, x-type: settings.ts#SettingsDto }
-        "400": { $ref: "#/components/responses/error" }
-        "401": { $ref: "#/components/responses/error" }
-  /api/v1/jump-bridges:
-    get:
-      summary: The user's Ansiblex list
-      responses:
-        "200": { description: ok, x-type: jump-bridges.ts#JumpBridgesResponse }
-        "401": { $ref: "#/components/responses/error" }
-    put:
-      summary: Replace the Ansiblex list
-      requestBody:
-        x-type: jump-bridges.ts#PutJumpBridgesRequest
-        content: { application/json: {} }
-      responses:
-        "200": { description: ok, x-type: jump-bridges.ts#JumpBridgesResponse }
-        "400": { $ref: "#/components/responses/error" }
-        "401": { $ref: "#/components/responses/error" }
-  /api/v1/activity/systems:
-    get:
-      summary: ESI's one-hour statistics per system (recent kill counts move to the browser in R6)
-      responses:
-        "200": { description: ok, x-type: activity.ts#SystemActivityResponse }
-  /api/v1/location:
-    get:
-      summary: The character's system from ESI (the fallback without the Local log)
-      responses:
-        "200": { description: ok, x-type: location.ts#PlayerLocationResponse }
-        "401": { $ref: "#/components/responses/error" }
-        "503": { $ref: "#/components/responses/error" }
-  /api/v1/game/online:
-    get:
-      summary: Whether the character is in the game
-      responses:
-        "200": { description: ok, x-type: game-client.ts#GameOnlineResponse }
-  /api/v1/game/waypoint:
-    post:
-      summary: Set destination or add waypoint. Never retried
-      requestBody:
-        x-type: game-client.ts#GameWaypointRequest
-        content: { application/json: {} }
-      responses:
-        "200": { description: ok, x-type: game-client.ts#GameCommandResponse }
-        "403": { $ref: "#/components/responses/error" }
-  /api/v1/game/information:
-    post:
-      summary: Open the information window. Never retried
-      requestBody:
-        x-type: game-client.ts#GameInformationRequest
-        content: { application/json: {} }
-      responses:
-        "200": { description: ok, x-type: game-client.ts#GameCommandResponse }
-        "403": { $ref: "#/components/responses/error" }
-  /api/v1/local/pilots:
-    post:
-      summary: Look up pasted pilot names, at most 50 a request; verdict and gangs are the browser's
-      x-planned: R7
+      summary: Replace the JumpBridgeSet (at most 200 pairs)
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [names]
+              required: [bridges]
               properties:
-                names: { type: array, maxItems: 50, items: { type: string } }
+                bridges:
+                  type: array
+                  maxItems: 200
+                  items: { $ref: "#/components/schemas/JumpBridgePair" }
       responses:
         "200":
-          description: A LocalPilotDto (local.ts) for each name, and personalized
+          description: ok
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/JumpBridgeSet" } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/characters/{characterId}/location:
+    get:
+      summary: The character's PlayerLocation from ESI (the fallback without the Local log)
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+      responses:
+        "200":
+          description: ok
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/PlayerLocation" } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { description: Another character's, or the location scope is missing }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/characters/{characterId}/online-status:
+    get:
+      summary: Whether the character is in the game
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+      responses:
+        "200":
+          description: ok
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/OnlineStatus" } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/characters/{characterId}/waypoints:
+    post:
+      summary: Send a waypoint to the game client. Never retried automatically
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: "#/components/schemas/WaypointCommand" } }
+      responses:
+        "202": { $ref: "#/components/responses/GameCommandAccepted" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/characters/{characterId}/information-windows:
+    post:
+      summary: Open a system's information window in the game. Never retried automatically
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: "#/components/schemas/InformationWindowCommand" } }
+      responses:
+        "202": { $ref: "#/components/responses/GameCommandAccepted" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/combat-records:
+    get:
+      summary: CombatRecords (zKillboard statistics) of characters. A character without one is left out
+      x-planned: R7
+      parameters:
+        - name: characterId
+          in: query
+          required: true
+          style: form
+          explode: true
+          schema: { type: array, minItems: 1, maxItems: 50, items: { type: integer } }
+      responses:
+        "200":
+          description: ok
+          headers: { Cache-Control: { $ref: "#/components/headers/PrivateCache" } }
           content:
             application/json:
               schema:
                 type: object
-                required: [pilots, personalized]
+                required: [combatRecords]
                 properties:
-                  pilots: { type: array, items: { type: object } }
-                  personalized: { type: boolean }
-  /api/v1/local/analyze:
-    post:
-      deprecated: true
-      x-removed-in: R7
-      responses:
-        "200": { description: ok, x-type: local.ts#LocalAnalyzeResponse }
-  /api/v1/activity/kills:
+                  combatRecords:
+                    type: array
+                    items: { $ref: "#/components/schemas/CharacterCombatRecord" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/corporations:
     get:
-      deprecated: true
-      x-removed-in: R5
+      summary: Corporations (name, ticker) by ID
+      x-planned: R7
+      parameters:
+        - $ref: "#/components/parameters/OrganizationId"
       responses:
-        "200": { description: ok, x-type: activity.ts#SystemKillsResponse }
-  /api/v1/activity/recent-kills:
+        "200":
+          description: ok
+          headers: { Cache-Control: { $ref: "#/components/headers/PrivateCache" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [corporations]
+                properties:
+                  corporations:
+                    type: array
+                    items: { $ref: "#/components/schemas/Corporation" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/alliances:
     get:
-      deprecated: true
-      x-removed-in: R6
+      summary: Alliances (name, ticker) by ID
+      x-planned: R5
+      parameters:
+        - $ref: "#/components/parameters/OrganizationId"
       responses:
-        "200": { description: ok, x-type: activity.ts#RecentKillsResponse }
-  /api/v1/threats/gangs:
+        "200":
+          description: ok
+          headers: { Cache-Control: { $ref: "#/components/headers/PrivateCache" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [alliances]
+                properties:
+                  alliances:
+                    type: array
+                    items: { $ref: "#/components/schemas/Alliance" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/sovereignties:
     get:
-      deprecated: true
-      x-removed-in: R7
+      summary: The Sovereignty of every system that has a holder (the relation is the browser's)
       responses:
-        "200": { description: ok, x-type: threat.ts#GangsResponse }
-  /api/v1/ingest/events:
-    post:
-      deprecated: true
-      x-removed-in: R8
-      responses:
-        "200": { description: ok, x-type: ingest.ts#IngestEventsResponse }
-  /api/v1/intel/reports:
+        "200":
+          description: ok
+          headers: { Cache-Control: { $ref: "#/components/headers/PrivateCache" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sovereignties]
+                properties:
+                  sovereignties:
+                    type: array
+                    items: { $ref: "#/components/schemas/Sovereignty" }
+        "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/systems:
     get:
-      deprecated: true
-      x-removed-in: R8
+      summary: SystemMatches by name (prefix matches first, at most 10)
+      parameters:
+        - { name: name, in: query, required: true, schema: { type: string, minLength: 2 } }
       responses:
-        "200": { description: ok, x-type: intel.ts#IntelReportsResponse }
+        "200":
+          description: ok
+          headers: { Cache-Control: { $ref: "#/components/headers/PrivateCache" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [systemMatches]
+                properties:
+                  systemMatches:
+                    type: array
+                    maxItems: 10
+                    items: { $ref: "#/components/schemas/SystemMatch" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/systems/{systemId}/neighborhood:
+    get:
+      summary: The Neighborhood of a system, with the caller's Ansiblex when asked
+      parameters:
+        - { name: systemId, in: path, required: true, schema: { type: integer } }
+        - { name: jumps, in: query, schema: { type: integer, minimum: 0, maximum: 10, default: 3 } }
+        - { name: jumpBridges, in: query, schema: { type: boolean } }
+      responses:
+        "200":
+          description: ok
+          headers: { Cache-Control: { $ref: "#/components/headers/PrivateCache" } }
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Neighborhood" } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/system-activities:
+    get:
+      summary: SystemActivity (ESI's last hour) of every system
+      responses:
+        "200":
+          description: ok
+          headers: { Cache-Control: { $ref: "#/components/headers/PrivateCache" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [systemActivities]
+                properties:
+                  systemActivities:
+                    type: array
+                    items: { $ref: "#/components/schemas/SystemActivity" }
+        "401": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /killmails/v1/recent.json:
+    get:
+      summary: Killmails of the last two hours, with the Coverage. Served from S3 by CloudFront
+      x-planned: R4
+      security:
+        - fileGrant: []
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/RecentKillmails" } }
+        "403": { description: No file grant }
+  /killmails/v1/systems/{systemId}.json:
+    get:
+      summary: The newest Killmails of one system. 404 means none since the collection started
+      x-planned: R4
+      security:
+        - fileGrant: []
+      parameters:
+        - { name: systemId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/SystemKillmails" } }
+        "403": { description: No file grant }
+        "404": { description: No killmail of this system since the collection started }
 components:
   securitySchemes:
     session:
       type: apiKey
       in: cookie
       name: __Host-yomawari_session
+    fileGrant:
+      type: apiKey
+      in: cookie
+      name: CloudFront-Signature
+      description: Locally the session cookie is checked instead
+  headers:
+    NoStore:
+      description: Always fetch again
+      schema: { type: string, const: no-store }
+    PrivateCache:
+      description: May be kept by the browser only (the caller's login is behind the response)
+      schema: { type: string, examples: ["private, max-age=300"] }
+  parameters:
+    CharacterId:
+      name: characterId
+      in: path
+      required: true
+      description: Must be the logged-in character (403 otherwise; one login holds one character for now)
+      schema: { type: integer }
+    OrganizationId:
+      name: id
+      in: query
+      required: true
+      style: form
+      explode: true
+      schema: { type: array, minItems: 1, maxItems: 50, items: { type: integer } }
   responses:
-    error:
-      description: ApiErrorResponse (api-error.ts)
+    Error:
+      description: ApiError. 429 and the gateway's own errors have other bodies
+      content:
+        application/json: { schema: { $ref: "#/components/schemas/ApiError" } }
+    GameCommandAccepted:
+      description: >-
+        The command was passed to ESI. sent: ESI took it. unknown: no answer in time, so the user
+        checks the game before sending it again
+      content:
+        application/json: { schema: { $ref: "#/components/schemas/GameCommandResult" } }
+  schemas:
+    # ---- Entities and values of the domain model (x-group: entity | value) ----
+    # A wire shape is the domain shape without internal fields. Dates are date-time strings.
+    Session:
+      x-group: entity
+      x-domain: apps/server/src/domain/identity/session.entity.ts
+      description: Without the session ID and the tokens, which stay in the server
+      type: object
+      required: [characterId, characterName, scopes, createdAt, expiresAt]
+      properties:
+        characterId: { type: integer }
+        characterName: { type: string }
+        scopes: { type: array, items: { type: string } }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+    Settings:
+      x-group: entity
+      x-domain: apps/server/src/domain/identity/settings.entity.ts
+      description: Without the owner, which is the path
+      type: object
+      required: [intelChannels, watchRange, locale, reportMinutes, alertJumps, alertSound]
+      properties:
+        intelChannels: { type: array, maxItems: 50, items: { type: string, maxLength: 100 } }
+        watchRange: { type: integer, minimum: 0, maximum: 10 }
+        locale: { enum: [en] }
+        reportMinutes: { enum: [5, 10, 15, 30] }
+        alertJumps: { enum: [1, 3, 5, 10] }
+        alertSound: { type: boolean }
+    JumpBridgeSet:
+      x-group: entity
+      x-domain: apps/server/src/domain/cartography/jump-bridge-set.entity.ts
+      description: Without the owner, which is the path
+      type: object
+      required: [bridges]
+      properties:
+        bridges:
+          type: array
+          maxItems: 200
+          items: { $ref: "#/components/schemas/Connection" }
+    Connection:
+      x-group: value
+      x-domain: apps/server/src/domain/cartography/connection.value.ts
+      type: object
+      required: [from, to, kind]
+      properties:
+        from: { type: integer }
+        to: { type: integer }
+        kind: { enum: [stargate, jumpBridge] }
+    ContactList:
+      x-group: entity
+      x-domain: apps/server/src/domain/diplomacy/contact-list.entity.ts
+      type: object
+      required: [source, entries]
+      properties:
+        source: { enum: [character, corporation, alliance], description: Whose contacts }
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/ContactEntry" }
+    ContactEntry:
+      x-group: value
+      x-domain: apps/server/src/domain/diplomacy/contact-list.entity.ts
+      type: object
+      required: [targetKind, targetId, standing]
+      properties:
+        targetKind: { enum: [character, corporation, alliance] }
+        targetId: { type: integer }
+        standing: { type: number, minimum: -10, maximum: 10, description: Standing }
+    Sovereignty:
+      x-group: entity
+      x-domain: apps/server/src/domain/diplomacy/sovereignty.entity.ts
+      type: object
+      required: [systemId, allianceId, corporationId, factionId]
+      properties:
+        systemId: { type: integer }
+        allianceId: { type: [integer, "null"] }
+        corporationId: { type: [integer, "null"] }
+        factionId: { type: [integer, "null"] }
+    PilotProfile:
+      x-group: entity
+      x-domain: apps/server/src/domain/pilot/pilot-profile.entity.ts
+      type: object
+      required: [characterId, name, corporationId, allianceId, birthday, securityStatus, isNpcCorp]
+      properties:
+        characterId: { type: integer }
+        name: { type: string }
+        corporationId: { type: integer }
+        allianceId: { type: [integer, "null"] }
+        birthday: { type: string, format: date-time }
+        securityStatus: { type: number, minimum: -10, maximum: 10 }
+        isNpcCorp: { type: boolean }
+    CombatRecord:
+      x-group: value
+      x-domain: apps/server/src/domain/pilot/combat-record.value.ts
+      type: object
+      required: [kills, losses, recentKillCount72h]
+      properties:
+        kills: { type: integer, minimum: 0 }
+        losses: { type: integer, minimum: 0 }
+        recentKillCount72h: { type: integer, minimum: 0 }
+    SystemActivity:
+      x-group: value
+      x-domain: apps/server/src/domain/activity/system-activity.value.ts
+      type: object
+      required: [systemId, shipJumps, shipKills, podKills, npcKills, observedAt]
+      properties:
+        systemId: { type: integer }
+        shipJumps: { type: integer, minimum: 0 }
+        shipKills: { type: integer, minimum: 0 }
+        podKills: { type: integer, minimum: 0 }
+        npcKills: { type: integer, minimum: 0 }
+        observedAt: { type: string, format: date-time }
+    SystemMatch:
+      x-group: value
+      x-domain: apps/server/src/application/cartography/search-systems.usecase.ts
+      description: A search result. SolarSystem itself is not the wire shape (its 3D position and region and constellation IDs stay in the server)
+      type: object
+      required: [id, name, securityStatus, securityBand]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        securityStatus: { type: number }
+        securityBand: { enum: [high, low, "null", wormhole] }
+    Neighborhood:
+      x-group: value
+      x-domain: apps/server/src/application/cartography/get-neighborhood.usecase.ts
+      type: object
+      required: [start, box, systems, connections, sdeBuildNumber]
+      properties:
+        start: { type: integer }
+        box:
+          {
+            type: object,
+            required: [width, height],
+            properties: { width: { type: number }, height: { type: number } },
+          }
+        systems:
+          type: array
+          items: { $ref: "#/components/schemas/NearbySystem" }
+        connections:
+          type: array
+          items: { $ref: "#/components/schemas/Connection" }
+        sdeBuildNumber: { type: integer }
+    NearbySystem:
+      x-group: value
+      x-domain: apps/server/src/domain/cartography/neighborhood-finder.service.ts
+      type: object
+      required: [id, name, securityStatus, securityBand, distance, point]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        securityStatus: { type: number }
+        securityBand: { enum: [high, low, "null", wormhole] }
+        distance: { type: integer, minimum: 0, description: JumpDistance }
+        point:
+          description: MapPoint in the box; null for a J-space system
+          oneOf:
+            - type: object
+              required: [x, y]
+              properties: { x: { type: number }, y: { type: number } }
+            - { type: "null" }
+    PlayerLocation:
+      x-group: value
+      x-domain: apps/server/src/domain (PlayerLocation, docs/domain/glossary.md)
+      type: object
+      required: [systemId]
+      properties:
+        systemId: { type: integer }
+    Killmail:
+      x-group: entity
+      x-domain: apps/server/src/domain/activity/killmail.entity.ts
+      type: object
+      required: [id, occurredAt, systemId, totalValue, victim, attackers]
+      properties:
+        id: { type: integer }
+        occurredAt: { type: string, format: date-time }
+        systemId: { type: integer }
+        totalValue: { type: number, minimum: 0 }
+        victim: { $ref: "#/components/schemas/KillmailParticipant" }
+        attackers:
+          type: array
+          description: The final blow first
+          items: { $ref: "#/components/schemas/KillmailParticipant" }
+    KillmailParticipant:
+      x-group: value
+      x-domain: apps/server/src/domain/activity/killmail.entity.ts
+      description: A victim or an attacker. A missing ID (an NPC, a structure) is null
+      type: object
+      required: [characterId, corporationId, allianceId, shipTypeId, shipGroupId]
+      properties:
+        characterId: { type: [integer, "null"] }
+        corporationId: { type: [integer, "null"] }
+        allianceId: { type: [integer, "null"] }
+        shipTypeId: { type: [integer, "null"] }
+        shipGroupId: { type: [integer, "null"] }
+    # ---- Concepts the domain model does not have yet (x-group: concept) ----
+    # Each is a question in refactoring-plan.md; R4 and R5 add them to docs/domain.
+    Corporation:
+      x-group: concept
+      type: object
+      required: [id, name, ticker]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        ticker: { type: string }
+    Alliance:
+      x-group: concept
+      type: object
+      required: [id, name, ticker]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        ticker: { type: string }
+    KillmailNames:
+      x-group: concept
+      description: Names of the IDs the Killmails mention. An ID that could not be resolved is left out
+      type: object
+      required: [names, tickers]
+      properties:
+        names:
+          type: object
+          description: ID (as a string) to name, for characters, corporations, alliances and ship types
+          additionalProperties: { type: string }
+        tickers:
+          type: object
+          additionalProperties: { type: string }
+    Coverage:
+      x-group: concept
+      description: How far the Feed has read. The browser shows it so a gap is not taken for no kills
+      type: object
+      required: [collectingSince, since, updatedAt, caughtUp, blockedUntil, gaps]
+      properties:
+        collectingSince: { type: string, format: date-time, description: Where the history starts }
+        since:
+          {
+            type: string,
+            format: date-time,
+            description: The start of the unbroken stretch up to now,
+          }
+        updatedAt: { type: string, format: date-time, description: The last good answer from R2Z2 }
+        caughtUp: { type: boolean }
+        blockedUntil: { type: [string, "null"], format: date-time }
+        gaps:
+          type: array
+          maxItems: 100
+          description: Periods in the last 30 days that were not read
+          items:
+            type: object
+            required: [from, to]
+            properties:
+              from: { type: string, format: date-time }
+              to: { type: string, format: date-time }
+    OnlineStatus:
+      x-group: concept
+      type: object
+      required: [online]
+      properties:
+        online: { type: [boolean, "null"], description: null when it cannot be told }
+    CharacterCombatRecord:
+      x-group: concept
+      description: A CombatRecord with whose it is
+      type: object
+      required: [characterId, combatRecord]
+      properties:
+        characterId: { type: integer }
+        combatRecord: { $ref: "#/components/schemas/CombatRecord" }
+    RecentKillmails:
+      x-group: concept
+      description: The file killmails/v1/recent.json
+      allOf:
+        - { $ref: "#/components/schemas/KillmailNames" }
+        - type: object
+          required: [v, generatedAt, coverage, killmails]
+          properties:
+            v: { const: 1 }
+            generatedAt: { type: string, format: date-time }
+            coverage: { $ref: "#/components/schemas/Coverage" }
+            killmails:
+              type: array
+              description: Published in the last two hours
+              items: { $ref: "#/components/schemas/PublishedKillmail" }
+    SystemKillmails:
+      x-group: concept
+      description: The file killmails/v1/systems/{systemId}.json
+      allOf:
+        - { $ref: "#/components/schemas/KillmailNames" }
+        - type: object
+          required: [v, systemId, updatedAt, killmails]
+          properties:
+            v: { const: 1 }
+            systemId: { type: integer }
+            updatedAt: { type: string, format: date-time }
+            killmails:
+              type: array
+              maxItems: 100
+              description: The newest first by occurredAt, one per ID
+              items: { $ref: "#/components/schemas/PublishedKillmail" }
+    PublishedKillmail:
+      x-group: concept
+      description: A Killmail with when zKillboard published it
+      allOf:
+        - { $ref: "#/components/schemas/Killmail" }
+        - type: object
+          required: [publishedAt]
+          properties:
+            publishedAt: { type: string, format: date-time }
+    # ---- Request commands and results (x-group: command) ----
+    EventTicketCommand:
+      x-group: command
+      type: object
+      required: [v]
+      properties:
+        v: { type: integer, description: The message version the client reads }
+    EventTicket:
+      x-group: command
+      description: expiresAt limits the time to connect, not the life of the connection
+      type: object
+      required: [url, expiresAt]
+      properties:
+        url: { type: string, format: uri }
+        expiresAt: { type: string, format: date-time }
+    FileGrant:
+      x-group: command
+      type: object
+      required: [expiresAt]
+      properties:
+        expiresAt: { type: string, format: date-time }
+    JumpBridgePair:
+      x-group: command
+      x-domain: apps/server/src/domain/cartography/jump-bridge-set.entity.ts
+      type: object
+      required: [from, to]
+      properties:
+        from: { type: integer }
+        to: { type: integer }
+    WaypointCommand:
+      x-group: command
+      type: object
+      required: [systemId, mode]
+      properties:
+        systemId: { type: integer }
+        mode: { enum: [destination, waypoint], description: destination replaces the route }
+    InformationWindowCommand:
+      x-group: command
+      type: object
+      required: [systemId]
+      properties:
+        systemId: { type: integer }
+    GameCommandResult:
+      x-group: command
+      type: object
+      required: [status]
+      properties:
+        status: { enum: [sent, unknown] }
+    # ---- Envelopes (x-group: envelope) ----
+    ApiError:
+      x-group: envelope
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { enum: [badRequest, unauthorized, forbidden, notFound, internal, unavailable] }
+            message: { type: string }
+            retryAt: { type: string, format: date-time }

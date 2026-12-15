@@ -9,12 +9,13 @@
 ## 決定
 
 - REST は `/api/v1/...`。`/api/auth/login`、`/api/auth/callback`、`/api/health` には付けない。
-- WebSocket、S3 のファイル（`/kills/v1/...`）、SNS の通知にも版を付ける。版は種類ごとに上げる。
-- 壊す変更の定義、新旧の組み合わせの保証、次の版への移り方は [api.md](../cloud/api.md#版の決まり)。
+- WebSocket と SNS のメッセージ（`v`）、S3 のファイル（`/killmails/v1/...`）にも版を付ける。版は種類ごとに上げる。
+- 壊す変更の定義、新旧の組み合わせの保証、次の版への移り方は、仕様書の説明に書く（[openapi.yaml](../cloud/openapi.yaml) の `info.description`、[asyncapi.yaml](../cloud/asyncapi.yaml) の `info.description`）。ここには書き写さない。
 - 互換の約束は本番の最初のリリースから。
 
 ## 理由と結果
 
 - ログインの2つのパスを版の外に置くと、版を上げても CCP のアプリの戻り先を変えずに済む。
+- `/api/health` は、監視が版を知らずに使う。
 - 古い版は、戻す可能性と開いたタブがなくなるまで残すので、その間は両方を保守する。
-- パスの定数は `packages/shared` にあるので、付ける作業は小さい（R1）。
+- パスの定数は `packages/shared` にあるので、付ける作業は小さい（R1a）。
