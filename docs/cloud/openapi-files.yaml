@@ -1,0 +1,238 @@
+# The killmail files, latest.json and the system history (issue #172, proposal under review).
+# OpenAPI 3.0.3. The REST API is openapi.yaml; WebSocket and SNS messages are asyncapi.yaml. The
+# schemas shared with those two (Killmail and the others, ApiError) are written in each file under
+# the same name, and a CI test keeps them equal (docs/adr/0027).
+# Served from S3 through CloudFront in the cloud, and from the local server locally.
+openapi: 3.0.3
+info:
+  title: yomawari killmail files
+  version: "1"
+  description: |
+    ## 決まり
+
+    Feed が出すキルメールのファイルです。ローカルの server も、同じパスで返します（別のルーティングの表を持ち、この仕様書と1対1。`x-cloud-only` は除く。ADR 0028）。
+
+    - 版はパスの `/v1` と本文の `v` です。壊す変更の定義と、切り替えの時の新旧は、openapi.yaml の「版」と同じです。
+    - 読むにはログインが要ります。**クラウドではログイン callback と `GET /api/v1/sessions/current` が署名付き Cookie（1 日）を発行**し、なければ CloudFront が **403** を返します（`x-cloud-only`）。**ローカルの server は、セッションがなければ 401** を返します。
+    - ファイルは、利用者に関係なく全員に同じです（味方の判定と、星系ごとの絞り込みはブラウザ）。
+
+    ### ファイル
+    - ファイルは2つだけです。**`latest.json`**（一覧の画面と、すき間を作らない組み立てに使う。まだ取り除いていないキルメールの全部。ふだんは 1〜2 時間分。Feed が毎分更新）と、**`systems/{systemId}/history.json`**（星系の画面に使う。新しい 100 件以上。前回の書き出しから 1 時間経過した回に同じ毎分 Lambda 内で書く）。
+    - `latest.json` の各項目は、`PublishedKillmail` に、**`latest.json` に入った時刻 `addedAt`** を足したものです。同じ `id` が再び来た時（再公開）は、`sequence` が最大の1件だけを残します。
+    - **1時間ごとの履歴書き出しとトリム**（別のスケジュールは作らず、毎分の Feed Lambda 内で前回書き出し時刻から 1 時間経過していれば実行）: `latest.json` の**全部**を星系の履歴に写し（`id` で重複を除いて新しい 100 件以上を残す）、その後 `latest.json` から、**`addedAt` が 1 時間より前**のものだけを取り除きます。写した物は、少なくとも 1 時間は `latest.json` に残ります。`latest.json` は 1〜2 時間分で、履歴と重なります（画面が `id` で重複を除く）。履歴書き出しが終わるまでトリムしないので、失敗しても何も失わず、`latest.json` が大きくなるだけです。
+    - **すき間を作らない決まり**: 履歴は、ブラウザとエッジの保存が重なると `max-age` の 2 倍まで古くなりえます。**`2 × 履歴の max-age(20 分) + 書き出しの遅れ < 1 時間`**。この式と、S3 への書き込みが `CacheControl` を付けることを、テストで確かめます。履歴書き出しが 2 時間動いていない時と、`latest.json` が大きすぎる時（生で 10 MB）に警告を出します。
+    - **抜けの検出**（WebSocket にはスナップショットを載せません。ADR 0023）。`Killmail` は R2Z2 の番号 `sequence` を持ち、`latest.json` は `lastSequence`（入っている最後の番号）を持ちます。画面は**先に WebSocket をつなぎ**、その後 `latest.json` を取り、次の規則を使います。
+      - *知っている最後の番号*（`knownLast`）: 画面が、そこまで揃っていると考える番号。取った `latest.json` では `lastSequence`。WebSocket の通知は、番号が `knownLast + 1` の時だけ `knownLast` を進めます。
+      - 番号が `knownLast + 1` より大きい通知は、抜けの疑い。**数秒（提案: 5 秒）待ち**、順序のずれで間の番号が届けば何もしません（SQS は順序を保証しない）。届かなければ `latest.json` を取り直します。`omitted` の項目も `sequence` を持ち、同じように数えます。
+      - `latest.json` は `Cache-Control: no-cache, no-store` なので、取り直しで常に最新が返ります（`?fresh=` のようなキャッシュバスターは不要）。
+      - 取り直した後、`knownLast = lastSequence`（`max` は使わない）。**`lastSequence` が、受けた最大の番号以上なら**、間の番号は本当に存在しない（R2Z2 の番号の欠け）と見なして終わります。**未満なら**、まだ反映途中なので 30 秒後、60 秒後と同じように取り直し（**上限 3 回**）、それでも足りなければ、受けた最大の番号を `knownLast` にして次の抜けを待ちます。
+      - 番号に本当の欠けがあっても、取り直しは1回で終わり、同じ欠けでは繰り返しません。再生の手順はありません。
+
+    ### キャッシュ
+    - 値は、元の物の `Cache-Control` だけで決めます。S3 の物のメタデータに Feed が書き、手元の server は同じ定数から同じ値を返します。
+    - `latest.json`: `Cache-Control: no-cache, no-store`（キャッシュしない）。
+    - `history.json`: `Cache-Control: max-age=1200`（20 分）。`ETag` で再検証できます（`If-None-Match` に `304`）。`s-maxage` と `Expires` は使いません。CloudFront は管理されたキャッシュ方針（`UseOriginCacheControlHeaders`）でこの値に従います。
+    - 圧縮は Feed が行い（`Content-Encoding: gzip` を付けて書く。手元も同じ）、CloudFront の自動圧縮（10 MB の上限）には頼りません。
+    - 状態コード: `404` は、`latest.json` は集め始める前だけ。履歴は、その星系のキルメールが写される前、または集め始めてからない時。バケットに `s3:ListBucket` を許すので、無い物は 403 ではなく **404** になります。クラウドの **403** は、署名付き Cookie がない時の CloudFront の応答だけです（`x-cloud-only`）。画面は、403 なら `GET /api/v1/sessions/current` で Cookie を取り直し、404 なら「ない」と扱います。
+servers:
+  - url: /
+security:
+  - session: []
+paths:
+  /killmails/v1/latest.json:
+    get:
+      summary: "Every killmail not yet trimmed by the hourly history write, with the Coverage. Needs the session"
+      x-planned: R4
+      responses:
+        "200":
+          description: ok
+          headers:
+            Cache-Control: { $ref: "#/components/headers/LatestCache" }
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/LatestKillmails" } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { description: "Cloud only: no valid signed cookie", x-cloud-only: true }
+        "404": { description: Before the collection started }
+  /killmails/v1/systems/{systemId}/history.json:
+    get:
+      summary: "The newest killmails of one system that the hourly history write has copied. Needs the session"
+      x-planned: R4
+      parameters:
+        - { name: systemId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: ok
+          headers:
+            Cache-Control: { $ref: "#/components/headers/HistoryCache" }
+            ETag: { schema: { type: string } }
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/SystemKillmails" } }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { description: "Cloud only: no valid signed cookie", x-cloud-only: true }
+        "404": { description: "No killmail of this system has been copied yet" }
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: yomawari_session
+      description: Over https the name has the prefix __Host-
+  headers:
+    LatestCache:
+      description: "no-cache, no-store"
+      schema: { type: string, example: "no-cache, no-store" }
+    HistoryCache:
+      description: "max-age=1200. Keeps the no-gap rule (2 x max-age + lateness < 1 h)"
+      schema: { type: string, example: "max-age=1200" }
+  responses:
+    NotModified:
+      description: The copy the client holds is current (If-None-Match matched the ETag)
+    Error:
+      description: ApiError
+      content:
+        application/json: { schema: { $ref: "#/components/schemas/ApiError" } }
+  schemas:
+    Killmail:
+      x-group: entity
+      x-domain: apps/server/src/domain/activity/killmail.entity.ts
+      type: object
+      required: [id, sequence, occurredAt, systemId, totalValue, victim, attackers]
+      properties:
+        id: { type: integer }
+        sequence:
+          {
+            type: integer,
+            minimum: 0,
+            description: "The R2Z2 sequence number. Rises with publication; numbers can be missing. A republished killmail keeps one entry per id in latest.json (the one with the greatest sequence)",
+          }
+        occurredAt: { type: string, format: date-time }
+        systemId: { type: integer }
+        totalValue: { type: number, minimum: 0 }
+        victim: { $ref: "#/components/schemas/KillmailParticipant" }
+        attackers:
+          type: array
+          description: The final blow first
+          items: { $ref: "#/components/schemas/KillmailParticipant" }
+    KillmailParticipant:
+      x-group: value
+      x-domain: apps/server/src/domain/activity/killmail.entity.ts
+      description: A victim or an attacker. A missing ID (an NPC, a structure) is null
+      type: object
+      required: [characterId, corporationId, allianceId, shipTypeId, shipGroupId]
+      properties:
+        characterId: { type: integer, nullable: true }
+        corporationId: { type: integer, nullable: true }
+        allianceId: { type: integer, nullable: true }
+        shipTypeId: { type: integer, nullable: true }
+        shipGroupId: { type: integer, nullable: true }
+    PublishedKillmail:
+      x-group: concept
+      description: A Killmail with when zKillboard published it
+      allOf:
+        - { $ref: "#/components/schemas/Killmail" }
+        - type: object
+          required: [publishedAt]
+          properties:
+            publishedAt: { type: string, format: date-time }
+    KillmailNames:
+      x-group: concept
+      description: Names of the IDs the Killmails mention. An ID that could not be resolved is left out
+      type: object
+      required: [names, tickers]
+      properties:
+        names:
+          type: object
+          description: ID (as a string) to name, for characters, corporations, alliances and ship types
+          additionalProperties: { type: string }
+        tickers:
+          type: object
+          additionalProperties: { type: string }
+    Coverage:
+      x-group: concept
+      description: How far the Feed has read. The browser shows it so a gap is not taken for no kills
+      type: object
+      required: [collectingSince, since, updatedAt, caughtUp, blockedUntil, gaps]
+      properties:
+        collectingSince: { type: string, format: date-time, description: Where the history starts }
+        since:
+          {
+            type: string,
+            format: date-time,
+            description: The start of the unbroken stretch up to now,
+          }
+        updatedAt: { type: string, format: date-time, description: The last good answer from R2Z2 }
+        caughtUp: { type: boolean }
+        blockedUntil: { type: string, nullable: true, format: date-time }
+        gaps:
+          type: array
+          maxItems: 100
+          description: Periods in the last 30 days that were not read
+          items:
+            type: object
+            required: [from, to]
+            properties:
+              from: { type: string, format: date-time }
+              to: { type: string, format: date-time }
+    LatestKillmails:
+      x-group: concept
+      description: The file killmails/v1/latest.json
+      allOf:
+        - { $ref: "#/components/schemas/KillmailNames" }
+        - type: object
+          required: [v, generatedAt, lastSequence, coverage, killmails]
+          properties:
+            v: { type: integer, enum: [1] }
+            generatedAt: { type: string, format: date-time }
+            lastSequence:
+              {
+                type: integer,
+                description: The largest sequence among the killmails the Feed has read,
+              }
+            coverage: { $ref: "#/components/schemas/Coverage" }
+            killmails:
+              type: array
+              description: One per ID (the greatest sequence). Trimmed only when the hourly history write succeeds
+              items: { $ref: "#/components/schemas/LatestEntry" }
+    LatestEntry:
+      x-group: concept
+      description: A PublishedKillmail with when it entered latest.json. Trimmed by this time
+      allOf:
+        - { $ref: "#/components/schemas/PublishedKillmail" }
+        - type: object
+          required: [addedAt]
+          properties:
+            addedAt: { type: string, format: date-time }
+    SystemKillmails:
+      x-group: concept
+      description: The file killmails/v1/systems/{systemId}/history.json
+      allOf:
+        - { $ref: "#/components/schemas/KillmailNames" }
+        - type: object
+          required: [v, systemId, updatedAt, killmails]
+          properties:
+            v: { type: integer, enum: [1] }
+            systemId: { type: integer }
+            updatedAt: { type: string, format: date-time }
+            killmails:
+              type: array
+              description: The newest first by occurredAt, one per ID. 100 or more (a setting)
+              items: { $ref: "#/components/schemas/PublishedKillmail" }
+    ApiError:
+      x-group: envelope
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { enum: [badRequest, unauthorized, forbidden, notFound, internal, unavailable] }
+            message: { type: string }
+            reason:
+              {
+                type: string,
+                enum: [scopeMissing],
+                description: "Why a 403 happened, when it matters",
+              }
+            retryAt: { type: string, format: date-time }
