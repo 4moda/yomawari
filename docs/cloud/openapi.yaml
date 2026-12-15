@@ -1,0 +1,277 @@
+# REST API of the cloud target (issue #172). Rules common to all operations: api.md.
+# Body types are not repeated here: x-type names the export in packages/shared/src, which is the
+# source of truth. A spec test will keep the paths equal to the routing table (plan step R1).
+#   x-planned: not built yet; names the step of refactoring-plan.md that adds it.
+#   x-removed-in: exists today (without /v1 until R1) and goes away in that step.
+openapi: 3.1.0
+info:
+  title: yomawari API
+  version: "1"
+security:
+  - session: []
+paths:
+  /api/health:
+    get:
+      summary: Health check
+      security: []
+      responses:
+        "200": { description: ok, x-type: health.ts#HealthResponse }
+  /api/auth/login:
+    get:
+      summary: Start the EVE SSO login
+      security: []
+      responses:
+        "302": { description: To CCP, with the login cookie }
+        "503": { $ref: "#/components/responses/error" }
+  /api/auth/callback:
+    get:
+      summary: Finish the login
+      security: []
+      parameters:
+        - { name: code, in: query, schema: { type: string } }
+        - { name: state, in: query, schema: { type: string } }
+      responses:
+        "302": { description: "To the web, with the session cookie or ?login=failed" }
+  /api/v1/auth/me:
+    get:
+      summary: Who is logged in
+      security: []
+      responses:
+        "200": { description: ok, x-type: auth.ts#AuthMeResponse }
+  /api/v1/auth/logout:
+    post:
+      summary: End the session, clear the file cookies, close its WebSocket connections
+      security: []
+      responses:
+        "200": { description: ok, x-type: auth.ts#AuthMeResponse }
+  /api/v1/realtime/connections:
+    post:
+      summary: A URL for one WebSocket connection (api.md)
+      x-planned: R9
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [v]
+              properties:
+                v: { type: integer, description: WebSocket message version }
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, expiresAt]
+                properties:
+                  url: { type: string, format: uri }
+                  expiresAt: { type: string, format: date-time }
+        "401": { $ref: "#/components/responses/error" }
+  /api/v1/files/cookies:
+    post:
+      summary: Permission to read /kills/* (CloudFront signed cookies; does nothing locally)
+      x-planned: R4
+      responses:
+        "200":
+          description: Set-Cookie
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [expiresAt]
+                properties:
+                  expiresAt: { type: string, format: date-time }
+        "401": { $ref: "#/components/responses/error" }
+  /api/v1/diplomacy/relations:
+    get:
+      summary: The viewer's own affiliation and contacts, to judge friends in the browser
+      x-planned: R5
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [personalized, characterId, corporationId, allianceId, contacts]
+                properties:
+                  personalized: { type: boolean }
+                  characterId: { type: integer }
+                  corporationId: { type: [integer, "null"] }
+                  allianceId: { type: [integer, "null"] }
+                  contacts:
+                    type: array
+                    items:
+                      type: object
+                      required: [source, targetKind, targetId, standing]
+                      properties:
+                        source: { enum: [character, corporation, alliance] }
+                        targetKind: { enum: [character, corporation, alliance] }
+                        targetId: { type: integer }
+                        standing: { type: number }
+        "401": { $ref: "#/components/responses/error" }
+  /api/v1/diplomacy/sovereignty:
+    get:
+      summary: Sovereignty with the viewer's relation
+      responses:
+        "200": { description: ok, x-type: diplomacy.ts#SovereigntyRelationsResponse }
+  /api/v1/diplomacy/sovereignty/holder:
+    get:
+      summary: The alliance that holds a system
+      parameters:
+        - { name: systemId, in: query, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: ok, x-type: diplomacy.ts#SovereigntyHolderResponse }
+  /api/v1/map/neighborhood:
+    get:
+      summary: Systems within N jumps
+      parameters:
+        - { name: system, in: query, required: true, schema: { type: integer } }
+        - { name: jumps, in: query, schema: { type: integer, minimum: 0, maximum: 10 } }
+        - { name: jumpBridges, in: query, schema: { type: boolean } }
+      responses:
+        "200": { description: ok, x-type: map.ts#NeighborhoodResponse }
+        "404": { $ref: "#/components/responses/error" }
+  /api/v1/systems/search:
+    get:
+      summary: Search systems by name
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 2 } }
+      responses:
+        "200": { description: ok, x-type: map.ts#SystemSearchResponse }
+  /api/v1/settings:
+    get:
+      summary: The user's settings
+      responses:
+        "200": { description: ok, x-type: settings.ts#SettingsDto }
+        "401": { $ref: "#/components/responses/error" }
+    put:
+      summary: Save the settings (a field added later may be left out and keeps its saved value)
+      requestBody:
+        x-type: settings.ts#SettingsDto
+        content: { application/json: {} }
+      responses:
+        "200": { description: ok, x-type: settings.ts#SettingsDto }
+        "400": { $ref: "#/components/responses/error" }
+        "401": { $ref: "#/components/responses/error" }
+  /api/v1/jump-bridges:
+    get:
+      summary: The user's Ansiblex list
+      responses:
+        "200": { description: ok, x-type: jump-bridges.ts#JumpBridgesResponse }
+        "401": { $ref: "#/components/responses/error" }
+    put:
+      summary: Replace the Ansiblex list
+      requestBody:
+        x-type: jump-bridges.ts#PutJumpBridgesRequest
+        content: { application/json: {} }
+      responses:
+        "200": { description: ok, x-type: jump-bridges.ts#JumpBridgesResponse }
+        "400": { $ref: "#/components/responses/error" }
+        "401": { $ref: "#/components/responses/error" }
+  /api/v1/activity/systems:
+    get:
+      summary: ESI's one-hour statistics per system (recent kill counts move to the browser in R6)
+      responses:
+        "200": { description: ok, x-type: activity.ts#SystemActivityResponse }
+  /api/v1/location:
+    get:
+      summary: The character's system from ESI (the fallback without the Local log)
+      responses:
+        "200": { description: ok, x-type: location.ts#PlayerLocationResponse }
+        "401": { $ref: "#/components/responses/error" }
+        "503": { $ref: "#/components/responses/error" }
+  /api/v1/game/online:
+    get:
+      summary: Whether the character is in the game
+      responses:
+        "200": { description: ok, x-type: game-client.ts#GameOnlineResponse }
+  /api/v1/game/waypoint:
+    post:
+      summary: Set destination or add waypoint. Never retried
+      requestBody:
+        x-type: game-client.ts#GameWaypointRequest
+        content: { application/json: {} }
+      responses:
+        "200": { description: ok, x-type: game-client.ts#GameCommandResponse }
+        "403": { $ref: "#/components/responses/error" }
+  /api/v1/game/information:
+    post:
+      summary: Open the information window. Never retried
+      requestBody:
+        x-type: game-client.ts#GameInformationRequest
+        content: { application/json: {} }
+      responses:
+        "200": { description: ok, x-type: game-client.ts#GameCommandResponse }
+        "403": { $ref: "#/components/responses/error" }
+  /api/v1/local/pilots:
+    post:
+      summary: Look up pasted pilot names, at most 50 a request; verdict and gangs are the browser's
+      x-planned: R7
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [names]
+              properties:
+                names: { type: array, maxItems: 50, items: { type: string } }
+      responses:
+        "200":
+          description: A LocalPilotDto (local.ts) for each name, and personalized
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pilots, personalized]
+                properties:
+                  pilots: { type: array, items: { type: object } }
+                  personalized: { type: boolean }
+  /api/v1/local/analyze:
+    post:
+      deprecated: true
+      x-removed-in: R7
+      responses:
+        "200": { description: ok, x-type: local.ts#LocalAnalyzeResponse }
+  /api/v1/activity/kills:
+    get:
+      deprecated: true
+      x-removed-in: R5
+      responses:
+        "200": { description: ok, x-type: activity.ts#SystemKillsResponse }
+  /api/v1/activity/recent-kills:
+    get:
+      deprecated: true
+      x-removed-in: R6
+      responses:
+        "200": { description: ok, x-type: activity.ts#RecentKillsResponse }
+  /api/v1/threats/gangs:
+    get:
+      deprecated: true
+      x-removed-in: R7
+      responses:
+        "200": { description: ok, x-type: threat.ts#GangsResponse }
+  /api/v1/ingest/events:
+    post:
+      deprecated: true
+      x-removed-in: R8
+      responses:
+        "200": { description: ok, x-type: ingest.ts#IngestEventsResponse }
+  /api/v1/intel/reports:
+    get:
+      deprecated: true
+      x-removed-in: R8
+      responses:
+        "200": { description: ok, x-type: intel.ts#IntelReportsResponse }
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-yomawari_session
+  responses:
+    error:
+      description: ApiErrorResponse (api-error.ts)

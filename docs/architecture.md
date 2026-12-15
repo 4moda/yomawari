@@ -1,5 +1,7 @@
 # アーキテクチャ
 
+この文書は今の手元の構成です。クラウドの最終形（案）と、そこへのリファクタリングは [cloud/architecture.md](cloud/architecture.md) にあります。
+
 ## 全体
 
 ```
