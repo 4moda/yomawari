@@ -1,11 +1,10 @@
 # The REST API of the cloud target: every /api/ operation, one file (issue #172, proposal under review).
-# OpenAPI 3.0.3, because API Gateway imports 3.0 (not 3.1). The single source of the REST spec; the
-# API Gateway definition is built from it (docs/adr/0028). The killmail files and the cloud-only file
-# grant (this file, x-cloud-only). The killmail files: openapi-files.yaml. WebSocket and SNS messages: asyncapi.yaml. A CI check keeps every path
-# here starting with /api/. Reasons for the decisions: docs/adr/0020-0029; the overall picture:
-# docs/cloud/architecture.md.
+# OpenAPI 3.0.3. The killmail files: openapi-files.yaml. WebSocket and SNS messages: asyncapi.yaml.
+# A CI check keeps every path here starting with /api/, and keeps this spec 1-to-1 with Hono's route
+# table (docs/adr/0028). In the cloud, API Gateway HTTP API proxies /api/{proxy+} to one Hono Lambda.
+# Reasons for the decisions: docs/adr/0020-0029; the overall picture: docs/cloud/architecture.md.
 #   x-planned: not built yet; names the step of refactoring-plan.md that adds it.
-#   x-legacy: a current operation that goes away in the named step.
+#   x-legacy: a current operation kept at its current path until the named step removes it.
 #   Every schema has x-group: entity and value (the domain model's, named as in
 #   apps/server/src/domain, with x-domain naming the file), concept (not in the domain yet),
 #   command (a request body or a result), envelope (error, message). Responses are an entity or a
@@ -17,9 +16,9 @@ info:
   description: |
     ## 決まり
 
-    この仕様書と、server の Hono のルーティングの表は、**1対1**です（メソッドとパス、返す状態コード。CI が両方向で確かめます）。API Gateway の定義は、この仕様書から作ります（ADR 0028）。パスはすべて `/api/` で始まります（CI が確かめます）。
+    この仕様書と、server の Hono のルーティングの表は、**1対1**です（メソッドとパス、返す状態コード。CI が両方向で確かめます。ADR 0028）。クラウドでは API Gateway HTTP API が `/api/{proxy+}` で 1 つの Hono Lambda にプロキシします。パスはすべて `/api/` で始まります（CI が確かめます）。
 
-    仕様書の印: `x-planned: <手順>`（まだ作っていない操作。検査から外す）、`x-legacy: <手順>`（その手順で消える今の操作。検査に入れ、状態コードは比べない）、`x-cloud-only`（クラウドにだけある操作や状態コード。検査から外す。例: `POST /api/v1/file-grants`）。手元の server は、この仕様書の全部の操作を同じ契約で守ります。ただし `sovereignties` と `system-activities` の本文は R5・R6 の後の形で、それまでは今の形で返します（refactoring-plan.md）。
+    仕様書の印: `x-planned: <手順>`（まだ作っていない操作。検査から外す）、`x-legacy: <手順>`（その手順で消える今の操作。今のパスのまま残し、状態コードは比べない）。手元の server は、この仕様書の全部の操作を同じ契約で守ります。ただし `sovereignties` と `system-activities` の本文は R5・R6 の後の形で、それまでは今の形で返します（refactoring-plan.md）。
 
     パスは、ドメインモデルの名前（docs/domain/glossary.md）の複数形です。入れ子にするのは、持ち主が
     いる時だけです（`/characters/{characterId}/settings`）。パスに動詞は入れず、操作は HTTP のメソッド
@@ -36,9 +35,7 @@ info:
     - 壊さない変更: パスの追加、返事の項目の追加、要求の任意の項目の追加。受け手は知らない項目を無視します。
     - `PUT` で省かれた、後から足した項目は、保存済みの値を保ちます（古い画面が新しい設定を消さない）。
     - 画面と server は別々の時に切り替わります。server は直前の画面の版も受けます。画面は直前の server でも
-      動きます（新しい項目がなくても動く扱いを1リリース持つ）。`v2` を足す順番: server が `v1` と `v2`
-      を両方出す版を出す、画面を `v2` に移す版を出す、戻す可能性と開いたままのタブがなくなってから
-      （次のリリース以降で1日後）`v1` を消す。
+      動きます（新しい項目がなくても動く扱いを1リリース持つ）。
     - 互換の約束は本番の最初のリリースからです。それまでの `v1` はリファクタリングで変えてよく、
       画面と server を同じプルリクエストで直します。
     - 版は、ファイル（`/killmails/v1`。openapi-files.yaml）、WebSocket と SNS のメッセージ（`v`。asyncapi.yaml）にもあり、
@@ -48,10 +45,10 @@ info:
     - 認証はセッションの Cookie です。`security: []` の操作以外は、ログインが必要です（401）。
       別のキャラクターの持ち物は 403 です。変更を伴う要求は、`Origin` と `Sec-Fetch-Site` を確かめます。
       CORS は足しません。
+    - クラウドではログイン callback と `GET /api/v1/sessions/current` が `/killmails/*` 用の CloudFront 署名付き Cookie（1 日）も発行し、`GET /api/v1/sessions/current` の本文で WebSocket 接続用の SigV4 署名付き URL（5 分）も返します。
     - エラーは `ApiError`。CloudFront と API Gateway が返すエラー（429 など）は別の形で、画面は
       `internal` として扱います。
     - 503 は `retryAt` を持ち、`Retry-After` も付けます。データがないことを「ない」と答えません。
-    - クラウドでは、CloudFront が API キーを付け、直接の呼び出しを断ります（認証ではありません）。
 
     ### 集合とキャッシュ
     - 集合は上限付きで返します（`maxItems`）。増えうる集合は、`limit` と `cursor` の問い合わせと、
@@ -96,11 +93,17 @@ paths:
         - { name: code, in: query, schema: { type: string } }
         - { name: state, in: query, schema: { type: string } }
       responses:
-        "302": { description: "To the web, with the session cookie, or with ?login=failed" }
+        "302":
+          description: "To the web, with the session cookie (and in the cloud, signed cookies for /killmails/*), or with ?login=failed"
   /api/v1/sessions/current:
     get:
-      summary: The caller's session state. Always 200, also without login and without SSO settings
+      summary: The caller's session state, WebSocket event stream URL (R9), and in the cloud, refreshed signed cookies for /killmails/*. Always 200
       security: []
+      parameters:
+        - name: v
+          in: query
+          description: The WebSocket message version the client reads (default 1, used from R9)
+          schema: { type: integer, minimum: 1, default: 1 }
       responses:
         "200":
           description: ok
@@ -108,46 +111,13 @@ paths:
           content:
             application/json: { schema: { $ref: "#/components/schemas/SessionState" } }
     delete:
-      summary: Log out. Clears the cookies and closes the session's event connections. 204 also without a session
+      summary: Log out. Clears the cookies (session and signed cookies) and closes the session's event connections. 204 also without a session
       security: []
       responses:
         "204": { description: Ended }
-  /api/v1/event-tickets:
-    post:
-      summary: Create a ticket (a URL) for one connection to the event stream (see asyncapi.yaml)
-      x-planned: R9
-      requestBody:
-        required: true
-        content:
-          application/json: { schema: { $ref: "#/components/schemas/EventTicketCommand" } }
-      responses:
-        "201":
-          description: Created
-          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
-          content:
-            application/json: { schema: { $ref: "#/components/schemas/EventTicket" } }
-        "401": { $ref: "#/components/responses/Error" }
-  /api/v1/file-grants:
-    post:
-      summary: Cloud only. Grant the caller the killmail files
-      description: >-
-        x-cloud-only. In the cloud the killmail files (openapi-files.yaml) are read from S3 through
-        CloudFront, which accepts a request only with CloudFront signed cookies (CloudFront-Policy,
-        CloudFront-Signature, CloudFront-Key-Pair-Id, a day at most, never longer than the session).
-        This operation sets them. The local server has no such step: it checks the session on
-        every file request, and the web client reaches this through a port that does nothing there.
-      x-cloud-only: true
-      x-planned: B5
-      responses:
-        "201":
-          description: Created, with the Set-Cookie headers
-          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
-          content:
-            application/json: { schema: { $ref: "#/components/schemas/FileGrant" } }
-        "401": { $ref: "#/components/responses/Error" }
   /api/v1/characters:
     get:
-      summary: PilotProfiles by name (the Intel and Local lookups). Unknown names are left out
+      summary: PilotProfiles by name (for Intel lookup). Unknown names are left out
       x-planned: R7
       parameters:
         - name: name
@@ -187,6 +157,7 @@ paths:
             application/json: { schema: { $ref: "#/components/schemas/PilotProfile" } }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /api/v1/characters/{characterId}/contact-lists:
     get:
       summary: The character's ContactLists (one per source), to judge relations in the browser
@@ -328,55 +299,6 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
-  /api/v1/combat-records:
-    get:
-      summary: CombatRecords (zKillboard statistics) of characters. A character without one is left out
-      x-planned: R7
-      parameters:
-        - name: characterId
-          in: query
-          required: true
-          style: form
-          explode: true
-          schema: { type: array, minItems: 1, maxItems: 50, items: { type: integer } }
-      responses:
-        "200":
-          description: ok
-          headers: { Cache-Control: { $ref: "#/components/headers/PrivateCache" } }
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [combatRecords]
-                properties:
-                  combatRecords:
-                    type: array
-                    items: { $ref: "#/components/schemas/CharacterCombatRecord" }
-        "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
-        "503": { $ref: "#/components/responses/Unavailable" }
-  /api/v1/corporations:
-    get:
-      summary: Corporations (name, ticker) by ID
-      x-planned: R7
-      parameters:
-        - $ref: "#/components/parameters/OrganizationId"
-      responses:
-        "200":
-          description: ok
-          headers: { Cache-Control: { $ref: "#/components/headers/PrivateCache" } }
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [corporations]
-                properties:
-                  corporations:
-                    type: array
-                    items: { $ref: "#/components/schemas/Corporation" }
-        "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
-        "503": { $ref: "#/components/responses/Unavailable" }
   /api/v1/alliances:
     get:
       summary: Alliances (name, ticker) by ID
@@ -472,7 +394,8 @@ paths:
                     items: { $ref: "#/components/schemas/SystemActivity" }
         "401": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
-  /api/v1/sovereignties/holders:
+  # ---- Legacy operations kept at their current paths until removed in R5-R8 ----
+  /api/diplomacy/sovereignty/holder:
     get:
       summary: Legacy. The alliance that holds one system
       x-legacy: R5
@@ -480,15 +403,15 @@ paths:
         - { name: systemId, in: query, required: true, schema: { type: integer } }
       responses:
         "200": { description: The current type SovereigntyHolderResponse }
-  /api/v1/systems/{systemId}/killmails:
+  /api/activity/kills:
     get:
       summary: Legacy. A system's recent killmails (replaced by the file)
       x-legacy: R5
       parameters:
-        - { name: systemId, in: path, required: true, schema: { type: integer } }
+        - { name: systemId, in: query, required: true, schema: { type: integer } }
       responses:
         "200": { description: The current type SystemKillsResponse }
-  /api/v1/killmails:
+  /api/activity/recent-kills:
     get:
       summary: Legacy. Recent killmails of the last minutes (replaced by the file)
       x-legacy: R6
@@ -496,25 +419,25 @@ paths:
         - { name: minutes, in: query, schema: { type: integer } }
       responses:
         "200": { description: The current type RecentKillsResponse }
-  /api/v1/gangs:
+  /api/threats/gangs:
     get:
       summary: Legacy. Detected gangs (moves to the browser)
       x-legacy: R7
       responses:
         "200": { description: The current type GangsResponse }
-  /api/v1/local-snapshots:
+  /api/local/analyze:
     post:
-      summary: Legacy. Analyze a pasted Local list (moves to the browser)
+      summary: Legacy. Analyze a pasted Local list (removed in R7)
       x-legacy: R7
       responses:
         "200": { description: The current type LocalAnalyzeResponse }
-  /api/v1/log-lines:
+  /api/ingest/events:
     post:
       summary: Legacy. Receive Intel log lines (the browser interprets them)
       x-legacy: R8
       responses:
         "200": { description: The current type IngestEventsResponse }
-  /api/v1/intel-reports:
+  /api/intel/reports:
     get:
       summary: Legacy. Intel reports (the browser keeps them)
       x-legacy: R8
@@ -588,7 +511,7 @@ components:
         expiresAt: { type: string, format: date-time }
     SessionState:
       x-group: envelope
-      description: The session if any, and whether the login can be used (false without SSO settings)
+      description: The session if any, whether login can be used, and the WebSocket event stream URL (from R9)
       type: object
       required: [loginAvailable, session]
       properties:
@@ -597,6 +520,18 @@ components:
           allOf:
             - { $ref: "#/components/schemas/Session" }
           nullable: true
+        eventStream:
+          allOf:
+            - { $ref: "#/components/schemas/EventStream" }
+          nullable: true
+    EventStream:
+      x-group: concept
+      description: Connection URL for the WebSocket event stream (expiresAt limits time to connect, not connection life). Added in R9
+      type: object
+      required: [url, expiresAt]
+      properties:
+        url: { type: string, format: uri }
+        expiresAt: { type: string, format: date-time }
     Settings:
       x-group: entity
       x-domain: apps/server/src/domain/identity/settings.entity.ts
@@ -672,15 +607,6 @@ components:
         birthday: { type: string, format: date-time }
         securityStatus: { type: number, minimum: -10, maximum: 10 }
         isNpcCorp: { type: boolean }
-    CombatRecord:
-      x-group: value
-      x-domain: apps/server/src/domain/pilot/combat-record.value.ts
-      type: object
-      required: [kills, losses, recentKillCount72h]
-      properties:
-        kills: { type: integer, minimum: 0 }
-        losses: { type: integer, minimum: 0 }
-        recentKillCount72h: { type: integer, minimum: 0 }
     SystemActivity:
       x-group: value
       x-domain: apps/server/src/domain/activity/system-activity.value.ts
@@ -742,22 +668,13 @@ components:
           required: [x, y]
           properties: { x: { type: number }, y: { type: number } }
     PlayerLocation:
-      x-group: value
-      x-domain: apps/server/src/domain (PlayerLocation, docs/domain/glossary.md)
+      x-group: concept
+      description: PlayerLocation (docs/domain/glossary.md)
       type: object
       required: [systemId]
       properties:
         systemId: { type: integer }
     # ---- Concepts the domain model does not have yet (x-group: concept) ----
-    # Each is a question in refactoring-plan.md; R4 and R5 add them to docs/domain.
-    Corporation:
-      x-group: concept
-      type: object
-      required: [id, name, ticker]
-      properties:
-        id: { type: integer }
-        name: { type: string }
-        ticker: { type: string }
     Alliance:
       x-group: concept
       type: object
@@ -772,14 +689,6 @@ components:
       required: [online]
       properties:
         online: { type: boolean, nullable: true, description: null when it cannot be told }
-    CharacterCombatRecord:
-      x-group: concept
-      description: A CombatRecord with whose it is
-      type: object
-      required: [characterId, combatRecord]
-      properties:
-        characterId: { type: integer }
-        combatRecord: { $ref: "#/components/schemas/CombatRecord" }
     # ---- Request commands and results (x-group: command) ----
     SettingsInput:
       x-group: command
@@ -793,26 +702,6 @@ components:
         reportMinutes: { type: integer, enum: [5, 10, 15, 30] }
         alertJumps: { type: integer, enum: [1, 3, 5, 10] }
         alertSound: { type: boolean }
-    EventTicketCommand:
-      x-group: command
-      type: object
-      required: [v]
-      properties:
-        v: { type: integer, description: The message version the client reads }
-    FileGrant:
-      x-group: command
-      type: object
-      required: [expiresAt]
-      properties:
-        expiresAt: { type: string, format: date-time }
-    EventTicket:
-      x-group: command
-      description: expiresAt limits the time to connect, not the life of the connection
-      type: object
-      required: [url, expiresAt]
-      properties:
-        url: { type: string, format: uri }
-        expiresAt: { type: string, format: date-time }
     JumpBridgePair:
       x-group: command
       x-domain: apps/server/src/domain/cartography/jump-bridge-set.entity.ts
