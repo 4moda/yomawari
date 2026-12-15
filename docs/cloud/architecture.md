@@ -1,11 +1,11 @@
 # クラウドの最終形
 
-状態: 案（イシュー #172。利用者のレビュー待ち。決まったことは [ADR 0020](../adr/0020-aws-serverless-and-stacks.md)〜[0026](../adr/0026-browser-reads-intel-and-local-moves.md)、[0027](../adr/0027-wire-schemas-follow-the-domain.md) に書く）。今の手元の構成は [../architecture.md](../architecture.md) です。
+状態: 案（イシュー #172。利用者のレビュー待ち。決まったことは [ADR 0020](../adr/0020-aws-serverless-and-stacks.md)〜[0026](../adr/0026-browser-reads-intel-and-local-moves.md)、[0027](../adr/0027-wire-schemas-follow-the-domain.md)、[0028](../adr/0028-rest-api-defined-by-the-spec.md) に書く）。今の手元の構成は [../architecture.md](../architecture.md) です。
 
 | 文書 | 中身 |
 |---|---|
 | この文書 | 全体の図、データの流れ、認証、デプロイ、機能の置き場所 |
-| [openapi.yaml](openapi.yaml) | REST と、Feed のキルメールのファイル。決まり（版、認証、エラー、キャッシュ）も中に書く |
+| [openapi.yaml](openapi.yaml) | REST（OpenAPI 3.0.3）と、Feed のキルメールのファイル。決まり（版、認証、エラー、キャッシュ）も中に書く。API Gateway の定義の元（[ADR 0028](../adr/0028-rest-api-defined-by-the-spec.md)） |
 | [asyncapi.yaml](asyncapi.yaml) | WebSocket と Feed の SNS のメッセージ。決まり（重複、順序、大きさ、版）も中に書く |
 | [refactoring-plan.md](refactoring-plan.md) | クラウドに載せる前のリファクタリングの順番 |
 
@@ -169,9 +169,9 @@ sequenceDiagram
 | `feed-<env>-release` | Lambda の Version | リリースごと |
 | `feed-<env>-switching` | Scheduler の定期起動（live と staged）の向き先 | 切り替え |
 | `feed-prod-access` | 本番の Feed の S3 のバケットポリシー（4つの配信に読み取りを許す） | 配信を作った後 |
-| `app-<env>-stateful` | 画面の S3、DynamoDB、KMS の鍵、SQS と DLQ（live と staged）、本番の Feed の SNS の購読、Lambda の関数と LogGroup、REST と WebSocket の API 本体 | 同上 |
-| `app-<env>-release` | Lambda の Version、API のリソースと Deployment、呼び出しの権限 | リリースごと |
-| `app-<env>-switching` | Stage（live と staged）、EventSourceMapping、API キーと使用量プラン | 切り替え |
+| `app-<env>-stateful` | 画面の S3、DynamoDB、KMS の鍵、SQS と DLQ（live と staged）、本番の Feed の SNS の購読、Lambda の関数と LogGroup、WebSocket の API 本体 | 同上 |
+| `app-<env>-release` | Lambda の Version、REST API（`Body` を仕様書から作る）と Deployment、呼び出しの権限 | リリースごと |
+| `app-<env>-switching` | Stage（live と staged。流量制限を含む）、EventSourceMapping、API キーと使用量プラン | 切り替え |
 | `app-<env>-edge` | CloudFront（2つ）、Functions、OAC、鍵グループ、DNS。証明書は `us-east-1` | まれに |
 
 - `release` の Version と Deployment は、論理 ID にリリースのハッシュを入れて毎回作り直し、`DeletionPolicy` と `UpdateReplacePolicy` を `Retain` にします。Retain がないと、置き換えの時に本番が指している版が消えます。
@@ -237,6 +237,29 @@ R2Z2 は、1つの IP が毎秒 15 回を超えると 1 時間締め出します
 2. 起きるなら、**zKillboard を読む関数と、ESI で名前を付ける関数を分ける。** 読む関数だけを dual-stack の VPC に置き、DynamoDB と S3 のゲートウェイエンドポイントで、生のキルメールと読んだ位置を保存する。名前を付けて、ファイルを書き、SNS に出す関数は VPC の外に置き、S3 への書き込みのイベントで起こす。
 
 確かめていない点: Lambda の IPv6 の IP を R2Z2 が1つの送信元として数える範囲（`/64` ごとか）、dual-stack の Lambda から r2z2 への実際の到達、読む関数が SNS に触れないことで足りるか（SNS にゲートウェイエンドポイントはない）、分けた時の遅れ。
+
+## REST API Gateway の定義（[ADR 0028](../adr/0028-rest-api-defined-by-the-spec.md)）
+
+REST API は仕様書（[openapi.yaml](openapi.yaml)）から作ります。どの操作も、**Hono の1つの Lambda** に、Lambda プロキシ統合でつなぎます。
+
+```mermaid
+flowchart LR
+  spec["openapi.yaml（AWS のものを書かない）"] --> build["scripts/build-gateway-spec.mjs"]
+  aws["統合の定型、API キー、検証の種類"] --> build
+  ver["Lambda の Version の ARN"] --> build
+  build --> body["RestApi の Body"]
+  body --> dep["Deployment（リリースごと）"]
+  dep --> stl["Stage live"]
+  dep --> sts["Stage staged"]
+  stl --> fn["Lambda api（Hono）"]
+  sts --> fn
+```
+
+- 手順は、`/api/` で始まる操作だけを取り、全操作に `x-amazon-apigateway-integration`（`aws_proxy`、Version の ARN）、API キーの要求、パラメーターの検査を足します。`components/schemas`、本文、`x-` の印、`example` は渡しません。
+- 仕様書と Hono のルーティングは1対1で、CI が両方向で確かめます（メソッドとパス、返す状態コード）。
+- `RestApi` の本文はリリースごとに変わり、Deployment はその時のスナップショットです。`live` の Stage は前の Deployment を指したままなので、新しい版の本文を入れても `live` は変わりません。切り替えは、`live` の Stage の Deployment の ID を替えます。
+- 流量制限と使用量プランは、仕様書ではなく Stage の `MethodSettings` と `UsagePlan` です。
+- 1つの Lambda なので、Lambda の呼び出しの権限は Version ごとに1つです。
 
 ## Lambda と保存
 
@@ -310,4 +333,5 @@ application 層は同じです。入口（手元は `main.ts`、クラウドは 
 | 同じ Deployment を2つの Stage に割り当て、ステージ変数で枠を分ける形が、CloudFormation で期待どおり更新できるか | B2 |
 | AsyncAPI の WebSocket のバインド（`0.1.0`）は、クエリを書けるが認証の書き方を決めていない。SigV4 に当たるセキュリティの型もない（`httpApiKey` で近似）。OpenAPI（3.1）のスキーマを AsyncAPI（3.1）から `$ref` で使えることは、仕様の文書にあるが、実際の linter で確かめていない | R1a で linter を入れた時 |
 | EventBridge Scheduler が Lambda の版を指せること、API Gateway の Deployment の挙動（公式の文書は読まず、一般の知識で書いた） | B2 |
+| REST の読み込み（試験 S4）: 知らない `x-` の項目（`x-group`、`x-domain`、`x-planned`）を無視するか、警告にするか。API キーの要求と、パスのパラメーター、`OPTIONS` と CORS の扱い（同じオリジンなので要らない前提）。読み込みの大きさの上限。`aws cloudformation package` が `Body` の手元のファイルを S3 に上げるか。公式の文書で確かめたのは、3.0 を読み込めること、非対応のキーワード（`nullable`、`example`、`default`、別のファイルへの `$ref` など）、`securitySchemes` が `apiKey` だけであること、ルートの `security` を使わないことまで | **B2 の前に S4** |
 | 費用（S3 の書き込み、WebSocket の通数） | B6 |

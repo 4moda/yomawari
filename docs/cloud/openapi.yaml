@@ -1,18 +1,21 @@
 # REST API and the static killmail files of the cloud target (issue #172, proposal under review).
-# The single source of the REST spec. WebSocket and SNS messages: asyncapi.yaml, which uses the
-# schemas below. Reasons for the decisions: docs/adr/0020-0026; the overall picture:
+# OpenAPI 3.0.3, because API Gateway imports 3.0 (not 3.1). The single source of the REST spec;
+# the API Gateway definition is built from it (docs/adr/0028). WebSocket and SNS messages: asyncapi.yaml, which uses the
+# schemas below. Reasons for the decisions: docs/adr/0020-0028; the overall picture:
 # docs/cloud/architecture.md.
 #   x-planned: not built yet; names the step of refactoring-plan.md that adds it.
 #   Every schema has x-group: entity and value (the domain model's, named as in
 #   apps/server/src/domain, with x-domain naming the file), concept (not in the domain yet),
 #   command (a request body or a result), envelope (error, message). Responses are an entity or a
 #   collection of them. docs/adr/0027-wire-schemas-follow-the-domain.md has the table.
-openapi: 3.1.0
+openapi: 3.0.3
 info:
   title: yomawari API
   version: "1"
   description: |
     ## 決まり
+
+    この仕様書と、server の Hono のルーティングの表は、**1対1**です（メソッドとパス、返す状態コード。CI が両方向で確かめます）。API Gateway の定義は、この仕様書から作ります（ADR 0028）。仕様書には AWS 固有のものを書きません。
 
     パスは、ドメインモデルの名前（docs/domain/glossary.md）の複数形です。入れ子にするのは、持ち主が
     いる時だけです（`/characters/{characterId}/settings`）。パスに動詞は入れず、操作は HTTP のメソッド
@@ -70,7 +73,7 @@ paths:
                 type: object
                 required: [status, version]
                 properties:
-                  status: { const: ok }
+                  status: { type: string, enum: [ok] }
                   version: { type: string, description: The release tag }
   /api/auth/login:
     get:
@@ -495,10 +498,10 @@ components:
   headers:
     NoStore:
       description: Always fetch again
-      schema: { type: string, const: no-store }
+      schema: { type: string, enum: [no-store] }
     PrivateCache:
       description: May be kept by the browser only (the caller's login is behind the response)
-      schema: { type: string, examples: ["private, max-age=300"] }
+      schema: { type: string, example: "private, max-age=300" }
   parameters:
     CharacterId:
       name: characterId
@@ -598,9 +601,9 @@ components:
       required: [systemId, allianceId, corporationId, factionId]
       properties:
         systemId: { type: integer }
-        allianceId: { type: [integer, "null"] }
-        corporationId: { type: [integer, "null"] }
-        factionId: { type: [integer, "null"] }
+        allianceId: { type: integer, nullable: true }
+        corporationId: { type: integer, nullable: true }
+        factionId: { type: integer, nullable: true }
     PilotProfile:
       x-group: entity
       x-domain: apps/server/src/domain/pilot/pilot-profile.entity.ts
@@ -610,7 +613,7 @@ components:
         characterId: { type: integer }
         name: { type: string }
         corporationId: { type: integer }
-        allianceId: { type: [integer, "null"] }
+        allianceId: { type: integer, nullable: true }
         birthday: { type: string, format: date-time }
         securityStatus: { type: number, minimum: -10, maximum: 10 }
         isNpcCorp: { type: boolean }
@@ -679,11 +682,10 @@ components:
         distance: { type: integer, minimum: 0, description: JumpDistance }
         point:
           description: MapPoint in the box; null for a J-space system
-          oneOf:
-            - type: object
-              required: [x, y]
-              properties: { x: { type: number }, y: { type: number } }
-            - { type: "null" }
+          type: object
+          nullable: true
+          required: [x, y]
+          properties: { x: { type: number }, y: { type: number } }
     PlayerLocation:
       x-group: value
       x-domain: apps/server/src/domain (PlayerLocation, docs/domain/glossary.md)
@@ -713,11 +715,11 @@ components:
       type: object
       required: [characterId, corporationId, allianceId, shipTypeId, shipGroupId]
       properties:
-        characterId: { type: [integer, "null"] }
-        corporationId: { type: [integer, "null"] }
-        allianceId: { type: [integer, "null"] }
-        shipTypeId: { type: [integer, "null"] }
-        shipGroupId: { type: [integer, "null"] }
+        characterId: { type: integer, nullable: true }
+        corporationId: { type: integer, nullable: true }
+        allianceId: { type: integer, nullable: true }
+        shipTypeId: { type: integer, nullable: true }
+        shipGroupId: { type: integer, nullable: true }
     # ---- Concepts the domain model does not have yet (x-group: concept) ----
     # Each is a question in refactoring-plan.md; R4 and R5 add them to docs/domain.
     Corporation:
@@ -764,7 +766,7 @@ components:
           }
         updatedAt: { type: string, format: date-time, description: The last good answer from R2Z2 }
         caughtUp: { type: boolean }
-        blockedUntil: { type: [string, "null"], format: date-time }
+        blockedUntil: { type: string, nullable: true, format: date-time }
         gaps:
           type: array
           maxItems: 100
@@ -780,7 +782,7 @@ components:
       type: object
       required: [online]
       properties:
-        online: { type: [boolean, "null"], description: null when it cannot be told }
+        online: { type: boolean, nullable: true, description: null when it cannot be told }
     CharacterCombatRecord:
       x-group: concept
       description: A CombatRecord with whose it is
@@ -797,7 +799,7 @@ components:
         - type: object
           required: [v, generatedAt, coverage, killmails]
           properties:
-            v: { const: 1 }
+            v: { type: integer, enum: [1] }
             generatedAt: { type: string, format: date-time }
             coverage: { $ref: "#/components/schemas/Coverage" }
             killmails:
@@ -812,7 +814,7 @@ components:
         - type: object
           required: [v, systemId, updatedAt, killmails]
           properties:
-            v: { const: 1 }
+            v: { type: integer, enum: [1] }
             systemId: { type: integer }
             updatedAt: { type: string, format: date-time }
             killmails:

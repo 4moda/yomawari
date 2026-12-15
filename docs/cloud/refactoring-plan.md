@@ -27,12 +27,13 @@
 | S1 | WebSocket の `$connect` が、SigV4 の署名付き URL（クエリ）を受け、期限（5分）を守るか | R9 に入る前（R9 のチケットの形は、どちらでも変わらない） | `$connect` の Lambda が、署名付きの短いチケットをクエリで確かめる（手元と同じ形） |
 | S2 | Lambda から R2Z2 を読んで、403 と 429 が出るか（dev の Feed を普通に動かして測る） | B4 の前 | 読む関数だけを dual-stack の VPC に分ける（[architecture.md](architecture.md#feed-の送信元-ip未解決の危険)） |
 | S3 | EVE のアプリ1つに、戻り先 URL を複数登録できるか | B1 | アプリを配信ごとに分ける（もう決定済み） |
+| S4 | 仕様書（OpenAPI 3.0.3）から作った定義を、使い捨ての API Gateway に読み込み、Lambda プロキシで呼ぶ。知らない `x-` の項目、パスのパラメーター、API キーの要求、`OPTIONS` と CORS の扱い、読み込みの警告と大きさの上限を見る | B2 の前 | 手順で、より多くのものを外す。読み込めない所は、仕様書の書き方を直す |
 
 ## 順番の表
 
 | # | 手順 | 変える所 | 守るテスト |
 |---|---|---|---|
-| R1a | パスを `/api/v1/` と、ドメインの名前（下の対応表）にする。仕様書の linter（Spectral。`spectral:oas` と `spectral:asyncapi`）と、YAML が読めること・2つの仕様書の同名のスキーマが等しいこと・パスがルーティングの表と一致することを確かめるテストを `yarn check` に足す（[ADR 0027](../adr/0027-wire-schemas-follow-the-domain.md)。型の生成はしない）。今の本文の型の形を `components/schemas` に書く（TypeScript の型は手で保守する） | `packages/shared/src/*.ts` のパスの定数、`handler/api.routes.ts`、web の API クライアント、`apps/web/e2e/` のモックのパス。devDependency に `@stoplight/spectral-cli`、`yaml` | `api.routes`・`http.handler`・`composition-root` の spec、web の API クライアントの spec、E2E、パスの一致の spec、linter |
+| R1a | パスを `/api/v1/` と、ドメインの名前（下の対応表）にする。仕様書の linter（Spectral。`spectral:oas` と `spectral:asyncapi`）と、YAML が読めること・2つの仕様書の同名のスキーマが等しいことを確かめるテストを `yarn check` に足す。**仕様書と Hono のルーティングの表を、両方向で1対1に確かめる検査**を足し、マージの条件にする（メソッドと、`:id` を `{id}` にならしたパス、返す状態コード。ルーティングの表の各行に `responses` を足し、アプリの登録と検査が同じ表を読む。既存のハンドラの spec は、返した状態コードが行に入っていることを確かめる。[ADR 0028](../adr/0028-rest-api-defined-by-the-spec.md)）（[ADR 0027](../adr/0027-wire-schemas-follow-the-domain.md)。型の生成はしない）。今の本文の型の形を `components/schemas` に書く（TypeScript の型は手で保守する） | `packages/shared/src/*.ts` のパスの定数、`handler/api.routes.ts`、web の API クライアント、`apps/web/e2e/` のモックのパス。devDependency に `@stoplight/spectral-cli`、`yaml` | `api.routes`・`http.handler`・`composition-root` の spec、web の API クライアントの spec、E2E、パスの一致の spec、linter |
 | R1b | HTTP の意味を仕様書に合わせる: ログアウトは `DELETE`（204）、位置の権限なしは 403、命令は 202、`Cache-Control` と `ETag`、503 の `Retry-After`、持ち主のパスの `characterId` が違えば 403 | `handler/*.controller.ts` と `*.routes.ts`、`http.handler.ts`、web のクライアント | 各操作の状態コードとヘッダーの spec、E2E |
 | R2 | 全部の API にログインを求める（ルーティングの表の各行に `public` か `session`）。手元も同じにし、E2E 用に偽の SSO を置く | `handler/api.routes.ts`、`composition-root.ts`、E2E の起動の入口、ログイン前の画面 | 表の全行の 401 の spec、ログイン前の画面の E2E |
 | R3 | 依存のないドメインを `packages/domain` に移す（中身は変えない） | server の `domain/` と `shared-kernel/`、`.dependency-cruiser.cjs`、`.ls-lint.yml`、tsconfig | 移した spec がそのまま通ること、境界の検査 |

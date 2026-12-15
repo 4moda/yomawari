@@ -45,8 +45,8 @@ REST の本文と、WebSocket と SNS のメッセージが、画面ごとの形
 - 検査（`yarn check` に入れる。どれも生成を要しない）:
   - 仕様書の文法と規則を Spectral（`spectral:oas`、`spectral:asyncapi`）で確かめる。
   - 2つの仕様書の YAML が読めて、`$ref` の行き先があり、すべてのスキーマに `x-group` があり、`x-domain` が指すファイルがあること。
-  - 2つの仕様書に重なるスキーマ（`Killmail`、`KillmailParticipant`、`KillmailNames`、`Coverage`、`PublishedKillmail`）は、**同じ名前のものが完全に等しい**こと。
-  - `x-planned` でない操作の「メソッドとパス」が、ルーティングの表（`api.routes.ts`）と一致すること。
+  - 2つの仕様書に重なるスキーマ（`Killmail`、`KillmailParticipant`、`KillmailNames`、`Coverage`、`PublishedKillmail`）は、**同じ名前のものが等しい**こと。`openapi.yaml` は OpenAPI 3.0（`nullable`、`enum`）、`asyncapi.yaml` は型の配列（`[integer, "null"]`、`const`）なので、比べる前に書き方をならす。
+  - 仕様書の操作とルーティングの表（`api.routes.ts`）が、メソッド、パス、状態コードで1対1であること（[ADR 0028](0028-rest-api-defined-by-the-spec.md)）。
 - 任意（簡単なら）: ハンドラの spec で、実際の応答を仕様書のスキーマに対して検証する。簡単でなければ入れない。
 - 入れるのは [R1a](../cloud/refactoring-plan.md)。この設計の PR では入れない（依存と CI の変更を含み、設計のレビューと分けるため）。
 
