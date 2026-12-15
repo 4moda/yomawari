@@ -26,8 +26,12 @@ info:
     - fanout は、今の版と1つ前の版を受けられる形にして、Feed より先にリリースします。
 
     ### 画面の動き
-    - 開く時と再接続の時は、先に接続し、その後、`/killmails/v1/recent/<時>.json` を新しい時間から順に取って、`id` で重ねます
+    - 開く時と再接続の時は、先に接続し、その後 `/killmails/v1/latest.json` を取って、`id` で重ねます
       （すき間を作らない）。
+    - 受けた `sequence` が、知っている最後の番号 + 1 より大きければ、抜けたとみなして `latest.json`
+      を取り直します（`ETag` で再検証、**30 秒に1回まで**。提案）。番号に本当に欠けがあっても、
+      取り直した後の最後の番号は `max(受けた番号, lastSequence)` なので、繰り返し取り直しません。
+      再生の手順はありません。
     - `feed.status` は毎分届きます。3分来なければ、知らせが止まっていると表示します。
       `coverage.updatedAt` が 10 分より古ければ「キルなし」と言いません。
     - API Gateway の接続は、最長2時間で切れ、10 分無通信でも切れます（どちらも変えられない）。
@@ -39,8 +43,8 @@ info:
     ### 大きさ
     - `killmail.observed` の本文は 30 KB までです（WebSocket のフレームは 32 KB、メッセージは
       128 KB まで。SNS は 256 KB まで）。超える分は、次の通知に分けます。
-    - 1件だけで 30 KB を超えるキルメールは `omitted` に入れます。画面は、その時間のファイルを再検証つきで
-      取り直します（10 秒に1回まで）。
+    - 1件だけで 30 KB を超えるキルメールは `omitted` に入れます。画面は、`latest.json` を再検証つきで
+      取り直します（30 秒に1回まで）。
 
     ### 順序（Feed の側）
     - ファイルを書き、通知を出し、読んだ位置を保存する順です。途中で失敗したら次の回にやり直し、
@@ -195,9 +199,15 @@ components:
       x-group: entity
       x-domain: apps/server/src/domain/activity/killmail.entity.ts
       type: object
-      required: [id, occurredAt, systemId, totalValue, victim, attackers]
+      required: [id, sequence, occurredAt, systemId, totalValue, victim, attackers]
       properties:
         id: { type: integer }
+        sequence:
+          {
+            type: integer,
+            minimum: 0,
+            description: The R2Z2 sequence number. Rises with publication; numbers can be missing,
+          }
         occurredAt: { type: string, format: date-time }
         systemId: { type: integer }
         totalValue: { type: number, minimum: 0 }

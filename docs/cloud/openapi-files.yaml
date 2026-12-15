@@ -1,4 +1,4 @@
-# The killmail files (hourly files, daily history) and the cloud-only file grant (issue #172, proposal under review).
+# The killmail files (latest.json, system history) and the cloud-only file grant (issue #172, proposal under review).
 # OpenAPI 3.0.3. The REST API is openapi.yaml; WebSocket and SNS messages are asyncapi.yaml. The
 # schemas shared with those two (Killmail and the others, ApiError) are written in each file under
 # the same name, and a CI test keeps them equal (docs/adr/0027).
@@ -16,50 +16,43 @@ info:
     - 読むにはログインが要ります。**ローカルの server は、セッションがなければ 401** を返します。**クラウドでは、署名付き Cookie がなければ CloudFront が 403** を返します（`x-cloud-only`）。
     - ファイルは、利用者に関係なく全員に同じです（味方の判定と、星系ごとの絞り込みはブラウザ）。
 
-    ### ファイルの作り方
-    - **時間のファイル**（`recent/<UTC の時>.json`）: Feed が**受け取った**時刻がその時に入るキルメール（名前、略称、船のグループ付き）。キルメールの発生や zKillboard の公開の時刻ではなく、Feed が受け取った時刻で分けるので、終わった時間のファイルは変わりません。画面は、必要な時間のファイルを取り、`id` で重複を除き、星系ごとの絞り込みも画面で行います。一覧の画面も同じファイルを使います。
-    - 時間のファイルは **36 時間以上**残します（S3 のライフサイクル。日の単位なので、3 日後に消す）。
-    - **履歴のファイル**（`systems/<星系>.json`）: その星系の、`coveredUntil` より前の新しい最大 100 件。**毎日1回のジョブだけ**が書きます（キルのたびには書かない）。ジョブは、時間のファイルのうち、前回の `coveredUntil` から、ジョブの時刻を切り捨てた時（新しい `coveredUntil`）までを取り込み、`id` で重複を除き、新しい 100 件を残します。
-    - **すき間を作らない決まり**: `時間のファイルを残す時間(36h) >= ジョブの間隔(24h) + ジョブの遅れ + 履歴のキャッシュ(1h)`。つまり、ジョブの遅れ + 履歴のキャッシュは **12 時間以下**。この式を、設定の値から確かめるテストを置く。ジョブが1回失敗したら、余裕を使う前に警告を出す（ジョブの予定から 2 時間たっても終わっていなければ）。
-    - ジョブの時刻は設定の値です。仮に UTC 08:00（JST 17:00）で、実測した少ない時間に直します（推定）。
+    ### ファイル
+    - ファイルは2つだけです。**`latest.json`**（一覧の画面と、すき間を作らない組み立てに使う。1時間ごとのジョブがまだ取り除いていないキルメールの全部。ふだんは 1〜2 時間分。Feed が毎分更新）と、**`systems/{systemId}/history.json`**（星系の画面に使う。新しい 100 件以上。1時間ごとのジョブが書く）。
+    - **1時間ごとのジョブ**（同じ Feed の関数を、1時間ごとの Scheduler が `history` の入力で起動する。時刻の条件を毎分の関数に入れるより単純）: 1時間より古い（`publishedAt`）キルメールを `latest.json` から星系の履歴に写し、`id` で重複を除いて新しい 100 件以上を残す。**`latest.json` から取り除くのは、前回のジョブがすでに写したものだけ**です。このため `latest.json` と履歴は、1回分重なります（画面が `id` で重複を除く）。`latest.json` は時計では切らず、ジョブだけが切ります。ジョブが止まっても何も失わず、`latest.json` が大きくなるだけです。
+    - **すき間を作らない決まり**: `履歴のキャッシュ(5 分) + ジョブの遅れ < 1 時間`。写したキルメールが `latest.json` から消える前（次のジョブ）に、キャッシュされた履歴にも入るためです。この式を設定の値から確かめるテストを置き、ジョブが 2 時間動いていない時と、`latest.json` が大きすぎる時に警告を出します。
+    - **抜けの検出**: `Killmail` は R2Z2 の番号 `sequence` を持ち、`latest.json` は `lastSequence`（入っている最後の番号）を持ちます。WebSocket にはスナップショットを載せません（ADR 0023）。画面は、(1) 初めてつないだ時、(2) 受けた `sequence` が、知っている最後の番号 + 1 より大きい時に、`latest.json` を取り直し（`ETag` で再検証）、`id` で重複を除きます。再生の手順はありません。
+    - **番号に本当に欠けがある時**（R2Z2 の番号が飛ぶことがある）: 取り直した後、画面は知っている最後の番号を `max(受けた番号, lastSequence)` にするので、同じ欠けでは2回取り直しません。それでも続けて取り直さないように、**取り直しは 30 秒に1回まで**にします（**提案**。実測で調整）。
 
     ### キャッシュ
     - 書く時に、S3 の物に `Cache-Control` を付けます。手元の server も同じ値を返します。
-    - 終わった時間のファイル（最終版）: `private, max-age=31536000, immutable`。時間が終わって最初の Feed の回が、最終版を書きます。それまでの版は下の「今の時間」と同じ。
-    - 今の時間のファイル: `max-age=60, s-maxage=60`。`ETag` で再検証できます。
-    - 履歴のファイル: `max-age=3600, s-maxage=3600`。`ETag` で再検証できます。
-    - **署名付き Cookie のある要求を CloudFront が保存して返せるか、`private` で CloudFront が保存をやめるかは、公式の文書で未確認**（B5 で確かめる）。保存しなくても、正しさは変わりません（S3 から返るだけ）。
-    - `404`: 時間のファイルは、保存の期間より前、または集め始める前の時間。履歴は、その星系のキルメールが、集め始めてから（履歴に入る時までに）ない時。
+    - `latest.json`: `max-age=60, s-maxage=60`。`ETag` で再検証できます。
+    - `history.json`: `max-age=300, s-maxage=300`。`ETag` で再検証できます。
+    - **署名付き Cookie のある要求を CloudFront が保存して返せるかは、公式の文書で未確認**（B5 で確かめる）。保存しなくても、正しさは変わりません（S3 から返るだけ）。
+    - `404`: `latest.json` は、集め始める前だけ。履歴は、その星系のキルメールが、写される前、または集め始めてからない時。
     - AWS の名前は、`x-cloud-only` の操作の説明にだけ書きます。
 servers:
   - url: /
 security:
   - session: []
 paths:
-  /killmails/v1/recent/{hour}.json:
+  /killmails/v1/latest.json:
     get:
-      summary: "Killmails the Feed received in one UTC hour, with the Coverage. Needs the session (cloud: see file-grants)"
+      summary: "Every killmail the hourly job has not removed yet, with the Coverage. Needs the session (cloud: see file-grants)"
       x-planned: R4
-      parameters:
-        - name: hour
-          in: path
-          required: true
-          description: UTC year, month, day and hour, for example 2026121508
-          schema: { type: string, pattern: "^[0-9]{10}$" }
       responses:
         "200":
           description: ok
           headers:
-            Cache-Control: { $ref: "#/components/headers/HourFileCache" }
+            Cache-Control: { $ref: "#/components/headers/LatestCache" }
             ETag: { schema: { type: string } }
           content:
-            application/json: { schema: { $ref: "#/components/schemas/HourKillmails" } }
+            application/json: { schema: { $ref: "#/components/schemas/LatestKillmails" } }
         "401": { $ref: "#/components/responses/Error" }
         "403": { description: "Cloud only: no valid file grant", x-cloud-only: true }
-        "404": { description: "Before the collection started, or older than the retention" }
-  /killmails/v1/systems/{systemId}.json:
+        "404": { description: Before the collection started }
+  /killmails/v1/systems/{systemId}/history.json:
     get:
-      summary: "The history of one system: the newest Killmails before coveredUntil. Written once a day. Needs the session (cloud: see file-grants)"
+      summary: "The newest killmails of one system that the hourly job has copied. Needs the session (cloud: see file-grants)"
       x-planned: R4
       parameters:
         - { name: systemId, in: path, required: true, schema: { type: integer } }
@@ -67,16 +60,13 @@ paths:
         "200":
           description: ok
           headers:
-            Cache-Control: { $ref: "#/components/headers/HistoryFileCache" }
+            Cache-Control: { $ref: "#/components/headers/HistoryCache" }
             ETag: { schema: { type: string } }
           content:
             application/json: { schema: { $ref: "#/components/schemas/SystemKillmails" } }
         "401": { $ref: "#/components/responses/Error" }
         "403": { description: "Cloud only: no valid file grant", x-cloud-only: true }
-        "404":
-          {
-            description: No killmail of this system before coveredUntil since the collection started,
-          }
+        "404": { description: "No killmail of this system has been copied yet" }
   /api/v1/file-grants:
     post:
       summary: Cloud only. Grant the caller the killmail files
@@ -103,12 +93,12 @@ components:
       name: yomawari_session
       description: Over https the name has the prefix __Host-
   headers:
-    HourFileCache:
-      description: "A closed hour (final): private, max-age=31536000, immutable. The current hour, and a closed hour not yet final: max-age=60, s-maxage=60"
+    LatestCache:
+      description: "max-age=60, s-maxage=60"
       schema: { type: string, example: "max-age=60, s-maxage=60" }
-    HistoryFileCache:
-      description: Must keep the margin of the no-gap rule
-      schema: { type: string, example: "max-age=3600, s-maxage=3600" }
+    HistoryCache:
+      description: "max-age=300, s-maxage=300. Keeps the no-gap rule"
+      schema: { type: string, example: "max-age=300, s-maxage=300" }
     NoStore:
       description: Always fetch again
       schema: { type: string, enum: [no-store] }
@@ -122,9 +112,15 @@ components:
       x-group: entity
       x-domain: apps/server/src/domain/activity/killmail.entity.ts
       type: object
-      required: [id, occurredAt, systemId, totalValue, victim, attackers]
+      required: [id, sequence, occurredAt, systemId, totalValue, victim, attackers]
       properties:
         id: { type: integer }
+        sequence:
+          {
+            type: integer,
+            minimum: 0,
+            description: The R2Z2 sequence number. Rises with publication; numbers can be missing,
+          }
         occurredAt: { type: string, format: date-time }
         systemId: { type: integer }
         totalValue: { type: number, minimum: 0 }
@@ -193,46 +189,40 @@ components:
             properties:
               from: { type: string, format: date-time }
               to: { type: string, format: date-time }
-    HourKillmails:
+    LatestKillmails:
       x-group: concept
-      description: The file killmails/v1/recent/{hour}.json
+      description: The file killmails/v1/latest.json
       allOf:
         - { $ref: "#/components/schemas/KillmailNames" }
         - type: object
-          required: [v, hour, final, generatedAt, coverage, killmails]
+          required: [v, generatedAt, lastSequence, coverage, killmails]
           properties:
             v: { type: integer, enum: [1] }
-            hour: { type: string, pattern: "^[0-9]{10}$" }
-            final:
-              {
-                type: boolean,
-                description: True once the hour has ended and this is the last write,
-              }
             generatedAt: { type: string, format: date-time }
+            lastSequence:
+              {
+                type: integer,
+                description: The largest sequence among the killmails the Feed has read,
+              }
             coverage: { $ref: "#/components/schemas/Coverage" }
             killmails:
               type: array
-              description: Received by the Feed in this hour, one per ID
+              description: One per ID. Only the hourly job removes any
               items: { $ref: "#/components/schemas/PublishedKillmail" }
     SystemKillmails:
       x-group: concept
-      description: The file killmails/v1/systems/{systemId}.json
+      description: The file killmails/v1/systems/{systemId}/history.json
       allOf:
         - { $ref: "#/components/schemas/KillmailNames" }
         - type: object
-          required: [v, systemId, coveredUntil, updatedAt, killmails]
+          required: [v, systemId, updatedAt, killmails]
           properties:
             v: { type: integer, enum: [1] }
             systemId: { type: integer }
-            coveredUntil:
-              type: string
-              format: date-time
-              description: Killmails the Feed received before this time are in the history; the hour files carry the rest
             updatedAt: { type: string, format: date-time }
             killmails:
               type: array
-              maxItems: 100
-              description: The newest first by occurredAt, one per ID
+              description: The newest first by occurredAt, one per ID. 100 or more (a setting)
               items: { $ref: "#/components/schemas/PublishedKillmail" }
     FileGrant:
       x-group: command
