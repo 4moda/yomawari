@@ -1,8 +1,8 @@
 import { SYSTEM_KILLS_MAX } from "@yomawari/shared/activity";
 import { z } from "zod";
-import type { Killmail } from "../../domain/activity/killmail.entity";
+import type { Killmail } from "@yomawari/domain/activity/killmail.entity";
 import { injectable } from "../../di/injectable";
-import type { SystemId } from "../../shared-kernel/system-id.value";
+import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
 import type { SystemKillSource } from "../../application/activity/system-kill-source.port";
 import {
   toKillmail,

@@ -8,15 +8,15 @@ import { REPORT_MINUTES_DEFAULT, type ReportMinutes } from "@yomawari/shared/set
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { SystemId } from "../../shared-kernel/system-id.value";
-import type { Killmail, KillmailParticipant } from "../../domain/activity/killmail.entity";
+import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import type { Killmail, KillmailParticipant } from "@yomawari/domain/activity/killmail.entity";
 import {
   lastLossAt,
   mergePods,
   POD_WINDOW_MS,
   type PodLoss,
-} from "../../domain/activity/pod-merge.service";
-import { recentPresence, type SeenPlayer } from "../../domain/activity/recent-presence.service";
+} from "@yomawari/domain/activity/pod-merge.service";
+import { recentPresence, type SeenPlayer } from "@yomawari/domain/activity/recent-presence.service";
 import { ENTITY_NAME_SOURCE_TOKEN, type EntityNameSource } from "./entity-name-source.port";
 import {
   FRIEND_SOURCE_TOKEN,

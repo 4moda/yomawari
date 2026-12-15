@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
-import { toSessionId, type Session, type SessionId } from "../../domain/identity/session.entity";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import {
+  toSessionId,
+  type Session,
+  type SessionId,
+} from "@yomawari/domain/identity/session.entity";
 import type { EveSso, SsoLogin } from "./eve-sso.port";
 import { LoginUseCase, type FinishLoginInput } from "./login.usecase";
 import type { SessionRepository } from "./session-repository.port";

@@ -1,6 +1,6 @@
 import { createToken } from "../../di/token";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
-import type { GangPlayer } from "../../domain/threat/kill-observation.service";
+import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import type { GangPlayer } from "@yomawari/domain/threat/kill-observation.service";
 
 /** The logged-in viewer, to read their contacts and intel with. */
 export interface GangViewer {

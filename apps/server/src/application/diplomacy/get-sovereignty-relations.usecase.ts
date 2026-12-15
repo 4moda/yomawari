@@ -1,15 +1,15 @@
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
-import type { SystemId } from "../../shared-kernel/system-id.value";
-import type { ContactList } from "../../domain/diplomacy/contact-list.entity";
-import type { Sovereignty } from "../../domain/diplomacy/sovereignty.entity";
+import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import type { ContactList } from "@yomawari/domain/diplomacy/contact-list.entity";
+import type { Sovereignty } from "@yomawari/domain/diplomacy/sovereignty.entity";
 import {
   resolveSovereigntyRelation,
   type ViewerAffiliation,
-} from "../../domain/diplomacy/standing-resolver.service";
-import type { Relation } from "../../domain/diplomacy/standing.value";
+} from "@yomawari/domain/diplomacy/standing-resolver.service";
+import type { Relation } from "@yomawari/domain/diplomacy/standing.value";
 import { CONTACTS_SOURCE_TOKEN, type ContactsSource } from "./contacts-source.port";
 import { SOVEREIGNTY_SOURCE_TOKEN, type SovereigntySource } from "./sovereignty-source.port";
 

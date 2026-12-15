@@ -1,15 +1,15 @@
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
-import type { ContactList } from "../../domain/diplomacy/contact-list.entity";
+import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import type { ContactList } from "@yomawari/domain/diplomacy/contact-list.entity";
 import {
   resolveRelation,
   resolveStandingBand,
   type StandingTarget,
   type ViewerAffiliation,
-} from "../../domain/diplomacy/standing-resolver.service";
-import type { Relation, StandingBand } from "../../domain/diplomacy/standing.value";
+} from "@yomawari/domain/diplomacy/standing-resolver.service";
+import type { Relation, StandingBand } from "@yomawari/domain/diplomacy/standing.value";
 import { CONTACTS_SOURCE_TOKEN, type ContactsSource } from "./contacts-source.port";
 
 /** The logged-in viewer, to read their contacts with. */

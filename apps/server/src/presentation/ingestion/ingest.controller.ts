@@ -8,7 +8,7 @@ import {
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 import {
   INGEST_AUTHENTICATOR_TOKEN,
   type IngestAuthenticator,
@@ -18,7 +18,7 @@ import {
   INGEST_EVENTS_USECASE_TOKEN,
   type IngestEventsUseCase,
 } from "../../application/ingestion/ingest-events.usecase";
-import type { LogLine } from "../../domain/ingestion/log-line.value";
+import type { LogLine } from "@yomawari/domain/ingestion/log-line.value";
 
 /** The session cookie value a request carried; the routes extract it. */
 export interface IngestCookieValues {

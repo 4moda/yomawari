@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Container } from "../../di/container";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 import {
   CONTACTS_SOURCE_TOKEN,
   type ContactsSource,
@@ -19,8 +19,8 @@ import {
   SOVEREIGNTY_SOURCE_TOKEN,
   type SovereigntySource,
 } from "../../application/diplomacy/sovereignty-source.port";
-import { createContactList } from "../../domain/diplomacy/contact-list.entity";
-import { createSovereignty } from "../../domain/diplomacy/sovereignty.entity";
+import { createContactList } from "@yomawari/domain/diplomacy/contact-list.entity";
+import { createSovereignty } from "@yomawari/domain/diplomacy/sovereignty.entity";
 import { DIPLOMACY_CONTROLLER_TOKEN, DiplomacyController } from "./diplomacy.controller";
 
 const VIEWER: SovereigntyViewerAuth = {

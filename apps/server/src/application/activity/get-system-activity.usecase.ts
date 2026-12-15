@@ -1,8 +1,8 @@
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { SystemId } from "../../shared-kernel/system-id.value";
-import type { Killmail } from "../../domain/activity/killmail.entity";
+import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import type { Killmail } from "@yomawari/domain/activity/killmail.entity";
 import { ACTIVITY_SOURCE_TOKEN, type ActivitySource } from "./activity-source.port";
 import { KILLMAIL_SOURCE_TOKEN, type KillmailSource } from "./killmail-source.port";
 

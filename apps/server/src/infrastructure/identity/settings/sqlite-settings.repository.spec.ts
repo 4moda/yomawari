@@ -3,12 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { toOwnerId } from "../../../shared-kernel/owner-id.value";
+import { toOwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
 import {
   createSettings,
   type Settings,
   type SettingsInput,
-} from "../../../domain/identity/settings.entity";
+} from "@yomawari/domain/identity/settings.entity";
 import { SqliteSettingsRepository } from "./sqlite-settings.repository";
 
 const ownerA = toOwnerId("character:90000001");

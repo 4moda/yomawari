@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { toCharacterId } from "../../../shared-kernel/character-id.value";
-import { createSession, toSessionId, type Session } from "../../../domain/identity/session.entity";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { createSession, toSessionId, type Session } from "@yomawari/domain/identity/session.entity";
 import { SqliteSessionRepository } from "./sqlite-session.repository";
 
 function session(id: string, overrides: Partial<Session> = {}): Session {

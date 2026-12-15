@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
-import { ownerIdForCharacter } from "../../shared-kernel/owner-id.value";
-import { toSystemId } from "../../shared-kernel/system-id.value";
-import type { KeptReport } from "../../domain/intel/intel-board.service";
-import type { PlacedReport } from "../../domain/intel/intel-report.value";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { ownerIdForCharacter } from "@yomawari/domain/shared-kernel/owner-id.value";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import type { KeptReport } from "@yomawari/domain/intel/intel-board.service";
+import type { PlacedReport } from "@yomawari/domain/intel/intel-report.value";
 import { GetIntelReportsUseCase } from "./get-intel-reports.usecase";
 
 const owner = ownerIdForCharacter(toCharacterId(1));

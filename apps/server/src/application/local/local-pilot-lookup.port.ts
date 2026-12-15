@@ -1,9 +1,9 @@
 import { createToken } from "../../di/token";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
+import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 import type {
   LocalGangMatch,
   LocalPilotAssessment,
-} from "../../domain/local/local-assessment.value";
+} from "@yomawari/domain/local/local-assessment.value";
 
 /** Credentials passed in from an authenticated viewer for standing resolution. */
 export interface LocalViewerAuth {

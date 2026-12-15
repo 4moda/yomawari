@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
-import { ownerIdForCharacter } from "../../shared-kernel/owner-id.value";
-import { toSystemId } from "../../shared-kernel/system-id.value";
-import { CLEAR_WINDOW_MS } from "../../domain/intel/intel-continuation.service";
-import type { PlacedReport } from "../../domain/intel/intel-report.value";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { ownerIdForCharacter } from "@yomawari/domain/shared-kernel/owner-id.value";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import { CLEAR_WINDOW_MS } from "@yomawari/domain/intel/intel-continuation.service";
+import type { PlacedReport } from "@yomawari/domain/intel/intel-report.value";
 import {
   MemorySpeakerReportRepository,
   SPEAKERS_PER_OWNER_MAX,

@@ -1,6 +1,6 @@
 import { SYSTEM_KILLS_MAX, type SystemKillsResponse } from "@yomawari/shared/activity";
-import type { Killmail } from "../../domain/activity/killmail.entity";
-import { lastLossAt, mergePods, type PodLoss } from "../../domain/activity/pod-merge.service";
+import type { Killmail } from "@yomawari/domain/activity/killmail.entity";
+import { lastLossAt, mergePods, type PodLoss } from "@yomawari/domain/activity/pod-merge.service";
 import {
   fetchedKillList,
   isCoveredByLiveFeed,
@@ -9,11 +9,11 @@ import {
   mergeKillLists,
   withLiveKills,
   type SystemKillList,
-} from "../../domain/activity/system-kill-list.value";
+} from "@yomawari/domain/activity/system-kill-list.value";
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { SystemId } from "../../shared-kernel/system-id.value";
+import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
 import { ENTITY_NAME_SOURCE_TOKEN, type EntityNameSource } from "./entity-name-source.port";
 import {
   FRIEND_SOURCE_TOKEN,

@@ -29,8 +29,8 @@ import {
   KILLMAIL_SOURCE_TOKEN,
   type KillmailSource,
 } from "../../application/activity/killmail-source.port";
-import { createKillmail } from "../../domain/activity/killmail.entity";
-import { createSystemActivity } from "../../domain/activity/system-activity.value";
+import { createKillmail } from "@yomawari/domain/activity/killmail.entity";
+import { createSystemActivity } from "@yomawari/domain/activity/system-activity.value";
 import { TICKER_SOURCE_TOKEN } from "../../application/activity/ticker-source.port";
 import { ACTIVITY_CONTROLLER_TOKEN, ActivityController } from "./activity.controller";
 

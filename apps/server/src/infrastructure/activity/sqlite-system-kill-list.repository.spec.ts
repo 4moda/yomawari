@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { toSystemId } from "../../shared-kernel/system-id.value";
-import { createKillmail } from "../../domain/activity/killmail.entity";
-import { fetchedKillList } from "../../domain/activity/system-kill-list.value";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import { createKillmail } from "@yomawari/domain/activity/killmail.entity";
+import { fetchedKillList } from "@yomawari/domain/activity/system-kill-list.value";
 import { SqliteSystemKillListRepository } from "./sqlite-system-kill-list.repository";
 
 const TAMA = toSystemId(30002813);

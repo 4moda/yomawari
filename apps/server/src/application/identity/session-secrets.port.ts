@@ -1,5 +1,5 @@
 import { createToken } from "../../di/token";
-import type { SessionId } from "../../domain/identity/session.entity";
+import type { SessionId } from "@yomawari/domain/identity/session.entity";
 
 /** Makes the secret of a session cookie and the stored key derived from it (ADR 0010). */
 export interface SessionSecrets {

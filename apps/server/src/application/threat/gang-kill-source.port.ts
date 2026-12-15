@@ -1,6 +1,6 @@
 import { createToken } from "../../di/token";
-import type { SystemId } from "../../shared-kernel/system-id.value";
-import type { GangKill } from "../../domain/threat/kill-observation.service";
+import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import type { GangKill } from "@yomawari/domain/threat/kill-observation.service";
 
 /**
  * Provides recent kills to Threat without coupling `threat/` to `activity/`.

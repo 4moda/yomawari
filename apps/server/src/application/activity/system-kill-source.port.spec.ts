@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import type { SystemId } from "../../shared-kernel/system-id.value";
-import type { Killmail } from "../../domain/activity/killmail.entity";
+import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import type { Killmail } from "@yomawari/domain/activity/killmail.entity";
 import { SYSTEM_KILL_SOURCE_TOKEN, type SystemKillSource } from "./system-kill-source.port";
 
 describe("SystemKillSource", () => {

@@ -1,9 +1,9 @@
 import type { UniverseFile } from "@yomawari/shared/universe";
-import { toSystemId } from "../../shared-kernel/system-id.value";
-import { createConnection } from "../../domain/cartography/connection.value";
-import { JumpGraph } from "../../domain/cartography/jump-graph.service";
-import { createSdeVersion, type SdeVersion } from "../../domain/cartography/sde-version.value";
-import { createSolarSystem } from "../../domain/cartography/solar-system.entity";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import { createConnection } from "@yomawari/domain/cartography/connection.value";
+import { JumpGraph } from "@yomawari/domain/cartography/jump-graph.service";
+import { createSdeVersion, type SdeVersion } from "@yomawari/domain/cartography/sde-version.value";
+import { createSolarSystem } from "@yomawari/domain/cartography/solar-system.entity";
 
 export interface StarMap {
   readonly sdeVersion: SdeVersion;

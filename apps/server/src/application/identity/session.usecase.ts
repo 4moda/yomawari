@@ -1,7 +1,7 @@
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import { isSessionActive, type Session } from "../../domain/identity/session.entity";
+import { isSessionActive, type Session } from "@yomawari/domain/identity/session.entity";
 import { ESI_TOKEN_USECASE_TOKEN, type EsiTokenUseCase } from "./esi-token.usecase";
 import { EVE_SSO_TOKEN, type EveSso } from "./eve-sso.port";
 import { SESSION_REPOSITORY_TOKEN, type SessionRepository } from "./session-repository.port";

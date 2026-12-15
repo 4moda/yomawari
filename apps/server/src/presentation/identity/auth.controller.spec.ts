@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 import type { EsiAccessToken, EsiTokenUseCase } from "../../application/identity/esi-token.usecase";
 import type { EveSso } from "../../application/identity/eve-sso.port";
 import { LoginUseCase } from "../../application/identity/login.usecase";
 import type { SessionRepository } from "../../application/identity/session-repository.port";
 import type { SessionSecrets } from "../../application/identity/session-secrets.port";
 import { SessionUseCase } from "../../application/identity/session.usecase";
-import { toSessionId, type Session, type SessionId } from "../../domain/identity/session.entity";
+import {
+  toSessionId,
+  type Session,
+  type SessionId,
+} from "@yomawari/domain/identity/session.entity";
 import { AuthController, type AuthCookieValues } from "./auth.controller";
 
 const WEB = "http://localhost:5173";

@@ -1,6 +1,6 @@
 import { createToken } from "../../di/token";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
-import type { SystemId } from "../../shared-kernel/system-id.value";
+import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
 
 /** ESI scope for setting the autopilot's destination and waypoints. Writes to the game. */
 export const ESI_SCOPE_WRITE_WAYPOINT = "esi-ui.write_waypoint.v1";

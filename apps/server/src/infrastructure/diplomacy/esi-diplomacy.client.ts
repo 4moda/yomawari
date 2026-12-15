@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
+import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 import {
   ESI_SCOPE_ALLIANCE_CONTACTS,
   ESI_SCOPE_CHAR_CONTACTS,
@@ -19,10 +19,10 @@ import {
   type ContactEntryInput,
   type ContactList,
   type ContactTargetKind,
-} from "../../domain/diplomacy/contact-list.entity";
-import { createSovereignty, type Sovereignty } from "../../domain/diplomacy/sovereignty.entity";
-import type { ViewerAffiliation } from "../../domain/diplomacy/standing-resolver.service";
-import type { StandingSource } from "../../domain/diplomacy/standing.value";
+} from "@yomawari/domain/diplomacy/contact-list.entity";
+import { createSovereignty, type Sovereignty } from "@yomawari/domain/diplomacy/sovereignty.entity";
+import type { ViewerAffiliation } from "@yomawari/domain/diplomacy/standing-resolver.service";
+import type { StandingSource } from "@yomawari/domain/diplomacy/standing.value";
 
 /** Base URL for CCP's EVE Swagger Interface (ESI). */
 export const ESI_BASE_URL = "https://esi.evetech.net/latest";

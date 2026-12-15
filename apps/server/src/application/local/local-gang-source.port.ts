@@ -1,6 +1,6 @@
 import { createToken } from "../../di/token";
 import type { LocalViewerAuth } from "./local-pilot-lookup.port";
-import type { LocalActiveGang } from "../../domain/local/gang-matcher.service";
+import type { LocalActiveGang } from "@yomawari/domain/local/gang-matcher.service";
 
 /** The active gangs, without coupling `local/` to `threat/`. */
 export interface LocalGangSource {

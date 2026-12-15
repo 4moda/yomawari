@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "../application/cartography/jump-bridge-set-repository.port";
-import { restoreJumpBridgeSet } from "../domain/cartography/jump-bridge-set.entity";
+import { restoreJumpBridgeSet } from "@yomawari/domain/cartography/jump-bridge-set.entity";
 import {
   CARTOGRAPHY_SQLITE_DB_TOKEN,
   SqliteJumpBridgeSetRepository,
@@ -8,16 +8,16 @@ import {
 import { Container } from "../di/container";
 import { SESSION_REPOSITORY_TOKEN } from "../application/identity/session-repository.port";
 import { SETTINGS_REPOSITORY_TOKEN } from "../application/identity/settings-repository.port";
-import { ownerIdForCharacter } from "../shared-kernel/owner-id.value";
-import { startSession, toSessionId } from "../domain/identity/session.entity";
-import { createSettings } from "../domain/identity/settings.entity";
+import { ownerIdForCharacter } from "@yomawari/domain/shared-kernel/owner-id.value";
+import { startSession, toSessionId } from "@yomawari/domain/identity/session.entity";
+import { createSettings } from "@yomawari/domain/identity/settings.entity";
 import { SqliteSessionRepository } from "../infrastructure/identity/session/sqlite-session.repository";
 import { SqliteSettingsRepository } from "../infrastructure/identity/settings/sqlite-settings.repository";
 import {
   openSqliteDatabase,
   SQLITE_DATABASE_TOKEN,
 } from "../infrastructure/identity/sqlite-database.loader";
-import { toCharacterId } from "../shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 import { SYSTEM_KILL_LIST_REPOSITORY_TOKEN } from "../application/activity/system-kill-list-repository.port";
 import { SqliteSystemKillListRepository } from "../infrastructure/activity/sqlite-system-kill-list.repository";
 import { registerSqliteStorage } from "./sqlite.registry";

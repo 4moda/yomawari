@@ -1,6 +1,6 @@
 import { createToken } from "../../di/token";
-import type { SystemId } from "../../shared-kernel/system-id.value";
-import type { Killmail } from "../../domain/activity/killmail.entity";
+import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import type { Killmail } from "@yomawari/domain/activity/killmail.entity";
 
 /** Reads the latest killmails of one solar system from an external source (zKillboard). */
 export interface SystemKillSource {

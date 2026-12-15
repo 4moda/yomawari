@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { toSystemId } from "../../shared-kernel/system-id.value";
-import { SelfLoopError } from "../../domain/cartography/connection.value";
-import { UnknownSystemError } from "../../domain/cartography/jump-graph.service";
-import { InvalidSdeVersionError } from "../../domain/cartography/sde-version.value";
-import { InvalidSolarSystemError } from "../../domain/cartography/solar-system.entity";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import { SelfLoopError } from "@yomawari/domain/cartography/connection.value";
+import { UnknownSystemError } from "@yomawari/domain/cartography/jump-graph.service";
+import { InvalidSdeVersionError } from "@yomawari/domain/cartography/sde-version.value";
+import { InvalidSolarSystemError } from "@yomawari/domain/cartography/solar-system.entity";
 import type { UniverseFile, UniverseSystem } from "@yomawari/shared/universe";
 import { loadStarMap } from "./star-map.loader";
 

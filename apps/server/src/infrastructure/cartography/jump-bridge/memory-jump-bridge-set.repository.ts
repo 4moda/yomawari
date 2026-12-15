@@ -1,7 +1,7 @@
 import { injectable } from "../../../di/injectable";
-import type { OwnerId } from "../../../shared-kernel/owner-id.value";
+import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
 import type { JumpBridgeSetRepository } from "../../../application/cartography/jump-bridge-set-repository.port";
-import type { JumpBridgeSet } from "../../../domain/cartography/jump-bridge-set.entity";
+import type { JumpBridgeSet } from "@yomawari/domain/cartography/jump-bridge-set.entity";
 
 /** JumpBridgeSet in a Map: for specs, and the reference the SQLite store must behave like. */
 @injectable()

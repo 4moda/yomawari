@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Container } from "../../di/container";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
-import { toSystemId } from "../../shared-kernel/system-id.value";
-import type { LocalActiveGang } from "../../domain/local/gang-matcher.service";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import type { LocalActiveGang } from "@yomawari/domain/local/gang-matcher.service";
 import {
   LOCAL_AFFILIATION_SOURCE_TOKEN,
   type LocalAffiliationSource,

@@ -2,16 +2,19 @@ import { NEIGHBORHOOD_MAX_JUMPS } from "@yomawari/shared/map";
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { SystemId } from "../../shared-kernel/system-id.value";
-import type { Connection } from "../../domain/cartography/connection.value";
-import type { JumpGraph } from "../../domain/cartography/jump-graph.service";
-import { MapProjection, type Viewport } from "../../domain/cartography/map-projection.service";
+import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import type { Connection } from "@yomawari/domain/cartography/connection.value";
+import type { JumpGraph } from "@yomawari/domain/cartography/jump-graph.service";
+import { MapProjection, type Viewport } from "@yomawari/domain/cartography/map-projection.service";
 import {
   NeighborhoodFinder,
   type JumpDistance,
-} from "../../domain/cartography/neighborhood-finder.service";
-import type { SdeVersion } from "../../domain/cartography/sde-version.value";
-import { securityBandOf, type SecurityBand } from "../../domain/cartography/security-band.value";
+} from "@yomawari/domain/cartography/neighborhood-finder.service";
+import type { SdeVersion } from "@yomawari/domain/cartography/sde-version.value";
+import {
+  securityBandOf,
+  type SecurityBand,
+} from "@yomawari/domain/cartography/security-band.value";
 import { JUMP_GRAPH_TOKEN, SDE_VERSION_TOKEN } from "./star-map.port";
 
 /**

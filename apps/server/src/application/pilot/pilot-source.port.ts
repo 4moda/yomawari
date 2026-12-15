@@ -1,7 +1,7 @@
 import { createToken } from "../../di/token";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
-import type { CombatRecord } from "../../domain/pilot/combat-record.value";
-import type { PilotProfile } from "../../domain/pilot/pilot-profile.entity";
+import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import type { CombatRecord } from "@yomawari/domain/pilot/combat-record.value";
+import type { PilotProfile } from "@yomawari/domain/pilot/pilot-profile.entity";
 
 /** A character resolved from its in-game name via ESI. */
 export interface ResolvedCharacter {

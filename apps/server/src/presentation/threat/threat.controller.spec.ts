@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { Container } from "../../di/container";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
-import { toSystemId } from "../../shared-kernel/system-id.value";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
 import {
   GANG_KILL_SOURCE_TOKEN,
   THREAT_SYSTEM_NAME_LOOKUP_TOKEN,
@@ -22,7 +22,7 @@ import {
   GET_ACTIVE_GANGS_USECASE_TOKEN,
   GetActiveGangsUseCase,
 } from "../../application/threat/get-active-gangs.usecase";
-import { DEFAULT_GANG_POLICY } from "../../domain/threat/gang-policy.value";
+import { DEFAULT_GANG_POLICY } from "@yomawari/domain/threat/gang-policy.value";
 import { THREAT_CONTROLLER_TOKEN, ThreatController } from "./threat.controller";
 
 const NOW = new Date("2026-12-08T12:00:00Z");

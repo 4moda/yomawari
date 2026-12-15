@@ -1,10 +1,10 @@
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
-import type { OwnerId } from "../../shared-kernel/owner-id.value";
-import type { SystemId } from "../../shared-kernel/system-id.value";
-import { REPORT_KEPT_MS, reportsSince } from "../../domain/intel/intel-board.service";
+import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
+import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import { REPORT_KEPT_MS, reportsSince } from "@yomawari/domain/intel/intel-board.service";
 import { INTEL_DIRECTORY_TOKEN, type IntelDirectory } from "./intel-directory.port";
 import {
   INTEL_REPORT_REPOSITORY_TOKEN,

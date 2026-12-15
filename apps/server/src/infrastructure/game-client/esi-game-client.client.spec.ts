@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
-import { toSystemId } from "../../shared-kernel/system-id.value";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
 import { EsiGameClient, EsiGameClientError } from "./esi-game-client.client";
 
 const jita = toSystemId(30000142);

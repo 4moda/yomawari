@@ -4,8 +4,8 @@ import { REPORT_MINUTES_CHOICES, REPORT_MINUTES_DEFAULT } from "@yomawari/shared
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
-import { ownerIdForCharacter } from "../../shared-kernel/owner-id.value";
+import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { ownerIdForCharacter } from "@yomawari/domain/shared-kernel/owner-id.value";
 import {
   GET_INTEL_REPORTS_USECASE_TOKEN,
   type GetIntelReportsUseCase,

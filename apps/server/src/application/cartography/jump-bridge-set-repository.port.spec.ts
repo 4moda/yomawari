@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import type { OwnerId } from "../../shared-kernel/owner-id.value";
-import type { JumpBridgeSet } from "../../domain/cartography/jump-bridge-set.entity";
+import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
+import type { JumpBridgeSet } from "@yomawari/domain/cartography/jump-bridge-set.entity";
 import {
   JUMP_BRIDGE_SET_REPOSITORY_TOKEN,
   type JumpBridgeSetRepository,

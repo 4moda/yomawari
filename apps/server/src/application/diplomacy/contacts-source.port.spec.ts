@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import type { CharacterId } from "../../shared-kernel/character-id.value";
-import type { ContactList } from "../../domain/diplomacy/contact-list.entity";
-import type { ViewerAffiliation } from "../../domain/diplomacy/standing-resolver.service";
+import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import type { ContactList } from "@yomawari/domain/diplomacy/contact-list.entity";
+import type { ViewerAffiliation } from "@yomawari/domain/diplomacy/standing-resolver.service";
 import {
   CONTACTS_SOURCE_TOKEN,
   ESI_SCOPE_ALLIANCE_CONTACTS,

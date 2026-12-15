@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { Container } from "../../di/container";
-import { toCharacterId } from "../../shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 import {
   LocalSnapshotTooLargeError,
   LOCAL_MAX_PILOTS,
-} from "../../domain/local/local-snapshot.value";
+} from "@yomawari/domain/local/local-snapshot.value";
 import { ANALYZE_LOCAL_USECASE_TOKEN, AnalyzeLocalUseCase } from "./analyze-local.usecase";
 import {
   LOCAL_PILOT_LOOKUP_TOKEN,

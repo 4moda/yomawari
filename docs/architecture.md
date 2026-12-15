@@ -74,8 +74,10 @@ apps/server/src/
     http.handler.ts  表から Hono のアプリを作り、route の返す状態コードと本文を JSON で返す
   presentation/<コンテキスト名>/    controller（HTTP を知らない）
   application/<コンテキスト名>/
-  domain/<コンテキスト名>/
   infrastructure/<コンテキスト名>/
+
+packages/domain/src/
+  <コンテキスト名>/  ドメインモデル（server と web が利用できる）
   shared-kernel/     どのコンテキストからも使う値（SystemId、CharacterId、EveTime など）
 ```
 

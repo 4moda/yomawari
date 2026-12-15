@@ -1,6 +1,6 @@
 import { createToken } from "../../di/token";
-import type { OwnerId } from "../../shared-kernel/owner-id.value";
-import type { IntelMessageReceived } from "../../domain/ingestion/intel-message-received.event";
+import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
+import type { IntelMessageReceived } from "@yomawari/domain/ingestion/intel-message-received.event";
 
 /** Where new intel lines go, oldest first. */
 export interface IntelMessageSink {

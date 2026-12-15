@@ -183,7 +183,7 @@ components:
             publishedAt: { type: string, format: date-time }
     Killmail:
       x-group: entity
-      x-domain: apps/server/src/domain/activity/killmail.entity.ts
+      x-domain: packages/domain/src/activity/killmail.entity.ts
       type: object
       required: [id, sequence, occurredAt, systemId, totalValue, victim, attackers]
       properties:
@@ -204,7 +204,7 @@ components:
           items: { $ref: "#/components/schemas/KillmailParticipant" }
     KillmailParticipant:
       x-group: value
-      x-domain: apps/server/src/domain/activity/killmail.entity.ts
+      x-domain: packages/domain/src/activity/killmail.entity.ts
       description: A victim or an attacker. A missing ID (an NPC, a structure) is null
       type: object
       required: [characterId, corporationId, allianceId, shipTypeId, shipGroupId]

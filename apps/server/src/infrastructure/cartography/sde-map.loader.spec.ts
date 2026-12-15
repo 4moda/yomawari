@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { InvalidSolarSystemError } from "../../domain/cartography/solar-system.entity";
+import { InvalidSolarSystemError } from "@yomawari/domain/cartography/solar-system.entity";
 import { convertSde, SdeRowError, type SdeTables } from "./sde-map.loader";
 
 /** Parses JSONL text, one row per line, like an SDE table file. */
