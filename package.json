@@ -11,7 +11,8 @@
     "packages/*"
   ],
   "scripts": {
-    "check": "yarn lint && yarn lint:styles && yarn lint:specs && yarn format:check && yarn typecheck && yarn check:files && yarn test && yarn build",
+    "check": "yarn check:static && yarn test && yarn build",
+    "check:static": "yarn lint && yarn lint:styles && yarn lint:specs && yarn format:check && yarn typecheck && yarn check:files",
     "build": "yarn workspaces foreach -A --exclude yomawari run build",
     "lint": "eslint .",
     "lint:styles": "stylelint \"**/*.{scss,css}\"",

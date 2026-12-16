@@ -48,7 +48,7 @@
 - 単体テストとプロセス内の結合テストは Vitest で書きます（UI は Testing Library）。
 - Rust（agent）は、`watcher.rs` の隣に `watcher.spec.rs` を置き、`watcher.rs` の中で `#[cfg(test)] #[path = "watcher.spec.rs"] mod spec;` と読み込みます。
 - ゲームのチャットログを、そのままテストの材料に入れません。形だけをまねた例文を作ります。
-- HTTP API の結合テストは Bruno のコレクション `apps/server/test/http/` に機能ごとに置きます。`yarn test:api` は偽の EVE SSO とメモリ保存を使う専用サーバー（`127.0.0.1:3101`）を起動し、終了時に止めます。CI の `check` ジョブでは `yarn check` と別のステップで実行します。
+- HTTP API の結合テストは Bruno のコレクション `apps/server/test/http/` に機能ごとに置きます。`yarn test:api` は偽の EVE SSO とメモリ保存を使う専用サーバー（`127.0.0.1:3101`）を起動し、終了時に止めます。CI では Vitest などと別のジョブで実行します。
 - E2E テストは `apps/web/e2e/` に `*.e2e.ts` の名前で置きます。画面や操作のまとまりごとにファイルを分けます。Vitest では走らせず、隣の spec も要りません。
   - Playwright（Chromium）で、E2E 用の API サーバー（:3100）と、ビルドした画面（Vite の preview、:4173。開発サーバーにはビルドで作るファイルがないため、[ADR 0011](adr/0011-about-page-and-licences.md)）を毎回立ち上げて走らせます。preview の `/api` は、環境変数 `YOMAWARI_API_URL`（`playwright.config.ts` が決める。ないときは開発の :3000）へ送ります。開発サーバー（:3000、:5173）とはポートが別なので、開発サーバーが動いていても、`CI=1` があってもなくても走らせられます。`yarn e2e` で走らせ、`yarn check` には入れません。
   - 画面のスナップショット（`toHaveScreenshot`）の基準の画像は `apps/web/e2e/__screenshots__/` に置いてコミットします。フォントが OS で違うので、ファイル名に OS が付きます。基準の画像は Windows（`-win32`）だけで、CI も Windows のランナー（`windows-2025`）でこの画像と比べます。画像は OS のイメージで変わるので、ランナーのイメージは固定し、上げるときは基準の画像を撮り直します。
@@ -59,7 +59,7 @@
 
 ## 決まりを確かめる道具
 
-`yarn check` で全部、`yarn check:files` でファイルの決まりだけを確かめます。
+`yarn check` で静的解析・Vitest・ビルドを確かめます。静的解析だけなら `yarn check:static`、ファイルの決まりだけなら `yarn check:files` を使います。CI では時間を短くするため、静的解析、Vitest、ビルド、API 結合テスト、E2E を別ジョブで並列に実行します。
 
 | 決まり | 道具 |
 |---|---|
