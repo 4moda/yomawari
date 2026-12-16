@@ -510,6 +510,31 @@ describe("R2Z2 feed with fake HTTP", () => {
     expect(s.publish).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the persisted sequence.json cooldown when the cursor commit fails", async () => {
+    const s = setup({
+      "sequence.json": { sequence: 100 },
+      "100.json": file(1100, 1),
+      "99.json": file(1099, 2),
+    });
+    await s.steps(2);
+    s.pass(FEED_SEQUENCE_GAP_MS);
+    await s.steps(1);
+    expect(s.state.position()?.checkHead).toBe(true);
+
+    vi.spyOn(s.state, "commit").mockImplementationOnce(() => {
+      throw new Error("disk full");
+    });
+    await expect(s.feed.step()).rejects.toThrow("disk full");
+    expect(s.requested().at(-1)).toBe("sequence.json");
+    expect(s.state.position()?.checkHead).toBe(true);
+
+    s.restart();
+    await s.steps(1);
+
+    expect(s.requested().at(-1)).toBe("99.json");
+    expect(s.timesOf("sequence.json")).toHaveLength(2);
+  });
+
   it("holds a block that cannot be saved", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const s = setup({ "sequence.json": new Response("blocked", { status: 429 }) });

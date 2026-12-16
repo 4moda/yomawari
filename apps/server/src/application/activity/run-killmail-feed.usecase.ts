@@ -228,7 +228,7 @@ export class RunKillmailFeed implements KillmailSource {
     if (this.next !== null && this.lastAnswerMs < nowMs - FEED_RETENTION_MS) this.reset();
 
     if (this.next === null) {
-      const due = this.state.sequenceAskedMs() + FEED_SEQUENCE_GAP_MS - nowMs;
+      const due = this.sequenceWait(nowMs);
       if (due > 0) return Math.min(due, MAX_SLEEP_MS);
       this.startAt(await this.readSequence());
       return FEED_REQUEST_GAP_MS;
@@ -236,8 +236,10 @@ export class RunKillmailFeed implements KillmailSource {
 
     if (this.hadBreak(nowMs)) this.catchingUp = true;
 
-    if (this.checkHead) {
-      this.checkHead = false;
+    const checkHead = this.checkHead;
+    this.checkHead = false;
+    // The last request time may have been saved before the position was committed.
+    if (checkHead && this.sequenceWait(nowMs) <= 0) {
       const head = await this.readSequence();
       if (head < this.next - SEQUENCE_SLACK) {
         this.startAt(head);
@@ -274,8 +276,7 @@ export class RunKillmailFeed implements KillmailSource {
     this.misses += 1;
     const wait = Math.min(FEED_TIP_WAIT_MS * 2 ** (this.misses - 1), MAX_TIP_WAIT_MS);
     this.tipRetryAtMs = this.now().getTime() + wait;
-    const askedAgo = this.now().getTime() - this.state.sequenceAskedMs();
-    if (next >= this.head && askedAgo >= FEED_SEQUENCE_GAP_MS) {
+    if (next >= this.head && this.sequenceWait(this.now().getTime()) <= 0) {
       this.checkHead = true;
       return AFTER_MISS_MS;
     }
@@ -403,6 +404,10 @@ export class RunKillmailFeed implements KillmailSource {
         console.warn("zKillboard feed: cannot publish a local event: " + messageOf(error));
       }
     }
+  }
+
+  private sequenceWait(nowMs: number): number {
+    return this.state.sequenceAskedMs() + FEED_SEQUENCE_GAP_MS - nowMs;
   }
 
   private async readSequence(): Promise<number> {
