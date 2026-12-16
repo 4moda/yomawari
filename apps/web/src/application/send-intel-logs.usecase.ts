@@ -77,19 +77,24 @@ export class IntelLogSender {
     private readonly api: IngestApi,
     /** The intel channels as saved now; null when they cannot be read. */
     private readonly savedChannels: () => Promise<readonly string[] | null>,
+    private readonly characterId: number,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
   /** Reads what is new and sends it. A call during a poll gets that poll's report. */
-  poll(intelChannels: readonly string[], minutes: number): Promise<SendReport> {
+  poll(
+    intelChannels: readonly string[],
+    minutes: number,
+    isActive = () => true,
+  ): Promise<SendReport> {
     this.wanted = lowerCased(intelChannels);
-    this.running ??= this.readAndSend(minutes).finally(() => {
+    this.running ??= this.readAndSend(minutes, isActive).finally(() => {
       this.running = null;
     });
     return this.running;
   }
 
-  private async readAndSend(minutes: number): Promise<SendReport> {
+  private async readAndSend(minutes: number, isActive: () => boolean): Promise<SendReport> {
     const watching = new Map<string, string>();
     const lines: IngestEventDto[] = [];
     /** Lines added to a file since its last read: written just now. */
@@ -122,7 +127,7 @@ export class IntelLogSender {
       this.ignoring = true;
     }
     this.enqueue(lines, minutes);
-    await this.send();
+    await this.send(isActive);
     // A failure is over once nothing waits to be sent again; being logged out is not.
     const sendProblem =
       this.sendProblem === "send" && this.queue.length === 0 ? null : this.sendProblem;
@@ -145,7 +150,8 @@ export class IntelLogSender {
     this.listedAt = now;
     this.files = fileNames.flatMap((fileName) => {
       const file = parseLogFileName(fileName);
-      if (file === null || isLocalChannel(file.prefix)) return [];
+      if (file === null || file.characterId !== this.characterId || isLocalChannel(file.prefix))
+        return [];
       if (now - file.startedAt > WATCHED_MAX_AGE_MS) return [];
       return [{ fileName, characterId: file.characterId }];
     });
@@ -195,7 +201,7 @@ export class IntelLogSender {
     }
   }
 
-  private async send(): Promise<void> {
+  private async send(isActive: () => boolean): Promise<void> {
     this.dropUnwanted();
     // A channel may have been removed elsewhere while nothing could be sent: ask before going on.
     if (this.sendProblem !== null && this.queue.length > 0) {
@@ -203,11 +209,11 @@ export class IntelLogSender {
       if (channels === null) return;
       this.wanted = lowerCased(channels);
     }
-    for (;;) {
+    while (isActive()) {
       this.dropUnwanted();
       const batch = this.queue.slice(0, INGEST_EVENTS_MAX);
       if (batch.length === 0) return;
-      const result = await this.api.post(batch).catch(() => null);
+      const result = await this.api.post(batch, this.characterId).catch(() => null);
       if (result?.kind !== "ok") {
         this.sendProblem = result?.code === "unauthorized" ? "loggedOut" : "send";
         return;

@@ -41,13 +41,13 @@ function setUp(files: Record<string, string>) {
     Promise.resolve<readonly string[] | null>(["North Intel", "South Intel"]),
   );
   let now = NOW.getTime();
-  const sender = new IntelLogSender(folder, { post }, savedChannels, () => new Date(now));
+  const sender = new IntelLogSender(folder, { post }, savedChannels, 91000001, () => new Date(now));
   const wait = (ms: number) => {
     now += ms;
   };
   const poll = (channels = ["north intel"]) => sender.poll(channels, 10);
   const texts = () => posted.map((batch) => batch.map(({ text }) => text));
-  return { read, post, poll, texts, posted, fileNames, mayRead, savedChannels, wait };
+  return { read, post, poll, texts, posted, fileNames, mayRead, savedChannels, wait, sender };
 }
 
 describe("IntelLogSender", () => {
@@ -55,7 +55,7 @@ describe("IntelLogSender", () => {
     const files = {
       [NORTH]: header("North Intel") + line(900, "too old") + line(60, "first"),
     };
-    const { poll, texts, posted } = setUp(files);
+    const { poll, texts, posted, post } = setUp(files);
 
     await expect(poll()).resolves.toEqual({
       watching: ["North Intel"],
@@ -67,6 +67,7 @@ describe("IntelLogSender", () => {
     await poll();
 
     expect(texts()).toEqual([["first"], ["second"]]);
+    expect(post).toHaveBeenNthCalledWith(1, posted[0], 91000001);
     expect(posted[0]?.[0]).toEqual({
       kind: "chat",
       channel: "North Intel",
@@ -91,6 +92,35 @@ describe("IntelLogSender", () => {
 
     expect(post).not.toHaveBeenCalled();
     expect(read.mock.calls.map(([name]) => name)).toEqual([odd, corp]);
+  });
+
+  it("does not open another character's log in a configured channel", async () => {
+    const other = NORTH.replace("91000001", "91000002");
+    const { poll, read, post } = setUp({ [other]: header("North Intel") + line(60, "other") });
+    await poll();
+    expect(read).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("discards a pending submission when its sender is replaced during a read", async () => {
+    const file = header("North Intel") + line(60, "first");
+    const { read, post, sender } = setUp({ [NORTH]: file });
+    let finishRead!: (value: Blob) => void;
+    read.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishRead = resolve;
+        }),
+    );
+    let active = true;
+    const poll = sender.poll(["North Intel"], 10, () => active);
+    await vi.waitFor(() => {
+      expect(read).toHaveBeenCalled();
+    });
+    active = false;
+    finishRead(new Blob([Buffer.from(file, "utf16le")]));
+    await poll;
+    expect(post).not.toHaveBeenCalled();
   });
 
   it("opens nothing without intel channels, or a file of an old session", async () => {
@@ -137,7 +167,7 @@ describe("IntelLogSender", () => {
       Array.from({ length: 150 }, (_, i) => line(from - i * 2, String(from - i * 2))).join("");
     const { poll, posted } = setUp({
       [NORTH]: header("North Intel") + many(400),
-      "North_Intel_20261214_110000_91000002.txt": header("North Intel") + many(399),
+      "North_Intel_20261214_110100_91000001.txt": header("North Intel") + many(399),
     });
 
     await expect(poll()).resolves.toMatchObject({ sent: 300 });
@@ -175,7 +205,7 @@ describe("IntelLogSender", () => {
     await poll();
 
     wait(LIST_EVERY_MS);
-    files["North_Intel_20261214_110000_91000002.txt"] =
+    files["North_Intel_20261214_110100_91000001.txt"] =
       header("North Intel") + line(90, "late") + line(30, "newer");
     await poll();
 

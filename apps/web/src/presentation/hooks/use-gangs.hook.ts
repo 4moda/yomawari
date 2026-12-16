@@ -36,7 +36,7 @@ export function useGangs(enabled: boolean, characterId: number | null): GangsSta
     if (!enabled) return;
     let current = true;
     void api
-      .gangs()
+      .gangs(characterId ?? undefined)
       .catch(() => null)
       .then((result) => {
         if (!current) return;

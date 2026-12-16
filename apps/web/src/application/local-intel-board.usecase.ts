@@ -10,6 +10,13 @@ import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
 
 export type LocalIntelMessage = IntelMessage & { readonly channel: string };
 
+function normalizeLine(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
+    .trim();
+}
+
 /** In-memory board for one browser session. No messages are sent by this reader. */
 export class LocalIntelBoard {
   private readonly owners = new Map<
@@ -44,9 +51,21 @@ export class LocalIntelBoard {
   }
 
   private async readTurn(owner: OwnerId, messages: readonly LocalIntelMessage[]): Promise<void> {
-    const characters = await this.resolve(
-      messages.flatMap((message) => this.interpreter.nameCandidates(message)),
-    );
+    // Require local evidence before sending any name candidate to the resolver.
+    const noNames = new Set<string>();
+    const candidates = messages.flatMap((message) => {
+      const line = this.interpreter.interpret(message, noNames);
+      if (line.kind !== "report") return [];
+      const { systemId, gateSystemId, shipTypeIds, count } = line.report;
+      if (systemId === null && gateSystemId === null && shipTypeIds.length === 0 && count === null)
+        return [];
+      const whole = normalizeLine(message.text);
+      return this.interpreter
+        .nameCandidates(message)
+        .filter((name) => normalizeLine(name) !== whole);
+    });
+    const characters: ReadonlyMap<string, ReportedPilot> =
+      candidates.length === 0 ? new Map() : await this.resolve(candidates);
     let state = this.owners.get(owner);
     if (state === undefined) {
       state = { kept: [], speakers: new Map() };

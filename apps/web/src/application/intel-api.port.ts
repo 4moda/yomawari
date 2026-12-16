@@ -5,5 +5,5 @@ import type { ApiResult } from "./map-api.port";
 /** The reports of the logged-in character's intel lines. Implemented in infrastructure. */
 export interface IntelApi {
   /** Reads the reports of the last `minutes`. */
-  reports(minutes: ReportMinutes): Promise<ApiResult<IntelReportsResponse>>;
+  reports(minutes: ReportMinutes, characterId?: number): Promise<ApiResult<IntelReportsResponse>>;
 }

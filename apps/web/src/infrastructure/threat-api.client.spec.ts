@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ThreatApiClient } from "./threat-api.client";
-import { IntelApiClient } from "./intel-api.client";
+import type { IntelApi } from "../application/intel-api.port";
 import { UniverseFileClient } from "./universe-file.client";
 import type { UniverseFile } from "@yomawari/shared/universe";
 
@@ -35,15 +35,15 @@ const latest = {
   ],
 };
 
+const unavailableIntel: IntelApi = {
+  reports: () => Promise.resolve({ kind: "error", code: "unavailable" }),
+};
+
 describe("ThreatApiClient", () => {
   it.each(["profile", "contacts"])("finishes with degraded data when %s hangs", async (hanging) => {
     vi.spyOn(UniverseFileClient.prototype, "load").mockResolvedValue({
       systems: [],
     } as unknown as UniverseFile);
-    vi.spyOn(IntelApiClient.prototype, "reports").mockResolvedValue({
-      kind: "error",
-      code: "unavailable",
-    });
     const controller = new AbortController();
     vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
     const fetchFn = vi.fn<typeof fetch>((url, init) => {
@@ -67,7 +67,7 @@ describe("ThreatApiClient", () => {
         ),
       );
     });
-    const result = new ThreatApiClient(fetchFn).gangs();
+    const result = new ThreatApiClient(unavailableIntel, fetchFn).gangs(9999);
     await vi.waitFor(() => {
       expect(
         fetchFn.mock.calls.some(
@@ -94,7 +94,7 @@ describe("ThreatApiClient", () => {
         ),
       ),
     );
-    const result = await new ThreatApiClient(fetchFn).gangs();
+    const result = await new ThreatApiClient(unavailableIntel, fetchFn).gangs();
     expect(result.kind).toBe("ok");
     if (result.kind === "ok")
       expect(result.value.gangs).toMatchObject([
@@ -123,7 +123,7 @@ describe("ThreatApiClient", () => {
       ticker: null,
       friendly: corporationId === 98000001,
     });
-    vi.spyOn(IntelApiClient.prototype, "reports").mockResolvedValue({
+    const reports = vi.fn<IntelApi["reports"]>().mockResolvedValue({
       kind: "ok",
       value: {
         observedAt: "2026-12-09T10:00:00.000Z",
@@ -152,7 +152,8 @@ describe("ThreatApiClient", () => {
         return Promise.resolve(Response.json({ corporationId: 98000001, allianceId: null }));
       return Promise.resolve(Response.json(latest));
     });
-    const result = await new ThreatApiClient(fetchFn).gangs();
+    const result = await new ThreatApiClient({ reports }, fetchFn).gangs(9999);
+    expect(reports).toHaveBeenCalledWith(30, 9999);
     expect(result.kind).toBe("ok");
     if (result.kind === "ok")
       expect(result.value.gangs).toMatchObject([{ memberIds: [1, 2, 3], lastSource: "intel" }]);
@@ -164,7 +165,7 @@ describe("ThreatApiClient", () => {
       systems: [],
     } as unknown as UniverseFile);
     const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 503 })));
-    expect(await new ThreatApiClient(fetchFn).gangs()).toEqual({
+    expect(await new ThreatApiClient(unavailableIntel, fetchFn).gangs()).toEqual({
       kind: "error",
       code: "unavailable",
     });

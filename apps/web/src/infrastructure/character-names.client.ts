@@ -4,15 +4,25 @@ import { z } from "zod";
 
 const responseSchema = z.object({
   pilotProfiles: z.array(
-    z.object({ characterId: z.int().positive(), name: z.string().min(1).max(37) }),
+    z.object({
+      characterId: z.int().positive(),
+      name: z.string().min(1).max(37),
+      corporationId: z.int().positive().nullable().optional(),
+      allianceId: z.int().positive().nullable().optional(),
+    }),
   ),
 });
+
+export type ResolvedPilot = ReportedPilot & {
+  readonly corporationId?: number | null | undefined;
+  readonly allianceId?: number | null | undefined;
+};
 
 /** Resolve candidate names only; callers keep messages and their metadata in the browser. */
 export async function resolveCharacterNames(
   candidates: readonly string[],
   fetchFn: typeof fetch = fetch,
-): Promise<ReadonlyMap<string, ReportedPilot>> {
+): Promise<ReadonlyMap<string, ResolvedPilot>> {
   const wanted = new Map<string, string>();
   for (const candidate of candidates) {
     const name = candidate.trim().replace(/\s+/g, " ");
@@ -28,11 +38,16 @@ export async function resolveCharacterNames(
     });
     if (!response.ok) return new Map();
     const data = responseSchema.parse(await response.json());
-    const result = new Map<string, ReportedPilot>();
+    const result = new Map<string, ResolvedPilot>();
     for (const profile of data.pilotProfiles) {
       const key = profile.name.toLowerCase();
       if (wanted.has(key))
-        result.set(key, { id: toCharacterId(profile.characterId), name: profile.name });
+        result.set(key, {
+          id: toCharacterId(profile.characterId),
+          name: profile.name,
+          corporationId: profile.corporationId,
+          allianceId: profile.allianceId,
+        });
     }
     return result;
   } catch {

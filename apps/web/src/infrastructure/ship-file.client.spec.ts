@@ -8,11 +8,13 @@ describe("loadShips", () => {
         JSON.stringify({
           formatVersion: 1,
           sde: { buildNumber: 1, releaseDate: "date" },
-          ships: [{ id: 1, names: { en: "Ship", ja: "船" } }],
+          ships: [{ id: 1, groupId: 25, names: { en: "Ship", ja: "船" } }],
         }),
       ),
     );
-    expect(await loadShips(fetchFn)).toEqual([{ id: 1, names: ["Ship", "船", undefined] }]);
+    expect(await loadShips(fetchFn)).toEqual([
+      { id: 1, groupId: 25, names: ["Ship", "船", undefined] },
+    ]);
     expect(fetchFn.mock.calls[0]?.[0]).toBe("/data/ships.json");
   });
   it("rejects invalid data", async () => {

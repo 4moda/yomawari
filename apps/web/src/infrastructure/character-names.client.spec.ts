@@ -7,7 +7,7 @@ describe("resolveCharacterNames", () => {
       new Response(
         JSON.stringify({
           pilotProfiles: [
-            { characterId: 42, name: "Test Pilot" },
+            { characterId: 42, name: "Test Pilot", corporationId: 98000001, allianceId: null },
             { characterId: 43, name: "Other" },
           ],
         }),
@@ -19,6 +19,7 @@ describe("resolveCharacterNames", () => {
     );
     expect(fetchFn.mock.calls[0]?.[0]).toBe("/api/v1/characters?name=test+pilot");
     expect([...result.keys()]).toEqual(["test pilot"]);
+    expect(result.get("test pilot")).toMatchObject({ corporationId: 98000001, allianceId: null });
   });
   it("bounds requests and handles malformed responses", async () => {
     const fetchFn = vi.fn().mockResolvedValue(new Response("{}"));

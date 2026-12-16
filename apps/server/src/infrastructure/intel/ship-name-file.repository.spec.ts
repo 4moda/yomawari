@@ -8,7 +8,7 @@ import type { ShipNameFile } from "./ship-name.loader";
 const file: ShipNameFile = {
   formatVersion: 1,
   sde: { buildNumber: 3820848, releaseDate: "2026-12-11T11:07:25Z" },
-  ships: [{ id: 587, names: { en: "Rifter", ja: "リフター", zh: "裂谷级" } }],
+  ships: [{ id: 587, groupId: 25, names: { en: "Rifter", ja: "リフター", zh: "裂谷级" } }],
 };
 
 describe("ShipNameFileRepository", () => {
