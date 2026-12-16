@@ -14,6 +14,8 @@ import {
   GetSystemKillsUseCase,
 } from "../application/activity/get-system-kills.usecase";
 import { KILLMAIL_SOURCE_TOKEN } from "../application/activity/killmail-source.port";
+import { KILLMAIL_FILES_TOKEN } from "../application/activity/killmail-files.port";
+import { PrepareKillmailFiles } from "../application/activity/prepare-killmail-files.usecase";
 import { KNOWN_SYSTEM_SOURCE_TOKEN } from "../application/activity/known-system-source.port";
 import { SHIP_GROUP_SOURCE_TOKEN } from "../application/activity/ship-group-source.port";
 import { SYSTEM_KILL_SOURCE_TOKEN } from "../application/activity/system-kill-source.port";
@@ -276,14 +278,27 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(RUN_KILLMAIL_FEED_TOKEN, {
     useFactory: (c) => {
       const events = c.resolve(KILLMAIL_EVENTS_TOKEN);
-      return new RunKillmailFeed(new ZkillboardFeedClient(), new R2z2StateRepository(":memory:"), {
-        publish: (event, file) => {
-          events.emit("killmail.observed", event, file);
+      return new RunKillmailFeed(
+        new ZkillboardFeedClient(),
+        new R2z2StateRepository(":memory:"),
+        {
+          publish: (event, file) => {
+            events.emit("killmail.observed", event, file);
+          },
         },
-      });
+        undefined,
+        new PrepareKillmailFiles(
+          c.resolve(ENTITY_NAME_SOURCE_TOKEN),
+          c.resolve(TICKER_SOURCE_TOKEN),
+          c.resolve(SHIP_GROUP_SOURCE_TOKEN),
+        ),
+      );
     },
   });
   container.register(KILLMAIL_SOURCE_TOKEN, {
+    useFactory: (c) => c.resolve(RUN_KILLMAIL_FEED_TOKEN),
+  });
+  container.register(KILLMAIL_FILES_TOKEN, {
     useFactory: (c) => c.resolve(RUN_KILLMAIL_FEED_TOKEN),
   });
   container.register(GET_SYSTEM_ACTIVITY_USECASE_TOKEN, {

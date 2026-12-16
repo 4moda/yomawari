@@ -1,5 +1,6 @@
 import type { Killmail } from "@yomawari/domain/activity/killmail.entity";
 import type { KillmailObserved } from "@yomawari/domain/activity/killmail-observed.event";
+import type { KillmailFiles, NamedKillmail } from "./killmail-files.port";
 
 export interface FeedPosition {
   readonly next: number | null;
@@ -14,6 +15,19 @@ export interface FeedPosition {
   readonly misses: number;
   readonly skipped: number;
   readonly checkHead?: boolean;
+  readonly files?: FeedFileProgress;
+}
+
+export interface FeedFileProgress {
+  readonly collectingSinceMs: number;
+  readonly sinceMs: number;
+  readonly oldestMs: number;
+  readonly latestForwardMs: number;
+  readonly forwardGapFromMs: number | null;
+  readonly backfillGapToMs: number | null;
+  readonly gaps: readonly { readonly fromMs: number; readonly toMs: number }[];
+  readonly lastSequence: number;
+  readonly caughtUpUntilMs: number;
 }
 
 export interface FeedKill {
@@ -29,10 +43,17 @@ export interface FeedSource {
   readFile(sequence: number): Promise<FeedFile>;
 }
 
-export interface FeedState {
+export interface FeedState extends KillmailFiles {
   position(): FeedPosition | null;
   recentKills(cutoffMs: number): readonly FeedKill[];
-  commit(position: FeedPosition, clear: boolean, added: FeedKill | null, cutoffMs: number): void;
+  commit(
+    position: FeedPosition,
+    clear: boolean,
+    added: FeedKill | null,
+    cutoffMs: number,
+    files?: { readonly nowMs: number; readonly entries: readonly NamedKillmail[] },
+  ): void;
+  filesDue(nowMs: number): boolean;
   blockedUntilMs(): number;
   block(untilMs: number): void;
   sequenceAskedMs(): number;

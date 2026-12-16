@@ -22,6 +22,7 @@ export interface KillmailParticipant {
 /** Unvalidated input for creating a `Killmail` entity. */
 export interface KillmailInput {
   readonly id: number;
+  readonly sequence?: number;
   readonly occurredAt: Date;
   readonly systemId: number;
   readonly victim: KillmailParticipantInput;
@@ -35,6 +36,7 @@ export interface KillmailInput {
  */
 export interface Killmail {
   readonly id: number;
+  readonly sequence?: number;
   readonly occurredAt: Date;
   readonly systemId: SystemId;
   readonly victim: KillmailParticipant;
@@ -55,6 +57,12 @@ export function createKillmail(input: KillmailInput): Killmail {
   if (!Number.isSafeInteger(input.id) || input.id <= 0) {
     throw new RangeError(`A killmail id must be a positive integer, got ${String(input.id)}`);
   }
+  if (
+    input.sequence !== undefined &&
+    (!Number.isSafeInteger(input.sequence) || input.sequence < 0)
+  ) {
+    throw new RangeError("A killmail sequence must be a non-negative integer");
+  }
   if (!Number.isFinite(input.occurredAt.getTime())) {
     throw new RangeError("occurredAt must be a valid Date");
   }
@@ -65,6 +73,7 @@ export function createKillmail(input: KillmailInput): Killmail {
   }
   return Object.freeze({
     id: input.id,
+    ...(input.sequence === undefined ? {} : { sequence: input.sequence }),
     occurredAt: new Date(input.occurredAt.getTime()),
     systemId: toSystemId(input.systemId),
     victim: createParticipant(input.victim),
