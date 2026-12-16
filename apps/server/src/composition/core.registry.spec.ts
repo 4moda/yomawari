@@ -41,14 +41,13 @@ import {
   SETTINGS_CONTROLLER_TOKEN,
   SettingsController,
 } from "../presentation/identity/settings.controller";
-import { LOCAL_CONTROLLER_TOKEN, LocalController } from "../presentation/local/local.controller";
 import { LOCATION_SOURCE_TOKEN } from "../application/location/location-source.port";
 import { EsiLocationClient } from "../infrastructure/location/esi-location.client";
 import {
   LOCATION_CONTROLLER_TOKEN,
   LocationController,
 } from "../presentation/location/location.controller";
-import { PILOT_SOURCE_TOKEN } from "../application/pilot/pilot-source.port";
+import { PILOT_PROFILE_SOURCE_TOKEN } from "../application/diplomacy/pilot-profile-source.port";
 import { EsiPilotClient } from "../infrastructure/pilot/esi-pilot.client";
 import {
   THREAT_CONTROLLER_TOKEN,
@@ -122,8 +121,7 @@ describe("registerCore", () => {
     expect(container.resolve(ACTIVITY_CONTROLLER_TOKEN)).toBeInstanceOf(ActivityController);
     expect(container.resolve(ACTIVITY_SOURCE_TOKEN)).toBeInstanceOf(EsiActivityClient);
     expect(container.resolve(KILLMAIL_SOURCE_TOKEN)).toBeInstanceOf(RunKillmailFeed);
-    expect(container.resolve(PILOT_SOURCE_TOKEN)).toBeInstanceOf(EsiPilotClient);
-    expect(container.resolve(LOCAL_CONTROLLER_TOKEN)).toBeInstanceOf(LocalController);
+    expect(container.resolve(PILOT_PROFILE_SOURCE_TOKEN)).toBeInstanceOf(EsiPilotClient);
     expect(container.resolve(THREAT_CONTROLLER_TOKEN)).toBeInstanceOf(ThreatController);
     expect(container.resolve(LOCATION_CONTROLLER_TOKEN)).toBeInstanceOf(LocationController);
     expect(container.resolve(LOCATION_SOURCE_TOKEN)).toBeInstanceOf(EsiLocationClient);

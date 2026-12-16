@@ -1,15 +1,7 @@
 {
   "app": {
     "title": "yomawari",
-    "about": "About and licences",
-    "nav": {
-      "label": "Pages",
-      "intel": "Intel",
-      "capsuleers": "Capsuleers"
-    }
-  },
-  "capsuleers": {
-    "documentTitle": "Capsuleers – yomawari"
+    "about": "About and licences"
   },
   "panel": {
     "label": "Information",
@@ -339,91 +331,6 @@
       "help": "Display language. Times are always shown in EVE Time (UTC).",
       "options": {
         "en": "English"
-      }
-    }
-  },
-  "local": {
-    "title": "Local",
-    "hint": "Copy the Local member list in EVE, then press Ctrl+V here or on Intel, or use the import button.",
-    "actions": {
-      "import": "Import Local from clipboard",
-      "analyzing": "Analyzing…",
-      "clear": "Clear the result"
-    },
-    "errors": {
-      "clipboard": "Could not read the clipboard. Allow clipboard access in the browser and try again. The page must be opened over https or on localhost.",
-      "empty": "The clipboard is empty. Copy the Local member list in EVE first.",
-      "badRequest": "Invalid input or more than {{max}} unique pilots.",
-      "failed": "Could not analyze local. Try again."
-    },
-    "verdict": {
-      "regionLabel": "Local assessment summary",
-      "safe": "Safe",
-      "caution": "Caution",
-      "leave": "Leave",
-      "unpersonalized": "Log in with EVE Online to include personal standings.",
-      "reason": {
-        "hostilePresent": "Hostile pilot in local",
-        "hunterPresent": "Likely hunter in local",
-        "gangMemberPresent": "Known gang member in local",
-        "unknownPilotPresent": "Unclassified pilot in local"
-      }
-    },
-    "counts": {
-      "total": "In local",
-      "hostile": "Hostile",
-      "neutral": "Neutral",
-      "friendly": "Friendly"
-    },
-    "relation": {
-      "friendly": "Friendly",
-      "neutral": "Neutral",
-      "hostile": "Hostile"
-    },
-    "classification": {
-      "hunter": "Hunter",
-      "prey": "Prey",
-      "unknown": "?",
-      "unknownHint": "Unknown"
-    },
-    "threatReason": {
-      "hostileStanding": "Hostile standing",
-      "lowSecurityStatus": "Low security status",
-      "highKillRatio": "High kill ratio",
-      "recentKills": "Recent PvP kills",
-      "moreLossesThanKills": "More losses than kills",
-      "youngCharacter": "Young character",
-      "npcCorpLowKills": "NPC corporation, low kills"
-    },
-    "table": {
-      "empty": "No pilots found in the clipboard text.",
-      "label": "Pilots in local",
-      "standing": "Standing",
-      "pilot": "Pilot",
-      "tag": "Tag",
-      "record": "Kill / Loss",
-      "recent": "72h",
-      "reasons": "Reasons",
-      "why": "Why {{name}}",
-      "friends_one": "{{count}} friendly pilot",
-      "friends_other": "{{count}} friendly pilots",
-      "ratio": "{{kills}} / {{losses}}",
-      "none": "—"
-    },
-    "gangs": {
-      "heading": "Active gangs detected in local",
-      "matchedSummary": "{{matched}} of {{total}} members in local",
-      "pilotsLabel": "Matched: {{names}}",
-      "lastSeen": "Last seen: {{system}}",
-      "lastSeenIntel": "Last seen: {{system}} (intel)",
-      "unknownSystem": "Unknown system",
-      "confidence": "{{percent}}% confidence",
-      "capability": {
-        "interdictor": "Interdictor",
-        "heavyInterdictor": "Heavy Interdictor",
-        "blackOps": "Black Ops",
-        "cyno": "Cyno",
-        "capital": "Capital"
       }
     }
   },

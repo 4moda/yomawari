@@ -1,14 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Container } from "../../di/container";
 import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
-import { PILOT_SOURCE_TOKEN } from "../../application/pilot/pilot-source.port";
-import { createCombatRecord } from "@yomawari/domain/pilot/combat-record.value";
 import { createPilotProfile } from "@yomawari/domain/pilot/pilot-profile.entity";
-import {
-  ESI_PILOT_BASE_URL,
-  EsiPilotClient,
-  ZKILLBOARD_CHARACTER_STATS_BASE_URL,
-} from "./esi-pilot.client";
+import { ESI_PILOT_BASE_URL, EsiPilotClient } from "./esi-pilot.client";
 
 const BASE_TIME = new Date("2026-12-08T12:00:00Z");
 const CHAR_ID = toCharacterId(90000001);
@@ -183,71 +176,5 @@ describe("EsiPilotClient.fetchPilotProfile", () => {
     expect(await client.fetchPilotProfile(CHAR_ID)).toBeNull();
     expect((await client.fetchPilotProfile(CHAR_ID))?.name).toBe("Recovered");
     expect(warn).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("EsiPilotClient.fetchCombatRecord", () => {
-  it("fetches zKillboard character stats, caches for 10 minutes, and deduplicates in-flight calls", async () => {
-    let now = new Date(BASE_TIME);
-    let resolveFetch!: (res: Response) => void;
-    const fetchFn = vi
-      .fn<typeof fetch>()
-      .mockImplementationOnce(
-        () =>
-          new Promise<Response>((resolve) => {
-            resolveFetch = resolve;
-          }),
-      )
-      .mockResolvedValueOnce(jsonResponse({ shipsDestroyed: 200, shipsLost: 15 }));
-    const client = new EsiPilotClient(fetchFn, () => now);
-
-    const p1 = client.fetchCombatRecord(CHAR_ID);
-    const p2 = client.fetchCombatRecord(CHAR_ID);
-    resolveFetch(
-      jsonResponse({
-        shipsDestroyed: 120,
-        shipsLost: 10,
-        activepvp: { kills: { count: 4 } },
-      }),
-    );
-
-    const [r1, r2] = await Promise.all([p1, p2]);
-    expect(r1).toBe(r2);
-    expect(r1).toEqual(createCombatRecord({ kills: 120, losses: 10, recentKillCount72h: 4 }));
-    expect(fetchFn).toHaveBeenCalledTimes(1);
-    expect(fetchFn.mock.calls[0]?.[0]).toBe(`${ZKILLBOARD_CHARACTER_STATS_BASE_URL}/90000001/`);
-
-    // Before 10 minutes -> cached.
-    now = new Date(BASE_TIME.getTime() + 10 * 60 * 1000 - 1);
-    expect(await client.fetchCombatRecord(CHAR_ID)).toBe(r1);
-    expect(fetchFn).toHaveBeenCalledTimes(1);
-
-    // At 10 minutes -> refetches.
-    now = new Date(BASE_TIME.getTime() + 10 * 60 * 1000);
-    expect(await client.fetchCombatRecord(CHAR_ID)).toEqual(
-      createCombatRecord({ kills: 200, losses: 15, recentKillCount72h: 0 }),
-    );
-    expect(fetchFn).toHaveBeenCalledTimes(2);
-  });
-
-  it("returns null without caching when zKillboard fails, and resolves via DI container", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const fetchFn = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(jsonResponse({ error: "rate limited" }, { status: 429 }))
-      .mockResolvedValueOnce(jsonResponse({ shipsDestroyed: -5 }))
-      .mockResolvedValueOnce(jsonResponse({}));
-    const client = new EsiPilotClient(fetchFn, () => BASE_TIME);
-
-    expect(await client.fetchCombatRecord(CHAR_ID)).toBeNull();
-    expect(await client.fetchCombatRecord(CHAR_ID)).toBeNull();
-    expect(await client.fetchCombatRecord(CHAR_ID)).toEqual(
-      createCombatRecord({ kills: 0, losses: 0, recentKillCount72h: 0 }),
-    );
-    expect(warn).toHaveBeenCalledTimes(2);
-
-    const container = new Container();
-    container.register(PILOT_SOURCE_TOKEN, { useClass: EsiPilotClient });
-    expect(container.resolve(PILOT_SOURCE_TOKEN)).toBeInstanceOf(EsiPilotClient);
   });
 });

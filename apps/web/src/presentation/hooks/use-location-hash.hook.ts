@@ -6,7 +6,6 @@ import { useSyncExternalStore } from "react";
  */
 export const PAGE_HASH = {
   intel: "#/",
-  capsuleers: "#/capsuleers",
   about: "#/about",
   settings: "#/settings",
 } as const;

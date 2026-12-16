@@ -28,7 +28,6 @@ import { INTEL_CONTROLLER_TOKEN } from "./presentation/intel/intel.controller";
 import type { EveSso } from "./application/identity/eve-sso.port";
 import { AUTH_CONTROLLER_TOKEN } from "./presentation/identity/auth.controller";
 import { SETTINGS_CONTROLLER_TOKEN } from "./presentation/identity/settings.controller";
-import { LOCAL_CONTROLLER_TOKEN } from "./presentation/local/local.controller";
 import { ESI_SCOPE_READ_LOCATION } from "./application/location/location-source.port";
 import { LOCATION_CONTROLLER_TOKEN } from "./presentation/location/location.controller";
 import { THREAT_CONTROLLER_TOKEN } from "./presentation/threat/threat.controller";
@@ -113,7 +112,6 @@ export function createAppFromContainer(
       settings: container.resolve(SETTINGS_CONTROLLER_TOKEN),
       referenceData: container.resolve(REFERENCE_DATA_CONTROLLER_TOKEN),
       activity: container.resolve(ACTIVITY_CONTROLLER_TOKEN),
-      local: container.resolve(LOCAL_CONTROLLER_TOKEN),
       threat: container.resolve(THREAT_CONTROLLER_TOKEN),
       location: container.resolve(LOCATION_CONTROLLER_TOKEN),
       gameClient: container.resolve(GAME_CLIENT_CONTROLLER_TOKEN),

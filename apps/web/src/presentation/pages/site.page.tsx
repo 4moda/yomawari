@@ -15,18 +15,12 @@ type View = AppPageName | "about" | "settings";
 function viewForHash(hash: string): View {
   if (hash === PAGE_HASH.about) return "about";
   if (hash === PAGE_HASH.settings) return "settings";
-  return hash === PAGE_HASH.capsuleers ? "capsuleers" : "intel";
+  return "intel";
 }
 
-const isAppPage = (view: View): view is AppPageName => view === "intel" || view === "capsuleers";
+const isAppPage = (view: View): view is AppPageName => view === "intel";
 
-/**
- * The site's pages, picked by the address's hash (ADR 0011): Intel (the map), Capsuleers at
- * `#/capsuleers`, or the about page at `#/about`. At `#/settings` the settings are a dialog over
- * Intel or Capsuleers, whichever was last.
- * Intel and Capsuleers stay mounted and are only hidden, so their state (search, zoom, the Local
- * result) is still there when the reader comes back. `hidden` also takes it out of the Tab order.
- */
+/** The map, about page and settings dialog, selected by the address hash. */
 export function SitePage() {
   const { t } = useTranslation();
   const view = viewForHash(useLocationHash());
@@ -49,9 +43,6 @@ export function SitePage() {
     if (wasSignedIn.current && !signedIn && !about) loginLink.current?.focus();
     wasSignedIn.current = signedIn;
   }, [signedIn, about]);
-  // Which of the two is shown, or lies behind the dialog or the about page.
-  const [page, setPage] = useState<AppPageName>(isAppPage(view) ? view : "intel");
-  if (isAppPage(view) && view !== page) setPage(view);
   const map = useRef<HTMLDivElement>(null);
   const aboutPage = useRef<HTMLDivElement>(null);
   // The view at the last render.
@@ -62,13 +53,11 @@ export function SitePage() {
         ? t("about.documentTitle")
         : view === "settings"
           ? t("settings.documentTitle")
-          : view === "capsuleers"
-            ? t("capsuleers.documentTitle")
-            : t("app.title");
+          : t("app.title");
     const before = shown.current;
     shown.current = view;
     // A history entry of the settings remembers, from its first visit (no state yet), whether
-    // the entry before it is Intel's or Capsuleers': back and forward bring the same answer.
+    // the entry before it was the map: back and forward bring the same answer.
     if (view === "settings" && window.history.state === null) {
       window.history.replaceState({ overPage: isAppPage(before) }, "");
     }
@@ -97,7 +86,6 @@ export function SitePage() {
           <AppPage
             auth={{ ...auth, logOut }}
             loginFailed={loginFailed}
-            page={page}
             pasteEnabled={isAppPage(view)}
           />
         ) : !about ? (

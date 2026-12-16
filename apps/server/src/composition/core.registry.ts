@@ -95,17 +95,6 @@ import {
   SettingsController,
 } from "../presentation/identity/settings.controller";
 import {
-  ANALYZE_LOCAL_USECASE_TOKEN,
-  AnalyzeLocalUseCase,
-} from "../application/local/analyze-local.usecase";
-import { LOCAL_AFFILIATION_SOURCE_TOKEN } from "../application/local/local-affiliation-source.port";
-import { LOCAL_GANG_SOURCE_TOKEN } from "../application/local/local-gang-source.port";
-import { LOCAL_PILOT_LOOKUP_TOKEN } from "../application/local/local-pilot-lookup.port";
-import { LOCAL_PILOT_SOURCE_TOKEN } from "../application/local/local-pilot-source.port";
-import { LOCAL_RELATION_SOURCE_TOKEN } from "../application/local/local-relation-source.port";
-import { LookupLocalPilotsUseCase } from "../application/local/lookup-local-pilots.usecase";
-import { LOCAL_CONTROLLER_TOKEN, LocalController } from "../presentation/local/local.controller";
-import {
   GET_PLAYER_LOCATION_USECASE_TOKEN,
   GetPlayerLocationUseCase,
 } from "../application/location/get-player-location.usecase";
@@ -128,9 +117,7 @@ import {
   GAME_CLIENT_CONTROLLER_TOKEN,
   GameClientController,
 } from "../presentation/game-client/game-client.controller";
-import { PILOT_SOURCE_TOKEN } from "../application/pilot/pilot-source.port";
 import { PILOT_PROFILE_SOURCE_TOKEN } from "../application/diplomacy/pilot-profile-source.port";
-import { assessThreat } from "@yomawari/domain/pilot/threat-assessor.service";
 import { EsiPilotClient } from "../infrastructure/pilot/esi-pilot.client";
 import {
   GANG_KILL_SOURCE_TOKEN,
@@ -327,51 +314,7 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(GET_ACTIVE_GANGS_USECASE_TOKEN, { useClass: GetActiveGangsUseCase });
   container.register(THREAT_CONTROLLER_TOKEN, { useClass: ThreatController });
 
-  // Pilot & Local — composition bridges Local's ports to Pilot, Diplomacy, and Threat
-  // without creating cross-context imports inside the contexts themselves.
-  container.register(PILOT_SOURCE_TOKEN, { useClass: EsiPilotClient });
   container.register(PILOT_PROFILE_SOURCE_TOKEN, { useClass: EsiPilotClient });
-  container.register(LOCAL_PILOT_SOURCE_TOKEN, {
-    useFactory: (c) => {
-      const pilots = c.resolve(PILOT_SOURCE_TOKEN);
-      return {
-        resolveCharacterIds: (names) => pilots.resolveCharacterIds(names),
-        fetchPilotProfile: (characterId) => pilots.fetchPilotProfile(characterId),
-        fetchCombatRecord: (characterId) => pilots.fetchCombatRecord(characterId),
-        assessThreat: (query) => assessThreat(query),
-      };
-    },
-  });
-  container.register(LOCAL_RELATION_SOURCE_TOKEN, {
-    useFactory: (c) => {
-      const relations = c.resolve(GET_VIEWER_RELATIONS_USECASE_TOKEN);
-      return { relationsOf: (viewer) => relations.execute(viewer) };
-    },
-  });
-  container.register(LOCAL_GANG_SOURCE_TOKEN, {
-    useFactory: (c) => {
-      const activeGangs = c.resolve(GET_ACTIVE_GANGS_USECASE_TOKEN);
-      return { fetchActiveGangs: async (viewer) => (await activeGangs.execute(viewer)).gangs };
-    },
-  });
-  container.register(LOCAL_AFFILIATION_SOURCE_TOKEN, {
-    useFactory: (c) => {
-      const names = c.resolve(ENTITY_NAME_SOURCE_TOKEN);
-      const tickers = c.resolve(TICKER_SOURCE_TOKEN);
-      return {
-        affiliationsOf: async (corporationIds, allianceIds) => {
-          const [named, tagged] = await Promise.all([
-            names.resolveNames([...corporationIds, ...allianceIds]),
-            tickers.loadTickers(corporationIds, allianceIds),
-          ]);
-          return { names: named, tickers: tagged };
-        },
-      };
-    },
-  });
-  container.register(LOCAL_PILOT_LOOKUP_TOKEN, { useClass: LookupLocalPilotsUseCase });
-  container.register(ANALYZE_LOCAL_USECASE_TOKEN, { useClass: AnalyzeLocalUseCase });
-  container.register(LOCAL_CONTROLLER_TOKEN, { useClass: LocalController });
 
   // Location
   container.register(LOCATION_SOURCE_TOKEN, { useClass: EsiLocationClient });

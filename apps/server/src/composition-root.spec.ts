@@ -14,7 +14,6 @@ import { HEALTH_PATH } from "@yomawari/shared/health";
 import { INGEST_EVENTS_PATH } from "@yomawari/shared/ingest";
 import { INTEL_REPORTS_PATH } from "@yomawari/shared/intel";
 import { jumpBridgesPath } from "@yomawari/shared/jump-bridges";
-import { LOCAL_ANALYZE_PATH } from "@yomawari/shared/local";
 import { neighborhoodPath, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import { settingsPath } from "@yomawari/shared/settings";
 import { THREAT_GANGS_PATH } from "@yomawari/shared/threat";
@@ -61,9 +60,6 @@ import { SqliteSessionRepository } from "./infrastructure/identity/session/sqlit
 import { MemorySettingsRepository } from "./infrastructure/identity/settings/memory-settings.repository";
 import { SqliteSettingsRepository } from "./infrastructure/identity/settings/sqlite-settings.repository";
 import { openSqliteDatabase } from "./infrastructure/identity/sqlite-database.loader";
-import { PILOT_SOURCE_TOKEN, type PilotSource } from "./application/pilot/pilot-source.port";
-import { createCombatRecord } from "@yomawari/domain/pilot/combat-record.value";
-import { createPilotProfile } from "@yomawari/domain/pilot/pilot-profile.entity";
 import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
 import { ownerIdForCharacter } from "@yomawari/domain/shared-kernel/owner-id.value";
@@ -1022,216 +1018,8 @@ describe("createApp activity", () => {
   });
 });
 
-describe("createApp local", () => {
-  const localSso: EveSso = {
-    startLogin: () => ({ url: "https://sso.test/authorize", state: "st", codeVerifier: "ver" }),
-    exchangeCode: (code, verifier) =>
-      code === "good" && verifier === "ver"
-        ? Promise.resolve({
-            characterId: toCharacterId(90000001),
-            characterName: "Test Pilot",
-            scopes: [ESI_SCOPE_CHAR_CONTACTS],
-            refreshToken: "refresh-local",
-          })
-        : Promise.reject(new Error("invalid_grant")),
-    refresh: (refreshToken) =>
-      refreshToken === "refresh-local"
-        ? Promise.resolve({
-            characterId: toCharacterId(90000001),
-            accessToken: "access-local",
-            expiresAt: new Date(Date.now() + 20 * 60 * 1000),
-            scopes: [ESI_SCOPE_CHAR_CONTACTS],
-            refreshToken: "refresh-local",
-          })
-        : Promise.reject(new Error("invalid_grant")),
-    revoke: () => Promise.resolve(),
-  };
-
-  const localAuth: AppAuth = {
-    registerStorage: registerMemoryStorage,
-    sso: localSso,
-    webUrl: `${WEB}/`,
-    secureCookies: false,
-  };
-
-  const stubPilotSource: PilotSource = {
-    resolveCharacterIds: (names) => {
-      const known = new Map([
-        ["ally hunter", { id: toCharacterId(90000010), name: "Ally Hunter" }],
-        ["red pilot", { id: toCharacterId(90000020), name: "Red Pilot" }],
-        ["rookie miner", { id: toCharacterId(90000030), name: "Rookie Miner" }],
-      ]);
-      const result = new Map<string, { id: ReturnType<typeof toCharacterId>; name: string }>();
-      for (const name of names) {
-        const found = known.get(name.toLowerCase());
-        if (found !== undefined) result.set(name.toLowerCase(), found);
-      }
-      return Promise.resolve(result);
-    },
-    fetchPilotProfile: (characterId) => {
-      if (characterId === toCharacterId(90000010)) {
-        return Promise.resolve(
-          createPilotProfile({
-            characterId,
-            name: "Ally Hunter",
-            corporationId: 98_000_001, // viewer's own corp
-            allianceId: 99_000_001,
-            birthday: new Date("2020-01-01T00:00:00Z"),
-            securityStatus: -4.5,
-          }),
-        );
-      }
-      if (characterId === toCharacterId(90000020)) {
-        return Promise.resolve(
-          createPilotProfile({
-            characterId,
-            name: "Red Pilot",
-            corporationId: 98_000_002,
-            allianceId: 99_000_002,
-            birthday: new Date("2020-01-01T00:00:00Z"),
-            securityStatus: 1.0,
-          }),
-        );
-      }
-      if (characterId === toCharacterId(90000030)) {
-        return Promise.resolve(
-          createPilotProfile({
-            characterId,
-            name: "Rookie Miner",
-            corporationId: 1_000_167,
-            allianceId: null,
-            birthday: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000),
-            securityStatus: 0.5,
-          }),
-        );
-      }
-      return Promise.resolve(null);
-    },
-    fetchCombatRecord: (characterId) => {
-      if (characterId === toCharacterId(90000010)) {
-        return Promise.resolve(
-          createCombatRecord({ kills: 200, losses: 10, recentKillCount72h: 2 }),
-        );
-      }
-      if (characterId === toCharacterId(90000020)) {
-        return Promise.resolve(createCombatRecord({ kills: 5, losses: 20, recentKillCount72h: 0 }));
-      }
-      if (characterId === toCharacterId(90000030)) {
-        return Promise.resolve(createCombatRecord({ kills: 0, losses: 5, recentKillCount72h: 0 }));
-      }
-      return Promise.resolve(null);
-    },
-  };
-
-  const stubContacts: ContactsSource = {
-    fetchAffiliation: () => Promise.resolve({ corporationId: 98_000_001, allianceId: 99_000_001 }),
-    fetchContacts: () =>
-      Promise.resolve([
-        createContactList("character", [
-          { targetKind: "alliance", targetId: 99_000_002, standing: -10 },
-        ]),
-      ]),
-  };
-
-  function sessionCookieFrom(response: Response): string {
-    return (
-      response.headers
-        .getSetCookie()
-        .map((line) => line.split(";")[0] ?? "")
-        .find((pair) => pair.startsWith("yomawari_session=")) ?? ""
-    );
-  }
-
-  it("analyzes pasted local for a session and enforces origin and validation", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => undefined);
-    const container = createContainer(starMap, localAuth);
-    container.register(PILOT_SOURCE_TOKEN, { useValue: stubPilotSource });
-    container.register(CONTACTS_SOURCE_TOKEN, { useValue: stubContacts });
-    container.register(KILLMAIL_SOURCE_TOKEN, {
-      useValue: {
-        fetchRecentKills: () => Promise.resolve([]),
-        blockedUntil: () => null,
-        historySince: () => null,
-      },
-    });
-    const app = createAppFromContainer(container, localAuth);
-
-    const anonRes = await app.request(LOCAL_ANALYZE_PATH, {
-      method: "POST",
-      headers: { Origin: WEB, "Content-Type": "application/json" },
-      body: JSON.stringify({ text: "Ally Hunter\nRookie Miner" }),
-    });
-    expect(anonRes.status).toBe(401);
-
-    // Log in: Ally Hunter is now friendly (same corp), so Ally Hunter + Rookie Miner -> safe!
-    const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
-      headers: { Cookie: "yomawari_login=st.ver" },
-    });
-    const sessionCookie = sessionCookieFrom(callback);
-
-    const safeRes = await app.request(LOCAL_ANALYZE_PATH, {
-      method: "POST",
-      headers: { Cookie: sessionCookie, Origin: WEB, "Content-Type": "application/json" },
-      body: JSON.stringify({ text: "Ally Hunter\nRookie Miner" }),
-    });
-    expect(safeRes.status).toBe(200);
-    const safeBody = (await safeRes.json()) as {
-      verdict: string;
-      personalized: boolean;
-      pilots: { name: string; relation: string; classification: string }[];
-    };
-    expect(safeBody.verdict).toBe("safe");
-    expect(safeBody.personalized).toBe(true);
-    expect(safeBody.pilots.map((p) => [p.name, p.relation, p.classification])).toEqual([
-      ["Rookie Miner", "neutral", "prey"],
-      ["Ally Hunter", "friendly", "hunter"],
-    ]);
-
-    // Adding Red Pilot (hostile alliance) + unresolved pilot -> leave with hostilePresent & hunterPresent.
-    const hostileRes = await app.request(LOCAL_ANALYZE_PATH, {
-      method: "POST",
-      headers: { Cookie: sessionCookie, Origin: WEB, "Content-Type": "application/json" },
-      body: JSON.stringify({ text: "Red Pilot\nGhost Pilot" }),
-    });
-    expect(hostileRes.status).toBe(200);
-    const hostileBody = (await hostileRes.json()) as {
-      verdict: string;
-      reasons: string[];
-      pilots: {
-        name: string;
-        characterId: number | null;
-        relation: string;
-        classification: string;
-      }[];
-    };
-    expect(hostileBody.verdict).toBe("leave");
-    expect(hostileBody.reasons).toEqual(["hostilePresent", "hunterPresent"]);
-    expect(
-      hostileBody.pilots.map((p) => [p.name, p.characterId, p.relation, p.classification]),
-    ).toEqual([
-      ["Red Pilot", 90000020, "hostile", "hunter"],
-      ["Ghost Pilot", null, "neutral", "unknown"],
-    ]);
-
-    // Invalid body -> 400; cross-origin POST -> 403.
-    const badRes = await app.request(LOCAL_ANALYZE_PATH, {
-      method: "POST",
-      headers: { Cookie: sessionCookie, Origin: WEB, "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    });
-    expect(badRes.status).toBe(400);
-
-    const crossOrigin = await app.request(LOCAL_ANALYZE_PATH, {
-      method: "POST",
-      headers: { Origin: "http://evil.test", "Content-Type": "application/json" },
-      body: JSON.stringify({ text: "" }),
-    });
-    expect(crossOrigin.status).toBe(403);
-  });
-});
-
-describe("createApp threats & local gang matching", () => {
-  it("detects active gangs on GET /api/threats/gangs and flags gang members in POST /api/local/analyze", async () => {
+describe("createApp threats", () => {
+  it("detects active gangs on GET /api/threats/gangs", async () => {
     const recent = new Date(Date.now() - 15 * 60 * 1000);
     const stubKills: KillmailSource = {
       blockedUntil: () => null,
@@ -1277,29 +1065,8 @@ describe("createApp threats & local gang matching", () => {
         ]),
     };
 
-    const stubPilots: PilotSource = {
-      resolveCharacterIds: () =>
-        Promise.resolve(
-          new Map([["gang scout", { id: toCharacterId(90000101), name: "Gang Scout" }]]),
-        ),
-      fetchPilotProfile: (characterId) =>
-        Promise.resolve(
-          createPilotProfile({
-            characterId,
-            name: "Gang Scout",
-            corporationId: 1_000_167,
-            allianceId: null,
-            birthday: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000), // looks like prey alone
-            securityStatus: 0.5,
-          }),
-        ),
-      fetchCombatRecord: () =>
-        Promise.resolve(createCombatRecord({ kills: 0, losses: 3, recentKillCount72h: 0 })),
-    };
-
     const container = createContainer(starMap, auth(true));
     container.register(KILLMAIL_SOURCE_TOKEN, { useValue: stubKills });
-    container.register(PILOT_SOURCE_TOKEN, { useValue: stubPilots });
     const app = createAppFromContainer(container, auth(true));
 
     const gangsRes = await app.request(THREAT_GANGS_PATH, { headers: await loginHeaders(app) });
@@ -1326,40 +1093,7 @@ describe("createApp threats & local gang matching", () => {
       capabilities: ["interdictor", "heavyInterdictor", "blackOps"],
     });
     expect(gangsBody.gangs[0]?.confidence).toBeGreaterThan(0.8);
-
-    // Pasting "Gang Scout" (who looks like prey on individual stats) triggers verdict: leave
-    // because they belong to the active gang!
-    const localRes = await app.request(LOCAL_ANALYZE_PATH, {
-      method: "POST",
-      headers: { ...(await loginHeaders(app)), Origin: WEB, "Content-Type": "application/json" },
-      body: JSON.stringify({ text: "Gang Scout" }),
-    });
-    expect(localRes.status).toBe(200);
-    const localBody = (await localRes.json()) as {
-      verdict: string;
-      reasons: string[];
-      gangs: {
-        gangId: string;
-        memberCount: number;
-        matchedNames: string[];
-        lastSystemId: number;
-        lastSystemName: string | null;
-        capabilities: string[];
-      }[];
-    };
-    expect(localBody.verdict).toBe("leave");
-    expect(localBody.reasons).toEqual(["gangMemberPresent"]);
-    expect(localBody.gangs).toHaveLength(1);
-    expect(localBody.gangs[0]).toMatchObject({
-      gangId: "gang-90000101",
-      memberCount: 3,
-      matchedNames: ["Gang Scout"],
-      lastSystemId: 30000142,
-      lastSystemName: "Jita",
-      capabilities: ["interdictor", "heavyInterdictor", "blackOps"],
-    });
   });
-
   it("uses a character's intel in their own gangs only", async () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     // A login with a token for ESI, which reading the contacts (and so using intel) needs.

@@ -35,7 +35,6 @@ import { IntelLogStatus } from "../molecules/intel-log-status.component";
 import { MapSearch } from "../molecules/map-search.component";
 import { useAlertTools } from "../providers/alerts.provider";
 import { useIntelLogsFor } from "../providers/intel-logs.provider";
-import { LocalAnalysis } from "../organisms/local-analysis.component";
 import { ReportFeed } from "../organisms/report-feed.component";
 import { SystemDock } from "../organisms/system-dock.component";
 import { UniverseMap } from "../organisms/universe-map.component";
@@ -43,28 +42,24 @@ import { AppShellTemplate } from "../templates/app-shell.template";
 import { SplitViewTemplate } from "../templates/split-view.template";
 import styles from "./app.module.scss";
 
-export type AppPageName = "intel" | "capsuleers";
+export type AppPageName = "intel";
 
 function show(page: AppPageName) {
   window.location.hash = PAGE_HASH[page];
 }
 
 interface AppPageProps {
-  /** The one of the two that is shown. */
-  readonly page: AppPageName;
-  /** Whether a paste is taken as the Local list: not under the about page or the settings. */
+  /** Whether the map shortcuts are enabled. */
   readonly pasteEnabled: boolean;
   readonly auth: Auth;
   readonly loginFailed: boolean;
 }
 
 /**
- * The two pages under one header. Intel: the whole universe, below it the dock of the selected
- * system, beside them the feed of enemy reports. Capsuleers: the analysis of the Local list. Both
- * stay mounted, and the alerts sound and show on both. The header has the menu, the EVE Online
+ * The universe map, the selected system and the feed of enemy reports. The header has the EVE Online
  * login and the link to the about page; the system search is one of the map's buttons.
  */
-export function AppPage({ page, pasteEnabled, auth, loginFailed }: AppPageProps) {
+export function AppPage({ pasteEnabled, auth, loginFailed }: AppPageProps) {
   const { t } = useTranslation();
   const [text, setText] = useState("");
   // The selected system, ringed on the map (a click, a search pick or following); null for none.
@@ -271,17 +266,6 @@ export function AppPage({ page, pasteEnabled, auth, loginFailed }: AppPageProps)
           <h1 ref={title} className={styles.title} tabIndex={-1}>
             {t("app.title")}
           </h1>
-          <nav className={styles.nav} aria-label={t("app.nav.label")}>
-            {(["intel", "capsuleers"] as const).map((name) => (
-              <a
-                key={name}
-                href={PAGE_HASH[name]}
-                aria-current={name === page ? "page" : undefined}
-              >
-                {t(`app.nav.${name}`)}
-              </a>
-            ))}
-          </nav>
           <div className={styles.end}>
             {/* Only once the settings are read: a muted pilot is not asked. */}
             {soundLocked && settings !== null && (
@@ -325,7 +309,7 @@ export function AppPage({ page, pasteEnabled, auth, loginFailed }: AppPageProps)
       }
       flush
     >
-      <div className={styles.page} hidden={page !== "intel"}>
+      <div className={styles.page}>
         <SplitViewTemplate
           separatorLabel={t("panel.resize")}
           dockSeparatorLabel={t("system.resize")}
@@ -356,7 +340,7 @@ export function AppPage({ page, pasteEnabled, auth, loginFailed }: AppPageProps)
                   result={search}
                   onPick={goTo}
                   // Only while Intel is what is read: not under the about page or the settings.
-                  shortcut={pasteEnabled && page === "intel"}
+                  shortcut={pasteEnabled}
                 />
               }
               menu={game.menu}
@@ -420,16 +404,6 @@ export function AppPage({ page, pasteEnabled, auth, loginFailed }: AppPageProps)
                 )}
             </>
           }
-        />
-      </div>
-      <div className={styles.page} hidden={page !== "capsuleers"}>
-        {/* A result holds what this login may see, so it does not outlive it. */}
-        <LocalAnalysis
-          key={characterId ?? "loggedOut"}
-          listening={pasteEnabled}
-          onPaste={() => {
-            show("capsuleers");
-          }}
         />
       </div>
       <div className={styles.commands}>

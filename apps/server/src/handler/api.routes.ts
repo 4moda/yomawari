@@ -16,7 +16,6 @@ import { HEALTH_PATH } from "@yomawari/shared/health";
 import { INGEST_EVENTS_PATH, INGEST_MAX_BODY_BYTES } from "@yomawari/shared/ingest";
 import { INTEL_REPORTS_PATH } from "@yomawari/shared/intel";
 import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
-import { LOCAL_ANALYZE_PATH } from "@yomawari/shared/local";
 import { LOCATION_PATH } from "@yomawari/shared/location";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
@@ -36,7 +35,6 @@ import type {
 import type { SettingsController } from "../presentation/identity/settings.controller";
 import type { IngestController, IngestReply } from "../presentation/ingestion/ingest.controller";
 import type { IntelController } from "../presentation/intel/intel.controller";
-import type { LocalController } from "../presentation/local/local.controller";
 import type { LocationController } from "../presentation/location/location.controller";
 import type { ThreatController } from "../presentation/threat/threat.controller";
 
@@ -102,7 +100,6 @@ export interface ApiControllers {
   readonly settings: Pick<SettingsController, "get" | "update">;
   readonly referenceData?: ReferenceDataController;
   readonly activity: Pick<ActivityController, "systems">;
-  readonly local: Pick<LocalController, "analyze">;
   readonly threat: Pick<ThreatController, "gangs">;
   readonly location: Pick<LocationController, "current">;
   readonly gameClient: Pick<GameClientController, "online" | "waypoint" | "information">;
@@ -503,23 +500,6 @@ export function createApiRoutes(
       access: "session",
       responses: [200, 401, 503],
       handle: () => privateReply(controllers.activity.systems()),
-    },
-    {
-      // The handler refuses it from other origins (ADR 0010).
-      method: "POST",
-      path: LOCAL_ANALYZE_PATH,
-      access: "session",
-      responses: [200, 400, 401, 503],
-      handle: async ({ cookies, body: requestBody }) => {
-        const { token, clearSession } = await auth.esiToken(cookieValues(cookies));
-        const body = await controllers.local.analyze(requestBody, token);
-        return {
-          status: statusOf(body),
-          body,
-          cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
-          noStore: true,
-        };
-      },
     },
     {
       method: "GET",

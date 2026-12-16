@@ -7,7 +7,6 @@ import type { AuthApi } from "../../application/auth-api.port";
 import type { DiplomacyApi } from "../../application/diplomacy-api.port";
 import type { IntelApi } from "../../application/intel-api.port";
 import type { JumpBridgesApi } from "../../application/jump-bridges-api.port";
-import type { LocalApi } from "../../application/local-api.port";
 import type { LocationApi } from "../../application/location-api.port";
 import type { MapApi } from "../../application/map-api.port";
 import type { SettingsApi } from "../../application/settings-api.port";
@@ -22,7 +21,6 @@ import { I18nProvider } from "../providers/i18n.provider";
 import { IntelApiProvider } from "../providers/intel-api.provider";
 import { IntelLogsProvider } from "../providers/intel-logs.provider";
 import { JumpBridgesApiProvider } from "../providers/jump-bridges-api.provider";
-import { LocalApiProvider } from "../providers/local-api.provider";
 import { LocationApiProvider } from "../providers/location-api.provider";
 import { MapApiProvider } from "../providers/map-api.provider";
 import { SettingsApiProvider } from "../providers/settings-api.provider";
@@ -66,20 +64,7 @@ const activity: ActivityApi = {
   systemKills: () => Promise.resolve({ kind: "error", code: "unavailable" }),
   systems: () => Promise.resolve({ kind: "ok", value: { systemActivities: [] } }),
 };
-const local: LocalApi = {
-  analyze: () =>
-    Promise.resolve({
-      kind: "ok",
-      value: {
-        verdict: "safe",
-        reasons: [],
-        pilots: [],
-        gangs: [],
-        personalized: false,
-        analyzedAt: "2026-12-09T09:15:00.000Z",
-      },
-    }),
-};
+
 const threat: ThreatApi = {
   gangs: () =>
     Promise.resolve({ kind: "ok", value: { gangs: [], observedAt: "2026-12-09T09:35:00.000Z" } }),
@@ -141,19 +126,17 @@ function show(authApi: AuthApi = auth) {
                 <DiplomacyApiProvider api={diplomacy}>
                   <ActivityApiProvider api={activity}>
                     <ThreatApiProvider api={threat}>
-                      <LocalApiProvider api={local}>
-                        <LocationApiProvider api={location}>
-                          <MapApiProvider api={api}>
-                            <UniverseSourceProvider source={universe}>
-                              <IntelApiProvider api={intel}>
-                                <IntelLogsProvider {...noLogs}>
-                                  <AlertsProvider {...noAlerts}>{children}</AlertsProvider>
-                                </IntelLogsProvider>
-                              </IntelApiProvider>
-                            </UniverseSourceProvider>
-                          </MapApiProvider>
-                        </LocationApiProvider>
-                      </LocalApiProvider>
+                      <LocationApiProvider api={location}>
+                        <MapApiProvider api={api}>
+                          <UniverseSourceProvider source={universe}>
+                            <IntelApiProvider api={intel}>
+                              <IntelLogsProvider {...noLogs}>
+                                <AlertsProvider {...noAlerts}>{children}</AlertsProvider>
+                              </IntelLogsProvider>
+                            </IntelApiProvider>
+                          </UniverseSourceProvider>
+                        </MapApiProvider>
+                      </LocationApiProvider>
                     </ThreatApiProvider>
                   </ActivityApiProvider>
                 </DiplomacyApiProvider>
@@ -214,43 +197,6 @@ describe("SitePage", () => {
     expect(document.title).toBe("yomawari");
     expect(screen.getByLabelText<HTMLInputElement>("Find a system")).toBe(search);
     expect(search.closest("[hidden]")).toBeNull();
-  });
-
-  it("goes between Intel and Capsuleers by the menu's addresses, keeping both", async () => {
-    show();
-    const search = await searchBox();
-    const current = () => screen.getByRole("link", { current: "page" }).textContent;
-    expect(current()).toBe("Intel");
-    expect(screen.queryByRole("heading", { name: "Local" })).toBeNull();
-
-    goTo("#/capsuleers");
-    expect(current()).toBe("Capsuleers");
-    expect(document.title).toBe("Capsuleers – yomawari");
-    expect(screen.getByRole("heading", { name: "Local" })).toBeTruthy();
-    // The search is one of the map's buttons, so it is hidden with Intel.
-    expect(search.closest("[hidden]")).not.toBeNull();
-
-    // The settings lie over the page they were opened from.
-    goTo("#/settings");
-    expect(screen.getByRole("heading", { name: "Local", hidden: true })).toBeTruthy();
-    expect(current()).toBe("Capsuleers");
-
-    goTo("#/");
-    expect(current()).toBe("Intel");
-    expect(screen.getByLabelText<HTMLInputElement>("Find a system")).toBe(search);
-  });
-
-  it("switches to Capsuleers on a paste anywhere but into a field", async () => {
-    show();
-
-    fireEvent.paste(await searchBox(), {
-      clipboardData: { getData: () => "Jita" },
-    });
-    expect(window.location.hash).toBe("");
-
-    fireEvent.paste(document.body, { clipboardData: { getData: () => "Pilot Alpha" } });
-    expect(window.location.hash).toBe("#/capsuleers");
-    expect(await screen.findByText("Safe")).toBeTruthy();
   });
 
   it("opens the settings as a dialog over the map at #/settings", async () => {
@@ -328,22 +274,5 @@ describe("SitePage", () => {
     });
     expect(window.location.hash).toBe("#/");
     back.mockRestore();
-  });
-
-  it("keeps the Local result over a visit to another page", async () => {
-    window.history.replaceState(null, "", "/#/capsuleers");
-    vi.stubGlobal("navigator", {
-      language: "en",
-      clipboard: { readText: () => Promise.resolve("Pilot Alpha") },
-    });
-    show();
-    fireEvent.click(await screen.findByRole("button", { name: "Import Local from clipboard" }));
-    const verdict = await screen.findByText("Safe");
-
-    goTo("#/");
-    goTo("#/about");
-    goTo("#/capsuleers");
-
-    expect(screen.getByText("Safe")).toBe(verdict);
   });
 });

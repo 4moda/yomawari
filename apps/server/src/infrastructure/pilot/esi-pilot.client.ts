@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { injectable } from "../../di/injectable";
 import { toCharacterId, type CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
-import type { PilotSource, ResolvedCharacter } from "../../application/pilot/pilot-source.port";
-import { createCombatRecord, type CombatRecord } from "@yomawari/domain/pilot/combat-record.value";
+interface ResolvedCharacter {
+  readonly id: CharacterId;
+  readonly name: string;
+}
 import {
   createPilotProfile,
   SECURITY_STATUS_MAX,
@@ -13,9 +15,6 @@ import {
 /** Base URL for CCP's EVE Swagger Interface (ESI). */
 export const ESI_PILOT_BASE_URL = "https://esi.evetech.net/latest";
 
-/** Base URL for zKillboard character statistics. */
-export const ZKILLBOARD_CHARACTER_STATS_BASE_URL = "https://zkillboard.com/api/stats/characterID";
-
 /** Maximum character names sent per `POST /universe/ids/` request. */
 export const ESI_IDS_BATCH_SIZE = 500;
 
@@ -23,7 +22,6 @@ const USER_AGENT = "yomawari";
 const TIMEOUT_MS = 10_000;
 const NAME_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 const DEFAULT_PROFILE_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
-const COMBAT_RECORD_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 
 const esiUniverseIdsSchema = z.object({
   characters: z
@@ -44,25 +42,6 @@ const esiCharacterSchema = z.object({
   security_status: z.number().optional(),
 });
 
-/**
- * zKillboard character stats JSON shape.
- * Uses `activepvp.kills.count` as the recent PvP kill signal because the stats endpoint does not
- * expose a separate 72-hour bucket.
- */
-const zkbCharacterStatsSchema = z.object({
-  shipsDestroyed: z.number().int().nonnegative().optional(),
-  shipsLost: z.number().int().nonnegative().optional(),
-  activepvp: z
-    .object({
-      kills: z
-        .object({
-          count: z.number().int().nonnegative().optional(),
-        })
-        .optional(),
-    })
-    .optional(),
-});
-
 interface CacheEntry<T> {
   readonly value: T;
   readonly expiresAtMs: number;
@@ -71,17 +50,15 @@ interface CacheEntry<T> {
 /**
  * Anti-corruption client for Pilot data: resolves names via ESI `POST /universe/ids/`, loads
  * public character profiles via ESI `GET /characters/{id}/`, and loads combat records via
- * zKillboard `GET /api/stats/characterID/{id}/`. Caches in memory with in-flight deduplication
+ * Caches in memory with in-flight deduplication
  * and degrades gracefully to `null` / partial maps on upstream errors.
  */
 @injectable()
-export class EsiPilotClient implements PilotSource {
+export class EsiPilotClient {
   private readonly nameCache = new Map<string, CacheEntry<ResolvedCharacter>>();
   private readonly profileCache = new Map<CharacterId, CacheEntry<PilotProfile>>();
   private readonly profileInFlight = new Map<CharacterId, Promise<PilotProfile | null>>();
   private readonly gracefulProfiles = new Map<CharacterId, Promise<PilotProfile | null>>();
-  private readonly combatCache = new Map<CharacterId, CacheEntry<CombatRecord>>();
-  private readonly combatInFlight = new Map<CharacterId, Promise<CombatRecord | null>>();
 
   /** `fetchFn` and `now` can be replaced in specs so no request leaves the process. */
   constructor(
@@ -157,24 +134,6 @@ export class EsiPilotClient implements PilotSource {
     return promise;
   }
 
-  fetchCombatRecord(characterId: CharacterId): Promise<CombatRecord | null> {
-    const nowMs = this.now().getTime();
-    const cached = this.combatCache.get(characterId);
-    if (cached !== undefined && nowMs < cached.expiresAtMs) {
-      return Promise.resolve(cached.value);
-    }
-    const pending = this.combatInFlight.get(characterId);
-    if (pending !== undefined) {
-      return pending;
-    }
-
-    const promise = this.loadCombatRecord(characterId).finally(() => {
-      this.combatInFlight.delete(characterId);
-    });
-    this.combatInFlight.set(characterId, promise);
-    return promise;
-  }
-
   private async fetchUniverseIdsBatch(names: readonly string[]): Promise<ResolvedCharacter[]> {
     const url = `${ESI_PILOT_BASE_URL}/universe/ids/`;
     try {
@@ -246,42 +205,6 @@ export class EsiPilotClient implements PilotSource {
       this.profileCache.delete(characterId);
     }
     return profile;
-  }
-
-  private async loadCombatRecord(characterId: CharacterId): Promise<CombatRecord | null> {
-    const url = `${ZKILLBOARD_CHARACTER_STATS_BASE_URL}/${String(characterId)}/`;
-    try {
-      const response = await this.fetchFn(url, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          "User-Agent": USER_AGENT,
-        },
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-      const text = await response.text();
-      if (!response.ok) {
-        console.warn(
-          `zKillboard stats for ${String(characterId)} answered ${String(response.status)}`,
-        );
-        return null;
-      }
-      const parsed = zkbCharacterStatsSchema.parse(JSON.parse(text));
-      const record = createCombatRecord({
-        kills: parsed.shipsDestroyed ?? 0,
-        losses: parsed.shipsLost ?? 0,
-        recentKillCount72h: parsed.activepvp?.kills?.count ?? 0,
-      });
-
-      this.combatCache.set(characterId, {
-        value: record,
-        expiresAtMs: this.now().getTime() + COMBAT_RECORD_CACHE_TTL_MS,
-      });
-      return record;
-    } catch (error) {
-      console.warn(`Could not load combat record ${String(characterId)}: ${messageOf(error)}`);
-      return null;
-    }
   }
 }
 
