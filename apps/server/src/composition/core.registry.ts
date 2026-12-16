@@ -24,10 +24,14 @@ import { EsiActivityClient } from "../infrastructure/activity/esi-activity.clien
 import { EsiNamesClient } from "../infrastructure/activity/esi-names.client";
 import { EsiShipGroupsClient } from "../infrastructure/activity/esi-ship-groups.client";
 import { ZkillboardSystemKillsClient } from "../infrastructure/activity/zkillboard-system-kills.client";
+import { EventEmitter } from "node:events";
+import { createToken } from "../di/token";
 import {
-  ZKILLBOARD_FEED_TOKEN,
-  ZkillboardFeedClient,
-} from "../infrastructure/activity/zkillboard-feed.client";
+  RUN_KILLMAIL_FEED_TOKEN,
+  RunKillmailFeed,
+} from "../application/activity/run-killmail-feed.usecase";
+import { R2z2StateRepository } from "../infrastructure/activity/r2z2-state.repository";
+import { ZkillboardFeedClient } from "../infrastructure/activity/zkillboard-feed.client";
 import {
   ACTIVITY_CONTROLLER_TOKEN,
   ActivityController,
@@ -198,6 +202,8 @@ import {
 } from "../presentation/ingestion/ingest.controller";
 
 /** Runtime inputs shared across all storage/deployment environments. */
+export const KILLMAIL_EVENTS_TOKEN = createToken<EventEmitter>("activity.KillmailEvents");
+
 export interface CoreInputs {
   readonly starMap: StarMap;
   readonly ships: readonly ShipNames[];
@@ -266,9 +272,19 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   // Activity
   container.register(ACTIVITY_SOURCE_TOKEN, { useClass: EsiActivityClient });
   // The feed collects killmails only after main.ts starts it.
-  container.register(ZKILLBOARD_FEED_TOKEN, { useClass: ZkillboardFeedClient });
+  container.register(KILLMAIL_EVENTS_TOKEN, { useFactory: () => new EventEmitter() });
+  container.register(RUN_KILLMAIL_FEED_TOKEN, {
+    useFactory: (c) => {
+      const events = c.resolve(KILLMAIL_EVENTS_TOKEN);
+      return new RunKillmailFeed(new ZkillboardFeedClient(), new R2z2StateRepository(":memory:"), {
+        publish: (event, file) => {
+          events.emit("killmail.observed", event, file);
+        },
+      });
+    },
+  });
   container.register(KILLMAIL_SOURCE_TOKEN, {
-    useFactory: (c) => c.resolve(ZKILLBOARD_FEED_TOKEN),
+    useFactory: (c) => c.resolve(RUN_KILLMAIL_FEED_TOKEN),
   });
   container.register(GET_SYSTEM_ACTIVITY_USECASE_TOKEN, {
     useClass: GetSystemActivityUseCase,

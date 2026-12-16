@@ -4,7 +4,7 @@ import { FRIEND_SOURCE_TOKEN } from "../application/activity/friend-source.port"
 import { KILLMAIL_SOURCE_TOKEN } from "../application/activity/killmail-source.port";
 import { SHIP_GROUP_SOURCE_TOKEN } from "../application/activity/ship-group-source.port";
 import { EsiActivityClient } from "../infrastructure/activity/esi-activity.client";
-import { ZkillboardFeedClient } from "../infrastructure/activity/zkillboard-feed.client";
+import { RunKillmailFeed } from "../application/activity/run-killmail-feed.usecase";
 import {
   ACTIVITY_CONTROLLER_TOKEN,
   ActivityController,
@@ -120,7 +120,7 @@ describe("registerCore", () => {
     expect(container.resolve(DIPLOMACY_CONTROLLER_TOKEN)).toBeInstanceOf(DiplomacyController);
     expect(container.resolve(ACTIVITY_CONTROLLER_TOKEN)).toBeInstanceOf(ActivityController);
     expect(container.resolve(ACTIVITY_SOURCE_TOKEN)).toBeInstanceOf(EsiActivityClient);
-    expect(container.resolve(KILLMAIL_SOURCE_TOKEN)).toBeInstanceOf(ZkillboardFeedClient);
+    expect(container.resolve(KILLMAIL_SOURCE_TOKEN)).toBeInstanceOf(RunKillmailFeed);
     expect(container.resolve(PILOT_SOURCE_TOKEN)).toBeInstanceOf(EsiPilotClient);
     expect(container.resolve(LOCAL_CONTROLLER_TOKEN)).toBeInstanceOf(LocalController);
     expect(container.resolve(THREAT_CONTROLLER_TOKEN)).toBeInstanceOf(ThreatController);

@@ -1,15 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Container } from "../../di/container";
 import { R2z2StateRepository } from "./r2z2-state.repository";
 import {
   FEED_MISSES_PER_MINUTE,
   FEED_RETENTION_MS,
   FEED_SEQUENCE_GAP_MS,
   FEED_TIP_WAIT_MS,
-  R2Z2_URL,
-  ZKILLBOARD_FEED_TOKEN,
-  ZkillboardFeedClient,
-} from "./zkillboard-feed.client";
+  RunKillmailFeed,
+} from "../../application/activity/run-killmail-feed.usecase";
+import type { FeedEvents } from "../../application/activity/killmail-feed.port";
+import { R2Z2_URL, ZkillboardFeedClient } from "./zkillboard-feed.client";
 
 const START = Date.parse("2026-12-12T12:00:00Z");
 const MINUTE = 60 * 1000;
@@ -50,13 +49,18 @@ function setup(files: Record<string, unknown>) {
     );
   });
   const state = new R2z2StateRepository(":memory:");
-  const boot = () => new ZkillboardFeedClient(fetchFn, () => new Date(nowMs), undefined, state);
+  const now = vi.fn(() => new Date(nowMs));
+  const publish = vi.fn<FeedEvents["publish"]>();
+  const boot = () =>
+    new RunKillmailFeed(new ZkillboardFeedClient(fetchFn), state, { publish }, now);
   let feed = boot();
   return {
     get feed() {
       return feed;
     },
     state,
+    publish,
+    now,
     /** A new process: nothing is left but the state. */
     restart: () => {
       feed = boot();
@@ -100,7 +104,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("ZkillboardFeedClient", () => {
+describe("R2Z2 feed with fake HTTP", () => {
   it("has no data before the first killmail, rather than an empty list", async () => {
     const s = setup({ "sequence.json": { sequence: 100 } });
 
@@ -134,8 +138,8 @@ describe("ZkillboardFeedClient", () => {
       "98.json",
       "97.json", // older than 2 hours: the history is filled
     ]);
-    // Half a second apart; the last wait is what is left since 102 was not there.
-    expect(waits).toEqual([500, 500, 500, 500, 500, 500, FEED_TIP_WAIT_MS - 3 * 500]);
+    // Wait 6 seconds after the 404, then use the remaining tip delay to backfill.
+    expect(waits).toEqual([500, 500, 500, 6000, 500, 500, FEED_TIP_WAIT_MS - 7000]);
     const kills = await s.feed.fetchRecentKills(LONG_AGO);
     expect(kills.map((kill) => kill.id).sort()).toEqual([1098, 1099, 1100, 1101]);
     expect(kills[0]).toMatchObject({ systemId: 30000142, totalValue: 1000 });
@@ -163,7 +167,7 @@ describe("ZkillboardFeedClient", () => {
     const tries = s.timesOf("101.json");
     // The first retry waits longer: that 404 and the 5 old ones are the minute's 6.
     expect(tries.slice(1, 5).map((at, i) => at - (tries[i] ?? 0))).toEqual([
-      60_000, 24_000, 48_000, 60_000,
+      12_000, 48_000, 48_000, 60_000,
     ]);
 
     files["101.json"] = file(1101, -4);
@@ -284,7 +288,7 @@ describe("ZkillboardFeedClient", () => {
     };
     const s = setup(files);
 
-    await expect(s.feed.step()).rejects.toThrow("temporarily_blocked");
+    await expect(s.feed.step()).rejects.toThrow("blocked the live feed");
     expect(s.feed.blockedUntil()).toEqual(new Date(START + wait));
 
     s.restart();
@@ -389,89 +393,195 @@ describe("ZkillboardFeedClient", () => {
     await expect(s.feed.fetchRecentKills(LONG_AGO)).rejects.toThrow("No current data");
   });
 
-  it("runs in the background, backing off after errors and staying away when blocked", async () => {
+  it("holds backfill after a tip 404 even across restart", async () => {
+    const s = setup({ "sequence.json": { sequence: 100 }, "99.json": file(1099, 2) });
+    await s.steps(1);
+    expect(await s.feed.step()).toBe(6000);
+    s.restart();
+    s.pass(5999);
+    expect(await s.feed.step()).toBe(1);
+    expect(s.requested()).toEqual(["sequence.json", "100.json"]);
+    s.pass(1);
+    await s.steps(1);
+    expect(s.requested()).toEqual(["sequence.json", "100.json", "99.json"]);
+  });
+
+  it("backs off after errors and stays away when blocked", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    let nowMs = START;
-    const responses = [
-      new Response(JSON.stringify({ sequence: 100 })),
-      new Response("oops", { status: 500 }),
-      new Response("oops", { status: 500 }),
-      new Response("slow down", { status: 429 }),
-    ];
-    const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(responses.shift() as Response));
+    const s = setup({ "sequence.json": { sequence: 100 } });
+    s.fetchFn.mockImplementationOnce(() => Promise.resolve(Response.json({ sequence: 100 })));
+    for (const status of [500, 500, 429]) {
+      s.fetchFn.mockImplementationOnce(() => Promise.resolve(new Response("test", { status })));
+    }
     const waits: number[] = [];
-    const feed: ZkillboardFeedClient = new ZkillboardFeedClient(
-      fetchFn,
-      () => new Date(nowMs),
-      (ms) => {
-        nowMs += ms;
-        waits.push(ms);
-        if (waits.length === 6) feed.stop();
-        return Promise.resolve();
-      },
-    );
-
-    feed.start();
-    feed.start(); // a second start does nothing
-    await vi.waitFor(() => {
-      expect(waits).toHaveLength(6);
-    });
-
-    // Slept a minute at a time while blocked, without asking.
+    for (let i = 0; i < 6; i += 1) {
+      const wait = await s.feed.run();
+      s.pass(wait);
+      waits.push(wait);
+    }
     expect(waits).toEqual([500, 12_000, 24_000, 60_000, 60_000, 60_000]);
-    expect(fetchFn).toHaveBeenCalledTimes(4);
+    expect(s.fetchFn).toHaveBeenCalledTimes(4);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("blocked the live feed"));
   });
 
-  it("asks for nothing when started while a saved block lasts, and says so", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const state = new R2z2StateRepository(":memory:");
-    state.block(START + MINUTE);
-    const fetchFn = vi.fn<typeof fetch>();
-    const feed: ZkillboardFeedClient = new ZkillboardFeedClient(
-      fetchFn,
-      () => new Date(START),
-      () => {
-        feed.stop();
-        return Promise.resolve();
-      },
+  it("restores the translated kill from a pre-R4a SQLite entry", async () => {
+    const entry = file(1100, 5);
+    const s = setup({ "sequence.json": { sequence: 100 }, "100.json": entry });
+    await s.steps(2);
+    s.state.keepKill(
+      1100,
+      entry.uploaded_at * 1000,
+      JSON.stringify({ ...entry.esi, zkb: entry.zkb }),
     );
 
-    feed.start(() => state);
-    await Promise.resolve();
+    s.restart();
 
-    expect(fetchFn).not.toHaveBeenCalled();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("2026-12-12T12:01:00.000Z"));
+    const kills = await s.feed.fetchRecentKills(LONG_AGO);
+    expect(kills).toMatchObject([
+      { id: 1100, occurredAt: new Date(entry.esi.killmail_time), totalValue: 1000 },
+    ]);
+    expect(s.publish).toHaveBeenCalledTimes(1);
   });
 
-  it("stays off, asking nothing, when the state cannot be opened", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const fetchFn = vi.fn<typeof fetch>();
-    const feed = new ZkillboardFeedClient(fetchFn);
-
-    feed.start(() => {
-      throw new Error("database is locked");
-    });
-    await Promise.resolve();
-
-    expect(fetchFn).not.toHaveBeenCalled();
-    expect(error).toHaveBeenCalledWith(expect.stringContaining("database is locked"));
-    expect(feed.historySince()).toBeNull();
-  });
-
-  it("stays off, with no half history, when a saved killmail is damaged", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  it("keeps the read source empty when a saved killmail is damaged", async () => {
     const s = setup({ "sequence.json": { sequence: 100 }, "100.json": file(1100, 5) });
     await s.steps(2);
     s.state.keepKill(1, START, "not JSON");
-    const fetchFn = vi.fn<typeof fetch>();
-    const feed = new ZkillboardFeedClient(fetchFn, () => new Date(START));
+    const idle = setup({});
+    expect(() => {
+      idle.feed.useState(s.state);
+    }).toThrow();
+    expect(idle.fetchFn).not.toHaveBeenCalled();
+    expect(idle.feed.historySince()).toBeNull();
+  });
 
-    feed.start(() => s.state);
-    await Promise.resolve();
+  it("emits a new kill once and keeps the newest copy when backfill arrives out of order", async () => {
+    const s = setup({
+      "sequence.json": { sequence: 100 },
+      "100.json": file(1100, 1),
+      "99.json": file(1100, 8),
+      "98.json": file(1098, 9),
+    });
+    await s.steps(4);
+    expect(s.publish).toHaveBeenCalledTimes(1);
+    s.restart();
+    await s.steps(1);
+    expect(s.publish.mock.calls.map(([event]) => event.killmail.id)).toEqual([1100, 1098]);
+    expect(s.publish.mock.calls[0]?.[1]).toMatchObject({
+      sequence: 100,
+      publishedMs: START - MINUTE,
+    });
+    expect(await s.feed.fetchRecentKills(new Date(START - 2 * MINUTE))).toMatchObject([
+      { id: 1100 },
+    ]);
+  });
 
-    expect(fetchFn).not.toHaveBeenCalled();
-    expect(feed.historySince()).toBeNull();
+  it("keeps the highest sequence when the same kill was published in the same second", async () => {
+    const original = file(1100, 1);
+    const s = setup({
+      "sequence.json": { sequence: 100 },
+      "99.json": original,
+      "100.json": original,
+      "101.json": { ...original, zkb: { totalValue: 1200, npc: false } },
+    });
+
+    await s.steps(5);
+    s.restart();
+
+    expect(s.publish).toHaveBeenCalledTimes(1);
+    expect(s.state.recentKills(0)).toMatchObject([{ sequence: 101 }]);
+    expect(await s.feed.fetchRecentKills(LONG_AGO)).toMatchObject([{ id: 1100, totalValue: 1200 }]);
+  });
+
+  it.each([false, true])(
+    "treats a republished ID as new after retention expires (restart: %s)",
+    async (restart) => {
+      const files: Record<string, unknown> = {
+        "sequence.json": { sequence: 100 },
+        "100.json": file(1100, 1),
+        "99.json": file(1099, 119),
+      };
+      const s = setup(files);
+      await s.steps(4);
+      expect(s.publish.mock.calls.map(([event]) => event.killmail.id)).toEqual([1100, 1099]);
+
+      s.pass(65_000);
+      if (restart) s.restart();
+      expect(await s.feed.fetchRecentKills(LONG_AGO)).toMatchObject([{ id: 1100 }]);
+
+      files["101.json"] = { ...file(1099, 119), uploaded_at: (START + MINUTE) / 1000 };
+      await s.steps(1);
+
+      expect(s.publish.mock.calls.map(([event]) => event.killmail.id)).toEqual([1100, 1099, 1099]);
+      expect(s.state.recentKills(0)).toMatchObject([{ sequence: 100 }, { sequence: 101 }]);
+    },
+  );
+
+  it("does not publish a kill that expires between reading and saving it", async () => {
+    const s = setup({ "sequence.json": { sequence: 100 } });
+    await s.steps(1);
+    s.pass(500);
+    const expiresAt = START + 1000;
+    s.fetchFn.mockImplementationOnce(() => {
+      // The successful read records its timestamps just before and at the cutoff.
+      let nowMs = expiresAt - 1;
+      s.now.mockImplementation(() => {
+        const at = new Date(nowMs);
+        nowMs += 1;
+        return at;
+      });
+      return Promise.resolve(
+        Response.json({
+          ...file(1100, 120),
+          uploaded_at: (expiresAt - FEED_RETENTION_MS) / 1000,
+        }),
+      );
+    });
+
+    await s.feed.step();
+
+    expect(s.state.position()?.next).toBe(101);
+    expect(s.state.recentKills(0)).toEqual([]);
+    expect(s.publish).not.toHaveBeenCalled();
+  });
+
+  it("retries the same sequence and suppresses events when a commit fails", async () => {
+    const s = setup({ "sequence.json": { sequence: 100 }, "100.json": file(1100, 1) });
+    await s.steps(1);
+    vi.spyOn(s.state, "commit").mockImplementationOnce(() => {
+      throw new Error("disk full");
+    });
+    await expect(s.feed.step()).rejects.toThrow("disk full");
+    expect(s.publish).not.toHaveBeenCalled();
+    s.pass(500);
+    await s.steps(1);
+    expect(s.requested()).toEqual(["sequence.json", "100.json", "100.json"]);
+    expect(s.publish).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the persisted sequence.json cooldown when the cursor commit fails", async () => {
+    const s = setup({
+      "sequence.json": { sequence: 100 },
+      "100.json": file(1100, 1),
+      "99.json": file(1099, 2),
+    });
+    await s.steps(2);
+    s.pass(FEED_SEQUENCE_GAP_MS);
+    await s.steps(1);
+    expect(s.state.position()?.checkHead).toBe(true);
+
+    vi.spyOn(s.state, "commit").mockImplementationOnce(() => {
+      throw new Error("disk full");
+    });
+    await expect(s.feed.step()).rejects.toThrow("disk full");
+    expect(s.requested().at(-1)).toBe("sequence.json");
+    expect(s.state.position()?.checkHead).toBe(true);
+
+    s.restart();
+    await s.steps(1);
+
+    expect(s.requested().at(-1)).toBe("99.json");
+    expect(s.timesOf("sequence.json")).toHaveLength(2);
   });
 
   it("holds a block that cannot be saved", async () => {
@@ -489,38 +599,15 @@ describe("ZkillboardFeedClient", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("disk is full"));
   });
 
-  it("keeps running, asking nothing, while the state cannot be read or written", async () => {
+  it("backs off without requests while the state cannot be read", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const state = new R2z2StateRepository(":memory:");
-    const fetchFn = vi.fn<typeof fetch>();
-    const waits: number[] = [];
-    const feed: ZkillboardFeedClient = new ZkillboardFeedClient(
-      fetchFn,
-      () => new Date(START),
-      (ms) => {
-        waits.push(ms);
-        if (waits.length === 3) feed.stop();
-        return Promise.resolve();
-      },
-      state,
-    );
-    state.close();
-
-    feed.start();
-    await vi.waitFor(() => {
-      expect(waits).toHaveLength(3);
-    });
-
+    const s = setup({});
+    s.state.close();
+    const waits = [await s.feed.run(), await s.feed.run(), await s.feed.run()];
     expect(waits).toEqual([12_000, 24_000, 48_000]);
-    expect(feed.blockedUntil()).toBeNull();
-    expect(fetchFn).not.toHaveBeenCalled();
+    expect(s.feed.blockedUntil()).toBeNull();
+    expect(s.fetchFn).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("cannot read the state"));
-  });
-
-  it("resolves through the DI container without making a request", () => {
-    const container = new Container();
-    container.register(ZKILLBOARD_FEED_TOKEN, { useClass: ZkillboardFeedClient });
-    expect(container.resolve(ZKILLBOARD_FEED_TOKEN)).toBeInstanceOf(ZkillboardFeedClient);
   });
 
   it("vouches for no history after a break until the missed files are read", async () => {

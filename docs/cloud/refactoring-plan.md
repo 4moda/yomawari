@@ -42,7 +42,7 @@
 | R1d | 残る API の HTTP 意味と本文の形を仕様書に合わせる（下の表）。ルーティングの表の各行に `responses` を足し、**状態コードも両方向で比べる検査**を入れる（`x-legacy` は除く）。`/api/health` に `version` | `handler/*.controller.ts`・`*.routes.ts`、`http.handler.ts`、`packages/shared`、web のクライアント | 各操作の状態コードとヘッダーの spec、E2E |
 | R2 | 全部の API にログインを求める（表の各行に `public` か `session`）。手元も同じにし、E2E 用に偽の SSO を置く。SSO 設定がなくても `GET /api/v1/sessions/current` は `loginAvailable: false` を返し、画面は「SSO の設定がありません」を出す | `handler/api.routes.ts`、`composition-root.ts`、E2E の起動入口、ログイン前画面 | 表の全行の 401 の spec、ログイン前画面の E2E、SSO なし起動の spec |
 | R3 | 依存のないドメインを `packages/domain` に移す（中身は変えない。[ADR 0029](../adr/0029-shared-domain-package.md)）。仕様書の `x-domain` のパスを直す | server の `domain/` と `shared-kernel/`、`.dependency-cruiser.cjs`、`.ls-lint.yml`、tsconfig、仕様書の `x-domain` | 移した spec、境界検査、`x-domain` 検査 |
-| R4a | A2 と A3 の Feed 側（分離とイベント）。読み取りを「1 回分」のユースケースにし、状態・イベント・出力をポートにする。`KillObserved` を `KillmailObserved` にし、手元は `main.ts` が繰り返し呼ぶ | `zkillboard-feed.client.ts`、`r2z2-state.repository.ts`、`killmail-source.port.ts`、`main.ts`、`composition/`、`packages/shared/src/feed.ts` | feed の spec（偽 `fetch`）、重複と逆順のテスト |
+| R4a | A2 と A3 の Feed 側（分離とイベント）。`RunKillmailFeed` が 1 ステップ読み、次に読むまでの時間を返す。読み取り・状態・イベント出力をポートにし、`KillmailObserved` は保存の後に送る。手元は `main.ts` が繰り返し呼ぶ | `run-killmail-feed.usecase.ts`、`killmail-feed.port.ts`、`zkillboard-feed.client.ts`、`r2z2-state.repository.ts`、`main.ts`、`composition/` | feed の spec（偽 `fetch`）、重複と逆順のテスト |
 | R4b | R4 の続き。`latest.json` と星系の履歴、`Killmail` に `sequence`・`latest.json` に `addedAt` と `lastSequence` を追加。**同じ毎分のユースケース内で、前回の履歴書き出しから 1 時間経過していたら履歴書き出しと `latest.json` トリムを実行**（1 時間ごとの別タイマーは作らない）。`latest.json` は `Cache-Control: no-cache, no-store`、履歴は `max-age=1200`（どちらも gzip） | `handler/killmail-files.routes.ts`、Feed 書き込みポート、`vite.config.ts` と `playwright.config.ts` の proxy | ファイルスキーマ spec、セッションなしで 401、`openapi-files.yaml` との 1 対 1、履歴書き出し＆トリムの冪等性・`addedAt` 基準・すき間なし式・`CacheControl` + gzip の検証 |
 | R5 | A3 の画面側。System の欄を `latest.json` と `history.json` に切り替え、味方の判定を画面に移す。`characters/{id}`、`contact-lists`、`alliances` の API を足し、`sovereignties` は主権の持ち主だけにする。旧 `/api/diplomacy/sovereignty/holder` と `/api/activity/kills` を削除 | web の `use-system-activity` と System の欄、`diplomacy` API。削除: `get-system-kills.usecase`、`zkillboard-system-kills.client`、`system-kill-list*` | `get-system-kills` の決まりを移した spec、`standing-resolver` の spec、System 欄の E2E |
 | R6 | A4 の地図と Feed。`latest.json` から画面で計算する（まだ定期取得）。R6a: `get-recent-kills` の組み立てを `packages/domain` へ。R6b: 画面を切り替え、旧 `/api/activity/recent-kills` を削除 | `get-recent-kills.usecase.ts`、web の `use-kill-reports`・`use-map-reports`、`system-activities` の直近キル数 | 移した関数の spec、web の spec、Feed の E2E |
@@ -99,7 +99,7 @@ R11 の後、B1〜B6 に進みます（B1 の手作業はいつでも始めら�
 
 | 今のドメインイベント | メッセージの `type` |
 |---|---|
-| `KillObserved`（R4 で `KillmailObserved` に） | `killmail.observed` |
+| `KillmailObserved` | `killmail.observed` |
 
 ## 仕様書の同期と、用語の質問
 
