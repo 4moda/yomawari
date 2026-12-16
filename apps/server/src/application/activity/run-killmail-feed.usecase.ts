@@ -122,10 +122,14 @@ export class RunKillmailFeed implements KillmailSource {
       return Promise.reject(new Error("No current data from the zKillboard feed"));
     }
     const sinceMs = since.getTime();
+    const cutoffMs = this.now().getTime() - FEED_RETENTION_MS;
     return Promise.resolve(
       [...this.kills.values()]
-        .map(({ kill }) => kill)
-        .filter((kill) => kill.occurredAt.getTime() >= sinceMs),
+        .filter(
+          ({ kill, publishedMs }) =>
+            publishedMs >= cutoffMs && kill.occurredAt.getTime() >= sinceMs,
+        )
+        .map(({ kill }) => kill),
     );
   }
 
@@ -356,11 +360,12 @@ export class RunKillmailFeed implements KillmailSource {
     const saved = this.state.position();
     if (saved === null) return;
     // Read everything before changing anything: a damaged file must not leave half a history.
-    const nowMs = this.now().getTime();
-    const kills = this.state.recentKills(nowMs - FEED_RETENTION_MS);
+    const cutoff = this.now().getTime() - FEED_RETENTION_MS;
+    const kills = this.state.recentKills(cutoff);
     this.restorePosition(saved);
     this.kills.clear();
     for (const saved of kills) this.kills.set(saved.kill.id, saved);
+    this.pruneKills(cutoff);
   }
 
   private restorePosition(saved: FeedPosition): void {
@@ -388,21 +393,29 @@ export class RunKillmailFeed implements KillmailSource {
       throw error;
     }
     const added = this.added;
-    const isNew = added !== null && !this.kills.has(added.kill.id);
+    const old = added === null ? undefined : this.kills.get(added.kill.id);
     if (this.resetHistory) this.kills.clear();
     if (added === null) return;
     this.kills.delete(added.kill.id);
     this.kills.set(added.kill.id, added);
-    for (const [id, old] of this.kills) {
-      if (this.kills.size <= MAX_KILLS && old.publishedMs >= cutoff) break;
-      this.kills.delete(id);
-    }
-    if (isNew) {
+    this.pruneKills(cutoff);
+    if (old === undefined || old.publishedMs < cutoff) {
       try {
         await this.events.publish(createKillmailObserved(added.kill, new Date(nowMs)), added);
       } catch (error) {
         console.warn("zKillboard feed: cannot publish a local event: " + messageOf(error));
       }
+    }
+  }
+
+  private pruneKills(cutoff: number): void {
+    // Backfill inserts old publications after new ones.
+    for (const [id, { publishedMs }] of this.kills) {
+      if (publishedMs < cutoff) this.kills.delete(id);
+    }
+    for (const id of this.kills.keys()) {
+      if (this.kills.size <= MAX_KILLS) break;
+      this.kills.delete(id);
     }
   }
 

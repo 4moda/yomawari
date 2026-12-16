@@ -496,6 +496,30 @@ describe("R2Z2 feed with fake HTTP", () => {
     expect(await s.feed.fetchRecentKills(LONG_AGO)).toMatchObject([{ id: 1100, totalValue: 1200 }]);
   });
 
+  it.each([false, true])(
+    "treats a republished ID as new after retention expires (restart: %s)",
+    async (restart) => {
+      const files: Record<string, unknown> = {
+        "sequence.json": { sequence: 100 },
+        "100.json": file(1100, 1),
+        "99.json": file(1099, 119),
+      };
+      const s = setup(files);
+      await s.steps(4);
+      expect(s.publish.mock.calls.map(([event]) => event.killmail.id)).toEqual([1100, 1099]);
+
+      s.pass(65_000);
+      if (restart) s.restart();
+      expect(await s.feed.fetchRecentKills(LONG_AGO)).toMatchObject([{ id: 1100 }]);
+
+      files["101.json"] = { ...file(1099, 119), uploaded_at: (START + MINUTE) / 1000 };
+      await s.steps(1);
+
+      expect(s.publish.mock.calls.map(([event]) => event.killmail.id)).toEqual([1100, 1099, 1099]);
+      expect(s.state.recentKills(0)).toMatchObject([{ sequence: 100 }, { sequence: 101 }]);
+    },
+  );
+
   it("retries the same sequence and suppresses events when a commit fails", async () => {
     const s = setup({ "sequence.json": { sequence: 100 }, "100.json": file(1100, 1) });
     await s.steps(1);
