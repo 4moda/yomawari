@@ -52,7 +52,11 @@ const contacts = z.object({
 const profile = z.object({ corporationId: id, allianceId: id.nullable() });
 const session = z.object({ session: z.object({ characterId: id }).nullable() });
 
-export async function loadViewerStanding(fetchFn: typeof fetch, sessionResponse: Response) {
+export async function loadViewerStanding(
+  fetchFn: typeof fetch,
+  sessionResponse: Response,
+  signal?: AbortSignal,
+) {
   const characterId = session.parse(await sessionResponse.json()).session?.characterId;
   let affiliation = { corporationId: null as number | null, allianceId: null as number | null };
   let lists: ReturnType<typeof createContactList>[] = [];
@@ -60,7 +64,9 @@ export async function loadViewerStanding(fetchFn: typeof fetch, sessionResponse:
   if (characterId !== undefined) {
     let profileLoaded = false;
     try {
-      const profileResponse = await fetchFn(`/api/v1/characters/${String(characterId)}`);
+      const profileResponse = await fetchFn(`/api/v1/characters/${String(characterId)}`, {
+        signal: signal ?? null,
+      });
       if (profileResponse.ok) {
         affiliation = profile.parse(await profileResponse.json());
         profileLoaded = true;
@@ -71,6 +77,7 @@ export async function loadViewerStanding(fetchFn: typeof fetch, sessionResponse:
     try {
       const contactsResponse = await fetchFn(
         `/api/v1/characters/${String(characterId)}/contact-lists`,
+        { signal: signal ?? null },
       );
       if (contactsResponse.ok) {
         lists = contacts

@@ -12,7 +12,7 @@ export type ActivityState =
   | {
       readonly status: "ok";
       readonly bySystemId: ReadonlyMap<number, SystemActivityDto>;
-      readonly observedAt: string;
+      readonly observedAt: string | null;
     }
   | { readonly status: "failed"; readonly bySystemId: ReadonlyMap<number, SystemActivityDto> };
 
@@ -47,8 +47,10 @@ export function useActivity(enabled: boolean): ActivityState {
             api,
             state: {
               status: "ok",
-              bySystemId: new Map(result.value.systems.map((entry) => [entry.systemId, entry])),
-              observedAt: result.value.observedAt,
+              bySystemId: new Map(
+                result.value.systemActivities.map((entry) => [entry.systemId, entry]),
+              ),
+              observedAt: result.value.systemActivities[0]?.observedAt ?? null,
             },
           });
         } else {

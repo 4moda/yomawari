@@ -34,12 +34,10 @@ describe("activity DTO types", () => {
       readonly shipKills: number;
       readonly podKills: number;
       readonly npcKills: number;
-      readonly recentKills: number;
+      readonly observedAt: string;
     }>();
     expectTypeOf<SystemActivityResponse>().toEqualTypeOf<{
-      readonly systems: readonly SystemActivityDto[];
-      readonly observedAt: string;
-      readonly recentKillsSince?: string | null;
+      readonly systemActivities: readonly SystemActivityDto[];
     }>();
   });
 });

@@ -1,10 +1,5 @@
 import { ACTIVITY_SOURCE_TOKEN } from "../application/activity/activity-source.port";
 import { ENTITY_NAME_SOURCE_TOKEN } from "../application/activity/entity-name-source.port";
-import { FRIEND_SOURCE_TOKEN } from "../application/activity/friend-source.port";
-import {
-  GET_RECENT_KILLS_USECASE_TOKEN,
-  GetRecentKillsUseCase,
-} from "../application/activity/get-recent-kills.usecase";
 import {
   GET_SYSTEM_ACTIVITY_USECASE_TOKEN,
   GetSystemActivityUseCase,
@@ -292,13 +287,6 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(ENTITY_NAME_SOURCE_TOKEN, { useClass: EsiNamesClient });
   container.register(SHIP_GROUP_SOURCE_TOKEN, { useClass: EsiShipGroupsClient });
   container.register(TICKER_SOURCE_TOKEN, { useClass: EsiTickersClient });
-  container.register(FRIEND_SOURCE_TOKEN, {
-    useFactory: (c) => {
-      const relations = c.resolve(GET_VIEWER_RELATIONS_USECASE_TOKEN);
-      return { friendsOf: (viewer) => relations.execute(viewer) };
-    },
-  });
-  container.register(GET_RECENT_KILLS_USECASE_TOKEN, { useClass: GetRecentKillsUseCase });
   container.register(ACTIVITY_CONTROLLER_TOKEN, { useClass: ActivityController });
 
   // Threat — composition bridges Activity kills and ship roles, Cartography system names, the

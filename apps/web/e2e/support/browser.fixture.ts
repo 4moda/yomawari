@@ -21,20 +21,23 @@ export const test = base.extend({
 
     const observedAt = "2026-12-12T12:00:00.000Z";
     await page.route("**/api/v1/system-activities", (route) =>
-      route.fulfill({ json: { systems: [], observedAt } }),
+      route.fulfill({ json: { systemActivities: [] } }),
     );
     await page.route("**/killmails/v1/latest.json", (route) =>
       route.fulfill({
         json: {
           v: 1,
           generatedAt: observedAt,
+          lastSequence: 0,
           names: {},
           tickers: {},
           killmails: [],
           coverage: {
             since: "2026-12-12T11:00:00.000Z",
             collectingSince: "2026-12-12T11:00:00.000Z",
+            updatedAt: observedAt,
             caughtUp: true,
+            blockedUntil: null,
             gaps: [],
           },
         },
@@ -49,19 +52,6 @@ export const test = base.extend({
     );
     await page.route(/\/api\/v1\/characters\/\d+$/, (route) =>
       route.fulfill({ json: { corporationId: 98000001, allianceId: null } }),
-    );
-    await page.route("**/api/activity/recent-kills?*", (route) =>
-      route.fulfill({
-        json: {
-          kills: [],
-          records: [],
-          recordsTruncated: false,
-          since: "2026-12-12T11:30:00.000Z",
-          truncated: false,
-          personalized: true,
-          observedAt,
-        },
-      }),
     );
     await page.route("**/api/intel/reports?*", (route) =>
       route.fulfill({ json: { reports: [], personalized: true, observedAt } }),

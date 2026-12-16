@@ -220,6 +220,7 @@ test("the universe map switches dot colour mode to activity and back (server moc
   const hotRegions = new Set(["Black Rise", "The Bleak Lands", "Metropolis", "Catch"]);
   const flashpointRegions = new Set(["Placid", "Syndicate", "Providence", "Fountain"]);
 
+  const activityObservedAt = "2026-12-09T09:00:00.000Z";
   const activitySystems = universe.systems.flatMap((system) => {
     if (system.securityBand === "wormhole") return [];
     const region = regionNameById.get(system.regionId);
@@ -232,7 +233,7 @@ test("the universe map switches dot colour mode to activity and back (server moc
           shipKills: 4,
           podKills: 2,
           npcKills: 10,
-          recentKills: 2,
+          observedAt: activityObservedAt,
         },
       ];
     }
@@ -244,7 +245,7 @@ test("the universe map switches dot colour mode to activity and back (server moc
           shipKills: 2,
           podKills: 0,
           npcKills: 5,
-          recentKills: 0,
+          observedAt: activityObservedAt,
         },
       ];
     }
@@ -256,7 +257,7 @@ test("the universe map switches dot colour mode to activity and back (server moc
           shipKills: 0,
           podKills: 0,
           npcKills: 40,
-          recentKills: 0,
+          observedAt: activityObservedAt,
         },
       ];
     }
@@ -267,7 +268,7 @@ test("the universe map switches dot colour mode to activity and back (server moc
   await page.route("**/api/v1/system-activities", (route) => {
     activityRequests += 1;
     return route.fulfill({
-      json: { systems: activitySystems, observedAt: "2026-12-09T09:00:00.000Z" },
+      json: { systemActivities: activitySystems },
     });
   });
 

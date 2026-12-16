@@ -398,16 +398,7 @@ paths:
                     items: { $ref: "#/components/schemas/SystemActivity" }
         "401": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
-  # ---- Legacy operations kept at their current paths until removed in R5-R8 ----
-  /api/activity/recent-kills:
-    get:
-      summary: Legacy. Recent killmails of the last minutes (replaced by the file)
-      x-legacy: R6
-      parameters:
-        - { name: minutes, in: query, schema: { type: integer } }
-      responses:
-        "200": { description: The current type RecentKillsResponse }
-        "401": { $ref: "#/components/responses/Error" }
+  # ---- Legacy operations kept at their current paths until removed in R7-R8 ----
   /api/threats/gangs:
     get:
       summary: Legacy. Detected gangs (moves to the browser)

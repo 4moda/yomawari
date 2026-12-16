@@ -16,12 +16,12 @@ function entry(
     shipKills: counts.shipKills ?? 0,
     podKills: counts.podKills ?? 0,
     npcKills: counts.npcKills ?? 0,
-    recentKills: counts.recentKills ?? 0,
+    observedAt: counts.observedAt ?? "2026-12-09T09:00:00.000Z",
   };
 }
 
-function response(...systems: SystemActivityDto[]): SystemActivityResponse {
-  return { systems, observedAt: "2026-12-09T09:00:00.000Z" };
+function response(...systemActivities: SystemActivityDto[]): SystemActivityResponse {
+  return { systemActivities };
 }
 
 function render(fake: Pick<ActivityApi, "systems">, enabled: boolean, strict = false) {

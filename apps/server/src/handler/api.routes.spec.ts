@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
-import { ACTIVITY_RECENT_KILLS_PATH, ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
+import { ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
 import { apiError } from "@yomawari/shared/api-error";
 import {
   AUTH_CALLBACK_PATH,
@@ -168,29 +168,18 @@ const jumpBridges: ApiControllers["jumpBridges"] = {
 };
 
 const activity: ApiControllers["activity"] = {
-  recentKills: (_query, viewer) =>
-    Promise.resolve({
-      kills: [],
-      records: [],
-      recordsTruncated: false,
-      since: "2026-12-08T11:45:00.000Z",
-      truncated: false,
-      personalized: viewer !== null,
-      observedAt: "2026-12-08T12:00:00.000Z",
-    }),
   systems: () =>
     Promise.resolve({
-      systems: [
+      systemActivities: [
         {
           systemId: 30000142,
           shipJumps: 900,
           shipKills: 2,
           podKills: 1,
           npcKills: 15,
-          recentKills: 1,
+          observedAt: "2026-12-08T12:00:00.000Z",
         },
       ],
-      observedAt: "2026-12-08T12:00:00.000Z",
     }),
 };
 
@@ -965,22 +954,22 @@ describe("createApiRoutes", () => {
     ).toMatchObject({ status: 401 });
   });
 
-  it("routes GET /api/activity/systems to the activity controller and maps unavailable to 503", async () => {
+  it("routes GET /api/v1/system-activities to the activity controller with privateCache and maps unavailable to 503", async () => {
     expect(await route(ACTIVITY_SYSTEMS_PATH).handle(noCookies)).toEqual({
       status: 200,
       body: {
-        systems: [
+        systemActivities: [
           {
             systemId: 30000142,
             shipJumps: 900,
             shipKills: 2,
             podKills: 1,
             npcKills: 15,
-            recentKills: 1,
+            observedAt: "2026-12-08T12:00:00.000Z",
           },
         ],
-        observedAt: "2026-12-08T12:00:00.000Z",
       },
+      privateCache: true,
     });
 
     const failingTable = createApiRoutes(
@@ -1001,43 +990,8 @@ describe("createApiRoutes", () => {
       body: {
         error: { code: "unavailable", message: "System activity data is temporarily unavailable" },
       },
-    });
-  });
-
-  it("routes GET /api/activity/recent-kills, with 503 while there is no data", async () => {
-    const recent = find("GET", ACTIVITY_RECENT_KILLS_PATH);
-    const observedAt = "2026-12-08T12:00:00.000Z";
-
-    expect(await recent.handle(noCookies)).toEqual({
-      status: 200,
-      body: {
-        kills: [],
-        records: [],
-        recordsTruncated: false,
-        since: "2026-12-08T11:45:00.000Z",
-        truncated: false,
-        personalized: false,
-        observedAt,
-      },
-      cookies: [],
       noStore: true,
     });
-    expect(await recent.handle({ query: {}, cookies: { yomawari_session: "s1" } })).toMatchObject({
-      body: { personalized: true },
-    });
-
-    const failingTable = createApiRoutes(
-      {
-        ...controllers,
-        activity: {
-          ...activity,
-          recentKills: () => Promise.resolve(apiError("unavailable", "No data")),
-        },
-      },
-      { secureCookies: false },
-    );
-    const failing = find("GET", ACTIVITY_RECENT_KILLS_PATH, failingTable);
-    expect((await failing.handle(noCookies)).status).toBe(503);
   });
 
   it("routes POST /api/local/analyze with optional auth, noStore, stale cookie cleanup, and 400", async () => {

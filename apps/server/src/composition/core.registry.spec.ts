@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { ACTIVITY_SOURCE_TOKEN } from "../application/activity/activity-source.port";
-import { FRIEND_SOURCE_TOKEN } from "../application/activity/friend-source.port";
 import { KILLMAIL_SOURCE_TOKEN } from "../application/activity/killmail-source.port";
 import { SHIP_GROUP_SOURCE_TOKEN } from "../application/activity/ship-group-source.port";
 import { EsiActivityClient } from "../infrastructure/activity/esi-activity.client";
@@ -152,27 +151,6 @@ describe("registerCore", () => {
 
 // What the consumers decide is tested beside them; here only that the data gets through.
 describe("registerCore adapters", () => {
-  it("answers Activity's friends from the viewer's contacts", async () => {
-    const container = withMemoryStorage(null);
-    container.register(CONTACTS_SOURCE_TOKEN, {
-      useValue: {
-        fetchAffiliation: () => Promise.resolve({ corporationId: 98000001, allianceId: null }),
-        fetchContacts: () => Promise.resolve([]),
-      },
-    });
-
-    const check = await container.resolve(FRIEND_SOURCE_TOKEN).friendsOf({
-      characterId: toCharacterId(91000001),
-      accessToken: "token",
-      scopes: [],
-    });
-
-    expect(check.personalized).toBe(true);
-    expect(check.relationOf({ characterId: 4, corporationId: 98000001, allianceId: null })).toBe(
-      "friendly",
-    );
-  });
-
   it("gives Threat the killmails and the roles of ship groups", async () => {
     const container = withMemoryStorage(null);
     const fetchRecentKills = vi.fn(() => Promise.resolve([]));

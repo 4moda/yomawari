@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ACTIVITY_RECENT_KILLS_PATH, ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
+import { ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
 import {
   AUTH_CALLBACK_PATH,
   AUTH_LOGIN_PATH,
@@ -22,8 +22,6 @@ import {
   ACTIVITY_SOURCE_TOKEN,
   type ActivitySource,
 } from "./application/activity/activity-source.port";
-import { ENTITY_NAME_SOURCE_TOKEN } from "./application/activity/entity-name-source.port";
-import { SHIP_GROUP_SOURCE_TOKEN } from "./application/activity/ship-group-source.port";
 import {
   KILLMAIL_SOURCE_TOKEN,
   type KillmailSource,
@@ -949,9 +947,8 @@ describe("createApp diplomacy", () => {
 });
 
 describe("createApp activity", () => {
-  it("serves merged ESI activity and recent kills sorted by systemId ascending", async () => {
+  it("serves ESI activity sorted by systemId ascending", async () => {
     const now = new Date();
-    const tenMinutesAgo = new Date(now.getTime() - 10 * 60 * 1000);
     const stubActivity: ActivitySource = {
       fetchSystemActivity: () =>
         Promise.resolve([
@@ -973,66 +970,23 @@ describe("createApp activity", () => {
           }),
         ]),
     };
-    const stubKillmails: KillmailSource = {
-      blockedUntil: () => null,
-      historySince: () => null,
-      fetchRecentKills: () =>
-        Promise.resolve([
-          createKillmail({
-            id: 5001,
-            occurredAt: tenMinutesAgo,
-            systemId: 30000145,
-            victim: {
-              characterId: 90000001,
-              corporationId: 98000001,
-              allianceId: null,
-              shipTypeId: 603,
-              shipGroupId: 25,
-            },
-            attackers: [],
-            totalValue: 1_000_000,
-          }),
-          createKillmail({
-            id: 5002,
-            occurredAt: tenMinutesAgo,
-            systemId: 30000144,
-            victim: {
-              characterId: null,
-              corporationId: null,
-              allianceId: null,
-              shipTypeId: null,
-              shipGroupId: null,
-            },
-            attackers: [],
-            totalValue: 500_000,
-          }),
-        ]),
-    };
 
     const container = createContainer(starMap, auth(true));
     container.register(ACTIVITY_SOURCE_TOKEN, { useValue: stubActivity });
-    container.register(KILLMAIL_SOURCE_TOKEN, { useValue: stubKillmails });
     const app = createAppFromContainer(container, auth(true));
 
     const response = await app.request(ACTIVITY_SYSTEMS_PATH, { headers: await loginHeaders(app) });
     expect(response.status).toBe(200);
-    const body = (await response.json()) as { systems: unknown[]; observedAt: string };
-    expect(body.systems).toEqual([
+    expect(response.headers.get("cache-control")).toBe("private, max-age=300");
+    const body = (await response.json()) as { systemActivities: unknown[] };
+    expect(body.systemActivities).toEqual([
       {
         systemId: 30000142,
         shipJumps: 900,
         shipKills: 0,
         podKills: 0,
         npcKills: 5,
-        recentKills: 0,
-      },
-      {
-        systemId: 30000144,
-        shipJumps: 0,
-        shipKills: 0,
-        podKills: 0,
-        npcKills: 0,
-        recentKills: 1,
+        observedAt: now.toISOString(),
       },
       {
         systemId: 30000145,
@@ -1040,65 +994,17 @@ describe("createApp activity", () => {
         shipKills: 2,
         podKills: 1,
         npcKills: 15,
-        recentKills: 1,
+        observedAt: now.toISOString(),
       },
     ]);
-    expect(Number.isFinite(Date.parse(body.observedAt))).toBe(true);
   });
 
-  it("still returns ESI stats when the recent killmail source fails, and returns 503 when ESI fails", async () => {
+  it("returns 503 when ESI fails", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const now = new Date();
-    const container = createContainer(starMap, auth(true));
-    container.register(ACTIVITY_SOURCE_TOKEN, {
-      useValue: {
-        fetchSystemActivity: () =>
-          Promise.resolve([
-            createSystemActivity({
-              systemId: 30000142,
-              shipJumps: 100,
-              shipKills: 1,
-              podKills: 0,
-              npcKills: 2,
-              observedAt: now,
-            }),
-          ]),
-      },
-    });
-    container.register(KILLMAIL_SOURCE_TOKEN, {
-      useValue: {
-        blockedUntil: () => null,
-        historySince: () => null,
-        fetchRecentKills: () => Promise.reject(new Error("zKillboard answered 503")),
-      },
-    });
-    const app = createAppFromContainer(container, auth(true));
-
-    const degraded = await app.request(ACTIVITY_SYSTEMS_PATH, { headers: await loginHeaders(app) });
-    expect(degraded.status).toBe(200);
-    const degradedBody = (await degraded.json()) as { systems: unknown[] };
-    expect(degradedBody.systems).toEqual([
-      {
-        systemId: 30000142,
-        shipJumps: 100,
-        shipKills: 1,
-        podKills: 0,
-        npcKills: 2,
-        recentKills: 0,
-      },
-    ]);
-
     const failingContainer = createContainer(starMap, auth(true));
     failingContainer.register(ACTIVITY_SOURCE_TOKEN, {
       useValue: {
         fetchSystemActivity: () => Promise.reject(new Error("ESI answered 503")),
-      },
-    });
-    failingContainer.register(KILLMAIL_SOURCE_TOKEN, {
-      useValue: {
-        fetchRecentKills: () => Promise.resolve([]),
-        blockedUntil: () => null,
-        historySince: () => null,
       },
     });
     const failingApp = createAppFromContainer(failingContainer, auth(true));
@@ -1112,55 +1018,6 @@ describe("createApp activity", () => {
         code: "unavailable",
         message: "System activity data is temporarily unavailable",
       },
-    });
-  });
-});
-
-describe("createApp recent kills", () => {
-  it("serves the recent kills of the killmail source with names", async () => {
-    const occurredAt = new Date(Date.now() - 60_000);
-    const nobody = {
-      characterId: null,
-      corporationId: null,
-      allianceId: null,
-      shipTypeId: null,
-      shipGroupId: null,
-    };
-    const container = createContainer(starMap, auth(true));
-    container.register(KILLMAIL_SOURCE_TOKEN, {
-      useValue: {
-        blockedUntil: () => null,
-        historySince: () => null,
-        fetchRecentKills: () =>
-          Promise.resolve([
-            createKillmail({
-              id: 5001,
-              occurredAt,
-              systemId: 30000145,
-              victim: { ...nobody, shipTypeId: 603 },
-              attackers: [{ ...nobody, characterId: 91000002 }],
-              totalValue: 1000,
-            }),
-          ]),
-      },
-    });
-    container.register(ENTITY_NAME_SOURCE_TOKEN, {
-      useValue: { resolveNames: () => Promise.resolve(new Map([[603, "Merlin"]])) },
-    });
-    container.register(SHIP_GROUP_SOURCE_TOKEN, {
-      useValue: { resolveShipGroups: () => Promise.resolve(new Map([[603, 25]])) },
-    });
-    const app = createAppFromContainer(container, auth(true));
-
-    const response = await app.request(ACTIVITY_RECENT_KILLS_PATH, {
-      headers: await loginHeaders(app),
-    });
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-      kills: [
-        { killmailId: 5001, systemId: 30000145, victimShipGroupId: 25, victimShipName: "Merlin" },
-      ],
     });
   });
 });

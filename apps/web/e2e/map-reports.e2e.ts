@@ -1,5 +1,5 @@
 import { expect, test } from "./support/browser.fixture";
-import { answer, nobody, report, side } from "./support/recent-kills";
+import { latestFile, nobody, report, side } from "./support/recent-kills";
 import { openSearch } from "./support/system-search";
 
 test("the universe map marks enemies seen and enemy losses (server mocked)", async ({ page }) => {
@@ -12,9 +12,24 @@ test("the universe map marks enemies seen and enemy losses (server mocked)", asy
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
     }),
   );
-  await page.route("**/api/activity/recent-kills?*", (route) =>
+  await page.route("**/api/v1/characters/*/contact-lists", (route) =>
     route.fulfill({
-      json: answer([
+      json: {
+        contactLists: [
+          {
+            source: "character",
+            entries: [
+              { targetKind: "character", targetId: 20, standing: -10 },
+              { targetKind: "character", targetId: 60, standing: -10 },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+  await page.route("**/killmails/v1/latest.json", (route) =>
+    route.fulfill({
+      json: latestFile([
         // Jita: three new enemies and a loss.
         report(30000142, side(10, [25, 26, 27], 90), side(20, [25], 150)),
         // Perimeter: eight a while ago, shown as a number.
@@ -96,9 +111,9 @@ test("the player's portrait leaves the report on its own system in sight (server
     }),
   );
   // Six new enemies in Jita, shown as a number at the top of the ring.
-  await page.route("**/api/activity/recent-kills?*", (route) =>
+  await page.route("**/killmails/v1/latest.json", (route) =>
     route.fulfill({
-      json: answer([report(30000142, side(10, [25, 25, 26, 26, 27, 27], 90), nobody)]),
+      json: latestFile([report(30000142, side(10, [25, 25, 26, 26, 27, 27], 90), nobody)]),
     }),
   );
 
@@ -131,9 +146,9 @@ test("a full report card stays inside the map near mid-height (server mocked)", 
   );
   // Ten enemies and ten losses, each with a line of its own.
   const ten = [25, 25, 25, 25, 26, 26, 26, 27, 27, 27];
-  await page.route("**/api/activity/recent-kills?*", (route) =>
+  await page.route("**/killmails/v1/latest.json", (route) =>
     route.fulfill({
-      json: answer([report(30000142, side(100, ten, 90), side(200, ten, 150))]),
+      json: latestFile([report(30000142, side(100, ten, 90), side(200, ten, 150))]),
     }),
   );
 

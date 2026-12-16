@@ -6,15 +6,17 @@ function answering(status: number, body: unknown) {
   return vi.fn<typeof fetch>(() => Promise.resolve(Response.json(body, { status })));
 }
 
+const observedAt = "2026-12-09T09:00:00.000Z";
+
 const sample: SystemActivityResponse = {
-  systems: [
+  systemActivities: [
     {
       systemId: 30000142,
       shipJumps: 420,
       shipKills: 2,
       podKills: 1,
       npcKills: 15,
-      recentKills: 0,
+      observedAt,
     },
     {
       systemId: 30002813,
@@ -22,10 +24,9 @@ const sample: SystemActivityResponse = {
       shipKills: 4,
       podKills: 2,
       npcKills: 0,
-      recentKills: 3,
+      observedAt,
     },
   ],
-  observedAt: "2026-12-09T09:00:00.000Z",
 };
 
 describe("ActivityApiClient", () => {
@@ -50,7 +51,7 @@ describe("ActivityApiClient", () => {
           names: {},
           tickers: {},
           killmails: [],
-          generatedAt: "2026-12-09T09:00:00.000Z",
+          generatedAt: observedAt,
           coverage: {
             since: "2026-12-09T08:00:00.000Z",
             collectingSince: "2026-12-09T08:00:00.000Z",
@@ -74,8 +75,8 @@ describe("ActivityApiClient", () => {
     expect(result).toEqual({ kind: "error", code: "unavailable" });
   });
 
-  it("accepts an empty systems list", async () => {
-    const empty: SystemActivityResponse = { systems: [], observedAt: "2026-12-09T09:00:00.000Z" };
+  it("accepts an empty systemActivities list", async () => {
+    const empty: SystemActivityResponse = { systemActivities: [] };
 
     expect(await new ActivityApiClient(answering(200, empty)).systems()).toEqual({
       kind: "ok",
@@ -93,40 +94,32 @@ describe("ActivityApiClient", () => {
   });
 
   it.each([
-    ["no systems list", 200, { observedAt: "2026-12-09T09:00:00.000Z" }],
-    ["missing observedAt", 200, { systems: [] }],
+    ["no systemActivities list", 200, {}],
+    [
+      "missing observedAt on an entry",
+      200,
+      {
+        systemActivities: [
+          { systemId: 30000142, shipJumps: 0, shipKills: 0, podKills: 0, npcKills: 0 },
+        ],
+      },
+    ],
     [
       "a negative count",
       200,
       {
-        systems: [
-          {
-            systemId: 30000142,
-            shipJumps: -1,
-            shipKills: 0,
-            podKills: 0,
-            npcKills: 0,
-            recentKills: 0,
-          },
+        systemActivities: [
+          { systemId: 30000142, shipJumps: -1, shipKills: 0, podKills: 0, npcKills: 0, observedAt },
         ],
-        observedAt: "2026-12-09T09:00:00.000Z",
       },
     ],
     [
       "a non-integer system id",
       200,
       {
-        systems: [
-          {
-            systemId: 1.5,
-            shipJumps: 0,
-            shipKills: 0,
-            podKills: 0,
-            npcKills: 0,
-            recentKills: 0,
-          },
+        systemActivities: [
+          { systemId: 1.5, shipJumps: 0, shipKills: 0, podKills: 0, npcKills: 0, observedAt },
         ],
-        observedAt: "2026-12-09T09:00:00.000Z",
       },
     ],
     ["a failed status without an error body", 502, sample],
@@ -153,67 +146,80 @@ describe("ActivityApiClient", () => {
     });
   });
 
-  it("passes on when the server says it will try again", async () => {
-    const retryAt = "2026-12-12T13:00:00.000Z";
-    const body = { error: { code: "unavailable", message: "blocked", retryAt } };
-    const client = new ActivityApiClient(() =>
-      Promise.resolve(new Response(JSON.stringify(body), { status: 503 })),
-    );
+  it("loads recent kills from latest.json with an abort signal", async () => {
+    const fetchFn = vi.fn<typeof fetch>((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url === "/api/v1/sessions/current") {
+        return Promise.resolve(Response.json({ session: null }));
+      }
+      if (url === "/killmails/v1/latest.json") {
+        return Promise.resolve(
+          Response.json({
+            v: 1,
+            generatedAt: "2026-12-12T12:00:00.000Z",
+            names: {},
+            tickers: {},
+            killmails: [],
+            coverage: {
+              since: "2026-12-12T11:00:00.000Z",
+              collectingSince: "2026-12-12T11:00:00.000Z",
+              caughtUp: true,
+              blockedUntil: null,
+              gaps: [],
+            },
+          }),
+        );
+      }
+      return Promise.resolve(new Response(null, { status: 404 }));
+    });
+    const client = new ActivityApiClient(fetchFn);
 
-    expect(await client.recentKills(30)).toStrictEqual({
+    expect(await client.recentKills(30)).toEqual({
+      kind: "ok",
+      value: {
+        kills: [],
+        records: [],
+        recordsTruncated: false,
+        since: "2026-12-12T11:00:00.000Z",
+        truncated: false,
+        personalized: false,
+        observedAt: "2026-12-12T12:00:00.000Z",
+      },
+    });
+    expect(fetchFn).toHaveBeenCalledWith("/killmails/v1/latest.json", expect.anything());
+    // It gives up in time, so that the polling goes on.
+    expect(fetchFn.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("passes on coverage.blockedUntil as retryAt", async () => {
+    const retryAt = "2026-12-12T13:00:00.000Z";
+    const fetchFn = vi.fn<typeof fetch>((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url === "/api/v1/sessions/current") {
+        return Promise.resolve(Response.json({ session: null }));
+      }
+      return Promise.resolve(
+        Response.json({
+          v: 1,
+          generatedAt: "2026-12-12T12:00:00.000Z",
+          names: {},
+          tickers: {},
+          killmails: [],
+          coverage: {
+            since: "2026-12-12T11:00:00.000Z",
+            collectingSince: "2026-12-12T11:00:00.000Z",
+            caughtUp: true,
+            blockedUntil: retryAt,
+            gaps: [],
+          },
+        }),
+      );
+    });
+
+    expect(await new ActivityApiClient(fetchFn).recentKills(30)).toStrictEqual({
       kind: "error",
       code: "unavailable",
       retryAt,
     });
-  });
-
-  it("reads the recent kills and rejects a body of another shape", async () => {
-    const who = {
-      characterId: 91000001,
-      name: "Some Pilot",
-      corporationId: 98000001,
-      corporationName: null,
-      allianceId: null,
-      allianceName: null,
-      shipTypeId: null,
-      shipGroupId: null,
-      shipName: null,
-    };
-    const body = {
-      kills: [],
-      records: [
-        {
-          killmailId: 1,
-          systemId: 30000142,
-          occurredAt: "2026-12-12T11:59:00.000Z",
-          pod: null,
-          victim: { ...who, ticker: "TICK", standing: "bad" },
-          attackers: {
-            playerCount: 1,
-            friendlyCount: 1,
-            ships: [],
-            pilots: [{ ...who, ticker: null, friendly: true }],
-          },
-        },
-      ],
-      recordsTruncated: false,
-      since: "2026-12-12T11:45:00.000Z",
-      truncated: false,
-      personalized: false,
-      observedAt: "2026-12-12T12:00:00.000Z",
-    };
-    const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(Response.json(body)));
-    const client = new ActivityApiClient(fetchFn);
-
-    expect(await client.recentKills(30)).toEqual({ kind: "ok", value: body });
-    expect(fetchFn).toHaveBeenCalledWith(
-      "/api/activity/recent-kills?minutes=30",
-      expect.anything(),
-    );
-    // It gives up in time, so that the polling goes on.
-    expect(fetchFn.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
-
-    fetchFn.mockResolvedValueOnce(Response.json({ kills: [{}] }));
-    expect(await client.recentKills(30)).toEqual({ kind: "error", code: "internal" });
   });
 });

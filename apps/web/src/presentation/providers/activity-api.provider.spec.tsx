@@ -4,8 +4,7 @@ import type { ActivityApi } from "../../application/activity-api.port";
 import { ActivityApiProvider, useActivityApi } from "./activity-api.provider";
 
 const api: ActivityApi = {
-  systems: () =>
-    Promise.resolve({ kind: "ok", value: { systems: [], observedAt: "2026-12-09T09:00:00.000Z" } }),
+  systems: () => Promise.resolve({ kind: "ok", value: { systemActivities: [] } }),
   recentKills: () => Promise.resolve({ kind: "error", code: "unavailable" }),
   systemKills: () => Promise.resolve({ kind: "error", code: "unavailable" }),
 };
