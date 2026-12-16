@@ -108,6 +108,46 @@ describe("loadRecentKills", () => {
     });
   });
 
+  it.each(["profile", "contacts"])("recovers when the %s request stalls", async (stalled) => {
+    const controller = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
+    try {
+      let reached!: () => void;
+      const waiting = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      const fetchFn = vi.fn<typeof fetch>((input, init) => {
+        const url = typeof input === "string" ? input : "";
+        if (url === "/api/v1/sessions/current")
+          return Promise.resolve(ok({ session: { characterId: 91000001 } }));
+        if (url === "/killmails/v1/latest.json") return Promise.resolve(ok(latestBody()));
+        const isContacts = url.endsWith("/contact-lists");
+        if ((stalled === "contacts") === isContacts) {
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              reject(new Error("aborted"));
+            });
+            reached();
+          });
+        }
+        return Promise.resolve(
+          isContacts ? ok({ contactLists: [] }) : ok({ corporationId: 98000001, allianceId: null }),
+        );
+      });
+      const result = loadRecentKills(fetchFn, 10);
+      await waiting;
+      controller.abort();
+      const answer = await result;
+      expect(answer.kind).toBe("ok");
+      if (answer.kind === "ok") {
+        expect(answer.value.personalized).toBe(false);
+        if (stalled === "contacts") expect(answer.value.kills[0]?.losses.friendlyCount).toBe(1);
+      }
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
   it("refreshes the session and retries latest.json after a 403", async () => {
     let latestCalls = 0;
     const fetchFn = vi.fn<typeof fetch>((input) => {

@@ -72,6 +72,7 @@ export async function loadRecentKills(
     const { characterId, affiliation, lists, personalized } = await loadViewerStanding(
       fetchFn,
       sessionResponse,
+      signal,
     );
     const cutoff = new Date(Date.parse(live.generatedAt) - minutes * 60_000);
     const assembled = assembleRecentKillsDto(live.killmails, live.names, live.tickers, cutoff, {
