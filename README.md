@@ -12,7 +12,7 @@ Situational awareness for EVE Online pilots, in the browser.
 
 Choose your EVE chat log folder once, and the browser reads your intel channels and sends them to the server, without copy and paste. Your location comes from EVE SSO. Local chat logs are not read.
 
-> Status: early development, built for personal use. It runs on your own PC. See [docs/](docs/) (mostly in Japanese) and the [roadmap](docs/roadmap.md).
+> Status: early development, built for personal use. It runs on your own PC. See [docs/](docs/) (mostly in Japanese) and the [GitHub milestones](https://github.com/4moda/yomawari/milestones).
 >
 > No open-source licence is granted: you may read the code, but not reuse it without permission.
 

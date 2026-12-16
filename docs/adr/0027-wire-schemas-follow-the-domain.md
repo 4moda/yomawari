@@ -51,4 +51,4 @@ REST の本文や WebSocket・SNS のメッセージが画面ごとの都合に�
 
 - ドメインを `packages/domain` に移す時（[ADR 0029](0029-shared-domain-package.md)）は、3 つの仕様書の `x-domain` のパスを更新する。
 - ドメインの名前を変えるとパスとスキーマも変わる（`/v1` のリファクタリング中は自由に変更し、本番リリース後は版を上げる）。
-- 未決の用語の質問は [refactoring-plan.md](../cloud/refactoring-plan.md#用語の質問利用者に決めてほしい) にまとめる。
+- 未決の用語の質問は [Issue #211](https://github.com/4moda/yomawari/issues/211) にまとめる。

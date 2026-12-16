@@ -3,7 +3,7 @@
 # A CI check keeps every path here starting with /api/, and keeps this spec 1-to-1 with Hono's route
 # table (docs/adr/0028). In the cloud, API Gateway HTTP API proxies /api/{proxy+} to one Hono Lambda.
 # Reasons for the decisions: docs/adr/0020-0029; the overall picture: docs/cloud/architecture.md.
-#   x-planned: not built yet; names the step of refactoring-plan.md that adds it.
+#   x-planned: not built yet; names the step that adds it (tracked in issue #212).
 #   x-legacy: a current operation kept at its current path until the named step removes it.
 #   Every schema has x-group: entity and value (the domain model's, named as in
 #   packages/domain/src, with x-domain naming the file), concept (not in the domain yet),
@@ -18,7 +18,7 @@ info:
 
     この仕様書と、server の Hono のルーティングの表は、**1対1**です（メソッドとパス、返す状態コード。CI が両方向で確かめます。ADR 0028）。クラウドでは API Gateway HTTP API が `/api/{proxy+}` で 1 つの Hono Lambda にプロキシします。パスはすべて `/api/` で始まります（CI が確かめます）。
 
-    仕様書の印: `x-planned: <手順>`（まだ作っていない操作。検査から外す）、`x-legacy: <手順>`（その手順で消える今の操作。今のパスのまま残し、状態コードは比べない）。手元の server は、この仕様書の全部の操作を同じ契約で守ります。ただし `sovereignties` と `system-activities` の本文は R5・R6 の後の形で、それまでは今の形で返します（refactoring-plan.md）。
+    仕様書の印: `x-planned: <手順>`（まだ作っていない操作。検査から外す）、`x-legacy: <手順>`（その手順で消える今の操作。今のパスのまま残し、状態コードは比べない）。手元の server は、この仕様書の全部の操作を同じ契約で守ります。`system-activities` の本文は R6 の完了後の形です。移行は [Issue #205](https://github.com/4moda/yomawari/issues/205) で追跡します。
 
     パスは、ドメインモデルの名前（docs/domain/glossary.md）の複数形です。入れ子にするのは、持ち主が
     いる時だけです（`/characters/{characterId}/settings`）。パスに動詞は入れず、操作は HTTP のメソッド
