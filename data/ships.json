@@ -1,12 +1,13 @@
 {
   "formatVersion": 1,
   "sde": {
-    "buildNumber": 3820848,
-    "releaseDate": "2026-12-11T11:07:25Z"
+    "buildNumber": 3851707,
+    "releaseDate": "2026-12-16T11:08:33Z"
   },
   "ships": [
     {
       "id": 582,
+      "groupId": 25,
       "names": {
         "en": "Bantam",
         "ja": "バンタム",
@@ -15,6 +16,7 @@
     },
     {
       "id": 583,
+      "groupId": 25,
       "names": {
         "en": "Condor",
         "ja": "コンドール",
@@ -23,6 +25,7 @@
     },
     {
       "id": 584,
+      "groupId": 25,
       "names": {
         "en": "Griffin",
         "ja": "グリフィン",
@@ -31,6 +34,7 @@
     },
     {
       "id": 585,
+      "groupId": 25,
       "names": {
         "en": "Slasher",
         "ja": "スラッシャー",
@@ -39,6 +43,7 @@
     },
     {
       "id": 586,
+      "groupId": 25,
       "names": {
         "en": "Probe",
         "ja": "プローブ",
@@ -47,6 +52,7 @@
     },
     {
       "id": 587,
+      "groupId": 25,
       "names": {
         "en": "Rifter",
         "ja": "リフター",
@@ -55,6 +61,7 @@
     },
     {
       "id": 588,
+      "groupId": 237,
       "names": {
         "en": "Reaper",
         "ja": "リーパー",
@@ -63,6 +70,7 @@
     },
     {
       "id": 589,
+      "groupId": 25,
       "names": {
         "en": "Executioner",
         "ja": "エクスキューショナー",
@@ -71,6 +79,7 @@
     },
     {
       "id": 590,
+      "groupId": 25,
       "names": {
         "en": "Inquisitor",
         "ja": "インクイジター",
@@ -79,6 +88,7 @@
     },
     {
       "id": 591,
+      "groupId": 25,
       "names": {
         "en": "Tormentor",
         "ja": "トーメンター",
@@ -87,6 +97,7 @@
     },
     {
       "id": 592,
+      "groupId": 25,
       "names": {
         "en": "Navitas",
         "ja": "ナビタス",
@@ -95,6 +106,7 @@
     },
     {
       "id": 593,
+      "groupId": 25,
       "names": {
         "en": "Tristan",
         "ja": "トリスタン",
@@ -103,6 +115,7 @@
     },
     {
       "id": 594,
+      "groupId": 25,
       "names": {
         "en": "Incursus",
         "ja": "インカーサス",
@@ -111,6 +124,7 @@
     },
     {
       "id": 596,
+      "groupId": 237,
       "names": {
         "en": "Impairor",
         "ja": "インパロール",
@@ -119,6 +133,7 @@
     },
     {
       "id": 597,
+      "groupId": 25,
       "names": {
         "en": "Punisher",
         "ja": "パニッシャー",
@@ -127,6 +142,7 @@
     },
     {
       "id": 598,
+      "groupId": 25,
       "names": {
         "en": "Breacher",
         "ja": "ブリーチャー",
@@ -135,6 +151,7 @@
     },
     {
       "id": 599,
+      "groupId": 25,
       "names": {
         "en": "Burst",
         "ja": "バースト",
@@ -143,6 +160,7 @@
     },
     {
       "id": 601,
+      "groupId": 237,
       "names": {
         "en": "Ibis",
         "ja": "イビス",
@@ -151,6 +169,7 @@
     },
     {
       "id": 602,
+      "groupId": 25,
       "names": {
         "en": "Kestrel",
         "ja": "ケストレル",
@@ -159,6 +178,7 @@
     },
     {
       "id": 603,
+      "groupId": 25,
       "names": {
         "en": "Merlin",
         "ja": "マーリン",
@@ -167,6 +187,7 @@
     },
     {
       "id": 605,
+      "groupId": 25,
       "names": {
         "en": "Heron",
         "ja": "ヘロン",
@@ -175,6 +196,7 @@
     },
     {
       "id": 606,
+      "groupId": 237,
       "names": {
         "en": "Velator",
         "ja": "ベラター",
@@ -183,6 +205,7 @@
     },
     {
       "id": 607,
+      "groupId": 25,
       "names": {
         "en": "Imicus",
         "ja": "イミュカス",
@@ -191,6 +214,7 @@
     },
     {
       "id": 608,
+      "groupId": 25,
       "names": {
         "en": "Atron",
         "ja": "アトロン",
@@ -199,6 +223,7 @@
     },
     {
       "id": 609,
+      "groupId": 25,
       "names": {
         "en": "Maulus",
         "ja": "マウルス",
@@ -207,6 +232,7 @@
     },
     {
       "id": 615,
+      "groupId": 237,
       "names": {
         "en": "Immolator",
         "ja": "イモレイター",
@@ -215,6 +241,7 @@
     },
     {
       "id": 617,
+      "groupId": 237,
       "names": {
         "en": "Echo",
         "ja": "エコー",
@@ -223,6 +250,7 @@
     },
     {
       "id": 620,
+      "groupId": 26,
       "names": {
         "en": "Osprey",
         "ja": "オスプレイ",
@@ -231,6 +259,7 @@
     },
     {
       "id": 621,
+      "groupId": 26,
       "names": {
         "en": "Caracal",
         "ja": "カラカル",
@@ -239,6 +268,7 @@
     },
     {
       "id": 622,
+      "groupId": 26,
       "names": {
         "en": "Stabber",
         "ja": "スタッバー",
@@ -247,6 +277,7 @@
     },
     {
       "id": 623,
+      "groupId": 26,
       "names": {
         "en": "Moa",
         "ja": "モア",
@@ -255,6 +286,7 @@
     },
     {
       "id": 624,
+      "groupId": 26,
       "names": {
         "en": "Maller",
         "ja": "モーラー",
@@ -263,6 +295,7 @@
     },
     {
       "id": 625,
+      "groupId": 26,
       "names": {
         "en": "Augoror",
         "ja": "オーゴロー",
@@ -271,6 +304,7 @@
     },
     {
       "id": 626,
+      "groupId": 26,
       "names": {
         "en": "Vexor",
         "ja": "ベクサー",
@@ -279,6 +313,7 @@
     },
     {
       "id": 627,
+      "groupId": 26,
       "names": {
         "en": "Thorax",
         "ja": "ソーラックス",
@@ -287,6 +322,7 @@
     },
     {
       "id": 628,
+      "groupId": 26,
       "names": {
         "en": "Arbitrator",
         "ja": "アービトレイター",
@@ -295,6 +331,7 @@
     },
     {
       "id": 629,
+      "groupId": 26,
       "names": {
         "en": "Rupture",
         "ja": "ラプチャー",
@@ -303,6 +340,7 @@
     },
     {
       "id": 630,
+      "groupId": 26,
       "names": {
         "en": "Bellicose",
         "ja": "ベリコース",
@@ -311,6 +349,7 @@
     },
     {
       "id": 631,
+      "groupId": 26,
       "names": {
         "en": "Scythe",
         "ja": "サイス",
@@ -319,6 +358,7 @@
     },
     {
       "id": 632,
+      "groupId": 26,
       "names": {
         "en": "Blackbird",
         "ja": "ブラックバード",
@@ -327,6 +367,7 @@
     },
     {
       "id": 633,
+      "groupId": 26,
       "names": {
         "en": "Celestis",
         "ja": "セレスティス",
@@ -335,6 +376,7 @@
     },
     {
       "id": 634,
+      "groupId": 26,
       "names": {
         "en": "Exequror",
         "ja": "イクセキュラー",
@@ -343,6 +385,7 @@
     },
     {
       "id": 635,
+      "groupId": 5087,
       "names": {
         "en": "Opux Luxury Yacht",
         "ja": "オプックスラグジュアリーヨット",
@@ -351,6 +394,7 @@
     },
     {
       "id": 638,
+      "groupId": 27,
       "names": {
         "en": "Raven",
         "ja": "レイブン",
@@ -359,6 +403,7 @@
     },
     {
       "id": 639,
+      "groupId": 27,
       "names": {
         "en": "Tempest",
         "ja": "テンペスト",
@@ -367,6 +412,7 @@
     },
     {
       "id": 640,
+      "groupId": 27,
       "names": {
         "en": "Scorpion",
         "ja": "スコーピオン",
@@ -375,6 +421,7 @@
     },
     {
       "id": 641,
+      "groupId": 27,
       "names": {
         "en": "Megathron",
         "ja": "メガソロン",
@@ -383,6 +430,7 @@
     },
     {
       "id": 642,
+      "groupId": 27,
       "names": {
         "en": "Apocalypse",
         "ja": "アポカリプス",
@@ -391,6 +439,7 @@
     },
     {
       "id": 643,
+      "groupId": 27,
       "names": {
         "en": "Armageddon",
         "ja": "アルマゲドン",
@@ -399,6 +448,7 @@
     },
     {
       "id": 644,
+      "groupId": 27,
       "names": {
         "en": "Typhoon",
         "ja": "タイフーン",
@@ -407,6 +457,7 @@
     },
     {
       "id": 645,
+      "groupId": 27,
       "names": {
         "en": "Dominix",
         "ja": "ドミニックス",
@@ -415,6 +466,7 @@
     },
     {
       "id": 648,
+      "groupId": 28,
       "names": {
         "en": "Badger",
         "ja": "バッジャー",
@@ -423,6 +475,7 @@
     },
     {
       "id": 649,
+      "groupId": 28,
       "names": {
         "en": "Tayra",
         "ja": "タイラ",
@@ -431,6 +484,7 @@
     },
     {
       "id": 650,
+      "groupId": 28,
       "names": {
         "en": "Nereus",
         "ja": "ネレウス",
@@ -439,6 +493,7 @@
     },
     {
       "id": 651,
+      "groupId": 28,
       "names": {
         "en": "Hoarder",
         "ja": "ホーダー",
@@ -447,6 +502,7 @@
     },
     {
       "id": 652,
+      "groupId": 28,
       "names": {
         "en": "Mammoth",
         "ja": "マンモス",
@@ -455,6 +511,7 @@
     },
     {
       "id": 653,
+      "groupId": 28,
       "names": {
         "en": "Wreathe",
         "ja": "ウレス",
@@ -463,6 +520,7 @@
     },
     {
       "id": 654,
+      "groupId": 28,
       "names": {
         "en": "Kryos",
         "ja": "クリオス",
@@ -471,6 +529,7 @@
     },
     {
       "id": 655,
+      "groupId": 28,
       "names": {
         "en": "Epithal",
         "ja": "エピタル",
@@ -479,6 +538,7 @@
     },
     {
       "id": 656,
+      "groupId": 28,
       "names": {
         "en": "Miasmos",
         "ja": "ミアスモス",
@@ -487,6 +547,7 @@
     },
     {
       "id": 657,
+      "groupId": 28,
       "names": {
         "en": "Iteron Mark V",
         "ja": "イタロンマークV",
@@ -495,6 +556,7 @@
     },
     {
       "id": 670,
+      "groupId": 29,
       "names": {
         "en": "Capsule",
         "ja": "カプセル",
@@ -503,6 +565,7 @@
     },
     {
       "id": 671,
+      "groupId": 30,
       "names": {
         "en": "Erebus",
         "ja": "エレバス",
@@ -511,6 +574,7 @@
     },
     {
       "id": 672,
+      "groupId": 31,
       "names": {
         "en": "Caldari Shuttle",
         "ja": "カルダリシャトル",
@@ -519,6 +583,7 @@
     },
     {
       "id": 1944,
+      "groupId": 28,
       "names": {
         "en": "Bestower",
         "ja": "ビストワー",
@@ -527,6 +592,7 @@
     },
     {
       "id": 2006,
+      "groupId": 26,
       "names": {
         "en": "Omen",
         "ja": "オーメン",
@@ -535,6 +601,7 @@
     },
     {
       "id": 2078,
+      "groupId": 1022,
       "names": {
         "en": "Zephyr",
         "ja": "ゼファー",
@@ -543,6 +610,7 @@
     },
     {
       "id": 2161,
+      "groupId": 25,
       "names": {
         "en": "Crucifier",
         "ja": "クルセファー",
@@ -551,6 +619,7 @@
     },
     {
       "id": 2834,
+      "groupId": 324,
       "names": {
         "en": "Utu",
         "ja": "ウツ",
@@ -559,6 +628,7 @@
     },
     {
       "id": 2836,
+      "groupId": 358,
       "names": {
         "en": "Adrestia",
         "ja": "アドラステア",
@@ -567,6 +637,7 @@
     },
     {
       "id": 2863,
+      "groupId": 28,
       "names": {
         "en": "Primae",
         "ja": "プライム",
@@ -575,6 +646,7 @@
     },
     {
       "id": 2998,
+      "groupId": 28,
       "names": {
         "en": "Noctis",
         "ja": "ノクティス",
@@ -583,6 +655,7 @@
     },
     {
       "id": 3514,
+      "groupId": 659,
       "names": {
         "en": "Revenant",
         "ja": "レベナント",
@@ -591,6 +664,7 @@
     },
     {
       "id": 3516,
+      "groupId": 324,
       "names": {
         "en": "Malice",
         "ja": "マライス",
@@ -599,6 +673,7 @@
     },
     {
       "id": 3518,
+      "groupId": 358,
       "names": {
         "en": "Vangel",
         "ja": "ヴァンジェル",
@@ -607,6 +682,7 @@
     },
     {
       "id": 3532,
+      "groupId": 25,
       "names": {
         "en": "Echelon",
         "ja": "エシュロン",
@@ -615,6 +691,7 @@
     },
     {
       "id": 3756,
+      "groupId": 419,
       "names": {
         "en": "Gnosis",
         "ja": "グノーシス",
@@ -623,6 +700,7 @@
     },
     {
       "id": 3764,
+      "groupId": 30,
       "names": {
         "en": "Leviathan",
         "ja": "リバイアサン",
@@ -631,6 +709,7 @@
     },
     {
       "id": 3766,
+      "groupId": 25,
       "names": {
         "en": "Vigil",
         "ja": "ヴィジリ",
@@ -639,6 +718,7 @@
     },
     {
       "id": 4302,
+      "groupId": 1201,
       "names": {
         "en": "Oracle",
         "ja": "オラクル",
@@ -647,6 +727,7 @@
     },
     {
       "id": 4306,
+      "groupId": 1201,
       "names": {
         "en": "Naga",
         "ja": "ナーガ",
@@ -655,6 +736,7 @@
     },
     {
       "id": 4308,
+      "groupId": 1201,
       "names": {
         "en": "Talos",
         "ja": "タロス",
@@ -663,6 +745,7 @@
     },
     {
       "id": 4310,
+      "groupId": 1201,
       "names": {
         "en": "Tornado",
         "ja": "トルネード",
@@ -671,6 +754,7 @@
     },
     {
       "id": 4363,
+      "groupId": 28,
       "names": {
         "en": "Miasmos Quafe Ultra Edition",
         "ja": "ミアスモスクァフェウルトラ仕様",
@@ -679,6 +763,7 @@
     },
     {
       "id": 4388,
+      "groupId": 28,
       "names": {
         "en": "Miasmos Quafe Ultramarine Edition",
         "ja": "ミアスモスクァフェウルトラマリン仕様",
@@ -687,6 +772,7 @@
     },
     {
       "id": 11011,
+      "groupId": 26,
       "names": {
         "en": "Guardian-Vexor",
         "ja": "ガーディアンベクサー",
@@ -695,6 +781,7 @@
     },
     {
       "id": 11129,
+      "groupId": 31,
       "names": {
         "en": "Gallente Shuttle",
         "ja": "ガレンテシャトル",
@@ -703,6 +790,7 @@
     },
     {
       "id": 11132,
+      "groupId": 31,
       "names": {
         "en": "Minmatar Shuttle",
         "ja": "ミンマターシャトル",
@@ -711,6 +799,7 @@
     },
     {
       "id": 11134,
+      "groupId": 31,
       "names": {
         "en": "Amarr Shuttle",
         "ja": "アマーシャトル",
@@ -719,6 +808,7 @@
     },
     {
       "id": 11172,
+      "groupId": 830,
       "names": {
         "en": "Helios",
         "ja": "ヘリオス",
@@ -727,6 +817,7 @@
     },
     {
       "id": 11174,
+      "groupId": 893,
       "names": {
         "en": "Keres",
         "ja": "ケレス",
@@ -735,6 +826,7 @@
     },
     {
       "id": 11176,
+      "groupId": 831,
       "names": {
         "en": "Crow",
         "ja": "クロウ",
@@ -743,6 +835,7 @@
     },
     {
       "id": 11178,
+      "groupId": 831,
       "names": {
         "en": "Raptor",
         "ja": "ラプター",
@@ -751,6 +844,7 @@
     },
     {
       "id": 11182,
+      "groupId": 830,
       "names": {
         "en": "Cheetah",
         "ja": "チーター",
@@ -759,6 +853,7 @@
     },
     {
       "id": 11184,
+      "groupId": 831,
       "names": {
         "en": "Crusader",
         "ja": "クルセイダー",
@@ -767,6 +862,7 @@
     },
     {
       "id": 11186,
+      "groupId": 831,
       "names": {
         "en": "Malediction",
         "ja": "メルディクション",
@@ -775,6 +871,7 @@
     },
     {
       "id": 11188,
+      "groupId": 830,
       "names": {
         "en": "Anathema",
         "ja": "アナシマ",
@@ -783,6 +880,7 @@
     },
     {
       "id": 11190,
+      "groupId": 893,
       "names": {
         "en": "Sentinel",
         "ja": "センチネル",
@@ -791,6 +889,7 @@
     },
     {
       "id": 11192,
+      "groupId": 830,
       "names": {
         "en": "Buzzard",
         "ja": "バザード",
@@ -799,6 +898,7 @@
     },
     {
       "id": 11194,
+      "groupId": 893,
       "names": {
         "en": "Kitsune",
         "ja": "キツネ",
@@ -807,6 +907,7 @@
     },
     {
       "id": 11196,
+      "groupId": 831,
       "names": {
         "en": "Claw",
         "ja": "クロー",
@@ -815,6 +916,7 @@
     },
     {
       "id": 11198,
+      "groupId": 831,
       "names": {
         "en": "Stiletto",
         "ja": "スティレット",
@@ -823,6 +925,7 @@
     },
     {
       "id": 11200,
+      "groupId": 831,
       "names": {
         "en": "Taranis",
         "ja": "タラニス",
@@ -831,6 +934,7 @@
     },
     {
       "id": 11202,
+      "groupId": 831,
       "names": {
         "en": "Ares",
         "ja": "エリーズ",
@@ -839,6 +943,7 @@
     },
     {
       "id": 11365,
+      "groupId": 324,
       "names": {
         "en": "Vengeance",
         "ja": "ベンジェンス",
@@ -847,6 +952,7 @@
     },
     {
       "id": 11371,
+      "groupId": 324,
       "names": {
         "en": "Wolf",
         "ja": "ウルフ",
@@ -855,6 +961,7 @@
     },
     {
       "id": 11377,
+      "groupId": 834,
       "names": {
         "en": "Nemesis",
         "ja": "ネメシス",
@@ -863,6 +970,7 @@
     },
     {
       "id": 11379,
+      "groupId": 324,
       "names": {
         "en": "Hawk",
         "ja": "ホーク",
@@ -871,6 +979,7 @@
     },
     {
       "id": 11381,
+      "groupId": 324,
       "names": {
         "en": "Harpy",
         "ja": "ハーピー",
@@ -879,6 +988,7 @@
     },
     {
       "id": 11387,
+      "groupId": 893,
       "names": {
         "en": "Hyena",
         "ja": "ハイエナ",
@@ -887,6 +997,7 @@
     },
     {
       "id": 11393,
+      "groupId": 324,
       "names": {
         "en": "Retribution",
         "ja": "レトリビューション",
@@ -895,6 +1006,7 @@
     },
     {
       "id": 11400,
+      "groupId": 324,
       "names": {
         "en": "Jaguar",
         "ja": "ジャガー",
@@ -903,6 +1015,7 @@
     },
     {
       "id": 11567,
+      "groupId": 30,
       "names": {
         "en": "Avatar",
         "ja": "アバター",
@@ -911,6 +1024,7 @@
     },
     {
       "id": 11936,
+      "groupId": 27,
       "names": {
         "en": "Apocalypse Imperial Issue",
         "ja": "アポカリプス帝国仕様",
@@ -919,6 +1033,7 @@
     },
     {
       "id": 11938,
+      "groupId": 27,
       "names": {
         "en": "Armageddon Imperial Issue",
         "ja": "アルマゲドン帝国仕様",
@@ -927,6 +1042,7 @@
     },
     {
       "id": 11940,
+      "groupId": 25,
       "names": {
         "en": "Gold Magnate",
         "ja": "ゴールドマグニート",
@@ -935,6 +1051,7 @@
     },
     {
       "id": 11942,
+      "groupId": 25,
       "names": {
         "en": "Silver Magnate",
         "ja": "シルバーマグニート",
@@ -943,6 +1060,7 @@
     },
     {
       "id": 11957,
+      "groupId": 833,
       "names": {
         "en": "Falcon",
         "ja": "ファルコン",
@@ -951,6 +1069,7 @@
     },
     {
       "id": 11959,
+      "groupId": 906,
       "names": {
         "en": "Rook",
         "ja": "ルーク",
@@ -959,6 +1078,7 @@
     },
     {
       "id": 11961,
+      "groupId": 906,
       "names": {
         "en": "Huginn",
         "ja": "フギン",
@@ -967,6 +1087,7 @@
     },
     {
       "id": 11963,
+      "groupId": 833,
       "names": {
         "en": "Rapier",
         "ja": "レイピア",
@@ -975,6 +1096,7 @@
     },
     {
       "id": 11965,
+      "groupId": 833,
       "names": {
         "en": "Pilgrim",
         "ja": "ピルグリム",
@@ -983,6 +1105,7 @@
     },
     {
       "id": 11969,
+      "groupId": 833,
       "names": {
         "en": "Arazu",
         "ja": "アラズ",
@@ -991,6 +1114,7 @@
     },
     {
       "id": 11971,
+      "groupId": 906,
       "names": {
         "en": "Lachesis",
         "ja": "ラケシス",
@@ -999,6 +1123,7 @@
     },
     {
       "id": 11978,
+      "groupId": 832,
       "names": {
         "en": "Scimitar",
         "ja": "シミター",
@@ -1007,6 +1132,7 @@
     },
     {
       "id": 11985,
+      "groupId": 832,
       "names": {
         "en": "Basilisk",
         "ja": "バシリスク",
@@ -1015,6 +1141,7 @@
     },
     {
       "id": 11987,
+      "groupId": 832,
       "names": {
         "en": "Guardian",
         "ja": "ガーディアン",
@@ -1023,6 +1150,7 @@
     },
     {
       "id": 11989,
+      "groupId": 832,
       "names": {
         "en": "Oneiros",
         "ja": "オネイロス",
@@ -1031,6 +1159,7 @@
     },
     {
       "id": 11993,
+      "groupId": 358,
       "names": {
         "en": "Cerberus",
         "ja": "ケルベロス",
@@ -1039,6 +1168,7 @@
     },
     {
       "id": 11995,
+      "groupId": 894,
       "names": {
         "en": "Onyx",
         "ja": "オニキス",
@@ -1047,6 +1177,7 @@
     },
     {
       "id": 11999,
+      "groupId": 358,
       "names": {
         "en": "Vagabond",
         "ja": "バガボンド",
@@ -1055,6 +1186,7 @@
     },
     {
       "id": 12003,
+      "groupId": 358,
       "names": {
         "en": "Zealot",
         "ja": "ゼレット",
@@ -1063,6 +1195,7 @@
     },
     {
       "id": 12005,
+      "groupId": 358,
       "names": {
         "en": "Ishtar",
         "ja": "イシュタル",
@@ -1071,6 +1204,7 @@
     },
     {
       "id": 12011,
+      "groupId": 358,
       "names": {
         "en": "Eagle",
         "ja": "イーグル",
@@ -1079,6 +1213,7 @@
     },
     {
       "id": 12013,
+      "groupId": 894,
       "names": {
         "en": "Broadsword",
         "ja": "ブロードソード",
@@ -1087,6 +1222,7 @@
     },
     {
       "id": 12015,
+      "groupId": 358,
       "names": {
         "en": "Muninn",
         "ja": "ムニン",
@@ -1095,6 +1231,7 @@
     },
     {
       "id": 12017,
+      "groupId": 894,
       "names": {
         "en": "Devoter",
         "ja": "ディボーター",
@@ -1103,6 +1240,7 @@
     },
     {
       "id": 12019,
+      "groupId": 358,
       "names": {
         "en": "Sacrilege",
         "ja": "サクリッジ",
@@ -1111,6 +1249,7 @@
     },
     {
       "id": 12021,
+      "groupId": 894,
       "names": {
         "en": "Phobos",
         "ja": "フォボス",
@@ -1119,6 +1258,7 @@
     },
     {
       "id": 12023,
+      "groupId": 358,
       "names": {
         "en": "Deimos",
         "ja": "デイモス",
@@ -1127,6 +1267,7 @@
     },
     {
       "id": 12032,
+      "groupId": 834,
       "names": {
         "en": "Manticore",
         "ja": "マンティコア",
@@ -1135,6 +1276,7 @@
     },
     {
       "id": 12034,
+      "groupId": 834,
       "names": {
         "en": "Hound",
         "ja": "ハウンド",
@@ -1143,6 +1285,7 @@
     },
     {
       "id": 12038,
+      "groupId": 834,
       "names": {
         "en": "Purifier",
         "ja": "ピュリファイヤー",
@@ -1151,6 +1294,7 @@
     },
     {
       "id": 12042,
+      "groupId": 324,
       "names": {
         "en": "Ishkur",
         "ja": "イシュカー",
@@ -1159,6 +1303,7 @@
     },
     {
       "id": 12044,
+      "groupId": 324,
       "names": {
         "en": "Enyo",
         "ja": "エンヨ",
@@ -1167,6 +1312,7 @@
     },
     {
       "id": 12729,
+      "groupId": 1202,
       "names": {
         "en": "Crane",
         "ja": "クレーン",
@@ -1175,6 +1321,7 @@
     },
     {
       "id": 12731,
+      "groupId": 380,
       "names": {
         "en": "Bustard",
         "ja": "バスタード",
@@ -1183,6 +1330,7 @@
     },
     {
       "id": 12733,
+      "groupId": 1202,
       "names": {
         "en": "Prorator",
         "ja": "プロレーター",
@@ -1191,6 +1339,7 @@
     },
     {
       "id": 12735,
+      "groupId": 1202,
       "names": {
         "en": "Prowler",
         "ja": "プラウラー",
@@ -1199,6 +1348,7 @@
     },
     {
       "id": 12743,
+      "groupId": 1202,
       "names": {
         "en": "Viator",
         "ja": "ビアトール",
@@ -1207,6 +1357,7 @@
     },
     {
       "id": 12745,
+      "groupId": 380,
       "names": {
         "en": "Occator",
         "ja": "オカター",
@@ -1215,6 +1366,7 @@
     },
     {
       "id": 12747,
+      "groupId": 380,
       "names": {
         "en": "Mastodon",
         "ja": "マストドン",
@@ -1223,6 +1375,7 @@
     },
     {
       "id": 12753,
+      "groupId": 380,
       "names": {
         "en": "Impel",
         "ja": "インペル",
@@ -1231,6 +1384,7 @@
     },
     {
       "id": 13202,
+      "groupId": 27,
       "names": {
         "en": "Megathron Federate Issue",
         "ja": "メガソロン連合軍仕様",
@@ -1239,6 +1393,7 @@
     },
     {
       "id": 16227,
+      "groupId": 419,
       "names": {
         "en": "Ferox",
         "ja": "フェロックス",
@@ -1247,6 +1402,7 @@
     },
     {
       "id": 16229,
+      "groupId": 419,
       "names": {
         "en": "Brutix",
         "ja": "ブルティクス",
@@ -1255,6 +1411,7 @@
     },
     {
       "id": 16231,
+      "groupId": 419,
       "names": {
         "en": "Cyclone",
         "ja": "サイクロン",
@@ -1263,6 +1420,7 @@
     },
     {
       "id": 16233,
+      "groupId": 419,
       "names": {
         "en": "Prophecy",
         "ja": "プロフェシー",
@@ -1271,6 +1429,7 @@
     },
     {
       "id": 16236,
+      "groupId": 420,
       "names": {
         "en": "Coercer",
         "ja": "コウアーサー",
@@ -1279,6 +1438,7 @@
     },
     {
       "id": 16238,
+      "groupId": 420,
       "names": {
         "en": "Cormorant",
         "ja": "コーモラント",
@@ -1287,6 +1447,7 @@
     },
     {
       "id": 16240,
+      "groupId": 420,
       "names": {
         "en": "Catalyst",
         "ja": "カタリスト",
@@ -1295,6 +1456,7 @@
     },
     {
       "id": 16242,
+      "groupId": 420,
       "names": {
         "en": "Thrasher",
         "ja": "シュラッシャー",
@@ -1303,6 +1465,7 @@
     },
     {
       "id": 17476,
+      "groupId": 463,
       "names": {
         "en": "Covetor",
         "ja": "コベトアー",
@@ -1311,6 +1474,7 @@
     },
     {
       "id": 17478,
+      "groupId": 463,
       "names": {
         "en": "Retriever",
         "ja": "レトリーバー",
@@ -1319,6 +1483,7 @@
     },
     {
       "id": 17480,
+      "groupId": 463,
       "names": {
         "en": "Procurer",
         "ja": "プロキュアラー",
@@ -1327,6 +1492,7 @@
     },
     {
       "id": 17619,
+      "groupId": 25,
       "names": {
         "en": "Caldari Navy Hookbill",
         "ja": "カルダリ海軍仕様フックビル",
@@ -1335,6 +1501,7 @@
     },
     {
       "id": 17634,
+      "groupId": 26,
       "names": {
         "en": "Caracal Navy Issue",
         "ja": "カラカル海軍仕様",
@@ -1343,6 +1510,7 @@
     },
     {
       "id": 17636,
+      "groupId": 27,
       "names": {
         "en": "Raven Navy Issue",
         "ja": "レイブン海軍仕様",
@@ -1351,6 +1519,7 @@
     },
     {
       "id": 17703,
+      "groupId": 25,
       "names": {
         "en": "Imperial Navy Slicer",
         "ja": "帝国海軍仕様スライサー",
@@ -1359,6 +1528,7 @@
     },
     {
       "id": 17709,
+      "groupId": 26,
       "names": {
         "en": "Omen Navy Issue",
         "ja": "オーメン海軍仕様",
@@ -1367,6 +1537,7 @@
     },
     {
       "id": 17713,
+      "groupId": 26,
       "names": {
         "en": "Stabber Fleet Issue",
         "ja": "スタッバー海軍仕様",
@@ -1375,6 +1546,7 @@
     },
     {
       "id": 17715,
+      "groupId": 26,
       "names": {
         "en": "Gila",
         "ja": "ギラ",
@@ -1383,6 +1555,7 @@
     },
     {
       "id": 17718,
+      "groupId": 26,
       "names": {
         "en": "Phantasm",
         "ja": "ファンタズム",
@@ -1391,6 +1564,7 @@
     },
     {
       "id": 17720,
+      "groupId": 26,
       "names": {
         "en": "Cynabal",
         "ja": "サイノバル",
@@ -1399,6 +1573,7 @@
     },
     {
       "id": 17722,
+      "groupId": 26,
       "names": {
         "en": "Vigilant",
         "ja": "ヴィジラント",
@@ -1407,6 +1582,7 @@
     },
     {
       "id": 17726,
+      "groupId": 27,
       "names": {
         "en": "Apocalypse Navy Issue",
         "ja": "アポカリプス海軍仕様",
@@ -1415,6 +1591,7 @@
     },
     {
       "id": 17728,
+      "groupId": 27,
       "names": {
         "en": "Megathron Navy Issue",
         "ja": "メガソロン海軍仕様",
@@ -1423,6 +1600,7 @@
     },
     {
       "id": 17732,
+      "groupId": 27,
       "names": {
         "en": "Tempest Fleet Issue",
         "ja": "テンペスト海軍仕様",
@@ -1431,6 +1609,7 @@
     },
     {
       "id": 17736,
+      "groupId": 27,
       "names": {
         "en": "Nightmare",
         "ja": "ナイトメア",
@@ -1439,6 +1618,7 @@
     },
     {
       "id": 17738,
+      "groupId": 27,
       "names": {
         "en": "Machariel",
         "ja": "マカリエル",
@@ -1447,6 +1627,7 @@
     },
     {
       "id": 17740,
+      "groupId": 27,
       "names": {
         "en": "Vindicator",
         "ja": "ビンディケイター",
@@ -1455,6 +1636,7 @@
     },
     {
       "id": 17812,
+      "groupId": 25,
       "names": {
         "en": "Republic Fleet Firetail",
         "ja": "共和国海軍仕様ファイアテイル",
@@ -1463,6 +1645,7 @@
     },
     {
       "id": 17841,
+      "groupId": 25,
       "names": {
         "en": "Federation Navy Comet",
         "ja": "連邦海軍仕様コメット",
@@ -1471,6 +1654,7 @@
     },
     {
       "id": 17843,
+      "groupId": 26,
       "names": {
         "en": "Vexor Navy Issue",
         "ja": "ベクサー海軍仕様",
@@ -1479,6 +1663,7 @@
     },
     {
       "id": 17918,
+      "groupId": 27,
       "names": {
         "en": "Rattlesnake",
         "ja": "ラトルスネーク",
@@ -1487,6 +1672,7 @@
     },
     {
       "id": 17920,
+      "groupId": 27,
       "names": {
         "en": "Bhaalgorn",
         "ja": "バールゴーン",
@@ -1495,6 +1681,7 @@
     },
     {
       "id": 17922,
+      "groupId": 26,
       "names": {
         "en": "Ashimmu",
         "ja": "アシッムー",
@@ -1503,6 +1690,7 @@
     },
     {
       "id": 17924,
+      "groupId": 25,
       "names": {
         "en": "Succubus",
         "ja": "サキュバス",
@@ -1511,6 +1699,7 @@
     },
     {
       "id": 17926,
+      "groupId": 25,
       "names": {
         "en": "Cruor",
         "ja": "クルール",
@@ -1519,6 +1708,7 @@
     },
     {
       "id": 17928,
+      "groupId": 25,
       "names": {
         "en": "Daredevil",
         "ja": "デアデビル",
@@ -1527,6 +1717,7 @@
     },
     {
       "id": 17930,
+      "groupId": 25,
       "names": {
         "en": "Worm",
         "ja": "ワーム",
@@ -1535,6 +1726,7 @@
     },
     {
       "id": 17932,
+      "groupId": 25,
       "names": {
         "en": "Dramiel",
         "ja": "ドラミエル",
@@ -1543,6 +1735,7 @@
     },
     {
       "id": 19720,
+      "groupId": 485,
       "names": {
         "en": "Revelation",
         "ja": "レベレーション",
@@ -1551,6 +1744,7 @@
     },
     {
       "id": 19722,
+      "groupId": 485,
       "names": {
         "en": "Naglfar",
         "ja": "ナグルファー",
@@ -1559,6 +1753,7 @@
     },
     {
       "id": 19724,
+      "groupId": 485,
       "names": {
         "en": "Moros",
         "ja": "モロス",
@@ -1567,6 +1762,7 @@
     },
     {
       "id": 19726,
+      "groupId": 485,
       "names": {
         "en": "Phoenix",
         "ja": "フェニックス",
@@ -1575,6 +1771,7 @@
     },
     {
       "id": 19744,
+      "groupId": 28,
       "names": {
         "en": "Sigil",
         "ja": "サイジル",
@@ -1583,6 +1780,7 @@
     },
     {
       "id": 20125,
+      "groupId": 906,
       "names": {
         "en": "Curse",
         "ja": "カース",
@@ -1591,6 +1789,7 @@
     },
     {
       "id": 20183,
+      "groupId": 513,
       "names": {
         "en": "Providence",
         "ja": "プロビデンス",
@@ -1599,6 +1798,7 @@
     },
     {
       "id": 20185,
+      "groupId": 513,
       "names": {
         "en": "Charon",
         "ja": "カロン",
@@ -1607,6 +1807,7 @@
     },
     {
       "id": 20187,
+      "groupId": 513,
       "names": {
         "en": "Obelisk",
         "ja": "オベリスク",
@@ -1615,6 +1816,7 @@
     },
     {
       "id": 20189,
+      "groupId": 513,
       "names": {
         "en": "Fenrir",
         "ja": "フェンリル",
@@ -1623,6 +1825,7 @@
     },
     {
       "id": 21097,
+      "groupId": 31,
       "names": {
         "en": "Goru's Shuttle",
         "ja": "ゴルシャトル",
@@ -1631,6 +1834,7 @@
     },
     {
       "id": 21628,
+      "groupId": 31,
       "names": {
         "en": "Guristas Shuttle",
         "ja": "ガリスタスシャトル",
@@ -1639,6 +1843,7 @@
     },
     {
       "id": 22428,
+      "groupId": 898,
       "names": {
         "en": "Redeemer",
         "ja": "リディーマー",
@@ -1647,6 +1852,7 @@
     },
     {
       "id": 22430,
+      "groupId": 898,
       "names": {
         "en": "Sin",
         "ja": "シン",
@@ -1655,6 +1861,7 @@
     },
     {
       "id": 22436,
+      "groupId": 898,
       "names": {
         "en": "Widow",
         "ja": "ウィドウ",
@@ -1663,6 +1870,7 @@
     },
     {
       "id": 22440,
+      "groupId": 898,
       "names": {
         "en": "Panther",
         "ja": "パンサー",
@@ -1671,6 +1879,7 @@
     },
     {
       "id": 22442,
+      "groupId": 540,
       "names": {
         "en": "Eos",
         "ja": "エオス",
@@ -1679,6 +1888,7 @@
     },
     {
       "id": 22444,
+      "groupId": 540,
       "names": {
         "en": "Sleipnir",
         "ja": "スレイプニル",
@@ -1687,6 +1897,7 @@
     },
     {
       "id": 22446,
+      "groupId": 540,
       "names": {
         "en": "Vulture",
         "ja": "ボーチャー",
@@ -1695,6 +1906,7 @@
     },
     {
       "id": 22448,
+      "groupId": 540,
       "names": {
         "en": "Absolution",
         "ja": "アブソリューション",
@@ -1703,6 +1915,7 @@
     },
     {
       "id": 22452,
+      "groupId": 541,
       "names": {
         "en": "Heretic",
         "ja": "ヘレティック",
@@ -1711,6 +1924,7 @@
     },
     {
       "id": 22456,
+      "groupId": 541,
       "names": {
         "en": "Sabre",
         "ja": "セイバー",
@@ -1719,6 +1933,7 @@
     },
     {
       "id": 22460,
+      "groupId": 541,
       "names": {
         "en": "Eris",
         "ja": "エリス",
@@ -1727,6 +1942,7 @@
     },
     {
       "id": 22464,
+      "groupId": 541,
       "names": {
         "en": "Flycatcher",
         "ja": "フライキャッチャー",
@@ -1735,6 +1951,7 @@
     },
     {
       "id": 22466,
+      "groupId": 540,
       "names": {
         "en": "Astarte",
         "ja": "アスタルト",
@@ -1743,6 +1960,7 @@
     },
     {
       "id": 22468,
+      "groupId": 540,
       "names": {
         "en": "Claymore",
         "ja": "クレイモア",
@@ -1751,6 +1969,7 @@
     },
     {
       "id": 22470,
+      "groupId": 540,
       "names": {
         "en": "Nighthawk",
         "ja": "ナイトホーク",
@@ -1759,6 +1978,7 @@
     },
     {
       "id": 22474,
+      "groupId": 540,
       "names": {
         "en": "Damnation",
         "ja": "ダムネーション",
@@ -1767,6 +1987,7 @@
     },
     {
       "id": 22544,
+      "groupId": 543,
       "names": {
         "en": "Hulk",
         "ja": "ハルク",
@@ -1775,6 +1996,7 @@
     },
     {
       "id": 22546,
+      "groupId": 543,
       "names": {
         "en": "Skiff",
         "ja": "スキフ",
@@ -1783,6 +2005,7 @@
     },
     {
       "id": 22548,
+      "groupId": 543,
       "names": {
         "en": "Mackinaw",
         "ja": "マッキノー",
@@ -1791,6 +2014,7 @@
     },
     {
       "id": 22852,
+      "groupId": 659,
       "names": {
         "en": "Hel",
         "ja": "ヘル",
@@ -1799,6 +2023,7 @@
     },
     {
       "id": 23757,
+      "groupId": 547,
       "names": {
         "en": "Archon",
         "ja": "アーコン",
@@ -1807,6 +2032,7 @@
     },
     {
       "id": 23773,
+      "groupId": 30,
       "names": {
         "en": "Ragnarok",
         "ja": "ラグナロク",
@@ -1815,6 +2041,7 @@
     },
     {
       "id": 23911,
+      "groupId": 547,
       "names": {
         "en": "Thanatos",
         "ja": "タナトス",
@@ -1823,6 +2050,7 @@
     },
     {
       "id": 23913,
+      "groupId": 659,
       "names": {
         "en": "Nyx",
         "ja": "ニクス",
@@ -1831,6 +2059,7 @@
     },
     {
       "id": 23915,
+      "groupId": 547,
       "names": {
         "en": "Chimera",
         "ja": "キメラ",
@@ -1839,6 +2068,7 @@
     },
     {
       "id": 23917,
+      "groupId": 659,
       "names": {
         "en": "Wyvern",
         "ja": "ワイバーン",
@@ -1847,6 +2077,7 @@
     },
     {
       "id": 23919,
+      "groupId": 659,
       "names": {
         "en": "Aeon",
         "ja": "イーオン",
@@ -1855,6 +2086,7 @@
     },
     {
       "id": 24483,
+      "groupId": 547,
       "names": {
         "en": "Nidhoggur",
         "ja": "ニドフッグラー",
@@ -1863,6 +2095,7 @@
     },
     {
       "id": 24688,
+      "groupId": 27,
       "names": {
         "en": "Rokh",
         "ja": "ローク",
@@ -1871,6 +2104,7 @@
     },
     {
       "id": 24690,
+      "groupId": 27,
       "names": {
         "en": "Hyperion",
         "ja": "ハイペリオン",
@@ -1879,6 +2113,7 @@
     },
     {
       "id": 24692,
+      "groupId": 27,
       "names": {
         "en": "Abaddon",
         "ja": "アバドン",
@@ -1887,6 +2122,7 @@
     },
     {
       "id": 24694,
+      "groupId": 27,
       "names": {
         "en": "Maelstrom",
         "ja": "メイルストローム",
@@ -1895,6 +2131,7 @@
     },
     {
       "id": 24696,
+      "groupId": 419,
       "names": {
         "en": "Harbinger",
         "ja": "ハービンジャー",
@@ -1903,6 +2140,7 @@
     },
     {
       "id": 24698,
+      "groupId": 419,
       "names": {
         "en": "Drake",
         "ja": "ドレイク",
@@ -1911,6 +2149,7 @@
     },
     {
       "id": 24700,
+      "groupId": 419,
       "names": {
         "en": "Myrmidon",
         "ja": "ミュルミドン",
@@ -1919,6 +2158,7 @@
     },
     {
       "id": 24702,
+      "groupId": 419,
       "names": {
         "en": "Hurricane",
         "ja": "ハリケーン",
@@ -1927,6 +2167,7 @@
     },
     {
       "id": 26840,
+      "groupId": 27,
       "names": {
         "en": "Raven State Issue",
         "ja": "レイブン連合仕様",
@@ -1935,6 +2176,7 @@
     },
     {
       "id": 26842,
+      "groupId": 27,
       "names": {
         "en": "Tempest Tribal Issue",
         "ja": "テンペスト連盟仕様",
@@ -1943,6 +2185,7 @@
     },
     {
       "id": 28352,
+      "groupId": 883,
       "names": {
         "en": "Rorqual",
         "ja": "ロークアル",
@@ -1951,6 +2194,7 @@
     },
     {
       "id": 28606,
+      "groupId": 941,
       "names": {
         "en": "Orca",
         "ja": "オルカ",
@@ -1959,6 +2203,7 @@
     },
     {
       "id": 28659,
+      "groupId": 900,
       "names": {
         "en": "Paladin",
         "ja": "パラディン",
@@ -1967,6 +2212,7 @@
     },
     {
       "id": 28661,
+      "groupId": 900,
       "names": {
         "en": "Kronos",
         "ja": "クロノス",
@@ -1975,6 +2221,7 @@
     },
     {
       "id": 28665,
+      "groupId": 900,
       "names": {
         "en": "Vargur",
         "ja": "ヴァーガー",
@@ -1983,6 +2230,7 @@
     },
     {
       "id": 28710,
+      "groupId": 900,
       "names": {
         "en": "Golem",
         "ja": "ゴーレム",
@@ -1991,6 +2239,7 @@
     },
     {
       "id": 28844,
+      "groupId": 902,
       "names": {
         "en": "Rhea",
         "ja": "レハ",
@@ -1999,6 +2248,7 @@
     },
     {
       "id": 28846,
+      "groupId": 902,
       "names": {
         "en": "Nomad",
         "ja": "ノマッド",
@@ -2007,6 +2257,7 @@
     },
     {
       "id": 28848,
+      "groupId": 902,
       "names": {
         "en": "Anshar",
         "ja": "アンシャー",
@@ -2015,6 +2266,7 @@
     },
     {
       "id": 28850,
+      "groupId": 902,
       "names": {
         "en": "Ark",
         "ja": "アーク",
@@ -2023,6 +2275,7 @@
     },
     {
       "id": 29248,
+      "groupId": 25,
       "names": {
         "en": "Magnate",
         "ja": "マグニート",
@@ -2031,6 +2284,7 @@
     },
     {
       "id": 29266,
+      "groupId": 31,
       "names": {
         "en": "Apotheosis",
         "ja": "アポシオシス",
@@ -2039,6 +2293,7 @@
     },
     {
       "id": 29336,
+      "groupId": 26,
       "names": {
         "en": "Scythe Fleet Issue",
         "ja": "サイス海軍仕様",
@@ -2047,6 +2302,7 @@
     },
     {
       "id": 29337,
+      "groupId": 26,
       "names": {
         "en": "Augoror Navy Issue",
         "ja": "オーゴロー海軍仕様",
@@ -2055,6 +2311,7 @@
     },
     {
       "id": 29340,
+      "groupId": 26,
       "names": {
         "en": "Osprey Navy Issue",
         "ja": "オスプレイ海軍仕様",
@@ -2063,6 +2320,7 @@
     },
     {
       "id": 29344,
+      "groupId": 26,
       "names": {
         "en": "Exequror Navy Issue",
         "ja": "イクセキュラー海軍仕様",
@@ -2071,6 +2329,7 @@
     },
     {
       "id": 29984,
+      "groupId": 963,
       "names": {
         "en": "Tengu",
         "ja": "テング",
@@ -2079,6 +2338,7 @@
     },
     {
       "id": 29986,
+      "groupId": 963,
       "names": {
         "en": "Legion",
         "ja": "レギオン",
@@ -2087,6 +2347,7 @@
     },
     {
       "id": 29988,
+      "groupId": 963,
       "names": {
         "en": "Proteus",
         "ja": "プロテウス",
@@ -2095,6 +2356,7 @@
     },
     {
       "id": 29990,
+      "groupId": 963,
       "names": {
         "en": "Loki",
         "ja": "ロキ",
@@ -2103,14 +2365,16 @@
     },
     {
       "id": 30842,
+      "groupId": 31,
       "names": {
         "en": "InterBus Shuttle",
         "ja": "インターバスのシャトル",
-        "zh": "星际捷运穿梭机"
+        "zh": "星捷运穿梭机"
       }
     },
     {
       "id": 32207,
+      "groupId": 324,
       "names": {
         "en": "Freki",
         "ja": "フレキ",
@@ -2119,6 +2383,7 @@
     },
     {
       "id": 32209,
+      "groupId": 358,
       "names": {
         "en": "Mimir",
         "ja": "ミミール",
@@ -2127,6 +2392,7 @@
     },
     {
       "id": 32305,
+      "groupId": 27,
       "names": {
         "en": "Armageddon Navy Issue",
         "ja": "アルマゲドン海軍仕様",
@@ -2135,6 +2401,7 @@
     },
     {
       "id": 32307,
+      "groupId": 27,
       "names": {
         "en": "Dominix Navy Issue",
         "ja": "ドミニックス海軍仕様",
@@ -2143,6 +2410,7 @@
     },
     {
       "id": 32309,
+      "groupId": 27,
       "names": {
         "en": "Scorpion Navy Issue",
         "ja": "スコーピオン海軍仕様",
@@ -2151,6 +2419,7 @@
     },
     {
       "id": 32311,
+      "groupId": 27,
       "names": {
         "en": "Typhoon Fleet Issue",
         "ja": "タイフーン海軍仕様",
@@ -2159,6 +2428,7 @@
     },
     {
       "id": 32788,
+      "groupId": 324,
       "names": {
         "en": "Cambion",
         "ja": "カンビオン",
@@ -2167,6 +2437,7 @@
     },
     {
       "id": 32790,
+      "groupId": 832,
       "names": {
         "en": "Etana",
         "ja": "エターナ",
@@ -2175,6 +2446,7 @@
     },
     {
       "id": 32811,
+      "groupId": 28,
       "names": {
         "en": "Miasmos Amastris Edition",
         "ja": "ミアスモスアマストリス仕様",
@@ -2183,6 +2455,7 @@
     },
     {
       "id": 32872,
+      "groupId": 420,
       "names": {
         "en": "Algos",
         "ja": "アルゴス",
@@ -2191,6 +2464,7 @@
     },
     {
       "id": 32874,
+      "groupId": 420,
       "names": {
         "en": "Dragoon",
         "ja": "ドラグーン",
@@ -2199,6 +2473,7 @@
     },
     {
       "id": 32876,
+      "groupId": 420,
       "names": {
         "en": "Corax",
         "ja": "コラックス",
@@ -2207,6 +2482,7 @@
     },
     {
       "id": 32878,
+      "groupId": 420,
       "names": {
         "en": "Talwar",
         "ja": "タルワー",
@@ -2215,6 +2491,7 @@
     },
     {
       "id": 32880,
+      "groupId": 25,
       "names": {
         "en": "Venture",
         "ja": "ベンチャー",
@@ -2223,6 +2500,7 @@
     },
     {
       "id": 33079,
+      "groupId": 237,
       "names": {
         "en": "Hematos",
         "ja": "ヘマトス",
@@ -2231,6 +2509,7 @@
     },
     {
       "id": 33081,
+      "groupId": 237,
       "names": {
         "en": "Taipan",
         "ja": "タイパン",
@@ -2239,6 +2518,7 @@
     },
     {
       "id": 33083,
+      "groupId": 237,
       "names": {
         "en": "Violator",
         "ja": "バイオレイター",
@@ -2247,6 +2527,7 @@
     },
     {
       "id": 33151,
+      "groupId": 419,
       "names": {
         "en": "Brutix Navy Issue",
         "ja": "ブルティクス海軍仕様",
@@ -2255,6 +2536,7 @@
     },
     {
       "id": 33153,
+      "groupId": 419,
       "names": {
         "en": "Drake Navy Issue",
         "ja": "ドレイク海軍仕様",
@@ -2263,6 +2545,7 @@
     },
     {
       "id": 33155,
+      "groupId": 419,
       "names": {
         "en": "Harbinger Navy Issue",
         "ja": "ハービンジャー海軍仕様",
@@ -2271,6 +2554,7 @@
     },
     {
       "id": 33157,
+      "groupId": 419,
       "names": {
         "en": "Hurricane Fleet Issue",
         "ja": "ハリケーン海軍仕様",
@@ -2279,6 +2563,7 @@
     },
     {
       "id": 33328,
+      "groupId": 29,
       "names": {
         "en": "Capsule - Genolution 'Auroral' 197-variant",
         "ja": "カプセル‐ジェノリューション｢オーロラ｣197-派生型",
@@ -2287,6 +2572,7 @@
     },
     {
       "id": 33395,
+      "groupId": 833,
       "names": {
         "en": "Moracha",
         "ja": "モラチャ",
@@ -2295,6 +2581,7 @@
     },
     {
       "id": 33397,
+      "groupId": 830,
       "names": {
         "en": "Chremoas",
         "ja": "クレモアス",
@@ -2303,6 +2590,7 @@
     },
     {
       "id": 33468,
+      "groupId": 25,
       "names": {
         "en": "Astero",
         "ja": "アステロ",
@@ -2311,6 +2599,7 @@
     },
     {
       "id": 33470,
+      "groupId": 26,
       "names": {
         "en": "Stratios",
         "ja": "ストラティオス",
@@ -2319,6 +2608,7 @@
     },
     {
       "id": 33472,
+      "groupId": 27,
       "names": {
         "en": "Nestor",
         "ja": "ネストル",
@@ -2327,6 +2617,7 @@
     },
     {
       "id": 33513,
+      "groupId": 31,
       "names": {
         "en": "Leopard",
         "ja": "レパード",
@@ -2335,6 +2626,7 @@
     },
     {
       "id": 33553,
+      "groupId": 26,
       "names": {
         "en": "Stratios Emergency Responder",
         "ja": "急派型ストラティオス",
@@ -2343,6 +2635,7 @@
     },
     {
       "id": 33673,
+      "groupId": 831,
       "names": {
         "en": "Whiptail",
         "ja": "ウィップテイル",
@@ -2351,6 +2644,7 @@
     },
     {
       "id": 33675,
+      "groupId": 833,
       "names": {
         "en": "Chameleon",
         "ja": "カメレオン",
@@ -2359,6 +2653,7 @@
     },
     {
       "id": 33697,
+      "groupId": 1283,
       "names": {
         "en": "Prospect",
         "ja": "プロスペクト",
@@ -2367,6 +2662,7 @@
     },
     {
       "id": 33816,
+      "groupId": 25,
       "names": {
         "en": "Garmur",
         "ja": "ガルム",
@@ -2375,6 +2671,7 @@
     },
     {
       "id": 33818,
+      "groupId": 26,
       "names": {
         "en": "Orthrus",
         "ja": "オーソラス",
@@ -2383,6 +2680,7 @@
     },
     {
       "id": 33820,
+      "groupId": 27,
       "names": {
         "en": "Barghest",
         "ja": "バーゲスト",
@@ -2391,6 +2689,7 @@
     },
     {
       "id": 34317,
+      "groupId": 1305,
       "names": {
         "en": "Confessor",
         "ja": "コンフェッサー",
@@ -2399,6 +2698,7 @@
     },
     {
       "id": 34328,
+      "groupId": 513,
       "names": {
         "en": "Bowhead",
         "ja": "バウヘッド",
@@ -2407,6 +2707,7 @@
     },
     {
       "id": 34496,
+      "groupId": 31,
       "names": {
         "en": "Council Diplomatic Shuttle",
         "ja": "議会所有の外交用シャトル",
@@ -2415,6 +2716,7 @@
     },
     {
       "id": 34562,
+      "groupId": 1305,
       "names": {
         "en": "Svipul",
         "ja": "スヴィプル",
@@ -2423,6 +2725,7 @@
     },
     {
       "id": 34590,
+      "groupId": 5087,
       "names": {
         "en": "Victorieux Luxury Yacht",
         "ja": "ヴィクトリュース級高級ヨット",
@@ -2431,6 +2734,7 @@
     },
     {
       "id": 34828,
+      "groupId": 1305,
       "names": {
         "en": "Jackdaw",
         "ja": "ジャックドー",
@@ -2439,6 +2743,7 @@
     },
     {
       "id": 35683,
+      "groupId": 1305,
       "names": {
         "en": "Hecate",
         "ja": "ヘカテ",
@@ -2447,6 +2752,7 @@
     },
     {
       "id": 35779,
+      "groupId": 831,
       "names": {
         "en": "Imp",
         "ja": "インプ",
@@ -2455,6 +2761,7 @@
     },
     {
       "id": 35781,
+      "groupId": 894,
       "names": {
         "en": "Fiend",
         "ja": "フィーンド",
@@ -2463,6 +2770,7 @@
     },
     {
       "id": 37135,
+      "groupId": 1283,
       "names": {
         "en": "Endurance",
         "ja": "エンデュランス",
@@ -2471,6 +2779,7 @@
     },
     {
       "id": 37453,
+      "groupId": 25,
       "names": {
         "en": "Crucifier Navy Issue",
         "ja": "クルセファー海軍版",
@@ -2479,6 +2788,7 @@
     },
     {
       "id": 37454,
+      "groupId": 25,
       "names": {
         "en": "Vigil Fleet Issue",
         "ja": "ヴィジリ フリート版",
@@ -2487,6 +2797,7 @@
     },
     {
       "id": 37455,
+      "groupId": 25,
       "names": {
         "en": "Griffin Navy Issue",
         "ja": "グリフィン海軍版",
@@ -2495,6 +2806,7 @@
     },
     {
       "id": 37456,
+      "groupId": 25,
       "names": {
         "en": "Maulus Navy Issue",
         "ja": "マウルス海軍版",
@@ -2503,6 +2815,7 @@
     },
     {
       "id": 37457,
+      "groupId": 1527,
       "names": {
         "en": "Deacon",
         "ja": "ディーコン",
@@ -2511,6 +2824,7 @@
     },
     {
       "id": 37458,
+      "groupId": 1527,
       "names": {
         "en": "Kirin",
         "ja": "キリン",
@@ -2519,6 +2833,7 @@
     },
     {
       "id": 37459,
+      "groupId": 1527,
       "names": {
         "en": "Thalia",
         "ja": "タリア",
@@ -2527,6 +2842,7 @@
     },
     {
       "id": 37460,
+      "groupId": 1527,
       "names": {
         "en": "Scalpel",
         "ja": "スカルペル",
@@ -2535,6 +2851,7 @@
     },
     {
       "id": 37480,
+      "groupId": 1534,
       "names": {
         "en": "Bifrost",
         "ja": "ビフレスト",
@@ -2543,6 +2860,7 @@
     },
     {
       "id": 37481,
+      "groupId": 1534,
       "names": {
         "en": "Pontifex",
         "ja": "ポンティフェックス",
@@ -2551,6 +2869,7 @@
     },
     {
       "id": 37482,
+      "groupId": 1534,
       "names": {
         "en": "Stork",
         "ja": "ストーク",
@@ -2559,6 +2878,7 @@
     },
     {
       "id": 37483,
+      "groupId": 1534,
       "names": {
         "en": "Magus",
         "ja": "メイガス",
@@ -2567,6 +2887,7 @@
     },
     {
       "id": 37604,
+      "groupId": 1538,
       "names": {
         "en": "Apostle",
         "ja": "アポスル",
@@ -2575,6 +2896,7 @@
     },
     {
       "id": 37605,
+      "groupId": 1538,
       "names": {
         "en": "Minokawa",
         "ja": "ミノカワ",
@@ -2583,6 +2905,7 @@
     },
     {
       "id": 37606,
+      "groupId": 1538,
       "names": {
         "en": "Lif",
         "ja": "Lif",
@@ -2591,6 +2914,7 @@
     },
     {
       "id": 37607,
+      "groupId": 1538,
       "names": {
         "en": "Ninazu",
         "ja": "ニナズ",
@@ -2599,6 +2923,7 @@
     },
     {
       "id": 42124,
+      "groupId": 485,
       "names": {
         "en": "Vehement",
         "ja": "ヴィエメント",
@@ -2607,6 +2932,7 @@
     },
     {
       "id": 42125,
+      "groupId": 659,
       "names": {
         "en": "Vendetta",
         "ja": "ヴェンデッタ",
@@ -2615,6 +2941,7 @@
     },
     {
       "id": 42126,
+      "groupId": 30,
       "names": {
         "en": "Vanquisher",
         "ja": "ヴァンキッシャー",
@@ -2623,6 +2950,7 @@
     },
     {
       "id": 42241,
+      "groupId": 30,
       "names": {
         "en": "Molok",
         "ja": "モロク",
@@ -2631,6 +2959,7 @@
     },
     {
       "id": 42242,
+      "groupId": 1538,
       "names": {
         "en": "Dagon",
         "ja": "ダゴン",
@@ -2639,6 +2968,7 @@
     },
     {
       "id": 42243,
+      "groupId": 485,
       "names": {
         "en": "Chemosh",
         "ja": "ケモシュ",
@@ -2647,6 +2977,7 @@
     },
     {
       "id": 42244,
+      "groupId": 941,
       "names": {
         "en": "Porpoise",
         "ja": "ポーパス",
@@ -2655,6 +2986,7 @@
     },
     {
       "id": 42245,
+      "groupId": 832,
       "names": {
         "en": "Rabisu",
         "ja": "ラビス",
@@ -2663,6 +2995,7 @@
     },
     {
       "id": 42246,
+      "groupId": 830,
       "names": {
         "en": "Caedes",
         "ja": "カエデス",
@@ -2671,6 +3004,7 @@
     },
     {
       "id": 42685,
+      "groupId": 420,
       "names": {
         "en": "Sunesis",
         "ja": "スネシス",
@@ -2679,6 +3013,7 @@
     },
     {
       "id": 44993,
+      "groupId": 830,
       "names": {
         "en": "Pacifier",
         "ja": "パシファイアー",
@@ -2687,6 +3022,7 @@
     },
     {
       "id": 44995,
+      "groupId": 833,
       "names": {
         "en": "Enforcer",
         "ja": "エンフォーサー",
@@ -2695,6 +3031,7 @@
     },
     {
       "id": 44996,
+      "groupId": 898,
       "names": {
         "en": "Marshal",
         "ja": "マーシャル",
@@ -2703,6 +3040,7 @@
     },
     {
       "id": 45530,
+      "groupId": 834,
       "names": {
         "en": "Virtuoso",
         "ja": "バーチュオソ",
@@ -2711,6 +3049,7 @@
     },
     {
       "id": 45531,
+      "groupId": 833,
       "names": {
         "en": "Victor",
         "ja": "ビクター",
@@ -2719,6 +3058,7 @@
     },
     {
       "id": 45534,
+      "groupId": 1972,
       "names": {
         "en": "Monitor",
         "ja": "モニター",
@@ -2727,6 +3067,7 @@
     },
     {
       "id": 45645,
+      "groupId": 1538,
       "names": {
         "en": "Loggerhead",
         "ja": "ロガーヘッド",
@@ -2735,6 +3076,7 @@
     },
     {
       "id": 45647,
+      "groupId": 485,
       "names": {
         "en": "Caiman",
         "ja": "ケイマン",
@@ -2743,6 +3085,7 @@
     },
     {
       "id": 45649,
+      "groupId": 30,
       "names": {
         "en": "Komodo",
         "ja": "コモド",
@@ -2751,6 +3094,7 @@
     },
     {
       "id": 47269,
+      "groupId": 25,
       "names": {
         "en": "Damavik",
         "ja": "ダマヴィク",
@@ -2759,6 +3103,7 @@
     },
     {
       "id": 47270,
+      "groupId": 26,
       "names": {
         "en": "Vedmak",
         "ja": "ヴェドマック",
@@ -2767,6 +3112,7 @@
     },
     {
       "id": 47271,
+      "groupId": 27,
       "names": {
         "en": "Leshak",
         "ja": "レシャク",
@@ -2775,6 +3121,7 @@
     },
     {
       "id": 47466,
+      "groupId": 27,
       "names": {
         "en": "Praxis",
         "ja": "プラクシス",
@@ -2783,6 +3130,7 @@
     },
     {
       "id": 48635,
+      "groupId": 833,
       "names": {
         "en": "Tiamat",
         "ja": "ティアマット",
@@ -2791,6 +3139,7 @@
     },
     {
       "id": 48636,
+      "groupId": 830,
       "names": {
         "en": "Hydra",
         "ja": "ハイドラ",
@@ -2799,6 +3148,7 @@
     },
     {
       "id": 49710,
+      "groupId": 420,
       "names": {
         "en": "Kikimora",
         "ja": "キキモラ",
@@ -2807,6 +3157,7 @@
     },
     {
       "id": 49711,
+      "groupId": 419,
       "names": {
         "en": "Drekavac",
         "ja": "ドレカヴァク",
@@ -2815,6 +3166,7 @@
     },
     {
       "id": 49712,
+      "groupId": 26,
       "names": {
         "en": "Rodiva",
         "ja": "ロディバ",
@@ -2823,6 +3175,7 @@
     },
     {
       "id": 49713,
+      "groupId": 832,
       "names": {
         "en": "Zarmazd",
         "ja": "ザルマズド",
@@ -2831,6 +3184,7 @@
     },
     {
       "id": 52250,
+      "groupId": 324,
       "names": {
         "en": "Nergal",
         "ja": "ネルガル",
@@ -2839,6 +3193,7 @@
     },
     {
       "id": 52252,
+      "groupId": 358,
       "names": {
         "en": "Ikitursa",
         "ja": "イキトゥルサ",
@@ -2847,6 +3202,7 @@
     },
     {
       "id": 52254,
+      "groupId": 1534,
       "names": {
         "en": "Draugur",
         "ja": "ドラウグル",
@@ -2855,6 +3211,7 @@
     },
     {
       "id": 52907,
+      "groupId": 485,
       "names": {
         "en": "Zirnitra",
         "ja": "ジルニトラ",
@@ -2863,6 +3220,7 @@
     },
     {
       "id": 54731,
+      "groupId": 25,
       "names": {
         "en": "Skybreaker",
         "ja": "スカイブレイカー",
@@ -2871,6 +3229,7 @@
     },
     {
       "id": 54732,
+      "groupId": 26,
       "names": {
         "en": "Stormbringer",
         "ja": "ストームブリンガー",
@@ -2879,6 +3238,7 @@
     },
     {
       "id": 54733,
+      "groupId": 27,
       "names": {
         "en": "Thunderchild",
         "ja": "サンダーチャイルド",
@@ -2887,6 +3247,7 @@
     },
     {
       "id": 60764,
+      "groupId": 894,
       "names": {
         "en": "Laelaps",
         "ja": "ライラプス",
@@ -2895,6 +3256,7 @@
     },
     {
       "id": 60765,
+      "groupId": 893,
       "names": {
         "en": "Raiju",
         "ja": "ライジュウ",
@@ -2903,6 +3265,7 @@
     },
     {
       "id": 64034,
+      "groupId": 31,
       "names": {
         "en": "Boobook",
         "ja": "ブーブック",
@@ -2911,6 +3274,7 @@
     },
     {
       "id": 72811,
+      "groupId": 419,
       "names": {
         "en": "Cyclone Fleet Issue",
         "ja": "サイクロン海軍仕様",
@@ -2919,6 +3283,7 @@
     },
     {
       "id": 72812,
+      "groupId": 419,
       "names": {
         "en": "Ferox Navy Issue",
         "ja": "フェロックス海軍仕様",
@@ -2927,6 +3292,7 @@
     },
     {
       "id": 72869,
+      "groupId": 419,
       "names": {
         "en": "Myrmidon Navy Issue",
         "ja": "ミュルミドン海軍仕様",
@@ -2935,6 +3301,7 @@
     },
     {
       "id": 72872,
+      "groupId": 419,
       "names": {
         "en": "Prophecy Navy Issue",
         "ja": "プロフェシー海軍仕様",
@@ -2943,6 +3310,7 @@
     },
     {
       "id": 72903,
+      "groupId": 25,
       "names": {
         "en": "Probe Fleet Issue",
         "ja": "プローブ海軍仕様",
@@ -2951,6 +3319,7 @@
     },
     {
       "id": 72904,
+      "groupId": 25,
       "names": {
         "en": "Heron Navy Issue",
         "ja": "ヘロン海軍仕様",
@@ -2959,6 +3328,7 @@
     },
     {
       "id": 72907,
+      "groupId": 25,
       "names": {
         "en": "Magnate Navy Issue",
         "ja": "マグニート海軍仕様",
@@ -2967,6 +3337,7 @@
     },
     {
       "id": 72913,
+      "groupId": 25,
       "names": {
         "en": "Imicus Navy Issue",
         "ja": "イミュカス海軍仕様",
@@ -2975,6 +3346,7 @@
     },
     {
       "id": 73787,
+      "groupId": 485,
       "names": {
         "en": "Naglfar Fleet Issue",
         "ja": "ナグルファー海軍仕様",
@@ -2983,6 +3355,7 @@
     },
     {
       "id": 73789,
+      "groupId": 420,
       "names": {
         "en": "Coercer Navy Issue",
         "ja": "コウアーサー海軍仕様",
@@ -2991,6 +3364,7 @@
     },
     {
       "id": 73790,
+      "groupId": 485,
       "names": {
         "en": "Revelation Navy Issue",
         "ja": "レベレーション海軍仕様",
@@ -2999,6 +3373,7 @@
     },
     {
       "id": 73792,
+      "groupId": 485,
       "names": {
         "en": "Moros Navy Issue",
         "ja": "モロス海軍仕様",
@@ -3007,6 +3382,7 @@
     },
     {
       "id": 73793,
+      "groupId": 485,
       "names": {
         "en": "Phoenix Navy Issue",
         "ja": "フェニックス海軍仕様",
@@ -3015,6 +3391,7 @@
     },
     {
       "id": 73794,
+      "groupId": 420,
       "names": {
         "en": "Thrasher Fleet Issue",
         "ja": "シュラッシャー海軍仕様",
@@ -3023,6 +3400,7 @@
     },
     {
       "id": 73795,
+      "groupId": 420,
       "names": {
         "en": "Cormorant Navy Issue",
         "ja": "コーモラント海軍仕様",
@@ -3031,6 +3409,7 @@
     },
     {
       "id": 73796,
+      "groupId": 420,
       "names": {
         "en": "Catalyst Navy Issue",
         "ja": "カタリスト海軍仕様",
@@ -3039,6 +3418,7 @@
     },
     {
       "id": 74141,
+      "groupId": 324,
       "names": {
         "en": "Geri",
         "ja": "ゲリ",
@@ -3047,6 +3427,7 @@
     },
     {
       "id": 74316,
+      "groupId": 358,
       "names": {
         "en": "Bestla",
         "ja": "ベストラ",
@@ -3055,6 +3436,7 @@
     },
     {
       "id": 77114,
+      "groupId": 25,
       "names": {
         "en": "Metamorphosis",
         "ja": "メタモルフォーシス",
@@ -3063,6 +3445,7 @@
     },
     {
       "id": 77281,
+      "groupId": 4594,
       "names": {
         "en": "Hubris",
         "ja": "ヒューブリス",
@@ -3071,6 +3454,7 @@
     },
     {
       "id": 77283,
+      "groupId": 4594,
       "names": {
         "en": "Bane",
         "ja": "ベイン",
@@ -3079,6 +3463,7 @@
     },
     {
       "id": 77284,
+      "groupId": 4594,
       "names": {
         "en": "Karura",
         "ja": "カルラ",
@@ -3087,6 +3472,7 @@
     },
     {
       "id": 77288,
+      "groupId": 4594,
       "names": {
         "en": "Valravn",
         "ja": "ヴァルラウン",
@@ -3095,6 +3481,7 @@
     },
     {
       "id": 77726,
+      "groupId": 358,
       "names": {
         "en": "Cybele",
         "ja": "キュベレー",
@@ -3103,6 +3490,7 @@
     },
     {
       "id": 78333,
+      "groupId": 420,
       "names": {
         "en": "Mekubal",
         "ja": "メクバル",
@@ -3111,6 +3499,7 @@
     },
     {
       "id": 78366,
+      "groupId": 419,
       "names": {
         "en": "Alligator",
         "ja": "アリゲーター",
@@ -3119,6 +3508,7 @@
     },
     {
       "id": 78367,
+      "groupId": 420,
       "names": {
         "en": "Mamba",
         "ja": "マンバ",
@@ -3127,6 +3517,7 @@
     },
     {
       "id": 78369,
+      "groupId": 419,
       "names": {
         "en": "Khizriel",
         "ja": "キズリエル",
@@ -3135,6 +3526,7 @@
     },
     {
       "id": 78414,
+      "groupId": 324,
       "names": {
         "en": "Shapash",
         "ja": "シャパシュ",
@@ -3143,6 +3535,7 @@
     },
     {
       "id": 78576,
+      "groupId": 30,
       "names": {
         "en": "Azariel",
         "ja": "アザリエル",
@@ -3151,6 +3544,7 @@
     },
     {
       "id": 81008,
+      "groupId": 28,
       "names": {
         "en": "Squall",
         "ja": "スコール",
@@ -3159,6 +3553,7 @@
     },
     {
       "id": 81040,
+      "groupId": 513,
       "names": {
         "en": "Avalanche",
         "ja": "アヴァランチ",
@@ -3167,6 +3562,7 @@
     },
     {
       "id": 81046,
+      "groupId": 1202,
       "names": {
         "en": "Deluge",
         "ja": "デリュージ",
@@ -3175,6 +3571,7 @@
     },
     {
       "id": 81047,
+      "groupId": 380,
       "names": {
         "en": "Torrent",
         "ja": "トーレント",
@@ -3183,6 +3580,7 @@
     },
     {
       "id": 85062,
+      "groupId": 830,
       "names": {
         "en": "Sidewinder",
         "ja": "サイドワインダー",
@@ -3191,6 +3589,7 @@
     },
     {
       "id": 85086,
+      "groupId": 419,
       "names": {
         "en": "Cenotaph",
         "ja": "セノターフ",
@@ -3199,6 +3598,7 @@
     },
     {
       "id": 85087,
+      "groupId": 420,
       "names": {
         "en": "Tholos",
         "ja": "トロス",
@@ -3207,6 +3607,7 @@
     },
     {
       "id": 85229,
+      "groupId": 833,
       "names": {
         "en": "Cobra",
         "ja": "コブラ",
@@ -3215,6 +3616,7 @@
     },
     {
       "id": 85236,
+      "groupId": 898,
       "names": {
         "en": "Python",
         "ja": "パイソン",
@@ -3223,6 +3625,7 @@
     },
     {
       "id": 87381,
+      "groupId": 485,
       "names": {
         "en": "Sarathiel",
         "ja": "サラティエル",
@@ -3231,6 +3634,7 @@
     },
     {
       "id": 88001,
+      "groupId": 900,
       "names": {
         "en": "Babaroga",
         "ja": "ババロガ",
@@ -3239,6 +3643,7 @@
     },
     {
       "id": 89240,
+      "groupId": 420,
       "names": {
         "en": "Pioneer",
         "ja": "パイオニア",
@@ -3247,6 +3652,7 @@
     },
     {
       "id": 89607,
+      "groupId": 4902,
       "names": {
         "en": "Odysseus",
         "ja": "オデュッセウス",
@@ -3255,6 +3661,7 @@
     },
     {
       "id": 89647,
+      "groupId": 420,
       "names": {
         "en": "Pioneer Consortium Issue",
         "ja": "パイオニア・コンソーシアム仕様",
@@ -3263,6 +3670,7 @@
     },
     {
       "id": 89648,
+      "groupId": 25,
       "names": {
         "en": "Venture Consortium Issue",
         "ja": "ベンチャー・コンソーシアム仕様",
@@ -3271,6 +3679,7 @@
     },
     {
       "id": 89649,
+      "groupId": 1534,
       "names": {
         "en": "Outrider",
         "ja": "アウトライダー",
@@ -3279,6 +3688,7 @@
     },
     {
       "id": 89807,
+      "groupId": 1201,
       "names": {
         "en": "Anhinga",
         "ja": "アンヒンガ",
@@ -3287,6 +3697,7 @@
     },
     {
       "id": 89808,
+      "groupId": 1305,
       "names": {
         "en": "Skua",
         "ja": "スクア",
@@ -3295,6 +3706,7 @@
     },
     {
       "id": 91174,
+      "groupId": 420,
       "names": {
         "en": "Perseverance",
         "ja": "パーサヴィアランス",
@@ -3303,6 +3715,7 @@
     },
     {
       "id": 91775,
+      "groupId": 420,
       "names": {
         "en": "Dragoon Navy Issue",
         "ja": "ドラグーン海軍仕様",
@@ -3311,6 +3724,7 @@
     },
     {
       "id": 91849,
+      "groupId": 420,
       "names": {
         "en": "Algos Navy Issue",
         "ja": "アルゴス海軍仕様",
@@ -3319,6 +3733,7 @@
     },
     {
       "id": 91857,
+      "groupId": 420,
       "names": {
         "en": "Corax Navy Issue",
         "ja": "コラックス海軍仕様",
@@ -3327,6 +3742,7 @@
     },
     {
       "id": 91858,
+      "groupId": 420,
       "names": {
         "en": "Talwar Fleet Issue",
         "ja": "タルワー海軍仕様",
@@ -3335,6 +3751,7 @@
     },
     {
       "id": 92282,
+      "groupId": 5087,
       "names": {
         "en": "Tenzin YC128 Campaign Bus",
         "ja": "テンジンのYC128年選挙艦",
@@ -3343,6 +3760,7 @@
     },
     {
       "id": 92283,
+      "groupId": 5087,
       "names": {
         "en": "Moreau YC128 Campaign Bus",
         "ja": "モローのYC128年選挙艦",
@@ -3351,6 +3769,7 @@
     },
     {
       "id": 92284,
+      "groupId": 5087,
       "names": {
         "en": "Roden YC128 Campaign Bus",
         "ja": "ローデンのYC128年選挙艦",
@@ -3359,6 +3778,7 @@
     },
     {
       "id": 92822,
+      "groupId": 5120,
       "names": {
         "en": "Salvation",
         "ja": "サルベーション",
@@ -3367,6 +3787,7 @@
     },
     {
       "id": 92823,
+      "groupId": 5120,
       "names": {
         "en": "Simurgh",
         "ja": "シムルグ",
@@ -3375,6 +3796,7 @@
     },
     {
       "id": 92824,
+      "groupId": 5120,
       "names": {
         "en": "Gaia",
         "ja": "ガイア",
@@ -3383,6 +3805,7 @@
     },
     {
       "id": 92825,
+      "groupId": 5120,
       "names": {
         "en": "Ymir",
         "ja": "ユミル",
@@ -3391,6 +3814,7 @@
     },
     {
       "id": 95629,
+      "groupId": 1201,
       "names": {
         "en": "Oracle Navy Issue",
         "ja": "オラクル海軍仕様",
@@ -3399,6 +3823,7 @@
     },
     {
       "id": 95630,
+      "groupId": 1201,
       "names": {
         "en": "Naga Navy Issue",
         "ja": "ナーガ海軍仕様",
@@ -3407,6 +3832,7 @@
     },
     {
       "id": 95631,
+      "groupId": 1201,
       "names": {
         "en": "Talos Navy Issue",
         "ja": "タロス海軍仕様",
@@ -3415,6 +3841,7 @@
     },
     {
       "id": 95632,
+      "groupId": 1201,
       "names": {
         "en": "Tornado Fleet Issue",
         "ja": "トルネード海軍仕様",
@@ -3423,6 +3850,7 @@
     },
     {
       "id": 95741,
+      "groupId": 1201,
       "names": {
         "en": "Akoman",
         "ja": "アーコマン",
@@ -3431,6 +3859,7 @@
     },
     {
       "id": 97793,
+      "groupId": 893,
       "names": {
         "en": "Herald",
         "zh": "传令官级"
@@ -3438,6 +3867,7 @@
     },
     {
       "id": 97904,
+      "groupId": 906,
       "names": {
         "en": "Penitence",
         "zh": "赎罪级"

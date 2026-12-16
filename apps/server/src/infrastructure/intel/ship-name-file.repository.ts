@@ -9,6 +9,7 @@ const shipNameFileSchema = z.object({
   ships: z.array(
     z.object({
       id: z.number(),
+      groupId: z.number().int().positive(),
       names: z.object({ en: z.string(), ja: z.string().optional(), zh: z.string().optional() }),
     }),
   ),

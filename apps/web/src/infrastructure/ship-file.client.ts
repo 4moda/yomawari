@@ -6,6 +6,7 @@ const shipFile = z.object({
   ships: z.array(
     z.object({
       id: z.int().positive(),
+      groupId: z.int().positive(),
       names: z.object({
         en: z.string().min(1),
         ja: z.string().optional(),
@@ -20,5 +21,9 @@ export async function loadShips(fetchFn: typeof fetch = fetch) {
   const response = await fetchFn("/data/ships.json", { signal: AbortSignal.timeout(5000) });
   if (!response.ok) throw new Error("Could not load ship data");
   const file = shipFile.parse(await response.json());
-  return file.ships.map(({ id, names }) => ({ id, names: [names.en, names.ja, names.zh] }));
+  return file.ships.map(({ id, groupId, names }) => ({
+    id,
+    groupId,
+    names: [names.en, names.ja, names.zh],
+  }));
 }

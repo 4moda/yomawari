@@ -6,6 +6,7 @@ const SHIP_CATEGORY_ID = 6;
 /** A ship's names in the client languages that intel is written in. */
 export interface ShipNames {
   readonly id: number;
+  readonly groupId: number;
   /** `ja` and `zh` are left out where the SDE has none. */
   readonly names: { readonly en: string; readonly ja?: string; readonly zh?: string };
 }
@@ -57,6 +58,7 @@ export function convertShipNames(tables: ShipTables): ShipNameFile {
     const { name } = parse(shipRow, data, `types typeID ${String(type.typeID)}`);
     ships.push({
       id: type.typeID,
+      groupId: type.groupID,
       // An empty name is left out like a missing one.
       names: { en: name.en, ...(name.ja && { ja: name.ja }), ...(name.zh && { zh: name.zh }) },
     });

@@ -432,7 +432,9 @@ describe("createApp login", () => {
   it("takes intel lines from a logged-in browser and joins them into a report", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     const config = auth(true);
-    const container = createContainer(starMap, config, [{ id: 587, names: { en: "Rifter" } }]);
+    const container = createContainer(starMap, config, [
+      { id: 587, groupId: 25, names: { en: "Rifter" } },
+    ]);
     // No request reaches ESI: it knows no name here.
     container.register(CHARACTER_NAME_SOURCE_TOKEN, {
       useValue: { resolveCharacters: () => Promise.resolve(new Map()) },

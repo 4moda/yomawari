@@ -30,8 +30,8 @@ describe("convertShipNames", () => {
       formatVersion: 1,
       sde,
       ships: [
-        { id: 583, names: { en: "Condor" } },
-        { id: 587, names: { en: "Rifter", ja: "リフター", zh: "裂谷级" } },
+        { id: 583, groupId: 25, names: { en: "Condor" } },
+        { id: 587, groupId: 25, names: { en: "Rifter", ja: "リフター", zh: "裂谷级" } },
       ],
     });
   });

@@ -19,6 +19,7 @@ export class LocalIntelClient {
   private generation = 0;
   private profiles = new Map<number, ResolvedPilot>();
   private shipNames = new Map<number, string>();
+  private shipGroups = new Map<number, number>();
 
   /** Invalidate all outstanding work whenever the login changes. */
   setSession(): void {
@@ -26,6 +27,7 @@ export class LocalIntelClient {
     this.board = null;
     this.profiles = new Map();
     this.shipNames = new Map();
+    this.shipGroups = new Map();
   }
 
   constructor(private readonly currentCharacter: () => number | null) {}
@@ -39,9 +41,14 @@ export class LocalIntelClient {
     const generation = this.generation;
     const profiles = this.profiles;
     const shipNames = this.shipNames;
-    this.board ??= Promise.all([new UniverseFileClient().load(), loadShips()])
+    const shipGroups = this.shipGroups;
+    this.board ??= Promise.all([
+      new UniverseFileClient().load(AbortSignal.timeout(5000)),
+      loadShips(),
+    ])
       .then(([universe, ships]) => {
         for (const ship of ships) {
+          shipGroups.set(ship.id, ship.groupId);
           const name = ship.names[0];
           if (name) shipNames.set(ship.id, name);
         }
@@ -97,8 +104,9 @@ export class LocalIntelClient {
     if (generation !== this.generation) throw new Error("Intel session changed");
     let standing: Awaited<ReturnType<typeof loadViewerStanding>> | null = null;
     try {
-      const session = await fetch("/api/v1/sessions/current");
-      if (session.ok) standing = await loadViewerStanding(fetch, session);
+      const signal = AbortSignal.timeout(5000);
+      const session = await fetch("/api/v1/sessions/current", { signal });
+      if (session.ok) standing = await loadViewerStanding(fetch, session, signal);
     } catch {
       /* Reports remain available without standings. */
     }
@@ -141,7 +149,7 @@ export class LocalIntelClient {
           })),
           ships: [...new Set(report.shipTypeIds)].map((id) => ({
             shipTypeId: id,
-            shipGroupId: null,
+            shipGroupId: this.shipGroups.get(id) ?? null,
             shipName: this.shipNames.get(id) ?? null,
             count: report.shipTypeIds.filter((ship) => ship === id).length,
           })),
