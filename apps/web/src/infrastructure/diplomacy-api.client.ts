@@ -1,57 +1,81 @@
-import { isApiErrorResponse } from "@yomawari/shared/api-error";
+import { resolveRelation } from "@yomawari/domain/diplomacy/standing-resolver.service";
 import {
-  DIPLOMACY_HOLDER_PATH,
   DIPLOMACY_SOVEREIGNTY_PATH,
-  DIPLOMACY_SYSTEM_ID_PARAM,
   type SovereigntyHolderResponse,
-  type SovereigntyRelationDto,
   type SovereigntyRelationsResponse,
 } from "@yomawari/shared/diplomacy";
 import { z } from "zod";
 import type { DiplomacyApi } from "../application/diplomacy-api.port";
 import type { ApiResult } from "../application/map-api.port";
+import { loadViewerStanding } from "./system-kills.client";
 
-const sovereigntyRelationSchema: z.ZodType<SovereigntyRelationDto> = z.object({
-  systemId: z.number().int(),
-  relation: z.enum(["friendly", "neutral", "hostile"]),
+const sovereignty = z.object({
+  sovereignties: z.array(
+    z.object({
+      systemId: z.number().int(),
+      allianceId: z.number().int().nullable(),
+      corporationId: z.number().int().nullable(),
+      factionId: z.number().int().nullable(),
+    }),
+  ),
+});
+const alliances = z.object({
+  alliances: z.array(z.object({ id: z.number().int(), name: z.string(), ticker: z.string() })),
 });
 
-// The type annotation fails the build if the schema and the shared SovereigntyRelationsResponse drift apart.
-const sovereigntyRelationsSchema: z.ZodType<SovereigntyRelationsResponse> = z.object({
-  systems: z.array(sovereigntyRelationSchema),
-  personalized: z.boolean(),
-});
-
-const holderSchema: z.ZodType<SovereigntyHolderResponse> = z.object({
-  holder: z
-    .object({ allianceId: z.number().int(), name: z.string(), ticker: z.string() })
-    .nullable(),
-});
-
-/** The diplomacy API over HTTP, on the same origin (the session cookie goes with it). */
 export class DiplomacyApiClient implements DiplomacyApi {
   constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
 
-  sovereignty(): Promise<ApiResult<SovereigntyRelationsResponse>> {
-    return this.get(DIPLOMACY_SOVEREIGNTY_PATH, sovereigntyRelationsSchema);
-  }
-
-  holder(systemId: number): Promise<ApiResult<SovereigntyHolderResponse>> {
-    const query = `${DIPLOMACY_SYSTEM_ID_PARAM}=${String(systemId)}`;
-    return this.get(`${DIPLOMACY_HOLDER_PATH}?${query}`, holderSchema);
-  }
-
-  private async get<T>(path: string, schema: z.ZodType<T>): Promise<ApiResult<T>> {
+  async sovereignty(): Promise<ApiResult<SovereigntyRelationsResponse>> {
     try {
-      const response = await this.fetchFn(path);
-      const body: unknown = await response.json();
-      if (isApiErrorResponse(body)) return { kind: "error", code: body.error.code };
-      const parsed = schema.safeParse(body);
-      if (!response.ok || !parsed.success) return { kind: "error", code: "internal" };
-      return { kind: "ok", value: parsed.data };
+      const [response, session] = await Promise.all([
+        this.fetchFn(DIPLOMACY_SOVEREIGNTY_PATH),
+        this.fetchFn("/api/v1/sessions/current"),
+      ]);
+      if (!response.ok || !session.ok) return { kind: "error", code: "unavailable" };
+      const holders = sovereignty.parse(await response.json()).sovereignties;
+      const viewer = await loadViewerStanding(this.fetchFn, session);
+      return {
+        kind: "ok",
+        value: {
+          systems: holders.map((holder) => ({
+            systemId: holder.systemId,
+            relation: resolveRelation(viewer.affiliation, viewer.lists, holder),
+          })),
+          personalized: viewer.personalized,
+        },
+      };
     } catch {
-      // The server is down, or the body is not JSON.
-      return { kind: "error", code: "internal" };
+      return { kind: "error", code: "unavailable" };
+    }
+  }
+
+  async holder(systemId: number): Promise<ApiResult<SovereigntyHolderResponse>> {
+    try {
+      const response = await this.fetchFn(DIPLOMACY_SOVEREIGNTY_PATH);
+      if (!response.ok) return { kind: "error", code: "unavailable" };
+      const holder = sovereignty
+        .parse(await response.json())
+        .sovereignties.find((item) => item.systemId === systemId);
+      if (holder?.allianceId == null) return { kind: "ok", value: { holder: null } };
+      const allianceResponse = await this.fetchFn(
+        `/api/v1/alliances?id=${String(holder.allianceId)}`,
+      );
+      if (!allianceResponse.ok) return { kind: "error", code: "unavailable" };
+      const alliance = alliances
+        .parse(await allianceResponse.json())
+        .alliances.find((item) => item.id === holder.allianceId);
+      return {
+        kind: "ok",
+        value: {
+          holder:
+            alliance === undefined
+              ? null
+              : { allianceId: alliance.id, name: alliance.name, ticker: alliance.ticker },
+        },
+      };
+    } catch {
+      return { kind: "error", code: "unavailable" };
     }
   }
 }

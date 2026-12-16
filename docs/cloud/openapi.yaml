@@ -147,7 +147,6 @@ paths:
   /api/v1/characters/{characterId}:
     get:
       summary: A PilotProfile
-      x-planned: R5
       parameters:
         - $ref: "#/components/parameters/CharacterId"
       responses:
@@ -162,7 +161,6 @@ paths:
   /api/v1/characters/{characterId}/contact-lists:
     get:
       summary: The character's ContactLists (one per source), to judge relations in the browser
-      x-planned: R5
       parameters:
         - $ref: "#/components/parameters/OwnerCharacterId"
       responses:
@@ -309,7 +307,6 @@ paths:
   /api/v1/alliances:
     get:
       summary: Alliances (name, ticker) by ID
-      x-planned: R5
       parameters:
         - $ref: "#/components/parameters/OrganizationId"
       responses:
@@ -402,24 +399,6 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
   # ---- Legacy operations kept at their current paths until removed in R5-R8 ----
-  /api/diplomacy/sovereignty/holder:
-    get:
-      summary: Legacy. The alliance that holds one system
-      x-legacy: R5
-      parameters:
-        - { name: systemId, in: query, required: true, schema: { type: integer } }
-      responses:
-        "200": { description: The current type SovereigntyHolderResponse }
-        "401": { $ref: "#/components/responses/Error" }
-  /api/activity/kills:
-    get:
-      summary: Legacy. A system's recent killmails (replaced by the file)
-      x-legacy: R5
-      parameters:
-        - { name: systemId, in: query, required: true, schema: { type: integer } }
-      responses:
-        "200": { description: The current type SystemKillsResponse }
-        "401": { $ref: "#/components/responses/Error" }
   /api/activity/recent-kills:
     get:
       summary: Legacy. Recent killmails of the last minutes (replaced by the file)

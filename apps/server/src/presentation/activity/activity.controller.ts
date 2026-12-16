@@ -1,11 +1,9 @@
 import {
-  ACTIVITY_SYSTEM_ID_PARAM,
   RECENT_KILL_MINUTES_PARAM,
   type PodLossDto,
   type RecentKillsResponse,
   type RecentPlayersDto,
   type SystemActivityResponse,
-  type SystemKillsResponse,
 } from "@yomawari/shared/activity";
 import { apiError, type ApiErrorResponse } from "@yomawari/shared/api-error";
 import { REPORT_MINUTES_CHOICES, REPORT_MINUTES_DEFAULT } from "@yomawari/shared/settings";
@@ -13,7 +11,6 @@ import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
 import type { PodLoss } from "@yomawari/domain/activity/pod-merge.service";
-import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
 import type { ViewerAuth } from "../../application/activity/friend-source.port";
 import {
   GET_RECENT_KILLS_USECASE_TOKEN,
@@ -24,18 +21,6 @@ import {
   GET_SYSTEM_ACTIVITY_USECASE_TOKEN,
   type GetSystemActivityUseCase,
 } from "../../application/activity/get-system-activity.usecase";
-import {
-  GET_SYSTEM_KILLS_USECASE_TOKEN,
-  type GetSystemKillsUseCase,
-} from "../../application/activity/get-system-kills.usecase";
-import {
-  KNOWN_SYSTEM_SOURCE_TOKEN,
-  type KnownSystemSource,
-} from "../../application/activity/known-system-source.port";
-
-/** Solar system ids: k-space, J-space and the special regions after it. */
-const FIRST_SYSTEM_ID = 30_000_000;
-const LAST_SYSTEM_ID = 32_999_999;
 
 /** Activity endpoints. Knows nothing about HTTP or external API payloads. */
 @injectable()
@@ -43,11 +28,8 @@ export class ActivityController {
   constructor(
     @inject(GET_SYSTEM_ACTIVITY_USECASE_TOKEN)
     private readonly getSystemActivity: GetSystemActivityUseCase,
-    @inject(GET_SYSTEM_KILLS_USECASE_TOKEN)
-    private readonly getSystemKills: GetSystemKillsUseCase,
     @inject(GET_RECENT_KILLS_USECASE_TOKEN)
     private readonly getRecentKills: GetRecentKillsUseCase,
-    @inject(KNOWN_SYSTEM_SOURCE_TOKEN) private readonly knownSystems: KnownSystemSource,
   ) {}
 
   async systems(): Promise<SystemActivityResponse | ApiErrorResponse> {
@@ -116,42 +98,6 @@ export class ActivityController {
     } catch (error) {
       console.warn(`Could not load recent kills: ${messageOf(error)}`);
       return apiError("unavailable", "Recent kills are temporarily unavailable");
-    }
-  }
-
-  /** The latest killmails of the system in the query's `systemId`; `viewer` tells friends apart. */
-  async kills(
-    query: Readonly<Record<string, string>>,
-    viewer: ViewerAuth | null,
-  ): Promise<SystemKillsResponse | ApiErrorResponse> {
-    const text = query[ACTIVITY_SYSTEM_ID_PARAM] ?? "";
-    const systemId = /^\d+$/.test(text) ? Number(text) : 0;
-    if (systemId < FIRST_SYSTEM_ID || systemId > LAST_SYSTEM_ID) {
-      return apiError("badRequest", `${ACTIVITY_SYSTEM_ID_PARAM} must be a solar system id`);
-    }
-    // Only systems of the map are asked for and saved.
-    if (!this.knownSystems.has(toSystemId(systemId))) {
-      return apiError("notFound", `System ${String(systemId)} is not on the map`);
-    }
-    try {
-      const { kills, missing, personalized, observedAt } = await this.getSystemKills.execute(
-        toSystemId(systemId),
-        viewer,
-      );
-      return {
-        systemId,
-        kills: kills.map((kill) => ({
-          ...kill,
-          occurredAt: kill.occurredAt.toISOString(),
-          pod: toPod(kill.pod),
-        })),
-        missing,
-        personalized,
-        observedAt: observedAt.toISOString(),
-      };
-    } catch (error) {
-      console.warn(`Could not load kills of system ${String(systemId)}: ${messageOf(error)}`);
-      return apiError("unavailable", "Killmails are temporarily unavailable");
     }
   }
 }

@@ -1,7 +1,5 @@
 import {
   ACTIVITY_RECENT_KILLS_PATH,
-  ACTIVITY_SYSTEM_ID_PARAM,
-  ACTIVITY_SYSTEM_KILLS_PATH,
   ACTIVITY_SYSTEMS_PATH,
   RECENT_KILL_MINUTES_PARAM,
   type KillRecordDto,
@@ -12,12 +10,12 @@ import {
   type SystemActivityDto,
   type SystemActivityResponse,
   type PodLossDto,
-  type SystemKillDto,
   type SystemKillsResponse,
 } from "@yomawari/shared/activity";
 import { isApiErrorResponse } from "@yomawari/shared/api-error";
 import type { ReportMinutes } from "@yomawari/shared/settings";
 import { z } from "zod";
+import { loadSystemKills } from "./system-kills.client";
 import type { ActivityApi } from "../application/activity-api.port";
 import type { ApiResult } from "../application/map-api.port";
 
@@ -44,34 +42,6 @@ const podSchema: z.ZodType<PodLossDto> = z.object({
   killmailId: z.number().int().positive(),
   occurredAt: z.iso.datetime(),
   totalValue: z.number().min(0),
-});
-
-const systemKillSchema: z.ZodType<SystemKillDto> = z.object({
-  killmailId: z.number().int().positive(),
-  occurredAt: z.iso.datetime(),
-  victimShipTypeId: positiveInt.nullable(),
-  victimShipName: z.string().nullable(),
-  victimCharacterId: positiveInt.nullable(),
-  victimName: z.string().nullable(),
-  victimCorporationId: positiveInt.nullable(),
-  victimCorporationName: z.string().nullable(),
-  victimAllianceId: positiveInt.nullable(),
-  victimAllianceName: z.string().nullable(),
-  victimTicker: z.string().nullable(),
-  victimStanding,
-  attackerShipTypeId: z.number().int().positive().nullable(),
-  attackerShipName: z.string().nullable(),
-  attackerCount: nonNegativeInt,
-  totalValue: z.number().min(0),
-  pod: podSchema.nullable(),
-});
-
-const systemKillsResponseSchema: z.ZodType<SystemKillsResponse> = z.object({
-  systemId: z.number().int(),
-  kills: z.array(systemKillSchema),
-  missing: z.enum(["recent", "older"]).nullable(),
-  personalized: z.boolean(),
-  observedAt: z.iso.datetime(),
 });
 
 const recentPilotSchema: z.ZodType<RecentPilotDto> = z.object({
@@ -170,12 +140,6 @@ const recentKillsResponseSchema: z.ZodType<RecentKillsResponse> = z.object({
 
 /** How long the poll of the recent kills waits: a request that hangs would stop the polling. */
 const RECENT_KILLS_TIMEOUT_MS = 10_000;
-/**
- * The same for a system's kills, which the server may take longer over (it waits its turn at
- * zKillboard). Below the reload interval, so that a hanging reload shows as failed.
- */
-const SYSTEM_KILLS_TIMEOUT_MS = 30_000;
-
 /** The activity API over HTTP, on the same origin. */
 export class ActivityApiClient implements ActivityApi {
   constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
@@ -194,14 +158,7 @@ export class ActivityApiClient implements ActivityApi {
   }
 
   systemKills(systemId: number): Promise<ApiResult<SystemKillsResponse>> {
-    const query = new URLSearchParams({ [ACTIVITY_SYSTEM_ID_PARAM]: String(systemId) });
-    return this.get(
-      `${ACTIVITY_SYSTEM_KILLS_PATH}?${query.toString()}`,
-      systemKillsResponseSchema,
-      {
-        signal: AbortSignal.timeout(SYSTEM_KILLS_TIMEOUT_MS),
-      },
-    );
+    return loadSystemKills(this.fetchFn, systemId);
   }
 
   private async get<T>(

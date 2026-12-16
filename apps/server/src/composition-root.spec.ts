@@ -862,7 +862,7 @@ describe("createApp diplomacy", () => {
     );
   }
 
-  it("requires a session for sovereignty, personalizes standings, and evicts tokens on logout", async () => {
+  it("requires a session for sovereignty and evicts tokens on logout", async () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     const container = createContainer(starMap, diplomacyAuth);
     container.register(SOVEREIGNTY_SOURCE_TOKEN, { useValue: stubSovereignty });
@@ -883,14 +883,13 @@ describe("createApp diplomacy", () => {
       headers: { Cookie: sessionCookie },
     });
     expect(authed.status).toBe(200);
-    expect(authed.headers.get("cache-control")).toBe("no-store");
+    expect(authed.headers.get("cache-control")).toBe("private, max-age=300");
     expect(await authed.json()).toEqual({
-      systems: [
-        { systemId: 30001000, relation: "friendly" },
-        { systemId: 30002000, relation: "neutral" },
-        { systemId: 30004759, relation: "hostile" },
+      sovereignties: [
+        { systemId: 30004759, allianceId: 99000002, corporationId: 98000002, factionId: null },
+        { systemId: 30001000, allianceId: 99000001, corporationId: 98000001, factionId: null },
+        { systemId: 30002000, allianceId: null, corporationId: null, factionId: 500001 },
       ],
-      personalized: true,
     });
 
     // Logging out deletes the session and evicts the cached ESI access token.

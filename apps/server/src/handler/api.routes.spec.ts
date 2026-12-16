@@ -1,12 +1,8 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
-import {
-  ACTIVITY_RECENT_KILLS_PATH,
-  ACTIVITY_SYSTEM_KILLS_PATH,
-  ACTIVITY_SYSTEMS_PATH,
-} from "@yomawari/shared/activity";
+import { ACTIVITY_RECENT_KILLS_PATH, ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
 import { apiError } from "@yomawari/shared/api-error";
 import {
   AUTH_CALLBACK_PATH,
@@ -14,7 +10,7 @@ import {
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
 } from "@yomawari/shared/auth";
-import { DIPLOMACY_HOLDER_PATH, DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
+import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import {
   GAME_INFORMATION_PATH,
   GAME_ONLINE_PATH,
@@ -171,21 +167,6 @@ const jumpBridges: ApiControllers["jumpBridges"] = {
     ),
 };
 
-const diplomacy: ApiControllers["diplomacy"] = {
-  holder: (query) =>
-    Promise.resolve(
-      query["systemId"] === undefined
-        ? apiError("badRequest", "systemId must be a solar system id")
-        : { holder: null },
-    ),
-  sovereignty: (token) =>
-    Promise.resolve(
-      token === null
-        ? { systems: [{ systemId: 30004759, relation: "neutral" }], personalized: false }
-        : { systems: [{ systemId: 30004759, relation: "friendly" }], personalized: true },
-    ),
-};
-
 const activity: ApiControllers["activity"] = {
   recentKills: (_query, viewer) =>
     Promise.resolve({
@@ -211,18 +192,6 @@ const activity: ApiControllers["activity"] = {
       ],
       observedAt: "2026-12-08T12:00:00.000Z",
     }),
-  kills: (query) =>
-    Promise.resolve(
-      query["systemId"] === undefined
-        ? apiError("badRequest", "systemId must be a solar system id")
-        : {
-            systemId: Number(query["systemId"]),
-            kills: [],
-            missing: null,
-            personalized: false,
-            observedAt: "2026-12-08T12:00:00.000Z",
-          },
-    ),
 };
 
 const local: ApiControllers["local"] = {
@@ -336,7 +305,6 @@ const controllers = {
   jumpBridges,
   auth,
   settings,
-  diplomacy,
   activity,
   local,
   threat,
@@ -851,58 +819,37 @@ describe("createApiRoutes", () => {
     });
   });
 
-  it("routes GET /api/diplomacy/sovereignty/holder with the query", async () => {
-    const holder = route(DIPLOMACY_HOLDER_PATH);
-
-    expect(await holder.handle({ query: { systemId: "30004759" }, cookies: {} })).toEqual({
-      status: 200,
-      body: { holder: null },
-    });
-    expect((await holder.handle(noCookies)).status).toBe(400);
-  });
-
-  it("routes GET /api/diplomacy/sovereignty with noStore, optional auth, stale cookie cleanup, and 503", async () => {
-    const sovereignty = route(DIPLOMACY_SOVEREIGNTY_PATH);
-
-    expect(await sovereignty.handle(noCookies)).toEqual({
-      status: 200,
-      body: { systems: [{ systemId: 30004759, relation: "neutral" }], personalized: false },
-      cookies: [],
-      noStore: true,
-    });
-    expect(await sovereignty.handle({ query: {}, cookies: { yomawari_session: "s1" } })).toEqual({
-      status: 200,
-      body: { systems: [{ systemId: 30004759, relation: "friendly" }], personalized: true },
-      cookies: [],
-      noStore: true,
-    });
-    expect(await sovereignty.handle({ query: {}, cookies: { yomawari_session: "old" } })).toEqual({
-      status: 200,
-      body: { systems: [{ systemId: 30004759, relation: "neutral" }], personalized: false },
-      cookies: [
-        { name: "yomawari_session", value: "", path: "/", secure: false, maxAgeSeconds: 0 },
-      ],
-      noStore: true,
-    });
-
-    const failingTable = createApiRoutes(
+  it("routes reference data and accepts repeated alliance IDs", async () => {
+    const referenceData = {
+      profile: vi.fn().mockResolvedValue({ characterId: 42 }),
+      contacts: vi.fn().mockResolvedValue({ contactLists: [] }),
+      alliances: vi.fn().mockResolvedValue({ alliances: [] }),
+      sovereignties: vi.fn().mockResolvedValue({ sovereignties: [] }),
+    };
+    const table = createApiRoutes(
       {
         ...controllers,
-        diplomacy: {
-          ...diplomacy,
-          sovereignty: () =>
-            Promise.resolve(apiError("unavailable", "Sovereignty data is temporarily unavailable")),
-        },
+        referenceData: referenceData as unknown as NonNullable<ApiControllers["referenceData"]>,
       },
       { secureCookies: false },
     );
-    expect(await find("GET", DIPLOMACY_SOVEREIGNTY_PATH, failingTable).handle(noCookies)).toEqual({
-      status: 503,
-      body: {
-        error: { code: "unavailable", message: "Sovereignty data is temporarily unavailable" },
-      },
-      cookies: [],
-      noStore: true,
+    expect(
+      await find("GET", "/api/v1/characters/:characterId", table).handle({
+        params: { characterId: "42" },
+        ...noCookies,
+      }),
+    ).toMatchObject({ status: 200, privateCache: true, body: { characterId: 42 } });
+    expect(
+      await find("GET", "/api/v1/alliances", table).handle({
+        query: { id: "1" },
+        queries: { id: ["1", "2"] },
+        cookies: {},
+      }),
+    ).toMatchObject({ status: 200, privateCache: true });
+    expect(referenceData.alliances).toHaveBeenCalledWith([1, 2]);
+    expect(await find("GET", DIPLOMACY_SOVEREIGNTY_PATH, table).handle(noCookies)).toMatchObject({
+      status: 200,
+      body: { sovereignties: [] },
     });
   });
 
@@ -1091,24 +1038,6 @@ describe("createApiRoutes", () => {
     );
     const failing = find("GET", ACTIVITY_RECENT_KILLS_PATH, failingTable);
     expect((await failing.handle(noCookies)).status).toBe(503);
-  });
-
-  it("routes GET /api/activity/kills with the query", async () => {
-    const kills = find("GET", ACTIVITY_SYSTEM_KILLS_PATH);
-
-    expect(await kills.handle({ query: { systemId: "30000142" }, cookies: {} })).toEqual({
-      status: 200,
-      body: {
-        systemId: 30000142,
-        kills: [],
-        missing: null,
-        personalized: false,
-        observedAt: "2026-12-08T12:00:00.000Z",
-      },
-      cookies: [],
-      noStore: true,
-    });
-    expect((await kills.handle({ query: {}, cookies: {} })).status).toBe(400);
   });
 
   it("routes POST /api/local/analyze with optional auth, noStore, stale cookie cleanup, and 400", async () => {

@@ -23,12 +23,33 @@ export const test = base.extend({
     await page.route("**/api/v1/system-activities", (route) =>
       route.fulfill({ json: { systems: [], observedAt } }),
     );
-    await page.route("**/api/activity/kills?*", (route) => {
-      const systemId = Number(new URL(route.request().url()).searchParams.get("systemId"));
-      return route.fulfill({
-        json: { systemId, kills: [], missing: null, personalized: true, observedAt },
-      });
+    await page.route("**/killmails/v1/latest.json", (route) =>
+      route.fulfill({
+        json: {
+          v: 1,
+          generatedAt: observedAt,
+          names: {},
+          tickers: {},
+          killmails: [],
+          coverage: {
+            since: "2026-12-12T11:00:00.000Z",
+            collectingSince: "2026-12-12T11:00:00.000Z",
+            caughtUp: true,
+            gaps: [],
+          },
+        },
+      }),
+    );
+    await page.route("**/killmails/v1/systems/*/history.json", (route) => {
+      const systemId = Number(new URL(route.request().url()).pathname.split("/")[4]);
+      return route.fulfill({ json: { v: 1, systemId, names: {}, tickers: {}, killmails: [] } });
     });
+    await page.route("**/api/v1/characters/*/contact-lists", (route) =>
+      route.fulfill({ json: { contactLists: [] } }),
+    );
+    await page.route(/\/api\/v1\/characters\/\d+$/, (route) =>
+      route.fulfill({ json: { corporationId: 98000001, allianceId: null } }),
+    );
     await page.route("**/api/activity/recent-kills?*", (route) =>
       route.fulfill({
         json: {
@@ -46,7 +67,7 @@ export const test = base.extend({
       route.fulfill({ json: { reports: [], personalized: true, observedAt } }),
     );
     await page.route("**/api/v1/sovereignties", (route) =>
-      route.fulfill({ json: { systems: [], personalized: false } }),
+      route.fulfill({ json: { sovereignties: [] } }),
     );
     // Most cases do not need ESI location data; specific tests override this response.
     await page.route("**/api/v1/characters/*/location", (route) =>

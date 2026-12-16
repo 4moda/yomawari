@@ -38,56 +38,40 @@ describe("ActivityApiClient", () => {
     expect(result).toEqual({ kind: "ok", value: sample });
   });
 
-  it("loads one system's kills with GET", async () => {
-    const kills = {
-      systemId: 30000142,
-      kills: [
-        {
-          killmailId: 1,
-          occurredAt: "2026-12-09T08:00:00.000Z",
-          victimShipTypeId: 587,
-          victimShipName: "Rifter",
-          victimCharacterId: null,
-          victimName: null,
-          victimCorporationId: 98000001,
-          victimCorporationName: null,
-          victimAllianceId: 99000001,
-          victimAllianceName: null,
-          victimTicker: null,
-          victimStanding: "friendly",
-          attackerShipTypeId: null,
-          attackerShipName: null,
-          attackerCount: 1,
-          totalValue: 1000.5,
-          pod: { killmailId: 2, occurredAt: "2026-12-09T08:01:00.000Z", totalValue: 10 },
-        },
-      ],
-      missing: "older",
-      personalized: true,
-      observedAt: "2026-12-09T09:00:00.000Z",
-    };
-    const fetchFn = answering(200, kills);
-
+  it("loads the latest file and system history", async () => {
+    const fetchFn = vi.fn<typeof fetch>((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("sessions/current"))
+        return Promise.resolve(Response.json({ session: null }));
+      if (url.includes("history.json")) return Promise.resolve(new Response(null, { status: 404 }));
+      return Promise.resolve(
+        Response.json({
+          v: 1,
+          names: {},
+          tickers: {},
+          killmails: [],
+          generatedAt: "2026-12-09T09:00:00.000Z",
+          coverage: {
+            since: "2026-12-09T08:00:00.000Z",
+            collectingSince: "2026-12-09T08:00:00.000Z",
+            caughtUp: true,
+            gaps: [],
+          },
+        }),
+      );
+    });
     const result = await new ActivityApiClient(fetchFn).systemKills(30000142);
-
-    expect(fetchFn).toHaveBeenCalledWith(
-      "/api/activity/kills?systemId=30000142",
-      expect.anything(),
-    );
-    expect(result).toEqual({ kind: "ok", value: kills });
+    expect(fetchFn).toHaveBeenCalledWith("/killmails/v1/latest.json");
+    expect(fetchFn).toHaveBeenCalledWith("/killmails/v1/systems/30000142/history.json");
+    expect(result).toMatchObject({
+      kind: "ok",
+      value: { kills: [], missing: "older", personalized: false },
+    });
   });
 
-  it("passes on a kills error and refuses a wrong body", async () => {
-    const unavailable = answering(503, { error: { code: "unavailable", message: "down" } });
-
-    expect(await new ActivityApiClient(unavailable).systemKills(30000142)).toEqual({
-      kind: "error",
-      code: "unavailable",
-    });
-    expect(await new ActivityApiClient(answering(200, sample)).systemKills(30000142)).toEqual({
-      kind: "error",
-      code: "internal",
-    });
+  it("reports an unavailable file", async () => {
+    const result = await new ActivityApiClient(answering(503, {})).systemKills(30000142);
+    expect(result).toEqual({ kind: "error", code: "unavailable" });
   });
 
   it("accepts an empty systems list", async () => {

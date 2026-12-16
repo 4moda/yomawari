@@ -5,8 +5,8 @@ import { defineConfig, devices } from "@playwright/test";
 // build writes files that the dev server lacks (licenses.txt, ADR 0011).
 // Both run on their own ports (API :3100, web :4173), never the dev ones (:3000, :5173), and are
 // always started fresh: the tests work while dev servers run, and never use one by mistake.
-const API_PORT = 3100;
-const WEB_PORT = 4173;
+const API_PORT = Number(process.env["YOMAWARI_E2E_API_PORT"] ?? 3100);
+const WEB_PORT = Number(process.env["YOMAWARI_E2E_WEB_PORT"] ?? 4173);
 const WEB_URL = `http://localhost:${String(WEB_PORT)}`;
 // Run from the root with `yarn e2e`; refresh screenshots with `yarn e2e:update`.
 export default defineConfig({

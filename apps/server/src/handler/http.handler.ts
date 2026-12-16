@@ -88,7 +88,12 @@ export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHand
   });
   for (const route of routes) {
     app.on(route.method, route.path, async (c) => {
-      const request = { params: c.req.param(), query: c.req.query(), cookies: getCookie(c) };
+      const request = {
+        params: c.req.param(),
+        query: c.req.query(),
+        queries: c.req.queries(),
+        cookies: getCookie(c),
+      };
       const refusal = await route.refuse?.(request);
       if (refusal != null) {
         await discardBody(c.req.raw, route.maxBodyBytes ?? MAX_BODY_BYTES);
@@ -124,6 +129,7 @@ function send(c: Context, reply: ApiReply): Response {
   }
   // Answers about the user (the session) must not be kept by the browser or a proxy.
   if (reply.noStore === true) c.header("Cache-Control", "no-store");
+  else if (reply.privateCache === true) c.header("Cache-Control", "private, max-age=300");
   if (reply.status === 302) return c.redirect(reply.location, 302);
   if (reply.status === 204) return c.body(null, 204);
   return c.json(reply.body, reply.status);

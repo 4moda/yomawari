@@ -1,90 +1,53 @@
 import { describe, expect, it, vi } from "vitest";
-import type { SovereigntyRelationsResponse } from "@yomawari/shared/diplomacy";
 import { DiplomacyApiClient } from "./diplomacy-api.client";
 
-function answering(status: number, body: unknown) {
-  return vi.fn<typeof fetch>(() => Promise.resolve(Response.json(body, { status })));
-}
-
-const sample: SovereigntyRelationsResponse = {
-  systems: [
-    { systemId: 30004759, relation: "friendly" },
-    { systemId: 30004760, relation: "hostile" },
-    { systemId: 30004761, relation: "neutral" },
-  ],
-  personalized: true,
-};
-
 describe("DiplomacyApiClient", () => {
-  it("loads sovereignty standing relations with GET", async () => {
-    const fetchFn = answering(200, sample);
-
-    const result = await new DiplomacyApiClient(fetchFn).sovereignty();
-
-    expect(fetchFn).toHaveBeenCalledWith("/api/v1/sovereignties");
-    expect(result).toEqual({ kind: "ok", value: sample });
-  });
-
-  it("loads the holder of one system", async () => {
-    const value = { holder: { allianceId: 99000001, name: "Some Alliance", ticker: "SOME" } };
-    const fetchFn = answering(200, value);
-
-    expect(await new DiplomacyApiClient(fetchFn).holder(30004759)).toEqual({ kind: "ok", value });
-    expect(fetchFn).toHaveBeenCalledWith("/api/diplomacy/sovereignty/holder?systemId=30004759");
-  });
-
-  it("accepts an empty unpersonalized response", async () => {
-    const empty: SovereigntyRelationsResponse = { systems: [], personalized: false };
-
-    expect(await new DiplomacyApiClient(answering(200, empty)).sovereignty()).toEqual({
+  it("resolves sovereignty from contacts and reads alliance names", async () => {
+    const fetchFn = vi.fn<typeof fetch>((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("sessions/current"))
+        return Promise.resolve(Response.json({ session: { characterId: 200 } }));
+      if (url.endsWith("contact-lists"))
+        return Promise.resolve(
+          Response.json({
+            contactLists: [
+              {
+                source: "character",
+                entries: [{ targetKind: "alliance", targetId: 99000001, standing: -10 }],
+              },
+            ],
+          }),
+        );
+      if (url.endsWith("/characters/200"))
+        return Promise.resolve(Response.json({ corporationId: 98000002, allianceId: null }));
+      if (url.includes("alliances?"))
+        return Promise.resolve(
+          Response.json({ alliances: [{ id: 99000001, name: "Alliance", ticker: "AL" }] }),
+        );
+      return Promise.resolve(
+        Response.json({
+          sovereignties: [
+            { systemId: 30004759, allianceId: 99000001, corporationId: null, factionId: null },
+          ],
+        }),
+      );
+    });
+    const client = new DiplomacyApiClient(fetchFn);
+    expect(await client.sovereignty()).toEqual({
       kind: "ok",
-      value: empty,
+      value: { systems: [{ systemId: 30004759, relation: "hostile" }], personalized: true },
     });
-  });
-
-  it.each([
-    ["unavailable", 503, "unavailable", "ESI unreachable"],
-    ["internal", 500, "internal", "Oops"],
-  ] as const)("returns the %s error code from an error body", async (_name, status, code, msg) => {
-    const fetchFn = answering(status, { error: { code, message: msg } });
-
-    expect(await new DiplomacyApiClient(fetchFn).sovereignty()).toEqual({ kind: "error", code });
-  });
-
-  it.each([
-    ["no systems list", 200, { personalized: false }],
-    ["missing personalized flag", 200, { systems: [] }],
-    [
-      "an unknown relation",
-      200,
-      { systems: [{ systemId: 30004759, relation: "ally" }], personalized: true },
-    ],
-    [
-      "a non-integer system id",
-      200,
-      { systems: [{ systemId: 1.5, relation: "friendly" }], personalized: true },
-    ],
-    ["a failed status without an error body", 502, sample],
-  ])("treats %s as internal", async (_name, status, body) => {
-    expect(await new DiplomacyApiClient(answering(status, body)).sovereignty()).toEqual({
-      kind: "error",
-      code: "internal",
+    expect(await client.holder(30004759)).toEqual({
+      kind: "ok",
+      value: { holder: { allianceId: 99000001, name: "Alliance", ticker: "AL" } },
     });
+    expect(fetchFn).toHaveBeenCalledWith("/api/v1/alliances?id=99000001");
   });
-
-  it("treats a failed request or non-JSON body as internal", async () => {
-    const offline = vi.fn<typeof fetch>(() => Promise.reject(new TypeError("Failed to fetch")));
-    const notJson = vi.fn<typeof fetch>(() =>
-      Promise.resolve(new Response("<html>error</html>", { status: 500 })),
-    );
-
-    expect(await new DiplomacyApiClient(offline).sovereignty()).toEqual({
+  it("reports malformed sovereignty", async () => {
+    const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(Response.json({ wrong: [] })));
+    expect(await new DiplomacyApiClient(fetchFn).holder(30004759)).toEqual({
       kind: "error",
-      code: "internal",
-    });
-    expect(await new DiplomacyApiClient(notJson).sovereignty()).toEqual({
-      kind: "error",
-      code: "internal",
+      code: "unavailable",
     });
   });
 });

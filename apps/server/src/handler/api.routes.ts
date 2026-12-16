@@ -1,8 +1,4 @@
-import {
-  ACTIVITY_RECENT_KILLS_PATH,
-  ACTIVITY_SYSTEM_KILLS_PATH,
-  ACTIVITY_SYSTEMS_PATH,
-} from "@yomawari/shared/activity";
+import { ACTIVITY_RECENT_KILLS_PATH, ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
 import { apiError, isApiErrorResponse, type ApiErrorCode } from "@yomawari/shared/api-error";
 import {
   AUTH_CALLBACK_PATH,
@@ -10,7 +6,7 @@ import {
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
 } from "@yomawari/shared/auth";
-import { DIPLOMACY_HOLDER_PATH, DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
+import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import {
   GAME_INFORMATION_PATH,
   GAME_ONLINE_PATH,
@@ -29,7 +25,7 @@ import type { ActivityController } from "../presentation/activity/activity.contr
 import type { JumpBridgeController } from "../presentation/cartography/jump-bridge.controller";
 import type { MapController } from "../presentation/cartography/map.controller";
 import type { SystemController } from "../presentation/cartography/system.controller";
-import type { DiplomacyController } from "../presentation/diplomacy/diplomacy.controller";
+import type { ReferenceDataController } from "../presentation/diplomacy/reference-data.controller";
 import type { GameClientController } from "../presentation/game-client/game-client.controller";
 import type { HealthController } from "../presentation/health/health.controller";
 import type {
@@ -50,6 +46,7 @@ export interface ApiRequest {
   readonly params?: Readonly<Record<string, string>>;
   /** One value per name; a repeated name keeps its first value. */
   readonly query: Readonly<Record<string, string>>;
+  readonly queries?: Readonly<Record<string, readonly string[]>>;
   readonly cookies: Readonly<Record<string, string>>;
   /** Parsed JSON body for methods that carry one (undefined when absent or empty). */
   readonly body?: unknown;
@@ -75,6 +72,7 @@ export type ApiReply = (
   readonly cookies?: readonly ApiCookie[];
   /** Cache-Control: no-store, for answers about the user's session. */
   readonly noStore?: boolean;
+  readonly privateCache?: boolean;
 };
 
 /** One API endpoint: which request it answers and which controller call answers it. */
@@ -102,8 +100,8 @@ export interface ApiControllers {
     "startLogin" | "callback" | "me" | "logout" | "authenticate" | "esiToken"
   >;
   readonly settings: Pick<SettingsController, "get" | "update">;
-  readonly diplomacy: Pick<DiplomacyController, "sovereignty" | "holder">;
-  readonly activity: Pick<ActivityController, "systems" | "kills" | "recentKills">;
+  readonly referenceData?: ReferenceDataController;
+  readonly activity: Pick<ActivityController, "systems" | "recentKills">;
   readonly local: Pick<LocalController, "analyze">;
   readonly threat: Pick<ThreatController, "gangs">;
   readonly location: Pick<LocationController, "current">;
@@ -140,6 +138,13 @@ function statusOf(body: unknown, okStatus: 200 | 202 = 200): Exclude<ApiStatus, 
 async function reply(result: unknown): Promise<ApiReply> {
   const body: unknown = await result;
   return { status: statusOf(body), body };
+}
+
+async function privateReply(result: unknown): Promise<ApiReply> {
+  const response = await reply(result);
+  return response.status === 200
+    ? { ...response, privateCache: true }
+    : { ...response, noStore: true };
 }
 
 /** The routing table. No Hono here, so any handler (HTTP, serverless) can reuse it. */
@@ -431,26 +436,66 @@ export function createApiRoutes(
     },
     {
       method: "GET",
-      path: DIPLOMACY_SOVEREIGNTY_PATH,
+      path: "/api/v1/characters/:characterId",
       access: "session",
-      responses: [200, 401, 503],
-      handle: async ({ cookies }) => {
-        const { token, clearSession } = await auth.esiToken(cookieValues(cookies));
-        const body = await controllers.diplomacy.sovereignty(token);
-        return {
-          status: statusOf(body),
-          body,
-          cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
-          noStore: true,
-        };
+      responses: [200, 401, 404, 503],
+      handle: ({ params }) => {
+        const id = Number(params?.["characterId"]);
+        return Number.isSafeInteger(id) && id > 0
+          ? privateReply(
+              controllers.referenceData?.profile(id) ?? apiError("unavailable", "Data unavailable"),
+            )
+          : reply(apiError("notFound", "Character not found"));
       },
     },
     {
       method: "GET",
-      path: DIPLOMACY_HOLDER_PATH,
+      path: "/api/v1/characters/:characterId/contact-lists",
       access: "session",
-      responses: [200, 400, 401, 404, 503],
-      handle: ({ query }) => reply(controllers.diplomacy.holder(query)),
+      responses: [200, 401, 403, 503],
+      handle: async ({ params, cookies }) => {
+        const result = await auth.esiToken(cookieValues(cookies));
+        if (result.token === null)
+          return result.refreshFailed
+            ? { status: 503, body: apiError("unavailable", "Access token unavailable") }
+            : loginRequired(result.clearSession);
+        if (String(result.token.characterId) !== params?.["characterId"])
+          return { status: 403, body: apiError("forbidden", "The session is another character's") };
+        return privateReply(
+          controllers.referenceData?.contacts(result.token) ??
+            apiError("unavailable", "Data unavailable"),
+        );
+      },
+    },
+    {
+      method: "GET",
+      path: "/api/v1/alliances",
+      access: "session",
+      responses: [200, 400, 401, 503],
+      handle: ({ query, queries }) => {
+        const values = queries?.["id"] ?? (query["id"] === undefined ? [] : [query["id"]]);
+        const ids = values.map(Number);
+        if (
+          ids.length === 0 ||
+          ids.length > 50 ||
+          values.some((v) => !/^[1-9]\d*$/.test(v)) ||
+          ids.some((id) => !Number.isSafeInteger(id))
+        )
+          return reply(apiError("badRequest", "id must contain 1 to 50 positive integers"));
+        return privateReply(
+          controllers.referenceData?.alliances(ids) ?? apiError("unavailable", "Data unavailable"),
+        );
+      },
+    },
+    {
+      method: "GET",
+      path: DIPLOMACY_SOVEREIGNTY_PATH,
+      access: "session",
+      responses: [200, 401, 503],
+      handle: () =>
+        privateReply(
+          controllers.referenceData?.sovereignties() ?? apiError("unavailable", "Data unavailable"),
+        ),
     },
     {
       method: "GET",
@@ -458,23 +503,6 @@ export function createApiRoutes(
       access: "session",
       responses: [200, 401, 503],
       handle: () => reply(controllers.activity.systems()),
-    },
-    {
-      method: "GET",
-      path: ACTIVITY_SYSTEM_KILLS_PATH,
-      access: "session",
-      responses: [200, 400, 401, 404, 503],
-      handle: async ({ query, cookies }) => {
-        // Logged in, the viewer's friends are marked.
-        const { token, clearSession } = await auth.esiToken(cookieValues(cookies));
-        const body = await controllers.activity.kills(query, token);
-        return {
-          status: statusOf(body),
-          body,
-          cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
-          noStore: true,
-        };
-      },
     },
     {
       method: "GET",
