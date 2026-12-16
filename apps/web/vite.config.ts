@@ -6,7 +6,7 @@ import { configDefaults, defineConfig } from "vitest/config";
 // served from its place in dev, copied to dist/data/ by the build (and so served by preview).
 // Not `publicDir: data`, which would also serve data/sde/ (the SDE download, outside git).
 // A path relative to apps/web: an absolute one finds nothing when its case differs from the disk's.
-const universeFile = "../../data/universe.json";
+const dataFiles = ["../../data/universe.json", "../../data/ships.json"];
 
 // Where /api goes (dev server and preview): the API server on :3000, or the E2E one
 // (playwright.config.ts sets YOMAWARI_API_URL, so the tests never use a running dev server).
@@ -16,7 +16,7 @@ export default defineConfig({
   plugins: [
     react(),
     viteStaticCopy({
-      targets: [{ src: universeFile, dest: "data", rename: { stripBase: true } }],
+      targets: [{ src: dataFiles, dest: "data", rename: { stripBase: true } }],
     }),
   ],
   build: {
