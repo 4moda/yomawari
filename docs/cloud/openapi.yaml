@@ -397,21 +397,6 @@ paths:
                     items: { $ref: "#/components/schemas/SystemActivity" }
         "401": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
-  # ---- Legacy operations kept at their current paths until removed in R8 ----
-  /api/ingest/events:
-    post:
-      summary: Legacy. Receive Intel log lines (the browser interprets them)
-      x-legacy: R8
-      responses:
-        "200": { description: The current type IngestEventsResponse }
-        "401": { $ref: "#/components/responses/Error" }
-  /api/intel/reports:
-    get:
-      summary: Legacy. Intel reports (the browser keeps them)
-      x-legacy: R8
-      responses:
-        "200": { description: The current type IntelReportsResponse }
-        "401": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     session:

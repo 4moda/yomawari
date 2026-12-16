@@ -13,8 +13,6 @@ import {
   GAME_WAYPOINT_PATH,
 } from "@yomawari/shared/game-client";
 import { HEALTH_PATH } from "@yomawari/shared/health";
-import { INGEST_EVENTS_PATH, INGEST_MAX_BODY_BYTES } from "@yomawari/shared/ingest";
-import { INTEL_REPORTS_PATH } from "@yomawari/shared/intel";
 import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCATION_PATH } from "@yomawari/shared/location";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
@@ -32,8 +30,6 @@ import type {
   AuthSessionResult,
 } from "../presentation/identity/auth.controller";
 import type { SettingsController } from "../presentation/identity/settings.controller";
-import type { IngestController, IngestReply } from "../presentation/ingestion/ingest.controller";
-import type { IntelController } from "../presentation/intel/intel.controller";
 import type { LocationController } from "../presentation/location/location.controller";
 
 /** What a route reads from a request. */
@@ -100,8 +96,6 @@ export interface ApiControllers {
   readonly activity: Pick<ActivityController, "systems">;
   readonly location: Pick<LocationController, "current">;
   readonly gameClient: Pick<GameClientController, "online" | "waypoint" | "information">;
-  readonly ingest: Pick<IngestController, "refuse" | "post">;
-  readonly intel: Pick<IntelController, "reports">;
 }
 
 export interface ApiRouteOptions {
@@ -174,13 +168,6 @@ export function createApiRoutes(
     const { characterId, clearSession } = await auth.authenticate(cookieValues(cookies));
     return characterId === null ? loginRequired(clearSession) : null;
   };
-
-  const ingestReply = ({ body, clearSession }: IngestReply): ApiReply => ({
-    status: statusOf(body),
-    body,
-    cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
-    noStore: true,
-  });
 
   const checkOwnerParam = (
     params: ApiRequest["params"],
@@ -543,47 +530,6 @@ export function createApiRoutes(
       responses: [202, 400, 401, 403, 404, 503],
       handle: ({ params, cookies, body }) =>
         asCharacter(cookies, params, (esi) => controllers.gameClient.information(body, esi), 202),
-    },
-    {
-      method: "GET",
-      path: INTEL_REPORTS_PATH,
-      access: "session",
-      responses: [200, 400, 401],
-      handle: async ({ query, cookies }) => {
-        const { characterId, clearSession } = await auth.authenticate(cookieValues(cookies));
-        if (characterId === null) {
-          return {
-            status: 401,
-            body: apiError("unauthorized", "Login required"),
-            cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
-            noStore: true,
-          };
-        }
-        // The token is to read the viewer's contacts with; without one nobody is a friend.
-        const esi = await auth.esiToken(cookieValues(cookies));
-        const body = await controllers.intel.reports(query, characterId, esi.token);
-        return {
-          status: statusOf(body),
-          body,
-          cookies: esi.clearSession ? [cookie(sessionName, "", 0)] : [],
-          noStore: true,
-        };
-      },
-    },
-    {
-      // The handler refuses it from other origins (ADR 0010).
-      method: "POST",
-      path: INGEST_EVENTS_PATH,
-      access: "session",
-      responses: [200, 400, 401],
-      maxBodyBytes: INGEST_MAX_BODY_BYTES,
-      // The body is large: without a login it is not even read.
-      refuse: async ({ cookies }) => {
-        const refusal = await controllers.ingest.refuse(cookieValues(cookies));
-        return refusal === null ? null : ingestReply(refusal);
-      },
-      handle: async ({ cookies, body }) =>
-        ingestReply(await controllers.ingest.post(cookieValues(cookies), body)),
     },
   ];
   return routes.map((route) =>

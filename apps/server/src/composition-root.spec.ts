@@ -55,11 +55,6 @@ import { MemorySettingsRepository } from "./infrastructure/identity/settings/mem
 import { SqliteSettingsRepository } from "./infrastructure/identity/settings/sqlite-settings.repository";
 import { openSqliteDatabase } from "./infrastructure/identity/sqlite-database.loader";
 import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
-import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
-import { ownerIdForCharacter } from "@yomawari/domain/shared-kernel/owner-id.value";
-import { CHARACTER_NAME_SOURCE_TOKEN } from "./application/intel/character-name-source.port";
-import { INTEL_DIRECTORY_TOKEN } from "./application/intel/intel-directory.port";
-import { SPEAKER_REPORT_REPOSITORY_TOKEN } from "./application/intel/speaker-report-repository.port";
 
 function system(id: number, name: string, securityStatus: number, x: number) {
   return {
@@ -429,85 +424,10 @@ describe("createApp login", () => {
     expect(crossOrigin.status).toBe(403);
   });
 
-  it("takes intel lines from a logged-in browser and joins them into a report", async () => {
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-    const config = auth(true);
-    const container = createContainer(starMap, config, [
-      { id: 587, groupId: 25, names: { en: "Rifter" } },
-    ]);
-    // No request reaches ESI: it knows no name here.
-    container.register(CHARACTER_NAME_SOURCE_TOKEN, {
-      useValue: { resolveCharacters: () => Promise.resolve(new Map()) },
-    });
-    container.register(INTEL_DIRECTORY_TOKEN, {
-      useValue: {
-        knownTickers: () => new Map(),
-        affiliationsOf: () => Promise.resolve(new Map()),
-        resolveNames: () => Promise.resolve(new Map([[587, "Rifter"]])),
-        resolveShipGroups: () => Promise.resolve(new Map([[587, 25]])),
-      },
-    });
-    container.register(CONTACTS_SOURCE_TOKEN, {
-      useValue: {
-        fetchAffiliation: () => Promise.resolve({ corporationId: null, allianceId: null }),
-        fetchContacts: () => Promise.resolve([]),
-      },
-    });
-    const app = createAppFromContainer(container, config);
-    const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
-      headers: { Cookie: "yomawari_login=st.ver" },
-    });
-    const session = `yomawari_session=${cookies(callback)["yomawari_session"] ?? ""}`;
-    const send = (path: string, method: string, body: unknown, origin = WEB) =>
-      app.request(path, {
-        method,
-        headers: { Cookie: session, Origin: origin, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    await send(settingsPath(90000001), "PUT", {
-      intelChannels: ["Sample Intel"],
-      watchRange: 2,
-      locale: "en",
-      reportMinutes: 10,
-      alertJumps: 5,
-      alertSound: true,
-    });
-    // Made up.
-    const event = (text: string) => ({
-      kind: "chat",
-      channel: "Sample Intel",
-      timestamp: new Date().toISOString(),
-      speaker: "Scout One",
-      text,
-      characterId: 90000001,
-    });
-    const events = [event("Jita +2"), event("Rifter nv")];
-
-    const first = await send(INGEST_EVENTS_PATH, "POST", { events });
-    const again = await send(INGEST_EVENTS_PATH, "POST", { events });
-
-    expect(await first.json()).toEqual({ accepted: 2, duplicates: 0, ignored: 0 });
-    expect(await again.json()).toEqual({ accepted: 0, duplicates: 2, ignored: 0 });
-    const owner = ownerIdForCharacter(toCharacterId(90000001));
-    const reports = container.resolve(SPEAKER_REPORT_REPOSITORY_TOKEN);
-    expect(await reports.get(owner, "Sample Intel", "Scout One")).toMatchObject({
-      systemId: toSystemId(30000142),
-      status: "notVisible",
-      shipTypeIds: [587],
-      count: 2,
-    });
-    const read = await app.request(INTEL_REPORTS_PATH, { headers: { Cookie: session } });
-    const body = await read.text();
-    expect(JSON.parse(body)).toMatchObject({
-      reports: [{ systemId: 30000142, count: 2, ships: [{ shipName: "Rifter", shipGroupId: 25 }] }],
-    });
-    // Neither who said it nor what was written.
-    expect(body).not.toMatch(/Scout|Jita/);
-    expect((await app.request(INTEL_REPORTS_PATH)).status).toBe(401);
-    expect((await send(INGEST_EVENTS_PATH, "POST", { events }, "http://evil.test")).status).toBe(
-      403,
-    );
-    expect(log.mock.calls.flat().join(" ")).not.toContain("Rifter");
+  it("does not expose the retired Intel routes", async () => {
+    const app = createApp(starMap, auth(true));
+    expect((await app.request(INTEL_REPORTS_PATH)).status).toBe(404);
+    expect((await app.request(INGEST_EVENTS_PATH, { method: "POST" })).status).toBe(404);
   });
 
   it("serves jump bridges only to a logged-in session, validates input, and applies them to neighborhood", async () => {
