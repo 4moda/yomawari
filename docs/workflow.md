@@ -27,10 +27,10 @@
    - やること、決まっていること、やらないこと、並行して作業中の別のエージェントが触るファイル
    - Issue への進捗の記録と、関連するドキュメント（ADR、domain、クラウド化の設計 `docs/cloud/`）の更新
    - テスト（隣の spec、ローカルで `mise` 経由の `yarn check`・`yarn e2e` を動かして撮り直した画像を自分の目で見ること。HTTP API を変えたら `yarn test:api` も動かす。ズーム・ドラッグ慣性など動きを変えるときは、Playwright で連続スクリーンショットや動画を一時的に撮って動き・手触りを目で確かめ、一時ファイルはコミットしない）
-   - プルリクエストを作り、CI の `check` が終わるまで待って報告すること。マージはしない
+   - プルリクエストを作り、CI の `static`・`unit-tests`・`build`・`api-tests`・`e2e` が終わるまで待って報告すること。マージはしない
 3. **レビューを頼む:** 実装とは別のエージェントが、detached の worktree で `mise trust` してから `mise exec -- yarn check` と、変更に応じて `mise exec -- yarn test:api`（HTTP API）・`mise exec -- yarn e2e`（画面）を走らせます。画面の動きを変えたら、連続スクリーンショットや動画でも確かめます。指摘は「止める・直す・細かい」に分けて返し、終わったら worktree を消します。
 4. **直す:** 指摘は実装のエージェントに戻します。直しは新しいコミットで足します（force push しない。squash でまとまる）。
-5. **マージ:** CI の `check` が通ったのを `gh pr checks` で確かめてから、`gh pr merge <番号> --squash` します。利用者が早く試したいときは、止める指摘がなければ先にマージし、残りは次のプルリクエストで直します。
+5. **マージ:** CI の `static`・`unit-tests`・`build`・`api-tests`・`e2e` が通ったのを `gh pr checks` で確かめてから、`gh pr merge <番号> --squash` します。利用者が早く試したいときは、止める指摘がなければ先にマージし、残りは次のプルリクエストで直します。
 6. **片付け:** リモートのブランチ、ローカルのブランチ、worktree を消します（`git worktree remove` が「Directory not empty」で止まったら、フォルダーを消して `git worktree prune`）。
 
 ## 守ること
