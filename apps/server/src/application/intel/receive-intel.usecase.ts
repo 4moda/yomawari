@@ -2,15 +2,9 @@ import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
 import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
-import { keepReport } from "@yomawari/domain/intel/intel-board.service";
-import { continueReport } from "@yomawari/domain/intel/intel-continuation.service";
+import { applyReport, prepareReport } from "@yomawari/domain/intel/intel-application.service";
 import type { IntelInterpreter } from "@yomawari/domain/intel/intel-interpreter.service";
-import type {
-  IntelMessage,
-  IntelReport,
-  PlacedReport,
-  ReportedPilot,
-} from "@yomawari/domain/intel/intel-report.value";
+import type { IntelMessage, PlacedReport } from "@yomawari/domain/intel/intel-report.value";
 import {
   CHARACTER_NAME_SOURCE_TOKEN,
   type CharacterNameSource,
@@ -81,22 +75,12 @@ export class ReceiveIntelUseCase {
       if (line.kind !== "report") continue;
       const { channel, speaker } = message;
       const previous = await this.latest.get(ownerId, channel, speaker);
-      // A line without a system that is not a "clr" adds to the last report, but not to one that
-      // is no longer kept: a "clr" removed it, and adding to it would bring it back.
-      const adds = line.report.systemId === null && line.report.status !== "clear";
-      if (adds && previous !== null && !kept.some((other) => other.report === previous)) continue;
-      // The characters are kept with the report, so that reading it asks nothing again.
-      const named: IntelReport<ReportedPilot> = {
-        ...line.report,
-        pilots: line.report.pilots.flatMap((name) => characters.get(name.toLowerCase()) ?? []),
-      };
-      const report = continueReport(previous, named);
-      if (report === null) continue;
-      read.push(report);
-      kept = keepReport(kept, report, adds ? previous : null, this.now());
-      // A line that arrives late does not replace a newer report.
-      if (previous === null || report.time >= previous.time) {
-        await this.latest.put(ownerId, channel, speaker, report);
+      const prepared = prepareReport(line.report, previous, kept, characters);
+      if (prepared === null) continue;
+      read.push(prepared.report);
+      kept = applyReport(kept, prepared, this.now());
+      if (prepared.updateSpeaker) {
+        await this.latest.put(ownerId, channel, speaker, prepared.report);
       }
     }
     await this.reports.put(ownerId, kept);
