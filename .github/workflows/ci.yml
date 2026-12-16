@@ -89,3 +89,12 @@ jobs:
           path: apps/web/test-results/
           if-no-files-found: ignore
           retention-days: 14
+
+  # Keep the branch protection check name while the detailed jobs run in parallel.
+  check:
+    if: always()
+    needs: [checks, e2e]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every CI job to pass
+        run: test "${{ needs.checks.result }}" = success && test "${{ needs.e2e.result }}" = success
