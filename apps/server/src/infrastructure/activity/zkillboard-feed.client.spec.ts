@@ -49,14 +49,10 @@ function setup(files: Record<string, unknown>) {
     );
   });
   const state = new R2z2StateRepository(":memory:");
+  const now = vi.fn(() => new Date(nowMs));
   const publish = vi.fn<FeedEvents["publish"]>();
   const boot = () =>
-    new RunKillmailFeed(
-      new ZkillboardFeedClient(fetchFn),
-      state,
-      { publish },
-      () => new Date(nowMs),
-    );
+    new RunKillmailFeed(new ZkillboardFeedClient(fetchFn), state, { publish }, now);
   let feed = boot();
   return {
     get feed() {
@@ -64,6 +60,7 @@ function setup(files: Record<string, unknown>) {
     },
     state,
     publish,
+    now,
     /** A new process: nothing is left but the state. */
     restart: () => {
       feed = boot();
@@ -519,6 +516,34 @@ describe("R2Z2 feed with fake HTTP", () => {
       expect(s.state.recentKills(0)).toMatchObject([{ sequence: 100 }, { sequence: 101 }]);
     },
   );
+
+  it("does not publish a kill that expires between reading and saving it", async () => {
+    const s = setup({ "sequence.json": { sequence: 100 } });
+    await s.steps(1);
+    s.pass(500);
+    const expiresAt = START + 1000;
+    s.fetchFn.mockImplementationOnce(() => {
+      // The successful read records its timestamps just before and at the cutoff.
+      let nowMs = expiresAt - 1;
+      s.now.mockImplementation(() => {
+        const at = new Date(nowMs);
+        nowMs += 1;
+        return at;
+      });
+      return Promise.resolve(
+        Response.json({
+          ...file(1100, 120),
+          uploaded_at: (expiresAt - FEED_RETENTION_MS) / 1000,
+        }),
+      );
+    });
+
+    await s.feed.step();
+
+    expect(s.state.position()?.next).toBe(101);
+    expect(s.state.recentKills(0)).toEqual([]);
+    expect(s.publish).not.toHaveBeenCalled();
+  });
 
   it("retries the same sequence and suppresses events when a commit fails", async () => {
     const s = setup({ "sequence.json": { sequence: 100 }, "100.json": file(1100, 1) });

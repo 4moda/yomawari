@@ -386,13 +386,13 @@ export class RunKillmailFeed implements KillmailSource {
   private async save(previous: FeedPosition): Promise<void> {
     const nowMs = this.now().getTime();
     const cutoff = nowMs - FEED_RETENTION_MS;
+    const added = this.added !== null && this.added.publishedMs >= cutoff ? this.added : null;
     try {
-      this.state.commit(this.position(), this.resetHistory, this.added, cutoff);
+      this.state.commit(this.position(), this.resetHistory, added, cutoff);
     } catch (error) {
       this.restorePosition(previous);
       throw error;
     }
-    const added = this.added;
     const old = added === null ? undefined : this.kills.get(added.kill.id);
     if (this.resetHistory) this.kills.clear();
     if (added === null) return;
@@ -456,7 +456,7 @@ export class RunKillmailFeed implements KillmailSource {
         old === undefined ||
         file.publishedMs > old.publishedMs ||
         (file.publishedMs === old.publishedMs && (file.sequence ?? 0) > (old.sequence ?? 0));
-      if (file.publishedMs >= nowMs - FEED_RETENTION_MS && isNewer) {
+      if (isNewer) {
         this.added = file;
       }
     }
