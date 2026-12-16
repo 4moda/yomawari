@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Container } from "../../di/container";
 import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 import { createKillmail, type KillmailInput } from "@yomawari/domain/activity/killmail.entity";
+import { assembleRecentKills } from "@yomawari/domain/activity/recent-kills.service";
 import { ENTITY_NAME_SOURCE_TOKEN, type EntityNameSource } from "./entity-name-source.port";
 import { FRIEND_SOURCE_TOKEN, type FriendSource } from "./friend-source.port";
 import { GET_RECENT_KILLS_USECASE_TOKEN, GetRecentKillsUseCase } from "./get-recent-kills.usecase";
@@ -448,6 +449,65 @@ describe("GetRecentKillsUseCase", () => {
     expect(kills.every((k) => recorded.has(k.systemId))).toBe(true);
     expect(recorded.size).toBe(RECENT_KILLS_MAX);
     expect(recordsTruncated).toBe(true);
+  });
+
+  it("matches assembleRecentKills for the same killmails, viewer, and lookups", async () => {
+    const ship = kill(1, 30000142, 12, [{ ...pilot(92), allianceId: 99 }], {
+      ...pilot(91, RIFTER),
+      corporationId: 98,
+      allianceId: 66,
+    });
+    const pod = kill(2, 30000142, 8, [pilot(93)], { ...pilot(91, 670), allianceId: 66 });
+    const other = kill(3, 30002813, 3, [pilot(94), { ...pilot(95), allianceId: 99 }], {
+      ...pilot(VIEWER.characterId, RIFTER),
+    });
+    const names: [number, string][] = [
+      [RIFTER, "Rifter"],
+      [SABRE, "Sabre"],
+      [91, "Victim Pilot"],
+      [92, "Friendly Pilot"],
+      [98, "Victim Corp"],
+      [66, "Hostile Alliance"],
+      [99, "Friendly Alliance"],
+    ];
+    const kills = [ship, pod, other];
+    const { useCase } = setUp(kills, names);
+
+    const fromUseCase = await useCase.execute(VIEWER, 10);
+    const nameMap = new Map(names);
+    const groupMap = new Map([
+      [RIFTER, 25],
+      [SABRE, 541],
+    ]);
+    const tickerMap = new Map([[99, "FRND"]]);
+    const fromDomain = assembleRecentKills({
+      kills,
+      cutoff: new Date(NOW.getTime() - 10 * 60_000),
+      viewer: {
+        characterId: VIEWER.characterId,
+        relationOf: ({ allianceId }) => {
+          if (allianceId === 99) return "friendly";
+          return allianceId === 66 ? "hostile" : "neutral";
+        },
+        bandOf: ({ allianceId }) => {
+          if (allianceId === 99) return "friendly";
+          if (allianceId === 66) return "bad";
+          return allianceId === 55 ? "terrible" : "neutral";
+        },
+      },
+      lookup: {
+        nameOf: (id) => (id === null ? null : (nameMap.get(id) ?? null)),
+        shipGroupOf: (id) => (id === null ? null : (groupMap.get(id) ?? null)),
+        tickerOf: (who) => tickerMap.get(who.allianceId ?? who.corporationId ?? 0) ?? null,
+      },
+    });
+
+    expect({
+      kills: fromUseCase.kills,
+      records: fromUseCase.records,
+      truncated: fromUseCase.truncated,
+      recordsTruncated: fromUseCase.recordsTruncated,
+    }).toEqual(fromDomain);
   });
 
   it("rejects while the killmail source has no data", async () => {
