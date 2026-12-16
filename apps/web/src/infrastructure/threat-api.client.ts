@@ -14,29 +14,32 @@ import { latestSchema } from "./recent-kills.client";
 import { loadViewerStanding } from "./system-kills.client";
 import { UniverseFileClient } from "./universe-file.client";
 
+const GANGS_TIMEOUT_MS = 10_000;
+
 /** Builds active gangs locally from the same published kills and private intel as the map. */
 export class ThreatApiClient implements ThreatApi {
   constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
 
   async gangs(): Promise<ApiResult<GangsResponse>> {
     try {
+      const signal = AbortSignal.timeout(GANGS_TIMEOUT_MS);
       const readLatest = async () => {
-        const response = await this.fetchFn("/killmails/v1/latest.json");
+        const response = await this.fetchFn("/killmails/v1/latest.json", { signal });
         if (response.status !== 403) return response;
-        const renewed = await this.fetchFn("/api/v1/sessions/current");
-        return renewed.ok ? this.fetchFn("/killmails/v1/latest.json") : response;
+        const renewed = await this.fetchFn("/api/v1/sessions/current", { signal });
+        return renewed.ok ? this.fetchFn("/killmails/v1/latest.json", { signal }) : response;
       };
       const [session, response, universe] = await Promise.all([
-        this.fetchFn("/api/v1/sessions/current"),
+        this.fetchFn("/api/v1/sessions/current", { signal }),
         readLatest(),
-        new UniverseFileClient(this.fetchFn).load(),
+        new UniverseFileClient(this.fetchFn).load(signal),
       ]);
       if (!session.ok || !response.ok) return { kind: "error", code: "unavailable" };
       const live = latestSchema.parse(await response.json());
       const now = new Date();
       if (live.coverage.blockedUntil && Date.parse(live.coverage.blockedUntil) > now.getTime())
         return { kind: "error", code: "unavailable" };
-      const viewer = await loadViewerStanding(this.fetchFn, session);
+      const viewer = await loadViewerStanding(this.fetchFn, session, signal);
       const result =
         viewer.characterId === undefined
           ? null

@@ -36,6 +36,51 @@ const latest = {
 };
 
 describe("ThreatApiClient", () => {
+  it.each(["profile", "contacts"])("finishes with degraded data when %s hangs", async (hanging) => {
+    vi.spyOn(UniverseFileClient.prototype, "load").mockResolvedValue({
+      systems: [],
+    } as unknown as UniverseFile);
+    vi.spyOn(IntelApiClient.prototype, "reports").mockResolvedValue({
+      kind: "error",
+      code: "unavailable",
+    });
+    const controller = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
+    const fetchFn = vi.fn<typeof fetch>((url, init) => {
+      const path = typeof url === "string" ? url : "";
+      if (path.includes("sessions/current"))
+        return Promise.resolve(Response.json({ session: { characterId: 9999 } }));
+      if (path.includes("latest.json")) return Promise.resolve(Response.json(latest));
+      const isContact = path.endsWith("contact-lists");
+      if (isContact === (hanging === "contacts")) {
+        return new Promise((_resolve, reject) => {
+          if (init?.signal?.aborted) reject(new Error("aborted"));
+          else
+            init?.signal?.addEventListener("abort", () => {
+              reject(new Error("aborted"));
+            });
+        });
+      }
+      return Promise.resolve(
+        Response.json(
+          isContact ? { contactLists: [] } : { corporationId: 98000001, allianceId: null },
+        ),
+      );
+    });
+    const result = new ThreatApiClient(fetchFn).gangs();
+    await vi.waitFor(() => {
+      expect(
+        fetchFn.mock.calls.some(
+          ([url]) =>
+            typeof url === "string" &&
+            url.includes(hanging === "contacts" ? "contact-lists" : "/9999"),
+        ),
+      ).toBe(true);
+    });
+    controller.abort();
+    expect((await result).kind).toBe("ok");
+    vi.restoreAllMocks();
+  });
   it("detects a gang from published kills in the browser", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-09T10:00:00.000Z"));
