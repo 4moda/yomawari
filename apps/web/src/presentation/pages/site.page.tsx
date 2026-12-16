@@ -1,5 +1,5 @@
 import { AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuth, type AuthState } from "../hooks/use-auth.hook";
 import { useLoginFailed } from "../hooks/use-login-failed.hook";
@@ -21,16 +21,23 @@ function viewForHash(hash: string): View {
 const isAppPage = (view: View): view is AppPageName => view === "intel";
 
 /** The map, about page and settings dialog, selected by the address hash. */
-export function SitePage() {
+export function SitePage({
+  setIntelOwner,
+}: {
+  readonly setIntelOwner?: (characterId: number | null) => void;
+}) {
   const { t } = useTranslation();
   const view = viewForHash(useLocationHash());
   const about = view === "about";
   const auth = useAuth();
+  const session =
+    auth.state.status === "ok" && auth.state.value.loginAvailable ? auth.state.value.session : null;
+  const characterId = session?.characterId ?? null;
+  useLayoutEffect(() => {
+    setIntelOwner?.(characterId);
+  }, [characterId, setIntelOwner]);
   const loginFailed = useLoginFailed();
-  const signedIn =
-    auth.state.status === "ok" &&
-    auth.state.value.loginAvailable &&
-    auth.state.value.session !== null;
+  const signedIn = characterId !== null;
   const loginLink = useRef<HTMLAnchorElement>(null);
   const wasSignedIn = useRef(false);
   const [loggedOut, setLoggedOut] = useState(false);
@@ -84,6 +91,7 @@ export function SitePage() {
       <div ref={map} hidden={about}>
         {signedIn ? (
           <AppPage
+            key={characterId}
             auth={{ ...auth, logOut }}
             loginFailed={loginFailed}
             pasteEnabled={isAppPage(view)}

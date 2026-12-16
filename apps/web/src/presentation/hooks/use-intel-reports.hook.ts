@@ -78,7 +78,7 @@ export function useIntelReports(
     const ask = async () => {
       timer.cancel();
       asking = true;
-      const result = await api.reports(minutes).catch(() => null);
+      const result = await api.reports(minutes, characterId).catch(() => null);
       asking = false;
       if (ended) return;
       const now = Date.now();

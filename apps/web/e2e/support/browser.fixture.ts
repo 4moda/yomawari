@@ -53,9 +53,14 @@ export const test = base.extend({
     await page.route(/\/api\/v1\/characters\/\d+$/, (route) =>
       route.fulfill({ json: { corporationId: 98000001, allianceId: null } }),
     );
-    await page.route("**/api/intel/reports?*", (route) =>
-      route.fulfill({ json: { reports: [], personalized: true, observedAt } }),
+    await page.route("**/api/v1/characters?*", (route) =>
+      route.fulfill({ json: { pilotProfiles: [] } }),
     );
+    const legacyIntelRequests: string[] = [];
+    await page.route(/\/api\/(?:ingest\/events|intel\/reports)(?:\?|$)/, (route) => {
+      legacyIntelRequests.push(new URL(route.request().url()).pathname);
+      return route.fulfill({ status: 500 });
+    });
     await page.route("**/api/v1/sovereignties", (route) =>
       route.fulfill({ json: { sovereignties: [] } }),
     );
@@ -64,5 +69,6 @@ export const test = base.extend({
       route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "down" } } }),
     );
     await use(page);
+    expect(legacyIntelRequests).toEqual([]);
   },
 });

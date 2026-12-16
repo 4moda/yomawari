@@ -7,9 +7,9 @@ import { detectGangsFromSources } from "@yomawari/domain/threat/gang-from-source
 import { DEFAULT_GANG_POLICY } from "@yomawari/domain/threat/gang-policy.value";
 import { gangConfidence } from "@yomawari/domain/threat/gang.entity";
 import type { GangsResponse } from "@yomawari/shared/threat";
+import type { IntelApi } from "../application/intel-api.port";
 import type { ApiResult } from "../application/map-api.port";
 import type { ThreatApi } from "../application/threat-api.port";
-import { IntelApiClient } from "./intel-api.client";
 import { latestSchema } from "./recent-kills.client";
 import { loadViewerStanding } from "./system-kills.client";
 import { UniverseFileClient } from "./universe-file.client";
@@ -18,9 +18,12 @@ const GANGS_TIMEOUT_MS = 10_000;
 
 /** Builds active gangs locally from the same published kills and private intel as the map. */
 export class ThreatApiClient implements ThreatApi {
-  constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
+  constructor(
+    private readonly intel: IntelApi,
+    private readonly fetchFn: typeof fetch = (...args) => fetch(...args),
+  ) {}
 
-  async gangs(): Promise<ApiResult<GangsResponse>> {
+  async gangs(characterId?: number): Promise<ApiResult<GangsResponse>> {
     try {
       const signal = AbortSignal.timeout(GANGS_TIMEOUT_MS);
       const readLatest = async () => {
@@ -29,10 +32,11 @@ export class ThreatApiClient implements ThreatApi {
         const renewed = await this.fetchFn("/api/v1/sessions/current", { signal });
         return renewed.ok ? this.fetchFn("/killmails/v1/latest.json", { signal }) : response;
       };
-      const [session, response, universe] = await Promise.all([
+      const [session, response, universe, result] = await Promise.all([
         this.fetchFn("/api/v1/sessions/current", { signal }),
         readLatest(),
         new UniverseFileClient(this.fetchFn).load(signal),
+        characterId === undefined ? null : this.intel.reports(30, characterId),
       ]);
       if (!session.ok || !response.ok) return { kind: "error", code: "unavailable" };
       const live = latestSchema.parse(await response.json());
@@ -40,10 +44,8 @@ export class ThreatApiClient implements ThreatApi {
       if (live.coverage.blockedUntil && Date.parse(live.coverage.blockedUntil) > now.getTime())
         return { kind: "error", code: "unavailable" };
       const viewer = await loadViewerStanding(this.fetchFn, session, signal);
-      const result =
-        viewer.characterId === undefined
-          ? null
-          : await new IntelApiClient(this.fetchFn).reports(30);
+      if (characterId !== undefined && viewer.characterId !== characterId)
+        return { kind: "error", code: "unauthorized" };
       const reports =
         result?.kind === "ok" && result.value.personalized && viewer.personalized
           ? result.value.reports

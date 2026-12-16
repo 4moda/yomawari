@@ -1,8 +1,10 @@
 import { expect, test } from "./support/browser.fixture";
+import { appendIntelLog, useSyntheticLogFolder } from "./support/intel-logs";
 
 test("a new enemy report nearby raises an alert, also from a hidden tab (server mocked)", async ({
   page,
 }) => {
+  test.setTimeout(60_000);
   await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
       json: {
@@ -32,7 +34,7 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   await page.route("**/api/v1/characters/*/settings", (route) =>
     route.fulfill({
       json: {
-        intelChannels: [],
+        intelChannels: ["North Intel"],
         watchRange: 2,
         locale: "en",
         reportMinutes: 10,
@@ -74,34 +76,15 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   });
   const played = () => page.evaluate(() => (window as unknown as { started: number[] }).started);
 
-  // Intel as the server tells it, each line written just now.
-  const lines: object[] = [];
-  const say = (systemId: number, ship: string) =>
-    lines.push({
-      systemId,
-      gateSystemId: null,
-      reportedAt: new Date(Date.now()).toISOString(),
-      status: "sighting",
-      pilots: [],
-      ships: [{ shipTypeId: 22456, shipGroupId: 541, shipName: ship, count: 2 }],
-      count: null,
-      notes: [],
-    });
-  // There before the page is opened: no news.
-  say(30000144, "Sabre");
-  await page.route("**/api/intel/reports?*", (route) =>
-    route.fulfill({
-      json: { reports: lines, personalized: true, observedAt: new Date().toISOString() },
-    }),
-  );
+  await useSyntheticLogFolder(page);
+  const say = (text: string, ageSeconds = 0) =>
+    appendIntelLog(page, "North Intel", [
+      { text, time: new Date(Date.now() - ageSeconds * 1000).toISOString() },
+    ]);
   await page.goto("/");
   const map = page.getByRole("img", { name: "Universe map" });
-  // Not a region's name: following zooms in on the character, where regions are not named.
+  // Following zooms in on the character, where regions are unnamed.
   await expect(map.getByText("Some Pilot", { exact: true })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Recent reports" })).toContainText("Perimeter");
-  const alerts = page.getByRole("region", { name: "Enemy alerts" });
-  await expect(alerts.getByRole("listitem")).toHaveCount(0);
-
   const enable = page.getByRole("button", { name: "Sound off — click to enable" });
   await expect(enable).toBeVisible();
   await expect(page.getByRole("banner")).toHaveScreenshot("header-sound-off.png", {
@@ -110,12 +93,26 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   await enable.click();
   await expect(enable).toHaveCount(0);
 
+  // The line predates the page, so opening the folder does not alert.
+  await say("Perimeter  Sabre x2", 15);
+  await page.evaluate(() => {
+    window.location.hash = "/settings";
+  });
+  await page.getByRole("button", { name: "Choose the Chatlogs folder" }).click();
+  await expect(page.getByRole("dialog").getByText("1 line sent", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Close settings" }).click();
+  await expect(page.getByRole("region", { name: "Recent reports" })).toContainText("Perimeter", {
+    timeout: 15_000,
+  });
+  const alerts = page.getByRole("region", { name: "Enemy alerts" });
+  await expect(alerts.getByRole("listitem")).toHaveCount(0);
+
   // The tab goes behind the game: what is new is still asked for, and heard.
   await page.evaluate(() => {
     Object.defineProperty(document, "hidden", { configurable: true, value: true });
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  say(30000145, "Loki");
+  await say("New Caldari  Loki x2");
   await expect(alerts.getByRole("listitem")).toContainText("New Caldari", { timeout: 25_000 });
   await expect(alerts.getByRole("listitem")).toContainText("Loki");
   await expect.poll(played).not.toHaveLength(0);
@@ -126,7 +123,7 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   });
   // The character's own system: the other sound, and its card on top.
   const before = (await played()).length;
-  say(30000142, "Stratios");
+  await say("Jita  Stratios x2");
   await expect(alerts.getByRole("listitem")).toHaveCount(2, { timeout: 15_000 });
   await expect(alerts.getByRole("listitem").first()).toContainText("Jita");
   await expect.poll(async () => (await played()).length - before).toBe(4);

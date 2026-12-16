@@ -1,4 +1,13 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { IngestApi } from "../../application/ingest-api.port";
 import { listChatChannels } from "../../application/list-chat-channels.usecase";
 import type { LogFolder, LogFolders } from "../../application/log-folder.port";
@@ -62,23 +71,36 @@ export function IntelLogsProvider({ folders, api, timer, children }: IntelLogsPr
   }, [folders]);
 
   // A new sender, which fills in the last minutes again, for each folder and character.
+  const activeSender = useRef<IntelLogSender | null>(null);
   const sender = useMemo(
     () =>
       access?.granted && characterId !== null
-        ? new IntelLogSender(access.folder, api, async () => {
-            const saved = await reload();
-            return saved?.intelChannels ?? null;
-          })
+        ? new IntelLogSender(
+            access.folder,
+            api,
+            async () => {
+              const saved = await reload();
+              return saved?.intelChannels ?? null;
+            },
+            characterId,
+          )
         : null,
     [access, characterId, api, reload],
   );
+
+  useLayoutEffect(() => {
+    activeSender.current = sender;
+    return () => {
+      activeSender.current = null;
+    };
+  }, [sender]);
 
   useEffect(() => {
     if (sender === null || settings === null) return;
     let current = true;
     const poll = () => {
       void sender
-        .poll(settings.intelChannels, settings.reportMinutes)
+        .poll(settings.intelChannels, settings.reportMinutes, () => activeSender.current === sender)
         .then((value) => {
           if (!current) return;
           // Taken back in the browser: offer to allow it again.
@@ -144,7 +166,10 @@ export function useIntelLogs(): IntelLogs {
 export function useIntelLogsFor(characterId: number | null): void {
   const set = useContext(CharacterContext);
   if (set === null) throw new Error("useIntelLogsFor needs an IntelLogsProvider above it");
-  useEffect(() => {
+  useLayoutEffect(() => {
     set(characterId);
+    return () => {
+      set(null);
+    };
   }, [set, characterId]);
 }

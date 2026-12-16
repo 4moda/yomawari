@@ -124,6 +124,13 @@ describe("useGangs", () => {
     await waitFor(() => {
       expect(result.current.status).toBe("ok");
     });
+    expect(api.gangs).toHaveBeenNthCalledWith(1, 1);
+
+    rerender({ on: true, character: 2 });
+    await waitFor(() => {
+      expect(result.current.status).toBe("ok");
+    });
+    expect(api.gangs).toHaveBeenNthCalledWith(2, 2);
 
     rerender({ on: true, character: null });
 
@@ -131,7 +138,8 @@ describe("useGangs", () => {
     await waitFor(() => {
       expect(result.current.status).toBe("ok");
     });
-    expect(api.gangs).toHaveBeenCalledTimes(2);
+    expect(api.gangs).toHaveBeenCalledTimes(3);
+    expect(api.gangs).toHaveBeenNthCalledWith(3, undefined);
   });
 
   it("works under StrictMode, which runs the effect twice", async () => {

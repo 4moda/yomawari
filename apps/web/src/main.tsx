@@ -1,13 +1,14 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import type { IngestApi } from "./application/ingest-api.port";
+import type { IntelApi } from "./application/intel-api.port";
 import { ActivityApiClient } from "./infrastructure/activity-api.client";
 import { AuthApiClient } from "./infrastructure/auth-api.client";
 import { DiplomacyApiClient } from "./infrastructure/diplomacy-api.client";
 import { BrowserLogFolders } from "./infrastructure/browser-log-folder.repository";
 import { GameClientApiClient } from "./infrastructure/game-client-api.client";
-import { IngestApiClient } from "./infrastructure/ingest-api.client";
-import { IntelApiClient } from "./infrastructure/intel-api.client";
 import { JumpBridgesApiClient } from "./infrastructure/jump-bridges-api.client";
+import { LocalIntelClient } from "./infrastructure/local-intel.client";
 import { LocationApiClient } from "./infrastructure/location-api.client";
 import { MapApiClient } from "./infrastructure/map-api.client";
 import { SettingsApiClient } from "./infrastructure/settings-api.client";
@@ -37,6 +38,38 @@ if (root === null) {
   throw new Error("#root element is missing from index.html");
 }
 
+let intelOwner: number | null = null;
+const localIntel = new LocalIntelClient(() => intelOwner);
+function setIntelOwner(characterId: number | null): void {
+  if (intelOwner === characterId) return;
+  intelOwner = characterId;
+  localIntel.setSession();
+}
+
+const ingestApi: IngestApi = {
+  async post(events, characterId) {
+    if (characterId !== intelOwner) return { kind: "error", code: "unauthorized" };
+    try {
+      await localIntel.ingest(characterId, events);
+      return { kind: "ok", value: { accepted: events.length, duplicates: 0, ignored: 0 } };
+    } catch {
+      return { kind: "error", code: "internal" };
+    }
+  },
+};
+
+const intelApi: IntelApi = {
+  async reports(minutes, characterId) {
+    if (characterId === undefined || characterId !== intelOwner)
+      return { kind: "error", code: "unauthorized" };
+    try {
+      return { kind: "ok", value: await localIntel.reports(characterId, minutes) };
+    } catch {
+      return { kind: "error", code: "internal" };
+    }
+  },
+};
+
 createRoot(root).render(
   <StrictMode>
     <I18nProvider>
@@ -45,22 +78,22 @@ createRoot(root).render(
           <JumpBridgesApiProvider api={new JumpBridgesApiClient()}>
             <DiplomacyApiProvider api={new DiplomacyApiClient()}>
               <ActivityApiProvider api={new ActivityApiClient()}>
-                <ThreatApiProvider api={new ThreatApiClient()}>
+                <ThreatApiProvider api={new ThreatApiClient(intelApi)}>
                   <LocationApiProvider api={new LocationApiClient()}>
                     <MapApiProvider api={new MapApiClient()}>
                       <UniverseSourceProvider source={new UniverseFileClient()}>
                         <IntelLogsProvider
                           folders={new BrowserLogFolders()}
-                          api={new IngestApiClient()}
+                          api={ingestApi}
                           timer={new WorkerPollTimer()}
                         >
-                          <IntelApiProvider api={new IntelApiClient()}>
+                          <IntelApiProvider api={intelApi}>
                             <AlertsProvider
                               timer={new WorkerPollTimer()}
                               sound={new WebAudioAlertSound()}
                             >
                               <GameClientApiProvider api={new GameClientApiClient()}>
-                                <SitePage />
+                                <SitePage setIntelOwner={setIntelOwner} />
                               </GameClientApiProvider>
                             </AlertsProvider>
                           </IntelApiProvider>

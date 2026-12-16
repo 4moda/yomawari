@@ -1,10 +1,9 @@
 import { expect, test } from "./support/browser.fixture";
-import { ago, latestFile, nobody, observedAt, report, side } from "./support/recent-kills";
+import { ago, latestFile, nobody, report, side } from "./support/recent-kills";
+import { appendIntelLog, useSyntheticLogFolder } from "./support/intel-logs";
 import { openSearch } from "./support/system-search";
 
-test("the intel channels' new log lines are sent, also after a reload (server mocked)", async ({
-  page,
-}) => {
+test("intel logs stay on this browser, also after a reload (server mocked)", async ({ page }) => {
   await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
       json: {
@@ -44,49 +43,18 @@ test("the intel channels' new log lines are sent, also after a reload (server mo
     if (route.request().method() === "PUT") stored = route.request().postDataJSON() as object;
     return route.fulfill({ json: stored });
   });
-  const sent: { channel: string; text: string }[] = [];
-  await page.route("**/api/ingest/events", (route) => {
-    const { events } = route.request().postDataJSON() as { events: typeof sent };
-    sent.push(...events.map(({ channel, text }) => ({ channel, text })));
-    return route.fulfill({ json: { accepted: events.length, duplicates: 0, ignored: 0 } });
+  const transmissions: string[] = [];
+  page.on("request", (request) => {
+    transmissions.push(`${request.url()} ${request.postData() ?? ""}`);
   });
-  // The folder picker cannot be driven, so it gives a folder of the page's private file system:
-  // a real handle, which IndexedDB keeps and which is read like any other.
-  await page.addInitScript(() => {
-    Object.assign(window, {
-      showDirectoryPicker: async () =>
-        (await navigator.storage.getDirectory()).getDirectoryHandle("Chatlogs", { create: true }),
-    });
-  });
-
-  /** Appends made-up lines to a log as the game writes one: UTF-16LE, a mark before each line. */
-  const write = (channel: string, texts: string[]) =>
-    page.evaluate(
-      async ([channelName, lines]) => {
-        const now = new Date().toISOString();
-        const time = `${now.slice(0, 10).replaceAll("-", ".")} ${now.slice(11, 19)}`;
-        const day = now.slice(0, 10).replaceAll("-", "");
-        const folder = await (
-          await navigator.storage.getDirectory()
-        ).getDirectoryHandle("Chatlogs", { create: true });
-        const file = await folder.getFileHandle(`${channelName}_${day}_000000_91000001.txt`, {
-          create: true,
-        });
-        const { size } = await file.getFile();
-        const header = size === 0 ? `\uFEFF\r\n  Channel Name:    ${channelName}\r\n\r\n` : "";
-        const text = header + lines.map((line) => `\uFEFF[ ${time} ] Scout > ${line}\r\n`).join("");
-        const bytes = Uint16Array.from({ length: text.length }, (_, i) => text.charCodeAt(i));
-        const writable = await file.createWritable({ keepExistingData: true });
-        await writable.write({ type: "write", position: size, data: bytes });
-        await writable.close();
-      },
-      [channel, texts] as const,
-    );
+  await useSyntheticLogFolder(page);
+  const write = (channel: string, text: string) =>
+    appendIntelLog(page, channel, [{ text, time: new Date().toISOString() }]);
 
   await page.goto("/#/settings");
-  await write("North Intel", ["made up one"]);
-  await write("Corp", ["not for the server"]);
-  await write("Local", ["never read"]);
+  await write("North Intel", "made up one?");
+  await write("Corp", "not for the server");
+  await write("Local", "never read");
   await page.getByRole("button", { name: "Choose the Chatlogs folder" }).click();
   await expect(page.getByText("Folder: Chatlogs")).toBeVisible();
   await expect(page.getByRole("button", { name: "Add Corp" })).toBeVisible();
@@ -102,17 +70,15 @@ test("the intel channels' new log lines are sent, also after a reload (server mo
 
   // On the map too, and only what was added.
   await dialog.getByRole("button", { name: "Close settings" }).click();
-  await write("North Intel", ["made up two"]);
+  await write("North Intel", "made up two?");
   await expect(page.getByRole("banner")).toContainText("2 lines sent", { timeout: 10_000 });
-  expect(sent).toEqual([
-    { channel: "North Intel", text: "made up one" },
-    { channel: "North Intel", text: "made up two" },
-  ]);
+  expect(transmissions.join("\n")).not.toMatch(/api\/ingest\/events|made(?:%20|\+| )up|Scout/i);
 
   // A reload resumes without a click, and fills in the last minutes again.
   await page.reload();
   await expect(page.getByRole("banner")).toContainText("Intel logs: watching 1 channel");
   await expect(page.getByRole("banner")).toContainText("2 lines sent");
+  expect(transmissions.join("\n")).not.toMatch(/api\/ingest\/events|made(?:%20|\+| )up|Scout/i);
 
   // Keep the resume snapshot independent of the browser's audio permission.
   stored = { ...stored, alertSound: false };
@@ -165,46 +131,42 @@ test("intel reports are shown with the kills, on the map and in the feed (server
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
     }),
   );
-  const pilot = (characterId: number, friendly = false) => ({
-    characterId,
-    name: `Pilot ${String(characterId)}`,
-    corporationId: 98000001,
-    corporationName: "Some Corporation",
-    allianceId: 99000001,
-    allianceName: "Some Alliance",
-    ticker: "SOMEA",
-    friendly,
-  });
-  const line = (systemId: number, seconds: number, said: object) => ({
-    systemId,
-    gateSystemId: null,
-    reportedAt: ago(seconds),
-    status: "sighting",
-    pilots: [],
-    ships: [],
-    count: null,
-    notes: [],
-    ...said,
-  });
-  const sabre = { shipTypeId: 22456, shipGroupId: 541, shipName: "Sabre", count: 1 };
-  await page.route("**/api/intel/reports?*", (route) =>
+  await useSyntheticLogFolder(page);
+  await page.route("**/api/v1/characters/*/settings", (route) =>
     route.fulfill({
       json: {
-        personalized: true,
-        observedAt,
-        reports: [
-          // Jita: two named (one of them moved on from a kill in Perimeter), a ship and one more.
-          line(30000142, 60, { pilots: [pilot(1), pilot(30)], ships: [sabre], count: 1 }),
-          // New Caldari: seen by nobody now.
-          line(30000145, 120, { status: "notVisible" }),
-          // Maurasi: a friend, who is no enemy.
-          line(30000140, 30, { pilots: [pilot(2, true)] }),
-          // Niyabainen: cleared.
-          line(30000143, 45, { status: "clear" }),
-        ],
+        intelChannels: ["North Intel"],
+        watchRange: 2,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
       },
     }),
   );
+  const pilotProfiles = [1, 2, 30].map((characterId) => ({
+    characterId,
+    name: `Pilot ${String(characterId)}`,
+    corporationId: characterId === 2 ? 98000001 : 98000002,
+    allianceId: null,
+  }));
+  const lookups: string[][] = [];
+  await page.route("**/api/v1/characters?*", (route) => {
+    const request = route.request();
+    const query = new URL(request.url()).searchParams;
+    expect(request.method()).toBe("GET");
+    expect(request.postData()).toBeNull();
+    expect([...query.keys()].every((key) => key === "name")).toBe(true);
+    const names = query.getAll("name");
+    lookups.push(names);
+    expect(names.length).toBeLessThanOrEqual(50);
+    expect(names).toEqual(
+      names.filter((name) => ["Caldari", "Pilot", "Pilot 1", "Pilot 2", "Pilot 30"].includes(name)),
+    );
+    return route.fulfill({
+      json: { pilotProfiles: pilotProfiles.filter((pilot) => names.includes(pilot.name)) },
+    });
+  });
   await page.route("**/api/v1/characters/*/contact-lists", (route) =>
     route.fulfill({
       json: {
@@ -232,15 +194,24 @@ test("intel reports are shown with the kills, on the map and in the feed (server
     }),
   );
 
-  await page.goto("/");
+  await page.goto("/#/settings");
+  await appendIntelLog(page, "North Intel", [
+    { text: "New Caldari nv", time: ago(120) },
+    { text: "Jita  Pilot 1", time: ago(61) },
+    { text: "Pilot 30  Sabre +1", time: ago(60) },
+    { text: "Niyabainen clr", time: ago(45) },
+    { text: "Maurasi  Pilot 2", time: ago(30) },
+  ]);
+  await page.getByRole("button", { name: "Choose the Chatlogs folder" }).click();
+  await expect(page.getByRole("dialog").getByText("5 lines sent", { exact: true })).toBeVisible();
+  expect(lookups.flat()).toEqual(expect.arrayContaining(["Pilot 1", "Pilot 2", "Pilot 30"]));
+  await page.getByRole("button", { name: "Close settings" }).click();
   const map = page.getByRole("img", { name: "Universe map" });
   const feed = page.getByRole("region", { name: "Recent reports" });
-  await expect(feed.getByRole("button", { name: /^Show / })).toHaveText([
-    "Jita",
-    "Niyabainen",
-    "New Caldari",
-    "Perimeter",
-  ]);
+  await expect(feed.getByRole("button", { name: /^Show / })).toHaveText(
+    ["Jita", "Niyabainen", "New Caldari", "Perimeter"],
+    { timeout: 15_000 },
+  );
   // Sightings, not kills.
   await expect(
     feed.getByRole("list", { name: "Intel sighting of 3 pilots, not a kill" }),
@@ -264,6 +235,8 @@ test("intel reports are shown with the kills, on the map and in the feed (server
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
   await expect(map.getByText("3 pilots \u00b7 1:00")).toBeVisible();
   await expect(map.getByText("intel \u00b7 2:00 \u00b7 nv")).toBeVisible();
+  // If intel arrived after the first poll, the next poll clears the feed's new-report accent.
+  await expect(feed.locator("[data-fresh]")).toHaveCount(0, { timeout: 15_000 });
   await expect
     .poll(() =>
       feed

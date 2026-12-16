@@ -116,6 +116,29 @@ describe("IntelLogsProvider", () => {
     expect(ticks.size).toBe(1);
   });
 
+  it("stops reading on logout and starts a fresh watcher for another account", async () => {
+    const folder = fakeFolder(true);
+    folder.fileNames.mockResolvedValue([recentFile()]);
+    const { ticks, rerender } = setUp(remembering(folder));
+    await act(async () => {});
+    expect(ticks.size).toBe(1);
+
+    rerender(null);
+    await act(async () => {});
+    expect(ticks.size).toBe(0);
+    const readsAtLogout = folder.read.mock.calls.length;
+    act(() => {
+      ticks.forEach((tick) => {
+        tick();
+      });
+    });
+    expect(folder.read).toHaveBeenCalledTimes(readsAtLogout);
+
+    rerender(91000002);
+    await act(async () => {});
+    expect(ticks.size).toBe(1);
+  });
+
   it("offers to allow again when the permission is taken back", async () => {
     const folder = fakeFolder(true);
     folder.fileNames.mockResolvedValue([recentFile()]);

@@ -4,5 +4,8 @@ import type { ApiResult } from "./map-api.port";
 /** The API that takes log lines (ADR 0015). Implemented in infrastructure. */
 export interface IngestApi {
   /** Posts at most INGEST_EVENTS_MAX lines. */
-  post(events: readonly IngestEventDto[]): Promise<ApiResult<IngestEventsResponse>>;
+  post(
+    events: readonly IngestEventDto[],
+    characterId: number,
+  ): Promise<ApiResult<IngestEventsResponse>>;
 }

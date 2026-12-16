@@ -64,7 +64,7 @@ describe("useIntelReports", () => {
     const { result } = setUp(reports);
     await wait(0);
 
-    expect(reports).toHaveBeenCalledWith(10);
+    expect(reports).toHaveBeenCalledWith(10, 91);
     expect(result.current).toMatchObject({ loaded: true, failed: false });
     expect(result.current?.lines).toMatchObject([{ at: NOW - 2 * 60_000, count: 3 }]);
     await wait(KILL_REPORTS_POLL_MS);
@@ -113,7 +113,7 @@ describe("useIntelReports", () => {
     rerender({ id: 91, minutes: 30 });
     await wait(0);
 
-    expect(reports).toHaveBeenLastCalledWith(30);
+    expect(reports).toHaveBeenLastCalledWith(30, 91);
     expect(result.current?.seen.get(1)).toEqual({ systemId: 30000142, at: NOW - 2 * 60_000 });
   });
 
@@ -128,5 +128,6 @@ describe("useIntelReports", () => {
     rerender({ id: 92 });
 
     expect(result.current).toMatchObject({ lines: [], loaded: false });
+    expect(reports).toHaveBeenLastCalledWith(10, 92);
   });
 });

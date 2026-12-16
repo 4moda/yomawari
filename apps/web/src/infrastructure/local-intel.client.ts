@@ -1,0 +1,152 @@
+import { resolveRelation } from "@yomawari/domain/diplomacy/standing-resolver.service";
+import { createIntelDictionary } from "@yomawari/domain/intel/intel-dictionary.value";
+import { IntelInterpreter } from "@yomawari/domain/intel/intel-interpreter.service";
+import { reportsSince } from "@yomawari/domain/intel/intel-board.service";
+import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { ownerIdForCharacter } from "@yomawari/domain/shared-kernel/owner-id.value";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import type { IngestEventDto } from "@yomawari/shared/ingest";
+import type { IntelReportsResponse } from "@yomawari/shared/intel";
+import { LocalIntelBoard } from "../application/local-intel-board.usecase";
+import { resolveCharacterNames, type ResolvedPilot } from "./character-names.client";
+import { loadViewerStanding } from "./system-kills.client";
+import { loadShips } from "./ship-file.client";
+import { UniverseFileClient } from "./universe-file.client";
+
+/** Session-local intel. The current login must still own each operation after every await. */
+export class LocalIntelClient {
+  private board: Promise<LocalIntelBoard> | null = null;
+  private generation = 0;
+  private profiles = new Map<number, ResolvedPilot>();
+  private shipNames = new Map<number, string>();
+
+  /** Invalidate all outstanding work whenever the login changes. */
+  setSession(): void {
+    this.generation += 1;
+    this.board = null;
+    this.profiles = new Map();
+    this.shipNames = new Map();
+  }
+
+  constructor(private readonly currentCharacter: () => number | null) {}
+
+  private requireOwner(characterId: number) {
+    if (this.currentCharacter() !== characterId) throw new Error("Intel owner changed");
+    return ownerIdForCharacter(toCharacterId(characterId));
+  }
+
+  private getBoard(): Promise<LocalIntelBoard> {
+    const generation = this.generation;
+    const profiles = this.profiles;
+    const shipNames = this.shipNames;
+    this.board ??= Promise.all([new UniverseFileClient().load(), loadShips()])
+      .then(([universe, ships]) => {
+        for (const ship of ships) {
+          const name = ship.names[0];
+          if (name) shipNames.set(ship.id, name);
+        }
+        return new LocalIntelBoard(
+          new IntelInterpreter(
+            createIntelDictionary(
+              universe.systems.map(({ id, name }) => ({ id: toSystemId(id), name })),
+              ships,
+            ),
+          ),
+          async (names) => {
+            const result = await resolveCharacterNames(names);
+            for (const pilot of result.values()) profiles.set(pilot.id, pilot);
+            return result;
+          },
+        );
+      })
+      .catch((error: unknown) => {
+        if (generation === this.generation) this.board = null;
+        throw error;
+      });
+    return this.board;
+  }
+
+  async ingest(characterId: number, events: readonly IngestEventDto[]): Promise<void> {
+    const generation = this.generation;
+    const owner = this.requireOwner(characterId);
+    if (events.some((event) => event.characterId !== characterId))
+      throw new Error("Intel owner mismatch");
+    const board = await this.getBoard();
+    this.requireOwner(characterId);
+    if (generation !== this.generation) throw new Error("Intel session changed");
+    await board.read(
+      owner,
+      events
+        .filter((event) => event.kind === "chat")
+        .map((event) => ({
+          channel: event.channel,
+          speaker: event.speaker,
+          text: event.text,
+          time: new Date(event.timestamp),
+        })),
+    );
+    this.requireOwner(characterId);
+    if (generation !== this.generation) throw new Error("Intel session changed");
+  }
+
+  async reports(characterId: number, minutes: number): Promise<IntelReportsResponse> {
+    const generation = this.generation;
+    const owner = this.requireOwner(characterId);
+    const board = await this.getBoard();
+    this.requireOwner(characterId);
+    if (generation !== this.generation) throw new Error("Intel session changed");
+    let standing: Awaited<ReturnType<typeof loadViewerStanding>> | null = null;
+    try {
+      const session = await fetch("/api/v1/sessions/current");
+      if (session.ok) standing = await loadViewerStanding(fetch, session);
+    } catch {
+      /* Reports remain available without standings. */
+    }
+    this.requireOwner(characterId);
+    if (generation !== this.generation) throw new Error("Intel session changed");
+    if (standing?.characterId !== characterId) standing = null;
+    const now = new Date();
+    const kept = reportsSince(board.reports(owner), new Date(now.getTime() - minutes * 60_000));
+    return {
+      observedAt: now.toISOString(),
+      personalized: Boolean(
+        standing?.personalized &&
+        kept.every(({ report }) =>
+          report.pilots.every((pilot) => this.profiles.get(pilot.id)?.corporationId != null),
+        ),
+      ),
+      reports: kept
+        .map(({ report }) => ({
+          systemId: report.systemId,
+          gateSystemId: report.gateSystemId,
+          reportedAt: report.time.toISOString(),
+          status: report.status,
+          count: report.count,
+          notes: report.notes,
+          pilots: report.pilots.map((pilot) => ({
+            characterId: pilot.id,
+            name: pilot.name,
+            corporationId: this.profiles.get(pilot.id)?.corporationId ?? null,
+            corporationName: null,
+            allianceId: this.profiles.get(pilot.id)?.allianceId ?? null,
+            allianceName: null,
+            ticker: null,
+            friendly:
+              standing !== null &&
+              resolveRelation(standing.affiliation, standing.lists, {
+                characterId: pilot.id,
+                corporationId: this.profiles.get(pilot.id)?.corporationId ?? null,
+                allianceId: this.profiles.get(pilot.id)?.allianceId ?? null,
+              }) === "friendly",
+          })),
+          ships: [...new Set(report.shipTypeIds)].map((id) => ({
+            shipTypeId: id,
+            shipGroupId: null,
+            shipName: this.shipNames.get(id) ?? null,
+            count: report.shipTypeIds.filter((ship) => ship === id).length,
+          })),
+        }))
+        .sort((a, b) => b.reportedAt.localeCompare(a.reportedAt)),
+    };
+  }
+}
