@@ -406,13 +406,6 @@ paths:
       responses:
         "200": { description: The current type GangsResponse }
         "401": { $ref: "#/components/responses/Error" }
-  /api/local/analyze:
-    post:
-      summary: Legacy. Analyze a pasted Local list (removed in R7)
-      x-legacy: R7
-      responses:
-        "200": { description: The current type LocalAnalyzeResponse }
-        "401": { $ref: "#/components/responses/Error" }
   /api/ingest/events:
     post:
       summary: Legacy. Receive Intel log lines (the browser interprets them)

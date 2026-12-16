@@ -149,13 +149,6 @@
 ## Pilot（パイロット）
 
 - エンティティ `PilotProfile`: `characterId`（*CharacterId*）、名前（空でない文字列）、`corporationId`（正の整数）、`allianceId`（正の整数または `null`）、生まれた日（`birthday`、有効な UTC の `Date`）、`securityStatus`（−10〜+10 の有限の数）、NPC コーポかどうか（`isNpcCorp`、コーポ ID が `1000000..1999999` の範囲）。作った後は変えない。不正な値は `RangeError`。
-- 値 *CombatRecord*: キル数（`kills`）、ロス数（`losses`）、直近のキル数（`recentKillCount72h`）。いずれも 0 以上の整数（範囲の外は `RangeError`）。作った後は変えない。
-- 値 *ThreatAssessment*: 分類（`hunter` / `prey` / `unknown`）、判定理由（*ThreatReason* の重複しない並び）、判定ルールの版（`ruleVersion`、今は `1`）。
-- `ThreatAssessor`: §判定の決まり（v1、`THREAT_RULE_VERSION = 1`）:
-  - hunter（いずれかに当てはまれば hunter、当てはまった理由をすべて載せる）: 敵（`hostileStanding`）、セキュリティステータス −3 以下（`lowSecurityStatus`）、キル 50 以上かつキルがロスの 5 倍以上（`highKillRatio`）、直近 72 時間以内にキルがある（`recentKills`）。
-  - prey（hunter に当てはまらず、いずれかに当てはまれば prey）: キルよりロスのほうが多い（`moreLossesThanKills`）、生まれて 90 日以内（`youngCharacter`）、NPC コーポでキル 50 未満（`npcCorpLowKills`）。
-  - それ以外は unknown（理由なし）。プロフィールや戦闘履歴が取れなかった項目は飛ばして判定する（外部障害で誤って prey にしない）。
-
 ## Intel（インテル）
 
 - 値: *IntelChannel*（利用者やグループが設定したチャンネル名）、*IntelMessage*（受け取った行）、*IntelReport*（解釈の結果: 星系、時刻、パイロット、船、人数、状態、補足）。
@@ -186,22 +179,8 @@
 - `GangDetector`: 観測（キルメール・インテルなど）と前回のギャング一覧から、記憶時間内の共闘者・共出現者をつないで連結成分を作り、`minMembers` 以上の塊をギャングにする。前回のギャングとメンバーが重なれば ID を引き継いで更新し、星系が変われば ⚡`GangMoved`、新規・更新は ⚡`GangSighted`、期限切れは ⚡`GangExpired` を出す。結果は最後の目撃が新しい順に並べる。
 - `observationOfKill`（キルから観測を作る）: プレイヤーの攻撃者（NPC は数えない。味方も除く）をメンバーにし、その船の *ShipRole* のうち *Capability* に当たるものを構成にする。
 - `observationOfIntel`（インテルの目撃から観測を作る。出どころは `intel`）: 名前の出た人（味方と、所属の分からない人は除く）をメンバーにする。決まりは [gang-rules.md](gang-rules.md)。
-- ユースケース `GetActiveGangs`: `GangKillSource` から記憶時間内のキルを取り、`observationOfKill` で観測にする。ログインしていて連絡先が読めれば、本人のインテル（`GangIntelSource`。持ち主を指定してしか聞けない）を `observationOfIntel` で足す。味方（`GangFriendSource`）と本人はメンバーにしない。`GangDetector` で活動中のギャングを出して星系名と確からしさを付ける。取得に失敗したら失敗とする（「ギャングなし」にしない。API は 503、ローカルの分析はギャングの照合なしで答える）。
+- ユースケース `GetActiveGangs`: `GangKillSource` から記憶時間内のキルを取り、`observationOfKill` で観測にする。ログインしていて連絡先が読めれば、本人のインテル（`GangIntelSource`。持ち主を指定してしか聞けない）を `observationOfIntel` で足す。味方（`GangFriendSource`）と本人はメンバーにしない。`GangDetector` で活動中のギャングを出して星系名と確からしさを付ける。取得に失敗したら失敗とする（「ギャングなし」にしない。API は 503）。
   - 構成は、攻撃者（プレイヤー）の艦種から `GangShipSource` で group と *ShipRole* を引いて決める（`composition/` で Activity の `ShipGroupSource` と `ShipRoleClassifier` につなぐ）。引けなかった艦種は数えないので、構成が空でも「能力なし」とは言えない（画面は構成があるときだけ出し、「なし」とは書かない）。`cyno` は装備で決まるため、キルメールの艦種からは分からない。
-
-## Local（ローカル）
-
-- 値 *LocalSnapshot*: クリップボードから取り込んだ行から作った、重複のないパイロット名の並び（前後の空白を除き、空行を捨て、大文字と小文字を区別せずに最初の表記でまとめる。上限 500 人 `LOCAL_MAX_PILOTS`、超えたら `LocalSnapshotTooLargeError`）と、取り込んだ時刻（`capturedAt`）。（将来: 星系と *LocalDiff*）
-- 値 *LocalAssessment*: 人ごとの評価（名前・ID・所属の ID と名前と略称（`ticker`: アライアンス、なければコーポ）・セキュリティ・生まれた日・戦闘履歴・関係・脅威分類と理由）、一致したギャングの一覧（`gangs`: ギャング ID・本隊人数・一致した名前・最後の星系・時刻・構成・確からしさ）、全体の判定 `verdict`（`safe` / `caution` / `leave`）、判定理由（`hostilePresent` / `hunterPresent` / `gangMemberPresent` / `unknownPilotPresent`）、個人化の有無（`personalized`）、分析時刻（`analyzedAt`）。
-- `LocalAnalyzer`: 人ごとの評価と一致したギャングから全体の判定を出し、危険度の高い順（敵 → 味方以外の hunter → 味方以外の unknown → 味方以外の prey → 味方、同じ帯は名前の昇順）に並べる。
-  - §`leave`: 敵（`hostile`）がいる、味方以外の `hunter` がいる、または活動中のギャングのメンバー（味方以外）がいる。
-  - §`caution`: `leave` ではなく、味方以外の `unknown` がいる。
-  - §`safe`: それ以外（全員が味方か `prey`、または空の一覧）。
-  - §ローカルにいる味方以外のパイロットが活動中のギャングのメンバーなら、`gangMemberPresent` とともに本隊の人数・一致した名前・最後の目撃星系・構成を `gangs` に出す。
-- `matchActiveGangs`（ギャングの突き合わせ）: 味方以外のパイロットがメンバーにいる活動中のギャングを、その人たちの名前（文字コード順）を付けて出す。
-- ユースケース `AnalyzeLocal`: 取り込んだテキストを *LocalSnapshot* にし、ポート `LocalPilotLookup` で各パイロットと一致するギャングを調べて `LocalAnalyzer` で評価する。空の一覧は外部に問い合わせず `safe` を返す。
-- ユースケース `LookupLocalPilots`（`LocalPilotLookup` の中身）: 名前を ID にし、プロフィールと戦闘履歴を読んで分類し（同時に 10 人まで）、ギャングと突き合わせる。突き合わせは `matchActiveGangs`。名前が分からない人と、関係が `personalized` でないときの全員は neutral。ギャングが読めなければ、ギャングなしで答える。ほかのコンテキストから要るものは `LocalPilotSource`・`LocalRelationSource`・`LocalGangSource` で受け、`composition/` で Pilot・Diplomacy・Threat につなぐ。ギャングは見ている人のもの（本人のインテルを含み、味方を除く）を聞く。所属の名前と略称は、全員ぶんをまとめて `LocalAffiliationSource`（Activity の `EntityNameSource` と `TickerSource`）で引く。分析は1回きりなので、略称は数秒まで待つ（取れなければ名前だけ）。
-- Capsuleers のページ（web）: 判定と集計（ローカルの人数・敵・中立・味方）、ギャングの警告、危ない順の1人1行（関係の色の帯、肖像、「名前 [略称]」、タグ Hunter / Prey / ?、kill / loss、直近72時間のキル。理由はポインターを置くか行を開くと出る）。味方は「N friendly pilots」の1行にたたむ。名前が引けない人は ID がないのでリンクもない。
 
 ## Location（現在地）
 
@@ -257,7 +236,7 @@
 ## Identity（利用者）
 
 - 利用者は、EVE SSO でログインしたキャラクター（*CharacterId* と名前）で見分ける。SSO とセッションの作り方は [ADR 0010](../adr/0010-eve-sso-and-sessions.md)、保存のしかたは [ADR 0009](../adr/0009-key-based-storage.md)。
-- 地図、Capsuleers、設定と、それらのデータを扱う API には、有効なセッションが要る。ログインの開始・完了、現在のセッションの確認・削除、ヘルスチェック、静的ファイルと紹介ページは公開する。SSO の設定がなくても起動し、ログイン画面に設定が必要なことを表示する。
+- 地図、設定と、それらのデータを扱う API には、有効なセッションが要る。ログインの開始・完了、現在のセッションの確認・削除、ヘルスチェック、静的ファイルと紹介ページは公開する。SSO の設定がなくても起動し、ログイン画面に設定が必要なことを表示する。
 - **集約 Session**: ログインしたブラウザーとキャラクターを結ぶ記録。ID、キャラクター（*CharacterId* と名前）、リフレッシュトークン、許されたスコープ、作った時刻、期限を持つ。
   - 決まり: 名前は空でない。リフレッシュトークンは、あれば空でない（CCP の文書では返らないことがあるので、ないこともある。2026-12-07 には、スコープなしでも返った）。スコープは空白を含まず、重ならない。期限は作った時刻より後。
   - 期限を過ぎたセッションは使わない（利用者はログインし直す）。期限はログインから 30 日（`SESSION_LIFETIME_DAYS`）で、使っても延ばさない。ログアウトで消す。

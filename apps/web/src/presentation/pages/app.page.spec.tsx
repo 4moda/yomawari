@@ -22,7 +22,6 @@ import { I18nProvider } from "../providers/i18n.provider";
 import { IntelApiProvider } from "../providers/intel-api.provider";
 import { IntelLogsProvider } from "../providers/intel-logs.provider";
 import { JumpBridgesApiProvider } from "../providers/jump-bridges-api.provider";
-import { LocalApiProvider } from "../providers/local-api.provider";
 import { LocationApiProvider } from "../providers/location-api.provider";
 import { MapApiProvider } from "../providers/map-api.provider";
 import { SettingsApiProvider } from "../providers/settings-api.provider";
@@ -289,7 +288,7 @@ const intel: IntelApi = {
 function TestAppPage() {
   const auth = useAuth();
   const loginFailed = useLoginFailed();
-  return <AppPage auth={auth} loginFailed={loginFailed} page="intel" pasteEnabled={false} />;
+  return <AppPage auth={auth} loginFailed={loginFailed} pasteEnabled={false} />;
 }
 
 function show(
@@ -312,19 +311,17 @@ function show(
                 <DiplomacyApiProvider api={diplomacy}>
                   <ActivityApiProvider api={activity}>
                     <ThreatApiProvider api={threat}>
-                      <LocalApiProvider api={{ analyze: vi.fn() }}>
-                        <LocationApiProvider api={location}>
-                          <MapApiProvider api={api}>
-                            <UniverseSourceProvider source={source}>
-                              <IntelApiProvider api={intel}>
-                                <IntelLogsProvider {...noLogs}>
-                                  <AlertsProvider {...noAlerts}>{children}</AlertsProvider>
-                                </IntelLogsProvider>
-                              </IntelApiProvider>
-                            </UniverseSourceProvider>
-                          </MapApiProvider>
-                        </LocationApiProvider>
-                      </LocalApiProvider>
+                      <LocationApiProvider api={location}>
+                        <MapApiProvider api={api}>
+                          <UniverseSourceProvider source={source}>
+                            <IntelApiProvider api={intel}>
+                              <IntelLogsProvider {...noLogs}>
+                                <AlertsProvider {...noAlerts}>{children}</AlertsProvider>
+                              </IntelLogsProvider>
+                            </IntelApiProvider>
+                          </UniverseSourceProvider>
+                        </MapApiProvider>
+                      </LocationApiProvider>
                     </ThreatApiProvider>
                   </ActivityApiProvider>
                 </DiplomacyApiProvider>

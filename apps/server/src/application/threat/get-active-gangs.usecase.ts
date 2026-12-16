@@ -3,7 +3,7 @@ import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
 import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
-import { detectGangs } from "@yomawari/domain/threat/gang-detector.service";
+import { detectGangsFromSources } from "@yomawari/domain/threat/gang-from-sources.service";
 import { DEFAULT_GANG_POLICY, type GangPolicy } from "@yomawari/domain/threat/gang-policy.value";
 import {
   gangConfidence,
@@ -11,12 +11,7 @@ import {
   type GangId,
   type SightingSource,
 } from "@yomawari/domain/threat/gang.entity";
-import { observationOfIntel } from "@yomawari/domain/threat/intel-observation.service";
-import {
-  observationOfKill,
-  playerShipTypeIds,
-  type IsFriend,
-} from "@yomawari/domain/threat/kill-observation.service";
+import { playerShipTypeIds, type IsFriend } from "@yomawari/domain/threat/kill-observation.service";
 import { ownerIdForCharacter } from "@yomawari/domain/shared-kernel/owner-id.value";
 import {
   GANG_FRIEND_SOURCE_TOKEN,
@@ -103,18 +98,14 @@ export class GetActiveGangsUseCase {
       const groupId = groups.get(shipTypeId);
       return groupId === undefined ? undefined : this.shipSource.roleOfShipGroup(groupId);
     };
-    const fromKills = kills.map((kill) => observationOfKill(kill, roleOf, isFriend));
-    // Who is in a gang without any intel: only they are trusted by a name of one word.
-    const killGangMembers = new Set(
-      detectGangs(fromKills, observedAt, this.policy).gangs.flatMap((gang) => gang.members),
+    const { gangs } = detectGangsFromSources(
+      kills,
+      intel,
+      observedAt,
+      this.policy,
+      roleOf,
+      isFriend,
     );
-    const observations = [
-      ...fromKills,
-      ...intel.map((sighting) =>
-        observationOfIntel(sighting, roleOf, isFriend, (id) => killGangMembers.has(id)),
-      ),
-    ];
-    const { gangs } = detectGangs(observations, observedAt, this.policy);
 
     return {
       gangs: gangs.map((gang) => ({

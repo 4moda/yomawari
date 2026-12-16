@@ -143,20 +143,13 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
     ],
   });
 
-  // On Capsuleers too: the card stays.
-  await page.getByRole("link", { name: "Capsuleers" }).click();
-  await expect(alerts.getByRole("listitem")).toHaveCount(2);
-  await expect(alerts.getByRole("listitem").first()).toBeVisible();
-
   // In the feed's window too.
-  await page.getByRole("link", { name: "Intel", exact: true }).click();
   const opened = page.context().waitForEvent("page");
   await page.getByRole("button", { name: "Open the feed in its own window" }).click();
   const own = await opened;
   await expect(own.getByRole("region", { name: "Enemy alerts" })).toContainText("Jita");
 
   // A card goes to Intel, takes the map to its system, and goes.
-  await page.getByRole("link", { name: "Capsuleers" }).click();
   await alerts.getByRole("button", { name: /Jita/ }).click();
   await expect(alerts.getByRole("listitem")).toHaveCount(1);
   await expect(page).toHaveURL(/#\/$/);
@@ -264,7 +257,6 @@ test("the alerts say that they stopped when the session ends behind the game (se
   });
   await page.mouse.move(0, 0);
   await expect(stopped).toHaveScreenshot("alerts-stopped.png");
-  await page.getByRole("link", { name: "Capsuleers" }).click();
   await expect(stopped).toBeVisible();
   await page.getByRole("link", { name: "About and licences" }).click();
   await expect(stopped).toBeVisible();
