@@ -11,8 +11,6 @@ import { createSettings } from "@yomawari/domain/identity/settings.entity";
 import { MemorySessionRepository } from "../infrastructure/identity/session/memory-session.repository";
 import { MemorySettingsRepository } from "../infrastructure/identity/settings/memory-settings.repository";
 import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
-import { SYSTEM_KILL_LIST_REPOSITORY_TOKEN } from "../application/activity/system-kill-list-repository.port";
-import { MemorySystemKillListRepository } from "../infrastructure/activity/memory-system-kill-list.repository";
 import { registerMemoryStorage } from "./memory.registry";
 
 describe("registerMemoryStorage", () => {
@@ -26,9 +24,6 @@ describe("registerMemoryStorage", () => {
     expect(sessions).toBeInstanceOf(MemorySessionRepository);
     expect(settings).toBeInstanceOf(MemorySettingsRepository);
     expect(jumpBridges).toBeInstanceOf(MemoryJumpBridgeSetRepository);
-    expect(container.resolve(SYSTEM_KILL_LIST_REPOSITORY_TOKEN)).toBeInstanceOf(
-      MemorySystemKillListRepository,
-    );
     expect(container.resolve(SESSION_REPOSITORY_TOKEN)).toBe(sessions);
     expect(container.resolve(SETTINGS_REPOSITORY_TOKEN)).toBe(settings);
     expect(container.resolve(JUMP_BRIDGE_SET_REPOSITORY_TOKEN)).toBe(jumpBridges);

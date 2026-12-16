@@ -9,23 +9,16 @@ import {
   GET_SYSTEM_ACTIVITY_USECASE_TOKEN,
   GetSystemActivityUseCase,
 } from "../application/activity/get-system-activity.usecase";
-import {
-  GET_SYSTEM_KILLS_USECASE_TOKEN,
-  GetSystemKillsUseCase,
-} from "../application/activity/get-system-kills.usecase";
 import { KILLMAIL_SOURCE_TOKEN } from "../application/activity/killmail-source.port";
 import { KILLMAIL_FILES_TOKEN } from "../application/activity/killmail-files.port";
 import { PrepareKillmailFiles } from "../application/activity/prepare-killmail-files.usecase";
-import { KNOWN_SYSTEM_SOURCE_TOKEN } from "../application/activity/known-system-source.port";
 import { SHIP_GROUP_SOURCE_TOKEN } from "../application/activity/ship-group-source.port";
-import { SYSTEM_KILL_SOURCE_TOKEN } from "../application/activity/system-kill-source.port";
 import { TICKER_SOURCE_TOKEN } from "../application/activity/ticker-source.port";
 import { EsiTickersClient } from "../infrastructure/activity/esi-tickers.client";
 import { classifyShipRole } from "@yomawari/domain/activity/ship-role-classifier.service";
 import { EsiActivityClient } from "../infrastructure/activity/esi-activity.client";
 import { EsiNamesClient } from "../infrastructure/activity/esi-names.client";
 import { EsiShipGroupsClient } from "../infrastructure/activity/esi-ship-groups.client";
-import { ZkillboardSystemKillsClient } from "../infrastructure/activity/zkillboard-system-kills.client";
 import { EventEmitter } from "node:events";
 import { createToken } from "../di/token";
 import {
@@ -64,14 +57,14 @@ import {
 import type { Container } from "../di/container";
 import { CONTACTS_SOURCE_TOKEN } from "../application/diplomacy/contacts-source.port";
 import {
-  GET_SOVEREIGNTY_RELATIONS_USECASE_TOKEN,
-  GetSovereigntyRelationsUseCase,
-} from "../application/diplomacy/get-sovereignty-relations.usecase";
-import { ALLIANCE_SOURCE_TOKEN } from "../application/diplomacy/alliance-source.port";
+  GET_REFERENCE_DATA_TOKEN,
+  GetReferenceDataUseCase,
+} from "../application/diplomacy/get-reference-data.usecase";
 import {
-  GET_SOVEREIGNTY_HOLDER_USECASE_TOKEN,
-  GetSovereigntyHolderUseCase,
-} from "../application/diplomacy/get-sovereignty-holder.usecase";
+  REFERENCE_DATA_CONTROLLER_TOKEN,
+  ReferenceDataController,
+} from "../presentation/diplomacy/reference-data.controller";
+import { ALLIANCE_SOURCE_TOKEN } from "../application/diplomacy/alliance-source.port";
 import {
   GET_VIEWER_RELATIONS_USECASE_TOKEN,
   GetViewerRelationsUseCase,
@@ -81,10 +74,6 @@ import {
   ESI_DIPLOMACY_CLIENT_TOKEN,
   EsiDiplomacyClient,
 } from "../infrastructure/diplomacy/esi-diplomacy.client";
-import {
-  DIPLOMACY_CONTROLLER_TOKEN,
-  DiplomacyController,
-} from "../presentation/diplomacy/diplomacy.controller";
 import {
   APP_VERSION_TOKEN,
   HEALTH_CONTROLLER_TOKEN,
@@ -145,6 +134,7 @@ import {
   GameClientController,
 } from "../presentation/game-client/game-client.controller";
 import { PILOT_SOURCE_TOKEN } from "../application/pilot/pilot-source.port";
+import { PILOT_PROFILE_SOURCE_TOKEN } from "../application/diplomacy/pilot-profile-source.port";
 import { assessThreat } from "@yomawari/domain/pilot/threat-assessor.service";
 import { EsiPilotClient } from "../infrastructure/pilot/esi-pilot.client";
 import {
@@ -262,14 +252,9 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(ALLIANCE_SOURCE_TOKEN, {
     useFactory: (c) => c.resolve(ESI_DIPLOMACY_CLIENT_TOKEN),
   });
-  container.register(GET_SOVEREIGNTY_HOLDER_USECASE_TOKEN, {
-    useClass: GetSovereigntyHolderUseCase,
-  });
-  container.register(GET_SOVEREIGNTY_RELATIONS_USECASE_TOKEN, {
-    useClass: GetSovereigntyRelationsUseCase,
-  });
   container.register(GET_VIEWER_RELATIONS_USECASE_TOKEN, { useClass: GetViewerRelationsUseCase });
-  container.register(DIPLOMACY_CONTROLLER_TOKEN, { useClass: DiplomacyController });
+  container.register(GET_REFERENCE_DATA_TOKEN, { useClass: GetReferenceDataUseCase });
+  container.register(REFERENCE_DATA_CONTROLLER_TOKEN, { useClass: ReferenceDataController });
 
   // Activity
   container.register(ACTIVITY_SOURCE_TOKEN, { useClass: EsiActivityClient });
@@ -304,12 +289,7 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(GET_SYSTEM_ACTIVITY_USECASE_TOKEN, {
     useClass: GetSystemActivityUseCase,
   });
-  container.register(SYSTEM_KILL_SOURCE_TOKEN, { useClass: ZkillboardSystemKillsClient });
   container.register(ENTITY_NAME_SOURCE_TOKEN, { useClass: EsiNamesClient });
-  container.register(GET_SYSTEM_KILLS_USECASE_TOKEN, { useClass: GetSystemKillsUseCase });
-  container.register(KNOWN_SYSTEM_SOURCE_TOKEN, {
-    useFactory: (c) => c.resolve(JUMP_GRAPH_TOKEN),
-  });
   container.register(SHIP_GROUP_SOURCE_TOKEN, { useClass: EsiShipGroupsClient });
   container.register(TICKER_SOURCE_TOKEN, { useClass: EsiTickersClient });
   container.register(FRIEND_SOURCE_TOKEN, {
@@ -362,6 +342,7 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   // Pilot & Local — composition bridges Local's ports to Pilot, Diplomacy, and Threat
   // without creating cross-context imports inside the contexts themselves.
   container.register(PILOT_SOURCE_TOKEN, { useClass: EsiPilotClient });
+  container.register(PILOT_PROFILE_SOURCE_TOKEN, { useClass: EsiPilotClient });
   container.register(LOCAL_PILOT_SOURCE_TOKEN, {
     useFactory: (c) => {
       const pilots = c.resolve(PILOT_SOURCE_TOKEN);

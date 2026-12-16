@@ -23,41 +23,46 @@ test("the dock below the map sums up the selected system and lists its kills (se
       },
     }),
   );
+  const participant = (
+    characterId: number | null,
+    shipTypeId: number,
+    allianceId: number | null = null,
+  ) => ({
+    characterId,
+    corporationId: 98000001,
+    allianceId,
+    shipTypeId,
+    shipGroupId: shipTypeId === 670 ? 29 : 1,
+  });
   const kill = (
-    killmailId: number,
+    id: number,
     minutesAgo: number,
-    victimShipName: string,
-    victimName: string | null,
-    victimAllianceName: string | null,
-    attackerCount: number,
+    ship: number,
+    character: number | null,
+    alliance: number | null,
+    attackers: number,
     totalValue: number,
   ) => ({
-    killmailId,
-    victimStanding: ["friendly", "terrible", "bad", "neutral"][killmailId % 4],
+    id,
+    sequence: id,
+    systemId: 30000142,
     occurredAt: new Date(Date.parse(observedAt) - minutesAgo * 60_000).toISOString(),
-    victimShipTypeId: 648,
-    victimShipName,
-    victimCharacterId: victimName === null ? null : killmailId,
-    victimName,
-    victimCorporationId: 98000001,
-    victimCorporationName: "Example Corporation",
-    victimAllianceId: victimAllianceName === null ? null : 99000001,
-    victimAllianceName,
-    victimTicker: victimAllianceName === null ? "EXCO" : "EXAL",
-    attackerShipTypeId: 587,
-    attackerShipName: "Rifter",
-    attackerCount,
     totalValue,
-    pod: null,
+    victim: participant(character, ship, alliance),
+    attackers: Array.from({ length: attackers }, (_, i) => participant(1000 + i, 587)),
   });
   await page.route("**/api/v1/sovereignties", (route) =>
     route.fulfill({
-      json: { systems: [{ systemId: 30000142, relation: "neutral" }], personalized: true },
+      json: {
+        sovereignties: [
+          { systemId: 30000142, allianceId: 99000001, corporationId: null, factionId: null },
+        ],
+      },
     }),
   );
-  await page.route("**/api/diplomacy/sovereignty/holder?*", (route) =>
+  await page.route("**/api/v1/alliances?*", (route) =>
     route.fulfill({
-      json: { holder: { allianceId: 99000001, name: "Example Alliance", ticker: "EXAL" } },
+      json: { alliances: [{ id: 99000001, name: "Example Alliance", ticker: "EXAL" }] },
     }),
   );
   // Plain squares for CCP's pictures: ships one colour, faces another.
@@ -68,36 +73,40 @@ test("the dock below the map sums up the selected system and lists its kills (se
     }),
   );
   let failing = false;
-  await page.route("**/api/activity/kills?*", (route) =>
+  await page.route("**/killmails/v1/latest.json", (route) =>
     failing
-      ? route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "down" } } })
+      ? route.fulfill({ status: 503 })
       : route.fulfill({
           json: {
-            systemId: 30000142,
-            kills: [
-              kill(140000004, 7, "Capsule", "Pilot Beta", null, 1, 10_000),
-              {
-                ...kill(140000003, 9, "Tayra", "Pilot Alpha", null, 14, 1_840_000_000),
-                pod: {
-                  killmailId: 140000005,
-                  occurredAt: new Date(Date.parse(observedAt) - 8 * 60_000).toISOString(),
-                  totalValue: 12_000_000,
-                },
-              },
-              kill(140000002, 190, "Mobile Tractor Unit", null, "Example Alliance", 2, 12_500_000),
-              kill(
-                140000001,
-                3000,
-                "Federation Navy Comet",
-                "A Pilot With A Rather Long Name",
-                "An Alliance With An Even Longer Name",
-                3,
-                96_300_000,
-              ),
+            v: 1,
+            generatedAt: observedAt,
+            coverage: {
+              since: "2026-12-01T00:00:00.000Z",
+              collectingSince: "2026-12-01T00:00:00.000Z",
+              caughtUp: true,
+              gaps: [],
+            },
+            names: {
+              "670": "Capsule",
+              "648": "Tayra",
+              "9001": "Mobile Tractor Unit",
+              "9002": "Federation Navy Comet",
+              "587": "Rifter",
+              "140000004": "Pilot Beta",
+              "140000003": "Pilot Alpha",
+              "140000001": "A Pilot With A Rather Long Name",
+              "98000001": "Example Corporation",
+              "99000001": "Example Alliance",
+              "99000002": "An Alliance With An Even Longer Name",
+            },
+            tickers: { "98000001": "EXCO", "99000001": "EXAL", "99000002": "EXAL" },
+            killmails: [
+              kill(140000004, 7, 670, 140000004, null, 1, 10000),
+              kill(140000003, 9, 648, 140000003, null, 14, 1840000000),
+              kill(140000005, 8, 670, 140000003, null, 14, 12000000),
+              kill(140000002, 190, 9001, null, 99000001, 2, 12500000),
+              kill(140000001, 3000, 9002, 140000001, 99000002, 3, 96300000),
             ],
-            missing: null,
-            personalized: true,
-            observedAt,
           },
         }),
   );
@@ -299,14 +308,20 @@ for (const edge of ["top", "bottom"] as const) {
 }
 
 test("the dock says when the kill list may be incomplete (server mocked)", async ({ page }) => {
-  await page.route("**/api/activity/kills?*", (route) =>
+  await page.route("**/killmails/v1/latest.json", (route) =>
     route.fulfill({
       json: {
-        systemId: 30000142,
-        kills: [],
-        missing: "recent",
-        personalized: true,
-        observedAt: "2026-12-12T12:00:00.000Z",
+        v: 1,
+        generatedAt: "2026-12-12T12:00:00.000Z",
+        names: {},
+        tickers: {},
+        killmails: [],
+        coverage: {
+          since: "2026-12-12T11:00:00.000Z",
+          collectingSince: "2026-12-12T11:00:00.000Z",
+          caughtUp: false,
+          gaps: [],
+        },
       },
     }),
   );
@@ -325,16 +340,22 @@ test("the dock says when the kill list may be incomplete (server mocked)", async
 test("the dock says when a refresh of the kills fails (server mocked)", async ({ page }) => {
   await page.clock.install();
   let failing = false;
-  await page.route("**/api/activity/kills?*", (route) =>
+  await page.route("**/killmails/v1/latest.json", (route) =>
     failing
-      ? route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "down" } } })
+      ? route.fulfill({ status: 503 })
       : route.fulfill({
           json: {
-            systemId: 30000142,
-            kills: [],
-            missing: null,
-            personalized: true,
-            observedAt: "2026-12-12T12:00:00.000Z",
+            v: 1,
+            generatedAt: "2026-12-12T12:00:00.000Z",
+            names: {},
+            tickers: {},
+            killmails: [],
+            coverage: {
+              since: "2026-12-12T11:00:00.000Z",
+              collectingSince: "2026-12-12T11:00:00.000Z",
+              caughtUp: true,
+              gaps: [],
+            },
           },
         }),
   );

@@ -24,9 +24,9 @@ import { CONTACTS_SOURCE_TOKEN } from "../application/diplomacy/contacts-source.
 import { SOVEREIGNTY_SOURCE_TOKEN } from "../application/diplomacy/sovereignty-source.port";
 import { EsiDiplomacyClient } from "../infrastructure/diplomacy/esi-diplomacy.client";
 import {
-  DIPLOMACY_CONTROLLER_TOKEN,
-  DiplomacyController,
-} from "../presentation/diplomacy/diplomacy.controller";
+  REFERENCE_DATA_CONTROLLER_TOKEN,
+  ReferenceDataController,
+} from "../presentation/diplomacy/reference-data.controller";
 import {
   HEALTH_CONTROLLER_TOKEN,
   HealthController,
@@ -117,7 +117,9 @@ describe("registerCore", () => {
     expect(container.resolve(SYSTEM_CONTROLLER_TOKEN)).toBeInstanceOf(SystemController);
     expect(container.resolve(AUTH_CONTROLLER_TOKEN)).toBeInstanceOf(AuthController);
     expect(container.resolve(SETTINGS_CONTROLLER_TOKEN)).toBeInstanceOf(SettingsController);
-    expect(container.resolve(DIPLOMACY_CONTROLLER_TOKEN)).toBeInstanceOf(DiplomacyController);
+    expect(container.resolve(REFERENCE_DATA_CONTROLLER_TOKEN)).toBeInstanceOf(
+      ReferenceDataController,
+    );
     expect(container.resolve(ACTIVITY_CONTROLLER_TOKEN)).toBeInstanceOf(ActivityController);
     expect(container.resolve(ACTIVITY_SOURCE_TOKEN)).toBeInstanceOf(EsiActivityClient);
     expect(container.resolve(KILLMAIL_SOURCE_TOKEN)).toBeInstanceOf(RunKillmailFeed);

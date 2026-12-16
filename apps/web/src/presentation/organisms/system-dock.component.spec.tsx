@@ -189,7 +189,7 @@ describe("SystemDock", () => {
 
   it.each([
     ["recent", "The newest kills may be missing: the live feed is not complete."],
-    ["older", "Older kills are missing: their killmails could not be read."],
+    ["older", "Older kills before collection may be missing."],
   ] as const)("says when %s kills may be missing", async (missing, note) => {
     const api = fakeApi();
     api.systemKills.mockResolvedValue({

@@ -49,7 +49,7 @@
       "stale": "Could not refresh, showing older data.",
       "missing": {
         "recent": "The newest kills may be missing: the live feed is not complete.",
-        "older": "Older kills are missing: their killmails could not be read."
+        "older": "Older kills before collection may be missing."
       },
       "unknownShip": "Unknown ship",
       "time": "{{time}} EVE",

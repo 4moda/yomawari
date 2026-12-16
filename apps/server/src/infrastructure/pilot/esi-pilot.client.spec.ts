@@ -86,6 +86,16 @@ describe("EsiPilotClient.resolveCharacterIds", () => {
     expect((await client.resolveCharacterIds(["Beta"])).size).toBe(0);
     expect(warn).toHaveBeenCalledTimes(2);
   });
+
+  it("distinguishes a missing profile from an upstream failure", async () => {
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({}, { status: 404 }))
+      .mockResolvedValueOnce(jsonResponse({}, { status: 503 }));
+    const client = new EsiPilotClient(fetchFn, () => BASE_TIME);
+    expect(await client.fetchPilotProfileStrict(CHAR_ID)).toBeNull();
+    await expect(client.fetchPilotProfileStrict(CHAR_ID)).rejects.toThrow("503");
+  });
 });
 
 describe("EsiPilotClient.fetchPilotProfile", () => {
@@ -172,7 +182,7 @@ describe("EsiPilotClient.fetchPilotProfile", () => {
     expect(await client.fetchPilotProfile(CHAR_ID)).toBeNull();
     expect(await client.fetchPilotProfile(CHAR_ID)).toBeNull();
     expect((await client.fetchPilotProfile(CHAR_ID))?.name).toBe("Recovered");
-    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -79,6 +79,7 @@ export class EsiPilotClient implements PilotSource {
   private readonly nameCache = new Map<string, CacheEntry<ResolvedCharacter>>();
   private readonly profileCache = new Map<CharacterId, CacheEntry<PilotProfile>>();
   private readonly profileInFlight = new Map<CharacterId, Promise<PilotProfile | null>>();
+  private readonly gracefulProfiles = new Map<CharacterId, Promise<PilotProfile | null>>();
   private readonly combatCache = new Map<CharacterId, CacheEntry<CombatRecord>>();
   private readonly combatInFlight = new Map<CharacterId, Promise<CombatRecord | null>>();
 
@@ -125,6 +126,20 @@ export class EsiPilotClient implements PilotSource {
   }
 
   fetchPilotProfile(characterId: CharacterId): Promise<PilotProfile | null> {
+    const pending = this.gracefulProfiles.get(characterId);
+    if (pending !== undefined) return pending;
+    const promise = this.fetchPilotProfileStrict(characterId)
+      .catch((error: unknown) => {
+        console.warn(`Could not load pilot profile ${String(characterId)}: ${messageOf(error)}`);
+        return null;
+      })
+      .finally(() => this.gracefulProfiles.delete(characterId));
+    this.gracefulProfiles.set(characterId, promise);
+    return promise;
+  }
+
+  /** Returns null for an unknown character and rejects when ESI is unavailable. */
+  fetchPilotProfileStrict(characterId: CharacterId): Promise<PilotProfile | null> {
     const nowMs = this.now().getTime();
     const cached = this.profileCache.get(characterId);
     if (cached !== undefined && nowMs < cached.expiresAtMs) {
@@ -190,52 +205,47 @@ export class EsiPilotClient implements PilotSource {
 
   private async loadPilotProfile(characterId: CharacterId): Promise<PilotProfile | null> {
     const url = `${ESI_PILOT_BASE_URL}/characters/${String(characterId)}/`;
-    try {
-      const response = await this.fetchFn(url, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          "User-Agent": USER_AGENT,
-        },
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-      const text = await response.text();
-      if (!response.ok) {
-        console.warn(
-          `ESI character profile ${String(characterId)} answered ${String(response.status)}`,
-        );
-        return null;
-      }
-      const parsed = esiCharacterSchema.parse(JSON.parse(text));
-      const clampedSec = Math.max(
-        SECURITY_STATUS_MIN,
-        Math.min(SECURITY_STATUS_MAX, parsed.security_status ?? 0),
+    const response = await this.fetchFn(url, {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        "User-Agent": USER_AGENT,
+      },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    const text = await response.text();
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      throw new Error(
+        `ESI character profile ${String(characterId)} answered ${String(response.status)}`,
       );
-      const profile = createPilotProfile({
-        characterId,
-        name: parsed.name,
-        corporationId: parsed.corporation_id,
-        allianceId: parsed.alliance_id ?? null,
-        birthday: new Date(parsed.birthday),
-        securityStatus: clampedSec,
-      });
-
-      const nowMs = this.now().getTime();
-      const expiresAtMs = parseExpiresMs(
-        response.headers.get("expires"),
-        nowMs,
-        DEFAULT_PROFILE_CACHE_TTL_MS,
-      );
-      if (expiresAtMs > nowMs) {
-        this.profileCache.set(characterId, { value: profile, expiresAtMs });
-      } else {
-        this.profileCache.delete(characterId);
-      }
-      return profile;
-    } catch (error) {
-      console.warn(`Could not load pilot profile ${String(characterId)}: ${messageOf(error)}`);
-      return null;
     }
+    const parsed = esiCharacterSchema.parse(JSON.parse(text));
+    const clampedSec = Math.max(
+      SECURITY_STATUS_MIN,
+      Math.min(SECURITY_STATUS_MAX, parsed.security_status ?? 0),
+    );
+    const profile = createPilotProfile({
+      characterId,
+      name: parsed.name,
+      corporationId: parsed.corporation_id,
+      allianceId: parsed.alliance_id ?? null,
+      birthday: new Date(parsed.birthday),
+      securityStatus: clampedSec,
+    });
+
+    const nowMs = this.now().getTime();
+    const expiresAtMs = parseExpiresMs(
+      response.headers.get("expires"),
+      nowMs,
+      DEFAULT_PROFILE_CACHE_TTL_MS,
+    );
+    if (expiresAtMs > nowMs) {
+      this.profileCache.set(characterId, { value: profile, expiresAtMs });
+    } else {
+      this.profileCache.delete(characterId);
+    }
+    return profile;
   }
 
   private async loadCombatRecord(characterId: CharacterId): Promise<CombatRecord | null> {

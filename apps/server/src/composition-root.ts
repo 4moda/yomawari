@@ -11,7 +11,7 @@ import {
   ESI_SCOPE_CHAR_CONTACTS,
   ESI_SCOPE_CORP_CONTACTS,
 } from "./application/diplomacy/contacts-source.port";
-import { DIPLOMACY_CONTROLLER_TOKEN } from "./presentation/diplomacy/diplomacy.controller";
+import { REFERENCE_DATA_CONTROLLER_TOKEN } from "./presentation/diplomacy/reference-data.controller";
 import {
   ESI_SCOPE_OPEN_WINDOW,
   ESI_SCOPE_READ_ONLINE,
@@ -111,7 +111,7 @@ export function createAppFromContainer(
       jumpBridges: container.resolve(JUMP_BRIDGE_CONTROLLER_TOKEN),
       auth: container.resolve(AUTH_CONTROLLER_TOKEN),
       settings: container.resolve(SETTINGS_CONTROLLER_TOKEN),
-      diplomacy: container.resolve(DIPLOMACY_CONTROLLER_TOKEN),
+      referenceData: container.resolve(REFERENCE_DATA_CONTROLLER_TOKEN),
       activity: container.resolve(ACTIVITY_CONTROLLER_TOKEN),
       local: container.resolve(LOCAL_CONTROLLER_TOKEN),
       threat: container.resolve(THREAT_CONTROLLER_TOKEN),

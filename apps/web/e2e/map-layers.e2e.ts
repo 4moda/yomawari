@@ -129,13 +129,38 @@ test("the universe map switches dot colour mode to sovereignty and back (server 
   const sovSystems = universe.systems.flatMap((system) => {
     if (system.securityBand !== "null") return [];
     const relation = regionRelation.get(system.regionId);
-    return relation === undefined ? [] : [{ systemId: system.id, relation }];
+    return relation === undefined
+      ? []
+      : [
+          {
+            systemId: system.id,
+            allianceId:
+              relation === "friendly" ? 99000001 : relation === "hostile" ? 99000002 : null,
+            corporationId: null,
+            factionId: null,
+          },
+        ];
   });
 
+  await page.route("**/api/v1/characters/*/contact-lists", (route) =>
+    route.fulfill({
+      json: {
+        contactLists: [
+          {
+            source: "character",
+            entries: [
+              { targetKind: "alliance", targetId: 99000001, standing: 10 },
+              { targetKind: "alliance", targetId: 99000002, standing: -10 },
+            ],
+          },
+        ],
+      },
+    }),
+  );
   let sovRequests = 0;
   await page.route("**/api/v1/sovereignties", (route) => {
     sovRequests += 1;
-    return route.fulfill({ json: { systems: sovSystems, personalized: true } });
+    return route.fulfill({ json: { sovereignties: sovSystems } });
   });
 
   await page.goto("/");
