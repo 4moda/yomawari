@@ -4,6 +4,14 @@ import type {
   FeedPosition,
   FeedState,
 } from "../../application/activity/killmail-feed.port";
+import {
+  HISTORY_INTERVAL_MS,
+  HISTORY_KILLS,
+  type LatestKillmails,
+  type NamedKillmail,
+  type SystemKillmails,
+} from "../../application/activity/killmail-files.port";
+import { hasSequence } from "../../application/activity/track-killmail-coverage.usecase";
 import { toKillmail, zkbKillEntrySchema } from "./zkillboard.client";
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -61,6 +69,18 @@ export class R2z2StateRepository implements FeedState {
       CREATE TABLE IF NOT EXISTS miss (at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS published_kill
         (id INTEGER PRIMARY KEY, published INTEGER NOT NULL, body TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS latest_kill (
+        id INTEGER PRIMARY KEY, sequence INTEGER NOT NULL, system INTEGER NOT NULL,
+        occurred INTEGER NOT NULL, added INTEGER NOT NULL, body TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS history_kill (
+        id INTEGER PRIMARY KEY, sequence INTEGER NOT NULL, system INTEGER NOT NULL,
+        occurred INTEGER NOT NULL, body TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS history_order ON history_kill(system, occurred DESC, id DESC);
+      CREATE TABLE IF NOT EXISTS history_system (
+        system INTEGER PRIMARY KEY, written INTEGER NOT NULL
+      );
     `);
     this.moveOldKills();
   }
@@ -134,10 +154,15 @@ export class R2z2StateRepository implements FeedState {
           kill: Omit<KillmailInput, "occurredAt"> & { occurredAt: string };
           sequence?: number;
         };
+        const sequence = hasSequence(saved) ? { sequence: saved.sequence } : {};
         return {
-          kill: createKillmail({ ...saved.kill, occurredAt: new Date(saved.kill.occurredAt) }),
+          kill: createKillmail({
+            ...saved.kill,
+            ...sequence,
+            occurredAt: new Date(saved.kill.occurredAt),
+          }),
           publishedMs,
-          ...(saved.sequence === undefined ? {} : { sequence: saved.sequence }),
+          ...sequence,
         };
       }
       // Earlier versions stored zKillboard's entry instead of the translated kill.
@@ -151,7 +176,13 @@ export class R2z2StateRepository implements FeedState {
     });
   }
 
-  commit(position: FeedPosition, clear: boolean, added: FeedKill | null, cutoffMs: number): void {
+  commit(
+    position: FeedPosition,
+    clear: boolean,
+    added: FeedKill | null,
+    cutoffMs: number,
+    files?: { readonly nowMs: number; readonly entries: readonly NamedKillmail[] },
+  ): void {
     this.db.exec("BEGIN");
     try {
       if (clear) this.clearKills();
@@ -164,11 +195,135 @@ export class R2z2StateRepository implements FeedState {
         this.dropKillsBefore(cutoffMs);
       }
       this.savePosition(position);
+      if (position.files && files) this.writeFiles(files.nowMs, files.entries);
       this.db.exec("COMMIT");
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;
     }
+  }
+
+  filesDue(nowMs: number): boolean {
+    const last = this.read("historyWritten");
+    return last !== null && nowMs >= Number(last) + HISTORY_INTERVAL_MS;
+  }
+
+  private writeFiles(nowMs: number, entries: readonly NamedKillmail[]): void {
+    if (entries.length > 0) {
+      const keep = this.db.prepare(`
+        INSERT INTO latest_kill (id, sequence, system, occurred, added, body)
+        SELECT ?, ?, ?, ?, ?, ?
+        WHERE NOT EXISTS (SELECT 1 FROM history_kill WHERE id = ? AND sequence >= ?)
+        ON CONFLICT(id) DO UPDATE SET sequence = excluded.sequence, system = excluded.system,
+          occurred = excluded.occurred, added = excluded.added, body = excluded.body
+        WHERE excluded.sequence > latest_kill.sequence
+      `);
+      for (const entry of entries) {
+        const { id, sequence, systemId, occurredAt } = entry.killmail;
+        keep.run(
+          id,
+          sequence,
+          systemId,
+          Date.parse(occurredAt),
+          nowMs,
+          JSON.stringify(entry),
+          id,
+          sequence,
+        );
+      }
+    }
+    if (this.filesDue(nowMs)) this.writeHistory(nowMs);
+    else if (this.read("historyWritten") === null) this.write("historyWritten", String(nowMs));
+    this.write("latestWritten", String(nowMs));
+  }
+
+  private writeHistory(nowMs: number): void {
+    this.db
+      .prepare(
+        `
+      INSERT INTO history_system (system, written)
+      SELECT DISTINCT latest.system, ?
+      FROM latest_kill latest LEFT JOIN history_kill history USING (id)
+      WHERE history.id IS NULL OR latest.sequence > history.sequence
+      ON CONFLICT(system) DO UPDATE SET written = excluded.written
+    `,
+      )
+      .run(nowMs);
+    this.db.exec(`
+      INSERT INTO history_kill (id, sequence, system, occurred, body)
+      SELECT id, sequence, system, occurred, body FROM latest_kill WHERE true
+      ON CONFLICT(id) DO UPDATE SET sequence = excluded.sequence, system = excluded.system,
+        occurred = excluded.occurred, body = excluded.body
+      WHERE excluded.sequence > history_kill.sequence
+    `);
+    this.db
+      .prepare(
+        `
+      DELETE FROM history_kill WHERE id IN (
+        SELECT id FROM (
+          SELECT id, row_number() OVER (PARTITION BY system ORDER BY occurred DESC, id DESC) AS rank
+          FROM history_kill WHERE system IN (SELECT system FROM history_system WHERE written = ?)
+        ) WHERE rank > ?
+      )
+    `,
+      )
+      .run(nowMs, HISTORY_KILLS);
+    this.db.prepare("DELETE FROM latest_kill WHERE added < ?").run(nowMs - HISTORY_INTERVAL_MS);
+    this.write("historyWritten", String(nowMs));
+  }
+
+  latestKillmails(nowMs: number): LatestKillmails | null {
+    const position = this.position();
+    if (position?.files === undefined) return null;
+    const files = position.files;
+    const written = this.read("latestWritten");
+    if (written === null) return null;
+    const blockedUntil = this.blockedUntilMs();
+    const caughtUp = files.caughtUpUntilMs >= nowMs && blockedUntil <= nowMs;
+    const rows = this.db
+      .prepare("SELECT added, body FROM latest_kill ORDER BY sequence DESC, id DESC")
+      .all();
+    const entries = rows.map(({ added, body }) => ({
+      ...parseNamedKillmail(body),
+      addedAt: iso(Number(added)),
+    }));
+    return {
+      v: 1,
+      generatedAt: iso(Number(written)),
+      lastSequence: files.lastSequence,
+      coverage: {
+        collectingSince: iso(files.collectingSinceMs),
+        since: iso(caughtUp ? files.sinceMs : Math.max(files.sinceMs, position.lastAnswerMs)),
+        updatedAt: iso(position.lastAnswerMs),
+        caughtUp,
+        blockedUntil: blockedUntil > nowMs ? iso(blockedUntil) : null,
+        gaps: files.gaps.map(({ fromMs, toMs }) => ({ from: iso(fromMs), to: iso(toMs) })),
+      },
+      ...mergeNames(entries),
+      killmails: entries.map(({ killmail, addedAt }) => ({ ...killmail, addedAt })),
+    };
+  }
+
+  systemKillmails(systemId: number): SystemKillmails | null {
+    const written = this.db
+      .prepare("SELECT written FROM history_system WHERE system = ?")
+      .get(systemId);
+    if (written === undefined) return null;
+    const entries = this.db
+      .prepare(
+        `
+      SELECT body FROM history_kill WHERE system = ? ORDER BY occurred DESC, id DESC
+    `,
+      )
+      .all(systemId)
+      .map(({ body }) => parseNamedKillmail(body));
+    return {
+      v: 1,
+      systemId,
+      updatedAt: iso(Number(written["written"])),
+      ...mergeNames(entries),
+      killmails: entries.map(({ killmail }) => killmail),
+    };
   }
 
   keepKill(id: number, publishedMs: number, body: string): void {
@@ -205,4 +360,22 @@ export class R2z2StateRepository implements FeedState {
   private write(name: string, value: string): void {
     this.db.prepare("INSERT OR REPLACE INTO value (name, value) VALUES (?, ?)").run(name, value);
   }
+}
+
+function iso(ms: number): string {
+  return new Date(ms).toISOString();
+}
+
+function parseNamedKillmail(body: unknown): NamedKillmail {
+  return JSON.parse(String(body)) as NamedKillmail;
+}
+
+function mergeNames(entries: readonly NamedKillmail[]) {
+  const names: Record<string, string> = {};
+  const tickers: Record<string, string> = {};
+  for (const entry of entries) {
+    Object.assign(names, entry.names);
+    Object.assign(tickers, entry.tickers);
+  }
+  return { names, tickers };
 }

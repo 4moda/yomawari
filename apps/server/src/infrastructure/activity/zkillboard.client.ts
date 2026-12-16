@@ -71,9 +71,15 @@ export class ZkillboardError extends Error {
  * Translates one entry; `fetchedAt` stands in for a missing `killmail_time`. The attacker who dealt
  * the final blow comes first.
  */
-export function toKillmail(entry: ZkbKillEntry, systemId: number, fetchedAt: Date): Killmail {
+export function toKillmail(
+  entry: ZkbKillEntry,
+  systemId: number,
+  fetchedAt: Date,
+  sequence?: number,
+): Killmail {
   return createKillmail({
     id: entry.killmail_id,
+    ...(sequence === undefined ? {} : { sequence }),
     occurredAt: entry.killmail_time !== undefined ? new Date(entry.killmail_time) : fetchedAt,
     systemId,
     victim: entry.victim !== undefined ? toParticipant(entry.victim) : EMPTY_PARTICIPANT,

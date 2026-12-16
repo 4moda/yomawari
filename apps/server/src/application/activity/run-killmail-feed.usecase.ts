@@ -1,5 +1,12 @@
 import { createKillmailObserved } from "@yomawari/domain/activity/killmail-observed.event";
 import type { Killmail } from "@yomawari/domain/activity/killmail.entity";
+import type { KillmailFiles } from "./killmail-files.port";
+import type { PrepareKillmailFiles } from "./prepare-killmail-files.usecase";
+import {
+  hasSequence,
+  trackKillmailCoverage,
+  type FileRead,
+} from "./track-killmail-coverage.usecase";
 import { createToken } from "../../di/token";
 import {
   FeedSourceError,
@@ -61,7 +68,7 @@ const MAX_SLEEP_MS = MINUTE_MS;
 /** A bound on memory, several times what 2 busy hours hold. */
 const MAX_KILLS = 20_000;
 
-export class RunKillmailFeed implements KillmailSource {
+export class RunKillmailFeed implements KillmailSource, KillmailFiles {
   private readonly kills = new Map<number, FeedKill>();
   /** The next new file to read; null until `sequence.json` has been read. */
   private next: number | null = null;
@@ -92,6 +99,9 @@ export class RunKillmailFeed implements KillmailSource {
   private checkHead = false;
   private resetHistory = false;
   private added: FeedKill | null = null;
+  private read: FileRead | null = null;
+  private files: FeedPosition["files"];
+  private seed: readonly (FeedKill & { readonly sequence: number })[] = [];
   private lastRequestMs = 0;
   private lastMissMs = 0;
 
@@ -100,8 +110,17 @@ export class RunKillmailFeed implements KillmailSource {
     private state: FeedState,
     private readonly events: FeedEvents,
     private readonly now: () => Date = () => new Date(),
+    private readonly prepareFiles?: PrepareKillmailFiles,
   ) {
     this.restore();
+  }
+
+  latestKillmails(nowMs: number) {
+    return this.state.latestKillmails(nowMs);
+  }
+
+  systemKillmails(systemId: number) {
+    return this.state.systemKillmails(systemId);
   }
 
   /** Loads the local store before starting the scheduler. */
@@ -212,8 +231,16 @@ export class RunKillmailFeed implements KillmailSource {
     this.running = true;
     try {
       const held = this.holdBack(this.now().getTime());
-      if (held > 0) return held;
       const previous = this.position();
+      if (held > 0) {
+        if (
+          this.prepareFiles &&
+          (this.seed.length > 0 || this.state.filesDue(this.now().getTime()))
+        ) {
+          await this.save(previous);
+        }
+        return held;
+      }
       try {
         return await this.advance();
       } finally {
@@ -223,6 +250,7 @@ export class RunKillmailFeed implements KillmailSource {
       this.running = false;
       this.resetHistory = false;
       this.added = null;
+      this.read = null;
     }
   }
 
@@ -304,7 +332,7 @@ export class RunKillmailFeed implements KillmailSource {
 
   /** Reads one old file; true when that filled the history. */
   private async readOlder(sequence: number): Promise<boolean> {
-    const file = await this.readFile(sequence);
+    const file = await this.readFile(sequence, true);
     const found = typeof file === "object";
     this.olderGaps = found ? 0 : this.olderGaps + 1;
     const done =
@@ -353,6 +381,7 @@ export class RunKillmailFeed implements KillmailSource {
       misses: this.misses,
       skipped: this.skipped,
       checkHead: this.checkHead,
+      ...(this.files === undefined ? {} : { files: this.files }),
     };
   }
 
@@ -361,10 +390,13 @@ export class RunKillmailFeed implements KillmailSource {
     if (saved === null) return;
     // Read everything before changing anything: a damaged file must not leave half a history.
     const cutoff = this.now().getTime() - FEED_RETENTION_MS;
-    const kills = this.state.recentKills(cutoff);
+    // The first file write can import older envelopes even if they have expired for legacy reads.
+    const importFiles = this.prepareFiles !== undefined && saved.files === undefined;
+    const kills = this.state.recentKills(importFiles ? 0 : cutoff);
     this.restorePosition(saved);
     this.kills.clear();
     for (const saved of kills) this.kills.set(saved.kill.id, saved);
+    this.seed = importFiles ? kills.filter(hasSequence) : [];
     this.pruneKills(cutoff);
   }
 
@@ -381,14 +413,54 @@ export class RunKillmailFeed implements KillmailSource {
     this.misses = saved.misses;
     this.skipped = saved.skipped;
     this.checkHead = saved.checkHead ?? false;
+    this.files = saved.files;
   }
 
   private async save(previous: FeedPosition): Promise<void> {
-    const nowMs = this.now().getTime();
-    const cutoff = nowMs - FEED_RETENTION_MS;
-    const added = this.added !== null && this.added.publishedMs >= cutoff ? this.added : null;
+    let nowMs: number;
+    let cutoff: number;
+    let added: FeedKill | null;
     try {
-      this.state.commit(this.position(), this.resetHistory, added, cutoff);
+      const read = this.read?.file;
+      const entries = this.prepareFiles
+        ? await this.prepareFiles.execute([
+            ...this.seed,
+            ...(typeof read === "object" && hasSequence(read) ? [read] : []),
+          ])
+        : undefined;
+      // Enrichment can outlast the legacy retention window for a kill near the cutoff.
+      nowMs = this.now().getTime();
+      cutoff = nowMs - FEED_RETENTION_MS;
+      added = this.added !== null && this.added.publishedMs >= cutoff ? this.added : null;
+      if (entries !== undefined) {
+        this.files = trackKillmailCoverage(
+          previous.files,
+          this.read,
+          this.resetHistory && previous.files !== undefined ? previous.lastAnswerMs : null,
+          this.seed,
+          nowMs,
+        );
+        if (this.files !== undefined) {
+          const caughtUp =
+            this.next !== null &&
+            !this.catchingUp &&
+            !this.resetHistory &&
+            this.files.forwardGapFromMs === null &&
+            (this.files.latestForwardMs >= nowMs - CAUGHT_UP_MS ||
+              (this.misses > 0 && this.next >= this.head) ||
+              (previous.files?.caughtUpUntilMs ?? 0) >= nowMs);
+          this.files = {
+            ...this.files,
+            caughtUpUntilMs: caughtUp
+              ? Math.min(this.lastAskMs + BREAK_MS, this.lastAnswerMs + STALE_AFTER_MS)
+              : 0,
+          };
+        }
+        this.state.commit(this.position(), this.resetHistory, added, cutoff, { nowMs, entries });
+        this.seed = [];
+      } else {
+        this.state.commit(this.position(), this.resetHistory, added, cutoff);
+      }
     } catch (error) {
       this.restorePosition(previous);
       throw error;
@@ -430,7 +502,7 @@ export class RunKillmailFeed implements KillmailSource {
     return sequence;
   }
 
-  private async readFile(sequence: number): Promise<FeedFile> {
+  private async readFile(sequence: number, backfill = false): Promise<FeedFile> {
     let file: FeedFile;
     try {
       file = await this.ask(() => this.source.readFile(sequence));
@@ -443,6 +515,11 @@ export class RunKillmailFeed implements KillmailSource {
       file = "unreadable";
     }
     this.serverErrors.delete(sequence);
+    this.read = {
+      file,
+      backfill,
+      skipped: file === "unreadable" || (file === "missing" && (backfill || sequence < this.head)),
+    };
     const nowMs = this.now().getTime();
     if (file === "missing") {
       this.recordMiss(nowMs);

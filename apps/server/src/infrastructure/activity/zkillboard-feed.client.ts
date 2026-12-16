@@ -49,7 +49,7 @@ export class ZkillboardFeedClient implements FeedSource {
     const { solar_system_id: systemId, killmail_time: time } = entry.data;
     if (systemId === undefined || time === undefined) return "unreadable";
     return {
-      kill: toKillmail(entry.data, systemId, new Date(time)),
+      kill: toKillmail(entry.data, systemId, new Date(time), sequence),
       publishedMs: file.data.uploaded_at * 1000,
       sequence,
     };

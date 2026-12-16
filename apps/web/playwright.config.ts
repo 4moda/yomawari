@@ -40,7 +40,7 @@ export default defineConfig({
       command: `yarn build && yarn preview --port ${String(WEB_PORT)} --strictPort`,
       url: WEB_URL,
       reuseExistingServer: false,
-      // The preview's /api proxy goes to the E2E API server (vite.config.ts).
+      // The preview's /api and /killmails proxies go to the E2E API server (vite.config.ts).
       env: { YOMAWARI_API_URL: `http://localhost:${String(API_PORT)}` },
     },
   ],

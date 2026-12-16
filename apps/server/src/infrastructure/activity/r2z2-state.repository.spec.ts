@@ -3,9 +3,184 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it } from "vitest";
+import type { FeedPosition } from "../../application/activity/killmail-feed.port";
+import { PrepareKillmailFiles } from "../../application/activity/prepare-killmail-files.usecase";
+import { RunKillmailFeed } from "../../application/activity/run-killmail-feed.usecase";
+import {
+  HISTORY_INTERVAL_MS,
+  HISTORY_KILLS,
+  type NamedKillmail,
+} from "../../application/activity/killmail-files.port";
+import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
 import { R2z2StateRepository } from "./r2z2-state.repository";
 
 const folder = mkdtempSync(join(tmpdir(), "yomawari-r2z2-"));
+const firstWrite = HISTORY_INTERVAL_MS * 5;
+const systemId = toSystemId(30_000_001);
+
+function legacyPosition(lastSequence: number): FeedPosition {
+  return {
+    next: lastSequence + 1,
+    older: null,
+    olderGaps: 0,
+    head: lastSequence,
+    oldestMs: 1000,
+    lastAnswerMs: firstWrite,
+    lastAskMs: firstWrite,
+    catchingUp: false,
+    tipRetryAtMs: 0,
+    misses: 0,
+    skipped: 0,
+  };
+}
+
+function filePosition(lastSequence: number): FeedPosition {
+  return {
+    ...legacyPosition(lastSequence),
+    files: {
+      collectingSinceMs: 1000,
+      sinceMs: 1000,
+      oldestMs: 1000,
+      latestForwardMs: 1000,
+      forwardGapFromMs: null,
+      backfillGapToMs: null,
+      gaps: [],
+      lastSequence,
+      caughtUpUntilMs: firstWrite + 1000,
+    },
+  };
+}
+
+function entry(id: number, sequence: number): NamedKillmail {
+  return {
+    killmail: {
+      id,
+      sequence,
+      systemId,
+      totalValue: 100,
+      occurredAt: new Date(id * 1000).toISOString(),
+      publishedAt: new Date(0).toISOString(),
+      victim: {
+        characterId: null,
+        corporationId: 7,
+        allianceId: null,
+        shipTypeId: 8,
+        shipGroupId: 9,
+      },
+      attackers: [],
+    },
+    names: { 7: "Corporation", 8: "Ship" },
+    tickers: { 7: "CORP" },
+  };
+}
+
+describe("killmail files", () => {
+  it("imports only proven envelope numbers, including when the legacy rows have expired", async () => {
+    const state = new R2z2StateRepository(":memory:");
+    state.savePosition(legacyPosition(40));
+    const { sequence, ...kill } = entry(1, 40).killmail;
+    state.keepKill(kill.id, firstWrite, JSON.stringify({ kill, sequence }));
+    state.keepKill(2, firstWrite, JSON.stringify({ kill: { ...kill, id: 2 } }));
+    const now = firstWrite + HISTORY_INTERVAL_MS * 3;
+    state.block(now + 1000);
+    const prepare = new PrepareKillmailFiles(
+      { resolveNames: () => Promise.resolve(new Map()) },
+      { knownTickers: () => new Map(), loadTickers: () => Promise.resolve(new Map()) },
+      { resolveShipGroups: () => Promise.resolve(new Map()) },
+    );
+    const feed = new RunKillmailFeed(
+      {
+        readSequence: () => Promise.reject(new Error("blocked")),
+        readFile: () => Promise.reject(new Error("blocked")),
+      },
+      state,
+      { publish: () => undefined },
+      () => new Date(now),
+      prepare,
+    );
+    await expect(feed.run()).resolves.toBe(1000);
+    expect(feed.latestKillmails(now)).toMatchObject({
+      lastSequence: 40,
+      killmails: [{ id: 1, sequence: 40, addedAt: new Date(now).toISOString() }],
+    });
+    state.close();
+  });
+
+  it("copies all rows once, trims strictly by addedAt, and survives a reset and restart", () => {
+    const path = join(folder, "files.sqlite");
+    const state = new R2z2StateRepository(path);
+    const commit = (nowMs: number, entries: NamedKillmail[] = []) => {
+      state.commit(filePosition(50), true, null, 0, { nowMs, entries });
+    };
+    commit(firstWrite, [entry(1, 14), entry(2, 22)]);
+    commit(firstWrite + 1, [entry(1, 12), entry(2, 50)]);
+    expect(state.systemKillmails(systemId)).toBeNull();
+    commit(firstWrite + HISTORY_INTERVAL_MS);
+    expect(
+      state.latestKillmails(firstWrite + HISTORY_INTERVAL_MS)?.killmails.map(({ id }) => id),
+    ).toEqual([2, 1]);
+    expect(state.systemKillmails(systemId)).toMatchObject({
+      updatedAt: new Date(firstWrite + HISTORY_INTERVAL_MS).toISOString(),
+      killmails: [entry(2, 50).killmail, entry(1, 14).killmail],
+      names: entry(1, 14).names,
+      tickers: entry(1, 14).tickers,
+    });
+    commit(firstWrite + HISTORY_INTERVAL_MS * 2, [entry(1, 14), entry(2, 49)]);
+    expect(state.latestKillmails(firstWrite + HISTORY_INTERVAL_MS * 2)).toMatchObject({
+      lastSequence: 50,
+      killmails: [],
+    });
+    const history = state.systemKillmails(systemId);
+    state.close();
+    const reopened = new R2z2StateRepository(path);
+    expect(reopened.systemKillmails(systemId)).toEqual(history);
+    expect(reopened.latestKillmails(firstWrite + HISTORY_INTERVAL_MS * 2)?.lastSequence).toBe(50);
+    reopened.close();
+  });
+
+  it("keeps the newest 100 by occurrence, with a single highest sequence per kill", () => {
+    const state = new R2z2StateRepository(":memory:");
+    const entries = Array.from({ length: HISTORY_KILLS + 1 }, (_, i) => entry(i + 1, i + 1));
+    state.commit(filePosition(250), false, null, 0, { nowMs: firstWrite, entries });
+    state.commit(filePosition(250), false, null, 0, {
+      nowMs: firstWrite + HISTORY_INTERVAL_MS,
+      entries: [entry(4, 250)],
+    });
+    const kills = state.systemKillmails(systemId)?.killmails;
+    expect(kills).toHaveLength(100);
+    expect(kills?.[0]?.id).toBe(101);
+    expect(kills?.at(-1)?.id).toBe(2);
+    expect(kills?.filter(({ id }) => id === 4)).toEqual([entry(4, 250).killmail]);
+    state.close();
+  });
+
+  it("rolls back all writes when the history copy fails, and can retry the same cycle", () => {
+    const path = join(folder, "interrupted.sqlite");
+    const state = new R2z2StateRepository(path);
+    state.commit(filePosition(1), false, null, 0, { nowMs: firstWrite, entries: [entry(1, 1)] });
+    const db = new DatabaseSync(path);
+    db.exec(`
+      CREATE TRIGGER fail_copy BEFORE INSERT ON history_kill
+      BEGIN SELECT RAISE(ABORT, 'copy failed'); END
+    `);
+    const nowMs = firstWrite + HISTORY_INTERVAL_MS + 1;
+    const cycle = () => {
+      state.commit(filePosition(2), false, null, 0, { nowMs, entries: [entry(2, 2)] });
+    };
+    const latest = state.latestKillmails(nowMs);
+    expect(cycle).toThrow("copy failed");
+    expect(state.position()).toEqual(filePosition(1));
+    expect(state.latestKillmails(nowMs)).toEqual(latest);
+    expect(state.systemKillmails(systemId)).toBeNull();
+    expect(state.filesDue(nowMs)).toBe(true);
+    db.exec("DROP TRIGGER fail_copy");
+    cycle();
+    expect(state.latestKillmails(nowMs)?.killmails.map(({ id }) => id)).toEqual([2]);
+    expect(state.systemKillmails(systemId)?.killmails.map(({ id }) => id)).toEqual([2, 1]);
+    db.close();
+    state.close();
+  });
+});
 
 afterAll(() => {
   rmSync(folder, { recursive: true, force: true });
