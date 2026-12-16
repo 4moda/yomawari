@@ -12,7 +12,7 @@
 - ADR 0017 の決まりは、server の中のレイヤーの区切りとして残る。`packages/domain` の中は、**コンテキストごと**に区切る（`activity/`、`diplomacy/` など。レイヤーはドメインの1つだけなので、レイヤーを先にする意味がない）。`application`、`infrastructure`、`presentation`、`handler`、`composition` は、今のとおり各アプリに残る。
 - 依存の向きは外から内だけ: 各アプリ、`packages/shared` は `packages/domain` を読めるが、`packages/domain` は何も読まない。`.dependency-cruiser.cjs` と `.ls-lint.yml` に、この決まりを足す。
 - web の `domain/` に今ある、画面の言葉の規則（`enemy-alert.service` など）は、web に残す。サーバーと共有する規則だけを移す。
-- 移す手順は R3（[refactoring-plan.md](../cloud/refactoring-plan.md)）。中身は変えない。**3つの仕様書の `x-domain` のパスも、その手順で直す。**
+- 移す手順は [R3 の Issue #188](https://github.com/4moda/yomawari/issues/188)。中身は変えない。**3つの仕様書の `x-domain` のパスも、その手順で直す。**
 
 ## 理由と結果
 

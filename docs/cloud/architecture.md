@@ -8,7 +8,7 @@
 | [openapi.yaml](openapi.yaml) | REST（`/api/` のパスだけ。OpenAPI 3.0.3）。決まり（版、認証、エラー、キャッシュ）も中に書く |
 | [openapi-files.yaml](openapi-files.yaml) | Feed のキルメールのファイル（`/killmails/v1/**`） |
 | [asyncapi.yaml](asyncapi.yaml) | WebSocket と Feed の SNS のメッセージ。決まり（重複、順序、大きさ、版）も中に書く |
-| [refactoring-plan.md](refactoring-plan.md) | クラウドに載せる前のリファクタリングの順番 |
+| [Issue #212](https://github.com/4moda/yomawari/issues/212) | クラウドに載せる前のリファクタリングの順番と進捗 |
 
 - 仕様書の決まりは、**仕様書の YAML を正**とし、ここには書き写しません。決めた理由は ADR に書きます。
 - 3つの仕様書は互いを参照せず、重なるスキーマは同じ名前で書いて、CI が等しさを確かめます（[ADR 0027](../adr/0027-wire-schemas-follow-the-domain.md)）。
@@ -257,7 +257,7 @@ R2Z2 は、1つの IP が毎秒 15 回を超える、UTC の 1 分間に 404 が
 - DynamoDB と S3 のゲートウェイエンドポイントは無料（IPv4）。NAT ゲートウェイは高いため使いません。
 
 進め方:
-1. **まず測る（試験 S2。[refactoring-plan.md](refactoring-plan.md#先に確かめること)）。** B4 の前に使い捨てスタックで 7 日間 R2Z2 を読み、403 / 429 が 0 回か確認する。
+1. **まず測る（[試験 S2](https://github.com/4moda/yomawari/issues/208)）。** B4 の前に使い捨てスタックで 7 日間 R2Z2 を読み、403 / 429 が 0 回か確認する。
 2. 出るなら、**zKillboard を読む関数（dual-stack VPC）と、ESI で名前を付けてファイル・SNS に出す関数（VPC 外）を分ける。**
 3. それでもだめなら、小さな EC2 の NAT インスタンス + Elastic IP を検討する。
 
@@ -299,7 +299,7 @@ application 層は同じです。入口（手元は `main.ts`、クラウドは 
 
 ## 今ある機能の置き場所
 
-パスは [openapi.yaml](openapi.yaml)、今の名前との対応は [refactoring-plan.md](refactoring-plan.md) にあります。
+パスは [openapi.yaml](openapi.yaml)、旧パスとの対応は [R1 の Issue #186](https://github.com/4moda/yomawari/issues/186) にあります。
 
 | 機能 | クラウドでの置き場所 |
 |---|---|

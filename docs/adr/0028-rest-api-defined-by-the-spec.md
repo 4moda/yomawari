@@ -19,7 +19,7 @@
   - `x-planned`: 未実装の操作（検査から除外）
   - `x-legacy: <手順>`: その手順で削除予定の現行操作（今のパスのまま残し、メソッド・パスだけ検査に含め、状態コード比較は対象外）
   - `x-cloud-only`: クラウドにのみ存在する状態コード（例: `openapi-files.yaml` の 403。ローカル検査から除外）
-- CI 検査（[refactoring-plan.md](../cloud/refactoring-plan.md) の R1b〜R1d で段階導入）:
+- CI 検査（[R1 の Issue #186](https://github.com/4moda/yomawari/issues/186) の R1b〜R1d で段階導入）:
   1. 【R1b】`openapi.yaml` の全パスが `/api/` で始まること。
   2. 【R1c】表のすべての行（`:id` を `{id}` に正規化）と仕様書の操作が、メソッド・パスで両方向に 1 対 1 であること。
   3. 【R1d】行の `responses` と仕様書の `responses` の状態コードが一致すること（ゲートウェイ固有の 429 などは対象外）。
