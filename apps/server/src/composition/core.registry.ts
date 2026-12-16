@@ -10,7 +10,6 @@ import { PrepareKillmailFiles } from "../application/activity/prepare-killmail-f
 import { SHIP_GROUP_SOURCE_TOKEN } from "../application/activity/ship-group-source.port";
 import { TICKER_SOURCE_TOKEN } from "../application/activity/ticker-source.port";
 import { EsiTickersClient } from "../infrastructure/activity/esi-tickers.client";
-import { classifyShipRole } from "@yomawari/domain/activity/ship-role-classifier.service";
 import { EsiActivityClient } from "../infrastructure/activity/esi-activity.client";
 import { EsiNamesClient } from "../infrastructure/activity/esi-names.client";
 import { EsiShipGroupsClient } from "../infrastructure/activity/esi-ship-groups.client";
@@ -119,22 +118,6 @@ import {
 } from "../presentation/game-client/game-client.controller";
 import { PILOT_PROFILE_SOURCE_TOKEN } from "../application/diplomacy/pilot-profile-source.port";
 import { EsiPilotClient } from "../infrastructure/pilot/esi-pilot.client";
-import {
-  GANG_KILL_SOURCE_TOKEN,
-  THREAT_SYSTEM_NAME_LOOKUP_TOKEN,
-} from "../application/threat/gang-kill-source.port";
-import { GANG_FRIEND_SOURCE_TOKEN } from "../application/threat/gang-friend-source.port";
-import { GANG_INTEL_SOURCE_TOKEN } from "../application/threat/gang-intel-source.port";
-import { GANG_SHIP_SOURCE_TOKEN } from "../application/threat/gang-ship-source.port";
-import {
-  GET_ACTIVE_GANGS_USECASE_TOKEN,
-  GetActiveGangsUseCase,
-} from "../application/threat/get-active-gangs.usecase";
-import {
-  THREAT_CONTROLLER_TOKEN,
-  ThreatController,
-} from "../presentation/threat/threat.controller";
-
 import { INGEST_AUTHENTICATOR_TOKEN } from "../application/ingestion/ingest-authenticator.port";
 import {
   INGEST_EVENTS_USECASE_TOKEN,
@@ -275,44 +258,6 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(SHIP_GROUP_SOURCE_TOKEN, { useClass: EsiShipGroupsClient });
   container.register(TICKER_SOURCE_TOKEN, { useClass: EsiTickersClient });
   container.register(ACTIVITY_CONTROLLER_TOKEN, { useClass: ActivityController });
-
-  // Threat — composition bridges Activity kills and ship roles, Cartography system names, the
-  // owner's Intel sightings and Diplomacy's friends into Threat ports.
-  container.register(GANG_KILL_SOURCE_TOKEN, {
-    useFactory: (c) => {
-      const killmails = c.resolve(KILLMAIL_SOURCE_TOKEN);
-      return { fetchKills: (since) => killmails.fetchRecentKills(since) };
-    },
-  });
-  container.register(GANG_SHIP_SOURCE_TOKEN, {
-    useFactory: (c) => {
-      const shipGroups = c.resolve(SHIP_GROUP_SOURCE_TOKEN);
-      return {
-        resolveShipGroups: (shipTypeIds) => shipGroups.resolveShipGroups(shipTypeIds),
-        roleOfShipGroup: (groupId) => classifyShipRole(groupId),
-      };
-    },
-  });
-  container.register(THREAT_SYSTEM_NAME_LOOKUP_TOKEN, {
-    useFactory: (c) => {
-      const graph = c.resolve(JUMP_GRAPH_TOKEN);
-      return { findSystemName: (id) => (graph.has(id) ? graph.system(id).name : null) };
-    },
-  });
-  container.register(GANG_INTEL_SOURCE_TOKEN, {
-    useFactory: (c) => {
-      const sightings = c.resolve(GET_INTEL_SIGHTINGS_USECASE_TOKEN);
-      return { fetchIntel: (ownerId) => sightings.execute(ownerId) };
-    },
-  });
-  container.register(GANG_FRIEND_SOURCE_TOKEN, {
-    useFactory: (c) => {
-      const relations = c.resolve(GET_VIEWER_RELATIONS_USECASE_TOKEN);
-      return { friendsOf: (viewer) => relations.execute(viewer) };
-    },
-  });
-  container.register(GET_ACTIVE_GANGS_USECASE_TOKEN, { useClass: GetActiveGangsUseCase });
-  container.register(THREAT_CONTROLLER_TOKEN, { useClass: ThreatController });
 
   container.register(PILOT_PROFILE_SOURCE_TOKEN, { useClass: EsiPilotClient });
 

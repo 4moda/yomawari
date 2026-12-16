@@ -1,7 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
-import { ACTIVITY_SOURCE_TOKEN } from "../application/activity/activity-source.port";
+import { describe, expect, it } from "vitest";
 import { KILLMAIL_SOURCE_TOKEN } from "../application/activity/killmail-source.port";
-import { SHIP_GROUP_SOURCE_TOKEN } from "../application/activity/ship-group-source.port";
+import { ACTIVITY_SOURCE_TOKEN } from "../application/activity/activity-source.port";
 import { EsiActivityClient } from "../infrastructure/activity/esi-activity.client";
 import { RunKillmailFeed } from "../application/activity/run-killmail-feed.usecase";
 import {
@@ -49,12 +48,6 @@ import {
 } from "../presentation/location/location.controller";
 import { PILOT_PROFILE_SOURCE_TOKEN } from "../application/diplomacy/pilot-profile-source.port";
 import { EsiPilotClient } from "../infrastructure/pilot/esi-pilot.client";
-import {
-  THREAT_CONTROLLER_TOKEN,
-  ThreatController,
-} from "../presentation/threat/threat.controller";
-import { GANG_KILL_SOURCE_TOKEN } from "../application/threat/gang-kill-source.port";
-import { GANG_SHIP_SOURCE_TOKEN } from "../application/threat/gang-ship-source.port";
 import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 import {
   INGEST_CONTROLLER_TOKEN,
@@ -122,7 +115,6 @@ describe("registerCore", () => {
     expect(container.resolve(ACTIVITY_SOURCE_TOKEN)).toBeInstanceOf(EsiActivityClient);
     expect(container.resolve(KILLMAIL_SOURCE_TOKEN)).toBeInstanceOf(RunKillmailFeed);
     expect(container.resolve(PILOT_PROFILE_SOURCE_TOKEN)).toBeInstanceOf(EsiPilotClient);
-    expect(container.resolve(THREAT_CONTROLLER_TOKEN)).toBeInstanceOf(ThreatController);
     expect(container.resolve(LOCATION_CONTROLLER_TOKEN)).toBeInstanceOf(LocationController);
     expect(container.resolve(LOCATION_SOURCE_TOKEN)).toBeInstanceOf(EsiLocationClient);
     expect(container.resolve(ESI_TOKEN_USECASE_TOKEN)).toBeInstanceOf(EsiTokenUseCase);
@@ -144,25 +136,5 @@ describe("registerCore", () => {
 
     expect(sovereigntySource).toBeInstanceOf(EsiDiplomacyClient);
     expect(sovereigntySource).toBe(contactsSource);
-  });
-});
-
-// What the consumers decide is tested beside them; here only that the data gets through.
-describe("registerCore adapters", () => {
-  it("gives Threat the killmails and the roles of ship groups", async () => {
-    const container = withMemoryStorage(null);
-    const fetchRecentKills = vi.fn(() => Promise.resolve([]));
-    container.register(KILLMAIL_SOURCE_TOKEN, {
-      useValue: { fetchRecentKills, blockedUntil: () => null, historySince: () => null },
-    });
-    const resolveShipGroups = vi.fn(() => Promise.resolve(new Map([[22456, 541]])));
-    container.register(SHIP_GROUP_SOURCE_TOKEN, { useValue: { resolveShipGroups } });
-
-    await container.resolve(GANG_KILL_SOURCE_TOKEN).fetchKills(new Date(0));
-    const ships = container.resolve(GANG_SHIP_SOURCE_TOKEN);
-
-    expect(fetchRecentKills).toHaveBeenCalledWith(new Date(0));
-    expect(await ships.resolveShipGroups([22456])).toEqual(new Map([[22456, 541]]));
-    expect(ships.roleOfShipGroup(541)).toBe("interdictor");
   });
 });

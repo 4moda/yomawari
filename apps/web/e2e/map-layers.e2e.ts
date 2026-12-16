@@ -310,7 +310,7 @@ test("the universe map switches dot colour mode to activity and back (server moc
   await expect(layer.locator("path")).toHaveCount(4);
 });
 
-test("the universe map switches dot colour mode to threats and draws active gang rings (server mocked)", async ({
+test("the universe map switches dot colour mode to threats and draws active gang rings from published kills", async ({
   page,
 }) => {
   // Three realistic active gangs in different regions with decreasing confidence (fresh -> aged):
@@ -324,71 +324,50 @@ test("the universe map switches dot colour mode to threats and draws active gang
   const amamake = idByName.get("Amamake") ?? 30002537;
   const delveHub = idByName.get("1DQ1-A") ?? 30004759;
 
-  let threatRequests = 0;
-  await page.route("**/api/threats/gangs", (route) => {
-    threatRequests += 1;
+  let killRequests = 0;
+  const now = Date.parse("2026-12-09T10:00:00.000Z");
+  await page.clock.setFixedTime(now);
+  const player = (characterId: number, shipGroupId: number) => ({
+    characterId,
+    corporationId: 1000,
+    allianceId: null,
+    shipTypeId: shipGroupId,
+    shipGroupId,
+  });
+  const kill = (
+    id: number,
+    systemId: number,
+    ageMinutes: number,
+    count: number,
+    group: number,
+  ) => ({
+    id,
+    sequence: id,
+    systemId,
+    occurredAt: new Date(now - ageMinutes * 60_000).toISOString(),
+    totalValue: 0,
+    victim: player(100 + id, 25),
+    attackers: Array.from({ length: count }, (_, i) => player(id * 100 + i + 1, group)),
+  });
+  await page.route("**/killmails/v1/latest.json", (route) => {
+    killRequests += 1;
     return route.fulfill({
       json: {
-        gangs: [
-          {
-            id: "gang-tama",
-            memberCount: 8,
-            memberIds: [1, 2, 3, 4, 5, 6, 7, 8],
-            lastSystemId: tama,
-            lastSystemName: "Tama",
-            lastSeenAt: "2026-12-09T09:30:00.000Z",
-            lastSource: "killmail",
-            capabilities: ["interdictor", "cyno"],
-            confidence: 0.95,
-            sightings: [
-              {
-                systemId: tama,
-                systemName: "Tama",
-                observedAt: "2026-12-09T09:30:00.000Z",
-                source: "killmail",
-              },
-            ],
-          },
-          {
-            id: "gang-amamake",
-            memberCount: 5,
-            memberIds: [11, 12, 13, 14, 15],
-            lastSystemId: amamake,
-            lastSystemName: "Amamake",
-            lastSeenAt: "2026-12-09T08:50:00.000Z",
-            lastSource: "killmail",
-            capabilities: ["blackOps"],
-            confidence: 0.65,
-            sightings: [
-              {
-                systemId: amamake,
-                systemName: "Amamake",
-                observedAt: "2026-12-09T08:50:00.000Z",
-                source: "killmail",
-              },
-            ],
-          },
-          {
-            id: "gang-delve",
-            memberCount: 4,
-            memberIds: [21, 22, 23, 24],
-            lastSystemId: delveHub,
-            lastSystemName: "1DQ1-A",
-            lastSeenAt: "2026-12-09T08:15:00.000Z",
-            lastSource: "intel",
-            capabilities: ["heavyInterdictor"],
-            confidence: 0.35,
-            sightings: [
-              {
-                systemId: delveHub,
-                systemName: "1DQ1-A",
-                observedAt: "2026-12-09T08:15:00.000Z",
-                source: "intel",
-              },
-            ],
-          },
+        v: 1,
+        generatedAt: new Date(now).toISOString(),
+        names: {},
+        tickers: {},
+        coverage: {
+          since: new Date(now - 7200000).toISOString(),
+          collectingSince: new Date(now - 7200000).toISOString(),
+          caughtUp: true,
+          gaps: [],
+        },
+        killmails: [
+          kill(1, tama, 6, 8, 541),
+          kill(2, amamake, 42, 5, 898),
+          kill(3, delveHub, 78, 4, 894),
         ],
-        observedAt: "2026-12-09T09:35:00.000Z",
       },
     });
   });
@@ -401,7 +380,6 @@ test("the universe map switches dot colour mode to threats and draws active gang
   const threatsButton = page.getByRole("button", { name: "Threats" });
   await expect(securityButton).toHaveAttribute("aria-pressed", "true");
   await expect(threatsButton).toHaveAttribute("aria-pressed", "false");
-  expect(threatRequests).toBe(0);
 
   await threatsButton.click();
   await expect(threatsButton).toHaveAttribute("aria-pressed", "true");
@@ -411,8 +389,8 @@ test("the universe map switches dot colour mode to threats and draws active gang
   // One path of gates + one dimmed base dot path, plus three active gang danger rings.
   await expect(layer.locator("path")).toHaveCount(2);
   await expect(layer.locator("[class*=gang-ring]")).toHaveCount(3);
-  await expect(layer.locator("[class*=gang-intel]")).toHaveCount(1);
-  expect(threatRequests).toBe(1);
+
+  expect(killRequests).toBeGreaterThan(0);
 
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("universe-map-threats.png", { fullPage: true });

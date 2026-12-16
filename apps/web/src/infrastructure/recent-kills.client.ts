@@ -29,7 +29,7 @@ const kill = z.object({
   victim: participant,
   attackers: z.array(participant),
 });
-const latestSchema = z.object({
+export const latestSchema = z.object({
   v: z.literal(1),
   generatedAt: z.iso.datetime(),
   names: z.record(z.string(), z.string()),

@@ -68,6 +68,7 @@ export class EsiPilotClient {
 
   async resolveCharacterIds(
     names: readonly string[],
+    strict = false,
   ): Promise<ReadonlyMap<string, ResolvedCharacter>> {
     const result = new Map<string, ResolvedCharacter>();
     const missingByKey = new Map<string, string>();
@@ -90,7 +91,7 @@ export class EsiPilotClient {
     const toFetch = [...missingByKey.values()];
     for (let offset = 0; offset < toFetch.length; offset += ESI_IDS_BATCH_SIZE) {
       const batch = toFetch.slice(offset, offset + ESI_IDS_BATCH_SIZE);
-      const resolved = await this.fetchUniverseIdsBatch(batch);
+      const resolved = await this.fetchUniverseIdsBatch(batch, strict);
       const expiresAtMs = this.now().getTime() + NAME_CACHE_TTL_MS;
       for (const character of resolved) {
         const key = character.name.toLowerCase();
@@ -134,7 +135,10 @@ export class EsiPilotClient {
     return promise;
   }
 
-  private async fetchUniverseIdsBatch(names: readonly string[]): Promise<ResolvedCharacter[]> {
+  private async fetchUniverseIdsBatch(
+    names: readonly string[],
+    strict: boolean,
+  ): Promise<ResolvedCharacter[]> {
     const url = `${ESI_PILOT_BASE_URL}/universe/ids/`;
     try {
       const response = await this.fetchFn(url, {
@@ -149,6 +153,7 @@ export class EsiPilotClient {
       });
       const text = await response.text();
       if (!response.ok) {
+        if (strict) throw new Error(`ESI /universe/ids/ answered ${String(response.status)}`);
         console.warn(`ESI /universe/ids/ answered ${String(response.status)}`);
         return [];
       }
@@ -157,6 +162,7 @@ export class EsiPilotClient {
         Object.freeze({ id: toCharacterId(character.id), name: character.name }),
       );
     } catch (error) {
+      if (strict) throw error;
       console.warn(`Could not resolve character IDs from ESI: ${messageOf(error)}`);
       return [];
     }

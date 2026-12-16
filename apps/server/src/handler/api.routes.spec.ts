@@ -27,7 +27,6 @@ import {
   type NeighborhoodResponse,
 } from "@yomawari/shared/map";
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
-import { THREAT_GANGS_PATH } from "@yomawari/shared/threat";
 import type { MapController } from "../presentation/cartography/map.controller";
 import type { SystemController } from "../presentation/cartography/system.controller";
 import { HealthController } from "../presentation/health/health.controller";
@@ -182,35 +181,6 @@ const activity: ApiControllers["activity"] = {
     }),
 };
 
-const threat: ApiControllers["threat"] = {
-  gangs: () =>
-    Promise.resolve({
-      gangs: [
-        {
-          id: "gang-1",
-          memberCount: 3,
-          memberIds: [1, 2, 3],
-          lastSystemId: 30000142,
-          lastSystemName: "Jita",
-          lastSeenAt: "2026-12-08T11:30:00.000Z",
-          lastSource: "killmail",
-          capabilities: ["interdictor"],
-          confidence: 0.75,
-          sightings: [
-            {
-              systemId: 30000142,
-              systemName: "Jita",
-              observedAt: "2026-12-08T11:30:00.000Z",
-              source: "killmail",
-            },
-          ],
-        },
-      ],
-      observedAt: "2026-12-08T12:00:00.000Z",
-    }),
-};
-
-/** In Jita with a token; without one, the scope is missing, or unavailable if the refresh failed. */
 const location: ApiControllers["location"] = {
   current: ({ token, refreshFailed }) =>
     Promise.resolve(
@@ -278,7 +248,6 @@ const controllers = {
   auth,
   settings,
   activity,
-  threat,
   location,
   gameClient,
   ingest,
@@ -397,38 +366,6 @@ describe("createApiRoutes", () => {
     ).toMatchObject({
       status: 401,
       cookies: [{ name: "yomawari_session", value: "", maxAgeSeconds: 0 }],
-      noStore: true,
-    });
-  });
-
-  it("routes GET /api/threats/gangs to the threat controller", async () => {
-    expect(await route(THREAT_GANGS_PATH).handle(noCookies)).toEqual({
-      status: 200,
-      body: {
-        gangs: [
-          {
-            id: "gang-1",
-            memberCount: 3,
-            memberIds: [1, 2, 3],
-            lastSystemId: 30000142,
-            lastSystemName: "Jita",
-            lastSeenAt: "2026-12-08T11:30:00.000Z",
-            lastSource: "killmail",
-            capabilities: ["interdictor"],
-            confidence: 0.75,
-            sightings: [
-              {
-                systemId: 30000142,
-                systemName: "Jita",
-                observedAt: "2026-12-08T11:30:00.000Z",
-                source: "killmail",
-              },
-            ],
-          },
-        ],
-        observedAt: "2026-12-08T12:00:00.000Z",
-      },
-      cookies: [],
       noStore: true,
     });
   });
@@ -761,40 +698,9 @@ describe("createApiRoutes", () => {
     });
   });
 
-  it("routes GET /api/threats/gangs to the threat controller", async () => {
-    expect(await route(THREAT_GANGS_PATH).handle(noCookies)).toEqual({
-      status: 200,
-      body: {
-        gangs: [
-          {
-            id: "gang-1",
-            memberCount: 3,
-            memberIds: [1, 2, 3],
-            lastSystemId: 30000142,
-            lastSystemName: "Jita",
-            lastSeenAt: "2026-12-08T11:30:00.000Z",
-            lastSource: "killmail",
-            capabilities: ["interdictor"],
-            confidence: 0.75,
-            sightings: [
-              {
-                systemId: 30000142,
-                systemName: "Jita",
-                observedAt: "2026-12-08T11:30:00.000Z",
-                source: "killmail",
-              },
-            ],
-          },
-        ],
-        observedAt: "2026-12-08T12:00:00.000Z",
-      },
-      cookies: [],
-      noStore: true,
-    });
-  });
-
   it("routes reference data and accepts repeated alliance IDs", async () => {
     const referenceData = {
+      profilesByName: vi.fn().mockResolvedValue({ pilotProfiles: [] }),
       profile: vi.fn().mockResolvedValue({ characterId: 42 }),
       contacts: vi.fn().mockResolvedValue({ contactLists: [] }),
       alliances: vi.fn().mockResolvedValue({ alliances: [] }),
@@ -821,6 +727,14 @@ describe("createApiRoutes", () => {
       }),
     ).toMatchObject({ status: 200, privateCache: true });
     expect(referenceData.alliances).toHaveBeenCalledWith([1, 2]);
+    const app = createHttpHandler(table, { webOrigin: "http://localhost:5173" });
+    const response = await app.request("/api/v1/characters?name=Alpha&name=Beta", {
+      headers: { cookie: "yomawari_session=s1" },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, max-age=300");
+    expect(referenceData.profilesByName).toHaveBeenCalledWith(["Alpha", "Beta"]);
+
     expect(await find("GET", DIPLOMACY_SOVEREIGNTY_PATH, table).handle(noCookies)).toMatchObject({
       status: 200,
       body: { sovereignties: [] },
@@ -975,38 +889,6 @@ describe("createApiRoutes", () => {
       body: {
         error: { code: "unavailable", message: "System activity data is temporarily unavailable" },
       },
-      noStore: true,
-    });
-  });
-
-  it("routes GET /api/threats/gangs to the threat controller", async () => {
-    expect(await route(THREAT_GANGS_PATH).handle(noCookies)).toEqual({
-      status: 200,
-      body: {
-        gangs: [
-          {
-            id: "gang-1",
-            memberCount: 3,
-            memberIds: [1, 2, 3],
-            lastSystemId: 30000142,
-            lastSystemName: "Jita",
-            lastSeenAt: "2026-12-08T11:30:00.000Z",
-            lastSource: "killmail",
-            capabilities: ["interdictor"],
-            confidence: 0.75,
-            sightings: [
-              {
-                systemId: 30000142,
-                systemName: "Jita",
-                observedAt: "2026-12-08T11:30:00.000Z",
-                source: "killmail",
-              },
-            ],
-          },
-        ],
-        observedAt: "2026-12-08T12:00:00.000Z",
-      },
-      cookies: [],
       noStore: true,
     });
   });

@@ -1,0 +1,16 @@
+meta {
+  name: Character lookup without a session
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{baseUrl}}/api/v1/characters?name=Example
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 401
+  res.body.error.code: eq unauthorized
+}

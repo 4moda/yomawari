@@ -12,6 +12,21 @@ import {
 export class ReferenceDataController {
   constructor(@inject(GET_REFERENCE_DATA_TOKEN) private readonly data: GetReferenceDataUseCase) {}
 
+  async profilesByName(names: readonly string[]) {
+    if (
+      names.length < 1 ||
+      names.length > 50 ||
+      names.some((name) => name.trim().length === 0 || name.length > 37)
+    ) {
+      return apiError("badRequest", "Provide 1 to 50 character names");
+    }
+    try {
+      return { pilotProfiles: await this.data.profilesByName(names) };
+    } catch {
+      return apiError("unavailable", "Character data is temporarily unavailable");
+    }
+  }
+
   async profile(id: number) {
     try {
       const profile = await this.data.profile(toCharacterId(id));

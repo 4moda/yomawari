@@ -119,7 +119,6 @@ paths:
   /api/v1/characters:
     get:
       summary: PilotProfiles by name (for Intel lookup). Unknown names are left out
-      x-planned: R7
       parameters:
         - name: name
           in: query
@@ -398,14 +397,7 @@ paths:
                     items: { $ref: "#/components/schemas/SystemActivity" }
         "401": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
-  # ---- Legacy operations kept at their current paths until removed in R7-R8 ----
-  /api/threats/gangs:
-    get:
-      summary: Legacy. Detected gangs (moves to the browser)
-      x-legacy: R7
-      responses:
-        "200": { description: The current type GangsResponse }
-        "401": { $ref: "#/components/responses/Error" }
+  # ---- Legacy operations kept at their current paths until removed in R8 ----
   /api/ingest/events:
     post:
       summary: Legacy. Receive Intel log lines (the browser interprets them)

@@ -151,6 +151,8 @@
 - エンティティ `PilotProfile`: `characterId`（*CharacterId*）、名前（空でない文字列）、`corporationId`（正の整数）、`allianceId`（正の整数または `null`）、生まれた日（`birthday`、有効な UTC の `Date`）、`securityStatus`（−10〜+10 の有限の数）、NPC コーポかどうか（`isNpcCorp`、コーポ ID が `1000000..1999999` の範囲）。作った後は変えない。不正な値は `RangeError`。
 ## Intel（インテル）
 
+- 名前解決は `GET /api/v1/characters` で最大 50 名を問い合わせ、見つかった PilotProfile を返す。外部サービスの障害は unavailable とする。
+
 - 値: *IntelChannel*（利用者やグループが設定したチャンネル名）、*IntelMessage*（受け取った行）、*IntelReport*（解釈の結果: 星系、時刻、パイロット、船、人数、状態、補足）。
 - 状態（*IntelStatus*）は、目撃と `clear`。`notVisible`（nv）は目撃の一種で、敵はいるが姿が見えない（ステルス・クロークなど）こと。目撃を消さない。
 - §報告した人（話した人）は、重複の除去と、続きの行をつなぐためにだけ使い、*IntelReport* に入れず、API で返さない。
