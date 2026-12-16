@@ -15,17 +15,16 @@ function fakeApi() {
       Promise.resolve({
         kind: "ok",
         value: {
-          systems: [
+          systemActivities: [
             {
               systemId: JITA,
               shipJumps: 250,
               shipKills: 2,
               podKills: 1,
               npcKills: 3,
-              recentKills: 0,
+              observedAt,
             },
           ],
-          observedAt,
         },
       }),
     ),

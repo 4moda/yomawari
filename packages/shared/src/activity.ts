@@ -1,31 +1,25 @@
 /**
  * Path of the system activity endpoint.
- * GET returns per-system 1-hour ESI jump/kill statistics merged with recent kill counts, sorted by
- * `systemId` ascending (only systems with at least one non-zero count).
+ * GET returns per-system 1-hour ESI jump/kill statistics, sorted by `systemId` ascending (only
+ * systems with at least one non-zero count).
  * Errors: ApiErrorResponse (api-error.ts).
  */
 export const ACTIVITY_SYSTEMS_PATH = "/api/v1/system-activities";
 
-/** Aggregated activity statistics for a single solar system. */
+/** 1-hour ESI activity statistics for a single solar system. */
 export interface SystemActivityDto {
   readonly systemId: number;
   readonly shipJumps: number;
   readonly shipKills: number;
   readonly podKills: number;
   readonly npcKills: number;
-  readonly recentKills: number;
-}
-
-/** Body of `GET /api/activity/systems`. */
-export interface SystemActivityResponse {
-  readonly systems: readonly SystemActivityDto[];
   /** UTC ISO 8601 timestamp when the activity snapshot was observed. */
   readonly observedAt: string;
-  /**
-   * UTC ISO 8601 time `recentKills` counts from: an hour ago, or later while the server is still
-   * collecting killmails. null: no killmail data, so `recentKills` is unknown rather than zero.
-   */
-  readonly recentKillsSince?: string | null;
+}
+
+/** Body of `GET /api/v1/system-activities`. */
+export interface SystemActivityResponse {
+  readonly systemActivities: readonly SystemActivityDto[];
 }
 
 /**
@@ -108,20 +102,7 @@ export interface SystemKillsResponse {
   readonly observedAt: string;
 }
 
-/**
- * Path of the recent kills on the map: `GET /api/activity/recent-kills`. One entry for each system
- * where a player was last seen attacking or losing a ship in the window, the newest kill first.
- * The window is the query's `RECENT_KILL_MINUTES_PARAM`: one of the report durations of the
- * settings (settings.ts, `REPORT_MINUTES_CHOICES`), `REPORT_MINUTES_DEFAULT` without it. With a session, the viewer's friends are counted apart.
- * Errors: ApiErrorResponse (api-error.ts); `unavailable` while the server has no killmail data,
- * which is not the same as an empty list (no kills); `badRequest` for another window.
- */
-export const ACTIVITY_RECENT_KILLS_PATH = "/api/activity/recent-kills";
-
-/** Query parameter of `ACTIVITY_RECENT_KILLS_PATH`: the window in minutes. */
-export const RECENT_KILL_MINUTES_PARAM = "minutes";
-
-/** The most systems one answer holds: the ones with the newest kills. */
+/** The most systems one recent-kills assembly holds: the ones with the newest kills. */
 export const RECENT_KILLS_MAX = 200;
 
 /** The most pilots listed for one side of a system; the counts are over all of them. */
@@ -256,7 +237,7 @@ export interface RecentKillDto {
   };
 }
 
-/** Body of `GET /api/activity/recent-kills`. */
+/** Recent kills and kill records assembled in the browser from `/killmails/v1/latest.json`. */
 export interface RecentKillsResponse {
   readonly kills: readonly RecentKillDto[];
   /**

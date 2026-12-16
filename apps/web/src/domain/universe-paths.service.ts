@@ -13,7 +13,6 @@ export interface SystemActivityCounts {
   readonly shipKills: number;
   readonly podKills: number;
   readonly npcKills: number;
-  readonly recentKills: number;
 }
 
 /** The activity dot bands drawn on the universe map. */
@@ -104,8 +103,8 @@ export function sovereigntyDotPaths(
 
 /**
  * One zero-length segment (`M x y h0`) per system, grouped by its activity tier:
- * - `flashpoint`: `shipKills + podKills + recentKills >= 5`
- * - `hot`: `shipKills + podKills + recentKills >= 1`
+ * - `flashpoint`: `shipKills + podKills >= 5`
+ * - `hot`: `shipKills + podKills >= 1`
  * - `busy`: `shipJumps >= 10 || npcKills >= 20` (with no PvP kills)
  * - `quiet`: all other systems (including those absent from `activityById`)
  */
@@ -123,7 +122,7 @@ export function activityDotPaths(
     const counts = activityById.get(id);
     let band: ActivityBand = "quiet";
     if (counts !== undefined) {
-      const pvpKills = counts.shipKills + counts.podKills + counts.recentKills;
+      const pvpKills = counts.shipKills + counts.podKills;
       if (pvpKills >= 5) band = "flashpoint";
       else if (pvpKills >= 1) band = "hot";
       else if (counts.shipJumps >= 10 || counts.npcKills >= 20) band = "busy";

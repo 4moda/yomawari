@@ -1,5 +1,13 @@
 import { expect, test } from "./support/browser.fixture";
-import { ago, answer, nobody, recordsOf, report, side } from "./support/recent-kills";
+import {
+  ago,
+  latestFile,
+  nobody,
+  report,
+  side,
+  type FileKillmail,
+  type SystemReportSpec,
+} from "./support/recent-kills";
 
 test.describe("with the clock in UTC", () => {
   test.use({ timezoneId: "UTC" });
@@ -9,12 +17,9 @@ test.describe("with the clock in UTC", () => {
   }) => {
     // The ages count up: they are held still, at the time of the answers.
     await page.clock.setFixedTime("2026-12-12T12:00:00.000Z");
-    await page.route("**/api/activity/recent-kills?*", (route) =>
+    await page.route("**/killmails/v1/latest.json", (route) =>
       route.fulfill({
-        status: 503,
-        json: {
-          error: { code: "unavailable", message: "blocked", retryAt: "2026-12-12T13:05:00.000Z" },
-        },
+        json: latestFile([], { blockedUntil: "2026-12-12T13:05:00.000Z" }),
       }),
     );
 
@@ -69,27 +74,53 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5fa8d3"/></svg>',
     }),
   );
+  await page.route("**/api/v1/characters/*/contact-lists", (route) =>
+    route.fulfill({
+      json: {
+        contactLists: [
+          {
+            source: "character",
+            entries: [
+              { targetKind: "character", targetId: 20, standing: -10 },
+              { targetKind: "character", targetId: 21, standing: -5 },
+              { targetKind: "character", targetId: 60, standing: -10 },
+              { targetKind: "character", targetId: 70, standing: -10 },
+            ],
+          },
+        ],
+      },
+    }),
+  );
   const jita = report(30000142, side(10, [25, 26], 90), side(20, [27, 25], 150));
   const fleet = report(30000145, side(30, Array<number>(12).fill(26), 6 * 60), nobody);
-  let kills = [jita, fleet];
-  // Friends alone caught one in New Caldari.
-  const friends = side(40, [25, 25, 26], 6 * 60);
-  const caught = {
-    killmailId: 1,
+  let kills: SystemReportSpec[] = [jita, fleet];
+  // Friends alone caught one in New Caldari (viewer's own corporation 98000001 -> friendly).
+  const friends = side(40, [25, 25, 26], 6 * 60).pilots.map((pilot) => ({
+    ...pilot,
+    corporationId: 98000001,
+    allianceId: 99000002,
+  }));
+  const caughtTime = ago(7 * 60);
+  const caught: FileKillmail = {
+    id: 1,
+    sequence: 1,
     systemId: 30000145,
-    occurredAt: ago(7 * 60),
-    pod: null,
-    victim: { ...side(70, [27], 0).pilots[0], standing: "terrible" },
-    attackers: {
-      playerCount: 3,
-      friendlyCount: 3,
-      ships: friends.ships,
-      pilots: friends.pilots.map((p) => ({ ...p, ticker: "FRND", friendly: true })),
+    occurredAt: caughtTime,
+    publishedAt: caughtTime,
+    addedAt: caughtTime,
+    totalValue: 100_000_000,
+    victim: {
+      characterId: 70,
+      corporationId: 98000002,
+      allianceId: 99000001,
+      shipTypeId: 639,
+      shipGroupId: 27,
     },
+    attackers: friends,
   };
-  await page.route("**/api/activity/recent-kills?*", (route) =>
+  await page.route("**/killmails/v1/latest.json", (route) =>
     route.fulfill({
-      json: { ...answer(kills), records: [...recordsOf(kills), caught] },
+      json: latestFile(kills, { extraKills: [caught] }),
     }),
   );
 
@@ -184,10 +215,10 @@ for (const kind of ["Picture-in-Picture", "popup"] as const) {
         Object.defineProperty(window, "documentPictureInPicture", { value: undefined });
       });
     }
-    let kills: ReturnType<typeof report>[] = [];
-    await page.route("**/api/activity/recent-kills?*", (route) =>
+    let kills: SystemReportSpec[] = [];
+    await page.route("**/killmails/v1/latest.json", (route) =>
       route.fulfill({
-        json: answer(kills),
+        json: latestFile(kills),
       }),
     );
     await page.route("https://images.evetech.net/**", (route) =>

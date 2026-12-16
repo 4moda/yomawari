@@ -18,7 +18,7 @@ info:
 
     この仕様書と、server の Hono のルーティングの表は、**1対1**です（メソッドとパス、返す状態コード。CI が両方向で確かめます。ADR 0028）。クラウドでは API Gateway HTTP API が `/api/{proxy+}` で 1 つの Hono Lambda にプロキシします。パスはすべて `/api/` で始まります（CI が確かめます）。
 
-    仕様書の印: `x-planned: <手順>`（まだ作っていない操作。検査から外す）、`x-legacy: <手順>`（その手順で消える今の操作。今のパスのまま残し、状態コードは比べない）。手元の server は、この仕様書の全部の操作を同じ契約で守ります。ただし `sovereignties` と `system-activities` の本文は R5・R6 の後の形で、それまでは今の形で返します（refactoring-plan.md）。
+    仕様書の印: `x-planned: <手順>`（まだ作っていない操作。検査から外す）、`x-legacy: <手順>`（その手順で消える今の操作。今のパスのまま残し、状態コードは比べない）。手元の server は、この仕様書の全部の操作を同じ契約で守ります。
 
     パスは、ドメインモデルの名前（docs/domain/glossary.md）の複数形です。入れ子にするのは、持ち主が
     いる時だけです（`/characters/{characterId}/settings`）。パスに動詞は入れず、操作は HTTP のメソッド
@@ -398,16 +398,7 @@ paths:
                     items: { $ref: "#/components/schemas/SystemActivity" }
         "401": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
-  # ---- Legacy operations kept at their current paths until removed in R5-R8 ----
-  /api/activity/recent-kills:
-    get:
-      summary: Legacy. Recent killmails of the last minutes (replaced by the file)
-      x-legacy: R6
-      parameters:
-        - { name: minutes, in: query, schema: { type: integer } }
-      responses:
-        "200": { description: The current type RecentKillsResponse }
-        "401": { $ref: "#/components/responses/Error" }
+  # ---- Legacy operations kept at their current paths until removed in R7-R8 ----
   /api/threats/gangs:
     get:
       summary: Legacy. Detected gangs (moves to the browser)

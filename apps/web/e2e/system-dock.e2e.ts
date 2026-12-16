@@ -6,20 +6,20 @@ test("the dock below the map sums up the selected system and lists its kills (se
   page,
 }) => {
   const observedAt = "2026-12-12T12:00:00.000Z";
+  await page.clock.setFixedTime(observedAt);
   await page.route("**/api/v1/system-activities", (route) =>
     route.fulfill({
       json: {
-        systems: [
+        systemActivities: [
           {
             systemId: 30000142,
             shipJumps: 2481,
             shipKills: 12,
             podKills: 5,
             npcKills: 134,
-            recentKills: 0,
+            observedAt,
           },
         ],
-        observedAt,
       },
     }),
   );
@@ -181,6 +181,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
   const kept = await height();
   await page.reload();
   await expect(map).toBeVisible();
+  await expect(page.getByRole("region", { name: "Recent reports" })).toContainText("Pilot Alpha");
   await (await openSearch(page)).fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   // The search glides there: the map is measured below, so wait until it has arrived.
@@ -218,6 +219,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
   await page.setViewportSize({ width: 600, height: 900 });
   await page.reload();
   await expect(map).toBeVisible();
+  await expect(page.getByRole("region", { name: "Recent reports" })).toContainText("Pilot Alpha");
   await (await openSearch(page)).fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
@@ -228,6 +230,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
   const panelBelow = await page.getByRole("complementary").boundingBox();
   if (dockBelow === null || panelBelow === null) throw new Error("a pane is not drawn");
   expect(panelBelow.y).toBeGreaterThan(dockBelow.y + dockBelow.height);
+  await expect(selected.getByRole("link", { name: /^Killmails of Pilot Alpha/ })).toBeVisible();
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("system-dock-narrow.png", { fullPage: true });
 

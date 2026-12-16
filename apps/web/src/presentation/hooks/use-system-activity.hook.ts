@@ -92,7 +92,7 @@ function useSystemData<T>(
 async function loadStats(api: ActivityApi, systemId: number): Promise<ApiResult<SystemStats>> {
   const result = await api.systems();
   if (result.kind !== "ok") return result;
-  const found = result.value.systems.find((entry) => entry.systemId === systemId);
+  const found = result.value.systemActivities.find((entry) => entry.systemId === systemId);
   return { kind: "ok", value: found ?? NO_ACTIVITY };
 }
 

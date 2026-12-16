@@ -1,4 +1,4 @@
-import { ACTIVITY_RECENT_KILLS_PATH, ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
+import { ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
 import { apiError, isApiErrorResponse, type ApiErrorCode } from "@yomawari/shared/api-error";
 import {
   AUTH_CALLBACK_PATH,
@@ -101,7 +101,7 @@ export interface ApiControllers {
   >;
   readonly settings: Pick<SettingsController, "get" | "update">;
   readonly referenceData?: ReferenceDataController;
-  readonly activity: Pick<ActivityController, "systems" | "recentKills">;
+  readonly activity: Pick<ActivityController, "systems">;
   readonly local: Pick<LocalController, "analyze">;
   readonly threat: Pick<ThreatController, "gangs">;
   readonly location: Pick<LocationController, "current">;
@@ -502,24 +502,7 @@ export function createApiRoutes(
       path: ACTIVITY_SYSTEMS_PATH,
       access: "session",
       responses: [200, 401, 503],
-      handle: () => reply(controllers.activity.systems()),
-    },
-    {
-      method: "GET",
-      path: ACTIVITY_RECENT_KILLS_PATH,
-      access: "session",
-      responses: [200, 400, 401, 503],
-      handle: async ({ query, cookies }) => {
-        // Logged in, the viewer's friends are counted apart.
-        const { token, clearSession } = await auth.esiToken(cookieValues(cookies));
-        const body = await controllers.activity.recentKills(query, token);
-        return {
-          status: statusOf(body),
-          body,
-          cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
-          noStore: true,
-        };
-      },
+      handle: () => privateReply(controllers.activity.systems()),
     },
     {
       // The handler refuses it from other origins (ADR 0010).

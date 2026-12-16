@@ -285,7 +285,7 @@ describe("UniverseMap", () => {
           shipKills: 0,
           podKills: 0,
           npcKills: 0,
-          recentKills: 0,
+          observedAt: "2026-12-09T09:00:00.000Z",
         },
       ],
       [
@@ -296,7 +296,7 @@ describe("UniverseMap", () => {
           shipKills: 3,
           podKills: 2,
           npcKills: 0,
-          recentKills: 1,
+          observedAt: "2026-12-09T09:00:00.000Z",
         },
       ],
     ]);

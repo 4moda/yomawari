@@ -1,5 +1,5 @@
 import { expect, test } from "./support/browser.fixture";
-import { ago, answer, nobody, observedAt, report, side } from "./support/recent-kills";
+import { ago, latestFile, nobody, observedAt, report, side } from "./support/recent-kills";
 import { openSearch } from "./support/system-search";
 
 test("the intel channels' new log lines are sent, also after a reload (server mocked)", async ({
@@ -205,9 +205,24 @@ test("intel reports are shown with the kills, on the map and in the feed (server
       },
     }),
   );
-  await page.route("**/api/activity/recent-kills?*", (route) =>
+  await page.route("**/api/v1/characters/*/contact-lists", (route) =>
     route.fulfill({
-      json: answer([
+      json: {
+        contactLists: [
+          {
+            source: "character",
+            entries: [
+              { targetKind: "character", targetId: 70, standing: -10 },
+              { targetKind: "character", targetId: 50, standing: -10 },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+  await page.route("**/killmails/v1/latest.json", (route) =>
+    route.fulfill({
+      json: latestFile([
         report(30000144, side(30, [25, 26], 5 * 60), nobody),
         // Jita: a kill as well, so that one card has both.
         report(30000142, side(60, [25, 26], 3 * 60), side(70, [27], 3 * 60)),
