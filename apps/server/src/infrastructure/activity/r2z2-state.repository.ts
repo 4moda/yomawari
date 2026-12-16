@@ -1,3 +1,10 @@
+import { createKillmail, type KillmailInput } from "@yomawari/domain/activity/killmail.entity";
+import type {
+  FeedKill,
+  FeedPosition,
+  FeedState,
+} from "../../application/activity/killmail-feed.port";
+import { toKillmail, zkbKillEntrySchema } from "./zkillboard.client";
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -8,21 +15,6 @@ import { DatabaseSync } from "node:sqlite";
  * to see the same block, and only one of them may read the feed.
  */
 export const R2Z2_STATE_PATH = join(homedir(), ".yomawari", "r2z2-feed.sqlite");
-
-/** Where the reading of the feed stands (the fields of `ZkillboardFeedClient`). */
-export interface FeedPosition {
-  readonly next: number | null;
-  readonly older: number | null;
-  readonly olderGaps: number;
-  readonly head: number;
-  readonly oldestMs: number | null;
-  readonly lastAnswerMs: number;
-  readonly lastAskMs: number;
-  readonly catchingUp: boolean;
-  readonly tipRetryAtMs: number;
-  readonly misses: number;
-  readonly skipped: number;
-}
 
 /** A killmail as it was saved, and when zKillboard published it. */
 export interface SavedKill {
@@ -35,7 +27,7 @@ export interface SavedKill {
  * the killmails. One process at a time: two would overwrite each other's position and history.
  * `:memory:` keeps nothing on disk.
  */
-export class R2z2StateRepository {
+export class R2z2StateRepository implements FeedState {
   private readonly db: DatabaseSync;
   private readonly lock: DatabaseSync | null = null;
 
@@ -132,6 +124,51 @@ export class R2z2StateRepository {
 
   savePosition(position: FeedPosition): void {
     this.write("position", JSON.stringify(position));
+  }
+
+  recentKills(cutoffMs: number): FeedKill[] {
+    return this.killsSince(cutoffMs).map(({ body, publishedMs }) => {
+      const data: unknown = JSON.parse(body);
+      if (typeof data === "object" && data !== null && "kill" in data) {
+        const saved = data as {
+          kill: Omit<KillmailInput, "occurredAt"> & { occurredAt: string };
+          sequence?: number;
+        };
+        return {
+          kill: createKillmail({ ...saved.kill, occurredAt: new Date(saved.kill.occurredAt) }),
+          publishedMs,
+          ...(saved.sequence === undefined ? {} : { sequence: saved.sequence }),
+        };
+      }
+      // Earlier versions stored zKillboard's entry instead of the translated kill.
+      const entry = zkbKillEntrySchema
+        .required({ solar_system_id: true, killmail_time: true })
+        .parse(data);
+      return {
+        kill: toKillmail(entry, entry.solar_system_id, new Date(entry.killmail_time)),
+        publishedMs,
+      };
+    });
+  }
+
+  commit(position: FeedPosition, clear: boolean, added: FeedKill | null, cutoffMs: number): void {
+    this.db.exec("BEGIN");
+    try {
+      if (clear) this.clearKills();
+      if (added !== null) {
+        this.keepKill(
+          added.kill.id,
+          added.publishedMs,
+          JSON.stringify({ kill: added.kill, sequence: added.sequence }),
+        );
+        this.dropKillsBefore(cutoffMs);
+      }
+      this.savePosition(position);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   keepKill(id: number, publishedMs: number, body: string): void {

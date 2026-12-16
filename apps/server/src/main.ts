@@ -6,7 +6,7 @@ import {
   R2Z2_STATE_PATH,
   R2z2StateRepository,
 } from "./infrastructure/activity/r2z2-state.repository";
-import { ZKILLBOARD_FEED_TOKEN } from "./infrastructure/activity/zkillboard-feed.client";
+import { RUN_KILLMAIL_FEED_TOKEN } from "./application/activity/run-killmail-feed.usecase";
 import { UniverseFileRepository } from "./infrastructure/cartography/universe-file.repository";
 import { ShipNameFileRepository } from "./infrastructure/intel/ship-name-file.repository";
 import {
@@ -78,7 +78,28 @@ const app = createAppFromContainer(container, options);
 // zKillboard's feed (the E2E tests do; only one server on this PC can read it).
 if (process.env["YOMAWARI_KILL_FEED"] !== "off") {
   console.log(`zKillboard feed: state in ${R2Z2_STATE_PATH}`);
-  container.resolve(ZKILLBOARD_FEED_TOKEN).start(() => new R2z2StateRepository(R2Z2_STATE_PATH));
+  const feed = container.resolve(RUN_KILLMAIL_FEED_TOKEN);
+  let state: R2z2StateRepository | undefined;
+  try {
+    state = new R2z2StateRepository(R2Z2_STATE_PATH);
+    feed.useState(state);
+    const blocked = feed.blockedUntil();
+    if (blocked !== null) {
+      console.warn(
+        "zKillboard feed: blocked by zKillboard, no request before " + blocked.toISOString(),
+      );
+    }
+    const poll = async () => {
+      const delay = await feed.run();
+      setTimeout(() => {
+        void poll();
+      }, delay);
+    };
+    void poll();
+  } catch (error) {
+    state?.close();
+    console.error("zKillboard feed: off, cannot use its state file:", error);
+  }
 }
 serve({ fetch: app.fetch, port, hostname }, (info) => {
   const host = info.family === "IPv6" ? `[${info.address}]` : info.address;
