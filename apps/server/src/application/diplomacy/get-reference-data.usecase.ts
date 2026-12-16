@@ -16,6 +16,14 @@ export class GetReferenceDataUseCase {
     @inject(SOVEREIGNTY_SOURCE_TOKEN) private readonly sovereignty: SovereigntySource,
   ) {}
 
+  async profilesByName(names: readonly string[]) {
+    const characters = await this.pilots.resolveCharacterIds(names, true);
+    const profiles = await Promise.all(
+      [...characters.values()].map(({ id }) => this.pilots.fetchPilotProfileStrict(id)),
+    );
+    return profiles.filter((profile) => profile !== null);
+  }
+
   profile(characterId: CharacterId) {
     return this.pilots.fetchPilotProfileStrict(characterId);
   }

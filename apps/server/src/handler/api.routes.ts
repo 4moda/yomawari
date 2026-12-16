@@ -19,7 +19,6 @@ import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCATION_PATH } from "@yomawari/shared/location";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
-import { THREAT_GANGS_PATH } from "@yomawari/shared/threat";
 import type { ActivityController } from "../presentation/activity/activity.controller";
 import type { JumpBridgeController } from "../presentation/cartography/jump-bridge.controller";
 import type { MapController } from "../presentation/cartography/map.controller";
@@ -36,7 +35,6 @@ import type { SettingsController } from "../presentation/identity/settings.contr
 import type { IngestController, IngestReply } from "../presentation/ingestion/ingest.controller";
 import type { IntelController } from "../presentation/intel/intel.controller";
 import type { LocationController } from "../presentation/location/location.controller";
-import type { ThreatController } from "../presentation/threat/threat.controller";
 
 /** What a route reads from a request. */
 export interface ApiRequest {
@@ -100,7 +98,6 @@ export interface ApiControllers {
   readonly settings: Pick<SettingsController, "get" | "update">;
   readonly referenceData?: ReferenceDataController;
   readonly activity: Pick<ActivityController, "systems">;
-  readonly threat: Pick<ThreatController, "gangs">;
   readonly location: Pick<LocationController, "current">;
   readonly gameClient: Pick<GameClientController, "online" | "waypoint" | "information">;
   readonly ingest: Pick<IngestController, "refuse" | "post">;
@@ -433,6 +430,18 @@ export function createApiRoutes(
     },
     {
       method: "GET",
+      path: "/api/v1/characters",
+      access: "session",
+      responses: [200, 400, 401, 503],
+      handle: ({ query, queries }) =>
+        privateReply(
+          controllers.referenceData?.profilesByName(
+            queries?.["name"] ?? (query["name"] === undefined ? [] : [query["name"]]),
+          ) ?? apiError("unavailable", "Data unavailable"),
+        ),
+    },
+    {
+      method: "GET",
       path: "/api/v1/characters/:characterId",
       access: "session",
       responses: [200, 401, 404, 503],
@@ -500,23 +509,6 @@ export function createApiRoutes(
       access: "session",
       responses: [200, 401, 503],
       handle: () => privateReply(controllers.activity.systems()),
-    },
-    {
-      method: "GET",
-      path: THREAT_GANGS_PATH,
-      access: "session",
-      responses: [200, 401, 503],
-      handle: async ({ cookies }) => {
-        // Logged in, the viewer's own intel is used and their friends are left out.
-        const { token, clearSession } = await auth.esiToken(cookieValues(cookies));
-        const body = await controllers.threat.gangs(token);
-        return {
-          status: statusOf(body),
-          body,
-          cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
-          noStore: true,
-        };
-      },
     },
     {
       method: "GET",

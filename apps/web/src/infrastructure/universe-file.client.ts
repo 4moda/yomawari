@@ -36,8 +36,10 @@ const universeFileSchema: z.ZodType<UniverseFile> = z.object({
 export class UniverseFileClient implements UniverseSource {
   constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
 
-  async load(): Promise<UniverseFile> {
-    const response = await this.fetchFn(UNIVERSE_FILE_URL);
+  async load(signal?: AbortSignal): Promise<UniverseFile> {
+    const response = signal
+      ? await this.fetchFn(UNIVERSE_FILE_URL, { signal })
+      : await this.fetchFn(UNIVERSE_FILE_URL);
     if (!response.ok) {
       throw new Error(`Cannot fetch ${UNIVERSE_FILE_URL}: HTTP ${String(response.status)}`);
     }

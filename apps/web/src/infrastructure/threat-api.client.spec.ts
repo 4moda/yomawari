@@ -1,98 +1,172 @@
 import { describe, expect, it, vi } from "vitest";
-import type { GangsResponse } from "@yomawari/shared/threat";
 import { ThreatApiClient } from "./threat-api.client";
+import { IntelApiClient } from "./intel-api.client";
+import { UniverseFileClient } from "./universe-file.client";
+import type { UniverseFile } from "@yomawari/shared/universe";
 
-function answering(status: number, body: unknown) {
-  return vi.fn<typeof fetch>(() => Promise.resolve(Response.json(body, { status })));
-}
-
-const sample: GangsResponse = {
-  gangs: [
+const participant = (characterId: number) => ({
+  characterId,
+  corporationId: 100,
+  allianceId: null,
+  shipTypeId: 42,
+  shipGroupId: 541,
+});
+const latest = {
+  v: 1,
+  generatedAt: "2026-12-09T10:00:00.000Z",
+  names: {},
+  tickers: {},
+  coverage: {
+    since: "2026-12-09T08:00:00.000Z",
+    collectingSince: "2026-12-09T08:00:00.000Z",
+    caughtUp: true,
+    gaps: [],
+  },
+  killmails: [
     {
-      id: "gang-1",
-      memberCount: 6,
-      memberIds: [101, 102, 103, 104, 105, 106],
-      lastSystemId: 30002813,
-      lastSystemName: "Tama",
-      lastSeenAt: "2026-12-09T09:30:00.000Z",
-      lastSource: "killmail",
-      capabilities: ["interdictor", "cyno"],
-      confidence: 0.9,
-      sightings: [
-        {
-          systemId: 30002813,
-          systemName: "Tama",
-          observedAt: "2026-12-09T09:30:00.000Z",
-          source: "killmail",
-        },
-      ],
+      id: 1,
+      sequence: 1,
+      systemId: 300,
+      occurredAt: "2026-12-09T09:30:00.000Z",
+      totalValue: 1,
+      victim: participant(4),
+      attackers: [participant(1), participant(2), participant(3)],
     },
   ],
-  observedAt: "2026-12-09T09:35:00.000Z",
 };
 
 describe("ThreatApiClient", () => {
-  it("loads active gangs with GET", async () => {
-    const fetchFn = answering(200, sample);
-
-    const result = await new ThreatApiClient(fetchFn).gangs();
-
-    expect(fetchFn).toHaveBeenCalledWith("/api/threats/gangs");
-    expect(result).toEqual({ kind: "ok", value: sample });
-  });
-
-  it("accepts an empty gangs list", async () => {
-    const empty: GangsResponse = { gangs: [], observedAt: "2026-12-09T09:35:00.000Z" };
-
-    expect(await new ThreatApiClient(answering(200, empty)).gangs()).toEqual({
-      kind: "ok",
-      value: empty,
-    });
-  });
-
-  it.each([
-    ["unavailable", 503, "unavailable", "Upstream unreachable"],
-    ["internal", 500, "internal", "Oops"],
-  ] as const)("returns the %s error code from an error body", async (_name, status, code, msg) => {
-    const fetchFn = answering(status, { error: { code, message: msg } });
-
-    expect(await new ThreatApiClient(fetchFn).gangs()).toEqual({ kind: "error", code });
-  });
-
-  it.each([
-    ["missing gangs list", 200, { observedAt: "2026-12-09T09:35:00.000Z" }],
-    ["missing observedAt", 200, { gangs: [] }],
-    [
-      "unknown capability",
-      200,
-      { ...sample, gangs: [{ ...sample.gangs[0], capabilities: ["superweapon"] }] },
-    ],
-    [
-      "confidence out of range",
-      200,
-      { ...sample, gangs: [{ ...sample.gangs[0], confidence: 1.5 }] },
-    ],
-    ["a failed status without an error body", 502, sample],
-  ])("treats %s as internal", async (_name, status, body) => {
-    expect(await new ThreatApiClient(answering(status, body)).gangs()).toEqual({
+  it.each(["profile", "contacts"])("finishes with degraded data when %s hangs", async (hanging) => {
+    vi.spyOn(UniverseFileClient.prototype, "load").mockResolvedValue({
+      systems: [],
+    } as unknown as UniverseFile);
+    vi.spyOn(IntelApiClient.prototype, "reports").mockResolvedValue({
       kind: "error",
-      code: "internal",
+      code: "unavailable",
     });
+    const controller = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
+    const fetchFn = vi.fn<typeof fetch>((url, init) => {
+      const path = typeof url === "string" ? url : "";
+      if (path.includes("sessions/current"))
+        return Promise.resolve(Response.json({ session: { characterId: 9999 } }));
+      if (path.includes("latest.json")) return Promise.resolve(Response.json(latest));
+      const isContact = path.endsWith("contact-lists");
+      if (isContact === (hanging === "contacts")) {
+        return new Promise((_resolve, reject) => {
+          if (init?.signal?.aborted) reject(new Error("aborted"));
+          else
+            init?.signal?.addEventListener("abort", () => {
+              reject(new Error("aborted"));
+            });
+        });
+      }
+      return Promise.resolve(
+        Response.json(
+          isContact ? { contactLists: [] } : { corporationId: 98000001, allianceId: null },
+        ),
+      );
+    });
+    const result = new ThreatApiClient(fetchFn).gangs();
+    await vi.waitFor(() => {
+      expect(
+        fetchFn.mock.calls.some(
+          ([url]) =>
+            typeof url === "string" &&
+            url.includes(hanging === "contacts" ? "contact-lists" : "/9999"),
+        ),
+      ).toBe(true);
+    });
+    controller.abort();
+    expect((await result).kind).toBe("ok");
+    vi.restoreAllMocks();
   });
-
-  it("treats a failed request or non-JSON body as internal", async () => {
-    const offline = vi.fn<typeof fetch>(() => Promise.reject(new TypeError("Failed to fetch")));
-    const notJson = vi.fn<typeof fetch>(() =>
-      Promise.resolve(new Response("<html>error</html>", { status: 500 })),
+  it("detects a gang from published kills in the browser", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-09T10:00:00.000Z"));
+    vi.spyOn(UniverseFileClient.prototype, "load").mockResolvedValue({
+      systems: [{ id: 300, name: "Example" }],
+    } as unknown as UniverseFile);
+    const fetchFn = vi.fn<typeof fetch>((url) =>
+      Promise.resolve(
+        Response.json(
+          typeof url === "string" && url.includes("sessions/current") ? { session: null } : latest,
+        ),
+      ),
     );
-
-    expect(await new ThreatApiClient(offline).gangs()).toEqual({
-      kind: "error",
-      code: "internal",
+    const result = await new ThreatApiClient(fetchFn).gangs();
+    expect(result.kind).toBe("ok");
+    if (result.kind === "ok")
+      expect(result.value.gangs).toMatchObject([
+        { memberIds: [1, 2, 3], lastSystemName: "Example", capabilities: ["interdictor"] },
+      ]);
+    expect(
+      fetchFn.mock.calls.some(
+        ([url]) => typeof url === "string" && url.includes("/api/threats/gangs"),
+      ),
+    ).toBe(false);
+    vi.useRealTimers();
+  });
+  it("uses personalized intel and excludes friends from gangs", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-09T10:00:00.000Z"));
+    vi.spyOn(UniverseFileClient.prototype, "load").mockResolvedValue({
+      systems: [{ id: 300, name: "Example" }],
+    } as unknown as UniverseFile);
+    const pilot = (characterId: number, corporationId: number) => ({
+      characterId,
+      name: `Pilot ${String(characterId)}`,
+      corporationId,
+      corporationName: null,
+      allianceId: null,
+      allianceName: null,
+      ticker: null,
+      friendly: corporationId === 98000001,
     });
-    expect(await new ThreatApiClient(notJson).gangs()).toEqual({
+    vi.spyOn(IntelApiClient.prototype, "reports").mockResolvedValue({
+      kind: "ok",
+      value: {
+        observedAt: "2026-12-09T10:00:00.000Z",
+        personalized: true,
+        reports: [
+          {
+            systemId: 300,
+            gateSystemId: null,
+            reportedAt: "2026-12-09T09:50:00.000Z",
+            status: "sighting",
+            pilots: [pilot(1, 100), pilot(2, 100), pilot(3, 100), pilot(4, 98000001)],
+            ships: [],
+            count: null,
+            notes: [],
+          },
+        ],
+      },
+    });
+    const fetchFn = vi.fn<typeof fetch>((url) => {
+      const path = typeof url === "string" ? url : "";
+      if (path.includes("sessions/current"))
+        return Promise.resolve(Response.json({ session: { characterId: 9999 } }));
+      if (path.endsWith("contact-lists"))
+        return Promise.resolve(Response.json({ contactLists: [] }));
+      if (path.endsWith("/9999"))
+        return Promise.resolve(Response.json({ corporationId: 98000001, allianceId: null }));
+      return Promise.resolve(Response.json(latest));
+    });
+    const result = await new ThreatApiClient(fetchFn).gangs();
+    expect(result.kind).toBe("ok");
+    if (result.kind === "ok")
+      expect(result.value.gangs).toMatchObject([{ memberIds: [1, 2, 3], lastSource: "intel" }]);
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  it("reports unavailable when the published file cannot be read", async () => {
+    vi.spyOn(UniverseFileClient.prototype, "load").mockResolvedValue({
+      systems: [],
+    } as unknown as UniverseFile);
+    const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 503 })));
+    expect(await new ThreatApiClient(fetchFn).gangs()).toEqual({
       kind: "error",
-      code: "internal",
+      code: "unavailable",
     });
   });
 });

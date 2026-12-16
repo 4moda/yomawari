@@ -1,0 +1,16 @@
+meta {
+  name: Character lookup rejects empty names
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/api/v1/characters?name=
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.code: eq badRequest
+}

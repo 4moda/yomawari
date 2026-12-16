@@ -13,6 +13,10 @@ export interface PilotProfileData {
 
 /** Reads a profile, distinguishing unknown characters from upstream failures. */
 export interface PilotProfileSource {
+  resolveCharacterIds(
+    names: readonly string[],
+    strict?: boolean,
+  ): Promise<ReadonlyMap<string, { readonly id: CharacterId; readonly name: string }>>;
   fetchPilotProfileStrict(characterId: CharacterId): Promise<PilotProfileData | null>;
 }
 

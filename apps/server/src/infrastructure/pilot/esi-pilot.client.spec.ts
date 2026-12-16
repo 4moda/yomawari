@@ -67,6 +67,16 @@ describe("EsiPilotClient.resolveCharacterIds", () => {
     expect(fetchFn.mock.calls[1]?.[1]?.body).toBe(JSON.stringify(["Gamma Pilot"]));
   });
 
+  it("rejects upstream failures in strict name resolution", async () => {
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({}, { status: 503 }))
+      .mockResolvedValueOnce(jsonResponse({ characters: [{ id: "bad" }] }));
+    const client = new EsiPilotClient(fetchFn, () => BASE_TIME);
+    await expect(client.resolveCharacterIds(["Alpha"], true)).rejects.toThrow();
+    await expect(client.resolveCharacterIds(["Alpha"], true)).rejects.toThrow();
+  });
+
   it("degrades gracefully to an empty map on ESI error or invalid JSON", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const fetchFn = vi
