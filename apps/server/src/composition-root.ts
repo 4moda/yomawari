@@ -19,7 +19,8 @@ import {
 } from "./application/game-client/game-client.port";
 import { GAME_CLIENT_CONTROLLER_TOKEN } from "./presentation/game-client/game-client.controller";
 import { createApiRoutes } from "./handler/api.routes";
-import { createHttpHandler } from "./handler/http.handler";
+import { createHttpHandler, mountKillmailFiles } from "./handler/http.handler";
+import { KILLMAIL_FILES_TOKEN } from "./application/activity/killmail-files.port";
 import { HEALTH_CONTROLLER_TOKEN } from "./presentation/health/health.controller";
 import type { ShipNames } from "./infrastructure/intel/ship-name.loader";
 import { INGEST_CONTROLLER_TOKEN } from "./presentation/ingestion/ingest.controller";
@@ -121,7 +122,14 @@ export function createAppFromContainer(
     },
     { secureCookies: options.secureCookies },
   );
-  return createHttpHandler(routes, { webOrigin: new URL(options.webUrl).origin });
+  const app = createHttpHandler(routes, { webOrigin: new URL(options.webUrl).origin });
+  mountKillmailFiles(
+    app,
+    container.resolve(KILLMAIL_FILES_TOKEN),
+    container.resolve(AUTH_CONTROLLER_TOKEN),
+    options.secureCookies,
+  );
+  return app;
 }
 
 /** Builds the HTTP app: resolves controllers from the DI container, wires routes and handler. */
