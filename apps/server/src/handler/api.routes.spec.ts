@@ -17,7 +17,7 @@ import {
   GAME_WAYPOINT_PATH,
 } from "@yomawari/shared/game-client";
 import { HEALTH_PATH } from "@yomawari/shared/health";
-import { INGEST_EVENTS_PATH, INGEST_MAX_BODY_BYTES } from "@yomawari/shared/ingest";
+import { INGEST_EVENTS_PATH } from "@yomawari/shared/ingest";
 import { INTEL_REPORTS_PATH } from "@yomawari/shared/intel";
 import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCATION_PATH } from "@yomawari/shared/location";
@@ -204,42 +204,6 @@ const gameClient: ApiControllers["gameClient"] = {
     ),
 };
 
-const ingest: ApiControllers["ingest"] = {
-  refuse: (cookies) =>
-    Promise.resolve(
-      cookies.session === "s1"
-        ? null
-        : {
-            body: apiError("unauthorized", "Login required"),
-            clearSession: cookies.session !== undefined,
-          },
-    ),
-  post: (cookies, body) =>
-    Promise.resolve(
-      cookies.session === "s1"
-        ? {
-            body:
-              body === "bad"
-                ? apiError("badRequest", "invalid")
-                : { accepted: 1, duplicates: 0, ignored: 0 },
-            clearSession: false,
-          }
-        : {
-            body: apiError("unauthorized", "Login required"),
-            clearSession: cookies.session !== undefined,
-          },
-    ),
-};
-
-const intel: ApiControllers["intel"] = {
-  reports: (query, characterId, viewer) =>
-    Promise.resolve({
-      reports: [],
-      personalized: viewer !== null,
-      observedAt: `${String(characterId)} ${query["minutes"] ?? ""}`,
-    }),
-};
-
 const controllers = {
   health: new HealthController(),
   map,
@@ -250,8 +214,6 @@ const controllers = {
   activity,
   location,
   gameClient,
-  ingest,
-  intel,
 };
 const routes = createApiRoutes(controllers, { secureCookies: false });
 
@@ -325,49 +287,10 @@ describe("createApiRoutes", () => {
     });
   });
 
-  it("routes GET /api/intel/reports to the logged-in character's own reports only", async () => {
-    const reports = find("GET", INTEL_REPORTS_PATH);
-
-    expect(
-      await reports.handle({ query: { minutes: "30" }, cookies: { yomawari_session: "s1" } }),
-    ).toEqual({
-      status: 200,
-      body: { reports: [], personalized: true, observedAt: "90000001 30" },
-      cookies: [],
-      noStore: true,
-    });
-    expect(await reports.handle({ query: {}, cookies: {} })).toMatchObject({
-      status: 401,
-      noStore: true,
-    });
-  });
-
-  it("routes POST /api/ingest/events with its own body limit, noStore and cookie cleanup", async () => {
-    const ingest = find("POST", INGEST_EVENTS_PATH);
-
-    expect(ingest.maxBodyBytes).toBe(INGEST_MAX_BODY_BYTES);
-    expect(await ingest.handle({ query: {}, cookies: { yomawari_session: "s1" } })).toEqual({
-      status: 200,
-      body: { accepted: 1, duplicates: 0, ignored: 0 },
-      cookies: [],
-      noStore: true,
-    });
-    expect(
-      await ingest.handle({ query: {}, cookies: { yomawari_session: "s1" }, body: "bad" }),
-    ).toMatchObject({ status: 400 });
-    expect(await ingest.handle({ query: {}, cookies: { yomawari_session: "old" } })).toMatchObject({
-      status: 401,
-      cookies: [{ name: "yomawari_session", value: "", maxAgeSeconds: 0 }],
-    });
-    // Before the body is read, only a sender without a login is turned away.
-    expect(await ingest.refuse?.({ query: {}, cookies: { yomawari_session: "s1" } })).toBeNull();
-    expect(
-      await ingest.refuse?.({ query: {}, cookies: { yomawari_session: "old" } }),
-    ).toMatchObject({
-      status: 401,
-      cookies: [{ name: "yomawari_session", value: "", maxAgeSeconds: 0 }],
-      noStore: true,
-    });
+  it("returns 404 for the retired Intel routes", async () => {
+    const app = createHttpHandler(routes, { webOrigin: "http://localhost:5173" });
+    expect((await app.request(INTEL_REPORTS_PATH)).status).toBe(404);
+    expect((await app.request(INGEST_EVENTS_PATH, { method: "POST" })).status).toBe(404);
   });
 
   it("gives 400 for badRequest, 404 for notFound and 500 for internal", async () => {
