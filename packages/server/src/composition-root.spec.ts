@@ -1,3 +1,4 @@
+import { createAwsHttpApiHandler, type AwsHttpApiEvent } from "./handler/aws-http-api.handler";
 import { createNodeHttpServer } from "./handler/http.handler";
 import { once } from "node:events";
 import WebSocket from "ws";
@@ -1201,5 +1202,151 @@ describe("local event stream", () => {
     } finally {
       await close();
     }
+  });
+});
+
+describe("createAwsHttpApiHandler smoke with createApp", () => {
+  function v2Event(
+    rawPath: string,
+    options: {
+      readonly method?: string;
+      readonly rawQueryString?: string;
+      readonly cookies?: readonly string[];
+      readonly headers?: Readonly<Record<string, string>>;
+      readonly body?: string;
+      readonly isBase64Encoded?: boolean;
+    } = {},
+  ): AwsHttpApiEvent {
+    const method = options.method ?? "GET";
+    return {
+      version: "2.0",
+      routeKey: "ANY /api/{proxy+}",
+      rawPath,
+      rawQueryString: options.rawQueryString ?? "",
+      ...(options.cookies !== undefined ? { cookies: options.cookies } : {}),
+      headers: { host: "app.example.test", ...options.headers },
+      pathParameters: { proxy: rawPath.replace(/^\/api\//, "") },
+      ...(options.body !== undefined ? { body: options.body } : {}),
+      isBase64Encoded: options.isBase64Encoded ?? false,
+      requestContext: {
+        accountId: "123456789012",
+        apiId: "smokeapi",
+        domainName: "app.example.test",
+        domainPrefix: "app",
+        http: {
+          method,
+          path: rawPath,
+          protocol: "HTTP/1.1",
+          sourceIp: "198.51.100.1",
+          userAgent: "vitest",
+        },
+        requestId: "smoke-req",
+        routeKey: "ANY /api/{proxy+}",
+        stage: "$default",
+        time: "18/Dec/2026:00:00:00 +0000",
+        timeEpoch: 1797552000000,
+      },
+    };
+  }
+
+  function cookiePair(setCookie: string): string {
+    return setCookie.split(";", 1)[0] ?? "";
+  }
+
+  it("serves health, SSO login/callback cookies, authenticated base64 PUT, and 204 logout over payload v2", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const webUrl = "https://app.example.test";
+    const app = createApp(starMap, {
+      registerStorage: registerMemoryStorage,
+      sso,
+      webUrl,
+      secureCookies: true,
+      version: "v-smoke",
+    });
+    const invoke = createAwsHttpApiHandler(app);
+
+    const health = await invoke(v2Event(HEALTH_PATH));
+    expect(health.statusCode).toBe(200);
+    expect(health.isBase64Encoded).toBe(false);
+    expect(JSON.parse(health.body)).toEqual({ status: "ok", version: "v-smoke" });
+
+    const login = await invoke(v2Event(AUTH_LOGIN_PATH));
+    expect(login.statusCode).toBe(302);
+    expect(login.headers["location"]).toBe("https://sso.test/authorize");
+    expect(login.cookies?.length).toBe(1);
+    expect(Object.keys(login.headers).map((k) => k.toLowerCase())).not.toContain("set-cookie");
+    const loginCookie = cookiePair(login.cookies?.[0] ?? "");
+
+    const callback = await invoke(
+      v2Event(AUTH_CALLBACK_PATH, {
+        rawQueryString: "code=good&state=st",
+        cookies: [loginCookie],
+      }),
+    );
+    expect(callback.statusCode).toBe(302);
+    expect(callback.headers["location"]).toBe(`${webUrl}/`);
+    expect(callback.cookies?.length).toBe(2);
+    expect(Object.keys(callback.headers).map((k) => k.toLowerCase())).not.toContain("set-cookie");
+    const sessionCookie = cookiePair(
+      callback.cookies?.find((c) => c.startsWith("__Host-yomawari_session=")) ?? "",
+    );
+
+    const me = await invoke(v2Event(AUTH_ME_PATH, { cookies: [sessionCookie] }));
+    expect(me.statusCode).toBe(200);
+    const meBody = JSON.parse(me.body) as AuthMeResponse;
+    expect(meBody.session?.characterId).toBe(90000001);
+
+    const settingsPayload = {
+      intelChannels: ["delve.intel"],
+      watchRange: 4,
+      locale: "en",
+      reportMinutes: 10,
+      alertJumps: 5,
+      alertSound: true,
+    };
+
+    const unauthSettings = await invoke(
+      v2Event(settingsPath(90000001), {
+        method: "PUT",
+        headers: { origin: webUrl, "content-type": "application/json" },
+        body: "{not json",
+      }),
+    );
+    expect(unauthSettings.statusCode).toBe(401);
+
+    const crossOriginSettings = await invoke(
+      v2Event(settingsPath(90000001), {
+        method: "PUT",
+        cookies: [sessionCookie],
+        headers: { origin: "https://evil.test", "content-type": "application/json" },
+        body: JSON.stringify(settingsPayload),
+      }),
+    );
+    expect(crossOriginSettings.statusCode).toBe(403);
+
+    const updated = await invoke(
+      v2Event(settingsPath(90000001), {
+        method: "PUT",
+        cookies: [sessionCookie],
+        headers: { origin: webUrl, "content-type": "application/json" },
+        body: Buffer.from(JSON.stringify(settingsPayload), "utf-8").toString("base64"),
+        isBase64Encoded: true,
+      }),
+    );
+    expect(updated.statusCode).toBe(200);
+    expect(JSON.parse(updated.body)).toEqual(settingsPayload);
+
+    const logout = await invoke(
+      v2Event(AUTH_LOGOUT_PATH, {
+        method: "DELETE",
+        cookies: [sessionCookie],
+        headers: { origin: webUrl },
+      }),
+    );
+    expect(logout.statusCode).toBe(204);
+    expect(logout.body).toBe("");
+    expect(logout.cookies?.some((c) => c.startsWith("__Host-yomawari_session=; Max-Age=0"))).toBe(
+      true,
+    );
   });
 });

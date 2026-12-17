@@ -54,12 +54,14 @@ module.exports = {
     // --- server: packages/server/src/<layer>/<context>/ ---
     {
       name: "server-hono-only-in-http-handler",
-      comment: "Only handler/http.handler.ts imports Hono (main.ts starts the server).",
+      comment:
+        "Only handler/http.handler.ts and handler/aws-http-api.handler.ts import Hono (main.ts starts the server).",
       severity: "error",
       from: {
         path: "^packages/server/src/",
         pathNot: [
           "^packages/server/src/handler/http[.]handler[.]ts$",
+          "^packages/server/src/handler/aws-http-api[.]handler[.]ts$",
           "^packages/server/src/main[.]ts$",
           "^packages/server/src/composition-root[.]ts$",
         ],
