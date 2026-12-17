@@ -118,39 +118,6 @@ import {
 } from "../presentation/game-client/game-client.controller";
 import { PILOT_PROFILE_SOURCE_TOKEN } from "../application/diplomacy/pilot-profile-source.port";
 import { EsiPilotClient } from "../infrastructure/pilot/esi-pilot.client";
-import { INGEST_AUTHENTICATOR_TOKEN } from "../application/ingestion/ingest-authenticator.port";
-import {
-  INGEST_EVENTS_USECASE_TOKEN,
-  IngestEventsUseCase,
-} from "../application/ingestion/ingest-events.usecase";
-import { INTEL_CHANNEL_SOURCE_TOKEN } from "../application/ingestion/intel-channel-source.port";
-import { INTEL_MESSAGE_SINK_TOKEN } from "../application/ingestion/intel-message-sink.port";
-import { SEEN_LINE_REPOSITORY_TOKEN } from "../application/ingestion/seen-line-repository.port";
-import {
-  INTEL_INTERPRETER_TOKEN,
-  RECEIVE_INTEL_USECASE_TOKEN,
-  ReceiveIntelUseCase,
-} from "../application/intel/receive-intel.usecase";
-import { CHARACTER_NAME_SOURCE_TOKEN } from "../application/intel/character-name-source.port";
-import {
-  GET_INTEL_REPORTS_USECASE_TOKEN,
-  GetIntelReportsUseCase,
-} from "../application/intel/get-intel-reports.usecase";
-import {
-  GET_INTEL_SIGHTINGS_USECASE_TOKEN,
-  GetIntelSightingsUseCase,
-} from "../application/intel/get-intel-sightings.usecase";
-import { INTEL_DIRECTORY_TOKEN } from "../application/intel/intel-directory.port";
-import { INTEL_FRIEND_SOURCE_TOKEN } from "../application/intel/intel-friend-source.port";
-import { INTEL_REPORT_REPOSITORY_TOKEN } from "../application/intel/intel-report-repository.port";
-import { SPEAKER_REPORT_REPOSITORY_TOKEN } from "../application/intel/speaker-report-repository.port";
-import { createIntelDictionary } from "@yomawari/domain/intel/intel-dictionary.value";
-import { IntelInterpreter } from "@yomawari/domain/intel/intel-interpreter.service";
-import { MemorySeenLineRepository } from "../infrastructure/ingestion/memory-seen-line.repository";
-import { EsiCharacterNamesClient } from "../infrastructure/intel/esi-character-names.client";
-import { EsiAffiliationClient } from "../infrastructure/intel/esi-affiliation.client";
-import { MemoryIntelReportRepository } from "../infrastructure/intel/memory-intel-report.repository";
-import { MemorySpeakerReportRepository } from "../infrastructure/intel/memory-speaker-report.repository";
 import type { ShipNames } from "../infrastructure/intel/ship-name.loader";
 
 /** Runtime inputs shared across all storage/deployment environments. */
@@ -266,79 +233,6 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(KNOWN_TARGETS_TOKEN, { useFactory: (c) => c.resolve(JUMP_GRAPH_TOKEN) });
   container.register(CONTROL_GAME_CLIENT_USECASE_TOKEN, { useClass: ControlGameClientUseCase });
   container.register(GAME_CLIENT_CONTROLLER_TOKEN, { useClass: GameClientController });
-
-  // Intel — kept in memory only, whatever the storage (docs/domain/contexts.md).
-  container.register(INTEL_INTERPRETER_TOKEN, {
-    useFactory: (c) =>
-      new IntelInterpreter(
-        createIntelDictionary(
-          c.resolve(JUMP_GRAPH_TOKEN).systems(),
-          inputs.ships.map(({ id, names }) => ({ id, names: [names.en, names.ja, names.zh] })),
-        ),
-      ),
-  });
-  container.register(SPEAKER_REPORT_REPOSITORY_TOKEN, { useClass: MemorySpeakerReportRepository });
-  container.register(CHARACTER_NAME_SOURCE_TOKEN, { useClass: EsiCharacterNamesClient });
-  container.register(INTEL_REPORT_REPOSITORY_TOKEN, { useClass: MemoryIntelReportRepository });
-  container.register(RECEIVE_INTEL_USECASE_TOKEN, { useClass: ReceiveIntelUseCase });
-  // Intel's ports are bridged to Activity (names, ship groups) and Diplomacy (friends).
-  container.register(INTEL_DIRECTORY_TOKEN, {
-    useFactory: (c) => {
-      const affiliations = new EsiAffiliationClient();
-      const names = c.resolve(ENTITY_NAME_SOURCE_TOKEN);
-      const shipGroups = c.resolve(SHIP_GROUP_SOURCE_TOKEN);
-      const tickers = c.resolve(TICKER_SOURCE_TOKEN);
-      return {
-        knownTickers: (corporationIds, allianceIds) =>
-          tickers.knownTickers(corporationIds, allianceIds),
-        affiliationsOf: (ids) => affiliations.affiliationsOf(ids),
-        resolveNames: (ids) => names.resolveNames(ids),
-        resolveShipGroups: (ids) => shipGroups.resolveShipGroups(ids),
-      };
-    },
-  });
-  container.register(INTEL_FRIEND_SOURCE_TOKEN, {
-    useFactory: (c) => {
-      const relations = c.resolve(GET_VIEWER_RELATIONS_USECASE_TOKEN);
-      return { friendsOf: (viewer) => relations.execute(viewer) };
-    },
-  });
-  container.register(GET_INTEL_REPORTS_USECASE_TOKEN, { useClass: GetIntelReportsUseCase });
-  container.register(GET_INTEL_SIGHTINGS_USECASE_TOKEN, { useClass: GetIntelSightingsUseCase });
-
-  // Ingestion — composition bridges its ports to Identity and Intel.
-  container.register(INGEST_AUTHENTICATOR_TOKEN, {
-    useFactory: (c) => {
-      const sessions = c.resolve(SESSION_USECASE_TOKEN);
-      return {
-        authenticate: async ({ sessionSecret }) => {
-          const session = await sessions.current(sessionSecret);
-          return session === null ? null : { characterId: session.characterId };
-        },
-      };
-    },
-  });
-  container.register(INTEL_CHANNEL_SOURCE_TOKEN, {
-    useFactory: (c) => {
-      const settings = c.resolve(SETTINGS_USECASE_TOKEN);
-      return {
-        channelsOf: async (characterId) =>
-          (await settings.getForCharacter(characterId)).intelChannels,
-      };
-    },
-  });
-  container.register(INTEL_MESSAGE_SINK_TOKEN, {
-    useFactory: (c) => {
-      const intel = c.resolve(RECEIVE_INTEL_USECASE_TOKEN);
-      return {
-        receive: async (ownerId, messages) => {
-          await intel.execute(ownerId, messages);
-        },
-      };
-    },
-  });
-  container.register(SEEN_LINE_REPOSITORY_TOKEN, { useClass: MemorySeenLineRepository });
-  container.register(INGEST_EVENTS_USECASE_TOKEN, { useClass: IngestEventsUseCase });
 
   // Health
   container.register(APP_VERSION_TOKEN, { useValue: inputs.version ?? "dev" });
