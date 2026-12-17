@@ -1,0 +1,81 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  yomawari common S3 buckets stack (B2 #179): consolidated stack for all
+  common S3 buckets (currently ArtifactsBucket only — private, encrypted,
+  versioned, retained, TLS-only access, collision-safe generated naming).
+
+Resources:
+  # Private, versioned CI artifact bucket for immutable Lambda bundles and
+  # versioned web releases (releases/<tag>/) promoted from dev to prd and kept
+  # for rollback (ADR 0021). BucketName is omitted so CloudFormation generates
+  # a globally unique, collision-safe name. Lifecycle rules never expire
+  # objects or noncurrent versions; only incomplete multipart uploads are aborted.
+  ArtifactsBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: AbortIncompleteMultipartUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+      Tags:
+        - Key: Owner
+          Value: eve
+        - Key: Service
+          Value: yomawari
+
+  # Enforce TLS-only access on the CI artifact bucket. Retained alongside the
+  # bucket so stack deletion or replacement never leaves a retained bucket
+  # without its transport-security guardrail.
+  ArtifactsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket:
+        Ref: ArtifactsBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - Fn::GetAtt:
+                  - ArtifactsBucket
+                  - Arn
+              - Fn::Sub: "${ArtifactsBucket.Arn}/*"
+            Condition:
+              Bool:
+                "aws:SecureTransport": false
+
+Outputs:
+  ArtifactsBucketName:
+    Description: Name of the private versioned CI artifact S3 bucket.
+    Value:
+      Ref: ArtifactsBucket
+
+  ArtifactsBucketArn:
+    Description: ARN of the private versioned CI artifact S3 bucket.
+    Value:
+      Fn::GetAtt:
+        - ArtifactsBucket
+        - Arn

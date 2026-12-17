@@ -1,0 +1,133 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  yomawari common monthly AWS Budgets cost alert stack (B2 #179, B1 #178,
+  B6 #183): opt-in monthly ACTUAL cost notification filtered to tags
+  Owner=eve and Service=yomawari via FilterExpression (notification-only, not
+  a spending cap).
+
+Parameters:
+  EnableMonthlyBudget:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "false"
+      - "true"
+    Description: >-
+      Opt-in switch to create the tag-filtered monthly AWS Budgets cost alert.
+      Defaults to "false" to avoid double ownership with B1's manually created
+      budget. AWS Budgets sends alerts only and is not a spending cap.
+
+  MonthlyBudgetLimitUsd:
+    Type: Number
+    Default: 10
+    MinValue: 1
+    MaxValue: 1000
+    ConstraintDescription: >-
+      Monthly AWS Budgets alert amount in USD (1-1000). Inert and unused while
+      EnableMonthlyBudget is "false"; override with your chosen monthly alert
+      amount when setting EnableMonthlyBudget to "true".
+
+  BudgetAlertEmail:
+    Type: String
+    Default: ""
+    NoEcho: true
+    MaxLength: 254
+    AllowedPattern: "^(|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})$"
+    ConstraintDescription: >-
+      Leave empty when EnableMonthlyBudget is "false", or supply an operator
+      email address for monthly AWS Budgets alerts when EnableMonthlyBudget is
+      "true".
+
+  MonthlyBudgetAlertThresholdPercent:
+    Type: Number
+    Default: 80
+    MinValue: 1
+    MaxValue: 100
+    ConstraintDescription: >-
+      Percentage of MonthlyBudgetLimitUsd (1-100) above which an ACTUAL monthly
+      cost alert is triggered (GREATER_THAN). Inert and unused while
+      EnableMonthlyBudget is "false".
+
+Rules:
+  MonthlyBudgetRequiresAlertEmail:
+    RuleCondition:
+      Fn::Equals:
+        - Ref: EnableMonthlyBudget
+        - "true"
+    Assertions:
+      - Assert:
+          Fn::Not:
+            - Fn::Equals:
+                - Ref: BudgetAlertEmail
+                - ""
+        AssertDescription: >-
+          BudgetAlertEmail must be an operator-supplied valid email address when
+          EnableMonthlyBudget is "true".
+
+Conditions:
+  CreateMonthlyBudget:
+    Fn::Equals:
+      - Ref: EnableMonthlyBudget
+      - "true"
+
+Resources:
+  # Opt-in monthly AWS Budgets cost alert filtered to Owner=eve AND
+  # Service=yomawari via FilterExpression (legacy CostFilters is intentionally
+  # omitted).
+  # Operational prerequisite: Owner and Service user-defined cost allocation
+  # tags must be activated in AWS Billing and Cost Management for tag-filtered
+  # spend to be attributed to this budget.
+  # Notification-only: AWS Budgets does NOT cap or stop spending.
+  # Keep EnableMonthlyBudget="false" (and skip deploying this stack) while B1's
+  # manually created budget remains active to avoid double ownership.
+  MonthlyCostBudget:
+    Type: AWS::Budgets::Budget
+    Condition: CreateMonthlyBudget
+    Properties:
+      Budget:
+        BudgetName: eve-yomawari-cmn-monthly-cost-alert
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount:
+            Ref: MonthlyBudgetLimitUsd
+          Unit: USD
+        FilterExpression:
+          And:
+            - Tags:
+                Key: Owner
+                Values:
+                  - eve
+                MatchOptions:
+                  - EQUALS
+            - Tags:
+                Key: Service
+                Values:
+                  - yomawari
+                MatchOptions:
+                  - EQUALS
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold:
+              Ref: MonthlyBudgetAlertThresholdPercent
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address:
+                Ref: BudgetAlertEmail
+      ResourceTags:
+        - Key: Owner
+          Value: eve
+        - Key: Service
+          Value: yomawari
+
+Outputs:
+  MonthlyCostBudgetName:
+    Condition: CreateMonthlyBudget
+    Description: >-
+      Name of the opt-in tag-filtered monthly AWS Budgets alert resource
+      (notification-only, not a spending cap).
+    Value:
+      Ref: MonthlyCostBudget

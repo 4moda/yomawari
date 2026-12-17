@@ -5,111 +5,120 @@ Plain AWS CloudFormation templates for yomawari.
 > [!IMPORTANT]
 > **Canonical Infrastructure Design (2026-12-17, Issue #179):** See **[docs/cloud/infrastructure-design.md](../docs/cloud/infrastructure-design.md)** (along with [docs/cloud/architecture.md](../docs/cloud/architecture.md), [ADR 0020](../docs/adr/0020-aws-serverless-and-stacks.md), and [ADR 0021](../docs/adr/0021-blue-green-deploy.md)).
 >
-> **Current Source Status (Un-applied Legacy Layout):** The existing `infra/ci.yaml` (#247, #248) and `infra/app-stateful.yaml` (#249) templates in this directory are **source-only definitions from the previous layout and have NOT been applied to AWS**. Draft PR #251 is held as a legacy draft and will not be merged as-is. Upcoming B2 source work will refactor these into AWS-service-scoped templates (`infra/<cmn|ph>/<aws-service>-<feature>[-<purpose>].template.yaml`), `Phase` (`prd` / `dev`), `eve-yomawari-<prd|dev|cmn>-...` stack names, a single physical DynamoDB table per phase (`eve-yomawari-prd-table` / `eve-yomawari-dev-table`), `Owner: eve` / `Service: yomawari` tags, no CloudFormation `Export`s, and retire `infra/*.spec.ts` while keeping lint/schema validation (`cfn-lint`):
+> **Current Source Status (Split Common Templates + Remaining Legacy):**
 >
-> - `infra/ci.yaml` → common IAM/OIDC, private artifact S3, and opt-in monthly AWS Budgets templates under `infra/cmn/`
-> - `infra/app-stateful.yaml` → per-phase web origin S3, single-table DynamoDB, and session-token KMS templates under `infra/ph/`
-> - Draft `#251` → SQS/DLQ design is a reuse candidate only; its separate WebSocket DynamoDB table proposal is discarded
->
-> The sections below document the existing un-applied source files as currently checked in until that B2 refactor lands.
+> - **Split service-specific common templates (`infra/cmn/`, source-only, AWS un-applied):**
+>   - `infra/cmn/iam-role-ci.template.yaml` (stack: `eve-yomawari-cmn-iam-role-ci`)
+>   - `infra/cmn/s3-bucket.template.yaml` (stack: `eve-yomawari-cmn-s3-bucket`)
+>   - `infra/cmn/budgets-budget-cost-alert.template.yaml` (stack: `eve-yomawari-cmn-budgets-budget-cost-alert`)
+>   - These replace legacy `infra/ci.yaml` and its retired unit test `infra/ci.spec.ts`. Validation relies on `cfn-lint` (`cfn-lint==1.63.0`) rather than CFn unit tests.
+> - **Remaining legacy un-applied source (pending next Phase-side B2 split):**
+>   - `infra/app-stateful.yaml` (#249) and `infra/app-stateful.spec.ts` remain untouched until the next Phase-side B2 unit splits them into `infra/ph/` (web origin S3, single-table DynamoDB `eve-yomawari-prd-table` / `eve-yomawari-dev-table`, and session-token KMS) and retires the remaining `infra/*.spec.ts`.
+>   - Draft PR #251 remains held as a legacy draft (SQS/DLQ design is a reuse candidate only; its separate WebSocket DynamoDB table proposal is discarded).
 
-## `ci.yaml` — Legacy Un-applied CI Stack (B2 #179, Slices 1–2; superseded by `infra/cmn/*`)
+All taggable resources in `infra/cmn/` carry `Owner: eve` and `Service: yomawari`. Templates omit CloudFormation `Export`s and expose only minimal non-secret `Outputs`.
 
-### Scope
+## Common Templates (`infra/cmn/`, B2 #179)
 
-- **Included (Slice 1 — OIDC & Inert Roles):**
-  - Conditional `AWS::IAM::OIDCProvider` for `https://token.actions.githubusercontent.com` (`ClientIdList: ["sts.amazonaws.com"]`).
-  - Two distinct IAM roles (`<StackPrefix>-ci-dev` and `<StackPrefix>-ci-prod`) whose trust policies use `StringEquals` only (no `StringLike`, no wildcards):
+### 1. `infra/cmn/iam-role-ci.template.yaml` (`eve-yomawari-cmn-iam-role-ci`)
+
+- **Scope:**
+  - Conditional `AWS::IAM::OIDCProvider` for `https://token.actions.githubusercontent.com` (`ClientIdList: ["sts.amazonaws.com"]`, `ThumbprintList` omitted because AWS IAM validates GitHub's OIDC endpoint using trusted root CAs).
+  - Reuses an existing account OIDC provider when `ExistingGitHubOidcProviderArn` is supplied (`arn:aws:iam::<ACCOUNT_ID>:oidc-provider/token.actions.githubusercontent.com`). Confirm the existing provider includes `sts.amazonaws.com` in its audience list.
+  - Two separate, intentionally inert IAM roles (`eve-yomawari-dev-ci-role` and `eve-yomawari-prd-ci-role`) with `MaxSessionDuration: 3600` and `StringEquals`-only trust policies (no `StringLike`, no wildcards, fixed repository and environments):
     - `token.actions.githubusercontent.com:aud` = `sts.amazonaws.com`
-    - `token.actions.githubusercontent.com:sub` = `repo:<GitHubRepository>:environment:<DevEnvironmentName|ProdEnvironmentName>`
-  - Canonical lowercase environment name parameters (`DevEnvironmentName`, `ProdEnvironmentName`: `^[a-z0-9_-]{1,64}$`, 1–64 chars) combined with a CloudFormation `Rules` assertion rejecting identical values, preventing case-only collisions for GitHub's case-insensitive Environments.
-- **Included (Slice 2 — CI Artifact Storage & Conditional Monthly Budget Guardrail):**
-  - Private, versioned CI artifact S3 bucket (`ArtifactsBucket`) with:
+    - `token.actions.githubusercontent.com:sub` = `repo:4moda/yomawari:environment:dev` (`DevDeployRole`) or `repo:4moda/yomawari:environment:prd` (`PrdDeployRole`)
+  - **Intentionally inert:** No `ManagedPolicyArns` or inline `Policies` are attached (IAM implicit-denies all actions; `sts:GetCallerIdentity` still works natively for OIDC assumption checks). Least-privilege deploy grants scoped to downstream ARNs will be added in a later B2 slice.
+- **Outputs (no `Export`):** `GitHubOidcProviderArn`, `DevDeployRoleArn`, `PrdDeployRoleArn`.
+- **Prerequisites:**
+  - Configure GitHub Environments named `dev` and `prd` (matching the exact lowercase `sub` claims above). If custom OIDC subject templates are enabled on the repository, verify the emitted `sub` claim format before deploying.
+  - Production approval implementation (including private-repo alternatives if GitHub Environments Required reviewers is unavailable) remains a separate decision per [docs/cloud/infrastructure-design.md](../docs/cloud/infrastructure-design.md).
+
+### 2. `infra/cmn/s3-bucket.template.yaml` (`eve-yomawari-cmn-s3-bucket`)
+
+- **Scope:**
+  - Single consolidated stack for all common S3 buckets of this application (one stack rather than one stack per purpose; Phase-specific web origin and Feed buckets remain separate in `infra/ph/`). Currently only `ArtifactsBucket` exists; any future common buckets would be added here as distinct physical buckets.
+  - Private, versioned CI artifact S3 bucket (`ArtifactsBucket`) with collision-safe CloudFormation-generated naming (`BucketName` omitted):
     - `PublicAccessBlockConfiguration` (all four public-access blocks enabled)
     - Default server-side encryption (`SSEAlgorithm: AES256`)
     - `OwnershipControls` (`ObjectOwnership: BucketOwnerEnforced`, ACLs disabled)
     - `VersioningConfiguration` (`Status: Enabled`)
-    - Explicit `DeletionPolicy: Retain` and `UpdateReplacePolicy: Retain`
-    - `LifecycleConfiguration` that aborts incomplete multipart uploads after 7 days only — **no object or noncurrent-version expiration rules**, preserving immutable Lambda bundles and `releases/<tag>/` web assets needed for `dev` → `prod` promotion and rollback (ADR 0021).
+    - `DeletionPolicy: Retain` and `UpdateReplacePolicy: Retain`
+    - `LifecycleConfiguration` aborting incomplete multipart uploads after 7 days only — **no object or noncurrent-version expiration rules**, preserving immutable Lambda bundles and `releases/<tag>/` web assets needed for `dev` → `prd` promotion and rollback (ADR 0021).
   - TLS-only S3 bucket policy (`ArtifactsBucketPolicy`, also `Retain` on delete/replace) denying all `s3:*` requests where `aws:SecureTransport` is `false`.
-  - Conditional account-level monthly AWS Budgets cost alert (`MonthlyCostBudget`, gated by `EnableMonthlyBudget="true"`; when `EnableMonthlyBudget="false"` — the default — CloudFormation **never creates** a budget resource):
-    - Monthly USD alert limit (`MonthlyBudgetLimitUsd`) is schema-bounded to `1`–`1000` USD (`MinValue: 1`, `MaxValue: 1000`), with a small documented inert default of `10` that is unused while `EnableMonthlyBudget="false"`.
-    - Recipient email (`BudgetAlertEmail`, `NoEcho: true`, empty by default when disabled) is required to be an explicit valid email address when `EnableMonthlyBudget="true"`, enforced by `AllowedPattern` plus CloudFormation `Rules` (`MonthlyBudgetRequiresAlertEmail`).
-    - Triggers an `ACTUAL` monthly cost alert when actual monthly spend is `GREATER_THAN` `MonthlyBudgetAlertThresholdPercent`% of `MonthlyBudgetLimitUsd` (schema-bounded `1`–`100`, default `80`; inert while `EnableMonthlyBudget="false"`).
-    - **Not a spending cap:** AWS Budgets sends alert notifications only and does not block API calls or stop AWS billing.
-- **Intentionally Inert / Deferred to Later Slices:**
-  - **No IAM deploy permissions are attached** to `DevDeployRole` or `ProdDeployRole` (`ManagedPolicyArns` and `Policies` remain omitted, so IAM implicit-denies all actions; `sts:GetCallerIdentity` still works natively in STS to verify OIDC assumption). Least-privilege deploy policies scoped to exact downstream stack/bucket ARNs will be added in a later B2 slice.
-  - Deploy workflows (snapshot → `dev`, semver + approval → `prod`) remain deferred until downstream stacks exist and S1/S2 verification is complete.
+- **Outputs (no `Export`):** `ArtifactsBucketName`, `ArtifactsBucketArn`.
+- **Retention & Reuse:** If a previously retained artifact bucket needs to be brought back under stack management later, use CloudFormation resource import rather than creating a second orphaned bucket.
 
-### Initial Prerequisites
+### 3. `infra/cmn/budgets-budget-cost-alert.template.yaml` (`eve-yomawari-cmn-budgets-budget-cost-alert`)
 
-1. **GitHub Environments & Approvals**
-   Before any workflow assumes these roles, configure two GitHub Environments in **Settings → Environments** using **canonical lowercase names** matching `DevEnvironmentName` and `ProdEnvironmentName` (GitHub Environment names are case-insensitive, while IAM `StringEquals` on the OIDC `sub` claim and CloudFormation's `Fn::Equals` check are exact/case-sensitive):
-   - **`dev`:** Restrict deployment branches/tags to `main` and snapshot tags (`app-v*-snapshot.*`, `feed-v*-snapshot.*`) per ADR 0021. No manual reviewer required.
-   - **`prod`:** Enable **Required reviewers** so every production Canary / 100% cutover requires explicit human approval. Restrict deployment tags to semver release tags (`app-v*`, `feed-v*`, excluding `-snapshot.*`).
-   - **OIDC `sub` claim format:** This template expects GitHub's standard environment subject claim (`repo:<owner>/<repo>:environment:<env>`). If custom OIDC subject templates or immutable subject claims are enabled on the repository, verify the emitted `sub` claim format before deploying.
-2. **AWS Account Billing & IAM Permissions (Operator)**
-   - The operator deploying the `ci` stack needs CloudFormation, IAM, S3, and (if opting into `MonthlyCostBudget`) AWS Budgets permissions in the target account.
-   - Never commit real AWS account IDs, email addresses, credentials, or domain names to the repository.
-
-### Migration & Reuse Guidance (No Automatic Execution)
-
-#### Reusing an Existing GitHub OIDC Provider
-
-AWS IAM allows **only one** OIDC provider for `https://token.actions.githubusercontent.com` per AWS account.
-
-- **If the account already has one:** pass its full ARN to `ExistingGitHubOidcProviderArn` (format: `arn:aws:iam::<ACCOUNT_ID>:oidc-provider/token.actions.githubusercontent.com`). The template skips creating `GitHubOidcProvider` and points both roles' `Principal.Federated` to the existing provider. Confirm that the existing provider includes `sts.amazonaws.com` in its client ID (audience) list.
-- **If the account does not have one:** leave `ExistingGitHubOidcProviderArn` empty (`""`). CloudFormation creates `GitHubOidcProvider` without `ThumbprintList` (AWS IAM validates GitHub's OIDC endpoint using trusted root CAs and treats `ThumbprintList` as optional).
-
-#### Artifact Bucket Retention & Reuse
-
-- `ArtifactsBucket` omits a hardcoded `BucketName` so CloudFormation generates a globally unique name and exports it via `ArtifactsBucketName` and `ArtifactsBucketArn`.
-- Both `ArtifactsBucket` and `ArtifactsBucketPolicy` specify `DeletionPolicy: Retain` and `UpdateReplacePolicy: Retain`. Deleting or replacing the stack preserves immutable release artifacts and keeps the TLS-only guardrail intact.
-- If a previously retained artifact bucket needs to be brought back under stack management later, use CloudFormation resource import rather than creating a second orphaned artifact bucket.
-
-#### Avoiding Double Ownership with B1's Manually Created AWS Budget
-
-B1 sets up a manual account-level AWS Budget before IaC is deployed. To prevent duplicate alerts or double ownership:
-
-- **Option A — Keep B1's manual budget (default):** Leave `EnableMonthlyBudget=false` and `BudgetAlertEmail=` (empty); `MonthlyBudgetLimitUsd` (inert default `10`) and `MonthlyBudgetAlertThresholdPercent` (inert default `80`) remain unused. CloudFormation never creates `MonthlyCostBudget` when `EnableMonthlyBudget=false`, so B1's manual budget remains the sole owner.
-- **Option B — Migrate to the CloudFormation-managed budget:** Retire or delete B1's manual budget (or intentionally keep distinct names/thresholds if you want separate alerts) before updating the `ci` stack with `EnableMonthlyBudget=true`, your chosen `MonthlyBudgetLimitUsd` (`1`–`1000` USD), optional `MonthlyBudgetAlertThresholdPercent` (`1`–`100`, default `80`), and an explicit operator-supplied `BudgetAlertEmail`.
-- **Important:** AWS Budgets is **alert-only** and is **not a spending cap**. Hard rate/concurrency guardrails (API Gateway throttling and Lambda reserved concurrency) are configured in downstream stacks (B6).
+- **Scope:**
+  - Opt-in monthly AWS Budgets cost alert (`MonthlyCostBudget`, named `eve-yomawari-cmn-monthly-cost-alert`), gated by `EnableMonthlyBudget="true"` (`Default: "false"`).
+  - Uses official `Budget.FilterExpression` (`And` of tag `Owner=eve` and tag `Service=yomawari`, with `MatchOptions: ["EQUALS"]`) and omits legacy `CostFilters`.
+  - Schema-bounded parameters:
+    - `MonthlyBudgetLimitUsd`: `1`–`1000` USD (`Default: 10`, inert while disabled)
+    - `MonthlyBudgetAlertThresholdPercent`: `1`–`100`% (`Default: 80`, inert while disabled)
+    - `BudgetAlertEmail`: `NoEcho: true`, empty by default; required to be a valid email address when `EnableMonthlyBudget="true"` via `AllowedPattern` and CloudFormation `Rules` (`MonthlyBudgetRequiresAlertEmail`).
+  - Triggers an `ACTUAL` monthly cost notification (`GREATER_THAN` threshold percentage).
+  - **Not a spending cap:** AWS Budgets sends alert notifications only and does not block API calls or stop AWS billing. Hard rate/concurrency guardrails (API Gateway throttling and Lambda reserved concurrency) are configured in downstream stacks (B6 #183).
+- **Outputs (no `Export`, no secret values):** `MonthlyCostBudgetName` (conditional on `CreateMonthlyBudget`).
+- **Operational Prerequisites (Manual / Out-of-Band, No Automatic Execution):**
+  - **Cost Allocation Tags:** Activate the user-defined cost allocation tags **`Owner`** and **`Service`** in the AWS Billing and Cost Management console before relying on tag-filtered budget attribution.
+  - **Avoiding Double Ownership with B1 (#178):**
+    - **Keep B1's manual budget (default):** Leave `EnableMonthlyBudget=false` and **skip deploying** `eve-yomawari-cmn-budgets-budget-cost-alert` (a CloudFormation stack with zero active resources cannot be created, preventing accidental duplicate budgets).
+    - **Migrate to the CloudFormation-managed budget:** Retire or coordinate B1's manual budget first, then deploy with `EnableMonthlyBudget=true`, your chosen `MonthlyBudgetLimitUsd`, optional `MonthlyBudgetAlertThresholdPercent`, and an operator-supplied `BudgetAlertEmail` (never commit real email addresses).
 
 ### Manual Operator Deployment (When Ready)
 
-The `ci` stack is deployed manually in `ap-northeast-1` using a CloudFormation change set first:
+Deploy each common stack independently in `ap-northeast-1` via a reviewable change set first (`--no-execute-changeset`). Never commit real AWS account IDs, email addresses, or credentials.
 
 ```bash
-# Default (keeps B1's manual budget; no real account ID or email committed):
+# 1. Common CI IAM/OIDC stack:
 aws cloudformation deploy \
   --region ap-northeast-1 \
-  --stack-name yomawari-ci \
-  --template-file infra/ci.yaml \
+  --stack-name eve-yomawari-cmn-iam-role-ci \
+  --template-file infra/cmn/iam-role-ci.template.yaml \
   --capabilities CAPABILITY_NAMED_IAM \
   --no-execute-changeset \
   --parameter-overrides \
-    GitHubRepository=4moda/yomawari \
-    DevEnvironmentName=dev \
-    ProdEnvironmentName=prod \
-    ExistingGitHubOidcProviderArn= \
-    EnableMonthlyBudget=false \
-    BudgetAlertEmail=
+    ExistingGitHubOidcProviderArn=
+
+# 2. Common S3 buckets stack (currently ArtifactsBucket):
+aws cloudformation deploy \
+  --region ap-northeast-1 \
+  --stack-name eve-yomawari-cmn-s3-bucket \
+  --template-file infra/cmn/s3-bucket.template.yaml \
+  --no-execute-changeset
+
+# 3. Common monthly AWS Budgets cost alert stack (deploy ONLY when opting in after coordinating B1's manual budget and activating Owner/Service cost allocation tags):
+aws cloudformation deploy \
+  --region ap-northeast-1 \
+  --stack-name eve-yomawari-cmn-budgets-budget-cost-alert \
+  --template-file infra/cmn/budgets-budget-cost-alert.template.yaml \
+  --no-execute-changeset \
+  --parameter-overrides \
+    EnableMonthlyBudget=true \
+    MonthlyBudgetLimitUsd=10 \
+    MonthlyBudgetAlertThresholdPercent=80 \
+    BudgetAlertEmail=<OPERATOR_EMAIL>
 ```
 
-When `EnableMonthlyBudget=false` (default), `MonthlyBudgetLimitUsd` (`10`) and `MonthlyBudgetAlertThresholdPercent` (`80`) stay inert and no `AWS::Budgets::Budget` resource is created. To opt in to the CloudFormation-managed monthly budget after deciding how to handle B1's manual budget, override `EnableMonthlyBudget=true`, `MonthlyBudgetLimitUsd=<USD_1_TO_1000>`, optional `MonthlyBudgetAlertThresholdPercent=<PERCENT_1_TO_100>`, and `BudgetAlertEmail=<OPERATOR_EMAIL>` at deploy time (never commit real values). Review the generated change set in AWS before executing it.
+Review each generated change set in AWS before executing it.
 
 ### Offline Validation
 
-- Repository regression checks (trust isolation, no wildcards, inert IAM roles, S3 security invariants, opt-in budget validation, lint, typecheck, format):
+- Repository checks (lint, stylelint, API specs, format, typecheck, file naming, remaining unit tests, build):
   ```bash
   mise exec -- yarn check
   ```
-- Offline CloudFormation schema linting in a temporary Python virtualenv (no AWS API calls; CI runs pinned `cfn-lint==1.63.0` with `--regions ap-northeast-1` on `infra/ci.yaml`, `infra/app-stateful.yaml`, and future `infra/{cmn,ph}/**/*.template.yaml`, while `us-east-1` ACM templates will be handled in a future service-specific follow-up):
+- Offline CloudFormation schema linting in a temporary Python virtualenv (no AWS API calls; CI runs pinned `cfn-lint==1.63.0` with `--regions ap-northeast-1` on `infra/cmn/**/*.template.yaml`, `infra/ph/**/*.template.yaml`, and remaining legacy `infra/app-stateful.yaml`):
   ```bash
-  cfn-lint --regions ap-northeast-1 infra/ci.yaml infra/app-stateful.yaml
+  cfn-lint --regions ap-northeast-1 -- infra/cmn/*.template.yaml infra/app-stateful.yaml
   ```
 
-## `app-stateful.yaml` — Legacy Un-applied Map/Intel Stateful Foundation (B2 #179, superseded by `infra/ph/*`)
+## `app-stateful.yaml` — Remaining Legacy Un-applied Map/Intel Stateful Foundation (B2 #179, pending split into `infra/ph/*`)
+
+> [!NOTE]
+> `infra/app-stateful.yaml` and `infra/app-stateful.spec.ts` remain unchanged in this unit and will be replaced by Phase-scoped templates under `infra/ph/` in the next B2 unit.
 
 ### Scope
 
@@ -144,7 +153,7 @@ When `EnableMonthlyBudget=false` (default), `MonthlyBudgetLimitUsd` (`10`) and `
 - **KMS (`SessionRefreshTokenKey`):** `DeletionPolicy: Retain` and `UpdateReplacePolicy: Retain` protect the key and alias against CloudFormation stack deletes and replacements, **not** against intentional out-of-band `kms:ScheduleKeyDeletion` calls by an authorized same-account principal; `PendingWindowInDays: 30` provides the maximum 30-day recovery window if deletion is scheduled. Deleting a key makes previously encrypted refresh tokens permanently undecryptable (users would need to log in again). `SessionRefreshTokenKeyAlias` is a mutable convenience label and does **not** pin a ciphertext to a key (KMS ciphertexts reference the underlying key ID/ARN, and an alias can be retargeted); downstream app IAM policies must scope permissions to the resolved `SessionRefreshTokenKeyArn` output rather than the alias. Because `AppStateTable` uses the AWS-managed DynamoDB key and `WebOriginBucket` uses SSE-S3, no AWS service principal needs ingress to `SessionRefreshTokenKey`.
 - **Re-adopting retained resources:** If a stack is deleted and recreated for the same environment, use CloudFormation resource import for the retained `AppStateTable`, `WebOriginBucket`, `SessionRefreshTokenKey`, and `SessionRefreshTokenKeyAlias` rather than creating orphaned duplicates.
 
-### Operator Prerequisites & Manual Deployment (When Ready)
+### Operator Prerequisites & Manual Deployment (Legacy, When Ready)
 
 1. **Operator IAM permissions:** The operator deploying `app-<env>-stateful` needs CloudFormation, S3, DynamoDB, and KMS permissions in `ap-northeast-1` in the target AWS account.
 2. **Explicit environment selection:** Always pass `Environment=dev` or `Environment=prod` explicitly and match the stack name (`yomawari-app-dev-stateful` vs `yomawari-app-prod-stateful`). Never commit real AWS account IDs, domain names, or credentials.
