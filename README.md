@@ -63,6 +63,16 @@ EVE SSO is required to use the app, including in local development.
 
 A login keeps the scopes it was made with: log in again after the list grows.
 
+### Migrating an existing checkout
+
+When updating an existing checkout from the old `apps/*` layout to `packages/*`:
+
+- After updating the intended checkout, copy the gitignored `apps/server/.env` to `packages/server/.env` only if `packages/server/.env` does not already exist.
+- Preserve the old `apps/server/.env` (or backup) until all old checkouts are retired. Do not inspect or commit `.env` files or secrets.
+- `var/yomawari.sqlite` and `data/` stay put and do not need to be moved.
+- Restart any running local server manually if needed; updating does not restart it automatically.
+- If you use private git hooks or worktree setup scripts that still reference old paths, update them to prefer the new source (`packages/server/.env`) and fall back to the legacy source (`apps/server/.env`), select the target path from the branch's tracked `packages/server/package.json` or `apps/server/package.json`, never overwrite an existing target, and skip if no source or tracked target exists.
+
 `yarn e2e` runs the browser tests with a fake SSO provider and screenshots (`yarn e2e:update` refreshes them; first run `yarn workspace @yomawari/web playwright install chromium`).
 
 EVE Online and all related materials are trademarks of CCP hf. This project is not affiliated with CCP.
