@@ -5,6 +5,7 @@
 | 文書 | 中身 |
 |---|---|
 | この文書 | 全体の図、データの流れ、認証、デプロイ、機能の置き場所 |
+| [infrastructure-design.md](infrastructure-design.md) | AWS 基盤設計の正本（2026-12-17 確定。サービス別 CFn 構成・命名・DynamoDB 物理 1 テーブル・Canary 昇格/切り戻し・既存未反映定義の引き継ぎ） |
 | [openapi.yaml](openapi.yaml) | REST（`/api/` のパスだけ。OpenAPI 3.0.3）。決まり（版、認証、エラー、キャッシュ）も中に書く |
 | [openapi-files.yaml](openapi-files.yaml) | Feed のキルメールのファイル（`/killmails/v1/**`） |
 | [asyncapi.yaml](asyncapi.yaml) | WebSocket と Feed の SNS のメッセージ。決まり（重複、順序、大きさ、版）も中に書く |
@@ -201,25 +202,24 @@ sequenceDiagram
 
 ## スタック
 
-素の CloudFormation（SAM は使わない）。サービスと環境ごとに、**Stateful（永続資源）** と **Stateless（アプリ本体。インプレース更新）** に分けます。
+> [!IMPORTANT]
+> **2026-12-17 置き換え（Issue #179）:** 従来の `ci` / `feed-<env>-stateful` / `app-<env>-stateful` / `app-<env>-app` / `app-<env>-edge` 分割および `dev` / `prod` 前提のスタック構成は、**[infrastructure-design.md](infrastructure-design.md) の AWS サービス別スタック方針へ置き換えました。** 基盤設計の正本は [infrastructure-design.md](infrastructure-design.md) を参照してください。なお、リポジトリにある `infra/ci.yaml`（#247・#248）および `infra/app-stateful.yaml`（#249）はいずれも AWS 未反映の旧構成ソースであり、後続の B2 作業でサービス別テンプレートへ引き継ぎます（旧ドラフト #251 は SQS/DLQ 設計のみ再利用候補とし、接続用の別物理テーブル案は不採用）。
 
-| スタック | 中身 | 更新 |
-|---|---|---|
-| `ci`（1つ） | GitHub の OIDC、dev と prod のデプロイのロール、成果物の S3、AWS Budgets アラート | 手で |
-| `feed-<env>-stateful` | S3、SNS、DynamoDB、Lambda の IAM ロールと LogGroup、Scheduler の実行ロール | 前の版と合う変更だけ |
-| `feed-<env>-app` | Feed Lambda（予約同時実行 1）と Version・Alias、Scheduler（毎分） | リリースごとにインプレース更新 |
-| `feed-prod-access` | 本番の Feed の S3 のバケットポリシー（`dev`・`prod` の 2 配信に `s3:GetObject` と `s3:ListBucket` を許す） | 配信を作った後 |
-| `app-<env>-stateful` | 画面の S3、DynamoDB、KMS の鍵、SQS と DLQ、本番の Feed の SNS 購読、Lambda の IAM ロール（WebSocket 署名専用 IAM ロールを含む）と LogGroup、HTTP API 本体、WebSocket API 本体 | 同上 |
-| `app-<env>-app` | `api` / `connect` / `fanout` Lambda と Version・Alias（Canary 重み付け用）、HTTP API の `/api/{proxy+}` 統合・ルート、WebSocket のルート・統合・Deployment、EventSourceMapping、呼び出し権限 | リリースごとにインプレース更新 |
-| `app-<env>-edge` | CloudFront（環境ごとに 1 つ）、Functions、OAC、鍵グループ、DNS。証明書は `us-east-1` | まれに |
+新方針の要点（詳細は [infrastructure-design.md](infrastructure-design.md)）:
 
-- **古い版の自動削除:** `*-app` スタックは環境ごとに 1 つをインプレース更新し、同一 Lambda 関数の新 `Version` を作って `Alias` の重み付け（`RoutingConfig` / CodeDeploy）で Canary 移行します。100% 切り替え完了後、ワークフローが直近数世代以外の古い Lambda Version を自動削除し、コード容量上限の蓄積を防ぎます。
-- **将来 Green テストできる構成:** 環境ごとの設定（画面オリジン、EVE アプリ ID 等）はコードに焼き込まず、スタックのパラメーター／ステージ変数から渡します。将来 staging/Green 配信を足したくなった時は、同じテンプレートで別名のスタックを追加できる設計を維持します。
-- Feed のバケットポリシーは配信 ID が決まらないと書けないため別スタック（`feed-prod-access`）にします。
+- **素の CloudFormation・AWS サービス別の独立 YAML**（SAM・任意のネストスタックは不使用）: `infra/<cmn|ph>/<AWSサービス>-<主要機能>[-<用途>].template.yaml`。固定定数はパラメータ化しない。
+- **Phase とスタック名**: `Phase` と GitHub Environment は `prd` / `dev`。スタック名は `eve-yomawari-<prd|dev|cmn>-<AWSサービス>-<主要機能>[-<version>]`（`-<version>` はリリースで入れ替えるもののみ）。予実管理タグは `Owner: eve` と `Service: yomawari`。
+- **DynamoDB は Phase ごとに物理 1 テーブル**: `eve-yomawari-prd-table` / `eve-yomawari-dev-table` を `pk` / `sk` / `ttl` で論理分離し、必要なアクセスパターンに限り `gsi1`、`gsi2` …を設ける（Phase をまたぐ DynamoDB 共有はしない）。
+- **基盤とアプリの疎結合**: `infra` は必要時のみ更新。`Export` は使わず、アプリのデプロイ時に既存基盤の必須 Outputs を `Phase` 明示で読み、欠損時は停止する。SSM は独立管理する設定向け。
+- **アクセス境界の維持**: 本番 Feed の非公開 S3 を `dev`・`prd` 両方の Map/Intel の CloudFront OAC から読む構成（バケットポリシーは配信 ID 確定後に設定）は維持する。
+- **将来 Green テストできる構成**: 環境ごとの非機密設定（画面オリジン、EVE アプリ ID 等）はコードに焼き込まず、Phase ごとに明示して渡す。
 
-## デプロイと Canary（dev / prod 共通手順）
+## デプロイと Canary（dev / prd 共通手順）
 
-**Green 環境（`staged` 配信・専用 EVE アプリ）は作りません。** 代わりに **`dev` も `prod` もまったく同じ Canary デプロイ手順**を使い、本番更新時の手順ミスを防ぎます（[ADR 0021](../adr/0021-blue-green-deploy.md)）。
+> [!IMPORTANT]
+> **2026-12-17 更新（Issue #179）:** 基盤更新とアプリリリースの分離、Canary 昇格条件、旧版保護ルール、および未決事項の正本は [infrastructure-design.md](infrastructure-design.md#8-基盤更新とアプリリリースcanary昇格切り戻し旧版整理) と [ADR 0021](../adr/0021-blue-green-deploy.md) です。旧記述にあった「本番承認が GitHub 承認で確定・実装済み」とする前提は置き換え済みです。
+
+**Green 環境（`staged` 配信・専用 EVE アプリ）は作りません。** 代わりに **`dev` も `prd` も同じ Canary デプロイ手順**を使い、本番更新時の手順ミスを防ぎます（[ADR 0021](../adr/0021-blue-green-deploy.md)）。
 
 ### タグと反映先
 
@@ -227,8 +227,8 @@ sequenceDiagram
 
 | 種類 | 形 | 例 | 作る人 | 反映先 |
 |---|---|---|---|---|
-| snapshot | `<service>-v<X.Y.Z>-snapshot.<N>` | `app-v1.3.0-snapshot.5` | main へのマージで自動 | dev（Canary 自動進行） |
-| semver | `<service>-v<X.Y.Z>` | `feed-v1.2.0` | 利用者が手で | prod（Canary + GitHub 承認）と GitHub Release |
+| snapshot | `<service>-v<X.Y.Z>-snapshot.<N>` | `app-v1.3.0-snapshot.5` | main へのマージで自動 | `dev`（Canary 1 分観測後に自動昇格） |
+| semver | `<service>-v<X.Y.Z>` | `feed-v1.2.0` | 利用者が手で | `prd`（Canary + Taiga 承認後に 100% 昇格）と GitHub Release |
 
 - main へのマージで、変わったサービスの snapshot タグを自動で付け、そのまま `dev` に Canary デプロイします。共有コードが変わった時は両方に付けます。
 - 本番に出すには、利用者が **`dev` で成功した snapshot のコミット**に semver タグを付けます。ワークフローはそのコミットの成果物をそのまま使います（作り直さない）。
@@ -236,13 +236,16 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-  m["main へマージ"] --> t1["snapshot タグ（自動）"] --> d["dev へ Canary デプロイ → 100% → 旧 Version 削除"]
-  tag["semver タグ（手）"] --> g["prod へ Canary 開始（同じ成果物）"] --> ap["確認・GitHub 承認"] --> sw["100% へ切り替え → 旧 Version 削除"] --> rel["GitHub Release"]
+  m["main へマージ"] --> t1["snapshot タグ（自動）"] --> d["dev へ Canary デプロイ（1分観測） → 自動昇格 → 旧 Version 整理"]
+  tag["semver タグ（手）"] --> g["prd へ Canary 開始（同じ成果物）"] --> ap["確認・Taiga 承認（方式未決）"] --> sw["100% へ昇格 → 旧 Version 整理"] --> rel["GitHub Release"]
 ```
 
 ### Canary と切り替えの決まり
 
-- `api` Lambda は Alias の重み付け（`RoutingConfig`）または CodeDeploy で段階的に新 Version へ振り分けます（`dev` は短い待ち時間で自動完走、`prod` は観察と承認を経て 100% へ）。異常があれば重みを 0% に戻してロールバックします。
+- `infra`（基盤）の更新とアプリリリースは分けます。
+- Lambda は新 `Version` を作り、`Alias` の重み付けで段階的に移行します。**`dev` はカナリアを 1 分観測して自動昇格**し、**`prd` は Taiga のみが 100% 昇格を承認**します。
+- 失敗時は旧版へ切り戻します。旧 Version の整理では **直近 3 版と参照中の Version を保護**します。
+- **未決事項:** 自動ロールバックの発火条件（ヘルスチェック・エラー率等）および本番承認の実装方式（GitHub 非公開リポジトリのプラン制約時の代替を含む）は別途決定します（現時点で承認機構は未構築）。
 - 画面は `releases/<タグ>/` に置き、配信先の S3 へ複製します（`assets/` を先に、`index.html` を後に）。古いアセットは一定期間残します（開いたままのタブが読むため）。
 - 切り替えは API、画面の順。戻すのは画面、API の順です（[openapi.yaml](openapi.yaml) の「版」）。
 - DynamoDB は新旧の版で共有するため、保存の形は前の版でも読める変え方にします。
@@ -279,7 +282,7 @@ R2Z2 は、1つの IP が毎秒 15 回を超える、UTC の 1 分間に 404 が
 
 - ESI の永続キャッシュ（DynamoDB / S3）は初期には作りません。Lambda のウォームメモリキャッシュとブラウザの `Cache-Control: private, max-age=300` のみで運用します。
 - SQS は標準キュー。保持は 10 分、DLQ は 14 日。
-- DynamoDB は集約ごとに `pk = <種類>#<キー>`（[ADR 0009](../adr/0009-key-based-storage.md)）。接続は `pk = connection#<シャード 0〜7>`、`sk = <接続 ID>` とし、ログアウトでそのセッションの接続を切るための GSI と TTL（3 時間）を付けます。
+- DynamoDB は Phase ごとに物理 1 テーブル（`eve-yomawari-prd-table` / `eve-yomawari-dev-table`、`pk` / `sk` / `ttl` で論理分離し、必要なアクセスパターンに限り `gsi1`、`gsi2` …を設ける。[infrastructure-design.md](infrastructure-design.md#4-dynamodb-物理-1-テーブル設計)）。集約は `pk = <種類>#<キー>`（[ADR 0009](../adr/0009-key-based-storage.md)）、接続は `pk = connection#<シャード 0〜7>`、`sk = <接続 ID>` とし、ログアウトでそのセッションの接続を切るための GSI と TTL（3 時間）を付けます。
 - **ガードレール（必須）:** HTTP API / WebSocket API のスロットリング、各 Lambda の同時実行上限、AWS Budgets の月額アラートを B2・B6 で設定します。
 - 将来の共有（コーポ・アライアンス）のため、持ち主のキー（*OwnerId*）は `character:` に加えて `corporation:`・`alliance:` を取れる形を維持します。
 

@@ -1,8 +1,19 @@
 # Infrastructure (`infra/`)
 
-Plain AWS CloudFormation templates for yomawari (see [docs/cloud/architecture.md](../docs/cloud/architecture.md), [ADR 0020](../docs/adr/0020-aws-serverless-and-stacks.md), and [ADR 0021](../docs/adr/0021-blue-green-deploy.md)).
+Plain AWS CloudFormation templates for yomawari.
 
-## `ci.yaml` — CI Stack (B2 #179, Slices 1–2)
+> [!IMPORTANT]
+> **Canonical Infrastructure Design (2026-12-17, Issue #179):** See **[docs/cloud/infrastructure-design.md](../docs/cloud/infrastructure-design.md)** (along with [docs/cloud/architecture.md](../docs/cloud/architecture.md), [ADR 0020](../docs/adr/0020-aws-serverless-and-stacks.md), and [ADR 0021](../docs/adr/0021-blue-green-deploy.md)).
+>
+> **Current Source Status (Un-applied Legacy Layout):** The existing `infra/ci.yaml` (#247, #248) and `infra/app-stateful.yaml` (#249) templates in this directory are **source-only definitions from the previous layout and have NOT been applied to AWS**. Draft PR #251 is held as a legacy draft and will not be merged as-is. Upcoming B2 source work will refactor these into AWS-service-scoped templates (`infra/<cmn|ph>/<aws-service>-<feature>[-<purpose>].template.yaml`), `Phase` (`prd` / `dev`), `eve-yomawari-<prd|dev|cmn>-...` stack names, a single physical DynamoDB table per phase (`eve-yomawari-prd-table` / `eve-yomawari-dev-table`), `Owner: eve` / `Service: yomawari` tags, no CloudFormation `Export`s, and retire `infra/*.spec.ts` while keeping lint/schema validation (`cfn-lint`):
+>
+> - `infra/ci.yaml` → common IAM/OIDC, private artifact S3, and opt-in monthly AWS Budgets templates under `infra/cmn/`
+> - `infra/app-stateful.yaml` → per-phase web origin S3, single-table DynamoDB, and session-token KMS templates under `infra/ph/`
+> - Draft `#251` → SQS/DLQ design is a reuse candidate only; its separate WebSocket DynamoDB table proposal is discarded
+>
+> The sections below document the existing un-applied source files as currently checked in until that B2 refactor lands.
+
+## `ci.yaml` — Legacy Un-applied CI Stack (B2 #179, Slices 1–2; superseded by `infra/cmn/*`)
 
 ### Scope
 
@@ -98,7 +109,7 @@ When `EnableMonthlyBudget=false` (default), `MonthlyBudgetLimitUsd` (`10`) and `
   cfn-lint infra/ci.yaml infra/app-stateful.yaml
   ```
 
-## `app-stateful.yaml` — Map/Intel Per-Environment Stateful Foundation (B2 #179, `app-<env>-stateful` Slice 1)
+## `app-stateful.yaml` — Legacy Un-applied Map/Intel Stateful Foundation (B2 #179, superseded by `infra/ph/*`)
 
 ### Scope
 
