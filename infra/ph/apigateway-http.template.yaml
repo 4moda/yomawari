@@ -16,21 +16,6 @@ Parameters:
       Target deployment Phase. Must be passed explicitly ("dev" or "prd") to
       maintain strict Phase isolation with no implicit default.
 
-  ApiLambdaFunctionNameSuffix:
-    Type: String
-    MinLength: 1
-    MaxLength: 47
-    AllowedPattern: "^[a-zA-Z0-9][a-zA-Z0-9-_]*$"
-    ConstraintDescription: >-
-      Must be 1-47 characters starting with an alphanumeric character and
-      containing only letters, digits, hyphens, or underscores (combined with
-      "eve-yomawari-<Phase>-" to stay within Lambda's 64-character name limit).
-    Description: >-
-      Required non-secret suffix of the Phase-scoped API Lambda function name
-      (e.g. "api" for "eve-yomawari-<Phase>-api"). Combined with AWS::Partition,
-      AWS::Region, AWS::AccountId, and Phase by construction so this stack can
-      only target a same-account, same-region, same-Phase Lambda function.
-
   ApiLambdaAliasName:
     Type: String
     MinLength: 1
@@ -61,9 +46,9 @@ Parameters:
     MinValue: 1
     MaxValue: 5000
     Description: >-
-      Burst throttling limit (positive integer concurrent burst requests) for
-      the $default stage. Configured as a traffic/abuse guardrail in
-      infrastructure, not a hard AWS billing or budget cap.
+      Token bucket burst capacity (maximum burst requests, not concurrent Lambda
+      execution count) for the $default stage. Configured as a traffic/abuse
+      guardrail in infrastructure, not a hard AWS billing or budget cap.
 
 Resources:
   # Phase-scoped API Gateway HTTP API (docs/cloud/infrastructure-design.md, ADR 0028):
@@ -101,12 +86,12 @@ Resources:
       Description:
         Fn::Sub: >-
           AWS_PROXY (payload 2.0) integration to same-Phase API Lambda alias
-          eve-yomawari-${Phase}-${ApiLambdaFunctionNameSuffix}:${ApiLambdaAliasName}.
+          eve-yomawari-${Phase}-api:${ApiLambdaAliasName}.
       IntegrationType: AWS_PROXY
       IntegrationMethod: POST
       IntegrationUri:
         Fn::Sub: >-
-          arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-${ApiLambdaFunctionNameSuffix}:${ApiLambdaAliasName}
+          arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api:${ApiLambdaAliasName}
       PayloadFormatVersion: "2.0"
       TimeoutInMillis: 29000
 
@@ -172,7 +157,7 @@ Resources:
       Action: lambda:InvokeFunction
       FunctionName:
         Fn::Sub: >-
-          arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-${ApiLambdaFunctionNameSuffix}:${ApiLambdaAliasName}
+          arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api:${ApiLambdaAliasName}
       Principal: apigateway.amazonaws.com
       SourceArn:
         Fn::Sub: "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/${DefaultStage}/*/api/*"
@@ -212,4 +197,4 @@ Outputs:
       ARN wired to both ApiLambdaIntegration and ApiLambdaInvokePermission.
     Value:
       Fn::Sub: >-
-        arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-${ApiLambdaFunctionNameSuffix}:${ApiLambdaAliasName}
+        arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api:${ApiLambdaAliasName}
