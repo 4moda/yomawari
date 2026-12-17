@@ -1,0 +1,149 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  yomawari Phase-scoped API Lambda function stack (B2 #179): stateless Node.js
+  26 API function (eve-yomawari-<Phase>-api) backed by an immutable versioned
+  S3 ZIP package from the common artifacts bucket, same-Phase external
+  execution role guarded by construction, positive reserved concurrency, and
+  <= 29s timeout aligned with API Gateway HTTP API.
+
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues:
+      - "dev"
+      - "prd"
+    Description: >-
+      Target deployment Phase. Must be passed explicitly ("dev" or "prd") to
+      maintain strict Phase isolation with no implicit default.
+
+  ArtifactsBucketName:
+    Type: String
+    MinLength: 3
+    MaxLength: 63
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+    ConstraintDescription: >-
+      Must be a valid S3 bucket name from the eve-yomawari-cmn-s3-bucket stack
+      ArtifactsBucketName output.
+    Description: >-
+      Name of the private, versioned common CI artifact S3 bucket (from
+      eve-yomawari-cmn-s3-bucket Outputs.ArtifactsBucketName). No default or
+      fallback is provided.
+
+  ApiPackageS3Key:
+    Type: String
+    MinLength: 1
+    MaxLength: 1024
+    AllowedPattern: "^[A-Za-z0-9][A-Za-z0-9/._-]*\\.zip$"
+    ConstraintDescription: >-
+      Must be a non-empty relative S3 object key ending in ".zip" using safe
+      path characters (no leading slash or whitespace).
+    Description: >-
+      Non-empty S3 object key of the real built API Lambda ZIP deployment
+      package in ArtifactsBucket (e.g. "releases/<tag>/api.zip"). No stub or
+      default package is permitted.
+
+  ApiPackageS3ObjectVersion:
+    Type: String
+    MinLength: 1
+    MaxLength: 1024
+    AllowedPattern: "^(?![Nn][Uu][Ll][Ll]$)\\S+$"
+    ConstraintDescription: >-
+      Must be a non-empty, non-whitespace immutable S3 object version ID and
+      cannot be the unversioned literal "null".
+    Description: >-
+      Immutable, non-null S3 object version ID of ApiPackageS3Key in the
+      versioned ArtifactsBucket. Rejects "null" so unversioned objects cannot
+      be deployed.
+
+  ReservedConcurrentExecutions:
+    Type: Number
+    Default: 5
+    MinValue: 1
+    MaxValue: 100
+    Description: >-
+      Explicit positive reserved concurrency cap for the API Lambda function.
+      Acts as an infrastructure traffic/abuse guardrail alongside HTTP API
+      throttling and AWS Budgets alerts (subject to account concurrency quotas).
+
+Resources:
+  # Phase-scoped API Lambda function (docs/cloud/infrastructure-design.md,
+  # docs/cloud/architecture.md, ADR 0020, ADR 0021):
+  #   - FunctionName is fixed to eve-yomawari-${Phase}-api to match the exact
+  #     qualified ARN target constructed by infra/ph/apigateway-http.template.yaml.
+  #   - Runtime is pinned to nodejs26.x to match the repository's Node 26 target
+  #     (validated against pinned cfn-lint==1.63.0 ap-northeast-1 schema).
+  #   - Code requires real versioned S3 ZIP inputs (bucket, key, non-null
+  #     S3ObjectVersion); no inline ZipFile stub or fallback is provided.
+  #   - Role is constructed in-template as eve-yomawari-${Phase}-api-role within
+  #     this account and partition, enforcing same-Phase isolation by
+  #     construction. That external least-privilege runtime role must be created
+  #     separately; no IAM role or policy is defined in this stack.
+  #   - Timeout (25s) stays strictly below API Gateway HTTP API's 29s
+  #     integration ceiling so Lambda exits cleanly before a gateway timeout.
+  #   - No Environment variables, secret values, or fake data config are set
+  #     here; production packaging and non-secret env/secret references are
+  #     separate prerequisites.
+  #   - No AWS::Lambda::Version or AWS::Lambda::Alias is defined in this stack.
+  #     The B3 release/publisher workflow owns Version publishing, Canary Alias
+  #     weights, and old-version pruning (ADR 0021) to prevent CloudFormation
+  #     drift.
+  #   - No Function URL, EventSourceMapping, Lambda Permission (owned by
+  #     infra/ph/apigateway-http.template.yaml), or LogGroup (deferred to B6)
+  #     is created here.
+  ApiFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName:
+        Fn::Sub: "eve-yomawari-${Phase}-api"
+      Description:
+        Fn::Sub: >-
+          yomawari (${Phase}) Hono REST API Lambda fronted by API Gateway HTTP
+          API (/api/{proxy+}).
+      PackageType: Zip
+      Runtime: nodejs26.x
+      Architectures:
+        - arm64
+      Handler: index.handler
+      Role:
+        Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-${Phase}-api-role"
+      Code:
+        S3Bucket:
+          Ref: ArtifactsBucketName
+        S3Key:
+          Ref: ApiPackageS3Key
+        S3ObjectVersion:
+          Ref: ApiPackageS3ObjectVersion
+      MemorySize: 512
+      Timeout: 25
+      ReservedConcurrentExecutions:
+        Ref: ReservedConcurrentExecutions
+      Tags:
+        - Key: Owner
+          Value: eve
+        - Key: Service
+          Value: yomawari
+
+Outputs:
+  Phase:
+    Description: Target Phase of this API Lambda function stack.
+    Value:
+      Ref: Phase
+
+  ApiFunctionName:
+    Description: Physical name of the Phase-scoped API Lambda function.
+    Value:
+      Ref: ApiFunction
+
+  ApiFunctionArn:
+    Description: Unqualified ARN of the Phase-scoped API Lambda function.
+    Value:
+      Fn::GetAtt:
+        - ApiFunction
+        - Arn
+
+  ExpectedExecutionRoleArn:
+    Description: >-
+      Constructed same-account, same-Phase external execution role ARN required
+      by ApiFunction (managed outside this stack).
+    Value:
+      Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-${Phase}-api-role"

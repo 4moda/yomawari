@@ -16,8 +16,9 @@ Plain AWS CloudFormation templates for yomawari.
 >   - `infra/ph/dynamodb-table.template.yaml` (stack: `eve-yomawari-<Phase>-dynamodb-table`)
 >   - `infra/ph/kms-session-token.template.yaml` (stack: `eve-yomawari-<Phase>-kms-session-token`)
 >   - `infra/ph/sqs-queue-fanout.template.yaml` (stack: `eve-yomawari-<Phase>-sqs-queue-fanout`)
-> - **Phase stateless gateway templates (`infra/ph/`, parameterized by explicit `Phase` = `dev` | `prd`):**
+> - **Phase stateless templates (`infra/ph/`, parameterized by explicit `Phase` = `dev` | `prd`):**
 >   - `infra/ph/apigateway-http.template.yaml` (stack: `eve-yomawari-<Phase>-apigateway-http`)
+>   - `infra/ph/lambda-function-api.template.yaml` (stack: `eve-yomawari-<Phase>-lambda-function`)
 > - Legacy `infra/ci.yaml`, `infra/app-stateful.yaml`, and their CloudFormation unit tests (`infra/*.spec.ts`) have been retired. Validation relies on `cfn-lint` (`cfn-lint==1.63.0`) rather than CFn unit tests.
 > - Draft PR #251 remains held and untouched; only its encrypted standard SQS fanout queue + scoped DLQ design was reused in `infra/ph/sqs-queue-fanout.template.yaml`, while its separate WebSocket DynamoDB table proposal was discarded in favor of the Phase single-table design.
 
@@ -247,6 +248,49 @@ aws cloudformation deploy \
     "ApiLambdaAliasName=live" \
     "ThrottlingRateLimit=20" \
     "ThrottlingBurstLimit=40"
+```
+
+Review the generated change set in AWS before executing it.
+
+## Phase Stateless API Lambda Template (`infra/ph/`, B2 #179)
+
+### 1. `infra/ph/lambda-function-api.template.yaml` (`eve-yomawari-<Phase>-lambda-function`)
+
+- **Status — NOT Ready to Apply Yet:** Source-only infrastructure definition. **Do not apply this stack** until:
+  1. The real production API Lambda entry point and immutable `.zip` deployment package (exporting `index.handler` for `arm64` / Node.js 26) have been built and uploaded to the versioned common `ArtifactsBucket` with a real non-null `S3ObjectVersion`.
+  2. The external Phase-scoped least-privilege runtime execution role (`eve-yomawari-<Phase>-api-role`) exists in the same AWS account.
+  3. Required non-secret runtime environment variables and secret references (DynamoDB table, KMS key, EVE Client ID / Secrets Manager reference, origin, etc.) are wired in a follow-up slice.
+- **Scope:**
+  - Phase-scoped stateless API Lambda function (`ApiFunction`) with fixed `FunctionName: eve-yomawari-${Phase}-api` matching the target constructed in `infra/ph/apigateway-http.template.yaml`, explicit required `Phase` (`dev` | `prd`, no default), and tags `Owner: eve`, `Service: yomawari`.
+  - **Runtime & packaging contract:** `PackageType: Zip`, `Runtime: nodejs26.x` (pinned to match the repository's Node 26 target and verified against `cfn-lint==1.63.0` in `ap-northeast-1`), `Architectures: ["arm64"]`, `Handler: index.handler`, `MemorySize: 512`.
+  - **Real versioned S3 ZIP inputs (no stubs/fallbacks):** Requires explicit `ArtifactsBucketName` (from `eve-yomawari-cmn-s3-bucket` `Outputs.ArtifactsBucketName`), non-empty `.zip` `ApiPackageS3Key`, and immutable non-null `ApiPackageS3ObjectVersion` (rejects `"null"` and whitespace). No inline `ZipFile` stub or default code location is allowed.
+  - **External same-Phase execution role (guarded by construction):** Constructs `arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-${Phase}-api-role` in-template (matching the `eve-yomawari-<Phase>-<purpose>-role` naming convention from `infra/cmn/iam-role-ci.template.yaml`), preventing cross-account or cross-Phase role references by construction. No IAM role or policy is created in this stack.
+  - **Guardrails & gateway alignment:** Explicit positive `ReservedConcurrentExecutions` (`Default: 5`, `MinValue: 1`, `MaxValue: 100`) paired with HTTP API throttling and AWS Budgets alerts (subject to account concurrency quotas), and `Timeout: 25` seconds (strictly `<= 29`s API Gateway HTTP API integration timeout so Lambda terminates cleanly before a gateway timeout).
+  - **Intentional exclusions:**
+    - **No `AWS::Lambda::Version` or `AWS::Lambda::Alias`:** The B3 release/publisher workflow owns version publishing, Canary alias (`live`) creation/weight shifting, and old-version pruning (protecting the latest 3 + referenced versions per [ADR 0021](../docs/adr/0021-blue-green-deploy.md)) to prevent CloudFormation drift.
+    - **No `Environment` variables, secret values, or fake data config** (separate prerequisite).
+    - **No Function URL, `EventSourceMapping`, `AWS::Lambda::Permission`** (invoke permission is owned by `infra/ph/apigateway-http.template.yaml`), **or CloudWatch Logs group** (deferred to B6 #183).
+- **Outputs (no `Export`, no secret values):** `Phase`, `ApiFunctionName`, `ApiFunctionArn`, `ExpectedExecutionRoleArn`.
+
+### Manual Operator Deployment — Phase Stateless API Lambda Stack (Not Ready to Apply / Future Use Only)
+
+The CLI example below is **for future manual operator use only** once the real API Lambda ZIP bundle in `ArtifactsBucket`, the external `eve-yomawari-${PHASE}-api-role` IAM role, and the runtime environment/secret reference contract exist (not executed here; no AWS/cloud commands have been run):
+
+```bash
+# Example for Phase=dev (replace "dev" with "prd" for production):
+PHASE=dev
+
+aws cloudformation deploy \
+  --region ap-northeast-1 \
+  --stack-name "eve-yomawari-${PHASE}-lambda-function" \
+  --template-file infra/ph/lambda-function-api.template.yaml \
+  --no-execute-changeset \
+  --parameter-overrides \
+    "Phase=${PHASE}" \
+    "ArtifactsBucketName=<ARTIFACTS_BUCKET_NAME_FROM_CMN_S3_OUTPUT>" \
+    "ApiPackageS3Key=releases/<TAG>/api.zip" \
+    "ApiPackageS3ObjectVersion=<NON_NULL_S3_OBJECT_VERSION_ID>" \
+    "ReservedConcurrentExecutions=5"
 ```
 
 Review the generated change set in AWS before executing it.
