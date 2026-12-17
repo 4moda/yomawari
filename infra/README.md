@@ -19,6 +19,7 @@ Plain AWS CloudFormation templates for yomawari.
 > - **Phase stateless templates (`infra/ph/`, parameterized by explicit `Phase` = `dev` | `prd`):**
 >   - `infra/ph/apigateway-http.template.yaml` (stack: `eve-yomawari-<Phase>-apigateway-http`)
 >   - `infra/ph/lambda-function-api.template.yaml` (stack: `eve-yomawari-<Phase>-lambda-function`)
+>   - `infra/ph/iam-role-api.template.yaml` (stack: `eve-yomawari-<Phase>-iam-role`)
 > - Legacy `infra/ci.yaml`, `infra/app-stateful.yaml`, and their CloudFormation unit tests (`infra/*.spec.ts`) have been retired. Validation relies on `cfn-lint` (`cfn-lint==1.63.0`) rather than CFn unit tests.
 > - Draft PR #251 remains held and untouched; only its encrypted standard SQS fanout queue + scoped DLQ design was reused in `infra/ph/sqs-queue-fanout.template.yaml`, while its separate WebSocket DynamoDB table proposal was discarded in favor of the Phase single-table design.
 
@@ -258,7 +259,7 @@ Review the generated change set in AWS before executing it.
 
 - **Status — NOT Ready to Apply Yet:** Source-only infrastructure definition. **Do not apply this stack** until:
   1. The real production API Lambda entry point and immutable `.zip` deployment package (exporting `index.handler` for `arm64` / Node.js 26) have been built and uploaded to the versioned common `ArtifactsBucket` with a real non-null `S3ObjectVersion`.
-  2. The external Phase-scoped least-privilege runtime execution role (`eve-yomawari-<Phase>-api-role`) exists in the same AWS account.
+  2. The external Phase-scoped least-privilege runtime execution role (`eve-yomawari-<Phase>-api-role`, defined in `infra/ph/iam-role-api.template.yaml` / stack `eve-yomawari-<Phase>-iam-role`) exists in the same AWS account.
   3. Required non-secret runtime environment variables and secret references (DynamoDB table, KMS key, EVE Client ID / Secrets Manager reference, origin, etc.) are wired in a follow-up slice.
 - **Scope:**
   - Phase-scoped stateless API Lambda function (`ApiFunction`) with fixed `FunctionName: eve-yomawari-${Phase}-api` matching the target constructed in `infra/ph/apigateway-http.template.yaml`, explicit required `Phase` (`dev` | `prd`, no default), and tags `Owner: eve`, `Service: yomawari`.
@@ -291,6 +292,45 @@ aws cloudformation deploy \
     "ApiPackageS3Key=releases/<TAG>/api.zip" \
     "ApiPackageS3ObjectVersion=<NON_NULL_S3_OBJECT_VERSION_ID>" \
     "ReservedConcurrentExecutions=5"
+```
+
+Review the generated change set in AWS before executing it.
+
+## Phase API Lambda Execution Role Template (`infra/ph/`, B2 #179)
+
+### 1. `infra/ph/iam-role-api.template.yaml` (`eve-yomawari-<Phase>-iam-role`)
+
+- **Status — Source-Only Baseline (Not Ready for Runtime Activation Alone):** Defines the Phase-scoped least-privilege IAM execution role baseline for `eve-yomawari-<Phase>-api` (`infra/ph/lambda-function-api.template.yaml`). Do not treat this role as sufficient for full production API operation until the pre-created log group, B3 `iam:PassRole` deployment grant, real API Lambda package, and future adapter-specific data grants are in place.
+- **Scope:**
+  - Explicit required `Phase` parameter (`AllowedValues: ["dev", "prd"]`, **no default**, **no role-name or function-name parameter**).
+  - Single `AWS::IAM::Role` (`ApiExecutionRole`) with fixed physical `RoleName: eve-yomawari-${Phase}-api-role` matching `ExpectedExecutionRoleArn` (`arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-${Phase}-api-role`) in `infra/ph/lambda-function-api.template.yaml`, tagged `Owner: eve` and `Service: yomawari`.
+  - **Trust policy (`lambda.amazonaws.com` alone):** Allows only `sts:AssumeRole` by `Principal.Service: lambda.amazonaws.com`, with **no speculative IAM `Condition`** that could prevent valid Lambda runtime assumption.
+  - **Deployment-time `iam:PassRole` contract (owned by B3 — NOT granted here):** Restricting which deployers can attach this role to a Lambda function is enforced at deployment time via `iam:PassRole` on the B3 CI/operator deploy role, scoped strictly to `Resource: arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-<Phase>-api-role` with `Condition: { "StringEquals": { "iam:PassedToService": "lambda.amazonaws.com" } }`. This template does not modify `infra/cmn/iam-role-ci.template.yaml` or grant `iam:PassRole`.
+  - **Narrow CloudWatch Logs stream-write baseline:** Attaches a single inline policy (`eve-yomawari-${Phase}-api-logs-baseline`) granting **only** `logs:CreateLogStream` and `logs:PutLogEvents` on `arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/eve-yomawari-${Phase}-api:log-stream:*`.
+  - **Intentional exclusions:**
+    - **No AWS managed policy** (e.g. `AWSLambdaBasicExecutionRole` is not attached) and **no resource wildcard across functions** (`/aws/lambda/*`).
+    - **No `logs:CreateLogGroup` and no `AWS::Logs::LogGroup`:** Log group creation and retention policy for `/aws/lambda/eve-yomawari-<Phase>-api` are deferred to B6 (#183) or a separate service template.
+    - **No data/service grants for unimplemented adapters:** No DynamoDB, KMS, Secrets Manager, SSM, STS, SQS, S3, or API Gateway permissions are granted here.
+- **Actual Run Gate & Least-Privilege Live Check (Unverified Activation Assumption):**
+  - **Run gate:** The exact CloudWatch Logs group `/aws/lambda/eve-yomawari-<Phase>-api` (with explicit retention) **must be pre-created** before invoking `eve-yomawari-<Phase>-api`, because `logs:CreateLogGroup` is excluded.
+  - **Unverified activation assumption:** Official AWS Lambda documentation focuses on `AWSLambdaBasicExecutionRole` (which includes `logs:CreateLogGroup`) and does not guarantee every runtime logging edge case when `logs:CreateLogGroup` is omitted and `logs:CreateLogStream` is restricted strictly to `:log-stream:*` against a pre-created log group. Rather than widening permissions speculatively, this narrow scope is retained as an **unverified activation assumption** that must be confirmed with a live least-privilege smoke check in `dev` (verifying stream creation and log event delivery to the pre-created `/aws/lambda/eve-yomawari-dev-api` group) once the log group and real API Lambda ZIP exist, before `prd` activation.
+- **Outputs (no `Export`, no secret values):** `Phase`, `ApiExecutionRoleName`, `ApiExecutionRoleArn`, `ExpectedLogGroupName`.
+
+### Manual Operator Deployment — Phase API Lambda Execution Role Stack (Source-Only / Future Use)
+
+The CLI example below is **for future manual operator use only** (not executed here; no AWS/cloud commands have been run). Deploy before `eve-yomawari-${PHASE}-lambda-function`, via a reviewable change set (`--no-execute-changeset`):
+
+```bash
+# Example for Phase=dev (replace "dev" with "prd" for production):
+PHASE=dev
+
+aws cloudformation deploy \
+  --region ap-northeast-1 \
+  --stack-name "eve-yomawari-${PHASE}-iam-role" \
+  --template-file infra/ph/iam-role-api.template.yaml \
+  --capabilities CAPABILITY_NAMED_IAM \
+  --no-execute-changeset \
+  --parameter-overrides "Phase=${PHASE}"
 ```
 
 Review the generated change set in AWS before executing it.
