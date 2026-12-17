@@ -16,6 +16,7 @@ Plain AWS CloudFormation templates for yomawari.
 >   - `infra/ph/dynamodb-table.template.yaml` (stack: `eve-yomawari-<Phase>-dynamodb-table`)
 >   - `infra/ph/kms-session-token.template.yaml` (stack: `eve-yomawari-<Phase>-kms-session-token`)
 >   - `infra/ph/sqs-queue-fanout.template.yaml` (stack: `eve-yomawari-<Phase>-sqs-queue-fanout`)
+  - `infra/ph/logs-log-group-api.template.yaml` (stack: `eve-yomawari-<Phase>-logs-log-group`)
 > - **Phase stateless templates (`infra/ph/`, parameterized by explicit `Phase` = `dev` | `prd`):**
 >   - `infra/ph/apigateway-http.template.yaml` (stack: `eve-yomawari-<Phase>-apigateway-http`)
 >   - `infra/ph/lambda-function-api.template.yaml` (stack: `eve-yomawari-<Phase>-lambda-function`)
@@ -157,12 +158,24 @@ Each Phase template accepts only an explicit required `Phase` parameter (`Allowe
   - **No `AWS::SQS::QueuePolicy`**, no IAM grants, no SNS subscription, and no Lambda `EventSourceMapping` in this slice.
 - **Outputs (no `Export`):** `Phase`, `FanoutQueueUrl`, `FanoutQueueArn`, `FanoutQueueName`, `FanoutDeadLetterQueueUrl`, `FanoutDeadLetterQueueArn`, `FanoutDeadLetterQueueName`.
 
+### 5. `infra/ph/logs-log-group-api.template.yaml` (`eve-yomawari-<Phase>-logs-log-group`, B6 #183)
+
+- **Status — Source-Only (Runtime Still Blocked):** Pre-creates `/aws/lambda/eve-yomawari-<Phase>-api` to unblock B2 (#179). Runtime activation remains blocked until the real API Lambda ZIP, runtime env/secret references, and B3 `iam:PassRole` exist, and an independent live `dev` least-privilege smoke check confirms `logs:CreateLogStream` and `logs:PutLogEvents` work against this pre-created log group without `logs:CreateLogGroup`.
+- **Scope:**
+  - Single `AWS::Logs::LogGroup` (`ApiLogGroup`, `LogGroupClass: STANDARD`) with fixed `LogGroupName: /aws/lambda/eve-yomawari-${Phase}-api` matching `ExpectedLogGroupName` in `infra/ph/iam-role-api.template.yaml` and `FunctionName` in `infra/ph/lambda-function-api.template.yaml`, explicit required `Phase` (`dev` | `prd`, no default), and tags `Owner: eve`, `Service: yomawari`.
+  - **Explicit finite retention:** `LogRetentionInDays` accepts only `7`, `14`, or `30` days (symmetric `Default: 14` for both `dev` and `prd`, recommended and subject to user review before deploy). Never Expire is disallowed.
+  - **Retention & encryption:** `DeletionPolicy: Retain` and `UpdateReplacePolicy: Retain` (CloudWatch Logs still enforces per-event `RetentionInDays` expiry on the retained group). Uses standard AWS-managed at-rest encryption (`KmsKeyId` omitted); no session KMS key reuse and no KMS grants.
+  - **Intentional exclusions:** No access logs or API event payload logging, no subscriptions/exports, no IAM policies, and no monitoring/alarm updates.
+- **Outputs (no `Export`, no secret values):** `Phase`, `LogGroupName`, `LogGroupArn`.
+- **Existing-group detection/import:** Before deploying, verify whether `/aws/lambda/eve-yomawari-<Phase>-api` already exists. If it does, use CloudFormation resource import or stop — **never delete and recreate** an existing log group to adopt it.
+
 ### Restore, Retention, Deletion Protections & Re-adoption
 
 - **S3 (`WebOriginBucket`):** Versioning enables point-in-time recovery of overwritten or deleted static files (`index.html`, `assets/`). Both bucket and TLS-only policy are retained on stack delete/replace.
 - **DynamoDB (`Table`):** Continuous backups (PITR) allow restoring to any second within the retention window. `DeletionProtectionEnabled: true` and `Retain` block accidental deletion or replacement.
 - **KMS (`SessionRefreshTokenKey`):** `Retain` protects against CloudFormation stack deletes/replacements, not intentional out-of-band `kms:ScheduleKeyDeletion` calls (`PendingWindowInDays: 30` provides the maximum recovery window). Deleting a key makes previously encrypted refresh tokens permanently undecryptable. Downstream app IAM policies must scope permissions to the resolved `SessionRefreshTokenKeyArn` output rather than the mutable alias.
 - **SQS (`FanoutQueue` / `FanoutDeadLetterQueue`):** Retained on stack delete/replace so in-flight or dead-lettered messages are not discarded unintentionally.
+- **CloudWatch Logs (`ApiLogGroup`):** Retained on stack delete/replace (`DeletionPolicy: Retain` / `UpdateReplacePolicy: Retain`) while finite per-event `RetentionInDays` expiry continues to apply. Always check for an existing `/aws/lambda/eve-yomawari-<Phase>-api` group before deploying and import or stop rather than deleting and recreating.
 - **Re-adopting retained resources:** If a stack is deleted and recreated for the same Phase, use CloudFormation resource import for retained resources rather than creating orphaned duplicates.
 
 ### Manual Operator Deployment — Phase Stateful Stacks (When Ready)
@@ -200,6 +213,16 @@ aws cloudformation deploy \
   --template-file infra/ph/sqs-queue-fanout.template.yaml \
   --no-execute-changeset \
   --parameter-overrides "Phase=${PHASE}"
+
+# Verify no pre-existing /aws/lambda/eve-yomawari-${PHASE}-api group exists before creating (use resource import or stop if it does; never delete/recreate):
+aws cloudformation deploy \
+  --region ap-northeast-1 \
+  --stack-name "eve-yomawari-${PHASE}-logs-log-group" \
+  --template-file infra/ph/logs-log-group-api.template.yaml \
+  --no-execute-changeset \
+  --parameter-overrides \
+    "Phase=${PHASE}" \
+    "LogRetentionInDays=14"
 ```
 
 Review each generated change set in AWS before executing it.

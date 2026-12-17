@@ -1,0 +1,86 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  yomawari Phase-scoped API Lambda CloudWatch Logs group stack (B6 #183,
+  unblocks B2 #179): pre-creates /aws/lambda/eve-yomawari-<Phase>-api with
+  explicit finite retention, AWS-managed at-rest encryption, and Retain
+  policies.
+
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues:
+      - "dev"
+      - "prd"
+    Description: >-
+      Target deployment Phase. Must be passed explicitly ("dev" or "prd") to
+      maintain strict Phase isolation with no implicit default.
+
+  LogRetentionInDays:
+    Type: Number
+    Default: 14
+    AllowedValues:
+      - 7
+      - 14
+      - 30
+    Description: >-
+      Explicit finite log event retention in days (7, 14, or 30; symmetric
+      default 14 for both dev and prd, subject to operator review before
+      deploy). Never Expire is intentionally disallowed.
+
+Resources:
+  # Pre-created CloudWatch Logs group for eve-yomawari-${Phase}-api
+  # (docs/cloud/infrastructure-design.md, infra/ph/iam-role-api.template.yaml,
+  # infra/ph/lambda-function-api.template.yaml):
+  #   - LogGroupName is fixed to /aws/lambda/eve-yomawari-${Phase}-api so the
+  #     Phase API Lambda can write log streams without logs:CreateLogGroup.
+  #   - RetentionInDays is explicitly bounded to 7, 14, or 30 days (default 14
+  #     for both dev and prd); Never Expire is not permitted.
+  #   - DeletionPolicy and UpdateReplacePolicy are Retain to prevent accidental
+  #     log group deletion on stack delete/replace; CloudWatch Logs still
+  #     enforces per-event RetentionInDays expiry on the retained group.
+  #   - Existing-group adoption: operators must check if the log group already
+  #     exists before deploying; if it does, use CloudFormation resource import
+  #     or stop — never delete and recreate an existing log group to adopt it.
+  #   - Uses standard AWS-managed at-rest encryption (KmsKeyId omitted; no
+  #     reuse of SessionRefreshTokenKey and no KMS grants).
+  #   - No access logs, API payload logging, subscriptions/exports, IAM
+  #     policies, or monitoring alarms are defined here.
+  #   - Source-only: runtime activation remains blocked on the API Lambda
+  #     package, runtime config/secret wiring, B3 iam:PassRole, and a live dev
+  #     least-privilege logging check (CreateLogStream + PutLogEvents without
+  #     CreateLogGroup).
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName:
+        Fn::Sub: "/aws/lambda/eve-yomawari-${Phase}-api"
+      LogGroupClass: STANDARD
+      RetentionInDays:
+        Ref: LogRetentionInDays
+      Tags:
+        - Key: Owner
+          Value: eve
+        - Key: Service
+          Value: yomawari
+
+Outputs:
+  Phase:
+    Description: Target Phase of this API Lambda CloudWatch Logs group stack.
+    Value:
+      Ref: Phase
+
+  LogGroupName:
+    Description: >-
+      Exact pre-created CloudWatch Logs group name matching
+      ExpectedLogGroupName in infra/ph/iam-role-api.template.yaml.
+    Value:
+      Ref: ApiLogGroup
+
+  LogGroupArn:
+    Description: ARN of the pre-created API Lambda CloudWatch Logs group.
+    Value:
+      Fn::GetAtt:
+        - ApiLogGroup
+        - Arn
