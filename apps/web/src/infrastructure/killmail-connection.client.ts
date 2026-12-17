@@ -1,0 +1,336 @@
+import { AUTH_ME_PATH } from "@yomawari/shared/auth";
+import { z } from "zod";
+import { decodeKillmailObserved } from "./killmail-observed.client";
+import {
+  emptyKillmailStream,
+  mergedLatestKillmails,
+  needsKillmailSnapshot,
+  reduceKillmailStream,
+} from "./killmail-stream.client";
+import { streamSnapshotSchema } from "./recent-kills.client";
+
+const LATEST_PATH = "/killmails/v1/latest.json";
+const REORDER_MS = 5_000;
+const SNAPSHOT_RETRY_MS = [30_000, 60_000] as const;
+const RECONNECT_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000] as const;
+const TIMEOUT_MS = 10_000;
+const MAX_UNRECOVERED_OMISSIONS = 2048;
+
+const sessionSchema = z.object({
+  session: z
+    .object({
+      characterId: z.number().int().positive(),
+      createdAt: z.iso.datetime(),
+      expiresAt: z.iso.datetime(),
+    })
+    .nullable(),
+  eventStream: z
+    .object({ url: z.url({ protocol: /^wss?$/ }), expiresAt: z.iso.datetime() })
+    .nullish(),
+});
+
+type Status =
+  "connecting" | "syncing" | "live" | "unavailable" | "disconnected" | "unauthenticated";
+type Unrecovered = {
+  readonly through: number | null;
+  /** Most recent retained omissions. The cursor also covers omissions dropped from this list. */
+  readonly omittedIds: readonly number[];
+};
+
+export interface KillmailConnectionUpdate {
+  readonly status: Status;
+  readonly latest: ReturnType<typeof mergedLatestKillmails>;
+  readonly knownLast: number | null;
+  /** Present after snapshot attempts are exhausted. A null cursor means no baseline was read. */
+  readonly unrecovered: Unrecovered | null;
+  /** Candidates for this update only. The caller checks standing and clock-corrected age. */
+  readonly liveKillIds: readonly number[];
+}
+
+type Socket = Pick<WebSocket, "onopen" | "onmessage" | "onclose" | "onerror" | "close">;
+type Dependencies = {
+  readonly fetch?: typeof fetch;
+  readonly openSocket?: (url: string) => Socket;
+};
+
+class SessionExpired extends Error {}
+
+function expiredAtResponse(expiresAt: string, response: Response): boolean {
+  const date = response.headers.get("Date");
+  return date !== null && Date.parse(expiresAt) <= Date.parse(date);
+}
+
+/** Starts one subscription. Call the returned function on disposal or logout. */
+export function connectKillmails(
+  onUpdate: (update: KillmailConnectionUpdate) => void,
+  {
+    fetch: fetchFn = (...args) => fetch(...args),
+    openSocket = (url) => new WebSocket(url),
+  }: Dependencies = {},
+): () => void {
+  let state = emptyKillmailStream;
+  let unrecovered: Unrecovered | null = null;
+  let session: z.output<typeof sessionSchema>["session"] = null;
+  let reconnects = 0;
+  let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  let closeConnection: (() => void) | undefined;
+  let stopped = false;
+
+  function clearStream() {
+    state = emptyKillmailStream;
+    unrecovered = null;
+  }
+
+  function emit(status: Status, liveKillIds: readonly number[] = []) {
+    onUpdate({
+      status,
+      latest: mergedLatestKillmails(state),
+      knownLast: state.knownLast,
+      unrecovered,
+      liveKillIds,
+    });
+  }
+
+  async function request(path: string, signal: AbortSignal): Promise<Response> {
+    signal.throwIfAborted();
+    const response = await fetchFn(path, { signal, cache: "no-store" });
+    signal.throwIfAborted();
+    if (response.status === 401) throw new SessionExpired();
+    return response;
+  }
+
+  async function readSession(signal: AbortSignal) {
+    const response = await request(AUTH_ME_PATH, signal);
+    if (!response.ok) throw new Error("Session request failed");
+    const result = sessionSchema.parse(await response.json());
+    signal.throwIfAborted();
+    if (result.session === null || expiredAtResponse(result.session.expiresAt, response)) {
+      throw new SessionExpired();
+    }
+    const changed =
+      session !== null &&
+      (session.characterId !== result.session.characterId ||
+        session.createdAt !== result.session.createdAt);
+    session = result.session;
+    if (changed) clearStream();
+    const ticket = result.eventStream;
+    return {
+      changed,
+      ticket: ticket != null && !expiredAtResponse(ticket.expiresAt, response) ? ticket : null,
+    };
+  }
+
+  function connect(): void {
+    const connection = new AbortController();
+    const { signal } = connection;
+    let socket: Socket | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let settled = false;
+    let opened = false;
+
+    function close() {
+      connection.abort();
+      clearTimeout(timer);
+      if (socket === undefined) return;
+      socket.onopen = socket.onmessage = socket.onclose = socket.onerror = null;
+      socket.close();
+    }
+
+    function disconnected(error?: unknown) {
+      if (signal.aborted) return;
+      close();
+      if (error instanceof SessionExpired) {
+        session = null;
+        clearStream();
+        emit("unauthenticated");
+        return;
+      }
+      const delay = RECONNECT_MS[reconnects++];
+      if (delay !== undefined) reconnectTimer = setTimeout(connect, delay);
+      emit("disconnected");
+    }
+
+    function ready() {
+      reconnects = 0;
+      settled = true;
+      emit(state.snapshot === null ? "unavailable" : "live");
+    }
+
+    function settleUnrecovered() {
+      const through = state.maxReceived;
+      const omittedIds = new Set(unrecovered?.omittedIds);
+      for (const id of state.omitted.keys()) {
+        omittedIds.delete(id);
+        omittedIds.add(id);
+      }
+      unrecovered = {
+        through: through ?? unrecovered?.through ?? null,
+        omittedIds: [...omittedIds].slice(-MAX_UNRECOVERED_OMISSIONS),
+      };
+      // Advance past this gap while retaining received kills for display and late merges.
+      state = {
+        ...state,
+        knownLast: through === null ? state.knownLast : Math.max(state.knownLast ?? 0, through),
+        received: new Set(),
+        omitted: new Map(),
+        recoveryThrough: null,
+      };
+      ready();
+    }
+
+    async function sync(attempt: number, opening = false): Promise<void> {
+      settled = false;
+      emit("syncing");
+      const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]);
+      try {
+        let response = await request(LATEST_PATH, requestSignal);
+        if (response.status === 403) {
+          const { changed } = await readSession(requestSignal);
+          if (changed) {
+            disconnected();
+            return;
+          }
+          response = await request(LATEST_PATH, requestSignal);
+        }
+        if (!response.ok) throw new Error("Snapshot request failed");
+        const latest = streamSnapshotSchema.parse(await response.json());
+        requestSignal.throwIfAborted();
+        state = reduceKillmailStream(state, { type: "snapshot", snapshot: latest });
+        if (unrecovered !== null && latest.lastSequence >= (unrecovered.through ?? 0)) {
+          unrecovered = null;
+        }
+        if (!needsKillmailSnapshot(state)) {
+          ready();
+          return;
+        }
+        if (opening && state.recoveryThrough === null) {
+          // Frames buffered before the first baseline get the normal reorder window.
+          settled = true;
+          scheduleRecovery();
+          emit("syncing");
+          return;
+        }
+      } catch (error) {
+        if (signal.aborted) return;
+        if (error instanceof SessionExpired) {
+          disconnected(error);
+          return;
+        }
+      }
+      const delay = SNAPSHOT_RETRY_MS[attempt];
+      if (delay === undefined) {
+        settleUnrecovered();
+        return;
+      }
+      timer = setTimeout(() => void sync(attempt + 1), delay);
+      emit("syncing");
+    }
+
+    function scheduleRecovery() {
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        if (needsKillmailSnapshot(state)) void sync(0);
+      }, REORDER_MS);
+    }
+
+    function observe(data: unknown) {
+      if (signal.aborted || !opened) return;
+      const frame = decodeKillmailObserved(data);
+      if (frame === null) return;
+      const previous = state;
+      const previouslyOmitted = unrecovered?.omittedIds ?? [];
+      // Omission replays at an abandoned cursor must not reopen the same recovery.
+      const through = unrecovered?.through ?? -1;
+      const omitted = frame.omitted?.filter(({ sequence }) => sequence > through);
+      state = reduceKillmailStream(previous, {
+        type: "observed",
+        frame: omitted === undefined ? frame : { ...frame, omitted },
+      });
+      if (unrecovered?.omittedIds.length) {
+        unrecovered = {
+          ...unrecovered,
+          omittedIds: unrecovered.omittedIds.filter((id) => !state.live.has(id)),
+        };
+      }
+      const needsSnapshot = needsKillmailSnapshot(state);
+      if (!settled) return;
+      if (needsSnapshot) {
+        if (
+          previous.maxReceived !== null &&
+          state.knownLast !== null &&
+          state.knownLast >= previous.maxReceived &&
+          previous.recoveryThrough === null &&
+          [...previous.omitted.keys()].every((id) => !state.omitted.has(id))
+        ) {
+          // A batch can fill the old gap and introduce a new one at the same time.
+          clearTimeout(timer);
+          timer = undefined;
+        }
+        scheduleRecovery();
+        emit("syncing");
+        return;
+      }
+      clearTimeout(timer);
+      timer = undefined;
+      if (needsKillmailSnapshot(previous) || previous.snapshot === null) {
+        ready();
+        return;
+      }
+      const liveKillIds = new Set<number>();
+      const baseline = Math.max(previous.knownLast ?? -1, previous.maxReceived ?? -1);
+      const knownIds = new Set(previous.snapshot.killmails.map(({ id }) => id));
+      for (const kill of frame.killmails) {
+        if (
+          kill.sequence > baseline &&
+          !previous.live.has(kill.id) &&
+          !previouslyOmitted.includes(kill.id) &&
+          !knownIds.has(kill.id)
+        ) {
+          liveKillIds.add(kill.id);
+        }
+      }
+      emit("live", [...liveKillIds]);
+    }
+
+    async function open() {
+      const { changed, ticket } = await readSession(
+        AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
+      );
+      if (changed && !signal.aborted) emit("connecting");
+      if (signal.aborted) return;
+      if (ticket === null) {
+        throw new Error("No usable connection ticket");
+      }
+      socket = openSocket(ticket.url);
+      socket.onclose = () => {
+        disconnected();
+      };
+      socket.onerror = () => {
+        disconnected();
+      };
+      socket.onmessage = ({ data }) => {
+        observe(data);
+      };
+      socket.onopen = () => {
+        if (signal.aborted || opened) return;
+        opened = true;
+        clearTimeout(timer);
+        timer = undefined;
+        void sync(0, true);
+      };
+      timer = setTimeout(disconnected, TIMEOUT_MS);
+    }
+
+    if (stopped) return;
+    closeConnection = close;
+    emit("connecting");
+    void open().catch(disconnected);
+  }
+
+  connect();
+  return () => {
+    stopped = true;
+    clearTimeout(reconnectTimer);
+    closeConnection?.();
+  };
+}
