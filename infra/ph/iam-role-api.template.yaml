@@ -1,0 +1,107 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  yomawari Phase-scoped API Lambda execution role stack (B2 #179):
+  least-privilege baseline IAM role (eve-yomawari-<Phase>-api-role) trusted
+  exclusively by lambda.amazonaws.com, with CloudWatch Logs stream-write
+  permissions narrowly scoped to a pre-created
+  /aws/lambda/eve-yomawari-<Phase>-api log group and no managed policies or
+  unimplemented data grants.
+
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues:
+      - "dev"
+      - "prd"
+    Description: >-
+      Target deployment Phase. Must be passed explicitly ("dev" or "prd") to
+      maintain strict Phase isolation with no implicit default.
+
+Resources:
+  # Phase-scoped API Lambda execution role (docs/cloud/infrastructure-design.md,
+  # docs/cloud/architecture.md, ADR 0020):
+  #   - RoleName is fixed to eve-yomawari-${Phase}-api-role (no name parameter)
+  #     to match the exact same-account, same-Phase role ARN constructed in
+  #     infra/ph/lambda-function-api.template.yaml.
+  #   - Trust policy allows only lambda.amazonaws.com via sts:AssumeRole with
+  #     no speculative Condition keys that could block valid Lambda runtime
+  #     assumption. Deployment-time authorization (iam:PassRole scoped to this
+  #     exact role ARN with Condition StringEquals iam:PassedToService =
+  #     lambda.amazonaws.com) is owned by B3 deploy/CI roles and is intentionally
+  #     not granted here.
+  #   - No AWS managed policy (e.g. AWSLambdaBasicExecutionRole) is attached.
+  #   - Inline policy grants only logs:CreateLogStream and logs:PutLogEvents on
+  #     log streams inside the exact pre-created log group
+  #     /aws/lambda/eve-yomawari-${Phase}-api in this account and region.
+  #   - logs:CreateLogGroup is intentionally excluded, and no AWS::Logs::LogGroup
+  #     is created here (log group creation and retention are deferred to B6
+  #     #183 or a separate service template). Pre-created log group behavior
+  #     with :log-stream:* and no logs:CreateLogGroup is retained as an
+  #     unverified activation assumption to be confirmed via a live dev
+  #     least-privilege smoke check rather than widening permissions here.
+  #   - No DynamoDB, KMS, Secrets Manager, SSM, STS, SQS, S3, or API Gateway
+  #     data grants are included until their adapters are implemented.
+  ApiExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName:
+        Fn::Sub: "eve-yomawari-${Phase}-api-role"
+      Description: >-
+        Least-privilege baseline execution role for the yomawari Phase-scoped
+        API Lambda function (CloudWatch Logs stream writes only; no data grants
+        yet).
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowLambdaServiceAssumeRole
+            Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: "sts:AssumeRole"
+      Policies:
+        - PolicyName:
+            Fn::Sub: "eve-yomawari-${Phase}-api-logs-baseline"
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: AllowApiFunctionLogStreamWrites
+                Effect: Allow
+                Action:
+                  - "logs:CreateLogStream"
+                  - "logs:PutLogEvents"
+                Resource:
+                  Fn::Sub: >-
+                    arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/eve-yomawari-${Phase}-api:log-stream:*
+      Tags:
+        - Key: Owner
+          Value: eve
+        - Key: Service
+          Value: yomawari
+
+Outputs:
+  Phase:
+    Description: Target Phase of this API Lambda execution role stack.
+    Value:
+      Ref: Phase
+
+  ApiExecutionRoleName:
+    Description: Physical name of the Phase-scoped API Lambda execution role.
+    Value:
+      Ref: ApiExecutionRole
+
+  ApiExecutionRoleArn:
+    Description: >-
+      ARN of the Phase-scoped API Lambda execution role matching
+      ExpectedExecutionRoleArn in infra/ph/lambda-function-api.template.yaml.
+    Value:
+      Fn::GetAtt:
+        - ApiExecutionRole
+        - Arn
+
+  ExpectedLogGroupName:
+    Description: >-
+      Exact pre-created CloudWatch Logs group name required before runtime
+      invocation (log group creation and retention are deferred to B6 or a
+      separate service template).
+    Value:
+      Fn::Sub: "/aws/lambda/eve-yomawari-${Phase}-api"
