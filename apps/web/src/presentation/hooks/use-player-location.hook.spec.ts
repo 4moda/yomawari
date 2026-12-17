@@ -169,6 +169,31 @@ describe("usePlayerLocation", () => {
     expect(api.current).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the ESI deadline when the feed gets its own window", async () => {
+    const api = fakeApi(jita);
+    const { rerender } = renderHook(
+      (ownWindow: Window | null) =>
+        usePlayerLocation({
+          characterId: 91000001,
+          folder: null,
+          ready: true,
+          systems: null,
+          ownWindow,
+        }),
+      {
+        initialProps: null as Window | null,
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(LocationApiProvider, { api, children }),
+      },
+    );
+    await wait(30_000);
+    rerender(window);
+    await wait(LOCATION_POLL_MS - 30_001);
+    expect(api.current).toHaveBeenCalledTimes(1);
+    await wait(1);
+    expect(api.current).toHaveBeenCalledTimes(2);
+  });
+
   it("goes on from a hidden tab while its own window is open", async () => {
     vi.spyOn(document, "hidden", "get").mockReturnValue(true);
     const api = fakeApi(jita);

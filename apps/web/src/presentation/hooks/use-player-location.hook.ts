@@ -70,6 +70,9 @@ export function usePlayerLocation({
     permissionDenied: boolean;
   } | null>(null);
   const refreshAction = useRef<(() => void) | null>(null);
+  const configureTimer = useRef<
+    ((host: Window | null, background: PollTimer | null) => void) | null
+  >(null);
   const refresh = useCallback(() => refreshAction.current?.(), []);
 
   useLayoutEffect(() => {
@@ -80,11 +83,13 @@ export function usePlayerLocation({
     let scopeMissing = false;
     let permissionDenied = needsPermission;
     let reading = false;
+    let refreshPending = false;
     let asking = false;
     let esiGeneration = 0;
     let nextEsi = 0;
     let location: PlayerLocation = UNKNOWN;
-    const timer = pollTimer(ownWindow, () => void update(), background);
+    const poll = () => void update();
+    let timer = pollTimer(null, poll);
     const learn = (next: PlayerLocation) => {
       location = next;
       setKnown({ identity, location, permissionDenied });
@@ -123,7 +128,11 @@ export function usePlayerLocation({
       }
     };
     const update = async (force = false) => {
-      if (reading || terminal) return;
+      if (terminal) return;
+      if (reading) {
+        refreshPending ||= force;
+        return;
+      }
       timer.cancel();
       const wasDenied = permissionDenied;
       reading = true;
@@ -132,6 +141,8 @@ export function usePlayerLocation({
           ? await readLocalMove(folder, characterId, isActive)
           : null;
       reading = false;
+      const refreshEsi = force || refreshPending;
+      refreshPending = false;
       if (!isActive()) return;
       permissionDenied = result === null ? needsPermission : result.status === "permission";
       const systemId = result?.status === "move" ? systems?.get(result.move.system) : undefined;
@@ -150,7 +161,7 @@ export function usePlayerLocation({
         } else if (permissionDenied !== wasDenied) {
           learn(location);
         }
-        void askEsi(force);
+        void askEsi(refreshEsi);
       }
       if (timer.wanted() && (folder !== null || !scopeMissing)) {
         timer.start(
@@ -169,17 +180,27 @@ export function usePlayerLocation({
       if (!document.hidden && Date.now() + LOCATION_POLL_MS - nextEsi > 1_000) refreshNow();
     };
     refreshAction.current = refreshNow;
+    configureTimer.current = (host, fallbackTimer) => {
+      timer.cancel();
+      timer = pollTimer(host, poll, fallbackTimer);
+      if (timer.wanted()) poll();
+    };
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("focus", onFocus);
-    if (timer.wanted()) void update();
     return () => {
       active = false;
       refreshAction.current = null;
+      configureTimer.current = null;
       timer.cancel();
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("focus", onFocus);
     };
-  }, [api, characterId, folder, identity, needsPermission, ready, systems, ownWindow, background]);
+  }, [api, characterId, folder, identity, needsPermission, ready, systems]);
+
+  // Moving a timer between windows keeps the current reading and ESI deadline.
+  useLayoutEffect(() => {
+    configureTimer.current?.(ownWindow, background);
+  }, [identity, ownWindow, background]);
 
   const current = matches && known?.identity === identity ? known : null;
   return {

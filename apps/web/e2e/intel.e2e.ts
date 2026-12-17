@@ -67,7 +67,9 @@ test("intel logs stay on this browser, also after a reload (server mocked)", asy
   await expect(dialog.getByText("Intel logs: watching North Intel")).toBeVisible();
   await expect(dialog.getByText("1 line sent")).toBeVisible();
   await page.mouse.move(0, 0);
-  await expect(page).toHaveScreenshot("settings-intel-logs.png");
+  await expect(page).toHaveScreenshot("settings-intel-logs.png", {
+    mask: [page.getByTestId("location-age")],
+  });
 
   // On the map too, and only what was added.
   await dialog.getByRole("button", { name: "Close settings" }).click();
@@ -86,9 +88,13 @@ test("intel logs stay on this browser, also after a reload (server mocked)", asy
 
   // As after a browser restart without "Allow on every visit": one button.
   await page.addInitScript(() => {
+    let granted = false;
     Object.assign(FileSystemHandle.prototype, {
-      queryPermission: () => Promise.resolve("prompt"),
-      requestPermission: () => Promise.resolve("granted"),
+      queryPermission: () => Promise.resolve(granted ? "granted" : "prompt"),
+      requestPermission: () => {
+        granted = true;
+        return Promise.resolve("granted");
+      },
     });
   });
   await page.reload();
@@ -96,7 +102,9 @@ test("intel logs stay on this browser, also after a reload (server mocked)", asy
   await expect(resume).toBeVisible();
   await expect(page.getByRole("banner")).toContainText("Some Pilot");
   await page.mouse.move(0, 0);
-  await expect(page.getByRole("banner")).toHaveScreenshot("header-intel-resume.png");
+  await expect(page.getByRole("banner")).toHaveScreenshot("header-intel-resume.png", {
+    mask: [page.getByTestId("location-age")],
+  });
   await resume.click();
   await expect(page.getByRole("banner")).toContainText("2 lines sent");
 });
