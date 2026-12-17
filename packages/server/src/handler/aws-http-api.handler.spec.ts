@@ -364,4 +364,90 @@ describe("createAwsHttpApiHandler", () => {
     });
     expect(log).toHaveBeenCalledTimes(1);
   });
+
+  it("rejects malformed Gateway payloads with a generic 400 and zero raw logs or echoed secrets, while preserving good requests", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const warnLog = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const infoLog = vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+    const fakeCode = "fake-sso-code-999";
+    const fakeState = "fake-sso-state-888";
+    const fakeCookie = "fake-session-cookie-777";
+
+    const baseEvent = gatewayEvent({
+      rawPath: "/api/echo",
+      rawQueryString: `code=${fakeCode}&state=${fakeState}`,
+      cookies: [`__Host-yomawari_session=${fakeCookie}`],
+    });
+
+    const malformedEvents: readonly AwsHttpApiEvent[] = [
+      {
+        ...baseEvent,
+        requestContext: { ...baseEvent.requestContext, domainName: "invalid host name" },
+      },
+      {
+        ...baseEvent,
+        rawPath: "relative/without-leading-slash",
+      },
+      {
+        ...baseEvent,
+        headers: { ...baseEvent.headers, "x-bad\r\nheader": fakeCode },
+      },
+      {
+        ...baseEvent,
+        body: "unexpected-get-body",
+      },
+      {
+        ...gatewayEvent({
+          method: "PUT",
+          rawPath: "/api/echo-body",
+          rawQueryString: `code=${fakeCode}&state=${fakeState}`,
+          headers: { origin: WEB, "content-type": "application/json" },
+          body: "%%%not-valid-base64%%%",
+          isBase64Encoded: true,
+        }),
+      },
+    ];
+
+    for (const malformed of malformedEvents) {
+      const result = await handler(malformed);
+      expect(result.statusCode).toBe(400);
+      expect(result.isBase64Encoded).toBe(false);
+      expect(result.cookies).toBeUndefined();
+      expect(result.headers["content-type"]).toContain("application/json");
+      expect(JSON.parse(result.body)).toEqual({
+        error: { code: "badRequest", message: "Invalid request" },
+      });
+
+      const serialized = JSON.stringify(result);
+      expect(serialized).not.toContain(fakeCode);
+      expect(serialized).not.toContain(fakeState);
+      expect(serialized).not.toContain(fakeCookie);
+    }
+
+    expect(errorLog).not.toHaveBeenCalled();
+    expect(warnLog).not.toHaveBeenCalled();
+    expect(infoLog).not.toHaveBeenCalled();
+
+    const good = await handler(gatewayEvent({ rawPath: "/api/thing" }));
+    expect(good.statusCode).toBe(200);
+    expect(JSON.parse(good.body)).toEqual({ name: "thing" });
+  });
+
+  it("uses AWS payload-v2 top-level cookies over any stray cookie header", async () => {
+    const result = await handler(
+      gatewayEvent({
+        rawPath: "/api/echo",
+        headers: { cookie: "stale=from-header" },
+        cookies: ["session=from-v2-array", "other=ok"],
+      }),
+    );
+
+    expect(result.statusCode).toBe(200);
+    expect(JSON.parse(result.body)).toEqual({
+      query: {},
+      queries: {},
+      cookies: { session: "from-v2-array", other: "ok" },
+    });
+  });
 });
