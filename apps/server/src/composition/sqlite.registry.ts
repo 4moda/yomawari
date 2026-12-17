@@ -5,20 +5,39 @@ import {
   SqliteJumpBridgeSetRepository,
 } from "../infrastructure/cartography/jump-bridge/sqlite-jump-bridge-set.repository";
 import type { Container } from "../di/container";
+import {
+  REFRESH_TOKEN_PROTECTOR_TOKEN,
+  type RefreshTokenProtector,
+} from "../application/identity/refresh-token-protector.port";
 import { SESSION_REPOSITORY_TOKEN } from "../application/identity/session-repository.port";
 import { SETTINGS_REPOSITORY_TOKEN } from "../application/identity/settings-repository.port";
 import { SqliteSessionRepository } from "../infrastructure/identity/session/sqlite-session.repository";
 import { SqliteSettingsRepository } from "../infrastructure/identity/settings/sqlite-settings.repository";
 import { SQLITE_DATABASE_TOKEN } from "../infrastructure/identity/sqlite-database.loader";
+import { UnencryptedLocalRefreshTokenProtector } from "../infrastructure/identity/unencrypted-refresh-token-protector.client";
 
 /**
  * Registers SQLite storage repositories backed by `db` (ADR 0009).
  * Used locally with a file DB and in tests with `:memory:`.
- * Cloud entry points swap this registry for their own storage registry (e.g. DynamoDB or KV).
+ *
+ * By default, binds `REFRESH_TOKEN_PROTECTOR_TOKEN` to `UnencryptedLocalRefreshTokenProtector`
+ * (ADR 0009, ADR 0024, docs/cloud/architecture.md: local SQLite does not encrypt tokens at rest,
+ * preserving compatibility with existing on-disk `shape = 1` sessions). Cloud entry points swap
+ * this registry for a cloud storage registry with a KMS-backed `RefreshTokenProtector`.
  */
-export function registerSqliteStorage(container: Container, db: DatabaseSync): void {
+export function registerSqliteStorage(
+  container: Container,
+  db: DatabaseSync,
+  tokenProtector?: RefreshTokenProtector,
+): void {
   container.register(SQLITE_DATABASE_TOKEN, { useValue: db });
   container.register(CARTOGRAPHY_SQLITE_DB_TOKEN, { useValue: db });
+  container.register(
+    REFRESH_TOKEN_PROTECTOR_TOKEN,
+    tokenProtector === undefined
+      ? { useClass: UnencryptedLocalRefreshTokenProtector }
+      : { useValue: tokenProtector },
+  );
   container.register(SESSION_REPOSITORY_TOKEN, { useClass: SqliteSessionRepository });
   container.register(SETTINGS_REPOSITORY_TOKEN, { useClass: SqliteSettingsRepository });
   container.register(JUMP_BRIDGE_SET_REPOSITORY_TOKEN, { useClass: SqliteJumpBridgeSetRepository });
