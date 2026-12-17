@@ -32,18 +32,18 @@ export default defineConfig(
     },
   },
   {
-    files: ["apps/web/**/*.{ts,tsx}"],
+    files: ["packages/web/**/*.{ts,tsx}"],
     languageOptions: { globals: { ...globals.browser } },
   },
   {
     // The rules of hooks and the effect dependencies (and the React Compiler checks).
-    files: ["apps/web/src/**/*.{ts,tsx}"],
+    files: ["packages/web/src/**/*.{ts,tsx}"],
     extends: [reactHooks.configs.flat.recommended],
   },
   {
     // Web presentation (docs/coding-rules.md): UI text comes from locales/, so no hard-coded text
     // between JSX tags; colors come from the theme, so no color values in color attributes or style.
-    files: ["apps/web/src/presentation/**/*.tsx"],
+    files: ["packages/web/src/presentation/**/*.tsx"],
     ignores: ["**/*.spec.tsx"],
     plugins: { i18next },
     rules: {

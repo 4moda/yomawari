@@ -48,10 +48,10 @@
 - 単体テストとプロセス内の結合テストは Vitest で書きます（UI は Testing Library）。
 - Rust（agent）は、`watcher.rs` の隣に `watcher.spec.rs` を置き、`watcher.rs` の中で `#[cfg(test)] #[path = "watcher.spec.rs"] mod spec;` と読み込みます。
 - ゲームのチャットログを、そのままテストの材料に入れません。形だけをまねた例文を作ります。
-- HTTP API の結合テストは Bruno のコレクション `apps/server/test/http/` に機能ごとに置きます。`yarn test:api` は偽の EVE SSO とメモリ保存を使う専用サーバー（`127.0.0.1:3101`）を起動し、終了時に止めます。CI では Vitest などと別のジョブで実行します。
-- E2E テストは `apps/web/e2e/` に `*.e2e.ts` の名前で置きます。画面や操作のまとまりごとにファイルを分けます。Vitest では走らせず、隣の spec も要りません。
+- HTTP API の結合テストは Bruno のコレクション `packages/server/test/http/` に機能ごとに置きます。`yarn test:api` は偽の EVE SSO とメモリ保存を使う専用サーバー（`127.0.0.1:3101`）を起動し、終了時に止めます。CI では Vitest などと別のジョブで実行します。
+- E2E テストは `packages/web/e2e/` に `*.e2e.ts` の名前で置きます。画面や操作のまとまりごとにファイルを分けます。Vitest では走らせず、隣の spec も要りません。
   - Playwright（Chromium）で、E2E 用の API サーバー（:3100）と、ビルドした画面（Vite の preview、:4173。開発サーバーにはビルドで作るファイルがないため、[ADR 0011](adr/0011-about-page-and-licences.md)）を毎回立ち上げて走らせます。preview の `/api` は、環境変数 `YOMAWARI_API_URL`（`playwright.config.ts` が決める。ないときは開発の :3000）へ送ります。開発サーバー（:3000、:5173）とはポートが別なので、開発サーバーが動いていても、`CI=1` があってもなくても走らせられます。`yarn e2e` で走らせ、`yarn check` には入れません。
-  - 画面のスナップショット（`toHaveScreenshot`）の基準の画像は `apps/web/e2e/__screenshots__/` に置いてコミットします。フォントが OS で違うので、ファイル名に OS が付きます。基準の画像は Windows（`-win32`）だけで、CI も Windows のランナー（`windows-2025`）でこの画像と比べます。画像は OS のイメージで変わるので、ランナーのイメージは固定し、上げるときは基準の画像を撮り直します。
+  - 画面のスナップショット（`toHaveScreenshot`）の基準の画像は `packages/web/e2e/__screenshots__/` に置いてコミットします。フォントが OS で違うので、ファイル名に OS が付きます。基準の画像は Windows（`-win32`）だけで、CI も Windows のランナー（`windows-2025`）でこの画像と比べます。画像は OS のイメージで変わるので、ランナーのイメージは固定し、上げるときは基準の画像を撮り直します。
   - `__screenshots__` は1段だけなので、スクリーンショットの名前は全部のテストファイルを通して重ならないようにします。複数のファイルで使うフィクスチャやヘルパーは `e2e/support/` に置き、テスト固有の準備はテストファイルに残します。各テストは独立したブラウザーコンテキストで実行します。
   - 画面を変えたら `yarn e2e:update` で基準の画像を撮り直し、画像を見て確かめてからコミットします。時刻など毎回変わる所は `mask` で隠します。
   - ズーム・慣性など動きを変えるときは、Playwright で連続スクリーンショットや動画を一時的に撮って動きを確かめ、一時ファイルはコミットしません。
@@ -65,7 +65,7 @@
 |---|---|
 | ファイル名とフォルダ名がケバブケース、レイヤーのフォルダでは決まった役割だけ、server のレイヤーのフォルダの直下にファイルを置かない、`di/` は `.ts` / `.spec.ts` だけ、`composition/` は `*.registry.ts` / `*.registry.spec.ts` だけ、`src` に JavaScript を置かない、`locales/<小文字の言語コード>/<ケバブケース>.json`（言語のフォルダの下にフォルダを作らない、`src` の直下に JSON・CSS・SCSS を置かない）、presentation の Atomic Design のフォルダごとの役割と `*.module.scss`、`styles/` には `global.scss` だけ、`styles/themes/` には `_<ケバブケース>.scss` だけ | ls-lint（`.ls-lint.yml`） |
 | ソースは spec から届く、spec は隣のソースを読み込む、どこからも使われないファイルを置かない | dependency-cruiser（`.dependency-cruiser.cjs`） |
-| レイヤーの依存の向き、Hono を読み込めるのは `http.handler.ts` だけ、zod を読み込めるのは `infrastructure` だけ（`composition-root.ts` は型だけ）、コンテキストをまたいで `domain`・`application`・`infrastructure` を読み込まない（組み立ての `composition/` は除く）、`handler` は `domain`・`application`・`infrastructure` を読み込まない、server の `src/` に決まったもの以外のフォルダを置かない（読み込まれたときに分かる）、`domain`・`shared-kernel`・`di` は npm のパッケージと Node の組み込みモジュールを読み込まない、`di` は自分のフォルダの外を読み込まない、`domain`・`shared-kernel`・`handler` は `di` と `composition` を読み込まない、`composition` は `handler` と `composition-root.ts` を読み込まない、`application` は Node の組み込みモジュールを読み込まない（使うときは infrastructure のポートの実装に包む）、`domain` は `packages/shared` を読み込まない、`packages/shared` は `apps` も npm のパッケージも Node の組み込みモジュールも読み込まない、`apps/<app>/src` は `apps` の中の自分の `src` の外を読み込まない、web の `locales/` を読み込めるのは presentation だけ、Atomic Design の段は下の段だけを読み込む、hooks と providers は atoms〜pages を読み込まない | dependency-cruiser（`.dependency-cruiser.cjs`） |
+| レイヤーの依存の向き、Hono を読み込めるのは `http.handler.ts` だけ、zod を読み込めるのは `infrastructure` だけ（`composition-root.ts` は型だけ）、コンテキストをまたいで `domain`・`application`・`infrastructure` を読み込まない（組み立ての `composition/` は除く）、`handler` は `domain`・`application`・`infrastructure` を読み込まない、server の `src/` に決まったもの以外のフォルダを置かない（読み込まれたときに分かる）、`domain`・`shared-kernel`・`di` は npm のパッケージと Node の組み込みモジュールを読み込まない、`di` は自分のフォルダの外を読み込まない、`domain`・`shared-kernel`・`handler` は `di` と `composition` を読み込まない、`composition` は `handler` と `composition-root.ts` を読み込まない、`application` は Node の組み込みモジュールを読み込まない（使うときは infrastructure のポートの実装に包む）、`domain` は `packages/shared` を読み込まない、`packages/shared` は `packages/server`・`packages/web` も npm のパッケージも Node の組み込みモジュールも読み込まない、`packages/(server|web)/src` は `packages/(server|web)` の中の自分の `src` の外を読み込まない、web の `locales/` を読み込めるのは presentation だけ、Atomic Design の段は下の段だけを読み込む、hooks と providers は atoms〜pages を読み込まない | dependency-cruiser（`.dependency-cruiser.cjs`） |
 | 型、書き方 | TypeScript、ESLint、Prettier |
 | SCSS の書き方、テーマのファイル以外に色の値を書かない | Stylelint（`stylelint.config.js`、`stylelint-config-standard-scss`） |
 | web の presentation の JSX のタグの間に文字列を直書きしない（spec は除く） | ESLint（eslint-plugin-i18next の `no-literal-string`、`jsx-text-only`） |
@@ -87,7 +87,7 @@ SCSS の `@use` の向きも、レビューで見ます。
 
 ## 多言語化（UI）
 
-- 画面に出す文字列は、コンポーネントに直接書かず、`apps/web/src/locales/<lang>/*.json` から読みます。今は `en` だけです。
+- 画面に出す文字列は、コンポーネントに直接書かず、`packages/web/src/locales/<lang>/*.json` から読みます。今は `en` だけです。
 - 道具は i18next と react-i18next です。`presentation/providers/i18n.provider.tsx` が i18next を用意し、`main.tsx` と spec（`render(..., { wrapper: I18nProvider })`）がそれで包みます。`locales/` を読み込めるのは presentation だけです。
 - 文字列を足すときは、`locales/en/common.json` にキーと英語の文を足し、コンポーネントでは `const { t } = useTranslation();` の `t("app.title")` のように使います。キーの型は `locales/i18next.d.ts` が `en` の JSON から作るので、ないキーや綴りの違うキーは `yarn check`（型チェック）で落ちます。キーの抜けを確かめるテストは要りません。
 - 名前空間（JSON のファイル）を足すときは、`i18next.d.ts` の `resources` と `i18n.provider.tsx` の `resources` と `ns` の両方に足します。ファイル名はケバブケース、言語のフォルダは小文字の言語コードです（ls-lint で確かめます）。

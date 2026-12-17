@@ -4185,9 +4185,9 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@yomawari/server@workspace:apps/server":
+"@yomawari/server@workspace:packages/server":
   version: 0.0.0-use.local
-  resolution: "@yomawari/server@workspace:apps/server"
+  resolution: "@yomawari/server@workspace:packages/server"
   dependencies:
     "@hono/node-server": "npm:^2.1.11"
     "@types/node": "npm:^26.6.11"
@@ -4216,9 +4216,9 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@yomawari/web@workspace:apps/web":
+"@yomawari/web@workspace:packages/web":
   version: 0.0.0-use.local
-  resolution: "@yomawari/web@workspace:apps/web"
+  resolution: "@yomawari/web@workspace:packages/web"
   dependencies:
     "@playwright/test": "npm:^1.65.2"
     "@radix-ui/react-context-menu": "npm:^2.4.4"

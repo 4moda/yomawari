@@ -17,7 +17,7 @@ import { openSqliteDatabase } from "./infrastructure/identity/sqlite-database.lo
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 
-// Local settings (EVE_SSO_*, ADR 0010) from the gitignored apps/server/.env, if there is one.
+// Local settings (EVE_SSO_*, ADR 0010) from the gitignored packages/server/.env, if there is one.
 // Variables already set win. YOMAWARI_NO_ENV_FILE=1 skips the file (the E2E tests do).
 const envFile = fileURLToPath(new URL("../.env", import.meta.url));
 if (process.env["YOMAWARI_NO_ENV_FILE"] !== "1" && existsSync(envFile)) {
@@ -30,7 +30,7 @@ const hostname = process.env["YOMAWARI_HOST"] || "127.0.0.1";
 // The committed universe file by default; UNIVERSE_PATH (when not empty) points to another one.
 const universePath = process.env["UNIVERSE_PATH"] || resolve(repoRoot, "data/universe.json");
 // The local database (ADR 0009): a relative YOMAWARI_DB_PATH is taken from the repository root,
-// not the working folder (yarn runs the server in apps/server). ":memory:" keeps nothing on disk.
+// not the working folder (yarn runs the server in packages/server). ":memory:" keeps nothing on disk.
 const dbSetting = process.env["YOMAWARI_DB_PATH"] || "var/yomawari.sqlite";
 const dbPath = dbSetting === ":memory:" ? dbSetting : resolve(repoRoot, dbSetting);
 
