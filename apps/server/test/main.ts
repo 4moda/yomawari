@@ -1,7 +1,7 @@
-import { serve } from "@hono/node-server";
+import { createNodeHttpServer } from "../src/handler/http.handler";
 import { fileURLToPath } from "node:url";
 import { type EveSso } from "../src/application/identity/eve-sso.port";
-import { createAppFromContainer, createContainer } from "../src/composition-root";
+import { createLocalApp, createContainer } from "../src/composition-root";
 import { registerMemoryStorage } from "../src/composition/memory.registry";
 import { UniverseFileRepository } from "../src/infrastructure/cartography/universe-file.repository";
 import { ShipNameFileRepository } from "../src/infrastructure/intel/ship-name-file.repository";
@@ -34,5 +34,8 @@ const [map, { ships }] = await Promise.all([
   new ShipNameFileRepository(fileURLToPath(new URL("ships.json", data))).load(),
 ]);
 const options = { registerStorage: registerMemoryStorage, sso, webUrl, secureCookies: false };
-const app = createAppFromContainer(createContainer(map, options, ships), options);
-serve({ fetch: app.fetch, port: Number(process.env["PORT"] ?? 3100), hostname: "127.0.0.1" });
+const local = createLocalApp(createContainer(map, options, ships), options);
+const hostname = "127.0.0.1";
+const server = createNodeHttpServer(local.app, hostname);
+local.attach(server);
+server.listen(Number(process.env["PORT"] ?? 3100), hostname);

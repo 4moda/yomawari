@@ -18,7 +18,7 @@ import {
   SESSION_USECASE_TOKEN,
   type SessionUseCase,
 } from "../../application/identity/session.usecase";
-import type { Session } from "@yomawari/domain/identity/session.entity";
+import type { Session, SessionId } from "@yomawari/domain/identity/session.entity";
 
 export const AUTH_WEB_URL_TOKEN = createToken<string>("identity.AuthWebUrl");
 
@@ -156,12 +156,24 @@ export class AuthController {
   }
 
   /** Who is logged in. `clearSession` when the cookie names no active session. */
-  async me(cookies: AuthCookieValues): Promise<{ body: AuthMeResponse; clearSession: boolean }> {
+  async me(
+    cookies: AuthCookieValues,
+    issueStream?: (
+      id: SessionId,
+      expiresAt: number,
+    ) => NonNullable<AuthMeResponse["eventStream"]> | null,
+  ): Promise<{ body: AuthMeResponse; clearSession: boolean }> {
     const session =
       this.login === null ? null : await this.sessions.current(cookies.session ?? null);
     return {
       body: {
         loginAvailable: this.login !== null,
+        ...(issueStream === undefined
+          ? {}
+          : {
+              eventStream:
+                session === null ? null : issueStream(session.id, session.expiresAt.getTime()),
+            }),
         session:
           session === null
             ? null
@@ -178,8 +190,8 @@ export class AuthController {
   }
 
   /** Ends the session (if any); the routes clear the cookie and return 204. */
-  async logout(cookies: AuthCookieValues): Promise<void> {
-    await this.sessions.logOut(cookies.session ?? null);
+  async logout(cookies: AuthCookieValues, onEnd?: (id: SessionId) => void): Promise<void> {
+    await this.sessions.logOut(cookies.session ?? null, onEnd);
   }
 }
 

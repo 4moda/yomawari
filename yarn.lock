@@ -3778,6 +3778,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@types/ws@npm:^8":
+  version: 8.18.2
+  resolution: "@types/ws@npm:8.18.2"
+  dependencies:
+    "@types/node": "npm:*"
+  checksum: 10c0/8cf79499d26df06ffc27109fc86f1400371a5932082a4c1269be3f11e22b9e5a403a4ba2c1a3245d5fae420c270571aa833142a3d7fdce8f6cd24a45c52a98e4
+  languageName: node
+  linkType: hard
+
 "@typescript-eslint/eslint-plugin@npm:8.74.0":
   version: 8.74.0
   resolution: "@typescript-eslint/eslint-plugin@npm:8.74.0"
@@ -4182,6 +4191,7 @@ __metadata:
   dependencies:
     "@hono/node-server": "npm:^2.1.11"
     "@types/node": "npm:^26.6.11"
+    "@types/ws": "npm:^8"
     "@yomawari/domain": "workspace:*"
     "@yomawari/shared": "workspace:*"
     hono: "npm:^4.13.23"
@@ -4190,6 +4200,7 @@ __metadata:
     typescript: "npm:~6.0.3"
     vite: "npm:^8.4.1"
     vitest: "npm:^5.1.2"
+    ws: "npm:8.21.3"
     yaml: "npm:^2.9.1"
     zod: "npm:^4.6.7"
   languageName: unknown

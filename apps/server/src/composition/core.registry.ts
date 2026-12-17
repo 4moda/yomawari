@@ -194,8 +194,8 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
         new ZkillboardFeedClient(),
         new R2z2StateRepository(":memory:"),
         {
-          publish: (event, file) => {
-            events.emit("killmail.observed", event, file);
+          publish: (event, file, named) => {
+            events.emit("killmail.observed", event, file, named);
           },
         },
         undefined,

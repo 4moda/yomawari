@@ -83,7 +83,7 @@
 - `ShipRoleClassifier`: 船の SDE グループ ID とサイノ装備の有無（`hasCyno`）から *ShipRole* を決める。
   - `hasCyno: true` のときは船のグループより先に `cyno` とする。
   - Interdictor（541）は `interdictor`、Heavy Interdiction Cruiser（894）は `heavyInterdictor`、Black Ops（898）は `blackOps`、キャピタル艦（Titan 30・Dreadnought 485・Lancer Dreadnought 4594・Carrier 547・Supercarrier 659・Force Auxiliary 1538）は `capital`、探索艦（Covert Ops 830・Prototype Exploration Ship 1022）は `explorer`、採掘艦（Mining Barge 463・Exhumer 543・Expedition Frigate 1283）は `miner`、輸送・産業艦（Industrial 28・Deep Space Transport 380・Freighter 513・Capital Industrial Ship 883・Jump Freighter 902・Industrial Command Ship 941・Blockade Runner 1202）は `industrial`、一般の戦闘艦（Frigate 25・Cruiser 26・Battleship 27・Assault Frigate 324・Heavy Assault Cruiser 358・Elite Battleship 381・Combat Battlecruiser 419・Destroyer 420・Command Ship 540・Interceptor 831・Logistics 832・Force Recon Ship 833・Stealth Bomber 834・Electronic Attack Ship 893・Marauder 900・Combat Recon Ship 906・Strategic Cruiser 963・Attack Battlecruiser 1201・Tactical Destroyer 1305・Logistics Frigate 1527・Command Destroyer 1534・Flag Cruiser 1972）は `combat`、それ以外は `unknown`。
-- ⚡`KillmailObserved`: キルメールを観測したドメインイベント（`killmail` と観測時刻 `observedAt`）。作った後は変えない。保持期間内の同じキル ID は 1 件とし、古い公開分が後から届いても新しい内容は残す。初めて保持するキルについてだけ、保存できた後に通知する。
+- ⚡`KillmailObserved`: キルメールを観測したドメインイベント（`killmail` と観測時刻 `observedAt`）。作った後は変えない。保持期間内の同じキル ID は 1 件とし、古い公開分が後から届いても新しい内容は残す。初めて保持するキルについてだけ、保存できた後に通知する。ローカルの接続には公開番号・公開時刻と、取得できた名前・略称を添えて配信する。
 - ユースケース `RunKillmailFeed`: R2Z2 の新着または履歴を 1 ステップ読み、次に読めるまでの時間を返す。進んだ位置とキルは一緒に保存する。キルがないステップでは通知しない。ローカルの起動入口が直列に繰り返し実行する。
 - *PublishedKillmail*: R2Z2 が公開したキルメール。ファイルでは、実際に読んだ番号 `sequence` と公開時刻 `publishedAt` を持つ。番号のない保存済みキルも、従来の直近キルの読み取りに使う。同じ ID の再公開は番号の最大のものを残す。
 - *LatestEntry*: 最新ファイルに入った公開キルメールと、その時刻 `addedAt`。番号の大きい再公開が入るときは、その公開を入れた時刻を持つ。`lastSequence` は、読み取った公開キルメールの最大番号で、項目を履歴に移しても戻らない。
@@ -240,6 +240,7 @@
   - 期限を過ぎたセッションは使わない（利用者はログインし直す）。期限はログインから 30 日（`SESSION_LIFETIME_DAYS`）で、使っても延ばさない。ログアウトで消す。
   - CCP がリフレッシュトークンを受け付けなくなったら（`invalid_grant`）、セッションから消して二度と使わない。ほかの失敗は一時的とみなして残す。
   - リフレッシュトークンはサーバーの中だけに置き、web に渡さない。ログアウトでは、あれば CCP で取り消す。アクセストークンは持たず、ESI を呼ぶようになったら（ステップ 12 から）リフレッシュトークンで取る。
+  - ローカルのイベント配信は、Cookie の有効な Session と、同じ Session に発行した短命の接続チケットを照合する。ログアウトまたは Session の期限切れで配信を止める。
   - 保存はキーだけで引く（`SessionRepository` の get・put・delete）。期限を過ぎた記録は、保存の側が消してよい。
 - 値 *OwnerId*（`packages/domain` の `shared-kernel`）: 設定や Ansiblex などの持ち主を示すキー。今はログインしたキャラクター（`character:<CharacterId>`）。将来、複数キャラクターをまとめるアカウントやグループへ移っても、リポジトリの形を変えずに広げられる。
 - **集約 Settings**: 持ち主（*OwnerId*）ごとの利用者の設定。インテルのチャンネル名の並び（`intelChannels`、既定は空）、見張りの範囲（`watchRange`、ルートから見張るジャンプ数、0〜10 の整数、既定 2）、表示の言語（`locale`、今は `"en"` だけ、既定 `"en"`）、敵の報告を残す時間（`reportMinutes`、5・10・15・30 分、既定 10）、知らせる距離（`alertJumps`、1・3・5・10 ジャンプ、既定 5）、知らせの音を鳴らすか（`alertSound`、既定は鳴らす）を持つ。時刻の表示は EVE Time（UTC）に固定し、タイムゾーンの設定は持たない。

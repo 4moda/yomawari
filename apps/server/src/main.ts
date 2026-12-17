@@ -1,4 +1,4 @@
-import { serve } from "@hono/node-server";
+import { createNodeHttpServer } from "./handler/http.handler";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,12 +9,7 @@ import {
 import { RUN_KILLMAIL_FEED_TOKEN } from "./application/activity/run-killmail-feed.usecase";
 import { UniverseFileRepository } from "./infrastructure/cartography/universe-file.repository";
 import { ShipNameFileRepository } from "./infrastructure/intel/ship-name-file.repository";
-import {
-  createAppFromContainer,
-  createContainer,
-  ESI_SCOPES,
-  type AppAuth,
-} from "./composition-root";
+import { createLocalApp, createContainer, ESI_SCOPES, type AppAuth } from "./composition-root";
 import { registerSqliteStorage } from "./composition/sqlite.registry";
 import { loadAuthSettings } from "./infrastructure/identity/auth-settings.loader";
 import { EveSsoClient } from "./infrastructure/identity/eve-sso.client";
@@ -62,7 +57,6 @@ console.log(
     : `EVE SSO: callback ${auth.sso.callbackUrl}, scopes: ${ESI_SCOPES.join(" ")}`,
 );
 
-// The process just ends on Ctrl+C; SQLite keeps the file consistent without a close.
 const options: AppAuth = {
   registerStorage: (container) => {
     registerSqliteStorage(container, db);
@@ -73,7 +67,11 @@ const options: AppAuth = {
   version: process.env["YOMAWARI_VERSION"] || "dev",
 };
 const container = createContainer(starMap, options, ships);
-const app = createAppFromContainer(container, options);
+const local = createLocalApp(container, options);
+let stopping = false;
+let feedTimer: ReturnType<typeof setTimeout> | undefined;
+let runningFeed: Promise<void> | undefined;
+let feedState: R2z2StateRepository | undefined;
 // Collect killmails in the background (ADR 0014). YOMAWARI_KILL_FEED=off keeps the server off
 // zKillboard's feed (the E2E tests do; only one server on this PC can read it).
 if (process.env["YOMAWARI_KILL_FEED"] !== "off") {
@@ -91,17 +89,39 @@ if (process.env["YOMAWARI_KILL_FEED"] !== "off") {
     }
     const poll = async () => {
       const delay = await feed.run();
-      setTimeout(() => {
-        void poll();
-      }, delay);
+      if (!stopping)
+        feedTimer = setTimeout(() => {
+          runningFeed = poll();
+        }, delay);
     };
-    void poll();
+    feedState = state;
+    runningFeed = poll();
   } catch (error) {
     state?.close();
     console.error("zKillboard feed: off, cannot use its state file:", error);
   }
 }
-serve({ fetch: app.fetch, port, hostname }, (info) => {
+const server = createNodeHttpServer(local.app, hostname);
+local.attach(server);
+server.listen(port, hostname, () => {
+  const info = server.address();
+  if (info === null || typeof info === "string") return;
   const host = info.family === "IPv6" ? `[${info.address}]` : info.address;
   console.log(`yomawari server listening on http://${host}:${String(info.port)}`);
 });
+
+function shutdown(): void {
+  if (stopping) return;
+  stopping = true;
+  clearTimeout(feedTimer);
+  local.close();
+  server.close(() => {
+    void (async () => {
+      await runningFeed;
+      feedState?.close();
+      db.close();
+    })();
+  });
+}
+process.once("SIGINT", shutdown);
+process.once("SIGTERM", shutdown);
