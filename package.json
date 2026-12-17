@@ -7,7 +7,6 @@
     "node": ">=26"
   },
   "workspaces": [
-    "apps/*",
     "packages/*"
   ],
   "scripts": {
@@ -21,10 +20,10 @@
     "test": "vitest run",
     "test:api": "start-server-and-test \"yarn test:api:serve\" http-get://127.0.0.1:3101/api/health \"yarn test:api:run\"",
     "test:api:serve": "PORT=3101 YOMAWARI_E2E_WEB_URL=http://127.0.0.1:3101 YOMAWARI_KILL_FEED=off yarn workspace @yomawari/server exec tsx test/main.ts",
-    "test:api:run": "cd apps/server/test/http && bru run --env local --sandbox safe --bail",
+    "test:api:run": "cd packages/server/test/http && bru run --env local --sandbox safe --bail",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check:files": "ls-lint && depcruise apps packages",
+    "check:files": "ls-lint && depcruise packages",
     "e2e": "yarn workspace @yomawari/web playwright test",
     "e2e:update": "yarn workspace @yomawari/web playwright test --update-snapshots"
   },

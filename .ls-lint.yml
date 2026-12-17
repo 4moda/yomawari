@@ -5,11 +5,11 @@
 #   "exists" applies only to folders the key matches itself, hence the "/**" keys.
 
 ls:
-  "{apps,packages}/*":
+  "packages/*":
     .dir: kebab-case
     .ts: kebab-case
     .tsx: kebab-case
-    .*.ts: kebab-case # x.spec.ts, x.d.ts, vite.config.ts, x.e2e.ts (apps/web/e2e)
+    .*.ts: kebab-case # x.spec.ts, x.d.ts, vite.config.ts, x.e2e.ts (packages/web/e2e)
     .*.tsx: kebab-case
     .*.*.ts: kebab-case # x.role.spec.ts
     .*.*.tsx: kebab-case
@@ -17,28 +17,28 @@ ls:
   # Playwright tests (*.e2e.ts) and their committed screenshots (x-chromium-win32.png).
   # Shared fixtures and helpers live in support/. Screenshot names stay flat and unique.
   # ".dir" also checks the key's own folder, so "e2e" must match too.
-  "apps/web/e2e":
+  "packages/web/e2e":
     .dir: regex:(e2e|support|__screenshots__)
     .*: exists:0
     .*.*: exists:0
     .*.*.*: exists:0
     .e2e.ts: kebab-case
 
-  "apps/web/e2e/support":
+  "packages/web/e2e/support":
     .dir: regex:support
     .*: exists:0
     .*.*: exists:0
     .ts: kebab-case
     .fixture.ts: kebab-case
 
-  "apps/web/e2e/__screenshots__":
+  "packages/web/e2e/__screenshots__":
     .dir: regex:__screenshots__
     .*: exists:0
     .*.*: exists:0
     .png: kebab-case
 
   # Source roots: TypeScript only.
-  "{apps,packages}/*/src":
+  "packages/*/src":
     .dir: kebab-case
     .ts: kebab-case
     .tsx: kebab-case
@@ -59,7 +59,7 @@ ls:
   # Layer folders: web has them under src/, server under src/ with one folder per context in them
   # (src/<layer>/<context>/), so the server keys start at the context folder.
   # Only the roles of the layer (and their specs) are allowed; everything else fails.
-  "{apps/web/src/domain,packages/domain/src/*}/**":
+  "{packages/web/src/domain,packages/domain/src/*}/**":
     .dir: kebab-case
     .*: exists:0
     .*.*: exists:0
@@ -75,7 +75,7 @@ ls:
     .policy.ts: kebab-case
     .policy.spec.ts: kebab-case
 
-  "{apps/web/src/application,apps/server/src/application/*}/**":
+  "{packages/web/src/application,packages/server/src/application/*}/**":
     .dir: kebab-case
     .*: exists:0
     .*.*: exists:0
@@ -85,7 +85,7 @@ ls:
     .port.ts: kebab-case
     .port.spec.ts: kebab-case
 
-  "{apps/web/src/infrastructure,apps/server/src/infrastructure/*}/**":
+  "{packages/web/src/infrastructure,packages/server/src/infrastructure/*}/**":
     .dir: kebab-case
     .*: exists:0
     .*.*: exists:0
@@ -98,7 +98,7 @@ ls:
     .loader.spec.ts: kebab-case
 
   # Server layer folders hold context folders only, no files. ("exists" counts this folder only.)
-  "apps/server/src/{application,infrastructure,presentation}":
+  "packages/server/src/{application,infrastructure,presentation}":
     .*: exists:0
     .*.*: exists:0
     .*.*.*: exists:0
@@ -112,7 +112,7 @@ ls:
     .*.*.*.*: exists:0
 
   # Server DI container: pure TypeScript module (kebab-case .ts and .spec.ts only).
-  "apps/server/src/di/**":
+  "packages/server/src/di/**":
     .dir: kebab-case
     .*: exists:0
     .*.*: exists:0
@@ -121,7 +121,7 @@ ls:
     .spec.ts: kebab-case
 
   # Server composition registries: runtime/environment DI wiring (*.registry.ts and specs).
-  "apps/server/src/composition/**":
+  "packages/server/src/composition/**":
     .dir: kebab-case
     .*: exists:0
     .*.*: exists:0
@@ -130,7 +130,7 @@ ls:
     .registry.spec.ts: kebab-case
 
   # Server only: the one handler folder (routing table + HTTP entry) and controllers without HTTP.
-  "apps/server/src/handler/**":
+  "packages/server/src/handler/**":
     .dir: kebab-case
     .*: exists:0
     .*.*: exists:0
@@ -140,7 +140,7 @@ ls:
     .routes.ts: kebab-case
     .routes.spec.ts: kebab-case
 
-  "apps/server/src/presentation/*/**":
+  "packages/server/src/presentation/*/**":
     .dir: kebab-case
     .*: exists:0
     .*.*: exists:0
@@ -150,13 +150,13 @@ ls:
 
   # Web only: presentation is split by Atomic Design. No files directly in presentation/, and
   # only the folders below. Each folder allows its own role, its specs and CSS Modules.
-  "apps/web/src/presentation":
+  "packages/web/src/presentation":
     .dir: regex:(presentation|atoms|molecules|organisms|templates|pages|hooks|providers|styles)
     .*: exists:0
     .*.*: exists:0
     .*.*.*: exists:0
 
-  "apps/web/src/presentation/{atoms,molecules,organisms}/**":
+  "packages/web/src/presentation/{atoms,molecules,organisms}/**":
     .dir: kebab-case
     .*: exists:0
     .*.*: exists:0
@@ -165,7 +165,7 @@ ls:
     .component.spec.tsx: kebab-case
     .module.scss: kebab-case
 
-  "apps/web/src/presentation/templates/**":
+  "packages/web/src/presentation/templates/**":
     .dir: kebab-case
     .*: exists:0
     .*.*: exists:0
@@ -174,7 +174,7 @@ ls:
     .template.spec.tsx: kebab-case
     .module.scss: kebab-case
 
-  "apps/web/src/presentation/pages/**":
+  "packages/web/src/presentation/pages/**":
     .dir: kebab-case
     .*: exists:0
     .*.*: exists:0
@@ -183,7 +183,7 @@ ls:
     .page.spec.tsx: kebab-case
     .module.scss: kebab-case
 
-  "apps/web/src/presentation/hooks/**":
+  "packages/web/src/presentation/hooks/**":
     .dir: kebab-case
     .*: exists:0
     .*.*: exists:0
@@ -191,7 +191,7 @@ ls:
     .hook.ts: kebab-case
     .hook.spec.ts: kebab-case
 
-  "apps/web/src/presentation/providers/**":
+  "packages/web/src/presentation/providers/**":
     .dir: kebab-case
     .*: exists:0
     .*.*: exists:0
@@ -201,14 +201,14 @@ ls:
     .module.scss: kebab-case
 
   # Global styles: only global.scss here, and only theme partials (_dark.scss) in themes/.
-  "apps/web/src/presentation/styles":
+  "packages/web/src/presentation/styles":
     .dir: regex:(styles|themes)
     .*: exists:0
     .*.*: exists:0
     .*.*.*: exists:0
     .scss: regex:global
 
-  "apps/web/src/presentation/styles/themes/**":
+  "packages/web/src/presentation/styles/themes/**":
     .dir: regex:themes
     .*: exists:0
     .*.*: exists:0
@@ -216,14 +216,14 @@ ls:
     .scss: regex:_[a-z0-9]+(-[a-z0-9]+)*
 
   # Web UI texts: locales/<lang>/<namespace>.json, plus the one type declaration for i18next.
-  "apps/web/src/locales":
+  "packages/web/src/locales":
     .dir: regex:locales
     .*: exists:0
     .*.*: exists:0
     .*.*.*: exists:0
     .d.ts: regex:i18next
 
-  "apps/web/src/locales/*":
+  "packages/web/src/locales/*":
     .dir: regex:[a-z]{2} # lowercase language code (en, ja)
     .*: exists:0
     .*.*: exists:0
@@ -231,13 +231,13 @@ ls:
     .json: kebab-case
 
   # No subfolders inside a language folder.
-  "apps/web/src/locales/*/*":
+  "packages/web/src/locales/*/*":
     .dir: exists:0
 
 ignore:
   - node_modules
-  - "{apps,packages}/*/node_modules"
-  - "{apps,packages}/*/dist"
-  - "{apps,packages}/*/coverage"
-  - apps/web/playwright-report
-  - apps/web/test-results
+  - "packages/*/node_modules"
+  - "packages/*/dist"
+  - "packages/*/coverage"
+  - packages/web/playwright-report
+  - packages/web/test-results

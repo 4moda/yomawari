@@ -575,7 +575,7 @@ components:
         observedAt: { type: string, format: date-time }
     SystemMatch:
       x-group: value
-      x-domain: apps/server/src/application/cartography/search-systems.usecase.ts
+      x-domain: packages/server/src/application/cartography/search-systems.usecase.ts
       description: A search result. SolarSystem itself is not the wire shape (its 3D position and region and constellation IDs stay in the server)
       type: object
       required: [id, name, securityStatus, securityBand]
@@ -586,7 +586,7 @@ components:
         securityBand: { enum: [high, low, "null", wormhole] }
     Neighborhood:
       x-group: value
-      x-domain: apps/server/src/application/cartography/get-neighborhood.usecase.ts
+      x-domain: packages/server/src/application/cartography/get-neighborhood.usecase.ts
       type: object
       required: [start, box, systems, connections, sdeBuildNumber]
       properties:

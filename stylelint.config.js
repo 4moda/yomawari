@@ -23,7 +23,7 @@ export default {
   },
   overrides: [
     {
-      files: ["apps/web/src/presentation/styles/themes/**/*.scss"],
+      files: ["packages/web/src/presentation/styles/themes/**/*.scss"],
       rules: { "color-no-hex": null, "color-named": null, "function-disallowed-list": null },
     },
   ],

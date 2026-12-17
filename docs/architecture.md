@@ -56,8 +56,9 @@
 ## リポジトリの構成
 
 ```
-apps/web/           React（Vite）
-apps/server/        Node.js + TypeScript
+packages/web/       React（Vite）
+packages/server/    Node.js + TypeScript
+packages/domain/    UI とサーバーで共有するドメインモデル
 agent/              Rust（タスクトレイ。足すときに作る）（案: 作らない。ADR 0026）
 packages/shared/    UI とサーバーで共有する型と、依存のない小さな補助関数（取り込みイベント、API の入出力、宇宙のファイルの型）
 data/               sde:import の生成物（server と web が読む universe.json、server が読む ships.json）
@@ -67,7 +68,7 @@ docs/               設計、ドメイン、ADR、決まり
 ### server の中のレイヤー
 
 ```
-apps/server/src/
+packages/server/src/
   composition/       DI コンテナーへの登録（core.registry.ts、sqlite.registry.ts、memory.registry.ts）
   di/                軽量な DI コンテナー（token.ts、injectable.ts、inject.ts、container.ts）。依存なし
   handler/           入口（1つだけ）
@@ -99,7 +100,7 @@ packages/domain/src/
 ### web の中のレイヤー
 
 ```
-apps/web/src/
+packages/web/src/
   domain/          表示用のモデルと計算（地図の投影はサーバーで行い、web は受け取った座標を描くだけ）
   application/     画面の状態、ユースケース
   infrastructure/  API クライアント

@@ -5,7 +5,7 @@ import { configDefaults, defineConfig } from "vitest/config";
 // The universe file at the repository root (ADR 0007). The web fetches it as /data/universe.json:
 // served from its place in dev, copied to dist/data/ by the build (and so served by preview).
 // Not `publicDir: data`, which would also serve data/sde/ (the SDE download, outside git).
-// A path relative to apps/web: an absolute one finds nothing when its case differs from the disk's.
+// A path relative to packages/web: an absolute one finds nothing when its case differs from the disk's.
 const dataFiles = ["../../data/universe.json", "../../data/ships.json"];
 
 // Where /api goes (dev server and preview): the API server on :3000, or the E2E one

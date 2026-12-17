@@ -19,8 +19,9 @@ Choose your EVE chat log folder once, and the browser reads your intel channels 
 
 | Path | What |
 |---|---|
-| `apps/web` | React UI |
-| `apps/server` | Node.js + TypeScript server |
+| `packages/web` | React UI |
+| `packages/server` | Node.js + TypeScript server |
+| `packages/domain` | Shared domain model used by the UI and the server |
 | `agent` | Rust tray agent (not yet; see docs/adr/0015; proposed: not built, ADR 0026) |
 | `packages/shared` | Types and small dependency-free helpers shared by the UI and the server |
 | `docs` | Architecture, domain model, decisions (ADR), coding rules |
@@ -58,7 +59,7 @@ EVE SSO is required to use the app, including in local development.
    | `esi-search.search_structures.v1` | finding Ansiblex gates (planned, #48) |
    | `esi-universe.read_structures.v1` | reading Ansiblex gates (planned, #48) |
 
-3. Copy `apps/server/.env.example` to `apps/server/.env` and fill in the client ID and secret.
+3. Copy `packages/server/.env.example` to `packages/server/.env` and fill in the client ID and secret.
 
 A login keeps the scopes it was made with: log in again after the list grows.
 
@@ -66,4 +67,4 @@ A login keeps the scopes it was made with: log in again after the list grows.
 
 EVE Online and all related materials are trademarks of CCP hf. This project is not affiliated with CCP.
 
-The star map data comes from CCP's static data export and the [ship icons](apps/web/src/assets/ship-brackets/README.md) from the EVE Online client; they are used under the [EVE Developer License](https://developers.eveonline.com/license-agreement). © 2014 CCP hf. All rights reserved. "EVE", "EVE Online", "CCP", and all related logos and images are trademarks or registered trademarks of CCP hf.
+The star map data comes from CCP's static data export and the [ship icons](packages/web/src/assets/ship-brackets/README.md) from the EVE Online client; they are used under the [EVE Developer License](https://developers.eveonline.com/license-agreement). © 2014 CCP hf. All rights reserved. "EVE", "EVE Online", "CCP", and all related logos and images are trademarks or registered trademarks of CCP hf.
