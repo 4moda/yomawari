@@ -77,6 +77,8 @@ export type AppAuth = AppStorage & {
   /** The web's root URL: where a login ends, and the only origin unsafe methods may come from. */
   readonly webUrl: string;
   readonly secureCookies: boolean;
+  /** Cloud serves killmail files from the CDN/S3, not the local Node feed. */
+  readonly runtime?: "local" | "cloud";
   /** Release tag reported by /api/health (defaults to "dev"). */
   readonly version?: string;
 };
@@ -97,6 +99,7 @@ export function createContainer(
     ships,
     sso: auth.sso,
     webUrl: auth.webUrl,
+    runtime: auth.runtime ?? "local",
     ...(auth.version !== undefined ? { version: auth.version } : {}),
   });
   return container;
@@ -105,7 +108,7 @@ export function createContainer(
 /** Builds the HTTP app from an already-configured DI container. */
 export function createAppFromContainer(
   container: Container,
-  options: Pick<AppAuth, "webUrl" | "secureCookies">,
+  options: Pick<AppAuth, "webUrl" | "secureCookies" | "runtime">,
   realtime?: ReturnType<typeof createRealtimeHandler>,
 ): Hono {
   const routes = createApiRoutes(
@@ -124,12 +127,14 @@ export function createAppFromContainer(
     { secureCookies: options.secureCookies, ...(realtime === undefined ? {} : { realtime }) },
   );
   const app = createHttpHandler(routes, { webOrigin: new URL(options.webUrl).origin });
-  mountKillmailFiles(
-    app,
-    container.resolve(KILLMAIL_FILES_TOKEN),
-    container.resolve(AUTH_CONTROLLER_TOKEN),
-    options.secureCookies,
-  );
+  if (options.runtime !== "cloud") {
+    mountKillmailFiles(
+      app,
+      container.resolve(KILLMAIL_FILES_TOKEN),
+      container.resolve(AUTH_CONTROLLER_TOKEN),
+      options.secureCookies,
+    );
+  }
   return app;
 }
 

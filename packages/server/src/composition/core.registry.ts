@@ -128,6 +128,7 @@ export interface CoreInputs {
   readonly ships: readonly ShipNames[];
   readonly sso: EveSso | null;
   readonly webUrl: string;
+  readonly runtime?: "local" | "cloud";
   readonly version?: string;
 }
 
@@ -185,34 +186,37 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
 
   // Activity
   container.register(ACTIVITY_SOURCE_TOKEN, { useClass: EsiActivityClient });
-  // The feed collects killmails only after main.ts starts it.
-  container.register(KILLMAIL_EVENTS_TOKEN, { useFactory: () => new EventEmitter() });
-  container.register(RUN_KILLMAIL_FEED_TOKEN, {
-    useFactory: (c) => {
-      const events = c.resolve(KILLMAIL_EVENTS_TOKEN);
-      return new RunKillmailFeed(
-        new ZkillboardFeedClient(),
-        new R2z2StateRepository(":memory:"),
-        {
-          publish: (event, file, named) => {
-            events.emit("killmail.observed", event, file, named);
+  // CloudFront/S3 owns the file route in AWS; do not register the local SQLite feed.
+  if (inputs.runtime !== "cloud") {
+    // The feed collects killmails only after main.ts starts it.
+    container.register(KILLMAIL_EVENTS_TOKEN, { useFactory: () => new EventEmitter() });
+    container.register(RUN_KILLMAIL_FEED_TOKEN, {
+      useFactory: (c) => {
+        const events = c.resolve(KILLMAIL_EVENTS_TOKEN);
+        return new RunKillmailFeed(
+          new ZkillboardFeedClient(),
+          new R2z2StateRepository(":memory:"),
+          {
+            publish: (event, file, named) => {
+              events.emit("killmail.observed", event, file, named);
+            },
           },
-        },
-        undefined,
-        new PrepareKillmailFiles(
-          c.resolve(ENTITY_NAME_SOURCE_TOKEN),
-          c.resolve(TICKER_SOURCE_TOKEN),
-          c.resolve(SHIP_GROUP_SOURCE_TOKEN),
-        ),
-      );
-    },
-  });
-  container.register(KILLMAIL_SOURCE_TOKEN, {
-    useFactory: (c) => c.resolve(RUN_KILLMAIL_FEED_TOKEN),
-  });
-  container.register(KILLMAIL_FILES_TOKEN, {
-    useFactory: (c) => c.resolve(RUN_KILLMAIL_FEED_TOKEN),
-  });
+          undefined,
+          new PrepareKillmailFiles(
+            c.resolve(ENTITY_NAME_SOURCE_TOKEN),
+            c.resolve(TICKER_SOURCE_TOKEN),
+            c.resolve(SHIP_GROUP_SOURCE_TOKEN),
+          ),
+        );
+      },
+    });
+    container.register(KILLMAIL_SOURCE_TOKEN, {
+      useFactory: (c) => c.resolve(RUN_KILLMAIL_FEED_TOKEN),
+    });
+    container.register(KILLMAIL_FILES_TOKEN, {
+      useFactory: (c) => c.resolve(RUN_KILLMAIL_FEED_TOKEN),
+    });
+  }
   container.register(GET_SYSTEM_ACTIVITY_USECASE_TOKEN, {
     useClass: GetSystemActivityUseCase,
   });
