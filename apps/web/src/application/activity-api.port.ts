@@ -6,12 +6,31 @@ import type {
 import type { ReportMinutes } from "@yomawari/shared/settings";
 import type { ApiResult } from "./map-api.port";
 
+export interface KillReportSession {
+  readonly characterId: number;
+  readonly createdAt: string;
+}
+
+export interface KillReportUpdate {
+  readonly status:
+    "connecting" | "syncing" | "live" | "unavailable" | "disconnected" | "unauthenticated";
+  readonly offset: number;
+  readonly incomplete: boolean;
+  readonly blockedUntil: string | null;
+  readonly liveKillIds: readonly number[];
+  readonly read: ((minutes: ReportMinutes, now: number) => RecentKillsResponse) | null;
+}
+
 /** The activity API as the universe map and the system panel need it. Implemented in infrastructure. */
 export interface ActivityApi {
   /** Reads aggregated per-system activity counts (1h ESI stats + recent kills). */
   systems(): Promise<ApiResult<SystemActivityResponse>>;
   /** Reads who was seen where in the last `minutes`. */
   recentKills(minutes: ReportMinutes): Promise<ApiResult<RecentKillsResponse>>;
+  subscribeKillReports(
+    session: KillReportSession,
+    receive: (update: KillReportUpdate) => void,
+  ): () => void;
   /** Reads one system's latest killmails, newest first. */
   systemKills(systemId: number): Promise<ApiResult<SystemKillsResponse>>;
 }

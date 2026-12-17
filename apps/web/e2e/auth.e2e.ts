@@ -1,4 +1,4 @@
-import { expect, test } from "./support/browser.fixture";
+import { expect, mockEventStream, test } from "./support/browser.fixture";
 
 test("a logged-out visitor can read About and log in through the proxy", async ({ page }) => {
   await page.context().clearCookies();
@@ -52,7 +52,9 @@ test("the header shows the logged-in character and logs out (server and CCP mock
       session = null;
       return route.fulfill({ status: 204 });
     }
-    return route.fulfill({ json: { loginAvailable: true, session } });
+    return route.fulfill({
+      json: { loginAvailable: true, session, eventStream: session && mockEventStream },
+    });
   });
   await page.route("https://images.evetech.net/**", (route) =>
     route.fulfill({
@@ -116,6 +118,7 @@ test("the map gets the login back after the server was unreachable at load (serv
       : route.fulfill({
           json: {
             loginAvailable: true,
+            eventStream: mockEventStream,
             session: {
               characterId: 91000001,
               characterName: "Some Pilot",

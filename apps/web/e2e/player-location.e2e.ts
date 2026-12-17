@@ -1,4 +1,4 @@
-import { expect, test } from "./support/browser.fixture";
+import { expect, mockEventStream, test } from "./support/browser.fixture";
 import { openSearch } from "./support/system-search";
 
 test("the universe map marks the player, follows and selects it until dragged away (server mocked)", async ({
@@ -10,6 +10,7 @@ test("the universe map marks the player, follows and selects it until dragged aw
     route.fulfill({
       json: {
         loginAvailable: true,
+        eventStream: mockEventStream,
         session: {
           characterId: 91000001,
           characterName: "Some Pilot",
@@ -139,6 +140,7 @@ test("the universe map asks to log in again when the location scope is missing (
     route.fulfill({
       json: {
         loginAvailable: true,
+        eventStream: mockEventStream,
         session: {
           characterId: 91000001,
           characterName: "Some Pilot",

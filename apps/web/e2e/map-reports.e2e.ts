@@ -1,4 +1,4 @@
-import { expect, test } from "./support/browser.fixture";
+import { expect, mockEventStream, test } from "./support/browser.fixture";
 import { latestFile, nobody, report, side } from "./support/recent-kills";
 import { openSearch } from "./support/system-search";
 
@@ -88,6 +88,7 @@ test("the player's portrait leaves the report on its own system in sight (server
     route.fulfill({
       json: {
         loginAvailable: true,
+        eventStream: mockEventStream,
         session: {
           characterId: 91000001,
           characterName: "Some Pilot",

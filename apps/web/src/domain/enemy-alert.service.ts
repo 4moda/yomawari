@@ -65,6 +65,8 @@ interface AlertContext {
   /** Jumps from where the character is; null while that is not known (then nothing alerts). */
   readonly distances: ReadonlyMap<number, number> | null;
   readonly maxJumps: number;
+  readonly liveKillLinks?: ReadonlySet<string>;
+  readonly killCutoff?: number;
 }
 
 /**
@@ -74,12 +76,19 @@ interface AlertContext {
 export function newAlerts(
   memory: AlertMemory,
   reports: readonly Report[],
-  { since, now, distances, maxJumps }: AlertContext,
+  { since, now, distances, maxJumps, liveKillLinks, killCutoff }: AlertContext,
 ): { memory: AlertMemory; news: AlertNews[] } {
   const seen = new Set(memory.seen);
   const bySystem = new Map<number, Omit<AlertNews, "sounds">>();
   for (const { news, keys } of reports.flatMap(itemsOf)) {
-    const fresh = keys.filter(({ key, at }) => !memory.seen.has(key) && at > since);
+    const fresh = keys.filter(
+      ({ key, at }) =>
+        !memory.seen.has(key) &&
+        at > since &&
+        (news.source === "intel" ||
+          ((killCutoff === undefined || at > killCutoff) &&
+            (liveKillLinks === undefined || liveKillLinks.has(key.slice("kill ".length))))),
+    );
     for (const { key } of keys) seen.add(key);
     const jumps = distances?.get(news.systemId);
     if (fresh.length === 0 || jumps === undefined || jumps > maxJumps) continue;
@@ -87,6 +96,9 @@ export function newAlerts(
     // Killmail and intel news of one system make one alert: the newer of the two.
     if (at > (bySystem.get(news.systemId)?.at ?? 0)) bySystem.set(news.systemId, { ...news, at });
   }
+
+  // A live kill outside the projection cannot become news on a later settings change.
+  for (const link of liveKillLinks ?? []) seen.add(`kill ${link}`);
 
   const soundedAt = new Map(memory.soundedAt);
   const news = [...bySystem.values()]

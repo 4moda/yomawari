@@ -143,6 +143,7 @@ function fakeDiplomacy() {
 
 function fakeActivity() {
   return {
+    subscribeKillReports: vi.fn<ActivityApi["subscribeKillReports"]>(() => () => undefined),
     recentKills: vi.fn<ActivityApi["recentKills"]>(() =>
       Promise.resolve({ kind: "error", code: "unavailable" }),
     ),
@@ -453,11 +454,12 @@ describe("AppPage", () => {
 
     const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
     fireEvent(document, new Event("visibilitychange"));
-    const asked = activity.recentKills.mock.calls.length;
+    const subscriptions = activity.subscribeKillReports.mock.calls.length;
     // The background timer of these specs is due at once, so a poll left on it would show.
     await new Promise((resolve) => setTimeout(resolve, 50));
 
-    expect(activity.recentKills).toHaveBeenCalledTimes(asked);
+    expect(activity.subscribeKillReports).toHaveBeenCalledTimes(subscriptions);
+    expect(activity.recentKills).not.toHaveBeenCalled();
     hidden.mockRestore();
   });
 
@@ -721,49 +723,64 @@ describe("AppPage", () => {
     const activity = fakeActivity();
     const observedAt = "2026-12-09T09:00:00.000Z";
     const nobody = { playerCount: 0, friendlyCount: 0, ships: [], pilots: [] };
-    activity.recentKills.mockResolvedValue({
-      kind: "ok",
-      value: {
-        since: "2026-12-09T08:45:00.000Z",
-        truncated: false,
-        personalized: true,
-        observedAt,
-        records: [
-          {
-            killmailId: 1,
-            systemId: 30000142,
-            occurredAt: observedAt,
-            pod: null,
-            victim: { characterId: 2, name: "Some Victim", standing: "neutral" },
-            attackers: { playerCount: 0, ships: [], pilots: [] },
+    const answer = {
+      since: "2026-12-09T08:45:00.000Z",
+      truncated: false,
+      personalized: true,
+      observedAt,
+      records: [
+        {
+          killmailId: 1,
+          systemId: 30000142,
+          occurredAt: observedAt,
+          pod: null,
+          victim: { characterId: 2, name: "Some Victim", standing: "neutral" },
+          attackers: { playerCount: 0, ships: [], pilots: [] },
+        },
+      ],
+      recordsTruncated: false,
+      kills: [
+        {
+          systemId: 30000142,
+          attackers: {
+            ...nobody,
+            playerCount: 1,
+            ships: [
+              {
+                shipGroupId: 25,
+                shipTypeId: 587,
+                shipName: "Rifter",
+                count: 1,
+                friendlyCount: 0,
+              },
+            ],
+            pilots: [
+              { characterId: 1, name: "Some Enemy", friendly: false, lastSeenAt: observedAt },
+            ],
           },
-        ],
-        recordsTruncated: false,
-        kills: [
-          {
-            systemId: 30000142,
-            attackers: {
-              ...nobody,
-              playerCount: 1,
-              ships: [
-                {
-                  shipGroupId: 25,
-                  shipTypeId: 587,
-                  shipName: "Rifter",
-                  count: 1,
-                  friendlyCount: 0,
-                },
-              ],
-              pilots: [
-                { characterId: 1, name: "Some Enemy", friendly: false, lastSeenAt: observedAt },
-              ],
-            },
-            losses: nobody,
-          },
-        ],
-      } as unknown as RecentKillsResponse,
+          losses: nobody,
+        },
+      ],
+    } as unknown as RecentKillsResponse;
+    activity.subscribeKillReports.mockImplementation((_session, receive) => {
+      receive({
+        status: "live",
+        offset: Date.now() - Date.parse(observedAt),
+        incomplete: false,
+        blockedUntil: null,
+        liveKillIds: [],
+        read: () => answer,
+      });
+      return () => undefined;
     });
-    show(fakeApi(), universeWithJita, fakeAuth(), fakeJumpBridges(), fakeDiplomacy(), activity);
+    show(
+      fakeApi(),
+      universeWithJita,
+      fakeAuth(pilot),
+      fakeJumpBridges(),
+      fakeDiplomacy(),
+      activity,
+    );
     const map = await screen.findByRole("img", { name: "Universe map" });
 
     fireEvent.click(await screen.findByRole("button", { name: "Show Jita on the map" }));

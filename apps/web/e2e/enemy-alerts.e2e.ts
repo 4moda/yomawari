@@ -1,4 +1,4 @@
-import { expect, test } from "./support/browser.fixture";
+import { expect, mockEventStream, test } from "./support/browser.fixture";
 import { appendIntelLog, useSyntheticLogFolder } from "./support/intel-logs";
 
 test("a new enemy report nearby raises an alert, also from a hidden tab (server mocked)", async ({
@@ -9,6 +9,7 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
     route.fulfill({
       json: {
         loginAvailable: true,
+        eventStream: mockEventStream,
         session: {
           characterId: 91000001,
           characterName: "Some Pilot",
@@ -160,6 +161,7 @@ test("the alerts say that they stopped when the session ends behind the game (se
     route.fulfill({
       json: {
         loginAvailable: true,
+        eventStream: mockEventStream,
         session: {
           characterId: 91000001,
           characterName: "Some Pilot",

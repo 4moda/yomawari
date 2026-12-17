@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./support/browser.fixture";
+import { expect, mockEventStream, test } from "./support/browser.fixture";
 import { openSearch } from "./support/system-search";
 
 /**
@@ -12,6 +12,7 @@ async function mockGameClient(page: Page, state: { online: boolean; answer?: str
     route.fulfill({
       json: {
         loginAvailable: true,
+        eventStream: mockEventStream,
         session: {
           characterId: 91000001,
           characterName: "Some Pilot",

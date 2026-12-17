@@ -1,3 +1,6 @@
+import { createKillmail } from "@yomawari/domain/activity/killmail.entity";
+import { createKillmailObserved } from "@yomawari/domain/activity/killmail-observed.event";
+import { KILLMAIL_EVENTS_TOKEN } from "../src/composition/core.registry";
 import { createNodeHttpServer } from "../src/handler/http.handler";
 import { fileURLToPath } from "node:url";
 import { type EveSso } from "../src/application/identity/eve-sso.port";
@@ -34,7 +37,50 @@ const [map, { ships }] = await Promise.all([
   new ShipNameFileRepository(fileURLToPath(new URL("ships.json", data))).load(),
 ]);
 const options = { registerStorage: registerMemoryStorage, sso, webUrl, secureCookies: false };
-const local = createLocalApp(createContainer(map, options, ships), options);
+const container = createContainer(map, options, ships);
+const local = createLocalApp(container, options);
+
+// Publish a synthetic kill through the real local WebSocket in browser tests.
+local.app.post("/api/test/killmails/:sequence/:id", (ctx) => {
+  const id = Number(ctx.req.param("id"));
+  const sequence = Number(ctx.req.param("sequence"));
+  if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(sequence) || sequence <= 0) {
+    return ctx.body(null, 400);
+  }
+  const now = new Date();
+  const victim = {
+    characterId: 90000001,
+    corporationId: 98000001,
+    allianceId: null,
+    shipTypeId: 587,
+    shipGroupId: 25,
+  };
+  const kill = createKillmail({
+    id,
+    sequence,
+    systemId: 30000142,
+    occurredAt: now,
+    totalValue: 1,
+    victim,
+    attackers: [{ ...victim, characterId: 90000002, corporationId: 98000002 }],
+  });
+  container.resolve(KILLMAIL_EVENTS_TOKEN).emit(
+    "killmail.observed",
+    createKillmailObserved(kill, now),
+    { kill, sequence, publishedMs: now.getTime() },
+    {
+      killmail: {
+        ...kill,
+        sequence,
+        occurredAt: now.toISOString(),
+        publishedAt: now.toISOString(),
+      },
+      names: { "90000002": "Stream Pilot " + String(sequence), "587": "Rifter" },
+      tickers: {},
+    },
+  );
+  return ctx.body(null, 204);
+});
 const hostname = "127.0.0.1";
 const server = createNodeHttpServer(local.app, hostname);
 local.attach(server);

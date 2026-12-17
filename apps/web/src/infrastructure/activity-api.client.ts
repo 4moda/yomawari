@@ -8,6 +8,7 @@ import {
 import { isApiErrorResponse } from "@yomawari/shared/api-error";
 import type { ReportMinutes } from "@yomawari/shared/settings";
 import { z } from "zod";
+import { subscribeKillReports } from "./killmail-connection.client";
 import { loadRecentKills } from "./recent-kills.client";
 import { loadSystemKills } from "./system-kills.client";
 import type { ActivityApi } from "../application/activity-api.port";
@@ -39,6 +40,10 @@ export class ActivityApiClient implements ActivityApi {
 
   recentKills(minutes: ReportMinutes): Promise<ApiResult<RecentKillsResponse>> {
     return loadRecentKills(this.fetchFn, minutes);
+  }
+
+  subscribeKillReports(...[session, receive]: Parameters<ActivityApi["subscribeKillReports"]>) {
+    return subscribeKillReports(this.fetchFn, session, receive);
   }
 
   systemKills(systemId: number): Promise<ApiResult<SystemKillsResponse>> {

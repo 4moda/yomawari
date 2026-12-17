@@ -58,6 +58,14 @@ export async function loadViewerStanding(
   signal?: AbortSignal,
 ) {
   const characterId = session.parse(await sessionResponse.json()).session?.characterId;
+  return loadViewerStandingFor(fetchFn, characterId, signal);
+}
+
+export async function loadViewerStandingFor(
+  fetchFn: typeof fetch,
+  characterId: number | undefined,
+  signal?: AbortSignal,
+) {
   let affiliation = { corporationId: null as number | null, allianceId: null as number | null };
   let lists: ReturnType<typeof createContactList>[] = [];
   let personalized = false;

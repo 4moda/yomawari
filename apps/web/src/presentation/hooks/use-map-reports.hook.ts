@@ -28,6 +28,7 @@ export function useMapReports(kills: Reports, intel: Intel | null): Reports {
     const read = intel.loaded && !intel.failed;
     const friendsMissed = intel.loaded && !intel.personalized;
     return {
+      // Killmail alert links still refer to the individual kills after intel is merged in.
       ...kills,
       reports,
       now,

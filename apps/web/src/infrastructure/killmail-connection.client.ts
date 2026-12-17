@@ -7,7 +7,9 @@ import {
   needsKillmailSnapshot,
   reduceKillmailStream,
 } from "./killmail-stream.client";
-import { streamSnapshotSchema } from "./recent-kills.client";
+import type { KillReportSession, KillReportUpdate } from "../application/activity-api.port";
+import { loadViewerStandingFor } from "./system-kills.client";
+import { readRecentKills, streamSnapshotSchema } from "./recent-kills.client";
 
 const LATEST_PATH = "/killmails/v1/latest.json";
 const REORDER_MS = 5_000;
@@ -39,6 +41,7 @@ type Unrecovered = {
 
 export interface KillmailConnectionUpdate {
   readonly status: Status;
+  readonly offset: number;
   readonly latest: ReturnType<typeof mergedLatestKillmails>;
   readonly knownLast: number | null;
   /** Present after snapshot attempts are exhausted. A null cursor means no baseline was read. */
@@ -50,6 +53,7 @@ export interface KillmailConnectionUpdate {
 type Socket = Pick<WebSocket, "onopen" | "onmessage" | "onclose" | "onerror" | "close">;
 type Dependencies = {
   readonly fetch?: typeof fetch;
+  readonly expectedSession?: KillReportSession;
   readonly openSocket?: (url: string) => Socket;
 };
 
@@ -65,12 +69,14 @@ export function connectKillmails(
   onUpdate: (update: KillmailConnectionUpdate) => void,
   {
     fetch: fetchFn = (...args) => fetch(...args),
+    expectedSession,
     openSocket = (url) => new WebSocket(url),
   }: Dependencies = {},
 ): () => void {
   let state = emptyKillmailStream;
   let unrecovered: Unrecovered | null = null;
   let session: z.output<typeof sessionSchema>["session"] = null;
+  let offset: number | null = null;
   let reconnects = 0;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   let closeConnection: (() => void) | undefined;
@@ -78,12 +84,14 @@ export function connectKillmails(
 
   function clearStream() {
     state = emptyKillmailStream;
+    offset = null;
     unrecovered = null;
   }
 
   function emit(status: Status, liveKillIds: readonly number[] = []) {
     onUpdate({
       status,
+      offset: offset ?? 0,
       latest: mergedLatestKillmails(state),
       knownLast: state.knownLast,
       unrecovered,
@@ -105,6 +113,13 @@ export function connectKillmails(
     const result = sessionSchema.parse(await response.json());
     signal.throwIfAborted();
     if (result.session === null || expiredAtResponse(result.session.expiresAt, response)) {
+      throw new SessionExpired();
+    }
+    if (
+      expectedSession !== undefined &&
+      (expectedSession.characterId !== result.session.characterId ||
+        expectedSession.createdAt !== result.session.createdAt)
+    ) {
       throw new SessionExpired();
     }
     const changed =
@@ -195,6 +210,11 @@ export function connectKillmails(
         if (!response.ok) throw new Error("Snapshot request failed");
         const latest = streamSnapshotSchema.parse(await response.json());
         requestSignal.throwIfAborted();
+        const serverDate = Date.parse(response.headers.get("Date") ?? latest.generatedAt);
+        const measured = Date.now() - serverDate;
+        if (Number.isFinite(measured) && (offset === null || Math.abs(measured - offset) > 5_000)) {
+          offset = measured;
+        }
         state = reduceKillmailStream(state, { type: "snapshot", snapshot: latest });
         if (unrecovered !== null && latest.lastSequence >= (unrecovered.through ?? 0)) {
           unrecovered = null;
@@ -332,5 +352,81 @@ export function connectKillmails(
     stopped = true;
     clearTimeout(reconnectTimer);
     closeConnection?.();
+  };
+}
+
+/** Adapts file and stream data to the same standing-aware reports used by the map and Feed. */
+export function subscribeKillReports(
+  fetchFn: typeof fetch,
+  session: KillReportSession,
+  receive: (update: KillReportUpdate) => void,
+): () => void {
+  let pending: AbortController | undefined;
+  let viewer: Awaited<ReturnType<typeof loadViewerStandingFor>> | undefined;
+  let current: KillmailConnectionUpdate;
+
+  function publish(update: KillmailConnectionUpdate, liveKillIds: readonly number[]) {
+    const { status, latest, offset, unrecovered } = update;
+    const standing = viewer;
+    receive({
+      status,
+      offset,
+      incomplete:
+        unrecovered !== null ||
+        (latest !== null && (!latest.coverage.caughtUp || latest.coverage.gaps.length > 0)),
+      blockedUntil: latest?.coverage.blockedUntil ?? null,
+      liveKillIds: standing === undefined ? [] : liveKillIds,
+      read:
+        latest === null || standing === undefined
+          ? null
+          : (minutes, now) => readRecentKills(latest, standing, minutes, now - offset),
+    });
+  }
+
+  const stop = connectKillmails(
+    (update) => {
+      current = update;
+      if (update.status === "disconnected" || update.status === "unauthenticated") {
+        pending?.abort();
+        pending = undefined;
+      }
+      if (
+        update.latest !== null &&
+        (update.status === "live" || update.status === "syncing") &&
+        viewer === undefined &&
+        pending === undefined
+      ) {
+        const request = new AbortController();
+        pending = request;
+        // Individual unavailable responses still allow unpersonalized reports.
+        const timeout = AbortSignal.timeout(TIMEOUT_MS);
+        const signal = AbortSignal.any([request.signal, timeout]);
+        const unpersonalized = {
+          characterId: session.characterId,
+          affiliation: { corporationId: null, allianceId: null },
+          lists: [],
+          personalized: false,
+        };
+        const fetchStanding: typeof fetch = (...args) => {
+          request.signal.throwIfAborted();
+          return fetchFn(...args);
+        };
+        void loadViewerStandingFor(fetchStanding, session.characterId, signal)
+          .catch(() => unpersonalized)
+          .then((standing) => {
+            if (request.signal.aborted) return;
+            pending = undefined;
+            viewer = standing;
+            publish(current, []);
+          });
+      }
+      publish(update, update.liveKillIds);
+    },
+    { fetch: fetchFn, expectedSession: session },
+  );
+
+  return () => {
+    pending?.abort();
+    stop();
   };
 }

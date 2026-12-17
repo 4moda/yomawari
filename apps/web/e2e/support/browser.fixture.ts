@@ -2,10 +2,20 @@ import { expect, test as base } from "@playwright/test";
 
 export { expect };
 
+export const mockEventStream = {
+  url: "ws://killmails.test/",
+  expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+};
+
 // A selected system asks for its statistics, killmails and sovereignty, which would reach ESI and
 // zKillboard through the E2E server. Nothing happened anywhere, unless a test says otherwise.
 export const test = base.extend({
   page: async ({ page }, use) => {
+    // Snapshot scenarios are independent of events published by the native-socket tests.
+    await page.routeWebSocket(
+      /ws:\/\/(killmails\.test\/|localhost:\d+\/\?v=1&ticket=)/,
+      () => undefined,
+    );
     // Log in through the real API and Vite proxy, using the fake provider. Scenarios that need
     // another character can still return their own session and data through page.route.
     expect((await page.request.get("/api/auth/login")).ok()).toBe(true);

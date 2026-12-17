@@ -44,6 +44,25 @@ export const latestSchema = z.object({
   }),
 });
 
+export function readRecentKills(
+  live: z.output<typeof latestSchema>,
+  { characterId, affiliation, lists, personalized }: Awaited<ReturnType<typeof loadViewerStanding>>,
+  minutes: ReportMinutes,
+  serverNow: number,
+): RecentKillsResponse {
+  const cutoff = new Date(serverNow - minutes * 60_000);
+  return {
+    ...assembleRecentKillsDto(live.killmails, live.names, live.tickers, cutoff, {
+      characterId: characterId ?? null,
+      relationOf: (who) => resolveRelation(affiliation, lists, who),
+      bandOf: (who) => resolveStandingBand(affiliation, lists, who),
+    }),
+    since: live.coverage.since,
+    personalized,
+    observedAt: live.generatedAt,
+  };
+}
+
 /** The stream requires the cursor; the existing polling client accepts older files without it. */
 export const streamSnapshotSchema = latestSchema.extend({
   lastSequence: z.number().int().nonnegative(),
@@ -74,25 +93,10 @@ export async function loadRecentKills(
     if (blockedUntil !== null && Date.parse(blockedUntil) > Date.parse(live.generatedAt)) {
       return { kind: "error", code: "unavailable", retryAt: blockedUntil };
     }
-    const { characterId, affiliation, lists, personalized } = await loadViewerStanding(
-      fetchFn,
-      sessionResponse,
-      signal,
-    );
-    const cutoff = new Date(Date.parse(live.generatedAt) - minutes * 60_000);
-    const assembled = assembleRecentKillsDto(live.killmails, live.names, live.tickers, cutoff, {
-      characterId: characterId ?? null,
-      relationOf: (who) => resolveRelation(affiliation, lists, who),
-      bandOf: (who) => resolveStandingBand(affiliation, lists, who),
-    });
+    const viewer = await loadViewerStanding(fetchFn, sessionResponse, signal);
     return {
       kind: "ok",
-      value: {
-        ...assembled,
-        since: live.coverage.since,
-        personalized,
-        observedAt: live.generatedAt,
-      },
+      value: readRecentKills(live, viewer, minutes, Date.parse(live.generatedAt)),
     };
   } catch {
     return { kind: "error", code: "unavailable" };
