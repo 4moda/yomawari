@@ -1,0 +1,367 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ApiReply, ApiRoute } from "./api.routes";
+import { createAwsHttpApiHandler, type AwsHttpApiEvent } from "./aws-http-api.handler";
+import { createHttpHandler } from "./http.handler";
+
+function answer(reply: ApiReply): ApiRoute["handle"] {
+  return () => Promise.resolve(reply);
+}
+
+const WEB = "https://app.example.test";
+
+const routes: readonly ApiRoute[] = [
+  {
+    method: "GET",
+    path: "/api/thing",
+    access: "public",
+    responses: [200],
+    handle: answer({ status: 200, body: { name: "thing" } }),
+  },
+  {
+    method: "POST",
+    path: "/api/thing",
+    access: "public",
+    responses: [200],
+    handle: answer({ status: 200, body: { saved: true } }),
+  },
+  {
+    method: "PUT",
+    path: "/api/echo-body",
+    access: "public",
+    responses: [200],
+    handle: ({ body }) => Promise.resolve({ status: 200, body: { received: body ?? null } }),
+  },
+  {
+    method: "GET",
+    path: "/api/echo",
+    access: "public",
+    responses: [200],
+    handle: ({ query, queries, cookies }) =>
+      Promise.resolve({ status: 200, body: { query, queries, cookies } }),
+  },
+  {
+    method: "GET",
+    path: "/api/items/:id",
+    access: "public",
+    responses: [200],
+    handle: ({ params }) => Promise.resolve({ status: 200, body: { params } }),
+  },
+  {
+    method: "DELETE",
+    path: "/api/deletable",
+    access: "public",
+    responses: [204],
+    handle: answer({ status: 204, noStore: true }),
+  },
+  {
+    method: "POST",
+    path: "/api/guarded",
+    access: "session",
+    responses: [200, 401],
+    refuse: ({ cookies }) =>
+      Promise.resolve(
+        cookies["__Host-yomawari_session"] === "valid"
+          ? null
+          : {
+              status: 401,
+              body: { error: { code: "unauthorized", message: "Login required" } },
+              noStore: true,
+            },
+      ),
+    handle: ({ body }) => Promise.resolve({ status: 200, body: { received: body ?? null } }),
+  },
+  {
+    method: "GET",
+    path: "/api/away",
+    access: "public",
+    responses: [302],
+    handle: answer({
+      status: 302,
+      location: "https://sso.example.test/authorize",
+      cookies: [
+        { name: "yomawari_login", value: "", path: "/api/auth", secure: true, maxAgeSeconds: 0 },
+        {
+          name: "__Host-yomawari_session",
+          value: "sess-123",
+          path: "/",
+          secure: true,
+          maxAgeSeconds: 3600,
+        },
+      ],
+      noStore: true,
+    }),
+  },
+  {
+    method: "GET",
+    path: "/api/broken",
+    access: "public",
+    responses: [200],
+    handle: () => Promise.reject(new Error("secret detail")),
+  },
+];
+
+const handler = createAwsHttpApiHandler(createHttpHandler(routes, { webOrigin: WEB }));
+
+interface EventOptions {
+  readonly method?: string;
+  readonly rawPath: string;
+  readonly rawQueryString?: string;
+  readonly queryStringParameters?: Readonly<Record<string, string>>;
+  readonly cookies?: readonly string[];
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly body?: string | null;
+  readonly isBase64Encoded?: boolean;
+}
+
+/** Builds a synthetic AWS API Gateway HTTP API payload v2.0 event for `/api/{proxy+}`. */
+function gatewayEvent(options: EventOptions): AwsHttpApiEvent {
+  const method = options.method ?? "GET";
+  const proxy = options.rawPath.replace(/^\/api\//, "");
+  return {
+    version: "2.0",
+    routeKey: "ANY /api/{proxy+}",
+    rawPath: options.rawPath,
+    rawQueryString: options.rawQueryString ?? "",
+    ...(options.cookies !== undefined ? { cookies: options.cookies } : {}),
+    headers: {
+      host: "api.example.test",
+      ...options.headers,
+    },
+    ...(options.queryStringParameters !== undefined
+      ? { queryStringParameters: options.queryStringParameters }
+      : {}),
+    pathParameters: { proxy },
+    ...(options.body !== undefined ? { body: options.body } : {}),
+    isBase64Encoded: options.isBase64Encoded ?? false,
+    requestContext: {
+      accountId: "123456789012",
+      apiId: "testapi123",
+      domainName: "api.example.test",
+      domainPrefix: "api",
+      http: {
+        method,
+        path: options.rawPath,
+        protocol: "HTTP/1.1",
+        sourceIp: "198.51.100.1",
+        userAgent: "vitest",
+      },
+      requestId: "req-1",
+      routeKey: "ANY /api/{proxy+}",
+      stage: "$default",
+      time: "18/Dec/2026:00:00:00 +0000",
+      timeEpoch: 1797552000000,
+    },
+  };
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("createAwsHttpApiHandler", () => {
+  it("preserves duplicated query keys and raw encoding from rawQueryString, and parses payload-v2 cookies", async () => {
+    const result = await handler(
+      gatewayEvent({
+        rawPath: "/api/echo",
+        rawQueryString: "a=1&b=x%20y&a=2&name=Alpha%2C%20Pilot&name=Beta%20Pilot",
+        // API Gateway v2 joins duplicate keys with commas in queryStringParameters;
+        // the adapter must rely on rawQueryString so commas and duplicates stay intact.
+        queryStringParameters: {
+          a: "1,2",
+          b: "x y",
+          name: "Alpha, Pilot,Beta Pilot",
+        },
+        cookies: ["c=3", "d=x%20z"],
+      }),
+    );
+
+    expect(result.statusCode).toBe(200);
+    expect(result.isBase64Encoded).toBe(false);
+    expect(result.headers["content-type"]).toContain("application/json");
+    expect(JSON.parse(result.body)).toEqual({
+      query: { a: "1", b: "x y", name: "Alpha, Pilot" },
+      queries: { a: ["1", "2"], b: ["x y"], name: ["Alpha, Pilot", "Beta Pilot"] },
+      cookies: { c: "3", d: "x z" },
+    });
+  });
+
+  it("extracts path parameters from rawPath", async () => {
+    const result = await handler(gatewayEvent({ rawPath: "/api/items/42" }));
+
+    expect(result.statusCode).toBe(200);
+    expect(JSON.parse(result.body)).toEqual({ params: { id: "42" } });
+  });
+
+  it("returns 302 redirects and multiple Set-Cookie values only in payload-v2 cookies", async () => {
+    const result = await handler(gatewayEvent({ rawPath: "/api/away" }));
+
+    expect(result.statusCode).toBe(302);
+    expect(result.body).toBe("");
+    expect(result.isBase64Encoded).toBe(false);
+    expect(result.headers["location"]).toBe("https://sso.example.test/authorize");
+    expect(result.headers["cache-control"]).toBe("no-store");
+    expect(result.cookies).toEqual([
+      "yomawari_login=; Max-Age=0; Path=/api/auth; HttpOnly; Secure; SameSite=Lax",
+      "__Host-yomawari_session=sess-123; Max-Age=3600; Path=/; HttpOnly; Secure; SameSite=Lax",
+    ]);
+    const headerNames = Object.keys(result.headers).map((name) => name.toLowerCase());
+    expect(headerNames).not.toContain("set-cookie");
+  });
+
+  it("returns 204 No Content with an empty body and no-store header", async () => {
+    const result = await handler(
+      gatewayEvent({
+        method: "DELETE",
+        rawPath: "/api/deletable",
+        headers: { origin: WEB },
+      }),
+    );
+
+    expect(result.statusCode).toBe(204);
+    expect(result.body).toBe("");
+    expect(result.isBase64Encoded).toBe(false);
+    expect(result.headers["cache-control"]).toBe("no-store");
+    expect(result.cookies).toBeUndefined();
+  });
+
+  it("accepts plain JSON, base64-encoded JSON, and omitted bodies, and rejects malformed or oversized bodies", async () => {
+    const plain = await handler(
+      gatewayEvent({
+        method: "PUT",
+        rawPath: "/api/echo-body",
+        headers: { origin: WEB, "content-type": "application/json" },
+        body: JSON.stringify({ watchRange: 4 }),
+      }),
+    );
+    expect(plain.statusCode).toBe(200);
+    expect(JSON.parse(plain.body)).toEqual({ received: { watchRange: 4 } });
+
+    const encoded = await handler(
+      gatewayEvent({
+        method: "PUT",
+        rawPath: "/api/echo-body",
+        headers: { origin: WEB, "content-type": "application/json" },
+        body: Buffer.from(JSON.stringify({ watchRange: 6 }), "utf-8").toString("base64"),
+        isBase64Encoded: true,
+      }),
+    );
+    expect(encoded.statusCode).toBe(200);
+    expect(JSON.parse(encoded.body)).toEqual({ received: { watchRange: 6 } });
+
+    const omitted = await handler(
+      gatewayEvent({
+        method: "PUT",
+        rawPath: "/api/echo-body",
+        headers: { origin: WEB },
+      }),
+    );
+    expect(omitted.statusCode).toBe(200);
+    expect(JSON.parse(omitted.body)).toEqual({ received: null });
+
+    const malformedBase64 = await handler(
+      gatewayEvent({
+        method: "PUT",
+        rawPath: "/api/echo-body",
+        headers: { origin: WEB, "content-type": "application/json" },
+        body: Buffer.from("{not json", "utf-8").toString("base64"),
+        isBase64Encoded: true,
+      }),
+    );
+    expect(malformedBase64.statusCode).toBe(400);
+    expect(JSON.parse(malformedBase64.body)).toEqual({
+      error: { code: "badRequest", message: "Request body must be valid JSON" },
+    });
+
+    const oversized = await handler(
+      gatewayEvent({
+        method: "PUT",
+        rawPath: "/api/echo-body",
+        headers: { origin: WEB, "content-type": "application/json" },
+        body: JSON.stringify({ pad: "x".repeat(65 * 1024) }),
+      }),
+    );
+    expect(oversized.statusCode).toBe(400);
+    expect(JSON.parse(oversized.body)).toEqual({
+      error: { code: "badRequest", message: "Request body is too large" },
+    });
+  });
+
+  it("retains session refusal before JSON parsing and allows authenticated requests with payload-v2 cookies", async () => {
+    const refused = await handler(
+      gatewayEvent({
+        method: "POST",
+        rawPath: "/api/guarded",
+        headers: { origin: WEB, "content-type": "application/json" },
+        body: "{not json",
+      }),
+    );
+    expect(refused.statusCode).toBe(401);
+    expect(refused.headers["cache-control"]).toBe("no-store");
+    expect(JSON.parse(refused.body)).toEqual({
+      error: { code: "unauthorized", message: "Login required" },
+    });
+
+    const allowed = await handler(
+      gatewayEvent({
+        method: "POST",
+        rawPath: "/api/guarded",
+        cookies: ["__Host-yomawari_session=valid"],
+        headers: { origin: WEB, "content-type": "application/json" },
+        body: JSON.stringify({ ok: true }),
+      }),
+    );
+    expect(allowed.statusCode).toBe(200);
+    expect(JSON.parse(allowed.body)).toEqual({ received: { ok: true } });
+  });
+
+  it("retains Origin and Sec-Fetch-Site CSRF refusal on unsafe methods", async () => {
+    const wrongOrigin = await handler(
+      gatewayEvent({
+        method: "POST",
+        rawPath: "/api/thing",
+        headers: { origin: "https://evil.test", "content-type": "application/json" },
+        body: "{}",
+      }),
+    );
+    const crossSite = await handler(
+      gatewayEvent({
+        method: "PUT",
+        rawPath: "/api/echo-body",
+        headers: { "sec-fetch-site": "cross-site" },
+        body: "{}",
+      }),
+    );
+    const sameOrigin = await handler(
+      gatewayEvent({
+        method: "POST",
+        rawPath: "/api/thing",
+        headers: { origin: WEB, "sec-fetch-site": "same-origin" },
+      }),
+    );
+
+    expect(wrongOrigin.statusCode).toBe(403);
+    expect(JSON.parse(wrongOrigin.body)).toEqual({
+      error: { code: "forbidden", message: "Requests from other origins are refused" },
+    });
+    expect(crossSite.statusCode).toBe(403);
+    expect(sameOrigin.statusCode).toBe(200);
+  });
+
+  it("returns 404 for unknown paths and 500 without leaking internal error details", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const missing = await handler(gatewayEvent({ rawPath: "/api/unknown" }));
+    expect(missing.statusCode).toBe(404);
+    expect(JSON.parse(missing.body)).toEqual({
+      error: { code: "notFound", message: "No API at GET /api/unknown" },
+    });
+
+    const failed = await handler(gatewayEvent({ rawPath: "/api/broken" }));
+    expect(failed.statusCode).toBe(500);
+    expect(failed.body).not.toContain("secret detail");
+    expect(JSON.parse(failed.body)).toEqual({
+      error: { code: "internal", message: "Internal server error" },
+    });
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+});
