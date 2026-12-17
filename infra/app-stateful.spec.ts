@@ -286,7 +286,8 @@ describe("CloudFormation app-<env>-stateful foundation template (B2 #179 slice 1
     expect(props["DeletionProtectionEnabled"]).toBe(true);
   });
 
-  it("configures a retained annually rotating symmetric KMS session-refresh token key seam with strict root-only administration", () => {
+  it("configures a retained annually rotating symmetric KMS session-refresh token key seam with default same-account IAM delegation policy and no direct app role grants", () => {
+    // Retain protects against stack delete/replace (not intentional out-of-band ScheduleKeyDeletion).
     const key = asRecord(resources["SessionRefreshTokenKey"], "SessionRefreshTokenKey");
     expect(key["DeletionPolicy"]).toBe("Retain");
     expect(key["UpdateReplacePolicy"]).toBe("Retain");
@@ -307,8 +308,11 @@ describe("CloudFormation app-<env>-stateful foundation template (B2 #179 slice 1
     expect(Array.isArray(statements)).toBe(true);
     expect(statements).toHaveLength(1);
 
+    // AWS default KMS key policy pattern: account :root ARN + kms:* + Resource "*"
+    // (scoped to this key in a key policy) enables same-account IAM delegation;
+    // no app role, AWS service principal, or cross-account principal is granted directly here.
     const stmt = asRecord((statements as unknown[])[0], "SessionRefreshTokenKey.Statement[0]");
-    expect(stmt["Sid"]).toBe("EnableRootAccountAdministration");
+    expect(stmt["Sid"]).toBe("EnableAccountIamPermissions");
     expect(stmt["Effect"]).toBe("Allow");
     expect(stmt["Action"]).toBe("kms:*");
     expect(stmt["Resource"]).toBe("*");
@@ -320,6 +324,7 @@ describe("CloudFormation app-<env>-stateful foundation template (B2 #179 slice 1
       "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:root",
     });
 
+    // Mutable convenience alias; downstream IAM policies scope to SessionRefreshTokenKeyArn.
     const alias = asRecord(resources["SessionRefreshTokenKeyAlias"], "SessionRefreshTokenKeyAlias");
     expect(alias["DeletionPolicy"]).toBe("Retain");
     expect(alias["UpdateReplacePolicy"]).toBe("Retain");
