@@ -11,6 +11,10 @@ import { bootstrapApiLambda, type ApiLambdaDependencies } from "./aws-api-bootst
 import { registerMemoryStorage } from "./composition/memory.registry";
 import type { AwsHttpApiEvent } from "./handler/aws-http-api.handler";
 import { loadStarMap } from "./infrastructure/cartography/star-map.loader";
+import {
+  createAwsEveClientSecretReader,
+  type AwsSecretsManagerClient,
+} from "./infrastructure/identity/aws-eve-client-secret.client";
 import { EveSsoClient } from "./infrastructure/identity/eve-sso.client";
 
 const fakeSecretArn = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:fake/api-AbCdEf";
@@ -165,6 +169,30 @@ describe("bootstrapApiLambda", () => {
     const afterLogout = await handler(event(AUTH_ME_PATH, { cookies }));
     expect(JSON.parse(afterLogout.body)).toMatchObject({ session: null });
     expect(deps.readEveClientSecret).toHaveBeenCalledTimes(1);
+  });
+
+  it("composes the Secrets Manager reader at startup without a live SDK client", async () => {
+    const deps = testDependencies();
+    const send = vi.fn<AwsSecretsManagerClient["send"]>().mockResolvedValue({
+      $metadata: {},
+      ARN: fakeSecretArn,
+      SecretString: "synthetic-client-secret",
+    });
+    const handler = await bootstrapApiLambda(validEnv, {
+      ...deps,
+      readEveClientSecret: createAwsEveClientSecretReader({
+        phase: "prd",
+        secretArn: fakeSecretArn,
+        client: { send },
+      }),
+    });
+
+    expect((await handler(event(AUTH_LOGIN_PATH))).statusCode).toBe(302);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]?.[0].input).toEqual({
+      SecretId: fakeSecretArn,
+      VersionStage: "AWSCURRENT",
+    });
   });
 
   it.each([

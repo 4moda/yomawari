@@ -66,7 +66,8 @@
   - 必須 Outputs が 1 つでも欠けている場合は、推測やフォールバックをせず即座に停止する。
 - **SSM Parameter Store**:
   - 基盤スタックと独立して管理する設定向けに使用する。
-  - EVE Client Secret は Phase 別に AWS Secrets Manager に保管する。Secrets Manager の参照先だけを設定として渡し、秘密値自体は渡さない。
+- **AWS Secrets Manager**:
+  - EVE Client Secret は Phase 別に保管する。B1 の手動登録ではコンソールの「プレーンテキスト」を選び、JSON やバイナリではなく秘密値そのものを `SecretString` に保存する。API Lambda には同じ Phase の完全な ARN（自動生成サフィックス込み）だけを `EVE_SSO_CLIENT_SECRET_ARN` として渡し、秘密値自体は渡さない。
 - **Phase ごとの非機密設定**:
   - 配信オリジン、EVE Client ID、対象 Phase 名などの非機密設定はコードへ焼き込まず、Phase ごとに明示的に渡す。
 
