@@ -16,6 +16,8 @@ export interface EnemyAlert extends AlertNews {
 
 interface State {
   readonly characterId: number | null;
+  readonly sessionStartedAt: string | undefined;
+  readonly liveKillLinks: Reports["liveKillLinks"];
   readonly reports: Reports["reports"] | null;
   readonly memory: AlertMemory;
   /** The newest first, one for each system. */
@@ -25,8 +27,10 @@ interface State {
   readonly sound: { readonly strength: AlertStrength } | null;
 }
 
-const start = (characterId: number | null): State => ({
+const start = (characterId: number | null, sessionStartedAt?: string): State => ({
   characterId,
+  sessionStartedAt,
+  liveKillLinks: undefined,
   reports: null,
   memory: NO_MEMORY,
   alerts: [],
@@ -35,6 +39,7 @@ const start = (characterId: number | null): State => ({
 });
 
 interface Options {
+  readonly sessionStartedAt?: string | undefined;
   readonly characterId: number | null;
   /** Jumps from where the character is; null while that is not known. */
   readonly distances: ReadonlyMap<number, number> | null;
@@ -46,23 +51,27 @@ interface Options {
  * `sound` (null while muted).
  */
 export function useEnemyAlerts(
-  { reports, now, minutes }: Reports,
-  { characterId, distances, maxJumps }: Options,
+  { reports, now, minutes, liveKillLinks }: Reports,
+  { characterId, distances, maxJumps, sessionStartedAt }: Options,
   sound: AlertSound | null,
 ) {
   // What was seen before the page was opened is no news, however late it arrives.
   const [since] = useState(Date.now);
-  const [state, setState] = useState(() => start(characterId));
+  const [state, setState] = useState(() => start(characterId, sessionStartedAt));
 
   // Set while rendering, not in an effect (react.dev: "You might not need an effect").
-  if (state.characterId !== characterId) {
-    setState(start(characterId));
-  } else if (characterId !== null && state.reports !== reports) {
+  if (state.characterId !== characterId || state.sessionStartedAt !== sessionStartedAt) {
+    setState(start(characterId, sessionStartedAt));
+  } else if (
+    characterId !== null &&
+    (state.reports !== reports || state.liveKillLinks !== liveKillLinks)
+  ) {
     const { memory, news } = newAlerts(state.memory, reports, {
       since,
       now,
       distances,
       maxJumps,
+      ...(liveKillLinks === undefined ? {} : { liveKillLinks, killCutoff: now - minutes * 60_000 }),
     });
     // Old ones go with their reports.
     let alerts = state.alerts.filter(({ at }) => now - at < minutes * 60_000);
@@ -83,6 +92,8 @@ export function useEnemyAlerts(
     );
     setState({
       characterId,
+      sessionStartedAt,
+      liveKillLinks,
       reports,
       memory,
       alerts,

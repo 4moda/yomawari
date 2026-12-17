@@ -60,6 +60,7 @@ const diplomacy: DiplomacyApi = {
   sovereignty: () => Promise.resolve({ kind: "ok", value: { systems: [], personalized: false } }),
 };
 const activity: ActivityApi = {
+  subscribeKillReports: () => () => undefined,
   recentKills: () => Promise.resolve({ kind: "error", code: "unavailable" }),
   systemKills: () => Promise.resolve({ kind: "error", code: "unavailable" }),
   systems: () => Promise.resolve({ kind: "ok", value: { systemActivities: [] } }),

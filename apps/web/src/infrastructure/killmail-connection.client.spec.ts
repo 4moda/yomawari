@@ -1,6 +1,11 @@
 import { AUTH_ME_PATH } from "@yomawari/shared/auth";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { connectKillmails, type KillmailConnectionUpdate } from "./killmail-connection.client";
+import type { KillReportUpdate } from "../application/activity-api.port";
+import {
+  connectKillmails,
+  subscribeKillReports,
+  type KillmailConnectionUpdate,
+} from "./killmail-connection.client";
 
 const AT = "2026-12-17T00:00:00.000Z";
 const EXPIRES = "2026-12-17T02:00:00.000Z";
@@ -390,18 +395,38 @@ describe("connectKillmails", () => {
       knownLast: 11,
       unrecovered: { through: 11 },
     });
+    first.event("message", frame([kill(11)]));
+    await h.advance(5_000);
+    expect(h.readLatest).toHaveBeenCalledTimes(3);
+    h.readLatest.mockResolvedValueOnce(snapshot(12));
     first.event("message", frame([kill(12)]));
-    expect(h.update()).toMatchObject({ status: "unavailable", knownLast: 12, liveKillIds: [] });
-    h.readLatest.mockImplementationOnce(() => Promise.resolve(snapshot(12)));
-    first.event("close");
-    await h.advance(1_000);
-    await h.connect();
+    first.event("message", frame([kill(12)]));
+    await h.advance(5_000);
+    expect(h.readLatest).toHaveBeenCalledTimes(4);
     expect(h.update()).toMatchObject({
       status: "live",
       knownLast: 12,
       unrecovered: null,
       liveKillIds: [],
     });
+    first.event("message", frame([kill(13)]));
+    expect(h.update()?.liveKillIds).toEqual([13]);
+    h.stop();
+  });
+
+  it("retries an empty exhausted baseline only on first new progress", async () => {
+    const h = setup();
+    h.readLatest.mockImplementation(() => Promise.resolve(new Response(null, { status: 404 })));
+    const socket = await h.connect();
+    await h.advance(90_000);
+    expect(h.update()).toMatchObject({ knownLast: null, status: "unavailable" });
+    await h.advance(120_000);
+    expect(h.readLatest).toHaveBeenCalledTimes(3);
+    h.readLatest.mockResolvedValueOnce(snapshot(1));
+    socket.event("message", frame([kill(1)]));
+    await h.advance(5_000);
+    expect(h.readLatest).toHaveBeenCalledTimes(4);
+    expect(h.update()).toMatchObject({ status: "live", liveKillIds: [] });
     h.stop();
   });
 
@@ -480,5 +505,57 @@ describe("connectKillmails", () => {
     reconnecting.stop();
     await reconnecting.advance(180_000);
     expect(reconnecting.readSession).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("subscribeKillReports", () => {
+  it("uses the snapshot clock for live frames and cancels standing at the session boundary", async () => {
+    const updates: KillReportUpdate[] = [];
+    const pending = deferredResponse();
+    let profileSignal: AbortSignal | null | undefined;
+    const fetchFn = vi.fn<typeof fetch>((path, init) => {
+      if (path === AUTH_ME_PATH) return Promise.resolve(sessionResponse());
+      if (path === LATEST) return Promise.resolve(snapshot(10));
+      if (path === "/api/v1/characters/90000001") {
+        profileSignal = init?.signal;
+        return pending.promise;
+      }
+      return Promise.reject(new Error("Unexpected request"));
+    });
+    const sockets: FakeSocket[] = [];
+    vi.stubGlobal(
+      "WebSocket",
+      class extends FakeSocket {
+        constructor() {
+          super();
+          sockets.push(this);
+        }
+      },
+    );
+    const stop = subscribeKillReports(fetchFn, SESSION, (update) => {
+      updates.push(update);
+    });
+
+    try {
+      await vi.advanceTimersByTimeAsync(3_000);
+      const socket = sockets[0];
+      if (socket === undefined) throw new Error("No socket");
+      socket.event("open");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(updates.at(-1)).toMatchObject({ status: "live", offset: 3_000, read: null });
+      await vi.advanceTimersByTimeAsync(8_000);
+      socket.event("message", frame([kill(11)]));
+      expect(updates.at(-1)).toMatchObject({ offset: 3_000, liveKillIds: [] });
+      stop();
+      expect(profileSignal?.aborted).toBe(true);
+      expect(socket.close).toHaveBeenCalledOnce();
+      const emissions = updates.length;
+      pending.resolve(Response.json({ corporationId: 1, allianceId: null }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(updates).toHaveLength(emissions);
+      expect(fetchFn).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

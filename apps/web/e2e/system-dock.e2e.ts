@@ -80,6 +80,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
           json: {
             v: 1,
             generatedAt: observedAt,
+            lastSequence: 0,
             coverage: {
               since: "2026-12-01T00:00:00.000Z",
               collectingSince: "2026-12-01T00:00:00.000Z",
@@ -316,6 +317,7 @@ test("the dock says when the kill list may be incomplete (server mocked)", async
       json: {
         v: 1,
         generatedAt: "2026-12-12T12:00:00.000Z",
+        lastSequence: 0,
         names: {},
         tickers: {},
         killmails: [],
@@ -350,6 +352,7 @@ test("the dock says when a refresh of the kills fails (server mocked)", async ({
           json: {
             v: 1,
             generatedAt: "2026-12-12T12:00:00.000Z",
+            lastSequence: 0,
             names: {},
             tickers: {},
             killmails: [],

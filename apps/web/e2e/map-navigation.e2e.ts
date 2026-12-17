@@ -17,6 +17,9 @@ test("the universe map draws the whole universe and zooms with the buttons", asy
   // The map starts two zoom steps in from the whole universe.
   const layer = map.locator("g").first();
   await expect(layer).toHaveAttribute("transform", /scale\(2\.25\)$/);
+  await expect(page.getByRole("region", { name: "Recent reports" })).toContainText(
+    "No reports in the last 10 minutes.",
+  );
   await expect(page).toHaveScreenshot("universe-map.png", { fullPage: true });
 
   // Three more presses (1.5x each, to about 7.6x) around the middle of the map: still region names

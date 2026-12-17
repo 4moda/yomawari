@@ -1,4 +1,4 @@
-import { expect, test } from "./support/browser.fixture";
+import { expect, mockEventStream, test } from "./support/browser.fixture";
 import { openSearch } from "./support/system-search";
 
 test("the settings dialog edits and saves settings over the map (server mocked)", async ({
@@ -8,6 +8,7 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
     route.fulfill({
       json: {
         loginAvailable: true,
+        eventStream: mockEventStream,
         session: {
           characterId: 91000001,
           characterName: "Some Pilot",

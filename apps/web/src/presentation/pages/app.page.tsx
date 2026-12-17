@@ -106,7 +106,7 @@ export function AppPage({ pasteEnabled, auth, loginFailed }: AppPageProps) {
   );
   // Who was seen where lately, without the character's friends: the map's markers and the feed.
   const reportMinutes = settings?.reportMinutes ?? REPORT_MINUTES_DEFAULT;
-  const killReports = useKillReports(characterId, feedWindow, reportMinutes, background);
+  const killReports = useKillReports(auth.loggingOut ? null : session, reportMinutes);
   // What the character's intel channels said, merged in (none while logged out).
   const intel = useIntelReports(characterId, feedWindow, reportMinutes, background);
   const mapReports = useMapReports(killReports, intel);
@@ -173,7 +173,12 @@ export function AppPage({ pasteEnabled, auth, loginFailed }: AppPageProps) {
   // Also in J-space, where only the character's own system can be counted.
   const alerts = useEnemyAlerts(
     mapReports,
-    { characterId, distances: reachable, maxJumps: settings?.alertJumps ?? ALERT_JUMPS_DEFAULT },
+    {
+      characterId,
+      sessionStartedAt: session?.createdAt,
+      distances: reachable,
+      maxJumps: settings?.alertJumps ?? ALERT_JUMPS_DEFAULT,
+    },
     soundOn ? sound : null,
   );
   const selectedSystem = useMemo(() => {

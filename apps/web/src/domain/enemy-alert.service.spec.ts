@@ -116,3 +116,23 @@ describe("newAlerts", () => {
     expect(second.news[0]?.side.count).toBe(2);
   });
 });
+
+it("lets only individual live links count as new killmail news, even within the same system", () => {
+  const at = 3_000;
+  const enemies = {
+    ...side(at, 7, 8, 9),
+    pilots: [pilot(7, 5_000), pilot(8, at), pilot(9, 2_000)],
+  };
+  const live = new Set([pilot(8, at).link ?? "", pilot(9, at).link ?? ""]);
+  const stream = { ...context, liveKillLinks: live, killCutoff: 2_500 };
+  const mixed = [report(1, { enemies })];
+  const first = newAlerts(NO_MEMORY, mixed, stream);
+  expect(first.news).toMatchObject([{ at, sounds: true }]);
+  expect(
+    newAlerts(first.memory, mixed, {
+      ...stream,
+      now: stream.now + ALERT_COOLDOWN_MS,
+    }).news,
+  ).toEqual([]);
+  expect(newAlerts(NO_MEMORY, mixed, { ...stream, liveKillLinks: new Set() }).news).toEqual([]);
+});

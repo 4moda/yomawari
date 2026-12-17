@@ -1,4 +1,5 @@
-import { expect, test } from "./support/browser.fixture";
+import type { Page, WebSocketRoute } from "@playwright/test";
+import { expect, mockEventStream, test } from "./support/browser.fixture";
 import {
   ago,
   latestFile,
@@ -8,6 +9,32 @@ import {
   type FileKillmail,
   type SystemReportSpec,
 } from "./support/recent-kills";
+
+async function mockUpdates(page: Page, initialSequence: number) {
+  let socket: WebSocketRoute | undefined;
+  let sequence = initialSequence;
+  await page.routeWebSocket(/ws:\/\/(killmails\.test\/|localhost:\d+\/\?v=1&ticket=)/, (route) => {
+    socket = route;
+  });
+  return (current: ReturnType<typeof latestFile>, systemId: number) => {
+    if (socket === undefined) throw new Error("Report socket has not opened");
+    const { generatedAt, names, tickers } = current;
+    const killmails = current.killmails
+      .filter((kill) => kill.systemId === systemId)
+      .map((kill) => ({ ...kill, sequence: ++sequence }));
+    socket.send(
+      JSON.stringify({
+        v: 1,
+        type: "killmail.observed",
+        id: String(sequence),
+        at: generatedAt,
+        names,
+        tickers,
+        killmails,
+      }),
+    );
+  };
+}
 
 test.describe("with the clock in UTC", () => {
   test.use({ timezoneId: "UTC" });
@@ -48,6 +75,7 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
     route.fulfill({
       json: {
         loginAvailable: true,
+        eventStream: mockEventStream,
         session: {
           characterId: 91000001,
           characterName: "Some Pilot",
@@ -124,6 +152,7 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
     }),
   );
 
+  const send = await mockUpdates(page, latestFile(kills, { extraKills: [caught] }).lastSequence);
   await page.goto("/");
   const map = page.getByRole("img", { name: "Universe map" });
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
@@ -140,7 +169,7 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
 
   // A system that was not in the answer before lights up.
   kills = [report(30000140, nobody, side(60, [27], 30)), jita, fleet];
-  await page.clock.runFor(11_000);
+  send(latestFile(kills), 30000140);
   await expect(rows).toHaveText(["Jita", "Maurasi", "New Caldari"]);
   await expect(feed.locator("li[data-fresh]")).toHaveCount(1);
   await expect
@@ -196,7 +225,7 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
     await feed.evaluate((el) => (el.parentElement?.scrollWidth ?? 0) - el.clientWidth),
   ).toBeLessThanOrEqual(0);
   await page.mouse.move(0, 0);
-  // A new row is lit up until the next answer: have one come, however slow the steps above were.
+  // The local age tick clears the highlight even when the socket is quiet.
   await page.clock.runFor(11_000);
   await expect(feed.locator("li[data-fresh]")).toHaveCount(0);
   await expect(page).toHaveScreenshot("report-feed-min-width.png", { fullPage: true });
@@ -208,7 +237,7 @@ for (const kind of ["Picture-in-Picture", "popup"] as const) {
   test(`the feed moves to its own window and back: ${kind} (server mocked)`, async ({ page }) => {
     // The ages count up: they are held still, at the time of the answers.
     await page.clock.setFixedTime("2026-12-12T12:00:00.000Z");
-    test.slow(); // It waits for real polls in the new window.
+    const send = await mockUpdates(page, 0);
     if (kind === "popup") {
       // As in a browser without Document Picture-in-Picture.
       await page.addInitScript(() => {
@@ -251,8 +280,10 @@ for (const kind of ["Picture-in-Picture", "popup"] as const) {
       document.dispatchEvent(new Event("visibilitychange"));
     });
     kills = [report(30000142, side(10, [25], 90), nobody)];
+    send(latestFile(kills), 30000142);
     await expect(feed).toContainText("Jita", { timeout: 20_000 });
     kills = [report(30000145, side(30, [26], 30), nobody), ...kills];
+    send(latestFile(kills), 30000145);
     await expect(feed).toContainText("New Caldari", { timeout: 20_000 });
     if (kind === "Picture-in-Picture") {
       await own.setViewportSize({ width: 360, height: 640 });

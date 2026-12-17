@@ -28,6 +28,7 @@ function render(fake: Pick<ActivityApi, "systems">, enabled: boolean, strict = f
   // The hook reads only `systems`.
   const api: ActivityApi = {
     systemKills: vi.fn<ActivityApi["systemKills"]>(),
+    subscribeKillReports: () => () => undefined,
     recentKills: vi.fn<ActivityApi["recentKills"]>(),
     ...fake,
   };

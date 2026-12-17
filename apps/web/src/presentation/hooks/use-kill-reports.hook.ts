@@ -4,7 +4,7 @@ import type {
   RecentPlayersDto,
 } from "@yomawari/shared/activity";
 import { REPORT_MINUTES_DEFAULT, type ReportMinutes } from "@yomawari/shared/settings";
-import { startTransition, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   currentReports,
   type KillRecord,
@@ -13,22 +13,15 @@ import {
   shareReports,
   type Sighting,
 } from "../../domain/report.value";
-import type { PollTimer } from "../../application/poll-timer.port";
+import type { KillReportSession, KillReportUpdate } from "../../application/activity-api.port";
 import { useActivityApi } from "../providers/activity-api.provider";
-import { pollTimer } from "./use-own-window.hook";
-
-/** How often the recent kills are asked for. */
+// Intel still reads on its existing schedule.
 export const KILL_REPORTS_POLL_MS = 10_000;
-/** The longest wait between two tries while they cannot be read. */
 export const KILL_REPORTS_MAX_WAIT_MS = 60_000;
-/**
- * How far the server's clock may seem to move from this computer's before the times are moved
- * along. Each answer takes a different while to arrive; followed exactly, every time (and so every
- * report) would look new with each one.
- */
-const CLOCK_TOLERANCE_MS = 5_000;
+const AGE_INTERVAL_MS = 10_000;
 
 export interface Reports {
+  readonly liveKillLinks?: ReadonlySet<string>;
   /** How long a report stays, in minutes: what the answers were asked for. */
   readonly minutes: ReportMinutes;
   readonly reports: readonly Report[];
@@ -68,6 +61,7 @@ export interface Reports {
 
 const NONE: Reports = {
   minutes: REPORT_MINUTES_DEFAULT,
+  liveKillLinks: new Set(),
   reports: [],
   records: [],
   recordsTruncated: false,
@@ -159,120 +153,105 @@ function toCoverage(response: RecentKillsResponse, offset: number, minutes: Repo
   };
 }
 
-/**
- * The recent kills of the last `minutes` as reports, asked again every few seconds while the tab is
- * visible, `ownWindow` (a window showing them) is open or there is a `background` timer (alerts),
- * and at once
- * when the login changes (friends are told apart for each character). A failure (503 while the
- * server has no data, no network) keeps what is known, which still ages and goes, and doubles the
- * wait, up to a minute. While there is nothing to show, nothing renders again.
- */
+/** The subscription follows the login. Its projection follows display settings and local time. */
 export function useKillReports(
-  characterId: number | null,
-  ownWindow: Window | null = null,
+  session: KillReportSession | null,
   minutes: ReportMinutes = REPORT_MINUTES_DEFAULT,
-  background: PollTimer | null = null,
 ): Reports {
   const api = useActivityApi();
-  // `offset`: this computer's clock minus the server's, as last used.
-  const [state, setState] = useState<
-    Reports & { characterId: number | null; offset: number | null }
-  >({ ...NONE, minutes, characterId, offset: null });
-  // The same object over renders: the feed goes by it to tell what is new.
-  const none = useMemo(() => ({ ...NONE, minutes }), [minutes]);
+  const characterId = session?.characterId;
+  const createdAt = session?.createdAt;
+  const login = useMemo(
+    () =>
+      characterId === undefined || createdAt === undefined ? null : { characterId, createdAt },
+    [characterId, createdAt],
+  );
+  const [state, setState] = useState<{
+    login: KillReportSession;
+    now: number;
+    update: KillReportUpdate;
+    lastReadable: KillReportUpdate["read"];
+    liveKillLinks: ReadonlySet<string>;
+  } | null>(null);
+  const none = useMemo(() => ({ ...NONE, minutes, failed: login === null }), [login, minutes]);
 
   useEffect(() => {
+    if (login === null) return;
     let ended = false;
-    let asking = false;
-    let wait = KILL_REPORTS_POLL_MS;
-    const timer = pollTimer(ownWindow, () => void ask(), background);
-
-    const ask = async () => {
-      timer.cancel();
-      asking = true;
-      const result = await api.recentKills(minutes).catch(() => null);
-      asking = false;
-      if (ended) return;
+    const timer = setInterval(() => {
       const now = Date.now();
-      wait =
-        result?.kind === "ok" ? KILL_REPORTS_POLL_MS : Math.min(wait * 2, KILL_REPORTS_MAX_WAIT_MS);
-      // A transition: React draws a new answer in small slices, and input stays responsive.
-      startTransition(() => {
-        setState((last) => {
-          // An answer for another login or window says nothing about this one.
-          const same = last.characterId === characterId && last.minutes === minutes;
-          const known = same ? last.reports : [];
-          let { offset } = last;
-          if (result?.kind === "ok") {
-            const measured = now - Date.parse(result.value.observedAt);
-            if (offset === null || Math.abs(measured - offset) > CLOCK_TOLERANCE_MS)
-              offset = measured;
-          }
-          const answered = result?.kind === "ok" ? toReports(result.value, offset ?? 0) : known;
-          const reports = shareReports(known, currentReports(answered, now, minutes));
-          const knownRecords = same ? last.records : [];
-          const answeredRecords =
-            result?.kind === "ok" ? toRecords(result.value, offset ?? 0) : knownRecords;
-          const records = shareKillRecords(
-            knownRecords,
-            answeredRecords.filter(({ at }) => now - at < minutes * 60_000),
-          );
-          // A failed try says nothing new about the answer before it.
-          const before = same ? last : NONE;
-          const { historyFrom, truncated, recordsTruncated, personalized } =
-            result?.kind === "ok" ? toCoverage(result.value, offset ?? 0, minutes) : before;
-          const loaded = result?.kind === "ok" || before.loaded;
-          const next = {
-            minutes,
-            reports,
-            records,
-            recordsTruncated,
-            now,
-            complete:
-              result?.kind === "ok" && historyFrom === null && !truncated && !recordsTruncated,
-            // Before the first answer nothing is known, so nothing is missing either.
-            contactsMissing: loaded && characterId !== null && !personalized,
-            loaded,
-            failed: result?.kind !== "ok",
-            blockedUntil:
-              result?.kind === "error" && result.retryAt !== undefined
-                ? Date.parse(result.retryAt) + (offset ?? 0)
-                : null,
-            historyFrom,
-            truncated,
-            personalized,
-            characterId,
-            offset,
-          };
-          const unchanged =
-            reports.length === 0 &&
-            last.reports.length === 0 &&
-            records.length === 0 &&
-            last.records.length === 0 &&
-            (Object.keys(next) as (keyof typeof next)[]).every(
-              (key) => ["reports", "records", "now"].includes(key) || next[key] === last[key],
-            );
-          return unchanged ? last : next;
-        });
+      setState((last) =>
+        last?.login === login && last.update.read !== null ? { ...last, now } : last,
+      );
+    }, AGE_INTERVAL_MS);
+    const stop = api.subscribeKillReports(login, (update) => {
+      if (ended) return;
+      if (update.status === "unauthenticated") clearInterval(timer);
+      const now = Date.now();
+      setState((last) => {
+        const previous = last?.login === login && update.status !== "unauthenticated" ? last : null;
+        const links = new Set(previous?.liveKillLinks);
+        const blocked =
+          update.blockedUntil !== null && Date.parse(update.blockedUntil) + update.offset > now;
+        for (const id of update.liveKillIds) {
+          links.add("https://zkillboard.com/kill/" + String(id) + "/");
+        }
+        return {
+          login,
+          now,
+          update,
+          lastReadable: blocked ? (previous?.lastReadable ?? null) : update.read,
+          liveKillLinks: new Set([...links].slice(-2048)),
+        };
       });
-      if (timer.wanted()) timer.start(wait);
-    };
-    const onVisibilityChange = () => {
-      if (!timer.wanted()) timer.cancel();
-      else if (timer.pending()) timer.move();
-      else if (!asking) void ask();
-    };
-
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    if (timer.wanted()) void ask();
+    });
     return () => {
       ended = true;
-      timer.cancel();
-      document.removeEventListener("visibilitychange", onVisibilityChange);
+      clearInterval(timer);
+      stop();
     };
-  }, [api, characterId, ownWindow, minutes, background]);
+  }, [api, login]);
 
-  // Another character's friends are not this one's, and one window's answer does not cover another:
-  // show nothing until the next answer.
-  return state.characterId === characterId && state.minutes === minutes ? state : none;
+  const projected = useMemo(() => {
+    if (state === null || state.login !== login) return none;
+    const { now, update, liveKillLinks } = state;
+    const { offset, status, incomplete } = update;
+    const blocked = update.blockedUntil === null ? null : Date.parse(update.blockedUntil) + offset;
+    const blockedUntil = blocked !== null && blocked > now ? blocked : null;
+    const failed =
+      blockedUntil !== null ||
+      status === "disconnected" ||
+      status === "unavailable" ||
+      status === "unauthenticated";
+    const read = blockedUntil === null ? update.read : state.lastReadable;
+    if (read === null) return { ...none, now, failed, blockedUntil };
+    const value = read(minutes, now);
+    const coverage = toCoverage(value, offset, minutes);
+    return {
+      ...coverage,
+      minutes,
+      reports: currentReports(toReports(value, offset), now, minutes),
+      records: toRecords(value, offset).filter(({ at }) => now - at < minutes * 60_000),
+      now,
+      complete:
+        status === "live" &&
+        !failed &&
+        !incomplete &&
+        coverage.historyFrom === null &&
+        !coverage.truncated &&
+        !coverage.recordsTruncated,
+      contactsMissing: !value.personalized,
+      loaded: true,
+      failed,
+      blockedUntil,
+      liveKillLinks,
+    };
+  }, [login, minutes, none, state]);
+
+  const [shared, setShared] = useState(projected);
+  const reports = shareReports(shared.reports, projected.reports);
+  const records = shareKillRecords(shared.records, projected.records);
+  const result = useMemo(() => ({ ...projected, reports, records }), [projected, reports, records]);
+  if (shared !== result) setShared(result);
+  return result;
 }
