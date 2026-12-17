@@ -68,3 +68,90 @@ export function parseChatLines(text: string): ChatLine[] {
   }
   return lines;
 }
+
+export interface LocalMove {
+  readonly timestamp: string;
+  readonly system: string;
+}
+
+/** A candidate is supplied by the caller; this service never opens files. */
+export interface LocalLogCandidate {
+  readonly name: string;
+  /** A decoded leading prefix, at most 4096 characters, ending on a complete line. */
+  readonly headerPrefix: string;
+}
+
+function validUtc(timestamp: string): boolean {
+  const time = Date.parse(timestamp);
+  return Number.isFinite(time) && new Date(time).toISOString() === timestamp.replace("Z", ".000Z");
+}
+
+/** Select the newest matching Local file, with its name as a deterministic tie-breaker. */
+export function selectLocalLog(
+  candidates: readonly LocalLogCandidate[],
+  characterId: number,
+): string | null {
+  if (!Number.isSafeInteger(characterId) || characterId <= 0) return null;
+  const matches = candidates.flatMap((candidate) => {
+    const file = parseLogFileName(candidate.name);
+    if (
+      file === null ||
+      !isLocalChannel(file.prefix) ||
+      !Number.isSafeInteger(file.characterId) ||
+      file.characterId !== characterId ||
+      !Number.isFinite(file.startedAt)
+    )
+      return [];
+    const date = candidate.name.match(/_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})_\d+\.txt$/);
+    if (
+      date === null ||
+      !validUtc(
+        `${String(date[1])}-${String(date[2])}-${String(date[3])}T${String(date[4])}:${String(date[5])}:${String(date[6])}Z`,
+      )
+    )
+      return [];
+    // Only complete leading lines can establish identity; chat content is never metadata.
+    const prefix = candidate.headerPrefix.slice(0, 4096);
+    const rows = prefix.split("\n");
+    const partial = rows.pop() ?? "";
+    // Do not accept a header whose last metadata line may still be written.
+    if (partial !== "" && !rows.some((row) => /^\uFEFF*\[ \d{4}\.\d{2}\.\d{2} /.test(row)))
+      return [];
+    const header: string[] = [];
+    for (const row of rows) {
+      if (/^\uFEFF*\[ \d{4}\.\d{2}\.\d{2} /.test(row)) break;
+      header.push(row.replace(/\r$/, ""));
+    }
+    const ids = header.filter((row) => /^\uFEFF*[ \t]*Channel ID:/.test(row));
+    const names = header.filter((row) => /^\uFEFF*[ \t]*Channel Name:/.test(row));
+    if (
+      ids.length !== 1 ||
+      names.length !== 1 ||
+      !/^\uFEFF*[ \t]*Channel ID:[ \t]*local[ \t]*$/.test(ids[0] ?? "") ||
+      !/^\uFEFF*[ \t]*Channel Name:[ \t]*\S(?:.*\S)?[ \t]*$/.test(names[0] ?? "")
+    )
+      return [];
+    return [{ candidate, startedAt: file.startedAt }];
+  });
+  matches.sort(
+    (a, b) =>
+      b.startedAt - a.startedAt ||
+      (a.candidate.name < b.candidate.name ? -1 : a.candidate.name > b.candidate.name ? 1 : 0),
+  );
+  return matches[0]?.candidate.name ?? null;
+}
+
+/** Extract only complete English system movement lines, in their original order. */
+export function parseLocalMoves(text: string): LocalMove[] {
+  const moves: LocalMove[] = [];
+  for (const row of text.split("\n").slice(0, -1)) {
+    const match =
+      /^\uFEFF*\[ (\d{4})\.(\d{2})\.(\d{2}) (\d{2}:\d{2}:\d{2}) \] EVE System > Channel changed to Local : ([A-Za-z0-9][A-Za-z0-9 -]*[A-Za-z0-9]|[A-Za-z0-9])\r?$/.exec(
+        row,
+      );
+    if (match === null) continue;
+    const timestamp = `${String(match[1])}-${String(match[2])}-${String(match[3])}T${String(match[4])}Z`;
+    if (validUtc(timestamp)) moves.push({ timestamp, system: match[5] ?? "" });
+  }
+  return moves;
+}

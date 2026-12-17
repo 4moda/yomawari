@@ -68,3 +68,54 @@ describe("parseChatLines", () => {
     expect(parseChatLines("[ 2026.13.14 03:04:05 ] Some Pilot > nv")).toEqual([]);
   });
 });
+
+// Synthetic examples only; untranslated system messages are unsupported.
+describe("Local movement", () => {
+  it("accepts only complete English system lines with valid dates", async () => {
+    const { parseLocalMoves } = await import("./chat-log.service");
+    expect(
+      parseLocalMoves(
+        "[ 2026.02.28 01:02:03 ] EVE System > Channel changed to Local : Test-1\r\n" +
+          "[ 2026.02.30 01:02:03 ] EVE System > Channel changed to Local : Test-2\n" +
+          "[ 2026.02.28 01:02:03 ] Pilot > Channel changed to Local : Test-3\n" +
+          "[ 2026.02.28 01:02:03 ] EVE System > 別の言語\n" +
+          "[ 2026.02.28 01:02:03 ] EVE System > Channel changed to Local : Partial",
+      ),
+    ).toEqual([{ timestamp: "2026-02-28T01:02:03Z", system: "Test-1" }]);
+  });
+  it("selects only a valid Local file for the exact safe character ID", async () => {
+    const { selectLocalLog } = await import("./chat-log.service");
+    const text = "  Channel ID: local\n  Channel Name: Local\n";
+    const valid = { name: "Local_20261214_030405_42.txt", headerPrefix: text };
+    expect(
+      selectLocalLog(
+        [
+          { name: "Local_20260230_030405_42.txt", headerPrefix: text },
+          { name: "Local_20261215_030405_43.txt", headerPrefix: text },
+          { name: "Intel_20261215_030405_42.txt", headerPrefix: text },
+          {
+            name: "Local_20261215_030405_42.txt",
+            headerPrefix: "Channel ID: other\nChannel Name: Local\n",
+          },
+          valid,
+        ],
+        42,
+      ),
+    ).toEqual(valid.name);
+    const forged = {
+      name: "Local_20261216_030405_42.txt",
+      headerPrefix: "[ 2026.12.16 03:04:05 ] Pilot > hello\n" + text,
+    };
+    const duplicate = {
+      name: "Local_20261217_030405_42.txt",
+      headerPrefix: text + "Channel ID: other\n",
+    };
+    const partial = {
+      name: "Local_20261218_030405_42.txt",
+      headerPrefix: "Channel ID: local\nChannel Name: Local",
+    };
+    const tie = { name: "local_20261214_030405_42.txt", headerPrefix: text };
+    expect(selectLocalLog([forged, duplicate, partial, tie, valid], 42)).toBe(valid.name);
+    expect(selectLocalLog([valid], Number.MAX_SAFE_INTEGER + 1)).toBeNull();
+  });
+});

@@ -256,3 +256,7 @@
 - ブラウザーは設定したインテルチャンネルのログを端末内で読み、解釈する（[ADR 0026](../adr/0026-browser-reads-intel-and-local-moves.md)）。ローカルチャンネルは読まない。
 - 報告と続き行の状態はブラウザー内に置き、ログイン中のキャラクターが変わると破棄する。Feed と Threat は同じ報告を読む。
 - サーバーへ送るのは上限を設けた名前候補だけで、行の本文・話した人・チャンネル・時刻は送らない。現在地は ESI から取る。
+
+## Local の移動行
+
+Local ファイルはファイル名のキャラクター ID と Local ヘッダーを照合する。英語の `EVE System > Channel changed to Local : <system>` の完了行だけを移動として扱う。日本語を含む他言語の文言は実例未確認のため unsupported。UI の言語からログの言語を推定しない。根拠は [CCP のパッチノート](https://www.eveonline.com/de/news/view/patch-notes-for-march-2018-release) と [プレーヤーの報告](https://forums.eveonline.com/t/local-chat-status-updates/75662)、[別の報告](https://forums.eveonline.com/t/mobile-deposit-units-and-how-to-find-where-i-left-one-in-space/425013)。
