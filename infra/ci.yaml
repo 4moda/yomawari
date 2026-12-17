@@ -1,0 +1,191 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  yomawari CI bootstrap (B2 slice 1): GitHub Actions OIDC identity provider and
+  distinct dev/prod IAM roles constrained to exact GitHub environments.
+  Role policies are intentionally inert in this slice until downstream stack
+  resources are defined.
+
+Parameters:
+  ExistingGitHubOidcProviderArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^(|arn:aws[a-z-]*:iam::[0-9]{12}:oidc-provider/token\\.actions\\.githubusercontent\\.com)$"
+    ConstraintDescription: >-
+      Leave empty to create the GitHub OIDC provider, or specify the full ARN of
+      an existing token.actions.githubusercontent.com OIDC provider in this AWS account.
+
+  GitHubRepository:
+    Type: String
+    Default: "4moda/yomawari"
+    AllowedPattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+    ConstraintDescription: >-
+      Must be in '<owner>/<repo>' format without wildcards.
+
+  DevEnvironmentName:
+    Type: String
+    Default: "dev"
+    MinLength: 1
+    MaxLength: 64
+    AllowedPattern: "^[a-z0-9_-]{1,64}$"
+    ConstraintDescription: >-
+      Canonical lowercase GitHub Environment name for dev (1-64 characters;
+      lowercase letters, digits, hyphens, underscores only).
+
+  ProdEnvironmentName:
+    Type: String
+    Default: "prod"
+    MinLength: 1
+    MaxLength: 64
+    AllowedPattern: "^[a-z0-9_-]{1,64}$"
+    ConstraintDescription: >-
+      Canonical lowercase GitHub Environment name for prod (1-64 characters;
+      lowercase letters, digits, hyphens, underscores only).
+
+  StackPrefix:
+    Type: String
+    Default: "yomawari"
+    AllowedPattern: "^[a-z][a-z0-9-]{1,30}$"
+    ConstraintDescription: >-
+      Lowercase prefix for IAM role names (2-31 characters; letters, digits, hyphens).
+
+Rules:
+  DistinctEnvironments:
+    Assertions:
+      - Assert:
+          Fn::Not:
+            - Fn::Equals:
+                - Ref: DevEnvironmentName
+                - Ref: ProdEnvironmentName
+        AssertDescription: >-
+          DevEnvironmentName and ProdEnvironmentName must be distinct so dev and
+          prod roles cannot share a GitHub environment trust claim.
+
+Conditions:
+  CreateGitHubOidcProvider:
+    Fn::Equals:
+      - Ref: ExistingGitHubOidcProviderArn
+      - ""
+
+Resources:
+  # AWS IAM allows only one OIDC provider per URL per account.
+  # ThumbprintList is omitted because AWS IAM validates GitHub's OIDC endpoint
+  # using trusted root CAs and marks ThumbprintList as optional in CloudFormation.
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateGitHubOidcProvider
+    Properties:
+      Url: "https://token.actions.githubusercontent.com"
+      ClientIdList:
+        - "sts.amazonaws.com"
+      Tags:
+        - Key: Project
+          Value:
+            Ref: StackPrefix
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # Intentionally inert in B2 slice 1: no ManagedPolicyArns or inline Policies are
+  # attached (IAM implicit deny on all actions; sts:GetCallerIdentity remains
+  # available natively for OIDC assumption checks). Scoped deploy permissions will
+  # be added in a follow-up B2 slice once downstream stack ARNs are defined.
+  DevDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName:
+        Fn::Sub: "${StackPrefix}-ci-dev"
+      Description: >-
+        GitHub Actions OIDC role for yomawari dev environment (B2 slice 1:
+        intentionally inert until downstream deploy targets are defined).
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowGitHubActionsDevEnvironment
+            Effect: Allow
+            Principal:
+              Federated:
+                Fn::If:
+                  - CreateGitHubOidcProvider
+                  - Fn::GetAtt:
+                      - GitHubOidcProvider
+                      - Arn
+                  - Ref: ExistingGitHubOidcProviderArn
+            Action: "sts:AssumeRoleWithWebIdentity"
+            Condition:
+              StringEquals:
+                "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
+                "token.actions.githubusercontent.com:sub":
+                  Fn::Sub: "repo:${GitHubRepository}:environment:${DevEnvironmentName}"
+      Tags:
+        - Key: Project
+          Value:
+            Ref: StackPrefix
+        - Key: Environment
+          Value:
+            Ref: DevEnvironmentName
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # Intentionally inert in B2 slice 1 (see DevDeployRole comment above).
+  ProdDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName:
+        Fn::Sub: "${StackPrefix}-ci-prod"
+      Description: >-
+        GitHub Actions OIDC role for yomawari prod environment (B2 slice 1:
+        intentionally inert until downstream deploy targets are defined).
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowGitHubActionsProdEnvironment
+            Effect: Allow
+            Principal:
+              Federated:
+                Fn::If:
+                  - CreateGitHubOidcProvider
+                  - Fn::GetAtt:
+                      - GitHubOidcProvider
+                      - Arn
+                  - Ref: ExistingGitHubOidcProviderArn
+            Action: "sts:AssumeRoleWithWebIdentity"
+            Condition:
+              StringEquals:
+                "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
+                "token.actions.githubusercontent.com:sub":
+                  Fn::Sub: "repo:${GitHubRepository}:environment:${ProdEnvironmentName}"
+      Tags:
+        - Key: Project
+          Value:
+            Ref: StackPrefix
+        - Key: Environment
+          Value:
+            Ref: ProdEnvironmentName
+        - Key: ManagedBy
+          Value: cloudformation
+
+Outputs:
+  GitHubOidcProviderArn:
+    Description: ARN of the GitHub Actions OIDC identity provider used by CI roles.
+    Value:
+      Fn::If:
+        - CreateGitHubOidcProvider
+        - Fn::GetAtt:
+            - GitHubOidcProvider
+            - Arn
+        - Ref: ExistingGitHubOidcProviderArn
+
+  DevDeployRoleArn:
+    Description: ARN of the dev GitHub Actions OIDC IAM role (inert in B2 slice 1).
+    Value:
+      Fn::GetAtt:
+        - DevDeployRole
+        - Arn
+
+  ProdDeployRoleArn:
+    Description: ARN of the prod GitHub Actions OIDC IAM role (inert in B2 slice 1).
+    Value:
+      Fn::GetAtt:
+        - ProdDeployRole
+        - Arn
