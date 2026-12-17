@@ -10,7 +10,7 @@
 
 - **本書が示すもの（目標構成）**: 今後の B2 ソース整備および後続の実環境適用で実現する AWS 基盤の設計。
 - **現行リポジトリにある定義（旧構成・AWS 未反映）**: `infra/ci.yaml`（#247・#248 でマージ済み）および `infra/app-stateful.yaml`（#249 でマージ済み）は、いずれもソースのみ存在し **AWS 環境には未反映** である。旧構成ドラフトの #251 は保留とし、そのままはマージしない。
-- **本設計の適用境界**: 既存の非インフラ工程・他 ADR・検証ゲート（S1 はオーナー Taiga が実施、S2 はランタイム導入前のゲート）は変更しない。
+- **本設計の適用境界**: 既存の非インフラ工程・他 ADR・検証ゲート（S1 はオーナー Taiga が実施、S2 は B4 の Feed ランタイム導入前のゲート）は変更しない。
 
 ## 2. CloudFormation 構成・命名規約・タグ
 
@@ -26,7 +26,7 @@
 - **パラメータ方針**:
   - 固定の定数はパラメータ化しない（`Phase` や外部から渡す必須値など、環境差・運用差がある項目のみパラメータにする）。
 - **予実管理タグ**:
-  - 作成する全リソースに `Owner: eve` と `Service: yomawari` を付与する。
+  - タグ付け可能なリソースに `Owner: eve` と `Service: yomawari` を付与し、予算と実績の集計対象をこのタグで揃える。
 - **検証方針**:
   - CloudFormation テンプレートに対するユニットテスト（現行の `infra/*.spec.ts`）は後続の B2 ソース整備で廃止し、`cfn-lint` などの lint・スキーマ検証を残す。
 
@@ -36,13 +36,13 @@
 
 | 既存ソース（いずれも AWS 未反映） | 引き継ぎ先（サービス別テンプレート案） | 引き継ぎ内容と扱い |
 |---|---|---|
-| `infra/ci.yaml`（#247・#248） | `infra/cmn/iam-oidc.template.yaml` | GitHub OIDC プロバイダ（既存再利用オプション含む）、`dev` / `prd` 別デプロイロール。引き受け元は `4moda/yomawari` と対象 Phase に `StringEquals` で限定。 |
+| `infra/ci.yaml`（#247・#248） | `infra/cmn/iam-role-ci.template.yaml` | GitHub OIDC プロバイダ（既存再利用オプション含む）、`dev` / `prd` 別デプロイロール。引き受け元は `4moda/yomawari` と対象 Phase に `StringEquals` で限定。 |
 | `infra/ci.yaml`（#248） | `infra/cmn/s3-artifacts.template.yaml` | 非公開・バージョニング有効・暗号化（AES256）・`BucketOwnerEnforced`・TLS 必須・`Retain` 保護の成果物 S3 バケット（未完了マルチパートのみ 7 日で中止）。 |
 | `infra/ci.yaml`（#248） | `infra/cmn/budgets-cost-alert.template.yaml` | 予実管理用の月次コスト通知（オプトイン）。B1（#178）の手動予算との二重管理を避ける方針と「通知のみであり課金上限ではない」前提を維持。 |
 | `infra/app-stateful.yaml`（#249） | `infra/ph/s3-web.template.yaml` | Phase 別の非公開・バージョニング有効・暗号化・TLS 必須・`Retain` 保護の画面オリジン S3 バケット。 |
 | `infra/app-stateful.yaml`（#249） | `infra/ph/dynamodb-table.template.yaml` | Phase 別物理 1 テーブル（`eve-yomawari-prd-table` / `eve-yomawari-dev-table`）。PITR・削除保護・`Retain`・AWS 管理 KMS 暗号化を継承し、スキーマを第 4 節へ統一。 |
 | `infra/app-stateful.yaml`（#249） | `infra/ph/kms-session-token.template.yaml` | セッションのリフレッシュトークン暗号化専用の対称 KMS 鍵（年次ローテーション・30 日削除猶予・`Retain`・同一アカウント IAM 委任の既定キーポリシー）。 |
-| #251（旧ドラフト・保留、未マージ） | `infra/ph/sqs-killmail-queue.template.yaml` | **SQS / DLQ 設計のみ再利用候補**（標準キュー・保持 10 分・DLQ 14 日）。**WebSocket 接続用の別物理テーブル案は採らず破棄**する。 |
+| #251（旧ドラフト・保留、未マージ） | `infra/ph/sqs-queue-fanout.template.yaml` | **SQS / DLQ 設計のみ再利用候補**（標準キュー・保持 10 分・DLQ 14 日）。**WebSocket 接続用の別物理テーブル案は採らず破棄**する。 |
 
 ## 4. DynamoDB 物理 1 テーブル設計
 
@@ -65,7 +65,7 @@
   - 必須 Outputs が 1 つでも欠けている場合は、推測やフォールバックをせず即座に停止する。
 - **SSM Parameter Store**:
   - 基盤スタックと独立して管理する設定向けに使用する。
-  - 秘密値（EVE Client Secret、CloudFront 署名秘密鍵など）は `SecureString` に置く。
+  - EVE Client Secret は Phase 別に AWS Secrets Manager に保管する。Secrets Manager の参照先だけを設定として渡し、秘密値自体は渡さない。
 - **Phase ごとの非機密設定**:
   - 配信オリジン、EVE Client ID、対象 Phase 名などの非機密設定はコードへ焼き込まず、Phase ごとに明示的に渡す。
 
@@ -77,7 +77,7 @@
   - ロールの信頼ポリシーは `StringEquals` のみで、`token.actions.githubusercontent.com:aud` と `token.actions.githubusercontent.com:sub` を指定リポジトリ（`4moda/yomawari`）および対象 Phase（`dev` / `prd`）に厳密限定する。
 - **秘密情報の非露出**:
   - 秘密値は CloudFormation Outputs、GitHub リポジトリ／設定画面、ビルド成果物、実行ログのいずれにも出力しない。
-  - 秘密値は実行時に必要な Lambda だけが最小権限で取得する（例: `api` Lambda が対象 Phase の KMS 鍵 ARN と SSM パラメータのみを参照）。
+  - 秘密値は実行時に必要な Lambda だけが最小権限で取得する（例: `api` Lambda に対象 Phase の EVE Client Secret の取得権限だけを付与）。
 - **ランタイムのガードレール（必須）**:
   - HTTP API・WebSocket API にスロットリング（Rate / Burst Limit）を設ける。
   - 各 Lambda 関数に予約同時実行上限（Reserved Concurrency）を設ける。
@@ -103,7 +103,7 @@
 - **基盤とアプリの分離**: 基盤スタック更新とアプリリリース（Lambda Version・Alias 切り替え、画面アセット配置）は別ワークフロー・別手順として扱う。
 - **Canary と昇格（確定方針）**:
   - 同一 Lambda 関数の新 `Version` を作成し、`Alias` の重み付けで段階的に移行する。
-  - **`dev`**: カナリアを **1 分観測** して自動で 100% へ昇格する。
+  - **`dev`**: カナリアを **1 分観測** し、所定の確認を通過した場合に自動で 100% へ昇格する。
   - **`prd`**: **Taiga のみが 100% 昇格を承認** する。
 - **切り替えと切り戻しの順序**:
   - 昇格は **API → 画面**（`assets/` を先、`index.html` を後）の順に行う。
@@ -125,6 +125,6 @@
    - Phase 別基盤（S3、物理 1 テーブル DynamoDB、KMS、SQS/DLQ）を `infra/ph/` へ再構成し、旧 `infra/ci.yaml`・`infra/app-stateful.yaml` および `infra/*.spec.ts` を整理（lint・スキーマ検証は残す）。
    - HTTP API（`/api/{proxy+}`）・WebSocket API・Lambda（予約同時実行上限）・CloudFront / 証明書 / DNS / `dev` ベーシック認証のテンプレート、および基盤更新・アプリリリース（Canary / 昇格 / 切り戻し / 旧版整理）のワークフロー・手順を整備。
 3. **段階 2（前提ゲート確認と実環境適用・別権限）**:
-   - 前提ゲート: オーナー Taiga による S1（WebSocket SigV4 検証）、S2（7 日間の R2Z2 IP 検証、ランタイム導入前ゲート）、B1（手動 OIDC・ロール・EVE シークレット・予算の初期整備）。
+   - 前提ゲート: オーナー Taiga による S1（WebSocket SigV4 検証）、S2（7 日間の R2Z2 IP 検証、B4 の Feed ランタイム導入前ゲート）、B1（手動 OIDC・ロール・EVE シークレット・予算の初期整備）。
    - 未決事項の確定: 自動ロールバック条件、本番承認の実装方式（GitHub 非公開プラン時の代替含む）。
-   - 実環境適用: 変更セット確認の上で `cmn` → `dev` → `prd` の順に適用し、GitHub Environment（`dev` / `prd`）および保護ルールを設定する。
+   - 実環境適用: 初回に同名・旧名のスタックの有無を確認し、変更セット確認の上で `cmn` → `dev` → `prd` の順に適用し、GitHub Environment（`dev` / `prd`）および保護ルールを設定する。
