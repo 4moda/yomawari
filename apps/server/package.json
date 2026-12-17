@@ -14,16 +14,16 @@
     "@yomawari/domain": "workspace:*",
     "@yomawari/shared": "workspace:*",
     "hono": "^4.13.23",
-    "jose": "^6.3.0",
-    "ws": "8.21.3",
+    "jose": "^6.3.1",
+    "ws": "8.23.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/ws": "^8",
-    "tsx": "^4.23.0",
+    "tsx": "^4.23.16",
     "typescript": "~6.0.3",
-    "vite": "^8.4.1",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2",
     "yaml": "^2.9.1"
   }
