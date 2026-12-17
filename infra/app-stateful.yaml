@@ -1,10 +1,12 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   yomawari Map/Intel per-environment stateful foundation (B2 #179, app-<env>-stateful
-  slice 1): private versioned web origin S3 bucket with TLS-only access, DynamoDB
-  domain aggregate state table (string pk + expiresAt epoch TTL), and a retained
-  rotating symmetric KMS key seam dedicated to EVE SSO session refresh token
-  encryption.
+  slices 1-2): private versioned web origin S3 bucket with TLS-only access, DynamoDB
+  domain aggregate state table, separate DynamoDB WebSocket connection metadata table
+  (sharded pk + connection ID sk + sessionHash KEYS_ONLY GSI + expiresAt TTL),
+  per-environment standard SQS fanout queue and DLQ with explicit finite redrive,
+  and a retained rotating symmetric KMS key seam dedicated to EVE SSO session
+  refresh token encryption.
 
 Parameters:
   StackPrefix:
@@ -100,9 +102,10 @@ Resources:
   #   - pk (S): "<aggregateType>#<id>" (e.g. sessions, settings, jump bridges)
   #   - expiresAt (N, epoch seconds): DynamoDB TTL attribute for aggregates with
   #     expiry (e.g. sessions); aggregates without expiry omit expiresAt.
-  # Global data/cache and WebSocket connection tables are intentionally excluded
-  # from this slice. Table-level encryption uses the AWS-managed DynamoDB KMS key
-  # so it stays decoupled from SessionRefreshTokenKey.
+  # Global data/cache tables remain excluded (none planned initially). WebSocket
+  # connection metadata is isolated in WebSocketConnectionsTable below. Table-level
+  # encryption uses the AWS-managed DynamoDB KMS key so it stays decoupled from
+  # SessionRefreshTokenKey.
   AppStateTable:
     Type: AWS::DynamoDB::Table
     DeletionPolicy: Retain
@@ -138,6 +141,166 @@ Resources:
           Value: app
         - Key: Purpose
           Value: domain-aggregate-state
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # Separate per-environment DynamoDB table for WebSocket connection metadata
+  # (ADR 0023, docs/cloud/architecture.md):
+  #   - pk (S): "connection#<shard>" where shard is 0..7 to distribute hot-key load
+  #   - sk (S): API Gateway WebSocket connection ID string
+  #   - sessionHash (S, GSI HASH): non-reversible hash of the session identifier
+  #     for logout-driven connection removal; ProjectionType KEYS_ONLY projects only
+  #     base table keys (pk, sk) and sessionHash (minimum projection for DeleteItem
+  #     + API Gateway @connections disconnect). No raw session IDs, tokens, cookies,
+  #     or auth secrets are persisted in this table.
+  #   - expiresAt (N, epoch seconds): DynamoDB TTL attribute for background cleanup
+  #     (e.g. 3 hours, exceeding API Gateway WebSocket's 2-hour max connection lifetime).
+  # IMPORTANT:
+  #   - GSI reads are ALWAYS eventually consistent (asynchronous propagation from
+  #     the base table).
+  #   - DynamoDB TTL is a best-effort background cleanup mechanism, NOT a runtime
+  #     authority; expired items may remain readable until background deletion completes.
+  #   - Runtime code MUST NOT make authentication or authorization decisions based
+  #     solely on TTL or GSI lookups.
+  # Table-level encryption uses the AWS-managed DynamoDB KMS key (decoupled from
+  # SessionRefreshTokenKey), with PITR, deletion protection, and Retain policies
+  # matching AppStateTable.
+  WebSocketConnectionsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName:
+        Fn::Sub: "${StackPrefix}-app-${Environment}-ws-connections"
+      BillingMode: PAY_PER_REQUEST
+      TableClass: STANDARD
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+        - AttributeName: sessionHash
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: sessionHash-index
+          KeySchema:
+            - AttributeName: sessionHash
+              KeyType: HASH
+          Projection:
+            ProjectionType: KEYS_ONLY
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+        SSEType: KMS
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      DeletionProtectionEnabled: true
+      Tags:
+        - Key: Project
+          Value:
+            Ref: StackPrefix
+        - Key: Environment
+          Value:
+            Ref: Environment
+        - Key: Service
+          Value: app
+        - Key: Purpose
+          Value: websocket-connection-metadata
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # Per-environment standard SQS dead-letter queue for WebSocket fanout failures
+  # (ADR 0023, docs/cloud/architecture.md):
+  #   - 14-day retention (1209600 seconds) for investigation and manual redrive.
+  #   - Encrypted at rest with SQS-managed SSE (SSE-SQS), decoupled from
+  #     SessionRefreshTokenKey with no extra KMS grants.
+  #   - RedriveAllowPolicy restricts redrive sources exclusively to this
+  #     environment's FanoutQueue ARN via deterministic QueueName substitution
+  #     (avoids CloudFormation circular dependency with FanoutQueue.RedrivePolicy).
+  #   - No SQS queue policy (no public or producer policies in this slice).
+  FanoutDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      QueueName:
+        Fn::Sub: "${StackPrefix}-app-${Environment}-fanout-dlq"
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+      RedriveAllowPolicy:
+        redrivePermission: byQueue
+        sourceQueueArns:
+          - Fn::Sub: "arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:${StackPrefix}-app-${Environment}-fanout"
+      Tags:
+        - Key: Project
+          Value:
+            Ref: StackPrefix
+        - Key: Environment
+          Value:
+            Ref: Environment
+        - Key: Service
+          Value: app
+        - Key: Purpose
+          Value: websocket-fanout-dlq
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # Per-environment standard SQS queue for WebSocket killmail fanout delivery
+  # (ADR 0023, docs/cloud/architecture.md):
+  #   - 10-minute retention (600 seconds) matching realtime delivery semantics.
+  #   - Encrypted at rest with SQS-managed SSE (SSE-SQS), decoupled from
+  #     SessionRefreshTokenKey with no extra KMS grants.
+  #   - Explicit finite RedrivePolicy (maxReceiveCount: 5) targeting this
+  #     environment's FanoutDeadLetterQueue.
+  #   - VisibilityTimeout (60 seconds) with maxReceiveCount (5) provides a
+  #     shorter explicit starting visibility budget ((5 + 1) * 60 = 360s < 600s
+  #     source retention), leaving headroom for a further receive/redrive
+  #     decision and queue delay. This is NOT a DLQ delivery guarantee: actual
+  #     message age also includes queue dwell time and polling/retry backoff, so
+  #     messages can still expire from the source queue before redrive if total
+  #     elapsed time exceeds 600s.
+  #   - Before wiring a Lambda EventSourceMapping or SNS subscription, operators
+  #     MUST size all parameters together so the actual fanout worker Lambda
+  #     timeout, MaximumBatchingWindowInSeconds, AWS's 6x recommendation
+  #     (VisibilityTimeout >= 6 * function timeout + MaximumBatchingWindowInSeconds,
+  #     with maxReceiveCount >= 5, always increasing SQS VisibilityTimeout before
+  #     increasing Lambda timeout), and the source retention/retry budget all fit.
+  #   - No SQS queue policy, SNS subscription, or Lambda EventSourceMapping
+  #     is attached in this slice.
+  FanoutQueue:
+    Type: AWS::SQS::Queue
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      QueueName:
+        Fn::Sub: "${StackPrefix}-app-${Environment}-fanout"
+      MessageRetentionPeriod: 600
+      VisibilityTimeout: 60
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn:
+          Fn::GetAtt:
+            - FanoutDeadLetterQueue
+            - Arn
+        maxReceiveCount: 5
+      Tags:
+        - Key: Project
+          Value:
+            Ref: StackPrefix
+        - Key: Environment
+          Value:
+            Ref: Environment
+        - Key: Service
+          Value: app
+        - Key: Purpose
+          Value: websocket-fanout-queue
         - Key: ManagedBy
           Value: cloudformation
 
@@ -242,6 +405,62 @@ Outputs:
       Fn::GetAtt:
         - AppStateTable
         - Arn
+
+  WebSocketConnectionsTableName:
+    Description: Name of the per-environment DynamoDB WebSocket connection metadata table.
+    Value:
+      Ref: WebSocketConnectionsTable
+
+  WebSocketConnectionsTableArn:
+    Description: ARN of the per-environment DynamoDB WebSocket connection metadata table.
+    Value:
+      Fn::GetAtt:
+        - WebSocketConnectionsTable
+        - Arn
+
+  WebSocketConnectionsSessionHashIndexName:
+    Description: >-
+      Name of the KEYS_ONLY sessionHash GSI on WebSocketConnectionsTable for
+      eventually consistent logout-driven connection lookup/removal.
+    Value: sessionHash-index
+
+  FanoutQueueUrl:
+    Description: URL of the per-environment standard SQS fanout queue.
+    Value:
+      Ref: FanoutQueue
+
+  FanoutQueueArn:
+    Description: ARN of the per-environment standard SQS fanout queue.
+    Value:
+      Fn::GetAtt:
+        - FanoutQueue
+        - Arn
+
+  FanoutQueueName:
+    Description: Physical name of the per-environment standard SQS fanout queue.
+    Value:
+      Fn::GetAtt:
+        - FanoutQueue
+        - QueueName
+
+  FanoutDeadLetterQueueUrl:
+    Description: URL of the per-environment standard SQS fanout dead-letter queue.
+    Value:
+      Ref: FanoutDeadLetterQueue
+
+  FanoutDeadLetterQueueArn:
+    Description: ARN of the per-environment standard SQS fanout dead-letter queue.
+    Value:
+      Fn::GetAtt:
+        - FanoutDeadLetterQueue
+        - Arn
+
+  FanoutDeadLetterQueueName:
+    Description: Physical name of the per-environment standard SQS fanout dead-letter queue.
+    Value:
+      Fn::GetAtt:
+        - FanoutDeadLetterQueue
+        - QueueName
 
   SessionRefreshTokenKeyId:
     Description: Key ID of the retained rotating KMS key for session refresh token encryption.
