@@ -1,9 +1,11 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  yomawari CI bootstrap (B2 slice 1): GitHub Actions OIDC identity provider and
-  distinct dev/prod IAM roles constrained to exact GitHub environments.
-  Role policies are intentionally inert in this slice until downstream stack
-  resources are defined.
+  yomawari CI stack (B2 slices 1-2): GitHub Actions OIDC identity provider,
+  distinct dev/prod IAM roles constrained to exact GitHub environments
+  (intentionally inert until downstream stack ARNs are defined), private
+  versioned CI artifact S3 storage with TLS-only access, and an opt-in
+  account monthly AWS Budgets alert guardrail (notification-only, not a
+  spending cap).
 
 Parameters:
   ExistingGitHubOidcProviderArn:
@@ -46,7 +48,50 @@ Parameters:
     Default: "yomawari"
     AllowedPattern: "^[a-z][a-z0-9-]{1,30}$"
     ConstraintDescription: >-
-      Lowercase prefix for IAM role names (2-31 characters; letters, digits, hyphens).
+      Lowercase prefix for IAM role and budget names (2-31 characters; letters,
+      digits, hyphens).
+
+  EnableMonthlyBudget:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "false"
+      - "true"
+    Description: >-
+      Opt-in switch to manage an account-level monthly AWS Budgets cost alert
+      in this stack. Defaults to "false" to avoid double ownership with B1's
+      manually created budget. AWS Budgets sends alerts only and is not a
+      spending cap.
+
+  MonthlyBudgetLimitUsd:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    MaxValue: 1000
+    ConstraintDescription: >-
+      Leave at 0 when EnableMonthlyBudget is "false", or supply a positive
+      monthly USD alert amount between 1 and 1000 when EnableMonthlyBudget is
+      "true".
+
+  BudgetAlertEmail:
+    Type: String
+    Default: ""
+    NoEcho: true
+    MaxLength: 254
+    AllowedPattern: "^(|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})$"
+    ConstraintDescription: >-
+      Leave empty when EnableMonthlyBudget is "false", or supply an operator
+      email address for monthly AWS Budgets alerts when EnableMonthlyBudget is
+      "true".
+
+  MonthlyBudgetAlertThresholdPercent:
+    Type: Number
+    Default: 80
+    MinValue: 1
+    MaxValue: 100
+    ConstraintDescription: >-
+      Percentage of MonthlyBudgetLimitUsd (1-100) at which an ACTUAL monthly
+      cost alert is triggered.
 
 Rules:
   DistinctEnvironments:
@@ -60,11 +105,39 @@ Rules:
           DevEnvironmentName and ProdEnvironmentName must be distinct so dev and
           prod roles cannot share a GitHub environment trust claim.
 
+  MonthlyBudgetRequiresOperatorInputs:
+    RuleCondition:
+      Fn::Equals:
+        - Ref: EnableMonthlyBudget
+        - "true"
+    Assertions:
+      - Assert:
+          Fn::Not:
+            - Fn::Equals:
+                - Ref: MonthlyBudgetLimitUsd
+                - 0
+        AssertDescription: >-
+          MonthlyBudgetLimitUsd must be an operator-supplied positive amount
+          (1-1000 USD) when EnableMonthlyBudget is "true".
+      - Assert:
+          Fn::Not:
+            - Fn::Equals:
+                - Ref: BudgetAlertEmail
+                - ""
+        AssertDescription: >-
+          BudgetAlertEmail must be an operator-supplied email address when
+          EnableMonthlyBudget is "true".
+
 Conditions:
   CreateGitHubOidcProvider:
     Fn::Equals:
       - Ref: ExistingGitHubOidcProviderArn
       - ""
+
+  CreateMonthlyBudget:
+    Fn::Equals:
+      - Ref: EnableMonthlyBudget
+      - "true"
 
 Resources:
   # AWS IAM allows only one OIDC provider per URL per account.
@@ -165,6 +238,105 @@ Resources:
         - Key: ManagedBy
           Value: cloudformation
 
+  # Private, versioned CI artifact bucket for immutable Lambda bundles and
+  # versioned web releases (releases/<tag>/) promoted from dev to prod and kept
+  # for rollback (ADR 0021). Lifecycle rules never expire objects or noncurrent
+  # versions; only incomplete multipart uploads are aborted.
+  ArtifactsBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: AbortIncompleteMultipartUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+      Tags:
+        - Key: Project
+          Value:
+            Ref: StackPrefix
+        - Key: Purpose
+          Value: ci-artifacts
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # Enforce TLS-only access on the CI artifact bucket. Retained alongside the
+  # bucket so stack deletion or replacement never leaves a retained bucket
+  # without its transport-security guardrail.
+  ArtifactsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket:
+        Ref: ArtifactsBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - Fn::GetAtt:
+                  - ArtifactsBucket
+                  - Arn
+              - Fn::Sub: "${ArtifactsBucket.Arn}/*"
+            Condition:
+              Bool:
+                "aws:SecureTransport": false
+
+  # Opt-in account-level monthly AWS Budgets cost alert guardrail.
+  # Notification-only: AWS Budgets does NOT cap or stop spending.
+  # Keep EnableMonthlyBudget="false" if B1's manually created budget remains
+  # active in the account to avoid double ownership.
+  MonthlyCostBudget:
+    Type: AWS::Budgets::Budget
+    Condition: CreateMonthlyBudget
+    Properties:
+      Budget:
+        BudgetName:
+          Fn::Sub: "${StackPrefix}-monthly-cost-budget"
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount:
+            Ref: MonthlyBudgetLimitUsd
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold:
+              Ref: MonthlyBudgetAlertThresholdPercent
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address:
+                Ref: BudgetAlertEmail
+      ResourceTags:
+        - Key: Project
+          Value:
+            Ref: StackPrefix
+        - Key: ManagedBy
+          Value: cloudformation
+
 Outputs:
   GitHubOidcProviderArn:
     Description: ARN of the GitHub Actions OIDC identity provider used by CI roles.
@@ -177,15 +349,35 @@ Outputs:
         - Ref: ExistingGitHubOidcProviderArn
 
   DevDeployRoleArn:
-    Description: ARN of the dev GitHub Actions OIDC IAM role (inert in B2 slice 1).
+    Description: ARN of the dev GitHub Actions OIDC IAM role (inert in B2 slices 1-2).
     Value:
       Fn::GetAtt:
         - DevDeployRole
         - Arn
 
   ProdDeployRoleArn:
-    Description: ARN of the prod GitHub Actions OIDC IAM role (inert in B2 slice 1).
+    Description: ARN of the prod GitHub Actions OIDC IAM role (inert in B2 slices 1-2).
     Value:
       Fn::GetAtt:
         - ProdDeployRole
         - Arn
+
+  ArtifactsBucketName:
+    Description: Name of the private versioned CI artifact S3 bucket.
+    Value:
+      Ref: ArtifactsBucket
+
+  ArtifactsBucketArn:
+    Description: ARN of the private versioned CI artifact S3 bucket.
+    Value:
+      Fn::GetAtt:
+        - ArtifactsBucket
+        - Arn
+
+  MonthlyCostBudgetName:
+    Condition: CreateMonthlyBudget
+    Description: >-
+      Name of the opt-in account-level monthly AWS Budgets alert resource
+      (notification-only, not a spending cap).
+    Value:
+      Ref: MonthlyCostBudget
