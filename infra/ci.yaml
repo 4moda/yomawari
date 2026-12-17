@@ -65,13 +65,13 @@ Parameters:
 
   MonthlyBudgetLimitUsd:
     Type: Number
-    Default: 0
-    MinValue: 0
+    Default: 10
+    MinValue: 1
     MaxValue: 1000
     ConstraintDescription: >-
-      Leave at 0 when EnableMonthlyBudget is "false", or supply a positive
-      monthly USD alert amount between 1 and 1000 when EnableMonthlyBudget is
-      "true".
+      Monthly AWS Budgets alert amount in USD (1-1000). Inert and unused while
+      EnableMonthlyBudget is "false"; override with your chosen monthly alert
+      amount when setting EnableMonthlyBudget to "true".
 
   BudgetAlertEmail:
     Type: String
@@ -90,8 +90,9 @@ Parameters:
     MinValue: 1
     MaxValue: 100
     ConstraintDescription: >-
-      Percentage of MonthlyBudgetLimitUsd (1-100) at which an ACTUAL monthly
-      cost alert is triggered.
+      Percentage of MonthlyBudgetLimitUsd (1-100) above which an ACTUAL monthly
+      cost alert is triggered (GREATER_THAN). Inert and unused while
+      EnableMonthlyBudget is "false".
 
 Rules:
   DistinctEnvironments:
@@ -105,7 +106,7 @@ Rules:
           DevEnvironmentName and ProdEnvironmentName must be distinct so dev and
           prod roles cannot share a GitHub environment trust claim.
 
-  MonthlyBudgetRequiresOperatorInputs:
+  MonthlyBudgetRequiresAlertEmail:
     RuleCondition:
       Fn::Equals:
         - Ref: EnableMonthlyBudget
@@ -114,18 +115,10 @@ Rules:
       - Assert:
           Fn::Not:
             - Fn::Equals:
-                - Ref: MonthlyBudgetLimitUsd
-                - 0
-        AssertDescription: >-
-          MonthlyBudgetLimitUsd must be an operator-supplied positive amount
-          (1-1000 USD) when EnableMonthlyBudget is "true".
-      - Assert:
-          Fn::Not:
-            - Fn::Equals:
                 - Ref: BudgetAlertEmail
                 - ""
         AssertDescription: >-
-          BudgetAlertEmail must be an operator-supplied email address when
+          BudgetAlertEmail must be an operator-supplied valid email address when
           EnableMonthlyBudget is "true".
 
 Conditions:

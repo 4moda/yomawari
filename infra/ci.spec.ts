@@ -382,9 +382,16 @@ describe("CloudFormation CI stack template (B2 slices 1-2)", () => {
 
     const limitParam = asRecord(parameters["MonthlyBudgetLimitUsd"], "MonthlyBudgetLimitUsd");
     expect(limitParam["Type"]).toBe("Number");
-    expect(limitParam["Default"]).toBe(0);
-    expect(limitParam["MinValue"]).toBe(0);
+    expect(limitParam["Default"]).toBe(10);
+    expect(limitParam["MinValue"]).toBe(1);
     expect(limitParam["MaxValue"]).toBe(1000);
+    // Schema bounds must reject zero, negative values, and fractions below 1 (0 < a < 1)
+    // directly without relying on Rules Fn::Equals coercion.
+    expect(Number(limitParam["Default"])).toBeGreaterThanOrEqual(Number(limitParam["MinValue"]));
+    expect(Number(limitParam["Default"])).toBeLessThanOrEqual(Number(limitParam["MaxValue"]));
+    expect(0).toBeLessThan(Number(limitParam["MinValue"]));
+    expect(0.5).toBeLessThan(Number(limitParam["MinValue"]));
+    expect(1001).toBeGreaterThan(Number(limitParam["MaxValue"]));
 
     const emailParam = asRecord(parameters["BudgetAlertEmail"], "BudgetAlertEmail");
     expect(emailParam["Type"]).toBe("String");
@@ -410,31 +417,26 @@ describe("CloudFormation CI stack template (B2 slices 1-2)", () => {
     expect(thresholdParam["MinValue"]).toBe(1);
     expect(thresholdParam["MaxValue"]).toBe(100);
 
-    // Cross-parameter rule ensures opting in requires both a positive amount and an email.
+    // Cross-parameter rule ensures opting in requires an explicit valid email;
+    // MonthlyBudgetLimitUsd bounds (1-1000) are enforced by parameter schema itself.
+    expect(Object.keys(rules).sort()).toEqual([
+      "DistinctEnvironments",
+      "MonthlyBudgetRequiresAlertEmail",
+    ]);
     const budgetRule = asRecord(
-      rules["MonthlyBudgetRequiresOperatorInputs"],
-      "Rules.MonthlyBudgetRequiresOperatorInputs",
+      rules["MonthlyBudgetRequiresAlertEmail"],
+      "Rules.MonthlyBudgetRequiresAlertEmail",
     );
     expect(budgetRule["RuleCondition"]).toEqual({
       "Fn::Equals": [{ Ref: "EnableMonthlyBudget" }, "true"],
     });
     const budgetAssertions = budgetRule["Assertions"];
     expect(Array.isArray(budgetAssertions)).toBe(true);
-    expect(budgetAssertions).toHaveLength(2);
-
-    const limitAssertion = asRecord(
-      (budgetAssertions as unknown[])[0],
-      "MonthlyBudgetRequiresOperatorInputs.Assertions[0]",
-    );
-    expect(limitAssertion["Assert"]).toEqual({
-      "Fn::Not": [{ "Fn::Equals": [{ Ref: "MonthlyBudgetLimitUsd" }, 0] }],
-    });
-    expect(typeof limitAssertion["AssertDescription"]).toBe("string");
-    expect((limitAssertion["AssertDescription"] as string).length).toBeGreaterThan(0);
+    expect(budgetAssertions).toHaveLength(1);
 
     const emailAssertion = asRecord(
-      (budgetAssertions as unknown[])[1],
-      "MonthlyBudgetRequiresOperatorInputs.Assertions[1]",
+      (budgetAssertions as unknown[])[0],
+      "MonthlyBudgetRequiresAlertEmail.Assertions[0]",
     );
     expect(emailAssertion["Assert"]).toEqual({
       "Fn::Not": [{ "Fn::Equals": [{ Ref: "BudgetAlertEmail" }, ""] }],

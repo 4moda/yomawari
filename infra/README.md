@@ -21,9 +21,10 @@ Plain AWS CloudFormation templates for yomawari (see [docs/cloud/architecture.md
     - Explicit `DeletionPolicy: Retain` and `UpdateReplacePolicy: Retain`
     - `LifecycleConfiguration` that aborts incomplete multipart uploads after 7 days only — **no object or noncurrent-version expiration rules**, preserving immutable Lambda bundles and `releases/<tag>/` web assets needed for `dev` → `prod` promotion and rollback (ADR 0021).
   - TLS-only S3 bucket policy (`ArtifactsBucketPolicy`, also `Retain` on delete/replace) denying all `s3:*` requests where `aws:SecureTransport` is `false`.
-  - Conditional account-level monthly AWS Budgets cost alert (`MonthlyCostBudget`, gated by `EnableMonthlyBudget="true"`):
-    - Operator-supplied monthly USD limit (`MonthlyBudgetLimitUsd`, bounded `1`–`1000` when enabled; `0` when disabled) and recipient email (`BudgetAlertEmail`, `NoEcho: true`, empty when disabled), enforced by CloudFormation `Rules` (`MonthlyBudgetRequiresOperatorInputs`).
-    - Triggers an `ACTUAL` monthly cost alert when spend is `GREATER_THAN` `MonthlyBudgetAlertThresholdPercent`% (default `80`, bounded `1`–`100`).
+  - Conditional account-level monthly AWS Budgets cost alert (`MonthlyCostBudget`, gated by `EnableMonthlyBudget="true"`; when `EnableMonthlyBudget="false"` — the default — CloudFormation **never creates** a budget resource):
+    - Monthly USD alert limit (`MonthlyBudgetLimitUsd`) is schema-bounded to `1`–`1000` USD (`MinValue: 1`, `MaxValue: 1000`), with a small documented inert default of `10` that is unused while `EnableMonthlyBudget="false"`.
+    - Recipient email (`BudgetAlertEmail`, `NoEcho: true`, empty by default when disabled) is required to be an explicit valid email address when `EnableMonthlyBudget="true"`, enforced by `AllowedPattern` plus CloudFormation `Rules` (`MonthlyBudgetRequiresAlertEmail`).
+    - Triggers an `ACTUAL` monthly cost alert when actual monthly spend is `GREATER_THAN` `MonthlyBudgetAlertThresholdPercent`% of `MonthlyBudgetLimitUsd` (schema-bounded `1`–`100`, default `80`; inert while `EnableMonthlyBudget="false"`).
     - **Not a spending cap:** AWS Budgets sends alert notifications only and does not block API calls or stop AWS billing.
 - **Intentionally Inert / Deferred to Later Slices:**
   - **No IAM deploy permissions are attached** to `DevDeployRole` or `ProdDeployRole` (`ManagedPolicyArns` and `Policies` remain omitted, so IAM implicit-denies all actions; `sts:GetCallerIdentity` still works natively in STS to verify OIDC assumption). Least-privilege deploy policies scoped to exact downstream stack/bucket ARNs will be added in a later B2 slice.
@@ -59,8 +60,8 @@ AWS IAM allows **only one** OIDC provider for `https://token.actions.githubuserc
 
 B1 sets up a manual account-level AWS Budget before IaC is deployed. To prevent duplicate alerts or double ownership:
 
-- **Option A — Keep B1's manual budget (default):** Leave `EnableMonthlyBudget=false`, `MonthlyBudgetLimitUsd=0`, and `BudgetAlertEmail=` (empty). CloudFormation skips `MonthlyCostBudget`, and B1's manual budget remains the sole owner.
-- **Option B — Migrate to the CloudFormation-managed budget:** Retire or delete B1's manual budget (or intentionally keep distinct names/thresholds if you want separate alerts) before updating the `ci` stack with `EnableMonthlyBudget=true`, an operator-supplied `MonthlyBudgetLimitUsd` (`1`–`1000`), and an operator-supplied `BudgetAlertEmail`.
+- **Option A — Keep B1's manual budget (default):** Leave `EnableMonthlyBudget=false` and `BudgetAlertEmail=` (empty); `MonthlyBudgetLimitUsd` (inert default `10`) and `MonthlyBudgetAlertThresholdPercent` (inert default `80`) remain unused. CloudFormation never creates `MonthlyCostBudget` when `EnableMonthlyBudget=false`, so B1's manual budget remains the sole owner.
+- **Option B — Migrate to the CloudFormation-managed budget:** Retire or delete B1's manual budget (or intentionally keep distinct names/thresholds if you want separate alerts) before updating the `ci` stack with `EnableMonthlyBudget=true`, your chosen `MonthlyBudgetLimitUsd` (`1`–`1000` USD), optional `MonthlyBudgetAlertThresholdPercent` (`1`–`100`, default `80`), and an explicit operator-supplied `BudgetAlertEmail`.
 - **Important:** AWS Budgets is **alert-only** and is **not a spending cap**. Hard rate/concurrency guardrails (API Gateway throttling and Lambda reserved concurrency) are configured in downstream stacks (B6).
 
 ### Manual Operator Deployment (When Ready)
@@ -81,11 +82,10 @@ aws cloudformation deploy \
     ProdEnvironmentName=prod \
     ExistingGitHubOidcProviderArn= \
     EnableMonthlyBudget=false \
-    MonthlyBudgetLimitUsd=0 \
     BudgetAlertEmail=
 ```
 
-To opt in to the CloudFormation-managed monthly budget after deciding how to handle B1's manual budget, override `EnableMonthlyBudget=true`, `MonthlyBudgetLimitUsd=<USD_1_TO_1000>`, and `BudgetAlertEmail=<OPERATOR_EMAIL>` at deploy time (never commit real values). Review the generated change set in AWS before executing it.
+When `EnableMonthlyBudget=false` (default), `MonthlyBudgetLimitUsd` (`10`) and `MonthlyBudgetAlertThresholdPercent` (`80`) stay inert and no `AWS::Budgets::Budget` resource is created. To opt in to the CloudFormation-managed monthly budget after deciding how to handle B1's manual budget, override `EnableMonthlyBudget=true`, `MonthlyBudgetLimitUsd=<USD_1_TO_1000>`, optional `MonthlyBudgetAlertThresholdPercent=<PERCENT_1_TO_100>`, and `BudgetAlertEmail=<OPERATOR_EMAIL>` at deploy time (never commit real values). Review the generated change set in AWS before executing it.
 
 ### Offline Validation
 
