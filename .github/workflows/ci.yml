@@ -89,3 +89,41 @@ jobs:
           path: packages/web/test-results/
           if-no-files-found: ignore
           retention-days: 14
+
+  cfn-lint:
+    name: cfn-lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install cfn-lint
+        run: |
+          python3 -m venv "$RUNNER_TEMP/cfn-lint-venv"
+          "$RUNNER_TEMP/cfn-lint-venv/bin/pip" install --disable-pip-version-check --no-cache-dir cfn-lint==1.63.0
+
+      - name: Lint CloudFormation templates
+        run: |
+          set -euo pipefail
+          shopt -s nullglob globstar
+          templates=()
+          for path in \
+            infra/ci.yaml \
+            infra/app-stateful.yaml \
+            infra/cmn/**/*.template.yaml \
+            infra/ph/**/*.template.yaml; do
+            if [[ -f "$path" ]]; then
+              templates+=("$path")
+            fi
+          done
+          if [[ ${#templates[@]} -eq 0 ]]; then
+            echo "Error: no CloudFormation templates found." >&2
+            exit 1
+          fi
+          printf 'Linting %d template(s):\n' "${#templates[@]}"
+          printf '  %s\n' "${templates[@]}"
+          # Current templates target ap-northeast-1. Future us-east-1 templates
+          # (such as CloudFront ACM certificates) should be handled via a
+          # service-specific follow-up rather than hardcoding a single global region.
+          "$RUNNER_TEMP/cfn-lint-venv/bin/cfn-lint" --regions ap-northeast-1 -- "${templates[@]}"
