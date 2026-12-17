@@ -28,6 +28,16 @@ function fixture() {
 }
 
 describe("readLocalMove", () => {
+  it("reads only the newest candidate even with many older files", async () => {
+    const { files, folder, read } = fixture();
+    for (let day = 1; day < 14; day++) {
+      files[`Local_202612${String(day).padStart(2, "0")}_010000_42.txt`] = blob(header + move);
+    }
+    expect((await readLocalMove(folder, 42, () => true)).status).toBe("move");
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledWith(name);
+  });
+
   it("opens only the selected character's candidates and returns only a movement", async () => {
     const { files, folder, read, askToRead } = fixture();
     files["Local_20261214_020000_43.txt"] = blob(header + move);
@@ -114,7 +124,7 @@ describe("readLocalMove", () => {
     f.files[name] = blob(
       header +
         move +
-        "[ 2026.12.14 01:02:04 ] Alice Example > Channel changed to Local : Amarr\r\n",
+        "[ 2026.12.14 01:02:04 ] Steve Example > Channel changed to Local : Amarr\r\n",
     );
     expect(await readLocalMove(f.folder, 42, () => true)).toMatchObject({
       move: { system: "Jita" },
@@ -131,12 +141,51 @@ describe("readLocalMove", () => {
     }
   });
 
+  it("recovers in the same file only when a verified movement follows an unrecognized row", async () => {
+    const f = fixture();
+    const unrecognized = "[ 2026.12.14 01:02:04 ] EVE System > unknown event\r\n";
+    const recovered = "[ 2026.12.14 01:02:05 ] EVE System > Channel changed to Local : Amarr\r\n";
+    const quoted = "[ 2026.12.14 01:02:05 ] Steve Example > Channel changed to Local : Amarr\r\n";
+
+    // Ordinary chat or a quoted payload after an unrecognized row cannot reestablish a move.
+    f.files[name] = blob(header + move + unrecognized + quoted);
+    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
+
+    // A partial movement row after an unrecognized row still fails closed.
+    f.files[name] = blob(header + move + unrecognized + recovered.trimEnd());
+    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
+
+    // A complete strictly verified movement in the same file restores Local.
+    f.files[name] = blob(header + move + unrecognized + recovered);
+    expect(await readLocalMove(f.folder, 42, () => true)).toEqual({
+      status: "move",
+      move: { timestamp: "2026-12-14T01:02:05Z", system: "Amarr" },
+    });
+
+    // Another unrecognized row after recovery invalidates the pending move again.
+    f.files[name] = blob(header + move + unrecognized + recovered + "unknown language\r\n");
+    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
+
+    // Another character's verified movement never reestablishes this character's move.
+    f.files[name] = blob(header + move + unrecognized);
+    f.files["Local_20261214_020000_43.txt"] = blob(header + recovered);
+    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
+  });
+
   it("rejects equal-time rotation and a tail entirely inside one oversized row", async () => {
     const f = fixture();
     f.files["LOCAL_20261214_010000_42.txt"] = blob(header + move);
     expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
     delete f.files["LOCAL_20261214_010000_42.txt"];
     f.files[name] = blob(header + move + "x".repeat(40000) + move.trimEnd());
+    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
+  });
+
+  it("falls back when busy chat pushes the last movement outside the bounded tail", async () => {
+    const f = fixture();
+    f.files[name] = blob(
+      header + move + "[ 2026.12.14 01:02:04 ] Steve Example > hello\r\n".repeat(2000),
+    );
     expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
   });
 });

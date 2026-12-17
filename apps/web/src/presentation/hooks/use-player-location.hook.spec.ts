@@ -3,7 +3,7 @@ import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LocationApi } from "../../application/location-api.port";
 import { LocationApiProvider } from "../providers/location-api.provider";
-import { usePlayerLocation } from "./use-player-location.hook";
+import { LOCATION_POLL_MS, usePlayerLocation } from "./use-player-location.hook";
 
 type Answer = Awaited<ReturnType<LocationApi["current"]>>;
 
@@ -22,11 +22,15 @@ function fakeApi(...answers: Answer[]) {
 }
 
 function show(api: LocationApi, characterId: number | null = 91000001) {
-  return renderHook((id: number | null) => usePlayerLocation(id), {
-    initialProps: characterId,
-    wrapper: ({ children }: { children: ReactNode }) =>
-      createElement(LocationApiProvider, { api, children }),
-  });
+  return renderHook(
+    (id: number | null) =>
+      usePlayerLocation({ characterId: id, folder: null, ready: true, systems: null }).location,
+    {
+      initialProps: characterId,
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(LocationApiProvider, { api, children }),
+    },
+  );
 }
 
 async function wait(ms: number) {
@@ -49,26 +53,25 @@ describe("usePlayerLocation", () => {
     vi.restoreAllMocks();
   });
 
-  it("asks at once and then every 7 seconds, following the character", async () => {
+  it("asks at once and then every five minutes, following the character", async () => {
     const api = fakeApi(jita, perimeter);
     const { result } = show(api);
 
     await wait(0);
-    expect(result.current).toEqual({ status: "located", systemId: 30000142 });
+    expect(result.current).toMatchObject({ status: "located", source: "esi", systemId: 30000142 });
 
-    await wait(7000);
-    expect(result.current).toEqual({ status: "located", systemId: 30000144 });
+    await wait(LOCATION_POLL_MS);
+    expect(result.current).toMatchObject({ status: "located", source: "esi", systemId: 30000144 });
     expect(api.current).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps the same value while the character stays", async () => {
+  it("records when a new ESI observation was received in the same system", async () => {
     const { result } = show(fakeApi(jita));
     await wait(0);
-    const first = result.current;
-
-    await wait(14_000);
-
-    expect(result.current).toBe(first);
+    const first = Date.now();
+    expect(result.current).toMatchObject({ observedAt: first });
+    await wait(LOCATION_POLL_MS);
+    expect(result.current).toMatchObject({ observedAt: first + LOCATION_POLL_MS });
   });
 
   it("asks nothing while logged out, and forgets the place on log out", async () => {
@@ -87,37 +90,49 @@ describe("usePlayerLocation", () => {
     expect(api.current).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the last place and waits longer after each failure, up to a minute", async () => {
-    const api = fakeApi(jita, unavailable);
-    const { result } = show(api);
+  it("discards a pending ESI answer from the prior session of the same character", async () => {
+    let answerPrevious: (answer: Answer) => void = () => undefined;
+    const previous = new Promise<Answer>((resolve) => {
+      answerPrevious = resolve;
+    });
+    const api = fakeApi(perimeter);
+    api.current.mockReturnValueOnce(previous);
+    const { result, rerender } = renderHook(
+      (sessionStartedAt: string) =>
+        usePlayerLocation({
+          characterId: 91000001,
+          sessionStartedAt,
+          folder: null,
+          ready: true,
+          systems: null,
+        }).location,
+      {
+        initialProps: "old",
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(LocationApiProvider, { api, children }),
+      },
+    );
+    rerender("new");
     await wait(0);
-    await wait(7000); // the first failure
-    expect(api.current).toHaveBeenCalledTimes(2);
-
-    for (const [ms, calls] of [
-      [14_000, 3],
-      [28_000, 4],
-      [56_000, 5],
-      [60_000, 6],
-      [60_000, 7],
-    ] as const) {
-      await wait(ms - 1);
-      expect(api.current).toHaveBeenCalledTimes(calls - 1);
-      await wait(1);
-      expect(api.current).toHaveBeenCalledTimes(calls);
-    }
-    expect(result.current).toEqual({ status: "located", systemId: 30000142 });
+    expect(result.current).toMatchObject({ systemId: 30000144 });
+    await act(async () => {
+      answerPrevious(jita);
+      await previous;
+    });
+    expect(result.current).toMatchObject({ systemId: 30000144 });
   });
 
-  it("goes back to the usual pace after an answer, also when the call throws", async () => {
-    const api = fakeApi(jita);
-    api.current.mockRejectedValueOnce(new Error("offline"));
-    show(api);
-    await wait(14_000);
-    expect(api.current).toHaveBeenCalledTimes(2);
-
-    await wait(7000);
+  it("clears a failed observation and retries at the five-minute cadence", async () => {
+    const api = fakeApi(jita, unavailable, jita);
+    const { result } = show(api);
+    await wait(0);
+    await wait(LOCATION_POLL_MS - 1);
+    expect(api.current).toHaveBeenCalledTimes(1);
+    await wait(1);
+    expect(result.current).toEqual({ status: "unknown" });
+    await wait(LOCATION_POLL_MS);
     expect(api.current).toHaveBeenCalledTimes(3);
+    expect(result.current.status).toBe("located");
   });
 
   it.each<[string, Answer, string]>([
@@ -154,15 +169,50 @@ describe("usePlayerLocation", () => {
     expect(api.current).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the ESI deadline when the feed gets its own window", async () => {
+    const api = fakeApi(jita);
+    const { rerender } = renderHook(
+      (ownWindow: Window | null) =>
+        usePlayerLocation({
+          characterId: 91000001,
+          folder: null,
+          ready: true,
+          systems: null,
+          ownWindow,
+        }),
+      {
+        initialProps: null as Window | null,
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(LocationApiProvider, { api, children }),
+      },
+    );
+    await wait(30_000);
+    rerender(window);
+    await wait(LOCATION_POLL_MS - 30_001);
+    expect(api.current).toHaveBeenCalledTimes(1);
+    await wait(1);
+    expect(api.current).toHaveBeenCalledTimes(2);
+  });
+
   it("goes on from a hidden tab while its own window is open", async () => {
     vi.spyOn(document, "hidden", "get").mockReturnValue(true);
     const api = fakeApi(jita);
-    renderHook(() => usePlayerLocation(91000001, window), {
-      wrapper: ({ children }: { children: ReactNode }) =>
-        createElement(LocationApiProvider, { api, children }),
-    });
+    renderHook(
+      () =>
+        usePlayerLocation({
+          characterId: 91000001,
+          folder: null,
+          ready: true,
+          systems: null,
+          ownWindow: window,
+        }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(LocationApiProvider, { api, children }),
+      },
+    );
 
-    await wait(7000);
+    await wait(LOCATION_POLL_MS);
 
     expect(api.current).toHaveBeenCalledTimes(2);
   });

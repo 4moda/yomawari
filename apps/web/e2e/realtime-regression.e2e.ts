@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { appendIntelLog, useSyntheticLogFolder } from "./support/intel-logs";
 
 test("closes the native WebSocket on logout", async ({ page }) => {
   expect((await page.request.get("/api/auth/login")).ok()).toBe(true);
@@ -51,6 +52,7 @@ test("closes the native WebSocket on logout", async ({ page }) => {
 test("the served map and Feed receive live kills and sound each ID once", async ({ page }) => {
   expect((await page.request.get("/api/auth/login")).ok()).toBe(true);
   await page.clock.install();
+  await useSyntheticLogFolder(page);
   await page.addInitScript(() => {
     let notes = 0;
     Object.defineProperty(window, "playedNotes", { get: () => notes });
@@ -127,6 +129,22 @@ test("the served map and Feed receive live kills and sound each ID once", async 
   });
   await page.goto("/");
   const socket = await connecting;
+  await appendIntelLog(
+    page,
+    "Local",
+    [
+      {
+        speaker: "EVE System",
+        text: "Channel changed to Local : Jita",
+        time: new Date().toISOString(),
+      },
+    ],
+    90000001,
+  );
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Choose the Chatlogs folder" }).click();
+  await page.getByRole("button", { name: "Close settings" }).click();
+  await expect(page.getByText("Location from Local")).toBeVisible();
   const feed = page.getByRole("region", { name: "Recent reports" });
   await expect(feed).toContainText("No reports in the last 10 minutes.");
   const publish = async (sequence: number, id: number) => {

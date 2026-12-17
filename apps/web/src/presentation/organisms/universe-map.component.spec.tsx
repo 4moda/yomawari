@@ -1212,7 +1212,12 @@ describe("UniverseMap", () => {
 
     it("goes to the character at 24x when following, whatever zoom it was left at", () => {
       localStorage.setItem("yomawari.map-view", '{"k":54,"x":-100,"y":-200}');
-      const player = { status: "located", systemId: 30002813 } as const;
+      const player = {
+        status: "located",
+        source: "esi",
+        observedAt: 0,
+        systemId: 30002813,
+      } as const;
       const { layer } = layerOf({ player, following: true });
 
       const { x, y, k } = transformOf(layer);
@@ -1223,14 +1228,17 @@ describe("UniverseMap", () => {
 
     it("stays there when not following, wherever the character is", () => {
       localStorage.setItem("yomawari.map-view", '{"k":54,"x":-100,"y":-200}');
-      const { layer } = layerOf({ player: { status: "located", systemId: 30002813 } });
+      const { layer } = layerOf({
+        player: { status: "located", source: "esi", observedAt: 0, systemId: 30002813 },
+      });
 
       expect(layer.getAttribute("transform")).toBe("translate(-100,-200) scale(54)");
     });
   });
 
   describe("the player", () => {
-    const at = (systemId: number) => ({ status: "located", systemId }) as const;
+    const at = (systemId: number) =>
+      ({ status: "located", source: "esi", observedAt: 0, systemId }) as const;
     const marker = () => screen.queryByTestId("pilot-marker");
     /** The logged-in character in `systemId`, both as the player and as the marked pilot. */
     const marked = (systemId: number) => ({

@@ -16,7 +16,9 @@ export interface EnemyAlert extends AlertNews {
 
 interface State {
   readonly characterId: number | null;
+  readonly since: number;
   readonly sessionStartedAt: string | undefined;
+  readonly locationSource?: Options["locationSource"];
   readonly liveKillLinks: Reports["liveKillLinks"];
   readonly reports: Reports["reports"] | null;
   readonly memory: AlertMemory;
@@ -27,8 +29,9 @@ interface State {
   readonly sound: { readonly strength: AlertStrength } | null;
 }
 
-const start = (characterId: number | null, sessionStartedAt?: string): State => ({
+const start = (characterId: number | null, since: number, sessionStartedAt?: string): State => ({
   characterId,
+  since,
   sessionStartedAt,
   liveKillLinks: undefined,
   reports: null,
@@ -39,6 +42,7 @@ const start = (characterId: number | null, sessionStartedAt?: string): State => 
 });
 
 interface Options {
+  readonly locationSource?: "local" | "esi" | "unavailable";
   readonly sessionStartedAt?: string | undefined;
   readonly characterId: number | null;
   /** Jumps from where the character is; null while that is not known. */
@@ -52,24 +56,45 @@ interface Options {
  */
 export function useEnemyAlerts(
   { reports, now, minutes, liveKillLinks }: Reports,
-  { characterId, distances, maxJumps, sessionStartedAt }: Options,
+  { characterId, distances, maxJumps, sessionStartedAt, locationSource }: Options,
   sound: AlertSound | null,
 ) {
   // What was seen before the page was opened is no news, however late it arrives.
   const [since] = useState(Date.now);
-  const [state, setState] = useState(() => start(characterId, sessionStartedAt));
+  const [state, setState] = useState(() => start(characterId, since, sessionStartedAt));
 
   // Set while rendering, not in an effect (react.dev: "You might not need an effect").
-  if (state.characterId !== characterId || state.sessionStartedAt !== sessionStartedAt) {
-    setState(start(characterId, sessionStartedAt));
+  if (
+    state.characterId !== characterId ||
+    state.sessionStartedAt !== sessionStartedAt ||
+    state.locationSource !== locationSource
+  ) {
+    const initial = start(
+      characterId,
+      locationSource === undefined ? since : Math.max(now, state.since),
+      sessionStartedAt,
+    );
+    if (locationSource === undefined) {
+      setState(initial);
+    } else {
+      // Mark the reports already on screen as seen before enabling alerts at the new location.
+      const { memory } = newAlerts(NO_MEMORY, reports, {
+        since,
+        now,
+        distances: null,
+        maxJumps,
+        ...(liveKillLinks === undefined ? {} : { liveKillLinks }),
+      });
+      setState({ ...initial, locationSource, reports, liveKillLinks, memory });
+    }
   } else if (
     characterId !== null &&
     (state.reports !== reports || state.liveKillLinks !== liveKillLinks)
   ) {
     const { memory, news } = newAlerts(state.memory, reports, {
-      since,
+      since: state.since,
       now,
-      distances,
+      distances: locationSource === "esi" || locationSource === "unavailable" ? null : distances,
       maxJumps,
       ...(liveKillLinks === undefined ? {} : { liveKillLinks, killCutoff: now - minutes * 60_000 }),
     });
@@ -92,7 +117,9 @@ export function useEnemyAlerts(
     );
     setState({
       characterId,
+      since: state.since,
       sessionStartedAt,
+      ...(locationSource === undefined ? {} : { locationSource }),
       liveKillLinks,
       reports,
       memory,

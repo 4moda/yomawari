@@ -150,3 +150,10 @@
   overflow: auto;
   padding: 8px;
 }
+
+.location {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}

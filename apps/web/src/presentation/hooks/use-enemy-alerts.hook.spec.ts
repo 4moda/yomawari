@@ -36,6 +36,37 @@ function start(muted = false) {
 }
 
 describe("useEnemyAlerts", () => {
+  it("clears alerts on fallback, consumes fallback reports, and alerts on new Local reports", () => {
+    const sound = {
+      ready: () => true,
+      unlock: vi.fn(),
+      subscribe: () => () => undefined,
+      play: vi.fn(),
+    };
+    const options = { characterId: 1, distances, maxJumps: 5 };
+    const { result, rerender } = renderHook(
+      ({ reports, source }: { reports: Reports; source: "local" | "esi" }) =>
+        useEnemyAlerts(reports, { ...options, locationSource: source }, sound),
+      { initialProps: { reports: answer(), source: "local" as "local" | "esi" } },
+    );
+    const first = intel(1, Date.now() + 1000);
+    rerender({ reports: answer(first), source: "local" });
+    expect(result.current.alerts).toHaveLength(1);
+    expect(sound.play).toHaveBeenCalledOnce();
+    rerender({ reports: answer(first), source: "esi" });
+    expect(result.current.alerts).toEqual([]);
+    const fallback = intel(3, Date.now() + 2000);
+    rerender({ reports: answer(first, fallback), source: "esi" });
+    expect(result.current.alerts).toEqual([]);
+    expect(sound.play).toHaveBeenCalledOnce();
+    rerender({ reports: answer(first, fallback), source: "local" });
+    expect(result.current.alerts).toEqual([]);
+    rerender({ reports: answer(first, fallback), source: "local" });
+    expect(sound.play).toHaveBeenCalledOnce();
+    rerender({ reports: answer(intel(1, Date.now() + 3000), fallback), source: "local" });
+    expect(result.current.alerts).toHaveLength(1);
+    expect(sound.play).toHaveBeenCalledTimes(2);
+  });
   it("lists new enemies, newest first, and sounds them once by how near they are", () => {
     const { sound, later, result, rerender } = start();
     const far = intel(3, later());

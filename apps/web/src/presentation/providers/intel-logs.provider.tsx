@@ -20,6 +20,7 @@ export interface IntelLogs {
   readonly supported: boolean;
   /** The chosen log folder; null when there is none. */
   readonly folder: LogFolder | null;
+  readonly folderReady: boolean;
   /** True when the user has to allow reading the folder again. */
   readonly needsPermission: boolean;
   /** How the sending goes; null while nothing is being sent. */
@@ -52,6 +53,7 @@ interface IntelLogsProviderProps {
 export function IntelLogsProvider({ folders, api, timer, children }: IntelLogsProviderProps) {
   const [characterId, setCharacterId] = useState<number | null>(null);
   const [access, setAccess] = useState<{ folder: LogFolder; granted: boolean } | null>(null);
+  const [restored, setRestored] = useState(false);
   const [report, setReport] = useState<{ of: IntelLogSender; value: SendReport } | null>(null);
   const { settings, reload } = useCurrentSettings(characterId);
   useEffect(() => {
@@ -64,7 +66,10 @@ export function IntelLogsProvider({ folders, api, timer, children }: IntelLogsPr
         // Not over a folder the user chose meanwhile.
         if (current && saved !== null) setAccess((chosen) => chosen ?? saved);
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (current) setRestored(true);
+      });
     return () => {
       current = false;
     };
@@ -133,7 +138,9 @@ export function IntelLogsProvider({ folders, api, timer, children }: IntelLogsPr
       },
       allowReading: async () => {
         if (access !== null && (await access.folder.askToRead())) {
-          setAccess({ folder: access.folder, granted: true });
+          setAccess((last) =>
+            last?.folder === access.folder ? { folder: last.folder, granted: true } : last,
+          );
         }
       },
     }),
@@ -143,6 +150,7 @@ export function IntelLogsProvider({ folders, api, timer, children }: IntelLogsPr
   const value: IntelLogs = {
     supported: folders.supported,
     folder: access?.folder ?? null,
+    folderReady: !folders.supported || access !== null || restored,
     needsPermission: access !== null && !access.granted,
     report: sender !== null && report?.of === sender ? report.value : null,
     ...actions,

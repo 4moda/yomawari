@@ -518,6 +518,13 @@ function UniverseSvg({
   const unitRef = useRef<number | null>(null);
   // Where the map was left at the last visit, and how to remember where it is.
   const [leftAt, rememberView] = useMapView();
+  // A view that has followed Local can reveal the system even after dragging away or logging out.
+  const privateView = useRef(false);
+  useLayoutEffect(() => {
+    if (following && player.status === "located" && player.source === "local") {
+      privateView.current = true;
+    }
+  }, [following, player]);
   // How a map that opens following the character first moves there: "fresh" to CLOSE_ZOOM,
   // "zoomed" at the zoom the user chose while the character was not located yet.
   const opening = useRef<"fresh" | "zoomed" | "done">(following ? "fresh" : "done");
@@ -655,7 +662,11 @@ function UniverseSvg({
       const next = viewOf(svg, transform, { width, height }, unitRef.current);
       if (placed !== null && sameView(placed, next)) return;
       // Not the view the map opens with, nor a change of its size alone.
-      if (placed !== null && (placed.k !== next.k || placed.x !== next.x || placed.y !== next.y)) {
+      if (
+        !privateView.current &&
+        placed !== null &&
+        (placed.k !== next.k || placed.x !== next.x || placed.y !== next.y)
+      ) {
         rememberView(next);
       }
       placed = next;
