@@ -203,7 +203,7 @@ sequenceDiagram
 ## スタック
 
 > [!IMPORTANT]
-> **2026-12-17 置き換え（Issue #179）:** 従来の `ci` / `feed-<env>-stateful` / `app-<env>-stateful` / `app-<env>-app` / `app-<env>-edge` 分割および `dev` / `prod` 前提のスタック構成は、**[infrastructure-design.md](infrastructure-design.md) の AWS サービス別スタック方針へ置き換えました。** 基盤設計の正本は [infrastructure-design.md](infrastructure-design.md) を参照してください。なお、リポジトリにある `infra/ci.yaml`（#247・#248）および `infra/app-stateful.yaml`（#249）はいずれも AWS 未反映の旧構成ソースであり、後続の B2 作業でサービス別テンプレートへ引き継ぎます（旧ドラフト #251 は SQS/DLQ 設計のみ再利用候補とし、接続用の別物理テーブル案は不採用）。
+> **2026-12-17 置き換え（Issue #179）:** 従来の `ci` / `feed-<env>-stateful` / `app-<env>-stateful` / `app-<env>-app` / `app-<env>-edge` 分割および `dev` / `prod` 前提のスタック構成は、**[infrastructure-design.md](infrastructure-design.md) の AWS サービス別スタック方針へ置き換えました。** 基盤設計の正本は [infrastructure-design.md](infrastructure-design.md) を参照してください。現行の基盤定義は `infra/cmn/` と `infra/ph/` にあります。旧 `infra/ci.yaml` / `infra/app-stateful.yaml` は置き換え済みで、#251 の SQS/DLQ 設計だけを引き継ぎました。AWS への適用は別工程です。
 
 新方針の要点（詳細は [infrastructure-design.md](infrastructure-design.md)）:
 
