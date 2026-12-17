@@ -141,6 +141,37 @@ describe("readLocalMove", () => {
     }
   });
 
+  it("recovers in the same file only when a verified movement follows an unrecognized row", async () => {
+    const f = fixture();
+    const unrecognized = "[ 2026.12.14 01:02:04 ] EVE System > unknown event\r\n";
+    const recovered = "[ 2026.12.14 01:02:05 ] EVE System > Channel changed to Local : Amarr\r\n";
+    const quoted = "[ 2026.12.14 01:02:05 ] Steve Example > Channel changed to Local : Amarr\r\n";
+
+    // Ordinary chat or a quoted payload after an unrecognized row cannot reestablish a move.
+    f.files[name] = blob(header + move + unrecognized + quoted);
+    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
+
+    // A partial movement row after an unrecognized row still fails closed.
+    f.files[name] = blob(header + move + unrecognized + recovered.trimEnd());
+    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
+
+    // A complete strictly verified movement in the same file restores Local.
+    f.files[name] = blob(header + move + unrecognized + recovered);
+    expect(await readLocalMove(f.folder, 42, () => true)).toEqual({
+      status: "move",
+      move: { timestamp: "2026-12-14T01:02:05Z", system: "Amarr" },
+    });
+
+    // Another unrecognized row after recovery invalidates the pending move again.
+    f.files[name] = blob(header + move + unrecognized + recovered + "unknown language\r\n");
+    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
+
+    // Another character's verified movement never reestablishes this character's move.
+    f.files[name] = blob(header + move + unrecognized);
+    f.files["Local_20261214_020000_43.txt"] = blob(header + recovered);
+    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
+  });
+
   it("rejects equal-time rotation and a tail entirely inside one oversized row", async () => {
     const f = fixture();
     f.files["LOCAL_20261214_010000_42.txt"] = blob(header + move);

@@ -4,7 +4,7 @@ import { appendIntelLog, useSyntheticLogFolder } from "./support/intel-logs";
 test("a new enemy report nearby raises an alert, also from a hidden tab (server mocked)", async ({
   page,
 }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(90_000);
   await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
       json: {
@@ -176,8 +176,29 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   await expect(page.getByText("Location from ESI")).toBeVisible();
   await expect(alerts.getByRole("listitem")).toHaveCount(0);
   await say("Perimeter  Rook x2");
-  await expect(alerts.getByRole("listitem")).toContainText("Rook", { timeout: 15_000 });
+  await expect(own.getByRole("region", { name: "Recent reports" })).toContainText("Rook", {
+    timeout: 15_000,
+  });
+  await expect(page.getByRole("list", { name: "Reports from the last 10 minutes" })).toContainText(
+    "Perimeter",
+  );
+  await expect(alerts.getByRole("listitem")).toHaveCount(0);
   expect(await played()).toHaveLength(beforeFallback);
+  // Appending a verified movement to the same Local log restores Local without replacing the file.
+  await appendIntelLog(page, "Local", [
+    {
+      text: "Channel changed to Local : Jita",
+      speaker: "EVE System",
+      time: new Date().toISOString(),
+    },
+  ]);
+  await expect(page.getByText("Location from ESI")).toHaveCount(0, { timeout: 25_000 });
+  await expect(page.getByText("Location from Local")).toBeVisible();
+  await expect(alerts.getByRole("listitem")).toHaveCount(0);
+  expect(await played()).toHaveLength(beforeFallback);
+  await say("New Caldari  Hawk x2");
+  await expect(alerts.getByRole("listitem")).toContainText("Hawk", { timeout: 15_000 });
+  await expect.poll(async () => (await played()).length).toBeGreaterThan(beforeFallback);
 });
 
 test("the alerts say that they stopped when the session ends behind the game (server mocked)", async ({

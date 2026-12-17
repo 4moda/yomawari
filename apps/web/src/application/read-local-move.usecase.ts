@@ -96,7 +96,8 @@ async function read(
           new Date(time).toISOString() !== timestamp.replace("Z", ".000Z") ||
           /\b(?:system|eve|ccp)\b/i.test(speaker)
         ) {
-          return { status: "unrecognized" };
+          // Invalidate the pending move; only a later verified movement can reestablish it.
+          move = undefined;
         }
       }
     }

@@ -94,7 +94,7 @@ export function useEnemyAlerts(
     const { memory, news } = newAlerts(state.memory, reports, {
       since: state.since,
       now,
-      distances,
+      distances: locationSource === "esi" || locationSource === "unavailable" ? null : distances,
       maxJumps,
       ...(liveKillLinks === undefined ? {} : { liveKillLinks, killCutoff: now - minutes * 60_000 }),
     });
