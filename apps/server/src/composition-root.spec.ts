@@ -56,6 +56,10 @@ import {
 import { createContactList } from "@yomawari/domain/diplomacy/contact-list.entity";
 import { createSovereignty } from "@yomawari/domain/diplomacy/sovereignty.entity";
 import type { EveSso } from "./application/identity/eve-sso.port";
+import {
+  REFRESH_TOKEN_PROTECTOR_TOKEN,
+  type RefreshTokenProtector,
+} from "./application/identity/refresh-token-protector.port";
 import { SESSION_REPOSITORY_TOKEN } from "./application/identity/session-repository.port";
 import { SETTINGS_REPOSITORY_TOKEN } from "./application/identity/settings-repository.port";
 import { MemorySessionRepository } from "./infrastructure/identity/session/memory-session.repository";
@@ -63,6 +67,7 @@ import { SqliteSessionRepository } from "./infrastructure/identity/session/sqlit
 import { MemorySettingsRepository } from "./infrastructure/identity/settings/memory-settings.repository";
 import { SqliteSettingsRepository } from "./infrastructure/identity/settings/sqlite-settings.repository";
 import { openSqliteDatabase } from "./infrastructure/identity/sqlite-database.loader";
+import { UnencryptedLocalRefreshTokenProtector } from "./infrastructure/identity/unencrypted-refresh-token-protector.client";
 import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 
 function system(id: number, name: string, securityStatus: number, x: number) {
@@ -585,6 +590,9 @@ describe("DI storage swapping", () => {
         secureCookies: false,
       };
       const container = createContainer(starMap, sqliteAuth);
+      expect(container.resolve(REFRESH_TOKEN_PROTECTOR_TOKEN)).toBeInstanceOf(
+        UnencryptedLocalRefreshTokenProtector,
+      );
       expect(container.resolve(SESSION_REPOSITORY_TOKEN)).toBeInstanceOf(SqliteSessionRepository);
       expect(container.resolve(SETTINGS_REPOSITORY_TOKEN)).toBeInstanceOf(SqliteSettingsRepository);
       expect(container.resolve(JUMP_BRIDGE_SET_REPOSITORY_TOKEN)).toBeInstanceOf(
@@ -697,6 +705,69 @@ describe("DI storage swapping", () => {
 
     expect(container.resolve(SESSION_REPOSITORY_TOKEN)).toBe(sessions);
     expect(container.resolve(SETTINGS_REPOSITORY_TOKEN)).toBe(settings);
+  });
+
+  it("wires an overridden RefreshTokenProtector across login callback and SQLite persistence", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const db = openSqliteDatabase(":memory:");
+    const protect = vi.fn((plaintext: string) =>
+      Promise.resolve(`sealed:${Buffer.from(plaintext, "utf8").toString("base64url")}`),
+    );
+    const unprotect = vi.fn((stored: string) =>
+      stored.startsWith("sealed:")
+        ? Promise.resolve(Buffer.from(stored.slice("sealed:".length), "base64url").toString("utf8"))
+        : Promise.reject(new Error("unsealed token")),
+    );
+    const protector: RefreshTokenProtector = { protect, unprotect };
+    const tokenSecret = "sso-issued-refresh-secret";
+    const ssoWithRefresh: EveSso = {
+      ...sso,
+      exchangeCode: () =>
+        Promise.resolve({
+          characterId: toCharacterId(90000001),
+          characterName: "Test Pilot",
+          scopes: [],
+          refreshToken: tokenSecret,
+        }),
+    };
+    try {
+      const sqliteAuth: AppAuth = {
+        registerStorage: (c) => {
+          registerSqliteStorage(c, db);
+        },
+        sso: ssoWithRefresh,
+        webUrl: `${WEB}/`,
+        secureCookies: false,
+      };
+      const container = createContainer(starMap, sqliteAuth);
+      container.register(REFRESH_TOKEN_PROTECTOR_TOKEN, { useValue: protector });
+      const app = createAppFromContainer(container, sqliteAuth);
+
+      const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
+        headers: { Cookie: "yomawari_login=st.ver" },
+      });
+      expect(callback.status).toBe(302);
+      expect(protect).toHaveBeenCalledExactlyOnceWith(tokenSecret);
+
+      const raw = db.prepare("SELECT body FROM sessions").get() as { body: string };
+      expect(raw.body).not.toContain(tokenSecret);
+
+      const sessionCookie = callback.headers
+        .getSetCookie()
+        .map((line) => line.split(";")[0] ?? "")
+        .find((pair) => pair.startsWith("yomawari_session="));
+      const me = await app.request(AUTH_ME_PATH, {
+        headers: { Cookie: sessionCookie ?? "" },
+      });
+      expect(me.status).toBe(200);
+      expect(unprotect).toHaveBeenCalledTimes(1);
+      expect(await me.json()).toMatchObject({
+        loginAvailable: true,
+        session: { characterId: 90000001, characterName: "Test Pilot" },
+      });
+    } finally {
+      db.close();
+    }
   });
 });
 

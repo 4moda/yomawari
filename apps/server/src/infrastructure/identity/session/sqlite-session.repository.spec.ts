@@ -11,8 +11,10 @@ import {
   type EveSso,
   type SsoRefreshedToken,
 } from "../../../application/identity/eve-sso.port";
+import type { RefreshTokenProtector } from "../../../application/identity/refresh-token-protector.port";
 import type { SessionRepository } from "../../../application/identity/session-repository.port";
 import { SessionUseCase } from "../../../application/identity/session.usecase";
+import { UnencryptedLocalRefreshTokenProtector } from "../unencrypted-refresh-token-protector.client";
 import { MemorySessionRepository } from "./memory-session.repository";
 import { SqliteSessionRepository } from "./sqlite-session.repository";
 
@@ -32,9 +34,47 @@ function session(id: string, overrides: Partial<Session> = {}): Session {
 /** Before every session in these specs ends, so the SQLite store keeps them all. */
 const now = () => new Date("2026-12-07T13:00:00Z");
 
+/** Reversible synthetic test protector (not cryptographic) to exercise the async port seam. */
+function createSyntheticProtector(): {
+  protector: RefreshTokenProtector;
+  protect: ReturnType<typeof vi.fn<(plaintext: string) => Promise<string>>>;
+  unprotect: ReturnType<typeof vi.fn<(stored: string) => Promise<string>>>;
+} {
+  const prefix = "protected::";
+  const protect = vi.fn(async (plaintext: string) => {
+    await Promise.resolve();
+    return `${prefix}${Buffer.from(plaintext, "utf8").toString("base64url")}`;
+  });
+  const unprotect = vi.fn(async (stored: string) => {
+    await Promise.resolve();
+    if (!stored.startsWith(prefix)) {
+      throw new Error("Stored refresh token is not in the expected protected format");
+    }
+    return Buffer.from(stored.slice(prefix.length), "base64url").toString("utf8");
+  });
+  return { protector: { protect, unprotect }, protect, unprotect };
+}
+
 describe.each<[string, () => SessionRepository]>([
   ["memory", () => new MemorySessionRepository()],
-  ["sqlite", () => new SqliteSessionRepository(new DatabaseSync(":memory:"), now)],
+  [
+    "sqlite-local-unencrypted",
+    () =>
+      new SqliteSessionRepository(
+        new DatabaseSync(":memory:"),
+        new UnencryptedLocalRefreshTokenProtector(),
+        now,
+      ),
+  ],
+  [
+    "sqlite-synthetic-protected",
+    () =>
+      new SqliteSessionRepository(
+        new DatabaseSync(":memory:"),
+        createSyntheticProtector().protector,
+        now,
+      ),
+  ],
 ])("SessionRepository parity (%s)", (_kind, createStore) => {
   it("gives null for a key it does not have", async () => {
     const store = createStore();
@@ -193,7 +233,10 @@ describe.each<[string, () => SessionRepository]>([
 
       const pA = instanceA.getAccessToken(id);
       const pB = instanceB.getAccessToken(id);
-      await Promise.resolve();
+      await vi.waitFor(() => {
+        expect(resolveA).toBeDefined();
+        expect(rejectB).toBeDefined();
+      });
       resolveA(tokenOf("access-a", "r2"));
       expect(await pA).toMatchObject({ accessToken: "access-a" });
       rejectB(new SsoInvalidGrantError("EVE SSO answered 400 (invalid_grant)"));
@@ -229,7 +272,10 @@ describe.each<[string, () => SessionRepository]>([
 
       const pDelayedA = delayedA.getAccessToken(id);
       const pEarlyB = earlyB.getAccessToken(id);
-      await Promise.resolve();
+      await vi.waitFor(() => {
+        expect(resolveDelayedA).toBeDefined();
+        expect(rejectEarlyB).toBeDefined();
+      });
       rejectEarlyB(new SsoInvalidGrantError("EVE SSO answered 400 (invalid_grant)"));
       expect(await pEarlyB).toBeNull();
       // Store still holds r3 at v3 so delayedA's rotation r3 -> r4 can commit cleanly.
@@ -271,7 +317,9 @@ describe.each<[string, () => SessionRepository]>([
       );
 
       const pLate = lateRefresher.getAccessToken(id);
-      await Promise.resolve();
+      await vi.waitFor(() => {
+        expect(resolveLate).toBeDefined();
+      });
       await sessionUseCase.logOut("secret");
       resolveLate(tokenOf("late-access", "r6"));
       expect(await pLate).toBeNull();
@@ -294,13 +342,21 @@ describe("SqliteSessionRepository", () => {
     folder = await mkdtemp(join(tmpdir(), "yomawari-"));
     const path = join(folder, "test.sqlite");
     const first = new DatabaseSync(path);
-    const firstStore = new SqliteSessionRepository(first, now);
+    const firstStore = new SqliteSessionRepository(
+      first,
+      new UnencryptedLocalRefreshTokenProtector(),
+      now,
+    );
     await firstStore.put(session("a"));
     await firstStore.putIfVersion(session("a", { refreshToken: "rotated" }), 1);
     first.close();
 
     const second = new DatabaseSync(path);
-    const found = await new SqliteSessionRepository(second, now).getVersioned(toSessionId("a"));
+    const found = await new SqliteSessionRepository(
+      second,
+      new UnencryptedLocalRefreshTokenProtector(),
+      now,
+    ).getVersioned(toSessionId("a"));
     second.close();
 
     expect(found).toEqual({
@@ -332,7 +388,7 @@ describe("SqliteSessionRepository", () => {
       existing.expiresAt.getTime(),
     );
 
-    const store = new SqliteSessionRepository(db, now);
+    const store = new SqliteSessionRepository(db, new UnencryptedLocalRefreshTokenProtector(), now);
     expect(await store.getVersioned(existing.id)).toEqual({ session: existing, version: 1 });
     expect(await store.putIfVersion(session("legacy", { refreshToken: "rotated" }), 1)).toEqual({
       kind: "updated",
@@ -345,7 +401,11 @@ describe("SqliteSessionRepository", () => {
   });
 
   it("drops expired sessions when it saves one", async () => {
-    const store = new SqliteSessionRepository(new DatabaseSync(":memory:"), now);
+    const store = new SqliteSessionRepository(
+      new DatabaseSync(":memory:"),
+      new UnencryptedLocalRefreshTokenProtector(),
+      now,
+    );
     await store.put(session("old", { expiresAt: new Date("2026-12-07T13:00:00Z") }));
     await store.put(session("new"));
 
@@ -355,7 +415,7 @@ describe("SqliteSessionRepository", () => {
 
   it("reads a row of another shape as no session and refuses conditional update on it", async () => {
     const db = new DatabaseSync(":memory:");
-    const store = new SqliteSessionRepository(db, now);
+    const store = new SqliteSessionRepository(db, new UnencryptedLocalRefreshTokenProtector(), now);
     db.prepare(
       "INSERT INTO sessions (id, shape, body, expires_at, version) VALUES ('a', 0, '{}', NULL, 1)",
     ).run();
@@ -367,12 +427,193 @@ describe("SqliteSessionRepository", () => {
 
   it("throws for a row of the current shape that is not a valid session", async () => {
     const db = new DatabaseSync(":memory:");
-    const store = new SqliteSessionRepository(db, now);
+    const store = new SqliteSessionRepository(db, new UnencryptedLocalRefreshTokenProtector(), now);
     db.prepare(
       "INSERT INTO sessions (id, shape, body, expires_at, version) VALUES ('a', 1, '{}', NULL, 1)",
     ).run();
 
     await expect(store.get(toSessionId("a"))).rejects.toThrow();
     await expect(store.getVersioned(toSessionId("a"))).rejects.toThrow();
+  });
+
+  it("calls protect on put/putIfVersion and unprotect on get/getVersioned without persisting plaintext", async () => {
+    const db = new DatabaseSync(":memory:");
+    const { protector, protect, unprotect } = createSyntheticProtector();
+    const store = new SqliteSessionRepository(db, protector, now);
+    const secret1 = "secret-refresh-token-v1";
+    const secret2 = "secret-refresh-token-v2";
+
+    await store.put(session("a", { refreshToken: secret1 }));
+    expect(protect).toHaveBeenCalledTimes(1);
+    expect(protect).toHaveBeenLastCalledWith(secret1);
+
+    const rawAfterPut = db.prepare("SELECT body FROM sessions WHERE id = ?").get("a") as {
+      body: string;
+    };
+    expect(rawAfterPut.body).not.toContain(secret1);
+    expect(JSON.parse(rawAfterPut.body)).toMatchObject({
+      refreshToken: expect.stringMatching(/^protected::/) as string,
+    });
+
+    expect(await store.get(toSessionId("a"))).toEqual(session("a", { refreshToken: secret1 }));
+    expect(unprotect).toHaveBeenCalledTimes(1);
+
+    expect(await store.putIfVersion(session("a", { refreshToken: secret2 }), 1)).toEqual({
+      kind: "updated",
+      version: 2,
+    });
+    expect(protect).toHaveBeenCalledTimes(2);
+    expect(protect).toHaveBeenLastCalledWith(secret2);
+
+    const rawAfterCas = db.prepare("SELECT body FROM sessions WHERE id = ?").get("a") as {
+      body: string;
+    };
+    expect(rawAfterCas.body).not.toContain(secret2);
+    expect(rawAfterCas.body).not.toContain(secret1);
+
+    expect(await store.getVersioned(toSessionId("a"))).toEqual({
+      session: session("a", { refreshToken: secret2 }),
+      version: 2,
+    });
+    expect(unprotect).toHaveBeenCalledTimes(2);
+  });
+
+  it("never invokes the protector when refreshToken is null or expectedVersion is invalid", async () => {
+    const db = new DatabaseSync(":memory:");
+    const { protector, protect, unprotect } = createSyntheticProtector();
+    const store = new SqliteSessionRepository(db, protector, now);
+
+    await store.put(session("null-session", { refreshToken: null }));
+    expect(await store.get(toSessionId("null-session"))).toEqual(
+      session("null-session", { refreshToken: null }),
+    );
+    expect(await store.getVersioned(toSessionId("null-session"))).toEqual({
+      session: session("null-session", { refreshToken: null }),
+      version: 1,
+    });
+    expect(
+      await store.putIfVersion(
+        session("null-session", { characterName: "Renamed Pilot", refreshToken: null }),
+        1,
+      ),
+    ).toEqual({ kind: "updated", version: 2 });
+    expect(
+      await store.putIfVersion(session("null-session", { refreshToken: "should-not-run" }), 0),
+    ).toEqual({ kind: "conflict" });
+
+    expect(protect).not.toHaveBeenCalled();
+    expect(unprotect).not.toHaveBeenCalled();
+  });
+
+  it("fails closed without plaintext fallback or secret leakage when protect or unprotect fails", async () => {
+    const db = new DatabaseSync(":memory:");
+    const { protector, protect, unprotect } = createSyntheticProtector();
+    const store = new SqliteSessionRepository(db, protector, now);
+    const initialSecret = "secret-initial-token";
+    const failingSecret = "secret-must-never-leak";
+
+    await store.put(session("expired", { expiresAt: new Date("2026-12-07T13:00:00Z") }));
+    await store.put(session("a", { refreshToken: initialSecret }));
+    // Re-insert expired row to verify failed put does not even run expiry cleanup.
+    db.prepare(
+      "INSERT INTO sessions (id, shape, body, expires_at, version) VALUES (?, 1, ?, ?, 1)",
+    ).run(
+      "expired",
+      JSON.stringify({
+        characterId: 90000001,
+        characterName: "Expired",
+        refreshToken: null,
+        scopes: [],
+        createdAt: "2026-12-07T12:00:00.000Z",
+        expiresAt: "2026-12-07T13:00:00.000Z",
+      }),
+      new Date("2026-12-07T13:00:00Z").getTime(),
+    );
+
+    protect.mockRejectedValueOnce(new Error("token protection backend unavailable"));
+    const putError = await store
+      .put(session("new", { refreshToken: failingSecret }))
+      .catch((error: unknown) => error);
+    expect(putError).toBeInstanceOf(Error);
+    expect((putError as Error).message).not.toContain(failingSecret);
+    expect(db.prepare("SELECT id FROM sessions WHERE id = ?").get("new")).toBeUndefined();
+    expect(db.prepare("SELECT id FROM sessions WHERE id = ?").get("expired")).toBeDefined();
+
+    protect.mockRejectedValueOnce(new Error("token protection backend unavailable"));
+    const casError = await store
+      .putIfVersion(session("a", { refreshToken: failingSecret }), 1)
+      .catch((error: unknown) => error);
+    expect(casError).toBeInstanceOf(Error);
+    expect((casError as Error).message).not.toContain(failingSecret);
+    const rowAfterFailedCas = db
+      .prepare("SELECT body, version FROM sessions WHERE id = ?")
+      .get("a") as { body: string; version: number };
+    expect(rowAfterFailedCas.version).toBe(1);
+    expect(rowAfterFailedCas.body).not.toContain(failingSecret);
+    expect(await store.getVersioned(toSessionId("a"))).toEqual({
+      session: session("a", { refreshToken: initialSecret }),
+      version: 1,
+    });
+
+    // Unprotect failure (including on an unprotected legacy row) must never fall back to plaintext.
+    db.prepare(
+      "INSERT INTO sessions (id, shape, body, expires_at, version) VALUES (?, 1, ?, ?, 1)",
+    ).run(
+      "legacy-plain",
+      JSON.stringify({
+        characterId: 90000001,
+        characterName: "Legacy Pilot",
+        refreshToken: failingSecret,
+        scopes: [],
+        createdAt: "2026-12-07T12:00:00.000Z",
+        expiresAt: "2027-01-06T12:00:00.000Z",
+      }),
+      new Date("2027-01-06T12:00:00Z").getTime(),
+    );
+    const readError = await store.get(toSessionId("legacy-plain")).catch((error: unknown) => error);
+    expect(readError).toBeInstanceOf(Error);
+    expect((readError as Error).message).not.toContain(failingSecret);
+
+    // Empty output from a misbehaving protector also fails closed without leaking the secret.
+    protect.mockResolvedValueOnce("");
+    const emptyProtectError = await store
+      .put(session("empty-out", { refreshToken: failingSecret }))
+      .catch((error: unknown) => error);
+    expect(emptyProtectError).toBeInstanceOf(Error);
+    expect((emptyProtectError as Error).message).not.toContain(failingSecret);
+    expect(db.prepare("SELECT id FROM sessions WHERE id = ?").get("empty-out")).toBeUndefined();
+
+    unprotect.mockResolvedValueOnce("");
+    const emptyUnprotectError = await store
+      .getVersioned(toSessionId("a"))
+      .catch((error: unknown) => error);
+    expect(emptyUnprotectError).toBeInstanceOf(Error);
+    expect((emptyUnprotectError as Error).message).not.toContain(initialSecret);
+  });
+
+  it("preserves CAS conflict detection when another write commits while protect is in flight", async () => {
+    const db = new DatabaseSync(":memory:");
+    const { protector, protect } = createSyntheticProtector();
+    const store = new SqliteSessionRepository(db, protector, now);
+    await store.put(session("a", { refreshToken: "r1" }));
+
+    let releaseProtect!: (protectedValue: string) => void;
+    protect.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          releaseProtect = resolve;
+        }),
+    );
+
+    const slowCas = store.putIfVersion(session("a", { refreshToken: "r-slow" }), 1);
+    const fastCas = await store.putIfVersion(session("a", { refreshToken: "r-fast" }), 1);
+    expect(fastCas).toEqual({ kind: "updated", version: 2 });
+
+    releaseProtect(`protected::${Buffer.from("r-slow", "utf8").toString("base64url")}`);
+    expect(await slowCas).toEqual({ kind: "conflict" });
+    expect(await store.getVersioned(toSessionId("a"))).toEqual({
+      session: session("a", { refreshToken: "r-fast" }),
+      version: 2,
+    });
   });
 });

@@ -245,6 +245,7 @@
   - リフレッシュトークンはサーバーの中だけに置き、web に渡さない。ログアウトでは、あれば CCP で取り消す。アクセストークンは持たず、ESI を呼ぶようになったら（ステップ 12 から）リフレッシュトークンで取る。
   - ローカルのイベント配信は、Cookie の有効な Session と、同じ Session に発行した短命の接続チケットを照合する。ログアウトまたは Session の期限切れで配信を止める。
   - 保存はキーだけで引く（`SessionRepository` の get・getVersioned・put・putIfVersion・delete、[ADR 0009](../adr/0009-key-based-storage.md)・[ADR 0024](../adr/0024-cloud-auth.md)）。トークンの更新は版を比べる条件付き更新で行い、同時更新の上書きやログアウト済みセッションの復活を防ぐ。期限を過ぎた記録は、保存の側が消してよい。
+  - リフレッシュトークンの保存境界には非同期の保護ポート（`RefreshTokenProtector`）を差し込めるようにする。`null`（リフレッシュトークンなし）は保護ポートを通さず、保護・復元の失敗時に暗黙の平文フォールバックはしない。手元の SQLite では [ADR 0009](../adr/0009-key-based-storage.md)・[ADR 0024](../adr/0024-cloud-auth.md) に従い暗号化しない明示的なローカル実装を既定とし、既存の保存済みセッション（`shape = 1`）をそのまま読み書きできる互換を保つ。クラウドでの実暗号化（KMS）はクラウド側アダプターで差し替える。
 - 値 *OwnerId*（`packages/domain` の `shared-kernel`）: 設定や Ansiblex などの持ち主を示すキー。今はログインしたキャラクター（`character:<CharacterId>`）。将来、複数キャラクターをまとめるアカウントやグループへ移っても、リポジトリの形を変えずに広げられる。
 - **集約 Settings**: 持ち主（*OwnerId*）ごとの利用者の設定。インテルのチャンネル名の並び（`intelChannels`、既定は空）、見張りの範囲（`watchRange`、ルートから見張るジャンプ数、0〜10 の整数、既定 2）、表示の言語（`locale`、今は `"en"` だけ、既定 `"en"`）、敵の報告を残す時間（`reportMinutes`、5・10・15・30 分、既定 10）、知らせる距離（`alertJumps`、1・3・5・10 ジャンプ、既定 5）、知らせの音を鳴らすか（`alertSound`、既定は鳴らす）を持つ。時刻の表示は EVE Time（UTC）に固定し、タイムゾーンの設定は持たない。
   - 決まり: チャンネル名は前後の空白を除いて空でなく、制御文字を含まず、100 文字以内（`INTEL_CHANNEL_MAX_LENGTH`）、最大 50 件（`INTEL_CHANNELS_MAX`）。大文字と小文字を区別せずに重なるチャンネル名は誤り（黙って捨てない）。`watchRange` は 0〜10 の整数（`WATCH_RANGE_MIN`〜`WATCH_RANGE_MAX`）。`locale` は対応する言語（今は `"en"`）だけ。
