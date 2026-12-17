@@ -5,7 +5,7 @@ Plain AWS CloudFormation templates for yomawari.
 > [!IMPORTANT]
 > **Canonical Infrastructure Design (2026-12-17, Issue #179):** See **[docs/cloud/infrastructure-design.md](../docs/cloud/infrastructure-design.md)** (along with [docs/cloud/architecture.md](../docs/cloud/architecture.md), [ADR 0020](../docs/adr/0020-aws-serverless-and-stacks.md), and [ADR 0021](../docs/adr/0021-blue-green-deploy.md)).
 >
-> **Current Source Status (Split Common & Phase Stateful Templates, Source-Only, AWS Un-applied):**
+> **Current Source Status (Split Common & Phase Templates, Source-Only, AWS Un-applied):**
 >
 > - **Common templates (`infra/cmn/`):**
 >   - `infra/cmn/iam-role-ci.template.yaml` (stack: `eve-yomawari-cmn-iam-role-ci`)
@@ -16,6 +16,8 @@ Plain AWS CloudFormation templates for yomawari.
 >   - `infra/ph/dynamodb-table.template.yaml` (stack: `eve-yomawari-<Phase>-dynamodb-table`)
 >   - `infra/ph/kms-session-token.template.yaml` (stack: `eve-yomawari-<Phase>-kms-session-token`)
 >   - `infra/ph/sqs-queue-fanout.template.yaml` (stack: `eve-yomawari-<Phase>-sqs-queue-fanout`)
+> - **Phase stateless gateway templates (`infra/ph/`, parameterized by explicit `Phase` = `dev` | `prd`):**
+>   - `infra/ph/apigateway-http.template.yaml` (stack: `eve-yomawari-<Phase>-apigateway-http`)
 > - Legacy `infra/ci.yaml`, `infra/app-stateful.yaml`, and their CloudFormation unit tests (`infra/*.spec.ts`) have been retired. Validation relies on `cfn-lint` (`cfn-lint==1.63.0`) rather than CFn unit tests.
 > - Draft PR #251 remains held and untouched; only its encrypted standard SQS fanout queue + scoped DLQ design was reused in `infra/ph/sqs-queue-fanout.template.yaml`, while its separate WebSocket DynamoDB table proposal was discarded in favor of the Phase single-table design.
 
@@ -199,6 +201,51 @@ aws cloudformation deploy \
 ```
 
 Review each generated change set in AWS before executing it.
+
+## Phase Stateless HTTP API Template (`infra/ph/`, B2 #179)
+
+### 1. `infra/ph/apigateway-http.template.yaml` (`eve-yomawari-<Phase>-apigateway-http`)
+
+- **Scope:**
+  - Phase-scoped stateless API Gateway HTTP API (`HttpApi`, `ProtocolType: HTTP`) with `DisableExecuteApiEndpoint: true` and tags `Owner: eve`, `Service: yomawari`.
+  - Single explicit route (`ApiProxyRoute`): **`ANY /api/{proxy+}`** (`AuthorizationType: NONE`) wired to an `AWS_PROXY` integration (`ApiLambdaIntegration`, `PayloadFormatVersion: "2.0"`, `TimeoutInMillis: 29000`). No `$default` catch-all route, no CORS, no API Gateway authorizer, and no API keys — Hono owns session authentication and request validation ([ADR 0028](../docs/adr/0028-rest-api-defined-by-the-spec.md)).
+  - **Cross-stack Lambda Alias contract (constrained by construction):** Requires explicit non-secret `Phase` (`dev` | `prd`), `ApiLambdaFunctionNameSuffix` (1–47 chars, e.g. `api`), and `ApiLambdaAliasName` (1–128 chars with at least one non-digit, rejecting numeric versions and `$LATEST`, e.g. `live`). The template constructs `arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-${ApiLambdaFunctionNameSuffix}:${ApiLambdaAliasName}` in-template, enforcing same-account, same-region, and same-Phase targeting by construction. The Lambda function, versions, and Canary alias are owned and managed separately ([ADR 0021](../docs/adr/0021-blue-green-deploy.md)).
+  - **Matching scoped Lambda invoke permission:** `ApiLambdaInvokePermission` targets the exact same qualified Lambda Alias ARN as `ApiLambdaIntegration`. Its `SourceArn` (`arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/${DefaultStage}/*/api/*`) is scoped strictly to this owned HTTP API, the `$default` stage, and `/api/*` — wildcards are used only where required by `ANY /api/{proxy+}` (the HTTP method segment `*` and the `/api/*` subpath segment).
+  - **Stage strategy (`$default` + `AutoDeploy: true`):** `dev` and `prd` are isolated as separate Phase stacks (`eve-yomawari-<Phase>-apigateway-http`) and Canary traffic shifting happens on the Lambda Alias rather than API Gateway stages ([ADR 0021](../docs/adr/0021-blue-green-deploy.md)). Using `$default` avoids injecting a stage prefix into `event.rawPath`, so CloudFront `/api/*` forwarding and `packages/server/src/handler/aws-http-api.handler.ts` match Hono's `/api/...` routes 1:1 with zero path rewriting.
+  - **Throttling guardrails (not a budget cap):** `DefaultStage.DefaultRouteSettings` sets explicit positive `ThrottlingRateLimit` (default `20` RPS) and `ThrottlingBurstLimit` (default `40` burst). This is an infrastructure traffic/abuse guardrail, **not a hard AWS billing or budget cap**; it works alongside Lambda Reserved Concurrency and AWS Budgets alerts (B6 #183).
+  - **Access logs deferred to B6 (#183):** `AccessLogSettings` is intentionally omitted here (no CloudWatch Logs group created in this unit) to avoid accidental logging of query strings (e.g. EVE SSO `code`/`state` or character name lookup `?name=...`), request/response bodies, cookies, or sensitive headers before B6 defines a sanitized logging contract ([docs/cloud/architecture.md](../docs/cloud/architecture.md)).
+  - **No custom domain, API mapping, CloudFront, or deploy workflow** is created in this template.
+- **Outputs (no `Export`, no live endpoints):** `Phase`, `HttpApiId`, `HttpApiStageName`, `HttpApiRouteId`, `HttpApiIntegrationId`, `TargetLambdaAliasArn`. Intentionally omits `ApiEndpoint` because `DisableExecuteApiEndpoint: true` disables the default `execute-api` URL.
+- **Activation Prerequisites & `execute-api` Reconciliation:**
+  - Deploying this stack alone does **not** expose any live endpoint (`DisableExecuteApiEndpoint: true`). Serving traffic requires:
+    1. The same-Phase `api` Lambda stack with Reserved Concurrency and a published Version + Alias matching `eve-yomawari-<Phase>-<suffix>:<alias>`.
+    2. An active origin entry point: a **regional API Gateway custom domain name + API mapping** (the recommended path that keeps `DisableExecuteApiEndpoint: true`) or a documented equivalent.
+    3. The Phase CloudFront distribution forwarding `/api/*` (`CachingDisabled`, forwarding cookies and required headers), `us-east-1` ACM certificate, and DNS.
+    4. `dev` CloudFront Functions Basic Auth protection before exposing `dev`.
+  - **Design reconciliation:** Although [docs/cloud/architecture.md](../docs/cloud/architecture.md) notes HTTP API throttling and Lambda reserved concurrency as resilience against direct access, this template intentionally keeps `DisableExecuteApiEndpoint: true` so no unfronted `execute-api` endpoint is exposed (particularly important for `dev`, where direct `execute-api` access would bypass CloudFront Functions Basic Auth). Re-enabling the default `execute-api` endpoint is **not** implied and requires an explicit design review.
+
+### Manual Operator Deployment — Phase Stateless HTTP API Stack (When Ready)
+
+Deploy only after the same-Phase `api` Lambda function and its Canary alias exist, passing `Phase` (`dev` or `prd`) and the non-secret Lambda function suffix and alias name explicitly via a reviewable change set (`--no-execute-changeset`):
+
+```bash
+# Example for Phase=dev (replace "dev" with "prd" for production):
+PHASE=dev
+
+aws cloudformation deploy \
+  --region ap-northeast-1 \
+  --stack-name "eve-yomawari-${PHASE}-apigateway-http" \
+  --template-file infra/ph/apigateway-http.template.yaml \
+  --no-execute-changeset \
+  --parameter-overrides \
+    "Phase=${PHASE}" \
+    "ApiLambdaFunctionNameSuffix=api" \
+    "ApiLambdaAliasName=live" \
+    "ThrottlingRateLimit=20" \
+    "ThrottlingBurstLimit=40"
+```
+
+Review the generated change set in AWS before executing it.
 
 ## Offline Validation
 

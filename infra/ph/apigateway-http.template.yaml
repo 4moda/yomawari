@@ -1,0 +1,215 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  yomawari Phase-scoped API Gateway HTTP API stack (B2 #179): stateless HTTP
+  API with execute-api endpoint disabled, single ANY /api/{proxy+} AWS_PROXY
+  (payload 2.0) route targeting a same-account/same-region/same-Phase Lambda
+  Alias, scoped Lambda invoke permission, and explicit $default stage
+  throttling guardrails.
+
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues:
+      - "dev"
+      - "prd"
+    Description: >-
+      Target deployment Phase. Must be passed explicitly ("dev" or "prd") to
+      maintain strict Phase isolation with no implicit default.
+
+  ApiLambdaFunctionNameSuffix:
+    Type: String
+    MinLength: 1
+    MaxLength: 47
+    AllowedPattern: "^[a-zA-Z0-9][a-zA-Z0-9-_]*$"
+    ConstraintDescription: >-
+      Must be 1-47 characters starting with an alphanumeric character and
+      containing only letters, digits, hyphens, or underscores (combined with
+      "eve-yomawari-<Phase>-" to stay within Lambda's 64-character name limit).
+    Description: >-
+      Required non-secret suffix of the Phase-scoped API Lambda function name
+      (e.g. "api" for "eve-yomawari-<Phase>-api"). Combined with AWS::Partition,
+      AWS::Region, AWS::AccountId, and Phase by construction so this stack can
+      only target a same-account, same-region, same-Phase Lambda function.
+
+  ApiLambdaAliasName:
+    Type: String
+    MinLength: 1
+    MaxLength: 128
+    AllowedPattern: "^[a-zA-Z0-9-_]*[a-zA-Z-_][a-zA-Z0-9-_]*$"
+    ConstraintDescription: >-
+      Must be 1-128 characters using letters, digits, hyphens, or underscores,
+      with at least one non-digit character (rejects numeric version numbers
+      and $LATEST so only a qualified Lambda Alias is accepted).
+    Description: >-
+      Required non-secret Lambda Alias name (e.g. "live") for Canary traffic
+      shifting (ADR 0021). The Lambda function, versions, and alias are owned
+      and managed separately from this stack.
+
+  ThrottlingRateLimit:
+    Type: Number
+    Default: 20
+    MinValue: 1
+    MaxValue: 10000
+    Description: >-
+      Steady-state stage throttling rate limit (requests per second) for the
+      $default stage. Configured as a traffic/abuse guardrail in infrastructure,
+      not a hard AWS billing or budget cap.
+
+  ThrottlingBurstLimit:
+    Type: Number
+    Default: 40
+    MinValue: 1
+    MaxValue: 5000
+    Description: >-
+      Burst throttling limit (positive integer concurrent burst requests) for
+      the $default stage. Configured as a traffic/abuse guardrail in
+      infrastructure, not a hard AWS billing or budget cap.
+
+Resources:
+  # Phase-scoped API Gateway HTTP API (docs/cloud/infrastructure-design.md, ADR 0028):
+  #   - ProtocolType: HTTP (no REST API / OpenAPI generation script / API keys).
+  #   - DisableExecuteApiEndpoint: true keeps the default execute-api hostname
+  #     disabled so no unfronted live endpoint is exposed before Lambda, a
+  #     regional custom domain origin (or documented equivalent), CloudFront, and
+  #     dev Basic Auth protection are in place.
+  #   - No CORS, authorizer, custom domain, API mapping, or quick-create
+  #     catch-all ($default) route is configured here; Hono owns session auth
+  #     and request validation.
+  HttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name:
+        Fn::Sub: "eve-yomawari-${Phase}-apigateway-http"
+      Description:
+        Fn::Sub: >-
+          yomawari (${Phase}) HTTP API fronting the Hono API Lambda under
+          /api/{proxy+} with execute-api endpoint disabled.
+      ProtocolType: HTTP
+      DisableExecuteApiEndpoint: true
+      Tags:
+        Owner: eve
+        Service: yomawari
+
+  # Lambda proxy integration (payload format 2.0) targeting the exact qualified
+  # Lambda Alias ARN constructed within this account, region, and Phase.
+  # TimeoutInMillis (29000) aligns with docs/cloud/architecture.md (<= 29s).
+  ApiLambdaIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId:
+        Ref: HttpApi
+      Description:
+        Fn::Sub: >-
+          AWS_PROXY (payload 2.0) integration to same-Phase API Lambda alias
+          eve-yomawari-${Phase}-${ApiLambdaFunctionNameSuffix}:${ApiLambdaAliasName}.
+      IntegrationType: AWS_PROXY
+      IntegrationMethod: POST
+      IntegrationUri:
+        Fn::Sub: >-
+          arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-${ApiLambdaFunctionNameSuffix}:${ApiLambdaAliasName}
+      PayloadFormatVersion: "2.0"
+      TimeoutInMillis: 29000
+
+  # Single explicit route: ANY /api/{proxy+} with AuthorizationType NONE
+  # (ADR 0028). No $default catch-all route is created; non-/api/* paths are
+  # rejected at the gateway without invoking Lambda.
+  ApiProxyRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId:
+        Ref: HttpApi
+      RouteKey: "ANY /api/{proxy+}"
+      AuthorizationType: NONE
+      Target:
+        Fn::Sub: "integrations/${ApiLambdaIntegration}"
+
+  # $default stage with AutoDeploy enabled:
+  #   - Stage strategy rationale: Phase isolation is enforced by separate dev
+  #     and prd stacks (eve-yomawari-<Phase>-apigateway-http) and Canary
+  #     rollouts shift weights on the Lambda Alias (ADR 0021), not API stages.
+  #     Using $default avoids injecting a stage path prefix into event.rawPath so
+  #     CloudFront /api/* forwarding and packages/server/src/handler/aws-http-api.handler.ts
+  #     match Hono's /api/... routes 1:1 with zero path rewriting.
+  #   - DefaultRouteSettings enforces explicit positive RateLimit and BurstLimit
+  #     as an infra traffic guardrail (not a hard budget cap; paired with Lambda
+  #     Reserved Concurrency and AWS Budgets alerts per B6 #183).
+  #   - AccessLogSettings is intentionally omitted and deferred to B6 (#183) to
+  #     avoid accidental logging of query strings (e.g. EVE SSO code/state or
+  #     character name lookups), request/response bodies, cookies, or headers.
+  DefaultStage:
+    Type: AWS::ApiGatewayV2::Stage
+    DependsOn: ApiProxyRoute
+    Properties:
+      ApiId:
+        Ref: HttpApi
+      StageName: "$default"
+      Description:
+        Fn::Sub: >-
+          Auto-deployed $default stage for yomawari (${Phase}) HTTP API with
+          explicit throttling guardrails and no access logging yet (deferred to B6).
+      AutoDeploy: true
+      DefaultRouteSettings:
+        ThrottlingRateLimit:
+          Ref: ThrottlingRateLimit
+        ThrottlingBurstLimit:
+          Ref: ThrottlingBurstLimit
+      Tags:
+        Owner: eve
+        Service: yomawari
+
+  # Resource-based invoke permission targeting the exact same qualified Lambda
+  # Alias ARN used by ApiLambdaIntegration.
+  # SourceArn is strictly scoped to this owned HTTP API, the known $default
+  # stage, and /api/* paths only:
+  #   - Wildcard 1 ("*"): HTTP method segment, required because ApiProxyRoute
+  #     is ANY /api/{proxy+} serving GET, POST, PUT, DELETE, etc.
+  #   - Wildcard 2 ("/api/*"): subpath segment under /api/, required to match
+  #     the {proxy+} greedy path parameter without permitting non-/api paths,
+  #     other stages, or other APIs.
+  ApiLambdaInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName:
+        Fn::Sub: >-
+          arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-${ApiLambdaFunctionNameSuffix}:${ApiLambdaAliasName}
+      Principal: apigateway.amazonaws.com
+      SourceArn:
+        Fn::Sub: "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/${DefaultStage}/*/api/*"
+
+Outputs:
+  Phase:
+    Description: Target Phase of this HTTP API Gateway stack.
+    Value:
+      Ref: Phase
+
+  HttpApiId:
+    Description: >-
+      ID of the Phase-scoped API Gateway HTTP API (execute-api endpoint is
+      disabled; attach a regional custom domain/API mapping or documented
+      equivalent before serving traffic).
+    Value:
+      Ref: HttpApi
+
+  HttpApiStageName:
+    Description: Stage name of the Phase-scoped HTTP API ($default).
+    Value:
+      Ref: DefaultStage
+
+  HttpApiRouteId:
+    Description: Route ID for the single ANY /api/{proxy+} route.
+    Value:
+      Ref: ApiProxyRoute
+
+  HttpApiIntegrationId:
+    Description: Integration ID for the AWS_PROXY (payload 2.0) Lambda alias integration.
+    Value:
+      Ref: ApiLambdaIntegration
+
+  TargetLambdaAliasArn:
+    Description: >-
+      Constructed same-account, same-region, same-Phase qualified Lambda Alias
+      ARN wired to both ApiLambdaIntegration and ApiLambdaInvokePermission.
+    Value:
+      Fn::Sub: >-
+        arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-${ApiLambdaFunctionNameSuffix}:${ApiLambdaAliasName}
