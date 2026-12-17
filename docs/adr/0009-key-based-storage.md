@@ -25,8 +25,9 @@
   | `shape` | 文書の形の版。形を変えたら上げる。読む側は知らない版を「ない」とみなすか、移し替える（集約ごとに決める。セッションは「ない」とみなし、利用者はログインし直す） |
   | `body` | 集約の JSON。読むときに infrastructure で zod で確かめる |
   | `expires_at` | 期限（UNIX のミリ秒）。期限のない集約では `NULL` |
+  | `version`（`sessions`） | 楽観的ロックの版（1 から始まる整数。条件付き更新 `putIfVersion` 用、[ADR 0024](0024-cloud-auth.md)）。既存の `sessions` 表には起動時に `ALTER TABLE ... ADD COLUMN version INTEGER NOT NULL DEFAULT 1` で足し、有効なセッションを失わない |
 
-  表は起動のときに `CREATE TABLE IF NOT EXISTS` で作る。列を変えるときは、新しい表を作って移す（今は移し替えの仕組みを作らない）。
+  表は起動のときに `CREATE TABLE IF NOT EXISTS` で作る。列を変えるときは、新しい表を作って移す（`sessions.version` のような後方互換な列追加だけは起動時に足す）。
 - 同じポートに、メモリーの実装も置く。リポジトリの spec は、同じ決まりのテストをメモリーと SQLite の両方に走らせ、どちらも同じ振る舞いになることを確かめる。
 
 ## 移り方

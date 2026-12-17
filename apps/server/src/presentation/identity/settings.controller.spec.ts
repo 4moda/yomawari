@@ -38,7 +38,18 @@ function setup(now: () => Date = during) {
 
   const sessionRepo: SessionRepository = {
     get: (id) => Promise.resolve(sessionMap.get(id) ?? null),
+    getVersioned: (id) => {
+      const found = sessionMap.get(id);
+      return Promise.resolve(found === undefined ? null : { session: found, version: 1 });
+    },
     put: (session) => Promise.resolve(void sessionMap.set(session.id, session)),
+    putIfVersion: (session, expectedVersion) => {
+      if (!sessionMap.has(session.id) || expectedVersion !== 1) {
+        return Promise.resolve({ kind: "conflict" });
+      }
+      sessionMap.set(session.id, session);
+      return Promise.resolve({ kind: "updated", version: 2 });
+    },
     delete: (id) => Promise.resolve(void sessionMap.delete(id)),
   };
   const settingsMap = new Map<OwnerId, Settings>();

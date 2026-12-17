@@ -48,4 +48,26 @@ describe("MemorySessionRepository", () => {
 
     expect(await store.get(toSessionId("a"))).toBeNull();
   });
+
+  it("tracks versions on put and enforces compare-and-swap on putIfVersion", async () => {
+    const store = new MemorySessionRepository();
+    const id = toSessionId("a");
+    expect(await store.getVersioned(id)).toBeNull();
+    expect(await store.putIfVersion(session("a"), 1)).toEqual({ kind: "conflict" });
+
+    await store.put(session("a"));
+    expect(await store.getVersioned(id)).toEqual({ session: session("a"), version: 1 });
+
+    expect(await store.putIfVersion(session("a", { refreshToken: "rotated" }), 1)).toEqual({
+      kind: "updated",
+      version: 2,
+    });
+    expect(await store.putIfVersion(session("a", { refreshToken: "stale" }), 1)).toEqual({
+      kind: "conflict",
+    });
+    expect(await store.getVersioned(id)).toEqual({
+      session: session("a", { refreshToken: "rotated" }),
+      version: 2,
+    });
+  });
 });

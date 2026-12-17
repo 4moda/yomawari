@@ -42,10 +42,35 @@ function fakeSecrets(): SessionSecrets {
 
 function fakeSessions(): SessionRepository {
   const saved = new Map<SessionId, Session>();
+  const versions = new Map<SessionId, number>();
   return {
     get: (id) => Promise.resolve(saved.get(id) ?? null),
-    put: (session) => Promise.resolve(void saved.set(session.id, session)),
-    delete: (id) => Promise.resolve(void saved.delete(id)),
+    getVersioned: (id) => {
+      const found = saved.get(id);
+      const version = versions.get(id);
+      return Promise.resolve(
+        found !== undefined && version !== undefined ? { session: found, version } : null,
+      );
+    },
+    put: (session) => {
+      saved.set(session.id, session);
+      versions.set(session.id, (versions.get(session.id) ?? 0) + 1);
+      return Promise.resolve();
+    },
+    putIfVersion: (session, expectedVersion) => {
+      if (!saved.has(session.id) || versions.get(session.id) !== expectedVersion) {
+        return Promise.resolve({ kind: "conflict" });
+      }
+      const version = expectedVersion + 1;
+      saved.set(session.id, session);
+      versions.set(session.id, version);
+      return Promise.resolve({ kind: "updated", version });
+    },
+    delete: (id) => {
+      saved.delete(id);
+      versions.delete(id);
+      return Promise.resolve();
+    },
   };
 }
 
@@ -138,7 +163,9 @@ describe("AuthController", () => {
   it("sends the browser back with login=failed when the session store fails, and logs it", async () => {
     const broken: SessionRepository = {
       get: () => Promise.resolve(null),
+      getVersioned: () => Promise.resolve(null),
       put: () => Promise.reject(new Error("database is locked")),
+      putIfVersion: () => Promise.reject(new Error("database is locked")),
       delete: () => Promise.resolve(),
     };
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);

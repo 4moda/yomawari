@@ -11,6 +11,7 @@ import {
   ACCESS_TOKEN_REFRESH_MARGIN_MS,
   ESI_TOKEN_USECASE_TOKEN,
   EsiTokenUseCase,
+  MAX_REJECTED_REFRESH_MARKERS,
 } from "./esi-token.usecase";
 import {
   EVE_SSO_TOKEN,
@@ -40,20 +41,48 @@ function makeSession(overrides: Partial<Session> = {}): Session {
 
 function fakeSessions(initial: readonly Session[] = [makeSession()]): SessionRepository & {
   saved: Map<SessionId, Session>;
+  versions: Map<SessionId, number>;
   putSpy: ReturnType<typeof vi.fn<SessionRepository["put"]>>;
+  putIfVersionSpy: ReturnType<typeof vi.fn<SessionRepository["putIfVersion"]>>;
   deleteSpy: ReturnType<typeof vi.fn<SessionRepository["delete"]>>;
 } {
   const saved = new Map<SessionId, Session>(initial.map((s) => [s.id, s]));
-  const putSpy = vi.fn<SessionRepository["put"]>((s) => Promise.resolve(void saved.set(s.id, s)));
-  const deleteSpy = vi.fn<SessionRepository["delete"]>((id) =>
-    Promise.resolve(void saved.delete(id)),
-  );
+  const versions = new Map<SessionId, number>(initial.map((s) => [s.id, 1]));
+  const putSpy = vi.fn<SessionRepository["put"]>((s) => {
+    saved.set(s.id, s);
+    versions.set(s.id, (versions.get(s.id) ?? 0) + 1);
+    return Promise.resolve();
+  });
+  const putIfVersionSpy = vi.fn<SessionRepository["putIfVersion"]>((s, expectedVersion) => {
+    if (!saved.has(s.id) || versions.get(s.id) !== expectedVersion) {
+      return Promise.resolve({ kind: "conflict" });
+    }
+    const version = expectedVersion + 1;
+    saved.set(s.id, s);
+    versions.set(s.id, version);
+    return Promise.resolve({ kind: "updated", version });
+  });
+  const deleteSpy = vi.fn<SessionRepository["delete"]>((id) => {
+    saved.delete(id);
+    versions.delete(id);
+    return Promise.resolve();
+  });
   return {
     saved,
+    versions,
     putSpy,
+    putIfVersionSpy,
     deleteSpy,
     get: (id) => Promise.resolve(saved.get(id) ?? null),
+    getVersioned: (id) => {
+      const found = saved.get(id);
+      const version = versions.get(id);
+      return Promise.resolve(
+        found !== undefined && version !== undefined ? { session: found, version } : null,
+      );
+    },
     put: putSpy,
+    putIfVersion: putIfVersionSpy,
     delete: deleteSpy,
   };
 }
@@ -115,6 +144,7 @@ describe("EsiTokenUseCase", () => {
     });
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(sessions.putSpy).not.toHaveBeenCalled();
+    expect(sessions.putIfVersionSpy).not.toHaveBeenCalled();
 
     // Still >= 60s remaining: served from cache without calling CCP.
     now = new Date(DURING.getTime() + 5 * 60 * 1000 - ACCESS_TOKEN_REFRESH_MARGIN_MS);
@@ -149,7 +179,10 @@ describe("EsiTokenUseCase", () => {
       scopes: ["esi-characters.read_contacts.v1", "esi-corporations.read_contacts.v1"],
       characterId: toCharacterId(90000001),
     });
-    expect(sessions.putSpy).toHaveBeenCalledTimes(1);
+    expect(sessions.putSpy).not.toHaveBeenCalled();
+    expect(sessions.putIfVersionSpy).toHaveBeenCalledTimes(1);
+    expect(sessions.putIfVersionSpy).toHaveBeenCalledWith(expect.anything(), 1);
+    expect(sessions.versions.get(SESSION_ID)).toBe(2);
     expect(sessions.saved.get(SESSION_ID)).toMatchObject({
       refreshToken: "refresh-rotated",
       scopes: ["esi-characters.read_contacts.v1", "esi-corporations.read_contacts.v1"],
@@ -166,6 +199,7 @@ describe("EsiTokenUseCase", () => {
     await useCase.getAccessToken(SESSION_ID);
 
     expect(sessions.putSpy).not.toHaveBeenCalled();
+    expect(sessions.putIfVersionSpy).not.toHaveBeenCalled();
     expect(sessions.saved.get(SESSION_ID)?.refreshToken).toBe("refresh-1");
   });
 
@@ -235,7 +269,7 @@ describe("EsiTokenUseCase", () => {
     expect(refresh).toHaveBeenCalledTimes(2);
   });
 
-  it("drops a refresh token CCP no longer accepts, and never retries it", async () => {
+  it("stops retrying a refresh token CCP rejected without clearing the stored row", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const sessions = fakeSessions();
     const refresh = vi
@@ -244,7 +278,10 @@ describe("EsiTokenUseCase", () => {
     const useCase = new EsiTokenUseCase(sessions, fakeSso(refresh), () => DURING);
 
     expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
-    expect(sessions.saved.get(SESSION_ID)?.refreshToken).toBeNull();
+    expect(sessions.putSpy).not.toHaveBeenCalled();
+    expect(sessions.putIfVersionSpy).not.toHaveBeenCalled();
+    expect(sessions.saved.get(SESSION_ID)?.refreshToken).toBe("refresh-1");
+    expect(sessions.versions.get(SESSION_ID)).toBe(1);
     expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledTimes(1);
@@ -262,6 +299,7 @@ describe("EsiTokenUseCase", () => {
 
     expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
     expect(sessions.putSpy).not.toHaveBeenCalled();
+    expect(sessions.putIfVersionSpy).not.toHaveBeenCalled();
     warn.mockRestore();
   });
 
@@ -319,6 +357,7 @@ describe("EsiTokenUseCase", () => {
 
     expect(await inflight).toBeNull();
     expect(sessions.putSpy).not.toHaveBeenCalled();
+    expect(sessions.putIfVersionSpy).not.toHaveBeenCalled();
   });
 
   it("rejects without persisting or caching when the refreshed JWT belongs to another character", async () => {
@@ -339,6 +378,7 @@ describe("EsiTokenUseCase", () => {
       "Refreshed token character 99999999 does not match session character 90000001",
     );
     expect(sessions.putSpy).not.toHaveBeenCalled();
+    expect(sessions.putIfVersionSpy).not.toHaveBeenCalled();
     expect(sessions.saved.get(SESSION_ID)?.refreshToken).toBe("refresh-1");
 
     // Nothing was cached from the rejected refresh, so a subsequent valid refresh runs cleanly.
@@ -371,23 +411,28 @@ describe("EsiTokenUseCase", () => {
     expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
   });
 
-  it("deletes the written session if evict is called while sessions.put is awaiting", async () => {
+  it("deletes the written session if evict is called while putIfVersion is awaiting", async () => {
     const sessions = fakeSessions();
     let resolvePut!: () => void;
     let putStarted!: () => void;
     const putStartedPromise = new Promise<void>((resolve) => {
       putStarted = resolve;
     });
-    const slowPut = vi.fn<SessionRepository["put"]>((s) => {
-      sessions.saved.set(s.id, s);
-      putStarted();
-      return new Promise<void>((resolve) => {
-        resolvePut = resolve;
-      });
-    });
+    const slowPutIfVersion = vi.fn<SessionRepository["putIfVersion"]>(
+      async (s, expectedVersion) => {
+        const result = await sessions.putIfVersion(s, expectedVersion);
+        putStarted();
+        await new Promise<void>((resolve) => {
+          resolvePut = resolve;
+        });
+        return result;
+      },
+    );
     const repo: SessionRepository = {
       get: (id) => sessions.get(id),
-      put: slowPut,
+      getVersioned: (id) => sessions.getVersioned(id),
+      put: (s) => sessions.put(s),
+      putIfVersion: slowPutIfVersion,
       delete: (id) => sessions.delete(id),
     };
     const refresh = vi
@@ -405,5 +450,529 @@ describe("EsiTokenUseCase", () => {
     expect(await inflight).toBeNull();
     expect(sessions.deleteSpy).toHaveBeenCalledWith(SESSION_ID);
     expect(sessions.saved.has(SESSION_ID)).toBe(false);
+  });
+
+  it("recovers from invalid_grant when a concurrent instance rotated the refresh token", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const sessions = fakeSessions();
+    let resolveFirst!: (token: SsoRefreshedToken) => void;
+    let rejectSecond!: (error: Error) => void;
+    const refreshA = vi.fn<EveSso["refresh"]>(
+      () =>
+        new Promise<SsoRefreshedToken>((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+    const refreshB = vi
+      .fn<EveSso["refresh"]>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<SsoRefreshedToken>((_resolve, reject) => {
+            rejectSecond = reject;
+          }),
+      )
+      .mockResolvedValueOnce(
+        refreshedToken({ accessToken: "access-b-retried", refreshToken: "refresh-3" }),
+      );
+    const instanceA = new EsiTokenUseCase(sessions, fakeSso(refreshA), () => DURING);
+    const instanceB = new EsiTokenUseCase(sessions, fakeSso(refreshB), () => DURING);
+
+    const pA = instanceA.getAccessToken(SESSION_ID);
+    const pB = instanceB.getAccessToken(SESSION_ID);
+    await Promise.resolve();
+
+    // Instance A rotates refresh-1 -> refresh-2 (v1 -> v2).
+    resolveFirst(refreshedToken({ accessToken: "access-a", refreshToken: "refresh-2" }));
+    expect(await pA).toMatchObject({ accessToken: "access-a" });
+    expect(sessions.saved.get(SESSION_ID)?.refreshToken).toBe("refresh-2");
+    expect(sessions.versions.get(SESSION_ID)).toBe(2);
+
+    // Instance B gets invalid_grant for stale refresh-1, re-reads refresh-2, and retries once.
+    rejectSecond(new SsoInvalidGrantError("EVE SSO answered 400 (invalid_grant)"));
+    expect(await pB).toMatchObject({ accessToken: "access-b-retried" });
+    expect(refreshB).toHaveBeenNthCalledWith(1, "refresh-1");
+    expect(refreshB).toHaveBeenNthCalledWith(2, "refresh-2");
+    expect(sessions.saved.get(SESSION_ID)?.refreshToken).toBe("refresh-3");
+    expect(sessions.versions.get(SESSION_ID)).toBe(3);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("keeps the winning rotated refresh token when a concurrent instance hits a CAS conflict", async () => {
+    const sessions = fakeSessions();
+    let resolveA!: (token: SsoRefreshedToken) => void;
+    let resolveB!: (token: SsoRefreshedToken) => void;
+    const refreshA = vi.fn<EveSso["refresh"]>(
+      () =>
+        new Promise<SsoRefreshedToken>((resolve) => {
+          resolveA = resolve;
+        }),
+    );
+    const refreshB = vi.fn<EveSso["refresh"]>(
+      () =>
+        new Promise<SsoRefreshedToken>((resolve) => {
+          resolveB = resolve;
+        }),
+    );
+    const instanceA = new EsiTokenUseCase(sessions, fakeSso(refreshA), () => DURING);
+    const instanceB = new EsiTokenUseCase(sessions, fakeSso(refreshB), () => DURING);
+
+    const pA = instanceA.getAccessToken(SESSION_ID);
+    const pB = instanceB.getAccessToken(SESSION_ID);
+    await Promise.resolve();
+
+    // Instance A commits refresh-2 at v1 -> v2.
+    resolveA(refreshedToken({ accessToken: "access-a", refreshToken: "refresh-2" }));
+    expect(await pA).toMatchObject({ accessToken: "access-a" });
+
+    // Instance B also got a valid access token from CCP, but its CAS at v1 conflicts.
+    resolveB(refreshedToken({ accessToken: "access-b", refreshToken: "refresh-older-race" }));
+    expect(await pB).toMatchObject({ accessToken: "access-b" });
+
+    // Store keeps Instance A's refresh-2 (v2), never overwritten by Instance B.
+    expect(sessions.saved.get(SESSION_ID)?.refreshToken).toBe("refresh-2");
+    expect(sessions.versions.get(SESSION_ID)).toBe(2);
+  });
+
+  it("preserves a delayed winner rotation when another instance hits invalid_grant before winner persistence", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const sessions = fakeSessions();
+    let winnerReachedWrite!: () => void;
+    const winnerWritePaused = new Promise<void>((resolve) => {
+      winnerReachedWrite = resolve;
+    });
+    let releaseWinnerWrite!: () => void;
+    const winnerRepo: SessionRepository = {
+      get: (id) => sessions.get(id),
+      getVersioned: (id) => sessions.getVersioned(id),
+      put: (s) => sessions.put(s),
+      putIfVersion: async (s, expectedVersion) => {
+        winnerReachedWrite();
+        await new Promise<void>((resolve) => {
+          releaseWinnerWrite = resolve;
+        });
+        return sessions.putIfVersion(s, expectedVersion);
+      },
+      delete: (id) => sessions.delete(id),
+    };
+
+    let resolveA!: (token: SsoRefreshedToken) => void;
+    let rejectB!: (error: Error) => void;
+    const refreshA = vi.fn<EveSso["refresh"]>(
+      () =>
+        new Promise<SsoRefreshedToken>((resolve) => {
+          resolveA = resolve;
+        }),
+    );
+    const refreshB = vi
+      .fn<EveSso["refresh"]>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<SsoRefreshedToken>((_resolve, reject) => {
+            rejectB = reject;
+          }),
+      )
+      .mockResolvedValueOnce(
+        refreshedToken({ accessToken: "access-b-recovered", refreshToken: "refresh-3" }),
+      );
+    const instanceA = new EsiTokenUseCase(winnerRepo, fakeSso(refreshA), () => DURING);
+    const instanceB = new EsiTokenUseCase(sessions, fakeSso(refreshB), () => DURING);
+
+    const pA = instanceA.getAccessToken(SESSION_ID);
+    const pB = instanceB.getAccessToken(SESSION_ID);
+    await Promise.resolve();
+
+    // Instance A rotates refresh-1 -> refresh-2 upstream, but pauses right before persisting to store.
+    resolveA(refreshedToken({ accessToken: "access-a", refreshToken: "refresh-2" }));
+    await winnerWritePaused;
+
+    // Instance B gets invalid_grant for refresh-1 and sees the old store state (v1, refresh-1)
+    // BEFORE A writes. B must NOT destructively clear the row.
+    rejectB(new SsoInvalidGrantError("EVE SSO answered 400 (invalid_grant)"));
+    expect(await pB).toBeNull();
+    expect(sessions.saved.get(SESSION_ID)?.refreshToken).toBe("refresh-1");
+    expect(sessions.versions.get(SESSION_ID)).toBe(1);
+    expect(sessions.putIfVersionSpy).not.toHaveBeenCalled();
+
+    // Repeated call on B while A is still delayed does not hit CCP again.
+    expect(await instanceB.getAccessToken(SESSION_ID)).toBeNull();
+    expect(refreshB).toHaveBeenCalledTimes(1);
+
+    // Instance A now commits refresh-2 (v1 -> v2) without conflict; refresh-2 is NOT stranded.
+    releaseWinnerWrite();
+    expect(await pA).toMatchObject({ accessToken: "access-a" });
+    expect(sessions.saved.get(SESSION_ID)?.refreshToken).toBe("refresh-2");
+    expect(sessions.versions.get(SESSION_ID)).toBe(2);
+
+    // Next call on B observes refresh-2, clears its stale rejection marker, and recovers.
+    expect(await instanceB.getAccessToken(SESSION_ID)).toMatchObject({
+      accessToken: "access-b-recovered",
+    });
+    expect(refreshB).toHaveBeenNthCalledWith(1, "refresh-1");
+    expect(refreshB).toHaveBeenNthCalledWith(2, "refresh-2");
+    expect(sessions.saved.get(SESSION_ID)?.refreshToken).toBe("refresh-3");
+    expect(sessions.versions.get(SESSION_ID)).toBe(3);
+    warn.mockRestore();
+  });
+
+  it("bounds invalid_grant retries and stops retrying if CCP also rejects the rotated token", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const sessions = fakeSessions();
+    const refresh = vi
+      .fn<EveSso["refresh"]>()
+      .mockImplementationOnce(async () => {
+        // Simulate another instance rotating refresh-1 -> refresh-2 before CCP rejects refresh-1.
+        await sessions.putIfVersion(makeSession({ refreshToken: "refresh-2" }), 1);
+        throw new SsoInvalidGrantError("EVE SSO answered 400 (invalid_grant)");
+      })
+      .mockRejectedValueOnce(new SsoInvalidGrantError("EVE SSO answered 400 (invalid_grant)"));
+    const useCase = new EsiTokenUseCase(sessions, fakeSso(refresh), () => DURING);
+
+    expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(refresh).toHaveBeenNthCalledWith(1, "refresh-1");
+    expect(refresh).toHaveBeenNthCalledWith(2, "refresh-2");
+    // Does not destructively clear refresh-2, yet remembers it as rejected in this instance.
+    expect(sessions.saved.get(SESSION_ID)?.refreshToken).toBe("refresh-2");
+    expect(sessions.versions.get(SESSION_ID)).toBe(2);
+    expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
+  });
+
+  it("handles concurrent genuine revocation across two instances with bounded CCP calls", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const sessions = fakeSessions();
+    let rejectA!: (error: Error) => void;
+    let rejectB!: (error: Error) => void;
+    const refreshA = vi.fn<EveSso["refresh"]>(
+      () =>
+        new Promise<SsoRefreshedToken>((_resolve, reject) => {
+          rejectA = reject;
+        }),
+    );
+    const refreshB = vi.fn<EveSso["refresh"]>(
+      () =>
+        new Promise<SsoRefreshedToken>((_resolve, reject) => {
+          rejectB = reject;
+        }),
+    );
+    const instanceA = new EsiTokenUseCase(sessions, fakeSso(refreshA), () => DURING);
+    const instanceB = new EsiTokenUseCase(sessions, fakeSso(refreshB), () => DURING);
+
+    const pA = instanceA.getAccessToken(SESSION_ID);
+    const pB = instanceB.getAccessToken(SESSION_ID);
+    await Promise.resolve();
+
+    rejectA(new SsoInvalidGrantError("EVE SSO answered 400 (invalid_grant)"));
+    expect(await pA).toBeNull();
+    rejectB(new SsoInvalidGrantError("EVE SSO answered 400 (invalid_grant)"));
+    expect(await pB).toBeNull();
+
+    // Neither instance clears the store row, and neither retries the rejected token again.
+    expect(sessions.saved.get(SESSION_ID)?.refreshToken).toBe("refresh-1");
+    expect(sessions.versions.get(SESSION_ID)).toBe(1);
+    expect(await instanceA.getAccessToken(SESSION_ID)).toBeNull();
+    expect(await instanceB.getAccessToken(SESSION_ID)).toBeNull();
+    expect(refreshA).toHaveBeenCalledTimes(1);
+    expect(refreshB).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it("does not serve or cache a CAS-loser token with scopes wider than the latest stored session", async () => {
+    const sessions = fakeSessions([
+      makeSession({
+        scopes: ["esi-characters.read_contacts.v1", "esi-location.read_location.v1"],
+      }),
+    ]);
+    let resolveA!: (token: SsoRefreshedToken) => void;
+    let resolveB!: (token: SsoRefreshedToken) => void;
+    const refreshA = vi.fn<EveSso["refresh"]>(
+      () =>
+        new Promise<SsoRefreshedToken>((resolve) => {
+          resolveA = resolve;
+        }),
+    );
+    const refreshB = vi
+      .fn<EveSso["refresh"]>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<SsoRefreshedToken>((resolve) => {
+            resolveB = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(
+        refreshedToken({
+          accessToken: "access-b-narrow",
+          refreshToken: "refresh-3",
+          scopes: ["esi-characters.read_contacts.v1"],
+        }),
+      );
+    const instanceA = new EsiTokenUseCase(sessions, fakeSso(refreshA), () => DURING);
+    const instanceB = new EsiTokenUseCase(sessions, fakeSso(refreshB), () => DURING);
+
+    const pA = instanceA.getAccessToken(SESSION_ID);
+    const pB = instanceB.getAccessToken(SESSION_ID);
+    await Promise.resolve();
+
+    // Instance A commits narrowed scopes alongside rotation (v1 -> v2).
+    resolveA(
+      refreshedToken({
+        accessToken: "access-a-narrow",
+        refreshToken: "refresh-2",
+        scopes: ["esi-characters.read_contacts.v1"],
+      }),
+    );
+    expect(await pA).toMatchObject({
+      accessToken: "access-a-narrow",
+      scopes: ["esi-characters.read_contacts.v1"],
+    });
+
+    // Instance B loses CAS with a token carrying the stale wider scope set: must return null.
+    resolveB(
+      refreshedToken({
+        accessToken: "access-b-stale-wide",
+        refreshToken: "refresh-stale",
+        scopes: ["esi-characters.read_contacts.v1", "esi-location.read_location.v1"],
+      }),
+    );
+    expect(await pB).toBeNull();
+    expect(sessions.saved.get(SESSION_ID)).toMatchObject({
+      refreshToken: "refresh-2",
+      scopes: ["esi-characters.read_contacts.v1"],
+    });
+
+    // Nothing stale was cached: a follow-up call on B refreshes with refresh-2.
+    expect(await instanceB.getAccessToken(SESSION_ID)).toMatchObject({
+      accessToken: "access-b-narrow",
+      scopes: ["esi-characters.read_contacts.v1"],
+    });
+    expect(refreshB).toHaveBeenNthCalledWith(2, "refresh-2");
+  });
+
+  it("does not publish expanded scopes when CAS conflicts with a concurrent update", async () => {
+    const sessions = fakeSessions([makeSession({ scopes: ["esi-characters.read_contacts.v1"] })]);
+    let resolveA!: (token: SsoRefreshedToken) => void;
+    let resolveB!: (token: SsoRefreshedToken) => void;
+    const refreshA = vi.fn<EveSso["refresh"]>(
+      () =>
+        new Promise<SsoRefreshedToken>((resolve) => {
+          resolveA = resolve;
+        }),
+    );
+    const refreshB = vi.fn<EveSso["refresh"]>(
+      () =>
+        new Promise<SsoRefreshedToken>((resolve) => {
+          resolveB = resolve;
+        }),
+    );
+    const instanceA = new EsiTokenUseCase(sessions, fakeSso(refreshA), () => DURING);
+    const instanceB = new EsiTokenUseCase(sessions, fakeSso(refreshB), () => DURING);
+
+    const pA = instanceA.getAccessToken(SESSION_ID);
+    const pB = instanceB.getAccessToken(SESSION_ID);
+    await Promise.resolve();
+
+    resolveA(
+      refreshedToken({
+        accessToken: "access-a",
+        refreshToken: "refresh-2",
+        scopes: ["esi-characters.read_contacts.v1"],
+      }),
+    );
+    expect(await pA).toMatchObject({ accessToken: "access-a" });
+
+    // Instance B attempts to publish an expanded scope, loses CAS, and must not serve it.
+    resolveB(
+      refreshedToken({
+        accessToken: "access-b-expanded",
+        refreshToken: "refresh-b",
+        scopes: ["esi-characters.read_contacts.v1", "esi-ui.write_waypoint.v1"],
+      }),
+    );
+    expect(await pB).toBeNull();
+    expect(sessions.saved.get(SESSION_ID)?.scopes).toEqual(["esi-characters.read_contacts.v1"]);
+  });
+
+  it("returns null without caching when another writer narrows scopes during a no-rotation refresh", async () => {
+    const sessions = fakeSessions([
+      makeSession({
+        scopes: ["esi-characters.read_contacts.v1", "esi-location.read_location.v1"],
+      }),
+    ]);
+    let resolveRefresh!: (token: SsoRefreshedToken) => void;
+    const refresh = vi.fn<EveSso["refresh"]>(
+      () =>
+        new Promise<SsoRefreshedToken>((resolve) => {
+          resolveRefresh = resolve;
+        }),
+    );
+    const useCase = new EsiTokenUseCase(sessions, fakeSso(refresh), () => DURING);
+
+    const inflight = useCase.getAccessToken(SESSION_ID);
+    await Promise.resolve();
+
+    // Another writer narrows the stored session scopes while refresh is in flight.
+    await sessions.putIfVersion(makeSession({ scopes: ["esi-characters.read_contacts.v1"] }), 1);
+    resolveRefresh(
+      refreshedToken({
+        accessToken: "stale-wide-access",
+        refreshToken: "refresh-1",
+        scopes: ["esi-characters.read_contacts.v1", "esi-location.read_location.v1"],
+      }),
+    );
+
+    expect(await inflight).toBeNull();
+    expect(sessions.saved.get(SESSION_ID)?.scopes).toEqual(["esi-characters.read_contacts.v1"]);
+  });
+
+  it("does not undo an independent revocation when a concurrent refresh finishes", async () => {
+    const sessions = fakeSessions();
+    let resolveRefresh!: (token: SsoRefreshedToken) => void;
+    const refresh = vi.fn<EveSso["refresh"]>(
+      () =>
+        new Promise<SsoRefreshedToken>((resolve) => {
+          resolveRefresh = resolve;
+        }),
+    );
+    const useCase = new EsiTokenUseCase(sessions, fakeSso(refresh), () => DURING);
+
+    const inflight = useCase.getAccessToken(SESSION_ID);
+    await Promise.resolve();
+
+    // Genuine independent revocation sets refreshToken to null (v1 -> v2).
+    await sessions.putIfVersion(makeSession({ refreshToken: null }), 1);
+    resolveRefresh(refreshedToken({ accessToken: "late-access", refreshToken: "refresh-2" }));
+
+    expect(await inflight).toBeNull();
+    expect(sessions.saved.get(SESSION_ID)?.refreshToken).toBeNull();
+    expect(sessions.versions.get(SESSION_ID)).toBe(2);
+    expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns null without caching if another instance clears the refresh token during a no-rotation refresh", async () => {
+    const sessions = fakeSessions();
+    let resolveRefresh!: (token: SsoRefreshedToken) => void;
+    const refresh = vi.fn<EveSso["refresh"]>(
+      () =>
+        new Promise<SsoRefreshedToken>((resolve) => {
+          resolveRefresh = resolve;
+        }),
+    );
+    const useCase = new EsiTokenUseCase(sessions, fakeSso(refresh), () => DURING);
+
+    const inflight = useCase.getAccessToken(SESSION_ID);
+    await Promise.resolve();
+
+    // Another instance revoked/dropped the refresh token while our refresh was in flight.
+    await sessions.putIfVersion(makeSession({ refreshToken: null }), 1);
+    resolveRefresh(refreshedToken({ accessToken: "stale-access", refreshToken: "refresh-1" }));
+
+    expect(await inflight).toBeNull();
+    expect(sessions.saved.get(SESSION_ID)?.refreshToken).toBeNull();
+    expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("caps rejected-refresh markers and rechecks upstream once after an oldest marker is evicted", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const total = MAX_REJECTED_REFRESH_MARKERS + 1;
+    const allSessions = Array.from({ length: total }, (_, index) =>
+      makeSession({
+        id: toSessionId(`session-${String(index)}`),
+        refreshToken: `refresh-${String(index)}`,
+      }),
+    );
+    const sessions = fakeSessions(allSessions);
+    const refresh = vi
+      .fn<EveSso["refresh"]>()
+      .mockRejectedValue(new SsoInvalidGrantError("EVE SSO answered 400 (invalid_grant)"));
+    const useCase = new EsiTokenUseCase(sessions, fakeSso(refresh), () => DURING);
+
+    // Fill the marker table past capacity: session-0 is evicted when the last session is recorded.
+    for (const session of allSessions) {
+      expect(await useCase.getAccessToken(session.id)).toBeNull();
+    }
+    expect(refresh).toHaveBeenCalledTimes(total);
+
+    const firstId = toSessionId("session-0");
+    const lastId = toSessionId(`session-${String(total - 1)}`);
+    // The newest session is still suppressed without calling CCP again.
+    expect(await useCase.getAccessToken(lastId)).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(total);
+
+    // The evicted oldest session rechecks CCP once and is suppressed again afterwards.
+    expect(await useCase.getAccessToken(firstId)).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(total + 1);
+    expect(await useCase.getAccessToken(firstId)).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(total + 1);
+    warn.mockRestore();
+  });
+
+  it("prunes expired rejected-refresh markers before evicting active markers", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let now = new Date(DURING);
+    const expiringId = toSessionId("session-expiring");
+    const expiringSession = makeSession({
+      id: expiringId,
+      refreshToken: "refresh-expiring",
+      createdAt: new Date(DURING.getTime() - 30 * 24 * 60 * 60 * 1000 + 1_000),
+    });
+    const activeSessions = Array.from({ length: MAX_REJECTED_REFRESH_MARKERS }, (_, index) =>
+      makeSession({
+        id: toSessionId(`session-active-${String(index)}`),
+        refreshToken: `refresh-active-${String(index)}`,
+      }),
+    );
+    const sessions = fakeSessions([expiringSession, ...activeSessions]);
+    const refresh = vi
+      .fn<EveSso["refresh"]>()
+      .mockRejectedValue(new SsoInvalidGrantError("EVE SSO answered 400 (invalid_grant)"));
+    const useCase = new EsiTokenUseCase(sessions, fakeSso(refresh), () => now);
+
+    // Fill capacity with expiringSession (oldest) + first MAX_REJECTED_REFRESH_MARKERS - 1 active.
+    expect(await useCase.getAccessToken(expiringId)).toBeNull();
+    for (const session of activeSessions.slice(0, MAX_REJECTED_REFRESH_MARKERS - 1)) {
+      expect(await useCase.getAccessToken(session.id)).toBeNull();
+    }
+    expect(refresh).toHaveBeenCalledTimes(MAX_REJECTED_REFRESH_MARKERS);
+
+    // Advance past expiringSession's expiry; active sessions remain valid.
+    now = new Date(DURING.getTime() + 1_000);
+    const firstActiveId = toSessionId("session-active-0");
+    const lastActiveId = toSessionId(`session-active-${String(MAX_REJECTED_REFRESH_MARKERS - 1)}`);
+    // Recording one more active session prunes expiringSession instead of evicting firstActiveId.
+    expect(await useCase.getAccessToken(lastActiveId)).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(MAX_REJECTED_REFRESH_MARKERS + 1);
+
+    // firstActiveId is still suppressed (was not evicted).
+    expect(await useCase.getAccessToken(firstActiveId)).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(MAX_REJECTED_REFRESH_MARKERS + 1);
+    warn.mockRestore();
+  });
+
+  it("rechecks upstream once when a rejected session advances to a new storage version", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const sessions = fakeSessions();
+    const refresh = vi
+      .fn<EveSso["refresh"]>()
+      .mockRejectedValue(new SsoInvalidGrantError("EVE SSO answered 400 (invalid_grant)"));
+    const useCase = new EsiTokenUseCase(sessions, fakeSso(refresh), () => DURING);
+
+    expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
+    expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    // Another writer advances the storage version (e.g. scope update) without rotating the token.
+    await sessions.putIfVersion(makeSession({ scopes: [] }), 1);
+    expect(sessions.versions.get(SESSION_ID)).toBe(2);
+
+    // New version rechecks upstream once and records version 2 as rejected.
+    expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
   });
 });
