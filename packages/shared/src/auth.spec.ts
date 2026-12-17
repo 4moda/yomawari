@@ -26,9 +26,10 @@ describe("AUTH_FAILED_QUERY", () => {
 });
 
 describe("AuthMeResponse", () => {
-  it("has loginAvailable and the session or null", () => {
+  it("has loginAvailable, the session or null, and an optional event stream", () => {
     expectTypeOf<AuthMeResponse>().toEqualTypeOf<{
       readonly loginAvailable: boolean;
+      readonly eventStream?: { readonly url: string; readonly expiresAt: string } | null;
       readonly session: {
         readonly characterId: number;
         readonly characterName: string;

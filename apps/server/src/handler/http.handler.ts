@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import { getRequestListener } from "@hono/node-server";
 import { Hono, type Context } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { apiError } from "@yomawari/shared/api-error";
@@ -7,6 +9,14 @@ import { gzipSync } from "node:zlib";
 import type { KillmailFilesController } from "../presentation/activity/killmail-files.controller";
 import type { AuthController } from "../presentation/identity/auth.controller";
 import { createKillmailFileRoutes } from "./killmail-files.routes";
+
+/** Creates the Node HTTP server before any listeners are exposed. */
+export function createNodeHttpServer(app: Hono, hostname: string) {
+  const listen = getRequestListener(app.fetch, { hostname });
+  return createServer((request, response) => {
+    void listen(request, response);
+  });
+}
 
 /** Mount the authenticated file endpoints on the same server as the API. */
 export function mountKillmailFiles(

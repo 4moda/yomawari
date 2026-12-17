@@ -107,6 +107,7 @@ describe("RunKillmailFeed", () => {
         expect(events.publish).toHaveBeenCalledExactlyOnceWith(
           expect.objectContaining({ killmail: kill, observedAt: new Date(now) }),
           file,
+          files?.entries[0],
         );
       } else {
         expect(events.publish).not.toHaveBeenCalled();

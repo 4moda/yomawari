@@ -63,7 +63,7 @@ export interface FeedState extends KillmailFiles {
 }
 
 export interface FeedEvents {
-  publish(event: KillmailObserved, file: FeedKill): void | Promise<void>;
+  publish(event: KillmailObserved, file: FeedKill, named?: NamedKillmail): void | Promise<void>;
 }
 
 export class FeedSourceError extends Error {

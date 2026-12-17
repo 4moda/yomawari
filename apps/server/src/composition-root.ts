@@ -4,7 +4,15 @@ import type { StarMap } from "./infrastructure/cartography/star-map.loader";
 import { JUMP_BRIDGE_CONTROLLER_TOKEN } from "./presentation/cartography/jump-bridge.controller";
 import { MAP_CONTROLLER_TOKEN } from "./presentation/cartography/map.controller";
 import { SYSTEM_CONTROLLER_TOKEN } from "./presentation/cartography/system.controller";
-import { registerCore } from "./composition/core.registry";
+import { toSessionId } from "@yomawari/domain/identity/session.entity";
+import type { KillmailObserved } from "@yomawari/domain/activity/killmail-observed.event";
+import type { FeedKill } from "./application/activity/killmail-feed.port";
+import type { NamedKillmail } from "./application/activity/killmail-files.port";
+import { SESSION_USECASE_TOKEN } from "./application/identity/session.usecase";
+import { SESSION_SECRETS_TOKEN } from "./application/identity/session-secrets.port";
+import { ConnectionTickets } from "./infrastructure/identity/connection-tickets.client";
+import { createRealtimeHandler } from "./handler/realtime.handler";
+import { KILLMAIL_EVENTS_TOKEN, registerCore } from "./composition/core.registry";
 import { Container } from "./di/container";
 import {
   ESI_SCOPE_ALLIANCE_CONTACTS,
@@ -98,6 +106,7 @@ export function createContainer(
 export function createAppFromContainer(
   container: Container,
   options: Pick<AppAuth, "webUrl" | "secureCookies">,
+  realtime?: ReturnType<typeof createRealtimeHandler>,
 ): Hono {
   const routes = createApiRoutes(
     {
@@ -112,7 +121,7 @@ export function createAppFromContainer(
       location: container.resolve(LOCATION_CONTROLLER_TOKEN),
       gameClient: container.resolve(GAME_CLIENT_CONTROLLER_TOKEN),
     },
-    { secureCookies: options.secureCookies },
+    { secureCookies: options.secureCookies, ...(realtime === undefined ? {} : { realtime }) },
   );
   const app = createHttpHandler(routes, { webOrigin: new URL(options.webUrl).origin });
   mountKillmailFiles(
@@ -122,6 +131,56 @@ export function createAppFromContainer(
     options.secureCookies,
   );
   return app;
+}
+
+/** Wires the local HTTP and WebSocket transports to the same sessions and feed. */
+export function createLocalApp(
+  container: Container,
+  options: Pick<AppAuth, "webUrl" | "secureCookies">,
+) {
+  const secrets = container.resolve(SESSION_SECRETS_TOKEN);
+  const sessions = container.resolve(SESSION_USECASE_TOKEN);
+  const realtime = createRealtimeHandler(
+    options.webUrl,
+    options.secureCookies,
+    new ConnectionTickets(),
+    {
+      sessionKey: (secret) => secrets.idOf(secret),
+      activeUntil: async (id) =>
+        (await sessions.currentById(toSessionId(id)))?.expiresAt.getTime() ?? null,
+    },
+  );
+  const events = container.resolve(KILLMAIL_EVENTS_TOKEN);
+  const publish = (
+    { observedAt, killmail }: KillmailObserved,
+    file: FeedKill,
+    named?: NamedKillmail,
+  ) => {
+    const sequence = file.sequence ?? killmail.sequence;
+    if (sequence === undefined) return;
+    realtime.publish(
+      observedAt,
+      named ?? {
+        killmail: {
+          ...killmail,
+          sequence,
+          occurredAt: killmail.occurredAt.toISOString(),
+          publishedAt: new Date(file.publishedMs).toISOString(),
+        },
+        names: {},
+        tickers: {},
+      },
+    );
+  };
+  events.on("killmail.observed", publish);
+  return {
+    app: createAppFromContainer(container, options, realtime),
+    attach: realtime.attach,
+    close() {
+      events.off("killmail.observed", publish);
+      realtime.close();
+    },
+  };
 }
 
 /** Builds the HTTP app: resolves controllers from the DI container, wires routes and handler. */

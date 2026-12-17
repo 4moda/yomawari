@@ -1,3 +1,10 @@
+import { createNodeHttpServer } from "./handler/http.handler";
+import { once } from "node:events";
+import WebSocket from "ws";
+import { createKillmail } from "@yomawari/domain/activity/killmail.entity";
+import { createKillmailObserved } from "@yomawari/domain/activity/killmail-observed.event";
+import { SESSION_SECRETS_TOKEN } from "./application/identity/session-secrets.port";
+import { KILLMAIL_EVENTS_TOKEN } from "./composition/core.registry";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
 import {
@@ -5,6 +12,7 @@ import {
   AUTH_LOGIN_PATH,
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
+  type AuthMeResponse,
 } from "@yomawari/shared/auth";
 import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import { locationPath } from "@yomawari/shared/location";
@@ -29,6 +37,7 @@ import {
   createApp,
   createAppFromContainer,
   createContainer,
+  createLocalApp,
   ESI_SCOPES,
   type AppAuth,
 } from "./composition-root";
@@ -931,5 +940,195 @@ describe("createApp activity", () => {
         message: "System activity data is temporarily unavailable",
       },
     });
+  });
+});
+
+describe("local event stream", () => {
+  const origin = "http://127.0.0.1:4201";
+  const base = "http://127.0.0.1:3128";
+  const sockets = new Set<WebSocket>();
+  const options = { ...auth(true), webUrl: origin };
+
+  async function setup() {
+    const container = createContainer(starMap, options);
+    const local = createLocalApp(container, options);
+    const server = createNodeHttpServer(local.app, "127.0.0.1");
+    local.attach(server);
+    server.listen(3128, "127.0.0.1");
+    try {
+      await once(server, "listening");
+    } catch (error) {
+      local.close();
+      throw error;
+    }
+    const close = async () => {
+      for (const socket of sockets) socket.terminate();
+      sockets.clear();
+      local.close();
+      await new Promise<void>((resolve) => {
+        server.close(() => {
+          resolve();
+        });
+      });
+    };
+    return { container, local, close };
+  }
+
+  async function current(cookie?: string, query = "") {
+    const response = await fetch(base + AUTH_ME_PATH + query, {
+      headers: { Connection: "close", ...(cookie === undefined ? {} : { Cookie: cookie }) },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    return (await response.json()) as AuthMeResponse;
+  }
+
+  function connect(url: string, cookie?: string, from = origin) {
+    const socket = new WebSocket(url, {
+      origin: from,
+      headers: cookie === undefined ? {} : { Cookie: cookie },
+    });
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
+    return socket;
+  }
+
+  async function refused(url: string, status: number, cookie?: string, from?: string) {
+    const socket = connect(url, cookie, from);
+    await expect(once(socket, "open")).rejects.toThrow(
+      `Unexpected server response: ${String(status)}`,
+    );
+  }
+
+  it("issues a reusable URL after login, delivers the AsyncAPI envelope and disconnects on logout", async () => {
+    const { container, local, close } = await setup();
+    try {
+      expect(await current()).toEqual({ loginAvailable: true, session: null, eventStream: null });
+      const { Cookie } = await loginHeaders(local.app);
+      const stream = (await current(Cookie)).eventStream;
+      if (stream == null) throw new Error("Expected an event stream");
+      expect(await current(Cookie, "?v=1")).toMatchObject({ eventStream: stream });
+      expect(await current(Cookie, "?v=2")).toMatchObject({ eventStream: null });
+      expect(new URL(stream.url).origin).toBe("ws://127.0.0.1:3128");
+      await refused(stream.url, 403, Cookie, "http://127.0.0.1:4200");
+      await refused(stream.url, 401);
+      const other = await loginHeaders(local.app);
+      await refused(stream.url, 401, other.Cookie);
+      await refused(stream.url.replace("v=1", "v=2"), 400, Cookie);
+
+      const socket = connect(stream.url, Cookie);
+      await once(socket, "open");
+      const at = new Date("2026-12-16T10:00:00Z");
+      const occurredAt = new Date(at.getTime() - 3000);
+      const publishedMs = at.getTime() - 1000;
+      const victim = {
+        characterId: 90000001,
+        corporationId: null,
+        allianceId: null,
+        shipTypeId: 670,
+        shipGroupId: 29,
+      };
+      const kill = createKillmail({
+        id: 10,
+        systemId: 30000142,
+        occurredAt,
+        victim,
+        attackers: [],
+        totalValue: 99,
+      });
+      const events = container.resolve(KILLMAIL_EVENTS_TOKEN);
+      const frame = once(socket, "message");
+      events.emit(
+        "killmail.observed",
+        createKillmailObserved(kill, at),
+        { kill, publishedMs, sequence: 42 },
+        {
+          killmail: {
+            ...kill,
+            sequence: 42,
+            occurredAt: occurredAt.toISOString(),
+            publishedAt: new Date(publishedMs).toISOString(),
+          },
+          names: { 670: "Capsule" },
+          tickers: {},
+        },
+      );
+      const [payload, isBinary] = (await frame) as [Buffer, boolean];
+      expect(isBinary).toBe(false);
+      const body = JSON.parse(payload.toString()) as { id: string };
+      expect(body.id).toMatch(/^[a-f0-9-]{36}$/);
+      expect(body).toEqual({
+        v: 1,
+        type: "killmail.observed",
+        id: body.id,
+        at: at.toISOString(),
+        killmails: [
+          {
+            ...kill,
+            sequence: 42,
+            occurredAt: occurredAt.toISOString(),
+            publishedAt: new Date(publishedMs).toISOString(),
+          },
+        ],
+        names: { 670: "Capsule" },
+        tickers: {},
+      });
+      const large = createKillmail({ ...kill, attackers: Array<typeof victim>(500).fill(victim) });
+      const oversized = once(socket, "message");
+      events.emit("killmail.observed", createKillmailObserved(large, at), {
+        kill: large,
+        publishedMs,
+        sequence: 43,
+      });
+      const [omitted] = (await oversized) as [Buffer];
+      expect(omitted.byteLength).toBeLessThanOrEqual(30_000);
+      expect(JSON.parse(omitted.toString())).toMatchObject({
+        killmails: [],
+        omitted: [
+          { id: 10, sequence: 43, systemId: 30000142, occurredAt: occurredAt.toISOString() },
+        ],
+        names: {},
+        tickers: {},
+      });
+
+      const ended = once(socket, "close");
+      const logout = await fetch(base + AUTH_LOGOUT_PATH, {
+        method: "DELETE",
+        headers: { Cookie, Origin: origin, Connection: "close" },
+      });
+      expect(logout.status).toBe(204);
+      await ended;
+      expect(await current(Cookie)).toMatchObject({ session: null, eventStream: null });
+      await refused(stream.url, 401, Cookie);
+    } finally {
+      await close();
+    }
+  });
+
+  it("bounds the connection deadline by the session and revalidates idle sockets", async () => {
+    const { container, local, close } = await setup();
+    try {
+      const { Cookie } = await loginHeaders(local.app);
+      const sessions = container.resolve(SESSION_REPOSITORY_TOKEN);
+      const id = container
+        .resolve(SESSION_SECRETS_TOKEN)
+        .idOf(Cookie.slice("yomawari_session=".length));
+      const session = await sessions.get(id);
+      if (session === null) throw new Error("Expected a session");
+      const expiresAt = new Date(Date.now() + 120_000);
+      await sessions.put({ ...session, expiresAt });
+      const stream = (await current(Cookie)).eventStream;
+      if (stream == null) throw new Error("Expected an event stream");
+      expect(stream.expiresAt).toBe(expiresAt.toISOString());
+      const socket = connect(stream.url, Cookie);
+      await once(socket, "open");
+      const ended = once(socket, "close");
+      await sessions.put({ ...session, expiresAt: new Date(Date.now() - 1) });
+      await ended;
+      await refused(stream.url, 401, Cookie);
+      expect(await current(Cookie)).toMatchObject({ session: null, eventStream: null });
+    } finally {
+      await close();
+    }
   });
 });

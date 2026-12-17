@@ -1,7 +1,11 @@
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import { isSessionActive, type Session } from "@yomawari/domain/identity/session.entity";
+import {
+  isSessionActive,
+  type Session,
+  type SessionId,
+} from "@yomawari/domain/identity/session.entity";
 import { ESI_TOKEN_USECASE_TOKEN, type EsiTokenUseCase } from "./esi-token.usecase";
 import { EVE_SSO_TOKEN, type EveSso } from "./eve-sso.port";
 import { SESSION_REPOSITORY_TOKEN, type SessionRepository } from "./session-repository.port";
@@ -23,7 +27,10 @@ export class SessionUseCase {
   /** The active session, or null. An expired session is deleted (the caller clears the cookie). */
   async current(secret: string | null): Promise<Session | null> {
     if (secret === null) return null;
-    const id = this.secrets.idOf(secret);
+    return this.currentById(this.secrets.idOf(secret));
+  }
+
+  async currentById(id: SessionId): Promise<Session | null> {
     const session = await this.sessions.get(id);
     if (session === null) return null;
     if (!isSessionActive(session, this.now())) {
@@ -38,12 +45,13 @@ export class SessionUseCase {
    * Deletes the session and revokes its refresh token at CCP, if it has one. The revocation is
    * best effort: a failure is logged and the logout still counts.
    */
-  async logOut(secret: string | null): Promise<void> {
+  async logOut(secret: string | null, onEnd?: (id: SessionId) => void): Promise<void> {
     if (secret === null) return;
     const id = this.secrets.idOf(secret);
     this.esiTokens?.evict(id);
     const session = await this.sessions.get(id);
     await this.sessions.delete(id);
+    onEnd?.(id);
     const refreshToken = session?.refreshToken ?? null;
     if (refreshToken === null || this.sso === null) return;
     try {

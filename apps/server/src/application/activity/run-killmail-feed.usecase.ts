@@ -1,6 +1,6 @@
 import { createKillmailObserved } from "@yomawari/domain/activity/killmail-observed.event";
 import type { Killmail } from "@yomawari/domain/activity/killmail.entity";
-import type { KillmailFiles } from "./killmail-files.port";
+import type { KillmailFiles, NamedKillmail } from "./killmail-files.port";
 import type { PrepareKillmailFiles } from "./prepare-killmail-files.usecase";
 import {
   hasSequence,
@@ -420,6 +420,7 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
     let nowMs: number;
     let cutoff: number;
     let added: FeedKill | null;
+    let named: NamedKillmail | undefined;
     try {
       const read = this.read?.file;
       const entries = this.prepareFiles
@@ -457,6 +458,7 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
           };
         }
         this.state.commit(this.position(), this.resetHistory, added, cutoff, { nowMs, entries });
+        named = entries.at(-1);
         this.seed = [];
       } else {
         this.state.commit(this.position(), this.resetHistory, added, cutoff);
@@ -473,7 +475,12 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
     this.pruneKills(cutoff);
     if (old === undefined || old.publishedMs < cutoff) {
       try {
-        await this.events.publish(createKillmailObserved(added.kill, new Date(nowMs)), added);
+        const event = createKillmailObserved(added.kill, new Date(nowMs));
+        if (named?.killmail.sequence === added.sequence && named?.killmail.id === added.kill.id) {
+          await this.events.publish(event, added, named);
+        } else {
+          await this.events.publish(event, added);
+        }
       } catch (error) {
         console.warn("zKillboard feed: cannot publish a local event: " + messageOf(error));
       }

@@ -24,9 +24,15 @@ export interface AuthSession {
   readonly expiresAt: string;
 }
 
+export interface EventStream {
+  readonly url: string;
+  readonly expiresAt: string;
+}
+
 /** Body of `GET /api/v1/sessions/current`. Being logged out is not an error. */
 export interface AuthMeResponse {
   /** False when the server has no EVE SSO settings: the login cannot be used. */
   readonly loginAvailable: boolean;
   readonly session: AuthSession | null;
+  readonly eventStream?: EventStream | null;
 }

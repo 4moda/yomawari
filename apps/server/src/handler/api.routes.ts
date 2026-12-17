@@ -101,6 +101,10 @@ export interface ApiControllers {
 export interface ApiRouteOptions {
   /** Secure cookies with the __Host- prefix: true when the web is served over https. */
   readonly secureCookies: boolean;
+  readonly realtime?: {
+    readonly issue: NonNullable<Parameters<AuthController["me"]>[1]>;
+    readonly invalidate: NonNullable<Parameters<AuthController["logout"]>[1]>;
+  };
 }
 
 const STATUS_OF_ERROR: Readonly<Record<ApiErrorCode, Exclude<ApiStatus, 200 | 202 | 204 | 302>>> = {
@@ -138,7 +142,7 @@ async function privateReply(result: unknown): Promise<ApiReply> {
 /** The routing table. No Hono here, so any handler (HTTP, serverless) can reuse it. */
 export function createApiRoutes(
   controllers: ApiControllers,
-  { secureCookies }: ApiRouteOptions,
+  { secureCookies, realtime }: ApiRouteOptions,
 ): readonly ApiRoute[] {
   const { auth, settings, jumpBridges } = controllers;
   // ADR 0010: with Secure, the names get the __Host- prefix, which requires Path=/.
@@ -298,8 +302,14 @@ export function createApiRoutes(
       path: AUTH_ME_PATH,
       access: "public",
       responses: [200],
-      handle: async ({ cookies }) => {
-        const { body, clearSession } = await auth.me(cookieValues(cookies));
+      handle: async ({ cookies, query }) => {
+        const issue =
+          realtime === undefined
+            ? undefined
+            : query["v"] === undefined || query["v"] === "1"
+              ? realtime.issue
+              : () => null;
+        const { body, clearSession } = await auth.me(cookieValues(cookies), issue);
         const set = clearSession ? [cookie(sessionName, "", 0)] : [];
         return { status: 200, body, cookies: set, noStore: true };
       },
@@ -311,7 +321,7 @@ export function createApiRoutes(
       access: "public",
       responses: [204],
       handle: async ({ cookies }) => {
-        await auth.logout(cookieValues(cookies));
+        await auth.logout(cookieValues(cookies), realtime?.invalidate);
         return {
           status: 204,
           cookies: [cookie(sessionName, "", 0)],

@@ -1,33 +1,66 @@
 import { randomBytes } from "node:crypto";
 
 const LIFETIME_MS = 5 * 60 * 1000;
+const MAX_TICKETS = 1024;
 
-/** Process-local connection tickets. Restarting the server invalidates outstanding tickets. */
+interface Ticket {
+  readonly value: string;
+  readonly expiresAt: number;
+}
+
+/** One short-lived connection ticket per session, kept only in this process. */
 export class ConnectionTickets {
-  private readonly tickets = new Map<string, { sessionId: string; expiresAt: number }>();
+  private readonly bySession = new Map<string, Ticket>();
+  private readonly byValue = new Map<string, string>();
 
   constructor(private readonly now: () => number = Date.now) {}
 
-  issue(sessionId: string): string {
+  issue(sessionId: string, sessionExpiresAt = Infinity): Ticket | null {
     if (sessionId === "") throw new RangeError("Session id must not be empty");
     const now = this.now();
-    for (const [ticket, entry] of this.tickets) {
-      if (entry.expiresAt <= now) this.tickets.delete(ticket);
+    if (sessionExpiresAt <= now) return null;
+    const existing = this.bySession.get(sessionId);
+    if (existing !== undefined) {
+      if (existing.expiresAt > now && existing.expiresAt <= sessionExpiresAt) return existing;
+      this.invalidate(sessionId);
     }
-    const ticket = randomBytes(32).toString("base64url");
-    this.tickets.set(ticket, { sessionId, expiresAt: now + LIFETIME_MS });
+    if (this.bySession.size >= MAX_TICKETS) return null;
+    const ticket = {
+      value: randomBytes(32).toString("base64url"),
+      expiresAt: Math.min(now + LIFETIME_MS, sessionExpiresAt),
+    };
+    this.bySession.set(sessionId, ticket);
+    this.byValue.set(ticket.value, sessionId);
     return ticket;
   }
 
-  /** Returns the session key only while the ticket is valid. */
-  verify(ticket: string): string | null {
-    if (!/^[A-Za-z0-9_-]{43}$/.test(ticket)) return null;
-    const entry = this.tickets.get(ticket);
-    if (entry === undefined) return null;
-    if (entry.expiresAt <= this.now()) {
-      this.tickets.delete(ticket);
+  verify(value: string): string | null {
+    const sessionId = this.byValue.get(value);
+    if (sessionId === undefined) return null;
+    const ticket = this.bySession.get(sessionId);
+    if (ticket === undefined || ticket.expiresAt <= this.now()) {
+      this.invalidate(sessionId);
       return null;
     }
-    return entry.sessionId;
+    return sessionId;
+  }
+
+  invalidate(sessionId: string): void {
+    const ticket = this.bySession.get(sessionId);
+    if (ticket === undefined) return;
+    this.byValue.delete(ticket.value);
+    this.bySession.delete(sessionId);
+  }
+
+  prune(): void {
+    const now = this.now();
+    for (const [sessionId, ticket] of this.bySession) {
+      if (ticket.expiresAt <= now) this.invalidate(sessionId);
+    }
+  }
+
+  clear(): void {
+    this.byValue.clear();
+    this.bySession.clear();
   }
 }

@@ -30,8 +30,9 @@
 
 ## 画面の更新（server → web）
 
-- 最初は、REST の定期的な問い合わせ（数秒〜数十秒ごと）で更新します。
-- 必要になったら、Server-Sent Events を足します（HTTP の上で動くので、クラウドでも扱いやすい）。
+- ブラウザーは REST の定期取得で更新します。
+- ローカルの Node サーバーは、同じポートの WebSocket でも新しいキルメールを配信します（[ADR 0023](adr/0023-websocket-realtime.md)）。
+- `GET /api/v1/sessions/current` が返す接続先は、HTTP の開発環境では Web の設定と同じホスト名の Node ポート、HTTPS では設定された公開オリジンです。HTTPS のプロキシはルートの WebSocket アップグレードを Node に渡します。
 
 ## 認証と認可
 

@@ -4,5 +4,6 @@ import type { KillmailFiles } from "../../application/activity/killmail-files.po
 export type KillmailFilesController = KillmailFiles;
 export type {
   LatestKillmails,
+  NamedKillmail,
   SystemKillmails,
 } from "../../application/activity/killmail-files.port";
