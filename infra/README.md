@@ -95,5 +95,70 @@ When `EnableMonthlyBudget=false` (default), `MonthlyBudgetLimitUsd` (`10`) and `
   ```
 - Offline CloudFormation schema linting in a temporary Python virtualenv (no AWS API calls):
   ```bash
-  cfn-lint infra/ci.yaml
+  cfn-lint infra/ci.yaml infra/app-stateful.yaml
   ```
+
+## `app-stateful.yaml` — Map/Intel Per-Environment Stateful Foundation (B2 #179, `app-<env>-stateful` Slice 1)
+
+### Scope
+
+- **Included (Foundation Slice 1):**
+  - **Explicit `dev` / `prod` isolation:** `Environment` is a required parameter (`AllowedValues: ["dev", "prod"]`, **no default**) combined with `StackPrefix` (default `yomawari`). Deploy separate stacks (`yomawari-app-dev-stateful` and `yomawari-app-prod-stateful`) so `dev` and `prod` never share buckets, tables, or KMS keys.
+  - **Private, versioned web origin S3 bucket (`WebOriginBucket` + `WebOriginBucketPolicy`):**
+    - Omits `BucketName` so CloudFormation generates a globally unique name and exports `WebOriginBucketName`, `WebOriginBucketArn`, and `WebOriginBucketRegionalDomainName`.
+    - `PublicAccessBlockConfiguration` (all four blocks enabled), `SSEAlgorithm: AES256`, `ObjectOwnership: BucketOwnerEnforced` (ACLs disabled), `VersioningConfiguration: Enabled`.
+    - `LifecycleConfiguration` aborts incomplete multipart uploads after 7 days only — no object or noncurrent-version expiration rules, preserving rollback safety and assets referenced by open browser tabs (ADR 0021).
+    - TLS-only bucket policy (`DenyInsecureTransport` on `aws:SecureTransport: false`) with **no `Allow` statements** and **no public website hosting**.
+    - Both bucket and policy set `DeletionPolicy: Retain` and `UpdateReplacePolicy: Retain`.
+  - **DynamoDB domain aggregate state table (`AppStateTable`):**
+    - Per-environment table `${StackPrefix}-app-${Environment}-state` (`BillingMode: PAY_PER_REQUEST`, `TableClass: STANDARD`).
+    - Single string partition key `pk` (`S`, format `<aggregateType>#<id>` per ADR 0009) and DynamoDB TTL on `expiresAt` (epoch seconds) for aggregates with expiry (such as sessions); aggregates without expiry simply omit `expiresAt`.
+    - Server-side encryption enabled with the AWS-managed DynamoDB KMS key (`SSEEnabled: true`, `SSEType: KMS`), decoupled from `SessionRefreshTokenKey`.
+    - Point-in-time recovery (`PointInTimeRecoveryEnabled: true`), `DeletionProtectionEnabled: true`, and `DeletionPolicy: Retain` / `UpdateReplacePolicy: Retain`.
+  - **Retained rotating KMS session-refresh token key seam (`SessionRefreshTokenKey` + `SessionRefreshTokenKeyAlias`):**
+    - Single-region symmetric encryption key (`KeySpec: SYMMETRIC_DEFAULT`, `KeyUsage: ENCRYPT_DECRYPT`, `MultiRegion: false`) dedicated exclusively to application-level encryption of EVE SSO session refresh tokens (ADR 0024).
+    - Automatic annual rotation (`EnableKeyRotation: true`, `RotationPeriodInDays: 365`); KMS automatically retains prior backing key material so existing ciphertexts remain decryptable across rotations.
+    - Maximum 30-day scheduled-deletion waiting period (`PendingWindowInDays: 30`), `DeletionPolicy: Retain`, and `UpdateReplacePolicy: Retain` on both key and alias (`alias/${StackPrefix}-app-${Environment}-session-refresh-token`).
+    - Minimal `KeyPolicy` granting administration only to the AWS account root (`arn:${AWS::Partition}:iam::${AWS::AccountId}:root`) — no wildcard principals, no AWS service principals, no cross-account access, no signing/MAC usage, and no runtime IAM role grants yet.
+- **Intentionally Deferred to Later Slices:**
+  - CloudFront distributions, OAC, CloudFront Functions, custom domains, ACM certificates, and CloudFront OAC `Allow` bucket policy statements (`app-<env>-edge`).
+  - Global data/cache tables (none planned initially per ADR 0024) and the WebSocket connections table (`pk` + `sk` + GSI + TTL, pending S1 and later B2 slices).
+  - Runtime IAM roles (including the WebSocket signing role), Lambda functions, LogGroups, HTTP API, WebSocket API, SQS/DLQ, Feed SNS subscriptions, and Feed stacks.
+  - Least-privilege `kms:Encrypt` / `kms:Decrypt` grants for the future `api` Lambda execution role (will be scoped to `SessionRefreshTokenKeyArn` in the runtime IAM slice).
+
+### Restore, Retention, Deletion Protections & Service Ingress
+
+- **S3 (`WebOriginBucket`):** Versioning enables point-in-time recovery of overwritten or deleted static files (`index.html`, `assets/`). Both the bucket and its TLS-only policy are retained on stack delete/replace. When `app-<env>-edge` is introduced, CloudFront OAC read access will be added with an explicit `aws:SourceArn` condition scoped to that environment's CloudFront distribution ARN.
+- **DynamoDB (`AppStateTable`):** Continuous backups (PITR) allow restoring the table to any second within the retention window. `DeletionProtectionEnabled: true` and `Retain` policies block accidental deletion or replacement. If a `dev` table must ever be retired intentionally, an operator must first disable deletion protection and then remove the retained table explicitly.
+- **KMS (`SessionRefreshTokenKey`):** Both key and alias are retained on stack delete/replace, and `PendingWindowInDays: 30` provides the maximum recovery window if an operator ever manually schedules deletion. Deleting a key makes previously encrypted refresh tokens permanently undecryptable (users would need to log in again). Because `AppStateTable` uses the AWS-managed DynamoDB key and `WebOriginBucket` uses SSE-S3, no AWS service principal needs ingress to `SessionRefreshTokenKey`.
+- **Re-adopting retained resources:** If a stack is deleted and recreated for the same environment, use CloudFormation resource import for the retained `AppStateTable`, `WebOriginBucket`, `SessionRefreshTokenKey`, and `SessionRefreshTokenKeyAlias` rather than creating orphaned duplicates.
+
+### Operator Prerequisites & Manual Deployment (When Ready)
+
+1. **Operator IAM permissions:** The operator deploying `app-<env>-stateful` needs CloudFormation, S3, DynamoDB, and KMS permissions in `ap-northeast-1` in the target AWS account.
+2. **Explicit environment selection:** Always pass `Environment=dev` or `Environment=prod` explicitly and match the stack name (`yomawari-app-dev-stateful` vs `yomawari-app-prod-stateful`). Never commit real AWS account IDs, domain names, or credentials.
+3. **Deploy via reviewable change set first (`--no-execute-changeset`):**
+
+```bash
+# dev foundation stack (ap-northeast-1):
+aws cloudformation deploy \
+  --region ap-northeast-1 \
+  --stack-name yomawari-app-dev-stateful \
+  --template-file infra/app-stateful.yaml \
+  --no-execute-changeset \
+  --parameter-overrides \
+    StackPrefix=yomawari \
+    Environment=dev
+
+# prod foundation stack (ap-northeast-1):
+aws cloudformation deploy \
+  --region ap-northeast-1 \
+  --stack-name yomawari-app-prod-stateful \
+  --template-file infra/app-stateful.yaml \
+  --no-execute-changeset \
+  --parameter-overrides \
+    StackPrefix=yomawari \
+    Environment=prod
+```
+
+Review the generated change set in AWS before executing it.
