@@ -203,7 +203,54 @@ describe.each<[string, () => SessionRepository]>([
         session: { refreshToken: "r3" },
       });
 
-      // 2. Overlapping refresh + SessionUseCase.logOut never resurrects the session.
+      // 2. Reverse ordering: B hits invalid_grant before A persists its rotated refresh token.
+      let resolveDelayedA!: (token: SsoRefreshedToken) => void;
+      let rejectEarlyB!: (error: Error) => void;
+      const delayedA = new EsiTokenUseCase(
+        store,
+        makeSso(
+          () =>
+            new Promise<SsoRefreshedToken>((resolve) => {
+              resolveDelayedA = resolve;
+            }),
+        ),
+        now,
+      );
+      const earlyBRefresh = vi
+        .fn<EveSso["refresh"]>()
+        .mockImplementationOnce(
+          () =>
+            new Promise<SsoRefreshedToken>((_resolve, reject) => {
+              rejectEarlyB = reject;
+            }),
+        )
+        .mockResolvedValueOnce(tokenOf("access-b-4", "r5"));
+      const earlyB = new EsiTokenUseCase(store, makeSso(earlyBRefresh), now);
+
+      const pDelayedA = delayedA.getAccessToken(id);
+      const pEarlyB = earlyB.getAccessToken(id);
+      await Promise.resolve();
+      rejectEarlyB(new SsoInvalidGrantError("EVE SSO answered 400 (invalid_grant)"));
+      expect(await pEarlyB).toBeNull();
+      // Store still holds r3 at v3 so delayedA's rotation r3 -> r4 can commit cleanly.
+      expect(await store.getVersioned(id)).toMatchObject({
+        version: 3,
+        session: { refreshToken: "r3" },
+      });
+      resolveDelayedA(tokenOf("access-a-4", "r4"));
+      expect(await pDelayedA).toMatchObject({ accessToken: "access-a-4" });
+      expect(await store.getVersioned(id)).toMatchObject({
+        version: 4,
+        session: { refreshToken: "r4" },
+      });
+      // Next call on earlyB recovers using r4.
+      expect(await earlyB.getAccessToken(id)).toMatchObject({ accessToken: "access-b-4" });
+      expect(await store.getVersioned(id)).toMatchObject({
+        version: 5,
+        session: { refreshToken: "r5" },
+      });
+
+      // 3. Overlapping refresh + SessionUseCase.logOut never resurrects the session.
       let resolveLate!: (token: SsoRefreshedToken) => void;
       const lateRefresher = new EsiTokenUseCase(
         store,
@@ -226,7 +273,7 @@ describe.each<[string, () => SessionRepository]>([
       const pLate = lateRefresher.getAccessToken(id);
       await Promise.resolve();
       await sessionUseCase.logOut("secret");
-      resolveLate(tokenOf("late-access", "r4"));
+      resolveLate(tokenOf("late-access", "r6"));
       expect(await pLate).toBeNull();
       expect(await store.getVersioned(id)).toBeNull();
     } finally {
