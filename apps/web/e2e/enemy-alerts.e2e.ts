@@ -86,13 +86,15 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   const map = page.getByRole("img", { name: "Universe map" });
   // Following zooms in on the character, where regions are unnamed.
   await expect(map.getByText("Some Pilot", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sound off — click to enable" })).toHaveCount(0);
+  await appendIntelLog(page, "Local", [
+    {
+      text: "Channel changed to Local : Jita",
+      speaker: "EVE System",
+      time: new Date().toISOString(),
+    },
+  ]);
   const enable = page.getByRole("button", { name: "Sound off — click to enable" });
-  await expect(enable).toBeVisible();
-  await expect(page.getByRole("banner")).toHaveScreenshot("header-sound-off.png", {
-    mask: [page.getByRole("banner").locator("img")],
-  });
-  await enable.click();
-  await expect(enable).toHaveCount(0);
 
   // The line predates the page, so opening the folder does not alert.
   await say("Perimeter  Sabre x2", 15);
@@ -101,10 +103,18 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   });
   await page.getByRole("button", { name: "Choose the Chatlogs folder" }).click();
   await expect(page.getByRole("dialog").getByText("1 line sent", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Close settings" }).click();
+  await page.evaluate(() => {
+    window.location.hash = "/";
+  });
   await expect(page.getByRole("region", { name: "Recent reports" })).toContainText("Perimeter", {
     timeout: 15_000,
   });
+  await expect(enable).toBeVisible();
+  await expect(page.getByRole("banner")).toHaveScreenshot("header-sound-off.png", {
+    mask: [page.getByRole("banner").locator("img"), page.getByTestId("location-age")],
+  });
+  await enable.click();
+  await expect(enable).toHaveCount(0);
   const alerts = page.getByRole("region", { name: "Enemy alerts" });
   await expect(alerts.getByRole("listitem")).toHaveCount(0);
 
@@ -138,6 +148,7 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
       page.getByRole("region", { name: "Recent reports" }),
       map.locator("text", { hasText: /\d:\d\d/ }),
       page.getByRole("banner").locator("img"),
+      page.getByTestId("location-age"),
     ],
   });
 
@@ -152,6 +163,21 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   await expect(alerts.getByRole("listitem")).toHaveCount(1);
   await expect(page).toHaveURL(/#\/$/);
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
+
+  // Losing Local leaves fallback distance available, but an in-range report plays no sound.
+  const beforeFallback = (await played()).length;
+  await appendIntelLog(page, "Local", [
+    {
+      text: "Unsupported movement event",
+      speaker: "EVE System",
+      time: new Date().toISOString(),
+    },
+  ]);
+  await expect(page.getByText("Location from ESI")).toBeVisible();
+  await expect(alerts.getByRole("listitem")).toHaveCount(0);
+  await say("Perimeter  Rook x2");
+  await expect(alerts.getByRole("listitem")).toContainText("Rook", { timeout: 15_000 });
+  expect(await played()).toHaveLength(beforeFallback);
 });
 
 test("the alerts say that they stopped when the session ends behind the game (server mocked)", async ({
@@ -241,13 +267,14 @@ test("the alerts say that they stopped when the session ends behind the game (se
     document.dispatchEvent(new Event("visibilitychange"));
   });
   session = false;
+  await page.getByRole("button", { name: "Refresh location" }).click();
   const stopped = page.getByRole("alert").filter({ hasText: "Enemy alerts stopped" });
   await expect(stopped).toContainText("your login has ended", { timeout: 15_000 });
   await expect(stopped.getByRole("link", { name: "Log in again" })).toHaveAttribute(
     "href",
     "/api/auth/login",
   );
-  await expect.poll(played).toHaveLength(2);
+  await expect.poll(played).toHaveLength(0);
   const askedWhenStopped = asked;
 
   await page.evaluate(() => {
@@ -261,6 +288,6 @@ test("the alerts say that they stopped when the session ends behind the game (se
   await expect(stopped).toBeVisible();
   await stopped.getByRole("button", { name: "Dismiss" }).click();
   await expect(stopped).toHaveCount(0);
-  expect(await played()).toHaveLength(2);
+  expect(await played()).toHaveLength(0);
   expect(asked).toBe(askedWhenStopped);
 });

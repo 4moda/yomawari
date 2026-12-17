@@ -13,7 +13,7 @@ export async function useSyntheticLogFolder(page: Page): Promise<void> {
 export function appendIntelLog(
   page: Page,
   channel: string,
-  lines: readonly { readonly text: string; readonly time: string }[],
+  lines: readonly { readonly text: string; readonly time: string; readonly speaker?: string }[],
   characterId = 91000001,
 ): Promise<void> {
   return page.evaluate(
@@ -29,13 +29,15 @@ export function appendIntelLog(
         },
       );
       const { size } = await file.getFile();
-      const header = size === 0 ? `\uFEFF\r\n  Channel Name:    ${channel}\r\n\r\n` : "";
+      const channelId = channel === "Local" ? "Channel ID: local\r\n" : "";
+      const header =
+        size === 0 ? `\uFEFF\r\n${channelId}  Channel Name:    ${channel}\r\n\r\n` : "";
       const text =
         header +
         lines
-          .map(({ text, time }) => {
+          .map(({ text, time, speaker = "Synthetic Scout" }) => {
             const stamp = `${time.slice(0, 10).replaceAll("-", ".")} ${time.slice(11, 19)}`;
-            return `\uFEFF[ ${stamp} ] Synthetic Scout > ${text}\r\n`;
+            return `\uFEFF[ ${stamp} ] ${speaker} > ${text}\r\n`;
           })
           .join("");
       const bytes = Uint16Array.from({ length: text.length }, (_, i) => text.charCodeAt(i));

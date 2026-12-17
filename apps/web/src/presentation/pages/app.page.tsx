@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { SYSTEM_SEARCH_MIN_LENGTH } from "@yomawari/shared/map";
@@ -34,7 +34,7 @@ import { CommandNotices } from "../molecules/command-notices.component";
 import { IntelLogStatus } from "../molecules/intel-log-status.component";
 import { MapSearch } from "../molecules/map-search.component";
 import { useAlertTools } from "../providers/alerts.provider";
-import { useIntelLogsFor } from "../providers/intel-logs.provider";
+import { useIntelLogs, useIntelLogsFor } from "../providers/intel-logs.provider";
 import { ReportFeed } from "../organisms/report-feed.component";
 import { SystemDock } from "../organisms/system-dock.component";
 import { UniverseMap } from "../organisms/universe-map.component";
@@ -46,6 +46,21 @@ export type AppPageName = "intel";
 
 function show(page: AppPageName) {
   window.location.hash = PAGE_HASH[page];
+}
+
+function LocationAge({ observedAt }: { readonly observedAt: number }) {
+  const { t } = useTranslation();
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNow(Date.now());
+    }, 10_000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, []);
+  const minutes = Math.max(0, Math.floor((now - observedAt) / 60_000));
+  return <span data-testid="location-age">{t("playerLocation.age", { count: minutes })}</span>;
 }
 
 interface AppPageProps {
@@ -63,7 +78,8 @@ export function AppPage({ pasteEnabled, auth, loginFailed }: AppPageProps) {
   const { t } = useTranslation();
   const [text, setText] = useState("");
   // The selected system, ringed on the map (a click, a search pick or following); null for none.
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selection, setSelection] = useState<{ id: number; fromLocal: boolean } | null>(null);
+  const [picked, setPicked] = useState<number | null>(null);
   // A search pick centres the map on the system (a new object each time, so the same one again too).
   const [found, setFound] = useState<{ id: number } | null>(null);
   // How system dots on the universe map are coloured: security band by default, or sovereignty.
@@ -93,17 +109,33 @@ export function AppPage({ pasteEnabled, auth, loginFailed }: AppPageProps) {
   const { timer, sound } = useAlertTools();
   const soundOn = settings?.alertSound ?? true;
   const hiddenTimer = characterId !== null && soundOn ? timer : null;
-  // Where the character is (asked again and again while logged in).
-  const player = usePlayerLocation(characterId, feedWindow, hiddenTimer);
+  const logs = useIntelLogs();
+  const systemsByName = useMemo(
+    () =>
+      universe.status === "ok"
+        ? new Map(universe.value.systems.map(({ name, id }) => [name, id]))
+        : null,
+    [universe],
+  );
+  const location = usePlayerLocation({
+    characterId: auth.loggingOut ? null : characterId,
+    sessionStartedAt: session?.createdAt,
+    folder: logs.folder,
+    needsPermission: logs.needsPermission,
+    ready: logs.folderReady && (logs.folder === null || universe.status !== "loading"),
+    systems: systemsByName,
+    ownWindow: feedWindow,
+    background: hiddenTimer,
+  });
+  const player = location.location;
+  const localAlerts = player.status === "located" && player.source === "local";
+  const selected = selection?.fromLocal && !localAlerts ? picked : (selection?.id ?? null);
   // Nothing can alert until a new login: then nothing is asked for behind the game, and there is
   // no sound to enable.
   const noAlerts = player.status === "sessionEnded" || player.status === "scopeMissing";
   const background = noAlerts ? null : hiddenTimer;
-  const soundLocked = useSoundLocked(sound, characterId !== null && soundOn && !noAlerts);
-  const stopped = useAlertsStopped(
-    { characterId, player, loggingOut: auth.loggingOut },
-    soundOn ? sound : null,
-  );
+  const soundLocked = useSoundLocked(sound, soundOn && localAlerts);
+  const stopped = useAlertsStopped({ characterId, player, loggingOut: auth.loggingOut }, null);
   // Who was seen where lately, without the character's friends: the map's markers and the feed.
   const reportMinutes = settings?.reportMinutes ?? REPORT_MINUTES_DEFAULT;
   const killReports = useKillReports(auth.loggingOut ? null : session, reportMinutes);
@@ -122,10 +154,16 @@ export function AppPage({ pasteEnabled, auth, loginFailed }: AppPageProps) {
   // changes and when following is switched on. A click or a search pick stands until the next of
   // these. Set while rendering, not in an effect (react.dev: "You might not need an effect").
   const followedId = following && player.status === "located" ? player.systemId : null;
-  const [lastFollowed, setLastFollowed] = useState<number | null>(null);
-  if (followedId !== lastFollowed) {
-    setLastFollowed(followedId);
-    if (followedId !== null) setSelected(followedId);
+  const [lastFollowed, setLastFollowed] = useState({ id: followedId, local: localAlerts });
+  if (followedId !== lastFollowed.id || localAlerts !== lastFollowed.local) {
+    setLastFollowed({ id: followedId, local: localAlerts });
+    if (followedId !== null) setSelection({ id: followedId, fromLocal: localAlerts });
+    else if (
+      selection?.fromLocal ||
+      (player.status !== "located" && selected === lastFollowed.id)
+    ) {
+      setSelection(picked === null ? null : { id: picked, fromLocal: false });
+    }
   }
   // Who is marked on the map: for now only the logged-in character.
   const character =
@@ -174,27 +212,30 @@ export function AppPage({ pasteEnabled, auth, loginFailed }: AppPageProps) {
   const alerts = useEnemyAlerts(
     mapReports,
     {
-      characterId,
+      characterId: auth.loggingOut ? null : characterId,
       sessionStartedAt: session?.createdAt,
       distances: reachable,
+      locationSource: player.status === "located" ? player.source : "unavailable",
       maxJumps: settings?.alertJumps ?? ALERT_JUMPS_DEFAULT,
     },
-    soundOn ? sound : null,
+    soundOn && localAlerts ? sound : null,
   );
+  // Updating the dock fetches system history. A Local move only updates the map.
+  const dockSystemId = selection?.fromLocal ? picked : selected;
   const selectedSystem = useMemo(() => {
     if (universe.status !== "ok") return null;
     const { systems, regions } = universe.value;
-    const system = systems.find(({ id }) => id === selected);
+    const system = systems.find(({ id }) => id === dockSystemId);
     if (system === undefined) return null;
     return {
       ...system,
       regionName: regions.find(({ id }) => id === system.regionId)?.name ?? null,
     };
-  }, [universe, selected]);
+  }, [universe, dockSystemId]);
   // Who holds the selected system, as far as known: nothing when unheld or not loaded.
   const relation =
-    sovereignty.status === "ok" && selected !== null
-      ? sovereignty.relations.get(selected)
+    sovereignty.status === "ok" && dockSystemId !== null
+      ? sovereignty.relations.get(dockSystemId)
       : undefined;
   const held =
     sovereignty.status === "ok" && relation !== undefined
@@ -214,13 +255,15 @@ export function AppPage({ pasteEnabled, auth, loginFailed }: AppPageProps) {
   const goTo = useCallback((system: Pick<UniverseSystem, "id" | "securityBand">) => {
     if (system.securityBand === "wormhole") {
       // J-space is not on the universe map: say so, and leave no ring on another system.
-      setSelected(null);
+      setSelection(null);
+      setPicked(null);
       setFound(null);
       setNotice("search.wormhole");
       return;
     }
     show("intel");
-    setSelected(system.id);
+    setSelection({ id: system.id, fromLocal: false });
+    setPicked(system.id);
     setFound({ id: system.id });
     setDockOpen(true);
     setNotice((previous) => (previous === "search.wormhole" ? null : previous));
@@ -284,7 +327,29 @@ export function AppPage({ pasteEnabled, auth, loginFailed }: AppPageProps) {
                 {t("alert.soundOff")}
               </button>
             )}
-            {characterId !== null && <IntelLogStatus />}
+            {characterId !== null && !auth.loggingOut && (
+              <div className={styles.location} title={t("playerLocation.help")}>
+                {player.status === "located" ? (
+                  <span>
+                    {t(`playerLocation.${player.source}`)}{" "}
+                    <LocationAge observedAt={player.observedAt} />
+                  </span>
+                ) : (
+                  <span>{t("playerLocation.unavailable")}</span>
+                )}
+                {location.permissionDenied && <span> {t("playerLocation.permission")}</span>}
+                {!localAlerts &&
+                  player.status !== "sessionEnded" &&
+                  player.status !== "scopeMissing" && (
+                    <button type="button" onClick={location.refresh}>
+                      {t("playerLocation.refresh")}
+                    </button>
+                  )}
+              </div>
+            )}
+            {characterId !== null && (
+              <IntelLogStatus permissionRequired={location.permissionDenied} />
+            )}
             <AccountStatus
               state={auth.state}
               loggingOut={auth.loggingOut}
@@ -355,7 +420,8 @@ export function AppPage({ pasteEnabled, auth, loginFailed }: AppPageProps) {
               onFollowingChange={setFollowing}
               onPick={(id) => {
                 // The ring moves to the clicked system; the zoom and pan stay where they are.
-                setSelected(id);
+                setSelection({ id, fromLocal: false });
+                setPicked(id);
                 setDockOpen(true);
                 setNotice((previous) => (previous === "search.wormhole" ? null : previous));
               }}

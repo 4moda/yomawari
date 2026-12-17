@@ -8,6 +8,7 @@ const logs = vi.hoisted((): { value: unknown } => ({ value: null }));
 vi.mock("../providers/intel-logs.provider", () => ({ useIntelLogs: () => logs.value }));
 
 const state: IntelLogs = {
+  folderReady: true,
   supported: true,
   folder: {
     name: "Chatlogs",

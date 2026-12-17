@@ -464,17 +464,14 @@ describe("AppPage", () => {
   });
 
   it("selects the character's system while following: first, on a move and when switched on", async () => {
-    // The answers change with `systemId`; a hidden tab goes on asking, on the background timer.
+    // The ESI answer changes with systemId, and manual refresh obtains it.
     let systemId = 30000144;
     const location = fakeLocation(true);
     location.current.mockImplementation(() => Promise.resolve({ kind: "ok", value: { systemId } }));
     const moveTo = async (id: number, name: string) => {
       systemId = id;
-      const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
-      fireEvent(document, new Event("visibilitychange"));
+      fireEvent.click(screen.getByRole("button", { name: "Refresh location" }));
       await screen.findByText(`Some Pilot is in ${name}.`);
-      hidden.mockRestore();
-      fireEvent(document, new Event("visibilitychange"));
     };
     show(
       fakeApi(),

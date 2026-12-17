@@ -6,12 +6,18 @@ import styles from "./intel-log-status.module.scss";
  * How reading the intel logs goes, without any message text: the button to allow reading again,
  * or what is watched and sent. Nothing while no folder is chosen. `detailed` names the channels.
  */
-export function IntelLogStatus({ detailed = false }: { readonly detailed?: boolean }) {
+export function IntelLogStatus({
+  detailed = false,
+  permissionRequired = false,
+}: {
+  readonly detailed?: boolean;
+  readonly permissionRequired?: boolean;
+}) {
   const { t } = useTranslation();
   const { folder, needsPermission, report, allowReading } = useIntelLogs();
 
   if (folder === null) return null;
-  if (needsPermission) {
+  if (needsPermission || permissionRequired) {
     return (
       <div className={styles.status}>
         <button type="button" className={styles.button} onClick={() => void allowReading()}>

@@ -94,7 +94,7 @@ async function read(
           chat === null ||
           !Number.isFinite(time) ||
           new Date(time).toISOString() !== timestamp.replace("Z", ".000Z") ||
-          /system|eve|ccp/i.test(speaker)
+          /\b(?:system|eve|ccp)\b/i.test(speaker)
         ) {
           return { status: "unrecognized" };
         }

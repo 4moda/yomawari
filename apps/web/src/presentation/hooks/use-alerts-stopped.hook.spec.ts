@@ -3,7 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import { useAlertsStopped } from "./use-alerts-stopped.hook";
 import type { PlayerLocation } from "./use-player-location.hook";
 
-const located: PlayerLocation = { status: "located", systemId: 30000142 };
+const located: PlayerLocation = {
+  status: "located",
+  source: "esi",
+  observedAt: 0,
+  systemId: 30000142,
+};
 const ended: PlayerLocation = { status: "sessionEnded" };
 const denied: PlayerLocation = { status: "scopeMissing" };
 

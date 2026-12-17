@@ -124,7 +124,7 @@ describe("readLocalMove", () => {
     f.files[name] = blob(
       header +
         move +
-        "[ 2026.12.14 01:02:04 ] Alice Example > Channel changed to Local : Amarr\r\n",
+        "[ 2026.12.14 01:02:04 ] Steve Example > Channel changed to Local : Amarr\r\n",
     );
     expect(await readLocalMove(f.folder, 42, () => true)).toMatchObject({
       move: { system: "Jita" },
@@ -147,6 +147,14 @@ describe("readLocalMove", () => {
     expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
     delete f.files["LOCAL_20261214_010000_42.txt"];
     f.files[name] = blob(header + move + "x".repeat(40000) + move.trimEnd());
+    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
+  });
+
+  it("falls back when busy chat pushes the last movement outside the bounded tail", async () => {
+    const f = fixture();
+    f.files[name] = blob(
+      header + move + "[ 2026.12.14 01:02:04 ] Steve Example > hello\r\n".repeat(2000),
+    );
     expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
   });
 });
