@@ -89,14 +89,34 @@ describe("CloudFormation CI bootstrap template (B2 slice 1)", () => {
     expect(repoPattern.test("4moda/yomawari:environment:prod")).toBe(false);
 
     for (const envParamName of ["DevEnvironmentName", "ProdEnvironmentName"]) {
-      const envPattern = new RegExp(
-        String(asRecord(parameters[envParamName], envParamName)["AllowedPattern"]),
-      );
+      const envParam = asRecord(parameters[envParamName], envParamName);
+      expect(envParam["MinLength"]).toBe(1);
+      expect(envParam["MaxLength"]).toBe(64);
+
+      const envPattern = new RegExp(String(envParam["AllowedPattern"]));
       expect(envPattern.test("dev")).toBe(true);
       expect(envPattern.test("prod")).toBe(true);
+      expect(envPattern.test("dev-1")).toBe(true);
+      expect(envPattern.test("prod_2")).toBe(true);
+      expect(envPattern.test("a")).toBe(true);
+      expect(envPattern.test("a".repeat(64))).toBe(true);
+
+      // GitHub environment names are case-insensitive; reject uppercase/mixed-case
+      // inputs so case-only variants (e.g. "dev" vs "DEV") cannot bypass Fn::Equals.
+      expect(envPattern.test("Dev")).toBe(false);
+      expect(envPattern.test("DEV")).toBe(false);
+      expect(envPattern.test("Prod")).toBe(false);
+      expect(envPattern.test("PROD")).toBe(false);
+      expect(envPattern.test("dev-A")).toBe(false);
+
+      // Enforce length and character bounds (no empty, overlong, wildcard, or separator chars).
+      expect(envPattern.test("")).toBe(false);
+      expect(envPattern.test("a".repeat(65))).toBe(false);
       expect(envPattern.test("*")).toBe(false);
       expect(envPattern.test("dev*")).toBe(false);
       expect(envPattern.test("dev:prod")).toBe(false);
+      expect(envPattern.test("dev prod")).toBe(false);
+      expect(envPattern.test("dev/prod")).toBe(false);
     }
 
     const oidcArnPattern = new RegExp(
@@ -145,6 +165,7 @@ describe("CloudFormation CI bootstrap template (B2 slice 1)", () => {
     const props = asRecord(provider["Properties"], "GitHubOidcProvider.Properties");
     expect(props["Url"]).toBe("https://token.actions.githubusercontent.com");
     expect(props["ClientIdList"]).toEqual(["sts.amazonaws.com"]);
+    expect(props["ThumbprintList"]).toBeUndefined();
   });
 
   it("enforces exact StringEquals environment trust isolation with zero wildcards on dev and prod roles", () => {

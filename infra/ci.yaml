@@ -24,16 +24,22 @@ Parameters:
   DevEnvironmentName:
     Type: String
     Default: "dev"
-    AllowedPattern: "^[A-Za-z0-9_-]+$"
+    MinLength: 1
+    MaxLength: 64
+    AllowedPattern: "^[a-z0-9_-]{1,64}$"
     ConstraintDescription: >-
-      Exact GitHub Environment name for dev (alphanumeric, hyphen, underscore only).
+      Canonical lowercase GitHub Environment name for dev (1-64 characters;
+      lowercase letters, digits, hyphens, underscores only).
 
   ProdEnvironmentName:
     Type: String
     Default: "prod"
-    AllowedPattern: "^[A-Za-z0-9_-]+$"
+    MinLength: 1
+    MaxLength: 64
+    AllowedPattern: "^[a-z0-9_-]{1,64}$"
     ConstraintDescription: >-
-      Exact GitHub Environment name for prod (alphanumeric, hyphen, underscore only).
+      Canonical lowercase GitHub Environment name for prod (1-64 characters;
+      lowercase letters, digits, hyphens, underscores only).
 
   StackPrefix:
     Type: String

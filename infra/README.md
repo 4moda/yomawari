@@ -11,7 +11,7 @@ Plain AWS CloudFormation templates for yomawari (see [docs/cloud/architecture.md
   - Two distinct IAM roles (`<StackPrefix>-ci-dev` and `<StackPrefix>-ci-prod`) whose trust policies use `StringEquals` only (no `StringLike`, no wildcards):
     - `token.actions.githubusercontent.com:aud` = `sts.amazonaws.com`
     - `token.actions.githubusercontent.com:sub` = `repo:<GitHubRepository>:environment:<DevEnvironmentName|ProdEnvironmentName>`
-  - CloudFormation `Rules` assertion rejecting identical `DevEnvironmentName` and `ProdEnvironmentName`.
+  - Canonical lowercase environment name parameters (`DevEnvironmentName`, `ProdEnvironmentName`: `^[a-z0-9_-]{1,64}$`, 1–64 chars) combined with a CloudFormation `Rules` assertion rejecting identical values, preventing case-only collisions for GitHub's case-insensitive Environments.
 - **Intentionally Inert / Deferred to Next Slices:**
   - **No IAM permissions are attached** to `DevDeployRole` or `ProdDeployRole` (`ManagedPolicyArns` and `Policies` are omitted, so IAM implicit-denies all actions; `sts:GetCallerIdentity` still works natively in STS to verify OIDC assumption).
   - Artifact S3 bucket, AWS Budgets monthly alert, and least-privilege deploy policies scoped to exact downstream stack ARNs will be added in the next B2 slice once downstream resources are defined.
@@ -19,7 +19,7 @@ Plain AWS CloudFormation templates for yomawari (see [docs/cloud/architecture.md
 
 ### Prerequisites (GitHub Environments & Approvals)
 
-Before any workflow assumes these roles, the repository owner must configure two GitHub Environments in **Settings → Environments** matching `DevEnvironmentName` and `ProdEnvironmentName`:
+Before any workflow assumes these roles, the repository owner must configure two GitHub Environments in **Settings → Environments** using **canonical lowercase names** matching `DevEnvironmentName` and `ProdEnvironmentName` (GitHub Environment names are case-insensitive, while IAM `StringEquals` on the OIDC `sub` claim and CloudFormation's `Fn::Equals` check are exact/case-sensitive):
 
 1. **`dev`**
    - Restrict deployment branches/tags to `main` and snapshot tags (`app-v*-snapshot.*`, `feed-v*-snapshot.*`) per ADR 0021.
