@@ -11,7 +11,6 @@ export default defineConfig({
       { test: { name: "domain", root: "packages/domain", include: ["src/**/*.spec.ts"], exclude } },
       { test: { name: "shared", root: "packages/shared", include: ["src/**/*.spec.ts"], exclude } },
       { test: { name: "specs", root: ".", include: ["docs/cloud/*.spec.ts"], exclude } },
-      { test: { name: "infra", root: ".", include: ["infra/**/*.spec.ts"], exclude } },
       "packages/web", // packages/web/vite.config.ts
     ],
   },

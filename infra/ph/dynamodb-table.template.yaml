@@ -1,0 +1,82 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  yomawari Phase-scoped DynamoDB single-table stack (B2 #179): exactly one
+  physical table per Phase (eve-yomawari-prd-table / eve-yomawari-dev-table)
+  with string pk/sk, epoch-seconds ttl attribute, AWS-managed KMS encryption,
+  PITR, deletion protection, and Retain policies.
+
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues:
+      - "dev"
+      - "prd"
+    Description: >-
+      Target deployment Phase. Must be passed explicitly ("dev" or "prd") to
+      maintain strict Phase table isolation with no implicit default.
+
+Resources:
+  # Single physical DynamoDB table per Phase (docs/cloud/infrastructure-design.md):
+  #   - TableName: eve-yomawari-prd-table (prd) / eve-yomawari-dev-table (dev).
+  #   - Strict Phase boundary: prd and dev tables are isolated with no cross-Phase
+  #     access. No separate WebSocket connections table is created.
+  #   - Keys & TTL:
+  #       pk (S): logical partition key separating aggregates and concerns
+  #       sk (S): sort key
+  #       ttl (N, epoch seconds, optional per item): best-effort DynamoDB TTL
+  #         background cleanup when present; items without expiry omit ttl.
+  #   - No GSIs are provisioned yet; gsi1, gsi2, ... will be added only when
+  #     justified by a concrete runtime access pattern in a later PR.
+  #   - Table-level encryption uses the AWS-managed DynamoDB KMS key, decoupled
+  #     from the dedicated session refresh-token KMS key.
+  Table:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName:
+        Fn::Sub: "eve-yomawari-${Phase}-table"
+      BillingMode: PAY_PER_REQUEST
+      TableClass: STANDARD
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+        SSEType: KMS
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      DeletionProtectionEnabled: true
+      Tags:
+        - Key: Owner
+          Value: eve
+        - Key: Service
+          Value: yomawari
+
+Outputs:
+  Phase:
+    Description: Target Phase of this DynamoDB table stack.
+    Value:
+      Ref: Phase
+
+  TableName:
+    Description: Physical name of the Phase-scoped single DynamoDB table.
+    Value:
+      Ref: Table
+
+  TableArn:
+    Description: ARN of the Phase-scoped single DynamoDB table.
+    Value:
+      Fn::GetAtt:
+        - Table
+        - Arn
