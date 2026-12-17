@@ -18,6 +18,7 @@
 - **ファイル配置**:
   - 共通資源（アカウント共通）: `infra/cmn/<AWSサービス>-<主要機能>[-<用途>].template.yaml`
   - Phase 別資源: `infra/ph/<AWSサービス>-<主要機能>[-<用途>].template.yaml`
+  - **Lambda 固有の例外（API ロググループ同居・保持期間 14 日固定）**: `eve-yomawari-<Phase>-api` 用の CloudWatch Logs グループ（`/aws/lambda/eve-yomawari-<Phase>-api`）は独立した `logs-log-group-*` スタックに分けず `infra/ph/lambda-function-api.template.yaml` 内に同居させる（`ApiFunction` に `DependsOn: ApiLogGroup` を指定し、`DeletionPolicy: Retain` / `UpdateReplacePolicy: Retain` と標準の AWS 管理暗号化を付与）。保持期間は `dev` / `prd` ともに **14 日固定**（`RetentionInDays: 14`、パラメータ化しない）とし、既存ロググループがある場合は削除・再作成せず CloudFormation リソースインポートまたは停止で対応する。
 - **Phase と GitHub Environment**:
   - `Phase` は `prd` / `dev` の 2 つ。GitHub Environment も同名の `prd` / `dev` を使う。
 - **スタック名**:
