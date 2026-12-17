@@ -429,9 +429,10 @@ describe("CloudFormation app-<env>-stateful foundation template (B2 #179 slices 
     );
     // 10-minute retention per ADR 0023 & docs/cloud/architecture.md.
     expect(queueProps["MessageRetentionPeriod"]).toBe(600);
-    // Explicit VisibilityTimeout sized within retention (must be verified >= 6x worker timeout before integration).
+    // Explicit shorter starting VisibilityTimeout (60s) leaving headroom within 600s retention
+    // (must be sized with actual worker timeout, MaximumBatchingWindowInSeconds, and AWS 6x rule before Lambda wiring).
     expect(typeof queueProps["VisibilityTimeout"]).toBe("number");
-    expect(queueProps["VisibilityTimeout"]).toBe(180);
+    expect(queueProps["VisibilityTimeout"]).toBe(60);
     expect(queueProps["VisibilityTimeout"]).toBeGreaterThan(0);
     expect(queueProps["VisibilityTimeout"]).toBeLessThanOrEqual(600);
     // Encrypted at rest with SQS-managed SSE (no extra KMS grants).
@@ -449,6 +450,14 @@ describe("CloudFormation app-<env>-stateful foundation template (B2 #179 slices 
     expect(redrivePolicy["maxReceiveCount"]).toBe(5);
     expect(redrivePolicy["maxReceiveCount"]).toBeGreaterThanOrEqual(1);
     expect(redrivePolicy["maxReceiveCount"]).toBeLessThanOrEqual(1000);
+
+    // Configured simple visibility budget must stay strictly below source retention to leave
+    // headroom for a further receive/redrive decision and queue delay (not a delivery guarantee
+    // under queue dwell/backoff).
+    const sourceRetention = queueProps["MessageRetentionPeriod"] as number;
+    const visibilityTimeout = queueProps["VisibilityTimeout"] as number;
+    const maxReceiveCount = redrivePolicy["maxReceiveCount"] as number;
+    expect((maxReceiveCount + 1) * visibilityTimeout).toBeLessThan(sourceRetention);
 
     const dlq = asRecord(resources["FanoutDeadLetterQueue"], "FanoutDeadLetterQueue");
     expect(dlq["DeletionPolicy"]).toBe("Retain");
