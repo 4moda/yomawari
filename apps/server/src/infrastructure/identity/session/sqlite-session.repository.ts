@@ -25,6 +25,10 @@ import { SQLITE_DATABASE_TOKEN } from "../sqlite-database.loader";
  * row of another shape reads as no session, so the user logs in again.
  */
 const SESSION_SHAPE = 1;
+const PROTECT_FAILED_MESSAGE = "Failed to protect session refresh token";
+const UNPROTECT_FAILED_MESSAGE = "Failed to unprotect session refresh token";
+const INVALID_ROW_MESSAGE = "Stored session row is invalid";
+const INVALID_BODY_MESSAGE = "Stored session body is invalid";
 
 const columnSchema = z.object({ name: z.string() });
 const rowSchema = z.object({
@@ -73,7 +77,7 @@ export class SqliteSessionRepository implements SessionRepository {
   async getVersioned(id: SessionId): Promise<VersionedSession | null> {
     const found = this.db.prepare("SELECT shape, body, version FROM sessions WHERE id = ?").get(id);
     if (found === undefined) return null;
-    const row = rowSchema.parse(found);
+    const row = parseRow(found);
     if (row.shape !== SESSION_SHAPE) return null;
     return {
       session: await deserializeBody(id, row.body, this.tokenProtector),
@@ -149,10 +153,7 @@ async function serializeBody(
     if (refreshToken === "") {
       throw new InvalidSessionError("The refresh token is empty");
     }
-    storedRefreshToken = await tokenProtector.protect(refreshToken);
-    if (storedRefreshToken === "") {
-      throw new Error("Refresh token protection returned an empty value");
-    }
+    storedRefreshToken = await protectRefreshToken(tokenProtector, refreshToken);
   }
   const body: z.infer<typeof bodySchema> = {
     characterId,
@@ -174,13 +175,13 @@ async function deserializeBody(
   rawBody: string,
   tokenProtector: RefreshTokenProtector,
 ): Promise<Session> {
-  const body = bodySchema.parse(JSON.parse(rawBody));
+  const body = parseStoredBody(rawBody);
   let refreshToken: string | null = null;
   if (body.refreshToken !== null) {
     if (body.refreshToken === "") {
       throw new InvalidSessionError("The refresh token is empty");
     }
-    refreshToken = await tokenProtector.unprotect(body.refreshToken);
+    refreshToken = await unprotectRefreshToken(tokenProtector, body.refreshToken);
   }
   return createSession({
     ...body,
@@ -190,6 +191,72 @@ async function deserializeBody(
     createdAt: new Date(body.createdAt),
     expiresAt: new Date(body.expiresAt),
   });
+}
+
+function parseRow(found: unknown): z.infer<typeof rowSchema> {
+  const parsed = rowSchema.safeParse(found);
+  if (!parsed.success) {
+    throw new Error(INVALID_ROW_MESSAGE);
+  }
+  return parsed.data;
+}
+
+/**
+ * Parses and validates the stored JSON document without forwarding `JSON.parse` or schema
+ * exceptions, which can embed raw snippets of a malformed stored body.
+ */
+function parseStoredBody(rawBody: string): z.infer<typeof bodySchema> {
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(rawBody);
+  } catch {
+    throw new Error(INVALID_BODY_MESSAGE);
+  }
+  const parsed = bodySchema.safeParse(decoded);
+  if (!parsed.success) {
+    throw new Error(INVALID_BODY_MESSAGE);
+  }
+  return parsed.data;
+}
+
+/**
+ * Sanitizes protector exceptions and malformed results at the persistence boundary so raw tokens
+ * or adapter internals never escape into request logs.
+ */
+async function protectRefreshToken(
+  tokenProtector: RefreshTokenProtector,
+  plaintext: string,
+): Promise<string> {
+  let stored: unknown;
+  try {
+    stored = await tokenProtector.protect(plaintext);
+  } catch {
+    throw new Error(PROTECT_FAILED_MESSAGE);
+  }
+  if (typeof stored !== "string" || stored === "") {
+    throw new Error(PROTECT_FAILED_MESSAGE);
+  }
+  return stored;
+}
+
+/**
+ * Sanitizes protector exceptions and malformed results at the persistence boundary so raw stored
+ * payloads or adapter internals never escape into request logs.
+ */
+async function unprotectRefreshToken(
+  tokenProtector: RefreshTokenProtector,
+  stored: string,
+): Promise<string> {
+  let plaintext: unknown;
+  try {
+    plaintext = await tokenProtector.unprotect(stored);
+  } catch {
+    throw new Error(UNPROTECT_FAILED_MESSAGE);
+  }
+  if (typeof plaintext !== "string" || plaintext === "") {
+    throw new Error(UNPROTECT_FAILED_MESSAGE);
+  }
+  return plaintext;
 }
 
 /** Runs synchronous SQLite work as a promise, so its errors reject as a cloud store's would. */

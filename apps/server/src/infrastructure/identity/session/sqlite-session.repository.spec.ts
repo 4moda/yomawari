@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { inspect } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 import { createSession, toSessionId, type Session } from "@yomawari/domain/identity/session.entity";
@@ -53,6 +54,38 @@ function createSyntheticProtector(): {
     return Buffer.from(stored.slice(prefix.length), "base64url").toString("utf8");
   });
   return { protector: { protect, unprotect }, protect, unprotect };
+}
+
+/** Builds a synthetic adapter error carrying a sentinel across message, stack, cause, and props. */
+function createLeakyError(sentinel: string): Error {
+  const inner = new Error(`inner-cause:${sentinel}`);
+  inner.stack = `Error: inner-stack:${sentinel}\n    at fakeAdapter (${sentinel}:1:1)`;
+  const outer = new Error(`adapter-failed:${sentinel}`, { cause: inner }) as Error & {
+    rawPayload?: string;
+  };
+  outer.stack = `Error: outer-stack:${sentinel}\n    at fakeAdapter (${sentinel}:2:2)`;
+  outer.rawPayload = `extra:${sentinel}`;
+  return outer;
+}
+
+/** Verifies an outward error is a fixed safe Error with no cause or sentinel in loggable forms. */
+function expectSanitizedError(
+  error: unknown,
+  expectedMessage: string,
+  sentinels: readonly string[],
+): void {
+  expect(error).toBeInstanceOf(Error);
+  const err = error as Error & { cause?: unknown };
+  expect(err.message).toBe(expectedMessage);
+  expect(err.cause).toBeUndefined();
+  expect(Object.keys(err)).toEqual([]);
+
+  const loggable = inspect(err, { depth: null, showHidden: true });
+  const serialized = JSON.stringify(err, Object.getOwnPropertyNames(err));
+  for (const sentinel of sentinels) {
+    expect(loggable).not.toContain(sentinel);
+    expect(serialized).not.toContain(sentinel);
+  }
 }
 
 describe.each<[string, () => SessionRepository]>([
@@ -425,15 +458,47 @@ describe("SqliteSessionRepository", () => {
     expect(await store.putIfVersion(session("a"), 1)).toEqual({ kind: "conflict" });
   });
 
-  it("throws for a row of the current shape that is not a valid session", async () => {
+  it("throws a fixed safe error without leaking raw body snippets for malformed or invalid stored rows", async () => {
     const db = new DatabaseSync(":memory:");
     const store = new SqliteSessionRepository(db, new UnencryptedLocalRefreshTokenProtector(), now);
-    db.prepare(
-      "INSERT INTO sessions (id, shape, body, expires_at, version) VALUES ('a', 1, '{}', NULL, 1)",
-    ).run();
+    const jsonSentinel = "SENTINEL_MALFORMED_JSON_SECRET_98765";
+    const schemaSentinel = "SENTINEL_INVALID_SCHEMA_SECRET_54321";
 
-    await expect(store.get(toSessionId("a"))).rejects.toThrow();
-    await expect(store.getVersioned(toSessionId("a"))).rejects.toThrow();
+    db.prepare(
+      "INSERT INTO sessions (id, shape, body, expires_at, version) VALUES (?, 1, ?, NULL, 1)",
+    ).run("empty-obj", "{}");
+    db.prepare(
+      "INSERT INTO sessions (id, shape, body, expires_at, version) VALUES (?, 1, ?, NULL, 1)",
+    ).run("bad-json-prefix", `${jsonSentinel} not-json`);
+    db.prepare(
+      "INSERT INTO sessions (id, shape, body, expires_at, version) VALUES (?, 1, ?, NULL, 1)",
+    ).run("bad-json-truncated", `{"refreshToken":"${jsonSentinel}"`);
+    db.prepare(
+      "INSERT INTO sessions (id, shape, body, expires_at, version) VALUES (?, 1, ?, NULL, 1)",
+    ).run(
+      "bad-schema",
+      JSON.stringify({
+        characterId: "not-a-number",
+        characterName: schemaSentinel,
+        refreshToken: schemaSentinel,
+      }),
+    );
+
+    for (const id of ["empty-obj", "bad-json-prefix", "bad-json-truncated", "bad-schema"]) {
+      const getError = await store.get(toSessionId(id)).catch((error: unknown) => error);
+      expectSanitizedError(getError, "Stored session body is invalid", [
+        jsonSentinel,
+        schemaSentinel,
+      ]);
+
+      const versionedError = await store
+        .getVersioned(toSessionId(id))
+        .catch((error: unknown) => error);
+      expectSanitizedError(versionedError, "Stored session body is invalid", [
+        jsonSentinel,
+        schemaSentinel,
+      ]);
+    }
   });
 
   it("calls protect on put/putIfVersion and unprotect on get/getVersioned without persisting plaintext", async () => {
@@ -530,21 +595,32 @@ describe("SqliteSessionRepository", () => {
       new Date("2026-12-07T13:00:00Z").getTime(),
     );
 
-    protect.mockRejectedValueOnce(new Error("token protection backend unavailable"));
+    const protectSentinel = "SENTINEL_PROTECT_ERR_11111";
+    const syncProtectSentinel = "SENTINEL_SYNC_PROTECT_ERR_22222";
+    const unprotectSentinel = "SENTINEL_UNPROTECT_ERR_33333";
+    const malformedResultSentinel = "SENTINEL_MALFORMED_RESULT_44444";
+
+    protect.mockRejectedValueOnce(createLeakyError(`${protectSentinel}:${failingSecret}`));
     const putError = await store
       .put(session("new", { refreshToken: failingSecret }))
       .catch((error: unknown) => error);
-    expect(putError).toBeInstanceOf(Error);
-    expect((putError as Error).message).not.toContain(failingSecret);
+    expectSanitizedError(putError, "Failed to protect session refresh token", [
+      failingSecret,
+      protectSentinel,
+    ]);
     expect(db.prepare("SELECT id FROM sessions WHERE id = ?").get("new")).toBeUndefined();
     expect(db.prepare("SELECT id FROM sessions WHERE id = ?").get("expired")).toBeDefined();
 
-    protect.mockRejectedValueOnce(new Error("token protection backend unavailable"));
+    protect.mockImplementationOnce(() => {
+      throw createLeakyError(`${syncProtectSentinel}:${failingSecret}`);
+    });
     const casError = await store
       .putIfVersion(session("a", { refreshToken: failingSecret }), 1)
       .catch((error: unknown) => error);
-    expect(casError).toBeInstanceOf(Error);
-    expect((casError as Error).message).not.toContain(failingSecret);
+    expectSanitizedError(casError, "Failed to protect session refresh token", [
+      failingSecret,
+      syncProtectSentinel,
+    ]);
     const rowAfterFailedCas = db
       .prepare("SELECT body, version FROM sessions WHERE id = ?")
       .get("a") as { body: string; version: number };
@@ -555,7 +631,8 @@ describe("SqliteSessionRepository", () => {
       version: 1,
     });
 
-    // Unprotect failure (including on an unprotected legacy row) must never fall back to plaintext.
+    // Unprotect failure (including on an unprotected legacy row or a sentinel-bearing adapter error)
+    // must never fall back to plaintext or leak adapter details.
     db.prepare(
       "INSERT INTO sessions (id, shape, body, expires_at, version) VALUES (?, 1, ?, ?, 1)",
     ).run(
@@ -571,24 +648,75 @@ describe("SqliteSessionRepository", () => {
       new Date("2027-01-06T12:00:00Z").getTime(),
     );
     const readError = await store.get(toSessionId("legacy-plain")).catch((error: unknown) => error);
-    expect(readError).toBeInstanceOf(Error);
-    expect((readError as Error).message).not.toContain(failingSecret);
+    expectSanitizedError(readError, "Failed to unprotect session refresh token", [failingSecret]);
 
-    // Empty output from a misbehaving protector also fails closed without leaking the secret.
-    protect.mockResolvedValueOnce("");
-    const emptyProtectError = await store
-      .put(session("empty-out", { refreshToken: failingSecret }))
-      .catch((error: unknown) => error);
-    expect(emptyProtectError).toBeInstanceOf(Error);
-    expect((emptyProtectError as Error).message).not.toContain(failingSecret);
-    expect(db.prepare("SELECT id FROM sessions WHERE id = ?").get("empty-out")).toBeUndefined();
-
-    unprotect.mockResolvedValueOnce("");
-    const emptyUnprotectError = await store
+    unprotect.mockRejectedValueOnce(createLeakyError(`${unprotectSentinel}:${initialSecret}`));
+    const leakyUnprotectError = await store
       .getVersioned(toSessionId("a"))
       .catch((error: unknown) => error);
-    expect(emptyUnprotectError).toBeInstanceOf(Error);
-    expect((emptyUnprotectError as Error).message).not.toContain(initialSecret);
+    expectSanitizedError(leakyUnprotectError, "Failed to unprotect session refresh token", [
+      initialSecret,
+      unprotectSentinel,
+    ]);
+
+    unprotect.mockImplementationOnce(() => {
+      throw createLeakyError(`${unprotectSentinel}:${initialSecret}`);
+    });
+    const syncUnprotectError = await store.get(toSessionId("a")).catch((error: unknown) => error);
+    expectSanitizedError(syncUnprotectError, "Failed to unprotect session refresh token", [
+      initialSecret,
+      unprotectSentinel,
+    ]);
+
+    unprotect.mockRejectedValueOnce(`raw-string-error:${unprotectSentinel}:${initialSecret}`);
+    const nonErrorUnprotectError = await store
+      .get(toSessionId("a"))
+      .catch((error: unknown) => error);
+    expectSanitizedError(nonErrorUnprotectError, "Failed to unprotect session refresh token", [
+      initialSecret,
+      unprotectSentinel,
+    ]);
+
+    // Empty or malformed non-string output from a misbehaving protector fails closed with no write.
+    for (const badResult of [
+      "",
+      null,
+      undefined,
+      123,
+      { raw: malformedResultSentinel },
+    ] as unknown[]) {
+      protect.mockResolvedValueOnce(badResult as string);
+      const badProtectError = await store
+        .put(session("bad-out", { refreshToken: failingSecret }))
+        .catch((error: unknown) => error);
+      expectSanitizedError(badProtectError, "Failed to protect session refresh token", [
+        failingSecret,
+        malformedResultSentinel,
+      ]);
+      expect(db.prepare("SELECT id FROM sessions WHERE id = ?").get("bad-out")).toBeUndefined();
+
+      protect.mockResolvedValueOnce(badResult as string);
+      const badCasProtectError = await store
+        .putIfVersion(session("a", { refreshToken: failingSecret }), 1)
+        .catch((error: unknown) => error);
+      expectSanitizedError(badCasProtectError, "Failed to protect session refresh token", [
+        failingSecret,
+        malformedResultSentinel,
+      ]);
+      expect(
+        (db.prepare("SELECT version FROM sessions WHERE id = ?").get("a") as { version: number })
+          .version,
+      ).toBe(1);
+
+      unprotect.mockResolvedValueOnce(badResult as string);
+      const badUnprotectError = await store
+        .getVersioned(toSessionId("a"))
+        .catch((error: unknown) => error);
+      expectSanitizedError(badUnprotectError, "Failed to unprotect session refresh token", [
+        initialSecret,
+        malformedResultSentinel,
+      ]);
+    }
   });
 
   it("preserves CAS conflict detection when another write commits while protect is in flight", async () => {
