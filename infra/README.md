@@ -104,9 +104,9 @@ When `EnableMonthlyBudget=false` (default), `MonthlyBudgetLimitUsd` (`10`) and `
   ```bash
   mise exec -- yarn check
   ```
-- Offline CloudFormation schema linting in a temporary Python virtualenv (no AWS API calls):
+- Offline CloudFormation schema linting in a temporary Python virtualenv (no AWS API calls; CI runs pinned `cfn-lint==1.63.0` with `--regions ap-northeast-1` on `infra/ci.yaml`, `infra/app-stateful.yaml`, and future `infra/{cmn,ph}/**/*.template.yaml`, while `us-east-1` ACM templates will be handled in a future service-specific follow-up):
   ```bash
-  cfn-lint infra/ci.yaml infra/app-stateful.yaml
+  cfn-lint --regions ap-northeast-1 infra/ci.yaml infra/app-stateful.yaml
   ```
 
 ## `app-stateful.yaml` — Legacy Un-applied Map/Intel Stateful Foundation (B2 #179, superseded by `infra/ph/*`)
