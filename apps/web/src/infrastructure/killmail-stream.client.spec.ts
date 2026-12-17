@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { KillmailObservedFrame } from "./killmail-observed.client";
+import { streamSnapshotSchema } from "./recent-kills.client";
 import {
   emptyKillmailStream,
   mergedLatestKillmails,
@@ -70,6 +71,57 @@ function observe(
 }
 
 describe("killmail stream reducer", () => {
+  it("requires an exact safe snapshot cursor", () => {
+    const value = snapshot(emptyKillmailStream, 10).snapshot;
+    for (const lastSequence of [0, 10, Number.MAX_SAFE_INTEGER]) {
+      expect(streamSnapshotSchema.parse({ ...value, lastSequence }).lastSequence).toBe(
+        lastSequence,
+      );
+    }
+    for (const lastSequence of [undefined, null, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, "10"]) {
+      expect(streamSnapshotSchema.safeParse({ ...value, lastSequence }).success).toBe(false);
+    }
+  });
+
+  it("bounds live payloads during contiguous reception and recovers through the highest sequence", () => {
+    let state = snapshot(emptyKillmailStream, 0);
+    for (let sequence = 1; sequence <= 2100; sequence++) {
+      state = observe(state, [kill(sequence, sequence)]);
+    }
+    expect(state.live.size).toBe(2048);
+    expect(state.received.size).toBe(0);
+    expect(state.knownLast).toBe(2100);
+    expect(state.recoveryThrough).toBe(2100);
+    expect(needsKillmailSnapshot(state)).toBe(true);
+    const lagging = snapshot(state, 2099);
+    expect(lagging.knownLast).toBe(2099);
+    expect(needsKillmailSnapshot(lagging)).toBe(true);
+    expect(needsKillmailSnapshot(snapshot(lagging, 2100))).toBe(false);
+  });
+
+  it("bounds sparse receipt tracking and omitted payloads even when the highest is evicted", () => {
+    const highest = 10_000;
+    const buffered = observe(
+      snapshot(emptyKillmailStream, 0),
+      [],
+      [
+        kill(highest, highest),
+        ...Array.from({ length: 2048 }, (_, index) => kill(index + 2, index + 2)),
+      ],
+    );
+    expect(buffered.received.size).toBe(2048);
+    expect(buffered.received.has(highest)).toBe(false);
+    expect(buffered.omitted.size).toBe(2048);
+    expect(buffered.omitted.has(highest)).toBe(false);
+    expect(buffered.knownLast).toBe(0);
+    expect(buffered.recoveryThrough).toBe(highest);
+    const lagging = snapshot(buffered, highest - 1);
+    expect(lagging.received.size).toBe(0);
+    expect(lagging.omitted.size).toBe(0);
+    expect(needsKillmailSnapshot(lagging)).toBe(true);
+    expect(needsKillmailSnapshot(snapshot(lagging, highest))).toBe(false);
+  });
+
   it("merges notifications received before the first snapshot and orders by occurrence", () => {
     const newer = kill(20, 12);
     const buffered = observe(emptyKillmailStream, [newer, kill(30, 11, "2026-12-17T08:59:00Z")]);
@@ -113,7 +165,11 @@ describe("killmail stream reducer", () => {
       kill(1, 10),
     ]);
 
-    const recovered = snapshot(lagging, 13, kill(1, 10), kill(2, 13));
+    const stillLagging = snapshot(lagging, 13, kill(1, 10), kill(2, 13));
+    expect(stillLagging.knownLast).toBe(13);
+    expect(stillLagging.recoveryThrough).toBe(14);
+    expect(needsKillmailSnapshot(stillLagging)).toBe(true);
+    const recovered = snapshot(stillLagging, 14, kill(1, 10), kill(2, 13), kill(3, 14));
     expect(recovered.knownLast).toBe(14);
     expect(needsKillmailSnapshot(recovered)).toBe(false);
     expect(mergedLatestKillmails(recovered)?.killmails).toEqual(
@@ -134,12 +190,20 @@ describe("killmail stream reducer", () => {
     expect(needsKillmailSnapshot(observe(omitted, [kill(1, 12)]))).toBe(false);
   });
 
-  it("uses the replacement snapshot cursor even when it moves backwards", () => {
-    const initial = snapshot(emptyKillmailStream, 12);
+  it("uses an older snapshot cursor while retaining the newer display snapshot", () => {
+    const initial = snapshot(emptyKillmailStream, 12, kill(2, 12));
     const live = observe(initial, [kill(1, 13)]);
     const behind = snapshot(live, 10);
     expect(behind.knownLast).toBe(10);
+    expect(behind.snapshot).toBe(initial.snapshot);
+    expect(behind.recoveryThrough).toBe(13);
     expect(needsKillmailSnapshot(behind)).toBe(true);
-    expect(mergedLatestKillmails(behind)?.killmails).toEqual([kill(1, 13)]);
+    expect(mergedLatestKillmails(behind)?.killmails).toEqual([kill(2, 12), kill(1, 13)]);
+    const observed = observe(behind, [kill(3, 11), kill(4, 12), kill(5, 14)]);
+    expect(observed.knownLast).toBe(12);
+    expect(observed.live.has(3)).toBe(false);
+    expect(observed.recoveryThrough).toBe(14);
+    expect(needsKillmailSnapshot(snapshot(observed, 13))).toBe(true);
+    expect(needsKillmailSnapshot(snapshot(observed, 14))).toBe(false);
   });
 });
