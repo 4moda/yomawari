@@ -49,10 +49,6 @@ import {
 import { PILOT_PROFILE_SOURCE_TOKEN } from "../application/diplomacy/pilot-profile-source.port";
 import { EsiPilotClient } from "../infrastructure/pilot/esi-pilot.client";
 import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
-import {
-  INGEST_CONTROLLER_TOKEN,
-  IngestController,
-} from "../presentation/ingestion/ingest.controller";
 import { registerCore } from "./core.registry";
 import { registerMemoryStorage } from "./memory.registry";
 
@@ -118,7 +114,6 @@ describe("registerCore", () => {
     expect(container.resolve(LOCATION_CONTROLLER_TOKEN)).toBeInstanceOf(LocationController);
     expect(container.resolve(LOCATION_SOURCE_TOKEN)).toBeInstanceOf(EsiLocationClient);
     expect(container.resolve(ESI_TOKEN_USECASE_TOKEN)).toBeInstanceOf(EsiTokenUseCase);
-    expect(container.resolve(INGEST_CONTROLLER_TOKEN)).toBeInstanceOf(IngestController);
     expect(container.resolve(LOGIN_USECASE_TOKEN)).toBeNull();
   });
 

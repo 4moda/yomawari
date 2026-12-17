@@ -152,11 +152,6 @@ import { EsiAffiliationClient } from "../infrastructure/intel/esi-affiliation.cl
 import { MemoryIntelReportRepository } from "../infrastructure/intel/memory-intel-report.repository";
 import { MemorySpeakerReportRepository } from "../infrastructure/intel/memory-speaker-report.repository";
 import type { ShipNames } from "../infrastructure/intel/ship-name.loader";
-import { INTEL_CONTROLLER_TOKEN, IntelController } from "../presentation/intel/intel.controller";
-import {
-  INGEST_CONTROLLER_TOKEN,
-  IngestController,
-} from "../presentation/ingestion/ingest.controller";
 
 /** Runtime inputs shared across all storage/deployment environments. */
 export const KILLMAIL_EVENTS_TOKEN = createToken<EventEmitter>("activity.KillmailEvents");
@@ -310,7 +305,6 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   });
   container.register(GET_INTEL_REPORTS_USECASE_TOKEN, { useClass: GetIntelReportsUseCase });
   container.register(GET_INTEL_SIGHTINGS_USECASE_TOKEN, { useClass: GetIntelSightingsUseCase });
-  container.register(INTEL_CONTROLLER_TOKEN, { useClass: IntelController });
 
   // Ingestion — composition bridges its ports to Identity and Intel.
   container.register(INGEST_AUTHENTICATOR_TOKEN, {
@@ -345,7 +339,6 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   });
   container.register(SEEN_LINE_REPOSITORY_TOKEN, { useClass: MemorySeenLineRepository });
   container.register(INGEST_EVENTS_USECASE_TOKEN, { useClass: IngestEventsUseCase });
-  container.register(INGEST_CONTROLLER_TOKEN, { useClass: IngestController });
 
   // Health
   container.register(APP_VERSION_TOKEN, { useValue: inputs.version ?? "dev" });
