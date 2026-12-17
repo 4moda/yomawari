@@ -242,14 +242,17 @@ export function connectKillmails(
         settleUnrecovered();
         return;
       }
-      timer = setTimeout(() => void sync(attempt + 1), delay);
+      timer = setTimeout(() => {
+        timer = undefined;
+        void sync(attempt + 1);
+      }, delay);
       emit("syncing");
     }
 
-    function scheduleRecovery() {
+    function scheduleRecovery(emptyBaseline = false) {
       timer ??= setTimeout(() => {
         timer = undefined;
-        if (needsKillmailSnapshot(state)) void sync(0);
+        if (emptyBaseline || needsKillmailSnapshot(state)) void sync(0);
       }, REORDER_MS);
     }
 
@@ -274,6 +277,13 @@ export function connectKillmails(
       }
       const needsSnapshot = needsKillmailSnapshot(state);
       if (!settled) return;
+      if (previous.snapshot === null && unrecovered !== null) {
+        if ((state.maxReceived ?? -1) > (previous.maxReceived ?? -1)) {
+          scheduleRecovery(true);
+          emit("syncing");
+        }
+        return;
+      }
       if (needsSnapshot) {
         if (
           previous.maxReceived !== null &&

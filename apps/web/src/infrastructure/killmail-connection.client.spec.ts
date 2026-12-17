@@ -395,18 +395,38 @@ describe("connectKillmails", () => {
       knownLast: 11,
       unrecovered: { through: 11 },
     });
+    first.event("message", frame([kill(11)]));
+    await h.advance(5_000);
+    expect(h.readLatest).toHaveBeenCalledTimes(3);
+    h.readLatest.mockResolvedValueOnce(snapshot(12));
     first.event("message", frame([kill(12)]));
-    expect(h.update()).toMatchObject({ status: "unavailable", knownLast: 12, liveKillIds: [] });
-    h.readLatest.mockImplementationOnce(() => Promise.resolve(snapshot(12)));
-    first.event("close");
-    await h.advance(1_000);
-    await h.connect();
+    first.event("message", frame([kill(12)]));
+    await h.advance(5_000);
+    expect(h.readLatest).toHaveBeenCalledTimes(4);
     expect(h.update()).toMatchObject({
       status: "live",
       knownLast: 12,
       unrecovered: null,
       liveKillIds: [],
     });
+    first.event("message", frame([kill(13)]));
+    expect(h.update()?.liveKillIds).toEqual([13]);
+    h.stop();
+  });
+
+  it("retries an empty exhausted baseline only on first new progress", async () => {
+    const h = setup();
+    h.readLatest.mockImplementation(() => Promise.resolve(new Response(null, { status: 404 })));
+    const socket = await h.connect();
+    await h.advance(90_000);
+    expect(h.update()).toMatchObject({ knownLast: null, status: "unavailable" });
+    await h.advance(120_000);
+    expect(h.readLatest).toHaveBeenCalledTimes(3);
+    h.readLatest.mockResolvedValueOnce(snapshot(1));
+    socket.event("message", frame([kill(1)]));
+    await h.advance(5_000);
+    expect(h.readLatest).toHaveBeenCalledTimes(4);
+    expect(h.update()).toMatchObject({ status: "live", liveKillIds: [] });
     h.stop();
   });
 
