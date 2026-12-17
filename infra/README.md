@@ -9,7 +9,7 @@ Plain AWS CloudFormation templates for yomawari.
 >
 > - **Split service-specific common templates (`infra/cmn/`, source-only, AWS un-applied):**
 >   - `infra/cmn/iam-role-ci.template.yaml` (stack: `eve-yomawari-cmn-iam-role-ci`)
->   - `infra/cmn/s3-bucket-artifacts.template.yaml` (stack: `eve-yomawari-cmn-s3-bucket-artifacts`)
+>   - `infra/cmn/s3-bucket.template.yaml` (stack: `eve-yomawari-cmn-s3-bucket`)
 >   - `infra/cmn/budgets-budget-cost-alert.template.yaml` (stack: `eve-yomawari-cmn-budgets-budget-cost-alert`)
 >   - These replace legacy `infra/ci.yaml` and its retired unit test `infra/ci.spec.ts`. Validation relies on `cfn-lint` (`cfn-lint==1.63.0`) rather than CFn unit tests.
 > - **Remaining legacy un-applied source (pending next Phase-side B2 split):**
@@ -34,9 +34,10 @@ All taggable resources in `infra/cmn/` carry `Owner: eve` and `Service: yomawari
   - Configure GitHub Environments named `dev` and `prd` (matching the exact lowercase `sub` claims above). If custom OIDC subject templates are enabled on the repository, verify the emitted `sub` claim format before deploying.
   - Production approval implementation (including private-repo alternatives if GitHub Environments Required reviewers is unavailable) remains a separate decision per [docs/cloud/infrastructure-design.md](../docs/cloud/infrastructure-design.md).
 
-### 2. `infra/cmn/s3-bucket-artifacts.template.yaml` (`eve-yomawari-cmn-s3-bucket-artifacts`)
+### 2. `infra/cmn/s3-bucket.template.yaml` (`eve-yomawari-cmn-s3-bucket`)
 
 - **Scope:**
+  - Single consolidated stack for all common S3 buckets of this application (one stack rather than one stack per purpose; Phase-specific web origin and Feed buckets remain separate in `infra/ph/`). Currently only `ArtifactsBucket` exists; any future common buckets would be added here as distinct physical buckets.
   - Private, versioned CI artifact S3 bucket (`ArtifactsBucket`) with collision-safe CloudFormation-generated naming (`BucketName` omitted):
     - `PublicAccessBlockConfiguration` (all four public-access blocks enabled)
     - Default server-side encryption (`SSEAlgorithm: AES256`)
@@ -81,11 +82,11 @@ aws cloudformation deploy \
   --parameter-overrides \
     ExistingGitHubOidcProviderArn=
 
-# 2. Common CI artifacts S3 stack:
+# 2. Common S3 buckets stack (currently ArtifactsBucket):
 aws cloudformation deploy \
   --region ap-northeast-1 \
-  --stack-name eve-yomawari-cmn-s3-bucket-artifacts \
-  --template-file infra/cmn/s3-bucket-artifacts.template.yaml \
+  --stack-name eve-yomawari-cmn-s3-bucket \
+  --template-file infra/cmn/s3-bucket.template.yaml \
   --no-execute-changeset
 
 # 3. Common monthly AWS Budgets cost alert stack (deploy ONLY when opting in after coordinating B1's manual budget and activating Owner/Service cost allocation tags):

@@ -1,8 +1,8 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  yomawari common CI artifacts S3 stack (B2 #179): private, encrypted,
-  versioned, retained S3 bucket with TLS-only access and collision-safe
-  CloudFormation-generated bucket naming.
+  yomawari common S3 buckets stack (B2 #179): consolidated stack for all
+  common S3 buckets (currently ArtifactsBucket only — private, encrypted,
+  versioned, retained, TLS-only access, collision-safe generated naming).
 
 Resources:
   # Private, versioned CI artifact bucket for immutable Lambda bundles and

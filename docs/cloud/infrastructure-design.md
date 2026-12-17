@@ -37,7 +37,7 @@
 | 既存ソース（いずれも AWS 未反映） | 引き継ぎ先（サービス別テンプレート案） | 引き継ぎ内容と扱い |
 |---|---|---|
 | `infra/ci.yaml`（#247・#248） | `infra/cmn/iam-role-ci.template.yaml` | GitHub OIDC プロバイダ（既存再利用オプション含む）、`dev` / `prd` 別デプロイロール。引き受け元は `4moda/yomawari` と対象 Phase に `StringEquals` で限定。 |
-| `infra/ci.yaml`（#248） | `infra/cmn/s3-artifacts.template.yaml` | 非公開・バージョニング有効・暗号化（AES256）・`BucketOwnerEnforced`・TLS 必須・`Retain` 保護の成果物 S3 バケット（未完了マルチパートのみ 7 日で中止）。 |
+| `infra/ci.yaml`（#248） | `infra/cmn/s3-bucket.template.yaml` | 共通 S3 バケットを 1 スタック（`eve-yomawari-cmn-s3-bucket`）に集約（現行は `ArtifactsBucket` のみ）。非公開・バージョニング有効・暗号化（AES256）・`BucketOwnerEnforced`・TLS 必須・`Retain` 保護（未完了マルチパートのみ 7 日で中止）。 |
 | `infra/ci.yaml`（#248） | `infra/cmn/budgets-cost-alert.template.yaml` | 予実管理用の月次コスト通知（オプトイン）。B1（#178）の手動予算との二重管理を避ける方針と「通知のみであり課金上限ではない」前提を維持。 |
 | `infra/app-stateful.yaml`（#249） | `infra/ph/s3-web.template.yaml` | Phase 別の非公開・バージョニング有効・暗号化・TLS 必須・`Retain` 保護の画面オリジン S3 バケット。 |
 | `infra/app-stateful.yaml`（#249） | `infra/ph/dynamodb-table.template.yaml` | Phase 別物理 1 テーブル（`eve-yomawari-prd-table` / `eve-yomawari-dev-table`）。PITR・削除保護・`Retain`・AWS 管理 KMS 暗号化を継承し、スキーマを第 4 節へ統一。 |
