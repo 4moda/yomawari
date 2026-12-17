@@ -16,7 +16,7 @@ Plain AWS CloudFormation templates for yomawari.
 >   - `infra/ph/dynamodb-table.template.yaml` (stack: `eve-yomawari-<Phase>-dynamodb-table`)
 >   - `infra/ph/kms-session-token.template.yaml` (stack: `eve-yomawari-<Phase>-kms-session-token`)
 >   - `infra/ph/sqs-queue-fanout.template.yaml` (stack: `eve-yomawari-<Phase>-sqs-queue-fanout`)
-  - `infra/ph/logs-log-group-api.template.yaml` (stack: `eve-yomawari-<Phase>-logs-log-group`)
+>   - `infra/ph/logs-log-group-api.template.yaml` (stack: `eve-yomawari-<Phase>-logs-log-group`)
 > - **Phase stateless templates (`infra/ph/`, parameterized by explicit `Phase` = `dev` | `prd`):**
 >   - `infra/ph/apigateway-http.template.yaml` (stack: `eve-yomawari-<Phase>-apigateway-http`)
 >   - `infra/ph/lambda-function-api.template.yaml` (stack: `eve-yomawari-<Phase>-lambda-function`)
@@ -114,7 +114,7 @@ Review each generated change set in AWS before executing it.
 
 ## Phase Stateful Templates (`infra/ph/`, B2 #179)
 
-Each Phase template accepts only an explicit required `Phase` parameter (`AllowedValues: ["dev", "prd"]`, **no default** — no `StackPrefix` or fixed constant parameters). Deploy separate stacks per Phase (`eve-yomawari-dev-*` and `eve-yomawari-prd-*`) so `dev` and `prd` never share buckets, tables, KMS keys, or queues.
+Each Phase template requires an explicit `Phase` parameter (`AllowedValues: ["dev", "prd"]`, **no default** — no `StackPrefix` or fixed constant parameters). Deploy separate stacks per Phase (`eve-yomawari-dev-*` and `eve-yomawari-prd-*`) so `dev` and `prd` never share buckets, tables, KMS keys, or queues.
 
 ### 1. `infra/ph/s3-web.template.yaml` (`eve-yomawari-<Phase>-s3-web`)
 
