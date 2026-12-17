@@ -1,6 +1,6 @@
-# 0020 クラウドは AWS のサーバレスにし、素の CloudFormation でサービスごとに分ける
+# 0020 クラウドは AWS のサーバレスにし、素の CloudFormation でサービス別に分ける
 
-- 状態: 案（2026-12-15、イシュー #172。リージョンは利用者が決定）
+- 状態: 改訂（2026-12-17、イシュー #179。初版 2026-12-15 イシュー #172 のスタック分割・命名前提を [infrastructure-design.md](../cloud/infrastructure-design.md) に合わせて更新）
 
 ## 背景
 
@@ -10,11 +10,12 @@
 
 - AWS のサーバレス（CloudFront、API Gateway の HTTP API と WebSocket、Lambda、DynamoDB、S3、SNS、SQS、EventBridge Scheduler、SSM Parameter Store、KMS、AWS Budgets）を採用する。
 - **リージョンは東京（`ap-northeast-1`）のみ**（CloudFront の証明書のみ `us-east-1`）。
-- AWS アカウントは 1 つ。dev と prod は IAM ロールで分け、GitHub Actions は OIDC で指定した環境だけがロールを引き受けられるようにする。
-- テンプレートは素の CloudFormation を使う（SAM・Firehose は使わない）。
-- REST API には **API Gateway HTTP API** を使い、`/api/{proxy+}` で 1 つの Hono Lambda にプロキシする（[ADR 0028](0028-rest-api-defined-by-the-spec.md)）。攻撃や課金暴走への備えとして、API Gateway のスロットリング、各 Lambda の同時実行上限、AWS Budgets アラートを必ず設定する。
-- サービスは Feed と Map/Intel の 2 つ。どちらも dev と prod を持ち、Map/Intel がつながるのは本番の Feed のみとする。
-- スタックはサービスと環境ごとに、Stateful（永続資源）・Stateless（アプリ本体、インプレース更新）・Edge（CloudFront）に分ける（[architecture.md](../cloud/architecture.md#スタック)）。
+- AWS アカウントは 1 つ。`Phase`（`prd` / `dev`）と GitHub Environment（同名）を揃え、GitHub Actions は OIDC の短期認証で指定リポジトリ・対象 Phase だけがロールを引き受けられるようにする。初回 OIDC・ロールおよび EVE シークレットの登録は Taiga が手動で行い、秘密値は CFn Outputs・GitHub・成果物・ログに出さず、必要な Lambda だけが実行時に取得する。
+- テンプレートは素の CloudFormation を使う（SAM・Firehose・任意のネストスタックは使わない）。
+- **スタック分割（2026-12-17 改訂、旧 Stateful/Stateless/Edge の 3 層分割を置き換え）:** AWS サービス別の独立 YAML（`infra/<cmn|ph>/<AWSサービス>-<主要機能>[-<用途>].template.yaml`）に分け、定数はパラメータ化しない。スタック名は `eve-yomawari-<prd|dev|cmn>-<AWSサービス>-<主要機能>[-<version>]`（`-<version>` はリリースで入れ替えるもののみ）、予実管理タグは `Owner: eve` と `Service: yomawari` を付与する。`infra` は必要時のみ更新し、`Export` は使わずアプリデプロイ時に必須 Outputs を Phase 明示で読む（欠損時は停止）。SSM は独立管理する設定向けとする。CFn のユニットテストは廃止し、lint・スキーマ検証を残す（詳細: [infrastructure-design.md](../cloud/infrastructure-design.md)）。
+- **DynamoDB（2026-12-17 確定）:** Phase ごとに物理 1 テーブル（`eve-yomawari-prd-table` / `eve-yomawari-dev-table`）とし、`pk` / `sk` / `ttl` で論理分離する。必要なアクセスパターンに限り `gsi1`、`gsi2` …を設け、Phase をまたぐ DynamoDB アクセスは行わない。
+- REST API には **API Gateway HTTP API** を使い、`/api/{proxy+}` で 1 つの Hono Lambda にプロキシする（[ADR 0028](0028-rest-api-defined-by-the-spec.md)）。攻撃や課金暴走への備えとして、API Gateway（HTTP / WebSocket）のスロットリング、各 Lambda の予約同時実行上限、AWS Budgets アラートを必ず設定する。
+- サービスは Feed と Map/Intel の 2 つ。Map/Intel は `dev`・`prd` ともに本番 Feed の非公開 S3 成果物（`/killmails/*`）を CloudFront OAC 経由で読むアクセス境界を維持する。
 
 ## 理由と結果
 
