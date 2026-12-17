@@ -44,6 +44,11 @@ export const latestSchema = z.object({
   }),
 });
 
+/** The stream requires the cursor; the existing polling client accepts older files without it. */
+export const streamSnapshotSchema = latestSchema.extend({
+  lastSequence: z.number().int().nonnegative(),
+});
+
 export async function loadRecentKills(
   fetchFn: typeof fetch,
   minutes: ReportMinutes,
