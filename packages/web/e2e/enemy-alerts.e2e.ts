@@ -5,6 +5,16 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   page,
 }) => {
   test.setTimeout(90_000);
+  // Fixed clock keeps the masked SVG report-age labels at canonical widths (Segoe UI's "4" and "7"
+  // shift SVG <text> bounds by ~1px even with tabular-nums), while timers still run in real time.
+  const rawNow = Math.floor(Date.now() / 1000) * 1000;
+  // Stay clear of UTC midnight so appendIntelLog keeps writing to one day's log file.
+  let clockNow = rawNow % 86_400_000 > 86_400_000 - 60_000 ? rawNow - 60_000 : rawNow;
+  await page.clock.setFixedTime(clockNow);
+  const advanceClock = async (ms: number) => {
+    clockNow += ms;
+    await page.clock.setFixedTime(clockNow);
+  };
   await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
       json: {
@@ -15,7 +25,7 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
           characterName: "Some Pilot",
           scopes: [],
           createdAt: "2026-12-08T12:00:00.000Z",
-          expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+          expiresAt: new Date(clockNow + 30 * 86_400_000).toISOString(),
         },
       },
     }),
@@ -80,7 +90,7 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   await useSyntheticLogFolder(page);
   const say = (text: string, ageSeconds = 0) =>
     appendIntelLog(page, "North Intel", [
-      { text, time: new Date(Date.now() - ageSeconds * 1000).toISOString() },
+      { text, time: new Date(clockNow - ageSeconds * 1000).toISOString() },
     ]);
   await page.goto("/");
   const map = page.getByRole("img", { name: "Universe map" });
@@ -91,7 +101,7 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
     {
       text: "Channel changed to Local : Jita",
       speaker: "EVE System",
-      time: new Date().toISOString(),
+      time: new Date(clockNow).toISOString(),
     },
   ]);
   const enable = page.getByRole("button", { name: "Sound off — click to enable" });
@@ -123,6 +133,7 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
     Object.defineProperty(document, "hidden", { configurable: true, value: true });
     document.dispatchEvent(new Event("visibilitychange"));
   });
+  await advanceClock(1_000);
   await say("New Caldari  Loki x2");
   await expect(alerts.getByRole("listitem")).toContainText("New Caldari", { timeout: 25_000 });
   await expect(alerts.getByRole("listitem")).toContainText("Loki");
@@ -134,10 +145,12 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   });
   // The character's own system: the other sound, and its card on top.
   const before = (await played()).length;
+  await advanceClock(2_000);
   await say("Jita  Stratios x2");
   await expect(alerts.getByRole("listitem")).toHaveCount(2, { timeout: 15_000 });
   await expect(alerts.getByRole("listitem").first()).toContainText("Jita");
   await expect.poll(async () => (await played()).length - before).toBe(4);
+  await expect(map.locator("text", { hasText: /0:18$/ })).toBeVisible();
   await page.mouse.move(0, 0);
   // The masks are as wide as the ages, which count up: with digits of one width they stay put.
   await page.addStyleTag({ content: "* { font-variant-numeric: tabular-nums !important; }" });
@@ -166,15 +179,17 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
 
   // Losing Local leaves fallback distance available, but an in-range report plays no sound.
   const beforeFallback = (await played()).length;
+  await advanceClock(1_000);
   await appendIntelLog(page, "Local", [
     {
       text: "Unsupported movement event",
       speaker: "EVE System",
-      time: new Date().toISOString(),
+      time: new Date(clockNow).toISOString(),
     },
   ]);
   await expect(page.getByText("Location from ESI")).toBeVisible();
   await expect(alerts.getByRole("listitem")).toHaveCount(0);
+  await advanceClock(1_000);
   await say("Perimeter  Rook x2");
   await expect(own.getByRole("region", { name: "Recent reports" })).toContainText("Rook", {
     timeout: 15_000,
@@ -185,17 +200,19 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   await expect(alerts.getByRole("listitem")).toHaveCount(0);
   expect(await played()).toHaveLength(beforeFallback);
   // Appending a verified movement to the same Local log restores Local without replacing the file.
+  await advanceClock(1_000);
   await appendIntelLog(page, "Local", [
     {
       text: "Channel changed to Local : Jita",
       speaker: "EVE System",
-      time: new Date().toISOString(),
+      time: new Date(clockNow).toISOString(),
     },
   ]);
   await expect(page.getByText("Location from ESI")).toHaveCount(0, { timeout: 25_000 });
   await expect(page.getByText("Location from Local")).toBeVisible();
   await expect(alerts.getByRole("listitem")).toHaveCount(0);
   expect(await played()).toHaveLength(beforeFallback);
+  await advanceClock(1_000);
   await say("New Caldari  Hawk x2");
   await expect(alerts.getByRole("listitem")).toContainText("Hawk", { timeout: 15_000 });
   await expect.poll(async () => (await played()).length).toBeGreaterThan(beforeFallback);
