@@ -7,7 +7,7 @@ import {
   type SessionId,
 } from "@yomawari/domain/identity/session.entity";
 import { ESI_TOKEN_USECASE_TOKEN, type EsiTokenUseCase } from "./esi-token.usecase";
-import { EVE_SSO_TOKEN, type EveSso } from "./eve-sso.port";
+import { EVE_SSO_TOKEN, SsoInvalidGrantError, type EveSso } from "./eve-sso.port";
 import { SESSION_REPOSITORY_TOKEN, type SessionRepository } from "./session-repository.port";
 import { SESSION_SECRETS_TOKEN, type SessionSecrets } from "./session-secrets.port";
 
@@ -57,7 +57,11 @@ export class SessionUseCase {
     try {
       await this.sso.revoke(refreshToken);
     } catch (error) {
-      console.warn("Could not revoke the refresh token at EVE SSO:", error);
+      // Never log raw error objects/messages or tokens; only a fixed reason code.
+      const reason = error instanceof SsoInvalidGrantError ? "invalid_grant" : "revoke_failed";
+      console.warn(
+        `EVE SSO refresh token revocation failed (event=sso_token_revoke_failed, reason=${reason})`,
+      );
     }
   }
 }

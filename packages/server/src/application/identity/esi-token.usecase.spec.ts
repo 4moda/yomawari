@@ -975,4 +975,31 @@ describe("EsiTokenUseCase", () => {
     expect(refresh).toHaveBeenCalledTimes(2);
     warn.mockRestore();
   });
+
+  it("logs only fixed diagnostic metadata and never raw error messages or tokens on invalid_grant", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const refreshTokenSentinel = "SENTINEL_REFRESH_TOKEN_777";
+    const errorMessageSentinel = "SENTINEL_INVALID_GRANT_MSG_888";
+    const sessions = fakeSessions([makeSession({ refreshToken: refreshTokenSentinel })]);
+    const refresh = vi
+      .fn<EveSso["refresh"]>()
+      .mockRejectedValue(
+        new SsoInvalidGrantError(`${errorMessageSentinel} token=${refreshTokenSentinel}`),
+      );
+    const useCase = new EsiTokenUseCase(sessions, fakeSso(refresh), () => DURING);
+
+    expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    const args = warn.mock.calls[0] ?? [];
+    expect(args).toEqual([
+      "EVE SSO refresh token rejected (event=esi_token_refresh_rejected, reason=invalid_grant, characterId=90000001)",
+    ]);
+    for (const arg of args) {
+      expect(arg).not.toBeInstanceOf(Error);
+    }
+    const serialized = JSON.stringify(args);
+    expect(serialized).not.toContain(errorMessageSentinel);
+    expect(serialized).not.toContain(refreshTokenSentinel);
+    warn.mockRestore();
+  });
 });

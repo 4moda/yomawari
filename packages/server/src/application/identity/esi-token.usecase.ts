@@ -171,7 +171,6 @@ export class EsiTokenUseCase {
           session.refreshToken,
           session.characterId,
           generation,
-          error,
           attempt < MAX_INVALID_GRANT_RETRIES,
         );
         if (recovery !== null) {
@@ -279,7 +278,6 @@ export class EsiTokenUseCase {
     deadToken: string,
     characterId: CharacterId,
     generation: number,
-    error: SsoInvalidGrantError,
     canRetry: boolean,
   ): Promise<VersionedSession | null> {
     this.cache.delete(sessionId);
@@ -308,9 +306,9 @@ export class EsiTokenUseCase {
     }
 
     this.recordRejectedRefresh(sessionId, latest.version, latest.session.expiresAt);
-    // Never log tokens; the message holds only CCP's status and error code.
+    // Never log tokens or raw error messages; only fixed reason and character id.
     console.warn(
-      `Refresh token for character ${String(characterId)} was rejected by EVE SSO: ${error.message}`,
+      `EVE SSO refresh token rejected (event=esi_token_refresh_rejected, reason=invalid_grant, characterId=${String(characterId)})`,
     );
     return null;
   }

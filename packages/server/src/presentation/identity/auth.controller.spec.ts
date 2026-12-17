@@ -142,30 +142,75 @@ describe("AuthController", () => {
         redirect: `${WEB}/?login=failed`,
         session: null,
       });
-      expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/^EVE SSO login failed: /));
+      expect(console.warn).toHaveBeenCalledWith(
+        expect.stringMatching(/^EVE SSO login failed \(event=sso_login_failed, reason=/),
+      );
     },
   );
 
-  it("logs CCP's error code for a declined login, but only a plain word", async () => {
+  it("logs only allowlisted OAuth callback error codes and never arbitrary regex-matching query values", async () => {
     await controller().callback({ error: "access_denied", state: "st" }, pending);
+    await controller().callback({ error: "synthetic_secret_sentinel", state: "st" }, pending);
     await controller().callback({ error: "<script>\nfake log line", state: "st" }, pending);
 
     expect(console.warn).toHaveBeenNthCalledWith(
       1,
-      "EVE SSO login failed: The callback has no code (CCP returned access_denied)",
+      "EVE SSO login failed (event=sso_login_failed, reason=missing_code, oauth_error=access_denied)",
     );
     expect(console.warn).toHaveBeenNthCalledWith(
       2,
-      "EVE SSO login failed: The callback has no code",
+      "EVE SSO login failed (event=sso_login_failed, reason=missing_code)",
     );
+    expect(console.warn).toHaveBeenNthCalledWith(
+      3,
+      "EVE SSO login failed (event=sso_login_failed, reason=missing_code)",
+    );
+    const serialized = JSON.stringify(vi.mocked(console.warn).mock.calls);
+    expect(serialized).not.toContain("synthetic_secret_sentinel");
+    expect(serialized).not.toContain("<script>");
   });
 
-  it("sends the browser back with login=failed when the session store fails, and logs it", async () => {
+  it("never logs raw exchange errors, query codes/states, or cookies on SSO callback failure", async () => {
+    const sentinelSso: EveSso = {
+      ...sso,
+      exchangeCode: () => Promise.reject(new Error("SENTINEL_EXCHANGE_ERR_555")),
+    };
+    const sessions = fakeSessions();
+    const secrets = fakeSecrets();
+    const auth = new AuthController(
+      new LoginUseCase(sentinelSso, sessions, secrets),
+      new SessionUseCase(sessions, secrets, sentinelSso),
+      WEB,
+    );
+
+    const result = await auth.callback(
+      {
+        code: "SENTINEL_CODE_666",
+        state: "st",
+        error: "synthetic_provider_error_sentinel",
+      },
+      { login: "st.SENTINEL_VERIFIER_777", session: "SENTINEL_OLD_SESSION_888" },
+    );
+
+    expect(result).toEqual({ redirect: `${WEB}/?login=failed`, session: null });
+    expect(console.warn).toHaveBeenCalledTimes(1);
+    expect(console.warn).toHaveBeenCalledWith(
+      "EVE SSO login failed (event=sso_login_failed, reason=code_exchange_failed)",
+    );
+    const serialized = JSON.stringify(vi.mocked(console.warn).mock.calls);
+    expect(serialized).not.toContain("SENTINEL_EXCHANGE_ERR_555");
+    expect(serialized).not.toContain("SENTINEL_CODE_666");
+    expect(serialized).not.toContain("SENTINEL_VERIFIER_777");
+    expect(serialized).not.toContain("SENTINEL_OLD_SESSION_888");
+    expect(serialized).not.toContain("synthetic_provider_error_sentinel");
+  });
+
+  it("sends the browser back with login=failed when the session store fails, logging only a fixed reason", async () => {
     const broken: SessionRepository = {
       get: () => Promise.resolve(null),
       getVersioned: () => Promise.resolve(null),
-      put: () => Promise.reject(new Error("database is locked")),
-      putIfVersion: () => Promise.reject(new Error("database is locked")),
+      put: () => Promise.reject(new Error("SENTINEL_DB_LOCKED_999")),
+      putIfVersion: () => Promise.reject(new Error("SENTINEL_DB_LOCKED_999")),
       delete: () => Promise.resolve(),
     };
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -176,10 +221,15 @@ describe("AuthController", () => {
         session: null,
       },
     );
+    expect(log).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledWith(
-      "EVE SSO login failed while saving the session:",
-      expect.any(Error),
+      "EVE SSO login failed (event=sso_login_failed, reason=session_save_failed)",
     );
+    const args = log.mock.calls[0] ?? [];
+    for (const arg of args) {
+      expect(arg).not.toBeInstanceOf(Error);
+    }
+    expect(JSON.stringify(args)).not.toContain("SENTINEL_DB_LOCKED_999");
   });
 
   it("says who is logged in: nobody, and clears a cookie of no session", async () => {
@@ -217,7 +267,7 @@ describe("AuthController", () => {
       .fn<EsiTokenUseCase["getAccessToken"]>()
       .mockResolvedValueOnce(sampleToken)
       .mockResolvedValueOnce(null)
-      .mockRejectedValueOnce(new Error("EVE SSO answered 400 (invalid_grant)"));
+      .mockRejectedValueOnce(new Error("SENTINEL_REFRESH_ERR_12345"));
     const auth = controller(true, fakeSessions(), { getAccessToken });
     await auth.callback({ code: "good", state: "st" }, pending);
 
@@ -238,14 +288,17 @@ describe("AuthController", () => {
       clearSession: false,
     });
 
-    // Upstream/revoked refresh failure logs warning without secrets and falls back gracefully.
+    // Upstream/revoked refresh failure logs fixed diagnostic metadata without raw errors or secrets.
     expect(await auth.esiToken({ login: undefined, session: "secret-1" })).toEqual({
       token: null,
       clearSession: false,
       refreshFailed: true,
     });
     expect(console.warn).toHaveBeenCalledWith(
-      "Could not refresh ESI access token for character 90000001: EVE SSO answered 400 (invalid_grant)",
+      "EVE SSO access token refresh failed (event=esi_token_refresh_failed, reason=refresh_failed, characterId=90000001)",
+    );
+    expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain(
+      "SENTINEL_REFRESH_ERR_12345",
     );
   });
 
