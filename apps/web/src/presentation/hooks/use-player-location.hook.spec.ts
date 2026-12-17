@@ -87,7 +87,7 @@ describe("usePlayerLocation", () => {
     expect(api.current).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the last place and waits longer after each failure, up to a minute", async () => {
+  it("forgets the last place and waits longer after each failure, up to a minute", async () => {
     const api = fakeApi(jita, unavailable);
     const { result } = show(api);
     await wait(0);
@@ -106,7 +106,7 @@ describe("usePlayerLocation", () => {
       await wait(1);
       expect(api.current).toHaveBeenCalledTimes(calls);
     }
-    expect(result.current).toEqual({ status: "located", systemId: 30000142 });
+    expect(result.current).toEqual({ status: "unknown" });
   });
 
   it("goes back to the usual pace after an answer, also when the call throws", async () => {

@@ -28,6 +28,16 @@ function fixture() {
 }
 
 describe("readLocalMove", () => {
+  it("reads only the newest candidate even with many older files", async () => {
+    const { files, folder, read } = fixture();
+    for (let day = 1; day < 14; day++) {
+      files[`Local_202612${String(day).padStart(2, "0")}_010000_42.txt`] = blob(header + move);
+    }
+    expect((await readLocalMove(folder, 42, () => true)).status).toBe("move");
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledWith(name);
+  });
+
   it("opens only the selected character's candidates and returns only a movement", async () => {
     const { files, folder, read, askToRead } = fixture();
     files["Local_20261214_020000_43.txt"] = blob(header + move);

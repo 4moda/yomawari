@@ -25,8 +25,8 @@ function same(a: PlayerLocation, b: PlayerLocation): boolean {
 /**
  * Where the logged-in character is, asked again every few seconds. Nothing is asked while logged
  * out, or while the tab is hidden with neither `ownWindow` (the feed's window, which counts jumps
- * from here) open nor a `background` timer (alerts). A failure (503, no network) keeps the last known place and
- * doubles the wait, up to a minute. `scopeMissing` and 401 end the asking: only a new login (which
+ * from here) open nor a `background` timer (alerts). A failure (503, no network) clears the last
+ * place and doubles the wait, up to a minute. `scopeMissing` and 401 end the asking: only a new login (which
  * loads the page again) changes them.
  */
 export function usePlayerLocation(
@@ -74,6 +74,7 @@ export function usePlayerLocation(
         learn({ status: "scopeMissing" });
         ended = true;
       } else {
+        learn(UNKNOWN);
         wait = Math.min(wait * 2, LOCATION_MAX_WAIT_MS);
       }
       if (!ended && timer.wanted()) timer.start(wait);

@@ -35,7 +35,9 @@ async function read(
     if (!isActive()) return stale();
     if (!(await folder.mayRead())) return { status: "permission" };
     const names = await folder.fileNames();
-    const candidates: { name: string; headerPrefix: string; file: Blob }[] = [];
+    let newest: { name: string; time: number } | undefined;
+    let ambiguous = false;
+    let count = 0;
     for (const name of names) {
       if (!isActive()) return stale();
       const metadata = parseLogFileName(name);
@@ -45,27 +47,24 @@ async function read(
         !isLocalChannel(metadata.prefix)
       )
         continue;
-      const file = await folder.read(name);
-      const bytes = await file.slice(0, HEADER_BYTES).arrayBuffer();
-      const prefix = decodeLog(bytes.slice(0, bytes.byteLength & ~1));
-      candidates.push({ name, headerPrefix: prefix, file });
+      if (!Number.isFinite(metadata.startedAt)) return { status: "unrecognized" };
+      count++;
+      if (newest === undefined || metadata.startedAt > newest.time) {
+        newest = { name, time: metadata.startedAt };
+        ambiguous = false;
+      } else if (metadata.startedAt === newest.time) {
+        ambiguous = true;
+      }
     }
     if (!isActive()) return stale();
+    if (newest === undefined) return { status: "missing" };
+    if (ambiguous) return { status: "unrecognized" };
+    const file = await folder.read(newest.name);
+    const bytes = await file.slice(0, HEADER_BYTES).arrayBuffer();
+    const prefix = decodeLog(bytes.slice(0, bytes.byteLength & ~1));
+    const candidates = [{ name: newest.name, headerPrefix: prefix }];
     const selected = selectLocalLog(candidates, characterId);
-    if (selected === null) return { status: "missing" };
-    const selectedTime = parseLogFileName(selected)?.startedAt ?? -Infinity;
-    // An unverified newer file may be a rotation whose header is still being written.
-    if (
-      candidates.some(
-        (candidate) =>
-          candidate.name !== selected &&
-          (parseLogFileName(candidate.name)?.startedAt ?? -Infinity) >= selectedTime,
-      )
-    ) {
-      return { status: "unrecognized" };
-    }
-    const file = candidates.find((candidate) => candidate.name === selected)?.file;
-    if (file === undefined) return { status: "missing" };
+    if (selected === null) return { status: count > 1 ? "unrecognized" : "missing" };
     if (file.size % 2 !== 0) return { status: "unrecognized" };
     const end = file.size;
     const start = Math.max(0, end - TAIL_BYTES);

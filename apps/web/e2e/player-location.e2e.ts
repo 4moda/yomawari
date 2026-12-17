@@ -1,6 +1,16 @@
 import { expect, mockEventStream, test } from "./support/browser.fixture";
 import { openSearch } from "./support/system-search";
 
+test("a real test-server login without location permission offers to log in again", async ({
+  page,
+}) => {
+  await page.unroute("**/api/v1/characters/*/location");
+  await page.goto("/");
+  await expect(page.getByRole("banner")).toContainText("Test Pilot");
+  await expect(page.getByRole("link", { name: "Log in again" })).toBeVisible();
+  await expect(page.getByTestId("pilot-marker")).toHaveCount(0);
+});
+
 test("the universe map marks the player, follows and selects it until dragged away (server mocked)", async ({
   page,
 }) => {
