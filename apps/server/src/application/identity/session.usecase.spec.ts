@@ -34,11 +34,36 @@ function fakeSessions(
   saved = session("refresh-1"),
 ): SessionRepository & { saved: Map<SessionId, Session> } {
   const sessions = new Map<SessionId, Session>([[saved.id, saved]]);
+  const versions = new Map<SessionId, number>([[saved.id, 1]]);
   return {
     saved: sessions,
     get: (id) => Promise.resolve(sessions.get(id) ?? null),
-    put: (s) => Promise.resolve(void sessions.set(s.id, s)),
-    delete: (id) => Promise.resolve(void sessions.delete(id)),
+    getVersioned: (id) => {
+      const found = sessions.get(id);
+      const version = versions.get(id);
+      return Promise.resolve(
+        found !== undefined && version !== undefined ? { session: found, version } : null,
+      );
+    },
+    put: (s) => {
+      sessions.set(s.id, s);
+      versions.set(s.id, (versions.get(s.id) ?? 0) + 1);
+      return Promise.resolve();
+    },
+    putIfVersion: (s, expectedVersion) => {
+      if (!sessions.has(s.id) || versions.get(s.id) !== expectedVersion) {
+        return Promise.resolve({ kind: "conflict" });
+      }
+      const version = expectedVersion + 1;
+      sessions.set(s.id, s);
+      versions.set(s.id, version);
+      return Promise.resolve({ kind: "updated", version });
+    },
+    delete: (id) => {
+      sessions.delete(id);
+      versions.delete(id);
+      return Promise.resolve();
+    },
   };
 }
 

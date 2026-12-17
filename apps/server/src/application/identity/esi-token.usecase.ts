@@ -13,10 +13,17 @@ import {
   type EveSso,
   type SsoRefreshedToken,
 } from "./eve-sso.port";
-import { SESSION_REPOSITORY_TOKEN, type SessionRepository } from "./session-repository.port";
+import {
+  SESSION_REPOSITORY_TOKEN,
+  type SessionRepository,
+  type VersionedSession,
+} from "./session-repository.port";
 
 /** Refresh an access token once less than 60 seconds of its lifetime remains. */
 export const ACCESS_TOKEN_REFRESH_MARGIN_MS = 60_000;
+
+/** Bound retries on `invalid_grant` when a concurrent instance rotated the refresh token. */
+const MAX_INVALID_GRANT_RETRIES = 1;
 
 /** A fresh ESI access token for a logged-in session, with its character and granted scopes. */
 export interface EsiAccessToken {
@@ -95,98 +102,186 @@ export class EsiTokenUseCase {
       return null;
     }
 
-    const session = await this.sessions.get(sessionId);
-    if (session === null) {
-      this.cache.delete(sessionId);
-      return null;
-    }
-    if (!isSessionActive(session, this.now())) {
-      this.cache.delete(sessionId);
-      await this.sessions.delete(sessionId);
-      return null;
-    }
-    if (session.refreshToken === null) {
-      this.cache.delete(sessionId);
-      return null;
-    }
+    let stored = await this.sessions.getVersioned(sessionId);
 
-    let refreshed: SsoRefreshedToken;
-    try {
-      refreshed = await this.sso.refresh(session.refreshToken);
-    } catch (error) {
-      if (!(error instanceof SsoInvalidGrantError)) throw error;
-      // Never log tokens; the message holds only CCP's status and error code.
-      console.warn(
-        `Dropping the refresh token of character ${String(session.characterId)}: ${error.message}`,
-      );
-      await this.dropRefreshToken(sessionId, session.refreshToken, generation);
-      return null;
-    }
-    if ((this.evictedGeneration.get(sessionId) ?? 0) !== generation) return null;
-    if (refreshed.characterId !== session.characterId) {
-      this.cache.delete(sessionId);
-      throw new Error(
-        `Refreshed token character ${String(refreshed.characterId)} does not match session character ${String(session.characterId)}`,
-      );
-    }
-
-    // Re-check the repository so a session deleted during sso.refresh (e.g. concurrent logout)
-    // is never resurrected by a late write-back.
-    const current = await this.sessions.get(sessionId);
-    if (
-      current === null ||
-      !isSessionActive(current, this.now()) ||
-      current.characterId !== session.characterId ||
-      (this.evictedGeneration.get(sessionId) ?? 0) !== generation
-    ) {
-      this.cache.delete(sessionId);
-      return null;
-    }
-
-    const nextRefreshToken = refreshed.refreshToken ?? current.refreshToken;
-    const scopesChanged = !sameScopes(current.scopes, refreshed.scopes);
-    if (nextRefreshToken !== current.refreshToken || scopesChanged) {
-      const updated = createSession({
-        ...current,
-        refreshToken: nextRefreshToken,
-        scopes: refreshed.scopes,
-      });
-      await this.sessions.put(updated);
-      if ((this.evictedGeneration.get(sessionId) ?? 0) !== generation) {
+    for (let attempt = 0; attempt <= MAX_INVALID_GRANT_RETRIES; attempt += 1) {
+      if (stored === null) {
+        this.cache.delete(sessionId);
+        return null;
+      }
+      const { session, version } = stored;
+      if (!isSessionActive(session, this.now())) {
         this.cache.delete(sessionId);
         await this.sessions.delete(sessionId);
         return null;
       }
+      if (session.refreshToken === null) {
+        this.cache.delete(sessionId);
+        return null;
+      }
+
+      let refreshed: SsoRefreshedToken;
+      try {
+        refreshed = await this.sso.refresh(session.refreshToken);
+      } catch (error) {
+        if (!(error instanceof SsoInvalidGrantError)) throw error;
+        const recovery = await this.handleInvalidGrant(
+          sessionId,
+          session.refreshToken,
+          session.characterId,
+          generation,
+          error,
+          attempt < MAX_INVALID_GRANT_RETRIES,
+        );
+        if (recovery !== null) {
+          stored = recovery;
+          continue;
+        }
+        return null;
+      }
+
+      if (this.wasEvicted(sessionId, generation)) {
+        this.cache.delete(sessionId);
+        return null;
+      }
+      if (refreshed.characterId !== session.characterId) {
+        this.cache.delete(sessionId);
+        throw new Error(
+          `Refreshed token character ${String(refreshed.characterId)} does not match session character ${String(session.characterId)}`,
+        );
+      }
+
+      const nextRefreshToken = refreshed.refreshToken ?? session.refreshToken;
+      const scopesChanged = !sameScopes(session.scopes, refreshed.scopes);
+      let effectiveExpiresAtMs = session.expiresAt.getTime();
+
+      if (nextRefreshToken !== session.refreshToken || scopesChanged) {
+        if (!isSessionActive(session, this.now())) {
+          this.cache.delete(sessionId);
+          return null;
+        }
+        const updated = createSession({
+          ...session,
+          refreshToken: nextRefreshToken,
+          scopes: refreshed.scopes,
+        });
+        const write = await this.sessions.putIfVersion(updated, version);
+        if (this.wasEvicted(sessionId, generation)) {
+          this.cache.delete(sessionId);
+          if (write.kind === "updated") await this.sessions.delete(sessionId);
+          return null;
+        }
+        if (write.kind === "conflict") {
+          // Another writer deleted, revoked, or rotated the session while we refreshed.
+          // Re-read without overwriting newer state: return null if ended/revoked, or return our
+          // fresh access token if the session is still active with a rotated token.
+          const latest = await this.sessions.getVersioned(sessionId);
+          if (
+            latest === null ||
+            !isSessionActive(latest.session, this.now()) ||
+            latest.session.characterId !== session.characterId ||
+            latest.session.refreshToken === null ||
+            this.wasEvicted(sessionId, generation)
+          ) {
+            this.cache.delete(sessionId);
+            return null;
+          }
+          effectiveExpiresAtMs = latest.session.expiresAt.getTime();
+        }
+      } else {
+        // No write needed, but re-check the repository so a session deleted or revoked during
+        // sso.refresh is never cached or returned.
+        const latest = await this.sessions.getVersioned(sessionId);
+        if (
+          latest === null ||
+          !isSessionActive(latest.session, this.now()) ||
+          latest.session.characterId !== session.characterId ||
+          latest.session.refreshToken === null ||
+          this.wasEvicted(sessionId, generation)
+        ) {
+          this.cache.delete(sessionId);
+          return null;
+        }
+        effectiveExpiresAtMs = latest.session.expiresAt.getTime();
+      }
+
+      const scopes = Object.freeze([...refreshed.scopes]);
+      // Never cache an access token past the session's own expiry.
+      const effectiveExpiresAt = new Date(
+        Math.min(refreshed.expiresAt.getTime(), effectiveExpiresAtMs),
+      );
+      const token: EsiAccessToken = {
+        accessToken: refreshed.accessToken,
+        scopes,
+        characterId: session.characterId,
+      };
+      this.cache.set(sessionId, { ...token, expiresAt: effectiveExpiresAt });
+      return token;
     }
 
-    const scopes = Object.freeze([...refreshed.scopes]);
-    // Never cache an access token past the session's own expiry.
-    const effectiveExpiresAt = new Date(
-      Math.min(refreshed.expiresAt.getTime(), current.expiresAt.getTime()),
-    );
-    const token: EsiAccessToken = {
-      accessToken: refreshed.accessToken,
-      scopes,
-      characterId: current.characterId,
-    };
-    this.cache.set(sessionId, { ...token, expiresAt: effectiveExpiresAt });
-    return token;
+    return null;
   }
 
-  /** Removes a dead refresh token, unless the session was logged out or changed meanwhile. */
-  private async dropRefreshToken(
+  /**
+   * Handles CCP's `invalid_grant` (ADR 0024): re-reads the session first so a concurrent token
+   * rotation is retried instead of dropped, and conditionally clears `refreshToken` only when the
+   * same dead token is still stored at the observed version.
+   */
+  private async handleInvalidGrant(
     sessionId: SessionId,
     deadToken: string,
+    characterId: CharacterId,
     generation: number,
-  ): Promise<void> {
+    error: SsoInvalidGrantError,
+    canRetry: boolean,
+  ): Promise<VersionedSession | null> {
     this.cache.delete(sessionId);
-    const current = await this.sessions.get(sessionId);
-    if (current?.refreshToken !== deadToken) return;
-    if ((this.evictedGeneration.get(sessionId) ?? 0) !== generation) return;
-    await this.sessions.put(createSession({ ...current, refreshToken: null }));
-    if ((this.evictedGeneration.get(sessionId) ?? 0) !== generation) {
-      await this.sessions.delete(sessionId);
+    if (this.wasEvicted(sessionId, generation)) return null;
+
+    const latest = await this.sessions.getVersioned(sessionId);
+    if (
+      latest === null ||
+      !isSessionActive(latest.session, this.now()) ||
+      latest.session.characterId !== characterId ||
+      this.wasEvicted(sessionId, generation)
+    ) {
+      return null;
     }
+    if (latest.session.refreshToken === null) return null;
+    if (latest.session.refreshToken !== deadToken) {
+      return canRetry ? latest : null;
+    }
+
+    // Never log tokens; the message holds only CCP's status and error code.
+    console.warn(
+      `Dropping the refresh token of character ${String(characterId)}: ${error.message}`,
+    );
+    const write = await this.sessions.putIfVersion(
+      createSession({ ...latest.session, refreshToken: null }),
+      latest.version,
+    );
+    if (this.wasEvicted(sessionId, generation)) {
+      if (write.kind === "updated") await this.sessions.delete(sessionId);
+      return null;
+    }
+    if (write.kind === "conflict" && canRetry) {
+      const afterConflict = await this.sessions.getVersioned(sessionId);
+      if (
+        afterConflict !== null &&
+        isSessionActive(afterConflict.session, this.now()) &&
+        afterConflict.session.characterId === characterId &&
+        afterConflict.session.refreshToken !== null &&
+        afterConflict.session.refreshToken !== deadToken &&
+        !this.wasEvicted(sessionId, generation)
+      ) {
+        return afterConflict;
+      }
+    }
+    return null;
+  }
+
+  private wasEvicted(sessionId: SessionId, generation: number): boolean {
+    return (this.evictedGeneration.get(sessionId) ?? 0) !== generation;
   }
 }
 
