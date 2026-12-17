@@ -11,6 +11,7 @@ import {
   ACCESS_TOKEN_REFRESH_MARGIN_MS,
   ESI_TOKEN_USECASE_TOKEN,
   EsiTokenUseCase,
+  MAX_REJECTED_REFRESH_MARKERS,
 } from "./esi-token.usecase";
 import {
   EVE_SSO_TOKEN,
@@ -872,5 +873,106 @@ describe("EsiTokenUseCase", () => {
     expect(sessions.saved.get(SESSION_ID)?.refreshToken).toBeNull();
     expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("caps rejected-refresh markers and rechecks upstream once after an oldest marker is evicted", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const total = MAX_REJECTED_REFRESH_MARKERS + 1;
+    const allSessions = Array.from({ length: total }, (_, index) =>
+      makeSession({
+        id: toSessionId(`session-${String(index)}`),
+        refreshToken: `refresh-${String(index)}`,
+      }),
+    );
+    const sessions = fakeSessions(allSessions);
+    const refresh = vi
+      .fn<EveSso["refresh"]>()
+      .mockRejectedValue(new SsoInvalidGrantError("EVE SSO answered 400 (invalid_grant)"));
+    const useCase = new EsiTokenUseCase(sessions, fakeSso(refresh), () => DURING);
+
+    // Fill the marker table past capacity: session-0 is evicted when the last session is recorded.
+    for (const session of allSessions) {
+      expect(await useCase.getAccessToken(session.id)).toBeNull();
+    }
+    expect(refresh).toHaveBeenCalledTimes(total);
+
+    const firstId = toSessionId("session-0");
+    const lastId = toSessionId(`session-${String(total - 1)}`);
+    // The newest session is still suppressed without calling CCP again.
+    expect(await useCase.getAccessToken(lastId)).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(total);
+
+    // The evicted oldest session rechecks CCP once and is suppressed again afterwards.
+    expect(await useCase.getAccessToken(firstId)).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(total + 1);
+    expect(await useCase.getAccessToken(firstId)).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(total + 1);
+    warn.mockRestore();
+  });
+
+  it("prunes expired rejected-refresh markers before evicting active markers", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let now = new Date(DURING);
+    const expiringId = toSessionId("session-expiring");
+    const expiringSession = makeSession({
+      id: expiringId,
+      refreshToken: "refresh-expiring",
+      createdAt: new Date(DURING.getTime() - 30 * 24 * 60 * 60 * 1000 + 1_000),
+    });
+    const activeSessions = Array.from({ length: MAX_REJECTED_REFRESH_MARKERS }, (_, index) =>
+      makeSession({
+        id: toSessionId(`session-active-${String(index)}`),
+        refreshToken: `refresh-active-${String(index)}`,
+      }),
+    );
+    const sessions = fakeSessions([expiringSession, ...activeSessions]);
+    const refresh = vi
+      .fn<EveSso["refresh"]>()
+      .mockRejectedValue(new SsoInvalidGrantError("EVE SSO answered 400 (invalid_grant)"));
+    const useCase = new EsiTokenUseCase(sessions, fakeSso(refresh), () => now);
+
+    // Fill capacity with expiringSession (oldest) + first MAX_REJECTED_REFRESH_MARKERS - 1 active.
+    expect(await useCase.getAccessToken(expiringId)).toBeNull();
+    for (const session of activeSessions.slice(0, MAX_REJECTED_REFRESH_MARKERS - 1)) {
+      expect(await useCase.getAccessToken(session.id)).toBeNull();
+    }
+    expect(refresh).toHaveBeenCalledTimes(MAX_REJECTED_REFRESH_MARKERS);
+
+    // Advance past expiringSession's expiry; active sessions remain valid.
+    now = new Date(DURING.getTime() + 1_000);
+    const firstActiveId = toSessionId("session-active-0");
+    const lastActiveId = toSessionId(`session-active-${String(MAX_REJECTED_REFRESH_MARKERS - 1)}`);
+    // Recording one more active session prunes expiringSession instead of evicting firstActiveId.
+    expect(await useCase.getAccessToken(lastActiveId)).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(MAX_REJECTED_REFRESH_MARKERS + 1);
+
+    // firstActiveId is still suppressed (was not evicted).
+    expect(await useCase.getAccessToken(firstActiveId)).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(MAX_REJECTED_REFRESH_MARKERS + 1);
+    warn.mockRestore();
+  });
+
+  it("rechecks upstream once when a rejected session advances to a new storage version", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const sessions = fakeSessions();
+    const refresh = vi
+      .fn<EveSso["refresh"]>()
+      .mockRejectedValue(new SsoInvalidGrantError("EVE SSO answered 400 (invalid_grant)"));
+    const useCase = new EsiTokenUseCase(sessions, fakeSso(refresh), () => DURING);
+
+    expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
+    expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    // Another writer advances the storage version (e.g. scope update) without rotating the token.
+    await sessions.putIfVersion(makeSession({ scopes: [] }), 1);
+    expect(sessions.versions.get(SESSION_ID)).toBe(2);
+
+    // New version rechecks upstream once and records version 2 as rejected.
+    expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
   });
 });

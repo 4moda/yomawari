@@ -25,6 +25,9 @@ export const ACCESS_TOKEN_REFRESH_MARGIN_MS = 60_000;
 /** Bound retries on `invalid_grant` when a concurrent instance rotated the refresh token. */
 const MAX_INVALID_GRANT_RETRIES = 1;
 
+/** Maximum number of rejected-refresh markers kept in memory per instance. */
+export const MAX_REJECTED_REFRESH_MARKERS = 256;
+
 /** A fresh ESI access token for a logged-in session, with its character and granted scopes. */
 export interface EsiAccessToken {
   readonly accessToken: string;
@@ -34,6 +37,12 @@ export interface EsiAccessToken {
 
 interface CachedAccessToken extends EsiAccessToken {
   readonly expiresAt: Date;
+}
+
+/** Non-secret metadata for a session version whose refresh token CCP rejected. */
+interface RejectedRefreshVersion {
+  readonly version: number;
+  readonly expiresAtMs: number;
 }
 
 /**
@@ -47,11 +56,14 @@ export class EsiTokenUseCase {
   /** Bumped by `evict` while a refresh is in flight so a stale refresh never repopulates state. */
   private readonly evictedGeneration = new Map<SessionId, number>();
   /**
-   * Refresh tokens rejected with `invalid_grant` by CCP on this instance while still present in
-   * the repository. Stops repeated CCP calls for the same dead token without destructively
-   * clearing the repository row (which could strand an in-flight rotation from another instance).
+   * Non-secret rejection metadata (storage version and session expiry) for sessions whose refresh
+   * token CCP rejected with `invalid_grant` on this instance while still present in the repository.
+   * Stops repeated CCP calls for the same dead version without destructively clearing the
+   * repository row (which could strand an in-flight rotation from another instance) and without
+   * holding raw credentials in memory. Bounded to `MAX_REJECTED_REFRESH_MARKERS` entries with
+   * expired entries pruned; an evicted marker or a newer storage version may recheck CCP once.
    */
-  private readonly rejectedRefreshTokens = new Map<SessionId, string>();
+  private readonly rejectedRefreshVersions = new Map<SessionId, RejectedRefreshVersion>();
 
   constructor(
     @inject(SESSION_REPOSITORY_TOKEN) private readonly sessions: SessionRepository,
@@ -65,8 +77,10 @@ export class EsiTokenUseCase {
    * scopes back to the session repository with compare-and-swap. Returns `null` when SSO is
    * unavailable or the session is missing, expired (deleting it), or has no refresh token. On
    * `invalid_grant`, re-reads the session to retry a concurrently rotated token at most once; if
-   * the same token is still stored, remembers it as rejected in this instance without clearing the
-   * repository row and returns `null`. Other refresh failures reject.
+   * the same token is still stored, records its non-secret storage version and expiry in a bounded
+   * in-memory map (pruning expired entries) without clearing the repository row and returns `null`.
+   * An evicted marker or a newer storage version may recheck CCP once. Other refresh failures
+   * reject.
    */
   getAccessToken(sessionId: SessionId): Promise<EsiAccessToken | null> {
     const cached = this.cache.get(sessionId);
@@ -97,7 +111,7 @@ export class EsiTokenUseCase {
   /** Drops any cached access token for the session (e.g. on logout). */
   evict(sessionId: SessionId): void {
     this.cache.delete(sessionId);
-    this.rejectedRefreshTokens.delete(sessionId);
+    this.rejectedRefreshVersions.delete(sessionId);
     if (this.inFlight.has(sessionId)) {
       this.evictedGeneration.set(sessionId, (this.evictedGeneration.get(sessionId) ?? 0) + 1);
     }
@@ -115,29 +129,36 @@ export class EsiTokenUseCase {
     for (let attempt = 0; attempt <= MAX_INVALID_GRANT_RETRIES; attempt += 1) {
       if (stored === null) {
         this.cache.delete(sessionId);
-        this.rejectedRefreshTokens.delete(sessionId);
+        this.rejectedRefreshVersions.delete(sessionId);
         return null;
       }
       const { session, version } = stored;
       if (!isSessionActive(session, this.now())) {
         this.cache.delete(sessionId);
-        this.rejectedRefreshTokens.delete(sessionId);
+        this.rejectedRefreshVersions.delete(sessionId);
         await this.sessions.delete(sessionId);
         return null;
       }
       if (session.refreshToken === null) {
         this.cache.delete(sessionId);
-        this.rejectedRefreshTokens.delete(sessionId);
+        this.rejectedRefreshVersions.delete(sessionId);
         return null;
       }
-      const rejectedToken = this.rejectedRefreshTokens.get(sessionId);
-      if (rejectedToken !== undefined) {
-        if (rejectedToken === session.refreshToken) {
+      const rejected = this.rejectedRefreshVersions.get(sessionId);
+      if (rejected !== undefined) {
+        if (
+          rejected.version === version &&
+          rejected.expiresAtMs === session.expiresAt.getTime() &&
+          this.now().getTime() < rejected.expiresAtMs
+        ) {
+          // Refresh recency so actively revisited sessions stay ahead of idle ones.
+          this.rejectedRefreshVersions.delete(sessionId);
+          this.rejectedRefreshVersions.set(sessionId, rejected);
           this.cache.delete(sessionId);
           return null;
         }
-        // Another instance persisted a newer refresh token; clear the stale rejection marker.
-        this.rejectedRefreshTokens.delete(sessionId);
+        // Session version/expiry changed or marker expired; allow rechecking upstream.
+        this.rejectedRefreshVersions.delete(sessionId);
       }
 
       let refreshed: SsoRefreshedToken;
@@ -250,7 +271,8 @@ export class EsiTokenUseCase {
    * Handles CCP's `invalid_grant` (ADR 0024): re-reads the session first so a concurrent token
    * rotation is retried once. If the same token is still stored, does NOT destructively clear the
    * repository row (a concurrent rotation may still be awaiting persistence), and instead records
-   * the dead token in this instance to stop repeated CCP calls until a newer token is stored.
+   * the session's non-secret storage version and expiry in a bounded map to stop repeated CCP
+   * calls until a newer version is stored or the marker expires/is evicted.
    */
   private async handleInvalidGrant(
     sessionId: SessionId,
@@ -262,7 +284,7 @@ export class EsiTokenUseCase {
   ): Promise<VersionedSession | null> {
     this.cache.delete(sessionId);
     if (this.wasEvicted(sessionId, generation)) {
-      this.rejectedRefreshTokens.delete(sessionId);
+      this.rejectedRefreshVersions.delete(sessionId);
       return null;
     }
 
@@ -273,24 +295,46 @@ export class EsiTokenUseCase {
       latest.session.characterId !== characterId ||
       this.wasEvicted(sessionId, generation)
     ) {
-      this.rejectedRefreshTokens.delete(sessionId);
+      this.rejectedRefreshVersions.delete(sessionId);
       return null;
     }
     if (latest.session.refreshToken === null) {
-      this.rejectedRefreshTokens.delete(sessionId);
+      this.rejectedRefreshVersions.delete(sessionId);
       return null;
     }
     if (latest.session.refreshToken !== deadToken) {
-      this.rejectedRefreshTokens.delete(sessionId);
+      this.rejectedRefreshVersions.delete(sessionId);
       return canRetry ? latest : null;
     }
 
-    this.rejectedRefreshTokens.set(sessionId, deadToken);
+    this.recordRejectedRefresh(sessionId, latest.version, latest.session.expiresAt);
     // Never log tokens; the message holds only CCP's status and error code.
     console.warn(
       `Refresh token for character ${String(characterId)} was rejected by EVE SSO: ${error.message}`,
     );
     return null;
+  }
+
+  private recordRejectedRefresh(sessionId: SessionId, version: number, expiresAt: Date): void {
+    const nowMs = this.now().getTime();
+    const expiresAtMs = expiresAt.getTime();
+    this.pruneExpiredRejectedRefreshes(nowMs);
+    this.rejectedRefreshVersions.delete(sessionId);
+    if (nowMs >= expiresAtMs) return;
+    while (this.rejectedRefreshVersions.size >= MAX_REJECTED_REFRESH_MARKERS) {
+      const oldest = this.rejectedRefreshVersions.keys().next().value;
+      if (oldest === undefined) break;
+      this.rejectedRefreshVersions.delete(oldest);
+    }
+    this.rejectedRefreshVersions.set(sessionId, { version, expiresAtMs });
+  }
+
+  private pruneExpiredRejectedRefreshes(nowMs: number): void {
+    for (const [id, marker] of this.rejectedRefreshVersions) {
+      if (nowMs >= marker.expiresAtMs) {
+        this.rejectedRefreshVersions.delete(id);
+      }
+    }
   }
 
   private isLatestCompatible(
