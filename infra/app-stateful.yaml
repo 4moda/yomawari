@@ -1,0 +1,265 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  yomawari Map/Intel per-environment stateful foundation (B2 #179, app-<env>-stateful
+  slice 1): private versioned web origin S3 bucket with TLS-only access, DynamoDB
+  domain aggregate state table (string pk + expiresAt epoch TTL), and a retained
+  rotating symmetric KMS key seam dedicated to EVE SSO session refresh token
+  encryption.
+
+Parameters:
+  StackPrefix:
+    Type: String
+    Default: "yomawari"
+    AllowedPattern: "^[a-z][a-z0-9-]{1,30}$"
+    ConstraintDescription: >-
+      Lowercase prefix for environment-scoped resource names (2-31 characters;
+      lowercase letters, digits, hyphens).
+
+  Environment:
+    Type: String
+    AllowedValues:
+      - "dev"
+      - "prod"
+    Description: >-
+      Target deployment environment. Must be passed explicitly ("dev" or "prod")
+      to maintain strict dev/prod resource isolation with no implicit default.
+
+Resources:
+  # Private, versioned S3 origin bucket for per-environment static web assets
+  # (assets/, index.html, data/universe.json, data/ships.json).
+  # Public website hosting and CloudFront OAC read access are intentionally
+  # omitted in this foundation slice; CloudFront OAC ingress scoped by exact
+  # distribution aws:SourceArn will be added with app-<env>-edge.
+  WebOriginBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: AbortIncompleteMultipartUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+      Tags:
+        - Key: Project
+          Value:
+            Ref: StackPrefix
+        - Key: Environment
+          Value:
+            Ref: Environment
+        - Key: Service
+          Value: app
+        - Key: Purpose
+          Value: web-origin
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # Enforce TLS-only access on the web origin bucket. Retained alongside the
+  # bucket so stack deletion or replacement never leaves a retained bucket
+  # without its transport-security guardrail. No Allow statements are granted
+  # in this slice.
+  WebOriginBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket:
+        Ref: WebOriginBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - Fn::GetAtt:
+                  - WebOriginBucket
+                  - Arn
+              - Fn::Sub: "${WebOriginBucket.Arn}/*"
+            Condition:
+              Bool:
+                "aws:SecureTransport": false
+
+  # Per-environment DynamoDB table for domain aggregate state (ADR 0009, ADR 0024):
+  #   - pk (S): "<aggregateType>#<id>" (e.g. sessions, settings, jump bridges)
+  #   - expiresAt (N, epoch seconds): DynamoDB TTL attribute for aggregates with
+  #     expiry (e.g. sessions); aggregates without expiry omit expiresAt.
+  # Global data/cache and WebSocket connection tables are intentionally excluded
+  # from this slice. Table-level encryption uses the AWS-managed DynamoDB KMS key
+  # so it stays decoupled from SessionRefreshTokenKey.
+  AppStateTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName:
+        Fn::Sub: "${StackPrefix}-app-${Environment}-state"
+      BillingMode: PAY_PER_REQUEST
+      TableClass: STANDARD
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+        SSEType: KMS
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      DeletionProtectionEnabled: true
+      Tags:
+        - Key: Project
+          Value:
+            Ref: StackPrefix
+        - Key: Environment
+          Value:
+            Ref: Environment
+        - Key: Service
+          Value: app
+        - Key: Purpose
+          Value: domain-aggregate-state
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # Retained, annually rotating symmetric KMS key seam dedicated exclusively to
+  # application-level encryption of EVE SSO session refresh tokens (ADR 0024).
+  # KeyPolicy uses the AWS KMS default key policy pattern (account :root ARN
+  # principal with kms:* and Resource "*" scoped to this key), which enables
+  # same-account IAM delegation so IAM policies in this account can grant key
+  # administration or cryptographic use (it is not a root-user-only restriction
+  # or an administration-only action list). This foundation slice grants no app
+  # or Lambda role directly, and grants no AWS service principal or cross-account
+  # access. Retain protects against CloudFormation stack deletes/replacements,
+  # not intentional out-of-band ScheduleKeyDeletion calls.
+  SessionRefreshTokenKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description:
+        Fn::Sub: >-
+          yomawari (${Environment}) symmetric KMS key dedicated to EVE SSO
+          session refresh token encryption.
+      Enabled: true
+      EnableKeyRotation: true
+      RotationPeriodInDays: 365
+      KeySpec: SYMMETRIC_DEFAULT
+      KeyUsage: ENCRYPT_DECRYPT
+      MultiRegion: false
+      PendingWindowInDays: 30
+      KeyPolicy:
+        Version: "2012-10-17"
+        Id: session-refresh-token-key-policy
+        Statement:
+          - Sid: EnableAccountIamPermissions
+            Effect: Allow
+            Principal:
+              AWS:
+                Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: "kms:*"
+            Resource: "*"
+      Tags:
+        - Key: Project
+          Value:
+            Ref: StackPrefix
+        - Key: Environment
+          Value:
+            Ref: Environment
+        - Key: Service
+          Value: app
+        - Key: Purpose
+          Value: session-refresh-token-encryption
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # Mutable human-readable environment-scoped alias for SessionRefreshTokenKey.
+  # Retain protects the alias on stack delete/replace, not out-of-band updates.
+  # An alias does not pin ciphertexts to a key; downstream app IAM policies must
+  # scope permissions to the resolved SessionRefreshTokenKeyArn output.
+  SessionRefreshTokenKeyAlias:
+    Type: AWS::KMS::Alias
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      AliasName:
+        Fn::Sub: "alias/${StackPrefix}-app-${Environment}-session-refresh-token"
+      TargetKeyId:
+        Ref: SessionRefreshTokenKey
+
+Outputs:
+  Environment:
+    Description: Deployment environment of this app stateful foundation stack.
+    Value:
+      Ref: Environment
+
+  WebOriginBucketName:
+    Description: Name of the per-environment private versioned web origin S3 bucket.
+    Value:
+      Ref: WebOriginBucket
+
+  WebOriginBucketArn:
+    Description: ARN of the per-environment private versioned web origin S3 bucket.
+    Value:
+      Fn::GetAtt:
+        - WebOriginBucket
+        - Arn
+
+  WebOriginBucketRegionalDomainName:
+    Description: Regional domain name of the private web origin S3 bucket for future CloudFront OAC wiring.
+    Value:
+      Fn::GetAtt:
+        - WebOriginBucket
+        - RegionalDomainName
+
+  AppStateTableName:
+    Description: Name of the per-environment DynamoDB domain aggregate state table.
+    Value:
+      Ref: AppStateTable
+
+  AppStateTableArn:
+    Description: ARN of the per-environment DynamoDB domain aggregate state table.
+    Value:
+      Fn::GetAtt:
+        - AppStateTable
+        - Arn
+
+  SessionRefreshTokenKeyId:
+    Description: Key ID of the retained rotating KMS key for session refresh token encryption.
+    Value:
+      Ref: SessionRefreshTokenKey
+
+  SessionRefreshTokenKeyArn:
+    Description: >-
+      ARN of the retained rotating KMS key for session refresh token encryption
+      (use this resolved key ARN for scoped app IAM permissions).
+    Value:
+      Fn::GetAtt:
+        - SessionRefreshTokenKey
+        - Arn
+
+  SessionRefreshTokenKeyAliasName:
+    Description: >-
+      Mutable convenience alias name for SessionRefreshTokenKey (do not use in
+      place of the resolved key ARN for IAM permission scoping).
+    Value:
+      Ref: SessionRefreshTokenKeyAlias
