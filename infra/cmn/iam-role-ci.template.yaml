@@ -1,0 +1,132 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  yomawari common CI IAM/OIDC stack (B2 #179): conditional GitHub Actions OIDC
+  identity provider (with existing account provider reuse) and separate inert
+  dev/prd deploy roles constrained via StringEquals to 4moda/yomawari and exact
+  GitHub environments (dev, prd).
+
+Parameters:
+  ExistingGitHubOidcProviderArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^(|arn:aws[a-z-]*:iam::[0-9]{12}:oidc-provider/token\\.actions\\.githubusercontent\\.com)$"
+    ConstraintDescription: >-
+      Leave empty to create the GitHub OIDC provider, or specify the full ARN of
+      an existing token.actions.githubusercontent.com OIDC provider in this AWS account.
+
+Conditions:
+  CreateGitHubOidcProvider:
+    Fn::Equals:
+      - Ref: ExistingGitHubOidcProviderArn
+      - ""
+
+Resources:
+  # AWS IAM allows only one OIDC provider per URL per account.
+  # ThumbprintList is omitted because AWS IAM validates GitHub's OIDC endpoint
+  # using trusted root CAs and treats ThumbprintList as optional in CloudFormation.
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateGitHubOidcProvider
+    Properties:
+      Url: "https://token.actions.githubusercontent.com"
+      ClientIdList:
+        - "sts.amazonaws.com"
+      Tags:
+        - Key: Owner
+          Value: eve
+        - Key: Service
+          Value: yomawari
+
+  # Intentionally inert: no ManagedPolicyArns or inline Policies are attached
+  # (IAM implicit deny on all actions; sts:GetCallerIdentity remains available
+  # natively for OIDC assumption checks). Least-privilege deploy grants scoped
+  # to exact downstream ARNs will be added in a later B2 slice.
+  DevDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: eve-yomawari-dev-ci-role
+      Description: >-
+        GitHub Actions OIDC deploy role for 4moda/yomawari dev environment
+        (intentionally inert until downstream deploy targets are defined).
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowGitHubActionsDevEnvironment
+            Effect: Allow
+            Principal:
+              Federated:
+                Fn::If:
+                  - CreateGitHubOidcProvider
+                  - Fn::GetAtt:
+                      - GitHubOidcProvider
+                      - Arn
+                  - Ref: ExistingGitHubOidcProviderArn
+            Action: "sts:AssumeRoleWithWebIdentity"
+            Condition:
+              StringEquals:
+                "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
+                "token.actions.githubusercontent.com:sub": "repo:4moda/yomawari:environment:dev"
+      Tags:
+        - Key: Owner
+          Value: eve
+        - Key: Service
+          Value: yomawari
+
+  # Intentionally inert (see DevDeployRole comment above).
+  PrdDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: eve-yomawari-prd-ci-role
+      Description: >-
+        GitHub Actions OIDC deploy role for 4moda/yomawari prd environment
+        (intentionally inert until downstream deploy targets are defined).
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowGitHubActionsPrdEnvironment
+            Effect: Allow
+            Principal:
+              Federated:
+                Fn::If:
+                  - CreateGitHubOidcProvider
+                  - Fn::GetAtt:
+                      - GitHubOidcProvider
+                      - Arn
+                  - Ref: ExistingGitHubOidcProviderArn
+            Action: "sts:AssumeRoleWithWebIdentity"
+            Condition:
+              StringEquals:
+                "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
+                "token.actions.githubusercontent.com:sub": "repo:4moda/yomawari:environment:prd"
+      Tags:
+        - Key: Owner
+          Value: eve
+        - Key: Service
+          Value: yomawari
+
+Outputs:
+  GitHubOidcProviderArn:
+    Description: ARN of the GitHub Actions OIDC identity provider used by CI roles.
+    Value:
+      Fn::If:
+        - CreateGitHubOidcProvider
+        - Fn::GetAtt:
+            - GitHubOidcProvider
+            - Arn
+        - Ref: ExistingGitHubOidcProviderArn
+
+  DevDeployRoleArn:
+    Description: ARN of the dev GitHub Actions OIDC IAM role (intentionally inert).
+    Value:
+      Fn::GetAtt:
+        - DevDeployRole
+        - Arn
+
+  PrdDeployRoleArn:
+    Description: ARN of the prd GitHub Actions OIDC IAM role (intentionally inert).
+    Value:
+      Fn::GetAtt:
+        - PrdDeployRole
+        - Arn
