@@ -100,15 +100,18 @@ export class AuthController {
         pending: pendingLogin(cookies.login),
         oldSecret: cookies.session ?? null,
       });
-    } catch (error) {
-      console.error("EVE SSO login failed while saving the session:", error);
+    } catch {
+      console.error("EVE SSO login failed (event=sso_login_failed, reason=session_save_failed)");
       return failed;
     }
     if (result.kind === "failed") {
-      // CCP's error code (access_denied, say); only a plain word, as the query is anyone's input.
-      const error = query["error"] ?? "";
-      const ccp = /^[a-z_]{1,40}$/.test(error) ? ` (CCP returned ${error})` : "";
-      console.warn(`EVE SSO login failed: ${result.reason}${ccp}`);
+      // Only allowlisted OAuth 2.0 callback error codes may be logged; never trust arbitrary query input.
+      const oauthError = query["error"];
+      const ccp =
+        oauthError !== undefined && ALLOWED_OAUTH_CALLBACK_ERRORS.has(oauthError)
+          ? `, oauth_error=${oauthError}`
+          : "";
+      console.warn(`EVE SSO login failed (event=sso_login_failed, reason=${result.reason}${ccp})`);
       return failed;
     }
     logLogin(result.session);
@@ -146,10 +149,10 @@ export class AuthController {
     try {
       const token = await this.esiTokens.getAccessToken(session.id);
       return { token, clearSession: false };
-    } catch (error) {
-      // Never log refresh/access tokens; only character id and error message go to the log.
+    } catch {
+      // Never log raw error objects/messages or tokens; only fixed reason and character id.
       console.warn(
-        `Could not refresh ESI access token for character ${String(session.characterId)}: ${messageOf(error)}`,
+        `EVE SSO access token refresh failed (event=esi_token_refresh_failed, reason=refresh_failed, characterId=${String(session.characterId)})`,
       );
       return { token: null, clearSession: false, refreshFailed: true };
     }
@@ -214,8 +217,15 @@ function logLogin(session: Session): void {
   );
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+/** Standard OAuth 2.0 authorization callback error codes (RFC 6749 §4.1.2.1). */
+const ALLOWED_OAUTH_CALLBACK_ERRORS = new Set([
+  "access_denied",
+  "invalid_request",
+  "unauthorized_client",
+  "unsupported_response_type",
+  "invalid_scope",
+  "server_error",
+  "temporarily_unavailable",
+]);
 
 export const AUTH_CONTROLLER_TOKEN = createToken<AuthController>("identity.AuthController");

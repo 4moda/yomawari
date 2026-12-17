@@ -5,7 +5,12 @@ import {
   type Session,
 } from "@yomawari/domain/identity/session.entity";
 import type { EsiTokenUseCase } from "./esi-token.usecase";
-import type { EveSso, SsoLogin, SsoLoginStart } from "./eve-sso.port";
+import {
+  SsoInvalidGrantError,
+  type EveSso,
+  type SsoLogin,
+  type SsoLoginStart,
+} from "./eve-sso.port";
 import type { SessionRepository } from "./session-repository.port";
 import type { SessionSecrets } from "./session-secrets.port";
 
@@ -25,10 +30,19 @@ export interface FinishLoginInput {
   readonly oldSecret: string | null;
 }
 
+/** Fixed diagnostic reason codes for a failed login callback (never raw error messages). */
+export type FinishLoginFailureReason =
+  | "missing_login_cookie"
+  | "state_mismatch"
+  | "missing_code"
+  | "invalid_grant"
+  | "code_exchange_failed"
+  | "invalid_session";
+
 export type FinishLoginResult =
   | { readonly kind: "loggedIn"; readonly secret: string; readonly session: Session }
-  /** `reason` is English, for the server log only. */
-  | { readonly kind: "failed"; readonly reason: string };
+  /** Fixed diagnostic reason code for the server log only. */
+  | { readonly kind: "failed"; readonly reason: FinishLoginFailureReason };
 
 /** Logging in with EVE SSO: start (redirect to CCP) and finish (the callback). */
 export class LoginUseCase {
@@ -51,17 +65,19 @@ export class LoginUseCase {
    */
   async finish(input: FinishLoginInput): Promise<FinishLoginResult> {
     const { code, state, pending, oldSecret } = input;
-    if (pending === null) return failed("No login in progress: the login cookie is missing");
+    if (pending === null) return failed("missing_login_cookie");
     if (state === undefined || state === "" || state !== pending.state) {
-      return failed("The state is missing or does not match the login cookie");
+      return failed("state_mismatch");
     }
-    if (code === undefined || code === "") return failed("The callback has no code");
+    if (code === undefined || code === "") return failed("missing_code");
 
     let login: SsoLogin;
     try {
       login = await this.sso.exchangeCode(code, pending.codeVerifier);
     } catch (error) {
-      return failed(`EVE SSO did not log in: ${messageOf(error)}`);
+      return failed(
+        error instanceof SsoInvalidGrantError ? "invalid_grant" : "code_exchange_failed",
+      );
     }
 
     const secret = this.secrets.newSecret();
@@ -70,7 +86,7 @@ export class LoginUseCase {
       session = startSession({ id: this.secrets.idOf(secret), ...login, createdAt: this.now() });
     } catch (error) {
       // What CCP sent breaks a session rule (an empty name, say): a failed login, not a crash.
-      if (error instanceof InvalidSessionError) return failed(messageOf(error));
+      if (error instanceof InvalidSessionError) return failed("invalid_session");
       throw error;
     }
     if (oldSecret !== null) {
@@ -83,12 +99,8 @@ export class LoginUseCase {
   }
 }
 
-function failed(reason: string): FinishLoginResult {
+function failed(reason: FinishLoginFailureReason): FinishLoginResult {
   return { kind: "failed", reason };
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** DI token for LoginUseCase; resolves to null when EVE SSO is not configured. */

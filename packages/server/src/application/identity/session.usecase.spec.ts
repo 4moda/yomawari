@@ -6,7 +6,7 @@ import {
   type Session,
   type SessionId,
 } from "@yomawari/domain/identity/session.entity";
-import type { EveSso } from "./eve-sso.port";
+import { SsoInvalidGrantError, type EveSso } from "./eve-sso.port";
 import type { SessionRepository } from "./session-repository.port";
 import type { SessionSecrets } from "./session-secrets.port";
 import { SessionUseCase } from "./session.usecase";
@@ -126,18 +126,48 @@ describe("SessionUseCase.logOut", () => {
     expect(revoke).not.toHaveBeenCalled();
   });
 
-  it("still logs out when the revocation fails, and logs it", async () => {
-    const sessions = fakeSessions();
+  it("still logs out when the revocation fails, logging fixed diagnostic metadata without raw errors or tokens", async () => {
+    const refreshTokenSentinel = "SENTINEL_LOGOUT_REFRESH_TOKEN_111";
+    const errorMessageSentinel = "SENTINEL_REVOKE_ERR_222";
+    const sessions = fakeSessions(session(refreshTokenSentinel));
     const log = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const sso = fakeSso(() => Promise.reject(new TypeError("fetch failed")));
+    const sso = fakeSso(() =>
+      Promise.reject(new TypeError(`${errorMessageSentinel} token=${refreshTokenSentinel}`)),
+    );
 
     await new SessionUseCase(sessions, secrets, sso, null, during).logOut("secret-1");
 
     expect(sessions.saved.size).toBe(0);
-    expect(log).toHaveBeenCalledWith(
-      "Could not revoke the refresh token at EVE SSO:",
-      expect.any(TypeError),
+    expect(log).toHaveBeenCalledTimes(1);
+    const args = log.mock.calls[0] ?? [];
+    expect(args).toEqual([
+      "EVE SSO refresh token revocation failed (event=sso_token_revoke_failed, reason=revoke_failed)",
+    ]);
+    for (const arg of args) {
+      expect(arg).not.toBeInstanceOf(Error);
+    }
+    const serialized = JSON.stringify(args);
+    expect(serialized).not.toContain(errorMessageSentinel);
+    expect(serialized).not.toContain(refreshTokenSentinel);
+  });
+
+  it("logs invalid_grant reason without raw error details when revocation returns SsoInvalidGrantError", async () => {
+    const sessions = fakeSessions(session("SENTINEL_REVOKED_TOKEN_333"));
+    const log = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const sso = fakeSso(() =>
+      Promise.reject(new SsoInvalidGrantError("SENTINEL_REVOKE_GRANT_MSG_444")),
     );
+
+    await new SessionUseCase(sessions, secrets, sso, null, during).logOut("secret-1");
+
+    expect(sessions.saved.size).toBe(0);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith(
+      "EVE SSO refresh token revocation failed (event=sso_token_revoke_failed, reason=invalid_grant)",
+    );
+    const serialized = JSON.stringify(log.mock.calls);
+    expect(serialized).not.toContain("SENTINEL_REVOKED_TOKEN_333");
+    expect(serialized).not.toContain("SENTINEL_REVOKE_GRANT_MSG_444");
   });
 
   it("does nothing without a session, and does not revoke without SSO", async () => {

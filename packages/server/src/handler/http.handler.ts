@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { getRequestListener } from "@hono/node-server";
 import { Hono, type Context } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
+import { routePath } from "hono/route";
 import { apiError } from "@yomawari/shared/api-error";
 import type { ApiReply, ApiRoute } from "./api.routes";
 import { createHash } from "node:crypto";
@@ -71,6 +72,7 @@ export interface HttpHandlerOptions {
 }
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+const ALLOWED_LOG_METHODS = new Set(["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]);
 /** Maximum JSON request body accepted (64 KiB), unless a route says otherwise. */
 const MAX_BODY_BYTES = 64 * 1024;
 
@@ -119,9 +121,13 @@ export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHand
     });
   }
   app.notFound((c) => c.json(apiError("notFound", `No API at ${c.req.method} ${c.req.path}`), 404));
-  app.onError((error, c) => {
-    // The details stay in the server log; the client gets no internals.
-    console.error(`${c.req.method} ${c.req.path} failed:`, error);
+  app.onError((_error, c) => {
+    // Log only fixed diagnostic metadata (allowlisted method and registered route pattern);
+    // never log raw error objects/messages, query strings, cookies, or untrusted path values.
+    const method = ALLOWED_LOG_METHODS.has(c.req.method) ? c.req.method : "UNKNOWN";
+    console.error(
+      `HTTP request failed (event=http_unhandled_error, method=${method}, route=${routePath(c)})`,
+    );
     return c.json(apiError("internal", "Internal server error"), 500);
   });
   return app;

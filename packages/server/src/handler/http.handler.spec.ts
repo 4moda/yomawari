@@ -84,6 +84,13 @@ const routes: readonly ApiRoute[] = [
   },
   {
     method: "GET",
+    path: "/api/broken/:id",
+    access: "public",
+    responses: [200],
+    handle: () => Promise.reject(new Error("SENTINEL_HTTP_ERR_MSG_98765")),
+  },
+  {
+    method: "GET",
     path: "/api/away",
     access: "public",
     responses: [302],
@@ -321,7 +328,7 @@ describe("createHttpHandler", () => {
     });
   });
 
-  it("answers a thrown error with 500 and a generic body, and logs the error", async () => {
+  it("answers a thrown error with 500 and a generic body, and logs fixed diagnostic metadata without raw errors", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
 
     const response = await app.request("/api/broken");
@@ -330,6 +337,43 @@ describe("createHttpHandler", () => {
     expect(await response.json()).toEqual({
       error: { code: "internal", message: "Internal server error" },
     });
-    expect(log).toHaveBeenCalledWith("GET /api/broken failed:", expect.any(Error));
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith(
+      "HTTP request failed (event=http_unhandled_error, method=GET, route=/api/broken)",
+    );
+  });
+
+  it("never logs raw error objects/messages, path params, query values, or cookies on unhandled errors", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const paramSentinel = "SENTINEL_PATH_PARAM_111";
+    const queryCodeSentinel = "SENTINEL_QUERY_CODE_222";
+    const queryStateSentinel = "SENTINEL_QUERY_STATE_333";
+    const cookieSentinel = "SENTINEL_COOKIE_444";
+
+    const response = await app.request(
+      `/api/broken/${paramSentinel}?code=${queryCodeSentinel}&state=${queryStateSentinel}`,
+      {
+        headers: { Cookie: `__Host-yomawari_session=${cookieSentinel}` },
+      },
+    );
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({
+      error: { code: "internal", message: "Internal server error" },
+    });
+    expect(log).toHaveBeenCalledTimes(1);
+    const args = log.mock.calls[0] ?? [];
+    expect(args).toEqual([
+      "HTTP request failed (event=http_unhandled_error, method=GET, route=/api/broken/:id)",
+    ]);
+    for (const arg of args) {
+      expect(arg).not.toBeInstanceOf(Error);
+    }
+    const serialized = JSON.stringify(args);
+    expect(serialized).not.toContain("SENTINEL_HTTP_ERR_MSG_98765");
+    expect(serialized).not.toContain(paramSentinel);
+    expect(serialized).not.toContain(queryCodeSentinel);
+    expect(serialized).not.toContain(queryStateSentinel);
+    expect(serialized).not.toContain(cookieSentinel);
   });
 });

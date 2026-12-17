@@ -5,8 +5,12 @@ import {
   type Session,
   type SessionId,
 } from "@yomawari/domain/identity/session.entity";
-import type { EveSso, SsoLogin } from "./eve-sso.port";
-import { LoginUseCase, type FinishLoginInput } from "./login.usecase";
+import { SsoInvalidGrantError, type EveSso, type SsoLogin } from "./eve-sso.port";
+import {
+  LoginUseCase,
+  type FinishLoginFailureReason,
+  type FinishLoginInput,
+} from "./login.usecase";
 import type { SessionRepository } from "./session-repository.port";
 import type { SessionSecrets } from "./session-secrets.port";
 
@@ -22,10 +26,15 @@ function fakeSso(): EveSso {
   return {
     startLogin: () => ({ url: "https://sso.test/authorize", state: "s1", codeVerifier: "v1" }),
     exchangeCode: (code, verifier) => {
-      if (verifier !== "verifier-1") return Promise.reject(new Error("invalid_grant"));
+      if (verifier !== "verifier-1") {
+        return Promise.reject(new SsoInvalidGrantError("SENTINEL_INVALID_GRANT_VERIFIER"));
+      }
       if (code === "good") return Promise.resolve(login);
       if (code === "blank") return Promise.resolve({ ...login, characterName: " " });
-      return Promise.reject(new Error("invalid_grant"));
+      if (code === "upstream-error") {
+        return Promise.reject(new Error("SENTINEL_EXCHANGE_UPSTREAM_SECRET"));
+      }
+      return Promise.reject(new SsoInvalidGrantError("SENTINEL_INVALID_GRANT_CODE"));
     },
     refresh: () => Promise.reject(new Error("not used")),
     revoke: () => Promise.resolve(),
@@ -133,16 +142,21 @@ describe("LoginUseCase", () => {
     expect(evict).toHaveBeenCalledWith("id-secret-1");
   });
 
-  it.each<[string, Partial<FinishLoginInput>, RegExp]>([
-    ["no login cookie", { pending: null }, /login cookie is missing/],
-    ["another state", { state: "state-2" }, /state is missing or does not match/],
-    ["no state", { state: undefined }, /state is missing/],
-    ["an empty state", { state: "", pending: { state: "", codeVerifier: "verifier-1" } }, /state/],
-    ["no code (declined)", { code: undefined }, /no code/],
-    ["a code CCP refuses", { code: "bad" }, /EVE SSO did not log in: invalid_grant/],
-    ["another verifier", { pending: { state: "state-1", codeVerifier: "x" } }, /did not log in/],
-    ["a login that breaks a session rule", { code: "blank" }, /no name/],
-  ])("fails with %s and saves nothing", async (_, overrides, reason) => {
+  it.each<[string, Partial<FinishLoginInput>, FinishLoginFailureReason]>([
+    ["no login cookie", { pending: null }, "missing_login_cookie"],
+    ["another state", { state: "state-2" }, "state_mismatch"],
+    ["no state", { state: undefined }, "state_mismatch"],
+    [
+      "an empty state",
+      { state: "", pending: { state: "", codeVerifier: "verifier-1" } },
+      "state_mismatch",
+    ],
+    ["no code (declined)", { code: undefined }, "missing_code"],
+    ["a code CCP refuses with invalid_grant", { code: "bad" }, "invalid_grant"],
+    ["another verifier", { pending: { state: "state-1", codeVerifier: "x" } }, "invalid_grant"],
+    ["an upstream exchange error", { code: "upstream-error" }, "code_exchange_failed"],
+    ["a login that breaks a session rule", { code: "blank" }, "invalid_session"],
+  ])("fails with %s using a fixed reason code and saves nothing", async (_, overrides, reason) => {
     const sessions = fakeSessions();
     const put = vi.spyOn(sessions, "put");
     const remove = vi.spyOn(sessions, "delete");
@@ -150,7 +164,8 @@ describe("LoginUseCase", () => {
     const result = await useCase(sessions).finish({ ...callback, oldSecret: "old", ...overrides });
 
     if (result.kind !== "failed") throw new Error("logged in");
-    expect(result.reason).toMatch(reason);
+    expect(result.reason).toBe(reason);
+    expect(result.reason).not.toContain("SENTINEL_");
     expect(put).not.toHaveBeenCalled();
     expect(remove).not.toHaveBeenCalled();
   });
