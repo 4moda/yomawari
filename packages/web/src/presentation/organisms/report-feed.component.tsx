@@ -176,6 +176,7 @@ export const ReportFeed = memo(function ReportFeed({
                       key={entry.systemId}
                       entry={entry}
                       system={system}
+                      systemNames={systems}
                       fresh={fresh.has(entry.systemId)}
                       onOpen={onOpen}
                     />

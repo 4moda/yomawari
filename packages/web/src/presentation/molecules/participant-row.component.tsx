@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { characterPortraitUrl, shipImageUrl } from "../../domain/portrait-url.service";
-import type { ReportPilot, ReportShip } from "../../domain/report.value";
+import type { PreviousHullSighting, ReportPilot, ReportShip } from "../../domain/report.value";
 import { shipClass } from "../../domain/ship-class.service";
+import { Age } from "../atoms/age.component";
 import { PilotName } from "../atoms/pilot-name.component";
 import { ReportImage } from "../atoms/report-image.component";
 import { ShipClassIcon } from "../atoms/ship-class-icon.component";
@@ -13,6 +14,7 @@ interface ParticipantRowProps {
   /** Null when only the ship is known (intel). */
   pilot: ReportPilot | null;
   ship: ReportShip;
+  previousHull?: (PreviousHullSighting & { readonly systemName: string | undefined }) | undefined;
   /** How many of the ship, for a row without a pilot. */
   count?: number;
   /** Before the portrait: "by". */
@@ -38,6 +40,7 @@ interface ParticipantRowProps {
 export function ParticipantRow({
   pilot,
   ship,
+  previousHull,
   count = 1,
   lead,
   label,
@@ -48,11 +51,35 @@ export function ParticipantRow({
   noName,
   className,
 }: ParticipantRowProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const name = pilot?.name ?? noName ?? t("report.unknownPilot");
   const shipName = ship.shipName ?? t("report.unknownShip");
   const groups = [pilot?.corporationName, pilot?.allianceName].filter((n) => !!n);
   const unknown = styles.unknown ?? "";
+  const prior =
+    previousHull !== undefined &&
+    ship.shipName === null &&
+    ship.shipTypeId === null &&
+    ship.shipGroupId === null
+      ? {
+          ship: previousHull.shipName,
+          at: previousHull.at,
+          place: previousHull.systemName ?? "",
+          time: new Intl.DateTimeFormat(i18n.language, {
+            hour: "2-digit",
+            minute: "2-digit",
+            hourCycle: "h23",
+            timeZone: "UTC",
+          }).format(new Date(previousHull.reportedAtUtc)),
+        }
+      : null;
+  const priorTitle =
+    prior === null
+      ? null
+      : t(
+          prior.place === "" ? "report.estimatedHullTitle" : "report.estimatedHullTitleInSystem",
+          prior,
+        );
 
   return (
     <li className={`${styles.row ?? ""} ${className ?? ""}`}>
@@ -73,12 +100,32 @@ export function ParticipantRow({
       </ZkillLink>
       <span
         className={`${styles.ship ?? ""} ${ship.shipName === null ? unknown : ""}`}
-        title={shipName}
+        title={priorTitle ?? shipName}
       >
         <ShipClassIcon shipClass={shipClass(ship.shipGroupId, ship.shipTypeId)} />
-        <ZkillLink kind="ship" id={ship.shipTypeId} name={shipName} className={styles["ship-name"]}>
-          {count > 1 ? t("report.shipCount", { ship: shipName, count }) : shipName}
-        </ZkillLink>
+        {prior === null ? (
+          <ZkillLink
+            kind="ship"
+            id={ship.shipTypeId}
+            name={shipName}
+            className={styles["ship-name"]}
+          >
+            {count > 1 ? t("report.shipCount", { ship: shipName, count }) : shipName}
+          </ZkillLink>
+        ) : (
+          <span className={styles["ship-name"]}>
+            {t("report.estimatedHull", { ship: prior.ship })}{" "}
+            <Age
+              at={prior.at}
+              format={(age) =>
+                t(
+                  prior.place === "" ? "report.previousHullAge" : "report.previousHullAgeInSystem",
+                  { place: prior.place, age },
+                )
+              }
+            />
+          </span>
+        )}
         {pod}
       </span>
       <span className={styles.who} title={[name, ...groups].join(" · ")}>

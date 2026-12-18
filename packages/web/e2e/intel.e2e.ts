@@ -3,6 +3,94 @@ import { ago, latestFile, nobody, report, side } from "./support/recent-kills";
 import { appendIntelLog, useSyntheticLogFolder } from "./support/intel-logs";
 import { openSearch } from "./support/system-search";
 
+test("shows the previous explicit Intel hull as context, not as a current ship", async ({
+  page,
+  baseURL,
+}) => {
+  // Three successive observations are separated by the normal 10-second Intel poll.
+  test.setTimeout(50_000);
+  if (!baseURL) throw new Error("Expected the isolated browser origin");
+  const origin = new URL(baseURL).origin;
+  await page
+    .context()
+    .route(/^https?:/, (route) =>
+      new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
+    );
+  await page.clock.setFixedTime("2026-12-12T12:00:00.000Z");
+  await page.route("**/api/v1/sessions/current", (route) =>
+    route.fulfill({
+      json: {
+        loginAvailable: true,
+        eventStream: mockEventStream,
+        session: {
+          characterId: 91000001,
+          characterName: "Fixture Pilot",
+          scopes: [],
+          createdAt: "2026-12-08T12:00:00.000Z",
+          expiresAt: "2027-01-01T12:00:00.000Z",
+        },
+      },
+    }),
+  );
+  await page.route("**/api/v1/characters/*/settings", (route) =>
+    route.fulfill({
+      json: {
+        intelChannels: ["North Intel"],
+        watchRange: 2,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: false,
+      },
+    }),
+  );
+  await page.route("**/api/v1/characters?*", (route) =>
+    route.fulfill({
+      json: {
+        pilotProfiles: [
+          { characterId: 30, name: "Pilot 30", corporationId: 98000002, allianceId: null },
+        ],
+      },
+    }),
+  );
+  await useSyntheticLogFolder(page);
+  await page.goto("/#/settings");
+  await appendIntelLog(page, "North Intel", [{ text: "Jita Pilot 30 Sabre", time: ago(120) }]);
+  await page.getByRole("button", { name: "Choose the Chatlogs folder" }).click();
+  await expect(page.getByRole("dialog").getByText("1 line sent", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Close settings" }).click();
+  const feed = page.getByRole("region", { name: "Recent reports" });
+  await expect(feed.getByRole("link", { name: "Killmails of Sabre" })).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(feed.getByText(/Estimated/)).toHaveCount(0);
+
+  await appendIntelLog(page, "North Intel", [{ text: "Perimeter Pilot 30 +2", time: ago(40) }]);
+  const row = feed
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("button", { name: "Show Perimeter on the map" }) })
+    .first();
+  await expect(row.getByText("Estimated Sabre")).toBeVisible({ timeout: 20_000 });
+  await expect(row.getByText("(Jita, 2:00 ago)")).toBeVisible();
+  await expect(
+    row.getByTitle("Estimated Sabre · previously sighted in Jita at 11:58 UTC"),
+  ).toHaveCount(1);
+  await expect(row.getByRole("link", { name: /Sabre/ })).toHaveCount(0);
+  await expect(row.getByRole("link", { name: "Killmails of Pilot 30" })).toHaveAttribute(
+    "href",
+    "https://zkillboard.com/character/30/",
+  );
+  await expect(row.getByText("+2 more")).toBeVisible();
+
+  await appendIntelLog(page, "North Intel", [
+    { text: "Perimeter Pilot 30 Loki", time: ago(10), speaker: "Another Synthetic Scout" },
+  ]);
+  await expect(row.getByRole("link", { name: "Killmails of Loki" })).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(row.getByText(/Estimated/)).toHaveCount(0);
+});
+
 test("intel logs stay on this browser, also after a reload (server mocked)", async ({ page }) => {
   await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({

@@ -45,6 +45,7 @@ function toLines({ reports }: IntelReportsResponse, offset: number): IntelLine[]
     id: reportedAt,
     systemId,
     at: Date.parse(reportedAt) + offset,
+    reportedAtUtc: reportedAt,
     status,
     pilots,
     ships,

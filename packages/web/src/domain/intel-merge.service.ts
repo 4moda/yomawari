@@ -1,6 +1,7 @@
 import {
   type IntelSighting,
   newestAt,
+  type PreviousHullSighting,
   type Report,
   type ReportPilot,
   type ReportShipCount,
@@ -21,6 +22,8 @@ export interface IntelLine {
   readonly id: string;
   readonly systemId: number;
   readonly at: number;
+  /** The unadjusted report timestamp for EVE Time, if supplied by the Intel source. */
+  readonly reportedAtUtc?: string;
   readonly status: "sighting" | "notVisible" | "clear";
   readonly pilots: readonly IntelPilot[];
   /** The ships written, by type. */
@@ -75,6 +78,7 @@ interface State extends Said {
   readonly at: number;
   /** When what is said of the enemies was said: `at` can be a later line that named nobody. */
   readonly saidAt: number;
+  readonly acceptsPreviousHull: boolean;
   readonly id: string;
   readonly notVisible: boolean;
 }
@@ -92,7 +96,13 @@ function newestBySystem(lines: readonly IntelLine[]): Map<number, State> {
     const before = states.get(line.systemId);
     const { at, id, status } = line;
     states.set(line.systemId, {
-      ...(before && namesNobody(said) ? before : { ...said, saidAt: at }),
+      ...(before && namesNobody(said)
+        ? before
+        : {
+            ...said,
+            saidAt: at,
+            acceptsPreviousHull: status === "sighting" && line.ships.length === 0,
+          }),
       at,
       id,
       notVisible: status === "notVisible",
@@ -104,6 +114,82 @@ function newestBySystem(lines: readonly IntelLine[]): Map<number, State> {
 const shipCount = (ships: readonly ReportShipCount[]) =>
   ships.reduce((sum, { count }) => sum + count, 0);
 
+const PREVIOUS_HULL_MS = 5 * 60_000;
+
+interface PreviousHullOptions {
+  readonly now: number;
+  readonly confirmedLosses: readonly {
+    readonly lossAtUtc?: number;
+    readonly victim: Pick<ReportPilot, "characterId">;
+  }[];
+}
+
+function previousHulls(
+  lines: readonly IntelLine[],
+  cleared: ReadonlyMap<number, number>,
+  { now, confirmedLosses }: PreviousHullOptions,
+) {
+  const recent = new Map<number, PreviousHullSighting[]>();
+  for (const { status, pilots, ships, count, systemId, at, reportedAtUtc } of lines) {
+    const [pilot] = pilots;
+    const [ship] = ships;
+    if (
+      status !== "sighting" ||
+      pilots.length !== 1 ||
+      !pilot ||
+      pilot.friendly ||
+      (count ?? 0) !== 0 ||
+      ships.length !== 1 ||
+      ship?.count !== 1 ||
+      ship.shipTypeId === null ||
+      !ship.shipName ||
+      at <= now - PREVIOUS_HULL_MS ||
+      at > now ||
+      reportedAtUtc === undefined ||
+      !Number.isFinite(Date.parse(reportedAtUtc))
+    )
+      continue;
+    const matched = recent.get(pilot.characterId) ?? [];
+    matched.push({ shipName: ship.shipName, systemId, at, reportedAtUtc });
+    recent.set(pilot.characterId, matched);
+  }
+  const losses = new Map<number, number>();
+  for (const { victim, lossAtUtc } of confirmedLosses) {
+    if (
+      victim.characterId !== null &&
+      lossAtUtc !== undefined &&
+      Number.isFinite(lossAtUtc) &&
+      lossAtUtc > (losses.get(victim.characterId) ?? -Infinity)
+    )
+      losses.set(victim.characterId, lossAtUtc);
+  }
+  return (characterId: number, systemId: number, namedAt: number): PreviousHullSighting | null => {
+    const facts = recent.get(characterId);
+    if (!facts || !Number.isSafeInteger(characterId) || characterId <= 0) return null;
+    const latest = facts.reduce((own, candidate) => (candidate.at > own.at ? candidate : own));
+    const loss = losses.get(characterId);
+    // The two sources can use different clock corrections; only raw UTC is comparable here.
+    // Within one timestamped second we don't know whether the loss preceded the sighting.
+    const lostSince =
+      loss !== undefined &&
+      Math.floor(loss / 1000) >= Math.floor(Date.parse(latest.reportedAtUtc) / 1000);
+    if (
+      latest.at >= namedAt ||
+      latest.systemId === systemId ||
+      latest.at <= (cleared.get(latest.systemId) ?? -Infinity) ||
+      lostSince ||
+      namedAt <= (cleared.get(systemId) ?? -Infinity) ||
+      facts.some(
+        (fact) =>
+          fact.at === latest.at &&
+          (fact.shipName !== latest.shipName || fact.systemId !== latest.systemId),
+      )
+    )
+      return null;
+    return latest;
+  };
+}
+
 /**
  * The system's intel as a sighting. `movedSince` tells who has been seen elsewhere since a time:
  * each takes one off the number, and when none is left the sighting goes (null). A line that named
@@ -112,6 +198,8 @@ const shipCount = (ships: readonly ReportShipCount[]) =>
 function intelSighting(
   state: State,
   movedSince: (characterId: number, time: number) => boolean,
+  getPreviousHull:
+    ((characterId: number, namedAt: number) => PreviousHullSighting | null) | undefined,
 ): IntelSighting | null {
   const { at, saidAt, id, notVisible } = state;
   const moved = (characterId: number) => movedSince(characterId, saidAt);
@@ -142,7 +230,24 @@ function intelSighting(
   }));
   // More ships than people left: which of them went cannot be told, so none are listed.
   const ships = shipCount(state.ships) > count ? [] : state.ships;
-  return { at, id, notVisible, count, ships, pilots };
+  const historical =
+    state.acceptsPreviousHull && !notVisible && getPreviousHull
+      ? Object.fromEntries(
+          stayed.flatMap(({ characterId }) => {
+            const fact = getPreviousHull(characterId, saidAt);
+            return fact === null ? [] : [[characterId, fact] as const];
+          }),
+        )
+      : {};
+  return {
+    at,
+    id,
+    notVisible,
+    count,
+    ships,
+    pilots,
+    ...(Object.keys(historical).length > 0 && { previousHulls: historical }),
+  };
 }
 
 /**
@@ -175,6 +280,7 @@ export function mergeReports(
   kills: readonly Report[],
   lines: readonly IntelLine[],
   seen: Seen,
+  hulls?: PreviousHullOptions,
 ): Report[] {
   const where = new Map(seen);
   for (const { systemId, enemies, losses } of kills) {
@@ -192,6 +298,7 @@ export function mergeReports(
   for (const { systemId, status, at } of lines) {
     if (status === "clear") clearedAt.set(systemId, Math.max(at, clearedAt.get(systemId) ?? 0));
   }
+  const previous = hulls && previousHulls(lines, clearedAt, hulls);
 
   const intel = newestBySystem(lines);
   const bySystem = new Map(kills.map((report) => [report.systemId, report]));
@@ -210,7 +317,11 @@ export function mergeReports(
       const sighting =
         state === undefined
           ? null
-          : intelSighting(state, (characterId, time) => elsewhere(characterId, systemId, time));
+          : intelSighting(
+              state,
+              (characterId, time) => elsewhere(characterId, systemId, time),
+              previous && ((characterId, namedAt) => previous(characterId, systemId, namedAt)),
+            );
       if (enemies === null && losses === null && sighting === null) return [];
       return [{ systemId, enemies, losses, ...(sighting && { intel: sighting }) }];
     })

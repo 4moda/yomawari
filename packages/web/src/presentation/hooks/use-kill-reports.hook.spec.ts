@@ -154,6 +154,30 @@ describe("useKillReports", () => {
     expect(h.result.current).toMatchObject({ failed: true, loaded: false, reports: [] });
   });
 
+  it("retains raw UTC of the newest confirmed loss alongside its corrected display time", () => {
+    const h = setUp();
+    const occurredAt = "2026-12-12T11:58:00.000Z";
+    const podAt = "2026-12-12T11:58:15.000Z";
+    const record = {
+      killmailId: 1001,
+      systemId: 30000142,
+      occurredAt,
+      victim: { ...pilot(3, occurredAt), ticker: null, standing: "neutral" as const },
+      pod: { killmailId: 1002, occurredAt: podAt, totalValue: 1 },
+      attackers: { playerCount: 0, friendlyCount: 0, ships: [], pilots: [] },
+    };
+    h.receive({ ...baseline, read: () => ({ ...answer, records: [record] }) });
+    expect(h.result.current.records[0]).toMatchObject({
+      lossAtUtc: Date.parse(podAt),
+      at: Date.parse(podAt) + baseline.offset,
+    });
+    h.receive({ ...baseline, read: () => ({ ...answer, records: [{ ...record, pod: null }] }) });
+    expect(h.result.current.records[0]).toMatchObject({
+      lossAtUtc: Date.parse(occurredAt),
+      at: Date.parse(occurredAt) + baseline.offset,
+    });
+  });
+
   it("keeps known reports and shows the corrected block deadline", () => {
     const h = setUp();
     h.receive(baseline);

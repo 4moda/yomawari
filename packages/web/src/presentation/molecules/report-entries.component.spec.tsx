@@ -46,6 +46,45 @@ afterEach(() => {
 });
 
 describe("ReportEntries", () => {
+  it("labels an earlier hull without linking it or changing the pilot's zKillboard link", () => {
+    const said: IntelSighting = {
+      ...intel,
+      notVisible: false,
+      ships: [],
+      previousHulls: {
+        1: {
+          shipName: "Sabre",
+          systemId: 30000142,
+          at: 60_000,
+          reportedAtUtc: "2026-12-18T10:03:19Z",
+        },
+      },
+    };
+    const view = render(
+      <ReportEntries
+        intel={said}
+        kills={[]}
+        limit={2}
+        previousSystemNames={new Map([[30000142, { name: "Jita" }]])}
+      />,
+      { wrapper: I18nProvider },
+    );
+    expect(screen.getByText("Estimated Sabre")).toBeTruthy();
+    expect(screen.getByText("(Jita, 2:00 ago)")).toBeTruthy();
+    expect(
+      screen.getByTitle("Estimated Sabre · previously sighted in Jita at 10:03 UTC"),
+    ).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Sabre/ })).toBeNull();
+    expect(
+      screen.getByRole("link", { name: /^Killmails of Some Pilot/ }).getAttribute("href"),
+    ).toBe("https://zkillboard.com/character/1/");
+    expect(screen.getByText("+3 more")).toBeTruthy();
+
+    view.rerender(<ReportEntries intel={said} kills={[]} limit={2} />);
+    expect(screen.queryByText(/Estimated/)).toBeNull();
+    expect(screen.getByText("Unknown ship")).toBeTruthy();
+  });
+
   it("counts the kills it does not show", () => {
     const text = show(null, [kill(1), kill(2), kill(3)]);
 

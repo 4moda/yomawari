@@ -25,6 +25,15 @@ export interface IntelSighting extends Sighting {
   readonly notVisible: boolean;
   /** Stays the same while the newest line about the system does. */
   readonly id: string;
+  /** A recent earlier fact, for display only. It says nothing about the current hull. */
+  readonly previousHulls?: Readonly<Record<number, PreviousHullSighting>>;
+}
+
+export interface PreviousHullSighting {
+  readonly shipName: string;
+  readonly systemId: number;
+  readonly at: number;
+  readonly reportedAtUtc: string;
 }
 
 export interface Sighting {
@@ -91,6 +100,8 @@ export interface KillRecord {
   readonly systemId: number;
   /** When it happened (with a pod: when that was lost), in ms on this computer's clock. */
   readonly at: number;
+  /** The same loss in UTC milliseconds, before adjustment to this computer's clock. */
+  readonly lossAtUtc?: number;
   readonly victim: ReportPilot & { readonly standing: VictimStanding };
   /** The victim's pod, lost soon after; null without one. */
   readonly pod: PodLoss | null;
