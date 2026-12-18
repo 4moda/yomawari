@@ -15,12 +15,15 @@ import type { Container } from "./di/container";
 import { mountKillmailFiles } from "./handler/local-http.handler";
 import { createRealtimeHandler } from "./handler/realtime.handler";
 import { ConnectionTickets } from "./infrastructure/identity/connection-tickets.client";
+import { createLocalAccountRoster } from "./composition/local-account-roster.registry";
 import { AUTH_CONTROLLER_TOKEN } from "./presentation/identity/auth.controller";
 
 /** Wires the local HTTP and WebSocket transports to the same sessions and feed. */
 export function createLocalApp(
   container: Container,
-  options: Pick<AppAuth, "webUrl" | "secureCookies">,
+  options: Pick<AppAuth, "webUrl" | "secureCookies"> & {
+    readonly experimentalAccountRoster?: true;
+  },
 ) {
   const secrets = container.resolve(SESSION_SECRETS_TOKEN);
   const sessions = container.resolve(SESSION_USECASE_TOKEN);
@@ -58,7 +61,10 @@ export function createLocalApp(
       replay,
     );
   };
-  const app = createApiApp(container, options, realtime);
+  const roster = options.experimentalAccountRoster
+    ? createLocalAccountRoster(container, options.webUrl)
+    : undefined;
+  const app = createApiApp(container, options, realtime, roster);
   mountKillmailFiles(
     app,
     container.resolve(KILLMAIL_FILES_TOKEN),

@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { toAccountId, type AccountId } from "@yomawari/shared/domain/identity/account.entity";
+import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import type { SessionId } from "@yomawari/shared/domain/identity/session.entity";
 import type {
   AccountSessionBinding,
@@ -80,6 +81,20 @@ export class SqliteAccountAuthRepository
 
   accountOf(sessionId: SessionId): Promise<AccountId | null> {
     return local(() => this.currentAccount(sessionId, this.nowMs()));
+  }
+
+  /** Read only the display name of a member's stored grant, not its credentials. */
+  memberName(accountId: AccountId, characterId: CharacterId): Promise<string | null> {
+    return local(() => {
+      const row = this.db
+        .prepare(
+          `SELECT g.character_name FROM account_character_grants g
+        JOIN account_character_claims c ON c.character_id = g.character_id
+        WHERE c.account_id = ? AND c.character_id = ?`,
+        )
+        .get(accountId, characterId);
+      return row ? text.parse(row.character_name) : null;
+    });
   }
 
   insert(intent: AddCharacterIntent): Promise<boolean> {

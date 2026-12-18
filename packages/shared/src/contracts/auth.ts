@@ -36,3 +36,16 @@ export interface AuthMeResponse {
   readonly session: AuthSession | null;
   readonly eventStream?: EventStream | null;
 }
+
+/** Explicitly enabled local account roster; no tokens or internal account/session identifiers. */
+export const AUTH_ROSTER_PATH = "/api/v1/sessions/current/characters";
+export interface AuthRosterResponse {
+  readonly activeCharacterId: number;
+  readonly characters: readonly {
+    readonly characterId: number;
+    readonly characterName: string | null;
+  }[];
+}
+export interface AuthAddCharacterStartResponse {
+  readonly redirect: string;
+}

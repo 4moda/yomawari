@@ -3,6 +3,7 @@ import {
   InvalidSessionError,
   startSession,
   type Session,
+  type SessionId,
 } from "@yomawari/shared/domain/identity/session.entity";
 import type { EsiTokenUseCase } from "./esi-token.usecase";
 import {
@@ -28,6 +29,7 @@ export interface FinishLoginInput {
   readonly pending: PendingLogin | null;
   /** The secret of the session cookie the browser already had, if any. */
   readonly oldSecret: string | null;
+  readonly beforeReplacing?: (id: SessionId) => Promise<void>;
 }
 
 /** Fixed diagnostic reason codes for a failed login callback (never raw error messages). */
@@ -91,6 +93,7 @@ export class LoginUseCase {
     }
     if (oldSecret !== null) {
       const oldId = this.secrets.idOf(oldSecret);
+      await input.beforeReplacing?.(oldId);
       this.esiTokens?.evict(oldId);
       await this.sessions.delete(oldId);
     }

@@ -18,6 +18,7 @@ import {
   SESSION_USECASE_TOKEN,
   type SessionUseCase,
 } from "../../application/identity/session.usecase";
+import type { LocalAccountRoster } from "./local-account-roster.controller";
 import type { Session, SessionId } from "@yomawari/shared/domain/identity/session.entity";
 
 export const AUTH_WEB_URL_TOKEN = createToken<string>("identity.AuthWebUrl");
@@ -87,6 +88,7 @@ export class AuthController {
   async callback(
     query: Readonly<Record<string, string>>,
     cookies: AuthCookieValues,
+    localRoster?: LocalAccountRoster,
   ): Promise<CallbackResult | ApiErrorResponse> {
     if (this.login === null) return notConfigured();
     const failedUrl = new URL("/", this.webUrl);
@@ -99,6 +101,7 @@ export class AuthController {
         state: query["state"],
         pending: pendingLogin(cookies.login),
         oldSecret: cookies.session ?? null,
+        ...(localRoster ? { beforeReplacing: (id) => localRoster.revoke(id) } : {}),
       });
     } catch {
       console.error("EVE SSO login failed (event=sso_login_failed, reason=session_save_failed)");
@@ -113,6 +116,16 @@ export class AuthController {
           : "";
       console.warn(`EVE SSO login failed (event=sso_login_failed, reason=${result.reason}${ccp})`);
       return failed;
+    }
+    if (localRoster) {
+      try {
+        await localRoster.bindVerifiedSession(result.session);
+      } catch {
+        console.error(
+          "EVE SSO login failed (event=sso_login_failed, reason=account_binding_failed)",
+        );
+        return failed;
+      }
     }
     logLogin(result.session);
     const maxAgeSeconds = Math.floor((result.session.expiresAt.getTime() - Date.now()) / 1000);
@@ -193,7 +206,15 @@ export class AuthController {
   }
 
   /** Ends the session (if any); the routes clear the cookie and return 204. */
-  async logout(cookies: AuthCookieValues, onEnd?: (id: SessionId) => void): Promise<void> {
+  async logout(
+    cookies: AuthCookieValues,
+    onEnd?: (id: SessionId) => void,
+    localRoster?: LocalAccountRoster,
+  ): Promise<void> {
+    if (localRoster && cookies.session !== undefined) {
+      const session = await this.sessions.current(cookies.session);
+      if (session !== null) await localRoster.revoke(session.id);
+    }
     await this.sessions.logOut(cookies.session ?? null, onEnd);
   }
 }
