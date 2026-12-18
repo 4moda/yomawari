@@ -216,3 +216,47 @@ test("opening #/settings while logged out shows the login screen", async ({ page
   await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Save settings" })).toHaveCount(0);
 });
+
+test("Ansiblex sync is explicit, refreshes saved links, and keeps them on ESI failure", async ({
+  page,
+}) => {
+  let bridges = [{ from: 30000142, to: 30000144, kind: "jumpBridge" }];
+  let syncs = 0;
+  let reads = 0;
+  await page.route("**/api/v1/characters/*/jump-bridges", (route) => {
+    reads += 1;
+    return route.fulfill({ json: { bridges } });
+  });
+  await page.route("**/api/v1/characters/*/jump-bridges/sync", (route) => {
+    expect(route.request().method()).toBe("POST");
+    syncs += 1;
+    if (syncs === 1) {
+      bridges = [{ from: 30000142, to: 30000145, kind: "jumpBridge" }];
+      return route.fulfill({ json: { bridges } });
+    }
+    return route.fulfill({
+      status: 503,
+      json: { error: { code: "unavailable", message: "Synthetic failure" } },
+    });
+  });
+
+  await page.goto("/");
+  const banner = page.getByRole("banner");
+  await banner.getByRole("link", { name: "Settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "General" }).click();
+  const section = dialog.getByRole("region", { name: "Ansiblex jump bridges" });
+  await expect(section.getByRole("listitem")).toHaveText("Jita ↔ Perimeter");
+  expect(syncs).toBe(0);
+  const before = reads;
+
+  await section.getByRole("button", { name: "Sync from ESI" }).click();
+  await expect(section.getByRole("status")).toHaveText("Jump bridges synced.");
+  await expect(section.getByRole("listitem")).toHaveText("Jita ↔ New Caldari");
+  await expect.poll(() => reads).toBeGreaterThan(before);
+
+  await section.getByRole("button", { name: "Sync from ESI" }).click();
+  await expect(section.getByRole("status")).toContainText("Saved links were not changed.");
+  await expect(section.getByRole("listitem")).toHaveText("Jita ↔ New Caldari");
+  expect(syncs).toBe(2);
+});

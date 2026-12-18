@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { isApiErrorResponse } from "@yomawari/shared/api-error";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import type { OwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
@@ -8,6 +8,11 @@ import { JumpBridgesUseCase } from "../../application/cartography/jump-bridges.u
 import type { JumpBridgeSet } from "@yomawari/shared/domain/cartography/jump-bridge-set.entity";
 import { JumpGraph } from "@yomawari/shared/domain/cartography/jump-graph.service";
 import { createSolarSystem } from "@yomawari/shared/domain/cartography/solar-system.entity";
+import {
+  ANSIBLEX_SCOPES,
+  type AnsiblexSource,
+} from "../../application/cartography/ansiblex-source.port";
+import { SyncAnsiblexUseCase } from "../../application/cartography/sync-ansiblex.usecase";
 import { JumpBridgeController } from "./jump-bridge.controller";
 
 function system(id: number, name: string, securityStatus: number) {
@@ -37,14 +42,18 @@ const graph = JumpGraph.build(
   [],
 );
 
-function makeController(repo?: JumpBridgeSetRepository) {
+function makeController(repo?: JumpBridgeSetRepository, source?: AnsiblexSource) {
   const saved = new Map<OwnerId, JumpBridgeSet>();
   const store: JumpBridgeSetRepository = repo ?? {
     get: (ownerId) => Promise.resolve(saved.get(ownerId) ?? null),
     put: (set) => Promise.resolve(void saved.set(set.ownerId, set)),
     delete: (ownerId) => Promise.resolve(void saved.delete(ownerId)),
   };
-  return new JumpBridgeController(new JumpBridgesUseCase(store, graph));
+  const bridges = new JumpBridgesUseCase(store, graph);
+  return new JumpBridgeController(
+    bridges,
+    source ? new SyncAnsiblexUseCase(source, bridges, graph) : null,
+  );
 }
 
 const pilot = toCharacterId(90000001);
@@ -111,5 +120,67 @@ describe("JumpBridgeController", () => {
     await expect(
       controller.update(pilot, { bridges: [{ from: jita, to: perimeter }] }),
     ).rejects.toThrow("database is locked");
+  });
+});
+
+describe("Ansiblex sync", () => {
+  const other = toCharacterId(90000002);
+  const token = { characterId: pilot, accessToken: "synthetic", scopes: ANSIBLEX_SCOPES };
+  const esi = { token, clearSession: false };
+  const active = () => Promise.resolve(true);
+  const valid = { systemId: delve, name: "1DQ1-A » Perimeter - Beacon name" };
+
+  it("saves verified reciprocal structures once for the authenticated owner only", async () => {
+    const find = vi
+      .fn<AnsiblexSource["find"]>()
+      .mockResolvedValue([valid, { systemId: perimeter, name: "Perimeter » 1DQ1-A" }]);
+    const controller = makeController(undefined, { find });
+    const previousOther = await controller.update(other, { bridges: [{ from: jita, to: delve }] });
+    const result = await controller.sync(pilot, esi, active);
+    expect(result).toEqual({ bridges: [{ from: perimeter, to: delve, kind: "jumpBridge" }] });
+    expect(await controller.get(pilot)).toEqual(result);
+    expect(await controller.get(other)).toEqual(previousOther);
+    expect(find).toHaveBeenCalledExactlyOnceWith(pilot, token.accessToken);
+  });
+
+  it("never fetches another character or with a missing scope", async () => {
+    const find = vi.fn<AnsiblexSource["find"]>().mockResolvedValue([valid]);
+    const controller = makeController(undefined, { find });
+    expect(await controller.sync(other, esi, active)).toMatchObject({
+      error: { code: "forbidden" },
+    });
+    expect(
+      await controller.sync(
+        pilot,
+        {
+          ...esi,
+          token: { ...token, scopes: ANSIBLEX_SCOPES.slice(0, 1) },
+        },
+        active,
+      ),
+    ).toMatchObject({ error: { code: "forbidden", reason: "scopeMissing" } });
+    expect(find).not.toHaveBeenCalled();
+  });
+
+  it("keeps the previous set when fetch results are empty, partially invalid, unverified or the session ends", async () => {
+    const find = vi
+      .fn<AnsiblexSource["find"]>()
+      .mockRejectedValueOnce(new Error("secret upstream error"))
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([valid, { systemId: delve, name: "Jita » Perimeter" }])
+      .mockResolvedValueOnce([valid, { systemId: delve, name: "1DQ1-A » Thera" }])
+      .mockResolvedValueOnce([valid]);
+    const controller = makeController(undefined, { find });
+    const previous = await controller.update(pilot, { bridges: [{ from: jita, to: delve }] });
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      expect(await controller.sync(pilot, esi, active)).toEqual({
+        error: { code: "unavailable", message: "Ansiblex sync could not verify the results" },
+      });
+      expect(await controller.get(pilot)).toEqual(previous);
+    }
+    expect(await controller.sync(pilot, esi, () => Promise.resolve(false))).toMatchObject({
+      error: { code: "unauthorized" },
+    });
+    expect(await controller.get(pilot)).toEqual(previous);
   });
 });

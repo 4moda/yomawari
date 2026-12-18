@@ -33,6 +33,15 @@ export function SitePage({
   const auth = useAuth();
   const session = activeSession(auth.state);
   const characterId = session?.characterId ?? null;
+  const key = session === null ? null : sessionKey(session);
+  const currentKey = useRef(key);
+  const [jumpBridgeRevision, setJumpBridgeRevision] = useState(0);
+  useLayoutEffect(() => {
+    currentKey.current = key;
+  }, [key]);
+  const refreshJumpBridges = () => {
+    if (currentKey.current === key) setJumpBridgeRevision((revision) => revision + 1);
+  };
   useLayoutEffect(() => {
     setIntelOwner?.(characterId);
   }, [characterId, setIntelOwner]);
@@ -95,6 +104,7 @@ export function SitePage({
             auth={{ ...auth, logOut }}
             loginFailed={loginFailed}
             pasteEnabled={isAppPage(view)}
+            jumpBridgeRevision={jumpBridgeRevision}
           />
         ) : !about ? (
           <LoginScreen
@@ -109,7 +119,13 @@ export function SitePage({
           <AboutPage />
         </div>
       )}
-      {signedIn && <SettingsPage open={view === "settings"} onClose={closeSettings} />}
+      {signedIn && (
+        <SettingsPage
+          open={view === "settings"}
+          onClose={closeSettings}
+          onJumpBridgesSynced={refreshJumpBridges}
+        />
+      )}
     </>
   );
 }

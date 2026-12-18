@@ -1,5 +1,11 @@
 import { apiError, isApiErrorResponse, type ApiErrorResponse } from "@yomawari/shared/api-error";
 import type { JumpBridgePairInput, JumpBridgesResponse } from "@yomawari/shared/jump-bridges";
+import { ANSIBLEX_SCOPES } from "../../application/cartography/ansiblex-source.port";
+import {
+  SYNC_ANSIBLEX_USECASE_TOKEN,
+  type SyncAnsiblexUseCase,
+} from "../../application/cartography/sync-ansiblex.usecase";
+import type { AuthEsiTokenResult } from "../identity/auth.controller";
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
@@ -26,11 +32,36 @@ export class JumpBridgeController {
   constructor(
     @inject(JUMP_BRIDGES_USECASE_TOKEN)
     private readonly jumpBridges: JumpBridgesUseCase,
+    @inject(SYNC_ANSIBLEX_USECASE_TOKEN)
+    private readonly ansiblex: SyncAnsiblexUseCase | null = null,
   ) {}
 
   async get(characterId: CharacterId): Promise<JumpBridgesResponse> {
     const bridges = await this.jumpBridges.getForCharacter(characterId);
     return toResponse(bridges);
+  }
+
+  async sync(
+    characterId: CharacterId,
+    esi: AuthEsiTokenResult,
+    stillAuthenticated: () => Promise<boolean>,
+  ): Promise<JumpBridgesResponse | ApiErrorResponse> {
+    if (esi.refreshFailed || this.ansiblex === null)
+      return apiError("unavailable", "Ansiblex sync unavailable");
+    const token = esi.token;
+    if (token !== null && token.characterId !== characterId)
+      return apiError("forbidden", "Wrong character");
+    if (token === null || !ANSIBLEX_SCOPES.every((scope) => token.scopes.includes(scope))) {
+      return apiError("forbidden", "Ansiblex read scopes are required", { reason: "scopeMissing" });
+    }
+    try {
+      const result = await this.ansiblex.sync(characterId, token.accessToken, stillAuthenticated);
+      return result === "sessionEnded"
+        ? apiError("unauthorized", "Login required")
+        : toResponse(result);
+    } catch {
+      return apiError("unavailable", "Ansiblex sync could not verify the results");
+    }
   }
 
   async update(

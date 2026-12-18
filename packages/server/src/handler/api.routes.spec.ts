@@ -19,7 +19,7 @@ import {
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { INGEST_EVENTS_PATH } from "@yomawari/shared/ingest";
 import { INTEL_REPORTS_PATH } from "@yomawari/shared/intel";
-import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
+import { JUMP_BRIDGES_PATH, JUMP_BRIDGES_SYNC_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCATION_PATH } from "@yomawari/shared/location";
 import {
   NEIGHBORHOOD_PATH,
@@ -619,6 +619,35 @@ describe("createApiRoutes", () => {
       ],
       noStore: true,
     });
+  });
+
+  it("only syncs the signed-in owner and marks the response no-store", async () => {
+    const sync = vi.fn<NonNullable<ApiControllers["jumpBridges"]["sync"]>>(
+      async (_owner, _esi, active) => {
+        return (await active()) ? { bridges: [] } : apiError("unauthorized", "Login required");
+      },
+    );
+    const table = createApiRoutes(
+      { ...controllers, jumpBridges: { ...jumpBridges, sync } },
+      {
+        secureCookies: false,
+      },
+    );
+    const route = find("POST", JUMP_BRIDGES_SYNC_PATH, table);
+    expect(await route.handle({ params: ownerParams, ...noCookies })).toMatchObject({
+      status: 401,
+    });
+    const request = { params: ownerParams, query: {}, cookies: { yomawari_session: "s1" } };
+    expect(await route.handle({ ...request, params: { characterId: "999" } })).toMatchObject({
+      status: 403,
+    });
+    expect(sync).not.toHaveBeenCalled();
+    expect(await route.handle(request)).toMatchObject({
+      status: 200,
+      noStore: true,
+      body: { bridges: [] },
+    });
+    expect(sync).toHaveBeenCalledOnce();
   });
 
   it("routes reference data and accepts repeated alliance IDs", async () => {
