@@ -11,11 +11,11 @@ import {
   RECENT_KILL_PILOTS_MAX,
   RECENT_KILL_RECORDS_PER_SYSTEM,
   RECENT_KILLS_MAX,
-  type KillRecordDto,
   type PodLossDto,
   type RecentKillDto,
   type RecentPlayersDto,
 } from "@yomawari/shared/activity";
+import type { BrowserKillRecord } from "./activity-api.port";
 import { newerPublishedKill, type PublishedKill } from "./system-kill-assembly.usecase";
 
 const LIMITS: RecentKillsLimits = {
@@ -27,7 +27,7 @@ const LIMITS: RecentKillsLimits = {
 
 export interface AssembledRecentKillsDto {
   readonly kills: readonly RecentKillDto[];
-  readonly records: readonly KillRecordDto[];
+  readonly records: readonly BrowserKillRecord[];
   readonly truncated: boolean;
   readonly recordsTruncated: boolean;
 }
@@ -74,10 +74,14 @@ export function assembleRecentKillsDto(
       attackers: toPlayers(attackers),
       losses: { ...toPlayers(losses), latestAt: losses.latestAt?.toISOString() ?? null },
     })),
-    records: assembled.records.map((record) => ({
+    records: assembled.records.map(({ attackers: { playerIds, ...attackers }, ...record }) => ({
       ...record,
       occurredAt: record.occurredAt.toISOString(),
       pod: toPod(record.pod),
+      attackers,
+      // The capped display pilots keep their original ordering. Delimit numeric IDs so
+      // multiple-digit identifiers cannot collide, and keep multiplicity as in the tally.
+      attackerIdentity: [...playerIds].sort((a, b) => a - b).join(","),
     })),
     truncated: assembled.truncated,
     recordsTruncated: assembled.recordsTruncated,

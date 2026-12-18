@@ -1,6 +1,5 @@
 import {
   ACTIVITY_SYSTEMS_PATH,
-  type RecentKillsResponse,
   type SystemActivityDto,
   type SystemActivityResponse,
   type SystemKillsResponse,
@@ -11,7 +10,7 @@ import { z } from "zod";
 import { subscribeKillReports } from "./killmail-connection.client";
 import { loadRecentKills } from "./recent-kills.client";
 import { loadSystemKills } from "./system-kills.client";
-import type { ActivityApi } from "../application/activity-api.port";
+import type { ActivityApi, BrowserRecentKills } from "../application/activity-api.port";
 import type { ApiResult } from "../application/map-api.port";
 
 const nonNegativeInt = z.number().int().min(0);
@@ -38,7 +37,7 @@ export class ActivityApiClient implements ActivityApi {
     return this.get(ACTIVITY_SYSTEMS_PATH, systemActivityResponseSchema);
   }
 
-  recentKills(minutes: ReportMinutes): Promise<ApiResult<RecentKillsResponse>> {
+  recentKills(minutes: ReportMinutes): Promise<ApiResult<BrowserRecentKills>> {
     return loadRecentKills(this.fetchFn, minutes);
   }
 

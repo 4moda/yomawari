@@ -300,3 +300,59 @@ for (const kind of ["Picture-in-Picture", "popup"] as const) {
     await expect(page.getByText("The feed is in its own window.")).toBeHidden();
   });
 }
+
+test("groups Feed kills by all six attackers without sorting the displayed attackers", async ({
+  page,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error("Expected the isolated local E2E origin");
+  const origin = new URL(baseURL).origin;
+  await page
+    .context()
+    .route(/^https?:/, (route) =>
+      new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
+    );
+  await page.clock.setFixedTime("2026-12-12T12:00:00.000Z");
+
+  const attacker = (id: number) => ({
+    characterId: id,
+    corporationId: 98000002,
+    allianceId: 99000001,
+    shipTypeId: 629,
+    shipGroupId: 26,
+  });
+  const kill = (id: number, seconds: number, ids: readonly number[]): FileKillmail => ({
+    id,
+    sequence: id,
+    systemId: 30000142,
+    occurredAt: ago(seconds),
+    publishedAt: ago(seconds),
+    addedAt: ago(seconds),
+    totalValue: 10_000_000,
+    victim: { ...attacker(80 + id), shipTypeId: 587, shipGroupId: 25 },
+    attackers: ids.map(attacker),
+  });
+  const extraKills = [
+    kill(1, 120, [1, 2, 3, 4, 5, 6]),
+    // Prioritized attacker first in the newest kill, as supplied by killmail ingestion.
+    kill(2, 60, [6, 1, 2, 3, 4, 5]),
+    kill(3, 180, [1, 2, 3, 4, 5, 7]),
+  ];
+  await page.route("**/killmails/v1/latest.json", (route) =>
+    route.fulfill({ json: latestFile([], { extraKills }) }),
+  );
+  await page.goto("/");
+  const feed = page.getByRole("region", { name: "Recent reports" });
+
+  for (const name of ["Pilot 81", "Pilot 82", "Pilot 83"]) {
+    await expect(feed.getByText(name, { exact: true })).toBeVisible();
+  }
+  await expect(feed.getByText("+4 more: Rupture ×4", { exact: true })).toHaveCount(2);
+  const reorderedGroup = feed
+    .getByText("Pilot 82", { exact: true })
+    .locator("xpath=ancestor::li[2]");
+  await expect(reorderedGroup.getByText("Pilot 81", { exact: true })).toBeVisible();
+  await expect(reorderedGroup.getByText("Pilot 83", { exact: true })).toHaveCount(0);
+  await expect(reorderedGroup.getByText("Pilot 6", { exact: true })).toBeVisible();
+  await expect(feed.getByText("Pilot 7", { exact: true })).toHaveCount(0);
+});

@@ -1,8 +1,4 @@
-import type {
-  KillRecordDto,
-  RecentKillsResponse,
-  RecentPlayersDto,
-} from "@yomawari/shared/activity";
+import type { RecentPlayersDto } from "@yomawari/shared/activity";
 import { REPORT_MINUTES_DEFAULT, type ReportMinutes } from "@yomawari/shared/settings";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -13,7 +9,12 @@ import {
   shareReports,
   type Sighting,
 } from "../../domain/report.value";
-import type { KillReportSession, KillReportUpdate } from "../../application/activity-api.port";
+import type {
+  BrowserKillRecord,
+  BrowserRecentKills,
+  KillReportSession,
+  KillReportUpdate,
+} from "../../application/activity-api.port";
 import { useActivityApi } from "../providers/activity-api.provider";
 // Intel still reads on its existing schedule.
 export const KILL_REPORTS_POLL_MS = 10_000;
@@ -104,7 +105,7 @@ function toSighting(side: RecentPlayersDto, toLocal: (time: string) => number): 
   };
 }
 
-function toRecord(record: KillRecordDto, toLocal: (time: string) => number): KillRecord {
+function toRecord(record: BrowserKillRecord, toLocal: (time: string) => number): KillRecord {
   const { killmailId, systemId, victim, attackers, pod } = record;
   // As new as the last loss: the pod's, if that went too.
   const at = toLocal(pod?.occurredAt ?? record.occurredAt);
@@ -115,6 +116,7 @@ function toRecord(record: KillRecordDto, toLocal: (time: string) => number): Kil
     at,
     victim: { ...victim, link, seenAt: at },
     pod,
+    ...(record.attackerIdentity === undefined ? {} : { attackerIdentity: record.attackerIdentity }),
     attackers: {
       at,
       count: attackers.playerCount,
@@ -128,7 +130,7 @@ function toRecord(record: KillRecordDto, toLocal: (time: string) => number): Kil
 /**
  * The server's times, moved to this computer's clock by `offset`, so a wrong clock does not matter.
  */
-function toReports({ kills }: RecentKillsResponse, offset: number): Report[] {
+function toReports({ kills }: BrowserRecentKills, offset: number): Report[] {
   const toLocal = (time: string) => Date.parse(time) + offset;
   return kills.map((kill) => ({
     systemId: kill.systemId,
@@ -137,12 +139,12 @@ function toReports({ kills }: RecentKillsResponse, offset: number): Report[] {
   }));
 }
 
-function toRecords({ records }: RecentKillsResponse, offset: number): KillRecord[] {
+function toRecords({ records }: BrowserRecentKills, offset: number): KillRecord[] {
   return records.map((record) => toRecord(record, (time) => Date.parse(time) + offset));
 }
 
 /** What an answer says about itself. */
-function toCoverage(response: RecentKillsResponse, offset: number, minutes: ReportMinutes) {
+function toCoverage(response: BrowserRecentKills, offset: number, minutes: ReportMinutes) {
   const { since, truncated, recordsTruncated, personalized, observedAt } = response;
   const covered = Date.parse(observedAt) - Date.parse(since);
   return {

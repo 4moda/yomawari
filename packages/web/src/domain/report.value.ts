@@ -96,14 +96,19 @@ export interface KillRecord {
   readonly pod: PodLoss | null;
   /** The players who did it; a `count` of 0 means NPCs only. */
   readonly attackers: Sighting & { readonly friendlyCount: number };
+  /** Browser-local grouping identity from the uncapped known attackers, not for display. */
+  readonly attackerIdentity?: string;
 }
 
-/** The same for kills by the very same attackers, and for no others. */
-export function attackersKey({ attackers: { count, ships, pilots } }: KillRecord): string {
+/** Groups the same known attackers and ship counts; legacy projections use the displayed pilots. */
+export function attackersKey({
+  attackerIdentity,
+  attackers: { count, ships, pilots },
+}: KillRecord): string {
   return JSON.stringify([
     count,
     ships.map((ship) => `${String(ship.shipTypeId ?? ship.shipName)}:${String(ship.count)}`).sort(),
-    pilots.map(({ characterId, name }) => String(characterId ?? name)).sort(),
+    attackerIdentity ?? pilots.map(({ characterId, name }) => String(characterId ?? name)).sort(),
   ]);
 }
 
