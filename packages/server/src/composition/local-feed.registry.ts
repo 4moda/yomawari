@@ -27,8 +27,8 @@ export function registerLocalFeed(container: Container, state: FeedState): void 
         new ZkillboardFeedClient(),
         state,
         {
-          publish: (event, file, named) => {
-            events.emit("killmail.observed", event, file, named);
+          publish: (event, file, named, replay) => {
+            events.emit("killmail.observed", event, file, named, replay);
           },
         },
         undefined,

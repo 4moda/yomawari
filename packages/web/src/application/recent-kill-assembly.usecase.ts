@@ -16,7 +16,7 @@ import {
   type RecentKillDto,
   type RecentPlayersDto,
 } from "@yomawari/shared/activity";
-import type { PublishedKill } from "./system-kill-assembly.usecase";
+import { newerPublishedKill, type PublishedKill } from "./system-kill-assembly.usecase";
 
 const LIMITS: RecentKillsLimits = {
   maxSystems: RECENT_KILLS_MAX,
@@ -33,8 +33,8 @@ export interface AssembledRecentKillsDto {
 }
 
 /**
- * Assembles map reports and kill records from `latest.json` entries, preferring the highest
- * sequence for duplicate killmail IDs and including ships up to `POD_WINDOW_MS` before `cutoff`
+ * Assembles map reports and kill records from `latest.json` entries, preferring the most recent
+ * publication for duplicate killmail IDs and including ships up to `POD_WINDOW_MS` before `cutoff`
  * so pods inside the window merge with their ship.
  */
 export function assembleRecentKillsDto(
@@ -50,7 +50,7 @@ export function assembleRecentKillsDto(
   for (const entry of entries) {
     if (Date.parse(entry.occurredAt) < earliestMs) continue;
     const previous = byId.get(entry.id);
-    if (previous === undefined || entry.sequence > previous.sequence) byId.set(entry.id, entry);
+    if (previous === undefined || newerPublishedKill(entry, previous)) byId.set(entry.id, entry);
   }
   const kills = [...byId.values()].map((entry) =>
     createKillmail({ ...entry, occurredAt: new Date(entry.occurredAt) }),

@@ -12,6 +12,8 @@ interface KillmailNames {
 
 export interface PublishedKillmail extends Omit<Killmail, "occurredAt" | "sequence"> {
   readonly sequence: number;
+  /** Local publication order, independent of the upstream R2Z2 sequence. */
+  readonly cursor?: number;
   readonly occurredAt: string;
   readonly publishedAt: string;
 }
@@ -37,6 +39,7 @@ export interface LatestKillmails extends KillmailNames {
   readonly v: 1;
   readonly generatedAt: string;
   readonly lastSequence: number;
+  readonly lastCursor?: number;
   readonly coverage: Coverage;
   readonly killmails: readonly LatestEntry[];
 }

@@ -1,5 +1,6 @@
 import { createKillmail, type KillmailInput } from "@yomawari/domain/activity/killmail.entity";
 import type {
+  FeedFileWrite,
   FeedKill,
   FeedPosition,
   FeedState,
@@ -181,8 +182,8 @@ export class R2z2StateRepository implements FeedState {
     clear: boolean,
     added: FeedKill | null,
     cutoffMs: number,
-    files?: { readonly nowMs: number; readonly entries: readonly NamedKillmail[] },
-  ): void {
+    files?: FeedFileWrite,
+  ): NamedKillmail | undefined {
     this.db.exec("BEGIN");
     try {
       if (clear) this.clearKills();
@@ -195,8 +196,10 @@ export class R2z2StateRepository implements FeedState {
         this.dropKillsBefore(cutoffMs);
       }
       this.savePosition(position);
-      if (position.files && files) this.writeFiles(files.nowMs, files.entries);
+      const publication =
+        position.files && files ? this.writeFiles(files, position.files.lastSequence) : undefined;
       this.db.exec("COMMIT");
+      return publication;
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;
@@ -208,33 +211,56 @@ export class R2z2StateRepository implements FeedState {
     return last !== null && nowMs >= Number(last) + HISTORY_INTERVAL_MS;
   }
 
-  private writeFiles(nowMs: number, entries: readonly NamedKillmail[]): void {
-    if (entries.length > 0) {
-      const keep = this.db.prepare(`
-        INSERT INTO latest_kill (id, sequence, system, occurred, added, body)
-        SELECT ?, ?, ?, ?, ?, ?
-        WHERE NOT EXISTS (SELECT 1 FROM history_kill WHERE id = ? AND sequence >= ?)
-        ON CONFLICT(id) DO UPDATE SET sequence = excluded.sequence, system = excluded.system,
-          occurred = excluded.occurred, added = excluded.added, body = excluded.body
-        WHERE excluded.sequence > latest_kill.sequence
-      `);
-      for (const entry of entries) {
-        const { id, sequence, systemId, occurredAt } = entry.killmail;
-        keep.run(
-          id,
-          sequence,
-          systemId,
-          Date.parse(occurredAt),
-          nowMs,
-          JSON.stringify(entry),
-          id,
-          sequence,
-        );
-      }
+  private writeFiles(
+    { nowMs, entries, current }: FeedFileWrite,
+    rawHighWater: number,
+  ): NamedKillmail | undefined {
+    // The former raw high-water bridges existing v1 readers. Thereafter only committed
+    // publications advance this independent counter. The value and rows share the transaction.
+    const previousCursor = this.read("lastCursor");
+    let lastCursor = Number(previousCursor ?? rawHighWater);
+    if (!Number.isSafeInteger(lastCursor) || lastCursor < 0) {
+      throw new Error("Invalid local publication cursor");
     }
+    const keep =
+      entries.length === 0 && current === undefined
+        ? undefined
+        : this.db.prepare(`
+      INSERT INTO latest_kill (id, sequence, system, occurred, added, body)
+      SELECT id, sequence, system, occurred, added, body
+      FROM (SELECT ? AS id, ? AS sequence, ? AS system, ? AS occurred, ? AS added, ? AS body) incoming
+      WHERE NOT EXISTS (
+        SELECT 1 FROM history_kill WHERE id = incoming.id AND NOT (${newerPublication("incoming", "history_kill")})
+      )
+      ON CONFLICT(id) DO UPDATE SET sequence = excluded.sequence, system = excluded.system,
+        occurred = excluded.occurred, added = excluded.added, body = excluded.body
+      WHERE ${newerPublication("excluded", "latest_kill")}
+    `);
+    const write = (entry: NamedKillmail): NamedKillmail | undefined => {
+      if (keep === undefined) throw new Error("Missing publication statement");
+      const cursor = lastCursor + 1;
+      if (!Number.isSafeInteger(cursor)) throw new Error("Local publication cursor exhausted");
+      const publication = { ...entry, killmail: { ...entry.killmail, cursor } };
+      const { id, sequence, systemId, occurredAt } = entry.killmail;
+      const { changes } = keep.run(
+        id,
+        sequence,
+        systemId,
+        Date.parse(occurredAt),
+        nowMs,
+        JSON.stringify(publication),
+      );
+      if (Number(changes) === 0) return undefined;
+      lastCursor = cursor;
+      return publication;
+    };
+    for (const entry of entries) write(entry);
+    const publication = current === undefined ? undefined : write(current);
     if (this.filesDue(nowMs)) this.writeHistory(nowMs);
     else if (this.read("historyWritten") === null) this.write("historyWritten", String(nowMs));
     this.write("latestWritten", String(nowMs));
+    if (previousCursor !== String(lastCursor)) this.write("lastCursor", String(lastCursor));
+    return publication;
   }
 
   private writeHistory(nowMs: number): void {
@@ -244,7 +270,7 @@ export class R2z2StateRepository implements FeedState {
       INSERT INTO history_system (system, written)
       SELECT DISTINCT latest.system, ?
       FROM latest_kill latest LEFT JOIN history_kill history USING (id)
-      WHERE history.id IS NULL OR latest.sequence > history.sequence
+      WHERE history.id IS NULL OR (${newerPublication("latest", "history")})
       ON CONFLICT(system) DO UPDATE SET written = excluded.written
     `,
       )
@@ -254,7 +280,7 @@ export class R2z2StateRepository implements FeedState {
       SELECT id, sequence, system, occurred, body FROM latest_kill WHERE true
       ON CONFLICT(id) DO UPDATE SET sequence = excluded.sequence, system = excluded.system,
         occurred = excluded.occurred, body = excluded.body
-      WHERE excluded.sequence > history_kill.sequence
+      WHERE ${newerPublication("excluded", "history_kill")}
     `);
     this.db
       .prepare(
@@ -280,6 +306,7 @@ export class R2z2StateRepository implements FeedState {
     if (written === null) return null;
     const blockedUntil = this.blockedUntilMs();
     const caughtUp = files.caughtUpUntilMs >= nowMs && blockedUntil <= nowMs;
+    const lastCursor = this.read("lastCursor");
     const rows = this.db
       .prepare("SELECT added, body FROM latest_kill ORDER BY sequence DESC, id DESC")
       .all();
@@ -291,6 +318,7 @@ export class R2z2StateRepository implements FeedState {
       v: 1,
       generatedAt: iso(Number(written)),
       lastSequence: files.lastSequence,
+      ...(lastCursor === null ? {} : { lastCursor: Number(lastCursor) }),
       coverage: {
         collectingSince: iso(files.collectingSinceMs),
         since: iso(caughtUp ? files.sinceMs : Math.max(files.sinceMs, position.lastAnswerMs)),
@@ -360,6 +388,13 @@ export class R2z2StateRepository implements FeedState {
   private write(name: string, value: string): void {
     this.db.prepare("INSERT OR REPLACE INTO value (name, value) VALUES (?, ?)").run(name, value);
   }
+}
+
+/** Compare the canonical UTC publish time first; use the legacy raw number only for a tie. */
+function newerPublication(incoming: string, stored: string): string {
+  const time = (row: string) => `json_extract(${row}.body, '$.killmail.publishedAt')`;
+  return `(${time(incoming)} > ${time(stored)} OR
+    (${time(incoming)} = ${time(stored)} AND ${incoming}.sequence > ${stored}.sequence))`;
 }
 
 function iso(ms: number): string {

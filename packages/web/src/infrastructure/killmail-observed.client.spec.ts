@@ -40,6 +40,25 @@ describe("decodeKillmailObserved", () => {
     };
     expect(decodeKillmailObserved(JSON.stringify(value))).toEqual(value);
   });
+  it("keeps explicit publication order and rejects a partially tagged frame", () => {
+    const modern = {
+      ...frame,
+      replay: true,
+      killmails: [{ ...kill, cursor: 10_001 }],
+      omitted: [{ id: 2, sequence: 1, systemId: 3, occurredAt: kill.occurredAt, cursor: 10_002 }],
+    };
+    expect(decodeKillmailObserved(JSON.stringify(modern))).toEqual(modern);
+    expect(decodeKillmailObserved(JSON.stringify({ ...modern, killmails: [kill] }))).toBeNull();
+    expect(
+      decodeKillmailObserved(
+        JSON.stringify({
+          ...modern,
+          killmails: [{ ...kill, cursor: Number.MAX_SAFE_INTEGER + 1 }],
+        }),
+      ),
+    ).toBeNull();
+  });
+
   it("rejects malformed or unsupported messages", () => {
     for (const value of [
       null,

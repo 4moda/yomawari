@@ -18,15 +18,13 @@ info:
 
     ### ファイル
     - ファイルは2つだけです。**`latest.json`**（一覧の画面と、すき間を作らない組み立てに使う。まだ取り除いていないキルメールの全部。ふだんは 1〜2 時間分。Feed が毎分更新）と、**`systems/{systemId}/history.json`**（星系の画面に使う。新しい 100 件以上。前回の書き出しから 1 時間経過した回に同じ毎分 Lambda 内で書く）。
-    - `latest.json` の各項目は、`PublishedKillmail` に、**`latest.json` に入った時刻 `addedAt`** を足したものです。同じ `id` が再び来た時（再公開）は、`sequence` が最大の1件だけを残します。
+    - `latest.json` の各項目は、`PublishedKillmail` に、**`latest.json` に入った時刻 `addedAt`** を足したものです。同じ `id` の再公開は、`publishedAt` が新しいものを残します。同じ時刻なら R2Z2 の `sequence` が大きいものを残します。
     - **1時間ごとの履歴書き出しとトリム**（別のスケジュールは作らず、毎分の Feed Lambda 内で前回書き出し時刻から 1 時間経過していれば実行）: `latest.json` の**全部**を星系の履歴に写し（`id` で重複を除いて新しい 100 件以上を残す）、その後 `latest.json` から、**`addedAt` が 1 時間より前**のものだけを取り除きます。写した物は、少なくとも 1 時間は `latest.json` に残ります。`latest.json` は 1〜2 時間分で、履歴と重なります（画面が `id` で重複を除く）。履歴書き出しが終わるまでトリムしないので、失敗しても何も失わず、`latest.json` が大きくなるだけです。
     - **すき間を作らない決まり**: 履歴は、ブラウザとエッジの保存が重なると `max-age` の 2 倍まで古くなりえます。**`2 × 履歴の max-age(20 分) + 書き出しの遅れ < 1 時間`**。この式と、S3 への書き込みが `CacheControl` を付けることを、テストで確かめます。履歴書き出しが 2 時間動いていない時と、`latest.json` が大きすぎる時（生で 10 MB）に警告を出します。
-    - **抜けの検出**（WebSocket にはスナップショットを載せません。ADR 0023）。`Killmail` は R2Z2 の番号 `sequence` を持ち、`latest.json` は `lastSequence`（入っている最後の番号）を持ちます。画面は**先に WebSocket をつなぎ**、その後 `latest.json` を取り、次の規則を使います。
-      - *知っている最後の番号*（`knownLast`）: 画面が、そこまで揃っていると考える番号。取った `latest.json` では `lastSequence`。WebSocket の通知は、番号が `knownLast + 1` の時だけ `knownLast` を進めます。
-      - 番号が `knownLast + 1` より大きい通知は、抜けの疑い。**数秒（提案: 5 秒）待ち**、順序のずれで間の番号が届けば何もしません（SQS は順序を保証しない）。届かなければ `latest.json` を取り直します。`omitted` の項目も `sequence` を持ち、同じように数えます。
-      - `latest.json` は `Cache-Control: no-cache, no-store` なので、取り直しで常に最新が返ります（`?fresh=` のようなキャッシュバスターは不要）。
-      - 取り直した後、`knownLast = lastSequence`（`max` は使わない）。**`lastSequence` が、受けた最大の番号以上なら**、間の番号は本当に存在しない（R2Z2 の番号の欠け）と見なして終わります。**未満なら**、まだ反映途中なので 30 秒後、60 秒後と同じように取り直し（**上限 3 回**）、それでも足りなければ、受けた最大の番号を `knownLast` にして次の抜けを待ちます。
-      - 番号に本当の欠けがあっても、取り直しは1回で終わり、同じ欠けでは繰り返しません。再生の手順はありません。
+    - **抜けの検出**: `sequence` と `lastSequence` は従来どおり R2Z2 の生の番号です。R2Z2 側で抜けたり、番号が振り直されたりします。新しい Feed は別に `cursor`（永続的な配信順、同一 Feed 内で連番）を発行し、`latest.json` の `lastCursor` に確定済みの最大値を載せます。ファイルとカーソルを確定してから同じ `cursor` で通知します。上流の欠落は引き続き `coverage` が示します。
+      - 画面は **先に WebSocket をつなぎ**、次に `latest.json` を受け取ります。`lastCursor` を基準に、`cursor` が次の番号なら進め、飛んだ場合は順序の入れ替わりを数秒待ってから再取得します。`omitted` にも同じ `cursor` があり、本文を取り直します。
+      - `latest.json` は `Cache-Control: no-cache, no-store` です。受信済みの最大カーソルに届かない場合は 30 秒後、60 秒後と再取得します（上限 3 回）。同じ欠落で繰り返さず、履歴から音を再生しません。
+      - 追加項目のない旧 v1 では生の番号を使います。配信カーソルに切り替えた購読の比較は過去のスナップショットや旧 v1 の応答で巻き戻しません。実際に旧サーバーへ戻すときや Feed DB を交換するときは、対応する画面を再読み込みして新しい購読を始めます。
 
     ### キャッシュ
     - 値は、元の物の `Cache-Control` だけで決めます。S3 の物のメタデータに Feed が書き、手元の server は同じ定数から同じ値を返します。
@@ -104,7 +102,7 @@ components:
           {
             type: integer,
             minimum: 0,
-            description: "The R2Z2 sequence number. Rises with publication; numbers can be missing. A republished killmail keeps one entry per id in latest.json (the one with the greatest sequence)",
+            description: "The raw R2Z2 sequence number. It can have gaps and restart; not a publication cursor",
           }
         occurredAt: { type: string, format: date-time }
         systemId: { type: integer }
@@ -135,6 +133,11 @@ components:
           required: [publishedAt]
           properties:
             publishedAt: { type: string, format: date-time }
+            cursor:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+              description: Durable Feed publication order, independent of the raw R2Z2 sequence
     KillmailNames:
       x-group: concept
       description: Names of the IDs the Killmails mention. An ID that could not be resolved is left out
@@ -187,12 +190,17 @@ components:
             lastSequence:
               {
                 type: integer,
-                description: The largest sequence among the killmails the Feed has read,
+                description: The greatest raw R2Z2 sequence read; retained for v1 compatibility,
               }
+            lastCursor:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+              description: Highest committed publication cursor, even after older entries are trimmed
             coverage: { $ref: "#/components/schemas/Coverage" }
             killmails:
               type: array
-              description: One per ID (the greatest sequence). Trimmed only when the hourly history write succeeds
+              description: Newest publication per ID. Trimmed only when the hourly history write succeeds
               items: { $ref: "#/components/schemas/LatestEntry" }
     LatestEntry:
       x-group: concept

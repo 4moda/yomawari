@@ -48,4 +48,33 @@ describe("assembleSystemKills", () => {
       pod: { killmailId: 2 },
     });
   });
+  it("uses a new publication after raw numbering rolls over when latest overlaps v1 history", () => {
+    const occurredAt = "2026-12-15T01:00:00Z";
+    const old = {
+      id: 1,
+      sequence: 50_000,
+      systemId: 30000142,
+      occurredAt,
+      publishedAt: occurredAt,
+      totalValue: 10,
+      victim: {
+        characterId: 1,
+        corporationId: null,
+        allianceId: null,
+        shipTypeId: 587,
+        shipGroupId: null,
+      },
+      attackers: [],
+    };
+    const latest = {
+      ...old,
+      sequence: 100,
+      cursor: 50_001,
+      totalValue: 20,
+      publishedAt: "2026-12-15T01:01:00Z",
+    };
+    expect(assembleSystemKills(30000142, [old, latest], {}, {}, () => "friendly")).toMatchObject([
+      { killmailId: 1, totalValue: 20 },
+    ]);
+  });
 });

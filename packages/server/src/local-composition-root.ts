@@ -39,6 +39,7 @@ export function createLocalApp(
     { observedAt, killmail }: KillmailObserved,
     file: FeedKill,
     named?: NamedKillmail,
+    replay?: boolean,
   ) => {
     const sequence = file.sequence ?? killmail.sequence;
     if (sequence === undefined) return;
@@ -54,6 +55,7 @@ export function createLocalApp(
         names: {},
         tickers: {},
       },
+      replay,
     );
   };
   const app = createApiApp(container, options, realtime);

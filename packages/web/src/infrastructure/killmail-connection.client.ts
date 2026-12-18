@@ -1,8 +1,11 @@
 import { AUTH_ME_PATH } from "@yomawari/shared/auth";
 import { z } from "zod";
-import { decodeKillmailObserved } from "./killmail-observed.client";
+import { decodeKillmailObserved, hasPublicationOrder } from "./killmail-observed.client";
 import {
   emptyKillmailStream,
+  hasStreamBaseline,
+  itemCursor,
+  snapshotCursor,
   mergedLatestKillmails,
   needsKillmailSnapshot,
   reduceKillmailStream,
@@ -172,7 +175,7 @@ export function connectKillmails(
     function ready() {
       reconnects = 0;
       settled = true;
-      emit(state.snapshot === null ? "unavailable" : "live");
+      emit(hasStreamBaseline(state) ? "live" : "unavailable");
     }
 
     function settleUnrecovered() {
@@ -189,7 +192,12 @@ export function connectKillmails(
       // Advance past this gap while retaining received kills for display and late merges.
       state = {
         ...state,
-        knownLast: through === null ? state.knownLast : Math.max(state.knownLast ?? 0, through),
+        knownLast:
+          state.publicationOrder && !hasStreamBaseline(state)
+            ? null
+            : through === null
+              ? state.knownLast
+              : Math.max(state.knownLast ?? 0, through),
         received: new Set(),
         omitted: new Map(),
         recoveryThrough: null,
@@ -214,15 +222,20 @@ export function connectKillmails(
         if (!response.ok) throw new Error("Snapshot request failed");
         const latest = streamSnapshotSchema.parse(await response.json());
         requestSignal.throwIfAborted();
+        const next = reduceKillmailStream(state, { type: "snapshot", snapshot: latest });
+        if (next === state) throw new Error("Snapshot precedes the active stream baseline");
         const serverDate = Date.parse(response.headers.get("Date") ?? latest.generatedAt);
         const measured = Date.now() - serverDate;
         if (Number.isFinite(measured) && (offset === null || Math.abs(measured - offset) > 5_000)) {
           offset = measured;
         }
-        state = reduceKillmailStream(state, { type: "snapshot", snapshot: latest });
-        if (unrecovered !== null && latest.lastSequence >= (unrecovered.through ?? 0)) {
+        if (
+          next.publicationOrder !== state.publicationOrder ||
+          (unrecovered !== null && snapshotCursor(latest) >= (unrecovered.through ?? 0))
+        ) {
           unrecovered = null;
         }
+        state = next;
         if (!needsKillmailSnapshot(state)) {
           ready();
           return;
@@ -265,10 +278,13 @@ export function connectKillmails(
       const frame = decodeKillmailObserved(data);
       if (frame === null) return;
       const previous = state;
+      const modern = hasPublicationOrder(frame);
+      if (previous.publicationOrder && !modern) return;
+      if (!previous.publicationOrder && modern) unrecovered = null;
       const previouslyOmitted = unrecovered?.omittedIds ?? [];
       // Omission replays at an abandoned cursor must not reopen the same recovery.
       const through = unrecovered?.through ?? -1;
-      const omitted = frame.omitted?.filter(({ sequence }) => sequence > through);
+      const omitted = frame.omitted?.filter((entry) => itemCursor(entry) > through);
       state = reduceKillmailStream(previous, {
         type: "observed",
         frame: omitted === undefined ? frame : { ...frame, omitted },
@@ -281,7 +297,7 @@ export function connectKillmails(
       }
       const needsSnapshot = needsKillmailSnapshot(state);
       if (!settled) return;
-      if (previous.snapshot === null && unrecovered !== null) {
+      if (!hasStreamBaseline(previous) && unrecovered !== null) {
         if ((state.maxReceived ?? -1) > (previous.maxReceived ?? -1)) {
           scheduleRecovery(true);
           emit("syncing");
@@ -306,16 +322,17 @@ export function connectKillmails(
       }
       clearTimeout(timer);
       timer = undefined;
-      if (needsKillmailSnapshot(previous) || previous.snapshot === null) {
+      if (needsKillmailSnapshot(previous) || !hasStreamBaseline(previous)) {
         ready();
         return;
       }
       const liveKillIds = new Set<number>();
       const baseline = Math.max(previous.knownLast ?? -1, previous.maxReceived ?? -1);
-      const knownIds = new Set(previous.snapshot.killmails.map(({ id }) => id));
+      const knownIds = new Set(previous.snapshot?.killmails.map(({ id }) => id));
       for (const kill of frame.killmails) {
         if (
-          kill.sequence > baseline &&
+          !frame.replay &&
+          itemCursor(kill) > baseline &&
           !previous.live.has(kill.id) &&
           !previouslyOmitted.includes(kill.id) &&
           !knownIds.has(kill.id)

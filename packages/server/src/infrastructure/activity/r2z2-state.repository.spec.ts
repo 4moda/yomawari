@@ -2,8 +2,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterAll, describe, expect, it } from "vitest";
-import type { FeedPosition } from "../../application/activity/killmail-feed.port";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { createKillmail } from "@yomawari/domain/activity/killmail.entity";
+import type { FeedEvents, FeedPosition } from "../../application/activity/killmail-feed.port";
 import { PrepareKillmailFiles } from "../../application/activity/prepare-killmail-files.usecase";
 import { RunKillmailFeed } from "../../application/activity/run-killmail-feed.usecase";
 import {
@@ -51,7 +52,7 @@ function filePosition(lastSequence: number): FeedPosition {
   };
 }
 
-function entry(id: number, sequence: number): NamedKillmail {
+function entry(id: number, sequence: number, publishedMs = 0): NamedKillmail {
   return {
     killmail: {
       id,
@@ -59,7 +60,7 @@ function entry(id: number, sequence: number): NamedKillmail {
       systemId,
       totalValue: 100,
       occurredAt: new Date(id * 1000).toISOString(),
-      publishedAt: new Date(0).toISOString(),
+      publishedAt: new Date(publishedMs).toISOString(),
       victim: {
         characterId: null,
         corporationId: 7,
@@ -121,7 +122,10 @@ describe("killmail files", () => {
     ).toEqual([2, 1]);
     expect(state.systemKillmails(systemId)).toMatchObject({
       updatedAt: new Date(firstWrite + HISTORY_INTERVAL_MS).toISOString(),
-      killmails: [entry(2, 50).killmail, entry(1, 14).killmail],
+      killmails: [
+        { ...entry(2, 50).killmail, cursor: 53 },
+        { ...entry(1, 14).killmail, cursor: 51 },
+      ],
       names: entry(1, 14).names,
       tickers: entry(1, 14).tickers,
     });
@@ -150,7 +154,106 @@ describe("killmail files", () => {
     expect(kills).toHaveLength(100);
     expect(kills?.[0]?.id).toBe(101);
     expect(kills?.at(-1)?.id).toBe(2);
-    expect(kills?.filter(({ id }) => id === 4)).toEqual([entry(4, 250).killmail]);
+    expect(kills?.filter(({ id }) => id === 4)).toEqual([
+      { ...entry(4, 250).killmail, cursor: 352 },
+    ]);
+    state.close();
+  });
+
+  it("survives an actual upstream reset starting from a v1 database without cursors", async () => {
+    const path = join(folder, "old-v1-cursor.sqlite");
+    let state = new R2z2StateRepository(path);
+    state.savePosition({ ...filePosition(10_000), checkHead: true });
+    const previous = entry(1, 10_000, firstWrite - 1000);
+    const db = new DatabaseSync(path);
+    db.prepare("INSERT INTO value (name, value) VALUES (?, ?)").run(
+      "latestWritten",
+      String(firstWrite),
+    );
+    db.prepare("INSERT INTO latest_kill VALUES (?, ?, ?, ?, ?, ?)").run(
+      1,
+      10_000,
+      systemId,
+      1000,
+      firstWrite,
+      JSON.stringify(previous),
+    );
+    db.close();
+    expect(state.latestKillmails(firstWrite)).not.toHaveProperty("lastCursor");
+
+    let now = firstWrite + 1000;
+    const readFile = vi.fn((sequence: number) => {
+      if (sequence !== 100 && sequence !== 99) return Promise.resolve("missing" as const);
+      const id = sequence === 100 ? 1 : 2;
+      const publishedMs = now - 1000;
+      const { occurredAt, ...item } = entry(id, sequence, publishedMs).killmail;
+      return Promise.resolve({
+        kill: createKillmail({ ...item, occurredAt: new Date(occurredAt) }),
+        sequence,
+        publishedMs,
+      });
+    });
+    const publish = vi.fn<FeedEvents["publish"]>();
+    const boot = () =>
+      new RunKillmailFeed(
+        { readSequence: () => Promise.resolve(100), readFile },
+        state,
+        { publish },
+        () => new Date(now),
+        new PrepareKillmailFiles(
+          { resolveNames: () => Promise.resolve(new Map()) },
+          { knownTickers: () => new Map(), loadTickers: () => Promise.resolve(new Map()) },
+          { resolveShipGroups: () => Promise.resolve(new Map()) },
+        ),
+      );
+    let feed = boot();
+    now += await feed.step();
+    expect(state.position()?.next).toBe(100);
+    expect(publish).not.toHaveBeenCalled();
+    now += await feed.step();
+    expect(state.latestKillmails(now)).toMatchObject({
+      lastSequence: 10_000,
+      lastCursor: 10_001,
+      killmails: [{ id: 1, sequence: 100, cursor: 10_001 }],
+    });
+    expect(publish.mock.lastCall?.[2]).toMatchObject({
+      killmail: { id: 1, sequence: 100, cursor: 10_001 },
+    });
+    expect(publish.mock.lastCall?.[3]).toBe(false);
+
+    state.close();
+    state = new R2z2StateRepository(path);
+    feed = boot();
+    now += await feed.step(); // 101 is not yet available; fill in the back of the source.
+    now += await feed.step(); // the previously unseen source record 99
+    expect(readFile.mock.calls.map(([sequence]) => sequence)).toEqual([100, 101, 99]);
+    expect(publish.mock.lastCall?.[2]).toMatchObject({
+      killmail: { id: 2, sequence: 99, cursor: 10_002 },
+    });
+    expect(publish.mock.lastCall?.[3]).toBe(true);
+    expect(state.latestKillmails(now)?.lastCursor).toBe(10_002);
+    state.close();
+  });
+
+  it("rejects old replays and ties without spending a cursor, including against hourly history", () => {
+    const state = new R2z2StateRepository(":memory:");
+    const put = (at: number, current?: NamedKillmail) =>
+      state.commit(filePosition(10_000), false, null, 0, {
+        nowMs: at,
+        entries: [],
+        ...(current === undefined ? {} : { current }),
+      });
+    expect(put(firstWrite, entry(1, 10_000, 100))?.killmail.cursor).toBe(10_001);
+    put(firstWrite + HISTORY_INTERVAL_MS + 1);
+    expect(put(firstWrite + HISTORY_INTERVAL_MS + 2, entry(1, 10_001, 99))).toBeUndefined();
+    expect(put(firstWrite + HISTORY_INTERVAL_MS + 3, entry(1, 10_000, 100))).toBeUndefined();
+    expect(put(firstWrite + HISTORY_INTERVAL_MS + 4, entry(1, 100, 101))?.killmail.cursor).toBe(
+      10_002,
+    );
+    put(firstWrite + HISTORY_INTERVAL_MS * 2 + 2);
+    expect(state.systemKillmails(systemId)?.killmails).toMatchObject([
+      { id: 1, sequence: 100, cursor: 10_002 },
+    ]);
     state.close();
   });
 
@@ -175,7 +278,10 @@ describe("killmail files", () => {
     expect(state.filesDue(nowMs)).toBe(true);
     db.exec("DROP TRIGGER fail_copy");
     cycle();
-    expect(state.latestKillmails(nowMs)?.killmails.map(({ id }) => id)).toEqual([2]);
+    expect(state.latestKillmails(nowMs)).toMatchObject({
+      lastCursor: 3,
+      killmails: [{ id: 2, cursor: 3 }],
+    });
     expect(state.systemKillmails(systemId)?.killmails.map(({ id }) => id)).toEqual([2, 1]);
     db.close();
     state.close();

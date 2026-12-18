@@ -44,6 +44,11 @@ const local = createLocalApp(container, options);
 local.app.post("/api/test/killmails/:sequence/:id", (ctx) => {
   const id = Number(ctx.req.param("id"));
   const sequence = Number(ctx.req.param("sequence"));
+  const cursorParam = ctx.req.query("cursor");
+  const cursor = cursorParam === undefined ? undefined : Number(cursorParam);
+  const replay = ctx.req.query("replay") === "1";
+  if (cursor !== undefined && (!Number.isSafeInteger(cursor) || cursor <= 0))
+    return ctx.body(null, 400);
   if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(sequence) || sequence <= 0) {
     return ctx.body(null, 400);
   }
@@ -72,12 +77,14 @@ local.app.post("/api/test/killmails/:sequence/:id", (ctx) => {
       killmail: {
         ...kill,
         sequence,
+        ...(cursor === undefined ? {} : { cursor }),
         occurredAt: now.toISOString(),
         publishedAt: now.toISOString(),
       },
       names: { "90000002": "Stream Pilot " + String(sequence), "587": "Rifter" },
       tickers: {},
     },
+    replay,
   );
   return ctx.body(null, 204);
 });

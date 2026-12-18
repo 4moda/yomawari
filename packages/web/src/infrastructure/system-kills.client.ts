@@ -16,6 +16,8 @@ const participant = z.object({
 const kill = z.object({
   id,
   sequence: z.number().int().nonnegative(),
+  cursor: z.number().int().nonnegative().optional(),
+  publishedAt: z.iso.datetime().optional(),
   systemId: id,
   occurredAt: z.iso.datetime(),
   totalValue: z.number().nonnegative(),
