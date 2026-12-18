@@ -2,9 +2,11 @@ import { createElement, type ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { SettingsDto } from "@yomawari/shared/settings";
+import type { AuthApi } from "../../application/auth-api.port";
+import { AuthApiProvider } from "../providers/auth-api.provider";
 import type { ApiResult } from "../../application/map-api.port";
 import type { SettingsApi } from "../../application/settings-api.port";
-import { SettingsApiProvider } from "../providers/settings-api.provider";
+import { SettingsApiProvider, useSavedSettings } from "../providers/settings-api.provider";
 import { useSettings } from "./use-settings.hook";
 
 const initial: SettingsDto = {
@@ -24,10 +26,43 @@ const updated: SettingsDto = {
   locale: "en",
 };
 
-function render(api: SettingsApi, characterId: number | null | undefined = 91000001) {
+function authFor(createdAt: string): AuthApi {
+  return {
+    me: () =>
+      Promise.resolve({
+        kind: "ok",
+        value: {
+          loginAvailable: true,
+          session: {
+            characterId: 91000001,
+            characterName: "Some Pilot",
+            scopes: [],
+            createdAt,
+            expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+          },
+        },
+      }),
+    logout: () => Promise.resolve({ kind: "ok", value: undefined }),
+  };
+}
+
+function render(api: SettingsApi) {
+  let auth = authFor("2026-12-08T12:00:00.000Z");
   const wrapper = ({ children }: { children: ReactNode }) =>
-    createElement(SettingsApiProvider, { api, children });
-  return renderHook(() => useSettings(characterId), { wrapper });
+    createElement(AuthApiProvider, {
+      api: auth,
+      children: createElement(SettingsApiProvider, { api, children }),
+    });
+  const view = renderHook(() => ({ ...useSettings(), published: useSavedSettings().saved }), {
+    wrapper,
+  });
+  return {
+    ...view,
+    newSession: () => {
+      auth = authFor("2026-12-09T12:00:00.000Z");
+      view.rerender();
+    },
+  };
 }
 
 describe("useSettings", () => {
@@ -113,6 +148,46 @@ describe("useSettings", () => {
       result.current.clearSaveState();
     });
     expect(result.current.saveState).toBe("idle");
+  });
+
+  it("discards an old save even when the same character has signed in again", async () => {
+    let finish: (value: ApiResult<SettingsDto>) => void = () => undefined;
+    const delayed = new Promise<ApiResult<SettingsDto>>((resolve) => {
+      finish = resolve;
+    });
+    const get = vi
+      .fn<SettingsApi["get"]>()
+      .mockResolvedValueOnce({ kind: "ok", value: initial })
+      .mockResolvedValue({ kind: "ok", value: { ...initial, watchRange: 4 } });
+    const update = vi
+      .fn<SettingsApi["update"]>()
+      .mockReturnValueOnce(delayed)
+      .mockImplementation((_id, next) => Promise.resolve({ kind: "ok", value: next }));
+    const { result, newSession } = render({ get, update });
+    await waitFor(() => {
+      expect(result.current.state).toEqual({ status: "ok", value: initial });
+    });
+    let awaiting: Promise<SettingsDto | null> = Promise.resolve(null);
+    act(() => {
+      awaiting = result.current.save(updated);
+    });
+    expect(result.current.saveState).toBe("saving");
+
+    act(newSession);
+    await waitFor(() => {
+      expect(result.current.state).toEqual({ status: "ok", value: { ...initial, watchRange: 4 } });
+    });
+    expect(result.current.saveState).toBe("idle");
+    const latest = { ...initial, watchRange: 6 };
+    await act(() => result.current.save(latest).then(() => undefined));
+
+    await act(async () => {
+      finish({ kind: "ok", value: updated });
+      expect(await awaiting).toBeNull();
+    });
+    expect(result.current.state).toEqual({ status: "ok", value: latest });
+    expect(result.current.published).toEqual(latest);
+    expect(result.current.saveState).toBe("saved");
   });
 
   it("transitions to unauthorized if save returns unauthorized", async () => {

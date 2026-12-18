@@ -2,7 +2,10 @@ import { act, renderHook } from "@testing-library/react";
 import type { SettingsDto } from "@yomawari/shared/settings";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AuthApi } from "../../application/auth-api.port";
+import type { ApiResult } from "../../application/map-api.port";
 import type { SettingsApi } from "../../application/settings-api.port";
+import { AuthApiProvider } from "../providers/auth-api.provider";
 import { SettingsApiProvider, useSavedSettings } from "../providers/settings-api.provider";
 import {
   SETTINGS_REREAD_MS,
@@ -28,17 +31,48 @@ function setUp(characterId: number | null = 91000001, failFirst = false) {
     get,
     update: (_characterId, next) => Promise.resolve({ kind: "ok", value: next }),
   };
+  const authFor = (id: number | null): AuthApi => ({
+    me: () =>
+      Promise.resolve({
+        kind: "ok",
+        value: {
+          loginAvailable: true,
+          session:
+            id === null
+              ? null
+              : {
+                  characterId: id,
+                  characterName: "Some Pilot",
+                  scopes: [],
+                  createdAt: "2026-12-08T12:00:00.000Z",
+                  expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+                },
+        },
+      }),
+    logout: () => Promise.resolve({ kind: "ok", value: undefined }),
+  });
+  let auth = authFor(characterId);
   const rendered = renderHook(
     () => ({
-      ...useCurrentSettings(characterId),
-      publish: useSavedSettings().publish,
+      ...useCurrentSettings(),
+      notices: useSavedSettings(),
     }),
     {
       wrapper: ({ children }: { children: ReactNode }) =>
-        createElement(SettingsApiProvider, { api, children }),
+        createElement(AuthApiProvider, {
+          api: auth,
+          children: createElement(SettingsApiProvider, { api, children }),
+        }),
     },
   );
-  return { ...rendered, get };
+  return {
+    ...rendered,
+    get,
+    changeCharacter: (id: number | null) => {
+      auth = authFor(id);
+      rendered.rerender();
+    },
+  };
 }
 
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
@@ -85,13 +119,57 @@ describe("useCurrentSettings", () => {
     expect(result.current.settings).toEqual(emptied);
   });
 
+  it("never exposes the previous character’s save or unfinished read after a change", async () => {
+    const { result, get, changeCharacter } = setUp();
+    await wait(0);
+    const { owner, publish } = result.current.notices;
+    const key = owner?.key;
+    if (key === undefined) throw new Error("Expected a session");
+    act(() => {
+      publish(key, emptied);
+    });
+    expect(result.current.settings).toBe(emptied);
+
+    let finishOld: (value: ApiResult<SettingsDto>) => void = () => undefined;
+    const old = new Promise<ApiResult<SettingsDto>>((resolve) => {
+      finishOld = resolve;
+    });
+    get.mockReturnValueOnce(old);
+    const pending = result.current.reload();
+    const other: SettingsDto = { ...stored, intelChannels: ["Other Pilot Intel"] };
+    let finishNext: (value: ApiResult<SettingsDto>) => void = () => undefined;
+    const next = new Promise<ApiResult<SettingsDto>>((resolve) => {
+      finishNext = resolve;
+    });
+    get.mockReturnValueOnce(next);
+    act(() => {
+      changeCharacter(91000002);
+    });
+    await wait(0);
+    expect(result.current.settings).toBeNull();
+
+    await act(async () => {
+      finishNext({ kind: "ok", value: other });
+      await next;
+    });
+    expect(result.current.settings).toEqual(other);
+    await act(async () => {
+      finishOld({ kind: "ok", value: stored });
+      expect(await pending).toBeNull();
+    });
+    expect(result.current.settings).toEqual(other);
+  });
+
   it("follows a save at once, and a later read over it", async () => {
     const { result, get } = setUp();
     await wait(0);
     get.mockImplementation(() => new Promise(() => undefined));
 
     act(() => {
-      result.current.publish(emptied);
+      const { owner, publish } = result.current.notices;
+      const key = owner?.key;
+      if (key === undefined) throw new Error("Expected a session");
+      publish(key, emptied);
     });
     expect(result.current.settings).toEqual(emptied);
 

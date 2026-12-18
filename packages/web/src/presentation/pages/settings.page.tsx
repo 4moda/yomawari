@@ -14,7 +14,7 @@ import { X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { useAuth } from "../hooks/use-auth.hook";
+import { activeSession, sessionKey } from "../hooks/use-auth.hook";
 import { useSettings, type SettingsSaveState } from "../hooks/use-settings.hook";
 import {
   IntelChannelList,
@@ -22,6 +22,7 @@ import {
   type IntelChannelError,
 } from "../molecules/intel-channel-list.component";
 import { IntelLogSettings } from "../organisms/intel-log-settings.component";
+import { useAuth } from "../providers/auth-api.provider";
 import { useIntelLogs } from "../providers/intel-logs.provider";
 import styles from "./settings.module.scss";
 
@@ -331,17 +332,9 @@ function SettingsForm({
 }
 
 /** The dialog's inside, mounted only while it is open: it reads the settings each time. */
-function SettingsContent() {
+function SettingsContent({ loginAvailable }: { readonly loginAvailable: boolean }) {
   const { t } = useTranslation();
-  const auth = useAuth();
-  const characterId =
-    auth.state.status === "loading"
-      ? undefined
-      : auth.state.status === "ok"
-        ? (auth.state.value.session?.characterId ?? null)
-        : null;
-  const { state, saveState, reload, save, clearSaveState } = useSettings(characterId);
-  const loginAvailable = auth.state.status === "ok" && auth.state.value.loginAvailable;
+  const { state, saveState, reload, save, clearSaveState } = useSettings();
   const [category, setCategory] = useState<Category>("intel");
 
   if (state.status !== "ok") {
@@ -421,6 +414,8 @@ interface SettingsPageProps {
  */
 export function SettingsPage({ open, onClose }: SettingsPageProps) {
   const { t } = useTranslation();
+  const { state } = useAuth();
+  const session = activeSession(state);
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   // Whether the pointer was pressed, and released, on the backdrop.
@@ -476,7 +471,10 @@ export function SettingsPage({ open, onClose }: SettingsPageProps) {
               <X size={18} aria-hidden />
             </button>
           </div>
-          <SettingsContent />
+          <SettingsContent
+            key={session === null ? "signed-out" : sessionKey(session)}
+            loginAvailable={state.status === "ok" && state.value.loginAvailable}
+          />
         </>
       )}
     </dialog>

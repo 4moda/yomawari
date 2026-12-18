@@ -22,85 +22,90 @@ export interface UseSettingsResult {
 
 /**
  * Loads and saves the logged-in character's settings via the SettingsApiProvider.
- * `characterId` is undefined while auth is loading, null when logged out, or the character's id.
  * A 401 from either GET or PUT transitions cleanly to the `unauthorized` state.
  */
-export function useSettings(characterId: number | null | undefined): UseSettingsResult {
+export function useSettings(): UseSettingsResult {
   const api = useSettingsApi();
-  const { publish } = useSavedSettings();
+  const { owner, isCurrent, publish } = useSavedSettings();
+  const key = owner?.key;
+  const characterId = owner?.characterId;
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState<{
-    readonly characterId: number;
+    readonly key: string;
     readonly state: SettingsState;
   } | null>(null);
-  const [saveState, setSaveState] = useState<SettingsSaveState>("idle");
+  const [saveResult, setSaveResult] = useState<{ key: string; state: SettingsSaveState } | null>(
+    null,
+  );
   // Generation counter so a stale save or load cannot overwrite a newer reload or unmount.
   const generation = useRef(0);
 
   useEffect(() => {
-    if (characterId === undefined || characterId === null) return;
+    if (key === undefined || characterId === undefined) return;
     const current = ++generation.current;
     void api
       .get(characterId)
       .catch(() => null)
       .then((result) => {
-        if (generation.current !== current) return;
+        if (generation.current !== current || !isCurrent(key)) return;
         if (result?.kind === "ok") {
-          setLoaded({ characterId, state: { status: "ok", value: result.value } });
+          setLoaded({ key, state: { status: "ok", value: result.value } });
         } else if (result?.code === "unauthorized") {
-          setLoaded({ characterId, state: { status: "unauthorized" } });
+          setLoaded({ key, state: { status: "unauthorized" } });
         } else {
-          setLoaded({ characterId, state: { status: "failed" } });
+          setLoaded({ key, state: { status: "failed" } });
         }
       });
     return () => {
       generation.current += 1;
     };
-  }, [api, attempt, characterId]);
+  }, [api, attempt, characterId, key, isCurrent]);
 
   const reload = useCallback(() => {
     setLoaded(null);
-    setSaveState("idle");
+    setSaveResult(null);
     setAttempt((count) => count + 1);
   }, []);
 
   const save = useCallback(
     async (next: SettingsDto): Promise<SettingsDto | null> => {
-      if (characterId === undefined || characterId === null) return null;
+      if (key === undefined || characterId === undefined || !isCurrent(key)) return null;
       const current = generation.current;
-      setSaveState("saving");
+      setSaveResult({ key, state: "saving" });
       const result = await api.update(characterId, next).catch(() => null);
-      // Before the check below: it is saved, even when the page was left meanwhile.
-      if (result?.kind === "ok") publish(result.value);
+      if (!isCurrent(key)) return null;
+      // Closing the dialog does not cancel a save for the still-active session.
+      if (result?.kind === "ok") publish(key, result.value);
       if (generation.current !== current) return null;
       if (result?.kind === "ok") {
-        setLoaded({ characterId, state: { status: "ok", value: result.value } });
-        setSaveState("saved");
+        setLoaded({ key, state: { status: "ok", value: result.value } });
+        setSaveResult({ key, state: "saved" });
         return result.value;
       }
       if (result?.code === "unauthorized") {
-        setLoaded({ characterId, state: { status: "unauthorized" } });
-        setSaveState("unauthorized");
+        setLoaded({ key, state: { status: "unauthorized" } });
+        setSaveResult({ key, state: "unauthorized" });
         return null;
       }
-      setSaveState("error");
+      setSaveResult({ key, state: "error" });
       return null;
     },
-    [api, characterId, publish],
+    [api, characterId, key, isCurrent, publish],
   );
 
   const clearSaveState = useCallback(() => {
-    setSaveState((prev) => (prev === "saving" ? prev : "idle"));
+    setSaveResult((prev) => (prev?.state === "saving" ? prev : null));
   }, []);
 
   const state: SettingsState =
-    characterId === undefined
+    owner === undefined
       ? { status: "loading" }
-      : characterId === null
+      : owner === null
         ? { status: "unauthorized" }
-        : loaded !== null && loaded.characterId === characterId
+        : loaded !== null && loaded.key === owner.key
           ? loaded.state
           : { status: "loading" };
 
+  const saveState = saveResult !== null && saveResult.key === key ? saveResult.state : "idle";
   return { state, saveState, reload, save, clearSaveState };
 }

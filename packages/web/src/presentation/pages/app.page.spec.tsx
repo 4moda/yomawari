@@ -15,7 +15,7 @@ import type { ThreatApi } from "../../application/threat-api.port";
 import type { UniverseSource } from "../../application/universe-source.port";
 import { ActivityApiProvider } from "../providers/activity-api.provider";
 import { AlertsProvider } from "../providers/alerts.provider";
-import { AuthApiProvider } from "../providers/auth-api.provider";
+import { AuthApiProvider, useAuth } from "../providers/auth-api.provider";
 import { DiplomacyApiProvider } from "../providers/diplomacy-api.provider";
 import { GameClientApiProvider } from "../providers/game-client-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
@@ -27,7 +27,6 @@ import { MapApiProvider } from "../providers/map-api.provider";
 import { SettingsApiProvider } from "../providers/settings-api.provider";
 import { ThreatApiProvider } from "../providers/threat-api.provider";
 import { UniverseSourceProvider } from "../providers/universe-source.provider";
-import { useAuth } from "../hooks/use-auth.hook";
 import { useLoginFailed } from "../hooks/use-login-failed.hook";
 import { AppPage } from "./app.page";
 
