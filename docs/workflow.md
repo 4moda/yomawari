@@ -27,10 +27,10 @@
    - やること、決まっていること、やらないこと、並行して作業中の別のエージェントが触るファイル
    - Issue への進捗の記録と、関連するドキュメント（ADR、domain、クラウド化の設計 `docs/cloud/`）の更新
    - テスト（隣の spec、ローカルで `mise` 経由の `yarn check`・`yarn e2e` を動かして撮り直した画像を自分の目で見ること。HTTP API を変えたら `yarn test:api` も動かす。ズーム・ドラッグ慣性など動きを変えるときは、Playwright で連続スクリーンショットや動画を一時的に撮って動き・手触りを目で確かめ、一時ファイルはコミットしない）
-   - プルリクエストを作り、CI の `check` が終わるまで（`static`・`unit-tests`・`build`・`api-tests`・`e2e` の成功を含む）待って報告すること。マージはしない
+   - プルリクエストを作り、CI の `check` が終わるまで（`static`・`unit-tests`・`build`・`api-tests`・`e2e`・`cfn-lint` の成功を含む）待って報告すること。マージはしない
 3. **レビューを頼む:** 実装とは別のエージェントが、detached の worktree で `mise trust` してから `mise exec -- yarn check` と、変更に応じて `mise exec -- yarn test:api`（HTTP API）・`mise exec -- yarn e2e`（画面）を走らせます。画面の動きを変えたら、連続スクリーンショットや動画でも確かめます。指摘は「止める・直す・細かい」に分けて返し、終わったら worktree を消します。
 4. **直す:** 指摘は実装のエージェントに戻します。直しは新しいコミットで足します（force push しない。squash でまとまる）。
-5. **マージ:** CI の `check` と内訳の `static`・`unit-tests`・`build`・`api-tests`・`e2e` が通ったのを `gh pr checks` で確かめてから、`gh pr merge <番号> --squash` します。利用者が早く試したいときは、止める指摘がなければ先にマージし、残りは次のプルリクエストで直します。
+5. **マージ:** CI の `check` と内訳の `static`・`unit-tests`・`build`・`api-tests`・`e2e`・`cfn-lint` が通ったのを `gh pr checks` で確かめてから、`gh pr merge <番号> --squash` します。利用者が早く試したいときは、止める指摘がなければ先にマージし、残りは次のプルリクエストで直します。
 6. **片付け:** リモートのブランチ、ローカルのブランチ、worktree を消します（`git worktree remove` が「Directory not empty」で止まったら、フォルダーを消して `git worktree prune`）。
 
 ## 守ること
@@ -41,3 +41,17 @@
 - 利用者の開発サーバー以外の server は、`YOMAWARI_KILL_FEED=off` を付けて起動する（zKillboard の制限は IP ごと、[ADR 0014](adr/0014-killmail-feed.md)）。
 - 手元の `yarn`・`node` は `mise exec -- ...` で走らせ、`mise.toml` の版を使う（新しい worktree では先に `mise trust` する）。
 - 権限の確認で止められた操作を、別の方法で回り込まない。利用者に伝える。
+
+## CI の結果を見る
+
+PR の Checks から各 job を開くと、実行結果と job summary を確認できます。既存の6 job名と必須チェックの成否は変えません。
+
+- static: lint / styles / API仕様 / format / typecheck / ファイル構成の結果を個別表示します。先行検査が失敗しても残りを実行しますが、1つでも失敗すれば job は失敗です。ファイル・行の診断は各ステップの元の出力を参照します。
+- unit-tests: JUnit XML、HTML・LCOV カバレッジ、数値サマリーを出力します。対象は packages/*/src（spec・型宣言を除く）です。新たな割合の合格基準は設定しません。失敗時のカバレッジは部分結果として扱います。
+- api-tests: Bruno のコンソール結果とステップ成否を参照します。リクエスト／レスポンス本文のレポートは機密情報混入防止のためアップロードしません。
+- e2e: GitHub の注釈に加え、HTML・JUnit と失敗時の画像・trace を保存します。
+- cfn-lint: テンプレートのパス・診断は元の lint ステップに表示します。
+
+テスト等のダウンロード用レポートは、Checks から辿れる Actions run の Artifacts に14日間保存します。失敗時も取得を試みますが、セットアップ失敗・キャンセルなどでは未生成の場合があります。未生成・未実行を成功とは扱いません。job summary 自体を生成できない場合は Checks のステップ成否が正です。
+
+外部レポートサービスや PR コメント投稿は使わず、contents: read のみで実行します。テストは合成データを使い、実データ・秘密値を出力しないでください。ローカルでは通常の yarn check はカバレッジ収集をせず、CI と同じ収集は yarn test:ci で再現できます。
