@@ -828,6 +828,19 @@ describe("explicit multi-character Ansiblex fixture HTTP", () => {
       { id: "character:101" },
       { id: "character:102" },
     ]);
+    findAnsiblex.mockResolvedValueOnce([]);
+    const empty = await bridgeSync(app, alpha, 101);
+    expect(empty.status).toBe(200);
+    expect(empty.headers.get("cache-control")).toBe("no-store");
+    expect(await empty.json()).toEqual({ bridges: [] });
+    expect(await (await bridgeList(app, alpha, 101)).json()).toEqual({ bridges: [] });
+    expect(
+      db.prepare("SELECT body FROM jump_bridge_sets WHERE id = ?").get("character:101"),
+    ).toEqual({
+      body: JSON.stringify({ bridges: [] }),
+    });
+    expect((await select(app, alpha, 102, 2)).status).toBe(204);
+    expect(await (await bridgeList(app, alpha, 102)).json()).toEqual(savedEast);
   });
 
   it("refuses other accounts, wrong/invalid character, missing scopes, unsafe origins and manual writes", async () => {
@@ -859,9 +872,13 @@ describe("explicit multi-character Ansiblex fixture HTTP", () => {
     });
   });
 
-  it.each([false, true])(
-    "does not save a held A sync after selection changes (ABA: %s)",
-    async (aba) => {
+  it.each([
+    { aba: false, empty: false },
+    { aba: true, empty: false },
+    { aba: true, empty: true },
+  ])(
+    "does not save a held A sync after selection changes (ABA: $aba, zero: $empty)",
+    async ({ aba, empty }) => {
       const { app, findAnsiblex } = setup("switch-ansiblex");
       const alpha = await login(app, "alpha");
       await linkCharacter(app, alpha);
@@ -878,7 +895,7 @@ describe("explicit multi-character Ansiblex fixture HTTP", () => {
       expect((await select(app, alpha, 102, 0)).status).toBe(204);
       expect(await (await bridgeSync(app, alpha, 102)).json()).toEqual(savedEast);
       if (aba) expect((await select(app, alpha, 101, 1)).status).toBe(204);
-      release.resolve([changedStructure]);
+      release.resolve(empty ? [] : [changedStructure]);
 
       const response = await held;
       expect(response.status).toBe(409);
@@ -890,15 +907,14 @@ describe("explicit multi-character Ansiblex fixture HTTP", () => {
     },
   );
 
-  it("keeps saved sets on upstream failure, empty results, or unverifiable mixed results", async () => {
+  it("keeps saved sets on upstream failure or unverifiable mixed results", async () => {
     const { app, findAnsiblex } = setup("switch-ansiblex");
     const alpha = await login(app, "alpha");
     expect(await (await bridgeSync(app, alpha, 101)).json()).toEqual(savedWest);
     findAnsiblex
       .mockRejectedValueOnce(new Error("sensitive fake upstream detail"))
-      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([changedStructure, { systemId: WEST, name: "Invalid gate name" }]);
-    for (let index = 0; index < 3; index += 1) {
+    for (let index = 0; index < 2; index += 1) {
       const response = await bridgeSync(app, alpha, 101);
       expect(response.status).toBe(503);
       expect(await response.json()).toEqual({
@@ -906,7 +922,7 @@ describe("explicit multi-character Ansiblex fixture HTTP", () => {
       });
       expect(await (await bridgeList(app, alpha, 101)).json()).toEqual(savedWest);
     }
-    expect(findAnsiblex).toHaveBeenCalledTimes(4);
+    expect(findAnsiblex).toHaveBeenCalledTimes(3);
   });
 });
 

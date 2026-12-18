@@ -230,8 +230,8 @@ test("Ansiblex sync is explicit, refreshes saved links, and keeps them on ESI fa
   await page.route("**/api/v1/characters/*/jump-bridges/sync", (route) => {
     expect(route.request().method()).toBe("POST");
     syncs += 1;
-    if (syncs === 1) {
-      bridges = [{ from: 30000142, to: 30000145, kind: "jumpBridge" }];
+    if (syncs === 1 || syncs === 3) {
+      bridges = syncs === 1 ? [{ from: 30000142, to: 30000145, kind: "jumpBridge" }] : [];
       return route.fulfill({ json: { bridges } });
     }
     return route.fulfill({
@@ -259,4 +259,12 @@ test("Ansiblex sync is explicit, refreshes saved links, and keeps them on ESI fa
   await expect(section.getByRole("status")).toContainText("Saved links were not changed.");
   await expect(section.getByRole("listitem")).toHaveText("Jita ↔ New Caldari");
   expect(syncs).toBe(2);
+
+  const beforeEmpty = reads;
+  await section.getByRole("button", { name: "Sync from ESI" }).click();
+  await expect(section.getByRole("status")).toHaveText("Sync complete: no jump bridges found.");
+  await expect(section.getByText(/no saved jump bridges/i)).toBeVisible();
+  await expect(section.getByRole("listitem")).toHaveCount(0);
+  await expect.poll(() => reads).toBeGreaterThan(beforeEmpty);
+  expect(syncs).toBe(3);
 });

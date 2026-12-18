@@ -113,7 +113,8 @@ export function AnsiblexSettingsPanel({
       <p role="status">
         {status === "loading" && t("settings.ansiblex.loading")}
         {status === "syncing" && t("settings.ansiblex.syncing")}
-        {status === "synced" && t("settings.ansiblex.synced")}
+        {status === "synced" &&
+          t(bridges?.length === 0 ? "settings.ansiblex.syncedEmpty" : "settings.ansiblex.synced")}
         {status === "error" &&
           t(reconcileOnFailure ? "auth.previewAnsiblexUnconfirmed" : "settings.ansiblex.error")}
         {status === "scopeMissing" && <a href={AUTH_LOGIN_PATH}>{t("settings.ansiblex.signIn")}</a>}

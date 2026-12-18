@@ -319,6 +319,7 @@
       "loading": "Loading saved links…",
       "syncing": "Checking ESI…",
       "synced": "Jump bridges synced.",
+      "syncedEmpty": "Sync complete: no jump bridges found.",
       "error": "Could not verify the jump bridges. Saved links were not changed.",
       "signIn": "Sign in again to allow Ansiblex sync.",
       "empty": "No saved jump bridges."

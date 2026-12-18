@@ -162,17 +162,16 @@ describe("Ansiblex sync", () => {
     expect(find).not.toHaveBeenCalled();
   });
 
-  it("keeps the previous set when fetch results are empty, partially invalid, unverified or the session ends", async () => {
+  it("keeps the previous set on invalid data or an ended session, including a late zero", async () => {
     const find = vi
       .fn<AnsiblexSource["find"]>()
       .mockRejectedValueOnce(new Error("secret upstream error"))
-      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([valid, { systemId: delve, name: "Jita » Perimeter" }])
       .mockResolvedValueOnce([valid, { systemId: delve, name: "1DQ1-A » Thera" }])
-      .mockResolvedValueOnce([valid]);
+      .mockResolvedValueOnce([]);
     const controller = makeController(undefined, { find });
     const previous = await controller.update(pilot, { bridges: [{ from: jita, to: delve }] });
-    for (let attempt = 0; attempt < 4; attempt += 1) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
       expect(await controller.sync(pilot, esi, active)).toEqual({
         error: { code: "unavailable", message: "Ansiblex sync could not verify the results" },
       });

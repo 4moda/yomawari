@@ -27,8 +27,6 @@ export class SyncAnsiblexUseCase {
     stillAuthenticated: () => Promise<boolean>,
   ): Promise<readonly EnrichedJumpBridge[] | "sessionEnded"> {
     const structures = await this.source.find(characterId, accessToken);
-    // A name-based, access-limited search returning nothing is not proof that all saved links are gone.
-    if (structures.length === 0) throw new Error("No verifiable Ansiblex structures found");
     const systems = new Map(this.graph.systems().map(({ id, name }) => [name.toLowerCase(), id]));
     const pairs = new Map<string, JumpBridgePair>();
     for (const { name, systemId } of structures) {
@@ -48,6 +46,7 @@ export class SyncAnsiblexUseCase {
       pairs.set(`${String(from)}:${String(end)}`, { from, to: end });
     }
     if (!(await stillAuthenticated())) return "sessionEnded";
+    // Save this verified search, including a clean zero. Failures throw before any write.
     return this.bridges.saveForCharacter(characterId, [...pairs.values()]);
   }
 }

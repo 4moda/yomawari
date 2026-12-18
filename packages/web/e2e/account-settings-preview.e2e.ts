@@ -80,17 +80,26 @@ test("shares only the saved preference, preserves each pilot's Ansiblex, and dis
   await sync.click();
   await expect(bridges.getByRole("status")).toHaveText("Jump bridges synced.");
   await expect(bridges.getByRole("listitem")).toHaveText(alphaBridge);
-  for (const failure of ["empty", "error"]) {
-    await test.step(`rejects ${failure} upstream results without losing A's saved bridges`, async () => {
-      const rejected = page.waitForResponse(
-        (response) => new URL(response.url()).pathname === syncPath(alpha),
-      );
-      await sync.click();
-      expect((await rejected).status()).toBe(503);
-      await expect(bridges.getByRole("status")).toContainText("Could not confirm the sync");
-      await expect(bridges.getByRole("listitem")).toHaveText(alphaBridge);
-    });
-  }
+  await test.step("applies a verified zero and preserves the restored list on an upstream error", async () => {
+    const empty = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === syncPath(alpha),
+    );
+    await sync.click();
+    expect((await empty).status()).toBe(200);
+    await expect(bridges.getByRole("status")).toHaveText("Sync complete: no jump bridges found.");
+    await expect(bridges.getByText(/no saved jump bridges/i)).toBeVisible();
+    await expect(bridges.getByRole("listitem")).toHaveCount(0);
+
+    await sync.click();
+    await expect(bridges.getByRole("listitem")).toHaveText(alphaBridge);
+    const rejected = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === syncPath(alpha),
+    );
+    await sync.click();
+    expect((await rejected).status()).toBe(503);
+    await expect(bridges.getByRole("status")).toContainText("Could not confirm the sync");
+    await expect(bridges.getByRole("listitem")).toHaveText(alphaBridge);
+  });
 
   const finished = gate();
   const held = gate();

@@ -142,7 +142,7 @@ if (preferencesEnabled) {
         if (alpha) {
           alphaReads += 1;
           if (alphaReads === 2) return Promise.resolve([]);
-          if (alphaReads === 3) return Promise.reject(new Error("Synthetic upstream failure"));
+          if (alphaReads === 4) return Promise.reject(new Error("Synthetic upstream failure"));
         }
         const from = map.graph.system(toSystemId(alpha ? 30000142 : 30002187));
         const to = map.graph.system(toSystemId(alpha ? 30000143 : 30002189));
