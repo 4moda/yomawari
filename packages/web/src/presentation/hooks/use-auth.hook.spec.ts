@@ -2,8 +2,8 @@ import { createElement, type ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthApi } from "../../application/auth-api.port";
-import { AuthApiProvider } from "../providers/auth-api.provider";
-import { AUTH_RETRY_MAX_MS, AUTH_RETRY_MS, useAuth } from "./use-auth.hook";
+import { AuthApiProvider, useAuth } from "../providers/auth-api.provider";
+import { AUTH_RETRY_MAX_MS, AUTH_RETRY_MS } from "./use-auth.hook";
 
 const pilot = {
   loginAvailable: true,
@@ -20,7 +20,14 @@ const loggedOut = { loginAvailable: true, session: null };
 function render(api: AuthApi) {
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(AuthApiProvider, { api, children });
-  return renderHook(() => useAuth(), { wrapper });
+  const hook = renderHook(() => useAuth(), { wrapper });
+  return {
+    ...hook,
+    setApi: (next: AuthApi) => {
+      api = next;
+      hook.rerender();
+    },
+  };
 }
 
 /** `me` answers the pilot once, then fails. */
@@ -152,6 +159,36 @@ describe("useAuth", () => {
       loggingOut: false,
     });
     expect(me).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not clear a new session when the previous logout finishes", async () => {
+    type LogoutResult = Awaited<ReturnType<AuthApi["logout"]>>;
+    let finish: (value: LogoutResult) => void = () => undefined;
+    const logout = new Promise<LogoutResult>((resolve) => {
+      finish = resolve;
+    });
+    const { result, setApi } = render({ me: meOnce(), logout: () => logout });
+    await waitFor(() => {
+      expect(result.current.state).toEqual({ status: "ok", value: pilot });
+    });
+
+    act(() => {
+      void result.current.logOut();
+    });
+    const next = { ...pilot, session: { ...pilot.session, createdAt: "2026-12-09T12:00:00.000Z" } };
+    act(() => {
+      setApi({ me: () => Promise.resolve({ kind: "ok", value: next }), logout: vi.fn() });
+    });
+    await waitFor(() => {
+      expect(result.current.state).toEqual({ status: "ok", value: next });
+    });
+    expect(result.current.loggingOut).toBe(false);
+
+    await act(async () => {
+      finish({ kind: "ok", value: undefined });
+      await logout;
+    });
+    expect(result.current.state).toEqual({ status: "ok", value: next });
   });
 
   it.each([

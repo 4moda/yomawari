@@ -10,7 +10,7 @@ import type { MapColorMode } from "../atoms/map-mode-switch.component";
 import { useActivity } from "../hooks/use-activity.hook";
 import { useAlertsStopped } from "../hooks/use-alerts-stopped.hook";
 import { useApiResult } from "../hooks/use-api-result.hook";
-import type { Auth } from "../hooks/use-auth.hook";
+import { activeSession, type Auth } from "../hooks/use-auth.hook";
 import { useCurrentSettings } from "../hooks/use-current-settings.hook";
 import { useEnemyAlerts } from "../hooks/use-enemy-alerts.hook";
 import { useFeedFilter } from "../hooks/use-feed-filter.hook";
@@ -34,7 +34,7 @@ import { CommandNotices } from "../molecules/command-notices.component";
 import { IntelLogStatus } from "../molecules/intel-log-status.component";
 import { MapSearch } from "../molecules/map-search.component";
 import { useAlertTools } from "../providers/alerts.provider";
-import { useIntelLogs, useIntelLogsFor } from "../providers/intel-logs.provider";
+import { useIntelLogs } from "../providers/intel-logs.provider";
 import { ReportFeed } from "../organisms/report-feed.component";
 import { SystemDock } from "../organisms/system-dock.component";
 import { UniverseMap } from "../organisms/universe-map.component";
@@ -92,19 +92,17 @@ export function AppPage({ pasteEnabled, auth, loginFailed }: AppPageProps) {
     api.searchSystems(query),
   );
   const universe = useUniverse();
-  const session = auth.state.status === "ok" ? auth.state.value.session : null;
+  const session = activeSession(auth.state);
   const characterId = session?.characterId ?? null;
   // The logged-in character's Ansiblex jump bridges, drawn on the map; none while logged out.
   const jumpBridges = useJumpBridges(characterId);
-  // The intel logs are sent while logged in, whatever page is shown.
-  useIntelLogsFor(characterId);
   // The feed's own window, while it is detached from the panel (ADR 0016).
   const {
     window: feedWindow,
     open: openWindow,
     close: closeFeedWindow,
   } = useOwnWindow(t("feed.window.title"));
-  const { settings } = useCurrentSettings(characterId);
+  const { settings } = useCurrentSettings();
   // Enemy alerts: their sound, and the timer that keeps the polls going behind the game.
   const { timer, sound } = useAlertTools();
   const soundOn = settings?.alertSound ?? true;

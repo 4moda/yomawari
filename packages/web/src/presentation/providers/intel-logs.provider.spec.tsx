@@ -5,7 +5,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { IngestApi } from "../../application/ingest-api.port";
 import type { LogFolder, LogFolders } from "../../application/log-folder.port";
 import type { SettingsApi } from "../../application/settings-api.port";
-import { IntelLogsProvider, useIntelLogs, useIntelLogsFor } from "./intel-logs.provider";
+import type { AuthApi } from "../../application/auth-api.port";
+import { AuthApiProvider } from "./auth-api.provider";
+import { IntelLogsProvider, useIntelLogs } from "./intel-logs.provider";
 import { SettingsApiProvider } from "./settings-api.provider";
 
 const settings: SettingsApi = {
@@ -51,23 +53,46 @@ function setUp(folders: LogFolders, characterId: number | null = 91000001) {
       return () => void ticks.delete(tick);
     },
   };
-  const rendered = renderHook(
-    (id: number | null) => {
-      useIntelLogsFor(id);
-      return useIntelLogs();
-    },
-    {
-      initialProps: characterId,
-      wrapper: ({ children }: { children: ReactNode }) => (
+  const auth = (id: number | null): AuthApi => ({
+    me: () =>
+      Promise.resolve({
+        kind: "ok",
+        value: {
+          loginAvailable: true,
+          session:
+            id === null
+              ? null
+              : {
+                  characterId: id,
+                  characterName: "Test Pilot",
+                  scopes: [],
+                  createdAt: "2026-12-08T12:00:00.000Z",
+                  expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+                },
+        },
+      }),
+    logout: () => Promise.resolve({ kind: "ok", value: undefined }),
+  });
+  let authApi = auth(characterId);
+  const rendered = renderHook(useIntelLogs, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <AuthApiProvider api={authApi}>
         <SettingsApiProvider api={settings}>
           <IntelLogsProvider folders={folders} api={api} timer={timer}>
             {children}
           </IntelLogsProvider>
         </SettingsApiProvider>
-      ),
+      </AuthApiProvider>
+    ),
+  });
+  return {
+    ...rendered,
+    ticks,
+    rerender: (id: number | null) => {
+      authApi = auth(id);
+      rendered.rerender();
     },
-  );
-  return { ...rendered, ticks };
+  };
 }
 
 const remembering = (folder: LogFolder | null): LogFolders => ({
