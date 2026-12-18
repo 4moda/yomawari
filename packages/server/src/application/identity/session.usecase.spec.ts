@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createSessionMetadata } from "@yomawari/shared/domain/identity/session.entity";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import {
   startSession,
@@ -37,6 +38,16 @@ function fakeSessions(
   const versions = new Map<SessionId, number>([[saved.id, 1]]);
   return {
     saved: sessions,
+    getMetadata: (id) => {
+      const found = sessions.get(id);
+      return Promise.resolve(found ? createSessionMetadata(found) : null);
+    },
+    takeForLogout: (id) => {
+      const found = sessions.get(id);
+      sessions.delete(id);
+      versions.delete(id);
+      return Promise.resolve(found ? () => Promise.resolve(found.refreshToken) : null);
+    },
     get: (id) => Promise.resolve(sessions.get(id) ?? null),
     getVersioned: (id) => {
       const found = sessions.get(id);
@@ -84,7 +95,7 @@ describe("SessionUseCase.current", () => {
   it("finds the active session by the secret", async () => {
     const use = new SessionUseCase(fakeSessions(), secrets, null, null, during);
 
-    expect(await use.current("secret-1")).toEqual(session("refresh-1"));
+    expect(await use.current("secret-1")).toEqual(createSessionMetadata(session("refresh-1")));
     expect(await use.current("other")).toBeNull();
     expect(await use.current(null)).toBeNull();
   });
@@ -102,6 +113,50 @@ describe("SessionUseCase.current", () => {
 });
 
 describe("SessionUseCase.logOut", () => {
+  it("closes the session before a failed credential read and still completes logout", async () => {
+    const sessions = fakeSessions();
+    const read = vi.fn(() => Promise.reject(new Error("private KMS material")));
+    const take = sessions.takeForLogout.bind(sessions);
+    vi.spyOn(sessions, "takeForLogout").mockImplementation(async (id) => {
+      await take(id);
+      return read;
+    });
+    const onEnd = vi.fn(() => {
+      expect(sessions.saved.size).toBe(0);
+      expect(read).not.toHaveBeenCalled();
+    });
+    const revoke = vi.fn<EveSso["revoke"]>(() => Promise.resolve());
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await new SessionUseCase(sessions, secrets, fakeSso(revoke), null, during).logOut(
+      "secret-1",
+      onEnd,
+    );
+    expect(onEnd).toHaveBeenCalledWith(secrets.idOf("secret-1"));
+    expect(read).toHaveBeenCalledOnce();
+    expect(revoke).not.toHaveBeenCalled();
+    expect(warn.mock.calls).toEqual([
+      [
+        "EVE SSO refresh token revocation failed (event=sso_token_revoke_failed, reason=token_unavailable)",
+      ],
+    ]);
+  });
+
+  it("propagates an actual deletion failure without closing the session or revoking", async () => {
+    const sessions = fakeSessions();
+    vi.spyOn(sessions, "takeForLogout").mockRejectedValue(new Error("delete failed"));
+    const onEnd = vi.fn();
+    const revoke = vi.fn<EveSso["revoke"]>(() => Promise.resolve());
+    await expect(
+      new SessionUseCase(sessions, secrets, fakeSso(revoke), null, during).logOut(
+        "secret-1",
+        onEnd,
+      ),
+    ).rejects.toThrow("delete failed");
+    expect(sessions.saved.size).toBe(1);
+    expect(onEnd).not.toHaveBeenCalled();
+    expect(revoke).not.toHaveBeenCalled();
+  });
+
   it("deletes the session, evicts its cached ESI token, and revokes its refresh token", async () => {
     const sessions = fakeSessions();
     const revoke = vi.fn<EveSso["revoke"]>(() => Promise.resolve());

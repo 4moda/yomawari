@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createSessionMetadata } from "@yomawari/shared/domain/identity/session.entity";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import type { SessionRepository } from "../../application/identity/session-repository.port";
 import type { SessionSecrets } from "../../application/identity/session-secrets.port";
@@ -37,6 +38,15 @@ function setup(now: () => Date = during) {
   sessionMap.set(active.id, active);
 
   const sessionRepo: SessionRepository = {
+    getMetadata: (id) => {
+      const found = sessionMap.get(id);
+      return Promise.resolve(found ? createSessionMetadata(found) : null);
+    },
+    takeForLogout: (id) => {
+      const found = sessionMap.get(id);
+      sessionMap.delete(id);
+      return Promise.resolve(found ? () => Promise.resolve(found.refreshToken) : null);
+    },
     get: (id) => Promise.resolve(sessionMap.get(id) ?? null),
     getVersioned: (id) => {
       const found = sessionMap.get(id);

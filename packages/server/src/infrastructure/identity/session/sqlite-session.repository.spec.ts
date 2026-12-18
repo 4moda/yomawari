@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import {
   createSession,
+  createSessionMetadata,
   toSessionId,
   type Session,
 } from "@yomawari/shared/domain/identity/session.entity";
@@ -368,6 +369,24 @@ describe.each<[string, () => SessionRepository]>([
 });
 
 describe("SqliteSessionRepository", () => {
+  it("reads secret-free metadata and takes the exact removed session before decrypting it", async () => {
+    using db = new DatabaseSync(":memory:");
+    const { protector, unprotect } = createSyntheticProtector();
+    const repo = new SqliteSessionRepository(db, protector, now);
+    const original = session("first");
+    const rotated = session("first", { refreshToken: "rotated" });
+    await repo.put(original);
+    expect(await repo.putIfVersion(rotated, 1)).toEqual({ kind: "updated", version: 2 });
+    expect(await repo.getMetadata(original.id)).toEqual(createSessionMetadata(rotated));
+    const read = await repo.takeForLogout(original.id);
+    expect(await repo.getMetadata(original.id)).toBeNull();
+    expect(await repo.putIfVersion(original, 2)).toEqual({ kind: "conflict" });
+    expect(unprotect).not.toHaveBeenCalled();
+    if (read === null) throw new Error("Expected removed session");
+    expect(await read()).toBe("rotated");
+    expect(await repo.takeForLogout(original.id)).toBeNull();
+  });
+
   let folder: string | null = null;
 
   afterEach(async () => {

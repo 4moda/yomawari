@@ -4,12 +4,22 @@ import type {
   SessionRepository,
   VersionedSession,
 } from "../../../application/identity/session-repository.port";
-import type { Session, SessionId } from "@yomawari/shared/domain/identity/session.entity";
+import {
+  createSessionMetadata,
+  type Session,
+  type SessionId,
+  type SessionMetadata,
+} from "@yomawari/shared/domain/identity/session.entity";
 
 /** Sessions in a Map: for specs, and the reference the SQLite store must behave like. */
 @injectable()
 export class MemorySessionRepository implements SessionRepository {
   private readonly sessions = new Map<SessionId, VersionedSession>();
+
+  getMetadata(id: SessionId): Promise<SessionMetadata | null> {
+    const found = this.sessions.get(id);
+    return Promise.resolve(found ? createSessionMetadata(found.session) : null);
+  }
 
   get(id: SessionId): Promise<Session | null> {
     return Promise.resolve(this.sessions.get(id)?.session ?? null);
@@ -42,5 +52,11 @@ export class MemorySessionRepository implements SessionRepository {
   delete(id: SessionId): Promise<void> {
     this.sessions.delete(id);
     return Promise.resolve();
+  }
+
+  takeForLogout(id: SessionId): Promise<(() => Promise<string | null>) | null> {
+    const found = this.sessions.get(id);
+    this.sessions.delete(id);
+    return Promise.resolve(found ? () => Promise.resolve(found.session.refreshToken) : null);
   }
 }

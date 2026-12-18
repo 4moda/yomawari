@@ -3,7 +3,7 @@ import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
 import {
   isSessionActive,
-  type Session,
+  type SessionMetadata,
   type SessionId,
 } from "@yomawari/shared/domain/identity/session.entity";
 import { ESI_TOKEN_USECASE_TOKEN, type EsiTokenUseCase } from "./esi-token.usecase";
@@ -25,13 +25,13 @@ export class SessionUseCase {
   ) {}
 
   /** The active session, or null. An expired session is deleted (the caller clears the cookie). */
-  async current(secret: string | null): Promise<Session | null> {
+  async current(secret: string | null): Promise<SessionMetadata | null> {
     if (secret === null) return null;
     return this.currentById(this.secrets.idOf(secret));
   }
 
-  async currentById(id: SessionId): Promise<Session | null> {
-    const session = await this.sessions.get(id);
+  async currentById(id: SessionId): Promise<SessionMetadata | null> {
+    const session = await this.sessions.getMetadata(id);
     if (session === null) return null;
     if (!isSessionActive(session, this.now())) {
       this.esiTokens?.evict(id);
@@ -48,14 +48,25 @@ export class SessionUseCase {
   async logOut(secret: string | null, onEnd?: (id: SessionId) => void): Promise<void> {
     if (secret === null) return;
     const id = this.secrets.idOf(secret);
+    const sso = this.sso;
+    let readRefreshToken: (() => Promise<string | null>) | null = null;
+    if (sso === null) await this.sessions.delete(id);
+    else readRefreshToken = await this.sessions.takeForLogout(id);
     this.esiTokens?.evict(id);
-    const session = await this.sessions.get(id);
-    await this.sessions.delete(id);
     onEnd?.(id);
-    const refreshToken = session?.refreshToken ?? null;
-    if (refreshToken === null || this.sso === null) return;
+    if (readRefreshToken === null || sso === null) return;
+    let refreshToken: string | null;
     try {
-      await this.sso.revoke(refreshToken);
+      refreshToken = await readRefreshToken();
+    } catch {
+      console.warn(
+        "EVE SSO refresh token revocation failed (event=sso_token_revoke_failed, reason=token_unavailable)",
+      );
+      return;
+    }
+    if (refreshToken === null) return;
+    try {
+      await sso.revoke(refreshToken);
     } catch (error) {
       // Never log raw error objects/messages or tokens; only a fixed reason code.
       const reason = error instanceof SsoInvalidGrantError ? "invalid_grant" : "revoke_failed";

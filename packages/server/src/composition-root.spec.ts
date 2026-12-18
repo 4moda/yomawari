@@ -709,7 +709,7 @@ describe("DI storage swapping", () => {
     expect(container.resolve(SETTINGS_REPOSITORY_TOKEN)).toBe(settings);
   });
 
-  it("wires an overridden RefreshTokenProtector across login callback and SQLite persistence", async () => {
+  it("protects credentials at login, reads the profile without decrypting, and decrypts for logout", async () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     const db = openSqliteDatabase(":memory:");
     const protect = vi.fn((plaintext: string) =>
@@ -722,8 +722,10 @@ describe("DI storage swapping", () => {
     );
     const protector: RefreshTokenProtector = { protect, unprotect };
     const tokenSecret = "sso-issued-refresh-secret";
+    const revoke = vi.fn<EveSso["revoke"]>(() => Promise.resolve());
     const ssoWithRefresh: EveSso = {
       ...sso,
+      revoke,
       exchangeCode: () =>
         Promise.resolve({
           characterId: toCharacterId(90000001),
@@ -762,11 +764,18 @@ describe("DI storage swapping", () => {
         headers: { Cookie: sessionCookie ?? "" },
       });
       expect(me.status).toBe(200);
-      expect(unprotect).toHaveBeenCalledTimes(1);
+      expect(unprotect).not.toHaveBeenCalled();
       expect(await me.json()).toMatchObject({
         loginAvailable: true,
         session: { characterId: 90000001, characterName: "Test Pilot" },
       });
+      const loggedOut = await app.request(AUTH_LOGOUT_PATH, {
+        method: "DELETE",
+        headers: { Cookie: sessionCookie ?? "", Origin: WEB },
+      });
+      expect(loggedOut.status).toBe(204);
+      expect(unprotect).toHaveBeenCalledTimes(1);
+      expect(revoke).toHaveBeenCalledExactlyOnceWith(tokenSecret);
     } finally {
       db.close();
     }

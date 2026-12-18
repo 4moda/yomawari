@@ -6,7 +6,11 @@ import {
   type AttributeValue,
 } from "@aws-sdk/client-dynamodb";
 import { describe, it, expect, expectTypeOf, vi } from "vitest";
-import { createSession, toSessionId } from "@yomawari/shared/domain/identity/session.entity";
+import {
+  createSession,
+  createSessionMetadata,
+  toSessionId,
+} from "@yomawari/shared/domain/identity/session.entity";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { DynamoSessionRepository, type SessionDynamoClient } from "./dynamo-session.repository";
 
@@ -26,8 +30,12 @@ function setup() {
     const key = command.input.Key?.pk?.S ?? "";
     if (command instanceof GetItemCommand) return { $metadata: {}, Item: rows.get(key) };
     if (command instanceof DeleteItemCommand) {
+      const removed = rows.get(key);
       rows.delete(key);
-      return { $metadata: {} };
+      return {
+        $metadata: {},
+        Attributes: command.input.ReturnValues === "ALL_OLD" ? removed : undefined,
+      };
     }
     const old = rows.get(key);
     const v = command.input.ExpressionAttributeValues ?? {};
@@ -62,6 +70,46 @@ function setup() {
   return { repo, send, rows, protector };
 }
 describe("DynamoSessionRepository", () => {
+  it("reads validated metadata without decrypting even when KMS cannot decrypt", async () => {
+    const { repo, protector, rows } = setup();
+    await repo.put(session);
+    protector.unprotect.mockRejectedValue(new Error("private KMS failure"));
+    expect(await repo.getMetadata(session.id)).toEqual(createSessionMetadata(session));
+    expect(protector.unprotect).not.toHaveBeenCalled();
+    const row = required(rows.get("SESSION#hash"));
+    row.pk = { S: "SESSION#wrong-owner" };
+    await expect(repo.getMetadata(session.id)).rejects.toThrow("Unable to read or write");
+    expect(protector.unprotect).not.toHaveBeenCalled();
+  });
+
+  it("takes the exact removed row atomically, without eager decryption or CAS resurrection", async () => {
+    const { repo, protector, send } = setup();
+    await repo.put(session);
+    const read = required((await repo.takeForLogout(session.id)) ?? undefined);
+    expect(send.mock.lastCall?.[0]).toBeInstanceOf(DeleteItemCommand);
+    expect(send.mock.lastCall?.[0].input).toEqual({
+      TableName: "eve-yomawari-dev-table",
+      Key: { pk: { S: "SESSION#hash" }, sk: { S: "SESSION" } },
+      ReturnValues: "ALL_OLD",
+    });
+    expect(protector.unprotect).not.toHaveBeenCalled();
+    expect(await repo.getMetadata(session.id)).toBeNull();
+    expect(await repo.putIfVersion(session, 1)).toEqual({ kind: "conflict" });
+    expect(await repo.takeForLogout(session.id)).toBeNull();
+    expect(await read()).toBe("private-token");
+    expect(protector.unprotect).toHaveBeenCalledWith("kms:v1:cipher");
+  });
+
+  it("can remove malformed rows and sanitizes the deferred read failure", async () => {
+    const { repo, rows, protector } = setup();
+    await repo.put(session);
+    required(rows.get("SESSION#hash")).body = { S: "private malformed JSON" };
+    const read = required((await repo.takeForLogout(session.id)) ?? undefined);
+    await expect(read()).rejects.toThrow(/^Unable to read or write the cloud session\.$/);
+    expect(await repo.getMetadata(session.id)).toBeNull();
+    expect(protector.unprotect).not.toHaveBeenCalled();
+  });
+
   it("accepts the real SDK client without instantiating it", () => {
     expectTypeOf<DynamoDBClient>().toExtend<SessionDynamoClient>();
   });
