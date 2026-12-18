@@ -165,7 +165,7 @@ paths:
       responses:
         "200":
           description: ok
-          headers: { Cache-Control: { $ref: "#/components/headers/PrivateCache" } }
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
           content:
             application/json:
               schema:

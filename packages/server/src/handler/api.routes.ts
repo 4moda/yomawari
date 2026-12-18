@@ -460,14 +460,25 @@ export function createApiRoutes(
         const result = await auth.esiToken(cookieValues(cookies));
         if (result.token === null)
           return result.refreshFailed
-            ? { status: 503, body: apiError("unavailable", "Access token unavailable") }
+            ? {
+                status: 503,
+                body: apiError("unavailable", "Access token unavailable"),
+                noStore: true,
+              }
             : loginRequired(result.clearSession);
         if (String(result.token.characterId) !== params?.["characterId"])
-          return { status: 403, body: apiError("forbidden", "The session is another character's") };
-        return privateReply(
-          controllers.referenceData?.contacts(result.token) ??
-            apiError("unavailable", "Data unavailable"),
-        );
+          return {
+            status: 403,
+            body: apiError("forbidden", "The session is another character's"),
+            noStore: true,
+          };
+        return {
+          ...(await reply(
+            controllers.referenceData?.contacts(result.token) ??
+              apiError("unavailable", "Data unavailable"),
+          )),
+          noStore: true,
+        };
       },
     },
     {

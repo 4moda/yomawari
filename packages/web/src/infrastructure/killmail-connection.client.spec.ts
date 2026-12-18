@@ -1,11 +1,16 @@
 import { AUTH_ME_PATH } from "@yomawari/shared/auth";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { z } from "zod";
 import type { KillReportUpdate } from "../application/activity-api.port";
 import {
   connectKillmails,
   subscribeKillReports,
   type KillmailConnectionUpdate,
 } from "./killmail-connection.client";
+
+import type { streamSnapshotSchema } from "./recent-kills.client";
+
+type SnapshotKill = z.output<typeof streamSnapshotSchema>["killmails"][number];
 
 const AT = "2026-12-17T00:00:00.000Z";
 const EXPIRES = "2026-12-17T02:00:00.000Z";
@@ -32,7 +37,7 @@ function kill(sequence: number, id = sequence, occurredAt = new Date().toISOStri
   };
 }
 
-function snapshot(lastSequence: number, killmails = [kill(lastSequence)]) {
+function snapshot(lastSequence: number, killmails: readonly SnapshotKill[] = [kill(lastSequence)]) {
   return Response.json({
     v: 1,
     generatedAt: AT,
@@ -461,7 +466,7 @@ describe("connectKillmails", () => {
     h.stop();
   });
 
-  it("stops reconnecting when the session expires, or when reconnect attempts are exhausted", async () => {
+  it("stops reconnecting when the session expires", async () => {
     const expired = setup();
     const socket = await expired.connect();
     socket.event("message", frame([], [kill(11)]));
@@ -478,15 +483,33 @@ describe("connectKillmails", () => {
     });
     expect(expired.readSession).toHaveBeenCalledTimes(2);
     expired.stop();
+  });
 
-    const failing = setup();
-    failing.readSession.mockImplementation(() =>
-      Promise.resolve(new Response(null, { status: 503 })),
-    );
-    await failing.advance(600_000);
-    expect(failing.readSession).toHaveBeenCalledTimes(8);
-    expect(failing.update()?.status).toBe("disconnected");
-    failing.stop();
+  it("keeps retrying through a long outage at a bounded rate and resumes without replay", async () => {
+    const h = setup();
+    try {
+      const socket = await h.connect();
+      socket.event("message", frame([kill(11)]));
+      expect(h.update()?.liveKillIds).toEqual([11]);
+
+      const offline = () => Promise.resolve(new Response(null, { status: 503 }));
+      h.readSession.mockImplementation(offline);
+      socket.event("close");
+      await h.advance(600_000);
+      expect(h.readSession).toHaveBeenCalledTimes(15);
+      expect(h.update()?.status).toBe("disconnected");
+
+      h.readSession.mockImplementation(() => Promise.resolve(sessionResponse(2)));
+      h.readLatest.mockImplementation(() => Promise.resolve(snapshot(12, [kill(11), kill(12)])));
+      await h.advance(3_000);
+      const recovered = await h.connect();
+      expect(recovered).not.toBe(socket);
+      expect(h.update()).toMatchObject({ status: "live", knownLast: 12, liveKillIds: [] });
+      recovered.event("message", frame([kill(12), kill(13)]));
+      expect(h.update()?.liveKillIds).toEqual([13]);
+    } finally {
+      h.stop();
+    }
   });
 
   it("ignores an in-flight ticket and cancels reconnect on stop", async () => {
@@ -509,6 +532,62 @@ describe("connectKillmails", () => {
 });
 
 describe("subscribeKillReports", () => {
+  it("recovers a partial standing, keeps the last good result on failure, and refreshes without replay", async () => {
+    const subject = { ...kill(10), victim: { ...pilot, characterId: 90000002, corporationId: 1 } };
+    const contacts = vi.fn<() => Promise<Response>>(() =>
+      Promise.resolve(new Response(null, { status: 503 })),
+    );
+    const profile = vi.fn<() => Promise<Response>>(() =>
+      Promise.resolve(Response.json({ corporationId: 2, allianceId: null })),
+    );
+    const fetchFn: typeof fetch = (path) => {
+      if (path === AUTH_ME_PATH) return Promise.resolve(sessionResponse());
+      if (path === LATEST) return Promise.resolve(snapshot(10, [subject]));
+      if (path === "/api/v1/characters/90000001") return profile();
+      if (path === "/api/v1/characters/90000001/contact-lists") return contacts();
+      return Promise.reject(new Error("Unexpected request"));
+    };
+    const socket = new FakeSocket();
+    vi.stubGlobal("WebSocket", function () {
+      return socket;
+    });
+    const updates: KillReportUpdate[] = [];
+    const update = () => updates.at(-1);
+    const report = () => update()?.read?.(30, Date.now());
+    const stop = subscribeKillReports(fetchFn, SESSION, (value) => updates.push(value));
+
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      socket.event("open");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(report()?.personalized).toBe(false);
+      const entries = [{ targetKind: "corporation", targetId: 1, standing: 10 }];
+      contacts.mockResolvedValueOnce(
+        Response.json({ contactLists: [{ source: "character", entries }] }),
+      );
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(report()?.personalized).toBe(true);
+      expect(report()?.kills[0]?.losses.friendlyCount).toBe(1);
+      expect(update()?.liveKillIds).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(report()?.personalized).toBe(true);
+      expect(report()?.kills[0]?.losses.friendlyCount).toBe(1);
+      contacts.mockResolvedValueOnce(Response.json({ contactLists: [] }));
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(report()?.personalized).toBe(true);
+      expect(report()?.kills[0]?.losses.friendlyCount).toBe(0);
+      expect(update()?.liveKillIds).toEqual([]);
+
+      stop();
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(contacts).toHaveBeenCalledTimes(4);
+    } finally {
+      stop();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("uses the snapshot clock for live frames and cancels standing at the session boundary", async () => {
     const updates: KillReportUpdate[] = [];
     const pending = deferredResponse();
