@@ -354,3 +354,15 @@ Review the generated change set in AWS before executing it.
   ```bash
   cfn-lint --regions ap-northeast-1 -- infra/cmn/*.template.yaml infra/ph/*.template.yaml
   ```
+
+### API session refresh-token KMS adapter (B5 #182 / B2 #179)
+
+`createKmsRefreshTokenProtector` implements the existing persistence-boundary port with AWS SDK v3 `Encrypt` / `Decrypt`. This is source-only: production session storage, composition, and IAM grants are not connected by this change; local SQLite keeps its explicit local protector. Tests use synthetic SDK responses, not AWS.
+
+- Supply the target Phase and the exact `SessionRefreshTokenKeyArn` output from that Phase's `kms-session-token` stack. Both operations specify and verify this key ARN and `SYMMETRIC_DEFAULT`; aliases and bare key IDs are not accepted. Automatic KMS key-material rotation retains the key ARN. Replacing the key itself requires an explicit migration/read strategy before rollout, not a silent fallback to an older or alternate key.
+- The immutable encryption context is `{ Service: "yomawari", Purpose: "session-refresh-token", Phase: "dev" | "prd" }` for both operations. It contains no token, session, or person identifiers. KMS can audit context in plaintext; do not add secrets to it. Changing these values requires a storage-format migration.
+- Stored representation v1 is `kms:v1:<canonical padded standard Base64 of CiphertextBlob>`. Empty, noncanonical, oversized, or unknown-version values are rejected without a request. A key mismatch or KMS failure never falls back to plaintext and never exposes provider messages or causes.
+- Direct symmetric KMS encryption accepts **1–4096 UTF-8 bytes** of token text. Invalid UTF-16 input and invalid UTF-8 output are rejected rather than replaced. Plaintext is not trimmed or normalized. A larger token fails closed; envelope encryption would need a separate format and design, not truncation. Ciphertext is bounded to the KMS API's 6144-byte maximum.
+- Before cloud activation, the runtime role still needs separately reviewed `kms:Encrypt` / `kms:Decrypt` permissions on that exact Phase key (and matching key policy), followed by a live dev check. This change adds no grants or AWS resources.
+
+API contracts: [Encrypt](https://docs.aws.amazon.com/kms/latest/APIReference/API_Encrypt.html), [Decrypt](https://docs.aws.amazon.com/kms/latest/APIReference/API_Decrypt.html).
