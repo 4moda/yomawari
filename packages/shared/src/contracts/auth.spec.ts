@@ -45,6 +45,7 @@ describe("AuthMeResponse", () => {
       readonly selectionGeneration?: number;
       readonly sharedSettingsAvailable?: true;
       readonly characterAnsiblexAvailable?: true;
+      readonly autoAnsiblexAvailable?: true;
       readonly staticUniverseMapAvailable?: true;
       readonly latestSnapshotAvailable?: true;
       readonly onlineRosterLocationsAvailable?: true;

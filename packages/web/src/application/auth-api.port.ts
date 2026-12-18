@@ -1,3 +1,4 @@
+import type { AnsiblexAutoSyncStatusResponse } from "@yomawari/shared/jump-bridges";
 import type {
   AuthAddCharacterStartResponse,
   AuthMeResponse,
@@ -18,6 +19,8 @@ export interface AuthApi {
   onlineRosterLocations?(
     signal: AbortSignal,
   ): Promise<ApiResult<AuthOnlineRosterLocationsResponse>>;
+  autoAnsiblexStatus?(signal: AbortSignal): Promise<ApiResult<AnsiblexAutoSyncStatusResponse>>;
+  triggerAutoAnsiblex?(signal: AbortSignal): Promise<ApiResult<void>>;
   roster?(signal?: AbortSignal): Promise<ApiResult<AuthRosterResponse>>;
   selectCharacter?(request: AuthSelectCharacterRequest): Promise<SelectCharacterResult>;
   startAddCharacter?(): Promise<ApiResult<AuthAddCharacterStartResponse>>;

@@ -150,6 +150,50 @@ describe("AuthApiClient", () => {
     }
   });
 
+  it("gates auto Ansiblex, validates saved zero status and never reads 202 as success proof", async () => {
+    const base = {
+      ...loggedIn,
+      rosterAvailable: true,
+      selectionGeneration: 0,
+      autoAnsiblexAvailable: true,
+    };
+    const denied = await new AuthApiClient(answering(200, base)).me();
+    if (denied.kind === "ok") expect(denied.value).not.toHaveProperty("autoAnsiblexAvailable");
+    const enabled = { ...base, characterAnsiblexAvailable: true };
+    expect(await new AuthApiClient(answering(200, enabled)).me()).toEqual({
+      kind: "ok",
+      value: enabled,
+    });
+
+    const signal = new AbortController().signal;
+    const member = {
+      characterId: 101,
+      characterName: null,
+      scopeAvailable: true,
+      lastVerified: { at: "2026-12-18T00:00:00.000Z", bridgeCount: 0 },
+    };
+    const fetchFn = answering(200, { characters: [member] });
+    expect(await new AuthApiClient(fetchFn).autoAnsiblexStatus(signal)).toEqual({
+      kind: "ok",
+      value: { characters: [member] },
+    });
+    expect(fetchFn.mock.calls[0]?.[0]).toBe("/api/v1/sessions/current/ansiblex-auto-sync");
+    expect(fetchFn.mock.calls[0]?.[1]).toMatchObject({
+      cache: "no-store",
+      credentials: "same-origin",
+      mode: "same-origin",
+      redirect: "error",
+    });
+    const accepted = new AuthApiClient(answering(202, null));
+    expect(await accepted.triggerAutoAnsiblex(signal)).toEqual({ kind: "ok", value: undefined });
+    expect(await accepted.autoAnsiblexStatus(signal)).toEqual({ kind: "error", code: "internal" });
+    expect(
+      await new AuthApiClient(answering(200, { characters: [member, member] })).autoAnsiblexStatus(
+        signal,
+      ),
+    ).toEqual({ kind: "error", code: "internal" });
+  });
+
   it("starts Add with POST and rejects a malformed absolute redirect response", async () => {
     const redirect = "https://login.eveonline.com/v2/oauth/authorize?state=test";
     const fetchFn = answering(202, { redirect });

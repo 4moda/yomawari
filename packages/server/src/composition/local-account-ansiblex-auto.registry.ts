@@ -1,3 +1,4 @@
+import { AUTO_ANSIBLEX_MEMBERS_MAX } from "@yomawari/shared/jump-bridges";
 import type { AccountId } from "@yomawari/shared/domain/identity/account.entity";
 import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { ANSIBLEX_SCOPES } from "../application/cartography/ansiblex-source.port";
@@ -7,7 +8,6 @@ import type { SqliteAccountAuthRepository } from "../infrastructure/identity/acc
 import type { SqliteAccountRepository } from "../infrastructure/identity/account/sqlite-account.repository";
 import type { createLocalAccountAnsiblex } from "./local-account-ansiblex.registry";
 
-const MAX_MEMBERS = 8;
 const MAX_RUNNING_ACCOUNTS = 2;
 const MAX_RECENT_ATTEMPTS = 128;
 const FRESH_MS = 6 * 60 * 60_000;
@@ -26,7 +26,7 @@ export function createLocalAnsiblexAutoSync(
 
   async function run(sponsor: AccountSessionBinding) {
     const account = await accounts.get(sponsor.accountId);
-    if (!account || account.characterIds.length > MAX_MEMBERS) return;
+    if (!account || account.characterIds.length > AUTO_ANSIBLEX_MEMBERS_MAX) return;
     for (const characterId of account.characterIds) {
       if ((await sessions.accountOf(sponsor.sessionId)) !== sponsor.accountId) return;
       try {

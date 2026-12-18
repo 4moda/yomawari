@@ -11,9 +11,16 @@ import {
 } from "@yomawari/shared/domain/identity/settings.entity";
 import { startSession } from "@yomawari/shared/domain/identity/session.entity";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
-import { JUMP_BRIDGES_PATH, JUMP_BRIDGES_SYNC_PATH } from "@yomawari/shared/jump-bridges";
+import {
+  AUTO_ANSIBLEX_MEMBERS_MAX,
+  JUMP_BRIDGES_PATH,
+  JUMP_BRIDGES_SYNC_PATH,
+  LOCAL_AUTO_ANSIBLEX_SYNC_PATH,
+  type AnsiblexAutoSyncStatusResponse,
+} from "@yomawari/shared/jump-bridges";
 import { LOCATION_PATH } from "@yomawari/shared/location";
 import type { KillmailFiles } from "./application/activity/killmail-files.port";
+import { ANSIBLEX_SCOPES } from "./application/cartography/ansiblex-source.port";
 import { JUMP_GRAPH_TOKEN } from "./application/cartography/star-map.port";
 import { ESI_SCOPE_READ_ONLINE, type GameClient } from "./application/game-client/game-client.port";
 import { ESI_SCOPE_READ_LOCATION } from "./application/location/location-source.port";
@@ -56,7 +63,6 @@ import type { LocalAccountRoster } from "./presentation/identity/local-account-r
 // Each verified candidate can require one refresh and up to two reads. Refuse rather than
 // implying that a partial roster above this fixture limit is the answer. No background retries.
 const MAX_ONLINE_ROSTER = 8;
-export const LOCAL_AUTO_ANSIBLEX_SYNC_PATH = "/api/v1/sessions/current/ansiblex-auto-sync";
 const onlineLocationScopes = (scopes: readonly string[]) =>
   scopes.includes(ESI_SCOPE_READ_ONLINE) && scopes.includes(ESI_SCOPE_READ_LOCATION);
 
@@ -223,7 +229,12 @@ export function createLocalAccountCore(
                     }
                   : {}),
                 ...(experimentalCharacterAnsiblex
-                  ? { characterAnsiblexAvailable: true as const }
+                  ? {
+                      characterAnsiblexAvailable: true as const,
+                      ...(experimentalAutoAnsiblex === undefined
+                        ? {}
+                        : { autoAnsiblexAvailable: true as const }),
+                    }
                   : {}),
               }
             : {}),
@@ -321,25 +332,74 @@ export function createLocalAccountCore(
           experimentalAutoAnsiblex.nowMs ?? Date.now,
         )
       : null;
-  const autoAnsiblexRoute: ApiRoute | null =
-    triggerAutoAnsiblex === null
-      ? null
-      : {
-          method: "POST",
-          path: LOCAL_AUTO_ANSIBLEX_SYNC_PATH,
-          access: "session",
-          requiresWebOrigin: true,
-          maxBodyBytes: 128,
-          responses: [202, 400, 401, 403],
-          async handle({ cookies, body, query }) {
-            const sponsor = await current(cookies[sessionName]);
-            if (!sponsor) return ended();
-            if (body !== undefined || Object.keys(query).length !== 0)
-              return failure(400, "badRequest", "Ansiblex auto-sync does not accept inputs");
-            triggerAutoAnsiblex(sponsor);
-            return { status: 202, body: null, noStore: true };
+  const autoAnsiblexRoutes: readonly ApiRoute[] =
+    triggerAutoAnsiblex === null || ansiblex === null
+      ? []
+      : [
+          {
+            method: "POST",
+            path: LOCAL_AUTO_ANSIBLEX_SYNC_PATH,
+            access: "session",
+            requiresWebOrigin: true,
+            maxBodyBytes: 128,
+            responses: [202, 400, 401, 403],
+            async handle({ cookies, body, query }) {
+              const sponsor = await current(cookies[sessionName]);
+              if (!sponsor) return ended();
+              if (body !== undefined || Object.keys(query).length !== 0)
+                return failure(400, "badRequest", "Ansiblex auto-sync does not accept inputs");
+              triggerAutoAnsiblex(sponsor);
+              return { status: 202, body: null, noStore: true };
+            },
           },
-        };
+          {
+            method: "GET",
+            path: LOCAL_AUTO_ANSIBLEX_SYNC_PATH,
+            access: "session",
+            responses: [200, 400, 401, 503],
+            async handle({ cookies, query }) {
+              try {
+                const sponsor = await current(cookies[sessionName]);
+                if (!sponsor) return ended();
+                if (Object.keys(query).length !== 0)
+                  return failure(400, "badRequest", "Ansiblex status does not accept inputs");
+                const account = await accounts.get(sponsor.accountId);
+                if (!account) return ended();
+                if (account.characterIds.length > AUTO_ANSIBLEX_MEMBERS_MAX)
+                  return failure(503, "unavailable", "Ansiblex status unavailable");
+                const characters = await Promise.all(
+                  account.characterIds.map(async (characterId) => {
+                    const characterName = await store.memberName(sponsor.accountId, characterId);
+                    const scopeAvailable = await store.isGrantAuthorized(
+                      sponsor,
+                      characterId,
+                      ANSIBLEX_SCOPES,
+                    );
+                    const saved = await ansiblex.evidence(characterId);
+                    return {
+                      characterId,
+                      characterName,
+                      scopeAvailable,
+                      lastVerified:
+                        saved === undefined
+                          ? null
+                          : {
+                              at: new Date(saved.lastVerifiedSyncAtMs).toISOString(),
+                              bridgeCount: saved.bridges.length,
+                            },
+                    };
+                  }),
+                );
+                if ((await store.accountOf(sponsor.sessionId)) !== sponsor.accountId)
+                  return ended();
+                const body: AnsiblexAutoSyncStatusResponse = { characters };
+                return { status: 200, body, noStore: true };
+              } catch {
+                return failure(503, "unavailable", "Ansiblex status unavailable");
+              }
+            },
+          },
+        ];
   const onlineRosterRoute: ApiRoute | null =
     rosterOnline === undefined
       ? null
@@ -413,7 +473,7 @@ export function createLocalAccountCore(
   const routes: ApiRoute[] = [
     ...(onlineRosterRoute === null ? [] : [onlineRosterRoute]),
     ...ansiblexRoutes,
-    ...(autoAnsiblexRoute === null ? [] : [autoAnsiblexRoute]),
+    ...autoAnsiblexRoutes,
     ...session.protect(session.routes),
     {
       method: "POST",

@@ -1,4 +1,9 @@
-import { JUMP_BRIDGES_MAX } from "@yomawari/shared/jump-bridges";
+import {
+  AUTO_ANSIBLEX_MEMBERS_MAX,
+  JUMP_BRIDGES_MAX,
+  LOCAL_AUTO_ANSIBLEX_SYNC_PATH,
+  type AnsiblexAutoSyncStatusResponse,
+} from "@yomawari/shared/jump-bridges";
 import { isApiErrorResponse } from "@yomawari/shared/api-error";
 import {
   AUTH_LOGOUT_PATH,
@@ -26,6 +31,7 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
     selectionGeneration: z.number().int().nonnegative().optional().catch(undefined),
     sharedSettingsAvailable: z.literal(true).optional().catch(undefined),
     characterAnsiblexAvailable: z.literal(true).optional().catch(undefined),
+    autoAnsiblexAvailable: z.literal(true).optional().catch(undefined),
     staticUniverseMapAvailable: z.literal(true).optional().catch(undefined),
     latestSnapshotAvailable: z.literal(true).optional().catch(undefined),
     onlineRosterLocationsAvailable: z.literal(true).optional().catch(undefined),
@@ -46,6 +52,7 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
       selectionGeneration,
       sharedSettingsAvailable,
       characterAnsiblexAvailable,
+      autoAnsiblexAvailable,
       staticUniverseMapAvailable,
       latestSnapshotAvailable,
       onlineRosterLocationsAvailable,
@@ -63,6 +70,9 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
         ...(verified ? { selectionGeneration } : {}),
         ...(verified && sharedSettingsAvailable ? { sharedSettingsAvailable } : {}),
         ...(verified && characterAnsiblexAvailable ? { characterAnsiblexAvailable } : {}),
+        ...(verified && characterAnsiblexAvailable && autoAnsiblexAvailable
+          ? { autoAnsiblexAvailable }
+          : {}),
         ...(verified && staticUniverseMapAvailable ? { staticUniverseMapAvailable } : {}),
         ...(verified && staticUniverseMapAvailable && onlineRosterLocationsAvailable
           ? { onlineRosterLocationsAvailable }
@@ -85,6 +95,26 @@ const characterId = z.number().int().positive();
 const rosterSchema: z.ZodType<AuthRosterResponse> = z.object({
   activeCharacterId: characterId,
   characters: z.array(z.object({ characterId, characterName: z.string().nullable() })),
+});
+const autoAnsiblexSchema: z.ZodType<AnsiblexAutoSyncStatusResponse> = z.object({
+  characters: z
+    .array(
+      z.object({
+        characterId,
+        characterName: z.string().nullable(),
+        scopeAvailable: z.boolean(),
+        lastVerified: z
+          .object({
+            at: z.iso.datetime(),
+            bridgeCount: z.number().int().nonnegative().max(JUMP_BRIDGES_MAX),
+          })
+          .nullable(),
+      }),
+    )
+    .max(AUTO_ANSIBLEX_MEMBERS_MAX)
+    .refine(
+      (members) => new Set(members.map((member) => member.characterId)).size === members.length,
+    ),
 });
 const evidenceSchema = z.object({
   lastVerifiedSyncAtMs: z.number().int().positive().max(8.64e15),
@@ -153,6 +183,42 @@ export class AuthApiClient implements AuthApi {
       return parsed.success
         ? { kind: "ok", value: parsed.data }
         : { kind: "error", code: "internal" };
+    } catch {
+      return { kind: "error", code: "internal" };
+    }
+  }
+
+  autoAnsiblexStatus(signal: AbortSignal): Promise<ApiResult<AnsiblexAutoSyncStatusResponse>> {
+    return this.autoAnsiblexRequest(signal, 200, (body) => {
+      const parsed = autoAnsiblexSchema.safeParse(body);
+      return parsed.success
+        ? { kind: "ok", value: parsed.data }
+        : { kind: "error", code: "internal" };
+    });
+  }
+
+  triggerAutoAnsiblex(signal: AbortSignal): Promise<ApiResult<void>> {
+    return this.autoAnsiblexRequest(signal, 202, () => ({ kind: "ok", value: undefined }));
+  }
+
+  private async autoAnsiblexRequest<T>(
+    signal: AbortSignal,
+    expected: 200 | 202,
+    accept: (body: unknown) => ApiResult<T>,
+  ): Promise<ApiResult<T>> {
+    try {
+      const response = await this.fetchFn(LOCAL_AUTO_ANSIBLEX_SYNC_PATH, {
+        ...(expected === 202 ? { method: "POST" } : {}),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+        cache: "no-store",
+        credentials: "same-origin",
+        mode: "same-origin",
+        redirect: "error",
+      });
+      if (response.status === 401) return { kind: "error", code: "unauthorized" };
+      const body: unknown = await response.json();
+      if (isApiErrorResponse(body)) return { kind: "error", code: body.error.code };
+      return response.status === expected ? accept(body) : { kind: "error", code: "internal" };
     } catch {
       return { kind: "error", code: "internal" };
     }

@@ -41,6 +41,7 @@ export interface AuthMeResponse {
   /** Independent capabilities of the explicit local Settings preview fixtures. */
   readonly sharedSettingsAvailable?: true;
   readonly characterAnsiblexAvailable?: true;
+  readonly autoAnsiblexAvailable?: true;
   /** Only the explicit local fixture uses the standard static universe map without the Feed. */
   readonly staticUniverseMapAvailable?: true;
   /** Only the explicit local static-map preview can read the unclassified latest snapshot. */
