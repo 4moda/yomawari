@@ -83,6 +83,7 @@ export function createApiApp(
   container: Container,
   options: Pick<AppAuth, "webUrl" | "secureCookies">,
   realtime?: ApiRouteOptions["realtime"],
+  localRoster?: ApiRouteOptions["localRoster"],
 ): Hono {
   const routes = createApiRoutes(
     {
@@ -97,7 +98,11 @@ export function createApiApp(
       location: container.resolve(LOCATION_CONTROLLER_TOKEN),
       gameClient: container.resolve(GAME_CLIENT_CONTROLLER_TOKEN),
     },
-    { secureCookies: options.secureCookies, ...(realtime === undefined ? {} : { realtime }) },
+    {
+      secureCookies: options.secureCookies,
+      ...(realtime === undefined ? {} : { realtime }),
+      ...(localRoster === undefined ? {} : { localRoster }),
+    },
   );
   return createHttpHandler(routes, { webOrigin: new URL(options.webUrl).origin });
 }

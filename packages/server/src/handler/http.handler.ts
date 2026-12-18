@@ -5,7 +5,7 @@ import { apiError } from "@yomawari/shared/api-error";
 import type { ApiReply, ApiRequest, ApiRoute } from "./api.routes";
 
 export interface HttpHandlerOptions {
-  /** The web's origin: the only one an unsafe method (POST, PUT, …) may come from (ADR 0010). */
+  /** The web's origin: the only one an unsafe method (POST, PUT, 窶ｦ) may come from (ADR 0010). */
   readonly webOrigin: string;
 }
 
@@ -38,6 +38,10 @@ export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHand
   });
   for (const route of routes) {
     app.on(route.method, route.path, async (c) => {
+      if (route.requiresWebOrigin && c.req.header("origin") !== options.webOrigin) {
+        c.header("Cache-Control", "no-store");
+        return c.json(apiError("forbidden", "Same-origin request required"), 403);
+      }
       const request: ApiRequest = {
         // Hono cannot infer named params from a runtime route table; keep its decoded values.
         params: Object.fromEntries(

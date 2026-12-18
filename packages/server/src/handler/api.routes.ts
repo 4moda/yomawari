@@ -5,6 +5,8 @@ import {
   AUTH_LOGIN_PATH,
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
+  AUTH_ROSTER_PATH,
+  type AuthAddCharacterStartResponse,
 } from "@yomawari/shared/auth";
 import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import {
@@ -17,6 +19,10 @@ import { JUMP_BRIDGES_PATH, JUMP_BRIDGES_SYNC_PATH } from "@yomawari/shared/jump
 import { LOCATION_PATH } from "@yomawari/shared/location";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
+import {
+  ADD_CHARACTER_STATE_PREFIX,
+  type LocalAccountRoster,
+} from "../application/identity/local-account-roster.port";
 import type { ActivityController } from "../presentation/activity/activity.controller";
 import type { JumpBridgeController } from "../presentation/cartography/jump-bridge.controller";
 import type { MapController } from "../presentation/cartography/map.controller";
@@ -76,6 +82,8 @@ export interface ApiRoute {
   readonly responses: readonly ApiStatus[];
   /** The largest request body taken, when the handler's default is too small. */
   readonly maxBodyBytes?: number;
+  /** Reject even absent Origin for browser-only operations that require it. */
+  readonly requiresWebOrigin?: true;
   /** Asked before the body is read: an answer here ends the request, null lets it on. */
   readonly refuse?: (request: ApiRequest) => Promise<ApiReply | null>;
   readonly handle: (request: ApiRequest) => Promise<ApiReply>;
@@ -102,6 +110,7 @@ export interface ApiControllers {
 export interface ApiRouteOptions {
   /** Secure cookies with the __Host- prefix: true when the web is served over https. */
   readonly secureCookies: boolean;
+  readonly localRoster?: LocalAccountRoster;
   readonly realtime?: {
     readonly issue: NonNullable<Parameters<AuthController["me"]>[1]>;
     readonly invalidate: NonNullable<Parameters<AuthController["logout"]>[1]>;
@@ -143,12 +152,13 @@ async function privateReply(result: unknown): Promise<ApiReply> {
 /** The routing table. No Hono here, so any handler (HTTP, serverless) can reuse it. */
 export function createApiRoutes(
   controllers: ApiControllers,
-  { secureCookies, realtime }: ApiRouteOptions,
+  { secureCookies, realtime, localRoster }: ApiRouteOptions,
 ): readonly ApiRoute[] {
   const { auth, settings, jumpBridges } = controllers;
   // ADR 0010: with Secure, the names get the __Host- prefix, which requires Path=/.
   const prefix = secureCookies ? "__Host-" : "";
   const loginName = `${prefix}yomawari_login`;
+  const addName = `${prefix}yomawari_add_character`;
   const sessionName = `${prefix}yomawari_session`;
   const cookie = (name: string, value: string, maxAgeSeconds: number): ApiCookie => ({
     name,
@@ -289,7 +299,26 @@ export function createApiRoutes(
       access: "public",
       responses: [302, 503],
       handle: async ({ query, cookies }) => {
-        const result = await auth.callback(query, cookieValues(cookies));
+        const state = query["state"];
+        const add =
+          state?.startsWith(ADD_CHARACTER_STATE_PREFIX) ||
+          (!state && cookies[addName] !== undefined);
+        if (localRoster && add) {
+          const outcome = await localRoster.finish(cookies[sessionName] ?? null, {
+            ...(state !== undefined ? { state } : {}),
+            ...(query["code"] !== undefined ? { code: query["code"] } : {}),
+          });
+          const success = outcome === "linked" || outcome === "alreadyLinked";
+          return {
+            status: 302,
+            location: success ? "/" : "/?addCharacter=failed",
+            cookies: [cookie(addName, "", 0)],
+            noStore: true,
+          };
+        }
+        const result = localRoster
+          ? await auth.callback(query, cookieValues(cookies), localRoster)
+          : await auth.callback(query, cookieValues(cookies));
         if (isApiErrorResponse(result)) return reply(result);
         const set = [cookie(loginName, "", 0)];
         if (result.session !== null) {
@@ -322,7 +351,9 @@ export function createApiRoutes(
       access: "public",
       responses: [204],
       handle: async ({ cookies }) => {
-        await auth.logout(cookieValues(cookies), realtime?.invalidate);
+        if (localRoster)
+          await auth.logout(cookieValues(cookies), realtime?.invalidate, localRoster);
+        else await auth.logout(cookieValues(cookies), realtime?.invalidate);
         return {
           status: 204,
           cookies: [cookie(sessionName, "", 0)],
@@ -330,6 +361,44 @@ export function createApiRoutes(
         };
       },
     },
+    ...(localRoster
+      ? ([
+          {
+            method: "GET",
+            path: AUTH_ROSTER_PATH,
+            access: "session",
+            responses: [200, 401],
+            async handle({ cookies }) {
+              const roster = await localRoster.roster(cookies[sessionName] ?? null);
+              return roster ? { status: 200, body: roster, noStore: true } : loginRequired(false);
+            },
+          },
+          {
+            method: "POST",
+            path: AUTH_ROSTER_PATH,
+            access: "session",
+            responses: [202, 401, 403, 503],
+            requiresWebOrigin: true,
+            async handle({ cookies }) {
+              const attempt = await localRoster.start(cookies[sessionName] ?? null);
+              if (attempt.kind === "sessionEnded") return loginRequired(false);
+              if (attempt.kind === "unavailable") {
+                return {
+                  status: 503,
+                  body: apiError("unavailable", "Character linking unavailable"),
+                  noStore: true,
+                };
+              }
+              return {
+                status: 202,
+                body: { redirect: attempt.url } satisfies AuthAddCharacterStartResponse,
+                cookies: [cookie(addName, "1", 5 * 60)],
+                noStore: true,
+              };
+            },
+          },
+        ] satisfies ApiRoute[])
+      : []),
     {
       method: "GET",
       path: SETTINGS_PATH,
