@@ -160,6 +160,7 @@ export function SystemKillList({ kills, observedAt }: SystemKillListProps) {
                     allianceName: kill.victimAllianceName,
                   }}
                   title={pilot ?? undefined}
+                  className={styles["pilot-and-tag"]}
                   nameClassName={styles.pilot}
                   nameMouseOnly
                 />

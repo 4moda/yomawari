@@ -85,11 +85,36 @@
   }
 
   .names {
-    grid-template-columns: minmax(0, 1fr) 3.5rem;
+    grid-template-columns: minmax(0, 1fr) fit-content(4.75rem);
     column-gap: 4px;
+  }
+
+  // Keep the usual slot but let wide tickers take room from the ellipsized ship name.
+  .pilot-and-tag {
+    min-width: 3.5rem;
+
+    > :last-child {
+      flex: 0 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
   }
 
   .pilot {
     display: none;
+  }
+}
+
+// At the smallest phone widths, reclaim room from images rather than clipping the ticker.
+@container (width < 22rem) {
+  .row {
+    grid-template-columns: 2rem 24px 24px minmax(0, 1fr) 3.5rem 2.75rem 1.75rem;
+
+    img,
+    .picture > span {
+      width: 24px;
+      height: 24px;
+    }
   }
 }

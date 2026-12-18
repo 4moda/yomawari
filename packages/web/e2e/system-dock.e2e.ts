@@ -73,6 +73,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
     }),
   );
   let failing = false;
+  let wideTicker = false;
   await page.route("**/killmails/v1/latest.json", (route) =>
     failing
       ? route.fulfill({ status: 503 })
@@ -100,7 +101,11 @@ test("the dock below the map sums up the selected system and lists its kills (se
               "99000001": "Example Alliance",
               "99000002": "An Alliance With An Even Longer Name",
             },
-            tickers: { "98000001": "EXCO", "99000001": "EXAL", "99000002": "EXAL" },
+            tickers: {
+              "98000001": wideTicker ? "WWWWW" : "EXCO",
+              "99000001": "EXAL",
+              "99000002": "EXAL",
+            },
             killmails: [
               kill(140000004, 7, 670, 140000004, null, 1, 10000),
               kill(140000003, 9, 648, 140000003, null, 14, 1840000000),
@@ -246,6 +251,30 @@ test("the dock below the map sums up the selected system and lists its kills (se
   await oneLine();
   expect(await fits()).toBe(true);
   await expect(page).toHaveScreenshot("system-dock-phone.png", { fullPage: true });
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // Wide letters can make even a five-character ticker wider than the usual slot.
+  wideTicker = true;
+  await page.reload();
+  await expect(map).toBeVisible();
+  await (await openSearch(page)).fill("Jita");
+  await page.getByRole("button", { name: /^Jita/ }).click();
+  const wideRow = rows.nth(1);
+  const wideTag = wideRow.getByRole("link", { name: /Example Corporation/ });
+  await expect(wideTag).toHaveText("[WWWWW]");
+  const attackerImage = wideRow.getByRole("img", { name: /Rifter/ });
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const textRight = await wideTag.evaluate((tag) => {
+      const text = document.createRange();
+      text.selectNodeContents(tag);
+      return text.getBoundingClientRect().right;
+    });
+    const image = await attackerImage.boundingBox();
+    if (image === null) throw new Error("The attacker image is not drawn");
+    expect(textRight).toBeLessThanOrEqual(image.x);
+    expect(await wideTag.evaluate((tag) => tag.scrollWidth <= tag.clientWidth)).toBe(true);
+  }
   await page.setViewportSize({ width: 1280, height: 720 });
 
   // Another system, whose kills cannot be read.
