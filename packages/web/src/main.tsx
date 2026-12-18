@@ -9,6 +9,7 @@ import { BrowserLogFolders } from "./infrastructure/browser-log-folder.repositor
 import { GameClientApiClient } from "./infrastructure/game-client-api.client";
 import { JumpBridgesApiClient } from "./infrastructure/jump-bridges-api.client";
 import { LocalIntelClient } from "./infrastructure/local-intel.client";
+import { loadLatestSnapshot } from "./infrastructure/latest-snapshot.client";
 import { LocationApiClient } from "./infrastructure/location-api.client";
 import { MapApiClient } from "./infrastructure/map-api.client";
 import { SettingsApiClient } from "./infrastructure/settings-api.client";
@@ -93,7 +94,10 @@ createRoot(root).render(
                               sound={new WebAudioAlertSound()}
                             >
                               <GameClientApiProvider api={new GameClientApiClient()}>
-                                <SitePage setIntelOwner={setIntelOwner} />
+                                <SitePage
+                                  setIntelOwner={setIntelOwner}
+                                  latestSnapshotSource={loadLatestSnapshot}
+                                />
                               </GameClientApiProvider>
                             </AlertsProvider>
                           </IntelApiProvider>

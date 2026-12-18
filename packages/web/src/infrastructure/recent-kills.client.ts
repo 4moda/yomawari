@@ -8,43 +8,12 @@ import { z } from "zod";
 import type { ApiResult } from "../application/map-api.port";
 import { assembleRecentKillsDto } from "../application/recent-kill-assembly.usecase";
 import { loadViewerStanding } from "./system-kills.client";
+import { latestSchema } from "./latest-snapshot.client";
+
+export { latestSchema } from "./latest-snapshot.client";
 
 /** How long the poll of the recent kills waits: a request that hangs would stop the polling. */
 const RECENT_KILLS_TIMEOUT_MS = 10_000;
-
-const id = z.number().int().positive();
-const participant = z.object({
-  characterId: id.nullable(),
-  corporationId: id.nullable(),
-  allianceId: id.nullable(),
-  shipTypeId: id.nullable(),
-  shipGroupId: id.nullable(),
-});
-const kill = z.object({
-  id,
-  sequence: z.number().int().nonnegative(),
-  publishedAt: z.iso.datetime().optional(),
-  cursor: z.number().int().nonnegative().optional(),
-  systemId: id,
-  occurredAt: z.iso.datetime(),
-  totalValue: z.number().nonnegative(),
-  victim: participant,
-  attackers: z.array(participant),
-});
-export const latestSchema = z.object({
-  v: z.literal(1),
-  generatedAt: z.iso.datetime(),
-  names: z.record(z.string(), z.string()),
-  tickers: z.record(z.string(), z.string()),
-  killmails: z.array(kill),
-  coverage: z.object({
-    since: z.iso.datetime(),
-    collectingSince: z.iso.datetime(),
-    caughtUp: z.boolean(),
-    blockedUntil: z.iso.datetime().nullable().optional(),
-    gaps: z.array(z.object({ from: z.iso.datetime(), to: z.iso.datetime() })),
-  }),
-});
 
 export function readRecentKills(
   live: z.output<typeof latestSchema>,

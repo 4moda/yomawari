@@ -225,6 +225,7 @@ describe("explicit local account HTTP host", () => {
         selectionGeneration: 0,
       });
       expect(me).not.toHaveProperty("staticUniverseMapAvailable");
+      expect(me).not.toHaveProperty("latestSnapshotAvailable");
       expect(me).not.toHaveProperty("eventStream");
       expect(JSON.stringify(me)).not.toContain("fixture-refresh");
       expect(await (await request(locationPath(A), { headers })).json()).toEqual({
@@ -334,6 +335,8 @@ describe("explicit local account HTTP host", () => {
 
       const session = await loginAsA(request);
       const headers = { Cookie: session, Origin: WEB_ORIGIN };
+      const meWithoutMap = await request(AUTH_ME_PATH, { headers });
+      expect(await meWithoutMap.json()).not.toHaveProperty("latestSnapshotAvailable");
       const missing = await request(LATEST, { headers });
       expect(missing.status).toBe(404);
       expect(missing.headers.get("cache-control")).toBe("no-store");

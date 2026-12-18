@@ -1,6 +1,7 @@
 import { AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { LatestSnapshotSource } from "../../application/latest-snapshot.port";
 import { activeSession, sessionKey, type AuthState } from "../hooks/use-auth.hook";
 import { useAuth } from "../providers/auth-api.provider";
 import { useLoginFailed } from "../hooks/use-login-failed.hook";
@@ -25,8 +26,10 @@ const isAppPage = (view: View): view is AppPageName => view === "intel";
 /** The map, about page and settings dialog, selected by the address hash. */
 export function SitePage({
   setIntelOwner,
+  latestSnapshotSource,
 }: {
   readonly setIntelOwner?: (characterId: number | null) => void;
+  readonly latestSnapshotSource?: LatestSnapshotSource;
 }) {
   const { t } = useTranslation();
   const view = viewForHash(useLocationHash());
@@ -105,6 +108,7 @@ export function SitePage({
         auth={auth}
         session={session}
         generation={generation}
+        latestSnapshotSource={latestSnapshotSource}
       />
     );
   }

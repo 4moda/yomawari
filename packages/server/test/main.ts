@@ -1,4 +1,5 @@
 import { createKillmail } from "@yomawari/shared/domain/activity/killmail.entity";
+import { seedLatestSnapshot } from "./latest-snapshot";
 import { createKillmailObserved } from "@yomawari/shared/domain/activity/killmail-observed.event";
 import { KILLMAIL_EVENTS_TOKEN, registerLocalFeed } from "../src/composition/local-feed.registry";
 import { createNodeHttpServer } from "../src/handler/local-http.handler";
@@ -36,6 +37,8 @@ const accountFixture = rosterEnabled || switchEnabled;
 const preferencesEnabled = switchEnabled && process.env["YOMAWARI_E2E_ACCOUNT_PREFERENCES"] === "1";
 const staticUniverseEnabled =
   switchEnabled && process.env["YOMAWARI_E2E_ACCOUNT_STATIC_UNIVERSE"] === "1";
+const latestSnapshotEnabled =
+  staticUniverseEnabled && process.env["YOMAWARI_E2E_ACCOUNT_LATEST_SNAPSHOT"] === "1";
 const switchScopes = preferencesEnabled
   ? [ESI_SCOPE_READ_LOCATION, ...ANSIBLEX_SCOPES]
   : [ESI_SCOPE_READ_LOCATION];
@@ -114,6 +117,7 @@ const options = {
 const container = createApiContainer(map, options);
 const feedState = new R2z2StateRepository(":memory:");
 registerLocalFeed(container, feedState);
+if (latestSnapshotEnabled) seedLatestSnapshot(feedState);
 if (switchEnabled) {
   container.register(LOCATION_SOURCE_TOKEN, {
     useValue: {
@@ -155,6 +159,7 @@ const app =
   createLocalAccountSwitchFixture(container, {
     ...options,
     ...(staticUniverseEnabled ? { experimentalStaticUniverseMap: true } : {}),
+    ...(latestSnapshotEnabled ? { experimentalLatestSnapshot: feedState } : {}),
     ...(preferencesEnabled
       ? { experimentalSharedSettings: true, experimentalCharacterAnsiblex: true }
       : {}),
