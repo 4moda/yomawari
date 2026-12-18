@@ -49,12 +49,14 @@ describe("SystemSearch", () => {
     expect(onPick).toHaveBeenCalledWith(jita);
   });
 
-  it("keeps the last results while the next search loads, but Enter waits for it", () => {
+  it("keeps the last results while the next search loads, but does not allow stale picks", () => {
     const { onPick } = show({ status: "loading", last: { systemMatches: [jita] } });
 
     fireEvent.keyDown(screen.getByLabelText("Find a system"), { key: "Enter" });
 
-    expect(screen.getByRole("button", { name: "Jita 0.9" })).toBeDefined();
+    const stale = screen.getByRole<HTMLButtonElement>("button", { name: "Jita 0.9" });
+    fireEvent.click(stale);
+    expect(stale.disabled).toBe(true);
     expect(onPick).not.toHaveBeenCalled();
   });
 

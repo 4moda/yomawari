@@ -53,7 +53,12 @@
   text-align: left;
   cursor: pointer;
 
-  &:hover,
+  &:disabled {
+    color: var(--color-text-muted);
+    cursor: default;
+  }
+
+  &:enabled:hover,
   &:focus-visible {
     background-color: var(--color-bg);
   }
