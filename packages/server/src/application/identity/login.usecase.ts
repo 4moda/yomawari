@@ -66,21 +66,10 @@ export class LoginUseCase {
    * (session fixation).
    */
   async finish(input: FinishLoginInput): Promise<FinishLoginResult> {
-    const { code, state, pending, oldSecret } = input;
-    if (pending === null) return failed("missing_login_cookie");
-    if (state === undefined || state === "" || state !== pending.state) {
-      return failed("state_mismatch");
-    }
-    if (code === undefined || code === "") return failed("missing_code");
-
-    let login: SsoLogin;
-    try {
-      login = await this.sso.exchangeCode(code, pending.codeVerifier);
-    } catch (error) {
-      return failed(
-        error instanceof SsoInvalidGrantError ? "invalid_grant" : "code_exchange_failed",
-      );
-    }
+    const verified = await redeemVerifiedLogin(this.sso, input);
+    if (verified.kind === "failed") return verified;
+    const { login } = verified;
+    const { oldSecret } = input;
 
     const secret = this.secrets.newSecret();
     let session: Session;
@@ -102,7 +91,33 @@ export class LoginUseCase {
   }
 }
 
-function failed(reason: FinishLoginFailureReason): FinishLoginResult {
+type VerifiedLogin =
+  | { readonly kind: "verified"; readonly login: SsoLogin }
+  | Extract<FinishLoginResult, { kind: "failed" }>;
+
+/** Validate the same callback and exchange in either persistence model, before handling credentials. */
+export async function redeemVerifiedLogin(
+  sso: Pick<EveSso, "exchangeCode">,
+  input: Pick<FinishLoginInput, "code" | "state" | "pending">,
+): Promise<VerifiedLogin> {
+  const { code, state, pending } = input;
+  if (pending === null) return failed("missing_login_cookie");
+  if (state === undefined || state === "" || state !== pending.state) {
+    return failed("state_mismatch");
+  }
+  if (code === undefined || code === "") return failed("missing_code");
+
+  let login: SsoLogin;
+  try {
+    login = await sso.exchangeCode(code, pending.codeVerifier);
+  } catch (error) {
+    return failed(error instanceof SsoInvalidGrantError ? "invalid_grant" : "code_exchange_failed");
+  }
+
+  return { kind: "verified", login };
+}
+
+function failed(reason: FinishLoginFailureReason): Extract<FinishLoginResult, { kind: "failed" }> {
   return { kind: "failed", reason };
 }
 

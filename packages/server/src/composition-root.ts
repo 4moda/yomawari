@@ -18,7 +18,7 @@ import {
   ESI_SCOPE_WRITE_WAYPOINT,
 } from "./application/game-client/game-client.port";
 import { GAME_CLIENT_CONTROLLER_TOKEN } from "./presentation/game-client/game-client.controller";
-import { createApiRoutes, type ApiRouteOptions } from "./handler/api.routes";
+import { createApiRoutes, type ApiControllers, type ApiRouteOptions } from "./handler/api.routes";
 import { createHttpHandler } from "./handler/http.handler";
 import { HEALTH_CONTROLLER_TOKEN } from "./presentation/health/health.controller";
 import type { EveSso } from "./application/identity/eve-sso.port";
@@ -85,24 +85,25 @@ export function createApiApp(
   realtime?: ApiRouteOptions["realtime"],
   localRoster?: ApiRouteOptions["localRoster"],
 ): Hono {
-  const routes = createApiRoutes(
-    {
-      health: container.resolve(HEALTH_CONTROLLER_TOKEN),
-      map: container.resolve(MAP_CONTROLLER_TOKEN),
-      system: container.resolve(SYSTEM_CONTROLLER_TOKEN),
-      jumpBridges: container.resolve(JUMP_BRIDGE_CONTROLLER_TOKEN),
-      auth: container.resolve(AUTH_CONTROLLER_TOKEN),
-      settings: container.resolve(SETTINGS_CONTROLLER_TOKEN),
-      referenceData: container.resolve(REFERENCE_DATA_CONTROLLER_TOKEN),
-      activity: container.resolve(ACTIVITY_CONTROLLER_TOKEN),
-      location: container.resolve(LOCATION_CONTROLLER_TOKEN),
-      gameClient: container.resolve(GAME_CLIENT_CONTROLLER_TOKEN),
-    },
-    {
-      secureCookies: options.secureCookies,
-      ...(realtime === undefined ? {} : { realtime }),
-      ...(localRoster === undefined ? {} : { localRoster }),
-    },
-  );
+  const routes = createApiRoutes(resolveApiControllers(container), {
+    secureCookies: options.secureCookies,
+    ...(realtime === undefined ? {} : { realtime }),
+    ...(localRoster === undefined ? {} : { localRoster }),
+  });
   return createHttpHandler(routes, { webOrigin: new URL(options.webUrl).origin });
+}
+
+export function resolveApiControllers(container: Container): ApiControllers {
+  return {
+    health: container.resolve(HEALTH_CONTROLLER_TOKEN),
+    map: container.resolve(MAP_CONTROLLER_TOKEN),
+    system: container.resolve(SYSTEM_CONTROLLER_TOKEN),
+    jumpBridges: container.resolve(JUMP_BRIDGE_CONTROLLER_TOKEN),
+    auth: container.resolve(AUTH_CONTROLLER_TOKEN),
+    settings: container.resolve(SETTINGS_CONTROLLER_TOKEN),
+    referenceData: container.resolve(REFERENCE_DATA_CONTROLLER_TOKEN),
+    activity: container.resolve(ACTIVITY_CONTROLLER_TOKEN),
+    location: container.resolve(LOCATION_CONTROLLER_TOKEN),
+    gameClient: container.resolve(GAME_CLIENT_CONTROLLER_TOKEN),
+  };
 }

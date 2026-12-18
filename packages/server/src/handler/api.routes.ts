@@ -50,7 +50,7 @@ export interface ApiRequest {
   readonly body?: unknown;
 }
 
-export type ApiStatus = 200 | 202 | 204 | 302 | 400 | 401 | 403 | 404 | 500 | 503;
+export type ApiStatus = 200 | 202 | 204 | 302 | 400 | 401 | 403 | 404 | 409 | 500 | 503;
 
 /** A cookie to set: always HttpOnly and SameSite=Lax (ADR 0010). Max-Age 0 removes it. */
 export interface ApiCookie {

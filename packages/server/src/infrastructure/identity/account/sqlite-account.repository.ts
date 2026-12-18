@@ -94,6 +94,21 @@ export class SqliteAccountRepository implements AccountRepository {
     });
   }
 
+  /** Resolve verified ownership or create it, in the transaction owning the browser/grant writes. */
+  withVerifiedOwner<T>(
+    freshId: AccountId,
+    characterId: CharacterId,
+    write: (id: AccountId) => T,
+  ): T {
+    return this.transaction(() => {
+      const claimed = this.claim(characterId);
+      if (claimed !== null) return write(claimed);
+      this.db.prepare("INSERT INTO accounts (id) VALUES (?)").run(freshId);
+      this.insert(freshId, characterId);
+      return write(freshId);
+    });
+  }
+
   private exists(id: AccountId): boolean {
     return this.db.prepare("SELECT 1 FROM accounts WHERE id = ?").get(id) !== undefined;
   }

@@ -1,0 +1,287 @@
+import { apiError } from "@yomawari/shared/api-error";
+import {
+  AUTH_CALLBACK_PATH,
+  AUTH_FAILED_QUERY,
+  AUTH_LOGIN_PATH,
+  AUTH_LOGOUT_PATH,
+  AUTH_ME_PATH,
+  AUTH_ROSTER_PATH,
+} from "@yomawari/shared/auth";
+import { startSession } from "@yomawari/shared/domain/identity/session.entity";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import { LOCATION_PATH } from "@yomawari/shared/location";
+import { AccountGrantTokenUseCase } from "./application/identity/account-grant-token.usecase";
+import { EVE_SSO_TOKEN } from "./application/identity/eve-sso.port";
+import { redeemVerifiedLogin } from "./application/identity/login.usecase";
+import { REFRESH_TOKEN_PROTECTOR_TOKEN } from "./application/identity/refresh-token-protector.port";
+import { SESSION_SECRETS_TOKEN } from "./application/identity/session-secrets.port";
+import { GET_PLAYER_LOCATION_USECASE_TOKEN } from "./application/location/get-player-location.usecase";
+import { resolveApiControllers, type AppAuth } from "./composition-root";
+import { localAddCharacter } from "./composition/local-account-roster.registry";
+import type { Container } from "./di/container";
+import {
+  createApiRoutes,
+  type ApiControllers,
+  type ApiReply,
+  type ApiRoute,
+} from "./handler/api.routes";
+import { createHttpHandler } from "./handler/http.handler";
+import {
+  SqliteAccountAuthRepository,
+  type LocalAccountSelection,
+} from "./infrastructure/identity/account/sqlite-account-auth.repository";
+import { SqliteAccountGrantRepository } from "./infrastructure/identity/account/sqlite-account-grant.repository";
+import { SqliteAccountRepository } from "./infrastructure/identity/account/sqlite-account.repository";
+import { SQLITE_DATABASE_TOKEN } from "./infrastructure/identity/sqlite-database.loader";
+import { pendingLogin } from "./presentation/identity/auth.controller";
+import type { LocalAccountRoster } from "./presentation/identity/local-account-roster.controller";
+
+export const LOCAL_SELECT_PATH = "/api/v1/sessions/current/active-character";
+const allowed = new Set([
+  `GET ${AUTH_LOGIN_PATH}`,
+  `GET ${AUTH_CALLBACK_PATH}`,
+  `GET ${AUTH_ME_PATH}`,
+  `DELETE ${AUTH_LOGOUT_PATH}`,
+  `GET ${AUTH_ROSTER_PATH}`,
+  `POST ${AUTH_ROSTER_PATH}`,
+]);
+
+/** Deliberate HTTP fixture, not called from either application entrypoint. No WS, private files
+ * or unconverted routes are mounted, so there is no fallback to the legacy character. */
+export function createLocalAccountSwitchFixture(
+  container: Container,
+  { webUrl, secureCookies }: Pick<AppAuth, "webUrl" | "secureCookies">,
+) {
+  const sso = container.resolve(EVE_SSO_TOKEN);
+  if (sso === null) throw new Error("Local switch fixture needs SSO.");
+  const db = container.resolve(SQLITE_DATABASE_TOKEN);
+  const protector = container.resolve(REFRESH_TOKEN_PROTECTOR_TOKEN);
+  const secrets = container.resolve(SESSION_SECRETS_TOKEN);
+  const location = container.resolve(GET_PLAYER_LOCATION_USECASE_TOKEN);
+  const store = new SqliteAccountAuthRepository(db, protector);
+  store.enableSelection();
+  const accounts = new SqliteAccountRepository(db);
+  const sessionReader = {
+    accountOf: async (id: LocalAccountSelection["sessionId"]) =>
+      (await store.selection(id))?.accountId ?? null,
+  };
+  const add = localAddCharacter(sso, sessionReader, store, accounts);
+  const tokens = new AccountGrantTokenUseCase(
+    sessionReader,
+    new SqliteAccountGrantRepository(db, protector),
+    sso,
+  );
+
+  const current = (secret: string | null | undefined) =>
+    secret ? store.selection(secrets.idOf(secret)) : Promise.resolve(null);
+  const stillCurrent = async (before: LocalAccountSelection) => {
+    const after = await store.selection(before.sessionId);
+    return (
+      after?.accountId === before.accountId &&
+      after.characterId === before.characterId &&
+      after.generation === before.generation
+    );
+  };
+  const rootUrl = () => new URL("/", webUrl);
+  const roster: LocalAccountRoster = {
+    redirectAfterAdd(success) {
+      const url = rootUrl();
+      if (!success) url.searchParams.set("addCharacter", "failed");
+      return url.href;
+    },
+    hasBinding: async (id) => (await store.selection(id)) !== null,
+    bindVerifiedSession: () => Promise.reject(new Error("Legacy session binding disabled.")),
+    revoke: (id) => store.revokeSelection(id),
+    async start(secret) {
+      const before = await current(secret);
+      return before ? add.start(before.sessionId) : { kind: "sessionEnded" };
+    },
+    async finish(secret, input) {
+      const before = await current(secret);
+      return before ? add.finish(before.sessionId, input) : "sessionEnded";
+    },
+    async roster(secret) {
+      const before = await current(secret);
+      if (!before) return null;
+      const account = await accounts.get(before.accountId);
+      if (account === null || !account.characterIds.includes(before.characterId)) return null;
+      const characters = await Promise.all(
+        account.characterIds.map(async (characterId) => ({
+          characterId,
+          characterName: await store.memberName(before.accountId, characterId),
+        })),
+      );
+      if (!(await stillCurrent(before))) return null;
+      return { activeCharacterId: before.characterId, characters };
+    },
+  };
+  const auth: ApiControllers["auth"] = {
+    startLogin() {
+      const attempt = sso.startLogin();
+      return { redirect: attempt.url, loginCookie: `${attempt.state}.${attempt.codeVerifier}` };
+    },
+    async callback(query, cookies) {
+      const failure = rootUrl();
+      failure.searchParams.set(AUTH_FAILED_QUERY.name, AUTH_FAILED_QUERY.value);
+      try {
+        const result = await redeemVerifiedLogin(sso, {
+          code: query["code"],
+          state: query["state"],
+          pending: pendingLogin(cookies.login),
+        });
+        if (result.kind === "verified") {
+          const secret = secrets.newSecret();
+          const session = startSession({
+            ...result.login,
+            id: secrets.idOf(secret),
+            createdAt: new Date(),
+          });
+          await store.seedSelection(
+            session,
+            cookies.session ? secrets.idOf(cookies.session) : null,
+          );
+          return {
+            redirect: rootUrl().href,
+            session: {
+              secret,
+              maxAgeSeconds: Math.floor((session.expiresAt.getTime() - Date.now()) / 1000),
+            },
+          };
+        }
+      } catch {
+        console.warn("Local switch fixture login failed (event=account_session_seed_failed)");
+      }
+      return { redirect: failure.href, session: null };
+    },
+    async me(cookies) {
+      const selected = await current(cookies.session);
+      return {
+        body: {
+          loginAvailable: true,
+          ...(selected
+            ? { rosterAvailable: true as const, selectionGeneration: selected.generation }
+            : {}),
+          session:
+            selected === null
+              ? null
+              : {
+                  characterId: selected.characterId,
+                  characterName: selected.characterName,
+                  scopes: [...selected.scopes],
+                  createdAt: new Date(selected.createdAtMs).toISOString(),
+                  expiresAt: new Date(selected.expiresAtMs).toISOString(),
+                },
+        },
+        clearSession: selected === null && cookies.session !== undefined,
+      };
+    },
+    async logout(cookies) {
+      if (cookies.session) await store.revokeSelection(secrets.idOf(cookies.session));
+    },
+    async authenticate(cookies) {
+      const selected = await current(cookies.session);
+      return {
+        characterId: selected?.characterId ?? null,
+        clearSession: selected === null && cookies.session !== undefined,
+      };
+    },
+    // Only the dedicated Location route below can resolve a canonical grant.
+    esiToken: () => Promise.reject(new Error("Unconverted fixture token access disabled.")),
+  };
+  const sessionName = secureCookies ? "__Host-yomawari_session" : "yomawari_session";
+  const routes: ApiRoute[] = [
+    ...createApiRoutes(
+      { ...resolveApiControllers(container), auth },
+      { secureCookies, localRoster: roster },
+    ).filter((route) => allowed.has(`${route.method} ${route.path}`)),
+    {
+      method: "POST",
+      path: LOCAL_SELECT_PATH,
+      access: "session",
+      requiresWebOrigin: true,
+      maxBodyBytes: 1024,
+      responses: [204, 400, 401, 403, 409],
+      async handle({ cookies, body }) {
+        const selection = await current(cookies[sessionName]);
+        if (!selection) return ended();
+        const parsed = parseSelection(body);
+        if (parsed === null) return failure(400, "badRequest", "Invalid character selection");
+        const result = await store.select(
+          selection.sessionId,
+          toCharacterId(parsed.characterId),
+          parsed.generation,
+        );
+        if (result === "selected") return { status: 204, noStore: true };
+        if (result === "ended") return ended();
+        if (result === "stale") return stale();
+        return failure(403, "forbidden", "Character is not available to this account");
+      },
+    },
+    {
+      method: "GET",
+      path: LOCATION_PATH,
+      access: "session",
+      responses: [200, 401, 403, 409, 503],
+      async handle({ cookies, params }) {
+        const before = await current(cookies[sessionName]);
+        if (!before) return ended();
+        if (String(before.characterId) !== params?.["characterId"]) {
+          return failure(403, "forbidden", "Character is not selected");
+        }
+        try {
+          const token = await tokens.refresh(before, before.characterId);
+          if (!(await stillCurrent(before))) return stale();
+          if (!token) return unavailable();
+          const result = await location.execute(token);
+          if (!(await stillCurrent(before))) return stale();
+          if (result.status === "scopeMissing")
+            return failure(403, "forbidden", "Location scope is missing");
+          return { status: 200, body: { systemId: result.systemId }, noStore: true };
+        } catch {
+          return unavailable();
+        }
+      },
+    },
+  ];
+  return createHttpHandler(routes, { webOrigin: new URL(webUrl).origin });
+}
+
+function parseSelection(body: unknown): { characterId: number; generation: number } | null {
+  if (
+    typeof body !== "object" ||
+    body === null ||
+    Object.keys(body).length !== 2 ||
+    !("characterId" in body) ||
+    !("generation" in body) ||
+    typeof body.characterId !== "number" ||
+    !Number.isSafeInteger(body.characterId) ||
+    body.characterId <= 0 ||
+    typeof body.generation !== "number" ||
+    !Number.isSafeInteger(body.generation) ||
+    body.generation < 0
+  )
+    return null;
+  return { characterId: body.characterId, generation: body.generation };
+}
+
+function failure(
+  status: 400 | 401 | 403 | 503,
+  code: Parameters<typeof apiError>[0],
+  message: string,
+): ApiReply {
+  return { status, body: apiError(code, message), noStore: true };
+}
+
+function ended() {
+  return failure(401, "unauthorized", "Login required");
+}
+function unavailable() {
+  return failure(503, "unavailable", "Location is temporarily unavailable");
+}
+function stale(): ApiReply {
+  return {
+    status: 409,
+    body: { error: { code: "selectionChanged", message: "Character selection changed" } },
+    noStore: true,
+  };
+}

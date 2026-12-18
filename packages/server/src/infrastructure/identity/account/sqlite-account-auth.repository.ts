@@ -2,8 +2,11 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { toAccountId, type AccountId } from "@yomawari/shared/domain/identity/account.entity";
-import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
-import type { SessionId } from "@yomawari/shared/domain/identity/session.entity";
+import {
+  toCharacterId,
+  type CharacterId,
+} from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import type { Session, SessionId } from "@yomawari/shared/domain/identity/session.entity";
 import type {
   AccountSessionBinding,
   AccountSessionReader,
@@ -20,6 +23,17 @@ import { SqliteAccountRepository } from "./sqlite-account.repository";
 const FAILED = "Unable to read or store local account authorization.";
 const expiry = z.number().int();
 const text = z.string().min(1);
+
+export interface LocalAccountSelection extends AccountSessionBinding {
+  readonly characterId: CharacterId;
+  readonly characterName: string;
+  readonly scopes: readonly string[];
+  readonly generation: number;
+  readonly createdAtMs: number;
+  readonly expiresAtMs: number;
+}
+
+export type LocalSelectionResult = "selected" | "stale" | "unavailable" | "ended";
 
 /** The PKCE verifier stays local until consumed or pruned. Refresh-token protection is supplied
  * explicitly, as for legacy local sessions; this adapter never silently falls back.
@@ -51,6 +65,132 @@ export class SqliteAccountAuthRepository
         REFERENCES account_sessions (session_id, account_id) ON DELETE CASCADE
     );`);
     ensureSqliteAccountGrantTable(db);
+  }
+
+  /** Only the isolated switch composition initializes and uses this table. */
+  enableSelection(): void {
+    this.db.exec(`CREATE TABLE IF NOT EXISTS account_session_selections (
+      session_id TEXT PRIMARY KEY NOT NULL REFERENCES account_sessions (session_id) ON DELETE CASCADE,
+      character_id INTEGER NOT NULL,
+      generation INTEGER NOT NULL CHECK (generation >= 0),
+      created_at_ms INTEGER NOT NULL
+    )`);
+  }
+
+  /** Fresh, verified fixture login only. Never read or persist a legacy Session row.
+   * Fresh same-character logins replace the canonical credential in write order; overlapping
+   * provider exchanges have no ordering policy in this pilot and need one before activation.
+   */
+  async seedSelection(session: Session, oldId: SessionId | null): Promise<void> {
+    try {
+      if (session.refreshToken === null) throw new Error(FAILED);
+      const stored = text.parse(await this.protector.protect(text.parse(session.refreshToken)));
+      this.accounts.withVerifiedOwner(toAccountId(randomUUID()), session.characterId, (id) => {
+        const end = session.expiresAt.getTime();
+        if (end <= this.nowMs()) throw new Error(FAILED);
+        this.db
+          .prepare(
+            `INSERT INTO account_character_grants
+          (character_id, character_name, scopes_json, protected_refresh_token, revision)
+          VALUES (?, ?, ?, ?, ?) ON CONFLICT(character_id) DO UPDATE SET
+          character_name = excluded.character_name, scopes_json = excluded.scopes_json,
+          protected_refresh_token = excluded.protected_refresh_token, revision = excluded.revision`,
+          )
+          .run(
+            session.characterId,
+            session.characterName,
+            JSON.stringify(session.scopes),
+            stored,
+            randomUUID(),
+          );
+        this.db
+          .prepare(
+            `INSERT INTO account_sessions (session_id, account_id, expires_at_ms)
+          VALUES (?, ?, ?)`,
+          )
+          .run(session.id, id, end);
+        this.db
+          .prepare(
+            `INSERT INTO account_session_selections
+          (session_id, character_id, generation, created_at_ms) VALUES (?, ?, 0, ?)`,
+          )
+          .run(session.id, session.characterId, session.createdAt.getTime());
+        if (oldId !== null) this.deleteSelection(oldId);
+      });
+    } catch {
+      throw new Error(FAILED);
+    }
+  }
+
+  revokeSelection(sessionId: SessionId): Promise<void> {
+    return local(() => {
+      this.deleteSelection(sessionId);
+    });
+  }
+
+  private deleteSelection(sessionId: SessionId): void {
+    this.db
+      .prepare(
+        `DELETE FROM account_sessions WHERE session_id = ?
+      AND EXISTS (SELECT 1 FROM account_session_selections WHERE session_id = ?)`,
+      )
+      .run(sessionId, sessionId);
+  }
+
+  selection(sessionId: SessionId): Promise<LocalAccountSelection | null> {
+    return local(() => this.currentSelection(sessionId));
+  }
+
+  select(
+    sessionId: SessionId,
+    characterId: CharacterId,
+    generation: number,
+  ): Promise<LocalSelectionResult> {
+    return local(() => {
+      const match = this.db
+        .prepare(
+          `UPDATE account_session_selections
+        SET character_id = ?, generation = generation + (character_id <> ?)
+        WHERE session_id = ? AND generation = ? AND generation < 9007199254740991
+        AND EXISTS (SELECT 1 FROM account_sessions s
+          JOIN account_character_claims c ON c.account_id = s.account_id AND c.character_id = ?
+          JOIN account_character_grants g ON g.character_id = c.character_id
+          WHERE s.session_id = ? AND s.expires_at_ms > ? AND g.protected_refresh_token IS NOT NULL)
+        RETURNING generation`,
+        )
+        .get(characterId, characterId, sessionId, generation, characterId, sessionId, this.nowMs());
+      if (match !== undefined) return "selected";
+      const current = this.currentSelection(sessionId);
+      return current === null
+        ? "ended"
+        : current.generation !== generation
+          ? "stale"
+          : "unavailable";
+    });
+  }
+
+  private currentSelection(sessionId: SessionId): LocalAccountSelection | null {
+    const row = this.db
+      .prepare(
+        `SELECT s.account_id, s.expires_at_ms, sel.created_at_ms,
+      sel.character_id, sel.generation, g.character_name, g.scopes_json
+      FROM account_sessions s JOIN account_session_selections sel ON sel.session_id = s.session_id
+      JOIN account_character_claims c ON c.account_id = s.account_id AND c.character_id = sel.character_id
+      JOIN account_character_grants g ON g.character_id = c.character_id
+      WHERE s.session_id = ? AND s.expires_at_ms > ? AND g.protected_refresh_token IS NOT NULL`,
+      )
+      .get(sessionId, this.nowMs());
+    if (!row) return null;
+    return {
+      accountId: toAccountId(text.parse(row.account_id)),
+      sessionId,
+      characterId: toCharacterId(expiry.parse(row.character_id)),
+      characterName: text.parse(row.character_name),
+      scopes: z.array(text).parse(JSON.parse(text.parse(row.scopes_json))),
+      generation: expiry.parse(row.generation),
+      createdAtMs: expiry.parse(row.created_at_ms),
+      expiresAtMs: expiry.parse(row.expires_at_ms),
+    };
   }
 
   /** Persist a fresh server-issued session binding; never overwrite a session ID. */
