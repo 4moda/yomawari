@@ -5,6 +5,7 @@ import {
   type UniverseFile,
   type UniverseSystem,
 } from "@yomawari/shared/universe";
+import type { LatestSnapshotSource } from "../../application/latest-snapshot.port";
 import type { KillRecord } from "../../domain/report.value";
 import type { Reports } from "../hooks/use-kill-reports.hook";
 import { useMemo, useState } from "react";
@@ -18,6 +19,7 @@ import { SharedSettingsPreview } from "../molecules/shared-settings-preview.comp
 import { AnsiblexSettingsPanel } from "../organisms/ansiblex-settings.component";
 import { useJumpBridgesApi } from "../providers/jump-bridges-api.provider";
 import { AccountStatus } from "../molecules/account-status.component";
+import { LocalLatestSnapshot } from "../organisms/local-latest-snapshot.component";
 import { ReportFeed } from "../organisms/report-feed.component";
 import { UniverseMap } from "../organisms/universe-map.component";
 import { AppShellTemplate } from "../templates/app-shell.template";
@@ -30,10 +32,12 @@ export function AccountSwitchPilotPage({
   auth,
   session,
   generation,
+  latestSnapshotSource,
 }: {
   readonly auth: Auth;
   readonly session: AuthSession;
   readonly generation: number;
+  readonly latestSnapshotSource: LatestSnapshotSource | undefined;
 }) {
   const { t } = useTranslation();
   const [pending, setPending] = useState(false);
@@ -42,12 +46,13 @@ export function AccountSwitchPilotPage({
   const sharedSettings = me?.sharedSettingsAvailable === true;
   const characterAnsiblex = me?.characterAnsiblexAvailable === true;
   const staticUniverseMap = me?.staticUniverseMapAvailable === true;
-  const { location, selectionVerified } = usePilotLocation(
+  const latestSnapshot = me?.latestSnapshotAvailable === true;
+  const { location, selectionVerified, verifiedEpoch } = usePilotLocation(
     session,
     generation,
     pending || auth.loggingOut,
     auth.rosterApi,
-    { sharedSettings, characterAnsiblex, staticUniverseMap },
+    { sharedSettings, characterAnsiblex, staticUniverseMap, latestSnapshot },
   );
   return (
     <AppShellTemplate
@@ -75,7 +80,12 @@ export function AccountSwitchPilotPage({
     >
       {logoutFailed && <p role="alert">{t("auth.logoutFailed")}</p>}
       {staticUniverseMap ? (
-        <StaticUniversePreview session={session} location={location} />
+        <StaticUniversePreview
+          session={session}
+          location={location}
+          snapshotSource={latestSnapshot ? latestSnapshotSource : undefined}
+          verifiedEpoch={verifiedEpoch}
+        />
       ) : (
         <SyntheticMapAndFeed session={session} location={location} />
       )}
@@ -94,7 +104,15 @@ interface PreviewLocationProps {
   readonly location: PilotLocation;
 }
 
-function StaticUniversePreview({ session, location }: PreviewLocationProps) {
+function StaticUniversePreview({
+  session,
+  location,
+  snapshotSource,
+  verifiedEpoch,
+}: PreviewLocationProps & {
+  readonly snapshotSource: LatestSnapshotSource | undefined;
+  readonly verifiedEpoch: number | null;
+}) {
   const { t } = useTranslation();
   const universe = useUniverse();
   const [picked, setPicked] = useState<number | null>(null);
@@ -114,7 +132,13 @@ function StaticUniversePreview({ session, location }: PreviewLocationProps) {
           system === undefined ? null : t("auth.switchStaticMapLocation", { name: system.name })
         }
       />
-      <p>{t("auth.switchStaticMapOnly")}</p>
+      <p>
+        {t(
+          snapshotSource === undefined
+            ? "auth.switchStaticMapOnly"
+            : "auth.switchStaticMapWithSnapshot",
+        )}
+      </p>
       <div className={styles.map}>
         <PreviewMap
           universe={universe}
@@ -125,6 +149,14 @@ function StaticUniversePreview({ session, location }: PreviewLocationProps) {
           centreOn={centreOn}
         />
       </div>
+      {snapshotSource !== undefined && verifiedEpoch !== null && (
+        <LocalLatestSnapshot
+          key={verifiedEpoch}
+          source={snapshotSource}
+          universe={universe.status === "ok" ? universe.value : null}
+          playerSystemId={systemId}
+        />
+      )}
     </>
   );
 }

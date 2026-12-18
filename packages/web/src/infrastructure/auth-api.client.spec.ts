@@ -81,6 +81,7 @@ describe("AuthApiClient", () => {
     expect(baseValue).not.toHaveProperty("sharedSettingsAvailable");
     expect(baseValue).not.toHaveProperty("characterAnsiblexAvailable");
     expect(baseValue).not.toHaveProperty("staticUniverseMapAvailable");
+    expect(baseValue).not.toHaveProperty("latestSnapshotAvailable");
     const settings = await inspect({
       ...base,
       sharedSettingsAvailable: true,
@@ -92,6 +93,21 @@ describe("AuthApiClient", () => {
     expect(settings).not.toHaveProperty("staticUniverseMapAvailable");
     const map = await inspect({ ...base, staticUniverseMapAvailable: true });
     expect(map).toHaveProperty("staticUniverseMapAvailable", true);
+    expect(map).not.toHaveProperty("latestSnapshotAvailable");
+    const snapshotWithoutMap = await inspect({ ...base, latestSnapshotAvailable: true });
+    expect(snapshotWithoutMap).not.toHaveProperty("latestSnapshotAvailable");
+    const snapshot = await inspect({
+      ...base,
+      staticUniverseMapAvailable: true,
+      latestSnapshotAvailable: true,
+    });
+    expect(snapshot).toHaveProperty("latestSnapshotAvailable", true);
+    const malformedSnapshot = await inspect({
+      ...base,
+      staticUniverseMapAvailable: true,
+      latestSnapshotAvailable: "true",
+    });
+    expect(malformedSnapshot).not.toHaveProperty("latestSnapshotAvailable");
     expect(map).not.toHaveProperty("sharedSettingsAvailable");
     expect(map).not.toHaveProperty("characterAnsiblexAvailable");
     const ansiblex = await inspect({
@@ -105,12 +121,14 @@ describe("AuthApiClient", () => {
       ...base,
       selectionGeneration: -1,
       staticUniverseMapAvailable: true,
+      latestSnapshotAvailable: true,
       sharedSettingsAvailable: true,
       characterAnsiblexAvailable: true,
     });
     expect(invalid).not.toHaveProperty("sharedSettingsAvailable");
     expect(invalid).not.toHaveProperty("characterAnsiblexAvailable");
     expect(invalid).not.toHaveProperty("staticUniverseMapAvailable");
+    expect(invalid).not.toHaveProperty("latestSnapshotAvailable");
   });
 
   it.each([

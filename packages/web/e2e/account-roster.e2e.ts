@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 const switchPath = "/api/v1/sessions/current/active-character";
 const switchFixture = process.env["YOMAWARI_E2E_ACCOUNT_SWITCH"] === "1";
+const latestSnapshotFixture = process.env["YOMAWARI_E2E_ACCOUNT_LATEST_SNAPSHOT"] === "1";
 const staticUniverseFixture = process.env["YOMAWARI_E2E_ACCOUNT_STATIC_UNIVERSE"] === "1";
 const preferencesFixture = process.env["YOMAWARI_E2E_ACCOUNT_PREFERENCES"] === "1";
 const rosterFixture = process.env["YOMAWARI_E2E_ACCOUNT_ROSTER"] === "1";
@@ -428,7 +429,7 @@ test("uses the real static universe with guarded fixture locations, not a Feed",
   baseURL,
 }) => {
   test.skip(
-    !switchFixture || !staticUniverseFixture || preferencesFixture,
+    !switchFixture || !staticUniverseFixture || preferencesFixture || latestSnapshotFixture,
     "Requires the isolated static-universe switch fixture",
   );
   await keepRequestsLocal(page, baseURL);
@@ -458,6 +459,7 @@ test("uses the real static universe with guarded fixture locations, not a Feed",
   await expect(marker).toBeInViewport();
   await expect(page.getByText(/Feed, standings and Intel are not available/)).toBeVisible();
   await expect(page.getByRole("region", { name: "Recent reports" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Unclassified latest reports" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Shared Settings preview" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Ansiblex jump bridges" })).toHaveCount(0);
   const cookie = await currentCookie(page);
@@ -541,5 +543,171 @@ test("uses the real static universe with guarded fixture locations, not a Feed",
     switchPath,
     "/api/v1/sessions/current/characters",
     "/data/universe.json",
+  ]);
+});
+
+const latestPath = "/killmails/v1/latest.json";
+
+async function holdSnapshot(page: Page) {
+  // Hold the genuine server response after decoding its body. Browser cancellation/cache
+  // coalescing must not decide which synthetic delay gets released for two identical URLs.
+  const gate = await page.evaluateHandle((path) => {
+    let received: (status: number) => void = () => {};
+    let release = () => {};
+    let finish = () => {};
+    const ready = new Promise<number>((resolve) => {
+      received = resolve;
+    });
+    const delayed = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const fetch = window.fetch.bind(window);
+    window.fetch = async (input, options) => {
+      if (input !== path) return fetch(input, options);
+      window.fetch = fetch;
+      const response = await fetch(input, options);
+      const read = response.json.bind(response);
+      response.json = async () => {
+        const body: unknown = await read();
+        received(response.status);
+        await delayed;
+        finish();
+        return body;
+      };
+      return response;
+    };
+    return { ready, release, finished };
+  }, latestPath);
+  return {
+    ready: async () => {
+      expect(await gate.evaluate(({ ready }) => ready)).toBe(200);
+    },
+    release: () =>
+      gate.evaluate(({ release }) => {
+        release();
+      }),
+    finished: () => gate.evaluate(({ finished }) => finished),
+  };
+}
+
+test("shows unclassified SQLite snapshots with selected-character gate distances only", async ({
+  page,
+  baseURL,
+}) => {
+  test.skip(
+    !switchFixture || !staticUniverseFixture || !latestSnapshotFixture || preferencesFixture,
+    "Requires the isolated static-map and snapshot fixture",
+  );
+  await keepRequestsLocal(page, baseURL);
+  const calls: string[] = [];
+  const sockets: string[] = [];
+  page.on("websocket", (socket) => sockets.push(socket.url()));
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/") || path.startsWith("/killmails/") || path.startsWith("/data/"))
+      calls.push(path);
+  });
+  const requests = () => calls.filter((path) => path === latestPath).length;
+  const feed = page.getByRole("region", { name: "Unclassified latest reports" });
+  const rows = feed.getByRole("listitem");
+  const row = (name: string) => rows.filter({ hasText: new RegExp(name) });
+  const alpha = page.getByLabel("Characters: Test Pilot");
+  const bravo = page.getByLabel("Characters: Second Pilot");
+  const refresh = async () => {
+    await setVisibility(page, "hidden");
+    await expect(rows).toHaveCount(0);
+    await setVisibility(page, "visible");
+  };
+  await page.goto("/");
+  await page.getByRole("link", { name: /log in/i }).click();
+  await expect(row("Jita")).toContainText("0 gate jumps");
+  await expect(row("Amarr")).toContainText("11 gate jumps");
+  await expect(rows).toHaveText([/^Jita/, /^Amarr/]);
+  expect(requests()).toBe(1);
+  const session = await currentCookie(page);
+  await expect(feed.getByText(/Synthetic participant not for display/)).toHaveCount(0);
+
+  await alpha.click();
+  await addSecond(page);
+  await expect(row("Jita")).toContainText("0 gate jumps");
+  expect(requests()).toBe(2);
+  await page.route("**/api/v1/characters/90000002/location", (route) => route.abort("failed"), {
+    times: 1,
+  });
+  await alpha.click();
+  await page.getByRole("button", { name: "Switch to Second Pilot" }).click();
+  await expect(bravo).toBeFocused();
+  await expect(page.getByText("Could not load the selected character’s location.")).toBeVisible();
+  await expect(rows).toHaveText([/^Jita/, /^Amarr/]);
+  await expect(feed.getByText(/gate jumps?/)).toHaveCount(0);
+  expect(requests()).toBe(3);
+
+  await refresh();
+  await expect(row("Jita")).toContainText("11 gate jumps");
+  await expect(row("Amarr")).toContainText("0 gate jumps");
+  expect(requests()).toBe(4);
+
+  const olderEpoch = await holdSnapshot(page);
+  try {
+    await refresh();
+    await olderEpoch.ready();
+    await expect(rows).toHaveCount(0);
+    const newerEpoch = await holdSnapshot(page);
+    try {
+      await refresh();
+      await newerEpoch.ready();
+      await olderEpoch.release();
+      await olderEpoch.finished();
+      await expect(feed.getByRole("status")).toHaveText("Loading the latest snapshot…");
+      await expect(rows).toHaveCount(0);
+    } finally {
+      await newerEpoch.release();
+    }
+    await newerEpoch.finished();
+    await expect(row("Amarr")).toContainText("0 gate jumps");
+    expect(requests()).toBe(6);
+  } finally {
+    await olderEpoch.release();
+  }
+
+  await bravo.click();
+  await page.getByRole("button", { name: "Switch to Test Pilot" }).click();
+  await expect(row("Jita")).toContainText("0 gate jumps");
+  await expect(row("Amarr")).toContainText("11 gate jumps");
+  expect((await currentCookie(page)) === session).toBe(true);
+  expect(requests()).toBe(7);
+
+  await page.route("**" + latestPath, (route) => route.fulfill({ status: 403 }), { times: 1 });
+  await refresh();
+  await expect(feed.getByRole("status")).toHaveText("Could not load the latest snapshot.");
+  await expect(rows).toHaveCount(0);
+  expect(requests()).toBe(8);
+
+  const heldLogout = await holdSnapshot(page);
+  try {
+    await refresh();
+    await heldLogout.ready();
+    await page.getByRole("button", { name: "Log out", exact: true }).click();
+    await expect(page.getByRole("link", { name: /log in/i })).toBeVisible();
+  } finally {
+    await heldLogout.release();
+  }
+  await heldLogout.finished();
+  await expect(feed).toHaveCount(0);
+  expect(requests()).toBe(9);
+  expect(sockets).toEqual([]);
+  expect([...new Set(calls)].sort()).toEqual([
+    "/api/auth/callback",
+    "/api/auth/login",
+    "/api/v1/characters/90000001/location",
+    "/api/v1/characters/90000002/location",
+    "/api/v1/sessions/current",
+    switchPath,
+    "/api/v1/sessions/current/characters",
+    "/data/universe.json",
+    latestPath,
   ]);
 });

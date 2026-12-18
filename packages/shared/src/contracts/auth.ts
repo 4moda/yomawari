@@ -43,6 +43,8 @@ export interface AuthMeResponse {
   readonly characterAnsiblexAvailable?: true;
   /** Only the explicit local fixture uses the standard static universe map without the Feed. */
   readonly staticUniverseMapAvailable?: true;
+  /** Only the explicit local static-map preview can read the unclassified latest snapshot. */
+  readonly latestSnapshotAvailable?: true;
   readonly eventStream?: EventStream | null;
 }
 

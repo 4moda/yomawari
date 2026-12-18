@@ -175,7 +175,12 @@ export function createLocalAccountCore(
                 selectionGeneration: selected.generation,
                 ...(settingsStore !== null ? { sharedSettingsAvailable: true as const } : {}),
                 ...(experimentalStaticUniverseMap === true
-                  ? { staticUniverseMapAvailable: true as const }
+                  ? {
+                      staticUniverseMapAvailable: true as const,
+                      ...(experimentalLatestSnapshot !== undefined
+                        ? { latestSnapshotAvailable: true as const }
+                        : {}),
+                    }
                   : {}),
                 ...(experimentalCharacterAnsiblex
                   ? { characterAnsiblexAvailable: true as const }

@@ -20,17 +20,19 @@ export function usePilotLocation(
     sharedSettings = false,
     characterAnsiblex = false,
     staticUniverseMap = false,
+    latestSnapshot = false,
   }: {
     readonly sharedSettings?: boolean;
     readonly characterAnsiblex?: boolean;
     readonly staticUniverseMap?: boolean;
+    readonly latestSnapshot?: boolean;
   } = {},
 ) {
   const locationApi = useLocationApi();
   const { characterId, createdAt } = session;
   const [location, setLocation] = useState<PilotLocation>(WAITING);
-  const [selectionVerified, setSelectionVerified] = useState(
-    () => document.visibilityState !== "hidden",
+  const [verifiedEpoch, setVerifiedEpoch] = useState<number | null>(() =>
+    document.visibilityState === "hidden" ? null : 0,
   );
 
   useEffect(() => {
@@ -39,7 +41,7 @@ export function usePilotLocation(
     const refresh = async (verify: boolean) => {
       const request = ++epoch;
       setLocation(WAITING);
-      if (verify) setSelectionVerified(false);
+      if (verify) setVerifiedEpoch(null);
       if (document.visibilityState === "hidden") return;
       try {
         if (verify) {
@@ -57,12 +59,13 @@ export function usePilotLocation(
             me.value.session.createdAt !== createdAt ||
             (me.value.sharedSettingsAvailable === true) !== sharedSettings ||
             (me.value.characterAnsiblexAvailable === true) !== characterAnsiblex ||
-            (me.value.staticUniverseMapAvailable === true) !== staticUniverseMap
+            (me.value.staticUniverseMapAvailable === true) !== staticUniverseMap ||
+            (me.value.latestSnapshotAvailable === true) !== latestSnapshot
           ) {
             window.location.reload();
             return;
           }
-          setSelectionVerified(true);
+          setVerifiedEpoch(request);
         }
         const result = await locationApi.current(characterId);
         if (request !== epoch) return;
@@ -91,6 +94,7 @@ export function usePilotLocation(
     createdAt,
     generation,
     locationApi,
+    latestSnapshot,
     sharedSettings,
     staticUniverseMap,
     switching,
@@ -98,6 +102,7 @@ export function usePilotLocation(
 
   return {
     location: switching ? WAITING : location,
-    selectionVerified: !switching && selectionVerified,
+    selectionVerified: !switching && verifiedEpoch !== null,
+    verifiedEpoch: switching ? null : verifiedEpoch,
   };
 }
