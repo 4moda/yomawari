@@ -1,4 +1,13 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  DeleteItemCommand,
+  GetItemCommand,
+  PutItemCommand,
+  UpdateItemCommand,
+  type AttributeValue,
+  type DynamoDBClient,
+} from "@aws-sdk/client-dynamodb";
+import { DecryptCommand, EncryptCommand, type KMSClient } from "@aws-sdk/client-kms";
+import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import {
   AUTH_CALLBACK_PATH,
@@ -7,6 +16,10 @@ import {
   AUTH_ME_PATH,
 } from "@yomawari/shared/auth";
 import { RUN_KILLMAIL_FEED_TOKEN } from "./application/activity/run-killmail-feed.usecase";
+import {
+  createAwsStorageRegistration,
+  type AwsStorageConfig,
+} from "./composition/aws-storage.registry";
 import { bootstrapApiLambda, type ApiLambdaDependencies } from "./aws-api-bootstrap";
 import { registerMemoryStorage } from "./composition/memory.registry";
 import type { AwsHttpApiEvent } from "./handler/aws-http-api.handler";
@@ -32,7 +45,17 @@ const starMap = loadStarMap({
   universeMapBox: { width: 1, height: 1 },
   regions: [],
   constellations: [],
-  systems: [],
+  systems: [30000142, 30000144].map((id) => ({
+    id,
+    name: String(id),
+    securityStatus: 0.9,
+    securityBand: "high" as const,
+    regionId: 10000002,
+    constellationId: 20000020,
+    position: { x: 0, y: 0, z: 0 },
+    position2D: null,
+    universeMap: null,
+  })),
   stargates: [],
 });
 
@@ -55,6 +78,7 @@ function event(
     readonly rawQueryString?: string;
     readonly cookies?: readonly string[];
     readonly origin?: string;
+    readonly body?: string;
   } = {},
 ): AwsHttpApiEvent {
   const method = options.method ?? "GET";
@@ -65,7 +89,11 @@ function event(
     rawPath,
     rawQueryString: options.rawQueryString ?? "",
     ...(options.cookies === undefined ? {} : { cookies: options.cookies }),
-    headers: options.origin === undefined ? {} : { origin: options.origin },
+    headers: {
+      ...(options.origin === undefined ? {} : { origin: options.origin }),
+      ...(options.body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(options.body === undefined ? {} : { body: options.body }),
     isBase64Encoded: false,
     requestContext: {
       accountId: "123456789012",
@@ -94,11 +122,226 @@ function cookiePair(cookies: readonly string[] | undefined, name: string): strin
   return cookie;
 }
 
+function fakeStorage() {
+  const rows = new Map<string, Record<string, AttributeValue>>();
+  // A command recorder with storage for this flow, not a DynamoDB expression evaluator.
+  const dynamo = vi.fn(
+    async (command: GetItemCommand | PutItemCommand | UpdateItemCommand | DeleteItemCommand) => {
+      await Promise.resolve();
+      const key = command instanceof PutItemCommand ? command.input.Item : command.input.Key;
+      const id = JSON.stringify([command.input.TableName, key?.pk?.S, key?.sk?.S]);
+      const old = rows.get(id);
+      if (command instanceof GetItemCommand) return { $metadata: {}, Item: old };
+      if (command instanceof DeleteItemCommand) {
+        rows.delete(id);
+        return {
+          $metadata: {},
+          Attributes: command.input.ReturnValues === "ALL_OLD" ? old : undefined,
+        };
+      }
+      if (command instanceof PutItemCommand) {
+        if (!key) throw new Error("Expected a stored item");
+        rows.set(id, key);
+      } else {
+        const values = command.input.ExpressionAttributeValues;
+        if (!values?.[":shape"] || !values[":body"] || !values[":ttl"])
+          throw new Error("Expected a session update");
+        rows.set(id, {
+          ...key,
+          shape: values[":shape"],
+          body: values[":body"],
+          ttl: values[":ttl"],
+          version: { N: String(Number(old?.version?.N ?? 0) + 1) },
+        });
+      }
+      return { $metadata: {} };
+    },
+  );
+  const token = "synthetic-refresh-token";
+  const ciphertext = Uint8Array.of(24, 48);
+  const kms = vi.fn(async (command: EncryptCommand | DecryptCommand) => {
+    await Promise.resolve();
+    const result = {
+      $metadata: {},
+      KeyId: command.input.KeyId,
+      EncryptionAlgorithm: "SYMMETRIC_DEFAULT" as const,
+    };
+    if (command instanceof EncryptCommand) {
+      expect(Buffer.from(command.input.Plaintext ?? []).toString("utf8")).toBe(token);
+      return { ...result, CiphertextBlob: ciphertext };
+    }
+    expect([...(command.input.CiphertextBlob ?? [])]).toEqual([...ciphertext]);
+    return { ...result, Plaintext: Buffer.from(token, "utf8") };
+  });
+  function config(phase: AwsStorageConfig["phase"]): AwsStorageConfig {
+    return {
+      phase,
+      tableName: `eve-yomawari-${phase}-table`,
+      sessionKeyArn: `arn:aws:kms:ap-northeast-1:123456789012:key/11111111-1111-1111-1111-11111111111${phase === "dev" ? "1" : "2"}`,
+      dynamo: { send: dynamo },
+      kms: { send: kms },
+    };
+  }
+  return { rows, dynamo, kms, config, token };
+}
+
+async function loginCookieFor(handler: Awaited<ReturnType<typeof bootstrapApiLambda>>) {
+  const login = await handler(event(AUTH_LOGIN_PATH));
+  expect(login.statusCode).toBe(302);
+  const redirect = new URL(login.headers["location"] ?? "");
+  const callback = await handler(
+    event(AUTH_CALLBACK_PATH, {
+      rawQueryString: new URLSearchParams({
+        code: "synthetic-code",
+        state: redirect.searchParams.get("state") ?? "",
+      }).toString(),
+      cookies: [cookiePair(login.cookies, "__Host-yomawari_login")],
+    }),
+  );
+  expect(callback.statusCode).toBe(302);
+  expect(callback.headers["location"]).toBe(webOrigin + "/");
+  return cookiePair(callback.cookies, "__Host-yomawari_session");
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
 describe("bootstrapApiLambda", () => {
+  it("accepts the v3 clients by type without constructing them", () => {
+    expectTypeOf<DynamoDBClient>().toExtend<AwsStorageConfig["dynamo"]>();
+    expectTypeOf<KMSClient>().toExtend<AwsStorageConfig["kms"]>();
+  });
+
+  it("connects the real Dynamo storage adapters and KMS protector with Phase-separated Lambda requests", async () => {
+    const { config, dynamo, kms, rows, token } = fakeStorage();
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(EveSsoClient.prototype, "exchangeCode").mockResolvedValue({
+      characterId: toCharacterId(90000001),
+      characterName: "Test Pilot",
+      scopes: [],
+      refreshToken: token,
+    });
+    const revoke = vi.spyOn(EveSsoClient.prototype, "revoke").mockResolvedValue(undefined);
+    const deps = testDependencies();
+    const cloud = (phase: AwsStorageConfig["phase"]) =>
+      bootstrapApiLambda(
+        { ...validEnv, YOMAWARI_PHASE: phase },
+        {
+          starMap,
+          readEveClientSecret: deps.readEveClientSecret,
+          registerStorage: createAwsStorageRegistration(config(phase)),
+        },
+      );
+    const dev = await cloud("dev");
+    const prd = await cloud("prd");
+    expect(dynamo).not.toHaveBeenCalled();
+    expect(kms).not.toHaveBeenCalled();
+
+    const devCookies = [await loginCookieFor(dev)];
+    const settingsPath = "/api/v1/characters/90000001/settings";
+    const bridgesPath = "/api/v1/characters/90000001/jump-bridges";
+    const settings = {
+      intelChannels: ["Probe"],
+      watchRange: 4,
+      locale: "en",
+      reportMinutes: 10,
+      alertJumps: 5,
+      alertSound: false,
+    };
+    const bridges = { bridges: [{ from: 30000142, to: 30000144 }] };
+    const putInDev = (path: string, body: object) =>
+      dev(
+        event(path, {
+          method: "PUT",
+          cookies: devCookies,
+          origin: webOrigin,
+          body: JSON.stringify(body),
+        }),
+      );
+    expect((await putInDev(settingsPath, settings)).statusCode).toBe(200);
+    expect((await putInDev(bridgesPath, bridges)).statusCode).toBe(200);
+    expect(
+      JSON.parse((await dev(event(settingsPath, { cookies: devCookies }))).body),
+    ).toMatchObject(settings);
+    expect(JSON.parse((await dev(event(bridgesPath, { cookies: devCookies }))).body)).toMatchObject(
+      bridges,
+    );
+    expect(
+      dynamo.mock.calls.every(([command]) => command.input.TableName === config("dev").tableName),
+    ).toBe(true);
+    const devRows = [...rows.values()];
+    expect(devRows.map((row) => row.sk?.S).sort()).toEqual(["JUMP_BRIDGES", "SESSION", "SETTINGS"]);
+    expect(devRows.find((row) => row.sk?.S === "SESSION")?.body?.S).toContain("kms:v1:");
+    expect(JSON.stringify(devRows)).not.toContain(token);
+    expect(kms.mock.calls.map(([command]) => command.constructor)).toEqual([EncryptCommand]);
+
+    expect((await prd(event(settingsPath, { cookies: devCookies }))).statusCode).toBe(401);
+    const prdCookies = [await loginCookieFor(prd)];
+    const prdSettings = await prd(event(settingsPath, { cookies: prdCookies }));
+    const prdBridges = await prd(event(bridgesPath, { cookies: prdCookies }));
+    expect(prdSettings.statusCode).toBe(200);
+    expect(JSON.parse(prdSettings.body)).toMatchObject({ intelChannels: [] });
+    expect(JSON.parse(prdBridges.body)).toMatchObject({ bridges: [] });
+    expect(
+      JSON.parse((await dev(event(AUTH_ME_PATH, { cookies: prdCookies }))).body),
+    ).toMatchObject({ session: null });
+    expect(kms.mock.calls.map(([command]) => command.constructor)).toEqual([
+      EncryptCommand,
+      EncryptCommand,
+    ]);
+
+    const logout = await dev(
+      event(AUTH_LOGOUT_PATH, { method: "DELETE", origin: webOrigin, cookies: devCookies }),
+    );
+    expect(logout.statusCode).toBe(204);
+    expect(revoke).toHaveBeenCalledExactlyOnceWith(token);
+    expect(dynamo.mock.calls.at(-1)?.[0]).toBeInstanceOf(DeleteItemCommand);
+    expect(dynamo.mock.calls.at(-1)?.[0].input).toMatchObject({
+      TableName: config("dev").tableName,
+      ReturnValues: "ALL_OLD",
+    });
+    expect(kms.mock.calls.map(([command]) => command.constructor)).toEqual([
+      EncryptCommand,
+      EncryptCommand,
+      DecryptCommand,
+    ]);
+    expect(
+      kms.mock.calls.map(([command]) => [
+        command.input.KeyId,
+        command.input.EncryptionContext?.["Phase"],
+      ]),
+    ).toEqual([
+      [config("dev").sessionKeyArn, "dev"],
+      [config("prd").sessionKeyArn, "prd"],
+      [config("dev").sessionKeyArn, "dev"],
+    ]);
+    expect(
+      JSON.parse((await dev(event(AUTH_ME_PATH, { cookies: devCookies }))).body),
+    ).toMatchObject({ session: null });
+    expect(
+      JSON.parse((await prd(event(AUTH_ME_PATH, { cookies: prdCookies }))).body),
+    ).toMatchObject({ session: { characterId: 90000001 } });
+  });
+
+  it("refuses cross-Phase registry configuration and bootstrap binding before storage I/O", async () => {
+    const { config, dynamo, kms } = fakeStorage();
+    expect(() =>
+      createAwsStorageRegistration({ ...config("dev"), tableName: config("prd").tableName }),
+    ).toThrow(/Phase-matched/);
+    expect(() =>
+      createAwsStorageRegistration({ ...config("dev"), sessionKeyArn: "mutable-alias" }),
+    ).toThrow(/complete key ARN/);
+    await expect(
+      bootstrapApiLambda(validEnv, {
+        ...testDependencies(),
+        registerStorage: createAwsStorageRegistration(config("dev")),
+      }),
+    ).rejects.toThrow(/^Unable to initialize the API Lambda application\.$/);
+    expect(dynamo).not.toHaveBeenCalled();
+    expect(kms).not.toHaveBeenCalled();
+  });
+
   it("uses phase settings for lookup and storage and serves the Gateway login, session, and logout", async () => {
     const deps = testDependencies();
     vi.spyOn(console, "log").mockImplementation(() => undefined);
