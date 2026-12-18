@@ -21,6 +21,8 @@ export interface JumpBridgePair {
 export interface JumpBridgeSet {
   readonly ownerId: OwnerId;
   readonly bridges: readonly Connection[];
+  /** UTC epoch milliseconds of the successful ESI sync that produced exactly this set. */
+  readonly lastVerifiedSyncAtMs?: number;
 }
 
 export class DuplicateJumpBridgeError extends Error {
@@ -61,13 +63,19 @@ export function createJumpBridgeSet(
   ownerId: OwnerId,
   pairs: readonly JumpBridgePair[],
   graph: JumpGraph,
+  lastVerifiedSyncAtMs?: number,
 ): JumpBridgeSet {
-  return buildJumpBridgeSet(ownerId, pairs, (id) => {
-    const system = graph.system(id);
-    if (securityBandOf(system) === "wormhole") {
-      throw new WormholeJumpBridgeError(id);
-    }
-  });
+  return buildJumpBridgeSet(
+    ownerId,
+    pairs,
+    (id) => {
+      const system = graph.system(id);
+      if (securityBandOf(system) === "wormhole") {
+        throw new WormholeJumpBridgeError(id);
+      }
+    },
+    lastVerifiedSyncAtMs,
+  );
 }
 
 /**
@@ -77,19 +85,34 @@ export function createJumpBridgeSet(
 export function restoreJumpBridgeSet(
   ownerId: OwnerId,
   pairs: readonly JumpBridgePair[],
+  lastVerifiedSyncAtMs?: number,
 ): JumpBridgeSet {
-  return buildJumpBridgeSet(ownerId, pairs, (id) => {
-    if (isWormholeSystemId(id)) {
-      throw new WormholeJumpBridgeError(id);
-    }
-  });
+  return buildJumpBridgeSet(
+    ownerId,
+    pairs,
+    (id) => {
+      if (isWormholeSystemId(id)) {
+        throw new WormholeJumpBridgeError(id);
+      }
+    },
+    lastVerifiedSyncAtMs,
+  );
 }
 
 function buildJumpBridgeSet(
   ownerId: OwnerId,
   pairs: readonly JumpBridgePair[],
   checkEnd: (id: SystemId) => void,
+  lastVerifiedSyncAtMs: number | undefined,
 ): JumpBridgeSet {
+  if (
+    lastVerifiedSyncAtMs !== undefined &&
+    (!Number.isSafeInteger(lastVerifiedSyncAtMs) ||
+      lastVerifiedSyncAtMs <= 0 ||
+      !Number.isFinite(new Date(lastVerifiedSyncAtMs).getTime()))
+  ) {
+    throw new RangeError("Invalid Ansiblex sync timestamp");
+  }
   if (pairs.length > JUMP_BRIDGES_MAX) {
     throw new RangeError(
       `At most ${String(JUMP_BRIDGES_MAX)} jump bridges are allowed, got ${String(pairs.length)}`,
@@ -114,5 +137,9 @@ function buildJumpBridgeSet(
   }
 
   bridges.sort((a, b) => a.from - b.from || a.to - b.to);
-  return Object.freeze({ ownerId, bridges: Object.freeze(bridges) });
+  return Object.freeze({
+    ownerId,
+    bridges: Object.freeze(bridges),
+    ...(lastVerifiedSyncAtMs === undefined ? {} : { lastVerifiedSyncAtMs }),
+  });
 }

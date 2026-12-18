@@ -64,9 +64,10 @@ export class JumpBridgesUseCase {
   async saveForCharacter(
     characterId: CharacterId,
     pairs: readonly JumpBridgePair[],
+    lastVerifiedSyncAtMs?: number,
   ): Promise<readonly EnrichedJumpBridge[]> {
     const ownerId = ownerIdForCharacter(characterId);
-    const set = createJumpBridgeSet(ownerId, pairs, this.graph);
+    const set = createJumpBridgeSet(ownerId, pairs, this.graph, lastVerifiedSyncAtMs);
     await this.repository.put(set);
     return this.enrich(set);
   }

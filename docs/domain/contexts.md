@@ -12,7 +12,8 @@
   - 決まり: 両端は実在する別の k-space 星系（同じ星系どうしは `SelfLoopError`、知らない星系は `UnknownSystemError`、wormhole / J-space 星系は誤り）。同じ組の重複を許さない（向きを区別せず A-B と B-A は同じ組とみなす）。最大 200 組（`JUMP_BRIDGES_MAX`）。
   - まだ保存していない持ち主は空の `JumpBridgeSet` として読む。保存はキーだけで引く（`JumpBridgeSetRepository` の get・put・delete、[ADR 0009](../adr/0009-key-based-storage.md)）。知らない `shape` の行は未保存（空）とみなす。
   - 設定の「Sync from ESI」を押したときだけ、ログイン中のキャラクターが読める Ansiblex を取り込む。検索は名前の区切り文字「 » 」、詳細は型 ID 35841 を使う。構造物の星系 ID と名前の出発地を照合し、到着地も既知の k-space に限る。往復や重複は1組にする。
-  - ESI の名前検索は見える構造物だけを返し、区切り文字の扱いや網羅性は契約に含まれない。空の検索、詳細の失敗、読めない候補や解釈できない Ansiblex があれば、保存済みの組は変更しない。検証できた候補が揃った場合だけ置き換える。手動追加・削除 UI や定期同期は作らない。
+  - ESI の名前検索は見える構造物だけを返し、区切り文字の扱いや網羅性は契約に含まれない。成功した検索の検証済みの結果で置き換える（0 件も含む）。詳細の失敗、読めない候補や解釈できない Ansiblex があれば、保存済みの組は変更しない。手動追加・削除 UI や定期同期は作らない。
+  - 成功した同期は、その組と最終成功時刻 `lastVerifiedSyncAtMs` を同じ保存で置き換える。失敗や古い選択からの更新ではどちらも変えない。旧データや同期以外で置き換えた組は時刻を持たず、未確認として扱う。最終同期は通行可否を証明しない。
 - 値: *SystemId*、*SdeVersion*（SDE の `_sde` の `buildNumber` と `releaseDate`）。セキュリティは SDE の生の数（`securityStatus`）のまま持つ。
 - 値 *SecurityBand*（high / low / null / wormhole）: 地図の色分けに使う。
   - wormhole: 星系 ID が J-space の範囲（31000000〜31999999、Thera を含む）。セキュリティより先に見る。ADR 0004 で確かめた SDE の列には wormhole を示す列がないため、ID で決める。

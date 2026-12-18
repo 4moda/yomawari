@@ -31,7 +31,9 @@ export interface DynamoJumpBridgeSetConfig {
 const FAILED = "Unable to read or write cloud jump bridges.";
 const PREFIX = "JUMP_BRIDGES#";
 const SORT_KEY = "JUMP_BRIDGES";
+// Optional provenance is backwards compatible with legacy shape-1 documents.
 const bodySchema = z.object({
+  lastVerifiedSyncAtMs: z.number().optional(),
   bridges: z.array(z.object({ from: z.number(), to: z.number() })).max(JUMP_BRIDGES_MAX),
 });
 
@@ -69,7 +71,7 @@ export class DynamoJumpBridgeSetRepository implements JumpBridgeSetRepository {
       if (shape !== 1) return null;
       if (item.body?.S === undefined) throw new Error(FAILED);
       const body = bodySchema.parse(JSON.parse(item.body.S));
-      return restoreJumpBridgeSet(ownerId, body.bridges);
+      return restoreJumpBridgeSet(ownerId, body.bridges, body.lastVerifiedSyncAtMs);
     } catch {
       throw new Error(FAILED);
     }
@@ -79,8 +81,11 @@ export class DynamoJumpBridgeSetRepository implements JumpBridgeSetRepository {
     try {
       const key = bridgeKey(set.ownerId);
       const body = bodySchema.parse(set);
-      const validated = restoreJumpBridgeSet(set.ownerId, body.bridges);
-      const stored = { bridges: validated.bridges.map(({ from, to }) => ({ from, to })) };
+      const validated = restoreJumpBridgeSet(set.ownerId, body.bridges, body.lastVerifiedSyncAtMs);
+      const stored = {
+        lastVerifiedSyncAtMs: validated.lastVerifiedSyncAtMs,
+        bridges: validated.bridges.map(({ from, to }) => ({ from, to })),
+      };
       await this.client.send(
         new PutItemCommand({
           TableName: this.table,
