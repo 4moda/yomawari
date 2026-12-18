@@ -86,6 +86,29 @@ describe("AuthApiClient", () => {
     expect(fetchFn.mock.calls[0]?.[0]).toBe("/api/v1/sessions/current/online-locations");
     expect(fetchFn.mock.calls[0]?.[1]?.cache).toBe("no-store");
     expect(fetchFn.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    const evidence = { lastVerifiedSyncAtMs: 1, bridges: [] };
+    const verifiedEmpty = { ...body, markers: [{ ...marker, ansiblex: evidence }] };
+    expect(
+      await new AuthApiClient(answering(200, verifiedEmpty)).onlineRosterLocations(
+        controller.signal,
+      ),
+    ).toEqual({ kind: "ok", value: verifiedEmpty });
+    for (const malformedEvidence of [
+      { ...evidence, lastVerifiedSyncAtMs: 0 },
+      { ...evidence, bridges: [{ from: 20, to: 10 }] },
+      {
+        ...evidence,
+        bridges: [
+          { from: 10, to: 20 },
+          { from: 10, to: 20 },
+        ],
+      },
+    ]) {
+      const response = { ...body, markers: [{ ...marker, ansiblex: malformedEvidence }] };
+      expect(
+        await new AuthApiClient(answering(200, response)).onlineRosterLocations(controller.signal),
+      ).toEqual({ kind: "ok", value: body });
+    }
     for (const malformed of [
       { ...body, observedAt: "later" },
       { ...body, markers: [{ ...marker, systemId: 0 }] },

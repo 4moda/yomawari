@@ -18,6 +18,8 @@ import {
   ANSIBLEX_SCOPES,
 } from "../src/application/cartography/ansiblex-source.port";
 import { createSettings, defaultSettings } from "@yomawari/shared/domain/identity/settings.entity";
+import { restoreJumpBridgeSet } from "@yomawari/shared/domain/cartography/jump-bridge-set.entity";
+import { SqliteJumpBridgeSetRepository } from "../src/infrastructure/cartography/jump-bridge/sqlite-jump-bridge-set.repository";
 import { ownerIdForCharacter } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import { SqliteSettingsRepository } from "../src/infrastructure/identity/settings/sqlite-settings.repository";
 import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
@@ -44,6 +46,10 @@ const onlineRosterEnabled =
   staticUniverseEnabled && process.env["YOMAWARI_E2E_ACCOUNT_ONLINE_ROSTER"] === "1";
 const intelEnabled =
   onlineRosterEnabled && preferencesEnabled && process.env["YOMAWARI_E2E_ACCOUNT_INTEL"] === "1";
+const bridgeWarningEnabled =
+  onlineRosterEnabled &&
+  preferencesEnabled &&
+  process.env["YOMAWARI_E2E_ACCOUNT_BRIDGE_WARNING"] === "1";
 const switchScopes = [
   ESI_SCOPE_READ_LOCATION,
   ...(preferencesEnabled ? ANSIBLEX_SCOPES : []),
@@ -107,6 +113,23 @@ if (preferencesEnabled && accountDb !== null) {
       reportMinutes: 15,
       intelChannels: ["Fixture example"],
     }),
+  );
+}
+if (bridgeWarningEnabled && accountDb !== null) {
+  const repository = new SqliteJumpBridgeSetRepository(accountDb);
+  await repository.put(
+    restoreJumpBridgeSet(
+      ownerIdForCharacter(toCharacterId(90000001)),
+      [{ from: 30000142, to: 30000144 }],
+      Date.UTC(2026, 11, 16, 10),
+    ),
+  );
+  await repository.put(
+    restoreJumpBridgeSet(
+      ownerIdForCharacter(toCharacterId(90000002)),
+      [],
+      Date.UTC(2026, 11, 16, 11),
+    ),
   );
 }
 const registerStorage: typeof registerMemoryStorage = accountDb
@@ -173,7 +196,7 @@ const app =
             isOnline(id, token) {
               if (id === 90000001 && token === "fixture-access-a") return Promise.resolve(true);
               if (id === 90000002 && token === "fixture-access-b")
-                return Promise.resolve(++bravoOnlineReads === 1);
+                return Promise.resolve(bridgeWarningEnabled || ++bravoOnlineReads === 1);
               return Promise.reject(new Error("Fixture grant and presence mismatched"));
             },
           },

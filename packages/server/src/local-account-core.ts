@@ -351,7 +351,15 @@ export function createLocalAccountCore(
                     const characterName = await store.memberName(before.accountId, characterId);
                     const owned = await grants.metadata(key);
                     if (!owned || !onlineLocationScopes(owned.scopes)) return null;
-                    return { characterId, characterName, systemId: point.systemId };
+                    // Compare only marker members of this verified account. A corrupt/unavailable
+                    // saved observation is unknown, not absence, and never hides a valid marker.
+                    const evidence = await ansiblex?.evidence(characterId).catch(() => undefined);
+                    return {
+                      characterId,
+                      characterName,
+                      systemId: point.systemId,
+                      ...(evidence === undefined ? {} : { ansiblex: evidence }),
+                    };
                   } catch {
                     // No last-known fallback or error detail, even when other members still qualify.
                     return null;

@@ -1,3 +1,4 @@
+import { JUMP_BRIDGES_MAX } from "@yomawari/shared/jump-bridges";
 import { isApiErrorResponse } from "@yomawari/shared/api-error";
 import {
   AUTH_LOGOUT_PATH,
@@ -85,15 +86,30 @@ const rosterSchema: z.ZodType<AuthRosterResponse> = z.object({
   activeCharacterId: characterId,
   characters: z.array(z.object({ characterId, characterName: z.string().nullable() })),
 });
+const evidenceSchema = z.object({
+  lastVerifiedSyncAtMs: z.number().int().positive().max(8.64e15),
+  bridges: z
+    .array(z.object({ from: characterId, to: characterId }).refine(({ from, to }) => from < to))
+    .max(JUMP_BRIDGES_MAX)
+    .refine(
+      (pairs) =>
+        new Set(pairs.map(({ from, to }) => `${String(from)}:${String(to)}`)).size === pairs.length,
+    ),
+});
 const onlineRosterSchema: z.ZodType<AuthOnlineRosterLocationsResponse> = z.object({
   observedAt: z.iso.datetime(),
   markers: z
     .array(
-      z.object({
-        characterId,
-        characterName: z.string().nullable(),
-        systemId: z.number().int().positive(),
-      }),
+      z
+        .object({
+          characterId,
+          characterName: z.string().nullable(),
+          systemId: z.number().int().positive(),
+          ansiblex: evidenceSchema.optional().catch(undefined),
+        })
+        .transform(({ ansiblex, ...marker }) =>
+          ansiblex === undefined ? marker : { ...marker, ansiblex },
+        ),
     )
     .max(8)
     .refine(

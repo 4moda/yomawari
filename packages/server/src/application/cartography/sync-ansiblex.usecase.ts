@@ -47,7 +47,7 @@ export class SyncAnsiblexUseCase {
     }
     if (!(await stillAuthenticated())) return "sessionEnded";
     // Save this verified search, including a clean zero. Failures throw before any write.
-    return this.bridges.saveForCharacter(characterId, [...pairs.values()]);
+    return this.bridges.saveForCharacter(characterId, [...pairs.values()], Date.now());
   }
 }
 

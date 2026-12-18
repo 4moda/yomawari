@@ -643,9 +643,13 @@ describe("Ansiblex partial visibility characterization (#48)", () => {
       expect(partial.status).toBe(200);
       expect(await partial.json()).toEqual({ bridges: [first] });
       expect(await (await list()).json()).toEqual({ bridges: [first] });
-      expect(
-        db.prepare("SELECT body FROM jump_bridge_sets WHERE id = ?").get("character:90000001"),
-      ).toEqual({ body: JSON.stringify({ bridges: [{ from: first.from, to: first.to }] }) });
+      const row = () =>
+        db.prepare("SELECT body FROM jump_bridge_sets WHERE id = ?").get("character:90000001");
+      const partialRow = row();
+      if (typeof partialRow?.body !== "string") throw new Error("Expected saved Ansiblex evidence");
+      const partialBody = JSON.parse(partialRow.body) as Record<string, unknown>;
+      expect(partialBody.bridges).toEqual([{ from: first.from, to: first.to }]);
+      expect(typeof partialBody.lastVerifiedSyncAtMs).toBe("number");
 
       expect(fetch).toHaveBeenCalledTimes(7);
       const partialReads = fetch.mock.calls.slice(5).map(([url]) => {
@@ -664,19 +668,23 @@ describe("Ansiblex partial visibility characterization (#48)", () => {
           .mockResolvedValueOnce(missingDetail);
         expect((await sync()).status).toBe(503);
         expect(await (await list()).json()).toEqual({ bridges: [first] });
+        expect(row()).toEqual(partialRow);
       }
       fetch.mockResolvedValueOnce(Response.json({ error: "Malformed HTTP 200" }));
       expect((await sync()).status).toBe(503);
       expect(await (await list()).json()).toEqual({ bridges: [first] });
+      expect(row()).toEqual(partialRow);
 
       fetch.mockResolvedValueOnce(Response.json({ structure: [] }));
       const empty = await sync();
       expect(empty.status).toBe(200);
       expect(await empty.json()).toEqual({ bridges: [] });
       expect(await (await list()).json()).toEqual({ bridges: [] });
-      expect(
-        db.prepare("SELECT body FROM jump_bridge_sets WHERE id = ?").get("character:90000001"),
-      ).toEqual({ body: JSON.stringify({ bridges: [] }) });
+      const emptyRow = row();
+      if (typeof emptyRow?.body !== "string") throw new Error("Expected empty Ansiblex evidence");
+      const emptyBody = JSON.parse(emptyRow.body) as Record<string, unknown>;
+      expect(emptyBody.bridges).toEqual([]);
+      expect(typeof emptyBody.lastVerifiedSyncAtMs).toBe("number");
     } finally {
       db.close();
     }

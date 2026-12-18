@@ -787,6 +787,13 @@ function bridgeSync(app: App, browser: string, characterId: number, origin: stri
   });
 }
 
+function bridgeDocument(db: DatabaseSync, characterId: number): Record<string, unknown> | null {
+  const row = db
+    .prepare("SELECT body FROM jump_bridge_sets WHERE id = ?")
+    .get(`character:${String(characterId)}`);
+  return typeof row?.body === "string" ? (JSON.parse(row.body) as Record<string, unknown>) : null;
+}
+
 const savedWest = { bridges: [{ from: WEST, to: RELAY, kind: "jumpBridge" }] };
 const savedEast = { bridges: [{ from: EAST, to: RELAY, kind: "jumpBridge" }] };
 const staleSelection = {
@@ -813,10 +820,15 @@ describe("explicit multi-character Ansiblex fixture HTTP", () => {
     const a = await bridgeSync(app, alpha, 101);
     expect(a.headers.get("cache-control")).toBe("no-store");
     expect(await a.json()).toEqual(savedWest);
+    const verifiedA = bridgeDocument(db, 101);
+    expect(typeof verifiedA?.lastVerifiedSyncAtMs).toBe("number");
     expect((await select(app, alpha, 102, 0)).status).toBe(204);
     expect((await bridgeList(app, alpha, 101)).status).toBe(403);
     expect(await (await bridgeList(app, alpha, 102)).json()).toEqual({ bridges: [] });
     expect(await (await bridgeSync(app, alpha, 102)).json()).toEqual(savedEast);
+    const verifiedB = bridgeDocument(db, 102);
+    expect(typeof verifiedB?.lastVerifiedSyncAtMs).toBe("number");
+    expect(bridgeDocument(db, 101)).toEqual(verifiedA);
     expect(await (await bridgeList(app, alpha, 102)).json()).toEqual(savedEast);
     expect((await select(app, alpha, 101, 1)).status).toBe(204);
     expect(await (await bridgeList(app, alpha, 101)).json()).toEqual(savedWest);
@@ -829,16 +841,20 @@ describe("explicit multi-character Ansiblex fixture HTTP", () => {
       { id: "character:102" },
     ]);
     findAnsiblex.mockResolvedValueOnce([]);
-    const empty = await bridgeSync(app, alpha, 101);
+    const zeroAt = Date.now() + 1_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(zeroAt);
+    const empty = await Promise.resolve(bridgeSync(app, alpha, 101)).finally(() => {
+      clock.mockRestore();
+    });
     expect(empty.status).toBe(200);
     expect(empty.headers.get("cache-control")).toBe("no-store");
     expect(await empty.json()).toEqual({ bridges: [] });
     expect(await (await bridgeList(app, alpha, 101)).json()).toEqual({ bridges: [] });
-    expect(
-      db.prepare("SELECT body FROM jump_bridge_sets WHERE id = ?").get("character:101"),
-    ).toEqual({
-      body: JSON.stringify({ bridges: [] }),
+    expect(bridgeDocument(db, 101)).toEqual({
+      bridges: [],
+      lastVerifiedSyncAtMs: zeroAt,
     });
+    expect(bridgeDocument(db, 102)).toEqual(verifiedB);
     expect((await select(app, alpha, 102, 2)).status).toBe(204);
     expect(await (await bridgeList(app, alpha, 102)).json()).toEqual(savedEast);
   });
@@ -879,10 +895,11 @@ describe("explicit multi-character Ansiblex fixture HTTP", () => {
   ])(
     "does not save a held A sync after selection changes (ABA: $aba, zero: $empty)",
     async ({ aba, empty }) => {
-      const { app, findAnsiblex } = setup("switch-ansiblex");
+      const { app, db, findAnsiblex } = setup("switch-ansiblex");
       const alpha = await login(app, "alpha");
       await linkCharacter(app, alpha);
       expect(await (await bridgeSync(app, alpha, 101)).json()).toEqual(savedWest);
+      const verified = bridgeDocument(db, 101);
 
       const waiting = deferred<undefined>();
       const release = deferred<Awaited<ReturnType<AnsiblexSource["find"]>>>();
@@ -900,6 +917,7 @@ describe("explicit multi-character Ansiblex fixture HTTP", () => {
       const response = await held;
       expect(response.status).toBe(409);
       expect(await response.json()).toEqual(staleSelection);
+      expect(bridgeDocument(db, 101)).toEqual(verified);
       if (!aba) expect((await select(app, alpha, 101, 1)).status).toBe(204);
       expect(await (await bridgeList(app, alpha, 101)).json()).toEqual(savedWest);
       expect((await select(app, alpha, 102, 2)).status).toBe(204);
@@ -908,9 +926,10 @@ describe("explicit multi-character Ansiblex fixture HTTP", () => {
   );
 
   it("keeps saved sets on upstream failure or unverifiable mixed results", async () => {
-    const { app, findAnsiblex } = setup("switch-ansiblex");
+    const { app, db, findAnsiblex } = setup("switch-ansiblex");
     const alpha = await login(app, "alpha");
     expect(await (await bridgeSync(app, alpha, 101)).json()).toEqual(savedWest);
+    const verified = bridgeDocument(db, 101);
     findAnsiblex
       .mockRejectedValueOnce(new Error("sensitive fake upstream detail"))
       .mockResolvedValueOnce([changedStructure, { systemId: WEST, name: "Invalid gate name" }]);
@@ -921,6 +940,7 @@ describe("explicit multi-character Ansiblex fixture HTTP", () => {
         error: { code: "unavailable", message: "Ansiblex sync could not verify the results" },
       });
       expect(await (await bridgeList(app, alpha, 101)).json()).toEqual(savedWest);
+      expect(bridgeDocument(db, 101)).toEqual(verified);
     }
     expect(findAnsiblex).toHaveBeenCalledTimes(3);
   });

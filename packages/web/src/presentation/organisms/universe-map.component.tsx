@@ -54,6 +54,7 @@ import {
 import { dotSize, nearestSystem } from "../../domain/universe-pick.service";
 import { jumpDistance } from "../../domain/jump-distance.service";
 import { panToKeep } from "../../domain/keep-in-view.service";
+import type { RosterBridgeWarning } from "../../domain/roster-ansiblex.service";
 import { placeReports } from "../../domain/report-layout.service";
 import { ageMinutes, type KillRecord, newestEnemies, type Report } from "../../domain/report.value";
 import { COAST_MS, coastBy, type DragMove, easeCoast } from "../../domain/drag-coast.service";
@@ -71,6 +72,11 @@ import { useMapHover } from "../hooks/use-map-hover.hook";
 import { useMapView } from "../hooks/use-map-view.hook";
 import type { PlayerLocation } from "../hooks/use-player-location.hook";
 import type { UniverseState } from "../hooks/use-universe.hook";
+import {
+  type PlacedBridgeWarning,
+  RosterBridgeWarningAccess,
+  RosterBridgeWarningGlyphs,
+} from "./roster-bridge-warnings.component";
 import styles from "./universe-map.module.scss";
 
 /** One press of a zoom button, and one notch of a mouse wheel. */
@@ -108,6 +114,7 @@ const GANG_RING_RADIUS = 10;
 /** A drag that moves the map farther than this (screen pixels) stops following the character. */
 const UNFOLLOW_DRAG = 4;
 const NOT_LOCATED: PlayerLocation = { status: "unknown" };
+const NO_BRIDGE_WARNINGS: readonly RosterBridgeWarning[] = [];
 const NO_PILOTS: readonly Pilot[] = [];
 const NO_REPORTS: readonly Report[] = [];
 const NO_KILLS: readonly KillRecord[] = [];
@@ -128,7 +135,8 @@ interface UniverseMapProps {
    * The user's Ansiblex jump bridges as pairs of system ids, drawn like gates but dashed. A pair
    * with an end that is not on the map is left out.
    */
-  jumpBridges?: readonly [number, number][];
+  jumpBridges?: readonly (readonly [number, number])[];
+  rosterBridgeWarnings?: readonly RosterBridgeWarning[];
   /** How system dots are coloured: by security band (default), sovereignty relation, or activity. */
   colorMode?: MapColorMode;
   /** Switches the dot colour mode; when given, the mode switch is shown at top-left. */
@@ -465,6 +473,7 @@ function frameMap(
 function UniverseSvg({
   universe,
   jumpBridges = NO_JUMP_BRIDGES,
+  rosterBridgeWarnings = NO_BRIDGE_WARNINGS,
   colorMode = "security",
   onColorModeChange,
   sovereigntyRelations = NO_SOVEREIGNTY,
@@ -598,6 +607,48 @@ function UniverseSvg({
     () => new Map(systems.map((system) => [system.id, system])),
     [systems],
   );
+  const bridgeWarnings = useMemo(
+    () =>
+      rosterBridgeWarnings.flatMap((bridge) => {
+        const from = systemsById.get(bridge.from);
+        const to = systemsById.get(bridge.to);
+        if (from === undefined || to === undefined) return [];
+        return [
+          {
+            bridge,
+            fromName: from.name,
+            toName: to.name,
+            x: (from.x + to.x) / 2,
+            y: (from.y + to.y) / 2,
+          },
+        ];
+      }),
+    [rosterBridgeWarnings, systemsById],
+  );
+  const [bridgeReason, setBridgeReason] = useState<{
+    warning: PlacedBridgeWarning;
+    pinned: boolean;
+  } | null>(null);
+  const openBridgeReason =
+    bridgeReason && bridgeWarnings.includes(bridgeReason.warning) ? bridgeReason : null;
+  const bridgeInteraction = {
+    warnings: bridgeWarnings,
+    show: (warning: PlacedBridgeWarning) => {
+      setBridgeReason((previous) =>
+        previous?.pinned && bridgeWarnings.includes(previous.warning)
+          ? previous
+          : { warning, pinned: false },
+      );
+    },
+    hide: () => {
+      setBridgeReason((previous) => (previous?.pinned ? previous : null));
+    },
+    toggle: (warning: PlacedBridgeWarning) => {
+      setBridgeReason((previous) =>
+        previous?.warning === warning && previous.pinned ? null : { warning, pinned: true },
+      );
+    },
+  };
   const markers = useMemo(
     () => placeReports(view, systemsById, reports),
     [view, systemsById, reports],
@@ -1155,6 +1206,13 @@ function UniverseSvg({
           })}
         </ul>
       )}
+      <RosterBridgeWarningAccess
+        {...bridgeInteraction}
+        opened={openBridgeReason?.warning}
+        close={() => {
+          setBridgeReason(null);
+        }}
+      />
       <p id={hintId} className={styles["visually-hidden"]}>
         {t("universe.hint")}
       </p>
@@ -1254,6 +1312,7 @@ function UniverseSvg({
                 y={system.y}
               />
             ))}
+            <RosterBridgeWarningGlyphs {...bridgeInteraction} />
             {/* Over everything, so that it reads among crowded neighbours. */}
             <TargetMarker
               ref={marker}

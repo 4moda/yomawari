@@ -61,7 +61,7 @@ function setup() {
 }
 
 describe.each(["memory", "sqlite", "dynamo"] as const)("JumpBridgeSet %s parity", (kind) => {
-  it("round trips normalized bridges and saved empty sets; replaces and deletes by owner", async () => {
+  it("round trips normalized bridges and success evidence; replaces and deletes by owner", async () => {
     const db = kind === "sqlite" ? new DatabaseSync(":memory:") : undefined;
     const repo = db
       ? new SqliteJumpBridgeSetRepository(db)
@@ -70,14 +70,21 @@ describe.each(["memory", "sqlite", "dynamo"] as const)("JumpBridgeSet %s parity"
         : setup().repo;
     try {
       expect(await repo.get(owner)).toBeNull();
-      const set = restoreJumpBridgeSet(owner, pairs);
+      const legacy = restoreJumpBridgeSet(owner, pairs);
+      await repo.put(legacy);
+      expect(await repo.get(owner)).not.toHaveProperty("lastVerifiedSyncAtMs");
+      const set = restoreJumpBridgeSet(owner, pairs, 100);
       await repo.put(set);
       await repo.put(emptyJumpBridgeSet(other));
       expect(await repo.get(owner)).toEqual(set);
+      const verifiedZero = restoreJumpBridgeSet(owner, [], 200);
+      await repo.put(verifiedZero);
+      expect(await repo.get(owner)).toEqual(verifiedZero);
       expect(await repo.get(other)).toEqual(emptyJumpBridgeSet(other));
       const replacement = restoreJumpBridgeSet(owner, [{ from: 30000142, to: 30000144 }]);
       await repo.put(replacement);
       expect(await repo.get(owner)).toEqual(replacement);
+      expect(await repo.get(owner)).not.toHaveProperty("lastVerifiedSyncAtMs");
       await repo.delete(owner);
       await repo.delete(owner);
       expect(await repo.get(owner)).toBeNull();

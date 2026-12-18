@@ -73,6 +73,15 @@
   "universe": {
     "label": "Universe map",
     "hint": "Click near a system to select it, or find a system by name to centre the map on it. Right-click or long-press a system for its menu; the Menu key or Shift+F10 opens the selected system's.",
+    "bridgeWarnings": "Ansiblex detection differences",
+    "bridgeWarning": "{{from}} to {{to}}: detected for some characters only",
+    "bridgeWarningClose": "Close Ansiblex explanation",
+    "bridgeEvidence": {
+      "detected": "Detected in last successful sync",
+      "notDetected": "Not detected in last successful sync",
+      "unknown": "No verified sync"
+    },
+    "bridgeEvidenceDisclaimer": "Detection does not confirm travel access.",
     "loading": "Loading the universe map…",
     "failed": "Could not load the universe map. Reload the page to try again."
   },
