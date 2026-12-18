@@ -27,7 +27,7 @@ jobs:
           - name: unit-tests
             command: yarn test:ci
           - name: build
-            # Retained main snapshots are CI candidates, not tagged releases or deployments.
+            # Retained Web + API candidates omit Feed and are not releases or deployments.
             command: |
               snapshot=0
               if [[ "$CI_API_CANDIDATE" == true ]]; then
@@ -36,7 +36,8 @@ jobs:
               fi
               yarn build &&
               yarn workspace @yomawari/server package:api "app-v0.0.0-snapshot.$snapshot" &&
-              yarn workspace @yomawari/server package:api:smoke
+              yarn workspace @yomawari/server package:api:smoke &&
+              python -I packages/web/scripts/package-web.py
           - name: api-tests
             command: yarn test:api
     steps:
@@ -62,14 +63,16 @@ jobs:
       - run: ${{ matrix.command }}
         if: matrix.name != 'static'
         id: check
-      - name: Upload smoke-tested API candidate
+      - name: Upload verified Web and API CI candidate
         if: ${{ success() && matrix.name == 'build' && env.CI_API_CANDIDATE == 'true' && steps.check.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: api-ci-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: api-web-ci-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             packages/server/dist/aws-api/api.zip
             packages/server/dist/aws-api/api-manifest.json
+            dist/ci-web/web.zip
+            dist/ci-web/web-manifest.json
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
