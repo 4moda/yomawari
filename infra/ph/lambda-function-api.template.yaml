@@ -164,7 +164,7 @@ Resources:
   #     Lambda supplies AWS_REGION. The role must be granted scoped data access
   #     separately; the client secret value is retrieved only at runtime.
   #   - No AWS::Lambda::Version or AWS::Lambda::Alias is defined in this stack.
-  #     The B3 release/publisher workflow owns Version publishing, Canary Alias
+  #     The separate release CloudFormation stacks own Version publishing and Canary Alias
   #     weights, and old-version pruning (ADR 0021) to prevent CloudFormation
   #     drift.
   #   - No Function URL, EventSourceMapping, or Lambda Permission (owned by

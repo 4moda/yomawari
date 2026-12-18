@@ -1,0 +1,38 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Immutable API Lambda release Version; one stack per release, without traffic changes.
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues: [dev, prd]
+  ReleaseTag:
+    Type: String
+    MinLength: 1
+    MaxLength: 128
+    AllowedPattern: '^app-v[0-9]+\.[0-9]+\.[0-9]+(-snapshot\.[0-9]+)?$'
+    Description: Exact release tag packaged in release.txt.
+  ApiPackageCodeSha256:
+    Type: String
+    AllowedPattern: "^[A-Za-z0-9+/]{43}=$"
+    Description: Base64 SHA256 of the exact ZIP, not a hexadecimal digest or S3 ETag.
+Resources:
+  ApiVersion:
+    Type: AWS::Lambda::Version
+    Properties:
+      FunctionName:
+        Fn::Sub: eve-yomawari-${Phase}-api
+      CodeSha256:
+        Ref: ApiPackageCodeSha256
+      Description:
+        Ref: ReleaseTag
+Outputs:
+  ApiVersionArn:
+    Description: Qualified ARN of the immutable published Version.
+    Value:
+      Ref: ApiVersion
+  ApiVersionNumber:
+    Description: Numeric Version qualifier for private invocation or a separate Alias stack.
+    Value:
+      Fn::GetAtt: [ApiVersion, Version]
+  ReleaseTag:
+    Value:
+      Ref: ReleaseTag

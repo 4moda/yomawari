@@ -29,3 +29,7 @@ dev と prod でデプロイ手順が違うと、本番更新のタイミング�
 - Stateless スタックをインプレース更新にすることで、HTTP API のルート重複や Scheduler の二重実行を避けつつ、同一 Lambda 関数の Version 間で確実に Canary 切り替えができる。
 - Green 環境を持たないことで CloudFront 配信・EVE アプリ・スタック数が半減し、1 人で保守しやすい規模に収まる。
 - 切り戻す際は Canary の重みを 0% に戻し、画面を前のタグから再複製する。
+
+## CloudFormation による管理（2026-12-18 追記）
+
+Version と Alias はリリース用の CloudFormation スタックで管理し、Lambda API で直接変更しない。スタックの境界と旧版保護は [インフラ設計のリリース管理](../cloud/infrastructure-design.md#cloudformation-によるリリース管理2026-12-18) に従う。AWS への適用は行っていない。

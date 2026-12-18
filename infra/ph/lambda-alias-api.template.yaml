@@ -1,0 +1,59 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Stable Phase API live Alias, with optional Canary routing owned solely by CloudFormation.
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues: [dev, prd]
+  PrimaryVersion:
+    Type: String
+    AllowedPattern: "^[1-9][0-9]*$"
+  CanaryVersion:
+    Type: String
+    Default: ""
+    AllowedPattern: "^([1-9][0-9]*)?$"
+  CanaryWeight:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    MaxValue: 0.999999
+    Description: Zero disables Canary; select a reviewed nonzero fraction for an additional published version.
+Rules:
+  ConsistentCanary:
+    Assertions:
+      - Assert:
+          Fn::Or:
+            - Fn::And:
+                - Fn::Equals: [{ Ref: CanaryVersion }, ""]
+                - Fn::Equals: [{ Ref: CanaryWeight }, "0"]
+            - Fn::And:
+                - Fn::Not: [{ Fn::Equals: [{ Ref: CanaryVersion }, ""] }]
+                - Fn::Not: [{ Fn::Equals: [{ Ref: CanaryWeight }, "0"] }]
+                - Fn::Not: [{ Fn::Equals: [{ Ref: CanaryVersion }, { Ref: PrimaryVersion }] }]
+        AssertDescription: Supply a distinct Canary Version and nonzero weight together, or neither.
+Conditions:
+  HasCanary:
+    Fn::Not: [{ Fn::Equals: [{ Ref: CanaryVersion }, ""] }]
+Resources:
+  ApiAlias:
+    Type: AWS::Lambda::Alias
+    Properties:
+      Name: live
+      FunctionName:
+        Fn::Sub: eve-yomawari-${Phase}-api
+      FunctionVersion:
+        Ref: PrimaryVersion
+      RoutingConfig:
+        Fn::If:
+          - HasCanary
+          - AdditionalVersionWeights:
+              - FunctionVersion:
+                  Ref: CanaryVersion
+                FunctionWeight:
+                  Ref: CanaryWeight
+          - Ref: AWS::NoValue
+Outputs:
+  ApiLambdaAliasName:
+    Value: live
+  ApiLambdaAliasArn:
+    Value:
+      Ref: ApiAlias
