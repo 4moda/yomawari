@@ -294,6 +294,8 @@
     "autoAnsiblexNever": "No verified sync yet",
     "autoAnsiblexVerifiedCount_one": "Last verified sync: {{count}} bridge",
     "autoAnsiblexVerifiedCount_other": "Last verified sync: {{count}} bridges",
+    "switchSnapshotAll": "All",
+    "switchSnapshotPaused": "Reports are paused until this session is verified.",
     "rosterIntelTitle": "Local Intel preview",
     "rosterIntelHelp": "Read selected characters’ local Intel reports on demand. No alerts are sent.",
     "rosterIntelChoose": "Choose Intel log folder",

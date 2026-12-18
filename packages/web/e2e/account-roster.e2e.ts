@@ -808,10 +808,15 @@ test("browses the character Feed without switching the active character or refet
 
   const feed = page.getByRole("region", { name: "Unclassified latest reports" });
   const astro = page.getByRole("region", { name: "Ansiblex jump bridges" });
+  const allTab = feed.getByRole("tab", { name: "All", exact: true });
   const alphaTab = feed.getByRole("tab", { name: "Test Pilot" });
   const bravoTab = feed.getByRole("tab", { name: "Second Pilot" });
   const rows = feed.getByRole("listitem");
   const distance = feed.getByRole("combobox", { name: "Distance" });
+  await expect(allTab).toHaveAttribute("aria-selected", "true");
+  await expect(rows).toHaveText([/^Jita/, /^Amarr/]);
+  await expect(rows.filter({ hasText: /gate jump/ })).toHaveCount(0);
+  await alphaTab.click();
   await expect(alphaTab).toHaveAttribute("aria-selected", "true");
   await expect(bravoTab).toHaveAttribute("aria-selected", "false");
   await expect(rows).toHaveText([/^Jita.*0 gate jumps/]);
@@ -848,9 +853,104 @@ test("browses the character Feed without switching the active character or refet
   await expect(feed.getByText(/showing newest reports without distance/i)).toBeVisible();
 
   await bravoTab.focus();
-  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowLeft");
   await expect(alphaTab).toBeFocused();
   await expect(distance).toHaveValue("1");
   await expect(rows).toHaveText([/^Jita.*0 gate jumps/]);
   expect(calls.filter(({ path }) => path === switchPath)).toEqual([]);
 });
+
+for (const kind of ["Picture-in-Picture", "popup"] as const) {
+  test(`moves the authenticated roster Feed to its own window and back: ${kind}`, async ({
+    page,
+    baseURL,
+  }) => {
+    test.skip(
+      !switchFixture ||
+        !staticUniverseFixture ||
+        !onlineRosterFixture ||
+        !latestSnapshotFixture ||
+        !preferencesFixture,
+      "Requires the combined isolated character Feed fixture",
+    );
+    await keepRequestsLocal(page, baseURL);
+    await page.context().routeWebSocket("**/*", (socket) => socket.close());
+    if (kind === "popup") {
+      await page.addInitScript(() => {
+        Object.defineProperty(window, "documentPictureInPicture", { value: undefined });
+      });
+    }
+    const paths: string[] = [];
+    page.on("request", (request) => {
+      paths.push(new URL(request.url()).pathname);
+    });
+    await page.goto("/");
+    await page.getByRole("link", { name: /log in/i }).click();
+    await page.getByLabel("Characters: Test Pilot").click();
+    await addSecond(page);
+    const here = page.getByRole("region", { name: "Unclassified latest reports" });
+    const all = here.getByRole("tab", { name: "All", exact: true });
+    await expect(all).toHaveAttribute("aria-selected", "true");
+    await expect(here.getByRole("listitem")).toHaveCount(2);
+    const before = paths.filter((path) => path === latestPath).length;
+
+    const trigger = page.getByRole("button", { name: "Open the feed in its own window" });
+    const opened = page.context().waitForEvent("page");
+    await trigger.click();
+    const own = await opened;
+    const feed = own.getByRole("region", { name: "Unclassified latest reports" });
+    const alpha = feed.getByRole("tab", { name: "Test Pilot" });
+    const bravo = feed.getByRole("tab", { name: "Second Pilot" });
+    await expect(here).toHaveCount(0);
+    await expect(feed.getByRole("listitem")).toHaveCount(2);
+    await expect(own.locator("html")).toHaveCSS("background-color", "rgb(15, 20, 25)");
+    expect(await own.evaluate(() => document.compatMode)).toBe("CSS1Compat");
+    if (kind === "Picture-in-Picture") {
+      expect(
+        await page.evaluate(() =>
+          Boolean(
+            (window as Window & { documentPictureInPicture?: { window?: Window } })
+              .documentPictureInPicture?.window,
+          ),
+        ),
+      ).toBe(true);
+    }
+    await alpha.focus();
+    await own.keyboard.press("ArrowRight");
+    await expect(bravo).toBeFocused();
+    await expect(bravo).toHaveAttribute("aria-selected", "true");
+
+    await setVisibility(own, "visible");
+    await setVisibility(page, "hidden");
+    await expect(bravo).toHaveAttribute("aria-selected", "true");
+    await expect(feed.getByRole("listitem")).toHaveCount(2);
+    await expect(feed.getByRole("combobox", { name: "Distance" })).toBeDisabled();
+    await expect(page.getByTestId("pilot-marker")).toHaveCount(0);
+    expect(paths.filter((path) => path === latestPath)).toHaveLength(before);
+
+    await setVisibility(own, "hidden");
+    await expect(feed).toHaveCount(0);
+    await setVisibility(own, "visible");
+    await expect(bravo).toHaveAttribute("aria-selected", "true");
+    await expect(feed.getByRole("listitem")).toHaveCount(2);
+    expect(paths.filter((path) => path === latestPath)).toHaveLength(before + 1);
+
+    await setVisibility(page, "visible");
+    await own.getByRole("button", { name: "Show it here" }).click();
+    await expect.poll(() => own.isClosed()).toBe(true);
+    await expect(here.getByRole("tab", { name: "Second Pilot" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(trigger).toBeFocused();
+    expect(paths.filter((path) => path === latestPath)).toHaveLength(before + 1);
+    expect(paths).not.toContain(switchPath);
+
+    const onLogout = page.context().waitForEvent("page");
+    await trigger.click();
+    const closeOnLogout = await onLogout;
+    await page.getByRole("button", { name: "Log out", exact: true }).click();
+    await expect.poll(() => closeOnLogout.isClosed()).toBe(true);
+    await expect(page.getByRole("link", { name: /log in/i })).toBeVisible();
+  });
+}

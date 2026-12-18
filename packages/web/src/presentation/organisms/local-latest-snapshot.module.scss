@@ -23,3 +23,16 @@
     }
   }
 }
+
+.detached-window {
+  padding: 12px;
+  overflow-wrap: anywhere;
+
+  h2 {
+    font-size: 1.1rem;
+  }
+
+  ol {
+    padding-inline-start: 1.5em;
+  }
+}
