@@ -4,6 +4,7 @@ import { UNIVERSE_FORMAT_VERSION, type UniverseFile } from "@yomawari/shared/uni
 import { z } from "zod";
 import {
   createSdeVersion,
+  InvalidSdeVersionError,
   type SdeVersion,
 } from "@yomawari/shared/domain/cartography/sde-version.value";
 import { loadStarMap, type StarMap } from "./star-map.loader";
@@ -55,14 +56,20 @@ export class UniverseFileRepository {
   }
 
   /**
-   * The SDE version of the saved file, or null when there is no file yet. Only `sde` is checked,
-   * so a file that no longer loads (an old format, say) cannot block a new import.
+   * The previous version for the importer’s log. A missing file or bad contents do not prevent
+   * rebuilding it. Read errors such as missing permissions still stop the import.
    */
-  async version(): Promise<SdeVersion | null> {
+  async versionForImport(): Promise<SdeVersion | null> {
     try {
       return createSdeVersion(z.object({ sde: sdeSchema }).parse(await this.read()).sde);
     } catch (error) {
-      if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
+      if (
+        (error instanceof Error && "code" in error && error.code === "ENOENT") ||
+        error instanceof SyntaxError ||
+        error instanceof z.ZodError ||
+        error instanceof InvalidSdeVersionError
+      )
+        return null;
       throw error;
     }
   }

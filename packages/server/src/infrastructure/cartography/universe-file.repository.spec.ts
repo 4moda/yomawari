@@ -1,9 +1,10 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
+import { InvalidSdeVersionError } from "@yomawari/shared/domain/cartography/sde-version.value";
 import { InvalidSolarSystemError } from "@yomawari/shared/domain/cartography/solar-system.entity";
 import type { UniverseFile } from "@yomawari/shared/universe";
 import { ZodError } from "zod";
@@ -57,9 +58,9 @@ describe("UniverseFileRepository", () => {
   it("gives the saved version, or null when there is no file", async () => {
     const repository = new UniverseFileRepository(path);
 
-    expect(await repository.version()).toBeNull();
+    expect(await repository.versionForImport()).toBeNull();
     await repository.save(file);
-    expect(await repository.version()).toEqual(file.sde);
+    expect(await repository.versionForImport()).toEqual(file.sde);
   });
 
   it("gives the version of a map that no longer loads, so a new import can replace it", async () => {
@@ -68,7 +69,7 @@ describe("UniverseFileRepository", () => {
     await repository.save({ ...file, systems });
 
     await expect(repository.load()).rejects.toThrow(InvalidSolarSystemError);
-    expect(await repository.version()).toEqual(file.sde);
+    expect(await repository.versionForImport()).toEqual(file.sde);
   });
 
   it.each([
@@ -79,7 +80,7 @@ describe("UniverseFileRepository", () => {
     await repository.save(other as unknown as UniverseFile);
 
     await expect(repository.load()).rejects.toThrow(ZodError);
-    expect(await repository.version()).toEqual(file.sde);
+    expect(await repository.versionForImport()).toEqual(file.sde);
   });
 
   it("loads the committed data/universe.json", async () => {
@@ -95,14 +96,33 @@ describe("UniverseFileRepository", () => {
     const repository = new UniverseFileRepository(path);
     await repository.save({ ...file, sde: undefined } as unknown as UniverseFile);
 
-    await expect(repository.version()).rejects.toThrow(ZodError);
+    await expect(repository.load()).rejects.toThrow(ZodError);
+    await expect(repository.versionForImport()).resolves.toBeNull();
   });
 
-  it("does not hide a broken file", async () => {
+  it("treats malformed version values as unknown only for the importer", async () => {
+    const repository = new UniverseFileRepository(path);
+    await repository.save({ ...file, sde: { ...file.sde, buildNumber: 0 } });
+
+    await expect(repository.load()).rejects.toThrow(InvalidSdeVersionError);
+    await expect(repository.versionForImport()).resolves.toBeNull();
+  });
+
+  it("propagates a real read error rather than treating it as missing metadata", async () => {
+    await mkdir(path, { recursive: true });
+    const repository = new UniverseFileRepository(path);
+
+    await expect(repository.versionForImport()).rejects.toMatchObject({ code: "EISDIR" });
+  });
+
+  it("lets the import rebuild a truncated file while runtime loading remains strict", async () => {
     const repository = new UniverseFileRepository(path);
     await repository.save(file);
     await writeFile(path, "{", "utf8");
 
-    await expect(repository.version()).rejects.toThrow(SyntaxError);
+    await expect(repository.load()).rejects.toThrow(SyntaxError);
+    await expect(repository.versionForImport()).resolves.toBeNull();
+    await repository.save(file);
+    await expect(repository.load()).resolves.toMatchObject({ sdeVersion: file.sde });
   });
 });

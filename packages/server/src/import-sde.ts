@@ -12,9 +12,9 @@ const repository = new UniverseFileRepository(
 const shipRepository = new ShipNameFileRepository(
   fileURLToPath(new URL("../../../data/ships.json", import.meta.url)),
 );
-const before = await repository.version();
+const before = await repository.versionForImport();
 const tables = await new SdeClient().fetchTables();
-// Both are converted before either is written, so a bad row leaves the two files in step.
+// Convert both outputs before replacing either one.
 const file = convertSde(tables);
 const shipFile = convertShipNames(tables);
 await repository.save(file);
