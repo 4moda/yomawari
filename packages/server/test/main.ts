@@ -34,6 +34,8 @@ const rosterEnabled = process.env["YOMAWARI_E2E_ACCOUNT_ROSTER"] === "1";
 const switchEnabled = process.env["YOMAWARI_E2E_ACCOUNT_SWITCH"] === "1";
 const accountFixture = rosterEnabled || switchEnabled;
 const preferencesEnabled = switchEnabled && process.env["YOMAWARI_E2E_ACCOUNT_PREFERENCES"] === "1";
+const staticUniverseEnabled =
+  switchEnabled && process.env["YOMAWARI_E2E_ACCOUNT_STATIC_UNIVERSE"] === "1";
 const switchScopes = preferencesEnabled
   ? [ESI_SCOPE_READ_LOCATION, ...ANSIBLEX_SCOPES]
   : [ESI_SCOPE_READ_LOCATION];
@@ -152,6 +154,7 @@ const app =
   local?.app ??
   createLocalAccountSwitchFixture(container, {
     ...options,
+    ...(staticUniverseEnabled ? { experimentalStaticUniverseMap: true } : {}),
     ...(preferencesEnabled
       ? { experimentalSharedSettings: true, experimentalCharacterAnsiblex: true }
       : {}),

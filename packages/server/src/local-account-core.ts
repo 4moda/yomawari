@@ -46,6 +46,7 @@ import type { LocalAccountRoster } from "./presentation/identity/local-account-r
 export type LocalAccountCoreOptions = Pick<AppAuth, "webUrl" | "secureCookies"> & {
   readonly experimentalSharedSettings?: true;
   readonly experimentalCharacterAnsiblex?: true;
+  readonly experimentalStaticUniverseMap?: true;
 };
 
 /** Explicit isolated local core. It does not resolve or mount the default app/transport. */
@@ -56,6 +57,7 @@ export function createLocalAccountCore(
     secureCookies,
     experimentalSharedSettings,
     experimentalCharacterAnsiblex,
+    experimentalStaticUniverseMap,
   }: LocalAccountCoreOptions,
 ) {
   const sso = container.resolve(EVE_SSO_TOKEN);
@@ -169,6 +171,9 @@ export function createLocalAccountCore(
                 rosterAvailable: true as const,
                 selectionGeneration: selected.generation,
                 ...(settingsStore !== null ? { sharedSettingsAvailable: true as const } : {}),
+                ...(experimentalStaticUniverseMap === true
+                  ? { staticUniverseMapAvailable: true as const }
+                  : {}),
                 ...(experimentalCharacterAnsiblex
                   ? { characterAnsiblexAvailable: true as const }
                   : {}),

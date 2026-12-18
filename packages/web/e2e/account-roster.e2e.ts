@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 const switchPath = "/api/v1/sessions/current/active-character";
 const switchFixture = process.env["YOMAWARI_E2E_ACCOUNT_SWITCH"] === "1";
+const staticUniverseFixture = process.env["YOMAWARI_E2E_ACCOUNT_STATIC_UNIVERSE"] === "1";
 const preferencesFixture = process.env["YOMAWARI_E2E_ACCOUNT_PREFERENCES"] === "1";
 const rosterFixture = process.env["YOMAWARI_E2E_ACCOUNT_ROSTER"] === "1";
 
@@ -143,12 +144,17 @@ test("switches the actual fixture identity and Location without changing the bro
   page,
   baseURL,
 }) => {
-  test.skip(!switchFixture || preferencesFixture, "Requires the isolated switch-only fixture");
+  test.skip(
+    !switchFixture || preferencesFixture || staticUniverseFixture,
+    "Requires the isolated switch-only fixture",
+  );
   await keepRequestsLocal(page, baseURL);
   const apiPaths = new Set<string>();
+  const staticRequests: string[] = [];
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
     if (path.startsWith("/api/") || path.startsWith("/killmails/")) apiPaths.add(path);
+    if (path === "/data/universe.json") staticRequests.push(path);
   });
   await page.goto("/");
   await page.getByRole("link", { name: /log in/i }).click();
@@ -220,6 +226,7 @@ test("switches the actual fixture identity and Location without changing the bro
   await expect(feed.distance).toHaveValue("1");
   await expect(feed.rows).toHaveText(["West Haven"]);
   expect((await currentCookie(page)) === browserSession).toBe(true);
+  expect(staticRequests).toEqual([]);
   expect(
     [...apiPaths].every((path) =>
       [
@@ -239,7 +246,10 @@ test("reloads an authoritative generation after a real 409 and waits for an expl
   page,
   baseURL,
 }) => {
-  test.skip(!switchFixture || preferencesFixture, "Requires the isolated switch-only fixture");
+  test.skip(
+    !switchFixture || preferencesFixture || staticUniverseFixture,
+    "Requires the isolated switch-only fixture",
+  );
   await keepRequestsLocal(page, baseURL);
   await page.goto("/");
   await page.getByRole("link", { name: /log in/i }).click();
@@ -284,7 +294,10 @@ test("reconciles a lost switch response without requesting the old location agai
   page,
   baseURL,
 }) => {
-  test.skip(!switchFixture || preferencesFixture, "Requires the isolated switch-only fixture");
+  test.skip(
+    !switchFixture || preferencesFixture || staticUniverseFixture,
+    "Requires the isolated switch-only fixture",
+  );
   await keepRequestsLocal(page, baseURL);
   await page.goto("/");
   await page.getByRole("link", { name: /log in/i }).click();
@@ -325,7 +338,10 @@ test("clears Map and distance on visibility return and ignores a delayed old cha
   page,
   baseURL,
 }) => {
-  test.skip(!switchFixture || preferencesFixture, "Requires the isolated switch-only fixture");
+  test.skip(
+    !switchFixture || preferencesFixture || staticUniverseFixture,
+    "Requires the isolated switch-only fixture",
+  );
   await keepRequestsLocal(page, baseURL);
   await page.goto("/");
   await page.getByRole("link", { name: /log in/i }).click();
@@ -405,4 +421,125 @@ test("clears Map and distance on visibility return and ignores a delayed old cha
   await oldFinished;
   await expect(marker).not.toHaveText(/Test Pilot/);
   expect((await currentCookie(page)) === browserSession).toBe(true);
+});
+
+test("uses the real static universe with guarded fixture locations, not a Feed", async ({
+  page,
+  baseURL,
+}) => {
+  test.skip(
+    !switchFixture || !staticUniverseFixture || preferencesFixture,
+    "Requires the isolated static-universe switch fixture",
+  );
+  await keepRequestsLocal(page, baseURL);
+  const apiPaths = new Set<string>();
+  const sockets: string[] = [];
+  page.on("websocket", (socket) => sockets.push(socket.url()));
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/") || path.startsWith("/killmails/") || path.startsWith("/data/"))
+      apiPaths.add(path);
+  });
+  await page.goto("/");
+  await page.evaluate(() => {
+    localStorage.setItem("yomawari.map-view", '{"k":3,"x":10,"y":20}');
+  });
+  const universe = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/data/universe.json",
+  );
+  await page.getByRole("link", { name: /log in/i }).click();
+  expect((await universe).ok()).toBe(true);
+  const alpha = page.getByLabel("Characters: Test Pilot");
+  const bravo = page.getByLabel("Characters: Second Pilot");
+  const marker = page.getByTestId("pilot-marker");
+  await expect(page.getByText("Current location: Jita")).toBeVisible();
+  await expect(marker).toHaveText(/Test Pilot/);
+  await expect(marker).toHaveAttribute("transform", "translate(4853.4 3322.5)");
+  await expect(marker).toBeInViewport();
+  await expect(page.getByText(/Feed, standings and Intel are not available/)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Recent reports" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Shared Settings preview" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Ansiblex jump bridges" })).toHaveCount(0);
+  const cookie = await currentCookie(page);
+  await alpha.click();
+  await addSecond(page);
+  await alpha.click();
+  await page.getByRole("button", { name: "Switch to Second Pilot" }).click();
+  await expect(bravo).toBeFocused();
+  await expect(page.getByText("Current location: Amarr")).toBeVisible();
+  await expect(marker).toHaveText(/Second Pilot/);
+  await expect(marker).toHaveAttribute("transform", "translate(4527.7 5423.5)");
+  await expect(marker).toBeInViewport();
+
+  let release = () => {};
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let ready = () => {};
+  const received = new Promise<void>((resolve) => {
+    ready = resolve;
+  });
+  let finish = () => {};
+  const finished = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  let oldStatus: number | undefined;
+  await page.route(
+    "**/api/v1/characters/90000002/location",
+    async (route) => {
+      const response = await route.fetch();
+      oldStatus = response.status();
+      ready();
+      await delayed;
+      await route.fulfill({ response }).catch(() => {});
+      finish();
+    },
+    { times: 1 },
+  );
+
+  try {
+    await setVisibility(page, "hidden");
+    await expect(marker).toHaveCount(0);
+    await expect(page.getByText("Current location: Amarr")).toHaveCount(0);
+    await setVisibility(page, "visible");
+    await received;
+    expect(oldStatus).toBe(200);
+    await expect(marker).toHaveCount(0);
+    await bravo.click();
+    await page.getByRole("button", { name: "Switch to Test Pilot" }).click();
+    await expect(alpha).toBeFocused();
+    await expect(page.getByText("Current location: Jita")).toBeVisible();
+    await expect(marker).toHaveText(/Test Pilot/);
+    await expect(marker).toBeInViewport();
+  } finally {
+    release();
+  }
+  await finished;
+  await expect(page.getByText("Current location: Amarr")).toHaveCount(0);
+  await expect(marker).toHaveText(/Test Pilot/);
+
+  await page.route("**/api/v1/characters/90000001/location", (route) => route.abort("failed"), {
+    times: 1,
+  });
+  await setVisibility(page, "hidden");
+  await setVisibility(page, "visible");
+  await expect(page.getByText("Could not load the selected character’s location.")).toBeVisible();
+  await expect(marker).toHaveCount(0);
+  await expect(page.getByText("Current location: Jita")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Recent reports" })).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("yomawari.map-view"))).toBe(
+    '{"k":3,"x":10,"y":20}',
+  );
+  expect((await currentCookie(page)) === cookie).toBe(true);
+  expect(sockets).toEqual([]);
+  expect([...apiPaths].sort()).toEqual([
+    "/api/auth/callback",
+    "/api/auth/login",
+    "/api/v1/characters/90000001/location",
+    "/api/v1/characters/90000002/location",
+    "/api/v1/sessions/current",
+    switchPath,
+    "/api/v1/sessions/current/characters",
+    "/data/universe.json",
+  ]);
 });

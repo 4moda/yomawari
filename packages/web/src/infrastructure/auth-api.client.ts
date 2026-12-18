@@ -23,6 +23,7 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
     selectionGeneration: z.number().int().nonnegative().optional().catch(undefined),
     sharedSettingsAvailable: z.literal(true).optional().catch(undefined),
     characterAnsiblexAvailable: z.literal(true).optional().catch(undefined),
+    staticUniverseMapAvailable: z.literal(true).optional().catch(undefined),
     session: z
       .object({
         characterId: z.number().int().positive(),
@@ -39,6 +40,7 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
       selectionGeneration,
       sharedSettingsAvailable,
       characterAnsiblexAvailable,
+      staticUniverseMapAvailable,
       ...me
     }) => {
       const verified =
@@ -52,6 +54,7 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
         ...(verified ? { selectionGeneration } : {}),
         ...(verified && sharedSettingsAvailable ? { sharedSettingsAvailable } : {}),
         ...(verified && characterAnsiblexAvailable ? { characterAnsiblexAvailable } : {}),
+        ...(verified && staticUniverseMapAvailable ? { staticUniverseMapAvailable } : {}),
       };
     },
   );

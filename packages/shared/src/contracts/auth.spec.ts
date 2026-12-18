@@ -45,6 +45,7 @@ describe("AuthMeResponse", () => {
       readonly selectionGeneration?: number;
       readonly sharedSettingsAvailable?: true;
       readonly characterAnsiblexAvailable?: true;
+      readonly staticUniverseMapAvailable?: true;
       readonly eventStream?: { readonly url: string; readonly expiresAt: string } | null;
       readonly session: {
         readonly characterId: number;

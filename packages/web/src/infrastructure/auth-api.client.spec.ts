@@ -80,13 +80,20 @@ describe("AuthApiClient", () => {
     const baseValue = await inspect(base);
     expect(baseValue).not.toHaveProperty("sharedSettingsAvailable");
     expect(baseValue).not.toHaveProperty("characterAnsiblexAvailable");
+    expect(baseValue).not.toHaveProperty("staticUniverseMapAvailable");
     const settings = await inspect({
       ...base,
       sharedSettingsAvailable: true,
       characterAnsiblexAvailable: "true",
+      staticUniverseMapAvailable: "true",
     });
     expect(settings).toHaveProperty("sharedSettingsAvailable", true);
     expect(settings).not.toHaveProperty("characterAnsiblexAvailable");
+    expect(settings).not.toHaveProperty("staticUniverseMapAvailable");
+    const map = await inspect({ ...base, staticUniverseMapAvailable: true });
+    expect(map).toHaveProperty("staticUniverseMapAvailable", true);
+    expect(map).not.toHaveProperty("sharedSettingsAvailable");
+    expect(map).not.toHaveProperty("characterAnsiblexAvailable");
     const ansiblex = await inspect({
       ...base,
       sharedSettingsAvailable: 1,
@@ -97,11 +104,13 @@ describe("AuthApiClient", () => {
     const invalid = await inspect({
       ...base,
       selectionGeneration: -1,
+      staticUniverseMapAvailable: true,
       sharedSettingsAvailable: true,
       characterAnsiblexAvailable: true,
     });
     expect(invalid).not.toHaveProperty("sharedSettingsAvailable");
     expect(invalid).not.toHaveProperty("characterAnsiblexAvailable");
+    expect(invalid).not.toHaveProperty("staticUniverseMapAvailable");
   });
 
   it.each([

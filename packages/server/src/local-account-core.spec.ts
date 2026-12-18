@@ -169,6 +169,7 @@ describe("explicit local account HTTP host", () => {
         session: { characterId: A },
         selectionGeneration: 0,
       });
+      expect(me).not.toHaveProperty("staticUniverseMapAvailable");
       expect(me).not.toHaveProperty("eventStream");
       expect(JSON.stringify(me)).not.toContain("fixture-refresh");
       expect(await (await request(locationPath(A), { headers })).json()).toEqual({
