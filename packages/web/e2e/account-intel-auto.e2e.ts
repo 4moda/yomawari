@@ -99,21 +99,31 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
   const start = intel.getByRole("button", { name: "Start automatic Intel reading" });
   const pause = intel.getByRole("button", { name: "Pause automatic Intel reading" });
   const rows = intel.getByRole("listitem");
-  const sample = async (count: number) =>
-    appendIntelLog(
+  const sample = async (
+    count: number,
+    listener = { id: 90000002, name: "Second Pilot" },
+    stamp?: string,
+  ) => {
+    const time = stamp ?? (await page.evaluate(() => new Date().toISOString()));
+    await appendIntelLog(
       page,
       "Fixture example",
       [
         {
-          time: await page.evaluate(() => new Date().toISOString()),
+          time,
           speaker: "Private Fixture Speaker",
-          text: `Jita +${String(count)} PRIVATE-CANARY`,
+          text: "Jita +" + String(count) + " PRIVATE-CANARY",
         },
       ],
-      90000002,
-      "Second Pilot",
+      listener.id,
+      listener.name,
     );
-  await sample(2);
+    return time;
+  };
+  const alpha = { id: 90000001, name: "Test Pilot" };
+  const warning = intel.getByText("Nearby Intel in Jita for Second Pilot (stargates only).");
+  const baseline = await sample(2);
+  await sample(2, alpha, baseline);
   await intel.getByRole("button", { name: "Choose Intel log folder" }).click();
   await intel.getByRole("checkbox", { name: "Second Pilot" }).check();
   await intel.getByRole("checkbox", { name: "Test Pilot" }).check();
@@ -128,7 +138,8 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
   });
   await start.click();
   await expect(rows).toHaveCount(1);
-  await expect(rows).toHaveText(/Second Pilot.*2 reported/);
+  await expect(rows).toHaveText(/Test Pilot.*Second Pilot.*2 reported/);
+  await expect(warning).toHaveCount(0);
   await expect(verifiedLocal).toBeVisible();
   await expect(offlineLocal).toBeVisible();
   await feed.getByRole("tab", { name: "Second Pilot" }).click();
@@ -137,9 +148,37 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toHaveText(/Second Pilot.*4 reported/);
   await expect(active).toBeVisible();
+  await expect(warning).toHaveCount(0); // First automatic scan is a baseline.
+  await page.clock.fastForward(1_100);
+  const liveStamp = await sample(7, alpha);
+  await page.clock.fastForward(5_000);
+  await expect(warning).toHaveCount(1); // A observed it; only B has a confirmed nearby position.
+  await expect(rows.first()).toHaveText(/Test Pilot.*7 reported/);
+  await sample(7, undefined, liveStamp);
+  await page.clock.fastForward(5_000);
+  await expect(rows.first()).toHaveText(/Test Pilot.*Second Pilot.*7 reported/);
+  await expect(warning).toHaveCount(1);
+
+  const statusIntel = async (text: string) => {
+    await appendIntelLog(
+      page,
+      "Fixture example",
+      [{ time: await page.evaluate(() => new Date().toISOString()), text: "Jita " + text }],
+      alpha.id,
+      alpha.name,
+    );
+    await page.clock.fastForward(5_000);
+  };
+  await statusIntel("nv");
+  await expect(rows.first()).toHaveText(/not visible/i);
+  await expect(warning).toHaveCount(1);
+  await statusIntel("clr");
+  await expect(rows.first()).toHaveText(/clear/i);
+  await expect(warning).toHaveCount(0);
 
   await visibility(page, "hidden");
   await expect(rows).toHaveCount(0);
+  await expect(warning).toHaveCount(0);
   await expect(verifiedLocal).toHaveCount(0);
   const beforeHide = await countReads();
   await sample(5);
@@ -148,16 +187,17 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
   await visibility(page, "visible");
   await expect(intel.getByRole("checkbox", { name: "Second Pilot" })).toBeChecked();
   await page.clock.fastForward(5_000);
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(6);
   await expect(verifiedLocal).toBeVisible();
   await expect(rows.first()).toHaveText(/5 reported/);
+  await expect(warning).toHaveCount(0);
   await expect(rows.filter({ hasText: /2 reported/ })).toHaveCount(1);
 
   await active.click();
   await page.getByRole("button", { name: "Switch to Second Pilot" }).click();
   await expect(page.getByLabel("Characters: Second Pilot")).toBeVisible();
   await expect(pause).toBeVisible();
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(6);
   await expect(verifiedLocal).toBeVisible();
 
   // Authorization becomes temporarily unavailable without a visibility or actor change.
@@ -182,7 +222,7 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
   await page.clock.fastForward(10_000);
   expect(await countReads()).toBe(beforePause);
   await start.click();
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(6);
   await expect(pause).toBeVisible();
   await monitor.evaluate(({ deny }) => {
     deny();

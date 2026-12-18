@@ -33,7 +33,11 @@ export interface RosterIntelReport {
 }
 
 type ScanResult =
-  | { readonly kind: "ok"; readonly reports: readonly RosterIntelReport[] }
+  | {
+      readonly kind: "ok";
+      readonly reports: readonly RosterIntelReport[];
+      readonly newlyAppendedIds: readonly number[];
+    }
   | { readonly kind: "permission" | "limit" | "read" | "stale" };
 
 const normalize = (value: string) => value.trim().toLowerCase();
@@ -43,6 +47,7 @@ const NO_NAMES = new Set<string>();
 type Observation = Omit<RosterIntelReport, "id" | "observerIds"> & {
   readonly key: string;
   readonly observerId: number;
+  readonly appended: boolean;
 };
 
 interface StreamEntry {
@@ -98,19 +103,24 @@ function mergeStream(
   }
   for (const [index, { key }] of entries.entries()) remember(key, index);
   let nextId = lastId;
-  for (const { key, observerId, ...report } of observations) {
+  const appendedIds = new Set<number>();
+  for (const { key, observerId, appended, ...report } of observations) {
     const index = byKey
       .get(key)
       ?.find((item) => !entries[item]?.report.observerIds.includes(observerId));
     const match = index === undefined ? undefined : entries[index];
     if (match !== undefined && index !== undefined) {
+      // If the event is also in a baseline batch, do not treat it as newly seen live Intel.
+      if (!appended) appendedIds.delete(match.report.id);
       entries[index] = {
         key,
         report: { ...match.report, observerIds: [...match.report.observerIds, observerId] },
       };
     } else {
       remember(key, entries.length);
-      entries.push({ key, report: { ...report, id: ++nextId, observerIds: [observerId] } });
+      const id = ++nextId;
+      if (appended) appendedIds.add(id);
+      entries.push({ key, report: { ...report, id, observerIds: [observerId] } });
     }
   }
   return {
@@ -121,6 +131,7 @@ function mergeStream(
       )
       .slice(0, MAX_REPORTS),
     nextId,
+    appendedIds,
   };
 }
 
@@ -168,7 +179,8 @@ export class ReadRosterIntel {
       monitored.map(({ characterId, characterName }) => [characterId, characterName]),
     );
     const channels = new Set(intelChannels.map(normalize));
-    if (watched.size === 0 || channels.size === 0) return { kind: "ok", reports: [] };
+    if (watched.size === 0 || channels.size === 0)
+      return { kind: "ok", reports: [], newlyAppendedIds: [] };
     const now = this.now();
     const names = await this.folder.fileNames();
     if (cancelled()) return { kind: "stale" };
@@ -196,7 +208,8 @@ export class ReadRosterIntel {
       if (files.length > MAX_FILES) return { kind: "limit" };
     }
     const observed: Observation[] = [];
-    const cursors = new Map(this.cursors);
+    const presentFiles = new Set(files.map(({ name }) => name));
+    const cursors = new Map([...this.cursors].filter(([name]) => presentFiles.has(name)));
     for (const { name, characterId, listener, channel } of files) {
       if (cancelled()) return { kind: "stale" };
       const file = await this.folder.read(name);
@@ -210,6 +223,7 @@ export class ReadRosterIntel {
       if (identity === null) continue;
       const previous = offset !== undefined && offset <= end ? offset : 0;
       const start = Math.max(previous, end - TAIL_BYTES);
+      const appended = offset !== undefined && offset <= end && start === offset;
       let text = decodeLog(await file.slice(start, end).arrayBuffer());
       if (cancelled()) return { kind: "stale" };
       let skipped = 0;
@@ -240,6 +254,7 @@ export class ReadRosterIntel {
           observed.push({
             key: JSON.stringify([identity, line.timestamp, line.speaker, line.text]),
             observerId: characterId,
+            appended,
             systemId,
             observedAt: line.timestamp,
             status,
@@ -257,6 +272,9 @@ export class ReadRosterIntel {
     return {
       kind: "ok",
       reports: this.#stream.map(({ report }) => report),
+      newlyAppendedIds: this.#stream.flatMap(({ report }) =>
+        updated.appendedIds.has(report.id) ? [report.id] : [],
+      ),
     };
   }
 }

@@ -315,6 +315,7 @@
     "rosterIntelMonitorOff": "Automatic Intel reading is off.",
     "rosterIntelLocalConfirmed": "{{characterName}}: Local position confirmed in {{system}}.",
     "rosterIntelLocalUnverified": "{{characterName}}: Current Local position not verified.",
+    "rosterIntelNearbyWarning": "Nearby Intel in {{system}} for {{targets}} (stargates only).",
     "rosterIntelChoose": "Choose Intel log folder",
     "rosterIntelAllow": "Allow Intel folder reading",
     "rosterIntelCharacters": "Monitor these characters",

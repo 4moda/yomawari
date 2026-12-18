@@ -14,6 +14,10 @@ import {
   type RosterIntelReport,
 } from "../../application/read-roster-intel.usecase";
 import {
+  advanceRosterIntelWarnings,
+  type RosterIntelWarning,
+} from "../../application/roster-intel-warning.usecase";
+import {
   intelPageVisible,
   useRosterIntelAuthorization,
 } from "../hooks/use-roster-intel-authorization.hook";
@@ -48,6 +52,7 @@ export function RosterIntelPreview({
   const settings = useSettingsApi();
   const universe = useUniverse();
   const systems = universe.status === "ok" ? universe.value.systems : null;
+  const stargates = universe.status === "ok" ? universe.value.stargates : null;
   const folder = logs.folder;
   const proof = useRosterIntelAuthorization(api, settings, session, suspended);
   const authorized = typeof proof === "string" ? null : proof;
@@ -60,6 +65,13 @@ export function RosterIntelPreview({
   const [positionProof, setPositionProof] = useState<{
     readonly context: PositionContext;
     readonly positions: readonly RosterLocalPosition[];
+  } | null>(null);
+  const alertEpoch = useRef<{ readonly context: PositionContext; readonly since: number } | null>(
+    null,
+  );
+  const [visualWarnings, setVisualWarnings] = useState<{
+    readonly context: PositionContext;
+    readonly warnings: readonly RosterIntelWarning[];
   } | null>(null);
   const [problem, setProblem] = useState<"permission" | "limit" | "read" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -102,6 +114,7 @@ export function RosterIntelPreview({
           selected.map(({ characterId, characterName }) => [characterId, characterName]),
           authorized.channels,
           authorized.minutes,
+          authorized.alertJumps,
         ]);
   useLayoutEffect(
     () => () => {
@@ -126,6 +139,7 @@ export function RosterIntelPreview({
       : null;
     setPositionContext(nextPositionContext);
     setPositionProof(null);
+    setVisualWarnings(null);
   }
   const positionContext = nextPositionContext;
   const committedPositionContext = useRef<PositionContext | null>(null);
@@ -133,6 +147,7 @@ export function RosterIntelPreview({
     committedPositionContext.current = positionContext;
     return () => {
       committedPositionContext.current = null;
+      alertEpoch.current = null;
     };
   }, [positionContext]);
 
@@ -141,7 +156,9 @@ export function RosterIntelPreview({
     const clearWhenHidden = () => {
       if (!intelPageVisible()) {
         scan.current?.abort();
+        alertEpoch.current = null;
         setPositionProof(null);
+        setVisualWarnings(null);
       }
     };
     document.addEventListener("visibilitychange", clearWhenHidden);
@@ -172,7 +189,9 @@ export function RosterIntelPreview({
 
   function pause() {
     scan.current?.abort();
+    alertEpoch.current = null;
     setPositionProof(null);
+    setVisualWarnings(null);
     setMonitoring(false);
   }
   const names = useMemo(() => new Map(systems?.map(({ id, name }) => [id, name])), [systems]);
@@ -189,7 +208,15 @@ export function RosterIntelPreview({
     localPositions.map(({ characterId, systemId }) => [characterId, names.get(systemId)]),
   );
 
-  async function read() {
+  const currentWarningTargets = new Map(
+    localPositions.map(({ characterId, systemId }) => [characterId, systemId]),
+  );
+  const warnings =
+    monitoring && visualWarnings !== null && visualWarnings.context === positionContext
+      ? visualWarnings.warnings
+      : [];
+
+  async function read(automatic = false) {
     if (!canRead || scan.current !== null || !intelPageVisible()) return;
     const attempt = new AbortController();
     const isCurrent = () => !attempt.signal.aborted && intelPageVisible();
@@ -208,6 +235,8 @@ export function RosterIntelPreview({
         setProblem(result.kind);
         setObservations(null);
         setPositionProof(null);
+        setVisualWarnings(null);
+        alertEpoch.current = null;
         setMonitoring(false);
         return;
       }
@@ -221,7 +250,28 @@ export function RosterIntelPreview({
         systems,
         positionCurrent,
       );
-      if (positionCurrent()) setPositionProof({ context: positionContext, positions });
+      if (!positionCurrent()) return;
+      setPositionProof({ context: positionContext, positions });
+      if (!automatic || stargates === null) return;
+      const epoch = alertEpoch.current;
+      const now = Date.now();
+      if (epoch?.context !== positionContext) {
+        // The first successful foreground scan is a baseline, including after recovery.
+        alertEpoch.current = { context: positionContext, since: now };
+        return;
+      }
+      const maxJumps = authorized.alertJumps;
+      setVisualWarnings((previous) => ({
+        context: positionContext,
+        warnings: advanceRosterIntelWarnings(
+          previous?.context === positionContext ? previous.warnings : [],
+          result,
+          localPositions,
+          positions,
+          stargates,
+          { since: epoch.since, now, maxJumps },
+        ),
+      }));
     } finally {
       scan.current = null;
       setBusy(false);
@@ -231,7 +281,7 @@ export function RosterIntelPreview({
   const tick = useRef<() => void>(() => {});
   useLayoutEffect(() => {
     tick.current = () => {
-      void read();
+      void read(true);
     };
   });
   useEffect(() => {
@@ -375,6 +425,27 @@ export function RosterIntelPreview({
           </p>
         );
       })}
+      <div role="status">
+        {warnings.flatMap(({ eventId, systemId, targets }) => {
+          const system = names.get(systemId);
+          const targetNames = selected
+            .filter(({ characterId }) =>
+              targets.some(
+                (target) =>
+                  target.characterId === characterId &&
+                  currentWarningTargets.get(characterId) === target.localSystemId,
+              ),
+            )
+            .map(({ characterName }) => characterName);
+          return system === undefined || targetNames.length === 0
+            ? []
+            : [
+                <p key={eventId}>
+                  {t("auth.rosterIntelNearbyWarning", { system, targets: targetNames.join(", ") })}
+                </p>,
+              ];
+        })}
+      </div>
       <ol>
         {items.map(({ id, observerIds, systemId, observedAt, status: kind, count }) => {
           const observers = selected
