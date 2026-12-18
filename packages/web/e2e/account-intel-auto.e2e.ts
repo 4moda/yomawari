@@ -29,6 +29,7 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
     );
   await page.context().routeWebSocket("**/*", (socket) => socket.close());
   await useSyntheticLogFolder(page);
+  await page.clock.install();
 
   await page.goto("/");
   await page.getByRole("link", { name: /log in/i }).click();
@@ -40,16 +41,30 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
   );
   await page.getByRole("button", { name: "Add character" }).click();
   await added;
-  await page.route("**/api/v1/sessions/current/online-locations", (route) =>
+  await page.route("**/api/v1/sessions/current/online-locations", async (route) =>
     route.fulfill({
       json: {
-        observedAt: new Date().toISOString(),
+        observedAt: await page.evaluate(() => new Date().toISOString()),
         markers: [{ characterId: 90000002, characterName: "Second Pilot", systemId: 30002187 }],
       },
     }),
   );
   await visibility(page, "visible");
   await expect(page.getByTestId("pilot-marker")).toHaveText(/Second Pilot/);
+
+  const localTime = await page.evaluate(() => new Date().toISOString());
+  for (const [id, name] of [
+    [90000001, "Test Pilot"],
+    [90000002, "Second Pilot"],
+  ] as const) {
+    await appendIntelLog(
+      page,
+      "Local",
+      [{ time: localTime, speaker: "EVE System", text: "Channel changed to Local : Jita" }],
+      id,
+      name,
+    );
+  }
 
   const monitor = await page.evaluateHandle(() => {
     let permitted = true;
@@ -79,7 +94,6 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
     };
   });
   const countReads = () => monitor.evaluate(({ listings }) => listings());
-  await page.clock.install();
   const intel = page.getByRole("region", { name: "Local Intel preview" });
   const feed = page.getByRole("region", { name: "Unclassified latest reports" });
   const start = intel.getByRole("button", { name: "Start automatic Intel reading" });
@@ -102,6 +116,9 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
   await sample(2);
   await intel.getByRole("button", { name: "Choose Intel log folder" }).click();
   await intel.getByRole("checkbox", { name: "Second Pilot" }).check();
+  await intel.getByRole("checkbox", { name: "Test Pilot" }).check();
+  const verifiedLocal = intel.getByText("Second Pilot: Local position confirmed in Jita.");
+  const offlineLocal = intel.getByText("Test Pilot: Current Local position not verified.");
   await page.clock.fastForward(6_000);
   expect(await countReads()).toBe(0);
 
@@ -112,6 +129,8 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
   await start.click();
   await expect(rows).toHaveCount(1);
   await expect(rows).toHaveText(/Second Pilot.*2 reported/);
+  await expect(verifiedLocal).toBeVisible();
+  await expect(offlineLocal).toBeVisible();
   await feed.getByRole("tab", { name: "Second Pilot" }).click();
   await sample(4);
   await page.clock.fastForward(5_000);
@@ -121,6 +140,7 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
 
   await visibility(page, "hidden");
   await expect(rows).toHaveCount(0);
+  await expect(verifiedLocal).toHaveCount(0);
   const beforeHide = await countReads();
   await sample(5);
   await page.clock.fastForward(15_000);
@@ -129,6 +149,7 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
   await expect(intel.getByRole("checkbox", { name: "Second Pilot" })).toBeChecked();
   await page.clock.fastForward(5_000);
   await expect(rows).toHaveCount(3);
+  await expect(verifiedLocal).toBeVisible();
   await expect(rows.first()).toHaveText(/5 reported/);
   await expect(rows.filter({ hasText: /2 reported/ })).toHaveCount(1);
 
@@ -137,6 +158,24 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
   await expect(page.getByLabel("Characters: Second Pilot")).toBeVisible();
   await expect(pause).toBeVisible();
   await expect(rows).toHaveCount(3);
+  await expect(verifiedLocal).toBeVisible();
+
+  // Authorization becomes temporarily unavailable without a visibility or actor change.
+  let settingsUnavailable = true;
+  await page.route("**/api/v1/characters/*/settings", (route) =>
+    settingsUnavailable ? route.fulfill({ status: 503 }) : route.fallback(),
+  );
+  await page.clock.fastForward(30_000);
+  await expect(
+    intel.getByText("Could not verify characters and saved Intel channels."),
+  ).toBeVisible();
+  await expect(verifiedLocal).toHaveCount(0);
+  settingsUnavailable = false;
+  await page.clock.fastForward(30_000);
+  await expect(intel.getByRole("checkbox", { name: "Second Pilot" })).toBeChecked();
+  await expect(verifiedLocal).toHaveCount(0);
+  await page.clock.fastForward(5_000);
+  await expect(verifiedLocal).toBeVisible();
 
   await pause.click();
   const beforePause = await countReads();
@@ -152,6 +191,7 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
   await expect(intel.getByText("Permission to read the Intel folder is missing.")).toBeVisible();
   await expect(rows).toHaveCount(0);
   await expect(start).toBeDisabled();
+  await expect(verifiedLocal).toHaveCount(0);
 
   await page.getByRole("button", { name: "Log out", exact: true }).click();
   await expect(intel).toHaveCount(0);

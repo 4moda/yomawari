@@ -6,6 +6,10 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "re
 import { useTranslation } from "react-i18next";
 import type { AuthApi } from "../../application/auth-api.port";
 import {
+  readRosterLocalPositions,
+  type RosterLocalPosition,
+} from "../../application/read-local-move.usecase";
+import {
   ReadRosterIntel,
   type RosterIntelReport,
 } from "../../application/read-roster-intel.usecase";
@@ -17,6 +21,12 @@ import { useUniverse } from "../hooks/use-universe.hook";
 import { useIntelLogs } from "../providers/intel-logs.provider";
 import { useSettingsApi } from "../providers/settings-api.provider";
 
+interface PositionContext {
+  readonly reader: ReadRosterIntel;
+  readonly readScope: string;
+  readonly online: ReadonlySet<number>;
+}
+
 const MONITOR_MS = 5_000;
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium" });
 
@@ -25,10 +35,12 @@ export function RosterIntelPreview({
   session,
   suspended,
   api,
+  onlineCharacterIds,
 }: {
   readonly session: AuthSession;
   readonly suspended: boolean;
   readonly api: AuthApi;
+  readonly onlineCharacterIds: ReadonlySet<number>;
 }) {
   const { t } = useTranslation();
   const heading = useId();
@@ -44,6 +56,10 @@ export function RosterIntelPreview({
   const [observations, setObservations] = useState<{
     reader: ReadRosterIntel;
     items: readonly RosterIntelReport[];
+  } | null>(null);
+  const [positionProof, setPositionProof] = useState<{
+    readonly context: PositionContext;
+    readonly positions: readonly RosterLocalPosition[];
   } | null>(null);
   const [problem, setProblem] = useState<"permission" | "limit" | "read" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -93,9 +109,70 @@ export function RosterIntelPreview({
     },
     [reader, readScope],
   );
+  const [storedPositionContext, setPositionContext] = useState<PositionContext | null>(null);
+  const positionAvailable =
+    reader !== null && readScope !== null && !logs.needsPermission && problem !== "permission";
+  let nextPositionContext = storedPositionContext;
+  if (
+    positionAvailable
+      ? storedPositionContext?.reader !== reader ||
+        storedPositionContext.readScope !== readScope ||
+        storedPositionContext.online !== onlineCharacterIds
+      : storedPositionContext !== null
+  ) {
+    // A later healthy authorization with identical roster contents is a new proof epoch.
+    nextPositionContext = positionAvailable
+      ? { reader, readScope, online: onlineCharacterIds }
+      : null;
+    setPositionContext(nextPositionContext);
+    setPositionProof(null);
+  }
+  const positionContext = nextPositionContext;
+  const committedPositionContext = useRef<PositionContext | null>(null);
+  useLayoutEffect(() => {
+    committedPositionContext.current = positionContext;
+    return () => {
+      committedPositionContext.current = null;
+    };
+  }, [positionContext]);
+
+  // Drop any old proof on hide even when the scan was manual. A fresh read is required on return.
+  useEffect(() => {
+    const clearWhenHidden = () => {
+      if (!intelPageVisible()) {
+        scan.current?.abort();
+        setPositionProof(null);
+      }
+    };
+    document.addEventListener("visibilitychange", clearWhenHidden);
+    return () => {
+      document.removeEventListener("visibilitychange", clearWhenHidden);
+    };
+  }, []);
+  useEffect(() => {
+    if (!positionProof?.positions.length) return;
+    const expiry = Math.min(...positionProof.positions.map(({ expiresAt }) => expiresAt));
+    const timer = setTimeout(
+      () => {
+        setPositionProof((current) =>
+          current === positionProof
+            ? {
+                ...current,
+                positions: current.positions.filter(({ expiresAt }) => expiresAt > Date.now()),
+              }
+            : current,
+        );
+      },
+      Math.max(0, expiry - Date.now()),
+    );
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [positionProof]);
 
   function pause() {
     scan.current?.abort();
+    setPositionProof(null);
     setMonitoring(false);
   }
   const names = useMemo(() => new Map(systems?.map(({ id, name }) => [id, name])), [systems]);
@@ -104,9 +181,18 @@ export function RosterIntelPreview({
       ? observations.items
       : [];
 
+  const localPositions =
+    positionProof !== null && positionProof.context === positionContext && problem === null
+      ? positionProof.positions
+      : [];
+  const positionByCharacter = new Map(
+    localPositions.map(({ characterId, systemId }) => [characterId, names.get(systemId)]),
+  );
+
   async function read() {
     if (!canRead || scan.current !== null || !intelPageVisible()) return;
     const attempt = new AbortController();
+    const isCurrent = () => !attempt.signal.aborted && intelPageVisible();
     scan.current = attempt;
     setBusy(true);
     setProblem(null);
@@ -117,17 +203,25 @@ export function RosterIntelPreview({
         authorized.minutes,
         attempt.signal,
       );
-      if (attempt.signal.aborted || result.kind === "stale") return;
+      if (!isCurrent() || result.kind === "stale") return;
       if (result.kind !== "ok") {
         setProblem(result.kind);
         setObservations(null);
+        setPositionProof(null);
         setMonitoring(false);
         return;
       }
-      setObservations({
-        reader,
-        items: result.reports,
-      });
+      setObservations({ reader, items: result.reports });
+      if (folder === null || systems === null || positionContext === null) return;
+      const positionCurrent = () =>
+        isCurrent() && committedPositionContext.current === positionContext;
+      const positions = await readRosterLocalPositions(
+        folder,
+        selected.filter(({ characterId }) => positionContext.online.has(characterId)),
+        systems,
+        positionCurrent,
+      );
+      if (positionCurrent()) setPositionProof({ context: positionContext, positions });
     } finally {
       scan.current = null;
       setBusy(false);
@@ -271,6 +365,16 @@ export function RosterIntelPreview({
         )}
       </p>
       {status && <p role="status">{t(status)}</p>}
+      {selected.map(({ characterId, characterName }) => {
+        const system = positionByCharacter.get(characterId);
+        return (
+          <p key={characterId}>
+            {system === undefined
+              ? t("auth.rosterIntelLocalUnverified", { characterName })
+              : t("auth.rosterIntelLocalConfirmed", { characterName, system })}
+          </p>
+        );
+      })}
       <ol>
         {items.map(({ id, observerIds, systemId, observedAt, status: kind, count }) => {
           const observers = selected
