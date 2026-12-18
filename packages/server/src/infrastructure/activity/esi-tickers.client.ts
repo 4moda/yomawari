@@ -61,12 +61,16 @@ export class EsiTickersClient implements TickerSource {
   async loadTickers(
     corporationIds: readonly number[],
     allianceIds: readonly number[],
+    signal?: AbortSignal,
   ): Promise<ReadonlyMap<number, string>> {
     this.knownTickers(corporationIds, allianceIds); // queues what is missing
     // The workers stop only when the queue is empty (or ESI fails).
     await Promise.race([
       Promise.all(this.workers),
-      delay(ESI_TICKERS_WAIT_MS, undefined, { ref: false }),
+      delay(ESI_TICKERS_WAIT_MS, undefined, { ref: false, signal }).catch((error: unknown) => {
+        // The workers are shared. Cancel this wait, not the background requests.
+        if (!signal?.aborted) throw error;
+      }),
     ]);
     return this.knownTickers(corporationIds, allianceIds);
   }
