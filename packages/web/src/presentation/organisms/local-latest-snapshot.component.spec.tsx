@@ -36,3 +36,43 @@ it("starts once per verified mount under StrictMode and aborts when the view clo
   });
   expect(screen.queryByText(/30000142/)).toBeNull();
 });
+
+it("does not show character tabs or distances from a mismatched roster", async () => {
+  const source = vi
+    .fn<LatestSnapshotSource>()
+    .mockResolvedValue([{ id: 1, systemId: 30000142, occurredAt: "2026-01-01T00:00:00.000Z" }]);
+  const viewedCharacter = vi.fn();
+  render(
+    <I18nProvider>
+      <LocalLatestSnapshot
+        source={source}
+        universe={null}
+        playerSystemId={30000142}
+        characterView={{
+          activeCharacterId: 90000001,
+          viewedCharacterId: 90000002,
+          onViewCharacter: viewedCharacter,
+          onlineLocations: [{ characterId: 90000002, systemId: 30000142 }],
+          api: {
+            me: vi.fn(),
+            logout: vi.fn(),
+            roster: vi.fn().mockResolvedValue({
+              kind: "ok",
+              value: {
+                activeCharacterId: 90000002,
+                characters: [{ characterId: 90000002, characterName: "Unexpected Pilot" }],
+              },
+            }),
+          },
+        }}
+      />
+    </I18nProvider>,
+  );
+  await screen.findByText(/could not load characters/i);
+  expect(screen.queryAllByRole("tab")).toEqual([]);
+  expect(screen.queryByText("Unexpected Pilot")).toBeNull();
+  expect(screen.queryByText(/gate jumps/)).toBeNull();
+  expect(screen.queryByText(/System 30000142/)).not.toBeNull();
+  expect(viewedCharacter).not.toHaveBeenCalled();
+  expect(source).toHaveBeenCalledOnce();
+});

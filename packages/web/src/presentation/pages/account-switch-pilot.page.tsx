@@ -11,6 +11,7 @@ import type { Reports } from "../hooks/use-kill-reports.hook";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { jumpDistances } from "../../domain/jump-distance.service";
+import type { AuthApi } from "../../application/auth-api.port";
 import type { Auth } from "../hooks/use-auth.hook";
 import { useOnlineRosterLocations } from "../hooks/use-online-roster-locations.hook";
 import type { Pilot } from "../atoms/pilot-marker.component";
@@ -115,6 +116,7 @@ export function AccountSwitchPilotPage({
           session={session}
           generation={generation}
           rosterPilots={rosterPilots}
+          characterFeedApi={onlineRoster && latestSnapshot ? auth.rosterApi : undefined}
           location={location}
           snapshotSource={latestSnapshot ? latestSnapshotSource : undefined}
           verifiedEpoch={verifiedEpoch}
@@ -146,16 +148,22 @@ function StaticUniversePreview({
   snapshotSource,
   verifiedEpoch,
   rosterPilots,
+  characterFeedApi,
   generation,
 }: PreviewLocationProps & {
   readonly snapshotSource: LatestSnapshotSource | undefined;
   readonly verifiedEpoch: number | null;
+  readonly characterFeedApi: AuthApi | undefined;
   readonly rosterPilots: readonly Pilot[] | undefined;
   readonly generation: number;
 }) {
   const { t } = useTranslation();
   const universe = useUniverse();
   const [picked, setPicked] = useState<number | null>(null);
+  const [feedView, setFeedView] = useState<{
+    readonly generation: number;
+    readonly characterId: number;
+  } | null>(null);
   const system =
     universe.status === "ok" && location.kind === "located"
       ? universe.value.systems.find(({ id }) => id === location.systemId)
@@ -196,6 +204,22 @@ function StaticUniversePreview({
           source={snapshotSource}
           universe={universe.status === "ok" ? universe.value : null}
           playerSystemId={systemId}
+          characterView={
+            characterFeedApi?.roster && rosterPilots
+              ? {
+                  api: characterFeedApi,
+                  activeCharacterId: session.characterId,
+                  viewedCharacterId:
+                    feedView?.generation === generation
+                      ? feedView.characterId
+                      : session.characterId,
+                  onViewCharacter: (characterId) => {
+                    setFeedView({ generation, characterId });
+                  },
+                  onlineLocations: rosterPilots,
+                }
+              : undefined
+          }
         />
       )}
     </>

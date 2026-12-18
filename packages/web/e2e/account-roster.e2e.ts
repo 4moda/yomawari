@@ -603,7 +603,11 @@ test("shows unclassified SQLite snapshots with selected-character gate distances
   baseURL,
 }) => {
   test.skip(
-    !switchFixture || !staticUniverseFixture || !latestSnapshotFixture || preferencesFixture,
+    !switchFixture ||
+      !staticUniverseFixture ||
+      !latestSnapshotFixture ||
+      preferencesFixture ||
+      onlineRosterFixture,
     "Requires the isolated static-map and snapshot fixture",
   );
   await keepRequestsLocal(page, baseURL);
@@ -722,7 +726,7 @@ test("keeps verified online roster icons through an in-place switch then removes
   baseURL,
 }) => {
   test.skip(
-    !switchFixture || !staticUniverseFixture || !onlineRosterFixture,
+    !switchFixture || !staticUniverseFixture || !onlineRosterFixture || latestSnapshotFixture,
     "Requires offline online-roster fixture",
   );
   await keepRequestsLocal(page, baseURL);
@@ -775,4 +779,78 @@ test("keeps verified online roster icons through an in-place switch then removes
   await page.getByRole("button", { name: "Log out", exact: true }).click();
   await expect(page.getByRole("link", { name: /log in/i })).toBeVisible();
   await expect(marker).toHaveCount(0);
+});
+
+test("browses the character Feed without switching the active character or refetching the snapshot", async ({
+  page,
+  baseURL,
+}) => {
+  test.skip(
+    !switchFixture ||
+      !staticUniverseFixture ||
+      !onlineRosterFixture ||
+      !latestSnapshotFixture ||
+      !preferencesFixture,
+    "Requires the combined isolated character Feed fixture",
+  );
+  await keepRequestsLocal(page, baseURL);
+  await page.context().routeWebSocket("**/*", (socket) => socket.close());
+
+  const calls: { path: string; method: string }[] = [];
+  page.on("request", (request) => {
+    calls.push({ path: new URL(request.url()).pathname, method: request.method() });
+  });
+  await page.goto("/");
+  await page.getByRole("link", { name: /log in/i }).click();
+  const alpha = page.getByLabel("Characters: Test Pilot");
+  await alpha.click();
+  await addSecond(page);
+
+  const feed = page.getByRole("region", { name: "Unclassified latest reports" });
+  const astro = page.getByRole("region", { name: "Ansiblex jump bridges" });
+  const alphaTab = feed.getByRole("tab", { name: "Test Pilot" });
+  const bravoTab = feed.getByRole("tab", { name: "Second Pilot" });
+  const rows = feed.getByRole("listitem");
+  const distance = feed.getByRole("combobox", { name: "Distance" });
+  await expect(alphaTab).toHaveAttribute("aria-selected", "true");
+  await expect(bravoTab).toHaveAttribute("aria-selected", "false");
+  await expect(rows).toHaveText([/^Jita.*0 gate jumps/]);
+  await expect(page.getByTestId("pilot-marker")).toHaveCount(2);
+  await expect(astro).toBeVisible();
+
+  const originalCookie = await currentCookie(page);
+  const initialCount = calls.length;
+  await alphaTab.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(bravoTab).toBeFocused();
+  await expect(bravoTab).toHaveAttribute("aria-selected", "true");
+  await expect(rows).toHaveText([/^Amarr.*0 gate jumps/]);
+  await distance.selectOption("");
+  await expect(rows).toHaveText([/^Amarr.*0 gate jumps/, /^Jita.*11 gate jumps/]);
+  await distance.selectOption("1");
+  await expect(rows).toHaveText([/^Amarr.*0 gate jumps/]);
+  expect(calls.slice(initialCount).filter(({ path }) => path === latestPath)).toEqual([]);
+  expect(calls.filter(({ path }) => path === switchPath)).toEqual([]);
+  expect(calls.filter(({ path }) => path.startsWith("/api/v1/characters/90000002/"))).toEqual([]);
+  expect(await currentCookie(page)).toBe(originalCookie);
+  await expect(alpha).toBeVisible();
+  await expect(page.getByText("Current location: Jita")).toBeVisible();
+  await expect(astro).toBeVisible();
+
+  // The next honest fake presence check reports B offline; B remains a Feed tab but loses distance.
+  await setVisibility(page, "hidden");
+  await expect(rows).toHaveCount(0);
+  await setVisibility(page, "visible");
+  await expect(bravoTab).toHaveAttribute("aria-selected", "true");
+  await expect(distance).toBeDisabled();
+  await expect(rows).toHaveText([/^Jita/, /^Amarr/]);
+  await expect(rows.filter({ hasText: /gate jump/ })).toHaveCount(0);
+  await expect(feed.getByText(/showing newest reports without distance/i)).toBeVisible();
+
+  await bravoTab.focus();
+  await page.keyboard.press("Home");
+  await expect(alphaTab).toBeFocused();
+  await expect(distance).toHaveValue("1");
+  await expect(rows).toHaveText([/^Jita.*0 gate jumps/]);
+  expect(calls.filter(({ path }) => path === switchPath)).toEqual([]);
 });

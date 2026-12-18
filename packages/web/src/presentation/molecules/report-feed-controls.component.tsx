@@ -7,10 +7,16 @@ interface ReportFeedControlsProps {
   onChange: (filter: FeedFilter) => void;
   /** Without a known location there are no jumps to filter or sort by. */
   located: boolean;
+  readonly showKind?: boolean;
 }
 
 /** The feed's sort and filters. */
-export function ReportFeedControls({ filter, onChange, located }: ReportFeedControlsProps) {
+export function ReportFeedControls({
+  filter,
+  onChange,
+  located,
+  showKind = true,
+}: ReportFeedControlsProps) {
   const { t } = useTranslation();
 
   return (
@@ -27,17 +33,19 @@ export function ReportFeedControls({ filter, onChange, located }: ReportFeedCont
           {t("feed.sort.nearest")}
         </option>
       </select>
-      <select
-        aria-label={t("feed.kind.label")}
-        value={filter.kind}
-        onChange={(event) => {
-          onChange({ ...filter, kind: event.target.value as FeedFilter["kind"] });
-        }}
-      >
-        <option value="all">{t("feed.kind.all")}</option>
-        <option value="killmail">{t("feed.kind.killmail")}</option>
-        <option value="intel">{t("feed.kind.intel")}</option>
-      </select>
+      {showKind && (
+        <select
+          aria-label={t("feed.kind.label")}
+          value={filter.kind}
+          onChange={(event) => {
+            onChange({ ...filter, kind: event.target.value as FeedFilter["kind"] });
+          }}
+        >
+          <option value="all">{t("feed.kind.all")}</option>
+          <option value="killmail">{t("feed.kind.killmail")}</option>
+          <option value="intel">{t("feed.kind.intel")}</option>
+        </select>
+      )}
       <select
         aria-label={t("feed.jumps.label")}
         value={located ? String(filter.maxJumps ?? "") : ""}
