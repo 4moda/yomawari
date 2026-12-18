@@ -7,7 +7,7 @@
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
     "sde:import": "tsx src/import-sde.ts",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "yarn run -T -B tsc -p tsconfig.json"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.1192.0",
@@ -24,7 +24,6 @@
     "@types/node": "^26.6.12",
     "@types/ws": "^8",
     "tsx": "^4.23.16",
-    "typescript": "~6.0.3",
     "vite": "^8.4.4",
     "vitest": "^5.1.2",
     "yaml": "^2.9.1"
