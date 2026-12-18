@@ -21,6 +21,8 @@ import {
   intelPageVisible,
   useRosterIntelAuthorization,
 } from "../hooks/use-roster-intel-authorization.hook";
+import { useSoundLocked } from "../hooks/use-sound-locked.hook";
+import { useAlertTools } from "../providers/alerts.provider";
 import { useUniverse } from "../hooks/use-universe.hook";
 import { useIntelLogs } from "../providers/intel-logs.provider";
 import { useSettingsApi } from "../providers/settings-api.provider";
@@ -29,6 +31,11 @@ interface PositionContext {
   readonly reader: ReadRosterIntel;
   readonly readScope: string;
   readonly online: ReadonlySet<number>;
+}
+
+export interface RosterIntelMirror {
+  readonly ownerHidden: boolean;
+  readonly rows: readonly { readonly eventId: number; readonly text: string }[];
 }
 
 const MONITOR_MS = 5_000;
@@ -40,11 +47,13 @@ export function RosterIntelPreview({
   suspended,
   api,
   onlineCharacterIds,
+  onMirror,
 }: {
   readonly session: AuthSession;
   readonly suspended: boolean;
   readonly api: AuthApi;
   readonly onlineCharacterIds: ReadonlySet<number>;
+  readonly onMirror: (value: RosterIntelMirror | null) => void;
 }) {
   const { t } = useTranslation();
   const heading = useId();
@@ -57,6 +66,17 @@ export function RosterIntelPreview({
   const proof = useRosterIntelAuthorization(api, settings, session, suspended);
   const authorized = typeof proof === "string" ? null : proof;
   const [monitoring, setMonitoring] = useState(false);
+  const [ownerHidden, setOwnerHidden] = useState(() => !intelPageVisible());
+  const { sound } = useAlertTools();
+  const soundOn = monitoring && authorized?.alertSound === true;
+  const soundLocked = useSoundLocked(sound, soundOn);
+  const soundAllowed = useRef(false);
+  useLayoutEffect(() => {
+    soundAllowed.current = soundOn && !suspended;
+    return () => {
+      soundAllowed.current = false;
+    };
+  }, [soundOn, suspended]);
   const [checked, setChecked] = useState<readonly number[]>([]);
   const [observations, setObservations] = useState<{
     reader: ReadRosterIntel;
@@ -154,7 +174,9 @@ export function RosterIntelPreview({
   // Drop any old proof on hide even when the scan was manual. A fresh read is required on return.
   useEffect(() => {
     const clearWhenHidden = () => {
-      if (!intelPageVisible()) {
+      const hidden = !intelPageVisible();
+      setOwnerHidden(hidden);
+      if (hidden) {
         scan.current?.abort();
         alertEpoch.current = null;
         setPositionProof(null);
@@ -216,6 +238,36 @@ export function RosterIntelPreview({
       ? visualWarnings.warnings
       : [];
 
+  const rows = warnings.flatMap(({ eventId, systemId, targets }) => {
+    const system = names.get(systemId);
+    const targetNames = selected
+      .filter(({ characterId }) =>
+        targets.some(
+          (target) =>
+            target.characterId === characterId &&
+            currentWarningTargets.get(characterId) === target.localSystemId,
+        ),
+      )
+      .map(({ characterName }) => characterName);
+    return system === undefined || targetNames.length === 0 || ownerHidden || suspended
+      ? []
+      : [
+          {
+            eventId,
+            text: t("auth.rosterIntelNearbyWarning", { system, targets: targetNames.join(", ") }),
+          },
+        ];
+  });
+  useLayoutEffect(() => {
+    onMirror({ ownerHidden, rows });
+  }, [onMirror, ownerHidden, rows]);
+  useLayoutEffect(
+    () => () => {
+      onMirror(null);
+    },
+    [onMirror],
+  );
+
   async function read(automatic = false) {
     if (!canRead || scan.current !== null || !intelPageVisible()) return;
     const attempt = new AbortController();
@@ -261,17 +313,26 @@ export function RosterIntelPreview({
         return;
       }
       const maxJumps = authorized.alertJumps;
-      setVisualWarnings((previous) => ({
-        context: positionContext,
-        warnings: advanceRosterIntelWarnings(
-          previous?.context === positionContext ? previous.warnings : [],
-          result,
-          localPositions,
-          positions,
-          stargates,
-          { since: epoch.since, now, maxJumps },
-        ),
-      }));
+      const previous = visualWarnings?.context === positionContext ? visualWarnings.warnings : [];
+      const next = advanceRosterIntelWarnings(
+        previous,
+        result,
+        localPositions,
+        positions,
+        stargates,
+        {
+          since: epoch.since,
+          now,
+          maxJumps,
+        },
+      );
+      setVisualWarnings({ context: positionContext, warnings: next });
+      // Each scan publishes new stream ids once. Muted or blocked ids are not queued.
+      const newlyAppended = new Set(result.newlyAppendedIds);
+      for (const warning of next) {
+        if (newlyAppended.has(warning.eventId) && soundAllowed.current && sound.ready())
+          sound.play("near");
+      }
     } finally {
       scan.current = null;
       setBusy(false);
@@ -425,26 +486,20 @@ export function RosterIntelPreview({
           </p>
         );
       })}
+      {soundLocked && (
+        <button
+          type="button"
+          onClick={() => {
+            sound.unlock();
+          }}
+        >
+          {t("alert.soundOff")}
+        </button>
+      )}
       <div role="status">
-        {warnings.flatMap(({ eventId, systemId, targets }) => {
-          const system = names.get(systemId);
-          const targetNames = selected
-            .filter(({ characterId }) =>
-              targets.some(
-                (target) =>
-                  target.characterId === characterId &&
-                  currentWarningTargets.get(characterId) === target.localSystemId,
-              ),
-            )
-            .map(({ characterName }) => characterName);
-          return system === undefined || targetNames.length === 0
-            ? []
-            : [
-                <p key={eventId}>
-                  {t("auth.rosterIntelNearbyWarning", { system, targets: targetNames.join(", ") })}
-                </p>,
-              ];
-        })}
+        {rows.map(({ eventId, text }) => (
+          <p key={eventId}>{text}</p>
+        ))}
       </div>
       <ol>
         {items.map(({ id, observerIds, systemId, observedAt, status: kind, count }) => {

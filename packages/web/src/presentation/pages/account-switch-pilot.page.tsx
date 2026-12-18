@@ -8,7 +8,7 @@ import {
 import type { LatestSnapshotSource } from "../../application/latest-snapshot.port";
 import type { KillRecord } from "../../domain/report.value";
 import type { Reports } from "../hooks/use-kill-reports.hook";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { rosterAnsiblex } from "../../domain/roster-ansiblex.service";
 import { jumpDistances } from "../../domain/jump-distance.service";
@@ -27,7 +27,10 @@ import { useJumpBridgesApi } from "../providers/jump-bridges-api.provider";
 import { AccountStatus } from "../molecules/account-status.component";
 import { LocalLatestSnapshot } from "../organisms/local-latest-snapshot.component";
 import { RosterLatestFeed } from "../organisms/roster-latest-feed.component";
-import { RosterIntelPreview } from "../organisms/roster-intel-preview.component";
+import {
+  RosterIntelPreview,
+  type RosterIntelMirror,
+} from "../organisms/roster-intel-preview.component";
 import { ReportFeed } from "../organisms/report-feed.component";
 import { UniverseMap } from "../organisms/universe-map.component";
 import { AppShellTemplate } from "../templates/app-shell.template";
@@ -54,6 +57,19 @@ export function AccountSwitchPilotPage({
   const [uncertain, setUncertain] = useState(false);
   const pending = pendingFor === generation;
   const [logoutFailed, setLogoutFailed] = useState(false);
+  const [intelMirror, setIntelMirror] = useState<RosterIntelMirror | null>(null);
+  const updateIntelMirror = useCallback((next: RosterIntelMirror | null) => {
+    setIntelMirror((previous) =>
+      previous?.ownerHidden === next?.ownerHidden &&
+      previous?.rows.length === next?.rows.length &&
+      previous?.rows.every((row, index) => {
+        const item = next?.rows[index];
+        return item?.eventId === row.eventId && item.text === row.text;
+      })
+        ? previous
+        : next,
+    );
+  }, []);
   const me = auth.state.status === "ok" ? auth.state.value : null;
   const sharedSettings = me?.sharedSettingsAvailable === true;
   const characterAnsiblex = me?.characterAnsiblexAvailable === true;
@@ -136,6 +152,7 @@ export function AccountSwitchPilotPage({
       {logoutFailed && <p role="alert">{t("auth.logoutFailed")}</p>}
       {staticUniverseMap ? (
         <StaticUniversePreview
+          intelMirror={browserIntel && !uncertain && !auth.loggingOut ? intelMirror : null}
           session={session}
           generation={generation}
           rosterPilots={rosterPilots}
@@ -156,6 +173,7 @@ export function AccountSwitchPilotPage({
           suspended={uncertain || auth.loggingOut}
           api={auth.rosterApi}
           onlineCharacterIds={onlineCharacterIds}
+          onMirror={updateIntelMirror}
         />
       )}
       {selectionVerified && sharedSettings && (
@@ -182,6 +200,7 @@ interface PreviewLocationProps {
 }
 
 function StaticUniversePreview({
+  intelMirror,
   session,
   location,
   snapshotSource,
@@ -193,6 +212,7 @@ function StaticUniversePreview({
   feedSuspended,
   feedLoggingOut,
 }: PreviewLocationProps & {
+  readonly intelMirror: RosterIntelMirror | null;
   readonly snapshotSource: LatestSnapshotSource | undefined;
   readonly verifiedEpoch: number | null;
   readonly characterFeedApi: AuthApi | undefined;
@@ -245,6 +265,7 @@ function StaticUniversePreview({
           ? !feedLoggingOut && (
               <RosterLatestFeed
                 api={characterFeedApi}
+                intelMirror={intelMirror}
                 session={session}
                 generation={generation}
                 suspended={feedSuspended}

@@ -66,6 +66,44 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
     );
   }
 
+  const audio = await page.evaluateHandle(() => {
+    let blocked = false;
+    let notes = 0;
+    const context = AudioContext.prototype;
+    const originalCreate: unknown = Object.getOwnPropertyDescriptor(
+      BaseAudioContext.prototype,
+      "createOscillator",
+    )?.value;
+    if (typeof originalCreate !== "function") throw new Error("Expected Web Audio oscillator");
+    Object.defineProperty(context, "state", {
+      configurable: true,
+      get(this: AudioContext): AudioContextState {
+        return blocked
+          ? "suspended"
+          : Reflect.get<typeof BaseAudioContext.prototype, "state">(
+              BaseAudioContext.prototype,
+              "state",
+              this,
+            );
+      },
+    });
+    context.createOscillator = function () {
+      const oscillator = Reflect.apply(originalCreate, this, []) as OscillatorNode;
+      oscillator.start = () => {
+        notes += 1;
+      };
+      oscillator.stop = () => {};
+      return oscillator;
+    };
+    return {
+      notes: () => notes,
+      block: (value: boolean) => {
+        blocked = value;
+      },
+    };
+  });
+  const noteCount = () => audio.evaluate(({ notes }) => notes());
+
   const monitor = await page.evaluateHandle(() => {
     let permitted = true;
     let listings = 0;
@@ -148,16 +186,40 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toHaveText(/Second Pilot.*4 reported/);
   await expect(active).toBeVisible();
+  const opened = page.context().waitForEvent("page");
+  await page.getByRole("button", { name: "Open the feed in its own window" }).click();
+  const pip = await opened;
+  expect(
+    await page.evaluate(() =>
+      Boolean(
+        (window as Window & { documentPictureInPicture?: { window?: Window } })
+          .documentPictureInPicture?.window,
+      ),
+    ),
+  ).toBe(true);
+  const mirrored = pip.getByText("Nearby Intel in Jita for Second Pilot (stargates only).");
+  await visibility(page, "visible");
+  await expect(pip.getByRole("region", { name: "Unclassified latest reports" })).toBeVisible();
+  await expect(page.getByTestId("pilot-marker")).toHaveText(/Second Pilot/);
+  await expect(intel.getByRole("checkbox", { name: "Second Pilot" })).toBeChecked();
+  await page.clock.fastForward(5_000);
+  await expect(verifiedLocal).toBeVisible();
+  await page.clock.fastForward(5_000);
+
   await expect(warning).toHaveCount(0); // First automatic scan is a baseline.
   await page.clock.fastForward(1_100);
   const liveStamp = await sample(7, alpha);
   await page.clock.fastForward(5_000);
   await expect(warning).toHaveCount(1); // A observed it; only B has a confirmed nearby position.
+  await expect(mirrored).toHaveCount(1);
+  await expect.poll(noteCount).toBe(2); // The real near alert schedules two notes, once for both windows.
+
   await expect(rows.first()).toHaveText(/Test Pilot.*7 reported/);
   await sample(7, undefined, liveStamp);
   await page.clock.fastForward(5_000);
   await expect(rows.first()).toHaveText(/Test Pilot.*Second Pilot.*7 reported/);
   await expect(warning).toHaveCount(1);
+  expect(await noteCount()).toBe(2);
 
   const statusIntel = async (text: string) => {
     await appendIntelLog(
@@ -175,19 +237,35 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
   await statusIntel("clr");
   await expect(rows.first()).toHaveText(/clear/i);
   await expect(warning).toHaveCount(0);
+  await expect(mirrored).toHaveCount(0);
+  await audio.evaluate(({ block }) => {
+    block(true);
+  });
+  await sample(9, alpha);
+  await page.clock.fastForward(5_000);
+  await expect(mirrored).toHaveCount(1);
+  expect(await noteCount()).toBe(2);
+  await audio.evaluate(({ block }) => {
+    block(false);
+  });
+  await page.clock.fastForward(5_000);
+  expect(await noteCount()).toBe(2);
 
   await visibility(page, "hidden");
   await expect(rows).toHaveCount(0);
   await expect(warning).toHaveCount(0);
+  await expect(mirrored).toHaveCount(0);
+  await expect(pip.getByText("Local Intel is paused while the main page is hidden.")).toBeVisible();
   await expect(verifiedLocal).toHaveCount(0);
   const beforeHide = await countReads();
   await sample(5);
   await page.clock.fastForward(15_000);
   expect(await countReads()).toBe(beforeHide);
   await visibility(page, "visible");
+  await pip.getByRole("button", { name: "Show it here" }).click();
   await expect(intel.getByRole("checkbox", { name: "Second Pilot" })).toBeChecked();
   await page.clock.fastForward(5_000);
-  await expect(rows).toHaveCount(6);
+  await expect(rows).toHaveCount(7);
   await expect(verifiedLocal).toBeVisible();
   await expect(rows.first()).toHaveText(/5 reported/);
   await expect(warning).toHaveCount(0);
@@ -197,8 +275,12 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
   await page.getByRole("button", { name: "Switch to Second Pilot" }).click();
   await expect(page.getByLabel("Characters: Second Pilot")).toBeVisible();
   await expect(pause).toBeVisible();
-  await expect(rows).toHaveCount(6);
+  await expect(rows).toHaveCount(7);
   await expect(verifiedLocal).toBeVisible();
+
+  const shared = page.getByRole("region", { name: "Shared Settings preview" });
+  await shared.getByRole("checkbox", { name: "Saved alert sound preference" }).click();
+  await expect(shared.getByRole("status")).toHaveText("Preference saved.");
 
   // Authorization becomes temporarily unavailable without a visibility or actor change.
   let settingsUnavailable = true;
@@ -216,13 +298,18 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
   await expect(verifiedLocal).toHaveCount(0);
   await page.clock.fastForward(5_000);
   await expect(verifiedLocal).toBeVisible();
+  await page.clock.fastForward(1_100);
+  await sample(10, alpha);
+  await page.clock.fastForward(5_000);
+  await expect(warning).toHaveCount(1);
+  expect(await noteCount()).toBe(2); // Saved mute suppresses future audio, not the visual warning.
 
   await pause.click();
   const beforePause = await countReads();
   await page.clock.fastForward(10_000);
   expect(await countReads()).toBe(beforePause);
   await start.click();
-  await expect(rows).toHaveCount(6);
+  await expect(rows).toHaveCount(8);
   await expect(pause).toBeVisible();
   await monitor.evaluate(({ deny }) => {
     deny();

@@ -12,6 +12,7 @@ interface Authorized {
   readonly channels: readonly string[];
   readonly minutes: number;
   readonly alertJumps: number;
+  readonly alertSound: boolean;
 }
 
 type Proof = Authorized | "checking" | "unavailable";
@@ -107,6 +108,7 @@ export function useRosterIntelAuthorization(
           channels: saved.value.intelChannels,
           minutes: saved.value.reportMinutes,
           alertJumps: saved.value.alertJumps,
+          alertSound: saved.value.alertSound,
         });
         expiry = setTimeout(fail, remaining);
       } finally {
