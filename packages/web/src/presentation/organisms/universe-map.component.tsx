@@ -1271,14 +1271,19 @@ function UniverseSvg({
         >
           {/* The zoom sets this group's transform; React does not. */}
           <g ref={layerRef}>
-            <path className={styles.gates} d={paths.gates} />
+            <path data-map-layer="stargates" className={styles.gates} d={paths.gates} />
             {/* Ansiblex jump bridges: the same layer as the gates, dashed (SCSS). */}
             {paths.jumpBridges !== "" && (
-              <path className={styles["jump-bridges"]} d={paths.jumpBridges} />
+              <path
+                data-map-layer="ansiblex"
+                className={styles["jump-bridges"]}
+                d={paths.jumpBridges}
+              />
             )}
             {tiledDots.map(({ band, tile, d }) => (
               <path
                 key={band + ":" + tile}
+                data-map-dot-band={band}
                 className={`${styles.dots ?? ""} ${styles[band] ?? ""}`}
                 d={d}
               />
