@@ -178,12 +178,16 @@ export class AuthController {
       id: SessionId,
       expiresAt: number,
     ) => NonNullable<AuthMeResponse["eventStream"]> | null,
+    localRoster?: LocalAccountRoster,
   ): Promise<{ body: AuthMeResponse; clearSession: boolean }> {
     const session =
       this.login === null ? null : await this.sessions.current(cookies.session ?? null);
     return {
       body: {
         loginAvailable: this.login !== null,
+        ...(session !== null && localRoster && (await localRoster.hasBinding(session.id))
+          ? { rosterAvailable: true as const }
+          : {}),
         ...(issueStream === undefined
           ? {}
           : {

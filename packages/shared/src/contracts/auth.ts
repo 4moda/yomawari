@@ -34,6 +34,8 @@ export interface AuthMeResponse {
   /** False when the server has no EVE SSO settings: the login cannot be used. */
   readonly loginAvailable: boolean;
   readonly session: AuthSession | null;
+  /** Only reported for a currently bound experimental local account session. */
+  readonly rosterAvailable?: true;
   readonly eventStream?: EventStream | null;
 }
 

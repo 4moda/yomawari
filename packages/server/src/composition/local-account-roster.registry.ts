@@ -49,6 +49,9 @@ export function createLocalAccountRoster(container: Container, webUrl: string): 
   );
 
   return {
+    async hasBinding(id) {
+      return (await storage.accountOf(id)) !== null;
+    },
     redirectAfterAdd(success) {
       const url = new URL("/", webUrl);
       if (!success) url.searchParams.set("addCharacter", "failed");
