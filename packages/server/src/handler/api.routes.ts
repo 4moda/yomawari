@@ -129,7 +129,40 @@ const STATUS_OF_ERROR: Readonly<Record<ApiErrorCode, Exclude<ApiStatus, 200 | 20
 /** How long the login cookie lives: the user has this long at CCP. */
 const LOGIN_COOKIE_SECONDS = 10 * 60;
 
-function statusOf(body: unknown, okStatus: 200 | 202 = 200): Exclude<ApiStatus, 204 | 302> {
+export function checkCharacterParam(
+  params: ApiRequest["params"],
+  characterId: NonNullable<AuthSessionResult["characterId"]>,
+): ApiReply | null {
+  const raw = params?.["characterId"];
+  if (raw === undefined || !/^[1-9]\d*$/.test(raw)) {
+    return {
+      status: 400,
+      body: apiError("badRequest", "characterId must be a positive integer"),
+      cookies: [],
+      noStore: true,
+    };
+  }
+  const parsed = Number(raw);
+  if (!Number.isSafeInteger(parsed)) {
+    return {
+      status: 400,
+      body: apiError("badRequest", "characterId must be a positive integer"),
+      cookies: [],
+      noStore: true,
+    };
+  }
+  if (parsed !== characterId) {
+    return {
+      status: 403,
+      body: apiError("forbidden", "The session is another character's"),
+      cookies: [],
+      noStore: true,
+    };
+  }
+  return null;
+}
+
+export function statusOf(body: unknown, okStatus: 200 | 202 = 200): Exclude<ApiStatus, 204 | 302> {
   return isApiErrorResponse(body) ? STATUS_OF_ERROR[body.error.code] : okStatus;
 }
 
@@ -184,39 +217,6 @@ export function createApiRoutes(
     return characterId === null ? loginRequired(clearSession) : null;
   };
 
-  const checkOwnerParam = (
-    params: ApiRequest["params"],
-    characterId: NonNullable<AuthSessionResult["characterId"]>,
-  ): ApiReply | null => {
-    const raw = params?.["characterId"];
-    if (raw === undefined || !/^[1-9]\d*$/.test(raw)) {
-      return {
-        status: 400,
-        body: apiError("badRequest", "characterId must be a positive integer"),
-        cookies: [],
-        noStore: true,
-      };
-    }
-    const parsed = Number(raw);
-    if (!Number.isSafeInteger(parsed)) {
-      return {
-        status: 400,
-        body: apiError("badRequest", "characterId must be a positive integer"),
-        cookies: [],
-        noStore: true,
-      };
-    }
-    if (parsed !== characterId) {
-      return {
-        status: 403,
-        body: apiError("forbidden", "The session is another character's"),
-        cookies: [],
-        noStore: true,
-      };
-    }
-    return null;
-  };
-
   /** For what needs the character's own ESI token: 401 without a session, 403 for another character. */
   const asCharacter = async (
     cookies: ApiRequest["cookies"],
@@ -229,7 +229,7 @@ export function createApiRoutes(
   ): Promise<ApiReply> => {
     const { characterId, clearSession } = await auth.authenticate(cookieValues(cookies));
     if (characterId === null) return loginRequired(clearSession);
-    const mismatch = checkOwnerParam(params, characterId);
+    const mismatch = checkCharacterParam(params, characterId);
     if (mismatch !== null) return mismatch;
     const esi = await auth.esiToken(cookieValues(cookies));
     // The session ended between the two reads.
@@ -416,7 +416,7 @@ export function createApiRoutes(
             noStore: true,
           };
         }
-        const mismatch = checkOwnerParam(params, authResult.characterId);
+        const mismatch = checkCharacterParam(params, authResult.characterId);
         if (mismatch !== null) return mismatch;
         const { body, clearSession } = await settings.get(cookieValues(cookies));
         return {
@@ -443,7 +443,7 @@ export function createApiRoutes(
             noStore: true,
           };
         }
-        const mismatch = checkOwnerParam(params, authResult.characterId);
+        const mismatch = checkCharacterParam(params, authResult.characterId);
         if (mismatch !== null) return mismatch;
         const { body, clearSession } = await settings.update(cookieValues(cookies), requestBody);
         return {
@@ -469,7 +469,7 @@ export function createApiRoutes(
             noStore: true,
           };
         }
-        const mismatch = checkOwnerParam(params, authResult.characterId);
+        const mismatch = checkCharacterParam(params, authResult.characterId);
         if (mismatch !== null) return mismatch;
         const body = await jumpBridges.get(authResult.characterId);
         return { status: statusOf(body), body, cookies: [], noStore: true };
@@ -491,7 +491,7 @@ export function createApiRoutes(
             noStore: true,
           };
         }
-        const mismatch = checkOwnerParam(params, authResult.characterId);
+        const mismatch = checkCharacterParam(params, authResult.characterId);
         if (mismatch !== null) return mismatch;
         const body = await jumpBridges.update(authResult.characterId, requestBody);
         return { status: statusOf(body), body, cookies: [], noStore: true };

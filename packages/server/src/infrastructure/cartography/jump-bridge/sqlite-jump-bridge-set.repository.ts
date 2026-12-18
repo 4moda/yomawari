@@ -55,15 +55,20 @@ export class SqliteJumpBridgeSetRepository implements JumpBridgeSetRepository {
 
   put(set: JumpBridgeSet): Promise<void> {
     return promised(() => {
-      const body: z.infer<typeof bodySchema> = {
-        bridges: set.bridges.map(({ from, to }) => ({ from, to })),
-      };
-      this.db
-        .prepare(
-          "INSERT OR REPLACE INTO jump_bridge_sets (id, shape, body, expires_at) VALUES (?, ?, ?, NULL)",
-        )
-        .run(set.ownerId, JUMP_BRIDGE_SET_SHAPE, JSON.stringify(body));
+      this.putSynchronously(set);
     });
+  }
+
+  /** Lets the local account fixture commit in the same SQLite transaction as its selection check. */
+  putSynchronously(set: JumpBridgeSet): void {
+    const body: z.infer<typeof bodySchema> = {
+      bridges: set.bridges.map(({ from, to }) => ({ from, to })),
+    };
+    this.db
+      .prepare(
+        "INSERT OR REPLACE INTO jump_bridge_sets (id, shape, body, expires_at) VALUES (?, ?, ?, NULL)",
+      )
+      .run(set.ownerId, JUMP_BRIDGE_SET_SHAPE, JSON.stringify(body));
   }
 
   delete(ownerId: OwnerId): Promise<void> {

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toAccountId } from "@yomawari/shared/domain/identity/account.entity";
-import { toSessionId } from "@yomawari/shared/domain/identity/session.entity";
+import { startSession, toSessionId } from "@yomawari/shared/domain/identity/session.entity";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { AddCharacterUseCase } from "../../../application/identity/add-character.usecase";
 import { SqliteAccountAuthRepository } from "./sqlite-account-auth.repository";
@@ -60,6 +60,49 @@ function grant(db: DatabaseSync, id = pilot.characterId) {
 }
 
 describe("local account authorization", () => {
+  it("checks the captured generation inside the synchronous write, not just at preflight", async () => {
+    const { db, auth } = await fixture();
+    auth.enableSelection();
+    const session = startSession({
+      ...pilot,
+      id: toSessionId("verified-browser"),
+      characterId: toCharacterId(1),
+      createdAt: new Date(100),
+    });
+    await auth.seedSelection(session, null);
+    expect(await auth.commit({ accountId: first.accountId, sessionId: session.id }, pilot)).toBe(
+      "linked",
+    );
+
+    const initial = await auth.selection(session.id);
+    if (!initial) throw new Error("Missing fake selection");
+    expect(await auth.isSelectionCurrent(initial)).toBe(true);
+    db.exec("CREATE TABLE fixture_writes (value TEXT NOT NULL)");
+    const write = () => {
+      db.prepare("INSERT INTO fixture_writes VALUES ('commit')").run();
+      return undefined;
+    };
+    expect(auth.writeWhileSelected(initial, write)).toBe(true);
+    expect(await auth.select(session.id, pilot.characterId, 0)).toBe("selected");
+    expect(await auth.select(session.id, session.characterId, 1)).toBe("selected");
+    expect(auth.writeWhileSelected(initial, write)).toBe(false);
+    expect(db.prepare("SELECT count(*) AS writes FROM fixture_writes").get()).toEqual({
+      writes: 1,
+    });
+
+    const latest = await auth.selection(session.id);
+    if (!latest) throw new Error("Missing fake selection");
+    expect(() =>
+      auth.writeWhileSelected(latest, () => {
+        write();
+        throw new Error("Synthetic write failure");
+      }),
+    ).toThrow("Unable to read or store local account authorization.");
+    expect(db.prepare("SELECT count(*) AS writes FROM fixture_writes").get()).toEqual({
+      writes: 1,
+    });
+  });
+
   it("persists and consumes an intent after reopening and stitches it to the real add flow", async () => {
     const dir = mkdtempSync(join(tmpdir(), "yomawari-account-auth-"));
     const path = join(dir, "account.sqlite");
