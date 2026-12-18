@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { loadRecentKills } from "./recent-kills.client";
+import {
+  createRecentKillsReader,
+  latestSchema,
+  loadRecentKills,
+  readRecentKills,
+} from "./recent-kills.client";
 
 const ok = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -210,5 +215,71 @@ describe("loadRecentKills", () => {
       kind: "error",
       code: "unavailable",
     });
+  });
+});
+
+describe("createRecentKillsReader", () => {
+  const viewer = {
+    characterId: undefined,
+    affiliation: { corporationId: null, allianceId: null },
+    lists: [],
+    personalized: false,
+  };
+  const at = Date.parse(generatedAt);
+  const minute = 60_000;
+  const snapshot = latestSchema.parse(latestBody());
+
+  it("reuses unchanged readings up to the inclusive cutoff, then expires and re-admits on corrected time", () => {
+    const read = createRecentKillsReader(snapshot, viewer);
+    const initial = read(10, at);
+    expect(read(10, at + 10_000)).toBe(initial);
+    expect(read(10, at + 5 * minute)).toBe(initial);
+    const expired = read(10, at + 5 * minute + 1);
+    expect(expired.records).toEqual([]);
+    expect(expired).toEqual(readRecentKills(snapshot, viewer, 10, at + 5 * minute + 1));
+    expect(read(10, at + 5 * minute)).toEqual(initial);
+    expect(read(5, at)).toEqual(readRecentKills(snapshot, viewer, 5, at));
+    expect(read(15, at + 6 * minute).records).toHaveLength(1);
+  });
+
+  it("preserves exact assembly including future rows, pod/ship boundaries and reversals", () => {
+    const [ship] = snapshot.killmails;
+    if (ship === undefined) throw new Error("Expected fixture ship");
+    const pod = {
+      ...ship,
+      id: ship.id + 1,
+      sequence: ship.sequence + 1,
+      occurredAt: new Date(at).toISOString(),
+      victim: { ...ship.victim, shipTypeId: 670, shipGroupId: 29 },
+    };
+    const future = {
+      ...ship,
+      id: ship.id + 2,
+      sequence: ship.sequence + 2,
+      occurredAt: new Date(at + 2 * minute).toISOString(),
+    };
+    const live = { ...snapshot, killmails: [ship, pod, future] };
+    const read = createRecentKillsReader(live, viewer);
+    expect(read(10, at - 1).records.some(({ killmailId }) => killmailId === future.id)).toBe(true);
+    const times = [
+      -1,
+      0,
+      1,
+      5 * minute,
+      5 * minute + 1,
+      10 * minute,
+      10 * minute + 1,
+      12 * minute,
+      12 * minute + 1,
+      15 * minute + 1,
+      10 * minute,
+      0,
+    ];
+    for (const since of times) {
+      expect(read(10, at + since)).toEqual(readRecentKills(live, viewer, 10, at + since));
+    }
+    expect(
+      read(10, at + 10 * minute).records.some(({ pod }) => pod?.killmailId === ship.id + 1),
+    ).toBe(true);
   });
 });

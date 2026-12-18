@@ -61,7 +61,7 @@ function sessionResponse(ticket = 1, session = SESSION, date?: string, expiresAt
   );
 }
 
-type EventFixture = ReturnType<typeof kill> & { readonly cursor?: number };
+type EventFixture = SnapshotKill & { readonly cursor?: number };
 
 function frame(killmails: EventFixture[], omitted: EventFixture[] = [], replay = false) {
   return JSON.stringify({
@@ -721,12 +721,17 @@ describe("subscribeKillReports", () => {
       socket.event("open");
       await vi.advanceTimersByTimeAsync(0);
       expect(report()?.personalized).toBe(false);
+      const partial = report();
+      expect(report()).toBe(partial);
       const entries = [{ targetKind: "corporation", targetId: 1, standing: 10 }];
       contacts.mockResolvedValueOnce(
         Response.json({ contactLists: [{ source: "character", entries }] }),
       );
       await vi.advanceTimersByTimeAsync(30_000);
       expect(report()?.personalized).toBe(true);
+      const personalized = report();
+      expect(personalized).not.toBe(partial);
+      expect(report()).toBe(personalized);
       expect(report()?.kills[0]?.losses.friendlyCount).toBe(1);
       expect(update()?.liveKillIds).toEqual([]);
 
@@ -738,6 +743,11 @@ describe("subscribeKillReports", () => {
       expect(report()?.personalized).toBe(true);
       expect(report()?.kills[0]?.losses.friendlyCount).toBe(0);
       expect(update()?.liveKillIds).toEqual([]);
+      const prior = report();
+      socket.event("message", frame([{ ...subject, ...kill(11), victim: subject.victim }]));
+      expect(report()).not.toBe(prior);
+      expect(report()?.records.some(({ killmailId }) => killmailId === 11)).toBe(true);
+      expect(update()?.liveKillIds).toEqual([11]);
 
       stop();
       await vi.advanceTimersByTimeAsync(5 * 60_000);
