@@ -41,7 +41,10 @@ export class EsiNamesClient implements EntityNameSource {
     private readonly now: () => number = Date.now,
   ) {}
 
-  async resolveNames(ids: readonly number[]): Promise<ReadonlyMap<number, string>> {
+  async resolveNames(
+    ids: readonly number[],
+    signal?: AbortSignal,
+  ): Promise<ReadonlyMap<number, string>> {
     const result = new Map<number, string>();
     const unknown: number[] = [];
     const waits = new Set<Promise<ReadonlyMap<number, string>>>();
@@ -55,8 +58,8 @@ export class EsiNamesClient implements EntityNameSource {
       else unknown.push(id);
     }
 
-    if (unknown.length > 0) {
-      const load = this.load(unknown).finally(() => {
+    if (unknown.length > 0 && !signal?.aborted) {
+      const load = this.load(unknown, signal).finally(() => {
         for (const id of unknown) this.pending.delete(id);
       });
       for (const id of unknown) this.pending.set(id, load);
@@ -68,11 +71,15 @@ export class EsiNamesClient implements EntityNameSource {
     return result;
   }
 
-  private async load(ids: readonly number[]): Promise<ReadonlyMap<number, string>> {
+  private async load(
+    ids: readonly number[],
+    signal?: AbortSignal,
+  ): Promise<ReadonlyMap<number, string>> {
     const result = new Map<number, string>();
     const budget = { refusals: ESI_NAMES_MAX_REFUSALS };
     for (let offset = 0; offset < ids.length; offset += BATCH_SIZE) {
-      const batch = await this.fetchBatch(ids.slice(offset, offset + BATCH_SIZE), budget);
+      if (signal?.aborted) break;
+      const batch = await this.fetchBatch(ids.slice(offset, offset + BATCH_SIZE), budget, signal);
       for (const { id, name } of batch) {
         this.remember(id, name);
         result.set(id, name);
@@ -89,9 +96,11 @@ export class EsiNamesClient implements EntityNameSource {
   private async fetchBatch(
     ids: readonly number[],
     budget: { refusals: number },
+    signal?: AbortSignal,
   ): Promise<z.infer<typeof esiNamesSchema>> {
-    if (budget.refusals <= 0 || this.now() < this.pausedUntil) return [];
+    if (signal?.aborted || budget.refusals <= 0 || this.now() < this.pausedUntil) return [];
     try {
+      const timeout = AbortSignal.timeout(TIMEOUT_MS);
       const response = await this.fetchFn(ESI_NAMES_URL, {
         method: "POST",
         headers: {
@@ -100,7 +109,7 @@ export class EsiNamesClient implements EntityNameSource {
           "User-Agent": USER_AGENT,
         },
         body: JSON.stringify(ids),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
       });
       if (response.status === 404) {
         budget.refusals -= 1;
@@ -112,8 +121,8 @@ export class EsiNamesClient implements EntityNameSource {
         }
         const half = Math.ceil(ids.length / 2);
         return [
-          ...(await this.fetchBatch(ids.slice(0, half), budget)),
-          ...(await this.fetchBatch(ids.slice(half), budget)),
+          ...(await this.fetchBatch(ids.slice(0, half), budget, signal)),
+          ...(await this.fetchBatch(ids.slice(half), budget, signal)),
         ];
       }
       if (response.status === 420 || response.status === 429) {
@@ -130,6 +139,7 @@ export class EsiNamesClient implements EntityNameSource {
       }
       return esiNamesSchema.parse(await response.json());
     } catch (error) {
+      if (signal?.aborted) return [];
       const message = error instanceof Error ? error.message : String(error);
       console.warn(`Could not load names from ESI: ${message}`);
       return [];

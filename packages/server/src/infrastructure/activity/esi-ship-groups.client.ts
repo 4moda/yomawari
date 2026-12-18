@@ -29,13 +29,16 @@ export class EsiShipGroupsClient implements ShipGroupSource {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  async resolveShipGroups(shipTypeIds: readonly number[]): Promise<ReadonlyMap<number, number>> {
+  async resolveShipGroups(
+    shipTypeIds: readonly number[],
+    signal?: AbortSignal,
+  ): Promise<ReadonlyMap<number, number>> {
     const missing = [...new Set(shipTypeIds)].filter((id) => !this.cache.has(id));
     const worker = async (): Promise<void> => {
-      while (this.now().getTime() >= this.retryAtMs) {
+      while (!signal?.aborted && this.now().getTime() >= this.retryAtMs) {
         const id = missing.pop();
         if (id === undefined) return;
-        await this.load(id);
+        await this.load(id, signal);
       }
     };
     await Promise.all(Array.from({ length: CONCURRENCY }, worker));
@@ -48,11 +51,12 @@ export class EsiShipGroupsClient implements ShipGroupSource {
     return result;
   }
 
-  private async load(shipTypeId: number): Promise<void> {
+  private async load(shipTypeId: number, signal?: AbortSignal): Promise<void> {
     try {
+      const timeout = AbortSignal.timeout(TIMEOUT_MS);
       const response = await this.fetchFn(`${ESI_TYPES_URL}${String(shipTypeId)}/`, {
         headers: { Accept: "application/json", "User-Agent": USER_AGENT },
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
       });
       if (response.status === 404) {
         this.cache.set(shipTypeId, null);
@@ -61,6 +65,7 @@ export class EsiShipGroupsClient implements ShipGroupSource {
       if (!response.ok) throw new Error(`ESI answered ${String(response.status)}`);
       this.cache.set(shipTypeId, esiTypeSchema.parse(await response.json()).group_id);
     } catch (error) {
+      if (signal?.aborted) return;
       this.retryAtMs = this.now().getTime() + ESI_TYPES_RETRY_MS;
       const message = error instanceof Error ? error.message : String(error);
       console.warn(`Could not load ship type ${String(shipTypeId)} from ESI: ${message}`);

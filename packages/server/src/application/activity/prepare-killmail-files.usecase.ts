@@ -5,6 +5,9 @@ import type { NamedKillmail } from "./killmail-files.port";
 import type { ShipGroupSource } from "./ship-group-source.port";
 import type { TickerSource } from "./ticker-source.port";
 
+/** Optional labels must not hold up the local Feed commit or its live notification. */
+export const FEED_ENRICHMENT_WAIT_MS = 1_000;
+
 function idsOf(participants: readonly KillmailParticipant[]) {
   const names = new Set<number>();
   const corporations = new Set<number>();
@@ -33,9 +36,12 @@ function known(ids: Iterable<number>, values: ReadonlyMap<number, string>): Reco
   return result;
 }
 
-function available<T>(request: Promise<ReadonlyMap<number, T>>): Promise<ReadonlyMap<number, T>> {
+function available<T>(
+  request: Promise<ReadonlyMap<number, T>>,
+  signal: AbortSignal,
+): Promise<ReadonlyMap<number, T>> {
   return request.catch((error: unknown) => {
-    console.warn("Killmail files: enrichment failed", error);
+    if (!signal.aborted) console.warn("Killmail files: enrichment failed", error);
     return new Map<number, T>();
   });
 }
@@ -52,11 +58,21 @@ export class PrepareKillmailFiles {
   ): Promise<NamedKillmail[]> {
     if (files.length === 0) return [];
     const ids = idsOf(files.flatMap(({ kill }) => [kill.victim, ...kill.attackers]));
+    const deadline = new AbortController();
+    const timer = setTimeout(() => {
+      deadline.abort();
+    }, FEED_ENRICHMENT_WAIT_MS);
+    const { signal } = deadline;
     const [names, tickers, groups] = await Promise.all([
-      available(this.names.resolveNames(ids.names)),
-      available(this.tickers.loadTickers([...ids.corporations], [...ids.alliances])),
-      available(this.ships.resolveShipGroups([...ids.ships])),
-    ]);
+      available(this.names.resolveNames(ids.names, signal), signal),
+      available(
+        this.tickers.loadTickers([...ids.corporations], [...ids.alliances], signal),
+        signal,
+      ),
+      available(this.ships.resolveShipGroups([...ids.ships], signal), signal),
+    ]).finally(() => {
+      clearTimeout(timer);
+    });
     const withGroup = (participant: KillmailParticipant): KillmailParticipant => ({
       ...participant,
       shipGroupId:
