@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import type { Server } from "node:http";
 import { DatabaseSync } from "node:sqlite";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import {
   AUTH_CALLBACK_PATH,
@@ -25,6 +26,7 @@ import { settingsPath } from "@yomawari/shared/settings";
 import {
   ANSIBLEX_SCOPES,
   ANSIBLEX_SOURCE_TOKEN,
+  type AnsiblexSource,
 } from "./application/cartography/ansiblex-source.port";
 import { ESI_SCOPE_READ_ONLINE, type GameClient } from "./application/game-client/game-client.port";
 import { JUMP_GRAPH_TOKEN } from "./application/cartography/star-map.port";
@@ -47,7 +49,7 @@ import { R2z2StateRepository } from "./infrastructure/activity/r2z2-state.reposi
 import { SqliteJumpBridgeSetRepository } from "./infrastructure/cartography/jump-bridge/sqlite-jump-bridge-set.repository";
 import { SqliteAccountRepository } from "./infrastructure/identity/account/sqlite-account.repository";
 import { NodeSessionSecrets } from "./infrastructure/identity/session-secrets.client";
-import { createLocalAccountHost } from "./local-account-core";
+import { createLocalAccountHost, LOCAL_AUTO_ANSIBLEX_SYNC_PATH } from "./local-account-core";
 
 const LATEST = "/killmails/v1/latest.json";
 const WEB_ORIGIN = "http://127.0.0.1:4173";
@@ -714,4 +716,243 @@ describe("explicit local account HTTP host", () => {
       db.close();
     }
   });
+});
+
+describe("explicit automatic account Ansiblex", () => {
+  const bridge = [{ systemId: WEST, name: "West Hub \u00bb East Hub" }];
+  function automatic(find: AnsiblexSource["find"], nowMs = Date.now, enabled = true) {
+    const db = new DatabaseSync(":memory:");
+    const { container, refresh } = fixture(db);
+    container.register(ANSIBLEX_SOURCE_TOKEN, { useValue: { find } });
+    const server = createLocalAccountHost(container, {
+      webUrl: WEB_ORIGIN,
+      secureCookies: false,
+      experimentalCharacterAnsiblex: true,
+      ...(enabled ? { experimentalAutoAnsiblex: { nowMs } } : {}),
+    });
+    return { server, db, refresh, repository: new SqliteJumpBridgeSetRepository(db) };
+  }
+  const headersFor = (session: string) => ({ Cookie: session, Origin: WEB_ORIGIN });
+  const kick = (request: LoopbackRequest, headers: Record<string, string>) =>
+    request(LOCAL_AUTO_ANSIBLEX_SYNC_PATH, { method: "POST", headers });
+
+  it("does not enable automation in the existing selected fixture by default", async () => {
+    const find = vi.fn<AnsiblexSource["find"]>().mockResolvedValue(bridge);
+    const { server, db } = automatic(find, Date.now, false);
+    try {
+      const request = await listenLocally(server);
+      const headers = headersFor(await loginAs(request));
+      expect((await kick(request, headers)).status).toBe(404);
+      expect(find).not.toHaveBeenCalled();
+      expect((await request(jumpBridgesSyncPath(A), { method: "POST", headers })).status).toBe(200);
+      expect(find).toHaveBeenCalledExactlyOnceWith(A, "fixture-access-a");
+    } finally {
+      await close(server);
+      db.close();
+    }
+  });
+
+  it("dedupes two authorized browsers and sequentially saves an unselected member's verified zero", async () => {
+    let now = Date.now();
+    const held = deferred<readonly (typeof bridge)[number][]>();
+    const find = vi
+      .fn<AnsiblexSource["find"]>()
+      .mockImplementation((char) => (char === A ? held.promise : Promise.resolve([])));
+    const { server, db, refresh, repository } = automatic(find, () => now);
+    try {
+      const request = await listenLocally(server);
+      const first = headersFor(await loginAs(request));
+      await addB(request, first);
+      const second = headersFor(await loginAs(request));
+      await loginAs(request, "c");
+      const old = restoreJumpBridgeSet(ownerIdForCharacter(B), [{ from: WEST, to: EAST }], 100);
+      await repository.put(old);
+      expect((await request(AUTH_ME_PATH, { headers: first })).status).toBe(200);
+      expect((await request(jumpBridgesPath(A), { headers: first })).status).toBe(200);
+      expect((await request(LOCAL_AUTO_ANSIBLEX_SYNC_PATH, { headers: first })).status).toBe(404);
+      expect((await kick(request, { Origin: WEB_ORIGIN })).status).toBe(401);
+      expect((await kick(request, { Cookie: first.Cookie })).status).toBe(403);
+      expect(
+        (
+          await request(LOCAL_AUTO_ANSIBLEX_SYNC_PATH + "?characterId=103", {
+            method: "POST",
+            headers: first,
+          })
+        ).status,
+      ).toBe(400);
+      expect(
+        (
+          await request(LOCAL_AUTO_ANSIBLEX_SYNC_PATH, {
+            method: "POST",
+            headers: { ...first, "Content-Type": "application/json" },
+            body: JSON.stringify({ characterId: C }),
+          })
+        ).status,
+      ).toBe(400);
+      expect(find).not.toHaveBeenCalled();
+
+      const accepted = await kick(request, first);
+      expect(accepted.status).toBe(202);
+      expect(await accepted.json()).toBeNull();
+      expect(accepted.headers.get("cache-control")).toBe("no-store");
+      await vi.waitFor(() => {
+        expect(find).toHaveBeenCalledExactlyOnceWith(A, "fixture-access-a");
+      });
+      expect((await kick(request, second)).status).toBe(202);
+      expect((await kick(request, first)).status).toBe(202);
+      expect(
+        (await request(jumpBridgesSyncPath(A), { method: "POST", headers: first })).status,
+      ).toBe(503);
+      // Manual selection can change freely, even ABA, while the first auto search is held.
+      await selectCharacter(request, first, B, 0);
+      await selectCharacter(request, first, A, 1);
+      expect(find).toHaveBeenCalledOnce();
+      expect(await repository.get(ownerIdForCharacter(B))).toEqual(old);
+      held.resolve(bridge);
+      await vi.waitFor(async () => {
+        expect(await repository.get(ownerIdForCharacter(A))).toMatchObject({
+          bridges: [{ from: WEST, to: EAST }],
+          lastVerifiedSyncAtMs: now,
+        });
+        expect(await repository.get(ownerIdForCharacter(B))).toMatchObject({
+          bridges: [],
+          lastVerifiedSyncAtMs: now,
+        });
+      });
+      expect(find.mock.calls).toEqual([
+        [A, "fixture-access-a"],
+        [B, "fixture-access-b"],
+      ]);
+      expect(refresh.mock.calls).not.toContainEqual(["fixture-refresh-c"]);
+      expect(await repository.get(ownerIdForCharacter(C))).toBeNull();
+      expect((await request(jumpBridgesPath(B), { headers: first })).status).toBe(403);
+
+      await nextTurn();
+      now += 31 * 60_000;
+      expect((await kick(request, second)).status).toBe(202);
+      await nextTurn();
+      expect(find).toHaveBeenCalledTimes(2);
+
+      now += (6 * 60 - 31) * 60_000;
+      expect((await kick(request, second)).status).toBe(202);
+      await vi.waitFor(async () => {
+        expect(await repository.get(ownerIdForCharacter(B))).toMatchObject({
+          bridges: [],
+          lastVerifiedSyncAtMs: now,
+        });
+      });
+      expect(find.mock.calls.slice(2)).toEqual([
+        [A, "fixture-access-a"],
+        [B, "fixture-access-b"],
+      ]);
+    } finally {
+      held.resolve(bridge);
+      await close(server);
+      db.close();
+    }
+  });
+
+  it("skips missing scope before refreshing and backs off failed verification without erasing a prior set", async () => {
+    let now = Date.now();
+    const find = vi
+      .fn<AnsiblexSource["find"]>()
+      .mockResolvedValueOnce([{ systemId: EAST, name: "West Hub \u00bb East Hub" }])
+      .mockResolvedValue(bridge);
+    const { server, db, refresh, repository } = automatic(find, () => now);
+    try {
+      const request = await listenLocally(server);
+      const first = headersFor(await loginAs(request));
+      await addB(request, first);
+      db.prepare("UPDATE account_character_grants SET scopes_json = ? WHERE character_id = ?").run(
+        JSON.stringify([ANSIBLEX_SCOPES[0]]),
+        B,
+      );
+      const previous = restoreJumpBridgeSet(
+        ownerIdForCharacter(A),
+        [{ from: WEST, to: EAST }],
+        100,
+      );
+      await repository.put(previous);
+      expect((await kick(request, first)).status).toBe(202);
+      await vi.waitFor(() => {
+        expect(find).toHaveBeenCalledOnce();
+      });
+      await nextTurn();
+      expect(await repository.get(ownerIdForCharacter(A))).toEqual(previous);
+      expect(refresh).toHaveBeenCalledExactlyOnceWith("fixture-refresh-a");
+      now += 29 * 60_000;
+      expect((await kick(request, first)).status).toBe(202);
+      await nextTurn();
+      expect(find).toHaveBeenCalledOnce();
+      now += 60_000;
+      expect((await kick(request, first)).status).toBe(202);
+      await vi.waitFor(async () => {
+        expect(await repository.get(ownerIdForCharacter(A))).toMatchObject({
+          lastVerifiedSyncAtMs: now,
+        });
+      });
+      expect(find.mock.calls).toEqual([
+        [A, "fixture-access-a"],
+        [A, "fixture-access-a"],
+      ]);
+      expect(await repository.get(ownerIdForCharacter(B))).toBeNull();
+    } finally {
+      await close(server);
+      db.close();
+    }
+  });
+
+  it.each(["logout", "scope"] as const)(
+    "does not commit held data after %s changes authorization",
+    async (change) => {
+      const held = deferred<readonly (typeof bridge)[number][]>();
+      const find = vi
+        .fn<AnsiblexSource["find"]>()
+        .mockImplementation((character) =>
+          character === A ? held.promise : Promise.resolve(bridge),
+        );
+      const { server, db, repository } = automatic(find);
+      try {
+        const request = await listenLocally(server);
+        const first = headersFor(await loginAs(request));
+        await addB(request, first);
+        const previous = restoreJumpBridgeSet(
+          ownerIdForCharacter(A),
+          [{ from: WEST, to: EAST }],
+          100,
+        );
+        await repository.put(previous);
+        expect((await kick(request, first)).status).toBe(202);
+        await vi.waitFor(() => {
+          expect(find).toHaveBeenCalledExactlyOnceWith(A, "fixture-access-a");
+        });
+        if (change === "logout") {
+          expect(
+            (await request(AUTH_LOGOUT_PATH, { method: "DELETE", headers: first })).status,
+          ).toBe(204);
+        } else {
+          db.prepare(
+            "UPDATE account_character_grants SET scopes_json = ? WHERE character_id = ?",
+          ).run(JSON.stringify([ANSIBLEX_SCOPES[0]]), A);
+        }
+        held.resolve([]);
+        await nextTurn();
+        if (change === "scope") {
+          await vi.waitFor(async () => {
+            expect(await repository.get(ownerIdForCharacter(B))).toMatchObject({
+              bridges: [{ from: WEST, to: EAST }],
+            });
+          });
+        } else {
+          expect(find).toHaveBeenCalledOnce();
+          expect(await repository.get(ownerIdForCharacter(B))).toBeNull();
+        }
+        expect(await repository.get(ownerIdForCharacter(A))).toEqual(previous);
+      } finally {
+        held.resolve([]);
+        await close(server);
+        db.close();
+      }
+    },
+  );
 });

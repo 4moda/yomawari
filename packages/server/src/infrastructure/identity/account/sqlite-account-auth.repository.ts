@@ -157,9 +157,55 @@ export class SqliteAccountAuthRepository
   /** Fixture-only: the callback must be synchronous and use this same SQLite connection.
    * Keep upstream calls outside the transaction; a changed selection never reaches the writer. */
   writeWhileSelected(expected: LocalAccountSelection, write: () => undefined): boolean {
+    return this.writeWithCurrentAuthorization(() => this.matchesSelection(expected), write);
+  }
+
+  isGrantAuthorized(
+    sponsor: AccountSessionBinding,
+    characterId: CharacterId,
+    requiredScopes: readonly string[],
+  ): Promise<boolean> {
+    return local(() => this.matchesAuthorizedGrant(sponsor, characterId, requiredScopes));
+  }
+
+  /** No selected generation: the sponsor and target ownership/scopes must still be valid together. */
+  writeWhileGrantAuthorized(
+    sponsor: AccountSessionBinding,
+    characterId: CharacterId,
+    requiredScopes: readonly string[],
+    write: () => undefined,
+  ): boolean {
+    return this.writeWithCurrentAuthorization(
+      () => this.matchesAuthorizedGrant(sponsor, characterId, requiredScopes),
+      write,
+    );
+  }
+
+  private matchesAuthorizedGrant(
+    sponsor: AccountSessionBinding,
+    characterId: CharacterId,
+    requiredScopes: readonly string[],
+  ): boolean {
+    if (this.currentAccount(sponsor.sessionId, this.nowMs()) !== sponsor.accountId) return false;
+    const grant = this.db
+      .prepare(
+        `SELECT g.scopes_json FROM account_character_claims c
+         JOIN account_character_grants g ON g.character_id = c.character_id
+         WHERE c.account_id = ? AND c.character_id = ? AND g.protected_refresh_token IS NOT NULL`,
+      )
+      .get(sponsor.accountId, characterId);
+    if (!grant) return false;
+    const scopes = z.array(text).parse(JSON.parse(text.parse(grant.scopes_json)));
+    return requiredScopes.every((scope) => scopes.includes(scope));
+  }
+
+  private writeWithCurrentAuthorization(
+    matchesCurrent: () => boolean,
+    write: () => undefined,
+  ): boolean {
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      const matches = this.matchesSelection(expected);
+      const matches = matchesCurrent();
       if (matches) write();
       this.db.exec("COMMIT");
       return matches;

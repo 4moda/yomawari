@@ -45,6 +45,7 @@ export class JumpBridgeController {
     characterId: CharacterId,
     esi: AuthEsiTokenResult,
     stillAuthenticated: () => Promise<boolean>,
+    nowMs?: () => number,
   ): Promise<JumpBridgesResponse | ApiErrorResponse> {
     if (esi.refreshFailed || this.ansiblex === null)
       return apiError("unavailable", "Ansiblex sync unavailable");
@@ -55,7 +56,12 @@ export class JumpBridgeController {
       return apiError("forbidden", "Ansiblex read scopes are required", { reason: "scopeMissing" });
     }
     try {
-      const result = await this.ansiblex.sync(characterId, token.accessToken, stillAuthenticated);
+      const result = await this.ansiblex.sync(
+        characterId,
+        token.accessToken,
+        stillAuthenticated,
+        nowMs,
+      );
       return result === "sessionEnded"
         ? apiError("unauthorized", "Login required")
         : toResponse(result);

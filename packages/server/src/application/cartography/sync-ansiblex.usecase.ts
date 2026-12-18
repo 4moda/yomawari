@@ -25,6 +25,7 @@ export class SyncAnsiblexUseCase {
     characterId: CharacterId,
     accessToken: string,
     stillAuthenticated: () => Promise<boolean>,
+    nowMs: () => number = Date.now,
   ): Promise<readonly EnrichedJumpBridge[] | "sessionEnded"> {
     const structures = await this.source.find(characterId, accessToken);
     const systems = new Map(this.graph.systems().map(({ id, name }) => [name.toLowerCase(), id]));
@@ -47,7 +48,7 @@ export class SyncAnsiblexUseCase {
     }
     if (!(await stillAuthenticated())) return "sessionEnded";
     // Save this verified search, including a clean zero. Failures throw before any write.
-    return this.bridges.saveForCharacter(characterId, [...pairs.values()], Date.now());
+    return this.bridges.saveForCharacter(characterId, [...pairs.values()], nowMs());
   }
 }
 
