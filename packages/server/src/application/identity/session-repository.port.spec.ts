@@ -1,5 +1,9 @@
 import { describe, expectTypeOf, it } from "vitest";
-import type { Session, SessionId } from "@yomawari/shared/domain/identity/session.entity";
+import type {
+  Session,
+  SessionId,
+  SessionMetadata,
+} from "@yomawari/shared/domain/identity/session.entity";
 import type {
   ConditionalPutResult,
   SessionRepository,
@@ -8,6 +12,9 @@ import type {
 
 describe("SessionRepository", () => {
   it("gets, version-reads, puts, conditionally puts and deletes by key only, asynchronously", () => {
+    expectTypeOf<SessionRepository["getMetadata"]>().toEqualTypeOf<
+      (id: SessionId) => Promise<SessionMetadata | null>
+    >();
     expectTypeOf<SessionRepository["get"]>().toEqualTypeOf<
       (id: SessionId) => Promise<Session | null>
     >();
@@ -19,5 +26,8 @@ describe("SessionRepository", () => {
       (session: Session, expectedVersion: number) => Promise<ConditionalPutResult>
     >();
     expectTypeOf<SessionRepository["delete"]>().toEqualTypeOf<(id: SessionId) => Promise<void>>();
+    expectTypeOf<SessionRepository["takeForLogout"]>().toEqualTypeOf<
+      (id: SessionId) => Promise<(() => Promise<string | null>) | null>
+    >();
   });
 });

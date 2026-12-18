@@ -18,16 +18,11 @@ export function toSessionId(value: string): SessionId {
 }
 
 /** A browser logged in as one character (the aggregate Session in docs/domain/contexts.md). */
-export interface Session {
+export interface SessionMetadata {
   readonly id: SessionId;
   readonly characterId: CharacterId;
   /** The character name from EVE SSO. Game names are never translated. */
   readonly characterName: string;
-  /**
-   * EVE SSO refresh token, to get ESI access tokens later. Stays on the server. null when CCP gave
-   * none (its docs say it may not, though a login without scopes got one; ADR 0010).
-   */
-  readonly refreshToken: string | null;
   /** The ESI scopes the character granted. */
   readonly scopes: readonly string[];
   readonly createdAt: Date;
@@ -35,15 +30,22 @@ export interface Session {
   readonly expiresAt: Date;
 }
 
+export interface Session extends SessionMetadata {
+  /**
+   * EVE SSO refresh token, to get ESI access tokens later. Stays on the server. null when CCP gave
+   * none (its docs say it may not, though a login without scopes got one; ADR 0010).
+   */
+  readonly refreshToken: string | null;
+}
+
 export class InvalidSessionError extends Error {
   override readonly name = "InvalidSessionError";
 }
 
 /** Checks the rules and returns a frozen copy (the dates are copied, as a Date can change). */
-export function createSession(props: Session): Session {
-  const { id, characterId, characterName, refreshToken, scopes, createdAt, expiresAt } = props;
+export function createSessionMetadata(props: SessionMetadata): SessionMetadata {
+  const { id, characterId, characterName, scopes, createdAt, expiresAt } = props;
   if (characterName.trim() === "") throw new InvalidSessionError("The character has no name");
-  if (refreshToken === "") throw new InvalidSessionError("The refresh token is empty");
   if (scopes.some((scope) => scope === "" || /\s/.test(scope))) {
     throw new InvalidSessionError("A scope is empty or has a space");
   }
@@ -58,11 +60,15 @@ export function createSession(props: Session): Session {
     id,
     characterId,
     characterName,
-    refreshToken,
     scopes: Object.freeze([...scopes]),
     createdAt: new Date(createdAt),
     expiresAt: new Date(expiresAt),
   });
+}
+
+export function createSession(props: Session): Session {
+  if (props.refreshToken === "") throw new InvalidSessionError("The refresh token is empty");
+  return Object.freeze({ ...createSessionMetadata(props), refreshToken: props.refreshToken });
 }
 
 /** A new session at login: it ends SESSION_LIFETIME_DAYS after `createdAt`. */
@@ -72,6 +78,6 @@ export function startSession(props: Omit<Session, "expiresAt">): Session {
 }
 
 /** False from `expiresAt` on: the user logs in again. */
-export function isSessionActive(session: Session, now: Date): boolean {
+export function isSessionActive(session: Pick<SessionMetadata, "expiresAt">, now: Date): boolean {
   return now.getTime() < session.expiresAt.getTime();
 }

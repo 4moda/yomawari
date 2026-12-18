@@ -1,5 +1,9 @@
 import { createToken } from "../../di/token";
-import type { Session, SessionId } from "@yomawari/shared/domain/identity/session.entity";
+import type {
+  Session,
+  SessionId,
+  SessionMetadata,
+} from "@yomawari/shared/domain/identity/session.entity";
 
 /** A stored session paired with its optimistic-concurrency version (starts at 1). */
 export interface VersionedSession {
@@ -16,6 +20,8 @@ export type ConditionalPutResult =
  * ADR 0024). Asynchronous even where the local store is not, for the same reason.
  */
 export interface SessionRepository {
+  /** Reads session identity, grants and lifetime without decrypting or exposing its refresh token. */
+  getMetadata(id: SessionId): Promise<SessionMetadata | null>;
   /**
    * The session saved under the id, or null. A store may drop a session once it has expired, so
    * the caller still checks the expiry (isSessionActive) on what it gets.
@@ -38,6 +44,11 @@ export interface SessionRepository {
   putIfVersion(session: Session, expectedVersion: number): Promise<ConditionalPutResult>;
   /** Removes the session. Removing one that is not there is not an error. */
   delete(id: SessionId): Promise<void>;
+  /**
+   * Atomically removes the session, returning a reader for only the removed row's refresh token.
+   * The reader may fail separately; callers can close the session before attempting revocation.
+   */
+  takeForLogout(id: SessionId): Promise<(() => Promise<string | null>) | null>;
 }
 
 export const SESSION_REPOSITORY_TOKEN = createToken<SessionRepository>(
