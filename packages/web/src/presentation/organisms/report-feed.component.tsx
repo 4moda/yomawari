@@ -14,6 +14,8 @@ export type FeedSystem = Pick<UniverseSystem, "name" | "securityStatus" | "secur
 interface ReportFeedProps {
   /** The same reports as the map's markers, with what is known about the answers. */
   reports: Reports;
+  /** Synthetic previews do not have an auth/personalization state to explain. */
+  explainPersonalization?: boolean;
   /** Every system by id; null while the universe file is not there. */
   systems: ReadonlyMap<number, FeedSystem> | null;
   /** Jumps from where the character is, by system id; null while they cannot be counted. */
@@ -100,6 +102,7 @@ function useFresh(
  */
 export const ReportFeed = memo(function ReportFeed({
   reports: state,
+  explainPersonalization = true,
   systems,
   distances,
   noGates = false,
@@ -153,7 +156,8 @@ export const ReportFeed = memo(function ReportFeed({
       {historyFrom !== null && note(t("feed.collecting", { count: ageMinutes(historyFrom, now) }))}
       {truncated && note(t("feed.truncated"))}
       {state.recordsTruncated && note(t("feed.recordsTruncated"))}
-      {loaded &&
+      {explainPersonalization &&
+        loaded &&
         !personalized &&
         note(t(state.contactsMissing ? "report.contactsMissing" : "feed.loggedOut"))}
       {distances === null && note(t(noGates ? "feed.noGates" : "feed.noLocation"))}

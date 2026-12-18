@@ -1,0 +1,20 @@
+.preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
+  gap: 1rem;
+}
+
+.map {
+  display: flex;
+  min-height: 24rem;
+}
+
+.feed {
+  min-width: 0;
+}
+
+@media (width <= 780px) {
+  .preview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

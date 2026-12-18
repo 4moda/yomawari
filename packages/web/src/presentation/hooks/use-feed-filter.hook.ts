@@ -8,9 +8,9 @@ import {
 const KEY = "yomawari.feed-filter";
 
 /** What was stored, with the default for each choice that is missing or no longer offered. */
-function remembered(): FeedFilter {
+function remembered(key: string): FeedFilter {
   try {
-    const stored: unknown = JSON.parse(window.localStorage.getItem(KEY) ?? "null");
+    const stored: unknown = JSON.parse(window.localStorage.getItem(key) ?? "null");
     if (typeof stored !== "object" || stored === null) return DEFAULT_FEED_FILTER;
     const { sort, kind: storedKind, maxJumps } = stored as Record<string, unknown>;
     // Browsers that chose the killmails before issue #141 have them stored as "zkillboard".
@@ -31,15 +31,18 @@ function remembered(): FeedFilter {
 }
 
 /** The feed's sort and filters, remembered in the browser. */
-export function useFeedFilter(): [FeedFilter, (filter: FeedFilter) => void] {
-  const [filter, setFilter] = useState(remembered);
-  const change = useCallback((next: FeedFilter) => {
-    setFilter(next);
-    try {
-      window.localStorage.setItem(KEY, JSON.stringify(next));
-    } catch {
-      // Not remembered.
-    }
-  }, []);
+export function useFeedFilter(key = KEY): [FeedFilter, (filter: FeedFilter) => void] {
+  const [filter, setFilter] = useState(() => remembered(key));
+  const change = useCallback(
+    (next: FeedFilter) => {
+      setFilter(next);
+      try {
+        window.localStorage.setItem(key, JSON.stringify(next));
+      } catch {
+        // Not remembered.
+      }
+    },
+    [key],
+  );
   return [filter, change];
 }

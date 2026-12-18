@@ -25,6 +25,16 @@ describe("useFeedFilter", () => {
     });
   });
 
+  it("remembers pilot distance separately from the normal feed", () => {
+    window.localStorage.setItem(KEY, '{"sort":"newest","kind":"all","maxJumps":5}');
+    const pilot = renderHook(() => useFeedFilter("pilot.feed-filter"));
+    act(() => {
+      pilot.result.current[1]({ ...DEFAULT_FEED_FILTER, maxJumps: 1 });
+    });
+    expect(renderHook(() => useFeedFilter("pilot.feed-filter")).result.current[0].maxJumps).toBe(1);
+    expect(renderHook(() => useFeedFilter()).result.current[0].maxJumps).toBe(5);
+  });
+
   it('reads the "zkillboard" stored by earlier versions as "killmail"', () => {
     window.localStorage.setItem(KEY, '{"sort":"newest","kind":"zkillboard","maxJumps":5}');
 

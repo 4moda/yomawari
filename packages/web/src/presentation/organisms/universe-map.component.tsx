@@ -122,6 +122,8 @@ interface UniverseMapSystem extends MapSystem {
 
 interface UniverseMapProps {
   universe: UniverseState;
+  /** A disposable preview should not share the ordinary map's saved camera. */
+  persistView?: boolean;
   /**
    * The user's Ansiblex jump bridges as pairs of system ids, drawn like gates but dashed. A pair
    * with an end that is not on the map is left out.
@@ -469,6 +471,7 @@ function UniverseSvg({
   activityBySystemId = NO_ACTIVITY,
   gangs = NO_GANGS,
   modeStatus = "idle",
+  persistView = true,
   selected,
   centreOn,
   search,
@@ -517,7 +520,7 @@ function UniverseSvg({
   // Box units per screen pixel (see above); null until the map has had a size.
   const unitRef = useRef<number | null>(null);
   // Where the map was left at the last visit, and how to remember where it is.
-  const [leftAt, rememberView] = useMapView();
+  const [leftAt, rememberView] = useMapView(persistView);
   // A view that has followed Local can reveal the system even after dragging away or logging out.
   const privateView = useRef(false);
   useLayoutEffect(() => {
