@@ -5,7 +5,11 @@ import { INTEL_CHANNEL_MAX_LENGTH, INTEL_CHANNELS_MAX } from "@yomawari/shared/s
 import { I18nProvider } from "../providers/i18n.provider";
 import { IntelChannelList, type IntelChannelError } from "./intel-channel-list.component";
 
-function Harness({ initial = [] as readonly string[], disabled = false }) {
+function Harness({
+  initial = [] as readonly string[],
+  disabled = false,
+  found = null as readonly string[] | null,
+}) {
   const [channels, setChannels] = useState<readonly string[]>(initial);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<IntelChannelError | null>(null);
@@ -15,6 +19,7 @@ function Harness({ initial = [] as readonly string[], disabled = false }) {
       draft={draft}
       error={error}
       disabled={disabled}
+      found={found}
       onDraftChange={setDraft}
       onErrorChange={setError}
       onChange={setChannels}
@@ -23,6 +28,63 @@ function Harness({ initial = [] as readonly string[], disabled = false }) {
 }
 
 describe("IntelChannelList", () => {
+  it("caps case-insensitive matches and offers neither configured nor repeated channels", () => {
+    const found = [
+      "East North",
+      "North Fleet",
+      "North Intel",
+      "NORTH INTEL",
+      ...Array.from({ length: 9 }, (_, i) => `North ${String(i)}`),
+    ];
+    render(<Harness initial={["north fleet"]} found={found} />, { wrapper: I18nProvider });
+    const input = screen.getByRole("combobox");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.change(input, { target: { value: "nOrTh" } });
+    expect(screen.getAllByRole("option")).toHaveLength(8);
+    expect(screen.getAllByRole("option")[0]?.textContent).toBe("North Intel");
+    expect(screen.queryByRole("option", { name: "North Fleet" })).toBeNull();
+    expect(screen.getAllByRole("option", { name: /^north intel$/i })).toHaveLength(1);
+
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(input.getAttribute("aria-activedescendant")).toBe(
+      screen.getByRole("option", { name: "North Intel" }).id,
+    );
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(screen.queryByRole("button", { name: "Remove North Intel" })).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByRole("button", { name: "Remove North Intel" })).toBeTruthy();
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("keeps exact typed values on Enter, including without logs, and dismisses with Escape", () => {
+    render(<Harness found={["North Intel"]} />, { wrapper: I18nProvider });
+    const input = screen.getByRole<HTMLInputElement>("combobox");
+    fireEvent.change(input, { target: { value: "North" } });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(input.value).toBe("North");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByRole("button", { name: "Remove North" })).toBeTruthy();
+    fireEvent.change(input, { target: { value: "No log yet" } });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.getByRole("button", { name: "Remove No log yet" })).toBeTruthy();
+  });
+
+  it("never commits a highlighted option from an old listing or its incomplete search", () => {
+    const { rerender } = render(<Harness found={["North Intel"]} />, { wrapper: I18nProvider });
+    const input = screen.getByRole<HTMLInputElement>("combobox");
+    fireEvent.change(input, { target: { value: "North" } });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    rerender(<Harness found={["North Other"]} />);
+    expect(input.hasAttribute("aria-activedescendant")).toBe(false);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByText("No intel channels configured.")).toBeTruthy();
+    expect(input.value).toBe("North");
+  });
+
   it("shows an empty message when no channels are configured and links help via aria-describedby", () => {
     render(<Harness />, { wrapper: I18nProvider });
 

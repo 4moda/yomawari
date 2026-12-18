@@ -54,16 +54,45 @@ test("intel logs stay on this browser, also after a reload (server mocked)", asy
 
   await page.goto("/#/settings");
   await write("North Intel", "made up one?");
+  await appendIntelLog(page, "North Intel", [], 91000002);
+  for (let i = 1; i <= 10; i += 1) {
+    await write(`Noise ${String(i)}`, "not configured");
+  }
   await write("Corp", "not for the server");
   await write("Local", "never read");
   await page.getByRole("button", { name: "Choose the Chatlogs folder" }).click();
   await expect(page.getByText("Folder: Chatlogs")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Add Corp" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Add Local" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Add North Intel" }).click();
-  await page.getByRole("button", { name: "Save settings" }).click();
-
   const dialog = page.getByRole("dialog", { name: "Settings" });
+  const input = dialog.getByRole("combobox", { name: "Add an intel channel" });
+  await expect(dialog.getByRole("listbox")).toHaveCount(0);
+  await input.fill("noise");
+  await expect(dialog.getByRole("option")).toHaveCount(8);
+  await input.press("ArrowUp");
+  const lastOption = dialog.getByRole("option").last();
+  await expect(lastOption).toHaveAttribute("aria-selected", "true");
+  await expect(lastOption).toBeInViewport();
+  await input.press("Escape");
+  await expect(dialog.getByRole("listbox")).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await expect(input).toHaveValue("noise");
+  await input.fill("Local");
+  await expect(dialog.getByRole("listbox")).toHaveCount(0);
+  await input.fill("cor");
+  await dialog.getByRole("option", { name: "Corp", exact: true }).click();
+  await dialog.getByRole("button", { name: "Remove Corp" }).click();
+  await input.fill("Not in any log");
+  await expect(dialog.getByRole("listbox")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  await dialog.getByRole("button", { name: "Remove Not in any log" }).click();
+  await input.fill("nOrTh");
+  await expect(dialog.getByRole("option", { name: "North Intel" })).toHaveCount(1);
+  await input.press("ArrowDown");
+  await input.press("Enter");
+  await input.fill("north");
+  await expect(dialog.getByRole("listbox")).toHaveCount(0);
+  await input.fill("");
+  await dialog.getByRole("button", { name: "Save settings" }).click();
+
   await expect(dialog.getByText("Intel logs: watching North Intel")).toBeVisible();
   await expect(dialog.getByText("1 line sent")).toBeVisible();
   await page.mouse.move(0, 0);

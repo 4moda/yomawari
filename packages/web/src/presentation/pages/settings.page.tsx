@@ -89,13 +89,17 @@ function SettingsForm({
         initial.alertJumps,
         initial.alertSound,
       ]);
-  // The channels the log folder shows, to choose from; listed again for another folder.
+  // An old folder's results must not remain selectable while listing the new folder.
   const { channelNames } = useIntelLogs();
-  const [found, setFound] = useState<readonly string[] | null>(null);
+  const [discovery, setDiscovery] = useState<{
+    readonly source: typeof channelNames;
+    readonly names: readonly string[] | null;
+  } | null>(null);
+  const found = discovery?.source === channelNames ? discovery.names : null;
   useEffect(() => {
     let current = true;
     void channelNames().then((names) => {
-      if (current) setFound(names);
+      if (current) setDiscovery({ source: channelNames, names });
     });
     return () => {
       current = false;

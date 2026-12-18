@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import styles from "./intel-channel-list.module.scss";
 
 const CONTROL_CHAR = /\p{Cc}/u;
+const MAX_SUGGESTIONS = 8;
 
 export type IntelChannelError = "empty" | "controlChars" | "tooLong" | "tooMany" | "duplicate";
 
@@ -28,7 +29,7 @@ interface IntelChannelListProps {
   readonly error: IntelChannelError | null;
   readonly disabled: boolean;
   readonly inputRef?: RefObject<HTMLInputElement | null>;
-  /** Channels found in the log folder, to add with a click; null while there is no listing. */
+  /** Recent channels found in the permitted log folder; null while there is no listing. */
   readonly found?: readonly string[] | null;
   readonly onDraftChange: (draft: string) => void;
   readonly onErrorChange: (error: IntelChannelError | null) => void;
@@ -58,11 +59,17 @@ export function IntelChannelList({
   const inputId = useId();
   const helpId = useId();
   const errorId = useId();
+  const suggestionsId = useId();
   const fallbackInputRef = useRef<HTMLInputElement>(null);
   const resolvedInputRef = inputRef ?? fallbackInputRef;
   const listRef = useRef<HTMLUListElement>(null);
   // A new object per removal so the effect runs after the DOM updates.
   const [focusTo, setFocusTo] = useState<RemoveFocusTarget | null>(null);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [highlight, setHighlight] = useState<{
+    readonly source: readonly string[] | null;
+    readonly name: string;
+  } | null>(null);
 
   useEffect(() => {
     if (focusTo === null) return;
@@ -73,30 +80,51 @@ export function IntelChannelList({
     }
   }, [focusTo, resolvedInputRef]);
 
-  function addChannel() {
+  function hideSuggestions() {
+    setShowSuggestions(false);
+    setHighlight(null);
+  }
+
+  function addChannel(raw: string) {
     if (disabled) return;
-    const problem = validateIntelChannel(draft, channels);
+    const problem = validateIntelChannel(raw, channels);
     if (problem !== null) {
       onErrorChange(problem);
       resolvedInputRef.current?.focus();
       return;
     }
-    onChange([...channels, draft.trim()]);
+    onChange([...channels, raw.trim()]);
     onDraftChange("");
     onErrorChange(null);
     resolvedInputRef.current?.focus();
+    hideSuggestions();
   }
 
-  // Without those in the list already, and those the list would refuse.
-  const offered = (found ?? []).filter((name) => validateIntelChannel(name, channels) === null);
-
-  function addFound(name: string) {
-    if (disabled) return;
-    onChange([...channels, name]);
-    onErrorChange(null);
-    // The pressed button goes away.
-    resolvedInputRef.current?.focus();
+  const query = draft.trim().toLowerCase();
+  const matches: string[] = [];
+  if (!disabled && query !== "") {
+    const prefixes: string[] = [];
+    const seen = new Set<string>();
+    for (const name of found ?? []) {
+      const key = name.trim().toLowerCase();
+      if (!key.includes(query) || seen.has(key) || validateIntelChannel(name, channels) !== null)
+        continue;
+      seen.add(key);
+      if (key.startsWith(query)) prefixes.push(name);
+      else if (matches.length < MAX_SUGGESTIONS) matches.push(name);
+      if (prefixes.length === MAX_SUGGESTIONS) break;
+    }
+    matches.unshift(...prefixes);
+    matches.length = Math.min(matches.length, MAX_SUGGESTIONS);
   }
+  const expanded = showSuggestions && matches.length > 0;
+  const activeIndex =
+    expanded && highlight?.source === found ? matches.indexOf(highlight.name) : -1;
+  const activeId = activeIndex < 0 ? undefined : `${suggestionsId}-${String(activeIndex)}`;
+  useEffect(() => {
+    const option = activeId === undefined ? null : document.getElementById(activeId);
+    if (typeof option?.scrollIntoView === "function") option.scrollIntoView({ block: "nearest" });
+  }, [activeId]);
 
   function removeChannel(index: number) {
     if (disabled) return;
@@ -163,26 +191,61 @@ export function IntelChannelList({
           ref={resolvedInputRef}
           id={inputId}
           type="text"
+          role="combobox"
+          autoComplete="off"
           className={styles.input}
           value={draft}
           disabled={disabled}
           placeholder={t("settings.channels.placeholder")}
           aria-invalid={error !== null}
           aria-describedby={error !== null ? `${helpId} ${errorId}` : helpId}
+          aria-autocomplete="list"
+          aria-expanded={expanded}
+          aria-controls={expanded ? suggestionsId : undefined}
+          aria-activedescendant={activeId}
+          onFocus={() => {
+            setShowSuggestions(true);
+          }}
+          onBlur={hideSuggestions}
           onChange={(event) => {
             onDraftChange(event.target.value);
+            setShowSuggestions(true);
+            setHighlight(null);
             if (error !== null) onErrorChange(null);
           }}
           onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              if (event.nativeEvent.isComposing) return;
+            if (event.nativeEvent.isComposing) return;
+            if ((event.key === "ArrowDown" || event.key === "ArrowUp") && matches.length > 0) {
+              event.preventDefault();
+              setShowSuggestions(true);
+              const step = event.key === "ArrowDown" ? 1 : -1;
+              const from = activeIndex < 0 && step < 0 ? 0 : activeIndex;
+              const name = matches[(from + step + matches.length) % matches.length];
+              if (name !== undefined) setHighlight({ name, source: found });
+            } else if (event.key === "Escape" && expanded) {
+              event.preventDefault(); // First Escape dismisses the list, not the Settings dialog.
+              event.stopPropagation();
+              hideSuggestions();
+            } else if (event.key === "Enter") {
               // Add to the list without submitting the surrounding settings form.
               event.preventDefault();
-              addChannel();
+              if (highlight !== null && activeIndex < 0) {
+                // The offered channel changed or disappeared since the user navigated to it.
+                hideSuggestions();
+              } else {
+                addChannel(matches[activeIndex] ?? draft);
+              }
             }
           }}
         />
-        <button type="button" className={styles.add} disabled={disabled} onClick={addChannel}>
+        <button
+          type="button"
+          className={styles.add}
+          disabled={disabled}
+          onClick={() => {
+            addChannel(draft);
+          }}
+        >
           {t("settings.channels.add")}
         </button>
       </div>
@@ -195,23 +258,30 @@ export function IntelChannelList({
       {found !== null && found.length === 0 && (
         <p className={styles.found}>{t("settings.channels.noneFound")}</p>
       )}
-      {offered.length > 0 && (
+      {expanded && (
         <div className={styles.found}>
-          {t("settings.channels.found")}
-          <ul className={styles.offers}>
-            {offered.map((name) => (
-              <li key={name.toLowerCase()}>
-                <button
-                  type="button"
-                  className={styles.add}
-                  disabled={disabled}
-                  aria-label={t("settings.channels.addLabel", { channel: name })}
-                  onClick={() => {
-                    addFound(name);
-                  }}
-                >
-                  {name}
-                </button>
+          {t("settings.channels.suggestions")}
+          <ul
+            className={styles.offers}
+            id={suggestionsId}
+            role="listbox"
+            aria-label={t("settings.channels.suggestions")}
+          >
+            {matches.map((name, index) => (
+              <li
+                key={name.toLowerCase()}
+                id={`${suggestionsId}-${String(index)}`}
+                role="option"
+                aria-selected={index === activeIndex}
+                // The text input retains focus, including on mouse selection.
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                }}
+                onClick={() => {
+                  addChannel(name);
+                }}
+              >
+                {name}
               </li>
             ))}
           </ul>
