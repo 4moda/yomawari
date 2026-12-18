@@ -56,3 +56,67 @@
     white-space: nowrap;
   }
 }
+
+.roster {
+  position: relative;
+}
+
+.roster-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+
+  &::marker {
+    content: "";
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+.roster-panel {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-end: 0;
+  box-sizing: border-box;
+  width: min(14rem, 70vw);
+  padding: 8px;
+  border: 1px solid var(--color-text-muted);
+  border-radius: 4px;
+  background: var(--color-bg);
+  color: var(--color-text);
+
+  > :first-child {
+    margin-block-start: 0;
+  }
+
+  ul {
+    margin: 0 0 8px;
+    padding: 0;
+    list-style: none;
+  }
+}
+
+.roster-entry {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  justify-content: space-between;
+  padding: 4px;
+  overflow-wrap: anywhere;
+
+  small {
+    color: var(--color-text-muted);
+  }
+}
+
+@media (width < 460px) {
+  .roster-panel {
+    inset-inline: auto -5rem;
+  }
+}

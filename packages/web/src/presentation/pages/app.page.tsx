@@ -352,6 +352,7 @@ export function AppPage({ pasteEnabled, auth, loginFailed, jumpBridgeRevision }:
             <AccountStatus
               state={auth.state}
               loggingOut={auth.loggingOut}
+              {...(auth.rosterApi ? { rosterApi: auth.rosterApi } : {})}
               onLogOut={async () => {
                 setNotice(null);
                 const ok = await auth.logOut();
