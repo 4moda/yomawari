@@ -1,11 +1,14 @@
 import { createAwsHttpApiHandler, type AwsHttpApiEvent } from "./handler/aws-http-api.handler";
-import { createNodeHttpServer } from "./handler/http.handler";
+import { createNodeHttpServer } from "./handler/local-http.handler";
 import { once } from "node:events";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import WebSocket from "ws";
 import { createKillmail } from "@yomawari/domain/activity/killmail.entity";
 import { createKillmailObserved } from "@yomawari/domain/activity/killmail-observed.event";
 import { SESSION_SECRETS_TOKEN } from "./application/identity/session-secrets.port";
-import { KILLMAIL_EVENTS_TOKEN } from "./composition/core.registry";
+import { KILLMAIL_EVENTS_TOKEN } from "./composition/local-feed.registry";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
 import {
@@ -34,14 +37,8 @@ import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "./application/cartography/jump
 import { MemoryJumpBridgeSetRepository } from "./infrastructure/cartography/jump-bridge/memory-jump-bridge-set.repository";
 import { SqliteJumpBridgeSetRepository } from "./infrastructure/cartography/jump-bridge/sqlite-jump-bridge-set.repository";
 import { loadStarMap } from "./infrastructure/cartography/star-map.loader";
-import {
-  createApp,
-  createAppFromContainer,
-  createContainer,
-  createLocalApp,
-  ESI_SCOPES,
-  type AppAuth,
-} from "./composition-root";
+import { createApiApp, createApiContainer, ESI_SCOPES, type AppAuth } from "./composition-root";
+import { createLocalApp, openLocalFeed } from "./local-composition-root";
 import { registerMemoryStorage } from "./composition/memory.registry";
 import { registerSqliteStorage } from "./composition/sqlite.registry";
 import {
@@ -139,6 +136,10 @@ function auth(configured: boolean): AppAuth {
     webUrl: `${WEB}/`,
     secureCookies: false,
   };
+}
+
+function createApp(starMap: ReturnType<typeof loadStarMap>, auth: AppAuth) {
+  return createApiApp(createApiContainer(starMap, auth), auth);
 }
 
 async function loginHeaders(app: ReturnType<typeof createApp>) {
@@ -320,7 +321,7 @@ describe("createApp login", () => {
           expiresAt: new Date(Date.now() + 600_000),
         }),
     };
-    const container = createContainer(starMap, { ...auth(true), sso: writing });
+    const container = createApiContainer(starMap, { ...auth(true), sso: writing });
     container.register(GAME_CLIENT_TOKEN, {
       useValue: {
         setWaypoint,
@@ -328,7 +329,7 @@ describe("createApp login", () => {
         isOnline: () => Promise.reject(new Error("not used")),
       },
     });
-    const app = createAppFromContainer(container, auth(true));
+    const app = createApiApp(container, auth(true));
     const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
       headers: { Cookie: "yomawari_login=st.ver" },
     });
@@ -590,7 +591,7 @@ describe("DI storage swapping", () => {
         webUrl: `${WEB}/`,
         secureCookies: false,
       };
-      const container = createContainer(starMap, sqliteAuth);
+      const container = createApiContainer(starMap, sqliteAuth);
       expect(container.resolve(REFRESH_TOKEN_PROTECTOR_TOKEN)).toBeInstanceOf(
         UnencryptedLocalRefreshTokenProtector,
       );
@@ -657,7 +658,7 @@ describe("DI storage swapping", () => {
   });
 
   it("switches between Memory and SQLite registries on the same composition root", () => {
-    const memoryContainer = createContainer(starMap, auth(false));
+    const memoryContainer = createApiContainer(starMap, auth(false));
     expect(memoryContainer.resolve(SESSION_REPOSITORY_TOKEN)).toBeInstanceOf(
       MemorySessionRepository,
     );
@@ -670,7 +671,7 @@ describe("DI storage swapping", () => {
 
     const db = openSqliteDatabase(":memory:");
     try {
-      const container = createContainer(starMap, {
+      const container = createApiContainer(starMap, {
         registerStorage: (c) => {
           registerSqliteStorage(c, db);
         },
@@ -694,7 +695,7 @@ describe("DI storage swapping", () => {
   it("allows overriding repositories with explicit instances via registerStorage", () => {
     const sessions = new MemorySessionRepository();
     const settings = new MemorySettingsRepository();
-    const container = createContainer(starMap, {
+    const container = createApiContainer(starMap, {
       registerStorage: (c) => {
         c.register(SESSION_REPOSITORY_TOKEN, { useValue: sessions });
         c.register(SETTINGS_REPOSITORY_TOKEN, { useValue: settings });
@@ -740,9 +741,9 @@ describe("DI storage swapping", () => {
         webUrl: `${WEB}/`,
         secureCookies: false,
       };
-      const container = createContainer(starMap, sqliteAuth);
+      const container = createApiContainer(starMap, sqliteAuth);
       container.register(REFRESH_TOKEN_PROTECTOR_TOKEN, { useValue: protector });
-      const app = createAppFromContainer(container, sqliteAuth);
+      const app = createApiApp(container, sqliteAuth);
 
       const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
         headers: { Cookie: "yomawari_login=st.ver" },
@@ -855,10 +856,10 @@ describe("createApp diplomacy", () => {
 
   it("requires a session for sovereignty and evicts tokens on logout", async () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
-    const container = createContainer(starMap, diplomacyAuth);
+    const container = createApiContainer(starMap, diplomacyAuth);
     container.register(SOVEREIGNTY_SOURCE_TOKEN, { useValue: stubSovereignty });
     container.register(CONTACTS_SOURCE_TOKEN, { useValue: stubContacts });
-    const app = createAppFromContainer(container, diplomacyAuth);
+    const app = createApiApp(container, diplomacyAuth);
 
     const anonymous = await app.request(DIPLOMACY_SOVEREIGNTY_PATH);
     expect(anonymous.status).toBe(401);
@@ -918,12 +919,12 @@ describe("createApp diplomacy", () => {
 
   it("returns 503 unavailable with Cache-Control: no-store when upstream sovereignty fails", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const container = createContainer(starMap, diplomacyAuth);
+    const container = createApiContainer(starMap, diplomacyAuth);
     container.register(SOVEREIGNTY_SOURCE_TOKEN, {
       useValue: { fetchSovereigntyMap: () => Promise.reject(new Error("ESI answered 503")) },
     });
     container.register(CONTACTS_SOURCE_TOKEN, { useValue: stubContacts });
-    const app = createAppFromContainer(container, diplomacyAuth);
+    const app = createApiApp(container, diplomacyAuth);
 
     const response = await app.request(DIPLOMACY_SOVEREIGNTY_PATH, {
       headers: await loginHeaders(app),
@@ -964,9 +965,9 @@ describe("createApp activity", () => {
         ]),
     };
 
-    const container = createContainer(starMap, auth(true));
+    const container = createApiContainer(starMap, auth(true));
     container.register(ACTIVITY_SOURCE_TOKEN, { useValue: stubActivity });
-    const app = createAppFromContainer(container, auth(true));
+    const app = createApiApp(container, auth(true));
 
     const response = await app.request(ACTIVITY_SYSTEMS_PATH, { headers: await loginHeaders(app) });
     expect(response.status).toBe(200);
@@ -994,13 +995,13 @@ describe("createApp activity", () => {
 
   it("returns 503 when ESI fails", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const failingContainer = createContainer(starMap, auth(true));
+    const failingContainer = createApiContainer(starMap, auth(true));
     failingContainer.register(ACTIVITY_SOURCE_TOKEN, {
       useValue: {
         fetchSystemActivity: () => Promise.reject(new Error("ESI answered 503")),
       },
     });
-    const failingApp = createAppFromContainer(failingContainer, auth(true));
+    const failingApp = createApiApp(failingContainer, auth(true));
 
     const unavailable = await failingApp.request(ACTIVITY_SYSTEMS_PATH, {
       headers: await loginHeaders(failingApp),
@@ -1021,8 +1022,9 @@ describe("local event stream", () => {
   const sockets = new Set<WebSocket>();
   const options = { ...auth(true), webUrl: origin };
 
-  async function setup() {
-    const container = createContainer(starMap, options);
+  async function setup(persistentFeed: string | null = null) {
+    const container = createApiContainer(starMap, options);
+    const { state: feedState, feed } = openLocalFeed(container, persistentFeed);
     const local = createLocalApp(container, options);
     const server = createNodeHttpServer(local.app, "127.0.0.1");
     local.attach(server);
@@ -1031,6 +1033,7 @@ describe("local event stream", () => {
       await once(server, "listening");
     } catch (error) {
       local.close();
+      feedState.close();
       throw error;
     }
     const close = async () => {
@@ -1039,11 +1042,12 @@ describe("local event stream", () => {
       local.close();
       await new Promise<void>((resolve) => {
         server.close(() => {
+          feedState.close();
           resolve();
         });
       });
     };
-    return { container, local, close };
+    return { container, local, close, feed };
   }
 
   async function current(cookie?: string, query = "") {
@@ -1071,6 +1075,37 @@ describe("local event stream", () => {
       `Unexpected server response: ${String(status)}`,
     );
   }
+
+  it("keeps API and authenticated file routes available when the persistent feed is unusable", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "yomawari-local-feed-"));
+    const invalid = join(directory, "invalid.sqlite");
+    writeFileSync(invalid, "not a SQLite database".repeat(10));
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const running = await setup(invalid);
+    try {
+      expect(running.feed).toBeNull();
+      expect(error).toHaveBeenCalledWith(
+        "zKillboard feed: off, cannot use its state file:",
+        expect.any(Error),
+      );
+      const health = await fetch(base + HEALTH_PATH, { headers: { Connection: "close" } });
+      expect(health.status).toBe(200);
+      const path = "/killmails/v1/latest.json";
+      const denied = await fetch(base + path, { headers: { Connection: "close" } });
+      expect(denied.status).toBe(401);
+      expect(denied.headers.get("cache-control")).toBe("no-store");
+      const cookie = await loginHeaders(running.local.app);
+      const empty = await fetch(base + path, { headers: { Connection: "close", ...cookie } });
+      expect(empty.status).toBe(404);
+      expect(await empty.json()).toEqual({
+        error: { code: "notFound", message: "File not found" },
+      });
+    } finally {
+      await running.close();
+      rmSync(directory, { recursive: true });
+    }
+  });
 
   it("issues a reusable URL after login, delivers the AsyncAPI envelope and disconnects on logout", async () => {
     const { container, local, close } = await setup();

@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { KILLMAIL_SOURCE_TOKEN } from "../application/activity/killmail-source.port";
 import { ACTIVITY_SOURCE_TOKEN } from "../application/activity/activity-source.port";
 import { EsiActivityClient } from "../infrastructure/activity/esi-activity.client";
-import { RunKillmailFeed } from "../application/activity/run-killmail-feed.usecase";
 import {
   ACTIVITY_CONTROLLER_TOKEN,
   ActivityController,
@@ -90,7 +88,7 @@ const stubSso: EveSso = {
 function withMemoryStorage(sso: EveSso | null): Container {
   const container = new Container();
   registerMemoryStorage(container);
-  registerCore(container, { starMap, ships: [], sso, webUrl: "http://localhost:5173/" });
+  registerCore(container, { starMap, sso, webUrl: "http://localhost:5173/" });
   return container;
 }
 
@@ -109,7 +107,6 @@ describe("registerCore", () => {
     );
     expect(container.resolve(ACTIVITY_CONTROLLER_TOKEN)).toBeInstanceOf(ActivityController);
     expect(container.resolve(ACTIVITY_SOURCE_TOKEN)).toBeInstanceOf(EsiActivityClient);
-    expect(container.resolve(KILLMAIL_SOURCE_TOKEN)).toBeInstanceOf(RunKillmailFeed);
     expect(container.resolve(PILOT_PROFILE_SOURCE_TOKEN)).toBeInstanceOf(EsiPilotClient);
     expect(container.resolve(LOCATION_CONTROLLER_TOKEN)).toBeInstanceOf(LocationController);
     expect(container.resolve(LOCATION_SOURCE_TOKEN)).toBeInstanceOf(EsiLocationClient);

@@ -4,23 +4,12 @@ import {
   GET_SYSTEM_ACTIVITY_USECASE_TOKEN,
   GetSystemActivityUseCase,
 } from "../application/activity/get-system-activity.usecase";
-import { KILLMAIL_SOURCE_TOKEN } from "../application/activity/killmail-source.port";
-import { KILLMAIL_FILES_TOKEN } from "../application/activity/killmail-files.port";
-import { PrepareKillmailFiles } from "../application/activity/prepare-killmail-files.usecase";
 import { SHIP_GROUP_SOURCE_TOKEN } from "../application/activity/ship-group-source.port";
 import { TICKER_SOURCE_TOKEN } from "../application/activity/ticker-source.port";
 import { EsiTickersClient } from "../infrastructure/activity/esi-tickers.client";
 import { EsiActivityClient } from "../infrastructure/activity/esi-activity.client";
 import { EsiNamesClient } from "../infrastructure/activity/esi-names.client";
 import { EsiShipGroupsClient } from "../infrastructure/activity/esi-ship-groups.client";
-import { EventEmitter } from "node:events";
-import { createToken } from "../di/token";
-import {
-  RUN_KILLMAIL_FEED_TOKEN,
-  RunKillmailFeed,
-} from "../application/activity/run-killmail-feed.usecase";
-import { R2z2StateRepository } from "../infrastructure/activity/r2z2-state.repository";
-import { ZkillboardFeedClient } from "../infrastructure/activity/zkillboard-feed.client";
 import {
   ACTIVITY_CONTROLLER_TOKEN,
   ActivityController,
@@ -118,17 +107,12 @@ import {
 } from "../presentation/game-client/game-client.controller";
 import { PILOT_PROFILE_SOURCE_TOKEN } from "../application/diplomacy/pilot-profile-source.port";
 import { EsiPilotClient } from "../infrastructure/pilot/esi-pilot.client";
-import type { ShipNames } from "../infrastructure/intel/ship-name.loader";
 
 /** Runtime inputs shared across all storage/deployment environments. */
-export const KILLMAIL_EVENTS_TOKEN = createToken<EventEmitter>("activity.KillmailEvents");
-
 export interface CoreInputs {
   readonly starMap: StarMap;
-  readonly ships: readonly ShipNames[];
   readonly sso: EveSso | null;
   readonly webUrl: string;
-  readonly runtime?: "local" | "cloud";
   readonly version?: string;
 }
 
@@ -186,37 +170,6 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
 
   // Activity
   container.register(ACTIVITY_SOURCE_TOKEN, { useClass: EsiActivityClient });
-  // CloudFront/S3 owns the file route in AWS; do not register the local SQLite feed.
-  if (inputs.runtime !== "cloud") {
-    // The feed collects killmails only after main.ts starts it.
-    container.register(KILLMAIL_EVENTS_TOKEN, { useFactory: () => new EventEmitter() });
-    container.register(RUN_KILLMAIL_FEED_TOKEN, {
-      useFactory: (c) => {
-        const events = c.resolve(KILLMAIL_EVENTS_TOKEN);
-        return new RunKillmailFeed(
-          new ZkillboardFeedClient(),
-          new R2z2StateRepository(":memory:"),
-          {
-            publish: (event, file, named) => {
-              events.emit("killmail.observed", event, file, named);
-            },
-          },
-          undefined,
-          new PrepareKillmailFiles(
-            c.resolve(ENTITY_NAME_SOURCE_TOKEN),
-            c.resolve(TICKER_SOURCE_TOKEN),
-            c.resolve(SHIP_GROUP_SOURCE_TOKEN),
-          ),
-        );
-      },
-    });
-    container.register(KILLMAIL_SOURCE_TOKEN, {
-      useFactory: (c) => c.resolve(RUN_KILLMAIL_FEED_TOKEN),
-    });
-    container.register(KILLMAIL_FILES_TOKEN, {
-      useFactory: (c) => c.resolve(RUN_KILLMAIL_FEED_TOKEN),
-    });
-  }
   container.register(GET_SYSTEM_ACTIVITY_USECASE_TOKEN, {
     useClass: GetSystemActivityUseCase,
   });

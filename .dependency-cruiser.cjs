@@ -43,6 +43,24 @@ module.exports = {
       },
     },
 
+    {
+      name: "api-lambda-no-local-runtime",
+      comment: "The Lambda bootstrap cannot directly or transitively load desktop adapters.",
+      severity: "error",
+      from: { path: "^packages/server/src/aws-api-bootstrap[.]ts$" },
+      to: {
+        path: [
+          "^(node:)?sqlite$",
+          "(^|/)node_modules/(ws|@hono/node-server)/",
+          "^packages/server/src/(main[.]ts$|local-composition-root[.]ts$|composition/(local-feed|sqlite)[.]registry[.]ts$)",
+          "^packages/server/src/handler/(local-http|realtime)[.]handler[.]ts$",
+          "^packages/server/src/infrastructure/activity/(r2z2-state[.]repository|zkillboard-feed[.]client)[.]ts$",
+          "^packages/server/src/application/activity/run-killmail-feed[.]usecase[.]ts$",
+        ].join("|"),
+        reachable: true,
+      },
+    },
+
     // Layers (docs/architecture.md, docs/coding-rules.md). Dependencies point inward only:
     //   server: http.handler -> api.routes -> presentation -> application -> domain;
     //           infrastructure -> application, domain. shared-kernel/ is usable from every layer.
@@ -54,14 +72,14 @@ module.exports = {
     // --- server: packages/server/src/<layer>/<context>/ ---
     {
       name: "server-hono-only-in-http-handler",
-      comment:
-        "Only handler/http.handler.ts and handler/aws-http-api.handler.ts import Hono (main.ts starts the server).",
+      comment: "Only HTTP handler modules import Hono (main.ts starts the server).",
       severity: "error",
       from: {
         path: "^packages/server/src/",
         pathNot: [
           "^packages/server/src/handler/http[.]handler[.]ts$",
           "^packages/server/src/handler/aws-http-api[.]handler[.]ts$",
+          "^packages/server/src/handler/local-http[.]handler[.]ts$",
           "^packages/server/src/main[.]ts$",
           "^packages/server/src/composition-root[.]ts$",
         ],
@@ -95,7 +113,7 @@ module.exports = {
         "composition/ registers dependencies on the DI container and does not import handler/ or composition-root.",
       severity: "error",
       from: { path: "^packages/server/src/composition/" },
-      to: { path: "^packages/server/src/(handler/|composition-root[.]ts$)" },
+      to: { path: "^packages/server/src/(handler/|(local-)?composition-root[.]ts$)" },
     },
     {
       name: "server-presentation-inward",
