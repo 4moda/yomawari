@@ -366,3 +366,9 @@ Review the generated change set in AWS before executing it.
 - Before cloud activation, the runtime role still needs separately reviewed `kms:Encrypt` / `kms:Decrypt` permissions on that exact Phase key (and matching key policy), followed by a live dev check. This change adds no grants or AWS resources.
 
 API contracts: [Encrypt](https://docs.aws.amazon.com/kms/latest/APIReference/API_Encrypt.html), [Decrypt](https://docs.aws.amazon.com/kms/latest/APIReference/API_Decrypt.html).
+
+### DynamoDB session repository (B5 #182)
+
+The source-only adapter binds exactly one Phase table, with point keys `pk = SESSION#<hashed session id>` and `sk = SESSION`. No scan or GSI is needed. Shape 1 stores a JSON body, a positive optimistic `version`, and `ttl` in epoch seconds, rounded up to avoid early subsecond cleanup. Non-null refresh tokens pass through the mandatory protector before storage and after retrieval; production must supply the KMS protector. No runtime wiring or IAM grants are added here.
+
+Reads are strongly consistent. Expiry is still checked by the domain: DynamoDB TTL deletion is asynchronous, not an authentication boundary. An unknown shape reads as absent; invalid known-shape records fail without exposing stored data. Both unconditional replacement and CAS atomically increment the version; replacement refuses unknown shapes so an old Lambda cannot overwrite a future format. CAS requires an existing shape-1 item and matching version, so it cannot resurrect a logged-out session. Delete is idempotent. SDK/protector errors are sanitized, without raw causes. Tests use fake transport, not AWS; a live dev integration check remains required before activation.

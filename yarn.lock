@@ -134,6 +134,24 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@aws-sdk/client-dynamodb@npm:^3.1192.0":
+  version: 3.1192.0
+  resolution: "@aws-sdk/client-dynamodb@npm:3.1192.0"
+  dependencies:
+    "@aws-sdk/core": "npm:^3.982.1"
+    "@aws-sdk/credential-provider-node": "npm:^3.973.1"
+    "@aws-sdk/dynamodb-codec": "npm:^3.973.66"
+    "@aws-sdk/middleware-endpoint-discovery": "npm:^3.972.42"
+    "@aws-sdk/types": "npm:^3.975.2"
+    "@smithy/core": "npm:^3.43.1"
+    "@smithy/fetch-http-handler": "npm:^5.8.1"
+    "@smithy/node-http-handler": "npm:^4.14.2"
+    "@smithy/types": "npm:^4.21.0"
+    tslib: "npm:^2.6.2"
+  checksum: 10c0/6a0be7adad8d39d653ede097f9678c4330271855a112abc1b897305992e4903437cb8cca61501964ab7c2fd0e0e31e9605b04edf5014ff3dad0318c100e1a3c3
+  languageName: node
+  linkType: hard
+
 "@aws-sdk/client-kms@npm:^3.1192.0":
   version: 3.1192.0
   resolution: "@aws-sdk/client-kms@npm:3.1192.0"
@@ -549,6 +567,41 @@ __metadata:
     "@smithy/types": "npm:^4.13.1"
     tslib: "npm:^2.6.2"
   checksum: 10c0/6b22e1e2082faf47a595ba9995df02083fa39b4086edb92e6367550e63cc2009faa4b8a5d603f7e3d29964a3cd0b78564bddc88a9ccb046093d6577508b35fc0
+  languageName: node
+  linkType: hard
+
+"@aws-sdk/dynamodb-codec@npm:^3.973.66":
+  version: 3.973.66
+  resolution: "@aws-sdk/dynamodb-codec@npm:3.973.66"
+  dependencies:
+    "@aws-sdk/core": "npm:^3.982.1"
+    "@smithy/core": "npm:^3.43.1"
+    "@smithy/types": "npm:^4.21.0"
+    tslib: "npm:^2.6.2"
+  checksum: 10c0/cebcee6b123ab137de255b05ef76c53b5a4e95f05487ec706b214a3f2e0a07d503c680761e902b52228f3e87fe32069caaedd3ad33f7d32f7be5ad0d41e4d513
+  languageName: node
+  linkType: hard
+
+"@aws-sdk/endpoint-cache@npm:^3.972.11":
+  version: 3.972.11
+  resolution: "@aws-sdk/endpoint-cache@npm:3.972.11"
+  dependencies:
+    mnemonist: "npm:0.38.3"
+    tslib: "npm:^2.6.2"
+  checksum: 10c0/8f3c039fb2dd8e434cd2992bce2a840e6f6470be5ae6d71c762f6cb842149fb60d5566ca470319d5abcf90b115d2c1a0114ed3328afbfc0abed4cbcd52ad03a1
+  languageName: node
+  linkType: hard
+
+"@aws-sdk/middleware-endpoint-discovery@npm:^3.972.42":
+  version: 3.972.42
+  resolution: "@aws-sdk/middleware-endpoint-discovery@npm:3.972.42"
+  dependencies:
+    "@aws-sdk/endpoint-cache": "npm:^3.972.11"
+    "@aws-sdk/types": "npm:^3.975.2"
+    "@smithy/core": "npm:^3.43.1"
+    "@smithy/types": "npm:^4.21.0"
+    tslib: "npm:^2.6.2"
+  checksum: 10c0/cda1ef190ee4124d51f6c751fb7a2dbf11755bed23a17f6bacffabd7a7426fc690a2fc74f3dd586f0094e2ab780d529c1671b0fe82fb19e1a21a701235f85ef7
   languageName: node
   linkType: hard
 
@@ -4402,6 +4455,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@yomawari/server@workspace:packages/server"
   dependencies:
+    "@aws-sdk/client-dynamodb": "npm:^3.1192.0"
     "@aws-sdk/client-kms": "npm:^3.1192.0"
     "@aws-sdk/client-secrets-manager": "npm:^3.1192.0"
     "@hono/node-server": "npm:^2.1.11"
@@ -8521,6 +8575,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"mnemonist@npm:0.38.3":
+  version: 0.38.3
+  resolution: "mnemonist@npm:0.38.3"
+  dependencies:
+    obliterator: "npm:^1.6.1"
+  checksum: 10c0/064aa1ee1a89fce2754423b3617c598fd65bc34311eb3c01dc063976f6b819b073bd23532415cf8c92240157b4c8fbb7ec5d79d717f2bd4fcd95d8131cb23acb
+  languageName: node
+  linkType: hard
+
 "moment@npm:^2.29.4":
   version: 2.31.0
   resolution: "moment@npm:2.31.0"
@@ -8753,6 +8816,13 @@ __metadata:
     has-symbols: "npm:^1.1.0"
     object-keys: "npm:^1.1.1"
   checksum: 10c0/3b2732bd860567ea2579d1567525168de925a8d852638612846bd8082b3a1602b7b89b67b09913cbb5b9bd6e95923b2ae73580baa9d99cb4e990564e8cbf5ddc
+  languageName: node
+  linkType: hard
+
+"obliterator@npm:^1.6.1":
+  version: 1.6.1
+  resolution: "obliterator@npm:1.6.1"
+  checksum: 10c0/5fad57319aae0ef6e34efa640541d41c2dd9790a7ab808f17dcb66c83a81333963fc2dfcfa6e1b62158e5cef6291cdcf15c503ad6c3de54b2227dd4c3d7e1b55
   languageName: node
   linkType: hard
 

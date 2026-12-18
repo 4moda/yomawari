@@ -32,7 +32,7 @@
 
 ## 移り方
 
-- DynamoDB: 1つの表に、パーティションキー `pk` = `<集約の種類>#<id>` とし、`shape`・`body`・TTL の属性 `expiresAt`（秒）を置く。
+- DynamoDB: Phase ごとの物理 1 テーブルに、文字列の `pk` / `sk`、`shape`・`body`・`version`、TTL 属性 `ttl`（エポック秒）を置く。[インフラ設計方針](../cloud/infrastructure-design.md) を正とする。セッションは `pk = SESSION#<id>` / `sk = SESSION`。
 - D1: SQLite なので、同じ表をそのまま使える（非同期の API に合わせて infrastructure を書き直す）。
 - KV: キー `<集約の種類>:<id>` に `body` を置き、`expirationTtl` で期限を付ける。
 - どれも、infrastructure のリポジトリと `composition-root.ts`（と `main.ts`）だけを替える。
