@@ -227,7 +227,7 @@ function notConfigured(): ApiErrorResponse {
   return apiError("unavailable", "SSO not configured");
 }
 
-function pendingLogin(cookie: string | undefined): PendingLogin | null {
+export function pendingLogin(cookie: string | undefined): PendingLogin | null {
   const [state, codeVerifier, extra] = cookie?.split(".") ?? [];
   if (state === undefined || codeVerifier === undefined || extra !== undefined) return null;
   return { state, codeVerifier };

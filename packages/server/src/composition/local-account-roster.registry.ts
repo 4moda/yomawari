@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { toAccountId } from "@yomawari/shared/domain/identity/account.entity";
 import type { SessionMetadata, SessionId } from "@yomawari/shared/domain/identity/session.entity";
-import { EVE_SSO_TOKEN } from "../application/identity/eve-sso.port";
+import { EVE_SSO_TOKEN, type EveSso } from "../application/identity/eve-sso.port";
+import type { AccountSessionReader } from "../application/identity/add-character-intent.port";
 import { AddCharacterUseCase } from "../application/identity/add-character.usecase";
 import { SESSION_USECASE_TOKEN } from "../application/identity/session.usecase";
 import { REFRESH_TOKEN_PROTECTOR_TOKEN } from "../application/identity/refresh-token-protector.port";
@@ -26,18 +27,8 @@ export function createLocalAccountRoster(container: Container, webUrl: string): 
   const accounts = new SqliteAccountRepository(db);
   const sessions = container.resolve(SESSION_USECASE_TOKEN);
 
-  const usecase = new AddCharacterUseCase(
-    {
-      startLogin() {
-        const attempt = sso.startLogin();
-        // A dot never occurs in the ordinary base64url login state or cookie shape.
-        const state = ADD_CHARACTER_STATE_PREFIX + attempt.state;
-        const url = new URL(attempt.url);
-        url.searchParams.set("state", state);
-        return { ...attempt, state, url: url.href };
-      },
-      exchangeCode: (code, verifier) => sso.exchangeCode(code, verifier),
-    },
+  const usecase = localAddCharacter(
+    sso,
     {
       async accountOf(id) {
         return (await sessions.currentById(id)) ? storage.accountOf(id) : null;
@@ -45,7 +36,6 @@ export function createLocalAccountRoster(container: Container, webUrl: string): 
     },
     storage,
     accounts,
-    storage,
   );
 
   return {
@@ -102,4 +92,29 @@ export function createLocalAccountRoster(container: Container, webUrl: string): 
       };
     },
   };
+}
+
+/** Keep the tagged callback namespace identical in both opt-in fixtures. */
+export function localAddCharacter(
+  sso: EveSso,
+  sessions: AccountSessionReader,
+  storage: SqliteAccountAuthRepository,
+  accounts: SqliteAccountRepository,
+): AddCharacterUseCase {
+  return new AddCharacterUseCase(
+    {
+      startLogin() {
+        const attempt = sso.startLogin();
+        const state = ADD_CHARACTER_STATE_PREFIX + attempt.state;
+        const url = new URL(attempt.url);
+        url.searchParams.set("state", state);
+        return { ...attempt, state, url: url.href };
+      },
+      exchangeCode: (code, verifier) => sso.exchangeCode(code, verifier),
+    },
+    sessions,
+    storage,
+    accounts,
+    storage,
+  );
 }

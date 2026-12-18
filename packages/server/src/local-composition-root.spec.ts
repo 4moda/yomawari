@@ -14,13 +14,22 @@ import { registerSqliteStorage } from "./composition/sqlite.registry";
 import { loadStarMap } from "./infrastructure/cartography/star-map.loader";
 import { createLocalApp, openLocalFeed } from "./local-composition-root";
 
+import { locationPath } from "@yomawari/shared/location";
+import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
+import {
+  ESI_SCOPE_READ_LOCATION,
+  LOCATION_SOURCE_TOKEN,
+  type LocationSource,
+} from "./application/location/location-source.port";
+import { createLocalAccountSwitchFixture, LOCAL_SELECT_PATH } from "./local-account-switch.fixture";
+
 const WEB = "http://127.0.0.1:4173";
 const cleanups: (() => void)[] = [];
 afterEach(() => {
   for (const close of cleanups.splice(0).reverse()) close();
 });
 
-function setup(enabled = true) {
+function setup(enabled: boolean | "switch" = true) {
   const db = new DatabaseSync(":memory:");
   cleanups.push(() => {
     db.close();
@@ -34,10 +43,25 @@ function setup(enabled = true) {
     return Promise.resolve({
       characterId: toCharacterId(id),
       characterName: code,
-      scopes: ["test"],
-      refreshToken: "fake-refresh-secret",
+      scopes: [ESI_SCOPE_READ_LOCATION],
+      refreshToken: `fake-refresh-${String(id)}`,
     });
   });
+  const refresh = vi.fn<EveSso["refresh"]>((token) => {
+    const id = Number(token.replace("fake-refresh-", ""));
+    return Promise.resolve({
+      characterId: toCharacterId(id),
+      accessToken: `fake-access-${String(id)}`,
+      scopes: [ESI_SCOPE_READ_LOCATION],
+      expiresAt: new Date(Date.now() + 60_000),
+      refreshToken: null,
+    });
+  });
+  const fetchSystemId = vi.fn<LocationSource["fetchSystemId"]>((id, token) =>
+    token === `fake-access-${String(id)}`
+      ? Promise.resolve(toSystemId(30_000_000 + id))
+      : Promise.reject(new Error("fake location credential mismatch")),
+  );
   const sso: EveSso = {
     startLogin() {
       const state = `state${String(++attempts)}`;
@@ -48,7 +72,7 @@ function setup(enabled = true) {
       };
     },
     exchangeCode,
-    refresh: () => Promise.reject(new Error("Unused mock refresh")),
+    refresh,
     revoke: () => Promise.resolve(),
   };
   const options = {
@@ -58,7 +82,7 @@ function setup(enabled = true) {
     sso,
     webUrl: WEB,
     secureCookies: false,
-    ...(enabled ? { experimentalAccountRoster: true as const } : {}),
+    ...(enabled === true ? { experimentalAccountRoster: true as const } : {}),
   };
   const starMap = loadStarMap({
     formatVersion: 2,
@@ -74,11 +98,20 @@ function setup(enabled = true) {
   cleanups.push(() => {
     feed.state.close();
   });
+  container.register(LOCATION_SOURCE_TOKEN, { useValue: { fetchSystemId } });
+  if (enabled === "switch") {
+    const app = createLocalAccountSwitchFixture(container, options);
+    const legacy = createLocalApp(container, options);
+    cleanups.push(() => {
+      legacy.close();
+    });
+    return { app, exchangeCode, refresh, fetchSystemId, db, legacy: legacy.app };
+  }
   const local = createLocalApp(container, options);
   cleanups.push(() => {
     local.close();
   });
-  return { app: local.app, exchangeCode };
+  return { app: local.app, exchangeCode, refresh, fetchSystemId, db, legacy: local.app };
 }
 
 type App = ReturnType<typeof setup>["app"];
@@ -235,5 +268,250 @@ describe("opt-in local account roster HTTP", () => {
     );
     expect(loggedOut.headers.get("location")).toBe(`${WEB}/?addCharacter=failed`);
     expect(exchangeCode).toHaveBeenCalledTimes(2);
+  });
+});
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve: (value: T) => void = () => {
+    throw new Error("Missing test resolver");
+  };
+  const promise = new Promise<T>((accept) => {
+    resolve = accept;
+  });
+  return { promise, resolve };
+}
+
+function select(app: App, session: string, characterId: number, generation: number, origin = WEB) {
+  return app.request(LOCAL_SELECT_PATH, {
+    method: "POST",
+    headers: { Cookie: session, Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ characterId, generation }),
+  });
+}
+
+function location(app: App, session: string, characterId: number) {
+  return app.request(locationPath(toCharacterId(characterId)), { headers: { Cookie: session } });
+}
+
+async function linkBravo(app: App, alpha: string) {
+  const attempt = await add(app, alpha);
+  const response = await app.request(`${AUTH_CALLBACK_PATH}?state=${attempt.state}&code=bravo`, {
+    headers: { Cookie: `${alpha}; ${attempt.marker}` },
+  });
+  expect(response.headers.get("location")).toBe(`${WEB}/`);
+  expect(response.headers.getSetCookie()).toHaveLength(1);
+}
+
+describe("local-only canonical switch fixture HTTP", () => {
+  it("uses only canonical credentials for A to B to A on one stable cookie", async () => {
+    const { app, db, refresh, fetchSystemId } = setup("switch");
+    const alpha = await login(app, "alpha");
+    await linkBravo(app, alpha);
+    expect(db.prepare("SELECT count(*) AS count FROM sessions").get()).toMatchObject({ count: 0 });
+    expect(
+      db.prepare("SELECT count(*) AS count FROM account_character_grants").get(),
+    ).toMatchObject({ count: 2 });
+
+    const firstMe = await app.request(AUTH_ME_PATH, { headers: { Cookie: alpha } });
+    expect(await firstMe.json()).toMatchObject({
+      session: { characterId: 101 },
+      selectionGeneration: 0,
+    });
+    expect(await (await location(app, alpha, 101)).json()).toEqual({ systemId: 30_000_101 });
+    const changed = await select(app, alpha, 102, 0);
+    expect(changed.status).toBe(204);
+    expect(changed.headers.getSetCookie()).toEqual([]);
+    expect((await location(app, alpha, 101)).status).toBe(403);
+    const b = await location(app, alpha, 102);
+    expect(b.headers.get("cache-control")).toBe("no-store");
+    expect(await b.json()).toEqual({ systemId: 30_000_102 });
+    const roster = await app.request(AUTH_ROSTER_PATH, { headers: { Cookie: alpha } });
+    expect(await roster.json()).toEqual({
+      activeCharacterId: 102,
+      characters: [
+        { characterId: 101, characterName: "alpha" },
+        { characterId: 102, characterName: "bravo" },
+      ],
+    });
+    const me = await app.request(AUTH_ME_PATH, { headers: { Cookie: alpha } });
+    const body: unknown = await me.json();
+    expect(body).toMatchObject({
+      session: { characterId: 102, characterName: "bravo" },
+      selectionGeneration: 1,
+    });
+    expect(JSON.stringify(body)).not.toMatch(/token|fake-|eventStream/);
+    expect((await select(app, alpha, 101, 1)).status).toBe(204);
+    expect(await (await location(app, alpha, 101)).json()).toEqual({ systemId: 30_000_101 });
+    expect(refresh.mock.calls).toEqual([
+      ["fake-refresh-101"],
+      ["fake-refresh-102"],
+      ["fake-refresh-101"],
+    ]);
+    expect(fetchSystemId.mock.calls).toEqual([
+      [101, "fake-access-101"],
+      [102, "fake-access-102"],
+      [101, "fake-access-101"],
+    ]);
+  });
+
+  it("does not recognize legacy cookies or fall back to unconverted protected routes", async () => {
+    const { app, db, legacy, fetchSystemId } = setup("switch");
+    const legacyCookie = await login(legacy, "other");
+    expect(
+      await (await app.request(AUTH_ME_PATH, { headers: { Cookie: legacyCookie } })).json(),
+    ).toEqual({ loginAvailable: true, session: null });
+    const alpha = await login(app, "alpha");
+    await linkBravo(app, alpha);
+    const other = await login(app, "other");
+    expect((await select(app, alpha, 102, 0, "https://wrong.example.test")).status).toBe(403);
+    expect((await select(app, other, 102, 0)).status).toBe(403);
+    expect((await select(app, alpha, 102, 1)).status).toBe(409);
+    db.prepare(
+      "UPDATE account_character_grants SET protected_refresh_token = NULL WHERE character_id = 102",
+    ).run();
+    expect((await select(app, alpha, 102, 0)).status).toBe(403);
+    for (const path of [
+      "/api/v1/characters/101/settings",
+      "/api/v1/characters/101/contact-lists",
+      "/api/v1/characters/101/jump-bridges",
+      "/api/v1/characters/101/online-status",
+      "/?v=1&ticket=not-issued",
+      "/killmails/latest.json",
+    ]) {
+      expect(
+        (await app.request(path, { headers: { Cookie: alpha, Upgrade: "websocket" } })).status,
+      ).toBe(404);
+    }
+    expect((await select(legacy, legacyCookie, 201, 0)).status).toBe(404);
+    db.prepare("UPDATE account_sessions SET expires_at_ms = 0").run();
+    expect((await select(app, alpha, 101, 0)).status).toBe(401);
+    expect(fetchSystemId).not.toHaveBeenCalled();
+  });
+
+  it("seeds from a fresh verified grant, not a prior legacy cookie or its refresh token", async () => {
+    const { app, legacy, refresh, exchangeCode, db } = setup("switch");
+    const oldCookie = await login(legacy, "alpha");
+    exchangeCode.mockResolvedValueOnce({
+      characterId: toCharacterId(101),
+      characterName: "alpha",
+      scopes: [ESI_SCOPE_READ_LOCATION],
+      refreshToken: "fresh-verified-grant",
+    });
+    const freshCookie = await login(app, "alpha", oldCookie);
+    expect(freshCookie).not.toBe(oldCookie);
+    expect((await location(app, oldCookie, 101)).status).toBe(401);
+    refresh.mockImplementationOnce((token) => {
+      if (token !== "fresh-verified-grant") throw new Error("Unexpected old fake credential");
+      return Promise.resolve({
+        characterId: toCharacterId(101),
+        accessToken: "fake-access-101",
+        scopes: [ESI_SCOPE_READ_LOCATION],
+        expiresAt: new Date(Date.now() + 60_000),
+        refreshToken: null,
+      });
+    });
+    expect(await (await location(app, freshCookie, 101)).json()).toEqual({ systemId: 30_000_101 });
+    expect(refresh.mock.calls).toEqual([["fresh-verified-grant"]]);
+    expect(db.prepare("SELECT count(*) AS count FROM sessions").get()).toMatchObject({ count: 1 });
+  });
+
+  it("shares ownership but not selection across distinct browser cookies", async () => {
+    const { app, db } = setup("switch");
+    const alpha = await login(app, "alpha");
+    await linkBravo(app, alpha);
+    const bravo = await login(app, "bravo");
+    expect(bravo).not.toBe(alpha);
+    expect(db.prepare("SELECT count(*) AS count FROM accounts").get()).toMatchObject({ count: 1 });
+    expect((await select(app, alpha, 101, 0)).status).toBe(204); // no-op doesn't advance generation
+    expect((await select(app, alpha, 102, 0)).status).toBe(204);
+    expect((await select(app, bravo, 101, 0)).status).toBe(204);
+    expect(await (await location(app, alpha, 102)).json()).toEqual({ systemId: 30_000_102 });
+    expect(await (await location(app, bravo, 101)).json()).toEqual({ systemId: 30_000_101 });
+    const replacement = await login(app, "alpha", alpha);
+    expect((await location(app, alpha, 102)).status).toBe(401);
+    expect(await (await location(app, replacement, 101)).json()).toEqual({ systemId: 30_000_101 });
+    expect(await (await location(app, bravo, 101)).json()).toEqual({ systemId: 30_000_101 });
+  });
+
+  it("validates state before exchange and rolls the whole verified-login write back on failure", async () => {
+    const { app, db, exchangeCode } = setup("switch");
+    const start = await app.request(AUTH_LOGIN_PATH);
+    const loginCookie = cookie(start, "yomawari_login");
+    const state = new URL(start.headers.get("location") ?? "").searchParams.get("state") ?? "";
+    const invalid = await app.request(`${AUTH_CALLBACK_PATH}?code=alpha&state=wrong`, {
+      headers: { Cookie: loginCookie },
+    });
+    expect(invalid.headers.get("location")).toBe(`${WEB}/?login=failed`);
+    expect(exchangeCode).not.toHaveBeenCalled();
+    db.exec(`CREATE TRIGGER refuse_selection BEFORE INSERT ON account_session_selections
+      BEGIN SELECT RAISE(ABORT, 'fixture persistence failure'); END`);
+    const rejected = await app.request(`${AUTH_CALLBACK_PATH}?code=alpha&state=${state}`, {
+      headers: { Cookie: loginCookie },
+    });
+    expect(rejected.headers.get("location")).toBe(`${WEB}/?login=failed`);
+    expect(
+      rejected.headers.getSetCookie().some((line) => line.startsWith("yomawari_session=")),
+    ).toBe(false);
+    expect(exchangeCode).toHaveBeenCalledWith("alpha", "fake-verifier");
+    expect(
+      db
+        .prepare(
+          `SELECT
+      (SELECT count(*) FROM accounts) AS owners,
+      (SELECT count(*) FROM account_character_claims) AS claims,
+      (SELECT count(*) FROM account_character_grants) AS grants,
+      (SELECT count(*) FROM account_sessions) AS bindings`,
+        )
+        .get(),
+    ).toMatchObject({ owners: 0, claims: 0, grants: 0, bindings: 0 });
+  });
+
+  it("does not deliver an A response after switching A to B and back while location waits", async () => {
+    const { app, fetchSystemId } = setup("switch");
+    const alpha = await login(app, "alpha");
+    await linkBravo(app, alpha);
+    const started = deferred<undefined>();
+    const result = deferred<Awaited<ReturnType<LocationSource["fetchSystemId"]>>>();
+    fetchSystemId.mockImplementationOnce(() => {
+      started.resolve(undefined);
+      return result.promise;
+    });
+    const pending = location(app, alpha, 101);
+    await started.promise;
+    expect((await select(app, alpha, 102, 0)).status).toBe(204);
+    expect((await select(app, alpha, 101, 1)).status).toBe(204);
+    result.resolve(toSystemId(30_000_101));
+    const stale = await pending;
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).not.toHaveProperty("systemId");
+    expect(await (await location(app, alpha, 101)).json()).toEqual({ systemId: 30_000_101 });
+  });
+
+  it("discards a refreshed token on logout before calling Location", async () => {
+    const { app, refresh, fetchSystemId } = setup("switch");
+    const alpha = await login(app, "alpha");
+    const started = deferred<undefined>();
+    const result = deferred<Awaited<ReturnType<EveSso["refresh"]>>>();
+    refresh.mockImplementationOnce(() => {
+      started.resolve(undefined);
+      return result.promise;
+    });
+    const pending = location(app, alpha, 101);
+    await started.promise;
+    const logout = await app.request(AUTH_LOGOUT_PATH, {
+      method: "DELETE",
+      headers: { Cookie: alpha, Origin: WEB },
+    });
+    expect(logout.status).toBe(204);
+    result.resolve({
+      characterId: toCharacterId(101),
+      accessToken: "fake-access-101",
+      scopes: [ESI_SCOPE_READ_LOCATION],
+      expiresAt: new Date(Date.now() + 60_000),
+      refreshToken: "fake-rotation-101",
+    });
+    expect((await pending).status).toBe(409);
+    expect(fetchSystemId).not.toHaveBeenCalled();
+    expect((await location(app, alpha, 101)).status).toBe(401);
   });
 });
