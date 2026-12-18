@@ -64,13 +64,33 @@ export class SqliteAccountRepository implements AccountRepository {
 
   link(id: AccountId, characterId: CharacterId): Promise<AccountLinkResult> {
     return promised(() => {
-      return this.transaction(() => {
-        if (!this.exists(id)) return "accountMissing";
-        const claimed = this.claim(characterId);
-        if (claimed !== null) return claimed === id ? "alreadyLinked" : "characterClaimed";
-        this.insert(id, characterId);
-        return "linked";
-      });
+      return this.linkWithinTransaction<never>(
+        id,
+        characterId,
+        () => null,
+        () => undefined,
+      );
+    });
+  }
+
+  /** Runs a synchronous local guard and linked-only write on the same SQLite transaction.
+   * Both callbacks must use this repository's owning database connection.
+   */
+  linkWithinTransaction<T extends string>(
+    id: AccountId,
+    characterId: CharacterId,
+    authorizationFailure: () => T | null,
+    persistNewMember: () => undefined,
+  ): AccountLinkResult | T {
+    return this.transaction(() => {
+      const failure = authorizationFailure();
+      if (failure !== null) return failure;
+      if (!this.exists(id)) return "accountMissing";
+      const claimed = this.claim(characterId);
+      if (claimed !== null) return claimed === id ? "alreadyLinked" : "characterClaimed";
+      this.insert(id, characterId);
+      persistNewMember();
+      return "linked";
     });
   }
 
