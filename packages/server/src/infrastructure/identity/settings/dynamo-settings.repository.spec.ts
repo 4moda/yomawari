@@ -6,8 +6,8 @@ import {
   type AttributeValue,
 } from "@aws-sdk/client-dynamodb";
 import { describe, it, expect, expectTypeOf, vi } from "vitest";
-import { createSettings, defaultSettings } from "@yomawari/domain/identity/settings.entity";
-import { toOwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
+import { createSettings, defaultSettings } from "@yomawari/shared/domain/identity/settings.entity";
+import { toOwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import { DynamoSettingsRepository, type SettingsDynamoClient } from "./dynamo-settings.repository";
 
 const owner = toOwnerId("character:90000001");

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
-import { createSession, toSessionId, type Session } from "@yomawari/domain/identity/session.entity";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import {
+  createSession,
+  toSessionId,
+  type Session,
+} from "@yomawari/shared/domain/identity/session.entity";
 import { MemorySessionRepository } from "./memory-session.repository";
 
 function session(id: string, overrides: Partial<Session> = {}): Session {

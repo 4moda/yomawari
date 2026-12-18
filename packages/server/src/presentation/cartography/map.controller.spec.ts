@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { isApiErrorResponse } from "@yomawari/shared/api-error";
 import { NEIGHBORHOOD_DEFAULT_JUMPS } from "@yomawari/shared/map";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
-import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
 import { GetNeighborhoodUseCase } from "../../application/cartography/get-neighborhood.usecase";
-import { createConnection } from "@yomawari/domain/cartography/connection.value";
-import { JumpGraph } from "@yomawari/domain/cartography/jump-graph.service";
-import { createSolarSystem } from "@yomawari/domain/cartography/solar-system.entity";
+import { createConnection } from "@yomawari/shared/domain/cartography/connection.value";
+import { JumpGraph } from "@yomawari/shared/domain/cartography/jump-graph.service";
+import { createSolarSystem } from "@yomawari/shared/domain/cartography/solar-system.entity";
 import { MapController } from "./map.controller";
 
 /** Systems 1..5 in a line, 1-2-3-4-5, at x = 0, 3, 7, 9, 12 and y = 0; an Ansiblex 1-5. */

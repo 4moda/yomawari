@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "vitest";
-import type { Session, SessionId } from "@yomawari/domain/identity/session.entity";
+import type { Session, SessionId } from "@yomawari/shared/domain/identity/session.entity";
 import type {
   ConditionalPutResult,
   SessionRepository,

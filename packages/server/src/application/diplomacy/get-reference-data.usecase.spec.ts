@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { GetReferenceDataUseCase } from "./get-reference-data.usecase";
 
 describe("GetReferenceDataUseCase", () => {

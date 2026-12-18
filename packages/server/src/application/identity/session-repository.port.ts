@@ -1,5 +1,5 @@
 import { createToken } from "../../di/token";
-import type { Session, SessionId } from "@yomawari/domain/identity/session.entity";
+import type { Session, SessionId } from "@yomawari/shared/domain/identity/session.entity";
 
 /** A stored session paired with its optimistic-concurrency version (starts at 1). */
 export interface VersionedSession {

@@ -1,7 +1,7 @@
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { ALLIANCE_SOURCE_TOKEN, type AllianceSource } from "./alliance-source.port";
 import { CONTACTS_SOURCE_TOKEN, type ContactsSource } from "./contacts-source.port";
 import { SOVEREIGNTY_SOURCE_TOKEN, type SovereigntySource } from "./sovereignty-source.port";

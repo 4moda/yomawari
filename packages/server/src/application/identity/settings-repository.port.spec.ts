@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from "vitest";
-import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
-import type { Settings } from "@yomawari/domain/identity/settings.entity";
+import type { OwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
+import type { Settings } from "@yomawari/shared/domain/identity/settings.entity";
 import type { SettingsRepository } from "./settings-repository.port";
 
 describe("SettingsRepository", () => {

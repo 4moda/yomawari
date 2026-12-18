@@ -4,7 +4,7 @@ import type { ActivitySource } from "../../application/activity/activity-source.
 import {
   createSystemActivity,
   type SystemActivity,
-} from "@yomawari/domain/activity/system-activity.value";
+} from "@yomawari/shared/domain/activity/system-activity.value";
 
 /** Base URL for CCP's EVE Swagger Interface (ESI). */
 export const ESI_ACTIVITY_BASE_URL = "https://esi.evetech.net/latest";

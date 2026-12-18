@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { injectable } from "../../di/injectable";
-import { toCharacterId, type CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import {
+  toCharacterId,
+  type CharacterId,
+} from "@yomawari/shared/domain/shared-kernel/character-id.value";
 interface ResolvedCharacter {
   readonly id: CharacterId;
   readonly name: string;
@@ -10,7 +13,7 @@ import {
   SECURITY_STATUS_MAX,
   SECURITY_STATUS_MIN,
   type PilotProfile,
-} from "@yomawari/domain/pilot/pilot-profile.entity";
+} from "@yomawari/shared/domain/pilot/pilot-profile.entity";
 
 /** Base URL for CCP's EVE Swagger Interface (ESI). */
 export const ESI_PILOT_BASE_URL = "https://esi.evetech.net/latest";

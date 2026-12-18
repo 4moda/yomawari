@@ -1,5 +1,5 @@
-import type { Killmail } from "@yomawari/domain/activity/killmail.entity";
-import type { KillmailObserved } from "@yomawari/domain/activity/killmail-observed.event";
+import type { Killmail } from "@yomawari/shared/domain/activity/killmail.entity";
+import type { KillmailObserved } from "@yomawari/shared/domain/activity/killmail-observed.event";
 import type { KillmailFiles, NamedKillmail } from "./killmail-files.port";
 
 export interface FeedPosition {

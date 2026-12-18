@@ -1,4 +1,4 @@
-import { createKillmail } from "@yomawari/domain/activity/killmail.entity";
+import { createKillmail } from "@yomawari/shared/domain/activity/killmail.entity";
 import { expect, it } from "vitest";
 import { trackKillmailCoverage, type FileRead } from "./track-killmail-coverage.usecase";
 

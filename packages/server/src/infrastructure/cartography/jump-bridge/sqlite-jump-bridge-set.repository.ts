@@ -3,12 +3,12 @@ import { z } from "zod";
 import { inject } from "../../../di/inject";
 import { injectable } from "../../../di/injectable";
 import { createToken } from "../../../di/token";
-import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
+import type { OwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import type { JumpBridgeSetRepository } from "../../../application/cartography/jump-bridge-set-repository.port";
 import {
   restoreJumpBridgeSet,
   type JumpBridgeSet,
-} from "@yomawari/domain/cartography/jump-bridge-set.entity";
+} from "@yomawari/shared/domain/cartography/jump-bridge-set.entity";
 
 /** Local SQLite database token for the cartography context (keeps cartography isolated from identity). */
 export const CARTOGRAPHY_SQLITE_DB_TOKEN = createToken<DatabaseSync>("cartography.SqliteDatabase");

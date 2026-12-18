@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { injectable } from "../../di/injectable";
-import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
-import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import type { SystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
 import type { GameClient } from "../../application/game-client/game-client.port";
 
 const ESI_BASE_URL = "https://esi.evetech.net/latest";

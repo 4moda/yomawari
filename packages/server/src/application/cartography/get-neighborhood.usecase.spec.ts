@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { NEIGHBORHOOD_MAX_JUMPS } from "@yomawari/shared/map";
-import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
-import { createConnection } from "@yomawari/domain/cartography/connection.value";
-import { JumpGraph } from "@yomawari/domain/cartography/jump-graph.service";
-import { createSolarSystem } from "@yomawari/domain/cartography/solar-system.entity";
+import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
+import { createConnection } from "@yomawari/shared/domain/cartography/connection.value";
+import { JumpGraph } from "@yomawari/shared/domain/cartography/jump-graph.service";
+import { createSolarSystem } from "@yomawari/shared/domain/cartography/solar-system.entity";
 import {
   GetNeighborhoodUseCase,
   NEIGHBORHOOD_VIEWPORT,

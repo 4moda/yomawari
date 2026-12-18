@@ -3,7 +3,7 @@ import { AUTH_FAILED_QUERY, type AuthMeResponse } from "@yomawari/shared/auth";
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import {
   ESI_TOKEN_USECASE_TOKEN,
   type EsiAccessToken,
@@ -18,7 +18,7 @@ import {
   SESSION_USECASE_TOKEN,
   type SessionUseCase,
 } from "../../application/identity/session.usecase";
-import type { Session, SessionId } from "@yomawari/domain/identity/session.entity";
+import type { Session, SessionId } from "@yomawari/shared/domain/identity/session.entity";
 
 export const AUTH_WEB_URL_TOKEN = createToken<string>("identity.AuthWebUrl");
 

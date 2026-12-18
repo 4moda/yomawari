@@ -1,18 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import type { SessionRepository } from "../../application/identity/session-repository.port";
 import type { SessionSecrets } from "../../application/identity/session-secrets.port";
 import { SessionUseCase } from "../../application/identity/session.usecase";
 import type { SettingsRepository } from "../../application/identity/settings-repository.port";
 import { SettingsUseCase } from "../../application/identity/settings.usecase";
-import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
+import type { OwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import {
   startSession,
   toSessionId,
   type Session,
   type SessionId,
-} from "@yomawari/domain/identity/session.entity";
-import type { Settings } from "@yomawari/domain/identity/settings.entity";
+} from "@yomawari/shared/domain/identity/session.entity";
+import type { Settings } from "@yomawari/shared/domain/identity/settings.entity";
 import { SettingsController } from "./settings.controller";
 
 const secrets: SessionSecrets = {

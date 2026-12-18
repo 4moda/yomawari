@@ -1,4 +1,4 @@
-import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { createToken } from "../../di/token";
 
 export interface PilotProfileData {

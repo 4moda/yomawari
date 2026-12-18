@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
-import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
-import { createKillmail } from "@yomawari/domain/activity/killmail.entity";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
+import { createKillmail } from "@yomawari/shared/domain/activity/killmail.entity";
 import { toKillmail, zkbKillEntrySchema } from "./zkillboard.client";
 
 const FETCHED = new Date("2026-12-08T12:00:00Z");

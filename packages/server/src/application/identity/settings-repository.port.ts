@@ -1,6 +1,6 @@
 import { createToken } from "../../di/token";
-import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
-import type { Settings } from "@yomawari/domain/identity/settings.entity";
+import type { OwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
+import type { Settings } from "@yomawari/shared/domain/identity/settings.entity";
 
 /**
  * Where user settings are kept: by OwnerId only, so a cloud store can replace SQLite (ADR 0009).

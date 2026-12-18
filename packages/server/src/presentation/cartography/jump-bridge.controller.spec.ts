@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { isApiErrorResponse } from "@yomawari/shared/api-error";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
-import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
-import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import type { OwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
+import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
 import type { JumpBridgeSetRepository } from "../../application/cartography/jump-bridge-set-repository.port";
 import { JumpBridgesUseCase } from "../../application/cartography/jump-bridges.usecase";
-import type { JumpBridgeSet } from "@yomawari/domain/cartography/jump-bridge-set.entity";
-import { JumpGraph } from "@yomawari/domain/cartography/jump-graph.service";
-import { createSolarSystem } from "@yomawari/domain/cartography/solar-system.entity";
+import type { JumpBridgeSet } from "@yomawari/shared/domain/cartography/jump-bridge-set.entity";
+import { JumpGraph } from "@yomawari/shared/domain/cartography/jump-graph.service";
+import { createSolarSystem } from "@yomawari/shared/domain/cartography/solar-system.entity";
 import { JumpBridgeController } from "./jump-bridge.controller";
 
 function system(id: number, name: string, securityStatus: number) {

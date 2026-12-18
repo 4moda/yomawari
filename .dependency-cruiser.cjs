@@ -17,9 +17,11 @@ const ENTRY_AND_CONFIG = [
 
 /**
  * Plain JavaScript only (no npm packages, no Node built-ins): the common and web domains,
- * server DI, and packages/shared (API types and constants only).
+ * server DI, and the shared wire contracts.
  */
-const PLAIN_JS = "^packages/(server/src/di|web/src/domain|(domain|shared)/src)/";
+const PLAIN_JS = "^packages/(server/src/di|web/src/domain|shared/src)/";
+const SHARED_DOMAIN = "^packages/shared/src/domain/";
+const SHARED_CONTRACTS = "^packages/shared/src/contracts/";
 
 /** @type {import("dependency-cruiser").IConfiguration} */
 module.exports = {
@@ -95,10 +97,10 @@ module.exports = {
     },
     {
       name: "server-routes-only-presentation",
-      comment: "*.routes.ts imports only controllers (presentation) and packages/shared.",
+      comment: "*.routes.ts imports only controllers (presentation) and shared wire contracts.",
       severity: "error",
       from: { path: "^packages/server/src/handler/[^/]+[.]routes[.]ts$" },
-      to: { pathNot: ["^packages/server/src/presentation/", "^packages/shared/src/"] },
+      to: { pathNot: ["^packages/server/src/presentation/", SHARED_CONTRACTS] },
     },
     {
       name: "server-handler-no-di-or-composition",
@@ -150,16 +152,16 @@ module.exports = {
       name: "domain-no-external-dependencies",
       comment: "The shared domain imports only its own source; colocated specs may use Vitest.",
       severity: "error",
-      from: { path: "^packages/domain/src/" },
-      to: { pathNot: ["^packages/domain/src/", "(^|/)node_modules/vitest/"] },
+      from: { path: SHARED_DOMAIN },
+      to: { pathNot: [SHARED_DOMAIN, "(^|/)node_modules/vitest/"] },
     },
     {
       name: "domain-no-cross-context-internals",
       comment:
         "A domain context only imports itself and shared-kernel. Shared-kernel is standalone.",
       severity: "error",
-      from: { path: "^packages/domain/src/([^/]+)/" },
-      to: { path: "^packages/domain/src/", pathNot: "^packages/domain/src/($1|shared-kernel)/" },
+      from: { path: SHARED_DOMAIN + "([^/]+)/" },
+      to: { path: SHARED_DOMAIN, pathNot: SHARED_DOMAIN + "($1|shared-kernel)/" },
     },
     {
       name: "server-di-standalone",
@@ -168,7 +170,7 @@ module.exports = {
       severity: "error",
       from: { path: "^packages/server/src/di/" },
       to: {
-        path: "^packages/(server/src|domain|shared)/",
+        path: "^packages/(server/src|shared)/",
         pathNot: "^packages/server/src/di/",
       },
     },
@@ -178,8 +180,8 @@ module.exports = {
       severity: "error",
       from: { path: "^packages/server/src/handler/" },
       to: {
-        path: "^packages/(server/src/(application|infrastructure)|domain/src)/",
-        pathNot: "^packages/domain/src/shared-kernel/",
+        path: "^packages/(server/src/(application|infrastructure)|shared/src/domain)/",
+        pathNot: SHARED_DOMAIN + "shared-kernel/",
       },
     },
     {
@@ -201,8 +203,8 @@ module.exports = {
       severity: "error",
       from: { path: "^packages/server/src/(?:application|infrastructure|presentation)/([^/]+)/" },
       to: {
-        path: "^packages/domain/src/",
-        pathNot: "^packages/domain/src/($1|shared-kernel)/",
+        path: SHARED_DOMAIN,
+        pathNot: SHARED_DOMAIN + "($1|shared-kernel)/",
       },
     },
     {
@@ -331,11 +333,11 @@ module.exports = {
       to: { path: "(^|/)node_modules/zod/" },
     },
     {
-      name: "domain-no-shared-package",
-      comment: "The web domain does not import packages/shared.",
+      name: "web-domain-no-wire-contracts",
+      comment: "The web domain may use common domain rules but not wire contracts.",
       severity: "error",
       from: { path: "^packages/web/src/domain/" },
-      to: { path: "^packages/shared/" },
+      to: { path: SHARED_CONTRACTS },
     },
     {
       name: "src-stays-in-its-app",
@@ -344,6 +346,20 @@ module.exports = {
       severity: "error",
       from: { path: "^packages/(server|web)/src/" },
       to: { path: "^packages/(server|web)/", pathNot: "^packages/$1/src/" },
+    },
+    {
+      name: "shared-contracts-inward",
+      comment: "Contracts may name the pure domain and other contracts, not outer adapters.",
+      severity: "error",
+      from: { path: SHARED_CONTRACTS },
+      to: { pathNot: [SHARED_CONTRACTS, SHARED_DOMAIN, "(^|/)node_modules/vitest/"] },
+    },
+    {
+      name: "shared-known-layers",
+      comment: "Shared source lives in the domain or contracts, not in framework layers.",
+      severity: "error",
+      from: {},
+      to: { path: "^packages/shared/src/", pathNot: [SHARED_DOMAIN, SHARED_CONTRACTS] },
     },
     {
       name: "shared-no-apps",

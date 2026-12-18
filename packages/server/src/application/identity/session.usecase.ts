@@ -5,7 +5,7 @@ import {
   isSessionActive,
   type Session,
   type SessionId,
-} from "@yomawari/domain/identity/session.entity";
+} from "@yomawari/shared/domain/identity/session.entity";
 import { ESI_TOKEN_USECASE_TOKEN, type EsiTokenUseCase } from "./esi-token.usecase";
 import { EVE_SSO_TOKEN, SsoInvalidGrantError, type EveSso } from "./eve-sso.port";
 import { SESSION_REPOSITORY_TOKEN, type SessionRepository } from "./session-repository.port";

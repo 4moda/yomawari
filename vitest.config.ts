@@ -22,8 +22,22 @@ export default defineConfig({
     },
     projects: [
       { test: { name: "server", root: "packages/server", include: ["src/**/*.spec.ts"], exclude } },
-      { test: { name: "domain", root: "packages/domain", include: ["src/**/*.spec.ts"], exclude } },
-      { test: { name: "shared", root: "packages/shared", include: ["src/**/*.spec.ts"], exclude } },
+      {
+        test: {
+          name: "domain",
+          root: "packages/shared",
+          include: ["src/domain/**/*.spec.ts"],
+          exclude,
+        },
+      },
+      {
+        test: {
+          name: "contracts",
+          root: "packages/shared",
+          include: ["src/contracts/**/*.spec.ts"],
+          exclude,
+        },
+      },
       { test: { name: "specs", root: ".", include: ["docs/cloud/*.spec.ts"], exclude } },
       "packages/web", // packages/web/vite.config.ts
     ],

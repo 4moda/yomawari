@@ -1,5 +1,5 @@
-import { toSessionId } from "@yomawari/domain/identity/session.entity";
-import type { KillmailObserved } from "@yomawari/domain/activity/killmail-observed.event";
+import { toSessionId } from "@yomawari/shared/domain/identity/session.entity";
+import type { KillmailObserved } from "@yomawari/shared/domain/activity/killmail-observed.event";
 import { RUN_KILLMAIL_FEED_TOKEN } from "./application/activity/run-killmail-feed.usecase";
 import { R2z2StateRepository } from "./infrastructure/activity/r2z2-state.repository";
 import type { FeedKill } from "./application/activity/killmail-feed.port";

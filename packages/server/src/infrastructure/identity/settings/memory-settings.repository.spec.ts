@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { toOwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
+import { toOwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import {
   createSettings,
   type Settings,
   type SettingsInput,
-} from "@yomawari/domain/identity/settings.entity";
+} from "@yomawari/shared/domain/identity/settings.entity";
 import { MemorySettingsRepository } from "./memory-settings.repository";
 
 const ownerA = toOwnerId("character:90000001");

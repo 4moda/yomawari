@@ -5,8 +5,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
-import { createKillmail } from "@yomawari/domain/activity/killmail.entity";
-import { createKillmailObserved } from "@yomawari/domain/activity/killmail-observed.event";
+import { createKillmail } from "@yomawari/shared/domain/activity/killmail.entity";
+import { createKillmailObserved } from "@yomawari/shared/domain/activity/killmail-observed.event";
 import { SESSION_SECRETS_TOKEN } from "./application/identity/session-secrets.port";
 import { KILLMAIL_EVENTS_TOKEN } from "./composition/local-feed.registry";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -32,7 +32,7 @@ import {
   ACTIVITY_SOURCE_TOKEN,
   type ActivitySource,
 } from "./application/activity/activity-source.port";
-import { createSystemActivity } from "@yomawari/domain/activity/system-activity.value";
+import { createSystemActivity } from "@yomawari/shared/domain/activity/system-activity.value";
 import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "./application/cartography/jump-bridge-set-repository.port";
 import { MemoryJumpBridgeSetRepository } from "./infrastructure/cartography/jump-bridge/memory-jump-bridge-set.repository";
 import { SqliteJumpBridgeSetRepository } from "./infrastructure/cartography/jump-bridge/sqlite-jump-bridge-set.repository";
@@ -51,8 +51,8 @@ import {
   SOVEREIGNTY_SOURCE_TOKEN,
   type SovereigntySource,
 } from "./application/diplomacy/sovereignty-source.port";
-import { createContactList } from "@yomawari/domain/diplomacy/contact-list.entity";
-import { createSovereignty } from "@yomawari/domain/diplomacy/sovereignty.entity";
+import { createContactList } from "@yomawari/shared/domain/diplomacy/contact-list.entity";
+import { createSovereignty } from "@yomawari/shared/domain/diplomacy/sovereignty.entity";
 import type { EveSso } from "./application/identity/eve-sso.port";
 import {
   REFRESH_TOKEN_PROTECTOR_TOKEN,
@@ -66,7 +66,7 @@ import { MemorySettingsRepository } from "./infrastructure/identity/settings/mem
 import { SqliteSettingsRepository } from "./infrastructure/identity/settings/sqlite-settings.repository";
 import { openSqliteDatabase } from "./infrastructure/identity/sqlite-database.loader";
 import { UnencryptedLocalRefreshTokenProtector } from "./infrastructure/identity/unencrypted-refresh-token-protector.client";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 
 function system(id: number, name: string, securityStatus: number, x: number) {
   return {

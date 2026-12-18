@@ -1,4 +1,4 @@
-import type { Killmail } from "@yomawari/domain/activity/killmail.entity";
+import type { Killmail } from "@yomawari/shared/domain/activity/killmail.entity";
 import { createToken } from "../../di/token";
 
 export const HISTORY_INTERVAL_MS = 60 * 60 * 1000;

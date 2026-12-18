@@ -9,7 +9,7 @@ REST の本文や WebSocket・SNS のメッセージが画面ごとの都合に�
 ## 決定
 
 - パスはドメインモデルの名前（[用語集](../domain/glossary.md)）の複数形とし、持ち主がいるものだけ入れ子にする（`/characters/{characterId}/settings`）。パスに動詞は入れず、操作は HTTP メソッドで表す。
-- `components/schemas` は、まず `apps/server/src/domain`（R3 以降は `packages/domain`）のエンティティと値の名前で定義する。応答はエンティティまたはその集合、メッセージはエンティティとイベント情報（`v`、`type`、`id`、`at`）で構成する。
+- `components/schemas` は、まず `apps/server/src/domain`（R3 で共有化し、現在は `packages/shared/src/domain`）のエンティティと値の名前で定義する。応答はエンティティまたはその集合、メッセージはエンティティとイベント情報（`v`、`type`、`id`、`at`）で構成する。
 - 画面専用の形は作らない。例外は要求コマンド（`command`）と封筒（`envelope`: エラー・メッセージ）で、別グループとする。ドメインにまだない概念は `concept` とし、用語の質問に挙げる。
 - すべてのスキーマに `x-group`（`entity`、`value`、`concept`、`command`、`envelope`）を付け、ドメインに対応するものは `x-domain` でファイルを示す。
 - 仕様書は 3 つ（`openapi.yaml`: `/api/` の REST、`openapi-files.yaml`: キルメールのファイル、`asyncapi.yaml`: メッセージ）。互いを `$ref` せず、複数に出るスキーマは同じ名前でそれぞれに書く（`Killmail` などはファイルとメッセージ、`ApiError` は REST とファイル）。
@@ -49,6 +49,6 @@ REST の本文や WebSocket・SNS のメッセージが画面ごとの都合に�
 
 ## 結果
 
-- ドメインを `packages/domain` に移す時（[ADR 0029](0029-shared-domain-package.md)）は、3 つの仕様書の `x-domain` のパスを更新する。
+- R3 でドメインを共有化したとき（[ADR 0029](0029-shared-domain-package.md)）、3 つの仕様書の `x-domain` を更新した。現在の参照先は `packages/shared/src/domain`（[ADR 0030](0030-shared-onion-layers.md)）。
 - ドメインの名前を変えるとパスとスキーマも変わる（`/v1` のリファクタリング中は自由に変更し、本番リリース後は版を上げる）。
 - 未決の用語の質問は [Issue #211](https://github.com/4moda/yomawari/issues/211) にまとめる。

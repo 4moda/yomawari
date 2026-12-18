@@ -1,4 +1,4 @@
-import type { KillmailParticipant } from "@yomawari/domain/activity/killmail.entity";
+import type { KillmailParticipant } from "@yomawari/shared/domain/activity/killmail.entity";
 import type { EntityNameSource } from "./entity-name-source.port";
 import type { FeedKill } from "./killmail-feed.port";
 import type { NamedKillmail } from "./killmail-files.port";
