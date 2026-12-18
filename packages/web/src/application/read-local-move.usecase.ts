@@ -29,12 +29,13 @@ async function read(
   folder: LogFolder,
   characterId: number,
   isActive: () => boolean,
+  prelisted?: { readonly names: readonly string[]; readonly listener: string },
 ): Promise<LocalMoveResult> {
   const stale = (): LocalMoveResult => ({ status: "stale" });
   try {
     if (!isActive()) return stale();
     if (!(await folder.mayRead())) return { status: "permission" };
-    const names = await folder.fileNames();
+    const names = prelisted?.names ?? (await folder.fileNames());
     let newest: { name: string; time: number } | undefined;
     let ambiguous = false;
     let count = 0;
@@ -65,6 +66,9 @@ async function read(
     const candidates = [{ name: newest.name, headerPrefix: prefix }];
     const selected = selectLocalLog(candidates, characterId);
     if (selected === null) return { status: count > 1 ? "unrecognized" : "missing" };
+    if (prelisted && !matchesListener(prefix, prelisted.listener))
+      return { status: "unrecognized" };
+    if (!isActive()) return stale();
     if (file.size % 2 !== 0) return { status: "unrecognized" };
     const end = file.size;
     const start = Math.max(0, end - TAIL_BYTES);
@@ -104,9 +108,66 @@ async function read(
     if (!isActive()) return stale();
     if (!(await folder.mayRead())) return { status: "permission" };
     if (!isActive()) return stale();
+    if (prelisted && move && Date.parse(move.timestamp) < newest.time)
+      return { status: "unrecognized" };
     return move === undefined ? { status: "unrecognized" } : { status: "move", move };
   } catch {
     if (!isActive()) return stale();
     return { status: (await folder.mayRead().catch(() => false)) ? "read" : "permission" };
+  }
+}
+
+const ROSTER_LOCAL_MAX_AGE_MS = 5 * 60_000;
+const MAX_LOCAL_ROSTER = 8;
+
+function matchesListener(prefix: string, expected: string): boolean {
+  const listeners: string[] = [];
+  for (const row of prefix.split("\n").slice(0, -1)) {
+    if (/^\uFEFF*\[ \d{4}\.\d{2}\.\d{2} /.test(row)) break;
+    const listener = /^\uFEFF*[ \t]*Listener:[ \t]*(.*)$/.exec(row.replace(/\r$/, ""))?.[1];
+    if (listener !== undefined) listeners.push(listener.trim());
+  }
+  return listeners.length === 1 && listeners[0] === expected;
+}
+
+export interface RosterLocalPosition {
+  readonly characterId: number;
+  readonly systemId: number;
+  readonly expiresAt: number;
+}
+
+/** Browser-only, for the checked account roster with current positive online proof. */
+export async function readRosterLocalPositions(
+  folder: LogFolder,
+  onlineMembers: readonly { readonly characterId: number; readonly characterName: string }[],
+  systems: readonly { readonly id: number; readonly name: string }[],
+  isActive: () => boolean,
+  now: () => number = Date.now,
+): Promise<readonly RosterLocalPosition[]> {
+  if (onlineMembers.length === 0 || onlineMembers.length > MAX_LOCAL_ROSTER || !isActive())
+    return [];
+  try {
+    if (!(await folder.mayRead()) || !isActive()) return [];
+    const names = await folder.fileNames();
+    const positions: RosterLocalPosition[] = [];
+    for (const { characterId, characterName } of onlineMembers) {
+      if (!isActive()) return [];
+      const result = await read(folder, characterId, isActive, { names, listener: characterName });
+      if (result.status === "permission" || result.status === "stale") return [];
+      if (result.status !== "move") continue;
+      const movedAt = Date.parse(result.move.timestamp);
+      const expiresAt = movedAt + ROSTER_LOCAL_MAX_AGE_MS;
+      const observed = now();
+      if (!(movedAt <= observed && expiresAt > observed)) continue;
+      // Resolve against the static universe, not an alias or a different pilot's location.
+      const resolved = systems.filter(({ name }) => name === result.move.system);
+      if (resolved.length !== 1 || resolved[0] === undefined) continue;
+      positions.push({ characterId, systemId: resolved[0].id, expiresAt });
+    }
+    return isActive() && (await folder.mayRead()) && isActive()
+      ? positions.filter(({ expiresAt }) => expiresAt > now())
+      : [];
+  } catch {
+    return [];
   }
 }

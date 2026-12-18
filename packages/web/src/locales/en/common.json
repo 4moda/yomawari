@@ -313,6 +313,8 @@
     "rosterIntelMonitoring": "Automatic Intel reading is on for this visible page.",
     "rosterIntelMonitorWaiting": "Automatic Intel reading is paused until this session is verified.",
     "rosterIntelMonitorOff": "Automatic Intel reading is off.",
+    "rosterIntelLocalConfirmed": "{{characterName}}: Local position confirmed in {{system}}.",
+    "rosterIntelLocalUnverified": "{{characterName}}: Current Local position not verified.",
     "rosterIntelChoose": "Choose Intel log folder",
     "rosterIntelAllow": "Allow Intel folder reading",
     "rosterIntelCharacters": "Monitor these characters",

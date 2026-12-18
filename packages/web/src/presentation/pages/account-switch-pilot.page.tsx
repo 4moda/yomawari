@@ -67,6 +67,10 @@ export function AccountSwitchPilotPage({
     session.createdAt,
     session.expiresAt,
   );
+  const onlineCharacterIds = useMemo(
+    () => new Set(rosterLocations.map(({ characterId }) => characterId)),
+    [rosterLocations],
+  );
   const rosterPilots = useMemo(
     () =>
       onlineRoster
@@ -151,6 +155,7 @@ export function AccountSwitchPilotPage({
           session={session}
           suspended={uncertain || auth.loggingOut}
           api={auth.rosterApi}
+          onlineCharacterIds={onlineCharacterIds}
         />
       )}
       {selectionVerified && sharedSettings && (
