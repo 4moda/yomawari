@@ -58,6 +58,7 @@ module.exports = {
           "^packages/server/src/(main[.]ts$|local-composition-root[.]ts$|composition/(local-feed|sqlite)[.]registry[.]ts$)",
           "^packages/server/src/handler/(local-http|realtime)[.]handler[.]ts$",
           "^packages/server/src/infrastructure/activity/(r2z2-state[.]repository|zkillboard-feed[.]client)[.]ts$",
+          "^packages/server/src/infrastructure/activity/esi-(names|ship-groups|tickers)[.]client[.]ts$",
           "^packages/server/src/application/activity/run-killmail-feed[.]usecase[.]ts$",
         ].join("|"),
         reachable: true,
