@@ -126,6 +126,36 @@ describe("byAttackers", () => {
       [4],
     ]);
   });
+  it("compares complete identities while still separating ship counts and legacy records", () => {
+    const complete = (
+      id: number,
+      attackerIdentity: string,
+      pilots: readonly number[],
+      shipTypeId = 629,
+    ): KillRecord => {
+      const shown = kill(id, ...pilots);
+      return {
+        ...shown,
+        attackerIdentity,
+        attackers: {
+          ...shown.attackers,
+          count: 6,
+          ships: [{ shipTypeId, shipGroupId: 26, shipName: null, count: 6 }],
+        },
+      };
+    };
+    const first = complete(1, "1,2,3,4,5,6", [1, 2, 3, 4, 5]);
+    const same = complete(2, "1,2,3,4,5,6", [6, 1, 2, 3, 4]);
+    const different = complete(3, "1,2,3,4,5,7", [1, 2, 3, 4, 5]);
+    const otherShips = complete(4, "1,2,3,4,5,6", [1, 2, 3, 4, 5], 587);
+    const incomplete: KillRecord = { ...kill(5, 1, 2, 3, 4, 5), attackers: first.attackers };
+    expect(byAttackers([first, same, different, otherShips, incomplete])).toEqual([
+      [first, same],
+      [different],
+      [otherShips],
+      [incomplete],
+    ]);
+  });
 });
 
 describe("formatAge", () => {

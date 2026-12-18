@@ -1,4 +1,5 @@
 import type {
+  KillRecordDto,
   RecentKillsResponse,
   SystemActivityResponse,
   SystemKillsResponse,
@@ -11,6 +12,12 @@ export interface KillReportSession {
   readonly createdAt: string;
 }
 
+/** Browser projection only; the source files and shared wire DTOs do not carry this identity. */
+export type BrowserKillRecord = KillRecordDto & { readonly attackerIdentity?: string };
+export type BrowserRecentKills = Omit<RecentKillsResponse, "records"> & {
+  readonly records: readonly BrowserKillRecord[];
+};
+
 export interface KillReportUpdate {
   readonly status:
     "connecting" | "syncing" | "live" | "unavailable" | "disconnected" | "unauthenticated";
@@ -18,7 +25,7 @@ export interface KillReportUpdate {
   readonly incomplete: boolean;
   readonly blockedUntil: string | null;
   readonly liveKillIds: readonly number[];
-  readonly read: ((minutes: ReportMinutes, now: number) => RecentKillsResponse) | null;
+  readonly read: ((minutes: ReportMinutes, now: number) => BrowserRecentKills) | null;
 }
 
 /** The activity API as the universe map and the system panel need it. Implemented in infrastructure. */
@@ -26,7 +33,7 @@ export interface ActivityApi {
   /** Reads aggregated per-system activity counts (1h ESI stats + recent kills). */
   systems(): Promise<ApiResult<SystemActivityResponse>>;
   /** Reads who was seen where in the last `minutes`. */
-  recentKills(minutes: ReportMinutes): Promise<ApiResult<RecentKillsResponse>>;
+  recentKills(minutes: ReportMinutes): Promise<ApiResult<BrowserRecentKills>>;
   subscribeKillReports(
     session: KillReportSession,
     receive: (update: KillReportUpdate) => void,

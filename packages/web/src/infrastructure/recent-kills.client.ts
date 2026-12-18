@@ -2,7 +2,7 @@ import {
   resolveRelation,
   resolveStandingBand,
 } from "@yomawari/shared/domain/diplomacy/standing-resolver.service";
-import type { RecentKillsResponse } from "@yomawari/shared/activity";
+import type { BrowserRecentKills } from "../application/activity-api.port";
 import type { ReportMinutes } from "@yomawari/shared/settings";
 import { z } from "zod";
 import type { ApiResult } from "../application/map-api.port";
@@ -20,7 +20,7 @@ export function readRecentKills(
   { characterId, affiliation, lists, personalized }: Awaited<ReturnType<typeof loadViewerStanding>>,
   minutes: ReportMinutes,
   serverNow: number,
-): RecentKillsResponse {
+): BrowserRecentKills {
   const cutoff = new Date(serverNow - minutes * 60_000);
   return {
     ...assembleRecentKillsDto(live.killmails, live.names, live.tickers, cutoff, {
@@ -43,7 +43,7 @@ export const streamSnapshotSchema = latestSchema.extend({
 export async function loadRecentKills(
   fetchFn: typeof fetch,
   minutes: ReportMinutes,
-): Promise<ApiResult<RecentKillsResponse>> {
+): Promise<ApiResult<BrowserRecentKills>> {
   try {
     const signal = AbortSignal.timeout(RECENT_KILLS_TIMEOUT_MS);
     const readLatest = async () => {
