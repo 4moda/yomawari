@@ -443,16 +443,20 @@ describe("R2Z2 feed with fake HTTP", () => {
     expect(s.publish).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the read source empty when a saved killmail is damaged", async () => {
+  it("rejects a damaged saved killmail before making a feed request", async () => {
     const s = setup({ "sequence.json": { sequence: 100 }, "100.json": file(1100, 5) });
     await s.steps(2);
     s.state.keepKill(1, START, "not JSON");
     const idle = setup({});
     expect(() => {
-      idle.feed.useState(s.state);
+      new RunKillmailFeed(
+        new ZkillboardFeedClient(idle.fetchFn),
+        s.state,
+        { publish: idle.publish },
+        idle.now,
+      );
     }).toThrow();
     expect(idle.fetchFn).not.toHaveBeenCalled();
-    expect(idle.feed.historySince()).toBeNull();
   });
 
   it("emits a new kill once and keeps the newest copy when backfill arrives out of order", async () => {

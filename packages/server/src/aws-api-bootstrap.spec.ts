@@ -150,6 +150,7 @@ describe("bootstrapApiLambda", () => {
       loginAvailable: true,
       session: { characterId: 90000001 },
     });
+    expect(JSON.parse(session.body)).not.toHaveProperty("eventStream");
     // The cloud file route belongs to CloudFront/S3, not this Lambda.
     const files = await handler(event("/killmails/v1/latest.json", { cookies }));
     expect(files.statusCode).toBe(404);

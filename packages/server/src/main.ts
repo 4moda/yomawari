@@ -1,15 +1,11 @@
-import { createNodeHttpServer } from "./handler/http.handler";
+import { createNodeHttpServer } from "./handler/local-http.handler";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  R2Z2_STATE_PATH,
-  R2z2StateRepository,
-} from "./infrastructure/activity/r2z2-state.repository";
-import { RUN_KILLMAIL_FEED_TOKEN } from "./application/activity/run-killmail-feed.usecase";
+import { R2Z2_STATE_PATH } from "./infrastructure/activity/r2z2-state.repository";
 import { UniverseFileRepository } from "./infrastructure/cartography/universe-file.repository";
-import { ShipNameFileRepository } from "./infrastructure/intel/ship-name-file.repository";
-import { createLocalApp, createContainer, ESI_SCOPES, type AppAuth } from "./composition-root";
+import { createApiContainer, ESI_SCOPES, type AppAuth } from "./composition-root";
+import { createLocalApp, openLocalFeed } from "./local-composition-root";
 import { registerSqliteStorage } from "./composition/sqlite.registry";
 import { loadAuthSettings } from "./infrastructure/identity/auth-settings.loader";
 import { EveSsoClient } from "./infrastructure/identity/eve-sso.client";
@@ -45,9 +41,6 @@ console.log(
   `Star map (SDE build ${String(starMap.sdeVersion.buildNumber)}) loaded in ${String(Math.round(performance.now() - loadStart))} ms`,
 );
 
-// The committed ship names, to read intel with.
-const { ships } = await new ShipNameFileRepository(resolve(repoRoot, "data/ships.json")).load();
-
 const auth = loadAuthSettings(process.env);
 const db = openSqliteDatabase(dbPath);
 console.log(`Database: ${dbPath}`);
@@ -66,40 +59,25 @@ const options: AppAuth = {
   secureCookies: auth.secureCookies,
   version: process.env["YOMAWARI_VERSION"] || "dev",
 };
-const container = createContainer(starMap, options, ships);
+const container = createApiContainer(starMap, options);
+// Collect only when enabled and the local store was safely opened (ADR 0014).
+const { state: feedState, feed } = openLocalFeed(
+  container,
+  process.env["YOMAWARI_KILL_FEED"] === "off" ? null : R2Z2_STATE_PATH,
+);
 const local = createLocalApp(container, options);
 let stopping = false;
 let feedTimer: ReturnType<typeof setTimeout> | undefined;
 let runningFeed: Promise<void> | undefined;
-let feedState: R2z2StateRepository | undefined;
-// Collect killmails in the background (ADR 0014). YOMAWARI_KILL_FEED=off keeps the server off
-// zKillboard's feed (the E2E tests do; only one server on this PC can read it).
-if (process.env["YOMAWARI_KILL_FEED"] !== "off") {
-  console.log(`zKillboard feed: state in ${R2Z2_STATE_PATH}`);
-  const feed = container.resolve(RUN_KILLMAIL_FEED_TOKEN);
-  let state: R2z2StateRepository | undefined;
-  try {
-    state = new R2z2StateRepository(R2Z2_STATE_PATH);
-    feed.useState(state);
-    const blocked = feed.blockedUntil();
-    if (blocked !== null) {
-      console.warn(
-        "zKillboard feed: blocked by zKillboard, no request before " + blocked.toISOString(),
-      );
-    }
-    const poll = async () => {
-      const delay = await feed.run();
-      if (!stopping)
-        feedTimer = setTimeout(() => {
-          runningFeed = poll();
-        }, delay);
-    };
-    feedState = state;
-    runningFeed = poll();
-  } catch (error) {
-    state?.close();
-    console.error("zKillboard feed: off, cannot use its state file:", error);
-  }
+if (feed !== null) {
+  const poll = async () => {
+    const delay = await feed.run();
+    if (!stopping)
+      feedTimer = setTimeout(() => {
+        runningFeed = poll();
+      }, delay);
+  };
+  runningFeed = poll();
 }
 const server = createNodeHttpServer(local.app, hostname);
 local.attach(server);
@@ -118,7 +96,7 @@ function shutdown(): void {
   server.close(() => {
     void (async () => {
       await runningFeed;
-      feedState?.close();
+      feedState.close();
       db.close();
     })();
   });

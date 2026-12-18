@@ -1,21 +1,14 @@
 import { AUTH_CALLBACK_PATH } from "@yomawari/shared/auth";
-import {
-  createAppFromContainer,
-  createContainer,
-  ESI_SCOPES,
-  type AppAuth,
-} from "./composition-root";
+import { createApiApp, createApiContainer, ESI_SCOPES, type AppAuth } from "./composition-root";
 import type { Container } from "./di/container";
 import { createAwsHttpApiHandler, type AwsHttpApiHandler } from "./handler/aws-http-api.handler";
 import type { StarMap } from "./infrastructure/cartography/star-map.loader";
-import type { ShipNames } from "./infrastructure/intel/ship-name.loader";
 import { EveSsoClient } from "./infrastructure/identity/eve-sso.client";
 
 export type ApiLambdaPhase = "dev" | "prd";
 
 export interface ApiLambdaDependencies {
   readonly starMap: StarMap;
-  readonly ships?: readonly ShipNames[];
   /** Resolve the configured Secrets Manager reference for this phase; return the secret itself. */
   readonly readEveClientSecret: (phase: ApiLambdaPhase, secretArn: string) => Promise<string>;
   /** Register the real storage adapters for this phase. There is no local or in-memory default. */
@@ -62,10 +55,9 @@ export async function bootstrapApiLambda(
       }),
       webUrl: webOrigin,
       secureCookies: true,
-      runtime: "cloud",
     };
-    const container = createContainer(dependencies.starMap, auth, dependencies.ships);
-    return createAwsHttpApiHandler(createAppFromContainer(container, auth));
+    const container = createApiContainer(dependencies.starMap, auth);
+    return createAwsHttpApiHandler(createApiApp(container, auth));
   } catch {
     // Initialization exceptions may contain adapter settings. Do not attach the raw cause.
     throw new Error("Unable to initialize the API Lambda application.");

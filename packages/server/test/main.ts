@@ -1,13 +1,14 @@
 import { createKillmail } from "@yomawari/domain/activity/killmail.entity";
 import { createKillmailObserved } from "@yomawari/domain/activity/killmail-observed.event";
-import { KILLMAIL_EVENTS_TOKEN } from "../src/composition/core.registry";
-import { createNodeHttpServer } from "../src/handler/http.handler";
+import { KILLMAIL_EVENTS_TOKEN, registerLocalFeed } from "../src/composition/local-feed.registry";
+import { createNodeHttpServer } from "../src/handler/local-http.handler";
 import { fileURLToPath } from "node:url";
 import { type EveSso } from "../src/application/identity/eve-sso.port";
-import { createLocalApp, createContainer } from "../src/composition-root";
+import { createApiContainer } from "../src/composition-root";
+import { createLocalApp } from "../src/local-composition-root";
+import { R2z2StateRepository } from "../src/infrastructure/activity/r2z2-state.repository";
 import { registerMemoryStorage } from "../src/composition/memory.registry";
 import { UniverseFileRepository } from "../src/infrastructure/cartography/universe-file.repository";
-import { ShipNameFileRepository } from "../src/infrastructure/intel/ship-name-file.repository";
 import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 
 // The actual login and callback validate state and set the session cookie. The fake provider
@@ -32,12 +33,11 @@ const sso: EveSso = {
 };
 
 const data = new URL("../../../data/", import.meta.url);
-const [map, { ships }] = await Promise.all([
-  new UniverseFileRepository(fileURLToPath(new URL("universe.json", data))).load(),
-  new ShipNameFileRepository(fileURLToPath(new URL("ships.json", data))).load(),
-]);
+const map = await new UniverseFileRepository(fileURLToPath(new URL("universe.json", data))).load();
 const options = { registerStorage: registerMemoryStorage, sso, webUrl, secureCookies: false };
-const container = createContainer(map, options, ships);
+const container = createApiContainer(map, options);
+const feedState = new R2z2StateRepository(":memory:");
+registerLocalFeed(container, feedState);
 const local = createLocalApp(container, options);
 
 // Publish a synthetic kill through the real local WebSocket in browser tests.
@@ -85,3 +85,11 @@ const hostname = "127.0.0.1";
 const server = createNodeHttpServer(local.app, hostname);
 local.attach(server);
 server.listen(Number(process.env["PORT"] ?? 3100), hostname);
+function shutdown(): void {
+  local.close();
+  server.close(() => {
+    feedState.close();
+  });
+}
+process.once("SIGINT", shutdown);
+process.once("SIGTERM", shutdown);

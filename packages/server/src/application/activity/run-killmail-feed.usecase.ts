@@ -107,7 +107,7 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
 
   constructor(
     private readonly source: FeedSource,
-    private state: FeedState,
+    private readonly state: FeedState,
     private readonly events: FeedEvents,
     private readonly now: () => Date = () => new Date(),
     private readonly prepareFiles?: PrepareKillmailFiles,
@@ -121,18 +121,6 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
 
   systemKillmails(systemId: number) {
     return this.state.systemKillmails(systemId);
-  }
-
-  /** Loads the local store before starting the scheduler. */
-  useState(state: FeedState): void {
-    const previous = this.state;
-    this.state = state;
-    try {
-      this.restore();
-    } catch (error) {
-      this.state = previous;
-      throw error;
-    }
   }
 
   /** Rejects while there is no current data, so that it does not look like "no kills". */

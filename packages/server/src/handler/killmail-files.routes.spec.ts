@@ -8,7 +8,8 @@ import type {
   LatestKillmails,
   SystemKillmails,
 } from "../presentation/activity/killmail-files.controller";
-import { createHttpHandler, mountKillmailFiles } from "./http.handler";
+import { createHttpHandler } from "./http.handler";
+import { mountKillmailFiles } from "./local-http.handler";
 import { createKillmailFileRoutes } from "./killmail-files.routes";
 import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
 
