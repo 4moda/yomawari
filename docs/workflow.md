@@ -55,3 +55,7 @@ PR の Checks から各 job を開くと、実行結果と job summary を確認
 テスト等のダウンロード用レポートは、Checks から辿れる Actions run の Artifacts に14日間保存します。失敗時も取得を試みますが、セットアップ失敗・キャンセルなどでは未生成の場合があります。未生成・未実行を成功とは扱いません。job summary 自体を生成できない場合は Checks のステップ成否が正です。
 
 外部レポートサービスや PR コメント投稿は使わず、contents: read のみで実行します。テストは合成データを使い、実データ・秘密値を出力しないでください。ローカルでは通常の yarn check はカバレッジ収集をせず、CI と同じ収集は yarn test:ci で再現できます。
+
+## TypeScript の型チェックと lint
+
+`yarn typecheck` はルートと各 workspace で TypeScript 7 の `tsc` を実行します。型情報を使う ESLint と依存関係チェックは、[TypeScript 公式の併用構成](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/#running-side-by-side-with-typescript-6.0)で引き続き TypeScript 6 API を使います。`yarn tsc --version` と `yarn tsc6 --version` でそれぞれのバージョンを確認できます。
