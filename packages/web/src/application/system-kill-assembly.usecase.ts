@@ -8,8 +8,21 @@ import {
 
 export type PublishedKill = Omit<KillmailInput, "occurredAt" | "sequence"> & {
   readonly sequence: number;
+  readonly cursor?: number | undefined;
+  readonly publishedAt?: string | undefined;
   readonly occurredAt: string;
 };
+
+/** Compare copies from latest/history, including untagged v1 rows left by an older server. */
+export function newerPublishedKill(entry: PublishedKill, previous: PublishedKill): boolean {
+  if (entry.cursor !== undefined && previous.cursor !== undefined)
+    return entry.cursor > previous.cursor;
+  if (entry.publishedAt !== undefined && previous.publishedAt !== undefined) {
+    const difference = Date.parse(entry.publishedAt) - Date.parse(previous.publishedAt);
+    if (difference !== 0) return difference > 0;
+  }
+  return entry.sequence > previous.sequence;
+}
 
 /** Assemble a system's file entries, preferring the most recently published copy of each id. */
 export function assembleSystemKills(
@@ -23,7 +36,7 @@ export function assembleSystemKills(
   for (const entry of entries) {
     if (entry.systemId !== systemId) continue;
     const previous = byId.get(entry.id);
-    if (previous === undefined || entry.sequence > previous.sequence) byId.set(entry.id, entry);
+    if (previous === undefined || newerPublishedKill(entry, previous)) byId.set(entry.id, entry);
   }
   const name = (id: number | null) => (id === null ? null : (names[String(id)] ?? null));
   return mergePods(

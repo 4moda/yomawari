@@ -23,6 +23,8 @@ const participant = z.object({
 const kill = z.object({
   id,
   sequence: z.number().int().nonnegative(),
+  publishedAt: z.iso.datetime().optional(),
+  cursor: z.number().int().nonnegative().optional(),
   systemId: id,
   occurredAt: z.iso.datetime(),
   totalValue: z.number().nonnegative(),
@@ -66,6 +68,7 @@ export function readRecentKills(
 /** The stream requires the cursor; the existing polling client accepts older files without it. */
 export const streamSnapshotSchema = latestSchema.extend({
   lastSequence: z.number().int().nonnegative(),
+  lastCursor: z.number().int().nonnegative().optional(),
 });
 
 export async function loadRecentKills(

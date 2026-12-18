@@ -37,7 +37,11 @@ function kill(sequence: number, id = sequence, occurredAt = new Date().toISOStri
   };
 }
 
-function snapshot(lastSequence: number, killmails: readonly SnapshotKill[] = [kill(lastSequence)]) {
+function snapshot(
+  lastSequence: number,
+  killmails: readonly SnapshotKill[] = [kill(lastSequence)],
+  lastCursor?: number,
+) {
   return Response.json({
     v: 1,
     generatedAt: AT,
@@ -45,6 +49,7 @@ function snapshot(lastSequence: number, killmails: readonly SnapshotKill[] = [ki
     names: {},
     tickers: {},
     lastSequence,
+    ...(lastCursor === undefined ? {} : { lastCursor }),
     killmails,
   });
 }
@@ -56,7 +61,9 @@ function sessionResponse(ticket = 1, session = SESSION, date?: string, expiresAt
   );
 }
 
-function frame(killmails: ReturnType<typeof kill>[], omitted: ReturnType<typeof kill>[] = []) {
+type EventFixture = ReturnType<typeof kill> & { readonly cursor?: number };
+
+function frame(killmails: EventFixture[], omitted: EventFixture[] = [], replay = false) {
   return JSON.stringify({
     v: 1,
     type: "killmail.observed",
@@ -66,6 +73,7 @@ function frame(killmails: ReturnType<typeof kill>[], omitted: ReturnType<typeof 
     tickers: {},
     killmails,
     omitted,
+    ...(replay ? { replay } : {}),
   });
 }
 
@@ -136,6 +144,83 @@ beforeEach(() => vi.useFakeTimers({ now: Date.parse(AT) }));
 afterEach(() => vi.useRealTimers());
 
 describe("connectKillmails", () => {
+  it("adopts publication order without letting a legacy response discard a buffered reset frame", async () => {
+    const h = setup();
+    h.readLatest.mockResolvedValueOnce(snapshot(10_000, [kill(10_000, 1)]));
+    const socket = await h.connect();
+    h.readLatest.mockResolvedValueOnce(snapshot(10_001, [kill(10_001, 99)]));
+    socket.event(
+      "message",
+      frame([{ ...kill(101, 2, new Date(Date.parse(AT) + 1000).toISOString()), cursor: 10_001 }]),
+    );
+    expect(h.update()).toMatchObject({ status: "syncing", knownLast: null, liveKillIds: [] });
+    await h.advance(5_000);
+    expect(h.update()?.latest?.killmails.map(({ id }) => id)).toEqual([1]);
+    h.readLatest.mockResolvedValueOnce(snapshot(10_000, [kill(10_000, 1)], 10_000));
+    await h.advance(30_000);
+    expect(h.update()).toMatchObject({ status: "live", knownLast: 10_001, liveKillIds: [] });
+    expect(
+      h
+        .update()
+        ?.latest?.killmails.map(({ id }) => id)
+        .sort((a, b) => a - b),
+    ).toEqual([1, 2]);
+    socket.event("message", frame([{ ...kill(102, 3), cursor: 10_002 }]));
+    expect(h.update()).toMatchObject({ knownLast: 10_002, liveKillIds: [3] });
+    h.stop();
+  });
+
+  it("keeps trying after a failed upgrade snapshot without alerting off the old baseline", async () => {
+    const h = setup();
+    h.readLatest.mockResolvedValue(snapshot(10_000, [kill(10_000, 1)]));
+    const socket = await h.connect();
+    socket.event("message", frame([{ ...kill(101, 2), cursor: 10_001 }]));
+    await h.advance(95_000); // 5s reordering plus the two bounded snapshot retries
+    expect(h.update()).toMatchObject({ status: "unavailable", liveKillIds: [] });
+    expect(h.update()?.latest?.killmails.map(({ id }) => id)).toEqual([1]);
+    h.readLatest.mockResolvedValueOnce(snapshot(10_000, [kill(10_000, 1)], 10_001));
+    socket.event("message", frame([{ ...kill(102, 3), cursor: 10_002 }]));
+    await h.advance(5_000);
+    expect(h.update()).toMatchObject({ status: "live", knownLast: 10_002, liveKillIds: [] });
+    expect(h.update()?.latest?.killmails.map(({ id }) => id)).toContain(3);
+    h.stop();
+  });
+
+  it("uses committed order for omissions and keeps history, retries, and reconnect silent", async () => {
+    const h = setup();
+    const first = { ...kill(10_000, 1), cursor: 10_000 };
+    h.readLatest.mockResolvedValueOnce(snapshot(10_000, [first], 10_000));
+    const socket = await h.connect();
+    const historic = { ...kill(99, 2), cursor: 10_001 };
+    socket.event("message", frame([historic], [], true));
+    expect(h.update()).toMatchObject({ knownLast: 10_001, liveKillIds: [] });
+    const live = { ...kill(101, 3), cursor: 10_002 };
+    socket.event("message", frame([live]));
+    expect(h.update()?.liveKillIds).toEqual([3]);
+    socket.event("message", frame([live]));
+    expect(h.update()?.liveKillIds).toEqual([]);
+
+    const omitted = { ...kill(102, 4), cursor: 10_003 };
+    h.readLatest.mockResolvedValueOnce(snapshot(15_000, [kill(15_000, 99)], 9_999));
+    socket.event("message", frame([], [omitted]));
+    await h.advance(5_000);
+    expect(h.update()?.latest?.killmails.map(({ id }) => id)).toEqual([3, 2, 1]);
+    h.readLatest.mockResolvedValueOnce(snapshot(10_000, [first, historic, live, omitted], 10_003));
+    await h.advance(30_000);
+    expect(h.update()).toMatchObject({ status: "live", knownLast: 10_003, liveKillIds: [] });
+
+    socket.event("close");
+    const through = { ...kill(103, 5), cursor: 10_004 };
+    h.readLatest.mockResolvedValueOnce(snapshot(10_000, [first, omitted, through], 10_004));
+    await h.advance(1_000);
+    const reconnected = await h.connect();
+    expect(reconnected).not.toBe(socket);
+    expect(h.update()).toMatchObject({ status: "live", knownLast: 10_004, liveKillIds: [] });
+    reconnected.event("message", frame([{ ...kill(104, 6), cursor: 10_005 }]));
+    expect(h.update()).toMatchObject({ knownLast: 10_005, liveKillIds: [6] });
+    h.stop();
+  });
+
   it("opens before fetching, merges in-flight frames, and only reports new live IDs once", async () => {
     const h = setup();
     const pending = deferredResponse();

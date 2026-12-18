@@ -28,10 +28,9 @@ info:
 
     ### 画面の動き
     - 開く時と再接続の時は、`GET /api/v1/sessions/current` から WebSocket の URL を受け取り、先に接続してから `/killmails/v1/latest.json` を取って `id` で重ねます（すき間を作らない）。
-    - 抜けの検出は、openapi-files.yaml の「抜けの検出」と同じです。要点: 受けた `sequence` が
-      `knownLast + 1` より大きければ、数秒（提案: 5 秒）待ち、間の番号が届かなければ
-      `latest.json`（`no-cache, no-store`）を取り直します。取り直した後は `knownLast = lastSequence`（`max` は使わない）。
-      `lastSequence` が受けた最大の番号より小さければ、まだ反映途中なので 30 秒、60 秒後に取り直します（上限 3 回）。以上なら、間の番号は本当に存在しないと見なして終わります。
+    - 抜けの検出は openapi-files.yaml と同じです。`cursor` と `latest.json.lastCursor` は R2Z2 の生の `sequence` とは別の配信順です。
+      `omitted` にも同じカーソルがあります。追加項目のない旧 v1 だけが生の番号を使います。
+      `replay: true` の通知は履歴・追いつき処理です。画面に反映しますが、ライブの通知音を鳴らしません。
     - API Gateway の接続は、最長2時間で切れ、10 分無通信でも切れます（どちらも変えられない）。
       切れたら `GET /api/v1/sessions/current` で URL を取り直し、1、2、4…秒（最長1分）の間隔でつなぎ直します。セッションがなくなっていれば（`session: null`）、知らせが止まったと表示します。
     - ログアウトすると、server はそのセッションの接続を切ります。
@@ -147,6 +146,9 @@ components:
             killmails:
               type: array
               items: { $ref: "#/components/schemas/PublishedKillmail" }
+            replay:
+              type: boolean
+              description: History or catch-up publication; update views without a live notification sound
             omitted:
               type: array
               description: Killmails too large to carry. The browser refetches latest.json
@@ -156,6 +158,11 @@ components:
                 properties:
                   id: { type: integer }
                   sequence: { type: integer, minimum: 0 }
+                  cursor:
+                    type: integer
+                    minimum: 0
+                    maximum: 9007199254740991
+                    description: Same committed publication cursor as the omitted killmail
                   systemId: { type: integer }
                   occurredAt: { type: string, format: date-time }
       examples:
@@ -181,6 +188,11 @@ components:
           required: [publishedAt]
           properties:
             publishedAt: { type: string, format: date-time }
+            cursor:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+              description: Durable Feed publication order, independent of the raw R2Z2 sequence
     Killmail:
       x-group: entity
       x-domain: packages/domain/src/activity/killmail.entity.ts
@@ -192,7 +204,7 @@ components:
           {
             type: integer,
             minimum: 0,
-            description: "The R2Z2 sequence number. Rises with publication; numbers can be missing. A republished killmail keeps one entry per id in latest.json (the one with the greatest sequence)",
+            description: "The raw R2Z2 sequence number. It can have gaps and restart; not a publication cursor",
           }
         occurredAt: { type: string, format: date-time }
         systemId: { type: integer }

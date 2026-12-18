@@ -53,7 +53,10 @@ describe("RunKillmailFeed", () => {
     "uses the time after name lookup for the legacy retention boundary ($delay ms)",
     async ({ delay, keep }) => {
       let now = 10_000_000;
-      const commit = vi.fn<FeedState["commit"]>();
+      const commit = vi.fn<FeedState["commit"]>((_position, _clear, _added, _cutoff, files) => {
+        if (files?.current === undefined) return undefined;
+        return { ...files.current, killmail: { ...files.current.killmail, cursor: 8 } };
+      });
       const events = { publish: vi.fn() };
       const prepare = new PrepareKillmailFiles(
         {
@@ -101,14 +104,22 @@ describe("RunKillmailFeed", () => {
       expect(clear).toBe(false);
       expect(saved).toEqual(keep ? file : null);
       expect(cutoff).toBe(now - FEED_RETENTION_MS);
-      expect(files).toMatchObject({ nowMs: now, entries: [{ killmail: { id: 42, sequence: 7 } }] });
+      expect(files).toMatchObject({
+        nowMs: now,
+        entries: [],
+        current: { killmail: { id: 42, sequence: 7 } },
+      });
       await expect(feed.fetchRecentKills(new Date(0))).resolves.toEqual(keep ? [kill] : []);
       if (keep) {
         expect(events.publish).toHaveBeenCalledExactlyOnceWith(
           expect.objectContaining({ killmail: kill, observedAt: new Date(now) }),
           file,
-          files?.entries[0],
+          expect.anything(),
+          true,
         );
+        expect(events.publish.mock.lastCall?.[2]).toMatchObject({
+          killmail: { sequence: 7, cursor: 8 },
+        });
       } else {
         expect(events.publish).not.toHaveBeenCalled();
       }

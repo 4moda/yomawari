@@ -445,8 +445,12 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
               : 0,
           };
         }
-        this.state.commit(this.position(), this.resetHistory, added, cutoff, { nowMs, entries });
-        named = entries.at(-1);
+        const current = typeof read === "object" && hasSequence(read) ? entries.at(-1) : undefined;
+        named = this.state.commit(this.position(), this.resetHistory, added, cutoff, {
+          nowMs,
+          entries: current === undefined ? entries : entries.slice(0, -1),
+          ...(current === undefined ? {} : { current }),
+        });
         this.seed = [];
       } else {
         this.state.commit(this.position(), this.resetHistory, added, cutoff);
@@ -457,18 +461,33 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
     }
     const old = added === null ? undefined : this.kills.get(added.kill.id);
     if (this.resetHistory) this.kills.clear();
-    if (added === null) return;
-    this.kills.delete(added.kill.id);
-    this.kills.set(added.kill.id, added);
-    this.pruneKills(cutoff);
-    if (old === undefined || old.publishedMs < cutoff) {
+    if (added !== null) {
+      this.kills.delete(added.kill.id);
+      this.kills.set(added.kill.id, added);
+      this.pruneKills(cutoff);
+    }
+    if (this.prepareFiles !== undefined) {
+      if (named === undefined || typeof this.read?.file !== "object") return;
+      const file = this.read.file;
+      if (file.publishedMs < cutoff) return;
+      const replay =
+        this.read.backfill || this.catchingUp || nowMs - file.publishedMs >= CAUGHT_UP_MS;
+      try {
+        await this.events.publish(
+          createKillmailObserved(file.kill, new Date(nowMs)),
+          file,
+          named,
+          replay,
+        );
+      } catch (error) {
+        console.warn("zKillboard feed: cannot publish a local event: " + messageOf(error));
+      }
+      return;
+    }
+    if (added !== null && (old === undefined || old.publishedMs < cutoff)) {
       try {
         const event = createKillmailObserved(added.kill, new Date(nowMs));
-        if (named?.killmail.sequence === added.sequence && named?.killmail.id === added.kill.id) {
-          await this.events.publish(event, added, named);
-        } else {
-          await this.events.publish(event, added);
-        }
+        await this.events.publish(event, added);
       } catch (error) {
         console.warn("zKillboard feed: cannot publish a local event: " + messageOf(error));
       }

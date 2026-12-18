@@ -184,14 +184,12 @@ REST のキャッシュ可否は [OpenAPI](openapi.yaml) を正とします。�
   - 履歴書き出しは星系ごとに並列で書き、途中で落ちても次回再実行で同じ結果になります（冪等）。履歴書き出しが終わるまで `latest.json` をトリムしないので、失敗しても何も失いません（大きくなるだけ）。
 - **すき間を作らない決まり**: 履歴は、ブラウザの保存とエッジの保存が重なると、`max-age` の 2 倍まで古くなりえます。**`2 × 履歴の max-age（20 分）+ 書き出しの遅れ < 1 時間`**（40 分 + 遅れ）。
 - 守るもの（テスト）: (1) 定数が上の式を満たすこと、(2) Feed の S3 への `PutObject` が必ず `CacheControl`（`latest.json` は `no-cache, no-store`、履歴は `max-age=1200`）と gzip の `Content-Encoding` を付けること、(3) 履歴書き出しが全部を写してから `addedAt` が 1 時間より前のものだけを取り除くこと。警告: 履歴書き出しが 2 時間動いていない時、`latest.json` が大きくなりすぎた時（生で **10 MB**）。
-- `latest.json` の各項目は `PublishedKillmail` に **`addedAt`（`latest.json` に入った時刻）** を足したもので、トリムはこれで数えます。同じ `id` の再公開は、`sequence` が最大の 1 件だけを残します。
+- `latest.json` の各項目は `PublishedKillmail` に **`addedAt`（`latest.json` に入った時刻）** を足したもので、トリムはこれで数えます。同じ `id` の再公開は、上流の公開日時（同時刻なら `sequence`）で新しい 1 件だけを残します。
 
 ### 抜けの検出（WebSocket にスナップショットを載せない理由）
 
-- キルメールは R2Z2 の番号 `sequence` を持ち、`latest.json` は `lastSequence` を持ちます。**先に WebSocket をつなぎ**、その後 `latest.json` を取って、次の規則を使います（仕様書の本文は [openapi-files.yaml](openapi-files.yaml)）。
-- **`knownLast`**: 画面が「ここまで揃っている」と考える番号。取った `latest.json` では `lastSequence`。通知は、番号が `knownLast + 1` の時だけ進めます。`omitted` の項目も `sequence` を持ちます。
+- 上流の `sequence` は R2Z2 が振り直すことがあります。ファイルと WebSocket の抜け検知には、同じ Feed が確定順に付ける `cursor` と `lastCursor` を使います。AWS 実装は Phase ごとに再起動をまたぐ同じ番号を使い、ファイル公開を確定した後に送ります。旧 v1 の扱いと再取得の規則は [ファイル契約](openapi-files.yaml) を参照してください。
 - 番号が `knownLast + 1` より大きい通知は、抜けの疑い。標準の SQS は順序を保証しないので、**数秒（提案: 5 秒）待ち**、間の番号が届けば何もしません。届かなければ `latest.json` を取り直します（`no-cache, no-store` なので常に最新が返り、`?fresh=` は不要）。
-- 取り直した後、`knownLast = lastSequence`（`max` は使わない）。**`lastSequence` が受けた最大の番号以上**なら、間の番号は本当に存在しない（R2Z2 の番号の欠け）と見なして終わります。**未満**なら、まだ反映途中なので 30 秒後、60 秒後に取り直します（**上限 3 回**）。それでも足りなければ、受けた最大の番号を `knownLast` にして、次の抜けを待ちます。
 - 再生の手順はありません。WebSocket は新しい出来事だけを運びます。理由は [ADR 0023](../adr/0023-websocket-realtime.md)。
 
 ### 転送量の見積もり

@@ -148,16 +148,24 @@ export function createRealtimeHandler(
         if (connection.id === id) disconnect(socket);
       }
     },
-    publish(at: Date, { killmail, names, tickers }: NamedKillmail): void {
+    publish(at: Date, { killmail, names, tickers }: NamedKillmail, replay = false): void {
       if (connections.size === 0) return;
-      const envelope = { v: 1, type: "killmail.observed", id: randomUUID(), at: at.toISOString() };
+      const envelope = {
+        v: 1,
+        type: "killmail.observed",
+        id: randomUUID(),
+        at: at.toISOString(),
+        ...(replay ? { replay: true } : {}),
+      };
       let message = JSON.stringify({ ...envelope, killmails: [killmail], names, tickers });
       if (Buffer.byteLength(message) > MAX_MESSAGE_BYTES) {
-        const { id, sequence, systemId, occurredAt } = killmail;
+        const { id, sequence, systemId, occurredAt, cursor } = killmail;
         message = JSON.stringify({
           ...envelope,
           killmails: [],
-          omitted: [{ id, sequence, systemId, occurredAt }],
+          omitted: [
+            { id, sequence, systemId, occurredAt, ...(cursor === undefined ? {} : { cursor }) },
+          ],
           names: {},
           tickers: {},
         });

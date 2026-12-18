@@ -49,7 +49,9 @@ test("closes the native WebSocket on logout", async ({ page }) => {
   expect(result).toEqual({ opened: "open", status: 204, closed: "closed" });
 });
 
-test("the served map and Feed receive live kills and sound each ID once", async ({ page }) => {
+test("the served map and Feed receive live kills across an upstream reset and sound each ID once", async ({
+  page,
+}) => {
   expect((await page.request.get("/api/auth/login")).ok()).toBe(true);
   await page.clock.install();
   await useSyntheticLogFolder(page);
@@ -116,6 +118,7 @@ test("the served map and Feed receive live kills and sound each ID once", async 
         v: 1,
         generatedAt: new Date(now).toISOString(),
         lastSequence: 50000,
+        lastCursor: 50000,
         names: {},
         tickers: {},
         killmails: [],
@@ -147,25 +150,32 @@ test("the served map and Feed receive live kills and sound each ID once", async 
   await expect(page.getByText("Location from Local")).toBeVisible();
   const feed = page.getByRole("region", { name: "Recent reports" });
   await expect(feed).toContainText("No reports in the last 10 minutes.");
-  const publish = async (sequence: number, id: number) => {
+  const publish = async (sequence: number, cursor: number, id: number, replay = false) => {
     const frame = socket.waitForEvent("framereceived");
     expect(
-      (await page.request.post(`/api/test/killmails/${String(sequence)}/${String(id)}`)).status(),
+      (
+        await page.request.post(
+          `/api/test/killmails/${String(sequence)}/${String(id)}?cursor=${String(cursor)}&replay=${replay ? "1" : "0"}`,
+        )
+      ).status(),
     ).toBe(204);
     await frame;
   };
 
-  await publish(50001, 51001);
-  await expect(feed).toContainText("Stream Pilot 50001");
+  await publish(101, 50001, 51001);
+  await expect(feed).toContainText("Stream Pilot 101");
   await expect(
     page.getByRole("img", { name: "Universe map" }).locator('[data-system="30000142"]'),
   ).toBeVisible();
   await expect.poll(notes).toBe(4);
   await page.clock.fastForward(61_000);
-  await publish(50002, 51001);
-  await expect(feed).toContainText("Stream Pilot 50002");
+  await publish(102, 50002, 51001);
+  await expect(feed).toContainText("Stream Pilot 102");
   expect(await notes()).toBe(4);
-  await publish(50003, 51002);
+  await publish(99, 50003, 51003, true);
+  await expect(feed).toContainText("Stream Pilot 99");
+  expect(await notes()).toBe(4);
+  await publish(103, 50004, 51002);
   await expect.poll(notes).toBe(8);
   expect(snapshots).toBe(1);
 
