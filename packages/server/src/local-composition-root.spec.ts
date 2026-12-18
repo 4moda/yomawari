@@ -65,12 +65,16 @@ function ansiblexSystem(id: number, name: string): UniverseSystem {
   };
 }
 
-function setup(enabled: boolean | "switch" | "switch-settings" | "switch-ansiblex" = true) {
+function setup(
+  enabled: boolean | "switch" | "switch-settings" | "switch-ansiblex" | "switch-full" = true,
+) {
   const db = new DatabaseSync(":memory:");
   cleanups.push(() => {
     db.close();
   });
-  const ansiblexEnabled = enabled === "switch-ansiblex";
+  const ansiblexEnabled = enabled === "switch-ansiblex" || enabled === "switch-full";
+  const settingsEnabled = enabled === "switch-settings" || enabled === "switch-full";
+  const revoke = vi.fn<EveSso["revoke"]>().mockResolvedValue(undefined);
   const scopes = (id: number) =>
     ansiblexEnabled && id !== 201
       ? [ESI_SCOPE_READ_LOCATION, ...ANSIBLEX_SCOPES]
@@ -119,7 +123,7 @@ function setup(enabled: boolean | "switch" | "switch-settings" | "switch-ansible
     },
     exchangeCode,
     refresh,
-    revoke: () => Promise.resolve(),
+    revoke,
   };
   const options = {
     registerStorage: (container: Parameters<typeof registerSqliteStorage>[0]) => {
@@ -152,20 +156,16 @@ function setup(enabled: boolean | "switch" | "switch-settings" | "switch-ansible
   });
   container.register(LOCATION_SOURCE_TOKEN, { useValue: { fetchSystemId } });
   container.register(ANSIBLEX_SOURCE_TOKEN, { useValue: { find: findAnsiblex } });
-  if (enabled === "switch" || enabled === "switch-settings" || ansiblexEnabled) {
+  if (enabled === "switch" || settingsEnabled || ansiblexEnabled) {
     const withoutSettings = createLocalAccountSwitchFixture(container, options);
     const app =
-      enabled === "switch-settings"
+      settingsEnabled || ansiblexEnabled
         ? createLocalAccountSwitchFixture(container, {
             ...options,
-            experimentalSharedSettings: true,
+            ...(settingsEnabled ? { experimentalSharedSettings: true as const } : {}),
+            ...(ansiblexEnabled ? { experimentalCharacterAnsiblex: true as const } : {}),
           })
-        : ansiblexEnabled
-          ? createLocalAccountSwitchFixture(container, {
-              ...options,
-              experimentalCharacterAnsiblex: true,
-            })
-          : withoutSettings;
+        : withoutSettings;
     const legacy = createLocalApp(container, options);
     cleanups.push(() => {
       legacy.close();
@@ -173,6 +173,7 @@ function setup(enabled: boolean | "switch" | "switch-settings" | "switch-ansible
     return {
       app,
       exchangeCode,
+      revoke,
       refresh,
       fetchSystemId,
       db,
@@ -188,6 +189,7 @@ function setup(enabled: boolean | "switch" | "switch-settings" | "switch-ansible
   return {
     app: local.app,
     exchangeCode,
+    revoke,
     refresh,
     fetchSystemId,
     db,
@@ -905,5 +907,144 @@ describe("explicit multi-character Ansiblex fixture HTTP", () => {
       expect(await (await bridgeList(app, alpha, 101)).json()).toEqual(savedWest);
     }
     expect(findAnsiblex).toHaveBeenCalledTimes(4);
+  });
+});
+
+function browserLogout(app: App, browser: string) {
+  return app.request(AUTH_LOGOUT_PATH, {
+    method: "DELETE",
+    headers: { Cookie: browser, Origin: WEB },
+  });
+}
+
+describe("ordinary single-browser logout", () => {
+  it("ends only the requesting preview browser, invalidates its Add, and drops its delayed private results", async () => {
+    const { app, db, revoke, exchangeCode, fetchSystemId, findAnsiblex } = setup("switch-full");
+    const browserA = await login(app, "alpha");
+    await linkCharacter(app, browserA);
+    const browserB = await login(app, "bravo");
+    expect(browserB).not.toBe(browserA);
+    expect(
+      db.prepare("SELECT count(DISTINCT account_id) AS accounts FROM account_sessions").get(),
+    ).toEqual({ accounts: 1 });
+    const me = (browser: string) => app.request(AUTH_ME_PATH, { headers: { Cookie: browser } });
+    const beforeB: unknown = await (await me(browserB)).json();
+    expect(beforeB).toMatchObject({ session: { characterId: 102 }, selectionGeneration: 0 });
+    expect(await (await me(browserA)).json()).toMatchObject({ session: { characterId: 101 } });
+
+    expect(await (await settingsPut(app, browserA, 101, changedDto)).json()).toEqual(changedDto);
+    expect(await (await bridgeSync(app, browserA, 101)).json()).toEqual(savedWest);
+    expect(await (await bridgeSync(app, browserB, 102)).json()).toEqual(savedEast);
+    const pendingA = await add(app, browserA);
+    const pendingB = await add(app, browserB);
+    const intents = () =>
+      db.prepare("SELECT state FROM account_add_character_intents ORDER BY state").all();
+    expect(intents()).toEqual([{ state: pendingA.state }, { state: pendingB.state }]);
+
+    const locationStarted = deferred<undefined>();
+    const locationResult = deferred<Awaited<ReturnType<LocationSource["fetchSystemId"]>>>();
+    fetchSystemId.mockImplementationOnce(() => {
+      locationStarted.resolve(undefined);
+      return locationResult.promise;
+    });
+    const bridgeStarted = deferred<undefined>();
+    const bridgeResult = deferred<Awaited<ReturnType<AnsiblexSource["find"]>>>();
+    findAnsiblex.mockImplementationOnce(() => {
+      bridgeStarted.resolve(undefined);
+      return bridgeResult.promise;
+    });
+    const oldLocation = location(app, browserA, 101);
+    const oldSync = bridgeSync(app, browserA, 101);
+    // Snapshots compare settings, structures and grant metadata without reading refresh credentials.
+    const persisted = () => ({
+      grants: db
+        .prepare(
+          `SELECT character_id, revision, protected_refresh_token IS NOT NULL AS present
+        FROM account_character_grants ORDER BY character_id`,
+        )
+        .all(),
+      shared: db.prepare("SELECT id, body FROM settings ORDER BY id").all(),
+      bridges: db.prepare("SELECT id, body FROM jump_bridge_sets ORDER BY id").all(),
+    });
+    try {
+      await Promise.all([locationStarted.promise, bridgeStarted.promise]);
+      const before = persisted();
+      expect(before.grants).toMatchObject([
+        { character_id: 101, present: 1 },
+        { character_id: 102, present: 1 },
+      ]);
+      const loggedOut = await browserLogout(app, browserA);
+      expect(loggedOut.status).toBe(204);
+      expect(loggedOut.headers.get("cache-control")).toBe("no-store");
+      expect(loggedOut.headers.getSetCookie()).toEqual([
+        expect.stringMatching(/^yomawari_session=;.*Max-Age=0/i),
+      ]);
+      expect(persisted()).toEqual(before);
+      expect(intents()).toEqual([{ state: pendingB.state }]);
+      expect(db.prepare("SELECT count(*) AS sessions FROM account_sessions").get()).toEqual({
+        sessions: 1,
+      });
+      expect(
+        db.prepare("SELECT count(*) AS selections FROM account_session_selections").get(),
+      ).toEqual({ selections: 1 });
+
+      locationResult.resolve(toSystemId(30_000_101));
+      bridgeResult.resolve([changedStructure]);
+      for (const response of await Promise.all([oldLocation, oldSync])) {
+        expect(response.status).toBe(409);
+        expect(response.headers.get("cache-control")).toBe("no-store");
+        expect(await response.json()).toEqual(staleSelection);
+      }
+      expect(persisted()).toEqual(before);
+    } finally {
+      locationResult.resolve(toSystemId(30_000_101));
+      bridgeResult.resolve([changedStructure]);
+    }
+
+    expect(await (await me(browserA)).json()).toEqual({ loginAvailable: true, session: null });
+    for (const response of await Promise.all([
+      location(app, browserA, 101),
+      settingsGet(app, browserA, 101),
+      bridgeList(app, browserA, 101),
+      app.request(AUTH_ROSTER_PATH, { headers: { Cookie: browserA } }),
+    ]))
+      expect(response.status).toBe(401);
+
+    const addUrl = `${AUTH_CALLBACK_PATH}?state=${pendingA.state}&code=other`;
+    const exchanges = exchangeCode.mock.calls.length;
+    for (const browser of [browserA, browserB]) {
+      const rejected = await app.request(addUrl, {
+        headers: { Cookie: `${browser}; ${pendingA.marker}` },
+      });
+      expect(rejected.headers.get("location")).toBe(`${WEB}/?addCharacter=failed`);
+    }
+    expect(exchangeCode).toHaveBeenCalledTimes(exchanges);
+    expect(intents()).toEqual([{ state: pendingB.state }]);
+    const ownCallback = await app.request(
+      `${AUTH_CALLBACK_PATH}?state=${pendingB.state}&code=alpha`,
+      {
+        headers: { Cookie: `${browserB}; ${pendingB.marker}` },
+      },
+    );
+    expect(ownCallback.headers.get("location")).toBe(`${WEB}/`);
+    expect(intents()).toEqual([]);
+
+    expect(await (await me(browserB)).json()).toEqual(beforeB);
+    expect(await (await settingsGet(app, browserB, 102)).json()).toEqual(changedDto);
+    expect(await (await bridgeList(app, browserB, 102)).json()).toEqual(savedEast);
+    expect(await (await location(app, browserB, 102)).json()).toEqual({ systemId: 30_000_102 });
+    expect((await select(app, browserB, 101, 0)).status).toBe(204);
+    expect(await (await location(app, browserB, 101)).json()).toEqual({ systemId: 30_000_101 });
+    expect(await (await bridgeList(app, browserB, 101)).json()).toEqual(savedWest);
+    expect(revoke).not.toHaveBeenCalled();
+  });
+
+  it("keeps legacy local logout behavior under its existing single-character session", async () => {
+    const { app, revoke } = setup(false);
+    const session = await login(app, "alpha");
+    expect((await browserLogout(app, session)).status).toBe(204);
+    expect(revoke).toHaveBeenCalledExactlyOnceWith("fake-refresh-101");
+    const after = await app.request(AUTH_ME_PATH, { headers: { Cookie: session } });
+    expect(await after.json()).toMatchObject({ session: null });
   });
 });
