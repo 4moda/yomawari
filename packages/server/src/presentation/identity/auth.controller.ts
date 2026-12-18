@@ -18,7 +18,7 @@ import {
   SESSION_USECASE_TOKEN,
   type SessionUseCase,
 } from "../../application/identity/session.usecase";
-import type { LocalAccountRoster } from "../../application/identity/local-account-roster.port";
+import type { LocalAccountRoster } from "./local-account-roster.controller";
 import type { Session, SessionId } from "@yomawari/shared/domain/identity/session.entity";
 
 export const AUTH_WEB_URL_TOKEN = createToken<string>("identity.AuthWebUrl");
@@ -238,7 +238,7 @@ function logLogin(session: Session): void {
   );
 }
 
-/** Standard OAuth 2.0 authorization callback error codes (RFC 6749 ﾂｧ4.1.2.1). */
+/** Standard OAuth 2.0 authorization callback error codes (RFC 6749 §4.1.2.1). */
 const ALLOWED_OAUTH_CALLBACK_ERRORS = new Set([
   "access_denied",
   "invalid_request",

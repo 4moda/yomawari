@@ -142,7 +142,7 @@ describe("opt-in local account roster HTTP", () => {
       headers: { Cookie: `${alpha}; ${attempt.marker}` },
     });
     expect(callback.status).toBe(302);
-    expect(callback.headers.get("location")).toBe("/");
+    expect(callback.headers.get("location")).toBe(`${WEB}/`);
     expect(
       callback.headers.getSetCookie().some((value) => value.startsWith("yomawari_session=")),
     ).toBe(false);
@@ -194,7 +194,7 @@ describe("opt-in local account roster HTTP", () => {
       headers: { Cookie: `${alpha}; ${attempt.marker}` },
     });
     for (const rejected of [wrong, empty]) {
-      expect(rejected.headers.get("location")).toBe("/?addCharacter=failed");
+      expect(rejected.headers.get("location")).toBe(`${WEB}/?addCharacter=failed`);
       expect(
         rejected.headers
           .getSetCookie()
@@ -204,9 +204,9 @@ describe("opt-in local account roster HTTP", () => {
     expect(exchangeCode).toHaveBeenCalledTimes(2);
     expect(
       (await app.request(callbackPath, { headers: { Cookie: alpha } })).headers.get("location"),
-    ).toBe("/");
+    ).toBe(`${WEB}/`);
     const replay = await app.request(callbackPath, { headers: { Cookie: alpha } });
-    expect(replay.headers.get("location")).toBe("/?addCharacter=failed");
+    expect(replay.headers.get("location")).toBe(`${WEB}/?addCharacter=failed`);
     expect(exchangeCode).toHaveBeenCalledTimes(3);
   });
 
@@ -218,7 +218,7 @@ describe("opt-in local account roster HTTP", () => {
     const old = await app.request(`${AUTH_CALLBACK_PATH}?state=${pending.state}&code=bravo`, {
       headers: { Cookie: replacement },
     });
-    expect(old.headers.get("location")).toBe("/?addCharacter=failed");
+    expect(old.headers.get("location")).toBe(`${WEB}/?addCharacter=failed`);
 
     const pending2 = await add(app, replacement);
     expect(
@@ -233,7 +233,7 @@ describe("opt-in local account roster HTTP", () => {
       `${AUTH_CALLBACK_PATH}?state=${pending2.state}&code=bravo`,
       { headers: { Cookie: replacement } },
     );
-    expect(loggedOut.headers.get("location")).toBe("/?addCharacter=failed");
+    expect(loggedOut.headers.get("location")).toBe(`${WEB}/?addCharacter=failed`);
     expect(exchangeCode).toHaveBeenCalledTimes(2);
   });
 });

@@ -22,7 +22,7 @@ import { SETTINGS_PATH } from "@yomawari/shared/settings";
 import {
   ADD_CHARACTER_STATE_PREFIX,
   type LocalAccountRoster,
-} from "../application/identity/local-account-roster.port";
+} from "../presentation/identity/local-account-roster.controller";
 import type { ActivityController } from "../presentation/activity/activity.controller";
 import type { JumpBridgeController } from "../presentation/cartography/jump-bridge.controller";
 import type { MapController } from "../presentation/cartography/map.controller";
@@ -311,7 +311,7 @@ export function createApiRoutes(
           const success = outcome === "linked" || outcome === "alreadyLinked";
           return {
             status: 302,
-            location: success ? "/" : "/?addCharacter=failed",
+            location: localRoster.redirectAfterAdd(success),
             cookies: [cookie(addName, "", 0)],
             noStore: true,
           };
@@ -382,17 +382,17 @@ export function createApiRoutes(
             async handle({ cookies }) {
               const attempt = await localRoster.start(cookies[sessionName] ?? null);
               if (attempt.kind === "sessionEnded") return loginRequired(false);
-              if (attempt.kind === "unavailable") {
+              if (attempt.kind === "redirect") {
                 return {
-                  status: 503,
-                  body: apiError("unavailable", "Character linking unavailable"),
+                  status: 202,
+                  body: { redirect: attempt.url } satisfies AuthAddCharacterStartResponse,
+                  cookies: [cookie(addName, "1", 5 * 60)],
                   noStore: true,
                 };
               }
               return {
-                status: 202,
-                body: { redirect: attempt.url } satisfies AuthAddCharacterStartResponse,
-                cookies: [cookie(addName, "1", 5 * 60)],
+                status: 503,
+                body: apiError("unavailable", "Character linking unavailable"),
                 noStore: true,
               };
             },

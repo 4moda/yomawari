@@ -62,7 +62,7 @@ export function createLocalApp(
     );
   };
   const roster = options.experimentalAccountRoster
-    ? createLocalAccountRoster(container)
+    ? createLocalAccountRoster(container, options.webUrl)
     : undefined;
   const app = createApiApp(container, options, realtime, roster);
   mountKillmailFiles(

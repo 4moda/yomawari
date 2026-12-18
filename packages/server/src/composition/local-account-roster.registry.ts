@@ -12,10 +12,10 @@ import { SQLITE_DATABASE_TOKEN } from "../infrastructure/identity/sqlite-databas
 import {
   ADD_CHARACTER_STATE_PREFIX,
   type LocalAccountRoster,
-} from "../application/identity/local-account-roster.port";
+} from "../presentation/identity/local-account-roster.controller";
 
 /** Deliberate local fixture opt-in. Neither the normal local entrypoint nor AWS enables this. */
-export function createLocalAccountRoster(container: Container): LocalAccountRoster {
+export function createLocalAccountRoster(container: Container, webUrl: string): LocalAccountRoster {
   const sso = container.resolve(EVE_SSO_TOKEN);
   if (sso === null) throw new Error("Local account roster needs SSO.");
   const db = container.resolve(SQLITE_DATABASE_TOKEN);
@@ -49,6 +49,11 @@ export function createLocalAccountRoster(container: Container): LocalAccountRost
   );
 
   return {
+    redirectAfterAdd(success) {
+      const url = new URL("/", webUrl);
+      if (!success) url.searchParams.set("addCharacter", "failed");
+      return url.href;
+    },
     async bindVerifiedSession(session: SessionMetadata): Promise<void> {
       let accountId = await accounts.accountOf(session.characterId);
       if (accountId === null) {

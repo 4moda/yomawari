@@ -5,7 +5,7 @@ import { apiError } from "@yomawari/shared/api-error";
 import type { ApiReply, ApiRequest, ApiRoute } from "./api.routes";
 
 export interface HttpHandlerOptions {
-  /** The web's origin: the only one an unsafe method (POST, PUT, 窶ｦ) may come from (ADR 0010). */
+  /** The web's origin: the only one an unsafe method (POST, PUT, …) may come from (ADR 0010). */
   readonly webOrigin: string;
 }
 

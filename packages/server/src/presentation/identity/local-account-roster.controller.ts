@@ -1,10 +1,14 @@
 import type { AuthRosterResponse } from "@yomawari/shared/auth";
 import type { SessionId, SessionMetadata } from "@yomawari/shared/domain/identity/session.entity";
-import type { FinishAddCharacterResult, StartAddCharacterResult } from "./add-character.usecase";
+import type {
+  FinishAddCharacterResult,
+  StartAddCharacterResult,
+} from "../../application/identity/add-character.usecase";
 
 export const ADD_CHARACTER_STATE_PREFIX = "add.";
 
 export interface LocalAccountRoster {
+  redirectAfterAdd(success: boolean): string;
   bindVerifiedSession(session: SessionMetadata): Promise<void>;
   revoke(id: SessionId): Promise<void>;
   start(secret: string | null): Promise<StartAddCharacterResult>;
