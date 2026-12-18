@@ -182,12 +182,13 @@ async function privateReply(result: unknown): Promise<ApiReply> {
     : { ...response, noStore: true };
 }
 
-/** The routing table. No Hono here, so any handler (HTTP, serverless) can reuse it. */
-export function createApiRoutes(
-  controllers: ApiControllers,
+/** The session cookie boundary and its auth/optional settings routes, without building the rest
+ * of the API. The default composition still applies this same guard to its other private routes. */
+export function createSessionRoutes(
+  auth: Omit<ApiControllers["auth"], "esiToken">,
+  settings: { readonly handlers: ApiControllers["settings"]; readonly localAccount?: true } | null,
   { secureCookies, realtime, localRoster }: ApiRouteOptions,
-): readonly ApiRoute[] {
-  const { auth, settings, jumpBridges } = controllers;
+) {
   // ADR 0010: with Secure, the names get the __Host- prefix, which requires Path=/.
   const prefix = secureCookies ? "__Host-" : "";
   const loginName = `${prefix}yomawari_login`;
@@ -217,66 +218,10 @@ export function createApiRoutes(
     return characterId === null ? loginRequired(clearSession) : null;
   };
 
-  /** For what needs the character's own ESI token: 401 without a session, 403 for another character. */
-  const asCharacter = async (
-    cookies: ApiRequest["cookies"],
-    params: ApiRequest["params"],
-    call: (
-      esi: Awaited<ReturnType<typeof auth.esiToken>>,
-      characterId: NonNullable<AuthSessionResult["characterId"]>,
-    ) => unknown,
-    okStatus: 200 | 202 = 200,
-  ): Promise<ApiReply> => {
-    const { characterId, clearSession } = await auth.authenticate(cookieValues(cookies));
-    if (characterId === null) return loginRequired(clearSession);
-    const mismatch = checkCharacterParam(params, characterId);
-    if (mismatch !== null) return mismatch;
-    const esi = await auth.esiToken(cookieValues(cookies));
-    // The session ended between the two reads.
-    if (esi.clearSession) return loginRequired(true);
-    const body = await call(esi, characterId);
-    return { status: statusOf(body, okStatus), body, cookies: [], noStore: true };
-  };
-
+  const settingsResponses: readonly ApiStatus[] = settings?.localAccount
+    ? [200, 400, 401, 403, 503]
+    : [200, 400, 401, 403];
   const routes: readonly ApiRoute[] = [
-    {
-      method: "GET",
-      path: HEALTH_PATH,
-      access: "public",
-      responses: [200],
-      handle: () =>
-        Promise.resolve({ status: 200, body: controllers.health.check(), noStore: true }),
-    },
-    {
-      method: "GET",
-      path: NEIGHBORHOOD_PATH,
-      access: "session",
-      responses: [200, 400, 401, 404],
-      handle: async ({ params, query, cookies }) => {
-        const withSystem = { ...query, system: params?.["systemId"] ?? "" };
-        if (cookies[sessionName] === undefined || query["jumpBridges"] === "false") {
-          return reply(controllers.map.neighborhood(withSystem));
-        }
-        const authResult = await auth.authenticate(cookieValues(cookies));
-        const body = await controllers.map.neighborhood(
-          withSystem,
-          authResult.characterId ?? undefined,
-        );
-        return {
-          status: statusOf(body),
-          body,
-          ...(authResult.clearSession ? { cookies: [cookie(sessionName, "", 0)] } : {}),
-          noStore: true,
-        };
-      },
-    },
-    {
-      method: "GET",
-      path: SYSTEM_SEARCH_PATH,
-      access: "session",
-      responses: [200, 400, 401],
-      handle: ({ query }) => reply(controllers.system.search(query)),
-    },
     {
       method: "GET",
       path: AUTH_LOGIN_PATH,
@@ -401,59 +346,157 @@ export function createApiRoutes(
           },
         ] satisfies ApiRoute[])
       : []),
+    ...(settings === null
+      ? []
+      : ([
+          {
+            method: "GET",
+            path: SETTINGS_PATH,
+            access: "session",
+            responses: settingsResponses,
+            handle: async ({ params, cookies }) => {
+              const authResult = await auth.authenticate(cookieValues(cookies));
+              if (authResult.characterId === null) {
+                return {
+                  status: 401,
+                  body: apiError("unauthorized", "Login required"),
+                  cookies: authResult.clearSession ? [cookie(sessionName, "", 0)] : [],
+                  noStore: true,
+                };
+              }
+              const mismatch = checkCharacterParam(params, authResult.characterId);
+              if (mismatch !== null) return mismatch;
+              const { body, clearSession } = await settings.handlers.get(cookieValues(cookies));
+              return {
+                status: statusOf(body),
+                body,
+                cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
+                noStore: true,
+              };
+            },
+          },
+          {
+            // The handler refuses it from other origins (ADR 0010).
+            method: "PUT",
+            path: SETTINGS_PATH,
+            ...(settings.localAccount ? { requiresWebOrigin: true as const } : {}),
+            access: "session",
+            responses: settingsResponses,
+            handle: async ({ params, cookies, body: requestBody }) => {
+              const authResult = await auth.authenticate(cookieValues(cookies));
+              if (authResult.characterId === null) {
+                return {
+                  status: 401,
+                  body: apiError("unauthorized", "Login required"),
+                  cookies: authResult.clearSession ? [cookie(sessionName, "", 0)] : [],
+                  noStore: true,
+                };
+              }
+              const mismatch = checkCharacterParam(params, authResult.characterId);
+              if (mismatch !== null) return mismatch;
+              const { body, clearSession } = await settings.handlers.update(
+                cookieValues(cookies),
+                requestBody,
+              );
+              return {
+                status: statusOf(body),
+                body,
+                cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
+                noStore: true,
+              };
+            },
+          },
+        ] satisfies ApiRoute[])),
+  ];
+  const protect = (routes: readonly ApiRoute[]): readonly ApiRoute[] =>
+    routes.map((route) =>
+      route.access === "public"
+        ? route
+        : {
+            ...route,
+            refuse: async (request: ApiRequest) =>
+              (await requireSession(request)) ?? (await route.refuse?.(request)) ?? null,
+          },
+    );
+  return { sessionName, cookie, cookieValues, loginRequired, protect, routes };
+}
+
+/** The routing table. No Hono here, so any handler (HTTP, serverless) can reuse it. */
+export function createApiRoutes(
+  controllers: ApiControllers,
+  options: ApiRouteOptions,
+): readonly ApiRoute[] {
+  const { auth, settings, jumpBridges } = controllers;
+  const {
+    sessionName,
+    cookie,
+    cookieValues,
+    loginRequired,
+    protect,
+    routes: sessionRoutes,
+  } = createSessionRoutes(auth, { handlers: settings }, options);
+
+  /** For what needs the character's own ESI token: 401 without a session, 403 for another character. */
+  const asCharacter = async (
+    cookies: ApiRequest["cookies"],
+    params: ApiRequest["params"],
+    call: (
+      esi: Awaited<ReturnType<typeof auth.esiToken>>,
+      characterId: NonNullable<AuthSessionResult["characterId"]>,
+    ) => unknown,
+    okStatus: 200 | 202 = 200,
+  ): Promise<ApiReply> => {
+    const { characterId, clearSession } = await auth.authenticate(cookieValues(cookies));
+    if (characterId === null) return loginRequired(clearSession);
+    const mismatch = checkCharacterParam(params, characterId);
+    if (mismatch !== null) return mismatch;
+    const esi = await auth.esiToken(cookieValues(cookies));
+    // The session ended between the two reads.
+    if (esi.clearSession) return loginRequired(true);
+    const body = await call(esi, characterId);
+    return { status: statusOf(body, okStatus), body, cookies: [], noStore: true };
+  };
+
+  const routes: readonly ApiRoute[] = [
     {
       method: "GET",
-      path: SETTINGS_PATH,
+      path: HEALTH_PATH,
+      access: "public",
+      responses: [200],
+      handle: () =>
+        Promise.resolve({ status: 200, body: controllers.health.check(), noStore: true }),
+    },
+    {
+      method: "GET",
+      path: NEIGHBORHOOD_PATH,
       access: "session",
-      responses: [200, 400, 401, 403],
-      handle: async ({ params, cookies }) => {
-        const authResult = await auth.authenticate(cookieValues(cookies));
-        if (authResult.characterId === null) {
-          return {
-            status: 401,
-            body: apiError("unauthorized", "Login required"),
-            cookies: authResult.clearSession ? [cookie(sessionName, "", 0)] : [],
-            noStore: true,
-          };
+      responses: [200, 400, 401, 404],
+      handle: async ({ params, query, cookies }) => {
+        const withSystem = { ...query, system: params?.["systemId"] ?? "" };
+        if (cookies[sessionName] === undefined || query["jumpBridges"] === "false") {
+          return reply(controllers.map.neighborhood(withSystem));
         }
-        const mismatch = checkCharacterParam(params, authResult.characterId);
-        if (mismatch !== null) return mismatch;
-        const { body, clearSession } = await settings.get(cookieValues(cookies));
+        const authResult = await auth.authenticate(cookieValues(cookies));
+        const body = await controllers.map.neighborhood(
+          withSystem,
+          authResult.characterId ?? undefined,
+        );
         return {
           status: statusOf(body),
           body,
-          cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
+          ...(authResult.clearSession ? { cookies: [cookie(sessionName, "", 0)] } : {}),
           noStore: true,
         };
       },
     },
     {
-      // The handler refuses it from other origins (ADR 0010).
-      method: "PUT",
-      path: SETTINGS_PATH,
+      method: "GET",
+      path: SYSTEM_SEARCH_PATH,
       access: "session",
-      responses: [200, 400, 401, 403],
-      handle: async ({ params, cookies, body: requestBody }) => {
-        const authResult = await auth.authenticate(cookieValues(cookies));
-        if (authResult.characterId === null) {
-          return {
-            status: 401,
-            body: apiError("unauthorized", "Login required"),
-            cookies: authResult.clearSession ? [cookie(sessionName, "", 0)] : [],
-            noStore: true,
-          };
-        }
-        const mismatch = checkCharacterParam(params, authResult.characterId);
-        if (mismatch !== null) return mismatch;
-        const { body, clearSession } = await settings.update(cookieValues(cookies), requestBody);
-        return {
-          status: statusOf(body),
-          body,
-          cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
-          noStore: true,
-        };
-      },
+      responses: [200, 400, 401],
+      handle: ({ query }) => reply(controllers.system.search(query)),
     },
+    ...sessionRoutes,
     {
       method: "GET",
       path: JUMP_BRIDGES_PATH,
@@ -643,13 +686,5 @@ export function createApiRoutes(
         asCharacter(cookies, params, (esi) => controllers.gameClient.information(body, esi), 202),
     },
   ];
-  return routes.map((route) =>
-    route.access === "public"
-      ? route
-      : {
-          ...route,
-          refuse: async (request) =>
-            (await requireSession(request)) ?? (await route.refuse?.(request)) ?? null,
-        },
-  );
+  return protect(routes);
 }
