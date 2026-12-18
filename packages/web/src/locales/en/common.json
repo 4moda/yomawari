@@ -269,6 +269,8 @@
     "switchStale": "The active character changed. Select a character again to retry.",
     "switchPilotTitle": "Local character switch preview",
     "switchLocation": "Current location: system {{id}}",
+    "switchLocationSource": "Location source: ESI",
+    "switchSyntheticReports": "Sample reports only. No live Feed, standings or Intel.",
     "switchLocationChecking": "Checking the selected character’s location…",
     "switchLocationUnavailable": "Could not load the selected character’s location.",
     "settings": "Settings",

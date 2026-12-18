@@ -35,7 +35,9 @@ function remember({ k, x, y }: StoredMapView): void {
  * Where the map was left in this browser, as it was when the caller mounted (null for none), and
  * the function that remembers where it is now.
  */
-export function useMapView(): [StoredMapView | null, (view: StoredMapView) => void] {
-  const [left] = useState(remembered);
-  return [left, remember];
+const ignoreView = () => {};
+
+export function useMapView(persist = true): [StoredMapView | null, (view: StoredMapView) => void] {
+  const [left] = useState(() => (persist ? remembered() : null));
+  return persist ? [left, remember] : [null, ignoreView];
 }

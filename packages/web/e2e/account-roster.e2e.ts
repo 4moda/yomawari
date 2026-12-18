@@ -109,6 +109,35 @@ async function currentCookie(page: Page) {
   return cookie.value;
 }
 
+function pilotFeed(page: Page) {
+  const feed = page.getByRole("region", { name: "Recent reports" });
+  return {
+    rows: feed.getByRole("button", { name: /on the map$/ }),
+    jumpLabels: feed.getByText(/^\d+ jumps? /),
+    distance: feed.getByRole("combobox", { name: "Distance" }),
+    sort: feed.getByRole("combobox", { name: "Sort" }),
+  };
+}
+
+async function expectNoPilotLocation(page: Page) {
+  const feed = pilotFeed(page);
+  await expect(page.getByTestId("pilot-marker")).toHaveCount(0);
+  await expect(page.getByText("Location source: ESI", { exact: false })).toHaveCount(0);
+  await expect(feed.distance).toBeDisabled();
+  await expect(feed.jumpLabels).toHaveCount(0);
+  await expect(feed.sort).toHaveValue("newest");
+  await expect(feed.rows).toHaveText(["East Spur", "West Haven", "Central Relay"]);
+}
+
+async function setVisibility(page: Page, visibility: "hidden" | "visible") {
+  // The headed page emits its native visibility event handler deterministically, even for browsers
+  // configured not to suppress background pages. Underlying auth/location requests are real TCP.
+  await page.evaluate((state) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, visibility);
+}
+
 test("switches the actual fixture identity and Location without changing the browser session", async ({
   page,
   baseURL,
@@ -126,6 +155,14 @@ test("switches the actual fixture identity and Location without changing the bro
   const bravo = page.getByLabel("Characters: Second Pilot");
   await expect(page.getByRole("heading", { name: "Local character switch preview" })).toBeVisible();
   await expect(page.getByText("Current location: system 30000142")).toBeVisible();
+  const marker = page.getByTestId("pilot-marker");
+  const feed = pilotFeed(page);
+  await expect(marker).toHaveText(/Test Pilot/);
+  await expect(marker).toHaveAttribute("transform", "translate(346 443)");
+  await expect(marker).toBeInViewport();
+  await expect(feed.rows).toHaveText(["West Haven", "Central Relay", "East Spur"]);
+  await feed.distance.selectOption("1");
+  await expect(feed.rows).toHaveText(["West Haven"]);
   const browserSession = await currentCookie(page);
   await alpha.click();
   await addSecond(page);
@@ -155,11 +192,17 @@ test("switches the actual fixture identity and Location without changing the bro
     expect(request.postDataJSON()).toEqual({ characterId: 90000002, generation: 0 });
     await expect(page.getByText("Checking the selected character’s location…")).toBeVisible();
     await expect(page.getByText("Current location: system 30000142")).toHaveCount(0);
+    await expectNoPilotLocation(page);
   } finally {
     release();
   }
   await expect(bravo).toBeFocused();
   await expect(page.getByText("Current location: system 30002187")).toBeVisible();
+  await expect(marker).toHaveText(/Second Pilot/);
+  await expect(marker).toHaveAttribute("transform", "translate(602 410)");
+  await expect(marker).toBeInViewport();
+  await expect(feed.distance).toHaveValue("1");
+  await expect(feed.rows).toHaveText(["East Spur", "Central Relay"]);
   expect((await currentCookie(page)) === browserSession).toBe(true);
   await page.keyboard.press("Enter");
   expect(
@@ -168,6 +211,11 @@ test("switches the actual fixture identity and Location without changing the bro
   await page.getByRole("button", { name: "Switch to Test Pilot" }).click();
   await expect(alpha).toBeFocused();
   await expect(page.getByText("Current location: system 30000142")).toBeVisible();
+  await expect(marker).toHaveText(/Test Pilot/);
+  await expect(marker).toHaveAttribute("transform", "translate(346 443)");
+  await expect(marker).toBeInViewport();
+  await expect(feed.distance).toHaveValue("1");
+  await expect(feed.rows).toHaveText(["West Haven"]);
   expect((await currentCookie(page)) === browserSession).toBe(true);
   expect(
     [...apiPaths].every((path) =>
@@ -267,5 +315,91 @@ test("reconciles a lost switch response without requesting the old location agai
   expect(serverStatus).toBe(204);
   expect(oldLocationRequests).toBe(0);
   expect(switchRequests).toBe(1);
+  expect((await currentCookie(page)) === browserSession).toBe(true);
+});
+
+test("clears Map and distance on visibility return and ignores a delayed old character response", async ({
+  page,
+  baseURL,
+}) => {
+  test.skip(!switchFixture, "Requires the isolated canonical switch fixture");
+  await keepRequestsLocal(page, baseURL);
+  await page.goto("/");
+  await page.getByRole("link", { name: /log in/i }).click();
+  const alpha = page.getByLabel("Characters: Test Pilot");
+  await alpha.click();
+  await addSecond(page);
+  const marker = page.getByTestId("pilot-marker");
+  const feed = pilotFeed(page);
+  await expect(marker).toHaveText(/Test Pilot/);
+  await feed.distance.selectOption("1");
+  await expect(feed.rows).toHaveText(["West Haven"]);
+  const browserSession = await currentCookie(page);
+
+  let release = () => {};
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let ready = () => {};
+  const received = new Promise<void>((resolve) => {
+    ready = resolve;
+  });
+  let finishOld = () => {};
+  const oldFinished = new Promise<void>((resolve) => {
+    finishOld = resolve;
+  });
+  let oldStatus: number | undefined;
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/v1/sessions/current" || path.endsWith("/location")) requests.push(path);
+  });
+  await page.route(
+    "**/api/v1/characters/90000001/location",
+    async (route) => {
+      const response = await route.fetch();
+      oldStatus = response.status();
+      ready();
+      await delayed;
+      // A navigation may cancel the held request; either outcome must not restore the old marker.
+      await route.fulfill({ response }).catch(() => {});
+      finishOld();
+    },
+    { times: 1 },
+  );
+
+  try {
+    await setVisibility(page, "hidden");
+    await expectNoPilotLocation(page);
+    await setVisibility(page, "visible");
+    await received;
+    expect(oldStatus).toBe(200);
+    expect(requests.slice(0, 2)).toEqual([
+      "/api/v1/sessions/current",
+      "/api/v1/characters/90000001/location",
+    ]);
+    await expectNoPilotLocation(page);
+
+    // Simulate a second document using the same cookie while this tab's earlier response waits.
+    const origin = new URL(page.url()).origin;
+    const changed = await page.request.post(switchPath, {
+      headers: { Origin: origin },
+      data: { characterId: 90000002, generation: 0 },
+    });
+    expect(changed.status()).toBe(204);
+    await setVisibility(page, "hidden");
+    await setVisibility(page, "visible");
+    await expect(page.getByLabel("Characters: Second Pilot")).toBeVisible();
+    await expect(marker).toHaveText(/Second Pilot/);
+    await expect(marker).toHaveAttribute("transform", "translate(602 410)");
+    await expect(marker).toBeInViewport();
+    await expect(feed.distance).toHaveValue("1");
+    await expect(feed.rows).toHaveText(["East Spur", "Central Relay"]);
+  } finally {
+    release();
+  }
+
+  await oldFinished;
+  await expect(marker).not.toHaveText(/Test Pilot/);
   expect((await currentCookie(page)) === browserSession).toBe(true);
 });
