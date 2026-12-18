@@ -106,13 +106,13 @@ describe("SettingsPage", () => {
   it("shows one category at a time and keeps the others' edits", async () => {
     show(fakeSettings());
 
-    const input = await screen.findByRole("textbox", { name: "Add an intel channel" });
+    const input = await screen.findByRole("combobox", { name: "Add an intel channel" });
     expect(category("Intel").getAttribute("aria-current")).toBe("true");
-    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getAllByRole("combobox")).toEqual([input]);
 
     fireEvent.click(category("Reports"));
     expect(category("Reports").getAttribute("aria-current")).toBe("true");
-    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Add an intel channel" })).toBeNull();
     fireEvent.change(screen.getByRole("combobox", { name: "Watch range" }), {
       target: { value: "6" },
     });
@@ -126,7 +126,7 @@ describe("SettingsPage", () => {
       "6",
     );
     fireEvent.click(category("Intel"));
-    expect(screen.getByRole("textbox")).toBe(input);
+    expect(screen.getByRole("combobox", { name: "Add an intel channel" })).toBe(input);
   });
 
   it("closes on a click beside it, but not on one inside or a drag across its edge", async () => {

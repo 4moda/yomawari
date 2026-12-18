@@ -386,8 +386,7 @@
         "tooMany": "You can add at most {{max}} intel channels.",
         "duplicate": "That channel is already in the list."
       },
-      "addLabel": "Add {{channel}}",
-      "found": "Found in your logs:",
+      "suggestions": "Recent channels from your logs",
       "noneFound": "No chat logs found in this folder. Choose Documents\\EVE\\logs\\Chatlogs."
     },
     "watchRange": {
