@@ -16,7 +16,7 @@ Parameters:
       maintain strict Phase table isolation with no implicit default.
 
 Resources:
-  # Single physical DynamoDB table per Phase (docs/cloud/infrastructure-design.md):
+  # Single physical DynamoDB table per Phase:
   #   - TableName: eve-yomawari-prd-table (prd) / eve-yomawari-dev-table (dev).
   #   - Strict Phase boundary: prd and dev tables are isolated with no cross-Phase
   #     access. No separate WebSocket connections table is created.

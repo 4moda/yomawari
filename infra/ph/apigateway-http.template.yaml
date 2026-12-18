@@ -51,7 +51,7 @@ Parameters:
       guardrail in infrastructure, not a hard AWS billing or budget cap.
 
 Resources:
-  # Phase-scoped API Gateway HTTP API (docs/cloud/infrastructure-design.md, ADR 0028):
+  # Phase-scoped API Gateway HTTP API (ADR 0028):
   #   - ProtocolType: HTTP (no REST API / OpenAPI generation script / API keys).
   #   - DisableExecuteApiEndpoint: true keeps the default execute-api hostname
   #     disabled so no unfronted live endpoint is exposed before Lambda, a

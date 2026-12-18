@@ -1,8 +1,8 @@
 # The REST API of the cloud target: every /api/ operation, one file (issue #172, proposal under review).
-# OpenAPI 3.0.3. The killmail files: openapi-files.yaml. WebSocket and SNS messages: asyncapi.yaml.
+# OpenAPI 3.0.3. The killmail files: openapi-files.yaml. WebSocket and Feed messages: asyncapi.yaml.
 # A CI check keeps every path here starting with /api/, and keeps this spec 1-to-1 with Hono's route
-# table (docs/adr/0028). In the cloud, API Gateway HTTP API proxies /api/{proxy+} to one Hono Lambda.
-# Reasons for the decisions: docs/adr/0020-0029; the overall picture: docs/cloud/architecture.md.
+# table (docs/adr/0028).
+# Reasons for the decisions: docs/adr/0022-0029; the overall picture: docs/cloud/architecture.md.
 #   x-planned: not built yet; names the step that adds it (tracked in issue #212).
 #   x-legacy: a current operation kept at its current path until the named step removes it.
 #   Every schema has x-group: entity and value (the domain model's, named as in
@@ -16,7 +16,7 @@ info:
   description: |
     ## 決まり
 
-    この仕様書と、server の Hono のルーティングの表は、**1対1**です（メソッドとパス、返す状態コード。CI が両方向で確かめます。ADR 0028）。クラウドでは API Gateway HTTP API が `/api/{proxy+}` で 1 つの Hono Lambda にプロキシします。パスはすべて `/api/` で始まります（CI が確かめます）。
+    この仕様書と、server の Hono のルーティングの表は、**1対1**です（メソッドとパス、返す状態コード。CI が両方向で確かめます。ADR 0028）。パスはすべて `/api/` で始まります（CI が確かめます）。
 
     仕様書の印: `x-planned: <手順>`（まだ作っていない操作。検査から外す）、`x-legacy: <手順>`（その手順で消える今の操作。今のパスのまま残し、状態コードは比べない）。手元の server は、この仕様書の全部の操作を同じ契約で守ります。`system-activities` の本文は R6 の完了後の形です。移行は [Issue #205](https://github.com/4moda/yomawari/issues/205) で追跡します。
 
@@ -38,15 +38,15 @@ info:
       動きます（新しい項目がなくても動く扱いを1リリース持つ）。
     - 互換の約束は本番の最初のリリースからです。それまでの `v1` はリファクタリングで変えてよく、
       画面と server を同じプルリクエストで直します。
-    - 版は、ファイル（`/killmails/v1`。openapi-files.yaml）、WebSocket と SNS のメッセージ（`v`。asyncapi.yaml）にもあり、
+    - 版は、ファイル（`/killmails/v1`。openapi-files.yaml）、WebSocket と Feed のメッセージ（`v`。asyncapi.yaml）にもあり、
       種類ごとに上げます。
 
     ### 認証とエラー
     - 認証はセッションの Cookie です。`security: []` の操作以外は、ログインが必要です（401）。
       別のキャラクターの持ち物は 403 です。変更を伴う要求は、`Origin` と `Sec-Fetch-Site` を確かめます。
       CORS は足しません。
-    - クラウドではログイン callback と `GET /api/v1/sessions/current` が `/killmails/*` 用の CloudFront 署名付き Cookie（1 日）も発行し、`GET /api/v1/sessions/current` の本文で WebSocket 接続用の SigV4 署名付き URL（5 分）も返します。
-    - エラーは `ApiError`。CloudFront と API Gateway が返すエラー（429 など）は別の形で、画面は
+    - クラウドではログイン callback と `GET /api/v1/sessions/current` が `/killmails/*` 用の 署名付き Cookie（1 日）も発行し、`GET /api/v1/sessions/current` の本文で WebSocket 接続用の 署名付き URL（5 分）も返します。
+    - エラーは `ApiError`。配信経路が返すエラー（429 など）は別の形で、画面は
       `internal` として扱います。
     - 503 は `retryAt` を持ち、`Retry-After` も付けます。データがないことを「ない」と答えません。
 

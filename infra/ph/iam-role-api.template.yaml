@@ -28,8 +28,7 @@ Parameters:
     Description: Same-Phase EVE client secret ARN also supplied to the Lambda stack, never the secret value.
 
 Resources:
-  # Phase-scoped API Lambda execution role (docs/cloud/infrastructure-design.md,
-  # docs/cloud/architecture.md, ADR 0020):
+  # Phase-scoped API Lambda execution role:
   #   - RoleName is fixed to eve-yomawari-${Phase}-api-role (no name parameter)
   #     to match the exact same-account, same-Phase role ARN constructed in
   #     infra/ph/lambda-function-api.template.yaml.

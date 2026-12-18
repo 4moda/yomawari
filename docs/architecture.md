@@ -1,6 +1,6 @@
 # アーキテクチャ
 
-この文書は今の手元の構成です。クラウドの最終形（案）と、そこへのリファクタリングは [cloud/architecture.md](cloud/architecture.md) にあります。
+この文書は今の手元の構成です。アプリの配信設計は [cloud/architecture.md](cloud/architecture.md) にあります。
 
 ## 全体
 
@@ -27,7 +27,7 @@
 - SQLite に読んだ位置とキルメールを一緒に保存した後、新しい ID の `KillmailObserved` をプロセス内で送ります。直近のキルを使う API は `KillmailSource` を通して読みます。待ち時間と排他ロックは [ADR 0014](adr/0014-killmail-feed.md) のとおりです。
 - 同じ SQLite に、番号が分かる公開キルメールと収集範囲を保存します。Feed の処理で 1 時間ごとに星系の履歴へ写し、古い項目を最新から除きます。書き出し、トリム、読み取り位置の更新は同じトランザクションです。読み取りを待っている回にも書き出しを行います。地図と一覧は `/killmails/v1/latest.json` を定期取得してブラウザーで組み立てます。
 
-- 手元の状態ポートは同期 API です。DynamoDB に移すときは、読み取り位置・締め出し期限・取得時刻の保存を待てるようにポートを拡張します。
+- 手元の状態ポートは同期 API です。非同期の保存先に差し替えるときは、読み取り位置・締め出し期限・取得時刻の保存を待てるようにポートを拡張します。
 
 ## 画面の更新（server → web）
 
@@ -46,7 +46,7 @@
 ## 保存
 
 - 集約ごとに、キーだけで引くリポジトリ（get・put・delete）を application のポートにします。集約をまたぐ問い合わせやトランザクションは使いません。
-- 手元では Node の組み込みの `node:sqlite` で1つのファイルに保存し、集約を JSON の文書として持ちます。クラウド（DynamoDB や Cloudflare の D1・KV）へは infrastructure と `composition/` のレジストリー（と起動の入口）だけを替えて移ります。詳しくは [ADR 0009](adr/0009-key-based-storage.md) にあります。
+- 手元では Node の組み込みの `node:sqlite` で1つのファイルに保存し、集約を JSON の文書として持ちます。異なる保存先へは infrastructure と `composition/` のレジストリー（と起動の入口）だけを替えて移ります。詳しくは [ADR 0009](adr/0009-key-based-storage.md) にあります。
 
 ## 静的データ
 
@@ -86,7 +86,7 @@ packages/server/src/
     api.routes.ts    ルーティングの表（メソッド、パス、どの controller を呼ぶか）。Hono を知らない。controller と、packages/shared の API の定数（パスなど）だけを使う。エラーの code を状態コードに変えるのもここ
     http.handler.ts  表から Hono のアプリを作り、route の返す状態コードと本文を JSON で返す
     local-http.handler.ts  ローカル Node の HTTP サーバーと認証付きキルメールファイル配信
-    aws-http-api.handler.ts  API Gateway のイベントと Fetch リクエスト／レスポンスの変換
+    aws-http-api.handler.ts  配信環境のイベントと Fetch リクエスト／レスポンスの変換
   presentation/<コンテキスト名>/    controller（HTTP を知らない）
   application/<コンテキスト名>/
   infrastructure/<コンテキスト名>/
@@ -105,7 +105,7 @@ packages/server/src/
 - server の起動時に、宇宙のファイル（既定は `data/universe.json`、環境変数 `UNIVERSE_PATH` で替えられる）を読み、`JumpGraph` をメモリに持つ。
 - 入口（server の `src/main.ts` と SDE の取り込みのコマンド `src/import-sde.ts`、web の `src/main.tsx`）は、組み立てたものを起動するだけです。ロジックを置かず、spec も置きません。
 - `src/composition-root.ts` と `src/composition/*.registry.ts` は、`src/di/` の軽量 DI コンテナーに部品を登録して組み立てるだけの場所です。判断や計算は置きません。API は保存先を外から受け取ります（[ADR 0012](adr/0012-server-di-container.md)）。
-- ローカルは `main.ts` と `local-composition-root.ts` で SQLite・キルメール Feed・ファイル配信・WebSocket を組み立てます。AWS は `aws-api-bootstrap.ts` が共通 API を API Gateway につなぎます。Lambda の依存にローカル専用の部品が混ざらないことは dependency-cruiser で検査します。AWS のファイル配信は [CloudFront/S3](cloud/architecture.md) の責務です。
+- ローカルは `main.ts` と `local-composition-root.ts` で SQLite・キルメール Feed・ファイル配信・WebSocket を組み立てます。クラウド用の入口は共通 API を組み立て、ローカル専用の部品とは分離します。この依存境界は dependency-cruiser で検査します。
 - `health` のように、ドメインのコンテキストではない技術的なモジュールも、同じレイヤーのフォルダの形にします。ドメインの文書には載せません。
 
 ### web の中のレイヤー

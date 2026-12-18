@@ -1,8 +1,7 @@
 # The killmail files, latest.json and the system history (issue #172, proposal under review).
-# OpenAPI 3.0.3. The REST API is openapi.yaml; WebSocket and SNS messages are asyncapi.yaml. The
+# OpenAPI 3.0.3. The REST API is openapi.yaml; WebSocket and Feed messages are asyncapi.yaml. The
 # schemas shared with those two (Killmail and the others, ApiError) are written in each file under
 # the same name, and a CI test keeps them equal (docs/adr/0027).
-# Served from S3 through CloudFront in the cloud, and from the local server locally.
 openapi: 3.0.3
 info:
   title: yomawari killmail files
@@ -13,13 +12,13 @@ info:
     Feed が出すキルメールのファイルです。ローカルの server も、同じパスで返します（別のルーティングの表を持ち、この仕様書と1対1。`x-cloud-only` は除く。ADR 0028）。
 
     - 版はパスの `/v1` と本文の `v` です。壊す変更の定義と、切り替えの時の新旧は、openapi.yaml の「版」と同じです。
-    - 読むにはログインが要ります。**クラウドではログイン callback と `GET /api/v1/sessions/current` が署名付き Cookie（1 日）を発行**し、なければ CloudFront が **403** を返します（`x-cloud-only`）。**ローカルの server は、セッションがなければ 401** を返します。
+    - 読むにはログインが要ります。**クラウドではログイン callback と `GET /api/v1/sessions/current` が署名付き Cookie（1 日）を発行**し、なければファイル配信が **403** を返します（`x-cloud-only`）。**ローカルの server は、セッションがなければ 401** を返します。
     - ファイルは、利用者に関係なく全員に同じです（味方の判定と、星系ごとの絞り込みはブラウザ）。
 
     ### ファイル
-    - ファイルは2つだけです。**`latest.json`**（一覧の画面と、すき間を作らない組み立てに使う。まだ取り除いていないキルメールの全部。ふだんは 1〜2 時間分。Feed が毎分更新）と、**`systems/{systemId}/history.json`**（星系の画面に使う。新しい 100 件以上。前回の書き出しから 1 時間経過した回に同じ毎分 Lambda 内で書く）。
+    - ファイルは2つだけです。**`latest.json`**（一覧の画面と、すき間を作らない組み立てに使う。まだ取り除いていないキルメールの全部。ふだんは 1〜2 時間分。Feed が毎分更新）と、**`systems/{systemId}/history.json`**（星系の画面に使う。新しい 100 件以上。前回の書き出しから 1 時間経過した回に同じ毎分の処理内で書く）。
     - `latest.json` の各項目は、`PublishedKillmail` に、**`latest.json` に入った時刻 `addedAt`** を足したものです。同じ `id` の再公開は、`publishedAt` が新しいものを残します。同じ時刻なら R2Z2 の `sequence` が大きいものを残します。
-    - **1時間ごとの履歴書き出しとトリム**（別のスケジュールは作らず、毎分の Feed Lambda 内で前回書き出し時刻から 1 時間経過していれば実行）: `latest.json` の**全部**を星系の履歴に写し（`id` で重複を除いて新しい 100 件以上を残す）、その後 `latest.json` から、**`addedAt` が 1 時間より前**のものだけを取り除きます。写した物は、少なくとも 1 時間は `latest.json` に残ります。`latest.json` は 1〜2 時間分で、履歴と重なります（画面が `id` で重複を除く）。履歴書き出しが終わるまでトリムしないので、失敗しても何も失わず、`latest.json` が大きくなるだけです。
+    - **1時間ごとの履歴書き出しとトリム**（別のスケジュールは作らず、毎分の Feed の処理内で前回書き出し時刻から 1 時間経過していれば実行）: `latest.json` の**全部**を星系の履歴に写し（`id` で重複を除いて新しい 100 件以上を残す）、その後 `latest.json` から、**`addedAt` が 1 時間より前**のものだけを取り除きます。写した物は、少なくとも 1 時間は `latest.json` に残ります。`latest.json` は 1〜2 時間分で、履歴と重なります（画面が `id` で重複を除く）。履歴書き出しが終わるまでトリムしないので、失敗しても何も失わず、`latest.json` が大きくなるだけです。
     - **すき間を作らない決まり**: 履歴は、ブラウザとエッジの保存が重なると `max-age` の 2 倍まで古くなりえます。**`2 × 履歴の max-age(20 分) + 書き出しの遅れ < 1 時間`**。この式と、S3 への書き込みが `CacheControl` を付けることを、テストで確かめます。履歴書き出しが 2 時間動いていない時と、`latest.json` が大きすぎる時（生で 10 MB）に警告を出します。
     - **抜けの検出**: `sequence` と `lastSequence` は従来どおり R2Z2 の生の番号です。R2Z2 側で抜けたり、番号が振り直されたりします。新しい Feed は別に `cursor`（永続的な配信順、同一 Feed 内で連番）を発行し、`latest.json` の `lastCursor` に確定済みの最大値を載せます。ファイルとカーソルを確定してから同じ `cursor` で通知します。上流の欠落は引き続き `coverage` が示します。
       - 画面は **先に WebSocket をつなぎ**、次に `latest.json` を受け取ります。`lastCursor` を基準に、`cursor` が次の番号なら進め、飛んだ場合は順序の入れ替わりを数秒待ってから再取得します。`omitted` にも同じ `cursor` があり、本文を取り直します。
@@ -29,9 +28,9 @@ info:
     ### キャッシュ
     - 値は、元の物の `Cache-Control` だけで決めます。S3 の物のメタデータに Feed が書き、手元の server は同じ定数から同じ値を返します。
     - `latest.json`: `Cache-Control: no-cache, no-store`（キャッシュしない）。
-    - `history.json`: `Cache-Control: max-age=1200`（20 分）。`ETag` で再検証できます（`If-None-Match` に `304`）。`s-maxage` と `Expires` は使いません。CloudFront は管理されたキャッシュ方針（`UseOriginCacheControlHeaders`）でこの値に従います。
-    - 圧縮は Feed が行い（`Content-Encoding: gzip` を付けて書く。手元も同じ）、CloudFront の自動圧縮（10 MB の上限）には頼りません。
-    - 状態コード: `404` は、`latest.json` は集め始める前だけ。履歴は、その星系のキルメールが写される前、または集め始めてからない時。バケットに `s3:ListBucket` を許すので、無い物は 403 ではなく **404** になります。クラウドの **403** は、署名付き Cookie がない時の CloudFront の応答だけです（`x-cloud-only`）。画面は、403 なら `GET /api/v1/sessions/current` で Cookie を取り直し、404 なら「ない」と扱います。
+    - `history.json`: `Cache-Control: max-age=1200`（20 分）。`ETag` で再検証できます（`If-None-Match` に `304`）。`s-maxage` と `Expires` は使いません。配信側もこの値に従います。
+    - 圧縮は Feed が行い（`Content-Encoding: gzip` を付けて書く。手元も同じ）、配信側の自動圧縮には頼りません。
+    - 状態コード: `404` は、`latest.json` は集め始める前だけ。履歴は、その星系のキルメールが写される前、または集め始めてからない時。無いファイルは 403 ではなく **404** になります。クラウドの **403** は、署名付き Cookie がない時のファイル配信の応答です（`x-cloud-only`）。画面は、403 なら `GET /api/v1/sessions/current` で Cookie を取り直し、404 なら「ない」と扱います。
 servers:
   - url: /
 security:
