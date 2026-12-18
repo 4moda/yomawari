@@ -134,6 +134,22 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@aws-sdk/client-kms@npm:^3.1192.0":
+  version: 3.1192.0
+  resolution: "@aws-sdk/client-kms@npm:3.1192.0"
+  dependencies:
+    "@aws-sdk/core": "npm:^3.982.1"
+    "@aws-sdk/credential-provider-node": "npm:^3.973.1"
+    "@aws-sdk/types": "npm:^3.975.2"
+    "@smithy/core": "npm:^3.43.1"
+    "@smithy/fetch-http-handler": "npm:^5.8.1"
+    "@smithy/node-http-handler": "npm:^4.14.2"
+    "@smithy/types": "npm:^4.21.0"
+    tslib: "npm:^2.6.2"
+  checksum: 10c0/5221ced021280905a7e0805403e115159e11a12c9b3adaebfcc601330093b10d43ea0e1f8f82f74f03c18df539004d66d746c2c45651702c2c7feb8c8aa08ec1
+  languageName: node
+  linkType: hard
+
 "@aws-sdk/client-secrets-manager@npm:3.1014.0":
   version: 3.1014.0
   resolution: "@aws-sdk/client-secrets-manager@npm:3.1014.0"
@@ -4386,6 +4402,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@yomawari/server@workspace:packages/server"
   dependencies:
+    "@aws-sdk/client-kms": "npm:^3.1192.0"
     "@aws-sdk/client-secrets-manager": "npm:^3.1192.0"
     "@hono/node-server": "npm:^2.1.11"
     "@types/node": "npm:^26.6.11"
