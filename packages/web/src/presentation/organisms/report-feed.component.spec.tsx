@@ -111,7 +111,7 @@ describe("ReportFeed", () => {
     expect(onDetach).toHaveBeenCalledOnce();
   });
 
-  it("lights up what is new since the answer before, until the next one", () => {
+  it("replaces the fresh batch only when another sighting arrives", () => {
     const { update, fresh } = show(read);
     expect(fresh()).toEqual([]);
 
@@ -119,20 +119,49 @@ describe("ReportFeed", () => {
     expect(fresh()).toEqual(["Perimeter"]);
 
     update({ ...read, records: [kill(2, 20), kill(1, 10)] });
-    expect(fresh()).toEqual([]);
+    expect(fresh()).toEqual(["Perimeter"]);
 
     update({ ...read, records: [kill(2, 20), kill(1, 11), kill(1, 10)] });
     expect(fresh()).toEqual(["Jita"]);
   });
 
-  it("puts a light out with the next answer, also one with the very same reports", () => {
+  it("does not clear a light on standing reclassification or an early clock tick", () => {
     const { update, fresh } = show(read);
     const records = [kill(2, 20), kill(1, 10)];
     update({ ...read, records });
     expect(fresh()).toEqual(["Perimeter"]);
 
-    update({ ...read, records, now: read.now + 10_000 });
+    update({
+      ...read,
+      records: records.map((record) => ({
+        ...record,
+        victim: { ...record.victim, standing: "friendly" },
+      })),
+      now: read.now + 9_999,
+    });
+    expect(fresh()).toEqual(["Perimeter"]);
 
+    update({ ...read, records, now: read.now + 10_000 });
+    expect(fresh()).toEqual([]);
+  });
+
+  it("marks a new kill even before the first Intel answer arrives", () => {
+    const { update, fresh } = show({ ...read, intelPending: true });
+    const records = [kill(2, 20), kill(1, 10)];
+    update({ ...read, intelPending: true, records });
+    expect(fresh()).toEqual(["Perimeter"]);
+    update({ ...read, intelPending: false, records });
+    expect(fresh()).toEqual(["Perimeter"]);
+  });
+
+  it("clears the highlight when the session's reports reset", () => {
+    const { update, fresh } = show(read);
+    const records = [kill(2, 20), kill(1, 10)];
+    update({ ...read, records });
+    expect(fresh()).toEqual(["Perimeter"]);
+    update({ ...read, loaded: false, records: [] });
+    expect(fresh()).toEqual([]);
+    update({ ...read, records });
     expect(fresh()).toEqual([]);
   });
 
