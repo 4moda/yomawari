@@ -1,0 +1,122 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempDisposable, readFile, readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+// Only synthetic AWS clients and session data; fetch must never reach EVE or the Internet.
+globalThis.fetch = () => Promise.reject(new Error("Fetch is disabled in the offline smoke test."));
+const archive = fileURLToPath(new URL("../dist/aws-api/api.zip", import.meta.url));
+await using unpacked = await mkdtempDisposable(join(tmpdir(), "yomawari-api-package-"));
+const extracted = spawnSync("python", ["-I", "-m", "zipfile", "-e", archive, unpacked.path], {
+  stdio: "inherit",
+});
+assert.equal(extracted.status, 0, "Could not extract the API ZIP.");
+assert.deepEqual((await readdir(unpacked.path)).sort(), [
+  "index.mjs",
+  "release.txt",
+  "universe.json",
+]);
+const release = (await readFile(join(unpacked.path, "release.txt"), "utf8")).trim();
+const { handler, createApiLambdaHandler } = await import(
+  pathToFileURL(join(unpacked.path, "index.mjs")).href
+);
+assert.equal(typeof handler, "function");
+
+const table = "eve-yomawari-dev-table";
+const secretArn = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:fake/api-AbCdEf";
+const env = {
+  AWS_REGION: "ap-northeast-1",
+  YOMAWARI_PHASE: "dev",
+  YOMAWARI_WEB_ORIGIN: "https://app.example.test",
+  YOMAWARI_DYNAMODB_TABLE_NAME: table,
+  YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN:
+    "arn:aws:kms:ap-northeast-1:123456789012:key/11111111-1111-1111-1111-111111111111",
+  EVE_SSO_CLIENT_ID: "synthetic-client",
+  EVE_SSO_CLIENT_SECRET_ARN: secretArn,
+};
+const sessionCookie = "synthetic-session-cookie";
+const sessionId = createHash("sha256").update(sessionCookie).digest("hex");
+const expiresAt = new Date(Date.now() + 300_000);
+let starts = 0;
+let lookups = 0;
+let reads = 0;
+const invoke = createApiLambdaHandler(env, (region) => {
+  starts += 1;
+  assert.equal(region, env.AWS_REGION);
+  return {
+    secrets: {
+      send({ input }) {
+        lookups += 1;
+        assert.deepEqual(input, { SecretId: secretArn, VersionStage: "AWSCURRENT" });
+        if (lookups === 1) return Promise.reject(new Error("Synthetic transient lookup failure."));
+        return Promise.resolve({ ARN: secretArn, SecretString: "synthetic-secret" });
+      },
+    },
+    dynamo: {
+      send({ input }) {
+        reads += 1;
+        assert.equal(input.TableName, table);
+        assert.equal(input.ConsistentRead, true);
+        assert.deepEqual(input.Key, { pk: { S: `SESSION#${sessionId}` }, sk: { S: "SESSION" } });
+        return Promise.resolve({
+          Item: {
+            ...input.Key,
+            shape: { N: "1" },
+            version: { N: "1" },
+            ttl: { N: String(Math.ceil(expiresAt.getTime() / 1000)) },
+            body: {
+              S: JSON.stringify({
+                characterId: 90000001,
+                characterName: "Synthetic Pilot",
+                refreshToken: "ciphertext",
+                scopes: [],
+                createdAt: new Date(0).toISOString(),
+                expiresAt: expiresAt.toISOString(),
+              }),
+            },
+          },
+        });
+      },
+    },
+    kms: { send: () => assert.fail("Metadata-only session reads must never call KMS.") },
+  };
+});
+
+function event(path, cookies) {
+  return {
+    version: "2.0",
+    routeKey: "ANY /api/{proxy+}",
+    rawPath: path,
+    rawQueryString: "",
+    headers: {},
+    isBase64Encoded: false,
+    ...(cookies === undefined ? {} : { cookies }),
+    requestContext: {
+      domainName: "gateway.example.test",
+      http: { method: "GET", path },
+    },
+  };
+}
+
+assert.equal(starts, 0);
+const health = event("/api/health");
+process.env["YOMAWARI_PHASE"] = "invalid"; // Exercise the real export without constructing SDK clients.
+await assert.rejects(handler(health), { message: "YOMAWARI_PHASE must be dev or prd." });
+await assert.rejects(invoke(health), /^Error: Unable to load the API Lambda EVE client secret\.$/);
+for (const result of await Promise.all([invoke(health), invoke(health)])) {
+  assert.equal(result.statusCode, 200);
+  assert.deepEqual(JSON.parse(result.body), { status: "ok", version: release });
+}
+assert.equal(starts, 2);
+assert.equal(lookups, 2);
+const session = await invoke(
+  event("/api/v1/sessions/current", [`__Host-yomawari_session=${sessionCookie}`]),
+);
+assert.equal(session.statusCode, 200);
+assert.equal(JSON.parse(session.body).session?.characterName, "Synthetic Pilot");
+assert.equal(reads, 1);
+assert.equal(lookups, 2);
+console.log(`Packaged API Lambda loaded offline: ${release}`);

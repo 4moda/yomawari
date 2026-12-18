@@ -1,0 +1,108 @@
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { KMSClient } from "@aws-sdk/client-kms";
+import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { bootstrapApiLambda } from "./aws-api-bootstrap";
+import {
+  createAwsStorageRegistration,
+  type AwsStorageConfig,
+} from "./composition/aws-storage.registry";
+import type { AwsHttpApiHandler } from "./handler/aws-http-api.handler";
+import { UniverseFileRepository } from "./infrastructure/cartography/universe-file.repository";
+import {
+  createAwsEveClientSecretReader,
+  type AwsSecretsManagerClient,
+} from "./infrastructure/identity/aws-eve-client-secret.client";
+
+interface ApiAwsClients {
+  readonly dynamo: AwsStorageConfig["dynamo"];
+  readonly kms: AwsStorageConfig["kms"];
+  readonly secrets: AwsSecretsManagerClient;
+}
+
+type Env = Readonly<Record<string, string | undefined>>;
+
+/** Initialize on the first invocation; share startup across concurrent calls and retry failures. */
+export function createApiLambdaHandler(
+  env: Env,
+  createClients: (region: string) => ApiAwsClients = awsClients,
+): AwsHttpApiHandler {
+  let starting: Promise<AwsHttpApiHandler> | undefined;
+  return async (event, context) => {
+    starting ??= initialize(env, createClients).catch((error: unknown) => {
+      starting = undefined;
+      throw error;
+    });
+    return (await starting)(event, context);
+  };
+}
+
+async function initialize(env: Env, createClients: (region: string) => ApiAwsClients) {
+  const phase = required(env, "YOMAWARI_PHASE");
+  if (phase !== "dev" && phase !== "prd") throw new Error("YOMAWARI_PHASE must be dev or prd.");
+  const region = required(env, "AWS_REGION");
+  if (!/^[a-z][a-z0-9-]+-[0-9]+$/.test(region)) throw new Error("AWS_REGION is invalid.");
+  const tableName = required(env, "YOMAWARI_DYNAMODB_TABLE_NAME");
+  const sessionKeyArn = required(env, "YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN");
+  const secretArn = required(env, "EVE_SSO_CLIENT_SECRET_ARN");
+
+  let clients: ApiAwsClients;
+  try {
+    clients = createClients(region);
+  } catch {
+    throw new Error("Unable to initialize API AWS clients.");
+  }
+  const registerStorage = createAwsStorageRegistration({
+    phase,
+    tableName,
+    sessionKeyArn,
+    dynamo: clients.dynamo,
+    kms: clients.kms,
+  });
+  const readEveClientSecret = createAwsEveClientSecretReader({
+    phase,
+    secretArn,
+    client: clients.secrets,
+  });
+  const [starMap, version] = await Promise.all([loadPackagedMap(), loadRelease()]);
+  return bootstrapApiLambda(env, { starMap, version, registerStorage, readEveClientSecret });
+}
+
+function required(env: Env, key: string): string {
+  const value = env[key];
+  if (!value || value.trim() !== value) throw new Error(`${key} must be configured.`);
+  return value;
+}
+
+function awsClients(region: string): ApiAwsClients {
+  return {
+    dynamo: new DynamoDBClient({ region }),
+    kms: new KMSClient({ region }),
+    secrets: new SecretsManagerClient({ region }),
+  };
+}
+
+async function loadPackagedMap() {
+  try {
+    return await new UniverseFileRepository(
+      fileURLToPath(new URL("./universe.json", import.meta.url)),
+    ).load();
+  } catch {
+    throw new Error("Unable to load the packaged API universe.");
+  }
+}
+
+async function loadRelease(): Promise<string> {
+  try {
+    const tag = (await readFile(new URL("./release.txt", import.meta.url), "utf8")).trimEnd();
+    if (!/^app-v[0-9]+\.[0-9]+\.[0-9]+(?:-snapshot\.[0-9]+)?$/.test(tag))
+      throw new Error("Invalid release tag.");
+    return tag;
+  } catch {
+    throw new Error("Unable to load the packaged API release tag.");
+  }
+}
+
+/** ZIP-root index.mjs export used by the template's index.handler. */
+export const handler = createApiLambdaHandler(process.env);

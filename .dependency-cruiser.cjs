@@ -47,9 +47,10 @@ module.exports = {
 
     {
       name: "api-lambda-no-local-runtime",
-      comment: "The Lambda bootstrap cannot directly or transitively load desktop adapters.",
+      comment:
+        "The Lambda entry and bootstrap cannot directly or transitively load desktop adapters.",
       severity: "error",
-      from: { path: "^packages/server/src/aws-api-bootstrap[.]ts$" },
+      from: { path: "^packages/server/src/aws-api-(entry|bootstrap)[.]ts$" },
       to: {
         path: [
           "^(node:)?sqlite$",

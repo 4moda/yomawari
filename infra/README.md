@@ -27,7 +27,7 @@ Template parameters, defaults, resources, policies, and outputs are defined in t
 
 Do not apply or expose a stack until its applicable gates are satisfied. Follow the [approved Phase settings](../docs/cloud/infrastructure-design.md#5-スタック間連携と設定管理) and [access boundaries](../docs/cloud/infrastructure-design.md#7-apiwebsocketcloudfront-とアクセス境界).
 
-- **API:** A packaged entry point, Phase configuration, and reviewed data-access grants are prerequisites. See the source interfaces for the [bootstrap](../packages/server/src/aws-api-bootstrap.ts), [EVE secret reader](../packages/server/src/infrastructure/identity/aws-eve-client-secret.client.ts), [KMS protector](../packages/server/src/infrastructure/identity/kms-refresh-token-protector.client.ts), [session repository](../packages/server/src/infrastructure/identity/session/dynamo-session.repository.ts), and [settings repository](../packages/server/src/infrastructure/identity/settings/dynamo-settings.repository.ts). The [synthetic API bootstrap tests](../packages/server/src/aws-api-bootstrap.spec.ts) and adapter tests do not establish deployed wiring, IAM permissions, or live AWS behavior. Use the full Phase-specific secret ARN as the reference; never place the secret value in the template, artifact, or logs. Validate the real permissions and runtime in `dev`.
+- **API:** The source can now build and smoke-test the API ZIP offline. [Runtime configuration and data grants](#api-lambda-package) still need wiring and validation in `dev`. Synthetic tests do not establish deployed wiring, IAM permissions, or live AWS behavior.
 - **Logs:** Check for the function's existing log group before creating the Lambda stack. If present, import it or stop; do not delete and recreate it. Before enabling `prd`, confirm in `dev` that the role can create streams and deliver events to the pre-created group without `logs:CreateLogGroup`.
 - **HTTP origin:** Keep the API's default endpoint disabled. An API Gateway regional custom domain is still public; for `dev`, do not create its mapping or DNS record until direct requests are blocked by a verified origin guard. CloudFront Basic Auth alone does not guard the origin.
 - **Fanout:** Before connecting SNS or enabling the Lambda event source, check that `VisibilityTimeout` is at least six times the function timeout plus the maximum batching window, per [AWS Lambda/SQS guidance](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-configure.html). Raise visibility before raising the function timeout. Check the queue retention budget against dwell, retry, and redrive delays; a configured DLQ does not guarantee a message reaches it before source expiry.
@@ -58,6 +58,26 @@ aws cloudformation deploy \
 Use each template's parameters for other stacks. IAM stack change sets require `CAPABILITY_NAMED_IAM`. Do not include actual account IDs, email addresses, domains, or credentials in committed command examples.
 
 ## Offline validation
+
+### API Lambda package
+
+After the lockfile-pinned Yarn install, build and test locally with Node.js 26 and Python 3 (`python`, standard library only). No AWS credentials, local `.env`, or network calls are needed for either command:
+
+```bash
+mise exec -- yarn workspace @yomawari/server package:api app-v0.0.0-snapshot.1
+mise exec -- yarn workspace @yomawari/server package:api:smoke
+```
+
+The output is `packages/server/dist/aws-api/api.zip`: ZIP-root `index.mjs` (`index.handler`), bundled AWS SDK, committed `universe.json`, and a `release.txt` tag reported by `/api/health`. For a real release, supply its authorized app tag. The bundle uses JavaScript and Node built-ins; the smoke extracts it into a separate directory and exercises it against fake SDK clients. Fixed ZIP metadata and artifact ordering make repeated builds reproducible with identical inputs and tools.
+
+The existing Lambda template has **no runtime environment bindings**, and its execution role is still **log-only**. A separate reviewed change must supply the following before deploying, scoped to one Phase:
+
+- `YOMAWARI_PHASE` (`dev` or `prd`), `YOMAWARI_WEB_ORIGIN` (HTTPS), and `EVE_SSO_CLIENT_ID`.
+- `YOMAWARI_DYNAMODB_TABLE_NAME` from that Phase's `TableName` output and `YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN` from its `SessionRefreshTokenKeyArn` output.
+- `EVE_SSO_CLIENT_SECRET_ARN`: the complete same-Phase Secrets Manager ARN, not the secret value. Lambda supplies `AWS_REGION`.
+- Scoped runtime permissions for that DynamoDB table, KMS key, and Secrets Manager secret, plus publishing the versioned ZIP and promoting a Lambda Version/Alias. No such changes are made by the offline commands.
+
+### Template and repository checks
 
 The [CI workflow](../.github/workflows/ci.yml) pins `cfn-lint` and checks the templates without AWS credentials. To run the repository checks and validate the current flat template directories with that same linter version:
 
