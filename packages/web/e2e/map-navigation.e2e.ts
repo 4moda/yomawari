@@ -1,3 +1,4 @@
+import type { UniverseFile } from "@yomawari/shared/universe";
 import { expect, test } from "./support/browser.fixture";
 import { openSearch } from "./support/system-search";
 
@@ -6,12 +7,23 @@ test("the universe map draws the whole universe and zooms with the buttons", asy
 
   const map = page.getByRole("img", { name: "Universe map" });
   await expect(map).toBeVisible();
-  // One path of gates and one of dots per band, each with hundreds of segments or more.
-  const lengths = await map
-    .locator("path")
-    .evaluateAll((paths) => paths.map((p) => (p.getAttribute("d") ?? "").split("M").length - 1));
-  expect(lengths).toHaveLength(4);
-  for (const count of lengths) expect(count).toBeGreaterThan(500);
+  // Performance tiles may change the SVG path count, never the number of drawn gates and dots.
+  const universe = (await (await page.request.get("/data/universe.json")).json()) as UniverseFile;
+  const mapped = new Set(
+    universe.systems
+      .filter(
+        ({ securityBand, universeMap }) => universeMap !== null && securityBand !== "wormhole",
+      )
+      .map(({ id }) => id),
+  );
+  const gateCount = universe.stargates.filter(
+    ({ from, to }) => mapped.has(from) && mapped.has(to),
+  ).length;
+  const counts = await map.locator("path").evaluateAll((paths) => {
+    const d = paths.map((p) => p.getAttribute("d") ?? "").join("");
+    return { gates: d.split("L").length - 1, dots: d.split("h0").length - 1 };
+  });
+  expect(counts).toEqual({ gates: gateCount, dots: mapped.size });
   // Region names when zoomed out (decorative text over the picture).
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
   // The map starts two zoom steps in from the whole universe.

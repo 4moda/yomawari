@@ -1,5 +1,48 @@
+import type { Locator, Page } from "@playwright/test";
+import type { UniverseFile } from "@yomawari/shared/universe";
 import { expect, mockEventStream, test } from "./support/browser.fixture";
 import { openSearch } from "./support/system-search";
+
+async function readUniverse(page: Page) {
+  const response = await page.request.get("/data/universe.json");
+  expect(response.ok()).toBe(true);
+  return (await response.json()) as UniverseFile;
+}
+
+function mapped(universe: UniverseFile) {
+  return universe.systems.filter(
+    ({ securityBand, universeMap }) => universeMap !== null && securityBand !== "wormhole",
+  );
+}
+
+type System = UniverseFile["systems"][number];
+function expectedDots(universe: UniverseFile, bandOf: (system: System) => string) {
+  const counts: Record<string, number> = {};
+  for (const system of mapped(universe)) {
+    const band = bandOf(system);
+    counts[band] = (counts[band] ?? 0) + 1;
+  }
+  return counts;
+}
+
+async function expectDotBands(layer: Locator, counts: Record<string, number>) {
+  await expect
+    .poll(() =>
+      layer.locator("[data-map-dot-band]").evaluateAll((paths) => {
+        const totals: Record<string, number> = {};
+        for (const path of paths) {
+          const band = path.getAttribute("data-map-dot-band");
+          if (band === null) continue;
+          totals[band] =
+            (totals[band] ?? 0) + ((path.getAttribute("d") ?? "").split("h0").length - 1);
+        }
+        return totals;
+      }),
+    )
+    .toEqual(counts);
+}
+
+const securityBand = ({ securityBand }: System) => securityBand;
 
 test("the universe map draws the logged-in user's Ansiblex jump bridges dashed (server mocked)", async ({
   page,
@@ -44,13 +87,42 @@ test("the universe map draws the logged-in user's Ansiblex jump bridges dashed (
   const map = page.getByRole("img", { name: "Universe map" });
   await expect(map).toBeVisible();
 
-  // The bridges are one more path in the lines layer, right after the gates and dashed.
+  // The gate and bridge layers remain singular and ordered; dot tiles do not affect their strokes.
   const layer = map.locator("g").first();
-  const bridges = layer.locator("path").nth(1);
+  const gates = layer.locator('[data-map-layer="stargates"]');
+  const bridges = layer.locator('[data-map-layer="ansiblex"]');
+  await expect(gates).toHaveCount(1);
+  await expect(bridges).toHaveCount(1);
   await expect(bridges).toHaveClass(/jump-bridges/);
-  await expect(layer.locator("path")).toHaveCount(5);
-  const d = (await bridges.getAttribute("d")) ?? "";
-  expect(d.split("M").length - 1).toBe(3);
+  const universe = await readUniverse(page);
+  const locations = new Map(mapped(universe).map(({ id, universeMap }) => [id, universeMap]));
+  const gateCount = universe.stargates.filter(
+    ({ from, to }) => locations.has(from) && locations.has(to),
+  ).length;
+  expect((await gates.getAttribute("d"))?.split("L")).toHaveLength(gateCount + 1);
+  expect(
+    await bridges.evaluate((path) => path.previousElementSibling?.getAttribute("data-map-layer")),
+  ).toBe("stargates");
+  const endpoint = locations.get(jita);
+  if (endpoint == null) throw new Error("Jita is missing from the universe fixture");
+  const expectedBridges = [30000125, 30000133, 30000141]
+    .map((id) => {
+      const point = locations.get(id);
+      if (point == null) throw new Error("Expected a mapped bridge endpoint");
+      return (
+        "M" +
+        String(point.x) +
+        " " +
+        String(point.y) +
+        "L" +
+        String(endpoint.x) +
+        " " +
+        String(endpoint.y)
+      );
+    })
+    .join("");
+  await expect(bridges).toHaveAttribute("d", expectedBridges);
+  await expectDotBands(layer, expectedDots(universe, securityBand));
   const style = await bridges.evaluate((path) => {
     const { strokeDasharray, vectorEffect } = getComputedStyle(path);
     return { strokeDasharray, vectorEffect };
@@ -95,11 +167,7 @@ test("the universe map switches dot colour mode to sovereignty and back (server 
   );
 
   // Build realistic mocked sovereignty relations across null-sec regions from the real universe file.
-  const universeResponse = await page.request.get("/data/universe.json");
-  const universe = (await universeResponse.json()) as {
-    regions: { id: number; name: string }[];
-    systems: { id: number; regionId: number; securityBand: string }[];
-  };
+  const universe = await readUniverse(page);
   const relationByRegion = new Map<string, "friendly" | "hostile" | "neutral">([
     ["Delve", "friendly"],
     ["Querious", "friendly"],
@@ -184,27 +252,19 @@ test("the universe map switches dot colour mode to sovereignty and back (server 
   await expect(securityButton).toHaveAttribute("aria-pressed", "false");
 
   const layer = map.locator("g").first();
-  // One path of gates + four sovereignty dot paths (unheld, neutral, friendly, hostile).
-  await expect(layer.locator("path")).toHaveCount(5);
-  await expect
-    .poll(async () => {
-      const counts = await layer
-        .locator("path")
-        .evaluateAll((paths) =>
-          paths.map((p) => (p.getAttribute("d") ?? "").split("M").length - 1),
-        );
-      return counts.length === 5 && counts.every((count) => count > 100);
-    })
-    .toBe(true);
+  const sovereigntyBands = expectedDots(universe, ({ securityBand, regionId }) =>
+    securityBand === "null" ? (regionRelation.get(regionId) ?? "unheld") : "unheld",
+  );
+  await expectDotBands(layer, sovereigntyBands);
   expect(sovRequests).toBe(1);
 
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("universe-map-sovereignty.png", { fullPage: true });
 
-  // Switching back to Security restores the three security-band dot paths (4 total paths).
+  // Switching back restores every dot to its original security band.
   await securityButton.click();
   await expect(securityButton).toHaveAttribute("aria-pressed", "true");
-  await expect(layer.locator("path")).toHaveCount(4);
+  await expectDotBands(layer, expectedDots(universe, securityBand));
 });
 
 test("the universe map switches dot colour mode to activity and back (server mocked)", async ({
@@ -212,11 +272,7 @@ test("the universe map switches dot colour mode to activity and back (server moc
 }) => {
   // Build realistic mocked activity across regions from the real universe file:
   // busy trade/ratting hubs, hot border/low-sec skirmishes, and flashpoint warzones.
-  const universeResponse = await page.request.get("/data/universe.json");
-  const universe = (await universeResponse.json()) as {
-    regions: { id: number; name: string }[];
-    systems: { id: number; regionId: number; securityBand: string }[];
-  };
+  const universe = await readUniverse(page);
   const regionNameById = new Map(universe.regions.map((r) => [r.id, r.name]));
   const busyRegions = new Set(["The Forge", "Domain", "Sinq Laison", "Heimatar", "Delve"]);
   const hotRegions = new Set(["Black Rise", "The Bleak Lands", "Metropolis", "Catch"]);
@@ -289,27 +345,23 @@ test("the universe map switches dot colour mode to activity and back (server moc
   await expect(securityButton).toHaveAttribute("aria-pressed", "false");
 
   const layer = map.locator("g").first();
-  // One path of gates + four activity dot paths (quiet, busy, hot, flashpoint).
-  await expect(layer.locator("path")).toHaveCount(5);
-  await expect
-    .poll(async () => {
-      const counts = await layer
-        .locator("path")
-        .evaluateAll((paths) =>
-          paths.map((p) => (p.getAttribute("d") ?? "").split("M").length - 1),
-        );
-      return counts.length === 5 && counts.every((count) => count > 50);
-    })
-    .toBe(true);
+  const byActivity = new Map(activitySystems.map((entry) => [entry.systemId, entry]));
+  const activityBands = expectedDots(universe, ({ id }) => {
+    const activity = byActivity.get(id);
+    if (activity === undefined) return "quiet";
+    const pvp = activity.shipKills + activity.podKills;
+    return pvp >= 5 ? "flashpoint" : pvp > 0 ? "hot" : "busy";
+  });
+  await expectDotBands(layer, activityBands);
   expect(activityRequests).toBe(1);
 
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("universe-map-activity.png", { fullPage: true });
 
-  // Switching back to Security restores the three security-band dot paths (4 total paths).
+  // Switching back restores every dot to its original security band.
   await securityButton.click();
   await expect(securityButton).toHaveAttribute("aria-pressed", "true");
-  await expect(layer.locator("path")).toHaveCount(4);
+  await expectDotBands(layer, expectedDots(universe, securityBand));
 });
 
 test("the universe map switches dot colour mode to threats and draws active gang rings from published kills", async ({
@@ -317,10 +369,7 @@ test("the universe map switches dot colour mode to threats and draws active gang
 }) => {
   // Three realistic active gangs in different regions with decreasing confidence (fresh -> aged):
   // Tama (Black Rise), Amamake (Heimatar), and 1DQ1-A (Delve).
-  const universeResponse = await page.request.get("/data/universe.json");
-  const universe = (await universeResponse.json()) as {
-    systems: { id: number; name: string }[];
-  };
+  const universe = await readUniverse(page);
   const idByName = new Map(universe.systems.map((s) => [s.name, s.id]));
   const tama = idByName.get("Tama") ?? 30002813;
   const amamake = idByName.get("Amamake") ?? 30002537;
@@ -389,8 +438,11 @@ test("the universe map switches dot colour mode to threats and draws active gang
   await expect(securityButton).toHaveAttribute("aria-pressed", "false");
 
   const layer = map.locator("g").first();
-  // One path of gates + one dimmed base dot path, plus three active gang danger rings.
-  await expect(layer.locator("path")).toHaveCount(2);
+  // Every dot is in the dimmed base band, with three additional active gang danger rings.
+  await expectDotBands(
+    layer,
+    expectedDots(universe, () => "muted"),
+  );
   await expect(layer.locator("[class*=gang-ring]")).toHaveCount(3);
 
   expect(killRequests).toBeGreaterThan(0);
@@ -398,9 +450,9 @@ test("the universe map switches dot colour mode to threats and draws active gang
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("universe-map-threats.png", { fullPage: true });
 
-  // Switching back to Security removes gang markers and restores the 4 security paths.
+  // Switching back to Security removes gang markers and restores the security bands.
   await securityButton.click();
   await expect(securityButton).toHaveAttribute("aria-pressed", "true");
   await expect(layer.locator("[class*=gang-ring]")).toHaveCount(0);
-  await expect(layer.locator("path")).toHaveCount(4);
+  await expectDotBands(layer, expectedDots(universe, securityBand));
 });

@@ -5,6 +5,7 @@ import {
   sovereigntyDotPaths,
   type SovereigntyRelation,
   type SystemActivityCounts,
+  tileUniverseDots,
   universePaths,
 } from "./universe-paths.service";
 
@@ -186,4 +187,14 @@ describe("allDotsPath", () => {
       ]),
     ).toBe("M10 20h0M30 40.5h0");
   });
+});
+
+it("partitions the generated path without clipping, duplicating or dropping dots", () => {
+  const input = "M1 1h0M85 5h0M50 2h0M3 1h0M5 90h0M1e-3 -2h0";
+  const result = tileUniverseDots(input, { width: 100, height: 100 });
+  const commands = (d: string) => d.split("M").filter(Boolean);
+  expect(result.length).toBeGreaterThan(1);
+  expect(result.flatMap(({ d }) => commands(d)).sort()).toEqual(commands(input).sort());
+  expect(result.find(({ tile }) => tile === "4:0")?.d).toBe("M50 2h0");
+  expect(tileUniverseDots("", { width: 100, height: 100 })).toEqual([]);
 });
