@@ -285,6 +285,8 @@
     "switchStaticMapWithSnapshot": "Map, current location and an unclassified snapshot only. Standings and Intel are not available in this preview.",
     "switchSnapshotTitle": "Unclassified latest reports",
     "switchSnapshotCharacters": "Report character",
+    "switchSnapshotAll": "All",
+    "switchSnapshotPaused": "Reports are paused until this session is verified.",
     "rosterIntelTitle": "Local Intel preview",
     "rosterIntelHelp": "Read selected characters’ local Intel reports on demand. No alerts are sent.",
     "rosterIntelChoose": "Choose Intel log folder",

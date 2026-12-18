@@ -24,6 +24,7 @@ import { AnsiblexSettingsPanel } from "../organisms/ansiblex-settings.component"
 import { useJumpBridgesApi } from "../providers/jump-bridges-api.provider";
 import { AccountStatus } from "../molecules/account-status.component";
 import { LocalLatestSnapshot } from "../organisms/local-latest-snapshot.component";
+import { RosterLatestFeed } from "../organisms/roster-latest-feed.component";
 import { RosterIntelPreview } from "../organisms/roster-intel-preview.component";
 import { ReportFeed } from "../organisms/report-feed.component";
 import { UniverseMap } from "../organisms/universe-map.component";
@@ -132,6 +133,8 @@ export function AccountSwitchPilotPage({
           rosterPilots={rosterPilots}
           rosterBridges={rosterBridges}
           characterFeedApi={onlineRoster && latestSnapshot ? auth.rosterApi : undefined}
+          feedSuspended={pending || uncertain}
+          feedLoggingOut={auth.loggingOut}
           location={location}
           snapshotSource={latestSnapshot ? latestSnapshotSource : undefined}
           verifiedEpoch={verifiedEpoch}
@@ -174,6 +177,8 @@ function StaticUniversePreview({
   rosterBridges,
   characterFeedApi,
   generation,
+  feedSuspended,
+  feedLoggingOut,
 }: PreviewLocationProps & {
   readonly snapshotSource: LatestSnapshotSource | undefined;
   readonly verifiedEpoch: number | null;
@@ -181,14 +186,12 @@ function StaticUniversePreview({
   readonly rosterPilots: readonly Pilot[] | undefined;
   readonly rosterBridges: ReturnType<typeof rosterAnsiblex> | undefined;
   readonly generation: number;
+  readonly feedSuspended: boolean;
+  readonly feedLoggingOut: boolean;
 }) {
   const { t } = useTranslation();
   const universe = useUniverse();
   const [picked, setPicked] = useState<number | null>(null);
-  const [feedView, setFeedView] = useState<{
-    readonly generation: number;
-    readonly characterId: number;
-  } | null>(null);
   const system =
     universe.status === "ok" && location.kind === "located"
       ? universe.value.systems.find(({ id }) => id === location.systemId)
@@ -224,30 +227,27 @@ function StaticUniversePreview({
           rosterBridges={rosterBridges}
         />
       </div>
-      {snapshotSource !== undefined && verifiedEpoch !== null && (
-        <LocalLatestSnapshot
-          key={`${String(generation)}:${String(verifiedEpoch)}`}
-          source={snapshotSource}
-          universe={universe.status === "ok" ? universe.value : null}
-          playerSystemId={systemId}
-          characterView={
-            characterFeedApi?.roster && rosterPilots
-              ? {
-                  api: characterFeedApi,
-                  activeCharacterId: session.characterId,
-                  viewedCharacterId:
-                    feedView?.generation === generation
-                      ? feedView.characterId
-                      : session.characterId,
-                  onViewCharacter: (characterId) => {
-                    setFeedView({ generation, characterId });
-                  },
-                  onlineLocations: rosterPilots,
-                }
-              : undefined
-          }
-        />
-      )}
+      {snapshotSource !== undefined &&
+        (characterFeedApi?.roster
+          ? !feedLoggingOut && (
+              <RosterLatestFeed
+                api={characterFeedApi}
+                session={session}
+                generation={generation}
+                suspended={feedSuspended}
+                source={snapshotSource}
+                universe={universe.status === "ok" ? universe.value : null}
+                onlineLocations={verifiedEpoch !== null ? (rosterPilots ?? []) : []}
+              />
+            )
+          : verifiedEpoch !== null && (
+              <LocalLatestSnapshot
+                key={`${String(generation)}:${String(verifiedEpoch)}`}
+                source={snapshotSource}
+                universe={universe.status === "ok" ? universe.value : null}
+                playerSystemId={systemId}
+              />
+            ))}
     </>
   );
 }

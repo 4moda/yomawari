@@ -1,5 +1,5 @@
 import type { UniverseFile } from "@yomawari/shared/universe";
-import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { AuthRosterResponse } from "@yomawari/shared/auth";
 import type { AuthApi } from "../../application/auth-api.port";
 import { useTranslation } from "react-i18next";
@@ -18,13 +18,14 @@ const CHARACTER_FEED_FILTER = "yomawari.local-switch-preview.character-feed-filt
 
 export interface SnapshotCharacterView {
   readonly activeCharacterId: number;
-  readonly viewedCharacterId: number;
-  readonly onViewCharacter: (characterId: number) => void;
+  readonly viewedCharacterId: number | null;
+  readonly onViewCharacter: (characterId: number | null) => void;
   readonly api: AuthApi;
   readonly onlineLocations: readonly { readonly characterId: number; readonly systemId: number }[];
 }
 
-const pageIsHidden = () => document.visibilityState === "hidden";
+const isVisible = () => document.visibilityState !== "hidden";
+const inline = (content: ReactNode) => content;
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium" });
 
 /** Mounted only for one verified selection/view epoch; no rows or requests survive unmount. */
@@ -33,18 +34,22 @@ export function LocalLatestSnapshot({
   universe,
   playerSystemId,
   characterView,
+  mayPublish = isVisible,
+  outlet = inline,
 }: {
   readonly source: LatestSnapshotSource;
   readonly universe: UniverseFile | null;
   readonly playerSystemId: number | null;
   readonly characterView?: SnapshotCharacterView | undefined;
+  readonly mayPublish?: () => boolean;
+  readonly outlet?: (content: ReactNode) => ReactNode;
 }) {
   const { t } = useTranslation();
   const heading = useId();
   const [rows, setRows] = useState<SnapshotRows>(undefined);
   useEffect(() => {
     const controller = new AbortController();
-    const active = () => !controller.signal.aborted && !pageIsHidden();
+    const active = () => !controller.signal.aborted && mayPublish();
     // Skip the render probe in React StrictMode, and an already hidden/removed preview.
     void Promise.resolve().then(async () => {
       if (!active()) return;
@@ -54,31 +59,35 @@ export function LocalLatestSnapshot({
     return () => {
       controller.abort();
     };
-  }, [source]);
-  return (
+  }, [mayPublish, source]);
+  if (characterView !== undefined) {
+    return (
+      <CharacterLatestRows
+        view={characterView}
+        rows={rows}
+        universe={universe}
+        playerSystemId={playerSystemId}
+        mayPublish={mayPublish}
+        heading={heading}
+        outlet={outlet}
+      />
+    );
+  }
+  return outlet(
     <section aria-labelledby={heading}>
       <h2 id={heading}>{t("auth.switchSnapshotTitle")}</h2>
-      {characterView === undefined ? (
-        <LatestRows rows={rows} universe={universe} systemId={playerSystemId} />
-      ) : (
-        <CharacterLatestRows
-          view={characterView}
-          rows={rows}
-          universe={universe}
-          playerSystemId={playerSystemId}
-        />
-      )}
-    </section>
+      <LatestRows rows={rows} universe={universe} systemId={playerSystemId} />
+    </section>,
   );
 }
 
 type SnapshotRows = readonly LatestSnapshotRow[] | null | undefined;
 
-function useSnapshotRoster(api: AuthApi, activeCharacterId: number) {
+function useSnapshotRoster(api: AuthApi, activeCharacterId: number, mayPublish: () => boolean) {
   const [roster, setRoster] = useState<AuthRosterResponse["characters"] | null>();
   useEffect(() => {
     const controller = new AbortController();
-    const active = () => !controller.signal.aborted && !pageIsHidden();
+    const active = () => !controller.signal.aborted && mayPublish();
     void Promise.resolve().then(async () => {
       if (!active()) return;
       const result = await api.roster?.(controller.signal).catch(() => null);
@@ -94,7 +103,7 @@ function useSnapshotRoster(api: AuthApi, activeCharacterId: number) {
     return () => {
       controller.abort();
     };
-  }, [activeCharacterId, api]);
+  }, [activeCharacterId, api, mayPublish]);
   return roster;
 }
 
@@ -103,48 +112,56 @@ function CharacterLatestRows({
   rows,
   universe,
   playerSystemId,
+  mayPublish,
+  heading,
+  outlet,
 }: {
   readonly view: SnapshotCharacterView;
   readonly rows: SnapshotRows;
   readonly universe: UniverseFile | null;
   readonly playerSystemId: number | null;
+  readonly mayPublish: () => boolean;
+  readonly heading: string;
+  readonly outlet: (content: ReactNode) => ReactNode;
 }) {
   const { t } = useTranslation();
   const id = useId();
-  const roster = useSnapshotRoster(view.api, view.activeCharacterId);
+  const roster = useSnapshotRoster(view.api, view.activeCharacterId, mayPublish);
   const [filter, setFilter] = useFeedFilter(CHARACTER_FEED_FILTER);
-  const viewed =
-    roster?.find(({ characterId }) => characterId === view.viewedCharacterId) ??
-    roster?.find(({ characterId }) => characterId === view.activeCharacterId);
-  const viewedId = viewed?.characterId;
+  const viewedId =
+    roster?.find(({ characterId }) => characterId === view.viewedCharacterId)?.characterId ?? null;
+  const tabs = roster
+    ? [{ characterId: null, characterName: t("auth.switchSnapshotAll") }, ...roster]
+    : [];
   const systemId =
-    viewedId === undefined
+    viewedId === null
       ? null
       : viewedId === view.activeCharacterId
         ? playerSystemId
         : (view.onlineLocations.find(({ characterId }) => characterId === viewedId)?.systemId ??
           null);
   const located = systemId !== null && universe !== null;
-  const tabId = (characterId: number) => `${id}-${String(characterId)}`;
+  const tabId = (characterId: number | null) =>
+    `${id}-${characterId === null ? "all" : String(characterId)}`;
   const panelId = `${id}-reports`;
 
   function moveTab(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    if (!roster) return;
     let next: number;
-    if (event.key === "ArrowRight") next = (index + 1) % roster.length;
-    else if (event.key === "ArrowLeft") next = (index - 1 + roster.length) % roster.length;
+    if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+    else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
     else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = roster.length - 1;
+    else if (event.key === "End") next = tabs.length - 1;
     else return;
-    const target = roster[next];
+    const target = tabs[next];
     if (!target) return;
     event.preventDefault();
     view.onViewCharacter(target.characterId);
-    document.getElementById(tabId(target.characterId))?.focus();
+    event.currentTarget.ownerDocument.getElementById(tabId(target.characterId))?.focus();
   }
 
-  return (
-    <>
+  return outlet(
+    <section aria-labelledby={heading}>
+      <h2 id={heading}>{t("auth.switchSnapshotTitle")}</h2>
       {roster === undefined && <p role="status">{t("auth.loadingCharacters")}</p>}
       {roster === null && <p role="status">{t("auth.rosterUnavailable")}</p>}
       {roster && (
@@ -153,10 +170,10 @@ function CharacterLatestRows({
           role="tablist"
           aria-label={t("auth.switchSnapshotCharacters")}
         >
-          {roster.map(({ characterId, characterName }, index) => (
+          {tabs.map(({ characterId, characterName }, index) => (
             <button
               type="button"
-              key={characterId}
+              key={tabId(characterId)}
               id={tabId(characterId)}
               role="tab"
               aria-selected={viewedId === characterId}
@@ -176,11 +193,9 @@ function CharacterLatestRows({
       )}
       <div
         id={panelId}
-        {...(viewedId === undefined
-          ? {}
-          : { role: "tabpanel", "aria-labelledby": tabId(viewedId), tabIndex: 0 })}
+        {...(!roster ? {} : { role: "tabpanel", "aria-labelledby": tabId(viewedId), tabIndex: 0 })}
       >
-        {viewedId !== undefined && (
+        {viewedId !== null && (
           <>
             <ReportFeedControls
               filter={filter}
@@ -193,7 +208,7 @@ function CharacterLatestRows({
         )}
         <LatestRows rows={rows} universe={universe} systemId={systemId} filter={filter} />
       </div>
-    </>
+    </section>,
   );
 }
 
