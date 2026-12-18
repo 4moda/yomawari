@@ -19,7 +19,7 @@ Template parameters, defaults, resources, policies, and outputs are defined in t
 | [DynamoDB](ph/dynamodb-table.template.yaml)                      | `eve-yomawari-<Phase>-dynamodb-table`        | Pass the same-Phase `TableName` output to the runtime. The template does not provision the future connection index.                                                                                                                              |
 | [Session KMS key](ph/kms-session-token.template.yaml)            | `eve-yomawari-<Phase>-kms-session-token`     | Use the exact `SessionRefreshTokenKeyArn` output, not the mutable alias. Application permissions are separate.                                                                                                                                   |
 | [Fanout SQS/DLQ](ph/sqs-queue-fanout.template.yaml)              | `eve-yomawari-<Phase>-sqs-queue-fanout`      | No SNS subscription, send policy, or Lambda event source mapping is installed by the template.                                                                                                                                                   |
-| [API Lambda execution role](ph/iam-role-api.template.yaml)       | `eve-yomawari-<Phase>-iam-role`              | The role can write to the function's specific log streams, not create its log group or read application data. Scoped deploy-time `iam:PassRole` is separate.                                                                                     |
+| [API Lambda execution role](ph/iam-role-api.template.yaml)       | `eve-yomawari-<Phase>-iam-role`              | Use the same-Phase KMS key and secret ARNs supplied to the Lambda stack. Only scoped log delivery and API data operations are granted; deploy-time `iam:PassRole` is separate.                                                                    |
 | [API Lambda and log group](ph/lambda-function-api.template.yaml) | `eve-yomawari-<Phase>-lambda-function`       | Requires the execution role and real versioned ZIP exposing `index.handler` (Node.js 26, arm64). This stack does not publish a Lambda Version or Alias.                                                                                          |
 | [HTTP API](ph/apigateway-http.template.yaml)                     | `eve-yomawari-<Phase>-apigateway-http`       | Requires a published Version and matching same-Phase Alias. The default `execute-api` endpoint is disabled; an approved origin path, mapping, and edge configuration are still required.                                                         |
 
@@ -27,7 +27,7 @@ Template parameters, defaults, resources, policies, and outputs are defined in t
 
 Do not apply or expose a stack until its applicable gates are satisfied. Follow the [approved Phase settings](../docs/cloud/infrastructure-design.md#5-スタック間連携と設定管理) and [access boundaries](../docs/cloud/infrastructure-design.md#7-apiwebsocketcloudfront-とアクセス境界).
 
-- **API:** The source can build and smoke-test the API ZIP offline, and the template maps the [runtime configuration](#api-lambda-package). Scoped data grants, publishing, and live validation in `dev` are still required. Synthetic tests do not establish deployed wiring, IAM permissions, or live AWS behavior.
+- **API:** The source can build and smoke-test the API ZIP offline, and the templates specify [runtime configuration and role grants](#api-lambda-package). Publishing and live validation in `dev` still require separate authorization. See the [proposed private dev smoke](#proposed-private-dev-smoke).
 - **Logs:** Check for the function's existing log group before creating the Lambda stack. If present, import it or stop; do not delete and recreate it. Before enabling `prd`, confirm in `dev` that the role can create streams and deliver events to the pre-created group without `logs:CreateLogGroup`.
 - **HTTP origin:** Keep the API's default endpoint disabled. An API Gateway regional custom domain is still public; for `dev`, do not create its mapping or DNS record until direct requests are blocked by a verified origin guard. CloudFront Basic Auth alone does not guard the origin.
 - **Fanout:** Before connecting SNS or enabling the Lambda event source, check that `VisibilityTimeout` is at least six times the function timeout plus the maximum batching window, per [AWS Lambda/SQS guidance](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-configure.html). Raise visibility before raising the function timeout. Check the queue retention budget against dwell, retry, and redrive delays; a configured DLQ does not guarantee a message reaches it before source expiry.
@@ -83,13 +83,39 @@ For the Lambda stack, pass these inputs explicitly. Use the selected Phase's exi
 
 The stack rejects a table name that does not match `Phase`. The ARN formats alone cannot prove which Phase owns a key or secret; use the exact references from the selected Phase's configuration, with no fallback. Lambda supplies `AWS_REGION`. The client secret value comes from Secrets Manager at runtime and must never be placed in a template parameter, Lambda environment variable, output, artifact, or log.
 
-The execution role is still **log-only**. Before activating the API, review and grant only the data operations used by the packaged handlers:
+The execution role template grants only the data operations used by the packaged handlers, in addition to the existing scoped log-stream writes. Give the role stack the **same** `SessionRefreshTokenKeyArn` and `EveSsoClientSecretArn` as the function stack. The role constructs the exact Phase table ARN in its own account and Region:
 
 - `GetItem`, `PutItem`, `UpdateItem`, and `DeleteItem` on the selected DynamoDB table.
-- `Encrypt` and `Decrypt` on the selected session KMS key, constrained to the runtime's Phase encryption context.
+- `Encrypt` and `Decrypt` on the selected session KMS key, constrained to `Service=yomawari`, `Purpose=session-refresh-token`, and the selected `Phase`.
 - `GetSecretValue` for the exact selected Secrets Manager secret ARN.
 
 The publisher still needs to upload the versioned ZIP and publish the Lambda Version and Alias before API Gateway can invoke it. The invoke permission belongs to the HTTP API stack, not the function template. Neither the template source change nor the offline commands apply any of these changes.
+
+### Proposed private dev smoke
+
+This is a first-run check for a separately authorized operator, not a rollout decision. Keep the HTTP API mapping, DNS, public endpoint, and `prd` out of this check.
+
+1. Confirm the target AWS account and Region, `Phase=dev`, and the Phase data stack Outputs. Taiga supplies the public ID and complete ARN of the manually registered dev EVE secret. Never print the secret or use a `prd` reference. Review the proposed role and function change sets, including the pre-created log group and the exact same-Phase role/key/secret bindings.
+   Confirm that the secret uses the default Secrets Manager key. A [customer-managed secret key](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_GetSecretValue.html) needs separately reviewed permissions; the session KMS grant does not cover it.
+2. After explicit approval to apply and publish, use the versioned artifact bucket and a non-null ZIP object version. Publish a numbered **dev Lambda Version**. Do not create a public mapping or shift any alias traffic for this smoke. The operator needs separate permission to invoke that exact Version; the Lambda execution role does not grant that permission.
+3. Invoke `eve-yomawari-dev-api` privately with the numbered Version qualifier, not `$LATEST`. Use a synthetic HTTP API payload v2 event with no cookies or credentials (for example, save this as `health-event.json`):
+
+```json
+{
+  "version": "2.0",
+  "routeKey": "ANY /api/{proxy+}",
+  "rawPath": "/api/health",
+  "rawQueryString": "",
+  "headers": {},
+  "isBase64Encoded": false,
+  "requestContext": {
+    "domainName": "private-smoke.example.test",
+    "http": { "method": "GET", "path": "/api/health" }
+  }
+}
+```
+
+The invoke must have no `FunctionError`, and its Lambda response must have `statusCode: 200` and a body with `status: "ok"` and the exact packaged release tag. Confirm log delivery to the pre-created dev group without `logs:CreateLogGroup`. This cold-start check exercises runtime configuration and the Secrets Manager read. It does **not** exercise DynamoDB writes, KMS Encrypt/Decrypt, actual login/refresh, or exposure through API Gateway. Those need separately agreed follow-up checks, including the direct-origin guard before any browser access.
 
 ### Template and repository checks
 
