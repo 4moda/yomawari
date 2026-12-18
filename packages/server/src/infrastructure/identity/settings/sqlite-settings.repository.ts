@@ -3,9 +3,16 @@ import { z } from "zod";
 import { inject } from "../../../di/inject";
 import { injectable } from "../../../di/injectable";
 import type { SettingsRepository } from "../../../application/identity/settings-repository.port";
-import type { OwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
+import type { AccountId } from "@yomawari/shared/domain/identity/account.entity";
+import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import {
+  ownerIdForCharacter,
+  toOwnerId,
+  type OwnerId,
+} from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import {
   createSettings,
+  defaultSettings,
   ALERT_JUMPS_DEFAULT,
   REPORT_MINUTES_DEFAULT,
   type Settings,
@@ -46,32 +53,53 @@ export class SqliteSettingsRepository implements SettingsRepository {
 
   /** Rejects when a row of the current shape holds no valid settings (a bug, not a user error). */
   get(ownerId: OwnerId): Promise<Settings | null> {
-    return promised(() => {
-      const found = this.db.prepare("SELECT shape, body FROM settings WHERE id = ?").get(ownerId);
-      if (found === undefined) return null;
-      const row = rowSchema.parse(found);
-      if (row.shape !== SETTINGS_SHAPE) return null;
-      const body = bodySchema.parse(JSON.parse(row.body));
-      return createSettings({ ownerId, ...body });
-    });
+    return promised(() => this.read(ownerId));
   }
 
   put(settings: Settings): Promise<void> {
     return promised(() => {
-      const body: z.infer<typeof bodySchema> = {
-        intelChannels: [...settings.intelChannels],
-        watchRange: settings.watchRange,
-        locale: settings.locale,
-        reportMinutes: settings.reportMinutes,
-        alertJumps: settings.alertJumps,
-        alertSound: settings.alertSound,
-      };
       this.db
         .prepare(
           "INSERT OR REPLACE INTO settings (id, shape, body, expires_at) VALUES (?, ?, ?, NULL)",
         )
-        .run(settings.ownerId, SETTINGS_SHAPE, JSON.stringify(body));
+        .run(settings.ownerId, SETTINGS_SHAPE, bodyOf(settings));
     });
+  }
+
+  /** Called synchronously inside the new verified account's owning SQLite transaction. An existing
+   * row, even of an unknown shape, is never replaced or used as permission to read legacy settings. */
+  initializeAccount(accountId: AccountId, firstVerifiedCharacter: CharacterId): boolean {
+    const owner = localAccountSettingsOwner(accountId);
+    if (this.db.prepare("SELECT 1 FROM settings WHERE id = ?").get(owner)) return false;
+    const legacy = this.read(ownerIdForCharacter(firstVerifiedCharacter));
+    const initial =
+      legacy === null ? defaultSettings(owner) : createSettings({ ...legacy, ownerId: owner });
+    return (
+      this.db
+        .prepare(
+          `INSERT INTO settings (id, shape, body, expires_at)
+      VALUES (?, ?, ?, NULL) ON CONFLICT(id) DO NOTHING`,
+        )
+        .run(owner, SETTINGS_SHAPE, bodyOf(initial)).changes === 1
+    );
+  }
+
+  /** A not-yet-initialized account may not create a settings document by saving. */
+  updateAccount(accountId: AccountId, settings: Omit<Settings, "ownerId">): boolean {
+    return (
+      this.db
+        .prepare("UPDATE settings SET body = ? WHERE id = ? AND shape = ?")
+        .run(bodyOf(settings), localAccountSettingsOwner(accountId), SETTINGS_SHAPE).changes === 1
+    );
+  }
+
+  private read(ownerId: OwnerId): Settings | null {
+    const found = this.db.prepare("SELECT shape, body FROM settings WHERE id = ?").get(ownerId);
+    if (found === undefined) return null;
+    const row = rowSchema.parse(found);
+    if (row.shape !== SETTINGS_SHAPE) return null;
+    const body = bodySchema.parse(JSON.parse(row.body));
+    return createSettings({ ownerId, ...body });
   }
 
   delete(ownerId: OwnerId): Promise<void> {
@@ -79,6 +107,22 @@ export class SqliteSettingsRepository implements SettingsRepository {
       this.db.prepare("DELETE FROM settings WHERE id = ?").run(ownerId);
     });
   }
+}
+
+export function localAccountSettingsOwner(id: AccountId): OwnerId {
+  return toOwnerId(`account:${id}`);
+}
+
+function bodyOf(settings: Omit<Settings, "ownerId">): string {
+  const body: z.infer<typeof bodySchema> = {
+    intelChannels: [...settings.intelChannels],
+    watchRange: settings.watchRange,
+    locale: settings.locale,
+    reportMinutes: settings.reportMinutes,
+    alertJumps: settings.alertJumps,
+    alertSound: settings.alertSound,
+  };
+  return JSON.stringify(body);
 }
 
 /** Runs synchronous SQLite work as a promise, so its errors reject as a cloud store's would. */
