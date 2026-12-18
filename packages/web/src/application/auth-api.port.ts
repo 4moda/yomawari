@@ -18,7 +18,7 @@ export interface AuthApi {
   onlineRosterLocations?(
     signal: AbortSignal,
   ): Promise<ApiResult<AuthOnlineRosterLocationsResponse>>;
-  roster?(): Promise<ApiResult<AuthRosterResponse>>;
+  roster?(signal?: AbortSignal): Promise<ApiResult<AuthRosterResponse>>;
   selectCharacter?(request: AuthSelectCharacterRequest): Promise<SelectCharacterResult>;
   startAddCharacter?(): Promise<ApiResult<AuthAddCharacterStartResponse>>;
 }

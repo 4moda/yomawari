@@ -40,6 +40,24 @@ describe("AuthApiClient", () => {
     expect(fetchFn).toHaveBeenCalledWith("/api/v1/sessions/current/characters", undefined);
   });
 
+  it("uses a bounded same-origin roster read for an explicitly cancellable Feed view", async () => {
+    const controller = new AbortController();
+    const fetchFn = answering(200, { activeCharacterId: 91000001, characters: [] });
+    expect(await new AuthApiClient(fetchFn).roster(controller.signal)).toMatchObject({
+      kind: "ok",
+    });
+    expect(fetchFn.mock.calls[0]?.[0]).toBe("/api/v1/sessions/current/characters");
+    const init = fetchFn.mock.calls[0]?.[1];
+    expect(init).toMatchObject({
+      cache: "no-store",
+      credentials: "same-origin",
+      mode: "same-origin",
+      redirect: "error",
+    });
+    controller.abort();
+    expect(init?.signal?.aborted).toBe(true);
+  });
+
   it("requires the explicit bound static-map capability and validates online marker snapshots", async () => {
     const base = {
       ...loggedIn,

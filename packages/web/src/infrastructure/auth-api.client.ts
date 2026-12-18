@@ -133,17 +133,28 @@ export class AuthApiClient implements AuthApi {
     }
   }
 
-  roster(): Promise<ApiResult<AuthRosterResponse>> {
-    return this.readRoster(rosterSchema);
+  roster(signal?: AbortSignal): Promise<ApiResult<AuthRosterResponse>> {
+    return this.readRoster(
+      rosterSchema,
+      signal
+        ? {
+            cache: "no-store",
+            credentials: "same-origin",
+            mode: "same-origin",
+            redirect: "error",
+            signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+          }
+        : undefined,
+    );
   }
 
   startAddCharacter(): Promise<ApiResult<AuthAddCharacterStartResponse>> {
-    return this.readRoster(addCharacterSchema, "POST");
+    return this.readRoster(addCharacterSchema, { method: "POST" });
   }
 
-  private async readRoster<T>(schema: z.ZodType<T>, method?: "POST"): Promise<ApiResult<T>> {
+  private async readRoster<T>(schema: z.ZodType<T>, options?: RequestInit): Promise<ApiResult<T>> {
     try {
-      const response = await this.fetchFn(AUTH_ROSTER_PATH, method ? { method } : undefined);
+      const response = await this.fetchFn(AUTH_ROSTER_PATH, options);
       const body: unknown = await response.json();
       if (isApiErrorResponse(body)) return { kind: "error", code: body.error.code };
       const parsed = schema.safeParse(body);

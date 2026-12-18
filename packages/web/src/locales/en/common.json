@@ -275,6 +275,8 @@
     "switchStaticMapOnly": "Map and current location only. Feed, standings and Intel are not available in this preview.",
     "switchStaticMapWithSnapshot": "Map, current location and an unclassified snapshot only. Standings and Intel are not available in this preview.",
     "switchSnapshotTitle": "Unclassified latest reports",
+    "switchSnapshotCharacters": "Report character",
+    "switchSnapshotUnknownDistance": "Current location is unavailable. Showing newest reports without distance.",
     "switchSnapshotLoading": "Loading the latest snapshot…",
     "switchSnapshotUnavailable": "Could not load the latest snapshot.",
     "switchSnapshotEmpty": "No reports in the latest snapshot.",
