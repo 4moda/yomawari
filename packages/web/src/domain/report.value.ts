@@ -27,6 +27,8 @@ export interface IntelSighting extends Sighting {
   readonly id: string;
   /** A recent earlier fact, for display only. It says nothing about the current hull. */
   readonly previousHulls?: Readonly<Record<number, PreviousHullSighting>>;
+  /** UTC of the named, hull-omitted sighting, for optional Feed-only historical context. */
+  readonly hullOmittedAtUtc?: string;
 }
 
 export interface PreviousHullSighting {

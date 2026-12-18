@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import type { IntelHullEvidence } from "../../application/intel-hull-evidence.usecase";
 import { characterPortraitUrl, shipImageUrl } from "../../domain/portrait-url.service";
 import type { PreviousHullSighting, ReportPilot, ReportShip } from "../../domain/report.value";
 import { shipClass } from "../../domain/ship-class.service";
@@ -15,6 +16,7 @@ interface ParticipantRowProps {
   pilot: ReportPilot | null;
   ship: ReportShip;
   previousHull?: (PreviousHullSighting & { readonly systemName: string | undefined }) | undefined;
+  historicalHull?: IntelHullEvidence | undefined;
   /** How many of the ship, for a row without a pilot. */
   count?: number;
   /** Before the portrait: "by". */
@@ -41,6 +43,7 @@ export function ParticipantRow({
   pilot,
   ship,
   previousHull,
+  historicalHull,
   count = 1,
   lead,
   label,
@@ -56,11 +59,10 @@ export function ParticipantRow({
   const shipName = ship.shipName ?? t("report.unknownShip");
   const groups = [pilot?.corporationName, pilot?.allianceName].filter((n) => !!n);
   const unknown = styles.unknown ?? "";
+  const unknownHull =
+    ship.shipName === null && ship.shipTypeId === null && ship.shipGroupId === null;
   const prior =
-    previousHull !== undefined &&
-    ship.shipName === null &&
-    ship.shipTypeId === null &&
-    ship.shipGroupId === null
+    previousHull !== undefined && unknownHull
       ? {
           ship: previousHull.shipName,
           at: previousHull.at,
@@ -80,6 +82,24 @@ export function ParticipantRow({
           prior.place === "" ? "report.estimatedHullTitle" : "report.estimatedHullTitleInSystem",
           prior,
         );
+  const history =
+    historicalHull !== undefined && prior === null && unknownHull
+      ? {
+          ship: historicalHull.shipName,
+          share: new Intl.NumberFormat(i18n.language, { style: "percent" }).format(
+            historicalHull.percent / 100,
+          ),
+          sampleContext: t(
+            historicalHull.context === "single-attacker"
+              ? "report.oneAttackerSamples"
+              : "report.multiAttackerSamples",
+          ),
+          matching: historicalHull.matchingSamples,
+          total: historicalHull.samples,
+          minutes: historicalHull.windowMinutes,
+        }
+      : null;
+  const historyTitle = history === null ? null : t("report.historicalHullTitle", history);
 
   return (
     <li className={`${styles.row ?? ""} ${className ?? ""}`}>
@@ -100,10 +120,18 @@ export function ParticipantRow({
       </ZkillLink>
       <span
         className={`${styles.ship ?? ""} ${ship.shipName === null ? unknown : ""}`}
-        title={priorTitle ?? shipName}
+        title={priorTitle ?? historyTitle ?? shipName}
       >
         <ShipClassIcon shipClass={shipClass(ship.shipGroupId, ship.shipTypeId)} />
-        {prior === null ? (
+        {history !== null ? (
+          <span className={styles["ship-name"]}>
+            {t("report.historicalHull", { ship: history.ship, share: history.share })}{" "}
+            {t("report.historicalHullSupport", {
+              matching: history.matching,
+              total: history.total,
+            })}
+          </span>
+        ) : prior === null ? (
           <ZkillLink
             kind="ship"
             id={ship.shipTypeId}

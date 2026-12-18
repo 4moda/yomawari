@@ -78,6 +78,7 @@ interface State extends Said {
   readonly at: number;
   /** When what is said of the enemies was said: `at` can be a later line that named nobody. */
   readonly saidAt: number;
+  readonly saidAtUtc?: string;
   readonly acceptsPreviousHull: boolean;
   readonly id: string;
   readonly notVisible: boolean;
@@ -101,6 +102,7 @@ function newestBySystem(lines: readonly IntelLine[]): Map<number, State> {
         : {
             ...said,
             saidAt: at,
+            ...(line.reportedAtUtc === undefined ? {} : { saidAtUtc: line.reportedAtUtc }),
             acceptsPreviousHull: status === "sighting" && line.ships.length === 0,
           }),
       at,
@@ -200,6 +202,7 @@ function intelSighting(
   movedSince: (characterId: number, time: number) => boolean,
   getPreviousHull:
     ((characterId: number, namedAt: number) => PreviousHullSighting | null) | undefined,
+  clearedAt: number,
 ): IntelSighting | null {
   const { at, saidAt, id, notVisible } = state;
   const moved = (characterId: number) => movedSince(characterId, saidAt);
@@ -230,8 +233,9 @@ function intelSighting(
   }));
   // More ships than people left: which of them went cannot be told, so none are listed.
   const ships = shipCount(state.ships) > count ? [] : state.ships;
+  const unknownHullSighting = state.acceptsPreviousHull && !notVisible && saidAt > clearedAt;
   const historical =
-    state.acceptsPreviousHull && !notVisible && getPreviousHull
+    unknownHullSighting && getPreviousHull
       ? Object.fromEntries(
           stayed.flatMap(({ characterId }) => {
             const fact = getPreviousHull(characterId, saidAt);
@@ -247,6 +251,11 @@ function intelSighting(
     ships,
     pilots,
     ...(Object.keys(historical).length > 0 && { previousHulls: historical }),
+    ...(unknownHullSighting &&
+      pilots.length > 0 &&
+      state.saidAtUtc !== undefined && {
+        hullOmittedAtUtc: state.saidAtUtc,
+      }),
   };
 }
 
@@ -321,6 +330,7 @@ export function mergeReports(
               state,
               (characterId, time) => elsewhere(characterId, systemId, time),
               previous && ((characterId, namedAt) => previous(characterId, systemId, namedAt)),
+              cleared,
             );
       if (enemies === null && losses === null && sighting === null) return [];
       return [{ systemId, enemies, losses, ...(sighting && { intel: sighting }) }];

@@ -6,6 +6,7 @@ import type {
 } from "@yomawari/shared/activity";
 import type { ReportMinutes } from "@yomawari/shared/settings";
 import type { ApiResult } from "./map-api.port";
+import type { IntelHullEvidence, IntelHullTarget } from "./intel-hull-evidence.usecase";
 
 export interface KillReportSession {
   readonly characterId: number;
@@ -26,6 +27,7 @@ export interface KillReportUpdate {
   readonly blockedUntil: string | null;
   readonly liveKillIds: readonly number[];
   readonly read: ((minutes: ReportMinutes, now: number) => BrowserRecentKills) | null;
+  readonly estimateIntelHull?: (target: IntelHullTarget, now: number) => IntelHullEvidence | null;
 }
 
 /** The activity API as the universe map and the system panel need it. Implemented in infrastructure. */

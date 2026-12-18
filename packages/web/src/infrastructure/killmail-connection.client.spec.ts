@@ -144,6 +144,81 @@ beforeEach(() => vi.useFakeTimers({ now: Date.parse(AT) }));
 afterEach(() => vi.useRealTimers());
 
 describe("connectKillmails", () => {
+  it("offers historical hull evidence only while live with a separately dated snapshot", async () => {
+    const unverified = setup();
+    await unverified.connect();
+    expect(unverified.update()?.status).toBe("live");
+    expect(unverified.update()?.estimateIntelHull).toBeUndefined();
+    unverified.stop();
+
+    const verified = setup();
+    const response = snapshot(10);
+    response.headers.set("Date", new Date(AT).toUTCString());
+    verified.readLatest.mockResolvedValueOnce(response);
+    const socket = await verified.connect();
+    expect(verified.update()?.status).toBe("live");
+    expect(verified.update()?.estimateIntelHull).toBeTypeOf("function");
+    socket.event("close");
+    expect(verified.update()?.status).toBe("disconnected");
+    expect(verified.update()?.estimateIntelHull).toBeUndefined();
+    verified.stop();
+  });
+
+  it("accounts for cached response Age in historical evidence without changing normal display time", async () => {
+    const now = Date.parse(AT);
+    const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+    const target = {
+      systemId: 30000001,
+      characterId: SESSION.characterId,
+      sightedAt: now - 1000,
+      reportedHull: { shipTypeId: null, shipGroupId: null, shipName: null },
+    };
+    const publications = [5, 10, 15, 20, 25, 65].map((minutes, i) => ({
+      ...kill(i + 1, i + 1, ago(minutes)),
+      attackers: [{ ...pilot, characterId: SESSION.characterId, shipTypeId: 22456 }],
+    }));
+    // Use the same otherwise usable snapshot. Date alone would make even the cached copy
+    // appear within the freshness budget at receipt.
+    for (const age of [undefined, "0", "121", "-1", "1.5", "bogus", "999999999999999999999"]) {
+      const h = setup();
+      const headers = {
+        Date: new Date(AT).toUTCString(),
+        ...(age === undefined ? {} : { Age: age }),
+      };
+      h.readLatest.mockResolvedValueOnce(
+        Response.json(
+          {
+            v: 1,
+            generatedAt: AT,
+            lastSequence: publications.length,
+            names: { "22456": "Sabre" },
+            tickers: {},
+            killmails: publications,
+            coverage: {
+              since: ago(70),
+              collectingSince: ago(70),
+              updatedAt: AT,
+              caughtUp: true,
+              gaps: [],
+            },
+          },
+          { headers },
+        ),
+      );
+      await h.connect();
+      const update = h.update();
+      expect(update).toMatchObject({ status: "live", offset: 0 });
+      if (age === undefined || age === "0") {
+        expect(update?.estimateIntelHull?.(target, now)).toMatchObject({ shipName: "Sabre" });
+      } else if (age === "121") {
+        expect(update?.estimateIntelHull?.(target, now)).toBeNull();
+      } else {
+        expect(update?.estimateIntelHull).toBeUndefined();
+      }
+      h.stop();
+    }
+  });
+
   it("adopts publication order without letting a legacy response discard a buffered reset frame", async () => {
     const h = setup();
     h.readLatest.mockResolvedValueOnce(snapshot(10_000, [kill(10_000, 1)]));

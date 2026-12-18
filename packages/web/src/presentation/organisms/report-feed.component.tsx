@@ -177,6 +177,7 @@ export const ReportFeed = memo(function ReportFeed({
                       entry={entry}
                       system={system}
                       systemNames={systems}
+                      estimateIntelHull={state.intelFailed ? undefined : state.estimateIntelHull}
                       fresh={fresh.has(entry.systemId)}
                       onOpen={onOpen}
                     />

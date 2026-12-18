@@ -5,7 +5,7 @@ import {
 import type { ReportShip } from "../domain/report.value";
 import { newerPublishedKill, type PublishedKill } from "./system-kill-assembly.usecase";
 
-const WINDOW_MS = 60 * 60_000;
+export const INTEL_HULL_WINDOW_MS = 60 * 60_000;
 const BUCKET_MS = 5 * 60_000;
 const MIN_SAMPLES = 5;
 const MIN_PERCENT = 80;
@@ -24,13 +24,15 @@ export interface IntelHullEvidence {
   readonly windowMinutes: number;
 }
 
-interface Sighting {
+export interface IntelHullTarget {
   readonly systemId: number;
   readonly characterId: number | null;
   /** UTC milliseconds of the report that named this pilot, not a later nameless update. */
   readonly sightedAt: number;
   readonly reportedHull: ReportShip;
 }
+
+export type IntelHullEstimator = (sighting: IntelHullTarget) => IntelHullEvidence | null;
 
 interface Source {
   /** Decoded raw publications from latest and the exact system's history: no grouping/capping. */
@@ -82,7 +84,10 @@ function tally(buckets: ReadonlyMap<number, ReadonlySet<number>>) {
 }
 
 /** A cautious, read-only projection over already-loaded facts. No requests or history state. */
-export function estimateIntelHull(sighting: Sighting, source: Source): IntelHullEvidence | null {
+export function estimateIntelHull(
+  sighting: IntelHullTarget,
+  source: Source,
+): IntelHullEvidence | null {
   const { characterId, systemId, sightedAt, reportedHull } = sighting;
   if (
     !source.usable ||
@@ -106,7 +111,7 @@ export function estimateIntelHull(sighting: Sighting, source: Source): IntelHull
   for (const kill of byKill.values()) {
     const occurredAt = Date.parse(kill.occurredAt);
     const before = sightedAt - occurredAt;
-    if (kill.systemId !== systemId || !(before > 0 && before <= WINDOW_MS)) continue;
+    if (kill.systemId !== systemId || !(before > 0 && before <= INTEL_HULL_WINDOW_MS)) continue;
     const seen = observation(kill, characterId);
     if (seen === null || seen.hull === null) continue;
     const slot = Math.floor(occurredAt / BUCKET_MS);
@@ -145,7 +150,7 @@ export function estimateIntelHull(sighting: Sighting, source: Source): IntelHull
           matchingSamples,
           samples,
           percent: Math.round((matchingSamples * 100) / samples),
-          windowMinutes: WINDOW_MS / 60_000,
+          windowMinutes: INTEL_HULL_WINDOW_MS / 60_000,
         };
       }
     }
