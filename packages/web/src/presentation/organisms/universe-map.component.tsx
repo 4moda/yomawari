@@ -180,6 +180,8 @@ interface UniverseMapProps {
   pilots?: readonly Pilot[];
   /** Whether the map moves to the character when first located and whenever the system changes. */
   following?: boolean;
+  /** Explicit follow target system, independent of the player marker (null while unproven). */
+  followSystemId?: number | null;
   /** The follow toggle was pressed, or a drag moved the map away. */
   onFollowingChange?: (following: boolean) => void;
 }
@@ -496,6 +498,7 @@ function UniverseSvg({
   contactsMissing = false,
   following = false,
   onFollowingChange,
+  followSystemId,
 }: Omit<UniverseMapProps, "universe"> & { universe: UniverseFile }) {
   const { t } = useTranslation();
   const { width, height } = universe.universeMapBox;
@@ -668,10 +671,11 @@ function UniverseSvg({
   }, [systems, pilots]);
   // For the zoom's listeners, which are set up once. With no known place there is nothing to
   // follow, so a drag then leaves the user's choice alone.
+  const followTargetId = followSystemId === undefined ? playerId : followSystemId;
   const followRef = useRef({ following: false, onFollowingChange });
   useLayoutEffect(() => {
-    followRef.current = { following: following && playerId !== null, onFollowingChange };
-  }, [following, playerId, onFollowingChange]);
+    followRef.current = { following: following && followTargetId !== null, onFollowingChange };
+  }, [following, followTargetId, onFollowingChange]);
   // The system a right-click would act on is marked (TargetMarker), without rendering the map.
   const marker = useRef<TargetMarkerHandle>(null);
   // Where the mouse rests on the map, to mark anew when the map moves under it.
@@ -932,7 +936,7 @@ function UniverseSvg({
   // Follows the character: runs when it is first located, when its system changes and when
   // following is switched on, never otherwise. The zoom stays, unless it is too far out to see
   // the names around.
-  const followedId = following ? playerId : null;
+  const followedId = following ? followTargetId : null;
   useEffect(() => {
     const svg = svgRef.current;
     const system = systems.find(({ id }) => id === followedId);

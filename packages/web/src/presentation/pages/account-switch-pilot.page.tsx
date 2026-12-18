@@ -8,7 +8,7 @@ import {
 import type { LatestSnapshotSource } from "../../application/latest-snapshot.port";
 import type { KillRecord } from "../../domain/report.value";
 import type { Reports } from "../hooks/use-kill-reports.hook";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { rosterAnsiblex } from "../../domain/roster-ansiblex.service";
 import { jumpDistances } from "../../domain/jump-distance.service";
@@ -160,6 +160,7 @@ export function AccountSwitchPilotPage({
           characterFeedApi={onlineRoster && latestSnapshot ? auth.rosterApi : undefined}
           feedSuspended={pending || uncertain}
           feedLoggingOut={auth.loggingOut}
+          suspendFollow={uncertain || auth.loggingOut}
           location={location}
           snapshotSource={latestSnapshot ? latestSnapshotSource : undefined}
           verifiedEpoch={verifiedEpoch}
@@ -211,6 +212,7 @@ function StaticUniversePreview({
   generation,
   feedSuspended,
   feedLoggingOut,
+  suspendFollow,
 }: PreviewLocationProps & {
   readonly intelMirror: RosterIntelMirror | null;
   readonly snapshotSource: LatestSnapshotSource | undefined;
@@ -221,6 +223,7 @@ function StaticUniversePreview({
   readonly generation: number;
   readonly feedSuspended: boolean;
   readonly feedLoggingOut: boolean;
+  readonly suspendFollow: boolean;
 }) {
   const { t } = useTranslation();
   const universe = useUniverse();
@@ -231,7 +234,42 @@ function StaticUniversePreview({
       : undefined;
   const known = system !== undefined && location.kind === "located" ? location : null;
   const systemId = known?.systemId ?? null;
-  const centreOn = useMemo(() => (systemId === null ? null : { id: systemId }), [systemId]);
+  const centreOn = useMemo(
+    () => (systemId === null || rosterPilots !== undefined ? null : { id: systemId }),
+    [systemId, rosterPilots],
+  );
+  const [choosingFollow, setChoosingFollow] = useState(false);
+  const [follow, setFollow] = useState<Pilot | null>(null);
+  const chooserId = useId();
+  const followButton = useRef<HTMLButtonElement>(null);
+  const followMode = rosterPilots !== undefined;
+  const eligible =
+    universe.status === "ok"
+      ? (rosterPilots ?? []).filter((pilot) =>
+          universe.value.systems.some(({ id }) => id === pilot.systemId),
+        )
+      : [];
+  const followingPilot =
+    follow === null || suspendFollow
+      ? null
+      : (eligible.find(({ characterId }) => characterId === follow.characterId) ?? null);
+  if (follow !== null && (!followMode || suspendFollow)) setFollow(null);
+  if (choosingFollow && (!followMode || suspendFollow)) setChoosingFollow(false);
+  if (followingPilot !== null && followingPilot.systemId !== follow?.systemId) {
+    setFollow(followingPilot);
+    setPicked(followingPilot.systemId);
+  }
+  const pickedName =
+    universe.status === "ok"
+      ? universe.value.systems.find(({ id }) => picked === id)?.name
+      : undefined;
+
+  function chooseFollow(pilot: Pilot) {
+    setFollow(pilot);
+    setPicked(pilot.systemId);
+    setChoosingFollow(false);
+    followButton.current?.focus();
+  }
 
   return (
     <>
@@ -248,6 +286,59 @@ function StaticUniversePreview({
             : "auth.switchStaticMapWithSnapshot",
         )}
       </p>
+      {followMode && (
+        <div>
+          <button
+            ref={followButton}
+            type="button"
+            aria-expanded={choosingFollow}
+            aria-controls={chooserId}
+            disabled={follow === null && eligible.length === 0 && !choosingFollow}
+            onClick={() => {
+              if (follow !== null) setFollow(null);
+              else if (choosingFollow) setChoosingFollow(false);
+              else if (eligible.length === 1 && eligible[0]) chooseFollow(eligible[0]);
+              else setChoosingFollow(true);
+            }}
+          >
+            {t(follow === null ? "auth.rosterMapFollow" : "auth.rosterMapStopFollow")}
+          </button>
+          <div
+            id={chooserId}
+            hidden={!choosingFollow}
+            role="group"
+            aria-label={t("auth.rosterMapChooseFollow")}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                setChoosingFollow(false);
+                followButton.current?.focus();
+              }
+            }}
+          >
+            {eligible.map((pilot) => (
+              <button
+                key={pilot.characterId}
+                type="button"
+                onClick={() => {
+                  chooseFollow(pilot);
+                }}
+              >
+                {pilot.name}
+              </button>
+            ))}
+          </div>
+          {follow !== null ? (
+            <p role="status">
+              {t(
+                followingPilot === null ? "auth.rosterMapFollowPaused" : "auth.rosterMapFollowing",
+                { name: follow.name },
+              )}
+            </p>
+          ) : eligible.length === 0 ? (
+            <p>{t("auth.rosterMapFollowUnavailable")}</p>
+          ) : null}
+        </div>
+      )}
       <div className={styles.map}>
         <PreviewMap
           universe={universe}
@@ -256,10 +347,21 @@ function StaticUniversePreview({
           picked={picked}
           onPick={setPicked}
           centreOn={centreOn}
+          {...(followMode
+            ? {
+                followSystemId: followingPilot?.systemId ?? null,
+                onStopFollowing: () => {
+                  setFollow(null);
+                },
+              }
+            : {})}
           rosterPilots={rosterPilots}
           rosterBridges={rosterBridges}
         />
       </div>
+      {followMode && pickedName !== undefined && (
+        <p>{t("auth.rosterMapSelectedSystem", { system: pickedName })}</p>
+      )}
       {snapshotSource !== undefined &&
         (characterFeedApi?.roster
           ? !feedLoggingOut && (
@@ -359,6 +461,8 @@ function PreviewMap({
   picked,
   onPick,
   centreOn,
+  followSystemId,
+  onStopFollowing,
   rosterPilots,
   rosterBridges,
 }: {
@@ -368,6 +472,8 @@ function PreviewMap({
   readonly picked: number | null;
   readonly onPick: (id: number) => void;
   readonly centreOn: { readonly id: number } | null;
+  readonly followSystemId?: number | null;
+  readonly onStopFollowing?: () => void;
   readonly rosterPilots?: readonly Pilot[] | undefined;
   readonly rosterBridges?: ReturnType<typeof rosterAnsiblex> | undefined;
 }) {
@@ -380,6 +486,15 @@ function PreviewMap({
         : {})}
       selected={picked}
       centreOn={centreOn}
+      {...(followSystemId === undefined
+        ? {}
+        : {
+            followSystemId,
+            following: followSystemId !== null,
+            onFollowingChange: (following: boolean) => {
+              if (!following) onStopFollowing?.();
+            },
+          })}
       onPick={onPick}
       player={
         rosterPilots !== undefined || known === null

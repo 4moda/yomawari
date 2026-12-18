@@ -954,3 +954,101 @@ for (const kind of ["Picture-in-Picture", "popup"] as const) {
     await expect(page.getByRole("link", { name: /log in/i })).toBeVisible();
   });
 }
+
+test("chooses a verified online pilot to follow without changing the actor", async ({
+  page,
+  baseURL,
+}) => {
+  test.skip(
+    !switchFixture || !staticUniverseFixture || !onlineRosterFixture || !latestSnapshotFixture,
+    "Requires the offline roster map and Feed fixture",
+  );
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await keepRequestsLocal(page, baseURL);
+  await page.context().routeWebSocket("**/*", (socket) => socket.close());
+  const handle = "/api/v1/sessions/current/online-locations";
+  let online: readonly { characterId: number; characterName: string; systemId: number }[] | null =
+    null;
+  await page.route(
+    (url) => url.pathname === handle,
+    (route) =>
+      online === null
+        ? route.fallback()
+        : route.fulfill({
+            json: { observedAt: new Date().toISOString(), markers: online },
+          }),
+  );
+  const refresh = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.goto("/");
+  await page.getByRole("link", { name: /log in/i }).click();
+  const marker = page.getByTestId("pilot-marker");
+  const follow = page.getByRole("button", { name: "Follow", exact: true });
+  const stop = page.getByRole("button", { name: "Stop following" });
+  const choose = page.getByRole("group", { name: "Choose a character to follow" });
+  const map = page.getByRole("img", { name: "Universe map" });
+  const layer = map.locator("g").first();
+  await expect(marker).toHaveCount(1);
+  await follow.click();
+  await expect(page.getByText("Following Test Pilot.", { exact: true })).toBeVisible();
+  await expect(choose).toHaveCount(0);
+  await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
+  await stop.click();
+  const stoppedAt = await layer.getAttribute("transform");
+  await expect(layer).toHaveAttribute("transform", stoppedAt ?? "");
+
+  await page.getByLabel("Characters: Test Pilot").click();
+  await addSecond(page);
+  await expect(marker).toHaveCount(2);
+  const cookie = await currentCookie(page);
+  await follow.click();
+  await expect(choose.getByRole("button")).toHaveCount(2);
+  await choose.getByRole("button", { name: "Second Pilot" }).click();
+  await expect(page.getByText("Following Second Pilot.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Selected system: Amarr", { exact: true })).toBeVisible();
+  await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
+  await expect(page.getByLabel("Characters: Test Pilot")).toBeVisible();
+  expect(await currentCookie(page)).toBe(cookie);
+  await page.getByRole("tab", { name: "Second Pilot" }).click();
+  await expect(page.getByText("Following Second Pilot.", { exact: true })).toBeVisible();
+
+  const alpha = { characterId: 90000001, characterName: "Test Pilot", systemId: 30000142 };
+  const bravo = { characterId: 90000002, characterName: "Second Pilot", systemId: 30002187 };
+  const followedAt = await layer.getAttribute("transform");
+  online = [alpha];
+  await refresh();
+  await expect(marker).toHaveCount(1);
+  await expect(page.getByText(/Following Second Pilot is paused/)).toBeVisible();
+  await expect(layer).toHaveAttribute("transform", followedAt ?? "");
+  online = [alpha, { ...bravo, systemId: 30000144 }];
+  await refresh();
+  await expect(marker).toHaveCount(2);
+  await expect(page.getByText("Selected system: Perimeter", { exact: true })).toBeVisible();
+
+  await stop.click();
+  await follow.click();
+  await choose.getByRole("button", { name: "Test Pilot" }).click();
+  await expect(page.getByText("Selected system: Jita", { exact: true })).toBeVisible();
+  await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
+  const label = await map.getByText("Perimeter", { exact: true }).boundingBox();
+  if (label === null) throw new Error("Expected Perimeter label beside the followed location");
+  await page.mouse.click(label.x + label.width / 2, label.y - 9);
+  await expect(page.getByText("Selected system: Perimeter", { exact: true })).toBeVisible();
+  await refresh();
+  await expect(marker).toHaveCount(2);
+  await expect(page.getByText("Selected system: Perimeter", { exact: true })).toBeVisible();
+  const camera = await layer.getAttribute("transform");
+  await page.getByLabel("Characters: Test Pilot").click();
+  await page.getByRole("button", { name: "Switch to Second Pilot" }).click();
+  await expect(page.getByLabel("Characters: Second Pilot")).toBeVisible();
+  await expect(page.getByText("Following Test Pilot.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Selected system: Perimeter", { exact: true })).toBeVisible();
+  await expect(layer).toHaveAttribute("transform", camera ?? "");
+  await stop.click();
+  online = [];
+  await refresh();
+  await expect(marker).toHaveCount(0);
+  await expect(follow).toBeDisabled();
+  await expect(
+    page.getByText("No online character has a verified map location to follow."),
+  ).toBeVisible();
+});
