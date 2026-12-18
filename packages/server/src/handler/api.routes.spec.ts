@@ -658,6 +658,19 @@ describe("createApiRoutes", () => {
     expect(response.headers.get("cache-control")).toBe("private, max-age=300");
     expect(referenceData.profilesByName).toHaveBeenCalledWith(["Alpha", "Beta"]);
 
+    for (const [id, cookie, status] of [
+      [90000001, "s1", 200],
+      [90000002, "s1", 403],
+      [90000001, "stale", 401],
+    ] as const) {
+      const contacts = await app.request(`/api/v1/characters/${String(id)}/contact-lists`, {
+        headers: { cookie: `yomawari_session=${cookie}` },
+      });
+      expect(contacts.status).toBe(status);
+      expect(contacts.headers.get("cache-control")).toBe("no-store");
+    }
+    expect(referenceData.contacts).toHaveBeenCalledOnce();
+
     expect(await find("GET", DIPLOMACY_SOVEREIGNTY_PATH, table).handle(noCookies)).toMatchObject({
       status: 200,
       body: { sovereignties: [] },

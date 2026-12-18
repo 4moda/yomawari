@@ -245,7 +245,7 @@ test("intel reports are shown with the kills, on the map and in the feed (server
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
   await expect(map.getByText("3 pilots \u00b7 1:00")).toBeVisible();
   await expect(map.getByText("intel \u00b7 2:00 \u00b7 nv")).toBeVisible();
-  // If intel arrived after the first poll, the next poll clears the feed's new-report accent.
+  // The new-report accent expires even while the report clock is fixed.
   await expect(feed.locator("[data-fresh]")).toHaveCount(0, { timeout: 15_000 });
   await expect
     .poll(() =>

@@ -225,7 +225,7 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
     await feed.evaluate((el) => (el.parentElement?.scrollWidth ?? 0) - el.clientWidth),
   ).toBeLessThanOrEqual(0);
   await page.mouse.move(0, 0);
-  // The local age tick clears the highlight even when the socket is quiet.
+  // The highlight expires even when the socket is quiet.
   await page.clock.runFor(11_000);
   await expect(feed.locator("li[data-fresh]")).toHaveCount(0);
   await expect(page).toHaveScreenshot("report-feed-min-width.png", { fullPage: true });

@@ -1,6 +1,6 @@
 import type { UniverseSystem } from "@yomawari/shared/universe";
 import { PictureInPicture2 } from "lucide-react";
-import { memo, useId, useState } from "react";
+import { memo, type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type FeedFilter, feedEntries, sightingKeys } from "../../domain/report-feed.service";
 import { ageMinutes } from "../../domain/report.value";
@@ -34,30 +34,58 @@ function clockTime(time: number): string {
   return new Date(time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 }
 
-/**
- * The systems with something that was not in the answer before, to light them up until the next
- * one. None for the first answer: everything would be new.
- *
- * Goes by the whole `state`, new with each answer: its `reports` stay the same array while they say
- * the same.
- */
-function useFresh(state: Reports): ReadonlySet<number> {
-  const [seen, setSeen] = useState<{
-    state: Reports | null;
-    keys: ReadonlyMap<string, number> | null;
-    fresh: ReadonlySet<number>;
-  }>({ state: null, keys: null, fresh: new Set() });
-  // Set while rendering, not in an effect (react.dev: "You might not need an effect").
-  if (seen.state !== state) {
-    // Not before intel's first answer either, or everything it brings would light up.
-    const keys =
-      state.loaded && !state.intelPending ? sightingKeys(state.reports, state.records) : null;
-    const before = seen.keys;
-    const added =
-      before === null || keys === null ? [] : [...keys].filter(([key]) => !before.has(key));
-    setSeen({ state, keys, fresh: new Set(added.map(([, systemId]) => systemId)) });
+// Keep the border for one normal report-update interval, even if another source renders meanwhile.
+const FRESH_MS = 10_000;
+const NO_FRESH: ReadonlySet<number> = new Set();
+
+/** A fresh batch survives clock, standing and status updates without new sightings. */
+function useFresh(
+  { loaded, intelPending, records, reports }: Reports,
+  feed: RefObject<HTMLElement | null>,
+): ReadonlySet<number> {
+  const kills = useMemo(() => (loaded ? sightingKeys([], records) : null), [loaded, records]);
+  const intel = useMemo(
+    () => (loaded && !intelPending ? sightingKeys(reports, []) : null),
+    [loaded, intelPending, reports],
+  );
+  const [seen, setSeen] = useState({
+    kills,
+    intel,
+    fresh: NO_FRESH,
+  });
+
+  // Track each source's first answer as its baseline; late Intel must not hide a new live kill.
+  if (seen.kills !== kills || seen.intel !== intel) {
+    const fresh = new Set<number>();
+    for (const [before, next] of [
+      [seen.kills, kills],
+      [seen.intel, intel],
+    ] as const) {
+      if (before === null || next === null || before === next) continue;
+      for (const [key, systemId] of next) if (!before.has(key)) fresh.add(systemId);
+    }
+    setSeen({
+      kills,
+      intel,
+      fresh: !loaded ? NO_FRESH : fresh.size > 0 ? fresh : seen.fresh,
+    });
   }
-  return seen.fresh;
+
+  const { fresh } = seen;
+  useEffect(() => {
+    if (fresh === NO_FRESH) return;
+    // The visible Feed may be in a popup/PiP while the main page and its polling are hidden.
+    const owner = feed.current?.ownerDocument.defaultView;
+    if (!owner) return;
+    const timer = owner.setTimeout(() => {
+      setSeen((current) => (current.fresh === fresh ? { ...current, fresh: NO_FRESH } : current));
+    }, FRESH_MS);
+    return () => {
+      owner.clearTimeout(timer);
+    };
+  }, [feed, fresh]);
+
+  return fresh;
 }
 
 /**
@@ -65,7 +93,7 @@ function useFresh(state: Reports): ReadonlySet<number> {
  * know (still loading, left out, old data) and never that anywhere is safe. Only the list scrolls;
  * the controls and notes above it stay in sight.
  *
- * Everything comes in as props and it uses no window or document of its own, so it can also be
+ * It uses its rendered element to find the right window, so it can also be
  * drawn into another window (ADR 0016).
  *
  * Memoized: the page renders on every key typed into its search, and a full feed is slow to draw.
@@ -82,7 +110,8 @@ export const ReportFeed = memo(function ReportFeed({
 }: ReportFeedProps) {
   const { t } = useTranslation();
   const headingId = useId();
-  const fresh = useFresh(state);
+  const feed = useRef<HTMLElement>(null);
+  const fresh = useFresh(state, feed);
   const { reports, now, minutes, loaded, failed, historyFrom, truncated, personalized } = state;
   const { blockedUntil } = state;
   const { records } = state;
@@ -99,7 +128,7 @@ export const ReportFeed = memo(function ReportFeed({
   );
 
   return (
-    <section className={styles.feed} aria-labelledby={headingId}>
+    <section ref={feed} className={styles.feed} aria-labelledby={headingId}>
       <div className={styles.top}>
         <h2 id={headingId} className={styles.heading}>
           {t("feed.heading")}
