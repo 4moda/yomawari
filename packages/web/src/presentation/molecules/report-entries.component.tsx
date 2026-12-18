@@ -25,6 +25,8 @@ interface ReportEntriesProps {
   limit: number;
   /** Buttons show what is left out: kills past the limit, a line of friends (the feed). */
   expandable?: boolean;
+  /** The normal Feed already holds this map; omit for views that don't show previous hulls. */
+  previousSystemNames?: ReadonlyMap<number, { readonly name: string }> | undefined;
 }
 
 /**
@@ -32,7 +34,13 @@ interface ReportEntriesProps {
  * the newer first, all in the same rows. A pilot whom a kill names has no intel row. The items
  * are siblings, laid out by the parent.
  */
-export function ReportEntries({ intel, kills, limit, expandable = false }: ReportEntriesProps) {
+export function ReportEntries({
+  intel,
+  kills,
+  limit,
+  expandable = false,
+  previousSystemNames,
+}: ReportEntriesProps) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const hidden = Math.max(0, kills.length - limit);
@@ -87,17 +95,35 @@ export function ReportEntries({ intel, kills, limit, expandable = false }: Repor
     return (
       <div key="intel" className={styles.intel}>
         <ul className={styles.list} aria-label={hint}>
-          {rows.map((row, i) => (
-            <ParticipantRow
-              key={row.kind === "pilot" ? (row.pilot.characterId ?? i) : String(shipKey(row.ship))}
-              pilot={row.kind === "pilot" ? row.pilot : null}
-              ship={row.kind === "pilot" ? row.pilot : row.ship}
-              count={row.count}
-              label={i === 0 ? label : null}
-              mark={i === 0 ? mark : null}
-              age={i === 0 ? age : null}
-            />
-          ))}
+          {rows.map((row, i) => {
+            const previous =
+              previousSystemNames !== undefined &&
+              row.kind === "pilot" &&
+              row.pilot.characterId !== null
+                ? intel.previousHulls?.[row.pilot.characterId]
+                : undefined;
+            return (
+              <ParticipantRow
+                key={
+                  row.kind === "pilot" ? (row.pilot.characterId ?? i) : String(shipKey(row.ship))
+                }
+                pilot={row.kind === "pilot" ? row.pilot : null}
+                ship={row.kind === "pilot" ? row.pilot : row.ship}
+                previousHull={
+                  previous
+                    ? {
+                        ...previous,
+                        systemName: previousSystemNames?.get(previous.systemId)?.name,
+                      }
+                    : undefined
+                }
+                count={row.count}
+                label={i === 0 ? label : null}
+                mark={i === 0 ? mark : null}
+                age={i === 0 ? age : null}
+              />
+            );
+          })}
           {rows.length === 0 && (
             <ParticipantRow pilot={null} ship={NO_SHIP} label={label} mark={mark} age={age} />
           )}

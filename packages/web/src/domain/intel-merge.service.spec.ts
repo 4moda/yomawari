@@ -45,6 +45,136 @@ const merge = (lines: IntelLine[], kills: Report[] = []) =>
 /** The intel of the only report. */
 const intelOf = (lines: IntelLine[]) => merge(lines)[0]?.intel;
 
+describe("previous explicit Intel hulls", () => {
+  const now = 10 * 60_000;
+  const previous = line(now - 2 * 60_000, {
+    pilots: [named(1)],
+    ships: [{ ...SABRE, count: 1 }],
+    reportedAtUtc: "2026-12-18T10:01:30Z",
+  });
+  const next = line(now - 30_000, { systemId: 2, pilots: [named(1)], count: 2 });
+  const current = (
+    lines: IntelLine[],
+    confirmedLosses: readonly {
+      at?: number;
+      lossAtUtc: number;
+      victim: { characterId: number };
+    }[] = [],
+    clock = now,
+  ) =>
+    mergeReports([], lines, seeIntel(new Map(), lines, 0), {
+      now: clock,
+      confirmedLosses,
+    }).find(({ systemId }) => systemId === 2)?.intel;
+
+  it("carries one exact prior fact without making it the current hull or changing counts", () => {
+    const result = current([next, previous]);
+    expect(result).toMatchObject({
+      count: 3,
+      ships: [],
+      pilots: [{ characterId: 1, shipName: null, shipTypeId: null }],
+      previousHulls: {
+        1: { shipName: "Sabre", systemId: 1, reportedAtUtc: "2026-12-18T10:01:30Z" },
+      },
+    });
+  });
+
+  it("uses per-pilot facts only when a multi-pilot report lists no hulls at all", () => {
+    const second = { ...previous, pilots: [named(2)], ships: [{ ...LOKI, count: 1 }] };
+    const group = { ...next, pilots: [named(1), named(2), named(3)] };
+    const hints = current([previous, second, group])?.previousHulls;
+    expect(hints).toMatchObject({ 1: { shipName: "Sabre" }, 2: { shipName: "Loki" } });
+    expect(hints?.[3]).toBeUndefined();
+    expect(
+      current([previous, second, { ...group, ships: [{ ...SABRE, count: 1 }] }])?.previousHulls,
+    ).toBeUndefined();
+  });
+
+  it("never treats ambiguous or no-visual lines as previous facts or overrides a present current hull", () => {
+    for (const rejected of [
+      { ...previous, count: 1 },
+      { ...previous, pilots: [named(1), named(2)] },
+      { ...previous, pilots: [{ ...named(2), name: named(1).name }] },
+      { ...previous, status: "notVisible" as const },
+      { ...previous, status: "clear" as const },
+    ]) {
+      expect(current([rejected, next])?.previousHulls).toBeUndefined();
+    }
+    for (const withheld of [
+      { ...next, pilots: [named(1), named(2, true)], ships: [{ ...LOKI, count: 1 }] },
+      { ...next, ships: [{ ...LOKI, count: 1 }] },
+      { ...next, status: "notVisible" as const },
+    ]) {
+      expect(current([previous, withheld])?.previousHulls).toBeUndefined();
+    }
+    expect(
+      current([previous, { ...next, count: null, ships: [{ ...LOKI, count: 1 }] }])?.pilots[0],
+    ).toMatchObject({ shipName: "Loki" });
+  });
+
+  it("never renews the timestamp from ship-omitted repeats or nameless updates, and expires the fact", () => {
+    const nameless = line(now - 10_000, { systemId: 2 });
+    const omitted = line(now - 5000, { systemId: 2, pilots: [named(1)] });
+    for (const recent of [nameless, omitted]) {
+      expect(current([previous, next, recent])?.previousHulls).toEqual(
+        current([previous, next])?.previousHulls,
+      );
+      expect(
+        current([previous, next, recent], [], now + 3 * 60_000)?.previousHulls,
+      ).toBeUndefined();
+    }
+  });
+
+  it("drops earlier facts across a clear or same-time ambiguity", () => {
+    const newer = {
+      ...previous,
+      at: previous.at + 5000,
+      systemId: 3,
+      ships: [{ ...LOKI, count: 1 }],
+    };
+    expect(current([previous, newer, next])?.previousHulls).toMatchObject({
+      1: { shipName: "Loki", systemId: 3 },
+    });
+    expect(current([previous, { ...newer, at: previous.at }, next])?.previousHulls).toBeUndefined();
+    expect(
+      current([previous, newer, line(now - 50_000, { systemId: 3, status: "clear" }), next])
+        ?.previousHulls,
+    ).toBeUndefined();
+    expect(
+      current([previous, next, line(now - 20_000, { systemId: 2, status: "clear" })])
+        ?.previousHulls,
+    ).toBeUndefined();
+    expect(current([{ ...previous, systemId: 2 }, next])?.previousHulls).toBeUndefined();
+  });
+
+  it("compares exact-character losses in raw UTC, rejecting same-second ambiguous losses", () => {
+    const before = Date.parse("2026-12-18T10:01:29.990Z");
+    const sameSecond = Date.parse("2026-12-18T10:01:30.010Z");
+    const after = Date.parse("2026-12-18T10:03:35Z");
+    // Apparent display-clock order is reversed in both cases due to independent corrections.
+    expect(
+      current(
+        [previous, next],
+        [{ at: previous.at + 5000, lossAtUtc: before, victim: { characterId: 1 } }],
+      )?.previousHulls,
+    ).toBeDefined();
+    for (const lossAtUtc of [sameSecond, after]) {
+      expect(
+        current(
+          [previous, next],
+          [{ at: previous.at - 5000, lossAtUtc, victim: { characterId: 1 } }],
+        )?.previousHulls,
+      ).toBeUndefined();
+      expect(
+        current(
+          [previous, next],
+          [{ at: previous.at - 5000, lossAtUtc, victim: { characterId: 2 } }],
+        )?.previousHulls,
+      ).toBeDefined();
+    }
+  });
+});
+
 describe("mergeReports: what one line says", () => {
   it.each([
     ["names", { pilots: [named(1), named(2)] }, 2],

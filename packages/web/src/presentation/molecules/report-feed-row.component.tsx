@@ -13,6 +13,7 @@ const ROW_KILLS = 3;
 interface ReportFeedRowProps {
   entry: FeedEntry;
   system: Pick<UniverseSystem, "name" | "securityStatus" | "securityBand">;
+  systemNames?: ReadonlyMap<number, { readonly name: string }> | undefined;
   /** New since the answer before: lit up for a moment. */
   fresh: boolean;
   onOpen: (systemId: number) => void;
@@ -22,7 +23,7 @@ interface ReportFeedRowProps {
  * One system of the feed. The whole row is clickable, since a button cannot hold the lists itself:
  * the system's button is the keyboard's way, and its click reaches the row like any other.
  */
-function Row({ entry, system, fresh, onOpen }: ReportFeedRowProps) {
+function Row({ entry, system, systemNames, fresh, onOpen }: ReportFeedRowProps) {
   const { t } = useTranslation();
   const { systemId, kills, intel, jumps } = entry;
 
@@ -49,7 +50,13 @@ function Row({ entry, system, fresh, onOpen }: ReportFeedRowProps) {
           format={(age) => (jumps === null ? age : t("feed.jumpsAge", { count: jumps, age }))}
         />
       </p>
-      <ReportEntries intel={intel} kills={kills} limit={ROW_KILLS} expandable />
+      <ReportEntries
+        intel={intel}
+        kills={kills}
+        limit={ROW_KILLS}
+        expandable
+        previousSystemNames={systemNames}
+      />
     </li>
   );
 }
@@ -68,6 +75,7 @@ export const ReportFeedRow = memo(Row, (before, after) => {
     a.kills.length === b.kills.length &&
     a.kills.every((kill, i) => kill === b.kills[i]) &&
     before.system === after.system &&
+    before.systemNames === after.systemNames &&
     before.fresh === after.fresh &&
     before.onOpen === after.onOpen
   );

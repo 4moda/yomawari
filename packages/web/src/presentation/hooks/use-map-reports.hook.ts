@@ -15,8 +15,15 @@ export function useMapReports(kills: Reports, intel: Intel | null): Reports {
     () =>
       intel === null
         ? kills.reports
-        : currentReports(mergeReports(kills.reports, intel.lines, intel.seen), now, kills.minutes),
-    [kills.reports, kills.minutes, intel, now],
+        : currentReports(
+            mergeReports(kills.reports, intel.lines, intel.seen, {
+              now,
+              confirmedLosses: kills.records,
+            }),
+            now,
+            kills.minutes,
+          ),
+    [kills.reports, kills.records, kills.minutes, intel, now],
   );
   // Set while rendering, not in an effect (react.dev: "You might not need an effect").
   const [shared, setShared] = useState(merged);
