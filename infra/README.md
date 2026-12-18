@@ -10,18 +10,20 @@ Plain CloudFormation templates for yomawari. This page is an operator guide for 
 
 Template parameters, defaults, resources, policies, and outputs are defined in the linked YAML. Common stacks do not take a Phase; Phase stacks require `Phase=dev` or `Phase=prd` matching the stack name.
 
-| Template                                                         | Stack name                                   | Before using it                                                                                                                                                                                                                                  |
-| ---------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [CI IAM/OIDC](cmn/iam-role-ci.template.yaml)                     | `eve-yomawari-cmn-iam-role-ci`               | Check for the account's existing GitHub OIDC provider; reuse it via `ExistingGitHubOidcProviderArn` if present. Verify the repository's OIDC subject and audience. The deploy roles have trust policies but no deployment grants.                |
-| [Artifacts S3](cmn/s3-bucket.template.yaml)                      | `eve-yomawari-cmn-s3-bucket`                 | Read `ArtifactsBucketName` from its Outputs for versioned deployment bundles. Do not expire files still needed for promotion or rollback.                                                                                                        |
-| [AWS Budgets alert](cmn/budgets-budget-cost-alert.template.yaml) | `eve-yomawari-cmn-budgets-budget-cost-alert` | If retaining the B1 manual budget, skip this stack. Otherwise opt in only after coordinating the handover and activating the cost allocation tags. Supply the notification address outside the repository. This is an alert, not a spending cap. |
-| [Web origin S3](ph/s3-web.template.yaml)                         | `eve-yomawari-<Phase>-s3-web`                | The bucket is private. CloudFront OAC read permissions must be wired to the exact distribution before it can serve assets.                                                                                                                       |
-| [DynamoDB](ph/dynamodb-table.template.yaml)                      | `eve-yomawari-<Phase>-dynamodb-table`        | Pass the same-Phase `TableName` output to the runtime. The template does not provision the future connection index.                                                                                                                              |
-| [Session KMS key](ph/kms-session-token.template.yaml)            | `eve-yomawari-<Phase>-kms-session-token`     | Use the exact `SessionRefreshTokenKeyArn` output, not the mutable alias. Application permissions are separate.                                                                                                                                   |
-| [Fanout SQS/DLQ](ph/sqs-queue-fanout.template.yaml)              | `eve-yomawari-<Phase>-sqs-queue-fanout`      | No SNS subscription, send policy, or Lambda event source mapping is installed by the template.                                                                                                                                                   |
-| [API Lambda execution role](ph/iam-role-api.template.yaml)       | `eve-yomawari-<Phase>-iam-role`              | Use the same-Phase KMS key and secret ARNs supplied to the Lambda stack. Only scoped log delivery and API data operations are granted; deploy-time `iam:PassRole` is separate.                                                                    |
-| [API Lambda and log group](ph/lambda-function-api.template.yaml) | `eve-yomawari-<Phase>-lambda-function`       | Requires the execution role and real versioned ZIP exposing `index.handler` (Node.js 26, arm64). This stack does not publish a Lambda Version or Alias.                                                                                          |
-| [HTTP API](ph/apigateway-http.template.yaml)                     | `eve-yomawari-<Phase>-apigateway-http`       | Requires a published Version and matching same-Phase Alias. The default `execute-api` endpoint is disabled; an approved origin path, mapping, and edge configuration are still required.                                                         |
+| Template                                                         | Stack name                                             | Before using it                                                                                                                                                                                                                                  |
+| ---------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [CI IAM/OIDC](cmn/iam-role-ci.template.yaml)                     | `eve-yomawari-cmn-iam-role-ci`                         | Check for the account's existing GitHub OIDC provider; reuse it via `ExistingGitHubOidcProviderArn` if present. Verify the repository's OIDC subject and audience. The deploy roles have trust policies but no deployment grants.                |
+| [Artifacts S3](cmn/s3-bucket.template.yaml)                      | `eve-yomawari-cmn-s3-bucket`                           | Read `ArtifactsBucketName` from its Outputs for versioned deployment bundles. Do not expire files still needed for promotion or rollback.                                                                                                        |
+| [AWS Budgets alert](cmn/budgets-budget-cost-alert.template.yaml) | `eve-yomawari-cmn-budgets-budget-cost-alert`           | If retaining the B1 manual budget, skip this stack. Otherwise opt in only after coordinating the handover and activating the cost allocation tags. Supply the notification address outside the repository. This is an alert, not a spending cap. |
+| [Web origin S3](ph/s3-web.template.yaml)                         | `eve-yomawari-<Phase>-s3-web`                          | The bucket is private. CloudFront OAC read permissions must be wired to the exact distribution before it can serve assets.                                                                                                                       |
+| [DynamoDB](ph/dynamodb-table.template.yaml)                      | `eve-yomawari-<Phase>-dynamodb-table`                  | Pass the same-Phase `TableName` output to the runtime. The template does not provision the future connection index.                                                                                                                              |
+| [Session KMS key](ph/kms-session-token.template.yaml)            | `eve-yomawari-<Phase>-kms-session-token`               | Use the exact `SessionRefreshTokenKeyArn` output, not the mutable alias. Application permissions are separate.                                                                                                                                   |
+| [Fanout SQS/DLQ](ph/sqs-queue-fanout.template.yaml)              | `eve-yomawari-<Phase>-sqs-queue-fanout`                | No SNS subscription, send policy, or Lambda event source mapping is installed by the template.                                                                                                                                                   |
+| [API Lambda execution role](ph/iam-role-api.template.yaml)       | `eve-yomawari-<Phase>-iam-role`                        | Use the same-Phase KMS key and secret ARNs supplied to the Lambda stack. Only scoped log delivery and API data operations are granted; deploy-time `iam:PassRole` is separate.                                                                   |
+| [API Lambda and log group](ph/lambda-function-api.template.yaml) | `eve-yomawari-<Phase>-lambda-function`                 | Requires the execution role and real versioned ZIP exposing `index.handler` (Node.js 26, arm64). This stack does not publish a Lambda Version or Alias.                                                                                          |
+| [API Version](ph/lambda-version-api.template.yaml)               | `eve-yomawari-<Phase>-lambda-version-api-<release-id>` | One immutable release per stack; create after Function updates complete.                                                                                                                                                                         |
+| [API Alias](ph/lambda-alias-api.template.yaml)                   | `eve-yomawari-<Phase>-lambda-alias-api`                | Stable live routing; separate approved Canary change sets.                                                                                                                                                                                       |
+| [HTTP API](ph/apigateway-http.template.yaml)                     | `eve-yomawari-<Phase>-apigateway-http`                 | Requires a published Version and matching same-Phase Alias. The default `execute-api` endpoint is disabled; an approved origin path, mapping, and edge configuration are still required.                                                         |
 
 ## Activation gates
 
@@ -74,14 +76,14 @@ The existing CI `build` check runs the workspace build, then packages and extrac
 
 For the Lambda stack, pass these inputs explicitly. Use the selected Phase's existing stack Outputs, without CloudFormation Exports or a duplicate SSM entry:
 
-| Lambda stack input | Lambda environment key | Value |
-| --- | --- | --- |
-| `Phase` | `YOMAWARI_PHASE` | `dev` or `prd` |
-| `WebOrigin` | `YOMAWARI_WEB_ORIGIN` | HTTPS browser origin for that Phase, without a path |
-| `EveSsoClientId` | `EVE_SSO_CLIENT_ID` | Public ID of that Phase's registered EVE application |
-| `DynamoDbTableName` | `YOMAWARI_DYNAMODB_TABLE_NAME` | DynamoDB stack's `TableName` output |
-| `SessionRefreshTokenKeyArn` | `YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN` | KMS stack's `SessionRefreshTokenKeyArn` output, not an alias |
-| `EveSsoClientSecretArn` | `EVE_SSO_CLIENT_SECRET_ARN` | Complete same-Phase Secrets Manager ARN, including its generated suffix |
+| Lambda stack input          | Lambda environment key                   | Value                                                                   |
+| --------------------------- | ---------------------------------------- | ----------------------------------------------------------------------- |
+| `Phase`                     | `YOMAWARI_PHASE`                         | `dev` or `prd`                                                          |
+| `WebOrigin`                 | `YOMAWARI_WEB_ORIGIN`                    | HTTPS browser origin for that Phase, without a path                     |
+| `EveSsoClientId`            | `EVE_SSO_CLIENT_ID`                      | Public ID of that Phase's registered EVE application                    |
+| `DynamoDbTableName`         | `YOMAWARI_DYNAMODB_TABLE_NAME`           | DynamoDB stack's `TableName` output                                     |
+| `SessionRefreshTokenKeyArn` | `YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN` | KMS stack's `SessionRefreshTokenKeyArn` output, not an alias            |
+| `EveSsoClientSecretArn`     | `EVE_SSO_CLIENT_SECRET_ARN`              | Complete same-Phase Secrets Manager ARN, including its generated suffix |
 
 The stack rejects a table name that does not match `Phase`. The ARN formats alone cannot prove which Phase owns a key or secret; use the exact references from the selected Phase's configuration, with no fallback. Lambda supplies `AWS_REGION`. The client secret value comes from Secrets Manager at runtime and must never be placed in a template parameter, Lambda environment variable, output, artifact, or log.
 
@@ -119,20 +121,9 @@ This is a first-run check for a separately authorized operator, not a rollout de
 
 The invoke must have no `FunctionError`, and its Lambda response must have `statusCode: 200` and a body with `status: "ok"` and the exact packaged release tag. Confirm log delivery to the pre-created dev group without `logs:CreateLogGroup`. This cold-start check exercises runtime configuration and the Secrets Manager read. It does **not** exercise DynamoDB writes, KMS Encrypt/Decrypt, actual login/refresh, or exposure through API Gateway. Those need separately agreed follow-up checks, including the direct-origin guard before any browser access.
 
-### Template and repository checks
-
-The [CI workflow](../.github/workflows/ci.yml) pins `cfn-lint` and checks the templates without AWS credentials. To run the repository checks and validate the current flat template directories with that same linter version:
-
-```bash
-mise exec -- yarn check
-cfn-lint --regions ap-northeast-1 -- infra/cmn/*.template.yaml infra/ph/*.template.yaml
-```
-
-Offline linting and synthetic runtime tests are not evidence that a change set was applied, that an origin is protected, or that AWS service integrations work.
-
 ### CloudFormation-owned Lambda releases
 
-Use `ph/lambda-version-api.template.yaml` for each immutable API release, in a
+Use [the Version template](ph/lambda-version-api.template.yaml) for each immutable API release, in a
 stack named `eve-yomawari-<Phase>-lambda-version-api-<release-id>`. Use a
 stack-name-safe release ID (replace dots in the release tag with hyphens).
 Keep the actual, unmodified tag in `ReleaseTag`; `ApiPackageCodeSha256` is the
@@ -148,7 +139,7 @@ Use Outputs.ApiVersionArn or ApiVersionNumber for the qualified private smoke.
 Do not call PublishVersion directly. Reuse an existing release stack on retry;
 do not mutate its inputs or replace it with another release.
 
-The separate `ph/lambda-alias-api.template.yaml` stack owns Canary routing,
+The separate [Alias template](ph/lambda-alias-api.template.yaml) stack owns Canary routing,
 promotion and rollback. Do not mutate CFN-owned aliases with direct Lambda APIs.
 No alias, invocation permission, public mapping or deployment workflow is added by
 this Version template. Only after successful promotion, protect the latest three
@@ -158,7 +149,6 @@ The template deliberately does not Retain orphaned versions. Release cleanup and
 release orchestration automation remain B3 work; do not delete the Function stack as
 part of release cleanup. Neither a template nor offline lint proves live deployment.
 
-
 ### Alias transitions (separately approved rollout)
 
 Use stable stack `eve-yomawari-<Phase>-lambda-alias-api`. Verify both Version
@@ -166,12 +156,12 @@ outputs belong to the same account, Region, function and Phase. Never use
 `$LATEST`. Feed `ApiLambdaAliasName` into the existing HTTP API template.
 Review and execute each transition as an Alias stack change set:
 
-| Transition | PrimaryVersion | CanaryVersion | CanaryWeight |
-| --- | --- | --- | --- |
-| Baseline | old | empty | 0 |
-| Canary | old | new | reviewed fraction, e.g. 0.1 |
-| Promotion | new | empty | 0 |
-| Rollback | old | empty | 0 |
+| Transition | PrimaryVersion | CanaryVersion | CanaryWeight                |
+| ---------- | -------------- | ------------- | --------------------------- |
+| Baseline   | old            | empty         | 0                           |
+| Canary     | old            | new           | reviewed fraction, e.g. 0.1 |
+| Promotion  | new            | empty         | 0                           |
+| Rollback   | old            | empty         | 0                           |
 
 Wait for each stack update to finish. Never run competing releases or prune
 versions while a rollout is in flight. The template only declares routing: it
@@ -179,3 +169,14 @@ does not implement health checks, timers or approval. Preserve dev's one-minute
 observation and prd's Taiga-only manual promotion; orchestration is future B3
 work. CodeDeploy/SAM are not used in this implementation; never give two controllers
 ownership of the same Alias. Private Version smoke does not require this stack.
+
+### Template and repository checks
+
+The [CI workflow](../.github/workflows/ci.yml) pins `cfn-lint` and checks the templates without AWS credentials. To run the repository checks and validate the current flat template directories with that same linter version:
+
+```bash
+mise exec -- yarn check
+cfn-lint --regions ap-northeast-1 -- infra/cmn/*.template.yaml infra/ph/*.template.yaml
+```
+
+Offline linting and synthetic runtime tests are not evidence that a change set was applied, that an origin is protected, or that AWS service integrations work.

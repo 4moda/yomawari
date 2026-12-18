@@ -128,13 +128,8 @@ AWS 実環境への適用と GitHub Environment の変更はソース整備と�
 - [S2 / #208](https://github.com/4moda/yomawari/issues/208) の 7 日間の R2Z2 送信元 IP 検証は、B4 の Feed ランタイム導入前のゲートとする。
 - 適用する場合は既存・旧スタックと保持された資源を確認し、承認された変更セットを `cmn` → `dev` → `prd` の順に適用する。具体的な確認手順は [インフラ運用手順](../../infra/README.md) に従う。
 
-## CloudFormation release ownership (2026-12-18)
+## CloudFormation によるリリース管理（2026-12-18）
 
-Lambda Version is managed by `infra/ph/lambda-version-api.template.yaml`, one
-immutable release stack per Phase and release. The Function and its LogGroup stay
-in the existing Function stack. `infra/ph/lambda-alias-api.template.yaml` owns the stable Alias
-and its weighted routing too, rather than direct PublishVersion/UpdateAlias calls.
-Wait for Function updates and serialize releases; CodeSha256 checks the ZIP only,
-not configuration. Keep the newest three versions and all alias-referenced versions
-before deleting eligible release stacks. Release orchestration, approval and rollback
-execution remain unimplemented; no AWS resources have been applied.
+Lambda Version は `infra/ph/lambda-version-api.template.yaml` を使い、Phase・リリースごとの独立スタックで管理する。Function と LogGroup は既存の Function スタックに残す。`infra/ph/lambda-alias-api.template.yaml` の安定した Alias スタックが重み付けを管理し、PublishVersion / UpdateAlias の直接実行や CodeDeploy との二重管理は行わない。
+
+Function の更新完了を待ち、Phase ごとのリリースを直列化する。CodeSha256 が検証するのは ZIP の一致だけであり、設定の同時変更は防げない。直近 3 版とすべての Alias が参照する版を保護した上で、不要な Version スタックを削除する。承認・観察時間・ヘルスチェック・切り戻しを実行する自動化は B3 の残作業であり、テンプレートの追加だけでは実装済みとしない。AWS への適用は行っていない。
