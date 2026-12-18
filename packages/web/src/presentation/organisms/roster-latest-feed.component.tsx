@@ -8,10 +8,12 @@ import type { LatestSnapshotSource } from "../../application/latest-snapshot.por
 import { useOwnWindow } from "../hooks/use-own-window.hook";
 import { useRosterFeedLifetime } from "../hooks/use-roster-feed-lifetime.hook";
 import { LocalLatestSnapshot, type SnapshotCharacterView } from "./local-latest-snapshot.component";
+import type { RosterIntelMirror } from "./roster-intel-preview.component";
 import styles from "./local-latest-snapshot.module.scss";
 
 export function RosterLatestFeed({
   api,
+  intelMirror,
   session,
   generation,
   suspended,
@@ -20,6 +22,7 @@ export function RosterLatestFeed({
   onlineLocations,
 }: {
   readonly api: AuthApi;
+  readonly intelMirror: RosterIntelMirror | null;
   readonly session: AuthSession;
   readonly generation: number;
   readonly suspended: boolean;
@@ -57,6 +60,15 @@ export function RosterLatestFeed({
           <button type="button" onClick={returnHere} autoFocus>
             {t("feed.window.close")}
           </button>
+          {verified && intelMirror !== null && (
+            <div role="status">
+              {intelMirror.ownerHidden ? (
+                <p>{t("auth.rosterIntelOwnerHidden")}</p>
+              ) : (
+                intelMirror.rows.map(({ eventId, text }) => <p key={eventId}>{text}</p>)
+              )}
+            </div>
+          )}
           {contents}
         </main>,
         own.document.body,
