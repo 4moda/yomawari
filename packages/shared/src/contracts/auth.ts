@@ -38,6 +38,9 @@ export interface AuthMeResponse {
   readonly rosterAvailable?: true;
   /** Only set for a local fixture with working character selection. */
   readonly selectionGeneration?: number;
+  /** Independent capabilities of the explicit local Settings preview fixtures. */
+  readonly sharedSettingsAvailable?: true;
+  readonly characterAnsiblexAvailable?: true;
   readonly eventStream?: EventStream | null;
 }
 

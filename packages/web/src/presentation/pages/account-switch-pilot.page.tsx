@@ -13,6 +13,9 @@ import { jumpDistances } from "../../domain/jump-distance.service";
 import type { Auth } from "../hooks/use-auth.hook";
 import { useFeedFilter } from "../hooks/use-feed-filter.hook";
 import { usePilotLocation } from "../hooks/use-pilot-location.hook";
+import { SharedSettingsPreview } from "../molecules/shared-settings-preview.component";
+import { AnsiblexSettingsPanel } from "../organisms/ansiblex-settings.component";
+import { useJumpBridgesApi } from "../providers/jump-bridges-api.provider";
 import { AccountStatus } from "../molecules/account-status.component";
 import { ReportFeed } from "../organisms/report-feed.component";
 import { UniverseMap } from "../organisms/universe-map.component";
@@ -37,11 +40,15 @@ export function AccountSwitchPilotPage({
   const [reports] = useState(() => pilotReports(Date.now()));
   const [picked, setPicked] = useState<number | null>(null);
   const [filter, changeFilter] = useFeedFilter(PILOT_FEED_KEY);
-  const location = usePilotLocation(
+  const me = auth.state.status === "ok" ? auth.state.value : null;
+  const sharedSettings = me?.sharedSettingsAvailable === true;
+  const characterAnsiblex = me?.characterAnsiblexAvailable === true;
+  const { location, selectionVerified } = usePilotLocation(
     session,
     generation,
     pending || auth.loggingOut,
     auth.rosterApi,
+    { sharedSettings, characterAnsiblex },
   );
   const known =
     location.kind === "located" && PILOT_SYSTEMS.has(location.systemId) ? location : null;
@@ -127,7 +134,28 @@ export function AccountSwitchPilotPage({
           />
         </div>
       </div>
+      {selectionVerified && sharedSettings && (
+        <SharedSettingsPreview characterId={session.characterId} />
+      )}
+      {selectionVerified && characterAnsiblex && (
+        <PilotAnsiblex characterId={session.characterId} />
+      )}
     </AppShellTemplate>
+  );
+}
+
+const ignorePilotSync = () => {};
+
+function PilotAnsiblex({ characterId }: { readonly characterId: number }) {
+  const api = useJumpBridgesApi();
+  return (
+    <AnsiblexSettingsPanel
+      characterId={characterId}
+      onSynced={ignorePilotSync}
+      api={api}
+      names={PILOT_SYSTEM_NAMES}
+      reconcileOnFailure
+    />
   );
 }
 
@@ -175,6 +203,8 @@ const PILOT_UNIVERSE: UniverseFile = {
   ],
 };
 const PILOT_SYSTEMS = new Map(PILOT_UNIVERSE.systems.map((value) => [value.id, value]));
+
+const PILOT_SYSTEM_NAMES = new Map(PILOT_UNIVERSE.systems.map(({ id, name }) => [id, name]));
 
 function sample(id: number, systemId: number, at: number): KillRecord {
   return {

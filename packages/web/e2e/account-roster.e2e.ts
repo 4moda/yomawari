@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 const switchPath = "/api/v1/sessions/current/active-character";
 const switchFixture = process.env["YOMAWARI_E2E_ACCOUNT_SWITCH"] === "1";
+const preferencesFixture = process.env["YOMAWARI_E2E_ACCOUNT_PREFERENCES"] === "1";
 const rosterFixture = process.env["YOMAWARI_E2E_ACCOUNT_ROSTER"] === "1";
 
 async function keepRequestsLocal(page: Page, baseURL: string | undefined) {
@@ -142,7 +143,7 @@ test("switches the actual fixture identity and Location without changing the bro
   page,
   baseURL,
 }) => {
-  test.skip(!switchFixture, "Requires the isolated canonical switch fixture");
+  test.skip(!switchFixture || preferencesFixture, "Requires the isolated switch-only fixture");
   await keepRequestsLocal(page, baseURL);
   const apiPaths = new Set<string>();
   page.on("request", (request) => {
@@ -154,6 +155,8 @@ test("switches the actual fixture identity and Location without changing the bro
   const alpha = page.getByLabel("Characters: Test Pilot");
   const bravo = page.getByLabel("Characters: Second Pilot");
   await expect(page.getByRole("heading", { name: "Local character switch preview" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Shared Settings preview" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Ansiblex jump bridges" })).toHaveCount(0);
   await expect(page.getByText("Current location: system 30000142")).toBeVisible();
   const marker = page.getByTestId("pilot-marker");
   const feed = pilotFeed(page);
@@ -236,7 +239,7 @@ test("reloads an authoritative generation after a real 409 and waits for an expl
   page,
   baseURL,
 }) => {
-  test.skip(!switchFixture, "Requires the isolated canonical switch fixture");
+  test.skip(!switchFixture || preferencesFixture, "Requires the isolated switch-only fixture");
   await keepRequestsLocal(page, baseURL);
   await page.goto("/");
   await page.getByRole("link", { name: /log in/i }).click();
@@ -281,7 +284,7 @@ test("reconciles a lost switch response without requesting the old location agai
   page,
   baseURL,
 }) => {
-  test.skip(!switchFixture, "Requires the isolated canonical switch fixture");
+  test.skip(!switchFixture || preferencesFixture, "Requires the isolated switch-only fixture");
   await keepRequestsLocal(page, baseURL);
   await page.goto("/");
   await page.getByRole("link", { name: /log in/i }).click();
@@ -322,7 +325,7 @@ test("clears Map and distance on visibility return and ignores a delayed old cha
   page,
   baseURL,
 }) => {
-  test.skip(!switchFixture, "Requires the isolated canonical switch fixture");
+  test.skip(!switchFixture || preferencesFixture, "Requires the isolated switch-only fixture");
   await keepRequestsLocal(page, baseURL);
   await page.goto("/");
   await page.getByRole("link", { name: /log in/i }).click();

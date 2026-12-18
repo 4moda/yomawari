@@ -1,4 +1,5 @@
 import { AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
+import type { JumpBridgesApi } from "../../application/jump-bridges-api.port";
 import type { JumpBridgeDto } from "@yomawari/shared/jump-bridges";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,14 +15,8 @@ export function AnsiblexSettings({
   readonly characterId: number;
   readonly onSynced: () => void;
 }) {
-  const { t } = useTranslation();
   const api = useJumpBridgesApi();
   const universe = useUniverse();
-  const title = useId();
-  const [bridges, setBridges] = useState<readonly JumpBridgeDto[] | null>(null);
-  const [status, setStatus] = useState<Status>("loading");
-  const pending = useRef(false);
-  const mounted = useRef(false);
   const names = useMemo(
     () =>
       new Map(
@@ -29,6 +24,31 @@ export function AnsiblexSettings({
       ),
     [universe],
   );
+  return (
+    <AnsiblexSettingsPanel characterId={characterId} onSynced={onSynced} api={api} names={names} />
+  );
+}
+
+/** A list and explicit sync action, independent of the normal Settings/Map orchestration. */
+export function AnsiblexSettingsPanel({
+  characterId,
+  onSynced,
+  api,
+  names,
+  reconcileOnFailure = false,
+}: {
+  readonly characterId: number;
+  readonly onSynced: () => void;
+  readonly api: JumpBridgesApi;
+  readonly names: ReadonlyMap<number, string>;
+  readonly reconcileOnFailure?: boolean;
+}) {
+  const { t } = useTranslation();
+  const title = useId();
+  const [bridges, setBridges] = useState<readonly JumpBridgeDto[] | null>(null);
+  const [status, setStatus] = useState<Status>("loading");
+  const pending = useRef(false);
+  const mounted = useRef(false);
 
   useEffect(() => {
     mounted.current = true;
@@ -49,22 +69,31 @@ export function AnsiblexSettings({
     };
   }, [api, characterId]);
 
+  const isMounted = () => mounted.current;
+
   const sync = async () => {
     if (pending.current || api.sync === undefined) return;
     pending.current = true;
     setStatus("syncing");
     try {
-      const result = await api.sync(characterId);
-      if (result.kind === "ok") {
+      const result = await api.sync(characterId).catch(() => null);
+      if (result?.kind === "ok") {
         onSynced();
-        if (!mounted.current) return;
+        if (!isMounted()) return;
         setBridges(result.value.bridges);
         setStatus("synced");
-      } else if (mounted.current) {
-        setStatus(result.reason === "scopeMissing" ? "scopeMissing" : "error");
+      } else if (isMounted()) {
+        const scopeMissing = result?.kind === "error" && result.reason === "scopeMissing";
+        if (reconcileOnFailure && !scopeMissing) {
+          // A lost response may have committed. Re-read the list, never replay the mutation.
+          const current = await api.get(characterId).catch(() => null);
+          if (!isMounted()) return;
+          setBridges(current?.kind === "ok" ? current.value.bridges : null);
+        }
+        setStatus(scopeMissing ? "scopeMissing" : "error");
       }
     } catch {
-      if (mounted.current) setStatus("error");
+      if (isMounted()) setStatus("error");
     } finally {
       pending.current = false;
     }
@@ -85,7 +114,8 @@ export function AnsiblexSettings({
         {status === "loading" && t("settings.ansiblex.loading")}
         {status === "syncing" && t("settings.ansiblex.syncing")}
         {status === "synced" && t("settings.ansiblex.synced")}
-        {status === "error" && t("settings.ansiblex.error")}
+        {status === "error" &&
+          t(reconcileOnFailure ? "auth.previewAnsiblexUnconfirmed" : "settings.ansiblex.error")}
         {status === "scopeMissing" && <a href={AUTH_LOGIN_PATH}>{t("settings.ansiblex.signIn")}</a>}
       </p>
       {bridges !== null &&

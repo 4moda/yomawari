@@ -181,7 +181,14 @@ export function createLocalAccountSwitchFixture(
         body: {
           loginAvailable: true,
           ...(selected
-            ? { rosterAvailable: true as const, selectionGeneration: selected.generation }
+            ? {
+                rosterAvailable: true as const,
+                selectionGeneration: selected.generation,
+                ...(settingsStore !== null ? { sharedSettingsAvailable: true as const } : {}),
+                ...(experimentalCharacterAnsiblex
+                  ? { characterAnsiblexAvailable: true as const }
+                  : {}),
+              }
             : {}),
           session:
             selected === null

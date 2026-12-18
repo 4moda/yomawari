@@ -21,6 +21,8 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
     loginAvailable: z.boolean(),
     rosterAvailable: z.literal(true).optional(),
     selectionGeneration: z.number().int().nonnegative().optional().catch(undefined),
+    sharedSettingsAvailable: z.literal(true).optional().catch(undefined),
+    characterAnsiblexAvailable: z.literal(true).optional().catch(undefined),
     session: z
       .object({
         characterId: z.number().int().positive(),
@@ -31,13 +33,28 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
       })
       .nullable(),
   })
-  .transform(({ rosterAvailable, selectionGeneration, ...me }) => ({
-    ...me,
-    ...(rosterAvailable ? { rosterAvailable } : {}),
-    ...(rosterAvailable && me.session !== null && selectionGeneration !== undefined
-      ? { selectionGeneration }
-      : {}),
-  }));
+  .transform(
+    ({
+      rosterAvailable,
+      selectionGeneration,
+      sharedSettingsAvailable,
+      characterAnsiblexAvailable,
+      ...me
+    }) => {
+      const verified =
+        me.loginAvailable &&
+        rosterAvailable &&
+        me.session !== null &&
+        selectionGeneration !== undefined;
+      return {
+        ...me,
+        ...(rosterAvailable ? { rosterAvailable } : {}),
+        ...(verified ? { selectionGeneration } : {}),
+        ...(verified && sharedSettingsAvailable ? { sharedSettingsAvailable } : {}),
+        ...(verified && characterAnsiblexAvailable ? { characterAnsiblexAvailable } : {}),
+      };
+    },
+  );
 
 const characterId = z.number().int().positive();
 const rosterSchema: z.ZodType<AuthRosterResponse> = z.object({
