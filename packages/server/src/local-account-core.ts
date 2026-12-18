@@ -24,6 +24,7 @@ import { REFRESH_TOKEN_PROTECTOR_TOKEN } from "./application/identity/refresh-to
 import { SESSION_SECRETS_TOKEN } from "./application/identity/session-secrets.port";
 import { GET_PLAYER_LOCATION_USECASE_TOKEN } from "./application/location/get-player-location.usecase";
 import type { AppAuth } from "./composition-root";
+import { createLocalAnsiblexAutoSync } from "./composition/local-account-ansiblex-auto.registry";
 import { createLocalAccountAnsiblex } from "./composition/local-account-ansiblex.registry";
 import { localAddCharacter } from "./composition/local-account-roster.registry";
 import type { Container } from "./di/container";
@@ -55,6 +56,7 @@ import type { LocalAccountRoster } from "./presentation/identity/local-account-r
 // Each verified candidate can require one refresh and up to two reads. Refuse rather than
 // implying that a partial roster above this fixture limit is the answer. No background retries.
 const MAX_ONLINE_ROSTER = 8;
+export const LOCAL_AUTO_ANSIBLEX_SYNC_PATH = "/api/v1/sessions/current/ansiblex-auto-sync";
 const onlineLocationScopes = (scopes: readonly string[]) =>
   scopes.includes(ESI_SCOPE_READ_ONLINE) && scopes.includes(ESI_SCOPE_READ_LOCATION);
 
@@ -63,6 +65,7 @@ type OnlineMarker = AuthOnlineRosterLocationsResponse["markers"][number];
 export type LocalAccountCoreOptions = Pick<AppAuth, "webUrl" | "secureCookies"> & {
   readonly experimentalSharedSettings?: true;
   readonly experimentalCharacterAnsiblex?: true;
+  readonly experimentalAutoAnsiblex?: { readonly nowMs?: () => number };
   readonly experimentalStaticUniverseMap?: true;
   readonly experimentalLatestSnapshot?: Pick<KillmailFiles, "latestKillmails">;
   readonly experimentalRosterOnline?: Pick<GameClient, "isOnline">;
@@ -77,6 +80,7 @@ export function createLocalAccountCore(
     secureCookies,
     experimentalSharedSettings,
     experimentalCharacterAnsiblex,
+    experimentalAutoAnsiblex,
     experimentalStaticUniverseMap,
     experimentalLatestSnapshot,
     experimentalBrowserIntel,
@@ -260,7 +264,7 @@ export function createLocalAccountCore(
   );
   const { sessionName } = session;
   const ansiblex = experimentalCharacterAnsiblex
-    ? createLocalAccountAnsiblex(container, db, store)
+    ? createLocalAccountAnsiblex(container, db, store, experimentalAutoAnsiblex !== undefined)
     : null;
   const ansiblexRoutes: readonly ApiRoute[] =
     ansiblex === null
@@ -307,6 +311,35 @@ export function createLocalAccountCore(
             },
           },
         ];
+  const triggerAutoAnsiblex =
+    ansiblex !== null && experimentalAutoAnsiblex !== undefined
+      ? createLocalAnsiblexAutoSync(
+          store,
+          accounts,
+          tokens,
+          ansiblex,
+          experimentalAutoAnsiblex.nowMs ?? Date.now,
+        )
+      : null;
+  const autoAnsiblexRoute: ApiRoute | null =
+    triggerAutoAnsiblex === null
+      ? null
+      : {
+          method: "POST",
+          path: LOCAL_AUTO_ANSIBLEX_SYNC_PATH,
+          access: "session",
+          requiresWebOrigin: true,
+          maxBodyBytes: 128,
+          responses: [202, 400, 401, 403],
+          async handle({ cookies, body, query }) {
+            const sponsor = await current(cookies[sessionName]);
+            if (!sponsor) return ended();
+            if (body !== undefined || Object.keys(query).length !== 0)
+              return failure(400, "badRequest", "Ansiblex auto-sync does not accept inputs");
+            triggerAutoAnsiblex(sponsor);
+            return { status: 202, body: null, noStore: true };
+          },
+        };
   const onlineRosterRoute: ApiRoute | null =
     rosterOnline === undefined
       ? null
@@ -380,6 +413,7 @@ export function createLocalAccountCore(
   const routes: ApiRoute[] = [
     ...(onlineRosterRoute === null ? [] : [onlineRosterRoute]),
     ...ansiblexRoutes,
+    ...(autoAnsiblexRoute === null ? [] : [autoAnsiblexRoute]),
     ...session.protect(session.routes),
     {
       method: "POST",
