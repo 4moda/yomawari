@@ -1,14 +1,31 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempDisposable, readFile, readdir } from "node:fs/promises";
+import { mkdtempDisposable, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 // Only synthetic AWS clients and session data; fetch must never reach EVE or the Internet.
 globalThis.fetch = () => Promise.reject(new Error("Fetch is disabled in the offline smoke test."));
-const archive = fileURLToPath(new URL("../dist/aws-api/api.zip", import.meta.url));
+const packageDir = new URL("../dist/aws-api/", import.meta.url);
+const archive = fileURLToPath(new URL("api.zip", packageDir));
+const commitSha = process.env["YOMAWARI_CI_API_COMMIT_SHA"];
+let codeSha256;
+
+async function archiveChecksum() {
+  return createHash("sha256")
+    .update(await readFile(archive))
+    .digest("base64");
+}
+
+if (commitSha !== undefined) {
+  assert.match(commitSha, /^[a-f0-9]{40}$/, "Expected the full CI commit SHA.");
+  const checkout = spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" });
+  assert.equal(checkout.status, 0, "Could not resolve the checked-out commit.");
+  assert.equal(checkout.stdout.trim(), commitSha, "CI commit does not match the checkout.");
+  codeSha256 = await archiveChecksum();
+}
 await using unpacked = await mkdtempDisposable(join(tmpdir(), "yomawari-api-package-"));
 const extracted = spawnSync("python", ["-I", "-m", "zipfile", "-e", archive, unpacked.path], {
   stdio: "inherit",
@@ -119,4 +136,13 @@ assert.equal(session.statusCode, 200);
 assert.equal(JSON.parse(session.body).session?.characterName, "Synthetic Pilot");
 assert.equal(reads, 1);
 assert.equal(lookups, 2);
+if (codeSha256 !== undefined) {
+  assert.equal(await archiveChecksum(), codeSha256, "API ZIP changed during smoke.");
+  // Base64 SHA-256 of the ZIP bytes, as expected by CloudFormation CodeSha256.
+  const manifest = { commitSha, filename: "api.zip", packageTag: release, codeSha256 };
+  await writeFile(
+    new URL("api-manifest.json", packageDir),
+    `${JSON.stringify(manifest, null, 2)}\n`,
+  );
+}
 console.log(`Packaged API Lambda loaded offline: ${release}`);
