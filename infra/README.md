@@ -99,7 +99,7 @@ This is a first-run check for a separately authorized operator, not a rollout de
 
 1. Confirm the target AWS account and Region, `Phase=dev`, and the Phase data stack Outputs. Taiga supplies the public ID and complete ARN of the manually registered dev EVE secret. Never print the secret or use a `prd` reference. Review the proposed role and function change sets, including the pre-created log group and the exact same-Phase role/key/secret bindings.
    Confirm that the secret uses the default Secrets Manager key. A [customer-managed secret key](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_GetSecretValue.html) needs separately reviewed permissions; the session KMS grant does not cover it.
-2. After explicit approval to apply and publish, use the versioned artifact bucket and a non-null ZIP object version. Publish a numbered **dev Lambda Version**. Do not create a public mapping or shift any alias traffic for this smoke. The operator needs separate permission to invoke that exact Version; the Lambda execution role does not grant that permission.
+2. After explicit approval to apply and publish, use the versioned artifact bucket and a non-null ZIP object version. Create a numbered **dev Lambda Version** through the release CloudFormation stack described below. Do not create a public mapping or shift any alias traffic for this smoke. The operator needs separate permission to invoke that exact Version; the Lambda execution role does not grant that permission.
 3. Invoke `eve-yomawari-dev-api` privately with the numbered Version qualifier, not `$LATEST`. Use a synthetic HTTP API payload v2 event with no cookies or credentials (for example, save this as `health-event.json`):
 
 ```json
@@ -129,3 +129,53 @@ cfn-lint --regions ap-northeast-1 -- infra/cmn/*.template.yaml infra/ph/*.templa
 ```
 
 Offline linting and synthetic runtime tests are not evidence that a change set was applied, that an origin is protected, or that AWS service integrations work.
+
+### CloudFormation-owned Lambda releases
+
+Use `ph/lambda-version-api.template.yaml` for each immutable API release, in a
+stack named `eve-yomawari-<Phase>-lambda-version-api-<release-id>`. Use a
+stack-name-safe release ID (replace dots in the release tag with hyphens).
+Keep the actual, unmodified tag in `ReleaseTag`; `ApiPackageCodeSha256` is the
+Base64 SHA256 of the exact built ZIP (not hexadecimal, ETag, or an S3 version ID).
+Pass stack tags `Owner=eve` and `Service=yomawari`; Lambda Version has no Tags property.
+
+Serialize release operations per Phase. First wait for the Function stack update
+to complete with the selected immutable S3 object and reviewed configuration.
+Then review and execute the Version stack change set only with explicit approval.
+The code hash refuses publication of different code, but cannot detect concurrent
+configuration changes: keep Function updates blocked until publication completes.
+Use Outputs.ApiVersionArn or ApiVersionNumber for the qualified private smoke.
+Do not call PublishVersion directly. Reuse an existing release stack on retry;
+do not mutate its inputs or replace it with another release.
+
+The separate `ph/lambda-alias-api.template.yaml` stack owns Canary routing,
+promotion and rollback. Do not mutate CFN-owned aliases with direct Lambda APIs.
+No alias, invocation permission, public mapping or deployment workflow is added by
+this Version template. Only after successful promotion, protect the latest three
+versions and every version referenced by any alias (including weighted targets),
+then delete eligible old **Version stacks**, not individual Lambda resources.
+The template deliberately does not Retain orphaned versions. Release cleanup and
+release orchestration automation remain B3 work; do not delete the Function stack as
+part of release cleanup. Neither a template nor offline lint proves live deployment.
+
+
+### Alias transitions (separately approved rollout)
+
+Use stable stack `eve-yomawari-<Phase>-lambda-alias-api`. Verify both Version
+outputs belong to the same account, Region, function and Phase. Never use
+`$LATEST`. Feed `ApiLambdaAliasName` into the existing HTTP API template.
+Review and execute each transition as an Alias stack change set:
+
+| Transition | PrimaryVersion | CanaryVersion | CanaryWeight |
+| --- | --- | --- | --- |
+| Baseline | old | empty | 0 |
+| Canary | old | new | reviewed fraction, e.g. 0.1 |
+| Promotion | new | empty | 0 |
+| Rollback | old | empty | 0 |
+
+Wait for each stack update to finish. Never run competing releases or prune
+versions while a rollout is in flight. The template only declares routing: it
+does not implement health checks, timers or approval. Preserve dev's one-minute
+observation and prd's Taiga-only manual promotion; orchestration is future B3
+work. CodeDeploy/SAM are not used in this implementation; never give two controllers
+ownership of the same Alias. Private Version smoke does not require this stack.
