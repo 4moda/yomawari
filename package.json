@@ -25,7 +25,8 @@
     "format:check": "prettier --check .",
     "check:files": "ls-lint && depcruise packages",
     "e2e": "yarn workspace @yomawari/web playwright test",
-    "e2e:update": "yarn workspace @yomawari/web playwright test --update-snapshots"
+    "e2e:update": "yarn workspace @yomawari/web playwright test --update-snapshots",
+    "test:ci": "node --test .github/scripts/ci-summary.test.mjs && YOMAWARI_CI_REPORTS=1 vitest run --coverage"
   },
   "resolutions": {
     "@usebruno/cli@npm:4.4.0/csv-parse": "7.0.2",
@@ -52,6 +53,7 @@
     "@stoplight/spectral-cli": "^6.17.1",
     "@types/node": "^26.6.12",
     "@usebruno/cli": "4.4.0",
+    "@vitest/coverage-v8": "5.1.2",
     "dependency-cruiser": "^18.9.1",
     "eslint": "^10.17.0",
     "eslint-plugin-i18next": "^6.1.5",

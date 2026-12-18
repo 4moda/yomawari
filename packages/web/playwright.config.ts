@@ -13,7 +13,9 @@ export default defineConfig({
   testDir: "e2e",
   testMatch: "*.e2e.ts",
   forbidOnly: !!process.env["CI"],
-  reporter: process.env["CI"] ? "github" : "list",
+  reporter: process.env["CI"]
+    ? [["github"], ["html", { open: "never" }], ["junit", { outputFile: "test-results/e2e.xml" }]]
+    : "list",
   // Baselines are committed. The platform suffix stays because fonts differ between Windows and Linux.
   snapshotPathTemplate: "{testDir}/__screenshots__/{arg}{-projectName}{-platform}{ext}",
   use: {

@@ -23,13 +23,15 @@ jobs:
           - name: static
             command: yarn check:static
           - name: unit-tests
-            command: yarn test
+            command: yarn test:ci
           - name: build
             command: yarn build
           - name: api-tests
             command: yarn test:api
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Installs Node.js and Yarn pinned in mise.toml.
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
@@ -45,13 +47,66 @@ jobs:
           restore-keys: yarn-${{ runner.os }}-
 
       - run: yarn install --immutable
+        id: install
       - run: ${{ matrix.command }}
+        if: matrix.name != 'static'
+        id: check
+      - name: lint
+        if: ${{ !cancelled() && matrix.name == 'static' && steps.install.outcome == 'success' }}
+        id: static0
+        run: yarn lint
+      - name: lint:styles
+        if: ${{ !cancelled() && matrix.name == 'static' && steps.install.outcome == 'success' }}
+        id: static1
+        run: yarn lint:styles
+      - name: lint:specs
+        if: ${{ !cancelled() && matrix.name == 'static' && steps.install.outcome == 'success' }}
+        id: static2
+        run: yarn lint:specs
+      - name: format:check
+        if: ${{ !cancelled() && matrix.name == 'static' && steps.install.outcome == 'success' }}
+        id: static3
+        run: yarn format:check
+      - name: typecheck
+        if: ${{ !cancelled() && matrix.name == 'static' && steps.install.outcome == 'success' }}
+        id: static4
+        run: yarn typecheck
+      - name: check:files
+        if: ${{ !cancelled() && matrix.name == 'static' && steps.install.outcome == 'success' }}
+        id: static5
+        run: yarn check:files
+      - name: Summarize checks
+        if: always()
+        env:
+          REPORT_JOB: ${{ matrix.name }}
+          REPORT_INSTALL: ${{ steps.install.outcome }}
+          REPORT_CHECK: ${{ steps.check.outcome }}
+          REPORT_STATIC0: ${{ steps.static0.outcome }}
+          REPORT_STATIC1: ${{ steps.static1.outcome }}
+          REPORT_STATIC2: ${{ steps.static2.outcome }}
+          REPORT_STATIC3: ${{ steps.static3.outcome }}
+          REPORT_STATIC4: ${{ steps.static4.outcome }}
+          REPORT_STATIC5: ${{ steps.static5.outcome }}
+        run: node .github/scripts/ci-summary.mjs
+      - name: Upload check reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-${{ matrix.name }}
+          path: |
+            test-results/ci-summary.md
+            test-results/unit-tests.xml
+            coverage/
+          if-no-files-found: warn
+          retention-days: 14
 
   e2e:
     # Screenshot baselines are Windows-only and depend on this pinned OS image.
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
 
       - name: Get the Yarn cache folder
@@ -80,13 +135,23 @@ jobs:
 
       - run: yarn workspace @yomawari/web playwright install chromium
       - run: yarn e2e
+        id: e2e
+      - name: Summarize browser tests
+        if: always()
+        env:
+          REPORT_JOB: e2e
+          REPORT_CHECK: ${{ steps.e2e.outcome }}
+        run: node .github/scripts/ci-summary.mjs
 
       # Expected, actual and diff PNGs and traces of failed tests.
-      - if: failure()
+      - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-test-results
-          path: packages/web/test-results/
+          path: |
+            packages/web/test-results/
+            packages/web/playwright-report/
+            test-results/ci-summary.md
           if-no-files-found: ignore
           retention-days: 14
 
@@ -106,6 +171,7 @@ jobs:
       - name: Lint CloudFormation templates
         run: |
           set -euo pipefail
+          trap 'status=$?; if [[ $status -eq 0 ]]; then result=success; else result=failure; fi; printf "## cfn-lint\n\nOutcome: %s. See the lint step for template paths and diagnostics.\n" "$result" >> "$GITHUB_STEP_SUMMARY"' EXIT
           shopt -s nullglob globstar
           templates=()
           for path in \
