@@ -47,6 +47,8 @@ function fakeSessions(): SessionRepository & { saved: Map<SessionId, Session> } 
   const versions = new Map<SessionId, number>();
   return {
     saved,
+    getMetadata: () => Promise.reject(new Error("not used")),
+    takeForLogout: () => Promise.reject(new Error("not used")),
     get: (id) => Promise.resolve(saved.get(id) ?? null),
     getVersioned: (id) => {
       const found = saved.get(id);

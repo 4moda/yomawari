@@ -14,9 +14,11 @@ import type {
 } from "../../../application/identity/session-repository.port";
 import {
   createSession,
+  createSessionMetadata,
   InvalidSessionError,
   type Session,
   type SessionId,
+  type SessionMetadata,
 } from "@yomawari/shared/domain/identity/session.entity";
 import { SQLITE_DATABASE_TOKEN } from "../sqlite-database.loader";
 
@@ -73,16 +75,27 @@ export class SqliteSessionRepository implements SessionRepository {
     return found?.session ?? null;
   }
 
+  getMetadata(id: SessionId): Promise<SessionMetadata | null> {
+    return promised(() => {
+      const row = this.readRow(id);
+      if (row?.shape !== SESSION_SHAPE) return null;
+      return metadata(id, parseStoredBody(row.body));
+    });
+  }
+
   /** Rejects when a row of the current shape holds no valid session (a bug, not a user error). */
   async getVersioned(id: SessionId): Promise<VersionedSession | null> {
-    const found = this.db.prepare("SELECT shape, body, version FROM sessions WHERE id = ?").get(id);
-    if (found === undefined) return null;
-    const row = parseRow(found);
-    if (row.shape !== SESSION_SHAPE) return null;
+    const row = this.readRow(id);
+    if (row?.shape !== SESSION_SHAPE) return null;
     return {
       session: await deserializeBody(id, row.body, this.tokenProtector),
       version: row.version,
     };
+  }
+
+  private readRow(id: SessionId) {
+    const found = this.db.prepare("SELECT shape, body, version FROM sessions WHERE id = ?").get(id);
+    return found === undefined ? null : parseRow(found);
   }
 
   async put(session: Session): Promise<void> {
@@ -121,6 +134,22 @@ export class SqliteSessionRepository implements SessionRepository {
   delete(id: SessionId): Promise<void> {
     return promised(() => {
       this.db.prepare("DELETE FROM sessions WHERE id = ?").run(id);
+    });
+  }
+
+  takeForLogout(id: SessionId): Promise<(() => Promise<string | null>) | null> {
+    return promised(() => {
+      const removed = this.db
+        .prepare("DELETE FROM sessions WHERE id = ? RETURNING shape, body, version")
+        .get(id);
+      if (removed === undefined) return null;
+      return async () => {
+        const row = parseRow(removed);
+        if (row.shape !== SESSION_SHAPE) return null;
+        const body = parseStoredBody(row.body);
+        metadata(id, body);
+        return await readRefreshToken(body, this.tokenProtector);
+      };
     });
   }
 }
@@ -176,21 +205,28 @@ async function deserializeBody(
   tokenProtector: RefreshTokenProtector,
 ): Promise<Session> {
   const body = parseStoredBody(rawBody);
-  let refreshToken: string | null = null;
-  if (body.refreshToken !== null) {
-    if (body.refreshToken === "") {
-      throw new InvalidSessionError("The refresh token is empty");
-    }
-    refreshToken = await unprotectRefreshToken(tokenProtector, body.refreshToken);
-  }
-  return createSession({
+  const snapshot = metadata(id, body);
+  const refreshToken = await readRefreshToken(body, tokenProtector);
+  return createSession({ ...snapshot, refreshToken });
+}
+
+function metadata(id: SessionId, body: z.infer<typeof bodySchema>): SessionMetadata {
+  if (body.refreshToken === "") throw new InvalidSessionError("The refresh token is empty");
+  return createSessionMetadata({
     ...body,
-    refreshToken,
     id,
     characterId: toCharacterId(body.characterId),
     createdAt: new Date(body.createdAt),
     expiresAt: new Date(body.expiresAt),
   });
+}
+
+async function readRefreshToken(
+  body: z.infer<typeof bodySchema>,
+  tokenProtector: RefreshTokenProtector,
+): Promise<string | null> {
+  if (body.refreshToken === null) return null;
+  return await unprotectRefreshToken(tokenProtector, body.refreshToken);
 }
 
 function parseRow(found: unknown): z.infer<typeof rowSchema> {

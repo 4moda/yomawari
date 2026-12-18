@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createSessionMetadata } from "@yomawari/shared/domain/identity/session.entity";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import type { EsiAccessToken, EsiTokenUseCase } from "../../application/identity/esi-token.usecase";
 import type { EveSso } from "../../application/identity/eve-sso.port";
@@ -44,6 +45,15 @@ function fakeSessions(): SessionRepository {
   const saved = new Map<SessionId, Session>();
   const versions = new Map<SessionId, number>();
   return {
+    getMetadata: (id) => {
+      const found = saved.get(id);
+      return Promise.resolve(found ? createSessionMetadata(found) : null);
+    },
+    takeForLogout: (id) => {
+      const found = saved.get(id);
+      saved.delete(id);
+      return Promise.resolve(found ? () => Promise.resolve(found.refreshToken) : null);
+    },
     get: (id) => Promise.resolve(saved.get(id) ?? null),
     getVersioned: (id) => {
       const found = saved.get(id);
@@ -207,6 +217,8 @@ describe("AuthController", () => {
 
   it("sends the browser back with login=failed when the session store fails, logging only a fixed reason", async () => {
     const broken: SessionRepository = {
+      getMetadata: () => Promise.resolve(null),
+      takeForLogout: () => Promise.resolve(null),
       get: () => Promise.resolve(null),
       getVersioned: () => Promise.resolve(null),
       put: () => Promise.reject(new Error("SENTINEL_DB_LOCKED_999")),
