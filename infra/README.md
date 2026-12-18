@@ -25,6 +25,22 @@ Template parameters, defaults, resources, policies, and outputs are defined in t
 | [API Alias](ph/lambda-alias-api.template.yaml)                   | `eve-yomawari-<Phase>-lambda-alias-api`                | Stable live routing; separate approved Canary change sets.                                                                                                                                                                                       |
 | [HTTP API](ph/apigateway-http.template.yaml)                     | `eve-yomawari-<Phase>-apigateway-http`                 | Requires a published Version and matching same-Phase Alias. The default `execute-api` endpoint is disabled; an approved origin path, mapping, and edge configuration are still required.                                                         |
 
+## First AWS account: before private dev
+
+This is the operator checklist for [B1 / #178](https://github.com/4moda/yomawari/issues/178) and the first private check in [B2 / #179](https://github.com/4moda/yomawari/issues/179). A newly created account is not evidence that any item is complete.
+
+**Taiga, in the AWS and EVE developer consoles:**
+
+1. Verify the target account is active and its billing contact and recovery details are current. Secure root with MFA and no root access keys per [AWS root user best practices](https://docs.aws.amazon.com/IAM/latest/UserGuide/root-user-best-practices.html). Use a separate, MFA-protected administrator identity with temporary credentials for routine setup; choose the [AWS access model](https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html) appropriate to the account rather than assuming Organizations or IAM Identity Center is already configured.
+2. Set up a [monthly AWS Budget with notifications](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-create.html) to a monitored address. Start with an account-wide alert so untagged setup spend is visible. The optional tag-filtered template is a later choice; do not deploy it as a duplicate. Alerts are not a spending cap.
+3. Confirm the account and operator are allowed to use `ap-northeast-1` for the planned `dev` work. If Region access is blocked or unclear, stop and ask the account owner to confirm the restriction; do not bypass a guardrail or substitute another Region. Register the `dev` EVE application and store its secret as a Secrets Manager `SecretString` in that account and Region. Keep the value out of chat, GitHub, ZIPs, and terminal transcripts. For the smoke, record the public client ID and full secret ARN in private operator notes; use those references only when authorized. No actual login or callback is exercised.
+
+**Dot, before any live access:** review the templates and dependencies and run the [offline package checks](#api-lambda-package). This alone does not create AWS resources or prove live readiness. Record what is ready and what still needs owner action without recording account details in the repository.
+
+**After separate live authorization:** check the account and Region from the authorized non-root session and verify the scope covers reviewed change sets, artifact upload, qualified invoke, and dev log inspection. If the identity, account, permission, or an existing/retained resource is uncertain, stop rather than switching credentials or recreating resources. Use the common artifact bucket, then the dev DynamoDB table and session KMS key, API execution role, API function/log group, and finally a numbered Version. Use [change-set review](#review-change-sets) and then the [private smoke and its pass criteria](#proposed-private-dev-smoke).
+
+For this direct Invoke check, a non-live HTTPS origin such as `https://private-smoke.example.test` satisfies the function configuration; it is not a browser rollout. Public domain/DNS, CloudFront and API Gateway, Alias traffic, `prd`, and GitHub deployment OIDC/Environments are separate gates, not first-smoke prerequisites. For the later GitHub setup the Environment names are `dev` and `prd`; do not assume required reviewers are available or that OIDC trust alone grants deployment rights.
+
 ## Activation gates
 
 Do not apply or expose a stack until its applicable gates are satisfied. Follow the [approved Phase settings](../docs/cloud/infrastructure-design.md#5-スタック間連携と設定管理) and [access boundaries](../docs/cloud/infrastructure-design.md#7-apiwebsocketcloudfront-とアクセス境界).
@@ -119,7 +135,7 @@ This is a first-run check for a separately authorized operator, not a rollout de
 }
 ```
 
-The invoke must have no `FunctionError`, and its Lambda response must have `statusCode: 200` and a body with `status: "ok"` and the exact packaged release tag. Confirm log delivery to the pre-created dev group without `logs:CreateLogGroup`. This cold-start check exercises runtime configuration and the Secrets Manager read. It does **not** exercise DynamoDB writes, KMS Encrypt/Decrypt, actual login/refresh, or exposure through API Gateway. Those need separately agreed follow-up checks, including the direct-origin guard before any browser access.
+The invoke must have no `FunctionError`, and its Lambda response must have `statusCode: 200` and a body with `status: "ok"` and the exact packaged release tag. Confirm log delivery to the pre-created dev group without `logs:CreateLogGroup`. This cold-start check exercises runtime configuration and the Secrets Manager read. It does **not** exercise DynamoDB writes, KMS Encrypt/Decrypt, actual login/refresh, or exposure through API Gateway. Those need separately agreed follow-up checks, including the direct-origin guard before any browser access. Record the release tag, ZIP object version and digest, Lambda Version number, and pass/fail results in private operator notes without copying log payloads or credentials. If a change set fails, the invoke fails, or the expected logs do not arrive, do not proceed to Alias or public routing.
 
 ### CloudFormation-owned Lambda releases
 
