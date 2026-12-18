@@ -584,7 +584,7 @@ describe("createApp login", () => {
 });
 
 describe("Ansiblex partial visibility characterization (#48)", () => {
-  it("currently saves a one-sided discovery and replaces a larger set after a successful subset", async () => {
+  it("replaces on verified partial or empty search and retains SQLite data on failed verification", async () => {
     const db = openSqliteDatabase(":memory:");
     try {
       const pilot = toCharacterId(90000001);
@@ -638,7 +638,7 @@ describe("Ansiblex partial visibility characterization (#48)", () => {
       expect(await seeded.json()).toEqual({ bridges: [first, second] });
       expect(await (await list()).json()).toEqual({ bridges: [first, second] });
 
-      // Characterization only: update this expectation when the retention policy is decided.
+      // A successful search replaces the set, even if some previously saved pairs are omitted.
       const partial = await sync();
       expect(partial.status).toBe(200);
       expect(await partial.json()).toEqual({ bridges: [first] });
@@ -653,6 +653,30 @@ describe("Ansiblex partial visibility characterization (#48)", () => {
         return new URL(url).pathname;
       });
       expect(partialReads).toEqual(["/characters/90000001/search", "/universe/structures/101"]);
+
+      for (const missingDetail of [
+        Response.json({ error: "Synthetic forbidden" }, { status: 403 }),
+        structure(30000142, "Niyabainen » Jita - Mismatched origin"),
+      ]) {
+        fetch
+          .mockResolvedValueOnce(Response.json({ structure: [101, 102] }))
+          .mockResolvedValueOnce(structure(30000145, "Niyabainen » Jita - Alpha"))
+          .mockResolvedValueOnce(missingDetail);
+        expect((await sync()).status).toBe(503);
+        expect(await (await list()).json()).toEqual({ bridges: [first] });
+      }
+      fetch.mockResolvedValueOnce(Response.json({ error: "Malformed HTTP 200" }));
+      expect((await sync()).status).toBe(503);
+      expect(await (await list()).json()).toEqual({ bridges: [first] });
+
+      fetch.mockResolvedValueOnce(Response.json({ structure: [] }));
+      const empty = await sync();
+      expect(empty.status).toBe(200);
+      expect(await empty.json()).toEqual({ bridges: [] });
+      expect(await (await list()).json()).toEqual({ bridges: [] });
+      expect(
+        db.prepare("SELECT body FROM jump_bridge_sets WHERE id = ?").get("character:90000001"),
+      ).toEqual({ body: JSON.stringify({ bridges: [] }) });
     } finally {
       db.close();
     }

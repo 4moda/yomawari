@@ -77,7 +77,7 @@ Chromium は自動で操作し、起動した検証サーバーと一時ブラ�
 
 ## 手動で試す場合
 
-`manual` では Test Pilot と Second Pilot を登録した状態で、一時 Chromium と Playwright Inspector が開く。アプリ側のウィンドウで顔写真メニューからキャラを切り替え、Ansiblex の **Sync from ESI** を押す。初回同期はテストデータを保存し、切り替えても他キャラの橋は混ざらない。Test Pilot の2・3回目の同期は意図的な取得失敗で、保存済みの橋が残ることも試せる。
+`manual` では Test Pilot と Second Pilot を登録した状態で、一時 Chromium と Playwright Inspector が開く。アプリ側のウィンドウで顔写真メニューからキャラを切り替え、Ansiblex の **Sync from ESI** を押す。初回同期はテストデータを保存し、切り替えても他キャラの橋は混ざらない。Test Pilot の2回目は正常な 0 件で空になり、3回目で橋が戻る。4回目は意図的な取得失敗で、保存済みの橋が残ることを試せる。
 
 終わったら Inspector の **Resume** を押す。ウィンドウを閉じた場合や応答しない場合は、実行した PowerShell で Ctrl+C を押す。終了後、`Get-NetTCPConnection -LocalPort 3189,4289 -State Listen -ErrorAction SilentlyContinue` に出力がなければ検証用リスナーは残っていない。
 

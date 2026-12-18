@@ -12,11 +12,17 @@ const ANSIBLEX_TYPE = 35841;
 const BATCH_SIZE = 4;
 const MAX_CANDIDATES = 1_000;
 const id = z.number().int().positive();
-const searchSchema = z.object({ structure: z.array(id).max(MAX_CANDIDATES).optional() });
-const typeSchema = z.object({ type_id: id });
-const structureSchema = z.object({ name: z.string().min(1), solar_system_id: id });
+// Only the requested category is valid. ESI can omit categories with no matches.
+const searchSchema = z.strictObject({ structure: z.array(id).max(MAX_CANDIDATES).optional() });
+const structureSchema = z.object({
+  type_id: id,
+  name: z.string().trim().min(1),
+  solar_system_id: id,
+  structure_id: id.optional(),
+  error: z.never().optional(),
+});
 
-/** A failed or incomplete upstream read never becomes an empty successful import. */
+/** Failed/unverified reads of the returned candidates never become a successful empty import. */
 @injectable()
 export class EsiAnsiblexClient implements AnsiblexSource {
   constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
@@ -34,7 +40,7 @@ export class EsiAnsiblexClient implements AnsiblexSource {
         redirect: "error",
         signal,
       });
-      if (!response.ok) throw new Error("ESI request failed");
+      if (response.status !== 200) throw new Error("ESI request failed");
       return response.json();
     };
 
@@ -48,9 +54,12 @@ export class EsiAnsiblexClient implements AnsiblexSource {
       for (let offset = 0; offset < ids.length; offset += BATCH_SIZE) {
         const details = await Promise.all(
           ids.slice(offset, offset + BATCH_SIZE).map(async (structureId) => {
-            const item = await get(`/universe/structures/${String(structureId)}`);
-            if (typeSchema.parse(item).type_id !== ANSIBLEX_TYPE) return null;
-            const structure = structureSchema.parse(item);
+            const structure = structureSchema.parse(
+              await get(`/universe/structures/${String(structureId)}`),
+            );
+            if (structure.structure_id !== undefined && structure.structure_id !== structureId)
+              throw new Error("ESI structure ID did not match the candidate");
+            if (structure.type_id !== ANSIBLEX_TYPE) return null;
             return { systemId: structure.solar_system_id, name: structure.name };
           }),
         );

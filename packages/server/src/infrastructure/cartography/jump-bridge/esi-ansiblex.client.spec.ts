@@ -12,7 +12,7 @@ describe("EsiAnsiblexClient", () => {
       .fn<typeof globalThis.fetch>()
       .mockResolvedValueOnce(Response.json({ structure: [id, id, id + 1] }))
       .mockResolvedValueOnce(Response.json(structure))
-      .mockResolvedValueOnce(Response.json({ type_id: 47512 }));
+      .mockResolvedValueOnce(Response.json({ ...structure, type_id: 47512 }));
     expect(await new EsiAnsiblexClient(fetch).find(character, "synthetic-token")).toEqual([
       { systemId: structure.solar_system_id, name: structure.name },
     ]);
@@ -54,4 +54,68 @@ describe("EsiAnsiblexClient", () => {
       /^Ansiblex data unavailable$/,
     );
   });
+
+  it.each([{ structure: [] }, {}])(
+    "accepts a successful empty structure search %j",
+    async (body) => {
+      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(Response.json(body));
+      await expect(
+        new EsiAnsiblexClient(fetch).find(character, "synthetic-token"),
+      ).resolves.toEqual([]);
+      expect(fetch).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("accepts zero when all candidates are verified non-Ansiblex structures", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ structure: [id] }))
+      .mockResolvedValueOnce(Response.json({ ...structure, type_id: 47512, structure_id: id }));
+    await expect(new EsiAnsiblexClient(fetch).find(character, "synthetic-token")).resolves.toEqual(
+      [],
+    );
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    { error: "not safe to expose" },
+    { character: [] },
+    { structure: [], error: "not safe to expose" },
+    { structure: null },
+    { structure: [0] },
+  ])("refuses a malformed search response rather than clearing saved data", async (body) => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(Response.json(body));
+    await expect(new EsiAnsiblexClient(fetch).find(character, "synthetic-token")).rejects.toThrow(
+      /^Ansiblex data unavailable$/,
+    );
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("rejects a partial HTTP response, even if its body looks like a clean zero", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ structure: [] }, { status: 206 }));
+    await expect(new EsiAnsiblexClient(fetch).find(character, "synthetic-token")).rejects.toThrow(
+      /^Ansiblex data unavailable$/,
+    );
+  });
+
+  it.each([
+    { type_id: 47512 },
+    { ...structure, type_id: 47512, solar_system_id: 0 },
+    { ...structure, type_id: 47512, name: "   " },
+    { ...structure, type_id: 47512, error: "not safe to expose" },
+    { ...structure, structure_id: id + 1 },
+  ])(
+    "rejects malformed or mismatched candidate details, not just malformed Ansiblex",
+    async (body) => {
+      const fetch = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(Response.json({ structure: [id] }))
+        .mockResolvedValueOnce(Response.json(body));
+      await expect(new EsiAnsiblexClient(fetch).find(character, "synthetic-token")).rejects.toThrow(
+        /^Ansiblex data unavailable$/,
+      );
+    },
+  );
 });
