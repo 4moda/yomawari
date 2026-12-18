@@ -268,7 +268,7 @@ function isRelease(event: unknown): boolean {
   return isDragEnd(event) || (event instanceof Event && event.type === "touchcancel");
 }
 
-/** Whether zooms glide: not when the user prefers less motion, nor in jsdom (no matchMedia). */
+/** Whether zooms glide: only when the browser reports no preference for reduced motion. */
 function glides(): boolean {
   return (
     typeof matchMedia === "function" &&
