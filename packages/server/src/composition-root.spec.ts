@@ -25,7 +25,7 @@ import { GAME_CLIENT_TOKEN, type GameClient } from "./application/game-client/ga
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { INGEST_EVENTS_PATH } from "@yomawari/shared/ingest";
 import { INTEL_REPORTS_PATH } from "@yomawari/shared/intel";
-import { jumpBridgesPath } from "@yomawari/shared/jump-bridges";
+import { jumpBridgesPath, jumpBridgesSyncPath } from "@yomawari/shared/jump-bridges";
 import { neighborhoodPath, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import { settingsPath } from "@yomawari/shared/settings";
 import {
@@ -33,8 +33,13 @@ import {
   type ActivitySource,
 } from "./application/activity/activity-source.port";
 import { createSystemActivity } from "@yomawari/shared/domain/activity/system-activity.value";
+import {
+  ANSIBLEX_SCOPES,
+  ANSIBLEX_SOURCE_TOKEN,
+} from "./application/cartography/ansiblex-source.port";
 import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "./application/cartography/jump-bridge-set-repository.port";
 import { MemoryJumpBridgeSetRepository } from "./infrastructure/cartography/jump-bridge/memory-jump-bridge-set.repository";
+import { EsiAnsiblexClient } from "./infrastructure/cartography/jump-bridge/esi-ansiblex.client";
 import { SqliteJumpBridgeSetRepository } from "./infrastructure/cartography/jump-bridge/sqlite-jump-bridge-set.repository";
 import { loadStarMap } from "./infrastructure/cartography/star-map.loader";
 import { createApiApp, createApiContainer, ESI_SCOPES, type AppAuth } from "./composition-root";
@@ -575,6 +580,82 @@ describe("createApp login", () => {
       error: { code: "unavailable", message: "SSO not configured" },
     });
     expect(await me.json()).toEqual({ loginAvailable: false, session: null });
+  });
+});
+
+describe("Ansiblex partial visibility characterization (#48)", () => {
+  it("currently saves a one-sided discovery and replaces a larger set after a successful subset", async () => {
+    const db = openSqliteDatabase(":memory:");
+    try {
+      const pilot = toCharacterId(90000001);
+      const scopedAuth: AppAuth = {
+        ...auth(true),
+        registerStorage: (container) => {
+          registerSqliteStorage(container, db);
+        },
+        sso: {
+          ...sso,
+          async exchangeCode(code, verifier) {
+            return {
+              ...(await sso.exchangeCode(code, verifier)),
+              scopes: ANSIBLEX_SCOPES,
+              refreshToken: "fixture-ansiblex-refresh",
+            };
+          },
+          refresh: () =>
+            Promise.resolve({
+              characterId: pilot,
+              accessToken: "fixture-ansiblex-access",
+              expiresAt: new Date(Date.now() + 60_000),
+              scopes: ANSIBLEX_SCOPES,
+              refreshToken: null,
+            }),
+        },
+      };
+      const structure = (solar_system_id: number, name: string) =>
+        Response.json({ type_id: 35841, solar_system_id, name });
+      const fetch = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(Response.json({ structure: [101, 102, 103, 104] }))
+        .mockResolvedValueOnce(structure(30000145, "Niyabainen » Jita - Alpha"))
+        .mockResolvedValueOnce(structure(30000142, "Jita » Niyabainen - Beta"))
+        .mockResolvedValueOnce(structure(30000144, "Perimeter » Niyabainen - Gamma"))
+        .mockResolvedValueOnce(structure(30000145, "Niyabainen » Perimeter - Delta"))
+        // The search silently omits both a reverse-side structure and a previously saved pair.
+        .mockResolvedValueOnce(Response.json({ structure: [101] }))
+        .mockResolvedValueOnce(structure(30000145, "Niyabainen » Jita - Alpha"));
+      const container = createApiContainer(starMap, scopedAuth);
+      container.register(ANSIBLEX_SOURCE_TOKEN, { useValue: new EsiAnsiblexClient(fetch) });
+      const app = createApiApp(container, scopedAuth);
+      const headers = { ...(await loginHeaders(app)), Origin: WEB };
+      const sync = () => app.request(jumpBridgesSyncPath(pilot), { method: "POST", headers });
+      const list = () => app.request(jumpBridgesPath(pilot), { headers });
+      const first = { from: 30000142, to: 30000145, kind: "jumpBridge" };
+      const second = { from: 30000144, to: 30000145, kind: "jumpBridge" };
+
+      const seeded = await sync();
+      expect(seeded.status).toBe(200);
+      expect(await seeded.json()).toEqual({ bridges: [first, second] });
+      expect(await (await list()).json()).toEqual({ bridges: [first, second] });
+
+      // Characterization only: update this expectation when the retention policy is decided.
+      const partial = await sync();
+      expect(partial.status).toBe(200);
+      expect(await partial.json()).toEqual({ bridges: [first] });
+      expect(await (await list()).json()).toEqual({ bridges: [first] });
+      expect(
+        db.prepare("SELECT body FROM jump_bridge_sets WHERE id = ?").get("character:90000001"),
+      ).toEqual({ body: JSON.stringify({ bridges: [{ from: first.from, to: first.to }] }) });
+
+      expect(fetch).toHaveBeenCalledTimes(7);
+      const partialReads = fetch.mock.calls.slice(5).map(([url]) => {
+        if (typeof url !== "string") throw new Error("Expected an ESI URL");
+        return new URL(url).pathname;
+      });
+      expect(partialReads).toEqual(["/characters/90000001/search", "/universe/structures/101"]);
+    } finally {
+      db.close();
+    }
   });
 });
 
