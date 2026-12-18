@@ -7,6 +7,8 @@ import {
   AUTH_LOGIN_PATH,
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
+  AUTH_ONLINE_ROSTER_LOCATIONS_PATH,
+  type AuthOnlineRosterLocationsResponse,
   AUTH_ROSTER_PATH,
   AUTH_SELECT_CHARACTER_PATH,
 } from "@yomawari/shared/auth";
@@ -22,8 +24,9 @@ import {
   ANSIBLEX_SCOPES,
   ANSIBLEX_SOURCE_TOKEN,
 } from "./application/cartography/ansiblex-source.port";
+import { ESI_SCOPE_READ_ONLINE, type GameClient } from "./application/game-client/game-client.port";
 import { JUMP_GRAPH_TOKEN } from "./application/cartography/star-map.port";
-import { EVE_SSO_TOKEN } from "./application/identity/eve-sso.port";
+import { EVE_SSO_TOKEN, type EveSso } from "./application/identity/eve-sso.port";
 import { HISTORY_INTERVAL_MS } from "./application/activity/killmail-files.port";
 import type { FeedPosition } from "./application/activity/killmail-feed.port";
 import { SESSION_REPOSITORY_TOKEN } from "./application/identity/session-repository.port";
@@ -32,10 +35,14 @@ import {
   GET_PLAYER_LOCATION_USECASE_TOKEN,
   GetPlayerLocationUseCase,
 } from "./application/location/get-player-location.usecase";
-import { ESI_SCOPE_READ_LOCATION } from "./application/location/location-source.port";
+import {
+  ESI_SCOPE_READ_LOCATION,
+  type LocationSource,
+} from "./application/location/location-source.port";
 import { registerSqliteStorage } from "./composition/sqlite.registry";
 import { Container } from "./di/container";
 import { R2z2StateRepository } from "./infrastructure/activity/r2z2-state.repository";
+import { SqliteAccountRepository } from "./infrastructure/identity/account/sqlite-account.repository";
 import { NodeSessionSecrets } from "./infrastructure/identity/session-secrets.client";
 import { createLocalAccountHost } from "./local-account-core";
 
@@ -43,6 +50,7 @@ const LATEST = "/killmails/v1/latest.json";
 const WEB_ORIGIN = "http://127.0.0.1:4173";
 const A = toCharacterId(101);
 const B = toCharacterId(102);
+const C = toCharacterId(103);
 const WEST = toSystemId(30_000_011);
 const EAST = toSystemId(30_000_012);
 const scopes = [...ANSIBLEX_SCOPES, ESI_SCOPE_READ_LOCATION];
@@ -53,13 +61,32 @@ function cookie(response: Response, name: string): string {
   return found.split(";")[0] ?? "";
 }
 
-function fixture(db: DatabaseSync) {
+function fixture(db: DatabaseSync, rosterOnline = false) {
   // Deliberately no normal core registry and no Feed/Intel/standing/game/WS dependencies.
   const container = new Container();
   registerSqliteStorage(container, db);
   container.register(SESSION_SECRETS_TOKEN, { useValue: new NodeSessionSecrets() });
   let sequence = 0;
   const revoke = vi.fn(() => Promise.resolve());
+  const fixtureScopes = rosterOnline ? [...scopes, ESI_SCOPE_READ_ONLINE] : scopes;
+  const characters = new Map([
+    ["a", A],
+    ["b", B],
+    ["c", C],
+  ]);
+  const refresh = vi.fn<EveSso["refresh"]>((oldToken) => {
+    const code = oldToken.replace(/^fixture-refresh-/, "");
+    const characterId = characters.get(code);
+    if (characterId === undefined || oldToken !== "fixture-refresh-" + code)
+      throw new Error("Unknown synthetic grant");
+    return Promise.resolve({
+      characterId,
+      accessToken: "fixture-access-" + code,
+      expiresAt: new Date(Date.now() + 60_000),
+      refreshToken: null,
+      scopes: fixtureScopes,
+    });
+  });
   container.register(EVE_SSO_TOKEN, {
     useValue: {
       startLogin() {
@@ -71,37 +98,27 @@ function fixture(db: DatabaseSync) {
         };
       },
       exchangeCode(code, verifier) {
-        if ((code !== "a" && code !== "b") || verifier !== "fake-pkce")
+        const characterId = characters.get(code);
+        if (characterId === undefined || verifier !== "fake-pkce")
           throw new Error("Unknown synthetic authorization");
         return Promise.resolve({
-          characterId: code === "a" ? A : B,
-          characterName: code === "a" ? "Synthetic A" : "Synthetic B",
-          scopes,
+          characterId,
+          characterName: "Synthetic " + code.toUpperCase(),
+          scopes: fixtureScopes,
           refreshToken: "fixture-refresh-" + code,
         });
       },
-      refresh(token) {
-        if (token !== "fixture-refresh-a" && token !== "fixture-refresh-b")
-          throw new Error("Unknown synthetic grant");
-        const isA = token === "fixture-refresh-a";
-        return Promise.resolve({
-          characterId: isA ? A : B,
-          accessToken: isA ? "fixture-access-a" : "fixture-access-b",
-          expiresAt: new Date(Date.now() + 60_000),
-          refreshToken: null,
-          scopes,
-        });
-      },
+      refresh,
       revoke,
     },
   });
-  const location = new GetPlayerLocationUseCase({
-    fetchSystemId(character, token) {
-      if (character === A && token === "fixture-access-a") return Promise.resolve(WEST);
-      if (character === B && token === "fixture-access-b") return Promise.resolve(EAST);
-      throw new Error("Synthetic selection and grant disagree");
-    },
+  const fetchSystemId = vi.fn<LocationSource["fetchSystemId"]>((character, token) => {
+    if (character === A && token === "fixture-access-a") return Promise.resolve(WEST);
+    if (character === B && token === "fixture-access-b") return Promise.resolve(EAST);
+    if (character === C && token === "fixture-access-c") return Promise.resolve(WEST);
+    throw new Error("Synthetic selection and grant disagree");
   });
+  const location = new GetPlayerLocationUseCase({ fetchSystemId });
   container.register(GET_PLAYER_LOCATION_USECASE_TOKEN, { useValue: location });
   const systems = [
     [WEST, "West Hub"],
@@ -131,7 +148,7 @@ function fixture(db: DatabaseSync) {
       },
     },
   });
-  return { container, revoke };
+  return { container, revoke, refresh, fetchSystemId };
 }
 
 async function listenLocally(server: Server) {
@@ -149,11 +166,11 @@ async function listenLocally(server: Server) {
 
 type LoopbackRequest = Awaited<ReturnType<typeof listenLocally>>;
 
-async function loginAsA(request: LoopbackRequest) {
+async function loginAs(request: LoopbackRequest, code: "a" | "c" = "a") {
   const login = await request(AUTH_LOGIN_PATH);
   expect(login.status).toBe(302);
   const pendingState = new URL(login.headers.get("location") ?? "").searchParams.get("state");
-  const callback = await request(`${AUTH_CALLBACK_PATH}?code=a&state=${pendingState ?? ""}`, {
+  const callback = await request(`${AUTH_CALLBACK_PATH}?code=${code}&state=${pendingState ?? ""}`, {
     headers: { Cookie: cookie(login, "yomawari_login") },
   });
   expect(callback.status).toBe(302);
@@ -162,7 +179,7 @@ async function loginAsA(request: LoopbackRequest) {
   return session;
 }
 
-async function addAndSelectB(request: LoopbackRequest, headers: Record<string, string>) {
+async function addB(request: LoopbackRequest, headers: Record<string, string>) {
   const add = await request(AUTH_ROSTER_PATH, { method: "POST", headers });
   expect(add.status).toBe(202);
   const addBody: unknown = await add.json();
@@ -179,13 +196,34 @@ async function addAndSelectB(request: LoopbackRequest, headers: Record<string, s
   expect(linked.headers.getSetCookie().every((line) => !line.startsWith("yomawari_session="))).toBe(
     true,
   );
+}
+
+async function selectCharacter(
+  request: LoopbackRequest,
+  headers: Record<string, string>,
+  characterId: number,
+  generation: number,
+) {
   const selected = await request(AUTH_SELECT_CHARACTER_PATH, {
     method: "POST",
     headers: { ...headers, "Content-Type": "application/json" },
-    body: JSON.stringify({ characterId: B, generation: 0 }),
+    body: JSON.stringify({ characterId, generation }),
   });
   expect(selected.status).toBe(204);
   expect(selected.headers.getSetCookie()).toEqual([]);
+}
+
+async function addAndSelectB(request: LoopbackRequest, headers: Record<string, string>) {
+  await addB(request, headers);
+  await selectCharacter(request, headers, B, 0);
+}
+
+function deferred<T>() {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((finish) => {
+    resolve = finish;
+  });
+  return { promise, resolve };
 }
 
 async function close(server: Server) {
@@ -207,12 +245,13 @@ describe("explicit local account HTTP host", () => {
       secureCookies: false,
       experimentalSharedSettings: true,
       experimentalCharacterAnsiblex: true,
+      experimentalRosterOnline: { isOnline: () => Promise.reject(new Error("Missing map opt-in")) },
     });
     try {
       expect(server.listening).toBe(false);
       expect(server.listenerCount("upgrade")).toBe(0);
       const request = await listenLocally(server);
-      const session = await loginAsA(request);
+      const session = await loginAs(request);
       const headers = { Cookie: session, Origin: WEB_ORIGIN };
 
       const first = await request(AUTH_ME_PATH, { headers });
@@ -226,6 +265,7 @@ describe("explicit local account HTTP host", () => {
       });
       expect(me).not.toHaveProperty("staticUniverseMapAvailable");
       expect(me).not.toHaveProperty("latestSnapshotAvailable");
+      expect(me).not.toHaveProperty("onlineRosterLocationsAvailable");
       expect(me).not.toHaveProperty("eventStream");
       expect(JSON.stringify(me)).not.toContain("fixture-refresh");
       expect(await (await request(locationPath(A), { headers })).json()).toEqual({
@@ -263,6 +303,7 @@ describe("explicit local account HTTP host", () => {
 
       const absent = [
         ["GET", "/api/health"],
+        ["GET", AUTH_ONLINE_ROSTER_LOCATIONS_PATH],
         ["GET", "/api/v1/systems"],
         ["GET", "/api/v1/systems/30000011/neighborhood"],
         ["GET", "/api/v1/system-activities"],
@@ -333,7 +374,7 @@ describe("explicit local account HTTP host", () => {
       }
       expect(read).not.toHaveBeenCalled();
 
-      const session = await loginAsA(request);
+      const session = await loginAs(request);
       const headers = { Cookie: session, Origin: WEB_ORIGIN };
       const meWithoutMap = await request(AUTH_ME_PATH, { headers });
       expect(await meWithoutMap.json()).not.toHaveProperty("latestSnapshotAvailable");
@@ -464,6 +505,193 @@ describe("explicit local account HTTP host", () => {
     } finally {
       await close(server);
       feed.close();
+      db.close();
+    }
+  });
+
+  it("returns only live, positively online and located characters of the cookie's account", async () => {
+    const db = new DatabaseSync(":memory:");
+    const { container, refresh, fetchSystemId } = fixture(db, true);
+    const isOnline = vi.fn<GameClient["isOnline"]>((characterId, accessToken) => {
+      const tokens: ReadonlyMap<number, string> = new Map([
+        [A, "fixture-access-a"],
+        [B, "fixture-access-b"],
+        [C, "fixture-access-c"],
+      ]);
+      if (tokens.get(characterId) !== accessToken) throw new Error("Wrong synthetic online grant");
+      return Promise.resolve(true);
+    });
+    const server = createLocalAccountHost(container, {
+      webUrl: WEB_ORIGIN,
+      secureCookies: false,
+      experimentalStaticUniverseMap: true,
+      experimentalRosterOnline: { isOnline },
+    });
+    try {
+      const request = await listenLocally(server);
+      const path = AUTH_ONLINE_ROSTER_LOCATIONS_PATH;
+      expect((await request(path)).status).toBe(401);
+      const legacy = container.resolve(SESSION_REPOSITORY_TOKEN);
+      const secrets = container.resolve(SESSION_SECRETS_TOKEN);
+      const oldSecret = secrets.newSecret();
+      await legacy.put(
+        startSession({
+          id: secrets.idOf(oldSecret),
+          characterId: A,
+          characterName: "Legacy synthetic A",
+          scopes: [...scopes, ESI_SCOPE_READ_ONLINE],
+          refreshToken: null,
+          createdAt: new Date(),
+        }),
+      );
+      expect(
+        (await request(path, { headers: { Cookie: "yomawari_session=" + oldSecret } })).status,
+      ).toBe(401);
+      expect(isOnline).not.toHaveBeenCalled();
+      expect(refresh).not.toHaveBeenCalled();
+
+      const alpha = { Cookie: await loginAs(request), Origin: WEB_ORIGIN };
+      await addB(request, alpha);
+      const other = { Cookie: await loginAs(request, "c"), Origin: WEB_ORIGIN };
+      expect(await (await request(AUTH_ME_PATH, { headers: alpha })).json()).toMatchObject({
+        staticUniverseMapAvailable: true,
+        onlineRosterLocationsAvailable: true,
+      });
+
+      const aMarker = { characterId: A, characterName: "Synthetic A", systemId: WEST };
+      const bMarker = { characterId: B, characterName: "Synthetic B", systemId: EAST };
+      const snapshot = async (
+        headers: NonNullable<RequestInit["headers"]>,
+        markers: AuthOnlineRosterLocationsResponse["markers"],
+      ) => {
+        const response = await request(path, { headers });
+        expect(response.status).toBe(200);
+        expect(response.headers.get("cache-control")).toBe("no-store");
+        const body: unknown = await response.json();
+        if (
+          typeof body !== "object" ||
+          body === null ||
+          !("observedAt" in body) ||
+          typeof body.observedAt !== "string"
+        )
+          throw new Error("Missing observation time in the fixture response");
+        expect(Number.isFinite(Date.parse(body.observedAt))).toBe(true);
+        expect(body).toEqual({ observedAt: body.observedAt, markers });
+      };
+      await snapshot(alpha, [aMarker, bMarker]);
+      await snapshot(other, [{ characterId: C, characterName: "Synthetic C", systemId: WEST }]);
+      expect((await request(locationPath(B), { headers: alpha })).status).toBe(403);
+      expect((await request(locationPath(C), { headers: alpha })).status).toBe(403);
+
+      // No location call or retained marker for an offline member or an online read failure.
+      for (const online of [
+        (id: number) => Promise.resolve(id !== B),
+        (id: number) =>
+          id === B ? Promise.reject(new Error("Private fixture failure")) : Promise.resolve(true),
+      ]) {
+        isOnline.mockImplementation(online);
+        fetchSystemId.mockClear();
+        await snapshot(alpha, [aMarker]);
+        expect(fetchSystemId.mock.calls).toEqual([[A, "fixture-access-a"]]);
+      }
+
+      isOnline.mockResolvedValue(true);
+      fetchSystemId.mockImplementation((id) =>
+        Promise.resolve(id === A ? WEST : toSystemId(39_999_999)),
+      );
+      await snapshot(alpha, [aMarker]);
+      fetchSystemId.mockImplementation((id) =>
+        id === A ? Promise.resolve(WEST) : Promise.reject(new Error("Synthetic location failed")),
+      );
+      await snapshot(alpha, [aMarker]);
+
+      // An upstream grant can narrow its scopes. This response and later reads omit it.
+      const fixtureRefresh = refresh.getMockImplementation();
+      if (fixtureRefresh === undefined) throw new Error("Missing synthetic token fixture");
+      refresh.mockImplementation(async (token) => {
+        const value = await fixtureRefresh(token);
+        return value.characterId === B ? { ...value, scopes } : value;
+      });
+      fetchSystemId.mockClear();
+      isOnline.mockClear();
+      await snapshot(alpha, [aMarker]);
+      expect(isOnline.mock.calls).toEqual([[A, "fixture-access-a"]]);
+      expect(fetchSystemId.mock.calls).toEqual([[A, "fixture-access-a"]]);
+      refresh.mockClear();
+      await snapshot(alpha, [aMarker]);
+      expect(refresh.mock.calls).toEqual([["fixture-refresh-a"]]);
+
+      const accounts = new SqliteAccountRepository(db);
+      const owner = await accounts.accountOf(A);
+      if (owner === null) throw new Error("Missing synthetic A owner");
+      for (let id = 1000; id < 1007; id += 1) await accounts.link(owner, toCharacterId(id));
+      refresh.mockClear();
+      const tooLarge = await request(path, { headers: alpha });
+      expect(tooLarge.status).toBe(503);
+      expect(tooLarge.headers.get("cache-control")).toBe("no-store");
+      expect(refresh).not.toHaveBeenCalled();
+    } finally {
+      await close(server);
+      db.close();
+    }
+  });
+
+  it("keeps account-wide reads valid across character switches but never after logout", async () => {
+    const db = new DatabaseSync(":memory:");
+    const { container, fetchSystemId } = fixture(db, true);
+    const waiting = deferred<undefined>();
+    const finish = deferred<boolean>();
+    const isOnline = vi.fn<GameClient["isOnline"]>((characterId) => {
+      if (characterId !== A) return Promise.resolve(true);
+      waiting.resolve(undefined);
+      return finish.promise;
+    });
+    const server = createLocalAccountHost(container, {
+      webUrl: WEB_ORIGIN,
+      secureCookies: false,
+      experimentalStaticUniverseMap: true,
+      experimentalRosterOnline: { isOnline },
+    });
+    const logoutWaiting = deferred<undefined>();
+    const logoutFinish = deferred<boolean>();
+    try {
+      const request = await listenLocally(server);
+      const headers = { Cookie: await loginAs(request), Origin: WEB_ORIGIN };
+      await addB(request, headers);
+      const first = request(AUTH_ONLINE_ROSTER_LOCATIONS_PATH, { headers });
+      await waiting.promise;
+      await selectCharacter(request, headers, B, 0);
+      finish.resolve(true);
+      const result = await first;
+      expect(result.status).toBe(200);
+      expect(await result.json()).toMatchObject({
+        markers: [
+          { characterId: A, systemId: WEST },
+          { characterId: B, systemId: EAST },
+        ],
+      });
+
+      isOnline.mockImplementation((characterId) => {
+        if (characterId !== A) return Promise.resolve(false);
+        logoutWaiting.resolve(undefined);
+        return logoutFinish.promise;
+      });
+      fetchSystemId.mockClear();
+      const late = request(AUTH_ONLINE_ROSTER_LOCATIONS_PATH, { headers });
+      await logoutWaiting.promise;
+      expect((await request(AUTH_LOGOUT_PATH, { method: "DELETE", headers })).status).toBe(204);
+      logoutFinish.resolve(true);
+      const ended = await late;
+      expect(ended.status).toBe(401);
+      expect(ended.headers.get("cache-control")).toBe("no-store");
+      expect(await ended.json()).toEqual({
+        error: { code: "unauthorized", message: "Login required" },
+      });
+      expect(fetchSystemId).not.toHaveBeenCalled();
+    } finally {
+      finish.resolve(false);
+      logoutFinish.resolve(false);
+      await close(server);
       db.close();
     }
   });

@@ -47,6 +47,7 @@ describe("AuthMeResponse", () => {
       readonly characterAnsiblexAvailable?: true;
       readonly staticUniverseMapAvailable?: true;
       readonly latestSnapshotAvailable?: true;
+      readonly onlineRosterLocationsAvailable?: true;
       readonly eventStream?: { readonly url: string; readonly expiresAt: string } | null;
       readonly session: {
         readonly characterId: number;

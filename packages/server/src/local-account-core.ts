@@ -1,5 +1,10 @@
 import { apiError, isApiErrorResponse } from "@yomawari/shared/api-error";
-import { AUTH_FAILED_QUERY, AUTH_SELECT_CHARACTER_PATH } from "@yomawari/shared/auth";
+import {
+  AUTH_FAILED_QUERY,
+  AUTH_ONLINE_ROSTER_LOCATIONS_PATH,
+  AUTH_SELECT_CHARACTER_PATH,
+  type AuthOnlineRosterLocationsResponse,
+} from "@yomawari/shared/auth";
 import {
   createSettings,
   InvalidSettingsError,
@@ -9,6 +14,9 @@ import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-i
 import { JUMP_BRIDGES_PATH, JUMP_BRIDGES_SYNC_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCATION_PATH } from "@yomawari/shared/location";
 import type { KillmailFiles } from "./application/activity/killmail-files.port";
+import { JUMP_GRAPH_TOKEN } from "./application/cartography/star-map.port";
+import { ESI_SCOPE_READ_ONLINE, type GameClient } from "./application/game-client/game-client.port";
+import { ESI_SCOPE_READ_LOCATION } from "./application/location/location-source.port";
 import { AccountGrantTokenUseCase } from "./application/identity/account-grant-token.usecase";
 import { EVE_SSO_TOKEN } from "./application/identity/eve-sso.port";
 import { redeemVerifiedLogin } from "./application/identity/login.usecase";
@@ -44,11 +52,20 @@ import { SQLITE_DATABASE_TOKEN } from "./infrastructure/identity/sqlite-database
 import { pendingLogin } from "./presentation/identity/auth.controller";
 import type { LocalAccountRoster } from "./presentation/identity/local-account-roster.controller";
 
+// Each verified candidate can require one refresh and up to two reads. Refuse rather than
+// implying that a partial roster above this fixture limit is the answer. No background retries.
+const MAX_ONLINE_ROSTER = 8;
+const onlineLocationScopes = (scopes: readonly string[]) =>
+  scopes.includes(ESI_SCOPE_READ_ONLINE) && scopes.includes(ESI_SCOPE_READ_LOCATION);
+
+type OnlineMarker = AuthOnlineRosterLocationsResponse["markers"][number];
+
 export type LocalAccountCoreOptions = Pick<AppAuth, "webUrl" | "secureCookies"> & {
   readonly experimentalSharedSettings?: true;
   readonly experimentalCharacterAnsiblex?: true;
   readonly experimentalStaticUniverseMap?: true;
   readonly experimentalLatestSnapshot?: Pick<KillmailFiles, "latestKillmails">;
+  readonly experimentalRosterOnline?: Pick<GameClient, "isOnline">;
 };
 
 /** Explicit isolated local core. It does not resolve or mount the default app/transport. */
@@ -61,6 +78,7 @@ export function createLocalAccountCore(
     experimentalCharacterAnsiblex,
     experimentalStaticUniverseMap,
     experimentalLatestSnapshot,
+    experimentalRosterOnline,
   }: LocalAccountCoreOptions,
 ) {
   const sso = container.resolve(EVE_SSO_TOKEN);
@@ -78,10 +96,18 @@ export function createLocalAccountCore(
       (await store.selection(id))?.accountId ?? null,
   };
   const add = localAddCharacter(sso, sessionReader, store, accounts);
-  const tokens = new AccountGrantTokenUseCase(
-    sessionReader,
-    new SqliteAccountGrantRepository(db, protector),
-    sso,
+  const grants = new SqliteAccountGrantRepository(db, protector);
+  const tokens = new AccountGrantTokenUseCase(sessionReader, grants, sso);
+  const rosterOnline =
+    experimentalStaticUniverseMap === true ? experimentalRosterOnline : undefined;
+  const markerSystems = new Set(
+    rosterOnline === undefined
+      ? []
+      : container
+          .resolve(JUMP_GRAPH_TOKEN)
+          .systems()
+          .filter(({ position2D }) => position2D !== null)
+          .map(({ id }) => id),
   );
 
   const current = (secret: string | null | undefined) =>
@@ -177,6 +203,9 @@ export function createLocalAccountCore(
                 ...(experimentalStaticUniverseMap === true
                   ? {
                       staticUniverseMapAvailable: true as const,
+                      ...(rosterOnline !== undefined
+                        ? { onlineRosterLocationsAvailable: true as const }
+                        : {}),
                       ...(experimentalLatestSnapshot !== undefined
                         ? { latestSnapshotAvailable: true as const }
                         : {}),
@@ -271,7 +300,70 @@ export function createLocalAccountCore(
             },
           },
         ];
+  const onlineRosterRoute: ApiRoute | null =
+    rosterOnline === undefined
+      ? null
+      : {
+          method: "GET",
+          path: AUTH_ONLINE_ROSTER_LOCATIONS_PATH,
+          access: "session",
+          responses: [200, 401, 503],
+          async handle({ cookies }) {
+            try {
+              const before = await current(cookies[sessionName]);
+              if (!before) return ended();
+              const account = await accounts.get(before.accountId);
+              if (!account || !account.characterIds.includes(before.characterId)) return ended();
+              if (account.characterIds.length > MAX_ONLINE_ROSTER)
+                return failure(503, "unavailable", "Online roster is too large for this preview");
+              const accountStillLive = async () => {
+                const after = await current(cookies[sessionName]);
+                // Markers belong to this browser/account, not the selected actor or generation.
+                return (
+                  after?.sessionId === before.sessionId && after.accountId === before.accountId
+                );
+              };
+              const observedAt = new Date().toISOString();
+              const markers = await Promise.all(
+                account.characterIds.map(async (characterId): Promise<OnlineMarker | null> => {
+                  try {
+                    const key = { accountId: before.accountId, characterId };
+                    const grant = await grants.metadata(key);
+                    if (!grant || !onlineLocationScopes(grant.scopes)) return null;
+                    const token = await tokens.refresh(before, characterId);
+                    if (!token || !onlineLocationScopes(token.scopes)) return null;
+                    const online: unknown = await rosterOnline.isOnline(
+                      characterId,
+                      token.accessToken,
+                    );
+                    if (online !== true) return null;
+                    if (!(await accountStillLive())) return null;
+                    const point = await location.execute(token);
+                    if (point.status !== "located" || !markerSystems.has(point.systemId))
+                      return null;
+                    const characterName = await store.memberName(before.accountId, characterId);
+                    const owned = await grants.metadata(key);
+                    if (!owned || !onlineLocationScopes(owned.scopes)) return null;
+                    return { characterId, characterName, systemId: point.systemId };
+                  } catch {
+                    // No last-known fallback or error detail, even when other members still qualify.
+                    return null;
+                  }
+                }),
+              );
+              if (!(await accountStillLive())) return ended();
+              const body: AuthOnlineRosterLocationsResponse = {
+                observedAt,
+                markers: markers.filter((marker) => marker !== null),
+              };
+              return { status: 200, body, noStore: true };
+            } catch {
+              return failure(503, "unavailable", "Online roster unavailable");
+            }
+          },
+        };
   const routes: ApiRoute[] = [
+    ...(onlineRosterRoute === null ? [] : [onlineRosterRoute]),
     ...ansiblexRoutes,
     ...session.protect(session.routes),
     {

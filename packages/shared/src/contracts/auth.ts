@@ -45,6 +45,8 @@ export interface AuthMeResponse {
   readonly staticUniverseMapAvailable?: true;
   /** Only the explicit local static-map preview can read the unclassified latest snapshot. */
   readonly latestSnapshotAvailable?: true;
+  /** Explicit local static-map fixture with same-account online locations. */
+  readonly onlineRosterLocationsAvailable?: true;
   readonly eventStream?: EventStream | null;
 }
 
@@ -64,6 +66,19 @@ export interface AuthRosterResponse {
     readonly characterName: string | null;
   }[];
 }
+/** Local fixture only; does not take a selected or target character ID. */
+export const AUTH_ONLINE_ROSTER_LOCATIONS_PATH = "/api/v1/sessions/current/online-locations";
+
+export interface AuthOnlineRosterLocationsResponse {
+  /** UTC start of this online/location observation, not a cached marker timestamp. */
+  readonly observedAt: string;
+  readonly markers: readonly {
+    readonly characterId: number;
+    readonly characterName: string | null;
+    readonly systemId: number;
+  }[];
+}
+
 export interface AuthAddCharacterStartResponse {
   readonly redirect: string;
 }
