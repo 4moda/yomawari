@@ -55,6 +55,13 @@ describe("emptyJumpBridgeSet", () => {
 });
 
 describe("createJumpBridgeSet", () => {
+  it("rejects invalid sync times without accepting them as evidence", () => {
+    for (const invalid of [0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER]) {
+      expect(() => createJumpBridgeSet(owner, [], graph, invalid)).toThrow(RangeError);
+      expect(() => restoreJumpBridgeSet(owner, [], invalid)).toThrow(RangeError);
+    }
+  });
+
   it("normalizes from < to, assigns kind jumpBridge, and sorts deterministically", () => {
     const set = createJumpBridgeSet(
       owner,

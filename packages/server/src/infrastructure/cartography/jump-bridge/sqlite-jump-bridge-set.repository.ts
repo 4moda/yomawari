@@ -20,7 +20,9 @@ export const CARTOGRAPHY_SQLITE_DB_TOKEN = createToken<DatabaseSync>("cartograph
 const JUMP_BRIDGE_SET_SHAPE = 1;
 
 const rowSchema = z.object({ shape: z.number(), body: z.string() });
+// Optional provenance is backwards compatible with legacy shape-1 documents.
 const bodySchema = z.object({
+  lastVerifiedSyncAtMs: z.number().optional(),
   bridges: z.array(z.object({ from: z.number(), to: z.number() })),
 });
 
@@ -49,7 +51,7 @@ export class SqliteJumpBridgeSetRepository implements JumpBridgeSetRepository {
       const row = rowSchema.parse(found);
       if (row.shape !== JUMP_BRIDGE_SET_SHAPE) return null;
       const body = bodySchema.parse(JSON.parse(row.body));
-      return restoreJumpBridgeSet(ownerId, body.bridges);
+      return restoreJumpBridgeSet(ownerId, body.bridges, body.lastVerifiedSyncAtMs);
     });
   }
 
@@ -62,6 +64,7 @@ export class SqliteJumpBridgeSetRepository implements JumpBridgeSetRepository {
   /** Lets the local account fixture commit in the same SQLite transaction as its selection check. */
   putSynchronously(set: JumpBridgeSet): void {
     const body: z.infer<typeof bodySchema> = {
+      lastVerifiedSyncAtMs: set.lastVerifiedSyncAtMs,
       bridges: set.bridges.map(({ from, to }) => ({ from, to })),
     };
     this.db
