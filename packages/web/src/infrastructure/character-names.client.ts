@@ -1,5 +1,5 @@
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
-import type { ReportedPilot } from "@yomawari/domain/intel/intel-report.value";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import type { ReportedPilot } from "@yomawari/shared/domain/intel/intel-report.value";
 import { z } from "zod";
 
 const responseSchema = z.object({

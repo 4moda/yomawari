@@ -1,4 +1,4 @@
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { describe, expect, it, vi } from "vitest";
 import { resolveCharacterNames } from "./character-names.client";
 import { LocalIntelClient } from "./local-intel.client";

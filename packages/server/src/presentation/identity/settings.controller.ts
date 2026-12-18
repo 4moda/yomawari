@@ -12,7 +12,10 @@ import {
   type SaveSettingsInput,
   type SettingsUseCase,
 } from "../../application/identity/settings.usecase";
-import { InvalidSettingsError, type Settings } from "@yomawari/domain/identity/settings.entity";
+import {
+  InvalidSettingsError,
+  type Settings,
+} from "@yomawari/shared/domain/identity/settings.entity";
 
 /** The session cookie value a request carried; the routes extract it. */
 export interface SettingsCookieValues {

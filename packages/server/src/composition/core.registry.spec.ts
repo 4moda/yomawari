@@ -46,7 +46,7 @@ import {
 } from "../presentation/location/location.controller";
 import { PILOT_PROFILE_SOURCE_TOKEN } from "../application/diplomacy/pilot-profile-source.port";
 import { EsiPilotClient } from "../infrastructure/pilot/esi-pilot.client";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { registerCore } from "./core.registry";
 import { registerMemoryStorage } from "./memory.registry";
 

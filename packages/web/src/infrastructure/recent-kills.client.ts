@@ -1,7 +1,7 @@
 import {
   resolveRelation,
   resolveStandingBand,
-} from "@yomawari/domain/diplomacy/standing-resolver.service";
+} from "@yomawari/shared/domain/diplomacy/standing-resolver.service";
 import type { RecentKillsResponse } from "@yomawari/shared/activity";
 import type { ReportMinutes } from "@yomawari/shared/settings";
 import { z } from "zod";

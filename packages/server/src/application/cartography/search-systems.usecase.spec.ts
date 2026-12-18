@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
-import { JumpGraph } from "@yomawari/domain/cartography/jump-graph.service";
-import { createSolarSystem } from "@yomawari/domain/cartography/solar-system.entity";
+import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
+import { JumpGraph } from "@yomawari/shared/domain/cartography/jump-graph.service";
+import { createSolarSystem } from "@yomawari/shared/domain/cartography/solar-system.entity";
 import { SearchSystemsUseCase } from "./search-systems.usecase";
 
 function system(id: number, name: string, securityStatus = 0.5) {

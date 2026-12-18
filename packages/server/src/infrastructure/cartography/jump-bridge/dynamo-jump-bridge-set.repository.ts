@@ -8,12 +8,12 @@ import {
   type AttributeValue,
 } from "@aws-sdk/client-dynamodb";
 import { z } from "zod";
-import { toOwnerId, type OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
+import { toOwnerId, type OwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import {
   JUMP_BRIDGES_MAX,
   restoreJumpBridgeSet,
   type JumpBridgeSet,
-} from "@yomawari/domain/cartography/jump-bridge-set.entity";
+} from "@yomawari/shared/domain/cartography/jump-bridge-set.entity";
 import type { JumpBridgeSetRepository } from "../../../application/cartography/jump-bridge-set-repository.port";
 
 export interface JumpBridgeSetDynamoClient {

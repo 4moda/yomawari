@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
-import { ownerIdForCharacter, type OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import {
+  ownerIdForCharacter,
+  type OwnerId,
+} from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import {
   defaultSettings,
   InvalidSettingsError,
   type Settings,
-} from "@yomawari/domain/identity/settings.entity";
+} from "@yomawari/shared/domain/identity/settings.entity";
 import type { SettingsRepository } from "./settings-repository.port";
 import { SettingsUseCase } from "./settings.usecase";
 

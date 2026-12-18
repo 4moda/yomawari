@@ -58,12 +58,22 @@
 ```
 packages/web/       React（Vite）
 packages/server/    Node.js + TypeScript
-packages/domain/    UI とサーバーで共有するドメインモデル
 agent/              Rust（タスクトレイ。足すときに作る）（案: 作らない。ADR 0026）
-packages/shared/    UI とサーバーで共有する型と、依存のない小さな補助関数（取り込みイベント、API の入出力、宇宙のファイルの型）
-data/               sde:import の生成物（server と web が読む universe.json、server が読む ships.json）
+packages/shared/    共通のドメインモデルと、API・静的ファイルなどのデータ契約
+data/               sde:import の生成物（server と web が読む universe.json、web が読む ships.json）
 docs/               設計、ドメイン、ADR、決まり
 ```
+
+### 共通のレイヤー
+
+```
+packages/shared/src/
+  domain/<コンテキスト名>/  外側を知らない共通の規則とモデル
+  domain/shared-kernel/     複数のコンテキストで使う値（SystemId、CharacterId、EveTime など）
+  contracts/               API・メッセージ・静的ファイルの型と定数
+```
+
+データ契約はドメインを参照できますが、逆には参照できません。どちらも server・web の実装や Node・npm に依存しません。ユースケース、外部サービスのアダプター、画面の処理は各アプリに残します（[ADR 0030](adr/0030-shared-onion-layers.md)）。
 
 ### server の中のレイヤー
 
@@ -80,17 +90,14 @@ packages/server/src/
   application/<コンテキスト名>/
   infrastructure/<コンテキスト名>/
 
-packages/domain/src/
-  <コンテキスト名>/  ドメインモデル（server と web が利用できる）
-  shared-kernel/     どのコンテキストからも使う値（SystemId、CharacterId、EveTime など）
 ```
 
 `src/` はレイヤーで先に区切り、その下をコンテキストで区切ります（`src/<レイヤー>/<コンテキスト>/...`、[ADR 0017](adr/0017-server-layer-first-folders.md)）。コンテキストの分け方は [docs/domain/context-map.md](domain/context-map.md) にあります。
 
 - 呼び出しの流れは handler → routes → controller → application → domain です。サーバーレスやキューの入口が要るときは、同じ `api.routes.ts` を使う2つ目の handler を足します。
 - ルーティングの表は、各操作を `public` または `session` として宣言します。ログインの開始・完了、現在のセッションの確認・削除、ヘルスチェックが公開です。セッションが必要な操作は、本文を解析する前に Cookie を検証し、無効なら 401 を返します。Web は、セッションを確認してからアプリを表示します。紹介ページと静的ファイルは公開です。
-- route の `handle` は、実行環境を知らない入力 `ApiRequest`（クエリ、Cookie、および GET・HEAD・OPTIONS 以外の JSON 本文。クエリは同じ名前が2つあれば最初の値。本文が空なら `undefined`。route に `refuse` があれば本文を読む前に聞き、答えがあればそれを返す（セッションが必要な API は、ログインのない要求の本文を解析しない。本文は上限まで読み捨ててから返す。読まずに閉じると、proxy がリセットになるため）。壊れた JSON や大きすぎる本文（上限は 64 KiB、取り込みの API だけは route の `maxBodyBytes`）は `http.handler.ts` が 400 `badRequest` で断る）を受け、`ApiReply`（状態コードと本文、またはリダイレクト先。それと付ける Cookie）を返す。メソッドは `GET`・`POST`・`PUT` を使う。Cookie の名前と属性は routes が決め、`http.handler.ts` が HttpOnly・SameSite=Lax で付ける。GET・HEAD・OPTIONS 以外の要求は、ブラウザーがほかのオリジンからと示したら（`Origin` が web のオリジンと違う、または `Sec-Fetch-Site: cross-site`）、`Content-Type` によらず 403（`forbidden`）で断る。CORS は足さない。本文の形は `packages/shared` の型で決める。
-- controller は HTTP を知らず、結果か `ApiErrorResponse`（`{ "error": { "code", "message" } }`、`packages/shared/src/api-error.ts`）を返す。routes が `code` を状態コードに変える: `badRequest` は 400（クエリや本文の値が正しくない）、`unauthorized` は 401（ログインしていない）、`forbidden` は 403（ほかのオリジンからの要求）、`notFound` は 404（星系が地図にないなど）、`internal` は 500、`unavailable` は 503（EVE SSO の設定がないなど）。`message` は開発者向けの英語で、画面には出さない。
+- route の `handle` は、実行環境を知らない入力 `ApiRequest`（クエリ、Cookie、および GET・HEAD・OPTIONS 以外の JSON 本文。クエリは同じ名前が2つあれば最初の値。本文が空なら `undefined`。route に `refuse` があれば本文を読む前に聞き、答えがあればそれを返す（セッションが必要な API は、ログインのない要求の本文を解析しない。本文は上限まで読み捨ててから返す。読まずに閉じると、proxy がリセットになるため）。壊れた JSON や大きすぎる本文（上限は 64 KiB、取り込みの API だけは route の `maxBodyBytes`）は `http.handler.ts` が 400 `badRequest` で断る）を受け、`ApiReply`（状態コードと本文、またはリダイレクト先。それと付ける Cookie）を返す。メソッドは `GET`・`POST`・`PUT` を使う。Cookie の名前と属性は routes が決め、`http.handler.ts` が HttpOnly・SameSite=Lax で付ける。GET・HEAD・OPTIONS 以外の要求は、ブラウザーがほかのオリジンからと示したら（`Origin` が web のオリジンと違う、または `Sec-Fetch-Site: cross-site`）、`Content-Type` によらず 403（`forbidden`）で断る。CORS は足さない。本文の形は `packages/shared/src/contracts` の型で決める。
+- controller は HTTP を知らず、結果か `ApiErrorResponse`（`{ "error": { "code", "message" } }`、`packages/shared/src/contracts/api-error.ts`）を返す。routes が `code` を状態コードに変える: `badRequest` は 400（クエリや本文の値が正しくない）、`unauthorized` は 401（ログインしていない）、`forbidden` は 403（ほかのオリジンからの要求）、`notFound` は 404（星系が地図にないなど）、`internal` は 500、`unavailable` は 503（EVE SSO の設定がないなど）。`message` は開発者向けの英語で、画面には出さない。
 - route の `handle` は非同期（`Promise<ApiReply>`）。controller は同期でも非同期でもよい。
 - server は、既定では `127.0.0.1`（この PC からだけ）で待ち受ける。環境変数 `YOMAWARI_HOST` で替える。
 - 表にないパスやメソッドは、`http.handler.ts` が `notFound`（404）の本文で返す。投げられた例外は、サーバーのログに書き、利用者には中身を出さずに `internal`（500）の本文で返す。エラーの本文は、どれも `ApiErrorResponse` の形になる。

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { createKillmail } from "@yomawari/domain/activity/killmail.entity";
+import { createKillmail } from "@yomawari/shared/domain/activity/killmail.entity";
 import type { FeedEvents, FeedPosition } from "../../application/activity/killmail-feed.port";
 import { PrepareKillmailFiles } from "../../application/activity/prepare-killmail-files.usecase";
 import { RunKillmailFeed } from "../../application/activity/run-killmail-feed.usecase";
@@ -12,7 +12,7 @@ import {
   HISTORY_KILLS,
   type NamedKillmail,
 } from "../../application/activity/killmail-files.port";
-import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
 import { R2z2StateRepository } from "./r2z2-state.repository";
 
 const folder = mkdtempSync(join(tmpdir(), "yomawari-r2z2-"));

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 import { Container } from "../../di/container";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
-import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
 import {
   CONTACTS_SOURCE_TOKEN,
   ESI_SCOPE_ALLIANCE_CONTACTS,
@@ -10,8 +10,8 @@ import {
   ESI_SCOPE_CORP_CONTACTS,
 } from "../../application/diplomacy/contacts-source.port";
 import { SOVEREIGNTY_SOURCE_TOKEN } from "../../application/diplomacy/sovereignty-source.port";
-import { createContactList } from "@yomawari/domain/diplomacy/contact-list.entity";
-import { createSovereignty } from "@yomawari/domain/diplomacy/sovereignty.entity";
+import { createContactList } from "@yomawari/shared/domain/diplomacy/contact-list.entity";
+import { createSovereignty } from "@yomawari/shared/domain/diplomacy/sovereignty.entity";
 import {
   ESI_BASE_URL,
   ESI_CONTACTS_MAX_PAGES,

@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { inject } from "../../../di/inject";
 import { injectable } from "../../../di/injectable";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import {
   REFRESH_TOKEN_PROTECTOR_TOKEN,
   type RefreshTokenProtector,
@@ -17,7 +17,7 @@ import {
   InvalidSessionError,
   type Session,
   type SessionId,
-} from "@yomawari/domain/identity/session.entity";
+} from "@yomawari/shared/domain/identity/session.entity";
 import { SQLITE_DATABASE_TOKEN } from "../sqlite-database.loader";
 
 /**

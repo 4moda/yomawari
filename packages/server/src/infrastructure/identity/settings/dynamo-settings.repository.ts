@@ -8,13 +8,13 @@ import {
   type AttributeValue,
 } from "@aws-sdk/client-dynamodb";
 import { z } from "zod";
-import { toOwnerId, type OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
+import { toOwnerId, type OwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import {
   createSettings,
   ALERT_JUMPS_DEFAULT,
   REPORT_MINUTES_DEFAULT,
   type Settings,
-} from "@yomawari/domain/identity/settings.entity";
+} from "@yomawari/shared/domain/identity/settings.entity";
 import type { SettingsRepository } from "../../../application/identity/settings-repository.port";
 
 export interface SettingsDynamoClient {

@@ -1,5 +1,8 @@
-import { createKillmail, type KillmailInput } from "@yomawari/domain/activity/killmail.entity";
-import { lastLossAt, mergePods } from "@yomawari/domain/activity/pod-merge.service";
+import {
+  createKillmail,
+  type KillmailInput,
+} from "@yomawari/shared/domain/activity/killmail.entity";
+import { lastLossAt, mergePods } from "@yomawari/shared/domain/activity/pod-merge.service";
 import {
   SYSTEM_KILLS_MAX,
   type SystemKillDto,

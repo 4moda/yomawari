@@ -1,13 +1,13 @@
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
-import { ownerIdForCharacter } from "@yomawari/domain/shared-kernel/owner-id.value";
+import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import { ownerIdForCharacter } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import {
   createSettings,
   defaultSettings,
   type Settings,
-} from "@yomawari/domain/identity/settings.entity";
+} from "@yomawari/shared/domain/identity/settings.entity";
 import { SETTINGS_REPOSITORY_TOKEN, type SettingsRepository } from "./settings-repository.port";
 
 /** Settings fields supplied when updating a character's settings. */

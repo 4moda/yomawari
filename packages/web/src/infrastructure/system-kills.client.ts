@@ -1,5 +1,5 @@
-import { createContactList } from "@yomawari/domain/diplomacy/contact-list.entity";
-import { resolveStandingBand } from "@yomawari/domain/diplomacy/standing-resolver.service";
+import { createContactList } from "@yomawari/shared/domain/diplomacy/contact-list.entity";
+import { resolveStandingBand } from "@yomawari/shared/domain/diplomacy/standing-resolver.service";
 import type { SystemKillsResponse } from "@yomawari/shared/activity";
 import { z } from "zod";
 import { assembleSystemKills } from "../application/system-kill-assembly.usecase";

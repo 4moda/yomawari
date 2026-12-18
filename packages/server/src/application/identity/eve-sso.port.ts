@@ -1,5 +1,5 @@
 import { createToken } from "../../di/token";
-import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 
 /** Where to send the browser to log in, and what to keep in the login cookie until the callback. */
 export interface SsoLoginStart {

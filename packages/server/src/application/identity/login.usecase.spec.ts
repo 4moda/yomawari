@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import {
   toSessionId,
   type Session,
   type SessionId,
-} from "@yomawari/domain/identity/session.entity";
+} from "@yomawari/shared/domain/identity/session.entity";
 import { SsoInvalidGrantError, type EveSso, type SsoLogin } from "./eve-sso.port";
 import {
   LoginUseCase,

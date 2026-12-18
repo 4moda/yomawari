@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { createIntelDictionary } from "@yomawari/domain/intel/intel-dictionary.value";
-import { IntelInterpreter } from "@yomawari/domain/intel/intel-interpreter.service";
-import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
-import { toOwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { createIntelDictionary } from "@yomawari/shared/domain/intel/intel-dictionary.value";
+import { IntelInterpreter } from "@yomawari/shared/domain/intel/intel-interpreter.service";
+import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
+import { toOwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { LocalIntelBoard } from "./local-intel-board.usecase";
 
 describe("LocalIntelBoard", () => {

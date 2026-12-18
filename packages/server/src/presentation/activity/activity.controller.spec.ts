@@ -8,7 +8,7 @@ import {
   GET_SYSTEM_ACTIVITY_USECASE_TOKEN,
   GetSystemActivityUseCase,
 } from "../../application/activity/get-system-activity.usecase";
-import { createSystemActivity } from "@yomawari/domain/activity/system-activity.value";
+import { createSystemActivity } from "@yomawari/shared/domain/activity/system-activity.value";
 import { ACTIVITY_CONTROLLER_TOKEN, ActivityController } from "./activity.controller";
 
 const NOW = new Date("2026-12-08T12:00:00Z");

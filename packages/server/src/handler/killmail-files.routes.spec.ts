@@ -11,7 +11,7 @@ import type {
 import { createHttpHandler } from "./http.handler";
 import { mountKillmailFiles } from "./local-http.handler";
 import { createKillmailFileRoutes } from "./killmail-files.routes";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 
 const latest: LatestKillmails = {
   v: 1,

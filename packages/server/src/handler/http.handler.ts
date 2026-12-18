@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { routePath } from "hono/route";
 import { apiError } from "@yomawari/shared/api-error";
-import type { ApiReply, ApiRoute } from "./api.routes";
+import type { ApiReply, ApiRequest, ApiRoute } from "./api.routes";
 
 export interface HttpHandlerOptions {
   /** The web's origin: the only one an unsafe method (POST, PUT, …) may come from (ADR 0010). */
@@ -38,10 +38,15 @@ export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHand
   });
   for (const route of routes) {
     app.on(route.method, route.path, async (c) => {
-      const request = {
-        params: c.req.param(),
-        query: c.req.query(),
-        queries: c.req.queries(),
+      const request: ApiRequest = {
+        // Hono cannot infer named params from a runtime route table; keep its decoded values.
+        params: Object.fromEntries(
+          Object.entries<unknown>(c.req.param()).filter(
+            (entry): entry is [string, string] => typeof entry[1] === "string",
+          ),
+        ),
+        query: definedValues(c.req.query()),
+        queries: definedValues(c.req.queries()),
         cookies: getCookie(c),
       };
       const refusal = await route.refuse?.(request);
@@ -69,6 +74,12 @@ export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHand
     return c.json(apiError("internal", "Internal server error"), 500);
   });
   return app;
+}
+
+function definedValues<T>(values: Record<string, T | undefined>): Record<string, T> {
+  return Object.fromEntries(
+    Object.entries(values).filter((entry): entry is [string, T] => entry[1] !== undefined),
+  );
 }
 
 function send(c: Context, reply: ApiReply): Response {

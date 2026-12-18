@@ -4,8 +4,12 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { inspect } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
-import { createSession, toSessionId, type Session } from "@yomawari/domain/identity/session.entity";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import {
+  createSession,
+  toSessionId,
+  type Session,
+} from "@yomawari/shared/domain/identity/session.entity";
 import { EsiTokenUseCase } from "../../../application/identity/esi-token.usecase";
 import {
   SsoInvalidGrantError,

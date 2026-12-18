@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "../application/cartography/jump-bridge-set-repository.port";
-import { restoreJumpBridgeSet } from "@yomawari/domain/cartography/jump-bridge-set.entity";
+import { restoreJumpBridgeSet } from "@yomawari/shared/domain/cartography/jump-bridge-set.entity";
 import { MemoryJumpBridgeSetRepository } from "../infrastructure/cartography/jump-bridge/memory-jump-bridge-set.repository";
 import { Container } from "../di/container";
 import { SESSION_REPOSITORY_TOKEN } from "../application/identity/session-repository.port";
 import { SETTINGS_REPOSITORY_TOKEN } from "../application/identity/settings-repository.port";
-import { ownerIdForCharacter } from "@yomawari/domain/shared-kernel/owner-id.value";
-import { startSession, toSessionId } from "@yomawari/domain/identity/session.entity";
-import { createSettings } from "@yomawari/domain/identity/settings.entity";
+import { ownerIdForCharacter } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
+import { startSession, toSessionId } from "@yomawari/shared/domain/identity/session.entity";
+import { createSettings } from "@yomawari/shared/domain/identity/settings.entity";
 import { MemorySessionRepository } from "../infrastructure/identity/session/memory-session.repository";
 import { MemorySettingsRepository } from "../infrastructure/identity/settings/memory-settings.repository";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { registerMemoryStorage } from "./memory.registry";
 
 describe("registerMemoryStorage", () => {
