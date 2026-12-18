@@ -13,7 +13,7 @@ import {
 import type { KillReportSession, KillReportUpdate } from "../application/activity-api.port";
 import type { IntelHullTarget } from "../application/intel-hull-evidence.usecase";
 import { loadViewerStandingFor } from "./system-kills.client";
-import { readRecentKills, streamSnapshotSchema } from "./recent-kills.client";
+import { createRecentKillsReader, streamSnapshotSchema } from "./recent-kills.client";
 import { intelHullFromSnapshot } from "./intel-hull-snapshot.client";
 
 const LATEST_PATH = "/killmails/v1/latest.json";
@@ -422,10 +422,21 @@ export function subscribeKillReports(
   let nextStandingAt = 0;
   let viewer: Awaited<ReturnType<typeof loadViewerStandingFor>> | undefined;
   let current: KillmailConnectionUpdate;
+  let projection:
+    | {
+        readonly latest: NonNullable<KillmailConnectionUpdate["latest"]>;
+        readonly standing: NonNullable<typeof viewer>;
+        readonly read: ReturnType<typeof createRecentKillsReader>;
+      }
+    | undefined;
 
   function publish(update: KillmailConnectionUpdate, liveKillIds: readonly number[]) {
     const { status, latest, offset, unrecovered } = update;
     const standing = viewer;
+    if (latest === null || standing === undefined) projection = undefined;
+    else if (projection?.latest !== latest || projection.standing !== standing)
+      projection = { latest, standing, read: createRecentKillsReader(latest, standing) };
+    const read = projection?.read;
     receive({
       status,
       offset,
@@ -434,10 +445,7 @@ export function subscribeKillReports(
         (latest !== null && (!latest.coverage.caughtUp || latest.coverage.gaps.length > 0)),
       blockedUntil: latest?.coverage.blockedUntil ?? null,
       liveKillIds: standing === undefined ? [] : liveKillIds,
-      read:
-        latest === null || standing === undefined
-          ? null
-          : (minutes, now) => readRecentKills(latest, standing, minutes, now - offset),
+      read: read === undefined ? null : (minutes, now) => read(minutes, now - offset),
       ...(update.estimateIntelHull === undefined
         ? {}
         : { estimateIntelHull: update.estimateIntelHull }),

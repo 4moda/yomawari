@@ -1,3 +1,4 @@
+import { POD_WINDOW_MS } from "@yomawari/shared/domain/activity/pod-merge.service";
 import {
   resolveRelation,
   resolveStandingBand,
@@ -31,6 +32,40 @@ export function readRecentKills(
     since: live.coverage.since,
     personalized,
     observedAt: live.generatedAt,
+  };
+}
+
+/**
+ * One projection for one immutable snapshot and standing answer. The assembler's time-dependent
+ * operations only cross the visible cutoff and the earlier ship/pod lookback cutoff. At equality
+ * both boundaries still include the kill. A corrected clock may move backwards and re-admit it.
+ */
+export function createRecentKillsReader(
+  live: Parameters<typeof readRecentKills>[0],
+  viewer: Parameters<typeof readRecentKills>[1],
+): (minutes: ReportMinutes, serverNow: number) => BrowserRecentKills {
+  let cached:
+    | {
+        readonly minutes: ReportMinutes;
+        readonly at: number;
+        readonly through: number;
+        readonly value: BrowserRecentKills;
+      }
+    | undefined;
+  return (minutes, serverNow) => {
+    if (cached?.minutes === minutes && serverNow >= cached.at && serverNow <= cached.through)
+      return cached.value;
+    const windowMs = minutes * 60_000;
+    let through = Number.POSITIVE_INFINITY;
+    for (const { occurredAt } of live.killmails) {
+      const leavesWindow = Date.parse(occurredAt) + windowMs;
+      const leavesLookback = leavesWindow + POD_WINDOW_MS;
+      if (leavesWindow >= serverNow && leavesWindow < through) through = leavesWindow;
+      if (leavesLookback >= serverNow && leavesLookback < through) through = leavesLookback;
+    }
+    const value = readRecentKills(live, viewer, minutes, serverNow);
+    cached = { minutes, at: serverNow, through, value };
+    return value;
   };
 }
 
