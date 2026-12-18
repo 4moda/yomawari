@@ -1,12 +1,12 @@
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import {
   createSession,
   isSessionActive,
   type SessionId,
-} from "@yomawari/domain/identity/session.entity";
+} from "@yomawari/shared/domain/identity/session.entity";
 import {
   EVE_SSO_TOKEN,
   SsoInvalidGrantError,

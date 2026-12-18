@@ -3,7 +3,7 @@ import {
   InvalidSessionError,
   startSession,
   type Session,
-} from "@yomawari/domain/identity/session.entity";
+} from "@yomawari/shared/domain/identity/session.entity";
 import type { EsiTokenUseCase } from "./esi-token.usecase";
 import {
   SsoInvalidGrantError,

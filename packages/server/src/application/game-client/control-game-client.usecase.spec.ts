@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
-import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
 import { ControlGameClientUseCase } from "./control-game-client.usecase";
 import {
   ESI_SCOPE_OPEN_WINDOW,

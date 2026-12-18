@@ -1,4 +1,4 @@
-import { createKillmail } from "@yomawari/domain/activity/killmail.entity";
+import { createKillmail } from "@yomawari/shared/domain/activity/killmail.entity";
 import { describe, expect, it, vi } from "vitest";
 import type { FeedState } from "./killmail-feed.port";
 import { PrepareKillmailFiles } from "./prepare-killmail-files.usecase";

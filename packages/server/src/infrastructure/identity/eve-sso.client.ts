@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "zod";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import {
   SsoInvalidGrantError,
   type EveSso,

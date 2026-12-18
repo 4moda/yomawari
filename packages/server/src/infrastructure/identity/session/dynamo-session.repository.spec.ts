@@ -6,8 +6,8 @@ import {
   type AttributeValue,
 } from "@aws-sdk/client-dynamodb";
 import { describe, it, expect, expectTypeOf, vi } from "vitest";
-import { createSession, toSessionId } from "@yomawari/domain/identity/session.entity";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { createSession, toSessionId } from "@yomawari/shared/domain/identity/session.entity";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { DynamoSessionRepository, type SessionDynamoClient } from "./dynamo-session.repository";
 
 const session = createSession({

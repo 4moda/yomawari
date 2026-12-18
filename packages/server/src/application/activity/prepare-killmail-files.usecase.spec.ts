@@ -1,4 +1,4 @@
-import { createKillmail } from "@yomawari/domain/activity/killmail.entity";
+import { createKillmail } from "@yomawari/shared/domain/activity/killmail.entity";
 import { expect, it, vi } from "vitest";
 import { PrepareKillmailFiles } from "./prepare-killmail-files.usecase";
 

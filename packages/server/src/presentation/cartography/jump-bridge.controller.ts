@@ -3,18 +3,18 @@ import type { JumpBridgePairInput, JumpBridgesResponse } from "@yomawari/shared/
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import {
   JUMP_BRIDGES_USECASE_TOKEN,
   type EnrichedJumpBridge,
   type JumpBridgesUseCase,
 } from "../../application/cartography/jump-bridges.usecase";
-import { SelfLoopError } from "@yomawari/domain/cartography/connection.value";
+import { SelfLoopError } from "@yomawari/shared/domain/cartography/connection.value";
 import {
   DuplicateJumpBridgeError,
   WormholeJumpBridgeError,
-} from "@yomawari/domain/cartography/jump-bridge-set.entity";
-import { UnknownSystemError } from "@yomawari/domain/cartography/jump-graph.service";
+} from "@yomawari/shared/domain/cartography/jump-bridge-set.entity";
+import { UnknownSystemError } from "@yomawari/shared/domain/cartography/jump-graph.service";
 
 /**
  * Reading and updating a logged-in user's Ansiblex jump bridges.

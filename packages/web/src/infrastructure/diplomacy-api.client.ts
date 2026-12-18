@@ -1,4 +1,4 @@
-import { resolveRelation } from "@yomawari/domain/diplomacy/standing-resolver.service";
+import { resolveRelation } from "@yomawari/shared/domain/diplomacy/standing-resolver.service";
 import {
   DIPLOMACY_SOVEREIGNTY_PATH,
   type SovereigntyHolderResponse,

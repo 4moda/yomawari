@@ -21,9 +21,8 @@ Choose your EVE chat log folder once, and the browser reads your intel channels 
 |---|---|
 | `packages/web` | React UI |
 | `packages/server` | Node.js + TypeScript server |
-| `packages/domain` | Shared domain model used by the UI and the server |
 | `agent` | Rust tray agent (not yet; see docs/adr/0015; proposed: not built, ADR 0026) |
-| `packages/shared` | Types and small dependency-free helpers shared by the UI and the server |
+| `packages/shared` | Framework-free domain and wire contracts shared by the UI and server |
 | `docs` | Architecture, domain model, decisions (ADR), coding rules |
 
 ## Development

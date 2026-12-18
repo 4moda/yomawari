@@ -1,6 +1,6 @@
 import { createToken } from "../../di/token";
-import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
-import type { JumpBridgeSet } from "@yomawari/domain/cartography/jump-bridge-set.entity";
+import type { OwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
+import type { JumpBridgeSet } from "@yomawari/shared/domain/cartography/jump-bridge-set.entity";
 
 /**
  * Where registered Ansiblex jump bridges are kept: by OwnerId only, so a cloud store can replace

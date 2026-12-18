@@ -1,5 +1,5 @@
-import { createKillmailObserved } from "@yomawari/domain/activity/killmail-observed.event";
-import type { Killmail } from "@yomawari/domain/activity/killmail.entity";
+import { createKillmailObserved } from "@yomawari/shared/domain/activity/killmail-observed.event";
+import type { Killmail } from "@yomawari/shared/domain/activity/killmail.entity";
 import type { KillmailFiles, NamedKillmail } from "./killmail-files.port";
 import type { PrepareKillmailFiles } from "./prepare-killmail-files.usecase";
 import {

@@ -1,11 +1,11 @@
-import { createKillmail } from "@yomawari/domain/activity/killmail.entity";
-import { POD_WINDOW_MS, type PodLoss } from "@yomawari/domain/activity/pod-merge.service";
+import { createKillmail } from "@yomawari/shared/domain/activity/killmail.entity";
+import { POD_WINDOW_MS, type PodLoss } from "@yomawari/shared/domain/activity/pod-merge.service";
 import {
   assembleRecentKills,
   type PlayerTally,
   type RecentKillsLimits,
   type RecentKillsViewer,
-} from "@yomawari/domain/activity/recent-kills.service";
+} from "@yomawari/shared/domain/activity/recent-kills.service";
 import {
   RECENT_KILL_ATTACKERS_MAX,
   RECENT_KILL_PILOTS_MAX,

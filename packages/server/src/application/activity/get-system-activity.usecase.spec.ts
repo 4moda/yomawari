@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Container } from "../../di/container";
-import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
-import { createSystemActivity } from "@yomawari/domain/activity/system-activity.value";
+import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
+import { createSystemActivity } from "@yomawari/shared/domain/activity/system-activity.value";
 import { ACTIVITY_SOURCE_TOKEN, type ActivitySource } from "./activity-source.port";
 import {
   GET_SYSTEM_ACTIVITY_USECASE_TOKEN,

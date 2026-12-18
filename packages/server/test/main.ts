@@ -1,5 +1,5 @@
-import { createKillmail } from "@yomawari/domain/activity/killmail.entity";
-import { createKillmailObserved } from "@yomawari/domain/activity/killmail-observed.event";
+import { createKillmail } from "@yomawari/shared/domain/activity/killmail.entity";
+import { createKillmailObserved } from "@yomawari/shared/domain/activity/killmail-observed.event";
 import { KILLMAIL_EVENTS_TOKEN, registerLocalFeed } from "../src/composition/local-feed.registry";
 import { createNodeHttpServer } from "../src/handler/local-http.handler";
 import { fileURLToPath } from "node:url";
@@ -9,7 +9,7 @@ import { createLocalApp } from "../src/local-composition-root";
 import { R2z2StateRepository } from "../src/infrastructure/activity/r2z2-state.repository";
 import { registerMemoryStorage } from "../src/composition/memory.registry";
 import { UniverseFileRepository } from "../src/infrastructure/cartography/universe-file.repository";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 
 // The actual login and callback validate state and set the session cookie. The fake provider
 // redirects straight to the callback, and is only wired into this test server.

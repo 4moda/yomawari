@@ -9,13 +9,14 @@
 | レイヤー | 置くもの | 依存してよい先 |
 |---|---|---|
 | `domain` | エンティティ、値オブジェクト、ドメインサービス、ドメインイベント、方針（policy） | なし。JavaScript の標準の機能だけ（npm パッケージも Node の組み込みモジュールも使わない） |
-| `application` | ユースケース、ポート（外の世界へのインターフェース） | `domain`、`packages/shared`（API の型と定数） |
-| `infrastructure` | ポートの実装（ESI・zKillboard・SSO のクライアント、DB、SDE の読み込み） | `application`、`domain`、`packages/shared`（宇宙のファイルの型など） |
-| `presentation` | server: controller（入力を確かめ、ユースケースを呼び、出力を整える。HTTP を知らない）。web: ページ、テンプレート、コンポーネント、hook、スタイル | `application`、`domain`、`packages/shared`（API の型と定数） |
+| `application` | ユースケース、ポート（外の世界へのインターフェース） | `domain`、`contracts`（API の型と定数） |
+| `infrastructure` | ポートの実装（ESI・zKillboard・SSO のクライアント、DB、SDE の読み込み） | `application`、`domain`、`contracts`（宇宙のファイルの型など） |
+| `presentation` | server: controller（入力を確かめ、ユースケースを呼び、出力を整える。HTTP を知らない）。web: ページ、テンプレート、コンポーネント、hook、スタイル | `application`、`domain`、`contracts`（API の型と定数） |
 | `handler`（server だけ。`src/handler/` の1か所） | ルーティングの表（`api.routes.ts`、Hono を知らない）と、表から HTTP の入口を作る handler（`http.handler.ts`）。Hono と Node のアダプターはそれぞれ担当する handler のみで読み込む | `presentation` |
 
 - server のフォルダはレイヤーが先で、その下がコンテキストです（`src/<レイヤー>/<コンテキスト>/...`、[ADR 0017](adr/0017-server-layer-first-folders.md)）。`src/application/` などのレイヤーのフォルダの直下にはファイルを置きません。
-- 共通のドメインは `packages/domain/src/<コンテキスト名>/` に置きます。同じパッケージの `shared-kernel` は、コンテキスト共通の値です。`shared-kernel` からはコンテキストを読み込まず、`domain` と同じく JavaScript の標準の機能だけを使います。
+- 共通のドメインは `packages/shared/src/domain/<コンテキスト名>/` に置きます。`domain/shared-kernel` は、コンテキスト共通の値です。`shared-kernel` からはコンテキストを読み込まず、`domain` と同じく JavaScript の標準の機能だけを使います。
+- API・メッセージ・静的ファイルの型と定数は `packages/shared/src/contracts/` に置きます。契約から共通ドメインは参照できますが、ドメインから契約は参照しません。いずれもアプリや Node・npm には依存しません（[ADR 0030](adr/0030-shared-onion-layers.md)）。
 - server の `di/`（軽量 DI コンテナー、[ADR 0012](adr/0012-server-di-container.md)）は `application`・`infrastructure`・`presentation`・`composition`・組み立てのルートから使えます。`domain`・`shared-kernel`・`handler` からは読み込みません。`di/` 自身も `domain` と同じく JavaScript の標準の機能だけを使い、ほかのフォルダを読み込みません。
 - server の `composition/`（`*.registry.ts`）はコンテナーへの登録をまとめる組み立て層です。コンテキスト、`domain`、`shared-kernel`、`di`、`handler` からは読み込まず、`composition/` から `handler` や Hono も読み込みません。
 - 外部の API の JSON の形は `infrastructure` の中で翻訳して止めます（腐敗防止層）。`domain` に ESI の型を持ち込みません。
@@ -65,7 +66,7 @@
 |---|---|
 | ファイル名とフォルダ名がケバブケース、レイヤーのフォルダでは決まった役割だけ、server のレイヤーのフォルダの直下にファイルを置かない、`di/` は `.ts` / `.spec.ts` だけ、`composition/` は `*.registry.ts` / `*.registry.spec.ts` だけ、`src` に JavaScript を置かない、`locales/<小文字の言語コード>/<ケバブケース>.json`（言語のフォルダの下にフォルダを作らない、`src` の直下に JSON・CSS・SCSS を置かない）、presentation の Atomic Design のフォルダごとの役割と `*.module.scss`、`styles/` には `global.scss` だけ、`styles/themes/` には `_<ケバブケース>.scss` だけ | ls-lint（`.ls-lint.yml`） |
 | ソースは spec から届く、spec は隣のソースを読み込む、どこからも使われないファイルを置かない | dependency-cruiser（`.dependency-cruiser.cjs`） |
-| レイヤーの依存の向き、Hono と Node の HTTP アダプターは対応する handler に限定する、zod を読み込めるのは `infrastructure` だけ（`composition-root.ts` は型だけ）、コンテキストをまたいで `domain`・`application`・`infrastructure` を読み込まない（組み立ての `composition/` は除く）、`handler` は `domain`・`application`・`infrastructure` を読み込まない、server の `src/` に決まったもの以外のフォルダを置かない（読み込まれたときに分かる）、`domain`・`shared-kernel`・`di` は npm のパッケージと Node の組み込みモジュールを読み込まない、`di` は自分のフォルダの外を読み込まない、`domain`・`shared-kernel`・`handler` は `di` と `composition` を読み込まない、`composition` は `handler` と組み立てのルートを読み込まない、Lambda の組み立てからローカル専用実装に到達しない、`application` は Node の組み込みモジュールを読み込まない（使うときは infrastructure のポートの実装に包む）、`domain` は `packages/shared` を読み込まない、`packages/shared` は `packages/server`・`packages/web` も npm のパッケージも Node の組み込みモジュールも読み込まない、`packages/(server|web)/src` は `packages/(server|web)` の中の自分の `src` の外を読み込まない、web の `locales/` を読み込めるのは presentation だけ、Atomic Design の段は下の段だけを読み込む、hooks と providers は atoms〜pages を読み込まない | dependency-cruiser（`.dependency-cruiser.cjs`） |
+| レイヤーの依存の向き、Hono と Node の HTTP アダプターは対応する handler に限定する、zod を読み込めるのは `infrastructure` だけ（`composition-root.ts` は型だけ）、コンテキストをまたいで `domain`・`application`・`infrastructure` を読み込まない（組み立ての `composition/` は除く）、`handler` は `domain`・`application`・`infrastructure` を読み込まない、server の `src/` に決まったもの以外のフォルダを置かない（読み込まれたときに分かる）、`domain`・`shared-kernel`・`di` は npm のパッケージと Node の組み込みモジュールを読み込まない、`di` は自分のフォルダの外を読み込まない、`domain`・`shared-kernel`・`handler` は `di` と `composition` を読み込まない、`composition` は `handler` と組み立てのルートを読み込まない、Lambda の組み立てからローカル専用実装に到達しない、`application` は Node の組み込みモジュールを読み込まない（使うときは infrastructure のポートの実装に包む）、`domain` は `shared/src/contracts` を読み込まない、`packages/shared` は `packages/server`・`packages/web` も npm のパッケージも Node の組み込みモジュールも読み込まない、`packages/(server|web)/src` は `packages/(server|web)` の中の自分の `src` の外を読み込まない、web の `locales/` を読み込めるのは presentation だけ、Atomic Design の段は下の段だけを読み込む、hooks と providers は atoms〜pages を読み込まない | dependency-cruiser（`.dependency-cruiser.cjs`） |
 | 型、書き方 | TypeScript、ESLint、Prettier |
 | SCSS の書き方、テーマのファイル以外に色の値を書かない | Stylelint（`stylelint.config.js`、`stylelint-config-standard-scss`） |
 | web の presentation の JSX のタグの間に文字列を直書きしない（spec は除く） | ESLint（eslint-plugin-i18next の `no-literal-string`、`jsx-text-only`） |

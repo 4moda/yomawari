@@ -1,8 +1,8 @@
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { SystemActivity } from "@yomawari/domain/activity/system-activity.value";
-import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import type { SystemActivity } from "@yomawari/shared/domain/activity/system-activity.value";
+import type { SystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
 import { ACTIVITY_SOURCE_TOKEN, type ActivitySource } from "./activity-source.port";
 
 /**

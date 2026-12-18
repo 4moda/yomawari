@@ -12,8 +12,8 @@ import {
   createSession,
   type Session,
   type SessionId,
-} from "@yomawari/domain/identity/session.entity";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+} from "@yomawari/shared/domain/identity/session.entity";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import type {
   SessionRepository,
   VersionedSession,

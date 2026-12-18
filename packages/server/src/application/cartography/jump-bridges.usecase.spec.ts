@@ -1,17 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { JUMP_BRIDGES_MAX as SHARED_MAX } from "@yomawari/shared/jump-bridges";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
-import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
-import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
-import { SelfLoopError } from "@yomawari/domain/cartography/connection.value";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import type { OwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
+import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
+import { SelfLoopError } from "@yomawari/shared/domain/cartography/connection.value";
 import {
   DuplicateJumpBridgeError,
   JUMP_BRIDGES_MAX,
   WormholeJumpBridgeError,
   type JumpBridgeSet,
-} from "@yomawari/domain/cartography/jump-bridge-set.entity";
-import { JumpGraph, UnknownSystemError } from "@yomawari/domain/cartography/jump-graph.service";
-import { createSolarSystem } from "@yomawari/domain/cartography/solar-system.entity";
+} from "@yomawari/shared/domain/cartography/jump-bridge-set.entity";
+import {
+  JumpGraph,
+  UnknownSystemError,
+} from "@yomawari/shared/domain/cartography/jump-graph.service";
+import { createSolarSystem } from "@yomawari/shared/domain/cartography/solar-system.entity";
 import type { JumpBridgeSetRepository } from "./jump-bridge-set-repository.port";
 import { JumpBridgesUseCase } from "./jump-bridges.usecase";
 

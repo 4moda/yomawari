@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
-import { createPilotProfile } from "@yomawari/domain/pilot/pilot-profile.entity";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import { createPilotProfile } from "@yomawari/shared/domain/pilot/pilot-profile.entity";
 import { ESI_PILOT_BASE_URL, EsiPilotClient } from "./esi-pilot.client";
 
 const BASE_TIME = new Date("2026-12-08T12:00:00Z");

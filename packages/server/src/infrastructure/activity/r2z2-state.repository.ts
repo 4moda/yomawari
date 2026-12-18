@@ -1,4 +1,7 @@
-import { createKillmail, type KillmailInput } from "@yomawari/domain/activity/killmail.entity";
+import {
+  createKillmail,
+  type KillmailInput,
+} from "@yomawari/shared/domain/activity/killmail.entity";
 import type {
   FeedFileWrite,
   FeedKill,

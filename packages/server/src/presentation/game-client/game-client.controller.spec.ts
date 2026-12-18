@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { ControlGameClientUseCase } from "../../application/game-client/control-game-client.usecase";
 import {
   ESI_SCOPE_READ_ONLINE,

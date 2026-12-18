@@ -1,10 +1,10 @@
-import { resolveRelation } from "@yomawari/domain/diplomacy/standing-resolver.service";
-import { createIntelDictionary } from "@yomawari/domain/intel/intel-dictionary.value";
-import { IntelInterpreter } from "@yomawari/domain/intel/intel-interpreter.service";
-import { reportsSince } from "@yomawari/domain/intel/intel-board.service";
-import { toCharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
-import { ownerIdForCharacter } from "@yomawari/domain/shared-kernel/owner-id.value";
-import { toSystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import { resolveRelation } from "@yomawari/shared/domain/diplomacy/standing-resolver.service";
+import { createIntelDictionary } from "@yomawari/shared/domain/intel/intel-dictionary.value";
+import { IntelInterpreter } from "@yomawari/shared/domain/intel/intel-interpreter.service";
+import { reportsSince } from "@yomawari/shared/domain/intel/intel-board.service";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import { ownerIdForCharacter } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
+import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
 import type { IngestEventDto } from "@yomawari/shared/ingest";
 import type { IntelReportsResponse } from "@yomawari/shared/intel";
 import { LocalIntelBoard } from "../application/local-intel-board.usecase";

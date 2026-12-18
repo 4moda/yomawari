@@ -1,12 +1,15 @@
-import { applyReport, prepareReport } from "@yomawari/domain/intel/intel-application.service";
-import type { KeptReport } from "@yomawari/domain/intel/intel-board.service";
-import { IntelInterpreter } from "@yomawari/domain/intel/intel-interpreter.service";
+import {
+  applyReport,
+  prepareReport,
+} from "@yomawari/shared/domain/intel/intel-application.service";
+import type { KeptReport } from "@yomawari/shared/domain/intel/intel-board.service";
+import { IntelInterpreter } from "@yomawari/shared/domain/intel/intel-interpreter.service";
 import type {
   IntelMessage,
   PlacedReport,
   ReportedPilot,
-} from "@yomawari/domain/intel/intel-report.value";
-import type { OwnerId } from "@yomawari/domain/shared-kernel/owner-id.value";
+} from "@yomawari/shared/domain/intel/intel-report.value";
+import type { OwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 
 export type LocalIntelMessage = IntelMessage & { readonly channel: string };
 

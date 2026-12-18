@@ -1,5 +1,5 @@
 import { createToken } from "../../di/token";
-import type { Killmail } from "@yomawari/domain/activity/killmail.entity";
+import type { Killmail } from "@yomawari/shared/domain/activity/killmail.entity";
 
 /** Reads recent killmails observed since a cutoff timestamp from an external source (zKillboard). */
 export interface KillmailSource {

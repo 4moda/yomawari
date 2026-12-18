@@ -1,5 +1,5 @@
 import { createToken } from "../../di/token";
-import type { SystemActivity } from "@yomawari/domain/activity/system-activity.value";
+import type { SystemActivity } from "@yomawari/shared/domain/activity/system-activity.value";
 
 /** Reads 1-hour solar system activity counts from an external source (ESI). */
 export interface ActivitySource {

@@ -7,7 +7,7 @@ import {
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import { toSystemId, type SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import { toSystemId, type SystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
 import {
   CONTROL_GAME_CLIENT_USECASE_TOKEN,
   type CommandResult,

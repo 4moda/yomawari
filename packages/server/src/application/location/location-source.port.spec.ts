@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import type { CharacterId } from "@yomawari/domain/shared-kernel/character-id.value";
-import type { SystemId } from "@yomawari/domain/shared-kernel/system-id.value";
+import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import type { SystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
 import {
   ESI_SCOPE_READ_LOCATION,
   LOCATION_SOURCE_TOKEN,
