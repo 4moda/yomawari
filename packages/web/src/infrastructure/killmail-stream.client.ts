@@ -1,5 +1,6 @@
 import type { z } from "zod";
-import type { KillmailObservedFrame } from "./killmail-observed.client";
+import { newerPublishedKill } from "../application/system-kill-assembly.usecase";
+import { hasPublicationOrder, type KillmailObservedFrame } from "./killmail-observed.client";
 import type { streamSnapshotSchema } from "./recent-kills.client";
 
 type Latest = z.output<typeof streamSnapshotSchema>;
@@ -15,6 +16,7 @@ const MAX_BUFFERED = 2048;
 export interface KillmailStreamState {
   /** Snapshot used for display. Recovery can rebase to an older cursor. */
   readonly snapshot: Latest | null;
+  readonly publicationOrder: boolean;
   readonly live: ReadonlyMap<number, LiveKill>;
   readonly received: ReadonlySet<number>;
   readonly omitted: ReadonlyMap<number, number>;
@@ -25,6 +27,7 @@ export interface KillmailStreamState {
 
 export const emptyKillmailStream: KillmailStreamState = {
   snapshot: null,
+  publicationOrder: false,
   live: new Map(),
   received: new Set(),
   omitted: new Map(),
@@ -32,6 +35,19 @@ export const emptyKillmailStream: KillmailStreamState = {
   maxReceived: null,
   recoveryThrough: null,
 };
+
+export const itemCursor = (item: {
+  readonly sequence: number;
+  readonly cursor?: number | undefined;
+}) => item.cursor ?? item.sequence;
+
+export const snapshotCursor = (snapshot: Latest) => snapshot.lastCursor ?? snapshot.lastSequence;
+
+export function hasStreamBaseline(state: KillmailStreamState): boolean {
+  return (
+    state.snapshot !== null && (state.snapshot.lastCursor !== undefined) === state.publicationOrder
+  );
+}
 
 type StreamAction =
   | { readonly type: "snapshot"; readonly snapshot: Latest }
@@ -41,6 +57,28 @@ export function reduceKillmailStream(
   state: KillmailStreamState,
   action: StreamAction,
 ): KillmailStreamState {
+  const publicationOrder =
+    action.type === "snapshot"
+      ? action.snapshot.lastCursor !== undefined
+      : hasPublicationOrder(action.frame);
+  // Once a producer advertises publication order, legacy frames/snapshots cannot
+  // rebase it. A modern frame can arrive before the first modern snapshot.
+  if (state.publicationOrder && !publicationOrder) return state;
+  if (publicationOrder && !state.publicationOrder) {
+    state = { ...emptyKillmailStream, snapshot: state.snapshot, publicationOrder };
+  }
+  const currentBaseline =
+    state.snapshot !== null && (state.snapshot.lastCursor !== undefined) === publicationOrder
+      ? state.snapshot
+      : null;
+  if (
+    publicationOrder &&
+    action.type === "snapshot" &&
+    currentBaseline !== null &&
+    snapshotCursor(action.snapshot) < snapshotCursor(currentBaseline)
+  ) {
+    return state;
+  }
   const live = new Map(state.live);
   const received = new Set(state.received);
   const omitted = new Map(state.omitted);
@@ -50,16 +88,16 @@ export function reduceKillmailStream(
   let recoveryThrough = state.recoveryThrough;
 
   if (action.type === "snapshot") {
-    const lastSequence = action.snapshot.lastSequence;
+    const lastSequence = snapshotCursor(action.snapshot);
     knownLast = lastSequence;
     // Once a refresh starts, only a snapshot covering the received high-water mark ends it.
-    if (snapshot !== null || recoveryThrough !== null) {
+    if (currentBaseline !== null || recoveryThrough !== null) {
       recoveryThrough = maxReceived !== null && lastSequence < maxReceived ? maxReceived : null;
     }
-    if (snapshot === null || lastSequence >= snapshot.lastSequence) {
+    if (currentBaseline === null || lastSequence >= snapshotCursor(currentBaseline)) {
       snapshot = action.snapshot;
       for (const { kill } of live.values()) {
-        if (kill.sequence <= lastSequence) live.delete(kill.id);
+        if (itemCursor(kill) <= lastSequence) live.delete(kill.id);
       }
     }
     for (const sequence of received) {
@@ -70,29 +108,33 @@ export function reduceKillmailStream(
     }
   } else {
     const { killmails, names, tickers } = action.frame;
-    const snapshotLast = snapshot?.lastSequence ?? -1;
+    const snapshotLast = currentBaseline === null ? -1 : snapshotCursor(currentBaseline);
     const recordSequence = (sequence: number) => {
       maxReceived = Math.max(maxReceived ?? 0, sequence);
       if (knownLast === null || sequence > knownLast) received.add(sequence);
     };
     for (const kill of killmails) {
-      recordSequence(kill.sequence);
-      if (kill.sequence <= snapshotLast) continue;
-      const previous = live.get(kill.id);
-      if (previous === undefined || previous.kill.sequence < kill.sequence) {
-        live.set(kill.id, { kill, names, tickers });
-      }
-      if ((omitted.get(kill.id) ?? Infinity) <= kill.sequence) omitted.delete(kill.id);
-    }
-    for (const { id, sequence } of action.frame.omitted ?? []) {
+      const sequence = itemCursor(kill);
       recordSequence(sequence);
       if (sequence <= snapshotLast) continue;
-      if (sequence > (live.get(id)?.kill.sequence ?? -1)) {
+      const previous = live.get(kill.id);
+      if (previous === undefined || itemCursor(previous.kill) < sequence) {
+        live.set(kill.id, { kill, names, tickers });
+      }
+      if ((omitted.get(kill.id) ?? Infinity) <= sequence) omitted.delete(kill.id);
+    }
+    for (const entry of action.frame.omitted ?? []) {
+      const { id } = entry;
+      const sequence = itemCursor(entry);
+      const item = live.get(id);
+      recordSequence(sequence);
+      if (sequence <= snapshotLast) continue;
+      if (sequence > (item === undefined ? -1 : itemCursor(item.kill))) {
         omitted.set(id, Math.max(sequence, omitted.get(id) ?? -1));
       }
     }
   }
-  if (knownLast !== null && (action.type === "observed" || state.snapshot === null)) {
+  if (knownLast !== null && (action.type === "observed" || currentBaseline === null)) {
     while (received.delete(knownLast + 1)) knownLast += 1;
   }
   const liveOverflow = trimBuffer(live);
@@ -101,7 +143,16 @@ export function reduceKillmailStream(
   if (recoveryThrough !== null || liveOverflow || omittedOverflow || receivedOverflow) {
     recoveryThrough = maxReceived;
   }
-  return { snapshot, live, received, omitted, knownLast, maxReceived, recoveryThrough };
+  return {
+    snapshot,
+    publicationOrder,
+    live,
+    received,
+    omitted,
+    knownLast,
+    maxReceived,
+    recoveryThrough,
+  };
 }
 
 function trimBuffer<Key>(buffer: Map<Key, unknown> | Set<Key>): boolean {
@@ -125,15 +176,18 @@ export function needsKillmailSnapshot(state: KillmailStreamState): boolean {
 export function mergedLatestKillmails(state: KillmailStreamState): Latest | null {
   if (state.snapshot === null) return null;
   const { snapshot } = state;
+  if (state.publicationOrder && snapshot.lastCursor === undefined) return snapshot;
   const kills = new Map<number, Kill>();
   const names = { ...snapshot.names };
   const tickers = { ...snapshot.tickers };
   for (const kill of snapshot.killmails) {
-    if (kill.sequence > (kills.get(kill.id)?.sequence ?? -1)) kills.set(kill.id, kill);
+    const previous = kills.get(kill.id);
+    if (previous === undefined || newerPublishedKill(kill, previous)) kills.set(kill.id, kill);
   }
-  const live = [...state.live.values()].sort((a, b) => a.kill.sequence - b.kill.sequence);
+  const live = [...state.live.values()].sort((a, b) => itemCursor(a.kill) - itemCursor(b.kill));
   for (const entry of live) {
-    if (entry.kill.sequence <= (kills.get(entry.kill.id)?.sequence ?? -1)) continue;
+    const previous = kills.get(entry.kill.id);
+    if (previous !== undefined && !newerPublishedKill(entry.kill, previous)) continue;
     kills.set(entry.kill.id, entry.kill);
     Object.assign(names, entry.names);
     Object.assign(tickers, entry.tickers);

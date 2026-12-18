@@ -1182,17 +1182,36 @@ describe("local event stream", () => {
       });
       const large = createKillmail({ ...kill, attackers: Array<typeof victim>(500).fill(victim) });
       const oversized = once(socket, "message");
-      events.emit("killmail.observed", createKillmailObserved(large, at), {
-        kill: large,
-        publishedMs,
-        sequence: 43,
-      });
+      events.emit(
+        "killmail.observed",
+        createKillmailObserved(large, at),
+        { kill: large, publishedMs, sequence: 43 },
+        {
+          killmail: {
+            ...large,
+            sequence: 43,
+            cursor: 10_044,
+            occurredAt: occurredAt.toISOString(),
+            publishedAt: new Date(publishedMs).toISOString(),
+          },
+          names: {},
+          tickers: {},
+        },
+        true,
+      );
       const [omitted] = (await oversized) as [Buffer];
       expect(omitted.byteLength).toBeLessThanOrEqual(30_000);
       expect(JSON.parse(omitted.toString())).toMatchObject({
         killmails: [],
+        replay: true,
         omitted: [
-          { id: 10, sequence: 43, systemId: 30000142, occurredAt: occurredAt.toISOString() },
+          {
+            id: 10,
+            sequence: 43,
+            cursor: 10_044,
+            systemId: 30000142,
+            occurredAt: occurredAt.toISOString(),
+          },
         ],
         names: {},
         tickers: {},

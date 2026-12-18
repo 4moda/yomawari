@@ -43,16 +43,24 @@ export interface FeedSource {
   readFile(sequence: number): Promise<FeedFile>;
 }
 
+export interface FeedFileWrite {
+  readonly nowMs: number;
+  /** Seed rows restored from a legacy store. They are never published to live listeners. */
+  readonly entries: readonly NamedKillmail[];
+  readonly current?: NamedKillmail;
+}
+
 export interface FeedState extends KillmailFiles {
   position(): FeedPosition | null;
   recentKills(cutoffMs: number): readonly FeedKill[];
+  /** Returns the current publication only if its row and cursor committed. */
   commit(
     position: FeedPosition,
     clear: boolean,
     added: FeedKill | null,
     cutoffMs: number,
-    files?: { readonly nowMs: number; readonly entries: readonly NamedKillmail[] },
-  ): void;
+    files?: FeedFileWrite,
+  ): NamedKillmail | undefined;
   filesDue(nowMs: number): boolean;
   blockedUntilMs(): number;
   block(untilMs: number): void;
@@ -63,7 +71,12 @@ export interface FeedState extends KillmailFiles {
 }
 
 export interface FeedEvents {
-  publish(event: KillmailObserved, file: FeedKill, named?: NamedKillmail): void | Promise<void>;
+  publish(
+    event: KillmailObserved,
+    file: FeedKill,
+    named?: NamedKillmail,
+    replay?: boolean,
+  ): void | Promise<void>;
 }
 
 export class FeedSourceError extends Error {
