@@ -16,6 +16,8 @@ jobs:
   checks:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    env:
+      CI_API_CANDIDATE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == '4moda/yomawari' }}
     strategy:
       fail-fast: false
       matrix:
@@ -25,10 +27,15 @@ jobs:
           - name: unit-tests
             command: yarn test:ci
           - name: build
-            # The synthetic package is extracted and run offline, never published.
-            command: >-
+            # Retained main snapshots are CI candidates, not tagged releases or deployments.
+            command: |
+              snapshot=0
+              if [[ "$CI_API_CANDIDATE" == true ]]; then
+                snapshot="$GITHUB_RUN_NUMBER"
+                export YOMAWARI_CI_API_COMMIT_SHA="$GITHUB_SHA"
+              fi
               yarn build &&
-              yarn workspace @yomawari/server package:api app-v0.0.0-snapshot.0 &&
+              yarn workspace @yomawari/server package:api "app-v0.0.0-snapshot.$snapshot" &&
               yarn workspace @yomawari/server package:api:smoke
           - name: api-tests
             command: yarn test:api
@@ -55,6 +62,17 @@ jobs:
       - run: ${{ matrix.command }}
         if: matrix.name != 'static'
         id: check
+      - name: Upload smoke-tested API candidate
+        if: ${{ success() && matrix.name == 'build' && env.CI_API_CANDIDATE == 'true' && steps.check.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-ci-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            packages/server/dist/aws-api/api.zip
+            packages/server/dist/aws-api/api-manifest.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
       - name: lint
         if: ${{ !cancelled() && matrix.name == 'static' && steps.install.outcome == 'success' }}
         id: static0
