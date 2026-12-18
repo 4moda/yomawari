@@ -26,6 +26,33 @@ describe("AuthApiClient", () => {
     expect(result).toEqual({ kind: "ok", value: loggedIn });
   });
 
+  it("preserves the optional local capability and reads a token-free roster", async () => {
+    const me = new AuthApiClient(answering(200, { ...loggedIn, rosterAvailable: true }));
+    expect(await me.me()).toMatchObject({ kind: "ok", value: { rosterAvailable: true } });
+
+    const characters = [{ characterId: 91000001, characterName: "Some Pilot" }];
+    const fetchFn = answering(200, { activeCharacterId: 91000001, characters });
+    const client = new AuthApiClient(fetchFn);
+    expect(await client.roster()).toEqual({
+      kind: "ok",
+      value: { activeCharacterId: 91000001, characters },
+    });
+    expect(fetchFn).toHaveBeenCalledWith("/api/v1/sessions/current/characters", undefined);
+  });
+
+  it("starts Add with POST and rejects a malformed absolute redirect response", async () => {
+    const redirect = "https://login.eveonline.com/v2/oauth/authorize?state=test";
+    const fetchFn = answering(202, { redirect });
+    expect(await new AuthApiClient(fetchFn).startAddCharacter()).toEqual({
+      kind: "ok",
+      value: { redirect },
+    });
+    expect(fetchFn).toHaveBeenCalledWith("/api/v1/sessions/current/characters", { method: "POST" });
+    expect(
+      await new AuthApiClient(answering(202, { redirect: "/wrong" })).startAddCharacter(),
+    ).toEqual({ kind: "error", code: "internal" });
+  });
+
   it("logs out with a DELETE and accepts 204 without a body", async () => {
     const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 204 })));
 

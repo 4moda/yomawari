@@ -339,7 +339,9 @@ export function createApiRoutes(
             : query["v"] === undefined || query["v"] === "1"
               ? realtime.issue
               : () => null;
-        const { body, clearSession } = await auth.me(cookieValues(cookies), issue);
+        const { body, clearSession } = localRoster
+          ? await auth.me(cookieValues(cookies), issue, localRoster)
+          : await auth.me(cookieValues(cookies), issue);
         const set = clearSession ? [cookie(sessionName, "", 0)] : [];
         return { status: 200, body, cookies: set, noStore: true };
       },

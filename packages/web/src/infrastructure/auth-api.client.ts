@@ -1,5 +1,12 @@
 import { isApiErrorResponse } from "@yomawari/shared/api-error";
-import { AUTH_LOGOUT_PATH, AUTH_ME_PATH, type AuthMeResponse } from "@yomawari/shared/auth";
+import {
+  AUTH_LOGOUT_PATH,
+  AUTH_ME_PATH,
+  AUTH_ROSTER_PATH,
+  type AuthAddCharacterStartResponse,
+  type AuthMeResponse,
+  type AuthRosterResponse,
+} from "@yomawari/shared/auth";
 import { z } from "zod";
 import type { AuthApi } from "../application/auth-api.port";
 import type { ApiResult } from "../application/map-api.port";
@@ -7,17 +14,29 @@ import type { ApiResult } from "../application/map-api.port";
 // The header shows the name and builds the portrait URL from the id, so the body is checked;
 // another shape counts as a failure (the header then shows nothing). The type annotation fails
 // the build when the schema and the shared type drift apart.
-const authMeSchema: z.ZodType<AuthMeResponse> = z.object({
-  loginAvailable: z.boolean(),
-  session: z
-    .object({
-      characterId: z.number().int().positive(),
-      characterName: z.string(),
-      scopes: z.array(z.string()),
-      createdAt: z.string(),
-      expiresAt: z.iso.datetime(),
-    })
-    .nullable(),
+const authMeSchema: z.ZodType<AuthMeResponse> = z
+  .object({
+    loginAvailable: z.boolean(),
+    rosterAvailable: z.literal(true).optional(),
+    session: z
+      .object({
+        characterId: z.number().int().positive(),
+        characterName: z.string(),
+        scopes: z.array(z.string()),
+        createdAt: z.string(),
+        expiresAt: z.iso.datetime(),
+      })
+      .nullable(),
+  })
+  .transform(({ rosterAvailable, ...me }) => (rosterAvailable ? { ...me, rosterAvailable } : me));
+
+const characterId = z.number().int().positive();
+const rosterSchema: z.ZodType<AuthRosterResponse> = z.object({
+  activeCharacterId: characterId,
+  characters: z.array(z.object({ characterId, characterName: z.string().nullable() })),
+});
+const addCharacterSchema: z.ZodType<AuthAddCharacterStartResponse> = z.object({
+  redirect: z.url(),
 });
 
 /** The login API over HTTP, on the same origin (the session cookie goes with it). */
@@ -34,6 +53,28 @@ export class AuthApiClient implements AuthApi {
       return { kind: "ok", value: parsed.data };
     } catch {
       // The server is down, or the body is not JSON.
+      return { kind: "error", code: "internal" };
+    }
+  }
+
+  roster(): Promise<ApiResult<AuthRosterResponse>> {
+    return this.readRoster(rosterSchema);
+  }
+
+  startAddCharacter(): Promise<ApiResult<AuthAddCharacterStartResponse>> {
+    return this.readRoster(addCharacterSchema, "POST");
+  }
+
+  private async readRoster<T>(schema: z.ZodType<T>, method?: "POST"): Promise<ApiResult<T>> {
+    try {
+      const response = await this.fetchFn(AUTH_ROSTER_PATH, method ? { method } : undefined);
+      const body: unknown = await response.json();
+      if (isApiErrorResponse(body)) return { kind: "error", code: body.error.code };
+      const parsed = schema.safeParse(body);
+      return response.ok && parsed.success
+        ? { kind: "ok", value: parsed.data }
+        : { kind: "error", code: "internal" };
+    } catch {
       return { kind: "error", code: "internal" };
     }
   }

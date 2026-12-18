@@ -2,11 +2,13 @@ import { createKillmail } from "@yomawari/shared/domain/activity/killmail.entity
 import { createKillmailObserved } from "@yomawari/shared/domain/activity/killmail-observed.event";
 import { KILLMAIL_EVENTS_TOKEN, registerLocalFeed } from "../src/composition/local-feed.registry";
 import { createNodeHttpServer } from "../src/handler/local-http.handler";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { type EveSso } from "../src/application/identity/eve-sso.port";
 import { createApiContainer } from "../src/composition-root";
 import { createLocalApp } from "../src/local-composition-root";
 import { R2z2StateRepository } from "../src/infrastructure/activity/r2z2-state.repository";
+import { registerSqliteStorage } from "../src/composition/sqlite.registry";
 import { registerMemoryStorage } from "../src/composition/memory.registry";
 import { UniverseFileRepository } from "../src/infrastructure/cartography/universe-file.repository";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
@@ -15,15 +17,33 @@ import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-i
 // redirects straight to the callback, and is only wired into this test server.
 const webUrl = process.env["YOMAWARI_E2E_WEB_URL"] ?? "http://localhost:4173";
 const callbackUrl = new URL("/api/auth/callback?code=test&state=test-state", webUrl);
+const rosterEnabled = process.env["YOMAWARI_E2E_ACCOUNT_ROSTER"] === "1";
+// This fixture exercises the real HTTP handler and storage with only local synthetic auth.
+// Deny external Node fetch even when the map normally asks for public ESI data.
+if (rosterEnabled || process.env["YOMAWARI_E2E_OFFLINE"] === "1") {
+  globalThis.fetch = () =>
+    Promise.reject(new Error("External requests disabled in roster fixture"));
+}
+let rosterAttempt = 0;
 const sso: EveSso = {
-  startLogin: () => ({ url: callbackUrl.href, state: "test-state", codeVerifier: "test-verifier" }),
+  startLogin() {
+    if (!rosterEnabled)
+      return { url: callbackUrl.href, state: "test-state", codeVerifier: "test-verifier" };
+    const attempt = ++rosterAttempt;
+    const state = "test-state-" + String(attempt);
+    const url = new URL(callbackUrl);
+    url.searchParams.set("state", state);
+    url.searchParams.set("code", attempt % 2 === 1 ? "test" : "second");
+    return { url: url.href, state, codeVerifier: "test-verifier" };
+  },
   exchangeCode(code, verifier) {
-    if (code !== "test" || verifier !== "test-verifier") {
+    const second = rosterEnabled && code === "second";
+    if ((code !== "test" && !second) || verifier !== "test-verifier") {
       return Promise.reject(new Error("Invalid fake SSO grant"));
     }
     return Promise.resolve({
-      characterId: toCharacterId(90000001),
-      characterName: "Test Pilot",
+      characterId: toCharacterId(second ? 90000002 : 90000001),
+      characterName: second ? "Second Pilot" : "Test Pilot",
       scopes: [],
       refreshToken: null,
     });
@@ -34,7 +54,19 @@ const sso: EveSso = {
 
 const data = new URL("../../../data/", import.meta.url);
 const map = await new UniverseFileRepository(fileURLToPath(new URL("universe.json", data))).load();
-const options = { registerStorage: registerMemoryStorage, sso, webUrl, secureCookies: false };
+const accountDb = rosterEnabled ? new DatabaseSync(":memory:") : null;
+const registerStorage: typeof registerMemoryStorage = accountDb
+  ? (container) => {
+      registerSqliteStorage(container, accountDb);
+    }
+  : registerMemoryStorage;
+const options = {
+  registerStorage,
+  sso,
+  webUrl,
+  secureCookies: false,
+  ...(rosterEnabled ? { experimentalAccountRoster: true as const } : {}),
+};
 const container = createApiContainer(map, options);
 const feedState = new R2z2StateRepository(":memory:");
 registerLocalFeed(container, feedState);
@@ -96,6 +128,7 @@ function shutdown(): void {
   local.close();
   server.close(() => {
     feedState.close();
+    accountDb?.close();
   });
 }
 process.once("SIGINT", shutdown);

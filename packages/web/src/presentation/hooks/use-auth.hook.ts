@@ -15,6 +15,7 @@ export type AuthState =
 
 export interface Auth {
   readonly state: AuthState;
+  readonly rosterApi?: AuthApi;
   /** True from the log out's start until its answer. */
   readonly loggingOut: boolean;
   /** Resolves to whether the server ended the session. */
@@ -108,5 +109,10 @@ export function useAuthState(api: AuthApi): Auth {
     return true;
   }, [api, session]);
 
-  return { state, loggingOut: session !== null && loggingOutFor === session, logOut };
+  return {
+    state,
+    rosterApi: api,
+    loggingOut: session !== null && loggingOutFor === session,
+    logOut,
+  };
 }
