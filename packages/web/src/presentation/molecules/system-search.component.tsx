@@ -14,7 +14,7 @@ export interface SystemSearchProps {
 
 /**
  * A name box, focused as it appears, with the matching systems below it. While a new search loads,
- * the last results stay, so the list does not flicker. Enter picks the first match.
+ * the last results stay visible but cannot be picked. Enter picks the first current match.
  */
 export function SystemSearch({ text, onTextChange, result, onPick }: SystemSearchProps) {
   const { t } = useTranslation();
@@ -54,6 +54,7 @@ export function SystemSearch({ text, onTextChange, result, onPick }: SystemSearc
               <button
                 type="button"
                 className={styles.result}
+                disabled={result.status === "loading"}
                 onClick={() => {
                   onPick(system);
                 }}

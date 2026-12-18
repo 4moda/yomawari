@@ -20,6 +20,16 @@ function offerPictureInPicture(requestWindow: () => Promise<Window>) {
   vi.stubGlobal("documentPictureInPicture", { requestWindow });
 }
 
+function deferredWindow() {
+  let resolve!: (value: Window) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<Window>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
 async function open(result: { current: ReturnType<typeof useOwnWindow> }) {
   let opened = false;
   await act(async () => {
@@ -98,6 +108,41 @@ describe("useOwnWindow", () => {
     await open(result);
     window.dispatchEvent(new Event("pagehide"));
     expect(third.closed).toHaveBeenCalled();
+  });
+
+  it("closes a Picture-in-Picture window that arrives after the owner unmounts", async () => {
+    const late = fakeWindow();
+    const deferred = deferredWindow();
+    offerPictureInPicture(() => deferred.promise);
+    const { result, unmount } = renderHook(() => useOwnWindow("Reports"));
+
+    const pending = result.current.open();
+    unmount();
+    deferred.resolve(late.window);
+
+    await expect(pending).resolves.toBe(false);
+    expect(late.closed).toHaveBeenCalledOnce();
+    expect(late.window.document.title).toBe("");
+  });
+
+  it("does not open a fallback popup after leaving and can reopen on browser return", async () => {
+    const first = deferredWindow();
+    const next = fakeWindow();
+    const requestWindow = vi.fn<() => Promise<Window>>();
+    requestWindow.mockReturnValueOnce(first.promise).mockResolvedValueOnce(next.window);
+    offerPictureInPicture(requestWindow);
+    const popup = vi.spyOn(window, "open");
+    const { result } = renderHook(() => useOwnWindow("Reports"));
+
+    const pending = result.current.open();
+    window.dispatchEvent(new Event("pagehide"));
+    window.dispatchEvent(new Event("pageshow"));
+    first.reject(new Error("not allowed"));
+
+    await expect(pending).resolves.toBe(false);
+    expect(popup).not.toHaveBeenCalled();
+    expect(await open(result)).toBe(true);
+    expect(result.current.window).toBe(next.window);
   });
 
   it("is done with a window that went without telling", async () => {

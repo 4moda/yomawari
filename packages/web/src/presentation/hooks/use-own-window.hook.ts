@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PollTimer } from "../../application/poll-timer.port";
 
 /** The first size; the reader can change it. */
@@ -16,10 +16,11 @@ interface PictureInPicture {
  * A small window that stays in front (Document Picture-in-Picture, one per tab), or an ordinary
  * popup where the browser has none; null when the browser opens neither.
  */
-async function request(): Promise<Window | null> {
+async function request(isActive: () => boolean): Promise<Window | null> {
   const { documentPictureInPicture } = window as { documentPictureInPicture?: PictureInPicture };
   const small = await documentPictureInPicture?.requestWindow(SIZE).catch(() => null);
   if (small) return small;
+  if (!isActive()) return null;
   const popup = window.open(
     "",
     "",
@@ -110,14 +111,43 @@ export function pollTimer(
 export function useOwnWindow(title: string) {
   const [own, setOwn] = useState<Window | null>(null);
   const opening = useRef(false);
+  const owner = useRef<symbol | null>(null);
+  // A returned window may exist before React has adopted it and installed its cleanup.
+  const awaitingAdoption = useRef<Window | null>(null);
+
+  useLayoutEffect(() => {
+    const enter = () => {
+      owner.current ??= Symbol();
+    };
+    enter();
+    const leave = () => {
+      owner.current = null;
+      awaitingAdoption.current?.close();
+      awaitingAdoption.current = null;
+    };
+    window.addEventListener("pagehide", leave);
+    window.addEventListener("pageshow", enter);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      window.removeEventListener("pageshow", enter);
+      leave();
+    };
+  }, []);
 
   /** Only from a click: browsers open no window otherwise. False when none opened. */
   const open = useCallback(async () => {
     if (opening.current) return true;
     opening.current = true;
-    const opened = await request();
+    const token = owner.current;
+    const isActive = () => token !== null && owner.current === token;
+    const opened = await request(isActive);
     opening.current = false;
     if (opened === null) return false;
+    if (!isActive()) {
+      opened.close();
+      return false;
+    }
+    awaitingAdoption.current = opened;
     prepare(opened, title);
     setOwn(opened);
     return true;
@@ -128,6 +158,7 @@ export function useOwnWindow(title: string) {
 
   useEffect(() => {
     if (own === null) return;
+    if (awaitingAdoption.current === own) awaitingAdoption.current = null;
     // A popup stays open when its opener goes (a reload, another address): close it.
     const leave = () => {
       own.close();
