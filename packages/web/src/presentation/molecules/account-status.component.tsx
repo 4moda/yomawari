@@ -11,6 +11,7 @@ import styles from "./account-status.module.scss";
 interface AccountStatusProps {
   state: AuthState;
   rosterApi?: AuthApi;
+  switchPilot?: { readonly generation: number; readonly onStarting: () => void };
   /** While true, the log out button is disabled. */
   loggingOut: boolean;
   /** Resolves to whether the session ended. */
@@ -23,7 +24,13 @@ interface AccountStatusProps {
  * height in every state, so the header does not move. After a log out the focus goes to the
  * login link (or back to the button when it failed), not lost with the removed button.
  */
-export function AccountStatus({ state, rosterApi, loggingOut, onLogOut }: AccountStatusProps) {
+export function AccountStatus({
+  state,
+  rosterApi,
+  switchPilot,
+  loggingOut,
+  onLogOut,
+}: AccountStatusProps) {
   const { t } = useTranslation();
   const me = state.status === "ok" ? state.value : null;
   const link = useRef<HTMLAnchorElement>(null);
@@ -41,7 +48,12 @@ export function AccountStatus({ state, rosterApi, loggingOut, onLogOut }: Accoun
       {me?.session != null ? (
         <>
           {me.rosterAvailable && rosterApi?.roster && rosterApi.startAddCharacter ? (
-            <AccountRoster key={sessionKey(me.session)} session={me.session} api={rosterApi} />
+            <AccountRoster
+              key={sessionKey(me.session)}
+              session={me.session}
+              api={rosterApi}
+              {...(switchPilot ? { switchPilot } : {})}
+            />
           ) : (
             <>
               {/* The name stands next to it, so the picture itself says nothing more. */}
@@ -55,9 +67,11 @@ export function AccountStatus({ state, rosterApi, loggingOut, onLogOut }: Accoun
               <span className={styles.name}>{me.session.characterName}</span>
             </>
           )}
-          <a className={styles.button} href={PAGE_HASH.settings}>
-            {t("auth.settings")}
-          </a>
+          {!switchPilot && (
+            <a className={styles.button} href={PAGE_HASH.settings}>
+              {t("auth.settings")}
+            </a>
+          )}
           <button
             ref={button}
             type="button"

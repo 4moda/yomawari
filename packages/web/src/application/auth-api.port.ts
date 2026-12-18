@@ -2,8 +2,11 @@ import type {
   AuthAddCharacterStartResponse,
   AuthMeResponse,
   AuthRosterResponse,
+  AuthSelectCharacterRequest,
 } from "@yomawari/shared/auth";
 import type { ApiResult } from "./map-api.port";
+
+export type SelectCharacterResult = "selected" | "stale" | "failed";
 
 /** The login API as the header needs it (ADR 0010). Implemented in infrastructure. */
 export interface AuthApi {
@@ -12,5 +15,6 @@ export interface AuthApi {
   /** Ends the session. The login itself is a plain link to the server, not a call. */
   logout(): Promise<ApiResult<void>>;
   roster?(): Promise<ApiResult<AuthRosterResponse>>;
+  selectCharacter?(request: AuthSelectCharacterRequest): Promise<SelectCharacterResult>;
   startAddCharacter?(): Promise<ApiResult<AuthAddCharacterStartResponse>>;
 }

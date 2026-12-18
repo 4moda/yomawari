@@ -3,12 +3,14 @@ import {
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
   AUTH_ROSTER_PATH,
+  AUTH_SELECT_CHARACTER_PATH,
   type AuthAddCharacterStartResponse,
   type AuthMeResponse,
   type AuthRosterResponse,
+  type AuthSelectCharacterRequest,
 } from "@yomawari/shared/auth";
 import { z } from "zod";
-import type { AuthApi } from "../application/auth-api.port";
+import type { AuthApi, SelectCharacterResult } from "../application/auth-api.port";
 import type { ApiResult } from "../application/map-api.port";
 
 // The header shows the name and builds the portrait URL from the id, so the body is checked;
@@ -18,6 +20,7 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
   .object({
     loginAvailable: z.boolean(),
     rosterAvailable: z.literal(true).optional(),
+    selectionGeneration: z.number().int().nonnegative().optional().catch(undefined),
     session: z
       .object({
         characterId: z.number().int().positive(),
@@ -28,7 +31,13 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
       })
       .nullable(),
   })
-  .transform(({ rosterAvailable, ...me }) => (rosterAvailable ? { ...me, rosterAvailable } : me));
+  .transform(({ rosterAvailable, selectionGeneration, ...me }) => ({
+    ...me,
+    ...(rosterAvailable ? { rosterAvailable } : {}),
+    ...(rosterAvailable && me.session !== null && selectionGeneration !== undefined
+      ? { selectionGeneration }
+      : {}),
+  }));
 
 const characterId = z.number().int().positive();
 const rosterSchema: z.ZodType<AuthRosterResponse> = z.object({
@@ -76,6 +85,22 @@ export class AuthApiClient implements AuthApi {
         : { kind: "error", code: "internal" };
     } catch {
       return { kind: "error", code: "internal" };
+    }
+  }
+
+  async selectCharacter(request: AuthSelectCharacterRequest): Promise<SelectCharacterResult> {
+    try {
+      const response = await this.fetchFn(AUTH_SELECT_CHARACTER_PATH, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (response.status === 204) return "selected";
+      if (response.status === 409) return "stale";
+      return "failed";
+    } catch {
+      return "failed";
     }
   }
 

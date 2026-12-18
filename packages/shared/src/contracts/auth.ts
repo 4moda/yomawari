@@ -36,11 +36,20 @@ export interface AuthMeResponse {
   readonly session: AuthSession | null;
   /** Only reported for a currently bound experimental local account session. */
   readonly rosterAvailable?: true;
+  /** Only set for a local fixture with working character selection. */
+  readonly selectionGeneration?: number;
   readonly eventStream?: EventStream | null;
 }
 
 /** Explicitly enabled local account roster; no tokens or internal account/session identifiers. */
 export const AUTH_ROSTER_PATH = "/api/v1/sessions/current/characters";
+/** Local fixture only. The regular server does not mount this action. */
+export const AUTH_SELECT_CHARACTER_PATH = "/api/v1/sessions/current/active-character";
+export interface AuthSelectCharacterRequest {
+  readonly characterId: number;
+  readonly generation: number;
+}
+
 export interface AuthRosterResponse {
   readonly activeCharacterId: number;
   readonly characters: readonly {

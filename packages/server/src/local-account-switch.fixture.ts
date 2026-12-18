@@ -6,6 +6,7 @@ import {
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
   AUTH_ROSTER_PATH,
+  AUTH_SELECT_CHARACTER_PATH,
 } from "@yomawari/shared/auth";
 import { startSession } from "@yomawari/shared/domain/identity/session.entity";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
@@ -36,7 +37,6 @@ import { SQLITE_DATABASE_TOKEN } from "./infrastructure/identity/sqlite-database
 import { pendingLogin } from "./presentation/identity/auth.controller";
 import type { LocalAccountRoster } from "./presentation/identity/local-account-roster.controller";
 
-export const LOCAL_SELECT_PATH = "/api/v1/sessions/current/active-character";
 const allowed = new Set([
   `GET ${AUTH_LOGIN_PATH}`,
   `GET ${AUTH_CALLBACK_PATH}`,
@@ -196,7 +196,7 @@ export function createLocalAccountSwitchFixture(
     ).filter((route) => allowed.has(`${route.method} ${route.path}`)),
     {
       method: "POST",
-      path: LOCAL_SELECT_PATH,
+      path: AUTH_SELECT_CHARACTER_PATH,
       access: "session",
       requiresWebOrigin: true,
       maxBodyBytes: 1024,

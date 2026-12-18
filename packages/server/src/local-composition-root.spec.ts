@@ -6,6 +6,7 @@ import {
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
   AUTH_ROSTER_PATH,
+  AUTH_SELECT_CHARACTER_PATH,
 } from "@yomawari/shared/auth";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import type { EveSso } from "./application/identity/eve-sso.port";
@@ -21,7 +22,7 @@ import {
   LOCATION_SOURCE_TOKEN,
   type LocationSource,
 } from "./application/location/location-source.port";
-import { createLocalAccountSwitchFixture, LOCAL_SELECT_PATH } from "./local-account-switch.fixture";
+import { createLocalAccountSwitchFixture } from "./local-account-switch.fixture";
 
 const WEB = "http://127.0.0.1:4173";
 const cleanups: (() => void)[] = [];
@@ -282,7 +283,7 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
 }
 
 function select(app: App, session: string, characterId: number, generation: number, origin = WEB) {
-  return app.request(LOCAL_SELECT_PATH, {
+  return app.request(AUTH_SELECT_CHARACTER_PATH, {
     method: "POST",
     headers: { Cookie: session, Origin: origin, "Content-Type": "application/json" },
     body: JSON.stringify({ characterId, generation }),

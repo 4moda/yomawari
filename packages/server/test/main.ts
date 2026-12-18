@@ -6,6 +6,12 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { type EveSso } from "../src/application/identity/eve-sso.port";
 import { createApiContainer } from "../src/composition-root";
+import { createLocalAccountSwitchFixture } from "../src/local-account-switch.fixture";
+import {
+  ESI_SCOPE_READ_LOCATION,
+  LOCATION_SOURCE_TOKEN,
+} from "../src/application/location/location-source.port";
+import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
 import { createLocalApp } from "../src/local-composition-root";
 import { R2z2StateRepository } from "../src/infrastructure/activity/r2z2-state.repository";
 import { registerSqliteStorage } from "../src/composition/sqlite.registry";
@@ -18,16 +24,18 @@ import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-i
 const webUrl = process.env["YOMAWARI_E2E_WEB_URL"] ?? "http://localhost:4173";
 const callbackUrl = new URL("/api/auth/callback?code=test&state=test-state", webUrl);
 const rosterEnabled = process.env["YOMAWARI_E2E_ACCOUNT_ROSTER"] === "1";
+const switchEnabled = process.env["YOMAWARI_E2E_ACCOUNT_SWITCH"] === "1";
+const accountFixture = rosterEnabled || switchEnabled;
 // This fixture exercises the real HTTP handler and storage with only local synthetic auth.
 // Deny external Node fetch even when the map normally asks for public ESI data.
-if (rosterEnabled || process.env["YOMAWARI_E2E_OFFLINE"] === "1") {
+if (accountFixture || process.env["YOMAWARI_E2E_OFFLINE"] === "1") {
   globalThis.fetch = () =>
-    Promise.reject(new Error("External requests disabled in roster fixture"));
+    Promise.reject(new Error("External requests disabled in account fixture"));
 }
 let rosterAttempt = 0;
 const sso: EveSso = {
   startLogin() {
-    if (!rosterEnabled)
+    if (!accountFixture)
       return { url: callbackUrl.href, state: "test-state", codeVerifier: "test-verifier" };
     const attempt = ++rosterAttempt;
     const state = "test-state-" + String(attempt);
@@ -37,24 +45,36 @@ const sso: EveSso = {
     return { url: url.href, state, codeVerifier: "test-verifier" };
   },
   exchangeCode(code, verifier) {
-    const second = rosterEnabled && code === "second";
+    const second = accountFixture && code === "second";
     if ((code !== "test" && !second) || verifier !== "test-verifier") {
       return Promise.reject(new Error("Invalid fake SSO grant"));
     }
     return Promise.resolve({
       characterId: toCharacterId(second ? 90000002 : 90000001),
       characterName: second ? "Second Pilot" : "Test Pilot",
-      scopes: [],
+      scopes: switchEnabled ? [ESI_SCOPE_READ_LOCATION] : [],
+      refreshToken: switchEnabled ? (second ? "fixture-refresh-b" : "fixture-refresh-a") : null,
+    });
+  },
+  refresh(token) {
+    if (!switchEnabled || (token !== "fixture-refresh-a" && token !== "fixture-refresh-b")) {
+      return Promise.reject(new Error("Invalid fixture refresh"));
+    }
+    const second = token === "fixture-refresh-b";
+    return Promise.resolve({
+      characterId: toCharacterId(second ? 90000002 : 90000001),
+      accessToken: second ? "fixture-access-b" : "fixture-access-a",
+      scopes: [ESI_SCOPE_READ_LOCATION],
+      expiresAt: new Date(Date.now() + 60_000),
       refreshToken: null,
     });
   },
-  refresh: () => Promise.reject(new Error("The fake provider does not issue refresh tokens")),
   revoke: () => Promise.resolve(),
 };
 
 const data = new URL("../../../data/", import.meta.url);
 const map = await new UniverseFileRepository(fileURLToPath(new URL("universe.json", data))).load();
-const accountDb = rosterEnabled ? new DatabaseSync(":memory:") : null;
+const accountDb = accountFixture ? new DatabaseSync(":memory:") : null;
 const registerStorage: typeof registerMemoryStorage = accountDb
   ? (container) => {
       registerSqliteStorage(container, accountDb);
@@ -65,15 +85,29 @@ const options = {
   sso,
   webUrl,
   secureCookies: false,
-  ...(rosterEnabled ? { experimentalAccountRoster: true as const } : {}),
+  ...(rosterEnabled && !switchEnabled ? { experimentalAccountRoster: true as const } : {}),
 };
 const container = createApiContainer(map, options);
 const feedState = new R2z2StateRepository(":memory:");
 registerLocalFeed(container, feedState);
-const local = createLocalApp(container, options);
+if (switchEnabled) {
+  container.register(LOCATION_SOURCE_TOKEN, {
+    useValue: {
+      fetchSystemId(id, token) {
+        if (id === 90000001 && token === "fixture-access-a")
+          return Promise.resolve(toSystemId(30000142));
+        if (id === 90000002 && token === "fixture-access-b")
+          return Promise.resolve(toSystemId(30002187));
+        return Promise.reject(new Error("Fixture grant and location mismatched"));
+      },
+    },
+  });
+}
+const local = switchEnabled ? null : createLocalApp(container, options);
+const app = local?.app ?? createLocalAccountSwitchFixture(container, options);
 
 // Publish a synthetic kill through the real local WebSocket in browser tests.
-local.app.post("/api/test/killmails/:sequence/:id", (ctx) => {
+local?.app.post("/api/test/killmails/:sequence/:id", (ctx) => {
   const id = Number(ctx.req.param("id"));
   const sequence = Number(ctx.req.param("sequence"));
   const cursorParam = ctx.req.query("cursor");
@@ -121,11 +155,11 @@ local.app.post("/api/test/killmails/:sequence/:id", (ctx) => {
   return ctx.body(null, 204);
 });
 const hostname = "127.0.0.1";
-const server = createNodeHttpServer(local.app, hostname);
-local.attach(server);
+const server = createNodeHttpServer(app, hostname);
+local?.attach(server);
 server.listen(Number(process.env["PORT"] ?? 3100), hostname);
 function shutdown(): void {
-  local.close();
+  local?.close();
   server.close(() => {
     feedState.close();
     accountDb?.close();

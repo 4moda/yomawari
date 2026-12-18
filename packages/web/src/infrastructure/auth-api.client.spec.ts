@@ -53,6 +53,41 @@ describe("AuthApiClient", () => {
     ).toEqual({ kind: "error", code: "internal" });
   });
 
+  it("preserves generation zero only for a bound supported roster", async () => {
+    const body = { ...loggedIn, rosterAvailable: true, selectionGeneration: 0 };
+    expect(await new AuthApiClient(answering(200, body)).me()).toEqual({ kind: "ok", value: body });
+    for (const bodyWithoutCapability of [
+      { ...body, selectionGeneration: -1 },
+      { ...body, selectionGeneration: 0.5 },
+      { ...body, selectionGeneration: Number.MAX_SAFE_INTEGER + 1 },
+      { ...body, selectionGeneration: "0" },
+      { ...body, rosterAvailable: undefined },
+      { ...body, session: null },
+    ]) {
+      const result = await new AuthApiClient(answering(200, bodyWithoutCapability)).me();
+      expect(result.kind).toBe("ok");
+      if (result.kind === "ok") expect(result.value).not.toHaveProperty("selectionGeneration");
+    }
+  });
+
+  it.each([
+    [204, "selected"],
+    [409, "stale"],
+    [403, "failed"],
+    [503, "failed"],
+  ])("sends one same-origin select POST and maps HTTP %s to %s", async (status, outcome) => {
+    const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status })));
+    const input = { characterId: 91000002, generation: 0 };
+    expect(await new AuthApiClient(fetchFn).selectCharacter(input)).toBe(outcome);
+    expect(fetchFn).toHaveBeenCalledOnce();
+    expect(fetchFn).toHaveBeenCalledWith("/api/v1/sessions/current/active-character", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+      signal: expect.any(AbortSignal) as AbortSignal,
+    });
+  });
+
   it("logs out with a DELETE and accepts 204 without a body", async () => {
     const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 204 })));
 

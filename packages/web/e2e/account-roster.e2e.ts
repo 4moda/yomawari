@@ -1,23 +1,30 @@
 import { expect, test, type Page } from "@playwright/test";
 
+const switchPath = "/api/v1/sessions/current/active-character";
+const switchFixture = process.env["YOMAWARI_E2E_ACCOUNT_SWITCH"] === "1";
+const rosterFixture = process.env["YOMAWARI_E2E_ACCOUNT_ROSTER"] === "1";
+
 async function keepRequestsLocal(page: Page, baseURL: string | undefined) {
   if (!baseURL) throw new Error("Expected the isolated local E2E origin");
   const localOrigin = new URL(baseURL).origin;
   // The actual roster/SSO paths use the local test server; no public portrait requests.
-  await page.route(/^https?:/, (route) =>
-    new URL(route.request().url()).origin === localOrigin ? route.continue() : route.abort(),
-  );
+  await page
+    .context()
+    .route(/^https?:/, (route) =>
+      new URL(route.request().url()).origin === localOrigin ? route.continue() : route.abort(),
+    );
 }
 
 test("adds a character through local fake SSO and keeps the original character active", async ({
   page,
   baseURL,
 }) => {
-  test.skip(
-    process.env["YOMAWARI_E2E_ACCOUNT_ROSTER"] !== "1",
-    "Requires the opt-in local fake SSO server",
-  );
+  test.skip(!rosterFixture || switchFixture, "Requires the opt-in local fake SSO server");
   await keepRequestsLocal(page, baseURL);
+  const switchRequests: string[] = [];
+  page.on("request", (request) => {
+    if (isSelect(request.url())) switchRequests.push(request.method());
+  });
   await page.goto("/");
   await page.getByRole("link", { name: /log in/i }).click();
 
@@ -52,17 +59,24 @@ test("adds a character through local fake SSO and keeps the original character a
   await page.setViewportSize({ width: 420, height: 740 });
   await page.keyboard.press("Enter");
   await expect(list.getByText("Second Pilot", { exact: true })).toBeInViewport();
+  await expect(list.getByRole("button", { name: /switch/i })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Local character switch preview" })).toHaveCount(
+    0,
+  );
+  expect(switchRequests).toEqual([]);
 });
 
 test("default header logs in and out without exposing or fetching a roster", async ({
   page,
   baseURL,
 }) => {
-  test.skip(process.env["YOMAWARI_E2E_ACCOUNT_ROSTER"] === "1", "Exercises the default server");
+  test.skip(rosterFixture || switchFixture, "Exercises the default server");
   await keepRequestsLocal(page, baseURL);
   const rosterRequests: string[] = [];
   page.on("request", (request) => {
-    if (new URL(request.url()).pathname === "/api/v1/sessions/current/characters")
+    if (
+      ["/api/v1/sessions/current/characters", switchPath].includes(new URL(request.url()).pathname)
+    )
       rosterRequests.push(request.method());
   });
   await page.goto("/");
@@ -70,7 +84,188 @@ test("default header logs in and out without exposing or fetching a roster", asy
   await login.click();
   await expect(page.getByRole("banner")).toContainText("Test Pilot");
   await expect(page.getByLabel("Characters: Test Pilot")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /switch to/i })).toHaveCount(0);
   await page.getByRole("button", { name: "Log out", exact: true }).click();
   await expect(login).toBeFocused();
   expect(rosterRequests).toEqual([]);
+});
+
+async function addSecond(page: Page) {
+  const reload = page.waitForEvent(
+    "framenavigated",
+    (frame) => frame === page.mainFrame() && new URL(frame.url()).pathname === "/",
+  );
+  await page.getByRole("button", { name: "Add character" }).click();
+  await reload;
+}
+
+function isSelect(url: string) {
+  return new URL(url).pathname === switchPath;
+}
+
+async function currentCookie(page: Page) {
+  const cookie = (await page.context().cookies()).find(({ name }) => name === "yomawari_session");
+  if (!cookie || !cookie.httpOnly) throw new Error("Expected the HttpOnly fixture session cookie");
+  return cookie.value;
+}
+
+test("switches the actual fixture identity and Location without changing the browser session", async ({
+  page,
+  baseURL,
+}) => {
+  test.skip(!switchFixture, "Requires the isolated canonical switch fixture");
+  await keepRequestsLocal(page, baseURL);
+  const apiPaths = new Set<string>();
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/") || path.startsWith("/killmails/")) apiPaths.add(path);
+  });
+  await page.goto("/");
+  await page.getByRole("link", { name: /log in/i }).click();
+  const alpha = page.getByLabel("Characters: Test Pilot");
+  const bravo = page.getByLabel("Characters: Second Pilot");
+  await expect(page.getByRole("heading", { name: "Local character switch preview" })).toBeVisible();
+  await expect(page.getByText("Current location: system 30000142")).toBeVisible();
+  const browserSession = await currentCookie(page);
+  await alpha.click();
+  await addSecond(page);
+  await expect(alpha).toBeVisible();
+  await alpha.focus();
+  await page.keyboard.press("Enter");
+  const toBravo = page.getByRole("button", { name: "Switch to Second Pilot" });
+  await expect(toBravo).toBeVisible();
+  let release: () => void = () => {
+    throw new Error("Switch request not ready");
+  };
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    "**/api/v1/sessions/current/active-character",
+    async (route) => {
+      await gate;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const posted = page.waitForRequest((request) => isSelect(request.url()));
+  await toBravo.click();
+  try {
+    const request = await posted;
+    expect(request.postDataJSON()).toEqual({ characterId: 90000002, generation: 0 });
+    await expect(page.getByText("Checking the selected character’s location…")).toBeVisible();
+    await expect(page.getByText("Current location: system 30000142")).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(bravo).toBeFocused();
+  await expect(page.getByText("Current location: system 30002187")).toBeVisible();
+  expect((await currentCookie(page)) === browserSession).toBe(true);
+  await page.keyboard.press("Enter");
+  expect(
+    await page.getByRole("listitem").filter({ hasText: "Second Pilot" }).innerText(),
+  ).toContain("Current");
+  await page.getByRole("button", { name: "Switch to Test Pilot" }).click();
+  await expect(alpha).toBeFocused();
+  await expect(page.getByText("Current location: system 30000142")).toBeVisible();
+  expect((await currentCookie(page)) === browserSession).toBe(true);
+  expect(
+    [...apiPaths].every((path) =>
+      [
+        "/api/auth/login",
+        "/api/auth/callback",
+        "/api/v1/sessions/current",
+        "/api/v1/sessions/current/characters",
+        switchPath,
+        "/api/v1/characters/90000001/location",
+        "/api/v1/characters/90000002/location",
+      ].includes(path),
+    ),
+  ).toBe(true);
+});
+
+test("reloads an authoritative generation after a real 409 and waits for an explicit retry", async ({
+  page,
+  baseURL,
+}) => {
+  test.skip(!switchFixture, "Requires the isolated canonical switch fixture");
+  await keepRequestsLocal(page, baseURL);
+  await page.goto("/");
+  await page.getByRole("link", { name: /log in/i }).click();
+  const alpha = page.getByLabel("Characters: Test Pilot");
+  await alpha.click();
+  await addSecond(page);
+  await expect(page.getByText("Current location: system 30000142")).toBeVisible();
+  // Another document sharing the HttpOnly cookie can select B then A. This page still holds g=0.
+  const origin = new URL(page.url()).origin;
+  for (const [characterId, generation] of [
+    [90000002, 0],
+    [90000001, 1],
+  ] as const) {
+    const response = await page.request.post(switchPath, {
+      headers: { Origin: origin },
+      data: { characterId, generation },
+    });
+    expect(response.status()).toBe(204);
+  }
+  const attempted: unknown[] = [];
+  page.on("request", (request) => {
+    if (isSelect(request.url())) attempted.push(request.postDataJSON());
+  });
+  await alpha.click();
+  const rejected = page.waitForResponse((response) => isSelect(response.url()));
+  await page.getByRole("button", { name: "Switch to Second Pilot" }).click();
+  expect((await rejected).status()).toBe(409);
+  await expect(page.getByRole("alert")).toContainText("Select a character again to retry");
+  await expect(alpha).toBeFocused();
+  await expect(page.getByText("Current location: system 30000142")).toBeVisible();
+  expect(attempted).toEqual([{ characterId: 90000002, generation: 0 }]);
+  await page.getByRole("button", { name: "Switch to Second Pilot" }).click();
+  await expect(page.getByLabel("Characters: Second Pilot")).toBeFocused();
+  await expect(page.getByText("Current location: system 30002187")).toBeVisible();
+  expect(attempted).toEqual([
+    { characterId: 90000002, generation: 0 },
+    { characterId: 90000002, generation: 2 },
+  ]);
+});
+
+test("reconciles a lost switch response without requesting the old location again", async ({
+  page,
+  baseURL,
+}) => {
+  test.skip(!switchFixture, "Requires the isolated canonical switch fixture");
+  await keepRequestsLocal(page, baseURL);
+  await page.goto("/");
+  await page.getByRole("link", { name: /log in/i }).click();
+  const alpha = page.getByLabel("Characters: Test Pilot");
+  await alpha.click();
+  await addSecond(page);
+  await expect(page.getByText("Current location: system 30000142")).toBeVisible();
+  const browserSession = await currentCookie(page);
+  let serverStatus: number | undefined;
+  let oldLocationRequests = 0;
+  let switchRequests = 0;
+  page.on("request", (request) => {
+    if (isSelect(request.url())) switchRequests += 1;
+    if (new URL(request.url()).pathname === "/api/v1/characters/90000001/location")
+      oldLocationRequests += 1;
+  });
+  await page.route(
+    "**/api/v1/sessions/current/active-character",
+    async (route) => {
+      serverStatus = (await route.fetch()).status();
+      await route.abort("failed");
+    },
+    { times: 1 },
+  );
+  await alpha.click();
+  await page.getByRole("button", { name: "Switch to Second Pilot" }).click();
+  await expect(page.getByRole("alert")).toContainText("Could not confirm the switch");
+  await expect(page.getByLabel("Characters: Second Pilot")).toBeFocused();
+  await expect(page.getByText("Current location: system 30002187")).toBeVisible();
+  await expect(page.getByText("Current location: system 30000142")).toHaveCount(0);
+  expect(serverStatus).toBe(204);
+  expect(oldLocationRequests).toBe(0);
+  expect(switchRequests).toBe(1);
+  expect((await currentCookie(page)) === browserSession).toBe(true);
 });

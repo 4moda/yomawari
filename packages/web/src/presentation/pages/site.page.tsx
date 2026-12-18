@@ -7,6 +7,7 @@ import { useLoginFailed } from "../hooks/use-login-failed.hook";
 import { AppShellTemplate } from "../templates/app-shell.template";
 import { PAGE_HASH, useLocationHash } from "../hooks/use-location-hash.hook";
 import { AboutPage } from "./about.page";
+import { AccountSwitchPilotPage } from "./account-switch-pilot.page";
 import { AppPage, type AppPageName } from "./app.page";
 import { SettingsPage } from "./settings.page";
 import styles from "./site.module.scss";
@@ -32,6 +33,8 @@ export function SitePage({
   const about = view === "about";
   const auth = useAuth();
   const session = activeSession(auth.state);
+  const generation = auth.state.status === "ok" ? auth.state.value.selectionGeneration : undefined;
+  const pilot = session !== null && generation !== undefined;
   const characterId = session?.characterId ?? null;
   const key = session === null ? null : sessionKey(session);
   const currentKey = useRef(key);
@@ -43,8 +46,8 @@ export function SitePage({
     if (currentKey.current === key) setJumpBridgeRevision((revision) => revision + 1);
   };
   useLayoutEffect(() => {
-    setIntelOwner?.(characterId);
-  }, [characterId, setIntelOwner]);
+    setIntelOwner?.(pilot ? null : characterId);
+  }, [characterId, pilot, setIntelOwner]);
   const loginFailed = useLoginFailed();
   const signedIn = characterId !== null;
   const loginLink = useRef<HTMLAnchorElement>(null);
@@ -94,6 +97,17 @@ export function SitePage({
     if (entry?.overPage === true) window.history.back();
     else window.location.replace(PAGE_HASH.intel);
   }, []);
+
+  if (pilot) {
+    return (
+      <AccountSwitchPilotPage
+        key={`${sessionKey(session)}:${String(generation)}`}
+        auth={auth}
+        session={session}
+        generation={generation}
+      />
+    );
+  }
 
   return (
     <>

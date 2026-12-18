@@ -5,7 +5,9 @@ import {
   AUTH_LOGIN_PATH,
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
+  AUTH_SELECT_CHARACTER_PATH,
   type AuthMeResponse,
+  type AuthSelectCharacterRequest,
 } from "./auth";
 
 describe("auth paths", () => {
@@ -16,6 +18,16 @@ describe("auth paths", () => {
       "/api/v1/sessions/current",
       "/api/v1/sessions/current",
     ]);
+  });
+});
+
+describe("local selection contract", () => {
+  it("exposes a fixture route and only sends a character and generation", () => {
+    expect(AUTH_SELECT_CHARACTER_PATH).toBe("/api/v1/sessions/current/active-character");
+    expectTypeOf<AuthSelectCharacterRequest>().toEqualTypeOf<{
+      readonly characterId: number;
+      readonly generation: number;
+    }>();
   });
 });
 
@@ -30,6 +42,7 @@ describe("AuthMeResponse", () => {
     expectTypeOf<AuthMeResponse>().toEqualTypeOf<{
       readonly loginAvailable: boolean;
       readonly rosterAvailable?: true;
+      readonly selectionGeneration?: number;
       readonly eventStream?: { readonly url: string; readonly expiresAt: string } | null;
       readonly session: {
         readonly characterId: number;
