@@ -48,7 +48,7 @@ export class SettingsController {
       };
     }
     const saved = await this.settings.getForCharacter(session.characterId);
-    return { body: toDto(saved), clearSession: false };
+    return { body: settingsDto(saved), clearSession: false };
   }
 
   async update(cookies: SettingsCookieValues, body: unknown): Promise<SettingsReply> {
@@ -59,13 +59,13 @@ export class SettingsController {
         clearSession: cookies.session !== undefined,
       };
     }
-    const parsed = parseUpdateBody(body);
+    const parsed = parseSettingsUpdateBody(body);
     if (isApiErrorResponse(parsed)) {
       return { body: parsed, clearSession: false };
     }
     try {
       const saved = await this.settings.saveForCharacter(session.characterId, parsed);
-      return { body: toDto(saved), clearSession: false };
+      return { body: settingsDto(saved), clearSession: false };
     } catch (error) {
       if (error instanceof InvalidSettingsError) {
         return { body: apiError("badRequest", error.message), clearSession: false };
@@ -75,7 +75,7 @@ export class SettingsController {
   }
 }
 
-function parseUpdateBody(body: unknown): SaveSettingsInput | ApiErrorResponse {
+export function parseSettingsUpdateBody(body: unknown): SaveSettingsInput | ApiErrorResponse {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return apiError("badRequest", "Request body must be a JSON object");
   }
@@ -105,7 +105,7 @@ function parseUpdateBody(body: unknown): SaveSettingsInput | ApiErrorResponse {
   return { intelChannels, watchRange, locale, reportMinutes, alertJumps, alertSound };
 }
 
-function toDto(settings: Settings): SettingsDto {
+export function settingsDto(settings: Settings): SettingsDto {
   return {
     intelChannels: [...settings.intelChannels],
     watchRange: settings.watchRange,

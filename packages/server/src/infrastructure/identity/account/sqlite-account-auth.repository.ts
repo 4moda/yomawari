@@ -81,42 +81,51 @@ export class SqliteAccountAuthRepository
    * Fresh same-character logins replace the canonical credential in write order; overlapping
    * provider exchanges have no ordering policy in this pilot and need one before activation.
    */
-  async seedSelection(session: Session, oldId: SessionId | null): Promise<void> {
+  async seedSelection(
+    session: Session,
+    oldId: SessionId | null,
+    initializeNewAccount?: (accountId: AccountId, verifiedCharacter: CharacterId) => undefined,
+  ): Promise<void> {
     try {
       if (session.refreshToken === null) throw new Error(FAILED);
       const stored = text.parse(await this.protector.protect(text.parse(session.refreshToken)));
-      this.accounts.withVerifiedOwner(toAccountId(randomUUID()), session.characterId, (id) => {
-        const end = session.expiresAt.getTime();
-        if (end <= this.nowMs()) throw new Error(FAILED);
-        this.db
-          .prepare(
-            `INSERT INTO account_character_grants
+      this.accounts.withVerifiedOwner(
+        toAccountId(randomUUID()),
+        session.characterId,
+        (id, created) => {
+          const end = session.expiresAt.getTime();
+          if (end <= this.nowMs()) throw new Error(FAILED);
+          if (created) initializeNewAccount?.(id, session.characterId);
+          this.db
+            .prepare(
+              `INSERT INTO account_character_grants
           (character_id, character_name, scopes_json, protected_refresh_token, revision)
           VALUES (?, ?, ?, ?, ?) ON CONFLICT(character_id) DO UPDATE SET
           character_name = excluded.character_name, scopes_json = excluded.scopes_json,
           protected_refresh_token = excluded.protected_refresh_token, revision = excluded.revision`,
-          )
-          .run(
-            session.characterId,
-            session.characterName,
-            JSON.stringify(session.scopes),
-            stored,
-            randomUUID(),
-          );
-        this.db
-          .prepare(
-            `INSERT INTO account_sessions (session_id, account_id, expires_at_ms)
+            )
+            .run(
+              session.characterId,
+              session.characterName,
+              JSON.stringify(session.scopes),
+              stored,
+              randomUUID(),
+            );
+          this.db
+            .prepare(
+              `INSERT INTO account_sessions (session_id, account_id, expires_at_ms)
           VALUES (?, ?, ?)`,
-          )
-          .run(session.id, id, end);
-        this.db
-          .prepare(
-            `INSERT INTO account_session_selections
+            )
+            .run(session.id, id, end);
+          this.db
+            .prepare(
+              `INSERT INTO account_session_selections
           (session_id, character_id, generation, created_at_ms) VALUES (?, ?, 0, ?)`,
-          )
-          .run(session.id, session.characterId, session.createdAt.getTime());
-        if (oldId !== null) this.deleteSelection(oldId);
-      });
+            )
+            .run(session.id, session.characterId, session.createdAt.getTime());
+          if (oldId !== null) this.deleteSelection(oldId);
+        },
+      );
     } catch {
       throw new Error(FAILED);
     }

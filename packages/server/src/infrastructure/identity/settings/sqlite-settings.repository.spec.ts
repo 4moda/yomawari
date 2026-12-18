@@ -3,13 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import { toAccountId } from "@yomawari/shared/domain/identity/account.entity";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { toOwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import {
   createSettings,
   type Settings,
   type SettingsInput,
 } from "@yomawari/shared/domain/identity/settings.entity";
-import { SqliteSettingsRepository } from "./sqlite-settings.repository";
+import { localAccountSettingsOwner, SqliteSettingsRepository } from "./sqlite-settings.repository";
 
 const ownerA = toOwnerId("character:90000001");
 const ownerB = toOwnerId("character:90000002");
@@ -62,6 +64,51 @@ describe("SqliteSettingsRepository", () => {
     await store.put(updated);
 
     expect(await store.get(ownerA)).toEqual(updated);
+  });
+
+  it("keeps a previously initialized or unknown-format row without re-reading legacy", () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      const store = new SqliteSettingsRepository(db);
+      const account = toAccountId("existing-fixture");
+      const owner = localAccountSettingsOwner(account);
+      db.prepare(
+        "INSERT INTO settings (id, shape, body, expires_at) VALUES (?, 0, '{}', NULL)",
+      ).run(owner);
+      db.prepare(
+        "INSERT INTO settings (id, shape, body, expires_at) VALUES (?, 1, 'invalid', NULL)",
+      ).run(ownerA);
+      expect(store.initializeAccount(account, toCharacterId(90000001))).toBe(false);
+      expect(store.updateAccount(account, settings(owner))).toBe(false);
+      expect(db.prepare("SELECT shape, body FROM settings WHERE id = ?").get(owner)).toMatchObject({
+        shape: 0,
+        body: "{}",
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("preserves the winner of an initialization conflict", async () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      const store = new SqliteSettingsRepository(db);
+      const account = toAccountId("conflict-fixture");
+      const owner = localAccountSettingsOwner(account);
+      await store.put(settings(ownerA, { watchRange: 1 }));
+      // Simulate a unique-key winner after the existence check, before the attempted INSERT.
+      db.exec(`CREATE TRIGGER concurrent_settings BEFORE INSERT ON settings
+        WHEN NEW.id LIKE 'account:%' AND NEW.shape = 1
+        BEGIN INSERT INTO settings (id, shape, body, expires_at) VALUES (NEW.id, 0, '{}', NULL); END`);
+      expect(store.initializeAccount(account, toCharacterId(90000001))).toBe(false);
+      expect(db.prepare("SELECT shape, body FROM settings WHERE id = ?").get(owner)).toMatchObject({
+        shape: 0,
+        body: "{}",
+      });
+      expect(await store.get(ownerA)).toEqual(settings(ownerA, { watchRange: 1 }));
+    } finally {
+      db.close();
+    }
   });
 
   it("deletes settings, and deleting a missing owner is not an error", async () => {

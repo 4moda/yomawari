@@ -1,4 +1,4 @@
-import { apiError } from "@yomawari/shared/api-error";
+import { apiError, isApiErrorResponse } from "@yomawari/shared/api-error";
 import {
   AUTH_CALLBACK_PATH,
   AUTH_FAILED_QUERY,
@@ -8,6 +8,11 @@ import {
   AUTH_ROSTER_PATH,
   AUTH_SELECT_CHARACTER_PATH,
 } from "@yomawari/shared/auth";
+import {
+  createSettings,
+  InvalidSettingsError,
+} from "@yomawari/shared/domain/identity/settings.entity";
+import { SETTINGS_PATH } from "@yomawari/shared/settings";
 import { startSession } from "@yomawari/shared/domain/identity/session.entity";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { LOCATION_PATH } from "@yomawari/shared/location";
@@ -33,6 +38,11 @@ import {
 } from "./infrastructure/identity/account/sqlite-account-auth.repository";
 import { SqliteAccountGrantRepository } from "./infrastructure/identity/account/sqlite-account-grant.repository";
 import { SqliteAccountRepository } from "./infrastructure/identity/account/sqlite-account.repository";
+import {
+  localAccountSettingsOwner,
+  SqliteSettingsRepository,
+} from "./infrastructure/identity/settings/sqlite-settings.repository";
+import { parseSettingsUpdateBody, settingsDto } from "./presentation/identity/settings.controller";
 import { SQLITE_DATABASE_TOKEN } from "./infrastructure/identity/sqlite-database.loader";
 import { pendingLogin } from "./presentation/identity/auth.controller";
 import type { LocalAccountRoster } from "./presentation/identity/local-account-roster.controller";
@@ -50,11 +60,18 @@ const allowed = new Set([
  * or unconverted routes are mounted, so there is no fallback to the legacy character. */
 export function createLocalAccountSwitchFixture(
   container: Container,
-  { webUrl, secureCookies }: Pick<AppAuth, "webUrl" | "secureCookies">,
+  {
+    webUrl,
+    secureCookies,
+    experimentalSharedSettings,
+  }: Pick<AppAuth, "webUrl" | "secureCookies"> & {
+    readonly experimentalSharedSettings?: true;
+  },
 ) {
   const sso = container.resolve(EVE_SSO_TOKEN);
   if (sso === null) throw new Error("Local switch fixture needs SSO.");
   const db = container.resolve(SQLITE_DATABASE_TOKEN);
+  const settingsStore = experimentalSharedSettings ? new SqliteSettingsRepository(db) : null;
   const protector = container.resolve(REFRESH_TOKEN_PROTECTOR_TOKEN);
   const secrets = container.resolve(SESSION_SECRETS_TOKEN);
   const location = container.resolve(GET_PLAYER_LOCATION_USECASE_TOKEN);
@@ -139,6 +156,12 @@ export function createLocalAccountSwitchFixture(
           await store.seedSelection(
             session,
             cookies.session ? secrets.idOf(cookies.session) : null,
+            settingsStore === null
+              ? undefined
+              : (id, character) => {
+                  settingsStore.initializeAccount(id, character);
+                  return undefined;
+                },
           );
           return {
             redirect: rootUrl().href,
@@ -189,11 +212,28 @@ export function createLocalAccountSwitchFixture(
     esiToken: () => Promise.reject(new Error("Unconverted fixture token access disabled.")),
   };
   const sessionName = secureCookies ? "__Host-yomawari_session" : "yomawari_session";
+  const controllers = resolveApiControllers(container);
+  const settings = settingsStore
+    ? localAccountSettings(settingsStore, current)
+    : controllers.settings;
   const routes: ApiRoute[] = [
-    ...createApiRoutes(
-      { ...resolveApiControllers(container), auth },
-      { secureCookies, localRoster: roster },
-    ).filter((route) => allowed.has(`${route.method} ${route.path}`)),
+    ...createApiRoutes({ ...controllers, auth, settings }, { secureCookies, localRoster: roster })
+      .filter(
+        (route) =>
+          allowed.has(`${route.method} ${route.path}`) ||
+          (settingsStore !== null &&
+            route.path === SETTINGS_PATH &&
+            (route.method === "GET" || route.method === "PUT")),
+      )
+      .map((route): ApiRoute =>
+        route.path !== SETTINGS_PATH
+          ? route
+          : {
+              ...route,
+              ...(route.method === "PUT" ? { requiresWebOrigin: true as const } : {}),
+              responses: [...route.responses, 503],
+            },
+      ),
     {
       method: "POST",
       path: AUTH_SELECT_CHARACTER_PATH,
@@ -244,6 +284,54 @@ export function createLocalAccountSwitchFixture(
     },
   ];
   return createHttpHandler(routes, { webOrigin: new URL(webUrl).origin });
+}
+
+/** The fixture's character path is a guard, never a settings owner. Take the owner only from
+ * the server's live binding. Missing rows are deliberately not backfilled on read or save. */
+function localAccountSettings(
+  store: SqliteSettingsRepository,
+  current: (secret: string | undefined) => Promise<LocalAccountSelection | null>,
+): ApiControllers["settings"] {
+  const missing = () => apiError("unavailable", "Account settings have not been initialized");
+  return {
+    async get(cookies) {
+      const selected = await current(cookies.session);
+      if (!selected) {
+        return {
+          body: apiError("unauthorized", "Login required"),
+          clearSession: cookies.session !== undefined,
+        };
+      }
+      const saved = await store.get(localAccountSettingsOwner(selected.accountId));
+      return { body: saved ? settingsDto(saved) : missing(), clearSession: false };
+    },
+    async update(cookies, body) {
+      const selected = await current(cookies.session);
+      if (!selected) {
+        return {
+          body: apiError("unauthorized", "Login required"),
+          clearSession: cookies.session !== undefined,
+        };
+      }
+      const parsed = parseSettingsUpdateBody(body);
+      if (isApiErrorResponse(parsed)) return { body: parsed, clearSession: false };
+      try {
+        const saved = createSettings({
+          ...parsed,
+          ownerId: localAccountSettingsOwner(selected.accountId),
+        });
+        return {
+          body: store.updateAccount(selected.accountId, saved) ? settingsDto(saved) : missing(),
+          clearSession: false,
+        };
+      } catch (error) {
+        if (error instanceof InvalidSettingsError) {
+          return { body: apiError("badRequest", error.message), clearSession: false };
+        }
+        throw error;
+      }
+    },
+  };
 }
 
 function parseSelection(body: unknown): { characterId: number; generation: number } | null {

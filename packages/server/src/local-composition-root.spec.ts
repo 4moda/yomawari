@@ -8,6 +8,13 @@ import {
   AUTH_ROSTER_PATH,
   AUTH_SELECT_CHARACTER_PATH,
 } from "@yomawari/shared/auth";
+import { createSettings } from "@yomawari/shared/domain/identity/settings.entity";
+import {
+  ownerIdForCharacter,
+  toOwnerId,
+} from "@yomawari/shared/domain/shared-kernel/owner-id.value";
+import { settingsPath, type SettingsDto } from "@yomawari/shared/settings";
+import { SqliteSettingsRepository } from "./infrastructure/identity/settings/sqlite-settings.repository";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import type { EveSso } from "./application/identity/eve-sso.port";
 import { createApiContainer } from "./composition-root";
@@ -30,7 +37,7 @@ afterEach(() => {
   for (const close of cleanups.splice(0).reverse()) close();
 });
 
-function setup(enabled: boolean | "switch" = true) {
+function setup(enabled: boolean | "switch" | "switch-settings" = true) {
   const db = new DatabaseSync(":memory:");
   cleanups.push(() => {
     db.close();
@@ -100,19 +107,34 @@ function setup(enabled: boolean | "switch" = true) {
     feed.state.close();
   });
   container.register(LOCATION_SOURCE_TOKEN, { useValue: { fetchSystemId } });
-  if (enabled === "switch") {
-    const app = createLocalAccountSwitchFixture(container, options);
+  if (enabled === "switch" || enabled === "switch-settings") {
+    const withoutSettings = createLocalAccountSwitchFixture(container, options);
+    const app =
+      enabled === "switch-settings"
+        ? createLocalAccountSwitchFixture(container, {
+            ...options,
+            experimentalSharedSettings: true,
+          })
+        : withoutSettings;
     const legacy = createLocalApp(container, options);
     cleanups.push(() => {
       legacy.close();
     });
-    return { app, exchangeCode, refresh, fetchSystemId, db, legacy: legacy.app };
+    return { app, exchangeCode, refresh, fetchSystemId, db, legacy: legacy.app, withoutSettings };
   }
   const local = createLocalApp(container, options);
   cleanups.push(() => {
     local.close();
   });
-  return { app: local.app, exchangeCode, refresh, fetchSystemId, db, legacy: local.app };
+  return {
+    app: local.app,
+    exchangeCode,
+    refresh,
+    fetchSystemId,
+    db,
+    legacy: local.app,
+    withoutSettings: local.app,
+  };
 }
 
 type App = ReturnType<typeof setup>["app"];
@@ -294,10 +316,10 @@ function location(app: App, session: string, characterId: number) {
   return app.request(locationPath(toCharacterId(characterId)), { headers: { Cookie: session } });
 }
 
-async function linkBravo(app: App, alpha: string) {
-  const attempt = await add(app, alpha);
-  const response = await app.request(`${AUTH_CALLBACK_PATH}?state=${attempt.state}&code=bravo`, {
-    headers: { Cookie: `${alpha}; ${attempt.marker}` },
+async function linkCharacter(app: App, session: string, code = "bravo") {
+  const attempt = await add(app, session);
+  const response = await app.request(`${AUTH_CALLBACK_PATH}?state=${attempt.state}&code=${code}`, {
+    headers: { Cookie: `${session}; ${attempt.marker}` },
   });
   expect(response.headers.get("location")).toBe(`${WEB}/`);
   expect(response.headers.getSetCookie()).toHaveLength(1);
@@ -307,7 +329,7 @@ describe("local-only canonical switch fixture HTTP", () => {
   it("uses only canonical credentials for A to B to A on one stable cookie", async () => {
     const { app, db, refresh, fetchSystemId } = setup("switch");
     const alpha = await login(app, "alpha");
-    await linkBravo(app, alpha);
+    await linkCharacter(app, alpha);
     expect(db.prepare("SELECT count(*) AS count FROM sessions").get()).toMatchObject({ count: 0 });
     expect(
       db.prepare("SELECT count(*) AS count FROM account_character_grants").get(),
@@ -362,7 +384,7 @@ describe("local-only canonical switch fixture HTTP", () => {
       await (await app.request(AUTH_ME_PATH, { headers: { Cookie: legacyCookie } })).json(),
     ).toEqual({ loginAvailable: true, session: null });
     const alpha = await login(app, "alpha");
-    await linkBravo(app, alpha);
+    await linkCharacter(app, alpha);
     const other = await login(app, "other");
     expect((await select(app, alpha, 102, 0, "https://wrong.example.test")).status).toBe(403);
     expect((await select(app, other, 102, 0)).status).toBe(403);
@@ -419,7 +441,7 @@ describe("local-only canonical switch fixture HTTP", () => {
   it("shares ownership but not selection across distinct browser cookies", async () => {
     const { app, db } = setup("switch");
     const alpha = await login(app, "alpha");
-    await linkBravo(app, alpha);
+    await linkCharacter(app, alpha);
     const bravo = await login(app, "bravo");
     expect(bravo).not.toBe(alpha);
     expect(db.prepare("SELECT count(*) AS count FROM accounts").get()).toMatchObject({ count: 1 });
@@ -470,7 +492,7 @@ describe("local-only canonical switch fixture HTTP", () => {
   it("does not deliver an A response after switching A to B and back while location waits", async () => {
     const { app, fetchSystemId } = setup("switch");
     const alpha = await login(app, "alpha");
-    await linkBravo(app, alpha);
+    await linkCharacter(app, alpha);
     const started = deferred<undefined>();
     const result = deferred<Awaited<ReturnType<LocationSource["fetchSystemId"]>>>();
     fetchSystemId.mockImplementationOnce(() => {
@@ -514,5 +536,175 @@ describe("local-only canonical switch fixture HTTP", () => {
     expect((await pending).status).toBe(409);
     expect(fetchSystemId).not.toHaveBeenCalled();
     expect((await location(app, alpha, 101)).status).toBe(401);
+  });
+});
+
+const defaultDto: SettingsDto = {
+  intelChannels: [],
+  watchRange: 2,
+  locale: "en",
+  reportMinutes: 10,
+  alertJumps: 5,
+  alertSound: true,
+};
+const bravoLegacy: SettingsDto = { ...defaultDto, intelChannels: ["Bravo legacy"], watchRange: 7 };
+const alphaLegacy: SettingsDto = { ...defaultDto, intelChannels: ["Alpha legacy"], watchRange: 1 };
+const changedDto: SettingsDto = { ...defaultDto, intelChannels: ["Shared update"], watchRange: 3 };
+
+function settingsGet(app: App, browser: string, characterId: number) {
+  return app.request(settingsPath(characterId), { headers: { Cookie: browser } });
+}
+
+function settingsPut(
+  app: App,
+  browser: string,
+  characterId: number,
+  value: unknown,
+  origin: string | null = WEB,
+) {
+  return app.request(settingsPath(characterId), {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: browser,
+      ...(origin === null ? {} : { Origin: origin }),
+    },
+    body: JSON.stringify(value),
+  });
+}
+
+function legacySettings(db: DatabaseSync) {
+  return db
+    .prepare(
+      "SELECT id, shape, body, expires_at FROM settings WHERE id LIKE 'character:%' ORDER BY id",
+    )
+    .all();
+}
+
+describe("explicit account Settings fixture HTTP", () => {
+  it("seeds from the first verified character, even when the roster later sorts another first", async () => {
+    const { app, db, legacy, withoutSettings } = setup("switch-settings");
+    const store = new SqliteSettingsRepository(db);
+    await store.put(
+      createSettings({ ...alphaLegacy, ownerId: ownerIdForCharacter(toCharacterId(101)) }),
+    );
+    await store.put(
+      createSettings({ ...bravoLegacy, ownerId: ownerIdForCharacter(toCharacterId(102)) }),
+    );
+    const originalLegacy = legacySettings(db);
+    const bravo = await login(app, "bravo");
+    expect(await (await settingsGet(app, bravo, 102)).json()).toEqual(bravoLegacy);
+    await linkCharacter(app, bravo, "alpha");
+    const roster = await app.request(AUTH_ROSTER_PATH, { headers: { Cookie: bravo } });
+    expect(await roster.json()).toMatchObject({
+      characters: [{ characterId: 101 }, { characterId: 102 }],
+    });
+
+    expect((await settingsGet(app, bravo, 101)).status).toBe(403);
+    expect((await select(app, bravo, 101, 0)).status).toBe(204);
+    expect(await (await settingsGet(app, bravo, 101)).json()).toEqual(bravoLegacy);
+    const saved = await settingsPut(app, bravo, 101, changedDto);
+    expect(saved.headers.get("cache-control")).toBe("no-store");
+    expect(await saved.json()).toEqual(changedDto);
+    expect((await select(app, bravo, 102, 1)).status).toBe(204);
+    expect(await (await settingsGet(app, bravo, 102)).json()).toEqual(changedDto);
+    const alphaAfterRelogin = await login(app, "alpha", bravo);
+    expect((await settingsGet(app, bravo, 102)).status).toBe(401);
+    expect(await (await settingsGet(app, alphaAfterRelogin, 101)).json()).toEqual(changedDto);
+    expect(legacySettings(db)).toEqual(originalLegacy);
+    expect(
+      db.prepare("SELECT count(*) AS count FROM settings WHERE id LIKE 'account:%'").get(),
+    ).toMatchObject({ count: 1 });
+
+    const oldAlpha = await login(legacy, "alpha");
+    expect(await (await settingsGet(legacy, oldAlpha, 101)).json()).toEqual(alphaLegacy);
+    expect((await settingsGet(withoutSettings, alphaAfterRelogin, 101)).status).toBe(404);
+  });
+
+  it("inserts defaults once and refuses cross-account, unauthenticated and unsafe writes", async () => {
+    const { app, db, legacy } = setup("switch-settings");
+    const alpha = await login(app, "alpha");
+    const other = await login(app, "other");
+    expect(await (await settingsGet(app, alpha, 101)).json()).toEqual(defaultDto);
+    expect(await (await settingsGet(app, other, 201)).json()).toEqual(defaultDto);
+    const owner = db
+      .prepare("SELECT account_id FROM account_character_claims WHERE character_id = 101")
+      .get();
+    if (typeof owner?.account_id !== "string") throw new Error("Missing fake account owner");
+    const forgedOwner = toOwnerId(`account:${owner.account_id}`);
+
+    expect((await settingsGet(app, "", 201)).status).toBe(401);
+    expect((await settingsGet(app, other, 101)).status).toBe(403);
+    expect((await settingsPut(app, other, 101, changedDto)).status).toBe(403);
+    const oldOther = await login(legacy, "other");
+    expect((await settingsGet(app, oldOther, 201)).status).toBe(401);
+    expect((await settingsPut(app, other, 201, changedDto, null)).status).toBe(403);
+    expect(
+      (await settingsPut(app, other, 201, changedDto, "https://untrusted.example.test")).status,
+    ).toBe(403);
+    expect((await settingsPut(app, other, 201, { ...changedDto, watchRange: 99 })).status).toBe(
+      400,
+    );
+    expect(await (await settingsGet(app, other, 201)).json()).toEqual(defaultDto);
+    const saved = await settingsPut(app, other, 201, {
+      ...changedDto,
+      ownerId: forgedOwner,
+      characterId: 101,
+    });
+    expect(await saved.json()).toEqual(changedDto);
+    expect(await (await settingsGet(app, alpha, 101)).json()).toEqual(defaultDto);
+    expect(await (await settingsGet(app, other, 201)).json()).toEqual(changedDto);
+    expect(legacySettings(db)).toEqual([]);
+  });
+
+  it("fails closed for a previously bound account without settings and does not guess on relogin", async () => {
+    const { app, withoutSettings, db } = setup("switch-settings");
+    const earlier = await login(withoutSettings, "bravo");
+    await linkCharacter(withoutSettings, earlier, "alpha");
+    const store = new SqliteSettingsRepository(db);
+    await store.put(
+      createSettings({ ...alphaLegacy, ownerId: ownerIdForCharacter(toCharacterId(101)) }),
+    );
+    const originalLegacy = legacySettings(db);
+
+    const before = await settingsGet(app, earlier, 102);
+    expect(before.status).toBe(503);
+    expect(await before.json()).toEqual({
+      error: { code: "unavailable", message: "Account settings have not been initialized" },
+    });
+    const alpha = await login(app, "alpha", earlier);
+    expect((await settingsGet(app, alpha, 101)).status).toBe(503);
+    expect((await settingsPut(app, alpha, 101, changedDto)).status).toBe(503);
+    expect(
+      db.prepare("SELECT count(*) AS count FROM settings WHERE id LIKE 'account:%'").get(),
+    ).toMatchObject({ count: 0 });
+    expect(legacySettings(db)).toEqual(originalLegacy);
+  });
+
+  it("rolls back new ownership, grant and binding if account Settings cannot be initialized", async () => {
+    const { app, db } = setup("switch-settings");
+    db.exec(`CREATE TRIGGER refuse_seed BEFORE INSERT ON settings WHEN NEW.id LIKE 'account:%'
+      BEGIN SELECT RAISE(ABORT, 'synthetic settings seed failure'); END`);
+    const start = await app.request(AUTH_LOGIN_PATH);
+    const state = new URL(start.headers.get("location") ?? "").searchParams.get("state") ?? "";
+    const failed = await app.request(`${AUTH_CALLBACK_PATH}?state=${state}&code=alpha`, {
+      headers: { Cookie: cookie(start, "yomawari_login") },
+    });
+    expect(failed.headers.get("location")).toBe(`${WEB}/?login=failed`);
+    expect(
+      failed.headers.getSetCookie().some((value) => value.startsWith("yomawari_session=")),
+    ).toBe(false);
+    expect(
+      db
+        .prepare(
+          `SELECT
+      (SELECT count(*) FROM accounts) AS owners,
+      (SELECT count(*) FROM account_character_claims) AS claims,
+      (SELECT count(*) FROM account_character_grants) AS grants,
+      (SELECT count(*) FROM account_sessions) AS bindings,
+      (SELECT count(*) FROM settings) AS settings`,
+        )
+        .get(),
+    ).toMatchObject({ owners: 0, claims: 0, grants: 0, bindings: 0, settings: 0 });
   });
 });

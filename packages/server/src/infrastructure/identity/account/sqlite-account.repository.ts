@@ -98,14 +98,14 @@ export class SqliteAccountRepository implements AccountRepository {
   withVerifiedOwner<T>(
     freshId: AccountId,
     characterId: CharacterId,
-    write: (id: AccountId) => T,
+    write: (id: AccountId, created: boolean) => T,
   ): T {
     return this.transaction(() => {
       const claimed = this.claim(characterId);
-      if (claimed !== null) return write(claimed);
+      if (claimed !== null) return write(claimed, false);
       this.db.prepare("INSERT INTO accounts (id) VALUES (?)").run(freshId);
       this.insert(freshId, characterId);
-      return write(freshId);
+      return write(freshId, true);
     });
   }
 
