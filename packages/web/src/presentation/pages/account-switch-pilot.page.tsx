@@ -20,6 +20,8 @@ import { useFeedFilter } from "../hooks/use-feed-filter.hook";
 import { usePilotLocation, type PilotLocation } from "../hooks/use-pilot-location.hook";
 import { useUniverse, type UniverseState } from "../hooks/use-universe.hook";
 import { SharedSettingsPreview } from "../molecules/shared-settings-preview.component";
+import { AutoAnsiblexPreview } from "../organisms/auto-ansiblex-preview.component";
+import type { AutoAnsiblexStatus } from "../hooks/use-auto-ansiblex.hook";
 import { AnsiblexSettingsPanel } from "../organisms/ansiblex-settings.component";
 import { useJumpBridgesApi } from "../providers/jump-bridges-api.provider";
 import { AccountStatus } from "../molecules/account-status.component";
@@ -39,11 +41,13 @@ export function AccountSwitchPilotPage({
   session,
   generation,
   latestSnapshotSource,
+  autoAnsiblex,
 }: {
   readonly auth: Auth;
   readonly session: AuthSession;
   readonly generation: number;
   readonly latestSnapshotSource: LatestSnapshotSource | undefined;
+  readonly autoAnsiblex?: AutoAnsiblexStatus | undefined;
 }) {
   const { t } = useTranslation();
   const [pendingFor, setPendingFor] = useState<number | null>(null);
@@ -156,8 +160,13 @@ export function AccountSwitchPilotPage({
           characterId={session.characterId}
         />
       )}
-      {selectionVerified && characterAnsiblex && (
-        <PilotAnsiblex key={`ansiblex:${String(generation)}`} characterId={session.characterId} />
+      {autoAnsiblex === undefined ? (
+        selectionVerified &&
+        characterAnsiblex && (
+          <PilotAnsiblex key={`ansiblex:${String(generation)}`} characterId={session.characterId} />
+        )
+      ) : (
+        <AutoAnsiblexPreview status={autoAnsiblex} />
       )}
     </AppShellTemplate>
   );

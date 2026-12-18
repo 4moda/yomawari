@@ -20,7 +20,11 @@ import { JumpGraph } from "@yomawari/shared/domain/cartography/jump-graph.servic
 import { createSolarSystem } from "@yomawari/shared/domain/cartography/solar-system.entity";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
-import { jumpBridgesPath, jumpBridgesSyncPath } from "@yomawari/shared/jump-bridges";
+import {
+  jumpBridgesPath,
+  jumpBridgesSyncPath,
+  LOCAL_AUTO_ANSIBLEX_SYNC_PATH,
+} from "@yomawari/shared/jump-bridges";
 import { locationPath } from "@yomawari/shared/location";
 import { settingsPath } from "@yomawari/shared/settings";
 import {
@@ -49,7 +53,7 @@ import { R2z2StateRepository } from "./infrastructure/activity/r2z2-state.reposi
 import { SqliteJumpBridgeSetRepository } from "./infrastructure/cartography/jump-bridge/sqlite-jump-bridge-set.repository";
 import { SqliteAccountRepository } from "./infrastructure/identity/account/sqlite-account.repository";
 import { NodeSessionSecrets } from "./infrastructure/identity/session-secrets.client";
-import { createLocalAccountHost, LOCAL_AUTO_ANSIBLEX_SYNC_PATH } from "./local-account-core";
+import { createLocalAccountHost } from "./local-account-core";
 
 const LATEST = "/killmails/v1/latest.json";
 const WEB_ORIGIN = "http://127.0.0.1:4173";
@@ -743,6 +747,10 @@ describe("explicit automatic account Ansiblex", () => {
       const request = await listenLocally(server);
       const headers = headersFor(await loginAs(request));
       expect((await kick(request, headers)).status).toBe(404);
+      expect((await request(LOCAL_AUTO_ANSIBLEX_SYNC_PATH, { headers })).status).toBe(404);
+      expect(await (await request(AUTH_ME_PATH, { headers })).json()).not.toHaveProperty(
+        "autoAnsiblexAvailable",
+      );
       expect(find).not.toHaveBeenCalled();
       expect((await request(jumpBridgesSyncPath(A), { method: "POST", headers })).status).toBe(200);
       expect(find).toHaveBeenCalledExactlyOnceWith(A, "fixture-access-a");
@@ -769,7 +777,25 @@ describe("explicit automatic account Ansiblex", () => {
       await repository.put(old);
       expect((await request(AUTH_ME_PATH, { headers: first })).status).toBe(200);
       expect((await request(jumpBridgesPath(A), { headers: first })).status).toBe(200);
-      expect((await request(LOCAL_AUTO_ANSIBLEX_SYNC_PATH, { headers: first })).status).toBe(404);
+      const status = await request(LOCAL_AUTO_ANSIBLEX_SYNC_PATH, { headers: first });
+      expect(status.status).toBe(200);
+      expect(status.headers.get("cache-control")).toBe("no-store");
+      expect(await status.json()).toEqual({
+        characters: [
+          {
+            characterId: A,
+            characterName: "Synthetic A",
+            scopeAvailable: true,
+            lastVerified: null,
+          },
+          {
+            characterId: B,
+            characterName: "Synthetic B",
+            scopeAvailable: true,
+            lastVerified: { at: new Date(100).toISOString(), bridgeCount: 1 },
+          },
+        ],
+      });
       expect((await kick(request, { Origin: WEB_ORIGIN })).status).toBe(401);
       expect((await kick(request, { Cookie: first.Cookie })).status).toBe(403);
       expect(
@@ -824,6 +850,16 @@ describe("explicit automatic account Ansiblex", () => {
         [B, "fixture-access-b"],
       ]);
       expect(refresh.mock.calls).not.toContainEqual(["fixture-refresh-c"]);
+      const successStatus = await request(LOCAL_AUTO_ANSIBLEX_SYNC_PATH, { headers: first });
+      expect(await successStatus.json()).toMatchObject({
+        characters: [
+          { characterId: A, lastVerified: { bridgeCount: 1 } },
+          { characterId: B, lastVerified: { bridgeCount: 0 } },
+        ],
+      });
+      expect(await (await request(AUTH_ME_PATH, { headers: first })).json()).toMatchObject({
+        autoAnsiblexAvailable: true,
+      });
       expect(await repository.get(ownerIdForCharacter(C))).toBeNull();
       expect((await request(jumpBridgesPath(B), { headers: first })).status).toBe(403);
 
@@ -879,6 +915,17 @@ describe("explicit automatic account Ansiblex", () => {
       });
       await nextTurn();
       expect(await repository.get(ownerIdForCharacter(A))).toEqual(previous);
+      const saved = await request(LOCAL_AUTO_ANSIBLEX_SYNC_PATH, { headers: first });
+      expect(await saved.json()).toMatchObject({
+        characters: [
+          {
+            characterId: A,
+            scopeAvailable: true,
+            lastVerified: { at: new Date(100).toISOString(), bridgeCount: 1 },
+          },
+          { characterId: B, scopeAvailable: false, lastVerified: null },
+        ],
+      });
       expect(refresh).toHaveBeenCalledExactlyOnceWith("fixture-refresh-a");
       now += 29 * 60_000;
       expect((await kick(request, first)).status).toBe(202);

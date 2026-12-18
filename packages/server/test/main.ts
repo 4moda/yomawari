@@ -50,6 +50,8 @@ const bridgeWarningEnabled =
   onlineRosterEnabled &&
   preferencesEnabled &&
   process.env["YOMAWARI_E2E_ACCOUNT_BRIDGE_WARNING"] === "1";
+const autoAnsiblexEnabled =
+  preferencesEnabled && process.env["YOMAWARI_E2E_ACCOUNT_ANSIBLEX_AUTO"] === "1";
 const switchScopes = [
   ESI_SCOPE_READ_LOCATION,
   ...(preferencesEnabled ? ANSIBLEX_SCOPES : []),
@@ -169,6 +171,7 @@ if (preferencesEnabled) {
         const alpha = id === 90000001 && token === "fixture-access-a";
         const bravo = id === 90000002 && token === "fixture-access-b";
         if (!alpha && !bravo) return Promise.reject(new Error("Mismatched fixture Ansiblex grant"));
+        if (autoAnsiblexEnabled && bravo) return Promise.resolve([]);
         if (alpha) {
           alphaReads += 1;
           if (alphaReads === 2) return Promise.resolve([]);
@@ -194,7 +197,8 @@ const app =
       ? {
           experimentalRosterOnline: {
             isOnline(id, token) {
-              if (id === 90000001 && token === "fixture-access-a") return Promise.resolve(true);
+              if (id === 90000001 && token === "fixture-access-a")
+                return Promise.resolve(!autoAnsiblexEnabled);
               if (id === 90000002 && token === "fixture-access-b")
                 return Promise.resolve(bridgeWarningEnabled || ++bravoOnlineReads === 1);
               return Promise.reject(new Error("Fixture grant and presence mismatched"));
@@ -204,6 +208,7 @@ const app =
       : {}),
     ...(latestSnapshotEnabled ? { experimentalLatestSnapshot: feedState } : {}),
     ...(intelEnabled ? { experimentalBrowserIntel: true } : {}),
+    ...(autoAnsiblexEnabled ? { experimentalAutoAnsiblex: {} } : {}),
     ...(preferencesEnabled
       ? { experimentalSharedSettings: true, experimentalCharacterAnsiblex: true }
       : {}),

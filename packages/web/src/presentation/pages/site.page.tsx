@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { LatestSnapshotSource } from "../../application/latest-snapshot.port";
 import { activeSession, sessionKey, type AuthState } from "../hooks/use-auth.hook";
 import { useAuth } from "../providers/auth-api.provider";
+import { useAutoAnsiblex } from "../hooks/use-auto-ansiblex.hook";
 import { useLoginFailed } from "../hooks/use-login-failed.hook";
 import { AppShellTemplate } from "../templates/app-shell.template";
 import { PAGE_HASH, useLocationHash } from "../hooks/use-location-hash.hook";
@@ -40,6 +41,12 @@ export function SitePage({
   const pilot = session !== null && generation !== undefined;
   const onlineRoster =
     auth.state.status === "ok" && auth.state.value.onlineRosterLocationsAvailable === true;
+  const autoAnsiblexEnabled =
+    pilot && auth.state.status === "ok" && auth.state.value.autoAnsiblexAvailable === true;
+  const autoAnsiblex = useAutoAnsiblex(
+    auth.rosterApi,
+    autoAnsiblexEnabled && !auth.loggingOut ? session : null,
+  );
   const characterId = session?.characterId ?? null;
   const key = session === null ? null : sessionKey(session);
   const currentKey = useRef(key);
@@ -115,6 +122,7 @@ export function SitePage({
         session={session}
         generation={generation}
         latestSnapshotSource={latestSnapshotSource}
+        autoAnsiblex={autoAnsiblexEnabled ? autoAnsiblex : undefined}
       />
     );
   }

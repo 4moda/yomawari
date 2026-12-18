@@ -7,6 +7,22 @@ export const JUMP_BRIDGES_PATH = "/api/v1/characters/:characterId/jump-bridges";
 
 export const JUMP_BRIDGES_SYNC_PATH = `${JUMP_BRIDGES_PATH}/sync`;
 
+/** Isolated, opt-in account preview only. POST schedules due work; GET reads saved status. */
+export const LOCAL_AUTO_ANSIBLEX_SYNC_PATH = "/api/v1/sessions/current/ansiblex-auto-sync";
+export const AUTO_ANSIBLEX_MEMBERS_MAX = 8;
+
+export interface AnsiblexAutoSyncStatusResponse {
+  readonly characters: readonly {
+    readonly characterId: number;
+    readonly characterName: string | null;
+    readonly scopeAvailable: boolean;
+    readonly lastVerified: {
+      readonly at: string;
+      readonly bridgeCount: number;
+    } | null;
+  }[];
+}
+
 export function jumpBridgesPath(characterId: number): string {
   return `/api/v1/characters/${String(characterId)}/jump-bridges`;
 }
