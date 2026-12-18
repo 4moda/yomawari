@@ -14,7 +14,10 @@ import { readRecentKills, streamSnapshotSchema } from "./recent-kills.client";
 const LATEST_PATH = "/killmails/v1/latest.json";
 const REORDER_MS = 5_000;
 const SNAPSHOT_RETRY_MS = [30_000, 60_000] as const;
-const RECONNECT_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000] as const;
+const RECONNECT_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 32_000] as const;
+const MAX_RECONNECT_MS = 60_000;
+const STANDING_RETRY_MS = 30_000;
+const STANDING_REFRESH_MS = 5 * 60_000;
 const TIMEOUT_MS = 10_000;
 const MAX_UNRECOVERED_OMISSIONS = 2048;
 
@@ -160,8 +163,9 @@ export function connectKillmails(
         emit("unauthenticated");
         return;
       }
-      const delay = RECONNECT_MS[reconnects++];
-      if (delay !== undefined) reconnectTimer = setTimeout(connect, delay);
+      const delay = RECONNECT_MS[reconnects] ?? MAX_RECONNECT_MS;
+      reconnects = Math.min(reconnects + 1, RECONNECT_MS.length);
+      reconnectTimer = setTimeout(connect, delay);
       emit("disconnected");
     }
 
@@ -372,6 +376,8 @@ export function subscribeKillReports(
   receive: (update: KillReportUpdate) => void,
 ): () => void {
   let pending: AbortController | undefined;
+  let standingTimer: ReturnType<typeof setTimeout> | undefined;
+  let nextStandingAt = 0;
   let viewer: Awaited<ReturnType<typeof loadViewerStandingFor>> | undefined;
   let current: KillmailConnectionUpdate;
 
@@ -393,42 +399,60 @@ export function subscribeKillReports(
     });
   }
 
+  function cancelStanding() {
+    clearTimeout(standingTimer);
+    standingTimer = undefined;
+    pending?.abort();
+    pending = undefined;
+  }
+
+  function scheduleStanding() {
+    if (
+      pending !== undefined ||
+      standingTimer !== undefined ||
+      current.latest === null ||
+      (current.status !== "live" && current.status !== "syncing")
+    ) {
+      return;
+    }
+    const delay = nextStandingAt - Date.now();
+    if (delay <= 0) {
+      void refreshStanding();
+    } else {
+      standingTimer = setTimeout(() => {
+        standingTimer = undefined;
+        void refreshStanding();
+      }, delay);
+    }
+  }
+
+  async function refreshStanding() {
+    const request = new AbortController();
+    pending = request;
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(TIMEOUT_MS)]);
+    const fetchStanding: typeof fetch = (...args) => {
+      signal.throwIfAborted();
+      return fetchFn(...args);
+    };
+    const standing = await loadViewerStandingFor(fetchStanding, session.characterId, signal);
+    if (request.signal.aborted) return;
+    pending = undefined;
+    // A partial answer can render the first reports but must not replace a last-good standing.
+    if (standing.personalized || viewer?.personalized !== true) viewer = standing;
+    nextStandingAt = Date.now() + (standing.personalized ? STANDING_REFRESH_MS : STANDING_RETRY_MS);
+    scheduleStanding();
+    // Standing changes only reclassify display data; they never replay earlier alert candidates.
+    publish(current, []);
+  }
+
   const stop = connectKillmails(
     (update) => {
       current = update;
+      if (update.status === "unauthenticated") viewer = undefined;
       if (update.status === "disconnected" || update.status === "unauthenticated") {
-        pending?.abort();
-        pending = undefined;
-      }
-      if (
-        update.latest !== null &&
-        (update.status === "live" || update.status === "syncing") &&
-        viewer === undefined &&
-        pending === undefined
-      ) {
-        const request = new AbortController();
-        pending = request;
-        // Individual unavailable responses still allow unpersonalized reports.
-        const timeout = AbortSignal.timeout(TIMEOUT_MS);
-        const signal = AbortSignal.any([request.signal, timeout]);
-        const unpersonalized = {
-          characterId: session.characterId,
-          affiliation: { corporationId: null, allianceId: null },
-          lists: [],
-          personalized: false,
-        };
-        const fetchStanding: typeof fetch = (...args) => {
-          request.signal.throwIfAborted();
-          return fetchFn(...args);
-        };
-        void loadViewerStandingFor(fetchStanding, session.characterId, signal)
-          .catch(() => unpersonalized)
-          .then((standing) => {
-            if (request.signal.aborted) return;
-            pending = undefined;
-            viewer = standing;
-            publish(current, []);
-          });
+        cancelStanding();
+      } else {
+        scheduleStanding();
       }
       publish(update, update.liveKillIds);
     },
@@ -436,7 +460,7 @@ export function subscribeKillReports(
   );
 
   return () => {
-    pending?.abort();
+    cancelStanding();
     stop();
   };
 }

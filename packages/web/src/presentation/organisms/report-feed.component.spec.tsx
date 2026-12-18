@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { type ComponentProps, useState } from "react";
 import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
 import { DEFAULT_FEED_FILTER } from "../../domain/report-feed.service";
@@ -111,7 +111,7 @@ describe("ReportFeed", () => {
     expect(onDetach).toHaveBeenCalledOnce();
   });
 
-  it("lights up what is new since the answer before, until the next one", () => {
+  it("replaces the fresh batch only when another sighting arrives", () => {
     const { update, fresh } = show(read);
     expect(fresh()).toEqual([]);
 
@@ -119,20 +119,73 @@ describe("ReportFeed", () => {
     expect(fresh()).toEqual(["Perimeter"]);
 
     update({ ...read, records: [kill(2, 20), kill(1, 10)] });
-    expect(fresh()).toEqual([]);
+    expect(fresh()).toEqual(["Perimeter"]);
 
     update({ ...read, records: [kill(2, 20), kill(1, 11), kill(1, 10)] });
     expect(fresh()).toEqual(["Jita"]);
   });
 
-  it("puts a light out with the next answer, also one with the very same reports", () => {
+  it("expires the indicator even with fixed report time and no newer feed answer", async () => {
+    vi.useFakeTimers();
     const { update, fresh } = show(read);
     const records = [kill(2, 20), kill(1, 10)];
     update({ ...read, records });
     expect(fresh()).toEqual(["Perimeter"]);
 
-    update({ ...read, records, now: read.now + 10_000 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9_999);
+    });
+    update({
+      ...read,
+      records: records.map((record) => ({
+        ...record,
+        victim: { ...record.victim, standing: "friendly" },
+      })),
+    });
+    expect(fresh()).toEqual(["Perimeter"]);
 
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(fresh()).toEqual([]);
+  });
+
+  it("gives each genuinely new batch the full interval", async () => {
+    vi.useFakeTimers();
+    const { update, fresh } = show(read);
+    update({ ...read, records: [kill(2, 20), kill(1, 10)] });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+
+    update({ ...read, records: [kill(2, 20), kill(1, 11), kill(1, 10)] });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(fresh()).toEqual(["Jita"]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(fresh()).toEqual([]);
+  });
+
+  it("marks a new kill even before the first Intel answer arrives", () => {
+    const { update, fresh } = show({ ...read, intelPending: true });
+    const records = [kill(2, 20), kill(1, 10)];
+    update({ ...read, intelPending: true, records });
+    expect(fresh()).toEqual(["Perimeter"]);
+    update({ ...read, intelPending: false, records });
+    expect(fresh()).toEqual(["Perimeter"]);
+  });
+
+  it("clears the highlight when the session's reports reset", () => {
+    const { update, fresh } = show(read);
+    const records = [kill(2, 20), kill(1, 10)];
+    update({ ...read, records });
+    expect(fresh()).toEqual(["Perimeter"]);
+    update({ ...read, loaded: false, records: [] });
+    expect(fresh()).toEqual([]);
+    update({ ...read, records });
     expect(fresh()).toEqual([]);
   });
 
