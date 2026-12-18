@@ -47,6 +47,7 @@ export interface AuthMeResponse {
   readonly latestSnapshotAvailable?: true;
   /** Explicit local static-map fixture with same-account online locations. */
   readonly onlineRosterLocationsAvailable?: true;
+  readonly browserIntelAvailable?: true;
   readonly eventStream?: EventStream | null;
 }
 

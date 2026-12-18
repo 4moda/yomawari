@@ -66,6 +66,7 @@ export type LocalAccountCoreOptions = Pick<AppAuth, "webUrl" | "secureCookies"> 
   readonly experimentalStaticUniverseMap?: true;
   readonly experimentalLatestSnapshot?: Pick<KillmailFiles, "latestKillmails">;
   readonly experimentalRosterOnline?: Pick<GameClient, "isOnline">;
+  readonly experimentalBrowserIntel?: true;
 };
 
 /** Explicit isolated local core. It does not resolve or mount the default app/transport. */
@@ -78,6 +79,7 @@ export function createLocalAccountCore(
     experimentalCharacterAnsiblex,
     experimentalStaticUniverseMap,
     experimentalLatestSnapshot,
+    experimentalBrowserIntel,
     experimentalRosterOnline,
   }: LocalAccountCoreOptions,
 ) {
@@ -205,6 +207,11 @@ export function createLocalAccountCore(
                       staticUniverseMapAvailable: true as const,
                       ...(rosterOnline !== undefined
                         ? { onlineRosterLocationsAvailable: true as const }
+                        : {}),
+                      ...(rosterOnline !== undefined &&
+                      settingsStore !== null &&
+                      experimentalBrowserIntel
+                        ? { browserIntelAvailable: true as const }
                         : {}),
                       ...(experimentalLatestSnapshot !== undefined
                         ? { latestSnapshotAvailable: true as const }

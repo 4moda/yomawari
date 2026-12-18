@@ -48,6 +48,7 @@ describe("AuthMeResponse", () => {
       readonly staticUniverseMapAvailable?: true;
       readonly latestSnapshotAvailable?: true;
       readonly onlineRosterLocationsAvailable?: true;
+      readonly browserIntelAvailable?: true;
       readonly eventStream?: { readonly url: string; readonly expiresAt: string } | null;
       readonly session: {
         readonly characterId: number;

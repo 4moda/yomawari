@@ -22,12 +22,14 @@ export function usePilotLocation(
     staticUniverseMap = false,
     latestSnapshot = false,
     onlineRoster = false,
+    browserIntel = false,
   }: {
     readonly sharedSettings?: boolean;
     readonly characterAnsiblex?: boolean;
     readonly staticUniverseMap?: boolean;
     readonly latestSnapshot?: boolean;
     readonly onlineRoster?: boolean;
+    readonly browserIntel?: boolean;
   } = {},
 ) {
   const locationApi = useLocationApi();
@@ -68,7 +70,8 @@ export function usePilotLocation(
             (me.value.characterAnsiblexAvailable === true) !== characterAnsiblex ||
             (me.value.staticUniverseMapAvailable === true) !== staticUniverseMap ||
             (me.value.latestSnapshotAvailable === true) !== latestSnapshot ||
-            (me.value.onlineRosterLocationsAvailable === true) !== onlineRoster
+            (me.value.onlineRosterLocationsAvailable === true) !== onlineRoster ||
+            (me.value.browserIntelAvailable === true) !== browserIntel
           ) {
             window.location.reload();
             return;
@@ -99,6 +102,7 @@ export function usePilotLocation(
     };
   }, [
     authApi,
+    browserIntel,
     characterAnsiblex,
     characterId,
     createdAt,

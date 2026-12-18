@@ -15,9 +15,10 @@ export function appendIntelLog(
   channel: string,
   lines: readonly { readonly text: string; readonly time: string; readonly speaker?: string }[],
   characterId = 91000001,
+  listener?: string,
 ): Promise<void> {
   return page.evaluate(
-    async ({ channel, lines, characterId }) => {
+    async ({ channel, lines, characterId, listener }) => {
       const day = new Date().toISOString().slice(0, 10).replaceAll("-", "");
       const folder = await (
         await navigator.storage.getDirectory()
@@ -30,8 +31,11 @@ export function appendIntelLog(
       );
       const { size } = await file.getFile();
       const channelId = channel === "Local" ? "Channel ID: local\r\n" : "";
+      const listenerHeader = listener === undefined ? "" : `  Listener:       ${listener}\r\n`;
       const header =
-        size === 0 ? `\uFEFF\r\n${channelId}  Channel Name:    ${channel}\r\n\r\n` : "";
+        size === 0
+          ? `\uFEFF\r\n${channelId}  Channel Name:    ${channel}\r\n${listenerHeader}\r\n`
+          : "";
       const text =
         header +
         lines
@@ -45,6 +49,6 @@ export function appendIntelLog(
       await writable.write({ type: "write", position: size, data: bytes });
       await writable.close();
     },
-    { channel, lines, characterId },
+    { channel, lines, characterId, listener },
   );
 }

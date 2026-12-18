@@ -28,6 +28,7 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
     staticUniverseMapAvailable: z.literal(true).optional().catch(undefined),
     latestSnapshotAvailable: z.literal(true).optional().catch(undefined),
     onlineRosterLocationsAvailable: z.literal(true).optional().catch(undefined),
+    browserIntelAvailable: z.literal(true).optional().catch(undefined),
     session: z
       .object({
         characterId: z.number().int().positive(),
@@ -47,6 +48,7 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
       staticUniverseMapAvailable,
       latestSnapshotAvailable,
       onlineRosterLocationsAvailable,
+      browserIntelAvailable,
       ...me
     }) => {
       const verified =
@@ -63,6 +65,13 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
         ...(verified && staticUniverseMapAvailable ? { staticUniverseMapAvailable } : {}),
         ...(verified && staticUniverseMapAvailable && onlineRosterLocationsAvailable
           ? { onlineRosterLocationsAvailable }
+          : {}),
+        ...(verified &&
+        staticUniverseMapAvailable &&
+        onlineRosterLocationsAvailable &&
+        sharedSettingsAvailable &&
+        browserIntelAvailable
+          ? { browserIntelAvailable }
           : {}),
         ...(verified && staticUniverseMapAvailable && latestSnapshotAvailable
           ? { latestSnapshotAvailable }
