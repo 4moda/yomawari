@@ -9,7 +9,7 @@
 - `/killmails/*` は、**クラウドのみ** CloudFront の署名付き Cookie（1 日。セッションの期限を超えない）で守る。**ログイン callback と `GET /api/v1/sessions/current` の応答で発行・更新**し、ログアウトで削除する（専用の `file-grants` エンドポイントは作らない）。ローカルでは server がファイル要求ごとにセッションを検証する（未ログインは 401。クラウドで Cookie なしは CloudFront が 403）。
 - EVE のトークンは server 内にのみ保持し、リフレッシュトークンは KMS で暗号化して DynamoDB に保存する。
 - EVE Client Secret は [インフラ設計方針](../cloud/infrastructure-design.md) に従い、Phase 別に AWS Secrets Manager に置く。CloudFront 署名の秘密鍵は SSM Parameter Store の SecureString に置く。
-- EVE の開発者アプリは配信ごと（`dev` と `prod` の 2 つ。ローカルは既存アプリ）に分ける。
+- EVE の開発者アプリは配信ごと（`dev` と `prd` の 2 つ。ローカルは既存アプリ）に分ける。
 - **0009 に追記:** 保存ポートに、条件付き put（版が変わっていなければ書く）と、持ち主ごとの一覧（WebSocket 接続管理）を認める。複数 Lambda が同じセッションを同時に更新してリフレッシュトークンが入れ替わる競合に備え、`invalid_grant` 時は読み直して新しいトークンがあれば 1 回だけ取り直す。読み直しても同じトークンのままのときは、入れ替えに成功して保存待ちの別インスタンスを競合で落とさないよう保存からは消さず、そのインスタンス内で拒否されたセッションの版と期限を上限付きで覚えて再試行を抑える（生トークンは持たず期限切れは除く。コールドスタート、上限による追い出し、または新しい版への更新時は CCP を再確認することがある）。
 - **ESI の永続キャッシュは初期には作らない**（Lambda のウォームメモリキャッシュとブラウザキャッシュのみ）。
 - **R2 以降、ローカルでも EVE SSO の設定（CCP アプリの ID）が必要になる。** 設定がない場合は「SSO の設定がありません」画面を表示する（`GET /api/v1/sessions/current` は `loginAvailable: false` を返す）。

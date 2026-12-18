@@ -8,7 +8,7 @@
 
 ## 決定
 
-- AWS のサーバレス（CloudFront、API Gateway の HTTP API と WebSocket、Lambda、DynamoDB、S3、SNS、SQS、EventBridge Scheduler、SSM Parameter Store、KMS、AWS Budgets）を採用する。
+- AWS のサーバレス（CloudFront、API Gateway の HTTP API と WebSocket、Lambda、DynamoDB、S3、SNS、SQS、EventBridge Scheduler、AWS Secrets Manager、SSM Parameter Store、KMS、AWS Budgets）を採用する。
 - **リージョンは東京（`ap-northeast-1`）のみ**（CloudFront の証明書のみ `us-east-1`）。
 - AWS アカウントは 1 つ。`Phase`（`prd` / `dev`）と GitHub Environment（同名）を揃え、GitHub Actions は OIDC の短期認証で指定リポジトリ・対象 Phase だけがロールを引き受けられるようにする。初回 OIDC・ロールおよび EVE シークレットの登録は Taiga が手動で行い、秘密値は CFn Outputs・GitHub・成果物・ログに出さず、必要な Lambda だけが実行時に取得する。
 - テンプレートは素の CloudFormation を使う（SAM・Firehose・任意のネストスタックは使わない）。
@@ -20,6 +20,6 @@
 ## 理由と結果
 
 - 常時稼働するサーバーがないため、費用は従量課金に抑えられる。R2Z2 の読み取りは毎分の定期実行とする。
-- 1 つのアカウントで dev と prod を運用するため、dev の権限誤りが prod に届かないよう、IAM ロールの対象リソースを環境ごとに絞る必要がある。
+- 1 つのアカウントで開発と本番を運用するため、`dev` の権限誤りが `prd` に届かないよう、IAM ロールの対象リソースを環境ごとに絞る必要がある。
 - AWS 固有の実装は infrastructure のアダプターとエントリーポイントに閉じ込め、application 層は変更しない（[ADR 0022](0022-feed-service-and-domain-events.md)）。
 - Lambda のメモリは永続しないため、セッションや読んだ位置などの状態は DynamoDB に置く（[ADR 0024](0024-cloud-auth.md)）。ただし ESI の永続キャッシュは初期には作らず、Lambda のメモリキャッシュとブラウザキャッシュのみで運用する。
