@@ -2,6 +2,8 @@
 
 [Issue #32](https://github.com/4moda/yomawari/issues/32) は #31 を含む。別々の EVE アカウントのキャラクターを、同じ Yomawari アカウントに登録できるようにする。この文書は設計と段階導入の案であり、全項目の実装済みを意味しない。
 
+ローカルプレビューの再現手順は [複数キャラ対応の Windows 動作確認](multi-account-windows-check.md) を参照。
+
 ## 決定済み: 設定は利用者共通、Ansiblex はキャラクター別
 
 | 範囲                | 所有する情報                                                                                                                                                                                                     |
