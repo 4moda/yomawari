@@ -15,7 +15,7 @@ const HEADER_BYTES = 4_096;
 const TAIL_BYTES = 32_768;
 const MAX_FILES = 16;
 const MAX_CURSORS = 64;
-export const ROSTER_INTEL_REPORT_LIMIT = 50;
+const MAX_REPORTS = 50;
 
 interface MonitoredCharacter {
   readonly characterId: number;
@@ -23,7 +23,9 @@ interface MonitoredCharacter {
 }
 
 export interface RosterIntelReport {
-  readonly observerId: number;
+  /** Opaque, session-local rendering identity; unrelated to chat contents. */
+  readonly id: number;
+  readonly observerIds: readonly number[];
   readonly systemId: number;
   readonly observedAt: string;
   readonly status: IntelStatus;
@@ -37,7 +39,18 @@ type ScanResult =
 const normalize = (value: string) => value.trim().toLowerCase();
 const NO_NAMES = new Set<string>();
 
-function verifiedHeader(prefix: string, channel: string, listener: string): boolean {
+/** Equality-only keys never leave this reader or go into persisted storage. */
+type Observation = Omit<RosterIntelReport, "id" | "observerIds"> & {
+  readonly key: string;
+  readonly observerId: number;
+};
+
+interface StreamEntry {
+  readonly key: string;
+  readonly report: RosterIntelReport;
+}
+
+function verifiedChannel(prefix: string, channel: string, listener: string): string | null {
   const lines = [];
   for (const row of prefix.split("\n").slice(0, -1)) {
     if (/^\uFEFF*\[ \d{4}\.\d{2}\.\d{2} /.test(row)) break;
@@ -50,19 +63,72 @@ function verifiedHeader(prefix: string, channel: string, listener: string): bool
     return found === undefined ? [] : [found.trim()];
   });
   const channelNames = lines.filter((line) => /^\uFEFF*[ \t]*Channel Name:/.test(line));
-  return (
+  const trusted =
     header !== null &&
     !header.isLocal &&
     normalize(header.channel) === channel &&
     channelNames.length === 1 &&
     listeners.length === 1 &&
-    listeners[0] === listener
-  );
+    listeners[0] === listener;
+  if (!trusted) return null;
+  const ids = lines.filter((line) => /^\uFEFF*[ \t]*Channel ID:/.test(line));
+  if (ids.length === 0) return `name:${channel}`;
+  if (ids.length !== 1) return null;
+  const id = /^\uFEFF*[ \t]*Channel ID:[ \t]*(.*)$/.exec(ids[0] ?? "")?.[1]?.trim();
+  if (!id || id.length > 128 || /\p{Cc}/u.test(id) || normalize(id) === "local") return null;
+  return `id:${id}`;
 }
 
-/** One manually initiated, bounded read of explicitly selected members. No network or raw output. */
+/**
+ * Pair matching copies one-for-one across listeners. A second occurrence in the same listener
+ * cannot replace that listener's first. Adding an observer to a prior entry preserves its id.
+ */
+function mergeStream(
+  previous: readonly StreamEntry[],
+  observations: readonly Observation[],
+  since: number,
+  lastId: number,
+) {
+  const entries = previous.filter(({ report }) => Date.parse(report.observedAt) >= since);
+  const byKey = new Map<string, number[]>();
+  function remember(key: string, index: number) {
+    const indices = byKey.get(key);
+    if (indices) indices.push(index);
+    else byKey.set(key, [index]);
+  }
+  for (const [index, { key }] of entries.entries()) remember(key, index);
+  let nextId = lastId;
+  for (const { key, observerId, ...report } of observations) {
+    const index = byKey
+      .get(key)
+      ?.find((item) => !entries[item]?.report.observerIds.includes(observerId));
+    const match = index === undefined ? undefined : entries[index];
+    if (match !== undefined && index !== undefined) {
+      entries[index] = {
+        key,
+        report: { ...match.report, observerIds: [...match.report.observerIds, observerId] },
+      };
+    } else {
+      remember(key, entries.length);
+      entries.push({ key, report: { ...report, id: ++nextId, observerIds: [observerId] } });
+    }
+  }
+  return {
+    entries: entries
+      .sort(
+        (a, b) =>
+          b.report.observedAt.localeCompare(a.report.observedAt) || a.report.id - b.report.id,
+      )
+      .slice(0, MAX_REPORTS),
+    nextId,
+  };
+}
+
+/** A bounded shared stream of manually read, explicitly monitored members. No network or raw output. */
 export class ReadRosterIntel {
   private cursors = new Map<string, number>();
+  #stream: readonly StreamEntry[] = [];
+  private lastId = 0;
   private running = false;
 
   constructor(
@@ -129,7 +195,7 @@ export class ReadRosterIntel {
       files.push({ name, characterId: file.characterId, listener, channel });
       if (files.length > MAX_FILES) return { kind: "limit" };
     }
-    const reports: RosterIntelReport[] = [];
+    const observed: Observation[] = [];
     const cursors = new Map(this.cursors);
     for (const { name, characterId, listener, channel } of files) {
       if (cancelled()) return { kind: "stale" };
@@ -140,7 +206,8 @@ export class ReadRosterIntel {
       if (end === 0 || offset === end) continue;
       const prefix = decodeLog(await file.slice(0, Math.min(end, HEADER_BYTES)).arrayBuffer());
       if (cancelled()) return { kind: "stale" };
-      if (!verifiedHeader(prefix, channel, listener)) continue;
+      const identity = verifiedChannel(prefix, channel, listener);
+      if (identity === null) continue;
       const previous = offset !== undefined && offset <= end ? offset : 0;
       const start = Math.max(previous, end - TAIL_BYTES);
       let text = decodeLog(await file.slice(start, end).arrayBuffer());
@@ -170,7 +237,8 @@ export class ReadRosterIntel {
         );
         if (parsed.kind === "report" && parsed.report.systemId !== null) {
           const { systemId, status, count } = parsed.report;
-          reports.push({
+          observed.push({
+            key: JSON.stringify([identity, line.timestamp, line.speaker, line.text]),
             observerId: characterId,
             systemId,
             observedAt: line.timestamp,
@@ -182,12 +250,13 @@ export class ReadRosterIntel {
     }
     if (!(await this.folder.mayRead())) return { kind: "permission" };
     if (cancelled()) return { kind: "stale" };
+    const updated = mergeStream(this.#stream, observed, now - minutes * 60_000, this.lastId);
     this.cursors = new Map([...cursors].slice(-MAX_CURSORS));
+    this.#stream = updated.entries;
+    this.lastId = updated.nextId;
     return {
       kind: "ok",
-      reports: reports
-        .sort((a, b) => b.observedAt.localeCompare(a.observedAt))
-        .slice(0, ROSTER_INTEL_REPORT_LIMIT),
+      reports: this.#stream.map(({ report }) => report),
     };
   }
 }
