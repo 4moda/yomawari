@@ -100,6 +100,12 @@ import {
   GameClientController,
 } from "../presentation/game-client/game-client.controller";
 import { PILOT_PROFILE_SOURCE_TOKEN } from "../application/diplomacy/pilot-profile-source.port";
+import { ANSIBLEX_SOURCE_TOKEN } from "../application/cartography/ansiblex-source.port";
+import {
+  SYNC_ANSIBLEX_USECASE_TOKEN,
+  SyncAnsiblexUseCase,
+} from "../application/cartography/sync-ansiblex.usecase";
+import { EsiAnsiblexClient } from "../infrastructure/cartography/jump-bridge/esi-ansiblex.client";
 import { EsiPilotClient } from "../infrastructure/pilot/esi-pilot.client";
 
 /** Runtime inputs shared across all storage/deployment environments. */
@@ -122,6 +128,8 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(JUMP_BRIDGES_USECASE_TOKEN, { useClass: JumpBridgesUseCase });
   container.register(SEARCH_SYSTEMS_USECASE_TOKEN, { useClass: SearchSystemsUseCase });
   container.register(MAP_CONTROLLER_TOKEN, { useClass: MapController });
+  container.register(ANSIBLEX_SOURCE_TOKEN, { useClass: EsiAnsiblexClient });
+  container.register(SYNC_ANSIBLEX_USECASE_TOKEN, { useClass: SyncAnsiblexUseCase });
   container.register(JUMP_BRIDGE_CONTROLLER_TOKEN, { useClass: JumpBridgeController });
   container.register(SYSTEM_CONTROLLER_TOKEN, { useClass: SystemController });
 

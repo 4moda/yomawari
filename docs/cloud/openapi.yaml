@@ -242,6 +242,21 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /api/v1/characters/{characterId}/jump-bridges/sync:
+    post:
+      summary: Synchronize the character's Ansiblex jump bridges from ESI
+      parameters:
+        - $ref: "#/components/parameters/OwnerCharacterId"
+      responses:
+        "200":
+          description: Verified links replaced the saved set
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/JumpBridgeSet" } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /api/v1/characters/{characterId}/location:
     get:
       summary: The character's PlayerLocation from ESI (the fallback without the Local log)

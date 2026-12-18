@@ -24,17 +24,9 @@ import { HEALTH_CONTROLLER_TOKEN } from "./presentation/health/health.controller
 import type { EveSso } from "./application/identity/eve-sso.port";
 import { AUTH_CONTROLLER_TOKEN } from "./presentation/identity/auth.controller";
 import { SETTINGS_CONTROLLER_TOKEN } from "./presentation/identity/settings.controller";
+import { ANSIBLEX_SCOPES } from "./application/cartography/ansiblex-source.port";
 import { ESI_SCOPE_READ_LOCATION } from "./application/location/location-source.port";
 import { LOCATION_CONTROLLER_TOKEN } from "./presentation/location/location.controller";
-
-/**
- * Asked for before their feature exists (the user's choice), so that one login is enough:
- * Ansiblex structures (#48). They move next to its port when it is built.
- */
-const ESI_SCOPES_AHEAD: readonly string[] = [
-  "esi-search.search_structures.v1",
-  "esi-universe.read_structures.v1",
-];
 
 /**
  * The ESI scopes a login asks for: those the features use, each declared next to its port,
@@ -50,7 +42,7 @@ export const ESI_SCOPES: readonly string[] = [
   ESI_SCOPE_WRITE_WAYPOINT,
   ESI_SCOPE_OPEN_WINDOW,
   ESI_SCOPE_READ_ONLINE,
-  ...ESI_SCOPES_AHEAD,
+  ...ANSIBLEX_SCOPES,
 ];
 
 /**

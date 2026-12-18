@@ -21,6 +21,7 @@ import {
   validateIntelChannel,
   type IntelChannelError,
 } from "../molecules/intel-channel-list.component";
+import { AnsiblexSettings } from "../organisms/ansiblex-settings.component";
 import { IntelLogSettings } from "../organisms/intel-log-settings.component";
 import { useAuth } from "../providers/auth-api.provider";
 import { useIntelLogs } from "../providers/intel-logs.provider";
@@ -332,7 +333,13 @@ function SettingsForm({
 }
 
 /** The dialog's inside, mounted only while it is open: it reads the settings each time. */
-function SettingsContent({ loginAvailable }: { readonly loginAvailable: boolean }) {
+function SettingsContent({
+  loginAvailable,
+  ansiblex,
+}: {
+  readonly loginAvailable: boolean;
+  readonly ansiblex?: React.ReactNode;
+}) {
   const { t } = useTranslation();
   const { state, saveState, reload, save, clearSaveState } = useSettings();
   const [category, setCategory] = useState<Category>("intel");
@@ -397,6 +404,7 @@ function SettingsContent({ loginAvailable }: { readonly loginAvailable: boolean 
           onSave={save}
           onEdit={clearSaveState}
         />
+        {category === "general" && ansiblex}
       </div>
     </div>
   );
@@ -404,6 +412,7 @@ function SettingsContent({ loginAvailable }: { readonly loginAvailable: boolean 
 
 interface SettingsPageProps {
   readonly open: boolean;
+  readonly onJumpBridgesSynced?: () => void;
   /** Asked to close: the close button, Esc or a click beside the dialog. May be called twice. */
   readonly onClose: () => void;
 }
@@ -412,7 +421,7 @@ interface SettingsPageProps {
  * The logged-in pilot's settings: intel channels, route watch range, how long enemy
  * reports stay, the enemy alerts, and display language. A modal dialog over the page, open at `#/settings`.
  */
-export function SettingsPage({ open, onClose }: SettingsPageProps) {
+export function SettingsPage({ open, onClose, onJumpBridgesSynced }: SettingsPageProps) {
   const { t } = useTranslation();
   const { state } = useAuth();
   const session = activeSession(state);
@@ -474,6 +483,15 @@ export function SettingsPage({ open, onClose }: SettingsPageProps) {
           <SettingsContent
             key={session === null ? "signed-out" : sessionKey(session)}
             loginAvailable={state.status === "ok" && state.value.loginAvailable}
+            ansiblex={
+              session !== null &&
+              onJumpBridgesSynced !== undefined && (
+                <AnsiblexSettings
+                  characterId={session.characterId}
+                  onSynced={onJumpBridgesSynced}
+                />
+              )
+            }
           />
         </>
       )}

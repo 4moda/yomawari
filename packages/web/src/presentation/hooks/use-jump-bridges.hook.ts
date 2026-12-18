@@ -11,7 +11,10 @@ const NONE: readonly [number, number][] = [];
  * any failure (a 401 included), the answer is an empty list. An answer that arrives after the
  * character changed or the component went away is dropped.
  */
-export function useJumpBridges(characterId: number | null): readonly [number, number][] {
+export function useJumpBridges(
+  characterId: number | null,
+  revision = 0,
+): readonly [number, number][] {
   const api = useJumpBridgesApi();
   const [loaded, setLoaded] = useState<{
     characterId: number;
@@ -38,7 +41,7 @@ export function useJumpBridges(characterId: number | null): readonly [number, nu
     return () => {
       current = false;
     };
-  }, [api, characterId]);
+  }, [api, characterId, revision]);
 
   return loaded !== null && loaded.characterId === characterId ? loaded.pairs : NONE;
 }

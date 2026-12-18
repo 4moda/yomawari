@@ -5,8 +5,14 @@
  */
 export const JUMP_BRIDGES_PATH = "/api/v1/characters/:characterId/jump-bridges";
 
+export const JUMP_BRIDGES_SYNC_PATH = `${JUMP_BRIDGES_PATH}/sync`;
+
 export function jumpBridgesPath(characterId: number): string {
   return `/api/v1/characters/${String(characterId)}/jump-bridges`;
+}
+
+export function jumpBridgesSyncPath(characterId: number): string {
+  return `${jumpBridgesPath(characterId)}/sync`;
 }
 
 /** Maximum number of Ansiblex jump bridges one owner may register. */

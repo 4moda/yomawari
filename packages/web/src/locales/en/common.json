@@ -276,6 +276,17 @@
     "openSource": "This web page is built with open-source packages. Their names, versions, licences and licence texts are in the <list>third-party licences</list> file."
   },
   "settings": {
+    "ansiblex": {
+      "title": "Ansiblex jump bridges",
+      "help": "Import links from Ansiblex structures this character can find and read in EVE.",
+      "sync": "Sync from ESI",
+      "loading": "Loading saved links…",
+      "syncing": "Checking ESI…",
+      "synced": "Jump bridges synced.",
+      "error": "Could not verify the jump bridges. Saved links were not changed.",
+      "signIn": "Sign in again to allow Ansiblex sync.",
+      "empty": "No saved jump bridges."
+    },
     "title": "Settings",
     "documentTitle": "Settings – yomawari",
     "close": "Close settings",

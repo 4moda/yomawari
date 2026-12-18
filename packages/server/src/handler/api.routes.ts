@@ -13,7 +13,7 @@ import {
   GAME_WAYPOINT_PATH,
 } from "@yomawari/shared/game-client";
 import { HEALTH_PATH } from "@yomawari/shared/health";
-import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
+import { JUMP_BRIDGES_PATH, JUMP_BRIDGES_SYNC_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCATION_PATH } from "@yomawari/shared/location";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
@@ -86,7 +86,8 @@ export interface ApiControllers {
   readonly health: HealthController;
   readonly map: Pick<MapController, "neighborhood">;
   readonly system: Pick<SystemController, "search">;
-  readonly jumpBridges: Pick<JumpBridgeController, "get" | "update">;
+  readonly jumpBridges: Pick<JumpBridgeController, "get" | "update"> &
+    Partial<Pick<JumpBridgeController, "sync">>;
   readonly auth: Pick<
     AuthController,
     "startLogin" | "callback" | "me" | "logout" | "authenticate" | "esiToken"
@@ -424,6 +425,24 @@ export function createApiRoutes(
         const body = await jumpBridges.update(authResult.characterId, requestBody);
         return { status: statusOf(body), body, cookies: [], noStore: true };
       },
+    },
+    {
+      method: "POST",
+      path: JUMP_BRIDGES_SYNC_PATH,
+      access: "session",
+      responses: [200, 400, 401, 403, 503],
+      handle: ({ params, cookies }) =>
+        asCharacter(
+          cookies,
+          params,
+          (esi, characterId) =>
+            jumpBridges.sync?.(
+              characterId,
+              esi,
+              async () =>
+                (await auth.authenticate(cookieValues(cookies))).characterId === characterId,
+            ) ?? apiError("unavailable", "Ansiblex sync unavailable"),
+        ),
     },
     {
       method: "GET",

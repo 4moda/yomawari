@@ -55,8 +55,8 @@ EVE SSO is required to use the app, including in local development.
    | `esi-ui.write_waypoint.v1` | set destination and add waypoints in the game |
    | `esi-ui.open_window.v1` | open the information window in the game |
    | `esi-location.read_online.v1` | whether your character is in the game |
-   | `esi-search.search_structures.v1` | finding Ansiblex gates (planned, #48) |
-   | `esi-universe.read_structures.v1` | reading Ansiblex gates (planned, #48) |
+   | `esi-search.search_structures.v1` | finding Ansiblex gates (Settings → General → Sync from ESI) |
+   | `esi-universe.read_structures.v1` | reading Ansiblex gates (Settings → General → Sync from ESI) |
 
 3. Copy `packages/server/.env.example` to `packages/server/.env` and fill in the client ID and secret.
 
