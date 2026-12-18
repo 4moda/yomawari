@@ -27,6 +27,7 @@
 
 - `yarn workspace @yomawari/server sde:import` を走らせ、変わった `data/universe.json`（宇宙のファイル。形は [ADR 0007](0007-one-universe-file.md)）と `data/ships.json`（船名の辞書）をコミットする。2026-12-07 までは `apps/server/data/star-map.json` だった。
 - コマンドは、目録（`latest/`）から7つの表（`_sde`、`mapSolarSystems`、`mapStargates`、`mapRegions`、`mapConstellations`、`groups`、`types`）を取り、2つの JSON に変えて、いつも書き直す。表示は版の番号と地域・星座・星系・ゲート・船の数で、版が前と同じなら `unchanged` と出す。
+- 書き込みが途中で止まり、既存の JSON や版情報が壊れた場合は、同じコマンドを再実行する。旧版を表示できなくても、2 つの生成物を作り直す。読み込み権限などのファイルエラーはそのまま表示する。
 - 目録の `buildNumber` と `_sde` の `buildNumber` が違えば止まる。ファイルは `Content-Encoding: gzip` で届き、`fetch` がほどく。User-Agent は `yomawari` だけを送る。
 - 船名の辞書は、公開されている（`published`）船（`groups.categoryID` が 6）の typeID と、英語・日本語・中国語の名前（`ja`、`zh` はないことがある）。インテルの解釈（ステップ 17）が使い、server だけが読む。
 - 2つの JSON は生成物なので、Prettier にかけず（`.prettierignore`）、GitHub では `linguist-generated` にする。
