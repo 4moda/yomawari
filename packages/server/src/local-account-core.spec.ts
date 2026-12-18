@@ -13,6 +13,8 @@ import {
   AUTH_SELECT_CHARACTER_PATH,
 } from "@yomawari/shared/auth";
 import { startSession } from "@yomawari/shared/domain/identity/session.entity";
+import { restoreJumpBridgeSet } from "@yomawari/shared/domain/cartography/jump-bridge-set.entity";
+import { ownerIdForCharacter } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import { JumpGraph } from "@yomawari/shared/domain/cartography/jump-graph.service";
 import { createSolarSystem } from "@yomawari/shared/domain/cartography/solar-system.entity";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
@@ -42,6 +44,7 @@ import {
 import { registerSqliteStorage } from "./composition/sqlite.registry";
 import { Container } from "./di/container";
 import { R2z2StateRepository } from "./infrastructure/activity/r2z2-state.repository";
+import { SqliteJumpBridgeSetRepository } from "./infrastructure/cartography/jump-bridge/sqlite-jump-bridge-set.repository";
 import { SqliteAccountRepository } from "./infrastructure/identity/account/sqlite-account.repository";
 import { NodeSessionSecrets } from "./infrastructure/identity/session-secrets.client";
 import { createLocalAccountHost } from "./local-account-core";
@@ -526,6 +529,7 @@ describe("explicit local account HTTP host", () => {
       secureCookies: false,
       experimentalStaticUniverseMap: true,
       experimentalRosterOnline: { isOnline },
+      experimentalCharacterAnsiblex: true,
     });
     try {
       const request = await listenLocally(server);
@@ -558,8 +562,23 @@ describe("explicit local account HTTP host", () => {
         onlineRosterLocationsAvailable: true,
       });
 
-      const aMarker = { characterId: A, characterName: "Synthetic A", systemId: WEST };
-      const bMarker = { characterId: B, characterName: "Synthetic B", systemId: EAST };
+      const bridges = [{ from: WEST, to: EAST }];
+      const repo = new SqliteJumpBridgeSetRepository(db);
+      await repo.put(restoreJumpBridgeSet(ownerIdForCharacter(A), bridges, 100));
+      await repo.put(restoreJumpBridgeSet(ownerIdForCharacter(B), [], 200));
+      await repo.put(restoreJumpBridgeSet(ownerIdForCharacter(C), bridges));
+      const aMarker = {
+        characterId: A,
+        characterName: "Synthetic A",
+        systemId: WEST,
+        ansiblex: { bridges, lastVerifiedSyncAtMs: 100 },
+      };
+      const bMarker = {
+        characterId: B,
+        characterName: "Synthetic B",
+        systemId: EAST,
+        ansiblex: { bridges: [], lastVerifiedSyncAtMs: 200 },
+      };
       const snapshot = async (
         headers: NonNullable<RequestInit["headers"]>,
         markers: AuthOnlineRosterLocationsResponse["markers"],

@@ -69,6 +69,11 @@ export interface AuthRosterResponse {
 /** Local fixture only; does not take a selected or target character ID. */
 export const AUTH_ONLINE_ROSTER_LOCATIONS_PATH = "/api/v1/sessions/current/online-locations";
 
+export interface CharacterAnsiblexEvidence {
+  readonly lastVerifiedSyncAtMs: number;
+  readonly bridges: readonly { readonly from: number; readonly to: number }[];
+}
+
 export interface AuthOnlineRosterLocationsResponse {
   /** UTC start of this online/location observation, not a cached marker timestamp. */
   readonly observedAt: string;
@@ -76,6 +81,8 @@ export interface AuthOnlineRosterLocationsResponse {
     readonly characterId: number;
     readonly characterName: string | null;
     readonly systemId: number;
+    /** Absent if not enabled or no successful verified search is known. */
+    readonly ansiblex?: CharacterAnsiblexEvidence;
   }[];
 }
 

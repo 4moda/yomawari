@@ -10,6 +10,7 @@ import type { KillRecord } from "../../domain/report.value";
 import type { Reports } from "../hooks/use-kill-reports.hook";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { rosterAnsiblex } from "../../domain/roster-ansiblex.service";
 import { jumpDistances } from "../../domain/jump-distance.service";
 import type { AuthApi } from "../../application/auth-api.port";
 import type { Auth } from "../hooks/use-auth.hook";
@@ -70,6 +71,10 @@ export function AccountSwitchPilotPage({
         : undefined,
     [onlineRoster, rosterLocations, t],
   );
+  const rosterBridges = useMemo(
+    () => (onlineRoster && characterAnsiblex ? rosterAnsiblex(rosterLocations) : undefined),
+    [onlineRoster, characterAnsiblex, rosterLocations],
+  );
   const { location, selectionVerified, verifiedEpoch } = usePilotLocation(
     session,
     generation,
@@ -116,6 +121,7 @@ export function AccountSwitchPilotPage({
           session={session}
           generation={generation}
           rosterPilots={rosterPilots}
+          rosterBridges={rosterBridges}
           characterFeedApi={onlineRoster && latestSnapshot ? auth.rosterApi : undefined}
           location={location}
           snapshotSource={latestSnapshot ? latestSnapshotSource : undefined}
@@ -148,6 +154,7 @@ function StaticUniversePreview({
   snapshotSource,
   verifiedEpoch,
   rosterPilots,
+  rosterBridges,
   characterFeedApi,
   generation,
 }: PreviewLocationProps & {
@@ -155,6 +162,7 @@ function StaticUniversePreview({
   readonly verifiedEpoch: number | null;
   readonly characterFeedApi: AuthApi | undefined;
   readonly rosterPilots: readonly Pilot[] | undefined;
+  readonly rosterBridges: ReturnType<typeof rosterAnsiblex> | undefined;
   readonly generation: number;
 }) {
   const { t } = useTranslation();
@@ -196,6 +204,7 @@ function StaticUniversePreview({
           onPick={setPicked}
           centreOn={centreOn}
           rosterPilots={rosterPilots}
+          rosterBridges={rosterBridges}
         />
       </div>
       {snapshotSource !== undefined && verifiedEpoch !== null && (
@@ -300,6 +309,7 @@ function PreviewMap({
   onPick,
   centreOn,
   rosterPilots,
+  rosterBridges,
 }: {
   readonly universe: UniverseState;
   readonly session: AuthSession;
@@ -308,11 +318,15 @@ function PreviewMap({
   readonly onPick: (id: number) => void;
   readonly centreOn: { readonly id: number } | null;
   readonly rosterPilots?: readonly Pilot[] | undefined;
+  readonly rosterBridges?: ReturnType<typeof rosterAnsiblex> | undefined;
 }) {
   return (
     <UniverseMap
       universe={universe}
       persistView={false}
+      {...(rosterBridges
+        ? { jumpBridges: rosterBridges.bridges, rosterBridgeWarnings: rosterBridges.warnings }
+        : {})}
       selected={picked}
       centreOn={centreOn}
       onPick={onPick}
