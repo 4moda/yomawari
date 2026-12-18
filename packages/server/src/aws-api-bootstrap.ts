@@ -9,6 +9,8 @@ export type ApiLambdaPhase = "dev" | "prd";
 
 export interface ApiLambdaDependencies {
   readonly starMap: StarMap;
+  /** Release tag from the packaged API artifact. */
+  readonly version?: string;
   /** Resolve the configured Secrets Manager reference for this phase; return the secret itself. */
   readonly readEveClientSecret: (phase: ApiLambdaPhase, secretArn: string) => Promise<string>;
   /** Register the real storage adapters for this phase. There is no local or in-memory default. */
@@ -55,6 +57,7 @@ export async function bootstrapApiLambda(
       }),
       webUrl: webOrigin,
       secureCookies: true,
+      ...(dependencies.version === undefined ? {} : { version: dependencies.version }),
     };
     const container = createApiContainer(dependencies.starMap, auth);
     return createAwsHttpApiHandler(createApiApp(container, auth));

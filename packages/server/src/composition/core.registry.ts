@@ -1,15 +1,9 @@
 import { ACTIVITY_SOURCE_TOKEN } from "../application/activity/activity-source.port";
-import { ENTITY_NAME_SOURCE_TOKEN } from "../application/activity/entity-name-source.port";
 import {
   GET_SYSTEM_ACTIVITY_USECASE_TOKEN,
   GetSystemActivityUseCase,
 } from "../application/activity/get-system-activity.usecase";
-import { SHIP_GROUP_SOURCE_TOKEN } from "../application/activity/ship-group-source.port";
-import { TICKER_SOURCE_TOKEN } from "../application/activity/ticker-source.port";
-import { EsiTickersClient } from "../infrastructure/activity/esi-tickers.client";
 import { EsiActivityClient } from "../infrastructure/activity/esi-activity.client";
-import { EsiNamesClient } from "../infrastructure/activity/esi-names.client";
-import { EsiShipGroupsClient } from "../infrastructure/activity/esi-ship-groups.client";
 import {
   ACTIVITY_CONTROLLER_TOKEN,
   ActivityController,
@@ -173,9 +167,6 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(GET_SYSTEM_ACTIVITY_USECASE_TOKEN, {
     useClass: GetSystemActivityUseCase,
   });
-  container.register(ENTITY_NAME_SOURCE_TOKEN, { useClass: EsiNamesClient });
-  container.register(SHIP_GROUP_SOURCE_TOKEN, { useClass: EsiShipGroupsClient });
-  container.register(TICKER_SOURCE_TOKEN, { useClass: EsiTickersClient });
   container.register(ACTIVITY_CONTROLLER_TOKEN, { useClass: ActivityController });
 
   container.register(PILOT_PROFILE_SOURCE_TOKEN, { useClass: EsiPilotClient });
