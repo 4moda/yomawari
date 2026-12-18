@@ -148,9 +148,8 @@ export function AccountSwitchPilotPage({
       )}
       {browserIntel && auth.rosterApi && (
         <RosterIntelPreview
-          actorId={session.characterId}
-          generation={generation}
-          verifiedEpoch={verifiedEpoch}
+          session={session}
+          suspended={uncertain || auth.loggingOut}
           api={auth.rosterApi}
         />
       )}

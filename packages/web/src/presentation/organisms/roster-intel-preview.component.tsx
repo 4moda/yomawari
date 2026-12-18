@@ -1,4 +1,4 @@
-import type { AuthRosterResponse } from "@yomawari/shared/auth";
+import type { AuthSession } from "@yomawari/shared/auth";
 import { createIntelDictionary } from "@yomawari/shared/domain/intel/intel-dictionary.value";
 import { IntelInterpreter } from "@yomawari/shared/domain/intel/intel-interpreter.service";
 import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
@@ -9,28 +9,25 @@ import {
   ReadRosterIntel,
   type RosterIntelReport,
 } from "../../application/read-roster-intel.usecase";
+import {
+  intelPageVisible,
+  useRosterIntelAuthorization,
+} from "../hooks/use-roster-intel-authorization.hook";
 import { useUniverse } from "../hooks/use-universe.hook";
 import { useIntelLogs } from "../providers/intel-logs.provider";
 import { useSettingsApi } from "../providers/settings-api.provider";
 
-interface Authorized {
-  readonly members: AuthRosterResponse["characters"];
-  readonly channels: readonly string[];
-  readonly minutes: number;
-}
-
+const MONITOR_MS = 5_000;
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium" });
 
-/** Manual, read-only and explicitly opted in. Never connects to the normal Intel sender. */
+/** Explicit local preview. Neither manual nor automatic reading uses the normal Intel sender. */
 export function RosterIntelPreview({
-  actorId,
-  generation,
-  verifiedEpoch,
+  session,
+  suspended,
   api,
 }: {
-  readonly actorId: number;
-  readonly generation: number;
-  readonly verifiedEpoch: number | null;
+  readonly session: AuthSession;
+  readonly suspended: boolean;
   readonly api: AuthApi;
 }) {
   const { t } = useTranslation();
@@ -40,15 +37,9 @@ export function RosterIntelPreview({
   const universe = useUniverse();
   const systems = universe.status === "ok" ? universe.value.systems : null;
   const folder = logs.folder;
-  const scope =
-    verifiedEpoch === null
-      ? null
-      : `${String(actorId)}:${String(generation)}:${String(verifiedEpoch)}`;
-  const [authorization, setAuthorization] = useState<{
-    scope: string;
-    value: Authorized | null;
-  } | null>(null);
-  const authorized = authorization && authorization.scope === scope ? authorization.value : null;
+  const proof = useRosterIntelAuthorization(api, settings, session, suspended);
+  const authorized = typeof proof === "string" ? null : proof;
+  const [monitoring, setMonitoring] = useState(false);
   const [checked, setChecked] = useState<readonly number[]>([]);
   const [observations, setObservations] = useState<{
     reader: ReadRosterIntel;
@@ -57,52 +48,20 @@ export function RosterIntelPreview({
   const [problem, setProblem] = useState<"permission" | "limit" | "read" | null>(null);
   const [busy, setBusy] = useState(false);
   const scan = useRef<AbortController | null>(null);
+  const channelKey =
+    authorized === null
+      ? null
+      : JSON.stringify(authorized.channels.map((channel) => channel.trim().toLowerCase()).sort());
+  const [configuredChannels, setConfiguredChannels] = useState<string | null>(null);
+  if (channelKey !== null && configuredChannels !== channelKey) setConfiguredChannels(channelKey);
   const reader = useMemo(() => {
-    if (folder === null || systems === null) return null;
+    if (folder === null || systems === null || configuredChannels === null) return null;
     const dictionary = createIntelDictionary(
       systems.map(({ id, name }) => ({ id: toSystemId(id), name })),
       [],
     );
     return new ReadRosterIntel(folder, new IntelInterpreter(dictionary));
-  }, [folder, systems]);
-
-  useEffect(() => {
-    if (scope === null) return;
-    const request = new AbortController();
-    void Promise.resolve().then(async () => {
-      const active = () => !request.signal.aborted;
-      if (!active()) return;
-      const [roster, saved] = await Promise.all([
-        api.roster?.(request.signal).catch(() => null),
-        settings.get(actorId).catch(() => null),
-      ]);
-      if (!active()) return;
-      setAuthorization({
-        scope,
-        value:
-          roster?.kind === "ok" &&
-          roster.value.activeCharacterId === actorId &&
-          roster.value.characters.some(({ characterId }) => characterId === actorId) &&
-          saved?.kind === "ok"
-            ? {
-                members: roster.value.characters,
-                channels: saved.value.intelChannels,
-                minutes: saved.value.reportMinutes,
-              }
-            : null,
-      });
-    });
-    return () => {
-      request.abort();
-    };
-  }, [actorId, api, scope, settings]);
-
-  useLayoutEffect(
-    () => () => {
-      scan.current?.abort();
-    },
-    [reader, scope],
-  );
+  }, [configuredChannels, folder, systems]);
 
   const selected =
     authorized?.members.flatMap(({ characterId, characterName }) =>
@@ -118,6 +77,27 @@ export function RosterIntelPreview({
     !logs.needsPermission &&
     problem !== "permission" &&
     !busy;
+  const readScope =
+    authorized === null
+      ? null
+      : JSON.stringify([
+          session.createdAt,
+          session.expiresAt,
+          selected.map(({ characterId, characterName }) => [characterId, characterName]),
+          authorized.channels,
+          authorized.minutes,
+        ]);
+  useLayoutEffect(
+    () => () => {
+      scan.current?.abort();
+    },
+    [reader, readScope],
+  );
+
+  function pause() {
+    scan.current?.abort();
+    setMonitoring(false);
+  }
   const names = useMemo(() => new Map(systems?.map(({ id, name }) => [id, name])), [systems]);
   const items =
     authorized && observations && observations.reader === reader && !logs.needsPermission
@@ -125,7 +105,7 @@ export function RosterIntelPreview({
       : [];
 
   async function read() {
-    if (!canRead || scan.current !== null) return;
+    if (!canRead || scan.current !== null || !intelPageVisible()) return;
     const attempt = new AbortController();
     scan.current = attempt;
     setBusy(true);
@@ -141,6 +121,7 @@ export function RosterIntelPreview({
       if (result.kind !== "ok") {
         setProblem(result.kind);
         setObservations(null);
+        setMonitoring(false);
         return;
       }
       setObservations({
@@ -153,6 +134,32 @@ export function RosterIntelPreview({
     }
   }
 
+  const tick = useRef<() => void>(() => {});
+  useLayoutEffect(() => {
+    tick.current = () => {
+      void read();
+    };
+  });
+  useEffect(() => {
+    if (!monitoring || suspended) return;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const visibility = () => {
+      clearInterval(timer);
+      if (intelPageVisible())
+        timer = setInterval(() => {
+          tick.current();
+        }, MONITOR_MS);
+      else scan.current?.abort();
+    };
+    visibility();
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", visibility);
+      scan.current?.abort();
+    };
+  }, [monitoring, suspended]);
+
   const status =
     problem === "permission"
       ? "auth.rosterIntelPermission"
@@ -160,9 +167,9 @@ export function RosterIntelPreview({
         ? "auth.rosterIntelLimit"
         : problem === "read"
           ? "auth.rosterIntelReadError"
-          : busy
+          : busy && !monitoring
             ? "auth.rosterIntelReading"
-            : scope !== null && authorization?.scope === scope && authorized === null
+            : proof === "unavailable"
               ? "auth.rosterIntelUnavailable"
               : authorized !== null && authorized.channels.length === 0
                 ? "auth.rosterIntelNoChannels"
@@ -177,6 +184,7 @@ export function RosterIntelPreview({
           <button
             type="button"
             onClick={() => {
+              pause();
               void logs.chooseFolder().then(
                 () => {
                   setProblem(null);
@@ -219,7 +227,7 @@ export function RosterIntelPreview({
                     type="checkbox"
                     checked={checked.includes(characterId)}
                     onChange={(event) => {
-                      scan.current?.abort();
+                      pause();
                       const enable = event.currentTarget.checked;
                       setChecked((current) =>
                         enable
@@ -234,9 +242,34 @@ export function RosterIntelPreview({
           )}
         </fieldset>
       )}
-      <button type="button" disabled={!canRead} onClick={() => void read()}>
+      <button type="button" disabled={!canRead || monitoring} onClick={() => void read()}>
         {t("auth.rosterIntelScan")}
       </button>
+      {monitoring ? (
+        <button type="button" onClick={pause}>
+          {t("auth.rosterIntelPause")}
+        </button>
+      ) : (
+        <button
+          type="button"
+          disabled={!canRead}
+          onClick={() => {
+            setMonitoring(true);
+            void read();
+          }}
+        >
+          {t("auth.rosterIntelStart")}
+        </button>
+      )}
+      <p>
+        {t(
+          monitoring
+            ? authorized === null
+              ? "auth.rosterIntelMonitorWaiting"
+              : "auth.rosterIntelMonitoring"
+            : "auth.rosterIntelMonitorOff",
+        )}
+      </p>
       {status && <p role="status">{t(status)}</p>}
       <ol>
         {items.map(({ id, observerIds, systemId, observedAt, status: kind, count }) => {
