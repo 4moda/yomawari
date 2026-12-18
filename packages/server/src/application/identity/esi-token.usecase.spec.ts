@@ -11,6 +11,7 @@ import {
   ACCESS_TOKEN_REFRESH_MARGIN_MS,
   ESI_TOKEN_USECASE_TOKEN,
   EsiTokenUseCase,
+  MAX_CACHED_ACCESS_TOKENS,
   MAX_REJECTED_REFRESH_MARKERS,
 } from "./esi-token.usecase";
 import {
@@ -26,6 +27,7 @@ const OTHER_SESSION_ID = toSessionId("session-2");
 const CREATED_AT = new Date("2026-12-07T12:00:00Z");
 const DURING = new Date("2026-12-08T12:00:00Z");
 const EXPIRED = new Date("2027-01-06T12:00:00Z"); // 30 days after CREATED_AT
+const cacheSessionId = (index: number): SessionId => toSessionId(`cache-${String(index)}`);
 
 function makeSession(overrides: Partial<Session> = {}): Session {
   return startSession({
@@ -159,6 +161,54 @@ describe("EsiTokenUseCase", () => {
       characterId: toCharacterId(90000001),
     });
     expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("retains recently used access tokens and refreshes the least recently used entry after capacity", async () => {
+    const all = Array.from({ length: MAX_CACHED_ACCESS_TOKENS + 1 }, (_, index) =>
+      makeSession({ id: cacheSessionId(index) }),
+    );
+    const refresh = vi.fn<EveSso["refresh"]>().mockResolvedValue(refreshedToken());
+    const useCase = new EsiTokenUseCase(fakeSessions(all), fakeSso(refresh), () => DURING);
+    for (const { id } of all.slice(0, -1)) await useCase.getAccessToken(id);
+
+    // Touch the oldest before inserting one more. The next-oldest must be the one to miss.
+    await useCase.getAccessToken(cacheSessionId(0));
+    expect(refresh).toHaveBeenCalledTimes(MAX_CACHED_ACCESS_TOKENS);
+    await useCase.getAccessToken(cacheSessionId(MAX_CACHED_ACCESS_TOKENS));
+    await useCase.getAccessToken(cacheSessionId(0));
+    expect(refresh).toHaveBeenCalledTimes(MAX_CACHED_ACCESS_TOKENS + 1);
+    await useCase.getAccessToken(cacheSessionId(1));
+    expect(refresh).toHaveBeenCalledTimes(MAX_CACHED_ACCESS_TOKENS + 2);
+  });
+
+  it("prunes an unrelated expired access token before evicting a usable entry", async () => {
+    let now = new Date(DURING);
+    const all = Array.from({ length: MAX_CACHED_ACCESS_TOKENS + 1 }, (_, index) =>
+      makeSession({
+        id: cacheSessionId(index),
+        refreshToken: index === 1 ? "short-lived" : "refresh-1",
+      }),
+    );
+    const refresh = vi.fn<EveSso["refresh"]>((refreshToken) =>
+      Promise.resolve(
+        refreshedToken({
+          refreshToken,
+          expiresAt: new Date(
+            now.getTime() + (refreshToken === "short-lived" ? 120_000 : 1_200_000),
+          ),
+        }),
+      ),
+    );
+    const useCase = new EsiTokenUseCase(fakeSessions(all), fakeSso(refresh), () => now);
+    for (const { id } of all.slice(0, -1)) await useCase.getAccessToken(id);
+
+    // The second entry expires, but the older first entry is still usable.
+    now = new Date(DURING.getTime() + 120_000);
+    await useCase.getAccessToken(cacheSessionId(MAX_CACHED_ACCESS_TOKENS));
+    await useCase.getAccessToken(cacheSessionId(0));
+    expect(refresh).toHaveBeenCalledTimes(MAX_CACHED_ACCESS_TOKENS + 1);
+    await useCase.getAccessToken(cacheSessionId(1));
+    expect(refresh).toHaveBeenCalledTimes(MAX_CACHED_ACCESS_TOKENS + 2);
   });
 
   it("persists a rotated refresh token and updated scopes back to the session repository", async () => {

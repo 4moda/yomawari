@@ -22,6 +22,9 @@ import {
 /** Refresh an access token once less than 60 seconds of its lifetime remains. */
 export const ACCESS_TOKEN_REFRESH_MARGIN_MS = 60_000;
 
+/** Maximum number of access tokens retained per instance. */
+export const MAX_CACHED_ACCESS_TOKENS = 256;
+
 /** Bound retries on `invalid_grant` when a concurrent instance rotated the refresh token. */
 const MAX_INVALID_GRANT_RETRIES = 1;
 
@@ -36,7 +39,7 @@ export interface EsiAccessToken {
 }
 
 interface CachedAccessToken extends EsiAccessToken {
-  readonly expiresAt: Date;
+  readonly expiresAtMs: number;
 }
 
 /** Non-secret metadata for a session version whose refresh token CCP rejected. */
@@ -83,11 +86,12 @@ export class EsiTokenUseCase {
    * reject.
    */
   getAccessToken(sessionId: SessionId): Promise<EsiAccessToken | null> {
+    this.pruneUnusableAccessTokens(this.now().getTime());
     const cached = this.cache.get(sessionId);
-    if (
-      cached !== undefined &&
-      cached.expiresAt.getTime() - this.now().getTime() >= ACCESS_TOKEN_REFRESH_MARGIN_MS
-    ) {
+    if (cached !== undefined) {
+      // Map iteration is oldest first; promote a hit without changing its expiry.
+      this.cache.delete(sessionId);
+      this.cache.set(sessionId, cached);
       return Promise.resolve({
         accessToken: cached.accessToken,
         scopes: cached.scopes,
@@ -251,19 +255,40 @@ export class EsiTokenUseCase {
 
       const scopes = Object.freeze([...refreshed.scopes]);
       // Never cache an access token past the session's own expiry.
-      const effectiveExpiresAt = new Date(
-        Math.min(refreshed.expiresAt.getTime(), effectiveExpiresAtMs),
-      );
+      const expiresAtMs = Math.min(refreshed.expiresAt.getTime(), effectiveExpiresAtMs);
       const token: EsiAccessToken = {
         accessToken: refreshed.accessToken,
         scopes,
         characterId: session.characterId,
       };
-      this.cache.set(sessionId, { ...token, expiresAt: effectiveExpiresAt });
+      this.rememberAccessToken(sessionId, { ...token, expiresAtMs });
       return token;
     }
 
     return null;
+  }
+
+  private rememberAccessToken(sessionId: SessionId, token: CachedAccessToken): void {
+    const nowMs = this.now().getTime();
+    this.pruneUnusableAccessTokens(nowMs);
+    if (!this.isUsableAccessToken(token, nowMs)) return;
+
+    this.cache.delete(sessionId);
+    if (this.cache.size >= MAX_CACHED_ACCESS_TOKENS) {
+      const oldest = this.cache.keys().next().value;
+      if (oldest !== undefined) this.cache.delete(oldest);
+    }
+    this.cache.set(sessionId, token);
+  }
+
+  private pruneUnusableAccessTokens(nowMs: number): void {
+    for (const [id, token] of this.cache) {
+      if (!this.isUsableAccessToken(token, nowMs)) this.cache.delete(id);
+    }
+  }
+
+  private isUsableAccessToken(token: CachedAccessToken, nowMs: number): boolean {
+    return token.expiresAtMs - nowMs >= ACCESS_TOKEN_REFRESH_MARGIN_MS;
   }
 
   /**
