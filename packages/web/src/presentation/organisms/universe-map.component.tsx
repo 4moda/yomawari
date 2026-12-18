@@ -49,6 +49,7 @@ import {
   allDotsPath,
   type MapSystem,
   sovereigntyDotPaths,
+  tileUniverseDots,
   universePaths,
 } from "../../domain/universe-paths.service";
 import { dotSize, nearestSystem } from "../../domain/universe-pick.service";
@@ -113,6 +114,7 @@ const NO_GANGS: readonly GangDto[] = [];
 const GANG_RING_RADIUS = 10;
 /** A drag that moves the map farther than this (screen pixels) stops following the character. */
 const UNFOLLOW_DRAG = 4;
+const TILE_GEOMETRY_FROM = 512;
 const NOT_LOCATED: PlayerLocation = { status: "unknown" };
 const NO_BRIDGE_WARNINGS: readonly RosterBridgeWarning[] = [];
 const NO_PILOTS: readonly Pilot[] = [];
@@ -432,7 +434,7 @@ function frameMap(
 }
 
 /**
- * Every k-space system and gate as SVG, in four paths (ADR 0008): the gates, then the dots of each
+ * Every k-space system and gate as SVG (ADR 0008): the gates, then the tiled dots of each
  * band, and the names on top. The user's Ansiblex jump bridges are one more path, dashed, right
  * after the gates. The strokes do not scale, so the zoom changes nothing but the
  * layer's transform, `--map-zoom` (which undoes the zoom on the names and the ring in the SCSS)
@@ -590,6 +592,19 @@ function UniverseSvg({
     }
     return BANDS.map((band) => ({ band, d: paths.dots[band] }));
   }, [colorMode, systems, sovereigntyRelations, activityBySystemId, paths.dots]);
+  // At full-universe scale, smaller path bounds let Chromium avoid repainting off-screen
+  // geometry on every drag frame. Keep small maps as simple paths.
+  const tiledDots = useMemo(
+    () =>
+      dotPaths.flatMap(({ band, d }) => {
+        const paths =
+          systems.length > TILE_GEOMETRY_FROM
+            ? tileUniverseDots(d, { width, height })
+            : [{ tile: "all", d }];
+        return paths.map((path) => ({ ...path, band }));
+      }),
+    [dotPaths, systems.length, width, height],
+  );
   // Gang danger markers in the information layer (above dots, below selection ring & names).
   // Confidence decays linearly from 1 -> 0 over memoryWindow; floor opacity at 0.25 so aged
   // sightings stay subtly visible while clearly dimmer than fresh ones (docs/domain/gang-rules.md).
@@ -1261,8 +1276,12 @@ function UniverseSvg({
             {paths.jumpBridges !== "" && (
               <path className={styles["jump-bridges"]} d={paths.jumpBridges} />
             )}
-            {dotPaths.map(({ band, d }) => (
-              <path key={band} className={`${styles.dots ?? ""} ${styles[band] ?? ""}`} d={d} />
+            {tiledDots.map(({ band, tile, d }) => (
+              <path
+                key={band + ":" + tile}
+                className={`${styles.dots ?? ""} ${styles[band] ?? ""}`}
+                d={d}
+              />
             ))}
             {/* Information layer: active gang danger rings scaled in screen pixels, opacity by confidence. */}
             {gangMarkers.map(({ id, x, y, opacity, intel }) => (

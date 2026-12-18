@@ -141,3 +141,29 @@ export function activityDotPaths(
 export function allDotsPath(systems: readonly MapSystem[]): string {
   return systems.map(({ x, y }) => `M${String(x)} ${String(y)}h0`).join("");
 }
+
+/**
+ * Group the generated Mx yh0 dot subpaths into spatial tiles.
+ * Keeping each complete dot in one tile preserves the geometry and lets the
+ * SVG painter cull paths whose bounds are off-screen. Not a parser for external SVG.
+ */
+export function tileUniverseDots(
+  path: string,
+  { width, height }: { readonly width: number; readonly height: number },
+): readonly { readonly tile: string; readonly d: string }[] {
+  const columns = 8;
+  const tiles = new Map<string, string[]>();
+  for (const part of path.split("M")) {
+    if (!part) continue;
+    const [rawX, rawY] = part.split(/[ h]/);
+    const x = Number(rawX);
+    const y = Number(rawY);
+    const column = Math.floor((x / width) * columns);
+    const row = Math.floor((y / height) * columns);
+    const tile = String(column) + ":" + String(row);
+    const list = tiles.get(tile);
+    if (list === undefined) tiles.set(tile, ["M" + part]);
+    else list.push("M" + part);
+  }
+  return [...tiles].map(([tile, commands]) => ({ tile, d: commands.join("") }));
+}
