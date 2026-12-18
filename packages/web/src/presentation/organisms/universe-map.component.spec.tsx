@@ -1263,6 +1263,23 @@ describe("UniverseMap", () => {
       expect(screen.getByRole("status").textContent).toBe("Some Pilot is in Tama.");
     });
 
+    it("draws both pilots at the same system without overlapping their name rows", () => {
+      show({
+        pilots: [
+          { characterId: 91000001, name: "Some Pilot", systemId: 30002813 },
+          { characterId: 91000002, name: "Other Pilot", systemId: 30002813 },
+        ],
+      });
+      const [first, second] = screen.getAllByTestId("pilot-marker");
+      expect(first?.getAttribute("transform")).toBe("translate(300 400.5)");
+      expect(second?.getAttribute("transform")).toBe("translate(300 400.5)");
+      expect(first?.querySelector("text")?.getAttribute("y")).not.toBe(
+        second?.querySelector("text")?.getAttribute("y"),
+      );
+      expect(screen.queryByText("Some Pilot is in Tama.")).not.toBeNull();
+      expect(screen.queryByText("Other Pilot is in Tama.")).not.toBeNull();
+    });
+
     it("has no marker and no toggle while the place is unknown", () => {
       show({ onFollowingChange });
 

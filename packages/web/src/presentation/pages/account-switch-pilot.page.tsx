@@ -12,6 +12,8 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { jumpDistances } from "../../domain/jump-distance.service";
 import type { Auth } from "../hooks/use-auth.hook";
+import { useOnlineRosterLocations } from "../hooks/use-online-roster-locations.hook";
+import type { Pilot } from "../atoms/pilot-marker.component";
 import { useFeedFilter } from "../hooks/use-feed-filter.hook";
 import { usePilotLocation, type PilotLocation } from "../hooks/use-pilot-location.hook";
 import { useUniverse, type UniverseState } from "../hooks/use-universe.hook";
@@ -40,19 +42,39 @@ export function AccountSwitchPilotPage({
   readonly latestSnapshotSource: LatestSnapshotSource | undefined;
 }) {
   const { t } = useTranslation();
-  const [pending, setPending] = useState(false);
+  const [pendingFor, setPendingFor] = useState<number | null>(null);
+  const [uncertain, setUncertain] = useState(false);
+  const pending = pendingFor === generation;
   const [logoutFailed, setLogoutFailed] = useState(false);
   const me = auth.state.status === "ok" ? auth.state.value : null;
   const sharedSettings = me?.sharedSettingsAvailable === true;
   const characterAnsiblex = me?.characterAnsiblexAvailable === true;
   const staticUniverseMap = me?.staticUniverseMapAvailable === true;
   const latestSnapshot = me?.latestSnapshotAvailable === true;
+  const onlineRoster = staticUniverseMap && me.onlineRosterLocationsAvailable === true;
+  const rosterLocations = useOnlineRosterLocations(
+    auth.rosterApi,
+    onlineRoster && !uncertain && !auth.loggingOut,
+    session.createdAt,
+    session.expiresAt,
+  );
+  const rosterPilots = useMemo(
+    () =>
+      onlineRoster
+        ? rosterLocations.map(({ characterId, characterName, systemId }) => ({
+            characterId,
+            systemId,
+            name: characterName ?? t("auth.unnamedCharacter", { id: characterId }),
+          }))
+        : undefined,
+    [onlineRoster, rosterLocations, t],
+  );
   const { location, selectionVerified, verifiedEpoch } = usePilotLocation(
     session,
     generation,
     pending || auth.loggingOut,
     auth.rosterApi,
-    { sharedSettings, characterAnsiblex, staticUniverseMap, latestSnapshot },
+    { sharedSettings, characterAnsiblex, staticUniverseMap, latestSnapshot, onlineRoster },
   );
   return (
     <AppShellTemplate
@@ -65,8 +87,17 @@ export function AccountSwitchPilotPage({
             switchPilot={{
               generation,
               onStarting: () => {
-                setPending(true);
+                setPendingFor(generation);
               },
+              ...(onlineRoster && auth.verifyOnlineRosterSelection
+                ? {
+                    verifySelection: auth.verifyOnlineRosterSelection,
+                    focusAfterSelection: pendingFor !== null && pendingFor < generation,
+                    onUncertain: () => {
+                      setUncertain(true);
+                    },
+                  }
+                : {}),
             }}
             loggingOut={auth.loggingOut || pending}
             onLogOut={async () => {
@@ -82,6 +113,8 @@ export function AccountSwitchPilotPage({
       {staticUniverseMap ? (
         <StaticUniversePreview
           session={session}
+          generation={generation}
+          rosterPilots={rosterPilots}
           location={location}
           snapshotSource={latestSnapshot ? latestSnapshotSource : undefined}
           verifiedEpoch={verifiedEpoch}
@@ -90,10 +123,13 @@ export function AccountSwitchPilotPage({
         <SyntheticMapAndFeed session={session} location={location} />
       )}
       {selectionVerified && sharedSettings && (
-        <SharedSettingsPreview characterId={session.characterId} />
+        <SharedSettingsPreview
+          key={`settings:${String(generation)}`}
+          characterId={session.characterId}
+        />
       )}
       {selectionVerified && characterAnsiblex && (
-        <PilotAnsiblex characterId={session.characterId} />
+        <PilotAnsiblex key={`ansiblex:${String(generation)}`} characterId={session.characterId} />
       )}
     </AppShellTemplate>
   );
@@ -109,9 +145,13 @@ function StaticUniversePreview({
   location,
   snapshotSource,
   verifiedEpoch,
+  rosterPilots,
+  generation,
 }: PreviewLocationProps & {
   readonly snapshotSource: LatestSnapshotSource | undefined;
   readonly verifiedEpoch: number | null;
+  readonly rosterPilots: readonly Pilot[] | undefined;
+  readonly generation: number;
 }) {
   const { t } = useTranslation();
   const universe = useUniverse();
@@ -147,11 +187,12 @@ function StaticUniversePreview({
           picked={picked}
           onPick={setPicked}
           centreOn={centreOn}
+          rosterPilots={rosterPilots}
         />
       </div>
       {snapshotSource !== undefined && verifiedEpoch !== null && (
         <LocalLatestSnapshot
-          key={verifiedEpoch}
+          key={`${String(generation)}:${String(verifiedEpoch)}`}
           source={snapshotSource}
           universe={universe.status === "ok" ? universe.value : null}
           playerSystemId={systemId}
@@ -234,6 +275,7 @@ function PreviewMap({
   picked,
   onPick,
   centreOn,
+  rosterPilots,
 }: {
   readonly universe: UniverseState;
   readonly session: AuthSession;
@@ -241,6 +283,7 @@ function PreviewMap({
   readonly picked: number | null;
   readonly onPick: (id: number) => void;
   readonly centreOn: { readonly id: number } | null;
+  readonly rosterPilots?: readonly Pilot[] | undefined;
 }) {
   return (
     <UniverseMap
@@ -250,7 +293,7 @@ function PreviewMap({
       centreOn={centreOn}
       onPick={onPick}
       player={
-        known === null
+        rosterPilots !== undefined || known === null
           ? { status: "unknown" }
           : {
               status: "located",
@@ -260,7 +303,8 @@ function PreviewMap({
             }
       }
       pilots={
-        known === null
+        rosterPilots ??
+        (known === null
           ? []
           : [
               {
@@ -268,7 +312,7 @@ function PreviewMap({
                 name: session.characterName,
                 systemId: known.systemId,
               },
-            ]
+            ])
       }
     />
   );

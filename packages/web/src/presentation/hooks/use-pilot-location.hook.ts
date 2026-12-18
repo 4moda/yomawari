@@ -21,34 +21,41 @@ export function usePilotLocation(
     characterAnsiblex = false,
     staticUniverseMap = false,
     latestSnapshot = false,
+    onlineRoster = false,
   }: {
     readonly sharedSettings?: boolean;
     readonly characterAnsiblex?: boolean;
     readonly staticUniverseMap?: boolean;
     readonly latestSnapshot?: boolean;
+    readonly onlineRoster?: boolean;
   } = {},
 ) {
   const locationApi = useLocationApi();
   const { characterId, createdAt } = session;
-  const [location, setLocation] = useState<PilotLocation>(WAITING);
-  const [verifiedEpoch, setVerifiedEpoch] = useState<number | null>(() =>
-    document.visibilityState === "hidden" ? null : 0,
-  );
+  const scope = `${String(characterId)}:${createdAt}:${String(generation)}`;
+  const [proof, setProof] = useState<{
+    readonly scope: string;
+    readonly location: PilotLocation;
+    readonly epoch: number | null;
+  }>(() => ({ scope, location: WAITING, epoch: document.visibilityState === "hidden" ? null : 0 }));
 
   useEffect(() => {
     if (switching) return;
     let epoch = 0;
     const refresh = async (verify: boolean) => {
       const request = ++epoch;
-      setLocation(WAITING);
-      if (verify) setVerifiedEpoch(null);
+      setProof({
+        scope,
+        location: WAITING,
+        epoch: verify || document.visibilityState === "hidden" ? null : 0,
+      });
       if (document.visibilityState === "hidden") return;
       try {
         if (verify) {
           const me = await authApi?.me();
           if (request !== epoch) return;
           if (me?.kind !== "ok") {
-            setLocation(UNKNOWN);
+            setProof((current) => ({ ...current, location: UNKNOWN }));
             return;
           }
           if (
@@ -60,22 +67,25 @@ export function usePilotLocation(
             (me.value.sharedSettingsAvailable === true) !== sharedSettings ||
             (me.value.characterAnsiblexAvailable === true) !== characterAnsiblex ||
             (me.value.staticUniverseMapAvailable === true) !== staticUniverseMap ||
-            (me.value.latestSnapshotAvailable === true) !== latestSnapshot
+            (me.value.latestSnapshotAvailable === true) !== latestSnapshot ||
+            (me.value.onlineRosterLocationsAvailable === true) !== onlineRoster
           ) {
             window.location.reload();
             return;
           }
-          setVerifiedEpoch(request);
+          setProof({ scope, location: WAITING, epoch: request });
         }
         const result = await locationApi.current(characterId);
         if (request !== epoch) return;
-        setLocation(
-          result.kind === "ok"
-            ? { kind: "located", systemId: result.value.systemId, observedAt: Date.now() }
-            : UNKNOWN,
-        );
+        setProof((current) => ({
+          ...current,
+          location:
+            result.kind === "ok"
+              ? { kind: "located", systemId: result.value.systemId, observedAt: Date.now() }
+              : UNKNOWN,
+        }));
       } catch {
-        if (request === epoch) setLocation(UNKNOWN);
+        if (request === epoch) setProof((current) => ({ ...current, location: UNKNOWN }));
       }
     };
     const visibilityChanged = () => {
@@ -95,14 +105,17 @@ export function usePilotLocation(
     generation,
     locationApi,
     latestSnapshot,
+    onlineRoster,
+    scope,
     sharedSettings,
     staticUniverseMap,
     switching,
   ]);
 
+  const usable = !switching && proof.scope === scope;
   return {
-    location: switching ? WAITING : location,
-    selectionVerified: !switching && verifiedEpoch !== null,
-    verifiedEpoch: switching ? null : verifiedEpoch,
+    location: usable ? proof.location : WAITING,
+    selectionVerified: usable && proof.epoch !== null,
+    verifiedEpoch: usable ? proof.epoch : null,
   };
 }

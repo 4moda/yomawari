@@ -38,6 +38,8 @@ export function SitePage({
   const session = activeSession(auth.state);
   const generation = auth.state.status === "ok" ? auth.state.value.selectionGeneration : undefined;
   const pilot = session !== null && generation !== undefined;
+  const onlineRoster =
+    auth.state.status === "ok" && auth.state.value.onlineRosterLocationsAvailable === true;
   const characterId = session?.characterId ?? null;
   const key = session === null ? null : sessionKey(session);
   const currentKey = useRef(key);
@@ -104,7 +106,11 @@ export function SitePage({
   if (pilot) {
     return (
       <AccountSwitchPilotPage
-        key={`${sessionKey(session)}:${String(generation)}`}
+        key={
+          onlineRoster
+            ? `online:${session.createdAt}:${session.expiresAt}`
+            : `${sessionKey(session)}:${String(generation)}`
+        }
         auth={auth}
         session={session}
         generation={generation}
