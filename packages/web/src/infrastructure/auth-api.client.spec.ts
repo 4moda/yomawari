@@ -70,6 +70,40 @@ describe("AuthApiClient", () => {
     }
   });
 
+  it("validates preview flags independently and never infers them from the generation alone", async () => {
+    const base = { ...loggedIn, rosterAvailable: true, selectionGeneration: 0 };
+    const inspect = async (body: unknown) => {
+      const result = await new AuthApiClient(answering(200, body)).me();
+      if (result.kind !== "ok") throw new Error("Fixture /me parse failed");
+      return result.value;
+    };
+    const baseValue = await inspect(base);
+    expect(baseValue).not.toHaveProperty("sharedSettingsAvailable");
+    expect(baseValue).not.toHaveProperty("characterAnsiblexAvailable");
+    const settings = await inspect({
+      ...base,
+      sharedSettingsAvailable: true,
+      characterAnsiblexAvailable: "true",
+    });
+    expect(settings).toHaveProperty("sharedSettingsAvailable", true);
+    expect(settings).not.toHaveProperty("characterAnsiblexAvailable");
+    const ansiblex = await inspect({
+      ...base,
+      sharedSettingsAvailable: 1,
+      characterAnsiblexAvailable: true,
+    });
+    expect(ansiblex).not.toHaveProperty("sharedSettingsAvailable");
+    expect(ansiblex).toHaveProperty("characterAnsiblexAvailable", true);
+    const invalid = await inspect({
+      ...base,
+      selectionGeneration: -1,
+      sharedSettingsAvailable: true,
+      characterAnsiblexAvailable: true,
+    });
+    expect(invalid).not.toHaveProperty("sharedSettingsAvailable");
+    expect(invalid).not.toHaveProperty("characterAnsiblexAvailable");
+  });
+
   it.each([
     [204, "selected"],
     [409, "stale"],

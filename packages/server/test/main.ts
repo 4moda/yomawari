@@ -11,6 +11,13 @@ import {
   ESI_SCOPE_READ_LOCATION,
   LOCATION_SOURCE_TOKEN,
 } from "../src/application/location/location-source.port";
+import {
+  ANSIBLEX_SOURCE_TOKEN,
+  ANSIBLEX_SCOPES,
+} from "../src/application/cartography/ansiblex-source.port";
+import { createSettings, defaultSettings } from "@yomawari/shared/domain/identity/settings.entity";
+import { ownerIdForCharacter } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
+import { SqliteSettingsRepository } from "../src/infrastructure/identity/settings/sqlite-settings.repository";
 import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
 import { createLocalApp } from "../src/local-composition-root";
 import { R2z2StateRepository } from "../src/infrastructure/activity/r2z2-state.repository";
@@ -26,6 +33,10 @@ const callbackUrl = new URL("/api/auth/callback?code=test&state=test-state", web
 const rosterEnabled = process.env["YOMAWARI_E2E_ACCOUNT_ROSTER"] === "1";
 const switchEnabled = process.env["YOMAWARI_E2E_ACCOUNT_SWITCH"] === "1";
 const accountFixture = rosterEnabled || switchEnabled;
+const preferencesEnabled = switchEnabled && process.env["YOMAWARI_E2E_ACCOUNT_PREFERENCES"] === "1";
+const switchScopes = preferencesEnabled
+  ? [ESI_SCOPE_READ_LOCATION, ...ANSIBLEX_SCOPES]
+  : [ESI_SCOPE_READ_LOCATION];
 // This fixture exercises the real HTTP handler and storage with only local synthetic auth.
 // Deny external Node fetch even when the map normally asks for public ESI data.
 if (accountFixture || process.env["YOMAWARI_E2E_OFFLINE"] === "1") {
@@ -52,7 +63,7 @@ const sso: EveSso = {
     return Promise.resolve({
       characterId: toCharacterId(second ? 90000002 : 90000001),
       characterName: second ? "Second Pilot" : "Test Pilot",
-      scopes: switchEnabled ? [ESI_SCOPE_READ_LOCATION] : [],
+      scopes: switchEnabled ? switchScopes : [],
       refreshToken: switchEnabled ? (second ? "fixture-refresh-b" : "fixture-refresh-a") : null,
     });
   },
@@ -64,7 +75,7 @@ const sso: EveSso = {
     return Promise.resolve({
       characterId: toCharacterId(second ? 90000002 : 90000001),
       accessToken: second ? "fixture-access-b" : "fixture-access-a",
-      scopes: [ESI_SCOPE_READ_LOCATION],
+      scopes: switchScopes,
       expiresAt: new Date(Date.now() + 60_000),
       refreshToken: null,
     });
@@ -75,6 +86,17 @@ const sso: EveSso = {
 const data = new URL("../../../data/", import.meta.url);
 const map = await new UniverseFileRepository(fileURLToPath(new URL("universe.json", data))).load();
 const accountDb = accountFixture ? new DatabaseSync(":memory:") : null;
+if (preferencesEnabled && accountDb !== null) {
+  const ownerId = ownerIdForCharacter(toCharacterId(90000001));
+  await new SqliteSettingsRepository(accountDb).put(
+    createSettings({
+      ...defaultSettings(ownerId),
+      watchRange: 4,
+      reportMinutes: 15,
+      intelChannels: ["Fixture example"],
+    }),
+  );
+}
 const registerStorage: typeof registerMemoryStorage = accountDb
   ? (container) => {
       registerSqliteStorage(container, accountDb);
@@ -103,8 +125,37 @@ if (switchEnabled) {
     },
   });
 }
+if (preferencesEnabled) {
+  let alphaReads = 0;
+  container.register(ANSIBLEX_SOURCE_TOKEN, {
+    useValue: {
+      find(id, token) {
+        const alpha = id === 90000001 && token === "fixture-access-a";
+        const bravo = id === 90000002 && token === "fixture-access-b";
+        if (!alpha && !bravo) return Promise.reject(new Error("Mismatched fixture Ansiblex grant"));
+        if (alpha) {
+          alphaReads += 1;
+          if (alphaReads === 2) return Promise.resolve([]);
+          if (alphaReads === 3) return Promise.reject(new Error("Synthetic upstream failure"));
+        }
+        const from = map.graph.system(toSystemId(alpha ? 30000142 : 30002187));
+        const to = map.graph.system(toSystemId(alpha ? 30000143 : 30002189));
+        return Promise.resolve([
+          { systemId: from.id, name: `${from.name} » ${to.name} - Fixture` },
+        ]);
+      },
+    },
+  });
+}
 const local = switchEnabled ? null : createLocalApp(container, options);
-const app = local?.app ?? createLocalAccountSwitchFixture(container, options);
+const app =
+  local?.app ??
+  createLocalAccountSwitchFixture(container, {
+    ...options,
+    ...(preferencesEnabled
+      ? { experimentalSharedSettings: true, experimentalCharacterAnsiblex: true }
+      : {}),
+  });
 
 // Publish a synthetic kill through the real local WebSocket in browser tests.
 local?.app.post("/api/test/killmails/:sequence/:id", (ctx) => {

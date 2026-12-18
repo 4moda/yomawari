@@ -653,6 +653,11 @@ describe("explicit account Settings fixture HTTP", () => {
     );
     const originalLegacy = legacySettings(db);
     const bravo = await login(app, "bravo");
+    const me: unknown = await (
+      await app.request(AUTH_ME_PATH, { headers: { Cookie: bravo } })
+    ).json();
+    expect(me).toHaveProperty("sharedSettingsAvailable", true);
+    expect(me).not.toHaveProperty("characterAnsiblexAvailable");
     expect(await (await settingsGet(app, bravo, 102)).json()).toEqual(bravoLegacy);
     await linkCharacter(app, bravo, "alpha");
     const roster = await app.request(AUTH_ROSTER_PATH, { headers: { Cookie: bravo } });
@@ -790,6 +795,16 @@ describe("explicit multi-character Ansiblex fixture HTTP", () => {
   it("uses the selected canonical grant and keeps one set per character in the same account", async () => {
     const { app, withoutSettings, db, findAnsiblex } = setup("switch-ansiblex");
     const alpha = await login(app, "alpha");
+    const me: unknown = await (
+      await app.request(AUTH_ME_PATH, { headers: { Cookie: alpha } })
+    ).json();
+    const disabled: unknown = await (
+      await withoutSettings.request(AUTH_ME_PATH, { headers: { Cookie: alpha } })
+    ).json();
+    expect(me).toHaveProperty("characterAnsiblexAvailable", true);
+    expect(me).not.toHaveProperty("sharedSettingsAvailable");
+    expect(disabled).not.toHaveProperty("characterAnsiblexAvailable");
+    expect(disabled).not.toHaveProperty("sharedSettingsAvailable");
     expect((await bridgeList(withoutSettings, alpha, 101)).status).toBe(404);
     await linkCharacter(app, alpha);
     expect(await (await bridgeList(app, alpha, 101)).json()).toEqual({ bridges: [] });

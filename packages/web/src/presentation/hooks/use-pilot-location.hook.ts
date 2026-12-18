@@ -16,10 +16,20 @@ export function usePilotLocation(
   generation: number,
   switching: boolean,
   authApi: Pick<AuthApi, "me"> | undefined,
-): PilotLocation {
+  {
+    sharedSettings = false,
+    characterAnsiblex = false,
+  }: {
+    readonly sharedSettings?: boolean;
+    readonly characterAnsiblex?: boolean;
+  } = {},
+) {
   const locationApi = useLocationApi();
   const { characterId, createdAt } = session;
   const [location, setLocation] = useState<PilotLocation>(WAITING);
+  const [selectionVerified, setSelectionVerified] = useState(
+    () => document.visibilityState !== "hidden",
+  );
 
   useEffect(() => {
     if (switching) return;
@@ -27,6 +37,7 @@ export function usePilotLocation(
     const refresh = async (verify: boolean) => {
       const request = ++epoch;
       setLocation(WAITING);
+      if (verify) setSelectionVerified(false);
       if (document.visibilityState === "hidden") return;
       try {
         if (verify) {
@@ -41,11 +52,14 @@ export function usePilotLocation(
             me.value.rosterAvailable !== true ||
             me.value.selectionGeneration !== generation ||
             me.value.session?.characterId !== characterId ||
-            me.value.session.createdAt !== createdAt
+            me.value.session.createdAt !== createdAt ||
+            (me.value.sharedSettingsAvailable === true) !== sharedSettings ||
+            (me.value.characterAnsiblexAvailable === true) !== characterAnsiblex
           ) {
             window.location.reload();
             return;
           }
+          setSelectionVerified(true);
         }
         const result = await locationApi.current(characterId);
         if (request !== epoch) return;
@@ -67,7 +81,19 @@ export function usePilotLocation(
       epoch += 1;
       document.removeEventListener("visibilitychange", visibilityChanged);
     };
-  }, [authApi, characterId, createdAt, generation, locationApi, switching]);
+  }, [
+    authApi,
+    characterAnsiblex,
+    characterId,
+    createdAt,
+    generation,
+    locationApi,
+    sharedSettings,
+    switching,
+  ]);
 
-  return switching ? WAITING : location;
+  return {
+    location: switching ? WAITING : location,
+    selectionVerified: !switching && selectionVerified,
+  };
 }

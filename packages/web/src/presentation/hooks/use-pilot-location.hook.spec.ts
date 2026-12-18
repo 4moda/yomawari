@@ -53,15 +53,15 @@ describe("local pilot Location snapshots", () => {
     );
     current.mockResolvedValueOnce({ kind: "ok", value: { systemId: 30002187 } });
     const hook = renderHook(() => usePilotLocation(session, 0, false, auth), { wrapper });
-    expect(hook.result.current.kind).toBe("waiting");
+    expect(hook.result.current.location.kind).toBe("waiting");
 
     await setVisibility("hidden");
-    expect(hook.result.current.kind).toBe("waiting");
+    expect(hook.result.current.location.kind).toBe("waiting");
     expect(me).not.toHaveBeenCalled();
 
     await setVisibility("visible");
     await waitFor(() => {
-      expect(hook.result.current).toMatchObject({ kind: "located", systemId: 30002187 });
+      expect(hook.result.current.location).toMatchObject({ kind: "located", systemId: 30002187 });
     });
     expect(me).toHaveBeenCalledOnce();
     expect(current).toHaveBeenCalledTimes(2);
@@ -70,7 +70,26 @@ describe("local pilot Location snapshots", () => {
       older();
       await Promise.resolve();
     });
-    expect(hook.result.current).toMatchObject({ kind: "located", systemId: 30002187 });
+    expect(hook.result.current.location).toMatchObject({ kind: "located", systemId: 30002187 });
+  });
+
+  it("keeps a verified selection available when Location itself fails", async () => {
+    const { current, auth, wrapper, setVisibility } = setup();
+    current.mockRejectedValue(new Error("Location API offline"));
+    const hook = renderHook(() => usePilotLocation(session, 0, false, auth), { wrapper });
+    await waitFor(() => {
+      expect(hook.result.current).toMatchObject({
+        location: { kind: "unknown" },
+        selectionVerified: true,
+      });
+    });
+    await setVisibility("hidden");
+    expect(hook.result.current.selectionVerified).toBe(false);
+    await setVisibility("visible");
+    expect(hook.result.current).toMatchObject({
+      location: { kind: "unknown" },
+      selectionVerified: true,
+    });
   });
 
   it("clears Location before switching and keeps it unknown if visibility auth cannot be read", async () => {
@@ -81,20 +100,21 @@ describe("local pilot Location snapshots", () => {
       wrapper,
     });
     await waitFor(() => {
-      expect(hook.result.current.kind).toBe("located");
+      expect(hook.result.current.location.kind).toBe("located");
     });
     hook.rerender({ switching: true });
-    expect(hook.result.current.kind).toBe("waiting");
+    expect(hook.result.current.location.kind).toBe("waiting");
     expect(current).toHaveBeenCalledOnce();
     hook.rerender({ switching: false });
     await waitFor(() => {
-      expect(hook.result.current.kind).toBe("located");
+      expect(hook.result.current.location.kind).toBe("located");
     });
     me.mockRejectedValueOnce(new Error("unavailable"));
     await setVisibility("hidden");
-    expect(hook.result.current.kind).toBe("waiting");
+    expect(hook.result.current.location.kind).toBe("waiting");
     await setVisibility("visible");
-    expect(hook.result.current.kind).toBe("unknown");
+    expect(hook.result.current.location.kind).toBe("unknown");
+    expect(hook.result.current.selectionVerified).toBe(false);
     expect(current).toHaveBeenCalledTimes(2);
   });
 });
