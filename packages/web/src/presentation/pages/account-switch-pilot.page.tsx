@@ -24,6 +24,7 @@ import { AnsiblexSettingsPanel } from "../organisms/ansiblex-settings.component"
 import { useJumpBridgesApi } from "../providers/jump-bridges-api.provider";
 import { AccountStatus } from "../molecules/account-status.component";
 import { LocalLatestSnapshot } from "../organisms/local-latest-snapshot.component";
+import { RosterIntelPreview } from "../organisms/roster-intel-preview.component";
 import { ReportFeed } from "../organisms/report-feed.component";
 import { UniverseMap } from "../organisms/universe-map.component";
 import { AppShellTemplate } from "../templates/app-shell.template";
@@ -54,6 +55,7 @@ export function AccountSwitchPilotPage({
   const staticUniverseMap = me?.staticUniverseMapAvailable === true;
   const latestSnapshot = me?.latestSnapshotAvailable === true;
   const onlineRoster = staticUniverseMap && me.onlineRosterLocationsAvailable === true;
+  const browserIntel = onlineRoster && me.browserIntelAvailable === true;
   const rosterLocations = useOnlineRosterLocations(
     auth.rosterApi,
     onlineRoster && !uncertain && !auth.loggingOut,
@@ -80,7 +82,14 @@ export function AccountSwitchPilotPage({
     generation,
     pending || auth.loggingOut,
     auth.rosterApi,
-    { sharedSettings, characterAnsiblex, staticUniverseMap, latestSnapshot, onlineRoster },
+    {
+      sharedSettings,
+      characterAnsiblex,
+      staticUniverseMap,
+      latestSnapshot,
+      onlineRoster,
+      browserIntel,
+    },
   );
   return (
     <AppShellTemplate
@@ -129,6 +138,14 @@ export function AccountSwitchPilotPage({
         />
       ) : (
         <SyntheticMapAndFeed session={session} location={location} />
+      )}
+      {browserIntel && auth.rosterApi && (
+        <RosterIntelPreview
+          actorId={session.characterId}
+          generation={generation}
+          verifiedEpoch={verifiedEpoch}
+          api={auth.rosterApi}
+        />
       )}
       {selectionVerified && sharedSettings && (
         <SharedSettingsPreview

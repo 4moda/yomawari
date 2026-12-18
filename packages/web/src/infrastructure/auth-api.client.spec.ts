@@ -124,6 +124,32 @@ describe("AuthApiClient", () => {
     }
   });
 
+  it("accepts browser Intel only with separately verified fixture capabilities", async () => {
+    const capable = {
+      ...loggedIn,
+      rosterAvailable: true,
+      selectionGeneration: 0,
+      staticUniverseMapAvailable: true,
+      onlineRosterLocationsAvailable: true,
+      sharedSettingsAvailable: true,
+      browserIntelAvailable: true,
+    };
+    expect(await new AuthApiClient(answering(200, capable)).me()).toEqual({
+      kind: "ok",
+      value: capable,
+    });
+    for (const missing of [
+      { ...capable, browserIntelAvailable: undefined },
+      { ...capable, onlineRosterLocationsAvailable: undefined },
+      { ...capable, sharedSettingsAvailable: undefined },
+      { ...capable, selectionGeneration: undefined },
+    ]) {
+      const result = await new AuthApiClient(answering(200, missing)).me();
+      expect(result.kind).toBe("ok");
+      if (result.kind === "ok") expect(result.value).not.toHaveProperty("browserIntelAvailable");
+    }
+  });
+
   it("starts Add with POST and rejects a malformed absolute redirect response", async () => {
     const redirect = "https://login.eveonline.com/v2/oauth/authorize?state=test";
     const fetchFn = answering(202, { redirect });

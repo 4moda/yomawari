@@ -44,6 +44,8 @@ const latestSnapshotEnabled =
   staticUniverseEnabled && process.env["YOMAWARI_E2E_ACCOUNT_LATEST_SNAPSHOT"] === "1";
 const onlineRosterEnabled =
   staticUniverseEnabled && process.env["YOMAWARI_E2E_ACCOUNT_ONLINE_ROSTER"] === "1";
+const intelEnabled =
+  onlineRosterEnabled && preferencesEnabled && process.env["YOMAWARI_E2E_ACCOUNT_INTEL"] === "1";
 const bridgeWarningEnabled =
   onlineRosterEnabled &&
   preferencesEnabled &&
@@ -201,6 +203,7 @@ const app =
         }
       : {}),
     ...(latestSnapshotEnabled ? { experimentalLatestSnapshot: feedState } : {}),
+    ...(intelEnabled ? { experimentalBrowserIntel: true } : {}),
     ...(preferencesEnabled
       ? { experimentalSharedSettings: true, experimentalCharacterAnsiblex: true }
       : {}),
