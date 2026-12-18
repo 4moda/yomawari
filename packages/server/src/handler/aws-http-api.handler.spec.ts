@@ -159,17 +159,18 @@ afterEach(() => {
 });
 
 describe("createAwsHttpApiHandler", () => {
-  it("preserves duplicated query keys and raw encoding from rawQueryString, and parses payload-v2 cookies", async () => {
+  it("preserves empty and duplicated query values, raw encoding and payload-v2 cookies", async () => {
     const result = await handler(
       gatewayEvent({
         rawPath: "/api/echo",
-        rawQueryString: "a=1&b=x%20y&a=2&name=Alpha%2C%20Pilot&name=Beta%20Pilot",
+        rawQueryString: "a=1&b=x%20y&a=2&name=Alpha%2C%20Pilot&name=Beta%20Pilot&blank=&blank=x",
         // API Gateway v2 joins duplicate keys with commas in queryStringParameters;
         // the adapter must rely on rawQueryString so commas and duplicates stay intact.
         queryStringParameters: {
           a: "1,2",
           b: "x y",
           name: "Alpha, Pilot,Beta Pilot",
+          blank: ",x",
         },
         cookies: ["c=3", "d=x%20z"],
       }),
@@ -179,17 +180,22 @@ describe("createAwsHttpApiHandler", () => {
     expect(result.isBase64Encoded).toBe(false);
     expect(result.headers["content-type"]).toContain("application/json");
     expect(JSON.parse(result.body)).toEqual({
-      query: { a: "1", b: "x y", name: "Alpha, Pilot" },
-      queries: { a: ["1", "2"], b: ["x y"], name: ["Alpha, Pilot", "Beta Pilot"] },
+      query: { a: "1", b: "x y", name: "Alpha, Pilot", blank: "" },
+      queries: {
+        a: ["1", "2"],
+        b: ["x y"],
+        name: ["Alpha, Pilot", "Beta Pilot"],
+        blank: ["", "x"],
+      },
       cookies: { c: "3", d: "x z" },
     });
   });
 
   it("extracts path parameters from rawPath", async () => {
-    const result = await handler(gatewayEvent({ rawPath: "/api/items/42" }));
+    const result = await handler(gatewayEvent({ rawPath: "/api/items/42%20Pilot" }));
 
     expect(result.statusCode).toBe(200);
-    expect(JSON.parse(result.body)).toEqual({ params: { id: "42" } });
+    expect(JSON.parse(result.body)).toEqual({ params: { id: "42 Pilot" } });
   });
 
   it("returns 302 redirects and multiple Set-Cookie values only in payload-v2 cookies", async () => {
