@@ -1,6 +1,7 @@
 import type {
   AuthAddCharacterStartResponse,
   AuthMeResponse,
+  AuthOnlineRosterLocationsResponse,
   AuthRosterResponse,
   AuthSelectCharacterRequest,
 } from "@yomawari/shared/auth";
@@ -11,9 +12,12 @@ export type SelectCharacterResult = "selected" | "stale" | "failed";
 /** The login API as the header needs it (ADR 0010). Implemented in infrastructure. */
 export interface AuthApi {
   /** Who is logged in, and whether the login can be used at all. */
-  me(): Promise<ApiResult<AuthMeResponse>>;
+  me(signal?: AbortSignal): Promise<ApiResult<AuthMeResponse>>;
   /** Ends the session. The login itself is a plain link to the server, not a call. */
   logout(): Promise<ApiResult<void>>;
+  onlineRosterLocations?(
+    signal: AbortSignal,
+  ): Promise<ApiResult<AuthOnlineRosterLocationsResponse>>;
   roster?(): Promise<ApiResult<AuthRosterResponse>>;
   selectCharacter?(request: AuthSelectCharacterRequest): Promise<SelectCharacterResult>;
   startAddCharacter?(): Promise<ApiResult<AuthAddCharacterStartResponse>>;

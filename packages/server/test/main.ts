@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { type EveSso } from "../src/application/identity/eve-sso.port";
 import { createApiContainer } from "../src/composition-root";
+import { ESI_SCOPE_READ_ONLINE } from "../src/application/game-client/game-client.port";
 import { createLocalAccountSwitchFixture } from "../src/local-account-switch.fixture";
 import {
   ESI_SCOPE_READ_LOCATION,
@@ -39,9 +40,13 @@ const staticUniverseEnabled =
   switchEnabled && process.env["YOMAWARI_E2E_ACCOUNT_STATIC_UNIVERSE"] === "1";
 const latestSnapshotEnabled =
   staticUniverseEnabled && process.env["YOMAWARI_E2E_ACCOUNT_LATEST_SNAPSHOT"] === "1";
-const switchScopes = preferencesEnabled
-  ? [ESI_SCOPE_READ_LOCATION, ...ANSIBLEX_SCOPES]
-  : [ESI_SCOPE_READ_LOCATION];
+const onlineRosterEnabled =
+  staticUniverseEnabled && process.env["YOMAWARI_E2E_ACCOUNT_ONLINE_ROSTER"] === "1";
+const switchScopes = [
+  ESI_SCOPE_READ_LOCATION,
+  ...(preferencesEnabled ? ANSIBLEX_SCOPES : []),
+  ...(onlineRosterEnabled ? [ESI_SCOPE_READ_ONLINE] : []),
+];
 // This fixture exercises the real HTTP handler and storage with only local synthetic auth.
 // Deny external Node fetch even when the map normally asks for public ESI data.
 if (accountFixture || process.env["YOMAWARI_E2E_OFFLINE"] === "1") {
@@ -153,12 +158,25 @@ if (preferencesEnabled) {
     },
   });
 }
+let bravoOnlineReads = 0;
 const local = switchEnabled ? null : createLocalApp(container, options);
 const app =
   local?.app ??
   createLocalAccountSwitchFixture(container, {
     ...options,
     ...(staticUniverseEnabled ? { experimentalStaticUniverseMap: true } : {}),
+    ...(onlineRosterEnabled
+      ? {
+          experimentalRosterOnline: {
+            isOnline(id, token) {
+              if (id === 90000001 && token === "fixture-access-a") return Promise.resolve(true);
+              if (id === 90000002 && token === "fixture-access-b")
+                return Promise.resolve(++bravoOnlineReads === 1);
+              return Promise.reject(new Error("Fixture grant and presence mismatched"));
+            },
+          },
+        }
+      : {}),
     ...(latestSnapshotEnabled ? { experimentalLatestSnapshot: feedState } : {}),
     ...(preferencesEnabled
       ? { experimentalSharedSettings: true, experimentalCharacterAnsiblex: true }

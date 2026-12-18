@@ -40,6 +40,49 @@ describe("AuthApiClient", () => {
     expect(fetchFn).toHaveBeenCalledWith("/api/v1/sessions/current/characters", undefined);
   });
 
+  it("requires the explicit bound static-map capability and validates online marker snapshots", async () => {
+    const base = {
+      ...loggedIn,
+      rosterAvailable: true,
+      selectionGeneration: 0,
+      onlineRosterLocationsAvailable: true,
+    };
+    const unverified = await new AuthApiClient(answering(200, base)).me();
+    expect(unverified).toMatchObject({ kind: "ok" });
+    if (unverified.kind === "ok")
+      expect(unverified.value).not.toHaveProperty("onlineRosterLocationsAvailable");
+    const verified = { ...base, staticUniverseMapAvailable: true };
+    expect(await new AuthApiClient(answering(200, verified)).me()).toEqual({
+      kind: "ok",
+      value: verified,
+    });
+
+    const marker = { characterId: 90000001, characterName: "Test Pilot", systemId: 30000142 };
+    const body = { observedAt: "2026-12-18T12:00:00.000Z", markers: [marker] };
+    const fetchFn = answering(200, { ...body, unexpected: "ignored" });
+    const controller = new AbortController();
+    expect(await new AuthApiClient(fetchFn).onlineRosterLocations(controller.signal)).toEqual({
+      kind: "ok",
+      value: body,
+    });
+    expect(fetchFn.mock.calls[0]?.[0]).toBe("/api/v1/sessions/current/online-locations");
+    expect(fetchFn.mock.calls[0]?.[1]?.cache).toBe("no-store");
+    expect(fetchFn.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    for (const malformed of [
+      { ...body, observedAt: "later" },
+      { ...body, markers: [{ ...marker, systemId: 0 }] },
+      { ...body, markers: [marker, marker] },
+      {
+        ...body,
+        markers: Array.from({ length: 9 }, (_, i) => ({ ...marker, characterId: i + 1 })),
+      },
+    ]) {
+      expect(
+        await new AuthApiClient(answering(200, malformed)).onlineRosterLocations(controller.signal),
+      ).toEqual({ kind: "error", code: "internal" });
+    }
+  });
+
   it("starts Add with POST and rejects a malformed absolute redirect response", async () => {
     const redirect = "https://login.eveonline.com/v2/oauth/authorize?state=test";
     const fetchFn = answering(202, { redirect });

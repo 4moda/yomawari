@@ -2,10 +2,12 @@ import { isApiErrorResponse } from "@yomawari/shared/api-error";
 import {
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
+  AUTH_ONLINE_ROSTER_LOCATIONS_PATH,
   AUTH_ROSTER_PATH,
   AUTH_SELECT_CHARACTER_PATH,
   type AuthAddCharacterStartResponse,
   type AuthMeResponse,
+  type AuthOnlineRosterLocationsResponse,
   type AuthRosterResponse,
   type AuthSelectCharacterRequest,
 } from "@yomawari/shared/auth";
@@ -25,6 +27,7 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
     characterAnsiblexAvailable: z.literal(true).optional().catch(undefined),
     staticUniverseMapAvailable: z.literal(true).optional().catch(undefined),
     latestSnapshotAvailable: z.literal(true).optional().catch(undefined),
+    onlineRosterLocationsAvailable: z.literal(true).optional().catch(undefined),
     session: z
       .object({
         characterId: z.number().int().positive(),
@@ -43,6 +46,7 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
       characterAnsiblexAvailable,
       staticUniverseMapAvailable,
       latestSnapshotAvailable,
+      onlineRosterLocationsAvailable,
       ...me
     }) => {
       const verified =
@@ -57,6 +61,9 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
         ...(verified && sharedSettingsAvailable ? { sharedSettingsAvailable } : {}),
         ...(verified && characterAnsiblexAvailable ? { characterAnsiblexAvailable } : {}),
         ...(verified && staticUniverseMapAvailable ? { staticUniverseMapAvailable } : {}),
+        ...(verified && staticUniverseMapAvailable && onlineRosterLocationsAvailable
+          ? { onlineRosterLocationsAvailable }
+          : {}),
         ...(verified && staticUniverseMapAvailable && latestSnapshotAvailable
           ? { latestSnapshotAvailable }
           : {}),
@@ -69,6 +76,21 @@ const rosterSchema: z.ZodType<AuthRosterResponse> = z.object({
   activeCharacterId: characterId,
   characters: z.array(z.object({ characterId, characterName: z.string().nullable() })),
 });
+const onlineRosterSchema: z.ZodType<AuthOnlineRosterLocationsResponse> = z.object({
+  observedAt: z.iso.datetime(),
+  markers: z
+    .array(
+      z.object({
+        characterId,
+        characterName: z.string().nullable(),
+        systemId: z.number().int().positive(),
+      }),
+    )
+    .max(8)
+    .refine(
+      (markers) => new Set(markers.map((marker) => marker.characterId)).size === markers.length,
+    ),
+});
 const addCharacterSchema: z.ZodType<AuthAddCharacterStartResponse> = z.object({
   redirect: z.url(),
 });
@@ -77,9 +99,11 @@ const addCharacterSchema: z.ZodType<AuthAddCharacterStartResponse> = z.object({
 export class AuthApiClient implements AuthApi {
   constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
 
-  async me(): Promise<ApiResult<AuthMeResponse>> {
+  async me(signal?: AbortSignal): Promise<ApiResult<AuthMeResponse>> {
     try {
-      const response = await this.fetchFn(AUTH_ME_PATH);
+      const response = signal
+        ? await this.fetchFn(AUTH_ME_PATH, { signal })
+        : await this.fetchFn(AUTH_ME_PATH);
       const body: unknown = await response.json();
       if (isApiErrorResponse(body)) return { kind: "error", code: body.error.code };
       const parsed = authMeSchema.safeParse(body);
@@ -87,6 +111,24 @@ export class AuthApiClient implements AuthApi {
       return { kind: "ok", value: parsed.data };
     } catch {
       // The server is down, or the body is not JSON.
+      return { kind: "error", code: "internal" };
+    }
+  }
+
+  async onlineRosterLocations(
+    signal: AbortSignal,
+  ): Promise<ApiResult<AuthOnlineRosterLocationsResponse>> {
+    try {
+      const response = await this.fetchFn(AUTH_ONLINE_ROSTER_LOCATIONS_PATH, {
+        cache: "no-store",
+        signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+      });
+      if (!response.ok) return { kind: "error", code: "internal" };
+      const parsed = onlineRosterSchema.safeParse(await response.json());
+      return parsed.success
+        ? { kind: "ok", value: parsed.data }
+        : { kind: "error", code: "internal" };
+    } catch {
       return { kind: "error", code: "internal" };
     }
   }

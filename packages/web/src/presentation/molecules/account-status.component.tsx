@@ -5,13 +5,13 @@ import { characterPortraitUrl } from "../../domain/portrait-url.service";
 import type { AuthApi } from "../../application/auth-api.port";
 import { sessionKey, type AuthState } from "../hooks/use-auth.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
-import { AccountRoster } from "./account-roster.component";
+import { AccountRoster, type SwitchPilot } from "./account-roster.component";
 import styles from "./account-status.module.scss";
 
 interface AccountStatusProps {
   state: AuthState;
   rosterApi?: AuthApi;
-  switchPilot?: { readonly generation: number; readonly onStarting: () => void };
+  switchPilot?: SwitchPilot;
   /** While true, the log out button is disabled. */
   loggingOut: boolean;
   /** Resolves to whether the session ended. */

@@ -4,6 +4,7 @@ const switchPath = "/api/v1/sessions/current/active-character";
 const switchFixture = process.env["YOMAWARI_E2E_ACCOUNT_SWITCH"] === "1";
 const latestSnapshotFixture = process.env["YOMAWARI_E2E_ACCOUNT_LATEST_SNAPSHOT"] === "1";
 const staticUniverseFixture = process.env["YOMAWARI_E2E_ACCOUNT_STATIC_UNIVERSE"] === "1";
+const onlineRosterFixture = process.env["YOMAWARI_E2E_ACCOUNT_ONLINE_ROSTER"] === "1";
 const preferencesFixture = process.env["YOMAWARI_E2E_ACCOUNT_PREFERENCES"] === "1";
 const rosterFixture = process.env["YOMAWARI_E2E_ACCOUNT_ROSTER"] === "1";
 
@@ -429,7 +430,11 @@ test("uses the real static universe with guarded fixture locations, not a Feed",
   baseURL,
 }) => {
   test.skip(
-    !switchFixture || !staticUniverseFixture || preferencesFixture || latestSnapshotFixture,
+    !switchFixture ||
+      !staticUniverseFixture ||
+      preferencesFixture ||
+      latestSnapshotFixture ||
+      onlineRosterFixture,
     "Requires the isolated static-universe switch fixture",
   );
   await keepRequestsLocal(page, baseURL);
@@ -710,4 +715,64 @@ test("shows unclassified SQLite snapshots with selected-character gate distances
     "/data/universe.json",
     latestPath,
   ]);
+});
+
+test("keeps verified online roster icons through an in-place switch then removes lost proof", async ({
+  page,
+  baseURL,
+}) => {
+  test.skip(
+    !switchFixture || !staticUniverseFixture || !onlineRosterFixture,
+    "Requires offline online-roster fixture",
+  );
+  await keepRequestsLocal(page, baseURL);
+  await page.context().routeWebSocket("**/*", (socket) => socket.close());
+  const onlinePath = "/api/v1/sessions/current/online-locations";
+  const isOnlineRoster = (url: string) => new URL(url).pathname === onlinePath;
+  let presenceRequests = 0;
+  page.on("request", (request) => {
+    if (isOnlineRoster(request.url())) presenceRequests += 1;
+  });
+  await page.goto("/");
+  await page.getByRole("link", { name: /log in/i }).click();
+  const marker = page.getByTestId("pilot-marker");
+  await expect(marker).toHaveCount(1);
+  await expect(marker.filter({ hasText: "Test Pilot" })).toHaveCount(1);
+  await page.getByLabel("Characters: Test Pilot").click();
+  await addSecond(page);
+  await expect(marker).toHaveCount(2);
+  await expect(marker.filter({ hasText: "Second Pilot" })).toHaveCount(1);
+  const cookie = await currentCookie(page);
+  presenceRequests = 0;
+  const markerNode = await marker.filter({ hasText: "Test Pilot" }).elementHandle();
+
+  await page.getByLabel("Characters: Test Pilot").click();
+  await page.getByRole("button", { name: "Switch to Second Pilot" }).click();
+  await expect(page.getByLabel("Characters: Second Pilot")).toBeFocused();
+  await expect(page.getByText("Current location: Amarr")).toBeVisible();
+  await expect(marker).toHaveCount(2);
+  expect(await markerNode.evaluate((node) => node.isConnected)).toBe(true);
+  expect(await currentCookie(page)).toBe(cookie);
+  expect(presenceRequests).toBe(0);
+
+  // Real fixture now reports the Second Pilot offline, despite selected Location still existing.
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(marker).toHaveCount(1);
+  await expect(marker.filter({ hasText: "Test Pilot" })).toHaveCount(1);
+  await expect(page.getByText("Current location: Amarr")).toBeVisible();
+
+  await page.route(
+    (url) => isOnlineRoster(url.href),
+    (route) => route.abort(),
+  );
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(marker).toHaveCount(0);
+  await expect(page.getByText("Current location: Amarr")).toBeVisible();
+  await page.getByRole("button", { name: "Log out", exact: true }).click();
+  await expect(page.getByRole("link", { name: /log in/i })).toBeVisible();
+  await expect(marker).toHaveCount(0);
 });

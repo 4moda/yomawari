@@ -28,9 +28,12 @@ function callbackFailed(): boolean {
 
 type RosterState = AuthRosterResponse | "loading" | "failed";
 
-interface SwitchPilot {
+export interface SwitchPilot {
   readonly generation: number;
   readonly onStarting: () => void;
+  readonly verifySelection?: (characterId: number, generation: number) => Promise<boolean>;
+  readonly focusAfterSelection?: boolean;
+  readonly onUncertain?: () => void;
 }
 
 function pilotNotice() {
@@ -67,6 +70,10 @@ export function AccountRoster({
   const active = useRef(false);
   const inFlight = useRef(false);
   const summary = useRef<HTMLElement>(null);
+  const focusAfterSelection = switchPilot?.focusAfterSelection === true;
+  useEffect(() => {
+    if (focusAfterSelection) summary.current?.focus();
+  }, [focusAfterSelection]);
 
   useEffect(() => {
     active.current = true;
@@ -129,11 +136,20 @@ export function AccountRoster({
     inFlight.current = true;
     setSwitching(true);
     switchPilot.onStarting();
+    const stillActive = () => active.current;
     const result = await api
       .selectCharacter({ characterId, generation: switchPilot.generation })
       .catch(() => "failed" as const);
-    if (!active.current) return;
+    if (!stillActive()) return;
     // Even a lost response may have committed. Do not restore the old location or replay.
+    if (result === "selected" && switchPilot.verifySelection) {
+      if (await switchPilot.verifySelection(characterId, switchPilot.generation)) return;
+      if (!stillActive()) return;
+      switchPilot.onUncertain?.();
+      reloadSelection("failed");
+      return;
+    }
+    switchPilot.onUncertain?.();
     reloadSelection(result);
   }
 

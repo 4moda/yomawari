@@ -40,6 +40,42 @@ afterEach(() => {
 });
 
 describe("local pilot Location snapshots", () => {
+  it("discards the old actor proof immediately if the map shell stays mounted through ABA", async () => {
+    const { current, auth, wrapper } = setup();
+    const other = { ...session, characterId: 90000002 };
+    let finishBravo = () => {};
+    current
+      .mockResolvedValueOnce({ kind: "ok", value: { systemId: 30000142 } })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishBravo = () => {
+              resolve({ kind: "ok", value: { systemId: 30002187 } });
+            };
+          }),
+      )
+      .mockResolvedValueOnce({ kind: "ok", value: { systemId: 30000143 } });
+    const hook = renderHook(
+      ({ actor, generation }) => usePilotLocation(actor, generation, false, auth),
+      { wrapper, initialProps: { actor: session, generation: 0 } },
+    );
+    await waitFor(() => {
+      expect(hook.result.current.location).toMatchObject({ systemId: 30000142 });
+    });
+    hook.rerender({ actor: other, generation: 1 });
+    expect(hook.result.current.location.kind).toBe("waiting");
+    hook.rerender({ actor: session, generation: 2 });
+    expect(hook.result.current.location.kind).toBe("waiting");
+    await waitFor(() => {
+      expect(hook.result.current.location).toMatchObject({ systemId: 30000143 });
+    });
+    await act(async () => {
+      finishBravo();
+      await Promise.resolve();
+    });
+    expect(hook.result.current.location).toMatchObject({ systemId: 30000143 });
+  });
+
   it("discards a delayed earlier result even on the same mounted browser document", async () => {
     const { current, auth, wrapper, setVisibility, me } = setup();
     let older = () => {};

@@ -605,14 +605,16 @@ function UniverseSvg({
   const ringed = useMemo(() => systems.find(({ id }) => id === selected), [systems, selected]);
   const playerId = player.status === "located" ? player.systemId : null;
   const here = useMemo(() => systems.find(({ id }) => id === playerId), [systems, playerId]);
-  const marked = useMemo(
-    () =>
-      pilots.flatMap((pilot) => {
-        const system = systems.find(({ id }) => id === pilot.systemId);
-        return system === undefined ? [] : [{ pilot, system }];
-      }),
-    [systems, pilots],
-  );
+  const marked = useMemo(() => {
+    const countBySystem = new Map<number, number>();
+    return pilots.flatMap((pilot) => {
+      const system = systems.find(({ id }) => id === pilot.systemId);
+      if (system === undefined) return [];
+      const stackIndex = countBySystem.get(pilot.systemId) ?? 0;
+      countBySystem.set(pilot.systemId, stackIndex + 1);
+      return [{ pilot, system, stackIndex }];
+    });
+  }, [systems, pilots]);
   // For the zoom's listeners, which are set up once. With no known place there is nothing to
   // follow, so a drag then leaves the user's choice alone.
   const followRef = useRef({ following: false, onFollowingChange });
@@ -1238,8 +1240,9 @@ function UniverseSvg({
             ))}
             <MapNames names={names} />
             {/* On top, so that nothing hides a pilot of the viewer's. */}
-            {marked.map(({ pilot, system }) => (
+            {marked.map(({ pilot, system, stackIndex }) => (
               <PilotMarker
+                stackIndex={stackIndex}
                 raised={markers.some(
                   ({ report, detailed }) =>
                     detailed && newestEnemies(report) !== null && report.systemId === system.id,
