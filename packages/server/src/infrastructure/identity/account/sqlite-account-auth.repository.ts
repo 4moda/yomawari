@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { toAccountId, type AccountId } from "@yomawari/shared/domain/identity/account.entity";
@@ -13,6 +14,7 @@ import type {
 } from "../../../application/identity/add-character-intent.port";
 import type { SsoLogin } from "../../../application/identity/eve-sso.port";
 import type { RefreshTokenProtector } from "../../../application/identity/refresh-token-protector.port";
+import { ensureSqliteAccountGrantTable } from "./sqlite-account-grant.loader";
 import { SqliteAccountRepository } from "./sqlite-account.repository";
 
 const FAILED = "Unable to read or store local account authorization.";
@@ -47,13 +49,8 @@ export class SqliteAccountAuthRepository
       expires_at_ms INTEGER NOT NULL,
       FOREIGN KEY (session_id, account_id)
         REFERENCES account_sessions (session_id, account_id) ON DELETE CASCADE
-    );
-    CREATE TABLE IF NOT EXISTS account_character_grants (
-      character_id INTEGER PRIMARY KEY REFERENCES account_character_claims (character_id),
-      character_name TEXT NOT NULL,
-      scopes_json TEXT NOT NULL,
-      protected_refresh_token TEXT
     );`);
+    ensureSqliteAccountGrantTable(db);
   }
 
   /** Persist a fresh server-issued session binding; never overwrite a session ID. */
@@ -184,9 +181,9 @@ export class SqliteAccountAuthRepository
           this.db
             .prepare(
               `INSERT INTO account_character_grants
-            (character_id, character_name, scopes_json, protected_refresh_token) VALUES (?, ?, ?, ?)`,
+            (character_id, character_name, scopes_json, protected_refresh_token, revision) VALUES (?, ?, ?, ?, ?)`,
             )
-            .run(verified.characterId, characterName, JSON.stringify(scopes), stored);
+            .run(verified.characterId, characterName, JSON.stringify(scopes), stored, randomUUID());
           return undefined;
         },
       );
