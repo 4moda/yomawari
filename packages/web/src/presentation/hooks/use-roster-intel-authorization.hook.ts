@@ -11,6 +11,7 @@ interface Authorized {
   readonly members: AuthRosterResponse["characters"];
   readonly channels: readonly string[];
   readonly minutes: number;
+  readonly alertJumps: number;
 }
 
 type Proof = Authorized | "checking" | "unavailable";
@@ -105,6 +106,7 @@ export function useRosterIntelAuthorization(
           members: roster.value.characters,
           channels: saved.value.intelChannels,
           minutes: saved.value.reportMinutes,
+          alertJumps: saved.value.alertJumps,
         });
         expiry = setTimeout(fail, remaining);
       } finally {

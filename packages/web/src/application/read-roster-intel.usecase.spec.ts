@@ -71,6 +71,7 @@ it("filters before opening and returns one jointly attributed report with increm
   const { scan, requesting, listing, reader } = setup(files);
   const first = {
     kind: "ok",
+    newlyAppendedIds: [],
     reports: [
       {
         id: 1,
@@ -96,6 +97,7 @@ it("filters before opening and returns one jointly attributed report with increm
   files.set(alpha, bytes(a + later + "\r\n"));
   expect(await scan()).toEqual({
     kind: "ok",
+    newlyAppendedIds: [2],
     reports: [
       {
         id: 2,
@@ -242,7 +244,7 @@ it("bounds retained stream history and drops expired rows on the next explicit r
   if (first.kind === "ok") expect(first.reports).toHaveLength(50);
   expect(await scan()).toEqual(first);
   current += 16 * 60_000;
-  expect(await scan()).toEqual({ kind: "ok", reports: [] });
+  expect(await scan()).toEqual({ kind: "ok", reports: [], newlyAppendedIds: [] });
 });
 
 it("reads only the capped header and latest complete tail of a large eligible file", async () => {
@@ -251,4 +253,43 @@ it("reads only the capped header and latest complete tail of a large eligible fi
   const { scan } = setup(new Map([[alpha, file]]));
   expect(await scan()).toMatchObject({ kind: "ok", reports: [{ observerIds: [90000001] }] });
   expect(ranges.mock.calls.map(([start = 0, end = 0]) => end - start)).toEqual([4_096, 32_768]);
+});
+
+it("offers only newly appended event IDs, not baseline, late copies or detected rotation", async () => {
+  const row = (count: number) => line.replace("+2", "+" + String(count)) + "\r\n";
+  const a = heading("Pilot Alpha");
+  const b = heading("Pilot Bravo");
+  const baseline = row(2);
+  const files = new Map([
+    [alpha, bytes(a + baseline)],
+    [bravo, bytes(b + baseline)],
+  ]);
+  const { scan } = setup(files);
+  expect(await scan()).toMatchObject({ kind: "ok", newlyAppendedIds: [] });
+
+  const live = row(3);
+  files.set(alpha, bytes(a + baseline + live));
+  expect(await scan()).toMatchObject({
+    kind: "ok",
+    newlyAppendedIds: [2],
+    reports: [{ id: 1 }, { id: 2, observerIds: [90000001] }],
+  });
+  files.set(bravo, bytes(b + baseline + live));
+  expect(await scan()).toMatchObject({
+    kind: "ok",
+    newlyAppendedIds: [],
+    reports: [{ id: 1 }, { id: 2, observerIds: [90000001, 90000002] }],
+  });
+
+  // Simultaneous baseline copy from a newly attached file disqualifies this occurrence.
+  const fresh = row(4);
+  const rotatedBravo = "Intel_20261218_100002_90000002.txt";
+  files.set(alpha, bytes(a + baseline + live + fresh));
+  files.set(rotatedBravo, bytes(b + fresh));
+  expect(await scan()).toMatchObject({ kind: "ok", newlyAppendedIds: [] });
+
+  files.set(alpha, bytes(a + row(5))); // Observable truncation.
+  expect(await scan()).toMatchObject({ kind: "ok", newlyAppendedIds: [] });
+  files.set(alpha, bytes(a + row(5) + "filler\r\n".repeat(5_000) + row(6))); // Skipped backlog.
+  expect(await scan()).toMatchObject({ kind: "ok", newlyAppendedIds: [] });
 });

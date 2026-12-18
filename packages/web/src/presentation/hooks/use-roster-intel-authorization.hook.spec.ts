@@ -17,7 +17,7 @@ const chars = [
   { characterId: 101, characterName: "A" },
   { characterId: 102, characterName: "B" },
 ];
-const authorized = { members: chars, channels: ["Verified Intel"], minutes: 15 };
+const authorized = { members: chars, channels: ["Verified Intel"], minutes: 15, alertJumps: 5 };
 const meValue = (session: AuthSession) => ({
   kind: "ok" as const,
   value: { loginAvailable: true, browserIntelAvailable: true as const, session },
