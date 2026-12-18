@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import type { KillmailFilesController } from "../presentation/activity/killmail-files.controller";
 import type { AuthController } from "../presentation/identity/auth.controller";
-import { createKillmailFileRoutes } from "./killmail-files.routes";
+import { createKillmailFileRoutes, createLatestKillmailFileRoute } from "./killmail-files.routes";
 
 /** Creates the Node HTTP server before any listeners are exposed. */
 export function createNodeHttpServer(app: Hono, hostname: string) {
@@ -25,41 +25,62 @@ export function mountKillmailFiles(
   secureCookies: boolean,
 ): void {
   for (const route of createKillmailFileRoutes(files)) {
-    app.get(route.path, async (c) => {
-      const name = `${secureCookies ? "__Host-" : ""}yomawari_session`;
-      const session = await auth.authenticate({ login: undefined, session: getCookie(c, name) });
-      if (session.characterId === null) {
-        if (session.clearSession) {
-          setCookie(c, name, "", {
-            httpOnly: true,
-            sameSite: "Lax",
-            path: "/",
-            secure: secureCookies,
-            maxAge: 0,
-          });
-        }
-        c.header("Cache-Control", "no-store");
-        return c.json(apiError("unauthorized", "Login required"), 401);
-      }
-      const file = route.read(c.req.param());
-      if (file === null) return c.json(apiError("notFound", "File not found"), 404);
-      const json = JSON.stringify(file);
-      c.header("Cache-Control", route.cache);
-      if (route.cache !== "no-cache, no-store") {
-        const etag = `"${createHash("sha256").update(json).digest("hex")}"`;
-        c.header("ETag", etag);
-        if (
-          c.req
-            .header("if-none-match")
-            ?.split(",")
-            .some((tag) => tag.trim().replace(/^W\//, "") === etag || tag.trim() === "*")
-        ) {
-          return c.body(null, 304);
-        }
-      }
-      c.header("Content-Type", "application/json");
-      c.header("Content-Encoding", "gzip");
-      return c.body(new Uint8Array(gzipSync(json)));
-    });
+    mountKillmailFile(app, route, auth, secureCookies);
   }
+}
+
+/** The isolated account core can serve only the latest snapshot, not historical files. */
+export function mountLatestKillmailFile(
+  app: Hono,
+  files: Pick<KillmailFilesController, "latestKillmails">,
+  auth: Pick<AuthController, "authenticate">,
+  secureCookies: boolean,
+): void {
+  mountKillmailFile(app, createLatestKillmailFileRoute(files), auth, secureCookies, true);
+}
+
+function mountKillmailFile(
+  app: Hono,
+  route: ReturnType<typeof createKillmailFileRoutes>[number],
+  auth: Pick<AuthController, "authenticate">,
+  secureCookies: boolean,
+  noStoreOnFailure = false,
+): void {
+  app.get(route.path, async (c) => {
+    if (noStoreOnFailure) c.header("Cache-Control", "no-store");
+    const name = `${secureCookies ? "__Host-" : ""}yomawari_session`;
+    const session = await auth.authenticate({ login: undefined, session: getCookie(c, name) });
+    if (session.characterId === null) {
+      if (session.clearSession) {
+        setCookie(c, name, "", {
+          httpOnly: true,
+          sameSite: "Lax",
+          path: "/",
+          secure: secureCookies,
+          maxAge: 0,
+        });
+      }
+      c.header("Cache-Control", "no-store");
+      return c.json(apiError("unauthorized", "Login required"), 401);
+    }
+    const file = route.read(c.req.param());
+    if (file === null) return c.json(apiError("notFound", "File not found"), 404);
+    const json = JSON.stringify(file);
+    c.header("Cache-Control", route.cache);
+    if (route.cache !== "no-cache, no-store") {
+      const etag = `"${createHash("sha256").update(json).digest("hex")}"`;
+      c.header("ETag", etag);
+      if (
+        c.req
+          .header("if-none-match")
+          ?.split(",")
+          .some((tag) => tag.trim().replace(/^W\//, "") === etag || tag.trim() === "*")
+      ) {
+        return c.body(null, 304);
+      }
+    }
+    c.header("Content-Type", "application/json");
+    c.header("Content-Encoding", "gzip");
+    return c.body(new Uint8Array(gzipSync(json)));
+  });
 }

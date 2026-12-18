@@ -1,13 +1,16 @@
 import { once } from "node:events";
+import type { Server } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import {
   AUTH_CALLBACK_PATH,
   AUTH_LOGIN_PATH,
+  AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
   AUTH_ROSTER_PATH,
   AUTH_SELECT_CHARACTER_PATH,
 } from "@yomawari/shared/auth";
+import { startSession } from "@yomawari/shared/domain/identity/session.entity";
 import { JumpGraph } from "@yomawari/shared/domain/cartography/jump-graph.service";
 import { createSolarSystem } from "@yomawari/shared/domain/cartography/solar-system.entity";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
@@ -21,6 +24,9 @@ import {
 } from "./application/cartography/ansiblex-source.port";
 import { JUMP_GRAPH_TOKEN } from "./application/cartography/star-map.port";
 import { EVE_SSO_TOKEN } from "./application/identity/eve-sso.port";
+import { HISTORY_INTERVAL_MS } from "./application/activity/killmail-files.port";
+import type { FeedPosition } from "./application/activity/killmail-feed.port";
+import { SESSION_REPOSITORY_TOKEN } from "./application/identity/session-repository.port";
 import { SESSION_SECRETS_TOKEN } from "./application/identity/session-secrets.port";
 import {
   GET_PLAYER_LOCATION_USECASE_TOKEN,
@@ -29,9 +35,11 @@ import {
 import { ESI_SCOPE_READ_LOCATION } from "./application/location/location-source.port";
 import { registerSqliteStorage } from "./composition/sqlite.registry";
 import { Container } from "./di/container";
+import { R2z2StateRepository } from "./infrastructure/activity/r2z2-state.repository";
 import { NodeSessionSecrets } from "./infrastructure/identity/session-secrets.client";
 import { createLocalAccountHost } from "./local-account-core";
 
+const LATEST = "/killmails/v1/latest.json";
 const WEB_ORIGIN = "http://127.0.0.1:4173";
 const A = toCharacterId(101);
 const B = toCharacterId(102);
@@ -126,6 +134,70 @@ function fixture(db: DatabaseSync) {
   return { container, revoke };
 }
 
+async function listenLocally(server: Server) {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Missing loopback port");
+  const base = "http://127.0.0.1:" + String(address.port);
+  return (path: string, options?: RequestInit) => {
+    const headers = new Headers(options?.headers);
+    headers.set("Connection", "close");
+    return fetch(base + path, { ...options, redirect: "manual", headers });
+  };
+}
+
+type LoopbackRequest = Awaited<ReturnType<typeof listenLocally>>;
+
+async function loginAsA(request: LoopbackRequest) {
+  const login = await request(AUTH_LOGIN_PATH);
+  expect(login.status).toBe(302);
+  const pendingState = new URL(login.headers.get("location") ?? "").searchParams.get("state");
+  const callback = await request(`${AUTH_CALLBACK_PATH}?code=a&state=${pendingState ?? ""}`, {
+    headers: { Cookie: cookie(login, "yomawari_login") },
+  });
+  expect(callback.status).toBe(302);
+  expect(callback.headers.get("location")).toBe(WEB_ORIGIN + "/");
+  const session = cookie(callback, "yomawari_session");
+  return session;
+}
+
+async function addAndSelectB(request: LoopbackRequest, headers: Record<string, string>) {
+  const add = await request(AUTH_ROSTER_PATH, { method: "POST", headers });
+  expect(add.status).toBe(202);
+  const addBody: unknown = await add.json();
+  if (
+    typeof addBody !== "object" ||
+    addBody === null ||
+    !("redirect" in addBody) ||
+    typeof addBody.redirect !== "string"
+  )
+    throw new Error("Missing synthetic Add redirect");
+  const addState = new URL(addBody.redirect).searchParams.get("state") ?? "";
+  const linked = await request(`${AUTH_CALLBACK_PATH}?code=b&state=${addState}`, { headers });
+  expect(linked.headers.get("location")).toBe(WEB_ORIGIN + "/");
+  expect(linked.headers.getSetCookie().every((line) => !line.startsWith("yomawari_session="))).toBe(
+    true,
+  );
+  const selected = await request(AUTH_SELECT_CHARACTER_PATH, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ characterId: B, generation: 0 }),
+  });
+  expect(selected.status).toBe(204);
+  expect(selected.headers.getSetCookie()).toEqual([]);
+}
+
+async function close(server: Server) {
+  if (server.listening) {
+    await new Promise<void>((resolve) => {
+      server.close(() => {
+        resolve();
+      });
+    });
+  }
+}
+
 describe("explicit local account HTTP host", () => {
   it("uses only the narrow selected-character core over real loopback HTTP", async () => {
     const db = new DatabaseSync(":memory:");
@@ -139,25 +211,8 @@ describe("explicit local account HTTP host", () => {
     try {
       expect(server.listening).toBe(false);
       expect(server.listenerCount("upgrade")).toBe(0);
-      server.listen(0, "127.0.0.1");
-      await once(server, "listening");
-      const address = server.address();
-      if (!address || typeof address === "string") throw new Error("Missing loopback port");
-      const base = "http://127.0.0.1:" + String(address.port);
-      const request = (path: string, options?: RequestInit) => {
-        const headers = new Headers(options?.headers);
-        headers.set("Connection", "close");
-        return fetch(base + path, { ...options, redirect: "manual", headers });
-      };
-      const login = await request(AUTH_LOGIN_PATH);
-      expect(login.status).toBe(302);
-      const pendingState = new URL(login.headers.get("location") ?? "").searchParams.get("state");
-      const callback = await request(`${AUTH_CALLBACK_PATH}?code=a&state=${pendingState ?? ""}`, {
-        headers: { Cookie: cookie(login, "yomawari_login") },
-      });
-      expect(callback.status).toBe(302);
-      expect(callback.headers.get("location")).toBe(WEB_ORIGIN + "/");
-      const session = cookie(callback, "yomawari_session");
+      const request = await listenLocally(server);
+      const session = await loginAsA(request);
       const headers = { Cookie: session, Origin: WEB_ORIGIN };
 
       const first = await request(AUTH_ME_PATH, { headers });
@@ -195,29 +250,7 @@ describe("explicit local account HTTP host", () => {
         bridges: [{ from: WEST, to: EAST, kind: "jumpBridge" }],
       });
 
-      const add = await request(AUTH_ROSTER_PATH, { method: "POST", headers });
-      expect(add.status).toBe(202);
-      const addBody: unknown = await add.json();
-      if (
-        typeof addBody !== "object" ||
-        addBody === null ||
-        !("redirect" in addBody) ||
-        typeof addBody.redirect !== "string"
-      )
-        throw new Error("Missing synthetic Add redirect");
-      const addState = new URL(addBody.redirect).searchParams.get("state") ?? "";
-      const linked = await request(`${AUTH_CALLBACK_PATH}?code=b&state=${addState}`, { headers });
-      expect(linked.headers.get("location")).toBe(WEB_ORIGIN + "/");
-      expect(
-        linked.headers.getSetCookie().every((line) => !line.startsWith("yomawari_session=")),
-      ).toBe(true);
-      const selected = await request(AUTH_SELECT_CHARACTER_PATH, {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ characterId: B, generation: 0 }),
-      });
-      expect(selected.status).toBe(204);
-      expect(selected.headers.getSetCookie()).toEqual([]);
+      await addAndSelectB(request, headers);
       expect(await (await request(locationPath(B), { headers })).json()).toEqual({
         systemId: EAST,
       });
@@ -235,6 +268,7 @@ describe("explicit local account HTTP host", () => {
         ["GET", "/api/v1/sovereignties"],
         ["GET", "/universe.json"],
         ["GET", "/killmails/latest.json"],
+        ["GET", LATEST],
         ["GET", "/?v=1&ticket=synthetic"],
         ["GET", "/api/v1/characters/102/contact-lists"],
         ["GET", "/api/v1/characters/102/online-status"],
@@ -253,12 +287,180 @@ describe("explicit local account HTTP host", () => {
       ).toBeUndefined();
       expect(revoke).not.toHaveBeenCalled();
     } finally {
-      if (server.listening)
-        await new Promise<void>((resolve) => {
-          server.close(() => {
-            resolve();
-          });
+      await close(server);
+      db.close();
+    }
+  });
+
+  it("serves only the opt-in latest SQLite snapshot to an active account selection", async () => {
+    const db = new DatabaseSync(":memory:");
+    const feed = new R2z2StateRepository(":memory:");
+    const { container, revoke } = fixture(db);
+    const read = vi.spyOn(feed, "latestKillmails");
+    const server = createLocalAccountHost(container, {
+      webUrl: WEB_ORIGIN,
+      secureCookies: false,
+      experimentalLatestSnapshot: feed,
+    });
+    try {
+      const request = await listenLocally(server);
+      const legacy = container.resolve(SESSION_REPOSITORY_TOKEN);
+      const secrets = container.resolve(SESSION_SECRETS_TOKEN);
+      const legacySecret = secrets.newSecret();
+      const legacySession = startSession({
+        id: secrets.idOf(legacySecret),
+        characterId: A,
+        characterName: "Legacy synthetic A",
+        scopes,
+        refreshToken: null,
+        createdAt: new Date(),
+      });
+      await legacy.put(legacySession);
+      expect(await legacy.getMetadata(legacySession.id)).not.toBeNull();
+
+      const unauthorized = [
+        new Headers(),
+        new Headers({ Cookie: "yomawari_session=" + legacySecret }),
+      ];
+      for (const headers of unauthorized) {
+        const refused = await request(LATEST, { headers });
+        expect(refused.status).toBe(401);
+        expect(refused.headers.get("cache-control")).toBe("no-store");
+        expect(await refused.json()).toEqual({
+          error: { code: "unauthorized", message: "Login required" },
         });
+      }
+      expect(read).not.toHaveBeenCalled();
+
+      const session = await loginAsA(request);
+      const headers = { Cookie: session, Origin: WEB_ORIGIN };
+      const missing = await request(LATEST, { headers });
+      expect(missing.status).toBe(404);
+      expect(missing.headers.get("cache-control")).toBe("no-store");
+      expect(await missing.json()).toEqual({
+        error: { code: "notFound", message: "File not found" },
+      });
+
+      const nowMs = Date.now();
+      const firstWriteMs = nowMs - HISTORY_INTERVAL_MS;
+      const timestamp = new Date(firstWriteMs).toISOString();
+      const position: FeedPosition = {
+        next: 43,
+        older: null,
+        olderGaps: 0,
+        head: 42,
+        oldestMs: firstWriteMs,
+        lastAnswerMs: nowMs,
+        lastAskMs: nowMs,
+        catchingUp: false,
+        tipRetryAtMs: 0,
+        misses: 0,
+        skipped: 0,
+        files: {
+          collectingSinceMs: firstWriteMs,
+          sinceMs: firstWriteMs,
+          oldestMs: firstWriteMs,
+          latestForwardMs: nowMs,
+          forwardGapFromMs: null,
+          backfillGapToMs: null,
+          gaps: [],
+          lastSequence: 42,
+          caughtUpUntilMs: nowMs + 60_000,
+        },
+      };
+      feed.commit(position, false, null, 0, {
+        nowMs: firstWriteMs,
+        entries: [],
+        current: {
+          killmail: {
+            id: 12_345,
+            sequence: 42,
+            systemId: WEST,
+            totalValue: 100,
+            occurredAt: timestamp,
+            publishedAt: timestamp,
+            victim: {
+              characterId: null,
+              corporationId: 77,
+              allianceId: null,
+              shipTypeId: 88,
+              shipGroupId: 99,
+            },
+            attackers: [],
+          },
+          names: { 77: "Sample corporation", 88: "Sample ship" },
+          tickers: { 77: "SMPL" },
+        },
+      });
+      feed.commit(position, false, null, 0, { nowMs, entries: [] });
+      const expected = feed.latestKillmails(nowMs);
+      expect(expected).toMatchObject({
+        v: 1,
+        generatedAt: new Date(nowMs).toISOString(),
+        lastSequence: 42,
+        lastCursor: 43,
+        killmails: [{ id: 12_345, systemId: WEST, cursor: 43 }],
+        names: { 77: "Sample corporation", 88: "Sample ship" },
+      });
+      expect(feed.systemKillmails(WEST)?.killmails).toHaveLength(1);
+      read.mockClear();
+      const snapshot = async () => {
+        const response = await request(LATEST, { headers: { ...headers, "If-None-Match": "*" } });
+        expect(response.status).toBe(200);
+        expect(response.headers.get("cache-control")).toBe("no-cache, no-store");
+        expect(response.headers.get("content-type")).toBe("application/json");
+        expect(response.headers.get("content-encoding")).toBe("gzip");
+        expect(response.headers.get("etag")).toBeNull();
+        const body: unknown = await response.json();
+        expect(body).toEqual(expected);
+      };
+      await snapshot();
+      await addAndSelectB(request, headers);
+      await snapshot();
+      expect(read).toHaveBeenCalledTimes(2);
+
+      for (const [method, path] of [
+        ["GET", "/killmails/v1/latest.json/"],
+        ["GET", "/killmails/latest.json"],
+        ["GET", "/killmails/v1/systems/30000011/history.json"],
+        ["GET", "/data/universe.json"],
+        ["GET", "/package.json"],
+        ["POST", LATEST],
+      ] as const) {
+        expect((await request(path, { method, headers })).status).toBe(404);
+      }
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(server.listenerCount("upgrade")).toBe(0);
+
+      read.mockImplementationOnce(() => {
+        throw new Error("synthetic database details must not escape");
+      });
+      const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const failed = await request(LATEST, { headers });
+        expect(failed.status).toBe(500);
+        expect(failed.headers.get("cache-control")).toBe("no-store");
+        expect(await failed.json()).toEqual({
+          error: { code: "internal", message: "Internal server error" },
+        });
+        expect(errorLog.mock.calls).toEqual([
+          [
+            "HTTP request failed (event=http_unhandled_error, method=GET, route=/killmails/v1/latest.json)",
+          ],
+        ]);
+      } finally {
+        errorLog.mockRestore();
+      }
+      const logout = await request(AUTH_LOGOUT_PATH, { method: "DELETE", headers });
+      expect(logout.status).toBe(204);
+      const revoked = await request(LATEST, { headers });
+      expect(revoked.status).toBe(401);
+      expect(revoked.headers.get("cache-control")).toBe("no-store");
+      expect(read).toHaveBeenCalledTimes(3);
+      expect(revoke).not.toHaveBeenCalled();
+    } finally {
+      await close(server);
+      feed.close();
       db.close();
     }
   });
