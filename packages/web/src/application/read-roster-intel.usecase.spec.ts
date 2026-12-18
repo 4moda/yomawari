@@ -28,7 +28,7 @@ function bytes(text: string) {
   return new Blob([Uint16Array.from({ length: text.length }, (_, i) => text.charCodeAt(i))]);
 }
 
-function setup(files: Map<string, Blob>) {
+function setup(files: Map<string, Blob>, channels = ["Intel"], clock = () => now) {
   const requesting = vi.fn<LogFolder["read"]>(async (fileName) => {
     await Promise.resolve();
     const file = files.get(fileName);
@@ -48,13 +48,13 @@ function setup(files: Map<string, Blob>) {
     read: requesting,
   };
   const dictionary = createIntelDictionary([{ id: toSystemId(30000142), name: "Jita" }], []);
-  const reader = new ReadRosterIntel(folder, new IntelInterpreter(dictionary), () => now);
+  const reader = new ReadRosterIntel(folder, new IntelInterpreter(dictionary), clock);
   const scan = (signal = new AbortController().signal) =>
-    reader.scan(checked, ["Intel"], 15, signal);
-  return { requesting, allowed, listing, scan };
+    reader.scan(checked, channels, 15, signal);
+  return { requesting, allowed, listing, scan, reader };
 }
 
-it("filters before opening and returns independently attributed observations with incremental cursors", async () => {
+it("filters before opening and returns one jointly attributed report with incremental cursors", async () => {
   const a = heading("Pilot Alpha") + line + "\r\n";
   const b = heading("Pilot Bravo") + line + "\r\n";
   const wrong = bytes(heading("Pilot Bravo") + line + "\r\n");
@@ -68,37 +68,137 @@ it("filters before opening and returns independently attributed observations wit
       bytes(a),
     ]),
   ]);
-  const { scan, requesting, listing } = setup(files);
-  const first = await scan();
-  expect(first).toEqual({
+  const { scan, requesting, listing, reader } = setup(files);
+  const first = {
     kind: "ok",
-    reports: [90000001, 90000002].map((observerId) => ({
-      observerId,
-      systemId: 30000142,
-      status: "sighting",
-      count: 2,
-      observedAt: "2026-12-18T10:04:20Z",
-    })),
-  });
+    reports: [
+      {
+        id: 1,
+        observerIds: [90000001, 90000002],
+        systemId: 30000142,
+        status: "sighting",
+        count: 2,
+        observedAt: "2026-12-18T10:04:20Z",
+      },
+    ],
+  };
+  const output = await scan();
+  expect(output).toEqual(first);
+  for (const value of [output, reader]) {
+    expect(JSON.stringify(value)).not.toMatch(/Private Speaker|PRIVATE-BODY|"key"/);
+  }
   expect(listing).toHaveBeenCalledOnce();
   expect(requesting.mock.calls.map(([name]) => name)).toEqual([alpha, bravo, bad]);
   expect(ranges).toHaveBeenCalledOnce();
-  expect(await scan()).toEqual({ kind: "ok", reports: [] });
+  expect(await scan()).toEqual(first);
   files.set(alpha, bytes(a + later));
-  expect(await scan()).toEqual({ kind: "ok", reports: [] });
+  expect(await scan()).toEqual(first);
   files.set(alpha, bytes(a + later + "\r\n"));
   expect(await scan()).toEqual({
     kind: "ok",
     reports: [
       {
-        observerId: 90000001,
+        id: 2,
+        observerIds: [90000001],
         systemId: 30000142,
         status: "clear",
         count: null,
         observedAt: "2026-12-18T10:04:21Z",
       },
+      ...first.reports,
     ],
   });
+});
+
+it("pairs repetitions by occurrence and adds late attribution without replacing the event", async () => {
+  const a = heading("Pilot Alpha") + (line + "\r\n").repeat(2);
+  const b = heading("Pilot Bravo") + line + "\r\n";
+  const files = new Map([[alpha, bytes(a)]]);
+  const { scan } = setup(files);
+  expect(await scan()).toMatchObject({
+    kind: "ok",
+    reports: [
+      { id: 1, observerIds: [90000001] },
+      { id: 2, observerIds: [90000001] },
+    ],
+  });
+  files.set(bravo, bytes(b));
+  expect(await scan()).toMatchObject({
+    kind: "ok",
+    reports: [
+      { id: 1, observerIds: [90000001, 90000002] },
+      { id: 2, observerIds: [90000001] },
+    ],
+  });
+  files.set(bravo, bytes(b + line + "\r\n"));
+  expect(await scan()).toMatchObject({
+    kind: "ok",
+    reports: [
+      { id: 1, observerIds: [90000001, 90000002] },
+      { id: 2, observerIds: [90000001, 90000002] },
+    ],
+  });
+});
+
+it("does not combine distinct exact authors, contents or verified channel identities", async () => {
+  const intelHeader = (listener: string, id: string) =>
+    `  Channel ID: ${id}\r\n` + heading(listener);
+  const other = otherChannel.replace("90000001", "90000002");
+  const files = new Map([
+    [alpha, bytes(intelHeader("Pilot Alpha", "player_1") + line + "\r\n")],
+    [
+      bravo,
+      bytes(
+        intelHeader("Pilot Bravo", "player_1") +
+          line.replace("Private Speaker", "A Different Speaker") +
+          "\r\n" +
+          line.replace("PRIVATE-BODY", "Different body") +
+          "\r\n",
+      ),
+    ],
+    [
+      other,
+      bytes(
+        intelHeader("Pilot Bravo", "player_2").replace(
+          "Channel Name: Intel",
+          "Channel Name: Private",
+        ) +
+          line +
+          "\r\n",
+      ),
+    ],
+    [bad, bytes(intelHeader("Pilot Alpha", "player_2") + line + "\r\n")],
+    ["Intel_20261218_100001_90000002.txt", bytes(heading("Pilot Bravo") + line + "\r\n")],
+    [
+      "Intel_20261218_100002_90000001.txt",
+      bytes("  Channel ID: player_1\r\n" + intelHeader("Pilot Alpha", "player_1") + line + "\r\n"),
+    ],
+    [
+      "Intel_20261218_100003_90000001.txt",
+      bytes(intelHeader("Pilot Alpha", "\u0007bad") + line + "\r\n"),
+    ],
+    [
+      "Intel_20261218_100004_90000001.txt",
+      bytes(intelHeader("Pilot Alpha", "    ") + line + "\r\n"),
+    ],
+  ]);
+  const { scan } = setup(files, ["Intel", "Private"]);
+  // The explicitly identified player_2 event is shared across verified labels; player_1 and
+  // the name-only source remain separate. The malformed headers publish nothing.
+  const output = await scan();
+  expect(output).toMatchObject({
+    kind: "ok",
+    reports: [
+      { id: 1, observerIds: [90000001] },
+      { id: 2, observerIds: [90000002] },
+      { id: 3, observerIds: [90000002] },
+      { id: 4, observerIds: [90000002, 90000001] },
+      { id: 5, observerIds: [90000002] },
+    ],
+  });
+  expect(JSON.stringify(output)).not.toMatch(
+    /Private Speaker|PRIVATE-BODY|Different body|player_[12]|"key"/,
+  );
 });
 
 it("stops before any file read when permission or the matching file cap fails", async () => {
@@ -128,7 +228,20 @@ it("does not commit cursor or report if permission is lost, or an authorization 
     return file;
   });
   expect(await scan(abort.signal)).toEqual({ kind: "stale" });
-  expect(await scan()).toMatchObject({ kind: "ok", reports: [{ observerId: 90000001 }] });
+  const result = await scan();
+  expect(result).toMatchObject({ kind: "ok", reports: [{ id: 1, observerIds: [90000001] }] });
+  expect(await scan()).toEqual(result);
+});
+
+it("bounds retained stream history and drops expired rows on the next explicit read", async () => {
+  let current = now;
+  const contents = heading("Pilot Alpha") + (line + "\r\n").repeat(55);
+  const { scan } = setup(new Map([[alpha, bytes(contents)]]), ["Intel"], () => current);
+  const first = await scan();
+  expect(first.kind).toBe("ok");
+  if (first.kind === "ok") expect(first.reports).toHaveLength(50);
+  expect(await scan()).toEqual(first);
+  current += 16 * 60_000;
   expect(await scan()).toEqual({ kind: "ok", reports: [] });
 });
 
@@ -136,6 +249,6 @@ it("reads only the capped header and latest complete tail of a large eligible fi
   const file = bytes(heading("Pilot Alpha") + "filler\r\n".repeat(5_000) + line + "\r\n");
   const ranges = vi.spyOn(file, "slice");
   const { scan } = setup(new Map([[alpha, file]]));
-  expect(await scan()).toMatchObject({ kind: "ok", reports: [{ observerId: 90000001 }] });
+  expect(await scan()).toMatchObject({ kind: "ok", reports: [{ observerIds: [90000001] }] });
   expect(ranges.mock.calls.map(([start = 0, end = 0]) => end - start)).toEqual([4_096, 32_768]);
 });

@@ -7,7 +7,6 @@ import { useTranslation } from "react-i18next";
 import type { AuthApi } from "../../application/auth-api.port";
 import {
   ReadRosterIntel,
-  ROSTER_INTEL_REPORT_LIMIT,
   type RosterIntelReport,
 } from "../../application/read-roster-intel.usecase";
 import { useUniverse } from "../hooks/use-universe.hook";
@@ -20,7 +19,6 @@ interface Authorized {
   readonly minutes: number;
 }
 
-type Item = RosterIntelReport & { readonly id: number };
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium" });
 
 /** Manual, read-only and explicitly opted in. Never connects to the normal Intel sender. */
@@ -54,12 +52,11 @@ export function RosterIntelPreview({
   const [checked, setChecked] = useState<readonly number[]>([]);
   const [observations, setObservations] = useState<{
     reader: ReadRosterIntel;
-    items: readonly Item[];
+    items: readonly RosterIntelReport[];
   } | null>(null);
   const [problem, setProblem] = useState<"permission" | "limit" | "read" | null>(null);
   const [busy, setBusy] = useState(false);
   const scan = useRef<AbortController | null>(null);
-  const nextId = useRef(0);
   const reader = useMemo(() => {
     if (folder === null || systems === null) return null;
     const dictionary = createIntelDictionary(
@@ -124,9 +121,7 @@ export function RosterIntelPreview({
   const names = useMemo(() => new Map(systems?.map(({ id, name }) => [id, name])), [systems]);
   const items =
     authorized && observations && observations.reader === reader && !logs.needsPermission
-      ? observations.items.filter(({ observerId }) =>
-          selected.some(({ characterId }) => characterId === observerId),
-        )
+      ? observations.items
       : [];
 
   async function read() {
@@ -148,13 +143,10 @@ export function RosterIntelPreview({
         setObservations(null);
         return;
       }
-      const added = result.reports.map((report) => ({ ...report, id: ++nextId.current }));
-      setObservations((prior) => ({
+      setObservations({
         reader,
-        items: [...added, ...(prior?.reader === reader ? prior.items : [])]
-          .sort((a, b) => b.observedAt.localeCompare(a.observedAt))
-          .slice(0, ROSTER_INTEL_REPORT_LIMIT),
-      }));
+        items: result.reports,
+      });
     } finally {
       scan.current = null;
       setBusy(false);
@@ -247,12 +239,12 @@ export function RosterIntelPreview({
       </button>
       {status && <p role="status">{t(status)}</p>}
       <ol>
-        {items.map(({ id, observerId, systemId, observedAt, status: kind, count }) => {
-          const observer = selected.find(
-            ({ characterId }) => characterId === observerId,
-          )?.characterName;
+        {items.map(({ id, observerIds, systemId, observedAt, status: kind, count }) => {
+          const observers = selected
+            .filter(({ characterId }) => observerIds.includes(characterId))
+            .map(({ characterName }) => characterName);
           const system = names.get(systemId);
-          if (observer === undefined || system === undefined) return null;
+          if (observers.length === 0 || system === undefined) return null;
           const label =
             kind === "sighting"
               ? "auth.rosterIntelSighting"
@@ -261,7 +253,7 @@ export function RosterIntelPreview({
                 : "auth.rosterIntelNotVisible";
           return (
             <li key={id}>
-              {observer}
+              {observers.join(", ")}
               {" · "}
               {system}
               {" · "}
