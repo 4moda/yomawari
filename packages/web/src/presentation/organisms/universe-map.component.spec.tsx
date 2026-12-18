@@ -524,7 +524,7 @@ describe("UniverseMap", () => {
     expect((500 - after.y) / after.k).toBeCloseTo(centreY, 6);
   });
 
-  // jsdom has no matchMedia, so the zoom moves at once, as with reduced motion.
+  // The test browser prefers reduced motion, so the zoom moves at once.
   it("zooms by one button step for one wheel notch: 100 px or 3 lines", () => {
     const { svg, layer } = show();
 

@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 /** Too narrow for two columns side by side. The same width is in split-view.module.scss. */
 const NARROW = "(max-width: 799px)";
 
-// jsdom has no matchMedia: the window counts as wide there.
+// Without matchMedia, the window counts as wide.
 function subscribe(onChange: () => void): () => void {
   if (typeof matchMedia !== "function") return () => {};
   const query = matchMedia(NARROW);

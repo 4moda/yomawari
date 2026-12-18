@@ -8,6 +8,7 @@ describe("useNarrowWindow", () => {
   });
 
   it("counts the window as wide without matchMedia", () => {
+    vi.stubGlobal("matchMedia", undefined);
     const { result } = renderHook(() => useNarrowWindow());
 
     expect(result.current).toBe(false);
