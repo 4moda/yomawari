@@ -1,6 +1,6 @@
 import type { UniverseSystem } from "@yomawari/shared/universe";
 import { PictureInPicture2 } from "lucide-react";
-import { memo, useId, useMemo, useState } from "react";
+import { memo, type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type FeedFilter, feedEntries, sightingKeys } from "../../domain/report-feed.service";
 import { ageMinutes } from "../../domain/report.value";
@@ -39,7 +39,10 @@ const FRESH_MS = 10_000;
 const NO_FRESH: ReadonlySet<number> = new Set();
 
 /** A fresh batch survives clock, standing and status updates without new sightings. */
-function useFresh({ loaded, intelPending, now, records, reports }: Reports): ReadonlySet<number> {
+function useFresh(
+  { loaded, intelPending, records, reports }: Reports,
+  feed: RefObject<HTMLElement | null>,
+): ReadonlySet<number> {
   const kills = useMemo(() => (loaded ? sightingKeys([], records) : null), [loaded, records]);
   const intel = useMemo(
     () => (loaded && !intelPending ? sightingKeys(reports, []) : null),
@@ -49,7 +52,6 @@ function useFresh({ loaded, intelPending, now, records, reports }: Reports): Rea
     kills,
     intel,
     fresh: NO_FRESH,
-    until: 0,
   });
 
   // Track each source's first answer as its baseline; late Intel must not hide a new live kill.
@@ -66,10 +68,24 @@ function useFresh({ loaded, intelPending, now, records, reports }: Reports): Rea
       kills,
       intel,
       fresh: !loaded ? NO_FRESH : fresh.size > 0 ? fresh : seen.fresh,
-      until: !loaded ? 0 : fresh.size > 0 ? now + FRESH_MS : seen.until,
     });
   }
-  return now < seen.until ? seen.fresh : NO_FRESH;
+
+  const { fresh } = seen;
+  useEffect(() => {
+    if (fresh === NO_FRESH) return;
+    // The visible Feed may be in a popup/PiP while the main page and its polling are hidden.
+    const owner = feed.current?.ownerDocument.defaultView;
+    if (!owner) return;
+    const timer = owner.setTimeout(() => {
+      setSeen((current) => (current.fresh === fresh ? { ...current, fresh: NO_FRESH } : current));
+    }, FRESH_MS);
+    return () => {
+      owner.clearTimeout(timer);
+    };
+  }, [feed, fresh]);
+
+  return fresh;
 }
 
 /**
@@ -77,7 +93,7 @@ function useFresh({ loaded, intelPending, now, records, reports }: Reports): Rea
  * know (still loading, left out, old data) and never that anywhere is safe. Only the list scrolls;
  * the controls and notes above it stay in sight.
  *
- * Everything comes in as props and it uses no window or document of its own, so it can also be
+ * It uses its rendered element to find the right window, so it can also be
  * drawn into another window (ADR 0016).
  *
  * Memoized: the page renders on every key typed into its search, and a full feed is slow to draw.
@@ -94,7 +110,8 @@ export const ReportFeed = memo(function ReportFeed({
 }: ReportFeedProps) {
   const { t } = useTranslation();
   const headingId = useId();
-  const fresh = useFresh(state);
+  const feed = useRef<HTMLElement>(null);
+  const fresh = useFresh(state, feed);
   const { reports, now, minutes, loaded, failed, historyFrom, truncated, personalized } = state;
   const { blockedUntil } = state;
   const { records } = state;
@@ -111,7 +128,7 @@ export const ReportFeed = memo(function ReportFeed({
   );
 
   return (
-    <section className={styles.feed} aria-labelledby={headingId}>
+    <section ref={feed} className={styles.feed} aria-labelledby={headingId}>
       <div className={styles.top}>
         <h2 id={headingId} className={styles.heading}>
           {t("feed.heading")}
