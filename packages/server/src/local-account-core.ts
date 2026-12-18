@@ -8,6 +8,7 @@ import { startSession } from "@yomawari/shared/domain/identity/session.entity";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { JUMP_BRIDGES_PATH, JUMP_BRIDGES_SYNC_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCATION_PATH } from "@yomawari/shared/location";
+import type { KillmailFiles } from "./application/activity/killmail-files.port";
 import { AccountGrantTokenUseCase } from "./application/identity/account-grant-token.usecase";
 import { EVE_SSO_TOKEN } from "./application/identity/eve-sso.port";
 import { redeemVerifiedLogin } from "./application/identity/login.usecase";
@@ -27,7 +28,7 @@ import {
   statusOf,
 } from "./handler/api.routes";
 import { createHttpHandler } from "./handler/http.handler";
-import { createNodeHttpServer } from "./handler/local-http.handler";
+import { createNodeHttpServer, mountLatestKillmailFile } from "./handler/local-http.handler";
 import {
   SqliteAccountAuthRepository,
   type LocalAccountSelection,
@@ -47,6 +48,7 @@ export type LocalAccountCoreOptions = Pick<AppAuth, "webUrl" | "secureCookies"> 
   readonly experimentalSharedSettings?: true;
   readonly experimentalCharacterAnsiblex?: true;
   readonly experimentalStaticUniverseMap?: true;
+  readonly experimentalLatestSnapshot?: Pick<KillmailFiles, "latestKillmails">;
 };
 
 /** Explicit isolated local core. It does not resolve or mount the default app/transport. */
@@ -58,6 +60,7 @@ export function createLocalAccountCore(
     experimentalSharedSettings,
     experimentalCharacterAnsiblex,
     experimentalStaticUniverseMap,
+    experimentalLatestSnapshot,
   }: LocalAccountCoreOptions,
 ) {
   const sso = container.resolve(EVE_SSO_TOKEN);
@@ -315,10 +318,14 @@ export function createLocalAccountCore(
       },
     },
   ];
-  return createHttpHandler(routes, { webOrigin: new URL(webUrl).origin });
+  const app = createHttpHandler(routes, { webOrigin: new URL(webUrl).origin });
+  if (experimentalLatestSnapshot !== undefined) {
+    mountLatestKillmailFile(app, experimentalLatestSnapshot, auth, secureCookies);
+  }
+  return app;
 }
 
-/** Returns an unbound Node HTTP server. Only an explicit caller may listen; no upgrades/files. */
+/** Returns an unbound Node HTTP server. Only an explicit caller may listen; no upgrades. */
 export function createLocalAccountHost(container: Container, options: LocalAccountCoreOptions) {
   return createNodeHttpServer(createLocalAccountCore(container, options), "127.0.0.1");
 }
