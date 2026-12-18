@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { AuthApi } from "../../application/auth-api.port";
 import { useLocationApi } from "../providers/location-api.provider";
 
-type PilotLocation =
+export type PilotLocation =
   | { readonly kind: "waiting" | "unknown" }
   | { readonly kind: "located"; readonly systemId: number; readonly observedAt: number };
 const WAITING: PilotLocation = { kind: "waiting" };
@@ -19,9 +19,11 @@ export function usePilotLocation(
   {
     sharedSettings = false,
     characterAnsiblex = false,
+    staticUniverseMap = false,
   }: {
     readonly sharedSettings?: boolean;
     readonly characterAnsiblex?: boolean;
+    readonly staticUniverseMap?: boolean;
   } = {},
 ) {
   const locationApi = useLocationApi();
@@ -54,7 +56,8 @@ export function usePilotLocation(
             me.value.session?.characterId !== characterId ||
             me.value.session.createdAt !== createdAt ||
             (me.value.sharedSettingsAvailable === true) !== sharedSettings ||
-            (me.value.characterAnsiblexAvailable === true) !== characterAnsiblex
+            (me.value.characterAnsiblexAvailable === true) !== characterAnsiblex ||
+            (me.value.staticUniverseMapAvailable === true) !== staticUniverseMap
           ) {
             window.location.reload();
             return;
@@ -89,6 +92,7 @@ export function usePilotLocation(
     generation,
     locationApi,
     sharedSettings,
+    staticUniverseMap,
     switching,
   ]);
 

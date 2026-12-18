@@ -271,6 +271,8 @@
     "switchLocation": "Current location: system {{id}}",
     "switchLocationSource": "Location source: ESI",
     "switchSyntheticReports": "Sample reports only. No live Feed, standings or Intel.",
+    "switchStaticMapLocation": "Current location: {{name}}",
+    "switchStaticMapOnly": "Map and current location only. Feed, standings and Intel are not available in this preview.",
     "sharedSettingsTitle": "Shared Settings preview",
     "savedAlertSound": "Saved alert sound preference",
     "sharedSettingsHelp": "This preference is shared across linked characters. This preview does not play or change alerts.",

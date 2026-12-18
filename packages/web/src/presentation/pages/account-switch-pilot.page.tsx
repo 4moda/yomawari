@@ -12,7 +12,8 @@ import { useTranslation } from "react-i18next";
 import { jumpDistances } from "../../domain/jump-distance.service";
 import type { Auth } from "../hooks/use-auth.hook";
 import { useFeedFilter } from "../hooks/use-feed-filter.hook";
-import { usePilotLocation } from "../hooks/use-pilot-location.hook";
+import { usePilotLocation, type PilotLocation } from "../hooks/use-pilot-location.hook";
+import { useUniverse, type UniverseState } from "../hooks/use-universe.hook";
 import { SharedSettingsPreview } from "../molecules/shared-settings-preview.component";
 import { AnsiblexSettingsPanel } from "../organisms/ansiblex-settings.component";
 import { useJumpBridgesApi } from "../providers/jump-bridges-api.provider";
@@ -24,7 +25,7 @@ import styles from "./account-switch-pilot.module.scss";
 
 const PILOT_FEED_KEY = "yomawari.local-switch-preview.feed-filter";
 
-/** An opt-in local proof: only presentational map and Feed, no live app data flow. */
+/** Explicit local account preview; it never mounts the ordinary app data flow. */
 export function AccountSwitchPilotPage({
   auth,
   session,
@@ -37,27 +38,17 @@ export function AccountSwitchPilotPage({
   const { t } = useTranslation();
   const [pending, setPending] = useState(false);
   const [logoutFailed, setLogoutFailed] = useState(false);
-  const [reports] = useState(() => pilotReports(Date.now()));
-  const [picked, setPicked] = useState<number | null>(null);
-  const [filter, changeFilter] = useFeedFilter(PILOT_FEED_KEY);
   const me = auth.state.status === "ok" ? auth.state.value : null;
   const sharedSettings = me?.sharedSettingsAvailable === true;
   const characterAnsiblex = me?.characterAnsiblexAvailable === true;
+  const staticUniverseMap = me?.staticUniverseMapAvailable === true;
   const { location, selectionVerified } = usePilotLocation(
     session,
     generation,
     pending || auth.loggingOut,
     auth.rosterApi,
-    { sharedSettings, characterAnsiblex },
+    { sharedSettings, characterAnsiblex, staticUniverseMap },
   );
-  const known =
-    location.kind === "located" && PILOT_SYSTEMS.has(location.systemId) ? location : null;
-  const systemId = known?.systemId ?? null;
-  const distances = useMemo(
-    () => (systemId === null ? null : jumpDistances(PILOT_UNIVERSE.stargates, systemId)),
-    [systemId],
-  );
-
   return (
     <AppShellTemplate
       header={
@@ -83,43 +74,90 @@ export function AccountSwitchPilotPage({
       }
     >
       {logoutFailed && <p role="alert">{t("auth.logoutFailed")}</p>}
-      <p role="status">
-        {known !== null
-          ? `${t("auth.switchLocation", { id: known.systemId })} · ${t("auth.switchLocationSource")}`
-          : location.kind === "waiting"
-            ? t("auth.switchLocationChecking")
-            : t("auth.switchLocationUnavailable")}
-      </p>
+      {staticUniverseMap ? (
+        <StaticUniversePreview session={session} location={location} />
+      ) : (
+        <SyntheticMapAndFeed session={session} location={location} />
+      )}
+      {selectionVerified && sharedSettings && (
+        <SharedSettingsPreview characterId={session.characterId} />
+      )}
+      {selectionVerified && characterAnsiblex && (
+        <PilotAnsiblex characterId={session.characterId} />
+      )}
+    </AppShellTemplate>
+  );
+}
+
+interface PreviewLocationProps {
+  readonly session: AuthSession;
+  readonly location: PilotLocation;
+}
+
+function StaticUniversePreview({ session, location }: PreviewLocationProps) {
+  const { t } = useTranslation();
+  const universe = useUniverse();
+  const [picked, setPicked] = useState<number | null>(null);
+  const system =
+    universe.status === "ok" && location.kind === "located"
+      ? universe.value.systems.find(({ id }) => id === location.systemId)
+      : undefined;
+  const known = system !== undefined && location.kind === "located" ? location : null;
+  const systemId = known?.systemId ?? null;
+  const centreOn = useMemo(() => (systemId === null ? null : { id: systemId }), [systemId]);
+
+  return (
+    <>
+      <PreviewLocationStatus
+        waiting={location.kind === "waiting" || (known === null && universe.status === "loading")}
+        label={
+          system === undefined ? null : t("auth.switchStaticMapLocation", { name: system.name })
+        }
+      />
+      <p>{t("auth.switchStaticMapOnly")}</p>
+      <div className={styles.map}>
+        <PreviewMap
+          universe={universe}
+          session={session}
+          known={known}
+          picked={picked}
+          onPick={setPicked}
+          centreOn={centreOn}
+        />
+      </div>
+    </>
+  );
+}
+
+function SyntheticMapAndFeed({ session, location }: PreviewLocationProps) {
+  const { t } = useTranslation();
+  const [reports] = useState(() => pilotReports(Date.now()));
+  const [picked, setPicked] = useState<number | null>(null);
+  const [filter, changeFilter] = useFeedFilter(PILOT_FEED_KEY);
+  const known =
+    location.kind === "located" && PILOT_SYSTEMS.has(location.systemId) ? location : null;
+  const systemId = known?.systemId ?? null;
+  const distances = useMemo(
+    () => (systemId === null ? null : jumpDistances(PILOT_UNIVERSE.stargates, systemId)),
+    [systemId],
+  );
+
+  return (
+    <>
+      <PreviewLocationStatus
+        waiting={location.kind === "waiting"}
+        label={known === null ? null : t("auth.switchLocation", { id: known.systemId })}
+      />
       <p>{t("auth.switchSyntheticReports")}</p>
       <div className={styles.preview}>
         <div className={styles.map}>
-          <UniverseMap
+          <PreviewMap
             universe={{ status: "ok", value: PILOT_UNIVERSE }}
-            persistView={false}
-            selected={picked}
-            centreOn={null}
+            session={session}
+            known={known}
+            picked={picked}
             onPick={setPicked}
-            player={
-              known === null
-                ? { status: "unknown" }
-                : {
-                    status: "located",
-                    source: "esi",
-                    systemId: known.systemId,
-                    observedAt: known.observedAt,
-                  }
-            }
-            pilots={
-              known === null
-                ? []
-                : [
-                    {
-                      characterId: session.characterId,
-                      name: session.characterName,
-                      systemId: known.systemId,
-                    },
-                  ]
-            }
+            centreOn={null}
           />
         </div>
         <div className={styles.feed}>
@@ -134,13 +172,73 @@ export function AccountSwitchPilotPage({
           />
         </div>
       </div>
-      {selectionVerified && sharedSettings && (
-        <SharedSettingsPreview characterId={session.characterId} />
-      )}
-      {selectionVerified && characterAnsiblex && (
-        <PilotAnsiblex characterId={session.characterId} />
-      )}
-    </AppShellTemplate>
+    </>
+  );
+}
+
+function PreviewLocationStatus({
+  waiting,
+  label,
+}: {
+  readonly waiting: boolean;
+  readonly label: string | null;
+}) {
+  const { t } = useTranslation();
+  return (
+    <p role="status">
+      {label !== null
+        ? `${label} · ${t("auth.switchLocationSource")}`
+        : waiting
+          ? t("auth.switchLocationChecking")
+          : t("auth.switchLocationUnavailable")}
+    </p>
+  );
+}
+
+function PreviewMap({
+  universe,
+  session,
+  known,
+  picked,
+  onPick,
+  centreOn,
+}: {
+  readonly universe: UniverseState;
+  readonly session: AuthSession;
+  readonly known: Extract<PilotLocation, { readonly kind: "located" }> | null;
+  readonly picked: number | null;
+  readonly onPick: (id: number) => void;
+  readonly centreOn: { readonly id: number } | null;
+}) {
+  return (
+    <UniverseMap
+      universe={universe}
+      persistView={false}
+      selected={picked}
+      centreOn={centreOn}
+      onPick={onPick}
+      player={
+        known === null
+          ? { status: "unknown" }
+          : {
+              status: "located",
+              source: "esi",
+              systemId: known.systemId,
+              observedAt: known.observedAt,
+            }
+      }
+      pilots={
+        known === null
+          ? []
+          : [
+              {
+                characterId: session.characterId,
+                name: session.characterName,
+                systemId: known.systemId,
+              },
+            ]
+      }
+    />
   );
 }
 
