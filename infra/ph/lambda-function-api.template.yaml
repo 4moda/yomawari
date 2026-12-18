@@ -111,7 +111,7 @@ Rules:
 Resources:
   # Pre-created CloudWatch Logs group for eve-yomawari-${Phase}-api (B6 #183 /
   # B2 #179, Lambda-specific exception co-located in this template; see
-  # docs/cloud/infrastructure-design.md and infra/ph/iam-role-api.template.yaml):
+  # infra/ph/iam-role-api.template.yaml):
   #   - LogGroupName is fixed to /aws/lambda/eve-yomawari-${Phase}-api so the
   #     Phase API Lambda can write log streams without logs:CreateLogGroup.
   #   - RetentionInDays is fixed to 14 days for both dev and prd (no retention
@@ -144,8 +144,7 @@ Resources:
         - Key: Service
           Value: yomawari
 
-  # Phase-scoped API Lambda function (docs/cloud/infrastructure-design.md,
-  # docs/cloud/architecture.md, ADR 0020, ADR 0021):
+  # Phase-scoped API Lambda function:
   #   - DependsOn: ApiLogGroup ensures the pre-created log group exists before
   #     ApiFunction while retaining Lambda's default log group behavior.
   #   - FunctionName is fixed to eve-yomawari-${Phase}-api to match the exact

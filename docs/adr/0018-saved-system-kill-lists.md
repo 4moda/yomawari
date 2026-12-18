@@ -25,7 +25,7 @@
 
 ## クラウドに移る時に、ほかに要るもの
 
-- **一覧の保存先:** 使い捨てや複数のインスタンスでは、手元のファイル（`var/yomawari.sqlite`）は残らないか、共有されない。`SystemKillListRepository` を DynamoDB・D1・KV などで実装し、`composition/` のレジストリーを替える。期限は `killListExpiresAt`（TTL の属性、KV の `expiration`）。put は条件なしの後勝ちでよい（どの記録も、それだけで正しい `completeUntil` を持つので、古い記録が残っても聞き直しが1回増えるだけ）。
+- **一覧の保存先:** 使い捨てや複数のインスタンスでは、手元のファイル（`var/yomawari.sqlite`）は残らないか、共有されない。`SystemKillListRepository` を 共有ストレージで実装し、`composition/` のレジストリーを替える。期限は `killListExpiresAt`。put は条件なしの後勝ちでよい（どの記録も、それだけで正しい `completeUntil` を持つので、古い記録が残っても聞き直しが1回増えるだけ）。
 - **R2Z2 を読むのは1つだけ:** 制限は IP ごとで、今の位置・締め出し・直近のキルは `~/.yomawari/r2z2-feed.sqlite` とそのロックにある（[ADR 0014](0014-killmail-feed.md)）。常に動く読み手を1つ置き、状態を永続の保存先に移し、ほかのインスタンスはそのキルと `historySince` を読む形にする必要がある。フィードがないインスタンスは、一覧を 5 分ごとに聞き直す（今の `YOMAWARI_KILL_FEED=off` と同じ）。
 - **要求の間隔と締め出し:** `ZkillboardSystemKillsClient` の 1 秒の間隔、429 の待ち、失敗の記憶はプロセスのメモリーにある。複数のインスタンスが同じ IP から聞くなら、これも共有するか、zKillboard に聞くインスタンスを1つにする。
 

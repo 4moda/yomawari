@@ -4,13 +4,13 @@
 
 ## 背景
 
-セッション（11a）、利用者の設定（11b）、Ansiblex（11c）から、サーバーに書いて残すデータができる。今は手元の PC で動かすが、後でクラウド（DynamoDB、または Cloudflare Workers の D1・KV）へ移したい。
+セッション（11a）、利用者の設定（11b）、Ansiblex（11c）から、サーバーに書いて残すデータができる。今は手元の PC で動かすが、後で共有ストレージへ移したい。
 
 ## 決定
 
 - 集約ごとに、リポジトリのポートを application に置く（例: `SessionRepository`）。操作はキーで引く get・put・delete だけにする。
-  - 集約をまたぐ問い合わせ、いくつもの集約をまとめるトランザクション、SQL は、ポートの外に出さない。DynamoDB・D1・KV のどれでも、同じ形で作れるようにするため。
-  - 期限のある集約（セッション）は、期限を過ぎた記録を保存の側が消してよい（DynamoDB の TTL、KV の `expirationTtl` と同じ考え）。期限の判断はドメインが行う。
+  - 集約をまたぐ問い合わせ、いくつもの集約をまとめるトランザクション、SQL は、ポートの外に出さない。別の保存先でも、同じ形で作れるようにするため。
+  - 期限のある集約（セッション）は、期限を過ぎた記録を保存の側が消してよい（保存の TTL 等）。期限の判断はドメインが行う。
 - 手元の実装は、Node の組み込みの `node:sqlite`（`DatabaseSync`）で、1つのファイルに保存する。新しい npm のパッケージは足さない。
   - Node 26.14 では、フラグなしで読み込め、実験的な機能の警告も出ない（2026-12-07 に確かめた）。
   - ファイルの場所は環境変数 `YOMAWARI_DB_PATH` で決め、既定はリポジトリの直下の、git に入らない `var/yomawari.sqlite`（server を組み立てる 11a-2 から読む）。spec は `:memory:` を使う。
@@ -32,7 +32,7 @@
 
 ## 移り方
 
-- DynamoDB: Phase ごとの物理 1 テーブルに、文字列の `pk` / `sk`、`shape`・`body`・`version`、TTL 属性 `ttl`（エポック秒）を置く。[インフラ設計方針](../cloud/infrastructure-design.md) を正とする。セッションは `pk = SESSION#<id>` / `sk = SESSION`。
+- 共有ストレージに差し替える場合も、集約のキー・版・有効期限を扱うリポジトリの契約は変えない。
 - D1: SQLite なので、同じ表をそのまま使える（非同期の API に合わせて infrastructure を書き直す）。
 - KV: キー `<集約の種類>:<id>` に `body` を置き、`expirationTtl` で期限を付ける。
 - どれも、infrastructure のリポジトリと `composition-root.ts`（と `main.ts`）だけを替える。

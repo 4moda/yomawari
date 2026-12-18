@@ -1,5 +1,5 @@
 # The messages of the cloud target (issue #172, proposal under review): the WebSocket event stream
-# to the browser, and the Feed's SNS topic that feeds it. REST: openapi.yaml; the killmail files:
+# to the browser, and the Feed's topic that feeds it. REST: openapi.yaml; the killmail files:
 # openapi-files.yaml. This file references neither: the schemas it shares with openapi-files.yaml
 # (Killmail, KillmailParticipant, KillmailNames, PublishedKillmail) are written in both under
 # the same name, and a CI test keeps them equal (docs/adr/0027). Reasons for the decisions:
@@ -22,7 +22,7 @@ info:
 
     ### 版
     - すべてのメッセージが `v`（形の版）を持ちます。知らない項目と知らない `type` は無視します。
-      知らない `v` は処理せず、失敗にします（SNS の購読では DLQ に残る）。
+      知らない `v` は処理せず、失敗にします（配信用の購読ではデッドレターキューに残る）。
     - 壊す変更は `v` を上げます。定義は openapi.yaml の「版」と同じです。
     - fanout は、今の版と1つ前の版を受けられる形にして、Feed より先にリリースします。
 
@@ -31,14 +31,14 @@ info:
     - 抜けの検出は openapi-files.yaml と同じです。`cursor` と `latest.json.lastCursor` は R2Z2 の生の `sequence` とは別の配信順です。
       `omitted` にも同じカーソルがあります。追加項目のない旧 v1 だけが生の番号を使います。
       `replay: true` の通知は履歴・追いつき処理です。画面に反映しますが、ライブの通知音を鳴らしません。
-    - API Gateway の接続は、最長2時間で切れ、10 分無通信でも切れます（どちらも変えられない）。
+    - クラウドの接続は、最長2時間で切れ、10 分無通信でも切れます（どちらも変えられない）。
       切れたら `GET /api/v1/sessions/current` で URL を取り直し、1、2、4…秒（最長1分）の間隔でつなぎ直します。セッションがなくなっていれば（`session: null`）、知らせが止まったと表示します。
     - ログアウトすると、server はそのセッションの接続を切ります。
     - 画面からは何も送りません（操作は REST）。
 
     ### 大きさ
     - `killmail.observed` の本文は 30 KB までです（WebSocket のフレームは 32 KB、メッセージは
-      128 KB まで。SNS は 256 KB まで）。超える分は、次の通知に分けます。
+      128 KB まで。Feed のトピックは 256 KB まで）。超える分は、次の通知に分けます。
     - 1件だけで 30 KB を超えるキルメールは `omitted` に入れます。画面は、上の規則で `latest.json` を取り直します。
 
     ### 順序（Feed の側）
@@ -49,9 +49,9 @@ servers:
     host: "{host}"
     pathname: /{stage}
     protocol: wss
-    description: API Gateway WebSocket (cloud) or the Node server (local). The URL comes from GET /api/v1/sessions/current
+    description: Hosted WebSocket endpoint or the local Node server. The URL comes from GET /api/v1/sessions/current
     variables:
-      host: { description: The API's execute-api host (cloud) or the local server }
+      host: { description: The hosted WebSocket endpoint or the local server }
       stage: { description: The environment's stage. Not used locally }
     security:
       - $ref: "#/components/securitySchemes/ticket"
@@ -66,9 +66,7 @@ channels:
     address: /
     description: >-
       The event stream to one browser. The URL is the server's host and, in the cloud, the stage
-      (wss://host/{stage}); the API Gateway WebSocket API has no paths, so the version is the v
-      query parameter. Query parameters are signed in the cloud (SigV4 presigned URL via AssumeRole
-      to a dedicated least-privilege IAM role); locally ticket is a short-lived value the server
+      (wss://host/{stage}); the version is the v query parameter rather than part of the path. Query parameters are\n      signed in the cloud; locally ticket is a short-lived value the server
       checks.
     servers:
       - $ref: "#/servers/realtime"
@@ -106,7 +104,7 @@ operations:
   receiveKillmailEvents:
     action: receive
     channel: { $ref: "#/channels/killmailEvents" }
-    summary: Map/Intel receives them through its SQS queue
+    summary: Map/Intel receives them through its queue
 components:
   securitySchemes:
     ticket:
@@ -114,8 +112,7 @@ components:
       in: query
       name: X-Amz-Signature
       description: >-
-        A SigV4 presigned URL made by GET /api/v1/sessions/current via AssumeRole to a dedicated
-        least-privilege IAM role, valid for five minutes to connect. The signed character ID and
+        A signed URL from GET /api/v1/sessions/current, valid for five minutes to connect. The signed character ID and
         session hash identify the connection. Locally the `ticket` value replaces it.
   messages:
     killmailObserved:
