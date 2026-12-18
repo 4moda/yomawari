@@ -18,12 +18,14 @@ export interface CurrentSettings {
  * The logged-in character's settings: read at once, again every minute and when the page is looked
  * at, and tried again after a failure. A save on the settings page shows at once.
  */
-export function useCurrentSettings(characterId: number | null): CurrentSettings {
+export function useCurrentSettings(enabled = true): CurrentSettings {
   const api = useSettingsApi();
-  const { saved } = useSavedSettings();
+  const { owner, saved, isCurrent } = useSavedSettings();
+  const key = owner?.key;
+  const characterId = owner?.characterId;
   // With what was saved last when it was read, to tell which of the two is newer.
   const [read, setRead] = useState<{
-    characterId: number;
+    key: string;
     settings: SettingsDto;
     saved: SettingsDto | null;
   } | null>(null);
@@ -34,24 +36,24 @@ export function useCurrentSettings(characterId: number | null): CurrentSettings 
   }, [saved]);
 
   const reload = useCallback(async () => {
-    if (characterId === null) return null;
+    if (!enabled || key === undefined || characterId === undefined || !isCurrent(key)) return null;
     const saved = lastSaved.current;
     const result = await api.get(characterId).catch(() => null);
-    if (result?.kind !== "ok") return null;
+    if (result?.kind !== "ok" || !isCurrent(key)) return null;
     const settings = result.value;
     // The same object while nothing changed, so that nothing starts again.
     setRead((last) =>
-      last?.characterId === characterId &&
+      last?.key === key &&
       last.saved === saved &&
       JSON.stringify(last.settings) === JSON.stringify(settings)
         ? last
-        : { characterId, settings, saved },
+        : { key, settings, saved },
     );
     return settings;
-  }, [api, characterId]);
+  }, [api, characterId, key, isCurrent, enabled]);
 
   useEffect(() => {
-    if (characterId === null) return;
+    if (!enabled || key === undefined) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let retry = SETTINGS_RETRY_MS;
@@ -75,10 +77,14 @@ export function useCurrentSettings(characterId: number | null): CurrentSettings 
       document.removeEventListener("visibilitychange", onLook);
       window.removeEventListener("focus", onLook);
     };
-  }, [characterId, reload]);
+  }, [key, reload, enabled]);
 
-  const own = read?.characterId === characterId ? read : null;
+  const own = read !== null && read.key === key ? read : null;
   const settings =
-    characterId === null ? null : own?.saved === saved ? own.settings : (saved ?? own?.settings);
+    !enabled || key === undefined
+      ? null
+      : own?.saved === saved
+        ? own.settings
+        : (saved ?? own?.settings);
   return { settings: settings ?? null, reload };
 }

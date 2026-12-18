@@ -1,6 +1,35 @@
 import { expect, mockEventStream, test } from "./support/browser.fixture";
 import { openSearch } from "./support/system-search";
 
+test("opening and reopening settings uses the map's signed-in session", async ({ page }) => {
+  let canCheckSession = true;
+  await page.route("**/api/v1/sessions/current", (route) =>
+    route.request().method() === "GET" && !canCheckSession
+      ? route.fulfill({ status: 503 })
+      : route.continue(),
+  );
+
+  // Real local HTTP and cookies, with the fixture's fake EVE SSO.
+  await page.goto("/");
+  const banner = page.getByRole("banner");
+  await expect(banner).toContainText("Test Pilot");
+  // Settings remains available using the signed-in map even while a fresh session check fails.
+  canCheckSession = false;
+  const settings = banner.getByRole("link", { name: "Settings" });
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+
+  for (let opening = 0; opening < 2; opening += 1) {
+    await settings.click();
+    await expect(dialog.getByRole("button", { name: "Save settings" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Close settings" }).click();
+    await expect(dialog).toBeHidden();
+  }
+
+  await banner.getByRole("button", { name: "Log out" }).click();
+  await expect(page.getByRole("link", { name: "Log in with EVE Online" })).toBeFocused();
+  await expect(settings).toHaveCount(0);
+});
+
 test("the settings dialog edits and saves settings over the map (server mocked)", async ({
   page,
 }) => {

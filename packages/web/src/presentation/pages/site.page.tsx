@@ -1,7 +1,8 @@
 import { AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useAuth, type AuthState } from "../hooks/use-auth.hook";
+import { activeSession, sessionKey, type AuthState } from "../hooks/use-auth.hook";
+import { useAuth } from "../providers/auth-api.provider";
 import { useLoginFailed } from "../hooks/use-login-failed.hook";
 import { AppShellTemplate } from "../templates/app-shell.template";
 import { PAGE_HASH, useLocationHash } from "../hooks/use-location-hash.hook";
@@ -30,8 +31,7 @@ export function SitePage({
   const view = viewForHash(useLocationHash());
   const about = view === "about";
   const auth = useAuth();
-  const session =
-    auth.state.status === "ok" && auth.state.value.loginAvailable ? auth.state.value.session : null;
+  const session = activeSession(auth.state);
   const characterId = session?.characterId ?? null;
   useLayoutEffect(() => {
     setIntelOwner?.(characterId);
@@ -89,9 +89,9 @@ export function SitePage({
   return (
     <>
       <div ref={map} hidden={about}>
-        {signedIn ? (
+        {session !== null ? (
           <AppPage
-            key={characterId}
+            key={sessionKey(session)}
             auth={{ ...auth, logOut }}
             loginFailed={loginFailed}
             pasteEnabled={isAppPage(view)}

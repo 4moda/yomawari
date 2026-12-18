@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import type { AuthMeResponse } from "@yomawari/shared/auth";
-import { useAuthApi } from "../providers/auth-api.provider";
+import type { AuthMeResponse, AuthSession } from "@yomawari/shared/auth";
+import type { AuthApi } from "../../application/auth-api.port";
 
 /** The wait before asking who is logged in again after a failure; it doubles each time. */
 export const AUTH_RETRY_MS = 1_000;
@@ -21,17 +21,24 @@ export interface Auth {
   readonly logOut: () => Promise<boolean>;
 }
 
+export function activeSession(state: AuthState): AuthSession | null {
+  return state.status === "ok" && state.value.loginAvailable ? state.value.session : null;
+}
+
+export function sessionKey(session: AuthSession): string {
+  return `${String(session.characterId)}:${session.createdAt}`;
+}
+
 /**
- * Who is logged in, loaded from the AuthApiProvider, and the log out.
+ * Loads who is logged in once for the provider, and handles log out.
  * A failed load is tried again until it succeeds: the map page stays mounted across pages, so one
  * short outage (a server restart) would otherwise leave it logged out until a reload.
- * The log out's answer is the same body as `me`, so it becomes the state without asking again.
+ * A successful log out clears only the session it started with, without another read.
  * A failed log out keeps the last state: the session may still be there, and the caller says so.
  */
-export function useAuth(): Auth {
-  const api = useAuthApi();
+export function useAuthState(api: AuthApi): Auth {
   const [state, setState] = useState<AuthState>({ status: "loading" });
-  const [loggingOut, setLoggingOut] = useState(false);
+  const [loggingOutFor, setLoggingOutFor] = useState<AuthSession | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -58,7 +65,7 @@ export function useAuth(): Auth {
     };
   }, [api]);
 
-  const session = state.status === "ok" ? state.value.session : null;
+  const session = activeSession(state);
   useEffect(() => {
     if (session === null) return;
     const expiresAt = Date.parse(session.expiresAt);
@@ -86,19 +93,20 @@ export function useAuth(): Auth {
   }, [session]);
 
   const logOut = useCallback(async () => {
-    setLoggingOut(true);
+    if (session === null) return false;
+    const key = sessionKey(session);
+    setLoggingOutFor(session);
     const result = await api.logout().catch(() => null);
-    setLoggingOut(false);
+    setLoggingOutFor((current) => (current === session ? null : current));
     if (result?.kind !== "ok") return false;
-    setState((prev) => ({
-      status: "ok",
-      value: {
-        loginAvailable: prev.status === "ok" ? prev.value.loginAvailable : true,
-        session: null,
-      },
-    }));
+    setState((current) => {
+      const active = activeSession(current);
+      return current.status === "ok" && active !== null && sessionKey(active) === key
+        ? { status: "ok", value: { loginAvailable: current.value.loginAvailable, session: null } }
+        : current;
+    });
     return true;
-  }, [api]);
+  }, [api, session]);
 
-  return { state, loggingOut, logOut };
+  return { state, loggingOut: session !== null && loggingOutFor === session, logOut };
 }

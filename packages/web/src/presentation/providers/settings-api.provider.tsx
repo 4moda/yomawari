@@ -1,32 +1,69 @@
 import type { SettingsDto } from "@yomawari/shared/settings";
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { SettingsApi } from "../../application/settings-api.port";
+import { activeSession, sessionKey } from "../hooks/use-auth.hook";
+import { useAuth } from "./auth-api.provider";
 
 const SettingsApiContext = createContext<SettingsApi | null>(null);
 
 interface SavedSettings {
-  /** The settings last saved in this page; null before any save. */
+  /** Undefined while checking auth, null when signed out. */
+  readonly owner: { readonly characterId: number; readonly key: string } | null | undefined;
+  /** The settings last saved by this session in the page. */
   readonly saved: SettingsDto | null;
-  readonly publish: (settings: SettingsDto) => void;
+  readonly isCurrent: (key: string) => boolean;
+  readonly publish: (key: string, settings: SettingsDto) => void;
 }
 
 const SavedSettingsContext = createContext<SavedSettings | null>(null);
 
-/**
- * Gives every component below it the settings API (main.tsx passes the HTTP client; specs a fake),
- * and tells them of a save, so that the map follows the settings page without a reload.
- */
+/** Shares saves with the map and intel reader without crossing a session boundary. */
 export function SettingsApiProvider({ api, children }: { api: SettingsApi; children: ReactNode }) {
-  const [saved, publish] = useState<SettingsDto | null>(null);
-  const value = useMemo(() => ({ saved, publish }), [saved]);
+  const { state } = useAuth();
+  const session = activeSession(state);
+  const owner =
+    state.status === "loading"
+      ? undefined
+      : session === null
+        ? null
+        : { characterId: session.characterId, key: sessionKey(session) };
+  const key = owner?.key ?? null;
+  const [lastSaved, setLastSaved] = useState<{ key: string; settings: SettingsDto } | null>(null);
+  // A request can finish after the dialog closes; only the committed session may accept it.
+  const active = useRef(key);
+  useLayoutEffect(() => {
+    active.current = key;
+    return () => {
+      active.current = null;
+    };
+  }, [key]);
+
+  const isCurrent = useCallback((of: string) => active.current === of, []);
+  const publish = useCallback(
+    (of: string, settings: SettingsDto) => {
+      if (isCurrent(of)) setLastSaved({ key: of, settings });
+    },
+    [isCurrent],
+  );
+  const saved = lastSaved?.key === key ? lastSaved.settings : null;
   return (
     <SettingsApiContext value={api}>
-      <SavedSettingsContext value={value}>{children}</SavedSettingsContext>
+      <SavedSettingsContext value={{ owner, saved, isCurrent, publish }}>
+        {children}
+      </SavedSettingsContext>
     </SettingsApiContext>
   );
 }
 
-/** What was saved last, and how to tell of a save. Throws without a SettingsApiProvider. */
+/** The current settings owner and how to tell of a save. */
 export function useSavedSettings(): SavedSettings {
   const saved = useContext(SavedSettingsContext);
   if (saved === null) throw new Error("useSavedSettings needs a SettingsApiProvider above it");

@@ -14,6 +14,7 @@ import type { LogFolder, LogFolders } from "../../application/log-folder.port";
 import type { PollTimer } from "../../application/poll-timer.port";
 import { IntelLogSender, type SendReport } from "../../application/send-intel-logs.usecase";
 import { useCurrentSettings } from "../hooks/use-current-settings.hook";
+import { useSavedSettings } from "./settings-api.provider";
 
 export interface IntelLogs {
   /** False in a browser that cannot open folders. */
@@ -33,8 +34,6 @@ export interface IntelLogs {
 }
 
 const IntelLogsContext = createContext<IntelLogs | null>(null);
-// Apart from the state, so that telling who is logged in does not draw the map at each report.
-const CharacterContext = createContext<((characterId: number | null) => void) | null>(null);
 
 const sameReport = (a: SendReport, b: SendReport) =>
   a.sent === b.sent && a.problem === b.problem && a.watching.join("\n") === b.watching.join("\n");
@@ -51,11 +50,12 @@ interface IntelLogsProviderProps {
  * read, whatever page is shown. Sits above the pages so that moving between them changes nothing.
  */
 export function IntelLogsProvider({ folders, api, timer, children }: IntelLogsProviderProps) {
-  const [characterId, setCharacterId] = useState<number | null>(null);
+  const { owner } = useSavedSettings();
+  const characterId = owner?.characterId;
   const [access, setAccess] = useState<{ folder: LogFolder; granted: boolean } | null>(null);
   const [restored, setRestored] = useState(false);
   const [report, setReport] = useState<{ of: IntelLogSender; value: SendReport } | null>(null);
-  const { settings, reload } = useCurrentSettings(characterId);
+  const { settings, reload } = useCurrentSettings(access?.granted === true);
   useEffect(() => {
     if (!folders.supported) return;
     let current = true;
@@ -79,7 +79,7 @@ export function IntelLogsProvider({ folders, api, timer, children }: IntelLogsPr
   const activeSender = useRef<IntelLogSender | null>(null);
   const sender = useMemo(
     () =>
-      access?.granted && characterId !== null
+      access?.granted && characterId !== undefined
         ? new IntelLogSender(
             access.folder,
             api,
@@ -156,11 +156,7 @@ export function IntelLogsProvider({ folders, api, timer, children }: IntelLogsPr
     ...actions,
   };
 
-  return (
-    <CharacterContext value={setCharacterId}>
-      <IntelLogsContext value={value}>{children}</IntelLogsContext>
-    </CharacterContext>
-  );
+  return <IntelLogsContext value={value}>{children}</IntelLogsContext>;
 }
 
 /** The log reading, from the nearest IntelLogsProvider. Throws without one. */
@@ -168,16 +164,4 @@ export function useIntelLogs(): IntelLogs {
   const logs = useContext(IntelLogsContext);
   if (logs === null) throw new Error("useIntelLogs needs an IntelLogsProvider above it");
   return logs;
-}
-
-/** Tells the provider who is logged in: the logs are read only then. */
-export function useIntelLogsFor(characterId: number | null): void {
-  const set = useContext(CharacterContext);
-  if (set === null) throw new Error("useIntelLogsFor needs an IntelLogsProvider above it");
-  useLayoutEffect(() => {
-    set(characterId);
-    return () => {
-      set(null);
-    };
-  }, [set, characterId]);
 }
