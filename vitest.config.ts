@@ -6,6 +6,20 @@ const exclude = [...configDefaults.exclude, "**/e2e/**", "**/*.e2e.ts"];
 
 export default defineConfig({
   test: {
+    reporters: process.env["YOMAWARI_CI_REPORTS"]
+      ? ["default", ["junit", { includeConsoleOutput: false }], "json"]
+      : ["default"],
+    outputFile: {
+      junit: "test-results/unit-tests.xml",
+      json: "test-results/unit-tests.json",
+    },
+    coverage: {
+      provider: "v8",
+      include: ["packages/*/src/**/*.{ts,tsx}"],
+      exclude: ["**/*.spec.{ts,tsx}", "**/*.d.ts"],
+      reporter: ["text", "html", "json-summary", "lcov"],
+      reportOnFailure: true,
+    },
     projects: [
       { test: { name: "server", root: "packages/server", include: ["src/**/*.spec.ts"], exclude } },
       { test: { name: "domain", root: "packages/domain", include: ["src/**/*.spec.ts"], exclude } },
