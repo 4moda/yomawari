@@ -25,7 +25,11 @@ jobs:
           - name: unit-tests
             command: yarn test:ci
           - name: build
-            command: yarn build
+            # The synthetic package is extracted and run offline, never published.
+            command: >-
+              yarn build &&
+              yarn workspace @yomawari/server package:api app-v0.0.0-snapshot.0 &&
+              yarn workspace @yomawari/server package:api:smoke
           - name: api-tests
             command: yarn test:api
     steps:

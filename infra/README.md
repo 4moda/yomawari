@@ -70,6 +70,8 @@ mise exec -- yarn workspace @yomawari/server package:api:smoke
 
 The output is `packages/server/dist/aws-api/api.zip`: ZIP-root `index.mjs` (`index.handler`), bundled AWS SDK, committed `universe.json`, and a `release.txt` tag reported by `/api/health`. For a real release, supply its authorized app tag. The bundle uses JavaScript and Node built-ins; the smoke extracts it into a separate directory and exercises it against fake SDK clients. Fixed ZIP metadata and artifact ordering make repeated builds reproducible with identical inputs and tools.
 
+The existing CI `build` check runs the workspace build, then packages and extracts a validation-only ZIP tagged `app-v0.0.0-snapshot.0`. A failure in any step fails the check. CI does not upload that ZIP, publish a release, or invoke AWS; a pass is not a live readiness check.
+
 For the Lambda stack, pass these inputs explicitly. Use the selected Phase's existing stack Outputs, without CloudFormation Exports or a duplicate SSM entry:
 
 | Lambda stack input | Lambda environment key | Value |
