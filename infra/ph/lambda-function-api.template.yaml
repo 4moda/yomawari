@@ -18,6 +18,34 @@ Parameters:
       Target deployment Phase. Must be passed explicitly ("dev" or "prd") to
       maintain strict Phase isolation with no implicit default.
 
+  WebOrigin:
+    Type: String
+    AllowedPattern: '^https://[^/?#@\s\\]+/?$'
+    ConstraintDescription: Must be an HTTPS origin without credentials, path, query, or fragment.
+    Description: Browser origin for this Phase's web app and EVE SSO callback.
+
+  EveSsoClientId:
+    Type: String
+    AllowedPattern: '^[^\s:]+$'
+    ConstraintDescription: Must be a non-empty public OAuth client ID without spaces or colons.
+    Description: Public EVE SSO client ID for this Phase's registered application.
+
+  DynamoDbTableName:
+    Type: String
+    Description: Exact TableName output of the same-Phase DynamoDB stack.
+
+  SessionRefreshTokenKeyArn:
+    Type: String
+    AllowedPattern: "^arn:[a-z0-9-]+:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    ConstraintDescription: Must be a complete KMS key ARN, not an alias or a key ID.
+    Description: Exact SessionRefreshTokenKeyArn output of the same-Phase KMS stack.
+
+  EveSsoClientSecretArn:
+    Type: String
+    AllowedPattern: "^arn:[a-z0-9-]+:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$"
+    ConstraintDescription: Must be a complete Secrets Manager secret ARN including its generated suffix.
+    Description: Same-Phase EVE client secret reference; never pass the secret value.
+
   ArtifactsBucketName:
     Type: String
     MinLength: 3
@@ -66,6 +94,19 @@ Parameters:
       Explicit positive reserved concurrency cap for the API Lambda function.
       Acts as an infrastructure traffic/abuse guardrail alongside HTTP API
       throttling and AWS Budgets alerts (subject to account concurrency quotas).
+
+Rules:
+  DynamoDbTableMatchesPhase:
+    Assertions:
+      - Assert:
+          Fn::Or:
+            - Fn::And:
+                - Fn::Equals: [{ Ref: Phase }, "dev"]
+                - Fn::Equals: [{ Ref: DynamoDbTableName }, "eve-yomawari-dev-table"]
+            - Fn::And:
+                - Fn::Equals: [{ Ref: Phase }, "prd"]
+                - Fn::Equals: [{ Ref: DynamoDbTableName }, "eve-yomawari-prd-table"]
+        AssertDescription: The DynamoDB TableName output must match the selected Phase.
 
 Resources:
   # Pre-created CloudWatch Logs group for eve-yomawari-${Phase}-api (B6 #183 /
@@ -119,9 +160,9 @@ Resources:
   #     separately; no IAM role or policy is defined in this stack.
   #   - Timeout (25s) stays strictly below API Gateway HTTP API's 29s
   #     integration ceiling so Lambda exits cleanly before a gateway timeout.
-  #   - No Environment variables, secret values, or fake data config are set
-  #     here; production packaging and non-secret env/secret references are
-  #     separate prerequisites.
+  #   - Runtime variables hold public configuration and resolved references only.
+  #     Lambda supplies AWS_REGION. The role must be granted scoped data access
+  #     separately; the client secret value is retrieved only at runtime.
   #   - No AWS::Lambda::Version or AWS::Lambda::Alias is defined in this stack.
   #     The B3 release/publisher workflow owns Version publishing, Canary Alias
   #     weights, and old-version pruning (ADR 0021) to prevent CloudFormation
@@ -145,6 +186,20 @@ Resources:
       Handler: index.handler
       Role:
         Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-${Phase}-api-role"
+      Environment:
+        Variables:
+          YOMAWARI_PHASE:
+            Ref: Phase
+          YOMAWARI_WEB_ORIGIN:
+            Ref: WebOrigin
+          EVE_SSO_CLIENT_ID:
+            Ref: EveSsoClientId
+          YOMAWARI_DYNAMODB_TABLE_NAME:
+            Ref: DynamoDbTableName
+          YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN:
+            Ref: SessionRefreshTokenKeyArn
+          EVE_SSO_CLIENT_SECRET_ARN:
+            Ref: EveSsoClientSecretArn
       Code:
         S3Bucket:
           Ref: ArtifactsBucketName

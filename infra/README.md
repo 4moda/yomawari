@@ -27,7 +27,7 @@ Template parameters, defaults, resources, policies, and outputs are defined in t
 
 Do not apply or expose a stack until its applicable gates are satisfied. Follow the [approved Phase settings](../docs/cloud/infrastructure-design.md#5-スタック間連携と設定管理) and [access boundaries](../docs/cloud/infrastructure-design.md#7-apiwebsocketcloudfront-とアクセス境界).
 
-- **API:** The source can now build and smoke-test the API ZIP offline. [Runtime configuration and data grants](#api-lambda-package) still need wiring and validation in `dev`. Synthetic tests do not establish deployed wiring, IAM permissions, or live AWS behavior.
+- **API:** The source can build and smoke-test the API ZIP offline, and the template maps the [runtime configuration](#api-lambda-package). Scoped data grants, publishing, and live validation in `dev` are still required. Synthetic tests do not establish deployed wiring, IAM permissions, or live AWS behavior.
 - **Logs:** Check for the function's existing log group before creating the Lambda stack. If present, import it or stop; do not delete and recreate it. Before enabling `prd`, confirm in `dev` that the role can create streams and deliver events to the pre-created group without `logs:CreateLogGroup`.
 - **HTTP origin:** Keep the API's default endpoint disabled. An API Gateway regional custom domain is still public; for `dev`, do not create its mapping or DNS record until direct requests are blocked by a verified origin guard. CloudFront Basic Auth alone does not guard the origin.
 - **Fanout:** Before connecting SNS or enabling the Lambda event source, check that `VisibilityTimeout` is at least six times the function timeout plus the maximum batching window, per [AWS Lambda/SQS guidance](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-configure.html). Raise visibility before raising the function timeout. Check the queue retention budget against dwell, retry, and redrive delays; a configured DLQ does not guarantee a message reaches it before source expiry.
@@ -70,12 +70,26 @@ mise exec -- yarn workspace @yomawari/server package:api:smoke
 
 The output is `packages/server/dist/aws-api/api.zip`: ZIP-root `index.mjs` (`index.handler`), bundled AWS SDK, committed `universe.json`, and a `release.txt` tag reported by `/api/health`. For a real release, supply its authorized app tag. The bundle uses JavaScript and Node built-ins; the smoke extracts it into a separate directory and exercises it against fake SDK clients. Fixed ZIP metadata and artifact ordering make repeated builds reproducible with identical inputs and tools.
 
-The existing Lambda template has **no runtime environment bindings**, and its execution role is still **log-only**. A separate reviewed change must supply the following before deploying, scoped to one Phase:
+For the Lambda stack, pass these inputs explicitly. Use the selected Phase's existing stack Outputs, without CloudFormation Exports or a duplicate SSM entry:
 
-- `YOMAWARI_PHASE` (`dev` or `prd`), `YOMAWARI_WEB_ORIGIN` (HTTPS), and `EVE_SSO_CLIENT_ID`.
-- `YOMAWARI_DYNAMODB_TABLE_NAME` from that Phase's `TableName` output and `YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN` from its `SessionRefreshTokenKeyArn` output.
-- `EVE_SSO_CLIENT_SECRET_ARN`: the complete same-Phase Secrets Manager ARN, not the secret value. Lambda supplies `AWS_REGION`.
-- Scoped runtime permissions for that DynamoDB table, KMS key, and Secrets Manager secret, plus publishing the versioned ZIP and promoting a Lambda Version/Alias. No such changes are made by the offline commands.
+| Lambda stack input | Lambda environment key | Value |
+| --- | --- | --- |
+| `Phase` | `YOMAWARI_PHASE` | `dev` or `prd` |
+| `WebOrigin` | `YOMAWARI_WEB_ORIGIN` | HTTPS browser origin for that Phase, without a path |
+| `EveSsoClientId` | `EVE_SSO_CLIENT_ID` | Public ID of that Phase's registered EVE application |
+| `DynamoDbTableName` | `YOMAWARI_DYNAMODB_TABLE_NAME` | DynamoDB stack's `TableName` output |
+| `SessionRefreshTokenKeyArn` | `YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN` | KMS stack's `SessionRefreshTokenKeyArn` output, not an alias |
+| `EveSsoClientSecretArn` | `EVE_SSO_CLIENT_SECRET_ARN` | Complete same-Phase Secrets Manager ARN, including its generated suffix |
+
+The stack rejects a table name that does not match `Phase`. The ARN formats alone cannot prove which Phase owns a key or secret; use the exact references from the selected Phase's configuration, with no fallback. Lambda supplies `AWS_REGION`. The client secret value comes from Secrets Manager at runtime and must never be placed in a template parameter, Lambda environment variable, output, artifact, or log.
+
+The execution role is still **log-only**. Before activating the API, review and grant only the data operations used by the packaged handlers:
+
+- `GetItem`, `PutItem`, `UpdateItem`, and `DeleteItem` on the selected DynamoDB table.
+- `Encrypt` and `Decrypt` on the selected session KMS key, constrained to the runtime's Phase encryption context.
+- `GetSecretValue` for the exact selected Secrets Manager secret ARN.
+
+The publisher still needs to upload the versioned ZIP and publish the Lambda Version and Alias before API Gateway can invoke it. The invoke permission belongs to the HTTP API stack, not the function template. Neither the template source change nor the offline commands apply any of these changes.
 
 ### Template and repository checks
 
