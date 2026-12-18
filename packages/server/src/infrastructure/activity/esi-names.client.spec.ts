@@ -52,6 +52,46 @@ describe("EsiNamesClient", () => {
     expect(fetchFn).toHaveBeenCalledTimes(calls);
   });
 
+  it("returns completed names if the deadline interrupts the rest of a split batch", async () => {
+    const controller = new AbortController();
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response("unknown id", { status: 404 }))
+      .mockResolvedValueOnce(Response.json([rifter]))
+      .mockImplementationOnce(
+        (_url, init) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener(
+              "abort",
+              () => {
+                reject(new Error("lookup cancelled"));
+              },
+              { once: true },
+            );
+          }),
+      )
+      .mockResolvedValueOnce(Response.json([{ id: 2, name: "Another type" }]));
+    const client = new EsiNamesClient(fetchFn);
+    const partial = client.resolveNames([587, 2], controller.signal);
+    try {
+      await vi.waitFor(() => {
+        expect(fetchFn).toHaveBeenCalledTimes(3);
+      });
+    } finally {
+      controller.abort();
+    }
+
+    expect(await partial).toEqual(new Map([[587, "Rifter"]]));
+    expect(fetchFn.mock.calls[2]?.[1]?.signal?.aborted).toBe(true);
+    expect(await client.resolveNames([587, 2])).toEqual(
+      new Map([
+        [587, "Rifter"],
+        [2, "Another type"],
+      ]),
+    );
+    expect(fetchFn.mock.calls[3]?.[1]?.body).toBe("[2]");
+  });
+
   it("stops splitting after too many refusals", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(new Response("{}", { status: 404 })));

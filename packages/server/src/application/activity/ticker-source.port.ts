@@ -13,11 +13,12 @@ export interface TickerSource {
 
   /**
    * The same, but waits a few seconds at most for those not known yet: for an answer that is
-   * asked for once and so cannot fill them in later.
+   * asked for once and so cannot fill them in later. The caller can cut this wait short.
    */
   loadTickers(
     corporationIds: readonly number[],
     allianceIds: readonly number[],
+    signal?: AbortSignal,
   ): Promise<ReadonlyMap<number, string>>;
 }
 

@@ -5,7 +5,10 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { createKillmail } from "@yomawari/shared/domain/activity/killmail.entity";
 import type { FeedEvents, FeedPosition } from "../../application/activity/killmail-feed.port";
-import { PrepareKillmailFiles } from "../../application/activity/prepare-killmail-files.usecase";
+import {
+  FEED_ENRICHMENT_WAIT_MS,
+  PrepareKillmailFiles,
+} from "../../application/activity/prepare-killmail-files.usecase";
 import { RunKillmailFeed } from "../../application/activity/run-killmail-feed.usecase";
 import {
   HISTORY_INTERVAL_MS,
@@ -13,6 +16,7 @@ import {
   type NamedKillmail,
 } from "../../application/activity/killmail-files.port";
 import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
+import { ESI_TYPES_URL, EsiShipGroupsClient } from "./esi-ship-groups.client";
 import { R2z2StateRepository } from "./r2z2-state.repository";
 
 const folder = mkdtempSync(join(tmpdir(), "yomawari-r2z2-"));
@@ -140,6 +144,90 @@ describe("killmail files", () => {
     expect(reopened.systemKillmails(systemId)).toEqual(history);
     expect(reopened.latestKillmails(firstWrite + HISTORY_INTERVAL_MS * 2)?.lastSequence).toBe(50);
     reopened.close();
+  });
+
+  it("commits and broadcasts a live kill without waiting for a stalled optional lookup", async () => {
+    vi.useFakeTimers();
+    const now = firstWrite + 1000;
+    vi.setSystemTime(now);
+    const state = new R2z2StateRepository(":memory:");
+    state.savePosition(filePosition(10));
+    const { occurredAt, ...item } = entry(42, 11, now).killmail;
+    const kill = createKillmail({
+      ...item,
+      occurredAt: new Date(occurredAt),
+      victim: { ...item.victim, shipGroupId: null },
+      attackers: [{ ...item.victim, shipTypeId: 18, shipGroupId: null }],
+    });
+    const file = { kill, sequence: 11, publishedMs: now };
+    const aborted = vi.fn();
+    const fetchFn = vi.fn<typeof fetch>((url, init) => {
+      if (url === ESI_TYPES_URL + "8/") return Promise.resolve(Response.json({ group_id: 9 }));
+      return new Promise((resolve, reject) => {
+        const late = setTimeout(() => {
+          resolve(Response.json({ group_id: 19 }));
+        }, 30_000);
+        init?.signal?.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(late);
+            aborted();
+            reject(new Error("lookup cancelled"));
+          },
+          { once: true },
+        );
+      });
+    });
+    const snapshots: ReturnType<R2z2StateRepository["latestKillmails"]>[] = [];
+    const publish = vi.fn<FeedEvents["publish"]>(() => {
+      snapshots.push(state.latestKillmails(Date.now()));
+    });
+    const feed = new RunKillmailFeed(
+      { readSequence: () => Promise.resolve(11), readFile: () => Promise.resolve(file) },
+      state,
+      { publish },
+      () => new Date(),
+      new PrepareKillmailFiles(
+        { resolveNames: () => Promise.resolve(new Map([[7, "Corporation"]])) },
+        {
+          knownTickers: () => new Map(),
+          loadTickers: () => Promise.resolve(new Map([[7, "CORP"]])),
+        },
+        new EsiShipGroupsClient(fetchFn),
+      ),
+    );
+    const cycle = feed.step();
+    try {
+      await vi.advanceTimersByTimeAsync(FEED_ENRICHMENT_WAIT_MS - 1);
+      expect(publish).not.toHaveBeenCalled();
+      expect(state.position()?.next).toBe(11);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(publish).toHaveBeenCalledTimes(1);
+      await cycle;
+
+      const named = publish.mock.lastCall?.[2];
+      expect(aborted).toHaveBeenCalledOnce();
+      expect(state.position()?.next).toBe(12);
+      expect(named).toMatchObject({
+        killmail: {
+          id: 42,
+          sequence: 11,
+          victim: { shipTypeId: 8, shipGroupId: 9 },
+          attackers: [{ shipTypeId: 18, shipGroupId: null }],
+        },
+        names: { 7: "Corporation" },
+        tickers: { 7: "CORP" },
+      });
+      expect(publish.mock.lastCall?.[3]).toBe(false);
+      expect(named?.killmail.cursor).toEqual(expect.any(Number));
+      expect(snapshots[0]?.lastCursor).toBe(named?.killmail.cursor);
+      expect(snapshots[0]?.killmails).toMatchObject([named?.killmail]);
+    } finally {
+      await vi.advanceTimersByTimeAsync(30_000);
+      await cycle;
+      state.close();
+      vi.useRealTimers();
+    }
   });
 
   it("keeps the newest 100 by occurrence, with a single highest sequence per kill", () => {

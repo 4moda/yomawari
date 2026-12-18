@@ -33,9 +33,9 @@ it("enriches the victim and attackers, retaining their IDs when a lookup fails",
   const groups = { resolveShipGroups: vi.fn().mockResolvedValue(new Map([[40, 50]])) };
   const prepare = new PrepareKillmailFiles(names, tickers, groups);
   const entries = await prepare.execute([{ kill, publishedMs: 1000, sequence: 9 }]);
-  expect(names.resolveNames).toHaveBeenCalledWith([10, 11, 20, 30, 40]);
-  expect(tickers.loadTickers).toHaveBeenCalledWith([20], [30]);
-  expect(groups.resolveShipGroups).toHaveBeenCalledWith([40]);
+  expect(names.resolveNames).toHaveBeenCalledWith([10, 11, 20, 30, 40], expect.any(AbortSignal));
+  expect(tickers.loadTickers).toHaveBeenCalledWith([20], [30], expect.any(AbortSignal));
+  expect(groups.resolveShipGroups).toHaveBeenCalledWith([40], expect.any(AbortSignal));
   expect(entries).toEqual([
     {
       killmail: {
