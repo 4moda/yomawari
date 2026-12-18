@@ -16,12 +16,17 @@ import type {
   KillReportUpdate,
 } from "../../application/activity-api.port";
 import { useActivityApi } from "../providers/activity-api.provider";
+import type {
+  IntelHullEstimator,
+  IntelHullTarget,
+} from "../../application/intel-hull-evidence.usecase";
 // Intel still reads on its existing schedule.
 export const KILL_REPORTS_POLL_MS = 10_000;
 export const KILL_REPORTS_MAX_WAIT_MS = 60_000;
 const AGE_INTERVAL_MS = 10_000;
 
 export interface Reports {
+  readonly estimateIntelHull?: IntelHullEstimator;
   readonly liveKillLinks?: ReadonlySet<string>;
   /** How long a report stays, in minutes: what the answers were asked for. */
   readonly minutes: ReportMinutes;
@@ -231,6 +236,7 @@ export function useKillReports(
     if (read === null) return { ...none, now, failed, blockedUntil };
     const value = read(minutes, now);
     const coverage = toCoverage(value, offset, minutes);
+    const estimate = update.estimateIntelHull;
     return {
       ...coverage,
       minutes,
@@ -249,6 +255,12 @@ export function useKillReports(
       failed,
       blockedUntil,
       liveKillLinks,
+      ...(status === "live" &&
+        !failed &&
+        !incomplete &&
+        estimate !== undefined && {
+          estimateIntelHull: (target: IntelHullTarget) => estimate(target, now),
+        }),
     };
   }, [login, minutes, none, state]);
 

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
+import type { IntelHullEstimator } from "../../application/intel-hull-evidence.usecase";
 import type { IntelSighting, KillRecord, ReportPilot } from "../../domain/report.value";
 import { I18nProvider } from "../providers/i18n.provider";
 import { ReportEntries } from "./report-entries.component";
@@ -46,6 +47,63 @@ afterEach(() => {
 });
 
 describe("ReportEntries", () => {
+  it("shows an attributed sample share only for the current named unknown hull", () => {
+    const estimate = vi.fn<IntelHullEstimator>().mockReturnValue({
+      shipTypeId: 22456,
+      shipName: "Sabre",
+      context: "single-attacker",
+      matchingSamples: 4,
+      samples: 5,
+      percent: 80,
+      windowMinutes: 60,
+    });
+    const history = { systemId: 30000142, estimate };
+    const hullOmittedAtUtc = "2026-12-18T10:03:19Z";
+    const said: IntelSighting = { ...intel, notVisible: false, ships: [], hullOmittedAtUtc };
+    const view = render(
+      <ReportEntries intel={said} kills={[]} limit={2} historicalHull={history} />,
+      { wrapper: I18nProvider },
+    );
+    expect(screen.getByText(/Estimated Sabre \(80%\).*4\/5 observed/)).toBeTruthy();
+    expect(
+      screen.getByTitle(/same system.*4\/5 one-attacker observations.*not current probability/),
+    ).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Sabre/ })).toBeNull();
+    expect(screen.getByText("+3 more")).toBeTruthy();
+    expect(estimate).toHaveBeenCalledWith({
+      systemId: 30000142,
+      characterId: 1,
+      sightedAt: Date.parse(hullOmittedAtUtc),
+      reportedHull: pilot,
+    });
+
+    estimate.mockClear();
+    const unsupported = [
+      { ...intel },
+      { ...said, pilots: [{ ...pilot, characterId: null }] },
+      { ...said, pilots: [{ ...pilot, shipName: "Loki", shipTypeId: 29990 }] },
+      {
+        ...said,
+        previousHulls: {
+          1: { shipName: "Loki", systemId: 30000143, at: 60_000, reportedAtUtc: hullOmittedAtUtc },
+        },
+      },
+    ];
+    for (const current of unsupported) {
+      view.rerender(
+        <ReportEntries
+          intel={current}
+          kills={[]}
+          limit={2}
+          historicalHull={history}
+          previousSystemNames={new Map()}
+        />,
+      );
+      expect(screen.queryByText(/Estimated Sabre \(80%\)/)).toBeNull();
+    }
+    expect(estimate).not.toHaveBeenCalled();
+  });
+
   it("labels an earlier hull without linking it or changing the pilot's zKillboard link", () => {
     const said: IntelSighting = {
       ...intel,

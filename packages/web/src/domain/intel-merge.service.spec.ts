@@ -45,6 +45,29 @@ const merge = (lines: IntelLine[], kills: Report[] = []) =>
 /** The intel of the only report. */
 const intelOf = (lines: IntelLine[]) => merge(lines)[0]?.intel;
 
+it("preserves only the exact named and hull-omitted UTC for historical browser context", () => {
+  const reportedAtUtc = "2026-12-18T10:01:30Z";
+  const namedWithoutHull = line(100, { reportedAtUtc, pilots: [named(1)] });
+  expect(
+    intelOf([namedWithoutHull, line(120, { reportedAtUtc: "2026-12-18T10:02:30Z" })]),
+  ).toMatchObject({ at: 120, hullOmittedAtUtc: reportedAtUtc });
+  expect(
+    intelOf([namedWithoutHull, line(120, { status: "notVisible" })])?.hullOmittedAtUtc,
+  ).toBeUndefined();
+  expect(
+    intelOf([namedWithoutHull, line(120, { status: "clear" })])?.hullOmittedAtUtc,
+  ).toBeUndefined();
+  expect(
+    intelOf([
+      {
+        ...namedWithoutHull,
+        pilots: [named(1), named(2, true)],
+        ships: [{ ...SABRE, count: 1 }],
+      },
+    ])?.hullOmittedAtUtc,
+  ).toBeUndefined();
+});
+
 describe("previous explicit Intel hulls", () => {
   const now = 10 * 60_000;
   const previous = line(now - 2 * 60_000, {

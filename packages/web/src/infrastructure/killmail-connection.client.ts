@@ -11,8 +11,10 @@ import {
   reduceKillmailStream,
 } from "./killmail-stream.client";
 import type { KillReportSession, KillReportUpdate } from "../application/activity-api.port";
+import type { IntelHullTarget } from "../application/intel-hull-evidence.usecase";
 import { loadViewerStandingFor } from "./system-kills.client";
 import { readRecentKills, streamSnapshotSchema } from "./recent-kills.client";
+import { intelHullFromSnapshot } from "./intel-hull-snapshot.client";
 
 const LATEST_PATH = "/killmails/v1/latest.json";
 const REORDER_MS = 5_000;
@@ -54,6 +56,7 @@ export interface KillmailConnectionUpdate {
   readonly unrecovered: Unrecovered | null;
   /** Candidates for this update only. The caller checks standing and clock-corrected age. */
   readonly liveKillIds: readonly number[];
+  readonly estimateIntelHull?: NonNullable<KillReportUpdate["estimateIntelHull"]>;
 }
 
 type Socket = Pick<WebSocket, "onopen" | "onmessage" | "onclose" | "onerror" | "close">;
@@ -83,6 +86,7 @@ export function connectKillmails(
   let unrecovered: Unrecovered | null = null;
   let session: z.output<typeof sessionSchema>["session"] = null;
   let offset: number | null = null;
+  let snapshotClock: { readonly utc: number; readonly receivedAt: number } | null = null;
   let reconnects = 0;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   let closeConnection: (() => void) | undefined;
@@ -91,17 +95,27 @@ export function connectKillmails(
   function clearStream() {
     state = emptyKillmailStream;
     offset = null;
+    snapshotClock = null;
     unrecovered = null;
   }
 
   function emit(status: Status, liveKillIds: readonly number[] = []) {
+    const latest = mergedLatestKillmails(state);
+    const clock = snapshotClock;
     onUpdate({
       status,
       offset: offset ?? 0,
-      latest: mergedLatestKillmails(state),
+      latest,
       knownLast: state.knownLast,
       unrecovered,
       liveKillIds,
+      ...(status === "live" &&
+        latest !== null &&
+        unrecovered === null &&
+        clock !== null && {
+          estimateIntelHull: (target: IntelHullTarget, now: number) =>
+            intelHullFromSnapshot(latest, target, clock.utc + (now - clock.receivedAt)),
+        }),
     });
   }
 
@@ -224,8 +238,19 @@ export function connectKillmails(
         requestSignal.throwIfAborted();
         const next = reduceKillmailStream(state, { type: "snapshot", snapshot: latest });
         if (next === state) throw new Error("Snapshot precedes the active stream baseline");
-        const serverDate = Date.parse(response.headers.get("Date") ?? latest.generatedAt);
-        const measured = Date.now() - serverDate;
+        const httpDate = Date.parse(response.headers.get("Date") ?? "");
+        const receivedAt = Date.now();
+        // A cache may keep the origin Date even though the response has aged. Only the
+        // estimate clock accounts for this, never the normal feed's display-clock correction.
+        const age = response.headers.get("Age");
+        const ageMs = age === null ? 0 : /^\d+$/.test(age) ? Number(age) * 1000 : NaN;
+        const estimatedUtc = httpDate + ageMs;
+        snapshotClock =
+          Number.isSafeInteger(ageMs) && Number.isFinite(new Date(estimatedUtc).getTime())
+            ? { utc: estimatedUtc, receivedAt }
+            : null;
+        const serverDate = Number.isFinite(httpDate) ? httpDate : Date.parse(latest.generatedAt);
+        const measured = receivedAt - serverDate;
         if (Number.isFinite(measured) && (offset === null || Math.abs(measured - offset) > 5_000)) {
           offset = measured;
         }
@@ -413,6 +438,9 @@ export function subscribeKillReports(
         latest === null || standing === undefined
           ? null
           : (minutes, now) => readRecentKills(latest, standing, minutes, now - offset),
+      ...(update.estimateIntelHull === undefined
+        ? {}
+        : { estimateIntelHull: update.estimateIntelHull }),
     });
   }
 

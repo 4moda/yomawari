@@ -154,6 +154,40 @@ describe("useKillReports", () => {
     expect(h.result.current).toMatchObject({ failed: true, loaded: false, reports: [] });
   });
 
+  it("does not retain the live estimate across a missing/blocked source or a browser-session change", () => {
+    const h = setUp();
+    const estimateIntelHull = vi
+      .fn<NonNullable<KillReportUpdate["estimateIntelHull"]>>()
+      .mockReturnValue(null);
+    const live = { ...baseline, estimateIntelHull };
+    h.receive(live);
+    const target = {
+      systemId: 30000142,
+      characterId: 3,
+      sightedAt: Date.parse(OBSERVED),
+      reportedHull: { shipTypeId: null, shipGroupId: null, shipName: null },
+    };
+    h.result.current.estimateIntelHull?.(target);
+    expect(estimateIntelHull).toHaveBeenCalledWith(target, NOW);
+    h.receive({ ...live, status: "disconnected" });
+    expect(h.result.current.estimateIntelHull).toBeUndefined();
+    h.receive({ ...live, incomplete: true });
+    expect(h.result.current.estimateIntelHull).toBeUndefined();
+    h.receive({ ...live, blockedUntil: "2026-12-12T13:00:00Z" });
+    expect(h.result.current.estimateIntelHull).toBeUndefined();
+    h.receive(live);
+    h.rerender({ ...initial, session: { ...login, createdAt: "2026-12-12T13:00:00Z" } });
+    expect(h.result.current.estimateIntelHull).toBeUndefined();
+    act(() => {
+      h.listeners[0]?.(live);
+    });
+    expect(h.result.current.estimateIntelHull).toBeUndefined();
+    h.receive(live);
+    expect(h.result.current.estimateIntelHull).toBeDefined();
+    h.rerender({ ...initial, session: null });
+    expect(h.result.current.estimateIntelHull).toBeUndefined();
+  });
+
   it("retains raw UTC of the newest confirmed loss alongside its corrected display time", () => {
     const h = setUp();
     const occurredAt = "2026-12-12T11:58:00.000Z";

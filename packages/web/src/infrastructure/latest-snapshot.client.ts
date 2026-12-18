@@ -30,6 +30,7 @@ export const latestSchema = z.object({
   coverage: z.object({
     since: z.iso.datetime(),
     collectingSince: z.iso.datetime(),
+    updatedAt: z.iso.datetime().optional(),
     caughtUp: z.boolean(),
     blockedUntil: z.iso.datetime().nullable().optional(),
     gaps: z.array(z.object({ from: z.iso.datetime(), to: z.iso.datetime() })),

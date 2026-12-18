@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { IntelHullEstimator } from "../../application/intel-hull-evidence.usecase";
 import { namedInKills, reportRows, shipKey, unlisted } from "../../domain/report-rows.service";
 import {
   attackersKey,
@@ -27,6 +28,7 @@ interface ReportEntriesProps {
   expandable?: boolean;
   /** The normal Feed already holds this map; omit for views that don't show previous hulls. */
   previousSystemNames?: ReadonlyMap<number, { readonly name: string }> | undefined;
+  historicalHull?: { readonly systemId: number; readonly estimate: IntelHullEstimator } | undefined;
 }
 
 /**
@@ -40,6 +42,7 @@ export function ReportEntries({
   limit,
   expandable = false,
   previousSystemNames,
+  historicalHull,
 }: ReportEntriesProps) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
@@ -102,6 +105,22 @@ export function ReportEntries({
               row.pilot.characterId !== null
                 ? intel.previousHulls?.[row.pilot.characterId]
                 : undefined;
+            const history =
+              previous === undefined &&
+              historicalHull !== undefined &&
+              intel.hullOmittedAtUtc !== undefined &&
+              row.kind === "pilot" &&
+              row.pilot.characterId !== null &&
+              row.pilot.shipTypeId === null &&
+              row.pilot.shipGroupId === null &&
+              row.pilot.shipName === null
+                ? historicalHull.estimate({
+                    systemId: historicalHull.systemId,
+                    characterId: row.pilot.characterId,
+                    sightedAt: Date.parse(intel.hullOmittedAtUtc),
+                    reportedHull: row.pilot,
+                  })
+                : null;
             return (
               <ParticipantRow
                 key={
@@ -109,6 +128,7 @@ export function ReportEntries({
                 }
                 pilot={row.kind === "pilot" ? row.pilot : null}
                 ship={row.kind === "pilot" ? row.pilot : row.ship}
+                historicalHull={history ?? undefined}
                 previousHull={
                   previous
                     ? {

@@ -2,6 +2,7 @@ import type { UniverseSystem } from "@yomawari/shared/universe";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import type { FeedEntry } from "../../domain/report-feed.service";
+import type { IntelHullEstimator } from "../../application/intel-hull-evidence.usecase";
 import { Age } from "../atoms/age.component";
 import { SecurityBadge } from "../atoms/security-badge.component";
 import { ReportEntries } from "./report-entries.component";
@@ -14,6 +15,7 @@ interface ReportFeedRowProps {
   entry: FeedEntry;
   system: Pick<UniverseSystem, "name" | "securityStatus" | "securityBand">;
   systemNames?: ReadonlyMap<number, { readonly name: string }> | undefined;
+  estimateIntelHull?: IntelHullEstimator | undefined;
   /** New since the answer before: lit up for a moment. */
   fresh: boolean;
   onOpen: (systemId: number) => void;
@@ -23,7 +25,7 @@ interface ReportFeedRowProps {
  * One system of the feed. The whole row is clickable, since a button cannot hold the lists itself:
  * the system's button is the keyboard's way, and its click reaches the row like any other.
  */
-function Row({ entry, system, systemNames, fresh, onOpen }: ReportFeedRowProps) {
+function Row({ entry, system, systemNames, estimateIntelHull, fresh, onOpen }: ReportFeedRowProps) {
   const { t } = useTranslation();
   const { systemId, kills, intel, jumps } = entry;
 
@@ -56,6 +58,9 @@ function Row({ entry, system, systemNames, fresh, onOpen }: ReportFeedRowProps) 
         limit={ROW_KILLS}
         expandable
         previousSystemNames={systemNames}
+        historicalHull={
+          estimateIntelHull === undefined ? undefined : { systemId, estimate: estimateIntelHull }
+        }
       />
     </li>
   );
@@ -76,6 +81,7 @@ export const ReportFeedRow = memo(Row, (before, after) => {
     a.kills.every((kill, i) => kill === b.kills[i]) &&
     before.system === after.system &&
     before.systemNames === after.systemNames &&
+    before.estimateIntelHull === after.estimateIntelHull &&
     before.fresh === after.fresh &&
     before.onOpen === after.onOpen
   );
