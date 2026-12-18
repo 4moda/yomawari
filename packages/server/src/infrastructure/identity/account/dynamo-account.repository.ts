@@ -4,6 +4,7 @@ import {
   type AttributeValue,
   type GetItemCommandOutput,
   type TransactWriteItemsCommandOutput,
+  type TransactWriteItem,
 } from "@aws-sdk/client-dynamodb";
 import { z } from "zod";
 import {
@@ -27,12 +28,18 @@ export interface AccountDynamoClient {
   send(command: TransactWriteItemsCommand): Promise<TransactWriteItemsCommandOutput>;
 }
 
+export interface AccountDynamoConfig {
+  readonly phase: string;
+  readonly tableName: string;
+  readonly client: AccountDynamoClient;
+}
+
 type Item = Record<string, AttributeValue>;
 const FAILED = "Unable to store or read account membership.";
 const ABSENT = "attribute_not_exists(pk)";
 const MAX_ATTEMPTS = 3;
 
-function accountKey(id: AccountId): Item {
+export function dynamoAccountKey(id: AccountId): Item {
   return { pk: { S: `ACCOUNT#${id}` }, sk: { S: "MEMBERS" } };
 }
 
@@ -41,13 +48,7 @@ function claimKey(characterId: CharacterId): Item {
 }
 
 export class DynamoAccountRepository implements AccountRepository {
-  constructor(
-    private readonly config: {
-      readonly phase: string;
-      readonly tableName: string;
-      readonly client: AccountDynamoClient;
-    },
-  ) {
+  constructor(private readonly config: AccountDynamoConfig) {
     if (
       (config.phase !== "dev" && config.phase !== "prd") ||
       config.tableName !== `eve-yomawari-${config.phase}-table`
@@ -81,14 +82,33 @@ export class DynamoAccountRepository implements AccountRepository {
   }
 
   async link(id: AccountId, characterId: CharacterId): Promise<AccountLinkResult> {
+    return this.linkInTransaction<never>(
+      id,
+      characterId,
+      () => Promise.resolve(null),
+      () => [],
+    );
+  }
+
+  /** Adds authorization and extra writes to the same roster/claim transaction. The early
+   * check maps a terminal denial; its transaction ConditionCheck remains authoritative.
+   */
+  async linkInTransaction<T extends string>(
+    id: AccountId,
+    characterId: CharacterId,
+    authorizationFailure: () => Promise<T | null>,
+    extraWrites: () => readonly TransactWriteItem[],
+  ): Promise<AccountLinkResult | T> {
     return this.sanitized(async () => {
       for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+        const failure = await authorizationFailure();
+        if (failure !== null) return failure;
         const current = await this.readAccount(id);
         if (!current) return "accountMissing";
         const claimed = await this.readClaim(characterId);
         if (claimed !== null) return claimed === id ? "alreadyLinked" : "characterClaimed";
         const next = createAccount(id, [...current.account.characterIds, characterId]);
-        if (await this.write(next, characterId, current.body)) return "linked";
+        if (await this.write(next, characterId, current.body, extraWrites())) return "linked";
       }
       throw new Error(FAILED);
     });
@@ -105,7 +125,7 @@ export class DynamoAccountRepository implements AccountRepository {
   }
 
   private async readAccount(id: AccountId): Promise<{ account: Account; body: string } | null> {
-    const item = await this.getItem(accountKey(id));
+    const item = await this.getItem(dynamoAccountKey(id));
     if (!item) return null;
     const body = z.string().parse(item.body?.S);
     const ids = z.array(z.number()).parse(JSON.parse(body)).map(toCharacterId);
@@ -121,6 +141,7 @@ export class DynamoAccountRepository implements AccountRepository {
     account: Account,
     characterId: CharacterId,
     previousBody: string | null,
+    extraWrites: readonly TransactWriteItem[] = [],
   ): Promise<boolean> {
     const TableName = this.config.tableName;
     try {
@@ -131,7 +152,7 @@ export class DynamoAccountRepository implements AccountRepository {
               Put: {
                 TableName,
                 Item: {
-                  ...accountKey(account.id),
+                  ...dynamoAccountKey(account.id),
                   shape: { N: "1" },
                   body: { S: JSON.stringify(account.characterIds) },
                 },
@@ -154,6 +175,7 @@ export class DynamoAccountRepository implements AccountRepository {
                 ConditionExpression: ABSENT,
               },
             },
+            ...extraWrites,
           ],
         }),
       );
