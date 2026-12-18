@@ -150,6 +150,34 @@ export class SqliteAccountAuthRepository
     return local(() => this.currentSelection(sessionId));
   }
 
+  isSelectionCurrent(expected: LocalAccountSelection): Promise<boolean> {
+    return local(() => this.matchesSelection(expected));
+  }
+
+  /** Fixture-only: the callback must be synchronous and use this same SQLite connection.
+   * Keep upstream calls outside the transaction; a changed selection never reaches the writer. */
+  writeWhileSelected(expected: LocalAccountSelection, write: () => undefined): boolean {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const matches = this.matchesSelection(expected);
+      if (matches) write();
+      this.db.exec("COMMIT");
+      return matches;
+    } catch {
+      this.db.exec("ROLLBACK");
+      throw new Error(FAILED);
+    }
+  }
+
+  private matchesSelection(expected: LocalAccountSelection): boolean {
+    const current = this.currentSelection(expected.sessionId);
+    return (
+      current?.accountId === expected.accountId &&
+      current.characterId === expected.characterId &&
+      current.generation === expected.generation
+    );
+  }
+
   select(
     sessionId: SessionId,
     characterId: CharacterId,

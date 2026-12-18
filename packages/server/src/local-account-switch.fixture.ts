@@ -15,6 +15,7 @@ import {
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
 import { startSession } from "@yomawari/shared/domain/identity/session.entity";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import { JUMP_BRIDGES_PATH, JUMP_BRIDGES_SYNC_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCATION_PATH } from "@yomawari/shared/location";
 import { AccountGrantTokenUseCase } from "./application/identity/account-grant-token.usecase";
 import { EVE_SSO_TOKEN } from "./application/identity/eve-sso.port";
@@ -23,6 +24,7 @@ import { REFRESH_TOKEN_PROTECTOR_TOKEN } from "./application/identity/refresh-to
 import { SESSION_SECRETS_TOKEN } from "./application/identity/session-secrets.port";
 import { GET_PLAYER_LOCATION_USECASE_TOKEN } from "./application/location/get-player-location.usecase";
 import { resolveApiControllers, type AppAuth } from "./composition-root";
+import { createLocalAccountAnsiblex } from "./composition/local-account-ansiblex.registry";
 import { localAddCharacter } from "./composition/local-account-roster.registry";
 import type { Container } from "./di/container";
 import {
@@ -30,6 +32,8 @@ import {
   type ApiControllers,
   type ApiReply,
   type ApiRoute,
+  checkCharacterParam,
+  statusOf,
 } from "./handler/api.routes";
 import { createHttpHandler } from "./handler/http.handler";
 import {
@@ -64,8 +68,10 @@ export function createLocalAccountSwitchFixture(
     webUrl,
     secureCookies,
     experimentalSharedSettings,
+    experimentalCharacterAnsiblex,
   }: Pick<AppAuth, "webUrl" | "secureCookies"> & {
     readonly experimentalSharedSettings?: true;
+    readonly experimentalCharacterAnsiblex?: true;
   },
 ) {
   const sso = container.resolve(EVE_SSO_TOKEN);
@@ -91,14 +97,7 @@ export function createLocalAccountSwitchFixture(
 
   const current = (secret: string | null | undefined) =>
     secret ? store.selection(secrets.idOf(secret)) : Promise.resolve(null);
-  const stillCurrent = async (before: LocalAccountSelection) => {
-    const after = await store.selection(before.sessionId);
-    return (
-      after?.accountId === before.accountId &&
-      after.characterId === before.characterId &&
-      after.generation === before.generation
-    );
-  };
+  const stillCurrent = (before: LocalAccountSelection) => store.isSelectionCurrent(before);
   const rootUrl = () => new URL("/", webUrl);
   const roster: LocalAccountRoster = {
     redirectAfterAdd(success) {
@@ -208,7 +207,7 @@ export function createLocalAccountSwitchFixture(
         clearSession: selected === null && cookies.session !== undefined,
       };
     },
-    // Only the dedicated Location route below can resolve a canonical grant.
+    // Only dedicated fixture routes can resolve a canonical grant.
     esiToken: () => Promise.reject(new Error("Unconverted fixture token access disabled.")),
   };
   const sessionName = secureCookies ? "__Host-yomawari_session" : "yomawari_session";
@@ -216,7 +215,56 @@ export function createLocalAccountSwitchFixture(
   const settings = settingsStore
     ? localAccountSettings(settingsStore, current)
     : controllers.settings;
+  const ansiblex = experimentalCharacterAnsiblex
+    ? createLocalAccountAnsiblex(container, db, store)
+    : null;
+  const ansiblexRoutes: readonly ApiRoute[] =
+    ansiblex === null
+      ? []
+      : [
+          {
+            method: "GET",
+            path: JUMP_BRIDGES_PATH,
+            access: "session",
+            responses: [200, 400, 401, 403, 409],
+            async handle({ cookies, params }) {
+              const before = await current(cookies[sessionName]);
+              if (!before) return ended();
+              const mismatch = checkCharacterParam(params, before.characterId);
+              if (mismatch) return mismatch;
+              const result = await ansiblex.get(before.characterId);
+              if (!(await stillCurrent(before))) return stale();
+              return { status: 200, body: result, noStore: true };
+            },
+          },
+          {
+            method: "POST",
+            path: JUMP_BRIDGES_SYNC_PATH,
+            access: "session",
+            requiresWebOrigin: true,
+            maxBodyBytes: 1024,
+            responses: [200, 400, 401, 403, 409, 503],
+            async handle({ cookies, params }) {
+              const before = await current(cookies[sessionName]);
+              if (!before) return ended();
+              const mismatch = checkCharacterParam(params, before.characterId);
+              if (mismatch) return mismatch;
+              try {
+                const token = await tokens.refresh(before, before.characterId);
+                if (!(await stillCurrent(before))) return stale();
+                if (!token) return failure(503, "unavailable", "Ansiblex sync unavailable");
+                const result = await ansiblex.sync(before, token);
+                // A response can become stale after a valid commit. Discard it; never undo the write.
+                if (!(await stillCurrent(before))) return stale();
+                return { status: statusOf(result), body: result, noStore: true };
+              } catch {
+                return failure(503, "unavailable", "Ansiblex sync unavailable");
+              }
+            },
+          },
+        ];
   const routes: ApiRoute[] = [
+    ...ansiblexRoutes,
     ...createApiRoutes({ ...controllers, auth, settings }, { secureCookies, localRoster: roster })
       .filter(
         (route) =>

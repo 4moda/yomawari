@@ -13,6 +13,13 @@ import {
   ownerIdForCharacter,
   toOwnerId,
 } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
+import { jumpBridgesPath, jumpBridgesSyncPath } from "@yomawari/shared/jump-bridges";
+import type { UniverseSystem } from "@yomawari/shared/universe";
+import {
+  ANSIBLEX_SCOPES,
+  ANSIBLEX_SOURCE_TOKEN,
+  type AnsiblexSource,
+} from "./application/cartography/ansiblex-source.port";
 import { settingsPath, type SettingsDto } from "@yomawari/shared/settings";
 import { SqliteSettingsRepository } from "./infrastructure/identity/settings/sqlite-settings.repository";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
@@ -37,10 +44,41 @@ afterEach(() => {
   for (const close of cleanups.splice(0).reverse()) close();
 });
 
-function setup(enabled: boolean | "switch" | "switch-settings" = true) {
+const WEST = 30_000_010;
+const EAST = 30_000_020;
+const RELAY = 30_000_030;
+const westStructure = { systemId: WEST, name: "West Hub » Relay Hub - Fixture" };
+const eastStructure = { systemId: EAST, name: "East Hub » Relay Hub - Fixture" };
+const changedStructure = { systemId: WEST, name: "West Hub » East Hub - Fixture" };
+
+function ansiblexSystem(id: number, name: string): UniverseSystem {
+  return {
+    id,
+    name,
+    regionId: 1,
+    constellationId: 1,
+    securityStatus: -0.1,
+    securityBand: "null",
+    position: { x: 0, y: 0, z: 0 },
+    position2D: { x: 0, y: 0 },
+    universeMap: null,
+  };
+}
+
+function setup(enabled: boolean | "switch" | "switch-settings" | "switch-ansiblex" = true) {
   const db = new DatabaseSync(":memory:");
   cleanups.push(() => {
     db.close();
+  });
+  const ansiblexEnabled = enabled === "switch-ansiblex";
+  const scopes = (id: number) =>
+    ansiblexEnabled && id !== 201
+      ? [ESI_SCOPE_READ_LOCATION, ...ANSIBLEX_SCOPES]
+      : [ESI_SCOPE_READ_LOCATION];
+  const findAnsiblex = vi.fn<AnsiblexSource["find"]>((id, token) => {
+    if (id === 101 && token === "fake-access-101") return Promise.resolve([westStructure]);
+    if (id === 102 && token === "fake-access-102") return Promise.resolve([eastStructure]);
+    return Promise.reject(new Error("Unexpected fake Ansiblex authorization"));
   });
   let attempts = 0;
   const exchangeCode = vi.fn<EveSso["exchangeCode"]>((code, verifier) => {
@@ -51,7 +89,7 @@ function setup(enabled: boolean | "switch" | "switch-settings" = true) {
     return Promise.resolve({
       characterId: toCharacterId(id),
       characterName: code,
-      scopes: [ESI_SCOPE_READ_LOCATION],
+      scopes: scopes(id),
       refreshToken: `fake-refresh-${String(id)}`,
     });
   });
@@ -60,7 +98,7 @@ function setup(enabled: boolean | "switch" | "switch-settings" = true) {
     return Promise.resolve({
       characterId: toCharacterId(id),
       accessToken: `fake-access-${String(id)}`,
-      scopes: [ESI_SCOPE_READ_LOCATION],
+      scopes: scopes(id),
       expiresAt: new Date(Date.now() + 60_000),
       refreshToken: null,
     });
@@ -98,7 +136,13 @@ function setup(enabled: boolean | "switch" | "switch-settings" = true) {
     universeMapBox: { width: 1, height: 1 },
     regions: [],
     constellations: [],
-    systems: [],
+    systems: ansiblexEnabled
+      ? [
+          ansiblexSystem(WEST, "West Hub"),
+          ansiblexSystem(EAST, "East Hub"),
+          ansiblexSystem(RELAY, "Relay Hub"),
+        ]
+      : [],
     stargates: [],
   });
   const container = createApiContainer(starMap, options);
@@ -107,7 +151,8 @@ function setup(enabled: boolean | "switch" | "switch-settings" = true) {
     feed.state.close();
   });
   container.register(LOCATION_SOURCE_TOKEN, { useValue: { fetchSystemId } });
-  if (enabled === "switch" || enabled === "switch-settings") {
+  container.register(ANSIBLEX_SOURCE_TOKEN, { useValue: { find: findAnsiblex } });
+  if (enabled === "switch" || enabled === "switch-settings" || ansiblexEnabled) {
     const withoutSettings = createLocalAccountSwitchFixture(container, options);
     const app =
       enabled === "switch-settings"
@@ -115,12 +160,26 @@ function setup(enabled: boolean | "switch" | "switch-settings" = true) {
             ...options,
             experimentalSharedSettings: true,
           })
-        : withoutSettings;
+        : ansiblexEnabled
+          ? createLocalAccountSwitchFixture(container, {
+              ...options,
+              experimentalCharacterAnsiblex: true,
+            })
+          : withoutSettings;
     const legacy = createLocalApp(container, options);
     cleanups.push(() => {
       legacy.close();
     });
-    return { app, exchangeCode, refresh, fetchSystemId, db, legacy: legacy.app, withoutSettings };
+    return {
+      app,
+      exchangeCode,
+      refresh,
+      fetchSystemId,
+      db,
+      legacy: legacy.app,
+      withoutSettings,
+      findAnsiblex,
+    };
   }
   const local = createLocalApp(container, options);
   cleanups.push(() => {
@@ -134,6 +193,7 @@ function setup(enabled: boolean | "switch" | "switch-settings" = true) {
     db,
     legacy: local.app,
     withoutSettings: local.app,
+    findAnsiblex,
   };
 }
 
@@ -706,5 +766,129 @@ describe("explicit account Settings fixture HTTP", () => {
         )
         .get(),
     ).toMatchObject({ owners: 0, claims: 0, grants: 0, bindings: 0, settings: 0 });
+  });
+});
+
+function bridgeList(app: App, browser: string, characterId: number) {
+  return app.request(jumpBridgesPath(characterId), { headers: { Cookie: browser } });
+}
+
+function bridgeSync(app: App, browser: string, characterId: number, origin: string | null = WEB) {
+  return app.request(jumpBridgesSyncPath(characterId), {
+    method: "POST",
+    headers: { Cookie: browser, ...(origin === null ? {} : { Origin: origin }) },
+  });
+}
+
+const savedWest = { bridges: [{ from: WEST, to: RELAY, kind: "jumpBridge" }] };
+const savedEast = { bridges: [{ from: EAST, to: RELAY, kind: "jumpBridge" }] };
+const staleSelection = {
+  error: { code: "selectionChanged", message: "Character selection changed" },
+};
+
+describe("explicit multi-character Ansiblex fixture HTTP", () => {
+  it("uses the selected canonical grant and keeps one set per character in the same account", async () => {
+    const { app, withoutSettings, db, findAnsiblex } = setup("switch-ansiblex");
+    const alpha = await login(app, "alpha");
+    expect((await bridgeList(withoutSettings, alpha, 101)).status).toBe(404);
+    await linkCharacter(app, alpha);
+    expect(await (await bridgeList(app, alpha, 101)).json()).toEqual({ bridges: [] });
+    const a = await bridgeSync(app, alpha, 101);
+    expect(a.headers.get("cache-control")).toBe("no-store");
+    expect(await a.json()).toEqual(savedWest);
+    expect((await select(app, alpha, 102, 0)).status).toBe(204);
+    expect((await bridgeList(app, alpha, 101)).status).toBe(403);
+    expect(await (await bridgeList(app, alpha, 102)).json()).toEqual({ bridges: [] });
+    expect(await (await bridgeSync(app, alpha, 102)).json()).toEqual(savedEast);
+    expect(await (await bridgeList(app, alpha, 102)).json()).toEqual(savedEast);
+    expect((await select(app, alpha, 101, 1)).status).toBe(204);
+    expect(await (await bridgeList(app, alpha, 101)).json()).toEqual(savedWest);
+    expect(findAnsiblex.mock.calls).toEqual([
+      [101, "fake-access-101"],
+      [102, "fake-access-102"],
+    ]);
+    expect(db.prepare("SELECT id FROM jump_bridge_sets ORDER BY id").all()).toEqual([
+      { id: "character:101" },
+      { id: "character:102" },
+    ]);
+  });
+
+  it("refuses other accounts, wrong/invalid character, missing scopes, unsafe origins and manual writes", async () => {
+    const { app, db, findAnsiblex, refresh } = setup("switch-ansiblex");
+    const alpha = await login(app, "alpha");
+    const other = await login(app, "other");
+    expect((await bridgeList(app, "", 101)).status).toBe(401);
+    expect((await bridgeList(app, other, 101)).status).toBe(403);
+    expect((await bridgeSync(app, other, 101)).status).toBe(403);
+    expect((await bridgeSync(app, alpha, 102)).status).toBe(403);
+    expect((await bridgeSync(app, alpha, 0)).status).toBe(400);
+    expect((await bridgeSync(app, alpha, 101, null)).status).toBe(403);
+    expect((await bridgeSync(app, alpha, 101, "https://other.example.test")).status).toBe(403);
+    const manual = await app.request(jumpBridgesPath(101), {
+      method: "PUT",
+      headers: { Cookie: alpha, Origin: WEB },
+      body: JSON.stringify({ bridges: [{ from: WEST, to: RELAY }] }),
+    });
+    expect(manual.status).toBe(404);
+    expect(refresh).not.toHaveBeenCalled();
+    const denied = await bridgeSync(app, other, 201);
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({
+      error: { code: "forbidden", reason: "scopeMissing" },
+    });
+    expect(findAnsiblex).not.toHaveBeenCalled();
+    expect(db.prepare("SELECT count(*) AS total FROM jump_bridge_sets").get()).toEqual({
+      total: 0,
+    });
+  });
+
+  it.each([false, true])(
+    "does not save a held A sync after selection changes (ABA: %s)",
+    async (aba) => {
+      const { app, findAnsiblex } = setup("switch-ansiblex");
+      const alpha = await login(app, "alpha");
+      await linkCharacter(app, alpha);
+      expect(await (await bridgeSync(app, alpha, 101)).json()).toEqual(savedWest);
+
+      const waiting = deferred<undefined>();
+      const release = deferred<Awaited<ReturnType<AnsiblexSource["find"]>>>();
+      findAnsiblex.mockImplementationOnce(() => {
+        waiting.resolve(undefined);
+        return release.promise;
+      });
+      const held = bridgeSync(app, alpha, 101);
+      await waiting.promise;
+      expect((await select(app, alpha, 102, 0)).status).toBe(204);
+      expect(await (await bridgeSync(app, alpha, 102)).json()).toEqual(savedEast);
+      if (aba) expect((await select(app, alpha, 101, 1)).status).toBe(204);
+      release.resolve([changedStructure]);
+
+      const response = await held;
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual(staleSelection);
+      if (!aba) expect((await select(app, alpha, 101, 1)).status).toBe(204);
+      expect(await (await bridgeList(app, alpha, 101)).json()).toEqual(savedWest);
+      expect((await select(app, alpha, 102, 2)).status).toBe(204);
+      expect(await (await bridgeList(app, alpha, 102)).json()).toEqual(savedEast);
+    },
+  );
+
+  it("keeps saved sets on upstream failure, empty results, or unverifiable mixed results", async () => {
+    const { app, findAnsiblex } = setup("switch-ansiblex");
+    const alpha = await login(app, "alpha");
+    expect(await (await bridgeSync(app, alpha, 101)).json()).toEqual(savedWest);
+    findAnsiblex
+      .mockRejectedValueOnce(new Error("sensitive fake upstream detail"))
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([changedStructure, { systemId: WEST, name: "Invalid gate name" }]);
+    for (let index = 0; index < 3; index += 1) {
+      const response = await bridgeSync(app, alpha, 101);
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({
+        error: { code: "unavailable", message: "Ansiblex sync could not verify the results" },
+      });
+      expect(await (await bridgeList(app, alpha, 101)).json()).toEqual(savedWest);
+    }
+    expect(findAnsiblex).toHaveBeenCalledTimes(4);
   });
 });
