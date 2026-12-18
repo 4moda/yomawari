@@ -1,0 +1,51 @@
+.glyph {
+  transform: scale(calc(var(--map-unit, 1) / var(--map-zoom, 1)));
+  cursor: pointer;
+  fill: var(--color-warning);
+  stroke: var(--color-bg);
+  stroke-width: 1px;
+
+  circle {
+    stroke: none;
+  }
+}
+
+.exclamation {
+  fill: none;
+  stroke-width: 1.5px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.reason {
+  position: absolute;
+  z-index: 1;
+  bottom: 8px;
+  left: 8px;
+  max-width: calc(100% - 16px);
+  max-height: 45%;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 8px;
+  border: 1px solid var(--color-warning);
+  border-radius: 4px;
+  background: var(--color-surface);
+  overflow-wrap: anywhere;
+
+  ul {
+    margin: 4px 0;
+    padding-left: 1.2em;
+  }
+
+  button {
+    display: block;
+    margin-top: 4px;
+  }
+}

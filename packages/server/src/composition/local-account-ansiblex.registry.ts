@@ -26,6 +26,14 @@ export function createLocalAccountAnsiblex(
   const read = new JumpBridgeController(new JumpBridgesUseCase(repository, graph));
 
   return {
+    async evidence(characterId: LocalAccountSelection["characterId"]) {
+      const set = await repository.get(ownerIdForCharacter(characterId));
+      if (set?.lastVerifiedSyncAtMs === undefined) return undefined;
+      return {
+        lastVerifiedSyncAtMs: set.lastVerifiedSyncAtMs,
+        bridges: set.bridges.map(({ from, to }) => ({ from, to })),
+      };
+    },
     get: (characterId: LocalAccountSelection["characterId"]) => read.get(characterId),
     sync(before: LocalAccountSelection, token: EsiAccessToken) {
       const owner = ownerIdForCharacter(before.characterId);
