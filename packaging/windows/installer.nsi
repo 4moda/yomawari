@@ -14,8 +14,23 @@ Page instfiles
 UninstPage uninstConfirm
 UninstPage instfiles
 
+!macro RequireAppStopped
+  ; Windows denies write access to the running image. Probe without writing.
+  IfFileExists "$INSTDIR\payload\node.exe" 0 appStopped
+  ClearErrors
+  FileOpen $0 "$INSTDIR\payload\node.exe" a
+  IfErrors 0 probeClosed
+  MessageBox MB_OK|MB_ICONEXCLAMATION "Close yomawari and try again." /SD IDOK
+  SetErrorLevel 2
+  Quit
+probeClosed:
+  FileClose $0
+appStopped:
+!macroend
+
 Section "yomawari (required)"
   SectionIn RO
+  !insertmacro RequireAppStopped
   SetShellVarContext current
   SetOutPath "$INSTDIR\payload"
   File /r "..\..\dist\windows-payload\*"
@@ -31,6 +46,7 @@ Section "yomawari (required)"
 SectionEnd
 
 Section "Uninstall"
+  !insertmacro RequireAppStopped
   SetShellVarContext current
 !ifndef ISOLATED_SMOKE
   Delete "$SMPROGRAMS\yomawari.lnk"

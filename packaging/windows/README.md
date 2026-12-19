@@ -25,7 +25,9 @@ after the first launch. Use the scopes configured by the app. Restart yomawari a
 this file. No credentials are included in the installer.
 
 Quit yomawari before running Setup again or uninstalling from Windows Settings. In-place
-update and uninstall do not remove the separate app data directory. No background service,
+update and uninstall check the installed runtime is not in use, and leave the separate app data directory alone.
+The installed Feed cache shares that directory, not the developer-server cache. Run only one live
+Feed collector per machine to avoid competing for the upstream request allowance. No background service,
 autostart, public distribution, or automatic updates are configured.
 
 `-IsolatedSmoke` creates `dist/yomawari-windows-x64-smoke.exe` without a registry entry or Start menu shortcut. Run this candidate with

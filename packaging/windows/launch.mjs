@@ -6,7 +6,9 @@ import { fileURLToPath } from "node:url";
 const [mode, dataRoot, testPort] = process.argv.slice(2);
 const smoke =
   mode === "--smoke" && isAbsolute(dataRoot ?? "") && /^43[0-9]{2,3}$/.test(testPort ?? "");
-if (process.argv.length !== 2 && !smoke) throw new Error("Invalid launch arguments.");
+const manualBrowser = mode === "--no-browser" && process.argv.length === 3;
+if (process.argv.length !== 2 && !smoke && !manualBrowser)
+  throw new Error("Invalid launch arguments.");
 const appRoot = fileURLToPath(new URL("./", import.meta.url));
 if (!smoke && !isAbsolute(process.env.LOCALAPPDATA ?? "")) {
   throw new Error("Windows local app data directory is unavailable.");
@@ -24,6 +26,7 @@ Object.assign(process.env, {
   YOMAWARI_NO_ENV_FILE: "1",
   YOMAWARI_INSTALLED_WEB: join(appRoot, "web"),
   YOMAWARI_DB_PATH: join(profile, "yomawari.sqlite"),
+  YOMAWARI_KILL_FEED_DB_PATH: join(profile, "r2z2-feed.sqlite"),
   UNIVERSE_PATH: join(appRoot, "web", "data", "universe.json"),
   EVE_SSO_CALLBACK_URL: url + "/api/auth/callback",
   YOMAWARI_VERSION: readFileSync(join(appRoot, "version.txt"), "utf8").trim(),
@@ -42,6 +45,8 @@ if (!smoke) {
       // If the browser does not open, the URL above is still available.
     });
   };
-  if (server.listening) openBrowser();
-  else server.once("listening", openBrowser);
+  if (!manualBrowser) {
+    if (server.listening) openBrowser();
+    else server.once("listening", openBrowser);
+  }
 }

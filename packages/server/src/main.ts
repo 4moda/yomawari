@@ -63,7 +63,9 @@ const container = createApiContainer(starMap, options);
 // Collect only when enabled and the local store was safely opened (ADR 0014).
 const { state: feedState, feed } = openLocalFeed(
   container,
-  process.env["YOMAWARI_KILL_FEED"] === "off" ? null : R2Z2_STATE_PATH,
+  process.env["YOMAWARI_KILL_FEED"] === "off"
+    ? null
+    : process.env["YOMAWARI_KILL_FEED_DB_PATH"] || R2Z2_STATE_PATH,
 );
 const local = createLocalApp(container, options);
 let stopping = false;
