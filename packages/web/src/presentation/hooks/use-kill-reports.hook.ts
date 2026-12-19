@@ -167,6 +167,7 @@ function toCoverage(response: BrowserRecentKills, offset: number, minutes: Repor
 export function useKillReports(
   session: KillReportSession | null,
   minutes: ReportMinutes = REPORT_MINUTES_DEFAULT,
+  sessionRevision?: string | null,
 ): Reports {
   const api = useActivityApi();
   const characterId = session?.characterId;
@@ -178,6 +179,7 @@ export function useKillReports(
   );
   const [state, setState] = useState<{
     login: KillReportSession;
+    revision: string | null | undefined;
     now: number;
     update: KillReportUpdate;
     lastReadable: KillReportUpdate["read"];
@@ -191,7 +193,9 @@ export function useKillReports(
     const timer = setInterval(() => {
       const now = Date.now();
       setState((last) =>
-        last?.login === login && last.update.read !== null ? { ...last, now } : last,
+        last?.login === login && last.revision === sessionRevision && last.update.read !== null
+          ? { ...last, now }
+          : last,
       );
     }, AGE_INTERVAL_MS);
     const stop = api.subscribeKillReports(login, (update) => {
@@ -199,7 +203,12 @@ export function useKillReports(
       if (update.status === "unauthenticated") clearInterval(timer);
       const now = Date.now();
       setState((last) => {
-        const previous = last?.login === login && update.status !== "unauthenticated" ? last : null;
+        const previous =
+          last?.login === login &&
+          last.revision === sessionRevision &&
+          update.status !== "unauthenticated"
+            ? last
+            : null;
         const links = new Set(previous?.liveKillLinks);
         const blocked =
           update.blockedUntil !== null && Date.parse(update.blockedUntil) + update.offset > now;
@@ -208,6 +217,7 @@ export function useKillReports(
         }
         return {
           login,
+          revision: sessionRevision,
           now,
           update,
           lastReadable: blocked ? (previous?.lastReadable ?? null) : update.read,
@@ -220,10 +230,10 @@ export function useKillReports(
       clearInterval(timer);
       stop();
     };
-  }, [api, login]);
+  }, [api, login, sessionRevision]);
 
   const projected = useMemo(() => {
-    if (state === null || state.login !== login) return none;
+    if (state === null || state.login !== login || state.revision !== sessionRevision) return none;
     const { now, update, liveKillLinks } = state;
     const { offset, status, incomplete } = update;
     const blocked = update.blockedUntil === null ? null : Date.parse(update.blockedUntil) + offset;
@@ -264,7 +274,7 @@ export function useKillReports(
           estimateIntelHull: (target: IntelHullTarget) => estimate(target, now),
         }),
     };
-  }, [login, minutes, none, state]);
+  }, [login, minutes, none, state, sessionRevision]);
 
   const [shared, setShared] = useState(projected);
   const reports = shareReports(shared.reports, projected.reports);

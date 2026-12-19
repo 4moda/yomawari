@@ -118,6 +118,11 @@ test("keeps local Intel on a lost socket and makes no idle current requests", as
     closeSocket = () => socket.close();
   });
   let currentCalls = 0;
+  let standingResponses = 0;
+  page.on("response", (response) => {
+    if (response.ok() && new URL(response.url()).pathname.endsWith("/contact-lists"))
+      standingResponses++;
+  });
   let resumeHandshake: () => void = () => undefined;
   const reconnect = new Promise<void>((resolve) => {
     resumeHandshake = resolve;
@@ -177,10 +182,19 @@ test("keeps local Intel on a lost socket and makes no idle current requests", as
   expect(sockets).toBe(1);
   expect(currentCalls).toBe(2); // Initial auth render and the existing socket ticket request.
 
-  for (let i = 0; i < 6; i++) {
-    await page.clock.fastForward(60_000);
-    await expect(enemy).toBeVisible();
-  }
+  await expect.poll(() => standingResponses).toBe(2);
+  for (let i = 0; i < 4; i++) await page.clock.fastForward(60_000);
+  // Advance refresh timers in small steps, and observe the real response before advancing again.
+  // Jumping six minutes at once can overtake the asynchronous protected reads on a busy runner.
+  await expect
+    .poll(async () => {
+      await page.clock.fastForward(10_000);
+      return standingResponses;
+    })
+    .toBeGreaterThanOrEqual(4);
+  await expect(friend).toHaveCount(0);
+  await page.clock.fastForward(60_000);
+  await expect(enemy).toBeVisible();
   await expect(friend).toHaveCount(0);
   expect(currentCalls).toBe(2); // No polling even across a standing refresh and ticket expiry.
 

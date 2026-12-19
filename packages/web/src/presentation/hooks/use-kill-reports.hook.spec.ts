@@ -78,6 +78,7 @@ const login = { characterId: 1, createdAt: OBSERVED };
 const initial = {
   session: login as typeof login | null,
   minutes: 10 as 10 | 30,
+  revision: undefined as string | undefined,
 };
 const baseline: KillReportUpdate = {
   status: "live",
@@ -102,11 +103,14 @@ function setUp() {
     systemKills: vi.fn(),
     subscribeKillReports: subscribe,
   };
-  const view = renderHook(({ session, minutes }) => useKillReports(session, minutes), {
-    initialProps: initial,
-    wrapper: ({ children }: { children: ReactNode }) =>
-      createElement(ActivityApiProvider, { api, children }),
-  });
+  const view = renderHook(
+    ({ session, minutes, revision }) => useKillReports(session, minutes, revision),
+    {
+      initialProps: initial,
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(ActivityApiProvider, { api, children }),
+    },
+  );
   return {
     ...view,
     subscribe,
@@ -136,12 +140,26 @@ describe("useKillReports", () => {
     expect(h.result.current.reports).toBe(reports);
     h.receive({ ...baseline, liveKillIds: [1001] });
     expect(h.result.current.liveKillLinks).toEqual(new Set(["https://zkillboard.com/kill/1001/"]));
-    h.rerender({ session: login, minutes: 30 });
+    h.rerender({ ...initial, session: login, minutes: 30 });
     expect(h.result.current.historyFrom).toBe(NOW - 600_000);
     await act(() => vi.advanceTimersByTimeAsync(30 * 60_000));
     expect(h.result.current.reports).toEqual([]);
     expect(h.subscribe).toHaveBeenCalledOnce();
     expect(h.recentKills).not.toHaveBeenCalled();
+  });
+
+  it("rebinds the same login's socket on scope or expiry changes and ignores the old subscription", () => {
+    const h = setUp();
+    h.receive(baseline);
+    expect(h.result.current.complete).toBe(true);
+    h.rerender({ ...initial, revision: "changed scopes" });
+    expect(h.stop).toHaveBeenCalledOnce();
+    expect(h.subscribe).toHaveBeenCalledTimes(2);
+    expect(h.result.current.loaded).toBe(false);
+    act(() => h.listeners[0]?.(baseline));
+    expect(h.result.current.loaded).toBe(false);
+    h.receive(baseline);
+    expect(h.result.current.complete).toBe(true);
   });
 
   it("keeps stale reports while reconnecting and clears them on expiry", () => {
@@ -234,13 +252,13 @@ describe("useKillReports", () => {
     const h = setUp();
     h.receive(baseline);
     const renewed = { ...login, createdAt: "2026-12-12T13:00:00.000Z" };
-    h.rerender({ session: renewed, minutes: 10 });
+    h.rerender({ ...initial, session: renewed, minutes: 10 });
     expect(h.stop).toHaveBeenCalledOnce();
     act(() => h.listeners[0]?.(baseline));
     expect(h.result.current.reports).toEqual([]);
     h.receive(baseline);
     expect(h.result.current.reports).toHaveLength(1);
-    h.rerender({ session: null, minutes: 10 });
+    h.rerender({ ...initial, session: null, minutes: 10 });
     expect(h.stop).toHaveBeenCalledTimes(2);
     expect(h.result.current.reports).toEqual([]);
     h.rerender(initial);

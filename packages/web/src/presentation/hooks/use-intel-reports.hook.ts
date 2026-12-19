@@ -1,6 +1,6 @@
 import type { IntelReportsResponse } from "@yomawari/shared/intel";
 import { REPORT_MINUTES_CHOICES, type ReportMinutes } from "@yomawari/shared/settings";
-import { startTransition, useEffect, useState, useSyncExternalStore } from "react";
+import { startTransition, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { type IntelLine, type Seen, seeIntel } from "../../domain/intel-merge.service";
 import type { PollTimer } from "../../application/poll-timer.port";
 import { useIntelApi } from "../providers/intel-api.provider";
@@ -171,9 +171,10 @@ export function useIntelReports(
     };
   }, [api, characterId, ownWindow, minutes, key, background, proofRevision]);
 
-  if (characterId === null) return null;
-  // Another character's intel is not this one's: show nothing until the next answer.
-  if (state.key !== key) return NONE;
-  if (state.proofRevision === proofRevision) return state;
-  return withoutStanding(state);
+  return useMemo(() => {
+    if (characterId === null) return null;
+    // Another character's intel is not this one's: show nothing until the next answer.
+    if (state.key !== key) return NONE;
+    return state.proofRevision === proofRevision ? state : withoutStanding(state);
+  }, [characterId, key, proofRevision, state]);
 }

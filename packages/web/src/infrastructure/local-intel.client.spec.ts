@@ -222,28 +222,43 @@ describe("Intel standing transport", () => {
     disconnect();
   });
 
-  it.each([401, 403])(
-    "drops server-denied standing proof until the next verified connection (%s)",
-    async (status) => {
-      const { state, fetchMock } = transport();
-      state.contactsStatus = status;
-      const client = new LocalIntelClient(() => 1);
-      connectPilot(client);
-      expect((await client.reports(1, 10)).personalized).toBe(false);
-      state.contactsStatus = 200;
-      expect((await client.reports(1, 10)).personalized).toBe(false);
-      expect(fetchMock).toHaveBeenCalledTimes(2);
-      const disconnect = client.watchSocket()({
-        characterId: 1,
-        createdAt: CREATED_AT,
-        key: KEY,
-        expiresAt: Date.now() + 60_000,
-      });
-      expect((await client.reports(1, 10)).personalized).toBe(true);
-      expect(fetchMock).toHaveBeenCalledTimes(4);
-      disconnect();
-    },
-  );
+  it("drops a 401-denied proof until the next verified connection", async () => {
+    const { state, fetchMock } = transport();
+    state.contactsStatus = 401;
+    const client = new LocalIntelClient(() => 1);
+    connectPilot(client);
+    expect((await client.reports(1, 10)).personalized).toBe(false);
+    state.contactsStatus = 200;
+    expect((await client.reports(1, 10)).personalized).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const disconnect = client.watchSocket()({
+      characterId: 1,
+      createdAt: CREATED_AT,
+      key: KEY,
+      expiresAt: Date.now() + 60_000,
+    });
+    expect((await client.reports(1, 10)).personalized).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    disconnect();
+  });
+
+  it("keeps a 403 unpersonalized and retries only the protected reads while the socket remains valid", async () => {
+    vi.useFakeTimers();
+    const { state, fetchMock } = transport();
+    state.contactsStatus = 403;
+    const client = new LocalIntelClient(() => 1);
+    const disconnect = connectPilot(client);
+    expect((await client.reports(1, 10)).personalized).toBe(false);
+    state.contactsStatus = 200;
+    vi.advanceTimersByTime(29_999);
+    expect((await client.reports(1, 10)).personalized).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(1);
+    expect((await client.reports(1, 10)).personalized).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).not.toHaveBeenCalledWith("/api/v1/sessions/current", expect.anything());
+    disconnect();
+  });
 
   it("does not use pending standings from an old connection after close and reconnect", async () => {
     const { state, fetchMock } = transport();

@@ -184,16 +184,17 @@ export class LocalIntelClient {
       return this.standingCache.value;
     this.standingCache = null;
     const signal = AbortSignal.timeout(5000);
-    const failure = { unauthorized: false, offline: false };
+    const failure = { unauthorized: false, unavailable: false };
     const checkedFetch: typeof fetch = async (...args) => {
-      if (!this.hasProof(proof) || failure.unauthorized || failure.offline)
+      if (!this.hasProof(proof) || failure.unauthorized || failure.unavailable)
         throw new Error("Intel session unavailable");
       try {
         const response = await fetch(...args);
-        if (response.status === 401 || response.status === 403) failure.unauthorized = true;
+        if (response.status === 401) failure.unauthorized = true;
+        if (response.status === 403) failure.unavailable = true;
         return response;
       } catch (error) {
-        failure.offline = true;
+        failure.unavailable = true;
         throw error;
       }
     };
@@ -204,7 +205,7 @@ export class LocalIntelClient {
       return null;
     }
     // Retain the short retry for a partial or unavailable standing, without caching old relations.
-    const standing = failure.offline ? null : value;
+    const standing = failure.unavailable ? null : value;
     this.standingCache = {
       value: standing,
       until: Math.min(proof.expiresAt, Date.now() + (standing?.personalized ? 300_000 : 30_000)),

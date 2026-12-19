@@ -3,6 +3,7 @@ import type { AlertSound, AlertStrength } from "../../application/alert-sound.po
 import {
   type AlertMemory,
   type AlertNews,
+  type IntelObservation,
   CLOSE_JUMPS,
   newAlerts,
   NO_MEMORY,
@@ -21,6 +22,7 @@ interface State {
   readonly locationSource?: Options["locationSource"];
   readonly liveKillLinks: Reports["liveKillLinks"];
   readonly reports: Reports["reports"] | null;
+  readonly observedIntel?: Options["observedIntel"];
   readonly memory: AlertMemory;
   /** The newest first, one for each system. */
   readonly alerts: readonly EnemyAlert[];
@@ -44,6 +46,7 @@ const start = (characterId: number | null, since: number, sessionStartedAt?: str
 interface Options {
   readonly locationSource?: "local" | "esi" | "unavailable";
   readonly sessionStartedAt?: string | undefined;
+  readonly observedIntel?: readonly IntelObservation[] | undefined;
   readonly characterId: number | null;
   /** Jumps from where the character is; null while that is not known. */
   readonly distances: ReadonlyMap<number, number> | null;
@@ -56,7 +59,7 @@ interface Options {
  */
 export function useEnemyAlerts(
   { reports, now, minutes, liveKillLinks }: Reports,
-  { characterId, distances, maxJumps, sessionStartedAt, locationSource }: Options,
+  { characterId, distances, maxJumps, sessionStartedAt, locationSource, observedIntel }: Options,
   sound: AlertSound | null,
 ) {
   // What was seen before the page was opened is no news, however late it arrives.
@@ -83,19 +86,23 @@ export function useEnemyAlerts(
         now,
         distances: null,
         maxJumps,
+        ...(observedIntel === undefined ? {} : { observedIntel }),
         ...(liveKillLinks === undefined ? {} : { liveKillLinks }),
       });
-      setState({ ...initial, locationSource, reports, liveKillLinks, memory });
+      setState({ ...initial, locationSource, reports, liveKillLinks, observedIntel, memory });
     }
   } else if (
     characterId !== null &&
-    (state.reports !== reports || state.liveKillLinks !== liveKillLinks)
+    (state.reports !== reports ||
+      state.liveKillLinks !== liveKillLinks ||
+      state.observedIntel !== observedIntel)
   ) {
     const { memory, news } = newAlerts(state.memory, reports, {
       since: state.since,
       now,
       distances: locationSource === "esi" || locationSource === "unavailable" ? null : distances,
       maxJumps,
+      ...(observedIntel === undefined ? {} : { observedIntel }),
       ...(liveKillLinks === undefined ? {} : { liveKillLinks, killCutoff: now - minutes * 60_000 }),
     });
     // Old ones go with their reports.
@@ -122,6 +129,7 @@ export function useEnemyAlerts(
       ...(locationSource === undefined ? {} : { locationSource }),
       liveKillLinks,
       reports,
+      observedIntel,
       memory,
       alerts,
       lastId,

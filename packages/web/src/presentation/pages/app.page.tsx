@@ -144,7 +144,11 @@ export function AppPage({
   const stopped = useAlertsStopped({ characterId, player, loggingOut: auth.loggingOut }, null);
   // Who was seen where lately, without the character's friends: the map's markers and the feed.
   const reportMinutes = settings?.reportMinutes ?? REPORT_MINUTES_DEFAULT;
-  const killReports = useKillReports(auth.loggingOut ? null : session, reportMinutes);
+  const killReports = useKillReports(
+    auth.loggingOut ? null : session,
+    reportMinutes,
+    intelSessionKey,
+  );
   // What the character's intel channels said, merged in (none while logged out).
   const intel = useIntelReports(
     characterId,
@@ -226,6 +230,7 @@ export function AppPage({
     {
       characterId: auth.loggingOut ? null : characterId,
       sessionStartedAt: session?.createdAt,
+      ...(intel === null ? {} : { observedIntel: intel.lines }),
       distances: reachable,
       locationSource: player.status === "located" ? player.source : "unavailable",
       maxJumps: settings?.alertJumps ?? ALERT_JUMPS_DEFAULT,
