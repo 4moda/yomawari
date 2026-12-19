@@ -1,9 +1,7 @@
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 
 const artifacts = {
   api: ["packages/server/dist/aws-api/api.zip", "packages/server/dist/aws-api/api-manifest.json"],
@@ -35,7 +33,7 @@ async function verifyInventory(root) {
   if (found.size !== files.size) throw new Error("The candidate must contain exactly four files.");
 }
 
-async function readManifest(path) {
+export async function readCandidateJson(path) {
   try {
     if ((await lstat(path)).size > 16_384) throw new Error();
     return JSON.parse(await readFile(path, "utf8"));
@@ -56,50 +54,13 @@ async function archiveHash(path) {
   return { base64: digest.toString("base64"), hex: digest.toString("hex") };
 }
 
-// argv (not a shell), one conditional PutObject per verified archive, never multipart.
-// Use the managed, versioned bucket; no preliminary list or bucket-admin call.
-export function putCandidateObject(input, execute = execFileSync) {
-  try {
-    const output = execute(
-      "aws",
-      [
-        "s3api",
-        "put-object",
-        "--bucket",
-        input.bucket,
-        "--expected-bucket-owner",
-        input.bucketOwner,
-        "--key",
-        input.key,
-        "--body",
-        input.path,
-        "--if-none-match",
-        "*",
-        "--checksum-algorithm",
-        "SHA256",
-        "--checksum-sha256",
-        input.checksumSha256,
-        "--output",
-        "json",
-        "--no-cli-pager",
-        "--no-cli-auto-prompt",
-      ],
-      {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-        env: { ...process.env, AWS_MAX_ATTEMPTS: "1", AWS_IGNORE_CONFIGURED_ENDPOINT_URLS: "true" },
-      },
-    );
-    return JSON.parse(output);
-  } catch {
-    throw new Error("S3 did not return a usable PutObject response.");
-  }
-}
-
-export async function publishDevCandidate(
-  { candidateRoot, releaseTag, commitSha, bucket, bucketOwner },
-  put = putCandidateObject,
-) {
+export async function validateDevCandidate({
+  candidateRoot,
+  releaseTag,
+  commitSha,
+  bucket,
+  bucketOwner,
+}) {
   if (typeof candidateRoot !== "string" || !candidateRoot)
     throw new Error("Missing candidate root.");
   if (
@@ -132,8 +93,8 @@ export async function publishDevCandidate(
   const [apiPath, apiManifestPath] = artifacts.api.map((file) => join(root, file));
   const [webPath, webManifestPath] = artifacts.web.map((file) => join(root, file));
   const [api, web, apiHash, webHash] = await Promise.all([
-    readManifest(apiManifestPath),
-    readManifest(webManifestPath),
+    readCandidateJson(apiManifestPath),
+    readCandidateJson(webManifestPath),
     archiveHash(apiPath),
     archiveHash(webPath),
   ]);
@@ -156,57 +117,39 @@ export async function publishDevCandidate(
     throw new Error("The Web ZIP or manifest does not match the trusted API candidate.");
   }
 
-  const receipt = { releaseTag, commitSha, bucket };
-  for (const { name, path, checksumSha256 } of [
-    { name: "api", path: apiPath, checksumSha256: apiHash.base64 },
-    { name: "web", path: webPath, checksumSha256: webHash.base64 },
-  ]) {
-    const key = `yomawari/releases/${releaseTag}/${name}.zip`;
-    try {
-      const result = await put({ bucket, bucketOwner, path, key, checksumSha256 });
-      const versionId = result?.VersionId;
-      if (
-        typeof versionId !== "string" ||
-        !/^\S+$/.test(versionId) ||
-        versionId.trim() !== versionId ||
-        versionId.toLowerCase() === "null" ||
-        result.ChecksumSHA256 !== checksumSha256
-      ) {
-        throw new Error("The response lacks a verified checksum or version ID.");
-      }
-      receipt[name] = { key, versionId, checksumSha256 };
-    } catch {
-      // Even a transport or response failure may occur after S3 committed the write.
-      throw new Error(
-        `No release receipt: ${name}.zip publication failed. An object may already exist; reconcile the exact keys before retrying. No overwrite or cleanup was attempted.`,
-      );
-    }
-  }
-  return receipt;
+  return {
+    releaseTag,
+    commitSha,
+    bucket,
+    api: { key: `yomawari/releases/${releaseTag}/api.zip`, checksumSha256: apiHash.base64 },
+    web: { key: `yomawari/releases/${releaseTag}/web.zip`, checksumSha256: webHash.base64 },
+  };
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  try {
-    const [candidateRoot, releaseTag, commitSha, bucket, bucketOwner, ...extra] =
-      process.argv.slice(2);
-    if (extra.length || !bucketOwner) {
-      throw new Error(
-        "Usage: node .github/scripts/publish-dev-candidate.mjs <candidate-root> <tag> <commit-sha> <artifact-bucket> <bucket-owner-account-id>",
-      );
-    }
-    const receipt = await publishDevCandidate({
-      candidateRoot,
-      releaseTag,
-      commitSha,
-      bucket,
-      bucketOwner,
-    });
-    process.stdout.write(`${JSON.stringify(receipt)}\n`);
-  } catch (error) {
-    // Known validation errors are safe; filesystem errors may contain paths.
-    process.stderr.write(
-      `${error instanceof Error && !("code" in error) ? error.message : "Cannot read the expected candidate files."}\n`,
-    );
-    process.exitCode = 1;
+export function verifyPutProof(plan, name, response) {
+  if (name !== "api" && name !== "web") throw new Error("Unknown candidate archive.");
+  const expected = plan?.[name];
+  const versionId = response?.VersionId;
+  if (
+    expected?.key !== `yomawari/releases/${plan?.releaseTag}/${name}.zip` ||
+    !/^[A-Za-z0-9+/]{43}=$/.test(expected?.checksumSha256 ?? "") ||
+    typeof versionId !== "string" ||
+    !/^\S+$/.test(versionId) ||
+    versionId.trim() !== versionId ||
+    versionId.toLowerCase() === "null" ||
+    response.ChecksumSHA256 !== expected.checksumSha256
+  ) {
+    throw new Error("The PutObject response lacks a matching checksum or version ID.");
   }
+  return { key: expected.key, versionId, checksumSha256: expected.checksumSha256 };
+}
+
+export function createPublishReceipt(plan, apiResponse, webResponse) {
+  return {
+    releaseTag: plan.releaseTag,
+    commitSha: plan.commitSha,
+    bucket: plan.bucket,
+    api: verifyPutProof(plan, "api", apiResponse),
+    web: verifyPutProof(plan, "web", webResponse),
+  };
 }
