@@ -1,0 +1,464 @@
+name: Release candidate jobs
+
+on:
+  workflow_call:
+    inputs:
+      phase:
+        type: string
+        required: true
+      release_tag:
+        type: string
+        required: true
+      publish_to_s3:
+        type: boolean
+        default: false
+      stage_dev_lambda:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Verify trusted bootstrap release request
+    runs-on: ubuntu-latest
+    env:
+      PHASE: ${{ inputs.phase }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      PUBLISH_TO_S3: ${{ inputs.publish_to_s3 }}
+      STAGE_DEV_LAMBDA: ${{ inputs.stage_dev_lambda }}
+      CALLER_REPOSITORY: ${{ github.repository }}
+      CALLER_REF: ${{ github.ref }}
+      CALLER_EVENT: ${{ github.event_name }}
+      CALLER_WORKFLOW_REF: ${{ github.workflow_ref }}
+    steps:
+      - name: Validate caller, Phase, and release request
+        shell: bash
+        run: |
+          if [[ "$CALLER_REPOSITORY" != 4moda/yomawari || "$CALLER_REF" != refs/heads/main ||
+            "$CALLER_EVENT" != workflow_dispatch || "$CALLER_WORKFLOW_REF" != 4moda/yomawari/.github/workflows/prepare-dev-release-candidate.yml@refs/heads/main ]]; then
+            echo "Only the canonical manual release workflow on main may call these jobs." >&2
+            exit 1
+          fi
+          if [[ "$PHASE" != dev ]]; then
+            echo "Only dev bootstrap staging is supported." >&2
+            exit 1
+          fi
+          if [[ ${#RELEASE_TAG} -gt 100 || ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-snapshot\.[0-9]+)?$ ]]; then
+            echo "Use an existing vX.Y.Z or vX.Y.Z-snapshot.N tag." >&2
+            exit 1
+          fi
+          if [[ "$STAGE_DEV_LAMBDA" == true && ("$PUBLISH_TO_S3" != true || ${#RELEASE_TAG} -gt 80) ]]; then
+            echo "Dev Lambda staging requires same-run publication and a tag up to 80 characters." >&2
+            exit 1
+          fi
+  prepare:
+    needs: validate
+    runs-on: ubuntu-latest
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      tag: ${{ steps.candidate.outputs.tag }}
+      commit: ${{ steps.candidate.outputs.commit }}
+    env:
+      YOMAWARI_NO_ENV_FILE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve and verify the release tag
+        id: candidate
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          TRUSTED_MAIN_SHA: ${{ github.sha }}
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$TRUSTED_MAIN_SHA" ]]; then
+            echo "Checkout does not match the main commit that dispatched this workflow." >&2
+            exit 1
+          fi
+          if ! commit="$(git rev-parse --verify --quiet "refs/tags/${RELEASE_TAG}^{commit}")"; then
+            echo "The requested tag does not resolve to a commit." >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$commit" "$TRUSTED_MAIN_SHA"; then
+            echo "The requested tag is not on the dispatched main commit's history." >&2
+            exit 1
+          fi
+          for path in mise.toml yarn.lock packages/server/scripts/package-api.mjs \
+              packages/server/scripts/package-api-zip.py packages/server/scripts/smoke-api-package.mjs \
+              packages/web/scripts/package-web.py; do
+            if ! git cat-file -e "$commit:$path"; then
+              echo "This historical tag lacks the supported candidate packaging files." >&2
+              exit 1
+            fi
+          done
+          git checkout --detach "$commit"
+          printf 'commit=%s\ntag=%s\n' "$commit" "$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - run: yarn install --immutable
+
+      - name: Build and smoke-test the matching Web and API packages
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.candidate.outputs.tag }}
+          YOMAWARI_CI_API_COMMIT_SHA: ${{ steps.candidate.outputs.commit }}
+        run: |
+          yarn build
+          yarn workspace @yomawari/server package:api "app-$RELEASE_TAG"
+          yarn workspace @yomawari/server package:api:smoke
+          python -I packages/web/scripts/package-web.py
+          for path in packages/server/dist/aws-api/api.zip packages/server/dist/aws-api/api-manifest.json \
+              dist/ci-web/web.zip dist/ci-web/web-manifest.json; do
+            if [[ ! -s "$path" ]]; then
+              echo "Tagged revision did not produce a complete candidate: $path" >&2
+              exit 1
+            fi
+          done
+          python -I - "$RELEASE_TAG" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          manifest = Path("packages/server/dist/aws-api/api-manifest.json")
+          if json.loads(manifest.read_text(encoding="utf-8")).get("packageTag") != "app-" + sys.argv[1]:
+              raise SystemExit("API package tag does not match the requested release tag.")
+          PY
+
+      - name: Upload the verified Web and API candidate
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-web-dev-${{ steps.candidate.outputs.tag }}-${{ steps.candidate.outputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            packages/server/dist/aws-api/api.zip
+            packages/server/dist/aws-api/api-manifest.json
+            dist/ci-web/web.zip
+            dist/ci-web/web-manifest.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Record the candidate and destination contract
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.candidate.outputs.tag }}
+          CANDIDATE_SHA: ${{ steps.candidate.outputs.commit }}
+        run: |
+          {
+            printf 'Prepared `%s` at `%s` (not deployed).\n\n' "$RELEASE_TAG" "$CANDIDATE_SHA"
+            printf 'Future artifact keys: `yomawari/releases/%s/api.zip` and `yomawari/releases/%s/web.zip`.\n' "$RELEASE_TAG" "$RELEASE_TAG"
+            printf 'Future dev Web publication: unpack Web files under `yomawari/` in the dev Web bucket.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish dev candidate to S3
+    needs: prepare
+    if: inputs.publish_to_s3 && inputs.phase == 'dev'
+    runs-on: ubuntu-latest
+    environment: dev
+    concurrency:
+      group: dev-s3-release-publisher
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RELEASE_PHASE: ${{ inputs.phase }}
+      ARTIFACT_ID: ${{ needs.prepare.outputs.artifact-id }}
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      CANDIDATE_SHA: ${{ needs.prepare.outputs.commit }}
+      TRUSTED_MAIN_SHA: ${{ github.sha }}
+      EXPECTED_AWS_ACCOUNT_ID: ${{ secrets.DEV_AWS_ACCOUNT_ID }}
+      PUBLISHER_ROLE_ARN: ${{ secrets.DEV_ARTIFACT_PUBLISHER_ROLE_ARN }}
+      SHARED_S3_STACK_NAME: ${{ secrets.DEV_SHARED_S3_STACK_NAME }}
+      DEPLOYER_ROLE_ARN: ${{ secrets.DEV_RELEASE_DEPLOYER_ROLE_ARN }}
+      STAGE_DEV_LAMBDA: ${{ inputs.stage_dev_lambda }}
+      AWS_REGION: ap-northeast-1
+      AWS_MAX_ATTEMPTS: "1"
+      AWS_IGNORE_CONFIGURED_ENDPOINT_URLS: "true"
+      YOMAWARI_NO_ENV_FILE: "1"
+    steps:
+      - name: Validate the dev publisher configuration
+        shell: bash
+        run: |
+          if [[ ! "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ || ! "$CANDIDATE_SHA" =~ ^[a-f0-9]{40}$ ||
+            ! "$TRUSTED_MAIN_SHA" =~ ^[a-f0-9]{40}$ || ${#RELEASE_TAG} -gt 100 ||
+            ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-snapshot\.[0-9]+)?$ ]]; then
+            echo "Missing or invalid same-run candidate provenance." >&2
+            exit 1
+          fi
+          if [[ ! "$EXPECTED_AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ||
+            "$PUBLISHER_ROLE_ARN" != "arn:aws:iam::${EXPECTED_AWS_ACCOUNT_ID}:role/eve-yomawari-dev-release-publisher-role" ||
+            ! "$SHARED_S3_STACK_NAME" =~ ^[A-Za-z][A-Za-z0-9-]{0,127}$ ]]; then
+            echo "Set the dev AWS account, dedicated publisher role and shared S3 stack name." >&2
+            exit 1
+          fi
+          if [[ "$STAGE_DEV_LAMBDA" == true &&
+            ("${#RELEASE_TAG}" -gt 80 ||
+             "$DEPLOYER_ROLE_ARN" != "arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/eve-yomawari-dev-release-deployer-role") ]]; then
+            echo "Dev Lambda staging needs the exact staging role and a tag up to 80 characters." >&2
+            exit 1
+          fi
+
+      # This checkout provides only the trusted publisher, never the tag's code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+
+      - name: Download the exact artifact from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact-id }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: ${{ runner.temp }}/dev-release-candidate
+
+      - name: Assume the dev artifact publisher role
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ env.PUBLISHER_ROLE_ARN }}
+          allowed-account-ids: ${{ env.EXPECTED_AWS_ACCOUNT_ID }}
+          role-duration-seconds: 900
+          role-session-name: yomawari-dev-publish-${{ github.run_id }}
+          unset-current-credentials: true
+          role-chaining: false
+
+      - name: Resolve the exact shared artifact bucket and validate the candidate
+        shell: bash
+        run: |
+          umask 077
+          response="$RUNNER_TEMP/dev-release-stack.json"
+          if ! aws cloudformation describe-stacks --stack-name "$SHARED_S3_STACK_NAME" \
+              --region "$AWS_REGION" --output json --no-paginate --no-cli-pager --no-cli-auto-prompt >"$response" 2>/dev/null; then
+            echo "Unable to read the configured shared S3 stack." >&2
+            exit 1
+          fi
+          bucket="$(node --input-type=module - "$response" <<'JS'
+          import { readFile } from "node:fs/promises";
+          const { EXPECTED_AWS_ACCOUNT_ID, AWS_REGION, SHARED_S3_STACK_NAME } = process.env;
+          try {
+            const { Stacks } = JSON.parse(await readFile(process.argv[2], "utf8"));
+            const [stack] = Stacks;
+            const prefix = `arn:aws:cloudformation:${AWS_REGION}:${EXPECTED_AWS_ACCOUNT_ID}:stack/${SHARED_S3_STACK_NAME}/`;
+            if (Stacks.length !== 1 || stack.StackName !== SHARED_S3_STACK_NAME ||
+                !stack.StackId.startsWith(prefix) || !/^[a-f0-9-]{36}$/.test(stack.StackId.slice(prefix.length))) {
+              throw new Error();
+            }
+            const outputs = stack.Outputs.filter(({ OutputKey }) => OutputKey === "ArtifactsBucketName");
+            const bucket = outputs[0]?.OutputValue;
+            if (outputs.length !== 1 || typeof bucket !== "string" || bucket.trim() !== bucket ||
+                !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) throw new Error();
+            process.stdout.write(bucket);
+          } catch {
+            console.error("The exact shared stack did not return one valid artifact bucket output.");
+            process.exitCode = 1;
+          }
+          JS
+          )"
+          if ! node --input-type=module - "$bucket" > "$RUNNER_TEMP/dev-release-publish-plan.json" 2>/dev/null <<'JS'; then
+          import { join } from "node:path";
+          import { validateDevCandidate } from "./.github/scripts/validate-dev-candidate.mjs";
+          const { RUNNER_TEMP, RELEASE_TAG, CANDIDATE_SHA, EXPECTED_AWS_ACCOUNT_ID } = process.env;
+          const plan = await validateDevCandidate({
+            candidateRoot: join(RUNNER_TEMP, "dev-release-candidate"),
+            releaseTag: RELEASE_TAG,
+            commitSha: CANDIDATE_SHA,
+            bucket: process.argv[2],
+            bucketOwner: EXPECTED_AWS_ACCOUNT_ID,
+          });
+          process.stdout.write(JSON.stringify(plan));
+          JS
+            echo "The downloaded candidate did not match the trusted release tag and commit." >&2
+            exit 1
+          fi
+
+      - name: Put the immutable API ZIP
+        shell: bash
+        run: |
+          umask 077
+          plan="$RUNNER_TEMP/dev-release-publish-plan.json"
+          response="$RUNNER_TEMP/dev-release-api-put.json"
+          if ! bucket="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).bucket' "$plan" 2>/dev/null)" ||
+             ! checksum="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).api.checksumSha256' "$plan" 2>/dev/null)"; then
+            echo "Unable to load the validated API publication plan." >&2
+            exit 1
+          fi
+          if ! aws s3api put-object \
+              --bucket "$bucket" --expected-bucket-owner "$EXPECTED_AWS_ACCOUNT_ID" \
+              --key "yomawari/releases/$RELEASE_TAG/api.zip" \
+              --body "$RUNNER_TEMP/dev-release-candidate/packages/server/dist/aws-api/api.zip" \
+              --if-none-match '*' --checksum-algorithm SHA256 --checksum-sha256 "$checksum" \
+              --output json --no-cli-pager --no-cli-auto-prompt > "$response" 2>/dev/null ||
+             ! node --input-type=module - "$plan" "$response" 2>/dev/null <<'JS'; then
+          import { readCandidateJson, verifyPutProof } from "./.github/scripts/validate-dev-candidate.mjs";
+          const [, , plan, response] = process.argv;
+          verifyPutProof(await readCandidateJson(plan), "api", await readCandidateJson(response));
+          JS
+            echo "No release receipt: API ZIP write or proof failed. Reconcile the exact keys before retrying; no cleanup attempted." >&2
+            exit 1
+          fi
+
+      - name: Put the immutable Web ZIP
+        shell: bash
+        run: |
+          umask 077
+          plan="$RUNNER_TEMP/dev-release-publish-plan.json"
+          response="$RUNNER_TEMP/dev-release-web-put.json"
+          if ! bucket="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).bucket' "$plan" 2>/dev/null)" ||
+             ! checksum="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).web.checksumSha256' "$plan" 2>/dev/null)"; then
+            echo "Unable to load the validated Web publication plan." >&2
+            exit 1
+          fi
+          if ! aws s3api put-object \
+              --bucket "$bucket" --expected-bucket-owner "$EXPECTED_AWS_ACCOUNT_ID" \
+              --key "yomawari/releases/$RELEASE_TAG/web.zip" \
+              --body "$RUNNER_TEMP/dev-release-candidate/dist/ci-web/web.zip" \
+              --if-none-match '*' --checksum-algorithm SHA256 --checksum-sha256 "$checksum" \
+              --output json --no-cli-pager --no-cli-auto-prompt > "$response" 2>/dev/null ||
+             ! node --input-type=module - "$plan" "$RUNNER_TEMP/dev-release-api-put.json" "$response" \
+                 > "$RUNNER_TEMP/dev-release-publish-receipt.json" 2>/dev/null <<'JS'; then
+          import { createPublishReceipt, readCandidateJson } from "./.github/scripts/validate-dev-candidate.mjs";
+          const [plan, apiResponse, webResponse] = await Promise.all(process.argv.slice(2).map(readCandidateJson));
+          process.stdout.write(JSON.stringify(createPublishReceipt(plan, apiResponse, webResponse)));
+          JS
+            echo "No release receipt: Web ZIP write or proof failed. Reconcile the exact keys before retrying; no cleanup attempted." >&2
+            exit 1
+          fi
+
+      - name: Record publication without infrastructure details
+        shell: bash
+        run: |
+          printf 'Published the verified dev artifact pair for `%s` at `%s`. Not deployed.\n' \
+            "$RELEASE_TAG" "$CANDIDATE_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Assume the separate dev Lambda staging role
+        if: inputs.stage_dev_lambda
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ env.DEPLOYER_ROLE_ARN }}
+          allowed-account-ids: ${{ env.EXPECTED_AWS_ACCOUNT_ID }}
+          role-duration-seconds: 3600
+          role-session-name: yomawari-dev-stage-${{ github.run_id }}
+          unset-current-credentials: true
+          role-chaining: false
+
+      - name: Verify the dev role and no-live-traffic bootstrap boundary
+        if: inputs.stage_dev_lambda
+        shell: bash
+        run: |
+          umask 077
+          if ! identity="$(aws sts get-caller-identity --query Arn --output text 2>/dev/null)" ||
+             [[ "$identity" != "arn:aws:sts::$EXPECTED_AWS_ACCOUNT_ID:assumed-role/eve-yomawari-dev-release-deployer-role/yomawari-dev-stage-$GITHUB_RUN_ID" ]]; then
+            echo "The exact development staging role was not assumed." >&2
+            exit 1
+          fi
+          fn="eve-yomawari-$RELEASE_PHASE-api"
+          http_stack="eve-yomawari-$RELEASE_PHASE-apigateway-http"
+          # Bootstrap only. The operator must not have added any out-of-band trigger.
+          if aws cloudformation describe-stacks --stack-name "$http_stack" --no-paginate \
+                > /dev/null 2>"$RUNNER_TEMP/stage-absence-error.txt" ||
+             ! grep -Fxq "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id $http_stack does not exist" \
+               "$RUNNER_TEMP/stage-absence-error.txt"; then
+            echo "An existing or unverifiable HTTP API blocks bootstrap staging." >&2
+            exit 1
+          fi
+          if aws lambda get-policy --function-name "$fn" > /dev/null 2>"$RUNNER_TEMP/stage-absence-error.txt" ||
+             ! grep -Eq '^An error occurred \(ResourceNotFoundException\) when calling the GetPolicy operation:' \
+               "$RUNNER_TEMP/stage-absence-error.txt"; then
+            echo "Unqualified Lambda policy absence could not be verified." >&2
+            exit 1
+          fi
+          if aws lambda get-function-url-config --function-name "$fn" > /dev/null 2>"$RUNNER_TEMP/stage-absence-error.txt" ||
+             ! grep -Eq '^An error occurred \(ResourceNotFoundException\) when calling the GetFunctionUrlConfig operation:' \
+               "$RUNNER_TEMP/stage-absence-error.txt"; then
+            echo "Unqualified Lambda URL absence could not be verified." >&2
+            exit 1
+          fi
+
+      - name: Create the dev function update and immutable version change sets
+        if: inputs.stage_dev_lambda
+        shell: bash
+        run: |
+          umask 077
+          function_stack="eve-yomawari-$RELEASE_PHASE-lambda-function-api"
+          version_stack="eve-yomawari-$RELEASE_PHASE-lambda-version-api-${RELEASE_TAG//./-}"
+          change="github-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$RELEASE_PHASE-api"
+          # Only translate the already verified S3 receipt into CloudFormation inputs.
+          if ! node --input-type=module - 2>/dev/null <<'JS'; then
+          import { readFile, writeFile } from "node:fs/promises";
+          import { join } from "node:path";
+          const { RUNNER_TEMP, RELEASE_PHASE } = process.env;
+          const { releaseTag, bucket, api } = JSON.parse(
+            await readFile(join(RUNNER_TEMP, "dev-release-publish-receipt.json"), "utf8"),
+          );
+          const previous = ["Phase", "WebOrigin", "EveSsoClientId", "DynamoDbTableName",
+            "SessionRefreshTokenKeyArn", "ReservedConcurrentExecutions"];
+          const functionParameters = [
+            ...previous.map((ParameterKey) => ({ ParameterKey, UsePreviousValue: true })),
+            { ParameterKey: "ArtifactsBucketName", ParameterValue: bucket },
+            { ParameterKey: "ApiPackageS3Key", ParameterValue: api.key },
+            { ParameterKey: "ApiPackageS3ObjectVersion", ParameterValue: api.versionId },
+          ];
+          const versionParameters = [
+            { ParameterKey: "Phase", ParameterValue: RELEASE_PHASE },
+            { ParameterKey: "ReleaseTag", ParameterValue: `app-${releaseTag}` },
+            { ParameterKey: "ApiPackageCodeSha256", ParameterValue: api.checksumSha256 },
+          ];
+          for (const [file, data] of [
+            ["stage-function-parameters.json", functionParameters],
+            ["stage-version-parameters.json", versionParameters],
+          ]) await writeFile(join(RUNNER_TEMP, file), JSON.stringify(data), { mode: 0o600 });
+          JS
+            echo "The same-run immutable artifact receipt is unavailable." >&2
+            exit 1
+          fi
+          if ! aws cloudformation create-change-set --stack-name "$function_stack" \
+                --change-set-name "$change-code" --change-set-type UPDATE --use-previous-template \
+                --parameters "file://$RUNNER_TEMP/stage-function-parameters.json" \
+                --query Id --output text >"$RUNNER_TEMP/stage-function-change-id.txt" 2>/dev/null ||
+             ! aws cloudformation create-change-set --stack-name "$version_stack" \
+                --change-set-name "$change-version" --change-set-type CREATE \
+                --template-body file://infra/ph/lambda-version-api.template.yaml \
+                --parameters "file://$RUNNER_TEMP/stage-version-parameters.json" \
+                --query Id --output text >"$RUNNER_TEMP/stage-version-change-id.txt" 2>/dev/null ||
+             ! aws cloudformation wait change-set-create-complete \
+                --change-set-name "$(cat "$RUNNER_TEMP/stage-function-change-id.txt")" > /dev/null 2>&1 ||
+             ! aws cloudformation wait change-set-create-complete \
+                --change-set-name "$(cat "$RUNNER_TEMP/stage-version-change-id.txt")" > /dev/null 2>&1; then
+            echo "The staging change sets did not become ready. Reconcile before retrying; neither was executed." >&2
+            exit 1
+          fi
+
+      - name: Apply the dev function update
+        if: inputs.stage_dev_lambda
+        shell: bash
+        run: |
+          id="$(cat "$RUNNER_TEMP/stage-function-change-id.txt")"
+          if ! aws cloudformation execute-change-set --change-set-name "$id" > /dev/null 2>&1 ||
+             ! aws cloudformation wait stack-update-complete --stack-name "eve-yomawari-$RELEASE_PHASE-lambda-function-api" > /dev/null 2>&1; then
+            echo "The dev function update failed. Reconcile before retrying; the version change set was not executed." >&2
+            exit 1
+          fi
+
+      - name: Create the immutable dev Lambda version without promotion
+        if: inputs.stage_dev_lambda
+        shell: bash
+        run: |
+          version_stack="eve-yomawari-$RELEASE_PHASE-lambda-version-api-${RELEASE_TAG//./-}"
+          id="$(cat "$RUNNER_TEMP/stage-version-change-id.txt")"
+          if ! aws cloudformation execute-change-set --change-set-name "$id" > /dev/null 2>&1 ||
+             ! aws cloudformation wait stack-create-complete --stack-name "$version_stack" > /dev/null 2>&1; then
+            echo "The immutable dev version stack did not complete. Reconcile before retrying." >&2
+            exit 1
+          fi
+          printf 'Staged the immutable dev API candidate `%s` at `%s`. No alias or traffic change.\n' \
+            "$RELEASE_TAG" "$CANDIDATE_SHA" >> "$GITHUB_STEP_SUMMARY"
