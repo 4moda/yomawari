@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  yomawari CI IAM roles (B2 #179): separate inert dev/prd deploy roles
+  yomawari CI IAM roles (B2 #179): inert dev/prd deploy roles and an opt-in dev publisher role
   using the existing account-wide GitHub Actions OIDC provider, constrained via
   StringEquals to immutable repository IDs and exact GitHub environments.
 
@@ -13,11 +13,35 @@ Parameters:
       - "false"
     Description: Whether to create the inert prd role. Set true to explicitly opt in.
 
+  IncludeDevReleasePublisherRole:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: Whether to create the dev release artifact publisher role.
+
+  SharedStorageStackName:
+    Type: String
+    Default: ""
+    AllowedPattern: "^([A-Za-z][A-Za-z0-9-]{0,127})?$"
+    ConstraintDescription: Use a literal CloudFormation stack name, not an ARN or pattern.
+    Description: Name of the shared storage stack in this account and region. Required for the publisher role.
+
+Rules:
+  RequireSharedStorageStackNameForPublisher:
+    RuleCondition: !Equals [!Ref IncludeDevReleasePublisherRole, "true"]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref SharedStorageStackName, ""]]
+        AssertDescription: Set SharedStorageStackName when IncludeDevReleasePublisherRole is true.
+
 Conditions:
   CreatePrdDeployRole:
     Fn::Equals:
       - Ref: IncludePrdDeployRole
       - "true"
+
+  CreateDevReleasePublisherRole: !Equals [!Ref IncludeDevReleasePublisherRole, "true"]
 
 Resources:
   # The account-wide GitHub OIDC provider must already exist in this account.
@@ -84,6 +108,44 @@ Resources:
         - Key: Service
           Value: yomawari
 
+  # Separate permissions, not a separate trust boundary: jobs using the
+  # same dev GitHub environment subject can assume this role too.
+  DevReleasePublisherRole:
+    Type: AWS::IAM::Role
+    Condition: CreateDevReleasePublisherRole
+    Properties:
+      RoleName: eve-yomawari-dev-release-publisher-role
+      Description: GitHub Actions OIDC role for dev release artifact publication.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowGitHubActionsDevEnvironment
+            Effect: Allow
+            Principal:
+              Federated:
+                Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: "sts:AssumeRoleWithWebIdentity"
+            Condition:
+              StringEquals:
+                "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
+                "token.actions.githubusercontent.com:sub": "repo:4moda@24502478/yomawari@1485596854:environment:dev"
+      Policies:
+        - PolicyName: DescribeSharedStorageStack
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: DescribeNamedSharedStorageStack
+                Effect: Allow
+                Action: "cloudformation:DescribeStacks"
+                Resource:
+                  Fn::Sub: arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${SharedStorageStackName}/*
+      Tags:
+        - Key: Owner
+          Value: eve
+        - Key: Service
+          Value: yomawari
+
 Outputs:
   GitHubOidcProviderArn:
     Description: ARN of the GitHub Actions OIDC identity provider used by CI roles.
@@ -103,4 +165,12 @@ Outputs:
     Value:
       Fn::GetAtt:
         - PrdDeployRole
+        - Arn
+
+  DevReleasePublisherRoleArn:
+    Condition: CreateDevReleasePublisherRole
+    Description: ARN of the opt-in dev release artifact publisher role.
+    Value:
+      Fn::GetAtt:
+        - DevReleasePublisherRole
         - Arn
