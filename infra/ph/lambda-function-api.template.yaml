@@ -40,12 +40,6 @@ Parameters:
     ConstraintDescription: Must be a complete KMS key ARN, not an alias or a key ID.
     Description: Exact SessionRefreshTokenKeyArn output of the same-Phase KMS stack.
 
-  EveSsoClientSecretArn:
-    Type: String
-    AllowedPattern: "^arn:[a-z0-9-]+:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$"
-    ConstraintDescription: Must be a complete Secrets Manager secret ARN including its generated suffix.
-    Description: Same-Phase EVE client secret reference; never pass the secret value.
-
   ArtifactsBucketName:
     Type: String
     MinLength: 3
@@ -197,8 +191,8 @@ Resources:
             Ref: DynamoDbTableName
           YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN:
             Ref: SessionRefreshTokenKeyArn
-          EVE_SSO_CLIENT_SECRET_ARN:
-            Ref: EveSsoClientSecretArn
+          EVE_SSO_CLIENT_SECRET_PARAMETER_NAME:
+            Fn::Sub: "/eve/yomawari/${Phase}/eve-sso-client-secret"
       Code:
         S3Bucket:
           Ref: ArtifactsBucketName

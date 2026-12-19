@@ -1,6 +1,6 @@
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { KMSClient } from "@aws-sdk/client-kms";
-import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
+import { SSMClient } from "@aws-sdk/client-ssm";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { bootstrapApiLambda } from "./aws-api-bootstrap";
@@ -12,13 +12,13 @@ import type { AwsHttpApiHandler } from "./handler/aws-http-api.handler";
 import { UniverseFileRepository } from "./infrastructure/cartography/universe-file.repository";
 import {
   createAwsEveClientSecretReader,
-  type AwsSecretsManagerClient,
+  type AwsSsmClient,
 } from "./infrastructure/identity/aws-eve-client-secret.client";
 
 interface ApiAwsClients {
   readonly dynamo: AwsStorageConfig["dynamo"];
   readonly kms: AwsStorageConfig["kms"];
-  readonly secrets: AwsSecretsManagerClient;
+  readonly ssm: AwsSsmClient;
 }
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -45,7 +45,7 @@ async function initialize(env: Env, createClients: (region: string) => ApiAwsCli
   if (!/^[a-z][a-z0-9-]+-[0-9]+$/.test(region)) throw new Error("AWS_REGION is invalid.");
   const tableName = required(env, "YOMAWARI_DYNAMODB_TABLE_NAME");
   const sessionKeyArn = required(env, "YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN");
-  const secretArn = required(env, "EVE_SSO_CLIENT_SECRET_ARN");
+  const parameterName = required(env, "EVE_SSO_CLIENT_SECRET_PARAMETER_NAME");
 
   let clients: ApiAwsClients;
   try {
@@ -62,8 +62,8 @@ async function initialize(env: Env, createClients: (region: string) => ApiAwsCli
   });
   const readEveClientSecret = createAwsEveClientSecretReader({
     phase,
-    secretArn,
-    client: clients.secrets,
+    parameterName,
+    client: clients.ssm,
   });
   const [starMap, version] = await Promise.all([loadPackagedMap(), loadRelease()]);
   return bootstrapApiLambda(env, { starMap, version, registerStorage, readEveClientSecret });
@@ -79,7 +79,7 @@ function awsClients(region: string): ApiAwsClients {
   return {
     dynamo: new DynamoDBClient({ region }),
     kms: new KMSClient({ region }),
-    secrets: new SecretsManagerClient({ region }),
+    ssm: new SSMClient({ region }),
   };
 }
 

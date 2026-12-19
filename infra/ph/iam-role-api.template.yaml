@@ -21,12 +21,6 @@ Parameters:
     ConstraintDescription: Must be a complete KMS key ARN, not an alias or a key ID.
     Description: Exact SessionRefreshTokenKeyArn output from the selected Phase's KMS stack.
 
-  EveSsoClientSecretArn:
-    Type: String
-    AllowedPattern: "^arn:[a-z0-9-]+:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$"
-    ConstraintDescription: Must be a complete Secrets Manager secret ARN including its generated suffix.
-    Description: Same-Phase EVE client secret ARN also supplied to the Lambda stack, never the secret value.
-
 Resources:
   # Phase-scoped API Lambda execution role:
   #   - RoleName is fixed to eve-yomawari-${Phase}-api-role (no name parameter)
@@ -49,8 +43,8 @@ Resources:
   #     unverified activation assumption to be confirmed via a live dev
   #     least-privilege smoke check rather than widening permissions here.
   #   - The data policy covers the Phase table's point operations and the exact
-  #     KMS key and secret used by the packaged API. The caller supplies both
-  #     opaque ARNs from the same Phase configuration as the Lambda stack.
+  #     KMS key and SSM parameter used by the packaged API. The caller supplies the
+  #     key ARN; the SSM parameter name is derived from Phase in both stacks.
   ApiExecutionRole:
     Type: AWS::IAM::Role
     Properties:
@@ -110,9 +104,9 @@ Resources:
                       Ref: Phase
               - Sid: AllowReadEveClientSecret
                 Effect: Allow
-                Action: "secretsmanager:GetSecretValue"
+                Action: "ssm:GetParameter"
                 Resource:
-                  Ref: EveSsoClientSecretArn
+                  Fn::Sub: "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/eve/yomawari/${Phase}/eve-sso-client-secret"
       Tags:
         - Key: Owner
           Value: eve

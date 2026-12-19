@@ -1,113 +1,65 @@
-import {
-  GetSecretValueCommand,
-  type GetSecretValueCommandOutput,
-} from "@aws-sdk/client-secrets-manager";
+import { GetParameterCommand, type GetParameterCommandOutput } from "@aws-sdk/client-ssm";
 
 export type AwsSecretPhase = "dev" | "prd";
 
-/** Minimal AWS SDK v3 SecretsManagerClient surface required for read-only secret retrieval. */
-export interface AwsSecretsManagerClient {
-  send(command: GetSecretValueCommand): Promise<GetSecretValueCommandOutput>;
+/** Minimal read-only SSM SDK surface. The deployment uses Standard SecureString with aws/ssm. */
+export interface AwsSsmClient {
+  send(command: GetParameterCommand): Promise<GetParameterCommandOutput>;
 }
 
-/**
- * Configuration binding one API Lambda process to its single phase and explicitly configured
- * complete Secrets Manager secret ARN.
- *
- * Proposed B1 manual secret payload contract: store the bare EVE SSO client secret string directly
- * in `SecretString` (not a JSON object and not `SecretBinary`).
- */
 export interface AwsEveClientSecretReaderConfig {
   readonly phase: string;
-  readonly secretArn: string;
-  readonly client: AwsSecretsManagerClient;
+  readonly parameterName: string;
+  readonly client: AwsSsmClient;
 }
 
-export type ReadAwsEveClientSecret = (phase: AwsSecretPhase, secretArn: string) => Promise<string>;
+export type ReadAwsEveClientSecret = (
+  phase: AwsSecretPhase,
+  parameterName: string,
+) => Promise<string>;
 
-/**
- * Exact complete AWS Secrets Manager secret ARN, including the 6-character random suffix
- * (`-XXXXXX`). Rejects bare secret names, partial ARNs, version/stage suffixes, wildcards,
- * and whitespace.
- */
-const COMPLETE_SECRET_ARN =
-  /^arn:[a-z0-9-]+:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]{1,512}-[A-Za-z0-9]{6}$/;
+/** Exact phase-bound name, not a value, ARN, hierarchy, version selector, or label. */
+export function isEveClientSecretParameterName(
+  phase: AwsSecretPhase,
+  name: unknown,
+): name is string {
+  return name === `/eve/yomawari/${phase}/eve-sso-client-secret`;
+}
 
-/**
- * Creates a read-only AWS Secrets Manager reader compatible with `bootstrapApiLambda`'s
- * `readEveClientSecret` dependency.
- *
- * - Bound to one `phase` (`dev` | `prd`) and one explicitly configured complete secret ARN.
- * - Rejects phase or ARN mismatches before invoking `client.send`.
- * - Requests the exact ARN and default `AWSCURRENT` version stage (`GetSecretValue` only).
- * - Expects `SecretString` to contain the bare EVE client secret (proposed B1 manual format),
- *   rejects `SecretBinary` or blank/malformed responses, and preserves nonempty values unchanged.
- * - Never logs, never rethrows provider exceptions or causes, and never includes raw ARNs or
- *   secret values in errors.
- */
+/** The Lambda entry owns initialization caching and retries; this adapter performs one exact read. */
 export function createAwsEveClientSecretReader(
   config: AwsEveClientSecretReaderConfig,
 ): ReadAwsEveClientSecret {
   if (config.phase !== "dev" && config.phase !== "prd") {
-    throw new Error("AWS Secrets Manager reader requires phase dev or prd.");
+    throw new Error("AWS SSM reader requires phase dev or prd.");
   }
-  if (
-    typeof config.secretArn !== "string" ||
-    config.secretArn.trim() !== config.secretArn ||
-    !COMPLETE_SECRET_ARN.test(config.secretArn)
-  ) {
-    throw new Error("AWS Secrets Manager reader requires a complete Secrets Manager secret ARN.");
+  if (!isEveClientSecretParameterName(config.phase, config.parameterName)) {
+    throw new Error("AWS SSM reader requires the EVE client secret parameter name for its phase.");
   }
-
-  const boundPhase = config.phase;
-  const boundSecretArn = config.secretArn;
-  const client = config.client;
-
-  return async (phase, secretArn) => {
-    if (phase !== boundPhase) {
-      throw new Error("Requested phase does not match the configured Secrets Manager binding.");
+  const { phase: boundPhase, parameterName: boundName, client } = config;
+  return async (phase, parameterName) => {
+    if (phase !== boundPhase || parameterName !== boundName) {
+      throw new Error("Requested secret does not match the configured SSM binding.");
     }
-    if (secretArn !== boundSecretArn) {
-      throw new Error(
-        "Requested secret ARN does not match the configured Secrets Manager binding.",
-      );
-    }
-
-    let response: GetSecretValueCommandOutput;
+    let response: unknown;
     try {
       response = await client.send(
-        new GetSecretValueCommand({
-          SecretId: boundSecretArn,
-          VersionStage: "AWSCURRENT",
-        }),
+        new GetParameterCommand({ Name: boundName, WithDecryption: true }),
       );
     } catch {
-      // SDK errors may carry ARN, request metadata, or account details; do not attach cause.
-      throw new Error("Unable to read the EVE client secret from AWS Secrets Manager.");
+      // Provider errors may contain secret values or account metadata. Never attach their cause.
+      throw new Error("Unable to read the EVE client secret from AWS SSM.");
     }
-
-    return extractBareSecretString(response, boundSecretArn);
+    if (response === null || typeof response !== "object") {
+      throw new Error("AWS SSM returned an invalid secret response.");
+    }
+    const parameter = (response as Partial<GetParameterCommandOutput>).Parameter;
+    if (parameter?.Name !== boundName || parameter.Type !== "SecureString") {
+      throw new Error("AWS SSM returned an unexpected secret parameter.");
+    }
+    if (typeof parameter.Value !== "string" || parameter.Value.trim() === "") {
+      throw new Error("AWS SSM returned an invalid secret value.");
+    }
+    return parameter.Value;
   };
-}
-
-function extractBareSecretString(response: unknown, expectedArn: string): string {
-  if (response === null || typeof response !== "object") {
-    throw new Error("AWS Secrets Manager returned an invalid secret response.");
-  }
-  const output = response as Partial<GetSecretValueCommandOutput>;
-  // A partial ARN can look complete if the secret name already ends in "-XXXXXX".
-  // Confirm the service resolved the exact configured identity before using the payload.
-  if (output.ARN !== expectedArn) {
-    throw new Error("AWS Secrets Manager returned a secret for an unexpected ARN.");
-  }
-  if (output.SecretBinary !== undefined) {
-    throw new Error("AWS Secrets Manager returned a binary secret; expected SecretString.");
-  }
-  if (typeof output.SecretString !== "string") {
-    throw new Error("AWS Secrets Manager response is missing SecretString.");
-  }
-  if (output.SecretString.trim() === "") {
-    throw new Error("AWS Secrets Manager returned a blank SecretString.");
-  }
-  return output.SecretString;
 }

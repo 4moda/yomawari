@@ -26,17 +26,17 @@ import type { AwsHttpApiEvent } from "./handler/aws-http-api.handler";
 import { loadStarMap } from "./infrastructure/cartography/star-map.loader";
 import {
   createAwsEveClientSecretReader,
-  type AwsSecretsManagerClient,
+  type AwsSsmClient,
 } from "./infrastructure/identity/aws-eve-client-secret.client";
 import { EveSsoClient } from "./infrastructure/identity/eve-sso.client";
 
-const fakeSecretArn = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:fake/api-AbCdEf";
+const fakeParameterName = "/eve/yomawari/prd/eve-sso-client-secret";
 const webOrigin = "https://app.example.test";
 const validEnv = {
   YOMAWARI_PHASE: "prd",
   YOMAWARI_WEB_ORIGIN: webOrigin,
   EVE_SSO_CLIENT_ID: "test-client",
-  EVE_SSO_CLIENT_SECRET_ARN: fakeSecretArn,
+  EVE_SSO_CLIENT_SECRET_PARAMETER_NAME: fakeParameterName,
 } as const;
 
 const starMap = loadStarMap({
@@ -226,7 +226,11 @@ describe("bootstrapApiLambda", () => {
     const deps = testDependencies();
     const cloud = (phase: AwsStorageConfig["phase"]) =>
       bootstrapApiLambda(
-        { ...validEnv, YOMAWARI_PHASE: phase },
+        {
+          ...validEnv,
+          YOMAWARI_PHASE: phase,
+          EVE_SSO_CLIENT_SECRET_PARAMETER_NAME: `/eve/yomawari/${phase}/eve-sso-client-secret`,
+        },
         {
           starMap,
           readEveClientSecret: deps.readEveClientSecret,
@@ -353,7 +357,7 @@ describe("bootstrapApiLambda", () => {
     });
     const handler = await bootstrapApiLambda(validEnv, deps);
 
-    expect(deps.readEveClientSecret).toHaveBeenCalledExactlyOnceWith("prd", fakeSecretArn);
+    expect(deps.readEveClientSecret).toHaveBeenCalledExactlyOnceWith("prd", fakeParameterName);
     expect(deps.registerStorage).toHaveBeenCalledTimes(1);
     const [phase, container] = deps.registerStorage.mock.calls[0] ?? [];
     expect(phase).toBe("prd");
@@ -415,18 +419,21 @@ describe("bootstrapApiLambda", () => {
     expect(deps.readEveClientSecret).toHaveBeenCalledTimes(1);
   });
 
-  it("composes the Secrets Manager reader at startup without a live SDK client", async () => {
+  it("composes the SSM reader at startup without a live SDK client", async () => {
     const deps = testDependencies();
-    const send = vi.fn<AwsSecretsManagerClient["send"]>().mockResolvedValue({
+    const send = vi.fn<AwsSsmClient["send"]>().mockResolvedValue({
       $metadata: {},
-      ARN: fakeSecretArn,
-      SecretString: "synthetic-client-secret",
+      Parameter: {
+        Name: fakeParameterName,
+        Type: "SecureString",
+        Value: "synthetic-client-secret",
+      },
     });
     const handler = await bootstrapApiLambda(validEnv, {
       ...deps,
       readEveClientSecret: createAwsEveClientSecretReader({
         phase: "prd",
-        secretArn: fakeSecretArn,
+        parameterName: fakeParameterName,
         client: { send },
       }),
     });
@@ -434,8 +441,8 @@ describe("bootstrapApiLambda", () => {
     expect((await handler(event(AUTH_LOGIN_PATH))).statusCode).toBe(302);
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0]?.[0].input).toEqual({
-      SecretId: fakeSecretArn,
-      VersionStage: "AWSCURRENT",
+      Name: fakeParameterName,
+      WithDecryption: true,
     });
   });
 
@@ -449,8 +456,9 @@ describe("bootstrapApiLambda", () => {
     ["YOMAWARI_WEB_ORIGIN", "https://["],
     ["EVE_SSO_CLIENT_ID", undefined],
     ["EVE_SSO_CLIENT_ID", "   "],
-    ["EVE_SSO_CLIENT_SECRET_ARN", undefined],
-    ["EVE_SSO_CLIENT_SECRET_ARN", "sensitive-looking"],
+    ["EVE_SSO_CLIENT_SECRET_PARAMETER_NAME", undefined],
+    ["EVE_SSO_CLIENT_SECRET_PARAMETER_NAME", "sensitive-looking"],
+    ["EVE_SSO_CLIENT_SECRET_PARAMETER_NAME", "/eve/yomawari/dev/eve-sso-client-secret"],
   ])("rejects missing or invalid %s before contacting any adapter", async (key, value) => {
     const deps = testDependencies();
     await expect(bootstrapApiLambda({ ...validEnv, [key]: value }, deps)).rejects.toThrow(key);
@@ -464,12 +472,12 @@ describe("bootstrapApiLambda", () => {
       bootstrapApiLambda(
         {
           ...validEnv,
-          EVE_SSO_CLIENT_SECRET_ARN: undefined,
+          EVE_SSO_CLIENT_SECRET_PARAMETER_NAME: undefined,
           EVE_SSO_CLIENT_SECRET: "synthetic-secret",
         },
         deps,
       ),
-    ).rejects.toThrow("EVE_SSO_CLIENT_SECRET_ARN");
+    ).rejects.toThrow("EVE_SSO_CLIENT_SECRET_PARAMETER_NAME");
     expect(deps.readEveClientSecret).not.toHaveBeenCalled();
   });
 

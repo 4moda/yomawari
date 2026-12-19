@@ -3,6 +3,7 @@ import { createApiApp, createApiContainer, ESI_SCOPES, type AppAuth } from "./co
 import type { Container } from "./di/container";
 import { createAwsHttpApiHandler, type AwsHttpApiHandler } from "./handler/aws-http-api.handler";
 import type { StarMap } from "./infrastructure/cartography/star-map.loader";
+import { isEveClientSecretParameterName } from "./infrastructure/identity/aws-eve-client-secret.client";
 import { EveSsoClient } from "./infrastructure/identity/eve-sso.client";
 
 export type ApiLambdaPhase = "dev" | "prd";
@@ -11,14 +12,12 @@ export interface ApiLambdaDependencies {
   readonly starMap: StarMap;
   /** Release tag from the packaged API artifact. */
   readonly version?: string;
-  /** Resolve the configured Secrets Manager reference for this phase; return the secret itself. */
-  readonly readEveClientSecret: (phase: ApiLambdaPhase, secretArn: string) => Promise<string>;
+  /** Resolve the configured SSM SecureString name for this phase; return the secret itself. */
+  readonly readEveClientSecret: (phase: ApiLambdaPhase, parameterName: string) => Promise<string>;
   /** Register the real storage adapters for this phase. There is no local or in-memory default. */
   readonly registerStorage: (phase: ApiLambdaPhase, container: Container) => void;
 }
 
-const SECRET_ARN =
-  /^arn:[a-z0-9-]+:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$/;
 const WEB_ORIGIN = /^https:\/\/[^/?#\\\s]+\/?$/i;
 
 /**
@@ -38,12 +37,14 @@ export async function bootstrapApiLambda(
   if (clientId === undefined || clientId === "" || /[:\s]/.test(clientId)) {
     throw new Error("EVE_SSO_CLIENT_ID must be set to a valid OAuth client ID.");
   }
-  const secretArn = env["EVE_SSO_CLIENT_SECRET_ARN"];
-  if (secretArn === undefined || !SECRET_ARN.test(secretArn)) {
-    throw new Error("EVE_SSO_CLIENT_SECRET_ARN must be a Secrets Manager secret ARN.");
+  const parameterName = env["EVE_SSO_CLIENT_SECRET_PARAMETER_NAME"];
+  if (!isEveClientSecretParameterName(phase, parameterName)) {
+    throw new Error(
+      "EVE_SSO_CLIENT_SECRET_PARAMETER_NAME must be the EVE client secret parameter name for its phase.",
+    );
   }
 
-  const clientSecret = await readClientSecret(dependencies, phase, secretArn);
+  const clientSecret = await readClientSecret(dependencies, phase, parameterName);
   try {
     const auth: AppAuth = {
       registerStorage: (container) => {
@@ -84,11 +85,11 @@ function readWebOrigin(value: string | undefined): string {
 async function readClientSecret(
   dependencies: ApiLambdaDependencies,
   phase: ApiLambdaPhase,
-  secretArn: string,
+  parameterName: string,
 ): Promise<string> {
   let secret: string;
   try {
-    secret = await dependencies.readEveClientSecret(phase, secretArn);
+    secret = await dependencies.readEveClientSecret(phase, parameterName);
   } catch {
     throw new Error("Unable to load the API Lambda EVE client secret.");
   }
