@@ -1,0 +1,34 @@
+name: 機能の提案・改善
+description: 使いたい機能や、もっと使いやすくしたい点を提案する
+body:
+  - type: markdown
+    attributes:
+      value: |
+        実装方法が決まっていなくても提案できます。使う場面と、できるようになりたいことを教えてください。
+        **この Issue は公開されます。** 認証情報や非公開のチャット／Intel ログは貼らず、例は架空の内容にしてください。画像も、キャラクター名・現在地など公開したくない情報を隠してください。
+  - type: textarea
+    id: need
+    attributes:
+      label: 使いたい場面・困っていること
+      description: 誰が、どんな場面で使いますか？ 新しい用途の提案でも構いません。
+      placeholder: 例：参加チャンネルが多く、設定したいものを一覧から探すのに時間がかかる。
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: できるようになりたいこと
+      description: 実装の指定ではなく、利用者にとってどうなると助かるかを書いてください。
+      placeholder: 例：チャンネル名の一部を入力して、候補から選べるようにしたい。
+    validations:
+      required: true
+  - type: textarea
+    id: ideas
+    attributes:
+      label: 実現方法・代替案
+      description: 案があれば教えてください。未定なら空欄のままで構いません。
+  - type: textarea
+    id: context
+    attributes:
+      label: 補足・関連情報
+      description: 画像、参考になる操作例、関連 Issue など。期限や優先度の事情があれば、理由と一緒に書いてください。
