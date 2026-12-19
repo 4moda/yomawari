@@ -111,9 +111,11 @@ export async function loadViewerStandingFor(
 export async function loadSystemKills(
   fetchFn: typeof fetch,
   systemId: number,
+  viewer?: () => Awaited<ReturnType<typeof loadViewerStandingFor>>,
 ): Promise<ApiResult<SystemKillsResponse>> {
   try {
-    const sessionResponse = await fetchFn("/api/v1/sessions/current");
+    const sessionResponse =
+      viewer === undefined ? await fetchFn("/api/v1/sessions/current") : undefined;
     const readFile = async (url: string) => {
       const response = await fetchFn(url);
       if (response.status !== 403) return response;
@@ -128,26 +130,18 @@ export async function loadSystemKills(
     if (
       (!latestResponse.ok && latestResponse.status !== 404) ||
       (!historyResponse.ok && historyResponse.status !== 404) ||
-      !sessionResponse.ok
+      sessionResponse?.ok === false
     )
       return { kind: "error", code: "unavailable" };
     const live = latestResponse.status === 404 ? null : latest.parse(await latestResponse.json());
     const saved =
       historyResponse.status === 404 ? null : history.parse(await historyResponse.json());
     if (saved !== null && saved.systemId !== systemId) throw new Error("Wrong system history");
-    const { characterId, affiliation, lists, personalized } = await loadViewerStanding(
-      fetchFn,
-      sessionResponse,
-    );
-    return {
-      kind: "ok",
-      value: projectSystemKills(systemId, saved, live, {
-        characterId,
-        affiliation,
-        lists,
-        personalized,
-      }),
-    };
+    const standing =
+      viewer?.() ??
+      (sessionResponse === undefined ? null : await loadViewerStanding(fetchFn, sessionResponse));
+    if (standing === null) throw new Error("Missing viewer");
+    return { kind: "ok", value: projectSystemKills(systemId, saved, live, standing) };
   } catch {
     return { kind: "error", code: "unavailable" };
   }
@@ -239,7 +233,9 @@ export function createLiveSystemKillsReader(
     | undefined;
   return (
       live: z.output<typeof latest>,
-      viewer: Awaited<ReturnType<typeof loadViewerStandingFor>>,
+      getViewer:
+        | Awaited<ReturnType<typeof loadViewerStandingFor>>
+        | (() => Awaited<ReturnType<typeof loadViewerStandingFor>>),
     ) =>
     async (systemId: number, freshHistory = false): Promise<ApiResult<SystemKillsResponse>> => {
       if (freshHistory || selected?.systemId !== systemId) {
@@ -270,6 +266,7 @@ export function createLiveSystemKillsReader(
       const request = selected;
       try {
         const saved = await request.history;
+        const viewer = typeof getViewer === "function" ? getViewer() : getViewer;
         const relevant = live.killmails.filter((entry) => entry.systemId === systemId);
         const entriesForNames = [...saved.killmails, ...relevant];
         const local = {

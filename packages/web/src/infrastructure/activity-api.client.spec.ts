@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SystemActivityResponse } from "@yomawari/shared/activity";
+import { LocalStandingClient } from "./local-standing.client";
 import { ActivityApiClient } from "./activity-api.client";
 
 function answering(status: number, body: unknown) {
@@ -28,6 +29,31 @@ const sample: SystemActivityResponse = {
     },
   ],
 };
+
+it("reads dock history with passive standing and renews file cookies only on actual 403", async () => {
+  const selected = "/killmails/v1/systems/30000142/history.json";
+  let historyReads = 0;
+  const fetchFn = vi.fn<typeof fetch>((url) => {
+    if (url === selected && ++historyReads === 1)
+      return Promise.resolve(new Response(null, { status: 403 }));
+    if (url === "/api/v1/sessions/current")
+      return Promise.resolve(Response.json({ session: null }));
+    if (typeof url === "string" && url.startsWith("/killmails/"))
+      return Promise.resolve(new Response(null, { status: 404 }));
+    throw new Error("Unexpected standing request");
+  });
+  const client = new ActivityApiClient(fetchFn, new LocalStandingClient(fetchFn));
+  expect(await client.systemKills(30000142)).toMatchObject({
+    kind: "ok",
+    value: { personalized: false, kills: [] },
+  });
+  expect(await client.systemKills(30000142)).toMatchObject({ kind: "ok" });
+  expect(fetchFn.mock.calls.filter(([url]) => url === "/api/v1/sessions/current")).toHaveLength(1);
+  expect(
+    fetchFn.mock.calls.every(([url]) => typeof url === "string" && !url.includes("/characters/")),
+  ).toBe(true);
+  expect(historyReads).toBe(3);
+});
 
 describe("ActivityApiClient", () => {
   it("loads per-system activity with GET", async () => {

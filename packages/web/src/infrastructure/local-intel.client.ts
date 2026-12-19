@@ -9,100 +9,31 @@ import type { IngestEventDto } from "@yomawari/shared/ingest";
 import type { IntelReportsResponse } from "@yomawari/shared/intel";
 import { LocalIntelBoard } from "../application/local-intel-board.usecase";
 import { resolveCharacterNames, type ResolvedPilot } from "./character-names.client";
-import type {
-  OnVerifiedKillmailSession,
-  VerifiedKillmailSession,
-} from "./killmail-connection.client";
-import { loadViewerStandingFor } from "./system-kills.client";
+import { LocalStandingClient } from "./local-standing.client";
 import { loadShips } from "./ship-file.client";
 import { UniverseFileClient } from "./universe-file.client";
-
-type ViewerStanding = Awaited<ReturnType<typeof loadViewerStandingFor>>;
 
 /** Session-local intel. The current login must still own each operation after every await. */
 export class LocalIntelClient {
   private board: Promise<LocalIntelBoard> | null = null;
   private generation = 0;
-  private standingCache: { until: number; value: ViewerStanding | null } | null = null;
-  private loginCreatedAt: string | null = null;
-  private proof: VerifiedKillmailSession | null = null;
-  private proofRevision = 0;
-  private expiryTimer: ReturnType<typeof setTimeout> | undefined;
-  private readonly proofListeners = new Set<() => void>();
-  private pendingStanding: {
-    proof: VerifiedKillmailSession;
-    promise: Promise<ViewerStanding | null>;
-  } | null = null;
   private profiles = new Map<number, ResolvedPilot>();
   private shipNames = new Map<number, string>();
   private shipGroups = new Map<number, number>();
 
   /** Invalidate all outstanding work whenever the login changes. */
-  setSession(createdAt: string | null = null): void {
+  setSession(): void {
     this.generation += 1;
-    this.loginCreatedAt = createdAt;
-    this.setProof(null);
     this.board = null;
     this.profiles = new Map();
     this.shipNames = new Map();
     this.shipGroups = new Map();
   }
 
-  constructor(private readonly currentCharacter: () => number | null) {}
-
-  readonly subscribeToProof = (listener: () => void): (() => void) => {
-    this.proofListeners.add(listener);
-    return () => {
-      this.proofListeners.delete(listener);
-    };
-  };
-  readonly getProofRevision = (): number => this.proofRevision;
-
-  /** Bind the existing socket subscription to this specific local login incarnation. */
-  watchSocket(): OnVerifiedKillmailSession {
-    const generation = this.generation;
-    return (proof) => {
-      if (
-        generation !== this.generation ||
-        proof.createdAt !== this.loginCreatedAt ||
-        proof.characterId !== this.currentCharacter() ||
-        proof.expiresAt <= Date.now()
-      )
-        return () => undefined;
-      this.setProof(proof);
-      return () => {
-        if (this.proof === proof) this.setProof(null);
-      };
-    };
-  }
-
-  private setProof(proof: VerifiedKillmailSession | null): void {
-    const changed = this.proof !== proof;
-    clearTimeout(this.expiryTimer);
-    this.proof = proof;
-    this.standingCache = null;
-    this.pendingStanding = null;
-    if (proof !== null) {
-      const expire = () => {
-        const remaining = proof.expiresAt - Date.now();
-        if (remaining <= 0) this.setProof(null);
-        else this.expiryTimer = setTimeout(expire, Math.min(remaining, 2_147_483_647));
-      };
-      expire();
-    }
-    if (changed) {
-      this.proofRevision += 1;
-      for (const listener of this.proofListeners) listener();
-    }
-  }
-
-  private hasProof(proof: VerifiedKillmailSession): boolean {
-    return (
-      this.proof === proof &&
-      proof.characterId === this.currentCharacter() &&
-      proof.expiresAt > Date.now()
-    );
-  }
+  constructor(
+    private readonly currentCharacter: () => number | null,
+    private readonly standings = new LocalStandingClient(),
+  ) {}
 
   private requireOwner(characterId: number) {
     if (this.currentCharacter() !== characterId) throw new Error("Intel owner changed");
@@ -168,63 +99,13 @@ export class LocalIntelClient {
     if (generation !== this.generation) throw new Error("Intel session changed");
   }
 
-  private getStanding(characterId: number): Promise<ViewerStanding | null> {
-    const proof = this.proof;
-    if (proof?.characterId !== characterId || !this.hasProof(proof)) return Promise.resolve(null);
-    if (this.pendingStanding?.proof === proof) return this.pendingStanding.promise;
-    const promise = this.readStanding(proof).finally(() => {
-      if (this.pendingStanding?.promise === promise) this.pendingStanding = null;
-    });
-    this.pendingStanding = { proof, promise };
-    return promise;
-  }
-
-  private async readStanding(proof: VerifiedKillmailSession): Promise<ViewerStanding | null> {
-    if (this.standingCache !== null && this.standingCache.until > Date.now())
-      return this.standingCache.value;
-    this.standingCache = null;
-    const signal = AbortSignal.timeout(5000);
-    const failure = { unauthorized: false, unavailable: false };
-    const checkedFetch: typeof fetch = async (...args) => {
-      if (!this.hasProof(proof) || failure.unauthorized || failure.unavailable)
-        throw new Error("Intel session unavailable");
-      try {
-        const response = await fetch(...args);
-        if (response.status === 401) failure.unauthorized = true;
-        if (response.status === 403) failure.unavailable = true;
-        return response;
-      } catch (error) {
-        failure.unavailable = true;
-        throw error;
-      }
-    };
-    const value = await loadViewerStandingFor(checkedFetch, proof.characterId, signal);
-    if (!this.hasProof(proof)) return null;
-    if (failure.unauthorized) {
-      this.setProof(null);
-      return null;
-    }
-    // Retain the short retry for a partial or unavailable standing, without caching old relations.
-    const standing = failure.unavailable ? null : value;
-    this.standingCache = {
-      value: standing,
-      until: Math.min(proof.expiresAt, Date.now() + (standing?.personalized ? 300_000 : 30_000)),
-    };
-    return standing;
-  }
-
   async reports(characterId: number, minutes: number): Promise<IntelReportsResponse> {
     const generation = this.generation;
     const owner = this.requireOwner(characterId);
     const board = await this.getBoard();
     this.requireOwner(characterId);
     if (generation !== this.generation) throw new Error("Intel session changed");
-    const proof = this.proof;
-    let standing = await this.getStanding(characterId);
-    this.requireOwner(characterId);
-    if (generation !== this.generation) throw new Error("Intel session changed");
-    if (standing?.characterId !== characterId || proof === null || !this.hasProof(proof))
-      standing = null;
+    const standing = this.standings.read(characterId);
     const now = new Date();
     const kept = reportsSince(board.reports(owner), new Date(now.getTime() - minutes * 60_000));
     return {
