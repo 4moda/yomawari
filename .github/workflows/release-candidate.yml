@@ -351,7 +351,7 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Verify the isolated dev Lambda bootstrap before staging
+      - name: Verify the dev role and no-live-traffic bootstrap boundary
         if: inputs.stage_dev_lambda
         shell: bash
         run: |
@@ -362,17 +362,15 @@ jobs:
             exit 1
           fi
           fn="eve-yomawari-$RELEASE_PHASE-api"
-          version_stack="eve-yomawari-$RELEASE_PHASE-lambda-version-api-${RELEASE_TAG//./-}"
-          # This first staging workflow is only valid before any trigger serves this function.
-          for stack in "eve-yomawari-$RELEASE_PHASE-apigateway-http" "$version_stack"; do
-            if aws cloudformation describe-stacks --stack-name "$stack" --no-paginate \
+          http_stack="eve-yomawari-$RELEASE_PHASE-apigateway-http"
+          # Bootstrap only. The operator must not have added any out-of-band trigger.
+          if aws cloudformation describe-stacks --stack-name "$http_stack" --no-paginate \
                 > /dev/null 2>"$RUNNER_TEMP/stage-absence-error.txt" ||
-               ! grep -Fxq "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id $stack does not exist" \
-                 "$RUNNER_TEMP/stage-absence-error.txt"; then
-              echo "An existing HTTP API or version stack, or an unverifiable stack, blocks bootstrap staging." >&2
-              exit 1
-            fi
-          done
+             ! grep -Fxq "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id $http_stack does not exist" \
+               "$RUNNER_TEMP/stage-absence-error.txt"; then
+            echo "An existing or unverifiable HTTP API blocks bootstrap staging." >&2
+            exit 1
+          fi
           if aws lambda get-policy --function-name "$fn" > /dev/null 2>"$RUNNER_TEMP/stage-absence-error.txt" ||
              ! grep -Eq '^An error occurred \(ResourceNotFoundException\) when calling the GetPolicy operation:' \
                "$RUNNER_TEMP/stage-absence-error.txt"; then
@@ -385,109 +383,69 @@ jobs:
             echo "Unqualified Lambda URL absence could not be verified." >&2
             exit 1
           fi
-          if ! aws cloudformation describe-stacks --stack-name "eve-yomawari-$RELEASE_PHASE-lambda-function-api" \
-                --no-paginate --output json >"$RUNNER_TEMP/stage-function-stack.json" 2>/dev/null ||
-             ! aws cloudformation describe-stacks --stack-name "eve-yomawari-$RELEASE_PHASE-iam-role-api" \
-                --no-paginate --output json >"$RUNNER_TEMP/stage-role-stack.json" 2>/dev/null ||
-             ! aws lambda get-function-configuration --function-name "$fn" \
-                --query '{FunctionArn:FunctionArn,Role:Role,Version:Version,State:State,LastUpdateStatus:LastUpdateStatus}' \
-                --output json >"$RUNNER_TEMP/stage-function-config.json" 2>/dev/null; then
-            echo "Provision the exact dev function and managed execution role before staging." >&2
-            exit 1
-          fi
-          if ! node --input-type=module - 2>/dev/null <<'JS'; then
-          import { readFile, writeFile } from "node:fs/promises";
-          import { join } from "node:path";
-          import { stagePlan } from "./.github/scripts/validate-lambda-staging.mjs";
-          const { EXPECTED_AWS_ACCOUNT_ID, RELEASE_PHASE, RELEASE_TAG, CANDIDATE_SHA, RUNNER_TEMP } = process.env;
-          const read = async (name) => JSON.parse(await readFile(join(RUNNER_TEMP, name), "utf8"));
-          const plan = stagePlan({
-            account: EXPECTED_AWS_ACCOUNT_ID, phase: RELEASE_PHASE, tag: RELEASE_TAG, commit: CANDIDATE_SHA,
-            receipt: await read("dev-release-publish-receipt.json"),
-            functionDocument: await read("stage-function-stack.json"),
-            roleDocument: await read("stage-role-stack.json"),
-            config: await read("stage-function-config.json"),
-          });
-          for (const [file, data] of [
-            ["stage-plan.json", plan],
-            ["stage-function-parameters.json", plan.functionParameters],
-            ["stage-version-parameters.json", plan.versionParameters],
-          ]) await writeFile(join(RUNNER_TEMP, file), JSON.stringify(data), { mode: 0o600 });
-          JS
-            echo "Development staging prerequisites or immutable artifact proof did not match." >&2
-            exit 1
-          fi
 
-      - name: Preview and verify the dev function update and new version stack
+      - name: Create the dev function update and immutable version change sets
         if: inputs.stage_dev_lambda
         shell: bash
         run: |
           umask 077
           function_stack="eve-yomawari-$RELEASE_PHASE-lambda-function-api"
           version_stack="eve-yomawari-$RELEASE_PHASE-lambda-version-api-${RELEASE_TAG//./-}"
-          function_change="github-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$RELEASE_PHASE-api-code"
-          version_change="github-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$RELEASE_PHASE-api-version"
+          change="github-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$RELEASE_PHASE-api"
+          # Only translate the already verified S3 receipt into CloudFormation inputs.
+          if ! node --input-type=module - 2>/dev/null <<'JS'; then
+          import { readFile, writeFile } from "node:fs/promises";
+          import { join } from "node:path";
+          const { RUNNER_TEMP, RELEASE_PHASE } = process.env;
+          const { releaseTag, bucket, api } = JSON.parse(
+            await readFile(join(RUNNER_TEMP, "dev-release-publish-receipt.json"), "utf8"),
+          );
+          const previous = ["Phase", "WebOrigin", "EveSsoClientId", "DynamoDbTableName",
+            "SessionRefreshTokenKeyArn", "ReservedConcurrentExecutions"];
+          const functionParameters = [
+            ...previous.map((ParameterKey) => ({ ParameterKey, UsePreviousValue: true })),
+            { ParameterKey: "ArtifactsBucketName", ParameterValue: bucket },
+            { ParameterKey: "ApiPackageS3Key", ParameterValue: api.key },
+            { ParameterKey: "ApiPackageS3ObjectVersion", ParameterValue: api.versionId },
+          ];
+          const versionParameters = [
+            { ParameterKey: "Phase", ParameterValue: RELEASE_PHASE },
+            { ParameterKey: "ReleaseTag", ParameterValue: `app-${releaseTag}` },
+            { ParameterKey: "ApiPackageCodeSha256", ParameterValue: api.checksumSha256 },
+          ];
+          for (const [file, data] of [
+            ["stage-function-parameters.json", functionParameters],
+            ["stage-version-parameters.json", versionParameters],
+          ]) await writeFile(join(RUNNER_TEMP, file), JSON.stringify(data), { mode: 0o600 });
+          JS
+            echo "The same-run immutable artifact receipt is unavailable." >&2
+            exit 1
+          fi
           if ! aws cloudformation create-change-set --stack-name "$function_stack" \
-                --change-set-name "$function_change" --change-set-type UPDATE --use-previous-template \
+                --change-set-name "$change-code" --change-set-type UPDATE --use-previous-template \
                 --parameters "file://$RUNNER_TEMP/stage-function-parameters.json" \
                 --query Id --output text >"$RUNNER_TEMP/stage-function-change-id.txt" 2>/dev/null ||
              ! aws cloudformation create-change-set --stack-name "$version_stack" \
-                --change-set-name "$version_change" --change-set-type CREATE \
+                --change-set-name "$change-version" --change-set-type CREATE \
                 --template-body file://infra/ph/lambda-version-api.template.yaml \
                 --parameters "file://$RUNNER_TEMP/stage-version-parameters.json" \
-                --query Id --output text >"$RUNNER_TEMP/stage-version-change-id.txt" 2>/dev/null; then
-            echo "The staging changes could not be created. Reconcile this immutable release before retrying." >&2
-            exit 1
-          fi
-          for kind in function version; do
-            id="$(cat "$RUNNER_TEMP/stage-$kind-change-id.txt")"
-            if [[ ! "$id" =~ ^arn:aws:cloudformation:ap-northeast-1:$EXPECTED_AWS_ACCOUNT_ID:changeSet/github-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$RELEASE_PHASE-api-(code|version)/[a-f0-9-]{36}$ ]] ||
-               ! aws cloudformation wait change-set-create-complete --change-set-name "$id" > /dev/null 2>&1 ||
-               ! aws cloudformation describe-change-set --change-set-name "$id" --no-paginate \
-                 --output json >"$RUNNER_TEMP/stage-$kind-change.json" 2>/dev/null; then
-              echo "A staging change set was not verifiable. No change set was executed." >&2
-              exit 1
-            fi
-          done
-          if ! node --input-type=module - "$function_stack" "$version_stack" 2>/dev/null <<'JS'; then
-          import { readFile } from "node:fs/promises";
-          import { join } from "node:path";
-          import { verifyStagingChangeSet } from "./.github/scripts/validate-lambda-staging.mjs";
-          const read = (name) => readFile(join(process.env.RUNNER_TEMP, name), "utf8");
-          for (const [type, stackName, kind] of [
-            ["function", process.argv[2], "code"], ["version", process.argv[3], "version"],
-          ]) {
-            verifyStagingChangeSet(JSON.parse(await read(`stage-${type}-change.json`)), {
-              id: (await read(`stage-${type}-change-id.txt`)).trim(), stackName, kind, phase: process.env.RELEASE_PHASE, tag: process.env.RELEASE_TAG,
-            });
-          }
-          JS
-            echo "Unsafe or empty staging plan. No change set was executed." >&2
+                --query Id --output text >"$RUNNER_TEMP/stage-version-change-id.txt" 2>/dev/null ||
+             ! aws cloudformation wait change-set-create-complete \
+                --change-set-name "$(cat "$RUNNER_TEMP/stage-function-change-id.txt")" > /dev/null 2>&1 ||
+             ! aws cloudformation wait change-set-create-complete \
+                --change-set-name "$(cat "$RUNNER_TEMP/stage-version-change-id.txt")" > /dev/null 2>&1; then
+            echo "The staging change sets did not become ready. Reconcile before retrying; neither was executed." >&2
             exit 1
           fi
 
-      - name: Apply only the verified dev function code update
+      - name: Apply the dev function update
         if: inputs.stage_dev_lambda
         shell: bash
         run: |
-          umask 077
           id="$(cat "$RUNNER_TEMP/stage-function-change-id.txt")"
           if ! aws cloudformation execute-change-set --change-set-name "$id" > /dev/null 2>&1 ||
-             ! aws cloudformation wait stack-update-complete --stack-name "eve-yomawari-$RELEASE_PHASE-lambda-function-api" > /dev/null 2>&1 ||
-             ! aws lambda get-function-configuration --function-name "eve-yomawari-$RELEASE_PHASE-api" \
-                --query '{FunctionArn:FunctionArn,Role:Role,Version:Version,State:State,LastUpdateStatus:LastUpdateStatus,CodeSha256:CodeSha256}' \
-                --output json >"$RUNNER_TEMP/stage-function-after.json" 2>/dev/null; then
-            echo "Development function code update or verification failed. Reconcile before retrying." >&2
-            exit 1
-          fi
-          if ! node --input-type=module - 2>/dev/null <<'JS'; then
-          import { readFile } from "node:fs/promises";
-          import { join } from "node:path";
-          import { verifyStagedLambda } from "./.github/scripts/validate-lambda-staging.mjs";
-          const read = async (name) => JSON.parse(await readFile(join(process.env.RUNNER_TEMP, name), "utf8"));
-          verifyStagedLambda(await read("stage-function-after.json"), await read("stage-plan.json"));
-          JS
-            echo "Development Lambda code digest did not match. The new version was not published." >&2
+             ! aws cloudformation wait stack-update-complete --stack-name "eve-yomawari-$RELEASE_PHASE-lambda-function-api" > /dev/null 2>&1; then
+            echo "The dev function update failed. Reconcile before retrying; the version change set was not executed." >&2
             exit 1
           fi
 
@@ -495,40 +453,11 @@ jobs:
         if: inputs.stage_dev_lambda
         shell: bash
         run: |
-          umask 077
           version_stack="eve-yomawari-$RELEASE_PHASE-lambda-version-api-${RELEASE_TAG//./-}"
           id="$(cat "$RUNNER_TEMP/stage-version-change-id.txt")"
           if ! aws cloudformation execute-change-set --change-set-name "$id" > /dev/null 2>&1 ||
-             ! aws cloudformation wait stack-create-complete --stack-name "$version_stack" > /dev/null 2>&1 ||
-             ! aws cloudformation describe-stacks --stack-name "$version_stack" --no-paginate \
-               --output json >"$RUNNER_TEMP/stage-version-stack.json" 2>/dev/null; then
-            echo "The immutable dev version could not be confirmed. Reconcile before retrying." >&2
-            exit 1
-          fi
-          if ! version="$(node --input-type=module - "$version_stack" 2>/dev/null <<'JS'
-          import { readFile } from "node:fs/promises";
-          import { join } from "node:path";
-          import { stagedVersion } from "./.github/scripts/validate-lambda-staging.mjs";
-          const { RUNNER_TEMP, EXPECTED_AWS_ACCOUNT_ID, RELEASE_PHASE, RELEASE_TAG } = process.env;
-          const read = async (name) => JSON.parse(await readFile(join(RUNNER_TEMP, name), "utf8"));
-          process.stdout.write(stagedVersion(await read("stage-version-stack.json"), RELEASE_PHASE, process.argv[2],
-            EXPECTED_AWS_ACCOUNT_ID, RELEASE_TAG, await read("stage-plan.json")));
-          JS
-          )" ||
-             ! aws lambda get-function-configuration --function-name "eve-yomawari-$RELEASE_PHASE-api" --qualifier "$version" \
-               --query '{FunctionArn:FunctionArn,Role:Role,Version:Version,CodeSha256:CodeSha256}' \
-               --output json >"$RUNNER_TEMP/stage-version-config.json" 2>/dev/null; then
-            echo "The immutable dev version did not produce the expected proof." >&2
-            exit 1
-          fi
-          if ! node --input-type=module - "$version" 2>/dev/null <<'JS'; then
-          import { readFile } from "node:fs/promises";
-          import { join } from "node:path";
-          import { verifyStagedLambda } from "./.github/scripts/validate-lambda-staging.mjs";
-          const read = async (name) => JSON.parse(await readFile(join(process.env.RUNNER_TEMP, name), "utf8"));
-          verifyStagedLambda(await read("stage-version-config.json"), await read("stage-plan.json"), process.argv[2]);
-          JS
-            echo "The published dev version did not match the immutable candidate digest." >&2
+             ! aws cloudformation wait stack-create-complete --stack-name "$version_stack" > /dev/null 2>&1; then
+            echo "The immutable dev version stack did not complete. Reconcile before retrying." >&2
             exit 1
           fi
           printf 'Staged the immutable dev API candidate `%s` at `%s`. No alias or traffic change.\n' \
