@@ -174,7 +174,7 @@ describe("SitePage", () => {
     show();
 
     expect(await screen.findByRole("button", { name: "Search systems" })).toBeTruthy();
-    expect(document.title).toBe("yomawari");
+    expect(document.title).toBe("Intel Deck");
   });
 
   it("opens the about page at #/about, with its title focused, and goes back to the map", async () => {
@@ -186,16 +186,16 @@ describe("SitePage", () => {
     const title = screen.getByRole("heading", { level: 1 });
     expect(title.textContent).toBe("About and licences");
     expect(document.activeElement).toBe(title);
-    expect(document.title).toBe("About and licences – yomawari");
+    expect(document.title).toBe("About and licences – Intel Deck");
     // The map page is hidden, not unmounted.
     expect(search.isConnected).toBe(true);
     expect(search.closest("[hidden]")).not.toBeNull();
 
     goTo("#/");
     const mapTitle = screen.getByRole("heading", { level: 1 });
-    expect(mapTitle.textContent).toBe("yomawari");
+    expect(mapTitle.textContent).toBe("Intel Deck");
     expect(document.activeElement).toBe(mapTitle);
-    expect(document.title).toBe("yomawari");
+    expect(document.title).toBe("Intel Deck");
     expect(screen.getByLabelText<HTMLInputElement>("Find a system")).toBe(search);
     expect(search.closest("[hidden]")).toBeNull();
   });
@@ -206,7 +206,7 @@ describe("SitePage", () => {
 
     goTo("#/settings");
     expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
-    expect(document.title).toBe("Settings – yomawari");
+    expect(document.title).toBe("Settings – Intel Deck");
     // The map stays on the page, not hidden.
     expect(search.isConnected).toBe(true);
     expect(search.closest("[hidden]")).toBeNull();
@@ -214,7 +214,7 @@ describe("SitePage", () => {
     // As with the browser's back button.
     goTo("#/");
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.title).toBe("yomawari");
+    expect(document.title).toBe("Intel Deck");
     expect(screen.getByLabelText<HTMLInputElement>("Find a system")).toBe(search);
   });
 

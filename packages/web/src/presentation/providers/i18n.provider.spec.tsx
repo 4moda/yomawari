@@ -16,6 +16,6 @@ describe("I18nProvider", () => {
       </I18nProvider>,
     );
 
-    expect(screen.getByText("yomawari")).toBeDefined();
+    expect(screen.getByText("Intel Deck")).toBeDefined();
   });
 });
