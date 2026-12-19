@@ -88,7 +88,7 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
   const link = page.getByRole("banner").getByRole("link", { name: "Settings" });
   await link.click();
   await expect(page).toHaveURL(/#\/settings$/);
-  await expect(page).toHaveTitle("Settings – yomawari");
+  await expect(page).toHaveTitle("Settings – Intel Deck");
   const dialog = page.getByRole("dialog", { name: "Settings" });
   const close = dialog.getByRole("button", { name: "Close settings" });
   await expect(close).toBeFocused(); // the browser moved the focus in
@@ -146,7 +146,7 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
   // Each way of closing goes back to the map as it was, with the focus on the link again.
   const closed = async () => {
     await expect(dialog).toBeHidden();
-    await expect(page).toHaveTitle("yomawari");
+    await expect(page).toHaveTitle("Intel Deck");
     await expect(page).toHaveURL(
       (url) => url.pathname === "/" && (url.hash === "" || url.hash === "#/"),
     );

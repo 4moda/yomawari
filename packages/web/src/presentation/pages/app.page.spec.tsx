@@ -357,7 +357,7 @@ describe("AppPage", () => {
     show(fakeApi(), universeWithJita);
 
     const heading = screen.getByRole("heading", { level: 1 });
-    expect(heading.textContent).toBe("yomawari");
+    expect(heading.textContent).toBe("Intel Deck");
     expect(screen.getByRole("banner").contains(heading)).toBe(true);
     const map = await screen.findByRole("img", { name: "Universe map" });
     expect(screen.getByRole("main").contains(map)).toBe(true);

@@ -269,7 +269,7 @@ for (const kind of ["Picture-in-Picture", "popup"] as const) {
     await expect(feed).toContainText("No reports in the last 10 minutes.");
     await expect(here).toBeHidden();
     await expect(page.getByText("The feed is in its own window.")).toBeVisible();
-    await expect(own).toHaveTitle("Reports – yomawari");
+    await expect(own).toHaveTitle("Reports – Intel Deck");
     // The theme is there, and no quirks mode.
     await expect(own.locator("html")).toHaveCSS("background-color", "rgb(15, 20, 25)");
     expect(await own.evaluate(() => document.compatMode)).toBe("CSS1Compat");

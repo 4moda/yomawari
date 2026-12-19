@@ -10,7 +10,7 @@
     "help": "Choose your EVE chat logs folder in Settings and enable chat logging in EVE. A matching English Local log keeps your location on this device. ESI updates every five minutes when Local is unavailable. Enemy alert sounds require Local."
   },
   "app": {
-    "title": "yomawari",
+    "title": "Intel Deck",
     "about": "About and licences"
   },
   "panel": {
@@ -206,7 +206,7 @@
     "notSafe": "This does not mean anywhere is safe.",
     "window": {
       "open": "Open the feed in its own window",
-      "title": "Reports – yomawari",
+      "title": "Reports – Intel Deck",
       "detached": "The feed is in its own window.",
       "close": "Show it here",
       "blocked": "The browser did not open the window. Allow pop-ups for this page and try again."
@@ -366,7 +366,7 @@
   },
   "about": {
     "title": "About and licences",
-    "documentTitle": "About and licences – yomawari",
+    "documentTitle": "About and licences – Intel Deck",
     "back": "Back to the map",
     "summary": "yomawari is a web app for EVE Online pilots: a star map of New Eden, with intel tools to come.",
     "eveHeading": "EVE Online",
@@ -390,7 +390,7 @@
       "empty": "No saved jump bridges."
     },
     "title": "Settings",
-    "documentTitle": "Settings – yomawari",
+    "documentTitle": "Settings – Intel Deck",
     "close": "Close settings",
     "categories": {
       "label": "Settings categories",
