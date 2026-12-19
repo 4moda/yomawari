@@ -2,7 +2,7 @@ AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   yomawari common CI IAM/OIDC stack (B2 #179): conditional GitHub Actions OIDC
   identity provider (with existing account provider reuse) and separate inert
-  dev/prd deploy roles constrained via StringEquals to 4moda/yomawari and exact
+  dev/prd deploy roles constrained via StringEquals to immutable repository IDs and exact
   GitHub environments (dev, prd).
 
 Parameters:
@@ -14,7 +14,19 @@ Parameters:
       Leave empty to create the GitHub OIDC provider, or specify the full ARN of
       an existing token.actions.githubusercontent.com OIDC provider in this AWS account.
 
+  IncludePrdDeployRole:
+    Type: String
+    Default: "true"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: Whether to create the inert prd role. Set false for dev-only bootstrap.
+
 Conditions:
+  CreatePrdDeployRole:
+    Fn::Equals:
+      - Ref: IncludePrdDeployRole
+      - "true"
   CreateGitHubOidcProvider:
     Fn::Equals:
       - Ref: ExistingGitHubOidcProviderArn
@@ -41,6 +53,8 @@ Resources:
   # (IAM implicit deny on all actions; sts:GetCallerIdentity remains available
   # natively for OIDC assumption checks). Least-privilege deploy grants scoped
   # to exact downstream ARNs will be added in a later B2 slice.
+  # The immutable GitHub subject binds both owner and repo IDs. Branch/tag
+  # restrictions are configured separately on the GitHub environment.
   DevDeployRole:
     Type: AWS::IAM::Role
     Properties:
@@ -66,7 +80,7 @@ Resources:
             Condition:
               StringEquals:
                 "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
-                "token.actions.githubusercontent.com:sub": "repo:4moda/yomawari:environment:dev"
+                "token.actions.githubusercontent.com:sub": "repo:4moda@24502478/yomawari@1485596854:environment:dev"
       Tags:
         - Key: Owner
           Value: eve
@@ -76,6 +90,7 @@ Resources:
   # Intentionally inert (see DevDeployRole comment above).
   PrdDeployRole:
     Type: AWS::IAM::Role
+    Condition: CreatePrdDeployRole
     Properties:
       RoleName: eve-yomawari-prd-ci-role
       Description: >-
@@ -99,7 +114,7 @@ Resources:
             Condition:
               StringEquals:
                 "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
-                "token.actions.githubusercontent.com:sub": "repo:4moda/yomawari:environment:prd"
+                "token.actions.githubusercontent.com:sub": "repo:4moda@24502478/yomawari@1485596854:environment:prd"
       Tags:
         - Key: Owner
           Value: eve
@@ -125,6 +140,7 @@ Outputs:
         - Arn
 
   PrdDeployRoleArn:
+    Condition: CreatePrdDeployRole
     Description: ARN of the prd GitHub Actions OIDC IAM role (intentionally inert).
     Value:
       Fn::GetAtt:
