@@ -9,8 +9,7 @@ const validEnv = {
   YOMAWARI_DYNAMODB_TABLE_NAME: "eve-yomawari-dev-table",
   YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN:
     "arn:aws:kms:ap-northeast-1:123456789012:key/11111111-1111-1111-1111-111111111111",
-  EVE_SSO_CLIENT_SECRET_ARN:
-    "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:fake/api-AbCdEf",
+  EVE_SSO_CLIENT_SECRET_PARAMETER_NAME: "/eve/yomawari/dev/eve-sso-client-secret",
 };
 
 describe("API Lambda entry", () => {
@@ -24,7 +23,7 @@ describe("API Lambda entry", () => {
     ["AWS_REGION", "not-a-region"],
     ["YOMAWARI_DYNAMODB_TABLE_NAME", undefined],
     ["YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN", undefined],
-    ["EVE_SSO_CLIENT_SECRET_ARN", undefined],
+    ["EVE_SSO_CLIENT_SECRET_PARAMETER_NAME", undefined],
   ])("rejects missing or invalid %s before creating SDK clients", async (name, value) => {
     const createClients = vi.fn<NonNullable<Parameters<typeof createApiLambdaHandler>[1]>>();
     const invoke = createApiLambdaHandler({ ...validEnv, [name]: value }, createClients);

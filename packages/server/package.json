@@ -14,7 +14,7 @@
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.1192.0",
     "@aws-sdk/client-kms": "^3.1192.0",
-    "@aws-sdk/client-secrets-manager": "^3.1192.0",
+    "@aws-sdk/client-ssm": "^3.1192.0",
     "@hono/node-server": "^2.1.13",
     "@yomawari/shared": "workspace:*",
     "hono": "^5.0.3",

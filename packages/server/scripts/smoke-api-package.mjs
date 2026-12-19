@@ -43,7 +43,7 @@ const { handler, createApiLambdaHandler } = await import(
 assert.equal(typeof handler, "function");
 
 const table = "eve-yomawari-dev-table";
-const secretArn = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:fake/api-AbCdEf";
+const parameterName = "/eve/yomawari/dev/eve-sso-client-secret";
 const env = {
   AWS_REGION: "ap-northeast-1",
   YOMAWARI_PHASE: "dev",
@@ -52,7 +52,7 @@ const env = {
   YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN:
     "arn:aws:kms:ap-northeast-1:123456789012:key/11111111-1111-1111-1111-111111111111",
   EVE_SSO_CLIENT_ID: "synthetic-client",
-  EVE_SSO_CLIENT_SECRET_ARN: secretArn,
+  EVE_SSO_CLIENT_SECRET_PARAMETER_NAME: parameterName,
 };
 const sessionCookie = "synthetic-session-cookie";
 const sessionId = createHash("sha256").update(sessionCookie).digest("hex");
@@ -64,12 +64,14 @@ const invoke = createApiLambdaHandler(env, (region) => {
   starts += 1;
   assert.equal(region, env.AWS_REGION);
   return {
-    secrets: {
+    ssm: {
       send({ input }) {
         lookups += 1;
-        assert.deepEqual(input, { SecretId: secretArn, VersionStage: "AWSCURRENT" });
+        assert.deepEqual(input, { Name: parameterName, WithDecryption: true });
         if (lookups === 1) return Promise.reject(new Error("Synthetic transient lookup failure."));
-        return Promise.resolve({ ARN: secretArn, SecretString: "synthetic-secret" });
+        return Promise.resolve({
+          Parameter: { Name: parameterName, Type: "SecureString", Value: "synthetic-secret" },
+        });
       },
     },
     dynamo: {

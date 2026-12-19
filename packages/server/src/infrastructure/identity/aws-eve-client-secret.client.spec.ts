@@ -1,106 +1,114 @@
-import { GetSecretValueCommand, type SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
+import { GetParameterCommand, type SSMClient } from "@aws-sdk/client-ssm";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
-import {
-  createAwsEveClientSecretReader,
-  type AwsSecretsManagerClient,
-} from "./aws-eve-client-secret.client";
+import { createAwsEveClientSecretReader, type AwsSsmClient } from "./aws-eve-client-secret.client";
 
-const arn = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/dev-AbCd12";
-const otherArn = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/prd-EfGh34";
-const fixtureSecret = "  synthetic-client-secret  ";
-
+const name = "/eve/yomawari/dev/eve-sso-client-secret";
+const otherName = "/eve/yomawari/prd/eve-sso-client-secret";
+const value = "  synthetic-client-secret  ";
+const parameter = { Name: name, Type: "SecureString" as const, Value: value };
 function fakeSend() {
-  return vi.fn<AwsSecretsManagerClient["send"]>().mockResolvedValue({
-    $metadata: {},
-    ARN: arn,
-    SecretString: fixtureSecret,
-  });
+  return vi.fn<AwsSsmClient["send"]>().mockResolvedValue({ $metadata: {}, Parameter: parameter });
 }
 
 describe("createAwsEveClientSecretReader", () => {
-  it("accepts the real AWS SDK client type without creating one in tests", () => {
-    expectTypeOf<SecretsManagerClient>().toExtend<AwsSecretsManagerClient>();
+  it("accepts the real SDK client type without constructing it", () => {
+    expectTypeOf<SSMClient>().toExtend<AwsSsmClient>();
   });
-
-  it("reads AWSCURRENT with the bound ARN and preserves the secret exactly", async () => {
+  it("requests exact name with decryption and preserves the value", async () => {
     const send = fakeSend();
-    const read = createAwsEveClientSecretReader({ phase: "dev", secretArn: arn, client: { send } });
-
-    await expect(read("dev", arn)).resolves.toBe(fixtureSecret);
+    const read = createAwsEveClientSecretReader({
+      phase: "dev",
+      parameterName: name,
+      client: { send },
+    });
+    await expect(read("dev", name)).resolves.toBe(value);
     expect(send).toHaveBeenCalledTimes(1);
-    const command = send.mock.calls[0]?.[0];
-    expect(command).toBeInstanceOf(GetSecretValueCommand);
-    expect(command?.input).toEqual({ SecretId: arn, VersionStage: "AWSCURRENT" });
+    expect(send.mock.calls[0]?.[0]).toBeInstanceOf(GetParameterCommand);
+    expect(send.mock.calls[0]?.[0].input).toEqual({ Name: name, WithDecryption: true });
   });
-
-  it.each(["test/dev", arn.slice(0, -7), `${arn}\n`, `${arn}:AWSCURRENT`, `${arn}*`])(
-    "rejects an incomplete or invalid configured ARN (%j)",
-    (secretArn) => {
-      const send = fakeSend();
-      expect(() =>
-        createAwsEveClientSecretReader({ phase: "dev", secretArn, client: { send } }),
-      ).toThrow(/^AWS Secrets Manager reader requires a complete Secrets Manager secret ARN\.$/);
-      expect(send).not.toHaveBeenCalled();
-    },
-  );
-
-  it("rejects an invalid configured phase before consulting the SDK", () => {
+  it.each([
+    otherName,
+    "",
+    "eve/yomawari/dev/eve-sso-client-secret",
+    `${name}:1`,
+    `${name}:label`,
+    `${name}*`,
+    `${name}\n`,
+    "arn:aws:ssm:ap-northeast-1:123456789012:parameter/eve/yomawari/dev/eve-sso-client-secret",
+  ])("rejects a wrong or malformed configured name (%j)", (parameterName) => {
     const send = fakeSend();
     expect(() =>
-      createAwsEveClientSecretReader({ phase: "prod", secretArn: arn, client: { send } }),
-    ).toThrow(/^AWS Secrets Manager reader requires phase dev or prd\.$/);
+      createAwsEveClientSecretReader({ phase: "dev", parameterName, client: { send } }),
+    ).toThrow(/requires the EVE client secret parameter name/);
     expect(send).not.toHaveBeenCalled();
   });
-
-  it("does not request another phase or a different ARN", async () => {
+  it("rejects an unsupported phase", () => {
+    expect(() =>
+      createAwsEveClientSecretReader({
+        phase: "prod",
+        parameterName: name,
+        client: { send: fakeSend() },
+      }),
+    ).toThrow(/requires phase dev or prd/);
+  });
+  it("rejects a different requested name or phase before sending", async () => {
     const send = fakeSend();
-    const read = createAwsEveClientSecretReader({ phase: "dev", secretArn: arn, client: { send } });
-
-    await expect(read("prd", arn)).rejects.toThrow(/Requested phase does not match/);
-    await expect(read("dev", otherArn)).rejects.toThrow(/Requested secret ARN does not match/);
+    const read = createAwsEveClientSecretReader({
+      phase: "dev",
+      parameterName: name,
+      client: { send },
+    });
+    await expect(read("prd", name)).rejects.toThrow(/does not match/);
+    await expect(read("dev", otherName)).rejects.toThrow(/does not match/);
     expect(send).not.toHaveBeenCalled();
   });
-
-  it.each([{ ARN: otherArn }, {}])(
-    "requires the response to identify the exact ARN (%j)",
-    async (identity) => {
-      const send = fakeSend().mockResolvedValueOnce({
-        $metadata: {},
-        ...identity,
-        SecretString: fixtureSecret,
-      });
+  it.each([
+    undefined,
+    {},
+    { ...parameter, Name: otherName },
+    { ...parameter, Type: "String" },
+    { ...parameter, Type: "StringList" },
+    { ...parameter, Type: undefined },
+    { ...parameter, Value: undefined },
+    { ...parameter, Value: "" },
+    { ...parameter, Value: " \n\t" },
+  ])("rejects missing, unencrypted, mismatched or empty data (%j)", async (Parameter) => {
+    const send = fakeSend().mockResolvedValueOnce({
+      $metadata: {},
+      ...(Parameter === undefined ? {} : { Parameter }),
+    });
+    const read = createAwsEveClientSecretReader({
+      phase: "dev",
+      parameterName: name,
+      client: { send },
+    });
+    await expect(read("dev", name)).rejects.toThrow(/AWS SSM returned/);
+  });
+  it.each([null, undefined, "synthetic-invalid-response"])(
+    "rejects malformed SDK output (%j)",
+    async (response) => {
+      const send = fakeSend().mockResolvedValueOnce(
+        response as unknown as Awaited<ReturnType<AwsSsmClient["send"]>>,
+      );
       const read = createAwsEveClientSecretReader({
         phase: "dev",
-        secretArn: arn,
+        parameterName: name,
         client: { send },
       });
-
-      await expect(read("dev", arn)).rejects.toThrow(
-        /^AWS Secrets Manager returned a secret for an unexpected ARN\.$/,
+      await expect(read("dev", name)).rejects.toThrow(
+        /^AWS SSM returned an invalid secret response\.$/,
       );
     },
   );
-
-  it.each([
-    [{ SecretBinary: Uint8Array.of(42), SecretString: fixtureSecret }, /returned a binary secret/],
-    [{}, /missing SecretString/],
-    [{ SecretString: "" }, /returned a blank SecretString/],
-    [{ SecretString: " \n\t" }, /returned a blank SecretString/],
-  ] as const)("rejects missing, binary, or blank data (%j)", async (payload, message) => {
-    const send = fakeSend().mockResolvedValueOnce({ $metadata: {}, ARN: arn, ...payload });
-    const read = createAwsEveClientSecretReader({ phase: "dev", secretArn: arn, client: { send } });
-
-    await expect(read("dev", arn)).rejects.toThrow(message);
-  });
-
-  it("does not expose a provider error, cause, request ARN, or payload", async () => {
-    const send = fakeSend().mockRejectedValueOnce(new Error(arn, { cause: fixtureSecret }));
-    const read = createAwsEveClientSecretReader({ phase: "dev", secretArn: arn, client: { send } });
-
-    const result = read("dev", arn);
-    await expect(result).rejects.toThrow(
-      /^Unable to read the EVE client secret from AWS Secrets Manager\.$/,
-    );
+  it("sanitizes provider errors without their cause or secret", async () => {
+    const send = fakeSend().mockRejectedValueOnce(new Error(name, { cause: value }));
+    const read = createAwsEveClientSecretReader({
+      phase: "dev",
+      parameterName: name,
+      client: { send },
+    });
+    const result = read("dev", name);
+    await expect(result).rejects.toThrow(/^Unable to read the EVE client secret from AWS SSM\.$/);
     await expect(result).rejects.not.toHaveProperty("cause");
   });
 });

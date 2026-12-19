@@ -40,11 +40,11 @@ Parameters:
     ConstraintDescription: Must be a complete KMS key ARN, not an alias or a key ID.
     Description: Exact SessionRefreshTokenKeyArn output of the same-Phase KMS stack.
 
-  EveSsoClientSecretArn:
+  EveSsoClientSecretParameterName:
     Type: String
-    AllowedPattern: "^arn:[a-z0-9-]+:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}$"
-    ConstraintDescription: Must be a complete Secrets Manager secret ARN including its generated suffix.
-    Description: Same-Phase EVE client secret reference; never pass the secret value.
+    AllowedPattern: "^/eve/yomawari/(dev|prd)/eve-sso-client-secret$"
+    ConstraintDescription: Must be the exact Phase-scoped EVE client secret parameter name.
+    Description: Name only of a manually registered Standard SecureString using aws/ssm; never its value.
 
   ArtifactsBucketName:
     Type: String
@@ -96,6 +96,25 @@ Parameters:
       throttling and AWS Budgets alerts (subject to account concurrency quotas).
 
 Rules:
+  EveClientSecretMatchesPhase:
+    Assertions:
+      - Assert:
+          Fn::Or:
+            - Fn::And:
+                - Fn::Equals: [{ Ref: Phase }, "dev"]
+                - Fn::Equals:
+                    [
+                      { Ref: EveSsoClientSecretParameterName },
+                      "/eve/yomawari/dev/eve-sso-client-secret",
+                    ]
+            - Fn::And:
+                - Fn::Equals: [{ Ref: Phase }, "prd"]
+                - Fn::Equals:
+                    [
+                      { Ref: EveSsoClientSecretParameterName },
+                      "/eve/yomawari/prd/eve-sso-client-secret",
+                    ]
+        AssertDescription: The SSM parameter name must match the selected Phase.
   DynamoDbTableMatchesPhase:
     Assertions:
       - Assert:
@@ -197,8 +216,8 @@ Resources:
             Ref: DynamoDbTableName
           YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN:
             Ref: SessionRefreshTokenKeyArn
-          EVE_SSO_CLIENT_SECRET_ARN:
-            Ref: EveSsoClientSecretArn
+          EVE_SSO_CLIENT_SECRET_PARAMETER_NAME:
+            Ref: EveSsoClientSecretParameterName
       Code:
         S3Bucket:
           Ref: ArtifactsBucketName
