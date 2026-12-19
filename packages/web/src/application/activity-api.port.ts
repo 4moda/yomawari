@@ -13,6 +13,18 @@ export interface KillReportSession {
   readonly createdAt: string;
 }
 
+/** Exact authenticated browser session for the existing killmail socket. */
+export function streamSessionKey(
+  session: KillReportSession & { readonly expiresAt: string; readonly scopes: readonly string[] },
+): string {
+  return JSON.stringify([
+    session.characterId,
+    session.createdAt,
+    session.expiresAt,
+    [...new Set(session.scopes)].sort(),
+  ]);
+}
+
 /** Browser projection only; the source files and shared wire DTOs do not carry this identity. */
 export type BrowserKillRecord = KillRecordDto & { readonly attackerIdentity?: string };
 export type BrowserRecentKills = Omit<RecentKillsResponse, "records"> & {

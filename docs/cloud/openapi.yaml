@@ -501,6 +501,12 @@ components:
       properties:
         url: { type: string, format: uri }
         expiresAt: { type: string, format: date-time }
+        sessionBound:
+          {
+            type: boolean,
+            enum: [true],
+            description: Ticket and connection bind the verified session metadata.,
+          }
     Settings:
       x-group: entity
       x-domain: packages/shared/src/domain/identity/settings.entity.ts

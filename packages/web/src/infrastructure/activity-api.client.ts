@@ -7,7 +7,7 @@ import {
 import { isApiErrorResponse } from "@yomawari/shared/api-error";
 import type { ReportMinutes } from "@yomawari/shared/settings";
 import { z } from "zod";
-import { subscribeKillReports } from "./killmail-connection.client";
+import { subscribeKillReports, type OnVerifiedKillmailSession } from "./killmail-connection.client";
 import { loadRecentKills } from "./recent-kills.client";
 import { loadSystemKills } from "./system-kills.client";
 import type { ActivityApi, BrowserRecentKills } from "../application/activity-api.port";
@@ -31,7 +31,10 @@ const systemActivityResponseSchema: z.ZodType<SystemActivityResponse> = z.object
 
 /** The activity API over HTTP, on the same origin. */
 export class ActivityApiClient implements ActivityApi {
-  constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
+  constructor(
+    private readonly fetchFn: typeof fetch = (...args) => fetch(...args),
+    private readonly watchVerifiedSession?: () => OnVerifiedKillmailSession,
+  ) {}
 
   systems(): Promise<ApiResult<SystemActivityResponse>> {
     return this.get(ACTIVITY_SYSTEMS_PATH, systemActivityResponseSchema);
@@ -42,7 +45,7 @@ export class ActivityApiClient implements ActivityApi {
   }
 
   subscribeKillReports(...[session, receive]: Parameters<ActivityApi["subscribeKillReports"]>) {
-    return subscribeKillReports(this.fetchFn, session, receive);
+    return subscribeKillReports(this.fetchFn, session, receive, this.watchVerifiedSession);
   }
 
   systemKills(systemId: number): Promise<ApiResult<SystemKillsResponse>> {

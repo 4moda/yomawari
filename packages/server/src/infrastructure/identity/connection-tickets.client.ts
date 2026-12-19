@@ -6,6 +6,7 @@ const MAX_TICKETS = 1024;
 interface Ticket {
   readonly value: string;
   readonly expiresAt: number;
+  readonly binding: string;
 }
 
 /** One short-lived connection ticket per session, kept only in this process. */
@@ -15,17 +16,23 @@ export class ConnectionTickets {
 
   constructor(private readonly now: () => number = Date.now) {}
 
-  issue(sessionId: string, sessionExpiresAt = Infinity): Ticket | null {
+  issue(sessionId: string, sessionExpiresAt = Infinity, binding = ""): Ticket | null {
     if (sessionId === "") throw new RangeError("Session id must not be empty");
     const now = this.now();
     if (sessionExpiresAt <= now) return null;
     const existing = this.bySession.get(sessionId);
     if (existing !== undefined) {
-      if (existing.expiresAt > now && existing.expiresAt <= sessionExpiresAt) return existing;
+      if (
+        existing.expiresAt > now &&
+        existing.expiresAt <= sessionExpiresAt &&
+        existing.binding === binding
+      )
+        return existing;
       this.invalidate(sessionId);
     }
     if (this.bySession.size >= MAX_TICKETS) return null;
     const ticket = {
+      binding,
       value: randomBytes(32).toString("base64url"),
       expiresAt: Math.min(now + LIFETIME_MS, sessionExpiresAt),
     };
@@ -34,7 +41,7 @@ export class ConnectionTickets {
     return ticket;
   }
 
-  verify(value: string): string | null {
+  verify(value: string, binding?: string): string | null {
     const sessionId = this.byValue.get(value);
     if (sessionId === undefined) return null;
     const ticket = this.bySession.get(sessionId);
@@ -42,7 +49,7 @@ export class ConnectionTickets {
       this.invalidate(sessionId);
       return null;
     }
-    return sessionId;
+    return binding === undefined || ticket.binding === binding ? sessionId : null;
   }
 
   invalidate(sessionId: string): void {

@@ -19,7 +19,11 @@ import {
   type SessionUseCase,
 } from "../../application/identity/session.usecase";
 import type { LocalAccountRoster } from "./local-account-roster.controller";
-import type { Session, SessionId } from "@yomawari/shared/domain/identity/session.entity";
+import type {
+  Session,
+  SessionId,
+  SessionMetadata,
+} from "@yomawari/shared/domain/identity/session.entity";
 
 export const AUTH_WEB_URL_TOKEN = createToken<string>("identity.AuthWebUrl");
 
@@ -174,10 +178,7 @@ export class AuthController {
   /** Who is logged in. `clearSession` when the cookie names no active session. */
   async me(
     cookies: AuthCookieValues,
-    issueStream?: (
-      id: SessionId,
-      expiresAt: number,
-    ) => NonNullable<AuthMeResponse["eventStream"]> | null,
+    issueStream?: (session: SessionMetadata) => NonNullable<AuthMeResponse["eventStream"]> | null,
     localRoster?: LocalAccountRoster,
   ): Promise<{ body: AuthMeResponse; clearSession: boolean }> {
     const session =
@@ -191,8 +192,7 @@ export class AuthController {
         ...(issueStream === undefined
           ? {}
           : {
-              eventStream:
-                session === null ? null : issueStream(session.id, session.expiresAt.getTime()),
+              eventStream: session === null ? null : issueStream(session),
             }),
         session:
           session === null

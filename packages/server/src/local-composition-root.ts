@@ -33,8 +33,7 @@ export function createLocalApp(
     new ConnectionTickets(),
     {
       sessionKey: (secret) => secrets.idOf(secret),
-      activeUntil: async (id) =>
-        (await sessions.currentById(toSessionId(id)))?.expiresAt.getTime() ?? null,
+      current: (id) => sessions.currentById(toSessionId(id)),
     },
   );
   const events = container.resolve(KILLMAIL_EVENTS_TOKEN);

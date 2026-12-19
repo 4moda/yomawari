@@ -9,16 +9,38 @@ const MAX_MESSAGE_BYTES = 30_000;
 const IDLE_MS = 10 * 60 * 1000;
 
 interface LocalTickets {
-  issue(id: string, expiresAt: number): { value: string; expiresAt: number } | null;
-  verify(ticket: string): string | null;
+  issue(
+    id: string,
+    expiresAt: number,
+    binding: string,
+  ): { value: string; expiresAt: number } | null;
+  verify(ticket: string, binding?: string): string | null;
   invalidate(id: string): void;
   prune(): void;
   clear(): void;
 }
 
+interface SocketSession {
+  readonly id: string;
+  readonly characterId: number;
+  readonly createdAt: Date;
+  readonly expiresAt: Date;
+  readonly scopes: readonly string[];
+}
+
 interface LocalIdentity {
   sessionKey(secret: string): string;
-  activeUntil(id: string): Promise<number | null>;
+  current(id: string): Promise<SocketSession | null>;
+}
+
+/** Internal only. Do not send session identity or its scope binding over the socket. */
+function bindingFor(session: SocketSession): string {
+  return JSON.stringify([
+    session.characterId,
+    session.createdAt.getTime(),
+    session.expiresAt.getTime(),
+    [...new Set(session.scopes)].sort(),
+  ]);
 }
 
 export function createRealtimeHandler(
@@ -30,7 +52,10 @@ export function createRealtimeHandler(
   const origin = new URL(webUrl).origin;
   const cookieName = secureCookies ? "__Host-yomawari_session" : "yomawari_session";
   const ws = new WebSocketServer({ noServer: true, maxPayload: 1024, clientTracking: false });
-  const connections = new Map<WebSocket, { id: string; expiresAt: number; lastSent: number }>();
+  const connections = new Map<
+    WebSocket,
+    { id: string; expiresAt: number; lastSent: number; binding: string }
+  >();
   const pending = new Set<import("node:stream").Duplex>();
   let stopped = false;
   let server: Server | undefined;
@@ -40,21 +65,24 @@ export function createRealtimeHandler(
     socket.terminate();
   }
 
-  async function activeUntil(id: string): Promise<number | null> {
+  async function readSession(id: string): Promise<SocketSession | null> {
     // A store failure closes the connection without exposing credentials or the upgrade URL.
-    return identity.activeUntil(id).catch(() => null);
+    return identity.current(id).catch(() => null);
   }
 
   async function maintain(): Promise<void> {
     tickets.prune();
     await Promise.all(
       [...connections].map(async ([socket, connection]) => {
-        const expiresAt = await activeUntil(connection.id);
+        const session = await readSession(connection.id);
         const now = Date.now();
-        if (expiresAt === null || expiresAt <= now || connection.lastSent + IDLE_MS <= now) {
+        if (
+          session === null ||
+          session.expiresAt.getTime() <= now ||
+          bindingFor(session) !== connection.binding ||
+          connection.lastSent + IDLE_MS <= now
+        ) {
           disconnect(socket);
-        } else {
-          connection.expiresAt = expiresAt;
         }
       }),
     );
@@ -97,20 +125,27 @@ export function createRealtimeHandler(
 
     pending.add(socket);
     socket.pause();
-    void activeUntil(id)
-      .then((expiresAt) => {
+    void readSession(id)
+      .then((session) => {
         if (socket.destroyed) return;
+        const binding = session === null ? null : bindingFor(session);
         if (
           stopped ||
-          expiresAt === null ||
-          expiresAt <= Date.now() ||
-          tickets.verify(ticket) !== id
+          session === null ||
+          binding === null ||
+          session.expiresAt.getTime() <= Date.now() ||
+          tickets.verify(ticket, binding) !== id
         ) {
           refuse("401 Unauthorized");
           return;
         }
         ws.handleUpgrade(request, socket, head, (client) => {
-          connections.set(client, { id, expiresAt, lastSent: Date.now() });
+          connections.set(client, {
+            id,
+            binding,
+            expiresAt: session.expiresAt.getTime(),
+            lastSent: Date.now(),
+          });
           client.on("close", () => connections.delete(client));
           client.on("error", () => {
             disconnect(client);
@@ -130,17 +165,21 @@ export function createRealtimeHandler(
       server = http;
       http.on("upgrade", upgrade);
     },
-    issue(id: string, expiresAt: number): EventStream | null {
+    issue(session: SocketSession): EventStream | null {
       const address = server?.address();
       if (stopped || address == null || typeof address === "string") return null;
-      const ticket = tickets.issue(id, expiresAt);
+      const ticket = tickets.issue(session.id, session.expiresAt.getTime(), bindingFor(session));
       if (ticket === null) return null;
       const url = new URL("/", origin);
       // A TLS reverse proxy exposes both transports at the configured public origin.
       if (!secureCookies) url.port = String(address.port);
       url.protocol = secureCookies ? "wss:" : "ws:";
       url.search = new URLSearchParams({ v: "1", ticket: ticket.value }).toString();
-      return { url: url.href, expiresAt: new Date(ticket.expiresAt).toISOString() };
+      return {
+        url: url.href,
+        expiresAt: new Date(ticket.expiresAt).toISOString(),
+        sessionBound: true,
+      };
     },
     invalidate(id: string): void {
       tickets.invalidate(id);

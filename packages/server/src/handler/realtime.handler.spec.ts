@@ -12,9 +12,17 @@ describe("createRealtimeHandler", () => {
     };
     const handler = createRealtimeHandler("http://127.0.0.1:4201", false, tickets, {
       sessionKey: vi.fn(),
-      activeUntil: vi.fn(),
+      current: vi.fn(),
     });
-    expect(handler.issue("session", 5000)).toBeNull();
+    expect(
+      handler.issue({
+        id: "session",
+        characterId: 1,
+        scopes: [],
+        createdAt: new Date(0),
+        expiresAt: new Date(5000),
+      }),
+    ).toBeNull();
     expect(tickets.issue).not.toHaveBeenCalled();
     handler.close();
     handler.close();

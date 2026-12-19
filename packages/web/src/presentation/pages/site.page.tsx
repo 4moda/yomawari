@@ -1,6 +1,7 @@
-import { AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
+import { AUTH_LOGIN_PATH, type AuthSession } from "@yomawari/shared/auth";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { streamSessionKey } from "../../application/activity-api.port";
 import type { LatestSnapshotSource } from "../../application/latest-snapshot.port";
 import { activeSession, sessionKey, type AuthState } from "../hooks/use-auth.hook";
 import { useAuth } from "../providers/auth-api.provider";
@@ -29,7 +30,7 @@ export function SitePage({
   setIntelOwner,
   latestSnapshotSource,
 }: {
-  readonly setIntelOwner?: (characterId: number | null) => void;
+  readonly setIntelOwner?: (session: AuthSession | null) => void;
   readonly latestSnapshotSource?: LatestSnapshotSource;
 }) {
   const { t } = useTranslation();
@@ -49,6 +50,7 @@ export function SitePage({
   );
   const characterId = session?.characterId ?? null;
   const key = session === null ? null : sessionKey(session);
+  const intelKey = pilot || session === null ? null : streamSessionKey(session);
   const currentKey = useRef(key);
   const [jumpBridgeRevision, setJumpBridgeRevision] = useState(0);
   useLayoutEffect(() => {
@@ -58,8 +60,8 @@ export function SitePage({
     if (currentKey.current === key) setJumpBridgeRevision((revision) => revision + 1);
   };
   useLayoutEffect(() => {
-    setIntelOwner?.(pilot ? null : characterId);
-  }, [characterId, pilot, setIntelOwner]);
+    setIntelOwner?.(pilot ? null : session);
+  }, [session, pilot, setIntelOwner]);
   const loginFailed = useLoginFailed();
   const signedIn = characterId !== null;
   const loginLink = useRef<HTMLAnchorElement>(null);
@@ -137,6 +139,7 @@ export function SitePage({
             loginFailed={loginFailed}
             pasteEnabled={isAppPage(view)}
             jumpBridgeRevision={jumpBridgeRevision}
+            intelSessionKey={intelKey}
           />
         ) : !about ? (
           <LoginScreen

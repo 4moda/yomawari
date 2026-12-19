@@ -10,7 +10,11 @@ import {
   needsKillmailSnapshot,
   reduceKillmailStream,
 } from "./killmail-stream.client";
-import type { KillReportSession, KillReportUpdate } from "../application/activity-api.port";
+import {
+  streamSessionKey,
+  type KillReportSession,
+  type KillReportUpdate,
+} from "../application/activity-api.port";
 import type { IntelHullTarget } from "../application/intel-hull-evidence.usecase";
 import { createLiveSystemKillsReader, loadViewerStandingFor } from "./system-kills.client";
 import { createRecentKillsReader, streamSnapshotSchema } from "./recent-kills.client";
@@ -32,10 +36,15 @@ const sessionSchema = z.object({
       characterId: z.number().int().positive(),
       createdAt: z.iso.datetime(),
       expiresAt: z.iso.datetime(),
+      scopes: z.array(z.string()).optional(),
     })
     .nullable(),
   eventStream: z
-    .object({ url: z.url({ protocol: /^wss?$/ }), expiresAt: z.iso.datetime() })
+    .object({
+      url: z.url({ protocol: /^wss?$/ }),
+      expiresAt: z.iso.datetime(),
+      sessionBound: z.literal(true).optional(),
+    })
     .nullish(),
 });
 
@@ -60,10 +69,18 @@ export interface KillmailConnectionUpdate {
 }
 
 type Socket = Pick<WebSocket, "onopen" | "onmessage" | "onclose" | "onerror" | "close">;
+export type VerifiedKillmailSession = {
+  readonly characterId: number;
+  readonly key: string;
+  readonly createdAt: string;
+  readonly expiresAt: number;
+};
+export type OnVerifiedKillmailSession = (proof: VerifiedKillmailSession) => () => void;
 type Dependencies = {
   readonly fetch?: typeof fetch;
   readonly expectedSession?: KillReportSession;
   readonly openSocket?: (url: string) => Socket;
+  readonly watchVerifiedSession?: () => OnVerifiedKillmailSession;
 };
 
 class SessionExpired extends Error {}
@@ -79,6 +96,7 @@ export function connectKillmails(
   {
     fetch: fetchFn = (...args) => fetch(...args),
     expectedSession,
+    watchVerifiedSession,
     openSocket = (url) => new WebSocket(url),
   }: Dependencies = {},
 ): () => void {
@@ -128,6 +146,7 @@ export function connectKillmails(
   }
 
   async function readSession(signal: AbortSignal) {
+    const startedAt = Date.now();
     const response = await request(AUTH_ME_PATH, signal);
     if (!response.ok) throw new Error("Session request failed");
     const result = sessionSchema.parse(await response.json());
@@ -149,22 +168,42 @@ export function connectKillmails(
     session = result.session;
     if (changed) clearStream();
     const ticket = result.eventStream;
+    const { characterId, scopes, expiresAt } = result.session;
+    const expiry = Date.parse(expiresAt);
+    const serverDate = Date.parse(response.headers.get("Date") ?? "");
+    const localExpiry = Number.isFinite(serverDate)
+      ? Math.min(expiry, startedAt + expiry - serverDate)
+      : expiry;
     return {
       changed,
+      proof:
+        ticket?.sessionBound !== true || scopes === undefined
+          ? null
+          : {
+              characterId,
+              createdAt: result.session.createdAt,
+              key: streamSessionKey({ ...result.session, scopes }),
+              expiresAt: localExpiry,
+            },
       ticket: ticket != null && !expiredAtResponse(ticket.expiresAt, response) ? ticket : null,
     };
   }
 
   function connect(): void {
+    const onVerifiedSession = watchVerifiedSession?.();
     const connection = new AbortController();
     const { signal } = connection;
     let socket: Socket | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let settled = false;
     let opened = false;
+    let openProofKey: string | undefined;
+    let releaseProof: (() => void) | undefined;
 
     function close() {
       connection.abort();
+      releaseProof?.();
+      releaseProof = undefined;
       clearTimeout(timer);
       if (socket === undefined) return;
       socket.onopen = socket.onmessage = socket.onclose = socket.onerror = null;
@@ -226,7 +265,11 @@ export function connectKillmails(
       try {
         let response = await request(LATEST_PATH, requestSignal);
         if (response.status === 403) {
-          const { changed } = await readSession(requestSignal);
+          const { changed, proof } = await readSession(requestSignal);
+          if (proof?.key !== openProofKey) {
+            releaseProof?.();
+            releaseProof = undefined;
+          }
           if (changed) {
             disconnected();
             return;
@@ -369,7 +412,7 @@ export function connectKillmails(
     }
 
     async function open() {
-      const { changed, ticket } = await readSession(
+      const { changed, proof, ticket } = await readSession(
         AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
       );
       if (changed && !signal.aborted) emit("connecting");
@@ -390,6 +433,11 @@ export function connectKillmails(
       socket.onopen = () => {
         if (signal.aborted || opened) return;
         opened = true;
+        // Local HTTP 101 is sent only after the upgrade verifies the session cookie and ticket.
+        if (proof !== null && proof.expiresAt > Date.now()) {
+          openProofKey = proof.key;
+          releaseProof = onVerifiedSession?.(proof);
+        }
         clearTimeout(timer);
         timer = undefined;
         void sync(0, true);
@@ -416,6 +464,7 @@ export function subscribeKillReports(
   fetchFn: typeof fetch,
   session: KillReportSession,
   receive: (update: KillReportUpdate) => void,
+  watchVerifiedSession?: () => OnVerifiedKillmailSession,
 ): () => void {
   let pending: AbortController | undefined;
   let standingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -525,7 +574,11 @@ export function subscribeKillReports(
       }
       publish(update, update.liveKillIds);
     },
-    { fetch: fetchFn, expectedSession: session },
+    {
+      fetch: fetchFn,
+      expectedSession: session,
+      ...(watchVerifiedSession === undefined ? {} : { watchVerifiedSession }),
+    },
   );
 
   return () => {

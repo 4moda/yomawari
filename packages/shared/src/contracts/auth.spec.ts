@@ -50,7 +50,11 @@ describe("AuthMeResponse", () => {
       readonly latestSnapshotAvailable?: true;
       readonly onlineRosterLocationsAvailable?: true;
       readonly browserIntelAvailable?: true;
-      readonly eventStream?: { readonly url: string; readonly expiresAt: string } | null;
+      readonly eventStream?: {
+        readonly url: string;
+        readonly expiresAt: string;
+        readonly sessionBound?: true;
+      } | null;
       readonly session: {
         readonly characterId: number;
         readonly characterName: string;

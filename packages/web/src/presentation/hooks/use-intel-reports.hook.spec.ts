@@ -27,13 +27,22 @@ const answer: IntelReportsResponse = {
   ],
 };
 
-function setUp(reports: IntelApi["reports"], characterId: number | null = 91) {
-  const first: { id: number | null; minutes?: ReportMinutes } = { id: characterId };
-  return renderHook(({ id, minutes = 10 }) => useIntelReports(id, null, minutes), {
-    initialProps: first,
-    wrapper: ({ children }: { children: ReactNode }) =>
-      createElement(IntelApiProvider, { api: { reports }, children }),
-  });
+function setUp(
+  reports: IntelApi["reports"],
+  characterId: number | null = 91,
+  proof?: Pick<IntelApi, "getProofRevision" | "subscribeToProof">,
+) {
+  const first: { id: number | null; minutes?: ReportMinutes; sessionKey?: string } = {
+    id: characterId,
+  };
+  return renderHook(
+    ({ id, minutes = 10, sessionKey }) => useIntelReports(id, null, minutes, null, sessionKey),
+    {
+      initialProps: first,
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(IntelApiProvider, { api: { reports, ...proof }, children }),
+    },
+  );
 }
 
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
@@ -115,6 +124,83 @@ describe("useIntelReports", () => {
 
     expect(reports).toHaveBeenLastCalledWith(30, 91);
     expect(result.current?.seen.get(1)).toEqual({ systemId: 30000142, at: NOW - 2 * 60_000 });
+  });
+
+  it("immediately removes old friendly classification on socket loss while keeping plain local Intel", async () => {
+    const [report] = answer.reports;
+    if (!report) throw new Error("Expected an Intel report");
+    const reports = vi
+      .fn<IntelApi["reports"]>()
+      .mockResolvedValueOnce({
+        kind: "ok",
+        value: {
+          ...answer,
+          reports: [
+            {
+              ...report,
+              pilots: [
+                {
+                  characterId: 1,
+                  name: "Synthetic friend",
+                  corporationId: null,
+                  corporationName: null,
+                  allianceId: null,
+                  allianceName: null,
+                  ticker: null,
+                  friendly: true,
+                },
+              ],
+            },
+          ],
+        },
+      })
+      .mockResolvedValue({ kind: "error", code: "internal" });
+    let revision = 0;
+    let notify = () => {};
+    const { result } = setUp(reports, 91, {
+      getProofRevision: () => revision,
+      subscribeToProof: (listener) => {
+        notify = listener;
+        return () => {};
+      },
+    });
+    await wait(0);
+    expect(result.current?.lines[0]?.pilots[0]?.friendly).toBe(true);
+    act(() => {
+      revision += 1;
+      notify();
+    });
+    expect(result.current?.lines[0]?.pilots[0]?.friendly).toBe(false);
+    expect(result.current?.personalized).toBe(false);
+    await wait(0);
+    expect(result.current?.lines[0]?.pilots[0]?.friendly).toBe(false);
+    expect(result.current?.personalized).toBe(false);
+  });
+
+  it("immediately clears old reports when same-character scopes change, discarding any pending answer", async () => {
+    const reports = vi
+      .fn<IntelApi["reports"]>()
+      .mockResolvedValueOnce({ kind: "ok", value: answer });
+    let finish!: (value: Awaited<ReturnType<IntelApi["reports"]>>) => void;
+    reports
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      )
+      .mockImplementation(() => new Promise(() => undefined));
+    const { result, rerender } = setUp(reports);
+    await wait(0);
+    expect(result.current?.lines).toHaveLength(1);
+    await wait(KILL_REPORTS_POLL_MS);
+    rerender({ id: 91, sessionKey: "new scopes" });
+    expect(result.current).toMatchObject({ lines: [], loaded: false });
+    expect(reports).toHaveBeenCalledTimes(3);
+    rerender({ id: 91 });
+    finish({ kind: "ok", value: answer });
+    await wait(0);
+    expect(result.current).toMatchObject({ lines: [], loaded: false });
   });
 
   it("shows nothing of another character", async () => {
