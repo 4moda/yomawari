@@ -50,14 +50,17 @@ Parameters:
       execution count) for the $default stage. Configured as a traffic/abuse
       guardrail in infrastructure, not a hard AWS billing or budget cap.
 
+Conditions:
+  IsDev: !Equals [!Ref Phase, dev]
+
 Resources:
   # Phase-scoped API Gateway HTTP API (ADR 0028):
   #   - ProtocolType: HTTP (no REST API / OpenAPI generation script / API keys).
   #   - DisableExecuteApiEndpoint: true keeps the default execute-api hostname
   #     disabled so no unfronted live endpoint is exposed before Lambda, a
-  #     regional custom domain origin (or documented equivalent), CloudFront, and
-  #     dev Basic Auth protection are in place.
-  #   - No CORS, authorizer, custom domain, API mapping, or quick-create
+  #     guarded native origin, CloudFront, and
+  #     a separately chosen dev viewer access gate are in place.
+  #   - No CORS, custom domain, API mapping, or quick-create
   #     catch-all ($default) route is configured here; Hono owns session auth
   #     and request validation.
   HttpApi:
@@ -95,16 +98,45 @@ Resources:
       PayloadFormatVersion: "2.0"
       TimeoutInMillis: 29000
 
-  # Single explicit route: ANY /api/{proxy+} with AuthorizationType NONE
+  # Single explicit route: ANY /api/{proxy+}; dev origin guard, prd unchanged.
   # (ADR 0028). No $default catch-all route is created; non-/api/* paths are
   # rejected at the gateway without invoking Lambda.
+  # Deploy the dev role/function first; do not enable the native endpoint in the
+  # same change. This guard only proves the origin hop; Hono still owns SSO/auth.
+  # Decision cache disabled. Runtime SSM cache expires after 60 seconds, so a
+  # proof rotation requires a coordinated CloudFront update (brief denial safe).
+  DevOriginAuthorizer:
+    Type: AWS::ApiGatewayV2::Authorizer
+    Condition: IsDev
+    Properties:
+      ApiId: !Ref HttpApi
+      Name: dev-cloudfront-origin
+      AuthorizerType: REQUEST
+      AuthorizerPayloadFormatVersion: "2.0"
+      EnableSimpleResponses: true
+      AuthorizerResultTtlInSeconds: 0
+      IdentitySource:
+        - "$request.header.x-yomawari-origin-proof"
+      AuthorizerUri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-dev-origin-authorizer/invocations
+
+  DevOriginAuthorizerInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: IsDev
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-dev-origin-authorizer
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/authorizers/${DevOriginAuthorizer}
+
   ApiProxyRoute:
     Type: AWS::ApiGatewayV2::Route
     Properties:
       ApiId:
         Ref: HttpApi
       RouteKey: "ANY /api/{proxy+}"
-      AuthorizationType: NONE
+      AuthorizationType: !If [IsDev, CUSTOM, NONE]
+      AuthorizerId: !If [IsDev, !Ref DevOriginAuthorizer, !Ref "AWS::NoValue"]
       Target:
         Fn::Sub: "integrations/${ApiLambdaIntegration}"
 
