@@ -2,7 +2,16 @@ import { describe, expect, it, vi } from "vitest";
 import { createApiLambdaHandler, handler } from "./aws-api-entry";
 import type { AwsHttpApiEvent } from "./handler/aws-http-api.handler";
 
-const unusedEvent = {} as AwsHttpApiEvent; // All cases must reject before handling the event.
+const proof = "synthetic-origin-proof".padEnd(48, "x");
+const event = {
+  version: "2.0",
+  headers: { "x-yomawari-origin-proof": proof },
+} as unknown as AwsHttpApiEvent; // Denied or rejected at bootstrap, before request adaptation.
+const createProofClient = () => ({
+  send: vi.fn().mockResolvedValue({
+    Parameter: { Name: "/eve/yomawari/dev/http-origin-proof", Type: "SecureString", Value: proof },
+  }),
+});
 const validEnv = {
   YOMAWARI_PHASE: "dev",
   AWS_REGION: "ap-northeast-1",
@@ -18,17 +27,38 @@ describe("API Lambda entry", () => {
   });
 
   it.each([
-    ["YOMAWARI_PHASE", "prod"],
-    ["AWS_REGION", " "],
-    ["AWS_REGION", "not-a-region"],
     ["YOMAWARI_DYNAMODB_TABLE_NAME", undefined],
     ["YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN", undefined],
     ["EVE_SSO_CLIENT_SECRET_PARAMETER_NAME", undefined],
   ])("rejects missing or invalid %s before creating SDK clients", async (name, value) => {
     const createClients = vi.fn<NonNullable<Parameters<typeof createApiLambdaHandler>[1]>>();
-    const invoke = createApiLambdaHandler({ ...validEnv, [name]: value }, createClients);
+    const invoke = createApiLambdaHandler(
+      { ...validEnv, [name]: value },
+      createClients,
+      createProofClient,
+    );
     expect(createClients).not.toHaveBeenCalled();
-    await expect(invoke(unusedEvent)).rejects.toThrow(name);
+    await expect(invoke(event)).rejects.toThrow(name);
     expect(createClients).not.toHaveBeenCalled();
+  });
+  it("denies before any application client or credential is created, including on SSM failures", async () => {
+    const createClients = vi.fn<NonNullable<Parameters<typeof createApiLambdaHandler>[1]>>();
+    const send = vi.fn().mockRejectedValueOnce(new Error("synthetic provider secret"));
+    const createProof = vi.fn(() => ({ send }));
+    const invoke = createApiLambdaHandler(validEnv, createClients, createProof);
+    expect(await invoke({ ...event, headers: {} })).toMatchObject({
+      statusCode: 403,
+      body: "Forbidden",
+    });
+    expect(createProof).not.toHaveBeenCalled();
+    expect(await invoke(event)).toMatchObject({ statusCode: 403, body: "Forbidden" });
+    const invalid = createApiLambdaHandler(
+      { ...validEnv, YOMAWARI_PHASE: "prod" },
+      createClients,
+      createProof,
+    );
+    expect(await invalid(event)).toMatchObject({ statusCode: 403, body: "Forbidden" });
+    expect(createClients).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });
