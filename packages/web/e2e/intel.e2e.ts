@@ -7,6 +7,13 @@ test("shows the previous explicit Intel hull as context, not as a current ship",
   page,
   baseURL,
 }) => {
+  const requests = { sessions: 0, profile: 0, contacts: 0 };
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/v1/sessions/current") requests.sessions++;
+    if (path === "/api/v1/characters/91000001") requests.profile++;
+    if (path === "/api/v1/characters/91000001/contact-lists") requests.contacts++;
+  });
   // Three successive observations are separated by the normal 10-second Intel poll.
   test.setTimeout(50_000);
   if (!baseURL) throw new Error("Expected the isolated browser origin");
@@ -64,6 +71,7 @@ test("shows the previous explicit Intel hull as context, not as a current ship",
     timeout: 20_000,
   });
   await expect(feed.getByText(/Estimated/)).toHaveCount(0);
+  const warmRequests = { ...requests };
 
   await appendIntelLog(page, "North Intel", [{ text: "Perimeter Pilot 30 +2", time: ago(40) }]);
   const row = feed
@@ -89,6 +97,10 @@ test("shows the previous explicit Intel hull as context, not as a current ship",
     timeout: 20_000,
   });
   await expect(row.getByText(/Estimated/)).toHaveCount(0);
+  // New local reports still arrive; only auth validation repeats, not diplomacy downloads.
+  expect(requests.sessions).toBeGreaterThan(warmRequests.sessions);
+  expect(requests.profile).toBe(warmRequests.profile);
+  expect(requests.contacts).toBe(warmRequests.contacts);
 });
 
 test("intel logs stay on this browser, also after a reload (server mocked)", async ({ page }) => {
