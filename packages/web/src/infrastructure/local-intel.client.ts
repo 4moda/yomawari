@@ -9,14 +9,30 @@ import type { IngestEventDto } from "@yomawari/shared/ingest";
 import type { IntelReportsResponse } from "@yomawari/shared/intel";
 import { LocalIntelBoard } from "../application/local-intel-board.usecase";
 import { resolveCharacterNames, type ResolvedPilot } from "./character-names.client";
-import { loadViewerStanding } from "./system-kills.client";
+import { z } from "zod";
+import { loadViewerStandingFor } from "./system-kills.client";
 import { loadShips } from "./ship-file.client";
 import { UniverseFileClient } from "./universe-file.client";
+
+const sessionResponse = z.object({
+  session: z
+    .object({
+      characterId: z.number().int().positive(),
+      createdAt: z.iso.datetime(),
+      expiresAt: z.iso.datetime(),
+      scopes: z.array(z.string()),
+    })
+    .nullable(),
+  selectionGeneration: z.number().optional(),
+});
+type ViewerStanding = Awaited<ReturnType<typeof loadViewerStandingFor>>;
 
 /** Session-local intel. The current login must still own each operation after every await. */
 export class LocalIntelClient {
   private board: Promise<LocalIntelBoard> | null = null;
   private generation = 0;
+  private standingCache: { key: string; until: number; value: ViewerStanding } | null = null;
+  private pendingStanding: Promise<ViewerStanding | null> | null = null;
   private profiles = new Map<number, ResolvedPilot>();
   private shipNames = new Map<number, string>();
   private shipGroups = new Map<number, number>();
@@ -24,6 +40,8 @@ export class LocalIntelClient {
   /** Invalidate all outstanding work whenever the login changes. */
   setSession(): void {
     this.generation += 1;
+    this.standingCache = null;
+    this.pendingStanding = null;
     this.board = null;
     this.profiles = new Map();
     this.shipNames = new Map();
@@ -96,20 +114,70 @@ export class LocalIntelClient {
     if (generation !== this.generation) throw new Error("Intel session changed");
   }
 
+  private getStanding(characterId: number): Promise<ViewerStanding | null> {
+    if (this.pendingStanding) return this.pendingStanding;
+    const generation = this.generation;
+    const pending = this.readStanding(characterId, generation).finally(() => {
+      if (this.pendingStanding === pending) this.pendingStanding = null;
+    });
+    this.pendingStanding = pending;
+    return pending;
+  }
+
+  private async readStanding(
+    characterId: number,
+    generation: number,
+  ): Promise<ViewerStanding | null> {
+    try {
+      const signal = AbortSignal.timeout(5000);
+      // Keep server-side session validation on each cycle; cached diplomacy is not authentication.
+      const response = await fetch("/api/v1/sessions/current", { signal });
+      if (!response.ok) throw new Error("Intel session unavailable");
+      const { session, selectionGeneration } = sessionResponse.parse(await response.json());
+      if (
+        !session ||
+        session.characterId !== characterId ||
+        Date.parse(session.expiresAt) <= Date.now()
+      )
+        throw new Error("Intel session unavailable");
+      this.requireOwner(characterId);
+      if (generation !== this.generation) return null;
+      const key = JSON.stringify([
+        session.characterId,
+        session.createdAt,
+        session.expiresAt,
+        [...session.scopes].sort(),
+        selectionGeneration,
+      ]);
+      if (this.standingCache?.key === key && this.standingCache.until > Date.now())
+        return this.standingCache.value;
+      this.standingCache = null;
+      const value = await loadViewerStandingFor(fetch, characterId, signal);
+      this.requireOwner(characterId);
+      if (generation !== this.generation || Date.parse(session.expiresAt) <= Date.now())
+        return null;
+      // Match Feed's bounded refresh/retry cadence; partial data must not become a five-minute failure.
+      this.standingCache = {
+        key,
+        value,
+        until: Math.min(
+          Date.parse(session.expiresAt),
+          Date.now() + (value.personalized ? 300_000 : 30_000),
+        ),
+      };
+      return value;
+    } catch {
+      if (generation === this.generation) this.standingCache = null;
+      return null; // Local reports remain useful without trusted standings.
+    }
+  }
   async reports(characterId: number, minutes: number): Promise<IntelReportsResponse> {
     const generation = this.generation;
     const owner = this.requireOwner(characterId);
     const board = await this.getBoard();
     this.requireOwner(characterId);
     if (generation !== this.generation) throw new Error("Intel session changed");
-    let standing: Awaited<ReturnType<typeof loadViewerStanding>> | null = null;
-    try {
-      const signal = AbortSignal.timeout(5000);
-      const session = await fetch("/api/v1/sessions/current", { signal });
-      if (session.ok) standing = await loadViewerStanding(fetch, session, signal);
-    } catch {
-      /* Reports remain available without standings. */
-    }
+    let standing = await this.getStanding(characterId);
     this.requireOwner(characterId);
     if (generation !== this.generation) throw new Error("Intel session changed");
     if (standing?.characterId !== characterId) standing = null;
