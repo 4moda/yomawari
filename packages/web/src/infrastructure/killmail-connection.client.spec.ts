@@ -97,7 +97,7 @@ class FakeSocket {
   }
 }
 
-function setup() {
+function setup(watchVerifiedSession?: () => (proof: { key: string }) => () => void) {
   const updates: KillmailConnectionUpdate[] = [];
   const sockets: FakeSocket[] = [];
   let ticket = 0;
@@ -115,7 +115,11 @@ function setup() {
     sockets.push(socket);
     return socket;
   });
-  const stop = connectKillmails((update) => updates.push(update), { fetch: fetchFn, openSocket });
+  const stop = connectKillmails((update) => updates.push(update), {
+    fetch: fetchFn,
+    openSocket,
+    ...(watchVerifiedSession === undefined ? {} : { watchVerifiedSession }),
+  });
   const update = () => updates.at(-1);
   const advance = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
   const connect = async () => {
@@ -144,6 +148,41 @@ beforeEach(() => vi.useFakeTimers({ now: Date.parse(AT) }));
 afterEach(() => vi.useRealTimers());
 
 describe("connectKillmails", () => {
+  it("offers a proof only for a session-bound upgrade even if its snapshot is missing, and releases it on loss", async () => {
+    const release = vi.fn();
+    const attach = vi.fn(() => release);
+    const { advance, readSession, readLatest, sockets, stop } = setup(() => attach);
+    const ticket = (sessionBound: boolean) =>
+      Response.json({
+        session: { ...SESSION, scopes: ["contacts"] },
+        eventStream: {
+          url: "ws://localhost/?ticket=synthetic",
+          expiresAt: EXPIRES,
+          ...(sessionBound ? { sessionBound: true } : {}),
+        },
+      });
+    readSession.mockResolvedValueOnce(ticket(true));
+    readLatest.mockResolvedValue(new Response(null, { status: 503 }));
+    await advance();
+    sockets[0]?.event("open");
+    await advance();
+    expect(attach).not.toHaveBeenCalled();
+    sockets[0]?.event("close");
+    await advance(1000);
+    expect(attach).not.toHaveBeenCalled(); // A current response/ticket alone proves nothing.
+    sockets[1]?.event("open");
+    await advance();
+    expect(attach).toHaveBeenCalledTimes(1);
+    expect(readSession).toHaveBeenCalledTimes(2);
+    await advance(360_000);
+    expect(release).not.toHaveBeenCalled(); // A missing baseline does not end the connection.
+    expect(readSession).toHaveBeenCalledTimes(2);
+    sockets[1]?.event("error");
+    expect(release).toHaveBeenCalledTimes(1);
+    stop();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
   it("offers historical hull evidence only while live with a separately dated snapshot", async () => {
     const unverified = setup();
     await unverified.connect();

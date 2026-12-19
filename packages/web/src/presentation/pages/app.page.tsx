@@ -67,6 +67,7 @@ interface AppPageProps {
   /** Whether the map shortcuts are enabled. */
   readonly pasteEnabled: boolean;
   readonly jumpBridgeRevision?: number;
+  readonly intelSessionKey?: string | null;
   readonly auth: Auth;
   readonly loginFailed: boolean;
 }
@@ -75,7 +76,13 @@ interface AppPageProps {
  * The universe map, the selected system and the feed of enemy reports. The header has the EVE Online
  * login and the link to the about page; the system search is one of the map's buttons.
  */
-export function AppPage({ pasteEnabled, auth, loginFailed, jumpBridgeRevision }: AppPageProps) {
+export function AppPage({
+  pasteEnabled,
+  auth,
+  loginFailed,
+  jumpBridgeRevision,
+  intelSessionKey,
+}: AppPageProps) {
   const { t } = useTranslation();
   const [text, setText] = useState("");
   // The selected system, ringed on the map (a click, a search pick or following); null for none.
@@ -137,9 +144,19 @@ export function AppPage({ pasteEnabled, auth, loginFailed, jumpBridgeRevision }:
   const stopped = useAlertsStopped({ characterId, player, loggingOut: auth.loggingOut }, null);
   // Who was seen where lately, without the character's friends: the map's markers and the feed.
   const reportMinutes = settings?.reportMinutes ?? REPORT_MINUTES_DEFAULT;
-  const killReports = useKillReports(auth.loggingOut ? null : session, reportMinutes);
+  const killReports = useKillReports(
+    auth.loggingOut ? null : session,
+    reportMinutes,
+    intelSessionKey,
+  );
   // What the character's intel channels said, merged in (none while logged out).
-  const intel = useIntelReports(characterId, feedWindow, reportMinutes, background);
+  const intel = useIntelReports(
+    characterId,
+    feedWindow,
+    reportMinutes,
+    background,
+    intelSessionKey,
+  );
   const mapReports = useMapReports(killReports, intel);
   const { reports, records, now, complete, contactsMissing } = mapReports;
   // Whether the map follows the character.
@@ -213,6 +230,7 @@ export function AppPage({ pasteEnabled, auth, loginFailed, jumpBridgeRevision }:
     {
       characterId: auth.loggingOut ? null : characterId,
       sessionStartedAt: session?.createdAt,
+      ...(intel === null ? {} : { observedIntel: intel.lines }),
       distances: reachable,
       locationSource: player.status === "located" ? player.source : "unavailable",
       maxJumps: settings?.alertJumps ?? ALERT_JUMPS_DEFAULT,

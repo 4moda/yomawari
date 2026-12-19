@@ -39,6 +39,12 @@ test("shows the previous explicit Intel hull as context, not as a current ship",
       },
     }),
   );
+  await page.route("**/api/v1/characters/91000001", (route) =>
+    route.fulfill({ json: { corporationId: 98000001, allianceId: null } }),
+  );
+  await page.route("**/api/v1/characters/91000001/contact-lists", (route) =>
+    route.fulfill({ json: { contactLists: [] } }),
+  );
   await page.route("**/api/v1/characters/*/settings", (route) =>
     route.fulfill({
       json: {
@@ -97,10 +103,115 @@ test("shows the previous explicit Intel hull as context, not as a current ship",
     timeout: 20_000,
   });
   await expect(row.getByText(/Estimated/)).toHaveCount(0);
-  // New local reports still arrive; only auth validation repeats, not diplomacy downloads.
-  expect(requests.sessions).toBeGreaterThan(warmRequests.sessions);
+  // New local reports still arrive; session and diplomacy checks are not needed on each report cycle.
+  expect(requests.sessions).toBe(warmRequests.sessions);
   expect(requests.profile).toBe(warmRequests.profile);
   expect(requests.contacts).toBe(warmRequests.contacts);
+});
+
+test("keeps local Intel on a lost socket and makes no idle current requests", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-12-12T12:00:00.000Z") });
+  let closeSocket: (() => Promise<void>) | undefined;
+  let sockets = 0;
+  await page.routeWebSocket(/ws:\/\/localhost:\d+\/\?v=1&ticket=/, (socket) => {
+    sockets++;
+    closeSocket = () => socket.close();
+  });
+  let currentCalls = 0;
+  let standingResponses = 0;
+  page.on("response", (response) => {
+    if (response.ok() && new URL(response.url()).pathname.endsWith("/contact-lists"))
+      standingResponses++;
+  });
+  let resumeHandshake: () => void = () => undefined;
+  const reconnect = new Promise<void>((resolve) => {
+    resumeHandshake = resolve;
+  });
+  await page.route("**/api/v1/sessions/current", async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.continue();
+      return;
+    }
+    currentCalls++;
+    if (currentCalls > 2) await reconnect;
+    await route.continue();
+  });
+  await page.route("**/api/v1/characters/*/settings", (route) =>
+    route.fulfill({
+      json: {
+        intelChannels: ["North Intel"],
+        watchRange: 2,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: false,
+      },
+    }),
+  );
+  await page.route("**/api/v1/characters?*", (route) =>
+    route.fulfill({
+      json: {
+        pilotProfiles: [
+          { characterId: 30, name: "Synthetic Friend", corporationId: 98000001, allianceId: null },
+          { characterId: 31, name: "Synthetic Enemy", corporationId: 98000002, allianceId: null },
+        ],
+      },
+    }),
+  );
+  await useSyntheticLogFolder(page);
+  await page.goto("/#/settings");
+  await appendIntelLog(
+    page,
+    "North Intel",
+    [
+      { text: "Jita Synthetic Friend Sabre", time: ago(30) },
+      { text: "Perimeter Synthetic Enemy Loki", time: ago(20) },
+    ],
+    90000001,
+  );
+  await page.getByRole("button", { name: "Choose the Chatlogs folder" }).click();
+  await expect(page.getByRole("dialog").getByText("2 lines sent", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Close settings" }).click();
+
+  const feed = page.getByRole("region", { name: "Recent reports" });
+  const friend = feed.getByRole("link", { name: "Killmails of Synthetic Friend" });
+  const enemy = feed.getByRole("link", { name: "Killmails of Synthetic Enemy" });
+  await page.clock.fastForward(10_000);
+  await expect(enemy).toBeVisible();
+  await expect(friend).toHaveCount(0);
+  expect(sockets).toBe(1);
+  expect(currentCalls).toBe(2); // Initial auth render and the existing socket ticket request.
+
+  await expect.poll(() => standingResponses).toBe(2);
+  for (let i = 0; i < 4; i++) await page.clock.fastForward(60_000);
+  // Advance refresh timers in small steps, and observe the real response before advancing again.
+  // Jumping six minutes at once can overtake the asynchronous protected reads on a busy runner.
+  await expect
+    .poll(async () => {
+      await page.clock.fastForward(10_000);
+      return standingResponses;
+    })
+    .toBeGreaterThanOrEqual(4);
+  await expect(friend).toHaveCount(0);
+  await page.clock.fastForward(60_000);
+  await expect(enemy).toBeVisible();
+  await expect(friend).toHaveCount(0);
+  expect(currentCalls).toBe(2); // No polling even across a standing refresh and ticket expiry.
+
+  if (!closeSocket) throw new Error("No socket to disconnect");
+  try {
+    await closeSocket();
+    await expect(friend).toBeVisible();
+    await expect(enemy).toBeVisible(); // The browser-local reports remain accessible.
+    await page.clock.fastForward(1_000);
+    await expect.poll(() => currentCalls).toBe(3);
+  } finally {
+    resumeHandshake();
+  }
+  await expect.poll(() => sockets).toBe(2);
+  await expect(friend).toHaveCount(0);
+  await expect(enemy).toBeVisible();
+  expect(currentCalls).toBe(3);
 });
 
 test("intel logs stay on this browser, also after a reload (server mocked)", async ({ page }) => {

@@ -36,6 +36,10 @@ interface Item {
   readonly keys: readonly { key: string; at: number }[];
 }
 
+function intelKey({ systemId, id }: IntelObservation): string {
+  return `intel ${String(systemId)} ${id}`;
+}
+
 /**
  * What a report says of enemies there: who attacked (by killmails) and what intel said. Enemies
  * who only lost a ship are no alert.
@@ -52,10 +56,15 @@ function itemsOf({ systemId, enemies, intel }: Report): Item[] {
   if (intel) {
     items.push({
       news: { systemId, source: "intel", side: intel, notVisible: intel.notVisible },
-      keys: [{ key: `intel ${String(systemId)} ${intel.id}`, at: intel.at }],
+      keys: [{ key: intelKey({ systemId, id: intel.id }), at: intel.at }],
     });
   }
   return items;
+}
+
+export interface IntelObservation {
+  readonly systemId: number;
+  readonly id: string;
 }
 
 interface AlertContext {
@@ -67,6 +76,7 @@ interface AlertContext {
   readonly maxJumps: number;
   readonly liveKillLinks?: ReadonlySet<string>;
   readonly killCutoff?: number;
+  readonly observedIntel?: readonly IntelObservation[];
 }
 
 /**
@@ -76,7 +86,7 @@ interface AlertContext {
 export function newAlerts(
   memory: AlertMemory,
   reports: readonly Report[],
-  { since, now, distances, maxJumps, liveKillLinks, killCutoff }: AlertContext,
+  { since, now, distances, maxJumps, liveKillLinks, killCutoff, observedIntel }: AlertContext,
 ): { memory: AlertMemory; news: AlertNews[] } {
   const seen = new Set(memory.seen);
   const bySystem = new Map<number, Omit<AlertNews, "sounds">>();
@@ -96,6 +106,9 @@ export function newAlerts(
     // Killmail and intel news of one system make one alert: the newer of the two.
     if (at > (bySystem.get(news.systemId)?.at ?? 0)) bySystem.set(news.systemId, { ...news, at });
   }
+
+  // Remember friendly or hidden raw reports too, but let new dangers in this frame alert first.
+  for (const line of observedIntel ?? []) seen.add(intelKey(line));
 
   // A live kill outside the projection cannot become news on a later settings change.
   for (const link of liveKillLinks ?? []) seen.add(`kill ${link}`);

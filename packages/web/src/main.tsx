@@ -1,3 +1,5 @@
+import type { AuthSession } from "@yomawari/shared/auth";
+import { streamSessionKey } from "./application/activity-api.port";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import type { IngestApi } from "./application/ingest-api.port";
@@ -41,10 +43,14 @@ if (root === null) {
 
 let intelOwner: number | null = null;
 const localIntel = new LocalIntelClient(() => intelOwner);
-function setIntelOwner(characterId: number | null): void {
-  if (intelOwner === characterId) return;
+let intelSessionKey: string | null = null;
+function setIntelOwner(session: AuthSession | null): void {
+  const characterId = session?.characterId ?? null;
+  const key = session === null ? null : streamSessionKey(session);
+  if (intelOwner === characterId && intelSessionKey === key) return;
   intelOwner = characterId;
-  localIntel.setSession();
+  intelSessionKey = key;
+  localIntel.setSession(session?.createdAt ?? null);
 }
 
 const ingestApi: IngestApi = {
@@ -60,6 +66,8 @@ const ingestApi: IngestApi = {
 };
 
 const intelApi: IntelApi = {
+  subscribeToProof: localIntel.subscribeToProof,
+  getProofRevision: localIntel.getProofRevision,
   async reports(minutes, characterId) {
     if (characterId === undefined || characterId !== intelOwner)
       return { kind: "error", code: "unauthorized" };
@@ -78,7 +86,9 @@ createRoot(root).render(
         <SettingsApiProvider api={new SettingsApiClient()}>
           <JumpBridgesApiProvider api={new JumpBridgesApiClient()}>
             <DiplomacyApiProvider api={new DiplomacyApiClient()}>
-              <ActivityApiProvider api={new ActivityApiClient()}>
+              <ActivityApiProvider
+                api={new ActivityApiClient(undefined, () => localIntel.watchSocket())}
+              >
                 <ThreatApiProvider api={new ThreatApiClient(intelApi)}>
                   <LocationApiProvider api={new LocationApiClient()}>
                     <MapApiProvider api={new MapApiClient()}>

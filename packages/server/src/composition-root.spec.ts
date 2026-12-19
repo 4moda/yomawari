@@ -1353,6 +1353,39 @@ describe("local event stream", () => {
     }
   });
 
+  it("refuses a changed-scope ticket at upgrade and ends an already verified socket on scope changes", async () => {
+    const { container, local, close } = await setup();
+    try {
+      const { Cookie } = await loginHeaders(local.app);
+      const sessions = container.resolve(SESSION_REPOSITORY_TOKEN);
+      const id = container
+        .resolve(SESSION_SECRETS_TOKEN)
+        .idOf(Cookie.slice("yomawari_session=".length));
+      const session = await sessions.get(id);
+      if (session === null) throw new Error("Expected a session");
+      const scopes = ["esi-characters.read_contacts.v1", "esi-location.read_location.v1"];
+      await sessions.put({ ...session, scopes });
+      const stream = (await current(Cookie)).eventStream;
+      if (stream == null) throw new Error("Expected a stream");
+      expect(stream.sessionBound).toBe(true);
+      await sessions.put({ ...session, scopes: [...scopes].reverse() });
+      expect((await current(Cookie)).eventStream).toEqual(stream);
+      const socket = connect(stream.url, Cookie);
+      await once(socket, "open");
+
+      const ended = once(socket, "close");
+      await sessions.put({ ...session, scopes: scopes.slice(1) });
+      await refused(stream.url, 401, Cookie);
+      await ended;
+      const refreshed = (await current(Cookie)).eventStream;
+      if (refreshed == null) throw new Error("Expected a replacement stream");
+      expect(refreshed.url).not.toBe(stream.url);
+      await once(connect(refreshed.url, Cookie), "open");
+    } finally {
+      await close();
+    }
+  });
+
   it("bounds the connection deadline by the session and revalidates idle sockets", async () => {
     const { container, local, close } = await setup();
     try {

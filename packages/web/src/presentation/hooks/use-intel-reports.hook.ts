@@ -1,6 +1,6 @@
 import type { IntelReportsResponse } from "@yomawari/shared/intel";
 import { REPORT_MINUTES_CHOICES, type ReportMinutes } from "@yomawari/shared/settings";
-import { startTransition, useEffect, useState } from "react";
+import { startTransition, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { type IntelLine, type Seen, seeIntel } from "../../domain/intel-merge.service";
 import type { PollTimer } from "../../application/poll-timer.port";
 import { useIntelApi } from "../providers/intel-api.provider";
@@ -40,6 +40,18 @@ const NONE: Intel = {
   personalized: true,
 };
 
+const noProofSubscription = () => () => undefined;
+const noProofRevision = () => 0;
+
+function withoutStanding<T extends Intel>(intel: T): T {
+  // Preserve the browser's raw Intel on disconnect, but stop treating any pilot as friendly.
+  const lines = intel.lines.map((line) => ({
+    ...line,
+    pilots: line.pilots.map((pilot) => (pilot.friendly ? { ...pilot, friendly: false } : pilot)),
+  }));
+  return { ...intel, lines, personalized: false };
+}
+
 function toLines({ reports }: IntelReportsResponse, offset: number): IntelLine[] {
   return reports.map(({ systemId, reportedAt, status, pilots, ships, count }) => ({
     id: reportedAt,
@@ -63,11 +75,23 @@ export function useIntelReports(
   ownWindow: Window | null,
   minutes: ReportMinutes,
   background: PollTimer | null = null,
+  sessionKey?: string | null,
 ): Intel | null {
   const api = useIntelApi();
+  const proofRevision = useSyncExternalStore(
+    api.subscribeToProof ?? noProofSubscription,
+    api.getProofRevision ?? noProofRevision,
+  );
   // What is known stays over a change of `minutes`, until the next answer.
-  const key = String(characterId);
-  const [state, setState] = useState({ ...NONE, key, offset: null as number | null });
+  const key = JSON.stringify([characterId, sessionKey]);
+  const [state, setState] = useState({
+    ...NONE,
+    key,
+    proofRevision,
+    offset: null as number | null,
+  });
+  // Discard old reports even if a session or scope is switched away and back before a response.
+  if (state.key !== key) setState({ ...NONE, key, proofRevision, offset: null });
 
   useEffect(() => {
     if (characterId === null) return;
@@ -87,8 +111,15 @@ export function useIntelReports(
       wait = answer ? KILL_REPORTS_POLL_MS : Math.min(wait * 2, KILL_REPORTS_MAX_WAIT_MS);
       startTransition(() => {
         setState((last) => {
+          // Do not commit a result queued before the socket proof changed.
+          if (api.getProofRevision && api.getProofRevision() !== proofRevision) return last;
           // An answer for another login says nothing about this one.
-          const before = last.key === key ? last : { ...NONE, key, offset: null };
+          const before =
+            last.key !== key
+              ? { ...NONE, key, proofRevision, offset: null }
+              : last.proofRevision === proofRevision
+                ? last
+                : withoutStanding(last);
           let { offset } = before;
           if (answer) {
             const measured = now - Date.parse(answer.observedAt);
@@ -101,6 +132,7 @@ export function useIntelReports(
           );
           const next = {
             key,
+            proofRevision,
             offset,
             lines,
             seen: seeIntel(before.seen, lines, now - SEEN_MS),
@@ -112,6 +144,7 @@ export function useIntelReports(
           // While there is nothing and nothing changes, nothing renders again.
           const unchanged =
             last.key === key &&
+            last.proofRevision === proofRevision &&
             lines.length === 0 &&
             last.lines.length === 0 &&
             next.seen.size === last.seen.size &&
@@ -136,9 +169,12 @@ export function useIntelReports(
       timer.cancel();
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [api, characterId, ownWindow, minutes, key, background]);
+  }, [api, characterId, ownWindow, minutes, key, background, proofRevision]);
 
-  if (characterId === null) return null;
-  // Another character's intel is not this one's: show nothing until the next answer.
-  return state.key === key ? state : NONE;
+  return useMemo(() => {
+    if (characterId === null) return null;
+    // Another character's intel is not this one's: show nothing until the next answer.
+    if (state.key !== key) return NONE;
+    return state.proofRevision === proofRevision ? state : withoutStanding(state);
+  }, [characterId, key, proofRevision, state]);
 }

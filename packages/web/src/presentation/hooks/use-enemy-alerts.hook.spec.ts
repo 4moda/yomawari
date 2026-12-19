@@ -67,6 +67,38 @@ describe("useEnemyAlerts", () => {
     expect(result.current.alerts).toHaveLength(1);
     expect(sound.play).toHaveBeenCalledTimes(2);
   });
+  it("does not replay a previously friendly Intel report or prevent a genuine new report from alarming", () => {
+    const sound = {
+      ready: () => true,
+      unlock: vi.fn(),
+      subscribe: () => () => undefined,
+      play: vi.fn(),
+    };
+    const props = (reports: Reports, observedIntel: { systemId: number; id: string }[]) => ({
+      reports,
+      observedIntel,
+    });
+    const { result, rerender } = renderHook(
+      ({ reports, observedIntel }) =>
+        useEnemyAlerts(
+          reports,
+          { characterId: 1, distances, maxJumps: 5, locationSource: "local", observedIntel },
+          sound,
+        ),
+      { initialProps: props(answer(), []) },
+    );
+    const at = Date.now() + 1000;
+    const previouslyFriendly = { systemId: 1, id: String(at) };
+    rerender(props(answer(), [previouslyFriendly])); // Raw line known, hidden by standing.
+    rerender(props(answer(intel(1, at)), [previouslyFriendly])); // Socket loss makes it visible.
+    expect(result.current.alerts).toEqual([]);
+    expect(sound.play).not.toHaveBeenCalled();
+    const fresh = { systemId: 1, id: String(at + 1000) };
+    rerender(props(answer(intel(1, at + 1000)), [previouslyFriendly, fresh]));
+    expect(result.current.alerts).toMatchObject([{ at: at + 1000, source: "intel" }]);
+    expect(sound.play).toHaveBeenCalledOnce();
+  });
+
   it("lists new enemies, newest first, and sounds them once by how near they are", () => {
     const { sound, later, result, rerender } = start();
     const far = intel(3, later());
