@@ -268,3 +268,62 @@ test("Ansiblex sync is explicit, refreshes saved links, and keeps them on ESI fa
   await expect.poll(() => reads).toBeGreaterThan(beforeEmpty);
   expect(syncs).toBe(3);
 });
+
+test("a saved setting invalidates another tab without periodic reads", async ({
+  page,
+  context,
+}) => {
+  const settingsPath = "**/api/v1/characters/*/settings";
+  await page.goto("/");
+  await expect(page.getByRole("banner")).toContainText("Test Pilot");
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await expect(dialog.getByRole("button", { name: "Save settings" })).toBeVisible();
+
+  const other = await context.newPage();
+  await other.route(/^https:\/\//, (route) => route.abort());
+  await other.clock.install();
+  let reads = 0;
+  await other.route(settingsPath, (route) => {
+    if (route.request().method() === "GET") reads += 1;
+    return route.continue();
+  });
+  const initial = other.waitForResponse(
+    (response) => response.url().endsWith("/settings") && response.request().method() === "GET",
+  );
+  await other.goto("/");
+  await initial;
+  await expect(other.getByRole("banner")).toContainText("Test Pilot");
+  const baseline = reads;
+  await other.clock.fastForward(61_000);
+  expect(reads).toBe(baseline);
+
+  const input = dialog.getByLabel("Add an intel channel");
+  await input.fill("Broadcast Test Intel");
+  await input.press("Enter");
+  const save = dialog.getByRole("button", { name: "Save settings" });
+  const rejectSave = (route: import("@playwright/test").Route) =>
+    route.request().method() === "PUT" ? route.fulfill({ status: 503 }) : route.fallback();
+  await page.route(settingsPath, rejectSave);
+  await save.click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  expect(reads).toBe(baseline);
+  await page.unroute(settingsPath, rejectSave);
+
+  const refreshed = other.waitForResponse(
+    (response) => response.url().endsWith("/settings") && response.request().method() === "GET",
+  );
+  await save.click();
+  await expect(dialog.getByRole("status")).toBeVisible();
+  expect(await (await refreshed).json()).toMatchObject({
+    intelChannels: expect.arrayContaining(["Broadcast Test Intel"]),
+  });
+  expect(reads).toBe(baseline + 1);
+  await other.close();
+  await dialog.getByRole("button", { name: "Remove Broadcast Test Intel" }).click();
+  const restored = page.waitForResponse(
+    (response) => response.url().endsWith("/settings") && response.request().method() === "PUT",
+  );
+  await save.click();
+  expect((await restored).ok()).toBe(true);
+});

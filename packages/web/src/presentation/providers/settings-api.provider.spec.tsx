@@ -47,7 +47,7 @@ describe("SettingsApiProvider", () => {
       ),
     });
 
-    expect(result.current).toBe(api);
+    expect(await result.current.get(91000001)).toEqual({ kind: "ok", value: defaults });
     await act(async () => {});
   });
 

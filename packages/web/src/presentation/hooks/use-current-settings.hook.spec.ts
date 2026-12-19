@@ -7,11 +7,7 @@ import type { ApiResult } from "../../application/map-api.port";
 import type { SettingsApi } from "../../application/settings-api.port";
 import { AuthApiProvider } from "../providers/auth-api.provider";
 import { SettingsApiProvider, useSavedSettings } from "../providers/settings-api.provider";
-import {
-  SETTINGS_REREAD_MS,
-  SETTINGS_RETRY_MS,
-  useCurrentSettings,
-} from "./use-current-settings.hook";
+import { useCurrentSettings } from "./use-current-settings.hook";
 
 const stored: SettingsDto = {
   intelChannels: ["North Intel"],
@@ -54,7 +50,8 @@ function setUp(characterId: number | null = 91000001, failFirst = false) {
   let auth = authFor(characterId);
   const rendered = renderHook(
     () => ({
-      ...useCurrentSettings(),
+      primary: useCurrentSettings(),
+      secondary: useCurrentSettings(),
       notices: useSavedSettings(),
     }),
     {
@@ -87,36 +84,73 @@ describe("useCurrentSettings", () => {
 
   it("reads nothing while logged out", async () => {
     const { result, get } = setUp(null);
-    await wait(SETTINGS_REREAD_MS);
+    await wait(60_000);
 
-    expect(result.current.settings).toBeNull();
+    expect(result.current.primary.settings).toBeNull();
     expect(get).not.toHaveBeenCalled();
   });
 
-  it("tries a failed read again", async () => {
-    const { result } = setUp(91000001, true);
+  it("recovers from a first read failure without polling after success", async () => {
+    const { result, get } = setUp(91000001, true);
     await wait(0);
-    expect(result.current.settings).toBeNull();
+    expect(result.current.primary.settings).toBeNull();
 
-    await wait(SETTINGS_RETRY_MS);
-
-    expect(result.current.settings).toEqual(stored);
+    await wait(1_000);
+    expect(result.current.primary.settings).toEqual(stored);
+    expect(get).toHaveBeenCalledTimes(2);
+    await wait(61_000);
+    expect(get).toHaveBeenCalledTimes(2);
   });
 
-  it("follows a change made elsewhere, after a while or when the page is looked at", async () => {
+  it("cancels initial recovery on logout", async () => {
+    const { result, get, changeCharacter } = setUp(91000001, true);
+    await wait(0);
+    act(() => {
+      changeCharacter(null);
+    });
+    await wait(0);
+    await wait(61_000);
+    expect(result.current.primary.settings).toBeNull();
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it("bounds the initial recovery burst", async () => {
+    const { result, get } = setUp(91000001, true);
+    get.mockResolvedValue({ kind: "error", code: "internal" });
+    await wait(0);
+    await wait(61_000);
+    expect(result.current.primary.settings).toBeNull();
+    expect(get).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps last-good settings without retrying a failed revalidation", async () => {
     const { result, get } = setUp();
     await wait(0);
-    const first = result.current.settings;
-    await wait(SETTINGS_REREAD_MS);
-    expect(result.current.settings).toBe(first);
+    get.mockResolvedValue({ kind: "error", code: "internal" });
+    await act(() => result.current.primary.reload().then(() => undefined));
+    await wait(61_000);
+    expect(result.current.primary.settings).toEqual(stored);
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it("follows a change made elsewhere, when the page is looked at", async () => {
+    const { result, get } = setUp();
+    await wait(0);
+    const first = result.current.primary.settings;
+    await wait(60_000);
+    expect(result.current.primary.settings).toBe(first);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(result.current.secondary.settings).toBe(first);
 
     get.mockResolvedValue({ kind: "ok", value: emptied });
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
       await Promise.resolve();
     });
 
-    expect(result.current.settings).toEqual(emptied);
+    expect(result.current.primary.settings).toEqual(emptied);
+    expect(result.current.secondary.settings).toEqual(emptied);
   });
 
   it("never exposes the previous character’s save or unfinished read after a change", async () => {
@@ -128,14 +162,14 @@ describe("useCurrentSettings", () => {
     act(() => {
       publish(key, emptied);
     });
-    expect(result.current.settings).toBe(emptied);
+    expect(result.current.primary.settings).toBe(emptied);
 
     let finishOld: (value: ApiResult<SettingsDto>) => void = () => undefined;
     const old = new Promise<ApiResult<SettingsDto>>((resolve) => {
       finishOld = resolve;
     });
     get.mockReturnValueOnce(old);
-    const pending = result.current.reload();
+    const pending = result.current.primary.reload();
     const other: SettingsDto = { ...stored, intelChannels: ["Other Pilot Intel"] };
     let finishNext: (value: ApiResult<SettingsDto>) => void = () => undefined;
     const next = new Promise<ApiResult<SettingsDto>>((resolve) => {
@@ -146,18 +180,18 @@ describe("useCurrentSettings", () => {
       changeCharacter(91000002);
     });
     await wait(0);
-    expect(result.current.settings).toBeNull();
+    expect(result.current.primary.settings).toBeNull();
 
     await act(async () => {
       finishNext({ kind: "ok", value: other });
       await next;
     });
-    expect(result.current.settings).toEqual(other);
+    expect(result.current.primary.settings).toEqual(other);
     await act(async () => {
       finishOld({ kind: "ok", value: stored });
       expect(await pending).toBeNull();
     });
-    expect(result.current.settings).toEqual(other);
+    expect(result.current.primary.settings).toEqual(other);
   });
 
   it("follows a save at once, and a later read over it", async () => {
@@ -171,10 +205,11 @@ describe("useCurrentSettings", () => {
       if (key === undefined) throw new Error("Expected a session");
       publish(key, emptied);
     });
-    expect(result.current.settings).toEqual(emptied);
+    expect(result.current.primary.settings).toEqual(emptied);
+    expect(result.current.secondary.settings).toEqual(emptied);
 
     get.mockResolvedValue({ kind: "ok", value: stored });
-    await act(() => result.current.reload().then(() => undefined));
-    expect(result.current.settings).toEqual(stored);
+    await act(() => result.current.primary.reload().then(() => undefined));
+    expect(result.current.primary.settings).toEqual(stored);
   });
 });
