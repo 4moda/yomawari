@@ -153,6 +153,25 @@ export async function loadSystemKills(
   }
 }
 
+/** Copy only identifiers used by selected kills, never enumerate the global catalogs. */
+function selectedCatalog(
+  kills: z.output<typeof kill>[],
+  saved: Record<string, string>,
+  live: Record<string, string>,
+): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const entry of kills) {
+    for (const who of [entry.victim, ...entry.attackers]) {
+      for (const id of [who.characterId, who.corporationId, who.allianceId, who.shipTypeId]) {
+        if (id === null) continue;
+        const value = live[id] ?? saved[id];
+        if (value !== undefined) result[id] = value;
+      }
+    }
+  }
+  return result;
+}
+
 /** Same UTC, standing, coverage and ship/pod rules for HTTP and the shared live connection. */
 function projectSystemKills(
   systemId: number,
@@ -165,11 +184,15 @@ function projectSystemKills(
     personalized,
   }: Awaited<ReturnType<typeof loadViewerStandingFor>>,
 ): SystemKillsResponse {
+  const entries = [
+    ...(saved?.killmails ?? []),
+    ...(live?.killmails.filter((entry) => entry.systemId === systemId) ?? []),
+  ];
   const kills = assembleSystemKills(
     systemId,
-    [...(saved?.killmails ?? []), ...(live?.killmails ?? [])],
-    { ...saved?.names, ...live?.names },
-    { ...saved?.tickers, ...live?.tickers },
+    entries,
+    selectedCatalog(entries, saved?.names ?? {}, live?.names ?? {}),
+    selectedCatalog(entries, saved?.tickers ?? {}, live?.tickers ?? {}),
     (victim) =>
       victim.characterId === characterId
         ? "friendly"
@@ -207,6 +230,11 @@ export function createLiveSystemKillsReader(
     | {
         systemId: number;
         history: Promise<z.output<typeof history>>;
+        projection?: {
+          key: string;
+          viewer: Awaited<ReturnType<typeof loadViewerStandingFor>>;
+          value: SystemKillsResponse;
+        };
       }
     | undefined;
   return (
@@ -242,7 +270,30 @@ export function createLiveSystemKillsReader(
       const request = selected;
       try {
         const saved = await request.history;
-        const result = projectSystemKills(systemId, saved, live, viewer);
+        const relevant = live.killmails.filter((entry) => entry.systemId === systemId);
+        const entriesForNames = [...saved.killmails, ...relevant];
+        const local = {
+          ...live,
+          killmails: relevant,
+          names: selectedCatalog(entriesForNames, saved.names, live.names),
+          tickers: selectedCatalog(entriesForNames, saved.tickers, live.tickers),
+        };
+        // generatedAt still advances the UTC observation label, but unrelated publications do not
+        // repeat assembly/standing resolution or replace the rendered kill rows.
+        const key = JSON.stringify([
+          saved.killmails,
+          relevant,
+          local.names,
+          local.tickers,
+          live.coverage,
+        ]);
+        const cached = request.projection;
+        if (cached?.key === key && cached.viewer === viewer) {
+          if (cached.value.observedAt !== live.generatedAt)
+            cached.value = { ...cached.value, observedAt: live.generatedAt };
+          return { kind: "ok", value: cached.value };
+        }
+        const result = projectSystemKills(systemId, saved, local, viewer);
         // Keep exactly the visible rows and their pods when they age out of the live snapshot.
         // This bounds retained kills and names without discarding an older history row.
         const ids = new Set(
@@ -250,7 +301,7 @@ export function createLiveSystemKillsReader(
             kill.pod === null ? [kill.killmailId] : [kill.killmailId, kill.pod.killmailId],
           ),
         );
-        const entries = [...saved.killmails, ...live.killmails].filter(
+        const entries = [...saved.killmails, ...relevant].filter(
           (kill) => kill.systemId === systemId && ids.has(kill.id),
         );
         const byId = new Map<number, (typeof entries)[number]>();
@@ -259,24 +310,21 @@ export function createLiveSystemKillsReader(
           if (previous === undefined || newerPublishedKill(entry, previous))
             byId.set(entry.id, entry);
         }
-        const names = { ...saved.names, ...live.names };
-        const tickers = { ...saved.tickers, ...live.tickers };
-        const retainedIds = new Set(
-          [...byId.values()].flatMap((kill) =>
-            [kill.victim, ...kill.attackers].flatMap((who) =>
-              [who.characterId, who.corporationId, who.allianceId, who.shipTypeId].map(String),
-            ),
-          ),
-        );
-        if (selected === request)
-          request.history = Promise.resolve({
+        if (selected === request) {
+          const retained = [...byId.values()];
+          const retainedHistory = {
             ...saved,
-            killmails: [...byId.values()],
-            names: Object.fromEntries(Object.entries(names).filter(([id]) => retainedIds.has(id))),
-            tickers: Object.fromEntries(
-              Object.entries(tickers).filter(([id]) => retainedIds.has(id)),
-            ),
-          });
+            killmails: retained,
+            names: selectedCatalog(retained, saved.names, local.names),
+            tickers: selectedCatalog(retained, saved.tickers, local.tickers),
+          };
+          request.history = Promise.resolve(retainedHistory);
+          request.projection = {
+            key: JSON.stringify([retained, relevant, local.names, local.tickers, live.coverage]),
+            viewer,
+            value: result,
+          };
+        }
         return { kind: "ok", value: result };
       } catch {
         // Retain the failed read until the hook's bounded retry (freshHistory).

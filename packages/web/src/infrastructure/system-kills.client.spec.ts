@@ -158,6 +158,34 @@ describe("shared live system kills", () => {
     coverage: { since: at, collectingSince: at, caughtUp: true, gaps: [] },
   });
 
+  it("ignores unrelated catalogs and reuses selected rows on irrelevant publications", async () => {
+    const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 404 })));
+    const project = createLiveSystemKillsReader(fetchFn, { characterId: 100, createdAt: at });
+    const catalogs = new Proxy(
+      { "101": "Pilot" },
+      {
+        ownKeys() {
+          throw new Error("must not enumerate the global catalog");
+        },
+      },
+    );
+    const live = { ...snapshot([kill(1)]), names: catalogs, tickers: catalogs };
+    const first = await project(live, viewer)(1);
+    const next = await project({ ...live, killmails: [kill(1), kill(2, 2)] }, viewer)(1);
+    expect(first.kind).toBe("ok");
+    expect(next.kind).toBe("ok");
+    if (first.kind !== "ok" || next.kind !== "ok") throw new Error("missing result");
+    expect(next.value).toBe(first.value);
+    const advanced = await project({ ...live, generatedAt: "2026-12-09T10:00:00.000Z" }, viewer)(1);
+    if (advanced.kind !== "ok") throw new Error("missing result");
+    expect(advanced.value.kills).toBe(first.value.kills);
+    expect(advanced.value.observedAt).toBe("2026-12-09T10:00:00.000Z");
+    const changed = await project({ ...live, names: { "101": "Renamed" } }, viewer)(1);
+    if (changed.kind !== "ok") throw new Error("missing result");
+    expect(changed.value.kills).not.toBe(first.value.kills);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
   it("reads one history, merges selected events locally and retains 15 rows after snapshot expiry", async () => {
     const fetchFn = vi.fn<typeof fetch>(() =>
       Promise.resolve(Response.json({ ...snapshot([kill(1)]), systemId: 1 })),

@@ -211,3 +211,85 @@ it("uses the shared stream during healthy idle and resumes HTTP only when it bec
     vi.useRealTimers();
   }
 });
+
+it("ignores obsolete transport failures instead of starting healthy live retries", async () => {
+  vi.useFakeTimers();
+  const api = fakeApi();
+  let finish!: (value: Awaited<ReturnType<ActivityApi["systemKills"]>>) => void;
+  api.systemKills.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const live = vi.fn<ActivityApi["systemKills"]>().mockResolvedValue({
+    kind: "ok",
+    value: {
+      systemId: JITA,
+      kills: [],
+      missing: null,
+      personalized: true,
+      observedAt,
+    },
+  });
+  const initialProps: { reader: ActivityApi["systemKills"] | undefined } = { reader: undefined };
+  const { rerender, unmount } = renderHook(({ reader }) => useSystemActivity(JITA, reader), {
+    initialProps,
+    wrapper: ({ children }: { children: ReactNode }) =>
+      createElement(ActivityApiProvider, { api, children }),
+  });
+  try {
+    await pass(0);
+    rerender({ reader: live });
+    await pass(0);
+    await act(async () => {
+      finish({ kind: "error", code: "unavailable" });
+      await Promise.resolve();
+    });
+    await pass(2 * MINUTE_MS);
+    expect(live).toHaveBeenCalledTimes(1);
+    expect(api.systemKills).toHaveBeenCalledTimes(1);
+  } finally {
+    unmount();
+    vi.useRealTimers();
+  }
+});
+
+it("keeps retrying a failed selection when an obsolete selection succeeds", async () => {
+  vi.useFakeTimers();
+  const api = fakeApi();
+  let finish!: (value: Awaited<ReturnType<ActivityApi["systemKills"]>>) => void;
+  const live = vi
+    .fn<ActivityApi["systemKills"]>()
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    )
+    .mockResolvedValue({ kind: "error", code: "unavailable" });
+  const { rerender, unmount } = renderHook(({ id }) => useSystemActivity(id, live), {
+    initialProps: { id: JITA },
+    wrapper: ({ children }: { children: ReactNode }) =>
+      createElement(ActivityApiProvider, { api, children }),
+  });
+  try {
+    await pass(0);
+    rerender({ id: TAMA });
+    await pass(0);
+    await act(async () => {
+      finish({
+        kind: "ok",
+        value: { systemId: JITA, kills: [], missing: null, personalized: true, observedAt },
+      });
+      await Promise.resolve();
+    });
+    await pass(MINUTE_MS);
+    expect(live).toHaveBeenCalledTimes(3);
+    expect(live).toHaveBeenLastCalledWith(TAMA, true);
+    expect(api.systemKills).not.toHaveBeenCalled();
+  } finally {
+    unmount();
+    vi.useRealTimers();
+  }
+});

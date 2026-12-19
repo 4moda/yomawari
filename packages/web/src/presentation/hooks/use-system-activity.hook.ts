@@ -57,6 +57,7 @@ function useSystemData<T>(
   systemId: number,
   load: (api: ActivityApi, systemId: number) => Promise<ApiResult<T>>,
   refresh = 0,
+  settled?: (failed: boolean) => void,
 ): SystemDataState<T> {
   const api = useActivityApi();
   const [answer, setAnswer] = useState<{ systemId: number; state: SystemDataState<T> } | null>(
@@ -69,8 +70,16 @@ function useSystemData<T>(
       .catch(() => null)
       .then((result) => {
         if (!current) return;
+        settled?.(result?.kind !== "ok");
         setAnswer((previous) => {
           if (result?.kind === "ok") {
+            if (
+              previous?.systemId === systemId &&
+              previous.state.status === "ok" &&
+              !previous.state.stale &&
+              previous.state.value === result.value
+            )
+              return previous;
             return { systemId, state: { status: "ok", value: result.value } };
           }
           return previous?.systemId === systemId && previous.state.status === "ok"
@@ -81,7 +90,7 @@ function useSystemData<T>(
     return () => {
       current = false;
     };
-  }, [api, load, systemId, refresh]);
+  }, [api, load, systemId, refresh, settled]);
 
   return answer?.systemId === systemId ? answer.state : LOADING;
 }
@@ -106,14 +115,12 @@ export function useSystemActivity(systemId: number, liveKills?: KillReportUpdate
     async (api: ActivityApi, id: number): Promise<ApiResult<SystemKillsResponse>> => {
       const fresh = loadedSystem.current?.id !== id || loadedSystem.current.refresh !== refresh;
       loadedSystem.current = liveKills === undefined ? null : { id, refresh };
-      const result = await (liveKills === undefined ? api.systemKills(id) : liveKills(id, fresh));
-      setFailed(result.kind !== "ok");
-      return result;
+      return liveKills === undefined ? api.systemKills(id) : liveKills(id, fresh);
     },
     [liveKills, refresh],
   );
   return {
     stats: useSystemData(systemId, loadStats),
-    kills: useSystemData(systemId, loadKills, refresh),
+    kills: useSystemData(systemId, loadKills, refresh, setFailed),
   };
 }
