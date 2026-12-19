@@ -1,0 +1,114 @@
+name: Prepare dev release candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing main release tag (vX.Y.Z or vX.Y.Z-snapshot.N)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    if: github.repository == '4moda/yomawari' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      YOMAWARI_NO_ENV_FILE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve and verify the release tag
+        id: candidate
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          TRUSTED_MAIN_SHA: ${{ github.sha }}
+        run: |
+          if [[ ${#RELEASE_TAG} -gt 100 || ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-snapshot\.[0-9]+)?$ ]]; then
+            echo "Use an existing vX.Y.Z or vX.Y.Z-snapshot.N tag." >&2
+            exit 1
+          fi
+          if [[ "$(git rev-parse HEAD)" != "$TRUSTED_MAIN_SHA" ]]; then
+            echo "Checkout does not match the main commit that dispatched this workflow." >&2
+            exit 1
+          fi
+          if ! commit="$(git rev-parse --verify --quiet "refs/tags/${RELEASE_TAG}^{commit}")"; then
+            echo "The requested tag does not resolve to a commit." >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$commit" "$TRUSTED_MAIN_SHA"; then
+            echo "The requested tag is not on the dispatched main commit's history." >&2
+            exit 1
+          fi
+          for path in mise.toml yarn.lock packages/server/scripts/package-api.mjs \
+              packages/server/scripts/package-api-zip.py packages/server/scripts/smoke-api-package.mjs \
+              packages/web/scripts/package-web.py; do
+            if ! git cat-file -e "$commit:$path"; then
+              echo "This historical tag lacks the supported candidate packaging files." >&2
+              exit 1
+            fi
+          done
+          git checkout --detach "$commit"
+          printf 'commit=%s\ntag=%s\n' "$commit" "$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - run: yarn install --immutable
+
+      - name: Build and smoke-test the matching Web and API packages
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.candidate.outputs.tag }}
+          YOMAWARI_CI_API_COMMIT_SHA: ${{ steps.candidate.outputs.commit }}
+        run: |
+          yarn build
+          yarn workspace @yomawari/server package:api "app-$RELEASE_TAG"
+          yarn workspace @yomawari/server package:api:smoke
+          python -I packages/web/scripts/package-web.py
+          for path in packages/server/dist/aws-api/api.zip packages/server/dist/aws-api/api-manifest.json \
+              dist/ci-web/web.zip dist/ci-web/web-manifest.json; do
+            if [[ ! -s "$path" ]]; then
+              echo "Tagged revision did not produce a complete candidate: $path" >&2
+              exit 1
+            fi
+          done
+          python -I - "$RELEASE_TAG" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          manifest = Path("packages/server/dist/aws-api/api-manifest.json")
+          if json.loads(manifest.read_text(encoding="utf-8")).get("packageTag") != "app-" + sys.argv[1]:
+              raise SystemExit("API package tag does not match the requested release tag.")
+          PY
+
+      - name: Upload the verified Web and API candidate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-web-dev-${{ steps.candidate.outputs.tag }}-${{ steps.candidate.outputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            packages/server/dist/aws-api/api.zip
+            packages/server/dist/aws-api/api-manifest.json
+            dist/ci-web/web.zip
+            dist/ci-web/web-manifest.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Record the candidate and destination contract
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.candidate.outputs.tag }}
+          CANDIDATE_SHA: ${{ steps.candidate.outputs.commit }}
+        run: |
+          {
+            printf 'Prepared `%s` at `%s` (not deployed).\n\n' "$RELEASE_TAG" "$CANDIDATE_SHA"
+            printf 'Future artifact keys: `yomawari/releases/%s/api.zip` and `yomawari/releases/%s/web.zip`.\n' "$RELEASE_TAG" "$RELEASE_TAG"
+            printf 'Future dev Web publication: unpack Web files under `yomawari/` in the dev Web bucket.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
