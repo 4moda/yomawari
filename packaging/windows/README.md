@@ -35,3 +35,21 @@ autostart, public distribution, or automatic updates are configured.
 checks, invoke the installed `node.exe launch.mjs --smoke <absolute disposable data path> <43xx or 43xxx>`
 from the payload directory. This uses placeholder credentials for synthetic sessions; do not invoke EVE sign-in. Feed collection and browser launching are disabled.
 Do not treat this as verification on a clean PC or as a signed release.
+
+## Continuous integration
+
+The separate Windows installer workflow runs on pull requests and pushes to `main`. It compiles
+the usual unsigned Setup and an isolated test Setup from the same staging directory. It does not
+upload either installer, publish releases, or deploy anything.
+
+To run both builds and the smoke check locally from a clean staging directory:
+
+```powershell
+pwsh -File packaging/windows/build.ps1 -IncludeSmoke
+pwsh -File packaging/windows/smoke.ps1
+```
+
+The smoke check uses an isolated install and profile, with no Node/Yarn/Git on PATH and no EVE sign-in
+or Feed collection. It checks health, the served HTML/JavaScript and map data, and then verifies that
+uninstall preserves the test settings and database. It does not automate Start-menu or browser UI
+interactions.

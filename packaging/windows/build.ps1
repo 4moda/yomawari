@@ -1,4 +1,5 @@
-param([switch]$IsolatedSmoke)
+param([switch]$IsolatedSmoke, [switch]$IncludeSmoke)
+if ($IsolatedSmoke -and $IncludeSmoke) { throw 'Use only one smoke build switch.' }
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..\..')
 $env:YOMAWARI_NO_ENV_FILE = '1'
@@ -14,12 +15,18 @@ New-Item -ItemType Directory -Path $Expansion | Out-Null
 
 function Expand-VerifiedTool($Name, $Url, $Sha256) {
     $Zip = Join-Path $Tools "$Name.zip"
+    $Archive = $Zip
     if (-not (Test-Path -LiteralPath $Zip)) {
-        Invoke-WebRequest -Uri $Url -OutFile $Zip
+        # SourceForge can return a landing page to Invoke-WebRequest rather than the archive.
+        $Archive = Join-Path $Expansion "$Name.zip"
+        $Curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+        & $Curl --fail --location --silent --show-error --retry 3 --max-time 120 $Url --output $Archive
+        if ($LASTEXITCODE) { throw "Download failed for $Name." }
     }
-    if ((Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash -ne $Sha256) {
-        throw "Checksum mismatch for $Name. Remove $Zip before retrying."
+    if ((Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash -ne $Sha256) {
+        throw "Checksum mismatch for $Name archive: $Archive"
     }
+    if ($Archive -ne $Zip) { Move-Item -LiteralPath $Archive -Destination $Zip }
     Expand-Archive -LiteralPath $Zip -DestinationPath (Join-Path $Expansion $Name)
 }
 
@@ -32,10 +39,14 @@ try {
     mise exec -- node packages/server/scripts/package-windows.mjs (Join-Path $Expansion 'node\node-v26.14.0-win-x64')
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     $Compiler = Join-Path $Expansion 'nsis\nsis-3.13\makensis.exe'
-    $Flags = @()
-    if ($IsolatedSmoke) { $Flags += '/DISOLATED_SMOKE' }
-    & $Compiler @Flags 'packaging\windows\installer.nsi'
-    exit $LASTEXITCODE
+    if (-not $IsolatedSmoke) {
+        & $Compiler 'packaging\windows\installer.nsi'
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    }
+    if ($IsolatedSmoke -or $IncludeSmoke) {
+        & $Compiler /DISOLATED_SMOKE 'packaging\windows\installer.nsi'
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    }
 } finally {
     if ((Resolve-Path -LiteralPath $Expansion).ProviderPath -eq $Expansion) {
         Remove-Item -LiteralPath $Expansion -Recurse -Force
