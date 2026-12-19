@@ -1,4 +1,4 @@
-import { createNodeHttpServer } from "./handler/local-http.handler";
+import { createNodeHttpServer, mountInstalledWeb } from "./handler/local-http.handler";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -79,7 +79,13 @@ if (feed !== null) {
   };
   runningFeed = poll();
 }
-const server = createNodeHttpServer(local.app, hostname);
+const installedWeb = process.env["YOMAWARI_INSTALLED_WEB"];
+if (installedWeb) mountInstalledWeb(local.app, installedWeb);
+export const server = createNodeHttpServer(
+  local.app,
+  hostname,
+  installedWeb ? `${hostname}:${String(port)}` : undefined,
+);
 local.attach(server);
 server.listen(port, hostname, () => {
   const info = server.address();

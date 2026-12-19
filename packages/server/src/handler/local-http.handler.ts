@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { getRequestListener } from "@hono/node-server";
 import type { Hono } from "hono";
+import { serveStatic } from "@hono/node-server/serve-static";
 import { getCookie, setCookie } from "hono/cookie";
 import { apiError } from "@yomawari/shared/api-error";
 import { createHash } from "node:crypto";
@@ -10,9 +11,13 @@ import type { AuthController } from "../presentation/identity/auth.controller";
 import { createKillmailFileRoutes, createLatestKillmailFileRoute } from "./killmail-files.routes";
 
 /** Creates the Node HTTP server before any listeners are exposed. */
-export function createNodeHttpServer(app: Hono, hostname: string) {
+export function createNodeHttpServer(app: Hono, hostname: string, expectedHost?: string) {
   const listen = getRequestListener(app.fetch, { hostname });
   return createServer((request, response) => {
+    if (expectedHost && request.headers.host !== expectedHost) {
+      response.writeHead(403).end();
+      return;
+    }
     void listen(request, response);
   });
 }
@@ -83,4 +88,14 @@ function mountKillmailFile(
     c.header("Content-Encoding", "gzip");
     return c.body(new Uint8Array(gzipSync(json)));
   });
+}
+
+/** Only expose the three build outputs, never the installed program or user data. */
+export function mountInstalledWeb(app: Hono, root: string) {
+  const staticFiles = serveStatic({ root });
+  app.get("/", serveStatic({ path: "index.html", root }));
+  app.get("/licenses.txt", staticFiles);
+  app.get("/assets/*", staticFiles);
+  app.get("/data/universe.json", staticFiles);
+  app.get("/data/ships.json", staticFiles);
 }
