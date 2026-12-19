@@ -109,7 +109,9 @@ test("shows the previous explicit Intel hull as context, not as a current ship",
   expect(requests.contacts).toBe(warmRequests.contacts);
 });
 
-test("keeps local Intel on a lost socket and makes no idle current requests", async ({ page }) => {
+test("shares standing between Feed and Intel without idle or warm reconnect reads", async ({
+  page,
+}) => {
   await page.clock.install({ time: new Date("2026-12-12T12:00:00.000Z") });
   let closeSocket: (() => Promise<void>) | undefined;
   let sockets = 0;
@@ -182,21 +184,14 @@ test("keeps local Intel on a lost socket and makes no idle current requests", as
   expect(sockets).toBe(1);
   expect(currentCalls).toBe(2); // Initial auth render and the existing socket ticket request.
 
-  await expect.poll(() => standingResponses).toBe(2);
-  for (let i = 0; i < 4; i++) await page.clock.fastForward(60_000);
-  // Advance refresh timers in small steps, and observe the real response before advancing again.
-  // Jumping six minutes at once can overtake the asynchronous protected reads on a busy runner.
-  await expect
-    .poll(async () => {
-      await page.clock.fastForward(10_000);
-      return standingResponses;
-    })
-    .toBeGreaterThanOrEqual(4);
+  await expect.poll(() => standingResponses).toBe(1);
+  for (let i = 0; i < 6; i++) {
+    await page.clock.fastForward(60_000);
+    await expect(enemy).toBeVisible();
+  }
   await expect(friend).toHaveCount(0);
-  await page.clock.fastForward(60_000);
-  await expect(enemy).toBeVisible();
-  await expect(friend).toHaveCount(0);
-  expect(currentCalls).toBe(2); // No polling even across a standing refresh and ticket expiry.
+  expect(standingResponses).toBe(1);
+  expect(currentCalls).toBe(2); // No polling even past the previous cadence and ticket expiry.
 
   if (!closeSocket) throw new Error("No socket to disconnect");
   try {
@@ -211,7 +206,20 @@ test("keeps local Intel on a lost socket and makes no idle current requests", as
   await expect.poll(() => sockets).toBe(2);
   await expect(friend).toHaveCount(0);
   await expect(enemy).toBeVisible();
+  expect(standingResponses).toBe(1);
   expect(currentCalls).toBe(3);
+  // A continuously open socket beyond the 24h age does not silently start a fetch.
+  await page.clock.fastForward(24 * 60 * 60_000);
+  await expect(enemy).toHaveCount(0);
+  expect(standingResponses).toBe(1);
+  expect(currentCalls).toBe(3);
+
+  // The next actual reconnect is a new demand, so only now are standings downloaded again.
+  await closeSocket();
+  await page.clock.fastForward(1_000);
+  await expect.poll(() => sockets).toBe(3);
+  await expect.poll(() => standingResponses).toBe(2);
+  expect(currentCalls).toBe(4);
 });
 
 test("intel logs stay on this browser, also after a reload (server mocked)", async ({ page }) => {

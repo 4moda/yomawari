@@ -248,9 +248,10 @@ export function useKillReports(
     const value = read(minutes, now);
     const coverage = toCoverage(value, offset, minutes);
     const estimate = update.estimateIntelHull;
+    const systemKills = update.systemKillsAt?.(now) ?? update.systemKills;
     return {
       ...coverage,
-      ...(update.systemKills === undefined ? {} : { systemKills: update.systemKills }),
+      ...(systemKills === undefined ? {} : { systemKills }),
       minutes,
       reports: currentReports(toReports(value, offset), now, minutes),
       records: toRecords(value, offset).filter(({ at }) => now - at < minutes * 60_000),

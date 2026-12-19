@@ -8,6 +8,7 @@ import {
   type KillmailConnectionUpdate,
 } from "./killmail-connection.client";
 
+import { STANDING_MAX_AGE_MS } from "./local-standing.client";
 import type { streamSnapshotSchema } from "./recent-kills.client";
 
 type SnapshotKill = z.output<typeof streamSnapshotSchema>["killmails"][number];
@@ -731,66 +732,107 @@ describe("connectKillmails", () => {
 });
 
 describe("subscribeKillReports", () => {
-  it("recovers a partial standing, keeps the last good result on failure, and refreshes without replay", async () => {
+  it("serves neutral Feed without polling when partial or expired; only a new verified connection demands standings", async () => {
     const subject = { ...kill(10), victim: { ...pilot, characterId: 90000002, corporationId: 1 } };
-    const contacts = vi.fn<() => Promise<Response>>(() =>
-      Promise.resolve(new Response(null, { status: 503 })),
+    let contactsStatus = 503;
+    const readHistory = vi.fn(() => Promise.resolve(new Response(null, { status: 404 })));
+    const contacts = vi.fn(() =>
+      Promise.resolve(
+        Response.json(
+          {
+            contactLists: [
+              {
+                source: "character",
+                entries: [{ targetKind: "corporation", targetId: 1, standing: 10 }],
+              },
+            ],
+          },
+          { status: contactsStatus },
+        ),
+      ),
     );
-    const profile = vi.fn<() => Promise<Response>>(() =>
+    const profile = vi.fn(() =>
       Promise.resolve(Response.json({ corporationId: 2, allianceId: null })),
     );
+    const active = {
+      ...SESSION,
+      expiresAt: new Date(Date.parse(AT) + 30 * STANDING_MAX_AGE_MS).toISOString(),
+      scopes: ["contacts"],
+    };
     const fetchFn: typeof fetch = (path) => {
-      if (path === AUTH_ME_PATH) return Promise.resolve(sessionResponse());
+      if (path === AUTH_ME_PATH)
+        return Promise.resolve(
+          Response.json({
+            session: active,
+            eventStream: {
+              url: "ws://localhost/?ticket=synthetic",
+              expiresAt: active.expiresAt,
+              sessionBound: true,
+            },
+          }),
+        );
       if (path === LATEST) return Promise.resolve(snapshot(10, [subject]));
+      if (path === "/killmails/v1/systems/30000001/history.json") return readHistory();
       if (path === "/api/v1/characters/90000001") return profile();
       if (path === "/api/v1/characters/90000001/contact-lists") return contacts();
       return Promise.reject(new Error("Unexpected request"));
     };
-    const socket = new FakeSocket();
-    vi.stubGlobal("WebSocket", function () {
-      return socket;
-    });
+    const sockets: FakeSocket[] = [];
+    vi.stubGlobal(
+      "WebSocket",
+      class extends FakeSocket {
+        constructor() {
+          super();
+          sockets.push(this);
+        }
+      },
+    );
     const updates: KillReportUpdate[] = [];
     const update = () => updates.at(-1);
     const report = () => update()?.read?.(30, Date.now());
     const stop = subscribeKillReports(fetchFn, SESSION, (value) => updates.push(value));
 
+    async function retry(index: number, wait = 0) {
+      await vi.advanceTimersByTimeAsync(wait);
+      sockets[index]?.event("open");
+      await vi.advanceTimersByTimeAsync(0);
+    }
+
     try {
-      await vi.advanceTimersByTimeAsync(0);
-      socket.event("open");
-      await vi.advanceTimersByTimeAsync(0);
+      await retry(0);
       expect(report()?.personalized).toBe(false);
-      const partial = report();
-      expect(report()).toBe(partial);
-      const entries = [{ targetKind: "corporation", targetId: 1, standing: 10 }];
-      contacts.mockResolvedValueOnce(
-        Response.json({ contactLists: [{ source: "character", entries }] }),
-      );
-      await vi.advanceTimersByTimeAsync(30_000);
+      contactsStatus = 200;
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(report()?.personalized).toBe(false);
+      expect(contacts).toHaveBeenCalledTimes(1);
+      sockets[0]?.event("close");
+
+      await retry(1, 1_000);
       expect(report()?.personalized).toBe(true);
-      const personalized = report();
-      expect(personalized).not.toBe(partial);
-      expect(report()).toBe(personalized);
       expect(report()?.kills[0]?.losses.friendlyCount).toBe(1);
       expect(update()?.liveKillIds).toEqual([]);
+      const personalizedDock = update()?.systemKillsAt?.(Date.now());
+      expect(await personalizedDock?.(30000001)).toMatchObject({
+        kind: "ok",
+        value: { personalized: true },
+      });
+      await vi.advanceTimersByTimeAsync(STANDING_MAX_AGE_MS);
+      const neutralDock = update()?.systemKillsAt?.(Date.now());
+      expect(neutralDock).not.toBe(personalizedDock);
+      expect(await neutralDock?.(30000001)).toMatchObject({
+        kind: "ok",
+        value: { personalized: false },
+      });
+      expect(readHistory).toHaveBeenCalledOnce();
+      expect(report()?.personalized).toBe(false);
+      expect(contacts).toHaveBeenCalledTimes(2);
+      sockets[1]?.event("close");
 
-      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      await retry(2, 1_000);
       expect(report()?.personalized).toBe(true);
-      expect(report()?.kills[0]?.losses.friendlyCount).toBe(1);
-      contacts.mockResolvedValueOnce(Response.json({ contactLists: [] }));
-      await vi.advanceTimersByTimeAsync(30_000);
-      expect(report()?.personalized).toBe(true);
-      expect(report()?.kills[0]?.losses.friendlyCount).toBe(0);
+      expect(contacts).toHaveBeenCalledTimes(3);
+      expect(profile).toHaveBeenCalledTimes(3);
       expect(update()?.liveKillIds).toEqual([]);
-      const prior = report();
-      socket.event("message", frame([{ ...subject, ...kill(11), victim: subject.victim }]));
-      expect(report()).not.toBe(prior);
-      expect(report()?.records.some(({ killmailId }) => killmailId === 11)).toBe(true);
-      expect(update()?.liveKillIds).toEqual([11]);
-
-      stop();
-      await vi.advanceTimersByTimeAsync(5 * 60_000);
-      expect(contacts).toHaveBeenCalledTimes(4);
     } finally {
       stop();
       vi.unstubAllGlobals();
@@ -830,7 +872,8 @@ describe("subscribeKillReports", () => {
       if (socket === undefined) throw new Error("No socket");
       socket.event("open");
       await vi.advanceTimersByTimeAsync(0);
-      expect(updates.at(-1)).toMatchObject({ status: "live", offset: 3_000, read: null });
+      expect(updates.at(-1)).toMatchObject({ status: "live", offset: 3_000 });
+      expect(updates.at(-1)?.read?.(10, Date.now()).personalized).toBe(false);
       await vi.advanceTimersByTimeAsync(8_000);
       socket.event("message", frame([kill(11)]));
       expect(updates.at(-1)).toMatchObject({ offset: 3_000, liveKillIds: [] });

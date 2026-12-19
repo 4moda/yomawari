@@ -18,6 +18,12 @@ import {
 import type { IntelHullTarget } from "../application/intel-hull-evidence.usecase";
 import { createLiveSystemKillsReader, loadViewerStandingFor } from "./system-kills.client";
 import { createRecentKillsReader, streamSnapshotSchema } from "./recent-kills.client";
+import {
+  LocalStandingClient,
+  NEUTRAL_STANDING,
+  type ViewerStanding,
+  type OnVerifiedKillmailSession,
+} from "./local-standing.client";
 import { intelHullFromSnapshot } from "./intel-hull-snapshot.client";
 
 const LATEST_PATH = "/killmails/v1/latest.json";
@@ -25,8 +31,6 @@ const REORDER_MS = 5_000;
 const SNAPSHOT_RETRY_MS = [30_000, 60_000] as const;
 const RECONNECT_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 32_000] as const;
 const MAX_RECONNECT_MS = 60_000;
-const STANDING_RETRY_MS = 30_000;
-const STANDING_REFRESH_MS = 5 * 60_000;
 const TIMEOUT_MS = 10_000;
 const MAX_UNRECOVERED_OMISSIONS = 2048;
 
@@ -69,18 +73,12 @@ export interface KillmailConnectionUpdate {
 }
 
 type Socket = Pick<WebSocket, "onopen" | "onmessage" | "onclose" | "onerror" | "close">;
-export type VerifiedKillmailSession = {
-  readonly characterId: number;
-  readonly key: string;
-  readonly createdAt: string;
-  readonly expiresAt: number;
-};
-export type OnVerifiedKillmailSession = (proof: VerifiedKillmailSession) => () => void;
 type Dependencies = {
   readonly fetch?: typeof fetch;
   readonly expectedSession?: KillReportSession;
   readonly openSocket?: (url: string) => Socket;
   readonly watchVerifiedSession?: () => OnVerifiedKillmailSession;
+  readonly onLegacyOpen?: () => void;
 };
 
 class SessionExpired extends Error {}
@@ -97,6 +95,7 @@ export function connectKillmails(
     fetch: fetchFn = (...args) => fetch(...args),
     expectedSession,
     watchVerifiedSession,
+    onLegacyOpen,
     openSocket = (url) => new WebSocket(url),
   }: Dependencies = {},
 ): () => void {
@@ -437,6 +436,8 @@ export function connectKillmails(
         if (proof !== null && proof.expiresAt > Date.now()) {
           openProofKey = proof.key;
           releaseProof = onVerifiedSession?.(proof);
+        } else if (ticket.sessionBound !== true) {
+          onLegacyOpen?.();
         }
         clearTimeout(timer);
         timer = undefined;
@@ -464,17 +465,17 @@ export function subscribeKillReports(
   fetchFn: typeof fetch,
   session: KillReportSession,
   receive: (update: KillReportUpdate) => void,
-  watchVerifiedSession?: () => OnVerifiedKillmailSession,
+  sharedStanding?: LocalStandingClient,
 ): () => void {
-  let pending: AbortController | undefined;
-  let standingTimer: ReturnType<typeof setTimeout> | undefined;
-  let nextStandingAt = 0;
-  let viewer: Awaited<ReturnType<typeof loadViewerStandingFor>> | undefined;
-  let current: KillmailConnectionUpdate;
+  const standings = sharedStanding ?? new LocalStandingClient(fetchFn);
+  if (sharedStanding === undefined) standings.setSession(session.characterId, session.createdAt);
+  let legacyPending: AbortController | null = null;
+  let legacyViewer: { value: ViewerStanding; until: number } | null = null;
+  let current: KillmailConnectionUpdate | undefined;
   let projection:
     | {
         readonly latest: NonNullable<KillmailConnectionUpdate["latest"]>;
-        readonly standing: NonNullable<typeof viewer>;
+        readonly standing: ViewerStanding;
         readonly read: ReturnType<typeof createRecentKillsReader>;
       }
     | undefined;
@@ -482,16 +483,28 @@ export function subscribeKillReports(
   let systemReader = createLiveSystemKillsReader(fetchFn, session);
   let wasHealthy = false;
 
+  function getViewer(now = Date.now()): ViewerStanding {
+    return (
+      standings.read(session.characterId, now) ??
+      (legacyViewer !== null && legacyViewer.until > now ? legacyViewer.value : NEUTRAL_STANDING)
+    );
+  }
+
   function publish(update: KillmailConnectionUpdate, liveKillIds: readonly number[]) {
     const { status, latest, offset, unrecovered } = update;
-    const standing = viewer;
-    if (latest === null || standing === undefined) projection = undefined;
-    else if (projection?.latest !== latest || projection.standing !== standing)
-      projection = { latest, standing, read: createRecentKillsReader(latest, standing) };
+    const read: KillReportUpdate["read"] =
+      latest === null
+        ? null
+        : (minutes, now) => {
+            const standing = getViewer(now);
+            if (projection?.latest !== latest || projection.standing !== standing)
+              projection = { latest, standing, read: createRecentKillsReader(latest, standing) };
+            return projection.read(minutes, now - offset);
+          };
+    if (latest === null) projection = undefined;
     const healthy =
       status === "live" &&
       latest !== null &&
-      standing !== undefined &&
       unrecovered === null &&
       latest.coverage.caughtUp &&
       latest.coverage.gaps.length === 0 &&
@@ -500,7 +513,21 @@ export function subscribeKillReports(
         Date.parse(latest.coverage.blockedUntil) + offset <= Date.now());
     if (!healthy && wasHealthy) systemReader = createLiveSystemKillsReader(fetchFn, session);
     wasHealthy = healthy;
-    const read = projection?.read;
+    const systemKillsAt = healthy
+      ? (() => {
+          const reader = systemReader;
+          let lastViewer: ViewerStanding | undefined;
+          let source: KillReportUpdate["systemKills"];
+          return (now: number) => {
+            const standing = getViewer(now);
+            if (source === undefined || standing !== lastViewer) {
+              lastViewer = standing;
+              source = reader(latest, getViewer);
+            }
+            return source;
+          };
+        })()
+      : undefined;
     receive({
       status,
       offset,
@@ -508,81 +535,73 @@ export function subscribeKillReports(
         unrecovered !== null ||
         (latest !== null && (!latest.coverage.caughtUp || latest.coverage.gaps.length > 0)),
       blockedUntil: latest?.coverage.blockedUntil ?? null,
-      liveKillIds: standing === undefined ? [] : liveKillIds,
-      read: read === undefined ? null : (minutes, now) => read(minutes, now - offset),
-      ...(healthy ? { systemKills: systemReader(latest, standing) } : {}),
+      liveKillIds: getViewer().personalized ? liveKillIds : [],
+      read,
+      ...(systemKillsAt === undefined
+        ? {}
+        : { systemKills: systemKillsAt(Date.now()), systemKillsAt }),
       ...(update.estimateIntelHull === undefined
         ? {}
         : { estimateIntelHull: update.estimateIntelHull }),
     });
   }
 
-  function cancelStanding() {
-    clearTimeout(standingTimer);
-    standingTimer = undefined;
-    pending?.abort();
-    pending = undefined;
+  function republish() {
+    // Standing changes reclassify display data; they do not replay earlier alert candidates.
+    if (current !== undefined) publish(current, []);
   }
 
-  function scheduleStanding() {
-    if (
-      pending !== undefined ||
-      standingTimer !== undefined ||
-      current.latest === null ||
-      (current.status !== "live" && current.status !== "syncing")
-    ) {
-      return;
-    }
-    const delay = nextStandingAt - Date.now();
-    if (delay <= 0) {
-      void refreshStanding();
-    } else {
-      standingTimer = setTimeout(() => {
-        standingTimer = undefined;
-        void refreshStanding();
-      }, delay);
-    }
+  function clearLegacy() {
+    legacyPending?.abort();
+    legacyPending = null;
+    legacyViewer = null;
   }
 
-  async function refreshStanding() {
+  async function readLegacyStanding() {
+    // Compatibility only: older servers did not bind an open socket to scoped metadata.
+    // Their result lives only on this connection and is not shared with local Intel.
+    clearLegacy();
     const request = new AbortController();
-    pending = request;
+    legacyPending = request;
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(TIMEOUT_MS)]);
-    const fetchStanding: typeof fetch = (...args) => {
-      signal.throwIfAborted();
-      return fetchFn(...args);
-    };
-    const standing = await loadViewerStandingFor(fetchStanding, session.characterId, signal);
+    const standing = await loadViewerStandingFor(
+      (...args) => {
+        signal.throwIfAborted();
+        return fetchFn(...args);
+      },
+      session.characterId,
+      signal,
+    );
     if (request.signal.aborted) return;
-    pending = undefined;
-    // A partial answer can render the first reports but must not replace a last-good standing.
-    if (standing.personalized || viewer?.personalized !== true) viewer = standing;
-    nextStandingAt = Date.now() + (standing.personalized ? STANDING_REFRESH_MS : STANDING_RETRY_MS);
-    scheduleStanding();
-    // Standing changes only reclassify display data; they never replay earlier alert candidates.
-    publish(current, []);
+    legacyPending = null;
+    // The old stream does not prove the scope remains current. Never extend its former cache window.
+    legacyViewer = {
+      value: standing,
+      until: Date.now() + (standing.personalized ? 300_000 : 30_000),
+    };
+    republish();
   }
 
+  const unsubscribeStanding = standings.subscribe(republish);
   const stop = connectKillmails(
     (update) => {
       current = update;
-      if (update.status === "unauthenticated") viewer = undefined;
-      if (update.status === "disconnected" || update.status === "unauthenticated") {
-        cancelStanding();
-      } else {
-        scheduleStanding();
-      }
+      if (update.status === "disconnected" || update.status === "unauthenticated") clearLegacy();
       publish(update, update.liveKillIds);
     },
     {
       fetch: fetchFn,
       expectedSession: session,
-      ...(watchVerifiedSession === undefined ? {} : { watchVerifiedSession }),
+      watchVerifiedSession: () => standings.watchSocket(),
+      onLegacyOpen: () => {
+        void readLegacyStanding();
+      },
     },
   );
 
   return () => {
-    cancelStanding();
+    unsubscribeStanding();
+    clearLegacy();
     stop();
   };
 }

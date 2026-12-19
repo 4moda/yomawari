@@ -10,6 +10,7 @@ import { DiplomacyApiClient } from "./infrastructure/diplomacy-api.client";
 import { BrowserLogFolders } from "./infrastructure/browser-log-folder.repository";
 import { GameClientApiClient } from "./infrastructure/game-client-api.client";
 import { JumpBridgesApiClient } from "./infrastructure/jump-bridges-api.client";
+import { LocalStandingClient } from "./infrastructure/local-standing.client";
 import { LocalIntelClient } from "./infrastructure/local-intel.client";
 import { loadLatestSnapshot } from "./infrastructure/latest-snapshot.client";
 import { LocationApiClient } from "./infrastructure/location-api.client";
@@ -42,7 +43,8 @@ if (root === null) {
 }
 
 let intelOwner: number | null = null;
-const localIntel = new LocalIntelClient(() => intelOwner);
+const standings = new LocalStandingClient();
+const localIntel = new LocalIntelClient(() => intelOwner, standings);
 let intelSessionKey: string | null = null;
 function setIntelOwner(session: AuthSession | null): void {
   const characterId = session?.characterId ?? null;
@@ -50,7 +52,8 @@ function setIntelOwner(session: AuthSession | null): void {
   if (intelOwner === characterId && intelSessionKey === key) return;
   intelOwner = characterId;
   intelSessionKey = key;
-  localIntel.setSession(session?.createdAt ?? null);
+  standings.setSession(characterId, session?.createdAt ?? null);
+  localIntel.setSession();
 }
 
 const ingestApi: IngestApi = {
@@ -66,8 +69,8 @@ const ingestApi: IngestApi = {
 };
 
 const intelApi: IntelApi = {
-  subscribeToProof: localIntel.subscribeToProof,
-  getProofRevision: localIntel.getProofRevision,
+  subscribeToProof: standings.subscribe,
+  getProofRevision: standings.getRevision,
   async reports(minutes, characterId) {
     if (characterId === undefined || characterId !== intelOwner)
       return { kind: "error", code: "unauthorized" };
@@ -86,9 +89,7 @@ createRoot(root).render(
         <SettingsApiProvider api={new SettingsApiClient()}>
           <JumpBridgesApiProvider api={new JumpBridgesApiClient()}>
             <DiplomacyApiProvider api={new DiplomacyApiClient()}>
-              <ActivityApiProvider
-                api={new ActivityApiClient(undefined, () => localIntel.watchSocket())}
-              >
+              <ActivityApiProvider api={new ActivityApiClient(undefined, standings)}>
                 <ThreatApiProvider api={new ThreatApiClient(intelApi)}>
                   <LocationApiProvider api={new LocationApiClient()}>
                     <MapApiProvider api={new MapApiClient()}>

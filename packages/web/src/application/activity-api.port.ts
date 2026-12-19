@@ -44,6 +44,8 @@ export interface KillReportUpdate {
     systemId: number,
     freshHistory?: boolean,
   ) => Promise<ApiResult<SystemKillsResponse>>;
+  /** Reproject a selected dock when standing expires on an ordinary display tick. */
+  readonly systemKillsAt?: (now: number) => KillReportUpdate["systemKills"];
   readonly estimateIntelHull?: (target: IntelHullTarget, now: number) => IntelHullEvidence | null;
 }
 
