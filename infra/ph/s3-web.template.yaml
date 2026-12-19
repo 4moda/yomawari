@@ -14,13 +14,27 @@ Parameters:
       Target deployment Phase. Must be passed explicitly ("dev" or "prd") to
       maintain strict Phase resource isolation with no implicit default.
 
+  CloudFrontDistributionId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[A-Z0-9]{1,64}$"
+    Description: >-
+      Optional exact same-account CloudFront distribution ID authorized to read
+      web objects through OAC. Empty keeps the bucket inaccessible to CloudFront.
+
+Conditions:
+  HasCloudFrontDistribution:
+    Fn::Not:
+      - Fn::Equals:
+          - Ref: CloudFrontDistributionId
+          - ""
+
 Resources:
   # Private, versioned S3 origin bucket for Phase-specific static web assets
   # (assets/, index.html, data/universe.json, data/ships.json). BucketName is
   # omitted so CloudFormation generates a globally unique, collision-safe name.
-  # Public website hosting and CloudFront OAC read access are intentionally
-  # omitted here; CloudFront OAC ingress scoped by exact distribution
-  # aws:SourceArn will be added with the Phase edge/CloudFront slice.
+  # Public website hosting is disabled. Optional OAC read access is restricted
+  # to the exact same-account distribution supplied by the edge stack.
   # Lifecycle rules never expire objects or noncurrent versions (ADR 0021);
   # only incomplete multipart uploads are aborted.
   WebOriginBucket:
@@ -56,8 +70,8 @@ Resources:
 
   # Enforce TLS-only access on the web origin bucket. Retained alongside the
   # bucket so stack deletion or replacement never leaves a retained bucket
-  # without its transport-security guardrail. No Allow statements are granted
-  # in this slice.
+  # without its transport-security guardrail. This stack remains the only owner
+  # of the bucket policy; the edge stack must not create a competing policy.
   WebOriginBucketPolicy:
     Type: AWS::S3::BucketPolicy
     DeletionPolicy: Retain
@@ -80,6 +94,20 @@ Resources:
             Condition:
               Bool:
                 "aws:SecureTransport": false
+          - Fn::If:
+              - HasCloudFrontDistribution
+              - Sid: AllowCloudFrontOacRead
+                Effect: Allow
+                Principal:
+                  Service: cloudfront.amazonaws.com
+                Action: s3:GetObject
+                Resource:
+                  Fn::Sub: "${WebOriginBucket.Arn}/*"
+                Condition:
+                  StringEquals:
+                    "AWS:SourceArn":
+                      Fn::Sub: "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${CloudFrontDistributionId}"
+              - Ref: AWS::NoValue
 
 Outputs:
   Phase:
