@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   yomawari Phase-scoped API Gateway HTTP API stack (B2 #179): stateless HTTP
-  API with execute-api endpoint disabled, single ANY /api/{proxy+} AWS_PROXY
+  API with execute-api endpoint disabled by default, single ANY /api/{proxy+} AWS_PROXY
   (payload 2.0) route targeting a same-account/same-region/same-Phase Lambda
   Alias, scoped Lambda invoke permission, and explicit $default stage
   throttling guardrails.
@@ -15,6 +15,16 @@ Parameters:
     Description: >-
       Target deployment Phase. Must be passed explicitly ("dev" or "prd") to
       maintain strict Phase isolation with no implicit default.
+
+  EnableDevNativeEndpoint:
+    Type: String
+    Default: "false"
+    AllowedValues: ["false", "true"]
+    Description: >-
+      Enable only as a separate dev stack update after verifying the CloudFront
+      origin and the ingress guard in every primary, weighted, and rollback
+      API Lambda alias target. Disable the endpoint before any rollback to
+      an unguarded version.
 
   ApiLambdaAliasName:
     Type: String
@@ -50,16 +60,24 @@ Parameters:
       execution count) for the $default stage. Configured as a traffic/abuse
       guardrail in infrastructure, not a hard AWS billing or budget cap.
 
+Rules:
+  OnlyDevCanEnableNativeEndpoint:
+    RuleCondition: !Equals [!Ref EnableDevNativeEndpoint, "true"]
+    Assertions:
+      - Assert: !Equals [!Ref Phase, dev]
+        AssertDescription: The execute-api endpoint can only be enabled for dev.
+
 Conditions:
+  DevNativeEndpointEnabled: !And
+    - !Condition IsDev
+    - !Equals [!Ref EnableDevNativeEndpoint, "true"]
   IsDev: !Equals [!Ref Phase, dev]
 
 Resources:
   # Phase-scoped API Gateway HTTP API (ADR 0028):
   #   - ProtocolType: HTTP (no REST API / OpenAPI generation script / API keys).
-  #   - DisableExecuteApiEndpoint: true keeps the default execute-api hostname
-  #     disabled so no unfronted live endpoint is exposed before Lambda, a
-  #     guarded native origin, CloudFront, and
-  #     a separately chosen dev viewer access gate are in place.
+  #   - Provision and verify the dev API Lambda origin guard and CloudFront
+  #     viewer gate before enabling the native endpoint.
   #   - No CORS, custom domain, API mapping, or quick-create
   #     catch-all ($default) route is configured here; Hono owns session auth
   #     and request validation.
@@ -71,9 +89,9 @@ Resources:
       Description:
         Fn::Sub: >-
           yomawari (${Phase}) HTTP API fronting the Hono API Lambda under
-          /api/{proxy+} with execute-api endpoint disabled.
+          /api/{proxy+}; native access is disabled by default.
       ProtocolType: HTTP
-      DisableExecuteApiEndpoint: true
+      DisableExecuteApiEndpoint: !If [DevNativeEndpointEnabled, false, true]
       Tags:
         Owner: eve
         Service: yomawari
@@ -98,45 +116,16 @@ Resources:
       PayloadFormatVersion: "2.0"
       TimeoutInMillis: 29000
 
-  # Single explicit route: ANY /api/{proxy+}; dev origin guard, prd unchanged.
+  # Single explicit route: ANY /api/{proxy+}; origin validation is handled at dev API Lambda entry.
   # (ADR 0028). No $default catch-all route is created; non-/api/* paths are
   # rejected at the gateway without invoking Lambda.
-  # Deploy the dev role/function first; do not enable the native endpoint in the
-  # same change. This guard only proves the origin hop; Hono still owns SSO/auth.
-  # Decision cache disabled. Runtime SSM cache expires after 60 seconds, so a
-  # proof rotation requires a coordinated CloudFront update (brief denial safe).
-  DevOriginAuthorizer:
-    Type: AWS::ApiGatewayV2::Authorizer
-    Condition: IsDev
-    Properties:
-      ApiId: !Ref HttpApi
-      Name: dev-cloudfront-origin
-      AuthorizerType: REQUEST
-      AuthorizerPayloadFormatVersion: "2.0"
-      EnableSimpleResponses: true
-      AuthorizerResultTtlInSeconds: 0
-      IdentitySource:
-        - "$request.header.x-yomawari-origin-proof"
-      AuthorizerUri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-dev-origin-authorizer/invocations
-
-  DevOriginAuthorizerInvokePermission:
-    Type: AWS::Lambda::Permission
-    Condition: IsDev
-    Properties:
-      Action: lambda:InvokeFunction
-      FunctionName: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-dev-origin-authorizer
-      Principal: apigateway.amazonaws.com
-      SourceAccount: !Ref AWS::AccountId
-      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/authorizers/${DevOriginAuthorizer}
-
   ApiProxyRoute:
     Type: AWS::ApiGatewayV2::Route
     Properties:
       ApiId:
         Ref: HttpApi
       RouteKey: "ANY /api/{proxy+}"
-      AuthorizationType: !If [IsDev, CUSTOM, NONE]
-      AuthorizerId: !If [IsDev, !Ref DevOriginAuthorizer, !Ref "AWS::NoValue"]
+      AuthorizationType: NONE
       Target:
         Fn::Sub: "integrations/${ApiLambdaIntegration}"
 
@@ -202,11 +191,14 @@ Outputs:
 
   HttpApiId:
     Description: >-
-      ID of the Phase-scoped API Gateway HTTP API (execute-api endpoint is
-      disabled; attach a regional custom domain/API mapping or documented
-      equivalent before serving traffic).
+      ID of the Phase-scoped API Gateway HTTP API.
     Value:
       Ref: HttpApi
+
+  DevHttpApiOriginDomainName:
+    Condition: IsDev
+    Description: Dev native origin hostname for CloudFront; this output does not imply the endpoint is enabled.
+    Value: !Sub "${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}"
 
   HttpApiStageName:
     Description: Stage name of the Phase-scoped HTTP API ($default).

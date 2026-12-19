@@ -1,6 +1,6 @@
 import type { GetParameterCommand } from "@aws-sdk/client-ssm";
 import { describe, expect, it, vi } from "vitest";
-import { createOriginAuthorizer } from "./aws-origin-authorizer";
+import { createOriginProofGuard } from "./aws-origin-proof";
 
 const proof = "synthetic_".padEnd(48, "x");
 const env = { YOMAWARI_PHASE: "dev", AWS_REGION: "ap-northeast-1" };
@@ -15,15 +15,15 @@ const parameter = {
   Value: proof,
 };
 
-describe("HTTP origin REQUEST authorizer", () => {
+describe("HTTP origin proof guard", () => {
   it("admits the forwarded proof without reading/changing end-user authorization", async () => {
     const send = vi.fn().mockResolvedValue({ Parameter: parameter });
-    const authorize = createOriginAuthorizer(env, () => ({ send }));
+    const authorize = createOriginProofGuard(env, () => ({ send }));
     const forwarded = {
       ...event(),
       headers: { ...event().headers, authorization: "Bearer end-user", cookie: "session=owner" },
     };
-    expect(await authorize(forwarded)).toEqual({ isAuthorized: true });
+    expect(await authorize(forwarded)).toBe(true);
     expect(forwarded.headers.authorization).toBe("Bearer end-user");
     expect((send.mock.calls[0]?.[0] as GetParameterCommand).input).toEqual({
       Name: parameter.Name,
@@ -42,23 +42,23 @@ describe("HTTP origin REQUEST authorizer", () => {
     { ...event(), headers: { "x-yomawari-origin-proof": proof, "X-Yomawari-Origin-Proof": proof } },
   ])("rejects malformed/missing proof before SSM or the app", async (input) => {
     const create = vi.fn();
-    const authorize = createOriginAuthorizer(env, create);
-    expect(await authorize(input)).toEqual({ isAuthorized: false });
+    const authorize = createOriginProofGuard(env, create);
+    expect(await authorize(input)).toBe(false);
     expect(create).not.toHaveBeenCalled();
   });
   it("rejects valid-shaped but incorrect proof", async () => {
-    const authorize = createOriginAuthorizer(env, () => ({
+    const authorize = createOriginProofGuard(env, () => ({
       send: vi.fn().mockResolvedValue({ Parameter: parameter }),
     }));
-    expect(await authorize(event("z".repeat(48)))).toEqual({ isAuthorized: false });
-    expect(await authorize(event("z".repeat(43)))).toEqual({ isAuthorized: false });
+    expect(await authorize(event("z".repeat(48)))).toBe(false);
+    expect(await authorize(event("z".repeat(43)))).toBe(false);
   });
   it.each([
     { ...env, YOMAWARI_PHASE: "prd" },
     { ...env, AWS_REGION: "" },
   ])("rejects incorrect deployment binding", async (config) => {
     const create = vi.fn();
-    expect(await createOriginAuthorizer(config, create)(event())).toEqual({ isAuthorized: false });
+    expect(await createOriginProofGuard(config, create)(event())).toBe(false);
     expect(create).not.toHaveBeenCalled();
   });
   it.each([
@@ -68,10 +68,10 @@ describe("HTTP origin REQUEST authorizer", () => {
     { Parameter: { ...parameter, Value: "" } },
   ])("rejects unexpected SSM responses", async (response) => {
     expect(
-      await createOriginAuthorizer(env, () => ({ send: vi.fn().mockResolvedValue(response) }))(
+      await createOriginProofGuard(env, () => ({ send: vi.fn().mockResolvedValue(response) }))(
         event(),
       ),
-    ).toEqual({ isAuthorized: false });
+    ).toBe(false);
   });
   it("expires cached values, fails closed on lookup failure and retries without returning provider details", async () => {
     let time = 0;
@@ -80,17 +80,17 @@ describe("HTTP origin REQUEST authorizer", () => {
       .mockResolvedValueOnce({ Parameter: parameter })
       .mockRejectedValueOnce(new Error("sensitive-provider-detail"))
       .mockResolvedValue({ Parameter: parameter });
-    const authorize = createOriginAuthorizer(
+    const authorize = createOriginProofGuard(
       env,
       () => ({ send }),
       () => time,
     );
-    expect(await authorize(event())).toEqual({ isAuthorized: true });
+    expect(await authorize(event())).toBe(true);
     time = 59_999;
-    expect(await authorize(event())).toEqual({ isAuthorized: true });
+    expect(await authorize(event())).toBe(true);
     expect(send).toHaveBeenCalledTimes(1);
     time = 60_000;
-    expect(await authorize(event())).toEqual({ isAuthorized: false });
-    expect(await authorize(event())).toEqual({ isAuthorized: true });
+    expect(await authorize(event())).toBe(false);
+    expect(await authorize(event())).toBe(true);
   });
 });

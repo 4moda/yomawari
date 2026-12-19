@@ -1,0 +1,144 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Yomawari phase-scoped Web delivery with private S3 OAC and optional dev HTTP API origin.
+
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues: [dev, prd]
+    Description: Explicit deployment phase; use the corresponding Web bucket and viewer gate.
+  WebBucketRegionalDomainName:
+    Type: String
+    AllowedPattern: '^[a-z0-9][a-z0-9.-]*\.s3\.[a-z0-9-]+\.amazonaws\.com$'
+    Description: Regional REST endpoint of the same-Phase Web bucket, not a website endpoint.
+  ViewerHost:
+    Type: String
+    MaxLength: 253
+    AllowedPattern: '^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$'
+    Description: Lowercase same-Phase hostname covered by the viewer certificate.
+  ViewerGateFunctionName:
+    Type: String
+    AllowedPattern: "^[A-Za-z0-9_-]{1,64}$"
+    Description: Name of the reviewed LIVE same-Phase viewer-request access gate in this AWS account.
+  EnableDistribution:
+    Type: String
+    Default: "false"
+    AllowedValues: ["false", "true"]
+    Description: Enable only after the viewer gate and exact S3 bucket access are ready.
+
+  DevHttpApiOriginDomainName:
+    Type: String
+    Default: ""
+    AllowedPattern: '^(?:[a-z0-9]{10}\.execute-api\.ap-northeast-1\.amazonaws\.com)?$'
+    Description: Dev HTTP API native hostname from the guarded API stack; no scheme or path.
+  DevHttpApiOriginProof:
+    Type: String
+    Default: ""
+    NoEcho: true
+    AllowedPattern: "^(?:[A-Za-z0-9_-]{43,128})?$"
+    ConstraintDescription: Must be empty or a 43–128-character base64url value without padding.
+    Description: Supply through a separate privileged infrastructure operation, never the app release role or command arguments.
+
+Rules:
+  OnlyDevCanSetHttpOrigin:
+    RuleCondition: !Equals [!Ref Phase, prd]
+    Assertions:
+      - Assert: !Equals [!Ref DevHttpApiOriginDomainName, ""]
+        AssertDescription: Only dev can configure the HTTP origin.
+      - Assert: !Equals [!Ref DevHttpApiOriginProof, ""]
+        AssertDescription: Only dev can configure the HTTP origin proof.
+  RequireProofWithHttpOrigin:
+    RuleCondition: !Not [!Equals [!Ref DevHttpApiOriginDomainName, ""]]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref DevHttpApiOriginProof, ""]]
+        AssertDescription: An HTTP origin requires its dev proof.
+  RequireHttpOriginWithProof:
+    RuleCondition: !Not [!Equals [!Ref DevHttpApiOriginProof, ""]]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref DevHttpApiOriginDomainName, ""]]
+        AssertDescription: A dev proof requires its HTTP origin.
+
+Conditions:
+  HasDevHttpApiOrigin: !And
+    - !Equals [!Ref Phase, dev]
+    - !Not [!Equals [!Ref DevHttpApiOriginDomainName, ""]]
+    - !Not [!Equals [!Ref DevHttpApiOriginProof, ""]]
+  DistributionEnabled: !Equals [!Ref EnableDistribution, "true"]
+
+Resources:
+  WebOac:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "eve-yomawari-${Phase}-web"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: !If [DistributionEnabled, true, false]
+        Aliases: [!Ref ViewerHost]
+        HttpVersion: http2
+        DefaultRootObject: index.html
+        ViewerCertificate:
+          AcmCertificateArn: arn:aws:acm:us-east-1:295499774271:certificate/a248861d-6b09-4533-90d7-cff5b3f33063
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+        Origins:
+          - Id: web
+            DomainName: !Ref WebBucketRegionalDomainName
+            OriginPath: /yomawari
+            OriginAccessControlId: !GetAtt WebOac.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+          - !If
+            - HasDevHttpApiOrigin
+            - Id: http-api
+              DomainName: !Ref DevHttpApiOriginDomainName
+              CustomOriginConfig:
+                OriginProtocolPolicy: https-only
+                OriginSSLProtocols: [TLSv1.2]
+              OriginCustomHeaders:
+                - HeaderName: x-yomawari-origin-proof
+                  HeaderValue: !Ref DevHttpApiOriginProof
+            - !Ref AWS::NoValue
+        CacheBehaviors: !If
+          - HasDevHttpApiOrigin
+          - - PathPattern: /api/*
+              TargetOriginId: http-api
+              ViewerProtocolPolicy: https-only
+              AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+              CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+              # AWS managed AllViewerExceptHostHeader: sends the origin Host and
+              # preserves app Authorization, cookies and OAuth callback queries.
+              # The viewer gate must consume gate-only credentials before forwarding.
+              OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+              FunctionAssociations:
+                - EventType: viewer-request
+                  FunctionARN: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/${ViewerGateFunctionName}"
+          - !Ref AWS::NoValue
+        DefaultCacheBehavior:
+          TargetOriginId: web
+          ViewerProtocolPolicy: https-only
+          AllowedMethods: [GET, HEAD]
+          Compress: true
+          # AWS managed CachingDisabled for the initial static Web smoke route.
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/${ViewerGateFunctionName}"
+      Tags:
+        - Key: Owner
+          Value: eve
+        - Key: Service
+          Value: yomawari
+
+Outputs:
+  DistributionId:
+    Description: Exact distribution ID for the separately managed S3 bucket policy.
+    Value: !Ref Distribution
+  DistributionDomainName:
+    Description: CloudFront distribution DNS name.
+    Value: !GetAtt Distribution.DomainName

@@ -21,6 +21,9 @@ Parameters:
     ConstraintDescription: Must be a complete KMS key ARN, not an alias or a key ID.
     Description: Exact SessionRefreshTokenKeyArn output from the selected Phase's KMS stack.
 
+Conditions:
+  IsDev: !Equals [!Ref Phase, dev]
+
 Resources:
   # Phase-scoped API Lambda execution role:
   #   - RoleName is fixed to eve-yomawari-${Phase}-api-role (no name parameter)
@@ -107,6 +110,13 @@ Resources:
                 Action: "ssm:GetParameter"
                 Resource:
                   Fn::Sub: "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/eve/yomawari/${Phase}/eve-sso-client-secret"
+              - !If
+                - IsDev
+                - Sid: AllowReadHttpOriginProof
+                  Effect: Allow
+                  Action: ssm:GetParameter
+                  Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/eve/yomawari/${Phase}/http-origin-proof"
+                - !Ref AWS::NoValue
       Tags:
         - Key: Owner
           Value: eve

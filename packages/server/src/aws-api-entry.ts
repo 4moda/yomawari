@@ -1,3 +1,4 @@
+import { createOriginProofGuard, originProofHeaderName } from "./aws-origin-proof";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { KMSClient } from "@aws-sdk/client-kms";
 import { SSMClient } from "@aws-sdk/client-ssm";
@@ -27,14 +28,31 @@ type Env = Readonly<Record<string, string | undefined>>;
 export function createApiLambdaHandler(
   env: Env,
   createClients: (region: string) => ApiAwsClients = awsClients,
+  createOriginClient?: (region: string) => AwsSsmClient,
 ): AwsHttpApiHandler {
+  const proveOrigin = createOriginProofGuard(env, createOriginClient);
   let starting: Promise<AwsHttpApiHandler> | undefined;
   return async (event, context) => {
+    const phase = env["YOMAWARI_PHASE"];
+    if (phase !== "prd" && (phase !== "dev" || !(await proveOrigin(event)))) {
+      return {
+        statusCode: 403,
+        headers: { "cache-control": "no-store", "content-type": "text/plain; charset=utf-8" },
+        body: "Forbidden",
+        isBase64Encoded: false,
+      };
+    }
     starting ??= initialize(env, createClients).catch((error: unknown) => {
       starting = undefined;
       throw error;
     });
-    return (await starting)(event, context);
+    if (phase === "prd") return (await starting)(event, context);
+    const headers = Object.fromEntries(
+      Object.entries(event.headers).filter(
+        ([name]) => name.toLowerCase() !== originProofHeaderName,
+      ),
+    );
+    return (await starting)({ ...event, headers }, context);
   };
 }
 
@@ -106,5 +124,3 @@ async function loadRelease(): Promise<string> {
 
 /** ZIP-root index.mjs export used by the template's index.handler. */
 export const handler = createApiLambdaHandler(process.env);
-
-export { originAuthorizer, createOriginAuthorizer } from "./aws-origin-authorizer";
