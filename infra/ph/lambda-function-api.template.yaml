@@ -45,26 +45,16 @@ Parameters:
     MinLength: 3
     MaxLength: 63
     AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
-    ConstraintDescription: >-
-      Must be a valid S3 bucket name from the eve-yomawari-cmn-s3-bucket stack
-      ArtifactsBucketName output.
-    Description: >-
-      Name of the private, versioned common CI artifact S3 bucket (from
-      eve-yomawari-cmn-s3-bucket Outputs.ArtifactsBucketName). No default or
-      fallback is provided.
+    ConstraintDescription: Must be a valid S3 bucket name.
+    Description: Name of the shared private, versioned CI artifact bucket.
 
   ApiPackageS3Key:
     Type: String
     MinLength: 1
     MaxLength: 1024
-    AllowedPattern: "^[A-Za-z0-9][A-Za-z0-9/._-]*\\.zip$"
-    ConstraintDescription: >-
-      Must be a non-empty relative S3 object key ending in ".zip" using safe
-      path characters (no leading slash or whitespace).
-    Description: >-
-      Non-empty S3 object key of the real built API Lambda ZIP deployment
-      package in ArtifactsBucket (e.g. "releases/<tag>/api.zip"). No stub or
-      default package is permitted.
+    AllowedPattern: '^yomawari/releases/[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*\.zip$'
+    ConstraintDescription: Must be a ZIP key under yomawari/releases/<tag>/.
+    Description: Built API Lambda ZIP object key in ArtifactsBucket, for example yomawari/releases/<tag>/api.zip.
 
   ApiPackageS3ObjectVersion:
     Type: String
