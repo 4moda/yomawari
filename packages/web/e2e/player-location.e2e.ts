@@ -264,11 +264,20 @@ test("fake SSO uses the permitted Local log privately and falls back when it can
   await expect(page.getByText("Test Pilot is in Jita.")).toBeAttached();
   await expect(page.getByRole("button", { name: /Sound off/ })).toHaveCount(0);
 
+  const map = page.getByRole("img", { name: "Universe map" });
+  const layer = map.locator("g").first();
+  const savedMap = () => page.evaluate(() => localStorage.getItem("yomawari.map-view"));
+  await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
+  await page.getByRole("button", { name: "Zoom out" }).click();
+  await expect.poll(savedMap).toMatch(/^\{"k":16,/);
+
   await (await openSearch(page)).fill("Jita");
   await page.getByRole("button", { name: /^Jita/ }).click();
   const dock = page.getByRole("region", { name: "Selected system" });
   await expect(dock).toContainText("Jita");
-  const savedMap = () => page.evaluate(() => localStorage.getItem("yomawari.map-view"));
+  // The dock updates before the search glide ends. Capture the completed, persisted 24x view,
+  // not the explicitly zoomed-out 16x view or an unset value from before the glide.
+  await expect.poll(savedMap).toMatch(/^\{"k":24,/);
   const originalView = await savedMap();
   await move("Perimeter", 90000001);
   await expect(page.getByText("Test Pilot is in Perimeter.")).toBeAttached();
