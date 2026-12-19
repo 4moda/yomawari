@@ -37,10 +37,43 @@ assert.deepEqual((await readdir(unpacked.path)).sort(), [
   "universe.json",
 ]);
 const release = (await readFile(join(unpacked.path, "release.txt"), "utf8")).trim();
-const { handler, createApiLambdaHandler } = await import(
+const { handler, createApiLambdaHandler, originAuthorizer, createOriginAuthorizer } = await import(
   pathToFileURL(join(unpacked.path, "index.mjs")).href
 );
 assert.equal(typeof handler, "function");
+assert.equal(typeof originAuthorizer, "function");
+const originProof = "synthetic-origin-proof".padEnd(48, "x");
+const admit = createOriginAuthorizer(
+  { YOMAWARI_PHASE: "dev", AWS_REGION: "ap-northeast-1" },
+  () => ({
+    send: async () => ({
+      Parameter: {
+        Name: "/eve/yomawari/dev/http-origin-proof",
+        Type: "SecureString",
+        Value: originProof,
+      },
+    }),
+  }),
+);
+assert.deepEqual(await admit({ version: "2.0", type: "REQUEST", headers: {} }), {
+  isAuthorized: false,
+});
+assert.deepEqual(
+  await admit({
+    version: "2.0",
+    type: "REQUEST",
+    headers: { "x-yomawari-origin-proof": "z".repeat(48) },
+  }),
+  { isAuthorized: false },
+);
+assert.deepEqual(
+  await admit({
+    version: "2.0",
+    type: "REQUEST",
+    headers: { "x-yomawari-origin-proof": originProof },
+  }),
+  { isAuthorized: true },
+);
 
 const table = "eve-yomawari-dev-table";
 const parameterName = "/eve/yomawari/dev/eve-sso-client-secret";
@@ -122,10 +155,23 @@ function event(path, cookies) {
 
 assert.equal(starts, 0);
 const health = event("/api/health");
+// Emulate Gateway admission before the real packaged Hono entry. AWS routing itself
+// still needs live validation before enabling the native endpoint.
+async function throughOrigin(proof) {
+  const decision = await admit({
+    version: "2.0",
+    type: "REQUEST",
+    headers: { "x-yomawari-origin-proof": proof },
+  });
+  return decision.isAuthorized ? invoke(health) : { statusCode: 403 };
+}
+assert.equal((await throughOrigin(undefined)).statusCode, 403);
+assert.equal((await throughOrigin("z".repeat(48))).statusCode, 403);
+assert.equal(starts, 0);
 process.env["YOMAWARI_PHASE"] = "invalid"; // Exercise the real export without constructing SDK clients.
 await assert.rejects(handler(health), { message: "YOMAWARI_PHASE must be dev or prd." });
 await assert.rejects(invoke(health), /^Error: Unable to load the API Lambda EVE client secret\.$/);
-for (const result of await Promise.all([invoke(health), invoke(health)])) {
+for (const result of await Promise.all([throughOrigin(originProof), invoke(health)])) {
   assert.equal(result.statusCode, 200);
   assert.deepEqual(JSON.parse(result.body), { status: "ok", version: release });
 }
