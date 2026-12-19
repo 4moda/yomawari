@@ -1,4 +1,4 @@
-import { createNodeHttpServer } from "./handler/local-http.handler";
+import { createNodeHttpServer, mountInstalledWeb } from "./handler/local-http.handler";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -63,7 +63,9 @@ const container = createApiContainer(starMap, options);
 // Collect only when enabled and the local store was safely opened (ADR 0014).
 const { state: feedState, feed } = openLocalFeed(
   container,
-  process.env["YOMAWARI_KILL_FEED"] === "off" ? null : R2Z2_STATE_PATH,
+  process.env["YOMAWARI_KILL_FEED"] === "off"
+    ? null
+    : process.env["YOMAWARI_KILL_FEED_DB_PATH"] || R2Z2_STATE_PATH,
 );
 const local = createLocalApp(container, options);
 let stopping = false;
@@ -79,7 +81,13 @@ if (feed !== null) {
   };
   runningFeed = poll();
 }
-const server = createNodeHttpServer(local.app, hostname);
+const installedWeb = process.env["YOMAWARI_INSTALLED_WEB"];
+if (installedWeb) mountInstalledWeb(local.app, installedWeb);
+export const server = createNodeHttpServer(
+  local.app,
+  hostname,
+  installedWeb ? `${hostname}:${String(port)}` : undefined,
+);
 local.attach(server);
 server.listen(port, hostname, () => {
   const info = server.address();
