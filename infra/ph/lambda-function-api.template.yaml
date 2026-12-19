@@ -40,12 +40,6 @@ Parameters:
     ConstraintDescription: Must be a complete KMS key ARN, not an alias or a key ID.
     Description: Exact SessionRefreshTokenKeyArn output of the same-Phase KMS stack.
 
-  EveSsoClientSecretParameterName:
-    Type: String
-    AllowedPattern: "^/eve/yomawari/(dev|prd)/eve-sso-client-secret$"
-    ConstraintDescription: Must be the exact Phase-scoped EVE client secret parameter name.
-    Description: Name only of a manually registered Standard SecureString using aws/ssm; never its value.
-
   ArtifactsBucketName:
     Type: String
     MinLength: 3
@@ -96,25 +90,6 @@ Parameters:
       throttling and AWS Budgets alerts (subject to account concurrency quotas).
 
 Rules:
-  EveClientSecretMatchesPhase:
-    Assertions:
-      - Assert:
-          Fn::Or:
-            - Fn::And:
-                - Fn::Equals: [{ Ref: Phase }, "dev"]
-                - Fn::Equals:
-                    [
-                      { Ref: EveSsoClientSecretParameterName },
-                      "/eve/yomawari/dev/eve-sso-client-secret",
-                    ]
-            - Fn::And:
-                - Fn::Equals: [{ Ref: Phase }, "prd"]
-                - Fn::Equals:
-                    [
-                      { Ref: EveSsoClientSecretParameterName },
-                      "/eve/yomawari/prd/eve-sso-client-secret",
-                    ]
-        AssertDescription: The SSM parameter name must match the selected Phase.
   DynamoDbTableMatchesPhase:
     Assertions:
       - Assert:
@@ -217,7 +192,7 @@ Resources:
           YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN:
             Ref: SessionRefreshTokenKeyArn
           EVE_SSO_CLIENT_SECRET_PARAMETER_NAME:
-            Ref: EveSsoClientSecretParameterName
+            Fn::Sub: "/eve/yomawari/${Phase}/eve-sso-client-secret"
       Code:
         S3Bucket:
           Ref: ArtifactsBucketName

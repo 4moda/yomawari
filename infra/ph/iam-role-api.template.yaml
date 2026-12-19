@@ -21,33 +21,6 @@ Parameters:
     ConstraintDescription: Must be a complete KMS key ARN, not an alias or a key ID.
     Description: Exact SessionRefreshTokenKeyArn output from the selected Phase's KMS stack.
 
-  EveSsoClientSecretParameterName:
-    Type: String
-    AllowedPattern: "^/eve/yomawari/(dev|prd)/eve-sso-client-secret$"
-    ConstraintDescription: Must be the exact Phase-scoped EVE client secret parameter name.
-    Description: Name only of a manually registered Standard SecureString using aws/ssm; never its value.
-
-Rules:
-  EveClientSecretMatchesPhase:
-    Assertions:
-      - Assert:
-          Fn::Or:
-            - Fn::And:
-                - Fn::Equals: [{ Ref: Phase }, "dev"]
-                - Fn::Equals:
-                    [
-                      { Ref: EveSsoClientSecretParameterName },
-                      "/eve/yomawari/dev/eve-sso-client-secret",
-                    ]
-            - Fn::And:
-                - Fn::Equals: [{ Ref: Phase }, "prd"]
-                - Fn::Equals:
-                    [
-                      { Ref: EveSsoClientSecretParameterName },
-                      "/eve/yomawari/prd/eve-sso-client-secret",
-                    ]
-        AssertDescription: The SSM parameter name must match the selected Phase.
-
 Resources:
   # Phase-scoped API Lambda execution role:
   #   - RoleName is fixed to eve-yomawari-${Phase}-api-role (no name parameter)
@@ -71,7 +44,7 @@ Resources:
   #     least-privilege smoke check rather than widening permissions here.
   #   - The data policy covers the Phase table's point operations and the exact
   #     KMS key and SSM parameter used by the packaged API. The caller supplies the
-  #     key ARN and Phase-bound parameter name also supplied to the Lambda stack.
+  #     key ARN; the SSM parameter name is derived from Phase in both stacks.
   ApiExecutionRole:
     Type: AWS::IAM::Role
     Properties:
@@ -133,7 +106,7 @@ Resources:
                 Effect: Allow
                 Action: "ssm:GetParameter"
                 Resource:
-                  Fn::Sub: "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${EveSsoClientSecretParameterName}"
+                  Fn::Sub: "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/eve/yomawari/${Phase}/eve-sso-client-secret"
       Tags:
         - Key: Owner
           Value: eve
