@@ -7,11 +7,11 @@ Description: >-
 Parameters:
   IncludePrdDeployRole:
     Type: String
-    Default: "true"
+    Default: "false"
     AllowedValues:
       - "true"
       - "false"
-    Description: Whether to create the inert prd role. Set false for dev-only bootstrap.
+    Description: Whether to create the inert prd role. Set true to explicitly opt in.
 
 Conditions:
   CreatePrdDeployRole:
