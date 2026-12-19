@@ -14,6 +14,9 @@ import type { SettingsApi } from "../../application/settings-api.port";
 import { activeSession, sessionKey } from "../hooks/use-auth.hook";
 import { useAuth } from "./auth-api.provider";
 
+const INITIAL_RETRY_MS = 1_000;
+const MAX_INITIAL_RETRIES = 3;
+
 const SettingsApiContext = createContext<SettingsApi | null>(null);
 
 interface SavedSettings {
@@ -47,13 +50,20 @@ export function SettingsApiProvider({ api, children }: { api: SettingsApi; child
   const watchers = useRef(0);
   const revision = useRef(0);
   const request = useRef<{ again: boolean; result: Promise<SettingsDto | null> } | null>(null);
+  const recovery = useRef({
+    hasSettings: false,
+    remaining: MAX_INITIAL_RETRIES,
+    timer: undefined as ReturnType<typeof setTimeout> | undefined,
+  });
   // A request can finish after the dialog closes; only the committed session may accept it.
   const active = useRef(key);
   useLayoutEffect(() => {
     active.current = key;
     request.current = null;
+    recovery.current = { hasSettings: false, remaining: MAX_INITIAL_RETRIES, timer: undefined };
     return () => {
       active.current = null;
+      clearTimeout(recovery.current.timer);
     };
   }, [key]);
 
@@ -62,46 +72,68 @@ export function SettingsApiProvider({ api, children }: { api: SettingsApi; child
     (of: string, settings: SettingsDto) => {
       if (!isCurrent(of)) return;
       revision.current += 1;
+      recovery.current.hasSettings = true;
+      clearTimeout(recovery.current.timer);
       setLastSaved({ key: of, settings });
       setRead({ key: of, settings });
     },
     [isCurrent],
   );
   const characterId = owner?.characterId;
-  const reload = useCallback(() => {
-    if (key === null || characterId === undefined || !isCurrent(key)) return Promise.resolve(null);
-    if (request.current !== null) return request.current.result;
-    const entry = { again: false, result: Promise.resolve<SettingsDto | null>(null) };
-    request.current = entry;
-    entry.result = (async () => {
-      for (;;) {
-        const started = revision.current;
-        const result = await api.get(characterId).catch(() => null);
-        if (request.current !== entry || !isCurrent(key)) return null;
-        if (entry.again) {
-          entry.again = false;
-          continue;
+  const reload = useCallback(
+    function readSettings() {
+      if (key === null || characterId === undefined || !isCurrent(key))
+        return Promise.resolve(null);
+      if (request.current !== null) return request.current.result;
+      clearTimeout(recovery.current.timer);
+      const entry = { again: false, result: Promise.resolve<SettingsDto | null>(null) };
+      request.current = entry;
+      entry.result = (async () => {
+        for (;;) {
+          const started = revision.current;
+          const result = await api.get(characterId).catch(() => null);
+          if (request.current !== entry || !isCurrent(key)) return null;
+          if (entry.again) {
+            entry.again = false;
+            continue;
+          }
+          if (started !== revision.current) return null;
+          const retry = recovery.current;
+          if (result?.kind !== "ok") {
+            // A transient startup error must not leave background Intel without settings.
+            // Once we have a snapshot, the next focus/save notification can recover on failure.
+            if (!retry.hasSettings && retry.remaining > 0 && watchers.current > 0) {
+              const delay = INITIAL_RETRY_MS * 2 ** (MAX_INITIAL_RETRIES - retry.remaining);
+              retry.remaining -= 1;
+              retry.timer = setTimeout(() => {
+                if (watchers.current > 0) void readSettings();
+              }, delay);
+            }
+            return null;
+          }
+          retry.hasSettings = true;
+          const settings = result.value;
+          setRead((previous) =>
+            previous?.key === key && JSON.stringify(previous.settings) === JSON.stringify(settings)
+              ? previous
+              : { key, settings },
+          );
+          return settings;
         }
-        if (started !== revision.current || result?.kind !== "ok") return null;
-        const settings = result.value;
-        setRead((previous) =>
-          previous?.key === key && JSON.stringify(previous.settings) === JSON.stringify(settings)
-            ? previous
-            : { key, settings },
-        );
-        return settings;
-      }
-    })().finally(() => {
-      if (request.current === entry) request.current = null;
-    });
-    return entry.result;
-  }, [api, characterId, isCurrent, key]);
+      })().finally(() => {
+        if (request.current === entry) request.current = null;
+      });
+      return entry.result;
+    },
+    [api, characterId, isCurrent, key],
+  );
 
   const watch = useCallback(() => {
     watchers.current += 1;
     if (watchers.current === 1) void reload();
     return () => {
       watchers.current -= 1;
+      if (watchers.current === 0) clearTimeout(recovery.current.timer);
     };
   }, [reload]);
 

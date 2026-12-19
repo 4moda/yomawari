@@ -90,14 +90,47 @@ describe("useCurrentSettings", () => {
     expect(get).not.toHaveBeenCalled();
   });
 
-  it("can retry a failed read", async () => {
-    const { result } = setUp(91000001, true);
+  it("recovers from a first read failure without polling after success", async () => {
+    const { result, get } = setUp(91000001, true);
     await wait(0);
     expect(result.current.primary.settings).toBeNull();
 
-    await act(() => result.current.primary.reload().then(() => undefined));
-
+    await wait(1_000);
     expect(result.current.primary.settings).toEqual(stored);
+    expect(get).toHaveBeenCalledTimes(2);
+    await wait(61_000);
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it("cancels initial recovery on logout", async () => {
+    const { result, get, changeCharacter } = setUp(91000001, true);
+    await wait(0);
+    act(() => {
+      changeCharacter(null);
+    });
+    await wait(0);
+    await wait(61_000);
+    expect(result.current.primary.settings).toBeNull();
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it("bounds the initial recovery burst", async () => {
+    const { result, get } = setUp(91000001, true);
+    get.mockResolvedValue({ kind: "error", code: "internal" });
+    await wait(0);
+    await wait(61_000);
+    expect(result.current.primary.settings).toBeNull();
+    expect(get).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps last-good settings without retrying a failed revalidation", async () => {
+    const { result, get } = setUp();
+    await wait(0);
+    get.mockResolvedValue({ kind: "error", code: "internal" });
+    await act(() => result.current.primary.reload().then(() => undefined));
+    await wait(61_000);
+    expect(result.current.primary.settings).toEqual(stored);
+    expect(get).toHaveBeenCalledTimes(2);
   });
 
   it("follows a change made elsewhere, when the page is looked at", async () => {
