@@ -19,6 +19,7 @@ export type SelectedSystem = Pick<
 };
 
 interface SystemDockProps {
+  liveKills?: Parameters<typeof useSystemActivity>[1];
   system: SelectedSystem;
   /** Jumps from where the character is; null when that cannot be counted. */
   jumps: number | null;
@@ -44,6 +45,7 @@ const STATS = [
  */
 export function SystemDock({
   system,
+  liveKills,
   jumps,
   sovereignty,
   loggedIn,
@@ -51,7 +53,7 @@ export function SystemDock({
   onClose,
 }: SystemDockProps) {
   const { t, i18n } = useTranslation();
-  const { stats, kills } = useSystemActivity(system.id);
+  const { stats, kills } = useSystemActivity(system.id, liveKills);
   const holder = useSovereigntyHolder(system.id, sovereignty !== null);
   const number = new Intl.NumberFormat(i18n.language);
   const sites = [

@@ -808,3 +808,69 @@ describe("subscribeKillReports", () => {
     }
   });
 });
+
+it("shares dock history with the existing socket: zero healthy-idle or event HTTP; reloads after reconnect", async () => {
+  let latestSequence = 10;
+  const fetchFn = vi.fn<typeof fetch>((path) => {
+    if (path === AUTH_ME_PATH) return Promise.resolve(sessionResponse());
+    if (path === LATEST) return Promise.resolve(snapshot(latestSequence));
+    if (
+      (typeof path === "string" ? path : path instanceof URL ? path.href : path.url).endsWith(
+        "history.json",
+      )
+    )
+      return Promise.resolve(new Response(null, { status: 404 }));
+    if (
+      (typeof path === "string" ? path : path instanceof URL ? path.href : path.url).endsWith(
+        "contact-lists",
+      )
+    )
+      return Promise.resolve(Response.json({ contactLists: [] }));
+    return Promise.resolve(Response.json({ corporationId: 2, allianceId: null }));
+  });
+  const sockets: FakeSocket[] = [];
+  vi.stubGlobal("WebSocket", function () {
+    const socket = new FakeSocket();
+    sockets.push(socket);
+    return socket;
+  });
+  const updates: KillReportUpdate[] = [];
+  const stop = subscribeKillReports(fetchFn, SESSION, (value) => updates.push(value));
+  const update = () => updates.at(-1);
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    sockets[0]?.event("open");
+    await vi.advanceTimersByTimeAsync(0);
+    await update()?.systemKills?.(30000001);
+    expect(fetchFn).toHaveBeenCalledTimes(5); // session, latest, profile, contacts, selected history
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    expect(fetchFn).toHaveBeenCalledTimes(5);
+    sockets[0]?.event("message", frame([{ ...kill(11), systemId: 30000002 }]));
+    await update()?.systemKills?.(30000001);
+    sockets[0]?.event("message", frame([kill(12)]));
+    expect(await update()?.systemKills?.(30000001)).toMatchObject({
+      kind: "ok",
+      value: { kills: [{ killmailId: 12 }, { killmailId: 10 }] },
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(5);
+    expect(sockets).toHaveLength(1);
+    latestSequence = 12;
+    sockets[0]?.event("close");
+    expect(update()?.systemKills).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1_000);
+    sockets[1]?.event("open");
+    await vi.advanceTimersByTimeAsync(0);
+    await update()?.systemKills?.(30000001);
+    expect(
+      fetchFn.mock.calls.filter(([path]) =>
+        (typeof path === "string" ? path : path instanceof URL ? path.href : path.url).endsWith(
+          "history.json",
+        ),
+      ),
+    ).toHaveLength(2);
+    expect(update()?.liveKillIds).toEqual([]);
+  } finally {
+    stop();
+    vi.unstubAllGlobals();
+  }
+});

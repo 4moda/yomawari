@@ -26,6 +26,7 @@ export const KILL_REPORTS_MAX_WAIT_MS = 60_000;
 const AGE_INTERVAL_MS = 10_000;
 
 export interface Reports {
+  readonly systemKills?: KillReportUpdate["systemKills"];
   readonly estimateIntelHull?: IntelHullEstimator;
   readonly liveKillLinks?: ReadonlySet<string>;
   /** How long a report stays, in minutes: what the answers were asked for. */
@@ -239,6 +240,7 @@ export function useKillReports(
     const estimate = update.estimateIntelHull;
     return {
       ...coverage,
+      ...(update.systemKills === undefined ? {} : { systemKills: update.systemKills }),
       minutes,
       reports: currentReports(toReports(value, offset), now, minutes),
       records: toRecords(value, offset).filter(({ at }) => now - at < minutes * 60_000),

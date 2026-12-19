@@ -1,6 +1,6 @@
 import type { SystemActivityDto, SystemKillsResponse } from "@yomawari/shared/activity";
-import { useEffect, useState } from "react";
-import type { ActivityApi } from "../../application/activity-api.port";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ActivityApi, KillReportUpdate } from "../../application/activity-api.port";
 import type { ApiResult } from "../../application/map-api.port";
 import { useActivityApi } from "../providers/activity-api.provider";
 
@@ -15,10 +15,7 @@ export type SystemStats = Pick<
   "shipJumps" | "shipKills" | "podKills" | "npcKills"
 >;
 
-/**
- * How often the kills of the selected system load again, so that a fight shows. zKillboard is not
- * asked more often for it: the server keeps each system's list for 5 minutes.
- */
+/** HTTP fallback cadence while the shared stream or the selected history is unavailable. */
 const REFRESH_MS = 60_000;
 /** How often to look whether a reload is due. */
 const CHECK_MS = 10_000;
@@ -29,10 +26,11 @@ const NO_ACTIVITY: SystemStats = { shipJumps: 0, shipKills: 0, podKills: 0, npcK
  * A number that goes up every `REFRESH_MS` while the tab is visible. A tab that was hidden for longer
  * catches up as soon as it shows again.
  */
-function useRefreshCount(systemId: number): number {
+function useRefreshCount(systemId: number, live: boolean): number {
   const [count, setCount] = useState(0);
 
   useEffect(() => {
+    if (live) return;
     let last = Date.now();
     const refreshWhenDue = () => {
       if (document.hidden || Date.now() - last < REFRESH_MS) return;
@@ -45,7 +43,7 @@ function useRefreshCount(systemId: number): number {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", refreshWhenDue);
     };
-  }, [systemId]);
+  }, [systemId, live]);
 
   return count;
 }
@@ -96,16 +94,24 @@ async function loadStats(api: ActivityApi, systemId: number): Promise<ApiResult<
   return { kind: "ok", value: found ?? NO_ACTIVITY };
 }
 
-function loadKills(api: ActivityApi, systemId: number): Promise<ApiResult<SystemKillsResponse>> {
-  return api.systemKills(systemId);
-}
-
 /**
  * The last hour's statistics and the latest killmails of a system, each loading on its own. The
- * killmails load again every minute.
+ * healthy shared stream updates the list locally; HTTP polls only when that stream is unavailable.
  */
-export function useSystemActivity(systemId: number) {
-  const refresh = useRefreshCount(systemId);
+export function useSystemActivity(systemId: number, liveKills?: KillReportUpdate["systemKills"]) {
+  const loadedSystem = useRef<{ id: number; refresh: number } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const refresh = useRefreshCount(systemId, liveKills !== undefined && !failed);
+  const loadKills = useCallback(
+    async (api: ActivityApi, id: number): Promise<ApiResult<SystemKillsResponse>> => {
+      const fresh = loadedSystem.current?.id !== id || loadedSystem.current.refresh !== refresh;
+      loadedSystem.current = liveKills === undefined ? null : { id, refresh };
+      const result = await (liveKills === undefined ? api.systemKills(id) : liveKills(id, fresh));
+      setFailed(result.kind !== "ok");
+      return result;
+    },
+    [liveKills, refresh],
+  );
   return {
     stats: useSystemData(systemId, loadStats),
     kills: useSystemData(systemId, loadKills, refresh),

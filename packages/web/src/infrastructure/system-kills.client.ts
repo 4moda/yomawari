@@ -1,8 +1,12 @@
 import { createContactList } from "@yomawari/shared/domain/diplomacy/contact-list.entity";
 import { resolveStandingBand } from "@yomawari/shared/domain/diplomacy/standing-resolver.service";
-import type { SystemKillsResponse } from "@yomawari/shared/activity";
+import { SYSTEM_KILLS_MAX, type SystemKillsResponse } from "@yomawari/shared/activity";
 import { z } from "zod";
-import { assembleSystemKills } from "../application/system-kill-assembly.usecase";
+import {
+  assembleSystemKills,
+  newerPublishedKill,
+} from "../application/system-kill-assembly.usecase";
+import type { KillReportSession } from "../application/activity-api.port";
 import type { ApiResult } from "../application/map-api.port";
 
 const id = z.number().int().positive();
@@ -52,7 +56,9 @@ const contacts = z.object({
   ),
 });
 const profile = z.object({ corporationId: id, allianceId: id.nullable() });
-const session = z.object({ session: z.object({ characterId: id }).nullable() });
+const session = z.object({
+  session: z.object({ characterId: id, createdAt: z.iso.datetime().optional() }).nullable(),
+});
 
 export async function loadViewerStanding(
   fetchFn: typeof fetch,
@@ -133,41 +139,149 @@ export async function loadSystemKills(
       fetchFn,
       sessionResponse,
     );
-    const kills = assembleSystemKills(
-      systemId,
-      [...(saved?.killmails ?? []), ...(live?.killmails ?? [])],
-      { ...saved?.names, ...live?.names },
-      { ...saved?.tickers, ...live?.tickers },
-      (victim) =>
-        victim.characterId === characterId
-          ? "friendly"
-          : resolveStandingBand(affiliation, lists, victim),
-    );
-    const oldestShown = kills.length < 15 ? undefined : kills.at(-1)?.occurredAt;
-    const coverage = live?.coverage;
-    const hasGap =
-      coverage?.gaps.some((gap) => oldestShown === undefined || gap.to >= oldestShown) ?? false;
-    const missing =
-      coverage === undefined ||
-      !coverage.caughtUp ||
-      hasGap ||
-      (coverage.since > coverage.collectingSince &&
-        (oldestShown === undefined || coverage.since > oldestShown))
-        ? "recent"
-        : kills.length < 15
-          ? "older"
-          : null;
     return {
       kind: "ok",
-      value: {
-        systemId,
-        kills,
-        missing,
+      value: projectSystemKills(systemId, saved, live, {
+        characterId,
+        affiliation,
+        lists,
         personalized,
-        observedAt: live?.generatedAt ?? new Date().toISOString(),
-      },
+      }),
     };
   } catch {
     return { kind: "error", code: "unavailable" };
   }
+}
+
+/** Same UTC, standing, coverage and ship/pod rules for HTTP and the shared live connection. */
+function projectSystemKills(
+  systemId: number,
+  saved: z.output<typeof history> | null,
+  live: z.output<typeof latest> | null,
+  {
+    characterId,
+    affiliation,
+    lists,
+    personalized,
+  }: Awaited<ReturnType<typeof loadViewerStandingFor>>,
+): SystemKillsResponse {
+  const kills = assembleSystemKills(
+    systemId,
+    [...(saved?.killmails ?? []), ...(live?.killmails ?? [])],
+    { ...saved?.names, ...live?.names },
+    { ...saved?.tickers, ...live?.tickers },
+    (victim) =>
+      victim.characterId === characterId
+        ? "friendly"
+        : resolveStandingBand(affiliation, lists, victim),
+  );
+  const oldestShown = kills.length < SYSTEM_KILLS_MAX ? undefined : kills.at(-1)?.occurredAt;
+  const coverage = live?.coverage;
+  const hasGap =
+    coverage?.gaps.some((gap) => oldestShown === undefined || gap.to >= oldestShown) ?? false;
+  const missing =
+    coverage === undefined ||
+    !coverage.caughtUp ||
+    hasGap ||
+    (coverage.since > coverage.collectingSince &&
+      (oldestShown === undefined || coverage.since > oldestShown))
+      ? "recent"
+      : kills.length < SYSTEM_KILLS_MAX
+        ? "older"
+        : null;
+  return {
+    systemId,
+    kills,
+    missing,
+    personalized,
+    observedAt: live?.generatedAt ?? new Date().toISOString(),
+  };
+}
+
+/** One selected history per connection. Dispose this reader on gaps/reconnect/session changes. */
+export function createLiveSystemKillsReader(
+  fetchFn: typeof fetch,
+  expectedSession: KillReportSession,
+) {
+  let selected:
+    | {
+        systemId: number;
+        history: Promise<z.output<typeof history>>;
+      }
+    | undefined;
+  return (
+      live: z.output<typeof latest>,
+      viewer: Awaited<ReturnType<typeof loadViewerStandingFor>>,
+    ) =>
+    async (systemId: number, freshHistory = false): Promise<ApiResult<SystemKillsResponse>> => {
+      if (freshHistory || selected?.systemId !== systemId) {
+        const pending = (async () => {
+          const signal = AbortSignal.timeout(10_000);
+          const url = `/killmails/v1/systems/${String(systemId)}/history.json`;
+          let response = await fetchFn(url, { signal });
+          if (response.status === 403) {
+            const renewed = await fetchFn("/api/v1/sessions/current", { signal });
+            if (!renewed.ok) throw new Error("Session unavailable");
+            const owner = session.parse(await renewed.json()).session;
+            if (
+              owner?.characterId !== expectedSession.characterId ||
+              owner.createdAt !== expectedSession.createdAt
+            )
+              throw new Error("Session changed");
+            response = await fetchFn(url, { signal });
+          }
+          if (response.status === 404)
+            return { v: 1 as const, systemId, names: {}, tickers: {}, killmails: [] };
+          if (!response.ok) throw new Error("History unavailable");
+          const saved = history.parse(await response.json());
+          if (saved.systemId !== systemId) throw new Error("Wrong system history");
+          return saved;
+        })();
+        selected = { systemId, history: pending };
+      }
+      const request = selected;
+      try {
+        const saved = await request.history;
+        const result = projectSystemKills(systemId, saved, live, viewer);
+        // Keep exactly the visible rows and their pods when they age out of the live snapshot.
+        // This bounds retained kills and names without discarding an older history row.
+        const ids = new Set(
+          result.kills.flatMap((kill) =>
+            kill.pod === null ? [kill.killmailId] : [kill.killmailId, kill.pod.killmailId],
+          ),
+        );
+        const entries = [...saved.killmails, ...live.killmails].filter(
+          (kill) => kill.systemId === systemId && ids.has(kill.id),
+        );
+        const byId = new Map<number, (typeof entries)[number]>();
+        for (const entry of entries) {
+          const previous = byId.get(entry.id);
+          if (previous === undefined || newerPublishedKill(entry, previous))
+            byId.set(entry.id, entry);
+        }
+        const names = { ...saved.names, ...live.names };
+        const tickers = { ...saved.tickers, ...live.tickers };
+        const retainedIds = new Set(
+          [...byId.values()].flatMap((kill) =>
+            [kill.victim, ...kill.attackers].flatMap((who) =>
+              [who.characterId, who.corporationId, who.allianceId, who.shipTypeId].map(String),
+            ),
+          ),
+        );
+        if (selected === request)
+          request.history = Promise.resolve({
+            ...saved,
+            killmails: [...byId.values()],
+            names: Object.fromEntries(Object.entries(names).filter(([id]) => retainedIds.has(id))),
+            tickers: Object.fromEntries(
+              Object.entries(tickers).filter(([id]) => retainedIds.has(id)),
+            ),
+          });
+        return { kind: "ok", value: result };
+      } catch {
+        // Retain the failed read until the hook's bounded retry (freshHistory).
+        // Unrelated live events must not turn a history outage into request-per-event retries.
+        return { kind: "error", code: "unavailable" };
+      }
+    };
 }

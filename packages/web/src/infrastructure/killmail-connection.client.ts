@@ -12,7 +12,7 @@ import {
 } from "./killmail-stream.client";
 import type { KillReportSession, KillReportUpdate } from "../application/activity-api.port";
 import type { IntelHullTarget } from "../application/intel-hull-evidence.usecase";
-import { loadViewerStandingFor } from "./system-kills.client";
+import { createLiveSystemKillsReader, loadViewerStandingFor } from "./system-kills.client";
 import { createRecentKillsReader, streamSnapshotSchema } from "./recent-kills.client";
 import { intelHullFromSnapshot } from "./intel-hull-snapshot.client";
 
@@ -430,12 +430,27 @@ export function subscribeKillReports(
       }
     | undefined;
 
+  let systemReader = createLiveSystemKillsReader(fetchFn, session);
+  let wasHealthy = false;
+
   function publish(update: KillmailConnectionUpdate, liveKillIds: readonly number[]) {
     const { status, latest, offset, unrecovered } = update;
     const standing = viewer;
     if (latest === null || standing === undefined) projection = undefined;
     else if (projection?.latest !== latest || projection.standing !== standing)
       projection = { latest, standing, read: createRecentKillsReader(latest, standing) };
+    const healthy =
+      status === "live" &&
+      latest !== null &&
+      standing !== undefined &&
+      unrecovered === null &&
+      latest.coverage.caughtUp &&
+      latest.coverage.gaps.length === 0 &&
+      (latest.coverage.blockedUntil === undefined ||
+        latest.coverage.blockedUntil === null ||
+        Date.parse(latest.coverage.blockedUntil) + offset <= Date.now());
+    if (!healthy && wasHealthy) systemReader = createLiveSystemKillsReader(fetchFn, session);
+    wasHealthy = healthy;
     const read = projection?.read;
     receive({
       status,
@@ -446,6 +461,7 @@ export function subscribeKillReports(
       blockedUntil: latest?.coverage.blockedUntil ?? null,
       liveKillIds: standing === undefined ? [] : liveKillIds,
       read: read === undefined ? null : (minutes, now) => read(minutes, now - offset),
+      ...(healthy ? { systemKills: systemReader(latest, standing) } : {}),
       ...(update.estimateIntelHull === undefined
         ? {}
         : { estimateIntelHull: update.estimateIntelHull }),

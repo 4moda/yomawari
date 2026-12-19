@@ -172,3 +172,42 @@ describe("useSystemActivity", () => {
     });
   });
 });
+
+it("uses the shared stream during healthy idle and resumes HTTP only when it becomes unavailable", async () => {
+  vi.useFakeTimers();
+  const api = fakeApi();
+  const live = vi.fn<ActivityApi["systemKills"]>(api.systemKills.getMockImplementation());
+  const initialProps: { reader: ActivityApi["systemKills"] | undefined } = { reader: live };
+  const { rerender, unmount } = renderHook(
+    ({ reader }: { reader: ActivityApi["systemKills"] | undefined }) =>
+      useSystemActivity(JITA, reader),
+    {
+      initialProps,
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(ActivityApiProvider, { api, children }),
+    },
+  );
+  try {
+    await pass(0);
+    await pass(4 * MINUTE_MS);
+    expect(live).toHaveBeenCalledTimes(1);
+    expect(api.systemKills).not.toHaveBeenCalled();
+    const updated = vi.fn<ActivityApi["systemKills"]>(api.systemKills.getMockImplementation());
+    rerender({ reader: updated });
+    await pass(0);
+    expect(updated).toHaveBeenCalledTimes(1);
+    expect(api.systemKills).not.toHaveBeenCalled();
+    rerender({ reader: undefined });
+    await pass(0);
+    expect(api.systemKills).toHaveBeenCalledTimes(1);
+    await pass(MINUTE_MS);
+    expect(api.systemKills).toHaveBeenCalledTimes(2);
+    rerender({ reader: updated });
+    await pass(0);
+    await pass(2 * MINUTE_MS);
+    expect(api.systemKills).toHaveBeenCalledTimes(2);
+  } finally {
+    unmount();
+    vi.useRealTimers();
+  }
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { loadSystemKills } from "./system-kills.client";
+import { createLiveSystemKillsReader, loadSystemKills } from "./system-kills.client";
 
 describe("loadSystemKills", () => {
   it("marks standings incomplete when the profile cannot be read", async () => {
@@ -122,5 +122,133 @@ describe("loadSystemKills", () => {
       kind: "ok",
       value: { personalized: true, kills: [{ totalValue: 5, victimStanding: "terrible" }] },
     });
+  });
+});
+
+describe("shared live system kills", () => {
+  const at = "2026-12-09T09:00:00.000Z";
+  const viewer = {
+    characterId: 100,
+    affiliation: { corporationId: null, allianceId: null },
+    lists: [],
+    personalized: true,
+  };
+  const victim = {
+    characterId: 100,
+    corporationId: null,
+    allianceId: null,
+    shipTypeId: 587,
+    shipGroupId: 1,
+  };
+  const kill = (id: number, systemId = 1) => ({
+    id,
+    sequence: id,
+    systemId,
+    occurredAt: new Date(Date.parse(at) + id * 1000).toISOString(),
+    totalValue: id,
+    victim: { ...victim, characterId: 100 + id },
+    attackers: [],
+  });
+  const snapshot = (killmails: ReturnType<typeof kill>[] = []) => ({
+    v: 1 as const,
+    names: {},
+    tickers: {},
+    killmails,
+    generatedAt: at,
+    coverage: { since: at, collectingSince: at, caughtUp: true, gaps: [] },
+  });
+
+  it("reads one history, merges selected events locally and retains 15 rows after snapshot expiry", async () => {
+    const fetchFn = vi.fn<typeof fetch>(() =>
+      Promise.resolve(Response.json({ ...snapshot([kill(1)]), systemId: 1 })),
+    );
+    const project = createLiveSystemKillsReader(fetchFn, { characterId: 100, createdAt: at });
+    await project(snapshot(), viewer)(1);
+    await project(snapshot([kill(2, 2)]), viewer)(1); // irrelevant system
+    const live = snapshot(Array.from({ length: 20 }, (_, i) => kill(i + 2)));
+    const result = await project(live, viewer)(1);
+    expect(result.kind).toBe("ok");
+    if (result.kind !== "ok") throw new Error("missing projection");
+    expect(result.value.kills).toHaveLength(15);
+    expect(result.value.kills[0]?.killmailId).toBe(21);
+    expect(result.value.observedAt).toBe(at); // never wall-clock-adjust the dock's UTC times
+    const expired = await project(snapshot(), viewer)(1);
+    expect(expired).toEqual(result);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(fetchFn).toHaveBeenCalledWith("/killmails/v1/systems/1/history.json", {
+      signal: expect.any(AbortSignal),
+    });
+  });
+
+  it("keeps publication ordering, ship/pod merge and current standing without another history", async () => {
+    const ship = { ...kill(1), victim };
+    const pod = { ...kill(2), victim: { ...victim, shipTypeId: 670, shipGroupId: 29 } };
+    const fetchFn = vi.fn<typeof fetch>(() =>
+      Promise.resolve(Response.json({ ...snapshot([ship]), systemId: 1 })),
+    );
+    const project = createLiveSystemKillsReader(fetchFn, { characterId: 100, createdAt: at });
+    const result = await project(snapshot([pod]), viewer)(1);
+    expect(result).toMatchObject({
+      kind: "ok",
+      value: { kills: [{ killmailId: 1, victimStanding: "friendly", pod: { killmailId: 2 } }] },
+    });
+    await project(snapshot([{ ...ship, sequence: 20, totalValue: 500 }, pod]), viewer)(1);
+    const older = await project(snapshot([ship]), { ...viewer, characterId: 200 })(1);
+    expect(older).toMatchObject({
+      kind: "ok",
+      value: { kills: [{ totalValue: 500, victimStanding: "neutral", pod: { killmailId: 2 } }] },
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("switches history, retries failure and never replaces the new selection with a late old response", async () => {
+    let resolve!: (response: Response) => void;
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(
+        () =>
+          new Promise((done) => {
+            resolve = done;
+          }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ ...snapshot([kill(2, 2)]), systemId: 2 }));
+    const project = createLiveSystemKillsReader(fetchFn, { characterId: 100, createdAt: at });
+    const old = project(snapshot(), viewer)(1);
+    expect(await project(snapshot(), viewer)(2)).toEqual({ kind: "error", code: "unavailable" });
+    expect(await project(snapshot(), viewer)(2)).toEqual({ kind: "error", code: "unavailable" });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    await project(snapshot(), viewer)(2, true);
+    resolve(Response.json({ ...snapshot([kill(1)]), systemId: 1 }));
+    await old;
+    expect(await project(snapshot(), viewer)(2)).toMatchObject({
+      kind: "ok",
+      value: { systemId: 2, kills: [{ killmailId: 2 }] },
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(3);
+  });
+  it("does not reuse the old viewer after a cookie renewal changes the session", async () => {
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockResolvedValueOnce(
+        Response.json({ session: { characterId: 100, createdAt: "2026-12-09T10:00:00.000Z" } }),
+      );
+    const project = createLiveSystemKillsReader(fetchFn, { characterId: 100, createdAt: at });
+    expect(await project(snapshot(), viewer)(1)).toEqual({ kind: "error", code: "unavailable" });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+  it("reloads history when the dock is reopened after missing live events while closed", async () => {
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ ...snapshot([kill(1)]), systemId: 1 }))
+      .mockResolvedValueOnce(Response.json({ ...snapshot([kill(2)]), systemId: 1 }));
+    const project = createLiveSystemKillsReader(fetchFn, { characterId: 100, createdAt: at });
+    await project(snapshot(), viewer)(1, true);
+    expect(await project(snapshot(), viewer)(1, true)).toMatchObject({
+      kind: "ok",
+      value: { kills: [{ killmailId: 2 }] },
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
   });
 });
