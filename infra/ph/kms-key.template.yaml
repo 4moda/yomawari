@@ -1,8 +1,8 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   yomawari Phase-scoped KMS stack (B2 #179): retained, annually rotating
-  symmetric KMS key and convenience alias dedicated exclusively to EVE SSO
-  session refresh token encryption with default same-account IAM delegation.
+  symmetric KMS key and convenience alias for application data encryption
+  with default same-account IAM delegation.
 
 Parameters:
   Phase:
@@ -15,8 +15,9 @@ Parameters:
       maintain strict Phase key isolation with no implicit default.
 
 Resources:
-  # Retained, annually rotating symmetric KMS key dedicated exclusively to
-  # application-level encryption of EVE SSO session refresh tokens (ADR 0024).
+  # Phase-scoped application key; EVE SSO refresh tokens are its current use.
+  # Additional uses require their own scoped IAM permissions and data handling.
+  # Keep the existing logical IDs, alias and Outputs for stack compatibility.
   # KeyPolicy uses the AWS KMS default key policy pattern (account :root ARN
   # principal with kms:* and Resource "*" scoped to this key), which enables
   # same-account IAM delegation so IAM policies in this account can grant key
@@ -32,8 +33,7 @@ Resources:
     Properties:
       Description:
         Fn::Sub: >-
-          yomawari (${Phase}) symmetric KMS key dedicated to EVE SSO session
-          refresh token encryption.
+          yomawari (${Phase}) symmetric KMS key for application data encryption.
       Enabled: true
       EnableKeyRotation: true
       RotationPeriodInDays: 365
@@ -74,18 +74,18 @@ Resources:
 
 Outputs:
   Phase:
-    Description: Target Phase of this session refresh token KMS stack.
+    Description: Target Phase of this application KMS key stack.
     Value:
       Ref: Phase
 
   SessionRefreshTokenKeyId:
-    Description: Key ID of the retained rotating KMS key for session refresh token encryption.
+    Description: Key ID of the retained rotating application KMS key.
     Value:
       Ref: SessionRefreshTokenKey
 
   SessionRefreshTokenKeyArn:
     Description: >-
-      ARN of the retained rotating KMS key for session refresh token encryption
+      ARN of the retained rotating application KMS key
       (use this resolved key ARN for scoped app IAM permissions).
     Value:
       Fn::GetAtt:
