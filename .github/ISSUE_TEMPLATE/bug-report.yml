@@ -1,45 +1,45 @@
-name: 不具合の報告
-description: 動かない・表示がおかしい・操作が重いなどの問題を報告する
+name: Bug report
+description: Report something that is broken, looks wrong, or feels slow
 body:
   - type: markdown
     attributes:
       value: |
-        起きたことを、分かる範囲で教えてください。再現手順や原因が分からなくても報告できます。
-        **この Issue は公開されます。** トークン・Cookie・秘密鍵・設定ファイルや、非公開のチャット／Intel ログを貼らないでください。画像も、キャラクター名・現在地など公開したくない情報を隠してください。
-        セキュリティ上の問題は、悪用につながる詳細を公開 Issue に書かないでください。
+        Tell us what happened, even if you do not know the cause or how to reproduce it.
+        **This issue will be public.** Do not include tokens, cookies, private keys, configuration files, or private chat / Intel logs. Hide character names, locations, and any other private information in screenshots.
+        For security issues, do not post details that could enable exploitation in a public issue.
   - type: textarea
     id: actual
     attributes:
-      label: 起きたこと
-      description: どの画面で、何が起きましたか？ エラーは秘密情報を除いた文面だけで十分です。
-      placeholder: 例：地図をドラッグすると、動きが引っかかる。
+      label: What happened?
+      description: Which screen were you using, and what went wrong? Error messages with secrets removed are enough.
+      placeholder: The map stutters when I drag it.
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: 再現手順・発生した状況
-      description: 直前の操作、発生頻度、再読み込みで直るかなど。再現できない場合は、その旨を書いてください。
+      label: Steps to reproduce or circumstances
+      description: Include what you did beforehand, how often it happens, and whether reloading helps. If you cannot reproduce it, say so.
       placeholder: |
-        1. …を開く
-        2. …を操作する
-        毎回／ときどき／一度だけ
+        1. Open ...
+        2. Click ...
+        Frequency: every time / sometimes / only once
   - type: textarea
     id: expected
     attributes:
-      label: 期待していた動作
-      placeholder: 例：ドラッグに合わせて地図が滑らかに移動する。
+      label: Expected behavior
+      placeholder: The map should move smoothly as I drag it.
   - type: textarea
     id: environment
     attributes:
-      label: 利用環境
-      description: 分かる項目だけで構いません。設定ファイルや認証情報は不要です。
+      label: Environment
+      description: Fill in what you know. Do not include configuration files or credentials.
       placeholder: |
-        利用形態：ローカル実行／Web 版
-        yomawari のバージョン・コミット：
-        OS・ブラウザとそのバージョン：
+        Mode: local / web
+        yomawari version or commit:
+        OS and browser versions:
   - type: textarea
     id: context
     attributes:
-      label: 補足・画像
-      description: 必要なら、機密情報を隠した画像や関連 Issue を添えてください。ログ全体の添付は不要です。
+      label: Additional context or screenshots
+      description: Add screenshots with private information hidden or links to related issues if useful. Full logs are not needed.
