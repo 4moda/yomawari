@@ -27,6 +27,11 @@ export interface KillReportUpdate {
   readonly blockedUntil: string | null;
   readonly liveKillIds: readonly number[];
   readonly read: ((minutes: ReportMinutes, now: number) => BrowserRecentKills) | null;
+  /** Shared live projection with lazily loaded selected-system history. No extra socket. */
+  readonly systemKills?: (
+    systemId: number,
+    freshHistory?: boolean,
+  ) => Promise<ApiResult<SystemKillsResponse>>;
   readonly estimateIntelHull?: (target: IntelHullTarget, now: number) => IntelHullEvidence | null;
 }
 

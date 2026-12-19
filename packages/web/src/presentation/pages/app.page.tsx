@@ -433,7 +433,8 @@ export function AppPage({ pasteEnabled, auth, loginFailed, jumpBridgeRevision }:
                 <SystemDock
                   // A new system starts at the top of its list.
                   // Also by who looks: the standings in the list are theirs.
-                  key={`${String(characterId)}:${String(selectedSystem.id)}`}
+                  key={`${String(characterId)}:${session?.createdAt ?? ""}:${String(auth.loggingOut)}:${String(selectedSystem.id)}`}
+                  liveKills={killReports.systemKills}
                   loggedIn={characterId !== null}
                   system={selectedSystem}
                   jumps={distances?.get(selectedSystem.id) ?? null}

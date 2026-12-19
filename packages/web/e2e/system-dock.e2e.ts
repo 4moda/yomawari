@@ -73,6 +73,19 @@ test("the dock below the map sums up the selected system and lists its kills (se
     }),
   );
   let failing = false;
+  await page.route("**/killmails/v1/systems/*/history.json", (route) =>
+    failing
+      ? route.fulfill({ status: 503 })
+      : route.fulfill({
+          json: {
+            v: 1,
+            systemId: Number(new URL(route.request().url()).pathname.split("/")[4]),
+            names: {},
+            tickers: {},
+            killmails: [],
+          },
+        }),
+  );
   let wideTicker = false;
   await page.route("**/killmails/v1/latest.json", (route) =>
     failing
@@ -373,6 +386,10 @@ test("the dock says when the kill list may be incomplete (server mocked)", async
 
 test("the dock says when a refresh of the kills fails (server mocked)", async ({ page }) => {
   await page.clock.install();
+  let disconnect: () => Promise<void> = () => Promise.resolve();
+  await page.routeWebSocket(/ws:\/\/localhost:\d+\//, (socket) => {
+    disconnect = () => socket.close();
+  });
   let failing = false;
   await page.route("**/killmails/v1/latest.json", (route) =>
     failing
@@ -403,6 +420,7 @@ test("the dock says when a refresh of the kills fails (server mocked)", async ({
   await expect(selected).toContainText("No recent kills.");
 
   failing = true;
+  await disconnect();
   await page.clock.runFor(70_000);
   await expect(selected.getByRole("alert")).toHaveText("Could not refresh, showing older data.");
   await expect(selected).toHaveScreenshot("system-dock-stale.png");
