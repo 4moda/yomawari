@@ -175,9 +175,8 @@ describe("shared live system kills", () => {
     const expired = await project(snapshot(), viewer)(1);
     expect(expired).toEqual(result);
     expect(fetchFn).toHaveBeenCalledTimes(1);
-    expect(fetchFn).toHaveBeenCalledWith("/killmails/v1/systems/1/history.json", {
-      signal: expect.any(AbortSignal),
-    });
+    expect(fetchFn.mock.calls[0]?.[0]).toBe("/killmails/v1/systems/1/history.json");
+    expect(fetchFn.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
   });
 
   it("keeps publication ordering, ship/pod merge and current standing without another history", async () => {
