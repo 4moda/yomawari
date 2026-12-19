@@ -20,6 +20,8 @@ import type { LogFolder } from "./log-folder.port";
 const WATCHED_MAX_AGE_MS = 48 * 60 * 60_000;
 /** How often the folder is listed, for new files; in between only the known ones are read. */
 export const LIST_EVERY_MS = 30_000;
+const FIRST_RETRY_MS = 2_000;
+const MAX_RETRY_MS = 30_000;
 
 export interface SendReport {
   /** The intel channels that have a log file, as the files spell them. */
@@ -64,6 +66,8 @@ export class IntelLogSender {
   private wanted = new Set<string>();
   /** Why the last request failed; null after one that succeeded. */
   private sendProblem: "send" | "loggedOut" | null = null;
+  private retryAt = 0;
+  private retryDelay = FIRST_RETRY_MS;
   private ignoring = false;
   private readonly positions = new Map<string, Position>();
   /** The newest queued time of each channel; an older line is never queued after it. */
@@ -201,12 +205,21 @@ export class IntelLogSender {
     }
   }
 
+  private deferRetry(): void {
+    this.retryAt = this.now().getTime() + this.retryDelay;
+    this.retryDelay = Math.min(this.retryDelay * 2, MAX_RETRY_MS);
+  }
+
   private async send(isActive: () => boolean): Promise<void> {
     this.dropUnwanted();
     // A channel may have been removed elsewhere while nothing could be sent: ask before going on.
-    if (this.sendProblem !== null && this.queue.length > 0) {
+    if (!isActive() || this.queue.length === 0 || this.now().getTime() < this.retryAt) return;
+    if (this.sendProblem !== null) {
       const channels = await this.savedChannels().catch(() => null);
-      if (channels === null) return;
+      if (channels === null) {
+        this.deferRetry();
+        return;
+      }
       this.wanted = lowerCased(channels);
     }
     while (isActive()) {
@@ -216,9 +229,12 @@ export class IntelLogSender {
       const result = await this.api.post(batch, this.characterId).catch(() => null);
       if (result?.kind !== "ok") {
         this.sendProblem = result?.code === "unauthorized" ? "loggedOut" : "send";
+        this.deferRetry();
         return;
       }
       this.sendProblem = null;
+      this.retryAt = 0;
+      this.retryDelay = FIRST_RETRY_MS;
       this.queue = this.queue.slice(batch.length);
       const { accepted, duplicates } = result.value;
       this.sent += accepted;

@@ -179,15 +179,44 @@ describe("IntelLogSender", () => {
 
   it("sends a failed request again before anything newer", async () => {
     const files = { [NORTH]: header("North Intel") + line(60, "first") };
-    const { poll, post, texts } = setUp(files);
+    const { poll, post, texts, wait } = setUp(files);
     post.mockResolvedValueOnce({ kind: "error", code: "internal" });
 
     await expect(poll()).resolves.toMatchObject({ sent: 0, problem: "send" });
     files[NORTH] += line(5, "second");
+    wait(2_000);
     await expect(poll()).resolves.toMatchObject({ sent: 2, problem: null });
 
     expect(post.mock.calls[1]?.[0].map(({ text }) => text)).toEqual(["first", "second"]);
     expect(texts()).toEqual([["first", "second"]]);
+  });
+
+  it("backs off protected settings and ingest together, stops at an empty queue, and never replays successes", async () => {
+    const files = { [NORTH]: header("North Intel") + line(60, "already applied") };
+    const { poll, post, savedChannels, wait } = setUp(files);
+    await expect(poll()).resolves.toMatchObject({ sent: 1 });
+    files[NORTH] += line(10, "pending");
+    post.mockResolvedValue({ kind: "error", code: "internal" });
+    await poll();
+    expect(post).toHaveBeenCalledTimes(2);
+
+    for (const delay of [2_000, 4_000, 8_000, 16_000, 30_000, 30_000]) {
+      const before = post.mock.calls.length;
+      wait(delay - 1);
+      await poll();
+      expect(post).toHaveBeenCalledTimes(before);
+      expect(savedChannels).toHaveBeenCalledTimes(before - 2);
+      wait(1);
+      await poll();
+      expect(post).toHaveBeenCalledTimes(before + 1);
+      expect(savedChannels).toHaveBeenCalledTimes(before - 1);
+      expect(post.mock.calls.at(-1)?.[0].map(({ text }) => text)).toEqual(["pending"]);
+    }
+
+    wait(10 * 60_000);
+    await expect(poll()).resolves.toMatchObject({ sent: 1, problem: null });
+    expect(post).toHaveBeenCalledTimes(8);
+    expect(savedChannels).toHaveBeenCalledTimes(6);
   });
 
   it("says when the server no longer knows the sender", async () => {
@@ -239,20 +268,21 @@ describe("IntelLogSender", () => {
   });
 
   it("drops the waiting lines of a channel that was removed", async () => {
-    const { poll, post, texts } = setUp({
+    const { poll, post, texts, wait } = setUp({
       [NORTH]: header("North Intel") + line(60, "north"),
       "South_Intel_20261214_110000_91000001.txt": header("South Intel") + line(60, "south"),
     });
     post.mockResolvedValueOnce({ kind: "error", code: "internal" });
     await poll(["North Intel", "South Intel"]);
 
+    wait(2_000);
     await poll(["South Intel"]);
 
     expect(texts()).toEqual([["south"]]);
   });
 
   it("asks for the saved channels before it goes on after a failure", async () => {
-    const { poll, post, savedChannels } = setUp({
+    const { poll, post, savedChannels, wait } = setUp({
       [NORTH]: header("North Intel") + line(60, "a"),
     });
     post.mockResolvedValueOnce({ kind: "error", code: "internal" });
@@ -260,9 +290,11 @@ describe("IntelLogSender", () => {
     expect(savedChannels).not.toHaveBeenCalled();
 
     savedChannels.mockResolvedValueOnce(null);
+    wait(2_000);
     await expect(poll()).resolves.toMatchObject({ problem: "send" });
     // Removed on another device, while this tab still has the old settings.
     savedChannels.mockResolvedValueOnce([]);
+    wait(4_000);
     await poll();
 
     expect(post).toHaveBeenCalledTimes(1);
