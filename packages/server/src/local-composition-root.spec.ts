@@ -963,6 +963,35 @@ describe("normal local host with explicit account setup", () => {
     },
   );
 
+  it.each([true, false])(
+    "keeps saved Ansiblex when another browser enrolls during legacy sync (empty=%s)",
+    async (empty) => {
+      const { app, findAnsiblex } = setup("ordinary");
+      const legacy = await login(app, "alpha");
+      const enroll = await login(app, "alpha");
+      expect(await (await bridgeSync(app, legacy, 101)).json()).toEqual(savedWest);
+
+      const started = deferred<undefined>();
+      const result = deferred<Awaited<ReturnType<AnsiblexSource["find"]>>>();
+      findAnsiblex.mockImplementationOnce(() => {
+        started.resolve(undefined);
+        return result.promise;
+      });
+      const pending = bridgeSync(app, legacy, 101);
+      await started.promise;
+      const alpha = cookie(
+        await finishSetup(app, enroll, "alpha", await add(app, enroll, true)),
+        "yomawari_session",
+      );
+      result.resolve(empty ? [] : [changedStructure]);
+      const stale = await pending;
+      expect(stale.status).toBe(401);
+      expect(stale.headers.getSetCookie()).toEqual([]);
+      expect(await stale.json()).not.toHaveProperty("bridges");
+      expect(await (await bridgeList(app, alpha, 101)).json()).toEqual(savedWest);
+    },
+  );
+
   it("ignores a valid CCP response if the initiating browser logged out while it was pending", async () => {
     const { app, db, exchangeCode, revoke } = setup("ordinary");
     const other = await login(app, "other");

@@ -51,8 +51,8 @@ export interface AuthSessionResult {
 export interface AuthEsiTokenResult {
   readonly token: EsiAccessToken | null;
   readonly clearSession: boolean;
-  /** Opted-in local reads must still have this binding when private ESI data returns. */
-  readonly canDeliverPrivateRead?: () => Promise<boolean>;
+  /** Opted-in local ESI operations recheck this exact binding before giving data back or saving. */
+  readonly isEsiAuthorizationCurrent?: () => Promise<boolean>;
   /** Set when the refresh failed, so the `null` token may work next time. */
   readonly refreshFailed?: true;
 }

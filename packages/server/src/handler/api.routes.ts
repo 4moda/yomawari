@@ -480,7 +480,11 @@ export function createApiRoutes(
     // The session ended between the two reads.
     if (esi.clearSession) return loginRequired(true);
     const body = await call(esi, characterId);
-    if (mode === "read" && esi.canDeliverPrivateRead && !(await esi.canDeliverPrivateRead())) {
+    if (
+      mode === "read" &&
+      esi.isEsiAuthorizationCurrent &&
+      !(await esi.isEsiAuthorizationCurrent())
+    ) {
       // A stale request must not clear the new cookie after successful account setup.
       return loginRequired(false);
     }
@@ -588,8 +592,9 @@ export function createApiRoutes(
             jumpBridges.sync?.(
               characterId,
               esi,
-              async () =>
-                (await auth.authenticate(cookieValues(cookies))).characterId === characterId,
+              esi.isEsiAuthorizationCurrent ??
+                (async () =>
+                  (await auth.authenticate(cookieValues(cookies))).characterId === characterId),
             ) ?? apiError("unavailable", "Ansiblex sync unavailable"),
           "sync",
         ),
@@ -645,7 +650,7 @@ export function createApiRoutes(
           controllers.referenceData?.contacts(result.token) ??
             apiError("unavailable", "Data unavailable"),
         );
-        if (result.canDeliverPrivateRead && !(await result.canDeliverPrivateRead())) {
+        if (result.isEsiAuthorizationCurrent && !(await result.isEsiAuthorizationCurrent())) {
           return loginRequired(false);
         }
         return { ...response, noStore: true };

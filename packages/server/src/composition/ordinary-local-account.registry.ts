@@ -275,19 +275,19 @@ export function createOrdinaryLocalAccount(
         }
         const result = await legacy.esiToken(cookies);
         if (!old || result.token === null) return result;
-        const canDeliverPrivateRead = () => store.isUnclaimedLegacySession(old);
+        const isEsiAuthorizationCurrent = () => store.isUnclaimedLegacySession(old);
         // Setup or logout may have ended the legacy pilot's access while the refresh finished.
-        if (!(await canDeliverPrivateRead())) {
+        if (!(await isEsiAuthorizationCurrent())) {
           return { token: null, clearSession: false, refreshFailed: true };
         }
-        return { ...result, canDeliverPrivateRead };
+        return { ...result, isEsiAuthorizationCurrent };
       }
       try {
-        const canDeliverPrivateRead = () => store.isSelectionCurrent(selected);
+        const isEsiAuthorizationCurrent = () => store.isSelectionCurrent(selected);
         const token = await tokens.refresh(selected, selected.characterId);
-        if (!(await canDeliverPrivateRead())) return { token: null, clearSession: true };
+        if (!(await isEsiAuthorizationCurrent())) return { token: null, clearSession: true };
         return token
-          ? { token, clearSession: false, canDeliverPrivateRead }
+          ? { token, clearSession: false, isEsiAuthorizationCurrent }
           : { token: null, clearSession: false, refreshFailed: true };
       } catch {
         return { token: null, clearSession: false, refreshFailed: true };
