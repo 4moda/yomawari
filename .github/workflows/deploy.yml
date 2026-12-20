@@ -91,8 +91,7 @@ jobs:
     env:
       PHASE: ${{ needs.resolve.outputs.phase }}
       ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
-      READER_ROLE: ${{ secrets.RELEASE_DEPLOYER_ROLE_ARN }}
-      INFRA_ROLE: ${{ secrets.INFRA_DEPLOYER_ROLE_ARN }}
+      DEPLOYER_ROLE: ${{ secrets.DEPLOYER_ROLE_ARN }}
       PUBLISHER_ROLE: ${{ needs.resolve.outputs.phase == 'dev' && secrets.ARTIFACT_PUBLISHER_ROLE_ARN || '' }}
       SHARED_STACK: ${{ secrets.SHARED_S3_STACK_NAME }}
       FOUNDATION_ROLE: ${{ secrets.FOUNDATION_CFN_ROLE_ARN }}
@@ -103,8 +102,7 @@ jobs:
         shell: bash
         run: |
           if [[ ( "$PHASE" != dev && "$PHASE" != prd ) || ! "$ACCOUNT" =~ ^[0-9]{12}$ ||
-            "$READER_ROLE" != "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-release-deployer-role" ||
-            "$INFRA_ROLE" != "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-infra-deployer-role" ||
+            "$DEPLOYER_ROLE" != "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-deployer-role" ||
             ( "$PHASE" == dev && "$PUBLISHER_ROLE" != "arn:aws:iam::$ACCOUNT:role/eve-yomawari-dev-release-publisher-role" ) ||
             ! "$SHARED_STACK" =~ ^[A-Za-z][A-Za-z0-9-]{0,127}$ ||
             ! "$FOUNDATION_ROLE" =~ ^arn:aws:iam::$ACCOUNT:role/[A-Za-z0-9_+=,.@/-]+$ ||
@@ -132,7 +130,7 @@ jobs:
     env:
       PHASE: ${{ needs.resolve.outputs.phase }}
       ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
-      READER_ROLE: ${{ secrets.RELEASE_DEPLOYER_ROLE_ARN }}
+      DEPLOYER_ROLE: ${{ secrets.DEPLOYER_ROLE_ARN }}
       PUBLISHER_ROLE: ${{ needs.resolve.outputs.phase == 'dev' && secrets.ARTIFACT_PUBLISHER_ROLE_ARN || '' }}
       SHARED_STACK: ${{ secrets.SHARED_S3_STACK_NAME }}
       RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
@@ -163,7 +161,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: ap-northeast-1
-          role-to-assume: ${{ env.READER_ROLE }}
+          role-to-assume: ${{ env.DEPLOYER_ROLE }}
           allowed-account-ids: ${{ env.ACCOUNT }}
           role-duration-seconds: 900
           role-session-name: yomawari-prd-release-${{ github.run_id }}
@@ -184,7 +182,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: ap-northeast-1
-          role-to-assume: ${{ env.READER_ROLE }}
+          role-to-assume: ${{ env.DEPLOYER_ROLE }}
           allowed-account-ids: ${{ env.ACCOUNT }}
           role-duration-seconds: 900
           role-session-name: yomawari-dev-release-${{ github.run_id }}
@@ -360,7 +358,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: ap-northeast-1
-          role-to-assume: ${{ env.READER_ROLE }}
+          role-to-assume: ${{ env.DEPLOYER_ROLE }}
           allowed-account-ids: ${{ env.ACCOUNT }}
           role-duration-seconds: 900
           role-session-name: yomawari-dev-release-${{ github.run_id }}
@@ -413,7 +411,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: ap-northeast-1
-          role-to-assume: ${{ env.READER_ROLE }}
+          role-to-assume: ${{ env.DEPLOYER_ROLE }}
           allowed-account-ids: ${{ env.ACCOUNT }}
           role-duration-seconds: 900
           role-session-name: yomawari-dev-release-${{ github.run_id }}
@@ -476,7 +474,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: ap-northeast-1
-          role-to-assume: ${{ env.READER_ROLE }}
+          role-to-assume: ${{ env.DEPLOYER_ROLE }}
           allowed-account-ids: ${{ env.ACCOUNT }}
           role-duration-seconds: 900
           role-session-name: yomawari-dev-release-${{ github.run_id }}
@@ -510,7 +508,7 @@ jobs:
     env:
       PHASE: ${{ needs.resolve.outputs.phase }}
       ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
-      INFRA_ROLE: ${{ secrets.INFRA_DEPLOYER_ROLE_ARN }}
+      DEPLOYER_ROLE: ${{ secrets.DEPLOYER_ROLE_ARN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -521,7 +519,7 @@ jobs:
         shell: bash
         run: |
           [[ "$ACCOUNT" =~ ^[0-9]{12}$ &&
-            "$INFRA_ROLE" == "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-infra-deployer-role" ]] || {
+            "$DEPLOYER_ROLE" == "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-deployer-role" ]] || {
             echo "Configure the exact Phase infrastructure caller role." >&2
             exit 1
           }
@@ -530,7 +528,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: ap-northeast-1
-          role-to-assume: ${{ env.INFRA_ROLE }}
+          role-to-assume: ${{ env.DEPLOYER_ROLE }}
           allowed-account-ids: ${{ env.ACCOUNT }}
           role-duration-seconds: 3600
           role-session-name: yomawari-${{ env.PHASE }}-infra-${{ github.run_id }}
@@ -610,7 +608,7 @@ jobs:
     env:
       PHASE: ${{ needs.resolve.outputs.phase }}
       ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
-      INFRA_ROLE: ${{ secrets.INFRA_DEPLOYER_ROLE_ARN }}
+      DEPLOYER_ROLE: ${{ secrets.DEPLOYER_ROLE_ARN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -621,7 +619,7 @@ jobs:
         shell: bash
         run: |
           [[ "$ACCOUNT" =~ ^[0-9]{12}$ &&
-            "$INFRA_ROLE" == "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-infra-deployer-role" ]] || {
+            "$DEPLOYER_ROLE" == "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-deployer-role" ]] || {
             echo "Configure the exact Phase infrastructure caller role." >&2
             exit 1
           }
@@ -630,7 +628,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: ap-northeast-1
-          role-to-assume: ${{ env.INFRA_ROLE }}
+          role-to-assume: ${{ env.DEPLOYER_ROLE }}
           allowed-account-ids: ${{ env.ACCOUNT }}
           role-duration-seconds: 3600
           role-session-name: yomawari-${{ env.PHASE }}-infra-${{ github.run_id }}
@@ -683,7 +681,7 @@ jobs:
     env:
       PHASE: ${{ needs.resolve.outputs.phase }}
       ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
-      INFRA_ROLE: ${{ secrets.INFRA_DEPLOYER_ROLE_ARN }}
+      DEPLOYER_ROLE: ${{ secrets.DEPLOYER_ROLE_ARN }}
       BUCKET: ${{ needs.artifact.outputs.bucket }}
       ARTIFACT_TAG: ${{ needs.artifact.outputs.artifact-tag }}
       DIGEST: ${{ needs.artifact.outputs.api-code-sha256 }}
@@ -699,7 +697,7 @@ jobs:
         shell: bash
         run: |
           [[ "$ACCOUNT" =~ ^[0-9]{12}$ &&
-            "$INFRA_ROLE" == "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-infra-deployer-role" ]] || {
+            "$DEPLOYER_ROLE" == "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-deployer-role" ]] || {
             echo "Configure the exact Phase infrastructure caller role." >&2
             exit 1
           }
@@ -708,7 +706,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: ap-northeast-1
-          role-to-assume: ${{ env.INFRA_ROLE }}
+          role-to-assume: ${{ env.DEPLOYER_ROLE }}
           allowed-account-ids: ${{ env.ACCOUNT }}
           role-duration-seconds: 3600
           role-session-name: yomawari-${{ env.PHASE }}-infra-${{ github.run_id }}
@@ -819,7 +817,7 @@ jobs:
     env:
       PHASE: ${{ needs.resolve.outputs.phase }}
       ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
-      READER_ROLE: ${{ secrets.RELEASE_DEPLOYER_ROLE_ARN }}
+      DEPLOYER_ROLE: ${{ secrets.DEPLOYER_ROLE_ARN }}
       ARTIFACT_TAG: ${{ needs.artifact.outputs.artifact-tag }}
       DIGEST: ${{ needs.artifact.outputs.api-code-sha256 }}
     steps:
@@ -832,7 +830,7 @@ jobs:
         shell: bash
         run: |
           [[ "$ACCOUNT" =~ ^[0-9]{12}$ &&
-            "$READER_ROLE" == "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-release-deployer-role" &&
+            "$DEPLOYER_ROLE" == "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-deployer-role" &&
             "$DIGEST" =~ ^[A-Za-z0-9+/]{43}=$ ]] || {
             echo "The Phase release caller and verified digest are required." >&2
             exit 1
@@ -842,7 +840,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: ap-northeast-1
-          role-to-assume: ${{ env.READER_ROLE }}
+          role-to-assume: ${{ env.DEPLOYER_ROLE }}
           allowed-account-ids: ${{ env.ACCOUNT }}
           role-duration-seconds: 3600
           role-session-name: yomawari-${{ env.PHASE }}-version-${{ github.run_id }}
