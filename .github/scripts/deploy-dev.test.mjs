@@ -310,13 +310,35 @@ test("sole manual entry locks the selected Phase and requires authorized paralle
     assert.equal(job.env.PHASE, job.environment);
     assert.doesNotMatch(JSON.stringify(job), /inputs\.phase/);
     assert.equal(job.env.ACCOUNT, "${{ secrets.AWS_ACCOUNT_ID }}");
+    assert.equal(job.env.DEPLOYER_ROLE, "${{ secrets.DEPLOYER_ROLE_ARN }}");
   }
-  for (const name of ["authorize", "artifact", "version"]) {
-    assert.equal(workflow.jobs[name].env.READER_ROLE, "${{ secrets.RELEASE_DEPLOYER_ROLE_ARN }}");
+  for (const [name, expectedDeployerAssumptions] of [
+    ["artifact", 5],
+    ["dynamodb", 1],
+    ["foundation", 1],
+    ["function", 1],
+    ["version", 1],
+  ]) {
+    const credentials = workflow.jobs[name].steps.filter((s) =>
+      s.uses?.startsWith("aws-actions/configure-aws-credentials@"),
+    );
+    const assumptions = credentials.map((s) => s.with["role-to-assume"]);
+    assert.equal(
+      assumptions.filter((roleArn) => roleArn === "${{ env.DEPLOYER_ROLE }}").length,
+      expectedDeployerAssumptions,
+    );
+    for (const s of credentials.filter(
+      (item) => item.with["role-to-assume"] !== "${{ env.DEPLOYER_ROLE }}",
+    )) {
+      assert.equal(name, "artifact");
+      assert.equal(s.with["role-to-assume"], "${{ env.PUBLISHER_ROLE }}");
+      assert.match(s.if, /^env\.PHASE == 'dev'/);
+    }
   }
-  for (const name of ["authorize", "dynamodb", "foundation", "function"]) {
-    assert.equal(workflow.jobs[name].env.INFRA_ROLE, "${{ secrets.INFRA_DEPLOYER_ROLE_ARN }}");
-  }
+  assert.doesNotMatch(
+    JSON.stringify(workflow),
+    /(?:RELEASE|INFRA)_DEPLOYER_ROLE_ARN|(?:release|infra)-deployer-role/,
+  );
   for (const name of ["authorize", "artifact"]) {
     const { PUBLISHER_ROLE, SHARED_STACK } = workflow.jobs[name].env;
     assert.equal(
@@ -409,27 +431,24 @@ test(
             PHASE: phase,
             ACCOUNT: targetAccount,
             SHARED_STACK: "example-common-artifacts",
-            READER_ROLE: role("release-deployer-role", phase, targetAccount),
-            INFRA_ROLE: role("infra-deployer-role", phase, targetAccount),
+            DEPLOYER_ROLE: role("deployer-role", phase, targetAccount),
             FOUNDATION_ROLE: role("example-foundation-cfn-role", phase, targetAccount),
             PUBLISHER_ROLE: phase === "dev" ? role("release-publisher-role") : "",
           };
           for (const [overrides, accepted] of [
             [exact, true],
-            [{ ...exact, INFRA_ROLE: "" }, false],
+            ...[
+              "",
+              role("deployer-role", phase === "dev" ? "prd" : "dev", targetAccount),
+              role("deployer-role", phase, "999999999999"),
+              role("release-publisher-role", phase, targetAccount),
+              exact.FOUNDATION_ROLE,
+              role("release-deployer-role", phase, targetAccount),
+              role("infra-deployer-role", phase, targetAccount),
+              exact.DEPLOYER_ROLE.replace(":role/", ":role/other/"),
+            ].map((DEPLOYER_ROLE) => [{ ...exact, DEPLOYER_ROLE }, false]),
             [{ ...exact, ACCOUNT: "" }, false],
             [{ ...exact, PUBLISHER_ROLE: "" }, phase !== "dev"],
-            [
-              {
-                ...exact,
-                READER_ROLE: role(
-                  "release-deployer-role",
-                  phase === "dev" ? "prd" : "dev",
-                  targetAccount,
-                ),
-              },
-              false,
-            ],
             [
               {
                 ...exact,
@@ -468,7 +487,7 @@ test(
       assert.match(download.if, /^env\.PHASE == 'dev' &&/);
       const prdReader = step("artifact", "Assume the prd reader");
       assert.equal(prdReader.if, "env.PHASE == 'prd'");
-      assert.match(prdReader.with["role-to-assume"], /env\.READER_ROLE/);
+      assert.match(prdReader.with["role-to-assume"], /env\.DEPLOYER_ROLE/);
       for (const publish of workflow.jobs.artifact.steps.filter((s) =>
         s.with?.["role-to-assume"]?.includes("env.PUBLISHER_ROLE"),
       )) {
@@ -683,7 +702,7 @@ test(
       );
       assert.match(
         step("artifact", "Assume the dev reader only").with["role-to-assume"],
-        /env\.READER_ROLE/,
+        /env\.DEPLOYER_ROLE/,
       );
       assert.match(
         step("artifact", "Resume the dev publisher").with["role-to-assume"],
