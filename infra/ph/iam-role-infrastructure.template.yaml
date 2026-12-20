@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: Phase-scoped CloudFormation role to update an existing Yomawari CloudFront distribution.
+Description: Phase-scoped CloudFormation role for Yomawari application infrastructure.
 
 Parameters:
   Phase:
@@ -14,25 +14,46 @@ Parameters:
     Type: String
     Default: ""
     AllowedPattern: "^([A-Z0-9]{1,32})?$"
-    Description: Literal DistributionId from the existing CloudFront stack for this Phase.
+    Description: Optional literal DistributionId from the existing CloudFront stack for this Phase.
+
+  ArtifactsBucketName:
+    Type: String
+    Default: ""
+    AllowedPattern: "^([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])?$"
+    Description: Optional shared artifact bucket output, required with ApiCreationArtifactTag.
+  ApiCreationArtifactTag:
+    Type: String
+    Default: ""
+    AllowedPattern: "^([A-Za-z0-9][A-Za-z0-9._-]{0,127})?$"
+    Description: Optional tag of the verified API ZIP already published for first function creation.
 
 Rules:
-  RequireExistingDistributionId:
-    RuleCondition: !Equals [!Ref IncludeInfrastructureExecutionRole, "true"]
+  RequirePairedApiCreationArtifactInputs:
     Assertions:
-      - Assert: !Not [!Equals [!Ref DistributionId, ""]]
-        AssertDescription: Supply the existing same-Phase CloudFront distribution ID when opting in.
+      - Assert: !Or
+          - !And
+            - !Equals [!Ref ArtifactsBucketName, ""]
+            - !Equals [!Ref ApiCreationArtifactTag, ""]
+          - !And
+            - !Not [!Equals [!Ref ArtifactsBucketName, ""]]
+            - !Not [!Equals [!Ref ApiCreationArtifactTag, ""]]
+        AssertDescription: Supply both the shared artifact bucket and verified tag, or leave both empty.
 
 Conditions:
   CreateInfrastructureExecutionRole: !Equals [!Ref IncludeInfrastructureExecutionRole, "true"]
+  HasExistingDistribution: !Not [!Equals [!Ref DistributionId, ""]]
+  HasApiCreationArtifact: !Not [!Equals [!Ref ApiCreationArtifactTag, ""]]
 
 Resources:
+  # Restrict callers to reviewed Phase stacks and require the exact
+  # cloudformation:RoleArn on every write: CloudFormation retains the role.
+  # The API runtime IAM role and KMS key have a separate owner-controlled path.
   InfrastructureExecutionRole:
     Type: AWS::IAM::Role
     Condition: CreateInfrastructureExecutionRole
     Properties:
       RoleName: !Sub eve-yomawari-${Phase}-infra-cfn-role
-      Description: Update one existing Yomawari CloudFront distribution through CloudFormation.
+      Description: Create and configure the Phase table, API function, and API log group; update the configured existing distribution.
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -41,35 +62,172 @@ Resources:
               Service: cloudformation.amazonaws.com
             Action: sts:AssumeRole
       Policies:
-        - PolicyName: ExistingDistributionUpdate
+        - PolicyName: PhaseApplicationInfrastructure
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
-              - Sid: ReadExistingDistribution
+              - Sid: CreatePhaseTable
+                Effect: Allow
+                Action: dynamodb:CreateTable
+                Resource: !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/eve-yomawari-${Phase}-table
+                Condition:
+                  StringEquals:
+                    aws:RequestTag/Owner: eve
+                    aws:RequestTag/Service: yomawari
+              - Sid: ConfigurePhaseTable
                 Effect: Allow
                 Action:
-                  - cloudfront:GetDistribution
-                  - cloudfront:GetDistributionConfig
-                  - cloudfront:ListTagsForResource
-                Resource: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${DistributionId}
+                  - dynamodb:UpdateTable
+                  - dynamodb:UpdateTimeToLive
+                  - dynamodb:UpdateContinuousBackups
+                Resource: !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/eve-yomawari-${Phase}-table
                 Condition:
                   StringEquals:
                     aws:ResourceTag/Owner: eve
                     aws:ResourceTag/Service: yomawari
-                    aws:ResourceTag/Phase: !Ref Phase
-              # Select the existing same-Phase stack output. An untagged
-              # distribution must be bootstrapped separately; this role cannot tag.
-              # UpdateDistribution can change the whole distribution config,
-              # so only a reviewed infrastructure update may use this role.
-              - Sid: UpdateExistingDistribution
+              - Sid: ReadPhaseTableConfiguration
                 Effect: Allow
-                Action: cloudfront:UpdateDistribution
-                Resource: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${DistributionId}
+                Action:
+                  - dynamodb:DescribeTable
+                  - dynamodb:DescribeTimeToLive
+                  - dynamodb:DescribeContinuousBackups
+                  - dynamodb:DescribeContributorInsights
+                  - dynamodb:DescribeKinesisStreamingDestination
+                  - dynamodb:GetResourcePolicy
+                  - dynamodb:ListTagsOfResource
+                Resource: !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/eve-yomawari-${Phase}-table
+              - Sid: CreatePhaseApiFunction
+                Effect: Allow
+                Action: lambda:CreateFunction
+                Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api
+                Condition:
+                  StringEquals:
+                    aws:RequestTag/Owner: eve
+                    aws:RequestTag/Service: yomawari
+              - Sid: ConfigurePhaseApiFunction
+                Effect: Allow
+                Action:
+                  - lambda:PutFunctionConcurrency
+                  - lambda:UpdateFunctionConfiguration
+                Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api
                 Condition:
                   StringEquals:
                     aws:ResourceTag/Owner: eve
                     aws:ResourceTag/Service: yomawari
-                    aws:ResourceTag/Phase: !Ref Phase
+              - Sid: ReadPhaseApiFunctionConfiguration
+                Effect: Allow
+                Action:
+                  - lambda:GetFunction
+                  - lambda:GetFunctionCodeSigningConfig
+                  - lambda:GetFunctionRecursionConfig
+                  - lambda:GetFunctionScalingConfig
+                  - lambda:GetRuntimeManagementConfig
+                Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api
+              - Sid: CreatePhaseApiLogGroup
+                Effect: Allow
+                Action: logs:CreateLogGroup
+                Resource:
+                  - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/eve-yomawari-${Phase}-api
+                  - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/eve-yomawari-${Phase}-api:*
+                Condition:
+                  StringEquals:
+                    aws:RequestTag/Owner: eve
+                    aws:RequestTag/Service: yomawari
+              - Sid: ConfigurePhaseApiLogGroup
+                Effect: Allow
+                Action: logs:PutRetentionPolicy
+                Resource:
+                  - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/eve-yomawari-${Phase}-api
+                  - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/eve-yomawari-${Phase}-api:*
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/Owner: eve
+                    aws:ResourceTag/Service: yomawari
+              - Sid: ReadPhaseApiLogGroupConfiguration
+                Effect: Allow
+                Action:
+                  - logs:GetDataProtectionPolicy
+                  - logs:ListTagsForResource
+                Resource:
+                  - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/eve-yomawari-${Phase}-api
+                  - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/eve-yomawari-${Phase}-api:*
+              # The native log-group handler uses this listing API. It cannot
+              # be restricted to a log-group ARN and does not read log events.
+              - Sid: DescribeLogGroupsOnlyInStackRegion
+                Effect: Allow
+                Action: logs:DescribeLogGroups
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
+              # The APIs also authorize tagging on create. Restrict recognized
+              # tag values without disallowing CloudFormation's system tags.
+              - Sid: TagPhaseAppResources
+                Effect: Allow
+                Action:
+                  - dynamodb:TagResource
+                  - lambda:TagResource
+                  - logs:TagResource
+                Resource:
+                  - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/eve-yomawari-${Phase}-table
+                  - !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api
+                  - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/eve-yomawari-${Phase}-api
+                  - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/eve-yomawari-${Phase}-api:*
+                Condition:
+                  StringEqualsIfExists:
+                    aws:RequestTag/Owner: eve
+                    aws:RequestTag/Service: yomawari
+              - Sid: PassOnlyPhaseApiRoleToLambda
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-${Phase}-api-role
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: lambda.amazonaws.com
+              # Infra updates must preserve the deployed code key. Code
+              # updates and immutable versions use the separate release role.
+              - !If
+                - HasApiCreationArtifact
+                - Sid: ReadVerifiedApiZipForCreation
+                  Effect: Allow
+                  Action: s3:GetObject
+                  Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactsBucketName}/yomawari/releases/${ApiCreationArtifactTag}/api.zip
+                  Condition:
+                    StringEquals:
+                      s3:ResourceAccount: !Ref AWS::AccountId
+                - !Ref AWS::NoValue
+        - !If
+          - HasExistingDistribution
+          - PolicyName: ExistingDistributionUpdate
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Sid: ReadExistingDistribution
+                  Effect: Allow
+                  Action:
+                    - cloudfront:GetDistribution
+                    - cloudfront:GetDistributionConfig
+                    - cloudfront:ListTagsForResource
+                  Resource: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${DistributionId}
+                  Condition:
+                    StringEquals:
+                      aws:ResourceTag/Owner: eve
+                      aws:ResourceTag/Service: yomawari
+                      aws:ResourceTag/Phase: !Ref Phase
+                # Select the existing same-Phase stack output. An untagged
+                # distribution must be bootstrapped separately; this role cannot tag.
+                # UpdateDistribution can change the whole distribution config,
+                # so only a reviewed infrastructure update may use this role.
+                - Sid: UpdateExistingDistribution
+                  Effect: Allow
+                  Action: cloudfront:UpdateDistribution
+                  Resource: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${DistributionId}
+                  Condition:
+                    StringEquals:
+                      aws:ResourceTag/Owner: eve
+                      aws:ResourceTag/Service: yomawari
+                      aws:ResourceTag/Phase: !Ref Phase
+          - !Ref AWS::NoValue
       Tags:
         - Key: Owner
           Value: eve
@@ -79,5 +237,5 @@ Resources:
 Outputs:
   InfrastructureExecutionRoleArn:
     Condition: CreateInfrastructureExecutionRole
-    Description: ARN of the infrastructure service role for the configured distribution.
+    Description: ARN of the Phase infrastructure CloudFormation service role.
     Value: !GetAtt InfrastructureExecutionRole.Arn
