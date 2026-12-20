@@ -12,6 +12,9 @@ it("links to the cloud map and its licences without requiring a session", () => 
       .getAllByRole("link", { name: "Launch Intel Map" })
       .map((link) => link.getAttribute("href")),
   ).toEqual(["/map", "/map"]);
+  expect(screen.getByRole("link", { name: "GitHub" }).getAttribute("href")).toBe(
+    "https://github.com/4moda/yomawari",
+  );
   expect(screen.getByRole("link", { name: "About and licences" }).getAttribute("href")).toBe(
     "/map#/about",
   );

@@ -9,7 +9,7 @@
 
 クラウド版では `/` は紹介ページ、`/map` は Intel Map です。自動起動を選んだブラウザでは、ハッシュのない `/` を開いたときだけ `/map` へ移動します。地図のロゴからは `/#home` に戻り、自動起動を解除できます。EVE SSO のコールバックは成功・失敗ともに `/map` へ戻します。設定と About は `/map#/settings`、`/map#/about` で開きます。
 
-S3 には `web.zip` の `index.html` と `map` を同じ内容で置きます。拡張子のない `map` にも `Content-Type: text/html; charset=utf-8` を指定します。Windows 版は `build:desktop` で紹介ページを除き、`/` で Intel Map を開きます。
+公開 URL は https://intel.evetool.space/ です。`index.html` は紹介ページの本文をビルド時に生成し、検索と共有の対象にします。`map.html` は `noindex` を指定して Web ZIP に `map` として格納します。開発環境は CloudFront で `X-Robots-Tag: noindex` を返します。拡張子のない `map` にも `Content-Type: text/html; charset=utf-8` を指定します。Windows 版は `build:desktop` で紹介ページを除き、`/` で Intel Map を開きます。
 
 ## Feed と Map/Intel
 

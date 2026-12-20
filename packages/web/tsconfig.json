@@ -6,5 +6,12 @@
     "resolveJsonModule": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "e2e", "vite.config.ts", "vitest.setup.ts", "playwright.config.ts"]
+  "include": [
+    "src",
+    "scripts/prerender.tsx",
+    "e2e",
+    "vite.config.ts",
+    "vitest.setup.ts",
+    "playwright.config.ts"
+  ]
 }
