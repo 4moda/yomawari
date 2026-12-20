@@ -1,6 +1,7 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import type { AuthApi } from "../../application/auth-api.port";
 import type { AuthState } from "../hooks/use-auth.hook";
 import { I18nProvider } from "../providers/i18n.provider";
 import { AccountStatus } from "./account-status.component";
@@ -16,6 +17,29 @@ const pilot = {
   },
 };
 const loggedOut = { loginAvailable: true, session: null };
+const rosterPilot = { ...pilot, rosterAvailable: true as const };
+
+function rosterApi() {
+  return {
+    me: vi.fn(() => Promise.resolve({ kind: "ok" as const, value: rosterPilot })),
+    logout: vi.fn(() => Promise.resolve({ kind: "ok" as const, value: undefined })),
+    roster: vi.fn(() =>
+      Promise.resolve({
+        kind: "ok" as const,
+        value: {
+          activeCharacterId: pilot.session.characterId,
+          characters: [
+            { characterId: 91000002, characterName: "Second Pilot" },
+            { characterId: pilot.session.characterId, characterName: pilot.session.characterName },
+          ],
+        },
+      }),
+    ),
+    startAddCharacter: vi.fn(() =>
+      Promise.resolve({ kind: "error" as const, code: "internal" as const }),
+    ),
+  } satisfies AuthApi;
+}
 
 function show(state: AuthState, loggingOut = false, onLogOut = vi.fn(() => Promise.resolve(true))) {
   const { container } = render(
@@ -26,11 +50,16 @@ function show(state: AuthState, loggingOut = false, onLogOut = vi.fn(() => Promi
 }
 
 /** Logged in; the log out answers `ok` and, when it is true, shows the login link. */
-function Harness({ ok }: { ok: boolean }) {
-  const [state, setState] = useState<AuthState>({ status: "ok", value: pilot });
+function Harness({ ok, withRoster = false }: { ok: boolean; withRoster?: boolean }) {
+  const [state, setState] = useState<AuthState>({
+    status: "ok",
+    value: withRoster ? rosterPilot : pilot,
+  });
+  const [api] = useState(rosterApi);
   return (
     <AccountStatus
       state={state}
+      {...(withRoster ? { rosterApi: api } : {})}
       loggingOut={false}
       onLogOut={() => {
         if (ok) setState({ status: "ok", value: loggedOut });
@@ -96,6 +125,77 @@ describe("AccountStatus", () => {
 
     expect(document.activeElement).toBe(button);
   });
+
+  it("keeps the current portrait and actions in one disclosure without switching accounts", async () => {
+    const api = rosterApi();
+    render(
+      <AccountStatus
+        state={{ status: "ok", value: rosterPilot }}
+        rosterApi={api}
+        loggingOut={false}
+        onLogOut={vi.fn(() => Promise.resolve(true))}
+      />,
+      { wrapper: I18nProvider },
+    );
+    const trigger = screen.getByLabelText("Characters: Some Pilot");
+    expect(trigger.textContent).toBe("");
+    expect(trigger.querySelector("img")?.getAttribute("width")).toBe("28");
+    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
+    expect(api.roster).not.toHaveBeenCalled();
+
+    fireEvent.click(trigger);
+    const list = await screen.findByRole("list", { name: "Characters" });
+    await waitFor(() => {
+      expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    });
+    expect(within(list).getAllByRole("listitem")[0]?.textContent).toBe("Some PilotCurrent");
+    expect(list.querySelectorAll("img")).toHaveLength(2);
+    expect(within(list).queryByRole("button", { name: /switch/i })).toBeNull();
+    expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("#/settings");
+
+    const add = screen.getByRole("button", { name: "Add character" });
+    fireEvent.click(add);
+    expect((await screen.findByRole("alert")).textContent).toContain("Could not add the character");
+    expect(add.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(add);
+    await waitFor(() => {
+      expect(add.hasAttribute("disabled")).toBe(false);
+    });
+    expect(api.startAddCharacter).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers log out but no Settings route in the local switch preview", async () => {
+    render(
+      <AccountStatus
+        state={{ status: "ok", value: rosterPilot }}
+        rosterApi={rosterApi()}
+        switchPilot={{ generation: 0, onStarting: vi.fn() }}
+        loggingOut={false}
+        onLogOut={vi.fn(() => Promise.resolve(true))}
+      />,
+      { wrapper: I18nProvider },
+    );
+    fireEvent.click(screen.getByLabelText("Characters: Some Pilot"));
+    expect(await screen.findByRole("button", { name: "Log out" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
+  });
+
+  it.each([true, false])(
+    "keeps focus on the expected control after roster logout returns %s",
+    async (ok) => {
+      render(<Harness ok={ok} withRoster />, { wrapper: I18nProvider });
+      fireEvent.click(screen.getByLabelText("Characters: Some Pilot"));
+      const logout = await screen.findByRole("button", { name: "Log out" });
+      await act(async () => {
+        fireEvent.click(logout);
+        await Promise.resolve();
+      });
+      expect(document.activeElement).toBe(
+        ok ? screen.getByRole("link", { name: "Log in with EVE Online" }) : logout,
+      );
+    },
+  );
 
   it.each<[string, AuthState]>([
     ["while loading", { status: "loading" }],

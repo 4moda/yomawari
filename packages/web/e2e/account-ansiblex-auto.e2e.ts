@@ -80,6 +80,7 @@ test("automates Ansiblex for an unselected character with verified zero while th
     posts.filter((candidate) => /\/active-character$|\/jump-bridges\/sync$/.test(candidate)),
   ).toEqual([]);
 
+  await page.getByLabel("Characters: Test Pilot").click();
   await page.getByRole("button", { name: "Log out", exact: true }).click();
   await expect(panel).toHaveCount(0);
   expect((await context.request.get(path)).status()).toBe(401);
