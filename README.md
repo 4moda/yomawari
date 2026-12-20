@@ -14,7 +14,7 @@ See recent kills and intel reports on a map of New Eden. Intel Deck follows your
 
 **Cloud** runs in your browser with no installation. **Local** runs the server on your PC and opens the map directly. The [Windows installer](packaging/windows/README.md) is still a prototype.
 
-Your browser reads chat logs locally. It sends candidate names to the server for identification. Chat messages stay on your device.
+Your browser reads chat logs locally. It sends candidate names to the server for identification. Chat messages stay on your device. The channel names you select are saved on the server as settings.
 
 ## Development
 
