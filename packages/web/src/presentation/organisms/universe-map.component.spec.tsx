@@ -441,7 +441,7 @@ describe("UniverseMap", () => {
       expect.stringMatching(/dots.*low/),
       expect.stringMatching(/dots.*null/),
     ]);
-    expect(paths[1]?.getAttribute("d")).toBe("M100 200L500 520");
+    expect(paths[1]?.getAttribute("d")).toBe("M100 200Q420 210 500 520");
     expect(paths[0]?.getAttribute("d")).toBe("M100 200L300 400.5M500 520L300 400.5");
   });
 
@@ -468,7 +468,9 @@ describe("UniverseMap", () => {
       />,
     );
 
-    expect(svg.querySelector("[class*=jump-bridges]")?.getAttribute("d")).toBe("M100 200L500 520");
+    expect(svg.querySelector("[class*=jump-bridges]")?.getAttribute("d")).toBe(
+      "M100 200Q420 210 500 520",
+    );
     expect(layer.getAttribute("transform")).toBe(moved);
   });
 

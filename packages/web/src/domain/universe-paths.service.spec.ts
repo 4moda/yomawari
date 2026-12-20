@@ -35,7 +35,7 @@ describe("universePaths", () => {
     expect(gates).toBe("");
   });
 
-  it("draws each jump bridge between two systems as one segment, like a gate", () => {
+  it("draws each jump bridge between two systems as one quadratic curve", () => {
     const { jumpBridges } = universePaths(
       [
         { id: 1, x: 10, y: 20.5, band: "high" },
@@ -49,7 +49,21 @@ describe("universePaths", () => {
       ],
     );
 
-    expect(jumpBridges).toBe("M10 20.5L50 60M30 40L50 60");
+    expect(jumpBridges).toBe("M10 20.5Q44.8125 25.25 50 60M30 40Q47.5 42.5 50 60");
+  });
+
+  it("bows away from a straight chain of gates on the same side in either direction", () => {
+    const systems = [0, 40, 80].map((x) => ({ id: x + 1, x, y: 10, band: "high" as const }));
+    const gates = [
+      { from: 1, to: 41 },
+      { from: 41, to: 81 },
+    ];
+    const forward = universePaths(systems, gates, [{ from: 1, to: 81 }]);
+    expect(forward.gates).toBe("M0 10L40 10M40 10L80 10");
+    expect(forward.jumpBridges).toBe("M0 10Q40 -20 80 10");
+    expect(universePaths(systems, gates, [{ from: 81, to: 1 }]).jumpBridges).toBe(
+      "M80 10Q40 -20 0 10",
+    );
   });
 
   it("leaves out a jump bridge with an end that is not on the map", () => {

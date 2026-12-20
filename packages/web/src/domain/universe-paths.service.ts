@@ -30,7 +30,7 @@ export interface MapSystem {
 export interface UniversePaths {
   /** One `M x y L x y` segment per gate. */
   gates: string;
-  /** One segment per Ansiblex jump bridge, in the same form as a gate. */
+  /** One quadratic curve per Ansiblex jump bridge. */
   jumpBridges: string;
   /** One zero-length segment (`M x y h0`) per system; a round cap draws it as a dot. */
   dots: Record<MapBand, string>;
@@ -42,14 +42,31 @@ interface Link {
   to: number;
 }
 
-/** One `M x y L x y` segment per link whose two ends are both in `byId`; the others are left out. */
-function segments(byId: ReadonlyMap<number, MapSystem>, links: readonly Link[]): string {
+function bridgeCurve(a: MapSystem, b: MapSystem): string {
+  // Bow upward (right for vertical links), independent of the order of the two ends.
+  // The midpoint of a quadratic curve moves half as far as its control point.
+  const leftToRight = a.x < b.x || (a.x === b.x && a.y < b.y);
+  const bend = leftToRight ? -0.375 : 0.375;
+  const cx = (a.x + b.x) / 2 - (b.y - a.y) * bend;
+  const cy = (a.y + b.y) / 2 + (b.x - a.x) * bend;
+  return `M${String(a.x)} ${String(a.y)}Q${String(cx)} ${String(cy)} ${String(b.x)} ${String(b.y)}`;
+}
+
+function segments(
+  byId: ReadonlyMap<number, MapSystem>,
+  links: readonly Link[],
+  kind: "gate" | "bridge",
+): string {
   const lines: string[] = [];
   for (const { from, to } of links) {
     const a = byId.get(from);
     const b = byId.get(to);
     if (a !== undefined && b !== undefined) {
-      lines.push(`M${String(a.x)} ${String(a.y)}L${String(b.x)} ${String(b.y)}`);
+      lines.push(
+        kind === "bridge"
+          ? bridgeCurve(a, b)
+          : `M${String(a.x)} ${String(a.y)}L${String(b.x)} ${String(b.y)}`,
+      );
     }
   }
   return lines.join("");
@@ -69,8 +86,8 @@ export function universePaths(
   const dots: Record<MapBand, string[]> = { high: [], low: [], null: [] };
   for (const { x, y, band } of systems) dots[band].push(`M${String(x)} ${String(y)}h0`);
   return {
-    gates: segments(byId, gates),
-    jumpBridges: segments(byId, jumpBridges),
+    gates: segments(byId, gates, "gate"),
+    jumpBridges: segments(byId, jumpBridges, "bridge"),
     dots: { high: dots.high.join(""), low: dots.low.join(""), null: dots.null.join("") },
   };
 }
