@@ -181,9 +181,15 @@ jobs:
       AWS_CLI_AUTO_PROMPT: "off"
       AWS_IGNORE_CONFIGURED_ENDPOINT_URLS: "true"
     steps:
-      - name: Validate the Phase role configuration
+      - name: Validate the Phase role configuration and bootstrap reservation
         shell: bash
+        env:
+          RESERVED_TAG: ${{ vars.DEV_API_BOOTSTRAP_ARTIFACT_TAG }}
         run: |
+          if [[ -n "$RESERVED_TAG" && ( "$ARTIFACT_TAG" == "$RESERVED_TAG" || "$RELEASE_TAG" == "$RESERVED_TAG" ) ]]; then
+            echo "The artifact is reserved for first dev API creation. Clear the reservation after verifying that creation before ordinary staging." >&2
+            exit 1
+          fi
           if [[ ! "$EXPECTED_AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ||
             "$DEPLOYER_ROLE_ARN" != "arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/eve-yomawari-$PHASE-release-deployer-role" ]]; then
             echo "The deployment Environment needs the exact Phase account and release role." >&2
@@ -388,43 +394,33 @@ jobs:
       AWS_CLI_AUTO_PROMPT: "off"
       AWS_IGNORE_CONFIGURED_ENDPOINT_URLS: "true"
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
       # The owner opts in only after binding the service role to this fresh
       # archive. Reuse the successful publication job; never rerun its PUTs.
       - name: Require the owner-selected first archive and exact dev configuration
         id: configuration
         shell: bash
         env:
-          ALLOWED_TAG: ${{ vars.DEV_API_BOOTSTRAP_ARTIFACT_TAG }}
+          RESERVED_TAG: ${{ vars.DEV_API_BOOTSTRAP_ARTIFACT_TAG }}
+          FOUNDATION_ROLE_ARN: ${{ vars.DEV_FOUNDATION_CFN_ROLE_ARN }}
           WEB_ORIGIN: ${{ vars.DEV_WEB_ORIGIN }}
           EVE_CLIENT_ID: ${{ vars.DEV_EVE_SSO_CLIENT_ID }}
         run: |
-          if [[ "$ALLOWED_TAG" != "$RELEASE_TAG" || "$RELEASE_TAG" != "$ARTIFACT_TAG" ||
-            ! "$EXPECTED_AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ||
-            "$READER_ROLE_ARN" != "arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/eve-yomawari-dev-release-deployer-role" ||
-            "$INFRA_ROLE_ARN" != "arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/eve-yomawari-dev-infra-deployer-role" ]]; then
-            echo "The dev Environment needs the designated exact archive, account, and both dev role ARNs." >&2
+          if [[ "$RELEASE_TAG" != "$ARTIFACT_TAG" ]]; then
+            echo "First dev API creation needs the exact designated original artifact tag." >&2
             exit 1
           fi
-          if [[ ! "$EVE_CLIENT_ID" =~ ^[^[:space:][:cntrl:]:]+$ ]] ||
-            ! node -e 'try {
-              const input = process.env.WEB_ORIGIN;
-              const url = new URL(input);
-              if (url.protocol !== "https:" || (input !== url.origin && input !== url.origin + "/")) process.exit(1);
-            } catch { process.exit(1); }'; then
-            echo "Set the public dev HTTPS web origin and EVE SSO client ID in the dev Environment." >&2
-            exit 1
-          fi
+          node .github/scripts/validate-dev-api-bootstrap.mjs
           {
             printf 'key=yomawari/releases/%s/api.zip\n' "$ARTIFACT_TAG"
             printf 'execution-role=arn:aws:iam::%s:role/eve-yomawari-dev-infra-cfn-role\n' "$EXPECTED_AWS_ACCOUNT_ID"
             printf 'function-arn=arn:aws:lambda:%s:%s:function:eve-yomawari-dev-api\n' "$AWS_REGION" "$EXPECTED_AWS_ACCOUNT_ID"
             printf 'runtime-role=arn:aws:iam::%s:role/eve-yomawari-dev-api-role\n' "$EXPECTED_AWS_ACCOUNT_ID"
           } >>"$GITHUB_OUTPUT"
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
 
       # Reuse release read access for the existing archive. The infra caller does not get S3 access.
       - name: Assume dev release role for artifact reads
@@ -488,6 +484,7 @@ jobs:
       - name: Verify exact dev prerequisites and native absence of the target
         shell: bash
         env:
+          FOUNDATION_ROLE_ARN: ${{ vars.DEV_FOUNDATION_CFN_ROLE_ARN }}
           EXECUTION_ROLE: ${{ steps.configuration.outputs.execution-role }}
           FUNCTION_ARN: ${{ steps.configuration.outputs.function-arn }}
           RUNTIME_ROLE: ${{ steps.configuration.outputs.runtime-role }}
@@ -545,15 +542,14 @@ jobs:
           fi
           table_name=eve-yomawari-dev-table
           table_arn="arn:aws:dynamodb:$AWS_REGION:$EXPECTED_AWS_ACCOUNT_ID:table/$table_name"
-          foundation_role="$(jq -r '.RoleARN // empty' <<<"$kms")"
           key_arn="$(jq -r '[.Outputs[] | select(.OutputKey == "SessionRefreshTokenKeyArn") | .OutputValue] | select(length == 1) | .[0]' <<<"$kms")"
           if [[ ! "$key_arn" =~ ^arn:aws:kms:$AWS_REGION:$EXPECTED_AWS_ACCOUNT_ID:key/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] ||
             ! jq -e --arg name "$table_name" --arg arn "$table_arn" --arg role "$EXECUTION_ROLE" '
               .RoleARN == $role and
               ([.Outputs[] | select(.OutputKey == "TableName") | .OutputValue] == [$name]) and
               ([.Outputs[] | select(.OutputKey == "TableArn") | .OutputValue] == [$arn])' <<<"$table" >/dev/null ||
-            [[ ! "$foundation_role" =~ ^arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/[A-Za-z0-9_+=,.@/-]+$ ]] ||
-            ! jq -e --arg role "$RUNTIME_ROLE" --arg key "$key_arn" --arg foundation "$foundation_role" '
+            ! jq -e --arg role "$FOUNDATION_ROLE_ARN" '.RoleARN == $role' <<<"$kms" >/dev/null ||
+            ! jq -e --arg role "$RUNTIME_ROLE" --arg key "$key_arn" --arg foundation "$FOUNDATION_ROLE_ARN" '
               .RoleARN == $foundation and
               ([.Outputs[] | select(.OutputKey == "ApiExecutionRoleArn") | .OutputValue] == [$role]) and
               ([.Parameters[] | select(.ParameterKey == "SessionRefreshTokenKeyArn") | .ParameterValue] == [$key])' <<<"$runtime" >/dev/null; then

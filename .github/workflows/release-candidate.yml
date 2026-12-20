@@ -22,6 +22,10 @@ on:
         required: true
       DEV_SHARED_S3_STACK_NAME:
         required: true
+      DEV_RELEASE_DEPLOYER_ROLE_ARN:
+        required: false
+      DEV_INFRA_DEPLOYER_ROLE_ARN:
+        required: false
     outputs:
       receipt:
         description: Original ZIP digests for the same trusted workflow run.
@@ -225,22 +229,29 @@ jobs:
             exit 1
           fi
 
-      - name: Check the owner-selected bootstrap tag before publication
-        if: inputs.bootstrap_only
-        shell: bash
-        env:
-          ALLOWED_TAG: ${{ vars.DEV_API_BOOTSTRAP_ARTIFACT_TAG }}
-        run: |
-          if [[ "$ALLOWED_TAG" != "$RELEASE_TAG" ]]; then
-            echo "The dev Environment must designate this exact fresh snapshot before publication." >&2
-            exit 1
-          fi
-
       # This checkout provides only the trusted publisher, never the tag's code.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+
+      - name: Check bootstrap reservation and configuration before publication
+        shell: bash
+        env:
+          BOOTSTRAP_ONLY: ${{ inputs.bootstrap_only }}
+          RESERVED_TAG: ${{ vars.DEV_API_BOOTSTRAP_ARTIFACT_TAG }}
+          READER_ROLE_ARN: ${{ secrets.DEV_RELEASE_DEPLOYER_ROLE_ARN }}
+          INFRA_ROLE_ARN: ${{ secrets.DEV_INFRA_DEPLOYER_ROLE_ARN }}
+          FOUNDATION_ROLE_ARN: ${{ vars.DEV_FOUNDATION_CFN_ROLE_ARN }}
+          WEB_ORIGIN: ${{ vars.DEV_WEB_ORIGIN }}
+          EVE_CLIENT_ID: ${{ vars.DEV_EVE_SSO_CLIENT_ID }}
+        run: |
+          if [[ "$BOOTSTRAP_ONLY" == true ]]; then
+            node .github/scripts/validate-dev-api-bootstrap.mjs
+          elif [[ -n "$RESERVED_TAG" && "$RELEASE_TAG" == "$RESERVED_TAG" ]]; then
+            echo "This tag is reserved for first dev API creation, not ordinary publication." >&2
+            exit 1
+          fi
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
 
       - name: Download the exact artifact from this run

@@ -53,11 +53,12 @@ const common = {
   RELEASE_TAG: tag,
   ARTIFACT_TAG: tag,
   RELEASE_COMMIT: commit,
-  ALLOWED_TAG: tag,
+  RESERVED_TAG: tag,
   BUCKET: bucket,
   EXPECTED_AWS_ACCOUNT_ID: account,
   READER_ROLE_ARN: releaseRole,
   INFRA_ROLE_ARN: deployerRole,
+  FOUNDATION_ROLE_ARN: foundationRole,
   EXECUTION_ROLE: executionRole,
   RUNTIME_ROLE: runtimeRole,
   FUNCTION_ARN: lambdaArn,
@@ -342,19 +343,68 @@ test(
           result.outputs,
           `receipt=${JSON.stringify(receipt)}\nartifact-bucket=${bucket}\n`,
         );
-        const gate = findStep(publication.jobs.publish.steps, "Check the owner");
+        const publishSteps = publication.jobs.publish.steps;
+        const gate = findStep(publishSteps, "Check bootstrap reservation");
+        assert.ok(
+          publishSteps.indexOf(gate) <
+            publishSteps.findIndex((step) => step.run?.includes("s3api put-object")),
+        );
         assert.equal((await run(gate)).status, 0);
-        assert.notEqual((await run(gate, { ALLOWED_TAG: "" })).status, 0);
-        const config = steps[0];
+        for (const env of [
+          { RESERVED_TAG: "" },
+          { RESERVED_TAG: tag + "9" },
+          { INFRA_ROLE_ARN: "" },
+          { INFRA_ROLE_ARN: releaseRole },
+          { READER_ROLE_ARN: "" },
+          { READER_ROLE_ARN: deployerRole },
+          { FOUNDATION_ROLE_ARN: "" },
+          { FOUNDATION_ROLE_ARN: foundationRole.replace(account, "000000000000") },
+          { WEB_ORIGIN: "" },
+          { WEB_ORIGIN: "http://dev.example.invalid" },
+          { EVE_CLIENT_ID: "" },
+          { EVE_CLIENT_ID: "invalid:client" },
+        ]) {
+          const failed = await run(gate, env);
+          assert.notEqual(failed.status, 0, JSON.stringify(env));
+          assert.deepEqual(failed.calls, []);
+        }
+        const config = steps.find((step) => step.id === "configuration");
         assert.equal((await run(config)).status, 0);
         assert.notEqual((await run(config, { INFRA_ROLE_ARN: releaseRole })).status, 0);
         assert.notEqual(
           (await run(config, { WEB_ORIGIN: "https://user:secret@example.invalid" })).status,
           0,
         );
-        assert.notEqual((await run(config, { ALLOWED_TAG: tag + "9" })).status, 0);
+        assert.notEqual((await run(config, { RESERVED_TAG: tag + "9" })).status, 0);
       },
     );
+
+    await t.test("keeps ordinary publication and staging off the reserved tag", async () => {
+      const publish = findStep(publication.jobs.publish.steps, "Check bootstrap reservation");
+      const stage = findStep(reusable.jobs.stage.steps, "Validate the Phase role configuration");
+      const normal = {
+        BOOTSTRAP_ONLY: "false",
+        DEPLOYER_ROLE_ARN: releaseRole,
+        INFRA_ROLE_ARN: "",
+        FOUNDATION_ROLE_ARN: "",
+        WEB_ORIGIN: "",
+        EVE_CLIENT_ID: "",
+      };
+      const snapshotAsFormalArtifact = { RELEASE_TAG: "v0.1.0", ARTIFACT_TAG: tag };
+      assert.notEqual((await run(publish, normal)).status, 0);
+      assert.notEqual((await run(stage, normal)).status, 0);
+      assert.notEqual((await run(stage, { ...normal, ...snapshotAsFormalArtifact })).status, 0);
+      assert.equal((await run(publish, { ...normal, RESERVED_TAG: "" })).status, 0);
+      assert.equal(
+        (await run(stage, { ...normal, ...snapshotAsFormalArtifact, RESERVED_TAG: "" })).status,
+        0,
+      );
+      assert.equal((await run(publish, { ...normal, RELEASE_TAG: tag + "9" })).status, 0);
+      assert.equal(
+        (await run(stage, { ...normal, RELEASE_TAG: tag + "9", ARTIFACT_TAG: tag + "9" })).status,
+        0,
+      );
+    });
 
     await t.test(
       "accepts only native absence and the actual owner-checked API archive",
@@ -422,6 +472,17 @@ test(
             MOCK_KMS: stack("eve-yomawari-dev-kms-key", executionRole, {
               SessionRefreshTokenKeyArn: kms,
             }),
+          },
+          {
+            MOCK_KMS: stack("eve-yomawari-dev-kms-key", executionRole, {
+              SessionRefreshTokenKeyArn: kms,
+            }),
+            MOCK_RUNTIME: stack(
+              "eve-yomawari-dev-iam-role-api",
+              executionRole,
+              { ApiExecutionRoleArn: runtimeRole },
+              { SessionRefreshTokenKeyArn: kms },
+            ),
           },
           {
             MOCK_KMS: stack(

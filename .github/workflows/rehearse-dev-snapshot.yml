@@ -7,6 +7,8 @@ on:
         description: Fresh vX.Y.Z-snapshot.N tag to publish (no alias or traffic changes)
         type: string
         required: true
+      # Clear the owner reservation only after successful first creation and
+      # before ordinary staging. This workflow never modifies the reservation.
       bootstrap_only:
         description: Create the first private dev API function only; do not stage a numbered version
         type: boolean
@@ -26,6 +28,8 @@ jobs:
       DEV_AWS_ACCOUNT_ID: ${{ secrets.DEV_AWS_ACCOUNT_ID }}
       DEV_ARTIFACT_PUBLISHER_ROLE_ARN: ${{ secrets.DEV_ARTIFACT_PUBLISHER_ROLE_ARN }}
       DEV_SHARED_S3_STACK_NAME: ${{ secrets.DEV_SHARED_S3_STACK_NAME }}
+      DEV_RELEASE_DEPLOYER_ROLE_ARN: ${{ secrets.DEV_RELEASE_DEPLOYER_ROLE_ARN }}
+      DEV_INFRA_DEPLOYER_ROLE_ARN: ${{ secrets.DEV_INFRA_DEPLOYER_ROLE_ARN }}
     with:
       phase: dev
       release_tag: ${{ inputs.release_tag }}
