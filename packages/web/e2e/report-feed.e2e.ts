@@ -229,6 +229,28 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
   await page.clock.runFor(11_000);
   await expect(feed.locator("li[data-fresh]")).toHaveCount(0);
   await expect(page).toHaveScreenshot("report-feed-min-width.png", { fullPage: true });
+
+  // Let the map receive both reports before the location needed for the saved distance limit.
+  await feed.getByRole("combobox", { name: "Distance" }).selectOption("1");
+  const amarr = report(30002187, nobody, side(80, [27], 30));
+  await page.route("**/killmails/v1/latest.json", (route) =>
+    route.fulfill({ json: latestFile([jita, amarr]) }),
+  );
+  let release = () => {};
+  const location = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/v1/characters/*/location", async (route) => {
+    await location;
+    await route.fallback();
+  });
+  await page.reload();
+  await expect(map.locator('[data-system="30000142"]')).toHaveCount(1);
+  await expect(rows).toHaveCount(0);
+  await expect(feed).toHaveScreenshot("report-feed-awaiting-location.png");
+  release();
+  await expect(rows).toHaveText(["Jita"]);
+  await expect(feed).toContainText("Showing 1 of 2");
 });
 
 // The feed's own window (ADR 0016). Playwright never delivers what a new window loads while any

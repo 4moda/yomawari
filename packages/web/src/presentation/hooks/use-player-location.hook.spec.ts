@@ -53,6 +53,25 @@ describe("usePlayerLocation", () => {
     vi.restoreAllMocks();
   });
 
+  it("waits for the first observation, even when it ends without a location", async () => {
+    const api = fakeApi(unavailable);
+    const { result, rerender } = renderHook(
+      (ready: boolean) =>
+        usePlayerLocation({ characterId: 91000001, folder: null, ready, systems: null }),
+      {
+        initialProps: false,
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(LocationApiProvider, { api, children }),
+      },
+    );
+    expect(result.current.pending).toBe(true);
+    rerender(true);
+    expect(result.current.pending).toBe(true);
+    await wait(0);
+    expect(result.current.pending).toBe(false);
+    expect(result.current.location.status).toBe("unknown");
+  });
+
   it("asks at once and then every five minutes, following the character", async () => {
     const api = fakeApi(jita, perimeter);
     const { result } = show(api);

@@ -316,7 +316,7 @@ export function AppPage({
     <ReportFeed
       reports={mapReports}
       systems={systemsById}
-      distances={distances}
+      distances={location.pending ? undefined : distances}
       noGates={noGates}
       onOpen={openFromFeed}
       filter={feedFilter}
