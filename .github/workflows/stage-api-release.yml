@@ -285,6 +285,7 @@ jobs:
           # The native Version guard checks the bytes loaded by Lambda from S3.
           if ! aws cloudformation create-stack --stack-name "$stack" --role-arn "$execution_role" \
               --template-body file://infra/ph/lambda-version-api.template.yaml \
+              --tags Key=Owner,Value=eve Key=Service,Value=yomawari \
               --parameters "file://$RUNNER_TEMP/api-stage-version-parameters.json" > /dev/null 2>&1 ||
             ! aws cloudformation wait stack-create-complete --stack-name "$stack" > /dev/null 2>&1; then
             echo "The Phase version stack did not complete. Reconcile before retrying." >&2
