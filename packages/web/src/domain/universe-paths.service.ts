@@ -46,7 +46,7 @@ function bridgeCurve(a: MapSystem, b: MapSystem): string {
   // Bow upward (right for vertical links), independent of the order of the two ends.
   // The midpoint of a quadratic curve moves half as far as its control point.
   const leftToRight = a.x < b.x || (a.x === b.x && a.y < b.y);
-  const bend = leftToRight ? -0.375 : 0.375;
+  const bend = leftToRight ? -0.3 : 0.3;
   const cx = (a.x + b.x) / 2 - (b.y - a.y) * bend;
   const cy = (a.y + b.y) / 2 + (b.x - a.x) * bend;
   return `M${String(a.x)} ${String(a.y)}Q${String(cx)} ${String(cy)} ${String(b.x)} ${String(b.y)}`;

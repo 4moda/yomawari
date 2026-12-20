@@ -389,7 +389,7 @@ describe("AppPage", () => {
     });
     const paths = [...map.querySelectorAll("path")];
     expect(paths[1]?.getAttribute("class")).toMatch(/jump-bridges/);
-    expect(paths[1]?.getAttribute("d")).toBe("M100 200Q110 192.5 120 200");
+    expect(paths[1]?.getAttribute("d")).toBe("M100 200Q110 194 120 200");
   });
 
   it("asks for no location while logged out", async () => {
