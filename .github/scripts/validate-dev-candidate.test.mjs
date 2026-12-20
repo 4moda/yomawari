@@ -103,28 +103,35 @@ test("rejects unsafe destinations, a tag with a newline, and mismatched provenan
   await assert.rejects(validateDevCandidate({ ...options, bucketOwner: "123" }), /account ID/);
 });
 
-test("rejects invalid proofs without returning an immutable object identity", async (t) => {
+test("rejects missing or mismatched checksum proofs", async (t) => {
   const { options } = await fixture(t);
   const plan = await validateDevCandidate(options);
   for (const response of [
-    { VersionId: "null", ChecksumSHA256: apiChecksum },
-    { VersionId: "version-1", ChecksumSHA256: webChecksum },
-    { ChecksumSHA256: apiChecksum },
-    { VersionId: "version-1\n", ChecksumSHA256: apiChecksum },
+    null,
+    {},
+    { VersionId: "version-1" },
+    { ChecksumSHA256: webChecksum },
+    { ChecksumSHA256: `${apiChecksum}\n` },
   ]) {
-    assert.throws(() => verifyPutProof(plan, "api", response), /matching checksum or version ID/);
+    assert.throws(() => verifyPutProof(plan, "api", response), /matching SHA256 checksum/);
   }
+  assert.throws(() => verifyPutProof(plan, "other", {}), /Unknown candidate/);
+  assert.throws(
+    () =>
+      verifyPutProof({ ...plan, api: { ...plan.api, key: "other/api.zip" } }, "api", {
+        ChecksumSHA256: apiChecksum,
+      }),
+    /matching SHA256 checksum/,
+  );
 });
 
-test("returns the same receipt contract only when both object proofs verify", async (t) => {
+test("accepts null or absent S3 version IDs but receipts depend only on verified checksums", async (t) => {
   const { options } = await fixture(t);
   const plan = await validateDevCandidate(options);
-  const api = { VersionId: "api-version", ChecksumSHA256: apiChecksum };
-  const web = { VersionId: "web-version", ChecksumSHA256: webChecksum };
-  assert.throws(() => createPublishReceipt(plan, api, null), /matching checksum or version ID/);
-  assert.deepEqual(createPublishReceipt(plan, api, web), {
-    ...plan,
-    api: { ...plan.api, versionId: "api-version" },
-    web: { ...plan.web, versionId: "web-version" },
-  });
+  for (const extra of [{}, { VersionId: "null" }, { VersionId: "old-version" }]) {
+    const api = { ...extra, ChecksumSHA256: apiChecksum };
+    const web = { ...extra, ChecksumSHA256: webChecksum };
+    assert.throws(() => createPublishReceipt(plan, api, null), /matching SHA256 checksum/);
+    assert.deepEqual(createPublishReceipt(plan, api, web), plan);
+  }
 });

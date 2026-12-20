@@ -129,19 +129,14 @@ export async function validateDevCandidate({
 export function verifyPutProof(plan, name, response) {
   if (name !== "api" && name !== "web") throw new Error("Unknown candidate archive.");
   const expected = plan?.[name];
-  const versionId = response?.VersionId;
   if (
     expected?.key !== `yomawari/releases/${plan?.releaseTag}/${name}.zip` ||
     !/^[A-Za-z0-9+/]{43}=$/.test(expected?.checksumSha256 ?? "") ||
-    typeof versionId !== "string" ||
-    !/^\S+$/.test(versionId) ||
-    versionId.trim() !== versionId ||
-    versionId.toLowerCase() === "null" ||
-    response.ChecksumSHA256 !== expected.checksumSha256
+    response?.ChecksumSHA256 !== expected.checksumSha256
   ) {
-    throw new Error("The PutObject response lacks a matching checksum or version ID.");
+    throw new Error("The PutObject response lacks a matching SHA256 checksum.");
   }
-  return { key: expected.key, versionId, checksumSha256: expected.checksumSha256 };
+  return { key: expected.key, checksumSha256: expected.checksumSha256 };
 }
 
 export function createPublishReceipt(plan, apiResponse, webResponse) {

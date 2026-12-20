@@ -280,7 +280,7 @@ jobs:
             exit 1
           fi
 
-      - name: Put the immutable API ZIP
+      - name: Put the write-once API ZIP
         shell: bash
         run: |
           umask 077
@@ -306,7 +306,7 @@ jobs:
             exit 1
           fi
 
-      - name: Put the immutable Web ZIP
+      - name: Put the write-once Web ZIP
         shell: bash
         run: |
           umask 077
@@ -398,7 +398,9 @@ jobs:
             echo "An existing or unverifiable version stack blocks staging." >&2
             exit 1
           fi
-          # Only translate the already verified S3 receipt into CloudFormation inputs.
+          # Translate the same-run, pre-upload SHA256 receipt into CFn inputs.
+          # S3 keys are write-once for the publisher, not immutable object versions.
+          # Native Lambda CodeSha256 blocks publication if different bytes were loaded.
           if ! node --input-type=module - 2>/dev/null <<'JS'; then
           import { readFile, writeFile } from "node:fs/promises";
           import { join } from "node:path";
@@ -412,7 +414,6 @@ jobs:
             ...previous.map((ParameterKey) => ({ ParameterKey, UsePreviousValue: true })),
             { ParameterKey: "ArtifactsBucketName", ParameterValue: bucket },
             { ParameterKey: "ApiPackageS3Key", ParameterValue: api.key },
-            { ParameterKey: "ApiPackageS3ObjectVersion", ParameterValue: api.versionId },
           ];
           const versionParameters = [
             { ParameterKey: "Phase", ParameterValue: RELEASE_PHASE },
@@ -424,7 +425,7 @@ jobs:
             ["stage-version-parameters.json", versionParameters],
           ]) await writeFile(join(RUNNER_TEMP, file), JSON.stringify(data), { mode: 0o600 });
           JS
-            echo "The same-run immutable artifact receipt is unavailable." >&2
+            echo "The same-run checksum-verified artifact receipt is unavailable." >&2
             exit 1
           fi
 

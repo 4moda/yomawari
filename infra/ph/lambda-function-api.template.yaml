@@ -4,7 +4,7 @@ Description: >-
   pre-creates /aws/lambda/eve-yomawari-<Phase>-api with fixed 14-day retention,
   AWS-managed at-rest encryption, and Retain policies, and defines the
   stateless Node.js 26 API function (eve-yomawari-<Phase>-api) backed by an
-  immutable versioned S3 ZIP package from the common artifacts bucket,
+  tag-addressed S3 ZIP package from the common artifacts bucket,
   same-Phase external execution role guarded by construction, positive reserved
   concurrency, and <= 29s timeout aligned with API Gateway HTTP API.
 
@@ -46,7 +46,7 @@ Parameters:
     MaxLength: 63
     AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
     ConstraintDescription: Must be a valid S3 bucket name.
-    Description: ArtifactsBucketName output of the named shared private, versioned storage stack in this account and region.
+    Description: ArtifactsBucketName output of the named shared private storage stack in this account and region.
 
   ApiPackageS3Key:
     Type: String
@@ -55,19 +55,6 @@ Parameters:
     AllowedPattern: '^yomawari/releases/[A-Za-z0-9][A-Za-z0-9._-]*/api\.zip$'
     ConstraintDescription: Must be the API ZIP key yomawari/releases/<tag>/api.zip.
     Description: Built API Lambda ZIP object key in ArtifactsBucket, for example yomawari/releases/<tag>/api.zip.
-
-  ApiPackageS3ObjectVersion:
-    Type: String
-    MinLength: 1
-    MaxLength: 1024
-    AllowedPattern: "^(?![Nn][Uu][Ll][Ll]$)\\S+$"
-    ConstraintDescription: >-
-      Must be a non-empty, non-whitespace immutable S3 object version ID and
-      cannot be the unversioned literal "null".
-    Description: >-
-      Immutable, non-null S3 object version ID of ApiPackageS3Key in the
-      versioned ArtifactsBucket. Rejects "null" so unversioned objects cannot
-      be deployed.
 
   ReservedConcurrentExecutions:
     Type: Number
@@ -135,8 +122,8 @@ Resources:
   #     qualified ARN target constructed by infra/ph/apigateway-http.template.yaml.
   #   - Runtime is pinned to nodejs26.x to match the repository's Node 26 target
   #     (validated against pinned cfn-lint==1.63.0 ap-northeast-1 schema).
-  #   - Code requires real versioned S3 ZIP inputs (bucket, key, non-null
-  #     S3ObjectVersion); no inline ZipFile stub or fallback is provided.
+  #   - Code requires a tag-addressed S3 ZIP (bucket and key); no inline
+  #     ZipFile stub or fallback is provided. Publication checks its SHA256.
   #   - Role is constructed in-template as eve-yomawari-${Phase}-api-role within
   #     this account and partition, enforcing same-Phase isolation by
   #     construction. That external least-privilege runtime role must be created
@@ -188,8 +175,6 @@ Resources:
           Ref: ArtifactsBucketName
         S3Key:
           Ref: ApiPackageS3Key
-        S3ObjectVersion:
-          Ref: ApiPackageS3ObjectVersion
       MemorySize: 512
       Timeout: 25
       ReservedConcurrentExecutions:
