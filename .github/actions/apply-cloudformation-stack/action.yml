@@ -153,14 +153,16 @@ runs:
             ;;
         esac
 
-        if id="$(aws cloudformation "$command" "${options[@]}" 2>"$errors")"; then
+        if id="$(AWS_CLI_ERROR_FORMAT=legacy aws cloudformation "$command" "${options[@]}" 2>"$errors")"; then
           if [[ ( "$OPERATION" == update && "$id" != "$STACK" ) ||
             ( "$OPERATION" == create && ! "$id" =~ ^arn:$partition:cloudformation:[a-z0-9-]+:$account:stack/$stack_name/[a-zA-Z0-9-]+$ ) ]]; then
             printf '%s: CloudFormation returned an unexpected stack ID.\n' "$stack_name" >&2
             exit 1
           fi
-        elif [[ "$OPERATION" == update ]] &&
-          grep -Fxq "An error occurred (ValidationError) when calling the UpdateStack operation: No updates are to be performed." "$errors"; then
+        elif [[ "$OPERATION" == update && -z "$id" ]] &&
+          awk -v code=ValidationError -v operation=UpdateStack \
+            -v message="No updates are to be performed." \
+            -f "$GITHUB_ACTION_PATH/match-aws-cli-error.awk" "$errors"; then
           id="$STACK" waiter="" outcome=unchanged
         else
           printf '%s: %s was not accepted. Check CloudFormation before retrying.\n' "$stack_name" "$command" >&2

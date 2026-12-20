@@ -198,6 +198,8 @@ jobs:
           version_stack="eve-yomawari-$PHASE-lambda-version-api-${ARTIFACT_TAG//./-}"
           http_stack="eve-yomawari-$PHASE-apigateway-http"
           err="$RUNNER_TEMP/api-stage-error.txt"
+          described="$RUNNER_TEMP/api-stage-description.json"
+          cli_error_matcher=.github/actions/apply-cloudformation-stack/match-aws-cli-error.awk
           if ! aws cloudformation describe-stacks --stack-name "$function_stack" --no-paginate \
             >"$RUNNER_TEMP/api-stage-function.json" 2>"$err"; then
             echo "This stage requires the existing Phase function stack." >&2
@@ -205,19 +207,23 @@ jobs:
           fi
           # Initial private rehearsal only. The operator must not add any out-of-band trigger.
           for stack in "$http_stack" "$version_stack"; do
-            if aws cloudformation describe-stacks --stack-name "$stack" --no-paginate > /dev/null 2>"$err" ||
-              ! grep -Fxq "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id $stack does not exist" "$err"; then
+            if AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks --stack-name "$stack" --no-paginate >"$described" 2>"$err" ||
+              [[ -s "$described" ]] ||
+              ! awk -v code=ValidationError -v operation=DescribeStacks \
+                -v message="Stack with id $stack does not exist" -f "$cli_error_matcher" "$err"; then
               echo "An existing or unverifiable HTTP or target version stack blocks staging." >&2
               exit 1
             fi
           done
-          if aws lambda get-policy --function-name "$fn" > /dev/null 2>"$err" ||
-            ! grep -Eq '^An error occurred \(ResourceNotFoundException\) when calling the GetPolicy operation:' "$err"; then
+          if AWS_CLI_ERROR_FORMAT=legacy aws lambda get-policy --function-name "$fn" >"$described" 2>"$err" ||
+            [[ -s "$described" ]] ||
+            ! awk -v code=ResourceNotFoundException -v operation=GetPolicy -f "$cli_error_matcher" "$err"; then
             echo "Unqualified Lambda policy absence could not be verified." >&2
             exit 1
           fi
-          if aws lambda get-function-url-config --function-name "$fn" > /dev/null 2>"$err" ||
-            ! grep -Eq '^An error occurred \(ResourceNotFoundException\) when calling the GetFunctionUrlConfig operation:' "$err"; then
+          if AWS_CLI_ERROR_FORMAT=legacy aws lambda get-function-url-config --function-name "$fn" >"$described" 2>"$err" ||
+            [[ -s "$described" ]] ||
+            ! awk -v code=ResourceNotFoundException -v operation=GetFunctionUrlConfig -f "$cli_error_matcher" "$err"; then
             echo "Unqualified Lambda URL absence could not be verified." >&2
             exit 1
           fi
