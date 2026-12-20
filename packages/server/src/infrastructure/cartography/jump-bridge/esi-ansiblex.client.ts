@@ -12,6 +12,20 @@ const ANSIBLEX_TYPE = 35841;
 const BATCH_SIZE = 4;
 const MAX_CANDIDATES = 1_000;
 const id = z.number().int().positive();
+const affiliationSchema = z.object({
+  corporation_id: id,
+  alliance_id: id.nullish(),
+  error: z.never().optional(),
+});
+const sovereigntySchema = z
+  .array(
+    z.object({
+      system_id: id,
+      alliance_id: id.nullish(),
+      error: z.never().optional(),
+    }),
+  )
+  .nonempty();
 // Only the requested category is valid. ESI can omit categories with no matches.
 const searchSchema = z.strictObject({ structure: z.array(id).max(MAX_CANDIDATES).optional() });
 const structureSchema = z.object({
@@ -29,11 +43,11 @@ export class EsiAnsiblexClient implements AnsiblexSource {
 
   async find(characterId: CharacterId, accessToken: string): Promise<readonly AnsiblexStructure[]> {
     const signal = AbortSignal.timeout(20_000);
-    const get = async (path: string): Promise<unknown> => {
+    const get = async (path: string, authenticated = false): Promise<unknown> => {
       const response = await this.fetchFn(ESI_BASE + path, {
         headers: {
           Accept: "application/json",
-          Authorization: `Bearer ${accessToken}`,
+          ...(authenticated ? { Authorization: `Bearer ${accessToken}` } : {}),
           "X-Compatibility-Date": COMPATIBILITY_DATE,
           "User-Agent": "yomawari",
         },
@@ -47,7 +61,7 @@ export class EsiAnsiblexClient implements AnsiblexSource {
     try {
       const query = `categories=structure&search=${encodeURIComponent(" » ")}`;
       const search = searchSchema.parse(
-        await get(`/characters/${String(characterId)}/search?${query}`),
+        await get(`/characters/${String(characterId)}/search?${query}`, true),
       );
       const ids = [...new Set(search.structure ?? [])];
       const result: AnsiblexStructure[] = [];
@@ -55,7 +69,7 @@ export class EsiAnsiblexClient implements AnsiblexSource {
         const details = await Promise.all(
           ids.slice(offset, offset + BATCH_SIZE).map(async (structureId) => {
             const structure = structureSchema.parse(
-              await get(`/universe/structures/${String(structureId)}`),
+              await get(`/universe/structures/${String(structureId)}`, true),
             );
             if (structure.structure_id !== undefined && structure.structure_id !== structureId)
               throw new Error("ESI structure ID did not match the candidate");
@@ -65,7 +79,15 @@ export class EsiAnsiblexClient implements AnsiblexSource {
         );
         for (const detail of details) if (detail !== null) result.push(detail);
       }
-      return result;
+      if (result.length === 0) return [];
+      const pilot = affiliationSchema.parse(await get(`/characters/${String(characterId)}`));
+      if (pilot.alliance_id == null) return [];
+
+      // Cradle of War checks the departure system, before opposite directions are merged.
+      const sovereignty = sovereigntySchema.parse(await get("/sovereignty/map"));
+      const holders = new Map(sovereignty.map((entry) => [entry.system_id, entry.alliance_id]));
+      if (holders.size !== sovereignty.length) throw new Error("Duplicate sovereignty entry");
+      return result.filter(({ systemId }) => holders.get(systemId) === pilot.alliance_id);
     } catch {
       throw new Error("Ansiblex data unavailable");
     }
