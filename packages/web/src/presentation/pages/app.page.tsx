@@ -40,6 +40,7 @@ import { SystemDock } from "../organisms/system-dock.component";
 import { UniverseMap } from "../organisms/universe-map.component";
 import { AppShellTemplate } from "../templates/app-shell.template";
 import { SplitViewTemplate } from "../templates/split-view.template";
+import { HomeLink } from "../atoms/home-link.component";
 import styles from "./app.module.scss";
 
 export type AppPageName = "intel";
@@ -329,15 +330,17 @@ export function AppPage({
       header={
         <>
           <h1 ref={title} className={styles.title} tabIndex={-1}>
-            <img
-              className={styles.brand}
-              src={`${import.meta.env.BASE_URL}assets/intel-deck.svg`}
-              width={22}
-              height={22}
-              alt=""
-              aria-hidden="true"
-            />
-            {t("app.title")}
+            <HomeLink>
+              <img
+                className={styles.brand}
+                src={`${import.meta.env.BASE_URL}assets/intel-deck.svg`}
+                width={22}
+                height={22}
+                alt=""
+                aria-hidden="true"
+              />
+              {t("app.title")}
+            </HomeLink>
           </h1>
           <div className={styles.end}>
             {/* Only once the settings are read: a muted pilot is not asked. */}

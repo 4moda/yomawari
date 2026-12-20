@@ -7,7 +7,7 @@
 
 ## Web の入口
 
-クラウド版ではログイン状態にかかわらず `/` は紹介ページ、`/map` は Intel Map です。EVE SSO のコールバックは成功・失敗ともに `/map` へ戻します。設定と About は `/map#/settings`、`/map#/about` で開きます。
+クラウド版では `/` は紹介ページ、`/map` は Intel Map です。自動起動を選んだブラウザでは、ハッシュのない `/` を開いたときだけ `/map` へ移動します。地図のロゴからは `/#home` に戻り、自動起動を解除できます。EVE SSO のコールバックは成功・失敗ともに `/map` へ戻します。設定と About は `/map#/settings`、`/map#/about` で開きます。
 
 S3 には `web.zip` の `index.html` と `map` を同じ内容で置きます。拡張子のない `map` にも `Content-Type: text/html; charset=utf-8` を指定します。Windows 版は `build:desktop` で紹介ページを除き、`/` で Intel Map を開きます。
 

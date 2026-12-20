@@ -1,11 +1,34 @@
 import { ArrowRight, BellRing, Cloud, Monitor, Maximize2, Orbit, Radio, Radar } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import copy from "../../locales/en/landing.json";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import preview from "./deck-preview.png";
 import styles from "./landing.module.scss";
 
-export function LandingPage() {
+export function LandingPage({
+  autoOpen,
+  saveAutoOpen,
+}: {
+  readonly autoOpen: boolean;
+  readonly saveAutoOpen: (enabled: boolean) => void;
+}) {
+  const [enabled, setEnabled] = useState(autoOpen);
+  const [failed, setFailed] = useState(false);
+  function changePreference(next: boolean) {
+    try {
+      saveAutoOpen(next);
+      setEnabled(next);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }
+  const launch = (
+    <a className={styles.login} href="/map">
+      {copy.launch} <ArrowRight aria-hidden="true" size={19} />
+    </a>
+  );
   const { t } = useTranslation();
   return (
     <div className={styles.landing}>
@@ -36,9 +59,18 @@ export function LandingPage() {
           </h2>
           <p>{copy.intro}</p>
           <div className={styles.action}>
-            <a className={styles.login} href="/map">
-              {copy.launch} <ArrowRight aria-hidden="true" size={19} />
-            </a>
+            {launch}
+            <label className={styles.preference}>
+              <input
+                type="checkbox"
+                checked={enabled}
+                onChange={(event) => {
+                  changePreference(event.currentTarget.checked);
+                }}
+              />
+              {copy.autoOpen}
+            </label>
+            {failed && <p role="alert">{copy.storageError}</p>}
           </div>
           <div className={styles.editions}>
             <div>
@@ -97,6 +129,7 @@ export function LandingPage() {
             <p>{copy.locationText}</p>
           </details>
         </section>
+        <div className={styles.action}>{launch}</div>
       </main>
     </div>
   );
