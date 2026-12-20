@@ -10,6 +10,22 @@ import { parse } from "yaml";
 const repository = fileURLToPath(new URL("../../", import.meta.url));
 const workflow = parse(await readFile(new URL("../workflows/deploy.yml", import.meta.url), "utf8"));
 const step = (job, name) => workflow.jobs[job].steps.find((s) => s.name?.startsWith(name));
+
+test("the Function template owns Tokyo Phase concurrency without a parameter or fallback", async () => {
+  const template = parse(
+    await readFile(
+      new URL("../../infra/ph/lambda-function-api.template.yaml", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(template.Mappings.ApiReservedConcurrency, {
+    "ap-northeast-1": { dev: "0", prd: "5" },
+  });
+  assert.equal(Object.hasOwn(template.Parameters, "ReservedConcurrentExecutions"), false);
+  assert.deepEqual(template.Resources.ApiFunction.Properties.ReservedConcurrentExecutions, {
+    "Fn::FindInMap": ["ApiReservedConcurrency", { Ref: "AWS::Region" }, { Ref: "Phase" }],
+  });
+});
 const bash =
   process.platform === "win32" ? join(process.env.ProgramFiles, "Git/bin/bash.exe") : "bash";
 const available = spawnSync(bash, [
@@ -541,7 +557,7 @@ test(
         const existing = stack(
           "eve-yomawari-prd-lambda-function-api",
           infra,
-          { ReservedConcurrentExecutions: "5" },
+          {},
           { Phase: "prd", ApiFunctionArn: lambda, ExpectedExecutionRoleArn: runtime },
           true,
           "prd",
@@ -867,59 +883,63 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
       },
     );
 
-    await t.test(
-      "private Function starts at explicit reserved zero and preserves only valid existing caps",
-      async () => {
-        for (const phase of ["dev", "prd"]) {
-          const name = `eve-yomawari-${phase}-api`;
-          const arn = `arn:aws:lambda:${region}:${account}:function:${name}`;
-          const runtime = role("api-role", phase);
-          const physical = JSON.stringify({
-            arn,
-            update: "Successful",
-            role: runtime,
-            state: "Active",
+    await t.test("Function stack never accepts an overriding concurrency parameter", async () => {
+      for (const phase of ["dev", "prd"]) {
+        const name = `eve-yomawari-${phase}-api`;
+        const arn = `arn:aws:lambda:${region}:${account}:function:${name}`;
+        const runtime = role("api-role", phase);
+        const physical = JSON.stringify({
+          arn,
+          update: "Successful",
+          role: runtime,
+          state: "Active",
+        });
+        const existing = (extra) =>
+          stack(
+            `eve-yomawari-${phase}-lambda-function-api`,
+            role("infra-cfn-role", phase),
+            extra,
+            { Phase: phase, ApiFunctionArn: arn, ExpectedExecutionRoleArn: runtime },
+            true,
+            phase,
+          );
+        for (const [stackState, lambdaState, success] of [
+          ["absent", "absent", true],
+          [existing({}), physical, true],
+          [existing({ ReservedConcurrentExecutions: "100" }), physical, true],
+          [existing({}).replace("CREATE_COMPLETE", "CREATE_FAILED"), physical, false],
+          [existing({}).replace("CREATE_COMPLETE", "UPDATE_IN_PROGRESS"), physical, false],
+        ]) {
+          const result = await run("function", "Verify the Function stack", {
+            PHASE: phase,
+            TABLE: `eve-yomawari-${phase}-table`,
+            FIXTURE_STACK: stackState,
+            FIXTURE_LAMBDA: lambdaState,
           });
-          const existing = (value) =>
-            stack(
-              `eve-yomawari-${phase}-lambda-function-api`,
-              role("infra-cfn-role", phase),
-              { ReservedConcurrentExecutions: value },
-              { Phase: phase, ApiFunctionArn: arn, ExpectedExecutionRoleArn: runtime },
-              true,
-              phase,
+          assert.equal(result.status === 0, success, phase + ": " + result.stderr);
+          if (success) {
+            const parameters = Object.fromEntries(
+              JSON.parse(result.functionParameters).map(({ ParameterKey, ParameterValue }) => [
+                ParameterKey,
+                ParameterValue,
+              ]),
             );
-          for (const [stackState, lambdaState, expectedCap] of [
-            ["absent", "absent", "0"],
-            [existing("0"), physical, "0"],
-            [existing("5"), physical, "5"],
-            [existing("100"), physical, "100"],
-            [existing("-1"), physical, null],
-            [existing("101"), physical, null],
-            [existing("0").replace("CREATE_COMPLETE", "CREATE_FAILED"), physical, null],
-          ]) {
-            const result = await run("function", "Verify the Function stack", {
-              PHASE: phase,
-              TABLE: `eve-yomawari-${phase}-table`,
-              FIXTURE_STACK: stackState,
-              FIXTURE_LAMBDA: lambdaState,
+            assert.deepEqual(parameters, {
+              Phase: phase,
+              WebOrigin: common.WEB_ORIGIN,
+              EveSsoClientId: common.EVE_CLIENT_ID,
+              DynamoDbTableName: `eve-yomawari-${phase}-table`,
+              SessionRefreshTokenKeyArn: `arn:aws:kms:${region}:${account}:key/${keyId}`,
+              ArtifactsBucketName: bucket,
+              ApiPackageS3Key: `yomawari/releases/${tag}/api.zip`,
             });
-            assert.equal(result.status === 0, expectedCap !== null, phase + ": " + result.stderr);
-            if (expectedCap === null) {
-              assert.equal(result.functionParameters, null);
-              assert.equal(result.outputs, "");
-            } else {
-              assert.deepEqual(
-                JSON.parse(result.functionParameters).filter(
-                  ({ ParameterKey }) => ParameterKey === "ReservedConcurrentExecutions",
-                ),
-                [{ ParameterKey: "ReservedConcurrentExecutions", ParameterValue: expectedCap }],
-              );
-            }
+          } else {
+            assert.equal(result.functionParameters, null);
+            assert.equal(result.outputs, "");
           }
         }
-      },
-    );
+      }
+    });
 
     await t.test(
       "Function create/renew requires the exact binding and always matches loaded digest",
@@ -931,12 +951,7 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
           state: "Active",
           digest: syntheticDigest,
         };
-        const existing = stack(
-          functionStack,
-          role("infra-cfn-role"),
-          { ReservedConcurrentExecutions: "5" },
-          apiOutput,
-        );
+        const existing = stack(functionStack, role("infra-cfn-role"), {}, apiOutput);
         for (const [overrides, success] of [
           [{ FIXTURE_LAMBDA: "absent" }, true],
           [{ FIXTURE_LAMBDA: JSON.stringify(binding) }, false],

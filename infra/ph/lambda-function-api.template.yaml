@@ -5,8 +5,8 @@ Description: >-
   AWS-managed at-rest encryption, and Retain policies, and defines the
   stateless Node.js 26 API function (eve-yomawari-<Phase>-api) backed by an
   tag-addressed S3 ZIP package from the common artifacts bucket,
-  same-Phase external execution role guarded by construction, positive reserved
-  concurrency, and <= 29s timeout aligned with API Gateway HTTP API.
+  same-Phase external execution role guarded by construction, Region/Phase
+  reserved concurrency, and <= 29s timeout aligned with API Gateway HTTP API.
 
 Parameters:
   Phase:
@@ -56,15 +56,12 @@ Parameters:
     ConstraintDescription: Must be the API ZIP key yomawari/releases/<tag>/api.zip.
     Description: Built API Lambda ZIP object key in ArtifactsBucket, for example yomawari/releases/<tag>/api.zip.
 
-  ReservedConcurrentExecutions:
-    Type: Number
-    Default: 0
-    MinValue: 0
-    MaxValue: 100
-    Description: >-
-      Reserved concurrency cap for the API Lambda function. Zero throttles
-      all invocations during private bootstrap. A positive cap is subject to
-      the account quota and complements HTTP API throttling and AWS Budgets alerts.
+Mappings:
+  ApiReservedConcurrency:
+    ap-northeast-1:
+      # Zero deliberately throttles all invocations during private dev deployment.
+      dev: "0"
+      prd: "5"
 
 Rules:
   DynamoDbTableMatchesPhase:
@@ -178,7 +175,7 @@ Resources:
       MemorySize: 512
       Timeout: 25
       ReservedConcurrentExecutions:
-        Ref: ReservedConcurrentExecutions
+        Fn::FindInMap: [ApiReservedConcurrency, { Ref: "AWS::Region" }, { Ref: Phase }]
       Tags:
         - Key: Owner
           Value: eve
