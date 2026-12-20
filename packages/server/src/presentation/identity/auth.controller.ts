@@ -51,6 +51,8 @@ export interface AuthSessionResult {
 export interface AuthEsiTokenResult {
   readonly token: EsiAccessToken | null;
   readonly clearSession: boolean;
+  /** Opted-in local ESI operations recheck this exact binding before giving data back or saving. */
+  readonly isEsiAuthorizationCurrent?: () => Promise<boolean>;
   /** Set when the refresh failed, so the `null` token may work next time. */
   readonly refreshFailed?: true;
 }
@@ -108,8 +110,12 @@ export class AuthController {
         ...(localRoster
           ? {
               beforeReplacing: (id) => localRoster.revoke(id),
-              bindVerifiedSession: (session, ownerHash) =>
-                localRoster.bindVerifiedSession(session, ownerHash),
+              ...(localRoster.saveBoundSession
+                ? { saveBoundSession: localRoster.saveBoundSession.bind(localRoster) }
+                : {
+                    bindVerifiedSession: (session, ownerHash) =>
+                      localRoster.bindVerifiedSession(session, ownerHash),
+                  }),
             }
           : {}),
       });

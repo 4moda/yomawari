@@ -10,6 +10,7 @@ import {
   AUTH_ME_PATH,
   AUTH_ONLINE_ROSTER_LOCATIONS_PATH,
   AUTH_ROSTER_PATH,
+  AUTH_ROSTER_SETUP_QUERY,
   AUTH_SELECT_CHARACTER_PATH,
   type AuthAddCharacterStartResponse,
   type AuthMeResponse,
@@ -28,6 +29,7 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
   .object({
     loginAvailable: z.boolean(),
     rosterAvailable: z.literal(true).optional(),
+    accountSetupAvailable: z.literal(true).optional().catch(undefined),
     selectionGeneration: z.number().int().nonnegative().optional().catch(undefined),
     sharedSettingsAvailable: z.literal(true).optional().catch(undefined),
     characterAnsiblexAvailable: z.literal(true).optional().catch(undefined),
@@ -49,6 +51,7 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
   .transform(
     ({
       rosterAvailable,
+      accountSetupAvailable,
       selectionGeneration,
       sharedSettingsAvailable,
       characterAnsiblexAvailable,
@@ -67,6 +70,9 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
       return {
         ...me,
         ...(rosterAvailable ? { rosterAvailable } : {}),
+        ...(me.loginAvailable && me.session !== null && !rosterAvailable && accountSetupAvailable
+          ? { accountSetupAvailable }
+          : {}),
         ...(verified ? { selectionGeneration } : {}),
         ...(verified && sharedSettingsAvailable ? { sharedSettingsAvailable } : {}),
         ...(verified && characterAnsiblexAvailable ? { characterAnsiblexAvailable } : {}),
@@ -239,13 +245,20 @@ export class AuthApiClient implements AuthApi {
     );
   }
 
-  startAddCharacter(): Promise<ApiResult<AuthAddCharacterStartResponse>> {
-    return this.readRoster(addCharacterSchema, { method: "POST" });
+  startAddCharacter(accountSetup = false): Promise<ApiResult<AuthAddCharacterStartResponse>> {
+    const path = accountSetup
+      ? `${AUTH_ROSTER_PATH}?${new URLSearchParams({ [AUTH_ROSTER_SETUP_QUERY.name]: AUTH_ROSTER_SETUP_QUERY.value }).toString()}`
+      : AUTH_ROSTER_PATH;
+    return this.readRoster(addCharacterSchema, { method: "POST" }, path);
   }
 
-  private async readRoster<T>(schema: z.ZodType<T>, options?: RequestInit): Promise<ApiResult<T>> {
+  private async readRoster<T>(
+    schema: z.ZodType<T>,
+    options?: RequestInit,
+    path: string = AUTH_ROSTER_PATH,
+  ): Promise<ApiResult<T>> {
     try {
-      const response = await this.fetchFn(AUTH_ROSTER_PATH, options);
+      const response = await this.fetchFn(path, options);
       const body: unknown = await response.json();
       if (isApiErrorResponse(body)) return { kind: "error", code: body.error.code };
       const parsed = schema.safeParse(body);

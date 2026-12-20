@@ -36,8 +36,10 @@ export interface AuthMeResponse {
   /** False when the server has no EVE SSO settings: the login cannot be used. */
   readonly loginAvailable: boolean;
   readonly session: AuthSession | null;
-  /** Only reported for a currently bound experimental local account session. */
+  /** The local server can list and add registered characters for this session. */
   readonly rosterAvailable?: true;
+  /** The existing single-character session can explicitly enroll through fresh SSO. */
+  readonly accountSetupAvailable?: true;
   /** Only set for a local fixture with working character selection. */
   readonly selectionGeneration?: number;
   /** Independent capabilities of the explicit local Settings preview fixtures. */
@@ -56,6 +58,7 @@ export interface AuthMeResponse {
 
 /** Explicitly enabled local account roster; no tokens or internal account/session identifiers. */
 export const AUTH_ROSTER_PATH = "/api/v1/sessions/current/characters";
+export const AUTH_ROSTER_SETUP_QUERY = { name: "setup", value: "1" } as const;
 /** Local fixture only. The regular server does not mount this action. */
 export const AUTH_SELECT_CHARACTER_PATH = "/api/v1/sessions/current/active-character";
 export interface AuthSelectCharacterRequest {

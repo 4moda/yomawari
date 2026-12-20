@@ -42,6 +42,7 @@ describe("AuthMeResponse", () => {
     expectTypeOf<AuthMeResponse>().toEqualTypeOf<{
       readonly loginAvailable: boolean;
       readonly rosterAvailable?: true;
+      readonly accountSetupAvailable?: true;
       readonly selectionGeneration?: number;
       readonly sharedSettingsAvailable?: true;
       readonly characterAnsiblexAvailable?: true;

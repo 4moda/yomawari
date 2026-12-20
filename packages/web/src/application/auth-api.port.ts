@@ -23,5 +23,5 @@ export interface AuthApi {
   triggerAutoAnsiblex?(signal: AbortSignal): Promise<ApiResult<void>>;
   roster?(signal?: AbortSignal): Promise<ApiResult<AuthRosterResponse>>;
   selectCharacter?(request: AuthSelectCharacterRequest): Promise<SelectCharacterResult>;
-  startAddCharacter?(): Promise<ApiResult<AuthAddCharacterStartResponse>>;
+  startAddCharacter?(accountSetup?: boolean): Promise<ApiResult<AuthAddCharacterStartResponse>>;
 }

@@ -84,12 +84,17 @@ export function createApiApp(
   options: Pick<AppAuth, "webUrl" | "secureCookies">,
   realtime?: ApiRouteOptions["realtime"],
   localRoster?: ApiRouteOptions["localRoster"],
+  localAccount?: Pick<ApiControllers, "auth" | "settings">,
 ): Hono {
-  const routes = createApiRoutes(resolveApiControllers(container), {
-    secureCookies: options.secureCookies,
-    ...(realtime === undefined ? {} : { realtime }),
-    ...(localRoster === undefined ? {} : { localRoster }),
-  });
+  const routes = createApiRoutes(
+    { ...resolveApiControllers(container), ...localAccount },
+    {
+      secureCookies: options.secureCookies,
+      ...(realtime === undefined ? {} : { realtime }),
+      ...(localRoster === undefined ? {} : { localRoster }),
+      ...(localAccount === undefined ? {} : { localAccountSettings: true }),
+    },
+  );
   return createHttpHandler(routes, { webOrigin: new URL(options.webUrl).origin });
 }
 

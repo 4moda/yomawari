@@ -32,7 +32,11 @@ export function AccountStatus({
   const { t } = useTranslation();
   const me = state.status === "ok" ? state.value : null;
   const roster =
-    me?.rosterAvailable && rosterApi?.roster && rosterApi.startAddCharacter ? rosterApi : null;
+    (me?.rosterAvailable || me?.accountSetupAvailable) &&
+    rosterApi?.roster &&
+    rosterApi.startAddCharacter
+      ? rosterApi
+      : null;
   const link = useRef<HTMLAnchorElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   // A new object for each log out, so the effect runs after the render that shows the result.
@@ -78,6 +82,7 @@ export function AccountStatus({
             key={sessionKey(me.session)}
             session={me.session}
             api={roster}
+            accountSetup={me.accountSetupAvailable === true}
             {...(switchPilot ? { switchPilot } : {})}
           >
             {actions(styles["roster-action"])}

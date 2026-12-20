@@ -31,6 +31,12 @@ export interface FinishLoginInput {
   /** The secret of the session cookie the browser already had, if any. */
   readonly oldSecret: string | null;
   readonly beforeReplacing?: (id: SessionId) => Promise<void>;
+  /** True only if the local account store already saved the replacement session. */
+  readonly saveBoundSession?: (
+    session: Session,
+    ownerHash: string | undefined,
+    previousId: SessionId | null,
+  ) => Promise<boolean>;
   /** Local roster only. A failed binding must not replace the browser's previous session. */
   readonly bindVerifiedSession?: (
     session: SessionMetadata,
@@ -87,6 +93,11 @@ export class LoginUseCase {
       if (error instanceof InvalidSessionError) return failed("invalid_session");
       throw error;
     }
+    const oldId = oldSecret === null ? null : this.secrets.idOf(oldSecret);
+    if (await input.saveBoundSession?.(session, login.characterOwnerHash, oldId)) {
+      if (oldId !== null) this.esiTokens?.evict(oldId);
+      return { kind: "loggedIn", secret, session };
+    }
     if (input.bindVerifiedSession) {
       await this.sessions.put(session);
       try {
@@ -96,8 +107,7 @@ export class LoginUseCase {
         return failed("account_binding_failed");
       }
     }
-    if (oldSecret !== null) {
-      const oldId = this.secrets.idOf(oldSecret);
+    if (oldId !== null) {
       await input.beforeReplacing?.(oldId);
       this.esiTokens?.evict(oldId);
       await this.sessions.delete(oldId);
