@@ -283,33 +283,51 @@ jobs:
              {ParameterKey: "ReleaseTag", ParameterValue: $tag},
              {ParameterKey: "ApiPackageCodeSha256", ParameterValue: $checksum}]' \
             >"$RUNNER_TEMP/api-stage-version-parameters.json"
+          {
+            printf 'function-stack-id=%s\n' "$(jq -r '.Stacks[0].StackId' "$stack_json")"
+            printf 'version-stack=eve-yomawari-%s-lambda-version-api-%s\n' "$PHASE" "${ARTIFACT_TAG//./-}"
+            printf 'execution-role=arn:aws:iam::%s:role/eve-yomawari-%s-release-cfn-role\n' "$EXPECTED_AWS_ACCOUNT_ID" "$PHASE"
+          } >>"$GITHUB_OUTPUT"
 
       - name: Update the existing API function code only
+        id: update-api-code
         if: steps.packages.outputs.update == 'true'
-        shell: bash
-        run: |
-          execution_role="arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/eve-yomawari-$PHASE-release-cfn-role"
-          stack="eve-yomawari-$PHASE-lambda-function-api"
-          if ! aws cloudformation update-stack --stack-name "$stack" --use-previous-template \
-              --role-arn "$execution_role" --parameters "file://$RUNNER_TEMP/api-stage-function-parameters.json" \
-              > /dev/null 2>&1 ||
-            ! aws cloudformation wait stack-update-complete --stack-name "$stack" > /dev/null 2>&1; then
-            echo "The Phase function update failed. Reconcile before retrying; no version stack was created." >&2
-            exit 1
-          fi
+        uses: ./.github/actions/apply-cloudformation-stack
+        with:
+          operation: update
+          stack: ${{ steps.packages.outputs.function-stack-id }}
+          role-arn: ${{ steps.packages.outputs.execution-role }}
+          resource-types: '["AWS::Lambda::Function","AWS::Logs::LogGroup"]'
+          parameters-file: ${{ runner.temp }}/api-stage-function-parameters.json
 
-      - name: Publish the numbered API version without touching the alias
+      - name: Stop if a required code update returned no change
+        if: steps.packages.outputs.update == 'true' && steps.update-api-code.outputs.outcome != 'updated'
         shell: bash
         run: |
-          execution_role="arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/eve-yomawari-$PHASE-release-cfn-role"
-          stack="eve-yomawari-$PHASE-lambda-version-api-${ARTIFACT_TAG//./-}"
-          # The native Version guard checks the bytes loaded by Lambda from S3.
-          if ! aws cloudformation create-stack --stack-name "$stack" --role-arn "$execution_role" \
-              --template-body file://infra/ph/lambda-version-api.template.yaml \
-              --tags Key=Owner,Value=eve Key=Service,Value=yomawari \
-              --parameters "file://$RUNNER_TEMP/api-stage-version-parameters.json" > /dev/null 2>&1 ||
-            ! aws cloudformation wait stack-create-complete --stack-name "$stack" > /dev/null 2>&1; then
-            echo "The Phase version stack did not complete. Reconcile before retrying." >&2
+          printf 'Phase %s API code did not change as requested. Check CloudFormation before retrying; no Version was created.\n' "$PHASE" >&2
+          exit 1
+
+      # The native Version guard checks the bytes loaded by Lambda from S3.
+      - name: Publish the numbered API version without touching the alias
+        id: publish-api-version
+        uses: ./.github/actions/apply-cloudformation-stack
+        with:
+          operation: create
+          stack: ${{ steps.packages.outputs.version-stack }}
+          role-arn: ${{ steps.packages.outputs.execution-role }}
+          resource-types: '["AWS::Lambda::Version"]'
+          parameters-file: ${{ runner.temp }}/api-stage-version-parameters.json
+          template-file: infra/ph/lambda-version-api.template.yaml
+          create-tags: '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"}]'
+          output-keys: '["ReleaseTag"]'
+
+      - name: Confirm the staged release tag
+        shell: bash
+        env:
+          STAGED_TAG: ${{ fromJSON(steps.publish-api-version.outputs.stack-outputs).ReleaseTag }}
+        run: |
+          if [[ "$STAGED_TAG" != "app-$ARTIFACT_TAG" ]]; then
+            printf 'Phase %s Version stack returned an unexpected release tag. Check CloudFormation.\n' "$PHASE" >&2
             exit 1
           fi
           printf 'Staged API for tag %s (artifact %s, commit %s). No alias or traffic change.\n' \
