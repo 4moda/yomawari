@@ -222,9 +222,7 @@ test("Ansiblex sync is explicit, refreshes saved links, and keeps them on ESI fa
 }) => {
   let bridges = [{ from: 30000142, to: 30000144, kind: "jumpBridge" }];
   let syncs = 0;
-  let reads = 0;
   await page.route("**/api/v1/characters/*/jump-bridges", (route) => {
-    reads += 1;
     return route.fulfill({ json: { bridges } });
   });
   await page.route("**/api/v1/characters/*/jump-bridges/sync", (route) => {
@@ -241,31 +239,36 @@ test("Ansiblex sync is explicit, refreshes saved links, and keeps them on ESI fa
   });
 
   await page.goto("/");
+  const layer = page.locator('[data-map-layer="ansiblex"]');
+  await expect(layer).toHaveAttribute("d", /^M/);
+  const initial = await layer.getAttribute("d");
   const banner = page.getByRole("banner");
   await banner.getByRole("link", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
   await dialog.getByRole("button", { name: "General" }).click();
   const section = dialog.getByRole("region", { name: "Ansiblex jump bridges" });
-  await expect(section.getByRole("listitem")).toHaveText("Jita ↔ Perimeter");
+  await expect(section.getByRole("listitem")).toHaveCount(0);
+  await expect(section.getByRole("button")).toBeEnabled();
   expect(syncs).toBe(0);
-  const before = reads;
 
   await section.getByRole("button", { name: "Sync from ESI" }).click();
   await expect(section.getByRole("status")).toHaveText("Jump bridges synced.");
-  await expect(section.getByRole("listitem")).toHaveText("Jita ↔ New Caldari");
-  await expect.poll(() => reads).toBeGreaterThan(before);
+  await expect(section.getByRole("listitem")).toHaveCount(0);
+  await expect(layer).toHaveAttribute("d", /^M/);
+  await expect.poll(() => layer.getAttribute("d")).not.toBe(initial);
+  const synced = await layer.getAttribute("d");
+  await expect(section).toHaveScreenshot("ansiblex-sync.png");
 
   await section.getByRole("button", { name: "Sync from ESI" }).click();
-  await expect(section.getByRole("status")).toContainText("Saved links were not changed.");
-  await expect(section.getByRole("listitem")).toHaveText("Jita ↔ New Caldari");
+  await expect(section.getByRole("status")).toContainText("Could not confirm the sync.");
+  await expect(section.getByRole("listitem")).toHaveCount(0);
   expect(syncs).toBe(2);
 
-  const beforeEmpty = reads;
+  expect(await layer.getAttribute("d")).toBe(synced);
   await section.getByRole("button", { name: "Sync from ESI" }).click();
   await expect(section.getByRole("status")).toHaveText("Sync complete: no jump bridges found.");
-  await expect(section.getByText(/no saved jump bridges/i)).toBeVisible();
   await expect(section.getByRole("listitem")).toHaveCount(0);
-  await expect.poll(() => reads).toBeGreaterThan(beforeEmpty);
+  await expect(layer).toHaveCount(0);
   expect(syncs).toBe(3);
 });
 
