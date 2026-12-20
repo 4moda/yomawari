@@ -20,15 +20,17 @@ export function useJumpBridges(characterId: number | null): readonly [number, nu
       const saved = await api.get(id).catch(() => null);
       // StrictMode discards its first effect before this point. Never start a stale sync.
       if (!current) return;
-      const show = (value: JumpBridgesResponse) =>
+      const show = (value: JumpBridgesResponse) => {
+        if (!current) return;
         setLoaded({
           characterId: id,
           pairs: value.bridges.map(({ from, to }): [number, number] => [from, to]),
         });
+      };
       if (saved?.kind === "ok") show(saved.value);
       if (!api.sync || (saved?.kind === "error" && saved.code === "unauthorized")) return;
       const synced = await api.sync(id).catch(() => null);
-      if (current && synced?.kind === "ok") show(synced.value);
+      if (synced?.kind === "ok") show(synced.value);
     };
     void load(characterId);
     return () => {
