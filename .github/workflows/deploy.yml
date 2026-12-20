@@ -738,14 +738,12 @@ jobs:
           matcher=.github/actions/apply-cloudformation-stack/match-aws-cli-error.awk
           before="$RUNNER_TEMP/api-before.json"
           errors="$RUNNER_TEMP/api-error"
-          reserved=0
           if AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks --stack-name "$stack" --no-paginate --output json >"$before" 2>"$errors"; then
-            if ! reserved="$(jq -ers -L .github/scripts --arg stack "$stack" --arg account "$ACCOUNT" --arg phase "$PHASE" --arg role "$role" \
+            if ! jq -es -L .github/scripts --arg stack "$stack" --arg account "$ACCOUNT" --arg phase "$PHASE" --arg role "$role" \
               --arg arn "$arn" --arg runtime "$runtime" 'include "phase-stack-evidence";
               read_stack($stack; $account; $role; phase_tags($phase)) |
               select(param("Phase") == $phase and output("Phase") == $phase and
-                output("ApiFunctionArn") == $arn and output("ExpectedExecutionRoleArn") == $runtime) |
-              param("ReservedConcurrentExecutions") | select(test("\\A(0|[1-9][0-9]?|100)\\z"))' "$before")" ||
+                output("ApiFunctionArn") == $arn and output("ExpectedExecutionRoleArn") == $runtime)' "$before" >/dev/null ||
               ! aws lambda get-function-configuration --function-name "$arn" \
                 --query '{arn:FunctionArn,role:Role,state:State,update:LastUpdateStatus}' --output json 2>/dev/null |
                 jq -e --arg arn "$arn" --arg runtime "$runtime" '.arn == $arn and .role == $runtime and .state == "Active" and .update == "Successful"' >/dev/null; then
@@ -766,10 +764,9 @@ jobs:
           fi
           jq -n --arg phase "$PHASE" --arg origin "$WEB_ORIGIN" --arg client "$EVE_CLIENT_ID" --arg table "$TABLE" \
             --arg key "arn:aws:kms:$AWS_REGION:$ACCOUNT:key/$KEY_ID" --arg bucket "$BUCKET" \
-            --arg package "yomawari/releases/$ARTIFACT_TAG/api.zip" --arg reserved "$reserved" '
+            --arg package "yomawari/releases/$ARTIFACT_TAG/api.zip" '
             {Phase:$phase, WebOrigin:$origin, EveSsoClientId:$client, DynamoDbTableName:$table,
-              SessionRefreshTokenKeyArn:$key, ArtifactsBucketName:$bucket, ApiPackageS3Key:$package,
-              ReservedConcurrentExecutions:$reserved} |
+              SessionRefreshTokenKeyArn:$key, ArtifactsBucketName:$bucket, ApiPackageS3Key:$package} |
             to_entries | map({ParameterKey:.key, ParameterValue:.value})' >"$RUNNER_TEMP/api-parameters.json"
           printf 'role=%s\n' "$role" >>"$GITHUB_OUTPUT"
 
