@@ -11,10 +11,6 @@ on:
         description: Publish the verified ZIP pair to the shared artifact bucket (no deployment)
         type: boolean
         default: false
-      stage_dev_lambda:
-        description: Stage a dev API Lambda version before any trigger exists (requires S3 publication; no promotion)
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -32,9 +28,7 @@ jobs:
       DEV_AWS_ACCOUNT_ID: ${{ secrets.DEV_AWS_ACCOUNT_ID }}
       DEV_ARTIFACT_PUBLISHER_ROLE_ARN: ${{ secrets.DEV_ARTIFACT_PUBLISHER_ROLE_ARN }}
       DEV_SHARED_S3_STACK_NAME: ${{ secrets.DEV_SHARED_S3_STACK_NAME }}
-      DEV_RELEASE_DEPLOYER_ROLE_ARN: ${{ secrets.DEV_RELEASE_DEPLOYER_ROLE_ARN }}
     with:
       phase: dev
       release_tag: ${{ inputs.release_tag }}
       publish_to_s3: ${{ inputs.publish_to_s3 }}
-      stage_dev_lambda: ${{ inputs.stage_dev_lambda }}
