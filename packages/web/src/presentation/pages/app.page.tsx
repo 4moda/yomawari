@@ -329,6 +329,14 @@ export function AppPage({
       header={
         <>
           <h1 ref={title} className={styles.title} tabIndex={-1}>
+            <img
+              className={styles.brand}
+              src={`${import.meta.env.BASE_URL}assets/intel-deck.svg`}
+              width={22}
+              height={22}
+              alt=""
+              aria-hidden="true"
+            />
             {t("app.title")}
           </h1>
           <div className={styles.end}>

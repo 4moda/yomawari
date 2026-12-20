@@ -50,3 +50,41 @@ test("the header link opens the about page with the CCP notice and the licences,
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   await expect(page.getByRole("button", { name: "Search systems" })).toBeVisible();
 });
+
+test("the favicon and responsive map heading share the Intel Deck mark", async ({ page }) => {
+  await page.goto("/#/");
+  const heading = page.getByRole("heading", { level: 1, name: "Intel Deck" });
+  const mark = heading.locator("img");
+  const favicon = page.locator('link[rel="icon"]');
+  await expect(favicon).toHaveAttribute("type", "image/svg+xml");
+  await expect(mark).toHaveAttribute("src", (await favicon.getAttribute("href")) ?? "");
+  await expect(mark).toHaveAttribute("alt", "");
+  await expect
+    .poll(() => mark.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
+    .toBe(true);
+  const asset = await page.request.get((await favicon.getAttribute("href")) ?? "");
+  expect(asset.ok()).toBe(true);
+  expect(asset.headers()["content-type"]).toContain("image/svg+xml");
+  expect(await asset.text()).toContain('viewBox="0 0 32 32"');
+
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expect(heading).toHaveScreenshot(`intel-deck-heading-${colorScheme}.png`);
+  }
+  await page.setViewportSize({ width: 320, height: 720 });
+  await expect(heading).toBeVisible();
+  await expect(heading).toHaveScreenshot("intel-deck-heading-narrow.png");
+  expect(
+    await heading.evaluate((element) => element.getBoundingClientRect().right),
+  ).toBeLessThanOrEqual(320);
+  await page.getByRole("banner").getByRole("link", { name: "About and licences" }).click();
+  await page.getByRole("link", { name: "Back to the map" }).click();
+  await expect(heading).toBeFocused();
+
+  // At a browser-tab size the same artwork must remain recognizable.
+  await mark.evaluate((img) => {
+    img.style.width = "16px";
+    img.style.height = "16px";
+  });
+  await expect(mark).toHaveScreenshot("intel-deck-mark-16.png");
+});

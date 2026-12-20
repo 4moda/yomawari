@@ -1,8 +1,15 @@
 // Focusable from code only (tabindex -1), to take the focus after a message closes.
 .title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
   font-size: 1.25rem;
   font-weight: 600;
+}
+
+.brand {
+  flex: 0 0 auto;
 }
 
 .nav {
@@ -156,4 +163,20 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem;
+}
+
+// Keep the existing single-row header at compact desktop widths with the new mark.
+@media (width < 900px) {
+  .title {
+    gap: 4px;
+  }
+
+  .brand {
+    width: 16px;
+    height: 16px;
+  }
+
+  .end {
+    column-gap: 8px;
+  }
 }
