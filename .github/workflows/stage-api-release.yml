@@ -9,6 +9,10 @@ on:
       release_tag:
         type: string
         required: true
+      snapshot_receipt:
+        description: Internal output of the successful publisher in this run.
+        type: string
+        default: ""
     secrets:
       DEV_AWS_ACCOUNT_ID:
         required: true
@@ -20,7 +24,7 @@ permissions:
 
 jobs:
   resolve:
-    name: Resolve the immutable GitHub Release record
+    name: Resolve the original publication receipt
     runs-on: ubuntu-latest
     outputs:
       artifact-tag: ${{ steps.release.outputs.artifact-tag }}
@@ -32,21 +36,36 @@ jobs:
       RELEASE_TAG: ${{ inputs.release_tag }}
       TRUSTED_MAIN_SHA: ${{ github.sha }}
       CALLER_WORKFLOW_REF: ${{ github.workflow_ref }}
+      SNAPSHOT_RECEIPT: ${{ inputs.snapshot_receipt }}
     steps:
       - name: Require the protected-main dev caller
         shell: bash
         run: |
           if [[ "$GITHUB_REPOSITORY" != 4moda/yomawari || "$GITHUB_REF" != refs/heads/main ||
-            "$GITHUB_REF_PROTECTED" != true || "$GITHUB_EVENT_NAME" != workflow_dispatch ||
-            "$CALLER_WORKFLOW_REF" != 4moda/yomawari/.github/workflows/stage-dev-api-release.yml@refs/heads/main ||
-            "$PHASE" != dev ]]; then
-            echo "Only the manual dev staging workflow on protected main is enabled." >&2
+            "$GITHUB_REF_PROTECTED" != true || "$GITHUB_EVENT_NAME" != workflow_dispatch || "$PHASE" != dev ]]; then
+            echo "Only trusted manual dev staging on protected main is enabled." >&2
             exit 1
           fi
-          if [[ ${#RELEASE_TAG} -gt 80 || ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-snapshot\.[0-9]+)?$ ]]; then
-            echo "Select an existing vX.Y.Z or vX.Y.Z-snapshot.N Release." >&2
-            exit 1
-          fi
+          case "$CALLER_WORKFLOW_REF" in
+            4moda/yomawari/.github/workflows/stage-dev-api-release.yml@refs/heads/main)
+              if [[ ${#RELEASE_TAG} -gt 80 || ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ||
+                -n "$SNAPSHOT_RECEIPT" ]]; then
+                echo "Select an immutable formal Release tag; a snapshot receipt is not accepted here." >&2
+                exit 1
+              fi
+              ;;
+            4moda/yomawari/.github/workflows/rehearse-dev-snapshot.yml@refs/heads/main)
+              if [[ ${#RELEASE_TAG} -gt 80 || ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-snapshot\.[0-9]+$ ||
+                -z "$SNAPSHOT_RECEIPT" ]]; then
+                echo "Snapshot staging requires an exact snapshot tag and the successful same-run publisher receipt." >&2
+                exit 1
+              fi
+              ;;
+            *)
+              echo "This workflow is not an approved dev staging caller." >&2
+              exit 1
+              ;;
+          esac
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,7 +73,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Read the immutable Release asset and verify both Git tags
+      - name: Read the original publisher or Release receipt and verify Git tags
         id: release
         shell: bash
         env:
@@ -64,7 +83,9 @@ jobs:
           umask 077
           metadata="$RUNNER_TEMP/api-stage-release-metadata.json"
           receipt="$RUNNER_TEMP/api-stage-release.json"
-          if ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" >"$metadata" 2>/dev/null ||
+          if [[ "$RELEASE_TAG" == *-snapshot.* ]]; then
+            printf '%s\n' "$SNAPSHOT_RECEIPT" >"$receipt"
+          elif ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" >"$metadata" 2>/dev/null ||
             ! asset="$(jq -er --arg tag "$RELEASE_TAG" '
               select(.tag_name == $tag and .draft == false and .immutable == true and
                 (.published_at | type == "string" and length > 0))
@@ -87,7 +108,7 @@ jobs:
               (.commitSha | type == "string" and test("\\A[0-9a-f]{40}\\z")) and
               (.sha256 | type == "object" and keys == ["api.zip", "web.zip"] and
                 all(.[]; type == "string" and test("\\A[0-9a-f]{64}\\z"))))' "$receipt" >/dev/null 2>&1; then
-            echo "The release.json asset must contain the artifact tag, commit and two hex SHA256 digests." >&2
+            echo "The receipt must contain the artifact tag, commit and two hex SHA256 digests." >&2
             exit 1
           fi
           artifact_tag="$(jq -r '.artifactTag' "$receipt")"
@@ -238,7 +259,7 @@ jobs:
               [[ ! -s "$dir/$name.zip" ]] ||
               ! openssl dgst -sha256 -binary "$dir/$name.zip" >"$dir/$name.sha256" ||
               [[ "$(od -An -v -tx1 "$dir/$name.sha256" | tr -d ' \n')" != "$expected" ]]; then
-              echo "The actual $name ZIP is missing or does not match the original Release SHA256." >&2
+              echo "The actual $name ZIP is missing or does not match the original publication SHA256." >&2
               exit 1
             fi
           done
@@ -291,5 +312,5 @@ jobs:
             echo "The Phase version stack did not complete. Reconcile before retrying." >&2
             exit 1
           fi
-          printf 'Staged API for Release %s (artifact %s, commit %s). No alias or traffic change.\n' \
+          printf 'Staged API for tag %s (artifact %s, commit %s). No alias or traffic change.\n' \
             "$RELEASE_TAG" "$ARTIFACT_TAG" "$RELEASE_COMMIT" >>"$GITHUB_STEP_SUMMARY"

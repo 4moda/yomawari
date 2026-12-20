@@ -19,6 +19,10 @@ on:
         required: true
       DEV_SHARED_S3_STACK_NAME:
         required: true
+    outputs:
+      receipt:
+        description: Original ZIP digests for the same trusted workflow run.
+        value: ${{ jobs.publish.outputs.receipt }}
 
 permissions:
   contents: read
@@ -30,6 +34,7 @@ jobs:
     env:
       PHASE: ${{ inputs.phase }}
       RELEASE_TAG: ${{ inputs.release_tag }}
+      PUBLISH_TO_S3: ${{ inputs.publish_to_s3 }}
       CALLER_REPOSITORY: ${{ github.repository }}
       CALLER_REF: ${{ github.ref }}
       CALLER_EVENT: ${{ github.event_name }}
@@ -39,10 +44,24 @@ jobs:
         shell: bash
         run: |
           if [[ "$CALLER_REPOSITORY" != 4moda/yomawari || "$CALLER_REF" != refs/heads/main ||
-            "$CALLER_EVENT" != workflow_dispatch || "$CALLER_WORKFLOW_REF" != 4moda/yomawari/.github/workflows/prepare-dev-release-candidate.yml@refs/heads/main ]]; then
-            echo "Only the canonical manual release workflow on main may call these jobs." >&2
+            "$GITHUB_REF_PROTECTED" != true || "$CALLER_EVENT" != workflow_dispatch ]]; then
+            echo "Only trusted manual workflows on protected main can publish candidates." >&2
             exit 1
           fi
+          case "$CALLER_WORKFLOW_REF" in
+            4moda/yomawari/.github/workflows/prepare-dev-release-candidate.yml@refs/heads/main) ;;
+            4moda/yomawari/.github/workflows/rehearse-dev-snapshot.yml@refs/heads/main)
+              if [[ "$PUBLISH_TO_S3" != true || ${#RELEASE_TAG} -gt 80 ||
+                ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-snapshot\.[0-9]+$ ]]; then
+                echo "Snapshot rehearsal requires publication of an exact snapshot tag." >&2
+                exit 1
+              fi
+              ;;
+            *)
+              echo "This workflow is not an approved dev candidate caller." >&2
+              exit 1
+              ;;
+          esac
           if [[ "$PHASE" != dev ]]; then
             echo "Only dev candidate publication is supported." >&2
             exit 1
@@ -157,6 +176,8 @@ jobs:
     name: Publish dev candidate to S3
     needs: prepare
     if: inputs.publish_to_s3 && inputs.phase == 'dev'
+    outputs:
+      receipt: ${{ steps.receipt.outputs.receipt }}
     runs-on: ubuntu-latest
     environment: dev
     concurrency:
@@ -300,6 +321,7 @@ jobs:
           JS
 
       - name: Record the publication checksums
+        id: receipt
         shell: bash
         run: |
           node --input-type=module - <<'JS'
@@ -309,6 +331,15 @@ jobs:
           const { releaseTag, commitSha, api, web } = JSON.parse(
             await readFile(join(process.env.RUNNER_TEMP, "dev-release-publish-receipt.json"), "utf8"),
           );
+          const receipt = {
+            artifactTag: releaseTag,
+            commitSha,
+            sha256: {
+              "api.zip": Buffer.from(api.checksumSha256, "base64").toString("hex"),
+              "web.zip": Buffer.from(web.checksumSha256, "base64").toString("hex"),
+            },
+          };
+          await appendFile(process.env.GITHUB_OUTPUT, "receipt=" + JSON.stringify(receipt) + "\n");
           await appendFile(process.env.GITHUB_STEP_SUMMARY, [
             `Published the dev artifact pair for \`${releaseTag}\` at \`${commitSha}\`.`,
             "",

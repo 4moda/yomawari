@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing immutable GitHub Release tag (no alias or traffic changes)
+        description: Existing immutable formal GitHub Release tag (no alias or traffic changes)
         type: string
         required: true
 
