@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: Phase-scoped API release roles for explicit CloudFormation stack updates.
+Description: Phase-scoped execution role for explicit CloudFormation API release stack updates.
 
 Parameters:
   Phase:
@@ -9,7 +9,7 @@ Parameters:
     Type: String
     Default: "false"
     AllowedValues: ["true", "false"]
-    Description: Explicit opt-in to create both roles; no CloudFormation or workflow is executed.
+    Description: Explicit opt-in to create the execution role; no CloudFormation or workflow is executed.
   ArtifactsBucketName:
     Type: String
     AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
@@ -75,82 +75,8 @@ Resources:
         - Key: Service
           Value: yomawari
 
-  # Separate from the existing inert CI roles and the S3 publisher role.
-  # The immutable OIDC subject follows infra/cmn/iam-role-ci.template.yaml.
-  # GitHub Environment reviewers/ref restrictions remain a separate prerequisite.
-  ReleaseDeployerRole:
-    Type: AWS::IAM::Role
-    Condition: CreateReleaseRoles
-    Properties:
-      RoleName: !Sub eve-yomawari-${Phase}-release-deployer-role
-      Description: Update the Phase API code stack and create immutable release version stacks.
-      MaxSessionDuration: 3600
-      AssumeRolePolicyDocument:
-        Version: "2012-10-17"
-        Statement:
-          - Effect: Allow
-            Principal:
-              Federated: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
-            Action: sts:AssumeRoleWithWebIdentity
-            Condition:
-              StringEquals:
-                token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub repo:4moda@24502478/yomawari@1485596854:environment:${Phase}
-      Policies:
-        - PolicyName: DeployApiRelease
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Sid: PassOnlyPhaseCloudFormationRole
-                Effect: Allow
-                Action: iam:PassRole
-                Resource: !GetAtt ReleaseExecutionRole.Arn
-                Condition:
-                  StringEquals:
-                    iam:PassedToService: cloudformation.amazonaws.com
-              - Sid: UpdateOnlyPhaseFunctionStack
-                Effect: Allow
-                Action: cloudformation:UpdateStack
-                Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/eve-yomawari-${Phase}-lambda-function-api/*
-                Condition:
-                  StringEquals:
-                    cloudformation:RoleArn: !GetAtt ReleaseExecutionRole.Arn
-              - Sid: CreateOnlyPhaseVersionStack
-                Effect: Allow
-                Action: cloudformation:CreateStack
-                Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/eve-yomawari-${Phase}-lambda-version-api-v*/*
-                Condition:
-                  StringEquals:
-                    cloudformation:RoleArn: !GetAtt ReleaseExecutionRole.Arn
-              - Sid: ReadOnlyPhaseReleaseStacks
-                Effect: Allow
-                Action: cloudformation:DescribeStacks
-                Resource:
-                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/eve-yomawari-${Phase}-lambda-function-api/*
-                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/eve-yomawari-${Phase}-lambda-version-api-v*/*
-                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/eve-yomawari-${Phase}-apigateway-http/*
-              - Sid: VerifyBootstrapFunctionBoundary
-                Effect: Allow
-                Action:
-                  - lambda:GetPolicy
-                  - lambda:GetFunctionUrlConfig
-                Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api
-              # No ExecuteChangeSet: direct stack APIs bind the service role on
-              # every write. No stack deletion, IAM editing or direct Lambda writes.
-              # Code-only CloudFormation handler compatibility needs a dev smoke
-              # check; no UpdateFunctionConfiguration/runtime PassRole here.
-      Tags:
-        - Key: Owner
-          Value: eve
-        - Key: Service
-          Value: yomawari
-
 Outputs:
   ReleaseExecutionRoleArn:
     Condition: CreateReleaseRoles
     Description: Explicit RoleARN for matching Phase API function and version stacks.
     Value: !GetAtt ReleaseExecutionRole.Arn
-  ReleaseDeployerRoleArn:
-    Condition: CreateReleaseRoles
-    Description: GitHub Environment role scoped to the matching Phase API release stacks.
-    Value: !GetAtt ReleaseDeployerRole.Arn
