@@ -1,0 +1,579 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { parse } from "yaml";
+
+const repository = fileURLToPath(new URL("../../", import.meta.url));
+const workflow = parse(
+  await readFile(new URL("../workflows/deploy-dev.yml", import.meta.url), "utf8"),
+);
+const step = (job, name) => workflow.jobs[job].steps.find((s) => s.name?.startsWith(name));
+const bash =
+  process.platform === "win32" ? join(process.env.ProgramFiles, "Git/bin/bash.exe") : "bash";
+const available = spawnSync(bash, [
+  "--noprofile",
+  "--norc",
+  "-c",
+  "command -v jq && command -v openssl && command -v python",
+]);
+const tag = "v0.1.0-snapshot.42";
+const commit = "a".repeat(40);
+const account = "123456789012";
+const bucket = "fixture-bucket";
+const region = "ap-northeast-1";
+const apiArn = `arn:aws:lambda:${region}:${account}:function:eve-yomawari-dev-api`;
+const role = (suffix) => `arn:aws:iam::${account}:role/eve-yomawari-dev-${suffix}`;
+const apiOutput = {
+  Phase: "dev",
+  ApiFunctionArn: apiArn,
+  ExpectedExecutionRoleArn: role("api-role"),
+};
+const verOutput = {
+  ReleaseTag: "app-" + tag,
+  ApiVersionArn: apiArn + ":27",
+  ApiVersionNumber: "27",
+};
+const keyId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+const functionStack = "eve-yomawari-dev-lambda-function-api";
+const versionStack = "eve-yomawari-dev-lambda-version-api-v0-1-0-snapshot-42";
+const syntheticDigest = Buffer.alloc(32, 1).toString("base64");
+
+const common = {
+  ACCOUNT: account,
+  AWS_REGION: region,
+  RELEASE_TAG: tag,
+  RELEASE_COMMIT: commit,
+  ARTIFACT_TAG: tag,
+  KIND: "snapshot",
+  BUCKET: bucket,
+  BUCKET_OUTPUTS: JSON.stringify({ ArtifactsBucketName: bucket }),
+  DIGEST: syntheticDigest,
+  KEY_ID: keyId,
+  TABLE: "eve-yomawari-dev-table",
+  WEB_ORIGIN: "https://dev.example.test",
+  EVE_CLIENT_ID: "fixture-public-id",
+  API_OUTPUTS: JSON.stringify(apiOutput),
+  VERSION_OUTPUTS: JSON.stringify(verOutput),
+  BOUND_ROLE: role("infra-cfn-role"),
+  EXPECTED_ROLE: role("infra-cfn-role"),
+  FIXTURE_PROBE: "present",
+  FIXTURE_PUT: "success",
+  FIXTURE_STACK: "absent",
+  FIXTURE_LAMBDA: "active",
+  FIXTURE_COMMIT: commit,
+  FIXTURE_CORRUPT: "",
+};
+const mock = String.raw`
+if [[ "$OSTYPE" == msys ]]; then
+  jq() { command jq -b "$@"; }
+fi
+fail() {
+  [[ "$AWS_CLI_ERROR_FORMAT" == legacy ]] || return 99
+  printf 'An error occurred (%s) when calling the %s operation: %s\n' "$@" >&2
+  return 254
+}
+git() { printf '%s\n' "$FIXTURE_COMMIT"; }
+gh() {
+  printf '%s\t' gh "$@" >>"$RUNNER_TEMP/calls"
+  printf '\n' >>"$RUNNER_TEMP/calls"
+  case "$*" in
+    *releases/tags/*) printf '%s\n' "$FIXTURE_RELEASE" ;;
+    *releases/assets/*) cat "$RUNNER_TEMP/source/release.json" ;;
+    *) return 99 ;;
+  esac
+}
+aws() {
+  printf '%s\t' "$@" >>"$RUNNER_TEMP/calls"
+  printf '\n' >>"$RUNNER_TEMP/calls"
+  case "$1 $2" in
+    "s3api get-object")
+      local path name out
+      while (($#)); do if [[ "$1" == --key ]]; then path="$2"; shift; fi; out="$1"; shift; done
+      name="$(basename "$path")"
+      if [[ "$name" == release.json && "$FIXTURE_PROBE" != present ]]; then
+        fail "$FIXTURE_PROBE" GetObject 'Unavailable'; return $?
+      fi
+      if [[ "$name" == "$FIXTURE_CORRUPT" ]]; then
+        if [[ "$name" == release.json ]]; then
+          sed 's/"a\{40\}"/"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"/' "$RUNNER_TEMP/source/$name" >"$out"
+        else
+          printf 'wrong-bytes' >"$out"
+        fi
+      else
+        cp "$RUNNER_TEMP/source/$name" "$out"
+      fi
+      ;;
+    "s3api put-object")
+      case "$FIXTURE_PUT" in
+        success) return 0 ;;
+        ambiguous) printf 'unexpected stdout'; fail PreconditionFailed PutObject already-exists ;;
+        *) fail "$FIXTURE_PUT" PutObject fixture-error ;;
+      esac
+      ;;
+    "cloudformation describe-stacks")
+      if [[ "$4" == eve-yomawari-dev-kms-key && -n "$FIXTURE_KMS" ]]; then
+        printf '%s\n' "$FIXTURE_KMS"; return
+      fi
+      if [[ "$4" == eve-yomawari-dev-iam-role-api && -n "$FIXTURE_RUNTIME" ]]; then
+        printf '%s\n' "$FIXTURE_RUNTIME"; return
+      fi
+      case "$FIXTURE_STACK" in
+        absent) fail ValidationError DescribeStacks "Stack with id $4 does not exist" ;;
+        denied) fail AccessDenied DescribeStacks denied ;;
+        *) printf '%s\n' "$FIXTURE_STACK" ;;
+      esac
+      ;;
+    "lambda get-function-configuration")
+      if [[ "$6" == FunctionArn && "$FIXTURE_LAMBDA" == absent ]]; then
+        fail ResourceNotFoundException GetFunctionConfiguration missing
+      else
+        printf '%s\n' "$FIXTURE_LAMBDA"
+      fi
+      ;;
+    *) return 99 ;;
+  esac
+}
+`;
+
+const path = (name) => name.replaceAll("\\", "/");
+const fixtureWriter = `
+import hashlib, json, base64, sys, shutil
+from pathlib import Path
+from zipfile import ZipFile
+temp, tag, commit, custom = sys.argv[1:]
+base = Path(temp)
+src = base / "source"
+src.mkdir()
+api = base / "dev-artifact/candidate/packages/server/dist/aws-api"
+web = base / "dev-artifact/candidate/dist/ci-web"
+api.mkdir(parents=True)
+web.mkdir(parents=True)
+with ZipFile(api / "api.zip", "w") as z:
+    z.writestr("release.txt", f"app-{custom or tag}\\n")
+with ZipFile(web / "web.zip", "w") as z:
+    z.writestr("index.html", "Synthetic fixture")
+a = hashlib.sha256((api / "api.zip").read_bytes()).digest()
+b = hashlib.sha256((web / "web.zip").read_bytes()).hexdigest()
+link = {"filename": "api.zip", "packageTag": "app-" + tag, "codeSha256": base64.b64encode(a).decode()}
+(api / "api-manifest.json").write_text(json.dumps({**link, "commitSha": commit}))
+(web / "web-manifest.json").write_text(json.dumps({"filename": "web.zip", "sha256": b, "commitSha": commit, "api": link}))
+shutil.copyfile(api / "api.zip", src / "api.zip")
+shutil.copyfile(web / "web.zip", src / "web.zip")
+(src / "release.json").write_text(json.dumps({"artifactTag": tag, "commitSha": commit, "sha256": {"api.zip": a.hex(), "web.zip": b}}))
+`;
+
+async function run(job, prefix, overrides = {}, options = {}) {
+  const directory = await mkdtemp(join(tmpdir(), "deploy-dev-test-"));
+  try {
+    if (options.archives) {
+      const prepared = spawnSync(
+        "python",
+        ["-I", "-c", fixtureWriter, directory, tag, commit, options.package || ""],
+        { encoding: "utf8" },
+      );
+      assert.equal(prepared.status, 0, prepared.stderr);
+      if (!options.keepCandidate) {
+        await rm(join(directory, "dev-artifact"), { recursive: true });
+      } else if (options.provideReceipt) {
+        await writeFile(
+          join(directory, "dev-artifact/expected.json"),
+          await readFile(join(directory, "source/release.json")),
+        );
+      }
+    }
+    await writeFile(join(directory, "calls"), "");
+    await writeFile(join(directory, "outputs"), "");
+    const summary = join(directory, "summary");
+    await writeFile(summary, "");
+    const launcher = join(directory, "run.sh");
+    await writeFile(launcher, mock + step(job, prefix).run);
+    const result = spawnSync(bash, ["--noprofile", "--norc", "-eo", "pipefail", path(launcher)], {
+      cwd: repository,
+      encoding: "utf8",
+      timeout: 10_000,
+      env: {
+        ...process.env,
+        ...common,
+        RUNNER_TEMP: path(directory),
+        GITHUB_OUTPUT: path(join(directory, "outputs")),
+        GITHUB_STEP_SUMMARY: path(summary),
+        ...overrides,
+      },
+    });
+    const calls = (await readFile(join(directory, "calls"), "utf8"))
+      .split("\n")
+      .filter(Boolean)
+      .map((s) => s.split("\t").slice(0, -1));
+    return {
+      ...result,
+      calls,
+      outputs: await readFile(join(directory, "outputs"), "utf8"),
+      summary: await readFile(summary, "utf8"),
+      receipt: await readFile(join(directory, "dev-artifact/expected.json"), "utf8").catch(
+        () => null,
+      ),
+    };
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+function stack(name, cfnRole, params, outputs, phaseTags = true) {
+  return JSON.stringify({
+    Stacks: [
+      {
+        StackId: `arn:aws:cloudformation:${region}:${account}:stack/${name}/${keyId}`,
+        StackName: name,
+        RoleARN: cfnRole,
+        StackStatus: "CREATE_COMPLETE",
+        Tags: Object.entries({
+          Owner: "eve",
+          Service: "yomawari",
+          ...(phaseTags ? { Phase: "dev" } : {}),
+        }).map(([Key, Value]) => ({ Key, Value })),
+        Parameters: Object.entries({ Phase: "dev", ...params }).map(
+          ([ParameterKey, ParameterValue]) => ({ ParameterKey, ParameterValue }),
+        ),
+        Outputs: Object.entries(outputs).map(([OutputKey, OutputValue]) => ({
+          OutputKey,
+          OutputValue,
+        })),
+      },
+    ],
+  });
+}
+
+test("sole manual deploy entry uses parallel prerequisites and no deploy permissions outside dev", async () => {
+  assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
+  assert.deepEqual(Object.keys(workflow.on.workflow_dispatch.inputs), ["release_tag"]);
+  assert.deepEqual(workflow.permissions, { contents: "read" });
+  assert.equal(workflow.concurrency.group, "dev-api-release-stage");
+  assert.equal(workflow.concurrency["cancel-in-progress"], false);
+  assert.match(workflow.jobs.resolve.if, /1485596854.*24502478.*github\.ref_protected/);
+  for (const name of ["artifact", "dynamodb", "foundation"])
+    assert.equal(workflow.jobs[name].needs, "resolve");
+  assert.deepEqual(workflow.jobs.function.needs, ["artifact", "dynamodb", "foundation"]);
+  assert.deepEqual(workflow.jobs.version.needs, ["artifact", "function"]);
+  assert.ok(Object.values(workflow.jobs).every((job) => job.concurrency === undefined));
+  for (const job of Object.values(workflow.jobs).filter(
+    (item) => item.permissions?.["id-token"] === "write",
+  )) {
+    assert.equal(job.environment, "dev");
+  }
+  assert.equal(step("dynamodb", "Apply the verified").with.operation, undefined);
+  assert.equal(step("function", "Apply the private").with.operation, undefined);
+  assert.equal(step("version", "Create only").with.operation, "create");
+  assert.equal(step("version", "Create only").if, "steps.plan.outputs.create == 'true'");
+  for (const file of [
+    "prepare-dev-release-candidate",
+    "rehearse-dev-snapshot",
+    "release-candidate",
+    "stage-api-release",
+    "stage-dev-api-release",
+  ]) {
+    await assert.rejects(access(new URL(`../workflows/${file}.yml`, import.meta.url)), {
+      code: "ENOENT",
+    });
+  }
+  const artifact = workflow.jobs.artifact.steps;
+  for (const [a, b] of [
+    ["Download the already built", "Verify the archived"],
+    ["Verify the archived", "Put only absent"],
+    ["Put only absent", "Read both original"],
+    ["Read both original", "Write the durable"],
+    ["Write the durable", "Confirm the exact durable"],
+  ])
+    assert.ok(artifact.indexOf(step("artifact", a)) < artifact.indexOf(step("artifact", b)));
+  assert.ok(
+    artifact
+      .filter((s) => s.run?.includes("s3api put-object"))
+      .every((s) => s.if === "steps.receipt.outputs.need-original == 'true'"),
+  );
+});
+
+test(
+  "offline AWS step simulations",
+  {
+    skip:
+      process.platform === "win32" &&
+      available.status !== 0 &&
+      "requires Git Bash, jq, OpenSSL and Python",
+  },
+  async (t) => {
+    assert.equal(available.status, 0);
+    await t.test("existing durable receipt and matching ZIPs require no PUT", async () => {
+      const prior = await run("artifact", "Read the formal Release", {}, { archives: true });
+      assert.equal(prior.status, 0, prior.stderr);
+      assert.match(prior.outputs, /need-original=false/);
+      assert.equal(prior.calls.length, 1);
+      const result = await run(
+        "artifact",
+        "Read both original",
+        {},
+        { archives: true, keepCandidate: true, provideReceipt: true },
+      );
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(
+        result.calls.map((c) => c[1]),
+        ["get-object", "get-object"],
+      );
+      assert.match(result.outputs, /api-code-sha256=/);
+    });
+
+    await t.test(
+      "missing and unavailable receipt demand CI evidence; actual legacy ZIP refuses to publish",
+      async () => {
+        for (const status of ["NoSuchKey", "AccessDenied", "403"]) {
+          const probe = await run(
+            "artifact",
+            "Read the formal Release",
+            { FIXTURE_PROBE: status },
+            { archives: true },
+          );
+          assert.equal(probe.status, 0, probe.stderr);
+          assert.match(probe.outputs, /need-original=true/);
+          assert.equal(probe.calls.length, 1);
+          assert.equal(probe.receipt, null);
+        }
+        const invalid = await run(
+          "artifact",
+          "Read the formal Release",
+          { FIXTURE_PROBE: "InternalError" },
+          { archives: true },
+        );
+        assert.notEqual(invalid.status, 0);
+        const verified = await run(
+          "artifact",
+          "Verify the archived",
+          {},
+          { archives: true, keepCandidate: true },
+        );
+        assert.equal(verified.status, 0, verified.stderr);
+        assert.equal(JSON.parse(verified.receipt).artifactTag, tag);
+        const legacy = await run(
+          "artifact",
+          "Verify the archived",
+          {},
+          { archives: true, keepCandidate: true, package: "v0.0.0-snapshot.42" },
+        );
+        assert.notEqual(legacy.status, 0);
+        assert.deepEqual(legacy.calls, []);
+        assert.equal(legacy.receipt, null);
+      },
+    );
+
+    await t.test(
+      "conditional 412 proceeds only to byte/receipt checks; 409, denied and ambiguous stop",
+      async () => {
+        for (const failure of [
+          "success",
+          "PreconditionFailed",
+          "ConditionalRequestConflict",
+          "AccessDenied",
+          "ambiguous",
+        ]) {
+          const okay = ["success", "PreconditionFailed"].includes(failure);
+          for (const name of ["Put only absent", "Write the durable"]) {
+            const result = await run(
+              "artifact",
+              name,
+              { FIXTURE_PUT: failure },
+              { archives: true, keepCandidate: true, provideReceipt: true },
+            );
+            assert.equal(result.status === 0, okay, result.stderr);
+            assert.equal(result.calls.length, okay && name === "Put only absent" ? 2 : 1);
+            for (const args of result.calls) {
+              assert.deepEqual(args.slice(0, 2), ["s3api", "put-object"]);
+              assert.equal(args[args.indexOf("--if-none-match") + 1], "*");
+              assert.equal(args[args.indexOf("--expected-bucket-owner") + 1], account);
+              const file = args[args.indexOf("--body") + 1];
+              assert.ok(file.includes("dev-artifact"));
+              assert.match(args[args.indexOf("--checksum-sha256") + 1], /^[A-Za-z0-9+/]{43}=$/);
+            }
+          }
+        }
+        const mismatch = await run(
+          "artifact",
+          "Read both original",
+          { FIXTURE_CORRUPT: "api.zip" },
+          { archives: true, keepCandidate: true, provideReceipt: true },
+        );
+        assert.notEqual(mismatch.status, 0);
+        assert.equal(mismatch.outputs, "");
+        const matching = await run(
+          "artifact",
+          "Confirm the exact durable",
+          {},
+          { archives: true, keepCandidate: true, provideReceipt: true },
+        );
+        assert.equal(matching.status, 0, matching.stderr);
+        const wrong = await run(
+          "artifact",
+          "Confirm the exact durable",
+          { FIXTURE_CORRUPT: "release.json" },
+          { archives: true, keepCandidate: true, provideReceipt: true },
+        );
+        assert.notEqual(wrong.status, 0);
+      },
+    );
+
+    await t.test(
+      "formal receipt must be published immutable and bind the original tag",
+      async () => {
+        const asset = { id: 42, name: "release.json", state: "uploaded", size: 123 };
+        const formal = {
+          tag_name: "v0.1.0",
+          draft: false,
+          immutable: true,
+          published_at: "2026-01-01",
+          assets: [asset],
+        };
+        for (const [metadata, success] of [
+          [formal, true],
+          [{ ...formal, immutable: false }, false],
+          [{ ...formal, assets: [asset, asset] }, false],
+        ]) {
+          const result = await run(
+            "artifact",
+            "Read the formal Release",
+            {
+              KIND: "formal",
+              RELEASE_TAG: formal.tag_name,
+              FIXTURE_RELEASE: JSON.stringify(metadata),
+            },
+            { archives: true },
+          );
+          assert.equal(result.status === 0, success, result.stderr);
+          assert.ok(result.calls.every((call) => call[0] === "gh"));
+          if (success) {
+            assert.match(result.outputs, /need-original=false/);
+            assert.match(result.outputs, /artifact-tag=v0.1.0-snapshot.42/);
+          }
+        }
+      },
+    );
+
+    await t.test("both foundation stacks must bind the exact configured role and key", async () => {
+      const expected = role("example-foundation-role");
+      const key = "arn:aws:kms:" + region + ":" + account + ":key/" + keyId;
+      const make = (bound) => ({
+        FOUNDATION_ROLE: expected,
+        FIXTURE_KMS: stack(
+          "eve-yomawari-dev-kms-key",
+          bound,
+          {},
+          { Phase: "dev", SessionRefreshTokenKeyArn: key },
+        ),
+        FIXTURE_RUNTIME: stack(
+          "eve-yomawari-dev-iam-role-api",
+          bound,
+          { SessionRefreshTokenKeyArn: key },
+          { Phase: "dev", ApiExecutionRoleArn: role("api-role") },
+        ),
+      });
+      const valid = await run("foundation", "Read and compare the exact", make(expected));
+      assert.equal(valid.status, 0, valid.stderr);
+      assert.match(valid.outputs, new RegExp(keyId));
+      const wrong = await run("foundation", "Read and compare the exact", make(role("wrong-role")));
+      assert.notEqual(wrong.status, 0);
+      assert.equal(wrong.outputs, "");
+    });
+
+    await t.test(
+      "Function create/renew requires the exact binding and always matches loaded digest",
+      async () => {
+        const binding = {
+          arn: apiArn,
+          role: role("api-role"),
+          state: "Active",
+          digest: syntheticDigest,
+        };
+        const existing = stack(
+          functionStack,
+          role("infra-cfn-role"),
+          { ReservedConcurrentExecutions: "5" },
+          apiOutput,
+        );
+        for (const [overrides, success] of [
+          [{ FIXTURE_LAMBDA: "absent" }, true],
+          [{ FIXTURE_LAMBDA: JSON.stringify(binding) }, false],
+          [{ FIXTURE_STACK: existing, FIXTURE_LAMBDA: JSON.stringify(binding) }, true],
+          [
+            {
+              FIXTURE_STACK: existing.replace(role("infra-cfn-role"), role("release-cfn-role")),
+              FIXTURE_LAMBDA: JSON.stringify(binding),
+            },
+            false,
+          ],
+          [{ FIXTURE_STACK: "denied" }, false],
+        ]) {
+          const result = await run("function", "Verify the Function stack", overrides);
+          assert.equal(result.status === 0, success, result.stderr);
+        }
+        for (const modifier of [
+          {},
+          { digest: Buffer.alloc(32, 2).toString("base64") },
+          { state: "Pending" },
+        ]) {
+          const result = await run("function", "Verify active function", {
+            FIXTURE_LAMBDA: JSON.stringify({ ...binding, ...modifier }),
+          });
+          assert.equal(result.status === 0, Object.keys(modifier).length === 0, result.stderr);
+        }
+      },
+    );
+
+    await t.test("Version create-only, exact reuse and qualified byte verification", async () => {
+      const existing = stack(
+        versionStack,
+        role("release-cfn-role"),
+        { ReleaseTag: "app-" + tag, ApiPackageCodeSha256: syntheticDigest },
+        verOutput,
+        false,
+      );
+      const absent = await run("version", "Validate the exact existing version");
+      assert.equal(absent.status, 0, absent.stderr);
+      assert.match(absent.outputs, /create=true/);
+      const reuse = await run("version", "Validate the exact existing version", {
+        FIXTURE_STACK: existing,
+      });
+      assert.equal(reuse.status, 0, reuse.stderr);
+      assert.match(reuse.outputs, /create=false/);
+      const wrong = await run("version", "Validate the exact existing version", {
+        FIXTURE_STACK: existing.replace(syntheticDigest, "wrong"),
+      });
+      assert.notEqual(wrong.status, 0);
+      const binding = {
+        arn: apiArn + ":27",
+        version: "27",
+        role: role("api-role"),
+        state: "Active",
+        digest: syntheticDigest,
+      };
+      const result = await run("version", "Verify the actual numeric", {
+        FIXTURE_LAMBDA: JSON.stringify(binding),
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(result.calls[0].slice(0, 6), [
+        "lambda",
+        "get-function-configuration",
+        "--function-name",
+        apiArn,
+        "--qualifier",
+        "27",
+      ]);
+      for (const changed of [
+        { FIXTURE_LAMBDA: JSON.stringify({ ...binding, digest: "wrong" }) },
+        { VERSION_OUTPUTS: JSON.stringify({ ...verOutput, ApiVersionNumber: "alias" }) },
+      ]) {
+        const rejected = await run("version", "Verify the actual numeric", changed);
+        assert.notEqual(rejected.status, 0);
+        assert.equal(rejected.summary, "");
+      }
+    });
+  },
+);

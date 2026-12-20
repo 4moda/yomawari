@@ -265,15 +265,15 @@ const repository = fileURLToPath(new URL("../../", import.meta.url));
 const workflows = [
   {
     file: "deploy-dev",
-    job: "deploy",
+    job: "dynamodb",
     step: "Verify the dev table stack or confirm that it is absent",
     role: "infra",
     session: "infra",
   },
   {
-    file: "stage-api-release",
-    job: "stage",
-    step: "Verify the existing function, no-live-traffic boundary, and version availability",
+    file: "deploy-dev",
+    job: "artifact",
+    step: "Hold if an HTTP stack, unqualified policy or function URL exists",
     role: "release",
     session: "stage",
   },
@@ -313,7 +313,7 @@ async function runPreflight(workflow, step, framing, overrides) {
         PHASE: "dev",
         AWS_REGION: "ap-northeast-1",
         GITHUB_RUN_ID: "42",
-        EXPECTED_AWS_ACCOUNT_ID: "123456789012",
+        ACCOUNT: "123456789012",
         ARTIFACT_TAG: "v0.1.0-snapshot.42",
         IDENTITY:
           "arn:aws:sts::123456789012:assumed-role/eve-yomawari-dev-" +
@@ -350,7 +350,7 @@ async function runPreflight(workflow, step, framing, overrides) {
       ...result,
       calls: await readFile(join(directory, "calls"), "utf8"),
       outputs:
-        result.status === 0 && workflow.job === "deploy"
+        result.status === 0 && workflow.job === "dynamodb"
           ? await readFile(join(directory, "outputs"), "utf8")
           : "",
     };
@@ -373,9 +373,12 @@ test(
         await t.test(workflow.file + " accepts " + framing, async () => {
           const { status, stderr, calls, outputs } = await runPreflight(workflow, step, framing);
           assert.equal(status, 0, stderr);
-          assert.equal(calls.trim().split("\n").length, workflow.job === "deploy" ? 2 : 6);
-          if (workflow.job === "deploy") {
-            assert.match(outputs, /^operation=create\nstack=eve-yomawari-dev-dynamodb-table\n/);
+          assert.equal(calls.trim().split("\n").length, workflow.job === "dynamodb" ? 1 : 3);
+          if (workflow.job === "dynamodb") {
+            assert.match(
+              outputs,
+              /^role=arn:aws:iam::123456789012:role\/eve-yomawari-dev-infra-cfn-role\n/,
+            );
           }
         });
       }
@@ -398,7 +401,7 @@ test(
         ["access denied", { DESCRIBE_ERROR: denied }],
         ["ambiguous stderr", { DESCRIBE_ERROR: extraError }],
         ["contradictory stdout", { CONFLICTING_STDOUT: "describe-stacks" }],
-        ...(workflow.job === "stage"
+        ...(workflow.job === "artifact"
           ? [
               ["existing stack", { PRESENT: "describe-stacks" }],
               ["existing Lambda policy", { PRESENT: "get-policy" }],
@@ -448,7 +451,7 @@ test(
           assert.notEqual(result.status, 0);
           assert.match(
             result.stderr,
-            /could not confirm stack existence|blocks staging|Lambda (policy|URL) absence could not be verified/,
+            /Could not confirm the exact dev table stack|blocks private deployment/,
           );
         });
       }

@@ -1,22 +1,26 @@
-name: Deploy dev infrastructure
+name: Deploy dev
 
 on:
   workflow_dispatch:
     inputs:
-      scope:
-        description: Reconcile DynamoDB alone, or also an already provisioned API stack (no first API creation)
-        type: choice
-        options: [dynamodb, dynamodb-and-existing-api]
-        default: dynamodb
+      release_tag:
+        description: Canonical snapshot tag or published immutable formal Release tag
+        type: string
         required: true
 
 permissions:
   contents: read
 
+concurrency:
+  group: dev-api-release-stage
+  cancel-in-progress: false
+
 env:
   PHASE: dev
-  EXPECTED_AWS_ACCOUNT_ID: ${{ secrets.DEV_AWS_ACCOUNT_ID }}
-  DEPLOYER_ROLE_ARN: ${{ secrets.DEV_INFRA_DEPLOYER_ROLE_ARN }}
+  ACCOUNT: ${{ secrets.DEV_AWS_ACCOUNT_ID }}
+  READER_ROLE: ${{ secrets.DEV_RELEASE_DEPLOYER_ROLE_ARN }}
+  PUBLISHER_ROLE: ${{ secrets.DEV_ARTIFACT_PUBLISHER_ROLE_ARN }}
+  INFRA_ROLE: ${{ secrets.DEV_INFRA_DEPLOYER_ROLE_ARN }}
   AWS_REGION: ap-northeast-1
   AWS_MAX_ATTEMPTS: "1"
   AWS_PAGER: ""
@@ -24,39 +28,395 @@ env:
   AWS_IGNORE_CONFIGURED_ENDPOINT_URLS: "true"
 
 jobs:
-  deploy:
-    name: Reconcile dev infrastructure
-    if: github.repository == '4moda/yomawari' && github.ref == 'refs/heads/main' && github.ref_protected
+  resolve:
+    name: Validate the protected-main deployment and exact tag
+    if: >-
+      github.repository == '4moda/yomawari' && github.repository_id == '1485596854' &&
+      github.repository_owner_id == '24502478' && github.ref == 'refs/heads/main' && github.ref_protected
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      commit: ${{ steps.tag.outputs.commit }}
+      kind: ${{ steps.tag.outputs.kind }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve the tag and require it on the authenticated main checkout
+        id: tag
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          version='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+          if [[ ${#RELEASE_TAG} -gt 80 || ! "$RELEASE_TAG" =~ ^v$version(-snapshot\.[1-9][0-9]*)?$ ]] ||
+            [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]] ||
+            ! commit="$(git rev-parse --verify --quiet "refs/tags/$RELEASE_TAG^{commit}")" ||
+            [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]] ||
+            ! git merge-base --is-ancestor "$commit" "$GITHUB_SHA"; then
+            echo "Use an exact release or snapshot tag on the dispatched protected-main history." >&2
+            exit 1
+          fi
+          kind=formal
+          if [[ "$RELEASE_TAG" == *-snapshot.* ]]; then
+            kind=snapshot
+            CI_NUMBER="${RELEASE_TAG##*.}" node -e 'if (!Number.isSafeInteger(Number(process.env.CI_NUMBER))) process.exit(1);'
+          fi
+          printf 'tag=%s\ncommit=%s\nkind=%s\n' "$RELEASE_TAG" "$commit" "$kind" >>"$GITHUB_OUTPUT"
+
+  artifact:
+    name: Verify or publish the exact original artifact pair
+    needs: resolve
     environment: dev
-    # The API code stage also writes this Phase's Lambda stack.
-    concurrency:
-      group: dev-api-release-stage
-      cancel-in-progress: false
+    runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
       id-token: write
+    outputs:
+      bucket: ${{ steps.bytes.outputs.bucket }}
+      artifact-tag: ${{ steps.bytes.outputs.artifact-tag }}
+      api-code-sha256: ${{ steps.bytes.outputs.api-code-sha256 }}
+    env:
+      RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
+      RELEASE_COMMIT: ${{ needs.resolve.outputs.commit }}
+      KIND: ${{ needs.resolve.outputs.kind }}
+      SHARED_STACK: ${{ secrets.DEV_SHARED_S3_STACK_NAME }}
     steps:
-      - name: Validate the Phase infrastructure deployer configuration
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate the exact source roles and shared stack input
         shell: bash
         run: |
-          if [[ ! "$EXPECTED_AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ||
-            "$DEPLOYER_ROLE_ARN" != "arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/eve-yomawari-$PHASE-infra-deployer-role" ]]; then
-            printf 'Phase %s: configure the exact AWS account and infrastructure deployer in the GitHub Environment.\n' "$PHASE" >&2
+          if [[ ! "$ACCOUNT" =~ ^[0-9]{12}$ ||
+            "$READER_ROLE" != "arn:aws:iam::$ACCOUNT:role/eve-yomawari-dev-release-deployer-role" ||
+            "$PUBLISHER_ROLE" != "arn:aws:iam::$ACCOUNT:role/eve-yomawari-dev-release-publisher-role" ||
+            ! "$SHARED_STACK" =~ ^[A-Za-z][A-Za-z0-9-]{0,127}$ ]]; then
+            echo "Configure the exact dev account, roles and shared stack before artifact work." >&2
+            exit 1
+          fi
+      - name: Assume the dev publisher only to read the shared bucket output
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ env.PUBLISHER_ROLE }}
+          allowed-account-ids: ${{ env.ACCOUNT }}
+          role-duration-seconds: 900
+          role-session-name: yomawari-dev-release-publisher-${{ github.run_id }}
+          inline-session-policy: '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"cloudformation:DescribeStacks","Resource":"arn:aws:cloudformation:ap-northeast-1:${{ env.ACCOUNT }}:stack/${{ env.SHARED_STACK }}/*"}]}'
+          unset-current-credentials: true
+          role-chaining: false
+
+      - name: Read the shared artifact bucket
+        id: bucket
+        uses: ./.github/actions/describe-cloudformation-stack
+        with:
+          stack: ${{ env.SHARED_STACK }}
+          account-id: ${{ env.ACCOUNT }}
+          region: ap-northeast-1
+          output-keys: '["ArtifactsBucketName"]'
+
+      - name: Assume the dev release reader
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ env.READER_ROLE }}
+          allowed-account-ids: ${{ env.ACCOUNT }}
+          role-duration-seconds: 900
+          role-session-name: yomawari-dev-release-${{ github.run_id }}
+          unset-current-credentials: true
+          role-chaining: false
+
+      - name: Hold if an HTTP stack, unqualified policy or function URL exists
+        shell: bash
+        run: |
+          umask 077
+          stack=eve-yomawari-dev-apigateway-http
+          function_name=eve-yomawari-dev-api
+          matcher=.github/actions/apply-cloudformation-stack/match-aws-cli-error.awk
+          description="$RUNNER_TEMP/ingress-description"
+          errors="$RUNNER_TEMP/ingress-error"
+          if AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks --stack-name "$stack" --no-paginate \
+            >"$description" 2>"$errors" || [[ -s "$description" ]] ||
+            ! awk -v code=ValidationError -v operation=DescribeStacks \
+              -v message="Stack with id $stack does not exist" -f "$matcher" "$errors"; then
+            echo "An existing or unverifiable dev HTTP stack blocks private deployment." >&2
+            exit 1
+          fi
+          for check in get-policy:GetPolicy get-function-url-config:GetFunctionUrlConfig; do
+            if AWS_CLI_ERROR_FORMAT=legacy aws lambda "${check%:*}" --function-name "$function_name" \
+              >"$description" 2>"$errors" || [[ -s "$description" ]] ||
+              ! awk -v code=ResourceNotFoundException -v operation="${check#*:}" -f "$matcher" "$errors"; then
+              echo "An existing or unverifiable dev Lambda policy or URL blocks private deployment." >&2
+              exit 1
+            fi
+          done
+
+      - name: Read the formal Release receipt or probe the snapshot receipt
+        id: receipt
+        shell: bash
+        env:
+          BUCKET_OUTPUTS: ${{ steps.bucket.outputs.stack-outputs }}
+          GH_TOKEN: ${{ github.token }}
+          GH_PROMPT_DISABLED: "1"
+        run: |
+          umask 077
+          dir="$RUNNER_TEMP/dev-artifact"
+          mkdir "$dir"
+          matcher=.github/actions/apply-cloudformation-stack/match-aws-cli-error.awk
+          if ! bucket="$(jq -er '.ArtifactsBucketName | select(type == "string" and
+            test("\\A[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\\z"))' <<<"$BUCKET_OUTPUTS" 2>/dev/null)"; then
+            echo "Could not verify the expected artifact bucket output." >&2
+            exit 1
+          fi
+          artifact_tag="$RELEASE_TAG"
+          need_original=false
+          if [[ "$KIND" == formal ]]; then
+            if ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" >"$dir/release.json" 2>/dev/null ||
+              ! asset="$(jq -er --arg tag "$RELEASE_TAG" '
+                select(.tag_name == $tag and .draft == false and .immutable == true and
+                  (.published_at | type == "string" and length > 0)) |
+                [.assets[] | select(.name == "release.json")] | select(length == 1) | .[0] |
+                select(.state == "uploaded" and .size > 0 and .size <= 4096) | .id' "$dir/release.json")" ||
+              [[ ! "$asset" =~ ^[1-9][0-9]*$ ]] ||
+              ! gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" >"$dir/expected.json" 2>/dev/null; then
+              echo "A published immutable formal Release with one release.json asset is required." >&2
+              exit 1
+            fi
+          elif AWS_CLI_ERROR_FORMAT=legacy aws s3api get-object --bucket "$bucket" --expected-bucket-owner "$ACCOUNT" \
+            --key "yomawari/releases/$RELEASE_TAG/release.json" "$dir/expected.json" >"$dir/stdout" 2>"$dir/error"; then
+            :
+          elif [[ ! -s "$dir/stdout" ]] && {
+            awk -v code=NoSuchKey -v operation=GetObject -f "$matcher" "$dir/error" ||
+            awk -v code=AccessDenied -v operation=GetObject -f "$matcher" "$dir/error" ||
+            awk -v code=403 -v operation=GetObject -f "$matcher" "$dir/error"
+          }; then
+            # A 403 is not absence. Only the independently verified CI original can
+            # permit conditional writes, and all bytes/receipt must still be read back.
+            need_original=true
+          else
+            echo "The original snapshot receipt cannot be established safely." >&2
+            exit 1
+          fi
+          if [[ "$need_original" == false ]]; then
+            artifact_tag="$(python -I .github/scripts/dev-artifact-evidence.py receipt "$dir/expected.json" "$RELEASE_TAG" "$RELEASE_COMMIT")"
+            if [[ "$(git rev-parse --verify --quiet "refs/tags/$artifact_tag^{commit}")" != "$RELEASE_COMMIT" ]]; then
+              echo "The original artifact tag must point to the exact validated Release commit." >&2
+              exit 1
+            fi
+          fi
+          printf 'bucket=%s\nartifact-tag=%s\nneed-original=%s\n' "$bucket" "$artifact_tag" "$need_original" >>"$GITHUB_OUTPUT"
+
+      - name: Locate the exact official CI artifact, without a fallback
+        id: original
+        if: steps.receipt.outputs.need-original == 'true'
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: |
+            const { pathToFileURL } = await import("node:url");
+            const { resolveSnapshotArtifactMetadata } = await import(
+              pathToFileURL(process.cwd() + "/.github/scripts/resolve-snapshot-artifact.mjs").href
+            );
+            const repo = { owner: "4moda", repo: "yomawari" };
+            const candidate = await resolveSnapshotArtifactMetadata(
+              { tag: process.env.RELEASE_TAG, commitSha: process.env.RELEASE_COMMIT },
+              {
+                getWorkflow: async workflow_id =>
+                  (await github.rest.actions.getWorkflow({ ...repo, workflow_id })).data,
+                listWorkflowRuns: (workflow_id, filters) =>
+                  github.paginate(github.rest.actions.listWorkflowRuns, { ...repo, workflow_id, ...filters }),
+                listAttemptJobs: (run_id, attempt_number) =>
+                  github.paginate("GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}/jobs",
+                    { ...repo, run_id, attempt_number }),
+                listRunArtifacts: (run_id, filters) =>
+                  github.paginate(github.rest.actions.listWorkflowRunArtifacts, { ...repo, run_id, ...filters }),
+              },
+            );
+            core.setOutput("run-id", String(candidate.runId));
+            core.setOutput("artifact-id", String(candidate.artifactId));
+
+      - name: Download the already built CI artifact by exact run and ID
+        if: steps.receipt.outputs.need-original == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ steps.original.outputs.artifact-id }}
+          run-id: ${{ steps.original.outputs.run-id }}
+          repository: 4moda/yomawari
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: ${{ runner.temp }}/dev-artifact/candidate
+
+      - name: Verify the archived package tag, commit, both manifests and ZIP bytes
+        if: steps.receipt.outputs.need-original == 'true'
+        shell: bash
+        run: |
+          dir="$RUNNER_TEMP/dev-artifact"
+          python -I .github/scripts/dev-artifact-evidence.py candidate "$dir/candidate" \
+            "$RELEASE_TAG" "$RELEASE_COMMIT" "$dir/expected.json"
+
+      - name: Assume the dev write-once artifact publisher
+        if: steps.receipt.outputs.need-original == 'true'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ env.PUBLISHER_ROLE }}
+          allowed-account-ids: ${{ env.ACCOUNT }}
+          role-duration-seconds: 900
+          role-session-name: yomawari-dev-release-publisher-${{ github.run_id }}
+          unset-current-credentials: true
+          role-chaining: false
+
+      - name: Put only absent original API and Web ZIPs with native checksums
+        if: steps.receipt.outputs.need-original == 'true'
+        shell: bash
+        env:
+          BUCKET: ${{ steps.receipt.outputs.bucket }}
+        run: |
+          dir="$RUNNER_TEMP/dev-artifact"
+          matcher=.github/actions/apply-cloudformation-stack/match-aws-cli-error.awk
+          for path in packages/server/dist/aws-api/api.zip dist/ci-web/web.zip; do
+            archive="$dir/candidate/$path"
+            checksum="$(openssl dgst -sha256 -binary "$archive" | openssl base64 -A)"
+            if AWS_CLI_ERROR_FORMAT=legacy aws s3api put-object --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT" \
+              --key "yomawari/releases/$RELEASE_TAG/${path##*/}" --body "$archive" --if-none-match '*' \
+              --checksum-algorithm SHA256 --checksum-sha256 "$checksum" >"$dir/stdout" 2>"$dir/error"; then
+              continue
+            fi
+            # 412 only permits later exact readback; 409, denial, or ambiguity stop.
+            if [[ -s "$dir/stdout" ]] || ! awk -v code=PreconditionFailed -v operation=PutObject -f "$matcher" "$dir/error"; then
+              echo "An archive conditional write failed. No receipt was written." >&2
+              exit 1
+            fi
+          done
+
+      - name: Reassume the exact dev reader after conditional ZIP writes
+        if: steps.receipt.outputs.need-original == 'true'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ env.READER_ROLE }}
+          allowed-account-ids: ${{ env.ACCOUNT }}
+          role-duration-seconds: 900
+          role-session-name: yomawari-dev-release-${{ github.run_id }}
+          unset-current-credentials: true
+          role-chaining: false
+
+      - name: Read both original S3 ZIPs and compare bytes before any receipt write
+        id: bytes
+        shell: bash
+        env:
+          BUCKET: ${{ steps.receipt.outputs.bucket }}
+          ARTIFACT_TAG: ${{ steps.receipt.outputs.artifact-tag }}
+        run: |
+          dir="$RUNNER_TEMP/dev-artifact"
+          for file in api.zip web.zip; do
+            if ! aws s3api get-object --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT" \
+              --key "yomawari/releases/$ARTIFACT_TAG/$file" "$dir/$file" >/dev/null 2>&1; then
+              echo "Could not read and confirm both owner-checked original archives." >&2
+              exit 1
+            fi
+          done
+          digest="$(python -I .github/scripts/dev-artifact-evidence.py archives "$dir/expected.json" \
+            "$RELEASE_TAG" "$RELEASE_COMMIT" "$dir/api.zip" "$dir/web.zip")"
+          printf 'bucket=%s\nartifact-tag=%s\napi-code-sha256=%s\n' "$BUCKET" "$ARTIFACT_TAG" "$digest" >>"$GITHUB_OUTPUT"
+
+      - name: Assume publisher only to record the verified receipt
+        if: steps.receipt.outputs.need-original == 'true'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ env.PUBLISHER_ROLE }}
+          allowed-account-ids: ${{ env.ACCOUNT }}
+          role-duration-seconds: 900
+          role-session-name: yomawari-dev-release-publisher-${{ github.run_id }}
+          unset-current-credentials: true
+          role-chaining: false
+
+      - name: Write the durable receipt last, and only if absent
+        if: steps.receipt.outputs.need-original == 'true'
+        shell: bash
+        env:
+          BUCKET: ${{ steps.receipt.outputs.bucket }}
+        run: |
+          dir="$RUNNER_TEMP/dev-artifact"
+          checksum="$(openssl dgst -sha256 -binary "$dir/expected.json" | openssl base64 -A)"
+          if AWS_CLI_ERROR_FORMAT=legacy aws s3api put-object --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT" \
+            --key "yomawari/releases/$RELEASE_TAG/release.json" --body "$dir/expected.json" --if-none-match '*' \
+            --content-type application/json --checksum-algorithm SHA256 --checksum-sha256 "$checksum" \
+            >"$dir/stdout" 2>"$dir/error"; then
+            exit 0
+          fi
+          if [[ -s "$dir/stdout" ]] || ! awk -v code=PreconditionFailed -v operation=PutObject \
+            -f .github/actions/apply-cloudformation-stack/match-aws-cli-error.awk "$dir/error"; then
+            echo "The receipt conditional write failed." >&2
             exit 1
           fi
 
+      - name: Reassume reader for final receipt verification
+        if: steps.receipt.outputs.need-original == 'true'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ env.READER_ROLE }}
+          allowed-account-ids: ${{ env.ACCOUNT }}
+          role-duration-seconds: 900
+          role-session-name: yomawari-dev-release-${{ github.run_id }}
+          unset-current-credentials: true
+          role-chaining: false
+
+      - name: Confirm the exact durable receipt after publication or collision
+        if: steps.receipt.outputs.need-original == 'true'
+        shell: bash
+        env:
+          BUCKET: ${{ steps.receipt.outputs.bucket }}
+        run: |
+          dir="$RUNNER_TEMP/dev-artifact"
+          if ! aws s3api get-object --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT" \
+            --key "yomawari/releases/$RELEASE_TAG/release.json" "$dir/actual.json" >/dev/null 2>&1; then
+            echo "The durable receipt could not be read back." >&2
+            exit 1
+          fi
+          python -I .github/scripts/dev-artifact-evidence.py same "$dir/expected.json" "$dir/actual.json" "$RELEASE_TAG" "$RELEASE_COMMIT"
+
+  dynamodb:
+    name: Reconcile and verify the dev table
+    needs: resolve
+    environment: dev
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      table: ${{ steps.confirm.outputs.table }}
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Assume the Phase infrastructure deployer
+      - name: Validate the dev infrastructure caller
+        shell: bash
+        run: |
+          [[ "$ACCOUNT" =~ ^[0-9]{12}$ &&
+            "$INFRA_ROLE" == "arn:aws:iam::$ACCOUNT:role/eve-yomawari-dev-infra-deployer-role" ]] || {
+            echo "Configure the exact dev infrastructure caller role." >&2
+            exit 1
+          }
+
+      - name: Assume the dev infrastructure caller
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: ap-northeast-1
-          role-to-assume: ${{ env.DEPLOYER_ROLE_ARN }}
-          allowed-account-ids: ${{ env.EXPECTED_AWS_ACCOUNT_ID }}
+          role-to-assume: ${{ env.INFRA_ROLE }}
+          allowed-account-ids: ${{ env.ACCOUNT }}
           role-duration-seconds: 3600
           role-session-name: yomawari-dev-infra-${{ github.run_id }}
           unset-current-credentials: true
@@ -67,192 +427,365 @@ jobs:
         shell: bash
         run: |
           umask 077
-          session="yomawari-$PHASE-infra-$GITHUB_RUN_ID"
-          if ! identity="$(aws sts get-caller-identity --query Arn --output text 2>/dev/null)" ||
-            [[ "$identity" != "arn:aws:sts::$EXPECTED_AWS_ACCOUNT_ID:assumed-role/eve-yomawari-$PHASE-infra-deployer-role/$session" ]]; then
-            echo "The exact dev infrastructure deployer was not assumed." >&2
-            exit 1
-          fi
-
-          stack="eve-yomawari-$PHASE-dynamodb-table"
-          role="arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/eve-yomawari-$PHASE-infra-cfn-role"
-          arn_prefix="arn:aws:cloudformation:$AWS_REGION:$EXPECTED_AWS_ACCOUNT_ID:stack/$stack/"
-          table="eve-yomawari-$PHASE-table"
-          table_arn="arn:aws:dynamodb:$AWS_REGION:$EXPECTED_AWS_ACCOUNT_ID:table/$table"
+          stack=eve-yomawari-dev-dynamodb-table
+          role="arn:aws:iam::$ACCOUNT:role/eve-yomawari-dev-infra-cfn-role"
+          matcher=.github/actions/apply-cloudformation-stack/match-aws-cli-error.awk
+          errors="$RUNNER_TEMP/dynamodb-error"
           before="$RUNNER_TEMP/dynamodb-before.json"
-          errors="$RUNNER_TEMP/dynamodb-describe-error.txt"
+          table=eve-yomawari-dev-table
+          table_arn="arn:aws:dynamodb:$AWS_REGION:$ACCOUNT:table/$table"
           if AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks --stack-name "$stack" --no-paginate --output json >"$before" 2>"$errors"; then
-            if ! target="$(jq -er --arg prefix "$arn_prefix" --arg role "$role" --arg phase "$PHASE" \
-              --arg table "$table" --arg arn "$table_arn" '
-              .Stacks | select(length == 1) | .[0] |
-              select((.StackId | startswith($prefix)) and .RoleARN == $role and
-                (.StackStatus == "CREATE_COMPLETE" or .StackStatus == "UPDATE_COMPLETE" or
-                  .StackStatus == "UPDATE_ROLLBACK_COMPLETE") and
-                ([.Parameters[]? | select(.ParameterKey == "Phase") | .ParameterValue] == [$phase]) and
-                ([.Outputs[]? | select(.OutputKey == "TableName") | .OutputValue] == [$table]) and
-                ([.Outputs[]? | select(.OutputKey == "TableArn") | .OutputValue] == [$arn])) |
-              (.Tags | map({key: .Key, value: .Value}) | from_entries) as $tags |
-              select($tags.Owner == "eve" and $tags.Service == "yomawari" and $tags.Phase == $phase) |
-              .StackId' "$before" 2>/dev/null)"; then
-              printf '%s: the existing Phase stack or role could not be verified. Check CloudFormation before updating.\n' "$stack" >&2
-              exit 1
-            fi
-            operation=update
-          elif [[ ! -s "$before" ]] &&
-            awk -v code=ValidationError -v operation=DescribeStacks \
-              -v message="Stack with id $stack does not exist" \
-              -f .github/actions/apply-cloudformation-stack/match-aws-cli-error.awk "$errors"; then
-            operation=create
-            target="$stack"
-          else
-            printf '%s: could not confirm stack existence. Check CloudFormation before retrying.\n' "$stack" >&2
+            jq -es -L .github/scripts --arg stack "$stack" --arg account "$ACCOUNT" --arg role "$role" --arg table "$table" --arg arn "$table_arn" '
+              include "dev-stack-evidence";
+              read_stack($stack; $account; $role; dev_tags) | select(
+                param("Phase") == "dev" and output("Phase") == "dev" and
+                output("TableName") == $table and output("TableArn") == $arn)' "$before" >/dev/null || {
+                echo "The current table stack identity, Phase or output did not match." >&2
+                exit 1
+              }
+          elif [[ -s "$before" ]] ||
+            ! awk -v code=ValidationError -v operation=DescribeStacks -v message="Stack with id $stack does not exist" \
+              -f "$matcher" "$errors"; then
+            echo "Could not confirm the exact dev table stack or its native absence." >&2
             exit 1
           fi
-          jq -n --arg phase "$PHASE" '[{ParameterKey:"Phase",ParameterValue:$phase}]' >"$RUNNER_TEMP/dynamodb-parameters.json"
-          printf 'operation=%s\nstack=%s\nrole-arn=%s\n' "$operation" "$target" "$role" >>"$GITHUB_OUTPUT"
+          printf 'role=%s\n' "$role" >>"$GITHUB_OUTPUT"
+          printf '[{"ParameterKey":"Phase","ParameterValue":"dev"}]\n' >"$RUNNER_TEMP/dynamodb-parameters.json"
 
-      - name: Apply the Phase table stack
-        id: apply-table
+      - name: Apply the verified dev table
+        id: apply
         uses: ./.github/actions/apply-cloudformation-stack
         with:
-          operation: ${{ steps.table.outputs.operation }}
-          stack: ${{ steps.table.outputs.stack }}
-          role-arn: ${{ steps.table.outputs.role-arn }}
+          stack: eve-yomawari-dev-dynamodb-table
+          region: ap-northeast-1
+          role-arn: ${{ steps.table.outputs.role }}
           resource-types: '["AWS::DynamoDB::Table"]'
           parameters-file: ${{ runner.temp }}/dynamodb-parameters.json
           template-file: infra/ph/dynamodb-table.template.yaml
-          create-tags: >-
-            [{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"dev"}]
-          preserve-failed-create: "true"
+          create-tags: '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"dev"}]'
           output-keys: '["Phase","TableName","TableArn"]'
 
-      - name: Confirm the deployed table and service role
+      - name: Validate the resulting Phase and exact table outputs
+        id: confirm
         shell: bash
         env:
-          STACK_ID: ${{ steps.apply-table.outputs.stack-id }}
-          OUTCOME: ${{ steps.apply-table.outputs.outcome }}
-          TABLE_OUTPUTS: ${{ steps.apply-table.outputs.stack-outputs }}
-          BOUND_ROLE: ${{ steps.apply-table.outputs.role-arn }}
-          EXECUTION_ROLE: ${{ steps.table.outputs.role-arn }}
+          TABLE_OUTPUTS: ${{ steps.apply.outputs.stack-outputs }}
+          BOUND_ROLE: ${{ steps.apply.outputs.role-arn }}
+          EXPECTED_ROLE: ${{ steps.table.outputs.role }}
         run: |
-          stack="eve-yomawari-$PHASE-dynamodb-table"
-          table="eve-yomawari-$PHASE-table"
-          arn="arn:aws:dynamodb:$AWS_REGION:$EXPECTED_AWS_ACCOUNT_ID:table/$table"
-          arn_prefix="arn:aws:cloudformation:$AWS_REGION:$EXPECTED_AWS_ACCOUNT_ID:stack/$stack/"
-          if [[ "$STACK_ID" != "$arn_prefix"?* || "$BOUND_ROLE" != "$EXECUTION_ROLE" ]] ||
-            ! jq -e --arg phase "$PHASE" --arg table "$table" --arg arn "$arn" \
-              '.Phase == $phase and .TableName == $table and .TableArn == $arn' <<<"$TABLE_OUTPUTS" >/dev/null; then
-            printf '%s: final table or bound role did not match. Check CloudFormation.\n' "$stack" >&2
+          table=eve-yomawari-dev-table
+          if [[ "$BOUND_ROLE" != "$EXPECTED_ROLE" ]] ||
+            ! jq -e --arg table "$table" --arg arn "arn:aws:dynamodb:$AWS_REGION:$ACCOUNT:table/$table" \
+              '.Phase == "dev" and .TableName == $table and .TableArn == $arn' <<<"$TABLE_OUTPUTS" >/dev/null; then
+            echo "The resulting table Outputs or service role did not match." >&2
             exit 1
           fi
-          printf 'Dev stack %s: %s.\n' "$stack" "$OUTCOME" >>"$GITHUB_STEP_SUMMARY"
+          printf 'table=%s\n' "$table" >>"$GITHUB_OUTPUT"
 
-      - name: Verify Phase API prerequisites and read its current package
-        if: inputs.scope == 'dynamodb-and-existing-api'
-        id: api-plan
+  foundation:
+    name: Verify the existing dev KMS and runtime-role foundation
+    needs: resolve
+    environment: dev
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      key-id: ${{ steps.foundation.outputs.key-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Validate the dev infrastructure caller
+        shell: bash
+        run: |
+          [[ "$ACCOUNT" =~ ^[0-9]{12}$ &&
+            "$INFRA_ROLE" == "arn:aws:iam::$ACCOUNT:role/eve-yomawari-dev-infra-deployer-role" ]] || {
+            echo "Configure the exact dev infrastructure caller role." >&2
+            exit 1
+          }
+
+      - name: Assume the dev infrastructure caller
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ env.INFRA_ROLE }}
+          allowed-account-ids: ${{ env.ACCOUNT }}
+          role-duration-seconds: 3600
+          role-session-name: yomawari-dev-infra-${{ github.run_id }}
+          unset-current-credentials: true
+          role-chaining: false
+
+      - name: Read and compare the exact Phase foundation stacks
+        id: foundation
+        shell: bash
+        env:
+          FOUNDATION_ROLE: ${{ vars.DEV_FOUNDATION_CFN_ROLE_ARN }}
+        run: |
+          if [[ ! "$FOUNDATION_ROLE" =~ ^arn:aws:iam::$ACCOUNT:role/[A-Za-z0-9_+=,.@/-]+$ ]]; then
+            echo "Configure the expected dev foundation service role." >&2
+            exit 1
+          fi
+          read_dev_stack() {
+            local name="$1"
+            aws cloudformation describe-stacks --stack-name "$name" --no-paginate --output json 2>/dev/null |
+              jq -ces -L .github/scripts --arg name "$name" --arg account "$ACCOUNT" --arg role "$FOUNDATION_ROLE" '
+                include "dev-stack-evidence";
+                read_stack($name; $account; $role; dev_tags) |
+                select(param("Phase") == "dev" and output("Phase") == "dev")'
+          }
+          if ! key_stack="$(read_dev_stack eve-yomawari-dev-kms-key)" ||
+            ! runtime_stack="$(read_dev_stack eve-yomawari-dev-iam-role-api)"; then
+            echo "Both exact stable dev foundation stacks must already exist on the configured role." >&2
+            exit 1
+          fi
+          key_arn="$(jq -er -L .github/scripts 'include "dev-stack-evidence"; output("SessionRefreshTokenKeyArn")' <<<"$key_stack")"
+          key_prefix="arn:aws:kms:$AWS_REGION:$ACCOUNT:key/"
+          if [[ ! "$key_arn" =~ ^$key_prefix[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] ||
+            ! jq -e -L .github/scripts --arg key "$key_arn" --arg role "arn:aws:iam::$ACCOUNT:role/eve-yomawari-dev-api-role" '
+              include "dev-stack-evidence";
+              output("ApiExecutionRoleArn") == $role and param("SessionRefreshTokenKeyArn") == $key' \
+              <<<"$runtime_stack" >/dev/null; then
+            echo "The runtime role and KMS Outputs do not match the dev foundation." >&2
+            exit 1
+          fi
+          printf 'key-id=%s\n' "${key_arn#"$key_prefix"}" >>"$GITHUB_OUTPUT"
+
+  function:
+    name: Create or reconcile the private dev API function
+    needs: [artifact, dynamodb, foundation]
+    environment: dev
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      BUCKET: ${{ needs.artifact.outputs.bucket }}
+      ARTIFACT_TAG: ${{ needs.artifact.outputs.artifact-tag }}
+      DIGEST: ${{ needs.artifact.outputs.api-code-sha256 }}
+      TABLE: ${{ needs.dynamodb.outputs.table }}
+      KEY_ID: ${{ needs.foundation.outputs.key-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Validate the dev infrastructure caller
+        shell: bash
+        run: |
+          [[ "$ACCOUNT" =~ ^[0-9]{12}$ &&
+            "$INFRA_ROLE" == "arn:aws:iam::$ACCOUNT:role/eve-yomawari-dev-infra-deployer-role" ]] || {
+            echo "Configure the exact dev infrastructure caller role." >&2
+            exit 1
+          }
+
+      - name: Assume the dev infrastructure caller
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ env.INFRA_ROLE }}
+          allowed-account-ids: ${{ env.ACCOUNT }}
+          role-duration-seconds: 3600
+          role-session-name: yomawari-dev-infra-${{ github.run_id }}
+          unset-current-credentials: true
+          role-chaining: false
+
+      - name: Verify the Function stack and physical function binding before apply
+        id: prepare
+        shell: bash
+        env:
+          WEB_ORIGIN: ${{ vars.DEV_WEB_ORIGIN }}
+          EVE_CLIENT_ID: ${{ vars.DEV_EVE_SSO_CLIENT_ID }}
+        run: |
+          umask 077
+          if [[ "$TABLE" != eve-yomawari-dev-table || ! "$DIGEST" =~ ^[A-Za-z0-9+/]{43}=$ ||
+            ! "$KEY_ID" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ||
+            ! "$BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ||
+            ! "$EVE_CLIENT_ID" =~ ^[^[:space:][:cntrl:]:]+$ ]] ||
+            ! node -e 'const s=process.env.WEB_ORIGIN; try { const u=new URL(s);
+              if (u.protocol!=="https:" || (s!==u.origin && s!==u.origin+"/")) process.exit(1); }
+              catch { process.exit(1); }'; then
+            echo "Check the verified artifact and foundation and the public dev configuration." >&2
+            exit 1
+          fi
+          stack=eve-yomawari-dev-lambda-function-api
+          arn="arn:aws:lambda:$AWS_REGION:$ACCOUNT:function:eve-yomawari-dev-api"
+          runtime="arn:aws:iam::$ACCOUNT:role/eve-yomawari-dev-api-role"
+          role="arn:aws:iam::$ACCOUNT:role/eve-yomawari-dev-infra-cfn-role"
+          matcher=.github/actions/apply-cloudformation-stack/match-aws-cli-error.awk
+          before="$RUNNER_TEMP/api-before.json"
+          errors="$RUNNER_TEMP/api-error"
+          reserved=""
+          if AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks --stack-name "$stack" --no-paginate --output json >"$before" 2>"$errors"; then
+            if ! reserved="$(jq -ers -L .github/scripts --arg stack "$stack" --arg account "$ACCOUNT" --arg role "$role" \
+              --arg arn "$arn" --arg runtime "$runtime" 'include "dev-stack-evidence";
+              read_stack($stack; $account; $role; dev_tags) |
+              select(param("Phase") == "dev" and output("Phase") == "dev" and
+                output("ApiFunctionArn") == $arn and output("ExpectedExecutionRoleArn") == $runtime) |
+              param("ReservedConcurrentExecutions") | select(test("\\A([1-9][0-9]?|100)\\z"))' "$before")" ||
+              ! aws lambda get-function-configuration --function-name "$arn" \
+                --query '{arn:FunctionArn,role:Role,state:State}' --output json 2>/dev/null |
+                jq -e --arg arn "$arn" --arg runtime "$runtime" '.arn == $arn and .role == $runtime and .state == "Active"' >/dev/null; then
+              echo "Existing Function stack or physical function does not match. No adoption or rebinding." >&2
+              exit 1
+            fi
+          elif [[ ! -s "$before" ]] && awk -v code=ValidationError -v operation=DescribeStacks \
+            -v message="Stack with id $stack does not exist" -f "$matcher" "$errors"; then
+            if AWS_CLI_ERROR_FORMAT=legacy aws lambda get-function-configuration --function-name "$arn" \
+              --query FunctionArn --output text >"$before" 2>"$errors" || [[ -s "$before" ]] ||
+              ! awk -v code=ResourceNotFoundException -v operation=GetFunctionConfiguration -f "$matcher" "$errors"; then
+              echo "The physical dev API function already exists or its absence is unconfirmed." >&2
+              exit 1
+            fi
+          else
+            echo "Could not establish the dev Function stack state." >&2
+            exit 1
+          fi
+          jq -n --arg origin "$WEB_ORIGIN" --arg client "$EVE_CLIENT_ID" --arg table "$TABLE" \
+            --arg key "arn:aws:kms:$AWS_REGION:$ACCOUNT:key/$KEY_ID" --arg bucket "$BUCKET" \
+            --arg package "yomawari/releases/$ARTIFACT_TAG/api.zip" --arg reserved "$reserved" '
+            {Phase:"dev", WebOrigin:$origin, EveSsoClientId:$client, DynamoDbTableName:$table,
+              SessionRefreshTokenKeyArn:$key, ArtifactsBucketName:$bucket, ApiPackageS3Key:$package} +
+              (if $reserved == "" then {} else {ReservedConcurrentExecutions:$reserved} end) |
+            to_entries | map({ParameterKey:.key, ParameterValue:.value})' >"$RUNNER_TEMP/api-parameters.json"
+          printf 'role=%s\n' "$role" >>"$GITHUB_OUTPUT"
+
+      - name: Apply the private dev API function and log group
+        id: apply
+        uses: ./.github/actions/apply-cloudformation-stack
+        with:
+          stack: eve-yomawari-dev-lambda-function-api
+          region: ap-northeast-1
+          role-arn: ${{ steps.prepare.outputs.role }}
+          resource-types: '["AWS::Lambda::Function","AWS::Logs::LogGroup"]'
+          parameters-file: ${{ runner.temp }}/api-parameters.json
+          template-file: infra/ph/lambda-function-api.template.yaml
+          create-tags: '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"dev"}]'
+          output-keys: '["Phase","ApiFunctionArn","ExpectedExecutionRoleArn"]'
+
+      - name: Verify active function role and actual loaded digest even on no change
+        shell: bash
+        env:
+          API_OUTPUTS: ${{ steps.apply.outputs.stack-outputs }}
+          BOUND_ROLE: ${{ steps.apply.outputs.role-arn }}
+          EXPECTED_ROLE: ${{ steps.prepare.outputs.role }}
+        run: |
+          arn="arn:aws:lambda:$AWS_REGION:$ACCOUNT:function:eve-yomawari-dev-api"
+          runtime="arn:aws:iam::$ACCOUNT:role/eve-yomawari-dev-api-role"
+          if [[ "$BOUND_ROLE" != "$EXPECTED_ROLE" ]] ||
+            ! jq -e --arg arn "$arn" --arg runtime "$runtime" '
+              .Phase == "dev" and .ApiFunctionArn == $arn and .ExpectedExecutionRoleArn == $runtime' <<<"$API_OUTPUTS" >/dev/null ||
+            ! aws lambda get-function-configuration --function-name "$arn" \
+              --query '{arn:FunctionArn,role:Role,state:State,digest:CodeSha256}' --output json 2>/dev/null |
+              jq -e --arg arn "$arn" --arg runtime "$runtime" --arg hash "$DIGEST" '
+                .arn == $arn and .role == $runtime and .state == "Active" and .digest == $hash' >/dev/null; then
+            echo "The actual dev function did not load the exact verified package. No Version will be published." >&2
+            exit 1
+          fi
+
+  version:
+    name: Create or verify the exact numbered dev API version
+    needs: [artifact, function]
+    environment: dev
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ARTIFACT_TAG: ${{ needs.artifact.outputs.artifact-tag }}
+      DIGEST: ${{ needs.artifact.outputs.api-code-sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Validate the exact dev release caller
+        shell: bash
+        run: |
+          [[ "$ACCOUNT" =~ ^[0-9]{12}$ &&
+            "$READER_ROLE" == "arn:aws:iam::$ACCOUNT:role/eve-yomawari-dev-release-deployer-role" &&
+            "$DIGEST" =~ ^[A-Za-z0-9+/]{43}=$ ]] || {
+            echo "The dev release caller and verified digest are required." >&2
+            exit 1
+          }
+
+      - name: Assume the dev release caller
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ env.READER_ROLE }}
+          allowed-account-ids: ${{ env.ACCOUNT }}
+          role-duration-seconds: 3600
+          role-session-name: yomawari-dev-version-${{ github.run_id }}
+          unset-current-credentials: true
+          role-chaining: false
+
+      - name: Validate the exact existing version or confirm absence
+        id: plan
         shell: bash
         run: |
           umask 077
-          prefix="eve-yomawari-$PHASE"
-          stack="$prefix-lambda-function-api"
-          account="$EXPECTED_AWS_ACCOUNT_ID"
-          role="arn:aws:iam::$account:role/$prefix-infra-cfn-role"
-          release_role="arn:aws:iam::$account:role/$prefix-release-cfn-role"
-          runtime_role="arn:aws:iam::$account:role/$prefix-api-role"
-          read_phase_stack() {
-            local name="$1" stack_id="${2:-$1}"
-            if ! aws cloudformation describe-stacks --stack-name "$stack_id" --no-paginate --output json 2>/dev/null |
-              jq -ce --arg name "$name" --arg phase "$PHASE" \
-                --arg prefix "arn:aws:cloudformation:$AWS_REGION:$account:stack/$name/" '
-                .Stacks | select(length == 1) | .[0]
-                | select(.StackName == $name and (.StackId | startswith($prefix)) and
-                    (.StackStatus == "CREATE_COMPLETE" or .StackStatus == "UPDATE_COMPLETE" or
-                      .StackStatus == "UPDATE_ROLLBACK_COMPLETE"))
-                | {
-                    id: .StackId, status: .StackStatus, role: .RoleARN,
-                    parameters: ([.Parameters[]? | {key: .ParameterKey, value: .ParameterValue}] | from_entries),
-                    outputs: ([.Outputs[]? | {key: .OutputKey, value: .OutputValue}] | from_entries),
-                    tags: ([.Tags[]? | {key: .Key, value: .Value}] | from_entries)
-                  }
-                | select(.parameters.Phase == $phase and .tags.Owner == "eve" and .tags.Service == "yomawari" and .tags.Phase == $phase)' 2>/dev/null; then
-              printf 'Phase %s stack %s: missing, unstable, or not the expected Phase stack. Inspect this stack in CloudFormation.\n' "$PHASE" "$name" >&2
-              return 1
+          stack="eve-yomawari-dev-lambda-version-api-${ARTIFACT_TAG//./-}"
+          role="arn:aws:iam::$ACCOUNT:role/eve-yomawari-dev-release-cfn-role"
+          before="$RUNNER_TEMP/version-before.json"
+          errors="$RUNNER_TEMP/version-error"
+          if AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks --stack-name "$stack" --no-paginate --output json >"$before" 2>"$errors"; then
+            if ! output="$(jq -ces -L .github/scripts --arg stack "$stack" --arg account "$ACCOUNT" --arg role "$role" \
+              --arg tag "app-$ARTIFACT_TAG" --arg digest "$DIGEST" 'include "dev-stack-evidence";
+              read_stack($stack; $account; $role; release_tags) |
+              select(param("Phase") == "dev" and param("ReleaseTag") == $tag and param("ApiPackageCodeSha256") == $digest) |
+              {ReleaseTag:output("ReleaseTag"), ApiVersionArn:output("ApiVersionArn"), ApiVersionNumber:output("ApiVersionNumber")}' "$before")"; then
+              echo "Existing version stack does not match. No update or replacement will be attempted." >&2
+              exit 1
             fi
-          }
-
-          if ! table_stack="$(read_phase_stack "$prefix-dynamodb-table")" ||
-            ! key_stack="$(read_phase_stack "$prefix-kms-key")" ||
-            ! runtime_stack="$(read_phase_stack "$prefix-iam-role-api")" ||
-            ! before="$(read_phase_stack "$stack")"; then
-            printf 'Phase %s stack %s: no API update was attempted. This workflow cannot create the API yet.\n' "$PHASE" "$stack" >&2
+            printf 'create=false\nexisting=%s\n' "$output" >>"$GITHUB_OUTPUT"
+          elif [[ ! -s "$before" ]] && awk -v code=ValidationError -v operation=DescribeStacks \
+            -v message="Stack with id $stack does not exist" -f .github/actions/apply-cloudformation-stack/match-aws-cli-error.awk "$errors"; then
+            jq -n --arg tag "app-$ARTIFACT_TAG" --arg digest "$DIGEST" '
+              {Phase:"dev", ReleaseTag:$tag, ApiPackageCodeSha256:$digest} |
+              to_entries | map({ParameterKey:.key, ParameterValue:.value})' >"$RUNNER_TEMP/version-parameters.json"
+            printf 'create=true\nstack=%s\nrole=%s\n' "$stack" "$role" >>"$GITHUB_OUTPUT"
+          else
+            echo "Version stack existence cannot be established." >&2
             exit 1
           fi
 
-          table_arn="arn:aws:dynamodb:$AWS_REGION:$account:table/$prefix-table"
-          function_arn="arn:aws:lambda:$AWS_REGION:$account:function:$prefix-api"
-          key_arn="$(jq -r '.outputs.SessionRefreshTokenKeyArn // empty' <<<"$key_stack")"
-          if ! jq -e --arg name "$prefix-table" --arg arn "$table_arn" \
-            '.outputs.TableName == $name and .outputs.TableArn == $arn' <<<"$table_stack" >/dev/null ||
-            [[ ! "$key_arn" =~ ^arn:aws:kms:$AWS_REGION:$account:key/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] ||
-            ! jq -e --arg role "$runtime_role" --arg key "$key_arn" \
-              '.outputs.ApiExecutionRoleArn == $role and .parameters.SessionRefreshTokenKeyArn == $key' <<<"$runtime_stack" >/dev/null ||
-            ! jq -e --arg infra "$role" --arg release "$release_role" --arg runtime "$runtime_role" \
-              --arg fn "$function_arn" --arg table "$prefix-table" --arg key "$key_arn" '
-              (.role == $infra or .role == $release) and .outputs.ApiFunctionArn == $fn and
-              .outputs.ExpectedExecutionRoleArn == $runtime and .parameters.DynamoDbTableName == $table and
-              .parameters.SessionRefreshTokenKeyArn == $key and
-              (.parameters.ArtifactsBucketName | test("\\A[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\\z")) and
-              (.parameters.ApiPackageS3Key | test("\\Ayomawari/releases/[A-Za-z0-9][A-Za-z0-9._-]*/api\\.zip\\z"))' <<<"$before" >/dev/null; then
-            printf 'Phase %s stack %s: its role, artifact or table/KMS/runtime references do not match the verified Phase stacks. Review the stack parameters in CloudFormation; no update was attempted.\n' "$PHASE" "$stack" >&2
-            exit 1
-          fi
-
-          jq -n '
-            ["Phase","WebOrigin","EveSsoClientId","DynamoDbTableName","SessionRefreshTokenKeyArn",
-             "ArtifactsBucketName","ApiPackageS3Key","ReservedConcurrentExecutions"] |
-            map({ParameterKey: ., UsePreviousValue: true})' >"$RUNNER_TEMP/api-infra-parameters.json"
-          printf '%s\n' "$before" >"$RUNNER_TEMP/api-infra-before.json"
-          printf 'stack-id=%s\nrole-arn=%s\n' "$(jq -r '.id' <<<"$before")" "$role" >>"$GITHUB_OUTPUT"
-
-      - name: Apply the API infrastructure template without changing its code parameters
-        if: inputs.scope == 'dynamodb-and-existing-api'
-        id: apply-api
+      - name: Create only the absent numbered version
+        id: apply
+        if: steps.plan.outputs.create == 'true'
         uses: ./.github/actions/apply-cloudformation-stack
         with:
-          operation: update
-          stack: ${{ steps.api-plan.outputs.stack-id }}
-          role-arn: ${{ steps.api-plan.outputs.role-arn }}
-          resource-types: '["AWS::Lambda::Function","AWS::Logs::LogGroup"]'
-          parameters-file: ${{ runner.temp }}/api-infra-parameters.json
-          template-file: infra/ph/lambda-function-api.template.yaml
-          output-keys: '["Phase","ApiFunctionArn"]'
+          # Existing versions are verified/reused, never updated even if a race creates one.
+          operation: create
+          stack: ${{ steps.plan.outputs.stack }}
+          region: ap-northeast-1
+          role-arn: ${{ steps.plan.outputs.role }}
+          resource-types: '["AWS::Lambda::Version"]'
+          parameters-file: ${{ runner.temp }}/version-parameters.json
+          template-file: infra/ph/lambda-version-api.template.yaml
+          create-tags: '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"}]'
+          preserve-failed-create: "true"
+          output-keys: '["ReleaseTag","ApiVersionArn","ApiVersionNumber"]'
 
-      - name: Confirm the existing API and package are unchanged
-        if: inputs.scope == 'dynamodb-and-existing-api'
+      - name: Verify the actual numeric qualified version digest after either create or reuse
         shell: bash
         env:
-          STACK_ID: ${{ steps.apply-api.outputs.stack-id }}
-          OUTCOME: ${{ steps.apply-api.outputs.outcome }}
-          API_OUTPUTS: ${{ steps.apply-api.outputs.stack-outputs }}
-          BOUND_ROLE: ${{ steps.apply-api.outputs.role-arn }}
-          EXECUTION_ROLE: ${{ steps.api-plan.outputs.role-arn }}
+          VERSION_OUTPUTS: ${{ steps.apply.outputs.stack-outputs || steps.plan.outputs.existing }}
         run: |
-          stack="eve-yomawari-$PHASE-lambda-function-api"
-          before="$(<"$RUNNER_TEMP/api-infra-before.json")"
-          expected_role="$EXECUTION_ROLE"
-          if [[ "$OUTCOME" == unchanged ]]; then
-            expected_role="$(jq -r '.role' <<<"$before")"
-          fi
-          if [[ "$BOUND_ROLE" != "$expected_role" ]] ||
-            ! jq -e --arg phase "$PHASE" --argjson before "$before" \
-            '.Phase == $phase and .ApiFunctionArn == $before.outputs.ApiFunctionArn' <<<"$API_OUTPUTS" >/dev/null ||
-            ! aws cloudformation describe-stacks --stack-name "$STACK_ID" --no-paginate --output json 2>/dev/null |
-              jq -e --argjson before "$before" '
-                .Stacks | select(length == 1) | .[0] | select(.StackId == $before.id) |
-                (.Parameters | map({key: .ParameterKey, value: .ParameterValue}) | from_entries) as $parameters |
-                $parameters.ArtifactsBucketName == $before.parameters.ArtifactsBucketName and
-                $parameters.ApiPackageS3Key == $before.parameters.ApiPackageS3Key' >/dev/null; then
-            printf '%s: could not verify the final role, package and function identity. Check CloudFormation.\n' "$stack" >&2
+          arn="arn:aws:lambda:$AWS_REGION:$ACCOUNT:function:eve-yomawari-dev-api"
+          runtime="arn:aws:iam::$ACCOUNT:role/eve-yomawari-dev-api-role"
+          qualifier="$(jq -er '.ApiVersionNumber | select(type == "string" and test("\\A[1-9][0-9]*\\z"))' <<<"$VERSION_OUTPUTS")"
+          if ! jq -e --arg tag "app-$ARTIFACT_TAG" --arg arn "$arn:$qualifier" \
+            '.ReleaseTag == $tag and .ApiVersionArn == $arn' <<<"$VERSION_OUTPUTS" >/dev/null ||
+            ! aws lambda get-function-configuration --function-name "$arn" --qualifier "$qualifier" \
+              --query '{arn:FunctionArn,version:Version,role:Role,state:State,digest:CodeSha256}' --output json 2>/dev/null |
+              jq -e --arg arn "$arn:$qualifier" --arg version "$qualifier" --arg runtime "$runtime" --arg digest "$DIGEST" '
+                .arn == $arn and .version == $version and .role == $runtime and .state == "Active" and .digest == $digest' >/dev/null; then
+            echo "Could not verify the exact qualified version and its actual ZIP digest." >&2
             exit 1
           fi
-          printf 'Dev stack %s: API configuration %s. Package, Version and traffic did not change.\n' "$stack" "$OUTCOME" >>"$GITHUB_STEP_SUMMARY"
+          printf 'Verified private dev API version %s for %s. No alias or traffic changes.\n' "$qualifier" "$ARTIFACT_TAG" >>"$GITHUB_STEP_SUMMARY"
