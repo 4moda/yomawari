@@ -329,6 +329,7 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
   await expect(start).toBeDisabled();
   await expect(verifiedLocal).toHaveCount(0);
 
+  await page.getByLabel("Characters: Second Pilot", { exact: true }).click();
   await page.getByRole("button", { name: "Log out", exact: true }).click();
   await expect(intel).toHaveCount(0);
   const afterLogout = await countReads();

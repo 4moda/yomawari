@@ -120,6 +120,7 @@ test("offline account interactive verification", async ({ page, context, baseURL
   await bravo.click();
   await page.getByRole("button", { name: "Switch to Test Pilot" }).click();
   await expect(rows).toHaveCount(0);
+  await alpha.click();
   await page.getByRole("button", { name: "Log out", exact: true }).click();
   await expect(page.getByRole("link", { name: "Log in" })).toBeVisible();
 });

@@ -19,10 +19,8 @@ interface AccountStatusProps {
 }
 
 /**
- * The right end of the header: the login link, or the logged-in character with a log out button.
- * Empty while loading, after a failure, and when the server has no login: the box keeps its
- * height in every state, so the header does not move. After a log out the focus goes to the
- * login link (or back to the button when it failed), not lost with the removed button.
+ * The right end of the header: login, the account disclosure, or the single-character controls.
+ * Keep the height when empty and return focus to login on success or to Log out on failure.
  */
 export function AccountStatus({
   state,
@@ -33,6 +31,8 @@ export function AccountStatus({
 }: AccountStatusProps) {
   const { t } = useTranslation();
   const me = state.status === "ok" ? state.value : null;
+  const roster =
+    me?.rosterAvailable && rosterApi?.roster && rosterApi.startAddCharacter ? rosterApi : null;
   const link = useRef<HTMLAnchorElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   // A new object for each log out, so the effect runs after the render that shows the result.
@@ -43,49 +43,59 @@ export function AccountStatus({
     (focusTo.target === "link" ? link.current : button.current)?.focus();
   }, [focusTo]);
 
+  const actions = (className: string | undefined) => (
+    <>
+      {!switchPilot && (
+        <a className={className} href={PAGE_HASH.settings}>
+          {t("auth.settings")}
+        </a>
+      )}
+      <button
+        ref={button}
+        type="button"
+        className={className}
+        disabled={loggingOut}
+        onClick={() => {
+          void onLogOut().then((ok) => {
+            setFocusTo({ target: ok ? "link" : "button" });
+          });
+        }}
+      >
+        {t("auth.logOut")}
+      </button>
+    </>
+  );
+
   return (
-    <div className={styles.account}>
+    <div
+      className={
+        roster !== null && me?.session != null ? styles["account-with-menu"] : styles.account
+      }
+    >
       {me?.session != null ? (
-        <>
-          {me.rosterAvailable && rosterApi?.roster && rosterApi.startAddCharacter ? (
-            <AccountRoster
-              key={sessionKey(me.session)}
-              session={me.session}
-              api={rosterApi}
-              {...(switchPilot ? { switchPilot } : {})}
-            />
-          ) : (
-            <>
-              {/* The name stands next to it, so the picture itself says nothing more. */}
-              <img
-                className={styles.portrait}
-                src={characterPortraitUrl(me.session.characterId, 32)}
-                alt=""
-                width={32}
-                height={32}
-              />
-              <span className={styles.name}>{me.session.characterName}</span>
-            </>
-          )}
-          {!switchPilot && (
-            <a className={styles.button} href={PAGE_HASH.settings}>
-              {t("auth.settings")}
-            </a>
-          )}
-          <button
-            ref={button}
-            type="button"
-            className={styles.button}
-            disabled={loggingOut}
-            onClick={() => {
-              void onLogOut().then((ok) => {
-                setFocusTo({ target: ok ? "link" : "button" });
-              });
-            }}
+        roster !== null ? (
+          <AccountRoster
+            key={sessionKey(me.session)}
+            session={me.session}
+            api={roster}
+            {...(switchPilot ? { switchPilot } : {})}
           >
-            {t("auth.logOut")}
-          </button>
-        </>
+            {actions(styles["roster-action"])}
+          </AccountRoster>
+        ) : (
+          <>
+            {/* The name stands next to it, so the picture itself says nothing more. */}
+            <img
+              className={styles.portrait}
+              src={characterPortraitUrl(me.session.characterId, 32)}
+              alt=""
+              width={32}
+              height={32}
+            />
+            <span className={styles.name}>{me.session.characterName}</span>
+            {actions(styles.button)}
+          </>
+        )
       ) : (
         me?.loginAvailable === true && (
           // A plain link: the server answers with a redirect to CCP's login page.

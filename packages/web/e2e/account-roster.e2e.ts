@@ -25,6 +25,12 @@ test("adds a character through local fake SSO and keeps the original character a
 }) => {
   test.skip(!rosterFixture || switchFixture, "Requires the opt-in local fake SSO server");
   await keepRequestsLocal(page, baseURL);
+  await page.route("https://images.evetech.net/characters/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#37516a"/><circle cx="16" cy="11" r="5" fill="#a9bfd1"/><path d="M5 32a11 11 0 0 1 22 0" fill="#a9bfd1"/></svg>',
+    }),
+  );
   const switchRequests: string[] = [];
   page.on("request", (request) => {
     if (isSelect(request.url())) switchRequests.push(request.method());
@@ -32,13 +38,29 @@ test("adds a character through local fake SSO and keeps the original character a
   await page.goto("/");
   await page.getByRole("link", { name: /log in/i }).click();
 
-  const portrait = page.locator("summary").filter({ hasText: "Test Pilot" });
-  await expect(portrait).toHaveAccessibleName("Characters: Test Pilot");
+  const portrait = page.getByLabel("Characters: Test Pilot", { exact: true });
+  const settings = page.getByRole("link", { name: "Settings", exact: true });
+  const add = page.getByRole("button", { name: "Add character", exact: true });
+  const logout = page.getByRole("button", { name: "Log out", exact: true });
+  await expect(portrait).toHaveText("");
+  await expect(portrait).toHaveCSS("width", "28px");
+  await expect(settings).not.toBeVisible();
+  await expect(logout).not.toBeVisible();
   await portrait.focus();
   await page.keyboard.press("Enter");
   const list = page.getByRole("list", { name: "Characters" });
   await expect(list.getByRole("listitem")).toHaveCount(1);
   await expect(list.getByText("Current", { exact: true })).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(add).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(settings).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(logout).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(list).not.toBeVisible();
+  await expect(portrait).toBeFocused();
+  await page.keyboard.press("Enter");
 
   const reload = page.waitForEvent(
     "framenavigated",
@@ -50,6 +72,11 @@ test("adds a character through local fake SSO and keeps the original character a
   await portrait.focus();
   await page.keyboard.press("Enter");
   await expect(list.getByRole("listitem")).toHaveCount(2);
+  await expect(list.getByRole("listitem").first()).toContainText("Test Pilot");
+  await expect(list.locator("img")).toHaveCount(2);
+  const panel = portrait.locator("..").locator(":scope > div");
+  await expect(panel).toHaveCSS("background-color", "rgb(24, 32, 42)");
+  await expect(panel).toHaveScreenshot("account-menu.png", { maxDiffPixels: 16 });
   await expect(list.getByRole("listitem").filter({ hasText: "Test Pilot" })).toContainText(
     "Current",
   );
@@ -67,6 +94,11 @@ test("adds a character through local fake SSO and keeps the original character a
   await expect(page.getByRole("heading", { name: "Local character switch preview" })).toHaveCount(
     0,
   );
+  await page.getByRole("banner").click({ position: { x: 4, y: 4 } });
+  await expect(list).not.toBeVisible();
+  await portrait.click();
+  await settings.click();
+  await expect(page).toHaveURL(/#\/settings$/);
   expect(switchRequests).toEqual([]);
 });
 
@@ -699,6 +731,7 @@ test("shows unclassified SQLite snapshots with selected-character gate distances
   try {
     await refresh();
     await heldLogout.ready();
+    await alpha.click();
     await page.getByRole("button", { name: "Log out", exact: true }).click();
     await expect(page.getByRole("link", { name: /log in/i })).toBeVisible();
   } finally {
@@ -776,6 +809,7 @@ test("keeps verified online roster icons through an in-place switch then removes
   });
   await expect(marker).toHaveCount(0);
   await expect(page.getByText("Current location: Amarr")).toBeVisible();
+  await page.getByLabel("Characters: Second Pilot").click();
   await page.getByRole("button", { name: "Log out", exact: true }).click();
   await expect(page.getByRole("link", { name: /log in/i })).toBeVisible();
   await expect(marker).toHaveCount(0);
@@ -949,6 +983,7 @@ for (const kind of ["Picture-in-Picture", "popup"] as const) {
     const onLogout = page.context().waitForEvent("page");
     await trigger.click();
     const closeOnLogout = await onLogout;
+    await page.getByLabel("Characters: Test Pilot").click();
     await page.getByRole("button", { name: "Log out", exact: true }).click();
     await expect.poll(() => closeOnLogout.isClosed()).toBe(true);
     await expect(page.getByRole("link", { name: /log in/i })).toBeVisible();
