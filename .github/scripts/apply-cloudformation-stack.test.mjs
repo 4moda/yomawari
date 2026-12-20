@@ -151,6 +151,7 @@ test(
               assert.equal(mutation.includes("--capabilities"), named);
               assert.equal(mutation.includes("--resource-types"), !named);
               assert.equal(mutation.includes("CAPABILITY_NAMED_IAM"), named);
+              assert.ok(!mutation.includes("--on-failure"));
               assert.ok(result.calls.every((args) => !args.includes("--region")));
               assert.ok(
                 reads.every(
@@ -455,20 +456,19 @@ test(
   },
 );
 
-const reconcileRegion = "ap-northeast-1";
-const reconcileId = id.replace(/abc-123$/, "aaf549a0-a413-11df-adb3-5081b3858e83");
+const automaticRegion = "ap-northeast-1";
+const automaticId = id.replace(/abc-123$/, "aaf549a0-a413-11df-adb3-5081b3858e83");
 const expectedTag = { Key: "Owner", Value: "eve" };
-const reconcileInputs = {
-  operation: "reconcile",
+const automaticInputs = {
   stack: "test-stack",
-  region: reconcileRegion,
+  region: automaticRegion,
   "role-arn": role,
   "resource-types": '["AWS::DynamoDB::Table"]',
   "create-tags": JSON.stringify([expectedTag]),
   "output-keys": '["Phase"]',
 };
-const reconcileStack = {
-  StackId: reconcileId,
+const automaticStack = {
+  StackId: automaticId,
   StackName: "test-stack",
   RoleARN: role,
   StackStatus: "CREATE_COMPLETE",
@@ -487,16 +487,16 @@ const absentError = diagnostic(
 const describe = (stack) => JSON.stringify({ Stacks: [stack] });
 const absentStack = { beforeStatus: 254, beforeError: absentError };
 
-function reconcile(inputs = {}, mocked = {}, mode = "success", error = "") {
-  return run({ ...reconcileInputs, ...inputs }, mode, error, "", {
-    before: describe(reconcileStack),
-    final: { Stacks: [reconcileStack] },
-    id: reconcileId,
+function applyAutomatically(inputs = {}, mocked = {}, mode = "success", error = "") {
+  return run({ ...automaticInputs, ...inputs }, mode, error, "", {
+    before: describe(automaticStack),
+    final: { Stacks: [automaticStack] },
+    id: automaticId,
     ...mocked,
   });
 }
 
-function verifyReconcile(result, outcome, operation, expectedCalls) {
+function verifyAutomatic(result, outcome, operation, expectedCalls) {
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(
     result.calls.map((args) => args[1]),
@@ -508,18 +508,18 @@ function verifyReconcile(result, outcome, operation, expectedCalls) {
     "--stack-name",
     "test-stack",
     "--region",
-    reconcileRegion,
+    automaticRegion,
   ]);
   assert.ok(result.calls[0].includes("--no-paginate"));
   for (const args of result.calls)
-    assert.equal(args[args.indexOf("--region") + 1], reconcileRegion);
+    assert.equal(args[args.indexOf("--region") + 1], automaticRegion);
   const mutation = result.calls[1];
   assert.equal(mutation[mutation.indexOf("--role-arn") + 1], role);
   assert.equal(
     mutation[mutation.indexOf("--stack-name") + 1],
-    operation === "create" ? "test-stack" : reconcileId,
+    operation === "create" ? "test-stack" : automaticId,
   );
-  assert.equal(result.calls.at(-1)[result.calls.at(-1).indexOf("--stack-name") + 1], reconcileId);
+  assert.equal(result.calls.at(-1)[result.calls.at(-1).indexOf("--stack-name") + 1], automaticId);
   assert.match(result.outputs, new RegExp("^operation=" + operation + "\n"));
   assert.match(result.outputs, new RegExp("\noutcome=" + outcome + "\n"));
   assert.match(result.outputs, /stack-outputs=\{"Phase":"dev"\}/);
@@ -528,15 +528,18 @@ function verifyReconcile(result, outcome, operation, expectedCalls) {
 }
 
 test(
-  "reconcile uses one explicit probe and then native stack operations",
+  "omitted operation uses one explicit probe and then native stack operations",
   { skip: process.platform === "win32" && available.status !== 0 && "requires Git Bash and jq" },
   async (t) => {
     assert.equal(available.status, 0, "Bash and jq are required on the CI runner");
+    assert.equal(action.inputs.operation.required, false);
+    assert.equal(action.inputs.operation.default, "");
+    assert.ok(!Object.hasOwn(automaticInputs, "operation"));
     await t.test(
       "confirmed absence creates, then a repeated run updates and accepts native no change",
       async () => {
-        const created = await reconcile({}, { ...absentStack, before: "" });
-        const create = verifyReconcile(created, "created", "create", [
+        const created = await applyAutomatically({}, { ...absentStack, before: "" });
+        const create = verifyAutomatic(created, "created", "create", [
           "describe-stacks",
           "create-stack",
           "wait",
@@ -544,13 +547,13 @@ test(
         ]);
         assert.equal(create[create.indexOf("--on-failure") + 1], "DO_NOTHING");
         assert.deepEqual(JSON.parse(create[create.indexOf("--tags") + 1]), [expectedTag]);
-        const noOp = await reconcile(
+        const noOp = await applyAutomatically(
           {},
           {},
           "unchanged",
           diagnostic("UpdateStack", noChange, "ValidationError", "prefixed"),
         );
-        const update = verifyReconcile(noOp, "unchanged", "update", [
+        const update = verifyAutomatic(noOp, "unchanged", "update", [
           "describe-stacks",
           "update-stack",
           "describe-stacks",
@@ -561,11 +564,11 @@ test(
     );
 
     await t.test("verified existing stack updates with explicitly selected named IAM", async () => {
-      const updated = await reconcile(
+      const updated = await applyAutomatically(
         { "resource-types": "", "named-iam": "true" },
-        { final: { Stacks: [{ ...reconcileStack, StackStatus: "UPDATE_COMPLETE" }] } },
+        { final: { Stacks: [{ ...automaticStack, StackStatus: "UPDATE_COMPLETE" }] } },
       );
-      const update = verifyReconcile(updated, "updated", "update", [
+      const update = verifyAutomatic(updated, "updated", "update", [
         "describe-stacks",
         "update-stack",
         "wait",
@@ -576,9 +579,11 @@ test(
     });
 
     for (const [label, inputs, mock] of [
+      ["unsupported literal reconcile operation", { operation: "reconcile" }],
+      ["unsupported literal auto operation", { operation: "auto" }],
       ["missing region", { region: "" }],
       ["invalid region", { region: "--debug" }],
-      ["ID instead of a name", { stack: reconcileId }],
+      ["ID instead of a name", { stack: automaticId }],
       ["invalid stack name", { stack: "--debug" }],
       ["invalid tag shape", { "create-tags": '[{"Key":"Owner"}]' }],
       ["duplicate tag keys", { "create-tags": JSON.stringify([expectedTag, expectedTag]) }],
@@ -588,7 +593,7 @@ test(
       ["missing template", {}, { missingTemplate: true }],
     ]) {
       await t.test("block " + label + " before AWS", async () => {
-        const result = await reconcile(inputs, mock);
+        const result = await applyAutomatically(inputs, mock);
         assert.equal(result.status, 1);
         assert.deepEqual(result.calls, []);
         assert.equal(result.outputs, "");
@@ -600,8 +605,8 @@ test(
         "wrong account",
         {
           before: describe({
-            ...reconcileStack,
-            StackId: reconcileId.replace("123456789012", "000000000000"),
+            ...automaticStack,
+            StackId: automaticId.replace("123456789012", "000000000000"),
           }),
         },
       ],
@@ -609,52 +614,52 @@ test(
         "wrong region",
         {
           before: describe({
-            ...reconcileStack,
-            StackId: reconcileId.replace(reconcileRegion, "us-east-1"),
+            ...automaticStack,
+            StackId: automaticId.replace(automaticRegion, "us-east-1"),
           }),
         },
       ],
-      ["wrong name", { before: describe({ ...reconcileStack, StackName: "other-stack" }) }],
-      ["malformed identity", { before: describe({ ...reconcileStack, StackId: id }) }],
-      ["wrong role", { before: describe({ ...reconcileStack, RoleARN: role + "-other" }) }],
+      ["wrong name", { before: describe({ ...automaticStack, StackName: "other-stack" }) }],
+      ["malformed identity", { before: describe({ ...automaticStack, StackId: id }) }],
+      ["wrong role", { before: describe({ ...automaticStack, RoleARN: role + "-other" }) }],
       [
         "failed stack",
-        { before: describe({ ...reconcileStack, StackStatus: "ROLLBACK_COMPLETE" }) },
+        { before: describe({ ...automaticStack, StackStatus: "ROLLBACK_COMPLETE" }) },
       ],
       [
         "rolling back",
-        { before: describe({ ...reconcileStack, StackStatus: "UPDATE_ROLLBACK_IN_PROGRESS" }) },
+        { before: describe({ ...automaticStack, StackStatus: "UPDATE_ROLLBACK_IN_PROGRESS" }) },
       ],
       [
         "rolled-back update",
-        { before: describe({ ...reconcileStack, StackStatus: "UPDATE_ROLLBACK_COMPLETE" }) },
+        { before: describe({ ...automaticStack, StackStatus: "UPDATE_ROLLBACK_COMPLETE" }) },
       ],
       [
         "in-progress update",
-        { before: describe({ ...reconcileStack, StackStatus: "UPDATE_IN_PROGRESS" }) },
+        { before: describe({ ...automaticStack, StackStatus: "UPDATE_IN_PROGRESS" }) },
       ],
       [
         "mismatched tags",
-        { before: describe({ ...reconcileStack, Tags: [{ ...expectedTag, Value: "other" }] }) },
+        { before: describe({ ...automaticStack, Tags: [{ ...expectedTag, Value: "other" }] }) },
       ],
       [
         "ambiguous tags",
-        { before: describe({ ...reconcileStack, Tags: [expectedTag, expectedTag] }) },
+        { before: describe({ ...automaticStack, Tags: [expectedTag, expectedTag] }) },
       ],
-      ["missing required tags", { before: describe({ ...reconcileStack, Tags: [] }) }],
+      ["missing required tags", { before: describe({ ...automaticStack, Tags: [] }) }],
       ["empty response isn't absence", { before: '{"Stacks":[]}' }],
       [
         "more than one stack",
-        { before: JSON.stringify({ Stacks: [reconcileStack, reconcileStack] }) },
+        { before: JSON.stringify({ Stacks: [automaticStack, automaticStack] }) },
       ],
       [
         "more than one JSON document",
-        { before: describe(reconcileStack) + describe(reconcileStack) },
+        { before: describe(automaticStack) + describe(automaticStack) },
       ],
       ["malformed response", { before: "not-json" }],
       [
         "paged response",
-        { before: JSON.stringify({ Stacks: [reconcileStack], NextToken: "more" }) },
+        { before: JSON.stringify({ Stacks: [automaticStack], NextToken: "more" }) },
       ],
       [
         "denied read",
@@ -676,7 +681,7 @@ test(
           beforeError: absentError.replace("test-stack", "other-stack"),
         },
       ],
-      ["contradictory stdout", { ...absentStack, before: describe(reconcileStack) }],
+      ["contradictory stdout", { ...absentStack, before: describe(automaticStack) }],
       [
         "contradictory stderr",
         { ...absentStack, before: "", beforeError: absentError + "AccessDenied\n" },
@@ -685,7 +690,7 @@ test(
     ];
     for (const [label, mocked] of rejected) {
       await t.test("stop without writing on " + label, async () => {
-        const result = await reconcile({}, mocked);
+        const result = await applyAutomatically({}, mocked);
         assert.equal(result.status, 1);
         assert.deepEqual(
           result.calls.map((args) => args[1]),
@@ -697,7 +702,7 @@ test(
     }
 
     await t.test("a rejected create does not fall back to update", async () => {
-      const result = await reconcile({}, { ...absentStack, before: "" }, "fail");
+      const result = await applyAutomatically({}, { ...absentStack, before: "" }, "fail");
       assert.equal(result.status, 1);
       assert.deepEqual(
         result.calls.map((args) => args[1]),
@@ -708,10 +713,10 @@ test(
 
     await t.test("native no change still requires final role and selected outputs", async () => {
       for (const finalStack of [
-        { ...reconcileStack, RoleARN: role + "-other" },
-        { ...reconcileStack, Outputs: [] },
+        { ...automaticStack, RoleARN: role + "-other" },
+        { ...automaticStack, Outputs: [] },
       ]) {
-        const result = await reconcile(
+        const result = await applyAutomatically(
           {},
           { final: { Stacks: [finalStack] } },
           "unchanged",
