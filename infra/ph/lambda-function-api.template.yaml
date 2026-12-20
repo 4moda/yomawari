@@ -58,13 +58,13 @@ Parameters:
 
   ReservedConcurrentExecutions:
     Type: Number
-    Default: 5
-    MinValue: 1
+    Default: 0
+    MinValue: 0
     MaxValue: 100
     Description: >-
-      Explicit positive reserved concurrency cap for the API Lambda function.
-      Acts as an infrastructure traffic/abuse guardrail alongside HTTP API
-      throttling and AWS Budgets alerts (subject to account concurrency quotas).
+      Reserved concurrency cap for the API Lambda function. Zero throttles
+      all invocations during private bootstrap. A positive cap is subject to
+      the account quota and complements HTTP API throttling and AWS Budgets alerts.
 
 Rules:
   DynamoDbTableMatchesPhase:

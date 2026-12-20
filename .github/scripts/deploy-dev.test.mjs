@@ -224,6 +224,9 @@ async function run(job, prefix, overrides = {}, options = {}) {
       calls,
       outputs: await readFile(join(directory, "outputs"), "utf8"),
       summary: await readFile(summary, "utf8"),
+      functionParameters: await readFile(join(directory, "api-parameters.json"), "utf8").catch(
+        () => null,
+      ),
       receipt: await readFile(join(directory, "deploy-artifact/expected.json"), "utf8").catch(
         () => null,
       ),
@@ -840,6 +843,60 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
                   service === "cloudformation" && command === "describe-stacks",
               ),
             );
+          }
+        }
+      },
+    );
+
+    await t.test(
+      "private Function starts at explicit reserved zero and preserves only valid existing caps",
+      async () => {
+        for (const phase of ["dev", "prd"]) {
+          const name = `eve-yomawari-${phase}-api`;
+          const arn = `arn:aws:lambda:${region}:${account}:function:${name}`;
+          const runtime = role("api-role", phase);
+          const physical = JSON.stringify({
+            arn,
+            update: "Successful",
+            role: runtime,
+            state: "Active",
+          });
+          const existing = (value) =>
+            stack(
+              `eve-yomawari-${phase}-lambda-function-api`,
+              role("infra-cfn-role", phase),
+              { ReservedConcurrentExecutions: value },
+              { Phase: phase, ApiFunctionArn: arn, ExpectedExecutionRoleArn: runtime },
+              true,
+              phase,
+            );
+          for (const [stackState, lambdaState, expectedCap] of [
+            ["absent", "absent", "0"],
+            [existing("0"), physical, "0"],
+            [existing("5"), physical, "5"],
+            [existing("100"), physical, "100"],
+            [existing("-1"), physical, null],
+            [existing("101"), physical, null],
+            [existing("0").replace("CREATE_COMPLETE", "CREATE_FAILED"), physical, null],
+          ]) {
+            const result = await run("function", "Verify the Function stack", {
+              PHASE: phase,
+              TABLE: `eve-yomawari-${phase}-table`,
+              FIXTURE_STACK: stackState,
+              FIXTURE_LAMBDA: lambdaState,
+            });
+            assert.equal(result.status === 0, expectedCap !== null, phase + ": " + result.stderr);
+            if (expectedCap === null) {
+              assert.equal(result.functionParameters, null);
+              assert.equal(result.outputs, "");
+            } else {
+              assert.deepEqual(
+                JSON.parse(result.functionParameters).filter(
+                  ({ ParameterKey }) => ParameterKey === "ReservedConcurrentExecutions",
+                ),
+                [{ ParameterKey: "ReservedConcurrentExecutions", ParameterValue: expectedCap }],
+              );
+            }
           }
         }
       },
