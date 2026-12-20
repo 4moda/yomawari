@@ -12,22 +12,17 @@ on:
       publish_to_s3:
         type: boolean
         default: false
-      stage_dev_lambda:
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
 jobs:
   validate:
-    name: Verify trusted bootstrap release request
+    name: Verify trusted publication request
     runs-on: ubuntu-latest
     env:
       PHASE: ${{ inputs.phase }}
       RELEASE_TAG: ${{ inputs.release_tag }}
-      PUBLISH_TO_S3: ${{ inputs.publish_to_s3 }}
-      STAGE_DEV_LAMBDA: ${{ inputs.stage_dev_lambda }}
       CALLER_REPOSITORY: ${{ github.repository }}
       CALLER_REF: ${{ github.ref }}
       CALLER_EVENT: ${{ github.event_name }}
@@ -42,15 +37,11 @@ jobs:
             exit 1
           fi
           if [[ "$PHASE" != dev ]]; then
-            echo "Only dev bootstrap staging is supported." >&2
+            echo "Only dev candidate publication is supported." >&2
             exit 1
           fi
           if [[ ${#RELEASE_TAG} -gt 100 || ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-snapshot\.[0-9]+)?$ ]]; then
             echo "Use an existing vX.Y.Z or vX.Y.Z-snapshot.N tag." >&2
-            exit 1
-          fi
-          if [[ "$STAGE_DEV_LAMBDA" == true && ("$PUBLISH_TO_S3" != true || ${#RELEASE_TAG} -gt 80) ]]; then
-            echo "Dev Lambda staging requires same-run publication and a tag up to 80 characters." >&2
             exit 1
           fi
   prepare:
@@ -168,15 +159,12 @@ jobs:
       contents: read
       id-token: write
     env:
-      RELEASE_PHASE: ${{ inputs.phase }}
       ARTIFACT_ID: ${{ needs.prepare.outputs.artifact-id }}
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
       CANDIDATE_SHA: ${{ needs.prepare.outputs.commit }}
       EXPECTED_AWS_ACCOUNT_ID: ${{ secrets.DEV_AWS_ACCOUNT_ID }}
       PUBLISHER_ROLE_ARN: ${{ secrets.DEV_ARTIFACT_PUBLISHER_ROLE_ARN }}
       SHARED_S3_STACK_NAME: ${{ secrets.DEV_SHARED_S3_STACK_NAME }}
-      DEPLOYER_ROLE_ARN: ${{ secrets.DEV_RELEASE_DEPLOYER_ROLE_ARN }}
-      STAGE_DEV_LAMBDA: ${{ inputs.stage_dev_lambda }}
       AWS_REGION: ap-northeast-1
       AWS_MAX_ATTEMPTS: "1"
       AWS_IGNORE_CONFIGURED_ENDPOINT_URLS: "true"
@@ -193,11 +181,6 @@ jobs:
             "$PUBLISHER_ROLE_ARN" != "arn:aws:iam::${EXPECTED_AWS_ACCOUNT_ID}:role/eve-yomawari-dev-release-publisher-role" ||
             ! "$SHARED_S3_STACK_NAME" =~ ^[A-Za-z][A-Za-z0-9-]{0,127}$ ]]; then
             echo "Set the dev AWS account, dedicated publisher role and shared S3 stack name." >&2
-            exit 1
-          fi
-          if [[ "$STAGE_DEV_LAMBDA" == true &&
-            "$DEPLOYER_ROLE_ARN" != "arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/eve-yomawari-dev-release-deployer-role" ]]; then
-            echo "Dev Lambda staging needs the exact staging role." >&2
             exit 1
           fi
 
@@ -330,124 +313,3 @@ jobs:
             "",
           ].join("\n"));
           JS
-
-      - name: Assume the separate dev Lambda staging role
-        if: inputs.stage_dev_lambda
-        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
-        with:
-          aws-region: ap-northeast-1
-          role-to-assume: ${{ env.DEPLOYER_ROLE_ARN }}
-          allowed-account-ids: ${{ env.EXPECTED_AWS_ACCOUNT_ID }}
-          role-duration-seconds: 3600
-          role-session-name: yomawari-dev-stage-${{ github.run_id }}
-          unset-current-credentials: true
-          role-chaining: false
-
-      - name: Verify the dev role and no-live-traffic bootstrap boundary
-        if: inputs.stage_dev_lambda
-        shell: bash
-        run: |
-          umask 077
-          if ! identity="$(aws sts get-caller-identity --query Arn --output text 2>/dev/null)" ||
-             [[ "$identity" != "arn:aws:sts::$EXPECTED_AWS_ACCOUNT_ID:assumed-role/eve-yomawari-dev-release-deployer-role/yomawari-dev-stage-$GITHUB_RUN_ID" ]]; then
-            echo "The exact development staging role was not assumed." >&2
-            exit 1
-          fi
-          fn="eve-yomawari-$RELEASE_PHASE-api"
-          http_stack="eve-yomawari-$RELEASE_PHASE-apigateway-http"
-          # Bootstrap only. The operator must not have added any out-of-band trigger.
-          if aws cloudformation describe-stacks --stack-name "$http_stack" --no-paginate \
-                > /dev/null 2>"$RUNNER_TEMP/stage-absence-error.txt" ||
-             ! grep -Fxq "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id $http_stack does not exist" \
-               "$RUNNER_TEMP/stage-absence-error.txt"; then
-            echo "An existing or unverifiable HTTP API blocks bootstrap staging." >&2
-            exit 1
-          fi
-          if aws lambda get-policy --function-name "$fn" > /dev/null 2>"$RUNNER_TEMP/stage-absence-error.txt" ||
-             ! grep -Eq '^An error occurred \(ResourceNotFoundException\) when calling the GetPolicy operation:' \
-               "$RUNNER_TEMP/stage-absence-error.txt"; then
-            echo "Unqualified Lambda policy absence could not be verified." >&2
-            exit 1
-          fi
-          if aws lambda get-function-url-config --function-name "$fn" > /dev/null 2>"$RUNNER_TEMP/stage-absence-error.txt" ||
-             ! grep -Eq '^An error occurred \(ResourceNotFoundException\) when calling the GetFunctionUrlConfig operation:' \
-               "$RUNNER_TEMP/stage-absence-error.txt"; then
-            echo "Unqualified Lambda URL absence could not be verified." >&2
-            exit 1
-          fi
-
-      - name: Prepare the dev function update and immutable version inputs
-        if: inputs.stage_dev_lambda
-        shell: bash
-        run: |
-          umask 077
-          version_stack="eve-yomawari-$RELEASE_PHASE-lambda-version-api-${RELEASE_TAG//./-}"
-          # Do not update code when a release version stack already exists.
-          if aws cloudformation describe-stacks --stack-name "$version_stack" --no-paginate \
-                > /dev/null 2>"$RUNNER_TEMP/stage-absence-error.txt" ||
-             ! grep -Fxq "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id $version_stack does not exist" \
-                "$RUNNER_TEMP/stage-absence-error.txt"; then
-            echo "An existing or unverifiable version stack blocks staging." >&2
-            exit 1
-          fi
-          # Translate the same-run, pre-upload SHA256 receipt into CFn inputs.
-          # S3 keys are write-once for the publisher, not immutable object versions.
-          # Native Lambda CodeSha256 blocks publication if different bytes were loaded.
-          if ! node --input-type=module - 2>/dev/null <<'JS'; then
-          import { readFile, writeFile } from "node:fs/promises";
-          import { join } from "node:path";
-          const { RUNNER_TEMP, RELEASE_PHASE } = process.env;
-          const { releaseTag, bucket, api } = JSON.parse(
-            await readFile(join(RUNNER_TEMP, "dev-release-publish-receipt.json"), "utf8"),
-          );
-          const previous = ["Phase", "WebOrigin", "EveSsoClientId", "DynamoDbTableName",
-            "SessionRefreshTokenKeyArn", "ReservedConcurrentExecutions"];
-          const functionParameters = [
-            ...previous.map((ParameterKey) => ({ ParameterKey, UsePreviousValue: true })),
-            { ParameterKey: "ArtifactsBucketName", ParameterValue: bucket },
-            { ParameterKey: "ApiPackageS3Key", ParameterValue: api.key },
-          ];
-          const versionParameters = [
-            { ParameterKey: "Phase", ParameterValue: RELEASE_PHASE },
-            { ParameterKey: "ReleaseTag", ParameterValue: `app-${releaseTag}` },
-            { ParameterKey: "ApiPackageCodeSha256", ParameterValue: api.checksumSha256 },
-          ];
-          for (const [file, data] of [
-            ["stage-function-parameters.json", functionParameters],
-            ["stage-version-parameters.json", versionParameters],
-          ]) await writeFile(join(RUNNER_TEMP, file), JSON.stringify(data), { mode: 0o600 });
-          JS
-            echo "The same-run checksum-verified artifact receipt is unavailable." >&2
-            exit 1
-          fi
-
-      - name: Apply the dev function update
-        if: inputs.stage_dev_lambda
-        shell: bash
-        run: |
-          execution_role="arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/eve-yomawari-$RELEASE_PHASE-release-cfn-role"
-          if ! aws cloudformation update-stack \
-                --stack-name "eve-yomawari-$RELEASE_PHASE-lambda-function-api" --use-previous-template \
-                --role-arn "$execution_role" --parameters "file://$RUNNER_TEMP/stage-function-parameters.json" \
-                --no-cli-pager --no-cli-auto-prompt > /dev/null 2>&1 ||
-             ! aws cloudformation wait stack-update-complete --stack-name "eve-yomawari-$RELEASE_PHASE-lambda-function-api" > /dev/null 2>&1; then
-            echo "The dev function update failed. Reconcile before retrying; no version stack was created." >&2
-            exit 1
-          fi
-
-      - name: Create the immutable dev Lambda version without promotion
-        if: inputs.stage_dev_lambda
-        shell: bash
-        run: |
-          version_stack="eve-yomawari-$RELEASE_PHASE-lambda-version-api-${RELEASE_TAG//./-}"
-          execution_role="arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/eve-yomawari-$RELEASE_PHASE-release-cfn-role"
-          if ! aws cloudformation create-stack --stack-name "$version_stack" \
-                --role-arn "$execution_role" --template-body file://infra/ph/lambda-version-api.template.yaml \
-                --parameters "file://$RUNNER_TEMP/stage-version-parameters.json" \
-                --no-cli-pager --no-cli-auto-prompt > /dev/null 2>&1 ||
-             ! aws cloudformation wait stack-create-complete --stack-name "$version_stack" > /dev/null 2>&1; then
-            echo "The immutable dev version stack did not complete. Reconcile before retrying." >&2
-            exit 1
-          fi
-          printf 'Staged the immutable dev API candidate `%s` at `%s`. No alias or traffic change.\n' \
-            "$RELEASE_TAG" "$CANDIDATE_SHA" >> "$GITHUB_STEP_SUMMARY"

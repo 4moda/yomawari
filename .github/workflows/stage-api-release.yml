@@ -1,0 +1,294 @@
+name: Stage API release version
+
+on:
+  workflow_call:
+    inputs:
+      phase:
+        type: string
+        required: true
+      release_tag:
+        type: string
+        required: true
+    secrets:
+      DEV_AWS_ACCOUNT_ID:
+        required: true
+      DEV_RELEASE_DEPLOYER_ROLE_ARN:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: Resolve the immutable GitHub Release record
+    runs-on: ubuntu-latest
+    outputs:
+      artifact-tag: ${{ steps.release.outputs.artifact-tag }}
+      commit: ${{ steps.release.outputs.commit }}
+      api-sha256: ${{ steps.release.outputs.api-sha256 }}
+      web-sha256: ${{ steps.release.outputs.web-sha256 }}
+    env:
+      PHASE: ${{ inputs.phase }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      TRUSTED_MAIN_SHA: ${{ github.sha }}
+      CALLER_WORKFLOW_REF: ${{ github.workflow_ref }}
+    steps:
+      - name: Require the protected-main dev caller
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REPOSITORY" != 4moda/yomawari || "$GITHUB_REF" != refs/heads/main ||
+            "$GITHUB_REF_PROTECTED" != true || "$GITHUB_EVENT_NAME" != workflow_dispatch ||
+            "$CALLER_WORKFLOW_REF" != 4moda/yomawari/.github/workflows/stage-dev-api-release.yml@refs/heads/main ||
+            "$PHASE" != dev ]]; then
+            echo "Only the manual dev staging workflow on protected main is enabled." >&2
+            exit 1
+          fi
+          if [[ ${#RELEASE_TAG} -gt 80 || ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-snapshot\.[0-9]+)?$ ]]; then
+            echo "Select an existing vX.Y.Z or vX.Y.Z-snapshot.N Release." >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read the immutable Release asset and verify both Git tags
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_PROMPT_DISABLED: "1"
+        run: |
+          umask 077
+          metadata="$RUNNER_TEMP/api-stage-release-metadata.json"
+          receipt="$RUNNER_TEMP/api-stage-release.json"
+          if ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" >"$metadata" 2>/dev/null ||
+            ! asset="$(jq -er --arg tag "$RELEASE_TAG" '
+              select(.tag_name == $tag and .draft == false and .immutable == true and
+                (.published_at | type == "string" and length > 0))
+              | [.assets[] | select(.name == "release.json")]
+              | select(length == 1) | .[0]
+              | select(.state == "uploaded" and .size > 0 and .size <= 4096)
+              | .id | select(type == "number" and . > 0)' "$metadata")" ||
+            [[ ! "$asset" =~ ^[1-9][0-9]*$ ]] ||
+            ! gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" >"$receipt" 2>/dev/null; then
+            echo "A published immutable Release with one release.json asset is required." >&2
+            exit 1
+          fi
+          # release.json contains artifactTag, commitSha and sha256 { "api.zip", "web.zip" }.
+          # Use whole-string anchors: validated values become job outputs and object keys.
+          if [[ ! -s "$receipt" || $(wc -c <"$receipt") -gt 4096 ]] ||
+            ! jq -se 'length == 1 and (.[0] |
+              type == "object" and (keys == ["artifactTag", "commitSha", "sha256"]) and
+              (.artifactTag | type == "string" and length <= 80 and
+                test("\\Av[0-9]+\\.[0-9]+\\.[0-9]+(-snapshot\\.[0-9]+)?\\z")) and
+              (.commitSha | type == "string" and test("\\A[0-9a-f]{40}\\z")) and
+              (.sha256 | type == "object" and keys == ["api.zip", "web.zip"] and
+                all(.[]; type == "string" and test("\\A[0-9a-f]{64}\\z"))))' "$receipt" >/dev/null 2>&1; then
+            echo "The release.json asset must contain the artifact tag, commit and two hex SHA256 digests." >&2
+            exit 1
+          fi
+          artifact_tag="$(jq -r '.artifactTag' "$receipt")"
+          commit="$(jq -r '.commitSha' "$receipt")"
+          # A formal Release can refer to the same-version snapshot originally
+          # uploaded; a snapshot Release must refer to its own artifact tag.
+          if [[ "$artifact_tag" != "$RELEASE_TAG" &&
+            ( "$RELEASE_TAG" == *-snapshot.* || "$artifact_tag" != "$RELEASE_TAG"-snapshot.* ) ]]; then
+            echo "The canonical artifact tag is not valid for the selected Release." >&2
+            exit 1
+          fi
+          if [[ "$(git rev-parse HEAD)" != "$TRUSTED_MAIN_SHA" ||
+            "$(git rev-parse --verify --quiet "refs/tags/$RELEASE_TAG^{commit}")" != "$commit" ||
+            "$(git rev-parse --verify --quiet "refs/tags/$artifact_tag^{commit}")" != "$commit" ]] ||
+            ! git merge-base --is-ancestor "$commit" "$TRUSTED_MAIN_SHA"; then
+            echo "Both tags must resolve to the Release commit on the dispatched main history." >&2
+            exit 1
+          fi
+          {
+            printf 'artifact-tag=%s\ncommit=%s\n' "$artifact_tag" "$commit"
+            printf 'api-sha256=%s\n' "$(jq -r '.sha256["api.zip"]' "$receipt")"
+            printf 'web-sha256=%s\n' "$(jq -r '.sha256["web.zip"]' "$receipt")"
+          } >>"$GITHUB_OUTPUT"
+
+  stage:
+    name: Verify ZIPs and stage a numbered API version
+    needs: resolve
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.phase }}
+    concurrency:
+      group: ${{ inputs.phase }}-api-release-stage
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PHASE: ${{ inputs.phase }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      ARTIFACT_TAG: ${{ needs.resolve.outputs.artifact-tag }}
+      RELEASE_COMMIT: ${{ needs.resolve.outputs.commit }}
+      API_SHA256: ${{ needs.resolve.outputs.api-sha256 }}
+      WEB_SHA256: ${{ needs.resolve.outputs.web-sha256 }}
+      EXPECTED_AWS_ACCOUNT_ID: ${{ secrets.DEV_AWS_ACCOUNT_ID }}
+      DEPLOYER_ROLE_ARN: ${{ secrets.DEV_RELEASE_DEPLOYER_ROLE_ARN }}
+      AWS_REGION: ap-northeast-1
+      AWS_MAX_ATTEMPTS: "1"
+      AWS_PAGER: ""
+      AWS_CLI_AUTO_PROMPT: "off"
+      AWS_IGNORE_CONFIGURED_ENDPOINT_URLS: "true"
+    steps:
+      - name: Validate the Phase role configuration
+        shell: bash
+        run: |
+          if [[ ! "$EXPECTED_AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ||
+            "$DEPLOYER_ROLE_ARN" != "arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/eve-yomawari-$PHASE-release-deployer-role" ]]; then
+            echo "The deployment Environment needs the exact Phase account and release role." >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Assume only the Phase deployment role
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ env.DEPLOYER_ROLE_ARN }}
+          allowed-account-ids: ${{ env.EXPECTED_AWS_ACCOUNT_ID }}
+          role-duration-seconds: 3600
+          role-session-name: yomawari-${{ inputs.phase }}-stage-${{ github.run_id }}
+          unset-current-credentials: true
+          role-chaining: false
+
+      - name: Verify the existing function, no-live-traffic boundary, and version availability
+        shell: bash
+        run: |
+          umask 077
+          if ! identity="$(aws sts get-caller-identity --query Arn --output text 2>/dev/null)" ||
+            [[ "$identity" != "arn:aws:sts::$EXPECTED_AWS_ACCOUNT_ID:assumed-role/eve-yomawari-$PHASE-release-deployer-role/yomawari-$PHASE-stage-$GITHUB_RUN_ID" ]]; then
+            echo "The exact Phase deployment role was not assumed." >&2
+            exit 1
+          fi
+          fn="eve-yomawari-$PHASE-api"
+          function_stack="eve-yomawari-$PHASE-lambda-function-api"
+          version_stack="eve-yomawari-$PHASE-lambda-version-api-${ARTIFACT_TAG//./-}"
+          http_stack="eve-yomawari-$PHASE-apigateway-http"
+          err="$RUNNER_TEMP/api-stage-error.txt"
+          if ! aws cloudformation describe-stacks --stack-name "$function_stack" --no-paginate \
+            >"$RUNNER_TEMP/api-stage-function.json" 2>"$err"; then
+            echo "This stage requires the existing Phase function stack." >&2
+            exit 1
+          fi
+          # Initial private rehearsal only. The operator must not add any out-of-band trigger.
+          for stack in "$http_stack" "$version_stack"; do
+            if aws cloudformation describe-stacks --stack-name "$stack" --no-paginate > /dev/null 2>"$err" ||
+              ! grep -Fxq "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id $stack does not exist" "$err"; then
+              echo "An existing or unverifiable HTTP or target version stack blocks staging." >&2
+              exit 1
+            fi
+          done
+          if aws lambda get-policy --function-name "$fn" > /dev/null 2>"$err" ||
+            ! grep -Eq '^An error occurred \(ResourceNotFoundException\) when calling the GetPolicy operation:' "$err"; then
+            echo "Unqualified Lambda policy absence could not be verified." >&2
+            exit 1
+          fi
+          if aws lambda get-function-url-config --function-name "$fn" > /dev/null 2>"$err" ||
+            ! grep -Eq '^An error occurred \(ResourceNotFoundException\) when calling the GetFunctionUrlConfig operation:' "$err"; then
+            echo "Unqualified Lambda URL absence could not be verified." >&2
+            exit 1
+          fi
+
+      - name: Download both existing ZIPs and compare the actual SHA256 before mutation
+        id: packages
+        shell: bash
+        run: |
+          umask 077
+          stack_json="$RUNNER_TEMP/api-stage-function.json"
+          stack_name="eve-yomawari-$PHASE-lambda-function-api"
+          stack_prefix="arn:aws:cloudformation:$AWS_REGION:$EXPECTED_AWS_ACCOUNT_ID:stack/$stack_name/"
+          function_arn="arn:aws:lambda:$AWS_REGION:$EXPECTED_AWS_ACCOUNT_ID:function:eve-yomawari-$PHASE-api"
+          if ! bucket="$(jq -er --arg name "$stack_name" --arg prefix "$stack_prefix" \
+            --arg phase "$PHASE" --arg fn "$function_arn" '
+            .Stacks | select(length == 1) | .[0] |
+            select(.StackName == $name and (.StackId | startswith($prefix)) and
+              (.StackStatus == "CREATE_COMPLETE" or .StackStatus == "UPDATE_COMPLETE") and
+              [.Parameters[] | select(.ParameterKey == "Phase") | .ParameterValue] == [$phase] and
+              [.Outputs[] | select(.OutputKey == "ApiFunctionArn") | .OutputValue] == [$fn]) |
+            [.Parameters[] | select(.ParameterKey == "ArtifactsBucketName") | .ParameterValue] |
+            select(length == 1) | .[0] | select(test("\\A[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\\z"))' \
+            "$stack_json" 2>/dev/null)"; then
+            echo "The existing Phase function stack or its artifact bucket could not be verified." >&2
+            exit 1
+          fi
+          if ! current_key="$(jq -er '
+            [.Stacks[0].Parameters[] | select(.ParameterKey == "ApiPackageS3Key") | .ParameterValue] |
+            select(length == 1) | .[0]' "$stack_json" 2>/dev/null)"; then
+            echo "The existing Phase function stack has no API package key." >&2
+            exit 1
+          fi
+          dir="$(mktemp -d "$RUNNER_TEMP/api-stage-zips.XXXXXX")"
+          for name in api web; do
+            expected="$API_SHA256"
+            if [[ "$name" == web ]]; then expected="$WEB_SHA256"; fi
+            if ! aws s3api get-object --bucket "$bucket" --expected-bucket-owner "$EXPECTED_AWS_ACCOUNT_ID" \
+              --key "yomawari/releases/$ARTIFACT_TAG/$name.zip" "$dir/$name.zip" >/dev/null 2>&1 ||
+              [[ ! -s "$dir/$name.zip" ]] ||
+              ! openssl dgst -sha256 -binary "$dir/$name.zip" >"$dir/$name.sha256" ||
+              [[ "$(od -An -v -tx1 "$dir/$name.sha256" | tr -d ' \n')" != "$expected" ]]; then
+              echo "The actual $name ZIP is missing or does not match the original Release SHA256." >&2
+              exit 1
+            fi
+          done
+          api_key="yomawari/releases/$ARTIFACT_TAG/api.zip"
+          if [[ "$current_key" == "$api_key" ]]; then
+            echo "The existing stack already references this API key; native Version publication still checks CodeSha256."
+            echo 'update=false' >>"$GITHUB_OUTPUT"
+          else
+            echo 'update=true' >>"$GITHUB_OUTPUT"
+          fi
+          jq -n --arg bucket "$bucket" --arg key "$api_key" '
+            ["Phase","WebOrigin","EveSsoClientId","DynamoDbTableName",
+             "SessionRefreshTokenKeyArn","ReservedConcurrentExecutions"] |
+            map({ParameterKey: ., UsePreviousValue: true}) +
+            [{ParameterKey: "ArtifactsBucketName", ParameterValue: $bucket},
+             {ParameterKey: "ApiPackageS3Key", ParameterValue: $key}]' \
+            >"$RUNNER_TEMP/api-stage-function-parameters.json"
+          jq -n --arg phase "$PHASE" --arg tag "app-$ARTIFACT_TAG" \
+            --arg checksum "$(openssl base64 -A -in "$dir/api.sha256")" '
+            [{ParameterKey: "Phase", ParameterValue: $phase},
+             {ParameterKey: "ReleaseTag", ParameterValue: $tag},
+             {ParameterKey: "ApiPackageCodeSha256", ParameterValue: $checksum}]' \
+            >"$RUNNER_TEMP/api-stage-version-parameters.json"
+
+      - name: Update the existing API function code only
+        if: steps.packages.outputs.update == 'true'
+        shell: bash
+        run: |
+          execution_role="arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/eve-yomawari-$PHASE-release-cfn-role"
+          stack="eve-yomawari-$PHASE-lambda-function-api"
+          if ! aws cloudformation update-stack --stack-name "$stack" --use-previous-template \
+              --role-arn "$execution_role" --parameters "file://$RUNNER_TEMP/api-stage-function-parameters.json" \
+              > /dev/null 2>&1 ||
+            ! aws cloudformation wait stack-update-complete --stack-name "$stack" > /dev/null 2>&1; then
+            echo "The Phase function update failed. Reconcile before retrying; no version stack was created." >&2
+            exit 1
+          fi
+
+      - name: Publish the numbered API version without touching the alias
+        shell: bash
+        run: |
+          execution_role="arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/eve-yomawari-$PHASE-release-cfn-role"
+          stack="eve-yomawari-$PHASE-lambda-version-api-${ARTIFACT_TAG//./-}"
+          # The native Version guard checks the bytes loaded by Lambda from S3.
+          if ! aws cloudformation create-stack --stack-name "$stack" --role-arn "$execution_role" \
+              --template-body file://infra/ph/lambda-version-api.template.yaml \
+              --parameters "file://$RUNNER_TEMP/api-stage-version-parameters.json" > /dev/null 2>&1 ||
+            ! aws cloudformation wait stack-create-complete --stack-name "$stack" > /dev/null 2>&1; then
+            echo "The Phase version stack did not complete. Reconcile before retrying." >&2
+            exit 1
+          fi
+          printf 'Staged API for Release %s (artifact %s, commit %s). No alias or traffic change.\n' \
+            "$RELEASE_TAG" "$ARTIFACT_TAG" "$RELEASE_COMMIT" >>"$GITHUB_STEP_SUMMARY"

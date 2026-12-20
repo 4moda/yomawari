@@ -1,0 +1,27 @@
+name: Stage dev API release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing immutable GitHub Release tag (no alias or traffic changes)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  stage:
+    if: github.repository == '4moda/yomawari' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/stage-api-release.yml
+    with:
+      phase: dev
+      release_tag: ${{ inputs.release_tag }}
+    # Environment secrets must also be passed explicitly to the reusable workflow.
+    secrets:
+      DEV_AWS_ACCOUNT_ID: ${{ secrets.DEV_AWS_ACCOUNT_ID }}
+      DEV_RELEASE_DEPLOYER_ROLE_ARN: ${{ secrets.DEV_RELEASE_DEPLOYER_ROLE_ARN }}
