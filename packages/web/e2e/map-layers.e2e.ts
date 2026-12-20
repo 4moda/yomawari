@@ -111,6 +111,14 @@ test("the universe map draws the logged-in user's Ansiblex jump bridges dashed (
     const curve = curves?.[index] ?? "";
     expect(curve.startsWith(`${start}Q`)).toBe(true);
     expect(curve.endsWith(` ${end}`)).toBe(true);
+    const [cx = NaN, cy = NaN] = curve
+      .slice(start.length + 1)
+      .split(" ")
+      .map(Number);
+    const dx = endpoint.x - point.x;
+    const dy = endpoint.y - point.y;
+    const height = Math.hypot(cx - (point.x + dx / 2), cy - (point.y + dy / 2)) / 2;
+    expect(height).toBeCloseTo((dx * dx + dy * dy) / (8 * 620));
   }
   await expectDotBands(layer, expectedDots(universe, securityBand));
   const style = await bridges.evaluate((path) => {

@@ -42,13 +42,20 @@ interface Link {
   to: number;
 }
 
+// Estimated from the in-game 2D map, in universe map units.
+const BRIDGE_RADIUS = 620;
+
 function bridgeCurve(a: MapSystem, b: MapSystem): string {
   // Bow upward (right for vertical links), independent of the order of the two ends.
-  // The midpoint of a quadratic curve moves half as far as its control point.
   const leftToRight = a.x < b.x || (a.x === b.x && a.y < b.y);
-  const bend = leftToRight ? -0.3 : 0.3;
-  const cx = (a.x + b.x) / 2 - (b.y - a.y) * bend;
-  const cy = (a.y + b.y) / 2 + (b.x - a.x) * bend;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  // Midpoint height is length² / (8 * radius). The control point moves twice
+  // that far, capped at 30% of the length to keep the bow within 15%.
+  const offset = Math.min(Math.hypot(dx, dy) / (4 * BRIDGE_RADIUS), 0.3);
+  const bend = leftToRight ? -offset : offset;
+  const cx = (a.x + b.x) / 2 - dy * bend;
+  const cy = (a.y + b.y) / 2 + dx * bend;
   return `M${String(a.x)} ${String(a.y)}Q${String(cx)} ${String(cy)} ${String(b.x)} ${String(b.y)}`;
 }
 
