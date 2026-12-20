@@ -266,7 +266,7 @@ const workflows = [
   {
     file: "deploy",
     job: "dynamodb",
-    step: "Verify the dev table stack or confirm that it is absent",
+    step: "Verify the Phase table stack or confirm that it is absent",
     role: "infra",
     session: "infra",
   },
@@ -451,7 +451,7 @@ test(
           assert.notEqual(result.status, 0);
           assert.match(
             result.stderr,
-            /Could not confirm the exact dev table stack|blocks private deployment/,
+            /Could not confirm the exact Phase table stack|blocks private deployment/,
           );
         });
       }

@@ -24,7 +24,8 @@ const account = "123456789012";
 const bucket = "fixture-bucket";
 const region = "ap-northeast-1";
 const apiArn = `arn:aws:lambda:${region}:${account}:function:eve-yomawari-dev-api`;
-const role = (suffix) => `arn:aws:iam::${account}:role/eve-yomawari-dev-${suffix}`;
+const role = (suffix, phase = "dev", id = account) =>
+  `arn:aws:iam::${id}:role/eve-yomawari-${phase}-${suffix}`;
 const apiOutput = {
   Phase: "dev",
   ApiFunctionArn: apiArn,
@@ -41,6 +42,7 @@ const versionStack = "eve-yomawari-dev-lambda-version-api-v0-1-0-snapshot-42";
 const syntheticDigest = Buffer.alloc(32, 1).toString("base64");
 
 const common = {
+  PHASE: "dev",
   ACCOUNT: account,
   AWS_REGION: region,
   RELEASE_TAG: tag,
@@ -116,10 +118,10 @@ aws() {
       esac
       ;;
     "cloudformation describe-stacks")
-      if [[ "$4" == eve-yomawari-dev-kms-key && -n "$FIXTURE_KMS" ]]; then
+      if [[ "$4" == "eve-yomawari-$PHASE-kms-key" && -n "$FIXTURE_KMS" ]]; then
         printf '%s\n' "$FIXTURE_KMS"; return
       fi
-      if [[ "$4" == eve-yomawari-dev-iam-role-api && -n "$FIXTURE_RUNTIME" ]]; then
+      if [[ "$4" == "eve-yomawari-$PHASE-iam-role-api" && -n "$FIXTURE_RUNTIME" ]]; then
         printf '%s\n' "$FIXTURE_RUNTIME"; return
       fi
       case "$FIXTURE_STACK" in
@@ -149,8 +151,8 @@ temp, tag, commit, custom = sys.argv[1:]
 base = Path(temp)
 src = base / "source"
 src.mkdir()
-api = base / "dev-artifact/candidate/packages/server/dist/aws-api"
-web = base / "dev-artifact/candidate/dist/ci-web"
+api = base / "deploy-artifact/candidate/packages/server/dist/aws-api"
+web = base / "deploy-artifact/candidate/dist/ci-web"
 api.mkdir(parents=True)
 web.mkdir(parents=True)
 with ZipFile(api / "api.zip", "w") as z:
@@ -184,10 +186,10 @@ async function run(job, prefix, overrides = {}, options = {}) {
       );
       assert.equal(prepared.status, 0, prepared.stderr);
       if (!options.keepCandidate) {
-        await removeFixture(join(directory, "dev-artifact"), directory);
+        await removeFixture(join(directory, "deploy-artifact"), directory);
       } else if (options.provideReceipt) {
         await writeFile(
-          join(directory, "dev-artifact/expected.json"),
+          join(directory, "deploy-artifact/expected.json"),
           await readFile(join(directory, "source/release.json")),
         );
       }
@@ -222,7 +224,7 @@ async function run(job, prefix, overrides = {}, options = {}) {
       calls,
       outputs: await readFile(join(directory, "outputs"), "utf8"),
       summary: await readFile(summary, "utf8"),
-      receipt: await readFile(join(directory, "dev-artifact/expected.json"), "utf8").catch(
+      receipt: await readFile(join(directory, "deploy-artifact/expected.json"), "utf8").catch(
         () => null,
       ),
     };
@@ -231,20 +233,28 @@ async function run(job, prefix, overrides = {}, options = {}) {
   }
 }
 
-function stack(name, cfnRole, params, outputs, phaseTags = true) {
+function stack(
+  name,
+  cfnRole,
+  params,
+  outputs,
+  phaseTags = true,
+  phase = "dev",
+  stackAccount = account,
+) {
   return JSON.stringify({
     Stacks: [
       {
-        StackId: `arn:aws:cloudformation:${region}:${account}:stack/${name}/${keyId}`,
+        StackId: `arn:aws:cloudformation:${region}:${stackAccount}:stack/${name}/${keyId}`,
         StackName: name,
         RoleARN: cfnRole,
         StackStatus: "CREATE_COMPLETE",
         Tags: Object.entries({
           Owner: "eve",
           Service: "yomawari",
-          ...(phaseTags ? { Phase: "dev" } : {}),
+          ...(phaseTags ? { Phase: phase } : {}),
         }).map(([Key, Value]) => ({ Key, Value })),
-        Parameters: Object.entries({ Phase: "dev", ...params }).map(
+        Parameters: Object.entries({ Phase: phase, ...params }).map(
           ([ParameterKey, ParameterValue]) => ({ ParameterKey, ParameterValue }),
         ),
         Outputs: Object.entries(outputs).map(([OutputKey, OutputValue]) => ({
@@ -256,23 +266,44 @@ function stack(name, cfnRole, params, outputs, phaseTags = true) {
   });
 }
 
-test("sole manual deploy entry uses parallel prerequisites and no deploy permissions outside dev", async () => {
+test("sole manual entry locks the selected Phase and requires authorized parallel prerequisites", async () => {
   assert.equal(workflow.name, "Deploy");
   assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
-  assert.deepEqual(Object.keys(workflow.on.workflow_dispatch.inputs), ["release_tag"]);
+  assert.deepEqual(Object.keys(workflow.on.workflow_dispatch.inputs), ["phase", "release_tag"]);
+  assert.deepEqual(workflow.on.workflow_dispatch.inputs.phase, {
+    description: "Phase",
+    type: "choice",
+    options: ["dev", "prd"],
+    default: "dev",
+    required: true,
+  });
   assert.deepEqual(workflow.permissions, { contents: "read" });
-  assert.equal(workflow.concurrency.group, "dev-api-release-stage");
+  assert.match(workflow.concurrency.group, /inputs\.phase == 'dev' && 'dev-api-release-stage'/);
+  assert.match(workflow.concurrency.group, /inputs\.phase == 'prd' && 'prd-api-release-stage'/);
+  assert.match(workflow.concurrency.group, /format\('deploy-invalid-\{0\}', github\.run_id\)/);
   assert.equal(workflow.concurrency["cancel-in-progress"], false);
   assert.match(workflow.jobs.resolve.if, /1485596854.*24502478.*github\.ref_protected/);
+  assert.equal(workflow.jobs.resolve.steps[0].id, "phase");
+  assert.match(workflow.jobs.resolve.steps[1].uses, /^actions\/checkout@/);
+  assert.equal(workflow.jobs.authorize.permissions?.["id-token"], undefined);
+  assert.equal(workflow.jobs.authorize.needs, "resolve");
   for (const name of ["artifact", "dynamodb", "foundation"])
-    assert.equal(workflow.jobs[name].needs, "resolve");
-  assert.deepEqual(workflow.jobs.function.needs, ["artifact", "dynamodb", "foundation"]);
-  assert.deepEqual(workflow.jobs.version.needs, ["artifact", "function"]);
+    assert.deepEqual(workflow.jobs[name].needs, ["resolve", "authorize"]);
+  assert.deepEqual(workflow.jobs.function.needs, ["resolve", "artifact", "dynamodb", "foundation"]);
+  assert.deepEqual(workflow.jobs.version.needs, ["resolve", "artifact", "function"]);
   assert.ok(Object.values(workflow.jobs).every((job) => job.concurrency === undefined));
   for (const job of Object.values(workflow.jobs).filter(
     (item) => item.permissions?.["id-token"] === "write",
   )) {
-    assert.equal(job.environment, "dev");
+    assert.equal(job.environment, "${{ needs.resolve.outputs.phase }}");
+    assert.equal(job.env.PHASE, job.environment);
+    assert.doesNotMatch(JSON.stringify(job), /inputs\.phase/);
+  }
+  for (const name of ["authorize", "artifact", "dynamodb", "foundation", "function", "version"]) {
+    assert.match(
+      workflow.jobs[name].env.ACCOUNT,
+      /format\('\{0\}_AWS_ACCOUNT_ID', needs\.resolve\.outputs\.config-key\)/,
+    );
   }
   assert.equal(step("dynamodb", "Apply the verified").with.operation, undefined);
   assert.equal(step("function", "Apply the private").with.operation, undefined);
@@ -304,7 +335,9 @@ test("sole manual deploy entry uses parallel prerequisites and no deploy permiss
   assert.ok(
     artifact
       .filter((s) => s.run?.includes("s3api put-object"))
-      .every((s) => s.if.startsWith("steps.receipt.outputs.need-original == 'true'")),
+      .every((s) =>
+        s.if.startsWith("env.PHASE == 'dev' && steps.receipt.outputs.need-original == 'true'"),
+      ),
   );
 });
 
@@ -318,6 +351,178 @@ test(
   },
   async (t) => {
     assert.equal(available.status, 0);
+
+    await t.test(
+      "enum and selected Environment authorization fail closed before all AWS",
+      async () => {
+        for (const [request, accepted] of [
+          ["dev", true],
+          ["prd", true],
+          ["", false],
+          ["DEV", false],
+          ["production", false],
+        ]) {
+          const result = await run("resolve", "Validate the selected Phase", {
+            REQUESTED_PHASE: request,
+          });
+          assert.equal(result.status === 0, accepted, result.stderr);
+          assert.deepEqual(result.calls, []);
+          assert.equal(
+            result.outputs,
+            accepted ? `phase=${request}\nconfig-key=${request.toUpperCase()}\n` : "",
+          );
+        }
+        for (const phase of ["dev", "prd"]) {
+          const targetAccount = phase === "dev" ? account : "210987654321";
+          const exact = {
+            PHASE: phase,
+            ACCOUNT: targetAccount,
+            SHARED_STACK: "example-common-artifacts",
+            READER_ROLE: role("release-deployer-role", phase, targetAccount),
+            INFRA_ROLE: role("infra-deployer-role", phase, targetAccount),
+            FOUNDATION_ROLE: role("example-foundation-cfn-role", phase, targetAccount),
+            PUBLISHER_ROLE: phase === "dev" ? role("release-publisher-role") : "",
+          };
+          for (const [overrides, accepted] of [
+            [exact, true],
+            [{ ...exact, INFRA_ROLE: "" }, false],
+            [
+              {
+                ...exact,
+                READER_ROLE: role(
+                  "release-deployer-role",
+                  phase === "dev" ? "prd" : "dev",
+                  targetAccount,
+                ),
+              },
+              false,
+            ],
+            [
+              {
+                ...exact,
+                FOUNDATION_ROLE: role("example-foundation-cfn-role", phase, "999999999999"),
+              },
+              false,
+            ],
+          ]) {
+            const result = await run("authorize", "Require exact Phase roles", overrides);
+            assert.equal(result.status === 0, accepted, result.stderr);
+            assert.deepEqual(result.calls, []);
+          }
+        }
+      },
+    );
+
+    await t.test("prd never produces the CI download or publication branch", async () => {
+      for (const probe of ["present", "NoSuchKey", "AccessDenied", "403"]) {
+        const result = await run(
+          "artifact",
+          "Read the formal Release",
+          { PHASE: "prd", FIXTURE_PROBE: probe },
+          { archives: true },
+        );
+        assert.equal(result.status === 0, probe === "present", result.stderr);
+        assert.deepEqual(
+          result.calls.map((args) => args[1]),
+          ["get-object"],
+        );
+        if (probe === "present") assert.match(result.outputs, /need-original=false/);
+        else assert.equal(result.outputs, "");
+      }
+      const candidate = step("artifact", "Locate the exact official CI artifact");
+      const download = step("artifact", "Download the already built");
+      assert.match(candidate.if, /^env\.PHASE == 'dev' &&/);
+      assert.match(download.if, /^env\.PHASE == 'dev' &&/);
+      const prdReader = step("artifact", "Assume the prd reader");
+      assert.equal(prdReader.if, "env.PHASE == 'prd'");
+      assert.match(prdReader.with["role-to-assume"], /env\.READER_ROLE/);
+      for (const publish of workflow.jobs.artifact.steps.filter((s) =>
+        s.with?.["role-to-assume"]?.includes("env.PUBLISHER_ROLE"),
+      )) {
+        assert.match(publish.if, /^env\.PHASE == 'dev'(?: &&|$)/);
+      }
+    });
+
+    await t.test(
+      "prd stack, functions, and numeric version use only its Phase/account bindings",
+      async () => {
+        const prod = "210987654321";
+        const lambda = `arn:aws:lambda:${region}:${prod}:function:eve-yomawari-prd-api`;
+        const table = "eve-yomawari-prd-table";
+        const runtime = role("api-role", "prd", prod);
+        const infra = role("infra-cfn-role", "prd", prod);
+        const fnd = role("example-foundation-role", "prd", prod);
+        const kms = `arn:aws:kms:${region}:${prod}:key/${keyId}`;
+        const env = { PHASE: "prd", ACCOUNT: prod, TABLE: table, FOUNDATION_ROLE: fnd };
+        const tableRead = await run("dynamodb", "Verify the Phase table stack", env);
+        assert.equal(tableRead.status, 0, tableRead.stderr);
+        assert.equal(tableRead.calls[0][3], "eve-yomawari-prd-dynamodb-table");
+        const foundation = await run("foundation", "Read and compare the exact", {
+          ...env,
+          FIXTURE_KMS: stack(
+            "eve-yomawari-prd-kms-key",
+            fnd,
+            {},
+            { Phase: "prd", SessionRefreshTokenKeyArn: kms },
+            true,
+            "prd",
+            prod,
+          ),
+          FIXTURE_RUNTIME: stack(
+            "eve-yomawari-prd-iam-role-api",
+            fnd,
+            { SessionRefreshTokenKeyArn: kms },
+            { Phase: "prd", ApiExecutionRoleArn: runtime },
+            true,
+            "prd",
+            prod,
+          ),
+        });
+        assert.equal(foundation.status, 0, foundation.stderr);
+        const actual = {
+          arn: lambda,
+          role: runtime,
+          state: "Active",
+          update: "Successful",
+          digest: syntheticDigest,
+        };
+        const existing = stack(
+          "eve-yomawari-prd-lambda-function-api",
+          infra,
+          { ReservedConcurrentExecutions: "5" },
+          { Phase: "prd", ApiFunctionArn: lambda, ExpectedExecutionRoleArn: runtime },
+          true,
+          "prd",
+          prod,
+        );
+        const functionResult = await run("function", "Verify the Function stack", {
+          ...env,
+          FIXTURE_STACK: existing,
+          FIXTURE_LAMBDA: JSON.stringify(actual),
+        });
+        assert.equal(functionResult.status, 0, functionResult.stderr);
+        assert.equal(functionResult.calls[1][3], lambda);
+        const wrongFunction = await run("function", "Verify the Function stack", {
+          ...env,
+          FIXTURE_STACK: existing,
+          FIXTURE_LAMBDA: JSON.stringify({ ...actual, arn: apiArn }),
+        });
+        assert.notEqual(wrongFunction.status, 0);
+        const exactVersion = await run("version", "Verify the actual numeric", {
+          ...env,
+          VERSION_OUTPUTS: JSON.stringify({ ...verOutput, ApiVersionArn: lambda + ":27" }),
+          FIXTURE_LAMBDA: JSON.stringify({ ...actual, arn: lambda + ":27", version: "27" }),
+        });
+        assert.equal(exactVersion.status, 0, exactVersion.stderr);
+        assert.deepEqual(exactVersion.calls[0].slice(2, 6), [
+          "--function-name",
+          lambda,
+          "--qualifier",
+          "27",
+        ]);
+      },
+    );
+
     await t.test("existing durable receipt and matching ZIPs require no PUT", async () => {
       const prior = await run("artifact", "Read the formal Release", {}, { archives: true });
       assert.equal(prior.status, 0, prior.stderr);
@@ -404,7 +609,7 @@ test(
               assert.equal(args[args.indexOf("--if-none-match") + 1], "*");
               assert.equal(args[args.indexOf("--expected-bucket-owner") + 1], account);
               const file = args[args.indexOf("--body") + 1];
-              assert.ok(file.includes("dev-artifact"));
+              assert.ok(file.includes("deploy-artifact"));
               assert.match(args[args.indexOf("--checksum-sha256") + 1], /^[A-Za-z0-9+/]{43}=$/);
             }
           }
@@ -438,7 +643,7 @@ test(
       const putApi = step("artifact", "Put only an absent original API");
       const verify = step("artifact", "Verify the collided API ZIP");
       const putWeb = step("artifact", "Put only an absent original Web");
-      assert.equal(verify.if, "steps.put-api.outputs.collision == 'true'");
+      assert.equal(verify.if, "env.PHASE == 'dev' && steps.put-api.outputs.collision == 'true'");
       assert.match(
         putWeb.if,
         /steps\.put-api\.outputs\.collision == 'false' \|\| steps\.confirm-api\.outcome == 'success'/,
@@ -523,6 +728,7 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
             "artifact",
             "Read the formal Release",
             {
+              PHASE: "prd",
               KIND: "formal",
               RELEASE_TAG: formal.tag_name,
               FIXTURE_RELEASE: JSON.stringify(metadata),
