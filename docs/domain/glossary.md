@@ -2,6 +2,8 @@
 
 | 用語 | コード上の名前 | 意味 |
 |---|---|---|
+| ランディングページ | `LandingPage` | クラウド版の `/`。ログイン状態にかかわらず紹介と Intel Map への入口を表示する。紹介画像の人物名とレポートは架空のものを使う |
+| Intel Map | `SitePage` | 地図とフィードを使う画面。クラウド版の `/map`、ローカル版の `/` で開く。未認証なら EVE SSO の入口を表示する |
 | 星系 | `SolarSystem` | EVE の星系。SDE から読む |
 | SDE の版 | `SdeVersion` | 地図を作った SDE の `buildNumber` と、出た日時（UTC） |
 | ゲート | `Connection`（種類 `stargate`） | 隣の星系へつながる門。SDE の `mapStargates` から読む |

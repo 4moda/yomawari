@@ -63,6 +63,8 @@ def web_files(dist):
 
 def package_web(dist, target):
     files = web_files(dist)
+    # S3 REST origins resolve the exact object key. Serve this alias as text/html.
+    files["map"] = files["index.html"]
     target.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(target, "w") as archive:
         for name in sorted(files):

@@ -199,7 +199,7 @@ async function loginCookieFor(handler: Awaited<ReturnType<typeof bootstrapApiLam
     }),
   );
   expect(callback.statusCode).toBe(302);
-  expect(callback.headers["location"]).toBe(webOrigin + "/");
+  expect(callback.headers["location"]).toBe(webOrigin + "/map");
   return cookiePair(callback.cookies, "__Host-yomawari_session");
 }
 
@@ -384,7 +384,7 @@ describe("bootstrapApiLambda", () => {
       }),
     );
     expect(callback.statusCode).toBe(302);
-    expect(callback.headers["location"]).toBe(webOrigin + "/");
+    expect(callback.headers["location"]).toBe(webOrigin + "/map");
     expect(callback.cookies?.find((line) => line.startsWith("__Host-yomawari_session="))).toContain(
       "; Secure",
     );

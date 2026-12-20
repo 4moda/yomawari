@@ -35,7 +35,6 @@ import { MapApiProvider } from "./presentation/providers/map-api.provider";
 import { SettingsApiProvider } from "./presentation/providers/settings-api.provider";
 import { ThreatApiProvider } from "./presentation/providers/threat-api.provider";
 import { UniverseSourceProvider } from "./presentation/providers/universe-source.provider";
-import "./presentation/styles/global.scss";
 
 const root = document.getElementById("root");
 if (root === null) {

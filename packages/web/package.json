@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --mode desktop",
+    "dev:cloud": "vite",
+    "build:desktop": "vite build --mode desktop",
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "yarn run -T -B tsc -p tsconfig.json"

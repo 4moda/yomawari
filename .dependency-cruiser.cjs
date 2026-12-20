@@ -8,11 +8,12 @@ const ENTRY_AND_CONFIG = [
   "^packages/server/src/main[.]ts$",
   "^packages/server/src/import-sde[.]ts$", // the SDE import command (sde:import)
   "^packages/web/src/main[.]tsx$",
+  "^packages/web/src/entry[.]tsx$",
   "^packages/web/vite[.]config[.]ts$",
   "^packages/web/vitest[.]setup[.]ts$",
   "^packages/web/playwright[.]config[.]ts$",
   "^packages/web/e2e/", // Playwright tests (*.e2e.ts): run by `yarn e2e`, no spec
-  "^packages/web/src/presentation/styles/global[.]scss$", // imported once by main.tsx
+  "^packages/web/src/presentation/styles/global[.]scss$", // imported once by entry.tsx
 ];
 
 /**

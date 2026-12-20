@@ -56,7 +56,7 @@ export async function bootstrapApiLambda(
         callbackUrl: new URL(AUTH_CALLBACK_PATH, webOrigin).href,
         scopes: ESI_SCOPES,
       }),
-      webUrl: webOrigin,
+      webUrl: new URL("/map", webOrigin).href,
       secureCookies: true,
       ...(dependencies.version === undefined ? {} : { version: dependencies.version }),
     };

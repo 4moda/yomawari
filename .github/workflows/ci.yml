@@ -159,7 +159,7 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
 
       - run: yarn workspace @yomawari/web playwright install chromium
-      - run: yarn e2e
+      - run: yarn e2e:cloud && yarn e2e
         id: e2e
       - name: Summarize browser tests
         if: always()
