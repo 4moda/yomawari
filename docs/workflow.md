@@ -59,3 +59,9 @@ PR の Checks から各 job を開くと、実行結果と job summary を確認
 ## TypeScript の型チェックと lint
 
 `yarn typecheck` はルートと各 workspace で TypeScript 7 の `tsc` を実行します。型情報を使う ESLint と依存関係チェックは、[TypeScript 公式の併用構成](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/#running-side-by-side-with-typescript-6.0)で引き続き TypeScript 6 API を使います。`yarn tsc --version` と `yarn tsc6 --version` でそれぞれのバージョンを確認できます。
+
+## main のスナップショットタグ
+
+`Tag main snapshot` は、同じ main push の `CI`（6 job）と `Windows installer CI` の成功後に `v<ルート package.json の version>-snapshot.<CI の run number>` を作ります。先に終わった workflow は相方の成功を待ち、後からの完了イベントで再判定します。再実行は同じタグ・同じコミットなら何も変えず、別コミットとの衝突は失敗にします。
+
+タグ作成 job はコードを checkout／実行せず、GitHub API の実行結果と対象コミットの `package.json` だけを読みます。タグ作成に使う `GITHUB_TOKEN` は別の tag-push workflow を起動しません。この段階ではタグのみで、Release へのインストーラー添付・成果物公開・配備は行いません。タグの更新／削除防止と「新規作成をこの workflow だけに許す」設定は別で、後者はまだ保証していません。
