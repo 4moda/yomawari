@@ -274,28 +274,82 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Put only absent original API and Web ZIPs with native checksums
+      - name: Put only an absent original API ZIP
+        id: put-api
         if: steps.receipt.outputs.need-original == 'true'
+        shell: bash
+        env:
+          BUCKET: ${{ steps.receipt.outputs.bucket }}
+          ARCHIVE_PATH: packages/server/dist/aws-api/api.zip
+        run: &put-zip |
+          dir="$RUNNER_TEMP/dev-artifact"
+          file="${ARCHIVE_PATH##*/}"
+          checksum="$(python -I .github/scripts/dev-artifact-evidence.py zip-sha256 \
+            "$dir/expected.json" "$RELEASE_TAG" "$RELEASE_COMMIT" "$file")"
+          if AWS_CLI_ERROR_FORMAT=legacy aws s3api put-object --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT" \
+            --key "yomawari/releases/$RELEASE_TAG/$file" --body "$dir/candidate/$ARCHIVE_PATH" --if-none-match '*' \
+            --checksum-algorithm SHA256 --checksum-sha256 "$checksum" >"$dir/stdout" 2>"$dir/error"; then
+            echo 'collision=false' >>"$GITHUB_OUTPUT"
+          elif [[ ! -s "$dir/stdout" ]] && awk -v code=PreconditionFailed -v operation=PutObject \
+            -f .github/actions/apply-cloudformation-stack/match-aws-cli-error.awk "$dir/error"; then
+            echo 'collision=true' >>"$GITHUB_OUTPUT"
+          else
+            echo "An archive conditional write failed. No receipt was written." >&2
+            exit 1
+          fi
+
+      - name: Assume the dev reader only for an API ZIP collision
+        if: steps.put-api.outputs.collision == 'true'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ env.READER_ROLE }}
+          allowed-account-ids: ${{ env.ACCOUNT }}
+          role-duration-seconds: 900
+          role-session-name: yomawari-dev-release-${{ github.run_id }}
+          unset-current-credentials: true
+          role-chaining: false
+
+      - name: Verify the collided API ZIP before any Web write
+        id: confirm-api
+        if: steps.put-api.outputs.collision == 'true'
         shell: bash
         env:
           BUCKET: ${{ steps.receipt.outputs.bucket }}
         run: |
           dir="$RUNNER_TEMP/dev-artifact"
-          matcher=.github/actions/apply-cloudformation-stack/match-aws-cli-error.awk
-          for path in packages/server/dist/aws-api/api.zip dist/ci-web/web.zip; do
-            archive="$dir/candidate/$path"
-            checksum="$(openssl dgst -sha256 -binary "$archive" | openssl base64 -A)"
-            if AWS_CLI_ERROR_FORMAT=legacy aws s3api put-object --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT" \
-              --key "yomawari/releases/$RELEASE_TAG/${path##*/}" --body "$archive" --if-none-match '*' \
-              --checksum-algorithm SHA256 --checksum-sha256 "$checksum" >"$dir/stdout" 2>"$dir/error"; then
-              continue
-            fi
-            # 412 only permits later exact readback; 409, denial, or ambiguity stop.
-            if [[ -s "$dir/stdout" ]] || ! awk -v code=PreconditionFailed -v operation=PutObject -f "$matcher" "$dir/error"; then
-              echo "An archive conditional write failed. No receipt was written." >&2
-              exit 1
-            fi
-          done
+          expected="$(python -I .github/scripts/dev-artifact-evidence.py zip-sha256 \
+            "$dir/expected.json" "$RELEASE_TAG" "$RELEASE_COMMIT" api.zip)"
+          if ! aws s3api get-object --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT" \
+            --key "yomawari/releases/$RELEASE_TAG/api.zip" "$dir/existing-api.zip" >/dev/null 2>&1 ||
+            [[ ! -s "$dir/existing-api.zip" ]] ||
+            ! actual="$(openssl dgst -sha256 -binary "$dir/existing-api.zip" | openssl base64 -A)" ||
+            [[ "$actual" != "$expected" ]]; then
+            echo "The existing API ZIP could not be verified. No Web ZIP or receipt may be written." >&2
+            exit 1
+          fi
+
+      - name: Resume the dev publisher after verifying the API collision
+        if: steps.confirm-api.outcome == 'success'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ env.PUBLISHER_ROLE }}
+          allowed-account-ids: ${{ env.ACCOUNT }}
+          role-duration-seconds: 900
+          role-session-name: yomawari-dev-release-publisher-${{ github.run_id }}
+          unset-current-credentials: true
+          role-chaining: false
+
+      - name: Put only an absent original Web ZIP after a confirmed API outcome
+        if: >-
+          steps.receipt.outputs.need-original == 'true' &&
+          (steps.put-api.outputs.collision == 'false' || steps.confirm-api.outcome == 'success')
+        shell: bash
+        env:
+          BUCKET: ${{ steps.receipt.outputs.bucket }}
+          ARCHIVE_PATH: dist/ci-web/web.zip
+        run: *put-zip
 
       - name: Reassume the exact dev reader after conditional ZIP writes
         if: steps.receipt.outputs.need-original == 'true'
@@ -627,8 +681,8 @@ jobs:
                 output("ApiFunctionArn") == $arn and output("ExpectedExecutionRoleArn") == $runtime) |
               param("ReservedConcurrentExecutions") | select(test("\\A([1-9][0-9]?|100)\\z"))' "$before")" ||
               ! aws lambda get-function-configuration --function-name "$arn" \
-                --query '{arn:FunctionArn,role:Role,state:State}' --output json 2>/dev/null |
-                jq -e --arg arn "$arn" --arg runtime "$runtime" '.arn == $arn and .role == $runtime and .state == "Active"' >/dev/null; then
+                --query '{arn:FunctionArn,role:Role,state:State,update:LastUpdateStatus}' --output json 2>/dev/null |
+                jq -e --arg arn "$arn" --arg runtime "$runtime" '.arn == $arn and .role == $runtime and .state == "Active" and .update == "Successful"' >/dev/null; then
               echo "Existing Function stack or physical function does not match. No adoption or rebinding." >&2
               exit 1
             fi
@@ -679,9 +733,9 @@ jobs:
             ! jq -e --arg arn "$arn" --arg runtime "$runtime" '
               .Phase == "dev" and .ApiFunctionArn == $arn and .ExpectedExecutionRoleArn == $runtime' <<<"$API_OUTPUTS" >/dev/null ||
             ! aws lambda get-function-configuration --function-name "$arn" \
-              --query '{arn:FunctionArn,role:Role,state:State,digest:CodeSha256}' --output json 2>/dev/null |
+              --query '{arn:FunctionArn,role:Role,state:State,update:LastUpdateStatus,digest:CodeSha256}' --output json 2>/dev/null |
               jq -e --arg arn "$arn" --arg runtime "$runtime" --arg hash "$DIGEST" '
-                .arn == $arn and .role == $runtime and .state == "Active" and .digest == $hash' >/dev/null; then
+                .arn == $arn and .role == $runtime and .state == "Active" and .update == "Successful" and .digest == $hash' >/dev/null; then
             echo "The actual dev function did not load the exact verified package. No Version will be published." >&2
             exit 1
           fi

@@ -66,12 +66,16 @@ def verify_archives(value, api_zip, web_zip):
     api_hash, web_hash = digest(api_zip), digest(web_zip)
     if value["sha256"] != {"api.zip": api_hash.hex(), "web.zip": web_hash.hex()}:
         raise ValueError("Actual API/Web archive digests do not match the receipt.")
+    verify_api_tag(value, api_zip)
+    return base64.b64encode(api_hash).decode("ascii")
+
+
+def verify_api_tag(value, api_zip):
     with ZipFile(api_zip) as archive:
         package = [entry for entry in archive.infolist() if entry.filename == "release.txt"]
         expected = ("app-" + value["artifactTag"] + "\n").encode()
         if len(package) != 1 or package[0].file_size != len(expected) or archive.read(package[0]) != expected:
             raise ValueError("Actual API package release tag does not match.")
-    return base64.b64encode(api_hash).decode("ascii")
 
 
 def candidate(directory, tag, commit, path):
@@ -98,7 +102,7 @@ def candidate(directory, tag, commit, path):
         "artifactTag": tag, "commitSha": commit,
         "sha256": {"api.zip": api_hash.hex(), "web.zip": web_hash.hex()},
     }
-    verify_archives(value, api_zip, web_zip)
+    verify_api_tag(value, api_zip)
     Path(path).write_text(json.dumps(value, separators=(",", ":")) + "\n", encoding="utf-8")
 
 
@@ -110,6 +114,9 @@ def main(args):
             candidate(directory, tag, commit, output)
         case ["archives", file, tag, commit, api, web]:
             print(verify_archives(receipt(file, tag, commit), api, web))
+        case ["zip-sha256", file, tag, commit, entry] if entry in FILES:
+            value = receipt(file, tag, commit)
+            print(base64.b64encode(bytes.fromhex(value["sha256"][entry])).decode("ascii"))
         case ["same", original, actual, tag, commit]:
             if receipt(original, tag, commit) != receipt(actual, tag, commit):
                 raise ValueError("Durable receipt attributes do not match the original receipt.")

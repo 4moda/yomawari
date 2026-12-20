@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
@@ -94,6 +94,7 @@ aws() {
       local path name out
       while (($#)); do if [[ "$1" == --key ]]; then path="$2"; shift; fi; out="$1"; shift; done
       name="$(basename "$path")"
+      if [[ "$name" == "$FIXTURE_DENY_GET" ]]; then return 254; fi
       if [[ "$name" == release.json && "$FIXTURE_PROBE" != present ]]; then
         fail "$FIXTURE_PROBE" GetObject 'Unavailable'; return $?
       fi
@@ -108,10 +109,12 @@ aws() {
       fi
       ;;
     "s3api put-object")
-      case "$FIXTURE_PUT" in
+      local outcome="$FIXTURE_PUT"
+      if [[ "$8" == */web.zip && -n "$FIXTURE_WEB_PUT" ]]; then outcome="$FIXTURE_WEB_PUT"; fi
+      case "$outcome" in
         success) return 0 ;;
         ambiguous) printf 'unexpected stdout'; fail PreconditionFailed PutObject already-exists ;;
-        *) fail "$FIXTURE_PUT" PutObject fixture-error ;;
+        *) fail "$outcome" PutObject fixture-error ;;
       esac
       ;;
     "cloudformation describe-stacks")
@@ -166,6 +169,12 @@ shutil.copyfile(web / "web.zip", src / "web.zip")
 (src / "release.json").write_text(json.dumps({"artifactTag": tag, "commitSha": commit, "sha256": {"api.zip": a.hex(), "web.zip": b}}))
 `;
 
+async function removeFixture(target, parent) {
+  const resolved = await realpath(target);
+  assert.equal(dirname(resolved), await realpath(parent));
+  await rm(resolved, { recursive: true, force: true });
+}
+
 async function run(job, prefix, overrides = {}, options = {}) {
   const directory = await mkdtemp(join(tmpdir(), "deploy-dev-test-"));
   try {
@@ -177,7 +186,7 @@ async function run(job, prefix, overrides = {}, options = {}) {
       );
       assert.equal(prepared.status, 0, prepared.stderr);
       if (!options.keepCandidate) {
-        await rm(join(directory, "dev-artifact"), { recursive: true });
+        await removeFixture(join(directory, "dev-artifact"), directory);
       } else if (options.provideReceipt) {
         await writeFile(
           join(directory, "dev-artifact/expected.json"),
@@ -190,7 +199,8 @@ async function run(job, prefix, overrides = {}, options = {}) {
     const summary = join(directory, "summary");
     await writeFile(summary, "");
     const launcher = join(directory, "run.sh");
-    await writeFile(launcher, mock + step(job, prefix).run);
+    const selected = step(job, prefix);
+    await writeFile(launcher, mock + (options.script ?? selected.run));
     const result = spawnSync(bash, ["--noprofile", "--norc", "-eo", "pipefail", path(launcher)], {
       cwd: repository,
       encoding: "utf8",
@@ -198,6 +208,7 @@ async function run(job, prefix, overrides = {}, options = {}) {
       env: {
         ...process.env,
         ...common,
+        ARCHIVE_PATH: selected?.env?.ARCHIVE_PATH ?? "",
         RUNNER_TEMP: path(directory),
         GITHUB_OUTPUT: path(join(directory, "outputs")),
         GITHUB_STEP_SUMMARY: path(summary),
@@ -218,7 +229,7 @@ async function run(job, prefix, overrides = {}, options = {}) {
       ),
     };
   } finally {
-    await rm(directory, { recursive: true, force: true });
+    await removeFixture(directory, tmpdir());
   }
 }
 
@@ -282,8 +293,10 @@ test("sole manual deploy entry uses parallel prerequisites and no deploy permiss
   const artifact = workflow.jobs.artifact.steps;
   for (const [a, b] of [
     ["Download the already built", "Verify the archived"],
-    ["Verify the archived", "Put only absent"],
-    ["Put only absent", "Read both original"],
+    ["Verify the archived", "Put only an absent original API"],
+    ["Put only an absent original API", "Verify the collided API ZIP"],
+    ["Verify the collided API ZIP", "Put only an absent original Web"],
+    ["Put only an absent original Web", "Read both original"],
     ["Read both original", "Write the durable"],
     ["Write the durable", "Confirm the exact durable"],
   ])
@@ -291,7 +304,7 @@ test("sole manual deploy entry uses parallel prerequisites and no deploy permiss
   assert.ok(
     artifact
       .filter((s) => s.run?.includes("s3api put-object"))
-      .every((s) => s.if === "steps.receipt.outputs.need-original == 'true'"),
+      .every((s) => s.if.startsWith("steps.receipt.outputs.need-original == 'true'")),
   );
 });
 
@@ -377,7 +390,7 @@ test(
           "ambiguous",
         ]) {
           const okay = ["success", "PreconditionFailed"].includes(failure);
-          for (const name of ["Put only absent", "Write the durable"]) {
+          for (const name of ["Put only an absent original API", "Write the durable"]) {
             const result = await run(
               "artifact",
               name,
@@ -385,7 +398,7 @@ test(
               { archives: true, keepCandidate: true, provideReceipt: true },
             );
             assert.equal(result.status === 0, okay, result.stderr);
-            assert.equal(result.calls.length, okay && name === "Put only absent" ? 2 : 1);
+            assert.equal(result.calls.length, 1);
             for (const args of result.calls) {
               assert.deepEqual(args.slice(0, 2), ["s3api", "put-object"]);
               assert.equal(args[args.indexOf("--if-none-match") + 1], "*");
@@ -420,6 +433,75 @@ test(
         assert.notEqual(wrong.status, 0);
       },
     );
+
+    await t.test("API collision proves matching bytes before any possible Web PUT", async () => {
+      const putApi = step("artifact", "Put only an absent original API");
+      const verify = step("artifact", "Verify the collided API ZIP");
+      const putWeb = step("artifact", "Put only an absent original Web");
+      assert.equal(verify.if, "steps.put-api.outputs.collision == 'true'");
+      assert.match(
+        putWeb.if,
+        /steps\.put-api\.outputs\.collision == 'false' \|\| steps\.confirm-api\.outcome == 'success'/,
+      );
+      assert.match(
+        step("artifact", "Assume the dev reader only").with["role-to-assume"],
+        /env\.READER_ROLE/,
+      );
+      assert.match(
+        step("artifact", "Resume the dev publisher").with["role-to-assume"],
+        /env\.PUBLISHER_ROLE/,
+      );
+      assert.equal(putApi.run, putWeb.run);
+      // Chain the real Bash bodies with the same success/collision conditions as the workflow.
+      const script = `
+put_api() {
+${putApi.run}}
+confirm_api() {
+${verify.run}}
+put_web() {
+${putWeb.run}}
+ARCHIVE_PATH=${putApi.env.ARCHIVE_PATH} put_api
+if grep -qx 'collision=true' "$GITHUB_OUTPUT"; then
+  confirm_api
+fi
+ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
+`;
+      const options = { archives: true, keepCandidate: true, provideReceipt: true, script };
+      const partial = { FIXTURE_PUT: "PreconditionFailed", FIXTURE_WEB_PUT: "success" };
+      for (const override of [
+        {},
+        { FIXTURE_CORRUPT: "api.zip" },
+        { FIXTURE_DENY_GET: "api.zip" },
+      ]) {
+        const result = await run(
+          "artifact",
+          "Put only an absent original API",
+          { ...partial, ...override },
+          options,
+        );
+        const accepted = Object.keys(override).length === 0;
+        assert.equal(result.status === 0, accepted, result.stderr);
+        assert.deepEqual(
+          result.calls.map((args) => [args[1], args[args.indexOf("--key") + 1].split("/").at(-1)]),
+          [
+            ["put-object", "api.zip"],
+            ["get-object", "api.zip"],
+            ...(accepted ? [["put-object", "web.zip"]] : []),
+          ],
+        );
+        assert.ok(
+          result.calls.every(
+            (args) => args[args.indexOf("--expected-bucket-owner") + 1] === account,
+          ),
+        );
+      }
+      const fresh = await run("artifact", "Put only an absent original API", {}, options);
+      assert.equal(fresh.status, 0, fresh.stderr);
+      assert.deepEqual(
+        fresh.calls.map((args) => args[1]),
+        ["put-object", "put-object"],
+      );
+    });
 
     await t.test(
       "formal receipt must be published immutable and bind the original tag",
@@ -488,6 +570,7 @@ test(
       async () => {
         const binding = {
           arn: apiArn,
+          update: "Successful",
           role: role("api-role"),
           state: "Active",
           digest: syntheticDigest,
@@ -510,6 +593,10 @@ test(
             false,
           ],
           [{ FIXTURE_STACK: "denied" }, false],
+          ...["Failed", "InProgress", null].map((update) => [
+            { FIXTURE_STACK: existing, FIXTURE_LAMBDA: JSON.stringify({ ...binding, update }) },
+            false,
+          ]),
         ]) {
           const result = await run("function", "Verify the Function stack", overrides);
           assert.equal(result.status === 0, success, result.stderr);
@@ -518,6 +605,9 @@ test(
           {},
           { digest: Buffer.alloc(32, 2).toString("base64") },
           { state: "Pending" },
+          { update: "Failed" },
+          { update: "InProgress" },
+          { update: null },
         ]) {
           const result = await run("function", "Verify active function", {
             FIXTURE_LAMBDA: JSON.stringify({ ...binding, ...modifier }),
