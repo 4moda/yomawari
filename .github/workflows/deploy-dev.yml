@@ -81,7 +81,7 @@ jobs:
           table_arn="arn:aws:dynamodb:$AWS_REGION:$EXPECTED_AWS_ACCOUNT_ID:table/$table"
           before="$RUNNER_TEMP/dynamodb-before.json"
           errors="$RUNNER_TEMP/dynamodb-describe-error.txt"
-          if aws cloudformation describe-stacks --stack-name "$stack" --no-paginate --output json >"$before" 2>"$errors"; then
+          if AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks --stack-name "$stack" --no-paginate --output json >"$before" 2>"$errors"; then
             if ! target="$(jq -er --arg prefix "$arn_prefix" --arg role "$role" --arg phase "$PHASE" \
               --arg table "$table" --arg arn "$table_arn" '
               .Stacks | select(length == 1) | .[0] |
@@ -98,7 +98,10 @@ jobs:
               exit 1
             fi
             operation=update
-          elif grep -Fxq "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id $stack does not exist" "$errors"; then
+          elif [[ ! -s "$before" ]] &&
+            awk -v code=ValidationError -v operation=DescribeStacks \
+              -v message="Stack with id $stack does not exist" \
+              -f .github/actions/apply-cloudformation-stack/match-aws-cli-error.awk "$errors"; then
             operation=create
             target="$stack"
           else
