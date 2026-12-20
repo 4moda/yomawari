@@ -1,6 +1,12 @@
 // Dark theme: calm, low-glare colors for playing at night.
 // The only place with color values; components use var(--color-…).
 @mixin colors {
+  --color-space: #05090f;
+  --color-starlight: #f4f8ff;
+  --color-orbit: #82d6ff;
+  --color-orbit-hover: #b5e7ff;
+  --color-orbit-line: rgb(160 208 245 / 23%);
+  --color-orbit-muted: #b4c2d2;
   --color-bg: #0f1419;
   --color-surface: #18202a;
   --color-text: #d5dde5;

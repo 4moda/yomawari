@@ -1,0 +1,17 @@
+.home {
+  display: inline-flex;
+  align-items: center;
+  gap: inherit;
+  color: inherit;
+  text-decoration: none;
+
+  svg {
+    margin-left: 4px;
+    color: var(--color-accent);
+  }
+
+  &:hover,
+  &:focus-visible {
+    color: var(--color-accent);
+  }
+}
