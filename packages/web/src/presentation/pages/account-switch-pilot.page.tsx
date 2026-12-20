@@ -425,7 +425,7 @@ function SyntheticMapAndFeed({ session, location }: PreviewLocationProps) {
           <ReportFeed
             reports={reports}
             systems={PILOT_SYSTEMS}
-            distances={distances}
+            distances={location.kind === "waiting" ? undefined : distances}
             explainPersonalization={false}
             filter={filter}
             onFilterChange={changeFilter}

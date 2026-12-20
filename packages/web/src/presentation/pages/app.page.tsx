@@ -309,7 +309,7 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
     <ReportFeed
       reports={mapReports}
       systems={systemsById}
-      distances={distances}
+      distances={location.pending ? undefined : distances}
       noGates={noGates}
       onOpen={openFromFeed}
       filter={feedFilter}

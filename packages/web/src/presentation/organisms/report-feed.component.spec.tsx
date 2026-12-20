@@ -90,6 +90,39 @@ afterEach(() => {
 });
 
 describe("ReportFeed", () => {
+  it("waits for distances before showing the first filtered list", () => {
+    const reports = { ...read, records: [kill(1, 10), kill(2, 20)] };
+    const props = { reports, systems, onOpen: vi.fn() };
+    const { rerender } = render(<Filtered {...props} distances={undefined} />, {
+      wrapper: I18nProvider,
+    });
+    expect(screen.getByText("Loading reports…")).toBeDefined();
+    expect(screen.queryByRole("list")).toBeNull();
+    expect(screen.queryByText("Jumps need your character's location.")).toBeNull();
+
+    rerender(<Filtered {...props} distances={new Map([[1, 0]])} />);
+    expect(screen.getByText("Jita")).toBeDefined();
+    expect(screen.queryByText("Perimeter")).toBeNull();
+
+    rerender(<Filtered {...props} distances={null} />);
+    expect(screen.getByText("Perimeter")).toBeDefined();
+  });
+
+  it("shows newest first at any distance without waiting for a location", () => {
+    render(
+      <ReportFeed
+        reports={read}
+        systems={systems}
+        distances={undefined}
+        filter={{ sort: "newest", maxJumps: null, kind: "killmail" }}
+        onFilterChange={vi.fn()}
+        onOpen={vi.fn()}
+      />,
+      { wrapper: I18nProvider },
+    );
+    expect(screen.getByText("Jita")).toBeDefined();
+  });
+
   it("lists the reports and opens a clicked one", () => {
     const { onOpen, text } = show(read);
 
