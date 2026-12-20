@@ -1,0 +1,123 @@
+name: Tag main snapshot
+
+on:
+  workflow_run:
+    workflows: [CI, Windows installer CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: main-snapshot-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    if: >-
+      github.repository == '4moda/yomawari' &&
+      github.ref == 'refs/heads/main' &&
+      github.repository_id == '1485596854' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      # No checkout, artifacts, dependencies, or code from the triggering run.
+      # This script is loaded only from the default branch by workflow_run.
+      - name: Verify both main CI runs and create an immutable snapshot tag
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: |
+            const repo = { owner: '4moda', repo: 'yomawari' };
+            const repoId = 1485596854;
+            const ownerId = 24502478;
+            const trigger = context.payload.workflow_run;
+            const identity = value => value?.id === repoId &&
+              value?.full_name === '4moda/yomawari' && value?.owner?.id === ownerId;
+            if (context.eventName !== 'workflow_run' || context.ref !== 'refs/heads/main' ||
+                context.payload.action !== 'completed' ||
+                !identity(context.payload.repository) ||
+                !identity(trigger?.repository) || !identity(trigger?.head_repository) ||
+                trigger.event !== 'push' || trigger.head_branch !== 'main' ||
+                trigger.status !== 'completed' || trigger.conclusion !== 'success' ||
+                !/^[0-9a-f]{40}$/.test(trigger.head_sha)) {
+              throw new Error('Not a successful official main push.');
+            }
+            const sha = trigger.head_sha;
+            const required = [
+              { file: 'ci.yml', name: 'CI', jobs: ['static', 'unit-tests', 'build', 'api-tests', 'e2e', 'cfn-lint'] },
+              { file: 'windows-installer.yml', name: 'Windows installer CI', jobs: ['windows-installer'] },
+            ];
+            const runs = [];
+            for (const expected of required) {
+              const { data: workflow } = await github.rest.actions.getWorkflow({ ...repo, workflow_id: expected.file });
+              if (workflow.path !== `.github/workflows/${expected.file}` ||
+                  workflow.name !== expected.name || workflow.state !== 'active') {
+                throw new Error(`Unexpected workflow: ${expected.file}`);
+              }
+              // Do not filter by success: a newer failed/pending run must not be ignored.
+              const candidates = await github.paginate(github.rest.actions.listWorkflowRuns, {
+                ...repo, workflow_id: workflow.id, event: 'push', branch: 'main', head_sha: sha, per_page: 100,
+              });
+              const run = candidates.sort((a, b) => b.id - a.id)[0];
+              if (!run || run.status !== 'completed' || run.conclusion !== 'success') {
+                core.info(`Waiting for successful ${expected.name} at ${sha}. No tag created.`);
+                return;
+              }
+              if (run.workflow_id !== workflow.id || run.path !== workflow.path ||
+                  run.event !== 'push' || run.head_branch !== 'main' || run.head_sha !== sha ||
+                  !identity(run.repository) || !identity(run.head_repository)) {
+                throw new Error(`Run identity mismatch: ${expected.name}`);
+              }
+              const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+                ...repo, run_id: run.id, filter: 'latest', per_page: 100,
+              });
+              if (!expected.jobs.every(name => jobs.some(job => job.name === name &&
+                  job.head_sha === sha && job.status === 'completed' && job.conclusion === 'success'))) {
+                throw new Error(`Required jobs did not all succeed: ${expected.name}`);
+              }
+              runs.push(run);
+            }
+            if (!runs.some(run => run.id === trigger.id && run.run_attempt === trigger.run_attempt)) {
+              core.info('Ignoring a superseded completion event. No tag created.');
+              return;
+            }
+            const { data: main } = await github.rest.repos.getBranch({ ...repo, branch: 'main' });
+            if (!main.protected) throw new Error('main must remain protected.');
+            const { data: comparison } = await github.rest.repos.compareCommits({ ...repo, base: sha, head: main.commit.sha });
+            if (!['ahead', 'identical'].includes(comparison.status)) {
+              throw new Error('Tested commit is not on main.');
+            }
+            // Read data only, from the exact tested commit, never from moving main.
+            const { data: file } = await github.rest.repos.getContent({ ...repo, path: 'package.json', ref: sha });
+            if (file.type !== 'file' || file.encoding !== 'base64' || file.size > 65536) {
+              throw new Error('Unexpected root package.json response.');
+            }
+            const { version } = JSON.parse(Buffer.from(file.content, 'base64').toString('utf8'));
+            if (typeof version !== 'string' || !/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(version)) {
+              throw new Error('Root version must be a plain release version.');
+            }
+            const number = runs[0].run_number;
+            if (!Number.isSafeInteger(number) || number < 1) throw new Error('Invalid CI run number.');
+            const tag = `v${version}-snapshot.${number}`;
+            if (tag.length > 80) throw new Error('Snapshot tag is too long for deployment.');
+            try {
+              await github.rest.git.createRef({ ...repo, ref: `refs/tags/${tag}`, sha });
+              core.info(`Created ${tag} at ${sha}.`);
+            } catch (error) {
+              if (error.status !== 422) throw error;
+              const { data: existing } = await github.rest.git.getRef({ ...repo, ref: `tags/${tag}` });
+              if (existing.object.type !== 'commit' || existing.object.sha !== sha) {
+                throw new Error(`Conflicting tag ${tag}; never moving or deleting it.`);
+              }
+              core.info(`${tag} already points to ${sha}.`);
+            }
+            core.summary.addHeading('Snapshot tag').addRaw(`${tag} → ${sha}\n`).addRaw(
+              'Tag only: no release assets, S3 publication or deployment. GITHUB_TOKEN tag creation does not trigger tag-push workflows.\n'
+            );
+            await core.summary.write();
