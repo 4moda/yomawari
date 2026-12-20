@@ -1,4 +1,4 @@
-# yomawari
+# Intel Deck
 
 Situational awareness for EVE Online pilots, in the browser.
 
@@ -6,12 +6,11 @@ Situational awareness for EVE Online pilots, in the browser.
 - **System search**: the magnifying glass on the map, or `/`.
 - **System menu**: right-click (or long-press, or Shift+F10) a system to set your destination or a waypoint in the game, open its information window, copy its name or look it up.
 - **Enemy alerts**: a sound and a card when a new enemy report appears a few jumps from your character, also while the tab is behind the game.
-- **Travel watch** (planned): plan a route and get warned, with sound, about gangs and intel reports near it before you take the next gate.
 - **Hunting grounds** (planned): find quiet systems where explorers and miners have been caught recently.
 
-Choose your EVE chat log folder once, and the browser reads your intel channels and sends them to the server, without copy and paste. Your location comes from EVE SSO. Local chat logs are not read.
+For chat-log intel, choose your EVE chat log folder in a supported desktop browser, such as Chrome or Edge. Your browser processes the raw logs locally without uploading the files or full messages. It may send names extracted from messages to the server for character lookup. The channel names you select are saved on the server as settings.
 
-> Status: early development, built for personal use. It runs on your own PC. See [docs/](docs/) (mostly in Japanese) and the [GitHub milestones](https://github.com/4moda/yomawari/milestones).
+> Status: early development. You can run Intel Deck on your own PC. See [docs/](docs/) (mostly in Japanese) and the [GitHub milestones](https://github.com/4moda/yomawari/milestones).
 >
 > No open-source licence is granted: you may read the code, but not reuse it without permission.
 
