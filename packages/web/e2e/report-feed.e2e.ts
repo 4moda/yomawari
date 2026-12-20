@@ -55,6 +55,9 @@ test.describe("with the clock in UTC", () => {
     await expect(feed.getByRole("alert")).toHaveText(
       "The live killmail feed is blocked until 13:05. No new reports before then.",
     );
+    // The blocked notice can arrive before the map and the initial location check.
+    await expect(feed).not.toContainText("Waiting for the universe map…");
+    await expect(feed).toContainText("Jumps need your character's location.");
     await expect(feed).toHaveScreenshot("report-feed-blocked.png");
 
     // Also when the feed has its own window.
