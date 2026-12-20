@@ -152,7 +152,7 @@ jobs:
           {
             printf 'Prepared `%s` at `%s` (not deployed).\n\n' "$RELEASE_TAG" "$CANDIDATE_SHA"
             printf 'Future artifact keys: `yomawari/releases/%s/api.zip` and `yomawari/releases/%s/web.zip`.\n' "$RELEASE_TAG" "$RELEASE_TAG"
-            printf 'Future dev Web publication: unpack Web files under `yomawari/` in the dev Web bucket.\n'
+            printf 'Future dev Web publication: unpack Web files under `yomawari/dev/` in the shared Web bucket.\n'
           } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
