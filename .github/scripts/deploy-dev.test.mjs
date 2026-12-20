@@ -329,7 +329,7 @@ test("sole manual entry locks the selected Phase and requires authorized paralle
     workflow.jobs.authorize.env,
     step("foundation", "Read and compare the exact").env,
   ]) {
-    assert.equal(env.FOUNDATION_ROLE, "${{ vars.FOUNDATION_CFN_ROLE_ARN }}");
+    assert.equal(env.FOUNDATION_ROLE, "${{ secrets.FOUNDATION_CFN_ROLE_ARN }}");
   }
   for (const env of [
     workflow.jobs.authorize.env,

@@ -95,7 +95,7 @@ jobs:
       INFRA_ROLE: ${{ secrets.INFRA_DEPLOYER_ROLE_ARN }}
       PUBLISHER_ROLE: ${{ needs.resolve.outputs.phase == 'dev' && secrets.ARTIFACT_PUBLISHER_ROLE_ARN || '' }}
       SHARED_STACK: ${{ secrets.SHARED_S3_STACK_NAME }}
-      FOUNDATION_ROLE: ${{ vars.FOUNDATION_CFN_ROLE_ARN }}
+      FOUNDATION_ROLE: ${{ secrets.FOUNDATION_CFN_ROLE_ARN }}
       WEB_ORIGIN: ${{ vars.WEB_ORIGIN }}
       EVE_CLIENT_ID: ${{ vars.EVE_SSO_CLIENT_ID }}
     steps:
@@ -641,7 +641,7 @@ jobs:
         id: foundation
         shell: bash
         env:
-          FOUNDATION_ROLE: ${{ vars.FOUNDATION_CFN_ROLE_ARN }}
+          FOUNDATION_ROLE: ${{ secrets.FOUNDATION_CFN_ROLE_ARN }}
         run: |
           if [[ ! "$FOUNDATION_ROLE" =~ ^arn:aws:iam::$ACCOUNT:role/[A-Za-z0-9_+=,.@/-]+$ ]]; then
             echo "Configure the expected Phase foundation service role." >&2
