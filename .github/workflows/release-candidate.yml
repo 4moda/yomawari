@@ -15,6 +15,15 @@ on:
       stage_dev_lambda:
         type: boolean
         default: false
+    secrets:
+      DEV_AWS_ACCOUNT_ID:
+        required: true
+      DEV_ARTIFACT_PUBLISHER_ROLE_ARN:
+        required: true
+      DEV_SHARED_S3_STACK_NAME:
+        required: true
+      DEV_RELEASE_DEPLOYER_ROLE_ARN:
+        required: false
 
 permissions:
   contents: read
