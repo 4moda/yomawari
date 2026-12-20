@@ -238,7 +238,9 @@ test("the universe map switches dot colour mode to sovereignty and back (server 
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
   const banner = page.getByRole("banner");
   await expect
-    .poll(() => banner.locator("img").evaluate((img: HTMLImageElement) => img.complete))
+    .poll(() =>
+      banner.locator('img[src*="/portrait"]').evaluate((img: HTMLImageElement) => img.complete),
+    )
     .toBe(true);
 
   const securityButton = page.getByRole("button", { name: "Security" });

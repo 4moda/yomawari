@@ -358,6 +358,10 @@ describe("AppPage", () => {
 
     const heading = screen.getByRole("heading", { level: 1 });
     expect(heading.textContent).toBe("Intel Deck");
+    const brand = heading.querySelector("img");
+    expect(brand?.getAttribute("src")).toBe(`${import.meta.env.BASE_URL}assets/intel-deck.svg`);
+    expect(brand?.getAttribute("alt")).toBe("");
+    expect(brand?.getAttribute("aria-hidden")).toBe("true");
     expect(screen.getByRole("banner").contains(heading)).toBe(true);
     const map = await screen.findByRole("img", { name: "Universe map" });
     expect(screen.getByRole("main").contains(map)).toBe(true);

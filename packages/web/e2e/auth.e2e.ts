@@ -73,14 +73,16 @@ test("the header shows the logged-in character and logs out (server and CCP mock
     page.getByRole("img", { name: "Universe map" }).getByText("The Forge", { exact: true }),
   ).toBeVisible();
   await expect
-    .poll(() => banner.locator("img").evaluate((img: HTMLImageElement) => img.complete))
+    .poll(() =>
+      banner.locator('img[src*="/portrait"]').evaluate((img: HTMLImageElement) => img.complete),
+    )
     .toBe(true);
   await expect(page).toHaveScreenshot("login-failed-notice.png", { fullPage: true });
   await page.getByRole("button", { name: "Dismiss" }).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
 
-  await expect(banner.locator("img")).toHaveAttribute(
+  await expect(banner.locator('img[src*="/portrait"]')).toHaveAttribute(
     "src",
     "https://images.evetech.net/characters/91000001/portrait?size=32",
   );
