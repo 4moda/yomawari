@@ -1,13 +1,16 @@
 name: Apply a CloudFormation stack
-description: Run a selected native CloudFormation create or update, wait for completion, and report no changes.
+description: Run a native CloudFormation create, update, or reconcile, wait for completion, and report no changes.
 
 inputs:
   operation:
-    description: Explicit create or update; the caller chooses and verifies the target.
+    description: Select create, update, or reconcile. Reconcile creates only a confirmed-absent stack and updates only a verified existing stack.
     required: true
   stack:
-    description: Stack name for create, or the verified full stack ID for update.
+    description: Exact stack name for create or reconcile, or the verified full stack ID for update.
     required: true
+  region:
+    description: AWS Region for all requests; required for reconcile.
+    required: false
   role-arn:
     description: Explicit CloudFormation service role ARN.
     required: true
@@ -25,13 +28,13 @@ inputs:
     description: Local CloudFormation template; omit only when updating with the previous template.
     required: false
   create-tags:
-    description: JSON array of stack tags to apply only on creation.
+    description: JSON array of stack tags to apply only on creation. Reconcile also requires these key/value pairs on an existing stack.
     required: false
     default: "[]"
   preserve-failed-create:
-    description: Set to true to keep a failed creation for inspection instead of native rollback.
+    description: Set true to keep a failed creation, false for native rollback, or auto to keep failed reconcile creates only.
     required: false
-    default: "false"
+    default: auto
   output-keys:
     description: JSON array of declared nonsecret stack Output keys to return.
     required: false
@@ -63,6 +66,7 @@ runs:
       env:
         OPERATION: ${{ inputs.operation }}
         STACK: ${{ inputs.stack }}
+        STACK_REGION: ${{ inputs.region }}
         ROLE_ARN: ${{ inputs.role-arn }}
         RESOURCE_TYPES: ${{ inputs.resource-types }}
         NAMED_IAM: ${{ inputs.named-iam }}
@@ -113,19 +117,80 @@ runs:
           exit 1
         fi
 
-        options=(--stack-name "$STACK" --role-arn "$ROLE_ARN"
-          "${authorization_options[@]}" --parameters "file://$PARAMETERS_FILE"
-          --query StackId --output text)
         if [[ -f "$TEMPLATE_FILE" ]]; then
-          options+=(--template-body "file://$TEMPLATE_FILE")
+          template_options=(--template-body "file://$TEMPLATE_FILE")
         elif [[ "$OPERATION" == update && -z "$TEMPLATE_FILE" ]]; then
-          options+=(--use-previous-template)
+          template_options=(--use-previous-template)
         else
           printf '%s: the CloudFormation template file is missing.\n' "$stack_name" >&2
           exit 1
         fi
+        region_options=()
+        if [[ -n "$STACK_REGION" ]]; then
+          if [[ ! "$STACK_REGION" =~ ^[a-z]{2}(-[a-z0-9]+)+-[0-9]+$ ]]; then
+            echo "Supply a valid AWS Region." >&2
+            exit 1
+          fi
+          region_options=(--region "$STACK_REGION")
+        fi
+        reconcile=false
+        if [[ "$PRESERVE_FAILED_CREATE" == auto ]]; then
+          PRESERVE_FAILED_CREATE=false
+          if [[ "$OPERATION" == reconcile ]]; then PRESERVE_FAILED_CREATE=true; fi
+        fi
         errors="$(mktemp "$RUNNER_TEMP/cloudformation-error.XXXXXX")"
+        create_id_pattern="^arn:$partition:cloudformation:[a-z0-9-]+:$account:stack/$stack_name/[a-zA-Z0-9-]+$"
 
+        if [[ "$OPERATION" == reconcile ]]; then
+          reconcile=true
+          if [[ ! "$STACK" =~ ^[A-Za-z][A-Za-z0-9-]{0,127}$ || -z "$STACK_REGION" ||
+            ( "$PRESERVE_FAILED_CREATE" != true && "$PRESERVE_FAILED_CREATE" != false ) ]] ||
+            ! jq -es 'length == 1 and (.[0] | type == "array" and length <= 50 and
+              all(.[]; type == "object" and keys == ["Key", "Value"] and
+                (.Key | type == "string" and length > 0) and (.Value | type == "string")) and
+              length == (unique_by(.Key) | length))' <<<"$CREATE_TAGS" >/dev/null 2>&1; then
+            echo "Reconcile requires an exact stack name, a Region, unique key/value tags, and a valid failure setting." >&2
+            exit 1
+          fi
+          uuid='[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}'
+          target_id="arn:$partition:cloudformation:$STACK_REGION:$account:stack/$stack_name/$uuid"
+          create_id_pattern="^$target_id$"
+
+          # Only native not-found selects create. All other failures stop;
+          # never fall back to a write under another mode after a rejected write.
+          if before="$(AWS_MAX_ATTEMPTS=1 AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks \
+            --stack-name "$stack_name" "${region_options[@]}" --output json \
+            --no-paginate --no-cli-pager --no-cli-auto-prompt 2>"$errors")"; then
+            if [[ -s "$errors" ]] ||
+              ! STACK="$(jq -ers --arg name "$stack_name" --arg role "$ROLE_ARN" \
+                --arg pattern "\A$target_id\z" --argjson tags "$CREATE_TAGS" '
+                select(length == 1) | .[0] | select(.NextToken == null) |
+                .Stacks | select(type == "array" and length == 1) | .[0] |
+                select(.StackName == $name and (.StackId | type == "string" and test($pattern))) |
+                select(.RoleARN == $role and
+                  (.StackStatus == "CREATE_COMPLETE" or .StackStatus == "UPDATE_COMPLETE")) |
+                (.Tags // []) as $actual | select($actual | type == "array") |
+                select(all($tags[]; . as $tag |
+                  [$actual[] | select(.Key == $tag.Key) | .Value] == [$tag.Value])) | .StackId' \
+                <<<"$before" 2>/dev/null)"; then
+              printf '%s: existing stack identity, role, status, or tags did not match. No write attempted.\n' "$stack_name" >&2
+              exit 1
+            fi
+            OPERATION=update
+          elif [[ -z "$before" ]] &&
+            awk -v code=ValidationError -v operation=DescribeStacks \
+              -v message="Stack with id $stack_name does not exist" \
+              -f "$GITHUB_ACTION_PATH/match-aws-cli-error.awk" "$errors"; then
+            OPERATION=create
+          else
+            printf '%s: could not confirm stack existence. No write attempted.\n' "$stack_name" >&2
+            exit 1
+          fi
+        fi
+
+        options=(--stack-name "$STACK" --role-arn "$ROLE_ARN"
+          "${authorization_options[@]}" --parameters "file://$PARAMETERS_FILE"
+          --query StackId --output text "${template_options[@]}" "${region_options[@]}")
         case "$OPERATION" in
           create)
             if [[ ! "$STACK" =~ ^[A-Za-z][A-Za-z0-9-]{0,127}$ ]] ||
@@ -148,14 +213,14 @@ runs:
             command=update-stack waiter=stack-update-complete outcome=updated
             ;;
           *)
-            echo "Select create or update explicitly." >&2
+            echo "Select create, update, or reconcile explicitly." >&2
             exit 1
             ;;
         esac
 
         if id="$(AWS_CLI_ERROR_FORMAT=legacy aws cloudformation "$command" "${options[@]}" 2>"$errors")"; then
           if [[ ( "$OPERATION" == update && "$id" != "$STACK" ) ||
-            ( "$OPERATION" == create && ! "$id" =~ ^arn:$partition:cloudformation:[a-z0-9-]+:$account:stack/$stack_name/[a-zA-Z0-9-]+$ ) ]]; then
+            ( "$OPERATION" == create && ! "$id" =~ $create_id_pattern ) ]]; then
             printf '%s: CloudFormation returned an unexpected stack ID.\n' "$stack_name" >&2
             exit 1
           fi
@@ -169,25 +234,28 @@ runs:
           exit 1
         fi
 
-        if [[ -n "$waiter" ]] && ! aws cloudformation wait "$waiter" --stack-name "$id" >/dev/null 2>&1; then
+        if [[ -n "$waiter" ]] && ! aws cloudformation wait "$waiter" --stack-name "$id" "${region_options[@]}" >/dev/null 2>&1; then
           printf '%s: %s did not complete successfully. Check CloudFormation events before retrying.\n' "$stack_name" "$OPERATION" >&2
           exit 1
         fi
         # Do not log the stack description or return unrequested outputs.
-        if ! result="$(aws cloudformation describe-stacks --stack-name "$id" --no-paginate --output json 2>"$errors" |
+        if ! result="$(aws cloudformation describe-stacks --stack-name "$id" --no-paginate --output json "${region_options[@]}" 2>"$errors" |
           jq -eacs -L "$GITHUB_ACTION_PATH" --arg id "$id" --arg role "$ROLE_ARN" \
-            --arg outcome "$outcome" --argjson keys "$OUTPUT_KEYS" '
+            --arg outcome "$outcome" --arg reconcile "$reconcile" --arg name "$stack_name" \
+            --argjson keys "$OUTPUT_KEYS" '
           include "stack-outputs";
-          select(length == 1) | .[0].Stacks | select(length == 1) | .[0] | select(.StackId == $id) |
+          select(length == 1) | .[0] | select($reconcile == "false" or .NextToken == null) |
+          .Stacks | select(type == "array" and length == 1) | .[0] | select(.StackId == $id) |
+          select($reconcile == "false" or .StackName == $name) |
           select(
             ($outcome == "created" and .StackStatus == "CREATE_COMPLETE") or
             ($outcome == "updated" and .StackStatus == "UPDATE_COMPLETE") or
             ($outcome == "unchanged" and
               (.StackStatus == "CREATE_COMPLETE" or .StackStatus == "UPDATE_COMPLETE" or
-                .StackStatus == "UPDATE_ROLLBACK_COMPLETE"))) |
+                ($reconcile == "false" and .StackStatus == "UPDATE_ROLLBACK_COMPLETE")))) |
           .RoleARN as $bound |
           select(($bound | test("\\Aarn:[a-z0-9-]+:iam::[0-9]{12}:role/[A-Za-z0-9_+=,.@/-]+\\z")) and
-            ($outcome == "unchanged" or $bound == $role)) |
+            (($outcome == "unchanged" and $reconcile == "false") or $bound == $role)) |
           {role: $bound, outputs: read_stack_outputs($keys)}' 2>/dev/null)"; then
           printf '%s: could not verify the final stack and requested outputs. Check CloudFormation.\n' "$stack_name" >&2
           exit 1

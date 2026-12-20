@@ -26,7 +26,7 @@ const diagnostic = (operation, message, code = "ValidationError", framing = "bar
 };
 
 // Run the actual action script. The shell function prevents any real AWS call.
-async function run(inputs = {}, mode = "success", error = "", stdout = "") {
+async function run(inputs = {}, mode = "success", error = "", stdout = "", mocked = {}) {
   const directory = await mkdtemp(join(tmpdir(), "cfn-action-"));
   try {
     const environment = {};
@@ -49,31 +49,43 @@ aws() {
       fi
       printf '%s\\n' "$STACK_ID" ;;
     wait) [[ "$MODE" != waiter-fail ]] ;;
-    describe-stacks) cat result.json ;;
+    describe-stacks)
+      if [[ "$4" == test-stack ]]; then
+        [[ "$AWS_MAX_ATTEMPTS" == 1 && "$AWS_CLI_ERROR_FORMAT" == legacy ]] || return 99
+        cat before.json
+        printf '%s' "$BEFORE_ERROR" >&2
+        return "$BEFORE_STATUS"
+      fi
+      cat result.json ;;
     *) return 99 ;;
   esac
 }
 ${action.runs.steps[0].run}`;
     await writeFile(join(directory, "run.sh"), script);
     await writeFile(join(directory, "parameters.json"), "[]");
-    await writeFile(join(directory, "template.yaml"), "Resources: {}\n");
+    if (!mocked.missingTemplate)
+      await writeFile(join(directory, "template.yaml"), "Resources: {}\n");
+    await writeFile(join(directory, "before.json"), mocked.before ?? "");
     await writeFile(join(directory, "calls"), "");
     await writeFile(join(directory, "outputs"), "");
     await writeFile(
       join(directory, "result.json"),
-      JSON.stringify({
-        Stacks: [
-          {
-            StackId: id,
-            RoleARN: role,
-            StackStatus: environment.OPERATION === "create" ? "CREATE_COMPLETE" : "UPDATE_COMPLETE",
-            Outputs: [
-              { OutputKey: "Phase", OutputValue: "dev" },
-              { OutputKey: "Unrequested", OutputValue: "not-returned" },
-            ],
-          },
-        ],
-      }),
+      JSON.stringify(
+        mocked.final ?? {
+          Stacks: [
+            {
+              StackId: id,
+              RoleARN: role,
+              StackStatus:
+                environment.OPERATION === "create" ? "CREATE_COMPLETE" : "UPDATE_COMPLETE",
+              Outputs: [
+                { OutputKey: "Phase", OutputValue: "dev" },
+                { OutputKey: "Unrequested", OutputValue: "not-returned" },
+              ],
+            },
+          ],
+        },
+      ),
     );
     const result = spawnSync(bash, ["--noprofile", "--norc", "-eo", "pipefail", "run.sh"], {
       cwd: directory,
@@ -90,7 +102,9 @@ ${action.runs.steps[0].run}`;
         MODE: mode,
         AWS_MOCK_ERROR: error,
         AWS_MOCK_STDOUT: stdout,
-        STACK_ID: id,
+        STACK_ID: mocked.id ?? id,
+        BEFORE_ERROR: mocked.beforeError ?? "",
+        BEFORE_STATUS: String(mocked.beforeStatus ?? 0),
       },
     });
     const calls = (await readFile(join(directory, "calls"), "utf8"))
@@ -137,6 +151,7 @@ test(
               assert.equal(mutation.includes("--capabilities"), named);
               assert.equal(mutation.includes("--resource-types"), !named);
               assert.equal(mutation.includes("CAPABILITY_NAMED_IAM"), named);
+              assert.ok(result.calls.every((args) => !args.includes("--region")));
               assert.ok(
                 reads.every(
                   (args) => !args.includes("--capabilities") && !args.includes("--resource-types"),
@@ -437,5 +452,278 @@ test(
         });
       }
     }
+  },
+);
+
+const reconcileRegion = "ap-northeast-1";
+const reconcileId = id.replace(/abc-123$/, "aaf549a0-a413-11df-adb3-5081b3858e83");
+const expectedTag = { Key: "Owner", Value: "eve" };
+const reconcileInputs = {
+  operation: "reconcile",
+  stack: "test-stack",
+  region: reconcileRegion,
+  "role-arn": role,
+  "resource-types": '["AWS::DynamoDB::Table"]',
+  "create-tags": JSON.stringify([expectedTag]),
+  "output-keys": '["Phase"]',
+};
+const reconcileStack = {
+  StackId: reconcileId,
+  StackName: "test-stack",
+  RoleARN: role,
+  StackStatus: "CREATE_COMPLETE",
+  Tags: [expectedTag, { Key: "Extra", Value: "preserved" }],
+  Outputs: [
+    { OutputKey: "Phase", OutputValue: "dev" },
+    { OutputKey: "Unrequested", OutputValue: "must-not-return" },
+  ],
+};
+const absentError = diagnostic(
+  "DescribeStacks",
+  "Stack with id test-stack does not exist",
+  "ValidationError",
+  "single-attempt",
+);
+const describe = (stack) => JSON.stringify({ Stacks: [stack] });
+const absentStack = { beforeStatus: 254, beforeError: absentError };
+
+function reconcile(inputs = {}, mocked = {}, mode = "success", error = "") {
+  return run({ ...reconcileInputs, ...inputs }, mode, error, "", {
+    before: describe(reconcileStack),
+    final: { Stacks: [reconcileStack] },
+    id: reconcileId,
+    ...mocked,
+  });
+}
+
+function verifyReconcile(result, outcome, operation, expectedCalls) {
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(
+    result.calls.map((args) => args[1]),
+    expectedCalls,
+  );
+  assert.deepEqual(result.calls[0].slice(0, 6), [
+    "cloudformation",
+    "describe-stacks",
+    "--stack-name",
+    "test-stack",
+    "--region",
+    reconcileRegion,
+  ]);
+  assert.ok(result.calls[0].includes("--no-paginate"));
+  for (const args of result.calls)
+    assert.equal(args[args.indexOf("--region") + 1], reconcileRegion);
+  const mutation = result.calls[1];
+  assert.equal(mutation[mutation.indexOf("--role-arn") + 1], role);
+  assert.equal(
+    mutation[mutation.indexOf("--stack-name") + 1],
+    operation === "create" ? "test-stack" : reconcileId,
+  );
+  assert.equal(result.calls.at(-1)[result.calls.at(-1).indexOf("--stack-name") + 1], reconcileId);
+  assert.match(result.outputs, new RegExp("^operation=" + operation + "\n"));
+  assert.match(result.outputs, new RegExp("\noutcome=" + outcome + "\n"));
+  assert.match(result.outputs, /stack-outputs=\{"Phase":"dev"\}/);
+  assert.ok(!result.outputs.includes("Unrequested"));
+  return mutation;
+}
+
+test(
+  "reconcile uses one explicit probe and then native stack operations",
+  { skip: process.platform === "win32" && available.status !== 0 && "requires Git Bash and jq" },
+  async (t) => {
+    assert.equal(available.status, 0, "Bash and jq are required on the CI runner");
+    await t.test(
+      "confirmed absence creates, then a repeated run updates and accepts native no change",
+      async () => {
+        const created = await reconcile({}, { ...absentStack, before: "" });
+        const create = verifyReconcile(created, "created", "create", [
+          "describe-stacks",
+          "create-stack",
+          "wait",
+          "describe-stacks",
+        ]);
+        assert.equal(create[create.indexOf("--on-failure") + 1], "DO_NOTHING");
+        assert.deepEqual(JSON.parse(create[create.indexOf("--tags") + 1]), [expectedTag]);
+        const noOp = await reconcile(
+          {},
+          {},
+          "unchanged",
+          diagnostic("UpdateStack", noChange, "ValidationError", "prefixed"),
+        );
+        const update = verifyReconcile(noOp, "unchanged", "update", [
+          "describe-stacks",
+          "update-stack",
+          "describe-stacks",
+        ]);
+        assert.ok(!update.includes("--tags") && !update.includes("--on-failure"));
+        assert.ok(update.includes("--resource-types") && !update.includes("--capabilities"));
+      },
+    );
+
+    await t.test("verified existing stack updates with explicitly selected named IAM", async () => {
+      const updated = await reconcile(
+        { "resource-types": "", "named-iam": "true" },
+        { final: { Stacks: [{ ...reconcileStack, StackStatus: "UPDATE_COMPLETE" }] } },
+      );
+      const update = verifyReconcile(updated, "updated", "update", [
+        "describe-stacks",
+        "update-stack",
+        "wait",
+        "describe-stacks",
+      ]);
+      assert.equal(update[update.indexOf("--capabilities") + 1], "CAPABILITY_NAMED_IAM");
+      assert.ok(!update.includes("--tags") && !update.includes("--resource-types"));
+    });
+
+    for (const [label, inputs, mock] of [
+      ["missing region", { region: "" }],
+      ["invalid region", { region: "--debug" }],
+      ["ID instead of a name", { stack: reconcileId }],
+      ["invalid stack name", { stack: "--debug" }],
+      ["invalid tag shape", { "create-tags": '[{"Key":"Owner"}]' }],
+      ["duplicate tag keys", { "create-tags": JSON.stringify([expectedTag, expectedTag]) }],
+      ["invalid failure setting", { "preserve-failed-create": "yes" }],
+      ["both authorization modes", { "named-iam": "true" }],
+      ["neither authorization mode", { "resource-types": "" }],
+      ["missing template", {}, { missingTemplate: true }],
+    ]) {
+      await t.test("block " + label + " before AWS", async () => {
+        const result = await reconcile(inputs, mock);
+        assert.equal(result.status, 1);
+        assert.deepEqual(result.calls, []);
+        assert.equal(result.outputs, "");
+      });
+    }
+
+    const rejected = [
+      [
+        "wrong account",
+        {
+          before: describe({
+            ...reconcileStack,
+            StackId: reconcileId.replace("123456789012", "000000000000"),
+          }),
+        },
+      ],
+      [
+        "wrong region",
+        {
+          before: describe({
+            ...reconcileStack,
+            StackId: reconcileId.replace(reconcileRegion, "us-east-1"),
+          }),
+        },
+      ],
+      ["wrong name", { before: describe({ ...reconcileStack, StackName: "other-stack" }) }],
+      ["malformed identity", { before: describe({ ...reconcileStack, StackId: id }) }],
+      ["wrong role", { before: describe({ ...reconcileStack, RoleARN: role + "-other" }) }],
+      [
+        "failed stack",
+        { before: describe({ ...reconcileStack, StackStatus: "ROLLBACK_COMPLETE" }) },
+      ],
+      [
+        "rolling back",
+        { before: describe({ ...reconcileStack, StackStatus: "UPDATE_ROLLBACK_IN_PROGRESS" }) },
+      ],
+      [
+        "rolled-back update",
+        { before: describe({ ...reconcileStack, StackStatus: "UPDATE_ROLLBACK_COMPLETE" }) },
+      ],
+      [
+        "in-progress update",
+        { before: describe({ ...reconcileStack, StackStatus: "UPDATE_IN_PROGRESS" }) },
+      ],
+      [
+        "mismatched tags",
+        { before: describe({ ...reconcileStack, Tags: [{ ...expectedTag, Value: "other" }] }) },
+      ],
+      [
+        "ambiguous tags",
+        { before: describe({ ...reconcileStack, Tags: [expectedTag, expectedTag] }) },
+      ],
+      ["missing required tags", { before: describe({ ...reconcileStack, Tags: [] }) }],
+      ["empty response isn't absence", { before: '{"Stacks":[]}' }],
+      [
+        "more than one stack",
+        { before: JSON.stringify({ Stacks: [reconcileStack, reconcileStack] }) },
+      ],
+      [
+        "more than one JSON document",
+        { before: describe(reconcileStack) + describe(reconcileStack) },
+      ],
+      ["malformed response", { before: "not-json" }],
+      [
+        "paged response",
+        { before: JSON.stringify({ Stacks: [reconcileStack], NextToken: "more" }) },
+      ],
+      [
+        "denied read",
+        {
+          before: "",
+          beforeStatus: 254,
+          beforeError: diagnostic(
+            "DescribeStacks",
+            "Stack with id test-stack does not exist",
+            "AccessDenied",
+          ),
+        },
+      ],
+      [
+        "other stack's absence",
+        {
+          before: "",
+          beforeStatus: 254,
+          beforeError: absentError.replace("test-stack", "other-stack"),
+        },
+      ],
+      ["contradictory stdout", { ...absentStack, before: describe(reconcileStack) }],
+      [
+        "contradictory stderr",
+        { ...absentStack, before: "", beforeError: absentError + "AccessDenied\n" },
+      ],
+      ["successful read with warning", { beforeError: "unexpected stderr\n" }],
+    ];
+    for (const [label, mocked] of rejected) {
+      await t.test("stop without writing on " + label, async () => {
+        const result = await reconcile({}, mocked);
+        assert.equal(result.status, 1);
+        assert.deepEqual(
+          result.calls.map((args) => args[1]),
+          ["describe-stacks"],
+        );
+        assert.equal(result.outputs, "");
+        assert.equal(result.stdout, "");
+      });
+    }
+
+    await t.test("a rejected create does not fall back to update", async () => {
+      const result = await reconcile({}, { ...absentStack, before: "" }, "fail");
+      assert.equal(result.status, 1);
+      assert.deepEqual(
+        result.calls.map((args) => args[1]),
+        ["describe-stacks", "create-stack"],
+      );
+      assert.equal(result.outputs, "");
+    });
+
+    await t.test("native no change still requires final role and selected outputs", async () => {
+      for (const finalStack of [
+        { ...reconcileStack, RoleARN: role + "-other" },
+        { ...reconcileStack, Outputs: [] },
+      ]) {
+        const result = await reconcile(
+          {},
+          { final: { Stacks: [finalStack] } },
+          "unchanged",
+          diagnostic("UpdateStack", noChange),
+        );
+        assert.equal(result.status, 1);
+        assert.deepEqual(
+          result.calls.map((args) => args[1]),
+          ["describe-stacks", "update-stack", "describe-stacks"],
+        );
+        assert.equal(result.outputs, "");
+      }
+    });
   },
 );
