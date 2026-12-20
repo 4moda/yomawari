@@ -20,12 +20,17 @@ Parameters:
     Type: String
     Default: ""
     AllowedPattern: "^([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])?$"
-    Description: Optional shared artifact bucket output, required with ApiCreationArtifactTag.
+    Description: Optional shared artifact bucket output, required for API creation with a tag or code-update permissions.
   ApiCreationArtifactTag:
     Type: String
     Default: ""
     AllowedPattern: "^([A-Za-z0-9][A-Za-z0-9._-]{0,127})?$"
     Description: Optional tag of the verified API ZIP already published for first function creation.
+  IncludeApiCodeUpdatePermissions:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Owner opt-in to update code on the same Phase API function from the shared artifact bucket.
 
 Rules:
   RequirePairedApiCreationArtifactInputs:
@@ -34,15 +39,19 @@ Rules:
           - !And
             - !Equals [!Ref ArtifactsBucketName, ""]
             - !Equals [!Ref ApiCreationArtifactTag, ""]
+            - !Equals [!Ref IncludeApiCodeUpdatePermissions, "false"]
           - !And
             - !Not [!Equals [!Ref ArtifactsBucketName, ""]]
-            - !Not [!Equals [!Ref ApiCreationArtifactTag, ""]]
-        AssertDescription: Supply both the shared artifact bucket and verified tag, or leave both empty.
+            - !Or
+              - !Not [!Equals [!Ref ApiCreationArtifactTag, ""]]
+              - !Equals [!Ref IncludeApiCodeUpdatePermissions, "true"]
+        AssertDescription: A creation tag or code-update opt-in requires the shared artifact bucket; a bucket without a tag requires opt-in.
 
 Conditions:
   CreateInfrastructureExecutionRole: !Equals [!Ref IncludeInfrastructureExecutionRole, "true"]
   HasExistingDistribution: !Not [!Equals [!Ref DistributionId, ""]]
   HasApiCreationArtifact: !Not [!Equals [!Ref ApiCreationArtifactTag, ""]]
+  CanUpdateApiCode: !Equals [!Ref IncludeApiCodeUpdatePermissions, "true"]
 
 Resources:
   # Restrict callers to reviewed Phase stacks and require the exact
@@ -184,14 +193,38 @@ Resources:
                 Condition:
                   StringEquals:
                     iam:PassedToService: lambda.amazonaws.com
-              # Infra updates must preserve the deployed code key. Code
-              # updates and immutable versions use the separate release role.
+              # Preserve the exact initial ZIP grant when a creation tag is supplied.
               - !If
                 - HasApiCreationArtifact
                 - Sid: ReadVerifiedApiZipForCreation
                   Effect: Allow
                   Action: s3:GetObject
                   Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactsBucketName}/yomawari/releases/${ApiCreationArtifactTag}/api.zip
+                  Condition:
+                    StringEquals:
+                      s3:ResourceAccount: !Ref AWS::AccountId
+                - !Ref AWS::NoValue
+              # Use this grant only for reviewed Function-stack code updates. IAM
+              # cannot constrain the code payload; the workflow verifies the ZIP.
+              # Publishing immutable Versions and changing Aliases stay separate.
+              - !If
+                - CanUpdateApiCode
+                - Sid: UpdatePhaseApiFunctionCode
+                  Effect: Allow
+                  Action: lambda:UpdateFunctionCode
+                  Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api
+                  Condition:
+                    StringEquals:
+                      aws:ResourceTag/Owner: eve
+                      aws:ResourceTag/Service: yomawari
+                - !Ref AWS::NoValue
+              - !If
+                - CanUpdateApiCode
+                - Sid: ReadPhaseApiReleaseZip
+                  Effect: Allow
+                  Action: s3:GetObject
+                  # The workflow validates one literal tag segment; IAM's * matches slashes.
+                  Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactsBucketName}/yomawari/releases/*/api.zip
                   Condition:
                     StringEquals:
                       s3:ResourceAccount: !Ref AWS::AccountId
