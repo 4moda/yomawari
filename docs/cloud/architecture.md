@@ -5,6 +5,12 @@
 - [REST API](openapi.yaml)、[キルメールファイル](openapi-files.yaml)、[WebSocket](asyncapi.yaml) の契約は各仕様書を正とします。共通のスキーマは CI で一致を確かめます（[ADR 0027](../adr/0027-wire-schemas-follow-the-domain.md)）。
 - 作業の順番と進捗は [GitHub のマイルストーン](https://github.com/4moda/yomawari/milestones) と各 Issue に置きます。
 
+## Web の入口
+
+クラウド版では `/` は紹介ページ、`/map` は Intel Map です。自動起動を選んだブラウザでは、ハッシュのない `/` を開いたときだけ `/map` へ移動します。地図のロゴからは `/#home` に戻り、自動起動を解除できます。EVE SSO のコールバックは成功・失敗ともに `/map` へ戻します。設定と About は `/map#/settings`、`/map#/about` で開きます。
+
+公開 URL は https://intel.evetool.space/ です。`index.html` は紹介ページの本文をビルド時に生成し、検索と共有の対象にします。`map.html` は `noindex` を指定して Web ZIP に `map` として格納します。開発環境は CloudFront で `X-Robots-Tag: noindex` を返します。拡張子のない `map` にも `Content-Type: text/html; charset=utf-8` を指定します。Windows 版は `build:desktop` で紹介ページを除き、`/` で Intel Map を開きます。
+
 ## Feed と Map/Intel
 
 Feed は zKillboard の R2Z2 からキルメールを読み、レート制限を守りながら（[ADR 0014](../adr/0014-killmail-feed.md)）、全利用者に同じファイルと追加通知を供給します。名前・略称・艦種の情報も Feed が補います。新着がない回は通知しません。

@@ -68,7 +68,7 @@ export interface CallbackResult {
 @injectable()
 export class AuthController {
   /**
-   * `login` is null when EVE SSO is not configured. `webUrl` is the web's root, where the
+   * `login` is null when EVE SSO is not configured. `webUrl` is the map URL, where the
    * callback sends the browser back.
    */
   constructor(
@@ -95,7 +95,7 @@ export class AuthController {
     localRoster?: LocalAccountRoster,
   ): Promise<CallbackResult | ApiErrorResponse> {
     if (this.login === null) return notConfigured();
-    const failedUrl = new URL("/", this.webUrl);
+    const failedUrl = new URL(this.webUrl);
     failedUrl.searchParams.set(AUTH_FAILED_QUERY.name, AUTH_FAILED_QUERY.value);
     const failed = { redirect: failedUrl.href, session: null };
     let result;
@@ -134,7 +134,7 @@ export class AuthController {
     logLogin(result.session);
     const maxAgeSeconds = Math.floor((result.session.expiresAt.getTime() - Date.now()) / 1000);
     return {
-      redirect: new URL("/", this.webUrl).href,
+      redirect: new URL(this.webUrl).href,
       session: { secret: result.secret, maxAgeSeconds },
     };
   }

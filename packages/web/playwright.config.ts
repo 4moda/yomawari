@@ -8,11 +8,13 @@ import { defineConfig, devices } from "@playwright/test";
 const API_PORT = Number(process.env["YOMAWARI_E2E_API_PORT"] ?? 3100);
 const WEB_PORT = Number(process.env["YOMAWARI_E2E_WEB_PORT"] ?? 4173);
 const SWITCH_FIXTURE = process.env["YOMAWARI_E2E_ACCOUNT_SWITCH"] === "1";
+const cloud = process.env["YOMAWARI_E2E_CLOUD"] === "1";
 const WEB_URL = `http://localhost:${String(WEB_PORT)}`;
 // Run from the root with `yarn e2e`; refresh screenshots with `yarn e2e:update`.
 export default defineConfig({
   testDir: "e2e",
-  testMatch: "*.e2e.ts",
+  testMatch: cloud ? "cloud.e2e.ts" : "*.e2e.ts",
+  testIgnore: cloud ? [] : ["cloud.e2e.ts"],
   forbidOnly: !!process.env["CI"],
   reporter: process.env["CI"]
     ? [["github"], ["html", { open: "never" }], ["junit", { outputFile: "test-results/e2e.xml" }]]
@@ -37,10 +39,10 @@ export default defineConfig({
       command: "yarn workspace @yomawari/server exec tsx test/main.ts",
       url: `http://localhost:${String(API_PORT)}${SWITCH_FIXTURE ? "/api/v1/sessions/current" : "/api/health"}`,
       reuseExistingServer: false,
-      env: { PORT: String(API_PORT), YOMAWARI_E2E_WEB_URL: WEB_URL },
+      env: { PORT: String(API_PORT), YOMAWARI_E2E_WEB_URL: cloud ? WEB_URL + "/map" : WEB_URL },
     },
     {
-      command: `yarn build && yarn preview --port ${String(WEB_PORT)} --strictPort`,
+      command: `yarn ${cloud ? "build" : "build:desktop"} && yarn preview --port ${String(WEB_PORT)} --strictPort`,
       url: WEB_URL,
       reuseExistingServer: false,
       // The preview's /api and /killmails proxies go to the E2E API server (vite.config.ts).

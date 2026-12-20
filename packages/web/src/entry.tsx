@@ -1,0 +1,36 @@
+import { createRoot, hydrateRoot } from "react-dom/client";
+import { I18nProvider } from "./presentation/providers/i18n.provider";
+import "./presentation/styles/global.scss";
+
+// A build-time condition keeps the landing page and its assets out of the desktop bundle.
+if (import.meta.env.MODE !== "desktop" && window.location.pathname === "/") {
+  const key = "intel-deck.auto-open-map";
+  let autoOpen = false;
+  try {
+    autoOpen = localStorage.getItem(key) === "true";
+  } catch {
+    // The public page also works with browser storage disabled.
+  }
+  // Explicit links to Home, Features and FAQ always take precedence.
+  if (autoOpen && !window.location.hash) {
+    window.location.replace("/map");
+  } else {
+    const { LandingPage } = await import("./presentation/pages/landing.page");
+    const root = document.getElementById("root");
+    if (root === null) throw new Error("#root element is missing from index.html");
+    const page = (
+      <I18nProvider>
+        <LandingPage
+          autoOpen={autoOpen}
+          saveAutoOpen={(enabled) => {
+            localStorage.setItem(key, String(enabled));
+          }}
+        />
+      </I18nProvider>
+    );
+    if (root.hasChildNodes()) hydrateRoot(root, page);
+    else createRoot(root).render(page);
+  }
+} else {
+  await import("./main");
+}

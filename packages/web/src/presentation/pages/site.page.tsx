@@ -13,6 +13,7 @@ import { AboutPage } from "./about.page";
 import { AccountSwitchPilotPage } from "./account-switch-pilot.page";
 import { AppPage, type AppPageName } from "./app.page";
 import { SettingsPage } from "./settings.page";
+import { HomeLink } from "../atoms/home-link.component";
 import styles from "./site.module.scss";
 
 type View = AppPageName | "about" | "settings";
@@ -180,7 +181,7 @@ function LoginScreen({
       header={
         <>
           <h1 tabIndex={-1} className={styles.title}>
-            {t("app.title")}
+            <HomeLink>{t("app.title")}</HomeLink>
           </h1>
           <a className={styles.link} href={PAGE_HASH.about}>
             {t("app.about")}

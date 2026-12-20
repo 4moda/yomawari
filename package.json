@@ -25,6 +25,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check:files": "ls-lint && depcruise packages",
+    "e2e:cloud": "YOMAWARI_E2E_CLOUD=1 yarn e2e",
     "e2e": "yarn workspace @yomawari/web playwright test",
     "e2e:update": "yarn workspace @yomawari/web playwright test --update-snapshots",
     "test:ci-scripts": "node --test .github/scripts/*.test.mjs",

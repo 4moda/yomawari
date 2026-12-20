@@ -1,0 +1,292 @@
+.landing {
+  background: var(--color-space);
+  color: var(--color-starlight);
+  position: relative;
+  isolation: isolate;
+  padding: 0 6% 80px;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: clamp(650px, 53vw, 820px);
+    background: url("./orbit.png") center top / cover;
+    mask-image: linear-gradient(to bottom, currentcolor 78%, transparent);
+    z-index: -1;
+  }
+
+  main,
+  header {
+    max-width: 1160px;
+    margin: auto;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  p {
+    color: var(--color-orbit-muted);
+    line-height: 1.6;
+    margin: 0;
+  }
+}
+
+.header,
+.title,
+.header nav,
+.category,
+.login,
+.preview span {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.header {
+  justify-content: space-between;
+  min-height: 80px;
+  border-bottom: 1px solid var(--color-orbit-line);
+
+  nav {
+    gap: clamp(16px, 3vw, 44px);
+    font-size: 0.94rem;
+    font-weight: 500;
+  }
+
+  a:hover {
+    color: var(--color-orbit);
+  }
+}
+
+.title {
+  font-size: 1.4rem;
+  letter-spacing: -0.04em;
+  margin: 0;
+}
+
+.hero {
+  padding: clamp(50px, 5vw, 86px) 0 56px;
+
+  h2 {
+    font-size: clamp(2.5rem, 5.7vw, 5.4rem);
+    line-height: 1.03;
+    letter-spacing: -0.055em;
+    margin: 18px 0 22px;
+  }
+
+  span {
+    display: block;
+    color: var(--color-orbit);
+  }
+
+  > p {
+    max-width: 29em;
+    font-size: clamp(1rem, 1.4vw, 1.2rem);
+    text-wrap: pretty;
+  }
+}
+
+.category {
+  color: var(--color-orbit);
+  font:
+    600 0.8rem Consolas,
+    monospace;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.action {
+  margin-top: 28px;
+  min-height: 50px;
+
+  .login {
+    width: fit-content;
+    padding: 0 23px;
+    height: 50px;
+    gap: 20px;
+    color: var(--color-space);
+    background: var(--color-orbit);
+    border-radius: 7px;
+    font-weight: 650;
+
+    &:hover {
+      background: var(--color-orbit-hover);
+    }
+  }
+}
+
+.faq + .action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.action .repository {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-orbit-muted);
+  font-size: 0.9rem;
+
+  svg {
+    transform: rotate(-45deg);
+  }
+
+  &:hover,
+  &:focus-visible {
+    color: var(--color-orbit);
+  }
+}
+
+.preference {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  font-size: 0.9rem;
+  cursor: pointer;
+  width: fit-content;
+
+  input {
+    margin: 0;
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    accent-color: var(--color-orbit);
+  }
+}
+
+.editions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  margin-top: 18px;
+  font-size: 0.875rem;
+
+  div {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  svg {
+    color: var(--color-orbit);
+  }
+}
+
+.preview {
+  margin: 0;
+  text-align: center;
+  font-size: 0.875rem;
+  color: var(--color-orbit-muted);
+
+  a {
+    display: block;
+    position: relative;
+    border: 1px solid var(--color-orbit-line);
+    border-radius: 14px;
+    padding: 6px;
+    background: var(--color-orbit-line);
+    margin-bottom: 14px;
+    cursor: zoom-in;
+  }
+
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 9px;
+  }
+
+  span {
+    position: absolute;
+    bottom: 18px;
+    right: 18px;
+    background: var(--color-space);
+    padding: 10px 14px;
+    border-radius: 6px;
+    color: var(--color-starlight);
+  }
+}
+
+.features {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5%;
+  padding: 72px 0;
+
+  svg {
+    color: var(--color-orbit);
+  }
+
+  h2 {
+    font-size: 1.35rem;
+    margin: 14px 0 8px;
+  }
+}
+
+.faq {
+  border-top: 1px solid var(--color-orbit-line);
+  padding-top: 24px;
+
+  h2 {
+    font-size: 2rem;
+  }
+
+  details {
+    border-bottom: 1px solid var(--color-orbit-line);
+  }
+
+  summary {
+    cursor: pointer;
+    font-size: 1.1rem;
+    font-weight: 600;
+    padding: 20px 0;
+  }
+
+  summary:hover {
+    color: var(--color-orbit);
+  }
+
+  p {
+    max-width: 72ch;
+    padding-bottom: 24px;
+  }
+}
+
+@media (width <= 740px) {
+  .landing::before {
+    background-position: 66% top;
+    height: 540px;
+    opacity: 0.62;
+  }
+
+  .header {
+    flex-wrap: wrap;
+    padding: 16px 0;
+
+    nav {
+      font-size: 0.85rem;
+    }
+  }
+
+  .category {
+    font-size: 0.66rem;
+    letter-spacing: 0.06em;
+  }
+
+  .features {
+    grid-template-columns: 1fr;
+    gap: 32px;
+    padding: 44px 0;
+  }
+
+  .preview span {
+    position: static;
+    justify-content: center;
+  }
+}
