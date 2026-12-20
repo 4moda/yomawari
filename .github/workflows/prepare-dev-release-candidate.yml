@@ -1,0 +1,34 @@
+name: Prepare dev release candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing main release tag (vX.Y.Z or vX.Y.Z-snapshot.N)
+        type: string
+        required: true
+      publish_to_s3:
+        description: Publish the verified ZIP pair to the shared artifact bucket (no deployment)
+        type: boolean
+        default: false
+      stage_dev_lambda:
+        description: Stage a dev API Lambda version before any trigger exists (requires S3 publication; no promotion)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: github.repository == '4moda/yomawari' && github.ref == 'refs/heads/main'
+    # Reusable jobs cannot elevate this ceiling. Only the dev publisher grants id-token.
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/release-candidate.yml
+    with:
+      phase: dev
+      release_tag: ${{ inputs.release_tag }}
+      publish_to_s3: ${{ inputs.publish_to_s3 }}
+      stage_dev_lambda: ${{ inputs.stage_dev_lambda }}

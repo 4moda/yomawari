@@ -1,54 +1,51 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  yomawari common CI IAM/OIDC stack (B2 #179): conditional GitHub Actions OIDC
-  identity provider (with existing account provider reuse) and separate inert
-  dev/prd deploy roles constrained via StringEquals to immutable repository IDs and exact
-  GitHub environments (dev, prd).
+  yomawari CI IAM roles (B2 #179): inert dev/prd deploy roles and an opt-in dev publisher role
+  using the existing account-wide GitHub Actions OIDC provider, constrained via
+  StringEquals to immutable repository IDs and exact GitHub environments.
 
 Parameters:
-  ExistingGitHubOidcProviderArn:
-    Type: String
-    Default: ""
-    AllowedPattern: "^(|arn:aws[a-z-]*:iam::[0-9]{12}:oidc-provider/token\\.actions\\.githubusercontent\\.com)$"
-    ConstraintDescription: >-
-      Leave empty to create the GitHub OIDC provider, or specify the full ARN of
-      an existing token.actions.githubusercontent.com OIDC provider in this AWS account.
-
   IncludePrdDeployRole:
     Type: String
-    Default: "true"
+    Default: "false"
     AllowedValues:
       - "true"
       - "false"
-    Description: Whether to create the inert prd role. Set false for dev-only bootstrap.
+    Description: Whether to create the inert prd role. Set true to explicitly opt in.
+
+  IncludeDevReleasePublisherRole:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: Whether to create the dev release artifact publisher role.
+
+  SharedStorageStackName:
+    Type: String
+    Default: ""
+    AllowedPattern: "^([A-Za-z][A-Za-z0-9-]{0,127})?$"
+    ConstraintDescription: Use a literal CloudFormation stack name, not an ARN or pattern.
+    Description: Name of the shared storage stack in this account and region. Required for the publisher role.
+
+Rules:
+  RequireSharedStorageStackNameForPublisher:
+    RuleCondition: !Equals [!Ref IncludeDevReleasePublisherRole, "true"]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref SharedStorageStackName, ""]]
+        AssertDescription: Set SharedStorageStackName when IncludeDevReleasePublisherRole is true.
 
 Conditions:
   CreatePrdDeployRole:
     Fn::Equals:
       - Ref: IncludePrdDeployRole
       - "true"
-  CreateGitHubOidcProvider:
-    Fn::Equals:
-      - Ref: ExistingGitHubOidcProviderArn
-      - ""
+
+  CreateDevReleasePublisherRole: !Equals [!Ref IncludeDevReleasePublisherRole, "true"]
 
 Resources:
-  # AWS IAM allows only one OIDC provider per URL per account.
-  # ThumbprintList is omitted because AWS IAM validates GitHub's OIDC endpoint
-  # using trusted root CAs and treats ThumbprintList as optional in CloudFormation.
-  GitHubOidcProvider:
-    Type: AWS::IAM::OIDCProvider
-    Condition: CreateGitHubOidcProvider
-    Properties:
-      Url: "https://token.actions.githubusercontent.com"
-      ClientIdList:
-        - "sts.amazonaws.com"
-      Tags:
-        - Key: Owner
-          Value: eve
-        - Key: Service
-          Value: yomawari
-
+  # The account-wide GitHub OIDC provider must already exist in this account.
+  # This application stack manages only its roles, never the shared provider.
   # Intentionally inert: no ManagedPolicyArns or inline Policies are attached
   # (IAM implicit deny on all actions; sts:GetCallerIdentity remains available
   # natively for OIDC assumption checks). Least-privilege deploy grants scoped
@@ -70,12 +67,7 @@ Resources:
             Effect: Allow
             Principal:
               Federated:
-                Fn::If:
-                  - CreateGitHubOidcProvider
-                  - Fn::GetAtt:
-                      - GitHubOidcProvider
-                      - Arn
-                  - Ref: ExistingGitHubOidcProviderArn
+                Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
             Action: "sts:AssumeRoleWithWebIdentity"
             Condition:
               StringEquals:
@@ -104,12 +96,7 @@ Resources:
             Effect: Allow
             Principal:
               Federated:
-                Fn::If:
-                  - CreateGitHubOidcProvider
-                  - Fn::GetAtt:
-                      - GitHubOidcProvider
-                      - Arn
-                  - Ref: ExistingGitHubOidcProviderArn
+                Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
             Action: "sts:AssumeRoleWithWebIdentity"
             Condition:
               StringEquals:
@@ -121,16 +108,49 @@ Resources:
         - Key: Service
           Value: yomawari
 
+  # Separate permissions, not a separate trust boundary: jobs using the
+  # same dev GitHub environment subject can assume this role too.
+  DevReleasePublisherRole:
+    Type: AWS::IAM::Role
+    Condition: CreateDevReleasePublisherRole
+    Properties:
+      RoleName: eve-yomawari-dev-release-publisher-role
+      Description: GitHub Actions OIDC role for dev release artifact publication.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowGitHubActionsDevEnvironment
+            Effect: Allow
+            Principal:
+              Federated:
+                Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: "sts:AssumeRoleWithWebIdentity"
+            Condition:
+              StringEquals:
+                "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
+                "token.actions.githubusercontent.com:sub": "repo:4moda@24502478/yomawari@1485596854:environment:dev"
+      Policies:
+        - PolicyName: DescribeSharedStorageStack
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: DescribeNamedSharedStorageStack
+                Effect: Allow
+                Action: "cloudformation:DescribeStacks"
+                Resource:
+                  Fn::Sub: arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${SharedStorageStackName}/*
+      Tags:
+        - Key: Owner
+          Value: eve
+        - Key: Service
+          Value: yomawari
+
 Outputs:
   GitHubOidcProviderArn:
     Description: ARN of the GitHub Actions OIDC identity provider used by CI roles.
     Value:
-      Fn::If:
-        - CreateGitHubOidcProvider
-        - Fn::GetAtt:
-            - GitHubOidcProvider
-            - Arn
-        - Ref: ExistingGitHubOidcProviderArn
+      Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
 
   DevDeployRoleArn:
     Description: ARN of the dev GitHub Actions OIDC IAM role (intentionally inert).
@@ -145,4 +165,12 @@ Outputs:
     Value:
       Fn::GetAtt:
         - PrdDeployRole
+        - Arn
+
+  DevReleasePublisherRoleArn:
+    Condition: CreateDevReleasePublisherRole
+    Description: ARN of the opt-in dev release artifact publisher role.
+    Value:
+      Fn::GetAtt:
+        - DevReleasePublisherRole
         - Arn

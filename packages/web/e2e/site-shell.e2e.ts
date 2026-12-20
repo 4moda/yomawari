@@ -2,7 +2,8 @@ import { expect, test } from "./support/browser.fixture";
 
 test("the app page loads the universe map", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: "yomawari" })).toBeVisible();
+  await expect(page).toHaveTitle("Intel Deck");
+  await expect(page.getByRole("heading", { level: 1, name: "Intel Deck" })).toBeVisible();
 
   const universe = await page.request.get("/data/universe.json");
   expect(universe.headers()["content-type"]).toContain("application/json"); // not the HTML fallback
@@ -22,7 +23,7 @@ test("the header link opens the about page with the CCP notice and the licences,
   await page.getByRole("banner").getByRole("link", { name: "About and licences" }).click();
 
   await expect(page).toHaveURL(/#\/about$/);
-  await expect(page).toHaveTitle("About and licences – yomawari");
+  await expect(page).toHaveTitle("About and licences – Intel Deck");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("About and licences");
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   await expect(
@@ -44,8 +45,8 @@ test("the header link opens the about page with the CCP notice and the licences,
   expect(text).toContain("Copyright (c) Meta Platforms, Inc. and affiliates.");
 
   await page.getByRole("link", { name: "Back to the map" }).click();
-  await expect(page).toHaveTitle("yomawari");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("yomawari");
+  await expect(page).toHaveTitle("Intel Deck");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Intel Deck");
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   await expect(page.getByRole("button", { name: "Search systems" })).toBeVisible();
 });

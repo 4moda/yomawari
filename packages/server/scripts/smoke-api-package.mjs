@@ -41,6 +41,7 @@ const { handler, createApiLambdaHandler } = await import(
   pathToFileURL(join(unpacked.path, "index.mjs")).href
 );
 assert.equal(typeof handler, "function");
+const originProof = "synthetic-origin-proof".padEnd(48, "x");
 
 const table = "eve-yomawari-dev-table";
 const parameterName = "/eve/yomawari/dev/eve-sso-client-secret";
@@ -60,57 +61,72 @@ const expiresAt = new Date(Date.now() + 300_000);
 let starts = 0;
 let lookups = 0;
 let reads = 0;
-const invoke = createApiLambdaHandler(env, (region) => {
-  starts += 1;
-  assert.equal(region, env.AWS_REGION);
-  return {
-    ssm: {
-      send({ input }) {
-        lookups += 1;
-        assert.deepEqual(input, { Name: parameterName, WithDecryption: true });
-        if (lookups === 1) return Promise.reject(new Error("Synthetic transient lookup failure."));
-        return Promise.resolve({
-          Parameter: { Name: parameterName, Type: "SecureString", Value: "synthetic-secret" },
-        });
+const invoke = createApiLambdaHandler(
+  env,
+  (region) => {
+    starts += 1;
+    assert.equal(region, env.AWS_REGION);
+    return {
+      ssm: {
+        send({ input }) {
+          lookups += 1;
+          assert.deepEqual(input, { Name: parameterName, WithDecryption: true });
+          if (lookups === 1)
+            return Promise.reject(new Error("Synthetic transient lookup failure."));
+          return Promise.resolve({
+            Parameter: { Name: parameterName, Type: "SecureString", Value: "synthetic-secret" },
+          });
+        },
       },
-    },
-    dynamo: {
-      send({ input }) {
-        reads += 1;
-        assert.equal(input.TableName, table);
-        assert.equal(input.ConsistentRead, true);
-        assert.deepEqual(input.Key, { pk: { S: `SESSION#${sessionId}` }, sk: { S: "SESSION" } });
-        return Promise.resolve({
-          Item: {
-            ...input.Key,
-            shape: { N: "1" },
-            version: { N: "1" },
-            ttl: { N: String(Math.ceil(expiresAt.getTime() / 1000)) },
-            body: {
-              S: JSON.stringify({
-                characterId: 90000001,
-                characterName: "Synthetic Pilot",
-                refreshToken: "ciphertext",
-                scopes: [],
-                createdAt: new Date(0).toISOString(),
-                expiresAt: expiresAt.toISOString(),
-              }),
+      dynamo: {
+        send({ input }) {
+          reads += 1;
+          assert.equal(input.TableName, table);
+          assert.equal(input.ConsistentRead, true);
+          assert.deepEqual(input.Key, { pk: { S: `SESSION#${sessionId}` }, sk: { S: "SESSION" } });
+          return Promise.resolve({
+            Item: {
+              ...input.Key,
+              shape: { N: "1" },
+              version: { N: "1" },
+              ttl: { N: String(Math.ceil(expiresAt.getTime() / 1000)) },
+              body: {
+                S: JSON.stringify({
+                  characterId: 90000001,
+                  characterName: "Synthetic Pilot",
+                  refreshToken: "ciphertext",
+                  scopes: [],
+                  createdAt: new Date(0).toISOString(),
+                  expiresAt: expiresAt.toISOString(),
+                }),
+              },
             },
-          },
-        });
+          });
+        },
       },
+      kms: { send: () => assert.fail("Metadata-only session reads must never call KMS.") },
+    };
+  },
+  () => ({
+    send({ input }) {
+      assert.deepEqual(input, {
+        Name: "/eve/yomawari/dev/http-origin-proof",
+        WithDecryption: true,
+      });
+      return Promise.resolve({
+        Parameter: { Name: input.Name, Type: "SecureString", Value: originProof },
+      });
     },
-    kms: { send: () => assert.fail("Metadata-only session reads must never call KMS.") },
-  };
-});
+  }),
+);
 
-function event(path, cookies) {
+function event(path, cookies, proof = originProof) {
   return {
     version: "2.0",
     routeKey: "ANY /api/{proxy+}",
     rawPath: path,
     rawQueryString: "",
-    headers: {},
+    headers: proof ? { "x-yomawari-origin-proof": proof } : {},
     isBase64Encoded: false,
     ...(cookies === undefined ? {} : { cookies }),
     requestContext: {
@@ -122,8 +138,11 @@ function event(path, cookies) {
 
 assert.equal(starts, 0);
 const health = event("/api/health");
+assert.equal((await invoke(event("/api/health", undefined, null))).statusCode, 403);
+assert.equal((await invoke(event("/api/health", undefined, "z".repeat(48)))).statusCode, 403);
+assert.equal(starts, 0);
 process.env["YOMAWARI_PHASE"] = "invalid"; // Exercise the real export without constructing SDK clients.
-await assert.rejects(handler(health), { message: "YOMAWARI_PHASE must be dev or prd." });
+assert.equal((await handler(health)).statusCode, 403);
 await assert.rejects(invoke(health), /^Error: Unable to load the API Lambda EVE client secret\.$/);
 for (const result of await Promise.all([invoke(health), invoke(health)])) {
   assert.equal(result.statusCode, 200);

@@ -28,7 +28,7 @@ Resources:
   #   - No GSIs are provisioned yet; gsi1, gsi2, ... will be added only when
   #     justified by a concrete runtime access pattern in a later PR.
   #   - Table-level encryption uses the AWS-managed DynamoDB KMS key, decoupled
-  #     from the dedicated session refresh-token KMS key.
+  #     from the application KMS key used for session refresh tokens.
   Table:
     Type: AWS::DynamoDB::Table
     DeletionPolicy: Retain
