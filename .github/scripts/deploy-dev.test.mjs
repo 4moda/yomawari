@@ -301,19 +301,41 @@ test("sole manual entry locks the selected Phase and requires authorized paralle
   for (const name of ["dynamodb", "function", "version"])
     assert.equal(workflow.jobs[name].if, undefined);
   assert.ok(Object.values(workflow.jobs).every((job) => job.concurrency === undefined));
-  for (const job of Object.values(workflow.jobs).filter(
-    (item) => item.permissions?.["id-token"] === "write",
-  )) {
+  for (const name of ["authorize", "artifact", "dynamodb", "foundation", "function", "version"]) {
+    const job = workflow.jobs[name];
     assert.equal(job.environment, "${{ needs.resolve.outputs.phase }}");
     assert.equal(job.env.PHASE, job.environment);
     assert.doesNotMatch(JSON.stringify(job), /inputs\.phase/);
+    assert.equal(job.env.ACCOUNT, "${{ secrets.AWS_ACCOUNT_ID }}");
   }
-  for (const name of ["authorize", "artifact", "dynamodb", "foundation", "function", "version"]) {
-    assert.match(
-      workflow.jobs[name].env.ACCOUNT,
-      /format\('\{0\}_AWS_ACCOUNT_ID', needs\.resolve\.outputs\.config-key\)/,
+  for (const name of ["authorize", "artifact", "version"]) {
+    assert.equal(workflow.jobs[name].env.READER_ROLE, "${{ secrets.RELEASE_DEPLOYER_ROLE_ARN }}");
+  }
+  for (const name of ["authorize", "dynamodb", "foundation", "function"]) {
+    assert.equal(workflow.jobs[name].env.INFRA_ROLE, "${{ secrets.INFRA_DEPLOYER_ROLE_ARN }}");
+  }
+  for (const name of ["authorize", "artifact"]) {
+    const { PUBLISHER_ROLE, SHARED_STACK } = workflow.jobs[name].env;
+    assert.equal(
+      PUBLISHER_ROLE,
+      "${{ needs.resolve.outputs.phase == 'dev' && secrets.ARTIFACT_PUBLISHER_ROLE_ARN || '' }}",
     );
+    assert.equal(SHARED_STACK, "${{ secrets.SHARED_S3_STACK_NAME }}");
   }
+  for (const env of [
+    workflow.jobs.authorize.env,
+    step("foundation", "Read and compare the exact").env,
+  ]) {
+    assert.equal(env.FOUNDATION_ROLE, "${{ vars.FOUNDATION_CFN_ROLE_ARN }}");
+  }
+  for (const env of [
+    workflow.jobs.authorize.env,
+    step("function", "Verify the Function stack").env,
+  ]) {
+    assert.equal(env.WEB_ORIGIN, "${{ vars.WEB_ORIGIN }}");
+    assert.equal(env.EVE_CLIENT_ID, "${{ vars.EVE_SSO_CLIENT_ID }}");
+  }
+  assert.doesNotMatch(JSON.stringify(workflow), /config-key|(?:secrets|vars)(?:\[|\.(?:DEV|PRD)_)/);
   assert.equal(step("dynamodb", "Apply the verified").with.operation, undefined);
   assert.equal(step("function", "Apply the private").with.operation, undefined);
   assert.equal(step("version", "Create only").with.operation, "create");
@@ -376,10 +398,7 @@ test(
           });
           assert.equal(result.status === 0, accepted, result.stderr);
           assert.deepEqual(result.calls, []);
-          assert.equal(
-            result.outputs,
-            accepted ? `phase=${request}\nconfig-key=${request.toUpperCase()}\n` : "",
-          );
+          assert.equal(result.outputs, accepted ? `phase=${request}\n` : "");
         }
         for (const phase of ["dev", "prd"]) {
           const targetAccount = phase === "dev" ? account : "210987654321";
@@ -395,6 +414,8 @@ test(
           for (const [overrides, accepted] of [
             [exact, true],
             [{ ...exact, INFRA_ROLE: "" }, false],
+            [{ ...exact, ACCOUNT: "" }, false],
+            [{ ...exact, PUBLISHER_ROLE: "" }, phase !== "dev"],
             [
               {
                 ...exact,

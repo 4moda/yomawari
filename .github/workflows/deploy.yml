@@ -39,7 +39,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       phase: ${{ steps.phase.outputs.phase }}
-      config-key: ${{ steps.phase.outputs.config-key }}
       tag: ${{ steps.tag.outputs.tag }}
       commit: ${{ steps.tag.outputs.commit }}
       kind: ${{ steps.tag.outputs.kind }}
@@ -51,8 +50,8 @@ jobs:
           REQUESTED_PHASE: ${{ inputs.phase }}
         run: |
           case "$REQUESTED_PHASE" in
-            dev) printf 'phase=dev\nconfig-key=DEV\n' >>"$GITHUB_OUTPUT" ;;
-            prd) printf 'phase=prd\nconfig-key=PRD\n' >>"$GITHUB_OUTPUT" ;;
+            dev) printf 'phase=dev\n' >>"$GITHUB_OUTPUT" ;;
+            prd) printf 'phase=prd\n' >>"$GITHUB_OUTPUT" ;;
             *) echo "Select dev or prd from the Phase menu." >&2; exit 1 ;;
           esac
 
@@ -91,14 +90,14 @@ jobs:
     runs-on: ubuntu-latest
     env:
       PHASE: ${{ needs.resolve.outputs.phase }}
-      ACCOUNT: ${{ secrets[format('{0}_AWS_ACCOUNT_ID', needs.resolve.outputs.config-key)] }}
-      READER_ROLE: ${{ secrets[format('{0}_RELEASE_DEPLOYER_ROLE_ARN', needs.resolve.outputs.config-key)] }}
-      INFRA_ROLE: ${{ secrets[format('{0}_INFRA_DEPLOYER_ROLE_ARN', needs.resolve.outputs.config-key)] }}
-      PUBLISHER_ROLE: ${{ needs.resolve.outputs.phase == 'dev' && secrets.DEV_ARTIFACT_PUBLISHER_ROLE_ARN || '' }}
-      SHARED_STACK: ${{ secrets[format('{0}_SHARED_S3_STACK_NAME', needs.resolve.outputs.config-key)] }}
-      FOUNDATION_ROLE: ${{ vars[format('{0}_FOUNDATION_CFN_ROLE_ARN', needs.resolve.outputs.config-key)] }}
-      WEB_ORIGIN: ${{ vars[format('{0}_WEB_ORIGIN', needs.resolve.outputs.config-key)] }}
-      EVE_CLIENT_ID: ${{ vars[format('{0}_EVE_SSO_CLIENT_ID', needs.resolve.outputs.config-key)] }}
+      ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
+      READER_ROLE: ${{ secrets.RELEASE_DEPLOYER_ROLE_ARN }}
+      INFRA_ROLE: ${{ secrets.INFRA_DEPLOYER_ROLE_ARN }}
+      PUBLISHER_ROLE: ${{ needs.resolve.outputs.phase == 'dev' && secrets.ARTIFACT_PUBLISHER_ROLE_ARN || '' }}
+      SHARED_STACK: ${{ secrets.SHARED_S3_STACK_NAME }}
+      FOUNDATION_ROLE: ${{ vars.FOUNDATION_CFN_ROLE_ARN }}
+      WEB_ORIGIN: ${{ vars.WEB_ORIGIN }}
+      EVE_CLIENT_ID: ${{ vars.EVE_SSO_CLIENT_ID }}
     steps:
       - name: Require exact Phase roles and settings before AWS access
         shell: bash
@@ -132,10 +131,10 @@ jobs:
       api-code-sha256: ${{ steps.bytes.outputs.api-code-sha256 }}
     env:
       PHASE: ${{ needs.resolve.outputs.phase }}
-      ACCOUNT: ${{ secrets[format('{0}_AWS_ACCOUNT_ID', needs.resolve.outputs.config-key)] }}
-      READER_ROLE: ${{ secrets[format('{0}_RELEASE_DEPLOYER_ROLE_ARN', needs.resolve.outputs.config-key)] }}
-      PUBLISHER_ROLE: ${{ needs.resolve.outputs.phase == 'dev' && secrets.DEV_ARTIFACT_PUBLISHER_ROLE_ARN || '' }}
-      SHARED_STACK: ${{ secrets[format('{0}_SHARED_S3_STACK_NAME', needs.resolve.outputs.config-key)] }}
+      ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
+      READER_ROLE: ${{ secrets.RELEASE_DEPLOYER_ROLE_ARN }}
+      PUBLISHER_ROLE: ${{ needs.resolve.outputs.phase == 'dev' && secrets.ARTIFACT_PUBLISHER_ROLE_ARN || '' }}
+      SHARED_STACK: ${{ secrets.SHARED_S3_STACK_NAME }}
       RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
       RELEASE_COMMIT: ${{ needs.resolve.outputs.commit }}
       KIND: ${{ needs.resolve.outputs.kind }}
@@ -510,8 +509,8 @@ jobs:
       table: ${{ steps.confirm.outputs.table }}
     env:
       PHASE: ${{ needs.resolve.outputs.phase }}
-      ACCOUNT: ${{ secrets[format('{0}_AWS_ACCOUNT_ID', needs.resolve.outputs.config-key)] }}
-      INFRA_ROLE: ${{ secrets[format('{0}_INFRA_DEPLOYER_ROLE_ARN', needs.resolve.outputs.config-key)] }}
+      ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
+      INFRA_ROLE: ${{ secrets.INFRA_DEPLOYER_ROLE_ARN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -610,8 +609,8 @@ jobs:
       key-id: ${{ steps.foundation.outputs.key-id }}
     env:
       PHASE: ${{ needs.resolve.outputs.phase }}
-      ACCOUNT: ${{ secrets[format('{0}_AWS_ACCOUNT_ID', needs.resolve.outputs.config-key)] }}
-      INFRA_ROLE: ${{ secrets[format('{0}_INFRA_DEPLOYER_ROLE_ARN', needs.resolve.outputs.config-key)] }}
+      ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
+      INFRA_ROLE: ${{ secrets.INFRA_DEPLOYER_ROLE_ARN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -642,7 +641,7 @@ jobs:
         id: foundation
         shell: bash
         env:
-          FOUNDATION_ROLE: ${{ vars[format('{0}_FOUNDATION_CFN_ROLE_ARN', needs.resolve.outputs.config-key)] }}
+          FOUNDATION_ROLE: ${{ vars.FOUNDATION_CFN_ROLE_ARN }}
         run: |
           if [[ ! "$FOUNDATION_ROLE" =~ ^arn:aws:iam::$ACCOUNT:role/[A-Za-z0-9_+=,.@/-]+$ ]]; then
             echo "Configure the expected Phase foundation service role." >&2
@@ -683,8 +682,8 @@ jobs:
       id-token: write
     env:
       PHASE: ${{ needs.resolve.outputs.phase }}
-      ACCOUNT: ${{ secrets[format('{0}_AWS_ACCOUNT_ID', needs.resolve.outputs.config-key)] }}
-      INFRA_ROLE: ${{ secrets[format('{0}_INFRA_DEPLOYER_ROLE_ARN', needs.resolve.outputs.config-key)] }}
+      ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
+      INFRA_ROLE: ${{ secrets.INFRA_DEPLOYER_ROLE_ARN }}
       BUCKET: ${{ needs.artifact.outputs.bucket }}
       ARTIFACT_TAG: ${{ needs.artifact.outputs.artifact-tag }}
       DIGEST: ${{ needs.artifact.outputs.api-code-sha256 }}
@@ -720,8 +719,8 @@ jobs:
         id: prepare
         shell: bash
         env:
-          WEB_ORIGIN: ${{ vars[format('{0}_WEB_ORIGIN', needs.resolve.outputs.config-key)] }}
-          EVE_CLIENT_ID: ${{ vars[format('{0}_EVE_SSO_CLIENT_ID', needs.resolve.outputs.config-key)] }}
+          WEB_ORIGIN: ${{ vars.WEB_ORIGIN }}
+          EVE_CLIENT_ID: ${{ vars.EVE_SSO_CLIENT_ID }}
         run: |
           umask 077
           if [[ "$TABLE" != "eve-yomawari-$PHASE-table" || ! "$DIGEST" =~ ^[A-Za-z0-9+/]{43}=$ ||
@@ -819,8 +818,8 @@ jobs:
       id-token: write
     env:
       PHASE: ${{ needs.resolve.outputs.phase }}
-      ACCOUNT: ${{ secrets[format('{0}_AWS_ACCOUNT_ID', needs.resolve.outputs.config-key)] }}
-      READER_ROLE: ${{ secrets[format('{0}_RELEASE_DEPLOYER_ROLE_ARN', needs.resolve.outputs.config-key)] }}
+      ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
+      READER_ROLE: ${{ secrets.RELEASE_DEPLOYER_ROLE_ARN }}
       ARTIFACT_TAG: ${{ needs.artifact.outputs.artifact-tag }}
       DIGEST: ${{ needs.artifact.outputs.api-code-sha256 }}
     steps:
