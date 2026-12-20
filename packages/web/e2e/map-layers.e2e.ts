@@ -47,7 +47,7 @@ const securityBand = ({ securityBand }: System) => securityBand;
 test("the universe map draws the logged-in user's Ansiblex jump bridges dashed (server mocked)", async ({
   page,
 }) => {
-  // Three bridges from Jita (the real ids): to Kisogo, Hirtamon and Ahtulaima.
+  // Ikuchi has a stargate to Jita. Ahtulaima and Kisogo do not.
   const jita = 30000142;
   await page.route("**/api/v1/sessions/current", (route) =>
     route.fulfill({
@@ -64,16 +64,10 @@ test("the universe map draws the logged-in user's Ansiblex jump bridges dashed (
       },
     }),
   );
-  await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
-    route.fulfill({
-      json: {
-        bridges: [
-          { from: 30000125, to: jita, kind: "jumpBridge" },
-          { from: 30000133, to: jita, kind: "jumpBridge" },
-          { from: 30000141, to: jita, kind: "jumpBridge" },
-        ],
-      },
-    }),
+  const origins = [30000125, 30000138, 30000141];
+  const links = origins.map((from) => ({ from, to: jita, kind: "jumpBridge" }));
+  await page.route(/\/jump-bridges(?:\/sync)?$/, (route) =>
+    route.fulfill({ json: { bridges: links } }),
   );
   // The portrait would come from CCP's image server; a plain square keeps the screenshot stable.
   await page.route("https://images.evetech.net/**", (route) =>
@@ -99,29 +93,25 @@ test("the universe map draws the logged-in user's Ansiblex jump bridges dashed (
   const gateCount = universe.stargates.filter(
     ({ from, to }) => locations.has(from) && locations.has(to),
   ).length;
-  expect((await gates.getAttribute("d"))?.split("L")).toHaveLength(gateCount + 1);
+  const gatePath = await gates.getAttribute("d");
+  expect(gatePath?.split("L")).toHaveLength(gateCount + 1);
   expect(
     await bridges.evaluate((path) => path.previousElementSibling?.getAttribute("data-map-layer")),
   ).toBe("stargates");
   const endpoint = locations.get(jita);
   if (endpoint == null) throw new Error("Jita is missing from the universe fixture");
-  const expectedBridges = [30000125, 30000133, 30000141]
-    .map((id) => {
-      const point = locations.get(id);
-      if (point == null) throw new Error("Expected a mapped bridge endpoint");
-      return (
-        "M" +
-        String(point.x) +
-        " " +
-        String(point.y) +
-        "L" +
-        String(endpoint.x) +
-        " " +
-        String(endpoint.y)
-      );
-    })
-    .join("");
-  await expect(bridges).toHaveAttribute("d", expectedBridges);
+  const curves = (await bridges.getAttribute("d"))?.split("M").slice(1);
+  expect(curves).toHaveLength(origins.length);
+  for (const [index, id] of origins.entries()) {
+    const point = locations.get(id);
+    if (point == null) throw new Error("Expected a mapped bridge endpoint");
+    const start = `${String(point.x)} ${String(point.y)}`;
+    const end = `${String(endpoint.x)} ${String(endpoint.y)}`;
+    expect(gatePath?.includes(`M${start}L${end}`)).toBe(id === 30000138);
+    const curve = curves?.[index] ?? "";
+    expect(curve.startsWith(`${start}Q`)).toBe(true);
+    expect(curve.endsWith(` ${end}`)).toBe(true);
+  }
   await expectDotBands(layer, expectedDots(universe, securityBand));
   const style = await bridges.evaluate((path) => {
     const { strokeDasharray, vectorEffect } = getComputedStyle(path);
@@ -156,7 +146,7 @@ test("the universe map switches dot colour mode to sovereignty and back (server 
       },
     }),
   );
-  await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
+  await page.route(/\/jump-bridges(?:\/sync)?$/, (route) =>
     route.fulfill({ json: { bridges: [] } }),
   );
   await page.route("https://images.evetech.net/**", (route) =>
