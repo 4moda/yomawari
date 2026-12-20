@@ -118,6 +118,9 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
   await expect(page).toHaveScreenshot("settings-alerts.png");
   await dialog.getByRole("button", { name: "General" }).click();
   await expect(dialog.getByLabel("Language")).toHaveValue("en");
+  await expect(dialog.getByText(/Ansiblex|Sync from ESI/i)).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await expect(dialog).toHaveScreenshot("settings-general.png");
   await dialog.getByRole("button", { name: "Reports" }).click();
 
   await dialog.getByRole("button", { name: "Save settings" }).click();
@@ -217,57 +220,61 @@ test("opening #/settings while logged out shows the login screen", async ({ page
   await expect(page.getByRole("button", { name: "Save settings" })).toHaveCount(0);
 });
 
-test("Ansiblex sync is explicit, refreshes saved links, and keeps them on ESI failure", async ({
+test("the map automatically refreshes Ansiblex once and keeps saved links on ESI failure", async ({
   page,
 }) => {
+  const layer = page.locator('[data-map-layer="ansiblex"]');
   let bridges = [{ from: 30000142, to: 30000144, kind: "jumpBridge" }];
   let syncs = 0;
-  await page.route("**/api/v1/characters/*/jump-bridges", (route) => {
-    return route.fulfill({ json: { bridges } });
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
   });
-  await page.route("**/api/v1/characters/*/jump-bridges/sync", (route) => {
+  await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
+    route.fulfill({ json: { bridges } }),
+  );
+  const syncPath = "**/api/v1/characters/*/jump-bridges/sync";
+  await page.route(syncPath, async (route) => {
     expect(route.request().method()).toBe("POST");
     syncs += 1;
-    if (syncs === 1 || syncs === 3) {
-      bridges = syncs === 1 ? [{ from: 30000142, to: 30000145, kind: "jumpBridge" }] : [];
-      return route.fulfill({ json: { bridges } });
+    if (syncs === 2) {
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: "unavailable", message: "Synthetic failure" } },
+      });
     }
-    return route.fulfill({
-      status: 503,
-      json: { error: { code: "unavailable", message: "Synthetic failure" } },
-    });
+    await pending;
+    bridges = syncs === 1 ? [{ from: 30000142, to: 30000145, kind: "jumpBridge" }] : [];
+    return route.fulfill({ json: { bridges } });
   });
 
   await page.goto("/");
-  const layer = page.locator('[data-map-layer="ansiblex"]');
   await expect(layer).toHaveAttribute("d", /^M/);
   const initial = await layer.getAttribute("d");
-  const banner = page.getByRole("banner");
-  await banner.getByRole("link", { name: "Settings" }).click();
+  await expect.poll(() => syncs).toBe(1);
+  release();
+  await expect.poll(() => layer.getAttribute("d")).not.toBe(initial);
+  await expect(layer).toHaveAttribute("d", /^M/);
+  const synced = await layer.getAttribute("d");
+
+  await page.getByRole("banner").getByRole("link", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
   await dialog.getByRole("button", { name: "General" }).click();
-  const section = dialog.getByRole("region", { name: "Ansiblex jump bridges" });
-  await expect(section.getByRole("listitem")).toHaveCount(0);
-  await expect(section.getByRole("button")).toBeEnabled();
-  expect(syncs).toBe(0);
+  await expect(dialog.getByRole("region", { name: "Ansiblex jump bridges" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Close settings" }).click();
+  await expect(dialog).toBeHidden();
+  expect(syncs).toBe(1);
 
-  await section.getByRole("button", { name: "Sync from ESI" }).click();
-  await expect(section.getByRole("status")).toHaveText("Jump bridges synced.");
-  await expect(section.getByRole("listitem")).toHaveCount(0);
+  const failure = page.waitForResponse(syncPath);
+  await page.reload();
+  expect((await failure).status()).toBe(503);
   await expect(layer).toHaveAttribute("d", /^M/);
-  await expect.poll(() => layer.getAttribute("d")).not.toBe(initial);
-  const synced = await layer.getAttribute("d");
-  await expect(section).toHaveScreenshot("ansiblex-sync.png");
-
-  await section.getByRole("button", { name: "Sync from ESI" }).click();
-  await expect(section.getByRole("status")).toContainText("Could not confirm the sync.");
-  await expect(section.getByRole("listitem")).toHaveCount(0);
-  expect(syncs).toBe(2);
-
   expect(await layer.getAttribute("d")).toBe(synced);
-  await section.getByRole("button", { name: "Sync from ESI" }).click();
-  await expect(section.getByRole("status")).toHaveText("Sync complete: no jump bridges found.");
-  await expect(section.getByRole("listitem")).toHaveCount(0);
+
+  const empty = page.waitForResponse(syncPath);
+  await page.reload();
+  expect((await empty).status()).toBe(200);
+  await expect(page.getByRole("img", { name: "Universe map" })).toBeVisible();
   await expect(layer).toHaveCount(0);
   expect(syncs).toBe(3);
 });

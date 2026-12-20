@@ -67,7 +67,6 @@ function LocationAge({ observedAt }: { readonly observedAt: number }) {
 interface AppPageProps {
   /** Whether the map shortcuts are enabled. */
   readonly pasteEnabled: boolean;
-  readonly jumpBridgeRevision?: number;
   readonly intelSessionKey?: string | null;
   readonly auth: Auth;
   readonly loginFailed: boolean;
@@ -77,13 +76,7 @@ interface AppPageProps {
  * The universe map, the selected system and the feed of enemy reports. The header has the EVE Online
  * login and the link to the about page; the system search is one of the map's buttons.
  */
-export function AppPage({
-  pasteEnabled,
-  auth,
-  loginFailed,
-  jumpBridgeRevision,
-  intelSessionKey,
-}: AppPageProps) {
+export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: AppPageProps) {
   const { t } = useTranslation();
   const [text, setText] = useState("");
   // The selected system, ringed on the map (a click, a search pick or following); null for none.
@@ -104,7 +97,7 @@ export function AppPage({
   const session = activeSession(auth.state);
   const characterId = session?.characterId ?? null;
   // The logged-in character's Ansiblex jump bridges, drawn on the map; none while logged out.
-  const jumpBridges = useJumpBridges(characterId, jumpBridgeRevision);
+  const jumpBridges = useJumpBridges(characterId);
   // The feed's own window, while it is detached from the panel (ADR 0016).
   const {
     window: feedWindow,

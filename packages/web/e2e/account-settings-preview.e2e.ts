@@ -46,11 +46,10 @@ test("shares only the saved preference, preserves each pilot's Ansiblex, and dis
   test.skip(!enabled, "Requires the opt-in account preference and Ansiblex fixture");
   if (!baseURL) throw new Error("Expected the isolated preview origin");
   const localOrigin = new URL(baseURL).origin;
-  await page
-    .context()
-    .route(/^https?:/, (route) =>
-      new URL(route.request().url()).origin === localOrigin ? route.continue() : route.abort(),
-    );
+  await page.context().route(
+    (url) => /^https?:$/.test(url.protocol) && url.origin !== localOrigin,
+    (route) => route.abort(),
+  );
   const requests: { method: string; path: string }[] = [];
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
