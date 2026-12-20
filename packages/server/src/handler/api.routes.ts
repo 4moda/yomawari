@@ -6,6 +6,7 @@ import {
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
   AUTH_ROSTER_PATH,
+  AUTH_ROSTER_SETUP_QUERY,
   type AuthAddCharacterStartResponse,
 } from "@yomawari/shared/auth";
 import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
@@ -111,6 +112,7 @@ export interface ApiRouteOptions {
   /** Secure cookies with the __Host- prefix: true when the web is served over https. */
   readonly secureCookies: boolean;
   readonly localRoster?: LocalAccountRoster;
+  readonly localAccountSettings?: true;
   readonly realtime?: {
     readonly issue: NonNullable<Parameters<AuthController["me"]>[1]>;
     readonly invalidate: NonNullable<Parameters<AuthController["logout"]>[1]>;
@@ -253,11 +255,17 @@ export function createSessionRoutes(
             ...(state !== undefined ? { state } : {}),
             ...(query["code"] !== undefined ? { code: query["code"] } : {}),
           });
-          const success = outcome === "linked" || outcome === "alreadyLinked";
+          const setupSession = typeof outcome === "object" ? outcome.session : undefined;
+          const success =
+            setupSession !== undefined || outcome === "linked" || outcome === "alreadyLinked";
+          const cookiesAfter = [cookie(addName, "", 0)];
+          if (setupSession) {
+            cookiesAfter.push(cookie(sessionName, setupSession.secret, setupSession.maxAgeSeconds));
+          }
           return {
             status: 302,
             location: localRoster.redirectAfterAdd(success),
-            cookies: [cookie(addName, "", 0)],
+            cookies: cookiesAfter,
             noStore: true,
           };
         }
@@ -326,8 +334,22 @@ export function createSessionRoutes(
             access: "session",
             responses: [202, 401, 403, 503],
             requiresWebOrigin: true,
-            async handle({ cookies }) {
-              const attempt = await localRoster.start(cookies[sessionName] ?? null);
+            async handle({ cookies, query }) {
+              const requestedSetup = query[AUTH_ROSTER_SETUP_QUERY.name];
+              if (
+                requestedSetup !== undefined &&
+                (requestedSetup !== AUTH_ROSTER_SETUP_QUERY.value || !localRoster.saveBoundSession)
+              ) {
+                return {
+                  status: 403,
+                  body: apiError("forbidden", "Character setup unavailable"),
+                  noStore: true,
+                };
+              }
+              const attempt = await localRoster.start(
+                cookies[sessionName] ?? null,
+                requestedSetup === undefined ? "add" : "setup",
+              );
               if (attempt.kind === "sessionEnded") return loginRequired(false);
               if (attempt.kind === "redirect") {
                 return {
@@ -434,7 +456,11 @@ export function createApiRoutes(
     loginRequired,
     protect,
     routes: sessionRoutes,
-  } = createSessionRoutes(auth, { handlers: settings }, options);
+  } = createSessionRoutes(
+    auth,
+    { handlers: settings, ...(options.localAccountSettings ? { localAccount: true } : {}) },
+    options,
+  );
 
   /** For what needs the character's own ESI token: 401 without a session, 403 for another character. */
   const asCharacter = async (

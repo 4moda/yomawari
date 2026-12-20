@@ -6,15 +6,27 @@ import type { EsiAccessToken } from "./esi-token.usecase";
 
 const FAILED = "Unable to refresh the account character grant.";
 
-/** No cache or runtime routing here. Call only with the authorized effective character. */
+const MAX_CACHED_GRANTS = 64;
+const ACCESS_TOKEN_MARGIN_MS = 60_000;
+
+/** Call only with the authorized effective character, never an implicit target. */
 export class AccountGrantTokenUseCase {
   private readonly pending = new Map<string, Promise<void>>();
+  private readonly cache = new Map<
+    string,
+    {
+      readonly revision: string;
+      readonly expiresAtMs: number;
+      readonly token: EsiAccessToken;
+    }
+  >();
 
   constructor(
     private readonly sessions: AccountSessionReader,
     private readonly grants: AccountGrantRepository,
     private readonly sso: Pick<EveSso, "refresh">,
     private readonly nowMs: () => number = Date.now,
+    private readonly cacheAccessTokens = false,
   ) {}
 
   async refresh(
@@ -24,7 +36,7 @@ export class AccountGrantTokenUseCase {
     const key = { accountId: binding.accountId, characterId };
     const lockKey = JSON.stringify([binding.accountId, characterId]);
     const refresh = (this.pending.get(lockKey) ?? Promise.resolve()).then(() =>
-      this.refreshOwned(binding, key),
+      this.refreshOwned(binding, key, lockKey),
     );
     const done = refresh.then(
       () => undefined,
@@ -43,8 +55,21 @@ export class AccountGrantTokenUseCase {
   private async refreshOwned(
     binding: AccountSessionBinding,
     key: AccountGrantKey,
+    lockKey: string,
   ): Promise<EsiAccessToken | null> {
     if (!(await this.isLive(binding))) return null;
+    const cached = this.cache.get(lockKey);
+    if (cached) {
+      this.cache.delete(lockKey);
+      if (
+        cached.expiresAtMs > this.nowMs() + ACCESS_TOKEN_MARGIN_MS &&
+        (await this.grants.metadata(key))?.revision === cached.revision &&
+        (await this.isLive(binding))
+      ) {
+        this.cache.set(lockKey, cached);
+        return cached.token;
+      }
+    }
     const current = await this.grants.credential(key);
     if (!current || !(await this.isLive(binding))) return null;
 
@@ -81,11 +106,19 @@ export class AccountGrantTokenUseCase {
     )
       return null;
 
-    return {
+    const token = {
       characterId: key.characterId,
       accessToken: refreshed.accessToken,
       scopes: Object.freeze([...refreshed.scopes]),
     };
+    if (this.cacheAccessTokens) {
+      this.cache.set(lockKey, { revision, expiresAtMs: refreshed.expiresAt.getTime(), token });
+      if (this.cache.size > MAX_CACHED_GRANTS) {
+        const oldest = this.cache.keys().next().value;
+        if (oldest !== undefined) this.cache.delete(oldest);
+      }
+    }
+    return token;
   }
 
   private async isLive(binding: AccountSessionBinding): Promise<boolean> {

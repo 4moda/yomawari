@@ -91,6 +91,7 @@ export class SqliteAccountAuthRepository
     characterOwnerHash: string | undefined,
     oldId: SessionId | null,
     initializeNewAccount?: (accountId: AccountId, verifiedCharacter: CharacterId) => undefined,
+    retireLegacySession?: () => void,
   ): Promise<void> {
     try {
       const ownerHash = ownerProof.parse(characterOwnerHash);
@@ -103,6 +104,7 @@ export class SqliteAccountAuthRepository
         (id, created) => {
           const end = session.expiresAt.getTime();
           if (end <= this.nowMs()) throw new Error(FAILED);
+          retireLegacySession?.();
           if (created) initializeNewAccount?.(id, session.characterId);
           this.db
             .prepare(

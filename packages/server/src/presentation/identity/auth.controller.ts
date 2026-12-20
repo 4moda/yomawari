@@ -108,8 +108,12 @@ export class AuthController {
         ...(localRoster
           ? {
               beforeReplacing: (id) => localRoster.revoke(id),
-              bindVerifiedSession: (session, ownerHash) =>
-                localRoster.bindVerifiedSession(session, ownerHash),
+              ...(localRoster.saveBoundSession
+                ? { saveBoundSession: localRoster.saveBoundSession.bind(localRoster) }
+                : {
+                    bindVerifiedSession: (session, ownerHash) =>
+                      localRoster.bindVerifiedSession(session, ownerHash),
+                  }),
             }
           : {}),
       });

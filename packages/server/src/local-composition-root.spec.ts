@@ -1,4 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, rmdirSync, unlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AUTH_CALLBACK_PATH,
@@ -66,17 +69,20 @@ function ansiblexSystem(id: number, name: string): UniverseSystem {
 }
 
 function setup(
-  enabled: boolean | "switch" | "switch-settings" | "switch-ansiblex" | "switch-full" = true,
+  enabled:
+    boolean | "switch" | "switch-settings" | "switch-ansiblex" | "switch-full" | "ordinary" = true,
+  dbPath = ":memory:",
 ) {
-  const db = new DatabaseSync(":memory:");
+  const db = new DatabaseSync(dbPath);
   cleanups.push(() => {
     db.close();
   });
   const ansiblexEnabled = enabled === "switch-ansiblex" || enabled === "switch-full";
   const settingsEnabled = enabled === "switch-settings" || enabled === "switch-full";
+  const ordinary = enabled === "ordinary";
   const revoke = vi.fn<EveSso["revoke"]>().mockResolvedValue(undefined);
   const scopes = (id: number) =>
-    ansiblexEnabled && id !== 201
+    (ansiblexEnabled || ordinary) && id !== 201
       ? [ESI_SCOPE_READ_LOCATION, ...ANSIBLEX_SCOPES]
       : [ESI_SCOPE_READ_LOCATION];
   const findAnsiblex = vi.fn<AnsiblexSource["find"]>((id, token) => {
@@ -105,7 +111,7 @@ function setup(
       accessToken: `fake-access-${String(id)}`,
       characterOwnerHash: `fake-owner-${String(id)}`,
       scopes: scopes(id),
-      expiresAt: new Date(Date.now() + 60_000),
+      expiresAt: new Date(Date.now() + (ordinary ? 600_000 : 60_000)),
       refreshToken: null,
     });
   });
@@ -135,6 +141,7 @@ function setup(
     webUrl: WEB,
     secureCookies: false,
     ...(enabled === true ? { experimentalAccountRoster: true as const } : {}),
+    ...(ordinary ? { ordinaryLocalAccount: true as const } : {}),
   };
   const starMap = loadStarMap({
     formatVersion: 2,
@@ -142,13 +149,14 @@ function setup(
     universeMapBox: { width: 1, height: 1 },
     regions: [],
     constellations: [],
-    systems: ansiblexEnabled
-      ? [
-          ansiblexSystem(WEST, "West Hub"),
-          ansiblexSystem(EAST, "East Hub"),
-          ansiblexSystem(RELAY, "Relay Hub"),
-        ]
-      : [],
+    systems:
+      ansiblexEnabled || ordinary
+        ? [
+            ansiblexSystem(WEST, "West Hub"),
+            ansiblexSystem(EAST, "East Hub"),
+            ansiblexSystem(RELAY, "Relay Hub"),
+          ]
+        : [],
     stargates: [],
   });
   const container = createApiContainer(starMap, options);
@@ -223,8 +231,8 @@ async function login(app: App, code: string, existing?: string): Promise<string>
   return cookie(callback, "yomawari_session");
 }
 
-async function add(app: App, session: string) {
-  const start = await app.request(AUTH_ROSTER_PATH, {
+async function add(app: App, session: string, setup = false) {
+  const start = await app.request(setup ? `${AUTH_ROSTER_PATH}?setup=1` : AUTH_ROSTER_PATH, {
     method: "POST",
     headers: { Cookie: session, Origin: WEB },
   });
@@ -706,6 +714,217 @@ function legacySettings(db: DatabaseSync) {
     )
     .all();
 }
+
+describe("normal local host with explicit account setup", () => {
+  async function finishSetup(
+    app: App,
+    browser: string,
+    code: string,
+    attempt: Awaited<ReturnType<typeof add>>,
+  ) {
+    return app.request(`${AUTH_CALLBACK_PATH}?state=${attempt.state}&code=${code}`, {
+      headers: { Cookie: `${browser}; ${attempt.marker}` },
+    });
+  }
+
+  it("keeps the normal shell and durable shared settings, but separate character grants and browser sessions", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "yomawari-ordinary-"));
+    const dbPath = join(dir, "account.sqlite");
+    cleanups.push(() => {
+      unlinkSync(dbPath);
+      rmdirSync(dir);
+    });
+    const { app, db, findAnsiblex, refresh, revoke } = setup("ordinary", dbPath);
+    const oldA = await login(app, "alpha");
+    const oldB = await login(app, "bravo");
+    const me = async (session: string, server = app): Promise<unknown> =>
+      (await server.request(AUTH_ME_PATH, { headers: { Cookie: session } })).json();
+    expect(await me(oldA)).toMatchObject({
+      session: { characterId: 101 },
+      accountSetupAvailable: true,
+      eventStream: null,
+    });
+    expect(await me(oldA)).not.toHaveProperty("selectionGeneration");
+    expect((await settingsPut(app, oldA, 101, alphaLegacy)).status).toBe(200);
+    expect((await settingsPut(app, oldB, 102, bravoLegacy)).status).toBe(200);
+    const originals = legacySettings(db);
+
+    expect(
+      (
+        await app.request(AUTH_ROSTER_PATH, {
+          method: "POST",
+          headers: { Cookie: oldA, Origin: WEB },
+        })
+      ).status,
+    ).toBe(401);
+    const refused = await add(app, oldA, true);
+    expect(refused.state).toMatch(/^add\.setup\./);
+    expect((await finishSetup(app, oldA, "bravo", refused)).headers.get("location")).toBe(
+      `${WEB}/?addCharacter=failed`,
+    );
+    expect((await finishSetup(app, oldA, "alpha", refused)).headers.get("location")).toBe(
+      `${WEB}/?addCharacter=failed`,
+    );
+    expect(await me(oldA)).toMatchObject({
+      session: { characterId: 101 },
+      accountSetupAvailable: true,
+    });
+    expect(db.prepare("SELECT count(*) AS n FROM accounts").get()).toEqual({ n: 0 });
+    expect(legacySettings(db)).toEqual(originals);
+
+    const alpha = cookie(
+      await finishSetup(app, oldA, "alpha", await add(app, oldA, true)),
+      "yomawari_session",
+    );
+    expect(alpha).not.toBe(oldA);
+    expect(
+      (
+        await app.request(`${AUTH_ROSTER_PATH}?setup=1`, {
+          method: "POST",
+          headers: { Cookie: alpha, Origin: WEB },
+        })
+      ).status,
+    ).toBe(401);
+    expect(await me(oldA)).toMatchObject({ session: null });
+    expect(await me(alpha)).toMatchObject({
+      session: { characterId: 101 },
+      rosterAvailable: true,
+      eventStream: null,
+    });
+    expect(await me(alpha)).not.toHaveProperty("accountSetupAvailable");
+    expect(await me(alpha)).not.toHaveProperty("selectionGeneration");
+    expect((await select(app, alpha, 102, 0)).status).toBe(404);
+    await linkCharacter(app, alpha);
+    expect(await me(alpha)).toMatchObject({ session: { characterId: 101 } });
+    expect(
+      await (await app.request(AUTH_ROSTER_PATH, { headers: { Cookie: alpha } })).json(),
+    ).toEqual({
+      activeCharacterId: 101,
+      characters: [
+        { characterId: 101, characterName: "alpha" },
+        { characterId: 102, characterName: "bravo" },
+      ],
+    });
+
+    const bravo = await login(app, "bravo");
+    expect(bravo).not.toBe(alpha);
+    expect(await me(bravo)).toMatchObject({ session: { characterId: 102 }, rosterAvailable: true });
+    expect(await (await settingsGet(app, bravo, 102)).json()).toEqual(alphaLegacy);
+    expect((await settingsGet(app, alpha, 102)).status).toBe(403);
+    expect((await settingsPut(app, bravo, 102, changedDto)).status).toBe(200);
+    expect(await (await settingsGet(app, alpha, 101)).json()).toEqual(changedDto);
+    expect(await (await settingsGet(app, oldB, 102)).json()).toEqual(bravoLegacy);
+    expect(legacySettings(db)).toEqual(originals);
+
+    expect((await location(app, oldB, 102)).status).toBe(503);
+    expect((await location(app, bravo, 101)).status).toBe(403);
+    expect(await (await location(app, alpha, 101)).json()).toEqual({ systemId: 30_000_101 });
+    expect(await (await location(app, bravo, 102)).json()).toEqual({ systemId: 30_000_102 });
+    for (const [browser, id] of [
+      [alpha, 101],
+      [bravo, 102],
+    ] as const) {
+      const sync = await app.request(jumpBridgesSyncPath(toCharacterId(id)), {
+        method: "POST",
+        headers: { Cookie: browser, Origin: WEB },
+      });
+      expect(sync.status).toBe(200);
+    }
+    expect(refresh.mock.calls).toEqual([["fake-refresh-101"], ["fake-refresh-102"]]);
+    expect(findAnsiblex.mock.calls).toEqual([
+      [101, "fake-access-101"],
+      [102, "fake-access-102"],
+    ]);
+    expect(db.prepare("SELECT count(*) AS n FROM account_character_grants").get()).toEqual({
+      n: 2,
+    });
+    expect(db.prepare("SELECT count(*) AS n FROM sessions").get()).toEqual({ n: 1 });
+
+    for (const browser of [oldB, bravo]) {
+      expect(
+        (
+          await app.request(AUTH_LOGOUT_PATH, {
+            method: "DELETE",
+            headers: { Cookie: browser, Origin: WEB },
+          })
+        ).status,
+      ).toBe(204);
+      expect(await me(browser)).toMatchObject({ session: null });
+    }
+    expect(revoke).not.toHaveBeenCalled();
+    expect(await me(alpha)).toMatchObject({ session: { characterId: 101 } });
+    expect(db.prepare("SELECT count(*) AS n FROM account_character_grants").get()).toEqual({
+      n: 2,
+    });
+    const reopened = setup("ordinary", dbPath).app;
+    expect(await me(alpha, reopened)).toMatchObject({
+      session: { characterId: 101 },
+      rosterAvailable: true,
+    });
+    expect(await (await settingsGet(reopened, alpha, 101)).json()).toEqual(changedDto);
+  });
+
+  it("ignores a valid CCP response if the initiating browser logged out while it was pending", async () => {
+    const { app, db, exchangeCode } = setup("ordinary");
+    const other = await login(app, "other");
+    const old = await login(app, "alpha");
+    const attempt = await add(app, old, true);
+    const started = deferred<undefined>();
+    const result = deferred<Awaited<ReturnType<EveSso["exchangeCode"]>>>();
+    exchangeCode.mockImplementationOnce(() => {
+      started.resolve(undefined);
+      return result.promise;
+    });
+    const callback = finishSetup(app, old, "alpha", attempt);
+    await started.promise;
+    expect(
+      (
+        await app.request(AUTH_LOGOUT_PATH, {
+          method: "DELETE",
+          headers: { Cookie: old, Origin: WEB },
+        })
+      ).status,
+    ).toBe(204);
+    result.resolve({
+      characterId: toCharacterId(101),
+      characterName: "alpha",
+      characterOwnerHash: "fake-owner-101",
+      scopes: [ESI_SCOPE_READ_LOCATION],
+      refreshToken: "fresh-fake-refresh",
+    });
+    const refused = await callback;
+    expect(refused.headers.get("location")).toBe(`${WEB}/?addCharacter=failed`);
+    expect(
+      refused.headers.getSetCookie().some((value) => value.startsWith("yomawari_session=")),
+    ).toBe(false);
+    expect(db.prepare("SELECT count(*) AS n FROM accounts").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT count(*) AS n FROM account_character_grants").get()).toEqual({
+      n: 0,
+    });
+    expect(
+      await (await app.request(AUTH_ME_PATH, { headers: { Cookie: other } })).json(),
+    ).toMatchObject({ session: { characterId: 201 } });
+  });
+
+  it("rolls back legacy-session retirement when the same-character enrollment cannot save Settings", async () => {
+    const { app, db, revoke } = setup("ordinary");
+    const old = await login(app, "alpha");
+    expect((await settingsPut(app, old, 101, alphaLegacy)).status).toBe(200);
+    db.exec(`CREATE TRIGGER reject_shared_settings BEFORE INSERT ON settings
+      WHEN NEW.id LIKE 'account:%' BEGIN SELECT RAISE(ABORT, 'fixture settings rejection'); END;`);
+    const response = await finishSetup(app, old, "alpha", await add(app, old, true));
+    expect(response.headers.get("location")).toBe(`${WEB}/?addCharacter=failed`);
+    expect(
+      response.headers.getSetCookie().some((value) => value.startsWith("yomawari_session=")),
+    ).toBe(false);
+    expect(await (await settingsGet(app, old, 101)).json()).toEqual(alphaLegacy);
+    expect(db.prepare("SELECT count(*) AS n FROM accounts").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT count(*) AS n FROM account_character_grants").get()).toEqual({
+      n: 0,
+    });
+    expect(revoke).not.toHaveBeenCalled();
+  });
+});
 
 describe("explicit account Settings fixture HTTP", () => {
   it("seeds from the first verified character, even when the roster later sorts another first", async () => {
