@@ -5,11 +5,11 @@ Parameters:
   Phase:
     Type: String
     AllowedValues: [dev, prd]
-    Description: Explicit deployment phase; use the corresponding Web bucket and viewer gate.
+    Description: Explicit deployment phase; selects the shared Web bucket prefix and viewer gate.
   WebBucketRegionalDomainName:
     Type: String
     AllowedPattern: '^[a-z0-9][a-z0-9.-]*\.s3\.[a-z0-9-]+\.amazonaws\.com$'
-    Description: Regional REST endpoint of the same-Phase Web bucket, not a website endpoint.
+    Description: Regional REST endpoint of the shared Web bucket, not a website endpoint.
   ViewerHost:
     Type: String
     MaxLength: 253
@@ -89,7 +89,7 @@ Resources:
         Origins:
           - Id: web
             DomainName: !Ref WebBucketRegionalDomainName
-            OriginPath: /yomawari
+            OriginPath: !Sub "/yomawari/${Phase}"
             OriginAccessControlId: !GetAtt WebOac.Id
             S3OriginConfig:
               OriginAccessIdentity: ""
