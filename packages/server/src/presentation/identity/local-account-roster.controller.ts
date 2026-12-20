@@ -9,8 +9,8 @@ export const ADD_CHARACTER_STATE_PREFIX = "add.";
 
 export interface LocalAccountRoster {
   redirectAfterAdd(success: boolean): string;
-  hasBinding(id: SessionId): Promise<boolean>;
-  bindVerifiedSession(session: SessionMetadata): Promise<void>;
+  hasBinding(session: SessionMetadata): Promise<boolean>;
+  bindVerifiedSession(session: SessionMetadata, ownerHash: string | undefined): Promise<void>;
   revoke(id: SessionId): Promise<void>;
   start(secret: string | null): Promise<StartAddCharacterResult>;
   finish(

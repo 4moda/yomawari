@@ -93,6 +93,7 @@ function setup(
     return Promise.resolve({
       characterId: toCharacterId(id),
       characterName: code,
+      characterOwnerHash: `fake-owner-${String(id)}`,
       scopes: scopes(id),
       refreshToken: `fake-refresh-${String(id)}`,
     });
@@ -102,6 +103,7 @@ function setup(
     return Promise.resolve({
       characterId: toCharacterId(id),
       accessToken: `fake-access-${String(id)}`,
+      characterOwnerHash: `fake-owner-${String(id)}`,
       scopes: scopes(id),
       expiresAt: new Date(Date.now() + 60_000),
       refreshToken: null,
@@ -207,12 +209,16 @@ function cookie(response: Response, name: string): string {
   return line.split(";")[0] ?? "";
 }
 
-async function login(app: App, code: string, existing?: string): Promise<string> {
+async function loginCallback(app: App, code: string, existing?: string): Promise<Response> {
   const start = await app.request(AUTH_LOGIN_PATH);
   const state = new URL(start.headers.get("location") ?? "").searchParams.get("state");
-  const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=${code}&state=${state ?? ""}`, {
+  return app.request(`${AUTH_CALLBACK_PATH}?code=${code}&state=${state ?? ""}`, {
     headers: { Cookie: [cookie(start, "yomawari_login"), existing].filter(Boolean).join("; ") },
   });
+}
+
+async function login(app: App, code: string, existing?: string): Promise<string> {
+  const callback = await loginCallback(app, code, existing);
   expect(callback.status).toBe(302);
   return cookie(callback, "yomawari_session");
 }
@@ -284,6 +290,61 @@ describe("opt-in local account roster HTTP", () => {
     });
     expect(exchangeCode).toHaveBeenCalledTimes(3);
   });
+
+  it.each([true, "switch"] as const)(
+    "preserves the prior browser when verified local membership cannot be proved (%s)",
+    async (mode) => {
+      const { app, exchangeCode, db } = setup(mode);
+      const alpha = await login(app, "alpha");
+      await linkCharacter(app, alpha);
+      const original = {
+        characterId: toCharacterId(102),
+        characterName: "bravo",
+        scopes: [ESI_SCOPE_READ_LOCATION],
+        refreshToken: "fake-refresh-102",
+      };
+      const log = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      try {
+        for (const received of [
+          original,
+          { ...original, characterOwnerHash: "fake-changed-bravo" },
+        ]) {
+          exchangeCode.mockResolvedValueOnce(received);
+          const callback = await loginCallback(app, "bravo", alpha);
+          expect(callback.headers.get("location")).toBe(`${WEB}/?login=failed`);
+          expect(
+            callback.headers.getSetCookie().some((line) => line.startsWith("yomawari_session=")),
+          ).toBe(false);
+        }
+        const me = await app.request(AUTH_ME_PATH, { headers: { Cookie: alpha } });
+        expect(await me.json()).toMatchObject({
+          session: { characterId: 101 },
+          rosterAvailable: true,
+        });
+        const roster = await app.request(AUTH_ROSTER_PATH, { headers: { Cookie: alpha } });
+        expect(await roster.json()).toEqual({
+          activeCharacterId: 101,
+          characters: [
+            { characterId: 101, characterName: "alpha" },
+            { characterId: 102, characterName: "bravo" },
+          ],
+        });
+        expect(db.prepare("SELECT count(*) AS count FROM account_sessions").get()).toEqual({
+          count: 1,
+        });
+        expect(JSON.stringify(log.mock.calls)).not.toContain("fake-changed-bravo");
+        const bravo = await login(app, "bravo");
+        expect(
+          await (await app.request(AUTH_ME_PATH, { headers: { Cookie: bravo } })).json(),
+        ).toMatchObject({
+          session: { characterId: 102 },
+          rosterAvailable: true,
+        });
+      } finally {
+        log.mockRestore();
+      }
+    },
+  );
 
   it("refuses cross-origin and unbound initiation and never treats wrong, empty or replayed Add callbacks as login", async () => {
     const { app, exchangeCode } = setup();
@@ -481,6 +542,7 @@ describe("local-only canonical switch fixture HTTP", () => {
       characterName: "alpha",
       scopes: [ESI_SCOPE_READ_LOCATION],
       refreshToken: "fresh-verified-grant",
+      characterOwnerHash: "fake-owner-101",
     });
     const freshCookie = await login(app, "alpha", oldCookie);
     expect(freshCookie).not.toBe(oldCookie);
@@ -490,6 +552,7 @@ describe("local-only canonical switch fixture HTTP", () => {
       return Promise.resolve({
         characterId: toCharacterId(101),
         accessToken: "fake-access-101",
+        characterOwnerHash: "fake-owner-101",
         scopes: [ESI_SCOPE_READ_LOCATION],
         expiresAt: new Date(Date.now() + 60_000),
         refreshToken: null,
@@ -594,6 +657,7 @@ describe("local-only canonical switch fixture HTTP", () => {
       scopes: [ESI_SCOPE_READ_LOCATION],
       expiresAt: new Date(Date.now() + 60_000),
       refreshToken: "fake-rotation-101",
+      characterOwnerHash: "fake-owner-101",
     });
     expect((await pending).status).toBe(409);
     expect(fetchSystemId).not.toHaveBeenCalled();

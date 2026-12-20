@@ -15,7 +15,7 @@ const scopesSchema = z.array(z.string().min(1).regex(/^\S+$/));
 const nonempty = z.string().min(1);
 const fromOwnedGrant = `FROM account_character_grants g
   JOIN account_character_claims c ON c.character_id = g.character_id
-  WHERE c.account_id = ? AND c.character_id = ?`;
+  WHERE c.account_id = ? AND c.character_id = ? AND c.eve_owner_hash IS NOT NULL`;
 
 function scopesOf(value: unknown): readonly string[] {
   const scopes = scopesSchema.parse(value);
@@ -39,7 +39,7 @@ export class SqliteAccountGrantRepository implements AccountGrantRepository {
     return this.safe(async () => {
       const row = this.db
         .prepare(
-          `SELECT g.revision, g.scopes_json, g.protected_refresh_token
+          `SELECT g.revision, g.scopes_json, g.protected_refresh_token, c.eve_owner_hash
         ${fromOwnedGrant}`,
         )
         .get(key.accountId, key.characterId);
@@ -49,7 +49,11 @@ export class SqliteAccountGrantRepository implements AccountGrantRepository {
         await this.protector.unprotect(nonempty.parse(row.protected_refresh_token)),
       );
       if (this.readMetadata(key)?.revision !== stored.revision) return null;
-      return Object.freeze({ ...stored, refreshToken });
+      return Object.freeze({
+        ...stored,
+        refreshToken,
+        characterOwnerHash: nonempty.parse(row.eve_owner_hash),
+      });
     });
   }
 
@@ -75,7 +79,8 @@ export class SqliteAccountGrantRepository implements AccountGrantRepository {
         SET protected_refresh_token = coalesce(?, protected_refresh_token),
             scopes_json = ?, revision = ?
         WHERE character_id = ? AND revision = ? AND protected_refresh_token IS NOT NULL
-          AND EXISTS (SELECT 1 FROM account_character_claims WHERE account_id = ? AND character_id = ?)`,
+          AND EXISTS (SELECT 1 FROM account_character_claims
+            WHERE account_id = ? AND character_id = ? AND eve_owner_hash IS NOT NULL)`,
         )
         .run(
           next,

@@ -21,6 +21,7 @@ const second = {
 const pilot = {
   characterId: toCharacterId(3),
   characterName: "Pilot",
+  characterOwnerHash: "fake-owner-3",
   scopes: ["read", "map"],
   refreshToken: "synthetic-refresh-token",
 };
@@ -43,8 +44,8 @@ async function fixture(path = ":memory:") {
   const protector = { protect: vi.fn().mockResolvedValue("protected-fake") };
   const accounts = new SqliteAccountRepository(db);
   const auth = new SqliteAccountAuthRepository(db, protector, () => clock.now);
-  await accounts.create(first.accountId, toCharacterId(1));
-  await accounts.create(second.accountId, toCharacterId(2));
+  accounts.withVerifiedOwner(first.accountId, toCharacterId(1), "fake-owner-1", () => undefined);
+  accounts.withVerifiedOwner(second.accountId, toCharacterId(2), "fake-owner-2", () => undefined);
   expect(await auth.register(first, 500_000)).toBe(true);
   expect(await auth.register(second, 500_000)).toBe(true);
   return { db, auth, accounts, clock, protector };
@@ -69,7 +70,7 @@ describe("local account authorization", () => {
       characterId: toCharacterId(1),
       createdAt: new Date(100),
     });
-    await auth.seedSelection(session, null);
+    await auth.seedSelection(session, "fake-owner-1", null);
     expect(await auth.commit({ accountId: first.accountId, sessionId: session.id }, pilot)).toBe(
       "linked",
     );
@@ -200,14 +201,60 @@ describe("local account authorization", () => {
       await f.auth.commit(first, { ...pilot, refreshToken: null, characterName: "New name" }),
     ).toBe("alreadyLinked");
     expect(await f.auth.commit(second, pilot)).toBe("characterClaimed");
+    expect(await f.auth.commit(first, { ...pilot, characterOwnerHash: "fake-changed-owner" })).toBe(
+      "characterClaimed",
+    );
+    const missingProof = {
+      characterId: pilot.characterId,
+      characterName: pilot.characterName,
+      scopes: pilot.scopes,
+      refreshToken: pilot.refreshToken,
+    };
+    await expect(f.auth.commit(first, missingProof)).rejects.toThrow(
+      "Unable to read or store local account authorization.",
+    );
     expect(await f.accounts.accountOf(pilot.characterId)).toBe(first.accountId);
     expect(grant(f.db)?.character_name).toBe("Pilot");
     expect(grant(f.db)?.protected_refresh_token).toBe("protected-fake");
-    const other = { ...pilot, characterId: toCharacterId(4), refreshToken: null };
+    const other = {
+      ...pilot,
+      characterId: toCharacterId(4),
+      characterOwnerHash: "fake-owner-4",
+      refreshToken: null,
+    };
     f.protector.protect.mockClear();
     expect(await f.auth.commit(second, other)).toBe("linked");
     expect(f.protector.protect).not.toHaveBeenCalled();
     expect(grant(f.db, other.characterId)?.protected_refresh_token).toBeNull();
+  });
+
+  it("does not reopen an old preview claim or infer its owner from a later token", async () => {
+    const f = await fixture();
+    expect(await f.auth.commit(first, pilot)).toBe("linked");
+    f.db.exec("ALTER TABLE account_character_claims DROP COLUMN eve_owner_hash");
+    const upgraded = new SqliteAccountAuthRepository(f.db, f.protector, () => f.clock.now);
+    upgraded.enableSelection();
+    const returning = startSession({
+      ...pilot,
+      id: toSessionId("returning-browser"),
+      createdAt: new Date(f.clock.now),
+    });
+
+    expect(await upgraded.commit(first, pilot)).toBe("characterClaimed");
+    await expect(upgraded.bindVerifiedSession(returning, pilot.characterOwnerHash)).rejects.toThrow(
+      "Unable to read or store local account authorization.",
+    );
+    await expect(upgraded.seedSelection(returning, pilot.characterOwnerHash, null)).rejects.toThrow(
+      "Unable to read or store local account authorization.",
+    );
+    expect(await upgraded.verifiedAccountOf(returning)).toBeNull();
+    expect(await f.accounts.accountOf(pilot.characterId)).toBe(first.accountId);
+    expect(grant(f.db)?.protected_refresh_token).toBe("protected-fake");
+    expect(
+      f.db
+        .prepare("SELECT eve_owner_hash FROM account_character_claims WHERE character_id = ?")
+        .get(pilot.characterId),
+    ).toEqual({ eve_owner_hash: null });
   });
 
   it("leaves no claim or grant when protection fails or a grant write rolls back", async () => {

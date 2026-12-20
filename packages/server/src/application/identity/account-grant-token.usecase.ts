@@ -57,6 +57,7 @@ export class AccountGrantTokenUseCase {
     }
     if (
       refreshed.characterId !== key.characterId ||
+      refreshed.characterOwnerHash !== current.characterOwnerHash ||
       !refreshed.accessToken ||
       !(refreshed.expiresAt.getTime() > this.nowMs()) ||
       refreshed.scopes.some((scope) => !current.scopes.includes(scope))

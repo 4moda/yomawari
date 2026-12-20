@@ -4,6 +4,7 @@ import {
   startSession,
   type Session,
   type SessionId,
+  type SessionMetadata,
 } from "@yomawari/shared/domain/identity/session.entity";
 import type { EsiTokenUseCase } from "./esi-token.usecase";
 import {
@@ -30,6 +31,11 @@ export interface FinishLoginInput {
   /** The secret of the session cookie the browser already had, if any. */
   readonly oldSecret: string | null;
   readonly beforeReplacing?: (id: SessionId) => Promise<void>;
+  /** Local roster only. A failed binding must not replace the browser's previous session. */
+  readonly bindVerifiedSession?: (
+    session: SessionMetadata,
+    ownerHash: string | undefined,
+  ) => Promise<void>;
 }
 
 /** Fixed diagnostic reason codes for a failed login callback (never raw error messages). */
@@ -39,7 +45,8 @@ export type FinishLoginFailureReason =
   | "missing_code"
   | "invalid_grant"
   | "code_exchange_failed"
-  | "invalid_session";
+  | "invalid_session"
+  | "account_binding_failed";
 
 export type FinishLoginResult =
   | { readonly kind: "loggedIn"; readonly secret: string; readonly session: Session }
@@ -80,13 +87,22 @@ export class LoginUseCase {
       if (error instanceof InvalidSessionError) return failed("invalid_session");
       throw error;
     }
+    if (input.bindVerifiedSession) {
+      await this.sessions.put(session);
+      try {
+        await input.bindVerifiedSession(session, login.characterOwnerHash);
+      } catch {
+        await this.sessions.delete(session.id);
+        return failed("account_binding_failed");
+      }
+    }
     if (oldSecret !== null) {
       const oldId = this.secrets.idOf(oldSecret);
       await input.beforeReplacing?.(oldId);
       this.esiTokens?.evict(oldId);
       await this.sessions.delete(oldId);
     }
-    await this.sessions.put(session);
+    if (!input.bindVerifiedSession) await this.sessions.put(session);
     return { kind: "loggedIn", secret, session };
   }
 }

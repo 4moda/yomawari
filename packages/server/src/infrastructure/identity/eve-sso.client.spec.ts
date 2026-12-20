@@ -97,6 +97,20 @@ describe("EveSsoClient.startLogin", () => {
 });
 
 describe("EveSsoClient.exchangeCode", () => {
+  it("takes character ownership only from the verified signed token", async () => {
+    const owner = "synthetic-character-owner";
+    const signed = await sign({ ...claims, owner });
+    expect(await exchange(tokenFetch(signed))).toMatchObject({ characterOwnerHash: owner });
+    expect(await refresh(tokenFetch(signed))).toMatchObject({ characterOwnerHash: owner });
+
+    for (const malformed of [undefined, "", "has whitespace", 42]) {
+      const accessToken = await sign({ ...claims, owner: malformed });
+      const fetchFn = answer({ access_token: accessToken, owner, refresh_token: "refresh-1" });
+      expect(await exchange(fetchFn)).not.toHaveProperty("characterOwnerHash");
+      expect(await refresh(fetchFn)).not.toHaveProperty("characterOwnerHash");
+    }
+  });
+
   it("posts the code and verifier with Basic credentials and reads the character", async () => {
     const fetchFn = tokenFetch(await sign(claims));
 
@@ -159,7 +173,7 @@ describe("EveSsoClient.exchangeCode", () => {
 
   it("rejects an expired token and one signed by another key", async () => {
     const other = await generateKeyPair("RS256");
-    const forged = await new SignJWT(claims)
+    const forged = await new SignJWT({ ...claims, owner: "synthetic-unverified-owner" })
       .setProtectedHeader({ alg: "RS256", kid: "rs" })
       .setExpirationTime("20m")
       .sign(other.privateKey);

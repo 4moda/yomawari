@@ -1,6 +1,3 @@
-import { randomUUID } from "node:crypto";
-import { toAccountId } from "@yomawari/shared/domain/identity/account.entity";
-import type { SessionMetadata, SessionId } from "@yomawari/shared/domain/identity/session.entity";
 import { EVE_SSO_TOKEN, type EveSso } from "../application/identity/eve-sso.port";
 import type { AccountSessionReader } from "../application/identity/add-character-intent.port";
 import { AddCharacterUseCase } from "../application/identity/add-character.usecase";
@@ -31,7 +28,8 @@ export function createLocalAccountRoster(container: Container, webUrl: string): 
     sso,
     {
       async accountOf(id) {
-        return (await sessions.currentById(id)) ? storage.accountOf(id) : null;
+        const session = await sessions.currentById(id);
+        return session ? storage.verifiedAccountOf(session) : null;
       },
     },
     storage,
@@ -39,30 +37,16 @@ export function createLocalAccountRoster(container: Container, webUrl: string): 
   );
 
   return {
-    async hasBinding(id) {
-      return (await storage.accountOf(id)) !== null;
+    async hasBinding(session) {
+      return (await storage.verifiedAccountOf(session)) !== null;
     },
     redirectAfterAdd(success) {
       const url = new URL("/", webUrl);
       if (!success) url.searchParams.set("addCharacter", "failed");
       return url.href;
     },
-    async bindVerifiedSession(session: SessionMetadata): Promise<void> {
-      let accountId = await accounts.accountOf(session.characterId);
-      if (accountId === null) {
-        const generated = toAccountId(randomUUID());
-        const created = await accounts.create(generated, session.characterId);
-        accountId =
-          created === "created" ? generated : await accounts.accountOf(session.characterId);
-      }
-      if (
-        accountId === null ||
-        !(await storage.register({ accountId, sessionId: session.id }, session.expiresAt.getTime()))
-      ) {
-        throw new Error("Unable to bind verified local account session.");
-      }
-    },
-    revoke: (id: SessionId) => storage.revoke(id),
+    bindVerifiedSession: (session, ownerHash) => storage.bindVerifiedSession(session, ownerHash),
+    revoke: (id) => storage.revoke(id),
     async start(secret) {
       const session = await sessions.current(secret);
       return session ? usecase.start(session.id) : { kind: "sessionEnded" };
@@ -74,7 +58,7 @@ export function createLocalAccountRoster(container: Container, webUrl: string): 
     async roster(secret) {
       const session = await sessions.current(secret);
       if (session === null) return null;
-      const accountId = await storage.accountOf(session.id);
+      const accountId = await storage.verifiedAccountOf(session);
       if (accountId === null) return null;
       const account = await accounts.get(accountId);
       if (account === null || !account.characterIds.includes(session.characterId)) return null;

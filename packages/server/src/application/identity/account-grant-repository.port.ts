@@ -12,6 +12,8 @@ export interface AccountGrantMetadata {
 }
 
 export interface AccountGrantCredential extends AccountGrantMetadata {
+  /** Verified owner hash of this character's claim; internal to the grant refresh only. */
+  readonly characterOwnerHash: string;
   /** The plaintext stays in server-only refresh code. */
   readonly refreshToken: string;
 }
