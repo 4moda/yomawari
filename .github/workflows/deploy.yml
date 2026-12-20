@@ -500,7 +500,7 @@ jobs:
 
   dynamodb:
     name: Reconcile and verify the Phase table
-    needs: [resolve, authorize]
+    needs: [resolve, authorize, artifact, foundation]
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
     permissions:

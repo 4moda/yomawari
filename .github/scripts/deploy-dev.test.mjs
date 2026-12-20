@@ -287,10 +287,19 @@ test("sole manual entry locks the selected Phase and requires authorized paralle
   assert.match(workflow.jobs.resolve.steps[1].uses, /^actions\/checkout@/);
   assert.equal(workflow.jobs.authorize.permissions?.["id-token"], undefined);
   assert.equal(workflow.jobs.authorize.needs, "resolve");
-  for (const name of ["artifact", "dynamodb", "foundation"])
+  for (const name of ["artifact", "foundation"])
     assert.deepEqual(workflow.jobs[name].needs, ["resolve", "authorize"]);
+  assert.deepEqual(workflow.jobs.dynamodb.needs, [
+    "resolve",
+    "authorize",
+    "artifact",
+    "foundation",
+  ]);
   assert.deepEqual(workflow.jobs.function.needs, ["resolve", "artifact", "dynamodb", "foundation"]);
   assert.deepEqual(workflow.jobs.version.needs, ["resolve", "artifact", "function"]);
+  // With the default success condition, GitHub skips all three stack jobs if either prerequisite fails.
+  for (const name of ["dynamodb", "function", "version"])
+    assert.equal(workflow.jobs[name].if, undefined);
   assert.ok(Object.values(workflow.jobs).every((job) => job.concurrency === undefined));
   for (const job of Object.values(workflow.jobs).filter(
     (item) => item.permissions?.["id-token"] === "write",
@@ -745,31 +754,75 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
       },
     );
 
-    await t.test("both foundation stacks must bind the exact configured role and key", async () => {
-      const expected = role("example-foundation-role");
-      const key = "arn:aws:kms:" + region + ":" + account + ":key/" + keyId;
-      const make = (bound) => ({
-        FOUNDATION_ROLE: expected,
-        FIXTURE_KMS: stack(
-          "eve-yomawari-dev-kms-key",
-          bound,
-          {},
-          { Phase: "dev", SessionRefreshTokenKeyArn: key },
-        ),
-        FIXTURE_RUNTIME: stack(
-          "eve-yomawari-dev-iam-role-api",
-          bound,
-          { SessionRefreshTokenKeyArn: key },
-          { Phase: "dev", ApiExecutionRoleArn: role("api-role") },
-        ),
-      });
-      const valid = await run("foundation", "Read and compare the exact", make(expected));
-      assert.equal(valid.status, 0, valid.stderr);
-      assert.match(valid.outputs, new RegExp(keyId));
-      const wrong = await run("foundation", "Read and compare the exact", make(role("wrong-role")));
-      assert.notEqual(wrong.status, 0);
-      assert.equal(wrong.outputs, "");
-    });
+    await t.test(
+      "both Phases require exact original bytes and foundation evidence before stack jobs",
+      async () => {
+        for (const phase of ["dev", "prd"]) {
+          const evidence = { archives: true, keepCandidate: true, provideReceipt: true };
+          for (const [overrides, ok] of [
+            [{}, true],
+            [{ FIXTURE_CORRUPT: "api.zip" }, false],
+            [{ FIXTURE_DENY_GET: "api.zip" }, false],
+          ]) {
+            const result = await run(
+              "artifact",
+              "Read both original",
+              { PHASE: phase, ...overrides },
+              evidence,
+            );
+            assert.equal(result.status === 0, ok, phase + ": " + result.stderr);
+            assert.equal(result.outputs.includes("api-code-sha256="), ok);
+            assert.ok(
+              result.calls.every(
+                ([service, command]) => service === "s3api" && command === "get-object",
+              ),
+            );
+          }
+
+          const expected = role("example-foundation-role", phase);
+          const key = `arn:aws:kms:${region}:${account}:key/${keyId}`;
+          const kms = stack(
+            `eve-yomawari-${phase}-kms-key`,
+            expected,
+            {},
+            { Phase: phase, SessionRefreshTokenKeyArn: key },
+            true,
+            phase,
+          );
+          const runtime = (bound) =>
+            stack(
+              `eve-yomawari-${phase}-iam-role-api`,
+              bound,
+              { SessionRefreshTokenKeyArn: key },
+              { Phase: phase, ApiExecutionRoleArn: role("api-role", phase) },
+              true,
+              phase,
+            );
+          for (const [value, fallback, ok] of [
+            [runtime(expected), "absent", true],
+            [runtime(role("wrong-role", phase)), "absent", false],
+            ["", "absent", false],
+            ["", "denied", false],
+          ]) {
+            const result = await run("foundation", "Read and compare the exact", {
+              PHASE: phase,
+              FOUNDATION_ROLE: expected,
+              FIXTURE_KMS: kms,
+              FIXTURE_RUNTIME: value,
+              FIXTURE_STACK: fallback,
+            });
+            assert.equal(result.status === 0, ok, phase + ": " + result.stderr);
+            assert.equal(result.outputs.includes(`key-id=${keyId}`), ok);
+            assert.ok(
+              result.calls.every(
+                ([service, command]) =>
+                  service === "cloudformation" && command === "describe-stacks",
+              ),
+            );
+          }
+        }
+      },
+    );
 
     await t.test(
       "Function create/renew requires the exact binding and always matches loaded digest",
