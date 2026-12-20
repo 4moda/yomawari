@@ -62,9 +62,9 @@ Resources:
                 Effect: Allow
                 Action: lambda:DeleteFunction
                 Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api:*
-              - Sid: ReadVersionedApiPackage
+              - Sid: ReadApiPackage
                 Effect: Allow
-                Action: s3:GetObjectVersion
+                Action: s3:GetObject
                 Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactsBucketName}/yomawari/releases/*/api.zip
                 Condition:
                   StringEquals:
