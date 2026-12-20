@@ -134,6 +134,8 @@ Resources:
           Value: eve
         - Key: Service
           Value: yomawari
+        - Key: Phase
+          Value: !Ref Phase
 
 Outputs:
   DistributionId:
