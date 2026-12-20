@@ -1,0 +1,83 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Phase-scoped CloudFormation role to update an existing Yomawari CloudFront distribution.
+
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues: [dev, prd]
+  IncludeInfrastructureExecutionRole:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Explicit opt-in to create the infrastructure execution role only.
+  DistributionId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^([A-Z0-9]{1,32})?$"
+    Description: Literal DistributionId from the existing CloudFront stack for this Phase.
+
+Rules:
+  RequireExistingDistributionId:
+    RuleCondition: !Equals [!Ref IncludeInfrastructureExecutionRole, "true"]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref DistributionId, ""]]
+        AssertDescription: Supply the existing same-Phase CloudFront distribution ID when opting in.
+
+Conditions:
+  CreateInfrastructureExecutionRole: !Equals [!Ref IncludeInfrastructureExecutionRole, "true"]
+
+Resources:
+  InfrastructureExecutionRole:
+    Type: AWS::IAM::Role
+    Condition: CreateInfrastructureExecutionRole
+    Properties:
+      RoleName: !Sub eve-yomawari-${Phase}-infra-cfn-role
+      Description: Update one existing Yomawari CloudFront distribution through CloudFormation.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: cloudformation.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ExistingDistributionUpdate
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadExistingDistribution
+                Effect: Allow
+                Action:
+                  - cloudfront:GetDistribution
+                  - cloudfront:GetDistributionConfig
+                  - cloudfront:ListTagsForResource
+                Resource: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${DistributionId}
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/Owner: eve
+                    aws:ResourceTag/Service: yomawari
+                    aws:ResourceTag/Phase: !Ref Phase
+              # Select the existing same-Phase stack output. An untagged
+              # distribution must be bootstrapped separately; this role cannot tag.
+              # UpdateDistribution can change the whole distribution config,
+              # so only a reviewed infrastructure update may use this role.
+              - Sid: UpdateExistingDistribution
+                Effect: Allow
+                Action: cloudfront:UpdateDistribution
+                Resource: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${DistributionId}
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/Owner: eve
+                    aws:ResourceTag/Service: yomawari
+                    aws:ResourceTag/Phase: !Ref Phase
+      Tags:
+        - Key: Owner
+          Value: eve
+        - Key: Service
+          Value: yomawari
+
+Outputs:
+  InfrastructureExecutionRoleArn:
+    Condition: CreateInfrastructureExecutionRole
+    Description: ARN of the infrastructure service role for the configured distribution.
+    Value: !GetAtt InfrastructureExecutionRole.Arn
