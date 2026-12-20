@@ -333,11 +333,28 @@ jobs:
             exit 1
           fi
 
-      - name: Record publication without infrastructure details
+      - name: Record the verified publication checksums
         shell: bash
         run: |
-          printf 'Published the verified dev artifact pair for `%s` at `%s`. Not deployed.\n' \
-            "$RELEASE_TAG" "$CANDIDATE_SHA" >> "$GITHUB_STEP_SUMMARY"
+          node --input-type=module - <<'JS'
+          import { appendFile } from "node:fs/promises";
+          import { join } from "node:path";
+          import { readCandidateJson } from "./.github/scripts/validate-dev-candidate.mjs";
+
+          const { releaseTag, commitSha, api, web } = await readCandidateJson(
+            join(process.env.RUNNER_TEMP, "dev-release-publish-receipt.json"),
+          );
+          await appendFile(process.env.GITHUB_STEP_SUMMARY, [
+            `Published the verified dev artifact pair for \`${releaseTag}\` at \`${commitSha}\`.`,
+            "",
+            "Publish-time SHA256 (base64), matched against both S3 PUT responses:",
+            `- API ZIP: \`${api.checksumSha256}\``,
+            `- Web ZIP: \`${web.checksumSha256}\``,
+            "",
+            "This receipt records publication, not deployment.",
+            "",
+          ].join("\n"));
+          JS
 
       - name: Assume the separate dev Lambda staging role
         if: inputs.stage_dev_lambda
