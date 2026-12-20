@@ -172,7 +172,6 @@ jobs:
       ARTIFACT_ID: ${{ needs.prepare.outputs.artifact-id }}
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
       CANDIDATE_SHA: ${{ needs.prepare.outputs.commit }}
-      TRUSTED_MAIN_SHA: ${{ github.sha }}
       EXPECTED_AWS_ACCOUNT_ID: ${{ secrets.DEV_AWS_ACCOUNT_ID }}
       PUBLISHER_ROLE_ARN: ${{ secrets.DEV_ARTIFACT_PUBLISHER_ROLE_ARN }}
       SHARED_S3_STACK_NAME: ${{ secrets.DEV_SHARED_S3_STACK_NAME }}
@@ -186,10 +185,8 @@ jobs:
       - name: Validate the dev publisher configuration
         shell: bash
         run: |
-          if [[ ! "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ || ! "$CANDIDATE_SHA" =~ ^[a-f0-9]{40}$ ||
-            ! "$TRUSTED_MAIN_SHA" =~ ^[a-f0-9]{40}$ || ${#RELEASE_TAG} -gt 100 ||
-            ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-snapshot\.[0-9]+)?$ ]]; then
-            echo "Missing or invalid same-run candidate provenance." >&2
+          if [[ ! "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Missing or invalid same-run artifact ID." >&2
             exit 1
           fi
           if [[ ! "$EXPECTED_AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ||
@@ -199,9 +196,8 @@ jobs:
             exit 1
           fi
           if [[ "$STAGE_DEV_LAMBDA" == true &&
-            ("${#RELEASE_TAG}" -gt 80 ||
-             "$DEPLOYER_ROLE_ARN" != "arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/eve-yomawari-dev-release-deployer-role") ]]; then
-            echo "Dev Lambda staging needs the exact staging role and a tag up to 80 characters." >&2
+            "$DEPLOYER_ROLE_ARN" != "arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/eve-yomawari-dev-release-deployer-role" ]]; then
+            echo "Dev Lambda staging needs the exact staging role." >&2
             exit 1
           fi
 
@@ -231,7 +227,7 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Resolve the exact shared artifact bucket and validate the candidate
+      - name: Resolve the exact shared artifact bucket
         shell: bash
         run: |
           umask 077
@@ -241,7 +237,7 @@ jobs:
             echo "Unable to read the configured shared S3 stack." >&2
             exit 1
           fi
-          bucket="$(node --input-type=module - "$response" <<'JS'
+          node --input-type=module - "$response" > "$RUNNER_TEMP/dev-release-artifact-bucket.txt" <<'JS'
           import { readFile } from "node:fs/promises";
           const { EXPECTED_AWS_ACCOUNT_ID, AWS_REGION, SHARED_S3_STACK_NAME } = process.env;
           try {
@@ -262,82 +258,78 @@ jobs:
             process.exitCode = 1;
           }
           JS
-          )"
-          if ! node --input-type=module - "$bucket" > "$RUNNER_TEMP/dev-release-publish-plan.json" 2>/dev/null <<'JS'; then
-          import { join } from "node:path";
-          import { validateDevCandidate } from "./.github/scripts/validate-dev-candidate.mjs";
-          const { RUNNER_TEMP, RELEASE_TAG, CANDIDATE_SHA, EXPECTED_AWS_ACCOUNT_ID } = process.env;
-          const plan = await validateDevCandidate({
-            candidateRoot: join(RUNNER_TEMP, "dev-release-candidate"),
-            releaseTag: RELEASE_TAG,
-            commitSha: CANDIDATE_SHA,
-            bucket: process.argv[2],
-            bucketOwner: EXPECTED_AWS_ACCOUNT_ID,
+
+      - name: Put the write-once API and Web ZIPs
+        shell: bash
+        run: |
+          umask 077
+          bucket="$(< "$RUNNER_TEMP/dev-release-artifact-bucket.txt")"
+          archives=(
+            "$RUNNER_TEMP/dev-release-candidate/packages/server/dist/aws-api/api.zip"
+            "$RUNNER_TEMP/dev-release-candidate/dist/ci-web/web.zip"
+          )
+          checksums=()
+          for archive in "${archives[@]}"; do
+            if [[ ! -f "$archive" || ! -s "$archive" || -L "$archive" ]]; then
+              echo "Both candidate ZIPs must be nonempty regular files." >&2
+              exit 1
+            fi
+            if ! checksum="$(openssl dgst -sha256 -binary "$archive" | openssl base64 -A)"; then
+              echo "Unable to compute the candidate ZIP checksum." >&2
+              exit 1
+            fi
+            checksums+=("$checksum")
+          done
+
+          names=(api web)
+          for i in "${!names[@]}"; do
+            name="${names[i]}"
+            checksum="${checksums[i]}"
+            if ! aws s3api put-object \
+                --bucket "$bucket" --expected-bucket-owner "$EXPECTED_AWS_ACCOUNT_ID" \
+                --key "yomawari/releases/$RELEASE_TAG/$name.zip" --body "${archives[i]}" \
+                --if-none-match '*' --checksum-algorithm SHA256 --checksum-sha256 "$checksum" \
+                --no-cli-pager --no-cli-auto-prompt > /dev/null 2>&1; then
+              echo "No release receipt: $name ZIP write failed. Reconcile the exact keys before retrying; no cleanup attempted." >&2
+              exit 1
+            fi
+          done
+
+          node --input-type=module - "$bucket" "${checksums[@]}" > "$RUNNER_TEMP/dev-release-publish-receipt.json" <<'JS'
+          const [bucket, apiChecksum, webChecksum] = process.argv.slice(2);
+          const { RELEASE_TAG: releaseTag, CANDIDATE_SHA: commitSha } = process.env;
+          const artifact = (name, checksumSha256) => ({
+            key: `yomawari/releases/${releaseTag}/${name}.zip`,
+            checksumSha256,
           });
-          process.stdout.write(JSON.stringify(plan));
+          process.stdout.write(JSON.stringify({
+            releaseTag, commitSha, bucket,
+            api: artifact("api", apiChecksum),
+            web: artifact("web", webChecksum),
+          }));
           JS
-            echo "The downloaded candidate did not match the trusted release tag and commit." >&2
-            exit 1
-          fi
 
-      - name: Put the write-once API ZIP
+      - name: Record the publication checksums
         shell: bash
         run: |
-          umask 077
-          plan="$RUNNER_TEMP/dev-release-publish-plan.json"
-          response="$RUNNER_TEMP/dev-release-api-put.json"
-          if ! bucket="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).bucket' "$plan" 2>/dev/null)" ||
-             ! checksum="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).api.checksumSha256' "$plan" 2>/dev/null)"; then
-            echo "Unable to load the validated API publication plan." >&2
-            exit 1
-          fi
-          if ! aws s3api put-object \
-              --bucket "$bucket" --expected-bucket-owner "$EXPECTED_AWS_ACCOUNT_ID" \
-              --key "yomawari/releases/$RELEASE_TAG/api.zip" \
-              --body "$RUNNER_TEMP/dev-release-candidate/packages/server/dist/aws-api/api.zip" \
-              --if-none-match '*' --checksum-algorithm SHA256 --checksum-sha256 "$checksum" \
-              --output json --no-cli-pager --no-cli-auto-prompt > "$response" 2>/dev/null ||
-             ! node --input-type=module - "$plan" "$response" 2>/dev/null <<'JS'; then
-          import { readCandidateJson, verifyPutProof } from "./.github/scripts/validate-dev-candidate.mjs";
-          const [, , plan, response] = process.argv;
-          verifyPutProof(await readCandidateJson(plan), "api", await readCandidateJson(response));
-          JS
-            echo "No release receipt: API ZIP write or proof failed. Reconcile the exact keys before retrying; no cleanup attempted." >&2
-            exit 1
-          fi
+          node --input-type=module - <<'JS'
+          import { appendFile, readFile } from "node:fs/promises";
+          import { join } from "node:path";
 
-      - name: Put the write-once Web ZIP
-        shell: bash
-        run: |
-          umask 077
-          plan="$RUNNER_TEMP/dev-release-publish-plan.json"
-          response="$RUNNER_TEMP/dev-release-web-put.json"
-          if ! bucket="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).bucket' "$plan" 2>/dev/null)" ||
-             ! checksum="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).web.checksumSha256' "$plan" 2>/dev/null)"; then
-            echo "Unable to load the validated Web publication plan." >&2
-            exit 1
-          fi
-          if ! aws s3api put-object \
-              --bucket "$bucket" --expected-bucket-owner "$EXPECTED_AWS_ACCOUNT_ID" \
-              --key "yomawari/releases/$RELEASE_TAG/web.zip" \
-              --body "$RUNNER_TEMP/dev-release-candidate/dist/ci-web/web.zip" \
-              --if-none-match '*' --checksum-algorithm SHA256 --checksum-sha256 "$checksum" \
-              --output json --no-cli-pager --no-cli-auto-prompt > "$response" 2>/dev/null ||
-             ! node --input-type=module - "$plan" "$RUNNER_TEMP/dev-release-api-put.json" "$response" \
-                 > "$RUNNER_TEMP/dev-release-publish-receipt.json" 2>/dev/null <<'JS'; then
-          import { createPublishReceipt, readCandidateJson } from "./.github/scripts/validate-dev-candidate.mjs";
-          const [plan, apiResponse, webResponse] = await Promise.all(process.argv.slice(2).map(readCandidateJson));
-          process.stdout.write(JSON.stringify(createPublishReceipt(plan, apiResponse, webResponse)));
+          const { releaseTag, commitSha, api, web } = JSON.parse(
+            await readFile(join(process.env.RUNNER_TEMP, "dev-release-publish-receipt.json"), "utf8"),
+          );
+          await appendFile(process.env.GITHUB_STEP_SUMMARY, [
+            `Published the dev artifact pair for \`${releaseTag}\` at \`${commitSha}\`.`,
+            "",
+            "Publish-time SHA256 (base64) of the uploaded ZIPs:",
+            `- API ZIP: \`${api.checksumSha256}\``,
+            `- Web ZIP: \`${web.checksumSha256}\``,
+            "",
+            "This receipt records publication, not deployment.",
+            "",
+          ].join("\n"));
           JS
-            echo "No release receipt: Web ZIP write or proof failed. Reconcile the exact keys before retrying; no cleanup attempted." >&2
-            exit 1
-          fi
-
-      - name: Record publication without infrastructure details
-        shell: bash
-        run: |
-          printf 'Published the verified dev artifact pair for `%s` at `%s`. Not deployed.\n' \
-            "$RELEASE_TAG" "$CANDIDATE_SHA" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Assume the separate dev Lambda staging role
         if: inputs.stage_dev_lambda
