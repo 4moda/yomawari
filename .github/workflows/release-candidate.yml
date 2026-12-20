@@ -12,6 +12,13 @@ on:
       publish_to_s3:
         type: boolean
         default: false
+    secrets:
+      DEV_AWS_ACCOUNT_ID:
+        required: true
+      DEV_ARTIFACT_PUBLISHER_ROLE_ARN:
+        required: true
+      DEV_SHARED_S3_STACK_NAME:
+        required: true
 
 permissions:
   contents: read
