@@ -12,6 +12,9 @@ on:
       publish_to_s3:
         type: boolean
         default: false
+      bootstrap_only:
+        type: boolean
+        default: false
     secrets:
       DEV_AWS_ACCOUNT_ID:
         required: true
@@ -23,6 +26,9 @@ on:
       receipt:
         description: Original ZIP digests for the same trusted workflow run.
         value: ${{ jobs.publish.outputs.receipt }}
+      artifact-bucket:
+        description: Validated bucket used by the successful same-run publisher; not part of release.json.
+        value: ${{ jobs.publish.outputs.artifact-bucket }}
 
 permissions:
   contents: read
@@ -35,6 +41,7 @@ jobs:
       PHASE: ${{ inputs.phase }}
       RELEASE_TAG: ${{ inputs.release_tag }}
       PUBLISH_TO_S3: ${{ inputs.publish_to_s3 }}
+      BOOTSTRAP_ONLY: ${{ inputs.bootstrap_only }}
       CALLER_REPOSITORY: ${{ github.repository }}
       CALLER_REF: ${{ github.ref }}
       CALLER_EVENT: ${{ github.event_name }}
@@ -49,7 +56,12 @@ jobs:
             exit 1
           fi
           case "$CALLER_WORKFLOW_REF" in
-            4moda/yomawari/.github/workflows/prepare-dev-release-candidate.yml@refs/heads/main) ;;
+            4moda/yomawari/.github/workflows/prepare-dev-release-candidate.yml@refs/heads/main)
+              if [[ "$BOOTSTRAP_ONLY" != false ]]; then
+                echo "Only snapshot rehearsal can request first API creation." >&2
+                exit 1
+              fi
+              ;;
             4moda/yomawari/.github/workflows/rehearse-dev-snapshot.yml@refs/heads/main)
               if [[ "$PUBLISH_TO_S3" != true || ${#RELEASE_TAG} -gt 80 ||
                 ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-snapshot\.[0-9]+$ ]]; then
@@ -178,6 +190,7 @@ jobs:
     if: inputs.publish_to_s3 && inputs.phase == 'dev'
     outputs:
       receipt: ${{ steps.receipt.outputs.receipt }}
+      artifact-bucket: ${{ steps.receipt.outputs.artifact-bucket }}
     runs-on: ubuntu-latest
     environment: dev
     concurrency:
@@ -209,6 +222,17 @@ jobs:
             "$PUBLISHER_ROLE_ARN" != "arn:aws:iam::${EXPECTED_AWS_ACCOUNT_ID}:role/eve-yomawari-dev-release-publisher-role" ||
             ! "$SHARED_S3_STACK_NAME" =~ ^[A-Za-z][A-Za-z0-9-]{0,127}$ ]]; then
             echo "Set the dev AWS account, dedicated publisher role and shared S3 stack name." >&2
+            exit 1
+          fi
+
+      - name: Check the owner-selected bootstrap tag before publication
+        if: inputs.bootstrap_only
+        shell: bash
+        env:
+          ALLOWED_TAG: ${{ vars.DEV_API_BOOTSTRAP_ARTIFACT_TAG }}
+        run: |
+          if [[ "$ALLOWED_TAG" != "$RELEASE_TAG" ]]; then
+            echo "The dev Environment must designate this exact fresh snapshot before publication." >&2
             exit 1
           fi
 
@@ -311,7 +335,7 @@ jobs:
           import { appendFile, readFile } from "node:fs/promises";
           import { join } from "node:path";
 
-          const { releaseTag, commitSha, api, web } = JSON.parse(
+          const { releaseTag, commitSha, bucket, api, web } = JSON.parse(
             await readFile(join(process.env.RUNNER_TEMP, "dev-release-publish-receipt.json"), "utf8"),
           );
           const receipt = {
@@ -322,7 +346,8 @@ jobs:
               "web.zip": Buffer.from(web.checksumSha256, "base64").toString("hex"),
             },
           };
-          await appendFile(process.env.GITHUB_OUTPUT, "receipt=" + JSON.stringify(receipt) + "\n");
+          await appendFile(process.env.GITHUB_OUTPUT,
+            "receipt=" + JSON.stringify(receipt) + "\nartifact-bucket=" + bucket + "\n");
           await appendFile(process.env.GITHUB_STEP_SUMMARY, [
             `Published the dev artifact pair for \`${releaseTag}\` at \`${commitSha}\`.`,
             "",

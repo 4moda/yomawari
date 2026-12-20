@@ -4,9 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Fresh vX.Y.Z-snapshot.N tag to publish and stage (no alias or traffic changes)
+        description: Fresh vX.Y.Z-snapshot.N tag to publish (no alias or traffic changes)
         type: string
         required: true
+      bootstrap_only:
+        description: Create the first private dev API function only; do not stage a numbered version
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,6 +30,7 @@ jobs:
       phase: dev
       release_tag: ${{ inputs.release_tag }}
       publish_to_s3: true
+      bootstrap_only: ${{ inputs.bootstrap_only }}
 
   stage:
     needs: publish
@@ -36,7 +41,10 @@ jobs:
     secrets:
       DEV_AWS_ACCOUNT_ID: ${{ secrets.DEV_AWS_ACCOUNT_ID }}
       DEV_RELEASE_DEPLOYER_ROLE_ARN: ${{ secrets.DEV_RELEASE_DEPLOYER_ROLE_ARN }}
+      DEV_INFRA_DEPLOYER_ROLE_ARN: ${{ secrets.DEV_INFRA_DEPLOYER_ROLE_ARN }}
     with:
       phase: dev
       release_tag: ${{ inputs.release_tag }}
       snapshot_receipt: ${{ needs.publish.outputs.receipt }}
+      bootstrap_only: ${{ inputs.bootstrap_only }}
+      snapshot_bucket: ${{ inputs.bootstrap_only && needs.publish.outputs.artifact-bucket || '' }}

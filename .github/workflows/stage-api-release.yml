@@ -13,11 +13,21 @@ on:
         description: Internal output of the successful publisher in this run.
         type: string
         default: ""
+      bootstrap_only:
+        description: Initial dev function only, exclusively for the snapshot rehearsal caller.
+        type: boolean
+        default: false
+      snapshot_bucket:
+        description: Internal bucket output of the successful publisher in this run; bootstrap only.
+        type: string
+        default: ""
     secrets:
       DEV_AWS_ACCOUNT_ID:
         required: true
       DEV_RELEASE_DEPLOYER_ROLE_ARN:
         required: true
+      DEV_INFRA_DEPLOYER_ROLE_ARN:
+        required: false
 
 permissions:
   contents: read
@@ -37,6 +47,8 @@ jobs:
       TRUSTED_MAIN_SHA: ${{ github.sha }}
       CALLER_WORKFLOW_REF: ${{ github.workflow_ref }}
       SNAPSHOT_RECEIPT: ${{ inputs.snapshot_receipt }}
+      BOOTSTRAP_ONLY: ${{ inputs.bootstrap_only }}
+      SNAPSHOT_BUCKET: ${{ inputs.snapshot_bucket }}
     steps:
       - name: Require the protected-main dev caller
         shell: bash
@@ -49,7 +61,7 @@ jobs:
           case "$CALLER_WORKFLOW_REF" in
             4moda/yomawari/.github/workflows/stage-dev-api-release.yml@refs/heads/main)
               if [[ ${#RELEASE_TAG} -gt 80 || ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ||
-                -n "$SNAPSHOT_RECEIPT" ]]; then
+                -n "$SNAPSHOT_RECEIPT" || "$BOOTSTRAP_ONLY" != false || -n "$SNAPSHOT_BUCKET" ]]; then
                 echo "Select an immutable formal Release tag; a snapshot receipt is not accepted here." >&2
                 exit 1
               fi
@@ -57,7 +69,16 @@ jobs:
             4moda/yomawari/.github/workflows/rehearse-dev-snapshot.yml@refs/heads/main)
               if [[ ${#RELEASE_TAG} -gt 80 || ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-snapshot\.[0-9]+$ ||
                 -z "$SNAPSHOT_RECEIPT" ]]; then
-                echo "Snapshot staging requires an exact snapshot tag and the successful same-run publisher receipt." >&2
+                echo "Snapshot rehearsal requires an exact snapshot tag and the successful same-run publisher receipt." >&2
+                exit 1
+              fi
+              if [[ "$BOOTSTRAP_ONLY" == true ]]; then
+                if [[ ! "$SNAPSHOT_BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]]; then
+                  echo "First API creation needs the validated bucket output from this run's publisher." >&2
+                  exit 1
+                fi
+              elif [[ "$BOOTSTRAP_ONLY" != false || -n "$SNAPSHOT_BUCKET" ]]; then
+                echo "The publisher's bucket output is only consumed during first API creation." >&2
                 exit 1
               fi
               ;;
@@ -135,6 +156,7 @@ jobs:
 
   stage:
     name: Verify ZIPs and stage a numbered API version
+    if: ${{ !inputs.bootstrap_only }}
     needs: resolve
     runs-on: ubuntu-latest
     environment: ${{ inputs.phase }}
@@ -338,3 +360,286 @@ jobs:
           fi
           printf 'Staged API for tag %s (artifact %s, commit %s). No alias or traffic change.\n' \
             "$RELEASE_TAG" "$ARTIFACT_TAG" "$RELEASE_COMMIT" >>"$GITHUB_STEP_SUMMARY"
+
+  bootstrap:
+    name: Create and verify the first private dev API function
+    if: inputs.bootstrap_only
+    needs: resolve
+    runs-on: ubuntu-latest
+    environment: dev
+    concurrency:
+      group: dev-api-release-stage
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      ARTIFACT_TAG: ${{ needs.resolve.outputs.artifact-tag }}
+      RELEASE_COMMIT: ${{ needs.resolve.outputs.commit }}
+      API_SHA256: ${{ needs.resolve.outputs.api-sha256 }}
+      BUCKET: ${{ inputs.snapshot_bucket }}
+      EXPECTED_AWS_ACCOUNT_ID: ${{ secrets.DEV_AWS_ACCOUNT_ID }}
+      READER_ROLE_ARN: ${{ secrets.DEV_RELEASE_DEPLOYER_ROLE_ARN }}
+      INFRA_ROLE_ARN: ${{ secrets.DEV_INFRA_DEPLOYER_ROLE_ARN }}
+      AWS_REGION: ap-northeast-1
+      AWS_MAX_ATTEMPTS: "1"
+      AWS_PAGER: ""
+      AWS_CLI_AUTO_PROMPT: "off"
+      AWS_IGNORE_CONFIGURED_ENDPOINT_URLS: "true"
+    steps:
+      # The owner opts in only after binding the service role to this fresh
+      # archive. Reuse the successful publication job; never rerun its PUTs.
+      - name: Require the owner-selected first archive and exact dev configuration
+        id: configuration
+        shell: bash
+        env:
+          ALLOWED_TAG: ${{ vars.DEV_API_BOOTSTRAP_ARTIFACT_TAG }}
+          WEB_ORIGIN: ${{ vars.DEV_WEB_ORIGIN }}
+          EVE_CLIENT_ID: ${{ vars.DEV_EVE_SSO_CLIENT_ID }}
+        run: |
+          if [[ "$ALLOWED_TAG" != "$RELEASE_TAG" || "$RELEASE_TAG" != "$ARTIFACT_TAG" ||
+            ! "$EXPECTED_AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ||
+            "$READER_ROLE_ARN" != "arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/eve-yomawari-dev-release-deployer-role" ||
+            "$INFRA_ROLE_ARN" != "arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/eve-yomawari-dev-infra-deployer-role" ]]; then
+            echo "The dev Environment needs the designated exact archive, account, and both dev role ARNs." >&2
+            exit 1
+          fi
+          if [[ ! "$EVE_CLIENT_ID" =~ ^[^[:space:][:cntrl:]:]+$ ]] ||
+            ! node -e 'try {
+              const input = process.env.WEB_ORIGIN;
+              const url = new URL(input);
+              if (url.protocol !== "https:" || (input !== url.origin && input !== url.origin + "/")) process.exit(1);
+            } catch { process.exit(1); }'; then
+            echo "Set the public dev HTTPS web origin and EVE SSO client ID in the dev Environment." >&2
+            exit 1
+          fi
+          {
+            printf 'key=yomawari/releases/%s/api.zip\n' "$ARTIFACT_TAG"
+            printf 'execution-role=arn:aws:iam::%s:role/eve-yomawari-dev-infra-cfn-role\n' "$EXPECTED_AWS_ACCOUNT_ID"
+            printf 'function-arn=arn:aws:lambda:%s:%s:function:eve-yomawari-dev-api\n' "$AWS_REGION" "$EXPECTED_AWS_ACCOUNT_ID"
+            printf 'runtime-role=arn:aws:iam::%s:role/eve-yomawari-dev-api-role\n' "$EXPECTED_AWS_ACCOUNT_ID"
+          } >>"$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # Reuse release read access for the existing archive. The infra caller does not get S3 access.
+      - name: Assume dev release role for artifact reads
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ env.READER_ROLE_ARN }}
+          allowed-account-ids: ${{ env.EXPECTED_AWS_ACCOUNT_ID }}
+          role-duration-seconds: 900
+          role-session-name: yomawari-dev-bootstrap-read-${{ github.run_id }}
+          unset-current-credentials: true
+          role-chaining: false
+
+      - name: Require no dev HTTP stack and verify the owner-checked ZIP before creation
+        id: archive
+        shell: bash
+        env:
+          API_KEY: ${{ steps.configuration.outputs.key }}
+        run: |
+          umask 077
+          if ! identity="$(aws sts get-caller-identity --query Arn --output text 2>/dev/null)" ||
+            [[ "$identity" != "arn:aws:sts::$EXPECTED_AWS_ACCOUNT_ID:assumed-role/eve-yomawari-dev-release-deployer-role/yomawari-dev-bootstrap-read-$GITHUB_RUN_ID" ]]; then
+            echo "The exact dev release role was not assumed." >&2
+            exit 1
+          fi
+          http_stack=eve-yomawari-dev-apigateway-http
+          dir="$(mktemp -d "$RUNNER_TEMP/api-bootstrap-pre.XXXXXX")"
+          if AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks --stack-name "$http_stack" --no-paginate >"$dir/http.json" 2>"$dir/error" ||
+            [[ -s "$dir/http.json" ]] ||
+            ! awk -v code=ValidationError -v operation=DescribeStacks -v message="Stack with id $http_stack does not exist" \
+              -f .github/actions/apply-cloudformation-stack/match-aws-cli-error.awk "$dir/error"; then
+            echo "An existing or unverifiable dev HTTP stack blocks first API creation." >&2
+            exit 1
+          fi
+          if ! aws s3api get-object --bucket "$BUCKET" --expected-bucket-owner "$EXPECTED_AWS_ACCOUNT_ID" \
+              --key "$API_KEY" "$dir/api.zip" >/dev/null 2>&1 ||
+            [[ ! -s "$dir/api.zip" ]] ||
+            ! openssl dgst -sha256 -binary "$dir/api.zip" >"$dir/api.sha256" ||
+            [[ "$(od -An -v -tx1 "$dir/api.sha256" | tr -d ' \n')" != "$API_SHA256" ]]; then
+            echo "The actual API ZIP is missing or does not match the original publication SHA256." >&2
+            exit 1
+          fi
+          if ! digest="$(openssl base64 -A -in "$dir/api.sha256")" ||
+            [[ ! "$digest" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
+            echo "Could not convert the verified API ZIP digest to Lambda's SHA256 format." >&2
+            exit 1
+          fi
+          printf 'lambda-sha256=%s\n' "$digest" >>"$GITHUB_OUTPUT"
+
+      - name: Assume the dev infrastructure caller without chaining
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ env.INFRA_ROLE_ARN }}
+          allowed-account-ids: ${{ env.EXPECTED_AWS_ACCOUNT_ID }}
+          role-duration-seconds: 3600
+          role-session-name: yomawari-dev-bootstrap-infra-${{ github.run_id }}
+          unset-current-credentials: true
+          role-chaining: false
+
+      - name: Verify exact dev prerequisites and native absence of the target
+        shell: bash
+        env:
+          EXECUTION_ROLE: ${{ steps.configuration.outputs.execution-role }}
+          FUNCTION_ARN: ${{ steps.configuration.outputs.function-arn }}
+          RUNTIME_ROLE: ${{ steps.configuration.outputs.runtime-role }}
+          API_KEY: ${{ steps.configuration.outputs.key }}
+          WEB_ORIGIN: ${{ vars.DEV_WEB_ORIGIN }}
+          EVE_CLIENT_ID: ${{ vars.DEV_EVE_SSO_CLIENT_ID }}
+        run: |
+          umask 077
+          if ! identity="$(aws sts get-caller-identity --query Arn --output text 2>/dev/null)" ||
+            [[ "$identity" != "arn:aws:sts::$EXPECTED_AWS_ACCOUNT_ID:assumed-role/eve-yomawari-dev-infra-deployer-role/yomawari-dev-bootstrap-infra-$GITHUB_RUN_ID" ]]; then
+            echo "The exact dev infrastructure caller was not assumed." >&2
+            exit 1
+          fi
+          stack=eve-yomawari-dev-lambda-function-api
+          dir="$(mktemp -d "$RUNNER_TEMP/api-bootstrap-plan.XXXXXX")"
+          matcher=.github/actions/apply-cloudformation-stack/match-aws-cli-error.awk
+          if AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks --stack-name "$stack" --no-paginate >"$dir/result" 2>"$dir/error" ||
+            [[ -s "$dir/result" ]] ||
+            ! awk -v code=ValidationError -v operation=DescribeStacks -v message="Stack with id $stack does not exist" \
+              -f "$matcher" "$dir/error"; then
+            echo "The dev API stack already exists or absence could not be confirmed. Inspect CloudFormation; do not republish." >&2
+            exit 1
+          fi
+          if AWS_CLI_ERROR_FORMAT=legacy aws lambda get-function-configuration --function-name "$FUNCTION_ARN" \
+            --query FunctionArn --output text >"$dir/result" 2>"$dir/error" ||
+            [[ -s "$dir/result" ]] ||
+            ! awk -v code=ResourceNotFoundException -v operation=GetFunctionConfiguration -f "$matcher" "$dir/error"; then
+            echo "The dev API function already exists or absence could not be confirmed. No create was attempted." >&2
+            exit 1
+          fi
+
+          # Scope all prerequisite reads to one exact Phase stack; never list stacks.
+          read_phase_stack() {
+            local name="$1" prefix="arn:aws:cloudformation:$AWS_REGION:$EXPECTED_AWS_ACCOUNT_ID:stack/$1/"
+            if ! aws cloudformation describe-stacks --stack-name "$name" --no-paginate --output json 2>/dev/null |
+              jq -eacs --arg name "$name" --arg prefix "$prefix" '
+                select(length == 1) | .[0] | select(.NextToken == null) |
+                .Stacks | select(length == 1) | .[0] |
+                select(.StackName == $name and (.StackId | startswith($prefix) and
+                  (ltrimstr($prefix) | test("\\A[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\\z"))) and
+                  (.StackStatus == "CREATE_COMPLETE" or .StackStatus == "UPDATE_COMPLETE" or .StackStatus == "UPDATE_ROLLBACK_COMPLETE") and
+                  ([.Parameters[]? | select(.ParameterKey == "Phase") | .ParameterValue] == ["dev"]) and
+                  ([.Outputs[]? | select(.OutputKey == "Phase") | .OutputValue] == ["dev"]) and
+                  ([.Tags[]? | select(.Key == "Owner") | .Value] == ["eve"]) and
+                  ([.Tags[]? | select(.Key == "Service") | .Value] == ["yomawari"]) and
+                  ([.Tags[]? | select(.Key == "Phase") | .Value] == ["dev"]))' 2>/dev/null; then
+              printf 'Could not verify the exact stable dev prerequisite stack %s.\n' "$name" >&2
+              return 1
+            fi
+          }
+          if ! table="$(read_phase_stack eve-yomawari-dev-dynamodb-table)" ||
+            ! kms="$(read_phase_stack eve-yomawari-dev-kms-key)" ||
+            ! runtime="$(read_phase_stack eve-yomawari-dev-iam-role-api)"; then
+            exit 1
+          fi
+          table_name=eve-yomawari-dev-table
+          table_arn="arn:aws:dynamodb:$AWS_REGION:$EXPECTED_AWS_ACCOUNT_ID:table/$table_name"
+          foundation_role="$(jq -r '.RoleARN // empty' <<<"$kms")"
+          key_arn="$(jq -r '[.Outputs[] | select(.OutputKey == "SessionRefreshTokenKeyArn") | .OutputValue] | select(length == 1) | .[0]' <<<"$kms")"
+          if [[ ! "$key_arn" =~ ^arn:aws:kms:$AWS_REGION:$EXPECTED_AWS_ACCOUNT_ID:key/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] ||
+            ! jq -e --arg name "$table_name" --arg arn "$table_arn" --arg role "$EXECUTION_ROLE" '
+              .RoleARN == $role and
+              ([.Outputs[] | select(.OutputKey == "TableName") | .OutputValue] == [$name]) and
+              ([.Outputs[] | select(.OutputKey == "TableArn") | .OutputValue] == [$arn])' <<<"$table" >/dev/null ||
+            [[ ! "$foundation_role" =~ ^arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/[A-Za-z0-9_+=,.@/-]+$ ]] ||
+            ! jq -e --arg role "$RUNTIME_ROLE" --arg key "$key_arn" --arg foundation "$foundation_role" '
+              .RoleARN == $foundation and
+              ([.Outputs[] | select(.OutputKey == "ApiExecutionRoleArn") | .OutputValue] == [$role]) and
+              ([.Parameters[] | select(.ParameterKey == "SessionRefreshTokenKeyArn") | .ParameterValue] == [$key])' <<<"$runtime" >/dev/null; then
+            echo "The dev table, KMS key and runtime role must match the exact prerequisite Outputs." >&2
+            exit 1
+          fi
+
+          jq -n --arg origin "$WEB_ORIGIN" --arg client "$EVE_CLIENT_ID" --arg table "$table_name" \
+            --arg kms "$key_arn" --arg bucket "$BUCKET" --arg key "$API_KEY" '
+            {Phase:"dev", WebOrigin:$origin, EveSsoClientId:$client, DynamoDbTableName:$table,
+             SessionRefreshTokenKeyArn:$kms, ArtifactsBucketName:$bucket, ApiPackageS3Key:$key} |
+            to_entries | map({ParameterKey:.key, ParameterValue:.value})' >"$RUNNER_TEMP/api-bootstrap-parameters.json"
+
+      - name: Create only the initial dev API function and log group
+        id: create-api
+        uses: ./.github/actions/apply-cloudformation-stack
+        with:
+          operation: create
+          stack: eve-yomawari-dev-lambda-function-api
+          role-arn: ${{ steps.configuration.outputs.execution-role }}
+          resource-types: '["AWS::Lambda::Function","AWS::Logs::LogGroup"]'
+          parameters-file: ${{ runner.temp }}/api-bootstrap-parameters.json
+          template-file: infra/ph/lambda-function-api.template.yaml
+          create-tags: >-
+            [{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"dev"}]
+          preserve-failed-create: "true"
+          output-keys: '["Phase","ApiFunctionArn","ExpectedExecutionRoleArn"]'
+
+      - name: Match created stack, runtime role, and Lambda's loaded ZIP digest
+        shell: bash
+        env:
+          STACK_ID: ${{ steps.create-api.outputs.stack-id }}
+          OUTCOME: ${{ steps.create-api.outputs.outcome }}
+          BOUND_ROLE: ${{ steps.create-api.outputs.role-arn }}
+          API_OUTPUTS: ${{ steps.create-api.outputs.stack-outputs }}
+          EXECUTION_ROLE: ${{ steps.configuration.outputs.execution-role }}
+          FUNCTION_ARN: ${{ steps.configuration.outputs.function-arn }}
+          RUNTIME_ROLE: ${{ steps.configuration.outputs.runtime-role }}
+          LAMBDA_SHA256: ${{ steps.archive.outputs.lambda-sha256 }}
+        run: |
+          prefix="arn:aws:cloudformation:$AWS_REGION:$EXPECTED_AWS_ACCOUNT_ID:stack/eve-yomawari-dev-lambda-function-api/"
+          if [[ "$OUTCOME" != created || "$BOUND_ROLE" != "$EXECUTION_ROLE" ||
+            ! "$STACK_ID" =~ ^$prefix[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ||
+            ! "$LAMBDA_SHA256" =~ ^[A-Za-z0-9+/]{43}=$ ]] ||
+            ! jq -e --arg fn "$FUNCTION_ARN" --arg role "$RUNTIME_ROLE" '
+              .Phase == "dev" and .ApiFunctionArn == $fn and .ExpectedExecutionRoleArn == $role' <<<"$API_OUTPUTS" >/dev/null; then
+            echo "The created stack and expected dev bindings do not match. Inspect CloudFormation before continuing." >&2
+            exit 1
+          fi
+          if ! aws lambda get-function-configuration --function-name "$FUNCTION_ARN" \
+            --query '{arn:FunctionArn,role:Role,state:State,digest:CodeSha256}' --output json 2>/dev/null |
+            jq -e --arg fn "$FUNCTION_ARN" --arg role "$RUNTIME_ROLE" --arg sha "$LAMBDA_SHA256" '
+              .arn == $fn and .role == $role and .state == "Active" and .digest == $sha' >/dev/null; then
+            echo "Lambda did not report an active function with the exact runtime role and ZIP SHA256. Do not stage a version or enable traffic." >&2
+            exit 1
+          fi
+
+      - name: Reassume dev release role for the post-create artifact read
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ env.READER_ROLE_ARN }}
+          allowed-account-ids: ${{ env.EXPECTED_AWS_ACCOUNT_ID }}
+          role-duration-seconds: 900
+          role-session-name: yomawari-dev-bootstrap-post-${{ github.run_id }}
+          unset-current-credentials: true
+          role-chaining: false
+
+      - name: Re-read the owner-checked ZIP and complete the private rehearsal
+        shell: bash
+        env:
+          API_KEY: ${{ steps.configuration.outputs.key }}
+        run: |
+          umask 077
+          if ! identity="$(aws sts get-caller-identity --query Arn --output text 2>/dev/null)" ||
+            [[ "$identity" != "arn:aws:sts::$EXPECTED_AWS_ACCOUNT_ID:assumed-role/eve-yomawari-dev-release-deployer-role/yomawari-dev-bootstrap-post-$GITHUB_RUN_ID" ]]; then
+            echo "The exact dev release role was not assumed for re-verification." >&2
+            exit 1
+          fi
+          dir="$(mktemp -d "$RUNNER_TEMP/api-bootstrap-post.XXXXXX")"
+          if ! aws s3api get-object --bucket "$BUCKET" --expected-bucket-owner "$EXPECTED_AWS_ACCOUNT_ID" \
+              --key "$API_KEY" "$dir/api.zip" >/dev/null 2>&1 ||
+            [[ ! -s "$dir/api.zip" ]] ||
+            [[ "$(sha256sum "$dir/api.zip" | cut -d ' ' -f 1)" != "$API_SHA256" ]]; then
+            echo "The API ZIP changed or could not be re-verified after create. Do not stage a version or enable traffic." >&2
+            exit 1
+          fi
+          printf 'Created the private dev API for %s (commit %s). Verified Lambda and S3 ZIP SHA256. No invocation, Version, alias or traffic change.\n' \
+            "$ARTIFACT_TAG" "$RELEASE_COMMIT" >>"$GITHUB_STEP_SUMMARY"
