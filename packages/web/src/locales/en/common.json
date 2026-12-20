@@ -355,7 +355,6 @@
     "preferenceSaved": "Preference saved.",
     "preferenceUnconfirmed": "Could not confirm the save. Showing the preference currently stored.",
     "preferenceUnavailable": "Could not read the saved preference.",
-    "previewAnsiblexUnconfirmed": "Could not confirm the sync. Showing saved links when available.",
     "switchLocationChecking": "Checking the selected character’s location…",
     "switchLocationUnavailable": "Could not load the selected character’s location.",
     "settings": "Settings",
@@ -380,15 +379,13 @@
   "settings": {
     "ansiblex": {
       "title": "Ansiblex jump bridges",
-      "help": "Import links from Ansiblex structures this character can find and read in EVE.",
+      "help": "Show Ansiblex links from systems your alliance controls on the map.",
       "sync": "Sync from ESI",
-      "loading": "Loading saved links…",
       "syncing": "Checking ESI…",
       "synced": "Jump bridges synced.",
       "syncedEmpty": "Sync complete: no jump bridges found.",
-      "error": "Could not verify the jump bridges. Saved links were not changed.",
-      "signIn": "Sign in again to allow Ansiblex sync.",
-      "empty": "No saved jump bridges."
+      "error": "Could not confirm the sync.",
+      "signIn": "Sign in again to allow Ansiblex sync."
     },
     "title": "Settings",
     "documentTitle": "Settings – Intel Deck",

@@ -18,8 +18,8 @@ interface ReportFeedProps {
   explainPersonalization?: boolean;
   /** Every system by id; null while the universe file is not there. */
   systems: ReadonlyMap<number, FeedSystem> | null;
-  /** Jumps from where the character is, by system id; null while they cannot be counted. */
-  distances: ReadonlyMap<number, number> | null;
+  /** Jumps by system id. Undefined while locating, null when distances are unavailable. */
+  distances: ReadonlyMap<number, number> | null | undefined;
   /** The character's system has no stargates (J-space): why there are no jumps. */
   noGates?: boolean;
   /** A row was clicked. */
@@ -119,10 +119,12 @@ export const ReportFeed = memo(function ReportFeed({
   const { blockedUntil } = state;
   const { records } = state;
   const isKnown = (id: number) => systems?.has(id) === true;
-  const entries = feedEntries(reports, records, isKnown, distances, filter);
+  const waiting =
+    distances === undefined && (filter.maxJumps !== null || filter.sort === "nearest");
+  const entries = waiting ? [] : feedEntries(reports, records, isKnown, distances ?? null, filter);
   // All that could be listed: the systems with a kill or intel.
   const everything = { ...filter, kind: "all" as const };
-  const total = feedEntries(reports, records, isKnown, null, everything).length;
+  const total = waiting ? 0 : feedEntries(reports, records, isKnown, null, everything).length;
 
   const note = (text: string, alert = false) => (
     <p className={styles.note} role={alert ? "alert" : "status"}>
@@ -150,7 +152,8 @@ export const ReportFeed = memo(function ReportFeed({
       </div>
       <ReportFeedControls filter={filter} onChange={onFilterChange} located={distances !== null} />
       {blockedUntil !== null && note(t("feed.blocked", { time: clockTime(blockedUntil) }), true)}
-      {!loaded && blockedUntil === null && note(t(failed ? "feed.failed" : "feed.loading"), failed)}
+      {(!loaded || waiting) && blockedUntil === null && !failed && note(t("feed.loading"))}
+      {!loaded && blockedUntil === null && failed && note(t("feed.failed"), true)}
       {loaded && failed && blockedUntil === null && note(t("feed.stale"), true)}
       {state.intelFailed && note(t("feed.intelFailed"), true)}
       {historyFrom !== null && note(t("feed.collecting", { count: ageMinutes(historyFrom, now) }))}
@@ -186,7 +189,8 @@ export const ReportFeed = memo(function ReportFeed({
               })}
             </ul>
           ) : (
-            loaded && (
+            loaded &&
+            !waiting && (
               <>
                 <p className={styles.line}>
                   {t(

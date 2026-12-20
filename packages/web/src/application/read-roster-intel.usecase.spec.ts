@@ -72,6 +72,7 @@ it("filters before opening and returns one jointly attributed report with increm
   const first = {
     kind: "ok",
     newlyAppendedIds: [],
+    lateObserverAppends: [],
     reports: [
       {
         id: 1,
@@ -98,6 +99,7 @@ it("filters before opening and returns one jointly attributed report with increm
   expect(await scan()).toEqual({
     kind: "ok",
     newlyAppendedIds: [2],
+    lateObserverAppends: [],
     reports: [
       {
         id: 2,
@@ -127,19 +129,26 @@ it("pairs repetitions by occurrence and adds late attribution without replacing 
   files.set(bravo, bytes(b));
   expect(await scan()).toMatchObject({
     kind: "ok",
+    newlyAppendedIds: [],
+    lateObserverAppends: [], // A matching line in a newly discovered file is still a baseline.
     reports: [
       { id: 1, observerIds: [90000001, 90000002] },
       { id: 2, observerIds: [90000001] },
     ],
   });
   files.set(bravo, bytes(b + line + "\r\n"));
-  expect(await scan()).toMatchObject({
+  const appended = await scan();
+  expect(appended).toMatchObject({
     kind: "ok",
+    newlyAppendedIds: [],
+    lateObserverAppends: [{ eventId: 2, observerId: 90000002 }],
     reports: [
       { id: 1, observerIds: [90000001, 90000002] },
       { id: 2, observerIds: [90000001, 90000002] },
     ],
   });
+  expect(JSON.stringify(appended)).not.toMatch(/Private Speaker|PRIVATE-BODY|"key"/);
+  expect(await scan()).toMatchObject({ kind: "ok", lateObserverAppends: [] });
 });
 
 it("does not combine distinct exact authors, contents or verified channel identities", async () => {
@@ -244,7 +253,12 @@ it("bounds retained stream history and drops expired rows on the next explicit r
   if (first.kind === "ok") expect(first.reports).toHaveLength(50);
   expect(await scan()).toEqual(first);
   current += 16 * 60_000;
-  expect(await scan()).toEqual({ kind: "ok", reports: [], newlyAppendedIds: [] });
+  expect(await scan()).toEqual({
+    kind: "ok",
+    reports: [],
+    newlyAppendedIds: [],
+    lateObserverAppends: [],
+  });
 });
 
 it("reads only the capped header and latest complete tail of a large eligible file", async () => {

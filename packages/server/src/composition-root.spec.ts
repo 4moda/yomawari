@@ -612,6 +612,11 @@ describe("Ansiblex partial visibility characterization (#48)", () => {
             }),
         },
       };
+      const pilotInfo = () => Response.json({ corporation_id: 1, alliance_id: 42 });
+      const sovereignty = () =>
+        Response.json(
+          [30000142, 30000144, 30000145].map((system_id) => ({ system_id, alliance_id: 42 })),
+        );
       const structure = (solar_system_id: number, name: string) =>
         Response.json({ type_id: 35841, solar_system_id, name });
       const fetch = vi
@@ -621,9 +626,13 @@ describe("Ansiblex partial visibility characterization (#48)", () => {
         .mockResolvedValueOnce(structure(30000142, "Jita » Niyabainen - Beta"))
         .mockResolvedValueOnce(structure(30000144, "Perimeter » Niyabainen - Gamma"))
         .mockResolvedValueOnce(structure(30000145, "Niyabainen » Perimeter - Delta"))
+        .mockResolvedValueOnce(pilotInfo())
+        .mockResolvedValueOnce(sovereignty())
         // The search silently omits both a reverse-side structure and a previously saved pair.
         .mockResolvedValueOnce(Response.json({ structure: [101] }))
-        .mockResolvedValueOnce(structure(30000145, "Niyabainen » Jita - Alpha"));
+        .mockResolvedValueOnce(structure(30000145, "Niyabainen » Jita - Alpha"))
+        .mockResolvedValueOnce(pilotInfo())
+        .mockResolvedValueOnce(sovereignty());
       const container = createApiContainer(starMap, scopedAuth);
       container.register(ANSIBLEX_SOURCE_TOKEN, { useValue: new EsiAnsiblexClient(fetch) });
       const app = createApiApp(container, scopedAuth);
@@ -651,12 +660,17 @@ describe("Ansiblex partial visibility characterization (#48)", () => {
       expect(partialBody.bridges).toEqual([{ from: first.from, to: first.to }]);
       expect(typeof partialBody.lastVerifiedSyncAtMs).toBe("number");
 
-      expect(fetch).toHaveBeenCalledTimes(7);
-      const partialReads = fetch.mock.calls.slice(5).map(([url]) => {
+      expect(fetch).toHaveBeenCalledTimes(11);
+      const partialReads = fetch.mock.calls.slice(7).map(([url]) => {
         if (typeof url !== "string") throw new Error("Expected an ESI URL");
         return new URL(url).pathname;
       });
-      expect(partialReads).toEqual(["/characters/90000001/search", "/universe/structures/101"]);
+      expect(partialReads).toEqual([
+        "/characters/90000001/search",
+        "/universe/structures/101",
+        "/characters/90000001",
+        "/sovereignty/map",
+      ]);
 
       for (const missingDetail of [
         Response.json({ error: "Synthetic forbidden" }, { status: 403 }),
@@ -666,6 +680,8 @@ describe("Ansiblex partial visibility characterization (#48)", () => {
           .mockResolvedValueOnce(Response.json({ structure: [101, 102] }))
           .mockResolvedValueOnce(structure(30000145, "Niyabainen » Jita - Alpha"))
           .mockResolvedValueOnce(missingDetail);
+        if (missingDetail.ok)
+          fetch.mockResolvedValueOnce(pilotInfo()).mockResolvedValueOnce(sovereignty());
         expect((await sync()).status).toBe(503);
         expect(await (await list()).json()).toEqual({ bridges: [first] });
         expect(row()).toEqual(partialRow);

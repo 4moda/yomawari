@@ -22,8 +22,7 @@ import { useUniverse, type UniverseState } from "../hooks/use-universe.hook";
 import { SharedSettingsPreview } from "../molecules/shared-settings-preview.component";
 import { AutoAnsiblexPreview } from "../organisms/auto-ansiblex-preview.component";
 import type { AutoAnsiblexStatus } from "../hooks/use-auto-ansiblex.hook";
-import { AnsiblexSettingsPanel } from "../organisms/ansiblex-settings.component";
-import { useJumpBridgesApi } from "../providers/jump-bridges-api.provider";
+import { AnsiblexSettings } from "../organisms/ansiblex-settings.component";
 import { AccountStatus } from "../molecules/account-status.component";
 import { LocalLatestSnapshot } from "../organisms/local-latest-snapshot.component";
 import { RosterLatestFeed } from "../organisms/roster-latest-feed.component";
@@ -186,7 +185,10 @@ export function AccountSwitchPilotPage({
       {autoAnsiblex === undefined ? (
         selectionVerified &&
         characterAnsiblex && (
-          <PilotAnsiblex key={`ansiblex:${String(generation)}`} characterId={session.characterId} />
+          <AnsiblexSettings
+            key={`ansiblex:${String(generation)}`}
+            characterId={session.characterId}
+          />
         )
       ) : (
         <AutoAnsiblexPreview status={autoAnsiblex} />
@@ -423,7 +425,7 @@ function SyntheticMapAndFeed({ session, location }: PreviewLocationProps) {
           <ReportFeed
             reports={reports}
             systems={PILOT_SYSTEMS}
-            distances={distances}
+            distances={location.kind === "waiting" ? undefined : distances}
             explainPersonalization={false}
             filter={filter}
             onFilterChange={changeFilter}
@@ -522,21 +524,6 @@ function PreviewMap({
   );
 }
 
-const ignorePilotSync = () => {};
-
-function PilotAnsiblex({ characterId }: { readonly characterId: number }) {
-  const api = useJumpBridgesApi();
-  return (
-    <AnsiblexSettingsPanel
-      characterId={characterId}
-      onSynced={ignorePilotSync}
-      api={api}
-      names={PILOT_SYSTEM_NAMES}
-      reconcileOnFailure
-    />
-  );
-}
-
 const REGION = 1;
 const CONSTELLATION = 1;
 const ALPHA = 30000142; // Fake ESI returns this for Test Pilot.
@@ -581,8 +568,6 @@ const PILOT_UNIVERSE: UniverseFile = {
   ],
 };
 const PILOT_SYSTEMS = new Map(PILOT_UNIVERSE.systems.map((value) => [value.id, value]));
-
-const PILOT_SYSTEM_NAMES = new Map(PILOT_UNIVERSE.systems.map(({ id, name }) => [id, name]));
 
 function sample(id: number, systemId: number, at: number): KillRecord {
   return {

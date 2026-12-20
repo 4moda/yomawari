@@ -7,7 +7,7 @@
 | 星系 | `SolarSystem` | EVE の星系。SDE から読む |
 | SDE の版 | `SdeVersion` | 地図を作った SDE の `buildNumber` と、出た日時（UTC） |
 | ゲート | `Connection`（種類 `stargate`） | 隣の星系へつながる門。SDE の `mapStargates` から読む |
-| Ansiblex | `Connection`（種類 `jumpBridge`） / `JumpBridgeSet` | 利用者やグループが登録する、2つの k-space 星系をつなぐ橋と、持ち主ごとのその集まり |
+| Ansiblex | `Connection`（種類 `jumpBridge`） / `JumpBridgeSet` | 発進星系を領有するアライアンスの所属キャラが利用対象となる k-space 星系間の橋と、キャラ別の検出結果 |
 | つながり | `Connection` | 2つの星系の間の双方向のジャンプ。種類（`ConnectionKind`）はゲート（`stargate`）か Ansiblex（`jumpBridge`） |
 | ルート | `Route` | 出発地から目的地までの星系の並び。出発地と *Hop* の並びで持つ |
 | ジャンプ | `Hop` | 隣の星系への1回のジャンプ。行き先と、つながりの種類（ゲートか Ansiblex）を持つ |

@@ -8,8 +8,15 @@ const bravo = 90000002;
 const settingsPath = (id: number) => `/api/v1/characters/${String(id)}/settings`;
 const syncPath = (id: number) => `/api/v1/characters/${String(id)}/jump-bridges/sync`;
 const selectPath = "/api/v1/sessions/current/active-character";
-const alphaBridge = /West Anchor.*West Haven/;
-const bravoBridge = /East Anchor.*East Spur/;
+const alphaBridge = [{ from: 30000142, to: 30000143, kind: "jumpBridge" }];
+const bravoBridge = [{ from: 30002187, to: 30002189, kind: "jumpBridge" }];
+
+async function saved(page: Page, id: number): Promise<unknown> {
+  const response = await page.request.get(`/api/v1/characters/${String(id)}/jump-bridges`);
+  expect(response.ok()).toBe(true);
+  return response.json();
+}
+
 const remainingSettings = {
   intelChannels: ["Fixture example"],
   watchRange: 4,
@@ -39,11 +46,10 @@ test("shares only the saved preference, preserves each pilot's Ansiblex, and dis
   test.skip(!enabled, "Requires the opt-in account preference and Ansiblex fixture");
   if (!baseURL) throw new Error("Expected the isolated preview origin");
   const localOrigin = new URL(baseURL).origin;
-  await page
-    .context()
-    .route(/^https?:/, (route) =>
-      new URL(route.request().url()).origin === localOrigin ? route.continue() : route.abort(),
-    );
+  await page.context().route(
+    (url) => /^https?:$/.test(url.protocol) && url.origin !== localOrigin,
+    (route) => route.abort(),
+  );
   const requests: { method: string; path: string }[] = [];
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
@@ -79,7 +85,7 @@ test("shares only the saved preference, preserves each pilot's Ansiblex, and dis
 
   await sync.click();
   await expect(bridges.getByRole("status")).toHaveText("Jump bridges synced.");
-  await expect(bridges.getByRole("listitem")).toHaveText(alphaBridge);
+  expect(await saved(page, alpha)).toMatchObject({ bridges: alphaBridge });
   await test.step("applies a verified zero and preserves the restored list on an upstream error", async () => {
     const empty = page.waitForResponse(
       (response) => new URL(response.url()).pathname === syncPath(alpha),
@@ -87,18 +93,20 @@ test("shares only the saved preference, preserves each pilot's Ansiblex, and dis
     await sync.click();
     expect((await empty).status()).toBe(200);
     await expect(bridges.getByRole("status")).toHaveText("Sync complete: no jump bridges found.");
-    await expect(bridges.getByText(/no saved jump bridges/i)).toBeVisible();
+    expect(await saved(page, alpha)).toMatchObject({ bridges: [] });
     await expect(bridges.getByRole("listitem")).toHaveCount(0);
 
     await sync.click();
-    await expect(bridges.getByRole("listitem")).toHaveText(alphaBridge);
+    await expect(bridges.getByRole("status")).toHaveText("Jump bridges synced.");
+    await expect(bridges.getByRole("listitem")).toHaveCount(0);
+    expect(await saved(page, alpha)).toMatchObject({ bridges: alphaBridge });
     const rejected = page.waitForResponse(
       (response) => new URL(response.url()).pathname === syncPath(alpha),
     );
     await sync.click();
     expect((await rejected).status()).toBe(503);
     await expect(bridges.getByRole("status")).toContainText("Could not confirm the sync");
-    await expect(bridges.getByRole("listitem")).toHaveText(alphaBridge);
+    expect(await saved(page, alpha)).toMatchObject({ bridges: alphaBridge });
   });
 
   const finished = gate();
@@ -157,10 +165,12 @@ test("shares only the saved preference, preserves each pilot's Ansiblex, and dis
     await expect(page.getByText("Could not load the selected character’s location.")).toBeVisible();
     await expect(option).toBeVisible();
     await expect(option).not.toBeChecked();
-    await expect(bridges.getByText(/no saved jump bridges/i)).toBeVisible();
+    expect(await saved(page, bravo)).toMatchObject({ bridges: [] });
     await expect(bridges.getByRole("listitem")).toHaveCount(0);
     await sync.click();
-    await expect(bridges.getByRole("listitem")).toHaveText(bravoBridge);
+    await expect(bridges.getByRole("status")).toHaveText("Jump bridges synced.");
+    await expect(bridges.getByRole("listitem")).toHaveCount(0);
+    expect(await saved(page, bravo)).toMatchObject({ bridges: bravoBridge });
 
     const before = requests.length;
     let committedSettings: number | undefined;
@@ -192,12 +202,12 @@ test("shares only the saved preference, preserves each pilot's Ansiblex, and dis
     await page.getByRole("button", { name: "Switch to Test Pilot" }).click();
     await expect(a).toBeFocused();
     await expect(option).toBeChecked();
-    await expect(bridges.getByRole("listitem")).toHaveText(alphaBridge);
+    expect(await saved(page, alpha)).toMatchObject({ bridges: alphaBridge });
   } finally {
     release.open();
   }
   await finished.promise;
-  await expect(bridges.getByRole("listitem")).toHaveText(alphaBridge);
+  expect(await saved(page, alpha)).toMatchObject({ bridges: alphaBridge });
   await expect(bridges.getByRole("status")).not.toContainText("Jump bridges synced");
   expect((await sessionCookie(page)) === initialCookie).toBe(true);
   const allowed = [

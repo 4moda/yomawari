@@ -8,10 +8,7 @@ async function visibility(page: Page, state: DocumentVisibilityState) {
   }, state);
 }
 
-test("automatically reads a monitored pilot without actor or Feed changes and pauses when unavailable", async ({
-  page,
-  baseURL,
-}) => {
+async function openRosterPreview(page: Page, baseURL: string | undefined) {
   test.skip(
     ![
       "YOMAWARI_E2E_ACCOUNT_INTEL",
@@ -41,32 +38,11 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
   );
   await page.getByRole("button", { name: "Add character" }).click();
   await added;
-  await page.route("**/api/v1/sessions/current/online-locations", async (route) =>
-    route.fulfill({
-      json: {
-        observedAt: await page.evaluate(() => new Date().toISOString()),
-        markers: [{ characterId: 90000002, characterName: "Second Pilot", systemId: 30002187 }],
-      },
-    }),
-  );
-  await visibility(page, "visible");
-  await expect(page.getByTestId("pilot-marker")).toHaveText(/Second Pilot/);
+  return active;
+}
 
-  const localTime = await page.evaluate(() => new Date().toISOString());
-  for (const [id, name] of [
-    [90000001, "Test Pilot"],
-    [90000002, "Second Pilot"],
-  ] as const) {
-    await appendIntelLog(
-      page,
-      "Local",
-      [{ time: localTime, speaker: "EVE System", text: "Channel changed to Local : Jita" }],
-      id,
-      name,
-    );
-  }
-
-  const audio = await page.evaluateHandle(() => {
+async function watchAudio(page: Page) {
+  return page.evaluateHandle(() => {
     let blocked = false;
     let notes = 0;
     const context = AudioContext.prototype;
@@ -102,6 +78,39 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
       },
     };
   });
+}
+
+test("automatically reads a monitored pilot without actor or Feed changes and pauses when unavailable", async ({
+  page,
+  baseURL,
+}) => {
+  const active = await openRosterPreview(page, baseURL);
+  await page.route("**/api/v1/sessions/current/online-locations", async (route) =>
+    route.fulfill({
+      json: {
+        observedAt: await page.evaluate(() => new Date().toISOString()),
+        markers: [{ characterId: 90000002, characterName: "Second Pilot", systemId: 30002187 }],
+      },
+    }),
+  );
+  await visibility(page, "visible");
+  await expect(page.getByTestId("pilot-marker")).toHaveText(/Second Pilot/);
+
+  const localTime = await page.evaluate(() => new Date().toISOString());
+  for (const [id, name] of [
+    [90000001, "Test Pilot"],
+    [90000002, "Second Pilot"],
+  ] as const) {
+    await appendIntelLog(
+      page,
+      "Local",
+      [{ time: localTime, speaker: "EVE System", text: "Channel changed to Local : Jita" }],
+      id,
+      name,
+    );
+  }
+
+  const audio = await watchAudio(page);
   const noteCount = () => audio.evaluate(({ notes }) => notes());
 
   const monitor = await page.evaluateHandle(() => {
@@ -329,4 +338,128 @@ test("automatically reads a monitored pilot without actor or Feed changes and pa
     expect(url + (body ?? "")).not.toMatch(/PRIVATE-CANARY|Private(?:%20|\+)Fixture/i);
     expect(["/api/ingest/events", "/api/v1/characters"]).not.toContain(new URL(url).pathname);
   }
+});
+
+test("adds a late qualifying Intel observer to the existing warning without another sound", async ({
+  page,
+  baseURL,
+}) => {
+  const active = await openRosterPreview(page, baseURL);
+  const alpha = { id: 90000001, name: "Test Pilot" };
+  const bravo = { id: 90000002, name: "Second Pilot" };
+  const time = () => page.evaluate(() => new Date().toISOString());
+  await page.route("**/api/v1/sessions/current/online-locations", async (route) =>
+    route.fulfill({
+      json: {
+        observedAt: await time(),
+        markers: [
+          { characterId: alpha.id, characterName: alpha.name, systemId: 30000142 },
+          { characterId: bravo.id, characterName: bravo.name, systemId: 30002187 },
+        ],
+      },
+    }),
+  );
+  await visibility(page, "visible");
+  await expect(page.getByTestId("pilot-marker")).toHaveCount(2);
+
+  const writeLocal = async ({ id, name }: typeof alpha) =>
+    appendIntelLog(
+      page,
+      "Local",
+      [{ time: await time(), speaker: "EVE System", text: "Channel changed to Local : Jita" }],
+      id,
+      name,
+    );
+  const report = ({ id, name }: typeof alpha, stamp: string, count: number) =>
+    appendIntelLog(
+      page,
+      "Fixture example",
+      [
+        {
+          time: stamp,
+          speaker: "Private Late Speaker",
+          text: "Jita +" + String(count) + " PRIVATE-LATE",
+        },
+      ],
+      id,
+      name,
+    );
+  await writeLocal(alpha);
+  const baseline = await time();
+  await report(alpha, baseline, 2);
+  await report(bravo, baseline, 2); // The late copy will be an append, not a first-file baseline.
+
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    requests.push(request.url() + (request.postData() ?? ""));
+  });
+  const audio = await watchAudio(page);
+  const noteCount = () => audio.evaluate(({ notes }) => notes());
+  const intel = page.getByRole("region", { name: "Local Intel preview" });
+  const feed = page.getByRole("region", { name: "Unclassified latest reports" });
+  const warning = intel.getByText(/^Nearby Intel in Jita for /);
+  const result = intel.getByRole("listitem").filter({ hasText: /7 reported/ });
+  const aPosition = intel.getByText("Test Pilot: Local position confirmed in Jita.");
+  const bPosition = intel.getByText("Second Pilot: Local position confirmed in Jita.");
+  const preferences = page.getByRole("region", { name: "Shared Settings preview" });
+  const soundPreference = preferences.getByRole("checkbox", {
+    name: "Saved alert sound preference",
+  });
+  if (!(await soundPreference.isChecked())) {
+    await soundPreference.click();
+    await expect(preferences.getByRole("status")).toHaveText("Preference saved.");
+    await expect(soundPreference).toBeChecked();
+  }
+
+  await intel.getByRole("button", { name: "Choose Intel log folder" }).click();
+  await intel.getByRole("checkbox", { name: alpha.name }).check();
+  await intel.getByRole("checkbox", { name: bravo.name }).check();
+  await intel.getByRole("button", { name: "Start automatic Intel reading" }).click();
+  await expect(aPosition).toBeVisible();
+  await expect(bPosition).toHaveCount(0);
+  await feed.getByRole("tab", { name: bravo.name }).click();
+  const opened = page.context().waitForEvent("page");
+  await page.getByRole("button", { name: "Open the feed in its own window" }).click();
+  const pip = await opened;
+  expect(
+    await page.evaluate(() =>
+      Boolean(
+        (window as Window & { documentPictureInPicture?: { window?: Window } })
+          .documentPictureInPicture?.window,
+      ),
+    ),
+  ).toBe(true);
+  await visibility(page, "visible");
+  await expect(page.getByTestId("pilot-marker")).toHaveCount(2);
+  await expect(pip.getByRole("tab", { name: bravo.name })).toHaveAttribute("aria-selected", "true");
+  const mirror = pip.getByText(/^Nearby Intel in Jita for /);
+  await page.clock.fastForward(5_000);
+  await expect(aPosition).toBeVisible();
+  await page.clock.fastForward(1_100);
+
+  const firstSeen = await time();
+  await report(alpha, firstSeen, 7);
+  await page.clock.fastForward(5_000);
+  await expect(warning).toHaveText("Nearby Intel in Jita for Test Pilot (stargates only).");
+  await expect(mirror).toHaveText("Nearby Intel in Jita for Test Pilot (stargates only).");
+  await expect.poll(noteCount).toBe(2); // One sound (two notes), regardless of the two views.
+
+  await writeLocal(bravo);
+  await page.clock.fastForward(5_000);
+  await expect(bPosition).toBeVisible();
+  await page.clock.fastForward(5_000); // B now has continuous Local proof; that alone must not add B.
+  await expect(warning).toHaveText("Nearby Intel in Jita for Test Pilot (stargates only).");
+  await report(bravo, firstSeen, 7);
+  await page.clock.fastForward(5_000);
+  await expect(result).toHaveCount(1);
+  await expect(result).toContainText(alpha.name);
+  await expect(result).toContainText(bravo.name);
+  for (const row of [warning, mirror]) {
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText(alpha.name);
+    await expect(row).toContainText(bravo.name);
+  }
+  expect(await noteCount()).toBe(2);
+  await expect(active).toBeVisible();
+  expect(requests.join("\n")).not.toMatch(/PRIVATE-LATE|Private(?:\s|%20|\+)Late/i);
 });
