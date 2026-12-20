@@ -264,14 +264,14 @@ test(
 const repository = fileURLToPath(new URL("../../", import.meta.url));
 const workflows = [
   {
-    file: "deploy-dev",
+    file: "deploy",
     job: "dynamodb",
     step: "Verify the dev table stack or confirm that it is absent",
     role: "infra",
     session: "infra",
   },
   {
-    file: "deploy-dev",
+    file: "deploy",
     job: "artifact",
     step: "Hold if an HTTP stack, unqualified policy or function URL exists",
     role: "release",

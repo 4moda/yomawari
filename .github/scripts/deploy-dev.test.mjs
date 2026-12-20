@@ -8,9 +8,7 @@ import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
-const workflow = parse(
-  await readFile(new URL("../workflows/deploy-dev.yml", import.meta.url), "utf8"),
-);
+const workflow = parse(await readFile(new URL("../workflows/deploy.yml", import.meta.url), "utf8"));
 const step = (job, name) => workflow.jobs[job].steps.find((s) => s.name?.startsWith(name));
 const bash =
   process.platform === "win32" ? join(process.env.ProgramFiles, "Git/bin/bash.exe") : "bash";
@@ -259,6 +257,7 @@ function stack(name, cfnRole, params, outputs, phaseTags = true) {
 }
 
 test("sole manual deploy entry uses parallel prerequisites and no deploy permissions outside dev", async () => {
+  assert.equal(workflow.name, "Deploy");
   assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
   assert.deepEqual(Object.keys(workflow.on.workflow_dispatch.inputs), ["release_tag"]);
   assert.deepEqual(workflow.permissions, { contents: "read" });
@@ -280,6 +279,7 @@ test("sole manual deploy entry uses parallel prerequisites and no deploy permiss
   assert.equal(step("version", "Create only").with.operation, "create");
   assert.equal(step("version", "Create only").if, "steps.plan.outputs.create == 'true'");
   for (const file of [
+    "deploy-dev",
     "prepare-dev-release-candidate",
     "rehearse-dev-snapshot",
     "release-candidate",
