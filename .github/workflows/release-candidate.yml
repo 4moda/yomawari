@@ -384,14 +384,20 @@ jobs:
             exit 1
           fi
 
-      - name: Create the dev function update and immutable version change sets
+      - name: Prepare the dev function update and immutable version inputs
         if: inputs.stage_dev_lambda
         shell: bash
         run: |
           umask 077
-          function_stack="eve-yomawari-$RELEASE_PHASE-lambda-function-api"
           version_stack="eve-yomawari-$RELEASE_PHASE-lambda-version-api-${RELEASE_TAG//./-}"
-          change="github-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$RELEASE_PHASE-api"
+          # Do not update code when a release version stack already exists.
+          if aws cloudformation describe-stacks --stack-name "$version_stack" --no-paginate \
+                > /dev/null 2>"$RUNNER_TEMP/stage-absence-error.txt" ||
+             ! grep -Fxq "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id $version_stack does not exist" \
+                "$RUNNER_TEMP/stage-absence-error.txt"; then
+            echo "An existing or unverifiable version stack blocks staging." >&2
+            exit 1
+          fi
           # Only translate the already verified S3 receipt into CloudFormation inputs.
           if ! node --input-type=module - 2>/dev/null <<'JS'; then
           import { readFile, writeFile } from "node:fs/promises";
@@ -421,31 +427,18 @@ jobs:
             echo "The same-run immutable artifact receipt is unavailable." >&2
             exit 1
           fi
-          if ! aws cloudformation create-change-set --stack-name "$function_stack" \
-                --change-set-name "$change-code" --change-set-type UPDATE --use-previous-template \
-                --parameters "file://$RUNNER_TEMP/stage-function-parameters.json" \
-                --query Id --output text >"$RUNNER_TEMP/stage-function-change-id.txt" 2>/dev/null ||
-             ! aws cloudformation create-change-set --stack-name "$version_stack" \
-                --change-set-name "$change-version" --change-set-type CREATE \
-                --template-body file://infra/ph/lambda-version-api.template.yaml \
-                --parameters "file://$RUNNER_TEMP/stage-version-parameters.json" \
-                --query Id --output text >"$RUNNER_TEMP/stage-version-change-id.txt" 2>/dev/null ||
-             ! aws cloudformation wait change-set-create-complete \
-                --change-set-name "$(cat "$RUNNER_TEMP/stage-function-change-id.txt")" > /dev/null 2>&1 ||
-             ! aws cloudformation wait change-set-create-complete \
-                --change-set-name "$(cat "$RUNNER_TEMP/stage-version-change-id.txt")" > /dev/null 2>&1; then
-            echo "The staging change sets did not become ready. Reconcile before retrying; neither was executed." >&2
-            exit 1
-          fi
 
       - name: Apply the dev function update
         if: inputs.stage_dev_lambda
         shell: bash
         run: |
-          id="$(cat "$RUNNER_TEMP/stage-function-change-id.txt")"
-          if ! aws cloudformation execute-change-set --change-set-name "$id" > /dev/null 2>&1 ||
+          execution_role="arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/eve-yomawari-$RELEASE_PHASE-release-cfn-role"
+          if ! aws cloudformation update-stack \
+                --stack-name "eve-yomawari-$RELEASE_PHASE-lambda-function-api" --use-previous-template \
+                --role-arn "$execution_role" --parameters "file://$RUNNER_TEMP/stage-function-parameters.json" \
+                --no-cli-pager --no-cli-auto-prompt > /dev/null 2>&1 ||
              ! aws cloudformation wait stack-update-complete --stack-name "eve-yomawari-$RELEASE_PHASE-lambda-function-api" > /dev/null 2>&1; then
-            echo "The dev function update failed. Reconcile before retrying; the version change set was not executed." >&2
+            echo "The dev function update failed. Reconcile before retrying; no version stack was created." >&2
             exit 1
           fi
 
@@ -454,8 +447,11 @@ jobs:
         shell: bash
         run: |
           version_stack="eve-yomawari-$RELEASE_PHASE-lambda-version-api-${RELEASE_TAG//./-}"
-          id="$(cat "$RUNNER_TEMP/stage-version-change-id.txt")"
-          if ! aws cloudformation execute-change-set --change-set-name "$id" > /dev/null 2>&1 ||
+          execution_role="arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/eve-yomawari-$RELEASE_PHASE-release-cfn-role"
+          if ! aws cloudformation create-stack --stack-name "$version_stack" \
+                --role-arn "$execution_role" --template-body file://infra/ph/lambda-version-api.template.yaml \
+                --parameters "file://$RUNNER_TEMP/stage-version-parameters.json" \
+                --no-cli-pager --no-cli-auto-prompt > /dev/null 2>&1 ||
              ! aws cloudformation wait stack-create-complete --stack-name "$version_stack" > /dev/null 2>&1; then
             echo "The immutable dev version stack did not complete. Reconcile before retrying." >&2
             exit 1
