@@ -470,7 +470,7 @@ export function createApiRoutes(
       esi: Awaited<ReturnType<typeof auth.esiToken>>,
       characterId: NonNullable<AuthSessionResult["characterId"]>,
     ) => unknown,
-    okStatus: 200 | 202 = 200,
+    mode: "read" | "sync" | "gameCommand" = "read",
   ): Promise<ApiReply> => {
     const { characterId, clearSession } = await auth.authenticate(cookieValues(cookies));
     if (characterId === null) return loginRequired(clearSession);
@@ -480,7 +480,16 @@ export function createApiRoutes(
     // The session ended between the two reads.
     if (esi.clearSession) return loginRequired(true);
     const body = await call(esi, characterId);
-    return { status: statusOf(body, okStatus), body, cookies: [], noStore: true };
+    if (mode === "read" && esi.canDeliverPrivateRead && !(await esi.canDeliverPrivateRead())) {
+      // A stale request must not clear the new cookie after successful account setup.
+      return loginRequired(false);
+    }
+    return {
+      status: statusOf(body, mode === "gameCommand" ? 202 : 200),
+      body,
+      cookies: [],
+      noStore: true,
+    };
   };
 
   const routes: readonly ApiRoute[] = [
@@ -582,6 +591,7 @@ export function createApiRoutes(
               async () =>
                 (await auth.authenticate(cookieValues(cookies))).characterId === characterId,
             ) ?? apiError("unavailable", "Ansiblex sync unavailable"),
+          "sync",
         ),
     },
     {
@@ -631,13 +641,14 @@ export function createApiRoutes(
             body: apiError("forbidden", "The session is another character's"),
             noStore: true,
           };
-        return {
-          ...(await reply(
-            controllers.referenceData?.contacts(result.token) ??
-              apiError("unavailable", "Data unavailable"),
-          )),
-          noStore: true,
-        };
+        const response = await reply(
+          controllers.referenceData?.contacts(result.token) ??
+            apiError("unavailable", "Data unavailable"),
+        );
+        if (result.canDeliverPrivateRead && !(await result.canDeliverPrivateRead())) {
+          return loginRequired(false);
+        }
+        return { ...response, noStore: true };
       },
     },
     {
@@ -700,7 +711,12 @@ export function createApiRoutes(
       access: "session",
       responses: [202, 400, 401, 403, 404, 503],
       handle: ({ params, cookies, body }) =>
-        asCharacter(cookies, params, (esi) => controllers.gameClient.waypoint(body, esi), 202),
+        asCharacter(
+          cookies,
+          params,
+          (esi) => controllers.gameClient.waypoint(body, esi),
+          "gameCommand",
+        ),
     },
     {
       // Writes to the game client. The handler refuses it from other origins (ADR 0010).
@@ -709,7 +725,12 @@ export function createApiRoutes(
       access: "session",
       responses: [202, 400, 401, 403, 404, 503],
       handle: ({ params, cookies, body }) =>
-        asCharacter(cookies, params, (esi) => controllers.gameClient.information(body, esi), 202),
+        asCharacter(
+          cookies,
+          params,
+          (esi) => controllers.gameClient.information(body, esi),
+          "gameCommand",
+        ),
     },
   ];
   return protect(routes);

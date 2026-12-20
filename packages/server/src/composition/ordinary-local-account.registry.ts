@@ -274,17 +274,20 @@ export function createOrdinaryLocalAccount(
           return { token: null, clearSession: false, refreshFailed: true };
         }
         const result = await legacy.esiToken(cookies);
-        // A concurrent setup may have enrolled the pilot while the legacy provider read finished.
-        if (old && (await accounts.accountOf(old.characterId)) !== null) {
+        if (!old || result.token === null) return result;
+        const canDeliverPrivateRead = () => store.isUnclaimedLegacySession(old);
+        // Setup or logout may have ended the legacy pilot's access while the refresh finished.
+        if (!(await canDeliverPrivateRead())) {
           return { token: null, clearSession: false, refreshFailed: true };
         }
-        return result;
+        return { ...result, canDeliverPrivateRead };
       }
       try {
+        const canDeliverPrivateRead = () => store.isSelectionCurrent(selected);
         const token = await tokens.refresh(selected, selected.characterId);
-        if (!(await store.isSelectionCurrent(selected))) return { token: null, clearSession: true };
+        if (!(await canDeliverPrivateRead())) return { token: null, clearSession: true };
         return token
-          ? { token, clearSession: false }
+          ? { token, clearSession: false, canDeliverPrivateRead }
           : { token: null, clearSession: false, refreshFailed: true };
       } catch {
         return { token: null, clearSession: false, refreshFailed: true };
@@ -294,20 +297,12 @@ export function createOrdinaryLocalAccount(
       const id = cookies.session ? secrets.idOf(cookies.session) : null;
       if (id === null) return;
       attempts.delete(id);
-      const selected = await store.selection(id);
-      if (selected) {
-        await store.revokeSelection(id);
-        onEnd?.(id);
-        return;
-      }
-      const old = await legacySessions.currentById(id);
-      if (old && (await accounts.accountOf(old.characterId)) !== null) {
-        await legacyRows.delete(id); // Never revoke a potentially shared canonical grant from an old browser.
-        legacyTokens.evict(id);
-        onEnd?.(id);
-        return;
-      }
-      await legacy.logout(cookies, onEnd);
+      // In this mode, even a legacy browser may race another browser registering this pilot.
+      // End only this browser; do not send CCP a revoke that could affect its shared grant.
+      await store.revokeSelection(id);
+      await legacyRows.delete(id);
+      legacyTokens.evict(id);
+      onEnd?.(id);
     },
   };
 

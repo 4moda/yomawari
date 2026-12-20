@@ -159,6 +159,19 @@ export class SqliteAccountAuthRepository
     return local(() => this.matchesSelection(expected));
   }
 
+  /** Check an already-authenticated legacy browser's immutable ID and unclaimed actor together. */
+  isUnclaimedLegacySession(expected: SessionMetadata): Promise<boolean> {
+    return local(
+      () =>
+        this.db
+          .prepare(
+            `SELECT 1 FROM sessions WHERE id = ? AND expires_at > ?
+            AND NOT EXISTS (SELECT 1 FROM account_character_claims WHERE character_id = ?)`,
+          )
+          .get(expected.id, this.nowMs(), expected.characterId) !== undefined,
+    );
+  }
+
   /** Fixture-only: the callback must be synchronous and use this same SQLite connection.
    * Keep upstream calls outside the transaction; a changed selection never reaches the writer. */
   writeWhileSelected(expected: LocalAccountSelection, write: () => undefined): boolean {

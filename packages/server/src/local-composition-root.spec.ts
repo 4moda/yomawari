@@ -12,6 +12,12 @@ import {
   AUTH_SELECT_CHARACTER_PATH,
 } from "@yomawari/shared/auth";
 import { createSettings } from "@yomawari/shared/domain/identity/settings.entity";
+import { createContactList } from "@yomawari/shared/domain/diplomacy/contact-list.entity";
+import {
+  CONTACTS_SOURCE_TOKEN,
+  ESI_SCOPE_CHAR_CONTACTS,
+  type ContactsSource,
+} from "./application/diplomacy/contacts-source.port";
 import {
   ownerIdForCharacter,
   toOwnerId,
@@ -83,7 +89,11 @@ function setup(
   const revoke = vi.fn<EveSso["revoke"]>().mockResolvedValue(undefined);
   const scopes = (id: number) =>
     (ansiblexEnabled || ordinary) && id !== 201
-      ? [ESI_SCOPE_READ_LOCATION, ...ANSIBLEX_SCOPES]
+      ? [
+          ESI_SCOPE_READ_LOCATION,
+          ...(ordinary ? [ESI_SCOPE_CHAR_CONTACTS] : []),
+          ...ANSIBLEX_SCOPES,
+        ]
       : [ESI_SCOPE_READ_LOCATION];
   const findAnsiblex = vi.fn<AnsiblexSource["find"]>((id, token) => {
     if (id === 101 && token === "fake-access-101") return Promise.resolve([westStructure]);
@@ -120,6 +130,10 @@ function setup(
       ? Promise.resolve(toSystemId(30_000_000 + id))
       : Promise.reject(new Error("fake location credential mismatch")),
   );
+  const contactLists = [
+    createContactList("character", [{ targetKind: "character", targetId: 501, standing: -5 }]),
+  ];
+  const fetchContacts = vi.fn<ContactsSource["fetchContacts"]>().mockResolvedValue(contactLists);
   const sso: EveSso = {
     startLogin() {
       const state = `state${String(++attempts)}`;
@@ -166,6 +180,14 @@ function setup(
   });
   container.register(LOCATION_SOURCE_TOKEN, { useValue: { fetchSystemId } });
   container.register(ANSIBLEX_SOURCE_TOKEN, { useValue: { find: findAnsiblex } });
+  if (ordinary) {
+    container.register(CONTACTS_SOURCE_TOKEN, {
+      useValue: {
+        fetchAffiliation: () => Promise.resolve({ corporationId: null, allianceId: null }),
+        fetchContacts,
+      },
+    });
+  }
   if (enabled === "switch" || settingsEnabled || ansiblexEnabled) {
     const withoutSettings = createLocalAccountSwitchFixture(container, options);
     const app =
@@ -182,6 +204,8 @@ function setup(
     });
     return {
       app,
+      contactLists,
+      fetchContacts,
       exchangeCode,
       revoke,
       refresh,
@@ -198,6 +222,8 @@ function setup(
   });
   return {
     app: local.app,
+    contactLists,
+    fetchContacts,
     exchangeCode,
     revoke,
     refresh,
@@ -864,8 +890,81 @@ describe("normal local host with explicit account setup", () => {
     expect(await (await settingsGet(reopened, alpha, 101)).json()).toEqual(changedDto);
   });
 
+  it("discards in-flight Location and contacts for a logged-out bound browser", async () => {
+    const { app, fetchSystemId, fetchContacts, contactLists } = setup("ordinary");
+    const original = await login(app, "alpha");
+    const alpha = cookie(
+      await finishSetup(app, original, "alpha", await add(app, original, true)),
+      "yomawari_session",
+    );
+    await linkCharacter(app, alpha);
+    const bravo = await login(app, "bravo");
+
+    const locationStarted = deferred<undefined>();
+    const locationResult = deferred<Awaited<ReturnType<LocationSource["fetchSystemId"]>>>();
+    fetchSystemId.mockImplementationOnce(() => {
+      locationStarted.resolve(undefined);
+      return locationResult.promise;
+    });
+    const contactsStarted = deferred<undefined>();
+    const contactsResult = deferred<Awaited<ReturnType<ContactsSource["fetchContacts"]>>>();
+    fetchContacts.mockImplementationOnce(() => {
+      contactsStarted.resolve(undefined);
+      return contactsResult.promise;
+    });
+    const contacts = (browser: string, id: number) =>
+      app.request(`/api/v1/characters/${String(id)}/contact-lists`, {
+        headers: { Cookie: browser },
+      });
+    const pendingLocation = location(app, alpha, 101);
+    const pendingContacts = contacts(alpha, 101);
+    await Promise.all([locationStarted.promise, contactsStarted.promise]);
+    expect((await browserLogout(app, alpha)).status).toBe(204);
+
+    locationResult.resolve(toSystemId(30_000_101));
+    contactsResult.resolve(contactLists);
+    for (const response of await Promise.all([pendingLocation, pendingContacts])) {
+      expect(response.status).toBe(401);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.getSetCookie()).toEqual([]);
+      expect(await response.json()).toEqual({
+        error: { code: "unauthorized", message: "Login required" },
+      });
+    }
+    expect(await (await location(app, bravo, 102)).json()).toEqual({ systemId: 30_000_102 });
+    expect(await (await contacts(bravo, 102)).json()).toEqual({ contactLists });
+  });
+
+  it.each([true, false])(
+    "drops pending legacy Location after enrollment (same browser=%s) without clearing a new cookie",
+    async (sameBrowser) => {
+      const { app, fetchSystemId } = setup("ordinary");
+      const legacy = await login(app, "alpha");
+      const enrollment = sameBrowser ? legacy : await login(app, "alpha");
+      const started = deferred<undefined>();
+      const result = deferred<Awaited<ReturnType<LocationSource["fetchSystemId"]>>>();
+      fetchSystemId.mockImplementationOnce(() => {
+        started.resolve(undefined);
+        return result.promise;
+      });
+      const pending = location(app, legacy, 101);
+      await started.promise;
+
+      const alpha = cookie(
+        await finishSetup(app, enrollment, "alpha", await add(app, enrollment, true)),
+        "yomawari_session",
+      );
+      result.resolve(toSystemId(30_000_101));
+      const stale = await pending;
+      expect(stale.status).toBe(401);
+      expect(stale.headers.getSetCookie()).toEqual([]);
+      expect(await stale.json()).not.toHaveProperty("systemId");
+      expect(await (await location(app, alpha, 101)).json()).toEqual({ systemId: 30_000_101 });
+    },
+  );
+
   it("ignores a valid CCP response if the initiating browser logged out while it was pending", async () => {
-    const { app, db, exchangeCode } = setup("ordinary");
+    const { app, db, exchangeCode, revoke } = setup("ordinary");
     const other = await login(app, "other");
     const old = await login(app, "alpha");
     const attempt = await add(app, old, true);
@@ -885,6 +984,7 @@ describe("normal local host with explicit account setup", () => {
         })
       ).status,
     ).toBe(204);
+    expect(revoke).not.toHaveBeenCalled();
     result.resolve({
       characterId: toCharacterId(101),
       characterName: "alpha",
