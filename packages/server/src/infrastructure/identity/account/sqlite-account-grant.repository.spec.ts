@@ -19,6 +19,7 @@ const key = { accountId, characterId };
 const pilot = {
   characterId,
   characterName: "Pilot",
+  characterOwnerHash: "synthetic-owner",
   scopes: ["map", "read"],
   refreshToken: "synthetic-one",
 };
@@ -57,10 +58,14 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   return { promise, resolve };
 }
 
-function upstream(refreshToken = "synthetic-two") {
+function upstream(
+  refreshToken = "synthetic-two",
+  ownerHash: string | null = pilot.characterOwnerHash,
+) {
   return {
     characterId,
     accessToken: "fake-access",
+    ...(ownerHash === null ? {} : { characterOwnerHash: ownerHash }),
     expiresAt: new Date(10_000),
     scopes: ["map"],
     refreshToken,
@@ -73,11 +78,13 @@ describe("canonical SQLite character grants", () => {
     const metadata = await f.grants.metadata(key);
     expect(metadata?.revision).toMatch(/^[0-9a-f-]+$/);
     expect(metadata?.scopes).toEqual(pilot.scopes);
+    expect(metadata).not.toHaveProperty("characterOwnerHash");
     expect(f.protector.unprotect).not.toHaveBeenCalled();
     expect(await f.grants.credential({ accountId: otherAccount, characterId })).toBeNull();
     expect(f.protector.unprotect).not.toHaveBeenCalled();
     expect(await f.grants.credential(key)).toEqual({
       ...metadata,
+      characterOwnerHash: pilot.characterOwnerHash,
       refreshToken: pilot.refreshToken,
     });
     expect(f.protector.unprotect).toHaveBeenCalledExactlyOnceWith("protected:synthetic-one");
@@ -92,6 +99,21 @@ describe("canonical SQLite character grants", () => {
     expect(await reopened.metadata({ accountId, characterId: toCharacterId(1) })).toBeNull();
     expect(await reopened.rotate(key, "", ["map"], "replacement")).not.toBeNull();
     expect((await reopened.credential(key))?.refreshToken).toBe("replacement");
+  });
+
+  it("does not open or rotate a preexisting credential without verified ownership", async () => {
+    const f = await fixture();
+    const stored = await f.grants.metadata(key);
+    if (!stored) throw new Error("Missing fixture metadata");
+    f.db
+      .prepare("UPDATE account_character_claims SET eve_owner_hash = NULL WHERE character_id = ?")
+      .run(characterId);
+    const refresh = vi.fn<EveSso["refresh"]>().mockResolvedValue(upstream());
+    const tokens = new AccountGrantTokenUseCase(f.auth, f.grants, { refresh }, () => 100);
+    expect(await tokens.refresh(first, characterId)).toBeNull();
+    expect(await f.grants.rotate(key, stored.revision, ["map"], "replacement")).toBeNull();
+    expect(f.protector.unprotect).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("refreshes the grant without touching the browser session and keeps logout from stranding a rotation", async () => {
@@ -145,6 +167,8 @@ describe("canonical SQLite character grants", () => {
     const f = await fixture();
     const refresh = vi
       .fn<EveSso["refresh"]>()
+      .mockResolvedValueOnce(upstream("synthetic-two", null))
+      .mockResolvedValueOnce({ ...upstream(), characterOwnerHash: "different-owner" })
       .mockResolvedValueOnce({ ...upstream(), characterId: toCharacterId(99) })
       .mockResolvedValueOnce({ ...upstream(), scopes: ["ungranted"] })
       .mockRejectedValueOnce(new SsoInvalidGrantError("synthetic upstream rejection"));
@@ -153,7 +177,7 @@ describe("canonical SQLite character grants", () => {
     expect(await tokens.refresh({ ...first, accountId: otherAccount }, characterId)).toBeNull();
     expect(refresh).not.toHaveBeenCalled();
     const original = await f.grants.metadata(key);
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 5; attempt++) {
       expect(await tokens.refresh(first, characterId)).toBeNull();
     }
     expect(await f.grants.metadata(key)).toEqual(original);

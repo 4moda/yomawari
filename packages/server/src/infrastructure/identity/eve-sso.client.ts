@@ -48,6 +48,7 @@ export class EveSsoError extends Error {
 }
 
 /** The claims of CCP's access token that we use (checked after the signature). */
+const ownerHashSchema = z.string().regex(/^\S+$/);
 const claimsSchema = z.object({
   sub: z.string().regex(/^CHARACTER:EVE:[1-9][0-9]*$/),
   name: z.string().min(1),
@@ -102,6 +103,9 @@ export class EveSsoClient implements EveSso {
     return {
       characterId: verified.characterId,
       characterName: verified.characterName,
+      ...(verified.characterOwnerHash === undefined
+        ? {}
+        : { characterOwnerHash: verified.characterOwnerHash }),
       scopes: verified.scopes,
       refreshToken: tokens.refresh_token ?? null,
     };
@@ -116,6 +120,9 @@ export class EveSsoClient implements EveSso {
     const verified = await this.verifyAccessToken(tokens.access_token);
     return {
       characterId: verified.characterId,
+      ...(verified.characterOwnerHash === undefined
+        ? {}
+        : { characterOwnerHash: verified.characterOwnerHash }),
       accessToken: tokens.access_token,
       expiresAt: verified.expiresAt,
       scopes: verified.scopes,
@@ -141,9 +148,12 @@ export class EveSsoClient implements EveSso {
     const claims = claimsSchema.parse(payload);
     if (!claims.aud.includes("EVE Online"))
       throw new EveSsoError('The token is not for "EVE Online"');
+    // Only the verified JWT can supply this claim. Existing single-character login does not require it.
+    const ownerHash = ownerHashSchema.safeParse(payload["owner"]);
     return {
       characterId: toCharacterId(Number(claims.sub.slice("CHARACTER:EVE:".length))),
       characterName: claims.name,
+      ...(ownerHash.success ? { characterOwnerHash: ownerHash.data } : {}),
       scopes: [...new Set(typeof claims.scp === "string" ? [claims.scp] : (claims.scp ?? []))],
       expiresAt: new Date(claims.exp * 1000),
     };

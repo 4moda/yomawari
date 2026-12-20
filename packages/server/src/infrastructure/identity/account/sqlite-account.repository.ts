@@ -18,13 +18,25 @@ import type {
 
 export class SqliteAccountRepository implements AccountRepository {
   constructor(private readonly db: DatabaseSync) {
-    db.exec(`CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY NOT NULL);
-      CREATE TABLE IF NOT EXISTS account_character_claims (
-        character_id INTEGER PRIMARY KEY,
-        account_id TEXT NOT NULL REFERENCES accounts (id)
-      );
-      CREATE INDEX IF NOT EXISTS account_character_claims_by_account
-        ON account_character_claims (account_id);`);
+    this.transaction(() => {
+      db.exec(`CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY NOT NULL);
+        CREATE TABLE IF NOT EXISTS account_character_claims (
+          character_id INTEGER PRIMARY KEY,
+          account_id TEXT NOT NULL REFERENCES accounts (id),
+          eve_owner_hash TEXT
+        );
+        CREATE INDEX IF NOT EXISTS account_character_claims_by_account
+          ON account_character_claims (account_id);`);
+      // Older preview rows carry no verified ownership evidence. Leave it unset.
+      if (
+        !db
+          .prepare("PRAGMA table_info(account_character_claims)")
+          .all()
+          .some((row) => row.name === "eve_owner_hash")
+      ) {
+        db.exec("ALTER TABLE account_character_claims ADD COLUMN eve_owner_hash TEXT");
+      }
+    });
   }
 
   get(id: AccountId): Promise<Account | null> {
@@ -67,6 +79,7 @@ export class SqliteAccountRepository implements AccountRepository {
       return this.linkWithinTransaction<never>(
         id,
         characterId,
+        null,
         () => null,
         () => undefined,
       );
@@ -79,6 +92,7 @@ export class SqliteAccountRepository implements AccountRepository {
   linkWithinTransaction<T extends string>(
     id: AccountId,
     characterId: CharacterId,
+    ownerHash: string | null,
     authorizationFailure: () => T | null,
     persistNewMember: () => undefined,
   ): AccountLinkResult | T {
@@ -87,8 +101,12 @@ export class SqliteAccountRepository implements AccountRepository {
       if (failure !== null) return failure;
       if (!this.exists(id)) return "accountMissing";
       const claimed = this.claim(characterId);
-      if (claimed !== null) return claimed === id ? "alreadyLinked" : "characterClaimed";
-      this.insert(id, characterId);
+      if (claimed !== null) {
+        return claimed === id && (ownerHash === null || this.hasOwnerProof(characterId, ownerHash))
+          ? "alreadyLinked"
+          : "characterClaimed";
+      }
+      this.insert(id, characterId, ownerHash);
       persistNewMember();
       return "linked";
     });
@@ -98,13 +116,18 @@ export class SqliteAccountRepository implements AccountRepository {
   withVerifiedOwner<T>(
     freshId: AccountId,
     characterId: CharacterId,
+    ownerHash: string,
     write: (id: AccountId, created: boolean) => T,
   ): T {
     return this.transaction(() => {
       const claimed = this.claim(characterId);
-      if (claimed !== null) return write(claimed, false);
+      if (claimed !== null) {
+        if (!this.hasOwnerProof(characterId, ownerHash))
+          throw new Error("Unverified local account membership.");
+        return write(claimed, false);
+      }
       this.db.prepare("INSERT INTO accounts (id) VALUES (?)").run(freshId);
-      this.insert(freshId, characterId);
+      this.insert(freshId, characterId, ownerHash);
       return write(freshId, true);
     });
   }
@@ -120,10 +143,22 @@ export class SqliteAccountRepository implements AccountRepository {
     return found === undefined ? null : toAccountId(z.string().parse(found.account_id));
   }
 
-  private insert(id: AccountId, characterId: CharacterId): void {
+  private hasOwnerProof(characterId: CharacterId, ownerHash: string): boolean {
+    return (
+      this.db
+        .prepare(
+          "SELECT 1 FROM account_character_claims WHERE character_id = ? AND eve_owner_hash = ?",
+        )
+        .get(characterId, ownerHash) !== undefined
+    );
+  }
+
+  private insert(id: AccountId, characterId: CharacterId, ownerHash: string | null = null): void {
     this.db
-      .prepare("INSERT INTO account_character_claims (character_id, account_id) VALUES (?, ?)")
-      .run(characterId, id);
+      .prepare(
+        "INSERT INTO account_character_claims (character_id, account_id, eve_owner_hash) VALUES (?, ?, ?)",
+      )
+      .run(characterId, id, ownerHash);
   }
 
   private transaction<T>(operation: () => T): T {

@@ -83,6 +83,9 @@ const sso: EveSso = {
     return Promise.resolve({
       characterId: toCharacterId(second ? 90000002 : 90000001),
       characterName: second ? "Second Pilot" : "Test Pilot",
+      ...(accountFixture
+        ? { characterOwnerHash: second ? "fixture-owner-b" : "fixture-owner-a" }
+        : {}),
       scopes: switchEnabled ? switchScopes : [],
       refreshToken: switchEnabled ? (second ? "fixture-refresh-b" : "fixture-refresh-a") : null,
     });
@@ -95,6 +98,7 @@ const sso: EveSso = {
     return Promise.resolve({
       characterId: toCharacterId(second ? 90000002 : 90000001),
       accessToken: second ? "fixture-access-b" : "fixture-access-a",
+      characterOwnerHash: second ? "fixture-owner-b" : "fixture-owner-a",
       scopes: switchScopes,
       expiresAt: new Date(Date.now() + 60_000),
       refreshToken: null,

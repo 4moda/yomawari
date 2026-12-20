@@ -105,7 +105,13 @@ export class AuthController {
         state: query["state"],
         pending: pendingLogin(cookies.login),
         oldSecret: cookies.session ?? null,
-        ...(localRoster ? { beforeReplacing: (id) => localRoster.revoke(id) } : {}),
+        ...(localRoster
+          ? {
+              beforeReplacing: (id) => localRoster.revoke(id),
+              bindVerifiedSession: (session, ownerHash) =>
+                localRoster.bindVerifiedSession(session, ownerHash),
+            }
+          : {}),
       });
     } catch {
       console.error("EVE SSO login failed (event=sso_login_failed, reason=session_save_failed)");
@@ -120,16 +126,6 @@ export class AuthController {
           : "";
       console.warn(`EVE SSO login failed (event=sso_login_failed, reason=${result.reason}${ccp})`);
       return failed;
-    }
-    if (localRoster) {
-      try {
-        await localRoster.bindVerifiedSession(result.session);
-      } catch {
-        console.error(
-          "EVE SSO login failed (event=sso_login_failed, reason=account_binding_failed)",
-        );
-        return failed;
-      }
     }
     logLogin(result.session);
     const maxAgeSeconds = Math.floor((result.session.expiresAt.getTime() - Date.now()) / 1000);
@@ -186,7 +182,7 @@ export class AuthController {
     return {
       body: {
         loginAvailable: this.login !== null,
-        ...(session !== null && localRoster && (await localRoster.hasBinding(session.id))
+        ...(session !== null && localRoster && (await localRoster.hasBinding(session))
           ? { rosterAvailable: true as const }
           : {}),
         ...(issueStream === undefined

@@ -13,6 +13,8 @@ export interface SsoLoginStart {
 export interface SsoLogin {
   readonly characterId: CharacterId;
   readonly characterName: string;
+  /** CCP's verified owner hash for this character only. Server-side registration use only. */
+  readonly characterOwnerHash?: string;
   readonly scopes: readonly string[];
   /** null when CCP gives none (its docs say it may not; ADR 0010). */
   readonly refreshToken: string | null;
@@ -21,6 +23,8 @@ export interface SsoLogin {
 /** What a refresh gives: a new checked access token, and a new refresh token if CCP rotated it. */
 export interface SsoRefreshedToken {
   readonly characterId: CharacterId;
+  /** Checked against the same character's durable claim by canonical account grants. */
+  readonly characterOwnerHash?: string;
   readonly accessToken: string;
   /** When the access token ends (its `exp` claim). */
   readonly expiresAt: Date;

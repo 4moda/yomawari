@@ -6,7 +6,11 @@ import {
   toCharacterId,
   type CharacterId,
 } from "@yomawari/shared/domain/shared-kernel/character-id.value";
-import type { Session, SessionId } from "@yomawari/shared/domain/identity/session.entity";
+import type {
+  Session,
+  SessionId,
+  SessionMetadata,
+} from "@yomawari/shared/domain/identity/session.entity";
 import type {
   AccountSessionBinding,
   AccountSessionReader,
@@ -23,6 +27,7 @@ import { SqliteAccountRepository } from "./sqlite-account.repository";
 const FAILED = "Unable to read or store local account authorization.";
 const expiry = z.number().int();
 const text = z.string().min(1);
+const ownerProof = text.regex(/^\S+$/);
 
 export interface LocalAccountSelection extends AccountSessionBinding {
   readonly characterId: CharacterId;
@@ -83,15 +88,18 @@ export class SqliteAccountAuthRepository
    */
   async seedSelection(
     session: Session,
+    characterOwnerHash: string | undefined,
     oldId: SessionId | null,
     initializeNewAccount?: (accountId: AccountId, verifiedCharacter: CharacterId) => undefined,
   ): Promise<void> {
     try {
+      const ownerHash = ownerProof.parse(characterOwnerHash);
       if (session.refreshToken === null) throw new Error(FAILED);
       const stored = text.parse(await this.protector.protect(text.parse(session.refreshToken)));
       this.accounts.withVerifiedOwner(
         toAccountId(randomUUID()),
         session.characterId,
+        ownerHash,
         (id, created) => {
           const end = session.expiresAt.getTime();
           if (end <= this.nowMs()) throw new Error(FAILED);
@@ -111,12 +119,7 @@ export class SqliteAccountAuthRepository
               stored,
               randomUUID(),
             );
-          this.db
-            .prepare(
-              `INSERT INTO account_sessions (session_id, account_id, expires_at_ms)
-          VALUES (?, ?, ?)`,
-            )
-            .run(session.id, id, end);
+          this.insertBinding({ sessionId: session.id, accountId: id }, end);
           this.db
             .prepare(
               `INSERT INTO account_session_selections
@@ -191,7 +194,8 @@ export class SqliteAccountAuthRepository
       .prepare(
         `SELECT g.scopes_json FROM account_character_claims c
          JOIN account_character_grants g ON g.character_id = c.character_id
-         WHERE c.account_id = ? AND c.character_id = ? AND g.protected_refresh_token IS NOT NULL`,
+         WHERE c.account_id = ? AND c.character_id = ? AND c.eve_owner_hash IS NOT NULL
+           AND g.protected_refresh_token IS NOT NULL`,
       )
       .get(sponsor.accountId, characterId);
     if (!grant) return false;
@@ -238,7 +242,8 @@ export class SqliteAccountAuthRepository
         AND EXISTS (SELECT 1 FROM account_sessions s
           JOIN account_character_claims c ON c.account_id = s.account_id AND c.character_id = ?
           JOIN account_character_grants g ON g.character_id = c.character_id
-          WHERE s.session_id = ? AND s.expires_at_ms > ? AND g.protected_refresh_token IS NOT NULL)
+          WHERE s.session_id = ? AND s.expires_at_ms > ? AND c.eve_owner_hash IS NOT NULL
+            AND g.protected_refresh_token IS NOT NULL)
         RETURNING generation`,
         )
         .get(characterId, characterId, sessionId, generation, characterId, sessionId, this.nowMs());
@@ -260,7 +265,8 @@ export class SqliteAccountAuthRepository
       FROM account_sessions s JOIN account_session_selections sel ON sel.session_id = s.session_id
       JOIN account_character_claims c ON c.account_id = s.account_id AND c.character_id = sel.character_id
       JOIN account_character_grants g ON g.character_id = c.character_id
-      WHERE s.session_id = ? AND s.expires_at_ms > ? AND g.protected_refresh_token IS NOT NULL`,
+      WHERE s.session_id = ? AND s.expires_at_ms > ? AND c.eve_owner_hash IS NOT NULL
+        AND g.protected_refresh_token IS NOT NULL`,
       )
       .get(sessionId, this.nowMs());
     if (!row) return null;
@@ -274,6 +280,49 @@ export class SqliteAccountAuthRepository
       createdAtMs: expiry.parse(row.created_at_ms),
       expiresAtMs: expiry.parse(row.expires_at_ms),
     };
+  }
+
+  /** Bind a freshly verified login for the roster-only local composition. */
+  bindVerifiedSession(
+    session: SessionMetadata,
+    characterOwnerHash: string | undefined,
+  ): Promise<void> {
+    return local(() => {
+      const ownerHash = ownerProof.parse(characterOwnerHash);
+      const end = session.expiresAt.getTime();
+      if (end <= this.nowMs()) throw new Error(FAILED);
+      this.accounts.withVerifiedOwner(
+        toAccountId(randomUUID()),
+        session.characterId,
+        ownerHash,
+        (id) => {
+          this.insertBinding({ sessionId: session.id, accountId: id }, end);
+        },
+      );
+    });
+  }
+
+  /** The legacy auth session is checked by the caller. Older bindings with no proof do not qualify. */
+  verifiedAccountOf(session: SessionMetadata): Promise<AccountId | null> {
+    return local(() => {
+      const row = this.db
+        .prepare(
+          `SELECT s.account_id FROM account_sessions s
+         JOIN account_character_claims c ON c.account_id = s.account_id
+         WHERE s.session_id = ? AND s.expires_at_ms > ?
+           AND c.character_id = ? AND c.eve_owner_hash IS NOT NULL`,
+        )
+        .get(session.id, this.nowMs(), session.characterId);
+      return row ? toAccountId(text.parse(row.account_id)) : null;
+    });
+  }
+
+  private insertBinding(binding: AccountSessionBinding, end: number): void {
+    this.db
+      .prepare(
+        "INSERT INTO account_sessions (session_id, account_id, expires_at_ms) VALUES (?, ?, ?)",
+      )
+      .run(binding.sessionId, binding.accountId, end);
   }
 
   /** Persist a fresh server-issued session binding; never overwrite a session ID. */
@@ -385,6 +434,7 @@ export class SqliteAccountAuthRepository
     verified: SsoLogin,
   ): Promise<AddCharacterCommitResult> {
     try {
+      const ownerHash = ownerProof.parse(verified.characterOwnerHash);
       const characterName = text.parse(verified.characterName.trim());
       const scopes = z.array(text.regex(/^\S+$/)).parse(verified.scopes);
       if (new Set(scopes).size !== scopes.length) throw new Error(FAILED);
@@ -396,6 +446,7 @@ export class SqliteAccountAuthRepository
       const result = this.accounts.linkWithinTransaction(
         binding.accountId,
         verified.characterId,
+        ownerHash,
         () =>
           this.currentAccount(binding.sessionId, this.nowMs()) === binding.accountId
             ? null

@@ -132,7 +132,7 @@ export function createLocalAccountCore(
       if (!success) url.searchParams.set("addCharacter", "failed");
       return url.href;
     },
-    hasBinding: async (id) => (await store.selection(id)) !== null,
+    hasBinding: async (session) => (await store.selection(session.id)) !== null,
     bindVerifiedSession: () => Promise.reject(new Error("Legacy session binding disabled.")),
     revoke: (id) => store.revokeSelection(id),
     async start(secret) {
@@ -181,6 +181,7 @@ export function createLocalAccountCore(
           });
           await store.seedSelection(
             session,
+            result.login.characterOwnerHash,
             cookies.session ? secrets.idOf(cookies.session) : null,
             settingsStore === null
               ? undefined

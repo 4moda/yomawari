@@ -91,6 +91,7 @@ function fixture(db: DatabaseSync, rosterOnline = false) {
     return Promise.resolve({
       characterId,
       accessToken: "fixture-access-" + code,
+      characterOwnerHash: "fixture-owner-" + code,
       expiresAt: new Date(Date.now() + 60_000),
       refreshToken: null,
       scopes: fixtureScopes,
@@ -113,6 +114,7 @@ function fixture(db: DatabaseSync, rosterOnline = false) {
         return Promise.resolve({
           characterId,
           characterName: "Synthetic " + code.toUpperCase(),
+          characterOwnerHash: "fixture-owner-" + code,
           scopes: fixtureScopes,
           refreshToken: "fixture-refresh-" + code,
         });
