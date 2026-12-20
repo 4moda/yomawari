@@ -208,7 +208,7 @@ runs:
             fi
             options+=(--tags "$CREATE_TAGS")
             if [[ "$PRESERVE_FAILED_CREATE" == true ]]; then
-              options+=(--on-failure DO_NOTHING)
+              options+=(--disable-rollback)
             fi
             command=create-stack waiter=stack-create-complete outcome=created
             ;;

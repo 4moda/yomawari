@@ -152,6 +152,7 @@ test(
               assert.equal(mutation.includes("--resource-types"), !named);
               assert.equal(mutation.includes("CAPABILITY_NAMED_IAM"), named);
               assert.ok(!mutation.includes("--on-failure"));
+              assert.ok(!mutation.includes("--disable-rollback"));
               assert.ok(result.calls.every((args) => !args.includes("--region")));
               assert.ok(
                 reads.every(
@@ -175,6 +176,28 @@ test(
         }
       }
     }
+    await t.test("only a create with preservation enabled disables rollback", async () => {
+      for (const [operation, preserve, disablesRollback] of [
+        ["create", "true", true],
+        ["create", "false", false],
+        ["update", "true", false],
+      ]) {
+        const result = await run({
+          operation,
+          stack: operation === "create" ? "test-stack" : id,
+          "role-arn": role,
+          "resource-types": '["AWS::DynamoDB::Table"]',
+          "preserve-failed-create": preserve,
+        });
+        assert.equal(result.status, 0, result.stderr);
+        const [mutation] = result.calls;
+        assert.equal(mutation[1], `${operation}-stack`);
+        assert.equal(mutation.includes("--disable-rollback"), disablesRollback);
+        assert.ok(
+          !mutation.includes("--on-failure") && !mutation.includes("--no-disable-rollback"),
+        );
+      }
+    });
     for (const invalid of [
       {},
       { "named-iam": "yes" },
@@ -548,7 +571,7 @@ test(
           "wait",
           "describe-stacks",
         ]);
-        assert.equal(create[create.indexOf("--on-failure") + 1], "DO_NOTHING");
+        assert.ok(create.includes("--disable-rollback") && !create.includes("--on-failure"));
         assert.deepEqual(JSON.parse(create[create.indexOf("--tags") + 1]), [expectedTag]);
         const noOp = await applyAutomatically(
           {},
@@ -562,6 +585,7 @@ test(
           "describe-stacks",
         ]);
         assert.ok(!update.includes("--tags") && !update.includes("--on-failure"));
+        assert.ok(!update.includes("--disable-rollback"));
         assert.ok(update.includes("--resource-types") && !update.includes("--capabilities"));
       },
     );
