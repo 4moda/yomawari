@@ -1,0 +1,170 @@
+name: Apply a CloudFormation stack
+description: Run a selected native CloudFormation create or update, wait for completion, and report no changes.
+
+inputs:
+  operation:
+    description: Explicit create or update; the caller chooses and verifies the target.
+    required: true
+  stack:
+    description: Stack name for create, or the verified full stack ID for update.
+    required: true
+  role-arn:
+    description: Explicit CloudFormation service role ARN.
+    required: true
+  resource-types:
+    description: Nonempty JSON array of allowed AWS CloudFormation resource types.
+    required: true
+  parameters-file:
+    description: Local JSON file containing CloudFormation stack parameters.
+    required: true
+  template-file:
+    description: Local CloudFormation template; omit only when updating with the previous template.
+    required: false
+  create-tags:
+    description: JSON array of stack tags to apply only on creation.
+    required: false
+    default: "[]"
+  preserve-failed-create:
+    description: Set to true to keep a failed creation for inspection instead of native rollback.
+    required: false
+    default: "false"
+  output-keys:
+    description: JSON array of declared nonsecret stack Output keys to return.
+    required: false
+    default: "[]"
+
+outputs:
+  operation:
+    description: Selected native operation, create or update.
+    value: ${{ steps.apply.outputs.operation }}
+  stack-id:
+    description: Native CloudFormation stack ID.
+    value: ${{ steps.apply.outputs.stack-id }}
+  role-arn:
+    description: Service role bound to the final stack.
+    value: ${{ steps.apply.outputs.role-arn }}
+  outcome:
+    description: created, updated, or unchanged.
+    value: ${{ steps.apply.outputs.outcome }}
+  stack-outputs:
+    description: Compact JSON object containing only the requested nonsecret stack Outputs.
+    value: ${{ steps.apply.outputs.stack-outputs }}
+
+runs:
+  using: composite
+  steps:
+    - name: Apply and wait for the CloudFormation stack
+      id: apply
+      shell: bash
+      env:
+        OPERATION: ${{ inputs.operation }}
+        STACK: ${{ inputs.stack }}
+        ROLE_ARN: ${{ inputs.role-arn }}
+        RESOURCE_TYPES: ${{ inputs.resource-types }}
+        PARAMETERS_FILE: ${{ inputs.parameters-file }}
+        TEMPLATE_FILE: ${{ inputs.template-file }}
+        CREATE_TAGS: ${{ inputs.create-tags }}
+        PRESERVE_FAILED_CREATE: ${{ inputs.preserve-failed-create }}
+        OUTPUT_KEYS: ${{ inputs.output-keys }}
+      run: |
+        umask 077
+        if [[ ! "$ROLE_ARN" =~ ^arn:([a-z0-9-]+):iam::([0-9]{12}):role/[A-Za-z0-9_+=,.@/-]+$ ]]; then
+          echo "Supply an explicit CloudFormation service role ARN." >&2
+          exit 1
+        fi
+        partition="${BASH_REMATCH[1]}" account="${BASH_REMATCH[2]}"
+        stack_name="${STACK#*:stack/}"
+        stack_name="${stack_name%%/*}"
+        if [[ ! -s "$PARAMETERS_FILE" ]] ||
+          ! types="$(jq -ers 'select(length == 1) | .[0] | select(type == "array" and length > 0 and all(.[]; type == "string" and test("\\AAWS::[A-Za-z0-9]+::[A-Za-z0-9]+\\z"))) | .[]' <<<"$RESOURCE_TYPES")"; then
+          printf '%s: supply a parameters file and a nonempty AWS resource-type list.\n' "$stack_name" >&2
+          exit 1
+        fi
+        mapfile -t allowed_types <<<"$types"
+        if ! jq -es 'length == 1 and (.[0] | type == "array" and length == (unique | length) and
+          all(.[]; type == "string" and test("\\A[A-Za-z][A-Za-z0-9]*\\z")))' <<<"$OUTPUT_KEYS" >/dev/null; then
+          printf '%s: requested output keys must be a JSON array of unique CloudFormation names.\n' "$stack_name" >&2
+          exit 1
+        fi
+
+        options=(--stack-name "$STACK" --role-arn "$ROLE_ARN"
+          --resource-types "${allowed_types[@]}" --parameters "file://$PARAMETERS_FILE"
+          --query StackId --output text)
+        if [[ -f "$TEMPLATE_FILE" ]]; then
+          options+=(--template-body "file://$TEMPLATE_FILE")
+        elif [[ "$OPERATION" == update && -z "$TEMPLATE_FILE" ]]; then
+          options+=(--use-previous-template)
+        else
+          printf '%s: the CloudFormation template file is missing.\n' "$stack_name" >&2
+          exit 1
+        fi
+        errors="$(mktemp "$RUNNER_TEMP/cloudformation-error.XXXXXX")"
+
+        case "$OPERATION" in
+          create)
+            if [[ ! "$STACK" =~ ^[A-Za-z][A-Za-z0-9-]{0,127}$ ]] ||
+              ! jq -es 'length == 1 and (.[0] | type == "array")' <<<"$CREATE_TAGS" >/dev/null ||
+              [[ "$PRESERVE_FAILED_CREATE" != true && "$PRESERVE_FAILED_CREATE" != false ]]; then
+              echo "Create requires a stack name, JSON tags, and a valid failure setting." >&2
+              exit 1
+            fi
+            options+=(--tags "$CREATE_TAGS")
+            if [[ "$PRESERVE_FAILED_CREATE" == true ]]; then
+              options+=(--on-failure DO_NOTHING)
+            fi
+            command=create-stack waiter=stack-create-complete outcome=created
+            ;;
+          update)
+            if [[ ! "$STACK" =~ ^arn:$partition:cloudformation:[a-z0-9-]+:$account:stack/[a-zA-Z][a-zA-Z0-9-]*/[a-zA-Z0-9-]+$ ]]; then
+              echo "Update requires the verified stack ID in the role's AWS account." >&2
+              exit 1
+            fi
+            command=update-stack waiter=stack-update-complete outcome=updated
+            ;;
+          *)
+            echo "Select create or update explicitly." >&2
+            exit 1
+            ;;
+        esac
+
+        if id="$(aws cloudformation "$command" "${options[@]}" 2>"$errors")"; then
+          if [[ ( "$OPERATION" == update && "$id" != "$STACK" ) ||
+            ( "$OPERATION" == create && ! "$id" =~ ^arn:$partition:cloudformation:[a-z0-9-]+:$account:stack/$stack_name/[a-zA-Z0-9-]+$ ) ]]; then
+            printf '%s: CloudFormation returned an unexpected stack ID.\n' "$stack_name" >&2
+            exit 1
+          fi
+        elif [[ "$OPERATION" == update ]] &&
+          grep -Fxq "An error occurred (ValidationError) when calling the UpdateStack operation: No updates are to be performed." "$errors"; then
+          id="$STACK" waiter="" outcome=unchanged
+        else
+          printf '%s: %s was not accepted. Check CloudFormation before retrying.\n' "$stack_name" "$command" >&2
+          exit 1
+        fi
+
+        if [[ -n "$waiter" ]] && ! aws cloudformation wait "$waiter" --stack-name "$id" >/dev/null 2>&1; then
+          printf '%s: %s did not complete successfully. Check CloudFormation events before retrying.\n' "$stack_name" "$OPERATION" >&2
+          exit 1
+        fi
+        # Do not log the stack description or return unrequested outputs.
+        if ! result="$(aws cloudformation describe-stacks --stack-name "$id" --no-paginate --output json 2>"$errors" |
+          jq -eacs --arg id "$id" --arg role "$ROLE_ARN" --arg outcome "$outcome" --argjson keys "$OUTPUT_KEYS" '
+          select(length == 1) | .[0].Stacks | select(length == 1) | .[0] | select(.StackId == $id) |
+          select(
+            ($outcome == "created" and .StackStatus == "CREATE_COMPLETE") or
+            ($outcome == "updated" and .StackStatus == "UPDATE_COMPLETE") or
+            ($outcome == "unchanged" and
+              (.StackStatus == "CREATE_COMPLETE" or .StackStatus == "UPDATE_COMPLETE" or
+                .StackStatus == "UPDATE_ROLLBACK_COMPLETE"))) |
+          .RoleARN as $bound |
+          select(($bound | test("\\Aarn:[a-z0-9-]+:iam::[0-9]{12}:role/[A-Za-z0-9_+=,.@/-]+\\z")) and
+            ($outcome == "unchanged" or $bound == $role)) |
+          (.Outputs // []) as $outputs | select($outputs | type == "array") |
+          [$keys[] as $key | {key: $key, values: [$outputs[] | select(.OutputKey == $key) | .OutputValue]}] |
+          select(all(.[]; (.values | length) == 1 and (.values[0] | type) == "string")) |
+          {role: $bound, outputs: (map({key, value: .values[0]}) | from_entries)}' 2>/dev/null)"; then
+          printf '%s: could not verify the final stack and requested outputs. Check CloudFormation.\n' "$stack_name" >&2
+          exit 1
+        fi
+        printf 'operation=%s\nstack-id=%s\nrole-arn=%s\noutcome=%s\nstack-outputs=%s\n' \
+          "$OPERATION" "$id" "$(jq -r '.role' <<<"$result")" "$outcome" \
+          "$(jq -ac '.outputs' <<<"$result")" >>"$GITHUB_OUTPUT"
