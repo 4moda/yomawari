@@ -6,6 +6,7 @@ import {
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
   AUTH_ROSTER_PATH,
+  AUTH_ROSTER_SETUP_QUERY,
   type AuthAddCharacterStartResponse,
 } from "@yomawari/shared/auth";
 import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
@@ -111,6 +112,7 @@ export interface ApiRouteOptions {
   /** Secure cookies with the __Host- prefix: true when the web is served over https. */
   readonly secureCookies: boolean;
   readonly localRoster?: LocalAccountRoster;
+  readonly localAccountSettings?: true;
   readonly realtime?: {
     readonly issue: NonNullable<Parameters<AuthController["me"]>[1]>;
     readonly invalidate: NonNullable<Parameters<AuthController["logout"]>[1]>;
@@ -253,11 +255,17 @@ export function createSessionRoutes(
             ...(state !== undefined ? { state } : {}),
             ...(query["code"] !== undefined ? { code: query["code"] } : {}),
           });
-          const success = outcome === "linked" || outcome === "alreadyLinked";
+          const setupSession = typeof outcome === "object" ? outcome.session : undefined;
+          const success =
+            setupSession !== undefined || outcome === "linked" || outcome === "alreadyLinked";
+          const cookiesAfter = [cookie(addName, "", 0)];
+          if (setupSession) {
+            cookiesAfter.push(cookie(sessionName, setupSession.secret, setupSession.maxAgeSeconds));
+          }
           return {
             status: 302,
             location: localRoster.redirectAfterAdd(success),
-            cookies: [cookie(addName, "", 0)],
+            cookies: cookiesAfter,
             noStore: true,
           };
         }
@@ -326,8 +334,22 @@ export function createSessionRoutes(
             access: "session",
             responses: [202, 401, 403, 503],
             requiresWebOrigin: true,
-            async handle({ cookies }) {
-              const attempt = await localRoster.start(cookies[sessionName] ?? null);
+            async handle({ cookies, query }) {
+              const requestedSetup = query[AUTH_ROSTER_SETUP_QUERY.name];
+              if (
+                requestedSetup !== undefined &&
+                (requestedSetup !== AUTH_ROSTER_SETUP_QUERY.value || !localRoster.saveBoundSession)
+              ) {
+                return {
+                  status: 403,
+                  body: apiError("forbidden", "Character setup unavailable"),
+                  noStore: true,
+                };
+              }
+              const attempt = await localRoster.start(
+                cookies[sessionName] ?? null,
+                requestedSetup === undefined ? "add" : "setup",
+              );
               if (attempt.kind === "sessionEnded") return loginRequired(false);
               if (attempt.kind === "redirect") {
                 return {
@@ -434,7 +456,11 @@ export function createApiRoutes(
     loginRequired,
     protect,
     routes: sessionRoutes,
-  } = createSessionRoutes(auth, { handlers: settings }, options);
+  } = createSessionRoutes(
+    auth,
+    { handlers: settings, ...(options.localAccountSettings ? { localAccount: true } : {}) },
+    options,
+  );
 
   /** For what needs the character's own ESI token: 401 without a session, 403 for another character. */
   const asCharacter = async (
@@ -444,7 +470,7 @@ export function createApiRoutes(
       esi: Awaited<ReturnType<typeof auth.esiToken>>,
       characterId: NonNullable<AuthSessionResult["characterId"]>,
     ) => unknown,
-    okStatus: 200 | 202 = 200,
+    mode: "read" | "sync" | "gameCommand" = "read",
   ): Promise<ApiReply> => {
     const { characterId, clearSession } = await auth.authenticate(cookieValues(cookies));
     if (characterId === null) return loginRequired(clearSession);
@@ -454,7 +480,20 @@ export function createApiRoutes(
     // The session ended between the two reads.
     if (esi.clearSession) return loginRequired(true);
     const body = await call(esi, characterId);
-    return { status: statusOf(body, okStatus), body, cookies: [], noStore: true };
+    if (
+      mode === "read" &&
+      esi.isEsiAuthorizationCurrent &&
+      !(await esi.isEsiAuthorizationCurrent())
+    ) {
+      // A stale request must not clear the new cookie after successful account setup.
+      return loginRequired(false);
+    }
+    return {
+      status: statusOf(body, mode === "gameCommand" ? 202 : 200),
+      body,
+      cookies: [],
+      noStore: true,
+    };
   };
 
   const routes: readonly ApiRoute[] = [
@@ -553,9 +592,11 @@ export function createApiRoutes(
             jumpBridges.sync?.(
               characterId,
               esi,
-              async () =>
-                (await auth.authenticate(cookieValues(cookies))).characterId === characterId,
+              esi.isEsiAuthorizationCurrent ??
+                (async () =>
+                  (await auth.authenticate(cookieValues(cookies))).characterId === characterId),
             ) ?? apiError("unavailable", "Ansiblex sync unavailable"),
+          "sync",
         ),
     },
     {
@@ -605,13 +646,14 @@ export function createApiRoutes(
             body: apiError("forbidden", "The session is another character's"),
             noStore: true,
           };
-        return {
-          ...(await reply(
-            controllers.referenceData?.contacts(result.token) ??
-              apiError("unavailable", "Data unavailable"),
-          )),
-          noStore: true,
-        };
+        const response = await reply(
+          controllers.referenceData?.contacts(result.token) ??
+            apiError("unavailable", "Data unavailable"),
+        );
+        if (result.isEsiAuthorizationCurrent && !(await result.isEsiAuthorizationCurrent())) {
+          return loginRequired(false);
+        }
+        return { ...response, noStore: true };
       },
     },
     {
@@ -674,7 +716,12 @@ export function createApiRoutes(
       access: "session",
       responses: [202, 400, 401, 403, 404, 503],
       handle: ({ params, cookies, body }) =>
-        asCharacter(cookies, params, (esi) => controllers.gameClient.waypoint(body, esi), 202),
+        asCharacter(
+          cookies,
+          params,
+          (esi) => controllers.gameClient.waypoint(body, esi),
+          "gameCommand",
+        ),
     },
     {
       // Writes to the game client. The handler refuses it from other origins (ADR 0010).
@@ -683,7 +730,12 @@ export function createApiRoutes(
       access: "session",
       responses: [202, 400, 401, 403, 404, 503],
       handle: ({ params, cookies, body }) =>
-        asCharacter(cookies, params, (esi) => controllers.gameClient.information(body, esi), 202),
+        asCharacter(
+          cookies,
+          params,
+          (esi) => controllers.gameClient.information(body, esi),
+          "gameCommand",
+        ),
     },
   ];
   return protect(routes);

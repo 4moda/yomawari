@@ -36,7 +36,8 @@ const webUrl = process.env["YOMAWARI_E2E_WEB_URL"] ?? "http://localhost:4173";
 const callbackUrl = new URL("/api/auth/callback?code=test&state=test-state", webUrl);
 const rosterEnabled = process.env["YOMAWARI_E2E_ACCOUNT_ROSTER"] === "1";
 const switchEnabled = process.env["YOMAWARI_E2E_ACCOUNT_SWITCH"] === "1";
-const accountFixture = rosterEnabled || switchEnabled;
+const ordinaryAccountEnabled = process.env["YOMAWARI_E2E_ORDINARY_LOCAL_ACCOUNT"] === "1";
+const accountFixture = rosterEnabled || switchEnabled || ordinaryAccountEnabled;
 const preferencesEnabled = switchEnabled && process.env["YOMAWARI_E2E_ACCOUNT_PREFERENCES"] === "1";
 const staticUniverseEnabled =
   switchEnabled && process.env["YOMAWARI_E2E_ACCOUNT_STATIC_UNIVERSE"] === "1";
@@ -54,7 +55,7 @@ const autoAnsiblexEnabled =
   preferencesEnabled && process.env["YOMAWARI_E2E_ACCOUNT_ANSIBLEX_AUTO"] === "1";
 const switchScopes = [
   ESI_SCOPE_READ_LOCATION,
-  ...(preferencesEnabled ? ANSIBLEX_SCOPES : []),
+  ...(preferencesEnabled || ordinaryAccountEnabled ? ANSIBLEX_SCOPES : []),
   ...(onlineRosterEnabled ? [ESI_SCOPE_READ_ONLINE] : []),
 ];
 // This fixture exercises the real HTTP handler and storage with only local synthetic auth.
@@ -72,7 +73,8 @@ const sso: EveSso = {
     const state = "test-state-" + String(attempt);
     const url = new URL(callbackUrl);
     url.searchParams.set("state", state);
-    url.searchParams.set("code", attempt % 2 === 1 ? "test" : "second");
+    const second = ordinaryAccountEnabled ? attempt >= 3 : attempt % 2 === 0;
+    url.searchParams.set("code", second ? "second" : "test");
     return { url: url.href, state, codeVerifier: "test-verifier" };
   },
   exchangeCode(code, verifier) {
@@ -86,12 +88,20 @@ const sso: EveSso = {
       ...(accountFixture
         ? { characterOwnerHash: second ? "fixture-owner-b" : "fixture-owner-a" }
         : {}),
-      scopes: switchEnabled ? switchScopes : [],
-      refreshToken: switchEnabled ? (second ? "fixture-refresh-b" : "fixture-refresh-a") : null,
+      scopes: switchEnabled || ordinaryAccountEnabled ? switchScopes : [],
+      refreshToken:
+        switchEnabled || ordinaryAccountEnabled
+          ? second
+            ? "fixture-refresh-b"
+            : "fixture-refresh-a"
+          : null,
     });
   },
   refresh(token) {
-    if (!switchEnabled || (token !== "fixture-refresh-a" && token !== "fixture-refresh-b")) {
+    if (
+      (!switchEnabled && !ordinaryAccountEnabled) ||
+      (token !== "fixture-refresh-a" && token !== "fixture-refresh-b")
+    ) {
       return Promise.reject(new Error("Invalid fixture refresh"));
     }
     const second = token === "fixture-refresh-b";
@@ -100,7 +110,7 @@ const sso: EveSso = {
       accessToken: second ? "fixture-access-b" : "fixture-access-a",
       characterOwnerHash: second ? "fixture-owner-b" : "fixture-owner-a",
       scopes: switchScopes,
-      expiresAt: new Date(Date.now() + 60_000),
+      expiresAt: new Date(Date.now() + (ordinaryAccountEnabled ? 600_000 : 60_000)),
       refreshToken: null,
     });
   },
@@ -110,7 +120,7 @@ const sso: EveSso = {
 const data = new URL("../../../data/", import.meta.url);
 const map = await new UniverseFileRepository(fileURLToPath(new URL("universe.json", data))).load();
 const accountDb = accountFixture ? new DatabaseSync(":memory:") : null;
-if (preferencesEnabled && accountDb !== null) {
+if ((preferencesEnabled || ordinaryAccountEnabled) && accountDb !== null) {
   const ownerId = ownerIdForCharacter(toCharacterId(90000001));
   await new SqliteSettingsRepository(accountDb).put(
     createSettings({
@@ -149,12 +159,13 @@ const options = {
   webUrl,
   secureCookies: false,
   ...(rosterEnabled && !switchEnabled ? { experimentalAccountRoster: true as const } : {}),
+  ...(ordinaryAccountEnabled ? { ordinaryLocalAccount: true as const } : {}),
 };
 const container = createApiContainer(map, options);
 const feedState = new R2z2StateRepository(":memory:");
 registerLocalFeed(container, feedState);
 if (latestSnapshotEnabled) seedLatestSnapshot(feedState);
-if (switchEnabled) {
+if (switchEnabled || ordinaryAccountEnabled) {
   container.register(LOCATION_SOURCE_TOKEN, {
     useValue: {
       fetchSystemId(id, token) {

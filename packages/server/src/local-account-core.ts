@@ -1,14 +1,10 @@
-import { apiError, isApiErrorResponse } from "@yomawari/shared/api-error";
+import { apiError } from "@yomawari/shared/api-error";
 import {
   AUTH_FAILED_QUERY,
   AUTH_ONLINE_ROSTER_LOCATIONS_PATH,
   AUTH_SELECT_CHARACTER_PATH,
   type AuthOnlineRosterLocationsResponse,
 } from "@yomawari/shared/auth";
-import {
-  createSettings,
-  InvalidSettingsError,
-} from "@yomawari/shared/domain/identity/settings.entity";
 import { startSession } from "@yomawari/shared/domain/identity/session.entity";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import {
@@ -34,6 +30,7 @@ import type { AppAuth } from "./composition-root";
 import { createLocalAnsiblexAutoSync } from "./composition/local-account-ansiblex-auto.registry";
 import { createLocalAccountAnsiblex } from "./composition/local-account-ansiblex.registry";
 import { localAddCharacter } from "./composition/local-account-roster.registry";
+import { localAccountSettings } from "./composition/local-account-settings.registry";
 import type { Container } from "./di/container";
 import {
   createSessionRoutes,
@@ -51,11 +48,7 @@ import {
 } from "./infrastructure/identity/account/sqlite-account-auth.repository";
 import { SqliteAccountGrantRepository } from "./infrastructure/identity/account/sqlite-account-grant.repository";
 import { SqliteAccountRepository } from "./infrastructure/identity/account/sqlite-account.repository";
-import {
-  localAccountSettingsOwner,
-  SqliteSettingsRepository,
-} from "./infrastructure/identity/settings/sqlite-settings.repository";
-import { parseSettingsUpdateBody, settingsDto } from "./presentation/identity/settings.controller";
+import { SqliteSettingsRepository } from "./infrastructure/identity/settings/sqlite-settings.repository";
 import { SQLITE_DATABASE_TOKEN } from "./infrastructure/identity/sqlite-database.loader";
 import { pendingLogin } from "./presentation/identity/auth.controller";
 import type { LocalAccountRoster } from "./presentation/identity/local-account-roster.controller";
@@ -535,54 +528,6 @@ export function createLocalAccountCore(
 /** Returns an unbound Node HTTP server. Only an explicit caller may listen; no upgrades. */
 export function createLocalAccountHost(container: Container, options: LocalAccountCoreOptions) {
   return createNodeHttpServer(createLocalAccountCore(container, options), "127.0.0.1");
-}
-
-/** The fixture's character path is a guard, never a settings owner. Take the owner only from
- * the server's live binding. Missing rows are deliberately not backfilled on read or save. */
-function localAccountSettings(
-  store: SqliteSettingsRepository,
-  current: (secret: string | undefined) => Promise<LocalAccountSelection | null>,
-): ApiControllers["settings"] {
-  const missing = () => apiError("unavailable", "Account settings have not been initialized");
-  return {
-    async get(cookies) {
-      const selected = await current(cookies.session);
-      if (!selected) {
-        return {
-          body: apiError("unauthorized", "Login required"),
-          clearSession: cookies.session !== undefined,
-        };
-      }
-      const saved = await store.get(localAccountSettingsOwner(selected.accountId));
-      return { body: saved ? settingsDto(saved) : missing(), clearSession: false };
-    },
-    async update(cookies, body) {
-      const selected = await current(cookies.session);
-      if (!selected) {
-        return {
-          body: apiError("unauthorized", "Login required"),
-          clearSession: cookies.session !== undefined,
-        };
-      }
-      const parsed = parseSettingsUpdateBody(body);
-      if (isApiErrorResponse(parsed)) return { body: parsed, clearSession: false };
-      try {
-        const saved = createSettings({
-          ...parsed,
-          ownerId: localAccountSettingsOwner(selected.accountId),
-        });
-        return {
-          body: store.updateAccount(selected.accountId, saved) ? settingsDto(saved) : missing(),
-          clearSession: false,
-        };
-      } catch (error) {
-        if (error instanceof InvalidSettingsError) {
-          return { body: apiError("badRequest", error.message), clearSession: false };
-        }
-        throw error;
-      }
-    },
-  };
 }
 
 function parseSelection(body: unknown): { characterId: number; generation: number } | null {

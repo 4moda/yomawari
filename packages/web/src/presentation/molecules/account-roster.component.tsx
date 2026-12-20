@@ -64,11 +64,13 @@ function RosterPortrait({ characterId }: { characterId: number }) {
 export function AccountRoster({
   session,
   api,
+  accountSetup = false,
   switchPilot,
   children,
 }: {
   session: AuthSession;
   api: AuthApi;
+  accountSetup?: boolean;
   switchPilot?: SwitchPilot;
   children: ReactNode;
 }) {
@@ -146,7 +148,7 @@ export function AccountRoster({
     inFlight.current = true;
     setAdding(true);
     setAddFailed(false);
-    const result = await api.startAddCharacter?.().catch(() => null);
+    const result = await api.startAddCharacter?.(accountSetup).catch(() => null);
     if (!active.current) return;
     const url = result?.kind === "ok" ? authorizeUrl(result.value.redirect) : null;
     if (url !== null) {
@@ -237,6 +239,7 @@ export function AccountRoster({
         </ul>
         {roster === "loading" && <p role="status">{t("auth.loadingCharacters")}</p>}
         {roster === "failed" && <p role="status">{t("auth.rosterUnavailable")}</p>}
+        {accountSetup && <p>{t("auth.accountSetupDescription")}</p>}
         <button
           type="button"
           className={styles["roster-action"]}
@@ -244,9 +247,13 @@ export function AccountRoster({
           onClick={() => void add()}
         >
           <span aria-hidden="true">+</span>
-          {t("auth.addCharacter")}
+          {t(accountSetup ? "auth.accountSetup" : "auth.addCharacter")}
         </button>
-        {addFailed && <p role="alert">{t("auth.addCharacterFailed")}</p>}
+        {addFailed && (
+          <p role="alert">
+            {t(accountSetup ? "auth.accountSetupFailed" : "auth.addCharacterFailed")}
+          </p>
+        )}
         {notice === "failed" && <p role="alert">{t("auth.switchFailed")}</p>}
         {notice === "stale" && <p role="alert">{t("auth.switchStale")}</p>}
         <div className={styles["roster-actions"]}>{children}</div>

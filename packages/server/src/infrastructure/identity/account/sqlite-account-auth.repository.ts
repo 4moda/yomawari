@@ -91,6 +91,7 @@ export class SqliteAccountAuthRepository
     characterOwnerHash: string | undefined,
     oldId: SessionId | null,
     initializeNewAccount?: (accountId: AccountId, verifiedCharacter: CharacterId) => undefined,
+    retireLegacySession?: () => void,
   ): Promise<void> {
     try {
       const ownerHash = ownerProof.parse(characterOwnerHash);
@@ -103,6 +104,7 @@ export class SqliteAccountAuthRepository
         (id, created) => {
           const end = session.expiresAt.getTime();
           if (end <= this.nowMs()) throw new Error(FAILED);
+          retireLegacySession?.();
           if (created) initializeNewAccount?.(id, session.characterId);
           this.db
             .prepare(
@@ -155,6 +157,19 @@ export class SqliteAccountAuthRepository
 
   isSelectionCurrent(expected: LocalAccountSelection): Promise<boolean> {
     return local(() => this.matchesSelection(expected));
+  }
+
+  /** Check an already-authenticated legacy browser's immutable ID and unclaimed actor together. */
+  isUnclaimedLegacySession(expected: SessionMetadata): Promise<boolean> {
+    return local(
+      () =>
+        this.db
+          .prepare(
+            `SELECT 1 FROM sessions WHERE id = ? AND expires_at > ?
+            AND NOT EXISTS (SELECT 1 FROM account_character_claims WHERE character_id = ?)`,
+          )
+          .get(expected.id, this.nowMs(), expected.characterId) !== undefined,
+    );
   }
 
   /** Fixture-only: the callback must be synchronous and use this same SQLite connection.
