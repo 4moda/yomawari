@@ -12,12 +12,13 @@ const dataFiles = ["../../data/universe.json", "../../data/ships.json"];
 // (playwright.config.ts sets YOMAWARI_API_URL, so the tests never use a running dev server).
 const apiUrl = process.env["YOMAWARI_API_URL"] ?? "http://localhost:3000";
 
-export default defineConfig({
+export default defineConfig(({ isSsrBuild }) => ({
   plugins: [
     react(),
-    viteStaticCopy({
-      targets: [{ src: dataFiles, dest: "data", rename: { stripBase: true } }],
-    }),
+    !isSsrBuild &&
+      viteStaticCopy({
+        targets: [{ src: dataFiles, dest: "data", rename: { stripBase: true } }],
+      }),
   ],
   build: {
     // Vite's own list of the npm packages in the bundle: name, version, licence and its text.
@@ -40,4 +41,4 @@ export default defineConfig({
     exclude: [...configDefaults.exclude, "**/e2e/**", "**/*.e2e.ts"],
     setupFiles: ["./vitest.setup.ts"],
   },
-});
+}));

@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-REQUIRED = {"index.html", "licenses.txt", "data/universe.json", "data/ships.json"}
+REQUIRED = {"index.html", "map.html", "licenses.txt", "data/universe.json", "data/ships.json"}
 ASSET_LINKS = {"stylesheet", "modulepreload", "preload", "icon"}
 
 
@@ -64,7 +64,7 @@ def web_files(dist):
 def package_web(dist, target):
     files = web_files(dist)
     # S3 REST origins resolve the exact object key. Serve this alias as text/html.
-    files["map"] = files["index.html"]
+    files["map"] = files.pop("map.html")
     target.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(target, "w") as archive:
         for name in sorted(files):

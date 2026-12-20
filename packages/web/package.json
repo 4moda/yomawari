@@ -7,7 +7,7 @@
     "dev": "vite --mode desktop",
     "dev:cloud": "vite",
     "build:desktop": "vite build --mode desktop",
-    "build": "vite build",
+    "build": "vite build --manifest && vite build --ssr scripts/prerender.tsx --outDir ../../dist/ssr && node ../../dist/ssr/prerender.js",
     "preview": "vite preview",
     "typecheck": "yarn run -T -B tsc -p tsconfig.json"
   },

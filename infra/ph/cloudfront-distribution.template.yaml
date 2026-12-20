@@ -62,9 +62,21 @@ Conditions:
     - !Equals [!Ref Phase, dev]
     - !Not [!Equals [!Ref DevHttpApiOriginDomainName, ""]]
     - !Not [!Equals [!Ref DevHttpApiOriginProof, ""]]
+  IsDev: !Equals [!Ref Phase, dev]
   DistributionEnabled: !Equals [!Ref EnableDistribution, "true"]
 
 Resources:
+  DevNoIndex:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Condition: IsDev
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub "eve-yomawari-${Phase}-noindex"
+        CustomHeadersConfig:
+          Items:
+            - Header: X-Robots-Tag
+              Value: noindex
+              Override: true
   WebOac:
     Type: AWS::CloudFront::OriginAccessControl
     Properties:
@@ -124,6 +136,7 @@ Resources:
           ViewerProtocolPolicy: https-only
           AllowedMethods: [GET, HEAD]
           Compress: true
+          ResponseHeadersPolicyId: !If [IsDev, !Ref DevNoIndex, !Ref AWS::NoValue]
           # AWS managed CachingDisabled for the initial static Web smoke route.
           CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
           FunctionAssociations:

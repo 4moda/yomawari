@@ -1,4 +1,4 @@
-import { createRoot } from "react-dom/client";
+import { createRoot, hydrateRoot } from "react-dom/client";
 import { I18nProvider } from "./presentation/providers/i18n.provider";
 import "./presentation/styles/global.scss";
 
@@ -18,7 +18,7 @@ if (import.meta.env.MODE !== "desktop" && window.location.pathname === "/") {
     const { LandingPage } = await import("./presentation/pages/landing.page");
     const root = document.getElementById("root");
     if (root === null) throw new Error("#root element is missing from index.html");
-    createRoot(root).render(
+    const page = (
       <I18nProvider>
         <LandingPage
           autoOpen={autoOpen}
@@ -26,8 +26,10 @@ if (import.meta.env.MODE !== "desktop" && window.location.pathname === "/") {
             localStorage.setItem(key, String(enabled));
           }}
         />
-      </I18nProvider>,
+      </I18nProvider>
     );
+    if (root.hasChildNodes()) hydrateRoot(root, page);
+    else createRoot(root).render(page);
   }
 } else {
   await import("./main");

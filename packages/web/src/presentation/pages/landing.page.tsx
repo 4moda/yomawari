@@ -1,10 +1,12 @@
 import { ArrowRight, BellRing, Cloud, Monitor, Maximize2, Orbit, Radio, Radar } from "lucide-react";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import copy from "../../locales/en/landing.json";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import preview from "./deck-preview.png";
 import styles from "./landing.module.scss";
+
+const subscribe = () => () => undefined;
 
 export function LandingPage({
   autoOpen,
@@ -13,6 +15,12 @@ export function LandingPage({
   readonly autoOpen: boolean;
   readonly saveAutoOpen: (enabled: boolean) => void;
 }) {
+  // The static HTML has no access to this browser's preference.
+  const hydrated = useSyncExternalStore(
+    subscribe,
+    () => true,
+    () => false,
+  );
   const [enabled, setEnabled] = useState(autoOpen);
   const [failed, setFailed] = useState(false);
   function changePreference(next: boolean) {
@@ -63,7 +71,8 @@ export function LandingPage({
             <label className={styles.preference}>
               <input
                 type="checkbox"
-                checked={enabled}
+                disabled={!hydrated}
+                checked={hydrated && enabled}
                 onChange={(event) => {
                   changePreference(event.currentTarget.checked);
                 }}
@@ -129,7 +138,12 @@ export function LandingPage({
             <p>{copy.locationText}</p>
           </details>
         </section>
-        <div className={styles.action}>{launch}</div>
+        <div className={styles.action}>
+          {launch}
+          <a className={styles.repository} href="https://github.com/4moda/yomawari">
+            {copy.repository} <ArrowRight size={15} aria-hidden="true" />
+          </a>
+        </div>
       </main>
     </div>
   );

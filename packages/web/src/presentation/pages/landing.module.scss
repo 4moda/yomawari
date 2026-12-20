@@ -117,6 +117,31 @@
   }
 }
 
+.faq + .action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.action .repository {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-orbit-muted);
+  font-size: 0.9rem;
+
+  svg {
+    transform: rotate(-45deg);
+  }
+
+  &:hover,
+  &:focus-visible {
+    color: var(--color-orbit);
+  }
+}
+
 .preference {
   display: flex;
   align-items: center;

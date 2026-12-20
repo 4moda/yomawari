@@ -39,3 +39,34 @@ test("auto-open is opt-in and the map header always offers a way back", async ({
   await page.goto("/");
   await expect(preference).not.toBeChecked();
 });
+
+test.describe("static search and sharing metadata", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("only the introduction is indexable, even without JavaScript", async ({ page }) => {
+    await page.goto("/");
+    await expect(page).toHaveTitle(/Intel Deck.*EVE Online Intel Map/);
+    await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+      "href",
+      "https://intel.evetool.space/",
+    );
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+      "content",
+      /intel reports/,
+    );
+    const image = page.locator('meta[property="og:image"]');
+    await expect(image).toHaveAttribute("content", /^https:\/\/intel\.evetool\.space\/assets\//);
+    const path = new URL((await image.getAttribute("content")) ?? "").pathname;
+    expect((await page.request.get(path)).headers()["content-type"]).toContain("image/png");
+    await expect(page.getByRole("link", { name: "GitHub" })).toHaveAttribute(
+      "href",
+      "https://github.com/4moda/yomawari",
+    );
+    await expect(page.getByText("How do I get started?")).toBeVisible();
+    await page.getByRole("link", { name: "Launch Intel Map" }).first().click();
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex");
+    await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
+    await expect(page.locator("#root")).toBeEmpty();
+  });
+});
