@@ -1,0 +1,171 @@
+name: Reconcile existing Phase API infrastructure
+
+on:
+  workflow_call:
+    inputs:
+      phase:
+        type: string
+        required: true
+    secrets:
+      DEV_AWS_ACCOUNT_ID:
+        required: true
+      DEV_INFRA_DEPLOYER_ROLE_ARN:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  reconcile:
+    name: Apply configuration to the existing Phase API
+    if: >-
+      inputs.phase == 'dev' && github.repository == '4moda/yomawari' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.event_name == 'workflow_dispatch' &&
+      github.workflow_ref == '4moda/yomawari/.github/workflows/deploy-dev.yml@refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.phase }}
+    # Code staging and infrastructure updates both modify the same API stack.
+    concurrency:
+      group: ${{ inputs.phase }}-api-release-stage
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PHASE: ${{ inputs.phase }}
+      EXPECTED_AWS_ACCOUNT_ID: ${{ secrets.DEV_AWS_ACCOUNT_ID }}
+      DEPLOYER_ROLE_ARN: ${{ secrets.DEV_INFRA_DEPLOYER_ROLE_ARN }}
+      AWS_REGION: ap-northeast-1
+      AWS_MAX_ATTEMPTS: "1"
+      AWS_PAGER: ""
+      AWS_CLI_AUTO_PROMPT: "off"
+      AWS_IGNORE_CONFIGURED_ENDPOINT_URLS: "true"
+    steps:
+      - name: Validate the Phase infrastructure deployer configuration
+        shell: bash
+        run: |
+          if [[ ! "$EXPECTED_AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ||
+            "$DEPLOYER_ROLE_ARN" != "arn:aws:iam::$EXPECTED_AWS_ACCOUNT_ID:role/eve-yomawari-$PHASE-infra-deployer-role" ]]; then
+            printf 'Phase %s: configure the exact AWS account and infrastructure deployer in the GitHub Environment.\n' "$PHASE" >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Assume the Phase infrastructure deployer
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ env.DEPLOYER_ROLE_ARN }}
+          allowed-account-ids: ${{ env.EXPECTED_AWS_ACCOUNT_ID }}
+          role-duration-seconds: 3600
+          role-session-name: yomawari-${{ inputs.phase }}-api-infra-${{ github.run_id }}
+          unset-current-credentials: true
+          role-chaining: false
+
+      - name: Verify API prerequisites and update Lambda configuration without changing code
+        shell: bash
+        run: |
+          umask 077
+          prefix="eve-yomawari-$PHASE"
+          stack="$prefix-lambda-function-api"
+          account="$EXPECTED_AWS_ACCOUNT_ID"
+          role="arn:aws:iam::$account:role/$prefix-infra-cfn-role"
+          release_role="arn:aws:iam::$account:role/$prefix-release-cfn-role"
+          runtime_role="arn:aws:iam::$account:role/$prefix-api-role"
+          if ! identity="$(aws sts get-caller-identity --query Arn --output text 2>/dev/null)" ||
+            [[ "$identity" != "arn:aws:sts::$account:assumed-role/$prefix-infra-deployer-role/yomawari-$PHASE-api-infra-$GITHUB_RUN_ID" ]]; then
+            printf 'Phase %s stack %s: the exact infrastructure deployer was not assumed.\n' "$PHASE" "$stack" >&2
+            exit 1
+          fi
+
+          read_phase_stack() {
+            local name="$1" stack_id="${2:-$1}"
+            if ! aws cloudformation describe-stacks --stack-name "$stack_id" --no-paginate --output json 2>/dev/null |
+              jq -ce --arg name "$name" --arg phase "$PHASE" \
+                --arg prefix "arn:aws:cloudformation:$AWS_REGION:$account:stack/$name/" '
+                .Stacks | select(length == 1) | .[0]
+                | select(.StackName == $name and (.StackId | startswith($prefix)) and
+                    (.StackStatus == "CREATE_COMPLETE" or .StackStatus == "UPDATE_COMPLETE" or
+                      .StackStatus == "UPDATE_ROLLBACK_COMPLETE"))
+                | {
+                    id: .StackId, status: .StackStatus, role: .RoleARN,
+                    parameters: ([.Parameters[]? | {key: .ParameterKey, value: .ParameterValue}] | from_entries),
+                    outputs: ([.Outputs[]? | {key: .OutputKey, value: .OutputValue}] | from_entries),
+                    tags: ([.Tags[]? | {key: .Key, value: .Value}] | from_entries)
+                  }
+                | select(.parameters.Phase == $phase and .tags.Owner == "eve" and .tags.Service == "yomawari" and .tags.Phase == $phase)' 2>/dev/null; then
+              printf 'Phase %s stack %s: missing, unstable, or not the expected Phase stack. Inspect this stack in CloudFormation.\n' "$PHASE" "$name" >&2
+              return 1
+            fi
+          }
+
+          if ! table_stack="$(read_phase_stack "$prefix-dynamodb-table")" ||
+            ! key_stack="$(read_phase_stack "$prefix-kms-key")" ||
+            ! runtime_stack="$(read_phase_stack "$prefix-iam-role-api")" ||
+            ! before="$(read_phase_stack "$stack")"; then
+            printf 'Phase %s stack %s: no API update was attempted. This workflow cannot create the API yet.\n' "$PHASE" "$stack" >&2
+            exit 1
+          fi
+
+          table_arn="arn:aws:dynamodb:$AWS_REGION:$account:table/$prefix-table"
+          function_arn="arn:aws:lambda:$AWS_REGION:$account:function:$prefix-api"
+          key_arn="$(jq -r '.outputs.SessionRefreshTokenKeyArn // empty' <<<"$key_stack")"
+          if ! jq -e --arg name "$prefix-table" --arg arn "$table_arn" \
+            '.outputs.TableName == $name and .outputs.TableArn == $arn' <<<"$table_stack" >/dev/null ||
+            [[ ! "$key_arn" =~ ^arn:aws:kms:$AWS_REGION:$account:key/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] ||
+            ! jq -e --arg role "$runtime_role" --arg key "$key_arn" \
+              '.outputs.ApiExecutionRoleArn == $role and .parameters.SessionRefreshTokenKeyArn == $key' <<<"$runtime_stack" >/dev/null ||
+            ! jq -e --arg infra "$role" --arg release "$release_role" --arg runtime "$runtime_role" \
+              --arg fn "$function_arn" --arg table "$prefix-table" --arg key "$key_arn" '
+              (.role == $infra or .role == $release) and .outputs.ApiFunctionArn == $fn and
+              .outputs.ExpectedExecutionRoleArn == $runtime and .parameters.DynamoDbTableName == $table and
+              .parameters.SessionRefreshTokenKeyArn == $key and
+              (.parameters.ArtifactsBucketName | test("\\A[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\\z")) and
+              (.parameters.ApiPackageS3Key | test("\\Ayomawari/releases/[A-Za-z0-9][A-Za-z0-9._-]*/api\\.zip\\z"))' <<<"$before" >/dev/null; then
+            printf 'Phase %s stack %s: its role, artifact or table/KMS/runtime references do not match the verified Phase stacks. Review the stack parameters in CloudFormation; no update was attempted.\n' "$PHASE" "$stack" >&2
+            exit 1
+          fi
+
+          stack_id="$(jq -r '.id' <<<"$before")"
+          # Keep the current API package and all environment-specific values.
+          # Changes to the infrastructure template, not the release code, are applied.
+          parameters=()
+          for key in Phase WebOrigin EveSsoClientId DynamoDbTableName SessionRefreshTokenKeyArn ArtifactsBucketName ApiPackageS3Key ReservedConcurrentExecutions; do
+            parameters+=("ParameterKey=$key,UsePreviousValue=true")
+          done
+
+          errors="$RUNNER_TEMP/deploy-api-infrastructure-errors.txt"
+          if aws cloudformation update-stack --stack-name "$stack_id" --role-arn "$role" \
+            --template-body file://infra/ph/lambda-function-api.template.yaml \
+            --resource-types AWS::Lambda::Function AWS::Logs::LogGroup \
+            --parameters "${parameters[@]}" >/dev/null 2>"$errors"; then
+            if ! aws cloudformation wait stack-update-complete --stack-name "$stack_id" >/dev/null 2>&1; then
+              printf 'Phase %s stack %s: the API configuration update did not complete. Inspect its CloudFormation events before retrying.\n' "$PHASE" "$stack" >&2
+              exit 1
+            fi
+            expected_role="$role"
+            outcome=updated
+          elif grep -Fxq "An error occurred (ValidationError) when calling the UpdateStack operation: No updates are to be performed." "$errors"; then
+            expected_role="$(jq -r '.role' <<<"$before")"
+            outcome=unchanged
+          else
+            printf 'Phase %s stack %s: UpdateStack was not accepted. Inspect CloudFormation before retrying.\n' "$PHASE" "$stack" >&2
+            exit 1
+          fi
+
+          if ! after="$(read_phase_stack "$stack" "$stack_id")" ||
+            ! jq -e --argjson before "$before" --arg role "$expected_role" --arg outcome "$outcome" '
+              .id == $before.id and .role == $role and
+              .parameters.ArtifactsBucketName == $before.parameters.ArtifactsBucketName and
+              .parameters.ApiPackageS3Key == $before.parameters.ApiPackageS3Key and
+              .outputs.ApiFunctionArn == $before.outputs.ApiFunctionArn and
+              ($outcome == "unchanged" or .status == "UPDATE_COMPLETE")' <<<"$after" >/dev/null; then
+            printf 'Phase %s stack %s: could not verify the final role, API package and function identity. Inspect CloudFormation before retrying.\n' "$PHASE" "$stack" >&2
+            exit 1
+          fi
+          printf 'Phase %s stack %s: API configuration %s. Package, Version and traffic were not changed.\n' "$PHASE" "$stack" "$outcome" >>"$GITHUB_STEP_SUMMARY"

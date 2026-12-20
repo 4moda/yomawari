@@ -1,12 +1,9 @@
-name: Deploy Phase DynamoDB stack
+name: Reconcile Phase DynamoDB stack
 
 on:
   workflow_call:
     inputs:
       phase:
-        type: string
-        required: true
-      operation:
         type: string
         required: true
     secrets:
@@ -24,7 +21,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       PHASE: ${{ inputs.phase }}
-      OPERATION: ${{ inputs.operation }}
       CALLER_WORKFLOW_REF: ${{ github.workflow_ref }}
     steps:
       - name: Require the protected-main dev caller
@@ -32,8 +28,7 @@ jobs:
         run: |
           if [[ "$GITHUB_REPOSITORY" != 4moda/yomawari || "$GITHUB_REF" != refs/heads/main ||
             "$GITHUB_REF_PROTECTED" != true || "$GITHUB_EVENT_NAME" != workflow_dispatch ||
-            "$CALLER_WORKFLOW_REF" != 4moda/yomawari/.github/workflows/deploy-dev-dynamodb.yml@refs/heads/main ||
-            "$PHASE" != dev || ( "$OPERATION" != create && "$OPERATION" != update ) ]]; then
+            "$CALLER_WORKFLOW_REF" != 4moda/yomawari/.github/workflows/deploy-dev.yml@refs/heads/main || "$PHASE" != dev ]]; then
             echo "Only trusted manual dev table deployment from protected main is enabled." >&2
             exit 1
           fi
@@ -51,7 +46,6 @@ jobs:
       id-token: write
     env:
       PHASE: ${{ inputs.phase }}
-      OPERATION: ${{ inputs.operation }}
       EXPECTED_AWS_ACCOUNT_ID: ${{ secrets.DEV_AWS_ACCOUNT_ID }}
       DEPLOYER_ROLE_ARN: ${{ secrets.DEV_INFRA_DEPLOYER_ROLE_ARN }}
       AWS_REGION: ap-northeast-1
@@ -128,13 +122,23 @@ jobs:
             --query StackId --output text
           )
 
-          case "$OPERATION" in
+          stable_states='["CREATE_COMPLETE","UPDATE_COMPLETE","UPDATE_ROLLBACK_COMPLETE"]'
+          if previous_id="$(verify_stack "$stack" "$stable_states")"; then
+            operation=update
+          elif grep -Fxq "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id $stack does not exist" "$error_file"; then
+            operation=create
+          else
+            printf 'Phase %s stack %s is not in a verifiable state. Inspect it in CloudFormation; no mutation was attempted.\n' "$PHASE" "$stack" >&2
+            exit 1
+          fi
+
+          case "$operation" in
             create)
               # Preserve a failed first create for operator inspection; never auto-delete.
               if ! stack_id="$(aws cloudformation create-stack --stack-name "$stack" "${options[@]}" \
                 --tags Key=Owner,Value=eve Key=Service,Value=yomawari "Key=Phase,Value=$PHASE" \
                 --on-failure DO_NOTHING 2>"$error_file")"; then
-                echo "CreateStack was not accepted. Check the Phase table stack before retrying; no update was attempted." >&2
+                printf 'Phase %s stack %s: CreateStack was not accepted. Inspect it in CloudFormation before retrying.\n' "$PHASE" "$stack" >&2
                 exit 1
               fi
               waiter=stack-create-complete
@@ -142,11 +146,6 @@ jobs:
               outcome=created
               ;;
             update)
-              stable_states='["CREATE_COMPLETE","UPDATE_COMPLETE","UPDATE_ROLLBACK_COMPLETE"]'
-              if ! previous_id="$(verify_stack "$stack" "$stable_states")"; then
-                echo "The existing Phase table stack could not be verified; no create or update was attempted." >&2
-                exit 1
-              fi
               # Omit --tags to preserve existing stack tags.
               if stack_id="$(aws cloudformation update-stack --stack-name "$previous_id" "${options[@]}" 2>"$error_file")"; then
                 if [[ "$stack_id" != "$previous_id" ]]; then
@@ -162,7 +161,7 @@ jobs:
                 expected_states="$stable_states"
                 outcome=unchanged
               else
-                echo "UpdateStack was not accepted. Check the Phase table stack before retrying; no create was attempted." >&2
+                printf 'Phase %s stack %s: UpdateStack was not accepted. Inspect it in CloudFormation before retrying.\n' "$PHASE" "$stack" >&2
                 exit 1
               fi
               ;;
@@ -173,7 +172,7 @@ jobs:
             exit 1
           fi
           if [[ -n "$waiter" ]] && ! aws cloudformation wait "$waiter" --stack-name "$stack_id" >/dev/null 2>&1; then
-            echo "The CloudFormation operation did not complete successfully. Reconcile its current state before retrying." >&2
+            printf 'Phase %s stack %s: %s did not complete successfully. Inspect CloudFormation stack events before retrying.\n' "$PHASE" "$stack" "$operation" >&2
             exit 1
           fi
           if ! verified_id="$(verify_stack "$stack_id" "$expected_states")" || [[ "$verified_id" != "$stack_id" ]]; then

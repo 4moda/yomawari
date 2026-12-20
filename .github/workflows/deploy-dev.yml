@@ -1,0 +1,42 @@
+name: Deploy dev infrastructure
+
+on:
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: Reconcile DynamoDB alone, or also an already provisioned API stack (no first API creation)
+        type: choice
+        options: [dynamodb, dynamodb-and-existing-api]
+        default: dynamodb
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  dynamodb:
+    name: Reconcile the dev DynamoDB stack
+    if: github.repository == '4moda/yomawari' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy-dynamodb.yml
+    with:
+      phase: dev
+    secrets:
+      DEV_AWS_ACCOUNT_ID: ${{ secrets.DEV_AWS_ACCOUNT_ID }}
+      DEV_INFRA_DEPLOYER_ROLE_ARN: ${{ secrets.DEV_INFRA_DEPLOYER_ROLE_ARN }}
+
+  api:
+    name: Reconcile existing dev API configuration
+    needs: dynamodb
+    if: inputs.scope == 'dynamodb-and-existing-api'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/reconcile-api-infrastructure.yml
+    with:
+      phase: dev
+    secrets:
+      DEV_AWS_ACCOUNT_ID: ${{ secrets.DEV_AWS_ACCOUNT_ID }}
+      DEV_INFRA_DEPLOYER_ROLE_ARN: ${{ secrets.DEV_INFRA_DEPLOYER_ROLE_ARN }}
