@@ -55,6 +55,9 @@ test.describe("with the clock in UTC", () => {
     await expect(feed.getByRole("alert")).toHaveText(
       "The live killmail feed is blocked until 13:05. No new reports before then.",
     );
+    // The blocked notice can arrive before the map and the initial location check.
+    await expect(feed).not.toContainText("Waiting for the universe map…");
+    await expect(feed).toContainText("Jumps need your character's location.");
     await expect(feed).toHaveScreenshot("report-feed-blocked.png");
 
     // Also when the feed has its own window.
@@ -229,6 +232,28 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
   await page.clock.runFor(11_000);
   await expect(feed.locator("li[data-fresh]")).toHaveCount(0);
   await expect(page).toHaveScreenshot("report-feed-min-width.png", { fullPage: true });
+
+  // Let the map receive both reports before the location needed for the saved distance limit.
+  await feed.getByRole("combobox", { name: "Distance" }).selectOption("1");
+  const amarr = report(30002187, nobody, side(80, [27], 30));
+  await page.route("**/killmails/v1/latest.json", (route) =>
+    route.fulfill({ json: latestFile([jita, amarr]) }),
+  );
+  let release = () => {};
+  const location = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/v1/characters/*/location", async (route) => {
+    await location;
+    await route.fallback();
+  });
+  await page.reload();
+  await expect(map.locator('[data-system="30000142"]')).toHaveCount(1);
+  await expect(rows).toHaveCount(0);
+  await expect(feed).toHaveScreenshot("report-feed-awaiting-location.png");
+  release();
+  await expect(rows).toHaveText(["Jita"]);
+  await expect(feed).toContainText("Showing 1 of 2");
 });
 
 // The feed's own window (ADR 0016). Playwright never delivers what a new window loads while any

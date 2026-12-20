@@ -6,17 +6,22 @@ const character = toCharacterId(90000001);
 const id = 1_050_000_000_123;
 const structure = { type_id: 35841, solar_system_id: 30000142, name: "Jita » Perimeter" };
 
+const pilot = { corporation_id: 7, alliance_id: 42 };
+const origin = { system_id: structure.solar_system_id, alliance_id: 42 };
+
 describe("EsiAnsiblexClient", () => {
   it("searches structure names and reads each distinct detail with the same scoped credentials", async () => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()
       .mockResolvedValueOnce(Response.json({ structure: [id, id, id + 1] }))
       .mockResolvedValueOnce(Response.json(structure))
-      .mockResolvedValueOnce(Response.json({ ...structure, type_id: 47512 }));
+      .mockResolvedValueOnce(Response.json({ ...structure, type_id: 47512 }))
+      .mockResolvedValueOnce(Response.json(pilot))
+      .mockResolvedValueOnce(Response.json([origin]));
     expect(await new EsiAnsiblexClient(fetch).find(character, "synthetic-token")).toEqual([
       { systemId: structure.solar_system_id, name: structure.name },
     ]);
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch).toHaveBeenCalledTimes(5);
     const [search, detail, other] = fetch.mock.calls;
     const path = search?.[0];
     if (typeof path !== "string") throw new Error("Expected a search URL string");
@@ -27,11 +32,67 @@ describe("EsiAnsiblexClient", () => {
     expect(url.searchParams.get("categories")).toBe("structure");
     expect(detail?.[0]).toBe(`https://esi.evetech.net/universe/structures/${String(id)}`);
     expect(other?.[0]).toBe(`https://esi.evetech.net/universe/structures/${String(id + 1)}`);
-    for (const [, request] of fetch.mock.calls) {
+    expect(fetch.mock.calls.slice(3).map(([url]) => url)).toEqual([
+      "https://esi.evetech.net/characters/90000001",
+      "https://esi.evetech.net/sovereignty/map",
+    ]);
+    for (const [, request] of fetch.mock.calls.slice(3)) {
+      expect(new Headers(request?.headers).has("authorization")).toBe(false);
+    }
+    for (const [, request] of fetch.mock.calls.slice(0, 3)) {
       expect(new Headers(request?.headers).get("authorization")).toBe("Bearer synthetic-token");
       expect(request?.redirect).toBe("error");
       expect(request?.signal).toBeInstanceOf(AbortSignal);
     }
+  });
+
+  it("filters each departure before merging a pair, even when both ends are visible", async () => {
+    const reverse = { ...structure, solar_system_id: 30000144, name: "Perimeter » Jita" };
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ structure: [id, id + 1] }))
+      .mockResolvedValueOnce(Response.json(structure))
+      .mockResolvedValueOnce(Response.json(reverse))
+      .mockResolvedValueOnce(Response.json(pilot))
+      .mockResolvedValueOnce(
+        Response.json([origin, { system_id: reverse.solar_system_id, alliance_id: 43 }]),
+      );
+    expect(await new EsiAnsiblexClient(fetch).find(character, "token")).toEqual([
+      { systemId: origin.system_id, name: structure.name },
+    ]);
+  });
+
+  function candidate() {
+    return vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ structure: [id] }))
+      .mockResolvedValueOnce(Response.json(structure));
+  }
+
+  it("imports nothing for an unaffiliated pilot", async () => {
+    const fetch = candidate().mockResolvedValueOnce(Response.json({ corporation_id: 7 }));
+    expect(await new EsiAnsiblexClient(fetch).find(character, "token")).toEqual([]);
+  });
+
+  it.each([null, 43])("excludes a departure held by %s", async (alliance_id) => {
+    const fetch = candidate()
+      .mockResolvedValueOnce(Response.json(pilot))
+      .mockResolvedValueOnce(Response.json([{ ...origin, alliance_id }]));
+    expect(await new EsiAnsiblexClient(fetch).find(character, "token")).toEqual([]);
+  });
+
+  it.each([
+    [{}, [origin]],
+    [pilot, []],
+    [pilot, [origin, origin]],
+    [pilot, [{ ...origin, alliance_id: 0 }]],
+  ] as const)("rejects unverified affiliation or sovereignty %j %j", async (info, map) => {
+    const fetch = candidate()
+      .mockResolvedValueOnce(Response.json(info))
+      .mockResolvedValueOnce(Response.json(map));
+    await expect(new EsiAnsiblexClient(fetch).find(character, "token")).rejects.toThrow(
+      "Ansiblex data unavailable",
+    );
   });
 
   it("does not return a partial result or expose a failed lookup body", async () => {

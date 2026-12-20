@@ -35,6 +35,31 @@ describe("useJumpBridges", () => {
     });
   });
 
+  it.each([
+    { name: "replaces", value: response([3, 4]), expected: [[3, 4]] },
+    { name: "clears", value: response(), expected: [] },
+    { name: "keeps on failure", value: null, expected: [[1, 2]] },
+  ])("$name saved links after a single automatic sync", async ({ value, expected }) => {
+    const sync = vi.fn(() => {
+      if (value === null) return Promise.reject(new Error("offline"));
+      return Promise.resolve({ kind: "ok", value } as const);
+    });
+    const { result, rerender } = render(
+      {
+        get: () => Promise.resolve({ kind: "ok", value: response([1, 2]) }),
+        sync,
+      },
+      91000001,
+      true,
+    );
+    await waitFor(() => {
+      expect(sync).toHaveBeenCalledWith(91000001);
+    });
+    rerender({ id: 91000001 });
+    expect(sync).toHaveBeenCalledOnce();
+    expect(result.current).toEqual(expected);
+  });
+
   it("loads nothing while logged out", () => {
     const api = { get: vi.fn<JumpBridgesApi["get"]>() };
 

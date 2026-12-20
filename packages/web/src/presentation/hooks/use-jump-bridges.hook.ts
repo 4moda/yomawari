@@ -1,20 +1,12 @@
+import type { JumpBridgesResponse } from "@yomawari/shared/jump-bridges";
 import { useEffect, useState } from "react";
 import { useJumpBridgesApi } from "../providers/jump-bridges-api.provider";
 
 /** The same empty list every time, so a map that depends on it is not redrawn for nothing. */
 const NONE: readonly [number, number][] = [];
 
-/**
- * The logged-in character's Ansiblex jump bridges as pairs of system ids, loaded from the
- * JumpBridgesApiProvider. `characterId` names the request: a new one loads again, null (logged
- * out, or not known yet) loads nothing. The map never waits for this: while loading, and after
- * any failure (a 401 included), the answer is an empty list. An answer that arrives after the
- * character changed or the component went away is dropped.
- */
-export function useJumpBridges(
-  characterId: number | null,
-  revision = 0,
-): readonly [number, number][] {
+/** Load saved links immediately, then refresh once per signed-in map session. */
+export function useJumpBridges(characterId: number | null): readonly [number, number][] {
   const api = useJumpBridgesApi();
   const [loaded, setLoaded] = useState<{
     characterId: number;
@@ -24,24 +16,27 @@ export function useJumpBridges(
   useEffect(() => {
     if (characterId === null) return;
     let current = true;
-    void api
-      .get(characterId)
-      .catch(() => null)
-      .then((result) => {
+    const load = async (id: number) => {
+      const saved = await api.get(id).catch(() => null);
+      // StrictMode discards its first effect before this point. Never start a stale sync.
+      if (!current) return;
+      const show = (value: JumpBridgesResponse) => {
         if (!current) return;
-        setLoaded(
-          result?.kind === "ok"
-            ? {
-                characterId,
-                pairs: result.value.bridges.map(({ from, to }): [number, number] => [from, to]),
-              }
-            : null,
-        );
-      });
+        setLoaded({
+          characterId: id,
+          pairs: value.bridges.map(({ from, to }): [number, number] => [from, to]),
+        });
+      };
+      if (saved?.kind === "ok") show(saved.value);
+      if (!api.sync || (saved?.kind === "error" && saved.code === "unauthorized")) return;
+      const synced = await api.sync(id).catch(() => null);
+      if (synced?.kind === "ok") show(synced.value);
+    };
+    void load(characterId);
     return () => {
       current = false;
     };
-  }, [api, characterId, revision]);
+  }, [api, characterId]);
 
   return loaded !== null && loaded.characterId === characterId ? loaded.pairs : NONE;
 }

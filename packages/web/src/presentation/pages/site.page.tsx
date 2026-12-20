@@ -50,16 +50,7 @@ export function SitePage({
     autoAnsiblexEnabled && !auth.loggingOut ? session : null,
   );
   const characterId = session?.characterId ?? null;
-  const key = session === null ? null : sessionKey(session);
   const intelKey = pilot || session === null ? null : streamSessionKey(session);
-  const currentKey = useRef(key);
-  const [jumpBridgeRevision, setJumpBridgeRevision] = useState(0);
-  useLayoutEffect(() => {
-    currentKey.current = key;
-  }, [key]);
-  const refreshJumpBridges = () => {
-    if (currentKey.current === key) setJumpBridgeRevision((revision) => revision + 1);
-  };
   useLayoutEffect(() => {
     setIntelOwner?.(pilot ? null : session);
   }, [session, pilot, setIntelOwner]);
@@ -139,7 +130,6 @@ export function SitePage({
             auth={{ ...auth, logOut }}
             loginFailed={loginFailed}
             pasteEnabled={isAppPage(view)}
-            jumpBridgeRevision={jumpBridgeRevision}
             intelSessionKey={intelKey}
           />
         ) : !about ? (
@@ -155,13 +145,7 @@ export function SitePage({
           <AboutPage />
         </div>
       )}
-      {signedIn && (
-        <SettingsPage
-          open={view === "settings"}
-          onClose={closeSettings}
-          onJumpBridgesSynced={refreshJumpBridges}
-        />
-      )}
+      {signedIn && <SettingsPage open={view === "settings"} onClose={closeSettings} />}
     </>
   );
 }

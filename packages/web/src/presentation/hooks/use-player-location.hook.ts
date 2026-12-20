@@ -66,7 +66,7 @@ export function usePlayerLocation({
 
   const [known, setKnown] = useState<{
     identity: typeof identity;
-    location: PlayerLocation;
+    location: PlayerLocation | null;
     permissionDenied: boolean;
   } | null>(null);
   const refreshAction = useRef<(() => void) | null>(null);
@@ -87,10 +87,11 @@ export function usePlayerLocation({
     let asking = false;
     let esiGeneration = 0;
     let nextEsi = 0;
-    let location: PlayerLocation = UNKNOWN;
+    // Permission changes can be published before the first ESI answer.
+    let location: PlayerLocation | null = null;
     const poll = () => void update();
     let timer = pollTimer(null, poll);
-    const learn = (next: PlayerLocation) => {
+    const learn = (next: PlayerLocation | null) => {
       location = next;
       setKnown({ identity, location, permissionDenied });
     };
@@ -148,7 +149,7 @@ export function usePlayerLocation({
       const systemId = result?.status === "move" ? systems?.get(result.move.system) : undefined;
       if (result?.status === "move" && systemId !== undefined) {
         const observedAt = Date.parse(result.move.timestamp);
-        if (location.status !== "located" || location.source !== "local") {
+        if (location?.status !== "located" || location.source !== "local") {
           esiGeneration++;
           nextEsi = 0;
           learn({ status: "located", systemId, source: "local", observedAt });
@@ -156,7 +157,7 @@ export function usePlayerLocation({
           learn({ status: "located", systemId, source: "local", observedAt });
         }
       } else {
-        if (location.status === "located" && location.source === "local") {
+        if (location?.status === "located" && location.source === "local") {
           learn(scopeMissing ? { status: "scopeMissing" } : UNKNOWN);
         } else if (permissionDenied !== wasDenied) {
           learn(location);
@@ -205,6 +206,7 @@ export function usePlayerLocation({
   const current = matches && known?.identity === identity ? known : null;
   return {
     location: current?.location ?? UNKNOWN,
+    pending: characterId !== null && (current === null || current.location === null),
     permissionDenied: current?.permissionDenied ?? needsPermission,
     refresh,
   };
