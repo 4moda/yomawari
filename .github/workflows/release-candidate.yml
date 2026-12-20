@@ -248,6 +248,7 @@ jobs:
           output-keys: '["ArtifactsBucketName"]'
 
       - name: Put the write-once API and Web ZIPs
+        id: receipt
         shell: bash
         env:
           BUCKET_OUTPUTS: ${{ steps.shared-bucket.outputs.stack-outputs }}
@@ -289,37 +290,17 @@ jobs:
             fi
           done
 
-          node --input-type=module - "$bucket" "${checksums[@]}" > "$RUNNER_TEMP/dev-release-publish-receipt.json" <<'JS'
-          const [bucket, apiChecksum, webChecksum] = process.argv.slice(2);
+          node --input-type=module - "${checksums[@]}" <<'JS'
+          import { appendFile } from "node:fs/promises";
+
+          const [apiChecksum, webChecksum] = process.argv.slice(2);
           const { RELEASE_TAG: releaseTag, CANDIDATE_SHA: commitSha } = process.env;
-          const artifact = (name, checksumSha256) => ({
-            key: `yomawari/releases/${releaseTag}/${name}.zip`,
-            checksumSha256,
-          });
-          process.stdout.write(JSON.stringify({
-            releaseTag, commitSha, bucket,
-            api: artifact("api", apiChecksum),
-            web: artifact("web", webChecksum),
-          }));
-          JS
-
-      - name: Record the publication checksums
-        id: receipt
-        shell: bash
-        run: |
-          node --input-type=module - <<'JS'
-          import { appendFile, readFile } from "node:fs/promises";
-          import { join } from "node:path";
-
-          const { releaseTag, commitSha, api, web } = JSON.parse(
-            await readFile(join(process.env.RUNNER_TEMP, "dev-release-publish-receipt.json"), "utf8"),
-          );
           const receipt = {
             artifactTag: releaseTag,
             commitSha,
             sha256: {
-              "api.zip": Buffer.from(api.checksumSha256, "base64").toString("hex"),
-              "web.zip": Buffer.from(web.checksumSha256, "base64").toString("hex"),
+              "api.zip": Buffer.from(apiChecksum, "base64").toString("hex"),
+              "web.zip": Buffer.from(webChecksum, "base64").toString("hex"),
             },
           };
           await appendFile(process.env.GITHUB_OUTPUT, "receipt=" + JSON.stringify(receipt) + "\n");
@@ -327,8 +308,8 @@ jobs:
             `Published the dev artifact pair for \`${releaseTag}\` at \`${commitSha}\`.`,
             "",
             "Publish-time SHA256 (base64) of the uploaded ZIPs:",
-            `- API ZIP: \`${api.checksumSha256}\``,
-            `- Web ZIP: \`${web.checksumSha256}\``,
+            `- API ZIP: \`${apiChecksum}\``,
+            `- Web ZIP: \`${webChecksum}\``,
             "",
             "This receipt records publication, not deployment.",
             "",
