@@ -32,12 +32,20 @@ export interface RosterIntelReport {
   readonly count: number | null;
 }
 
+interface RosterIntelObserverAppend {
+  readonly eventId: number;
+  readonly observerId: number;
+}
+
+export interface RosterIntelScan {
+  readonly reports: readonly RosterIntelReport[];
+  readonly newlyAppendedIds: readonly number[];
+  /** New listeners from live appends to previously read events, not from baselines. */
+  readonly lateObserverAppends: readonly RosterIntelObserverAppend[];
+}
+
 type ScanResult =
-  | {
-      readonly kind: "ok";
-      readonly reports: readonly RosterIntelReport[];
-      readonly newlyAppendedIds: readonly number[];
-    }
+  | ({ readonly kind: "ok" } & RosterIntelScan)
   | { readonly kind: "permission" | "limit" | "read" | "stale" };
 
 const normalize = (value: string) => value.trim().toLowerCase();
@@ -104,6 +112,7 @@ function mergeStream(
   for (const [index, { key }] of entries.entries()) remember(key, index);
   let nextId = lastId;
   const appendedIds = new Set<number>();
+  const lateObserverAppends: RosterIntelObserverAppend[] = [];
   for (const { key, observerId, appended, ...report } of observations) {
     const index = byKey
       .get(key)
@@ -112,6 +121,8 @@ function mergeStream(
     if (match !== undefined && index !== undefined) {
       // If the event is also in a baseline batch, do not treat it as newly seen live Intel.
       if (!appended) appendedIds.delete(match.report.id);
+      else if (match.report.id <= lastId)
+        lateObserverAppends.push({ eventId: match.report.id, observerId });
       entries[index] = {
         key,
         report: { ...match.report, observerIds: [...match.report.observerIds, observerId] },
@@ -132,10 +143,11 @@ function mergeStream(
       .slice(0, MAX_REPORTS),
     nextId,
     appendedIds,
+    lateObserverAppends,
   };
 }
 
-/** A bounded shared stream of manually read, explicitly monitored members. No network or raw output. */
+/** A bounded, browser-only shared stream for explicitly monitored members. No network or raw output. */
 export class ReadRosterIntel {
   private cursors = new Map<string, number>();
   #stream: readonly StreamEntry[] = [];
@@ -180,7 +192,7 @@ export class ReadRosterIntel {
     );
     const channels = new Set(intelChannels.map(normalize));
     if (watched.size === 0 || channels.size === 0)
-      return { kind: "ok", reports: [], newlyAppendedIds: [] };
+      return { kind: "ok", reports: [], newlyAppendedIds: [], lateObserverAppends: [] };
     const now = this.now();
     const names = await this.folder.fileNames();
     if (cancelled()) return { kind: "stale" };
@@ -269,12 +281,14 @@ export class ReadRosterIntel {
     this.cursors = new Map([...cursors].slice(-MAX_CURSORS));
     this.#stream = updated.entries;
     this.lastId = updated.nextId;
+    const ids = new Set(this.#stream.map(({ report }) => report.id));
     return {
       kind: "ok",
       reports: this.#stream.map(({ report }) => report),
       newlyAppendedIds: this.#stream.flatMap(({ report }) =>
         updated.appendedIds.has(report.id) ? [report.id] : [],
       ),
+      lateObserverAppends: updated.lateObserverAppends.filter(({ eventId }) => ids.has(eventId)),
     };
   }
 }
