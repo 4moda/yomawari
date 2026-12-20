@@ -238,43 +238,26 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Resolve the exact shared artifact bucket
-        shell: bash
-        run: |
-          umask 077
-          response="$RUNNER_TEMP/dev-release-stack.json"
-          if ! aws cloudformation describe-stacks --stack-name "$SHARED_S3_STACK_NAME" \
-              --region "$AWS_REGION" --output json --no-paginate --no-cli-pager --no-cli-auto-prompt >"$response" 2>/dev/null; then
-            echo "Unable to read the configured shared S3 stack." >&2
-            exit 1
-          fi
-          node --input-type=module - "$response" > "$RUNNER_TEMP/dev-release-artifact-bucket.txt" <<'JS'
-          import { readFile } from "node:fs/promises";
-          const { EXPECTED_AWS_ACCOUNT_ID, AWS_REGION, SHARED_S3_STACK_NAME } = process.env;
-          try {
-            const { Stacks } = JSON.parse(await readFile(process.argv[2], "utf8"));
-            const [stack] = Stacks;
-            const prefix = `arn:aws:cloudformation:${AWS_REGION}:${EXPECTED_AWS_ACCOUNT_ID}:stack/${SHARED_S3_STACK_NAME}/`;
-            if (Stacks.length !== 1 || stack.StackName !== SHARED_S3_STACK_NAME ||
-                !stack.StackId.startsWith(prefix) || !/^[a-f0-9-]{36}$/.test(stack.StackId.slice(prefix.length))) {
-              throw new Error();
-            }
-            const outputs = stack.Outputs.filter(({ OutputKey }) => OutputKey === "ArtifactsBucketName");
-            const bucket = outputs[0]?.OutputValue;
-            if (outputs.length !== 1 || typeof bucket !== "string" || bucket.trim() !== bucket ||
-                !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) throw new Error();
-            process.stdout.write(bucket);
-          } catch {
-            console.error("The exact shared stack did not return one valid artifact bucket output.");
-            process.exitCode = 1;
-          }
-          JS
+      - name: Read the exact shared artifact bucket output
+        id: shared-bucket
+        uses: ./.github/actions/describe-cloudformation-stack
+        with:
+          stack: ${{ env.SHARED_S3_STACK_NAME }}
+          account-id: ${{ env.EXPECTED_AWS_ACCOUNT_ID }}
+          region: ${{ env.AWS_REGION }}
+          output-keys: '["ArtifactsBucketName"]'
 
       - name: Put the write-once API and Web ZIPs
         shell: bash
+        env:
+          BUCKET_OUTPUTS: ${{ steps.shared-bucket.outputs.stack-outputs }}
         run: |
           umask 077
-          bucket="$(< "$RUNNER_TEMP/dev-release-artifact-bucket.txt")"
+          if ! bucket="$(jq -er '.ArtifactsBucketName | select(type == "string" and
+            test("\\A[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\\z"))' <<<"$BUCKET_OUTPUTS" 2>/dev/null)"; then
+            echo "The exact shared stack did not return one valid artifact bucket output." >&2
+            exit 1
+          fi
           archives=(
             "$RUNNER_TEMP/dev-release-candidate/packages/server/dist/aws-api/api.zip"
             "$RUNNER_TEMP/dev-release-candidate/dist/ci-web/web.zip"

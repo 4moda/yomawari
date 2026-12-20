@@ -107,8 +107,8 @@ runs:
             exit 1
             ;;
         esac
-        if ! jq -es 'length == 1 and (.[0] | type == "array" and length == (unique | length) and
-          all(.[]; type == "string" and test("\\A[A-Za-z][A-Za-z0-9]*\\z")))' <<<"$OUTPUT_KEYS" >/dev/null; then
+        if ! jq -es -L "$GITHUB_ACTION_PATH" 'include "stack-outputs";
+          length == 1 and (.[0] | valid_output_keys)' <<<"$OUTPUT_KEYS" >/dev/null 2>&1; then
           printf '%s: requested output keys must be a JSON array of unique CloudFormation names.\n' "$stack_name" >&2
           exit 1
         fi
@@ -175,7 +175,9 @@ runs:
         fi
         # Do not log the stack description or return unrequested outputs.
         if ! result="$(aws cloudformation describe-stacks --stack-name "$id" --no-paginate --output json 2>"$errors" |
-          jq -eacs --arg id "$id" --arg role "$ROLE_ARN" --arg outcome "$outcome" --argjson keys "$OUTPUT_KEYS" '
+          jq -eacs -L "$GITHUB_ACTION_PATH" --arg id "$id" --arg role "$ROLE_ARN" \
+            --arg outcome "$outcome" --argjson keys "$OUTPUT_KEYS" '
+          include "stack-outputs";
           select(length == 1) | .[0].Stacks | select(length == 1) | .[0] | select(.StackId == $id) |
           select(
             ($outcome == "created" and .StackStatus == "CREATE_COMPLETE") or
@@ -186,10 +188,7 @@ runs:
           .RoleARN as $bound |
           select(($bound | test("\\Aarn:[a-z0-9-]+:iam::[0-9]{12}:role/[A-Za-z0-9_+=,.@/-]+\\z")) and
             ($outcome == "unchanged" or $bound == $role)) |
-          (.Outputs // []) as $outputs | select($outputs | type == "array") |
-          [$keys[] as $key | {key: $key, values: [$outputs[] | select(.OutputKey == $key) | .OutputValue]}] |
-          select(all(.[]; (.values | length) == 1 and (.values[0] | type) == "string")) |
-          {role: $bound, outputs: (map({key, value: .values[0]}) | from_entries)}' 2>/dev/null)"; then
+          {role: $bound, outputs: read_stack_outputs($keys)}' 2>/dev/null)"; then
           printf '%s: could not verify the final stack and requested outputs. Check CloudFormation.\n' "$stack_name" >&2
           exit 1
         fi
