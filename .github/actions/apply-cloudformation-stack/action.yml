@@ -12,8 +12,12 @@ inputs:
     description: Explicit CloudFormation service role ARN.
     required: true
   resource-types:
-    description: Nonempty JSON array of allowed AWS CloudFormation resource types.
-    required: true
+    description: Nonempty JSON array of allowed AWS resource types; omit when named-iam is true.
+    required: false
+  named-iam:
+    description: Explicit CAPABILITY_NAMED_IAM acknowledgement for trusted, reviewed templates; not an authorization boundary. Cannot be combined with resource-types.
+    required: false
+    default: "false"
   parameters-file:
     description: Local JSON file containing CloudFormation stack parameters.
     required: true
@@ -61,6 +65,7 @@ runs:
         STACK: ${{ inputs.stack }}
         ROLE_ARN: ${{ inputs.role-arn }}
         RESOURCE_TYPES: ${{ inputs.resource-types }}
+        NAMED_IAM: ${{ inputs.named-iam }}
         PARAMETERS_FILE: ${{ inputs.parameters-file }}
         TEMPLATE_FILE: ${{ inputs.template-file }}
         CREATE_TAGS: ${{ inputs.create-tags }}
@@ -75,12 +80,33 @@ runs:
         partition="${BASH_REMATCH[1]}" account="${BASH_REMATCH[2]}"
         stack_name="${STACK#*:stack/}"
         stack_name="${stack_name%%/*}"
-        if [[ ! -s "$PARAMETERS_FILE" ]] ||
-          ! types="$(jq -ers 'select(length == 1) | .[0] | select(type == "array" and length > 0 and all(.[]; type == "string" and test("\\AAWS::[A-Za-z0-9]+::[A-Za-z0-9]+\\z"))) | .[]' <<<"$RESOURCE_TYPES")"; then
-          printf '%s: supply a parameters file and a nonempty AWS resource-type list.\n' "$stack_name" >&2
+        if [[ ! -s "$PARAMETERS_FILE" ]]; then
+          printf '%s: supply a parameters file.\n' "$stack_name" >&2
           exit 1
         fi
-        mapfile -t allowed_types <<<"$types"
+        # CloudFormation rejects Capabilities together with ResourceTypes.
+        # IAM acknowledgement does not grant permissions or validate template safety.
+        case "$NAMED_IAM" in
+          false)
+            if ! types="$(jq -ers 'select(length == 1) | .[0] | select(type == "array" and length > 0 and all(.[]; type == "string" and test("\\AAWS::[A-Za-z0-9]+::[A-Za-z0-9]+\\z"))) | .[]' <<<"$RESOURCE_TYPES")"; then
+              printf '%s: supply a nonempty AWS resource-type list.\n' "$stack_name" >&2
+              exit 1
+            fi
+            mapfile -t allowed_types <<<"$types"
+            authorization_options=(--resource-types "${allowed_types[@]}")
+            ;;
+          true)
+            if [[ -n "$RESOURCE_TYPES" ]]; then
+              printf '%s: omit resource-types when acknowledging named IAM.\n' "$stack_name" >&2
+              exit 1
+            fi
+            authorization_options=(--capabilities CAPABILITY_NAMED_IAM)
+            ;;
+          *)
+            echo "named-iam must be true or false." >&2
+            exit 1
+            ;;
+        esac
         if ! jq -es 'length == 1 and (.[0] | type == "array" and length == (unique | length) and
           all(.[]; type == "string" and test("\\A[A-Za-z][A-Za-z0-9]*\\z")))' <<<"$OUTPUT_KEYS" >/dev/null; then
           printf '%s: requested output keys must be a JSON array of unique CloudFormation names.\n' "$stack_name" >&2
@@ -88,7 +114,7 @@ runs:
         fi
 
         options=(--stack-name "$STACK" --role-arn "$ROLE_ARN"
-          --resource-types "${allowed_types[@]}" --parameters "file://$PARAMETERS_FILE"
+          "${authorization_options[@]}" --parameters "file://$PARAMETERS_FILE"
           --query StackId --output text)
         if [[ -f "$TEMPLATE_FILE" ]]; then
           options+=(--template-body "file://$TEMPLATE_FILE")
