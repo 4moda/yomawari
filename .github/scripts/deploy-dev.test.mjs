@@ -9,7 +9,11 @@ import { parse } from "yaml";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
 const workflow = parse(await readFile(new URL("../workflows/deploy.yml", import.meta.url), "utf8"));
-const step = (job, name) => workflow.jobs[job].steps.find((s) => s.name?.startsWith(name));
+const step = (job, idOrName) => {
+  const matches = workflow.jobs[job].steps.filter((s) => (s.id ?? s.name) === idOrName);
+  assert.equal(matches.length, 1, "Expected one matching step: " + job + "/" + idOrName);
+  return matches[0];
+};
 
 test("the Function template owns Tokyo Phase concurrency without a parameter or fallback", async () => {
   const template = parse(
@@ -191,7 +195,7 @@ async function removeFixture(target, parent) {
   await rm(resolved, { recursive: true, force: true });
 }
 
-async function run(job, prefix, overrides = {}, options = {}) {
+async function run(job, idOrName, overrides = {}, options = {}) {
   const directory = await mkdtemp(join(tmpdir(), "deploy-dev-test-"));
   try {
     if (options.archives) {
@@ -215,7 +219,7 @@ async function run(job, prefix, overrides = {}, options = {}) {
     const summary = join(directory, "summary");
     await writeFile(summary, "");
     const launcher = join(directory, "run.sh");
-    const selected = step(job, prefix);
+    const selected = step(job, idOrName);
     await writeFile(launcher, mock + (options.script ?? selected.run));
     const result = spawnSync(bash, ["--noprofile", "--norc", "-eo", "pipefail", path(launcher)], {
       cwd: repository,
@@ -363,24 +367,18 @@ test("sole manual entry locks the selected Phase and requires authorized paralle
     );
     assert.equal(SHARED_STACK, "${{ secrets.SHARED_S3_STACK_NAME }}");
   }
-  for (const env of [
-    workflow.jobs.authorize.env,
-    step("foundation", "Read and compare the exact").env,
-  ]) {
+  for (const env of [workflow.jobs.authorize.env, step("foundation", "foundation").env]) {
     assert.equal(env.FOUNDATION_ROLE, "${{ secrets.FOUNDATION_CFN_ROLE_ARN }}");
   }
-  for (const env of [
-    workflow.jobs.authorize.env,
-    step("function", "Verify the Function stack").env,
-  ]) {
+  for (const env of [workflow.jobs.authorize.env, step("function", "prepare").env]) {
     assert.equal(env.WEB_ORIGIN, "${{ vars.WEB_ORIGIN }}");
     assert.equal(env.EVE_CLIENT_ID, "${{ vars.EVE_SSO_CLIENT_ID }}");
   }
   assert.doesNotMatch(JSON.stringify(workflow), /config-key|(?:secrets|vars)(?:\[|\.(?:DEV|PRD)_)/);
-  assert.equal(step("dynamodb", "Apply the verified").with.operation, undefined);
-  assert.equal(step("function", "Apply the private").with.operation, undefined);
-  assert.equal(step("version", "Create only").with.operation, "create");
-  assert.equal(step("version", "Create only").if, "steps.plan.outputs.create == 'true'");
+  assert.equal(step("dynamodb", "apply").with.operation, undefined);
+  assert.equal(step("function", "apply").with.operation, undefined);
+  assert.equal(step("version", "apply").with.operation, "create");
+  assert.equal(step("version", "apply").if, "steps.plan.outputs.create == 'true'");
   for (const file of [
     "deploy-dev",
     "prepare-dev-release-candidate",
@@ -395,13 +393,13 @@ test("sole manual entry locks the selected Phase and requires authorized paralle
   }
   const artifact = workflow.jobs.artifact.steps;
   for (const [a, b] of [
-    ["Download the already built", "Verify the archived"],
-    ["Verify the archived", "Put only an absent original API"],
-    ["Put only an absent original API", "Verify the collided API ZIP"],
-    ["Verify the collided API ZIP", "Put only an absent original Web"],
-    ["Put only an absent original Web", "Read both original"],
-    ["Read both original", "Write the durable"],
-    ["Write the durable", "Confirm the exact durable"],
+    ["Download CI artifact", "Verify CI artifact"],
+    ["Verify CI artifact", "put-api"],
+    ["put-api", "confirm-api"],
+    ["confirm-api", "Upload Web ZIP if absent"],
+    ["Upload Web ZIP if absent", "bytes"],
+    ["bytes", "Write receipt if absent"],
+    ["Write receipt if absent", "Verify stored receipt"],
   ])
     assert.ok(artifact.indexOf(step("artifact", a)) < artifact.indexOf(step("artifact", b)));
   assert.ok(
@@ -434,7 +432,7 @@ test(
           ["DEV", false],
           ["production", false],
         ]) {
-          const result = await run("resolve", "Validate the selected Phase", {
+          const result = await run("resolve", "phase", {
             REQUESTED_PHASE: request,
           });
           assert.equal(result.status === 0, accepted, result.stderr);
@@ -473,7 +471,7 @@ test(
               false,
             ],
           ]) {
-            const result = await run("authorize", "Require exact Phase roles", overrides);
+            const result = await run("authorize", "Check deployment settings", overrides);
             assert.equal(result.status === 0, accepted, result.stderr);
             assert.deepEqual(result.calls, []);
           }
@@ -485,7 +483,7 @@ test(
       for (const probe of ["present", "NoSuchKey", "AccessDenied", "403"]) {
         const result = await run(
           "artifact",
-          "Read the formal Release",
+          "receipt",
           { PHASE: "prd", FIXTURE_PROBE: probe },
           { archives: true },
         );
@@ -497,11 +495,11 @@ test(
         if (probe === "present") assert.match(result.outputs, /need-original=false/);
         else assert.equal(result.outputs, "");
       }
-      const candidate = step("artifact", "Locate the exact official CI artifact");
-      const download = step("artifact", "Download the already built");
+      const candidate = step("artifact", "original");
+      const download = step("artifact", "Download CI artifact");
       assert.match(candidate.if, /^env\.PHASE == 'dev' &&/);
       assert.match(download.if, /^env\.PHASE == 'dev' &&/);
-      const prdReader = step("artifact", "Assume the prd reader");
+      const prdReader = step("artifact", "Assume prd deployer");
       assert.equal(prdReader.if, "env.PHASE == 'prd'");
       assert.match(prdReader.with["role-to-assume"], /env\.DEPLOYER_ROLE/);
       for (const publish of workflow.jobs.artifact.steps.filter((s) =>
@@ -522,10 +520,10 @@ test(
         const fnd = role("example-foundation-role", "prd", prod);
         const kms = `arn:aws:kms:${region}:${prod}:key/${keyId}`;
         const env = { PHASE: "prd", ACCOUNT: prod, TABLE: table, FOUNDATION_ROLE: fnd };
-        const tableRead = await run("dynamodb", "Verify the Phase table stack", env);
+        const tableRead = await run("dynamodb", "table", env);
         assert.equal(tableRead.status, 0, tableRead.stderr);
         assert.equal(tableRead.calls[0][3], "eve-yomawari-prd-dynamodb-table");
-        const foundation = await run("foundation", "Read and compare the exact", {
+        const foundation = await run("foundation", "foundation", {
           ...env,
           FIXTURE_KMS: stack(
             "eve-yomawari-prd-kms-key",
@@ -563,20 +561,20 @@ test(
           "prd",
           prod,
         );
-        const functionResult = await run("function", "Verify the Function stack", {
+        const functionResult = await run("function", "prepare", {
           ...env,
           FIXTURE_STACK: existing,
           FIXTURE_LAMBDA: JSON.stringify(actual),
         });
         assert.equal(functionResult.status, 0, functionResult.stderr);
         assert.equal(functionResult.calls[1][3], lambda);
-        const wrongFunction = await run("function", "Verify the Function stack", {
+        const wrongFunction = await run("function", "prepare", {
           ...env,
           FIXTURE_STACK: existing,
           FIXTURE_LAMBDA: JSON.stringify({ ...actual, arn: apiArn }),
         });
         assert.notEqual(wrongFunction.status, 0);
-        const exactVersion = await run("version", "Verify the actual numeric", {
+        const exactVersion = await run("version", "Verify version code hash", {
           ...env,
           VERSION_OUTPUTS: JSON.stringify({ ...verOutput, ApiVersionArn: lambda + ":27" }),
           FIXTURE_LAMBDA: JSON.stringify({ ...actual, arn: lambda + ":27", version: "27" }),
@@ -592,13 +590,13 @@ test(
     );
 
     await t.test("existing durable receipt and matching ZIPs require no PUT", async () => {
-      const prior = await run("artifact", "Read the formal Release", {}, { archives: true });
+      const prior = await run("artifact", "receipt", {}, { archives: true });
       assert.equal(prior.status, 0, prior.stderr);
       assert.match(prior.outputs, /need-original=false/);
       assert.equal(prior.calls.length, 1);
       const result = await run(
         "artifact",
-        "Read both original",
+        "bytes",
         {},
         { archives: true, keepCandidate: true, provideReceipt: true },
       );
@@ -616,7 +614,7 @@ test(
         for (const status of ["NoSuchKey", "AccessDenied", "403"]) {
           const probe = await run(
             "artifact",
-            "Read the formal Release",
+            "receipt",
             { FIXTURE_PROBE: status },
             { archives: true },
           );
@@ -627,14 +625,14 @@ test(
         }
         const invalid = await run(
           "artifact",
-          "Read the formal Release",
+          "receipt",
           { FIXTURE_PROBE: "InternalError" },
           { archives: true },
         );
         assert.notEqual(invalid.status, 0);
         const verified = await run(
           "artifact",
-          "Verify the archived",
+          "Verify CI artifact",
           {},
           { archives: true, keepCandidate: true },
         );
@@ -642,7 +640,7 @@ test(
         assert.equal(JSON.parse(verified.receipt).artifactTag, tag);
         const legacy = await run(
           "artifact",
-          "Verify the archived",
+          "Verify CI artifact",
           {},
           { archives: true, keepCandidate: true, package: "v0.0.0-snapshot.42" },
         );
@@ -663,7 +661,7 @@ test(
           "ambiguous",
         ]) {
           const okay = ["success", "PreconditionFailed"].includes(failure);
-          for (const name of ["Put only an absent original API", "Write the durable"]) {
+          for (const name of ["put-api", "Write receipt if absent"]) {
             const result = await run(
               "artifact",
               name,
@@ -684,7 +682,7 @@ test(
         }
         const mismatch = await run(
           "artifact",
-          "Read both original",
+          "bytes",
           { FIXTURE_CORRUPT: "api.zip" },
           { archives: true, keepCandidate: true, provideReceipt: true },
         );
@@ -692,14 +690,14 @@ test(
         assert.equal(mismatch.outputs, "");
         const matching = await run(
           "artifact",
-          "Confirm the exact durable",
+          "Verify stored receipt",
           {},
           { archives: true, keepCandidate: true, provideReceipt: true },
         );
         assert.equal(matching.status, 0, matching.stderr);
         const wrong = await run(
           "artifact",
-          "Confirm the exact durable",
+          "Verify stored receipt",
           { FIXTURE_CORRUPT: "release.json" },
           { archives: true, keepCandidate: true, provideReceipt: true },
         );
@@ -708,20 +706,20 @@ test(
     );
 
     await t.test("API collision proves matching bytes before any possible Web PUT", async () => {
-      const putApi = step("artifact", "Put only an absent original API");
-      const verify = step("artifact", "Verify the collided API ZIP");
-      const putWeb = step("artifact", "Put only an absent original Web");
+      const putApi = step("artifact", "put-api");
+      const verify = step("artifact", "confirm-api");
+      const putWeb = step("artifact", "Upload Web ZIP if absent");
       assert.equal(verify.if, "env.PHASE == 'dev' && steps.put-api.outputs.collision == 'true'");
       assert.match(
         putWeb.if,
         /steps\.put-api\.outputs\.collision == 'false' \|\| steps\.confirm-api\.outcome == 'success'/,
       );
       assert.match(
-        step("artifact", "Assume the dev reader only").with["role-to-assume"],
+        step("artifact", "Assume deployer on API conflict").with["role-to-assume"],
         /env\.DEPLOYER_ROLE/,
       );
       assert.match(
-        step("artifact", "Resume the dev publisher").with["role-to-assume"],
+        step("artifact", "Resume publisher for Web ZIP").with["role-to-assume"],
         /env\.PUBLISHER_ROLE/,
       );
       assert.equal(putApi.run, putWeb.run);
@@ -746,12 +744,7 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
         { FIXTURE_CORRUPT: "api.zip" },
         { FIXTURE_DENY_GET: "api.zip" },
       ]) {
-        const result = await run(
-          "artifact",
-          "Put only an absent original API",
-          { ...partial, ...override },
-          options,
-        );
+        const result = await run("artifact", "put-api", { ...partial, ...override }, options);
         const accepted = Object.keys(override).length === 0;
         assert.equal(result.status === 0, accepted, result.stderr);
         assert.deepEqual(
@@ -768,7 +761,7 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
           ),
         );
       }
-      const fresh = await run("artifact", "Put only an absent original API", {}, options);
+      const fresh = await run("artifact", "put-api", {}, options);
       assert.equal(fresh.status, 0, fresh.stderr);
       assert.deepEqual(
         fresh.calls.map((args) => args[1]),
@@ -794,7 +787,7 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
         ]) {
           const result = await run(
             "artifact",
-            "Read the formal Release",
+            "receipt",
             {
               PHASE: "prd",
               KIND: "formal",
@@ -823,12 +816,7 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
             [{ FIXTURE_CORRUPT: "api.zip" }, false],
             [{ FIXTURE_DENY_GET: "api.zip" }, false],
           ]) {
-            const result = await run(
-              "artifact",
-              "Read both original",
-              { PHASE: phase, ...overrides },
-              evidence,
-            );
+            const result = await run("artifact", "bytes", { PHASE: phase, ...overrides }, evidence);
             assert.equal(result.status === 0, ok, phase + ": " + result.stderr);
             assert.equal(result.outputs.includes("api-code-sha256="), ok);
             assert.ok(
@@ -863,7 +851,7 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
             ["", "absent", false],
             ["", "denied", false],
           ]) {
-            const result = await run("foundation", "Read and compare the exact", {
+            const result = await run("foundation", "foundation", {
               PHASE: phase,
               FOUNDATION_ROLE: expected,
               FIXTURE_KMS: kms,
@@ -910,7 +898,7 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
           [existing({}).replace("CREATE_COMPLETE", "CREATE_FAILED"), physical, false],
           [existing({}).replace("CREATE_COMPLETE", "UPDATE_IN_PROGRESS"), physical, false],
         ]) {
-          const result = await run("function", "Verify the Function stack", {
+          const result = await run("function", "prepare", {
             PHASE: phase,
             TABLE: `eve-yomawari-${phase}-table`,
             FIXTURE_STACK: stackState,
@@ -969,7 +957,7 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
             false,
           ]),
         ]) {
-          const result = await run("function", "Verify the Function stack", overrides);
+          const result = await run("function", "prepare", overrides);
           assert.equal(result.status === 0, success, result.stderr);
         }
         for (const modifier of [
@@ -980,7 +968,7 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
           { update: "InProgress" },
           { update: null },
         ]) {
-          const result = await run("function", "Verify active function", {
+          const result = await run("function", "Verify loaded code hash", {
             FIXTURE_LAMBDA: JSON.stringify({ ...binding, ...modifier }),
           });
           assert.equal(result.status === 0, Object.keys(modifier).length === 0, result.stderr);
@@ -996,15 +984,15 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
         verOutput,
         false,
       );
-      const absent = await run("version", "Validate the exact existing version");
+      const absent = await run("version", "plan");
       assert.equal(absent.status, 0, absent.stderr);
       assert.match(absent.outputs, /create=true/);
-      const reuse = await run("version", "Validate the exact existing version", {
+      const reuse = await run("version", "plan", {
         FIXTURE_STACK: existing,
       });
       assert.equal(reuse.status, 0, reuse.stderr);
       assert.match(reuse.outputs, /create=false/);
-      const wrong = await run("version", "Validate the exact existing version", {
+      const wrong = await run("version", "plan", {
         FIXTURE_STACK: existing.replace(syntheticDigest, "wrong"),
       });
       assert.notEqual(wrong.status, 0);
@@ -1015,7 +1003,7 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
         state: "Active",
         digest: syntheticDigest,
       };
-      const result = await run("version", "Verify the actual numeric", {
+      const result = await run("version", "Verify version code hash", {
         FIXTURE_LAMBDA: JSON.stringify(binding),
       });
       assert.equal(result.status, 0, result.stderr);
@@ -1031,7 +1019,7 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
         { FIXTURE_LAMBDA: JSON.stringify({ ...binding, digest: "wrong" }) },
         { VERSION_OUTPUTS: JSON.stringify({ ...verOutput, ApiVersionNumber: "alias" }) },
       ]) {
-        const rejected = await run("version", "Verify the actual numeric", changed);
+        const rejected = await run("version", "Verify version code hash", changed);
         assert.notEqual(rejected.status, 0);
         assert.equal(rejected.summary, "");
       }

@@ -289,14 +289,14 @@ const workflows = [
   {
     file: "deploy",
     job: "dynamodb",
-    step: "Verify the Phase table stack or confirm that it is absent",
+    step: "table",
     role: "infra",
     session: "infra",
   },
   {
     file: "deploy",
     job: "artifact",
-    step: "Hold if an HTTP stack, unqualified policy or function URL exists",
+    step: "Check private API boundary",
     role: "release",
     session: "stage",
   },
@@ -391,7 +391,9 @@ test(
       const document = parse(
         await readFile(new URL("../workflows/" + workflow.file + ".yml", import.meta.url), "utf8"),
       );
-      const step = document.jobs[workflow.job].steps.find(({ name }) => name === workflow.step);
+      const step = document.jobs[workflow.job].steps.find(
+        ({ id, name }) => (id ?? name) === workflow.step,
+      );
       for (const framing of ["bare", "prefixed", "single-attempt"]) {
         await t.test(workflow.file + " accepts " + framing, async () => {
           const { status, stderr, calls, outputs } = await runPreflight(workflow, step, framing);

@@ -32,7 +32,7 @@ env:
 
 jobs:
   resolve:
-    name: Validate the protected-main deployment and exact tag
+    name: Resolve tag
     if: >-
       github.repository == '4moda/yomawari' && github.repository_id == '1485596854' &&
       github.repository_owner_id == '24502478' && github.ref == 'refs/heads/main' && github.ref_protected
@@ -43,7 +43,7 @@ jobs:
       commit: ${{ steps.tag.outputs.commit }}
       kind: ${{ steps.tag.outputs.kind }}
     steps:
-      - name: Validate the selected Phase before any deployment work
+      - name: Check Phase
         id: phase
         shell: bash
         env:
@@ -61,7 +61,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Resolve the tag and require it on the authenticated main checkout
+      - name: Resolve tag on main
         id: tag
         shell: bash
         env:
@@ -84,7 +84,7 @@ jobs:
           printf 'tag=%s\ncommit=%s\nkind=%s\n' "$RELEASE_TAG" "$commit" "$kind" >>"$GITHUB_OUTPUT"
 
   authorize:
-    name: Validate the selected Environment configuration
+    name: Check environment
     needs: resolve
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
@@ -98,7 +98,7 @@ jobs:
       WEB_ORIGIN: ${{ vars.WEB_ORIGIN }}
       EVE_CLIENT_ID: ${{ vars.EVE_SSO_CLIENT_ID }}
     steps:
-      - name: Require exact Phase roles and settings before AWS access
+      - name: Check deployment settings
         shell: bash
         run: |
           if [[ ( "$PHASE" != dev && "$PHASE" != prd ) || ! "$ACCOUNT" =~ ^[0-9]{12}$ ||
@@ -115,7 +115,7 @@ jobs:
           fi
 
   artifact:
-    name: Verify or publish the exact original artifact pair
+    name: Prepare artifacts
     needs: [resolve, authorize]
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
@@ -143,7 +143,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Assume the dev publisher only to read the shared bucket output
+      - name: Assume publisher for bucket lookup
         if: env.PHASE == 'dev'
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -156,7 +156,7 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Assume the prd reader for shared Outputs and retained artifacts
+      - name: Assume prd deployer
         if: env.PHASE == 'prd'
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -168,7 +168,7 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Read the shared artifact bucket
+      - name: Read artifact bucket
         id: bucket
         uses: ./.github/actions/describe-cloudformation-stack
         with:
@@ -177,7 +177,7 @@ jobs:
           region: ap-northeast-1
           output-keys: '["ArtifactsBucketName"]'
 
-      - name: Assume the dev release reader
+      - name: Assume dev deployer
         if: env.PHASE == 'dev'
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -189,7 +189,7 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Hold if an HTTP stack, unqualified policy or function URL exists
+      - name: Check private API boundary
         shell: bash
         run: |
           umask 077
@@ -214,7 +214,7 @@ jobs:
             fi
           done
 
-      - name: Read the formal Release receipt or probe the snapshot receipt
+      - name: Read release receipt
         id: receipt
         shell: bash
         env:
@@ -269,7 +269,7 @@ jobs:
           fi
           printf 'bucket=%s\nartifact-tag=%s\nneed-original=%s\n' "$bucket" "$artifact_tag" "$need_original" >>"$GITHUB_OUTPUT"
 
-      - name: Locate the exact official CI artifact, without a fallback
+      - name: Find original CI artifact
         id: original
         if: env.PHASE == 'dev' && steps.receipt.outputs.need-original == 'true'
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
@@ -297,7 +297,7 @@ jobs:
             core.setOutput("run-id", String(candidate.runId));
             core.setOutput("artifact-id", String(candidate.artifactId));
 
-      - name: Download the already built CI artifact by exact run and ID
+      - name: Download CI artifact
         if: env.PHASE == 'dev' && steps.receipt.outputs.need-original == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -309,7 +309,7 @@ jobs:
           digest-mismatch: error
           path: ${{ runner.temp }}/deploy-artifact/candidate
 
-      - name: Verify the archived package tag, commit, both manifests and ZIP bytes
+      - name: Verify CI artifact
         if: env.PHASE == 'dev' && steps.receipt.outputs.need-original == 'true'
         shell: bash
         run: |
@@ -317,7 +317,7 @@ jobs:
           python -I .github/scripts/release-artifact-evidence.py candidate "$dir/candidate" \
             "$RELEASE_TAG" "$RELEASE_COMMIT" "$dir/expected.json"
 
-      - name: Assume the dev write-once artifact publisher
+      - name: Assume artifact publisher
         if: env.PHASE == 'dev' && steps.receipt.outputs.need-original == 'true'
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -329,7 +329,7 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Put only an absent original API ZIP
+      - name: Upload API ZIP if absent
         id: put-api
         if: env.PHASE == 'dev' && steps.receipt.outputs.need-original == 'true'
         shell: bash
@@ -353,7 +353,7 @@ jobs:
             exit 1
           fi
 
-      - name: Assume the dev reader only for an API ZIP collision
+      - name: Assume deployer on API conflict
         if: env.PHASE == 'dev' && steps.put-api.outputs.collision == 'true'
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -365,7 +365,7 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Verify the collided API ZIP before any Web write
+      - name: Verify existing API ZIP
         id: confirm-api
         if: env.PHASE == 'dev' && steps.put-api.outputs.collision == 'true'
         shell: bash
@@ -384,7 +384,7 @@ jobs:
             exit 1
           fi
 
-      - name: Resume the dev publisher after verifying the API collision
+      - name: Resume publisher for Web ZIP
         if: env.PHASE == 'dev' && steps.confirm-api.outcome == 'success'
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -396,7 +396,7 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Put only an absent original Web ZIP after a confirmed API outcome
+      - name: Upload Web ZIP if absent
         if: >-
           env.PHASE == 'dev' && steps.receipt.outputs.need-original == 'true' &&
           (steps.put-api.outputs.collision == 'false' || steps.confirm-api.outcome == 'success')
@@ -406,7 +406,7 @@ jobs:
           ARCHIVE_PATH: dist/ci-web/web.zip
         run: *put-zip
 
-      - name: Reassume the exact dev reader after conditional ZIP writes
+      - name: Assume deployer for ZIP checks
         if: env.PHASE == 'dev' && steps.receipt.outputs.need-original == 'true'
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -418,7 +418,7 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Read both original S3 ZIPs and compare bytes before any receipt write
+      - name: Verify S3 ZIPs
         id: bytes
         shell: bash
         env:
@@ -437,7 +437,7 @@ jobs:
             "$RELEASE_TAG" "$RELEASE_COMMIT" "$dir/api.zip" "$dir/web.zip")"
           printf 'bucket=%s\nartifact-tag=%s\napi-code-sha256=%s\n' "$BUCKET" "$ARTIFACT_TAG" "$digest" >>"$GITHUB_OUTPUT"
 
-      - name: Assume publisher only to record the verified receipt
+      - name: Assume publisher for receipt
         if: env.PHASE == 'dev' && steps.receipt.outputs.need-original == 'true'
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -449,7 +449,7 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Write the durable receipt last, and only if absent
+      - name: Write receipt if absent
         if: env.PHASE == 'dev' && steps.receipt.outputs.need-original == 'true'
         shell: bash
         env:
@@ -469,7 +469,7 @@ jobs:
             exit 1
           fi
 
-      - name: Reassume reader for final receipt verification
+      - name: Assume deployer for receipt check
         if: env.PHASE == 'dev' && steps.receipt.outputs.need-original == 'true'
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -481,7 +481,7 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Confirm the exact durable receipt after publication or collision
+      - name: Verify stored receipt
         if: env.PHASE == 'dev' && steps.receipt.outputs.need-original == 'true'
         shell: bash
         env:
@@ -496,7 +496,7 @@ jobs:
           python -I .github/scripts/release-artifact-evidence.py same "$dir/expected.json" "$dir/actual.json" "$RELEASE_TAG" "$RELEASE_COMMIT"
 
   dynamodb:
-    name: Reconcile and verify the Phase table
+    name: Deploy DynamoDB
     needs: [resolve, authorize, artifact, foundation]
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
@@ -515,7 +515,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Validate the Phase infrastructure caller
+      - name: Check deployer role
         shell: bash
         run: |
           [[ "$ACCOUNT" =~ ^[0-9]{12}$ &&
@@ -524,7 +524,7 @@ jobs:
             exit 1
           }
 
-      - name: Assume the Phase infrastructure caller
+      - name: Assume deployer role
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: ap-northeast-1
@@ -535,7 +535,7 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Verify the Phase table stack or confirm that it is absent
+      - name: Check table stack
         id: table
         shell: bash
         run: |
@@ -565,7 +565,7 @@ jobs:
           printf 'role=%s\n' "$role" >>"$GITHUB_OUTPUT"
           printf '[{"ParameterKey":"Phase","ParameterValue":"%s"}]\n' "$PHASE" >"$RUNNER_TEMP/dynamodb-parameters.json"
 
-      - name: Apply the verified Phase table
+      - name: Apply table stack
         id: apply
         uses: ./.github/actions/apply-cloudformation-stack
         with:
@@ -578,7 +578,7 @@ jobs:
           create-tags: '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"${{ env.PHASE }}"}]'
           output-keys: '["Phase","TableName","TableArn"]'
 
-      - name: Validate the resulting Phase and exact table outputs
+      - name: Verify table outputs
         id: confirm
         shell: bash
         env:
@@ -596,7 +596,7 @@ jobs:
           printf 'table=%s\n' "$table" >>"$GITHUB_OUTPUT"
 
   foundation:
-    name: Verify the existing Phase KMS and runtime-role foundation
+    name: Check foundation
     needs: [resolve, authorize]
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
@@ -615,7 +615,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Validate the Phase infrastructure caller
+      - name: Check deployer role
         shell: bash
         run: |
           [[ "$ACCOUNT" =~ ^[0-9]{12}$ &&
@@ -624,7 +624,7 @@ jobs:
             exit 1
           }
 
-      - name: Assume the Phase infrastructure caller
+      - name: Assume deployer role
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: ap-northeast-1
@@ -635,7 +635,7 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Read and compare the exact Phase foundation stacks
+      - name: Verify KMS and runtime role
         id: foundation
         shell: bash
         env:
@@ -671,7 +671,7 @@ jobs:
           printf 'key-id=%s\n' "${key_arn#"$key_prefix"}" >>"$GITHUB_OUTPUT"
 
   function:
-    name: Create or reconcile the private Phase API function
+    name: Deploy Lambda
     needs: [resolve, artifact, dynamodb, foundation]
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
@@ -693,7 +693,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Validate the Phase infrastructure caller
+      - name: Check deployer role
         shell: bash
         run: |
           [[ "$ACCOUNT" =~ ^[0-9]{12}$ &&
@@ -702,7 +702,7 @@ jobs:
             exit 1
           }
 
-      - name: Assume the Phase infrastructure caller
+      - name: Assume deployer role
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: ap-northeast-1
@@ -713,7 +713,7 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Verify the Function stack and physical function binding before apply
+      - name: Check function and stack
         id: prepare
         shell: bash
         env:
@@ -770,7 +770,7 @@ jobs:
             to_entries | map({ParameterKey:.key, ParameterValue:.value})' >"$RUNNER_TEMP/api-parameters.json"
           printf 'role=%s\n' "$role" >>"$GITHUB_OUTPUT"
 
-      - name: Apply the private Phase API function and log group
+      - name: Apply function and log group
         id: apply
         uses: ./.github/actions/apply-cloudformation-stack
         with:
@@ -783,7 +783,7 @@ jobs:
           create-tags: '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"${{ env.PHASE }}"}]'
           output-keys: '["Phase","ApiFunctionArn","ExpectedExecutionRoleArn"]'
 
-      - name: Verify active function role and actual loaded digest even on no change
+      - name: Verify loaded code hash
         shell: bash
         env:
           API_OUTPUTS: ${{ steps.apply.outputs.stack-outputs }}
@@ -804,7 +804,7 @@ jobs:
           fi
 
   version:
-    name: Create or verify the exact numbered Phase API version
+    name: Publish version
     needs: [resolve, artifact, function]
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
@@ -823,7 +823,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Validate the exact Phase release caller
+      - name: Check version inputs
         shell: bash
         run: |
           [[ "$ACCOUNT" =~ ^[0-9]{12}$ &&
@@ -833,7 +833,7 @@ jobs:
             exit 1
           }
 
-      - name: Assume the Phase release caller
+      - name: Assume deployer role
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: ap-northeast-1
@@ -844,7 +844,7 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Validate the exact existing version or confirm absence
+      - name: Check existing version
         id: plan
         shell: bash
         run: |
@@ -874,7 +874,7 @@ jobs:
             exit 1
           fi
 
-      - name: Create only the absent numbered version
+      - name: Create version if absent
         id: apply
         if: steps.plan.outputs.create == 'true'
         uses: ./.github/actions/apply-cloudformation-stack
@@ -891,7 +891,7 @@ jobs:
           preserve-failed-create: "true"
           output-keys: '["ReleaseTag","ApiVersionArn","ApiVersionNumber"]'
 
-      - name: Verify the actual numeric qualified version digest after either create or reuse
+      - name: Verify version code hash
         shell: bash
         env:
           VERSION_OUTPUTS: ${{ steps.apply.outputs.stack-outputs || steps.plan.outputs.existing }}
