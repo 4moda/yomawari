@@ -29,13 +29,29 @@ jobs:
           - name: build
             # Retained Web + API candidates omit Feed and are not releases or deployments.
             command: |
-              snapshot=0
+              api_tag=app-v0.0.0-snapshot.0
               if [[ "$CI_API_CANDIDATE" == true ]]; then
-                snapshot="$GITHUB_RUN_NUMBER"
+                # Match tag-main-snapshot.yml using this exact CI checkout and run number.
+                api_tag="$(node --input-type=module <<'JS'
+              import { readFile } from "node:fs/promises";
+              const { version } = JSON.parse(await readFile("package.json", "utf8"));
+              if (typeof version !== "string" || !/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(version)) {
+                throw new Error("Root version must be a plain release version.");
+              }
+              const text = process.env.GITHUB_RUN_NUMBER ?? "";
+              const number = Number(text);
+              if (!/^[1-9][0-9]*$/.test(text) || !Number.isSafeInteger(number)) {
+                throw new Error("Invalid CI run number.");
+              }
+              const tag = "v" + version + "-snapshot." + number;
+              if (tag.length > 80) throw new Error("Snapshot tag is too long for deployment.");
+              console.log("app-" + tag);
+              JS
+                )" || exit 1
                 export YOMAWARI_CI_API_COMMIT_SHA="$GITHUB_SHA"
               fi
               yarn build &&
-              yarn workspace @yomawari/server package:api "app-v0.0.0-snapshot.$snapshot" &&
+              yarn workspace @yomawari/server package:api "$api_tag" &&
               yarn workspace @yomawari/server package:api:smoke &&
               python -I packages/web/scripts/package-web.py
           - name: api-tests
