@@ -45,10 +45,12 @@ assert.deepEqual((await readdir(unpackedPath)).sort(), [
   "universe.json",
 ]);
 const release = (await readFile(join(unpackedPath, "release.txt"), "utf8")).trim();
-const { handler, createApiLambdaHandler, fanout, websocketHandler } = await import(
+const { handler, createApiLambdaHandler, fanout, websocketHandler, feed } = await import(
   pathToFileURL(join(unpackedPath, "index.mjs")).href
 );
 assert.equal(typeof handler, "function");
+if (unpackedPath === unpacked.path || process.env["YOMAWARI_SMOKE_FEED"] === "true")
+  assert.equal(typeof feed, "function", "API bundle is missing the Feed collector export.");
 const requireWebSocket = process.env["YOMAWARI_SMOKE_WEBSOCKET"] === "true";
 // Older HTTP-only releases remain deployable when WebSocket has not been prepared.
 if (unpackedPath === unpacked.path || requireWebSocket) {

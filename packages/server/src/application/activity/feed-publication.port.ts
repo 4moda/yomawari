@@ -1,6 +1,6 @@
 export const MAX_FEED_HISTORY_FILES = 20_000;
 
-/** All listed files, the next source checkpoint, and any notification are already staged. */
+/** All file bodies and notifications are pinned by immutable staged bytes or a staged snapshot. */
 export interface FeedGeneration {
   readonly id: string;
   readonly historyFiles: number;

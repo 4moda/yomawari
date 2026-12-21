@@ -1,4 +1,5 @@
 export { fanout } from "./aws-fanout-entry";
+export { feed, createFeedLambdaHandler } from "./aws-feed-entry";
 import { createOriginProofGuard, originProofHeaderName } from "./aws-origin-proof";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { KMSClient } from "@aws-sdk/client-kms";

@@ -1,0 +1,83 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Dedicated single-writer Feed Lambda from the verified release ZIP. The separate
+  Scheduler stack remains disabled until qualification; no public invocation path is created.
+
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues: [dev, prd]
+  ArtifactsBucketName:
+    Type: String
+    MinLength: 3
+    MaxLength: 63
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+  ApiPackageS3Key:
+    Type: String
+    AllowedPattern: '^yomawari/releases/[A-Za-z0-9][A-Za-z0-9._-]*/api\.zip$'
+  CodeSha256:
+    Type: String
+    Description: Base64 digest of the verified API ZIP, checked by Lambda before publishing.
+    AllowedPattern: "^[A-Za-z0-9+/]{43}=$"
+
+Resources:
+  FeedLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub /aws/lambda/eve-yomawari-${Phase}-feed
+      RetentionInDays: 14
+      Tags:
+        - { Key: Owner, Value: eve }
+        - { Key: Service, Value: yomawari }
+        - { Key: Phase, Value: !Ref Phase }
+  FeedFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: FeedLogGroup
+    Properties:
+      FunctionName: !Sub eve-yomawari-${Phase}-feed
+      Role: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-${Phase}-lambda-feed
+      Handler: index.feed
+      Runtime: nodejs26.x
+      Architectures: [arm64]
+      Code: { S3Bucket: !Ref ArtifactsBucketName, S3Key: !Ref ApiPackageS3Key }
+      Environment:
+        Variables:
+          YOMAWARI_PHASE: !Ref Phase
+      MemorySize: 512
+      # One writer, with a deadline shorter than the minimum one-minute schedule.
+      Timeout: 55
+      ReservedConcurrentExecutions: 1
+      Tags:
+        - { Key: Owner, Value: eve }
+        - { Key: Service, Value: yomawari }
+        - { Key: Phase, Value: !Ref Phase }
+  FeedVersion:
+    Type: AWS::Lambda::Version
+    Properties:
+      FunctionName: !Ref FeedFunction
+      CodeSha256: !Ref CodeSha256
+  FeedLive:
+    Type: AWS::Lambda::Alias
+    Properties:
+      Name: live
+      FunctionName: !Ref FeedFunction
+      FunctionVersion: !GetAtt FeedVersion.Version
+  # Scheduler's retry policy ends at Lambda acceptance. Bound Lambda's own queue too.
+  FeedAsyncInvocation:
+    Type: AWS::Lambda::EventInvokeConfig
+    DependsOn: FeedLive
+    Properties:
+      FunctionName: !Ref FeedFunction
+      Qualifier: live
+      MaximumRetryAttempts: 0
+      MaximumEventAgeInSeconds: 60
+
+Outputs:
+  FeedFunctionName:
+    Value: !Ref FeedFunction
+  FeedFunctionArn:
+    Value: !GetAtt FeedFunction.Arn
+  FeedLiveAliasArn:
+    Value: !Ref FeedLive

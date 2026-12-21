@@ -1,0 +1,179 @@
+import { randomUUID } from "node:crypto";
+import { gzipSync } from "node:zlib";
+import { z } from "zod";
+import { FeedPublication } from "../application/activity/feed-publication.usecase";
+import type {
+  FeedCheckpointStore,
+  FeedNotificationPublisher,
+} from "../application/activity/feed-publication.port";
+import {
+  FeedReadDeferred,
+  type FeedReadBudget,
+} from "../application/activity/feed-read-budget.port";
+import type { FeedSource } from "../application/activity/killmail-feed.port";
+import type { NamedKillmail } from "../application/activity/killmail-files.port";
+import type { PrepareKillmailFiles } from "../application/activity/prepare-killmail-files.usecase";
+import {
+  FEED_TIP_WAIT_MS,
+  RunKillmailFeed,
+} from "../application/activity/run-killmail-feed.usecase";
+import { ThrottleFeedSource } from "../application/activity/throttle-feed-source.usecase";
+import { FeedGenerationRepository } from "../infrastructure/activity/feed-generation.repository";
+import { decodeFanoutNotification } from "../infrastructure/activity/killmail-notification.client";
+import { R2z2StateRepository } from "../infrastructure/activity/r2z2-state.repository";
+import type { S3FeedPublicationRepository } from "../infrastructure/activity/s3-feed-publication.repository";
+
+export interface FeedContext {
+  readonly invokedFunctionArn: string;
+  getRemainingTimeInMillis(): number;
+}
+
+export interface FeedDependencies {
+  readonly checkpoints: FeedCheckpointStore;
+  readonly objects: S3FeedPublicationRepository;
+  readonly notifications: FeedNotificationPublisher;
+  readonly budget: FeedReadBudget;
+  readonly source: FeedSource;
+  readonly prepare: PrepareKillmailFiles;
+}
+
+/** One writer, no upstream read until the previously accepted files/notifications are durable. */
+export async function collectFeed(deps: FeedDependencies, context: FeedContext) {
+  const generations = new FeedGenerationRepository(deps.objects);
+  const publication = new FeedPublication(deps.checkpoints, generations, {
+    async publish(batch) {
+      const messages = z.array(z.string()).min(1).max(2).parse(JSON.parse(batch));
+      // Both immutable envelopes retain their IDs if the second send or final acknowledgement
+      // fails. Consumers already deduplicate at-least-once delivery by publication cursor.
+      for (const body of messages) {
+        if (decodeFanoutNotification(body) === null)
+          throw new Error("Invalid Feed batch notification.");
+        await deps.notifications.publish(body);
+      }
+    },
+  });
+  const canPublish = () => context.getRemainingTimeInMillis() > 12_000;
+  let state: R2z2StateRepository | undefined;
+  try {
+    const resumed = await publication.resume(canPublish);
+    if (!resumed.ready) return { status: "pending" as const };
+    const generation = resumed.generation;
+    state =
+      generation === null
+        ? new R2z2StateRepository(":memory:")
+        : await generations.takeState(generation);
+    const filesWereDue = state.filesDue(Date.now());
+    let actualReads = 0;
+    const source: FeedSource = {
+      readSequence: () => {
+        actualReads += 1;
+        return deps.source.readSequence();
+      },
+      readFile: (sequence) => {
+        actualReads += 1;
+        return deps.source.readFile(sequence);
+      },
+    };
+    const events: { named: NamedKillmail; replay: boolean }[] = [];
+    const reader = new RunKillmailFeed(
+      new ThrottleFeedSource(source, deps.budget, randomUUID),
+      state,
+      {
+        publish: (_event, _file, named, replay) => {
+          if (named) events.push({ named, replay: replay ?? false });
+        },
+      },
+      undefined,
+      deps.prepare,
+    );
+    const startedAt = Date.now();
+    let steps = 0;
+    let failure: unknown;
+    while (context.getRemainingTimeInMillis() > 30_000 && steps < 60) {
+      let delay = FEED_TIP_WAIT_MS;
+      try {
+        delay = await reader.step();
+      } catch (error) {
+        failure = error;
+      }
+      steps += 1;
+      if (failure !== undefined || delay >= FEED_TIP_WAIT_MS) break;
+      if (context.getRemainingTimeInMillis() <= delay + 30_000) break;
+      await new Promise<void>((resolve) => setTimeout(resolve, delay));
+    }
+    if (steps === 0) return { status: "deferred" as const };
+    if (
+      actualReads === 0 &&
+      !filesWereDue &&
+      (failure === undefined || failure instanceof FeedReadDeferred)
+    )
+      return {
+        status: "deferred" as const,
+        ...(failure instanceof FeedReadDeferred ? { retryAt: failure.retryAtMs } : {}),
+      };
+    const id = randomUUID();
+    const history = state.historyWrittenSince(startedAt);
+    const latest = state.latestKillmails(Date.now());
+    const notifications = [false, true].flatMap((replay) => {
+      const named = events.filter((event) => event.replay === replay).map((event) => event.named);
+      return named.length ? [notification(named, replay)] : [];
+    });
+    // Exactly one staged checkpoint per invocation, never one full snapshot per upstream read.
+    await generations.stage(id, state, history, notifications);
+    if (latest !== null)
+      await deps.objects.stage(id, { kind: "latest" }, gzipSync(JSON.stringify(latest)));
+    if (
+      !(await publication.begin(generation, {
+        id,
+        historyFiles: history.length,
+        latest: latest !== null,
+        notification: notifications.length > 0,
+      }))
+    )
+      throw new Error("Feed generation changed during collection.");
+    const committed = await publication.resume(canPublish);
+    if (!committed.ready) return { status: "pending" as const };
+    if (failure instanceof FeedReadDeferred)
+      return { status: "deferred" as const, retryAt: failure.retryAtMs };
+    if (failure !== undefined)
+      throw failure instanceof Error
+        ? failure
+        : new Error("Feed source failed.", { cause: failure });
+    return { status: latest === null ? ("unavailable" as const) : ("collected" as const), steps };
+  } finally {
+    state?.close();
+    generations.close();
+  }
+}
+
+function notification(entries: NamedKillmail[], replay: boolean): string {
+  const envelope = {
+    v: 1,
+    type: "killmail.observed",
+    id: randomUUID(),
+    at: new Date().toISOString(),
+    replay,
+  };
+  const names = Object.assign({}, ...entries.map((entry) => entry.names)) as Record<string, string>;
+  const tickers = Object.assign({}, ...entries.map((entry) => entry.tickers)) as Record<
+    string,
+    string
+  >;
+  let body = JSON.stringify({
+    ...envelope,
+    killmails: entries.map((entry) => entry.killmail),
+    names,
+    tickers,
+  });
+  if (Buffer.byteLength(body) > 30_000) {
+    const omitted = entries.map(({ killmail: { id, sequence, systemId, occurredAt, cursor } }) => ({
+      id,
+      sequence,
+      systemId,
+      occurredAt,
+      cursor,
+    }));
+    body = JSON.stringify({ ...envelope, killmails: [], names: {}, tickers: {}, omitted });
+  }
+  return body;
+}

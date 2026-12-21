@@ -1070,3 +1070,14 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
     });
   },
 );
+
+test("Deploy applies the retained private Feed ledger to the same Phase without scheduling reads", () => {
+  const table = step("dynamodb", "apply");
+  const feed = workflow.jobs.dynamodb.steps.find((item) => item.name === "Apply Feed state");
+  assert.equal(feed.uses, table.uses);
+  for (const key of ["region", "role-arn", "resource-types", "parameters-file", "create-tags"])
+    assert.equal(feed.with[key], table.with[key]);
+  assert.equal(feed.with.stack, "eve-yomawari-${{ env.PHASE }}-dynamodb-feed-state");
+  assert.equal(feed.with["template-file"], "infra/ph/dynamodb-feed-state.template.yaml");
+  assert.equal(feed.with.operation, undefined);
+});
