@@ -19,7 +19,12 @@ Parameters:
     Type: String
     Default: "false"
     AllowedValues: ["true", "false"]
-    Description: First-time owner grant to create only the named and tagged Phase API.
+    Description: Temporary owner grant to create the named and tagged Phase HTTP API.
+  HttpApiIdentityExpiresAt:
+    Type: String
+    Default: ""
+    AllowedPattern: "^($|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$"
+    Description: UTC expiry of the first-time grant. Remove it and pin the API ID after creation.
   DistributionId:
     Type: String
     Default: ""
@@ -63,9 +68,12 @@ Parameters:
     Description: Owner opt-in to update code on the same Phase API function from the shared artifact bucket.
 
 Rules:
-  PinHttpApiAfterCreation:
+  LimitHttpApiBootstrap:
+    RuleCondition: !Equals [!Ref CreateHttpApiIdentity, "true"]
     Assertions:
-      - Assert: !Or [!Equals [!Ref CreateHttpApiIdentity, "false"], !Equals [!Ref HttpApiId, ""]]
+      - Assert: !Not [!Equals [!Ref HttpApiIdentityExpiresAt, ""]]
+        AssertDescription: Temporary HTTP API bootstrap permissions require an explicit expiry.
+      - Assert: !Equals [!Ref HttpApiId, ""]
         AssertDescription: Remove the first-time creation grant when pinning the generated API ID.
   LimitCloudFrontBootstrap:
     RuleCondition: !Equals [!Ref IncludeDevCloudFrontBootstrapPermissions, "true"]
@@ -434,7 +442,27 @@ Resources:
                   Action: apigateway:POST
                   Resource: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis"
                   Condition:
+                    DateLessThan:
+                      aws:CurrentTime: !Ref HttpApiIdentityExpiresAt
                     StringEquals:
+                      apigateway:Request/ApiName: !Sub "eve-yomawari-${Phase}-apigateway-http"
+                      aws:RequestTag/Owner: eve
+                      aws:RequestTag/Service: yomawari
+                      aws:RequestTag/Phase: !Ref Phase
+                # CreateApi checks this synthetic tagging ARN before allocating an ID.
+                # ${*} is an IAM literal, not a wildcard over existing APIs or stages.
+                - Effect: Allow
+                  Action: apigateway:POST
+                  Resource:
+                    Fn::Join:
+                      - ""
+                      - - !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}::/tags/arn%3A${AWS::Partition}%3Aapigateway%3A${AWS::Region}%3A%3A%2Fv2%2Fapis%2F"
+                        - "${*}"
+                  Condition:
+                    DateLessThan:
+                      aws:CurrentTime: !Ref HttpApiIdentityExpiresAt
+                    # The primary CreateApi check always requires the name and tags.
+                    StringEqualsIfExists:
                       apigateway:Request/ApiName: !Sub "eve-yomawari-${Phase}-apigateway-http"
                       aws:RequestTag/Owner: eve
                       aws:RequestTag/Service: yomawari
@@ -443,6 +471,8 @@ Resources:
                   Action: apigateway:GET
                   Resource: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis/??????????"
                   Condition:
+                    DateLessThan:
+                      aws:CurrentTime: !Ref HttpApiIdentityExpiresAt
                     StringEquals:
                       apigateway:Resource/ApiName: !Sub "eve-yomawari-${Phase}-apigateway-http"
                       aws:ResourceTag/Owner: eve
