@@ -35,6 +35,15 @@ const frame = z.object({
   omitted: z.array(omitted).optional(),
   replay: z.boolean().optional(),
 });
+export const systemHistorySchema = frame
+  .pick({
+    v: true,
+    killmails: true,
+    names: true,
+    tickers: true,
+  })
+  .extend({ systemId: id, updatedAt: instant });
+
 /** Raw SNS message delivery: only reserialize known public fields, never forward the queue body. */
 export function decodeFanoutNotification(body: string): Uint8Array | null {
   if (Buffer.byteLength(body) > 30_000) throw new Error("Oversize notification");
