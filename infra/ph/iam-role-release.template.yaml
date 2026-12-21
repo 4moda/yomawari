@@ -64,7 +64,8 @@ Resources:
                 Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api:*
               - Sid: PromoteLiveAlias
                 Effect: Allow
-                Action: [lambda:CreateAlias, lambda:GetAlias, lambda:UpdateAlias, lambda:DeleteAlias]
+                Action:
+                  [lambda:CreateAlias, lambda:GetAlias, lambda:UpdateAlias, lambda:DeleteAlias]
                 Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api:live"
               - Sid: ReadApiPackage
                 Effect: Allow
