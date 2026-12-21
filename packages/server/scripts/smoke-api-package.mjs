@@ -49,7 +49,9 @@ const { handler, createApiLambdaHandler, fanout } = await import(
   pathToFileURL(join(unpackedPath, "index.mjs")).href
 );
 assert.equal(typeof handler, "function");
-assert.equal(typeof fanout, "function");
+if (unpackedPath === unpacked.path || process.env["YOMAWARI_SMOKE_WEBSOCKET"] === "true") {
+  assert.equal(typeof fanout, "function", "API bundle is missing the fanout export.");
+}
 const originProof = "synthetic-origin-proof".padEnd(48, "x");
 
 const phase = process.env["YOMAWARI_SMOKE_PHASE"] ?? "dev";

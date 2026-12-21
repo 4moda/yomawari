@@ -8,7 +8,7 @@
     "start": "tsx src/main.ts",
     "sde:import": "tsx src/import-sde.ts",
     "package:api": "node scripts/package-api.mjs",
-    "package:api:smoke": "node scripts/smoke-api-package.mjs",
+    "package:api:smoke": "node scripts/smoke-api-package.mjs && node --test scripts/smoke-api-fanout.test.mjs",
     "typecheck": "yarn run -T -B tsc -p tsconfig.json"
   },
   "dependencies": {
