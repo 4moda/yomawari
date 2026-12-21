@@ -30,6 +30,13 @@ describe("HTTP origin proof guard", () => {
       WithDecryption: true,
     });
   });
+  it("reads only the prd proof for the prd entry", async () => {
+    const name = "/eve/yomawari/prd/http-origin-proof";
+    const send = vi.fn().mockResolvedValue({ Parameter: { ...parameter, Name: name } });
+    const authorize = createOriginProofGuard({ ...env, YOMAWARI_PHASE: "prd" }, () => ({ send }));
+    expect(await authorize(event())).toBe(true);
+    expect((send.mock.calls[0]?.[0] as GetParameterCommand).input.Name).toBe(name);
+  });
   it.each([
     undefined,
     null,
@@ -54,7 +61,7 @@ describe("HTTP origin proof guard", () => {
     expect(await authorize(event("z".repeat(43)))).toBe(false);
   });
   it.each([
-    { ...env, YOMAWARI_PHASE: "prd" },
+    { ...env, YOMAWARI_PHASE: "invalid" },
     { ...env, AWS_REGION: "" },
   ])("rejects incorrect deployment binding", async (config) => {
     const create = vi.fn();

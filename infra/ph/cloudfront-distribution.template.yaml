@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: Yomawari phase-scoped Web delivery with private S3 OAC and optional dev HTTP API origin.
+Description: Yomawari phase-scoped Web delivery with private S3 OAC and optional HTTP API origin.
 
 Parameters:
   Phase:
@@ -21,18 +21,11 @@ Parameters:
     AllowedValues: ["false", "true"]
     Description: Enable only after the viewer gate and exact S3 bucket access are ready.
 
-  DevHttpApiOriginDomainName:
+  HttpApiOriginDomainName:
     Type: String
     Default: ""
     AllowedPattern: '^(?:[a-z0-9]{10}\.execute-api\.ap-northeast-1\.amazonaws\.com)?$'
-    Description: Dev HTTP API native hostname from the guarded API stack; no scheme or path.
-  DevHttpApiOriginProof:
-    Type: String
-    Default: ""
-    NoEcho: true
-    AllowedPattern: "^(?:[A-Za-z0-9_-]{43,128})?$"
-    ConstraintDescription: Must be empty or a 43–128-character base64url value without padding.
-    Description: Supply through a separate privileged infrastructure operation, never the app release role or command arguments.
+    Description: Same-Phase HTTP API native hostname from the guarded API stack; no scheme or path.
 
 Rules:
   RequirePhaseViewerGate:
@@ -41,7 +34,7 @@ Rules:
           - !And
             - !Equals [!Ref ViewerGateFunctionName, ""]
             - !Equals [!Ref EnableDistribution, "false"]
-            - !Equals [!Ref DevHttpApiOriginDomainName, ""]
+            - !Equals [!Ref HttpApiOriginDomainName, ""]
           - !And
             - !Equals [!Ref Phase, dev]
             - !Equals [!Ref ViewerGateFunctionName, eve-yomawari-dev-viewer-gate]
@@ -49,30 +42,10 @@ Rules:
             - !Equals [!Ref Phase, prd]
             - !Equals [!Ref ViewerGateFunctionName, eve-yomawari-prd-viewer-gate]
         AssertDescription: A viewer gate must belong to this phase and is required before enabling the distribution or attaching an HTTP origin.
-  OnlyDevCanSetHttpOrigin:
-    RuleCondition: !Equals [!Ref Phase, prd]
-    Assertions:
-      - Assert: !Equals [!Ref DevHttpApiOriginDomainName, ""]
-        AssertDescription: Only dev can configure the HTTP origin.
-      - Assert: !Equals [!Ref DevHttpApiOriginProof, ""]
-        AssertDescription: Only dev can configure the HTTP origin proof.
-  RequireProofWithHttpOrigin:
-    RuleCondition: !Not [!Equals [!Ref DevHttpApiOriginDomainName, ""]]
-    Assertions:
-      - Assert: !Not [!Equals [!Ref DevHttpApiOriginProof, ""]]
-        AssertDescription: An HTTP origin requires its dev proof.
-  RequireHttpOriginWithProof:
-    RuleCondition: !Not [!Equals [!Ref DevHttpApiOriginProof, ""]]
-    Assertions:
-      - Assert: !Not [!Equals [!Ref DevHttpApiOriginDomainName, ""]]
-        AssertDescription: A dev proof requires its HTTP origin.
 
 Conditions:
   HasViewerGate: !Not [!Equals [!Ref ViewerGateFunctionName, ""]]
-  HasDevHttpApiOrigin: !And
-    - !Equals [!Ref Phase, dev]
-    - !Not [!Equals [!Ref DevHttpApiOriginDomainName, ""]]
-    - !Not [!Equals [!Ref DevHttpApiOriginProof, ""]]
+  HasHttpApiOrigin: !Not [!Equals [!Ref HttpApiOriginDomainName, ""]]
   IsDev: !Equals [!Ref Phase, dev]
   DistributionEnabled: !Equals [!Ref EnableDistribution, "true"]
 
@@ -117,30 +90,27 @@ Resources:
             S3OriginConfig:
               OriginAccessIdentity: ""
           - !If
-            - HasDevHttpApiOrigin
+            - HasHttpApiOrigin
             - Id: http-api
-              DomainName: !Ref DevHttpApiOriginDomainName
+              DomainName: !Ref HttpApiOriginDomainName
               CustomOriginConfig:
                 OriginProtocolPolicy: https-only
                 OriginSSLProtocols: [TLSv1.2]
-              OriginCustomHeaders:
-                - HeaderName: x-yomawari-origin-proof
-                  HeaderValue: !Ref DevHttpApiOriginProof
             - !Ref AWS::NoValue
         CacheBehaviors: !If
-          - HasDevHttpApiOrigin
+          - HasHttpApiOrigin
           - - PathPattern: /api/*
               TargetOriginId: http-api
               ViewerProtocolPolicy: https-only
               AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
               CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
               # AWS managed AllViewerExceptHostHeader: sends the origin Host and
-              # preserves app Authorization, cookies and OAuth callback queries.
-              # The viewer gate must consume gate-only credentials before forwarding.
+              # preserves cookies, OAuth callback queries and the gate-injected header.
+              # The viewer gate consumes Basic credentials before forwarding.
               OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
               FunctionAssociations:
                 - EventType: viewer-request
-                  FunctionARN: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/${ViewerGateFunctionName}"
+                  FunctionARN: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/eve-yomawari-${Phase}-api-viewer-gate"
           - !Ref AWS::NoValue
         DefaultCacheBehavior:
           TargetOriginId: web

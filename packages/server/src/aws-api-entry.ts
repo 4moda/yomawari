@@ -33,8 +33,7 @@ export function createApiLambdaHandler(
   const proveOrigin = createOriginProofGuard(env, createOriginClient);
   let starting: Promise<AwsHttpApiHandler> | undefined;
   return async (event, context) => {
-    const phase = env["YOMAWARI_PHASE"];
-    if (phase !== "prd" && (phase !== "dev" || !(await proveOrigin(event)))) {
+    if (!(await proveOrigin(event))) {
       return {
         statusCode: 403,
         headers: { "cache-control": "no-store", "content-type": "text/plain; charset=utf-8" },
@@ -46,7 +45,6 @@ export function createApiLambdaHandler(
       starting = undefined;
       throw error;
     });
-    if (phase === "prd") return (await starting)(event, context);
     const headers = Object.fromEntries(
       Object.entries(event.headers).filter(
         ([name]) => name.toLowerCase() !== originProofHeaderName,

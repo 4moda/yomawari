@@ -20,6 +20,11 @@ async function archiveChecksum() {
 }
 
 if (commitSha !== undefined) {
+  assert.equal(
+    process.env["YOMAWARI_SMOKE_BUNDLE_DIR"],
+    undefined,
+    "CI must inspect the actual candidate ZIP.",
+  );
   assert.match(commitSha, /^[a-f0-9]{40}$/, "Expected the full CI commit SHA.");
   const checkout = spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" });
   assert.equal(checkout.status, 0, "Could not resolve the checked-out commit.");
@@ -27,27 +32,32 @@ if (commitSha !== undefined) {
   codeSha256 = await archiveChecksum();
 }
 await using unpacked = await mkdtempDisposable(join(tmpdir(), "yomawari-api-package-"));
-const extracted = spawnSync("python", ["-I", "-m", "zipfile", "-e", archive, unpacked.path], {
-  stdio: "inherit",
-});
-assert.equal(extracted.status, 0, "Could not extract the API ZIP.");
-assert.deepEqual((await readdir(unpacked.path)).sort(), [
+const unpackedPath = process.env["YOMAWARI_SMOKE_BUNDLE_DIR"] ?? unpacked.path;
+if (unpackedPath === unpacked.path) {
+  const extracted = spawnSync("python", ["-I", "-m", "zipfile", "-e", archive, unpacked.path], {
+    stdio: "inherit",
+  });
+  assert.equal(extracted.status, 0, "Could not extract the API ZIP.");
+}
+assert.deepEqual((await readdir(unpackedPath)).sort(), [
   "index.mjs",
   "release.txt",
   "universe.json",
 ]);
-const release = (await readFile(join(unpacked.path, "release.txt"), "utf8")).trim();
+const release = (await readFile(join(unpackedPath, "release.txt"), "utf8")).trim();
 const { handler, createApiLambdaHandler } = await import(
-  pathToFileURL(join(unpacked.path, "index.mjs")).href
+  pathToFileURL(join(unpackedPath, "index.mjs")).href
 );
 assert.equal(typeof handler, "function");
 const originProof = "synthetic-origin-proof".padEnd(48, "x");
 
-const table = "eve-yomawari-dev-table";
-const parameterName = "/eve/yomawari/dev/eve-sso-client-secret";
+const phase = process.env["YOMAWARI_SMOKE_PHASE"] ?? "dev";
+assert.ok(["dev", "prd"].includes(phase));
+const table = `eve-yomawari-${phase}-table`;
+const parameterName = `/eve/yomawari/${phase}/eve-sso-client-secret`;
 const env = {
   AWS_REGION: "ap-northeast-1",
-  YOMAWARI_PHASE: "dev",
+  YOMAWARI_PHASE: phase,
   YOMAWARI_WEB_ORIGIN: "https://app.example.test",
   YOMAWARI_DYNAMODB_TABLE_NAME: table,
   YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN:
@@ -110,7 +120,7 @@ const invoke = createApiLambdaHandler(
   () => ({
     send({ input }) {
       assert.deepEqual(input, {
-        Name: "/eve/yomawari/dev/http-origin-proof",
+        Name: `/eve/yomawari/${phase}/http-origin-proof`,
         WithDecryption: true,
       });
       return Promise.resolve({
@@ -141,6 +151,8 @@ const health = event("/api/health");
 assert.equal((await invoke(event("/api/health", undefined, null))).statusCode, 403);
 assert.equal((await invoke(event("/api/health", undefined, "z".repeat(48)))).statusCode, 403);
 assert.equal(starts, 0);
+process.env["YOMAWARI_PHASE"] = phase;
+assert.equal((await handler(event("/api/health", undefined, null))).statusCode, 403);
 process.env["YOMAWARI_PHASE"] = "invalid"; // Exercise the real export without constructing SDK clients.
 assert.equal((await handler(health)).statusCode, 403);
 await assert.rejects(invoke(health), /^Error: Unable to load the API Lambda EVE client secret\.$/);

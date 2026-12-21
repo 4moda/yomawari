@@ -574,7 +574,7 @@ test(
           FIXTURE_LAMBDA: JSON.stringify({ ...actual, arn: apiArn }),
         });
         assert.notEqual(wrongFunction.status, 0);
-        const exactVersion = await run("version", "Verify version code hash", {
+        const exactVersion = await run("version", "verified", {
           ...env,
           VERSION_OUTPUTS: JSON.stringify({ ...verOutput, ApiVersionArn: lambda + ":27" }),
           FIXTURE_LAMBDA: JSON.stringify({ ...actual, arn: lambda + ":27", version: "27" }),
@@ -1003,7 +1003,7 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
         state: "Active",
         digest: syntheticDigest,
       };
-      const result = await run("version", "Verify version code hash", {
+      const result = await run("version", "verified", {
         FIXTURE_LAMBDA: JSON.stringify(binding),
       });
       assert.equal(result.status, 0, result.stderr);
@@ -1019,7 +1019,7 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
         { FIXTURE_LAMBDA: JSON.stringify({ ...binding, digest: "wrong" }) },
         { VERSION_OUTPUTS: JSON.stringify({ ...verOutput, ApiVersionNumber: "alias" }) },
       ]) {
-        const rejected = await run("version", "Verify version code hash", changed);
+        const rejected = await run("version", "verified", changed);
         assert.notEqual(rejected.status, 0);
         assert.equal(rejected.summary, "");
       }

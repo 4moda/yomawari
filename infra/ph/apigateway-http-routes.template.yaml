@@ -1,0 +1,48 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: HTTP routes on the exact same-Phase API authorized by the infrastructure role.
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues: [dev, prd]
+  HttpApiId:
+    Type: String
+    AllowedPattern: "^[a-z0-9]{10}$"
+Resources:
+  Integration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApiId
+      IntegrationType: AWS_PROXY
+      IntegrationMethod: POST
+      IntegrationUri: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api:live"
+      PayloadFormatVersion: "2.0"
+      TimeoutInMillis: 29000
+  ApiRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApiId
+      RouteKey: "ANY /api/{proxy+}"
+      AuthorizationType: NONE
+      Target: !Sub "integrations/${Integration}"
+  AliasPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      FunctionName: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api:live"
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApiId}/$default/*/api/*"
+  DefaultStage:
+    Type: AWS::ApiGatewayV2::Stage
+    DependsOn: [ApiRoute, AliasPermission]
+    Properties:
+      ApiId: !Ref HttpApiId
+      StageName: "$default"
+      AutoDeploy: true
+      DefaultRouteSettings:
+        ThrottlingRateLimit: 20
+        ThrottlingBurstLimit: 40
+      Tags:
+        Owner: eve
+        Service: yomawari
+        Phase: !Ref Phase

@@ -115,7 +115,7 @@ Resources:
   #   - DependsOn: ApiLogGroup ensures the pre-created log group exists before
   #     ApiFunction while retaining Lambda's default log group behavior.
   #   - FunctionName is fixed to eve-yomawari-${Phase}-api to match the exact
-  #     qualified ARN target constructed by infra/ph/apigateway-http.template.yaml.
+  #     qualified ARN target constructed by infra/ph/apigateway-http-routes.template.yaml.
   #   - Runtime is pinned to nodejs26.x to match the repository's Node 26 target
   #     (validated against pinned cfn-lint==1.63.0 ap-northeast-1 schema).
   #   - Code requires a tag-addressed S3 ZIP (bucket and key); no inline
@@ -134,7 +134,7 @@ Resources:
   #     weights, and old-version pruning (ADR 0021) to prevent CloudFormation
   #     drift.
   #   - No Function URL, EventSourceMapping, or Lambda Permission (owned by
-  #     infra/ph/apigateway-http.template.yaml) is created here.
+  #     infra/ph/apigateway-http-routes.template.yaml) is created here.
   ApiFunction:
     Type: AWS::Lambda::Function
     DependsOn: ApiLogGroup
