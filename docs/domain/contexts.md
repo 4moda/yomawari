@@ -75,6 +75,7 @@
   - §どこにもなければ neutral。
   - 主権の星系は、持ち主の `corporationId` と `allianceId` を相手として同じ決まりで決める。`factionId` は使わない（NPC の勢力だけが持つ星系は、プレイヤーのコーポやアライアンスがないので neutral）。
 - ユースケース `GetViewerRelations`（ほかのコンテキストが相手との関係を聞く）: 利用者の所属と連絡先を読み、`StandingResolver` で決める。失敗しない。ログインしていなければ全員 neutral。連絡先が読めなければ、所属が分かる分（自分のコーポとアライアンス）だけが friendly。どちらも `personalized: false`。
+- ブラウザは同じログイン中、主権一覧とアライアンスごとの名前・略称を地図と星系の詳細で共有する。取得中は同じ応答を待ち、成功後は HTTP の有効期限まで再利用する。失敗した場合は次の操作で再取得する。利用者から見た関係はその時点の所属・連絡先から求める。
 - ユースケース `GetSovereigntyHolder`: 1つの星系を持つアライアンスの ID・名前・略称を返す（持ち主がアライアンスでなければ `null`）。名前と略称はポート `AllianceSource`（ESI `GET /alliances/{id}/`、答えは覚え続ける）。
 - ユースケース `GetSovereigntyRelations`: 主権の地図から、持ち主（`allianceId`・`corporationId`・`factionId` のいずれか）がある星系だけを星系 ID の昇順で出し、各星系への *Relation* と個人化の有無（`personalized`）を返す。ログインしていないときや、ESI トークン・所属・連絡先の取得に失敗したときは、すべて neutral・`personalized: false` で返す。
 

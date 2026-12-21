@@ -44,6 +44,7 @@ if (root === null) {
 let intelOwner: number | null = null;
 const auth = new AuthApiClient();
 const standings = new LocalStandingClient();
+const diplomacy = new DiplomacyApiClient(undefined, standings);
 const localIntel = new LocalIntelClient(() => intelOwner, standings);
 let intelSessionKey: string | null = null;
 function setIntelOwner(session: AuthSession | null): void {
@@ -53,6 +54,7 @@ function setIntelOwner(session: AuthSession | null): void {
   intelOwner = characterId;
   intelSessionKey = key;
   standings.setSession(characterId, session?.createdAt ?? null);
+  diplomacy.resetSession(session === null ? 0 : Date.parse(session.expiresAt));
   localIntel.setSession();
 }
 
@@ -88,7 +90,7 @@ createRoot(root).render(
       <AuthApiProvider api={auth}>
         <SettingsApiProvider api={new SettingsApiClient()}>
           <JumpBridgesApiProvider api={new JumpBridgesApiClient()}>
-            <DiplomacyApiProvider api={new DiplomacyApiClient()}>
+            <DiplomacyApiProvider api={diplomacy}>
               <ActivityApiProvider
                 api={new ActivityApiClient(undefined, standings, auth.takeInitialStream)}
               >

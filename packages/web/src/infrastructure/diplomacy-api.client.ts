@@ -7,6 +7,7 @@ import {
 import { z } from "zod";
 import type { DiplomacyApi } from "../application/diplomacy-api.port";
 import type { ApiResult } from "../application/map-api.port";
+import type { LocalStandingClient } from "./local-standing.client";
 import { loadViewerStanding } from "./system-kills.client";
 
 const sovereignty = z.object({
@@ -23,18 +24,75 @@ const alliances = z.object({
   alliances: z.array(z.object({ id: z.number().int(), name: z.string(), ticker: z.string() })),
 });
 
+// A browser disk-cache hit may already have used most of max-age.
+function expiresAt(headers: Headers, started: number): number {
+  const control = headers.get("cache-control") ?? "";
+  if (/\bno-(?:cache|store)\b/i.test(control)) return 0;
+  const seconds = Number(/(?:^|,)\s*max-age=(\d+)\s*(?:,|$)/i.exec(control)?.[1] ?? 0);
+  const date = Date.parse(headers.get("date") ?? "");
+  const age = Number(headers.get("age") ?? 0);
+  return Math.min(Number.isFinite(date) ? date : started, started - age * 1000) + seconds * 1000;
+}
+
+type Entry<T> = { until: number; result: Promise<T> };
+
 export class DiplomacyApiClient implements DiplomacyApi {
-  constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
+  private sessionEnd = Infinity;
+  private systems = new Map<string, Entry<z.output<typeof sovereignty>>>();
+  private names = new Map<string, Entry<z.output<typeof alliances>>>();
+
+  constructor(
+    private readonly fetchFn: typeof fetch = (...args) => fetch(...args),
+    private readonly standings?: Pick<LocalStandingClient, "current">,
+  ) {}
+
+  resetSession(expires: number): void {
+    this.sessionEnd = expires;
+    this.systems = new Map();
+    this.names = new Map();
+  }
+
+  private read<T>(cache: Map<string, Entry<T>>, url: string, schema: z.ZodType<T>): Promise<T> {
+    const started = Date.now();
+    const cached = cache.get(url);
+    if (cached && started < cached.until) return cached.result;
+    const entry: Entry<T> = {
+      until: this.sessionEnd,
+      result: this.fetchFn(url)
+        .then(async (response) => {
+          if (!response.ok) throw new Error("Reference data unavailable");
+          const data = schema.parse(await response.json());
+          entry.until = Math.min(entry.until, expiresAt(response.headers, started));
+          if (!(Date.now() < entry.until)) cache.delete(url);
+          return data;
+        })
+        .catch((error: unknown) => {
+          if (cache.get(url) === entry) cache.delete(url);
+          throw error;
+        }),
+    };
+    cache.set(url, entry);
+    return entry.result;
+  }
+
+  private async viewer() {
+    const current = this.standings?.current();
+    if (current) return current;
+    const session = await this.fetchFn("/api/v1/sessions/current");
+    if (!session.ok) throw new Error("Session unavailable");
+    return loadViewerStanding(this.fetchFn, session);
+  }
 
   async sovereignty(): Promise<ApiResult<SovereigntyRelationsResponse>> {
     try {
-      const [response, session] = await Promise.all([
-        this.fetchFn(DIPLOMACY_SOVEREIGNTY_PATH),
-        this.fetchFn("/api/v1/sessions/current"),
+      if (Date.now() >= this.sessionEnd) return { kind: "error", code: "unauthorized" };
+      const systems = this.systems;
+      const [{ sovereignties: holders }, viewer] = await Promise.all([
+        this.read(systems, DIPLOMACY_SOVEREIGNTY_PATH, sovereignty),
+        this.viewer(),
       ]);
-      if (!response.ok || !session.ok) return { kind: "error", code: "unavailable" };
-      const holders = sovereignty.parse(await response.json()).sovereignties;
-      const viewer = await loadViewerStanding(this.fetchFn, session);
+      if (systems !== this.systems || Date.now() >= this.sessionEnd)
+        return { kind: "error", code: "unauthorized" };
       return {
         kind: "ok",
         value: {
@@ -52,19 +110,21 @@ export class DiplomacyApiClient implements DiplomacyApi {
 
   async holder(systemId: number): Promise<ApiResult<SovereigntyHolderResponse>> {
     try {
-      const response = await this.fetchFn(DIPLOMACY_SOVEREIGNTY_PATH);
-      if (!response.ok) return { kind: "error", code: "unavailable" };
-      const holder = sovereignty
-        .parse(await response.json())
-        .sovereignties.find((item) => item.systemId === systemId);
+      if (Date.now() >= this.sessionEnd) return { kind: "error", code: "unauthorized" };
+      const systems = this.systems;
+      const data = await this.read(systems, DIPLOMACY_SOVEREIGNTY_PATH, sovereignty);
+      if (systems !== this.systems || Date.now() >= this.sessionEnd)
+        return { kind: "error", code: "unauthorized" };
+      const holder = data.sovereignties.find((item) => item.systemId === systemId);
       if (holder?.allianceId == null) return { kind: "ok", value: { holder: null } };
-      const allianceResponse = await this.fetchFn(
+      const names = await this.read(
+        this.names,
         `/api/v1/alliances?id=${String(holder.allianceId)}`,
+        alliances,
       );
-      if (!allianceResponse.ok) return { kind: "error", code: "unavailable" };
-      const alliance = alliances
-        .parse(await allianceResponse.json())
-        .alliances.find((item) => item.id === holder.allianceId);
+      if (systems !== this.systems || Date.now() >= this.sessionEnd)
+        return { kind: "error", code: "unauthorized" };
+      const alliance = names.alliances.find((item) => item.id === holder.allianceId);
       return {
         kind: "ok",
         value: {
