@@ -172,13 +172,9 @@ export function usePlayerLocation({
     };
     const refreshNow = () => void update(true);
     const onVisibilityChange = () => {
-      if (!document.hidden) refreshNow();
+      if (!document.hidden) poll();
       else if (!timer.wanted()) timer.cancel();
       else timer.move();
-    };
-    const onFocus = () => {
-      // A visibility change and focus can describe the same return.
-      if (!document.hidden && Date.now() + LOCATION_POLL_MS - nextEsi > 1_000) refreshNow();
     };
     refreshAction.current = refreshNow;
     configureTimer.current = (host, fallbackTimer) => {
@@ -187,14 +183,12 @@ export function usePlayerLocation({
       if (timer.wanted()) poll();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
-    window.addEventListener("focus", onFocus);
     return () => {
       active = false;
       refreshAction.current = null;
       configureTimer.current = null;
       timer.cancel();
       document.removeEventListener("visibilitychange", onVisibilityChange);
-      window.removeEventListener("focus", onFocus);
     };
   }, [api, characterId, folder, identity, needsPermission, ready, systems]);
 

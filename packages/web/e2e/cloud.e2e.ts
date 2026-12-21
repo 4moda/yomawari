@@ -40,6 +40,37 @@ test("auto-open is opt-in and the map header always offers a way back", async ({
   await expect(preference).not.toBeChecked();
 });
 
+test("refocusing the map does not fetch settings or location before a refresh is due", async ({
+  page,
+}) => {
+  const calls = { settings: 0, location: 0 };
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() !== "GET" || !/^\/api\/v1\/characters\/\d+\//.test(path)) return;
+    if (path.endsWith("/settings")) calls.settings++;
+    if (path.endsWith("/location")) calls.location++;
+  });
+  await page.clock.install();
+  await page.goto("/map");
+  await expect.poll(() => calls.settings).toBeGreaterThan(0);
+  await expect.poll(() => calls.location).toBeGreaterThan(0);
+  await page.clock.runFor(2_000);
+  const initial = { ...calls };
+
+  for (let i = 0; i < 3; i++) {
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("blur"));
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("focus"));
+    });
+    await page.clock.runFor(1_100);
+  }
+  expect(calls).toEqual(initial);
+  await page.getByRole("button", { name: "Refresh location" }).click();
+  await expect.poll(() => calls.location).toBe(initial.location + 1);
+  expect(calls.settings).toBe(initial.settings);
+});
+
 test.describe("static search and sharing metadata", () => {
   test.use({ javaScriptEnabled: false });
 

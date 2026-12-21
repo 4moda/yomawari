@@ -174,7 +174,7 @@ describe("usePlayerLocation", () => {
     expect(api.current).toHaveBeenCalledTimes(1);
   });
 
-  it("pauses while the tab is hidden and asks at once when it shows again", async () => {
+  it("retains the ESI deadline after a short absence and checks once after an overdue return", async () => {
     const api = fakeApi(jita);
     show(api);
     await wait(0);
@@ -184,8 +184,20 @@ describe("usePlayerLocation", () => {
     expect(api.current).toHaveBeenCalledTimes(1);
 
     setHidden(false);
-    await wait(0);
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await wait(LOCATION_POLL_MS - 60_001);
+    expect(api.current).toHaveBeenCalledTimes(1);
+    await wait(1);
     expect(api.current).toHaveBeenCalledTimes(2);
+
+    setHidden(true);
+    await wait(LOCATION_POLL_MS * 2);
+    expect(api.current).toHaveBeenCalledTimes(2);
+    setHidden(false);
+    await wait(0);
+    expect(api.current).toHaveBeenCalledTimes(3);
   });
 
   it("keeps the ESI deadline when the feed gets its own window", async () => {

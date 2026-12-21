@@ -80,6 +80,7 @@ describe("useCurrentSettings", () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it("reads nothing while logged out", async () => {
@@ -133,7 +134,15 @@ describe("useCurrentSettings", () => {
     expect(get).toHaveBeenCalledTimes(2);
   });
 
-  it("follows a change made elsewhere, when the page is looked at", async () => {
+  it("keeps shared settings on refocus and reloads on a cross-tab save notification", async () => {
+    const channel = new EventTarget();
+    vi.stubGlobal(
+      "BroadcastChannel",
+      class {
+        addEventListener = channel.addEventListener.bind(channel);
+        close() {}
+      },
+    );
     const { result, get } = setUp();
     await wait(0);
     const first = result.current.primary.settings;
@@ -149,6 +158,14 @@ describe("useCurrentSettings", () => {
       await Promise.resolve();
     });
 
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(result.current.primary.settings).toBe(first);
+
+    act(() => {
+      channel.dispatchEvent(new MessageEvent("message", { data: "settings-invalidated" }));
+    });
+    await wait(0);
+    expect(get).toHaveBeenCalledTimes(2);
     expect(result.current.primary.settings).toEqual(emptied);
     expect(result.current.secondary.settings).toEqual(emptied);
   });

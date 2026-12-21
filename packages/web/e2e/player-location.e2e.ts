@@ -331,7 +331,8 @@ test("fake SSO uses the permitted Local log privately and falls back when it can
   before = esiCalls;
   await page.clock.fastForward(2_000);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect.poll(() => esiCalls).toBe(before + 1);
+  await page.clock.runFor(2_100);
+  expect(esiCalls).toBe(before);
 
   await page.evaluate(() => {
     sessionStorage.removeItem("denySyntheticFolder");
