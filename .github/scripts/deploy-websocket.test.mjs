@@ -17,18 +17,15 @@ async function template(name) {
   );
 }
 
-test("only prepared dev runs the WebSocket provisioner, never the HTTP/Web jobs", () => {
+test("WebSocket checks depend on the selected Environment pin, independently of HTTP/Web", () => {
   assert.deepEqual(Object.keys(workflow.on.workflow_dispatch.inputs), ["phase", "release_tag"]);
-  assert.equal(
-    ws.if,
-    "needs.resolve.outputs.phase == 'dev' && needs.authorize.outputs.websocket-api-id != ''",
-  );
+  assert.equal(ws.if, "needs.authorize.outputs.websocket-api-id != ''");
   assert.deepEqual(ws.needs, ["resolve", "authorize", "artifact", "admission", "dynamodb"]);
   assert.equal(ws.environment, "${{ needs.resolve.outputs.phase }}");
   assert.deepEqual(ws.permissions, { contents: "read", "id-token": "write" });
   assert.equal(ws.env.DEPLOYER_ROLE, "${{ secrets.DEPLOYER_ROLE_ARN }}");
   assert.equal(workflow.jobs.authorize.env.WEBSOCKET_API_ID, "${{ vars.WEBSOCKET_API_ID }}");
-  assert.ok(workflow.jobs.admission.steps.at(-1).env.WS_PACKAGE.includes("websocket-api-id != ''"));
+  assert.equal(workflow.jobs.admission.steps.at(-1).env.WS_PACKAGE, `\${{ ${ws.if} }}`);
   assert.ok(!workflow.jobs.cloudfront.needs.includes("websocket"));
   assert.ok(!workflow.jobs.http.needs.includes("websocket"));
   assert.doesNotMatch(JSON.stringify(workflow.jobs.cloudfront), /EnableWebSocket/);
@@ -40,6 +37,7 @@ test("only prepared dev runs the WebSocket provisioner, never the HTTP/Web jobs"
 
 test("the verified artifact, native boundary reads and reusable stack steps remain visible", () => {
   assert.equal(ws.env.DIGEST, "${{ needs.artifact.outputs.api-code-sha256 }}");
+  assert.equal(ws.env.TAG, "${{ needs.artifact.outputs.artifact-tag }}");
   const ordered = ws.steps.filter((step) => step.uses?.startsWith("./.github/actions/"));
   assert.deepEqual(
     ordered.map((step) => step.with.stack),
@@ -147,13 +145,79 @@ const bash =
 const jq = spawnSync(bash, ["--noprofile", "--norc", "-c", "command -v jq"]);
 const id = "a1b2c3d4e5";
 const domain = `${id}.execute-api.ap-northeast-1.amazonaws.com`;
-const synthetic = {
+const synthetic = (phase) => ({
   ApiId: id,
-  Name: "eve-yomawari-dev-apigateway-websocket",
+  Name: `eve-yomawari-${phase}-apigateway-websocket`,
   ProtocolType: "WEBSOCKET",
   DisableExecuteApiEndpoint: true,
-  Tags: { Owner: "eve", Service: "yomawari", Phase: "dev" },
-};
+  Tags: { Owner: "eve", Service: "yomawari", Phase: phase },
+});
+
+test(
+  "both Phases prepare the same parameters from verified formal and snapshot tags",
+  { skip: jq.status !== 0 && "requires Git Bash and jq" },
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), "yomawari-websocket-parameters-"));
+    try {
+      const prepare = ws.steps.find((step) => step.name === "Prepare WebSocket parameters");
+      const script = join(dir, "run.sh");
+      await writeFile(script, prepare.run);
+      async function parameters(name) {
+        const entries = JSON.parse(await readFile(join(dir, `ws-${name}.json`), "utf8"));
+        return Object.fromEntries(
+          entries.map(({ ParameterKey, ParameterValue }) => [ParameterKey, ParameterValue]),
+        );
+      }
+      for (const phase of ["dev", "prd"]) {
+        const account = phase === "dev" ? "123456789012" : "210987654321";
+        const role = `arn:aws:iam::${account}:role/eve-yomawari-${phase}-deployer-role`;
+        for (const tag of ["v0.1.0", "v0.1.0-snapshot.42"]) {
+          const digest = Buffer.alloc(32, 1).toString("base64");
+          const run = (overrides = {}) =>
+            spawnSync(
+              bash,
+              ["--noprofile", "--norc", "-eo", "pipefail", script.replaceAll("\\", "/")],
+              {
+                encoding: "utf8",
+                timeout: 10_000,
+                env: {
+                  ...process.env,
+                  RUNNER_TEMP: dir.replaceAll("\\", "/"),
+                  PHASE: phase,
+                  ACCOUNT: account,
+                  DEPLOYER_ROLE: role,
+                  EXPECTED_ID: id,
+                  BUCKET: "fixture-bucket",
+                  TAG: tag,
+                  DIGEST: digest,
+                  ...overrides,
+                },
+              },
+            );
+          const result = run();
+          assert.equal(result.status, 0, result.stderr);
+          const common = {
+            Phase: phase,
+            ArtifactsBucketName: "fixture-bucket",
+            ApiPackageS3Key: `yomawari/releases/${tag}/api.zip`,
+          };
+          assert.deepEqual(await parameters("phase"), { Phase: phase });
+          assert.deepEqual(await parameters("admission"), { ...common, CodeSha256: digest });
+          assert.deepEqual(await parameters("fanout"), { ...common, WebSocketApiId: id });
+          const otherPhase = phase === "dev" ? "prd" : "dev";
+          assert.notEqual(
+            run({ DEPLOYER_ROLE: role.replace(`-${phase}-`, `-${otherPhase}-`) }).status,
+            0,
+          );
+          assert.notEqual(run({ ACCOUNT: "111111111111" }).status, 0);
+          assert.notEqual(run({ EXPECTED_ID: "" }).status, 0);
+        }
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);
 
 test(
   "boundary check rejects stale, cross-Phase, open and unverified APIs before writes",
@@ -169,7 +233,7 @@ test(
         script,
         `aws() { [[ "$*" == "apigatewayv2 get-api --api-id ${id} --output json" ]] && printf '%s\\n' "$FIXTURE"; }\n${check.run}`,
       );
-      const verify = (overrides) =>
+      const verify = (phase, overrides) =>
         spawnSync(
           bash,
           ["--noprofile", "--norc", "-eo", "pipefail", script.replaceAll("\\", "/")],
@@ -177,33 +241,42 @@ test(
             timeout: 10_000,
             env: {
               ...process.env,
-              PHASE: "dev",
+              PHASE: phase,
               AWS_REGION: "ap-northeast-1",
               EXPECTED_ID: id,
               POLICY: id,
               RUNTIME: id,
               IDENTITY: JSON.stringify({ WebSocketApiId: id, WebSocketOriginDomainName: domain }),
-              FIXTURE: JSON.stringify(synthetic),
+              FIXTURE: JSON.stringify(synthetic(phase)),
               ...overrides,
             },
           },
         );
-      assert.equal(verify().status, 0);
-      for (const overrides of [
-        { POLICY: "abcde12345" },
-        { RUNTIME: "abcde12345" },
-        {
-          IDENTITY: JSON.stringify({
-            WebSocketApiId: id,
-            WebSocketOriginDomainName: "example.test",
-          }),
-        },
-        { FIXTURE: JSON.stringify({ ...synthetic, DisableExecuteApiEndpoint: false }) },
-        { FIXTURE: JSON.stringify({ ...synthetic, ProtocolType: "HTTP" }) },
-        { FIXTURE: JSON.stringify({ ...synthetic, Tags: { ...synthetic.Tags, Phase: "prd" } }) },
-        { FIXTURE: "{}" },
-      ])
-        assert.notEqual(verify(overrides).status, 0, JSON.stringify(overrides));
+      for (const phase of ["dev", "prd"]) {
+        const native = synthetic(phase);
+        assert.equal(verify(phase).status, 0);
+        for (const overrides of [
+          { POLICY: "abcde12345" },
+          { RUNTIME: "abcde12345" },
+          {
+            IDENTITY: JSON.stringify({
+              WebSocketApiId: id,
+              WebSocketOriginDomainName: "example.test",
+            }),
+          },
+          { FIXTURE: JSON.stringify({ ...native, DisableExecuteApiEndpoint: false }) },
+          { FIXTURE: JSON.stringify({ ...native, ProtocolType: "HTTP" }) },
+          { FIXTURE: JSON.stringify(synthetic(phase === "dev" ? "prd" : "dev")) },
+          {
+            FIXTURE: JSON.stringify({
+              ...native,
+              Tags: { ...native.Tags, Phase: phase === "dev" ? "prd" : "dev" },
+            }),
+          },
+          { FIXTURE: "{}" },
+        ])
+          assert.notEqual(verify(phase, overrides).status, 0, JSON.stringify(overrides));
+      }
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

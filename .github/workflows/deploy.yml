@@ -554,7 +554,7 @@ jobs:
         env:
           DIGEST: ${{ needs.artifact.outputs.api-code-sha256 }}
           PHASE: ${{ needs.resolve.outputs.phase }}
-          WS_PACKAGE: ${{ needs.resolve.outputs.phase == 'dev' && needs.authorize.outputs.websocket-api-id != '' && 'true' || 'false' }}
+          WS_PACKAGE: ${{ needs.authorize.outputs.websocket-api-id != '' }}
         run: |
           zip="$RUNNER_TEMP/http-archive/api.zip"
           [[ "$DIGEST" == "$(openssl dgst -sha256 -binary "$zip" | openssl base64 -A)" ]]
@@ -665,7 +665,7 @@ jobs:
 
   websocket:
     name: Prepare WebSocket
-    if: needs.resolve.outputs.phase == 'dev' && needs.authorize.outputs.websocket-api-id != ''
+    if: needs.authorize.outputs.websocket-api-id != ''
     needs: [resolve, authorize, artifact, admission, dynamodb]
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
@@ -688,10 +688,10 @@ jobs:
       - name: Prepare WebSocket parameters
         shell: bash
         run: |
-          [[ "$PHASE" == dev && "$ACCOUNT" =~ ^[0-9]{12}$ &&
+          [[ "$ACCOUNT" =~ ^[0-9]{12}$ &&
             "$DEPLOYER_ROLE" == "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-deployer-role" &&
             "$EXPECTED_ID" =~ ^[a-z0-9]{10}$ && "$BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ &&
-            "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-snapshot\.[1-9][0-9]*$ && "$DIGEST" =~ ^[A-Za-z0-9+/]{43}=$ ]]
+            "$DIGEST" =~ ^[A-Za-z0-9+/]{43}=$ ]]
           jq -n --arg phase "$PHASE" --arg bucket "$BUCKET" --arg key "yomawari/releases/$TAG/api.zip" \
             --arg hash "$DIGEST" --arg id "$EXPECTED_ID" '
             def params: to_entries | map({ParameterKey:.key, ParameterValue:.value});
