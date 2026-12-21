@@ -40,6 +40,52 @@ test("auto-open is opt-in and the map header always offers a way back", async ({
   await expect(preference).not.toBeChecked();
 });
 
+test("refocusing the map does not fetch settings or location before a refresh is due", async ({
+  page,
+}) => {
+  const calls = { settings: 0, location: 0 };
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() !== "GET" || !/^\/api\/v1\/characters\/\d+\//.test(path)) return;
+    if (path.endsWith("/settings")) calls.settings++;
+    if (path.endsWith("/location")) calls.location++;
+  });
+  let releaseUniverse = () => {};
+  const universe = new Promise<void>((resolve) => {
+    releaseUniverse = resolve;
+  });
+  await page.route("**/data/universe.json", async (route) => {
+    await universe;
+    await route.fallback();
+  });
+  await page.route("**/api/v1/characters/*/location", (route) =>
+    route.fulfill({ json: { systemId: 30000142 } }),
+  );
+  await page.clock.install();
+  await page.goto("/map", { waitUntil: "domcontentloaded" });
+  await expect(page.getByText("Location from ESI")).toBeVisible();
+  await expect.poll(() => calls.settings).toBe(1);
+  expect(calls.location).toBe(1);
+
+  for (let i = 0; i < 3; i++) {
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("blur"));
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("focus"));
+    });
+    await page.clock.runFor(1_100);
+  }
+  expect(calls).toEqual({ settings: 1, location: 1 });
+  await page.getByRole("button", { name: "Refresh location" }).click();
+  await expect.poll(() => calls.location).toBe(2);
+
+  // Loading the map data cannot restart ESI when there is no Local log folder.
+  releaseUniverse();
+  await expect(page.getByRole("img", { name: "Universe map" })).toBeVisible();
+  await page.clock.runFor(2_000);
+  expect(calls).toEqual({ settings: 1, location: 2 });
+});
+
 test.describe("static search and sharing metadata", () => {
   test.use({ javaScriptEnabled: false });
 

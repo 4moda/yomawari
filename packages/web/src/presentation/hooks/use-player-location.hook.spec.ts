@@ -84,6 +84,28 @@ describe("usePlayerLocation", () => {
     expect(api.current).toHaveBeenCalledTimes(2);
   });
 
+  it("does not restart the ESI fallback when map data loads without a Local folder", async () => {
+    const api = fakeApi(jita);
+    const { result, rerender } = renderHook(
+      (systems: ReadonlyMap<string, number> | null) =>
+        usePlayerLocation({ characterId: 91000001, folder: null, ready: true, systems }),
+      {
+        initialProps: null as ReadonlyMap<string, number> | null,
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(LocationApiProvider, { api, children }),
+      },
+    );
+    await wait(2_000);
+    const first = result.current.location;
+
+    rerender(new Map([["Jita", 30000142]]));
+    await wait(0);
+    expect(result.current.location).toBe(first);
+    expect(api.current).toHaveBeenCalledTimes(1);
+    await wait(LOCATION_POLL_MS - 2_000);
+    expect(api.current).toHaveBeenCalledTimes(2);
+  });
+
   it("records when a new ESI observation was received in the same system", async () => {
     const { result } = show(fakeApi(jita));
     await wait(0);
@@ -174,7 +196,7 @@ describe("usePlayerLocation", () => {
     expect(api.current).toHaveBeenCalledTimes(1);
   });
 
-  it("pauses while the tab is hidden and asks at once when it shows again", async () => {
+  it("retains the ESI deadline after a short absence and checks once after an overdue return", async () => {
     const api = fakeApi(jita);
     show(api);
     await wait(0);
@@ -184,8 +206,20 @@ describe("usePlayerLocation", () => {
     expect(api.current).toHaveBeenCalledTimes(1);
 
     setHidden(false);
-    await wait(0);
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await wait(LOCATION_POLL_MS - 60_001);
+    expect(api.current).toHaveBeenCalledTimes(1);
+    await wait(1);
     expect(api.current).toHaveBeenCalledTimes(2);
+
+    setHidden(true);
+    await wait(LOCATION_POLL_MS * 2);
+    expect(api.current).toHaveBeenCalledTimes(2);
+    setHidden(false);
+    await wait(0);
+    expect(api.current).toHaveBeenCalledTimes(3);
   });
 
   it("keeps the ESI deadline when the feed gets its own window", async () => {

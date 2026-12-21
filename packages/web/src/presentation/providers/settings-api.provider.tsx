@@ -101,7 +101,7 @@ export function SettingsApiProvider({ api, children }: { api: SettingsApi; child
           const retry = recovery.current;
           if (result?.kind !== "ok") {
             // A transient startup error must not leave background Intel without settings.
-            // Once we have a snapshot, the next focus/save notification can recover on failure.
+            // Once we have a snapshot, a later save notification or explicit reload can recover.
             if (!retry.hasSettings && retry.remaining > 0 && watchers.current > 0) {
               const delay = INITIAL_RETRY_MS * 2 ** (MAX_INITIAL_RETRIES - retry.remaining);
               retry.remaining -= 1;
@@ -149,18 +149,11 @@ export function SettingsApiProvider({ api, children }: { api: SettingsApi; child
       channel.current = new BroadcastChannel("yomawari:settings:v1");
       channel.current.addEventListener("message", onMessage);
     } catch {
-      // The next focus or visibility change still refreshes settings.
+      // Without BroadcastChannel, settings can still be reloaded explicitly.
     }
-    const onLook = () => {
-      if (watchers.current > 0 && document.visibilityState === "visible") void reload();
-    };
-    document.addEventListener("visibilitychange", onLook);
-    window.addEventListener("focus", onLook);
     return () => {
       channel.current?.close();
       channel.current = null;
-      document.removeEventListener("visibilitychange", onLook);
-      window.removeEventListener("focus", onLook);
     };
   }, [isCurrent, key, reload]);
 

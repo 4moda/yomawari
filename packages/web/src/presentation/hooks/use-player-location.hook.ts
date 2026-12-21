@@ -38,11 +38,13 @@ export function usePlayerLocation({
   folder,
   needsPermission = false,
   ready,
-  systems,
+  systems: universeSystems,
   ownWindow = null,
   background = null,
 }: LocationInputs) {
   const api = useLocationApi();
+  // Map data is only used to resolve a system name from a Local log.
+  const systems = folder === null ? null : universeSystems;
   // Invalidate the displayed result during the render that changes its inputs.
   const [identity, setIdentity] = useState({
     api,
@@ -172,13 +174,9 @@ export function usePlayerLocation({
     };
     const refreshNow = () => void update(true);
     const onVisibilityChange = () => {
-      if (!document.hidden) refreshNow();
+      if (!document.hidden) poll();
       else if (!timer.wanted()) timer.cancel();
       else timer.move();
-    };
-    const onFocus = () => {
-      // A visibility change and focus can describe the same return.
-      if (!document.hidden && Date.now() + LOCATION_POLL_MS - nextEsi > 1_000) refreshNow();
     };
     refreshAction.current = refreshNow;
     configureTimer.current = (host, fallbackTimer) => {
@@ -187,14 +185,12 @@ export function usePlayerLocation({
       if (timer.wanted()) poll();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
-    window.addEventListener("focus", onFocus);
     return () => {
       active = false;
       refreshAction.current = null;
       configureTimer.current = null;
       timer.cancel();
       document.removeEventListener("visibilitychange", onVisibilityChange);
-      window.removeEventListener("focus", onFocus);
     };
   }, [api, characterId, folder, identity, needsPermission, ready, systems]);
 
