@@ -1376,7 +1376,7 @@ it("serves an empty history only for authenticated requests to known systems bef
   expect(JSON.parse(gunzipSync(Buffer.from(await response.arrayBuffer())).toString())).toEqual({
     v: 1,
     systemId: WEST,
-    updatedAt: expect.any(String),
+    updatedAt: expect.any(String) as unknown,
     names: {},
     tickers: {},
     killmails: [],
