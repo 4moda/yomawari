@@ -1,0 +1,35 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Forward only WebSocket admission data to the same-Phase API origin.
+
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues: [dev, prd]
+
+Resources:
+  WebSocketOriginRequestPolicy:
+    Type: AWS::CloudFront::OriginRequestPolicy
+    Properties:
+      OriginRequestPolicyConfig:
+        Name: !Sub "eve-yomawari-${Phase}-websocket"
+        CookiesConfig:
+          CookieBehavior: whitelist
+          Cookies: [__Host-yomawari_session]
+        HeadersConfig:
+          HeaderBehavior: whitelist
+          # CloudFront sets the origin Host. The gate adds proof as an origin-only custom header.
+          Headers:
+            - Origin
+            - Sec-WebSocket-Key
+            - Sec-WebSocket-Version
+            - Sec-WebSocket-Extensions
+            - Sec-WebSocket-Protocol
+        QueryStringsConfig:
+          # The signature covers the unmodified query and the native host.
+          QueryStringBehavior: all
+
+Outputs:
+  WebSocketOriginRequestPolicyId:
+    Value: !Ref WebSocketOriginRequestPolicy
+    Export:
+      Name: !Sub "eve-yomawari-${Phase}-websocket-origin-request-policy-id"

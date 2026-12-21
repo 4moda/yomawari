@@ -45,17 +45,28 @@ assert.deepEqual((await readdir(unpackedPath)).sort(), [
   "universe.json",
 ]);
 const release = (await readFile(join(unpackedPath, "release.txt"), "utf8")).trim();
-const { handler, createApiLambdaHandler, fanout } = await import(
+const { handler, createApiLambdaHandler, fanout, websocketHandler } = await import(
   pathToFileURL(join(unpackedPath, "index.mjs")).href
 );
 assert.equal(typeof handler, "function");
-if (unpackedPath === unpacked.path || process.env["YOMAWARI_SMOKE_WEBSOCKET"] === "true") {
+const requireWebSocket = process.env["YOMAWARI_SMOKE_WEBSOCKET"] === "true";
+// Older HTTP-only releases remain deployable when WebSocket has not been prepared.
+if (unpackedPath === unpacked.path || requireWebSocket) {
   assert.equal(typeof fanout, "function", "API bundle is missing the fanout export.");
 }
 const originProof = "synthetic-origin-proof".padEnd(48, "x");
 
 const phase = process.env["YOMAWARI_SMOKE_PHASE"] ?? "dev";
 assert.ok(["dev", "prd"].includes(phase));
+if (requireWebSocket) {
+  assert.equal(typeof websocketHandler, "function");
+  process.env["YOMAWARI_PHASE"] = phase;
+  process.env["AWS_REGION"] = "ap-northeast-1";
+  const context = {
+    invokedFunctionArn: `arn:aws:lambda:ap-northeast-1:123456789012:function:eve-yomawari-${phase}-websocket:live`,
+  };
+  assert.equal((await websocketHandler({}, context)).statusCode, 403);
+}
 const table = `eve-yomawari-${phase}-table`;
 const parameterName = `/eve/yomawari/${phase}/eve-sso-client-secret`;
 const env = {

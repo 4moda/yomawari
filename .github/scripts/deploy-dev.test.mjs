@@ -471,7 +471,7 @@ test(
               false,
             ],
           ]) {
-            const result = await run("authorize", "Check deployment settings", overrides);
+            const result = await run("authorize", "settings", overrides);
             assert.equal(result.status === 0, accepted, result.stderr);
             assert.deepEqual(result.calls, []);
           }
