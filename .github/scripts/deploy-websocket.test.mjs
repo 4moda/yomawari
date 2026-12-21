@@ -79,7 +79,9 @@ test("closed preparation does not start SQS polling", async () => {
     { Key: "Phase", Value: "Phase" },
   ]);
   assert.equal(fanout.Outputs.FanoutMappingUuid.Value, "FanoutConsumer");
-  assert.doesNotMatch(JSON.stringify(ws), /EnableFanout/);
+  const apply = ws.steps.find((step) => step.name === "Apply fanout worker");
+  assert.equal(apply.with["keep-parameters"], '["EnableFanout"]');
+  assert.doesNotMatch(JSON.stringify(ws.steps.map((step) => step.run)), /EnableFanout/);
 });
 
 test("CloudFront has an optional exact /ws behavior and only forwards admission fields", async () => {
