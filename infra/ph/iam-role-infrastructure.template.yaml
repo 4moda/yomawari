@@ -106,6 +106,7 @@ Conditions:
   CreateHttpIdentity: !Equals [!Ref CreateHttpApiIdentity, "true"]
   HasHttpApiId: !Not [!Equals [!Ref HttpApiId, ""]]
   CreateInfrastructureExecutionRole: !Equals [!Ref IncludeInfrastructureExecutionRole, "true"]
+  TagPinnedHttpStage: !And [!Condition CreateInfrastructureExecutionRole, !Condition HasHttpApiId]
   HasExistingDistribution: !Not [!Equals [!Ref DistributionId, ""]]
   HasWebOriginAccessControl: !Not [!Equals [!Ref WebOriginAccessControlId, ""]]
   IsDev: !Equals [!Ref Phase, dev]
@@ -521,6 +522,25 @@ Resources:
           Value: eve
         - Key: Service
           Value: yomawari
+
+  HttpStageCreationTaggingPolicy:
+    Type: AWS::IAM::RolePolicy
+    Condition: TagPinnedHttpStage
+    Metadata:
+      # The CloudFormation Stage create handler and API Gateway runtime both
+      # require this literal action. W3037's public IAM action list omits it.
+      cfn-lint:
+        config:
+          ignore_checks: [W3037]
+    Properties:
+      RoleName: !Ref InfrastructureExecutionRole
+      PolicyName: TagPinnedHttpStageOnCreate
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: apigateway:TagResource
+            Resource: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis/${HttpApiId}/stages"
 
 Outputs:
   ManagedHttpApiId:
