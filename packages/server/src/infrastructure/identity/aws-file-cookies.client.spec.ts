@@ -11,16 +11,18 @@ function decode(value: string) {
 
 it("signs only the dev Feed path and clears all cookies without a key lookup", async () => {
   const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-  const send = vi.fn(async () => ({
-    $metadata: {},
-    Parameter: {
-      Type: "SecureString" as const,
-      Value: JSON.stringify({
-        id: "K123",
-        key: privateKey.export({ type: "pkcs8", format: "pem" }),
-      }),
-    },
-  }));
+  const send = vi.fn(() =>
+    Promise.resolve({
+      $metadata: {},
+      Parameter: {
+        Type: "SecureString" as const,
+        Value: JSON.stringify({
+          id: "K123",
+          key: privateKey.export({ type: "pkcs8", format: "pem" }),
+        }),
+      },
+    }),
+  );
   const issue = createDevFileCookies({ send });
   const cleared = await issue(0);
   expect(send).not.toHaveBeenCalled();
