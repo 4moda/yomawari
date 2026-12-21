@@ -50,9 +50,12 @@ test("refocusing the map does not fetch settings or location before a refresh is
     if (path.endsWith("/settings")) calls.settings++;
     if (path.endsWith("/location")) calls.location++;
   });
-  const universe = Promise.withResolvers<void>();
+  let releaseUniverse = () => {};
+  const universe = new Promise<void>((resolve) => {
+    releaseUniverse = resolve;
+  });
   await page.route("**/data/universe.json", async (route) => {
-    await universe.promise;
+    await universe;
     await route.fallback();
   });
   await page.route("**/api/v1/characters/*/location", (route) =>
@@ -77,7 +80,7 @@ test("refocusing the map does not fetch settings or location before a refresh is
   await expect.poll(() => calls.location).toBe(2);
 
   // Loading the map data cannot restart ESI when there is no Local log folder.
-  universe.resolve();
+  releaseUniverse();
   await expect(page.getByRole("img", { name: "Universe map" })).toBeVisible();
   await page.clock.runFor(2_000);
   expect(calls).toEqual({ settings: 1, location: 2 });
