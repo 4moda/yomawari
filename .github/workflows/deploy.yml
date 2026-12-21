@@ -866,7 +866,11 @@ jobs:
 
   cloudfront:
     name: Deploy CloudFront
-    needs: [resolve, authorize, artifact, http]
+    needs: [resolve, authorize, artifact, http, websocket]
+    # WebSocket preparation is optional; keep the existing Web and HTTP paths independent.
+    if: >-
+      ${{ !cancelled() && needs.resolve.result == 'success' && needs.authorize.result == 'success' &&
+          needs.artifact.result == 'success' && needs.http.result == 'success' }}
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
     permissions:
@@ -906,7 +910,8 @@ jobs:
           if [[ "$ENABLED" == true ]]; then gate="eve-yomawari-$PHASE-viewer-gate"; else HTTP_DOMAIN=""; fi
           jq -n --arg phase "$PHASE" --arg domain "$WEB_DOMAIN" --arg enabled "$ENABLED" --arg gate "$gate" --arg http "$HTTP_DOMAIN" '
             {Phase:$phase, WebBucketRegionalDomainName:$domain, EnableDistribution:$enabled,
-              ViewerGateFunctionName:$gate, HttpApiOriginDomainName:$http} |
+              ViewerGateFunctionName:$gate, HttpApiOriginDomainName:$http} +
+            (if $enabled == "false" then {EnableWebSocket:"false"} else {} end) |
             to_entries | map({ParameterKey:.key, ParameterValue:.value})' >"$RUNNER_TEMP/web-parameters.json"
           printf 'role=arn:aws:iam::%s:role/eve-yomawari-%s-infra-cfn-role\n' "$ACCOUNT" "$PHASE" >>"$GITHUB_OUTPUT"
 
@@ -921,6 +926,43 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
+      - name: Read WebSocket origin policy
+        id: ws_policy
+        if: needs.websocket.result == 'success' && vars.WEB_DISTRIBUTION_ENABLED == 'true'
+        continue-on-error: true
+        uses: ./.github/actions/describe-cloudformation-stack
+        with:
+          stack: eve-yomawari-${{ env.PHASE }}-cloudfront-websocket-origin-request-policy
+          account-id: ${{ env.ACCOUNT }}
+          region: ap-northeast-1
+          output-keys: '["WebSocketOriginRequestPolicyId"]'
+
+      # This only prepares the CloudFront behavior; WebSocket admission and ticket issuance stay closed.
+      - name: Verify closed WebSocket stage
+        if: steps.ws_policy.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        env:
+          API_ID: ${{ needs.authorize.outputs.websocket-api-id }}
+          POLICY_OUTPUTS: ${{ steps.ws_policy.outputs.stack-outputs }}
+        run: |
+          if [[ ! "$API_ID" =~ ^[a-z0-9]{10}$ ]] ||
+            ! jq -es 'length == 1 and (.[0].WebSocketOriginRequestPolicyId |
+              type == "string" and test("\\A[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}\\z"))' <<<"$POLICY_OUTPUTS" >/dev/null ||
+            ! aws apigatewayv2 get-stage --api-id "$API_ID" --stage-name ws --output json 2>/dev/null |
+              jq -es --arg phase "$PHASE" 'length == 1 and (.[0] |
+                .StageName == "ws" and (.DeploymentId | type == "string" and test("\\A[a-z0-9]{1,64}\\z")) and
+                .AutoDeploy == true and .DefaultRouteSettings.LoggingLevel == "OFF" and
+                .DefaultRouteSettings.DataTraceEnabled == false and .AccessLogSettings == null and
+                ((.RouteSettings // {}) == {}) and
+                .Tags.Owner == "eve" and .Tags.Service == "yomawari" and .Tags.Phase == $phase)' >/dev/null; then
+            echo "::warning::Could not verify the closed WebSocket stage and origin policy. Keeping the existing WebSocket setting."
+            exit 1
+          fi
+          params="$RUNNER_TEMP/web-parameters.json"
+          jq -e '. + [{ParameterKey:"EnableWebSocket",ParameterValue:"true"}]' "$params" >"$params.ws"
+          mv "$params.ws" "$params"
+
       - name: Deploy Web distribution
         id: apply
         uses: ./.github/actions/apply-cloudformation-stack
@@ -930,6 +972,7 @@ jobs:
           role-arn: ${{ steps.settings.outputs.role }}
           resource-types: '["AWS::CloudFront::Distribution","AWS::CloudFront::OriginAccessControl","AWS::CloudFront::ResponseHeadersPolicy"]'
           parameters-file: ${{ runner.temp }}/web-parameters.json
+          keep-parameters: '["EnableWebSocket"]'
           template-file: infra/ph/cloudfront-distribution.template.yaml
           create-tags: '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"${{ env.PHASE }}"}]'
           output-keys: '["DistributionId","DistributionDomainName","WebOriginAccessControlId"]'

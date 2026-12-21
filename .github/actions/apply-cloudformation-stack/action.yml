@@ -25,6 +25,10 @@ inputs:
   parameters-file:
     description: Local JSON file containing CloudFormation stack parameters.
     required: true
+  keep-parameters:
+    description: JSON array of existing parameter keys to preserve on automatic updates unless explicitly supplied.
+    required: false
+    default: "[]"
   template-file:
     description: Local CloudFormation template; omit only when updating with the previous template.
     required: false
@@ -72,6 +76,7 @@ runs:
         RESOURCE_TYPES: ${{ inputs.resource-types }}
         NAMED_IAM: ${{ inputs.named-iam }}
         PARAMETERS_FILE: ${{ inputs.parameters-file }}
+        KEEP_PARAMETERS: ${{ inputs.keep-parameters }}
         TEMPLATE_FILE: ${{ inputs.template-file }}
         CREATE_TAGS: ${{ inputs.create-tags }}
         PRESERVE_FAILED_CREATE: ${{ inputs.preserve-failed-create }}
@@ -96,6 +101,13 @@ runs:
         stack_name="${stack_name%%/*}"
         if [[ ! -s "$PARAMETERS_FILE" ]]; then
           printf '%s: supply a parameters file.\n' "$stack_name" >&2
+          exit 1
+        fi
+        if [[ "$KEEP_PARAMETERS" != "[]" ]] &&
+          { [[ "$automatic" != true ]] ||
+            ! jq -es -L "$GITHUB_ACTION_PATH" 'include "stack-outputs";
+              length == 1 and (.[0] | valid_output_keys)' <<<"$KEEP_PARAMETERS" >/dev/null 2>&1; }; then
+          echo "Parameters may be preserved by name only when the stack operation is selected automatically." >&2
           exit 1
         fi
         # CloudFormation rejects Capabilities together with ResourceTypes.
@@ -185,6 +197,20 @@ runs:
               exit 1
             fi
             OPERATION=update
+            if [[ "$KEEP_PARAMETERS" != "[]" ]]; then
+              kept="$(mktemp "$RUNNER_TEMP/cloudformation-parameters.XXXXXX")"
+              if ! jq -es --argjson keys "$KEEP_PARAMETERS" --argjson stack "$before" '
+                select(length == 1 and (.[0] | type == "array")) | .[0] as $requested |
+                ($stack.Stacks[0].Parameters // []) as $previous |
+                $requested + [$keys[] as $key |
+                  select(any($previous[]; .ParameterKey == $key)) |
+                  select(all($requested[]; .ParameterKey != $key)) |
+                  {ParameterKey: $key, UsePreviousValue: true}]' "$PARAMETERS_FILE" >"$kept"; then
+                echo "Could not preserve the existing CloudFormation parameters." >&2
+                exit 1
+              fi
+              PARAMETERS_FILE="$kept"
+            fi
           elif [[ -z "$before" ]] &&
             awk -v code=ValidationError -v operation=DescribeStacks \
               -v message="Stack with id $stack_name does not exist" \
