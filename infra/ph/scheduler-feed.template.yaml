@@ -1,0 +1,66 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Phase Feed schedule, kept disabled during initial qualification. Apply only after
+  the dedicated Feed Lambda stack publishes its live alias (not the API Lambda).
+
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues: [dev, prd]
+
+  FeedFunctionName:
+    Type: String
+    Description: FunctionName output of the dedicated Feed stack (its live alias must already exist).
+    AllowedValues: [eve-yomawari-dev-feed, eve-yomawari-prd-feed]
+
+  ScheduleExpression:
+    Type: String
+    Default: rate(1 minute)
+    AllowedValues: [rate(1 minute), rate(5 minutes), rate(15 minutes), rate(1 hour)]
+    Description: Reading cadence when enabled after qualification; changing this does not start the schedule.
+
+Rules:
+  FeedNameMatchesPhase:
+    Assertions:
+      - Assert:
+          Fn::Or:
+            - Fn::And:
+                - Fn::Equals: [{ Ref: Phase }, dev]
+                - Fn::Equals: [{ Ref: FeedFunctionName }, eve-yomawari-dev-feed]
+            - Fn::And:
+                - Fn::Equals: [{ Ref: Phase }, prd]
+                - Fn::Equals: [{ Ref: FeedFunctionName }, eve-yomawari-prd-feed]
+        AssertDescription: The Feed function name must match the selected Phase.
+
+Resources:
+  FeedScheduleGroup:
+    Type: AWS::Scheduler::ScheduleGroup
+    Properties:
+      Name:
+        Fn::Sub: eve-yomawari-${Phase}-feed
+      Tags:
+        - { Key: Owner, Value: eve }
+        - { Key: Service, Value: yomawari }
+        - Key: Phase
+          Value: { Ref: Phase }
+  FeedSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: read-feed
+      GroupName: { Ref: FeedScheduleGroup }
+      State: DISABLED
+      ScheduleExpression: { Ref: ScheduleExpression }
+      FlexibleTimeWindow: { Mode: "OFF" }
+      Target:
+        Arn:
+          Fn::Sub: arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${FeedFunctionName}:live
+        RoleArn:
+          Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-${Phase}-feed-scheduler-role
+        RetryPolicy:
+          MaximumEventAgeInSeconds: 60
+          MaximumRetryAttempts: 0
+
+Outputs:
+  FeedScheduleArn:
+    Value:
+      Fn::GetAtt: [FeedSchedule, Arn]
