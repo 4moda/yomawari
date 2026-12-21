@@ -1,0 +1,99 @@
+import { decodeFanoutNotification } from "./infrastructure/activity/killmail-notification.client";
+import {
+  ApiGatewayManagementApiClient,
+  GoneException,
+  PostToConnectionCommand,
+} from "@aws-sdk/client-apigatewaymanagementapi";
+import { DynamoDBClient, QueryCommand, type AttributeValue } from "@aws-sdk/client-dynamodb";
+import { toSessionId } from "@yomawari/shared/domain/identity/session.entity";
+import { socketBinding } from "./infrastructure/identity/socket-binding.client";
+import { createFanoutHandler, type FanoutConnection } from "./handler/killmail-fanout.handler";
+import { DynamoWebSocketRepository } from "./infrastructure/identity/session/dynamo-websocket.repository";
+
+export function buildFanout(env: NodeJS.ProcessEnv, now = Date.now) {
+  const phase = env["YOMAWARI_PHASE"];
+  const queueArn = env["FANOUT_QUEUE_ARN"];
+  const region = env["AWS_REGION"];
+  const apiId = env["WS_API_ID"];
+  if (
+    (phase !== "dev" && phase !== "prd") ||
+    !region ||
+    !/^[a-z]{2}-[a-z0-9-]+-\d+$/.test(region) ||
+    !queueArn ||
+    !new RegExp("^arn:aws:sqs:" + region + ":[0-9]{12}:eve-yomawari-" + phase + "-fanout$").test(
+      queueArn,
+    ) ||
+    !apiId ||
+    !/^[a-z0-9]{10}$/.test(apiId)
+  )
+    throw new Error("Invalid fanout configuration");
+  const db = new DynamoDBClient({ region });
+  const store = new DynamoWebSocketRepository(db, phase);
+  const gateway = new ApiGatewayManagementApiClient({
+    region,
+    endpoint: `https://${apiId}.execute-api.${region}.amazonaws.com/ws`,
+  });
+  return createFanoutHandler(
+    queueArn,
+    {
+      decode: decodeFanoutNotification,
+      async *pages() {
+        let key: Record<string, AttributeValue> | undefined;
+        do {
+          const page = await db.send(
+            new QueryCommand({
+              TableName: `eve-yomawari-${phase}-table`,
+              ConsistentRead: true,
+              KeyConditionExpression: "pk = :pk",
+              ExpressionAttributeValues: { ":pk": { S: "WS#CONNECTIONS" } },
+              Limit: 32,
+              ExclusiveStartKey: key,
+              Select: "SPECIFIC_ATTRIBUTES",
+              ProjectionExpression: "sk, #s, #b, expiresAt",
+              ExpressionAttributeNames: { "#s": "session", "#b": "binding" },
+            }),
+          );
+          yield (page.Items ?? []).map((row): FanoutConnection => {
+            const id = row.sk?.S,
+              hash = row.session?.S,
+              binding = row.binding?.S,
+              expiresAt = Number(row.expiresAt?.N);
+            if (
+              !id ||
+              !hash ||
+              !/^[0-9a-f]{64}$/.test(hash) ||
+              !binding ||
+              !/^[0-9a-f]{64}$/.test(binding) ||
+              !Number.isSafeInteger(expiresAt)
+            )
+              throw new Error("Invalid presence");
+            return { id, hash, binding, expiresAt };
+          });
+          key = page.LastEvaluatedKey;
+        } while (key);
+      },
+      async eligible(connection) {
+        const live = await store.session(toSessionId(connection.hash));
+        return (
+          !!live &&
+          live.session.expiresAt.getTime() > now() &&
+          socketBinding(live.session) === connection.binding
+        );
+      },
+      async post(id, bytes) {
+        try {
+          await gateway.send(new PostToConnectionCommand({ ConnectionId: id, Data: bytes }));
+          return "sent";
+        } catch (error) {
+          if (error instanceof GoneException) return "gone";
+          throw error;
+        }
+      },
+      prune: (connection) => store.prune(connection.id, connection.hash, connection.binding),
+    },
+    now,
+  );
+}
+let warmed: ReturnType<typeof buildFanout> | undefined;
+export const fanout = (event: Parameters<ReturnType<typeof buildFanout>>[0]) =>
+  (warmed ??= buildFanout(process.env))(event);

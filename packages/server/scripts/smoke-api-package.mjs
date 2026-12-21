@@ -45,10 +45,11 @@ assert.deepEqual((await readdir(unpackedPath)).sort(), [
   "universe.json",
 ]);
 const release = (await readFile(join(unpackedPath, "release.txt"), "utf8")).trim();
-const { handler, createApiLambdaHandler } = await import(
+const { handler, createApiLambdaHandler, fanout } = await import(
   pathToFileURL(join(unpackedPath, "index.mjs")).href
 );
 assert.equal(typeof handler, "function");
+assert.equal(typeof fanout, "function");
 const originProof = "synthetic-origin-proof".padEnd(48, "x");
 
 const phase = process.env["YOMAWARI_SMOKE_PHASE"] ?? "dev";
