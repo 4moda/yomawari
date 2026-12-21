@@ -57,15 +57,25 @@ Resources:
                   - !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api
                   - !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api:*
               # No unqualified DeleteFunction: rollback may delete a published
-              # version, never the unqualified function. Only this Phase live alias is managed.
+              # version, never the unqualified function.
               - Sid: RollBackPublishedVersion
                 Effect: Allow
                 Action: lambda:DeleteFunction
                 Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api:*
+              # Lambda authorizes CreateAlias against the parent function and has
+              # no alias-name condition. The CloudFormation template fixes the name to live.
+              - Sid: CreateAliasOnPhaseApiFunction
+                Effect: Allow
+                Action: lambda:CreateAlias
+                Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/Owner: eve
+                    aws:ResourceTag/Service: yomawari
+                    aws:ResourceTag/Phase: !Ref Phase
               - Sid: PromoteLiveAlias
                 Effect: Allow
-                Action:
-                  [lambda:CreateAlias, lambda:GetAlias, lambda:UpdateAlias, lambda:DeleteAlias]
+                Action: [lambda:GetAlias, lambda:UpdateAlias, lambda:DeleteAlias]
                 Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api:live"
               - Sid: ReadApiPackage
                 Effect: Allow
