@@ -4,6 +4,10 @@ import type { Container } from "./di/container";
 import { createAwsHttpApiHandler, type AwsHttpApiHandler } from "./handler/aws-http-api.handler";
 import type { StarMap } from "./infrastructure/cartography/star-map.loader";
 import { isEveClientSecretParameterName } from "./infrastructure/identity/aws-eve-client-secret.client";
+import {
+  createAwsSocketLogout,
+  type SocketIndexDynamo,
+} from "./infrastructure/identity/aws-socket-logout.client";
 import { EveSsoClient } from "./infrastructure/identity/eve-sso.client";
 
 import {
@@ -16,6 +20,7 @@ export type ApiLambdaPhase = "dev" | "prd";
 export interface ApiLambdaDependencies {
   readonly starMap: StarMap;
   readonly socketSts?: SignerStsClient;
+  readonly socketIndex: SocketIndexDynamo;
   /** Release tag from the packaged API artifact. */
   readonly version?: string;
   /** Resolve the configured SSM SecureString name for this phase; return the secret itself. */
@@ -68,6 +73,7 @@ export async function bootstrapApiLambda(
     };
     const container = createApiContainer(dependencies.starMap, auth);
     const apiId = env["YOMAWARI_WEBSOCKET_API_ID"];
+    const region = env["AWS_REGION"] ?? "";
     const realtime = !apiId
       ? undefined
       : {
@@ -76,10 +82,14 @@ export async function bootstrapApiLambda(
               phase,
               webOrigin,
               apiId,
-              region: env["AWS_REGION"] ?? "",
+              region,
               sessionKeyArn: env["YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN"] ?? "",
             },
             dependencies.socketSts,
+          ),
+          closeAfterLogout: createAwsSocketLogout(
+            { phase, region, apiId },
+            dependencies.socketIndex,
           ),
         };
     return createAwsHttpApiHandler(createApiApp(container, auth, realtime));

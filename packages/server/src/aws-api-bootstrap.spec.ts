@@ -29,6 +29,7 @@ import {
   createAwsEveClientSecretReader,
   type AwsSsmClient,
 } from "./infrastructure/identity/aws-eve-client-secret.client";
+import type { SocketIndexDynamo } from "./infrastructure/identity/aws-socket-logout.client";
 import { EveSsoClient } from "./infrastructure/identity/eve-sso.client";
 
 const fakeParameterName = "/eve/yomawari/prd/eve-sso-client-secret";
@@ -63,6 +64,7 @@ const starMap = loadStarMap({
 function testDependencies() {
   return {
     starMap,
+    socketIndex: { send: vi.fn<SocketIndexDynamo["send"]>() },
     readEveClientSecret: vi.fn<ApiLambdaDependencies["readEveClientSecret"]>(() =>
       Promise.resolve("synthetic-client-secret"),
     ),
@@ -236,8 +238,7 @@ describe("bootstrapApiLambda", () => {
           EVE_SSO_CLIENT_SECRET_PARAMETER_NAME: `/eve/yomawari/${phase}/eve-sso-client-secret`,
         },
         {
-          starMap,
-          readEveClientSecret: deps.readEveClientSecret,
+          ...deps,
           registerStorage: createAwsStorageRegistration(config(phase)),
         },
       );
@@ -423,57 +424,81 @@ describe("bootstrapApiLambda", () => {
     expect(deps.readEveClientSecret).toHaveBeenCalledTimes(1);
   });
 
-  it("only returns a signed socket URL to a live session on the supported current-session route", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => undefined);
-    vi.spyOn(EveSsoClient.prototype, "exchangeCode").mockResolvedValue({
-      characterId: toCharacterId(90000001),
-      characterName: "Test Pilot",
-      scopes: [],
-      refreshToken: null,
-    });
-    const origin = "https://dev-intel.evetool.space";
-    const send = vi.fn().mockResolvedValue({
-      $metadata: {},
-      Credentials: {
-        AccessKeyId: "EXAMPLE",
-        SecretAccessKey: "synthetic-key",
-        SessionToken: "synthetic-token",
-        Expiration: new Date(Date.now() + 900_000),
-      },
-    });
-    const app = await bootstrapApiLambda(
-      {
-        ...validEnv,
-        YOMAWARI_PHASE: "dev",
-        YOMAWARI_WEB_ORIGIN: origin,
-        EVE_SSO_CLIENT_SECRET_PARAMETER_NAME: "/eve/yomawari/dev/eve-sso-client-secret",
-        AWS_REGION: "ap-northeast-1",
-        YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN: fakeStorage().config("dev").sessionKeyArn,
-        YOMAWARI_WEBSOCKET_API_ID: "a1b2c3d4e5",
-      },
-      { ...testDependencies(), socketSts: { send } },
-    );
-    expect(JSON.parse((await app(event(AUTH_ME_PATH))).body)).toMatchObject({ eventStream: null });
-    const cookie = await loginCookieFor(app, origin);
-    const cookies = [cookie];
-    const unsupported = await app(event(AUTH_ME_PATH, { cookies, rawQueryString: "v=2" }));
-    expect(JSON.parse(unsupported.body)).toMatchObject({ eventStream: null });
-    expect(send).not.toHaveBeenCalled();
-    const current = await app(event(AUTH_ME_PATH, { cookies }));
-    expect(current.statusCode).toBe(200);
-    expect(current.headers["cache-control"]).toContain("no-store");
-    const { eventStream } = JSON.parse(current.body) as AuthMeResponse;
-    if (!eventStream) throw new Error("No socket URL");
-    const url = new URL(eventStream.url);
-    expect(url.host + url.pathname).toBe("dev-intel.evetool.space/ws");
-    expect(url.href).not.toContain(cookie.slice(cookie.indexOf("=") + 1));
-    expect(send).toHaveBeenCalledTimes(1);
-    await app(event(AUTH_LOGOUT_PATH, { cookies, method: "DELETE", origin }));
-    expect(JSON.parse((await app(event(AUTH_ME_PATH, { cookies }))).body)).toMatchObject({
-      eventStream: null,
-    });
-    expect(send).toHaveBeenCalledTimes(1);
-  });
+  it.each(["dev", "prd"] as const)(
+    "only returns a signed socket URL to a live %s session and closes its sockets on logout",
+    async (phase) => {
+      vi.spyOn(console, "log").mockImplementation(() => undefined);
+      vi.spyOn(EveSsoClient.prototype, "exchangeCode").mockResolvedValue({
+        characterId: toCharacterId(90000001),
+        characterName: "Test Pilot",
+        scopes: [],
+        refreshToken: null,
+      });
+      const origin =
+        phase === "dev" ? "https://dev-intel.evetool.space" : "https://intel.evetool.space";
+      const query = vi.fn<SocketIndexDynamo["send"]>().mockResolvedValue({ $metadata: {} });
+      const send = vi.fn().mockResolvedValue({
+        $metadata: {},
+        Credentials: {
+          AccessKeyId: "EXAMPLE",
+          SecretAccessKey: "synthetic-key",
+          SessionToken: "synthetic-token",
+          Expiration: new Date(Date.now() + 900_000),
+        },
+      });
+      const app = await bootstrapApiLambda(
+        {
+          ...validEnv,
+          YOMAWARI_PHASE: phase,
+          YOMAWARI_WEB_ORIGIN: origin,
+          EVE_SSO_CLIENT_SECRET_PARAMETER_NAME: `/eve/yomawari/${phase}/eve-sso-client-secret`,
+          AWS_REGION: "ap-northeast-1",
+          YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN: fakeStorage().config(phase).sessionKeyArn,
+          YOMAWARI_WEBSOCKET_API_ID: "a1b2c3d4e5",
+        },
+        { ...testDependencies(), socketSts: { send }, socketIndex: { send: query } },
+      );
+      expect(JSON.parse((await app(event(AUTH_ME_PATH))).body)).toMatchObject({
+        eventStream: null,
+      });
+      const cookie = await loginCookieFor(app, origin);
+      const cookies = [cookie];
+      const unsupported = await app(event(AUTH_ME_PATH, { cookies, rawQueryString: "v=2" }));
+      expect(JSON.parse(unsupported.body)).toMatchObject({ eventStream: null });
+      expect(send).not.toHaveBeenCalled();
+      const current = await app(event(AUTH_ME_PATH, { cookies }));
+      expect(current.statusCode).toBe(200);
+      expect(current.headers["cache-control"]).toContain("no-store");
+      const { eventStream } = JSON.parse(current.body) as AuthMeResponse;
+      if (!eventStream) throw new Error("No socket URL");
+      const url = new URL(eventStream.url);
+      expect(url.host + url.pathname).toBe(new URL(origin).host + "/ws");
+      expect(url.href).not.toContain(cookie.slice(cookie.indexOf("=") + 1));
+      expect(send).toHaveBeenCalledTimes(1);
+      let duringCleanup: AuthMeResponse | undefined;
+      query.mockImplementationOnce(async () => {
+        const current = await app(event(AUTH_ME_PATH, { cookies }));
+        duringCleanup = JSON.parse(current.body) as AuthMeResponse;
+        return { $metadata: {} };
+      });
+      const logout = await app(event(AUTH_LOGOUT_PATH, { cookies, method: "DELETE", origin }));
+      expect(logout.statusCode).toBe(204);
+      expect(duringCleanup).toMatchObject({ session: null, eventStream: null });
+      expect(logout.cookies?.[0]).toContain("__Host-yomawari_session=;");
+      const hash = url.searchParams.get("sessionHash");
+      expect(hash).toMatch(/^[a-f0-9]{64}$/);
+      expect(query.mock.calls[0]?.[0].input.TableName).toBe(`eve-yomawari-${phase}-table`);
+      expect(query.mock.calls[0]?.[0].input.ExpressionAttributeValues).toEqual({
+        ":session": { S: `WS#SESSION#${hash ?? ""}` },
+      });
+      await app(event(AUTH_LOGOUT_PATH, { cookies, method: "DELETE", origin }));
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(JSON.parse((await app(event(AUTH_ME_PATH, { cookies }))).body)).toMatchObject({
+        eventStream: null,
+      });
+      expect(send).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("composes the SSM reader at startup without a live SDK client", async () => {
     const deps = testDependencies();
