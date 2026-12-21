@@ -647,6 +647,16 @@ describe("connectKillmails", () => {
     h.stop();
   });
 
+  it("does not renew again on timed retries of a persistently forbidden snapshot", async () => {
+    const h = setup();
+    h.readLatest.mockImplementation(() => Promise.resolve(new Response(null, { status: 403 })));
+    await h.connect();
+    await h.advance(90_000);
+    expect(h.readLatest).toHaveBeenCalledTimes(4);
+    expect(h.readSession).toHaveBeenCalledTimes(2);
+    h.stop();
+  });
+
   it("renews the file cookie on a 403 and stops on a snapshot 401", async () => {
     const h = setup();
     h.readLatest

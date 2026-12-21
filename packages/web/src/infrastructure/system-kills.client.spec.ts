@@ -33,6 +33,19 @@ describe("loadSystemKills", () => {
       value: { personalized: false },
     });
   });
+  it("shares a single renewal when both files are forbidden", async () => {
+    const fetchFn = vi.fn<typeof fetch>((url) =>
+      Promise.resolve(
+        url === "/api/v1/sessions/current"
+          ? Response.json({ session: null })
+          : new Response(null, { status: 403 }),
+      ),
+    );
+    await loadSystemKills(fetchFn, 1);
+    expect(fetchFn.mock.calls.filter(([url]) => url === "/api/v1/sessions/current")).toHaveLength(
+      2,
+    );
+  });
   it("renews the session and retries a file rejected by the CDN", async () => {
     let latestCalls = 0;
     let sessions = 0;

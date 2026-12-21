@@ -158,17 +158,32 @@ const addCharacterSchema: z.ZodType<AuthAddCharacterStartResponse> = z.object({
 
 /** The login API over HTTP, on the same origin (the session cookie goes with it). */
 export class AuthApiClient implements AuthApi {
+  // The first socket can use the ticket issued with login. Keep it out of React state.
+  private initialStream?: { response: Response; startedAt: number };
+
+  readonly takeInitialStream = () => {
+    const initial = this.initialStream;
+    delete this.initialStream;
+    if (initial && Date.now() - initial.startedAt < 10_000) return initial;
+    return undefined;
+  };
+
   constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
 
   async me(signal?: AbortSignal): Promise<ApiResult<AuthMeResponse>> {
     try {
+      delete this.initialStream;
+      const startedAt = Date.now();
       const response = signal
         ? await this.fetchFn(AUTH_ME_PATH, { signal })
         : await this.fetchFn(AUTH_ME_PATH);
+      const initial = !signal && response.ok ? response.clone() : undefined;
       const body: unknown = await response.json();
       if (isApiErrorResponse(body)) return { kind: "error", code: body.error.code };
       const parsed = authMeSchema.safeParse(body);
       if (!response.ok || !parsed.success) return { kind: "error", code: "internal" };
+      if (initial && parsed.data.session && !parsed.data.rosterAvailable)
+        this.initialStream = { response: initial, startedAt };
       return { kind: "ok", value: parsed.data };
     } catch {
       // The server is down, or the body is not JSON.
@@ -287,6 +302,7 @@ export class AuthApiClient implements AuthApi {
   }
 
   async logout(): Promise<ApiResult<void>> {
+    delete this.initialStream;
     try {
       // The browser adds the Origin header, which the server checks on every DELETE.
       const response = await this.fetchFn(AUTH_LOGOUT_PATH, { method: "DELETE" });

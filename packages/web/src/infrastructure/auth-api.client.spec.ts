@@ -17,6 +17,17 @@ const loggedIn = {
 };
 
 describe("AuthApiClient", () => {
+  it("passes the initial ticket to the stream once without exposing it in the view", async () => {
+    const body = {
+      ...loggedIn,
+      eventStream: { url: "ws://localhost/", expiresAt: loggedIn.session.expiresAt },
+    };
+    const api = new AuthApiClient(answering(200, body));
+    expect(await api.me()).toEqual({ kind: "ok", value: loggedIn });
+    expect(await api.takeInitialStream()?.response.json()).toEqual(body);
+    expect(api.takeInitialStream()).toBeUndefined();
+  });
+
   it("asks who is logged in", async () => {
     const fetchFn = answering(200, loggedIn);
 

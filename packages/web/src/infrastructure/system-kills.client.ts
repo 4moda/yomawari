@@ -116,11 +116,13 @@ export async function loadSystemKills(
   try {
     const sessionResponse =
       viewer === undefined ? await fetchFn("/api/v1/sessions/current") : undefined;
+    let renewal: Promise<Response> | undefined;
     const readFile = async (url: string) => {
       const response = await fetchFn(url);
       if (response.status !== 403) return response;
       // A cloud session refresh also renews the signed file cookie.
-      const renewed = await fetchFn("/api/v1/sessions/current");
+      renewal ??= fetchFn("/api/v1/sessions/current");
+      const renewed = await renewal;
       return renewed.ok ? fetchFn(url) : response;
     };
     const [latestResponse, historyResponse] = await Promise.all([
