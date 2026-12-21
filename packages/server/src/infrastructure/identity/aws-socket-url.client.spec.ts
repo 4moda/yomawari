@@ -1,12 +1,11 @@
 import { Sha256 } from "@aws-crypto/sha256-js";
-import { AssumeRoleCommand } from "@aws-sdk/client-sts";
 import { HttpRequest } from "@smithy/core/protocols";
 import { SignatureV4 } from "@smithy/signature-v4";
 import { toSessionId } from "@yomawari/shared/domain/identity/session.entity";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { describe, expect, it, vi } from "vitest";
 import { socketBinding } from "./socket-binding.client";
-import { createAwsSocketIssuer } from "./aws-socket-url.client";
+import { createAwsSocketIssuer, type SignerStsClient } from "./aws-socket-url.client";
 
 const now = Date.UTC(2026, 1, 2, 3, 4, 5);
 const config = {
@@ -31,9 +30,9 @@ const c = {
   Expiration: new Date(now + 15 * 60_000),
 };
 function fixture() {
-  const send = vi.fn((_command: AssumeRoleCommand) =>
-    Promise.resolve({ Credentials: c, $metadata: {} }),
-  );
+  const send = vi
+    .fn<SignerStsClient["send"]>()
+    .mockResolvedValue({ Credentials: c, $metadata: {} });
   const issue = createAwsSocketIssuer(config, { send }, () => now);
   return { send, issue };
 }

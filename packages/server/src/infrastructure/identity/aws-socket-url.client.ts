@@ -32,7 +32,7 @@ export function createAwsSocketIssuer(
   const key = /^arn:aws:kms:([a-z0-9-]+):(\d{12}):key\/[0-9a-f-]+$/.exec(config.sessionKeyArn);
   if (
     !/^[a-z0-9]{10}$/.test(config.apiId) ||
-    !key ||
+    !key?.[2] ||
     key[1] !== config.region ||
     config.webOrigin !== `https://${viewerHost}`
   ) {

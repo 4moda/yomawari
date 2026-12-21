@@ -14,6 +14,7 @@ import {
   AUTH_LOGIN_PATH,
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
+  type AuthMeResponse,
 } from "@yomawari/shared/auth";
 import { RUN_KILLMAIL_FEED_TOKEN } from "./application/activity/run-killmail-feed.usecase";
 import {
@@ -452,21 +453,25 @@ describe("bootstrapApiLambda", () => {
       },
       { ...testDependencies(), socketSts: { send } },
     );
-    expect(JSON.parse((await app(event(AUTH_ME_PATH))).body).eventStream).toBeNull();
+    expect(JSON.parse((await app(event(AUTH_ME_PATH))).body)).toMatchObject({ eventStream: null });
     const cookie = await loginCookieFor(app, origin);
     const cookies = [cookie];
     const unsupported = await app(event(AUTH_ME_PATH, { cookies, rawQueryString: "v=2" }));
-    expect(JSON.parse(unsupported.body).eventStream).toBeNull();
+    expect(JSON.parse(unsupported.body)).toMatchObject({ eventStream: null });
     expect(send).not.toHaveBeenCalled();
     const current = await app(event(AUTH_ME_PATH, { cookies }));
     expect(current.statusCode).toBe(200);
     expect(current.headers["cache-control"]).toContain("no-store");
-    const url = new URL(JSON.parse(current.body).eventStream.url);
+    const { eventStream } = JSON.parse(current.body) as AuthMeResponse;
+    if (!eventStream) throw new Error("No socket URL");
+    const url = new URL(eventStream.url);
     expect(url.host + url.pathname).toBe("dev-intel.evetool.space/ws");
     expect(url.href).not.toContain(cookie.slice(cookie.indexOf("=") + 1));
     expect(send).toHaveBeenCalledTimes(1);
     await app(event(AUTH_LOGOUT_PATH, { cookies, method: "DELETE", origin }));
-    expect(JSON.parse((await app(event(AUTH_ME_PATH, { cookies }))).body).eventStream).toBeNull();
+    expect(JSON.parse((await app(event(AUTH_ME_PATH, { cookies }))).body)).toMatchObject({
+      eventStream: null,
+    });
     expect(send).toHaveBeenCalledTimes(1);
   });
 
