@@ -1,0 +1,153 @@
+import { DynamoWebSocketRepository } from "./infrastructure/identity/session/dynamo-websocket.repository";
+import { socketBinding } from "./infrastructure/identity/socket-binding.client";
+import { toSessionId } from "@yomawari/shared/domain/identity/session.entity";
+import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import { describe, it, expect, vi } from "vitest";
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { ApiGatewayManagementApiClient } from "@aws-sdk/client-apigatewaymanagementapi";
+import { buildFanout } from "./aws-fanout-entry";
+
+// The SDK overloads send with a callback as its final overload; our adapters use its promise form.
+const dynamo = DynamoDBClient.prototype as { send(command: unknown): Promise<unknown> };
+const management = ApiGatewayManagementApiClient.prototype as {
+  send(command: unknown): Promise<unknown>;
+};
+const arn = "arn:aws:sqs:ap-northeast-1:111111111111:eve-yomawari-dev-fanout";
+const env = {
+  AWS_REGION: "ap-northeast-1",
+  YOMAWARI_PHASE: "dev",
+  WS_API_ID: "abc0123456",
+  FANOUT_QUEUE_ARN: arn,
+};
+describe("AWS fanout", () => {
+  it("rejects a different Phase/Region queue or arbitrary management endpoint", () => {
+    for (const change of [
+      { YOMAWARI_PHASE: "prd" },
+      { AWS_REGION: "us-east-1" },
+      { WS_API_ID: "bad.example" },
+    ])
+      expect(() => buildFanout({ ...env, ...change })).toThrow("Invalid fanout configuration");
+  });
+  it("pages the Phase table without scanning and never sends for a missing session", async () => {
+    const cursor = { pk: { S: "WS#CONNECTIONS" }, sk: { S: "a" } };
+    const send = vi.spyOn(dynamo, "send").mockImplementation(async (command: unknown) => {
+      await Promise.resolve();
+      const {
+        constructor: { name },
+        input,
+      } = command as { constructor: { name: string }; input: Record<string, unknown> };
+      expect(input.TableName ?? "eve-yomawari-dev-table").toBe("eve-yomawari-dev-table");
+      if (name === "QueryCommand") {
+        expect(input.Select).toBe("SPECIFIC_ATTRIBUTES");
+        expect(input.ConsistentRead).toBe(true);
+        return input.ExclusiveStartKey
+          ? { Items: [] }
+          : {
+              LastEvaluatedKey: cursor,
+              Items: [
+                {
+                  ...cursor,
+                  session: { S: "a".repeat(64) },
+                  binding: { S: "b".repeat(64) },
+                  expiresAt: { N: "1000" },
+                },
+              ],
+            };
+      }
+      if (name === "GetItemCommand") {
+        expect(input.ConsistentRead).toBe(true);
+        return {};
+      }
+      if (name === "TransactWriteItemsCommand") return {};
+      throw new Error("unexpected AWS operation");
+    });
+    const post = vi.spyOn(management, "send").mockRejectedValue(new Error("unexpected send"));
+    try {
+      expect(
+        await buildFanout(
+          env,
+          () => 100,
+        )({
+          Records: [
+            {
+              messageId: "one",
+              eventSource: "aws:sqs",
+              eventSourceARN: arn,
+              body: JSON.stringify({
+                v: 1,
+                type: "killmail.observed",
+                at: "2026-01-01T00:00:00Z",
+                id: "a",
+                killmails: [],
+                names: {},
+                tickers: {},
+              }),
+            },
+          ],
+        }),
+      ).toEqual({ batchItemFailures: [] });
+      expect(send).toHaveBeenCalledTimes(4);
+      expect(post).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+  it.each(["current", "revoked", "expired"] as const)(
+    "sends only while the recorded binding is live: %s",
+    async (state) => {
+      const id = toSessionId("a".repeat(64)),
+        session = {
+          id,
+          characterId: toCharacterId(1),
+          characterName: "Pilot",
+          scopes: [],
+          createdAt: new Date(1),
+          expiresAt: new Date(900),
+        };
+      const binding = socketBinding(session);
+      const delivered = vi.spyOn(management, "send").mockResolvedValue({});
+      vi.spyOn(dynamo, "send").mockResolvedValue({
+        Items: [
+          {
+            sk: { S: "client" },
+            session: { S: id },
+            binding: { S: binding },
+            expiresAt: { N: "1500" },
+          },
+        ],
+      });
+      const pruned = vi.spyOn(DynamoWebSocketRepository.prototype, "prune").mockResolvedValue();
+      vi.spyOn(DynamoWebSocketRepository.prototype, "session").mockResolvedValue({
+        session: state === "revoked" ? { ...session, scopes: ["changed"] } : session,
+        version: 2,
+      });
+      try {
+        const run = buildFanout(env, () => (state === "expired" ? 900 : 100));
+        expect(
+          await run({
+            Records: [
+              {
+                messageId: "a",
+                eventSource: "aws:sqs",
+                eventSourceARN: arn,
+                body: JSON.stringify({
+                  v: 1,
+                  type: "killmail.observed",
+                  at: "2026-01-01T00:00:00Z",
+                  id: "a",
+                  killmails: [],
+                  names: {},
+                  tickers: {},
+                }),
+              },
+            ],
+          }),
+        ).toEqual({ batchItemFailures: [] });
+        expect(delivered).toHaveBeenCalledTimes(state === "current" ? 1 : 0);
+        expect(pruned).toHaveBeenCalledTimes(state === "current" ? 0 : 1);
+      } finally {
+        vi.restoreAllMocks();
+      }
+    },
+  );
+});
