@@ -36,6 +36,7 @@ async function prepare(overrides = {}) {
           ACCOUNT: account,
           DEPLOYER_ROLE: `arn:aws:iam::${account}:role/eve-yomawari-dev-deployer-role`,
           WEB_DOMAIN: "eve-common-web.s3.ap-northeast-1.amazonaws.com",
+          HTTP_DOMAIN: "abc123abcd.execute-api.ap-northeast-1.amazonaws.com",
           ENABLED: "false",
           RUNNER_TEMP: directory.replaceAll("\\", "/"),
           GITHUB_OUTPUT: output.replaceAll("\\", "/"),
@@ -86,7 +87,7 @@ test("Web staging reuses original checked bytes and a same-account common origin
 
 test("CloudFront uses the same native deploy path after staging, only in dev", () => {
   assert.equal(web.if, "needs.resolve.outputs.phase == 'dev'");
-  assert.deepEqual(web.needs, ["resolve", "authorize", "artifact"]);
+  assert.deepEqual(web.needs, ["resolve", "authorize", "artifact", "http"]);
   assert.equal(web.environment, "${{ needs.resolve.outputs.phase }}");
   assert.deepEqual(web.permissions, { contents: "read", "id-token": "write" });
   assert.equal(web.env.DEPLOYER_ROLE, "${{ secrets.DEPLOYER_ROLE_ARN }}");
@@ -124,8 +125,8 @@ test(
           WebBucketRegionalDomainName: "eve-common-web.s3.ap-northeast-1.amazonaws.com",
           EnableDistribution: enabled,
           ViewerGateFunctionName: enabled === "true" ? "eve-yomawari-dev-viewer-gate" : "",
-          DevHttpApiOriginDomainName: "",
-          DevHttpApiOriginProof: "",
+          HttpApiOriginDomainName:
+            enabled === "true" ? "abc123abcd.execute-api.ap-northeast-1.amazonaws.com" : "",
         },
       );
       assert.match(
@@ -134,6 +135,7 @@ test(
       );
     }
     for (const override of [
+      { HTTP_DOMAIN: "abc123abcd.execute-api.us-east-1.amazonaws.com" },
       { ENABLED: "TRUE" },
       { ENABLED: "" },
       { ENABLED: "1" },
@@ -151,3 +153,61 @@ test(
     }
   },
 );
+
+test("HTTP admission runs the verified S3 bytes without AWS permissions before moving the live alias", () => {
+  const admission = workflow.jobs.admission;
+  const http = workflow.jobs.http;
+  assert.deepEqual(admission.permissions, { contents: "read" });
+  assert.equal(admission.environment, undefined);
+  assert.ok(admission.needs.includes("artifact"));
+  assert.equal(admission.steps[0].with["persist-credentials"], false);
+  const download = admission.steps.find((step) =>
+    step.uses?.startsWith("actions/download-artifact@"),
+  );
+  assert.equal(download.with["artifact-ids"], "${{ needs.artifact.outputs.api-archive }}");
+  const smoke = admission.steps.at(-1);
+  assert.equal(smoke.env.DIGEST, "${{ needs.artifact.outputs.api-code-sha256 }}");
+  assert.match(smoke.run, /openssl dgst -sha256/);
+  assert.match(smoke.run, /--network none --read-only --cap-drop ALL/);
+  assert.doesNotMatch(
+    JSON.stringify(admission),
+    /role-to-assume|secrets\.|configure-aws-credentials/,
+  );
+  assert.equal(http.if, "needs.resolve.outputs.phase == 'dev'");
+  assert.ok(http.needs.includes("admission") && http.needs.includes("version"));
+  assert.ok(web.needs.includes("http"));
+  const applications = http.steps.filter(
+    (step) => step.uses === "./.github/actions/apply-cloudformation-stack",
+  );
+  assert.deepEqual(
+    applications.map((step) => step.with["template-file"]),
+    [
+      "infra/ph/apigateway-http.template.yaml",
+      "infra/ph/lambda-alias-api.template.yaml",
+      "infra/ph/apigateway-http-routes.template.yaml",
+    ],
+  );
+  assert.ok(
+    http.steps.findIndex((step) => step.name === "Match API and permission boundary") <
+      http.steps.indexOf(applications[1]),
+  );
+  assert.ok(
+    http.steps.findIndex((step) => step.name === "Verify sole live target") <
+      http.steps.indexOf(applications[2]),
+  );
+});
+
+test("HTTP uses the API gate, not the static gate or a proof stored on the distribution", async () => {
+  const template = await readFile(
+    new URL("../../infra/ph/cloudfront-distribution.template.yaml", import.meta.url),
+    "utf8",
+  );
+  const behavior = template.slice(
+    template.indexOf("        CacheBehaviors:"),
+    template.indexOf("        DefaultCacheBehavior:"),
+  );
+  assert.match(behavior, /PathPattern: \/api\/\*/);
+  assert.match(behavior, /function\/eve-yomawari-\$\{Phase\}-api-viewer-gate/);
+  assert.match(behavior, /CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad/);
+  assert.doesNotMatch(template, /OriginCustomHeaders|HttpApiOriginProof:/);
+});

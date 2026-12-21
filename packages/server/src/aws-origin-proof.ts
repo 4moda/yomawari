@@ -17,7 +17,7 @@ export function createOriginProofGuard(
   return async (event: unknown): Promise<boolean> => {
     try {
       const phase = env["YOMAWARI_PHASE"];
-      if (phase !== "dev") return false;
+      if (phase !== "dev" && phase !== "prd") return false;
       const parameterName = `/eve/yomawari/${phase}/http-origin-proof`;
       const region = env["AWS_REGION"];
       if (!region || !/^[a-z][a-z0-9-]+-[0-9]+$/.test(region)) return false;

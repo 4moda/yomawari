@@ -10,6 +10,16 @@ Parameters:
     Default: "false"
     AllowedValues: ["true", "false"]
     Description: Explicit opt-in to create the infrastructure execution role only.
+  HttpApiId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^([a-z0-9]{10})?$"
+    Description: Exact HttpApiId from the Phase HTTP API identity stack; never a wildcard.
+  CreateHttpApiIdentity:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: First-time owner grant to create only the named and tagged Phase API.
   DistributionId:
     Type: String
     Default: ""
@@ -53,6 +63,10 @@ Parameters:
     Description: Owner opt-in to update code on the same Phase API function from the shared artifact bucket.
 
 Rules:
+  PinHttpApiAfterCreation:
+    Assertions:
+      - Assert: !Or [!Equals [!Ref CreateHttpApiIdentity, "false"], !Equals [!Ref HttpApiId, ""]]
+        AssertDescription: Remove the first-time creation grant when pinning the generated API ID.
   LimitCloudFrontBootstrap:
     RuleCondition: !Equals [!Ref IncludeDevCloudFrontBootstrapPermissions, "true"]
     Assertions:
@@ -84,6 +98,8 @@ Rules:
         AssertDescription: A creation tag or code-update opt-in requires the shared artifact bucket; a bucket without a tag requires opt-in.
 
 Conditions:
+  CreateHttpIdentity: !Equals [!Ref CreateHttpApiIdentity, "true"]
+  HasHttpApiId: !Not [!Equals [!Ref HttpApiId, ""]]
   CreateInfrastructureExecutionRole: !Equals [!Ref IncludeInfrastructureExecutionRole, "true"]
   HasExistingDistribution: !Not [!Equals [!Ref DistributionId, ""]]
   HasWebOriginAccessControl: !Not [!Equals [!Ref WebOriginAccessControlId, ""]]
@@ -408,6 +424,67 @@ Resources:
                       aws:ResourceTag/Service: yomawari
                       aws:ResourceTag/Phase: !Ref Phase
           - !Ref AWS::NoValue
+        - !If
+          - CreateHttpIdentity
+          - PolicyName: CreateHttpIdentity
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action: apigateway:POST
+                  Resource: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis"
+                  Condition:
+                    StringEquals:
+                      apigateway:Request/ApiName: !Sub "eve-yomawari-${Phase}-apigateway-http"
+                      aws:RequestTag/Owner: eve
+                      aws:RequestTag/Service: yomawari
+                      aws:RequestTag/Phase: !Ref Phase
+                - Effect: Allow
+                  Action: apigateway:GET
+                  Resource: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis/??????????"
+                  Condition:
+                    StringEquals:
+                      apigateway:Resource/ApiName: !Sub "eve-yomawari-${Phase}-apigateway-http"
+                      aws:ResourceTag/Owner: eve
+                      aws:ResourceTag/Service: yomawari
+                      aws:ResourceTag/Phase: !Ref Phase
+          - !Ref AWS::NoValue
+        - !If
+          - HasHttpApiId
+          - PolicyName: ManagePinnedHttpApi
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action: [apigateway:GET, apigateway:PATCH]
+                  Resource: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis/${HttpApiId}"
+                  Condition:
+                    StringEquals:
+                      aws:ResourceTag/Owner: eve
+                      aws:ResourceTag/Service: yomawari
+                      aws:ResourceTag/Phase: !Ref Phase
+                - Effect: Allow
+                  Action: apigateway:POST
+                  Resource:
+                    - !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis/${HttpApiId}/integrations"
+                    - !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis/${HttpApiId}/routes"
+                    - !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis/${HttpApiId}/stages"
+                - Effect: Allow
+                  Action: [apigateway:GET, apigateway:PATCH, apigateway:DELETE]
+                  Resource:
+                    - !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis/${HttpApiId}/integrations/*"
+                    - !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis/${HttpApiId}/routes/*"
+                    - !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis/${HttpApiId}/stages/$default"
+                - Effect: Allow
+                  Action: lambda:AddPermission
+                  Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api:live"
+                  Condition:
+                    StringEquals:
+                      lambda:Principal: apigateway.amazonaws.com
+                - Effect: Allow
+                  Action: [lambda:GetPolicy, lambda:RemovePermission]
+                  Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api:live"
+          - !Ref AWS::NoValue
       Tags:
         - Key: Owner
           Value: eve
@@ -415,6 +492,9 @@ Resources:
           Value: yomawari
 
 Outputs:
+  ManagedHttpApiId:
+    Condition: HasHttpApiId
+    Value: !Ref HttpApiId
   InfrastructureExecutionRoleArn:
     Condition: CreateInfrastructureExecutionRole
     Description: ARN of the Phase infrastructure CloudFormation service role.

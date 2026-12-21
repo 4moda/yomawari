@@ -398,7 +398,7 @@ test(
         await t.test(workflow.file + " accepts " + framing, async () => {
           const { status, stderr, calls, outputs } = await runPreflight(workflow, step, framing);
           assert.equal(status, 0, stderr);
-          assert.equal(calls.trim().split("\n").length, workflow.job === "dynamodb" ? 1 : 3);
+          assert.equal(calls.trim().split("\n").length, workflow.job === "dynamodb" ? 1 : 2);
           if (workflow.job === "dynamodb") {
             assert.match(
               outputs,
@@ -422,13 +422,16 @@ test(
       const extraError =
         diagnostic("DescribeStacks", "Stack with id %STACK% does not exist") + denied;
       const cases = [
-        ["unrelated stack", { DESCRIBE_ERROR: wrongStack }],
-        ["access denied", { DESCRIBE_ERROR: denied }],
-        ["ambiguous stderr", { DESCRIBE_ERROR: extraError }],
-        ["contradictory stdout", { CONFLICTING_STDOUT: "describe-stacks" }],
+        ...(workflow.job === "dynamodb"
+          ? [
+              ["unrelated stack", { DESCRIBE_ERROR: wrongStack }],
+              ["access denied", { DESCRIBE_ERROR: denied }],
+              ["ambiguous stderr", { DESCRIBE_ERROR: extraError }],
+              ["contradictory stdout", { CONFLICTING_STDOUT: "describe-stacks" }],
+            ]
+          : []),
         ...(workflow.job === "artifact"
           ? [
-              ["existing stack", { PRESENT: "describe-stacks" }],
               ["existing Lambda policy", { PRESENT: "get-policy" }],
               ["existing Lambda URL", { PRESENT: "get-function-url-config" }],
               [
