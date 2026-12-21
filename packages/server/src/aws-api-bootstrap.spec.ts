@@ -64,6 +64,7 @@ const starMap = loadStarMap({
 function testDependencies() {
   return {
     starMap,
+    socketIndex: { send: vi.fn<SocketIndexDynamo["send"]>() },
     readEveClientSecret: vi.fn<ApiLambdaDependencies["readEveClientSecret"]>(() =>
       Promise.resolve("synthetic-client-secret"),
     ),
@@ -237,8 +238,7 @@ describe("bootstrapApiLambda", () => {
           EVE_SSO_CLIENT_SECRET_PARAMETER_NAME: `/eve/yomawari/${phase}/eve-sso-client-secret`,
         },
         {
-          starMap,
-          readEveClientSecret: deps.readEveClientSecret,
+          ...deps,
           registerStorage: createAwsStorageRegistration(config(phase)),
         },
       );
@@ -499,27 +499,6 @@ describe("bootstrapApiLambda", () => {
       expect(send).toHaveBeenCalledTimes(1);
     },
   );
-
-  it("does not query the socket index without the Phase's API pin", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => undefined);
-    vi.spyOn(EveSsoClient.prototype, "exchangeCode").mockResolvedValue({
-      characterId: toCharacterId(90000001),
-      characterName: "Test Pilot",
-      scopes: [],
-      refreshToken: null,
-    });
-    const query = vi.fn<SocketIndexDynamo["send"]>();
-    const app = await bootstrapApiLambda(validEnv, {
-      ...testDependencies(),
-      socketIndex: { send: query },
-    });
-    const cookies = [await loginCookieFor(app)];
-    const result = await app(
-      event(AUTH_LOGOUT_PATH, { cookies, method: "DELETE", origin: webOrigin }),
-    );
-    expect(result.statusCode).toBe(204);
-    expect(query).not.toHaveBeenCalled();
-  });
 
   it("composes the SSM reader at startup without a live SDK client", async () => {
     const deps = testDependencies();

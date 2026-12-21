@@ -27,6 +27,7 @@ describe("AWS socket logout", () => {
         ConsistentRead: true,
         Limit: 8,
         KeyConditionExpression: "#pk = :session",
+        Select: "SPECIFIC_ATTRIBUTES",
         ProjectionExpression: "#sk",
         ExpressionAttributeNames: { "#pk": "pk", "#sk": "sk" },
         ExpressionAttributeValues: { ":session": key.pk },

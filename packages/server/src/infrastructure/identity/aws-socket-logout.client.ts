@@ -47,6 +47,7 @@ export function createAwsSocketLogout(
             TableName: `eve-yomawari-${phase}-table`,
             ConsistentRead: true,
             KeyConditionExpression: "#pk = :session",
+            Select: "SPECIFIC_ATTRIBUTES",
             ProjectionExpression: "#sk",
             ExpressionAttributeNames: { "#pk": "pk", "#sk": "sk" },
             ExpressionAttributeValues: { ":session": { S: `WS#SESSION#${session}` } },

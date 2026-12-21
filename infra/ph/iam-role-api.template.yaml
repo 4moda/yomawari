@@ -21,15 +21,6 @@ Parameters:
     ConstraintDescription: Must be a complete KMS key ARN, not an alias or a key ID.
     Description: Exact SessionRefreshTokenKeyArn output from the selected Phase's KMS stack.
 
-  WebSocketApiId:
-    Type: String
-    Default: ""
-    AllowedPattern: "^([a-z0-9]{10})?$"
-    Description: Exact native WebSocket API ID for this Phase; empty disables the grant.
-
-Conditions:
-  EnableWebSocketLogout: !Not [!Equals [!Ref WebSocketApiId, ""]]
-
 Resources:
   # Phase-scoped API Lambda execution role:
   #   - RoleName is fixed to eve-yomawari-${Phase}-api-role (no name parameter)
@@ -120,26 +111,6 @@ Resources:
                 Effect: Allow
                 Action: ssm:GetParameter
                 Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/eve/yomawari/${Phase}/http-origin-proof"
-        - !If
-          - EnableWebSocketLogout
-          - PolicyName: !Sub "eve-yomawari-${Phase}-ws-logout"
-            PolicyDocument:
-              Version: "2012-10-17"
-              Statement:
-                - Sid: FindSessionConnections
-                  Effect: Allow
-                  Action: dynamodb:Query
-                  Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/eve-yomawari-${Phase}-table"
-                  Condition:
-                    ForAllValues:StringLike:
-                      dynamodb:LeadingKeys: "WS#SESSION#*"
-                    "Null":
-                      dynamodb:LeadingKeys: "false"
-                - Sid: ClosePhaseConnections
-                  Effect: Allow
-                  Action: execute-api:ManageConnections
-                  Resource: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${WebSocketApiId}/ws/DELETE/@connections/*"
-          - !Ref AWS::NoValue
       Tags:
         - Key: Owner
           Value: eve

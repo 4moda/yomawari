@@ -20,7 +20,7 @@ export type ApiLambdaPhase = "dev" | "prd";
 export interface ApiLambdaDependencies {
   readonly starMap: StarMap;
   readonly socketSts?: SignerStsClient;
-  readonly socketIndex?: SocketIndexDynamo;
+  readonly socketIndex: SocketIndexDynamo;
   /** Release tag from the packaged API artifact. */
   readonly version?: string;
   /** Resolve the configured SSM SecureString name for this phase; return the secret itself. */
@@ -87,14 +87,10 @@ export async function bootstrapApiLambda(
             },
             dependencies.socketSts,
           ),
-          ...(dependencies.socketIndex
-            ? {
-                closeAfterLogout: createAwsSocketLogout(
-                  { phase, region, apiId },
-                  dependencies.socketIndex,
-                ),
-              }
-            : {}),
+          closeAfterLogout: createAwsSocketLogout(
+            { phase, region, apiId },
+            dependencies.socketIndex,
+          ),
         };
     return createAwsHttpApiHandler(createApiApp(container, auth, realtime));
   } catch {
