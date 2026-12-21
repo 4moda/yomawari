@@ -1,0 +1,68 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Deliver this Phase's raw SQS killmail notifications to its live WebSocket sessions.
+
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues: [dev, prd]
+  WebSocketApiId:
+    Type: String
+    AllowedPattern: "^[a-z0-9]{10}$"
+    Description: WebSocket API ID from the same Phase's gateway stack.
+  ArtifactsBucketName:
+    Type: String
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+  ApiPackageS3Key:
+    Type: String
+    AllowedPattern: '^yomawari/releases/[A-Za-z0-9][A-Za-z0-9._-]*/api\.zip$'
+
+Resources:
+  FanoutLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub /aws/lambda/eve-yomawari-${Phase}-fanout
+      RetentionInDays: 14
+      Tags:
+        - { Key: Owner, Value: eve }
+        - { Key: Service, Value: yomawari }
+        - { Key: Phase, Value: !Ref Phase }
+  FanoutFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: FanoutLogGroup
+    Properties:
+      FunctionName: !Sub eve-yomawari-${Phase}-fanout
+      Runtime: nodejs26.x
+      Handler: index.fanout
+      Role: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-${Phase}-lambda-fanout
+      MemorySize: 256
+      # SQS visibility is 60s: 6 × 10s timeout, no batching window.
+      Timeout: 10
+      Code:
+        S3Bucket: !Ref ArtifactsBucketName
+        S3Key: !Ref ApiPackageS3Key
+      Environment:
+        Variables:
+          YOMAWARI_PHASE: !Ref Phase
+          WS_API_ID: !Ref WebSocketApiId
+          FANOUT_QUEUE_ARN: !Sub arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:eve-yomawari-${Phase}-fanout
+      Tags:
+        - { Key: Owner, Value: eve }
+        - { Key: Service, Value: yomawari }
+        - { Key: Phase, Value: !Ref Phase }
+  FanoutConsumer:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !Sub arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:eve-yomawari-${Phase}-fanout
+      FunctionName: !Ref FanoutFunction
+      BatchSize: 1
+      MaximumBatchingWindowInSeconds: 0
+      ScalingConfig:
+        MaximumConcurrency: 2
+      FunctionResponseTypes: [ReportBatchItemFailures]
+      Enabled: true
+
+Outputs:
+  FanoutFunctionArn:
+    Value: !GetAtt FanoutFunction.Arn

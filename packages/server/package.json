@@ -8,11 +8,12 @@
     "start": "tsx src/main.ts",
     "sde:import": "tsx src/import-sde.ts",
     "package:api": "node scripts/package-api.mjs",
-    "package:api:smoke": "node scripts/smoke-api-package.mjs",
+    "package:api:smoke": "node scripts/smoke-api-package.mjs && node --test scripts/smoke-api-fanout.test.mjs",
     "typecheck": "yarn run -T -B tsc -p tsconfig.json"
   },
   "dependencies": {
     "@aws-crypto/sha256-js": "^5.2.0",
+    "@aws-sdk/client-apigatewaymanagementapi": "^3.1192.0",
     "@aws-sdk/client-dynamodb": "^3.1192.0",
     "@aws-sdk/client-kms": "^3.1192.0",
     "@aws-sdk/client-ssm": "^3.1192.0",
