@@ -1,0 +1,89 @@
+name: Stage verified Web origin files
+description: Stage an exact, previously verified Web ZIP in its private Phase prefix.
+inputs:
+  web-zip-file:
+    description: Local path of the original Web ZIP.
+    required: true
+  web-zip-sha256:
+    description: Base64 SHA-256 from the verified release evidence.
+    required: true
+  web-bucket:
+    description: Private Web origin bucket name from the common storage stack.
+    required: true
+  account-id:
+    description: Expected owner of the Web origin bucket.
+    required: true
+  phase:
+    description: Exact deployment Phase from the caller.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Validate and extract all original Web files before AWS access
+      id: archive
+      shell: bash
+      env:
+        WEB_ZIP: ${{ inputs.web-zip-file }}
+        WEB_SHA256: ${{ inputs.web-zip-sha256 }}
+        BUCKET: ${{ inputs.web-bucket }}
+        ACCOUNT: ${{ inputs.account-id }}
+        PHASE: ${{ inputs.phase }}
+      run: |
+        set -euo pipefail
+        if [[ ( "$PHASE" != dev && "$PHASE" != prd ) ||
+          ! "$ACCOUNT" =~ ^[0-9]{12}$ ||
+          ! "$BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ||
+          ! "$WEB_SHA256" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
+          echo "An exact Phase, Web origin bucket owner and archive digest are required." >&2
+          exit 1
+        fi
+        dir="$(mktemp -d "$RUNNER_TEMP/web-origin.XXXXXX")"
+        python -I "$GITHUB_ACTION_PATH/extract.py" "$WEB_ZIP" "$dir" <<<"$WEB_SHA256" >"$dir/manifest"
+        printf 'directory=%s\n' "$dir" >>"$GITHUB_OUTPUT"
+
+    - name: Stage only changed files under the private Phase prefix
+      shell: bash
+      env:
+        WEB_DIR: ${{ steps.archive.outputs.directory }}
+        BUCKET: ${{ inputs.web-bucket }}
+        ACCOUNT: ${{ inputs.account-id }}
+        PHASE: ${{ inputs.phase }}
+      run: |
+        set -euo pipefail
+        export AWS_CLI_ERROR_FORMAT=legacy
+        matcher="$GITHUB_ACTION_PATH/../apply-cloudformation-stack/match-aws-cli-error.awk"
+        while IFS=$'\t' read -r path digest content_type; do
+          key="yomawari/$PHASE/$path"
+          target=(--bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT" --key "$key")
+          if aws s3api head-object "${target[@]}" --checksum-mode ENABLED \
+            --query '{etag:ETag,digest:ChecksumSHA256,type:ContentType}' --output json \
+            >"$WEB_DIR/head" 2>"$WEB_DIR/error"; then
+            if [[ -s "$WEB_DIR/error" ]] || ! etag="$(jq -ers '
+              select(length == 1) | .[0].etag | select(type == "string" and length > 0)
+            ' "$WEB_DIR/head")"; then
+              echo "Could not verify the existing Web object metadata." >&2
+              exit 1
+            fi
+            if jq -e --arg digest "$digest" --arg type "$content_type" \
+              '.digest == $digest and .type == $type' "$WEB_DIR/head" >/dev/null; then
+              continue
+            fi
+            condition=(--if-match "$etag")
+          elif [[ ! -s "$WEB_DIR/head" ]] &&
+            { awk -v code=404 -v operation=HeadObject -f "$matcher" "$WEB_DIR/error" ||
+              awk -v code=403 -v operation=HeadObject -f "$matcher" "$WEB_DIR/error"; }; then
+            # A missing object can be masked as 403 without ListBucket. Do not infer absence.
+            condition=(--if-none-match '*')
+          else
+            echo "Could not inspect the Web object. No write was attempted for it." >&2
+            exit 1
+          fi
+          if ! received="$(aws s3api put-object "${target[@]}" "${condition[@]}" \
+            --body "$WEB_DIR/files/$path" --content-type "$content_type" \
+            --checksum-sha256 "$digest" --query ChecksumSHA256 --output text 2>"$WEB_DIR/error")" ||
+            [[ "$received" != "$digest" || -s "$WEB_DIR/error" ]]; then
+            echo "The conditional Web write could not be verified. Stop before later files." >&2
+            exit 1
+          fi
+        done <"$WEB_DIR/manifest"
