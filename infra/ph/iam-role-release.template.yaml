@@ -62,20 +62,20 @@ Resources:
                 Effect: Allow
                 Action: lambda:DeleteFunction
                 Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api:*
-              # Lambda authorizes CreateAlias against the parent function and has
+              # Lambda authorizes CreateAlias and UpdateAlias against the parent function and has
               # no alias-name condition. The CloudFormation template fixes the name to live.
-              - Sid: CreateAliasOnPhaseApiFunction
+              - Sid: WriteAliasOnPhaseApiFunction
                 Effect: Allow
-                Action: lambda:CreateAlias
+                Action: [lambda:CreateAlias, lambda:UpdateAlias]
                 Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api
                 Condition:
                   StringEquals:
                     aws:ResourceTag/Owner: eve
                     aws:ResourceTag/Service: yomawari
                     aws:ResourceTag/Phase: !Ref Phase
-              - Sid: PromoteLiveAlias
+              - Sid: ReadOrDeleteLiveAlias
                 Effect: Allow
-                Action: [lambda:GetAlias, lambda:UpdateAlias, lambda:DeleteAlias]
+                Action: [lambda:GetAlias, lambda:DeleteAlias]
                 Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-api:live"
               - Sid: ReadApiPackage
                 Effect: Allow
