@@ -1,0 +1,38 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Private per-Phase Feed state. The non-expiring request ledger cannot be reset
+  by restarting the Feed Lambda. Public killmail files and event bodies do not belong here.
+
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues: [dev, prd]
+
+Resources:
+  FeedState:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName:
+        Fn::Sub: eve-yomawari-${Phase}-feed-state
+      BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: true
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+      Tags:
+        - { Key: Owner, Value: eve }
+        - { Key: Service, Value: yomawari }
+        - Key: Phase
+          Value: { Ref: Phase }
+
+Outputs:
+  FeedStateTableName:
+    Value: { Ref: FeedState }
+  FeedStateTableArn:
+    Value:
+      Fn::GetAtt: [FeedState, Arn]
