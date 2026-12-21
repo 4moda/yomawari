@@ -23,6 +23,23 @@ function fixture() {
   return { r: new DynamoWebSocketRepository(client, "dev"), send, commands };
 }
 describe("Phase WS presence", () => {
+  it("requests only the exact session fields allowed to the Phase reader", async () => {
+    const { r, commands } = fixture();
+    expect(await r.session(hash)).toBeNull();
+    const read = commands[0];
+    expect(read).toBeInstanceOf(GetItemCommand);
+    expect((read as GetItemCommand).input).toMatchObject({
+      Key: { pk: { S: "SESSION#" + hash }, sk: { S: "SESSION" } },
+      ConsistentRead: true,
+      ProjectionExpression: "pk, sk, #shape, #body, #ttl, #version",
+      ExpressionAttributeNames: {
+        "#shape": "shape",
+        "#body": "body",
+        "#ttl": "ttl",
+        "#version": "version",
+      },
+    });
+  });
   it("guards both writes with the live session version in the same transaction", async () => {
     const { r, commands } = fixture();
     await r.connect({ id, session: hash, binding, expiresAt: 20_000, version: 7 }, 1000);

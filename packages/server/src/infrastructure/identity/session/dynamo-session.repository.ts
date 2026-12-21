@@ -217,7 +217,13 @@ async function readStoredSession(
 ) {
   const key = sessionKey(id);
   const { Item: item } = await client.send(
-    new GetItemCommand({ TableName: table, Key: key, ConsistentRead: true }),
+    new GetItemCommand({
+      TableName: table,
+      Key: key,
+      ConsistentRead: true,
+      ProjectionExpression: "pk, sk, #shape, #body, #ttl, #version",
+      ExpressionAttributeNames: names,
+    }),
   );
   return item ? decodeItem(key, item) : null;
 }
