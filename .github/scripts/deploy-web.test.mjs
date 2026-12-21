@@ -92,12 +92,19 @@ test("Web staging reuses original checked bytes and a same-account common origin
 });
 
 test("both Phases use the same native CloudFront deploy path after staging", () => {
-  assert.deepEqual(web.needs, ["resolve", "authorize", "artifact", "http", "websocket"]);
+  assert.deepEqual(web.needs, ["resolve", "authorize", "artifact", "http_identity", "websocket"]);
   assert.match(web.if, /!cancelled\(\)/);
-  for (const job of ["resolve", "authorize", "artifact", "http"]) {
+  for (const job of ["resolve", "authorize", "artifact", "http_identity"]) {
     assert.ok(web.if.includes(`needs.${job}.result == 'success'`));
   }
-  assert.doesNotMatch(web.if, /needs\.websocket\.result/);
+  assert.ok(web.if.includes("needs.websocket.result == 'success'"));
+  assert.ok(
+    web.if.includes(
+      "needs.authorize.outputs.websocket-api-id == '' && needs.websocket.result == 'skipped'",
+    ),
+  );
+  assert.equal(web.outputs["active-websocket-api-id"], "${{ steps.transport.outputs.api-id }}");
+  assert.equal(settings.env.HTTP_DOMAIN, "${{ needs.http_identity.outputs.domain }}");
   assert.equal(web.environment, "${{ needs.resolve.outputs.phase }}");
   assert.deepEqual(web.permissions, { contents: "read", "id-token": "write" });
   assert.equal(web.env.DEPLOYER_ROLE, "${{ secrets.DEPLOYER_ROLE_ARN }}");
@@ -183,6 +190,7 @@ test(
 
 test("HTTP admission runs the verified S3 bytes without AWS permissions before moving the live alias", () => {
   const admission = workflow.jobs.admission;
+  const identity = workflow.jobs.http_identity;
   const http = workflow.jobs.http;
   assert.deepEqual(admission.permissions, { contents: "read" });
   assert.equal(admission.environment, undefined);
@@ -203,26 +211,36 @@ test("HTTP admission runs the verified S3 bytes without AWS permissions before m
   assert.equal(http.if, undefined);
   assert.equal(http.environment, "${{ needs.resolve.outputs.phase }}");
   assert.equal(http.env.DEPLOYER_ROLE, "${{ secrets.DEPLOYER_ROLE_ARN }}");
-  assert.ok(http.needs.includes("admission") && http.needs.includes("version"));
-  assert.ok(web.needs.includes("http"));
-  const applications = http.steps.filter(
-    (step) => step.uses === "./.github/actions/apply-cloudformation-stack",
+  assert.deepEqual(identity.needs, ["resolve", "admission"]);
+  assert.deepEqual(http.needs, ["resolve", "http_identity", "version"]);
+  assert.equal(http.env.API_ID, "${{ needs.http_identity.outputs.id }}");
+  assert.ok(web.needs.includes("http_identity") && !web.needs.includes("http"));
+  const applies = (job) =>
+    job.steps.filter((step) => step.uses === "./.github/actions/apply-cloudformation-stack");
+  const [identityApply] = applies(identity);
+  assert.equal(identityApply.with["template-file"], "infra/ph/apigateway-http.template.yaml");
+  assert.ok(
+    identity.steps.indexOf(identityApply) <
+      identity.steps.findIndex((step) => step.name === "Match API and permission boundary"),
   );
+  for (const [output, key] of [
+    ["id", "HttpApiId"],
+    ["domain", "HttpApiOriginDomainName"],
+  ]) {
+    assert.equal(
+      identity.outputs[output],
+      "${{ fromJSON(steps.identity.outputs.stack-outputs)." + key + " }}",
+    );
+  }
+  const applications = applies(http);
   assert.deepEqual(
     applications.map((step) => step.with["template-file"]),
-    [
-      "infra/ph/apigateway-http.template.yaml",
-      "infra/ph/lambda-alias-api.template.yaml",
-      "infra/ph/apigateway-http-routes.template.yaml",
-    ],
+    ["infra/ph/lambda-alias-api.template.yaml", "infra/ph/apigateway-http-routes.template.yaml"],
   );
+  const verified = http.steps.findIndex((step) => step.name === "Verify sole live target");
   assert.ok(
-    http.steps.findIndex((step) => step.name === "Match API and permission boundary") <
-      http.steps.indexOf(applications[1]),
-  );
-  assert.ok(
-    http.steps.findIndex((step) => step.name === "Verify sole live target") <
-      http.steps.indexOf(applications[2]),
+    http.steps.indexOf(applications[0]) < verified &&
+      verified < http.steps.indexOf(applications[1]),
   );
 });
 

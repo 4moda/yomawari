@@ -60,7 +60,7 @@ test("the verified artifact, native boundary reads and reusable stack steps rema
     );
   }
   assert.ok(
-    ws.steps.findIndex((step) => step.name === "Verify closed WebSocket gateway") <
+    ws.steps.findIndex((step) => step.name === "Verify pinned WebSocket gateway") <
       ws.steps.indexOf(ordered[3]),
   );
 });
@@ -145,16 +145,16 @@ const bash =
 const jq = spawnSync(bash, ["--noprofile", "--norc", "-c", "command -v jq"]);
 const id = "a1b2c3d4e5";
 
-test("CloudFront can prepare the closed behavior without gating existing HTTP", () => {
+test("only verified admission and edge can activate the protected origin before REST ticket publication", () => {
   const edge = workflow.jobs.cloudfront;
   const read = edge.steps.find((step) => step.id === "ws_policy");
-  const verify = edge.steps.find((step) => step.name === "Verify closed WebSocket stage");
+  const verify = edge.steps.find((step) => step.name === "Verify protected WebSocket stage");
   const apply = edge.steps.find((step) => step.id === "apply");
   assert.equal(
     read.if,
     "needs.websocket.result == 'success' && vars.WEB_DISTRIBUTION_ENABLED == 'true'",
   );
-  assert.equal(read["continue-on-error"], true);
+  assert.equal(read["continue-on-error"], undefined);
   assert.equal(read.uses, "./.github/actions/describe-cloudformation-stack");
   assert.deepEqual(read.with, {
     stack: "eve-yomawari-${{ env.PHASE }}-cloudfront-websocket-origin-request-policy",
@@ -163,12 +163,22 @@ test("CloudFront can prepare the closed behavior without gating existing HTTP", 
     "output-keys": '["WebSocketOriginRequestPolicyId"]',
   });
   assert.equal(verify.if, "steps.ws_policy.outcome == 'success'");
-  assert.equal(verify["continue-on-error"], true);
+  assert.equal(verify["continue-on-error"], undefined);
   assert.equal(verify.env.API_ID, "${{ needs.authorize.outputs.websocket-api-id }}");
   assert.ok(edge.steps.indexOf(read) < edge.steps.indexOf(verify));
   assert.ok(edge.steps.indexOf(verify) < edge.steps.indexOf(apply));
   assert.equal(apply.if, undefined);
   assert.equal(apply.with["keep-parameters"], '["EnableWebSocket"]');
+  const origin = edge.steps.find((step) => step.id === "ws_origin");
+  const transport = edge.steps.find((step) => step.id === "transport");
+  assert.equal(origin.if, "steps.ws_policy.outcome == 'success'");
+  assert.equal(origin.with.stack, "eve-yomawari-${{ env.PHASE }}-apigateway-websocket");
+  assert.equal(origin.with["resource-types"], '["AWS::ApiGatewayV2::Api"]');
+  assert.ok(edge.steps.indexOf(apply) < edge.steps.indexOf(origin));
+  assert.ok(edge.steps.indexOf(origin) < edge.steps.indexOf(transport));
+  assert.equal(transport.if, "steps.ws_origin.outcome == 'success'");
+  assert.equal(edge.outputs["active-websocket-api-id"], "${{ steps.transport.outputs.api-id }}");
+  assert.ok(workflow.jobs.function.needs.includes("cloudfront"));
   assert.doesNotMatch(JSON.stringify(edge), /update-api|YOMAWARI_WEBSOCKET_API_ID|EnableFanout/);
 });
 
@@ -179,7 +189,7 @@ test(
     const directory = await mkdtemp(join(tmpdir(), "yomawari-websocket-edge-"));
     try {
       const verify = workflow.jobs.cloudfront.steps.find(
-        (step) => step.name === "Verify closed WebSocket stage",
+        (step) => step.name === "Verify protected WebSocket stage",
       );
       const file = join(directory, "run.sh");
       const params = join(directory, "web-parameters.json");
@@ -332,14 +342,14 @@ test(
 );
 
 test(
-  "boundary check rejects stale, cross-Phase, open and unverified APIs before writes",
+  "boundary check accepts only exact pinned Phase APIs on both first activation and rerun",
   {
     skip: jq.status !== 0 && "requires Git Bash and jq",
   },
   async () => {
     const dir = await mkdtemp(join(tmpdir(), "yomawari-websocket-boundary-"));
     try {
-      const check = ws.steps.find((step) => step.name === "Verify closed WebSocket gateway");
+      const check = ws.steps.find((step) => step.name === "Verify pinned WebSocket gateway");
       const script = join(dir, "run.sh");
       await writeFile(
         script,
@@ -367,6 +377,12 @@ test(
       for (const phase of ["dev", "prd"]) {
         const native = synthetic(phase);
         assert.equal(verify(phase).status, 0);
+        assert.equal(
+          verify(phase, {
+            FIXTURE: JSON.stringify({ ...native, DisableExecuteApiEndpoint: false }),
+          }).status,
+          0,
+        );
         for (const overrides of [
           { POLICY: "abcde12345" },
           { RUNTIME: "abcde12345" },
@@ -376,7 +392,7 @@ test(
               WebSocketOriginDomainName: "example.test",
             }),
           },
-          { FIXTURE: JSON.stringify({ ...native, DisableExecuteApiEndpoint: false }) },
+          { FIXTURE: JSON.stringify({ ...native, DisableExecuteApiEndpoint: null }) },
           { FIXTURE: JSON.stringify({ ...native, ProtocolType: "HTTP" }) },
           { FIXTURE: JSON.stringify(synthetic(phase === "dev" ? "prd" : "dev")) },
           {
@@ -388,6 +404,75 @@ test(
           { FIXTURE: "{}" },
         ])
           assert.notEqual(verify(phase, overrides).status, 0, JSON.stringify(overrides));
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "ticket activation requires the actual active deployment, including on a no-change retry",
+  { skip: jq.status !== 0 && "requires Git Bash and jq" },
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), "yomawari-ws-deployed-"));
+    const script = join(dir, "check.sh").replaceAll("\\", "/");
+    const output = join(dir, "outputs").replaceAll("\\", "/");
+    const check = workflow.jobs.cloudfront.steps.find((step) => step.id === "transport");
+    try {
+      await writeFile(
+        script,
+        [
+          "sleep() { :; }",
+          'aws() { case "$*" in',
+          '  "apigatewayv2 get-api --api-id $API_ID --output json") echo "$API";;',
+          '  "cloudformation describe-stacks --stack-name $STACK --query Stacks[0].LastUpdatedTime --output text") echo "$SINCE";;',
+          '  "apigatewayv2 get-stage --api-id $API_ID --stage-name ws --output json") echo "$STAGE";;',
+          '  "apigatewayv2 get-deployment --api-id $API_ID --deployment-id abc123 --output json") echo "$DEPLOYMENT";;',
+          "  *) return 99;; esac; }",
+          check.run,
+        ].join("\n"),
+      );
+      const live = {
+        DeploymentId: "abc123",
+        AutoDeployed: true,
+        DeploymentStatus: "DEPLOYED",
+        CreatedDate: "2026-12-21T03:01:00Z",
+      };
+      for (const [overrides, ok] of [
+        [{}, true],
+        [{ SINCE: "2026-12-21T03:03:00Z" }, false],
+        [{ SINCE: "None" }, false],
+        [{ CLOSED_DEPLOYMENT: "abc123" }, false],
+        [{ DEPLOYMENT: JSON.stringify({ ...live, AutoDeployed: false }) }, false],
+        [{ DEPLOYMENT: JSON.stringify({ ...live, DeploymentStatus: "PENDING" }) }, false],
+        [{ DEPLOYMENT: JSON.stringify({ ...live, DeploymentId: "wrong" }) }, false],
+        [
+          { STAGE: JSON.stringify({ StageName: "ws", AutoDeploy: false, DeploymentId: "abc123" }) },
+          false,
+        ],
+        [{ API: JSON.stringify({ ApiId: id, DisableExecuteApiEndpoint: true }) }, false],
+        [{ OUTPUTS: JSON.stringify({ WebSocketApiId: "wrong" }) }, false],
+      ]) {
+        await writeFile(output, "");
+        const result = spawnSync(bash, ["--noprofile", "--norc", "-eo", "pipefail", script], {
+          encoding: "utf8",
+          timeout: 30000,
+          env: {
+            ...process.env,
+            API_ID: id,
+            API: JSON.stringify({ ApiId: id, DisableExecuteApiEndpoint: false }),
+            STAGE: JSON.stringify({ StageName: "ws", AutoDeploy: true, DeploymentId: "abc123" }),
+            DEPLOYMENT: JSON.stringify(live),
+            SINCE: "2026-12-21T03:00:00Z",
+            STACK: "fixture",
+            OUTPUTS: JSON.stringify({ WebSocketApiId: id }),
+            GITHUB_OUTPUT: output,
+            ...overrides,
+          },
+        });
+        assert.equal(result.status === 0, ok, result.stderr);
+        assert.equal((await readFile(output, "utf8")).trim(), ok ? "api-id=" + id : "");
       }
     } finally {
       await rm(dir, { recursive: true, force: true });

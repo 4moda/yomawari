@@ -24,6 +24,12 @@ Parameters:
     ConstraintDescription: Must be an HTTPS origin without credentials, path, query, or fragment.
     Description: Browser origin for this Phase's web app and EVE SSO callback.
 
+  WebSocketApiId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^([a-z0-9]{10})?$"
+    Description: The verified same-Phase WebSocket API ID. An empty value disables ticket issuance.
+
   EveSsoClientId:
     Type: String
     AllowedPattern: '^[^\s:]+$'
@@ -158,6 +164,8 @@ Resources:
             Ref: Phase
           YOMAWARI_WEB_ORIGIN:
             Ref: WebOrigin
+          YOMAWARI_WEBSOCKET_API_ID:
+            Ref: WebSocketApiId
           EVE_SSO_CLIENT_ID:
             Ref: EveSsoClientId
           YOMAWARI_DYNAMODB_TABLE_NAME:

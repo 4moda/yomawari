@@ -26,6 +26,13 @@ test("the Function template owns Tokyo Phase concurrency without a parameter or 
     "ap-northeast-1": { dev: "5", prd: "10" },
   });
   assert.equal(Object.hasOwn(template.Parameters, "ReservedConcurrentExecutions"), false);
+  assert.equal(template.Parameters.WebSocketApiId.Default, "");
+  assert.deepEqual(
+    template.Resources.ApiFunction.Properties.Environment.Variables.YOMAWARI_WEBSOCKET_API_ID,
+    {
+      Ref: "WebSocketApiId",
+    },
+  );
   assert.deepEqual(template.Resources.ApiFunction.Properties.ReservedConcurrentExecutions, {
     "Fn::FindInMap": ["ApiReservedConcurrency", { Ref: "AWS::Region" }, { Ref: "Phase" }],
   });
@@ -73,6 +80,7 @@ const common = {
   BUCKET_OUTPUTS: JSON.stringify({ ArtifactsBucketName: bucket }),
   DIGEST: syntheticDigest,
   KEY_ID: keyId,
+  WS_API_ID: "",
   TABLE: "eve-yomawari-dev-table",
   WEB_ORIGIN: "https://dev.example.test",
   EVE_CLIENT_ID: "fixture-public-id",
@@ -318,7 +326,21 @@ test("sole manual entry locks the selected Phase and requires authorized paralle
     "artifact",
     "foundation",
   ]);
-  assert.deepEqual(workflow.jobs.function.needs, ["resolve", "artifact", "dynamodb", "foundation"]);
+  assert.deepEqual(workflow.jobs.function.needs, [
+    "resolve",
+    "artifact",
+    "dynamodb",
+    "foundation",
+    "cloudfront",
+  ]);
+  assert.equal(
+    workflow.jobs.function.env.WS_API_ID,
+    "${{ needs.cloudfront.outputs.active-websocket-api-id }}",
+  );
+  assert.equal(
+    step("version", "verified").env.WS_API_ID,
+    "${{ needs.function.outputs.websocket-api-id }}",
+  );
   assert.deepEqual(workflow.jobs.version.needs, ["resolve", "artifact", "function"]);
   // With the default success condition, GitHub skips all three stack jobs if either prerequisite fails.
   for (const name of ["dynamodb", "function", "version"])
@@ -898,8 +920,10 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
           [existing({}).replace("CREATE_COMPLETE", "CREATE_FAILED"), physical, false],
           [existing({}).replace("CREATE_COMPLETE", "UPDATE_IN_PROGRESS"), physical, false],
         ]) {
+          const ws = phase === "dev" ? "d1e2v34567" : "p1r2d34567";
           const result = await run("function", "prepare", {
             PHASE: phase,
+            WS_API_ID: ws,
             TABLE: `eve-yomawari-${phase}-table`,
             FIXTURE_STACK: stackState,
             FIXTURE_LAMBDA: lambdaState,
@@ -915,6 +939,7 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
             assert.deepEqual(parameters, {
               Phase: phase,
               WebOrigin: common.WEB_ORIGIN,
+              WebSocketApiId: ws,
               EveSsoClientId: common.EVE_CLIENT_ID,
               DynamoDbTableName: `eve-yomawari-${phase}-table`,
               SessionRefreshTokenKeyArn: `arn:aws:kms:${region}:${account}:key/${keyId}`,
@@ -964,11 +989,13 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
           {},
           { digest: Buffer.alloc(32, 2).toString("base64") },
           { state: "Pending" },
+          { envError: { ErrorCode: "KMSAccessDenied" } },
+          { ws: "a1b2c3d4e5" },
           { update: "Failed" },
           { update: "InProgress" },
           { update: null },
         ]) {
-          const result = await run("function", "Verify loaded code hash", {
+          const result = await run("function", "configuration", {
             FIXTURE_LAMBDA: JSON.stringify({ ...binding, ...modifier }),
           });
           assert.equal(result.status === 0, Object.keys(modifier).length === 0, result.stderr);
@@ -1007,6 +1034,12 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
         FIXTURE_LAMBDA: JSON.stringify(binding),
       });
       assert.equal(result.status, 0, result.stderr);
+      const ws = "a1b2c3d4e5";
+      const active = await run("version", "verified", {
+        WS_API_ID: ws,
+        FIXTURE_LAMBDA: JSON.stringify({ ...binding, ws }),
+      });
+      assert.equal(active.status, 0, active.stderr);
       assert.deepEqual(result.calls[0].slice(0, 6), [
         "lambda",
         "get-function-configuration",
@@ -1017,6 +1050,17 @@ ARCHIVE_PATH=${putWeb.env.ARCHIVE_PATH} put_web
       ]);
       for (const changed of [
         { FIXTURE_LAMBDA: JSON.stringify({ ...binding, digest: "wrong" }) },
+        { WS_API_ID: "a1b2c3d4e5", FIXTURE_LAMBDA: JSON.stringify(binding) },
+        {
+          WS_API_ID: "a1b2c3d4e5",
+          FIXTURE_LAMBDA: JSON.stringify({ ...binding, ws: "wrongphase" }),
+        },
+        {
+          FIXTURE_LAMBDA: JSON.stringify({
+            ...binding,
+            envError: { ErrorCode: "AccessDeniedException" },
+          }),
+        },
         { VERSION_OUTPUTS: JSON.stringify({ ...verOutput, ApiVersionNumber: "alias" }) },
       ]) {
         const rejected = await run("version", "verified", changed);
