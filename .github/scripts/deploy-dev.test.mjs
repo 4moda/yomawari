@@ -23,7 +23,7 @@ test("the Function template owns Tokyo Phase concurrency without a parameter or 
     ),
   );
   assert.deepEqual(template.Mappings.ApiReservedConcurrency, {
-    "ap-northeast-1": { dev: "0", prd: "5" },
+    "ap-northeast-1": { dev: "5", prd: "10" },
   });
   assert.equal(Object.hasOwn(template.Parameters, "ReservedConcurrentExecutions"), false);
   assert.deepEqual(template.Resources.ApiFunction.Properties.ReservedConcurrentExecutions, {
