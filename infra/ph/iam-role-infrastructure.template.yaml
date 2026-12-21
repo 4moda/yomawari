@@ -34,17 +34,18 @@ Parameters:
     Type: String
     Default: ""
     AllowedPattern: "^([A-Z0-9]{1,32})?$"
-    Description: Optional exact Web OAC ID from the dev CloudFront stack.
+    Description: Optional exact Web OAC ID from the CloudFront stack for this Phase.
   DevResponseHeadersPolicyId:
     Type: String
     Default: ""
     AllowedPattern: "^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})?$"
     Description: Optional exact dev no-index response headers policy ID.
+  # Keep these two parameter names for existing stacks and operator commands.
   IncludeDevCloudFrontBootstrapPermissions:
     Type: String
     Default: "false"
     AllowedValues: ["true", "false"]
-    Description: Owner-only temporary opt-in for the initial dev distribution, OAC, and response policy creation.
+    Description: Owner-only temporary opt-in for the initial Phase distribution and OAC, plus the no-index policy in dev.
   DevCloudFrontBootstrapExpiresAt:
     Type: String
     Default: ""
@@ -78,17 +79,13 @@ Rules:
   LimitCloudFrontBootstrap:
     RuleCondition: !Equals [!Ref IncludeDevCloudFrontBootstrapPermissions, "true"]
     Assertions:
-      - Assert: !Equals [!Ref Phase, dev]
-        AssertDescription: CloudFront bootstrap permissions are available only to dev.
       - Assert: !Not [!Equals [!Ref DevCloudFrontBootstrapExpiresAt, ""]]
         AssertDescription: Temporary CloudFront bootstrap permissions require an explicit expiry.
       - Assert: !Equals [!Ref DistributionId, ""]
         AssertDescription: Disable bootstrap permissions before configuring an existing distribution.
-  LimitDevDeliveryDependencies:
+  LimitDevResponseHeadersPolicy:
     RuleCondition: !Equals [!Ref Phase, prd]
     Assertions:
-      - Assert: !Equals [!Ref WebOriginAccessControlId, ""]
-        AssertDescription: The Web OAC permission opt-in is currently available only to dev.
       - Assert: !Equals [!Ref DevResponseHeadersPolicyId, ""]
         AssertDescription: The no-index response headers policy belongs only to dev.
   RequirePairedApiCreationArtifactInputs:
@@ -111,10 +108,11 @@ Conditions:
   CreateInfrastructureExecutionRole: !Equals [!Ref IncludeInfrastructureExecutionRole, "true"]
   HasExistingDistribution: !Not [!Equals [!Ref DistributionId, ""]]
   HasWebOriginAccessControl: !Not [!Equals [!Ref WebOriginAccessControlId, ""]]
-  HasDevResponseHeadersPolicy: !Not [!Equals [!Ref DevResponseHeadersPolicyId, ""]]
-  BootstrapDevCloudFront: !And
-    - !Equals [!Ref Phase, dev]
-    - !Equals [!Ref IncludeDevCloudFrontBootstrapPermissions, "true"]
+  IsDev: !Equals [!Ref Phase, dev]
+  HasDevResponseHeadersPolicy: !And
+    - !Condition IsDev
+    - !Not [!Equals [!Ref DevResponseHeadersPolicyId, ""]]
+  BootstrapCloudFront: !Equals [!Ref IncludeDevCloudFrontBootstrapPermissions, "true"]
   HasApiCreationArtifact: !Not [!Equals [!Ref ApiCreationArtifactTag, ""]]
   CanUpdateApiCode: !Equals [!Ref IncludeApiCodeUpdatePermissions, "true"]
 
@@ -127,7 +125,7 @@ Resources:
     Condition: CreateInfrastructureExecutionRole
     Properties:
       RoleName: !Sub eve-yomawari-${Phase}-infra-cfn-role
-      Description: Configure Phase application infrastructure and exact CloudFront resources, with temporary dev creation grants by owner opt-in.
+      Description: Configure Phase application infrastructure and exact CloudFront resources, with temporary creation grants by owner opt-in.
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -295,7 +293,7 @@ Resources:
                       s3:ResourceAccount: !Ref AWS::AccountId
                 - !Ref AWS::NoValue
         - !If
-          - BootstrapDevCloudFront
+          - BootstrapCloudFront
           - PolicyName: TemporaryDevCloudFrontCreation
             PolicyDocument:
               Version: "2012-10-17"
@@ -303,7 +301,7 @@ Resources:
                 # AWS allocates these IDs; creation cannot use an existing ARN.
                 # This grant cannot constrain origins, aliases, or Enabled. Only
                 # the owner-reviewed disabled stack may use it before expiry.
-                - Sid: CreateTaggedDevDistribution
+                - Sid: CreateTaggedDistribution
                   Effect: Allow
                   Action: cloudfront:CreateDistribution
                   Resource: "*"
@@ -313,14 +311,14 @@ Resources:
                     StringEquals:
                       aws:RequestTag/Owner: eve
                       aws:RequestTag/Service: yomawari
-                      aws:RequestTag/Phase: dev
+                      aws:RequestTag/Phase: !Ref Phase
                     ForAllValues:StringLike:
                       aws:TagKeys: [Owner, Service, Phase, "aws:cloudformation:*"]
                 # CreateDistributionWithTags also authorizes TagResource.
                 # Do not overwrite any existing resource's conflicting scope.
                 # AWS cannot distinguish this from tagging an untagged resource;
                 # keep the window short and never grant wildcard Update/Delete.
-                - Sid: TagNewDevDistribution
+                - Sid: TagNewDistribution
                   Effect: Allow
                   Action: cloudfront:TagResource
                   Resource: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*
@@ -330,14 +328,14 @@ Resources:
                     StringEquals:
                       aws:RequestTag/Owner: eve
                       aws:RequestTag/Service: yomawari
-                      aws:RequestTag/Phase: dev
+                      aws:RequestTag/Phase: !Ref Phase
                     StringEqualsIfExists:
                       aws:ResourceTag/Owner: eve
                       aws:ResourceTag/Service: yomawari
-                      aws:ResourceTag/Phase: dev
+                      aws:ResourceTag/Phase: !Ref Phase
                     ForAllValues:StringLike:
                       aws:TagKeys: [Owner, Service, Phase, "aws:cloudformation:*"]
-                - Sid: ReadTaggedDevDistributionDuringCreation
+                - Sid: ReadTaggedDistributionDuringCreation
                   Effect: Allow
                   Action:
                     - cloudfront:GetDistribution
@@ -350,14 +348,14 @@ Resources:
                     StringEquals:
                       aws:ResourceTag/Owner: eve
                       aws:ResourceTag/Service: yomawari
-                      aws:ResourceTag/Phase: dev
+                      aws:ResourceTag/Phase: !Ref Phase
                 # OAC and response policy creation have no supported name/tag
                 # conditions. The grant expires and cannot update or delete them.
-                - Sid: CreateDevDeliveryDependencies
+                - Sid: CreateDeliveryDependencies
                   Effect: Allow
                   Action:
                     - cloudfront:CreateOriginAccessControl
-                    - cloudfront:CreateResponseHeadersPolicy
+                    - !If [IsDev, cloudfront:CreateResponseHeadersPolicy, !Ref AWS::NoValue]
                   Resource: "*"
                   Condition:
                     DateLessThan:
@@ -366,10 +364,13 @@ Resources:
                   Effect: Allow
                   Action:
                     - cloudfront:GetOriginAccessControl
-                    - cloudfront:GetResponseHeadersPolicy
+                    - !If [IsDev, cloudfront:GetResponseHeadersPolicy, !Ref AWS::NoValue]
                   Resource:
                     - !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:origin-access-control/*
-                    - !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:response-headers-policy/*
+                    - !If
+                      - IsDev
+                      - !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:response-headers-policy/*
+                      - !Ref AWS::NoValue
                   Condition:
                     DateLessThan:
                       aws:CurrentTime: !Ref DevCloudFrontBootstrapExpiresAt

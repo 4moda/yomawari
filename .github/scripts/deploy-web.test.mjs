@@ -58,9 +58,15 @@ async function prepare(overrides = {}) {
 }
 
 test("Web staging reuses original checked bytes and a same-account common origin", () => {
+  assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
   assert.deepEqual(Object.keys(workflow.on.workflow_dispatch.inputs), ["phase", "release_tag"]);
+  assert.deepEqual(JSON.parse(byName("Read artifact bucket").with["output-keys"]), [
+    "ArtifactsBucketName",
+    "WebOriginBucketName",
+    "WebOriginBucketRegionalDomainName",
+  ]);
   const stage = byName("Stage Web files");
-  assert.equal(stage.if, "env.PHASE == 'dev'");
+  assert.equal(stage.if, undefined);
   assert.equal(stage.uses, "./.github/actions/stage-web-origin");
   assert.deepEqual(stage.with, {
     "web-zip-file": "${{ runner.temp }}/deploy-artifact/web.zip",
@@ -74,7 +80,7 @@ test("Web staging reuses original checked bytes and a same-account common origin
   );
   assert.ok(artifact.steps.indexOf(stage) > artifact.steps.findIndex((s) => s.id === "bytes"));
   const metadata = byName("Check Web origin");
-  assert.equal(metadata.if, "env.PHASE == 'dev'");
+  assert.equal(metadata.if, undefined);
   assert.match(metadata.run, /release-artifact-evidence\.py zip-sha256/);
   assert.match(metadata.run, /WebOriginBucketName == "eve-common-web"/);
   assert.match(
@@ -85,8 +91,8 @@ test("Web staging reuses original checked bytes and a same-account common origin
   assert.equal(artifact.outputs["web-domain"], "${{ steps.web.outputs.domain }}");
 });
 
-test("CloudFront uses the same native deploy path after staging, only in dev", () => {
-  assert.equal(web.if, "needs.resolve.outputs.phase == 'dev'");
+test("both Phases use the same native CloudFront deploy path after staging", () => {
+  assert.equal(web.if, undefined);
   assert.deepEqual(web.needs, ["resolve", "authorize", "artifact", "http"]);
   assert.equal(web.environment, "${{ needs.resolve.outputs.phase }}");
   assert.deepEqual(web.permissions, { contents: "read", "id-token": "write" });
@@ -105,6 +111,11 @@ test("CloudFront uses the same native deploy path after staging, only in dev", (
     "AWS::CloudFront::ResponseHeadersPolicy",
   ]);
   assert.equal(apply.with["template-file"], "infra/ph/cloudfront-distribution.template.yaml");
+  assert.deepEqual(JSON.parse(apply.with["output-keys"]), [
+    "DistributionId",
+    "DistributionDomainName",
+    "WebOriginAccessControlId",
+  ]);
   assert.doesNotMatch(
     JSON.stringify(web),
     /lambda invoke|route53|spaceship|s3api put|update-distribution|create-distribution|secret.*password/i,
@@ -115,31 +126,42 @@ test(
   "CloudFront readiness fails closed before credentials",
   { skip: available.status !== 0 && "requires Git Bash and jq" },
   async () => {
-    for (const enabled of ["false", "true"]) {
-      const result = await prepare({ ENABLED: enabled });
-      assert.equal(result.status, 0, result.stderr);
-      assert.deepEqual(
-        Object.fromEntries(result.parameters.map((p) => [p.ParameterKey, p.ParameterValue])),
-        {
-          Phase: "dev",
-          WebBucketRegionalDomainName: "eve-common-web.s3.ap-northeast-1.amazonaws.com",
-          EnableDistribution: enabled,
-          ViewerGateFunctionName: enabled === "true" ? "eve-yomawari-dev-viewer-gate" : "",
-          HttpApiOriginDomainName:
-            enabled === "true" ? "abc123abcd.execute-api.ap-northeast-1.amazonaws.com" : "",
-        },
-      );
-      assert.match(
-        result.output,
-        /role=arn:aws:iam::123456789012:role\/eve-yomawari-dev-infra-cfn-role/,
-      );
+    for (const phase of ["dev", "prd"]) {
+      for (const enabled of ["false", "true"]) {
+        const result = await prepare({
+          PHASE: phase,
+          DEPLOYER_ROLE: `arn:aws:iam::${account}:role/eve-yomawari-${phase}-deployer-role`,
+          ENABLED: enabled,
+        });
+        assert.equal(result.status, 0, result.stderr);
+        assert.deepEqual(
+          Object.fromEntries(result.parameters.map((p) => [p.ParameterKey, p.ParameterValue])),
+          {
+            Phase: phase,
+            WebBucketRegionalDomainName: "eve-common-web.s3.ap-northeast-1.amazonaws.com",
+            EnableDistribution: enabled,
+            ViewerGateFunctionName: enabled === "true" ? `eve-yomawari-${phase}-viewer-gate` : "",
+            HttpApiOriginDomainName:
+              enabled === "true" ? "abc123abcd.execute-api.ap-northeast-1.amazonaws.com" : "",
+          },
+        );
+        assert.equal(
+          result.output,
+          `role=arn:aws:iam::${account}:role/eve-yomawari-${phase}-infra-cfn-role\n`,
+        );
+      }
     }
     for (const override of [
       { HTTP_DOMAIN: "abc123abcd.execute-api.us-east-1.amazonaws.com" },
       { ENABLED: "TRUE" },
       { ENABLED: "" },
       { ENABLED: "1" },
-      { PHASE: "prd" },
+      { PHASE: "prd" }, // A dev role may not publish prd.
+      { PHASE: "prd", DEPLOYER_ROLE: "" },
+      {
+        PHASE: "other",
+        DEPLOYER_ROLE: `arn:aws:iam::${account}:role/eve-yomawari-other-deployer-role`,
+      },
       { WEB_DOMAIN: "other.s3.ap-northeast-1.amazonaws.com" },
       { WEB_DOMAIN: "eve-common-web.s3.us-east-1.amazonaws.com" },
       { ACCOUNT: "123" },
@@ -173,7 +195,9 @@ test("HTTP admission runs the verified S3 bytes without AWS permissions before m
     JSON.stringify(admission),
     /role-to-assume|secrets\.|configure-aws-credentials/,
   );
-  assert.equal(http.if, "needs.resolve.outputs.phase == 'dev'");
+  assert.equal(http.if, undefined);
+  assert.equal(http.environment, "${{ needs.resolve.outputs.phase }}");
+  assert.equal(http.env.DEPLOYER_ROLE, "${{ secrets.DEPLOYER_ROLE_ARN }}");
   assert.ok(http.needs.includes("admission") && http.needs.includes("version"));
   assert.ok(web.needs.includes("http"));
   const applications = http.steps.filter(
@@ -209,5 +233,7 @@ test("HTTP uses the API gate, not the static gate or a proof stored on the distr
   assert.match(behavior, /PathPattern: \/api\/\*/);
   assert.match(behavior, /function\/eve-yomawari-\$\{Phase\}-api-viewer-gate/);
   assert.match(behavior, /CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad/);
+  assert.match(template, /DevResponseHeadersPolicyId:\s+Condition: IsDev/);
+  assert.match(template, /OriginPath: !Sub "\/yomawari\/\$\{Phase\}"/);
   assert.doesNotMatch(template, /OriginCustomHeaders|HttpApiOriginProof:/);
 });
