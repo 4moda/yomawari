@@ -39,7 +39,15 @@ if (unpackedPath === unpacked.path) {
   });
   assert.equal(extracted.status, 0, "Could not extract the API ZIP.");
 }
-assert.deepEqual((await readdir(unpackedPath)).sort(), [
+const requireFeed = unpackedPath === unpacked.path || process.env["YOMAWARI_SMOKE_FEED"] === "true";
+const files = (await readdir(unpackedPath)).sort();
+if (requireFeed) {
+  assert.ok(files.includes("feed.mjs"), "API bundle is missing the Feed collector export.");
+  const { feed } = await import(pathToFileURL(join(unpackedPath, "feed.mjs")).href);
+  assert.equal(typeof feed, "function");
+}
+assert.deepEqual(files, [
+  ...(requireFeed ? ["feed.mjs"] : []),
   "index.mjs",
   "release.txt",
   "universe.json",

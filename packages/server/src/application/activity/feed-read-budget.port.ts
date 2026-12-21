@@ -5,6 +5,14 @@ export interface FeedReadBudgetState {
   readonly blockedUntilMs: number;
   /** Keep a conservative stop until this time if the request's outcome was not saved. */
   readonly pendingUntilMs: number;
+  /** UTC-hour counters. Missing only on pre-hour-budget checkpoints. */
+  readonly hour?:
+    | {
+        readonly startMs: number;
+        readonly misses: number;
+        readonly sequenceRequests: number;
+      }
+    | undefined;
 }
 
 export interface VersionedFeedReadBudget {

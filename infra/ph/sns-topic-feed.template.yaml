@@ -1,0 +1,49 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Phase Feed notifications to the existing fanout queue. This stack is the sole
+  owner of that queue's access policy; the queue stack owns its other attributes.
+
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues: [dev, prd]
+
+Resources:
+  FeedTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub eve-yomawari-${Phase}-feed
+      Tags:
+        - { Key: Owner, Value: eve }
+        - { Key: Service, Value: yomawari }
+        - { Key: Phase, Value: !Ref Phase }
+  FanoutQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Sub https://sqs.${AWS::Region}.${AWS::URLSuffix}/${AWS::AccountId}/eve-yomawari-${Phase}-fanout
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ReceiveOnlyThisPhaseFeedTopic
+            Effect: Allow
+            Principal: { Service: sns.amazonaws.com }
+            Action: sqs:SendMessage
+            Resource: !Sub arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:eve-yomawari-${Phase}-fanout
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Ref FeedTopic
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+  FanoutSubscription:
+    Type: AWS::SNS::Subscription
+    DependsOn: FanoutQueuePolicy
+    Properties:
+      TopicArn: !Ref FeedTopic
+      Protocol: sqs
+      Endpoint: !Sub arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:eve-yomawari-${Phase}-fanout
+      RawMessageDelivery: true
+
+Outputs:
+  FeedTopicArn:
+    Value: !Ref FeedTopic

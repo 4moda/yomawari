@@ -47,7 +47,6 @@ test("the verified artifact, native boundary reads and reusable stack steps rema
       "eve-yomawari-${{ env.PHASE }}-iam-role-websocket",
       "eve-yomawari-${{ env.PHASE }}-lambda-function-websocket",
       "eve-yomawari-${{ env.PHASE }}-apigateway-websocket-routes",
-      "eve-yomawari-${{ env.PHASE }}-sqs-queue-fanout",
       "eve-yomawari-${{ env.PHASE }}-lambda-function-fanout",
     ],
   );

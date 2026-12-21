@@ -1,0 +1,95 @@
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { S3Client } from "@aws-sdk/client-s3";
+import { PublishCommand, SNSClient, type PublishCommandOutput } from "@aws-sdk/client-sns";
+import { PrepareKillmailFiles } from "./application/activity/prepare-killmail-files.usecase";
+import { collectFeed, type FeedContext } from "./infrastructure/activity/feed-collector.client";
+import { DynamoFeedCheckpointRepository } from "./infrastructure/activity/dynamo-feed-checkpoint.repository";
+import {
+  DynamoFeedReadBudgetRepository,
+  type FeedReadBudgetDynamoClient,
+} from "./infrastructure/activity/dynamo-feed-read-budget.repository";
+import { EsiNamesClient } from "./infrastructure/activity/esi-names.client";
+import { EsiShipGroupsClient } from "./infrastructure/activity/esi-ship-groups.client";
+import { EsiTickersClient } from "./infrastructure/activity/esi-tickers.client";
+import {
+  S3FeedPublicationRepository,
+  type FeedPublicationS3Client,
+} from "./infrastructure/activity/s3-feed-publication.repository";
+import { ZkillboardFeedClient } from "./infrastructure/activity/zkillboard-feed.client";
+
+interface FeedClients {
+  dynamo: FeedReadBudgetDynamoClient;
+  s3: FeedPublicationS3Client;
+  sns: {
+    send(
+      command: PublishCommand,
+      options: { abortSignal: AbortSignal },
+    ): Promise<PublishCommandOutput>;
+  };
+}
+
+/** No event body controls endpoints, account, Phase, checkpoint or output keys. */
+export function createFeedLambdaHandler(
+  env: Readonly<Record<string, string | undefined>>,
+  clients: (region: string) => FeedClients = (region) => ({
+    dynamo: new DynamoDBClient({ region, maxAttempts: 1 }),
+    s3: new S3Client({ region, maxAttempts: 1 }),
+    sns: new SNSClient({ region, maxAttempts: 1 }),
+  }),
+) {
+  return async (_event: unknown, context: FeedContext) => {
+    const phase = env["YOMAWARI_PHASE"];
+    const region = env["AWS_REGION"];
+    if (
+      (phase !== "dev" && phase !== "prd") ||
+      !region ||
+      !/^[a-z]{2}-[a-z0-9-]+-\d+$/.test(region)
+    )
+      throw new Error("Invalid Feed configuration.");
+    const match = new RegExp(
+      `^arn:aws:lambda:${region}:([0-9]{12}):function:eve-yomawari-${phase}-feed:live$`,
+    ).exec(context.invokedFunctionArn);
+    const account = match?.[1];
+    if (!account) throw new Error("Feed requires its same-Phase live alias.");
+    const aws = clients(region);
+    const deadline = new AbortController();
+    const fetchBounded: typeof fetch = (input, init) =>
+      fetch(input, {
+        ...init,
+        signal: AbortSignal.any([deadline.signal, ...(init?.signal ? [init.signal] : [])]),
+      });
+    try {
+      return await collectFeed(
+        {
+          checkpoints: new DynamoFeedCheckpointRepository(phase, aws.dynamo),
+          budget: new DynamoFeedReadBudgetRepository(phase, aws.dynamo),
+          objects: new S3FeedPublicationRepository(phase, account, aws.s3),
+          notifications: {
+            publish: async (body) => {
+              const result = await aws.sns.send(
+                new PublishCommand({
+                  TopicArn: `arn:aws:sns:${region}:${account}:eve-yomawari-${phase}-feed`,
+                  Message: body,
+                }),
+                { abortSignal: AbortSignal.timeout(2_000) },
+              );
+              if (!result.MessageId)
+                throw new Error("Feed notification acknowledgement is missing.");
+            },
+          },
+          source: new ZkillboardFeedClient(fetchBounded),
+          prepare: new PrepareKillmailFiles(
+            new EsiNamesClient(fetchBounded),
+            new EsiTickersClient(fetchBounded),
+            new EsiShipGroupsClient(fetchBounded),
+          ),
+        },
+        context,
+      );
+    } finally {
+      deadline.abort();
+    }
+  };
+}
+
+export const feed = createFeedLambdaHandler(process.env);

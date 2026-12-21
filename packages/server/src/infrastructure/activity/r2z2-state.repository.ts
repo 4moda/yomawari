@@ -21,6 +21,49 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { gzipSync, gunzipSync } from "node:zlib";
+import { z } from "zod";
+
+const snapshotTables = {
+  value: z.strictObject({ name: z.string(), value: z.string() }),
+  miss: z.strictObject({ at: z.number().int().nonnegative() }),
+  published_kill: z.strictObject({
+    id: z.number().int().positive(),
+    published: z.number().int().nonnegative(),
+    body: z.string(),
+  }),
+  latest_kill: z.strictObject({
+    id: z.number().int().positive(),
+    sequence: z.number().int().nonnegative(),
+    system: z.number().int().positive(),
+    occurred: z.number().int(),
+    added: z.number().int().nonnegative(),
+    body: z.string(),
+  }),
+  history_kill: z.strictObject({
+    id: z.number().int().positive(),
+    sequence: z.number().int().nonnegative(),
+    system: z.number().int().positive(),
+    occurred: z.number().int(),
+    body: z.string(),
+  }),
+  history_system: z.strictObject({
+    system: z.number().int().positive(),
+    written: z.number().int().nonnegative(),
+  }),
+};
+const snapshotSchema = z.strictObject({
+  v: z.literal(1),
+  tables: z.strictObject(
+    Object.fromEntries(
+      Object.entries(snapshotTables).map(([name, schema]) => [
+        name,
+        z.array(schema).max(1_000_000),
+      ]),
+    ),
+  ),
+});
+const MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024;
 
 /**
  * Per user, not per clone: zKillboard's limits are per IP address, so every server on this PC has
@@ -108,6 +151,58 @@ export class R2z2StateRepository implements FeedState {
   close(): void {
     this.db.close();
     this.lock?.close();
+  }
+
+  /** Private cloud checkpoint only. No local path, credentials or lock state is included. */
+  snapshot(): Uint8Array {
+    const tables = Object.fromEntries(
+      Object.keys(snapshotTables).map((name) => [
+        name,
+        this.db.prepare(`SELECT * FROM ${name}`).all(),
+      ]),
+    );
+    const body = Buffer.from(JSON.stringify({ v: 1, tables }));
+    if (body.byteLength > MAX_SNAPSHOT_BYTES)
+      throw new Error("Feed checkpoint exceeds its bounded size.");
+    return gzipSync(body);
+  }
+
+  /** Restores only into a fresh memory store, with fixed tables/columns and bound values. */
+  restoreSnapshot(bytes: Uint8Array): void {
+    const snapshot = snapshotSchema.parse(
+      JSON.parse(gunzipSync(bytes, { maxOutputLength: MAX_SNAPSHOT_BYTES }).toString("utf8")),
+    );
+    if (
+      Object.keys(snapshotTables).some((name) =>
+        this.db.prepare(`SELECT 1 FROM ${name} LIMIT 1`).get(),
+      )
+    )
+      throw new Error("Feed checkpoint requires an empty state.");
+    this.db.exec("BEGIN");
+    try {
+      for (const [name, schema] of Object.entries(snapshotTables)) {
+        const columns = Object.keys(schema.shape);
+        const insert = this.db.prepare(
+          `INSERT INTO ${name} (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`,
+        );
+        for (const row of snapshot.tables[name] ?? []) {
+          const values = row as Record<string, string | number>;
+          insert.run(...columns.map((column) => values[column] ?? null));
+        }
+      }
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  /** Hourly history writes since the preceding step, including its exact timestamp. */
+  historyWrittenSince(atMs: number): number[] {
+    return this.db
+      .prepare("SELECT system FROM history_system WHERE written >= ? ORDER BY system")
+      .all(atMs)
+      .map((row) => Number(row["system"]));
   }
 
   /** No request before this time (ms); 0 without a block. */

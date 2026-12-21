@@ -31,6 +31,13 @@ const stateSchema = z.strictObject({
   blockedUntilMs: ms,
   pendingUntilMs: ms,
   missesMs: z.array(ms).max(FEED_MISSES_PER_MINUTE),
+  hour: z
+    .strictObject({
+      startMs: ms.refine((value) => value % 3_600_000 === 0),
+      misses: z.number().int().min(0).max(49),
+      sequenceRequests: z.number().int().min(0).max(9),
+    })
+    .optional(),
 });
 const revisionSchema = z.uuidv4();
 

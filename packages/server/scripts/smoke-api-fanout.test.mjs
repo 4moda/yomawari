@@ -26,13 +26,14 @@ test("offline smoke allows older HTTP-only artifacts but not for WebSocket deplo
   const script = fileURLToPath(new URL("./smoke-api-package.mjs", import.meta.url));
   const env = { ...process.env };
   delete env["YOMAWARI_CI_API_COMMIT_SHA"];
-  function run(bundle, websocket) {
+  function run(bundle, websocket, feed = "false") {
     return spawnSync(process.execPath, [script], {
       encoding: "utf8",
       env: {
         ...env,
         YOMAWARI_SMOKE_BUNDLE_DIR: bundle,
         YOMAWARI_SMOKE_WEBSOCKET: websocket,
+        YOMAWARI_SMOKE_FEED: feed,
       },
     });
   }
@@ -42,6 +43,9 @@ test("offline smoke allows older HTTP-only artifacts but not for WebSocket deplo
   const missing = run(legacy, "true");
   assert.notEqual(missing.status, 0);
   assert.match(missing.stderr, /API bundle is missing the fanout export/);
-  const current = run(candidate, "true");
+  const missingFeed = run(legacy, "false", "true");
+  assert.notEqual(missingFeed.status, 0);
+  assert.match(missingFeed.stderr, /missing the Feed collector export/);
+  const current = run(candidate, "true", "true");
   assert.equal(current.status, 0, current.stderr);
 });
