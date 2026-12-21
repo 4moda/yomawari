@@ -9,8 +9,8 @@ import { readConnectionSession } from "./dynamo-session.repository";
 
 const presence = (id: string) => ({ pk: { S: "WS#CONNECTIONS" }, sk: { S: id } });
 const forSession = (hash: string, id: string) => ({
-  pk: { S: `SESSION#${hash}` },
-  sk: { S: `WS#${id}` },
+  pk: { S: `WS#SESSION#${hash}` },
+  sk: { S: id },
 });
 export interface ConnectionRecord {
   readonly id: string;

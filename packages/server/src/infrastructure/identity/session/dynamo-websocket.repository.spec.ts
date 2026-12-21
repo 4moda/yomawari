@@ -43,8 +43,8 @@ describe("Phase WS presence", () => {
       ttl: { N: "20" },
     });
     expect(items[2]?.Put?.Item).toMatchObject({
-      pk: { S: "SESSION#" + hash },
-      sk: { S: "WS#" + id },
+      pk: { S: "WS#SESSION#" + hash },
+      sk: { S: id },
       ttl: { N: "20" },
     });
   });
@@ -64,6 +64,6 @@ describe("Phase WS presence", () => {
     expect(del[0]?.Delete).toMatchObject({
       ExpressionAttributeValues: { ":s": { S: hash }, ":b": { S: binding } },
     });
-    expect(del[1]?.Delete?.Key).toEqual({ pk: { S: "SESSION#" + hash }, sk: { S: "WS#" + id } });
+    expect(del[1]?.Delete?.Key).toEqual({ pk: { S: "WS#SESSION#" + hash }, sk: { S: id } });
   });
 });
