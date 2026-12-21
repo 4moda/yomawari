@@ -19,7 +19,7 @@ import {
 } from "./killmail-feed.port";
 import type { KillmailSource } from "./killmail-source.port";
 
-const AFTER_MISS_MS = 6_000;
+export const FEED_AFTER_MISS_MS = 6_000;
 const MINUTE_MS = 60 * 1000;
 /**
  * History kept, counted from when a kill was published, as `historySince` is: a kill posted late
@@ -61,8 +61,8 @@ const BREAK_MS = 3 * MINUTE_MS;
 const CAUGHT_UP_MS = 2 * MINUTE_MS;
 const MAX_BACKOFF_MS = 5 * MINUTE_MS;
 /** R2Z2 blocks for an hour and sends no `Retry-After`; never wait less. */
-const BLOCKED_WAIT_MS = 60 * MINUTE_MS;
-const MAX_RETRY_AFTER_SECONDS = 24 * 60 * 60;
+export const FEED_BLOCKED_WAIT_MS = 60 * MINUTE_MS;
+export const FEED_MAX_RETRY_AFTER_SECONDS = 24 * 60 * 60;
 /** The longest single sleep, so that a sleeping PC does not stretch a long wait. */
 const MAX_SLEEP_MS = MINUTE_MS;
 /** A bound on memory, several times what 2 busy hours hold. */
@@ -196,7 +196,7 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
     const oldest = misses[misses.length - FEED_MISSES_PER_MINUTE];
     return Math.max(
       this.lastRequestMs + FEED_REQUEST_GAP_MS - nowMs,
-      Math.max(misses.at(-1) ?? 0, this.lastMissMs) + AFTER_MISS_MS - nowMs,
+      Math.max(misses.at(-1) ?? 0, this.lastMissMs) + FEED_AFTER_MISS_MS - nowMs,
       oldest === undefined ? 0 : oldest + MINUTE_MS - nowMs,
     );
   }
@@ -298,20 +298,20 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
     this.tipRetryAtMs = this.now().getTime() + wait;
     if (next >= this.head && this.sequenceWait(this.now().getTime()) <= 0) {
       this.checkHead = true;
-      return AFTER_MISS_MS;
+      return FEED_AFTER_MISS_MS;
     }
     if (next < this.head) {
       // Later files exist, so this number never will: try the one after it, no faster than the tip.
       this.skipped += 1;
       if (this.skipped >= SKIP_LIMIT) {
         this.startAt(this.head);
-        return AFTER_MISS_MS;
+        return FEED_AFTER_MISS_MS;
       }
       this.next = next + 1;
       this.misses = 0;
       this.tipRetryAtMs = this.now().getTime() + FEED_TIP_WAIT_MS;
     }
-    return this.older === null ? this.untilTipRetry() : AFTER_MISS_MS;
+    return this.older === null ? this.untilTipRetry() : FEED_AFTER_MISS_MS;
   }
 
   private untilTipRetry(): number {
@@ -571,8 +571,8 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
           this.recordMiss(nowMs);
         }
         if (error.status === 403 || error.status === 429) {
-          const seconds = Math.min(error.retryAfterSeconds, MAX_RETRY_AFTER_SECONDS);
-          this.block(nowMs + Math.max(seconds * 1000, BLOCKED_WAIT_MS));
+          const seconds = Math.min(error.retryAfterSeconds, FEED_MAX_RETRY_AFTER_SECONDS);
+          this.block(nowMs + Math.max(seconds * 1000, FEED_BLOCKED_WAIT_MS));
         }
       }
       throw error;
