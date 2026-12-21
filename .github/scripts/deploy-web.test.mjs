@@ -1,0 +1,153 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { parse } from "yaml";
+
+const workflow = parse(await readFile(new URL("../workflows/deploy.yml", import.meta.url), "utf8"));
+const web = workflow.jobs.cloudfront;
+const artifact = workflow.jobs.artifact;
+const byName = (name) => artifact.steps.find((s) => s.name === name);
+const settings = web.steps.find((s) => s.id === "settings");
+const apply = web.steps.find((s) => s.id === "apply");
+const bash =
+  process.platform === "win32" ? join(process.env.ProgramFiles, "Git/bin/bash.exe") : "bash";
+const available = spawnSync(bash, ["--noprofile", "--norc", "-c", "command -v jq"]);
+const account = "123456789012";
+
+async function prepare(overrides = {}) {
+  const directory = await mkdtemp(join(tmpdir(), "yomawari-web-settings-"));
+  try {
+    const script = join(directory, "run.sh");
+    const output = join(directory, "outputs");
+    await writeFile(output, "");
+    await writeFile(script, settings.run);
+    const result = spawnSync(
+      bash,
+      ["--noprofile", "--norc", "-eo", "pipefail", script.replaceAll("\\", "/")],
+      {
+        encoding: "utf8",
+        timeout: 10000,
+        env: {
+          ...process.env,
+          PHASE: "dev",
+          ACCOUNT: account,
+          DEPLOYER_ROLE: `arn:aws:iam::${account}:role/eve-yomawari-dev-deployer-role`,
+          WEB_DOMAIN: "eve-common-web.s3.ap-northeast-1.amazonaws.com",
+          ENABLED: "false",
+          RUNNER_TEMP: directory.replaceAll("\\", "/"),
+          GITHUB_OUTPUT: output.replaceAll("\\", "/"),
+          ...overrides,
+        },
+      },
+    );
+    const parameters = await readFile(join(directory, "web-parameters.json"), "utf8").catch(
+      () => null,
+    );
+    return {
+      ...result,
+      parameters: parameters && JSON.parse(parameters),
+      output: await readFile(output, "utf8"),
+    };
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+test("Web staging reuses original checked bytes and a same-account common origin", () => {
+  assert.deepEqual(Object.keys(workflow.on.workflow_dispatch.inputs), ["phase", "release_tag"]);
+  const stage = byName("Stage Web files");
+  assert.equal(stage.if, "env.PHASE == 'dev'");
+  assert.equal(stage.uses, "./.github/actions/stage-web-origin");
+  assert.deepEqual(stage.with, {
+    "web-zip-file": "${{ runner.temp }}/deploy-artifact/web.zip",
+    "web-zip-sha256": "${{ steps.web.outputs.digest }}",
+    "web-bucket": "${{ steps.web.outputs.bucket }}",
+    "account-id": "${{ env.ACCOUNT }}",
+    phase: "${{ env.PHASE }}",
+  });
+  assert.ok(
+    artifact.steps.indexOf(stage) > artifact.steps.indexOf(byName("Verify stored receipt")),
+  );
+  assert.ok(artifact.steps.indexOf(stage) > artifact.steps.findIndex((s) => s.id === "bytes"));
+  const metadata = byName("Check Web origin");
+  assert.equal(metadata.if, "env.PHASE == 'dev'");
+  assert.match(metadata.run, /release-artifact-evidence\.py zip-sha256/);
+  assert.match(metadata.run, /WebOriginBucketName == "eve-common-web"/);
+  assert.match(
+    metadata.run,
+    /WebOriginBucketRegionalDomainName == "eve-common-web\.s3\.ap-northeast-1\.amazonaws\.com"/,
+  );
+  assert.doesNotMatch(metadata.run, /aws |curl |yarn |npm /);
+  assert.equal(artifact.outputs["web-domain"], "${{ steps.web.outputs.domain }}");
+});
+
+test("CloudFront uses the same native deploy path after staging, only in dev", () => {
+  assert.equal(web.if, "needs.resolve.outputs.phase == 'dev'");
+  assert.deepEqual(web.needs, ["resolve", "authorize", "artifact"]);
+  assert.equal(web.environment, "${{ needs.resolve.outputs.phase }}");
+  assert.deepEqual(web.permissions, { contents: "read", "id-token": "write" });
+  assert.equal(web.env.DEPLOYER_ROLE, "${{ secrets.DEPLOYER_ROLE_ARN }}");
+  assert.equal(settings.env.ENABLED, "${{ vars.WEB_DISTRIBUTION_ENABLED || 'false' }}");
+  assert.ok(
+    web.steps.indexOf(settings) < web.steps.findIndex((s) => s.uses?.startsWith("aws-actions/")),
+  );
+  assert.equal(apply.uses, "./.github/actions/apply-cloudformation-stack");
+  assert.equal(apply.with.operation, undefined);
+  assert.equal(apply.with.stack, "eve-yomawari-${{ env.PHASE }}-cloudfront-distribution");
+  assert.equal(apply.with["role-arn"], "${{ steps.settings.outputs.role }}");
+  assert.deepEqual(JSON.parse(apply.with["resource-types"]), [
+    "AWS::CloudFront::Distribution",
+    "AWS::CloudFront::OriginAccessControl",
+    "AWS::CloudFront::ResponseHeadersPolicy",
+  ]);
+  assert.equal(apply.with["template-file"], "infra/ph/cloudfront-distribution.template.yaml");
+  assert.doesNotMatch(
+    JSON.stringify(web),
+    /lambda invoke|route53|spaceship|s3api put|update-distribution|create-distribution|secret.*password/i,
+  );
+});
+
+test(
+  "CloudFront readiness fails closed before credentials",
+  { skip: available.status !== 0 && "requires Git Bash and jq" },
+  async () => {
+    for (const enabled of ["false", "true"]) {
+      const result = await prepare({ ENABLED: enabled });
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(
+        Object.fromEntries(result.parameters.map((p) => [p.ParameterKey, p.ParameterValue])),
+        {
+          Phase: "dev",
+          WebBucketRegionalDomainName: "eve-common-web.s3.ap-northeast-1.amazonaws.com",
+          EnableDistribution: enabled,
+          ViewerGateFunctionName: enabled === "true" ? "eve-yomawari-dev-viewer-gate" : "",
+          DevHttpApiOriginDomainName: "",
+          DevHttpApiOriginProof: "",
+        },
+      );
+      assert.match(
+        result.output,
+        /role=arn:aws:iam::123456789012:role\/eve-yomawari-dev-infra-cfn-role/,
+      );
+    }
+    for (const override of [
+      { ENABLED: "TRUE" },
+      { ENABLED: "" },
+      { ENABLED: "1" },
+      { PHASE: "prd" },
+      { WEB_DOMAIN: "other.s3.ap-northeast-1.amazonaws.com" },
+      { WEB_DOMAIN: "eve-common-web.s3.us-east-1.amazonaws.com" },
+      { ACCOUNT: "123" },
+      { DEPLOYER_ROLE: "arn:aws:iam::123456789012:role/eve-yomawari-prd-deployer-role" },
+      { DEPLOYER_ROLE: "arn:aws:iam::999999999999:role/eve-yomawari-dev-deployer-role" },
+    ]) {
+      const result = await prepare(override);
+      assert.notEqual(result.status, 0, JSON.stringify(override));
+      assert.equal(result.parameters, null);
+      assert.equal(result.output, "");
+    }
+  },
+);

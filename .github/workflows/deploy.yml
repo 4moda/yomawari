@@ -127,6 +127,7 @@ jobs:
       bucket: ${{ steps.bytes.outputs.bucket }}
       artifact-tag: ${{ steps.bytes.outputs.artifact-tag }}
       api-code-sha256: ${{ steps.bytes.outputs.api-code-sha256 }}
+      web-domain: ${{ steps.web.outputs.domain }}
     env:
       PHASE: ${{ needs.resolve.outputs.phase }}
       ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
@@ -175,7 +176,8 @@ jobs:
           stack: ${{ env.SHARED_STACK }}
           account-id: ${{ env.ACCOUNT }}
           region: ap-northeast-1
-          output-keys: '["ArtifactsBucketName"]'
+          output-keys: >-
+            ${{ env.PHASE == 'dev' && '["ArtifactsBucketName","WebOriginBucketName","WebOriginBucketRegionalDomainName"]' || '["ArtifactsBucketName"]' }}
 
       - name: Assume dev deployer
         if: env.PHASE == 'dev'
@@ -494,6 +496,102 @@ jobs:
             exit 1
           fi
           python -I .github/scripts/release-artifact-evidence.py same "$dir/expected.json" "$dir/actual.json" "$RELEASE_TAG" "$RELEASE_COMMIT"
+
+      - name: Check Web origin
+        id: web
+        if: env.PHASE == 'dev'
+        shell: bash
+        env:
+          BUCKET_OUTPUTS: ${{ steps.bucket.outputs.stack-outputs }}
+        run: |
+          if ! jq -e '.WebOriginBucketName == "eve-common-web" and
+            .WebOriginBucketRegionalDomainName == "eve-common-web.s3.ap-northeast-1.amazonaws.com"' \
+            <<<"$BUCKET_OUTPUTS" >/dev/null; then
+            echo "The common stack must identify the expected private Web origin." >&2
+            exit 1
+          fi
+          digest="$(python -I .github/scripts/release-artifact-evidence.py zip-sha256 \
+            "$RUNNER_TEMP/deploy-artifact/expected.json" "$RELEASE_TAG" "$RELEASE_COMMIT" web.zip)"
+          printf 'digest=%s\nbucket=eve-common-web\ndomain=eve-common-web.s3.ap-northeast-1.amazonaws.com\n' "$digest" >>"$GITHUB_OUTPUT"
+
+      - name: Stage Web files
+        if: env.PHASE == 'dev'
+        uses: ./.github/actions/stage-web-origin
+        with:
+          web-zip-file: ${{ runner.temp }}/deploy-artifact/web.zip
+          web-zip-sha256: ${{ steps.web.outputs.digest }}
+          web-bucket: ${{ steps.web.outputs.bucket }}
+          account-id: ${{ env.ACCOUNT }}
+          phase: ${{ env.PHASE }}
+
+  cloudfront:
+    name: Deploy CloudFront
+    needs: [resolve, authorize, artifact]
+    if: needs.resolve.outputs.phase == 'dev'
+    environment: ${{ needs.resolve.outputs.phase }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      distribution-id: ${{ fromJSON(steps.apply.outputs.stack-outputs).DistributionId }}
+      distribution-domain: ${{ fromJSON(steps.apply.outputs.stack-outputs).DistributionDomainName }}
+    env:
+      PHASE: ${{ needs.resolve.outputs.phase }}
+      ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
+      DEPLOYER_ROLE: ${{ secrets.DEPLOYER_ROLE_ARN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Check Web settings
+        id: settings
+        shell: bash
+        env:
+          WEB_DOMAIN: ${{ needs.artifact.outputs.web-domain }}
+          ENABLED: ${{ vars.WEB_DISTRIBUTION_ENABLED || 'false' }}
+        run: |
+          umask 077
+          if [[ "$PHASE" != dev || ! "$ACCOUNT" =~ ^[0-9]{12}$ ||
+            "$DEPLOYER_ROLE" != "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-deployer-role" ||
+            "$WEB_DOMAIN" != "eve-common-web.s3.ap-northeast-1.amazonaws.com" ||
+            ( "$ENABLED" != true && "$ENABLED" != false ) ]]; then
+            echo "Expected the exact dev caller, Web origin and Boolean readiness setting." >&2
+            exit 1
+          fi
+          gate=""
+          if [[ "$ENABLED" == true ]]; then gate="eve-yomawari-dev-viewer-gate"; fi
+          jq -n --arg phase "$PHASE" --arg domain "$WEB_DOMAIN" --arg enabled "$ENABLED" --arg gate "$gate" '
+            {Phase:$phase, WebBucketRegionalDomainName:$domain, EnableDistribution:$enabled,
+              ViewerGateFunctionName:$gate, DevHttpApiOriginDomainName:"", DevHttpApiOriginProof:""} |
+            to_entries | map({ParameterKey:.key, ParameterValue:.value})' >"$RUNNER_TEMP/web-parameters.json"
+          printf 'role=arn:aws:iam::%s:role/eve-yomawari-%s-infra-cfn-role\n' "$ACCOUNT" "$PHASE" >>"$GITHUB_OUTPUT"
+
+      - name: Assume deployer role
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ env.DEPLOYER_ROLE }}
+          allowed-account-ids: ${{ env.ACCOUNT }}
+          role-duration-seconds: 3600
+          role-session-name: yomawari-${{ env.PHASE }}-web-${{ github.run_id }}
+          unset-current-credentials: true
+          role-chaining: false
+
+      - name: Deploy Web distribution
+        id: apply
+        uses: ./.github/actions/apply-cloudformation-stack
+        with:
+          stack: eve-yomawari-${{ env.PHASE }}-cloudfront-distribution
+          region: ap-northeast-1
+          role-arn: ${{ steps.settings.outputs.role }}
+          resource-types: '["AWS::CloudFront::Distribution","AWS::CloudFront::OriginAccessControl","AWS::CloudFront::ResponseHeadersPolicy"]'
+          parameters-file: ${{ runner.temp }}/web-parameters.json
+          template-file: infra/ph/cloudfront-distribution.template.yaml
+          create-tags: '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"${{ env.PHASE }}"}]'
+          output-keys: '["DistributionId","DistributionDomainName","WebOriginAccessControlId","DevResponseHeadersPolicyId"]'
 
   dynamodb:
     name: Deploy DynamoDB

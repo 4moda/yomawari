@@ -10,15 +10,11 @@ Parameters:
     Type: String
     AllowedPattern: '^[a-z0-9][a-z0-9.-]*\.s3\.[a-z0-9-]+\.amazonaws\.com$'
     Description: Regional REST endpoint of the shared Web bucket, not a website endpoint.
-  ViewerHost:
-    Type: String
-    MaxLength: 253
-    AllowedPattern: '^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$'
-    Description: Lowercase same-Phase hostname covered by the viewer certificate.
   ViewerGateFunctionName:
     Type: String
-    AllowedPattern: "^[A-Za-z0-9_-]{1,64}$"
-    Description: Name of the reviewed LIVE same-Phase viewer-request access gate in this AWS account.
+    Default: ""
+    AllowedValues: ["", eve-yomawari-dev-viewer-gate, eve-yomawari-prd-viewer-gate]
+    Description: Name of the reviewed LIVE same-Phase viewer gate. Omit only for a disabled Web-only distribution.
   EnableDistribution:
     Type: String
     Default: "false"
@@ -39,6 +35,20 @@ Parameters:
     Description: Supply through a separate privileged infrastructure operation, never the app release role or command arguments.
 
 Rules:
+  RequirePhaseViewerGate:
+    Assertions:
+      - Assert: !Or
+          - !And
+            - !Equals [!Ref ViewerGateFunctionName, ""]
+            - !Equals [!Ref EnableDistribution, "false"]
+            - !Equals [!Ref DevHttpApiOriginDomainName, ""]
+          - !And
+            - !Equals [!Ref Phase, dev]
+            - !Equals [!Ref ViewerGateFunctionName, eve-yomawari-dev-viewer-gate]
+          - !And
+            - !Equals [!Ref Phase, prd]
+            - !Equals [!Ref ViewerGateFunctionName, eve-yomawari-prd-viewer-gate]
+        AssertDescription: A viewer gate must belong to this phase and is required before enabling the distribution or attaching an HTTP origin.
   OnlyDevCanSetHttpOrigin:
     RuleCondition: !Equals [!Ref Phase, prd]
     Assertions:
@@ -58,6 +68,7 @@ Rules:
         AssertDescription: A dev proof requires its HTTP origin.
 
 Conditions:
+  HasViewerGate: !Not [!Equals [!Ref ViewerGateFunctionName, ""]]
   HasDevHttpApiOrigin: !And
     - !Equals [!Ref Phase, dev]
     - !Not [!Equals [!Ref DevHttpApiOriginDomainName, ""]]
@@ -91,7 +102,7 @@ Resources:
     Properties:
       DistributionConfig:
         Enabled: !If [DistributionEnabled, true, false]
-        Aliases: [!Ref ViewerHost]
+        Aliases: [!If [IsDev, dev-intel.evetool.space, intel.evetool.space]]
         HttpVersion: http2
         DefaultRootObject: index.html
         ViewerCertificate:
@@ -139,9 +150,11 @@ Resources:
           ResponseHeadersPolicyId: !If [IsDev, !Ref DevNoIndex, !Ref AWS::NoValue]
           # AWS managed CachingDisabled for the initial static Web smoke route.
           CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
-          FunctionAssociations:
-            - EventType: viewer-request
-              FunctionARN: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/${ViewerGateFunctionName}"
+          FunctionAssociations: !If
+            - HasViewerGate
+            - - EventType: viewer-request
+                FunctionARN: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/${ViewerGateFunctionName}"
+            - !Ref AWS::NoValue
       Tags:
         - Key: Owner
           Value: eve
@@ -157,3 +170,10 @@ Outputs:
   DistributionDomainName:
     Description: CloudFront distribution DNS name.
     Value: !GetAtt Distribution.DomainName
+  WebOriginAccessControlId:
+    Description: CloudFront origin access control ID for the private Web origin.
+    Value: !GetAtt WebOac.Id
+  DevResponseHeadersPolicyId:
+    Condition: IsDev
+    Description: CloudFront response headers policy ID for the dev distribution.
+    Value: !Ref DevNoIndex
