@@ -9,5 +9,13 @@ test("the preview proxies killmail files to the authenticated server", async ({ 
   const session = await request.get("/api/v1/sessions/current");
   expect(await session.json()).toMatchObject({ session: { characterName: "Test Pilot" } });
   expect((await request.get("/killmails/v1/latest.json")).status()).toBe(404);
-  expect((await request.get("/killmails/v1/systems/30000142/history.json")).status()).toBe(404);
+  const history = await request.get("/killmails/v1/systems/30000142/history.json");
+  expect(history.status()).toBe(200);
+  expect(await history.json()).toMatchObject({
+    v: 1,
+    systemId: 30000142,
+    killmails: [],
+    names: {},
+    tickers: {},
+  });
 });
