@@ -50,12 +50,19 @@ test("refocusing the map does not fetch settings or location before a refresh is
     if (path.endsWith("/settings")) calls.settings++;
     if (path.endsWith("/location")) calls.location++;
   });
+  const universe = Promise.withResolvers<void>();
+  await page.route("**/data/universe.json", async (route) => {
+    await universe.promise;
+    await route.fallback();
+  });
+  await page.route("**/api/v1/characters/*/location", (route) =>
+    route.fulfill({ json: { systemId: 30000142 } }),
+  );
   await page.clock.install();
-  await page.goto("/map");
-  await expect.poll(() => calls.settings).toBeGreaterThan(0);
-  await expect.poll(() => calls.location).toBeGreaterThan(0);
-  await page.clock.runFor(2_000);
-  const initial = { ...calls };
+  await page.goto("/map", { waitUntil: "domcontentloaded" });
+  await expect(page.getByText("Location from ESI")).toBeVisible();
+  await expect.poll(() => calls.settings).toBe(1);
+  expect(calls.location).toBe(1);
 
   for (let i = 0; i < 3; i++) {
     await page.evaluate(() => {
@@ -65,10 +72,15 @@ test("refocusing the map does not fetch settings or location before a refresh is
     });
     await page.clock.runFor(1_100);
   }
-  expect(calls).toEqual(initial);
+  expect(calls).toEqual({ settings: 1, location: 1 });
   await page.getByRole("button", { name: "Refresh location" }).click();
-  await expect.poll(() => calls.location).toBe(initial.location + 1);
-  expect(calls.settings).toBe(initial.settings);
+  await expect.poll(() => calls.location).toBe(2);
+
+  // Loading the map data cannot restart ESI when there is no Local log folder.
+  universe.resolve();
+  await expect(page.getByRole("img", { name: "Universe map" })).toBeVisible();
+  await page.clock.runFor(2_000);
+  expect(calls).toEqual({ settings: 1, location: 2 });
 });
 
 test.describe("static search and sharing metadata", () => {

@@ -84,6 +84,28 @@ describe("usePlayerLocation", () => {
     expect(api.current).toHaveBeenCalledTimes(2);
   });
 
+  it("does not restart the ESI fallback when map data loads without a Local folder", async () => {
+    const api = fakeApi(jita);
+    const { result, rerender } = renderHook(
+      (systems: ReadonlyMap<string, number> | null) =>
+        usePlayerLocation({ characterId: 91000001, folder: null, ready: true, systems }),
+      {
+        initialProps: null,
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(LocationApiProvider, { api, children }),
+      },
+    );
+    await wait(2_000);
+    const first = result.current.location;
+
+    rerender(new Map([["Jita", 30000142]]));
+    await wait(0);
+    expect(result.current.location).toBe(first);
+    expect(api.current).toHaveBeenCalledTimes(1);
+    await wait(LOCATION_POLL_MS - 2_000);
+    expect(api.current).toHaveBeenCalledTimes(2);
+  });
+
   it("records when a new ESI observation was received in the same system", async () => {
     const { result } = show(fakeApi(jita));
     await wait(0);

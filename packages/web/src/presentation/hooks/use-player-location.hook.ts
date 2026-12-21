@@ -38,11 +38,13 @@ export function usePlayerLocation({
   folder,
   needsPermission = false,
   ready,
-  systems,
+  systems: universeSystems,
   ownWindow = null,
   background = null,
 }: LocationInputs) {
   const api = useLocationApi();
+  // Map data is only used to resolve a system name from a Local log.
+  const systems = folder === null ? null : universeSystems;
   // Invalidate the displayed result during the render that changes its inputs.
   const [identity, setIdentity] = useState({
     api,
