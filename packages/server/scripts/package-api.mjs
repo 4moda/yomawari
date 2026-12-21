@@ -40,6 +40,8 @@ for (const [source, filename, required] of [
   if (!entry || entry.type !== "chunk" || entry.fileName !== filename || others.length)
     throw new Error("Expected one self-contained Lambda module.");
   if (!entry.exports.includes(required)) throw new Error("Missing Lambda ZIP entry.");
+  if (entry.code.includes("node:sqlite"))
+    throw new Error("SQLite belongs only in the local server.");
   await writeFile(new URL(filename, staging), entry.code);
 }
 const universe = await readFile(new URL("../../../data/universe.json", import.meta.url), "utf8");

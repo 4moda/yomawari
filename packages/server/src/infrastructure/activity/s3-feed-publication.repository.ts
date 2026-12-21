@@ -6,12 +6,13 @@ import {
   type HeadObjectCommandOutput,
   type PutObjectCommandOutput,
 } from "@aws-sdk/client-s3";
+import { gunzipSync } from "node:zlib";
 import {
   MAX_FEED_HISTORY_FILES,
   type StagedFeedFiles,
 } from "../../application/activity/feed-publication.port";
 import { HISTORY_CACHE_SECONDS } from "../../application/activity/killmail-files.port";
-import { decodeFanoutNotification } from "./killmail-notification.client";
+import { decodeFanoutNotification, systemHistorySchema } from "./killmail-notification.client";
 
 type Request = { abortSignal: AbortSignal };
 type FeedObject = Pick<GetObjectCommandOutput, "$metadata" | "ContentLength" | "Metadata"> & {
@@ -117,6 +118,25 @@ export class S3FeedPublicationRepository implements StagedFeedFiles {
 
   async readCheckpoint(id: string): Promise<Uint8Array> {
     return (await this.read(this.stagedKey(id, "checkpoint"))).bytes;
+  }
+
+  async readHistory(systemId: number) {
+    const key = `${this.prefix}/files/killmails/v1/systems/${checkSystemId(systemId)}/history.json`;
+    let bytes: Uint8Array;
+    try {
+      bytes = (await this.read(key)).bytes;
+    } catch (error) {
+      // A permission error must never cause an existing history to be replaced.
+      if (error instanceof Error && (error.name === "NoSuchKey" || error.name === "NotFound"))
+        return null;
+      throw error;
+    }
+    const history = systemHistorySchema.parse(
+      JSON.parse(gunzipSync(bytes, { maxOutputLength: MAX_OBJECT_BYTES }).toString("utf8")),
+    );
+    if (history.systemId !== systemId || history.killmails.some((k) => k.systemId !== systemId))
+      throw new Error("Wrong Feed history system.");
+    return history;
   }
 
   async publishHistory(id: string, index: number): Promise<void> {

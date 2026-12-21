@@ -80,6 +80,23 @@ function mockS3(headError?: Error) {
 }
 
 describe("private S3 Feed publication", () => {
+  it("reads only the matching system and refuses corrupt histories", async () => {
+    const { repo, rows } = mockS3();
+    const key = "feed/yomawari/dev/files/killmails/v1/systems/42/history.json";
+    const file = {
+      v: 1,
+      systemId: 42,
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      names: {},
+      tickers: {},
+      killmails: [],
+    };
+    await expect(repo.readHistory(42)).rejects.toMatchObject({ name: "Forbidden" });
+    rows.set(key, { bytes: gzipSync(JSON.stringify(file)), etag: "1" });
+    await expect(repo.readHistory(42)).resolves.toEqual(file);
+    rows.set(key, { bytes: gzipSync(JSON.stringify({ ...file, systemId: 43 })), etag: "2" });
+    await expect(repo.readHistory(42)).rejects.toThrow("Wrong Feed history system");
+  });
   it("creates staged bytes only once and allows identical restaging, not replacement", async () => {
     expectTypeOf<S3Client>().toExtend<FeedPublicationS3Client>();
     const { repo, send } = mockS3();
