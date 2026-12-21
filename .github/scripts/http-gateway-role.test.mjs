@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { parse } from "yaml";
 
-const scalarTags = ["!Ref", "!Sub", "!GetAtt"].map((tag) => ({
+const scalarTags = ["!Ref", "!Sub", "!GetAtt", "!Condition"].map((tag) => ({
   tag,
   resolve: (value) => ({ [tag]: value }),
 }));

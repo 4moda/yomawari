@@ -183,8 +183,7 @@ jobs:
           stack: ${{ env.SHARED_STACK }}
           account-id: ${{ env.ACCOUNT }}
           region: ap-northeast-1
-          output-keys: >-
-            ${{ env.PHASE == 'dev' && '["ArtifactsBucketName","WebOriginBucketName","WebOriginBucketRegionalDomainName"]' || '["ArtifactsBucketName"]' }}
+          output-keys: '["ArtifactsBucketName","WebOriginBucketName","WebOriginBucketRegionalDomainName"]'
 
       - name: Assume dev deployer
         if: env.PHASE == 'dev'
@@ -508,7 +507,6 @@ jobs:
 
       - name: Check Web origin
         id: web
-        if: env.PHASE == 'dev'
         shell: bash
         env:
           BUCKET_OUTPUTS: ${{ steps.bucket.outputs.stack-outputs }}
@@ -524,7 +522,6 @@ jobs:
           printf 'digest=%s\nbucket=eve-common-web\ndomain=eve-common-web.s3.ap-northeast-1.amazonaws.com\n' "$digest" >>"$GITHUB_OUTPUT"
 
       - name: Stage Web files
-        if: env.PHASE == 'dev'
         uses: ./.github/actions/stage-web-origin
         with:
           web-zip-file: ${{ runner.temp }}/deploy-artifact/web.zip
@@ -570,7 +567,6 @@ jobs:
 
   http:
     name: Deploy HTTP API
-    if: needs.resolve.outputs.phase == 'dev'
     needs: [resolve, admission, version]
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
@@ -793,7 +789,6 @@ jobs:
   cloudfront:
     name: Deploy CloudFront
     needs: [resolve, authorize, artifact, http]
-    if: needs.resolve.outputs.phase == 'dev'
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
     permissions:
@@ -821,12 +816,12 @@ jobs:
           ENABLED: ${{ vars.WEB_DISTRIBUTION_ENABLED || 'false' }}
         run: |
           umask 077
-          if [[ "$PHASE" != dev || ! "$ACCOUNT" =~ ^[0-9]{12}$ ||
+          if [[ ( "$PHASE" != dev && "$PHASE" != prd ) || ! "$ACCOUNT" =~ ^[0-9]{12}$ ||
             "$DEPLOYER_ROLE" != "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-deployer-role" ||
             "$WEB_DOMAIN" != "eve-common-web.s3.ap-northeast-1.amazonaws.com" ||
             ! "$HTTP_DOMAIN" =~ ^[a-z0-9]{10}\.execute-api\.ap-northeast-1\.amazonaws\.com$ ||
             ( "$ENABLED" != true && "$ENABLED" != false ) ]]; then
-            echo "Expected the exact dev caller, Web origin and Boolean readiness setting." >&2
+            echo "Expected the exact Phase caller, Web origin and Boolean readiness setting." >&2
             exit 1
           fi
           gate=""
@@ -859,7 +854,7 @@ jobs:
           parameters-file: ${{ runner.temp }}/web-parameters.json
           template-file: infra/ph/cloudfront-distribution.template.yaml
           create-tags: '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"${{ env.PHASE }}"}]'
-          output-keys: '["DistributionId","DistributionDomainName","WebOriginAccessControlId","DevResponseHeadersPolicyId"]'
+          output-keys: '["DistributionId","DistributionDomainName","WebOriginAccessControlId"]'
 
   dynamodb:
     name: Deploy DynamoDB
