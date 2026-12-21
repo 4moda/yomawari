@@ -20,6 +20,7 @@ export type ApiLambdaPhase = "dev" | "prd";
 export interface ApiLambdaDependencies {
   readonly starMap: StarMap;
   readonly socketSts?: SignerStsClient;
+  readonly fileCookies?: (expiresAt: number) => Promise<Readonly<Record<string, string>>>;
   readonly socketIndex: SocketIndexDynamo;
   /** Release tag from the packaged API artifact. */
   readonly version?: string;
@@ -77,6 +78,7 @@ export async function bootstrapApiLambda(
     const realtime = !apiId
       ? undefined
       : {
+          ...(dependencies.fileCookies ? { fileCookies: dependencies.fileCookies } : {}),
           issue: createAwsSocketIssuer(
             {
               phase,
