@@ -1,0 +1,85 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Phase-local receive-only WebSocket gateway. The connection Lambda alias is provisioned separately.
+
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues: [dev, prd]
+
+Resources:
+  Api:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Sub "eve-yomawari-${Phase}-apigateway-websocket"
+      ProtocolType: WEBSOCKET
+      RouteSelectionExpression: "$request.body.action"
+      # Keep ingress closed until both the session admission handler and edge gate are deployed.
+      DisableExecuteApiEndpoint: true
+      Tags:
+        Owner: eve
+        Service: yomawari
+        Phase: !Ref Phase
+
+  ConnectionHandler:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref Api
+      IntegrationType: AWS_PROXY
+      IntegrationMethod: POST
+      IntegrationUri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-websocket:live/invocations"
+
+  Connect:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: "$connect"
+      AuthorizationType: AWS_IAM
+      Target: !Sub "integrations/${ConnectionHandler}"
+
+  Disconnect:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: "$disconnect"
+      Target: !Sub "integrations/${ConnectionHandler}"
+
+  AllowConnect:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-websocket:live"
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/ws/$connect"
+
+  AllowDisconnect:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-websocket:live"
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/ws/$disconnect"
+
+  Stage:
+    Type: AWS::ApiGatewayV2::Stage
+    DependsOn: [Connect, Disconnect, AllowConnect, AllowDisconnect]
+    Properties:
+      ApiId: !Ref Api
+      StageName: ws
+      AutoDeploy: true
+      DefaultRouteSettings:
+        DataTraceEnabled: false
+        LoggingLevel: "OFF"
+        ThrottlingRateLimit: 20
+        ThrottlingBurstLimit: 40
+      Tags:
+        Owner: eve
+        Service: yomawari
+        Phase: !Ref Phase
+
+Outputs:
+  WebSocketApiId:
+    Value: !Ref Api
+  WebSocketOriginDomainName:
+    Value: !Sub "${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}"
+  WebSocketStageName:
+    Value: !Ref Stage
