@@ -116,6 +116,7 @@ export interface ApiRouteOptions {
   readonly realtime?: {
     readonly issue: NonNullable<Parameters<AuthController["me"]>[1]>;
     readonly invalidate?: NonNullable<Parameters<AuthController["logout"]>[1]>;
+    readonly closeAfterLogout?: NonNullable<Parameters<AuthController["logout"]>[3]>;
   };
 }
 
@@ -308,7 +309,13 @@ export function createSessionRoutes(
       handle: async ({ cookies }) => {
         if (localRoster)
           await auth.logout(cookieValues(cookies), realtime?.invalidate, localRoster);
-        else await auth.logout(cookieValues(cookies), realtime?.invalidate);
+        else
+          await auth.logout(
+            cookieValues(cookies),
+            realtime?.invalidate,
+            undefined,
+            realtime?.closeAfterLogout,
+          );
         return {
           status: 204,
           cookies: [cookie(sessionName, "", 0)],

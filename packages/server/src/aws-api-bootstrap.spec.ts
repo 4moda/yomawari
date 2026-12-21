@@ -29,6 +29,7 @@ import {
   createAwsEveClientSecretReader,
   type AwsSsmClient,
 } from "./infrastructure/identity/aws-eve-client-secret.client";
+import type { SocketIndexDynamo } from "./infrastructure/identity/aws-socket-logout.client";
 import { EveSsoClient } from "./infrastructure/identity/eve-sso.client";
 
 const fakeParameterName = "/eve/yomawari/prd/eve-sso-client-secret";
@@ -432,6 +433,7 @@ describe("bootstrapApiLambda", () => {
       refreshToken: null,
     });
     const origin = "https://dev-intel.evetool.space";
+    const query = vi.fn<SocketIndexDynamo["send"]>().mockResolvedValue({ $metadata: {} });
     const send = vi.fn().mockResolvedValue({
       $metadata: {},
       Credentials: {
@@ -451,7 +453,7 @@ describe("bootstrapApiLambda", () => {
         YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN: fakeStorage().config("dev").sessionKeyArn,
         YOMAWARI_WEBSOCKET_API_ID: "a1b2c3d4e5",
       },
-      { ...testDependencies(), socketSts: { send } },
+      { ...testDependencies(), socketSts: { send }, socketIndex: { send: query } },
     );
     expect(JSON.parse((await app(event(AUTH_ME_PATH))).body)).toMatchObject({ eventStream: null });
     const cookie = await loginCookieFor(app, origin);
@@ -468,7 +470,23 @@ describe("bootstrapApiLambda", () => {
     expect(url.host + url.pathname).toBe("dev-intel.evetool.space/ws");
     expect(url.href).not.toContain(cookie.slice(cookie.indexOf("=") + 1));
     expect(send).toHaveBeenCalledTimes(1);
+    let duringCleanup: AuthMeResponse | undefined;
+    query.mockImplementationOnce(async () => {
+      const current = await app(event(AUTH_ME_PATH, { cookies }));
+      duringCleanup = JSON.parse(current.body) as AuthMeResponse;
+      return { $metadata: {} };
+    });
+    const logout = await app(event(AUTH_LOGOUT_PATH, { cookies, method: "DELETE", origin }));
+    expect(logout.statusCode).toBe(204);
+    expect(duringCleanup).toMatchObject({ session: null, eventStream: null });
+    expect(logout.cookies?.[0]).toContain("__Host-yomawari_session=;");
+    const hash = url.searchParams.get("sessionHash");
+    expect(hash).toMatch(/^[a-f0-9]{64}$/);
+    expect(query.mock.calls[0]?.[0].input.ExpressionAttributeValues).toEqual({
+      ":session": { S: `WS#SESSION#${hash ?? ""}` },
+    });
     await app(event(AUTH_LOGOUT_PATH, { cookies, method: "DELETE", origin }));
+    expect(query).toHaveBeenCalledTimes(1);
     expect(JSON.parse((await app(event(AUTH_ME_PATH, { cookies }))).body)).toMatchObject({
       eventStream: null,
     });

@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@aws-crypto/sha256-js": "^5.2.0",
+    "@aws-sdk/client-apigatewaymanagementapi": "^3.1192.0",
     "@aws-sdk/client-dynamodb": "^3.1192.0",
     "@aws-sdk/client-kms": "^3.1192.0",
     "@aws-sdk/client-ssm": "^3.1192.0",

@@ -87,6 +87,22 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@aws-sdk/client-apigatewaymanagementapi@npm:^3.1192.0":
+  version: 3.1194.0
+  resolution: "@aws-sdk/client-apigatewaymanagementapi@npm:3.1194.0"
+  dependencies:
+    "@aws-sdk/core": "npm:^3.982.2"
+    "@aws-sdk/credential-provider-node": "npm:^3.973.2"
+    "@aws-sdk/types": "npm:^3.975.2"
+    "@smithy/core": "npm:^3.43.2"
+    "@smithy/fetch-http-handler": "npm:^5.8.1"
+    "@smithy/node-http-handler": "npm:^4.14.2"
+    "@smithy/types": "npm:^4.21.0"
+    tslib: "npm:^2.6.2"
+  checksum: 10c0/9b48c58b633922a2717b260440643ae1d96c2518f54e9cbd83fea943e76bc282c74c82d1870b956d480c3dc795242b6bf89aebab5cbf5e12bcd9901b68816b34
+  languageName: node
+  linkType: hard
+
 "@aws-sdk/client-cognito-identity@npm:3.1019.0":
   version: 3.1019.0
   resolution: "@aws-sdk/client-cognito-identity@npm:3.1019.0"
@@ -4905,6 +4921,7 @@ __metadata:
   resolution: "@yomawari/server@workspace:packages/server"
   dependencies:
     "@aws-crypto/sha256-js": "npm:^5.2.0"
+    "@aws-sdk/client-apigatewaymanagementapi": "npm:^3.1192.0"
     "@aws-sdk/client-dynamodb": "npm:^3.1192.0"
     "@aws-sdk/client-kms": "npm:^3.1192.0"
     "@aws-sdk/client-ssm": "npm:^3.1192.0"

@@ -141,19 +141,44 @@ describe("SessionUseCase.logOut", () => {
     ]);
   });
 
+  it("awaits cloud cleanup only for the deleted session even if cleanup fails", async () => {
+    const sessions = fakeSessions();
+    const revoke = vi.fn<EveSso["revoke"]>().mockResolvedValue(undefined);
+    const observed: { exists: boolean; revoked: boolean }[] = [];
+    const cleanup = vi.fn((id: SessionId) => {
+      observed.push({ exists: sessions.saved.has(id), revoked: revoke.mock.calls.length > 0 });
+      return Promise.reject(new Error("Synthetic socket error"));
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const usecase = new SessionUseCase(sessions, secrets, fakeSso(revoke), null, during);
+    await usecase.logOut("other", undefined, cleanup);
+    expect(cleanup).not.toHaveBeenCalled();
+    await usecase.logOut("secret-1", undefined, cleanup);
+    await usecase.logOut("secret-1", undefined, cleanup);
+    expect(cleanup).toHaveBeenCalledExactlyOnceWith(secrets.idOf("secret-1"));
+    expect(observed).toEqual([{ exists: false, revoked: false }]);
+    expect(revoke).toHaveBeenCalledExactlyOnceWith("refresh-1");
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "Post-logout cleanup failed (event=session_cleanup_failed)",
+    );
+  });
+
   it("propagates an actual deletion failure without closing the session or revoking", async () => {
     const sessions = fakeSessions();
     vi.spyOn(sessions, "takeForLogout").mockRejectedValue(new Error("delete failed"));
     const onEnd = vi.fn();
+    const cleanup = vi.fn<() => Promise<void>>();
     const revoke = vi.fn<EveSso["revoke"]>(() => Promise.resolve());
     await expect(
       new SessionUseCase(sessions, secrets, fakeSso(revoke), null, during).logOut(
         "secret-1",
         onEnd,
+        cleanup,
       ),
     ).rejects.toThrow("delete failed");
     expect(sessions.saved.size).toBe(1);
     expect(onEnd).not.toHaveBeenCalled();
+    expect(cleanup).not.toHaveBeenCalled();
     expect(revoke).not.toHaveBeenCalled();
   });
 

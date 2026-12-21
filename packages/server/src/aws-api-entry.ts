@@ -16,8 +16,10 @@ import {
   type AwsSsmClient,
 } from "./infrastructure/identity/aws-eve-client-secret.client";
 
+import type { SocketIndexDynamo } from "./infrastructure/identity/aws-socket-logout.client";
+
 interface ApiAwsClients {
-  readonly dynamo: AwsStorageConfig["dynamo"];
+  readonly dynamo: AwsStorageConfig["dynamo"] & SocketIndexDynamo;
   readonly kms: AwsStorageConfig["kms"];
   readonly ssm: AwsSsmClient;
 }
@@ -82,7 +84,13 @@ async function initialize(env: Env, createClients: (region: string) => ApiAwsCli
     client: clients.ssm,
   });
   const [starMap, version] = await Promise.all([loadPackagedMap(), loadRelease()]);
-  return bootstrapApiLambda(env, { starMap, version, registerStorage, readEveClientSecret });
+  return bootstrapApiLambda(env, {
+    starMap,
+    version,
+    registerStorage,
+    readEveClientSecret,
+    socketIndex: clients.dynamo,
+  });
 }
 
 function required(env: Env, key: string): string {

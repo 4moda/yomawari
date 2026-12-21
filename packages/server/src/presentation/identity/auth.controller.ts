@@ -216,12 +216,13 @@ export class AuthController {
     cookies: AuthCookieValues,
     onEnd?: (id: SessionId) => void,
     localRoster?: LocalAccountRoster,
+    afterRemoved?: (id: SessionId) => Promise<void>,
   ): Promise<void> {
     if (localRoster && cookies.session !== undefined) {
       const session = await this.sessions.current(cookies.session);
       if (session !== null) await localRoster.revoke(session.id);
     }
-    await this.sessions.logOut(cookies.session ?? null, onEnd);
+    await this.sessions.logOut(cookies.session ?? null, onEnd, afterRemoved);
   }
 }
 

@@ -45,7 +45,11 @@ export class SessionUseCase {
    * Deletes the session and revokes its refresh token at CCP, if it has one. The revocation is
    * best effort: a failure is logged and the logout still counts.
    */
-  async logOut(secret: string | null, onEnd?: (id: SessionId) => void): Promise<void> {
+  async logOut(
+    secret: string | null,
+    onEnd?: (id: SessionId) => void,
+    afterRemoved?: (id: SessionId) => Promise<void>,
+  ): Promise<void> {
     if (secret === null) return;
     const id = this.secrets.idOf(secret);
     const sso = this.sso;
@@ -55,6 +59,13 @@ export class SessionUseCase {
     this.esiTokens?.evict(id);
     onEnd?.(id);
     if (readRefreshToken === null || sso === null) return;
+    if (afterRemoved) {
+      try {
+        await afterRemoved(id);
+      } catch {
+        console.warn("Post-logout cleanup failed (event=session_cleanup_failed)");
+      }
+    }
     let refreshToken: string | null;
     try {
       refreshToken = await readRefreshToken();
