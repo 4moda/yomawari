@@ -114,6 +114,7 @@ export interface ApiRouteOptions {
   readonly localRoster?: LocalAccountRoster;
   readonly localAccountSettings?: true;
   readonly realtime?: {
+    readonly fileCookies?: (expiresAt: number) => Promise<Readonly<Record<string, string>>>;
     readonly issue: NonNullable<Parameters<AuthController["me"]>[1]>;
     readonly invalidate?: NonNullable<Parameters<AuthController["logout"]>[1]>;
     readonly closeAfterLogout?: NonNullable<Parameters<AuthController["logout"]>[3]>;
@@ -197,6 +198,18 @@ export function createSessionRoutes(
   const loginName = `${prefix}yomawari_login`;
   const addName = `${prefix}yomawari_add_character`;
   const sessionName = `${prefix}yomawari_session`;
+  async function fileCookies(expiresAt: number): Promise<ApiCookie[]> {
+    if (!realtime?.fileCookies) return [];
+    const until = Math.min(expiresAt, Date.now() + 86_400_000);
+    const values = await realtime.fileCookies(until);
+    return Object.entries(values).map(([name, value]) => ({
+      name,
+      value,
+      path: "/killmails/v1/",
+      secure: true,
+      maxAgeSeconds: Math.max(0, Math.floor((until - Date.now()) / 1000)),
+    }));
+  }
   const cookie = (name: string, value: string, maxAgeSeconds: number): ApiCookie => ({
     name,
     value,
@@ -277,6 +290,7 @@ export function createSessionRoutes(
         const set = [cookie(loginName, "", 0)];
         if (result.session !== null) {
           set.push(cookie(sessionName, result.session.secret, result.session.maxAgeSeconds));
+          set.push(...(await fileCookies(Date.now() + result.session.maxAgeSeconds * 1000)));
         }
         return { status: 302, location: result.redirect, cookies: set, noStore: true };
       },
@@ -297,6 +311,7 @@ export function createSessionRoutes(
           ? await auth.me(cookieValues(cookies), issue, localRoster)
           : await auth.me(cookieValues(cookies), issue);
         const set = clearSession ? [cookie(sessionName, "", 0)] : [];
+        set.push(...(await fileCookies(body.session ? Date.parse(body.session.expiresAt) : 0)));
         return { status: 200, body, cookies: set, noStore: true };
       },
     },
@@ -318,7 +333,7 @@ export function createSessionRoutes(
           );
         return {
           status: 204,
-          cookies: [cookie(sessionName, "", 0)],
+          cookies: [cookie(sessionName, "", 0), ...(await fileCookies(0))],
           noStore: true,
         };
       },

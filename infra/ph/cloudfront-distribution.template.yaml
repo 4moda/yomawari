@@ -104,6 +104,15 @@ Resources:
             S3OriginConfig:
               OriginAccessIdentity: ""
           - !If
+            - IsDev
+            - Id: feed
+              DomainName: !Ref WebBucketRegionalDomainName
+              OriginPath: /feed/yomawari/dev/files
+              OriginAccessControlId: !GetAtt WebOac.Id
+              S3OriginConfig:
+                OriginAccessIdentity: ""
+            - !Ref AWS::NoValue
+          - !If
             - HasHttpApiOrigin
             - Id: http-api
               DomainName: !Ref HttpApiOriginDomainName
@@ -138,6 +147,19 @@ Resources:
                 FunctionAssociations:
                   - EventType: viewer-request
                     FunctionARN: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/eve-yomawari-${Phase}-api-viewer-gate"
+              - !Ref AWS::NoValue
+            - !If
+              - IsDev
+              - PathPattern: /killmails/v1/*
+                TargetOriginId: feed
+                ViewerProtocolPolicy: https-only
+                AllowedMethods: [GET, HEAD]
+                CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+                # eve-yomawari-dev-feed. Only the dev API holds the signing key.
+                TrustedKeyGroups: [a999f5ea-7fd4-48e5-a08f-dae33a717fdb]
+                FunctionAssociations:
+                  - EventType: viewer-request
+                    FunctionARN: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/${ViewerGateFunctionName}"
               - !Ref AWS::NoValue
             - PathPattern: /api/*
               TargetOriginId: http-api

@@ -3,6 +3,7 @@ import { createOriginProofGuard, originProofHeaderName } from "./aws-origin-proo
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { KMSClient } from "@aws-sdk/client-kms";
 import { SSMClient } from "@aws-sdk/client-ssm";
+import { createDevFileCookies } from "./infrastructure/identity/aws-file-cookies.client";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { bootstrapApiLambda } from "./aws-api-bootstrap";
@@ -91,6 +92,7 @@ async function initialize(env: Env, createClients: (region: string) => ApiAwsCli
     registerStorage,
     readEveClientSecret,
     socketIndex: clients.dynamo,
+    ...(phase === "dev" ? { fileCookies: createDevFileCookies(clients.ssm) } : {}),
   });
 }
 
