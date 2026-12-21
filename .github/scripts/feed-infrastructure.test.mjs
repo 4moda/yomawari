@@ -140,6 +140,14 @@ test("Scheduler and fanout remain disabled with Scheduler invoking only its dedi
     RetryPolicy: { MaximumEventAgeInSeconds: 60, MaximumRetryAttempts: 0 },
   });
   assert.ok(schedule.Rules.FeedNameMatchesPhase);
+  assert.equal(schedule.Resources.FeedSchedule.Properties.Name, "read-feed");
+  assert.deepEqual(schedule.Resources.FeedSchedule.Properties.GroupName, {
+    Ref: "FeedScheduleGroup",
+  });
+  assert.deepEqual(schedule.Outputs.FeedScheduleArn.Value, {
+    "Fn::Sub":
+      "arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${FeedScheduleGroup}/read-feed",
+  });
   assert.equal(fanout.Parameters.EnableFanout.Default, "false");
   assert.deepEqual(fanout.Resources.FanoutConsumer.Properties.Enabled, {
     "!If": ["PollFanoutQueue", true, false],

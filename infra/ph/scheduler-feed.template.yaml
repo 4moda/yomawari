@@ -63,4 +63,5 @@ Resources:
 Outputs:
   FeedScheduleArn:
     Value:
-      Fn::GetAtt: [FeedSchedule, Arn]
+      # GetAtt looks up read-feed in the default group instead of this Phase's group.
+      Fn::Sub: arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${FeedScheduleGroup}/read-feed

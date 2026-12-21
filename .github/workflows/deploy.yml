@@ -884,6 +884,7 @@ jobs:
           region: ap-northeast-1
           role-arn: *ws-role
           resource-types: '["AWS::Lambda::Function","AWS::Lambda::EventSourceMapping","AWS::Logs::LogGroup"]'
+          keep-parameters: '["EnableFanout"]'
           template-file: infra/ph/lambda-function-fanout.template.yaml
           parameters-file: ${{ runner.temp }}/ws-fanout.json
           create-tags: *ws-tags
