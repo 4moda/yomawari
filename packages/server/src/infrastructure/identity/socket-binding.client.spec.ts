@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
-import { socketBinding } from "./socket-binding";
+import { socketBinding } from "./socket-binding.client";
 describe("session-bound WebSocket tickets", () => {
   const session = {
     characterId: toCharacterId(42),
