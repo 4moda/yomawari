@@ -45,7 +45,7 @@ test("Feed uses only the verified release ZIP and a digest-bound published live 
     S3Bucket: ref("ArtifactsBucketName"),
     S3Key: ref("ApiPackageS3Key"),
   });
-  assert.equal(fn.Handler, "index.feed");
+  assert.equal(fn.Handler, "feed.feed");
   assert.equal(fn.Runtime, "nodejs26.x");
   assert.deepEqual(fn.Architectures, ["arm64"]);
   assert.deepEqual(feed.Resources.FeedVersion.Properties, {

@@ -12,7 +12,8 @@ it("pins the reader state at staging and restores it into an independent reader"
     state.markSequenceAsked(12345);
     await generations.stage("one", state, [], []);
     state.markSequenceAsked(99999);
-    const bytes = stage.mock.calls[0]![2];
+    const bytes = stage.mock.calls[0]?.[2];
+    if (!bytes) throw new Error("Missing staged checkpoint");
     vi.spyOn(files, "readCheckpoint").mockResolvedValue(bytes);
     const restored = await generations.takeState("one");
     try {

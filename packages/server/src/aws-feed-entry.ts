@@ -2,7 +2,7 @@ import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { S3Client } from "@aws-sdk/client-s3";
 import { PublishCommand, SNSClient, type PublishCommandOutput } from "@aws-sdk/client-sns";
 import { PrepareKillmailFiles } from "./application/activity/prepare-killmail-files.usecase";
-import { collectFeed, type FeedContext } from "./handler/aws-feed.handler";
+import { collectFeed, type FeedContext } from "./infrastructure/activity/feed-collector.client";
 import { DynamoFeedCheckpointRepository } from "./infrastructure/activity/dynamo-feed-checkpoint.repository";
 import {
   DynamoFeedReadBudgetRepository,

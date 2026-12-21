@@ -557,7 +557,7 @@ jobs:
           [[ "$DIGEST" == "$(openssl dgst -sha256 -binary "$zip" | openssl base64 -A)" ]]
           dir="$RUNNER_TEMP/http-bundle"
           mkdir "$dir"
-          for file in index.mjs universe.json release.txt; do unzip -p "$zip" "$file" >"$dir/$file"; done
+          for file in feed.mjs index.mjs universe.json release.txt; do unzip -p "$zip" "$file" >"$dir/$file"; done
           docker run --rm --network none --read-only --cap-drop ALL --security-opt=no-new-privileges \
             --user 65534:65534 --pids-limit 64 --memory 512m --tmpfs /tmp:rw,noexec,nosuid,size=16m \
             -e AWS_EC2_METADATA_DISABLED=true -e YOMAWARI_SMOKE_PHASE="$PHASE" -e YOMAWARI_SMOKE_BUNDLE_DIR=/bundle \

@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { collectFeed, type FeedDependencies } from "./aws-feed.handler";
+import { collectFeed, type FeedDependencies } from "./feed-collector.client";
 
 it("does not even load a checkpoint when the invocation cannot finish a publication", async () => {
   const load = vi.fn();

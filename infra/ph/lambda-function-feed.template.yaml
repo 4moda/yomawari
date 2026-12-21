@@ -38,7 +38,7 @@ Resources:
     Properties:
       FunctionName: !Sub eve-yomawari-${Phase}-feed
       Role: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-${Phase}-lambda-feed
-      Handler: index.feed
+      Handler: feed.feed
       Runtime: nodejs26.x
       Architectures: [arm64]
       Code: { S3Bucket: !Ref ArtifactsBucketName, S3Key: !Ref ApiPackageS3Key }

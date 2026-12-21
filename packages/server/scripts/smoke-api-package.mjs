@@ -39,18 +39,24 @@ if (unpackedPath === unpacked.path) {
   });
   assert.equal(extracted.status, 0, "Could not extract the API ZIP.");
 }
-assert.deepEqual((await readdir(unpackedPath)).sort(), [
+const requireFeed = unpackedPath === unpacked.path || process.env["YOMAWARI_SMOKE_FEED"] === "true";
+const files = (await readdir(unpackedPath)).sort();
+if (requireFeed) {
+  assert.ok(files.includes("feed.mjs"), "API bundle is missing the Feed collector export.");
+  const { feed } = await import(pathToFileURL(join(unpackedPath, "feed.mjs")).href);
+  assert.equal(typeof feed, "function");
+}
+assert.deepEqual(files, [
+  ...(requireFeed ? ["feed.mjs"] : []),
   "index.mjs",
   "release.txt",
   "universe.json",
 ]);
 const release = (await readFile(join(unpackedPath, "release.txt"), "utf8")).trim();
-const { handler, createApiLambdaHandler, fanout, websocketHandler, feed } = await import(
+const { handler, createApiLambdaHandler, fanout, websocketHandler } = await import(
   pathToFileURL(join(unpackedPath, "index.mjs")).href
 );
 assert.equal(typeof handler, "function");
-if (unpackedPath === unpacked.path || process.env["YOMAWARI_SMOKE_FEED"] === "true")
-  assert.equal(typeof feed, "function", "API bundle is missing the Feed collector export.");
 const requireWebSocket = process.env["YOMAWARI_SMOKE_WEBSOCKET"] === "true";
 // Older HTTP-only releases remain deployable when WebSocket has not been prepared.
 if (unpackedPath === unpacked.path || requireWebSocket) {
