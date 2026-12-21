@@ -84,3 +84,29 @@ test("CreateApi requires the exact name and tags, with only its literal pre-ID t
     "aws:ResourceTag/Phase": ref("Phase"),
   });
 });
+
+test("CreateStage can tag only the pinned HTTP API's stage collection", () => {
+  const stage = role.Resources.HttpStageCreationTaggingPolicy;
+  assert.equal(stage.Type, "AWS::IAM::RolePolicy");
+  assert.deepEqual(role.Conditions[stage.Condition], {
+    "!And": [
+      { "!Condition": "CreateInfrastructureExecutionRole" },
+      { "!Condition": "HasHttpApiId" },
+    ],
+  });
+  assert.deepEqual(role.Conditions.HasHttpApiId, {
+    "!Not": [{ "!Equals": [ref("HttpApiId"), ""] }],
+  });
+  assert.deepEqual(stage.Properties.RoleName, ref("InfrastructureExecutionRole"));
+  assert.deepEqual(stage.Properties.PolicyDocument.Statement, [
+    {
+      Effect: "Allow",
+      Action: "apigateway:TagResource",
+      Resource: {
+        "!Sub": "arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis/${HttpApiId}/stages",
+      },
+    },
+  ]);
+  assert.deepEqual(stage.Metadata["cfn-lint"].config.ignore_checks, ["W3037"]);
+  assert.equal(role.Resources.InfrastructureExecutionRole.Metadata?.["cfn-lint"], undefined);
+});
