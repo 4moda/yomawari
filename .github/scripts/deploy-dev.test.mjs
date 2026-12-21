@@ -15,13 +15,17 @@ const step = (job, idOrName) => {
   return matches[0];
 };
 
-test("the Function template owns Tokyo Phase concurrency without a parameter or fallback", async () => {
+test("the Function template owns Tokyo Phase concurrency and memory without a parameter or fallback", async () => {
   const template = parse(
     await readFile(
       new URL("../../infra/ph/lambda-function-api.template.yaml", import.meta.url),
       "utf8",
     ),
   );
+  assert.deepEqual(template.Conditions.IsDev, { "Fn::Equals": [{ Ref: "Phase" }, "dev"] });
+  assert.deepEqual(template.Resources.ApiFunction.Properties.MemorySize, {
+    "Fn::If": ["IsDev", 256, 512],
+  });
   assert.deepEqual(template.Mappings.ApiReservedConcurrency, {
     "ap-northeast-1": { dev: "5", prd: "10" },
   });

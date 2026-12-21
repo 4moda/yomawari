@@ -81,6 +81,10 @@ Rules:
                 - Fn::Equals: [{ Ref: DynamoDbTableName }, "eve-yomawari-prd-table"]
         AssertDescription: The DynamoDB TableName output must match the selected Phase.
 
+Conditions:
+  IsDev:
+    Fn::Equals: [{ Ref: Phase }, "dev"]
+
 Resources:
   # Pre-created CloudWatch Logs group for eve-yomawari-${Phase}-api (B6 #183 /
   # B2 #179, Lambda-specific exception co-located in this template; see
@@ -179,7 +183,8 @@ Resources:
           Ref: ArtifactsBucketName
         S3Key:
           Ref: ApiPackageS3Key
-      MemorySize: 512
+      MemorySize:
+        Fn::If: [IsDev, 256, 512]
       Timeout: 25
       ReservedConcurrentExecutions:
         Fn::FindInMap: [ApiReservedConcurrency, { Ref: "AWS::Region" }, { Ref: Phase }]
