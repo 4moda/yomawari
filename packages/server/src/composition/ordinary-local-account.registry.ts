@@ -247,7 +247,7 @@ export function createOrdinaryLocalAccount(
         body: {
           loginAvailable: true,
           rosterAvailable: true,
-          ...(issueStream ? { eventStream: issueStream(session) } : {}),
+          ...(issueStream ? { eventStream: await issueStream(session) } : {}),
           session: {
             characterId: session.characterId,
             characterName: session.characterName,
