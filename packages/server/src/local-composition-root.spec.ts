@@ -1,3 +1,4 @@
+import { gunzipSync } from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmdirSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -1364,6 +1365,31 @@ function browserLogout(app: App, browser: string) {
     headers: { Cookie: browser, Origin: WEB },
   });
 }
+
+it("serves an empty history only for authenticated requests to known systems before the first write", async () => {
+  const { app } = setup("ordinary");
+  const path = "/killmails/v1/systems/" + String(WEST) + "/history.json";
+  expect((await app.request(path)).status).toBe(401);
+  const headers = { Cookie: await login(app, "alpha") };
+  const response = await app.request(path, { headers });
+  expect(response.status).toBe(200);
+  expect(JSON.parse(gunzipSync(Buffer.from(await response.arrayBuffer())).toString())).toEqual({
+    v: 1,
+    systemId: WEST,
+    updatedAt: expect.any(String),
+    names: {},
+    tickers: {},
+    killmails: [],
+  });
+  const etag = response.headers.get("ETag");
+  expect(
+    (await app.request(path, { headers: { ...headers, "If-None-Match": etag ?? "" } })).status,
+  ).toBe(304);
+  expect((await app.request("/killmails/v1/systems/999/history.json", { headers })).status).toBe(
+    404,
+  );
+  expect((await app.request("/killmails/v1/latest.json", { headers })).status).toBe(404);
+});
 
 describe("ordinary single-browser logout", () => {
   it("ends only the requesting preview browser, invalidates its Add, and drops its delayed private results", async () => {

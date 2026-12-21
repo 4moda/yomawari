@@ -114,6 +114,6 @@ export function openLocalFeed(container: Container, persistentPath: string | nul
     }
   }
   const state = new R2z2StateRepository(":memory:");
-  registerLocalFeed(container, state);
+  registerLocalFeed(container, state, persistentPath !== null);
   return { state, feed: null };
 }

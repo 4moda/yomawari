@@ -58,7 +58,7 @@ paths:
         - { name: systemId, in: path, required: true, schema: { type: integer } }
       responses:
         "200":
-          description: ok
+          description: A known system has an empty history until the first history write.
           headers:
             Cache-Control: { $ref: "#/components/headers/HistoryCache" }
             ETag: { schema: { type: string } }
@@ -67,7 +67,7 @@ paths:
         "304": { $ref: "#/components/responses/NotModified" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { description: "Cloud only: no valid signed cookie", x-cloud-only: true }
-        "404": { description: "No killmail of this system has been copied yet" }
+        "404": { description: "Unknown system" }
 components:
   securitySchemes:
     session:
@@ -223,7 +223,7 @@ components:
             updatedAt: { type: string, format: date-time }
             killmails:
               type: array
-              description: The newest first by occurredAt, one per ID. 100 or more (a setting)
+              description: Newest first by occurredAt, one per ID. Empty until the first history write.
               items: { $ref: "#/components/schemas/PublishedKillmail" }
     ApiError:
       x-group: envelope
