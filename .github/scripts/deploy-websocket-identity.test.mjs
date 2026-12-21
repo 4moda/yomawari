@@ -10,6 +10,7 @@ const workflow = parse(await readFile(new URL("../workflows/deploy.yml", import.
 const identity = workflow.jobs.websocket_identity;
 const apply = identity.steps.find((step) => step.id === "identity");
 const lease = identity.steps.find((step) => step.id === "lease");
+const report = identity.steps.find((step) => step.name === "Report WebSocket API ID");
 
 test("the existing Deploy only bootstraps an unpinned identity with the owner lease", () => {
   assert.deepEqual(Object.keys(workflow.on.workflow_dispatch.inputs), ["phase", "release_tag"]);
@@ -59,6 +60,9 @@ test("the existing Deploy only bootstraps an unpinned identity with the owner le
   assert.equal(apply.with["resource-types"], '["AWS::ApiGatewayV2::Api"]');
   assert.equal(apply.with["template-file"], "infra/ph/apigateway-websocket.template.yaml");
   assert.equal(apply.with.operation, undefined);
+  // GitHub can evaluate step env before skipping it. Empty output must remain just a string.
+  assert.equal(report.if, apply.if);
+  assert.deepEqual(report.env, { STACK_OUTPUTS: "${{ steps.identity.outputs.stack-outputs }}" });
 });
 
 const bash =
@@ -130,6 +134,61 @@ ${lease.run}`,
             parameters && JSON.parse(parameters),
             expected === "active" ? [{ ParameterKey: "Phase", ParameterValue: phase }] : "",
           );
+        }
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "an active identity report requires a matching ID and native host before writing any summary",
+  { skip: available.status !== 0 && "requires Git Bash, jq and GNU date" },
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), "yomawari-ws-report-"));
+    try {
+      const script = join(dir, "run.sh");
+      const summary = join(dir, "summary");
+      await writeFile(script, report.run);
+      const id = "a1b2c3d4e5";
+      const valid = {
+        WebSocketApiId: id,
+        WebSocketOriginDomainName: `${id}.execute-api.ap-northeast-1.amazonaws.com`,
+      };
+      for (const phase of ["dev", "prd"]) {
+        for (const [outputs, success] of [
+          ["", false],
+          ["malformed", false],
+          [`{}\n${JSON.stringify(valid)}`, false],
+          [JSON.stringify({ ...valid, WebSocketApiId: 1234567890 }), false],
+          [JSON.stringify({ ...valid, WebSocketOriginDomainName: "other.example" }), false],
+          [JSON.stringify(valid), true],
+        ]) {
+          await writeFile(summary, "");
+          const result = spawnSync(
+            bash,
+            ["--noprofile", "--norc", "-eo", "pipefail", script.replaceAll("\\", "/")],
+            {
+              encoding: "utf8",
+              timeout: 10_000,
+              env: {
+                ...process.env,
+                PHASE: phase,
+                AWS_REGION: "ap-northeast-1",
+                STACK_OUTPUTS: outputs,
+                GITHUB_STEP_SUMMARY: summary.replaceAll("\\", "/"),
+              },
+            },
+          );
+          const reported = await readFile(summary, "utf8");
+          if (success) {
+            assert.equal(result.status, 0, result.stderr);
+            assert.ok(reported.includes(`Prepared ${phase} WebSocket identity \`${id}\`.`));
+          } else {
+            assert.notEqual(result.status, 0);
+            assert.equal(reported, "");
+          }
         }
       }
     } finally {
