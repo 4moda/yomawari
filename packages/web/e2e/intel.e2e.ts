@@ -135,7 +135,7 @@ test("shares standing between Feed and Intel without idle or warm reconnect read
       return;
     }
     currentCalls++;
-    if (currentCalls > 2) await reconnect;
+    if (currentCalls > 1) await reconnect;
     await route.continue();
   });
   await page.route("**/api/v1/characters/*/settings", (route) =>
@@ -182,7 +182,7 @@ test("shares standing between Feed and Intel without idle or warm reconnect read
   await expect(enemy).toBeVisible();
   await expect(friend).toHaveCount(0);
   expect(sockets).toBe(1);
-  expect(currentCalls).toBe(2); // Initial auth render and the existing socket ticket request.
+  expect(currentCalls).toBe(1); // The initial login response includes the socket ticket.
 
   await expect.poll(() => standingResponses).toBe(1);
   for (let i = 0; i < 6; i++) {
@@ -191,7 +191,7 @@ test("shares standing between Feed and Intel without idle or warm reconnect read
   }
   await expect(friend).toHaveCount(0);
   expect(standingResponses).toBe(1);
-  expect(currentCalls).toBe(2); // No polling even past the previous cadence and ticket expiry.
+  expect(currentCalls).toBe(1); // No polling even past the previous cadence and ticket expiry.
 
   if (!closeSocket) throw new Error("No socket to disconnect");
   try {
@@ -199,7 +199,7 @@ test("shares standing between Feed and Intel without idle or warm reconnect read
     await expect(friend).toBeVisible();
     await expect(enemy).toBeVisible(); // The browser-local reports remain accessible.
     await page.clock.fastForward(1_000);
-    await expect.poll(() => currentCalls).toBe(3);
+    await expect.poll(() => currentCalls).toBe(2);
   } finally {
     resumeHandshake();
   }
@@ -207,19 +207,19 @@ test("shares standing between Feed and Intel without idle or warm reconnect read
   await expect(friend).toHaveCount(0);
   await expect(enemy).toBeVisible();
   expect(standingResponses).toBe(1);
-  expect(currentCalls).toBe(3);
+  expect(currentCalls).toBe(2);
   // A continuously open socket beyond the 24h age does not silently start a fetch.
   await page.clock.fastForward(24 * 60 * 60_000);
   await expect(enemy).toHaveCount(0);
   expect(standingResponses).toBe(1);
-  expect(currentCalls).toBe(3);
+  expect(currentCalls).toBe(2);
 
   // The next actual reconnect is a new demand, so only now are standings downloaded again.
   await closeSocket();
   await page.clock.fastForward(1_000);
   await expect.poll(() => sockets).toBe(3);
   await expect.poll(() => standingResponses).toBe(2);
-  expect(currentCalls).toBe(4);
+  expect(currentCalls).toBe(3);
 });
 
 test("intel logs stay on this browser, also after a reload (server mocked)", async ({ page }) => {
