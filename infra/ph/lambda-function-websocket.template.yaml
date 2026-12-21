@@ -1,0 +1,71 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Session admission and cleanup only. A versioned receive-only WebSocket Lambda from the same verified API ZIP.
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues: [dev, prd]
+  ArtifactsBucketName:
+    Type: String
+    MinLength: 3
+    MaxLength: 63
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+  ApiPackageS3Key:
+    Type: String
+    AllowedPattern: '^yomawari/releases/[A-Za-z0-9][A-Za-z0-9._-]*/api\.zip$'
+  CodeSha256:
+    Type: String
+    Description: Base64 digest of the verified ZIP, checked by Lambda on version publication.
+    AllowedPattern: "^[A-Za-z0-9+/]{43}=$"
+
+Mappings:
+  ReservedConcurrency:
+    ap-northeast-1: { dev: "5", prd: "10" }
+
+Resources:
+  Logs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/eve-yomawari-${Phase}-websocket"
+      RetentionInDays: 14
+      Tags:
+        - { Key: Owner, Value: eve }
+        - { Key: Service, Value: yomawari }
+        - { Key: Phase, Value: !Ref Phase }
+  Function:
+    Type: AWS::Lambda::Function
+    DependsOn: Logs
+    Properties:
+      FunctionName: !Sub "eve-yomawari-${Phase}-websocket"
+      Role: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-${Phase}-websocket-role"
+      Handler: index.websocketHandler
+      Runtime: nodejs26.x
+      Architectures: [arm64]
+      Code: { S3Bucket: !Ref ArtifactsBucketName, S3Key: !Ref ApiPackageS3Key }
+      Environment:
+        Variables:
+          YOMAWARI_PHASE: !Ref Phase
+      Timeout: 15
+      MemorySize: 256
+      ReservedConcurrentExecutions: !FindInMap [ReservedConcurrency, !Ref "AWS::Region", !Ref Phase]
+      Tags:
+        - { Key: Owner, Value: eve }
+        - { Key: Service, Value: yomawari }
+        - { Key: Phase, Value: !Ref Phase }
+  Version:
+    Type: AWS::Lambda::Version
+    Properties:
+      FunctionName: !Ref Function
+      CodeSha256: !Ref CodeSha256
+  Live:
+    Type: AWS::Lambda::Alias
+    Properties:
+      Name: live
+      FunctionName: !Ref Function
+      FunctionVersion: !GetAtt Version.Version
+Outputs:
+  WebSocketFunctionArn:
+    Value: !GetAtt Function.Arn
+  WebSocketLiveAliasArn:
+    Value: !Ref Live

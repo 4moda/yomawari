@@ -124,3 +124,5 @@ async function loadRelease(): Promise<string> {
 
 /** ZIP-root index.mjs export used by the template's index.handler. */
 export const handler = createApiLambdaHandler(process.env);
+
+export { websocketHandler } from "./aws-websocket-entry";

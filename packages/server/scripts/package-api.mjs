@@ -35,6 +35,8 @@ if (Array.isArray(output) || !("output" in output))
 const [entry, ...others] = output.output;
 if (!entry || entry.type !== "chunk" || entry.fileName !== "index.mjs" || others.length)
   throw new Error("Expected exactly one index.mjs API Lambda module.");
+if (!entry.exports.includes("websocketHandler"))
+  throw new Error("Missing WebSocket Lambda ZIP entry.");
 await writeFile(new URL("index.mjs", staging), entry.code);
 const universe = await readFile(new URL("../../../data/universe.json", import.meta.url), "utf8");
 await writeFile(new URL("universe.json", staging), universe.replace(/\r\n/g, "\n"));

@@ -81,6 +81,11 @@ channels:
             v: { type: integer, description: The message version the client reads. Signed }
             characterId: { type: integer, description: "Cloud only, signed" }
             sessionHash: { type: string, description: "Cloud only, signed" }
+            binding:
+              {
+                type: string,
+                description: "Cloud only, signed digest of session identity, lifetime and scopes",
+              }
             ticket: { type: string, description: Local only }
             X-Amz-Algorithm:
               { type: string, description: "Cloud only, with the other X-Amz-* parameters" }

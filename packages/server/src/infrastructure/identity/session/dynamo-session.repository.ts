@@ -87,11 +87,7 @@ export class DynamoSessionRepository implements SessionRepository {
   }
 
   private async readStored(id: SessionId) {
-    const key = sessionKey(id);
-    const { Item: item } = await this.client.send(
-      new GetItemCommand({ TableName: this.table, Key: key, ConsistentRead: true }),
-    );
-    return item ? decodeItem(key, item) : null;
+    return readStoredSession(this.client, this.table, id);
   }
 
   private async readToken(body: SessionBody): Promise<string | null> {
@@ -204,6 +200,32 @@ export class DynamoSessionRepository implements SessionRepository {
       throw new Error(FAILED);
     }
   }
+}
+/** Admission needs a consistent metadata snapshot and version, never token decryption. */
+export async function readConnectionSession(
+  client: { send(command: GetItemCommand): Promise<GetItemCommandOutput> },
+  table: string,
+  id: SessionId,
+) {
+  const found = await readStoredSession(client, table, id);
+  return found ? { session: metadata(id, found.body), version: found.version } : null;
+}
+async function readStoredSession(
+  client: { send(command: GetItemCommand): Promise<GetItemCommandOutput> },
+  table: string,
+  id: SessionId,
+) {
+  const key = sessionKey(id);
+  const { Item: item } = await client.send(
+    new GetItemCommand({
+      TableName: table,
+      Key: key,
+      ConsistentRead: true,
+      ProjectionExpression: "pk, sk, #shape, #body, #ttl, #version",
+      ExpressionAttributeNames: names,
+    }),
+  );
+  return item ? decodeItem(key, item) : null;
 }
 class ConditionalConflict extends Error {}
 function metadata(id: SessionId, body: SessionBody): SessionMetadata {
