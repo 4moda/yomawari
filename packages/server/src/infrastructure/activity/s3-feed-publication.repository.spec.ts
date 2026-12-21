@@ -23,7 +23,7 @@ type MockS3Response = HeadObjectCommandOutput & {
   Body?: { transformToWebStream(): ReadableStream<Uint8Array> };
 };
 
-function mockS3() {
+function mockS3(headError?: Error) {
   const rows = new Map<
     string,
     { bytes: Uint8Array; metadata?: Record<string, string>; etag: string }
@@ -50,6 +50,7 @@ function mockS3() {
         });
         return Promise.resolve({ $metadata: {} });
       }
+      if (command instanceof HeadObjectCommand && headError) return Promise.reject(headError);
       if (!old)
         return Promise.reject(
           Object.assign(new Error("Missing test object"), { name: "Forbidden" }),
@@ -124,6 +125,33 @@ describe("private S3 Feed publication", () => {
         Metadata: { generation },
       })),
     );
+  });
+
+  it.each([403, 404])(
+    "only creates on an unnamed HEAD %i and cannot overwrite",
+    async (httpStatusCode) => {
+      const { repo, send } = mockS3(
+        Object.assign(new Error(), { name: "Unknown", $metadata: { httpStatusCode } }),
+      );
+      await repo.stage(generation, { kind: "latest" }, gzip);
+      await repo.publishLatest(generation);
+      expect(send.mock.calls.at(-1)?.[0].input).toMatchObject({ IfNoneMatch: "*" });
+      await expect(repo.publishLatest(generation)).rejects.toMatchObject({
+        name: "PreconditionFailed",
+      });
+    },
+  );
+
+  it("propagates a transient HEAD error without attempting to write", async () => {
+    const error = Object.assign(new Error(), {
+      name: "Unknown",
+      $metadata: { httpStatusCode: 503 },
+    });
+    const { repo, send } = mockS3(error);
+    await repo.stage(generation, { kind: "latest" }, gzip);
+    send.mockClear();
+    await expect(repo.publishLatest(generation)).rejects.toBe(error);
+    expect(send.mock.calls.some(([command]) => command instanceof PutObjectCommand)).toBe(false);
   });
 
   it("skips the same published generation and conditionally replaces the observed older file", async () => {

@@ -216,9 +216,20 @@ export class S3FeedPublicationRepository implements StagedFeedFiles {
     } catch (error) {
       // With no ListBucket, a missing object can be 403. Only try a create-only
       // write in either case; never translate a denied HEAD into an overwrite.
+      if (!(error instanceof Error)) throw error;
+      // S3 can send a bodyless HEAD error that the SDK names "Unknown".
+      const metadata = "$metadata" in error ? error.$metadata : undefined;
+      const status =
+        metadata && typeof metadata === "object" && "httpStatusCode" in metadata
+          ? metadata.httpStatusCode
+          : undefined;
       if (
-        error instanceof Error &&
-        (error.name === "NotFound" || error.name === "Forbidden" || error.name === "AccessDenied")
+        status === 403 ||
+        status === 404 ||
+        (status === undefined &&
+          (error.name === "NotFound" ||
+            error.name === "Forbidden" ||
+            error.name === "AccessDenied"))
       )
         return null;
       throw error;
