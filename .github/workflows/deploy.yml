@@ -730,9 +730,10 @@ jobs:
         if: steps.lease.outputs.active == 'true'
         shell: bash
         env:
-          API_ID: ${{ fromJSON(steps.identity.outputs.stack-outputs).WebSocketApiId }}
-          DOMAIN: ${{ fromJSON(steps.identity.outputs.stack-outputs).WebSocketOriginDomainName }}
+          STACK_OUTPUTS: ${{ steps.identity.outputs.stack-outputs }}
         run: |
+          API_ID="$(jq -ers 'select(length == 1) | .[0].WebSocketApiId | strings' <<<"$STACK_OUTPUTS")"
+          DOMAIN="$(jq -er '.WebSocketOriginDomainName | strings' <<<"$STACK_OUTPUTS")"
           [[ "$API_ID" =~ ^[a-z0-9]{10}$ && "$DOMAIN" == "$API_ID.execute-api.$AWS_REGION.amazonaws.com" ]]
           printf 'Prepared %s WebSocket identity `%s`. Waiting for owner approval before deploying routes.\n' "$PHASE" "$API_ID" >>"$GITHUB_STEP_SUMMARY"
 
