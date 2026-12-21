@@ -25,12 +25,10 @@ Parameters:
     Type: String
     Default: ""
     AllowedPattern: "^([a-z0-9]{10})?$"
-    Description: Exact native WebSocket API ID for dev logout; empty disables the grant.
+    Description: Exact native WebSocket API ID for this Phase; empty disables the grant.
 
 Conditions:
-  DevWebSocketLogout: !And
-    - !Equals [!Ref Phase, dev]
-    - !Not [!Equals [!Ref WebSocketApiId, ""]]
+  EnableWebSocketLogout: !Not [!Equals [!Ref WebSocketApiId, ""]]
 
 Resources:
   # Phase-scoped API Lambda execution role:
@@ -123,7 +121,7 @@ Resources:
                 Action: ssm:GetParameter
                 Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/eve/yomawari/${Phase}/http-origin-proof"
         - !If
-          - DevWebSocketLogout
+          - EnableWebSocketLogout
           - PolicyName: !Sub "eve-yomawari-${Phase}-ws-logout"
             PolicyDocument:
               Version: "2012-10-17"
@@ -137,7 +135,7 @@ Resources:
                       dynamodb:LeadingKeys: "WS#SESSION#*"
                     "Null":
                       dynamodb:LeadingKeys: "false"
-                - Sid: CloseDevConnections
+                - Sid: ClosePhaseConnections
                   Effect: Allow
                   Action: execute-api:ManageConnections
                   Resource: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${WebSocketApiId}/ws/DELETE/@connections/*"

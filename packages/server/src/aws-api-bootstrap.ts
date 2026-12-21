@@ -87,7 +87,7 @@ export async function bootstrapApiLambda(
             },
             dependencies.socketSts,
           ),
-          ...(phase === "dev" && dependencies.socketIndex
+          ...(dependencies.socketIndex
             ? {
                 closeAfterLogout: createAwsSocketLogout(
                   { phase, region, apiId },
