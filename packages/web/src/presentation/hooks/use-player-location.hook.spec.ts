@@ -90,7 +90,7 @@ describe("usePlayerLocation", () => {
       (systems: ReadonlyMap<string, number> | null) =>
         usePlayerLocation({ characterId: 91000001, folder: null, ready: true, systems }),
       {
-        initialProps: null,
+        initialProps: null as ReadonlyMap<string, number> | null,
         wrapper: ({ children }: { children: ReactNode }) =>
           createElement(LocationApiProvider, { api, children }),
       },
