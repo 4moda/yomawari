@@ -163,8 +163,8 @@ runs:
           target_id="arn:$partition:cloudformation:$STACK_REGION:$account:stack/$stack_name/$uuid"
           create_id_pattern="^$target_id$"
 
-          # Only native not-found selects create. All other failures stop;
-          # never fall back to a write under another mode after a rejected write.
+          # Only native not-found selects create. A completed update rollback
+          # is an updatable baseline, not success for the next attempted write.
           if before="$(AWS_MAX_ATTEMPTS=1 AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks \
             --stack-name "$stack_name" "${region_options[@]}" --output json \
             --no-paginate --no-cli-pager --no-cli-auto-prompt 2>"$errors")"; then
@@ -175,7 +175,8 @@ runs:
                 .Stacks | select(type == "array" and length == 1) | .[0] |
                 select(.StackName == $name and (.StackId | type == "string" and test($pattern))) |
                 select(.RoleARN == $role and
-                  (.StackStatus == "CREATE_COMPLETE" or .StackStatus == "UPDATE_COMPLETE")) |
+                  (.StackStatus == "CREATE_COMPLETE" or .StackStatus == "UPDATE_COMPLETE" or
+                    .StackStatus == "UPDATE_ROLLBACK_COMPLETE")) |
                 (.Tags // []) as $actual | select($actual | type == "array") |
                 select(all($tags[]; . as $tag |
                   [$actual[] | select(.Key == $tag.Key) | .Value] == [$tag.Value])) | .StackId' \
@@ -249,17 +250,21 @@ runs:
         if ! result="$(aws cloudformation describe-stacks --stack-name "$id" --no-paginate --output json "${region_options[@]}" 2>"$errors" |
           jq -eacs -L "$GITHUB_ACTION_PATH" --arg id "$id" --arg role "$ROLE_ARN" \
             --arg outcome "$outcome" --arg automatic "$automatic" --arg name "$stack_name" \
-            --argjson keys "$OUTPUT_KEYS" '
+            --arg tags "$CREATE_TAGS" --argjson keys "$OUTPUT_KEYS" '
           include "stack-outputs";
           select(length == 1) | .[0] | select($automatic == "false" or .NextToken == null) |
           .Stacks | select(type == "array" and length == 1) | .[0] | select(.StackId == $id) |
-          select($automatic == "false" or .StackName == $name) |
+          if $automatic == "true" then
+            (.Tags // []) as $actual | select(.StackName == $name and ($actual | type == "array")) |
+            select(all(($tags | fromjson)[]; . as $tag |
+              [$actual[] | select(.Key == $tag.Key) | .Value] == [$tag.Value]))
+          else . end |
           select(
             ($outcome == "created" and .StackStatus == "CREATE_COMPLETE") or
             ($outcome == "updated" and .StackStatus == "UPDATE_COMPLETE") or
             ($outcome == "unchanged" and
               (.StackStatus == "CREATE_COMPLETE" or .StackStatus == "UPDATE_COMPLETE" or
-                ($automatic == "false" and .StackStatus == "UPDATE_ROLLBACK_COMPLETE")))) |
+                .StackStatus == "UPDATE_ROLLBACK_COMPLETE"))) |
           .RoleARN as $bound |
           select(($bound | test("\\Aarn:[a-z0-9-]+:iam::[0-9]{12}:role/[A-Za-z0-9_+=,.@/-]+\\z")) and
             (($outcome == "unchanged" and $automatic == "false") or $bound == $role)) |
