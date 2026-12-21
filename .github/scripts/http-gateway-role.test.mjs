@@ -25,18 +25,18 @@ const [condition, bootstrap, inactive] =
     (branch) => branch["!If"]?.[0] === "CreateHttpIdentity",
   )["!If"];
 
-test("HTTP identity bootstrap is off by default and requires dev, expiry and no pinned API", () => {
+test("HTTP identity bootstrap is off by default and requires expiry and no pinned API", () => {
   assert.equal(role.Parameters.CreateHttpApiIdentity.Default, "false");
   assert.equal(role.Parameters.HttpApiIdentityExpiresAt.Default, "");
   assert.deepEqual(inactive, ref("AWS::NoValue"));
   const eq = (parameter, value) => ({ "!Equals": [ref(parameter), value] });
-  const createDev = eq("CreateHttpApiIdentity", "true");
-  assert.deepEqual(role.Conditions[condition], { "!And": [eq("Phase", "dev"), createDev] });
+  const optIn = eq("CreateHttpApiIdentity", "true");
+  assert.deepEqual(role.Conditions[condition], optIn);
   const rule = role.Rules.LimitHttpApiBootstrap;
-  assert.deepEqual(rule.RuleCondition, createDev);
+  assert.deepEqual(rule.RuleCondition, optIn);
   assert.deepEqual(
     rule.Assertions.map((item) => item.Assert),
-    [eq("Phase", "dev"), { "!Not": [eq("HttpApiIdentityExpiresAt", "")] }, eq("HttpApiId", "")],
+    [{ "!Not": [eq("HttpApiIdentityExpiresAt", "")] }, eq("HttpApiId", "")],
   );
   for (const statement of bootstrap.PolicyDocument.Statement) {
     assert.deepEqual(statement.Condition.DateLessThan, {

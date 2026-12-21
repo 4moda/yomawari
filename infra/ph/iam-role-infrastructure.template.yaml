@@ -19,7 +19,7 @@ Parameters:
     Type: String
     Default: "false"
     AllowedValues: ["true", "false"]
-    Description: Temporary owner grant to create the named and tagged dev HTTP API.
+    Description: Temporary owner grant to create the named and tagged Phase HTTP API.
   HttpApiIdentityExpiresAt:
     Type: String
     Default: ""
@@ -71,8 +71,6 @@ Rules:
   LimitHttpApiBootstrap:
     RuleCondition: !Equals [!Ref CreateHttpApiIdentity, "true"]
     Assertions:
-      - Assert: !Equals [!Ref Phase, dev]
-        AssertDescription: HTTP API bootstrap permissions are available only to dev.
       - Assert: !Not [!Equals [!Ref HttpApiIdentityExpiresAt, ""]]
         AssertDescription: Temporary HTTP API bootstrap permissions require an explicit expiry.
       - Assert: !Equals [!Ref HttpApiId, ""]
@@ -108,9 +106,7 @@ Rules:
         AssertDescription: A creation tag or code-update opt-in requires the shared artifact bucket; a bucket without a tag requires opt-in.
 
 Conditions:
-  CreateHttpIdentity: !And
-    - !Equals [!Ref Phase, dev]
-    - !Equals [!Ref CreateHttpApiIdentity, "true"]
+  CreateHttpIdentity: !Equals [!Ref CreateHttpApiIdentity, "true"]
   HasHttpApiId: !Not [!Equals [!Ref HttpApiId, ""]]
   CreateInfrastructureExecutionRole: !Equals [!Ref IncludeInfrastructureExecutionRole, "true"]
   HasExistingDistribution: !Not [!Equals [!Ref DistributionId, ""]]
