@@ -59,9 +59,8 @@ Parameters:
 Mappings:
   ApiReservedConcurrency:
     ap-northeast-1:
-      # Zero deliberately throttles all invocations during private dev deployment.
-      dev: "0"
-      prd: "5"
+      dev: "5"
+      prd: "10"
 
 Rules:
   DynamoDbTableMatchesPhase:
