@@ -1,10 +1,16 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: Phase WebSocket API identity. Keep the native endpoint disabled before admission and delivery are verified.
+Description: Phase WebSocket API identity. The native origin starts disabled until its protected CloudFront path and IAM admission are ready.
 
 Parameters:
   Phase:
     Type: String
     AllowedValues: [dev, prd]
+
+  DisableNativeEndpoint:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+    Description: Disable the native origin until the authenticated edge and session admission routes are ready.
 
 Resources:
   Api:
@@ -14,7 +20,7 @@ Resources:
       ProtocolType: WEBSOCKET
       RouteSelectionExpression: "$request.body.action"
       # Keep ingress closed until both the session admission handler and edge gate are deployed.
-      DisableExecuteApiEndpoint: true
+      DisableExecuteApiEndpoint: !Ref DisableNativeEndpoint
       Tags:
         Owner: eve
         Service: yomawari

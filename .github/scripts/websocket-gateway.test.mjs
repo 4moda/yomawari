@@ -33,7 +33,11 @@ test("a Phase API ID can be pinned before a role may create child resources", ()
 
 test("WebSocket ingress is closed by default and has no anonymous or client-message route", () => {
   assert.equal(shell.Resources.Api.Properties.ProtocolType, "WEBSOCKET");
-  assert.equal(shell.Resources.Api.Properties.DisableExecuteApiEndpoint, true);
+  assert.deepEqual(shell.Resources.Api.Properties.DisableExecuteApiEndpoint, {
+    "!Ref": "DisableNativeEndpoint",
+  });
+  assert.equal(shell.Parameters.DisableNativeEndpoint.Default, "true");
+  assert.deepEqual(shell.Parameters.DisableNativeEndpoint.AllowedValues, ["true", "false"]);
   const routes = resources("AWS::ApiGatewayV2::Route");
   assert.deepEqual(routes.map((route) => route.RouteKey).sort(), ["$connect", "$disconnect"]);
   assert.equal(routes.find((route) => route.RouteKey === "$connect").AuthorizationType, "AWS_IAM");
