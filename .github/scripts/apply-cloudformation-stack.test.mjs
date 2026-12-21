@@ -40,6 +40,11 @@ aws() {
   printf '\\n' >>calls
   case "$2" in
     create-stack|update-stack)
+      local previous= arg
+      for arg in "$@"; do
+        if [[ "$previous" == --parameters ]]; then cat "\${arg#file://}" >sent.json; break; fi
+        previous="$arg"
+      done
       if [[ "$MODE" == fail ]]; then echo 'AccessDenied' >&2; return 1; fi
       if [[ "$MODE" == unchanged ]]; then
         [[ "$AWS_CLI_ERROR_FORMAT" == legacy ]] || return 99
@@ -62,7 +67,7 @@ aws() {
 }
 ${action.runs.steps[0].run}`;
     await writeFile(join(directory, "run.sh"), script);
-    await writeFile(join(directory, "parameters.json"), "[]");
+    await writeFile(join(directory, "parameters.json"), JSON.stringify(mocked.parameters ?? []));
     if (!mocked.missingTemplate)
       await writeFile(join(directory, "template.yaml"), "Resources: {}\n");
     await writeFile(join(directory, "before.json"), mocked.before ?? "");
@@ -111,11 +116,74 @@ ${action.runs.steps[0].run}`;
       .split("\n")
       .filter(Boolean)
       .map((line) => line.split("\0").slice(0, -1));
-    return { ...result, calls, outputs: await readFile(join(directory, "outputs"), "utf8") };
+    const sent = await readFile(join(directory, "sent.json"), "utf8").catch(() => null);
+    return {
+      ...result,
+      calls,
+      outputs: await readFile(join(directory, "outputs"), "utf8"),
+      parameters: sent && JSON.parse(sent),
+    };
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
 }
+
+test(
+  "automatic CloudFormation apply preserves only named existing parameters on update",
+  { skip: process.platform === "win32" && available.status !== 0 && "requires Git Bash and jq" },
+  async () => {
+    const id =
+      "arn:aws:cloudformation:ap-northeast-1:123456789012:stack/test-stack/11111111-2222-3333-4444-555555555555";
+    const inputs = {
+      stack: "test-stack",
+      region: "ap-northeast-1",
+      "role-arn": role,
+      "resource-types": '["AWS::CloudFront::Distribution"]',
+      "keep-parameters": '["TestFeature","NewFeature"]',
+    };
+    const known = {
+      StackName: inputs.stack,
+      StackId: id,
+      RoleARN: role,
+      StackStatus: "UPDATE_COMPLETE",
+      Parameters: [
+        { ParameterKey: "TestFeature", ParameterValue: "true" },
+        { ParameterKey: "UnrelatedFeature", ParameterValue: "true" },
+      ],
+    };
+    const before = JSON.stringify({ Stacks: [known] });
+    const update = { id, before, final: { Stacks: [known] } };
+    const preserve = await run(inputs, "success", "", "", update);
+    assert.equal(preserve.status, 0, preserve.stderr);
+    assert.deepEqual(preserve.parameters, [
+      { ParameterKey: "TestFeature", UsePreviousValue: true },
+    ]);
+
+    const explicit = [{ ParameterKey: "TestFeature", ParameterValue: "false" }];
+    const override = await run(inputs, "success", "", "", { ...update, parameters: explicit });
+    assert.equal(override.status, 0, override.stderr);
+    assert.deepEqual(override.parameters, explicit);
+
+    const create = await run(inputs, "success", "", "", {
+      id,
+      beforeStatus: 254,
+      beforeError: diagnostic("DescribeStacks", "Stack with id test-stack does not exist"),
+      final: { Stacks: [{ ...known, StackStatus: "CREATE_COMPLETE" }] },
+    });
+    assert.equal(create.status, 0, create.stderr);
+    assert.deepEqual(create.parameters, []);
+
+    for (const invalid of [
+      { "keep-parameters": '["TestFeature","TestFeature"]' },
+      { "keep-parameters": '["bad key"]' },
+      { operation: "update", stack: id },
+    ]) {
+      const result = await run({ ...inputs, ...invalid });
+      assert.notEqual(result.status, 0);
+      assert.deepEqual(result.calls, []);
+    }
+  },
+);
 
 test(
   "native CloudFormation authorization modes",

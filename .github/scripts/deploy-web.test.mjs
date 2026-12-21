@@ -92,8 +92,12 @@ test("Web staging reuses original checked bytes and a same-account common origin
 });
 
 test("both Phases use the same native CloudFront deploy path after staging", () => {
-  assert.equal(web.if, undefined);
-  assert.deepEqual(web.needs, ["resolve", "authorize", "artifact", "http"]);
+  assert.deepEqual(web.needs, ["resolve", "authorize", "artifact", "http", "websocket"]);
+  assert.match(web.if, /!cancelled\(\)/);
+  for (const job of ["resolve", "authorize", "artifact", "http"]) {
+    assert.ok(web.if.includes(`needs.${job}.result == 'success'`));
+  }
+  assert.doesNotMatch(web.if, /needs\.websocket\.result/);
   assert.equal(web.environment, "${{ needs.resolve.outputs.phase }}");
   assert.deepEqual(web.permissions, { contents: "read", "id-token": "write" });
   assert.equal(web.env.DEPLOYER_ROLE, "${{ secrets.DEPLOYER_ROLE_ARN }}");
@@ -140,6 +144,7 @@ test(
             Phase: phase,
             WebBucketRegionalDomainName: "eve-common-web.s3.ap-northeast-1.amazonaws.com",
             EnableDistribution: enabled,
+            ...(enabled === "false" ? { EnableWebSocket: "false" } : {}),
             ViewerGateFunctionName: enabled === "true" ? `eve-yomawari-${phase}-viewer-gate` : "",
             HttpApiOriginDomainName:
               enabled === "true" ? "abc123abcd.execute-api.ap-northeast-1.amazonaws.com" : "",
