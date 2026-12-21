@@ -75,6 +75,8 @@ export interface KillmailConnectionUpdate {
 type Socket = Pick<WebSocket, "onopen" | "onmessage" | "onclose" | "onerror" | "close">;
 type Dependencies = {
   readonly fetch?: typeof fetch;
+  readonly takeInitialStream?:
+    (() => { response: Response; startedAt: number } | undefined) | undefined;
   readonly expectedSession?: KillReportSession;
   readonly openSocket?: (url: string) => Socket;
   readonly watchVerifiedSession?: () => OnVerifiedKillmailSession;
@@ -94,6 +96,7 @@ export function connectKillmails(
   {
     fetch: fetchFn = (...args) => fetch(...args),
     expectedSession,
+    takeInitialStream,
     watchVerifiedSession,
     onLegacyOpen,
     openSocket = (url) => new WebSocket(url),
@@ -144,9 +147,12 @@ export function connectKillmails(
     return response;
   }
 
-  async function readSession(signal: AbortSignal) {
-    const startedAt = Date.now();
-    const response = await request(AUTH_ME_PATH, signal);
+  async function readSession(
+    signal: AbortSignal,
+    initial?: { response: Response; startedAt: number },
+  ) {
+    const startedAt = initial?.startedAt ?? Date.now();
+    const response = initial?.response ?? (await request(AUTH_ME_PATH, signal));
     if (!response.ok) throw new Error("Session request failed");
     const result = sessionSchema.parse(await response.json());
     signal.throwIfAborted();
@@ -196,6 +202,7 @@ export function connectKillmails(
     let timer: ReturnType<typeof setTimeout> | undefined;
     let settled = false;
     let opened = false;
+    let renewedSnapshotCookie = false;
     let openProofKey: string | undefined;
     let releaseProof: (() => void) | undefined;
 
@@ -263,7 +270,8 @@ export function connectKillmails(
       const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]);
       try {
         let response = await request(LATEST_PATH, requestSignal);
-        if (response.status === 403) {
+        // A missing object may also return 403. Renew only once until a file is available.
+        if (response.status === 403 && !renewedSnapshotCookie) {
           const { changed, proof } = await readSession(requestSignal);
           if (proof?.key !== openProofKey) {
             releaseProof?.();
@@ -273,9 +281,11 @@ export function connectKillmails(
             disconnected();
             return;
           }
+          renewedSnapshotCookie = true;
           response = await request(LATEST_PATH, requestSignal);
         }
         if (!response.ok) throw new Error("Snapshot request failed");
+        renewedSnapshotCookie = false;
         const latest = streamSnapshotSchema.parse(await response.json());
         requestSignal.throwIfAborted();
         const next = reduceKillmailStream(state, { type: "snapshot", snapshot: latest });
@@ -413,6 +423,7 @@ export function connectKillmails(
     async function open() {
       const { changed, proof, ticket } = await readSession(
         AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
+        reconnects === 0 ? takeInitialStream?.() : undefined,
       );
       if (changed && !signal.aborted) emit("connecting");
       if (signal.aborted) return;
@@ -466,6 +477,7 @@ export function subscribeKillReports(
   session: KillReportSession,
   receive: (update: KillReportUpdate) => void,
   sharedStanding?: LocalStandingClient,
+  takeInitialStream?: Dependencies["takeInitialStream"],
 ): () => void {
   const standings = sharedStanding ?? new LocalStandingClient(fetchFn);
   if (sharedStanding === undefined) standings.setSession(session.characterId, session.createdAt);
@@ -592,6 +604,7 @@ export function subscribeKillReports(
     {
       fetch: fetchFn,
       expectedSession: session,
+      takeInitialStream,
       watchVerifiedSession: () => standings.watchSocket(),
       onLegacyOpen: () => {
         void readLegacyStanding();

@@ -42,6 +42,7 @@ if (root === null) {
 }
 
 let intelOwner: number | null = null;
+const auth = new AuthApiClient();
 const standings = new LocalStandingClient();
 const localIntel = new LocalIntelClient(() => intelOwner, standings);
 let intelSessionKey: string | null = null;
@@ -84,11 +85,13 @@ const intelApi: IntelApi = {
 createRoot(root).render(
   <StrictMode>
     <I18nProvider>
-      <AuthApiProvider api={new AuthApiClient()}>
+      <AuthApiProvider api={auth}>
         <SettingsApiProvider api={new SettingsApiClient()}>
           <JumpBridgesApiProvider api={new JumpBridgesApiClient()}>
             <DiplomacyApiProvider api={new DiplomacyApiClient()}>
-              <ActivityApiProvider api={new ActivityApiClient(undefined, standings)}>
+              <ActivityApiProvider
+                api={new ActivityApiClient(undefined, standings, auth.takeInitialStream)}
+              >
                 <ThreatApiProvider api={new ThreatApiClient(intelApi)}>
                   <LocationApiProvider api={new LocationApiClient()}>
                     <MapApiProvider api={new MapApiClient()}>

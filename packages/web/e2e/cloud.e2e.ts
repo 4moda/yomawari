@@ -40,6 +40,25 @@ test("auto-open is opt-in and the map header always offers a way back", async ({
   await expect(preference).not.toBeChecked();
 });
 
+test("the map uses the login ticket and renews once for a missing snapshot", async ({ page }) => {
+  let sessions = 0;
+  let snapshots = 0;
+  page.on("request", (request) => {
+    if (
+      request.method() === "GET" &&
+      new URL(request.url()).pathname === "/api/v1/sessions/current"
+    )
+      sessions++;
+  });
+  await page.route("**/killmails/v1/latest.json", (route) => {
+    snapshots++;
+    return route.fulfill({ status: 403 });
+  });
+  await page.goto("/map", { waitUntil: "domcontentloaded" });
+  await expect.poll(() => snapshots).toBe(2);
+  expect(sessions).toBe(2);
+});
+
 test("refocusing the map does not fetch settings or location before a refresh is due", async ({
   page,
 }) => {
