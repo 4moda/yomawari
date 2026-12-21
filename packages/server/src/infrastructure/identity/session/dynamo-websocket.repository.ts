@@ -1,5 +1,6 @@
 import {
-  DynamoDBClient,
+  type GetItemCommandOutput,
+  type TransactWriteItemsCommandOutput,
   GetItemCommand,
   TransactWriteItemsCommand,
 } from "@aws-sdk/client-dynamodb";
@@ -23,7 +24,10 @@ export interface ConnectionRecord {
 export class DynamoWebSocketRepository {
   private readonly table: string;
   constructor(
-    private readonly client: DynamoDBClient,
+    private readonly client: {
+      send(command: GetItemCommand): Promise<GetItemCommandOutput>;
+      send(command: TransactWriteItemsCommand): Promise<TransactWriteItemsCommandOutput>;
+    },
     phase: "dev" | "prd",
   ) {
     this.table = `eve-yomawari-${phase}-table`;

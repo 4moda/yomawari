@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  DynamoDBClient,
+  type GetItemCommandOutput,
   GetItemCommand,
   TransactWriteItemsCommand,
 } from "@aws-sdk/client-dynamodb";
@@ -11,11 +11,15 @@ const hash = toSessionId("a".repeat(64)),
   id = "abc_1=";
 function fixture() {
   const commands: (GetItemCommand | TransactWriteItemsCommand)[] = [];
-  const client = new DynamoDBClient({ region: "ap-northeast-1" });
-  const send = vi.spyOn(client, "send").mockImplementation(async (c) => {
-    if (c instanceof GetItemCommand || c instanceof TransactWriteItemsCommand) commands.push(c);
-    return {};
+  const send = vi.fn<
+    (
+      c: GetItemCommand | TransactWriteItemsCommand,
+    ) => Promise<Pick<GetItemCommandOutput, "$metadata" | "Item">>
+  >((c) => {
+    commands.push(c);
+    return Promise.resolve({ $metadata: {} });
   });
+  const client = { send };
   return { r: new DynamoWebSocketRepository(client, "dev"), send, commands };
 }
 describe("Phase WS presence", () => {
@@ -24,7 +28,7 @@ describe("Phase WS presence", () => {
     await r.connect({ id, session: hash, binding, expiresAt: 20_000, version: 7 }, 1000);
     const c = commands[0];
     expect(c).toBeInstanceOf(TransactWriteItemsCommand);
-    const items = (c as TransactWriteItemsCommand).input.TransactItems!;
+    const items = (c as TransactWriteItemsCommand).input.TransactItems ?? [];
     expect(items).toHaveLength(3);
     expect(items[0]?.ConditionCheck).toMatchObject({
       TableName: "eve-yomawari-dev-table",
@@ -52,9 +56,11 @@ describe("Phase WS presence", () => {
       ConsistentRead: true,
       Key: { pk: { S: "WS#CONNECTIONS" }, sk: { S: id } },
     });
-    send.mockResolvedValueOnce({ Item: { session: { S: hash }, binding: { S: binding } } });
+    send.mockImplementationOnce(() =>
+      Promise.resolve({ $metadata: {}, Item: { session: { S: hash }, binding: { S: binding } } }),
+    );
     await r.disconnect(id);
-    const del = (commands.at(-1) as TransactWriteItemsCommand).input.TransactItems!;
+    const del = (commands.at(-1) as TransactWriteItemsCommand).input.TransactItems ?? [];
     expect(del[0]?.Delete).toMatchObject({
       ExpressionAttributeValues: { ":s": { S: hash }, ":b": { S: binding } },
     });

@@ -203,7 +203,7 @@ export class DynamoSessionRepository implements SessionRepository {
 }
 /** Admission needs a consistent metadata snapshot and version, never token decryption. */
 export async function readConnectionSession(
-  client: Pick<SessionDynamoClient, "send">,
+  client: { send(command: GetItemCommand): Promise<GetItemCommandOutput> },
   table: string,
   id: SessionId,
 ) {
@@ -211,7 +211,7 @@ export async function readConnectionSession(
   return found ? { session: metadata(id, found.body), version: found.version } : null;
 }
 async function readStoredSession(
-  client: Pick<SessionDynamoClient, "send">,
+  client: { send(command: GetItemCommand): Promise<GetItemCommandOutput> },
   table: string,
   id: SessionId,
 ) {
