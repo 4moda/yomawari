@@ -509,6 +509,7 @@ const automaticStack = {
     { OutputKey: "Unrequested", OutputValue: "must-not-return" },
   ],
 };
+const rolledBackStack = { ...automaticStack, StackStatus: "UPDATE_ROLLBACK_COMPLETE" };
 const absentError = diagnostic(
   "DescribeStacks",
   "Stack with id test-stack does not exist",
@@ -663,8 +664,29 @@ test(
         { before: describe({ ...automaticStack, StackStatus: "UPDATE_ROLLBACK_IN_PROGRESS" }) },
       ],
       [
-        "rolled-back update",
-        { before: describe({ ...automaticStack, StackStatus: "UPDATE_ROLLBACK_COMPLETE" }) },
+        "failed initial creation",
+        { before: describe({ ...automaticStack, StackStatus: "CREATE_FAILED" }) },
+      ],
+      [
+        "failed update rollback",
+        { before: describe({ ...automaticStack, StackStatus: "UPDATE_ROLLBACK_FAILED" }) },
+      ],
+      [
+        "update rollback still cleaning up",
+        {
+          before: describe({
+            ...automaticStack,
+            StackStatus: "UPDATE_ROLLBACK_COMPLETE_CLEANUP_IN_PROGRESS",
+          }),
+        },
+      ],
+      [
+        "completed rollback with a different role",
+        { before: describe({ ...rolledBackStack, RoleARN: role + "-other" }) },
+      ],
+      [
+        "completed rollback with different tags",
+        { before: describe({ ...rolledBackStack, Tags: [{ ...expectedTag, Value: "other" }] }) },
       ],
       [
         "in-progress update",
@@ -743,24 +765,83 @@ test(
       assert.equal(result.outputs, "");
     });
 
-    await t.test("native no change still requires final role and selected outputs", async () => {
-      for (const finalStack of [
-        { ...automaticStack, RoleARN: role + "-other" },
-        { ...automaticStack, Outputs: [] },
-      ]) {
+    await t.test("a completed update rollback can be updated with the native waiter", async () => {
+      const result = await applyAutomatically(
+        {},
+        {
+          before: describe(rolledBackStack),
+          final: { Stacks: [{ ...automaticStack, StackStatus: "UPDATE_COMPLETE" }] },
+        },
+      );
+      verifyAutomatic(result, "updated", "update", [
+        "describe-stacks",
+        "update-stack",
+        "wait",
+        "describe-stacks",
+      ]);
+      assert.equal(result.calls[2][2], "stack-update-complete");
+    });
+
+    await t.test("native no change accepts a verified completed update rollback", async () => {
+      const result = await applyAutomatically(
+        {},
+        { before: describe(rolledBackStack), final: { Stacks: [rolledBackStack] } },
+        "unchanged",
+        diagnostic("UpdateStack", noChange, "ValidationError", "single-attempt"),
+      );
+      verifyAutomatic(result, "unchanged", "update", [
+        "describe-stacks",
+        "update-stack",
+        "describe-stacks",
+      ]);
+    });
+
+    await t.test("a new update that rolls back still fails without outputs", async () => {
+      for (const mode of ["waiter-fail", "success"]) {
         const result = await applyAutomatically(
           {},
-          { final: { Stacks: [finalStack] } },
-          "unchanged",
-          diagnostic("UpdateStack", noChange),
+          { before: describe(rolledBackStack), final: { Stacks: [rolledBackStack] } },
+          mode,
         );
         assert.equal(result.status, 1);
         assert.deepEqual(
           result.calls.map((args) => args[1]),
-          ["describe-stacks", "update-stack", "describe-stacks"],
+          [
+            "describe-stacks",
+            "update-stack",
+            "wait",
+            ...(mode === "success" ? ["describe-stacks"] : []),
+          ],
         );
         assert.equal(result.outputs, "");
       }
     });
+
+    await t.test(
+      "native no change still requires final identity, role, tags and outputs",
+      async () => {
+        for (const finalStack of [
+          { ...rolledBackStack, StackId: automaticId + "2" },
+          { ...rolledBackStack, StackName: "other-stack" },
+          { ...rolledBackStack, RoleARN: role + "-other" },
+          { ...rolledBackStack, Tags: [] },
+          { ...rolledBackStack, Tags: [expectedTag, expectedTag] },
+          { ...rolledBackStack, Outputs: [] },
+        ]) {
+          const result = await applyAutomatically(
+            {},
+            { before: describe(rolledBackStack), final: { Stacks: [finalStack] } },
+            "unchanged",
+            diagnostic("UpdateStack", noChange),
+          );
+          assert.equal(result.status, 1);
+          assert.deepEqual(
+            result.calls.map((args) => args[1]),
+            ["describe-stacks", "update-stack", "describe-stacks"],
+          );
+          assert.equal(result.outputs, "");
+        }
+      },
+    );
   },
 );
