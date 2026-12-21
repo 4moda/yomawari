@@ -1,5 +1,5 @@
 import { apiError, type ApiErrorResponse } from "@yomawari/shared/api-error";
-import { AUTH_FAILED_QUERY, type AuthMeResponse } from "@yomawari/shared/auth";
+import { AUTH_FAILED_QUERY, type AuthMeResponse, type EventStream } from "@yomawari/shared/auth";
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
@@ -180,7 +180,7 @@ export class AuthController {
   /** Who is logged in. `clearSession` when the cookie names no active session. */
   async me(
     cookies: AuthCookieValues,
-    issueStream?: (session: SessionMetadata) => NonNullable<AuthMeResponse["eventStream"]> | null,
+    issueStream?: (session: SessionMetadata) => EventStream | null | Promise<EventStream | null>,
     localRoster?: LocalAccountRoster,
   ): Promise<{ body: AuthMeResponse; clearSession: boolean }> {
     const session =
@@ -194,7 +194,7 @@ export class AuthController {
         ...(issueStream === undefined
           ? {}
           : {
-              eventStream: session === null ? null : issueStream(session),
+              eventStream: session === null ? null : await issueStream(session),
             }),
         session:
           session === null

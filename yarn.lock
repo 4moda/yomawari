@@ -4904,10 +4904,14 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@yomawari/server@workspace:packages/server"
   dependencies:
+    "@aws-crypto/sha256-js": "npm:^5.2.0"
     "@aws-sdk/client-dynamodb": "npm:^3.1192.0"
     "@aws-sdk/client-kms": "npm:^3.1192.0"
     "@aws-sdk/client-ssm": "npm:^3.1192.0"
+    "@aws-sdk/client-sts": "npm:^3.4.1"
     "@hono/node-server": "npm:^2.1.13"
+    "@smithy/core": "npm:^3.43.2"
+    "@smithy/signature-v4": "npm:^5.7.6"
     "@types/node": "npm:^26.6.12"
     "@types/ws": "npm:^8"
     "@yomawari/shared": "workspace:*"

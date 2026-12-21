@@ -115,7 +115,7 @@ export interface ApiRouteOptions {
   readonly localAccountSettings?: true;
   readonly realtime?: {
     readonly issue: NonNullable<Parameters<AuthController["me"]>[1]>;
-    readonly invalidate: NonNullable<Parameters<AuthController["logout"]>[1]>;
+    readonly invalidate?: NonNullable<Parameters<AuthController["logout"]>[1]>;
   };
 }
 

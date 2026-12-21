@@ -6,10 +6,16 @@ import type { StarMap } from "./infrastructure/cartography/star-map.loader";
 import { isEveClientSecretParameterName } from "./infrastructure/identity/aws-eve-client-secret.client";
 import { EveSsoClient } from "./infrastructure/identity/eve-sso.client";
 
+import {
+  createAwsSocketIssuer,
+  type SignerStsClient,
+} from "./infrastructure/identity/aws-socket-url.client";
+
 export type ApiLambdaPhase = "dev" | "prd";
 
 export interface ApiLambdaDependencies {
   readonly starMap: StarMap;
+  readonly socketSts?: SignerStsClient;
   /** Release tag from the packaged API artifact. */
   readonly version?: string;
   /** Resolve the configured SSM SecureString name for this phase; return the secret itself. */
@@ -61,7 +67,22 @@ export async function bootstrapApiLambda(
       ...(dependencies.version === undefined ? {} : { version: dependencies.version }),
     };
     const container = createApiContainer(dependencies.starMap, auth);
-    return createAwsHttpApiHandler(createApiApp(container, auth));
+    const apiId = env["YOMAWARI_WEBSOCKET_API_ID"];
+    const realtime = !apiId
+      ? undefined
+      : {
+          issue: createAwsSocketIssuer(
+            {
+              phase,
+              webOrigin,
+              apiId,
+              region: env["AWS_REGION"] ?? "",
+              sessionKeyArn: env["YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN"] ?? "",
+            },
+            dependencies.socketSts,
+          ),
+        };
+    return createAwsHttpApiHandler(createApiApp(container, auth, realtime));
   } catch {
     // Initialization exceptions may contain adapter settings. Do not attach the raw cause.
     throw new Error("Unable to initialize the API Lambda application.");
