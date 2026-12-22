@@ -53,7 +53,7 @@ describe("IntelLogStatus", () => {
     show({ report: { watching: ["North Intel", "South Intel"], sent: 1, problem: null } });
 
     expect(screen.getByText("Intel logs: watching 2 channels")).toBeTruthy();
-    expect(screen.getByText("1 line sent")).toBeTruthy();
+    expect(screen.getByText("1 line read")).toBeTruthy();
     expect(screen.queryByRole("status")).toBeNull();
   });
 
@@ -61,7 +61,9 @@ describe("IntelLogStatus", () => {
     show({ report: { watching: ["North Intel"], sent: 0, problem: "send" } }, true);
 
     expect(screen.getByText("Intel logs: watching North Intel")).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toBe("Sending failed, trying again.");
+    expect(screen.getByRole("status").textContent).toBe(
+      "Could not process intel lines, trying again.",
+    );
   });
 
   it("says when no intel channel has a log", () => {

@@ -32,12 +32,24 @@
 |---|---|---|---|---|---|
 | `api`（[lambda-function-api](lambda-function-api.template.yaml) + [version](lambda-version-api.template.yaml) + [alias](lambda-alias-api.template.yaml)） | `index.handler` | `arm64` / `dev` 256 MB・`prd` 512 MB / 25s / 予約 `dev` 5・`prd` 10 | 別スタック: 不変 `Version`（タグ単位）+ 固定 `live` Alias（Canary 重み対応） | HTTP API `ANY /api/{proxy+}` → `:live` | `lambda-alias-api` の `PrimaryVersion` を旧不変 Version 番号へ戻す（`YOMAWARI_WEBSOCKET_API_ID` 変更時は新タグが必要） |
 | `websocket`（[lambda-function-websocket](lambda-function-websocket.template.yaml)） | `index.websocketHandler` | `arm64` / 256 MB / 15s / 予約 `dev` 5・`prd` 10 | 同一スタック内に `Version`（`CodeSha256` 検証）+ `live` Alias | WebSocket API `$connect` / `$disconnect` → `:live` | 関数スタックを旧リリースタグ（`ApiPackageS3Key`・`CodeSha256`）で再適用 |
-| `fanout`（[lambda-function-fanout](lambda-function-fanout.template.yaml)） | `index.fanout` | 未指定（既定 `x86_64`）/ 256 MB / 10s / 予約なし（ESM 上限 2） | 版・Alias なし（`$LATEST`） | SQS `EventSourceMapping` → 関数本体（常に有効） | 関数スタックを旧リリースタグの `ApiPackageS3Key` で再適用 |
+| `fanout`（[lambda-function-fanout](lambda-function-fanout.template.yaml)） | `index.fanout` | 未指定（既定 `x86_64`）/ 256 MB / 10s / 予約なし（ESM 上限 10） | 版・Alias なし（`$LATEST`） | SQS `EventSourceMapping` → 関数本体（常に有効） | 関数スタックを旧リリースタグの `ApiPackageS3Key` で再適用 |
 | `feed`（[lambda-function-feed](lambda-function-feed.template.yaml)） | `feed.feed` | `arm64` / 512 MB / `dev` 240s・`prd` 55s / 予約 1（単一ライター） | 同一スタック内に `Version`（`CodeSha256` 検証）+ `live` Alias（非同期 retry 0・age 60s） | Scheduler `read-feed` → `:live`（[scheduler-feed](scheduler-feed.template.yaml)、`State: ENABLED`。`dev` 5 分・`prd` 1 分間隔） | 関数スタックを旧リリースタグ（`ApiPackageS3Key`・`CodeSha256`）で再適用 |
 
 - **API だけ Version / Alias スタックを分ける理由:** `#179`・`#180` の方針により、番号付き不変 Version と Canary 配分を持つ `live` Alias を関数本体スタックから分離し、本体更新時のドリフトを防ぎつつ切り戻しを `lambda-alias-api` の変更セットに限定します。WebSocket と Feed は単一版の `live` Alias を関数スタックに同居させ、Fanout は SQS からのみ呼ぶため版分離を持ちません。
 - **固定名の再入力を省略:** `lambda-function-api` の `YOMAWARI_DYNAMODB_TABLE_NAME`（`eve-yomawari-${Phase}-table`）と `scheduler-feed` の `Target.Arn`（`eve-yomawari-${Phase}-feed:live`）は `Phase` から直接組み立てます。上流スタック出力の一致検査は `deploy.yml` 側で維持します。
 - **既知の差（`fanout` のアーキテクチャ）:** `lambda-function-fanout` のみ `Architectures` を未指定（既定 `x86_64`）としています。他 3 関数と同じ `arm64` に揃える場合は、置換影響と動作を実環境で別途確認します。
+
+## Web 静的ファイルのキャッシュと圧縮
+
+| パス | CloudFront のキャッシュポリシー | `Cache-Control`（[extract.py](../../.github/actions/stage-web-origin/extract.py)） |
+|---|---|---|
+| `/assets/*`（名前にハッシュ付き。`intel-deck.svg` だけは固定名で `no-cache`） | CachingOptimized（圧縮あり） | 1 年・`immutable` |
+| `/data/*`（固定名） | CachingOptimized（圧縮あり） | 5 分 |
+| HTML など上記以外 | CachingDisabled | `no-cache` |
+
+- `deploy.yml` は S3 のファイルを消さないため、開いたままの古いタブも古い `assets` を読めます。
+- 地図データの形式（`formatVersion`）を上げた配備では、最大 5 分ほど画面と版がずれて地図を読み込めないことがあります。
+- CloudFront の behavior を足すときは、閲覧制限（viewer-request 関数）と `ResponseHeadersPolicyId` を必ず付けます。
 
 ## `dev` / `prd` の共通構成と意図した差
 

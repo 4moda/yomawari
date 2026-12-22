@@ -30,6 +30,16 @@ ASSET_PATH = re.compile(r"assets/(?:[A-Za-z0-9][A-Za-z0-9._-]*/)*[A-Za-z0-9][A-Z
 ENTRY_POINTS = ("map", "index.html")
 
 
+def cache_control(name):
+    # Fixed names under /data/: a new release must show up within minutes.
+    if name.startswith("data/"):
+        return "max-age=300"
+    # Vite puts a content hash in asset names. intel-deck.svg is copied from public/ without one.
+    if name.startswith("assets/") and name != "assets/intel-deck.svg":
+        return "max-age=31536000, immutable"
+    return "no-cache"
+
+
 def checksum(file):
     with file.open("rb") as opened:
         return base64.b64encode(hashlib.file_digest(opened, "sha256").digest()).decode()
@@ -76,7 +86,7 @@ def extract_members(verified, directory):
             mime = FILES.get(name) or ASSET_TYPES.get(
                 PurePosixPath(name).suffix, "application/octet-stream"
             )
-            manifest.append(f"{name}\t{checksum(target)}\t{mime}")
+            manifest.append(f"{name}\t{checksum(target)}\t{mime}\t{cache_control(name)}")
         return manifest
 
 

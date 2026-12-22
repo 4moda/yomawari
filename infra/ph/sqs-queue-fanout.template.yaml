@@ -64,6 +64,9 @@ Resources:
   #     (VisibilityTimeout >= 6 * function timeout + MaximumBatchingWindowInSeconds,
   #     with maxReceiveCount >= 5, always increasing SQS VisibilityTimeout before
   #     increasing Lambda timeout), and the source retention/retry budget all fit.
+  #   - The fanout Lambda also sends to this queue: over 100 connections, it
+  #     splits a notification into one message per 100. Those are never split
+  #     again.
   #   - No SQS queue policy, IAM grants, SNS subscription, or Lambda
   #     EventSourceMapping is attached in this slice.
   FanoutQueue:

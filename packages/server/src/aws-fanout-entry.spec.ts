@@ -10,6 +10,7 @@ import {
   GoneException,
   PostToConnectionCommand,
 } from "@aws-sdk/client-apigatewaymanagementapi";
+import { SendMessageCommand, SQSClient } from "@aws-sdk/client-sqs";
 import { buildFanout } from "./aws-fanout-entry";
 
 // The SDK overloads send with a callback as its final overload; our adapters use its promise form.
@@ -17,6 +18,7 @@ const dynamo = DynamoDBClient.prototype as { send(command: unknown): Promise<unk
 const management = ApiGatewayManagementApiClient.prototype as {
   send(command: unknown): Promise<unknown>;
 };
+const sqs = SQSClient.prototype as { send(command: unknown): Promise<unknown> };
 const arn = "arn:aws:sqs:ap-northeast-1:111111111111:eve-yomawari-dev-fanout";
 const env = {
   AWS_REGION: "ap-northeast-1",
@@ -96,6 +98,64 @@ describe("AWS fanout", () => {
       expect(send).toHaveBeenCalledTimes(4);
       expect(post).toHaveBeenCalledOnce();
       expect(post.mock.calls[0]?.[0]).toBeInstanceOf(DeleteConnectionCommand);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+  it("queues one notification per page of 100, and reads only that range for it", async () => {
+    const row = (sk: string) => ({
+      sk: { S: sk },
+      session: { S: "a".repeat(64) },
+      binding: { S: "b".repeat(64) },
+      expiresAt: { N: "1000" },
+    });
+    const query = vi
+      .spyOn(dynamo, "send")
+      .mockResolvedValueOnce({ Items: [row("a"), row("b")], LastEvaluatedKey: { sk: { S: "b" } } })
+      .mockResolvedValueOnce({ Items: [row("c")] })
+      .mockResolvedValueOnce({ Items: [] });
+    const queued = vi.spyOn(sqs, "send").mockResolvedValue({});
+    const notification = {
+      v: 1,
+      type: "killmail.observed",
+      id: "a",
+      at: "2026-01-01T00:00:00Z",
+      killmails: [],
+      names: {},
+      tickers: {},
+    };
+    const record = {
+      messageId: "one",
+      eventSource: "aws:sqs",
+      eventSourceARN: arn,
+      body: JSON.stringify({ ...notification, privateContext: "extra" }),
+    };
+    try {
+      const run = buildFanout(env, () => 100);
+      expect(await run({ Records: [record] })).toEqual({ batchItemFailures: [] });
+      const messages = queued.mock.calls.map(([command]) => (command as SendMessageCommand).input);
+      const range = (from: string, to: string) => ({
+        QueueUrl: "https://sqs.ap-northeast-1.amazonaws.com/111111111111/eve-yomawari-dev-fanout",
+        MessageBody: JSON.stringify(notification),
+        MessageAttributes: {
+          from: { DataType: "String", StringValue: from },
+          to: { DataType: "String", StringValue: to },
+        },
+      });
+      expect(messages).toEqual([range("a", "b"), range("c", "c")]);
+
+      // Lambda receives the same attributes with a lower-case first letter.
+      const messageAttributes = { from: { stringValue: "a" }, to: { stringValue: "b" } };
+      expect(await run({ Records: [{ ...record, messageAttributes }] })).toEqual({
+        batchItemFailures: [],
+      });
+      expect(query.mock.calls[2]?.[0]).toMatchObject({
+        input: {
+          KeyConditionExpression: "pk = :pk AND sk BETWEEN :from AND :to",
+          ExpressionAttributeValues: { ":from": { S: "a" }, ":to": { S: "b" } },
+        },
+      });
+      expect(queued).toHaveBeenCalledTimes(2);
     } finally {
       vi.restoreAllMocks();
     }

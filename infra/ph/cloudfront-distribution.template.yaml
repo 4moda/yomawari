@@ -122,13 +122,36 @@ Resources:
             FunctionAssociations:
               - EventType: viewer-request
                 FunctionARN: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/eve-yomawari-${Phase}-api-viewer-gate"
+          # Static Web files. Each behavior needs the viewer gate and noindex, like the default.
+          - PathPattern: /assets/*
+            TargetOriginId: web
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD]
+            Compress: true
+            ResponseHeadersPolicyId: !If [IsDev, !Ref DevNoIndex, !Ref AWS::NoValue]
+            # AWS managed CachingOptimized: compresses and follows the object's Cache-Control.
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+            FunctionAssociations:
+              - EventType: viewer-request
+                FunctionARN: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/eve-yomawari-${Phase}-viewer-gate"
+          - PathPattern: /data/*
+            TargetOriginId: web
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD]
+            Compress: true
+            ResponseHeadersPolicyId: !If [IsDev, !Ref DevNoIndex, !Ref AWS::NoValue]
+            # AWS managed CachingOptimized: compresses and follows the object's Cache-Control.
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+            FunctionAssociations:
+              - EventType: viewer-request
+                FunctionARN: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/eve-yomawari-${Phase}-viewer-gate"
         DefaultCacheBehavior:
           TargetOriginId: web
           ViewerProtocolPolicy: https-only
           AllowedMethods: [GET, HEAD]
           Compress: true
           ResponseHeadersPolicyId: !If [IsDev, !Ref DevNoIndex, !Ref AWS::NoValue]
-          # AWS managed CachingDisabled for the initial static Web smoke route.
+          # AWS managed CachingDisabled: HTML and other unhashed entry points.
           CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
           FunctionAssociations:
             - EventType: viewer-request
