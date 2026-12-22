@@ -13,6 +13,7 @@
 - server から画面への通知は WebSocket とし、画面からは何も送らない。メッセージ仕様は [asyncapi.yaml](../cloud/asyncapi.yaml)。
 - **`GET /api/v1/sessions/current`** が期限付きの接続 URL を返す。クラウドでの 5 分は接続を開始するまでの期限であり、接続の最長 2 時間とは別。
 - ローカルは Node の WebSocket サーバーと期限付きトークンを使い、同じポートの後ろに置く。
+- **接続は 1 ログインに 1 本。** 1 人が多くの接続を張ると配信が遅れるため、server は新しい接続を受けたら、同じログインの古い接続を閉じる。画面は最後に開いたタブだけで動き、前のタブは切断を伝えて止まる（Web Locks）。複数タブは、全タブで 1 本を共有する SharedWorker を作ってから対応する。
 - **新しいキルがない回は何も送らない**（`feed.status` メッセージは作らない）。無通信タイムアウト（10 分）で切断された場合は、クライアントが `GET /api/v1/sessions/current` で URL を取り直して自動再接続する。
 - 開いた時と再接続の時は、先に WebSocket を接続し、その後 `latest.json`（`no-cache, no-store`）を取得する。受けた 旧形式の `sequence` に抜け（`knownLast + 1` より大きい）があれば、数秒待ってから `latest.json` を取り直す（`?fresh=` は不要）。取り直した後は `knownLast = lastSequence` とし、足りなければ 30 秒・60 秒後に再試行する（上限 3 回）。
 

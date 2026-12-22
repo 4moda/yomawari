@@ -12,7 +12,8 @@
   "app": {
     "title": "Intel Deck",
     "home": "Intel Deck home",
-    "about": "About and licences"
+    "about": "About and licences",
+    "otherTab": "Disconnected: Intel Deck can be connected in only one tab at a time. Reload this page to use it here."
   },
   "panel": {
     "label": "Information",

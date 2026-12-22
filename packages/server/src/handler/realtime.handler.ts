@@ -140,6 +140,9 @@ export function createRealtimeHandler(
           return;
         }
         ws.handleUpgrade(request, socket, head, (client) => {
+          // One connection for each login: the newest one wins, so a reload is never refused.
+          for (const [older, connection] of connections)
+            if (connection.id === id) disconnect(older);
           connections.set(client, {
             id,
             binding,

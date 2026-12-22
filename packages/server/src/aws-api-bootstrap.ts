@@ -5,9 +5,9 @@ import { createAwsHttpApiHandler, type AwsHttpApiHandler } from "./handler/aws-h
 import type { StarMap } from "./infrastructure/cartography/star-map.loader";
 import { isEveClientSecretParameterName } from "./infrastructure/identity/aws-eve-client-secret.client";
 import {
-  createAwsSocketLogout,
+  createAwsSocketCloser,
   type SocketIndexDynamo,
-} from "./infrastructure/identity/aws-socket-logout.client";
+} from "./infrastructure/identity/aws-socket-closer.client";
 import { EveSsoClient } from "./infrastructure/identity/eve-sso.client";
 
 import {
@@ -89,7 +89,7 @@ export async function bootstrapApiLambda(
             },
             dependencies.socketSts,
           ),
-          closeAfterLogout: createAwsSocketLogout(
+          closeAfterLogout: createAwsSocketCloser(
             { phase, region, apiId },
             dependencies.socketIndex,
           ),

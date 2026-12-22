@@ -18,7 +18,7 @@ import {
   type AwsSsmClient,
 } from "./infrastructure/identity/aws-eve-client-secret.client";
 
-import type { SocketIndexDynamo } from "./infrastructure/identity/aws-socket-logout.client";
+import type { SocketIndexDynamo } from "./infrastructure/identity/aws-socket-closer.client";
 
 interface ApiAwsClients {
   readonly dynamo: AwsStorageConfig["dynamo"] & SocketIndexDynamo;

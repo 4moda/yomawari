@@ -16,6 +16,7 @@ import { SettingsApiClient } from "./infrastructure/settings-api.client";
 import { UniverseFileClient } from "./infrastructure/universe-file.client";
 import { WebAudioAlertSound } from "./infrastructure/web-audio-alert-sound.client";
 import { WorkerPollTimer } from "./infrastructure/worker-timer.client";
+import { ActiveTabPage } from "./presentation/pages/active-tab.page";
 import { SitePage } from "./presentation/pages/site.page";
 import { ActivityApiProvider } from "./presentation/providers/activity-api.provider";
 import { AlertsProvider } from "./presentation/providers/alerts.provider";
@@ -44,43 +45,45 @@ const intelSession = createIntelSession(standings, localIntel);
 createRoot(root).render(
   <StrictMode>
     <I18nProvider>
-      <AuthApiProvider api={auth}>
-        <SettingsApiProvider api={new SettingsApiClient()}>
-          <JumpBridgesApiProvider api={new JumpBridgesApiClient()}>
-            <DiplomacyApiProvider api={new DiplomacyApiClient()}>
-              <ActivityApiProvider
-                api={new ActivityApiClient(undefined, standings, auth.takeInitialStream)}
-              >
-                <LocationApiProvider api={new LocationApiClient()}>
-                  <MapApiProvider api={new MapApiClient()}>
-                    <UniverseSourceProvider source={new UniverseFileClient()}>
-                      <IntelLogsProvider
-                        folders={new BrowserLogFolders()}
-                        api={intelSession.ingestApi}
-                        timer={new WorkerPollTimer()}
-                      >
-                        <IntelApiProvider api={intelSession.intelApi}>
-                          <AlertsProvider
-                            timer={new WorkerPollTimer()}
-                            sound={new WebAudioAlertSound()}
-                          >
-                            <GameClientApiProvider api={new GameClientApiClient()}>
-                              <SitePage
-                                setIntelOwner={intelSession.setSession}
-                                latestSnapshotSource={loadLatestSnapshot}
-                              />
-                            </GameClientApiProvider>
-                          </AlertsProvider>
-                        </IntelApiProvider>
-                      </IntelLogsProvider>
-                    </UniverseSourceProvider>
-                  </MapApiProvider>
-                </LocationApiProvider>
-              </ActivityApiProvider>
-            </DiplomacyApiProvider>
-          </JumpBridgesApiProvider>
-        </SettingsApiProvider>
-      </AuthApiProvider>
+      <ActiveTabPage>
+        <AuthApiProvider api={auth}>
+          <SettingsApiProvider api={new SettingsApiClient()}>
+            <JumpBridgesApiProvider api={new JumpBridgesApiClient()}>
+              <DiplomacyApiProvider api={new DiplomacyApiClient()}>
+                <ActivityApiProvider
+                  api={new ActivityApiClient(undefined, standings, auth.takeInitialStream)}
+                >
+                  <LocationApiProvider api={new LocationApiClient()}>
+                    <MapApiProvider api={new MapApiClient()}>
+                      <UniverseSourceProvider source={new UniverseFileClient()}>
+                        <IntelLogsProvider
+                          folders={new BrowserLogFolders()}
+                          api={intelSession.ingestApi}
+                          timer={new WorkerPollTimer()}
+                        >
+                          <IntelApiProvider api={intelSession.intelApi}>
+                            <AlertsProvider
+                              timer={new WorkerPollTimer()}
+                              sound={new WebAudioAlertSound()}
+                            >
+                              <GameClientApiProvider api={new GameClientApiClient()}>
+                                <SitePage
+                                  setIntelOwner={intelSession.setSession}
+                                  latestSnapshotSource={loadLatestSnapshot}
+                                />
+                              </GameClientApiProvider>
+                            </AlertsProvider>
+                          </IntelApiProvider>
+                        </IntelLogsProvider>
+                      </UniverseSourceProvider>
+                    </MapApiProvider>
+                  </LocationApiProvider>
+                </ActivityApiProvider>
+              </DiplomacyApiProvider>
+            </JumpBridgesApiProvider>
+          </SettingsApiProvider>
+        </AuthApiProvider>
+      </ActiveTabPage>
     </I18nProvider>
   </StrictMode>,
 );
