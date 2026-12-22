@@ -62,8 +62,8 @@ async function runPrepare({ phase = "dev", archive = "", wrongDigest = false } =
       .update(await readFile(zip))
       .digest("base64");
     const launcher = join(work, "prepare.sh");
-    const output = join(work, "outputs");
-    await writeFile(output, "");
+    const outputPath = join(work, "outputs");
+    await writeFile(outputPath, "");
     await writeFile(launcher, prepare);
     const result = spawnSync(
       bash,
@@ -74,7 +74,7 @@ async function runPrepare({ phase = "dev", archive = "", wrongDigest = false } =
         env: {
           ...process.env,
           GITHUB_ACTION_PATH: shellPath(actionPath),
-          GITHUB_OUTPUT: shellPath(output),
+          GITHUB_OUTPUT: shellPath(outputPath),
           RUNNER_TEMP: shellPath(join(work, "runner")),
           WEB_ZIP: shellPath(zip),
           WEB_SHA256: wrongDigest ? Buffer.alloc(32).toString("base64") : digest,
@@ -84,9 +84,14 @@ async function runPrepare({ phase = "dev", archive = "", wrongDigest = false } =
         },
       },
     );
+    const output = await readFile(outputPath, "utf8");
+    const match = /^directory=(.+)\n$/m.exec(output);
+    const manifest =
+      result.status === 0 && match ? await readFile(join(match[1], "manifest"), "utf8") : "";
     return {
       ...result,
-      output: await readFile(output, "utf8"),
+      output,
+      manifest,
     };
   } finally {
     const resolved = await realpath(work);
@@ -107,6 +112,17 @@ test(
       const result = await runPrepare({ phase: "dev" });
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.output, /^directory=.+\n$/m);
+      const entries = result.manifest
+        .trimEnd()
+        .split("\n")
+        .map((line) => line.split("\t"));
+      assert.equal(entries.length, 6);
+      const trailing = entries.slice(-2).map(([name, , contentType]) => [name, contentType]);
+      assert.deepEqual(trailing, [
+        ["map", "text/html; charset=utf-8"],
+        ["index.html", "text/html; charset=utf-8"],
+      ]);
+      assert.equal(entries.find(([name]) => name === "assets/main.js")?.[2], "text/javascript");
     });
 
     await t.test("rejects invalid phase, wrong digest, and unsafe archive members", async () => {
