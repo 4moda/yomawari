@@ -29,7 +29,7 @@ import {
   createAwsEveClientSecretReader,
   type AwsSsmClient,
 } from "./infrastructure/identity/aws-eve-client-secret.client";
-import type { SocketIndexDynamo } from "./infrastructure/identity/aws-socket-logout.client";
+import type { SocketIndexDynamo } from "./infrastructure/identity/aws-socket-closer.client";
 import { EveSsoClient } from "./infrastructure/identity/eve-sso.client";
 
 const fakeParameterName = "/eve/yomawari/prd/eve-sso-client-secret";

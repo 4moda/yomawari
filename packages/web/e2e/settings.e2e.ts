@@ -283,6 +283,10 @@ test("a saved setting invalidates another tab without periodic reads", async ({
   page,
   context,
 }) => {
+  // Without locks, as on a plain http address, both tabs stay active.
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, "locks", { value: undefined });
+  });
   const settingsPath = "**/api/v1/characters/*/settings";
   await page.goto("/");
   await expect(page.getByRole("banner")).toContainText("Test Pilot");

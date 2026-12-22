@@ -1,19 +1,19 @@
 import { GoneException } from "@aws-sdk/client-apigatewaymanagementapi";
 import { toSessionId } from "@yomawari/shared/domain/identity/session.entity";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createAwsSocketLogout, type SocketIndexDynamo } from "./aws-socket-logout.client";
+import { createAwsSocketCloser, type SocketIndexDynamo } from "./aws-socket-closer.client";
 
 const session = toSessionId("a".repeat(64));
 const config = { region: "ap-northeast-1", apiId: "123456abcd", phase: "dev" } as const;
 function fixture() {
   const query = vi.fn<SocketIndexDynamo["send"]>();
   const remove = vi.fn().mockResolvedValue({ $metadata: {} });
-  const close = createAwsSocketLogout(config, { send: query }, { send: remove });
+  const close = createAwsSocketCloser(config, { send: query }, { send: remove });
   return { close, query, remove };
 }
 
 afterEach(() => vi.restoreAllMocks());
-describe("AWS socket logout", () => {
+describe("AWS socket closer", () => {
   it("strongly queries only the deleted session's Phase-local reverse index and closes each page", async () => {
     const { close, query, remove } = fixture();
     const key = { pk: { S: `WS#SESSION#${session}` }, sk: { S: "socket-1=" } };
@@ -47,6 +47,16 @@ describe("AWS socket logout", () => {
     expect(remove).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the connection that replaces the others", async () => {
+    const { close, query, remove } = fixture();
+    query.mockResolvedValue({ $metadata: {}, Items: [{ sk: { S: "old" } }, { sk: { S: "new" } }] });
+    await close(session, "new");
+    expect(remove).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ input: { ConnectionId: "old" } }),
+      expect.anything(),
+    );
+  });
+
   it("accepts an already gone connection and continues after other failures without logging metadata", async () => {
     const { close, query, remove } = fixture();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -62,7 +72,7 @@ describe("AWS socket logout", () => {
     await close(session);
     expect(remove).toHaveBeenCalledTimes(3);
     expect(warn).toHaveBeenCalledExactlyOnceWith(
-      "WebSocket logout cleanup incomplete (event=ws_logout_cleanup_failed)",
+      "WebSocket cleanup incomplete (event=ws_cleanup_failed)",
     );
     warn.mockClear();
     query.mockResolvedValue({ $metadata: {}, Items: [{ sk: { S: "gone" } }] });
