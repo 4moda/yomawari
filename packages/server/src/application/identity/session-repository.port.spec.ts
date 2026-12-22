@@ -1,3 +1,4 @@
+import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { describe, expectTypeOf, it } from "vitest";
 import type {
   Session,
@@ -28,6 +29,9 @@ describe("SessionRepository", () => {
     expectTypeOf<SessionRepository["delete"]>().toEqualTypeOf<(id: SessionId) => Promise<void>>();
     expectTypeOf<SessionRepository["takeForLogout"]>().toEqualTypeOf<
       (id: SessionId) => Promise<(() => Promise<string | null>) | null>
+    >();
+    expectTypeOf<SessionRepository["idsOf"]>().toEqualTypeOf<
+      (characterId: CharacterId) => Promise<readonly SessionId[]>
     >();
   });
 });

@@ -1,0 +1,20 @@
+meta {
+  name: Delete the saved data
+  type: http
+  seq: 10
+}
+
+delete {
+  url: {{baseUrl}}/api/v1/characters/90000001/saved-data
+  body: none
+  auth: none
+}
+
+headers {
+  Origin: {{baseUrl}}
+}
+
+assert {
+  res.status: eq 204
+  res.headers['cache-control']: eq no-store
+}

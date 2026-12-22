@@ -323,6 +323,38 @@ describe("AuthApiClient", () => {
     expect(result).toEqual({ kind: "ok", value: undefined });
   });
 
+  it("keeps the accepted terms version, also when there is none", async () => {
+    for (const acceptedTermsVersion of ["2026-01-01", null]) {
+      const body = { ...loggedIn, acceptedTermsVersion };
+      expect(await new AuthApiClient(answering(200, body)).me()).toMatchObject({
+        value: { acceptedTermsVersion },
+      });
+    }
+  });
+
+  it("accepts the terms and deletes the saved data of the character", async () => {
+    const accept = answering(200, {
+      version: "2026-01-01",
+      acceptedAt: "2026-01-02T00:00:00.000Z",
+    });
+    expect(await new AuthApiClient(accept).acceptTerms(42, "2026-01-01")).toEqual({
+      kind: "ok",
+      value: undefined,
+    });
+    expect(accept).toHaveBeenCalledWith("/api/v1/characters/42/terms-acceptance", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: '{"version":"2026-01-01"}',
+    });
+
+    const remove = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 204 })));
+    expect((await new AuthApiClient(remove).deleteSavedData(42)).kind).toBe("ok");
+    expect(remove).toHaveBeenCalledWith("/api/v1/characters/42/saved-data", { method: "DELETE" });
+
+    const failing = answering(500, { error: { code: "internal", message: "failed" } });
+    expect((await new AuthApiClient(failing).deleteSavedData(42)).kind).toBe("error");
+  });
+
   it("gives the code of an error body", async () => {
     const fetchFn = answering(403, { error: { code: "forbidden", message: "Other origin" } });
 

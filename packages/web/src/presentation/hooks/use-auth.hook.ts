@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AuthMeResponse, AuthSession } from "@yomawari/shared/auth";
+import { TERMS_VERSION } from "@yomawari/shared/terms";
 import type { AuthApi } from "../../application/auth-api.port";
 
 /** The wait before asking who is logged in again after a failure; it doubles each time. */
@@ -24,10 +25,24 @@ export interface Auth {
   readonly loggingOut: boolean;
   /** Resolves to whether the server ended the session. */
   readonly logOut: () => Promise<boolean>;
+  /** Resolves to whether the server recorded that the current terms were accepted. */
+  readonly acceptTerms: () => Promise<boolean>;
+  /** Resolves to whether the server deleted everything it keeps for the pilot, the login included. */
+  readonly deleteSavedData: () => Promise<boolean>;
 }
 
-export function activeSession(state: AuthState): AuthSession | null {
+/** Who is logged in, whether the terms were accepted or not. */
+export function loginSession(state: AuthState): AuthSession | null {
   return state.status === "ok" && state.value.loginAvailable ? state.value.session : null;
+}
+
+/** The session the app may use: none until the current terms are accepted. */
+export function activeSession(state: AuthState): AuthSession | null {
+  if (state.status !== "ok") return null;
+  // Left out by a server that cannot record it: nobody is asked.
+  const accepted = state.value.acceptedTermsVersion;
+  const asked = accepted !== undefined && accepted !== TERMS_VERSION;
+  return asked ? null : loginSession(state);
 }
 
 export function sessionKey(session: AuthSession): string {
@@ -70,7 +85,7 @@ export function useAuthState(api: AuthApi): Auth {
     };
   }, [api]);
 
-  const session = activeSession(state);
+  const session = loginSession(state);
   useEffect(() => {
     if (session === null) return;
     const expiresAt = Date.parse(session.expiresAt);
@@ -99,17 +114,31 @@ export function useAuthState(api: AuthApi): Auth {
 
   const logOut = useCallback(async () => {
     if (session === null) return false;
-    const key = sessionKey(session);
     setLoggingOutFor(session);
     const result = await api.logout().catch(() => null);
     setLoggingOutFor((current) => (current === session ? null : current));
     if (result?.kind !== "ok") return false;
-    setState((current) => {
-      const active = activeSession(current);
-      return current.status === "ok" && active !== null && sessionKey(active) === key
-        ? { status: "ok", value: { loginAvailable: current.value.loginAvailable, session: null } }
-        : current;
-    });
+    setState((current) => withoutSession(current, session));
+    return true;
+  }, [api, session]);
+
+  const deleteSavedData = useCallback(async () => {
+    if (session === null) return false;
+    const result = await api.deleteSavedData?.(session.characterId).catch(() => null);
+    if (result?.kind !== "ok") return false;
+    setState((current) => withoutSession(current, session));
+    return true;
+  }, [api, session]);
+
+  const acceptTerms = useCallback(async () => {
+    if (session === null) return false;
+    const result = await api.acceptTerms?.(session.characterId, TERMS_VERSION).catch(() => null);
+    if (result?.kind !== "ok") return false;
+    setState((current) =>
+      current.status === "ok" && current.value.session === session
+        ? { status: "ok", value: { ...current.value, acceptedTermsVersion: TERMS_VERSION } }
+        : current,
+    );
     return true;
   }, [api, session]);
 
@@ -139,5 +168,15 @@ export function useAuthState(api: AuthApi): Auth {
     rosterApi: api,
     loggingOut: session !== null && loggingOutFor === session,
     logOut,
+    acceptTerms,
+    deleteSavedData,
   };
+}
+
+/** The state after this session ended; a newer login stays. */
+function withoutSession(state: AuthState, ended: AuthSession): AuthState {
+  const session = loginSession(state);
+  return state.status === "ok" && session !== null && sessionKey(session) === sessionKey(ended)
+    ? { status: "ok", value: { loginAvailable: state.value.loginAvailable, session: null } }
+    : state;
 }

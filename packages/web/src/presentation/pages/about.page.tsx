@@ -1,6 +1,7 @@
 import { Trans, useTranslation } from "react-i18next";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import { useUniverse } from "../hooks/use-universe.hook";
+import { TermsText } from "../organisms/terms-text.component";
 import { AppShellTemplate } from "../templates/app-shell.template";
 import styles from "./about.module.scss";
 
@@ -11,7 +12,7 @@ const THIRD_PARTY_LICENSES_URL = `${import.meta.env.BASE_URL}licenses.txt`;
 
 /**
  * What yomawari is, the CCP notice that the EVE Developer License asks for (7.1) with the SDE
- * build of the map data, and the licences of the open-source packages in the web page.
+ * build of the map data, the licences of the open-source packages in the web page, and the terms.
  */
 export function AboutPage() {
   const { t } = useTranslation();
@@ -52,6 +53,7 @@ export function AboutPage() {
           />
         </p>
       </div>
+      <TermsText />
     </AppShellTemplate>
   );
 }

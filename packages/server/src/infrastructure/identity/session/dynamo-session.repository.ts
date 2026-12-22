@@ -11,11 +11,16 @@ import { z } from "zod";
 import {
   createSession,
   createSessionMetadata,
+  toSessionId,
   type Session,
   type SessionMetadata,
   type SessionId,
 } from "@yomawari/shared/domain/identity/session.entity";
-import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import {
+  toCharacterId,
+  type CharacterId,
+} from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import { ownerIdForCharacter } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import type {
   SessionRepository,
   VersionedSession,
@@ -98,6 +103,19 @@ export class DynamoSessionRepository implements SessionRepository {
   }
   async put(session: Session): Promise<void> {
     try {
+      // Listed first: no session may exist that idsOf cannot find.
+      await this.client.send(
+        new UpdateItemCommand({
+          TableName: this.table,
+          Key: sessionIdsKey(session.characterId),
+          UpdateExpression: "ADD #ids :ids SET #ttl = :ttl",
+          ExpressionAttributeNames: { "#ids": "ids", "#ttl": "ttl" },
+          ExpressionAttributeValues: {
+            ":ids": { SS: [session.id] },
+            ":ttl": { N: String(Math.ceil(session.expiresAt.getTime() / 1000)) },
+          },
+        }),
+      );
       await this.update(session);
     } catch {
       throw new Error(FAILED);
@@ -145,6 +163,30 @@ export class DynamoSessionRepository implements SessionRepository {
           throw new Error(FAILED);
         }
       };
+    } catch {
+      throw new Error(FAILED);
+    }
+  }
+  async idsOf(characterId: CharacterId): Promise<readonly SessionId[]> {
+    try {
+      const { Item: item } = await this.client.send(
+        new GetItemCommand({
+          TableName: this.table,
+          Key: sessionIdsKey(characterId),
+          ConsistentRead: true,
+        }),
+      );
+      return (item?.ids?.SS ?? []).map(toSessionId);
+    } catch {
+      throw new Error(FAILED);
+    }
+  }
+
+  async forgetIds(characterId: CharacterId): Promise<void> {
+    try {
+      await this.client.send(
+        new DeleteItemCommand({ TableName: this.table, Key: sessionIdsKey(characterId) }),
+      );
     } catch {
       throw new Error(FAILED);
     }
@@ -255,6 +297,10 @@ function sessionKey(id: SessionId): Record<string, AttributeValue> {
   if (typeof id !== "string" || id === "" || Buffer.byteLength(id, "utf8") > 2040)
     throw new Error(FAILED);
   return { pk: { S: `SESSION#${id}` }, sk: { S: "SESSION" } };
+}
+/** One item per character: the ids of its sessions, dropped by TTL after the last one expires. */
+function sessionIdsKey(characterId: CharacterId): Record<string, AttributeValue> {
+  return { pk: { S: `SESSIONS#${ownerIdForCharacter(characterId)}` }, sk: { S: "SESSIONS" } };
 }
 function numeric(value: AttributeValue | undefined): number {
   const number = Number(value?.N);

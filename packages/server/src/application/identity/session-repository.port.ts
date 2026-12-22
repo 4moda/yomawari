@@ -1,4 +1,5 @@
 import { createToken } from "../../di/token";
+import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import type {
   Session,
   SessionId,
@@ -49,6 +50,13 @@ export interface SessionRepository {
    * The reader may fail separately; callers can close the session before attempting revocation.
    */
   takeForLogout(id: SessionId): Promise<(() => Promise<string | null>) | null>;
+  /**
+   * The ids of the sessions put for the character. Some may have ended already. A cloud session
+   * put before the store kept this list is missing from it.
+   */
+  idsOf(characterId: CharacterId): Promise<readonly SessionId[]>;
+  /** Removes that list, not the sessions. */
+  forgetIds(characterId: CharacterId): Promise<void>;
 }
 
 export const SESSION_REPOSITORY_TOKEN = createToken<SessionRepository>(

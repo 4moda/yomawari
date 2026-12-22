@@ -42,6 +42,12 @@ describe("AboutPage", () => {
     );
   });
 
+  it("shows the terms of use", () => {
+    show();
+
+    expect(screen.getByRole("heading", { level: 2, name: "Terms of use" })).toBeTruthy();
+  });
+
   it("credits the source of the killmails", () => {
     show();
 

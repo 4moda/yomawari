@@ -21,6 +21,7 @@ import {
   validateIntelChannel,
   type IntelChannelError,
 } from "../molecules/intel-channel-list.component";
+import { DeleteSavedData } from "../organisms/delete-saved-data.component";
 import { IntelLogSettings } from "../organisms/intel-log-settings.component";
 import { useAuth } from "../providers/auth-api.provider";
 import { useIntelLogs } from "../providers/intel-logs.provider";
@@ -336,7 +337,14 @@ function SettingsForm({
 }
 
 /** The dialog's inside, mounted only while it is open: it reads the settings each time. */
-function SettingsContent({ loginAvailable }: { readonly loginAvailable: boolean }) {
+function SettingsContent({
+  loginAvailable,
+  onDeleted,
+}: {
+  readonly loginAvailable: boolean;
+  /** Missing where the saved data cannot be deleted. */
+  readonly onDeleted?: (() => void) | undefined;
+}) {
   const { t } = useTranslation();
   const { state, saveState, reload, save, clearSaveState } = useSettings();
   const [category, setCategory] = useState<Category>("intel");
@@ -401,6 +409,9 @@ function SettingsContent({ loginAvailable }: { readonly loginAvailable: boolean 
           onSave={save}
           onEdit={clearSaveState}
         />
+        {category === "general" && onDeleted !== undefined && (
+          <DeleteSavedData onDeleted={onDeleted} />
+        )}
       </div>
     </div>
   );
@@ -410,16 +421,22 @@ interface SettingsPageProps {
   readonly open: boolean;
   /** Asked to close: the close button, Esc or a click beside the dialog. May be called twice. */
   readonly onClose: () => void;
+  /** Called after the pilot's saved data was deleted, which also logged out. */
+  readonly onDeleted: () => void;
 }
 
 /**
  * The logged-in pilot's settings: intel channels, route watch range, how long enemy
  * reports stay, the enemy alerts, and display language. A modal dialog over the page, open at `#/settings`.
  */
-export function SettingsPage({ open, onClose }: SettingsPageProps) {
+export function SettingsPage({ open, onClose, onDeleted }: SettingsPageProps) {
   const { t } = useTranslation();
   const { state } = useAuth();
   const session = activeSession(state);
+  // The server does not delete a member of the opt-in local account of several characters.
+  const localAccount =
+    state.status === "ok" &&
+    (state.value.rosterAvailable === true || state.value.accountSetupAvailable === true);
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   // Whether the pointer was pressed, and released, on the backdrop.
@@ -478,6 +495,7 @@ export function SettingsPage({ open, onClose }: SettingsPageProps) {
           <SettingsContent
             key={session === null ? "signed-out" : sessionKey(session)}
             loginAvailable={state.status === "ok" && state.value.loginAvailable}
+            onDeleted={localAccount ? undefined : onDeleted}
           />
         </>
       )}

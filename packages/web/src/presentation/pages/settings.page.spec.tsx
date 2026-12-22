@@ -57,6 +57,7 @@ const noLogs = {
     supported: false,
     remembered: () => Promise.resolve(null),
     choose: () => Promise.resolve(null),
+    forget: () => Promise.resolve(),
   },
   api: { post: () => Promise.reject(new Error("not used")) },
   timer: { start: () => () => undefined },
@@ -64,7 +65,7 @@ const noLogs = {
 
 function show(settings: SettingsApi, auth: AuthApi = fakeAuth()) {
   const onClose = vi.fn();
-  const view = render(<SettingsPage open onClose={onClose} />, {
+  const view = render(<SettingsPage open onClose={onClose} onDeleted={vi.fn()} />, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <I18nProvider>
         <AuthApiProvider api={auth}>
@@ -101,6 +102,30 @@ describe("SettingsPage", () => {
     expect(screen.getByText("Loading settings…")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers to delete the saved data under General, except for a local account", async () => {
+    const name = "Delete my saved data";
+    const view = show(fakeSettings());
+    await screen.findByRole("combobox", { name: "Add an intel channel" });
+    expect(screen.queryByRole("button", { name })).toBeNull();
+    fireEvent.click(category("General"));
+    expect(screen.getByRole("button", { name })).toBeTruthy();
+    view.unmount();
+
+    const auth = fakeAuth();
+    show(fakeSettings(), {
+      ...auth,
+      me: async () => {
+        const me = await auth.me();
+        return me.kind === "ok"
+          ? { kind: "ok", value: { ...me.value, accountSetupAvailable: true } }
+          : me;
+      },
+    });
+    await screen.findByRole("combobox", { name: "Add an intel channel" });
+    fireEvent.click(category("General"));
+    expect(screen.queryByRole("button", { name })).toBeNull();
   });
 
   it("shows one category at a time and keeps the others' edits", async () => {
@@ -188,7 +213,7 @@ describe("SettingsPage", () => {
     // Reopened before the event of an earlier close() arrived.
     fireEvent(dialog, new Event("close"));
     // Closed by the page, and asked for again before it could reopen.
-    rerender(<SettingsPage open={false} onClose={onClose} />);
+    rerender(<SettingsPage open={false} onClose={onClose} onDeleted={vi.fn()} />);
     fireEvent(dialog, new Event("close"));
 
     expect(onClose).not.toHaveBeenCalled();

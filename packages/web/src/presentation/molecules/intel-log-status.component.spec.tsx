@@ -22,6 +22,7 @@ const state: IntelLogs = {
   channelNames: () => Promise.resolve([]),
   chooseFolder: () => Promise.resolve(),
   allowReading: () => Promise.resolve(),
+  forgetFolder: () => Promise.resolve(),
 };
 
 function show(over: Partial<IntelLogs>, detailed = false) {

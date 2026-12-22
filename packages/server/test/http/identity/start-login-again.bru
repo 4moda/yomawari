@@ -1,0 +1,21 @@
+meta {
+  name: Start login after deleting
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{baseUrl}}/api/auth/login
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 302
+  res.headers.location: eq {{baseUrl}}/api/auth/callback?code=test&state=test-state
+  res.headers['cache-control']: eq no-store
+}
+
+settings {
+  followRedirects: false
+}

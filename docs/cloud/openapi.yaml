@@ -206,6 +206,33 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /api/v1/characters/{characterId}/terms-acceptance:
+    put:
+      summary: Record that the character accepted the terms. Only the current version is taken (400 otherwise)
+      parameters:
+        - $ref: "#/components/parameters/OwnerCharacterId"
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: "#/components/schemas/TermsAcceptanceInput" } }
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/TermsAcceptance" } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/characters/{characterId}/saved-data:
+    delete:
+      summary: Delete the character's Settings, JumpBridgeSet, TermsAcceptance and sessions, and log out. After a failure the caller's session is kept, so that it can be sent again
+      parameters:
+        - $ref: "#/components/parameters/OwnerCharacterId"
+      responses:
+        "204": { description: Deleted. The cookies are cleared }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /api/v1/characters/{characterId}/jump-bridges:
     parameters:
       - $ref: "#/components/parameters/OwnerCharacterId"
@@ -489,6 +516,10 @@ components:
           allOf:
             - { $ref: "#/components/schemas/Session" }
           nullable: true
+        acceptedTermsVersion:
+          type: string
+          nullable: true
+          description: The terms version the character accepted last, null for none. Left out without a session
         eventStream:
           allOf:
             - { $ref: "#/components/schemas/EventStream" }
@@ -514,6 +545,15 @@ components:
         reportMinutes: { enum: [5, 10, 15, 30] }
         alertJumps: { enum: [1, 3, 5, 10] }
         alertSound: { type: boolean }
+    TermsAcceptance:
+      x-group: entity
+      x-domain: packages/shared/src/domain/identity/terms-acceptance.entity.ts
+      description: Without the owner, which is the path
+      type: object
+      required: [version, acceptedAt]
+      properties:
+        version: { type: string, format: date }
+        acceptedAt: { type: string, format: date-time }
     JumpBridgeSet:
       x-group: entity
       x-domain: packages/shared/src/domain/cartography/jump-bridge-set.entity.ts
@@ -671,6 +711,12 @@ components:
         reportMinutes: { type: integer, enum: [5, 10, 15, 30] }
         alertJumps: { type: integer, enum: [1, 3, 5, 10] }
         alertSound: { type: boolean }
+    TermsAcceptanceInput:
+      x-group: command
+      type: object
+      required: [version]
+      properties:
+        version: { type: string, format: date }
     JumpBridgePair:
       x-group: command
       x-domain: packages/shared/src/domain/cartography/jump-bridge-set.entity.ts

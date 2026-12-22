@@ -35,6 +35,11 @@ export interface AuthMeResponse {
   /** False when the server has no EVE SSO settings: the login cannot be used. */
   readonly loginAvailable: boolean;
   readonly session: AuthSession | null;
+  /**
+   * The terms version the character accepted last, null for none. Left out without a session, and
+   * by a server that cannot record it (an older one, the account previews): then nobody is asked.
+   */
+  readonly acceptedTermsVersion?: string | null;
   /** The local server can list and add registered characters for this session. */
   readonly rosterAvailable?: true;
   /** The existing single-character session can explicitly enroll through fresh SSO. */

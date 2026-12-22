@@ -49,6 +49,8 @@ function fakeSessions(): SessionRepository {
       const found = saved.get(id);
       return Promise.resolve(found ? createSessionMetadata(found) : null);
     },
+    idsOf: () => Promise.reject(new Error("not used")),
+    forgetIds: () => Promise.reject(new Error("not used")),
     takeForLogout: (id) => {
       const found = saved.get(id);
       saved.delete(id);
@@ -218,6 +220,8 @@ describe("AuthController", () => {
   it("sends the browser back with login=failed when the session store fails, logging only a fixed reason", async () => {
     const broken: SessionRepository = {
       getMetadata: () => Promise.resolve(null),
+      idsOf: () => Promise.reject(new Error("not used")),
+      forgetIds: () => Promise.reject(new Error("not used")),
       takeForLogout: () => Promise.resolve(null),
       get: () => Promise.resolve(null),
       getVersioned: () => Promise.resolve(null),

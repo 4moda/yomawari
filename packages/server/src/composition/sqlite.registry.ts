@@ -10,6 +10,8 @@ import {
   type RefreshTokenProtector,
 } from "../application/identity/refresh-token-protector.port";
 import { SESSION_REPOSITORY_TOKEN } from "../application/identity/session-repository.port";
+import { TERMS_ACCEPTANCE_REPOSITORY_TOKEN } from "../application/identity/terms-acceptance-repository.port";
+import { SqliteTermsAcceptanceRepository } from "../infrastructure/identity/terms/sqlite-terms-acceptance.repository";
 import { SETTINGS_REPOSITORY_TOKEN } from "../application/identity/settings-repository.port";
 import { SqliteSessionRepository } from "../infrastructure/identity/session/sqlite-session.repository";
 import { SqliteSettingsRepository } from "../infrastructure/identity/settings/sqlite-settings.repository";
@@ -40,5 +42,8 @@ export function registerSqliteStorage(
   );
   container.register(SESSION_REPOSITORY_TOKEN, { useClass: SqliteSessionRepository });
   container.register(SETTINGS_REPOSITORY_TOKEN, { useClass: SqliteSettingsRepository });
+  container.register(TERMS_ACCEPTANCE_REPOSITORY_TOKEN, {
+    useClass: SqliteTermsAcceptanceRepository,
+  });
   container.register(JUMP_BRIDGE_SET_REPOSITORY_TOKEN, { useClass: SqliteJumpBridgeSetRepository });
 }

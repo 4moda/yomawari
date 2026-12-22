@@ -107,6 +107,7 @@ const noLogs = {
     supported: false,
     remembered: () => Promise.resolve(null),
     choose: () => Promise.resolve(null),
+    forget: () => Promise.resolve(),
   },
   api: { post: () => Promise.reject(new Error("not used")) },
   timer: { start: () => () => undefined },
@@ -168,6 +169,7 @@ describe("SitePage", () => {
   afterEach(() => {
     window.history.replaceState(null, "", "/");
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("shows the map page without a hash", async () => {
@@ -175,6 +177,65 @@ describe("SitePage", () => {
 
     expect(await screen.findByRole("button", { name: "Search systems" })).toBeTruthy();
     expect(document.title).toBe("Intel Deck");
+  });
+
+  it("asks for the terms in place of the map, starting nothing, and shows the map once accepted", async () => {
+    const getSettings = vi.spyOn(settings, "get");
+    const subscribe = vi.spyOn(activity, "subscribeKillReports");
+    const readLocation = vi.spyOn(location, "current");
+    const acceptTerms = vi.fn(() => Promise.resolve({ kind: "ok", value: undefined } as const));
+    show({
+      ...auth,
+      me: async () => {
+        const me = await auth.me();
+        return me.kind === "ok"
+          ? { kind: "ok", value: { ...me.value, acceptedTermsVersion: null } }
+          : me;
+      },
+      acceptTerms,
+    });
+
+    const agree = await screen.findByRole("button", { name: "I agree" });
+    expect(screen.queryByRole("button", { name: "Search systems" })).toBeNull();
+    goTo("#/settings");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    goTo("#/");
+    expect(getSettings).not.toHaveBeenCalled();
+    expect(subscribe).not.toHaveBeenCalled();
+    expect(readLocation).not.toHaveBeenCalled();
+
+    fireEvent.click(agree);
+    await screen.findByRole("button", { name: "Search systems" });
+    expect(acceptTerms).toHaveBeenCalledOnce();
+    expect(subscribe).toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+  });
+
+  it("goes back to the login after the saved data was deleted, and says so", async () => {
+    vi.spyOn(settings, "get").mockResolvedValue({
+      kind: "ok",
+      value: {
+        intelChannels: [],
+        watchRange: 2,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+      },
+    });
+    show({ ...auth, deleteSavedData: () => Promise.resolve({ kind: "ok", value: undefined }) });
+    await searchBox();
+    goTo("#/settings");
+    fireEvent.click(await screen.findByRole("button", { name: "General" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete my saved data" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete and log out" }));
+
+    expect(await screen.findByText("Your saved data was deleted.")).toBeTruthy();
+    expect(document.activeElement?.textContent).toBe("Log in with EVE Online");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => {
+      expect(window.location.hash).not.toBe("#/settings");
+    });
   });
 
   it("opens the about page at #/about, with its title focused, and goes back to the map", async () => {

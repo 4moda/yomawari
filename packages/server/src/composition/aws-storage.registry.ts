@@ -2,6 +2,8 @@ import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "../application/cartography/jum
 import { REFRESH_TOKEN_PROTECTOR_TOKEN } from "../application/identity/refresh-token-protector.port";
 import { SESSION_REPOSITORY_TOKEN } from "../application/identity/session-repository.port";
 import { SETTINGS_REPOSITORY_TOKEN } from "../application/identity/settings-repository.port";
+import { TERMS_ACCEPTANCE_REPOSITORY_TOKEN } from "../application/identity/terms-acceptance-repository.port";
+import { DynamoTermsAcceptanceRepository } from "../infrastructure/identity/terms/dynamo-terms-acceptance.repository";
 import type { Container } from "../di/container";
 import {
   DynamoJumpBridgeSetRepository,
@@ -38,6 +40,7 @@ export function createAwsStorageRegistration(
   const dynamoConfig = { phase, tableName, client: dynamo };
   const sessions = new DynamoSessionRepository({ ...dynamoConfig, protector });
   const settings = new DynamoSettingsRepository(dynamoConfig);
+  const terms = new DynamoTermsAcceptanceRepository(dynamoConfig);
   const jumpBridges = new DynamoJumpBridgeSetRepository(dynamoConfig);
   return (requestedPhase, container) => {
     if (requestedPhase !== phase)
@@ -45,6 +48,7 @@ export function createAwsStorageRegistration(
     container.register(REFRESH_TOKEN_PROTECTOR_TOKEN, { useValue: protector });
     container.register(SESSION_REPOSITORY_TOKEN, { useValue: sessions });
     container.register(SETTINGS_REPOSITORY_TOKEN, { useValue: settings });
+    container.register(TERMS_ACCEPTANCE_REPOSITORY_TOKEN, { useValue: terms });
     container.register(JUMP_BRIDGE_SET_REPOSITORY_TOKEN, { useValue: jumpBridges });
   };
 }

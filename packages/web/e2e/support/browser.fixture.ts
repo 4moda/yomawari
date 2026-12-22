@@ -1,4 +1,5 @@
 import { expect, test as base } from "@playwright/test";
+import { logIn } from "./log-in";
 
 export { expect };
 
@@ -16,9 +17,9 @@ export const test = base.extend({
       /ws:\/\/(killmails\.test\/|localhost:\d+\/\?v=1&ticket=)/,
       () => undefined,
     );
-    // Log in through the real API and Vite proxy, using the fake provider. Scenarios that need
+    // The login goes through the real API and Vite proxy. Scenarios that need
     // another character can still return their own session and data through page.route.
-    expect((await page.request.get("/api/auth/login")).ok()).toBe(true);
+    await logIn(page);
     await page.route("https://images.evetech.net/**", (route) =>
       route.fulfill({
         contentType: "image/svg+xml",

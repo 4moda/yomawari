@@ -42,6 +42,8 @@ function fakeSessions(
       const found = sessions.get(id);
       return Promise.resolve(found ? createSessionMetadata(found) : null);
     },
+    idsOf: () => Promise.reject(new Error("not used")),
+    forgetIds: () => Promise.reject(new Error("not used")),
     takeForLogout: (id) => {
       const found = sessions.get(id);
       sessions.delete(id);

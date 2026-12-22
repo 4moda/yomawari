@@ -1,4 +1,4 @@
-import { get, set } from "idb-keyval";
+import { del, get, set } from "idb-keyval";
 import type { LogFile, LogFolder, LogFolders } from "../application/log-folder.port";
 
 const HANDLE_KEY = "yomawari.chatLogFolder";
@@ -100,5 +100,9 @@ export class BrowserLogFolders implements LogFolders {
     if (handle === undefined) return null;
     await set(HANDLE_KEY, handle);
     return toLogFolder(handle);
+  }
+
+  forget(): Promise<void> {
+    return del(HANDLE_KEY);
   }
 }

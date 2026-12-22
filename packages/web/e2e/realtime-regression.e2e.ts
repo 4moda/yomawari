@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { appendIntelLog, useSyntheticLogFolder } from "./support/intel-logs";
+import { logIn } from "./support/log-in";
 
 test("closes the native WebSocket on logout", async ({ page }) => {
-  expect((await page.request.get("/api/auth/login")).ok()).toBe(true);
+  await logIn(page);
   await page.goto("/licenses.txt");
   const session = await page.request.get("/api/v1/sessions/current");
   expect(session.ok()).toBe(true);
@@ -52,7 +53,7 @@ test("closes the native WebSocket on logout", async ({ page }) => {
 test("the served map and Feed receive live kills across an upstream reset and sound each ID once", async ({
   page,
 }) => {
-  expect((await page.request.get("/api/auth/login")).ok()).toBe(true);
+  await logIn(page);
   await page.clock.install();
   await useSyntheticLogFolder(page);
   await page.addInitScript(() => {

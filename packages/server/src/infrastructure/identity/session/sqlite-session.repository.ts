@@ -2,7 +2,10 @@ import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { inject } from "../../../di/inject";
 import { injectable } from "../../../di/injectable";
-import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import {
+  toCharacterId,
+  type CharacterId,
+} from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import {
   REFRESH_TOKEN_PROTECTOR_TOKEN,
   type RefreshTokenProtector,
@@ -16,6 +19,7 @@ import {
   createSession,
   createSessionMetadata,
   InvalidSessionError,
+  toSessionId,
   type Session,
   type SessionId,
   type SessionMetadata,
@@ -33,6 +37,7 @@ const INVALID_ROW_MESSAGE = "Stored session row is invalid";
 const INVALID_BODY_MESSAGE = "Stored session body is invalid";
 
 const columnSchema = z.object({ name: z.string() });
+const idSchema = z.object({ id: z.string() });
 const rowSchema = z.object({
   shape: z.number(),
   body: z.string(),
@@ -165,6 +170,20 @@ export class SqliteSessionRepository implements SessionRepository {
         return await readRefreshToken(body, this.tokenProtector);
       };
     });
+  }
+
+  idsOf(characterId: CharacterId): Promise<readonly SessionId[]> {
+    return promised(() =>
+      this.db
+        .prepare("SELECT id FROM sessions WHERE json_extract(body, '$.characterId') = ?")
+        .all(characterId)
+        .map((row) => toSessionId(idSchema.parse(row).id)),
+    );
+  }
+
+  /** The list is read from the sessions themselves. */
+  forgetIds(): Promise<void> {
+    return Promise.resolve();
   }
 }
 

@@ -458,6 +458,17 @@
       }
     }
   },
+  "savedData": {
+    "heading": "Saved data",
+    "help": "Deletes your settings, Ansiblex jump bridges, acceptance of the terms and logins from the server, and what Intel Deck remembers in this browser.",
+    "delete": "Delete my saved data",
+    "confirm": "Delete it all and log out? This cannot be undone.",
+    "confirmDelete": "Delete and log out",
+    "cancel": "Cancel",
+    "deleting": "Deleting…",
+    "failed": "Not everything was deleted. Try again. If it keeps failing, reload the page first.",
+    "done": "Your saved data was deleted."
+  },
   "intelLogs": {
     "heading": "Intel logs",
     "help": "Choose your Chatlogs folder (usually Documents\\EVE\\logs\\Chatlogs). Only the lines of your intel channels are sent, never Local. Keep this tab open while you play.",

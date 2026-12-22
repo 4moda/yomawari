@@ -29,6 +29,7 @@ import {
   type NeighborhoodResponse,
 } from "@yomawari/shared/map";
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
+import { SAVED_DATA_PATH, TERMS_ACCEPTANCE_PATH } from "@yomawari/shared/terms";
 import type { MapController } from "../presentation/cartography/map.controller";
 import type { SystemController } from "../presentation/cartography/system.controller";
 import { HealthController } from "../presentation/health/health.controller";
@@ -207,7 +208,23 @@ const gameClient: ApiControllers["gameClient"] = {
     ),
 };
 
+/** Accepts the body "current" only. */
+const terms: ApiControllers["terms"] = {
+  acceptedVersion: () => Promise.resolve("2026-01-01"),
+  accept: (_characterId, body) =>
+    Promise.resolve(
+      body === "current"
+        ? { version: "2026-01-01", acceptedAt: "2026-01-02T00:00:00.000Z" }
+        : apiError("badRequest", "unknown version"),
+    ),
+};
+const savedData: ApiControllers["savedData"] = {
+  delete: (cookies) => Promise.resolve(cookies.session === "s1"),
+};
+
 const controllers = {
+  terms,
+  savedData,
   health: new HealthController(),
   map,
   system,
@@ -366,6 +383,7 @@ describe("createApiRoutes", () => {
     expect(await me.handle({ query: {}, cookies: { yomawari_session: "s1" } })).toEqual({
       status: 200,
       body: {
+        acceptedTermsVersion: "2026-01-01",
         loginAvailable: true,
         session: {
           characterId: 90000001,
@@ -905,6 +923,10 @@ describe("createApiRoutes", () => {
 
     const rosterAdditions = withRoster.map(keyOf).filter((key) => !baseKeys.includes(key));
     expect(rosterAdditions.sort()).toEqual([`GET ${AUTH_ROSTER_PATH}`, `POST ${AUTH_ROSTER_PATH}`]);
+    // A member of the local account cannot delete only its own data yet.
+    expect(baseKeys.filter((key) => !withRoster.map(keyOf).includes(key))).toEqual([
+      `DELETE ${SAVED_DATA_PATH}`,
+    ]);
     expect(withOrdinaryLocal.map(keyOf).sort()).toEqual(withRoster.map(keyOf).sort());
 
     expect(find("PUT", SETTINGS_PATH, routes).requiresWebOrigin).toBeUndefined();
@@ -931,6 +953,53 @@ describe("createApiRoutes", () => {
         })
       ).status,
     ).toBe(401);
+  });
+
+  it("gives the accepted terms version with a session only", async () => {
+    const me = find("GET", AUTH_ME_PATH);
+    expect(await me.handle({ query: {}, cookies: { yomawari_session: "s1" } })).toMatchObject({
+      body: { acceptedTermsVersion: "2026-01-01" },
+    });
+    expect(await me.handle({ query: {}, cookies: {} })).not.toHaveProperty(
+      "body.acceptedTermsVersion",
+    );
+  });
+
+  it("records the terms and deletes the saved data of the logged-in character only", async () => {
+    const own = {
+      query: {},
+      params: { characterId: "90000001" },
+      cookies: { yomawari_session: "s1" },
+    };
+    const accept = find("PUT", TERMS_ACCEPTANCE_PATH);
+    expect(await accept.handle({ ...own, body: "current" })).toMatchObject({
+      status: 200,
+      body: { version: "2026-01-01" },
+      noStore: true,
+    });
+    expect((await accept.handle({ ...own, body: "old" })).status).toBe(400);
+
+    const deleted = vi.spyOn(savedData, "delete");
+    const remove = find("DELETE", SAVED_DATA_PATH);
+    for (const route of [accept, remove]) {
+      const other = { ...own, params: { characterId: "90000002" } };
+      expect((await route.handle({ ...other, body: "current" })).status).toBe(403);
+      expect((await route.handle({ ...own, cookies: {}, body: "current" })).status).toBe(401);
+    }
+    expect(deleted).not.toHaveBeenCalled();
+
+    const done = await remove.handle(own);
+    expect(done).toMatchObject({ status: 204, noStore: true });
+    expect(done.cookies).toContainEqual(
+      expect.objectContaining({ name: "yomawari_session", value: "", maxAgeSeconds: 0 }),
+    );
+    // Ended by another tab after the check.
+    deleted.mockResolvedValueOnce(false);
+    expect((await remove.handle(own)).status).toBe(401);
+    // Not a success, and the cookie stays so that it can be asked again.
+    deleted.mockRejectedValueOnce(new Error("store down"));
+    await expect(remove.handle(own)).rejects.toThrow("store down");
+    deleted.mockRestore();
   });
 
   it("requires an active session on every protected HTTP route before reading the body", async () => {

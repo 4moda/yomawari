@@ -1,0 +1,24 @@
+meta {
+  name: Terms reject an unknown version
+  type: http
+  seq: 6
+}
+
+put {
+  url: {{baseUrl}}/api/v1/characters/90000001/terms-acceptance
+  body: json
+  auth: none
+}
+
+headers {
+  Origin: {{baseUrl}}
+}
+
+body:json {
+  { "version": "2000-01-01" }
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.code: eq badRequest
+}

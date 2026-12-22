@@ -21,6 +21,11 @@ import { createSettings, defaultSettings } from "@yomawari/shared/domain/identit
 import { restoreJumpBridgeSet } from "@yomawari/shared/domain/cartography/jump-bridge-set.entity";
 import { SqliteJumpBridgeSetRepository } from "../src/infrastructure/cartography/jump-bridge/sqlite-jump-bridge-set.repository";
 import { ownerIdForCharacter } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
+import {
+  acceptTerms,
+  TERMS_VERSION,
+} from "@yomawari/shared/domain/identity/terms-acceptance.entity";
+import { SqliteTermsAcceptanceRepository } from "../src/infrastructure/identity/terms/sqlite-terms-acceptance.repository";
 import { SqliteSettingsRepository } from "../src/infrastructure/identity/settings/sqlite-settings.repository";
 import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
 import { createLocalApp } from "../src/local-composition-root";
@@ -120,6 +125,15 @@ const sso: EveSso = {
 const data = new URL("../../../data/", import.meta.url);
 const map = await new UniverseFileRepository(fileURLToPath(new URL("universe.json", data))).load();
 const accountDb = accountFixture ? new DatabaseSync(":memory:") : null;
+if (accountDb !== null) {
+  // The account scenarios start with the terms accepted. The others accept them over the API.
+  const accepted = new SqliteTermsAcceptanceRepository(accountDb);
+  for (const id of [90000001, 90000002]) {
+    await accepted.put(
+      acceptTerms(ownerIdForCharacter(toCharacterId(id)), TERMS_VERSION, new Date()),
+    );
+  }
+}
 if ((preferencesEnabled || ordinaryAccountEnabled) && accountDb !== null) {
   const ownerId = ownerIdForCharacter(toCharacterId(90000001));
   await new SqliteSettingsRepository(accountDb).put(

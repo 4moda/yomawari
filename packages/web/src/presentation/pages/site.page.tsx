@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useTranslation } from "react-i18next";
 import { streamSessionKey } from "../../application/activity-api.port";
 import type { LatestSnapshotSource } from "../../application/latest-snapshot.port";
-import { activeSession, sessionKey, type AuthState } from "../hooks/use-auth.hook";
+import { activeSession, loginSession, sessionKey, type AuthState } from "../hooks/use-auth.hook";
 import { useAuth } from "../providers/auth-api.provider";
 import { useAutoAnsiblex } from "../hooks/use-auto-ansiblex.hook";
 import { useLoginFailed } from "../hooks/use-login-failed.hook";
@@ -13,6 +13,7 @@ import { AboutPage } from "./about.page";
 import { AccountSwitchPilotPage } from "./account-switch-pilot.page";
 import { AppPage, type AppPageName } from "./app.page";
 import { SettingsPage } from "./settings.page";
+import { TermsPage } from "./terms.page";
 import { HomeLink } from "../atoms/home-link.component";
 import styles from "./site.module.scss";
 
@@ -26,7 +27,10 @@ function viewForHash(hash: string): View {
 
 const isAppPage = (view: View): view is AppPageName => view === "intel";
 
-/** The map, about page and settings dialog, selected by the address hash. */
+/**
+ * The map, about page and settings dialog, selected by the address hash. Before the map: the login,
+ * then the terms until they are accepted.
+ */
 export function SitePage({
   setIntelOwner,
   latestSnapshotSource,
@@ -56,19 +60,28 @@ export function SitePage({
   }, [session, pilot, setIntelOwner]);
   const loginFailed = useLoginFailed();
   const signedIn = characterId !== null;
+  const loggedIn = loginSession(auth.state) !== null;
+  const asksTerms = loggedIn && !signedIn;
   const loginLink = useRef<HTMLAnchorElement>(null);
-  const wasSignedIn = useRef(false);
+  const wasLoggedIn = useRef(false);
   const [loggedOut, setLoggedOut] = useState(false);
+  const [dataDeleted, setDataDeleted] = useState(false);
   const logOut = async () => {
     const ok = await auth.logOut();
     if (ok) setLoggedOut(true);
     return ok;
   };
   useEffect(() => {
-    if (wasSignedIn.current && !signedIn && !about) loginLink.current?.focus();
-    wasSignedIn.current = signedIn;
-  }, [signedIn, about]);
+    if (wasLoggedIn.current && !loggedIn && !about) loginLink.current?.focus();
+    wasLoggedIn.current = loggedIn;
+  }, [loggedIn, about]);
   const map = useRef<HTMLDivElement>(null);
+  const askedTerms = useRef(false);
+  useEffect(() => {
+    // The map replaced the button that was pressed.
+    if (askedTerms.current && signedIn) map.current?.querySelector("h1")?.focus();
+    askedTerms.current = asksTerms;
+  }, [signedIn, asksTerms]);
   const aboutPage = useRef<HTMLDivElement>(null);
   // The view at the last render.
   const shown = useRef<View>(view);
@@ -132,20 +145,32 @@ export function SitePage({
             pasteEnabled={isAppPage(view)}
             intelSessionKey={intelKey}
           />
-        ) : !about ? (
+        ) : about ? null : asksTerms ? (
+          <TermsPage onAccept={auth.acceptTerms} onLogOut={logOut} />
+        ) : (
           <LoginScreen
             state={auth.state}
-            loginFailed={loginFailed && !loggedOut}
+            loginFailed={loginFailed && !loggedOut && !dataDeleted}
+            dataDeleted={dataDeleted}
             loginLink={loginLink}
           />
-        ) : null}
+        )}
       </div>
       {about && (
         <div ref={aboutPage}>
           <AboutPage />
         </div>
       )}
-      {signedIn && <SettingsPage open={view === "settings"} onClose={closeSettings} />}
+      {signedIn && (
+        <SettingsPage
+          open={view === "settings"}
+          onClose={closeSettings}
+          onDeleted={() => {
+            setDataDeleted(true);
+            closeSettings();
+          }}
+        />
+      )}
     </>
   );
 }
@@ -153,10 +178,12 @@ export function SitePage({
 function LoginScreen({
   state,
   loginFailed,
+  dataDeleted,
   loginLink,
 }: {
   readonly state: AuthState;
   readonly loginFailed: boolean;
+  readonly dataDeleted: boolean;
   readonly loginLink: React.RefObject<HTMLAnchorElement | null>;
 }) {
   const { t } = useTranslation();
@@ -174,6 +201,7 @@ function LoginScreen({
       }
     >
       {loginFailed && <p role="alert">{t("auth.failed")}</p>}
+      {dataDeleted && <p role="status">{t("savedData.done")}</p>}
       {state.status === "loading" && <p role="status">{t("auth.checkingSession")}</p>}
       {state.status === "error" && <p role="status">{t("auth.sessionCheckFailed")}</p>}
       {state.status === "ok" &&

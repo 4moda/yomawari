@@ -32,6 +32,8 @@ export interface IntelLogs {
   /** Both ask the user, so call them from a click. */
   readonly chooseFolder: () => Promise<void>;
   readonly allowReading: () => Promise<void>;
+  /** Forgets the folder, here and for the next visit. */
+  readonly forgetFolder: () => Promise<void>;
 }
 
 const IntelLogsContext = createContext<IntelLogs | null>(null);
@@ -140,6 +142,10 @@ export function IntelLogsProvider({ folders, api, timer, children }: IntelLogsPr
       chooseFolder: async () => {
         const folder = await folders.choose();
         if (folder !== null) setAccess({ folder, granted: true });
+      },
+      forgetFolder: async () => {
+        if (folders.supported) await folders.forget();
+        setAccess(null);
       },
       allowReading: async () => {
         if (access !== null && (await access.folder.askToRead())) {
