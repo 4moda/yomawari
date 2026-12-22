@@ -25,6 +25,16 @@ describe("SettingsApiClient", () => {
     expect(result).toEqual({ kind: "ok", value: sample });
   });
 
+  it("accepts settings with an empty intelChannels list", async () => {
+    const emptyChannels: SettingsDto = { ...sample, intelChannels: [] };
+    const fetchFn = answering(200, emptyChannels);
+
+    expect(await new SettingsApiClient(fetchFn).get(90000001)).toEqual({
+      kind: "ok",
+      value: emptyChannels,
+    });
+  });
+
   it("saves settings with PUT and JSON content type", async () => {
     const fetchFn = answering(200, sample);
 
@@ -68,11 +78,18 @@ describe("SettingsApiClient", () => {
 
   it("treats a failed request or non-JSON body as internal", async () => {
     const offline = vi.fn<typeof fetch>(() => Promise.reject(new TypeError("Failed to fetch")));
+    const brokenJson = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response("{broken", { status: 200 })),
+    );
     const notJson = vi.fn<typeof fetch>(() =>
       Promise.resolve(new Response("<html>error</html>", { status: 500 })),
     );
 
     expect(await new SettingsApiClient(offline).get(90000001)).toEqual({
+      kind: "error",
+      code: "internal",
+    });
+    expect(await new SettingsApiClient(brokenJson).get(90000001)).toEqual({
       kind: "error",
       code: "internal",
     });
