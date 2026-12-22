@@ -3,7 +3,7 @@ import { injectable } from "../../di/injectable";
 import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import type { SystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
 import type { GameClient } from "../../application/game-client/game-client.port";
-import { ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
+import { deleteExpired, ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
 
 const ESI_BASE_URL = "https://esi.evetech.net/latest";
 /** ESI's cache time for the online state; never remembered longer. */
@@ -54,8 +54,10 @@ export class EsiGameClient implements GameClient {
     const path = `/characters/${String(characterId)}/online/`;
     const response = await this.request("GET", path, accessToken);
     const { online } = onlineSchema.parse(await response.json());
-    const latest = this.now().getTime() + ONLINE_CACHE_TTL_MS;
+    const nowMs = this.now().getTime();
+    const latest = nowMs + ONLINE_CACHE_TTL_MS;
     const expires = Date.parse(response.headers.get("expires") ?? "");
+    deleteExpired(this.online, nowMs);
     this.online.set(characterId, {
       online,
       expiresAtMs: Number.isFinite(expires) ? Math.min(expires, latest) : latest,

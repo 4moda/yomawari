@@ -14,7 +14,7 @@ import {
   SECURITY_STATUS_MIN,
   type PilotProfile,
 } from "@yomawari/shared/domain/pilot/pilot-profile.entity";
-import { ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
+import { deleteExpired, ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
 
 /** Base URL for CCP's EVE Swagger Interface (ESI). */
 export const ESI_PILOT_BASE_URL = "https://esi.evetech.net/latest";
@@ -94,7 +94,9 @@ export class EsiPilotClient {
     for (let offset = 0; offset < toFetch.length; offset += ESI_IDS_BATCH_SIZE) {
       const batch = toFetch.slice(offset, offset + ESI_IDS_BATCH_SIZE);
       const resolved = await this.fetchUniverseIdsBatch(batch, strict);
-      const expiresAtMs = this.now().getTime() + NAME_CACHE_TTL_MS;
+      const fetchedAtMs = this.now().getTime();
+      const expiresAtMs = fetchedAtMs + NAME_CACHE_TTL_MS;
+      deleteExpired(this.nameCache, fetchedAtMs);
       for (const character of resolved) {
         const key = character.name.toLowerCase();
         this.nameCache.set(key, { value: character, expiresAtMs });
@@ -207,6 +209,7 @@ export class EsiPilotClient {
       nowMs,
       DEFAULT_PROFILE_CACHE_TTL_MS,
     );
+    deleteExpired(this.profileCache, nowMs);
     if (expiresAtMs > nowMs) {
       this.profileCache.set(characterId, { value: profile, expiresAtMs });
     } else {

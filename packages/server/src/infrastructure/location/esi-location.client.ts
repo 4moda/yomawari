@@ -3,7 +3,7 @@ import { injectable } from "../../di/injectable";
 import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { toSystemId, type SystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
 import type { LocationSource } from "../../application/location/location-source.port";
-import { ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
+import { deleteExpired, ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
 
 const ESI_BASE_URL = "https://esi.evetech.net/latest";
 /** ESI's cache time for the location, used when it sends no usable `Expires`. */
@@ -85,6 +85,7 @@ export class EsiLocationClient implements LocationSource {
     const systemId = toSystemId(locationSchema.parse(JSON.parse(text)).solar_system_id);
     const nowMs = this.now().getTime();
     const expires = Date.parse(response.headers.get("expires") ?? "");
+    deleteExpired(this.cache, nowMs);
     this.cache.set(characterId, {
       systemId,
       expiresAtMs: Number.isFinite(expires)
