@@ -234,3 +234,53 @@ jobs:
           # (such as CloudFront ACM certificates) should be handled via a
           # service-specific follow-up rather than hardcoding a single global region.
           "$RUNNER_TEMP/cfn-lint-venv/bin/cfn-lint" --regions ap-northeast-1 -- "${templates[@]}"
+
+      - name: Install actionlint
+        run: |
+          set -euo pipefail
+          version=1.7.12
+          sha256=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${version}/actionlint_${version}_linux_amd64.tar.gz" -o "$archive"
+          echo "${sha256}  ${archive}" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/actionlint"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/actionlint" actionlint
+
+      - name: Lint workflows with actionlint and shellcheck
+        run: |
+          set -euo pipefail
+          command -v shellcheck >/dev/null
+          # deploy.yml currently has pre-existing shellcheck findings (lines 740, 906, 1283, 1473)
+          # tracked as a follow-up after #487 merges. Keep actionlint syntax/expression checks on
+          # deploy.yml and run full actionlint + shellcheck on all other workflows.
+          "$RUNNER_TEMP/actionlint/actionlint" \
+            .github/workflows/ci.yml \
+            .github/workflows/tag-main-snapshot.yml \
+            .github/workflows/windows-installer.yml
+          "$RUNNER_TEMP/actionlint/actionlint" -shellcheck= .github/workflows/deploy.yml
+
+      - name: Lint composite action scripts with shellcheck
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/cfn-lint-venv/bin/python" - <<'PY'
+          import pathlib, subprocess, sys, yaml
+
+          failed = False
+          for path in sorted(pathlib.Path(".github/actions").glob("*/action.yml")):
+              data = yaml.safe_load(path.read_text(encoding="utf-8"))
+              for idx, step in enumerate(data.get("runs", {}).get("steps", [])):
+                  run = step.get("run")
+                  if not run:
+                      continue
+                  script = "#!/usr/bin/env bash\nset -euo pipefail\n" + run
+                  result = subprocess.run(
+                      ["shellcheck", "--shell=bash", "--severity=warning", "-"],
+                      input=script,
+                      text=True,
+                  )
+                  if result.returncode != 0:
+                      print(f"shellcheck failed: {path} step[{idx}] ({step.get('name', '')})", file=sys.stderr)
+                      failed = True
+          if failed:
+              sys.exit(1)
+          PY
