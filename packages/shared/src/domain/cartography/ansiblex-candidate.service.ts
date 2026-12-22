@@ -21,9 +21,7 @@ export interface ParsedAnsiblexName {
 }
 
 export type AnsiblexCandidateErrorReason =
-  | "malformedName"
-  | "originMismatch"
-  | "unknownDestination";
+  "malformedName" | "originMismatch" | "unknownDestination";
 
 export class InvalidAnsiblexCandidateError extends Error {
   override readonly name = "InvalidAnsiblexCandidateError";
@@ -81,7 +79,10 @@ export function resolveAnsiblexPairs(
 
     const origin = graph.system(toSystemId(systemId));
     if (parsed.originName.toLowerCase() !== origin.name.toLowerCase()) {
-      throw new InvalidAnsiblexCandidateError("originMismatch", "Unverified Ansiblex origin system");
+      throw new InvalidAnsiblexCandidateError(
+        "originMismatch",
+        "Unverified Ansiblex origin system",
+      );
     }
 
     const to = systemsByName.get(parsed.destinationName.toLowerCase());

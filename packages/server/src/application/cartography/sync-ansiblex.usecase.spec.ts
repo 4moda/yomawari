@@ -138,32 +138,65 @@ describe("SyncAnsiblexUseCase", () => {
     });
   });
 
-  it.each<[string, readonly { systemId: number; name: string }[], new (...args: never[]) => Error]>(
+  it.each<
     [
-      ["malformed name", [valid, { systemId: delve, name: "1DQ1-A - Perimeter" }], InvalidAnsiblexCandidateError],
-      ["origin mismatch", [valid, { systemId: delve, name: "Jita » Perimeter" }], InvalidAnsiblexCandidateError],
-      ["unknown destination", [valid, { systemId: delve, name: "1DQ1-A » Unknown" }], InvalidAnsiblexCandidateError],
-      ["self-link", [valid, { systemId: delve, name: "1DQ1-A » 1DQ1-A" }], SelfLoopError],
-      ["wormhole destination", [valid, { systemId: delve, name: "1DQ1-A » Thera" }], WormholeJumpBridgeError],
+      string,
+      readonly { systemId: number; name: string }[],
+      new (...args: never[]) => Error,
+      boolean,
+    ]
+  >([
+    [
+      "malformed name",
+      [valid, { systemId: delve, name: "1DQ1-A - Perimeter" }],
+      InvalidAnsiblexCandidateError,
+      false,
     ],
-  )("preserves the previous set when any candidate fails (%s)", async (_label, structures, errorType) => {
-    const { repo, put, saved } = makeStore();
-    const bridges = new JumpBridgesUseCase(repo, graph);
-    await bridges.saveForCharacter(pilot, [{ from: jita, to: delve }], 100);
-    const previous = saved.get(ownerIdForCharacter(pilot));
-    put.mockClear();
+    [
+      "origin mismatch",
+      [valid, { systemId: delve, name: "Jita » Perimeter" }],
+      InvalidAnsiblexCandidateError,
+      false,
+    ],
+    [
+      "unknown destination",
+      [valid, { systemId: delve, name: "1DQ1-A » Unknown" }],
+      InvalidAnsiblexCandidateError,
+      false,
+    ],
+    ["self-link", [valid, { systemId: delve, name: "1DQ1-A » 1DQ1-A" }], SelfLoopError, false],
+    // Wormhole rejection is owned by createJumpBridgeSet inside saveForCharacter (after auth re-check).
+    [
+      "wormhole destination",
+      [valid, { systemId: delve, name: "1DQ1-A » Thera" }],
+      WormholeJumpBridgeError,
+      true,
+    ],
+  ])(
+    "preserves the previous set when any candidate fails (%s)",
+    async (_label, structures, errorType, checksAuth) => {
+      const { repo, put, saved } = makeStore();
+      const bridges = new JumpBridgesUseCase(repo, graph);
+      await bridges.saveForCharacter(pilot, [{ from: jita, to: delve }], 100);
+      const previous = saved.get(ownerIdForCharacter(pilot));
+      put.mockClear();
 
-    const find = vi.fn<AnsiblexSource["find"]>().mockResolvedValue(structures);
-    const stillAuthenticated = vi.fn(active);
-    const useCase = new SyncAnsiblexUseCase({ find }, bridges, graph);
+      const find = vi.fn<AnsiblexSource["find"]>().mockResolvedValue(structures);
+      const stillAuthenticated = vi.fn(active);
+      const useCase = new SyncAnsiblexUseCase({ find }, bridges, graph);
 
-    await expect(useCase.sync(pilot, "synthetic-token", stillAuthenticated, () => 200)).rejects.toThrow(
-      errorType,
-    );
-    expect(stillAuthenticated).not.toHaveBeenCalled();
-    expect(put).not.toHaveBeenCalled();
-    expect(saved.get(ownerIdForCharacter(pilot))).toEqual(previous);
-  });
+      await expect(
+        useCase.sync(pilot, "synthetic-token", stillAuthenticated, () => 200),
+      ).rejects.toThrow(errorType);
+      if (checksAuth) {
+        expect(stillAuthenticated).toHaveBeenCalledOnce();
+      } else {
+        expect(stillAuthenticated).not.toHaveBeenCalled();
+      }
+      expect(put).not.toHaveBeenCalled();
+      expect(saved.get(ownerIdForCharacter(pilot))).toEqual(previous);
+    },
+  );
 
   it("preserves the previous set when the source fails", async () => {
     const { repo, put, saved } = makeStore();
@@ -198,10 +231,20 @@ describe("SyncAnsiblexUseCase", () => {
     const useCase = new SyncAnsiblexUseCase({ find }, bridges, graph);
 
     expect(
-      await useCase.sync(pilot, "synthetic-token", () => Promise.resolve(false), () => 200),
+      await useCase.sync(
+        pilot,
+        "synthetic-token",
+        () => Promise.resolve(false),
+        () => 200,
+      ),
     ).toBe("sessionEnded");
     expect(
-      await useCase.sync(pilot, "synthetic-token", () => Promise.resolve(false), () => 300),
+      await useCase.sync(
+        pilot,
+        "synthetic-token",
+        () => Promise.resolve(false),
+        () => 300,
+      ),
     ).toBe("sessionEnded");
     expect(put).not.toHaveBeenCalled();
     expect(saved.get(ownerIdForCharacter(pilot))).toEqual(previous);

@@ -123,8 +123,9 @@ describe("resolveAnsiblexPairs", () => {
   });
 
   it("rejects malformed structure names", () => {
-    expect(() => resolveAnsiblexPairs([{ systemId: delve, name: "1DQ1-A - Perimeter" }], graph))
-      .toThrowError(InvalidAnsiblexCandidateError);
+    expect(() =>
+      resolveAnsiblexPairs([{ systemId: delve, name: "1DQ1-A - Perimeter" }], graph),
+    ).toThrow(InvalidAnsiblexCandidateError);
     try {
       resolveAnsiblexPairs([{ systemId: delve, name: "1DQ1-A » Perimeter » Jita" }], graph);
       expect.unreachable();
