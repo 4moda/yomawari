@@ -45,6 +45,8 @@ interface Admission {
   session: (id: string) => Promise<{ session: SocketSession; version: number } | null>;
   connect: (record: ConnectionRecord, now: number) => Promise<void>;
   disconnect: (id: string) => Promise<void>;
+  /** Closes the other connections of the session. Never rejects. */
+  closeOthers: (apiId: string, session: string, id: string) => Promise<void>;
   now: () => number;
 }
 const deny = { statusCode: 403, body: "Forbidden" };
@@ -67,6 +69,7 @@ export function createWebSocketHandler(deps: Admission) {
         return { statusCode: 200, body: "" };
       }
       if (ctx.eventType !== "CONNECT" || ctx.routeKey !== "$connect") return deny;
+      if (typeof ctx.apiId !== "string" || !/^[a-z0-9]{10}$/.test(ctx.apiId)) return deny;
       const arn = object(ctx.identity) ? ctx.identity.userArn : undefined;
       if (
         typeof arn !== "string" ||
@@ -109,6 +112,8 @@ export function createWebSocketHandler(deps: Admission) {
         },
         now,
       );
+      // One connection for each login: the newest one wins, so a reload is never refused.
+      await deps.closeOthers(ctx.apiId, id, ctx.connectionId);
       return { statusCode: 200, body: "" };
     } catch {
       // Do not emit SDK errors, raw handshakes, signed query strings, cookies or session metadata.

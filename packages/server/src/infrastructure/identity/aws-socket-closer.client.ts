@@ -19,22 +19,25 @@ type SocketManagement = {
 
 const BATCH_SIZE = 8;
 const TIMEOUT_MS = 1_500;
-const FAILED = "WebSocket logout cleanup incomplete (event=ws_logout_cleanup_failed)";
+const FAILED = "WebSocket cleanup incomplete (event=ws_cleanup_failed)";
 
-/** Close only the sockets registered for the deleted session, on this Phase's native gateway. */
-export function createAwsSocketLogout(
+/**
+ * Closes the sockets registered for one session, on this Phase's native gateway: all of them after
+ * a logout, or all except the newest one. Never rejects.
+ */
+export function createAwsSocketCloser(
   config: { region: string; apiId: string; phase: "dev" | "prd" },
   dynamo: SocketIndexDynamo,
   management: SocketManagement = new ApiGatewayManagementApiClient({
     region: config.region,
     endpoint: `https://${config.apiId}.execute-api.${config.region}.amazonaws.com/ws`,
   }),
-): (session: SessionId) => Promise<void> {
+): (session: SessionId, except?: string) => Promise<void> {
   const { phase } = config;
   if (!/^[a-z0-9]{10}$/.test(config.apiId) || !/^[a-z][a-z0-9-]+-[0-9]+$/.test(config.region)) {
-    throw new Error("Invalid WebSocket API configuration for logout.");
+    throw new Error("Invalid WebSocket API configuration for closing.");
   }
-  return async (session) => {
+  return async (session, except) => {
     if (!/^[a-f0-9]{64}$/.test(session)) return;
     const options = { abortSignal: AbortSignal.timeout(TIMEOUT_MS) };
     let cursor: QueryCommandOutput["LastEvaluatedKey"];
@@ -63,6 +66,7 @@ export function createAwsSocketLogout(
             if (typeof id !== "string" || !/^[A-Za-z0-9_=-]{1,128}$/.test(id)) {
               throw new Error("Invalid socket connection record.");
             }
+            if (id === except) return;
             try {
               await management.send(new DeleteConnectionCommand({ ConnectionId: id }), options);
             } catch (error) {
@@ -75,7 +79,7 @@ export function createAwsSocketLogout(
     } catch {
       incomplete = true;
     }
-    // The session is already gone. The gateway disconnect handler and TTL clean up its rows.
+    // The gateway disconnect handler and TTL clean up its rows.
     if (incomplete) console.warn(FAILED);
   };
 }

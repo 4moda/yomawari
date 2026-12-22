@@ -6,6 +6,7 @@ import { timingSafeEqual } from "node:crypto";
 import { createWebSocketHandler } from "./handler/aws-websocket.handler";
 import { DynamoWebSocketRepository } from "./infrastructure/identity/session/dynamo-websocket.repository";
 import { NodeSessionSecrets } from "./infrastructure/identity/session-secrets.client";
+import { createAwsSocketCloser } from "./infrastructure/identity/aws-socket-closer.client";
 import type { AwsSsmClient } from "./infrastructure/identity/aws-eve-client-secret.client";
 
 const proofFormat = /^[A-Za-z0-9_-]{43,128}$/;
@@ -57,7 +58,9 @@ export async function websocketHandler(event: unknown, context: { invokedFunctio
   )
     return { statusCode: 403, body: "Forbidden" };
   if (!handle) {
-    const repository = new DynamoWebSocketRepository(new DynamoDBClient({ region }), phase);
+    const dynamo = new DynamoDBClient({ region });
+    const repository = new DynamoWebSocketRepository(dynamo, phase);
+    let closeSockets: ReturnType<typeof createAwsSocketCloser> | undefined;
     const secrets = new NodeSessionSecrets();
     handle = createWebSocketHandler({
       origin: `https://${phase === "dev" ? "dev-intel" : "intel"}.evetool.space`,
@@ -76,6 +79,12 @@ export async function websocketHandler(event: unknown, context: { invokedFunctio
       connect: (record, now) =>
         repository.connect({ ...record, session: toSessionId(record.session) }, now),
       disconnect: (id) => repository.disconnect(id),
+      // Only this Phase's gateway may invoke the function, so the API ID never changes.
+      closeOthers: (apiId, session, id) =>
+        (closeSockets ??= createAwsSocketCloser({ region, apiId, phase }, dynamo))(
+          toSessionId(session),
+          id,
+        ),
       now: Date.now,
     });
   }

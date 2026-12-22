@@ -17,6 +17,7 @@ function fixture() {
     connectionId = "abc_1=";
   const connect = vi.fn(async () => {}),
     disconnect = vi.fn(async () => {}),
+    closeOthers = vi.fn(async () => {}),
     current = vi.fn<() => Promise<{ session: typeof session; version: number } | null>>(() =>
       Promise.resolve({ session, version: 5 }),
     );
@@ -28,6 +29,7 @@ function fixture() {
     session: current,
     connect,
     disconnect,
+    closeOthers,
     now: () => 2000,
   });
   const event = {
@@ -35,6 +37,7 @@ function fixture() {
       eventType: "CONNECT",
       routeKey: "$connect",
       stage: "ws",
+      apiId: "123456abcd",
       connectionId,
       identity: { userArn: signerPrefix + "web-1" },
     },
@@ -50,7 +53,7 @@ function fixture() {
       binding: session.binding,
     },
   };
-  return { event, handler, connect, disconnect, current, secret, id };
+  return { event, handler, connect, disconnect, closeOthers, current, secret, id };
 }
 describe("AWS WebSocket lifecycle admission", () => {
   it("records one independently authenticated, live browser session", async () => {
@@ -66,6 +69,7 @@ describe("AWS WebSocket lifecycle admission", () => {
       },
       2000,
     );
+    expect(f.closeOthers).toHaveBeenCalledExactlyOnceWith("123456abcd", f.id, "abc_1=");
   });
   it("rejects missing edge proof, wrong origin or principal, and duplicate credentials", async () => {
     const f = fixture(),
@@ -73,6 +77,7 @@ describe("AWS WebSocket lifecycle admission", () => {
     for (const bad of [
       { ...e, headers: { ...e.headers, "x-yomawari-ws-origin-proof": "" } },
       { ...e, headers: { ...e.headers, Origin: "https://other.example" } },
+      { ...e, requestContext: { ...e.requestContext, apiId: "other.example/" } },
       { ...e, requestContext: { ...e.requestContext, identity: { userArn: "someone-else" } } },
       { ...e, headers: { ...e.headers, Cookie: e.headers.Cookie + "; " + e.headers.Cookie } },
       { ...e, multiValueQueryStringParameters: { v: ["1", "2"] } },
