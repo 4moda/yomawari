@@ -26,12 +26,12 @@ const zipFixture = `
 import sys
 import warnings
 from zipfile import ZipFile, ZipInfo
-files = ["assets/main.js", "data/ships.json", "data/universe.json", "licenses.txt", "map", "index.html"]
+files = ["assets/intel-deck.svg", "assets/main.js", "data/ships.json", "data/universe.json", "licenses.txt", "map", "index.html"]
 bad = sys.argv[2]
 if bad == "missing":
     files.remove("map")
 if bad == "missing-assets":
-    files.remove("assets/main.js")
+    files = [name for name in files if not name.startswith("assets/")]
 if bad == "traversal":
     files.append("assets/../escape")
 if bad == "duplicate":
@@ -116,13 +116,22 @@ test(
         .trimEnd()
         .split("\n")
         .map((line) => line.split("\t"));
-      assert.equal(entries.length, 6);
+      assert.equal(entries.length, 7);
       const trailing = entries.slice(-2).map(([name, , contentType]) => [name, contentType]);
       assert.deepEqual(trailing, [
         ["map", "text/html; charset=utf-8"],
         ["index.html", "text/html; charset=utf-8"],
       ]);
       assert.equal(entries.find(([name]) => name === "assets/main.js")?.[2], "text/javascript");
+      assert.deepEqual(Object.fromEntries(entries.map(([name, , , cache]) => [name, cache])), {
+        "assets/intel-deck.svg": "no-cache",
+        "assets/main.js": "max-age=31536000, immutable",
+        "data/ships.json": "max-age=300",
+        "data/universe.json": "max-age=300",
+        "licenses.txt": "no-cache",
+        map: "no-cache",
+        "index.html": "no-cache",
+      });
     });
 
     await t.test("rejects invalid phase, wrong digest, and unsafe archive members", async () => {

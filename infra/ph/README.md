@@ -39,6 +39,18 @@
 - **固定名の再入力を省略:** `lambda-function-api` の `YOMAWARI_DYNAMODB_TABLE_NAME`（`eve-yomawari-${Phase}-table`）と `scheduler-feed` の `Target.Arn`（`eve-yomawari-${Phase}-feed:live`）は `Phase` から直接組み立てます。上流スタック出力の一致検査は `deploy.yml` 側で維持します。
 - **既知の差（`fanout` のアーキテクチャ）:** `lambda-function-fanout` のみ `Architectures` を未指定（既定 `x86_64`）としています。他 3 関数と同じ `arm64` に揃える場合は、置換影響と動作を実環境で別途確認します。
 
+## Web 静的ファイルのキャッシュと圧縮
+
+| パス | CloudFront のキャッシュポリシー | `Cache-Control`（[extract.py](../../.github/actions/stage-web-origin/extract.py)） |
+|---|---|---|
+| `/assets/*`（名前にハッシュ付き。`intel-deck.svg` だけは固定名で `no-cache`） | CachingOptimized（圧縮あり） | 1 年・`immutable` |
+| `/data/*`（固定名） | CachingOptimized（圧縮あり） | 5 分 |
+| HTML など上記以外 | CachingDisabled | `no-cache` |
+
+- `deploy.yml` は S3 のファイルを消さないため、開いたままの古いタブも古い `assets` を読めます。
+- 地図データの形式（`formatVersion`）を上げた配備では、最大 5 分ほど画面と版がずれて地図を読み込めないことがあります。
+- CloudFront の behavior を足すときは、閲覧制限（viewer-request 関数）と `ResponseHeadersPolicyId` を必ず付けます。
+
 ## `dev` / `prd` の共通構成と意図した差
 
 `dev` と `prd` は同じテンプレート・同じ `deploy.yml` 入口・同じ配備順・同じ復旧手順を使います。環境ごとに残す差は次のとおりです。
