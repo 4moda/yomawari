@@ -101,7 +101,7 @@ export async function bootstrapApiLambda(
   }
 }
 
-function readWebOrigin(value: string | undefined): string {
+export function readWebOrigin(value: string | undefined): string {
   if (value !== undefined && WEB_ORIGIN.test(value)) {
     try {
       const url = new URL(value);

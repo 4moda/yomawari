@@ -500,6 +500,97 @@ describe("bootstrapApiLambda", () => {
     },
   );
 
+  it.each(["dev", "prd"] as const)(
+    "issues and clears signed Feed cookies on %s when configured and fails closed when unavailable",
+    async (phase) => {
+      vi.spyOn(console, "log").mockImplementation(() => undefined);
+      vi.spyOn(EveSsoClient.prototype, "exchangeCode").mockResolvedValue({
+        characterId: toCharacterId(90000001),
+        characterName: "Test Pilot",
+        scopes: [],
+        refreshToken: null,
+      });
+      const origin =
+        phase === "dev" ? "https://dev-intel.evetool.space" : "https://intel.evetool.space";
+      const fileCookies = vi
+        .fn<NonNullable<ApiLambdaDependencies["fileCookies"]>>()
+        .mockResolvedValue({
+          "CloudFront-Policy": "policy",
+          "CloudFront-Signature": "sig",
+          "CloudFront-Key-Pair-Id": "K123",
+          "CloudFront-Hash-Algorithm": "SHA256",
+        });
+      const env = {
+        ...validEnv,
+        YOMAWARI_PHASE: phase,
+        YOMAWARI_WEB_ORIGIN: origin,
+        EVE_SSO_CLIENT_SECRET_PARAMETER_NAME: `/eve/yomawari/${phase}/eve-sso-client-secret`,
+        AWS_REGION: "ap-northeast-1",
+        YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN: fakeStorage().config(phase).sessionKeyArn,
+        YOMAWARI_WEBSOCKET_API_ID: "a1b2c3d4e5",
+      };
+      const socketSts = {
+        send: vi.fn().mockResolvedValue({
+          $metadata: {},
+          Credentials: {
+            AccessKeyId: "EXAMPLE",
+            SecretAccessKey: "synthetic-key",
+            SessionToken: "synthetic-token",
+            Expiration: new Date(Date.now() + 900_000),
+          },
+        }),
+      };
+      const socketIndex = {
+        send: vi.fn<SocketIndexDynamo["send"]>().mockResolvedValue({ $metadata: {} }),
+      };
+      const app = await bootstrapApiLambda(env, {
+        ...testDependencies(),
+        fileCookies,
+        socketSts,
+        socketIndex,
+      });
+      const cookie = await loginCookieFor(app, origin);
+      const current = await app(event(AUTH_ME_PATH, { cookies: [cookie] }));
+      expect(current.statusCode).toBe(200);
+      expect(current.cookies).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/^CloudFront-Policy=policy;.*Path=\/killmails\/v1\//),
+          expect.stringMatching(/^CloudFront-Signature=sig;.*Path=\/killmails\/v1\//),
+        ]),
+      );
+      fileCookies.mockResolvedValueOnce({
+        "CloudFront-Policy": "",
+        "CloudFront-Signature": "",
+        "CloudFront-Key-Pair-Id": "",
+        "CloudFront-Hash-Algorithm": "",
+      });
+      const logout = await app(
+        event(AUTH_LOGOUT_PATH, { cookies: [cookie], method: "DELETE", origin }),
+      );
+      expect(logout.statusCode).toBe(204);
+      expect(logout.cookies).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/^CloudFront-Policy=;.*Path=\/killmails\/v1\//),
+        ]),
+      );
+      // Fail-closed: when signing returns empty object, login/session succeeds with no CloudFront cookies.
+      fileCookies.mockResolvedValueOnce({});
+      const unavailableApp = await bootstrapApiLambda(env, {
+        ...testDependencies(),
+        fileCookies,
+        socketSts,
+        socketIndex,
+      });
+      const sessionCookie = await loginCookieFor(unavailableApp, origin);
+      fileCookies.mockResolvedValueOnce({});
+      const meWithoutKey = await unavailableApp(event(AUTH_ME_PATH, { cookies: [sessionCookie] }));
+      expect(meWithoutKey.statusCode).toBe(200);
+      expect(meWithoutKey.cookies ?? []).not.toEqual(
+        expect.arrayContaining([expect.stringMatching(/^CloudFront-/)]),
+      );
+    },
+  );
+
   it("composes the SSM reader at startup without a live SDK client", async () => {
     const deps = testDependencies();
     const send = vi.fn<AwsSsmClient["send"]>().mockResolvedValue({

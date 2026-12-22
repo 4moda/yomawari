@@ -14,6 +14,7 @@ const createProofClient = () => ({
 });
 const validEnv = {
   YOMAWARI_PHASE: "dev",
+  YOMAWARI_WEB_ORIGIN: "https://dev-intel.evetool.space",
   AWS_REGION: "ap-northeast-1",
   YOMAWARI_DYNAMODB_TABLE_NAME: "eve-yomawari-dev-table",
   YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN:
@@ -30,6 +31,8 @@ describe("API Lambda entry", () => {
     ["YOMAWARI_DYNAMODB_TABLE_NAME", undefined],
     ["YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN", undefined],
     ["EVE_SSO_CLIENT_SECRET_PARAMETER_NAME", undefined],
+    ["YOMAWARI_WEB_ORIGIN", undefined],
+    ["YOMAWARI_WEB_ORIGIN", "http://dev-intel.evetool.space"],
   ])("rejects missing or invalid %s before creating SDK clients", async (name, value) => {
     const createClients = vi.fn<NonNullable<Parameters<typeof createApiLambdaHandler>[1]>>();
     const invoke = createApiLambdaHandler(

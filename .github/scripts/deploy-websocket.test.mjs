@@ -343,6 +343,8 @@ ${stateStep.run}`,
         WEB_DOMAIN: "eve-common-web.s3.ap-northeast-1.amazonaws.com",
         HTTP_DOMAIN: "http123456.execute-api.ap-northeast-1.amazonaws.com",
         ENABLED: "true",
+        FEED_ENABLED: "false",
+        FEED_KEY_GROUP_ID: "",
       });
       assert.equal(cfSet.status, 0, cfSet.stderr);
 

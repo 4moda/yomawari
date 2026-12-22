@@ -44,3 +44,24 @@
 4. **旧構成への復旧:**
    - **開通前の不一致停止・旧 `apigateway-websocket` 削除前の復旧:** 開通前の不一致で停止した場合は生環境は無変更のまま。旧 `apigateway-websocket` スタックを削除する前であれば、旧 API ID を各承認ピン（`vars.WEBSOCKET_API_ID`、`iam-policy-websocket-infrastructure`、必要なら `iam-role-websocket` / 配備ポリシー）へ戻し、旧 API ID に対応する既存リリースタグまたは**新しいリリースタグ**を指定して `deploy.yml` を実行すれば旧 WebSocket API 構成へ復旧できる。
    - **旧 `apigateway-websocket` 削除後の復旧:** 削除後に API Gateway v2 を再作成すると新しい API ID が払い出され、`websocket_identity` も物理スタックのない承認済み旧 ID の自動再作成を拒否するため、旧 API ID へ戻すことはできない。新 API を再承認したうえで、旧 API ID を持つ過去リリースタグは再利用せず、新 API ID に合わせた**新しいリリースタグ**で `deploy.yml` を実行する。
+
+## `dev` / `prd` の共通構成と意図した差
+
+`dev` と `prd` は同じテンプレート・同じ `deploy.yml` 入口・同じ配備順・同じ復旧手順を使います。環境ごとに残す差は次のとおりです。
+
+| 項目 | `dev` | `prd` | 理由 |
+|---|---|---|---|
+| 成果物登録（`deploy.yml` `artifact`） | スナップショット未登録時のみ検証済み CI 成果物を条件付き登録 | 再ビルド・再登録なし（不変 Release または登録済みレシート必須、不足時は停止） | 同じ成果物ハッシュを `prd` で再現し、意図しない上書きを防ぐ |
+| 承認・境界 | GitHub Environment `dev` | GitHub Environment `prd` の承認、別アカウント／ロール／KMS／DynamoDB／SSM／EVE SSO アプリ | 環境分離と本番適用前の承認 |
+| ホスト名（`cloudfront-distribution.template.yaml`） | `dev-intel.evetool.space` | `intel.evetool.space` | 公開 URL の分離 |
+| `noindex`（`DevNoIndex` / `Outputs.DevResponseHeadersPolicyId`） | `X-Robots-Tag: noindex` を付与 | 付与しない | 開発環境を検索対象にしない |
+| ビューワーゲート（`ViewerGateFunctionName` / `api-viewer-gate`） | `eve-yomawari-dev-viewer-gate`・`eve-yomawari-dev-api-viewer-gate`（Host 限定・Basic 認証） | `eve-yomawari-prd-viewer-gate`・`eve-yomawari-prd-api-viewer-gate`（別途レビューした本番用構成） | `dev` の閲覧制限を `prd` に流用しない。配信有効時は両 Phase とも自環境の関数名を必須とし、欠落時は停止 |
+| Feed 配信（`/killmails/v1/*`・`Feed` オリジン） | `EnableFeed` + `FeedKeyGroupId` + `/feed/yomawari/dev/files` | `EnableFeed` + `FeedKeyGroupId` + `/feed/yomawari/prd/files` | テンプレートは同一。キーグループ（`eve-yomawari-${Phase}-feed`）と署名秘密鍵（`/eve/yomawari/${Phase}/feed-cookie-private-key`）は環境ごとに分離し、流用しない |
+| API Lambda 規模（`lambda-function-api.template.yaml`） | 256 MB / 予約同時実行 5 | 512 MB / 予約同時実行 10 | 環境別の負荷・費用調整 |
+| 基盤ロール（`iam-role-infrastructure.template.yaml`） | `DevNoIndex` 用 ResponseHeadersPolicy 権限あり | なし | `dev` 専用リソースに限定した最小権限 |
+
+### Feed 配信の有効化・切り戻し（両 Phase 共通）
+
+- **前提（所有者側）:** 対象 Phase の共有 Web バケットポリシー（`/feed/yomawari/${Phase}/files/killmails/v1/*` 読取、もう一方の Phase の値を保持）、CloudFront キーグループ `eve-yomawari-${Phase}-feed`、SSM `SecureString` `/eve/yomawari/${Phase}/feed-cookie-private-key` と API 実行ロールからの読取権限を先に用意する。キーグループ名の Phase 一致は所有者側の事前検査で確認する。
+- **GitHub Environment 変数:** `WEB_DISTRIBUTION_ENABLED=true` の環境で Feed を有効にするときは `FEED_DISTRIBUTION_ENABLED=true` と対象 Phase の `FEED_KEY_GROUP_ID`（UUID）を両方設定する。片方だけの設定、形式不正、`WEB_DISTRIBUTION_ENABLED=false` での有効化は `deploy.yml` と CloudFormation `Rules` で停止する。`dev` の `FEED_KEY_GROUP_ID` は `prd` に設定しない。
+- **切り戻し・障害時:** Feed 配信だけを止めるには `FEED_DISTRIBUTION_ENABLED=false`・`FEED_KEY_GROUP_ID=""` で同じ `deploy.yml` を実行する（Web と API は維持）。署名鍵が欠落・不正な場合、API は署名付き Cookie を返さず（`{}`）、ログインは維持したまま CloudFront の `TrustedKeyGroups` が `/killmails/v1/*` を拒否する。

@@ -3,10 +3,10 @@ import { createOriginProofGuard, originProofHeaderName } from "./aws-origin-proo
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { KMSClient } from "@aws-sdk/client-kms";
 import { SSMClient } from "@aws-sdk/client-ssm";
-import { createDevFileCookies } from "./infrastructure/identity/aws-file-cookies.client";
+import { createAwsFileCookies } from "./infrastructure/identity/aws-file-cookies.client";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { bootstrapApiLambda } from "./aws-api-bootstrap";
+import { bootstrapApiLambda, readWebOrigin } from "./aws-api-bootstrap";
 import {
   createAwsStorageRegistration,
   type AwsStorageConfig,
@@ -66,6 +66,7 @@ async function initialize(env: Env, createClients: (region: string) => ApiAwsCli
   const tableName = required(env, "YOMAWARI_DYNAMODB_TABLE_NAME");
   const sessionKeyArn = required(env, "YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN");
   const parameterName = required(env, "EVE_SSO_CLIENT_SECRET_PARAMETER_NAME");
+  const webOrigin = readWebOrigin(env["YOMAWARI_WEB_ORIGIN"]);
 
   let clients: ApiAwsClients;
   try {
@@ -92,7 +93,7 @@ async function initialize(env: Env, createClients: (region: string) => ApiAwsCli
     registerStorage,
     readEveClientSecret,
     socketIndex: clients.dynamo,
-    ...(phase === "dev" ? { fileCookies: createDevFileCookies(clients.ssm) } : {}),
+    fileCookies: createAwsFileCookies({ phase, webOrigin }, clients.ssm),
   });
 }
 
