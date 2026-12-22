@@ -525,3 +525,134 @@ test(
     }
   },
 );
+
+test(
+  "CloudFront preflight rejects same-tag immutable Version WebSocket mismatches before modifying /ws",
+  { skip: jq.status !== 0 && "requires Git Bash and jq" },
+  async () => {
+    const steps = workflow.jobs.cloudfront.steps;
+    const preflightIndex = steps.findIndex((s) => s.name === "Check existing release version");
+    assert.ok(preflightIndex > 0);
+    assert.ok(preflightIndex < steps.findIndex((s) => s.name === "Stage Web files"));
+    assert.ok(preflightIndex < steps.findIndex((s) => s.id === "apply"));
+    assert.ok(preflightIndex < steps.findIndex((s) => s.id === "ws_origin"));
+
+    const preflight = steps[preflightIndex];
+    assert.equal(
+      preflight.env.WS_API_ID,
+      "${{ steps.ws_policy.outcome == 'success' && needs.websocket_identity.outputs.id || '' }}",
+    );
+
+    const dir = await mkdtemp(join(tmpdir(), "yomawari-cf-version-preflight-"));
+    try {
+      const script = join(dir, "preflight.sh");
+      await writeFile(
+        script,
+        [
+          "aws() {",
+          '  if [[ "$1 $2" == "cloudformation describe-stacks" ]]; then',
+          '    if [[ "$VERSION_STACK" == "absent" ]]; then',
+          '      printf "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id %s does not exist\\n" "$4" >&2',
+          "      return 255",
+          '    elif [[ "$VERSION_STACK" == "error" ]]; then',
+          '      echo "An error occurred (AccessDenied) when calling the DescribeStacks operation: Denied" >&2',
+          "      return 255",
+          "    fi",
+          '    printf "%s\\n" "$VERSION_STACK"',
+          "    return 0",
+          "  fi",
+          '  if [[ "$1 $2" == "lambda get-function-configuration" ]]; then',
+          '    printf "%s\\n" "$LAMBDA_CONFIG"',
+          "    return 0",
+          "  fi",
+          "  return 99",
+          "}",
+          preflight.run,
+        ].join("\n"),
+      );
+
+      const account = "123456789012";
+      const phase = "dev";
+      const tag = "v0.1.0-snapshot.1";
+      const digest = Buffer.alloc(32, 2).toString("base64");
+      const stack = `eve-yomawari-${phase}-lambda-version-api-${tag.replaceAll(".", "-")}`;
+      const fnArn = `arn:aws:lambda:ap-northeast-1:${account}:function:eve-yomawari-${phase}-api`;
+      const runtime = `arn:aws:iam::${account}:role/eve-yomawari-${phase}-api-role`;
+      const existingStack = JSON.stringify({
+        Stacks: [
+          {
+            StackName: stack,
+            StackId: `arn:aws:cloudformation:ap-northeast-1:${account}:stack/${stack}/22222222-2222-2222-2222-222222222222`,
+            RoleARN: `arn:aws:iam::${account}:role/eve-yomawari-${phase}-release-cfn-role`,
+            StackStatus: "CREATE_COMPLETE",
+            Tags: [
+              { Key: "Owner", Value: "eve" },
+              { Key: "Service", Value: "yomawari" },
+            ],
+            Parameters: [
+              { ParameterKey: "Phase", ParameterValue: phase },
+              { ParameterKey: "ReleaseTag", ParameterValue: `app-${tag}` },
+              { ParameterKey: "ApiPackageCodeSha256", ParameterValue: digest },
+            ],
+            Outputs: [
+              { OutputKey: "ReleaseTag", OutputValue: `app-${tag}` },
+              { OutputKey: "ApiVersionArn", OutputValue: `${fnArn}:7` },
+              { OutputKey: "ApiVersionNumber", OutputValue: "7" },
+            ],
+          },
+        ],
+      });
+      const lambdaConfig = (ws, configDigest = digest) =>
+        JSON.stringify({
+          arn: `${fnArn}:7`,
+          version: "7",
+          role: runtime,
+          state: "Active",
+          digest: configDigest,
+          ws,
+          envError: null,
+        });
+
+      const run = (overrides) =>
+        spawnSync(
+          bash,
+          ["--noprofile", "--norc", "-eo", "pipefail", script.replaceAll("\\", "/")],
+          {
+            encoding: "utf8",
+            timeout: 10_000,
+            env: {
+              ...process.env,
+              AWS_REGION: "ap-northeast-1",
+              PHASE: phase,
+              ACCOUNT: account,
+              ARTIFACT_TAG: tag,
+              DIGEST: digest,
+              WS_API_ID: id,
+              RUNNER_TEMP: dir.replaceAll("\\", "/"),
+              VERSION_STACK: existingStack,
+              LAMBDA_CONFIG: lambdaConfig(id),
+              ...overrides,
+            },
+          },
+        );
+
+      assert.equal(run({ VERSION_STACK: "absent" }).status, 0);
+      assert.equal(run({ WS_API_ID: id, LAMBDA_CONFIG: lambdaConfig(id) }).status, 0);
+      assert.equal(run({ WS_API_ID: "", LAMBDA_CONFIG: lambdaConfig(null) }).status, 0);
+
+      for (const mismatch of [
+        { WS_API_ID: "new2222222", LAMBDA_CONFIG: lambdaConfig(id) },
+        { WS_API_ID: "", LAMBDA_CONFIG: lambdaConfig(id) },
+        { WS_API_ID: id, LAMBDA_CONFIG: lambdaConfig(null) },
+        { WS_API_ID: id, LAMBDA_CONFIG: lambdaConfig(id, Buffer.alloc(32, 3).toString("base64")) },
+      ]) {
+        const res = run(mismatch);
+        assert.notEqual(res.status, 0, JSON.stringify(mismatch));
+        assert.match(res.stdout, /new release tag/);
+      }
+      assert.notEqual(run({ VERSION_STACK: "error" }).status, 0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);

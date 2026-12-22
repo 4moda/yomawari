@@ -1279,6 +1279,47 @@ jobs:
                 else . end)' "$params" >"$params.ws"
           mv "$params.ws" "$params"
 
+      # Reject same-tag WebSocket/package mismatches before staging Web files or touching CloudFront /ws.
+      - name: Check existing release version
+        shell: bash
+        env:
+          ARTIFACT_TAG: ${{ needs.artifact.outputs.artifact-tag }}
+          DIGEST: ${{ needs.artifact.outputs.api-code-sha256 }}
+          WS_API_ID: ${{ steps.ws_policy.outcome == 'success' && needs.websocket_identity.outputs.id || '' }}
+        run: |
+          umask 077
+          [[ "$DIGEST" =~ ^[A-Za-z0-9+/]{43}=$ && "$WS_API_ID" =~ ^([a-z0-9]{10})?$ ]]
+          stack="eve-yomawari-$PHASE-lambda-version-api-${ARTIFACT_TAG//./-}"
+          role="arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-release-cfn-role"
+          arn="arn:aws:lambda:$AWS_REGION:$ACCOUNT:function:eve-yomawari-$PHASE-api"
+          runtime="arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-api-role"
+          before="$RUNNER_TEMP/cf-version-before.json"
+          errors="$RUNNER_TEMP/cf-version-error"
+          if AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks --stack-name "$stack" --no-paginate --output json >"$before" 2>"$errors"; then
+            if ! output="$(jq -ces -L .github/scripts --arg stack "$stack" --arg account "$ACCOUNT" --arg phase "$PHASE" --arg role "$role" \
+              --arg tag "app-$ARTIFACT_TAG" --arg digest "$DIGEST" 'include "phase-stack-evidence";
+              read_stack($stack; $account; $role; release_tags) |
+              select(param("Phase") == $phase and param("ReleaseTag") == $tag and param("ApiPackageCodeSha256") == $digest) |
+              {ReleaseTag:output("ReleaseTag"), ApiVersionArn:output("ApiVersionArn"), ApiVersionNumber:output("ApiVersionNumber")}' "$before")" ||
+              ! qualifier="$(jq -er '.ApiVersionNumber | select(type == "string" and test("\\A[1-9][0-9]*\\z"))' <<<"$output")" ||
+              ! jq -e --arg tag "app-$ARTIFACT_TAG" --arg arn "$arn:$qualifier" \
+                '.ReleaseTag == $tag and .ApiVersionArn == $arn' <<<"$output" >/dev/null ||
+              ! aws lambda get-function-configuration --function-name "$arn" --qualifier "$qualifier" \
+                --query '{arn:FunctionArn,version:Version,role:Role,state:State,digest:CodeSha256,ws:Environment.Variables.YOMAWARI_WEBSOCKET_API_ID,envError:Environment.Error}' --output json 2>/dev/null |
+                jq -e --arg arn "$arn:$qualifier" --arg version "$qualifier" --arg runtime "$runtime" --arg digest "$DIGEST" --arg ws "$WS_API_ID" '
+                  .arn == $arn and .version == $version and .role == $runtime and .state == "Active" and .digest == $digest and
+                  .envError == null and (.ws // "") == $ws' >/dev/null; then
+              echo "::error::Existing immutable API version for $ARTIFACT_TAG does not match the target package or WebSocket configuration; CloudFront /ws and live alias were left unchanged. Changing YOMAWARI_WEBSOCKET_API_ID requires a new release tag."
+              exit 1
+            fi
+          elif [[ ! -s "$before" ]] && awk -v code=ValidationError -v operation=DescribeStacks \
+            -v message="Stack with id $stack does not exist" -f .github/actions/apply-cloudformation-stack/match-aws-cli-error.awk "$errors"; then
+            exit 0
+          else
+            echo "::error::Could not establish existing API version stack state; CloudFront /ws was left unchanged."
+            exit 1
+          fi
+
       - name: Download verified Web ZIP
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

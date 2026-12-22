@@ -18,7 +18,8 @@
 
 - **CloudFormation の参照方向:** 提供元（`apigateway-websocket`、`cloudfront-websocket-origin-request-policy`）→ 利用先（`apigateway-websocket-routes`、`lambda-function-fanout`、`cloudfront-distribution`、`lambda-function-api`）。
 - **有効化・再開の更新順:** `websocket_identity`（未作成作成・ピン一致確認）→ `websocket`（admission・routes・fanout）→ `cloudfront`（`ws` ステージとポリシー検証 → `/ws` アタッチ → `DisableNativeEndpoint=false` → 実デプロイ確認）→ `function` / `version` / `http`（`YOMAWARI_WEBSOCKET_API_ID` 設定）。
-- **停止・参照解除の更新順:** `vars.WEBSOCKET_API_ID` と `iam-policy-websocket-infrastructure` のパラメーター `WebSocketApiId` を空にして `deploy.yml` を実行 → `websocket_identity` が `approved=false`（`pending_approval`）を返し `websocket` をスキップ → `cloudfront` が `EnableWebSocket=false`（`/ws` とオリジン参照を解除）を適用 → `function` / `version` / `http` が `YOMAWARI_WEBSOCKET_API_ID=""` で接続案内を停止。
+- **停止・参照解除の更新順:** `vars.WEBSOCKET_API_ID` と `iam-policy-websocket-infrastructure` のパラメーター `WebSocketApiId` を空にし、**新しいリリースタグ**で `deploy.yml` を実行 → `websocket_identity` が `approved=false`（`pending_approval`）を返し `websocket` をスキップ → `cloudfront` が既存不変 Lambda Version との整合性を事前確認したうえで `EnableWebSocket=false`（`/ws` とオリジン参照を解除）を適用 → `function` / `version` / `http` が `YOMAWARI_WEBSOCKET_API_ID=""` で接続案内を停止。
+  - リリースタグごとの Lambda Version は不変のため、`YOMAWARI_WEBSOCKET_API_ID` の変更（解除・交換・再アタッチ）には**新しいリリースタグ**が必要です。同じタグで再実行した場合は、`cloudfront` が `/ws` を更新する前の事前確認で停止します。
   - 停止時は `websocket` job と `ws_origin` がスキップされるため、`apigateway-websocket` の `DisableNativeEndpoint="false"` と `lambda-function-fanout` の `EnableFanout` は変更されません。
   - `cloudfront` が `/ws` を外してから `function` / `http` が `live` エイリアスを切り替えるまでの間、短い切替窓が生じます。
 
@@ -29,9 +30,9 @@
 
 ## WebSocket API の交換と復旧手順
 
-1. **接続案内停止・参照解除:** `vars.WEBSOCKET_API_ID` と `iam-policy-websocket-infrastructure` のパラメーター `WebSocketApiId` を空にして `deploy.yml` を実行し、CloudFront の `/ws` 参照と `YOMAWARI_WEBSOCKET_API_ID` を外す。
-2. **旧スタック整理と新 API 作成:** 上記 `list-imports` で参照元が 0 件であることを確認し、旧ルート（`apigateway-websocket-routes`）および旧 `apigateway-websocket` を削除したうえで、所有者側の一時作成リース（有効な UTC 期限）を開いて `deploy.yml` を実行する。`websocket_identity` が `DisableNativeEndpoint=true` の新 API を 1 回だけ作成し、承認待ち（`pending_approval`）で停止する。
-3. **再承認・再開:** 一時リースを `disabled` に戻し、新 API ID を `iam-policy-websocket-infrastructure`（パラメーター `WebSocketApiId` / 出力 `ManagedWebSocketApiId`）・`iam-role-websocket`（パラメーター・出力 `WebSocketApiId`）・配備ポリシー・`vars.WEBSOCKET_API_ID` に揃えてピン留めし、同じリリースで `deploy.yml` を再実行する。ID が 1 つでも不一致ならルート・CloudFront・Lambda は更新せず停止する。
+1. **接続案内停止・参照解除:** `vars.WEBSOCKET_API_ID` と `iam-policy-websocket-infrastructure` のパラメーター `WebSocketApiId` を空にし、**新しいリリースタグ**で `deploy.yml` を実行して、CloudFront の `/ws` 参照と `YOMAWARI_WEBSOCKET_API_ID` を外す。
+2. **旧スタック整理と新 API 作成:** 上記 `list-imports` で参照元が 0 件であることを確認し、旧ルート（`apigateway-websocket-routes`）および旧 `apigateway-websocket` を削除したうえで、所有者側の一時作成リース（有効な UTC 期限）を開いて `deploy.yml` を実行する（未承認のため `YOMAWARI_WEBSOCKET_API_ID` は空のまま）。`websocket_identity` が `DisableNativeEndpoint=true` の新 API を 1 回だけ作成し、承認待ち（`pending_approval`）で停止する。
+3. **再承認・再開:** 一時リースを `disabled` に戻し、新 API ID を `iam-policy-websocket-infrastructure`（パラメーター `WebSocketApiId` / 出力 `ManagedWebSocketApiId`）・`iam-role-websocket`（パラメーター・出力 `WebSocketApiId`）・配備ポリシー・`vars.WEBSOCKET_API_ID` に揃えてピン留めし、**新しいリリースタグ**で `deploy.yml` を実行する。ID が 1 つでも不一致、または既存タグの Lambda Version と `YOMAWARI_WEBSOCKET_API_ID` が不一致なら、ルート・CloudFront・Lambda は更新せず停止する。
 4. **旧構成への復旧:**
-   - **開通前の不一致停止・旧 `apigateway-websocket` 削除前の復旧:** 開通前の不一致で停止した場合は生環境は無変更のまま。旧 `apigateway-websocket` スタックを削除する前であれば、旧 API ID を各承認ピン（`vars.WEBSOCKET_API_ID`、`iam-policy-websocket-infrastructure`、必要なら `iam-role-websocket` / 配備ポリシー）へ戻し、必要に応じて旧リリースタグを指定して `deploy.yml` を再実行すれば旧 WebSocket API 構成へ復旧できる。
-   - **旧 `apigateway-websocket` 削除後の復旧:** 削除後に API Gateway v2 を再作成すると新しい API ID が払い出され、`websocket_identity` も物理スタックのない承認済み旧 ID の自動再作成を拒否するため、旧 API ID へ戻すことはできない。新 API を再承認したうえで、旧アプリ版へ戻す場合のみ該当リリースタグを指定して `deploy.yml` を実行する。
+   - **開通前の不一致停止・旧 `apigateway-websocket` 削除前の復旧:** 開通前の不一致で停止した場合は生環境は無変更のまま。旧 `apigateway-websocket` スタックを削除する前であれば、旧 API ID を各承認ピン（`vars.WEBSOCKET_API_ID`、`iam-policy-websocket-infrastructure`、必要なら `iam-role-websocket` / 配備ポリシー）へ戻し、旧 API ID に対応する既存リリースタグまたは**新しいリリースタグ**を指定して `deploy.yml` を実行すれば旧 WebSocket API 構成へ復旧できる。
+   - **旧 `apigateway-websocket` 削除後の復旧:** 削除後に API Gateway v2 を再作成すると新しい API ID が払い出され、`websocket_identity` も物理スタックのない承認済み旧 ID の自動再作成を拒否するため、旧 API ID へ戻すことはできない。新 API を再承認したうえで、旧 API ID を持つ過去リリースタグは再利用せず、新 API ID に合わせた**新しいリリースタグ**で `deploy.yml` を実行する。
