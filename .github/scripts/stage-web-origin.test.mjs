@@ -260,5 +260,180 @@ test(
         assert.deepEqual(result.calls, []);
       }
     });
+
+    await t.test(
+      "retry after partial failure skips staged objects and finishes with entry points",
+      async () => {
+        const work = await mkdtemp(join(tmpdir(), "yomawari-web-origin-retry-"));
+        try {
+          const store = join(work, "store");
+          const runner = join(work, "runner");
+          await mkdir(store);
+          await mkdir(runner);
+
+          const makeZip = async (filename, suffix) => {
+            const zip = join(work, filename);
+            const gen = spawnSync(
+              "python",
+              [
+                "-I",
+                "-c",
+                `
+import sys
+from zipfile import ZipFile, ZipInfo
+files = ["assets/main.js", "data/ships.json", "data/universe.json", "licenses.txt", "map", "index.html"]
+with ZipFile(sys.argv[1], "w") as z:
+    for name in files:
+        z.writestr(ZipInfo(name), f"fixture {name} {sys.argv[2]}")
+`,
+                zip,
+                suffix,
+              ],
+              { encoding: "utf8" },
+            );
+            assert.equal(gen.status, 0, gen.stderr);
+            const digest = createHash("sha256")
+              .update(await readFile(zip))
+              .digest("base64");
+            return { zip, digest };
+          };
+
+          const statefulMock = String.raw`
+if [[ "$OSTYPE" == msys ]]; then jq() { command jq -b "$@"; }; fi
+aws() {
+  local operation="$2" key='' digest='' type='' body=''
+  printf '%s\t' "$@" >>"$RUNNER_TEMP/calls"
+  printf '\n' >>"$RUNNER_TEMP/calls"
+  [[ "$1" == s3api && "$AWS_CLI_ERROR_FORMAT" == legacy ]] || return 99
+  while (($#)); do
+    case "$1" in
+      --key) key="$2"; shift ;;
+      --checksum-sha256) digest="$2"; shift ;;
+      --content-type) type="$2"; shift ;;
+      --body) body="$2"; shift ;;
+    esac
+    shift
+  done
+  local meta="$STORE/$(printf '%s' "$key" | tr '/' '_').json"
+  case "$operation" in
+    head-object)
+      if [[ -f "$meta" ]]; then
+        cat "$meta"
+      else
+        printf 'An error occurred (404) when calling the HeadObject operation: Not Found\n' >&2
+        return 254
+      fi
+      ;;
+    put-object)
+      if [[ -n "$FAIL_KEY" && "$key" == "$FAIL_KEY" ]]; then
+        printf 'An error occurred (InternalError) when calling the PutObject operation: Transient\n' >&2
+        return 254
+      fi
+      local etag="\"etag-$digest\""
+      jq -nc --arg etag "$etag" --arg digest "$digest" --arg type "$type" \
+        '{etag:$etag,digest:$digest,type:$type}' >"$meta"
+      printf '%s\n' "$digest"
+      ;;
+    *) return 99 ;;
+  esac
+}
+`;
+
+          const execStage = async ({ zip, digest, phase = "dev", failKey = "" }) => {
+            const calls = join(runner, "calls");
+            const output = join(runner, "outputs");
+            await writeFile(calls, "");
+            await writeFile(output, "");
+            const launcher = join(work, "action.sh");
+            await writeFile(
+              launcher,
+              statefulMock +
+                prepare +
+                '\nWEB_DIR="$(sed -n \'s/^directory=//p\' "$GITHUB_OUTPUT")"\n' +
+                stage,
+            );
+            const result = spawnSync(
+              bash,
+              ["--noprofile", "--norc", "-eo", "pipefail", shellPath(launcher)],
+              {
+                encoding: "utf8",
+                timeout: 15000,
+                env: {
+                  ...process.env,
+                  GITHUB_ACTION_PATH: shellPath(actionPath),
+                  GITHUB_OUTPUT: shellPath(output),
+                  RUNNER_TEMP: shellPath(runner),
+                  STORE: shellPath(store),
+                  WEB_ZIP: shellPath(zip),
+                  WEB_SHA256: digest,
+                  ACCOUNT: account,
+                  BUCKET: "fixture-web-bucket",
+                  PHASE: phase,
+                  FAIL_KEY: failKey,
+                },
+              },
+            );
+            return {
+              ...result,
+              calls: (await readFile(calls, "utf8"))
+                .split("\n")
+                .filter(Boolean)
+                .map((line) => line.split("\t").slice(0, -1)),
+            };
+          };
+
+          const v1 = await makeZip("v1.zip", "v1");
+          const v2 = await makeZip("v2.zip", "v2");
+
+          // Initial v1 release succeeds in full.
+          const init = await execStage(v1);
+          assert.equal(init.status, 0, init.stderr);
+          assert.equal(puts(init).length, 6);
+
+          // v2 fails partway through on licenses.txt before either entry point is updated.
+          const partial = await execStage({ ...v2, failKey: "yomawari/dev/licenses.txt" });
+          assert.notEqual(partial.status, 0);
+          const partialPuts = puts(partial).map((args) => value(args, "--key"));
+          assert.deepEqual(partialPuts, [
+            "yomawari/dev/assets/main.js",
+            "yomawari/dev/data/ships.json",
+            "yomawari/dev/data/universe.json",
+            "yomawari/dev/licenses.txt",
+          ]);
+          assert.ok(
+            partialPuts.every((key) => !key.endsWith("/map") && !key.endsWith("/index.html")),
+          );
+
+          // Re-running v2 skips the 3 already-staged objects and finishes with map then index.html.
+          const retry = await execStage(v2);
+          assert.equal(retry.status, 0, retry.stderr);
+          assert.deepEqual(
+            puts(retry).map((args) => value(args, "--key")),
+            ["yomawari/dev/licenses.txt", "yomawari/dev/map", "yomawari/dev/index.html"],
+          );
+          assert.ok(puts(retry).every((args) => args.includes("--if-match")));
+
+          // Rolling back to v1 reverts all 6 objects via conditional ETag writes, entry points last.
+          const rollback = await execStage(v1);
+          assert.equal(rollback.status, 0, rollback.stderr);
+          assert.deepEqual(
+            puts(rollback).map((args) => value(args, "--key")),
+            [
+              "yomawari/dev/assets/main.js",
+              "yomawari/dev/data/ships.json",
+              "yomawari/dev/data/universe.json",
+              "yomawari/dev/licenses.txt",
+              "yomawari/dev/map",
+              "yomawari/dev/index.html",
+            ],
+          );
+          assert.ok(puts(rollback).every((args) => args.includes("--if-match")));
+        } finally {
+          const resolved = await realpath(work);
+          assert.equal(dirname(resolved), await realpath(tmpdir()));
+          await rm(resolved, { recursive: true, force: true });
+        }
+      },
+    );
   },
 );
