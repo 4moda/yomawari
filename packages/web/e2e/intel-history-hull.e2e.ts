@@ -77,7 +77,7 @@ test("shows same-system historical samples without an extra history request", as
   await page.goto("/#/settings");
   await appendIntelLog(page, "North Intel", [{ text: "Jita Pilot 30 +2", time: ago(40) }]);
   await page.getByRole("button", { name: "Choose the Chatlogs folder" }).click();
-  await expect(page.getByRole("dialog").getByText("1 line sent", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("1 line read", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Close settings" }).click();
 
   const feed = page.getByRole("region", { name: "Recent reports" });

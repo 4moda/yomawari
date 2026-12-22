@@ -70,7 +70,7 @@ test("shows the previous explicit Intel hull as context, not as a current ship",
   await page.goto("/#/settings");
   await appendIntelLog(page, "North Intel", [{ text: "Jita Pilot 30 Sabre", time: ago(120) }]);
   await page.getByRole("button", { name: "Choose the Chatlogs folder" }).click();
-  await expect(page.getByRole("dialog").getByText("1 line sent", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("1 line read", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Close settings" }).click();
   const feed = page.getByRole("region", { name: "Recent reports" });
   await expect(feed.getByRole("link", { name: "Killmails of Sabre" })).toBeVisible({
@@ -172,7 +172,7 @@ test("shares standing between Feed and Intel without idle or warm reconnect read
     90000001,
   );
   await page.getByRole("button", { name: "Choose the Chatlogs folder" }).click();
-  await expect(page.getByRole("dialog").getByText("2 lines sent", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("2 lines read", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Close settings" }).click();
 
   const feed = page.getByRole("region", { name: "Recent reports" });
@@ -313,7 +313,7 @@ test("intel logs stay on this browser, also after a reload (server mocked)", asy
   await dialog.getByRole("button", { name: "Save settings" }).click();
 
   await expect(dialog.getByText("Intel logs: watching North Intel")).toBeVisible();
-  await expect(dialog.getByText("1 line sent")).toBeVisible();
+  await expect(dialog.getByText("1 line read")).toBeVisible();
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("settings-intel-logs.png", {
     mask: [page.getByTestId("location-age")],
@@ -322,13 +322,13 @@ test("intel logs stay on this browser, also after a reload (server mocked)", asy
   // On the map too, and only what was added.
   await dialog.getByRole("button", { name: "Close settings" }).click();
   await write("North Intel", "made up two?");
-  await expect(page.getByRole("banner")).toContainText("2 lines sent", { timeout: 10_000 });
+  await expect(page.getByRole("banner")).toContainText("2 lines read", { timeout: 10_000 });
   expect(transmissions.join("\n")).not.toMatch(/api\/ingest\/events|made(?:%20|\+| )up|Scout/i);
 
   // A reload resumes without a click, and fills in the last minutes again.
   await page.reload();
   await expect(page.getByRole("banner")).toContainText("Intel logs: watching 1 channel");
-  await expect(page.getByRole("banner")).toContainText("2 lines sent");
+  await expect(page.getByRole("banner")).toContainText("2 lines read");
   expect(transmissions.join("\n")).not.toMatch(/api\/ingest\/events|made(?:%20|\+| )up|Scout/i);
 
   // Keep the resume snapshot independent of the browser's audio permission.
@@ -354,7 +354,7 @@ test("intel logs stay on this browser, also after a reload (server mocked)", asy
     mask: [page.getByTestId("location-age")],
   });
   await resume.click();
-  await expect(page.getByRole("banner")).toContainText("2 lines sent");
+  await expect(page.getByRole("banner")).toContainText("2 lines read");
 });
 
 test("intel reports are shown with the kills, on the map and in the feed (server mocked)", async ({
@@ -461,7 +461,7 @@ test("intel reports are shown with the kills, on the map and in the feed (server
     { text: "Maurasi  Pilot 2", time: ago(30) },
   ]);
   await page.getByRole("button", { name: "Choose the Chatlogs folder" }).click();
-  await expect(page.getByRole("dialog").getByText("5 lines sent", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("5 lines read", { exact: true })).toBeVisible();
   expect(lookups.flat()).toEqual(expect.arrayContaining(["Pilot 1", "Pilot 2", "Pilot 30"]));
   await page.getByRole("button", { name: "Close settings" }).click();
   const map = page.getByRole("img", { name: "Universe map" });

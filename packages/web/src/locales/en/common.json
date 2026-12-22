@@ -7,7 +7,7 @@
     "unavailable": "Location unavailable",
     "permission": "Chat log folder permission required.",
     "refresh": "Refresh location",
-    "help": "Choose your EVE chat logs folder in Settings and enable chat logging in EVE. A matching English Local log keeps your location on this device. ESI updates every five minutes when Local is unavailable. Enemy alert sounds require Local."
+    "help": "Choose your EVE chat logs folder in Settings and enable chat logging in EVE. A matching English Local log keeps your location on this device. ESI updates every five minutes when Local is unavailable. Enemy alerts require Local."
   },
   "app": {
     "title": "Intel Deck",
@@ -371,7 +371,7 @@
     "title": "About and licences",
     "documentTitle": "About and licences – Intel Deck",
     "back": "Back to the map",
-    "summary": "yomawari is a web app for EVE Online pilots: a star map of New Eden, with intel tools to come.",
+    "summary": "Intel Deck is a web app for EVE Online pilots. It shows recent kills and your intel reports on a map of New Eden, and can warn you about enemies reported nearby.",
     "eveHeading": "EVE Online",
     "mapData": "Map data: SDE build {{build}}",
     "killmails": "Killmail data comes from <zkill>zKillboard</zkill>.",
@@ -441,7 +441,7 @@
     },
     "alertJumps": {
       "label": "Alert distance",
-      "help": "A new enemy report this many jumps away or nearer (through stargates) alerts. No alerts while your character's location is unknown.",
+      "help": "A new enemy report this many jumps away or nearer (through stargates) alerts. Alerts need your location from your Local log.",
       "option_one": "Within {{count}} jump",
       "option_other": "Within {{count}} jumps"
     },
@@ -459,7 +459,7 @@
   },
   "intelLogs": {
     "heading": "Intel logs",
-    "help": "Choose your Chatlogs folder (usually Documents\\EVE\\logs\\Chatlogs). Only the lines of your intel channels are sent, never Local. Keep this tab open while you play.",
+    "help": "Choose your Chatlogs folder (usually Documents\\EVE\\logs\\Chatlogs). Your browser reads your intel channels, and your Local log to find your system. Only possible pilot names are sent for identification. Keep this tab open while you play.",
     "unsupported": "Reading game logs needs Chrome or Edge, over https or on localhost.",
     "choose": "Choose the Chatlogs folder",
     "folder": "Folder: {{name}}",
@@ -469,14 +469,14 @@
     "watching_other": "Intel logs: watching {{count}} channels",
     "watchingNames": "Intel logs: watching {{channels}}",
     "watchingNone": "Intel logs: no log file of an intel channel",
-    "sent_one": "{{count}} line sent",
-    "sent_other": "{{count}} lines sent",
+    "sent_one": "{{count}} line read",
+    "sent_other": "{{count}} lines read",
     "problem": {
       "read": "Some log files could not be read.",
-      "send": "Sending failed, trying again.",
-      "loggedOut": "Log in again to send.",
+      "send": "Could not process intel lines, trying again.",
+      "loggedOut": "Log in again to read intel.",
       "permission": "The folder can no longer be read.",
-      "ignored": "The server ignored the lines. Check your PC's clock."
+      "ignored": "New lines look too old. Check your PC's clock."
     }
   }
 }
