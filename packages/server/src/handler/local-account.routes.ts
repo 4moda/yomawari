@@ -18,7 +18,8 @@ export interface LocalAccountRouteSelection {
   readonly characterId: NonNullable<AuthSessionResult["characterId"]>;
 }
 
-export type LocalAccountSelectionResult = "selected" | "ended" | "stale" | "forbidden";
+export type LocalAccountSelectionResult =
+  "selected" | "ended" | "stale" | "forbidden" | "unavailable";
 
 export type LocalAccountLocationResult =
   { readonly status: "scopeMissing" } | { readonly status: "located"; readonly systemId: number };

@@ -8,7 +8,7 @@ import { JUMP_GRAPH_TOKEN } from "./application/cartography/star-map.port";
 import { ESI_SCOPE_READ_ONLINE, type GameClient } from "./application/game-client/game-client.port";
 import { ESI_SCOPE_READ_LOCATION } from "./application/location/location-source.port";
 import { AccountGrantTokenUseCase } from "./application/identity/account-grant-token.usecase";
-import { EVE_SSO_TOKEN } from "./application/identity/eve-sso.port";
+import { EVE_SSO_TOKEN, type EsiAccessToken } from "./application/identity/eve-sso.port";
 import { redeemVerifiedLogin } from "./application/identity/login.usecase";
 import { REFRESH_TOKEN_PROTECTOR_TOKEN } from "./application/identity/refresh-token-protector.port";
 import { SESSION_SECRETS_TOKEN } from "./application/identity/session-secrets.port";
@@ -262,7 +262,7 @@ export function createLocalAccountCore(
           experimentalAutoAnsiblex.nowMs ?? Date.now,
         )
       : null;
-  const routes = createLocalAccountRoutes<LocalAccountSelection, string>({
+  const routes = createLocalAccountRoutes<LocalAccountSelection, EsiAccessToken>({
     sessionName,
     sessionRoutes: session.protect(session.routes),
     current,
