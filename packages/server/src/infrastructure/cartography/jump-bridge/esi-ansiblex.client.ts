@@ -1,15 +1,17 @@
 import { z } from "zod";
 import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
-import type {
-  AnsiblexSource,
-  AnsiblexStructure,
+import {
+  ANSIBLEX_SOVEREIGNTY_SOURCE_TOKEN,
+  AnsiblexSourceError,
+  type AnsiblexSource,
+  type AnsiblexSovereigntySource,
+  type AnsiblexStage,
+  type AnsiblexStructure,
 } from "../../../application/cartography/ansiblex-source.port";
+import { inject } from "../../../di/inject";
 import { injectable } from "../../../di/injectable";
-import { ESI_USER_AGENT } from "../../esi/esi-defaults.client";
+import { ESI_COMPATIBILITY_DATE, ESI_ORIGIN, ESI_USER_AGENT } from "../../esi/esi-defaults.client";
 
-/** Versioned ESI host (no `/latest`): requests pin `X-Compatibility-Date` below. */
-const ESI_BASE = "https://esi.evetech.net";
-const COMPATIBILITY_DATE = "2026-11-19";
 /** Shared deadline across all requests of one `find()` call, overriding the per-request default. */
 export const ESI_ANSIBLEX_TIMEOUT_MS = 20_000;
 const ANSIBLEX_TYPE = 35841;
@@ -21,15 +23,6 @@ const affiliationSchema = z.object({
   alliance_id: id.nullish(),
   error: z.never().optional(),
 });
-const sovereigntySchema = z
-  .array(
-    z.object({
-      system_id: id,
-      alliance_id: id.nullish(),
-      error: z.never().optional(),
-    }),
-  )
-  .nonempty();
 // Only the requested category is valid. ESI can omit categories with no matches.
 const searchSchema = z.strictObject({ structure: z.array(id).max(MAX_CANDIDATES).optional() });
 const structureSchema = z.object({
@@ -40,25 +33,36 @@ const structureSchema = z.object({
   error: z.never().optional(),
 });
 
+class HttpError extends Error {
+  constructor(readonly status: number) {
+    super("ESI request failed");
+  }
+}
+
 /** Failed/unverified reads of the returned candidates never become a successful empty import. */
 @injectable()
 export class EsiAnsiblexClient implements AnsiblexSource {
-  constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
+  constructor(
+    @inject(ANSIBLEX_SOVEREIGNTY_SOURCE_TOKEN)
+    private readonly sovereignty: AnsiblexSovereigntySource,
+    private readonly fetchFn: typeof fetch = (...args) => fetch(...args),
+  ) {}
 
   async find(characterId: CharacterId, accessToken: string): Promise<readonly AnsiblexStructure[]> {
     const signal = AbortSignal.timeout(ESI_ANSIBLEX_TIMEOUT_MS);
+    let stage: AnsiblexStage = "search";
     const get = async (path: string, authenticated = false): Promise<unknown> => {
-      const response = await this.fetchFn(ESI_BASE + path, {
+      const response = await this.fetchFn(ESI_ORIGIN + path, {
         headers: {
           Accept: "application/json",
           ...(authenticated ? { Authorization: `Bearer ${accessToken}` } : {}),
-          "X-Compatibility-Date": COMPATIBILITY_DATE,
+          "X-Compatibility-Date": ESI_COMPATIBILITY_DATE,
           "User-Agent": ESI_USER_AGENT,
         },
         redirect: "error",
         signal,
       });
-      if (response.status !== 200) throw new Error("ESI request failed");
+      if (response.status !== 200) throw new HttpError(response.status);
       return response.json();
     };
 
@@ -67,6 +71,7 @@ export class EsiAnsiblexClient implements AnsiblexSource {
       const search = searchSchema.parse(
         await get(`/characters/${String(characterId)}/search?${query}`, true),
       );
+      stage = "structure";
       const ids = [...new Set(search.structure ?? [])];
       const result: AnsiblexStructure[] = [];
       for (let offset = 0; offset < ids.length; offset += BATCH_SIZE) {
@@ -84,16 +89,42 @@ export class EsiAnsiblexClient implements AnsiblexSource {
         for (const detail of details) if (detail !== null) result.push(detail);
       }
       if (result.length === 0) return [];
+      stage = "affiliation";
       const pilot = affiliationSchema.parse(await get(`/characters/${String(characterId)}`));
       if (pilot.alliance_id == null) return [];
 
       // Cradle of War checks the departure system, before opposite directions are merged.
-      const sovereignty = sovereigntySchema.parse(await get("/sovereignty/map"));
-      const holders = new Map(sovereignty.map((entry) => [entry.system_id, entry.alliance_id]));
-      if (holders.size !== sovereignty.length) throw new Error("Duplicate sovereignty entry");
+      stage = "sovereignty";
+      const sovereignty = await beforeAbort(this.sovereignty.fetchSovereigntyMap(), signal);
+      const holders = new Map(sovereignty.map((entry) => [entry.systemId, entry.allianceId]));
+      if (holders.size === 0 || holders.size !== sovereignty.length)
+        throw new Error("Empty or duplicate sovereignty");
       return result.filter(({ systemId }) => holders.get(systemId) === pilot.alliance_id);
-    } catch {
-      throw new Error("Ansiblex data unavailable");
+    } catch (error) {
+      throw new AnsiblexSourceError(stage, reasonOf(error));
     }
   }
+}
+
+/** The sovereignty source has its own timeout, which must not outlast this call's shared deadline. */
+function beforeAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  signal.throwIfAborted();
+  return Promise.race([
+    work,
+    new Promise<never>((_, reject) => {
+      signal.addEventListener("abort", () => {
+        reject(new DOMException("Deadline passed", "TimeoutError"));
+      });
+    }),
+  ]);
+}
+
+/** A short code for the log. The message may hold a URL with an ID, so it is never used. */
+function reasonOf(error: unknown): string {
+  if (!(error instanceof Error)) return "unknown";
+  if ("status" in error && typeof error.status === "number") return `http_${String(error.status)}`;
+  if (error.name === "TimeoutError") return "timeout";
+  if (error instanceof z.ZodError || error instanceof SyntaxError) return "invalid_response";
+  // fetch() rejects with a TypeError when it cannot connect.
+  return error instanceof TypeError ? "network" : "unverified";
 }

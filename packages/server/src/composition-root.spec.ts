@@ -40,6 +40,7 @@ import {
 import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "./application/cartography/jump-bridge-set-repository.port";
 import { MemoryJumpBridgeSetRepository } from "./infrastructure/cartography/jump-bridge/memory-jump-bridge-set.repository";
 import { EsiAnsiblexClient } from "./infrastructure/cartography/jump-bridge/esi-ansiblex.client";
+import { EsiDiplomacyClient } from "./infrastructure/diplomacy/esi-diplomacy.client";
 import { SqliteJumpBridgeSetRepository } from "./infrastructure/cartography/jump-bridge/sqlite-jump-bridge-set.repository";
 import { loadStarMap } from "./infrastructure/cartography/star-map.loader";
 import { createApiApp, createApiContainer, ESI_SCOPES, type AppAuth } from "./composition-root";
@@ -615,7 +616,13 @@ describe("Ansiblex partial visibility characterization (#48)", () => {
       const pilotInfo = () => Response.json({ corporation_id: 1, alliance_id: 42 });
       const sovereignty = () =>
         Response.json(
-          [30000142, 30000144, 30000145].map((system_id) => ({ system_id, alliance_id: 42 })),
+          {
+            solar_systems: [30000142, 30000144, 30000145].map((solar_system_id) => ({
+              solar_system_id,
+              claim: { alliance: { alliance_id: 42, corporation_id: 1 } },
+            })),
+          },
+          { headers: { Expires: new Date(0).toUTCString() } }, // Read again by every sync.
         );
       const structure = (solar_system_id: number, name: string) =>
         Response.json({ type_id: 35841, solar_system_id, name });
@@ -634,7 +641,9 @@ describe("Ansiblex partial visibility characterization (#48)", () => {
         .mockResolvedValueOnce(pilotInfo())
         .mockResolvedValueOnce(sovereignty());
       const container = createApiContainer(starMap, scopedAuth);
-      container.register(ANSIBLEX_SOURCE_TOKEN, { useValue: new EsiAnsiblexClient(fetch) });
+      container.register(ANSIBLEX_SOURCE_TOKEN, {
+        useValue: new EsiAnsiblexClient(new EsiDiplomacyClient(fetch), fetch),
+      });
       const app = createApiApp(container, scopedAuth);
       const headers = { ...(await loginHeaders(app)), Origin: WEB };
       const sync = () => app.request(jumpBridgesSyncPath(pilot), { method: "POST", headers });
@@ -669,7 +678,7 @@ describe("Ansiblex partial visibility characterization (#48)", () => {
         "/characters/90000001/search",
         "/universe/structures/101",
         "/characters/90000001",
-        "/sovereignty/map",
+        "/sovereignty/systems",
       ]);
 
       for (const missingDetail of [

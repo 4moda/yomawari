@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import type { AnsiblexSovereigntySource } from "../../../application/cartography/ansiblex-source.port";
 import { ESI_USER_AGENT } from "../../esi/esi-defaults.client";
 import { ESI_ANSIBLEX_TIMEOUT_MS, EsiAnsiblexClient } from "./esi-ansiblex.client";
 
@@ -8,7 +9,14 @@ const id = 1_050_000_000_123;
 const structure = { type_id: 35841, solar_system_id: 30000142, name: "Jita » Perimeter" };
 
 const pilot = { corporation_id: 7, alliance_id: 42 };
-const origin = { system_id: structure.solar_system_id, alliance_id: 42 };
+const origin = { systemId: structure.solar_system_id, allianceId: 42 };
+
+type Holders = Awaited<ReturnType<AnsiblexSovereigntySource["fetchSovereigntyMap"]>>;
+function client(fetch: typeof globalThis.fetch, holders: Holders | Error = [origin]) {
+  const fetchSovereigntyMap = () =>
+    holders instanceof Error ? Promise.reject(holders) : Promise.resolve(holders);
+  return new EsiAnsiblexClient({ fetchSovereigntyMap }, fetch);
+}
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -23,12 +31,11 @@ describe("EsiAnsiblexClient", () => {
       .mockResolvedValueOnce(Response.json({ structure: [id, id, id + 1] }))
       .mockResolvedValueOnce(Response.json(structure))
       .mockResolvedValueOnce(Response.json({ ...structure, type_id: 47512 }))
-      .mockResolvedValueOnce(Response.json(pilot))
-      .mockResolvedValueOnce(Response.json([origin]));
-    expect(await new EsiAnsiblexClient(fetch).find(character, "synthetic-token")).toEqual([
+      .mockResolvedValueOnce(Response.json(pilot));
+    expect(await client(fetch).find(character, "synthetic-token")).toEqual([
       { systemId: structure.solar_system_id, name: structure.name },
     ]);
-    expect(fetch).toHaveBeenCalledTimes(5);
+    expect(fetch).toHaveBeenCalledTimes(4);
     const [search, detail, other] = fetch.mock.calls;
     const path = search?.[0];
     if (typeof path !== "string") throw new Error("Expected a search URL string");
@@ -41,7 +48,6 @@ describe("EsiAnsiblexClient", () => {
     expect(other?.[0]).toBe(`https://esi.evetech.net/universe/structures/${String(id + 1)}`);
     expect(fetch.mock.calls.slice(3).map(([url]) => url)).toEqual([
       "https://esi.evetech.net/characters/90000001",
-      "https://esi.evetech.net/sovereignty/map",
     ]);
     expect(timeoutSpy).toHaveBeenCalledExactlyOnceWith(ESI_ANSIBLEX_TIMEOUT_MS);
     for (const [, request] of fetch.mock.calls.slice(3)) {
@@ -64,7 +70,7 @@ describe("EsiAnsiblexClient", () => {
       .fn<typeof globalThis.fetch>()
       .mockRejectedValueOnce(new DOMException("Timed out", "TimeoutError"));
 
-    await expect(new EsiAnsiblexClient(fetch).find(character, "synthetic-token")).rejects.toThrow(
+    await expect(client(fetch).find(character, "synthetic-token")).rejects.toThrow(
       /^Ansiblex data unavailable$/,
     );
   });
@@ -76,12 +82,10 @@ describe("EsiAnsiblexClient", () => {
       .mockResolvedValueOnce(Response.json({ structure: [id, id + 1] }))
       .mockResolvedValueOnce(Response.json(structure))
       .mockResolvedValueOnce(Response.json(reverse))
-      .mockResolvedValueOnce(Response.json(pilot))
-      .mockResolvedValueOnce(
-        Response.json([origin, { system_id: reverse.solar_system_id, alliance_id: 43 }]),
-      );
-    expect(await new EsiAnsiblexClient(fetch).find(character, "token")).toEqual([
-      { systemId: origin.system_id, name: structure.name },
+      .mockResolvedValueOnce(Response.json(pilot));
+    const holders = [origin, { systemId: reverse.solar_system_id, allianceId: 43 }];
+    expect(await client(fetch, holders).find(character, "token")).toEqual([
+      { systemId: origin.systemId, name: structure.name },
     ]);
   });
 
@@ -94,28 +98,62 @@ describe("EsiAnsiblexClient", () => {
 
   it("imports nothing for an unaffiliated pilot", async () => {
     const fetch = candidate().mockResolvedValueOnce(Response.json({ corporation_id: 7 }));
-    expect(await new EsiAnsiblexClient(fetch).find(character, "token")).toEqual([]);
+    expect(await client(fetch).find(character, "token")).toEqual([]);
   });
 
-  it.each([null, 43])("excludes a departure held by %s", async (alliance_id) => {
-    const fetch = candidate()
-      .mockResolvedValueOnce(Response.json(pilot))
-      .mockResolvedValueOnce(Response.json([{ ...origin, alliance_id }]));
-    expect(await new EsiAnsiblexClient(fetch).find(character, "token")).toEqual([]);
+  it.each([null, 43])("excludes a departure held by %s", async (allianceId) => {
+    const fetch = candidate().mockResolvedValueOnce(Response.json(pilot));
+    expect(await client(fetch, [{ ...origin, allianceId }]).find(character, "token")).toEqual([]);
   });
 
   it.each([
     [{}, [origin]],
     [pilot, []],
     [pilot, [origin, origin]],
-    [pilot, [{ ...origin, alliance_id: 0 }]],
-  ] as const)("rejects unverified affiliation or sovereignty %j %j", async (info, map) => {
-    const fetch = candidate()
-      .mockResolvedValueOnce(Response.json(info))
-      .mockResolvedValueOnce(Response.json(map));
-    await expect(new EsiAnsiblexClient(fetch).find(character, "token")).rejects.toThrow(
+  ] as const)("rejects unverified affiliation or sovereignty %j %j", async (info, holders) => {
+    const fetch = candidate().mockResolvedValueOnce(Response.json(info));
+    await expect(client(fetch, holders).find(character, "token")).rejects.toThrow(
       "Ansiblex data unavailable",
     );
+  });
+
+  it("names the failed step and a short reason without the upstream message", async () => {
+    const pilotRead = () => candidate().mockResolvedValueOnce(Response.json(pilot));
+    const failed = vi.fn<typeof globalThis.fetch>();
+    const secret = "at /characters/90000001";
+    const cases = [
+      [client(failed.mockRejectedValueOnce(new TypeError(secret))), "search", "network"],
+      [
+        client(candidate().mockResolvedValueOnce(new Response("<html>"))),
+        "affiliation",
+        "invalid_response",
+      ],
+      [
+        client(pilotRead(), Object.assign(new Error(secret), { status: 404 })),
+        "sovereignty",
+        "http_404",
+      ],
+      [client(pilotRead(), []), "sovereignty", "unverified"],
+    ] as const;
+    for (const [source, stage, reason] of cases) {
+      const error: unknown = await source.find(character, "token").catch((e: unknown) => e);
+      expect(error).toMatchObject({ stage, reason, message: "Ansiblex data unavailable" });
+    }
+  });
+
+  it("does not wait for sovereignty past the shared deadline", async () => {
+    const deadline = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+    const fetchSovereigntyMap = () => {
+      setTimeout(() => {
+        deadline.abort();
+      });
+      return new Promise<never>(() => undefined);
+    };
+    const fetch = candidate().mockResolvedValueOnce(Response.json(pilot));
+    await expect(
+      new EsiAnsiblexClient({ fetchSovereigntyMap }, fetch).find(character, "token"),
+    ).rejects.toMatchObject({ stage: "sovereignty", reason: "timeout" });
   });
 
   it("does not return a partial result or expose a failed lookup body", async () => {
@@ -124,7 +162,7 @@ describe("EsiAnsiblexClient", () => {
       .mockResolvedValueOnce(Response.json({ structure: [id, id + 1] }))
       .mockResolvedValueOnce(Response.json(structure))
       .mockResolvedValueOnce(Response.json({ error: "not safe to expose" }, { status: 403 }));
-    await expect(new EsiAnsiblexClient(fetch).find(character, "synthetic-token")).rejects.toThrow(
+    await expect(client(fetch).find(character, "synthetic-token")).rejects.toThrow(
       /^Ansiblex data unavailable$/,
     );
   });
@@ -134,7 +172,7 @@ describe("EsiAnsiblexClient", () => {
       .fn<typeof globalThis.fetch>()
       .mockResolvedValueOnce(Response.json({ structure: [id] }))
       .mockResolvedValueOnce(Response.json({ ...structure, type_id: undefined }));
-    await expect(new EsiAnsiblexClient(fetch).find(character, "synthetic-token")).rejects.toThrow(
+    await expect(client(fetch).find(character, "synthetic-token")).rejects.toThrow(
       /^Ansiblex data unavailable$/,
     );
   });
@@ -143,9 +181,7 @@ describe("EsiAnsiblexClient", () => {
     "accepts a successful empty structure search %j",
     async (body) => {
       const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(Response.json(body));
-      await expect(
-        new EsiAnsiblexClient(fetch).find(character, "synthetic-token"),
-      ).resolves.toEqual([]);
+      await expect(client(fetch).find(character, "synthetic-token")).resolves.toEqual([]);
       expect(fetch).toHaveBeenCalledOnce();
     },
   );
@@ -155,9 +191,7 @@ describe("EsiAnsiblexClient", () => {
       .fn<typeof globalThis.fetch>()
       .mockResolvedValueOnce(Response.json({ structure: [id] }))
       .mockResolvedValueOnce(Response.json({ ...structure, type_id: 47512, structure_id: id }));
-    await expect(new EsiAnsiblexClient(fetch).find(character, "synthetic-token")).resolves.toEqual(
-      [],
-    );
+    await expect(client(fetch).find(character, "synthetic-token")).resolves.toEqual([]);
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
@@ -169,7 +203,7 @@ describe("EsiAnsiblexClient", () => {
     { structure: [0] },
   ])("refuses a malformed search response rather than clearing saved data", async (body) => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(Response.json(body));
-    await expect(new EsiAnsiblexClient(fetch).find(character, "synthetic-token")).rejects.toThrow(
+    await expect(client(fetch).find(character, "synthetic-token")).rejects.toThrow(
       /^Ansiblex data unavailable$/,
     );
     expect(fetch).toHaveBeenCalledOnce();
@@ -179,7 +213,7 @@ describe("EsiAnsiblexClient", () => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()
       .mockResolvedValueOnce(Response.json({ structure: [] }, { status: 206 }));
-    await expect(new EsiAnsiblexClient(fetch).find(character, "synthetic-token")).rejects.toThrow(
+    await expect(client(fetch).find(character, "synthetic-token")).rejects.toThrow(
       /^Ansiblex data unavailable$/,
     );
   });
@@ -197,7 +231,7 @@ describe("EsiAnsiblexClient", () => {
         .fn<typeof globalThis.fetch>()
         .mockResolvedValueOnce(Response.json({ structure: [id] }))
         .mockResolvedValueOnce(Response.json(body));
-      await expect(new EsiAnsiblexClient(fetch).find(character, "synthetic-token")).rejects.toThrow(
+      await expect(client(fetch).find(character, "synthetic-token")).rejects.toThrow(
         /^Ansiblex data unavailable$/,
       );
     },

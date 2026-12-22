@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { isApiErrorResponse } from "@yomawari/shared/api-error";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import type { OwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
@@ -10,6 +10,7 @@ import { JumpGraph } from "@yomawari/shared/domain/cartography/jump-graph.servic
 import { createSolarSystem } from "@yomawari/shared/domain/cartography/solar-system.entity";
 import {
   ANSIBLEX_SCOPES,
+  AnsiblexSourceError,
   type AnsiblexSource,
 } from "../../application/cartography/ansiblex-source.port";
 import { SyncAnsiblexUseCase } from "../../application/cartography/sync-ansiblex.usecase";
@@ -123,6 +124,10 @@ describe("JumpBridgeController", () => {
   });
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("Ansiblex sync", () => {
   const other = toCharacterId(90000002);
   const token = { characterId: pilot, accessToken: "synthetic", scopes: ANSIBLEX_SCOPES };
@@ -163,6 +168,7 @@ describe("Ansiblex sync", () => {
   });
 
   it("keeps the previous set on invalid data or an ended session, including a late zero", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const find = vi
       .fn<AnsiblexSource["find"]>()
       .mockRejectedValueOnce(new Error("secret upstream error"))
@@ -177,9 +183,32 @@ describe("Ansiblex sync", () => {
       });
       expect(await controller.get(pilot)).toEqual(previous);
     }
+    expect(warn.mock.calls.flat().join()).not.toContain("secret");
     expect(await controller.sync(pilot, esi, () => Promise.resolve(false))).toMatchObject({
       error: { code: "unauthorized" },
     });
     expect(await controller.get(pilot)).toEqual(previous);
+  });
+
+  it("logs one line with the failed step, whether reading or saving failed", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const find = vi
+      .fn<AnsiblexSource["find"]>()
+      .mockRejectedValueOnce(new AnsiblexSourceError("sovereignty", "http_404"))
+      .mockResolvedValueOnce([valid]);
+    const store: JumpBridgeSetRepository = {
+      get: () => Promise.resolve(null),
+      put: () => Promise.reject(new RangeError("secret row")),
+      delete: () => Promise.resolve(),
+    };
+    const controller = makeController(store, { find });
+    await controller.sync(pilot, esi, active);
+    await controller.sync(pilot, esi, active);
+    expect(warn.mock.calls).toEqual([
+      ["Ansiblex sync failed (event=ansiblex_sync_failed, stage=sovereignty, reason=http_404)"],
+      [
+        "Ansiblex sync failed (event=ansiblex_sync_failed, stage=resolve_or_save, reason=RangeError)",
+      ],
+    ]);
   });
 });
