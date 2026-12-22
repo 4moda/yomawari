@@ -11,7 +11,7 @@ function encode(data: Buffer): string {
 }
 
 export interface AwsFileCookiesConfig {
-  readonly phase: "dev" | "prd";
+  readonly phase: string;
   readonly webOrigin: string;
 }
 

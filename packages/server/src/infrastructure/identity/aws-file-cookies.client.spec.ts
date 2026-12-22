@@ -83,10 +83,7 @@ describe("createAwsFileCookies", () => {
     const send = vi.fn<AwsSsmClient["send"]>();
     const ssm: AwsSsmClient = { send };
     expect(() =>
-      createAwsFileCookies(
-        { phase: "prod" as "dev", webOrigin: "https://intel.evetool.space" },
-        ssm,
-      ),
+      createAwsFileCookies({ phase: "prod", webOrigin: "https://intel.evetool.space" }, ssm),
     ).toThrow(/YOMAWARI_PHASE/);
     expect(() =>
       createAwsFileCookies({ phase: "prd", webOrigin: "http://intel.evetool.space" }, ssm),
