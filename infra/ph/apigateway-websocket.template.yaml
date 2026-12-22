@@ -1,16 +1,10 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: Phase WebSocket API identity. The native origin starts disabled until its protected CloudFront path and IAM admission are ready.
+Description: Phase WebSocket API identity. $connect is protected by AWS_IAM on the route.
 
 Parameters:
   Phase:
     Type: String
     AllowedValues: [dev, prd]
-
-  DisableNativeEndpoint:
-    Type: String
-    AllowedValues: ["true", "false"]
-    Default: "true"
-    Description: Disable the native origin until the authenticated edge and session admission routes are ready.
 
 Resources:
   Api:
@@ -19,8 +13,7 @@ Resources:
       Name: !Sub "eve-yomawari-${Phase}-apigateway-websocket"
       ProtocolType: WEBSOCKET
       RouteSelectionExpression: "$request.body.action"
-      # Keep ingress closed until both the session admission handler and edge gate are deployed.
-      DisableExecuteApiEndpoint: !Ref DisableNativeEndpoint
+      DisableExecuteApiEndpoint: false
       Tags:
         Owner: eve
         Service: yomawari

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-test("offline smoke allows older HTTP-only artifacts but not for WebSocket deploy", async () => {
+test("offline smoke requires the fanout and Feed exports", async () => {
   await using temp = await mkdtempDisposable(join(tmpdir(), "yomawari-fanout-smoke-"));
   const candidate = join(temp.path, "candidate");
   const legacy = join(temp.path, "legacy");
@@ -17,7 +17,7 @@ test("offline smoke allows older HTTP-only artifacts but not for WebSocket deplo
   for (const file of ["universe.json", "release.txt"]) {
     await copyFile(join(candidate, file), join(legacy, file));
   }
-  // Keep the genuine HTTP handler and remove only newer exports, with no AWS calls.
+  // Keep the genuine HTTP handler and remove only the fanout export, with no AWS calls.
   const bundleUrl = pathToFileURL(join(candidate, "index.mjs")).href;
   await writeFile(
     join(legacy, "index.mjs"),
@@ -26,26 +26,20 @@ test("offline smoke allows older HTTP-only artifacts but not for WebSocket deplo
   const script = fileURLToPath(new URL("./smoke-api-package.mjs", import.meta.url));
   const env = { ...process.env };
   delete env["YOMAWARI_CI_API_COMMIT_SHA"];
-  function run(bundle, websocket, feed = "false") {
+  function run(bundle) {
     return spawnSync(process.execPath, [script], {
       encoding: "utf8",
-      env: {
-        ...env,
-        YOMAWARI_SMOKE_BUNDLE_DIR: bundle,
-        YOMAWARI_SMOKE_WEBSOCKET: websocket,
-        YOMAWARI_SMOKE_FEED: feed,
-      },
+      env: { ...env, YOMAWARI_SMOKE_BUNDLE_DIR: bundle },
     });
   }
 
-  const http = run(legacy, "false");
-  assert.equal(http.status, 0, http.stderr);
-  const missing = run(legacy, "true");
-  assert.notEqual(missing.status, 0);
-  assert.match(missing.stderr, /API bundle is missing the fanout export/);
-  const missingFeed = run(legacy, "false", "true");
+  const missingFeed = run(legacy);
   assert.notEqual(missingFeed.status, 0);
   assert.match(missingFeed.stderr, /missing the Feed collector export/);
-  const current = run(candidate, "true", "true");
+  await copyFile(join(candidate, "feed.mjs"), join(legacy, "feed.mjs"));
+  const missing = run(legacy);
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /API bundle is missing the fanout export/);
+  const current = run(candidate);
   assert.equal(current.status, 0, current.stderr);
 });
