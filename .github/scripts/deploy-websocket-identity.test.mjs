@@ -8,61 +8,24 @@ import { parse } from "yaml";
 
 const workflow = parse(await readFile(new URL("../workflows/deploy.yml", import.meta.url), "utf8"));
 const identity = workflow.jobs.websocket_identity;
-const apply = identity.steps.find((step) => step.id === "identity");
-const lease = identity.steps.find((step) => step.id === "lease");
-const report = identity.steps.find((step) => step.name === "Report WebSocket API ID");
+const approvalStep = identity.steps.find((step) => step.id === "approval");
+const stateStep = identity.steps.find((step) => step.id === "state");
+const applyStep = identity.steps.find((step) => step.id === "identity");
+const verifyStep = identity.steps.find((step) => step.id === "verify");
 
-test("the existing Deploy only bootstraps an unpinned identity with the owner lease", () => {
-  assert.deepEqual(Object.keys(workflow.on.workflow_dispatch.inputs), ["phase", "release_tag"]);
-  assert.equal(identity.if, "needs.authorize.outputs.websocket-api-id == ''");
-  assert.equal(workflow.jobs.websocket.if, "needs.authorize.outputs.websocket-api-id != ''");
-  assert.deepEqual(identity.needs, ["resolve", "authorize"]);
-  assert.equal(identity.environment, "${{ needs.resolve.outputs.phase }}");
-  assert.equal(identity.outputs, undefined);
-  for (const name of [
-    "artifact",
-    "admission",
-    "dynamodb",
-    "function",
-    "version",
-    "http",
-    "cloudfront",
-  ]) {
-    assert.ok(!workflow.jobs[name].needs.includes("websocket_identity"));
-  }
-  assert.deepEqual(identity.permissions, { contents: "read", "id-token": "write" });
-  assert.deepEqual(identity.env, {
-    PHASE: "${{ needs.resolve.outputs.phase }}",
-    ACCOUNT: "${{ secrets.AWS_ACCOUNT_ID }}",
-    DEPLOYER_ROLE: "${{ secrets.DEPLOYER_ROLE_ARN }}",
-  });
-  const approval = identity.steps.find((step) => step.id === "approval");
-  assert.equal(approval.uses, "./.github/actions/describe-cloudformation-stack");
-  assert.deepEqual(approval.with, {
-    stack: "eve-yomawari-${{ env.PHASE }}-iam-policy-websocket-infrastructure",
-    "account-id": "${{ env.ACCOUNT }}",
-    region: "ap-northeast-1",
-    "output-keys": '["WebSocketIdentityBootstrapExpiresAt"]',
-  });
-  assert.equal(approval["continue-on-error"], undefined);
+test("websocket_identity uses one entry point and reuses approval and phase-stack-evidence helpers", () => {
+  assert.equal(identity.if, undefined);
+  assert.deepEqual(identity.needs, ["resolve", "authorize", "admission"]);
+  assert.deepEqual(Object.keys(identity.outputs), ["state", "approved", "id", "domain"]);
+  assert.equal(approvalStep.with["optional-output-keys"], '["ManagedWebSocketApiId"]');
   assert.equal(
-    lease.env.EXPIRES_AT,
-    "${{ fromJSON(steps.approval.outputs.stack-outputs).WebSocketIdentityBootstrapExpiresAt }}",
+    identity.steps.filter((step) => step.uses === "./.github/actions/apply-cloudformation-stack")
+      .length,
+    1,
   );
-  assert.equal(apply.if, "steps.lease.outputs.active == 'true'");
-  assert.equal(apply.uses, "./.github/actions/apply-cloudformation-stack");
-  assert.equal(identity.steps.filter((step) => step.uses === apply.uses).length, 1);
-  assert.equal(apply.with.stack, "eve-yomawari-${{ env.PHASE }}-apigateway-websocket");
-  assert.equal(
-    apply.with["role-arn"],
-    "arn:aws:iam::${{ env.ACCOUNT }}:role/eve-yomawari-${{ env.PHASE }}-infra-cfn-role",
-  );
-  assert.equal(apply.with["resource-types"], '["AWS::ApiGatewayV2::Api"]');
-  assert.equal(apply.with["template-file"], "infra/ph/apigateway-websocket.template.yaml");
-  assert.equal(apply.with.operation, undefined);
-  // GitHub can evaluate step env before skipping it. Empty output must remain just a string.
-  assert.equal(report.if, apply.if);
-  assert.deepEqual(report.env, { STACK_OUTPUTS: "${{ steps.identity.outputs.stack-outputs }}" });
+  assert.equal(applyStep.with.operation, undefined);
+  assert.equal(applyStep.with["keep-parameters"], '["DisableNativeEndpoint"]');
+  assert.equal(workflow.jobs.websocket.if, "needs.websocket_identity.outputs.approved == 'true'");
 });
 
 const bash =
@@ -74,122 +37,290 @@ const available = spawnSync(bash, [
   "command -v jq && date -u --date=2026-12-21 +%s",
 ]);
 
-test(
-  "both Phases prepare only the Phase parameter during an unexpired canonical lease",
-  {
-    skip: available.status !== 0 && "requires Git Bash, jq and GNU date",
-  },
-  async () => {
-    const dir = await mkdtemp(join(tmpdir(), "yomawari-ws-lease-"));
-    const script = join(dir, "run.sh");
-    try {
-      // Freeze only the current UTC time; parse the owner deadline with real GNU date.
-      await writeFile(
-        script,
-        `date() {
-  if [[ "$2" == --date=* ]]; then command date "$@"; else printf '%s\\n' '2026-12-21T03:30:00Z'; fi
+function parseOutputs(raw) {
+  return Object.fromEntries(
+    raw
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => {
+        const index = line.indexOf("=");
+        return [line.slice(0, index), line.slice(index + 1)];
+      }),
+  );
 }
-${lease.run}`,
-      );
-      for (const phase of ["dev", "prd"]) {
-        for (const [expiry, expected] of [
-          ["disabled", "skip"],
-          ["2026-12-21T03:29:59Z", "expired"],
-          ["2026-12-21T03:30:00Z", "expired"],
-          ["2026-12-21T03:35:00Z", "active"],
-          ["2026-12-21T03:35:00+00:00", "invalid"],
-          ["2026-12-21T03:35:00.000Z", "invalid"],
-          ["2026-02-30T03:35:00Z", "invalid"],
-          ["", "invalid"],
-        ]) {
-          const attempt = await mkdtemp(join(dir, "case-"));
-          const output = join(attempt, "outputs");
-          const summary = join(attempt, "summary");
-          const posix = (path) => path.replaceAll("\\", "/");
-          const result = spawnSync(
-            bash,
-            ["--noprofile", "--norc", "-eo", "pipefail", posix(script)],
-            {
-              encoding: "utf8",
-              timeout: 10_000,
-              env: {
-                ...process.env,
-                PHASE: phase,
-                EXPIRES_AT: expiry,
-                RUNNER_TEMP: posix(attempt),
-                GITHUB_OUTPUT: posix(output),
-                GITHUB_STEP_SUMMARY: posix(summary),
-              },
-            },
-          );
-          const parameters = await readFile(join(attempt, "ws-identity.json"), "utf8").catch(
-            () => "",
-          );
-          const outputs = await readFile(output, "utf8").catch(() => "");
-          const reported = await readFile(summary, "utf8").catch(() => "");
-          assert.equal(result.status, expected === "invalid" ? 1 : 0, result.stderr);
-          assert.equal(outputs.trim(), expected === "active" ? "active=true" : "");
-          assert.equal(reported.includes("lease has expired"), expected === "expired");
-          assert.deepEqual(
-            parameters && JSON.parse(parameters),
-            expected === "active" ? [{ ParameterKey: "Phase", ParameterValue: phase }] : "",
-          );
-        }
-      }
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  },
-);
 
 test(
-  "an active identity report requires a matching ID and native host before writing any summary",
+  "websocket_identity handles unconfigured, create-once, approval wait, approved reuse, and ID mismatches",
   { skip: available.status !== 0 && "requires Git Bash, jq and GNU date" },
   async () => {
-    const dir = await mkdtemp(join(tmpdir(), "yomawari-ws-report-"));
-    try {
-      const script = join(dir, "run.sh");
-      const summary = join(dir, "summary");
-      await writeFile(script, report.run);
-      const id = "a1b2c3d4e5";
-      const valid = {
-        WebSocketApiId: id,
-        WebSocketOriginDomainName: `${id}.execute-api.ap-northeast-1.amazonaws.com`,
+    const dir = await mkdtemp(join(tmpdir(), "yomawari-ws-identity-"));
+    const posix = (path) => path.replaceAll("\\", "/");
+    const stateScript = join(dir, "state.sh");
+    const verifyScript = join(dir, "verify.sh");
+    await writeFile(
+      stateScript,
+      `
+date() {
+  if [[ "$2" == --date=* ]]; then command date "$@"; else printf '%s\\n' '2026-12-21T03:30:00Z'; fi
+}
+aws() {
+  if [[ "$*" == *"apigateway-websocket"* ]]; then
+    case "$FIXTURE_WS_STACK" in
+      absent)
+        printf 'An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id %s does not exist\\n' "eve-yomawari-$PHASE-apigateway-websocket" >&2
+        return 255
+        ;;
+      denied)
+        printf 'An error occurred (AccessDenied) when calling the DescribeStacks operation: denied\\n' >&2
+        return 255
+        ;;
+      *)
+        printf '%s\\n' "$FIXTURE_WS_STACK"
+        return 0
+        ;;
+    esac
+  fi
+  return 99
+}
+${stateStep.run}
+`,
+    );
+    await writeFile(verifyScript, verifyStep.run);
+
+    async function runStep(script, env) {
+      const attempt = await mkdtemp(join(dir, "case-"));
+      const output = join(attempt, "outputs");
+      const summary = join(attempt, "summary");
+      const result = spawnSync(bash, ["--noprofile", "--norc", "-eo", "pipefail", posix(script)], {
+        encoding: "utf8",
+        timeout: 10_000,
+        env: {
+          ...process.env,
+          AWS_REGION: "ap-northeast-1",
+          RUNNER_TEMP: posix(attempt),
+          GITHUB_OUTPUT: posix(output),
+          GITHUB_STEP_SUMMARY: posix(summary),
+          ...env,
+        },
+      });
+      return {
+        status: result.status,
+        stderr: result.stderr,
+        outputs: parseOutputs(await readFile(output, "utf8").catch(() => "")),
+        summary: await readFile(summary, "utf8").catch(() => ""),
       };
+    }
+
+    try {
+      const apiId = "a1b2c3d4e5";
+      const otherId = "z9y8x7w6v5";
+      const account = "123456789012";
+      const uuid = "11111111-1111-1111-1111-111111111111";
       for (const phase of ["dev", "prd"]) {
-        for (const [outputs, success] of [
-          ["", false],
-          ["malformed", false],
-          [`{}\n${JSON.stringify(valid)}`, false],
-          [JSON.stringify({ ...valid, WebSocketApiId: 1234567890 }), false],
-          [JSON.stringify({ ...valid, WebSocketOriginDomainName: "other.example" }), false],
-          [JSON.stringify(valid), true],
-        ]) {
-          await writeFile(summary, "");
-          const result = spawnSync(
-            bash,
-            ["--noprofile", "--norc", "-eo", "pipefail", script.replaceAll("\\", "/")],
-            {
-              encoding: "utf8",
-              timeout: 10_000,
-              env: {
-                ...process.env,
-                PHASE: phase,
-                AWS_REGION: "ap-northeast-1",
-                STACK_OUTPUTS: outputs,
-                GITHUB_STEP_SUMMARY: summary.replaceAll("\\", "/"),
+        const domain = `${apiId}.execute-api.ap-northeast-1.amazonaws.com`;
+        const baseEnv = {
+          PHASE: phase,
+          ACCOUNT: account,
+          DEPLOYER_ROLE: `arn:aws:iam::${account}:role/eve-yomawari-${phase}-deployer-role`,
+        };
+        const wsStack = (id = apiId, overrides = {}) =>
+          JSON.stringify({
+            Stacks: [
+              {
+                StackName: `eve-yomawari-${phase}-apigateway-websocket`,
+                StackId: `arn:aws:cloudformation:ap-northeast-1:${account}:stack/eve-yomawari-${phase}-apigateway-websocket/${uuid}`,
+                RoleARN: `arn:aws:iam::${account}:role/eve-yomawari-${phase}-infra-cfn-role`,
+                StackStatus: "UPDATE_COMPLETE",
+                Tags: [
+                  { Key: "Owner", Value: "eve" },
+                  { Key: "Service", Value: "yomawari" },
+                  { Key: "Phase", Value: phase },
+                ],
+                Outputs: [
+                  { OutputKey: "WebSocketApiId", OutputValue: id },
+                  {
+                    OutputKey: "WebSocketOriginDomainName",
+                    OutputValue: `${id}.execute-api.ap-northeast-1.amazonaws.com`,
+                  },
+                ],
+                ...overrides,
               },
-            },
-          );
-          const reported = await readFile(summary, "utf8");
-          if (success) {
-            assert.equal(result.status, 0, result.stderr);
-            assert.ok(reported.includes(`Prepared ${phase} WebSocket identity \`${id}\`.`));
-          } else {
-            assert.notEqual(result.status, 0);
-            assert.equal(reported, "");
-          }
+            ],
+          });
+
+        // 1. Unconfigured (disabled) and expired leases stay HTTP-only without creating.
+        for (const [expiry, expectedState, summaryMatch] of [
+          ["disabled", "disabled", /keeping HTTP-only/],
+          ["2026-12-21T03:30:00Z", "expired", /lease has expired/],
+        ]) {
+          const st = await runStep(stateScript, {
+            ...baseEnv,
+            PINNED_ID: "",
+            EXPIRES_AT: expiry,
+            APPROVED_ID: "",
+            FIXTURE_WS_STACK: "absent",
+          });
+          assert.equal(st.status, 0, st.stderr);
+          assert.deepEqual(st.outputs, { state: expectedState, apply: "false", "known-id": "" });
+          const ver = await runStep(verifyScript, {
+            ...baseEnv,
+            MODE: st.outputs.state,
+            KNOWN_ID: st.outputs["known-id"],
+            RUNTIME_OUTPUTS: "",
+            STACK_OUTPUTS: "",
+          });
+          assert.equal(ver.status, 0, ver.stderr);
+          assert.deepEqual(ver.outputs, {
+            state: expectedState,
+            approved: "false",
+            id: "",
+            domain: "",
+          });
+          assert.match(ver.summary, summaryMatch);
         }
+
+        // 2. Initial create -> waiting rerun (creates only once) -> approved reuse.
+        let createCount = 0;
+        const created = await runStep(stateScript, {
+          ...baseEnv,
+          PINNED_ID: "",
+          EXPIRES_AT: "2026-12-21T03:35:00Z",
+          APPROVED_ID: "",
+          FIXTURE_WS_STACK: "absent",
+        });
+        assert.equal(created.status, 0, created.stderr);
+        assert.deepEqual(created.outputs, {
+          state: "create_pending",
+          apply: "true",
+          "known-id": "",
+        });
+        if (created.outputs.apply === "true") createCount += 1;
+
+        const verCreated = await runStep(verifyScript, {
+          ...baseEnv,
+          MODE: created.outputs.state,
+          KNOWN_ID: created.outputs["known-id"],
+          RUNTIME_OUTPUTS: "",
+          STACK_OUTPUTS: JSON.stringify({
+            WebSocketApiId: apiId,
+            WebSocketOriginDomainName: domain,
+          }),
+        });
+        assert.equal(verCreated.status, 0, verCreated.stderr);
+        assert.deepEqual(verCreated.outputs, {
+          state: "pending_approval",
+          approved: "false",
+          id: "",
+          domain: "",
+        });
+
+        const waiting = await runStep(stateScript, {
+          ...baseEnv,
+          PINNED_ID: "",
+          EXPIRES_AT: "disabled",
+          APPROVED_ID: "",
+          FIXTURE_WS_STACK: wsStack(apiId),
+        });
+        assert.equal(waiting.status, 0, waiting.stderr);
+        assert.deepEqual(waiting.outputs, {
+          state: "pending_approval",
+          apply: "false",
+          "known-id": apiId,
+        });
+        if (waiting.outputs.apply === "true") createCount += 1;
+        assert.equal(createCount, 1);
+
+        const approved = await runStep(stateScript, {
+          ...baseEnv,
+          PINNED_ID: apiId,
+          EXPIRES_AT: "disabled",
+          APPROVED_ID: apiId,
+          FIXTURE_WS_STACK: wsStack(apiId),
+        });
+        assert.equal(approved.status, 0, approved.stderr);
+        assert.deepEqual(approved.outputs, {
+          state: "approved",
+          apply: "true",
+          "known-id": apiId,
+        });
+        const verApproved = await runStep(verifyScript, {
+          ...baseEnv,
+          MODE: approved.outputs.state,
+          KNOWN_ID: approved.outputs["known-id"],
+          RUNTIME_OUTPUTS: JSON.stringify({ WebSocketApiId: apiId }),
+          STACK_OUTPUTS: JSON.stringify({
+            WebSocketApiId: apiId,
+            WebSocketOriginDomainName: domain,
+          }),
+        });
+        assert.equal(verApproved.status, 0, verApproved.stderr);
+        assert.deepEqual(verApproved.outputs, {
+          state: "approved",
+          approved: "true",
+          id: apiId,
+          domain,
+        });
+
+        // 3. Mismatch, incomplete pin, wrong role/tags, missing physical stack, and invalid lease fail closed.
+        for (const overrides of [
+          { PINNED_ID: apiId, APPROVED_ID: "", FIXTURE_WS_STACK: wsStack(apiId) },
+          { PINNED_ID: "", APPROVED_ID: apiId, FIXTURE_WS_STACK: wsStack(apiId) },
+          { PINNED_ID: otherId, APPROVED_ID: apiId, FIXTURE_WS_STACK: wsStack(apiId) },
+          { PINNED_ID: apiId, APPROVED_ID: otherId, FIXTURE_WS_STACK: wsStack(apiId) },
+          {
+            PINNED_ID: apiId,
+            APPROVED_ID: apiId,
+            FIXTURE_WS_STACK: wsStack(apiId, {
+              RoleARN: `arn:aws:iam::${account}:role/eve-yomawari-${phase}-deployer-role`,
+            }),
+          },
+          {
+            PINNED_ID: apiId,
+            APPROVED_ID: apiId,
+            FIXTURE_WS_STACK: wsStack(apiId, {
+              Tags: [
+                { Key: "Owner", Value: "eve" },
+                { Key: "Service", Value: "yomawari" },
+                { Key: "Phase", Value: phase === "dev" ? "prd" : "dev" },
+              ],
+            }),
+          },
+          {
+            PINNED_ID: apiId,
+            APPROVED_ID: apiId,
+            FIXTURE_WS_STACK: "absent",
+            EXPIRES_AT: "2026-12-21T03:35:00Z",
+          },
+          {
+            PINNED_ID: "",
+            APPROVED_ID: "",
+            FIXTURE_WS_STACK: "absent",
+            EXPIRES_AT: "2026-12-21T03:35:00+00:00",
+          },
+          { PINNED_ID: "", APPROVED_ID: "", FIXTURE_WS_STACK: "denied" },
+        ]) {
+          const failed = await runStep(stateScript, {
+            ...baseEnv,
+            EXPIRES_AT: "disabled",
+            ...overrides,
+          });
+          assert.notEqual(failed.status, 0, JSON.stringify(overrides));
+          assert.deepEqual(failed.outputs, {});
+        }
+
+        const runtimeMismatch = await runStep(verifyScript, {
+          ...baseEnv,
+          MODE: "approved",
+          KNOWN_ID: apiId,
+          RUNTIME_OUTPUTS: JSON.stringify({ WebSocketApiId: otherId }),
+          STACK_OUTPUTS: JSON.stringify({
+            WebSocketApiId: apiId,
+            WebSocketOriginDomainName: domain,
+          }),
+        });
+        assert.notEqual(runtimeMismatch.status, 0);
+        assert.deepEqual(runtimeMismatch.outputs, {});
       }
     } finally {
       await rm(dir, { recursive: true, force: true });

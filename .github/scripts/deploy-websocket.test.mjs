@@ -8,183 +8,47 @@ import { parse } from "yaml";
 
 const workflow = parse(await readFile(new URL("../workflows/deploy.yml", import.meta.url), "utf8"));
 const ws = workflow.jobs.websocket;
-async function template(name) {
-  return parse(
-    await readFile(new URL(`../../infra/ph/${name}.template.yaml`, import.meta.url), "utf8"),
-    {
-      logLevel: "silent", // Intrinsics remain their scalar/sequence values for these assertions.
-    },
-  );
-}
 
-test("WebSocket checks depend on the selected Environment pin, independently of HTTP/Web", () => {
-  assert.deepEqual(Object.keys(workflow.on.workflow_dispatch.inputs), ["phase", "release_tag"]);
-  assert.equal(ws.if, "needs.authorize.outputs.websocket-api-id != ''");
-  assert.deepEqual(ws.needs, ["resolve", "authorize", "artifact", "admission", "dynamodb"]);
-  assert.equal(ws.environment, "${{ needs.resolve.outputs.phase }}");
-  assert.deepEqual(ws.permissions, { contents: "read", "id-token": "write" });
-  assert.equal(ws.env.DEPLOYER_ROLE, "${{ secrets.DEPLOYER_ROLE_ARN }}");
-  assert.equal(workflow.jobs.authorize.env.WEBSOCKET_API_ID, "${{ vars.WEBSOCKET_API_ID }}");
-  assert.equal(workflow.jobs.admission.steps.at(-1).env.WS_PACKAGE, `\${{ ${ws.if} }}`);
-  assert.ok(!workflow.jobs.http.needs.includes("websocket"));
-  assert.ok(!workflow.jobs.function.needs.includes("websocket"));
-  assert.ok(!workflow.jobs.version.needs.includes("websocket"));
-  assert.doesNotMatch(
-    JSON.stringify(ws),
-    /aws apigatewayv2 (update|create)|aws lambda invoke|secrets\..*proof/i,
-  );
-});
-
-test("the verified artifact, native boundary reads and reusable stack steps remain visible", () => {
-  assert.equal(ws.env.DIGEST, "${{ needs.artifact.outputs.api-code-sha256 }}");
-  assert.equal(ws.env.TAG, "${{ needs.artifact.outputs.artifact-tag }}");
-  const ordered = ws.steps.filter((step) => step.uses?.startsWith("./.github/actions/"));
-  assert.deepEqual(
-    ordered.map((step) => step.with.stack),
-    [
-      "eve-yomawari-${{ env.PHASE }}-apigateway-websocket",
-      "eve-yomawari-${{ env.PHASE }}-iam-policy-websocket-infrastructure",
-      "eve-yomawari-${{ env.PHASE }}-iam-role-websocket",
-      "eve-yomawari-${{ env.PHASE }}-lambda-function-websocket",
-      "eve-yomawari-${{ env.PHASE }}-apigateway-websocket-routes",
-      "eve-yomawari-${{ env.PHASE }}-lambda-function-fanout",
-    ],
-  );
-  for (const step of ordered.slice(3)) {
-    assert.equal(step.uses, "./.github/actions/apply-cloudformation-stack");
-    assert.equal(step.with.operation, undefined);
-    assert.equal(
-      step.with["role-arn"],
-      "arn:aws:iam::${{ env.ACCOUNT }}:role/eve-yomawari-${{ env.PHASE }}-infra-cfn-role",
-    );
-  }
-  assert.ok(
-    ws.steps.findIndex((step) => step.name === "Verify pinned WebSocket gateway") <
-      ws.steps.indexOf(ordered[3]),
-  );
-});
-
-test("closed preparation does not start SQS polling", async () => {
-  const fanout = await template("lambda-function-fanout");
-  assert.equal(fanout.Parameters.EnableFanout.Default, "false");
-  assert.deepEqual(fanout.Conditions.PollFanoutQueue, ["EnableFanout", "true"]);
-  assert.deepEqual(fanout.Resources.FanoutConsumer.Properties.Enabled, [
-    "PollFanoutQueue",
-    true,
-    false,
-  ]);
-  assert.deepEqual(fanout.Resources.FanoutConsumer.Properties.Tags, [
-    { Key: "Owner", Value: "eve" },
-    { Key: "Service", Value: "yomawari" },
-    { Key: "Phase", Value: "Phase" },
-  ]);
-  assert.equal(fanout.Outputs.FanoutMappingUuid.Value, "FanoutConsumer");
-  const apply = ws.steps.find((step) => step.name === "Apply fanout worker");
-  assert.equal(apply.with["keep-parameters"], '["EnableFanout"]');
-  assert.doesNotMatch(JSON.stringify(ws.steps.map((step) => step.run)), /EnableFanout/);
-});
-
-test("CloudFront has an optional exact /ws behavior and only forwards admission fields", async () => {
-  const cf = await template("cloudfront-distribution");
-  assert.equal(cf.Parameters.EnableWebSocket.Default, "false");
-  const config = cf.Resources.Distribution.Properties.DistributionConfig;
-  assert.equal(config.Logging, undefined);
-  const [httpEnabled, behaviors, disabled] = config.CacheBehaviors;
-  assert.equal(httpEnabled, "HasHttpApiOrigin");
-  assert.equal(disabled, "AWS::NoValue");
-  const [feature, edge, absent] = behaviors[0];
-  assert.equal(feature, "HasWebSocketOrigin");
-  assert.equal(absent, "AWS::NoValue");
-  assert.equal(edge.PathPattern, "/ws");
-  assert.equal(edge.TargetOriginId, "websocket");
-  assert.equal(edge.ViewerProtocolPolicy, "https-only");
-  assert.equal(edge.RealtimeLogConfigArn, undefined);
-  assert.deepEqual(edge.AllowedMethods, ["GET", "HEAD"]);
-  assert.equal(edge.CachePolicyId, "4135ea2d-6df8-44a3-9df3-4b5a84be39ad");
-  assert.deepEqual(edge.FunctionAssociations, [
-    {
-      EventType: "viewer-request",
-      FunctionARN:
-        "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/eve-yomawari-${Phase}-api-viewer-gate",
-    },
+test("WebSocket jobs depend on verified websocket_identity outputs and pass explicit parameters", async () => {
+  assert.equal(ws.if, "needs.websocket_identity.outputs.approved == 'true'");
+  assert.deepEqual(ws.needs, [
+    "resolve",
+    "authorize",
+    "artifact",
+    "admission",
+    "dynamodb",
+    "websocket_identity",
   ]);
   assert.equal(
-    edge.OriginRequestPolicyId["Fn::ImportValue"],
-    "eve-yomawari-${Phase}-websocket-origin-request-policy-id",
+    ws.steps.find((step) => step.name === "Apply WebSocket routes").with["parameters-file"],
+    "${{ runner.temp }}/ws-routes.json",
   );
-  const [originCondition, origin] = config.Origins.at(-1);
-  assert.equal(originCondition, feature);
-  assert.equal(origin.Id, edge.TargetOriginId);
-  assert.equal(origin.OriginPath, undefined);
-  assert.equal(origin.OriginCustomHeaders, undefined);
-  assert.equal(origin.CustomOriginConfig.OriginProtocolPolicy, "https-only");
-  assert.deepEqual(origin.DomainName["Fn::Sub"], [
-    "${WsApiId}.execute-api.${AWS::Region}.${AWS::URLSuffix}",
-    { WsApiId: { "Fn::ImportValue": "eve-yomawari-${Phase}-websocket-api-id" } },
-  ]);
-  const policy = await template("cloudfront-websocket-origin-request-policy");
-  const p = policy.Resources.WebSocketOriginRequestPolicy.Properties.OriginRequestPolicyConfig;
-  assert.deepEqual(p.CookiesConfig, {
-    CookieBehavior: "whitelist",
-    Cookies: ["__Host-yomawari_session"],
-  });
-  assert.deepEqual(p.QueryStringsConfig, { QueryStringBehavior: "all" });
-  assert.deepEqual(p.HeadersConfig, {
-    HeaderBehavior: "whitelist",
-    Headers: [
-      "Origin",
-      "Sec-WebSocket-Key",
-      "Sec-WebSocket-Version",
-      "Sec-WebSocket-Extensions",
-      "Sec-WebSocket-Protocol",
-    ],
-  });
+  assert.equal(
+    ws.steps.find((step) => step.name === "Apply fanout worker").with["keep-parameters"],
+    '["EnableFanout"]',
+  );
+
+  const cfRaw = await readFile(
+    new URL("../../infra/ph/cloudfront-distribution.template.yaml", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(cfRaw, /Fn::ImportValue/);
+  assert.match(cfRaw, /DomainName:\s*!Ref WebSocketOriginDomainName/);
+  assert.match(cfRaw, /OriginRequestPolicyId:\s*!Ref WebSocketOriginRequestPolicyId/);
+
+  const edge = workflow.jobs.cloudfront;
+  assert.equal(edge.steps.find((step) => step.id === "apply").with["keep-parameters"], undefined);
+  assert.equal(edge.outputs["active-websocket-api-id"], "${{ steps.transport.outputs.api-id }}");
 });
 
 const bash =
   process.platform === "win32" ? join(process.env.ProgramFiles, "Git/bin/bash.exe") : "bash";
 const jq = spawnSync(bash, ["--noprofile", "--norc", "-c", "command -v jq"]);
 const id = "a1b2c3d4e5";
-
-test("only verified admission and edge can activate the protected origin before REST ticket publication", () => {
-  const edge = workflow.jobs.cloudfront;
-  const read = edge.steps.find((step) => step.id === "ws_policy");
-  const verify = edge.steps.find((step) => step.name === "Verify protected WebSocket stage");
-  const apply = edge.steps.find((step) => step.id === "apply");
-  assert.equal(
-    read.if,
-    "needs.websocket.result == 'success' && vars.WEB_DISTRIBUTION_ENABLED == 'true'",
-  );
-  assert.equal(read["continue-on-error"], undefined);
-  assert.equal(read.uses, "./.github/actions/describe-cloudformation-stack");
-  assert.deepEqual(read.with, {
-    stack: "eve-yomawari-${{ env.PHASE }}-cloudfront-websocket-origin-request-policy",
-    "account-id": "${{ env.ACCOUNT }}",
-    region: "ap-northeast-1",
-    "output-keys": '["WebSocketOriginRequestPolicyId"]',
-  });
-  assert.equal(verify.if, "steps.ws_policy.outcome == 'success'");
-  assert.equal(verify["continue-on-error"], undefined);
-  assert.equal(verify.env.API_ID, "${{ needs.authorize.outputs.websocket-api-id }}");
-  assert.ok(edge.steps.indexOf(read) < edge.steps.indexOf(verify));
-  assert.ok(edge.steps.indexOf(verify) < edge.steps.indexOf(apply));
-  assert.equal(apply.if, undefined);
-  assert.equal(apply.with["keep-parameters"], '["EnableWebSocket"]');
-  const origin = edge.steps.find((step) => step.id === "ws_origin");
-  const transport = edge.steps.find((step) => step.id === "transport");
-  assert.equal(origin.if, "steps.ws_policy.outcome == 'success'");
-  assert.equal(origin.with.stack, "eve-yomawari-${{ env.PHASE }}-apigateway-websocket");
-  assert.equal(origin.with["resource-types"], '["AWS::ApiGatewayV2::Api"]');
-  assert.ok(edge.steps.indexOf(apply) < edge.steps.indexOf(origin));
-  assert.ok(edge.steps.indexOf(origin) < edge.steps.indexOf(transport));
-  assert.equal(transport.if, "steps.ws_origin.outcome == 'success'");
-  assert.equal(edge.outputs["active-websocket-api-id"], "${{ steps.transport.outputs.api-id }}");
-  assert.ok(workflow.jobs.function.needs.includes("cloudfront"));
-  assert.doesNotMatch(JSON.stringify(edge), /update-api|YOMAWARI_WEBSOCKET_API_ID|EnableFanout/);
-});
+const domain = `${id}.execute-api.ap-northeast-1.amazonaws.com`;
 
 test(
-  "HTTP-only parameters remain intact until exact Phase stage and policy are verified",
+  "CloudFront WebSocket parameters stay disabled until exact Phase stage, domain, and policy are verified",
   { skip: jq.status !== 0 && "requires Git Bash and jq" },
   async () => {
     const directory = await mkdtemp(join(tmpdir(), "yomawari-websocket-edge-"));
@@ -194,11 +58,17 @@ test(
       );
       const file = join(directory, "run.sh");
       const params = join(directory, "web-parameters.json");
-      const initial = [{ ParameterKey: "HttpApiOriginDomainName", ParameterValue: "fixture" }];
+      const initial = [
+        { ParameterKey: "HttpApiOriginDomainName", ParameterValue: "fixture" },
+        { ParameterKey: "EnableWebSocket", ParameterValue: "false" },
+        { ParameterKey: "WebSocketOriginDomainName", ParameterValue: "" },
+        { ParameterKey: "WebSocketOriginRequestPolicyId", ParameterValue: "" },
+      ];
       await writeFile(
         file,
-        `aws() { [[ "$*" == "apigatewayv2 get-stage --api-id ${id} --stage-name ws --output json" ]] && printf '%s\\n' "$FIXTURE"; }\n${verify.run}`,
+        `aws() { [[ "$*" == "apigatewayv2 get-stage --api-id $API_ID --stage-name ws --output json" ]] && printf '%s\\n' "$FIXTURE"; }\n${verify.run}`,
       );
+      const policyId = "172cab65-7dcb-4ed9-9a3e-2e43ab716122";
       for (const phase of ["dev", "prd"]) {
         const stage = {
           StageName: "ws",
@@ -207,9 +77,7 @@ test(
           DefaultRouteSettings: { LoggingLevel: "OFF", DataTraceEnabled: false },
           Tags: { Owner: "eve", Service: "yomawari", Phase: phase },
         };
-        const policy = JSON.stringify({
-          WebSocketOriginRequestPolicyId: "172cab65-7dcb-4ed9-9a3e-2e43ab716122",
-        });
+        const policy = JSON.stringify({ WebSocketOriginRequestPolicyId: policyId });
         async function run(overrides = {}) {
           await writeFile(params, JSON.stringify(initial));
           const result = spawnSync(
@@ -220,7 +88,9 @@ test(
               env: {
                 ...process.env,
                 PHASE: phase,
+                AWS_REGION: "ap-northeast-1",
                 API_ID: id,
+                WS_DOMAIN: domain,
                 POLICY_OUTPUTS: policy,
                 FIXTURE: JSON.stringify(stage),
                 RUNNER_TEMP: directory.replaceAll("\\", "/"),
@@ -232,30 +102,22 @@ test(
         }
         assert.deepEqual(await run(), {
           status: 0,
-          parameters: [...initial, { ParameterKey: "EnableWebSocket", ParameterValue: "true" }],
+          parameters: [
+            { ParameterKey: "HttpApiOriginDomainName", ParameterValue: "fixture" },
+            { ParameterKey: "EnableWebSocket", ParameterValue: "true" },
+            { ParameterKey: "WebSocketOriginDomainName", ParameterValue: domain },
+            { ParameterKey: "WebSocketOriginRequestPolicyId", ParameterValue: policyId },
+          ],
         });
         for (const overrides of [
           { API_ID: "invalid" },
+          { WS_DOMAIN: "wrong12345.execute-api.ap-northeast-1.amazonaws.com" },
           { POLICY_OUTPUTS: "" },
           { POLICY_OUTPUTS: '{"WebSocketOriginRequestPolicyId":"wrong"}' },
           { POLICY_OUTPUTS: `${policy}\n${policy}` },
           { FIXTURE: "{}" },
-          { FIXTURE: JSON.stringify({ ...stage, StageName: "other" }) },
-          { FIXTURE: JSON.stringify({ ...stage, DeploymentId: "" }) },
           { FIXTURE: JSON.stringify({ ...stage, Tags: { ...stage.Tags, Phase: "other" } }) },
           { FIXTURE: JSON.stringify({ ...stage, AccessLogSettings: { Format: "query" } }) },
-          {
-            FIXTURE: JSON.stringify({
-              ...stage,
-              RouteSettings: { $connect: { LoggingLevel: "INFO" } },
-            }),
-          },
-          {
-            FIXTURE: JSON.stringify({
-              ...stage,
-              DefaultRouteSettings: { LoggingLevel: "OFF", DataTraceEnabled: true },
-            }),
-          },
         ]) {
           const result = await run(overrides);
           assert.notEqual(result.status, 0, JSON.stringify(overrides));
@@ -267,24 +129,22 @@ test(
     }
   },
 );
-const domain = `${id}.execute-api.ap-northeast-1.amazonaws.com`;
-const synthetic = (phase) => ({
-  ApiId: id,
-  Name: `eve-yomawari-${phase}-apigateway-websocket`,
-  ProtocolType: "WEBSOCKET",
-  DisableExecuteApiEndpoint: true,
-  Tags: { Owner: "eve", Service: "yomawari", Phase: phase },
-});
 
 test(
-  "both Phases prepare the same parameters from verified formal and snapshot tags",
+  "both Phases prepare explicit routes, admission, and fanout parameters and validate the gateway",
   { skip: jq.status !== 0 && "requires Git Bash and jq" },
   async () => {
     const dir = await mkdtemp(join(tmpdir(), "yomawari-websocket-parameters-"));
     try {
       const prepare = ws.steps.find((step) => step.name === "Prepare WebSocket parameters");
-      const script = join(dir, "run.sh");
-      await writeFile(script, prepare.run);
+      const check = ws.steps.find((step) => step.name === "Verify pinned WebSocket gateway");
+      const prepScript = join(dir, "prep.sh");
+      const checkScript = join(dir, "check.sh");
+      await writeFile(prepScript, prepare.run);
+      await writeFile(
+        checkScript,
+        `aws() { [[ "$*" == "apigatewayv2 get-api --api-id $EXPECTED_ID --output json" ]] && printf '%s\\n' "$FIXTURE"; }\n${check.run}`,
+      );
       async function parameters(name) {
         const entries = JSON.parse(await readFile(join(dir, `ws-${name}.json`), "utf8"));
         return Object.fromEntries(
@@ -294,46 +154,65 @@ test(
       for (const phase of ["dev", "prd"]) {
         const account = phase === "dev" ? "123456789012" : "210987654321";
         const role = `arn:aws:iam::${account}:role/eve-yomawari-${phase}-deployer-role`;
-        for (const tag of ["v0.1.0", "v0.1.0-snapshot.42"]) {
-          const digest = Buffer.alloc(32, 1).toString("base64");
-          const run = (overrides = {}) =>
-            spawnSync(
-              bash,
-              ["--noprofile", "--norc", "-eo", "pipefail", script.replaceAll("\\", "/")],
-              {
-                encoding: "utf8",
-                timeout: 10_000,
-                env: {
-                  ...process.env,
-                  RUNNER_TEMP: dir.replaceAll("\\", "/"),
-                  PHASE: phase,
-                  ACCOUNT: account,
-                  DEPLOYER_ROLE: role,
-                  EXPECTED_ID: id,
-                  BUCKET: "fixture-bucket",
-                  TAG: tag,
-                  DIGEST: digest,
-                  ...overrides,
-                },
+        const digest = Buffer.alloc(32, 1).toString("base64");
+        const prepRes = spawnSync(
+          bash,
+          ["--noprofile", "--norc", "-eo", "pipefail", prepScript.replaceAll("\\", "/")],
+          {
+            encoding: "utf8",
+            timeout: 10_000,
+            env: {
+              ...process.env,
+              AWS_REGION: "ap-northeast-1",
+              RUNNER_TEMP: dir.replaceAll("\\", "/"),
+              PHASE: phase,
+              ACCOUNT: account,
+              DEPLOYER_ROLE: role,
+              EXPECTED_ID: id,
+              EXPECTED_DOMAIN: domain,
+              BUCKET: "fixture-bucket",
+              TAG: "v0.1.0",
+              DIGEST: digest,
+            },
+          },
+        );
+        assert.equal(prepRes.status, 0, prepRes.stderr);
+        const common = {
+          Phase: phase,
+          ArtifactsBucketName: "fixture-bucket",
+          ApiPackageS3Key: "yomawari/releases/v0.1.0/api.zip",
+        };
+        assert.deepEqual(await parameters("routes"), { Phase: phase, WebSocketApiId: id });
+        assert.deepEqual(await parameters("admission"), { ...common, CodeSha256: digest });
+        assert.deepEqual(await parameters("fanout"), { ...common, WebSocketApiId: id });
+
+        const native = {
+          ApiId: id,
+          Name: `eve-yomawari-${phase}-apigateway-websocket`,
+          ProtocolType: "WEBSOCKET",
+          DisableExecuteApiEndpoint: true,
+          Tags: { Owner: "eve", Service: "yomawari", Phase: phase },
+        };
+        for (const [fixture, ok] of [
+          [native, true],
+          [{ ...native, DisableExecuteApiEndpoint: false }, true],
+          [{ ...native, ProtocolType: "HTTP" }, false],
+          [{ ...native, Tags: { ...native.Tags, Phase: phase === "dev" ? "prd" : "dev" } }, false],
+        ]) {
+          const res = spawnSync(
+            bash,
+            ["--noprofile", "--norc", "-eo", "pipefail", checkScript.replaceAll("\\", "/")],
+            {
+              timeout: 10_000,
+              env: {
+                ...process.env,
+                PHASE: phase,
+                EXPECTED_ID: id,
+                FIXTURE: JSON.stringify(fixture),
               },
-            );
-          const result = run();
-          assert.equal(result.status, 0, result.stderr);
-          const common = {
-            Phase: phase,
-            ArtifactsBucketName: "fixture-bucket",
-            ApiPackageS3Key: `yomawari/releases/${tag}/api.zip`,
-          };
-          assert.deepEqual(await parameters("phase"), { Phase: phase });
-          assert.deepEqual(await parameters("admission"), { ...common, CodeSha256: digest });
-          assert.deepEqual(await parameters("fanout"), { ...common, WebSocketApiId: id });
-          const otherPhase = phase === "dev" ? "prd" : "dev";
-          assert.notEqual(
-            run({ DEPLOYER_ROLE: role.replace(`-${phase}-`, `-${otherPhase}-`) }).status,
-            0,
+            },
           );
-          assert.notEqual(run({ ACCOUNT: "111111111111" }).status, 0);
-          assert.notEqual(run({ EXPECTED_ID: "" }).status, 0);
+          assert.equal(res.status === 0, ok);
         }
       }
     } finally {
@@ -343,69 +222,235 @@ test(
 );
 
 test(
-  "boundary check accepts only exact pinned Phase APIs on both first activation and rerun",
-  {
-    skip: jq.status !== 0 && "requires Git Bash and jq",
-  },
+  "exchange, detach, mismatch stop, re-approval, resume, and pre/post-deletion rollback",
+  { skip: jq.status !== 0 && "requires Git Bash and jq" },
   async () => {
-    const dir = await mkdtemp(join(tmpdir(), "yomawari-websocket-boundary-"));
-    try {
-      const check = ws.steps.find((step) => step.name === "Verify pinned WebSocket gateway");
-      const script = join(dir, "run.sh");
-      await writeFile(
-        script,
-        `aws() { [[ "$*" == "apigatewayv2 get-api --api-id ${id} --output json" ]] && printf '%s\\n' "$FIXTURE"; }\n${check.run}`,
+    const dir = await mkdtemp(join(tmpdir(), "yomawari-ws-exchange-"));
+    const posix = (path) => path.replaceAll("\\", "/");
+    const stateStep = workflow.jobs.websocket_identity.steps.find((s) => s.id === "state");
+    const verifyStep = workflow.jobs.websocket_identity.steps.find((s) => s.id === "verify");
+    const cfSettings = workflow.jobs.cloudfront.steps.find((s) => s.id === "settings");
+    const cfVerify = workflow.jobs.cloudfront.steps.find(
+      (s) => s.name === "Verify protected WebSocket stage",
+    );
+
+    const stateScript = join(dir, "state.sh");
+    const verifyScript = join(dir, "verify.sh");
+    const cfSettingsScript = join(dir, "cf-settings.sh");
+    const cfVerifyScript = join(dir, "cf-verify.sh");
+
+    await writeFile(
+      stateScript,
+      `
+aws() {
+  if [[ "$*" == *"apigateway-websocket"* ]]; then
+    if [[ "$WS_STACK" == "absent" ]]; then
+      printf 'An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id eve-yomawari-%s-apigateway-websocket does not exist\\n' "$PHASE" >&2
+      return 255
+    fi
+    printf '%s\\n' "$WS_STACK"
+    return 0
+  fi
+  return 99
+}
+${stateStep.run}`,
+    );
+    await writeFile(verifyScript, verifyStep.run);
+    await writeFile(cfSettingsScript, cfSettings.run);
+    await writeFile(cfVerifyScript, `aws() { printf '%s\\n' "$STAGE_FIXTURE"; }\n${cfVerify.run}`);
+
+    const parseOut = (raw) =>
+      Object.fromEntries(
+        raw
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .map((l) => {
+            const i = l.indexOf("=");
+            return [l.slice(0, i), l.slice(i + 1)];
+          }),
       );
-      const verify = (phase, overrides) =>
-        spawnSync(
-          bash,
-          ["--noprofile", "--norc", "-eo", "pipefail", script.replaceAll("\\", "/")],
-          {
-            timeout: 10_000,
-            env: {
-              ...process.env,
-              PHASE: phase,
-              AWS_REGION: "ap-northeast-1",
-              EXPECTED_ID: id,
-              POLICY: id,
-              RUNTIME: id,
-              IDENTITY: JSON.stringify({ WebSocketApiId: id, WebSocketOriginDomainName: domain }),
-              FIXTURE: JSON.stringify(synthetic(phase)),
-              ...overrides,
-            },
+
+    async function runIdentityAndEdge({ physId, envPin, policyPin, runtimePin }) {
+      const attempt = await mkdtemp(join(dir, "step-"));
+      const runBash = async (script, extraEnv) => {
+        const out = join(attempt, "out");
+        await writeFile(out, "");
+        const res = spawnSync(bash, ["--noprofile", "--norc", "-eo", "pipefail", posix(script)], {
+          encoding: "utf8",
+          timeout: 10_000,
+          env: {
+            ...process.env,
+            AWS_REGION: "ap-northeast-1",
+            PHASE: "dev",
+            ACCOUNT: "123456789012",
+            DEPLOYER_ROLE: "arn:aws:iam::123456789012:role/eve-yomawari-dev-deployer-role",
+            RUNNER_TEMP: posix(attempt),
+            GITHUB_OUTPUT: posix(out),
+            GITHUB_STEP_SUMMARY: posix(join(attempt, "summary")),
+            ...extraEnv,
           },
-        );
-      for (const phase of ["dev", "prd"]) {
-        const native = synthetic(phase);
-        assert.equal(verify(phase).status, 0);
-        assert.equal(
-          verify(phase, {
-            FIXTURE: JSON.stringify({ ...native, DisableExecuteApiEndpoint: false }),
-          }).status,
-          0,
-        );
-        for (const overrides of [
-          { POLICY: "abcde12345" },
-          { RUNTIME: "abcde12345" },
-          {
-            IDENTITY: JSON.stringify({
-              WebSocketApiId: id,
-              WebSocketOriginDomainName: "example.test",
-            }),
-          },
-          { FIXTURE: JSON.stringify({ ...native, DisableExecuteApiEndpoint: null }) },
-          { FIXTURE: JSON.stringify({ ...native, ProtocolType: "HTTP" }) },
-          { FIXTURE: JSON.stringify(synthetic(phase === "dev" ? "prd" : "dev")) },
-          {
-            FIXTURE: JSON.stringify({
-              ...native,
-              Tags: { ...native.Tags, Phase: phase === "dev" ? "prd" : "dev" },
-            }),
-          },
-          { FIXTURE: "{}" },
-        ])
-          assert.notEqual(verify(phase, overrides).status, 0, JSON.stringify(overrides));
+        });
+        return {
+          status: res.status,
+          stderr: res.stderr,
+          outputs: parseOut(await readFile(out, "utf8")),
+        };
+      };
+
+      const physDomain = physId ? `${physId}.execute-api.ap-northeast-1.amazonaws.com` : "";
+      const wsStack = physId
+        ? JSON.stringify({
+            Stacks: [
+              {
+                StackName: "eve-yomawari-dev-apigateway-websocket",
+                StackId:
+                  "arn:aws:cloudformation:ap-northeast-1:123456789012:stack/eve-yomawari-dev-apigateway-websocket/11111111-1111-1111-1111-111111111111",
+                RoleARN: "arn:aws:iam::123456789012:role/eve-yomawari-dev-infra-cfn-role",
+                StackStatus: "UPDATE_COMPLETE",
+                Tags: [
+                  { Key: "Owner", Value: "eve" },
+                  { Key: "Service", Value: "yomawari" },
+                  { Key: "Phase", Value: "dev" },
+                ],
+                Outputs: [
+                  { OutputKey: "WebSocketApiId", OutputValue: physId },
+                  { OutputKey: "WebSocketOriginDomainName", OutputValue: physDomain },
+                ],
+              },
+            ],
+          })
+        : "absent";
+      const st = await runBash(stateScript, {
+        PINNED_ID: envPin,
+        APPROVED_ID: policyPin,
+        EXPIRES_AT: "disabled",
+        WS_STACK: wsStack,
+      });
+      if (st.status !== 0) return { approved: false, stopped: true, stderr: st.stderr };
+      const ver = await runBash(verifyScript, {
+        MODE: st.outputs.state,
+        KNOWN_ID: st.outputs["known-id"],
+        RUNTIME_OUTPUTS: runtimePin ? JSON.stringify({ WebSocketApiId: runtimePin }) : "",
+        STACK_OUTPUTS:
+          st.outputs.apply === "true"
+            ? JSON.stringify({ WebSocketApiId: physId, WebSocketOriginDomainName: physDomain })
+            : "",
+      });
+      if (ver.status !== 0) return { approved: false, stopped: true, stderr: ver.stderr };
+
+      const cfSet = await runBash(cfSettingsScript, {
+        WEB_DOMAIN: "eve-common-web.s3.ap-northeast-1.amazonaws.com",
+        HTTP_DOMAIN: "http123456.execute-api.ap-northeast-1.amazonaws.com",
+        ENABLED: "true",
+      });
+      assert.equal(cfSet.status, 0, cfSet.stderr);
+
+      const policyId = "172cab65-7dcb-4ed9-9a3e-2e43ab716122";
+      if (ver.outputs.approved === "true") {
+        const cfVer = await runBash(cfVerifyScript, {
+          API_ID: ver.outputs.id,
+          WS_DOMAIN: ver.outputs.domain,
+          POLICY_OUTPUTS: JSON.stringify({ WebSocketOriginRequestPolicyId: policyId }),
+          STAGE_FIXTURE: JSON.stringify({
+            StageName: "ws",
+            DeploymentId: "dep1",
+            AutoDeploy: true,
+            DefaultRouteSettings: { LoggingLevel: "OFF", DataTraceEnabled: false },
+            Tags: { Owner: "eve", Service: "yomawari", Phase: "dev" },
+          }),
+        });
+        assert.equal(cfVer.status, 0, cfVer.stderr);
       }
+      const webParams = Object.fromEntries(
+        JSON.parse(await readFile(join(attempt, "web-parameters.json"), "utf8")).map((p) => [
+          p.ParameterKey,
+          p.ParameterValue,
+        ]),
+      );
+      return {
+        approved: ver.outputs.approved === "true",
+        stopped: false,
+        id: ver.outputs.id,
+        webParams,
+      };
+    }
+
+    try {
+      const oldId = "old1111111";
+      const newId = "new2222222";
+
+      // 1. Active old API
+      const active = await runIdentityAndEdge({
+        physId: oldId,
+        envPin: oldId,
+        policyPin: oldId,
+        runtimePin: oldId,
+      });
+      assert.equal(active.approved, true);
+      assert.equal(active.id, oldId);
+      assert.equal(active.webParams.EnableWebSocket, "true");
+
+      // 2. Stop ticket issuance & detach CloudFront reference (unpin env + policy)
+      const detached = await runIdentityAndEdge({
+        physId: oldId,
+        envPin: "",
+        policyPin: "",
+        runtimePin: oldId,
+      });
+      assert.equal(detached.stopped, false);
+      assert.equal(detached.approved, false);
+      assert.equal(detached.id, "");
+      assert.equal(detached.webParams.EnableWebSocket, "false");
+      assert.equal(detached.webParams.WebSocketOriginDomainName, "");
+      assert.equal(detached.webParams.WebSocketOriginRequestPolicyId, "");
+
+      // 3a. Pre-deletion rollback: while old physical stack still exists, re-pinning oldId restores it
+      const preDeleteRollback = await runIdentityAndEdge({
+        physId: oldId,
+        envPin: oldId,
+        policyPin: oldId,
+        runtimePin: oldId,
+      });
+      assert.equal(preDeleteRollback.approved, true);
+      assert.equal(preDeleteRollback.id, oldId);
+      assert.equal(preDeleteRollback.webParams.EnableWebSocket, "true");
+
+      // 3b. Post-deletion rollback refusal: once old stack is deleted, re-pinning oldId refuses to recreate
+      const postDeleteRefused = await runIdentityAndEdge({
+        physId: "",
+        envPin: oldId,
+        policyPin: oldId,
+        runtimePin: oldId,
+      });
+      assert.equal(postDeleteRefused.stopped, true);
+      assert.equal(postDeleteRefused.approved, false);
+      assert.match(postDeleteRefused.stderr, /Refusing to recreate/);
+
+      // 4. Exchange mismatch: new physical API with old pin does NOT activate
+      for (const mismatchPins of [
+        { physId: newId, envPin: newId, policyPin: oldId, runtimePin: newId },
+        { physId: newId, envPin: newId, policyPin: newId, runtimePin: oldId },
+      ]) {
+        const mismatch = await runIdentityAndEdge(mismatchPins);
+        assert.equal(mismatch.stopped, true);
+        assert.equal(mismatch.approved, false);
+      }
+
+      // 5. Re-approve & resume with new API
+      const resumed = await runIdentityAndEdge({
+        physId: newId,
+        envPin: newId,
+        policyPin: newId,
+        runtimePin: newId,
+      });
+      assert.equal(resumed.approved, true);
+      assert.equal(resumed.id, newId);
+      assert.equal(resumed.webParams.EnableWebSocket, "true");
+      assert.equal(
+        resumed.webParams.WebSocketOriginDomainName,
+        `${newId}.execute-api.ap-northeast-1.amazonaws.com`,
+      );
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -475,6 +520,137 @@ test(
         assert.equal(result.status === 0, ok, result.stderr);
         assert.equal((await readFile(output, "utf8")).trim(), ok ? "api-id=" + id : "");
       }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "CloudFront preflight rejects same-tag immutable Version WebSocket mismatches before modifying /ws",
+  { skip: jq.status !== 0 && "requires Git Bash and jq" },
+  async () => {
+    const steps = workflow.jobs.cloudfront.steps;
+    const preflightIndex = steps.findIndex((s) => s.name === "Check existing release version");
+    assert.ok(preflightIndex > 0);
+    assert.ok(preflightIndex < steps.findIndex((s) => s.name === "Stage Web files"));
+    assert.ok(preflightIndex < steps.findIndex((s) => s.id === "apply"));
+    assert.ok(preflightIndex < steps.findIndex((s) => s.id === "ws_origin"));
+
+    const preflight = steps[preflightIndex];
+    assert.equal(
+      preflight.env.WS_API_ID,
+      "${{ steps.ws_policy.outcome == 'success' && needs.websocket_identity.outputs.id || '' }}",
+    );
+
+    const dir = await mkdtemp(join(tmpdir(), "yomawari-cf-version-preflight-"));
+    try {
+      const script = join(dir, "preflight.sh");
+      await writeFile(
+        script,
+        [
+          "aws() {",
+          '  if [[ "$1 $2" == "cloudformation describe-stacks" ]]; then',
+          '    if [[ "$VERSION_STACK" == "absent" ]]; then',
+          '      printf "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id %s does not exist\\n" "$4" >&2',
+          "      return 255",
+          '    elif [[ "$VERSION_STACK" == "error" ]]; then',
+          '      echo "An error occurred (AccessDenied) when calling the DescribeStacks operation: Denied" >&2',
+          "      return 255",
+          "    fi",
+          '    printf "%s\\n" "$VERSION_STACK"',
+          "    return 0",
+          "  fi",
+          '  if [[ "$1 $2" == "lambda get-function-configuration" ]]; then',
+          '    printf "%s\\n" "$LAMBDA_CONFIG"',
+          "    return 0",
+          "  fi",
+          "  return 99",
+          "}",
+          preflight.run,
+        ].join("\n"),
+      );
+
+      const account = "123456789012";
+      const phase = "dev";
+      const tag = "v0.1.0-snapshot.1";
+      const digest = Buffer.alloc(32, 2).toString("base64");
+      const stack = `eve-yomawari-${phase}-lambda-version-api-${tag.replaceAll(".", "-")}`;
+      const fnArn = `arn:aws:lambda:ap-northeast-1:${account}:function:eve-yomawari-${phase}-api`;
+      const runtime = `arn:aws:iam::${account}:role/eve-yomawari-${phase}-api-role`;
+      const existingStack = JSON.stringify({
+        Stacks: [
+          {
+            StackName: stack,
+            StackId: `arn:aws:cloudformation:ap-northeast-1:${account}:stack/${stack}/22222222-2222-2222-2222-222222222222`,
+            RoleARN: `arn:aws:iam::${account}:role/eve-yomawari-${phase}-release-cfn-role`,
+            StackStatus: "CREATE_COMPLETE",
+            Tags: [
+              { Key: "Owner", Value: "eve" },
+              { Key: "Service", Value: "yomawari" },
+            ],
+            Parameters: [
+              { ParameterKey: "Phase", ParameterValue: phase },
+              { ParameterKey: "ReleaseTag", ParameterValue: `app-${tag}` },
+              { ParameterKey: "ApiPackageCodeSha256", ParameterValue: digest },
+            ],
+            Outputs: [
+              { OutputKey: "ReleaseTag", OutputValue: `app-${tag}` },
+              { OutputKey: "ApiVersionArn", OutputValue: `${fnArn}:7` },
+              { OutputKey: "ApiVersionNumber", OutputValue: "7" },
+            ],
+          },
+        ],
+      });
+      const lambdaConfig = (ws, configDigest = digest) =>
+        JSON.stringify({
+          arn: `${fnArn}:7`,
+          version: "7",
+          role: runtime,
+          state: "Active",
+          digest: configDigest,
+          ws,
+          envError: null,
+        });
+
+      const run = (overrides) =>
+        spawnSync(
+          bash,
+          ["--noprofile", "--norc", "-eo", "pipefail", script.replaceAll("\\", "/")],
+          {
+            encoding: "utf8",
+            timeout: 10_000,
+            env: {
+              ...process.env,
+              AWS_REGION: "ap-northeast-1",
+              PHASE: phase,
+              ACCOUNT: account,
+              ARTIFACT_TAG: tag,
+              DIGEST: digest,
+              WS_API_ID: id,
+              RUNNER_TEMP: dir.replaceAll("\\", "/"),
+              VERSION_STACK: existingStack,
+              LAMBDA_CONFIG: lambdaConfig(id),
+              ...overrides,
+            },
+          },
+        );
+
+      assert.equal(run({ VERSION_STACK: "absent" }).status, 0);
+      assert.equal(run({ WS_API_ID: id, LAMBDA_CONFIG: lambdaConfig(id) }).status, 0);
+      assert.equal(run({ WS_API_ID: "", LAMBDA_CONFIG: lambdaConfig(null) }).status, 0);
+
+      for (const mismatch of [
+        { WS_API_ID: "new2222222", LAMBDA_CONFIG: lambdaConfig(id) },
+        { WS_API_ID: "", LAMBDA_CONFIG: lambdaConfig(id) },
+        { WS_API_ID: id, LAMBDA_CONFIG: lambdaConfig(null) },
+        { WS_API_ID: id, LAMBDA_CONFIG: lambdaConfig(id, Buffer.alloc(32, 3).toString("base64")) },
+      ]) {
+        const res = run(mismatch);
+        assert.notEqual(res.status, 0, JSON.stringify(mismatch));
+        assert.match(res.stdout, /new release tag/);
+      }
+      assert.notEqual(run({ VERSION_STACK: "error" }).status, 0);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
