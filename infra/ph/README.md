@@ -28,11 +28,19 @@
 1. **受け取り側を先に更新する:** 既存の `apigateway-websocket` と `cloudfront-websocket-origin-request-policy` に旧 `Export` を残したまま、`deploy.yml` を実行して `apigateway-websocket-routes` と `cloudfront-distribution` を明示パラメーター版へ更新する。
 2. **旧参照の解消を確認する:** `aws cloudformation list-imports --export-name eve-yomawari-<phase>-websocket-api-id` と `eve-yomawari-<phase>-websocket-origin-request-policy-id` がいずれも `ValidationError`（`Export '...' is not imported by any stack.`）を返す（＝参照元が 0 件である）ことを確認する。**参照元が 0 件になる前に提供元スタックの交換・削除や `Export` 削除を行わない。**
 
+## 初回構築・更新・再実行の統一手順と再利用
+
+`dev` / `prd` ともに、初回構築・更新・再実行はすべて `deploy.yml` に `phase` と `release_tag` を渡す同じ入口を使います（初回専用ワークフローや作成・更新モードの選択はありません）。
+
+- **初回配備時の前提確認:** 配信先（`cloudfront-distribution`）の未作成時は、外部の前提検査が配信前提の検証を省略する場合があります。初回配備前に、所有者管理の基盤スタック（`kms-key`、`iam-role-api`、`iam-role-infrastructure`、`iam-policy-websocket-infrastructure` 等）、`SHARED_S3_STACK_NAME` の出力、および `WEB_DISTRIBUTION_ENABLED` を有効にする場合のビューワーゲート・`cloudfront-websocket-origin-request-policy` が揃っていることを確認してください。
+- **変更のない基盤の再利用:** `dynamodb`（`dynamodb-table`・`sqs-queue-fanout`・`dynamodb-feed-state`）、`feed`（`sns-topic-feed`・`scheduler-feed`）、`cloudfront`（`cloudfront-distribution`）は `apply-cloudformation-stack` を `operation` 省略で呼び出し、差分がなければ変更せず完了します。アプリだけの更新ではテーブル・キュー・停止中の Feed スケジュール（`State: DISABLED`）は変更されず、`lambda-function-fanout` の `EnableFanout` と未承認の HTTP/WebSocket 経路も有効化されません。
+- **公開順:** `cloudfront`（既存同一タグの Lambda Version 事前確認 → CloudFront 配信・`/ws`）→ `function`（API Lambda）→ `version`（不変 Version、一致時再利用・不一致時停止）→ `http`（`live` エイリアス・HTTP ルート）→ `web`（`cloudfront` と `http` の両方が成功した後に Web UI を S3 へ反映）の順に昇格します。
+
 ## WebSocket API の交換と復旧手順
 
 1. **接続案内停止・参照解除:** `vars.WEBSOCKET_API_ID` と `iam-policy-websocket-infrastructure` のパラメーター `WebSocketApiId` を空にし、**新しいリリースタグ**で `deploy.yml` を実行して、CloudFront の `/ws` 参照と `YOMAWARI_WEBSOCKET_API_ID` を外す。
 2. **旧スタック整理と新 API 作成:** 上記 `list-imports` で参照元が 0 件であることを確認し、旧ルート（`apigateway-websocket-routes`）および旧 `apigateway-websocket` を削除したうえで、所有者側の一時作成リース（有効な UTC 期限）を開いて `deploy.yml` を実行する（未承認のため `YOMAWARI_WEBSOCKET_API_ID` は空のまま）。`websocket_identity` が `DisableNativeEndpoint=true` の新 API を 1 回だけ作成し、承認待ち（`pending_approval`）で停止する。
-3. **再承認・再開:** 一時リースを `disabled` に戻し、新 API ID を `iam-policy-websocket-infrastructure`（パラメーター `WebSocketApiId` / 出力 `ManagedWebSocketApiId`）・`iam-role-websocket`（パラメーター・出力 `WebSocketApiId`）・配備ポリシー・`vars.WEBSOCKET_API_ID` に揃えてピン留めし、**新しいリリースタグ**で `deploy.yml` を実行する。ID が 1 つでも不一致、または既存タグの Lambda Version と `YOMAWARI_WEBSOCKET_API_ID` が不一致なら、ルート・CloudFront・Lambda は更新せず停止する。
+3. **再承認・再開:** 一時リースを `disabled` に戻し、新 API ID を `iam-policy-websocket-infrastructure`（パラメーター `WebSocketApiId` / 出力 `ManagedWebSocketApiId`）・`iam-role-websocket`（パラメーター・出力 `WebSocketApiId`）・配備ポリシー・`vars.WEBSOCKET_API_ID` に揃えてピン留めし、**新しいリリースタグ**で `deploy.yml` を実行する。API ID が 1 つでも不一致なら、ルート・CloudFront・Web・Lambda は更新せず停止する。既存タグの Lambda Version と `YOMAWARI_WEBSOCKET_API_ID`（またはパッケージ）が不一致の場合は、`jobs.websocket`（および並行する `dynamodb`・`feed`）の実行後、`cloudfront` の事前確認で CloudFront `/ws`・Web・API Lambda を更新せず停止する。
 4. **旧構成への復旧:**
    - **開通前の不一致停止・旧 `apigateway-websocket` 削除前の復旧:** 開通前の不一致で停止した場合は生環境は無変更のまま。旧 `apigateway-websocket` スタックを削除する前であれば、旧 API ID を各承認ピン（`vars.WEBSOCKET_API_ID`、`iam-policy-websocket-infrastructure`、必要なら `iam-role-websocket` / 配備ポリシー）へ戻し、旧 API ID に対応する既存リリースタグまたは**新しいリリースタグ**を指定して `deploy.yml` を実行すれば旧 WebSocket API 構成へ復旧できる。
    - **旧 `apigateway-websocket` 削除後の復旧:** 削除後に API Gateway v2 を再作成すると新しい API ID が払い出され、`websocket_identity` も物理スタックのない承認済み旧 ID の自動再作成を拒否するため、旧 API ID へ戻すことはできない。新 API を再承認したうえで、旧 API ID を持つ過去リリースタグは再利用せず、新 API ID に合わせた**新しいリリースタグ**で `deploy.yml` を実行する。

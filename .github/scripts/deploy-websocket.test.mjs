@@ -533,9 +533,10 @@ test(
     const steps = workflow.jobs.cloudfront.steps;
     const preflightIndex = steps.findIndex((s) => s.name === "Check existing release version");
     assert.ok(preflightIndex > 0);
-    assert.ok(preflightIndex < steps.findIndex((s) => s.name === "Stage Web files"));
     assert.ok(preflightIndex < steps.findIndex((s) => s.id === "apply"));
     assert.ok(preflightIndex < steps.findIndex((s) => s.id === "ws_origin"));
+    assert.deepEqual(workflow.jobs.web.needs, ["resolve", "artifact", "cloudfront", "http"]);
+    assert.ok(workflow.jobs.web.steps.some((s) => s.name === "Stage Web files"));
 
     const preflight = steps[preflightIndex];
     assert.equal(
