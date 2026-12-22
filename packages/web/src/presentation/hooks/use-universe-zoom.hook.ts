@@ -225,7 +225,7 @@ interface UseUniverseZoomOptions {
   followTargetId: number | null;
   followTarget: { x: number; y: number } | undefined;
   isPrivateFollow: boolean;
-  onFollowingChange?: (following: boolean) => void;
+  onFollowingChange?: ((following: boolean) => void) | undefined;
   centreOn: { id: number } | null;
   centreTarget: { x: number; y: number } | undefined;
   ringed: { x: number; y: number } | undefined;

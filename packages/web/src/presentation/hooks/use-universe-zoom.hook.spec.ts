@@ -1,5 +1,5 @@
 import { act, fireEvent, render } from "@testing-library/react";
-import { createElement, createRef, useLayoutEffect, useRef } from "react";
+import { createElement, createRef, useCallback, useLayoutEffect, useRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ZOOM_STEP } from "../../domain/map-input.service";
 import { useUniverseZoom } from "./use-universe-zoom.hook";
@@ -70,6 +70,15 @@ function Harness({
   const frameRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const layerRef = useRef<SVGGElement>(null);
+  const setFrame = useCallback((node: HTMLDivElement | null) => {
+    frameRef.current = node;
+  }, []);
+  const setSvg = useCallback((node: SVGSVGElement | null) => {
+    svgRef.current = node;
+  }, []);
+  const setLayer = useCallback((node: SVGGElement | null) => {
+    layerRef.current = node;
+  }, []);
   const controls = useUniverseZoom({
     frameRef,
     svgRef,
@@ -92,12 +101,12 @@ function Harness({
   });
   return createElement(
     "div",
-    { ref: frameRef, "data-testid": "frame" },
+    { ref: setFrame, "data-testid": "frame" },
     createElement("button", { type: "button" }, "overlay"),
     createElement(
       "svg",
-      { ref: svgRef, "data-testid": "svg" },
-      createElement("g", { ref: layerRef, "data-testid": "layer" }),
+      { ref: setSvg, "data-testid": "svg" },
+      createElement("g", { ref: setLayer, "data-testid": "layer" }),
     ),
   );
 }
@@ -229,6 +238,9 @@ describe("useUniverseZoom", () => {
 
     // Re-mounting installs a single fresh set of listeners.
     const second = render(createElement(Harness, { controlsRef, onGestureStart, onRest }));
+    // Clear the initial mount transform's start/end callbacks before testing the wheel listener.
+    onGestureStart.mockClear();
+    onRest.mockClear();
     const secondOverlay = second.getByText("overlay");
     fireEvent.wheel(secondOverlay, { deltaY: -100, cancelable: true });
     await wait(300);
