@@ -262,7 +262,7 @@ export function createLocalAccountCore(
           experimentalAutoAnsiblex.nowMs ?? Date.now,
         )
       : null;
-  const routes = createLocalAccountRoutes({
+  const routes = createLocalAccountRoutes<LocalAccountSelection, string>({
     sessionName,
     sessionRoutes: session.protect(session.routes),
     current,

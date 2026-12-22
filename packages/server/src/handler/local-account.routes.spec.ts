@@ -56,9 +56,9 @@ function makeDeps(
       | { readonly status: "located"; readonly systemId: number }
     >({ status: "located", systemId: WEST }),
   );
-  const getAnsiblex = vi.fn(() => Promise.resolve({ bridges: [] }));
+  const getAnsiblex = vi.fn<() => Promise<unknown>>(() => Promise.resolve({ bridges: [] }));
   const refreshAnsiblex = vi.fn(() => Promise.resolve<string | null>("tok-a"));
-  const syncAnsiblex = vi.fn(() => Promise.resolve({ bridges: [] }));
+  const syncAnsiblex = vi.fn<() => Promise<unknown>>(() => Promise.resolve({ bridges: [] }));
   const triggerAuto = vi.fn();
   const statusAuto = vi.fn(() =>
     Promise.resolve<{
@@ -353,7 +353,7 @@ describe("createLocalAccountRoutes", () => {
     ).toBe(400);
 
     const cookies = { [SESSION_NAME]: "s1" };
-    const checks: readonly [ApiRoute, number][] = [
+    const checks: readonly [ApiRoute, number, number][] = [
       [
         find(h.routes, "GET", LOCATION_PATH),
         (
@@ -363,6 +363,7 @@ describe("createLocalAccountRoutes", () => {
             cookies,
           })
         ).status,
+        200,
       ],
       [
         find(h.routes, "GET", LOCATION_PATH),
@@ -373,6 +374,7 @@ describe("createLocalAccountRoutes", () => {
             cookies,
           })
         ).status,
+        403,
       ],
       [
         find(h.routes, "GET", LOCATION_PATH),
@@ -383,6 +385,7 @@ describe("createLocalAccountRoutes", () => {
             cookies,
           })
         ).status,
+        403,
       ],
       [
         find(h.routes, "GET", JUMP_BRIDGES_PATH),
@@ -393,6 +396,7 @@ describe("createLocalAccountRoutes", () => {
             cookies,
           })
         ).status,
+        400,
       ],
       [
         find(h.routes, "POST", LOCAL_AUTO_ANSIBLEX_SYNC_PATH),
@@ -402,16 +406,19 @@ describe("createLocalAccountRoutes", () => {
             cookies,
           })
         ).status,
+        400,
       ],
       [
         find(h.routes, "POST", LOCAL_AUTO_ANSIBLEX_SYNC_PATH),
         (await find(h.routes, "POST", LOCAL_AUTO_ANSIBLEX_SYNC_PATH).handle({ query: {}, cookies }))
           .status,
+        202,
       ],
       [
         find(h.routes, "GET", LOCAL_AUTO_ANSIBLEX_SYNC_PATH),
         (await find(h.routes, "GET", LOCAL_AUTO_ANSIBLEX_SYNC_PATH).handle({ query: {}, cookies }))
           .status,
+        200,
       ],
       [
         find(h.routes, "GET", LOCAL_AUTO_ANSIBLEX_SYNC_PATH),
@@ -421,9 +428,11 @@ describe("createLocalAccountRoutes", () => {
             cookies,
           })
         ).status,
+        400,
       ],
     ];
-    for (const [entry, status] of checks) {
+    for (const [entry, status, expected] of checks) {
+      expect(status, `${entry.method} ${entry.path}`).toBe(expected);
       expect(entry.responses, `${entry.method} ${entry.path} -> ${String(status)}`).toContain(
         status,
       );
