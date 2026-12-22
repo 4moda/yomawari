@@ -1,12 +1,11 @@
 import { z } from "zod";
 import { injectable } from "../../di/injectable";
 import type { EntityNameSource } from "../../application/activity/entity-name-source.port";
+import { ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
 
 /** ESI endpoint that names up to 1000 ids of any kind at once. */
 export const ESI_NAMES_URL = "https://esi.evetech.net/latest/universe/names/";
 
-const USER_AGENT = "yomawari";
-const TIMEOUT_MS = 10_000;
 const BATCH_SIZE = 1000;
 /** Names rarely change, so they are kept until there are too many: the pilots, corporations and
  * alliances of the map's recent kills are thousands. */
@@ -100,13 +99,13 @@ export class EsiNamesClient implements EntityNameSource {
   ): Promise<z.infer<typeof esiNamesSchema>> {
     if (signal?.aborted || budget.refusals <= 0 || this.now() < this.pausedUntil) return [];
     try {
-      const timeout = AbortSignal.timeout(TIMEOUT_MS);
+      const timeout = AbortSignal.timeout(ESI_TIMEOUT_MS);
       const response = await this.fetchFn(ESI_NAMES_URL, {
         method: "POST",
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
-          "User-Agent": USER_AGENT,
+          "User-Agent": ESI_USER_AGENT,
         },
         body: JSON.stringify(ids),
         signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),

@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
-import { EsiAnsiblexClient } from "./esi-ansiblex.client";
+import { ESI_USER_AGENT } from "../../esi/esi-defaults.client";
+import { ESI_ANSIBLEX_TIMEOUT_MS, EsiAnsiblexClient } from "./esi-ansiblex.client";
 
 const character = toCharacterId(90000001);
 const id = 1_050_000_000_123;
@@ -9,8 +10,14 @@ const structure = { type_id: 35841, solar_system_id: 30000142, name: "Jita » Pe
 const pilot = { corporation_id: 7, alliance_id: 42 };
 const origin = { system_id: structure.solar_system_id, alliance_id: 42 };
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("EsiAnsiblexClient", () => {
   it("searches structure names and reads each distinct detail with the same scoped credentials", async () => {
+    const timeoutController = new AbortController();
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeoutController.signal);
     const fetch = vi
       .fn<typeof globalThis.fetch>()
       .mockResolvedValueOnce(Response.json({ structure: [id, id, id + 1] }))
@@ -36,14 +43,30 @@ describe("EsiAnsiblexClient", () => {
       "https://esi.evetech.net/characters/90000001",
       "https://esi.evetech.net/sovereignty/map",
     ]);
+    expect(timeoutSpy).toHaveBeenCalledExactlyOnceWith(ESI_ANSIBLEX_TIMEOUT_MS);
     for (const [, request] of fetch.mock.calls.slice(3)) {
-      expect(new Headers(request?.headers).has("authorization")).toBe(false);
+      const headers = new Headers(request?.headers);
+      expect(headers.has("authorization")).toBe(false);
+      expect(headers.get("user-agent")).toBe(ESI_USER_AGENT);
+      expect(request?.signal).toBe(timeoutController.signal);
     }
     for (const [, request] of fetch.mock.calls.slice(0, 3)) {
-      expect(new Headers(request?.headers).get("authorization")).toBe("Bearer synthetic-token");
+      const headers = new Headers(request?.headers);
+      expect(headers.get("authorization")).toBe("Bearer synthetic-token");
+      expect(headers.get("user-agent")).toBe(ESI_USER_AGENT);
       expect(request?.redirect).toBe("error");
-      expect(request?.signal).toBeInstanceOf(AbortSignal);
+      expect(request?.signal).toBe(timeoutController.signal);
     }
+  });
+
+  it("maps a shared timeout abort to the generic unavailable error", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockRejectedValueOnce(new DOMException("Timed out", "TimeoutError"));
+
+    await expect(new EsiAnsiblexClient(fetch).find(character, "synthetic-token")).rejects.toThrow(
+      /^Ansiblex data unavailable$/,
+    );
   });
 
   it("filters each departure before merging a pair, even when both ends are visible", async () => {

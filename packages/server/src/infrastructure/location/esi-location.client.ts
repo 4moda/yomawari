@@ -3,10 +3,9 @@ import { injectable } from "../../di/injectable";
 import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { toSystemId, type SystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
 import type { LocationSource } from "../../application/location/location-source.port";
+import { ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
 
 const ESI_BASE_URL = "https://esi.evetech.net/latest";
-const USER_AGENT = "yomawari";
-const TIMEOUT_MS = 10_000;
 /** ESI's cache time for the location, used when it sends no usable `Expires`. */
 const DEFAULT_CACHE_TTL_MS = 5_000;
 /** A far-off `Expires` (or a slow local clock) must not freeze the position. */
@@ -70,9 +69,9 @@ export class EsiLocationClient implements LocationSource {
       headers: {
         Accept: "application/json",
         Authorization: `Bearer ${accessToken}`,
-        "User-Agent": USER_AGENT,
+        "User-Agent": ESI_USER_AGENT,
       },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(ESI_TIMEOUT_MS),
     });
     const text = await response.text();
     if (!response.ok) {

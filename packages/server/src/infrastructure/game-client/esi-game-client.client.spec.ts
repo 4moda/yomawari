@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
+import { ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
 import { EsiGameClient, EsiGameClientError } from "./esi-game-client.client";
 
 const jita = toSystemId(30000142);
@@ -13,8 +14,14 @@ function fakeEsi(response: () => Response) {
 
 const sent = () => new Response(null, { status: 204 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("EsiGameClient", () => {
   it("sets the destination, or adds a waypoint at the end", async () => {
+    const timeoutController = new AbortController();
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeoutController.signal);
     const fetchFn = fakeEsi(sent);
     const client = new EsiGameClient(fetchFn);
 
@@ -26,10 +33,29 @@ describe("EsiGameClient", () => {
       `${base}&clear_other_waypoints=true&destination_id=30000142`,
       `${base}&clear_other_waypoints=false&destination_id=30000142`,
     ]);
+    expect(timeoutSpy).toHaveBeenCalledTimes(2);
+    expect(timeoutSpy).toHaveBeenNthCalledWith(1, ESI_TIMEOUT_MS);
+    expect(timeoutSpy).toHaveBeenNthCalledWith(2, ESI_TIMEOUT_MS);
     expect(fetchFn.mock.calls[0]?.[1]).toMatchObject({
       method: "POST",
-      headers: { Authorization: "Bearer access-1" },
+      signal: timeoutController.signal,
+      headers: {
+        Accept: "application/json",
+        Authorization: "Bearer access-1",
+        "User-Agent": ESI_USER_AGENT,
+      },
     });
+  });
+
+  it("propagates timeouts without retrying or leaking the token", async () => {
+    const timedOut = new DOMException("Timed out", "TimeoutError");
+    const fetchFn = vi.fn<typeof fetch>().mockRejectedValueOnce(timedOut);
+
+    const failure = new EsiGameClient(fetchFn).setWaypoint(jita, true, "secret-token");
+
+    await expect(failure).rejects.toBe(timedOut);
+    await expect(failure).rejects.not.toThrow(/secret-token/);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
   it("opens the information window", async () => {

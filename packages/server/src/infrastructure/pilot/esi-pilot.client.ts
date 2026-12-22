@@ -14,6 +14,7 @@ import {
   SECURITY_STATUS_MIN,
   type PilotProfile,
 } from "@yomawari/shared/domain/pilot/pilot-profile.entity";
+import { ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
 
 /** Base URL for CCP's EVE Swagger Interface (ESI). */
 export const ESI_PILOT_BASE_URL = "https://esi.evetech.net/latest";
@@ -21,8 +22,6 @@ export const ESI_PILOT_BASE_URL = "https://esi.evetech.net/latest";
 /** Maximum character names sent per `POST /universe/ids/` request. */
 export const ESI_IDS_BATCH_SIZE = 500;
 
-const USER_AGENT = "yomawari";
-const TIMEOUT_MS = 10_000;
 const NAME_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 const DEFAULT_PROFILE_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
@@ -149,10 +148,10 @@ export class EsiPilotClient {
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
-          "User-Agent": USER_AGENT,
+          "User-Agent": ESI_USER_AGENT,
         },
         body: JSON.stringify(names),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(ESI_TIMEOUT_MS),
       });
       const text = await response.text();
       if (!response.ok) {
@@ -177,9 +176,9 @@ export class EsiPilotClient {
       method: "GET",
       headers: {
         Accept: "application/json",
-        "User-Agent": USER_AGENT,
+        "User-Agent": ESI_USER_AGENT,
       },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(ESI_TIMEOUT_MS),
     });
     const text = await response.text();
     if (response.status === 404) return null;
