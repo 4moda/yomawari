@@ -53,11 +53,11 @@ runs:
         set -euo pipefail
         export AWS_CLI_ERROR_FORMAT=legacy
         matcher="$GITHUB_ACTION_PATH/../apply-cloudformation-stack/match-aws-cli-error.awk"
-        while IFS=$'\t' read -r path digest content_type; do
+        while IFS=$'\t' read -r path digest content_type cache_control; do
           key="yomawari/$PHASE/$path"
           target=(--bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT" --key "$key")
           if aws s3api head-object "${target[@]}" --checksum-mode ENABLED \
-            --query '{etag:ETag,digest:ChecksumSHA256,type:ContentType}' --output json \
+            --query '{etag:ETag,digest:ChecksumSHA256,type:ContentType,cache:CacheControl}' --output json \
             >"$WEB_DIR/head" 2>"$WEB_DIR/error"; then
             if [[ -s "$WEB_DIR/error" ]] || ! etag="$(jq -ers '
               select(length == 1) | .[0].etag | select(type == "string" and length > 0)
@@ -65,8 +65,8 @@ runs:
               echo "Could not verify the existing Web object metadata." >&2
               exit 1
             fi
-            if jq -e --arg digest "$digest" --arg type "$content_type" \
-              '.digest == $digest and .type == $type' "$WEB_DIR/head" >/dev/null; then
+            if jq -e --arg digest "$digest" --arg type "$content_type" --arg cache "$cache_control" \
+              '.digest == $digest and .type == $type and .cache == $cache' "$WEB_DIR/head" >/dev/null; then
               continue
             fi
             condition=(--if-match "$etag")
@@ -80,7 +80,7 @@ runs:
             exit 1
           fi
           if ! received="$(aws s3api put-object "${target[@]}" "${condition[@]}" \
-            --body "$WEB_DIR/files/$path" --content-type "$content_type" \
+            --body "$WEB_DIR/files/$path" --content-type "$content_type" --cache-control "$cache_control" \
             --checksum-sha256 "$digest" --query ChecksumSHA256 --output text 2>"$WEB_DIR/error")" ||
             [[ "$received" != "$digest" || -s "$WEB_DIR/error" ]]; then
             echo "The conditional Web write could not be verified. Stop before later files." >&2
