@@ -1,23 +1,6 @@
 /** The security bands drawn on the universe map; J-space has no place on it. */
 export type MapBand = "high" | "low" | "null";
 
-/** Standing relation of a sovereignty holder to the viewer. */
-export type SovereigntyRelation = "friendly" | "neutral" | "hostile";
-
-/** The sovereignty dot bands drawn on the universe map. */
-export type SovereigntyBand = SovereigntyRelation | "unheld";
-
-/** Per-system activity counts used to classify dots on the universe map. */
-export interface SystemActivityCounts {
-  readonly shipJumps: number;
-  readonly shipKills: number;
-  readonly podKills: number;
-  readonly npcKills: number;
-}
-
-/** The activity dot bands drawn on the universe map. */
-export type ActivityBand = "flashpoint" | "hot" | "busy" | "quiet";
-
 /** A system on the universe map: its place in the map's box and its band. */
 export interface MapSystem {
   id: number;
@@ -97,73 +80,6 @@ export function universePaths(
     jumpBridges: segments(byId, jumpBridges, "bridge"),
     dots: { high: dots.high.join(""), low: dots.low.join(""), null: dots.null.join("") },
   };
-}
-
-/**
- * One zero-length segment (`M x y h0`) per system, grouped by its sovereignty standing relation
- * (`friendly`, `hostile`, `neutral`) or `unheld` when the system is not in `relations`.
- */
-export function sovereigntyDotPaths(
-  systems: readonly MapSystem[],
-  relations: ReadonlyMap<number, SovereigntyRelation>,
-): Record<SovereigntyBand, string> {
-  const dots: Record<SovereigntyBand, string[]> = {
-    friendly: [],
-    hostile: [],
-    neutral: [],
-    unheld: [],
-  };
-  for (const { id, x, y } of systems) {
-    const band: SovereigntyBand = relations.get(id) ?? "unheld";
-    dots[band].push(`M${String(x)} ${String(y)}h0`);
-  }
-  return {
-    friendly: dots.friendly.join(""),
-    hostile: dots.hostile.join(""),
-    neutral: dots.neutral.join(""),
-    unheld: dots.unheld.join(""),
-  };
-}
-
-/**
- * One zero-length segment (`M x y h0`) per system, grouped by its activity tier:
- * - `flashpoint`: `shipKills + podKills >= 5`
- * - `hot`: `shipKills + podKills >= 1`
- * - `busy`: `shipJumps >= 10 || npcKills >= 20` (with no PvP kills)
- * - `quiet`: all other systems (including those absent from `activityById`)
- */
-export function activityDotPaths(
-  systems: readonly MapSystem[],
-  activityById: ReadonlyMap<number, SystemActivityCounts>,
-): Record<ActivityBand, string> {
-  const dots: Record<ActivityBand, string[]> = {
-    flashpoint: [],
-    hot: [],
-    busy: [],
-    quiet: [],
-  };
-  for (const { id, x, y } of systems) {
-    const counts = activityById.get(id);
-    let band: ActivityBand = "quiet";
-    if (counts !== undefined) {
-      const pvpKills = counts.shipKills + counts.podKills;
-      if (pvpKills >= 5) band = "flashpoint";
-      else if (pvpKills >= 1) band = "hot";
-      else if (counts.shipJumps >= 10 || counts.npcKills >= 20) band = "busy";
-    }
-    dots[band].push(`M${String(x)} ${String(y)}h0`);
-  }
-  return {
-    flashpoint: dots.flashpoint.join(""),
-    hot: dots.hot.join(""),
-    busy: dots.busy.join(""),
-    quiet: dots.quiet.join(""),
-  };
-}
-
-/** One zero-length segment (`M x y h0`) per system in a single path, for dimmed base layers. */
-export function allDotsPath(systems: readonly MapSystem[]): string {
-  return systems.map(({ x, y }) => `M${String(x)} ${String(y)}h0`).join("");
 }
 
 /**

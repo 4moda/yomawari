@@ -1,10 +1,6 @@
-import type { SystemActivityDto } from "@yomawari/shared/activity";
-import type { DiplomacyRelation } from "@yomawari/shared/diplomacy";
 import { REPORT_MINUTES_DEFAULT } from "@yomawari/shared/settings";
-import type { GangDto } from "@yomawari/shared/threat";
 import type { UniverseFile } from "@yomawari/shared/universe";
 import {
-  type CSSProperties,
   type KeyboardEvent,
   memo,
   type MouseEvent,
@@ -20,10 +16,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { regionPoints, SYSTEM_BASELINE, universeNames } from "../../domain/universe-names.service";
 import {
-  activityDotPaths,
-  allDotsPath,
   type MapSystem,
-  sovereigntyDotPaths,
   tileUniverseDots,
   universePaths,
 } from "../../domain/universe-paths.service";
@@ -35,7 +28,6 @@ import { placeReports } from "../../domain/report-layout.service";
 import { ageMinutes, type KillRecord, newestEnemies, type Report } from "../../domain/report.value";
 import { FollowToggle } from "../atoms/follow-toggle.component";
 import { LocationNote } from "../atoms/location-note.component";
-import { type MapColorMode, MapModeSwitch } from "../atoms/map-mode-switch.component";
 import { type Pilot, PilotMarker } from "../atoms/pilot-marker.component";
 import { TargetMarker, type TargetMarkerHandle } from "../atoms/target-marker.component";
 import { ZoomControls } from "../atoms/zoom-controls.component";
@@ -55,10 +47,6 @@ import {
 import styles from "./universe-map.module.scss";
 
 const BANDS = ["high", "low", "null"] as const;
-/** Sovereignty bands in paint order: unheld beneath held systems so sovereignty pops. */
-const SOVEREIGNTY_BANDS = ["unheld", "neutral", "friendly", "hostile"] as const;
-/** Activity bands in paint order: quiet beneath traffic/ratting and PvP hotspots. */
-const ACTIVITY_BANDS = ["quiet", "busy", "hot", "flashpoint"] as const;
 /**
  * The ring's radius in screen pixels around a 4 px dot. The SCSS sets it from the dot's size
  * (CSS `r`); this attribute is the fallback where CSS `r` does not work.
@@ -67,14 +55,6 @@ const RING_RADIUS = 9;
 
 /** The same empty list every time, so the paths are not made again for nothing. */
 const NO_JUMP_BRIDGES: readonly [number, number][] = [];
-/** The same empty map every time, so sovereignty paths are not made again for nothing. */
-const NO_SOVEREIGNTY: ReadonlyMap<number, DiplomacyRelation> = new Map();
-/** The same empty map every time, so activity paths are not made again for nothing. */
-const NO_ACTIVITY: ReadonlyMap<number, SystemActivityDto> = new Map();
-/** The same empty list every time, so threat rings are not made again for nothing. */
-const NO_GANGS: readonly GangDto[] = [];
-/** Fallback radius (screen pixels) for a gang danger ring when CSS `r` is unsupported. */
-const GANG_RING_RADIUS = 10;
 const TILE_GEOMETRY_FROM = 512;
 const NOT_LOCATED: PlayerLocation = { status: "unknown" };
 const NO_BRIDGE_WARNINGS: readonly RosterBridgeWarning[] = [];
@@ -98,18 +78,6 @@ interface UniverseMapProps {
    */
   jumpBridges?: readonly (readonly [number, number])[];
   rosterBridgeWarnings?: readonly RosterBridgeWarning[];
-  /** How system dots are coloured: by security band (default), sovereignty relation, or activity. */
-  colorMode?: MapColorMode;
-  /** Switches the dot colour mode; when given, the mode switch is shown at top-left. */
-  onColorModeChange?: (mode: MapColorMode) => void;
-  /** Sovereignty standing relations by system id, drawn when `colorMode` is `"sovereignty"`. */
-  sovereigntyRelations?: ReadonlyMap<number, DiplomacyRelation>;
-  /** Per-system activity statistics by system id, drawn when `colorMode` is `"activity"`. */
-  activityBySystemId?: ReadonlyMap<number, SystemActivityDto>;
-  /** Active gangs drawn as confidence-scaled danger rings when `colorMode` is `"threats"`. */
-  gangs?: readonly GangDto[];
-  /** Loading/failure state for the active colour mode, shown non-blockingly under the switch. */
-  modeStatus?: "idle" | "loading" | "ok" | "failed";
   /** The selected system, ringed if it is in k-space. */
   selected: number | null;
   /**
@@ -235,12 +203,6 @@ function UniverseSvg({
   universe,
   jumpBridges = NO_JUMP_BRIDGES,
   rosterBridgeWarnings = NO_BRIDGE_WARNINGS,
-  colorMode = "security",
-  onColorModeChange,
-  sovereigntyRelations = NO_SOVEREIGNTY,
-  activityBySystemId = NO_ACTIVITY,
-  gangs = NO_GANGS,
-  modeStatus = "idle",
   persistView = true,
   selected,
   centreOn,
@@ -289,48 +251,20 @@ function UniverseSvg({
       ),
     [systems, universe.stargates, jumpBridges],
   );
-  const dotPaths = useMemo(() => {
-    if (colorMode === "sovereignty") {
-      const dots = sovereigntyDotPaths(systems, sovereigntyRelations);
-      return SOVEREIGNTY_BANDS.map((band) => ({ band, d: dots[band] }));
-    }
-    if (colorMode === "activity") {
-      const dots = activityDotPaths(systems, activityBySystemId);
-      return ACTIVITY_BANDS.map((band) => ({ band, d: dots[band] }));
-    }
-    if (colorMode === "threats") {
-      return [{ band: "muted", d: allDotsPath(systems) }];
-    }
-    return BANDS.map((band) => ({ band, d: paths.dots[band] }));
-  }, [colorMode, systems, sovereigntyRelations, activityBySystemId, paths.dots]);
   // At full-universe scale, smaller path bounds let Chromium avoid repainting off-screen
   // geometry on every drag frame. Keep small maps as simple paths.
   const tiledDots = useMemo(
     () =>
-      dotPaths.flatMap(({ band, d }) => {
-        const paths =
+      BANDS.flatMap((band) => {
+        const d = paths.dots[band];
+        const tiles =
           systems.length > TILE_GEOMETRY_FROM
             ? tileUniverseDots(d, { width, height })
             : [{ tile: "all", d }];
-        return paths.map((path) => ({ ...path, band }));
+        return tiles.map((tile) => ({ ...tile, band }));
       }),
-    [dotPaths, systems.length, width, height],
+    [paths.dots, systems.length, width, height],
   );
-  // Gang danger markers in the information layer (above dots, below selection ring & names).
-  // Confidence decays linearly from 1 -> 0 over memoryWindow; floor opacity at 0.25 so aged
-  // sightings stay subtly visible while clearly dimmer than fresh ones (docs/domain/gang-rules.md).
-  const gangMarkers = useMemo(() => {
-    if (colorMode !== "threats" || gangs.length === 0) return [];
-    const byId = new Map(systems.map((system) => [system.id, system]));
-    return gangs.flatMap((gang) => {
-      const system = byId.get(gang.lastSystemId);
-      if (system === undefined) return [];
-      const clamped = Math.min(Math.max(gang.confidence, 0), 1);
-      const opacity = Number((0.25 + 0.75 * clamped).toFixed(3));
-      const intel = gang.lastSource === "intel";
-      return [{ id: gang.id, x: system.x, y: system.y, opacity, intel }];
-    });
-  }, [colorMode, gangs, systems]);
   const systemsById = useMemo(
     () => new Map(systems.map((system) => [system.id, system])),
     [systems],
@@ -579,9 +513,6 @@ function UniverseSvg({
 
   return (
     <div ref={frameRef} className={styles.frame}>
-      {onColorModeChange !== undefined && (
-        <MapModeSwitch mode={colorMode} onChange={onColorModeChange} status={modeStatus} />
-      )}
       <div className={styles.buttons}>
         {search}
         <ZoomControls
@@ -727,18 +658,6 @@ function UniverseSvg({
                 className={`${styles.dots ?? ""} ${styles[band] ?? ""}`}
                 d={d}
               />
-            ))}
-            {/* Information layer: active gang danger rings scaled in screen pixels, opacity by confidence. */}
-            {gangMarkers.map(({ id, x, y, opacity, intel }) => (
-              <g
-                key={id}
-                className={`${styles["gang-ring"] ?? ""} ${intel ? (styles["gang-intel"] ?? "") : ""}`}
-                transform={`translate(${String(x)} ${String(y)})`}
-                style={{ "--gang-opacity": opacity } as CSSProperties}
-                aria-hidden="true"
-              >
-                <circle r={GANG_RING_RADIUS} />
-              </g>
             ))}
             {/* Above the dots and below the names; sized in screen pixels around the dot (SCSS). */}
             {ringed !== undefined && (

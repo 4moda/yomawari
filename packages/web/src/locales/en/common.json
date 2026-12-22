@@ -257,19 +257,6 @@
     "out": "Zoom out",
     "reset": "Reset zoom"
   },
-  "mapMode": {
-    "label": "Map colour mode",
-    "security": "Security",
-    "sovereignty": "Sovereignty",
-    "activity": "Activity",
-    "threats": "Threats",
-    "loadingSovereignty": "Loading sovereignty…",
-    "failedSovereignty": "Could not load sovereignty.",
-    "loadingActivity": "Loading activity…",
-    "failedActivity": "Could not load activity.",
-    "loadingThreats": "Loading threats…",
-    "failedThreats": "Could not load threats."
-  },
   "auth": {
     "checkingSession": "Checking your session…",
     "sessionCheckFailed": "Could not check your session. Retrying…",

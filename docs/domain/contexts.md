@@ -17,7 +17,7 @@
   - 構造物の星系 ID と名前の出発地を照合し、到着地も既知の k-space に限る。検索は網羅性を保証しない。検証済みの結果で置き換え（0 件も含む）、所属・主権・詳細の取得失敗や検証不能時は保存済みの組を維持する。
   - 成功した同期は、その組と最終成功時刻 `lastVerifiedSyncAtMs` を同じ保存で置き換える。失敗や古い選択からの更新ではどちらも変えない。旧データや同期以外で置き換えた組は時刻を持たず、未確認として扱う。最終同期は通行可否を証明しない。
 - 値: *SystemId*、*SdeVersion*（SDE の `_sde` の `buildNumber` と `releaseDate`）。セキュリティは SDE の生の数（`securityStatus`）のまま持つ。
-- 値 *SecurityBand*（high / low / null / wormhole）: 地図の色分けに使う。
+- 値 *SecurityBand*（high / low / null / wormhole）: 地図の星系の色を決める（色分けはこれだけ）。
   - wormhole: 星系 ID が J-space の範囲（31000000〜31999999、Thera を含む）。セキュリティより先に見る。ADR 0004 で確かめた SDE の列には wormhole を示す列がないため、ID で決める。
   - それ以外は、SDE の生の値 s で決める: high は s ≥ 0.45、low は 0.0 < s < 0.45、null は s ≤ 0.0。（説明: ゲームでは 0.45 は 0.5 と、0.0 < s < 0.05 は 0.1 と表示されるので、表示の帯と同じになる）
   - 表示する数はドメインの外で書式にする。0 < s < 0.05 は 0.1 と表示し、−0.0 は表示しないので、ただの `toFixed(1)` は誤り。
@@ -186,8 +186,7 @@
 - `GangDetector`: 観測（キルメール・インテルなど）と前回のギャング一覧から、記憶時間内の共闘者・共出現者をつないで連結成分を作り、`minMembers` 以上の塊をギャングにする。前回のギャングとメンバーが重なれば ID を引き継いで更新し、星系が変われば ⚡`GangMoved`、新規・更新は ⚡`GangSighted`、期限切れは ⚡`GangExpired` を出す。結果は最後の目撃が新しい順に並べる。
 - `observationOfKill`（キルから観測を作る）: プレイヤーの攻撃者（NPC は数えない。味方も除く）をメンバーにし、その船の *ShipRole* のうち *Capability* に当たるものを構成にする。
 - `observationOfIntel`（インテルの目撃から観測を作る。出どころは `intel`）: 名前の出た人（味方と、所属の分からない人は除く）をメンバーにする。決まりは [gang-rules.md](gang-rules.md)。
-- ユースケース `GetActiveGangs`: `GangKillSource` から記憶時間内のキルを取り、`observationOfKill` で観測にする。ログインしていて連絡先が読めれば、本人のインテル（`GangIntelSource`。持ち主を指定してしか聞けない）を `observationOfIntel` で足す。味方（`GangFriendSource`）と本人はメンバーにしない。`GangDetector` で活動中のギャングを出して星系名と確からしさを付ける。取得に失敗したら失敗とする（「ギャングなし」にしない。API は 503）。
-  - 構成は、攻撃者（プレイヤー）の艦種から `GangShipSource` で group と *ShipRole* を引いて決める（`composition/` で Activity の `ShipGroupSource` と `ShipRoleClassifier` につなぐ）。引けなかった艦種は数えないので、構成が空でも「能力なし」とは言えない（画面は構成があるときだけ出し、「なし」とは書かない）。`cyno` は装備で決まるため、キルメールの艦種からは分からない。
+- 今はギャングを出す画面がない（地図の `Threats` 表示は廃止）。モデルは、これから作る Travel Watch と Hunting のために残す。
 
 ## Location（現在地）
 

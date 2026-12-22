@@ -11,7 +11,6 @@ import type { JumpBridgesApi } from "../../application/jump-bridges-api.port";
 import type { LocationApi } from "../../application/location-api.port";
 import type { MapApi } from "../../application/map-api.port";
 import type { SettingsApi } from "../../application/settings-api.port";
-import type { ThreatApi } from "../../application/threat-api.port";
 import type { UniverseSource } from "../../application/universe-source.port";
 import { ActivityApiProvider } from "../providers/activity-api.provider";
 import { AlertsProvider } from "../providers/alerts.provider";
@@ -25,7 +24,6 @@ import { JumpBridgesApiProvider } from "../providers/jump-bridges-api.provider";
 import { LocationApiProvider } from "../providers/location-api.provider";
 import { MapApiProvider } from "../providers/map-api.provider";
 import { SettingsApiProvider } from "../providers/settings-api.provider";
-import { ThreatApiProvider } from "../providers/threat-api.provider";
 import { UniverseSourceProvider } from "../providers/universe-source.provider";
 import { useLoginFailed } from "../hooks/use-login-failed.hook";
 import { AppPage } from "./app.page";
@@ -186,33 +184,6 @@ function fakeActivity() {
   };
 }
 
-function fakeThreat() {
-  return {
-    gangs: vi.fn<ThreatApi["gangs"]>(() =>
-      Promise.resolve({
-        kind: "ok",
-        value: {
-          gangs: [
-            {
-              id: "gang-1",
-              memberCount: 5,
-              memberIds: [1, 2, 3, 4, 5],
-              lastSystemId: 30000142,
-              lastSystemName: "Jita",
-              lastSeenAt: "2026-12-09T09:30:00.000Z",
-              lastSource: "killmail",
-              capabilities: ["interdictor"],
-              confidence: 0.9,
-              sightings: [],
-            },
-          ],
-          observedAt: "2026-12-09T09:35:00.000Z",
-        },
-      }),
-    ),
-  };
-}
-
 /** In Perimeter when `located`, else no answer to show (so no marker on the other specs' maps). */
 function fakeLocation(located = false) {
   return {
@@ -298,7 +269,6 @@ function show(
   jumpBridges: JumpBridgesApi = fakeJumpBridges(),
   diplomacy: DiplomacyApi = fakeDiplomacy(),
   activity: ActivityApi = fakeActivity(),
-  threat: ThreatApi = fakeThreat(),
   location: LocationApi = fakeLocation(),
 ) {
   render(<TestAppPage />, {
@@ -310,19 +280,17 @@ function show(
               <JumpBridgesApiProvider api={jumpBridges}>
                 <DiplomacyApiProvider api={diplomacy}>
                   <ActivityApiProvider api={activity}>
-                    <ThreatApiProvider api={threat}>
-                      <LocationApiProvider api={location}>
-                        <MapApiProvider api={api}>
-                          <UniverseSourceProvider source={source}>
-                            <IntelApiProvider api={intel}>
-                              <IntelLogsProvider {...noLogs}>
-                                <AlertsProvider {...noAlerts}>{children}</AlertsProvider>
-                              </IntelLogsProvider>
-                            </IntelApiProvider>
-                          </UniverseSourceProvider>
-                        </MapApiProvider>
-                      </LocationApiProvider>
-                    </ThreatApiProvider>
+                    <LocationApiProvider api={location}>
+                      <MapApiProvider api={api}>
+                        <UniverseSourceProvider source={source}>
+                          <IntelApiProvider api={intel}>
+                            <IntelLogsProvider {...noLogs}>
+                              <AlertsProvider {...noAlerts}>{children}</AlertsProvider>
+                            </IntelLogsProvider>
+                          </IntelApiProvider>
+                        </UniverseSourceProvider>
+                      </MapApiProvider>
+                    </LocationApiProvider>
                   </ActivityApiProvider>
                 </DiplomacyApiProvider>
               </JumpBridgesApiProvider>
@@ -401,7 +369,6 @@ describe("AppPage", () => {
       fakeJumpBridges(),
       fakeDiplomacy(),
       fakeActivity(),
-      fakeThreat(),
       location,
     );
     await screen.findByRole("img", { name: "Universe map" });
@@ -418,7 +385,6 @@ describe("AppPage", () => {
       fakeJumpBridges(),
       fakeDiplomacy(),
       fakeActivity(),
-      fakeThreat(),
       fakeLocation(true),
     );
     const map = await screen.findByRole("img", { name: "Universe map" });
@@ -450,7 +416,6 @@ describe("AppPage", () => {
       fakeJumpBridges(),
       fakeDiplomacy(),
       activity,
-      fakeThreat(),
       location,
     );
     await screen.findByRole("link", { name: "Log in again" });
@@ -483,7 +448,6 @@ describe("AppPage", () => {
       fakeJumpBridges(),
       fakeDiplomacy(),
       fakeActivity(),
-      fakeThreat(),
       location,
     );
     const map = await screen.findByRole("img", { name: "Universe map" });
@@ -894,97 +858,39 @@ describe("AppPage", () => {
     expect(auth.me).toHaveBeenCalledTimes(1);
   });
 
-  it("loads sovereignty only when switching to sovereignty mode and switches back to security", async () => {
+  it("loads sovereignty only once the dock is open, and always colours the dots by security", async () => {
     const diplomacy = fakeDiplomacy();
     show(fakeApi(), universeWithJita, fakeAuth(pilot), fakeJumpBridges(), diplomacy);
     const map = await screen.findByRole("img", { name: "Universe map" });
-
+    await screen.findByRole("button", { name: "Log out" });
     expect(diplomacy.sovereignty).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Security" }).getAttribute("aria-pressed")).toBe(
-      "true",
-    );
 
-    fireEvent.click(screen.getByRole("button", { name: "Sovereignty" }));
-    await waitFor(() => {
-      expect(map.querySelector("[class*=friendly]")?.getAttribute("d")).toBe("M100 200h0");
-    });
-    expect(map.querySelector("[class*=hostile]")?.getAttribute("d")).toBe("M120 200h0");
+    fireEvent.change(await searchBox(), { target: { value: "jita" } });
+    fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
+
+    const dock = await screen.findByRole("region", { name: "Selected system" });
+    expect(await within(dock).findByText("Sovereignty: friendly")).toBeTruthy();
     expect(diplomacy.sovereignty).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByRole("button", { name: "Security" }));
-    expect(map.querySelectorAll("path")).toHaveLength(4);
     expect(map.querySelector("[class*=high]")?.getAttribute("d")).toBe("M100 200h0M120 200h0");
   });
 
-  it("re-fetches sovereignty after logging out while in sovereignty mode", async () => {
+  it("asks who holds the system again after logging out", async () => {
     const diplomacy = fakeDiplomacy();
-    diplomacy.sovereignty
-      .mockResolvedValueOnce({
-        kind: "ok",
-        value: { systems: [{ systemId: 30000142, relation: "friendly" }], personalized: true },
-      })
-      .mockResolvedValueOnce({
-        kind: "ok",
-        value: { systems: [{ systemId: 30000142, relation: "neutral" }], personalized: false },
-      });
     show(fakeApi(), universeWithJita, fakeAuth(pilot), fakeJumpBridges(), diplomacy);
-    const map = await screen.findByRole("img", { name: "Universe map" });
-
-    // Wait for logged-in character before switching so characterId is settled.
+    await screen.findByRole("img", { name: "Universe map" });
     await screen.findByRole("button", { name: "Log out" });
-    fireEvent.click(screen.getByRole("button", { name: "Sovereignty" }));
-    await waitFor(() => {
-      expect(map.querySelector("[class*=friendly]")?.getAttribute("d")).toBe("M100 200h0");
-    });
+    fireEvent.change(await searchBox(), { target: { value: "jita" } });
+    fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
+    const dock = await screen.findByRole("region", { name: "Selected system" });
+    await within(dock).findByText("Sovereignty: friendly");
 
+    diplomacy.sovereignty.mockResolvedValue({
+      kind: "ok",
+      value: { systems: [{ systemId: 30000142, relation: "neutral" }], personalized: false },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Log out" }));
-    await waitFor(() => {
-      expect(map.querySelector("[class*=neutral]")?.getAttribute("d")).toBe("M100 200h0");
-    });
-    expect(map.querySelector("[class*=friendly]")?.getAttribute("d")).toBe("");
-  });
 
-  it("loads activity only when switching to activity mode and draws activity dot paths", async () => {
-    const activity = fakeActivity();
-    show(fakeApi(), universeWithJita, fakeAuth(), fakeJumpBridges(), fakeDiplomacy(), activity);
-    const map = await screen.findByRole("img", { name: "Universe map" });
-
-    expect(activity.systems).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: "Activity" }));
-    await waitFor(() => {
-      expect(map.querySelector("[class*=busy]")?.getAttribute("d")).toBe("M100 200h0");
-    });
-    expect(map.querySelector("[class*=flashpoint]")?.getAttribute("d")).toBe("M120 200h0");
-    expect(activity.systems).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByRole("button", { name: "Security" }));
-    expect(map.querySelectorAll("path")).toHaveLength(4);
-  });
-
-  it("loads threats only when switching to threats mode and draws active gang rings", async () => {
-    const threat = fakeThreat();
-    show(
-      fakeApi(),
-      universeWithJita,
-      fakeAuth(),
-      fakeJumpBridges(),
-      fakeDiplomacy(),
-      fakeActivity(),
-      threat,
-    );
-    const map = await screen.findByRole("img", { name: "Universe map" });
-
-    expect(threat.gangs).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: "Threats" }));
-    await waitFor(() => {
-      expect(map.querySelectorAll("[class*=gang-ring]")).toHaveLength(1);
-    });
-    expect(threat.gangs).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByRole("button", { name: "Security" }));
-    expect(map.querySelectorAll("[class*=gang-ring]")).toHaveLength(0);
-    expect(map.querySelectorAll("path")).toHaveLength(4);
+    expect(await screen.findByText("Sovereignty: claimed")).toBeTruthy();
+    expect(screen.queryByText("Sovereignty: friendly")).toBeNull();
   });
 });
