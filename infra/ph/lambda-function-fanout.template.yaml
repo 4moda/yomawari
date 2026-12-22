@@ -59,7 +59,9 @@ Resources:
       BatchSize: 1
       MaximumBatchingWindowInSeconds: 0
       ScalingConfig:
-        MaximumConcurrency: 2
+        # Over 100 connections, one message is split into one message per 100.
+        # 10 workers send to 1,000 connections at once; more connections wait in the queue.
+        MaximumConcurrency: 10
       FunctionResponseTypes: [ReportBatchItemFailures]
       Enabled: true
       Tags:

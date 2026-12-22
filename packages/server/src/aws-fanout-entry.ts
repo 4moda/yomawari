@@ -6,6 +6,7 @@ import {
   PostToConnectionCommand,
 } from "@aws-sdk/client-apigatewaymanagementapi";
 import { DynamoDBClient, QueryCommand, type AttributeValue } from "@aws-sdk/client-dynamodb";
+import { SendMessageCommand, SQSClient } from "@aws-sdk/client-sqs";
 import { toSessionId } from "@yomawari/shared/domain/identity/session.entity";
 import { socketBinding } from "./infrastructure/identity/socket-binding.client";
 import { createFanoutHandler, type FanoutConnection } from "./handler/killmail-fanout.handler";
@@ -34,19 +35,28 @@ export function buildFanout(env: NodeJS.ProcessEnv, now = Date.now) {
     region,
     endpoint: `https://${apiId}.execute-api.${region}.amazonaws.com/ws`,
   });
+  const queue = new SQSClient({ region });
+  const queueUrl = queueArn.replace(
+    /^arn:aws:sqs:([^:]+):([^:]+):/,
+    "https://sqs.$1.amazonaws.com/$2/",
+  );
   return createFanoutHandler(
     queueArn,
     {
       decode: decodeFanoutNotification,
-      async *pages() {
+      async pages(range) {
+        const pages: FanoutConnection[][] = [];
         let key: Record<string, AttributeValue> | undefined;
         do {
           const page = await db.send(
             new QueryCommand({
               TableName: `eve-yomawari-${phase}-table`,
               ConsistentRead: true,
-              KeyConditionExpression: "pk = :pk",
-              ExpressionAttributeValues: { ":pk": { S: "WS#CONNECTIONS" } },
+              KeyConditionExpression: range ? "pk = :pk AND sk BETWEEN :from AND :to" : "pk = :pk",
+              ExpressionAttributeValues: {
+                ":pk": { S: "WS#CONNECTIONS" },
+                ...(range && { ":from": { S: range.from }, ":to": { S: range.to } }),
+              },
               Limit: 100,
               ExclusiveStartKey: key,
               Select: "SPECIFIC_ATTRIBUTES",
@@ -54,7 +64,7 @@ export function buildFanout(env: NodeJS.ProcessEnv, now = Date.now) {
               ExpressionAttributeNames: { "#s": "session", "#b": "binding" },
             }),
           );
-          yield (page.Items ?? []).map((row): FanoutConnection => {
+          const connections = (page.Items ?? []).map((row): FanoutConnection => {
             const id = row.sk?.S,
               hash = row.session?.S,
               binding = row.binding?.S,
@@ -70,8 +80,23 @@ export function buildFanout(env: NodeJS.ProcessEnv, now = Date.now) {
               throw new Error("Invalid presence");
             return { id, hash, binding, expiresAt };
           });
+          if (connections.length > 0) pages.push(connections);
           key = page.LastEvaluatedKey;
         } while (key);
+        return pages;
+      },
+      async enqueue(body, { from, to }) {
+        // The body stays a plain notification, so the receiver validates it like the original.
+        await queue.send(
+          new SendMessageCommand({
+            QueueUrl: queueUrl,
+            MessageBody: Buffer.from(body).toString(),
+            MessageAttributes: {
+              from: { DataType: "String", StringValue: from },
+              to: { DataType: "String", StringValue: to },
+            },
+          }),
+        );
       },
       async eligible(connection) {
         const live = await store.session(toSessionId(connection.hash));
