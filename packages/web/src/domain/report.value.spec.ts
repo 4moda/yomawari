@@ -240,17 +240,20 @@ describe("enemySighting", () => {
   });
 
   it("treats omitted friendly flag as non-friendly", () => {
+    const pilot: { readonly characterId: number; readonly friendly?: boolean } = {
+      characterId: 10,
+    };
     expect(
       enemySighting({
         playerCount: 1,
         friendlyCount: 0,
         ships: [ship(587, "Rifter", 1, 0)],
-        pilots: [{ characterId: 10 }],
+        pilots: [pilot],
       }),
     ).toEqual({
       count: 1,
       ships: [{ shipTypeId: 587, shipGroupId: 541, shipName: "Rifter", count: 1 }],
-      pilots: [{ characterId: 10 }],
+      pilots: [pilot],
     });
   });
 });
