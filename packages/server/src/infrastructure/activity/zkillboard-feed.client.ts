@@ -25,7 +25,7 @@ export class ZkillboardFeedClient implements FeedSource {
 
   async readSequence(): Promise<number> {
     const body = await this.get("sequence.json");
-    if (body === null) throw new FeedSourceError("zKillboard has no sequence.json", 404);
+    if (body === null) throw new FeedSourceError("zKillboard has no sequence.json", "missing");
     return sequenceSchema.parse(JSON.parse(body)).sequence;
   }
 
@@ -63,14 +63,25 @@ export class ZkillboardFeedClient implements FeedSource {
     });
     if (response.status === 404) return null;
     if (!response.ok) {
+      if (response.status === 403 || response.status === 429) {
+        throw new FeedSourceError(
+          "zKillboard blocked the live feed",
+          "rateLimited",
+          parseRetryAfterMs(response.headers.get("retry-after")),
+        );
+      }
       throw new FeedSourceError(
-        response.status === 403 || response.status === 429
-          ? "zKillboard blocked the live feed"
-          : "zKillboard could not serve the live feed",
-        response.status,
-        Number(response.headers.get("retry-after")) || 0,
+        "zKillboard could not serve the live feed",
+        "failed",
+        0,
+        response.status >= 500,
       );
     }
     return response.text();
   }
+}
+
+function parseRetryAfterMs(header: string | null): number {
+  const seconds = Number(header);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0;
 }

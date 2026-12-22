@@ -61,19 +61,76 @@ describe("persistent Feed read budget", () => {
     await expect(reader().readFile(123)).resolves.toBe("missing");
   });
 
-  it.each([403, 429])(
-    "persists the %i Retry-After floor before returning the error",
-    async (status) => {
-      const { reader, source, advance } = setup();
-      source.readFile.mockRejectedValueOnce(new FeedSourceError("blocked", status, 7_200));
-      await expect(reader().readFile(123)).rejects.toHaveProperty("status", status);
-      advance(7_199_999);
-      await expect(reader().readFile(123)).rejects.toHaveProperty("retryAtMs");
-      expect(source.readFile).toHaveBeenCalledTimes(1);
-      advance(1);
-      await expect(reader().readFile(123)).resolves.toBe("missing");
-    },
-  );
+  it("persists the Retry-After floor before returning a rateLimited error", async () => {
+    const { reader, source, advance } = setup();
+    source.readFile.mockRejectedValueOnce(new FeedSourceError("blocked", "rateLimited", 7_200_000));
+    await expect(reader().readFile(123)).rejects.toMatchObject({ kind: "rateLimited" });
+    advance(7_199_999);
+    await expect(reader().readFile(123)).rejects.toHaveProperty("retryAtMs");
+    expect(source.readFile).toHaveBeenCalledTimes(1);
+    advance(1);
+    await expect(reader().readFile(123)).resolves.toBe("missing");
+  });
+
+  it.each([
+    { label: "missing Retry-After", retryAfterMs: 0, waitMs: 60 * 60_000 },
+    { label: "over-cap Retry-After", retryAfterMs: 9_999_999_000, waitMs: 24 * 60 * 60_000 },
+  ])("clamps $label across fresh readers", async ({ retryAfterMs, waitMs }) => {
+    const { reader, source, advance } = setup();
+    source.readFile.mockRejectedValueOnce(
+      new FeedSourceError("blocked", "rateLimited", retryAfterMs),
+    );
+    await expect(reader().readFile(123)).rejects.toMatchObject({ kind: "rateLimited" });
+    advance(waitMs - 1);
+    await expect(reader().readFile(123)).rejects.toHaveProperty("retryAtMs");
+    expect(source.readFile).toHaveBeenCalledTimes(1);
+    advance(1);
+    await expect(reader().readFile(123)).resolves.toBe("missing");
+  });
+
+  it("never shortens an existing block when a shorter rate-limit response arrives", async () => {
+    const { reader, source, budget, advance } = setup();
+    const base = Date.parse("2026-01-01T00:00:00Z");
+    await budget.compareAndSet(null, {
+      revision: "initial",
+      state: {
+        lastRequestMs: base - 2 * 60 * 60_000,
+        sequenceAskedMs: 0,
+        missesMs: [],
+        blockedUntilMs: base + 3 * 60 * 60_000,
+        pendingUntilMs: 0,
+      },
+    });
+    advance(3 * 60 * 60_000);
+    source.readFile.mockRejectedValueOnce(new FeedSourceError("blocked", "rateLimited", 0));
+    await expect(reader().readFile(123)).rejects.toMatchObject({ kind: "rateLimited" });
+    expect((await budget.load())?.state.blockedUntilMs).toBe(base + 4 * 60 * 60_000);
+  });
+
+  it("records a missing head-info response in the miss budget", async () => {
+    const { reader, source, budget, advance } = setup();
+    source.readSequence.mockRejectedValueOnce(new FeedSourceError("missing", "missing"));
+    await expect(reader().readSequence()).rejects.toMatchObject({ kind: "missing" });
+    expect((await budget.load())?.state.missesMs).toHaveLength(1);
+    expect((await budget.load())?.state.hour?.misses).toBe(1);
+    advance(5_999);
+    await expect(reader().readFile(123)).rejects.toHaveProperty("retryAtMs");
+    advance(1);
+    await expect(reader().readFile(123)).resolves.toBe("missing");
+  });
+
+  it("keeps the claim fenced when settling loses the revision after a response", async () => {
+    const { reader, source, budget, advance } = setup();
+    const compareAndSet = budget.compareAndSet.bind(budget);
+    vi.spyOn(budget, "compareAndSet")
+      .mockImplementationOnce(compareAndSet)
+      .mockResolvedValueOnce(false);
+    await expect(reader().readFile(123)).rejects.toThrow("Feed request claim is no longer current");
+    advance(60_000);
+    await expect(reader().readFile(123)).rejects.toHaveProperty("retryAtMs");
+    expect(source.readFile).toHaveBeenCalledTimes(1);
+    expect((await budget.load())?.state.pendingUntilMs).toBeGreaterThan(0);
+  });
 
   it("leaves the durable claim fenced when a crash loses the response bookkeeping", async () => {
     const { reader, source, budget, advance } = setup();

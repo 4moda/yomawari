@@ -636,3 +636,59 @@ describe("R2Z2 feed with fake HTTP", () => {
     expect(s.feed.historySince()).toEqual(new Date(START - MINUTE));
   });
 });
+
+describe("ZkillboardFeedClient HTTP translation", () => {
+  it("distinguishes a missing killmail file from missing head info", async () => {
+    const client = new ZkillboardFeedClient(() =>
+      Promise.resolve(new Response("not found", { status: 404 })),
+    );
+    await expect(client.readFile(100)).resolves.toBe("missing");
+    await expect(client.readSequence()).rejects.toMatchObject({
+      message: "zKillboard has no sequence.json",
+      kind: "missing",
+      retryAfterMs: 0,
+      retryable: false,
+    });
+  });
+
+  it.each([
+    { status: 403, header: null, expectedMs: 0 },
+    { status: 429, header: null, expectedMs: 0 },
+    { status: 429, header: "7200", expectedMs: 7_200_000 },
+    { status: 429, header: "-5", expectedMs: 0 },
+    { status: 429, header: "not-a-number", expectedMs: 0 },
+    { status: 429, header: "1e309", expectedMs: 0 },
+    { status: 429, header: "9999999", expectedMs: 9_999_999_000 },
+  ])(
+    "translates $status with Retry-After=$header into rateLimited",
+    async ({ status, header, expectedMs }) => {
+      const headers = header === null ? undefined : { "Retry-After": header };
+      const client = new ZkillboardFeedClient(() =>
+        Promise.resolve(new Response("blocked", { status, ...(headers ? { headers } : {}) })),
+      );
+      await expect(client.readFile(100)).rejects.toMatchObject({
+        message: "zKillboard blocked the live feed",
+        kind: "rateLimited",
+        retryAfterMs: expectedMs,
+        retryable: false,
+      });
+    },
+  );
+
+  it.each([
+    { status: 500, retryable: true },
+    { status: 502, retryable: true },
+    { status: 400, retryable: false },
+    { status: 410, retryable: false },
+  ])("translates $status into failed (retryable: $retryable)", async ({ status, retryable }) => {
+    const client = new ZkillboardFeedClient(() =>
+      Promise.resolve(new Response("error", { status })),
+    );
+    await expect(client.readFile(100)).rejects.toMatchObject({
+      message: "zKillboard could not serve the live feed",
+      kind: "failed",
+      retryAfterMs: 0,
+      retryable,
+    });
+  });
+});

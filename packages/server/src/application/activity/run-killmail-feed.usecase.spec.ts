@@ -1,8 +1,13 @@
 import { createKillmail } from "@yomawari/shared/domain/activity/killmail.entity";
 import { describe, expect, it, vi } from "vitest";
-import type { FeedState } from "./killmail-feed.port";
+import { FeedSourceError, type FeedPosition, type FeedState } from "./killmail-feed.port";
 import { PrepareKillmailFiles } from "./prepare-killmail-files.usecase";
-import { FEED_RETENTION_MS, RunKillmailFeed } from "./run-killmail-feed.usecase";
+import {
+  FEED_BLOCKED_WAIT_MS,
+  FEED_RETENTION_MS,
+  FEED_SEQUENCE_GAP_MS,
+  RunKillmailFeed,
+} from "./run-killmail-feed.usecase";
 
 function feedState(commit: FeedState["commit"], blockedUntilMs = () => 0): FeedState {
   return {
@@ -125,4 +130,107 @@ describe("RunKillmailFeed", () => {
       }
     },
   );
+
+  it("does not ask sequence.json when saving the pre-request reservation fails", async () => {
+    const now = 10_000_000;
+    const state = feedState(vi.fn());
+    vi.spyOn(state, "markSequenceAsked").mockImplementationOnce(() => {
+      throw new Error("cannot write reservation");
+    });
+    const source = { readSequence: vi.fn(), readFile: vi.fn() };
+    const feed = new RunKillmailFeed(source, state, { publish: vi.fn() }, () => new Date(now));
+
+    await expect(feed.step()).rejects.toThrow("cannot write reservation");
+    expect(source.readSequence).not.toHaveBeenCalled();
+  });
+
+  it("preserves a persisted rate-limit deadline across restart and holds it in memory if saving fails", async () => {
+    const now = 10_000_000;
+    let blockedUntil = 0;
+    const state: FeedState = {
+      ...feedState(vi.fn(), () => blockedUntil),
+      block: vi.fn((untilMs: number) => {
+        blockedUntil = untilMs;
+      }),
+    };
+    const source = {
+      readSequence: vi.fn().mockRejectedValueOnce(new FeedSourceError("blocked", "rateLimited", 0)),
+      readFile: vi.fn(),
+    };
+    const feed = new RunKillmailFeed(source, state, { publish: vi.fn() }, () => new Date(now));
+
+    await expect(feed.step()).rejects.toMatchObject({ kind: "rateLimited" });
+    expect(blockedUntil).toBe(now + FEED_BLOCKED_WAIT_MS);
+
+    const restarted = new RunKillmailFeed(source, state, { publish: vi.fn() }, () => new Date(now));
+    expect(restarted.blockedUntil()).toEqual(new Date(now + FEED_BLOCKED_WAIT_MS));
+    await expect(restarted.step()).resolves.toBe(60_000);
+    expect(source.readSequence).toHaveBeenCalledTimes(1);
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const unsavedState: FeedState = {
+      ...feedState(vi.fn()),
+      block: vi.fn(() => {
+        throw new Error("disk full");
+      }),
+    };
+    const unsavedSource = {
+      readSequence: vi
+        .fn()
+        .mockRejectedValueOnce(new FeedSourceError("blocked", "rateLimited", 9_999_999_000)),
+      readFile: vi.fn(),
+    };
+    const unsavedFeed = new RunKillmailFeed(
+      unsavedSource,
+      unsavedState,
+      { publish: vi.fn() },
+      () => new Date(now),
+    );
+    await expect(unsavedFeed.step()).rejects.toMatchObject({ kind: "rateLimited" });
+    expect(unsavedFeed.blockedUntil()).toEqual(new Date(now + 24 * 60 * 60 * 1000));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("disk full"));
+  });
+
+  it("keeps the sequence cooldown after a response-save failure across restart", async () => {
+    let now = 10_000_000;
+    let savedPosition: FeedPosition | null = null;
+    let sequenceAskedMs = 0;
+    const state: FeedState = {
+      ...feedState(
+        vi.fn((position) => {
+          savedPosition = position;
+          return undefined;
+        }),
+      ),
+      position: () => savedPosition,
+      sequenceAskedMs: () => sequenceAskedMs,
+      markSequenceAsked: (atMs) => {
+        sequenceAskedMs = atMs;
+      },
+    };
+    const source = {
+      readSequence: vi.fn().mockResolvedValue(100),
+      readFile: vi.fn().mockResolvedValue("missing" as const),
+    };
+    const feed = new RunKillmailFeed(source, state, { publish: vi.fn() }, () => new Date(now));
+    // Step 1: initial sequence.json; step 2: missing 100 schedules checkHead.
+    now += await feed.step();
+    now += FEED_SEQUENCE_GAP_MS;
+    now += await feed.step();
+    expect(source.readSequence).toHaveBeenCalledTimes(1);
+
+    // Step 3: sequence.json reservation succeeds, then cursor commit fails.
+    vi.spyOn(state, "commit").mockImplementationOnce(() => {
+      throw new Error("commit failed");
+    });
+    await expect(feed.step()).rejects.toThrow("commit failed");
+    expect(sequenceAskedMs).toBe(now);
+    expect(source.readSequence).toHaveBeenCalledTimes(2);
+
+    // Restart sees checkHead=true, respects sequence cooldown, and backfills instead.
+    const restarted = new RunKillmailFeed(source, state, { publish: vi.fn() }, () => new Date(now));
+    await expect(restarted.step()).resolves.toBe(500);
+    expect(source.readSequence).toHaveBeenCalledTimes(2);
+    expect(source.readFile).toHaveBeenLastCalledWith(99);
+  });
 });

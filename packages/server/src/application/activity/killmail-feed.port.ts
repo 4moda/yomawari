@@ -79,11 +79,16 @@ export interface FeedEvents {
   ): void | Promise<void>;
 }
 
+export type FeedSourceFailureKind = "missing" | "rateLimited" | "failed";
+
 export class FeedSourceError extends Error {
   constructor(
     message: string,
-    readonly status: number,
-    readonly retryAfterSeconds = 0,
+    readonly kind: FeedSourceFailureKind,
+    /** Server-requested pause in milliseconds (only meaningful when rate-limited). */
+    readonly retryAfterMs = 0,
+    /** Whether repeating the same request may succeed later (e.g. upstream server errors). */
+    readonly retryable = false,
   ) {
     super(message);
   }

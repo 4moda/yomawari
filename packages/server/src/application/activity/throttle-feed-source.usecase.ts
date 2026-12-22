@@ -5,16 +5,14 @@ import {
 } from "./feed-read-budget.port";
 import { FeedSourceError, type FeedFile, type FeedSource } from "./killmail-feed.port";
 import {
-  FEED_AFTER_MISS_MS,
-  FEED_BLOCKED_WAIT_MS,
-  FEED_MAX_RETRY_AFTER_SECONDS,
-  FEED_MISSES_PER_MINUTE,
+  FEED_MAX_RETRY_AFTER_MS,
   FEED_REQUEST_GAP_MS,
-  FEED_SEQUENCE_GAP_MS,
-} from "./run-killmail-feed.usecase";
+  scheduleFeedRead,
+  type FeedReadOutcome,
+  type FeedReadScheduleState,
+} from "./schedule-feed-read.usecase";
 
-const MINUTE_MS = 60_000;
-const HOUR_MS = 60 * MINUTE_MS;
+const HOUR_MS = 60 * 60_000;
 // Covers the bounded claim write and HTTP timeout.
 const IN_FLIGHT_MS = 15_000;
 const INITIAL: FeedReadBudgetState = {
@@ -24,6 +22,30 @@ const INITIAL: FeedReadBudgetState = {
   blockedUntilMs: 0,
   pendingUntilMs: 0,
 };
+
+function toScheduleState(budget: FeedReadBudgetState): FeedReadScheduleState {
+  return {
+    next: null,
+    head: 0,
+    misses: 0,
+    skipped: 0,
+    failures: 0,
+    tipRetryAtMs: 0,
+    checkHead: false,
+    blockedUntilMs: budget.blockedUntilMs,
+    lastRequestMs: budget.lastRequestMs,
+    sequenceAskedMs: budget.sequenceAskedMs,
+    missesMs: budget.missesMs,
+    pendingUntilMs: budget.pendingUntilMs,
+  };
+}
+
+function outcomeOfError(error: FeedSourceError): FeedReadOutcome {
+  if (error.kind === "missing") return { kind: "missing" };
+  if (error.kind === "rateLimited")
+    return { kind: "rateLimited", retryAfterMs: error.retryAfterMs };
+  return { kind: "failed" };
+}
 
 /**
  * Check before an upstream read, not afterwards. A crash while the request is in
@@ -66,18 +88,12 @@ export class ThrottleFeedSource implements FeedSource {
       before.hour && before.hour.startMs >= startMs
         ? before.hour
         : { startMs, misses: 0, sequenceRequests: 0 };
-    const missesMs = before.missesMs.filter((ms) => ms > now - MINUTE_MS);
-    const retryAtMs = Math.max(
-      before.pendingUntilMs,
-      before.blockedUntilMs,
-      before.lastRequestMs + FEED_REQUEST_GAP_MS,
-      (missesMs.at(-1) ?? 0) + FEED_AFTER_MISS_MS,
-      missesMs.length >= FEED_MISSES_PER_MINUTE ? (missesMs[0] ?? 0) + MINUTE_MS : 0,
-      sequence ? before.sequenceAskedMs + FEED_SEQUENCE_GAP_MS : 0,
+    const checked = scheduleFeedRead(now, toScheduleState(before), { kind: "idle", sequence });
+    const hourlyRetryAtMs =
       hour.startMs > startMs || hour.misses >= 49 || (sequence && hour.sequenceRequests >= 9)
         ? hour.startMs + HOUR_MS
-        : 0,
-    );
+        : 0;
+    const retryAtMs = Math.max(checked.nextAllowedAtMs, hourlyRetryAtMs);
     if (retryAtMs > now) throw new FeedReadDeferred(retryAtMs);
 
     const revision = this.revision();
@@ -85,11 +101,11 @@ export class ThrottleFeedSource implements FeedSource {
       ...before,
       lastRequestMs: now,
       sequenceAskedMs: sequence ? now : before.sequenceAskedMs,
-      missesMs,
+      missesMs: checked.state.missesMs,
       hour: { ...hour, sequenceRequests: hour.sequenceRequests + (sequence ? 1 : 0) },
       // If a response cannot be classified after starting a request, the actual
       // Retry-After is unknown. Honor the shared reader's largest supported value.
-      pendingUntilMs: now + FEED_MAX_RETRY_AFTER_SECONDS * 1000 + IN_FLIGHT_MS,
+      pendingUntilMs: now + FEED_MAX_RETRY_AFTER_MS + IN_FLIGHT_MS,
     };
     if (!(await this.budget.compareAndSet(saved?.revision ?? null, { revision, state: claimed })))
       throw new FeedReadDeferred(now + FEED_REQUEST_GAP_MS);
@@ -99,10 +115,12 @@ export class ThrottleFeedSource implements FeedSource {
       result = await ask();
     } catch (error) {
       if (error instanceof FeedSourceError)
-        await this.settle(revision, claimed, sequence, error.status === 404, error);
+        await this.settle(revision, claimed, sequence, outcomeOfError(error));
       throw error;
     }
-    await this.settle(revision, claimed, sequence, isMiss(result));
+    await this.settle(revision, claimed, sequence, {
+      kind: isMiss(result) ? "missing" : "ok",
+    });
     return result;
   }
 
@@ -110,8 +128,7 @@ export class ThrottleFeedSource implements FeedSource {
     revision: string,
     claimed: FeedReadBudgetState,
     sequence: boolean,
-    missed: boolean,
-    response?: FeedSourceError,
+    outcome: FeedReadOutcome,
   ): Promise<void> {
     const now = Math.max(this.now(), claimed.lastRequestMs);
     const startMs = Math.floor(now / HOUR_MS) * HOUR_MS;
@@ -119,22 +136,15 @@ export class ThrottleFeedSource implements FeedSource {
       claimed.hour?.startMs === startMs
         ? claimed.hour
         : { startMs, misses: 0, sequenceRequests: sequence ? 1 : 0 };
-    const blocked = response?.status === 403 || response?.status === 429;
-    const blockedUntilMs = blocked
-      ? now +
-        Math.max(
-          FEED_BLOCKED_WAIT_MS,
-          Math.min(response.retryAfterSeconds, FEED_MAX_RETRY_AFTER_SECONDS) * 1000,
-        )
-      : claimed.blockedUntilMs;
+    const settled = scheduleFeedRead(now, toScheduleState(claimed), outcome);
     const state: FeedReadBudgetState = {
       ...claimed,
       lastRequestMs: now,
       sequenceAskedMs: sequence ? now : claimed.sequenceAskedMs,
-      blockedUntilMs,
+      blockedUntilMs: settled.state.blockedUntilMs,
       pendingUntilMs: 0,
-      missesMs: missed ? [...claimed.missesMs, now] : claimed.missesMs,
-      hour: { ...hour, misses: hour.misses + (missed ? 1 : 0) },
+      missesMs: settled.state.missesMs,
+      hour: { ...hour, misses: hour.misses + (outcome.kind === "missing" ? 1 : 0) },
     };
     if (!(await this.budget.compareAndSet(revision, { revision: this.revision(), state })))
       throw new Error("Feed request claim is no longer current.");
