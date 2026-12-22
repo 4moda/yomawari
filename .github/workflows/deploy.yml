@@ -698,7 +698,6 @@ jobs:
           template-file: infra/ph/apigateway-websocket-routes.template.yaml
           parameters-file: ${{ runner.temp }}/ws-routes.json
           create-tags: *ws-tags
-          output-keys: '["WebSocketStageName"]'
       - name: Apply fanout worker
         uses: ./.github/actions/apply-cloudformation-stack
         with:
@@ -784,9 +783,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    outputs:
-      distribution-id: ${{ fromJSON(steps.apply.outputs.stack-outputs).DistributionId }}
-      distribution-domain: ${{ fromJSON(steps.apply.outputs.stack-outputs).DistributionDomainName }}
     env:
       PHASE: ${{ needs.resolve.outputs.phase }}
       ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
@@ -900,7 +896,6 @@ jobs:
           fi
 
       - name: Deploy Web distribution
-        id: apply
         uses: ./.github/actions/apply-cloudformation-stack
         with:
           stack: eve-yomawari-${{ env.PHASE }}-cloudfront-distribution
@@ -910,7 +905,6 @@ jobs:
           parameters-file: ${{ runner.temp }}/web-parameters.json
           template-file: infra/ph/cloudfront-distribution.template.yaml
           create-tags: '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"${{ env.PHASE }}"}]'
-          output-keys: '["DistributionId","DistributionDomainName","WebOriginAccessControlId"]'
 
   dynamodb:
     name: Deploy data stores
