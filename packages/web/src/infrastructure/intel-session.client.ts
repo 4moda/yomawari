@@ -40,7 +40,7 @@ export function createIntelSession(
     currentOwner: (): number | null => state.owner,
 
     /** Applies a session update and returns true when the boundary changed and state was reset. */
-    setSession(session: AuthSession | null): boolean {
+    setSession: (session: AuthSession | null): boolean => {
       const next = nextIntelSession(state, session);
       if (next === null) return false;
       state = next;
@@ -70,7 +70,7 @@ export function createIntelSession(
     intelApi: {
       subscribeToProof: standings.subscribe,
       getProofRevision: standings.getRevision,
-      async reports(minutes, characterId) {
+      async reports(minutes, characterId?: number) {
         const expected = generation;
         if (characterId === undefined || !isCurrent(characterId, expected))
           return { kind: "error", code: "unauthorized" };

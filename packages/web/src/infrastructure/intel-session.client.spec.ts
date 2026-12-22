@@ -170,7 +170,7 @@ describe("createIntelSession", () => {
 
   it("never leaks delayed resolutions from an old session, even after switching away and back", async () => {
     const { standings, localIntel } = makeDoubles();
-    const oldIngest = deferred<void>();
+    const oldIngest = deferred<undefined>();
     const oldReports = deferred<IntelReportsResponse>();
     localIntel.ingest.mockReturnValueOnce(oldIngest.promise);
     localIntel.reports.mockReturnValueOnce(oldReports.promise);
@@ -185,7 +185,7 @@ describe("createIntelSession", () => {
     intelSession.setSession(makeSession({ characterId: 2, characterName: "Example Two" }));
     intelSession.setSession(first);
 
-    oldIngest.resolve();
+    oldIngest.resolve(undefined);
     oldReports.resolve(makeReports("2026-12-22T00:00:01.000Z"));
 
     expect(await pendingIngest).toEqual({ kind: "error", code: "unauthorized" });
@@ -194,7 +194,7 @@ describe("createIntelSession", () => {
 
   it("maps delayed rejections after session change to unauthorized and current errors to internal", async () => {
     const { standings, localIntel } = makeDoubles();
-    const staleIngest = deferred<void>();
+    const staleIngest = deferred<undefined>();
     const staleReports = deferred<IntelReportsResponse>();
     localIntel.ingest
       .mockReturnValueOnce(staleIngest.promise)
@@ -229,9 +229,8 @@ describe("createIntelSession", () => {
 
   it("integrates with LocalStandingClient and LocalIntelClient across session transitions", async () => {
     const standings = new LocalStandingClient();
-    let intelSession!: ReturnType<typeof createIntelSession>;
     const localIntel = new LocalIntelClient(() => intelSession.currentOwner(), standings);
-    intelSession = createIntelSession(standings, localIntel);
+    const intelSession = createIntelSession(standings, localIntel);
 
     const first = makeSession();
     intelSession.setSession(first);
