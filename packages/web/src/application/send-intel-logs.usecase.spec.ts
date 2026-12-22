@@ -1,9 +1,7 @@
-// @vitest-environment node
-// jsdom's Blob cannot give its bytes; Node's can, as a browser's does.
 import type { IngestEventDto } from "@yomawari/shared/ingest";
 import { describe, expect, it, vi } from "vitest";
 import type { IngestApi } from "./ingest-api.port";
-import type { LogFolder } from "./log-folder.port";
+import type { LogFile, LogFolder } from "./log-folder.port";
 import { IntelLogSender, LIST_EVERY_MS } from "./send-intel-logs.usecase";
 
 const NOW = new Date("2026-12-14T12:00:00Z");
@@ -16,10 +14,32 @@ const line = (seconds: number, text: string) => {
   return `\uFEFF[ ${stamp} ] Some Pilot > ${text}\r\n`;
 };
 
+function textFile(content: string): LogFile {
+  return {
+    size: content.length,
+    hasPartialChar: false,
+    readRange: ({ start = 0, maxBytes, fromEnd = false, completeLines = false } = {}) => {
+      const lower = Math.min(start, content.length);
+      const startOffset =
+        fromEnd && maxBytes !== undefined ? Math.max(lower, content.length - maxBytes) : lower;
+      const endOffset =
+        !fromEnd && maxBytes !== undefined
+          ? Math.min(content.length, startOffset + maxBytes)
+          : content.length;
+      const raw = content.slice(startOffset, endOffset);
+      const taken = completeLines ? raw.lastIndexOf("\n") + 1 : raw.length;
+      return Promise.resolve({
+        text: raw.slice(0, taken),
+        startOffset,
+        nextOffset: startOffset + taken,
+        skippedStart: startOffset > lower,
+      });
+    },
+  };
+}
+
 function setUp(files: Record<string, string>) {
-  const read = vi.fn<LogFolder["read"]>((name) =>
-    Promise.resolve(new Blob([Buffer.from(files[name] ?? "", "utf16le")])),
-  );
+  const open = vi.fn<LogFolder["open"]>((name) => Promise.resolve(textFile(files[name] ?? "")));
   const fileNames = vi.fn(() => Promise.resolve(Object.keys(files)));
   const mayRead = vi.fn(() => Promise.resolve(true));
   const folder: LogFolder = {
@@ -27,7 +47,7 @@ function setUp(files: Record<string, string>) {
     mayRead,
     askToRead: () => Promise.resolve(true),
     fileNames,
-    read,
+    open,
   };
   const posted: IngestEventDto[][] = [];
   const post = vi.fn<IngestApi["post"]>((events) => {
@@ -47,7 +67,7 @@ function setUp(files: Record<string, string>) {
   };
   const poll = (channels = ["north intel"]) => sender.poll(channels, 10);
   const texts = () => posted.map((batch) => batch.map(({ text }) => text));
-  return { read, post, poll, texts, posted, fileNames, mayRead, savedChannels, wait, sender };
+  return { open, post, poll, texts, posted, fileNames, mayRead, savedChannels, wait, sender };
 }
 
 describe("IntelLogSender", () => {
@@ -82,7 +102,7 @@ describe("IntelLogSender", () => {
     const local = "Local_20261214_110000_91000001.txt";
     const odd = "Odd_20261214_110000_91000001.txt";
     const corp = "Corp_20261214_110000_91000001.txt";
-    const { poll, post, read } = setUp({
+    const { poll, post, open } = setUp({
       [local]: header("Local") + line(60, "a"),
       [odd]: header("ローカル") + line(60, "b"),
       [corp]: header("Corp") + line(60, "c"),
@@ -91,22 +111,22 @@ describe("IntelLogSender", () => {
     await poll(["Local", "ローカル", "North Intel"]);
 
     expect(post).not.toHaveBeenCalled();
-    expect(read.mock.calls.map(([name]) => name)).toEqual([odd, corp]);
+    expect(open.mock.calls.map(([name]) => name)).toEqual([odd, corp]);
   });
 
   it("does not open another character's log in a configured channel", async () => {
     const other = NORTH.replace("91000001", "91000002");
-    const { poll, read, post } = setUp({ [other]: header("North Intel") + line(60, "other") });
+    const { poll, open, post } = setUp({ [other]: header("North Intel") + line(60, "other") });
     await poll();
-    expect(read).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
     expect(post).not.toHaveBeenCalled();
   });
 
   it("discards a pending submission when its sender is replaced during a read", async () => {
     const file = header("North Intel") + line(60, "first");
-    const { read, post, sender } = setUp({ [NORTH]: file });
-    let finishRead!: (value: Blob) => void;
-    read.mockImplementationOnce(
+    const { open, post, sender } = setUp({ [NORTH]: file });
+    let finishRead!: (value: LogFile) => void;
+    open.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           finishRead = resolve;
@@ -115,24 +135,24 @@ describe("IntelLogSender", () => {
     let active = true;
     const poll = sender.poll(["North Intel"], 10, () => active);
     await vi.waitFor(() => {
-      expect(read).toHaveBeenCalled();
+      expect(open).toHaveBeenCalled();
     });
     active = false;
-    finishRead(new Blob([Buffer.from(file, "utf16le")]));
+    finishRead(textFile(file));
     await poll;
     expect(post).not.toHaveBeenCalled();
   });
 
   it("opens nothing without intel channels, or a file of an old session", async () => {
-    const { poll, read } = setUp({
+    const { poll, open } = setUp({
       [NORTH]: header("North Intel") + line(60, "a"),
       "North_Intel_20261201_110000_91000001.txt": header("North Intel"),
     });
 
     await poll([]);
-    expect(read).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
     await poll();
-    expect(read.mock.calls.every(([name]) => name === NORTH)).toBe(true);
+    expect(open.mock.calls.every(([name]) => name === NORTH)).toBe(true);
   });
 
   it("waits for the end of a line that may be half written", async () => {
@@ -160,6 +180,30 @@ describe("IntelLogSender", () => {
     await poll();
 
     expect(texts()).toEqual([["no break"]]);
+  });
+
+  it("re-reads from the beginning after truncation", async () => {
+    const files = { [NORTH]: header("North Intel") + line(60, "before") };
+    const { poll, texts } = setUp(files);
+    await poll();
+
+    files[NORTH] = header("North Intel") + line(5, "new");
+    await poll();
+
+    expect(texts()).toEqual([["before"], ["new"]]);
+  });
+
+  it("keeps the previous offset when a read fails mid-way", async () => {
+    const files = { [NORTH]: header("North Intel") + line(60, "first") };
+    const { poll, open, texts } = setUp(files);
+    await poll();
+
+    files[NORTH] += line(5, "second");
+    open.mockRejectedValueOnce(new Error("locked"));
+    await expect(poll()).resolves.toMatchObject({ problem: "read" });
+
+    await expect(poll()).resolves.toMatchObject({ problem: null });
+    expect(texts()).toEqual([["first"], ["second"]]);
   });
 
   it("sends at most 200 lines a request, in time order over the files", async () => {
@@ -242,8 +286,8 @@ describe("IntelLogSender", () => {
   });
 
   it("reads a file again at the next poll after a failed read", async () => {
-    const { poll, read, texts } = setUp({ [NORTH]: header("North Intel") + line(60, "a") });
-    read.mockRejectedValueOnce(new Error("being written"));
+    const { poll, open, texts } = setUp({ [NORTH]: header("North Intel") + line(60, "a") });
+    open.mockRejectedValueOnce(new Error("being written"));
 
     await expect(poll()).resolves.toMatchObject({ problem: "read" });
     await poll();
@@ -347,8 +391,8 @@ describe("IntelLogSender", () => {
   });
 
   it("says when the folder may no longer be read", async () => {
-    const { poll, read, mayRead } = setUp({ [NORTH]: header("North Intel") });
-    read.mockRejectedValue(new DOMException("revoked", "NotAllowedError"));
+    const { poll, open, mayRead } = setUp({ [NORTH]: header("North Intel") });
+    open.mockRejectedValue(new DOMException("revoked", "NotAllowedError"));
     mayRead.mockResolvedValue(false);
 
     await expect(poll()).resolves.toMatchObject({ problem: "permission" });

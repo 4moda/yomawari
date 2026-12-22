@@ -5,7 +5,6 @@ import {
   selectLocalLog,
   type LocalMove,
 } from "../domain/chat-log.service";
-import { decodeLog } from "./list-chat-channels.usecase";
 import type { LogFolder } from "./log-folder.port";
 
 const HEADER_BYTES = 4096;
@@ -60,20 +59,18 @@ async function read(
     if (!isActive()) return stale();
     if (newest === undefined) return { status: "missing" };
     if (ambiguous) return { status: "unrecognized" };
-    const file = await folder.read(newest.name);
-    const bytes = await file.slice(0, HEADER_BYTES).arrayBuffer();
-    const prefix = decodeLog(bytes.slice(0, bytes.byteLength & ~1));
+    const file = await folder.open(newest.name);
+    const { text: prefix } = await file.readRange({ start: 0, maxBytes: HEADER_BYTES });
     const candidates = [{ name: newest.name, headerPrefix: prefix }];
     const selected = selectLocalLog(candidates, characterId);
     if (selected === null) return { status: count > 1 ? "unrecognized" : "missing" };
     if (prelisted && !matchesListener(prefix, prelisted.listener))
       return { status: "unrecognized" };
     if (!isActive()) return stale();
-    if (file.size % 2 !== 0) return { status: "unrecognized" };
-    const end = file.size;
-    const start = Math.max(0, end - TAIL_BYTES);
-    let tail = decodeLog(await file.slice(start, end).arrayBuffer());
-    if (start > 0) {
+    if (file.hasPartialChar) return { status: "unrecognized" };
+    const range = await file.readRange({ maxBytes: TAIL_BYTES, fromEnd: true });
+    let tail = range.text;
+    if (range.skippedStart) {
       const delimiter = tail.indexOf("\n");
       if (delimiter < 0) return { status: "unrecognized" };
       tail = tail.slice(delimiter + 1);

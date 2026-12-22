@@ -35,7 +35,7 @@ function fakeFolder(granted: boolean) {
     mayRead: () => Promise.resolve(granted),
     askToRead: () => Promise.resolve(true),
     fileNames: vi.fn<LogFolder["fileNames"]>(() => Promise.resolve([])),
-    read: vi.fn<LogFolder["read"]>(() => Promise.reject(new Error("being written"))),
+    open: vi.fn<LogFolder["open"]>(() => Promise.reject(new Error("being written"))),
   };
 }
 
@@ -117,7 +117,7 @@ describe("IntelLogsProvider", () => {
     expect(result.current.needsPermission).toBe(false);
     expect(result.current.report).toBeNull();
     expect(folder.fileNames).not.toHaveBeenCalled();
-    expect(folder.read).not.toHaveBeenCalled();
+    expect(folder.open).not.toHaveBeenCalled();
     expect(ticks.size).toBe(0);
   });
 
@@ -129,14 +129,14 @@ describe("IntelLogsProvider", () => {
 
     expect(result.current.needsPermission).toBe(false);
     expect(result.current.report).toEqual({ watching: [], sent: 0, problem: "read" });
-    expect(folder.read).toHaveBeenCalledTimes(1);
+    expect(folder.open).toHaveBeenCalledTimes(1);
     await act(async () => {
       ticks.forEach((tick) => {
         tick();
       });
       await Promise.resolve();
     });
-    expect(folder.read).toHaveBeenCalledTimes(2);
+    expect(folder.open).toHaveBeenCalledTimes(2);
 
     rerender(null);
     await act(async () => {});
@@ -170,13 +170,13 @@ describe("IntelLogsProvider", () => {
     rerender(null);
     await act(async () => {});
     expect(ticks.size).toBe(0);
-    const readsAtLogout = folder.read.mock.calls.length;
+    const readsAtLogout = folder.open.mock.calls.length;
     act(() => {
       ticks.forEach((tick) => {
         tick();
       });
     });
-    expect(folder.read).toHaveBeenCalledTimes(readsAtLogout);
+    expect(folder.open).toHaveBeenCalledTimes(readsAtLogout);
 
     rerender(91000002);
     await act(async () => {});

@@ -1,5 +1,5 @@
 import { get, set } from "idb-keyval";
-import type { LogFolder, LogFolders } from "../application/log-folder.port";
+import type { LogFile, LogFolder, LogFolders } from "../application/log-folder.port";
 
 const HANDLE_KEY = "yomawari.chatLogFolder";
 const READ = { mode: "read" } as const;
@@ -21,6 +21,46 @@ type PickerWindow = Window & {
   }) => Promise<DirectoryHandle>;
 };
 
+/** Decodes a part of a UTF-16LE log; byte order marks are kept so each code unit stays 2 bytes. */
+function decodeLog(bytes: ArrayBuffer): string {
+  return new TextDecoder("utf-16le", { ignoreBOM: true }).decode(bytes);
+}
+
+function toLogFile(file: Blob): LogFile {
+  const hasPartialChar = file.size % 2 !== 0;
+  const alignedEnd = file.size - (file.size % 2);
+  return {
+    size: file.size,
+    hasPartialChar,
+    async readRange(range = {}) {
+      const { start = 0, maxBytes, fromEnd = false, completeLines = false } = range;
+      if (!Number.isSafeInteger(start) || start < 0 || start % 2 !== 0) {
+        throw new RangeError(
+          `Log read offset must be a non-negative even byte offset: ${String(start)}`,
+        );
+      }
+      const lower = Math.min(start, alignedEnd);
+      const limit = maxBytes === undefined ? undefined : Math.max(0, Math.floor(maxBytes)) & ~1;
+      const startOffset =
+        fromEnd && limit !== undefined ? Math.max(lower, alignedEnd - limit) : lower;
+      const endOffset =
+        !fromEnd && limit !== undefined ? Math.min(alignedEnd, startOffset + limit) : alignedEnd;
+      const skippedStart = startOffset > lower;
+      if (endOffset <= startOffset) {
+        return { text: "", startOffset, nextOffset: startOffset, skippedStart };
+      }
+      const decoded = decodeLog(await file.slice(startOffset, endOffset).arrayBuffer());
+      const taken = completeLines ? decoded.lastIndexOf("\n") + 1 : decoded.length;
+      return {
+        text: decoded.slice(0, taken),
+        startOffset,
+        nextOffset: startOffset + taken * 2,
+        skippedStart,
+      };
+    },
+  };
+}
+
 function toLogFolder(handle: DirectoryHandle): LogFolder {
   return {
     name: handle.name,
@@ -31,7 +71,7 @@ function toLogFolder(handle: DirectoryHandle): LogFolder {
       for await (const name of handle.keys()) names.push(name);
       return names;
     },
-    read: async (fileName) => (await handle.getFileHandle(fileName)).getFile(),
+    open: async (fileName) => toLogFile(await (await handle.getFileHandle(fileName)).getFile()),
   };
 }
 
