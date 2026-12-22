@@ -110,3 +110,11 @@ test("CreateStage can tag only the pinned HTTP API's stage collection", () => {
   assert.deepEqual(stage.Metadata["cfn-lint"].config.ignore_checks, ["W3037"]);
   assert.equal(role.Resources.InfrastructureExecutionRole.Metadata?.["cfn-lint"], undefined);
 });
+
+test("infrastructure role exports the HTTP API bootstrap expiry only when opted in", () => {
+  assert.deepEqual(role.Outputs.HttpApiIdentityBootstrapExpiresAt.Value, {
+    "!If": ["CreateHttpIdentity", ref("HttpApiIdentityExpiresAt"), "disabled"],
+  });
+  assert.equal(role.Outputs.HttpApiIdentityBootstrapExpiresAt.Condition, undefined);
+  assert.equal(role.Outputs.ManagedHttpApiId.Condition, "HasHttpApiId");
+});
