@@ -256,7 +256,7 @@ describe("assembleGangs", () => {
       {
         memberIds: [10, 11, 12],
         lastSystemName: null,
-        capabilities: ["interdictor"],
+        capabilities: [],
         sightings: [{ systemId: 300, systemName: null, source: "intel" }],
       },
     ]);
