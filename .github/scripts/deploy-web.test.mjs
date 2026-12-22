@@ -57,7 +57,7 @@ async function prepare(overrides = {}) {
   }
 }
 
-test("Web staging reuses original checked bytes and a same-account common origin", () => {
+test("artifact only passes verified Web ZIP and digest without writing live Web origin", () => {
   assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
   assert.deepEqual(Object.keys(workflow.on.workflow_dispatch.inputs), ["phase", "release_tag"]);
   assert.deepEqual(JSON.parse(byName("Read artifact bucket").with["output-keys"]), [
@@ -65,20 +65,26 @@ test("Web staging reuses original checked bytes and a same-account common origin
     "WebOriginBucketName",
     "WebOriginBucketRegionalDomainName",
   ]);
-  const stage = byName("Stage Web files");
-  assert.equal(stage.if, undefined);
-  assert.equal(stage.uses, "./.github/actions/stage-web-origin");
-  assert.deepEqual(stage.with, {
-    "web-zip-file": "${{ runner.temp }}/deploy-artifact/web.zip",
-    "web-zip-sha256": "${{ steps.web.outputs.digest }}",
-    "web-bucket": "${{ steps.web.outputs.bucket }}",
-    "account-id": "${{ env.ACCOUNT }}",
-    phase: "${{ env.PHASE }}",
-  });
-  assert.ok(
-    artifact.steps.indexOf(stage) > artifact.steps.indexOf(byName("Verify stored receipt")),
+  assert.equal(byName("Stage Web files"), undefined);
+  assert.equal(
+    artifact.steps.find((s) => s.uses === "./.github/actions/stage-web-origin"),
+    undefined,
   );
-  assert.ok(artifact.steps.indexOf(stage) > artifact.steps.findIndex((s) => s.id === "bytes"));
+  assert.doesNotMatch(
+    JSON.stringify(artifact.steps),
+    /eve-common-web.*put-object|stage-web-origin/i,
+  );
+
+  const webArchive = byName("Pass verified Web ZIP to delivery");
+  assert.equal(webArchive.if, undefined);
+  assert.match(webArchive.uses, /^actions\/upload-artifact@/);
+  assert.equal(webArchive.with.path, "${{ runner.temp }}/deploy-artifact/web.zip");
+  assert.equal(webArchive.with["if-no-files-found"], "error");
+  assert.ok(
+    artifact.steps.indexOf(webArchive) > artifact.steps.indexOf(byName("Verify stored receipt")),
+  );
+  assert.ok(artifact.steps.indexOf(webArchive) > artifact.steps.findIndex((s) => s.id === "bytes"));
+
   const metadata = byName("Check Web origin");
   assert.equal(metadata.if, undefined);
   assert.match(metadata.run, /release-artifact-evidence\.py zip-sha256/);
@@ -88,14 +94,24 @@ test("Web staging reuses original checked bytes and a same-account common origin
     /WebOriginBucketRegionalDomainName == "eve-common-web\.s3\.ap-northeast-1\.amazonaws\.com"/,
   );
   assert.doesNotMatch(metadata.run, /aws |curl |yarn |npm /);
+  assert.equal(artifact.outputs["web-bucket"], "${{ steps.web.outputs.bucket }}");
   assert.equal(artifact.outputs["web-domain"], "${{ steps.web.outputs.domain }}");
+  assert.equal(artifact.outputs["web-zip-sha256"], "${{ steps.web.outputs.digest }}");
+  assert.equal(artifact.outputs["web-archive"], "${{ steps.web-archive.outputs.artifact-id }}");
 });
 
-test("both Phases use the same native CloudFront deploy path after staging", () => {
-  assert.deepEqual(web.needs, ["resolve", "authorize", "artifact", "http_identity", "websocket"]);
+test("both Phases stage Web files only after foundation, admission and required API checks", () => {
+  assert.deepEqual(web.needs, [
+    "resolve",
+    "authorize",
+    "artifact",
+    "foundation",
+    "http_identity",
+    "websocket",
+  ]);
   assert.match(web.if, /!cancelled\(\)/);
-  for (const job of ["resolve", "authorize", "artifact", "http_identity"]) {
-    assert.ok(web.if.includes(`needs.${job}.result == 'success'`));
+  for (const job of ["resolve", "authorize", "artifact", "foundation", "http_identity"]) {
+    assert.ok(web.if.includes(`needs.${job}.result == 'success'`), job);
   }
   assert.ok(web.if.includes("needs.websocket.result == 'success'"));
   assert.ok(
@@ -103,6 +119,27 @@ test("both Phases use the same native CloudFront deploy path after staging", () 
       "needs.authorize.outputs.websocket-api-id == '' && needs.websocket.result == 'skipped'",
     ),
   );
+  // admission is required transitively via http_identity (and websocket when pinned).
+  assert.ok(workflow.jobs.http_identity.needs.includes("admission"));
+
+  const download = web.steps.find((s) => s.name === "Download verified Web ZIP");
+  const stage = web.steps.find((s) => s.name === "Stage Web files");
+  const wsVerify = web.steps.findIndex((s) => s.name === "Verify protected WebSocket stage");
+  assert.match(download.uses, /^actions\/download-artifact@/);
+  assert.equal(download.with["artifact-ids"], "${{ needs.artifact.outputs.web-archive }}");
+  assert.equal(stage.if, undefined);
+  assert.equal(stage.uses, "./.github/actions/stage-web-origin");
+  assert.deepEqual(stage.with, {
+    "web-zip-file": "${{ runner.temp }}/web-archive/web.zip",
+    "web-zip-sha256": "${{ needs.artifact.outputs.web-zip-sha256 }}",
+    "web-bucket": "${{ needs.artifact.outputs.web-bucket }}",
+    "account-id": "${{ env.ACCOUNT }}",
+    phase: "${{ env.PHASE }}",
+  });
+  assert.ok(wsVerify < web.steps.indexOf(download));
+  assert.ok(web.steps.indexOf(download) < web.steps.indexOf(stage));
+  assert.ok(web.steps.indexOf(stage) < web.steps.indexOf(apply));
+
   assert.equal(web.outputs["active-websocket-api-id"], "${{ steps.transport.outputs.api-id }}");
   assert.equal(settings.env.HTTP_DOMAIN, "${{ needs.http_identity.outputs.domain }}");
   assert.equal(web.environment, "${{ needs.resolve.outputs.phase }}");
@@ -131,6 +168,42 @@ test("both Phases use the same native CloudFront deploy path after staging", () 
     JSON.stringify(web),
     /lambda invoke|route53|spaceship|s3api put|update-distribution|create-distribution|secret.*password/i,
   );
+});
+
+test("failed admission or foundation blocks every job that stages live Web origin", () => {
+  const jobsThatStageWeb = Object.entries(workflow.jobs)
+    .filter(([, job]) =>
+      job.steps.some((step) => step.uses === "./.github/actions/stage-web-origin"),
+    )
+    .map(([name]) => name);
+  assert.deepEqual(jobsThatStageWeb, ["cloudfront"]);
+
+  // Transitive reachability from prerequisite jobs to any Web-staging job.
+  const canReach = (start, failed) => {
+    const results = new Map();
+    for (const name of Object.keys(workflow.jobs)) {
+      results.set(name, name === failed ? "failure" : "success");
+    }
+    const check = (name) => {
+      if (results.get(name) === "failure") return false;
+      const job = workflow.jobs[name];
+      const needs = Array.isArray(job.needs) ? job.needs : job.needs ? [job.needs] : [];
+      for (const dep of needs) {
+        if (dep === failed) return false;
+        if (!check(dep)) return false;
+      }
+      return true;
+    };
+    return check(start);
+  };
+
+  for (const failed of ["admission", "foundation", "http_identity", "websocket"]) {
+    assert.equal(
+      canReach("cloudfront", failed),
+      false,
+      `cloudfront must not run when ${failed} fails`,
+    );
+  }
 });
 
 test(

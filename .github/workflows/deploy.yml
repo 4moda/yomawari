@@ -133,8 +133,11 @@ jobs:
       bucket: ${{ steps.bytes.outputs.bucket }}
       artifact-tag: ${{ steps.bytes.outputs.artifact-tag }}
       api-code-sha256: ${{ steps.bytes.outputs.api-code-sha256 }}
+      web-bucket: ${{ steps.web.outputs.bucket }}
       web-domain: ${{ steps.web.outputs.domain }}
+      web-zip-sha256: ${{ steps.web.outputs.digest }}
       api-archive: ${{ steps.archive.outputs.artifact-id }}
+      web-archive: ${{ steps.web-archive.outputs.artifact-id }}
     env:
       PHASE: ${{ needs.resolve.outputs.phase }}
       ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
@@ -521,14 +524,15 @@ jobs:
             "$RUNNER_TEMP/deploy-artifact/expected.json" "$RELEASE_TAG" "$RELEASE_COMMIT" web.zip)"
           printf 'digest=%s\nbucket=eve-common-web\ndomain=eve-common-web.s3.ap-northeast-1.amazonaws.com\n' "$digest" >>"$GITHUB_OUTPUT"
 
-      - name: Stage Web files
-        uses: ./.github/actions/stage-web-origin
+      - name: Pass verified Web ZIP to delivery
+        id: web-archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          web-zip-file: ${{ runner.temp }}/deploy-artifact/web.zip
-          web-zip-sha256: ${{ steps.web.outputs.digest }}
-          web-bucket: ${{ steps.web.outputs.bucket }}
-          account-id: ${{ env.ACCOUNT }}
-          phase: ${{ env.PHASE }}
+          name: web-origin-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/deploy-artifact/web.zip
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
 
   admission:
     name: Check API package offline
@@ -967,11 +971,12 @@ jobs:
 
   cloudfront:
     name: Deploy CloudFront
-    needs: [resolve, authorize, artifact, http_identity, websocket]
-    # An unpinned Phase stays HTTP-only; a failed pinned admission build must not promote.
+    needs: [resolve, authorize, artifact, foundation, http_identity, websocket]
+    # An unpinned Phase stays HTTP-only; a failed foundation, admission or pinned WebSocket check must not touch Web origin.
     if: >-
       ${{ !cancelled() && needs.resolve.result == 'success' && needs.authorize.result == 'success' &&
-          needs.artifact.result == 'success' && needs.http_identity.result == 'success' &&
+          needs.artifact.result == 'success' && needs.foundation.result == 'success' &&
+          needs.http_identity.result == 'success' &&
           (needs.websocket.result == 'success' || (needs.authorize.outputs.websocket-api-id == '' && needs.websocket.result == 'skipped')) }}
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
@@ -1062,6 +1067,27 @@ jobs:
           params="$RUNNER_TEMP/web-parameters.json"
           jq -e '. + [{ParameterKey:"EnableWebSocket",ParameterValue:"true"}]' "$params" >"$params.ws"
           mv "$params.ws" "$params"
+
+      - name: Download verified Web ZIP
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.artifact.outputs.web-archive }}
+          path: ${{ runner.temp }}/web-archive
+          merge-multiple: true
+
+      # Stage only after admission, foundation, HTTP identity and required WebSocket verification succeed.
+      # Assets are written first and entry points (map, index.html) last via conditional SHA-256/ETag writes.
+      # On partial failure, re-run this release: identical objects are skipped and remaining files are staged.
+      # If API promotion (function/version/http) fails after staging, re-dispatch the previous release tag
+      # to revert both entry points and assets to that matching release set.
+      - name: Stage Web files
+        uses: ./.github/actions/stage-web-origin
+        with:
+          web-zip-file: ${{ runner.temp }}/web-archive/web.zip
+          web-zip-sha256: ${{ needs.artifact.outputs.web-zip-sha256 }}
+          web-bucket: ${{ needs.artifact.outputs.web-bucket }}
+          account-id: ${{ env.ACCOUNT }}
+          phase: ${{ env.PHASE }}
 
       - name: Deploy Web distribution
         id: apply
