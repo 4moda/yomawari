@@ -189,6 +189,7 @@ describe("RunKillmailFeed", () => {
     await expect(unsavedFeed.step()).rejects.toMatchObject({ kind: "rateLimited" });
     expect(unsavedFeed.blockedUntil()).toEqual(new Date(now + 24 * 60 * 60 * 1000));
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("disk full"));
+    warn.mockRestore();
   });
 
   it("keeps the sequence cooldown after a response-save failure across restart", async () => {
@@ -197,7 +198,7 @@ describe("RunKillmailFeed", () => {
     let sequenceAskedMs = 0;
     const state: FeedState = {
       ...feedState(
-        vi.fn((position) => {
+        vi.fn<(position: FeedPosition) => void>((position) => {
           savedPosition = position;
           return undefined;
         }),

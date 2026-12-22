@@ -83,5 +83,6 @@ export class ZkillboardFeedClient implements FeedSource {
 
 function parseRetryAfterMs(header: string | null): number {
   const seconds = Number(header);
-  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0;
+  const ms = seconds * 1000;
+  return Number.isFinite(ms) && ms > 0 ? ms : 0;
 }

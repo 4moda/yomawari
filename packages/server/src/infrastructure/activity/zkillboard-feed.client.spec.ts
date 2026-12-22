@@ -658,6 +658,7 @@ describe("ZkillboardFeedClient HTTP translation", () => {
     { status: 429, header: "-5", expectedMs: 0 },
     { status: 429, header: "not-a-number", expectedMs: 0 },
     { status: 429, header: "1e309", expectedMs: 0 },
+    { status: 429, header: "1e308", expectedMs: 0 },
     { status: 429, header: "9999999", expectedMs: 9_999_999_000 },
   ])(
     "translates $status with Retry-After=$header into rateLimited",

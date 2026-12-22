@@ -86,7 +86,7 @@ export function scheduleFeedRead(
       ? (missesMs[missesMs.length - FEED_MISSES_PER_MINUTE] ?? 0) + MINUTE_MS
       : 0;
   const baseNextAllowedAtMs = Math.max(
-    previous.pendingUntilMs ?? 0,
+    outcome.kind === "idle" ? (previous.pendingUntilMs ?? 0) : 0,
     blockedUntilMs,
     previous.lastRequestMs + FEED_REQUEST_GAP_MS,
     (missesMs.at(-1) ?? 0) + FEED_AFTER_MISS_MS,

@@ -8,10 +8,8 @@ import {
   type FileRead,
 } from "./track-killmail-coverage.usecase";
 import {
-  FEED_AFTER_MISS_MS,
   FEED_REQUEST_GAP_MS,
   FEED_SEQUENCE_GAP_MS,
-  FEED_TIP_WAIT_MS,
   scheduleFeedRead,
   type FeedReadScheduleState,
 } from "./schedule-feed-read.usecase";
