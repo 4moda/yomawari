@@ -17,6 +17,10 @@ export const NEUTRAL_STANDING: ViewerStanding = {
   personalized: false,
 };
 export const STANDING_MAX_AGE_MS = 24 * 60 * 60_000;
+/** A cold cloud read of ESI contacts can take over 6 seconds. */
+const READ_TIMEOUT_MS = 20_000;
+/** Kill alerts need the standing, and one connection can last 2 hours. */
+const RETRY_MS = [30_000, 60_000] as const;
 
 /** One tab's full standing, readable only with its current authenticated socket proof. */
 export class LocalStandingClient {
@@ -27,6 +31,7 @@ export class LocalStandingClient {
   private cached: { key: string; until: number; value: ViewerStanding } | null = null;
   private pending: AbortController | null = null;
   private expiry: ReturnType<typeof setTimeout> | undefined;
+  private retry: ReturnType<typeof setTimeout> | undefined;
   private revision = 0;
   private readonly listeners = new Set<() => void>();
 
@@ -59,6 +64,7 @@ export class LocalStandingClient {
     this.pending?.abort();
     this.pending = null;
     clearTimeout(this.expiry);
+    clearTimeout(this.retry);
     if (wasActive) this.changed();
   }
 
@@ -109,10 +115,10 @@ export class LocalStandingClient {
     return this.characterId === null ? null : this.read(this.characterId);
   }
 
-  private async load(proof: VerifiedKillmailSession): Promise<void> {
+  private async load(proof: VerifiedKillmailSession, attempt = 0): Promise<void> {
     const request = new AbortController();
     this.pending = request;
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(5_000)]);
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(READ_TIMEOUT_MS)]);
     const failure = { unauthorized: false };
     const fetchVerified: typeof fetch = async (...args) => {
       signal.throwIfAborted();
@@ -138,6 +144,10 @@ export class LocalStandingClient {
         value,
       };
       this.changed();
+      return;
     }
+    const delay = RETRY_MS[attempt];
+    if (delay !== undefined)
+      this.retry = setTimeout(() => void this.load(proof, attempt + 1), delay);
   }
 }

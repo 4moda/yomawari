@@ -15,6 +15,8 @@ export interface FanoutDelivery {
   pages(): AsyncIterable<readonly FanoutConnection[]>;
   eligible(connection: FanoutConnection): Promise<boolean>;
   post(connectionId: string, body: Uint8Array): Promise<"sent" | "gone">;
+  /** Ends the socket, so that the browser reconnects with its current session. */
+  close(connectionId: string): Promise<void>;
   prune(connection: FanoutConnection): Promise<void>;
 }
 
@@ -38,6 +40,8 @@ export function createFanoutHandler(queueArn: string, delivery: FanoutDelivery, 
                   connection.expiresAt > now()
                 ) {
                   if ((await delivery.post(connection.id, bytes)) === "sent") return;
+                } else {
+                  await delivery.close(connection.id);
                 }
                 await delivery.prune(connection);
               }),

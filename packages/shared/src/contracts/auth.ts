@@ -24,9 +24,8 @@ export interface AuthSession {
   readonly expiresAt: string;
 }
 
+/** The server binds the ticket and the connection to the session (login, expiry and scopes). */
 export interface EventStream {
-  /** This server binds the ticket and connection to the verified session metadata. */
-  readonly sessionBound?: true;
   readonly url: string;
   readonly expiresAt: string;
 }

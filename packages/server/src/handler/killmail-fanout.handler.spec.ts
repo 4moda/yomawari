@@ -35,6 +35,7 @@ function setup(...pages: FanoutConnection[][]) {
     },
     eligible: vi.fn<FanoutDelivery["eligible"]>().mockResolvedValue(true),
     post: vi.fn<FanoutDelivery["post"]>().mockResolvedValue("sent"),
+    close: vi.fn<FanoutDelivery["close"]>().mockResolvedValue(undefined),
     prune: vi.fn<FanoutDelivery["prune"]>().mockResolvedValue(undefined),
   };
   return { ports, run: createFanoutHandler(arn, ports, () => 500) };
@@ -52,6 +53,7 @@ describe("SQS killmail fanout", () => {
     ).toEqual({ batchItemFailures: [] });
     expect(ports.post.mock.calls.map(([id]) => id)).toEqual(["A", "disconnected", "B"]);
     expect(JSON.parse(Buffer.from(ports.post.mock.calls[0]?.[1] ?? []).toString())).toEqual(frame);
+    expect(ports.close.mock.calls.map(([id]) => id).sort()).toEqual(["expired", "logged-out"]);
     expect(ports.prune.mock.calls.map(([x]) => x.id).sort()).toEqual([
       "disconnected",
       "expired",
@@ -87,5 +89,11 @@ describe("SQS killmail fanout", () => {
     expect(ports.prune.mock.calls.map(([x]) => x.id)).toEqual(["gone"]);
     ports.eligible.mockRejectedValueOnce(new Error("unavailable"));
     expect((await run({ Records: [record("c")] })).batchItemFailures).toHaveLength(1);
+    // A record that could not be closed stays listed, so the retry can close it.
+    ports.prune.mockClear();
+    ports.eligible.mockResolvedValueOnce(false);
+    ports.close.mockRejectedValueOnce(new Error("throttled"));
+    expect((await run({ Records: [record("d")] })).batchItemFailures).toHaveLength(1);
+    expect(ports.prune).not.toHaveBeenCalled();
   });
 });

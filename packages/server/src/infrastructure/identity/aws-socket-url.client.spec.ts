@@ -45,7 +45,6 @@ describe("cloud connection URL", () => {
     const url = new URL(ticket.url);
     expect(url.origin + url.pathname).toBe("wss://dev-intel.evetool.space/ws");
     expect(ticket.expiresAt).toBe(new Date(now + 300_000).toISOString());
-    expect(ticket.sessionBound).toBeUndefined();
     const hostname = "a1b2c3d4e5.execute-api.ap-northeast-1.amazonaws.com";
     const query = {
       v: "1",

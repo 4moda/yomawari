@@ -63,26 +63,70 @@ describe("local standing cache", () => {
     close();
   });
 
-  it.each([401, 403, 503])(
-    "does not retry partial auth/read failure %s until a fresh demand",
-    async (status) => {
-      const { fetchFn, state, standing } = setup();
-      state.status = status;
-      const drop = standing.watchSocket()(LOGIN);
-      await advance();
-      expect(standing.current()).toBeNull();
-      state.status = 200;
-      await advance(300_000);
-      expect(standing.current()).toBeNull();
-      expect(fetchFn).toHaveBeenCalledTimes(2);
-      drop();
-      const close = standing.watchSocket()({ ...LOGIN });
-      await advance();
-      expect(fetchFn).toHaveBeenCalledTimes(4);
-      expect(standing.current()?.personalized).toBe(true);
-      close();
-    },
-  );
+  it("does not retry a 401 until a new connection", async () => {
+    const { fetchFn, state, standing } = setup();
+    state.status = 401;
+    const drop = standing.watchSocket()(LOGIN);
+    await advance();
+    state.status = 200;
+    await advance(300_000);
+    expect(standing.current()).toBeNull();
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    drop();
+    const close = standing.watchSocket()({ ...LOGIN });
+    await advance();
+    expect(standing.current()?.personalized).toBe(true);
+    close();
+  });
+
+  it.each([403, 503])("retries a failed read %s after 30 and 60 seconds only", async (status) => {
+    const { fetchFn, state, standing } = setup();
+    state.status = status;
+    const drop = standing.watchSocket()(LOGIN);
+    await advance(29_999);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    await advance(1);
+    expect(fetchFn).toHaveBeenCalledTimes(4);
+    await advance(600_000);
+    expect(fetchFn).toHaveBeenCalledTimes(6);
+    expect(standing.current()).toBeNull();
+    drop();
+
+    const close = standing.watchSocket()({ ...LOGIN });
+    await advance();
+    state.status = 200;
+    await advance(30_000);
+    expect(standing.current()?.personalized).toBe(true);
+    await advance(600_000);
+    expect(fetchFn).toHaveBeenCalledTimes(10);
+    close();
+  });
+
+  it("does not retry after the connection is lost", async () => {
+    const { fetchFn, state, standing } = setup();
+    state.status = 503;
+    const drop = standing.watchSocket()(LOGIN);
+    await advance();
+    drop();
+    await advance(600_000);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
+  it("waits for contacts that take longer than 6 seconds", async () => {
+    const { fetchFn, standing } = setup();
+    fetchFn.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          setTimeout(() => {
+            resolve(profile());
+          }, 7_000);
+        }),
+    );
+    const close = standing.watchSocket()(LOGIN);
+    await advance(7_000);
+    expect(standing.current()?.personalized).toBe(true);
+    close();
+  });
 
   it("discards old in-flight traffic after revocation, local rebind or different scopes", async () => {
     const { state, standing, fetchFn } = setup();

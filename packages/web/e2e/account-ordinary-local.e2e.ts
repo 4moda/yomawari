@@ -32,9 +32,8 @@ async function returnFromSso(page: Page, action: string) {
 async function checkSocket(page: Page) {
   const reply = await page.request.get(mePath);
   const { eventStream } = (await reply.json()) as {
-    eventStream?: { sessionBound?: boolean; url: string };
+    eventStream?: { url: string };
   };
-  expect(eventStream?.sessionBound).toBe(true);
   if (!eventStream) throw new Error("Standard local stream ticket not supplied");
   const url = new URL(eventStream.url);
   expect(url.hostname).toBe("localhost");

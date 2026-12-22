@@ -16,7 +16,7 @@ import {
   type KillReportUpdate,
 } from "../application/activity-api.port";
 import type { IntelHullTarget } from "../application/intel-hull-evidence.usecase";
-import { createLiveSystemKillsReader, loadViewerStandingFor } from "./system-kills.client";
+import { createLiveSystemKillsReader } from "./system-kills.client";
 import { createRecentKillsReader, streamSnapshotSchema } from "./recent-kills.client";
 import {
   LocalStandingClient,
@@ -40,14 +40,13 @@ const sessionSchema = z.object({
       characterId: z.number().int().positive(),
       createdAt: z.iso.datetime(),
       expiresAt: z.iso.datetime(),
-      scopes: z.array(z.string()).optional(),
+      scopes: z.array(z.string()),
     })
     .nullable(),
   eventStream: z
     .object({
       url: z.url({ protocol: /^wss?$/ }),
       expiresAt: z.iso.datetime(),
-      sessionBound: z.literal(true).optional(),
     })
     .nullish(),
 });
@@ -80,7 +79,6 @@ type Dependencies = {
   readonly expectedSession?: KillReportSession;
   readonly openSocket?: (url: string) => Socket;
   readonly watchVerifiedSession?: () => OnVerifiedKillmailSession;
-  readonly onLegacyOpen?: () => void;
 };
 
 class SessionExpired extends Error {}
@@ -98,7 +96,6 @@ export function connectKillmails(
     expectedSession,
     takeInitialStream,
     watchVerifiedSession,
-    onLegacyOpen,
     openSocket = (url) => new WebSocket(url),
   }: Dependencies = {},
 ): () => void {
@@ -181,15 +178,12 @@ export function connectKillmails(
       : expiry;
     return {
       changed,
-      proof:
-        ticket?.sessionBound !== true || scopes === undefined
-          ? null
-          : {
-              characterId,
-              createdAt: result.session.createdAt,
-              key: streamSessionKey({ ...result.session, scopes }),
-              expiresAt: localExpiry,
-            },
+      proof: {
+        characterId,
+        createdAt: result.session.createdAt,
+        key: streamSessionKey({ ...result.session, scopes }),
+        expiresAt: localExpiry,
+      },
       ticket: ticket != null && !expiredAtResponse(ticket.expiresAt, response) ? ticket : null,
     };
   }
@@ -273,7 +267,7 @@ export function connectKillmails(
         // A missing object may also return 403. Renew only once until a file is available.
         if (response.status === 403 && !renewedSnapshotCookie) {
           const { changed, proof } = await readSession(requestSignal);
-          if (proof?.key !== openProofKey) {
+          if (proof.key !== openProofKey) {
             releaseProof?.();
             releaseProof = undefined;
           }
@@ -443,12 +437,10 @@ export function connectKillmails(
       socket.onopen = () => {
         if (signal.aborted || opened) return;
         opened = true;
-        // Local HTTP 101 is sent only after the upgrade verifies the session cookie and ticket.
-        if (proof !== null && proof.expiresAt > Date.now()) {
+        // Every server opens the socket only after matching the cookie, ticket and session.
+        if (proof.expiresAt > Date.now()) {
           openProofKey = proof.key;
           releaseProof = onVerifiedSession?.(proof);
-        } else if (ticket.sessionBound !== true) {
-          onLegacyOpen?.();
         }
         clearTimeout(timer);
         timer = undefined;
@@ -481,8 +473,6 @@ export function subscribeKillReports(
 ): () => void {
   const standings = sharedStanding ?? new LocalStandingClient(fetchFn);
   if (sharedStanding === undefined) standings.setSession(session.characterId, session.createdAt);
-  let legacyPending: AbortController | null = null;
-  let legacyViewer: { value: ViewerStanding; until: number } | null = null;
   let current: KillmailConnectionUpdate | undefined;
   let projection:
     | {
@@ -496,10 +486,7 @@ export function subscribeKillReports(
   let wasHealthy = false;
 
   function getViewer(now = Date.now()): ViewerStanding {
-    return (
-      standings.read(session.characterId, now) ??
-      (legacyViewer !== null && legacyViewer.until > now ? legacyViewer.value : NEUTRAL_STANDING)
-    );
+    return standings.read(session.characterId, now) ?? NEUTRAL_STANDING;
   }
 
   function publish(update: KillmailConnectionUpdate, liveKillIds: readonly number[]) {
@@ -563,42 +550,10 @@ export function subscribeKillReports(
     if (current !== undefined) publish(current, []);
   }
 
-  function clearLegacy() {
-    legacyPending?.abort();
-    legacyPending = null;
-    legacyViewer = null;
-  }
-
-  async function readLegacyStanding() {
-    // Compatibility only: older servers did not bind an open socket to scoped metadata.
-    // Their result lives only on this connection and is not shared with local Intel.
-    clearLegacy();
-    const request = new AbortController();
-    legacyPending = request;
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(TIMEOUT_MS)]);
-    const standing = await loadViewerStandingFor(
-      (...args) => {
-        signal.throwIfAborted();
-        return fetchFn(...args);
-      },
-      session.characterId,
-      signal,
-    );
-    if (request.signal.aborted) return;
-    legacyPending = null;
-    // The old stream does not prove the scope remains current. Never extend its former cache window.
-    legacyViewer = {
-      value: standing,
-      until: Date.now() + (standing.personalized ? 300_000 : 30_000),
-    };
-    republish();
-  }
-
   const unsubscribeStanding = standings.subscribe(republish);
   const stop = connectKillmails(
     (update) => {
       current = update;
-      if (update.status === "disconnected" || update.status === "unauthenticated") clearLegacy();
       publish(update, update.liveKillIds);
     },
     {
@@ -606,15 +561,11 @@ export function subscribeKillReports(
       expectedSession: session,
       takeInitialStream,
       watchVerifiedSession: () => standings.watchSocket(),
-      onLegacyOpen: () => {
-        void readLegacyStanding();
-      },
     },
   );
 
   return () => {
     unsubscribeStanding();
-    clearLegacy();
     stop();
   };
 }

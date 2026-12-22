@@ -54,7 +54,6 @@ describe("AuthMeResponse", () => {
       readonly eventStream?: {
         readonly url: string;
         readonly expiresAt: string;
-        readonly sessionBound?: true;
       } | null;
       readonly session: {
         readonly characterId: number;

@@ -178,7 +178,6 @@ export function createRealtimeHandler(
       return {
         url: url.href,
         expiresAt: new Date(ticket.expiresAt).toISOString(),
-        sessionBound: true,
       };
     },
     invalidate(id: string): void {

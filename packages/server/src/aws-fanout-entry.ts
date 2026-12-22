@@ -1,6 +1,7 @@
 import { decodeFanoutNotification } from "./infrastructure/activity/killmail-notification.client";
 import {
   ApiGatewayManagementApiClient,
+  DeleteConnectionCommand,
   GoneException,
   PostToConnectionCommand,
 } from "@aws-sdk/client-apigatewaymanagementapi";
@@ -87,6 +88,13 @@ export function buildFanout(env: NodeJS.ProcessEnv, now = Date.now) {
         } catch (error) {
           if (error instanceof GoneException) return "gone";
           throw error;
+        }
+      },
+      async close(id) {
+        try {
+          await gateway.send(new DeleteConnectionCommand({ ConnectionId: id }));
+        } catch (error) {
+          if (!(error instanceof GoneException)) throw error;
         }
       },
       prune: (connection) => store.prune(connection.id, connection.hash, connection.binding),
