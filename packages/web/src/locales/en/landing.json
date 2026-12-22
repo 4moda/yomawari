@@ -16,7 +16,7 @@
   "caption": "Star map and recent reports · Sample data",
   "alt": "Intel Deck showing the New Eden map alongside reports in Jita, Maurasi and New Caldari.",
   "map": "Read the map",
-  "mapText": "Switch between security, sovereignty and activity to see who holds a system and how busy it is.",
+  "mapText": "Systems are coloured by security. Select one to see who holds it and how busy it is.",
   "feed": "Follow nearby fights",
   "feedText": "Filter reports by jump distance. Select a report to find the fight on the map and see which ships were involved.",
   "alerts": "Hear incoming threats",
