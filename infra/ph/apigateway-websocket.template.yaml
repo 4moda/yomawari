@@ -27,6 +27,7 @@ Resources:
         Phase: !Ref Phase
 
 Outputs:
+  # Retain legacy Export during staged migration until list-imports confirms no live consumer imports it.
   WebSocketApiId:
     Value: !Ref Api
     Export:

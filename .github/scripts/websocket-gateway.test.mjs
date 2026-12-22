@@ -12,7 +12,7 @@ async function load(file) {
 const shell = await load("apigateway-websocket.template.yaml");
 const template = await load("apigateway-websocket-routes.template.yaml");
 const exportName = { "!Sub": "eve-yomawari-${Phase}-websocket-api-id" };
-const apiId = { "Fn::ImportValue": exportName };
+const apiId = { "!Ref": "WebSocketApiId" };
 const resources = (type) =>
   Object.values(template.Resources)
     .filter((r) => r.Type === type)
@@ -23,7 +23,8 @@ test("a Phase API ID can be pinned before a role may create child resources", ()
     Value: { "!Ref": "Api" },
     Export: { Name: exportName },
   });
-  assert.deepEqual(Object.keys(template.Parameters), ["Phase"]);
+  assert.deepEqual(Object.keys(template.Parameters), ["Phase", "WebSocketApiId"]);
+  assert.equal(template.Parameters.WebSocketApiId.AllowedPattern, "^[a-z0-9]{10}$");
   assert.equal(resources("AWS::ApiGatewayV2::Api").length, 0);
   for (const child of Object.values(template.Resources).filter((r) =>
     r.Type.startsWith("AWS::ApiGatewayV2::"),
@@ -54,13 +55,12 @@ test("only the two lifecycle routes on this stage can invoke the qualified phase
     "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-websocket:live";
   const permissions = resources("AWS::Lambda::Permission");
   const stageArn =
-    "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${WsApiId}/ws/";
-  assert.deepEqual(permissions.map((permission) => permission.SourceArn["Fn::Sub"][0]).sort(), [
+    "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${WebSocketApiId}/ws/";
+  assert.deepEqual(permissions.map((permission) => permission.SourceArn["!Sub"]).sort(), [
     stageArn + "$connect",
     stageArn + "$disconnect",
   ]);
   for (const permission of permissions) {
-    assert.deepEqual(permission.SourceArn["Fn::Sub"][1], { WsApiId: apiId });
     assert.equal(permission.Action, "lambda:InvokeFunction");
     assert.equal(permission.Principal, "apigateway.amazonaws.com");
     assert.equal(permission.FunctionName["!Sub"], alias);

@@ -5,13 +5,16 @@ Parameters:
   Phase:
     Type: String
     AllowedValues: [dev, prd]
+  WebSocketApiId:
+    Type: String
+    AllowedPattern: "^[a-z0-9]{10}$"
+    Description: Exact WebSocketApiId verified from the same-Phase gateway and approval stacks.
 
 Resources:
   ConnectionHandler:
     Type: AWS::ApiGatewayV2::Integration
     Properties:
-      ApiId:
-        Fn::ImportValue: !Sub "eve-yomawari-${Phase}-websocket-api-id"
+      ApiId: !Ref WebSocketApiId
       IntegrationType: AWS_PROXY
       IntegrationMethod: POST
       IntegrationUri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-websocket:live/invocations"
@@ -19,8 +22,7 @@ Resources:
   Connect:
     Type: AWS::ApiGatewayV2::Route
     Properties:
-      ApiId:
-        Fn::ImportValue: !Sub "eve-yomawari-${Phase}-websocket-api-id"
+      ApiId: !Ref WebSocketApiId
       RouteKey: "$connect"
       AuthorizationType: AWS_IAM
       Target: !Sub "integrations/${ConnectionHandler}"
@@ -28,8 +30,7 @@ Resources:
   Disconnect:
     Type: AWS::ApiGatewayV2::Route
     Properties:
-      ApiId:
-        Fn::ImportValue: !Sub "eve-yomawari-${Phase}-websocket-api-id"
+      ApiId: !Ref WebSocketApiId
       RouteKey: "$disconnect"
       Target: !Sub "integrations/${ConnectionHandler}"
 
@@ -39,11 +40,7 @@ Resources:
       Action: lambda:InvokeFunction
       FunctionName: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-websocket:live"
       Principal: apigateway.amazonaws.com
-      SourceArn:
-        Fn::Sub:
-          - "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${WsApiId}/ws/$connect"
-          - WsApiId:
-              Fn::ImportValue: !Sub "eve-yomawari-${Phase}-websocket-api-id"
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${WebSocketApiId}/ws/$connect"
 
   AllowDisconnect:
     Type: AWS::Lambda::Permission
@@ -51,18 +48,13 @@ Resources:
       Action: lambda:InvokeFunction
       FunctionName: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-websocket:live"
       Principal: apigateway.amazonaws.com
-      SourceArn:
-        Fn::Sub:
-          - "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${WsApiId}/ws/$disconnect"
-          - WsApiId:
-              Fn::ImportValue: !Sub "eve-yomawari-${Phase}-websocket-api-id"
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${WebSocketApiId}/ws/$disconnect"
 
   Stage:
     Type: AWS::ApiGatewayV2::Stage
     DependsOn: [Connect, Disconnect, AllowConnect, AllowDisconnect]
     Properties:
-      ApiId:
-        Fn::ImportValue: !Sub "eve-yomawari-${Phase}-websocket-api-id"
+      ApiId: !Ref WebSocketApiId
       StageName: ws
       AutoDeploy: true
       DefaultRouteSettings:

@@ -29,6 +29,7 @@ Resources:
           QueryStringBehavior: all
 
 Outputs:
+  # Retain legacy Export during staged migration until list-imports confirms no live consumer imports it.
   WebSocketOriginRequestPolicyId:
     Value: !Ref WebSocketOriginRequestPolicy
     Export:

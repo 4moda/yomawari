@@ -107,16 +107,24 @@ test("both Phases stage Web files only after foundation, admission and required 
     "artifact",
     "foundation",
     "http_identity",
+    "websocket_identity",
     "websocket",
   ]);
   assert.match(web.if, /!cancelled\(\)/);
-  for (const job of ["resolve", "authorize", "artifact", "foundation", "http_identity"]) {
+  for (const job of [
+    "resolve",
+    "authorize",
+    "artifact",
+    "foundation",
+    "http_identity",
+    "websocket_identity",
+  ]) {
     assert.ok(web.if.includes(`needs.${job}.result == 'success'`), job);
   }
   assert.ok(web.if.includes("needs.websocket.result == 'success'"));
   assert.ok(
     web.if.includes(
-      "needs.authorize.outputs.websocket-api-id == '' && needs.websocket.result == 'skipped'",
+      "needs.websocket_identity.outputs.approved != 'true' && needs.websocket.result == 'skipped'",
     ),
   );
   // admission is required transitively via http_identity (and websocket when pinned).
@@ -224,7 +232,9 @@ test(
             Phase: phase,
             WebBucketRegionalDomainName: "eve-common-web.s3.ap-northeast-1.amazonaws.com",
             EnableDistribution: enabled,
-            ...(enabled === "false" ? { EnableWebSocket: "false" } : {}),
+            EnableWebSocket: "false",
+            WebSocketOriginDomainName: "",
+            WebSocketOriginRequestPolicyId: "",
             ViewerGateFunctionName: enabled === "true" ? `eve-yomawari-${phase}-viewer-gate` : "",
             HttpApiOriginDomainName:
               enabled === "true" ? "abc123abcd.execute-api.ap-northeast-1.amazonaws.com" : "",
