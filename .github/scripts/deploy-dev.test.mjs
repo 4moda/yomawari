@@ -1099,7 +1099,9 @@ test(
     const apply = step("http_identity", "identity");
     assert.equal(apply.with.operation, undefined);
     assert.equal(workflow.jobs.http.if, "needs.http_identity.outputs.approved == 'true'");
-    assert.ok(workflow.jobs.cloudfront.if.includes("needs.http_identity.outputs.approved == 'true'"));
+    assert.ok(
+      workflow.jobs.cloudfront.if.includes("needs.http_identity.outputs.approved == 'true'"),
+    );
 
     const inspectScript = `
 date() {
@@ -1130,7 +1132,14 @@ ${step("http_identity", "state").run}
       const otherId = "z9y8x7w6v5";
       const domain = `${apiId}.execute-api.${region}.amazonaws.com`;
       const infraStack = (outputs) =>
-        stack(`eve-yomawari-${phase}-iam-role-infrastructure`, role("infra-cfn-role", phase), {}, outputs, true, phase);
+        stack(
+          `eve-yomawari-${phase}-iam-role-infrastructure`,
+          role("infra-cfn-role", phase),
+          {},
+          outputs,
+          true,
+          phase,
+        );
       const httpStack = (id = apiId, phaseTags = true) =>
         stack(
           `eve-yomawari-${phase}-apigateway-http`,
@@ -1160,7 +1169,9 @@ ${step("http_identity", "state").run}
         "state",
         {
           PHASE: phase,
-          FIXTURE_INFRA_STACK: infraStack({ HttpApiIdentityBootstrapExpiresAt: "2026-12-21T03:35:00Z" }),
+          FIXTURE_INFRA_STACK: infraStack({
+            HttpApiIdentityBootstrapExpiresAt: "2026-12-21T03:35:00Z",
+          }),
           FIXTURE_HTTP_STACK: "absent",
         },
         { script: inspectScript },
@@ -1269,24 +1280,14 @@ ${step("http_identity", "state").run}
 
       // 4. Error / stop cases distinguish mismatch, missing physical stack, unset, expired, invalid lease
       for (const [label, infraOutputs, httpFixture, expectedMessage] of [
-        [
-          "ID mismatch",
-          { ManagedHttpApiId: otherId },
-          httpStack(apiId),
-          /HTTP API ID mismatch/,
-        ],
+        ["ID mismatch", { ManagedHttpApiId: otherId }, httpStack(apiId), /HTTP API ID mismatch/],
         [
           "approved ID without physical stack",
           { ManagedHttpApiId: apiId, HttpApiIdentityBootstrapExpiresAt: "2026-12-21T03:35:00Z" },
           "absent",
           /Refusing to recreate automatically/,
         ],
-        [
-          "unset lease output",
-          {},
-          "absent",
-          /unset or disabled/,
-        ],
+        ["unset lease output", {}, "absent", /unset or disabled/],
         [
           "disabled lease",
           { HttpApiIdentityBootstrapExpiresAt: "disabled" },
@@ -1305,18 +1306,8 @@ ${step("http_identity", "state").run}
           "absent",
           /canonical UTC timestamp/,
         ],
-        [
-          "denied describe-stacks",
-          {},
-          "denied",
-          /Could not confirm HTTP API stack existence/,
-        ],
-        [
-          "wrong stack tags",
-          { ManagedHttpApiId: apiId },
-          httpStack(apiId, false),
-          /did not match/,
-        ],
+        ["denied describe-stacks", {}, "denied", /Could not confirm HTTP API stack existence/],
+        ["wrong stack tags", { ManagedHttpApiId: apiId }, httpStack(apiId, false), /did not match/],
       ]) {
         const failed = await run(
           "http_identity",
