@@ -90,8 +90,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       websocket-api-id: ${{ steps.settings.outputs.websocket-api-id }}
-      feed-enabled: ${{ steps.settings.outputs.feed-enabled }}
-      feed-key-group-id: ${{ steps.settings.outputs.feed-key-group-id }}
     env:
       PHASE: ${{ needs.resolve.outputs.phase }}
       ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
@@ -101,31 +99,24 @@ jobs:
       WEB_ORIGIN: ${{ vars.WEB_ORIGIN }}
       EVE_CLIENT_ID: ${{ vars.EVE_SSO_CLIENT_ID }}
       WEBSOCKET_API_ID: ${{ vars.WEBSOCKET_API_ID }}
-      FEED_ENABLED: ${{ vars.FEED_DISTRIBUTION_ENABLED || 'false' }}
-      FEED_KEY_GROUP_ID: ${{ vars.FEED_KEY_GROUP_ID }}
     steps:
       - name: Check deployment settings
         id: settings
         shell: bash
         run: |
-          uuid='^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'
           if [[ ( "$PHASE" != dev && "$PHASE" != prd ) || ! "$ACCOUNT" =~ ^[0-9]{12}$ ||
             "$DEPLOYER_ROLE" != "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-deployer-role" ||
             ! "$SHARED_STACK" =~ ^[A-Za-z][A-Za-z0-9-]{0,127}$ ||
             ! "$FOUNDATION_ROLE" =~ ^arn:aws:iam::$ACCOUNT:role/[A-Za-z0-9_+=,.@/-]+$ ||
             ! "$EVE_CLIENT_ID" =~ ^[^[:space:][:cntrl:]:]+$ ||
-            ( -n "$WEBSOCKET_API_ID" && ! "$WEBSOCKET_API_ID" =~ ^[a-z0-9]{10}$ ) ||
-            ( "$FEED_ENABLED" != true && "$FEED_ENABLED" != false ) ||
-            ( "$FEED_ENABLED" == true && ! "$FEED_KEY_GROUP_ID" =~ $uuid ) ||
-            ( "$FEED_ENABLED" == false && -n "$FEED_KEY_GROUP_ID" ) ]] ||
+            ( -n "$WEBSOCKET_API_ID" && ! "$WEBSOCKET_API_ID" =~ ^[a-z0-9]{10}$ ) ]] ||
             ! node -e 'const s=process.env.WEB_ORIGIN; try { const u=new URL(s);
               if (u.protocol!=="https:" || (s!==u.origin && s!==u.origin+"/")) process.exit(1); }
               catch { process.exit(1); }'; then
-            echo "Configure the selected Phase Environment with its exact roles, shared stack, Feed signing key group, and public settings." >&2
+            echo "Configure the selected Phase Environment with its exact roles, shared stack, and public settings." >&2
             exit 1
           fi
-          printf 'websocket-api-id=%s\nfeed-enabled=%s\nfeed-key-group-id=%s\n' \
-            "$WEBSOCKET_API_ID" "$FEED_ENABLED" "$FEED_KEY_GROUP_ID" >>"$GITHUB_OUTPUT"
+          printf 'websocket-api-id=%s\n' "$WEBSOCKET_API_ID" >>"$GITHUB_OUTPUT"
 
   artifact:
     name: Prepare artifacts
@@ -1094,7 +1085,7 @@ jobs:
           FUNCTION: ${{ fromJSON(steps.collector.outputs.stack-outputs).FeedFunctionName }}
         run: |
           [[ "$FUNCTION" == "eve-yomawari-$PHASE-feed" ]]
-      - name: Apply disabled Feed schedule
+      - name: Apply Feed schedule
         uses: ./.github/actions/apply-cloudformation-stack
         with:
           stack: eve-yomawari-${{ env.PHASE }}-scheduler-feed
@@ -1140,32 +1131,14 @@ jobs:
         env:
           WEB_DOMAIN: ${{ needs.artifact.outputs.web-domain }}
           HTTP_DOMAIN: ${{ needs.http_identity.outputs.domain }}
-          ENABLED: ${{ vars.WEB_DISTRIBUTION_ENABLED || 'false' }}
-          FEED_ENABLED: ${{ needs.authorize.outputs.feed-enabled }}
-          FEED_KEY_GROUP_ID: ${{ needs.authorize.outputs.feed-key-group-id }}
         run: |
-          umask 077
-          uuid='^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'
           if [[ ( "$PHASE" != dev && "$PHASE" != prd ) || ! "$ACCOUNT" =~ ^[0-9]{12}$ ||
             "$DEPLOYER_ROLE" != "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-deployer-role" ||
             "$WEB_DOMAIN" != "eve-common-web.s3.ap-northeast-1.amazonaws.com" ||
-            ! "$HTTP_DOMAIN" =~ ^[a-z0-9]{10}\.execute-api\.ap-northeast-1\.amazonaws\.com$ ||
-            ( "$ENABLED" != true && "$ENABLED" != false ) ||
-            ( "$FEED_ENABLED" != true && "$FEED_ENABLED" != false ) ||
-            ( "$FEED_ENABLED" == true && ( "$ENABLED" != true || ! "$FEED_KEY_GROUP_ID" =~ $uuid ) ) ||
-            ( "$FEED_ENABLED" == false && -n "$FEED_KEY_GROUP_ID" ) ]]; then
-            echo "Expected the exact Phase caller, Web origin, Feed signing key group, and Boolean readiness settings." >&2
+            ! "$HTTP_DOMAIN" =~ ^[a-z0-9]{10}\.execute-api\.ap-northeast-1\.amazonaws\.com$ ]]; then
+            echo "Expected the exact Phase caller, Web origin, and HTTP API origin." >&2
             exit 1
           fi
-          gate=""
-          if [[ "$ENABLED" == true ]]; then gate="eve-yomawari-$PHASE-viewer-gate"; else HTTP_DOMAIN=""; fi
-          jq -n --arg phase "$PHASE" --arg domain "$WEB_DOMAIN" --arg enabled "$ENABLED" --arg gate "$gate" --arg http "$HTTP_DOMAIN" \
-            --arg feed_enabled "$FEED_ENABLED" --arg feed_key_group "$FEED_KEY_GROUP_ID" '
-            {Phase:$phase, WebBucketRegionalDomainName:$domain, EnableDistribution:$enabled,
-              ViewerGateFunctionName:$gate, HttpApiOriginDomainName:$http,
-              EnableFeed:$feed_enabled, FeedKeyGroupId:$feed_key_group,
-              EnableWebSocket:"false", WebSocketOriginDomainName:"", WebSocketOriginRequestPolicyId:""} |
-            to_entries | map({ParameterKey:.key, ParameterValue:.value})' >"$RUNNER_TEMP/web-parameters.json"
           printf 'role=arn:aws:iam::%s:role/eve-yomawari-%s-infra-cfn-role\n' "$ACCOUNT" "$PHASE" >>"$GITHUB_OUTPUT"
 
       - name: Assume deployer role
@@ -1179,9 +1152,33 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
+      - name: Read Feed signing key group
+        id: feed_key
+        uses: ./.github/actions/describe-cloudformation-stack
+        with:
+          stack: eve-yomawari-${{ env.PHASE }}-cloudfront-feed-key-group
+          account-id: ${{ env.ACCOUNT }}
+          region: ap-northeast-1
+          output-keys: '["FeedKeyGroupId"]'
+
+      - name: Prepare Web parameters
+        shell: bash
+        env:
+          WEB_DOMAIN: ${{ needs.artifact.outputs.web-domain }}
+          HTTP_DOMAIN: ${{ needs.http_identity.outputs.domain }}
+          FEED_KEY_GROUP_ID: ${{ fromJSON(steps.feed_key.outputs.stack-outputs).FeedKeyGroupId }}
+        run: |
+          umask 077
+          jq -n --arg phase "$PHASE" --arg domain "$WEB_DOMAIN" --arg http "$HTTP_DOMAIN" \
+            --arg feed_key_group "$FEED_KEY_GROUP_ID" '
+            {Phase:$phase, WebBucketRegionalDomainName:$domain, HttpApiOriginDomainName:$http,
+              FeedKeyGroupId:$feed_key_group,
+              EnableWebSocket:"false", WebSocketOriginDomainName:"", WebSocketOriginRequestPolicyId:""} |
+            to_entries | map({ParameterKey:.key, ParameterValue:.value})' >"$RUNNER_TEMP/web-parameters.json"
+
       - name: Read WebSocket origin policy
         id: ws_policy
-        if: needs.websocket_identity.outputs.approved == 'true' && needs.websocket.result == 'success' && vars.WEB_DISTRIBUTION_ENABLED == 'true'
+        if: needs.websocket_identity.outputs.approved == 'true' && needs.websocket.result == 'success'
         uses: ./.github/actions/describe-cloudformation-stack
         with:
           stack: eve-yomawari-${{ env.PHASE }}-cloudfront-websocket-origin-request-policy

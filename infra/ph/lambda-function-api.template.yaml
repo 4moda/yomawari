@@ -71,7 +71,7 @@ Conditions:
 Resources:
   # Pre-created CloudWatch Logs group for eve-yomawari-${Phase}-api (B6 #183 /
   # B2 #179, Lambda-specific exception co-located in this template; see
-  # infra/ph/iam-role-api.template.yaml):
+  # the API role definition in evetool-ops):
   #   - LogGroupName is fixed to /aws/lambda/eve-yomawari-${Phase}-api so the
   #     Phase API Lambda can write log streams without logs:CreateLogGroup.
   #   - RetentionInDays is fixed to 14 days for both dev and prd (no retention
@@ -205,7 +205,7 @@ Outputs:
   LogGroupName:
     Description: >-
       Exact pre-created CloudWatch Logs group name matching
-      ExpectedLogGroupName in infra/ph/iam-role-api.template.yaml.
+      ExpectedLogGroupName of the API role definition in evetool-ops.
     Value:
       Ref: ApiLogGroup
 

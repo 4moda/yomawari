@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  Phase Feed schedule, kept disabled during initial qualification. Apply only after
+  Phase Feed schedule (dev every 5 minutes, prd every minute). Apply only after
   the dedicated Feed Lambda stack publishes its live alias (not the API Lambda).
 
 Parameters:
@@ -8,11 +8,11 @@ Parameters:
     Type: String
     AllowedValues: [dev, prd]
 
-  ScheduleExpression:
-    Type: String
-    Default: rate(1 minute)
-    AllowedValues: [rate(1 minute), rate(5 minutes), rate(15 minutes), rate(1 hour)]
-    Description: Reading cadence when enabled after qualification; changing this does not start the schedule.
+Mappings:
+  # lambda-function-feed.template.yaml must declare the same interval per Phase.
+  Cadence:
+    dev: { ScheduleExpression: rate(5 minutes) }
+    prd: { ScheduleExpression: rate(1 minute) }
 
 Resources:
   FeedScheduleGroup:
@@ -30,8 +30,8 @@ Resources:
     Properties:
       Name: read-feed
       GroupName: { Ref: FeedScheduleGroup }
-      State: DISABLED
-      ScheduleExpression: { Ref: ScheduleExpression }
+      State: ENABLED
+      ScheduleExpression: !FindInMap [Cadence, !Ref Phase, ScheduleExpression]
       FlexibleTimeWindow: { Mode: "OFF" }
       Target:
         Arn:
