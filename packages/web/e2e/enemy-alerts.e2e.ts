@@ -112,7 +112,7 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
     window.location.hash = "/settings";
   });
   await page.getByRole("button", { name: "Choose the Chatlogs folder" }).click();
-  await expect(page.getByRole("dialog").getByText("1 line sent", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("1 line read", { exact: true })).toBeVisible();
   await page.evaluate(() => {
     window.location.hash = "/";
   });
