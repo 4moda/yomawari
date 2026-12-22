@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { JUMP_BRIDGES_MAX as SHARED_MAX } from "@yomawari/shared/jump-bridges";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
-import type { OwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
+import {
+  ownerIdForCharacter,
+  type OwnerId,
+} from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
 import { SelfLoopError } from "@yomawari/shared/domain/cartography/connection.value";
 import {
@@ -45,13 +48,14 @@ const graph = JumpGraph.build(
   [],
 );
 
-function fakeRepo(): JumpBridgeSetRepository {
+function fakeRepo() {
   const map = new Map<OwnerId, JumpBridgeSet>();
-  return {
+  const repo: JumpBridgeSetRepository = {
     get: (ownerId) => Promise.resolve(map.get(ownerId) ?? null),
     put: (set) => Promise.resolve(void map.set(set.ownerId, set)),
     delete: (ownerId) => Promise.resolve(void map.delete(ownerId)),
   };
+  return { repo, map };
 }
 
 const pilotA = toCharacterId(90000001);
@@ -63,14 +67,14 @@ describe("JumpBridgesUseCase", () => {
   });
 
   it("returns empty lists for an unsaved character", async () => {
-    const useCase = new JumpBridgesUseCase(fakeRepo(), graph);
+    const useCase = new JumpBridgesUseCase(fakeRepo().repo, graph);
 
     expect(await useCase.getForCharacter(pilotA)).toEqual([]);
     expect(await useCase.getConnectionsForCharacter(pilotA)).toEqual([]);
   });
 
   it("validates, saves, enriches, and isolates jump bridges per character", async () => {
-    const useCase = new JumpBridgesUseCase(fakeRepo(), graph);
+    const useCase = new JumpBridgesUseCase(fakeRepo().repo, graph);
 
     const saved = await useCase.saveForCharacter(pilotA, [
       { from: delve, to: jita },
@@ -96,27 +100,47 @@ describe("JumpBridgesUseCase", () => {
   });
 
   it("rejects invalid pairs without overwriting existing bridges", async () => {
-    const useCase = new JumpBridgesUseCase(fakeRepo(), graph);
-    await useCase.saveForCharacter(pilotA, [{ from: jita, to: delve }]);
+    const { repo, map } = fakeRepo();
+    const useCase = new JumpBridgesUseCase(repo, graph);
+    await useCase.saveForCharacter(pilotA, [{ from: jita, to: delve }], 100);
+    const previous = map.get(ownerIdForCharacter(pilotA));
 
-    await expect(useCase.saveForCharacter(pilotA, [{ from: jita, to: jita }])).rejects.toThrow(
+    await expect(useCase.saveForCharacter(pilotA, [{ from: jita, to: jita }], 200)).rejects.toThrow(
       SelfLoopError,
     );
-    await expect(useCase.saveForCharacter(pilotA, [{ from: jita, to: 30009999 }])).rejects.toThrow(
-      UnknownSystemError,
-    );
-    await expect(useCase.saveForCharacter(pilotA, [{ from: jita, to: thera }])).rejects.toThrow(
-      WormholeJumpBridgeError,
-    );
     await expect(
-      useCase.saveForCharacter(pilotA, [
-        { from: jita, to: delve },
-        { from: delve, to: jita },
-      ]),
+      useCase.saveForCharacter(pilotA, [{ from: jita, to: 30009999 }], 200),
+    ).rejects.toThrow(UnknownSystemError);
+    await expect(
+      useCase.saveForCharacter(pilotA, [{ from: jita, to: thera }], 200),
+    ).rejects.toThrow(WormholeJumpBridgeError);
+    await expect(
+      useCase.saveForCharacter(
+        pilotA,
+        [
+          { from: jita, to: delve },
+          { from: delve, to: jita },
+        ],
+        200,
+      ),
     ).rejects.toThrow(DuplicateJumpBridgeError);
 
+    expect(map.get(ownerIdForCharacter(pilotA))).toEqual(previous);
     expect(await useCase.getConnectionsForCharacter(pilotA)).toEqual([
       { from: jita, to: delve, kind: "jumpBridge" },
     ]);
+  });
+
+  it("replaces an existing set when saving a verified empty set", async () => {
+    const { repo, map } = fakeRepo();
+    const useCase = new JumpBridgesUseCase(repo, graph);
+    await useCase.saveForCharacter(pilotA, [{ from: jita, to: delve }], 100);
+
+    expect(await useCase.saveForCharacter(pilotA, [], 200)).toEqual([]);
+    expect(map.get(ownerIdForCharacter(pilotA))).toEqual({
+      ownerId: ownerIdForCharacter(pilotA),
+      bridges: [],
+      lastVerifiedSyncAtMs: 200,
+    });
   });
 });
