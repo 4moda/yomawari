@@ -1,20 +1,7 @@
-import { apiError } from "@yomawari/shared/api-error";
-import {
-  AUTH_FAILED_QUERY,
-  AUTH_ONLINE_ROSTER_LOCATIONS_PATH,
-  AUTH_SELECT_CHARACTER_PATH,
-  type AuthOnlineRosterLocationsResponse,
-} from "@yomawari/shared/auth";
+import { AUTH_FAILED_QUERY, type AuthOnlineRosterLocationsResponse } from "@yomawari/shared/auth";
 import { startSession } from "@yomawari/shared/domain/identity/session.entity";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
-import {
-  AUTO_ANSIBLEX_MEMBERS_MAX,
-  JUMP_BRIDGES_PATH,
-  JUMP_BRIDGES_SYNC_PATH,
-  LOCAL_AUTO_ANSIBLEX_SYNC_PATH,
-  type AnsiblexAutoSyncStatusResponse,
-} from "@yomawari/shared/jump-bridges";
-import { LOCATION_PATH } from "@yomawari/shared/location";
+import { AUTO_ANSIBLEX_MEMBERS_MAX } from "@yomawari/shared/jump-bridges";
 import type { KillmailFiles } from "./application/activity/killmail-files.port";
 import { ANSIBLEX_SCOPES } from "./application/cartography/ansiblex-source.port";
 import { JUMP_GRAPH_TOKEN } from "./application/cartography/star-map.port";
@@ -32,15 +19,9 @@ import { createLocalAccountAnsiblex } from "./composition/local-account-ansiblex
 import { localAddCharacter } from "./composition/local-account-roster.registry";
 import { localAccountSettings } from "./composition/local-account-settings.registry";
 import type { Container } from "./di/container";
-import {
-  createSessionRoutes,
-  type ApiControllers,
-  type ApiReply,
-  type ApiRoute,
-  checkCharacterParam,
-  statusOf,
-} from "./handler/api.routes";
+import { createSessionRoutes, type ApiControllers } from "./handler/api.routes";
 import { createHttpHandler } from "./handler/http.handler";
+import { createLocalAccountRoutes } from "./handler/local-account.routes";
 import { createNodeHttpServer, mountLatestKillmailFile } from "./handler/local-http.handler";
 import {
   SqliteAccountAuthRepository,
@@ -271,51 +252,6 @@ export function createLocalAccountCore(
   const ansiblex = experimentalCharacterAnsiblex
     ? createLocalAccountAnsiblex(container, db, store, experimentalAutoAnsiblex !== undefined)
     : null;
-  const ansiblexRoutes: readonly ApiRoute[] =
-    ansiblex === null
-      ? []
-      : [
-          {
-            method: "GET",
-            path: JUMP_BRIDGES_PATH,
-            access: "session",
-            responses: [200, 400, 401, 403, 409],
-            async handle({ cookies, params }) {
-              const before = await current(cookies[sessionName]);
-              if (!before) return ended();
-              const mismatch = checkCharacterParam(params, before.characterId);
-              if (mismatch) return mismatch;
-              const result = await ansiblex.get(before.characterId);
-              if (!(await stillCurrent(before))) return stale();
-              return { status: 200, body: result, noStore: true };
-            },
-          },
-          {
-            method: "POST",
-            path: JUMP_BRIDGES_SYNC_PATH,
-            access: "session",
-            requiresWebOrigin: true,
-            maxBodyBytes: 1024,
-            responses: [200, 400, 401, 403, 409, 503],
-            async handle({ cookies, params }) {
-              const before = await current(cookies[sessionName]);
-              if (!before) return ended();
-              const mismatch = checkCharacterParam(params, before.characterId);
-              if (mismatch) return mismatch;
-              try {
-                const token = await tokens.refresh(before, before.characterId);
-                if (!(await stillCurrent(before))) return stale();
-                if (!token) return failure(503, "unavailable", "Ansiblex sync unavailable");
-                const result = await ansiblex.sync(before, token);
-                // A response can become stale after a valid commit. Discard it; never undo the write.
-                if (!(await stillCurrent(before))) return stale();
-                return { status: statusOf(result), body: result, noStore: true };
-              } catch {
-                return failure(503, "unavailable", "Ansiblex sync unavailable");
-              }
-            },
-          },
-        ];
   const triggerAutoAnsiblex =
     ansiblex !== null && experimentalAutoAnsiblex !== undefined
       ? createLocalAnsiblexAutoSync(
@@ -326,97 +262,76 @@ export function createLocalAccountCore(
           experimentalAutoAnsiblex.nowMs ?? Date.now,
         )
       : null;
-  const autoAnsiblexRoutes: readonly ApiRoute[] =
-    triggerAutoAnsiblex === null || ansiblex === null
-      ? []
-      : [
-          {
-            method: "POST",
-            path: LOCAL_AUTO_ANSIBLEX_SYNC_PATH,
-            access: "session",
-            requiresWebOrigin: true,
-            maxBodyBytes: 128,
-            responses: [202, 400, 401, 403],
-            async handle({ cookies, body, query }) {
-              const sponsor = await current(cookies[sessionName]);
-              if (!sponsor) return ended();
-              if (body !== undefined || Object.keys(query).length !== 0)
-                return failure(400, "badRequest", "Ansiblex auto-sync does not accept inputs");
-              triggerAutoAnsiblex(sponsor);
-              return { status: 202, body: null, noStore: true };
-            },
-          },
-          {
-            method: "GET",
-            path: LOCAL_AUTO_ANSIBLEX_SYNC_PATH,
-            access: "session",
-            responses: [200, 400, 401, 503],
-            async handle({ cookies, query }) {
-              try {
-                const sponsor = await current(cookies[sessionName]);
-                if (!sponsor) return ended();
-                if (Object.keys(query).length !== 0)
-                  return failure(400, "badRequest", "Ansiblex status does not accept inputs");
-                const account = await accounts.get(sponsor.accountId);
-                if (!account) return ended();
-                if (account.characterIds.length > AUTO_ANSIBLEX_MEMBERS_MAX)
-                  return failure(503, "unavailable", "Ansiblex status unavailable");
-                const characters = await Promise.all(
-                  account.characterIds.map(async (characterId) => {
-                    const characterName = await store.memberName(sponsor.accountId, characterId);
-                    const scopeAvailable = await store.isGrantAuthorized(
-                      sponsor,
-                      characterId,
-                      ANSIBLEX_SCOPES,
-                    );
-                    const saved = await ansiblex.evidence(characterId);
-                    return {
-                      characterId,
-                      characterName,
-                      scopeAvailable,
-                      lastVerified:
-                        saved === undefined
-                          ? null
-                          : {
-                              at: new Date(saved.lastVerifiedSyncAtMs).toISOString(),
-                              bridgeCount: saved.bridges.length,
-                            },
-                    };
-                  }),
-                );
-                if ((await store.accountOf(sponsor.sessionId)) !== sponsor.accountId)
-                  return ended();
-                const body: AnsiblexAutoSyncStatusResponse = { characters };
-                return { status: 200, body, noStore: true };
-              } catch {
-                return failure(503, "unavailable", "Ansiblex status unavailable");
-              }
-            },
-          },
-        ];
-  const onlineRosterRoute: ApiRoute | null =
-    rosterOnline === undefined
-      ? null
+  const routes = createLocalAccountRoutes({
+    sessionName,
+    sessionRoutes: session.protect(session.routes),
+    current,
+    stillCurrent,
+    isSameAccountSession: (before, after) =>
+      after.sessionId === before.sessionId && after.accountId === before.accountId,
+    selectCharacter: (selection, characterId, generation) =>
+      store.select(selection.sessionId, toCharacterId(characterId), generation),
+    location: {
+      refreshToken: (before) => tokens.refresh(before, before.characterId),
+      read: (token) => location.execute(token),
+    },
+    ...(ansiblex === null
+      ? {}
       : {
-          method: "GET",
-          path: AUTH_ONLINE_ROSTER_LOCATIONS_PATH,
-          access: "session",
-          responses: [200, 401, 503],
-          async handle({ cookies }) {
-            try {
-              const before = await current(cookies[sessionName]);
-              if (!before) return ended();
+          ansiblex: {
+            get: (characterId) => ansiblex.get(characterId),
+            refreshToken: (before) => tokens.refresh(before, before.characterId),
+            sync: (before, token) => ansiblex.sync(before, token),
+          },
+        }),
+    ...(triggerAutoAnsiblex === null || ansiblex === null
+      ? {}
+      : {
+          autoAnsiblex: {
+            trigger: triggerAutoAnsiblex,
+            async status(sponsor) {
+              const account = await accounts.get(sponsor.accountId);
+              if (!account) return { kind: "ended" };
+              if (account.characterIds.length > AUTO_ANSIBLEX_MEMBERS_MAX)
+                return { kind: "unavailable" };
+              const characters = await Promise.all(
+                account.characterIds.map(async (characterId) => {
+                  const characterName = await store.memberName(sponsor.accountId, characterId);
+                  const scopeAvailable = await store.isGrantAuthorized(
+                    sponsor,
+                    characterId,
+                    ANSIBLEX_SCOPES,
+                  );
+                  const saved = await ansiblex.evidence(characterId);
+                  return {
+                    characterId,
+                    characterName,
+                    scopeAvailable,
+                    lastVerified:
+                      saved === undefined
+                        ? null
+                        : {
+                            at: new Date(saved.lastVerifiedSyncAtMs).toISOString(),
+                            bridgeCount: saved.bridges.length,
+                          },
+                  };
+                }),
+              );
+              if ((await store.accountOf(sponsor.sessionId)) !== sponsor.accountId)
+                return { kind: "ended" };
+              return { kind: "ok", body: { characters } };
+            },
+          },
+        }),
+    ...(rosterOnline === undefined
+      ? {}
+      : {
+          onlineRoster: {
+            async read(before, accountStillLive) {
               const account = await accounts.get(before.accountId);
-              if (!account || !account.characterIds.includes(before.characterId)) return ended();
-              if (account.characterIds.length > MAX_ONLINE_ROSTER)
-                return failure(503, "unavailable", "Online roster is too large for this preview");
-              const accountStillLive = async () => {
-                const after = await current(cookies[sessionName]);
-                // Markers belong to this browser/account, not the selected actor or generation.
-                return (
-                  after?.sessionId === before.sessionId && after.accountId === before.accountId
-                );
-              };
+              if (!account || !account.characterIds.includes(before.characterId))
+                return { kind: "ended" };
+              if (account.characterIds.length > MAX_ONLINE_ROSTER) return { kind: "tooLarge" };
               const observedAt = new Date().toISOString();
               const markers = await Promise.all(
                 account.characterIds.map(async (characterId): Promise<OnlineMarker | null> => {
@@ -453,71 +368,18 @@ export function createLocalAccountCore(
                   }
                 }),
               );
-              if (!(await accountStillLive())) return ended();
-              const body: AuthOnlineRosterLocationsResponse = {
-                observedAt,
-                markers: markers.filter((marker) => marker !== null),
+              if (!(await accountStillLive())) return { kind: "ended" };
+              return {
+                kind: "ok",
+                body: {
+                  observedAt,
+                  markers: markers.filter((marker) => marker !== null),
+                },
               };
-              return { status: 200, body, noStore: true };
-            } catch {
-              return failure(503, "unavailable", "Online roster unavailable");
-            }
+            },
           },
-        };
-  const routes: ApiRoute[] = [
-    ...(onlineRosterRoute === null ? [] : [onlineRosterRoute]),
-    ...ansiblexRoutes,
-    ...autoAnsiblexRoutes,
-    ...session.protect(session.routes),
-    {
-      method: "POST",
-      path: AUTH_SELECT_CHARACTER_PATH,
-      access: "session",
-      requiresWebOrigin: true,
-      maxBodyBytes: 1024,
-      responses: [204, 400, 401, 403, 409],
-      async handle({ cookies, body }) {
-        const selection = await current(cookies[sessionName]);
-        if (!selection) return ended();
-        const parsed = parseSelection(body);
-        if (parsed === null) return failure(400, "badRequest", "Invalid character selection");
-        const result = await store.select(
-          selection.sessionId,
-          toCharacterId(parsed.characterId),
-          parsed.generation,
-        );
-        if (result === "selected") return { status: 204, noStore: true };
-        if (result === "ended") return ended();
-        if (result === "stale") return stale();
-        return failure(403, "forbidden", "Character is not available to this account");
-      },
-    },
-    {
-      method: "GET",
-      path: LOCATION_PATH,
-      access: "session",
-      responses: [200, 401, 403, 409, 503],
-      async handle({ cookies, params }) {
-        const before = await current(cookies[sessionName]);
-        if (!before) return ended();
-        if (String(before.characterId) !== params?.["characterId"]) {
-          return failure(403, "forbidden", "Character is not selected");
-        }
-        try {
-          const token = await tokens.refresh(before, before.characterId);
-          if (!(await stillCurrent(before))) return stale();
-          if (!token) return unavailable();
-          const result = await location.execute(token);
-          if (!(await stillCurrent(before))) return stale();
-          if (result.status === "scopeMissing")
-            return failure(403, "forbidden", "Location scope is missing");
-          return { status: 200, body: { systemId: result.systemId }, noStore: true };
-        } catch {
-          return unavailable();
-        }
-      },
-    },
-  ];
+        }),
+  });
   const app = createHttpHandler(routes, { webOrigin: new URL(webUrl).origin });
   if (experimentalLatestSnapshot !== undefined) {
     mountLatestKillmailFile(app, experimentalLatestSnapshot, auth, secureCookies);
@@ -528,44 +390,4 @@ export function createLocalAccountCore(
 /** Returns an unbound Node HTTP server. Only an explicit caller may listen; no upgrades. */
 export function createLocalAccountHost(container: Container, options: LocalAccountCoreOptions) {
   return createNodeHttpServer(createLocalAccountCore(container, options), "127.0.0.1");
-}
-
-function parseSelection(body: unknown): { characterId: number; generation: number } | null {
-  if (
-    typeof body !== "object" ||
-    body === null ||
-    Object.keys(body).length !== 2 ||
-    !("characterId" in body) ||
-    !("generation" in body) ||
-    typeof body.characterId !== "number" ||
-    !Number.isSafeInteger(body.characterId) ||
-    body.characterId <= 0 ||
-    typeof body.generation !== "number" ||
-    !Number.isSafeInteger(body.generation) ||
-    body.generation < 0
-  )
-    return null;
-  return { characterId: body.characterId, generation: body.generation };
-}
-
-function failure(
-  status: 400 | 401 | 403 | 503,
-  code: Parameters<typeof apiError>[0],
-  message: string,
-): ApiReply {
-  return { status, body: apiError(code, message), noStore: true };
-}
-
-function ended() {
-  return failure(401, "unauthorized", "Login required");
-}
-function unavailable() {
-  return failure(503, "unavailable", "Location is temporarily unavailable");
-}
-function stale(): ApiReply {
-  return {
-    status: 409,
-    body: { error: { code: "selectionChanged", message: "Character selection changed" } },
-    noStore: true,
-  };
 }

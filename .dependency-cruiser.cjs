@@ -100,10 +100,17 @@ module.exports = {
     },
     {
       name: "server-routes-only-presentation",
-      comment: "*.routes.ts imports only controllers (presentation) and shared wire contracts.",
+      comment:
+        "*.routes.ts imports only controllers (presentation), shared wire contracts, and api.routes.ts.",
       severity: "error",
       from: { path: "^packages/server/src/handler/[^/]+[.]routes[.]ts$" },
-      to: { pathNot: ["^packages/server/src/presentation/", SHARED_CONTRACTS] },
+      to: {
+        pathNot: [
+          "^packages/server/src/presentation/",
+          SHARED_CONTRACTS,
+          "^packages/server/src/handler/api[.]routes[.]ts$",
+        ],
+      },
     },
     {
       name: "server-handler-no-di-or-composition",

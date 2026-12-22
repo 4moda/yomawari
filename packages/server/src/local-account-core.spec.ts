@@ -345,6 +345,112 @@ describe("explicit local account HTTP host", () => {
     }
   });
 
+  it.each([
+    {
+      name: "minimal core",
+      options: {},
+      enabled: { settings: false, ansiblex: false, autoAnsiblex: false, onlineRoster: false },
+    },
+    {
+      name: "auto-sync without character Ansiblex",
+      options: { experimentalAutoAnsiblex: {} },
+      enabled: { settings: false, ansiblex: false, autoAnsiblex: false, onlineRoster: false },
+    },
+    {
+      name: "online roster without static universe map",
+      options: { experimentalRosterOnline: { isOnline: () => Promise.resolve(false) } },
+      enabled: { settings: false, ansiblex: false, autoAnsiblex: false, onlineRoster: false },
+    },
+    {
+      name: "settings and character Ansiblex",
+      options: {
+        experimentalSharedSettings: true as const,
+        experimentalCharacterAnsiblex: true as const,
+      },
+      enabled: { settings: true, ansiblex: true, autoAnsiblex: false, onlineRoster: false },
+    },
+    {
+      name: "full local multi-character flags",
+      options: {
+        experimentalSharedSettings: true as const,
+        experimentalCharacterAnsiblex: true as const,
+        experimentalAutoAnsiblex: {},
+        experimentalStaticUniverseMap: true as const,
+        experimentalRosterOnline: { isOnline: () => Promise.resolve(true) },
+      },
+      enabled: { settings: true, ansiblex: true, autoAnsiblex: true, onlineRoster: true },
+    },
+  ])("enforces route registration and auth matrix for $name", async ({ options, enabled }) => {
+    const db = new DatabaseSync(":memory:");
+    const { container } = fixture(db, enabled.onlineRoster);
+    const server = createLocalAccountHost(container, {
+      webUrl: WEB_ORIGIN,
+      secureCookies: false,
+      ...options,
+    });
+    try {
+      const request = await listenLocally(server);
+      const session = await loginAs(request);
+      const headers = { Cookie: session, Origin: WEB_ORIGIN };
+
+      const probes = [
+        { method: "GET", path: locationPath(A), on: true, requiresOrigin: false },
+        { method: "POST", path: AUTH_SELECT_CHARACTER_PATH, on: true, requiresOrigin: true },
+        { method: "GET", path: AUTH_ROSTER_PATH, on: true, requiresOrigin: false },
+        { method: "POST", path: AUTH_ROSTER_PATH, on: true, requiresOrigin: true },
+        { method: "GET", path: settingsPath(A), on: enabled.settings, requiresOrigin: false },
+        { method: "PUT", path: settingsPath(A), on: enabled.settings, requiresOrigin: true },
+        { method: "GET", path: jumpBridgesPath(A), on: enabled.ansiblex, requiresOrigin: false },
+        {
+          method: "POST",
+          path: jumpBridgesSyncPath(A),
+          on: enabled.ansiblex,
+          requiresOrigin: true,
+        },
+        {
+          method: "GET",
+          path: LOCAL_AUTO_ANSIBLEX_SYNC_PATH,
+          on: enabled.autoAnsiblex,
+          requiresOrigin: false,
+        },
+        {
+          method: "POST",
+          path: LOCAL_AUTO_ANSIBLEX_SYNC_PATH,
+          on: enabled.autoAnsiblex,
+          requiresOrigin: true,
+        },
+        {
+          method: "GET",
+          path: AUTH_ONLINE_ROSTER_LOCATIONS_PATH,
+          on: enabled.onlineRoster,
+          requiresOrigin: false,
+        },
+      ] as const;
+
+      for (const probe of probes) {
+        const noAuth = await request(probe.path, {
+          method: probe.method,
+          headers: { Origin: WEB_ORIGIN },
+        });
+        expect(noAuth.status, `unauth ${probe.method} ${probe.path}`).toBe(probe.on ? 401 : 404);
+        if (probe.on && probe.requiresOrigin) {
+          const noOrigin = await request(probe.path, {
+            method: probe.method,
+            headers: { Cookie: session },
+          });
+          expect(noOrigin.status, `no-origin ${probe.method} ${probe.path}`).toBe(403);
+        }
+        if (!probe.on) {
+          const authed = await request(probe.path, { method: probe.method, headers });
+          expect(authed.status, `disabled ${probe.method} ${probe.path}`).toBe(404);
+        }
+      }
+    } finally {
+      await close(server);
+      db.close();
+    }
+  });
+
   it("serves only the opt-in latest SQLite snapshot to an active account selection", async () => {
     const db = new DatabaseSync(":memory:");
     const feed = new R2z2StateRepository(":memory:");
