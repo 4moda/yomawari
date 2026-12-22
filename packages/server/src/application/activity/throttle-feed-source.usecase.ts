@@ -12,7 +12,6 @@ import {
   type FeedReadScheduleState,
 } from "./schedule-feed-read.usecase";
 
-const HOUR_MS = 60 * 60_000;
 // Covers the bounded claim write and HTTP timeout.
 const IN_FLIGHT_MS = 15_000;
 const INITIAL: FeedReadBudgetState = {
@@ -79,22 +78,8 @@ export class ThrottleFeedSource implements FeedSource {
     const saved = await this.budget.load();
     const before = saved?.state ?? INITIAL;
     const now = this.now();
-    const startMs = Math.floor(now / HOUR_MS) * HOUR_MS;
-    // A pre-upgrade row cannot prove how much of this hour's allowance remains.
-    // Wait for the next boundary instead of silently resetting an unknown budget.
-    if (saved && before.hour === undefined && before.lastRequestMs >= startMs)
-      throw new FeedReadDeferred(startMs + HOUR_MS);
-    const hour =
-      before.hour && before.hour.startMs >= startMs
-        ? before.hour
-        : { startMs, misses: 0, sequenceRequests: 0 };
     const checked = scheduleFeedRead(now, toScheduleState(before), { kind: "idle", sequence });
-    const hourlyRetryAtMs =
-      hour.startMs > startMs || hour.misses >= 49 || (sequence && hour.sequenceRequests >= 9)
-        ? hour.startMs + HOUR_MS
-        : 0;
-    const retryAtMs = Math.max(checked.nextAllowedAtMs, hourlyRetryAtMs);
-    if (retryAtMs > now) throw new FeedReadDeferred(retryAtMs);
+    if (checked.nextAllowedAtMs > now) throw new FeedReadDeferred(checked.nextAllowedAtMs);
 
     const revision = this.revision();
     const claimed: FeedReadBudgetState = {
@@ -102,7 +87,6 @@ export class ThrottleFeedSource implements FeedSource {
       lastRequestMs: now,
       sequenceAskedMs: sequence ? now : before.sequenceAskedMs,
       missesMs: checked.state.missesMs,
-      hour: { ...hour, sequenceRequests: hour.sequenceRequests + (sequence ? 1 : 0) },
       // If a response cannot be classified after starting a request, the actual
       // Retry-After is unknown. Honor the shared reader's largest supported value.
       pendingUntilMs: now + FEED_MAX_RETRY_AFTER_MS + IN_FLIGHT_MS,
@@ -131,11 +115,6 @@ export class ThrottleFeedSource implements FeedSource {
     outcome: FeedReadOutcome,
   ): Promise<void> {
     const now = Math.max(this.now(), claimed.lastRequestMs);
-    const startMs = Math.floor(now / HOUR_MS) * HOUR_MS;
-    const hour =
-      claimed.hour?.startMs === startMs
-        ? claimed.hour
-        : { startMs, misses: 0, sequenceRequests: sequence ? 1 : 0 };
     const settled = scheduleFeedRead(now, toScheduleState(claimed), outcome);
     const state: FeedReadBudgetState = {
       ...claimed,
@@ -144,7 +123,6 @@ export class ThrottleFeedSource implements FeedSource {
       blockedUntilMs: settled.state.blockedUntilMs,
       pendingUntilMs: 0,
       missesMs: settled.state.missesMs,
-      hour: { ...hour, misses: hour.misses + (outcome.kind === "missing" ? 1 : 0) },
     };
     if (!(await this.budget.compareAndSet(revision, { revision: this.revision(), state })))
       throw new Error("Feed request claim is no longer current.");

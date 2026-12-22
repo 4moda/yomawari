@@ -48,6 +48,15 @@ describe("DynamoDB Feed read budget", () => {
     ]);
   });
 
+  it("drops the hour counter that earlier versions saved", async () => {
+    const saved = { ...state, hour: { startMs: 0, misses: 49, sequenceRequests: 5 } };
+    const send = vi.fn(() =>
+      Promise.resolve({ Item: { ...row, body: { S: JSON.stringify(saved) } }, $metadata: {} }),
+    );
+    const repo = new DynamoFeedReadBudgetRepository("dev", { send });
+    await expect(repo.load()).resolves.toEqual({ revision, state });
+  });
+
   it("rejects malformed stored rate state instead of resetting the budget", async () => {
     const send = vi.fn(() =>
       Promise.resolve({ Item: { ...row, shape: { N: "2" } }, $metadata: {} }),
