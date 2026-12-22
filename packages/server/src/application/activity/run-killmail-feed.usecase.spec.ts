@@ -198,7 +198,7 @@ describe("RunKillmailFeed", () => {
     let sequenceAskedMs = 0;
     const state: FeedState = {
       ...feedState(
-        vi.fn<(position: FeedPosition) => void>((position) => {
+        vi.fn<(position: FeedPosition) => undefined>((position) => {
           savedPosition = position;
           return undefined;
         }),

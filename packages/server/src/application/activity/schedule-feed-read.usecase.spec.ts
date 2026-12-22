@@ -190,7 +190,6 @@ describe("scheduleFeedRead", () => {
   it("does not leak previous pendingUntilMs into nextAllowedAtMs on non-idle outcomes", () => {
     const next = scheduleFeedRead(START, state({ pendingUntilMs: START + 24 * 60 * MINUTE_MS }), {
       kind: "ok",
-      sequence: 100,
     });
     expect(next.state.pendingUntilMs).toBe(0);
     expect(next.nextAllowedAtMs).toBe(START + FEED_REQUEST_GAP_MS);
