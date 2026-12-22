@@ -9,6 +9,7 @@ import {
   ESI_SCOPE_CHAR_CONTACTS,
   ESI_SCOPE_CORP_CONTACTS,
 } from "../../application/diplomacy/contacts-source.port";
+import { GetViewerRelationsUseCase } from "../../application/diplomacy/get-viewer-relations.usecase";
 import { SOVEREIGNTY_SOURCE_TOKEN } from "../../application/diplomacy/sovereignty-source.port";
 import { createContactList } from "@yomawari/shared/domain/diplomacy/contact-list.entity";
 import { createSovereignty } from "@yomawari/shared/domain/diplomacy/sovereignty.entity";
@@ -209,14 +210,18 @@ describe("EsiDiplomacyClient.fetchContacts", () => {
     const fetchFn = vi.fn<typeof fetch>();
     const client = new EsiDiplomacyClient(fetchFn, () => BASE_TIME);
 
-    const lists = await client.fetchContacts({
+    const result = await client.fetchContacts({
       characterId: CHAR_ID,
       affiliation: { corporationId: 98000001, allianceId: 99000001 },
       accessToken: "tok-1",
       scopes: ["esi-location.read_location.v1"],
     });
 
-    expect(lists).toEqual([]);
+    expect(result).toEqual({
+      character: { status: "notRequested" },
+      corporation: { status: "notRequested" },
+      alliance: { status: "notRequested" },
+    });
     expect(fetchFn).not.toHaveBeenCalled();
   });
 
@@ -252,7 +257,7 @@ describe("EsiDiplomacyClient.fetchContacts", () => {
     });
     const client = new EsiDiplomacyClient(fetchFn, () => BASE_TIME);
 
-    const lists = await client.fetchContacts({
+    const result = await client.fetchContacts({
       characterId: CHAR_ID,
       affiliation: { corporationId: 98000001, allianceId: null },
       accessToken: "tok-secret",
@@ -263,22 +268,29 @@ describe("EsiDiplomacyClient.fetchContacts", () => {
       ],
     });
 
-    expect(lists).toEqual([
-      createContactList("character", [
-        { targetKind: "character", targetId: 1001, standing: 5 },
-        { targetKind: "alliance", targetId: 99000002, standing: -10 },
-      ]),
-      createContactList("corporation", [
-        { targetKind: "corporation", targetId: 98000099, standing: 10 },
-      ]),
-    ]);
+    expect(result).toEqual({
+      character: {
+        status: "loaded",
+        list: createContactList("character", [
+          { targetKind: "character", targetId: 1001, standing: 5 },
+          { targetKind: "alliance", targetId: 99000002, standing: -10 },
+        ]),
+      },
+      corporation: {
+        status: "loaded",
+        list: createContactList("corporation", [
+          { targetKind: "corporation", targetId: 98000099, standing: 10 },
+        ]),
+      },
+      alliance: { status: "notRequested" },
+    });
     expect(fetchFn).toHaveBeenCalledTimes(3);
     const [, init] = fetchFn.mock.calls[0] ?? [];
     expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer tok-secret");
     expect(new Headers(init?.headers).get("User-Agent")).toBe("yomawari");
   });
 
-  it("logs a warning without leaking the token and skips corp/alliance contacts on 401 or 403", async () => {
+  it("logs a warning without leaking the token and marks any source forbidden on 401 or 403", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const fetchFn = vi.fn<typeof fetch>((input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -297,20 +309,61 @@ describe("EsiDiplomacyClient.fetchContacts", () => {
     });
     const client = new EsiDiplomacyClient(fetchFn, () => BASE_TIME);
 
-    const lists = await client.fetchContacts({
+    const result = await client.fetchContacts({
       characterId: CHAR_ID,
       affiliation: { corporationId: 98000001, allianceId: 99000001 },
       accessToken: "very-secret-token",
       scopes: [ESI_SCOPE_CHAR_CONTACTS, ESI_SCOPE_CORP_CONTACTS, ESI_SCOPE_ALLIANCE_CONTACTS],
     });
 
-    expect(lists).toEqual([
-      createContactList("character", [{ targetKind: "character", targetId: 1001, standing: 5 }]),
-    ]);
+    expect(result).toEqual({
+      character: {
+        status: "loaded",
+        list: createContactList("character", [
+          { targetKind: "character", targetId: 1001, standing: 5 },
+        ]),
+      },
+      corporation: { status: "forbidden" },
+      alliance: { status: "forbidden" },
+    });
     expect(warn).toHaveBeenCalledTimes(2);
     for (const call of warn.mock.calls) {
       expect(call.join(" ")).not.toContain("very-secret-token");
     }
+  });
+
+  it("marks personal contacts forbidden without caching so a retry can recover", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ error: "Unauthorized" }, { status: 401 }))
+      .mockResolvedValueOnce(
+        jsonResponse([{ contact_id: 1001, contact_type: "character", standing: 5 }]),
+      );
+    const client = new EsiDiplomacyClient(fetchFn, () => BASE_TIME);
+    const input = {
+      characterId: CHAR_ID,
+      affiliation: { corporationId: null, allianceId: null },
+      accessToken: "tok-1",
+      scopes: [ESI_SCOPE_CHAR_CONTACTS],
+    };
+
+    expect(await client.fetchContacts(input)).toEqual({
+      character: { status: "forbidden" },
+      corporation: { status: "notRequested" },
+      alliance: { status: "notRequested" },
+    });
+    expect(await client.fetchContacts(input)).toEqual({
+      character: {
+        status: "loaded",
+        list: createContactList("character", [
+          { targetKind: "character", targetId: 1001, standing: 5 },
+        ]),
+      },
+      corporation: { status: "notRequested" },
+      alliance: { status: "notRequested" },
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
   });
 
   it("caps pagination at ESI_CONTACTS_MAX_PAGES", async () => {
@@ -319,14 +372,18 @@ describe("EsiDiplomacyClient.fetchContacts", () => {
     );
     const client = new EsiDiplomacyClient(fetchFn, () => BASE_TIME);
 
-    const lists = await client.fetchContacts({
+    const result = await client.fetchContacts({
       characterId: CHAR_ID,
       affiliation: { corporationId: null, allianceId: null },
       accessToken: "tok-1",
       scopes: [ESI_SCOPE_CHAR_CONTACTS],
     });
 
-    expect(lists).toEqual([createContactList("character", [])]);
+    expect(result).toEqual({
+      character: { status: "loaded", list: createContactList("character", []) },
+      corporation: { status: "notRequested" },
+      alliance: { status: "notRequested" },
+    });
     expect(fetchFn).toHaveBeenCalledTimes(ESI_CONTACTS_MAX_PAGES);
   });
 
@@ -437,5 +494,151 @@ describe("EsiDiplomacyClient.fetchContacts", () => {
     container.register(CONTACTS_SOURCE_TOKEN, { useClass: EsiDiplomacyClient });
     expect(container.resolve(SOVEREIGNTY_SOURCE_TOKEN)).toBeInstanceOf(EsiDiplomacyClient);
     expect(container.resolve(CONTACTS_SOURCE_TOKEN)).toBeInstanceOf(EsiDiplomacyClient);
+  });
+});
+
+describe("EsiDiplomacyClient with GetViewerRelationsUseCase", () => {
+  const corpMate = { characterId: 4, corporationId: 98000001, allianceId: null };
+  const allyMate = { characterId: 5, corporationId: 98000099, allianceId: 99000001 };
+  const personalFriend = { characterId: 6, corporationId: 98000002, allianceId: 99000002 };
+  const corpHostile = { characterId: 7, corporationId: 98000003, allianceId: 99000003 };
+  const targets = [corpMate, allyMate, personalFriend, corpHostile];
+  const allScopes = [ESI_SCOPE_CHAR_CONTACTS, ESI_SCOPE_CORP_CONTACTS, ESI_SCOPE_ALLIANCE_CONTACTS];
+
+  function setupUseCase(
+    onContactsUrl: (url: string) => Promise<Response>,
+  ): GetViewerRelationsUseCase {
+    const fetchFn = vi.fn<typeof fetch>((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url === `${ESI_BASE_URL}/characters/90000001/`) {
+        return Promise.resolve(jsonResponse({ corporation_id: 98000001, alliance_id: 99000001 }));
+      }
+      return onContactsUrl(url);
+    });
+    return new GetViewerRelationsUseCase(new EsiDiplomacyClient(fetchFn, () => BASE_TIME));
+  }
+
+  it("rejects partial contacts and drops personalization on personal 401/403 while keeping affiliation friendly", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const useCase = setupUseCase((url) => {
+      if (url.includes("/characters/")) {
+        return Promise.resolve(jsonResponse({ error: "Forbidden" }, { status: 403 }));
+      }
+      if (url.includes("/corporations/")) {
+        return Promise.resolve(
+          jsonResponse([{ contact_id: 99000003, contact_type: "alliance", standing: -10 }]),
+        );
+      }
+      return Promise.resolve(jsonResponse([]));
+    });
+
+    const relations = await useCase.execute({
+      characterId: CHAR_ID,
+      accessToken: "tok-1",
+      scopes: allScopes,
+    });
+
+    expect(relations.personalized).toBe(false);
+    expect(targets.map((t) => relations.relationOf(t))).toEqual([
+      "friendly",
+      "friendly",
+      "neutral",
+      "neutral",
+    ]);
+  });
+
+  it("personalizes from remaining lists when corp page 2 or alliance returns 401/403", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const useCase = setupUseCase((url) => {
+      if (url.includes("/characters/")) {
+        return Promise.resolve(
+          jsonResponse([{ contact_id: 99000002, contact_type: "alliance", standing: 5 }]),
+        );
+      }
+      if (url === `${ESI_BASE_URL}/corporations/98000001/contacts/`) {
+        return Promise.resolve(
+          jsonResponse([{ contact_id: 99000003, contact_type: "alliance", standing: -10 }], {
+            headers: { "X-Pages": "2" },
+          }),
+        );
+      }
+      if (url === `${ESI_BASE_URL}/corporations/98000001/contacts/?page=2`) {
+        return Promise.resolve(jsonResponse({ error: "Forbidden" }, { status: 403 }));
+      }
+      if (url.includes("/alliances/")) {
+        return Promise.resolve(jsonResponse({ error: "Unauthorized" }, { status: 401 }));
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`));
+    });
+
+    const relations = await useCase.execute({
+      characterId: CHAR_ID,
+      accessToken: "tok-1",
+      scopes: allScopes,
+    });
+
+    expect(relations.personalized).toBe(true);
+    // Page 1 of corporation contacts is discarded when page 2 fails with 403.
+    expect(targets.map((t) => relations.relationOf(t))).toEqual([
+      "friendly",
+      "friendly",
+      "friendly",
+      "neutral",
+    ]);
+  });
+
+  it("personalizes with affiliation friendly when no contact scopes are granted or lists are empty", async () => {
+    const noScopes = setupUseCase((url) => Promise.reject(new Error(`Unexpected URL: ${url}`)));
+    const emptySuccess = setupUseCase(() => Promise.resolve(jsonResponse([])));
+
+    for (const [useCase, scopes] of [
+      [noScopes, []],
+      [emptySuccess, allScopes],
+    ] as const) {
+      const relations = await useCase.execute({
+        characterId: CHAR_ID,
+        accessToken: "tok-1",
+        scopes,
+      });
+      expect(relations.personalized).toBe(true);
+      expect(targets.map((t) => relations.relationOf(t))).toEqual([
+        "friendly",
+        "friendly",
+        "neutral",
+        "neutral",
+      ]);
+    }
+  });
+
+  it("drops personalization and keeps affiliation friendly when a page fails with 502", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const useCase = setupUseCase((url) => {
+      if (url.includes("/characters/")) {
+        return Promise.resolve(
+          jsonResponse([{ contact_id: 99000002, contact_type: "alliance", standing: 5 }]),
+        );
+      }
+      if (url === `${ESI_BASE_URL}/corporations/98000001/contacts/`) {
+        return Promise.resolve(jsonResponse([], { headers: { "X-Pages": "2" } }));
+      }
+      if (url === `${ESI_BASE_URL}/corporations/98000001/contacts/?page=2`) {
+        return Promise.resolve(jsonResponse({ error: "Bad Gateway" }, { status: 502 }));
+      }
+      return Promise.resolve(jsonResponse([]));
+    });
+
+    const relations = await useCase.execute({
+      characterId: CHAR_ID,
+      accessToken: "tok-1",
+      scopes: allScopes,
+    });
+
+    expect(relations.personalized).toBe(false);
+    expect(targets.map((t) => relations.relationOf(t))).toEqual([
+      "friendly",
+      "friendly",
+      "neutral",
+      "neutral",
+    ]);
   });
 });
