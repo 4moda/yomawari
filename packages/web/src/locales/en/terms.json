@@ -28,7 +28,7 @@
     {
       "heading": "What stays in your browser",
       "text": [
-        "Your chat logs are read in your browser. Chat messages are not sent to the server. When a line looks like an enemy report, only the words in it that may be a character's name are sent, to look them up at CCP. They are not stored in the database. What you type into the system search is also sent to the server, and not stored.",
+        "Your chat logs (your intel channels, and Local to find your system) are read in your browser. Chat messages are not sent to the server. When a line looks like an enemy report, only the words in it that may be a character's name are sent, to look them up at CCP. They are not stored in the database. What you type into the system search is also sent to the server, and not stored.",
         "Your browser also remembers the log folder you chose and how you left the map and the feed."
       ]
     },

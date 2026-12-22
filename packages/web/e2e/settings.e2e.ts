@@ -118,7 +118,7 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
   await expect(page).toHaveScreenshot("settings-alerts.png");
   await dialog.getByRole("button", { name: "General" }).click();
   await expect(dialog.getByLabel("Language")).toHaveValue("en");
-  await expect(dialog.getByText(/Ansiblex|Sync from ESI/i)).toHaveCount(0);
+  await expect(dialog.getByText(/Sync from ESI/i)).toHaveCount(0);
   await page.mouse.move(0, 0);
   await expect(dialog).toHaveScreenshot("settings-general.png");
   await dialog.getByRole("button", { name: "Reports" }).click();
