@@ -1085,3 +1085,244 @@ test("Deploy applies the retained private Feed ledger to the same Phase without 
   assert.equal(feed.with["template-file"], "infra/ph/dynamodb-feed-state.template.yaml");
   assert.equal(feed.with.operation, undefined);
 });
+
+test(
+  "HTTP identity uses one entry point for create, approval wait, rerun, and update across both Phases",
+  { skip: available.status !== 0 && "requires Git Bash, jq, openssl, and python" },
+  async () => {
+    const identity = workflow.jobs.http_identity;
+    assert.equal(
+      identity.steps.filter((s) => s.uses === "./.github/actions/apply-cloudformation-stack")
+        .length,
+      1,
+    );
+    const apply = step("http_identity", "identity");
+    assert.equal(apply.with.operation, undefined);
+    assert.equal(workflow.jobs.http.if, "needs.http_identity.outputs.approved == 'true'");
+    assert.ok(
+      workflow.jobs.cloudfront.if.includes("needs.http_identity.outputs.approved == 'true'"),
+    );
+
+    const inspectScript = `
+date() {
+  if [[ "$2" == --date=* ]]; then command date "$@"; else printf '%s\\n' '2026-12-21T03:30:00Z'; fi
+}
+aws() {
+  printf '%s\\t' "$@" >>"$RUNNER_TEMP/calls"
+  printf '\\n' >>"$RUNNER_TEMP/calls"
+  if [[ "$1 $2" != "cloudformation describe-stacks" ]]; then return 99; fi
+  if [[ "$4" == "eve-yomawari-$PHASE-iam-role-infrastructure" ]]; then
+    printf '%s\\n' "$FIXTURE_INFRA_STACK"; return
+  fi
+  if [[ "$4" == "eve-yomawari-$PHASE-apigateway-http" ]]; then
+    case "$FIXTURE_HTTP_STACK" in
+      absent) fail ValidationError DescribeStacks "Stack with id $4 does not exist" ;;
+      denied) fail AccessDenied DescribeStacks denied ;;
+      *) printf '%s\\n' "$FIXTURE_HTTP_STACK" ;;
+    esac
+    return
+  fi
+  return 99
+}
+${step("http_identity", "state").run}
+`;
+
+    for (const phase of ["dev", "prd"]) {
+      const apiId = "a1b2c3d4e5";
+      const otherId = "z9y8x7w6v5";
+      const domain = `${apiId}.execute-api.${region}.amazonaws.com`;
+      const infraStack = (outputs) =>
+        stack(
+          `eve-yomawari-${phase}-iam-role-infrastructure`,
+          role("infra-cfn-role", phase),
+          {},
+          outputs,
+          true,
+          phase,
+        );
+      const httpStack = (id = apiId, phaseTags = true) =>
+        stack(
+          `eve-yomawari-${phase}-apigateway-http`,
+          role("infra-cfn-role", phase),
+          {},
+          { HttpApiId: id, HttpApiOriginDomainName: `${id}.execute-api.${region}.amazonaws.com` },
+          phaseTags,
+          phase,
+        );
+      const parseOutputs = (raw) =>
+        Object.fromEntries(
+          raw
+            .trim()
+            .split("\n")
+            .filter(Boolean)
+            .map((line) => {
+              const index = line.indexOf("=");
+              return [line.slice(0, index), line.slice(index + 1)];
+            }),
+        );
+
+      let createCount = 0;
+
+      // 1. Not created yet + active lease -> create_pending (apply=true, createCount becomes 1)
+      const initial = await run(
+        "http_identity",
+        "state",
+        {
+          PHASE: phase,
+          FIXTURE_INFRA_STACK: infraStack({
+            HttpApiIdentityBootstrapExpiresAt: "2026-12-21T03:35:00Z",
+          }),
+          FIXTURE_HTTP_STACK: "absent",
+        },
+        { script: inspectScript },
+      );
+      assert.equal(initial.status, 0, initial.stderr);
+      const initialOut = parseOutputs(initial.outputs);
+      assert.deepEqual(initialOut, {
+        state: "create_pending",
+        apply: "true",
+        "api-id": "",
+        "approved-id": "",
+      });
+      if (initialOut.apply === "true") createCount += 1;
+
+      const verifyInitial = await run("http_identity", "verify", {
+        PHASE: phase,
+        MODE: initialOut.state,
+        KNOWN_API_ID: initialOut["api-id"],
+        APPROVED_ID: initialOut["approved-id"],
+        STACK_OUTPUTS: JSON.stringify({ HttpApiId: apiId, HttpApiOriginDomainName: domain }),
+      });
+      assert.equal(verifyInitial.status, 0, verifyInitial.stderr);
+      assert.deepEqual(parseOutputs(verifyInitial.outputs), {
+        state: "pending_approval",
+        approved: "false",
+        id: "",
+        domain: "",
+      });
+      assert.match(verifyInitial.summary, new RegExp(`Prepared ${phase} HTTP API \`${apiId}\``));
+
+      // 2. Rerun while waiting for approval -> pending_approval (apply=false, no second create!)
+      const waiting = await run(
+        "http_identity",
+        "state",
+        {
+          PHASE: phase,
+          FIXTURE_INFRA_STACK: infraStack({ HttpApiIdentityBootstrapExpiresAt: "disabled" }),
+          FIXTURE_HTTP_STACK: httpStack(apiId),
+        },
+        { script: inspectScript },
+      );
+      assert.equal(waiting.status, 0, waiting.stderr);
+      const waitingOut = parseOutputs(waiting.outputs);
+      assert.deepEqual(waitingOut, {
+        state: "pending_approval",
+        apply: "false",
+        "api-id": apiId,
+        "approved-id": "",
+      });
+      if (waitingOut.apply === "true") createCount += 1;
+      assert.equal(createCount, 1, "initial create + approval-wait rerun must create the API once");
+
+      const verifyWaiting = await run("http_identity", "verify", {
+        PHASE: phase,
+        MODE: waitingOut.state,
+        KNOWN_API_ID: waitingOut["api-id"],
+        APPROVED_ID: waitingOut["approved-id"],
+        STACK_OUTPUTS: "",
+      });
+      assert.equal(verifyWaiting.status, 0, verifyWaiting.stderr);
+      assert.deepEqual(parseOutputs(verifyWaiting.outputs), {
+        state: "pending_approval",
+        approved: "false",
+        id: "",
+        domain: "",
+      });
+      assert.match(verifyWaiting.summary, /waiting for owner approval/);
+
+      // 3. Approved rerun -> approved (apply=true for normal update, outputs approved=true/id/domain)
+      const approved = await run(
+        "http_identity",
+        "state",
+        {
+          PHASE: phase,
+          FIXTURE_INFRA_STACK: infraStack({
+            ManagedHttpApiId: apiId,
+            HttpApiIdentityBootstrapExpiresAt: "disabled",
+          }),
+          FIXTURE_HTTP_STACK: httpStack(apiId),
+        },
+        { script: inspectScript },
+      );
+      assert.equal(approved.status, 0, approved.stderr);
+      const approvedOut = parseOutputs(approved.outputs);
+      assert.deepEqual(approvedOut, {
+        state: "approved",
+        apply: "true",
+        "api-id": apiId,
+        "approved-id": apiId,
+      });
+
+      const verifyApproved = await run("http_identity", "verify", {
+        PHASE: phase,
+        MODE: approvedOut.state,
+        KNOWN_API_ID: approvedOut["api-id"],
+        APPROVED_ID: approvedOut["approved-id"],
+        STACK_OUTPUTS: JSON.stringify({ HttpApiId: apiId, HttpApiOriginDomainName: domain }),
+      });
+      assert.equal(verifyApproved.status, 0, verifyApproved.stderr);
+      assert.deepEqual(parseOutputs(verifyApproved.outputs), {
+        state: "approved",
+        approved: "true",
+        id: apiId,
+        domain,
+      });
+
+      // 4. Error / stop cases distinguish mismatch, missing physical stack, unset, expired, invalid lease
+      for (const [label, infraOutputs, httpFixture, expectedMessage] of [
+        ["ID mismatch", { ManagedHttpApiId: otherId }, httpStack(apiId), /HTTP API ID mismatch/],
+        [
+          "approved ID without physical stack",
+          { ManagedHttpApiId: apiId, HttpApiIdentityBootstrapExpiresAt: "2026-12-21T03:35:00Z" },
+          "absent",
+          /Refusing to recreate automatically/,
+        ],
+        ["unset lease output", {}, "absent", /unset or disabled/],
+        [
+          "disabled lease",
+          { HttpApiIdentityBootstrapExpiresAt: "disabled" },
+          "absent",
+          /unset or disabled/,
+        ],
+        [
+          "expired lease",
+          { HttpApiIdentityBootstrapExpiresAt: "2026-12-21T03:30:00Z" },
+          "absent",
+          /has expired/,
+        ],
+        [
+          "invalid lease format",
+          { HttpApiIdentityBootstrapExpiresAt: "2026-12-21T03:35:00+00:00" },
+          "absent",
+          /canonical UTC timestamp/,
+        ],
+        ["denied describe-stacks", {}, "denied", /Could not confirm HTTP API stack existence/],
+        ["wrong stack tags", { ManagedHttpApiId: apiId }, httpStack(apiId, false), /did not match/],
+      ]) {
+        const failed = await run(
+          "http_identity",
+          "state",
+          {
+            PHASE: phase,
+            FIXTURE_INFRA_STACK: infraStack(infraOutputs),
+            FIXTURE_HTTP_STACK: httpFixture,
+          },
+          { script: inspectScript },
+        );
+        assert.notEqual(failed.status, 0, `${phase} / ${label} must fail`);
+        assert.equal(failed.outputs, "", `${phase} / ${label} must not emit outputs`);
+        assert.match(failed.stderr, expectedMessage, `${phase} / ${label}`);
+      }
+    }
+  },
+);

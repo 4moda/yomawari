@@ -546,6 +546,9 @@ Outputs:
   ManagedHttpApiId:
     Condition: HasHttpApiId
     Value: !Ref HttpApiId
+  HttpApiIdentityBootstrapExpiresAt:
+    Description: Canonical UTC expiry of the temporary HTTP API creation grant, or disabled.
+    Value: !If [CreateHttpIdentity, !Ref HttpApiIdentityExpiresAt, disabled]
   InfrastructureExecutionRoleArn:
     Condition: CreateInfrastructureExecutionRole
     Description: ARN of the Phase infrastructure CloudFormation service role.

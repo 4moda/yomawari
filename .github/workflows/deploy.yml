@@ -578,8 +578,10 @@ jobs:
       contents: read
       id-token: write
     outputs:
-      id: ${{ fromJSON(steps.identity.outputs.stack-outputs).HttpApiId }}
-      domain: ${{ fromJSON(steps.identity.outputs.stack-outputs).HttpApiOriginDomainName }}
+      state: ${{ steps.verify.outputs.state }}
+      approved: ${{ steps.verify.outputs.approved }}
+      id: ${{ steps.verify.outputs.id }}
+      domain: ${{ steps.verify.outputs.domain }}
     env:
       PHASE: ${{ needs.resolve.outputs.phase }}
       ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
@@ -603,8 +605,120 @@ jobs:
           role-duration-seconds: 3600
           role-session-name: yomawari-${{ env.PHASE }}-http-${{ github.run_id }}
           unset-current-credentials: true
+      - name: Inspect HTTP identity and approval
+        id: state
+        shell: bash
+        run: |
+          umask 077
+          infra_stack="eve-yomawari-$PHASE-iam-role-infrastructure"
+          http_stack="eve-yomawari-$PHASE-apigateway-http"
+          expected_role="arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-infra-cfn-role"
+          arn_prefix="arn:aws:cloudformation:$AWS_REGION:$ACCOUNT:stack/"
+          uuid='[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}'
+          errors="$(mktemp "$RUNNER_TEMP/http-identity-error.XXXXXX")"
+
+          if ! infra_raw="$(AWS_MAX_ATTEMPTS=1 AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks \
+            --stack-name "$infra_stack" --region "$AWS_REGION" --output json \
+            --no-paginate --no-cli-pager --no-cli-auto-prompt 2>"$errors")" || [[ -s "$errors" ]]; then
+            echo "Could not verify the infrastructure role stack for $PHASE." >&2
+            exit 1
+          fi
+          if ! infra_state="$(jq -ers --arg name "$infra_stack" --arg pattern "\A$arn_prefix$infra_stack/$uuid\z" '
+            select(length == 1) | .[0] | select(.NextToken == null) |
+            .Stacks | select(type == "array" and length == 1) | .[0] |
+            select(.StackName == $name and (.StackId | type == "string" and test($pattern))) |
+            (.Outputs // []) as $outputs | select($outputs | type == "array") |
+            def optional_output($key):
+              [$outputs[] | select(.OutputKey == $key) | .OutputValue] as $values |
+              if ($values | length) == 0 then ""
+              elif ($values | length) == 1 and ($values[0] | type) == "string" then $values[0]
+              else error("invalid output") end;
+            {approved_id: optional_output("ManagedHttpApiId"),
+             lease_expires_at: optional_output("HttpApiIdentityBootstrapExpiresAt")}' \
+            <<<"$infra_raw" 2>/dev/null)"; then
+            echo "Could not parse HTTP API approval outputs from $infra_stack." >&2
+            exit 1
+          fi
+          approved_id="$(jq -er '.approved_id' <<<"$infra_state")"
+          lease_expires_at="$(jq -er '.lease_expires_at' <<<"$infra_state")"
+          if [[ -n "$approved_id" && ! "$approved_id" =~ ^[a-z0-9]{10}$ ]]; then
+            echo "ManagedHttpApiId in $infra_stack is invalid." >&2
+            exit 1
+          fi
+
+          : >"$errors"
+          if http_raw="$(AWS_MAX_ATTEMPTS=1 AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks \
+            --stack-name "$http_stack" --region "$AWS_REGION" --output json \
+            --no-paginate --no-cli-pager --no-cli-auto-prompt 2>"$errors")"; then
+            if [[ -s "$errors" ]] ||
+              ! http_state="$(jq -ers --arg name "$http_stack" --arg role "$expected_role" \
+                --arg phase "$PHASE" --arg pattern "\A$arn_prefix$http_stack/$uuid\z" '
+                select(length == 1) | .[0] | select(.NextToken == null) |
+                .Stacks | select(type == "array" and length == 1) | .[0] |
+                select(.StackName == $name and (.StackId | type == "string" and test($pattern))) |
+                select(.RoleARN == $role and
+                  (.StackStatus == "CREATE_COMPLETE" or .StackStatus == "UPDATE_COMPLETE" or
+                    .StackStatus == "UPDATE_ROLLBACK_COMPLETE")) |
+                (.Tags // []) as $actual | select($actual | type == "array") |
+                select(all([{Key:"Owner",Value:"eve"},{Key:"Service",Value:"yomawari"},{Key:"Phase",Value:$phase}][];
+                  . as $tag | [$actual[] | select(.Key == $tag.Key) | .Value] == [$tag.Value])) |
+                (.Outputs // []) as $outputs | select($outputs | type == "array") |
+                def required_output($key):
+                  [$outputs[] | select(.OutputKey == $key) | .OutputValue] as $values |
+                  select(($values | length) == 1 and ($values[0] | type) == "string") | $values[0];
+                {api_id: required_output("HttpApiId"),
+                 domain: required_output("HttpApiOriginDomainName")}' \
+                <<<"$http_raw" 2>/dev/null)"; then
+              echo "Existing HTTP API stack identity, role, status, tags, or outputs did not match." >&2
+              exit 1
+            fi
+            phys_id="$(jq -er '.api_id' <<<"$http_state")"
+            phys_domain="$(jq -er '.domain' <<<"$http_state")"
+            if [[ ! "$phys_id" =~ ^[a-z0-9]{10}$ || "$phys_domain" != "$phys_id.execute-api.$AWS_REGION.amazonaws.com" ]]; then
+              echo "Existing HTTP API stack reported an invalid ID or origin domain." >&2
+              exit 1
+            fi
+            if [[ -z "$approved_id" ]]; then
+              printf 'state=pending_approval\napply=false\napi-id=%s\napproved-id=\n' "$phys_id" >>"$GITHUB_OUTPUT"
+            elif [[ "$approved_id" != "$phys_id" ]]; then
+              printf 'HTTP API ID mismatch: physical %s does not match approved ManagedHttpApiId %s. No write attempted.\n' \
+                "$phys_id" "$approved_id" >&2
+              exit 1
+            else
+              printf 'state=approved\napply=true\napi-id=%s\napproved-id=%s\n' "$phys_id" "$approved_id" >>"$GITHUB_OUTPUT"
+            fi
+          elif [[ -z "$http_raw" ]] &&
+            awk -v code=ValidationError -v operation=DescribeStacks \
+              -v message="Stack with id $http_stack does not exist" \
+              -f .github/actions/apply-cloudformation-stack/match-aws-cli-error.awk "$errors"; then
+            if [[ -n "$approved_id" ]]; then
+              printf 'Approved ManagedHttpApiId %s has no physical HTTP API stack %s. Refusing to recreate automatically.\n' \
+                "$approved_id" "$http_stack" >&2
+              exit 1
+            fi
+            if [[ -z "$lease_expires_at" || "$lease_expires_at" == disabled ]]; then
+              echo "HTTP API is not created yet and the temporary creation grant is unset or disabled." >&2
+              exit 1
+            fi
+            format='+%Y-%m-%dT%H:%M:%SZ'
+            if ! canonical="$(date -u --date="$lease_expires_at" "$format" 2>/dev/null)" ||
+              [[ "$canonical" != "$lease_expires_at" ]]; then
+              echo "HTTP API creation grant expiry must be a canonical UTC timestamp or disabled." >&2
+              exit 1
+            fi
+            now="$(date -u "$format")"
+            if [[ ! "$canonical" > "$now" ]]; then
+              echo "HTTP API is not created yet and the temporary creation grant has expired." >&2
+              exit 1
+            fi
+            printf 'state=create_pending\napply=true\napi-id=\napproved-id=\n' >>"$GITHUB_OUTPUT"
+          else
+            echo "Could not confirm HTTP API stack existence. No write attempted." >&2
+            exit 1
+          fi
       - name: Apply HTTP identity
         id: identity
+        if: steps.state.outputs.apply == 'true'
         uses: ./.github/actions/apply-cloudformation-stack
         with:
           stack: eve-yomawari-${{ env.PHASE }}-apigateway-http
@@ -615,25 +729,45 @@ jobs:
           parameters-file: ${{ runner.temp }}/identity.json
           create-tags: &http-tags '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"${{ env.PHASE }}"}]'
           output-keys: '["HttpApiId","HttpApiOriginDomainName"]'
-      - name: Read approved HTTP API ID
-        id: managed
-        uses: ./.github/actions/describe-cloudformation-stack
-        with:
-          stack: eve-yomawari-${{ env.PHASE }}-iam-role-infrastructure
-          account-id: ${{ env.ACCOUNT }}
-          region: ap-northeast-1
-          output-keys: '["ManagedHttpApiId"]'
-      - name: Match API and permission boundary
+      - name: Verify HTTP API identity
+        id: verify
         shell: bash
         env:
-          APPROVED_ID: ${{ fromJSON(steps.managed.outputs.stack-outputs).ManagedHttpApiId }}
-          API_ID: ${{ fromJSON(steps.identity.outputs.stack-outputs).HttpApiId }}
-          DOMAIN: ${{ fromJSON(steps.identity.outputs.stack-outputs).HttpApiOriginDomainName }}
+          MODE: ${{ steps.state.outputs.state }}
+          KNOWN_API_ID: ${{ steps.state.outputs.api-id }}
+          APPROVED_ID: ${{ steps.state.outputs.approved-id }}
+          STACK_OUTPUTS: ${{ steps.identity.outputs.stack-outputs }}
         run: |
-          [[ "$API_ID" =~ ^[a-z0-9]{10}$ && "$APPROVED_ID" == "$API_ID" && "$DOMAIN" == "$API_ID.execute-api.$AWS_REGION.amazonaws.com" ]]
+          case "$MODE" in
+            create_pending)
+              API_ID="$(jq -ers 'select(length == 1) | .[0].HttpApiId | strings' <<<"$STACK_OUTPUTS")"
+              DOMAIN="$(jq -er '.HttpApiOriginDomainName | strings' <<<"$STACK_OUTPUTS")"
+              [[ "$API_ID" =~ ^[a-z0-9]{10}$ && "$DOMAIN" == "$API_ID.execute-api.$AWS_REGION.amazonaws.com" ]]
+              printf 'Prepared %s HTTP API `%s`. Waiting for owner approval (pin `HttpApiId` and disable `CreateHttpApiIdentity`) before deploying routes or delivery.\n' \
+                "$PHASE" "$API_ID" >>"$GITHUB_STEP_SUMMARY"
+              printf 'state=pending_approval\napproved=false\nid=\ndomain=\n' >>"$GITHUB_OUTPUT"
+              ;;
+            pending_approval)
+              [[ "$KNOWN_API_ID" =~ ^[a-z0-9]{10}$ ]]
+              printf 'HTTP API `%s` for %s already exists and is waiting for owner approval (`ManagedHttpApiId` not pinned yet). Skipping routes and delivery.\n' \
+                "$KNOWN_API_ID" "$PHASE" >>"$GITHUB_STEP_SUMMARY"
+              printf 'state=pending_approval\napproved=false\nid=\ndomain=\n' >>"$GITHUB_OUTPUT"
+              ;;
+            approved)
+              API_ID="$(jq -ers 'select(length == 1) | .[0].HttpApiId | strings' <<<"$STACK_OUTPUTS")"
+              DOMAIN="$(jq -er '.HttpApiOriginDomainName | strings' <<<"$STACK_OUTPUTS")"
+              [[ "$APPROVED_ID" =~ ^[a-z0-9]{10}$ && "$API_ID" == "$APPROVED_ID" && "$DOMAIN" == "$API_ID.execute-api.$AWS_REGION.amazonaws.com" ]]
+              printf 'state=approved\napproved=true\nid=%s\ndomain=%s\n' "$API_ID" "$DOMAIN" >>"$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Unexpected HTTP API identity state: $MODE" >&2
+              exit 1
+              ;;
+          esac
 
   http:
     name: Deploy HTTP API
+    if: needs.http_identity.outputs.approved == 'true'
     needs: [resolve, http_identity, version]
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
@@ -972,11 +1106,11 @@ jobs:
   cloudfront:
     name: Deploy CloudFront
     needs: [resolve, authorize, artifact, foundation, http_identity, websocket]
-    # An unpinned Phase stays HTTP-only; a failed foundation, admission or pinned WebSocket check must not touch Web origin.
+    # An unpinned Phase stays HTTP-only; an unapproved HTTP identity stops delivery before staging Web origin.
     if: >-
       ${{ !cancelled() && needs.resolve.result == 'success' && needs.authorize.result == 'success' &&
           needs.artifact.result == 'success' && needs.foundation.result == 'success' &&
-          needs.http_identity.result == 'success' &&
+          needs.http_identity.result == 'success' && needs.http_identity.outputs.approved == 'true' &&
           (needs.websocket.result == 'success' || (needs.authorize.outputs.websocket-api-id == '' && needs.websocket.result == 'skipped')) }}
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest

@@ -281,7 +281,8 @@ test("HTTP admission runs the verified S3 bytes without AWS permissions before m
     JSON.stringify(admission),
     /role-to-assume|secrets\.|configure-aws-credentials/,
   );
-  assert.equal(http.if, undefined);
+  assert.equal(http.if, "needs.http_identity.outputs.approved == 'true'");
+  assert.ok(web.if.includes("needs.http_identity.outputs.approved == 'true'"));
   assert.equal(http.environment, "${{ needs.resolve.outputs.phase }}");
   assert.equal(http.env.DEPLOYER_ROLE, "${{ secrets.DEPLOYER_ROLE_ARN }}");
   assert.deepEqual(identity.needs, ["resolve", "admission"]);
@@ -292,18 +293,16 @@ test("HTTP admission runs the verified S3 bytes without AWS permissions before m
     job.steps.filter((step) => step.uses === "./.github/actions/apply-cloudformation-stack");
   const [identityApply] = applies(identity);
   assert.equal(identityApply.with["template-file"], "infra/ph/apigateway-http.template.yaml");
+  assert.equal(identityApply.with.operation, undefined);
+  assert.equal(identityApply.if, "steps.state.outputs.apply == 'true'");
   assert.ok(
-    identity.steps.indexOf(identityApply) <
-      identity.steps.findIndex((step) => step.name === "Match API and permission boundary"),
+    identity.steps.findIndex((step) => step.id === "state") <
+      identity.steps.indexOf(identityApply) &&
+      identity.steps.indexOf(identityApply) <
+        identity.steps.findIndex((step) => step.id === "verify"),
   );
-  for (const [output, key] of [
-    ["id", "HttpApiId"],
-    ["domain", "HttpApiOriginDomainName"],
-  ]) {
-    assert.equal(
-      identity.outputs[output],
-      "${{ fromJSON(steps.identity.outputs.stack-outputs)." + key + " }}",
-    );
+  for (const output of ["state", "approved", "id", "domain"]) {
+    assert.equal(identity.outputs[output], "${{ steps.verify.outputs." + output + " }}");
   }
   const applications = applies(http);
   assert.deepEqual(
