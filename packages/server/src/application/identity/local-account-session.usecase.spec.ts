@@ -100,8 +100,10 @@ function makeFixture(characterIds = [A, B]) {
     }),
   );
   const accounts = { get: getAccount };
-  const grantMetadata = vi.fn((_key: AccountGrantKey) =>
-    Promise.resolve<{ revision: string; scopes: readonly string[] } | null>({
+  const grantMetadata = vi.fn<
+    (key: AccountGrantKey) => Promise<{ revision: string; scopes: readonly string[] } | null>
+  >(() =>
+    Promise.resolve({
       revision: "rev-1",
       scopes: ["read_location", "read_online"],
     }),
