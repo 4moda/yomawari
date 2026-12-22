@@ -1,7 +1,8 @@
 import { createElement, type ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import type { ApiResult, MapApi } from "../../application/map-api.port";
+import type { ApiResult } from "../../application/api-result.port";
+import type { MapApi } from "../../application/map-api.port";
 import { MapApiProvider } from "../providers/map-api.provider";
 import { useApiResult } from "./use-api-result.hook";
 

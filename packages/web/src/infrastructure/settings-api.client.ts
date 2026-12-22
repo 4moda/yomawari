@@ -11,7 +11,7 @@ import {
   type SettingsDto,
 } from "@yomawari/shared/settings";
 import { z } from "zod";
-import type { ApiResult } from "../application/map-api.port";
+import type { ApiResult } from "../application/api-result.port";
 import type { SettingsApi } from "../application/settings-api.port";
 
 // The type annotation fails the build if the schema and the shared SettingsDto drift apart.

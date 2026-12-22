@@ -6,7 +6,7 @@ import {
 } from "@yomawari/shared/diplomacy";
 import { z } from "zod";
 import type { DiplomacyApi } from "../application/diplomacy-api.port";
-import type { ApiResult } from "../application/map-api.port";
+import type { ApiResult } from "../application/api-result.port";
 import { loadViewerStanding } from "./system-kills.client";
 
 const sovereignty = z.object({

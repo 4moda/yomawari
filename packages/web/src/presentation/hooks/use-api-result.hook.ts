@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ApiErrorCode } from "@yomawari/shared/api-error";
-import type { ApiResult, MapApi } from "../../application/map-api.port";
+import type { ApiResult } from "../../application/api-result.port";
+import type { MapApi } from "../../application/map-api.port";
 import { useMapApi } from "../providers/map-api.provider";
 
 export type LoadState<T> =

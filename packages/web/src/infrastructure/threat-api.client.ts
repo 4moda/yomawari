@@ -1,7 +1,7 @@
 import type { GangsResponse } from "@yomawari/shared/threat";
 import { assembleGangs } from "../application/gang-assembly.usecase";
 import type { IntelApi } from "../application/intel-api.port";
-import type { ApiResult } from "../application/map-api.port";
+import type { ApiResult } from "../application/api-result.port";
 import type { ThreatApi } from "../application/threat-api.port";
 import { latestSchema } from "./recent-kills.client";
 import { loadViewerStanding } from "./system-kills.client";

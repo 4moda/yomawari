@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { SettingsDto } from "@yomawari/shared/settings";
 import type { AuthApi } from "../../application/auth-api.port";
 import { AuthApiProvider } from "../providers/auth-api.provider";
-import type { ApiResult } from "../../application/map-api.port";
+import type { ApiResult } from "../../application/api-result.port";
 import type { SettingsApi } from "../../application/settings-api.port";
 import { SettingsApiProvider, useSavedSettings } from "../providers/settings-api.provider";
 import { useSettings } from "./use-settings.hook";

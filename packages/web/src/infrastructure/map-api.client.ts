@@ -4,7 +4,8 @@ import {
   SYSTEM_SEARCH_PATH,
   type SystemSearchResponse,
 } from "@yomawari/shared/map";
-import type { ApiResult, MapApi } from "../application/map-api.port";
+import type { ApiResult } from "../application/api-result.port";
+import type { MapApi } from "../application/map-api.port";
 
 /**
  * The map API over HTTP, on the same origin (the Vite dev server proxies /api to the server).

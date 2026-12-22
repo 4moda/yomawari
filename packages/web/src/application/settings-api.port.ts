@@ -1,5 +1,5 @@
 import type { SettingsDto } from "@yomawari/shared/settings";
-import type { ApiResult } from "./map-api.port";
+import type { ApiResult } from "./api-result.port";
 
 /** The user settings API as the settings page needs it. Implemented in infrastructure. */
 export interface SettingsApi {

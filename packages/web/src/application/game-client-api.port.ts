@@ -4,7 +4,7 @@ import type {
   GameOnlineResponse,
   GameWaypointRequest,
 } from "@yomawari/shared/game-client";
-import type { ApiResult } from "./map-api.port";
+import type { ApiResult } from "./api-result.port";
 
 /** The game client API as the system menu needs it. Implemented in infrastructure. */
 export interface GameClientApi {

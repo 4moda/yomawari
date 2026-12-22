@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from "vitest";
 import type { SettingsDto } from "@yomawari/shared/settings";
-import type { ApiResult } from "./map-api.port";
+import type { ApiResult } from "./api-result.port";
 import type { SettingsApi } from "./settings-api.port";
 
 describe("SettingsApi", () => {

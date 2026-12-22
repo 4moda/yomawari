@@ -1,5 +1,5 @@
 import type { GangsResponse } from "@yomawari/shared/threat";
-import type { ApiResult } from "./map-api.port";
+import type { ApiResult } from "./api-result.port";
 
 /** The threat gangs API as the universe map needs it. Implemented in infrastructure. */
 export interface ThreatApi {

@@ -10,7 +10,7 @@ import {
 } from "@yomawari/shared/game-client";
 import { z } from "zod";
 import type { GameClientApi } from "../application/game-client-api.port";
-import type { ApiResult } from "../application/map-api.port";
+import type { ApiResult } from "../application/api-result.port";
 
 // The type annotations fail the build if the schemas and the shared types drift apart.
 const onlineSchema: z.ZodType<GameOnlineResponse> = z.object({ online: z.boolean().nullable() });

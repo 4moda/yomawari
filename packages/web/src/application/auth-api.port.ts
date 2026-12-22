@@ -6,7 +6,7 @@ import type {
   AuthRosterResponse,
   AuthSelectCharacterRequest,
 } from "@yomawari/shared/auth";
-import type { ApiResult } from "./map-api.port";
+import type { ApiResult } from "./api-result.port";
 
 export type SelectCharacterResult = "selected" | "stale" | "failed";
 

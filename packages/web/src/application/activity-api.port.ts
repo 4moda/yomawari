@@ -5,7 +5,7 @@ import type {
   SystemKillsResponse,
 } from "@yomawari/shared/activity";
 import type { ReportMinutes } from "@yomawari/shared/settings";
-import type { ApiResult } from "./map-api.port";
+import type { ApiResult } from "./api-result.port";
 import type { IntelHullEvidence, IntelHullTarget } from "./intel-hull-evidence.usecase";
 
 export interface KillReportSession {

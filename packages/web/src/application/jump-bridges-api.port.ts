@@ -1,5 +1,5 @@
 import type { JumpBridgesResponse } from "@yomawari/shared/jump-bridges";
-import type { ApiResult } from "./map-api.port";
+import type { ApiResult } from "./api-result.port";
 
 /** The Ansiblex jump bridge API as the universe map needs it. Implemented in infrastructure. */
 export interface JumpBridgesApi {
