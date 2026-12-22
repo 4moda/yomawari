@@ -2,8 +2,13 @@ import { describe, expect, it } from "vitest";
 import { FeedSourceError } from "./killmail-feed.port";
 
 describe("FeedSourceError", () => {
-  it("carries the status and the server's requested pause", () => {
-    const error = new FeedSourceError("blocked", 429, 7200);
-    expect(error).toMatchObject({ message: "blocked", status: 429, retryAfterSeconds: 7200 });
+  it("carries the failure kind, requested pause, and retryability", () => {
+    const error = new FeedSourceError("blocked", "rateLimited", 7_200_000);
+    expect(error).toMatchObject({
+      message: "blocked",
+      kind: "rateLimited",
+      retryAfterMs: 7_200_000,
+      retryable: false,
+    });
   });
 });

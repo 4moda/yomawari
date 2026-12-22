@@ -7,6 +7,12 @@ import {
   trackKillmailCoverage,
   type FileRead,
 } from "./track-killmail-coverage.usecase";
+import {
+  FEED_REQUEST_GAP_MS,
+  FEED_SEQUENCE_GAP_MS,
+  scheduleFeedRead,
+  type FeedReadScheduleState,
+} from "./schedule-feed-read.usecase";
 import { createToken } from "../../di/token";
 import {
   FeedSourceError,
@@ -19,33 +25,28 @@ import {
 } from "./killmail-feed.port";
 import type { KillmailSource } from "./killmail-source.port";
 
-export const FEED_AFTER_MISS_MS = 6_000;
+export {
+  FEED_AFTER_MISS_MS,
+  FEED_BLOCKED_WAIT_MS,
+  FEED_MAX_RETRY_AFTER_MS,
+  FEED_MAX_RETRY_AFTER_SECONDS,
+  FEED_MISSES_PER_MINUTE,
+  FEED_REQUEST_GAP_MS,
+  FEED_SEQUENCE_GAP_MS,
+  FEED_TIP_WAIT_MS,
+} from "./schedule-feed-read.usecase";
+
 const MINUTE_MS = 60 * 1000;
 /**
  * History kept, counted from when a kill was published, as `historySince` is: a kill posted late
  * stays as long as any other. Gang detection looks back 2 hours, activity 1 hour.
  */
 export const FEED_RETENTION_MS = 2 * 60 * MINUTE_MS;
-/** Between requests: 2 a second. R2Z2 allows one IP address 15. */
-export const FEED_REQUEST_GAP_MS = 500;
-/**
- * Before asking again for a file that was not there; R2Z2 asks for at least 6 seconds. At most 5
- * 404s a minute, well below the 11 that R2Z2 names.
- */
-export const FEED_TIP_WAIT_MS = 12_000;
-/** The wait doubles while the same file stays missing, up to this. */
-const MAX_TIP_WAIT_MS = MINUTE_MS;
-/** The most 404s in any minute, also over restarts: nothing is asked beyond. */
-export const FEED_MISSES_PER_MINUTE = 6;
-/** `sequence.json` is asked for at most this often. */
-export const FEED_SEQUENCE_GAP_MS = 5 * MINUTE_MS;
 /**
  * `sequence.json` lags behind the newest file by about 50. Further behind than this means the
  * numbering has restarted: start over.
  */
 const SEQUENCE_SLACK = 100;
-/** This many missing numbers in a row below the head: start over at the head, not one by one. */
-const SKIP_LIMIT = 10;
 /** The backfill ends after this many old files in a row that are missing or unreadable. */
 const BACKFILL_GAP_LIMIT = 5;
 /** A file that answers with a server error this many times is skipped. */
@@ -59,10 +60,6 @@ const STALE_AFTER_MS = 10 * MINUTE_MS;
 const BREAK_MS = 3 * MINUTE_MS;
 /** After a break, a file published this recently means the reading has caught up. */
 const CAUGHT_UP_MS = 2 * MINUTE_MS;
-const MAX_BACKOFF_MS = 5 * MINUTE_MS;
-/** R2Z2 blocks for an hour and sends no `Retry-After`; never wait less. */
-export const FEED_BLOCKED_WAIT_MS = 60 * MINUTE_MS;
-export const FEED_MAX_RETRY_AFTER_SECONDS = 24 * 60 * 60;
 /** The longest single sleep, so that a sleeping PC does not stretch a long wait. */
 const MAX_SLEEP_MS = MINUTE_MS;
 /** A bound on memory, several times what 2 busy hours hold. */
@@ -181,24 +178,47 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
     }
   }
 
+  private scheduleState(
+    missesMs: readonly number[],
+    blockedUntilMs: number,
+    sequenceAskedMs = 0,
+  ): FeedReadScheduleState {
+    return {
+      next: this.next,
+      head: this.head,
+      misses: this.misses,
+      skipped: this.skipped,
+      failures: this.failures,
+      tipRetryAtMs: this.tipRetryAtMs,
+      checkHead: this.checkHead,
+      blockedUntilMs,
+      lastRequestMs: this.lastRequestMs,
+      sequenceAskedMs,
+      missesMs,
+      hasOlder: this.older !== null,
+    };
+  }
+
   private backoff(): number {
-    const blocked = this.blockedUntil();
-    if (blocked !== null) return Math.min(blocked.getTime() - this.now().getTime(), MAX_SLEEP_MS);
-    this.failures += 1;
-    return Math.min(FEED_TIP_WAIT_MS * 2 ** (this.failures - 1), MAX_BACKOFF_MS);
+    const nowMs = this.now().getTime();
+    const blockedUntilMs = this.blockedUntil()?.getTime() ?? 0;
+    const next = scheduleFeedRead(nowMs, this.scheduleState([], blockedUntilMs), {
+      kind: "failed",
+    });
+    this.failures = next.state.failures;
+    return next.delayMs;
   }
 
   /** How long nothing may be asked for: a block, or too many 404s in the last minute. */
   private holdBack(nowMs: number): number {
-    const blocked = this.blockedUntil();
-    if (blocked !== null) return Math.min(blocked.getTime() - nowMs, MAX_SLEEP_MS);
-    const misses = this.state.missesSince(nowMs - MINUTE_MS);
-    const oldest = misses[misses.length - FEED_MISSES_PER_MINUTE];
-    return Math.max(
-      this.lastRequestMs + FEED_REQUEST_GAP_MS - nowMs,
-      Math.max(misses.at(-1) ?? 0, this.lastMissMs) + FEED_AFTER_MISS_MS - nowMs,
-      oldest === undefined ? 0 : oldest + MINUTE_MS - nowMs,
-    );
+    const blockedUntilMs = this.blockedUntil()?.getTime() ?? 0;
+    const persistedMisses = this.state.missesSince(nowMs - MINUTE_MS);
+    const missesMs =
+      this.lastMissMs > (persistedMisses.at(-1) ?? 0)
+        ? [...persistedMisses, this.lastMissMs]
+        : persistedMisses;
+    return scheduleFeedRead(nowMs, this.scheduleState(missesMs, blockedUntilMs), { kind: "idle" })
+      .delayMs;
   }
 
   private block(untilMs: number): void {
@@ -281,37 +301,37 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
     }
 
     const file = await this.readFile(this.next);
-    if (file === "missing") return this.afterMissing(this.next);
+    if (file === "missing") return this.afterMissing();
     if (typeof file === "object" && nowMs - file.publishedMs < CAUGHT_UP_MS)
       this.catchingUp = false;
-    this.next += 1;
-    this.misses = 0;
-    this.skipped = 0;
+    const next = scheduleFeedRead(nowMs, this.scheduleState([], this.blockedMs), {
+      kind: file === "unreadable" ? "unreadable" : "ok",
+    });
+    this.next = next.state.next;
+    this.misses = next.state.misses;
+    this.skipped = next.state.skipped;
     // Slow down on unreadable files: an error page could answer for any number, forever.
-    return file === "unreadable" ? FEED_TIP_WAIT_MS : FEED_REQUEST_GAP_MS;
+    return next.delayMs;
   }
 
   /** The next file is not there: not yet, or never. */
-  private afterMissing(next: number): number {
-    this.misses += 1;
-    const wait = Math.min(FEED_TIP_WAIT_MS * 2 ** (this.misses - 1), MAX_TIP_WAIT_MS);
-    this.tipRetryAtMs = this.now().getTime() + wait;
-    if (next >= this.head && this.sequenceWait(this.now().getTime()) <= 0) {
-      this.checkHead = true;
-      return FEED_AFTER_MISS_MS;
+  private afterMissing(): number {
+    const nowMs = this.now().getTime();
+    const next = scheduleFeedRead(
+      nowMs,
+      this.scheduleState([], this.blockedMs, this.state.sequenceAskedMs()),
+      { kind: "missing" },
+    );
+    if (next.restartAtHead) {
+      this.startAt(this.head);
+      return next.delayMs;
     }
-    if (next < this.head) {
-      // Later files exist, so this number never will: try the one after it, no faster than the tip.
-      this.skipped += 1;
-      if (this.skipped >= SKIP_LIMIT) {
-        this.startAt(this.head);
-        return FEED_AFTER_MISS_MS;
-      }
-      this.next = next + 1;
-      this.misses = 0;
-      this.tipRetryAtMs = this.now().getTime() + FEED_TIP_WAIT_MS;
-    }
-    return this.older === null ? this.untilTipRetry() : FEED_AFTER_MISS_MS;
+    this.next = next.state.next;
+    this.misses = next.state.misses;
+    this.skipped = next.state.skipped;
+    this.tipRetryAtMs = next.state.tipRetryAtMs;
+    this.checkHead = next.state.checkHead;
+    return next.delayMs;
   }
 
   private untilTipRetry(): number {
@@ -522,7 +542,7 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
       file = await this.ask(() => this.source.readFile(sequence));
       this.lastAskMs = this.now().getTime();
     } catch (error) {
-      if (!(error instanceof FeedSourceError) || error.status < 500) throw error;
+      if (!(error instanceof FeedSourceError) || !error.retryable) throw error;
       const errors = (this.serverErrors.get(sequence) ?? 0) + 1;
       this.serverErrors.set(sequence, errors);
       if (errors < MAX_SERVER_ERRORS) throw error;
@@ -566,13 +586,16 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
     } catch (error) {
       if (error instanceof FeedSourceError) {
         const nowMs = this.now().getTime();
-        if (error.status === 404) {
+        if (error.kind === "missing") {
           this.lastAskMs = nowMs;
           this.recordMiss(nowMs);
         }
-        if (error.status === 403 || error.status === 429) {
-          const seconds = Math.min(error.retryAfterSeconds, FEED_MAX_RETRY_AFTER_SECONDS);
-          this.block(nowMs + Math.max(seconds * 1000, FEED_BLOCKED_WAIT_MS));
+        if (error.kind === "rateLimited") {
+          const next = scheduleFeedRead(nowMs, this.scheduleState([], this.blockedMs), {
+            kind: "rateLimited",
+            retryAfterMs: error.retryAfterMs,
+          });
+          this.block(next.state.blockedUntilMs);
         }
       }
       throw error;
