@@ -15,7 +15,7 @@ type SnapshotKill = z.output<typeof streamSnapshotSchema>["killmails"][number];
 
 const AT = "2026-12-17T00:00:00.000Z";
 const EXPIRES = "2026-12-17T02:00:00.000Z";
-const SESSION = { characterId: 90000001, createdAt: AT, expiresAt: EXPIRES };
+const SESSION = { characterId: 90000001, createdAt: AT, expiresAt: EXPIRES, scopes: ["contacts"] };
 const LATEST = "/killmails/v1/latest.json";
 const pilot = {
   characterId: null,
@@ -149,25 +149,12 @@ beforeEach(() => vi.useFakeTimers({ now: Date.parse(AT) }));
 afterEach(() => vi.useRealTimers());
 
 describe("connectKillmails", () => {
-  it("offers a proof only for a session-bound upgrade even if its snapshot is missing, and releases it on loss", async () => {
+  it("offers a proof only for an open socket even if its snapshot is missing, and releases it on loss", async () => {
     const release = vi.fn();
     const attach = vi.fn(() => release);
     const { advance, readSession, readLatest, sockets, stop } = setup(() => attach);
-    const ticket = (sessionBound: boolean) =>
-      Response.json({
-        session: { ...SESSION, scopes: ["contacts"] },
-        eventStream: {
-          url: "ws://localhost/?ticket=synthetic",
-          expiresAt: EXPIRES,
-          ...(sessionBound ? { sessionBound: true } : {}),
-        },
-      });
-    readSession.mockResolvedValueOnce(ticket(true));
     readLatest.mockResolvedValue(new Response(null, { status: 503 }));
     await advance();
-    sockets[0]?.event("open");
-    await advance();
-    expect(attach).not.toHaveBeenCalled();
     sockets[0]?.event("close");
     await advance(1000);
     expect(attach).not.toHaveBeenCalled(); // A current response/ticket alone proves nothing.
@@ -742,7 +729,7 @@ describe("connectKillmails", () => {
 });
 
 describe("subscribeKillReports", () => {
-  it("serves neutral Feed without polling when partial or expired; only a new verified connection demands standings", async () => {
+  it("retries a partial standing twice, then stays neutral until a new connection, and does not poll after expiry", async () => {
     const subject = { ...kill(10), victim: { ...pilot, characterId: 90000002, corporationId: 1 } };
     let contactsStatus = 503;
     const readHistory = vi.fn(() => Promise.resolve(new Response(null, { status: 404 })));
@@ -777,7 +764,6 @@ describe("subscribeKillReports", () => {
             eventStream: {
               url: "ws://localhost/?ticket=synthetic",
               expiresAt: active.expiresAt,
-              sessionBound: true,
             },
           }),
         );
@@ -811,10 +797,11 @@ describe("subscribeKillReports", () => {
     try {
       await retry(0);
       expect(report()?.personalized).toBe(false);
+      await vi.advanceTimersByTimeAsync(90_000);
       contactsStatus = 200;
       await vi.advanceTimersByTimeAsync(300_000);
       expect(report()?.personalized).toBe(false);
-      expect(contacts).toHaveBeenCalledTimes(1);
+      expect(contacts).toHaveBeenCalledTimes(3);
       sockets[0]?.event("close");
 
       await retry(1, 1_000);
@@ -835,13 +822,13 @@ describe("subscribeKillReports", () => {
       });
       expect(readHistory).toHaveBeenCalledOnce();
       expect(report()?.personalized).toBe(false);
-      expect(contacts).toHaveBeenCalledTimes(2);
+      expect(contacts).toHaveBeenCalledTimes(4);
       sockets[1]?.event("close");
 
       await retry(2, 1_000);
       expect(report()?.personalized).toBe(true);
-      expect(contacts).toHaveBeenCalledTimes(3);
-      expect(profile).toHaveBeenCalledTimes(3);
+      expect(contacts).toHaveBeenCalledTimes(5);
+      expect(profile).toHaveBeenCalledTimes(5);
       expect(update()?.liveKillIds).toEqual([]);
     } finally {
       stop();

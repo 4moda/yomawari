@@ -1388,7 +1388,6 @@ describe("local event stream", () => {
       await sessions.put({ ...session, scopes });
       const stream = (await current(Cookie)).eventStream;
       if (stream == null) throw new Error("Expected a stream");
-      expect(stream.sessionBound).toBe(true);
       await sessions.put({ ...session, scopes: [...scopes].reverse() });
       expect((await current(Cookie)).eventStream).toEqual(stream);
       const socket = connect(stream.url, Cookie);

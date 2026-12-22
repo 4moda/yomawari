@@ -495,18 +495,12 @@ components:
           nullable: true
     EventStream:
       x-group: concept
-      description: Connection URL for the WebSocket event stream (expiresAt limits time to connect, not connection life). Added in R9
+      description: Connection URL for the WebSocket event stream (expiresAt limits time to connect, not connection life). The ticket and connection are bound to the session (login, expiry and scopes). Added in R9
       type: object
       required: [url, expiresAt]
       properties:
         url: { type: string, format: uri }
         expiresAt: { type: string, format: date-time }
-        sessionBound:
-          {
-            type: boolean,
-            enum: [true],
-            description: Ticket and connection bind the verified session metadata.,
-          }
     Settings:
       x-group: entity
       x-domain: packages/shared/src/domain/identity/settings.entity.ts

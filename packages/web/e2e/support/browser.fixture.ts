@@ -3,7 +3,6 @@ import { expect, test as base } from "@playwright/test";
 export { expect };
 
 export const mockEventStream = {
-  sessionBound: true,
   url: "ws://killmails.test/",
   expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
 };

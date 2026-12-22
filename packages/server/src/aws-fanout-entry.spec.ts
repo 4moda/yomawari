@@ -4,7 +4,12 @@ import { toSessionId } from "@yomawari/shared/domain/identity/session.entity";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { describe, it, expect, vi } from "vitest";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { ApiGatewayManagementApiClient } from "@aws-sdk/client-apigatewaymanagementapi";
+import {
+  ApiGatewayManagementApiClient,
+  DeleteConnectionCommand,
+  GoneException,
+  PostToConnectionCommand,
+} from "@aws-sdk/client-apigatewaymanagementapi";
 import { buildFanout } from "./aws-fanout-entry";
 
 // The SDK overloads send with a callback as its final overload; our adapters use its promise form.
@@ -28,7 +33,7 @@ describe("AWS fanout", () => {
     ])
       expect(() => buildFanout({ ...env, ...change })).toThrow("Invalid fanout configuration");
   });
-  it("pages the Phase table without scanning and never sends for a missing session", async () => {
+  it("pages the Phase table without scanning and only closes the connection of a missing session", async () => {
     const cursor = { pk: { S: "WS#CONNECTIONS" }, sk: { S: "a" } };
     const send = vi.spyOn(dynamo, "send").mockImplementation(async (command: unknown) => {
       await Promise.resolve();
@@ -61,7 +66,9 @@ describe("AWS fanout", () => {
       if (name === "TransactWriteItemsCommand") return {};
       throw new Error("unexpected AWS operation");
     });
-    const post = vi.spyOn(management, "send").mockRejectedValue(new Error("unexpected send"));
+    const post = vi
+      .spyOn(management, "send")
+      .mockRejectedValue(new GoneException({ message: "gone", $metadata: {} }));
     try {
       expect(
         await buildFanout(
@@ -87,13 +94,14 @@ describe("AWS fanout", () => {
         }),
       ).toEqual({ batchItemFailures: [] });
       expect(send).toHaveBeenCalledTimes(4);
-      expect(post).not.toHaveBeenCalled();
+      expect(post).toHaveBeenCalledOnce();
+      expect(post.mock.calls[0]?.[0]).toBeInstanceOf(DeleteConnectionCommand);
     } finally {
       vi.restoreAllMocks();
     }
   });
   it.each(["current", "revoked", "expired"] as const)(
-    "sends only while the recorded binding is live: %s",
+    "sends while the recorded binding is live and otherwise closes: %s",
     async (state) => {
       const id = toSessionId("a".repeat(64)),
         session = {
@@ -143,7 +151,10 @@ describe("AWS fanout", () => {
             ],
           }),
         ).toEqual({ batchItemFailures: [] });
-        expect(delivered).toHaveBeenCalledTimes(state === "current" ? 1 : 0);
+        expect(delivered).toHaveBeenCalledOnce();
+        expect(delivered.mock.calls[0]?.[0]).toBeInstanceOf(
+          state === "current" ? PostToConnectionCommand : DeleteConnectionCommand,
+        );
         expect(pruned).toHaveBeenCalledTimes(state === "current" ? 0 : 1);
       } finally {
         vi.restoreAllMocks();
