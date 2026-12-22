@@ -3,6 +3,7 @@ import { REPORT_MINUTES_DEFAULT, type ReportMinutes } from "@yomawari/shared/set
 import { useEffect, useMemo, useState } from "react";
 import {
   currentReports,
+  enemySighting,
   type KillRecord,
   type Report,
   shareKillRecords,
@@ -15,6 +16,11 @@ import type {
   KillReportSession,
   KillReportUpdate,
 } from "../../application/activity-api.port";
+import {
+  activeBlockedUntil,
+  evaluateKillReportStatus,
+  isKillReportComplete,
+} from "../../application/kill-report-status.usecase";
 import { useActivityApi } from "../providers/activity-api.provider";
 import type {
   IntelHullEstimator,
@@ -85,28 +91,17 @@ const NONE: Reports = {
 
 /** One side without the viewer's friends; null when nobody is left. */
 function toSighting(side: RecentPlayersDto, toLocal: (time: string) => number): Sighting | null {
-  const count = side.playerCount - side.friendlyCount;
-  // The server lists the others first, so they are all here unless there are more than it lists.
-  const pilots = side.pilots
-    .filter(({ friendly }) => !friendly)
-    .map(({ lastSeenAt, killmailId, ...pilot }) => ({
-      ...pilot,
-      link: `https://zkillboard.com/kill/${String(killmailId)}/`,
-      seenAt: toLocal(lastSeenAt),
-    }));
-  if (count <= 0 || pilots.length === 0) return null;
-  const ships = side.ships
-    .map(({ shipTypeId, shipGroupId, shipName, count: all, friendlyCount }) => ({
-      shipTypeId,
-      shipGroupId,
-      shipName,
-      count: all - friendlyCount,
-    }))
-    .filter((ship) => ship.count > 0);
+  const enemies = enemySighting(side);
+  if (enemies === null) return null;
+  const pilots = enemies.pilots.map(({ lastSeenAt, killmailId, ...pilot }) => ({
+    ...pilot,
+    link: `https://zkillboard.com/kill/${String(killmailId)}/`,
+    seenAt: toLocal(lastSeenAt),
+  }));
   return {
     at: Math.max(...pilots.map(({ seenAt }) => seenAt)),
-    count,
-    ships,
+    count: enemies.count,
+    ships: enemies.ships,
     pilots,
   };
 }
@@ -210,8 +205,7 @@ export function useKillReports(
             ? last
             : null;
         const links = new Set(previous?.liveKillLinks);
-        const blocked =
-          update.blockedUntil !== null && Date.parse(update.blockedUntil) + update.offset > now;
+        const blocked = activeBlockedUntil(update, now) !== null;
         for (const id of update.liveKillIds) {
           links.add("https://zkillboard.com/kill/" + String(id) + "/");
         }
@@ -235,14 +229,9 @@ export function useKillReports(
   const projected = useMemo(() => {
     if (state === null || state.login !== login || state.revision !== sessionRevision) return none;
     const { now, update, liveKillLinks } = state;
-    const { offset, status, incomplete } = update;
-    const blocked = update.blockedUntil === null ? null : Date.parse(update.blockedUntil) + offset;
-    const blockedUntil = blocked !== null && blocked > now ? blocked : null;
-    const failed =
-      blockedUntil !== null ||
-      status === "disconnected" ||
-      status === "unavailable" ||
-      status === "unauthenticated";
+    const { offset } = update;
+    const feedStatus = evaluateKillReportStatus(update, now);
+    const { blockedUntil, failed, canEstimateIntelHull } = feedStatus;
     const read = blockedUntil === null ? update.read : state.lastReadable;
     if (read === null) return { ...none, now, failed, blockedUntil };
     const value = read(minutes, now);
@@ -256,21 +245,13 @@ export function useKillReports(
       reports: currentReports(toReports(value, offset), now, minutes),
       records: toRecords(value, offset).filter(({ at }) => now - at < minutes * 60_000),
       now,
-      complete:
-        status === "live" &&
-        !failed &&
-        !incomplete &&
-        coverage.historyFrom === null &&
-        !coverage.truncated &&
-        !coverage.recordsTruncated,
+      complete: isKillReportComplete(feedStatus, coverage),
       contactsMissing: !value.personalized,
       loaded: true,
       failed,
       blockedUntil,
       liveKillLinks,
-      ...(status === "live" &&
-        !failed &&
-        !incomplete &&
+      ...(canEstimateIntelHull &&
         estimate !== undefined && {
           estimateIntelHull: (target: IntelHullTarget) => estimate(target, now),
         }),
