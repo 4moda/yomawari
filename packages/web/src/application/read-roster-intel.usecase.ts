@@ -6,7 +6,6 @@ import {
   parseLogFileName,
   parseLogHeader,
 } from "../domain/chat-log.service";
-import { decodeLog } from "./list-chat-channels.usecase";
 import type { LogFolder } from "./log-folder.port";
 
 const MAX_FILE_AGE_MS = 48 * 60 * 60_000;
@@ -224,32 +223,33 @@ export class ReadRosterIntel {
     const cursors = new Map([...this.cursors].filter(([name]) => presentFiles.has(name)));
     for (const { name, characterId, listener, channel } of files) {
       if (cancelled()) return { kind: "stale" };
-      const file = await this.folder.read(name);
+      const file = await this.folder.open(name);
       if (cancelled()) return { kind: "stale" };
-      const end = file.size - (file.size % 2);
       const offset = cursors.get(name);
-      if (end === 0 || offset === end) continue;
-      const prefix = decodeLog(await file.slice(0, Math.min(end, HEADER_BYTES)).arrayBuffer());
+      if (file.size === 0 || offset === file.size) continue;
+      const { text: prefix } = await file.readRange({ start: 0, maxBytes: HEADER_BYTES });
       if (cancelled()) return { kind: "stale" };
       const identity = verifiedChannel(prefix, channel, listener);
       if (identity === null) continue;
-      const previous = offset !== undefined && offset <= end ? offset : 0;
-      const start = Math.max(previous, end - TAIL_BYTES);
-      const appended = offset !== undefined && offset <= end && start === offset;
-      let text = decodeLog(await file.slice(start, end).arrayBuffer());
+      const previous = offset !== undefined && offset <= file.size ? offset : 0;
+      const range = await file.readRange({
+        start: previous,
+        maxBytes: TAIL_BYTES,
+        fromEnd: true,
+        completeLines: true,
+      });
       if (cancelled()) return { kind: "stale" };
-      let skipped = 0;
-      if (start > previous) {
+      const appended = offset !== undefined && offset <= file.size && !range.skippedStart;
+      let text = range.text;
+      if (range.skippedStart) {
         const firstComplete = text.indexOf("\n");
         if (firstComplete < 0) continue;
-        skipped = firstComplete + 1;
-        text = text.slice(skipped);
+        text = text.slice(firstComplete + 1);
       }
-      const complete = text.lastIndexOf("\n") + 1;
-      if (complete === 0) continue;
+      if (text.length === 0) continue;
       cursors.delete(name);
-      cursors.set(name, start + (skipped + complete) * 2);
-      for (const line of parseChatLines(text.slice(0, complete))) {
+      cursors.set(name, range.nextOffset);
+      for (const line of parseChatLines(text)) {
         const at = Date.parse(line.timestamp);
         if (
           at < now - minutes * 60_000 ||

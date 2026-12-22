@@ -15,7 +15,7 @@ const state: IntelLogs = {
     mayRead: () => Promise.resolve(true),
     askToRead: () => Promise.resolve(true),
     fileNames: () => Promise.resolve([]),
-    read: () => Promise.reject(new Error("no files")),
+    open: () => Promise.reject(new Error("no files")),
   },
   needsPermission: false,
   report: null,

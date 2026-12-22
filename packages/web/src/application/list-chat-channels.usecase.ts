@@ -11,18 +11,14 @@ const OFFERED_MAX_AGE_MS = 30 * 24 * 60 * 60_000;
 /** The header is at the start of the file, well within this. */
 const HEADER_BYTES = 4096;
 
-/** Decodes a part of a log; byte order marks are kept, so that a character stays two bytes. */
-export function decodeLog(bytes: ArrayBuffer): string {
-  return new TextDecoder("utf-16le", { ignoreBOM: true }).decode(bytes);
-}
-
 /** The header of a log file; null while it is not there. */
 export async function readLogHeader(
   folder: LogFolder,
   fileName: string,
 ): Promise<LogHeader | null> {
-  const file = await folder.read(fileName);
-  return parseLogHeader(decodeLog(await file.slice(0, HEADER_BYTES).arrayBuffer()));
+  const file = await folder.open(fileName);
+  const { text } = await file.readRange({ start: 0, maxBytes: HEADER_BYTES });
+  return parseLogHeader(text);
 }
 
 /** The channels to choose intel channels from, by name. The Local channel is not one. */

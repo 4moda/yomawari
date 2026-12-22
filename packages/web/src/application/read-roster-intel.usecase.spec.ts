@@ -2,7 +2,7 @@ import { createIntelDictionary } from "@yomawari/shared/domain/intel/intel-dicti
 import { IntelInterpreter } from "@yomawari/shared/domain/intel/intel-interpreter.service";
 import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
 import { expect, it, vi } from "vitest";
-import type { LogFolder } from "./log-folder.port";
+import type { LogFile, LogFolder } from "./log-folder.port";
 import { ReadRosterIntel } from "./read-roster-intel.usecase";
 
 const now = Date.parse("2026-12-18T10:05:00.000Z");
@@ -24,12 +24,34 @@ const later = "[ 2026.12.18 10:04:21 ] Private Speaker > Jita clr";
 const heading = (listener: string) =>
   `\uFEFF----------------\r\n  Channel Name: Intel\r\n  Listener: ${listener}\r\n\r\n`;
 
-function bytes(text: string) {
-  return new Blob([Uint16Array.from({ length: text.length }, (_, i) => text.charCodeAt(i))]);
+function textFile(content: string, hasPartialChar = false): LogFile {
+  return {
+    size: content.length + (hasPartialChar ? 1 : 0),
+    hasPartialChar,
+    readRange: vi.fn<LogFile["readRange"]>(
+      ({ start = 0, maxBytes, fromEnd = false, completeLines = false } = {}) => {
+        const lower = Math.min(start, content.length);
+        const startOffset =
+          fromEnd && maxBytes !== undefined ? Math.max(lower, content.length - maxBytes) : lower;
+        const endOffset =
+          !fromEnd && maxBytes !== undefined
+            ? Math.min(content.length, startOffset + maxBytes)
+            : content.length;
+        const raw = content.slice(startOffset, endOffset);
+        const taken = completeLines ? raw.lastIndexOf("\n") + 1 : raw.length;
+        return Promise.resolve({
+          text: raw.slice(0, taken),
+          startOffset,
+          nextOffset: startOffset + taken,
+          skippedStart: startOffset > lower,
+        });
+      },
+    ),
+  };
 }
 
-function setup(files: Map<string, Blob>, channels = ["Intel"], clock = () => now) {
-  const requesting = vi.fn<LogFolder["read"]>(async (fileName) => {
+function setup(files: Map<string, LogFile>, channels = ["Intel"], clock = () => now) {
+  const requesting = vi.fn<LogFolder["open"]>(async (fileName) => {
     await Promise.resolve();
     const file = files.get(fileName);
     if (file === undefined) throw new Error("Missing fixture");
@@ -45,7 +67,7 @@ function setup(files: Map<string, Blob>, channels = ["Intel"], clock = () => now
     mayRead: allowed,
     askToRead: vi.fn(),
     fileNames: listing,
-    read: requesting,
+    open: requesting,
   };
   const dictionary = createIntelDictionary([{ id: toSystemId(30000142), name: "Jita" }], []);
   const reader = new ReadRosterIntel(folder, new IntelInterpreter(dictionary), clock);
@@ -57,15 +79,15 @@ function setup(files: Map<string, Blob>, channels = ["Intel"], clock = () => now
 it("filters before opening and returns one jointly attributed report with incremental cursors", async () => {
   const a = heading("Pilot Alpha") + line + "\r\n";
   const b = heading("Pilot Bravo") + line + "\r\n";
-  const wrong = bytes(heading("Pilot Bravo") + line + "\r\n");
-  const ranges = vi.spyOn(wrong, "slice");
+  const wrong = textFile(heading("Pilot Bravo") + line + "\r\n");
+  const ranges = vi.spyOn(wrong, "readRange");
   const files = new Map([
-    [alpha, bytes(a)],
-    [bravo, bytes(b)],
+    [alpha, textFile(a)],
+    [bravo, textFile(b)],
     [bad, wrong],
-    ...[elsewhere, local, otherChannel, damagedDate, old, future].map((name): [string, Blob] => [
+    ...[elsewhere, local, otherChannel, damagedDate, old, future].map((name): [string, LogFile] => [
       name,
-      bytes(a),
+      textFile(a),
     ]),
   ]);
   const { scan, requesting, listing, reader } = setup(files);
@@ -93,9 +115,9 @@ it("filters before opening and returns one jointly attributed report with increm
   expect(requesting.mock.calls.map(([name]) => name)).toEqual([alpha, bravo, bad]);
   expect(ranges).toHaveBeenCalledOnce();
   expect(await scan()).toEqual(first);
-  files.set(alpha, bytes(a + later));
+  files.set(alpha, textFile(a + later));
   expect(await scan()).toEqual(first);
-  files.set(alpha, bytes(a + later + "\r\n"));
+  files.set(alpha, textFile(a + later + "\r\n"));
   expect(await scan()).toEqual({
     kind: "ok",
     newlyAppendedIds: [2],
@@ -117,7 +139,7 @@ it("filters before opening and returns one jointly attributed report with increm
 it("pairs repetitions by occurrence and adds late attribution without replacing the event", async () => {
   const a = heading("Pilot Alpha") + (line + "\r\n").repeat(2);
   const b = heading("Pilot Bravo") + line + "\r\n";
-  const files = new Map([[alpha, bytes(a)]]);
+  const files = new Map([[alpha, textFile(a)]]);
   const { scan } = setup(files);
   expect(await scan()).toMatchObject({
     kind: "ok",
@@ -126,7 +148,7 @@ it("pairs repetitions by occurrence and adds late attribution without replacing 
       { id: 2, observerIds: [90000001] },
     ],
   });
-  files.set(bravo, bytes(b));
+  files.set(bravo, textFile(b));
   expect(await scan()).toMatchObject({
     kind: "ok",
     newlyAppendedIds: [],
@@ -136,7 +158,7 @@ it("pairs repetitions by occurrence and adds late attribution without replacing 
       { id: 2, observerIds: [90000001] },
     ],
   });
-  files.set(bravo, bytes(b + line + "\r\n"));
+  files.set(bravo, textFile(b + line + "\r\n"));
   const appended = await scan();
   expect(appended).toMatchObject({
     kind: "ok",
@@ -156,10 +178,10 @@ it("does not combine distinct exact authors, contents or verified channel identi
     `  Channel ID: ${id}\r\n` + heading(listener);
   const other = otherChannel.replace("90000001", "90000002");
   const files = new Map([
-    [alpha, bytes(intelHeader("Pilot Alpha", "player_1") + line + "\r\n")],
+    [alpha, textFile(intelHeader("Pilot Alpha", "player_1") + line + "\r\n")],
     [
       bravo,
-      bytes(
+      textFile(
         intelHeader("Pilot Bravo", "player_1") +
           line.replace("Private Speaker", "A Different Speaker") +
           "\r\n" +
@@ -169,7 +191,7 @@ it("does not combine distinct exact authors, contents or verified channel identi
     ],
     [
       other,
-      bytes(
+      textFile(
         intelHeader("Pilot Bravo", "player_2").replace(
           "Channel Name: Intel",
           "Channel Name: Private",
@@ -178,19 +200,21 @@ it("does not combine distinct exact authors, contents or verified channel identi
           "\r\n",
       ),
     ],
-    [bad, bytes(intelHeader("Pilot Alpha", "player_2") + line + "\r\n")],
-    ["Intel_20261218_100001_90000002.txt", bytes(heading("Pilot Bravo") + line + "\r\n")],
+    [bad, textFile(intelHeader("Pilot Alpha", "player_2") + line + "\r\n")],
+    ["Intel_20261218_100001_90000002.txt", textFile(heading("Pilot Bravo") + line + "\r\n")],
     [
       "Intel_20261218_100002_90000001.txt",
-      bytes("  Channel ID: player_1\r\n" + intelHeader("Pilot Alpha", "player_1") + line + "\r\n"),
+      textFile(
+        "  Channel ID: player_1\r\n" + intelHeader("Pilot Alpha", "player_1") + line + "\r\n",
+      ),
     ],
     [
       "Intel_20261218_100003_90000001.txt",
-      bytes(intelHeader("Pilot Alpha", "\u0007bad") + line + "\r\n"),
+      textFile(intelHeader("Pilot Alpha", "\u0007bad") + line + "\r\n"),
     ],
     [
       "Intel_20261218_100004_90000001.txt",
-      bytes(intelHeader("Pilot Alpha", "    ") + line + "\r\n"),
+      textFile(intelHeader("Pilot Alpha", "    ") + line + "\r\n"),
     ],
   ]);
   const { scan } = setup(files, ["Intel", "Private"]);
@@ -216,7 +240,7 @@ it("stops before any file read when permission or the matching file cap fails", 
   const files = new Map(
     Array.from({ length: 17 }, (_, i) => [
       `Intel_20261218_1000${String(i).padStart(2, "0")}_90000001.txt`,
-      bytes(heading("Pilot Alpha") + line + "\r\n"),
+      textFile(heading("Pilot Alpha") + line + "\r\n"),
     ]),
   );
   const { scan, requesting, allowed, listing } = setup(files);
@@ -228,7 +252,7 @@ it("stops before any file read when permission or the matching file cap fails", 
 });
 
 it("does not commit cursor or report if permission is lost, or an authorization change aborts the read", async () => {
-  const file = bytes(heading("Pilot Alpha") + line + "\r\n");
+  const file = textFile(heading("Pilot Alpha") + line + "\r\n");
   const { scan, requesting, allowed } = setup(new Map([[alpha, file]]));
   allowed.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
   expect(await scan()).toEqual({ kind: "permission" });
@@ -247,7 +271,7 @@ it("does not commit cursor or report if permission is lost, or an authorization 
 it("bounds retained stream history and drops expired rows on the next explicit read", async () => {
   let current = now;
   const contents = heading("Pilot Alpha") + (line + "\r\n").repeat(55);
-  const { scan } = setup(new Map([[alpha, bytes(contents)]]), ["Intel"], () => current);
+  const { scan } = setup(new Map([[alpha, textFile(contents)]]), ["Intel"], () => current);
   const first = await scan();
   expect(first.kind).toBe("ok");
   if (first.kind === "ok") expect(first.reports).toHaveLength(50);
@@ -262,11 +286,14 @@ it("bounds retained stream history and drops expired rows on the next explicit r
 });
 
 it("reads only the capped header and latest complete tail of a large eligible file", async () => {
-  const file = bytes(heading("Pilot Alpha") + "filler\r\n".repeat(5_000) + line + "\r\n");
-  const ranges = vi.spyOn(file, "slice");
+  const file = textFile(heading("Pilot Alpha") + "filler\r\n".repeat(5_000) + line + "\r\n");
+  const ranges = vi.spyOn(file, "readRange");
   const { scan } = setup(new Map([[alpha, file]]));
   expect(await scan()).toMatchObject({ kind: "ok", reports: [{ observerIds: [90000001] }] });
-  expect(ranges.mock.calls.map(([start = 0, end = 0]) => end - start)).toEqual([4_096, 32_768]);
+  expect(ranges.mock.calls).toEqual([
+    [{ start: 0, maxBytes: 4_096 }],
+    [{ start: 0, maxBytes: 32_768, fromEnd: true, completeLines: true }],
+  ]);
 });
 
 it("offers only newly appended event IDs, not baseline, late copies or detected rotation", async () => {
@@ -275,20 +302,20 @@ it("offers only newly appended event IDs, not baseline, late copies or detected 
   const b = heading("Pilot Bravo");
   const baseline = row(2);
   const files = new Map([
-    [alpha, bytes(a + baseline)],
-    [bravo, bytes(b + baseline)],
+    [alpha, textFile(a + baseline)],
+    [bravo, textFile(b + baseline)],
   ]);
   const { scan } = setup(files);
   expect(await scan()).toMatchObject({ kind: "ok", newlyAppendedIds: [] });
 
   const live = row(3);
-  files.set(alpha, bytes(a + baseline + live));
+  files.set(alpha, textFile(a + baseline + live));
   expect(await scan()).toMatchObject({
     kind: "ok",
     newlyAppendedIds: [2],
     reports: [{ id: 1 }, { id: 2, observerIds: [90000001] }],
   });
-  files.set(bravo, bytes(b + baseline + live));
+  files.set(bravo, textFile(b + baseline + live));
   expect(await scan()).toMatchObject({
     kind: "ok",
     newlyAppendedIds: [],
@@ -298,12 +325,51 @@ it("offers only newly appended event IDs, not baseline, late copies or detected 
   // Simultaneous baseline copy from a newly attached file disqualifies this occurrence.
   const fresh = row(4);
   const rotatedBravo = "Intel_20261218_100002_90000002.txt";
-  files.set(alpha, bytes(a + baseline + live + fresh));
-  files.set(rotatedBravo, bytes(b + fresh));
+  files.set(alpha, textFile(a + baseline + live + fresh));
+  files.set(rotatedBravo, textFile(b + fresh));
   expect(await scan()).toMatchObject({ kind: "ok", newlyAppendedIds: [] });
 
-  files.set(alpha, bytes(a + row(5))); // Observable truncation.
+  files.set(alpha, textFile(a + row(5))); // Observable truncation.
   expect(await scan()).toMatchObject({ kind: "ok", newlyAppendedIds: [] });
-  files.set(alpha, bytes(a + row(5) + "filler\r\n".repeat(5_000) + row(6))); // Skipped backlog.
+  files.set(alpha, textFile(a + row(5) + "filler\r\n".repeat(5_000) + row(6))); // Skipped backlog.
   expect(await scan()).toMatchObject({ kind: "ok", newlyAppendedIds: [] });
+});
+
+it("uses opaque nextOffset values rather than character counts when resuming across partial writes", async () => {
+  // Multiplies offsets by 3 to verify the use case never assumes 2 bytes per UTF-16 code unit.
+  const scale = 3;
+  const scaledFile = (content: string, hasPartialChar = false): LogFile => ({
+    size: content.length * scale + (hasPartialChar ? 1 : 0),
+    hasPartialChar,
+    readRange: ({ start = 0, completeLines = false } = {}) => {
+      const charStart = start / scale;
+      const raw = content.slice(charStart);
+      const taken = completeLines ? raw.lastIndexOf("\n") + 1 : raw.length;
+      return Promise.resolve({
+        text: raw.slice(0, taken),
+        startOffset: start,
+        nextOffset: start + taken * scale,
+        skippedStart: false,
+      });
+    },
+  });
+  const base = heading("Pilot Alpha") + line + "\r\n";
+  const files = new Map([[alpha, scaledFile(base, true)]]);
+  const { scan } = setup(files);
+  expect(await scan()).toMatchObject({ kind: "ok", reports: [{ id: 1 }] });
+
+  // Adding only the unfinished line leaves the cursor unchanged.
+  files.set(alpha, scaledFile(base + later.slice(0, -1), true));
+  expect(await scan()).toMatchObject({ kind: "ok", newlyAppendedIds: [], reports: [{ id: 1 }] });
+
+  // Once the full line finishes, the reader resumes from the scaled offset cleanly.
+  files.set(alpha, scaledFile(base + later + "\r\n"));
+  expect(await scan()).toMatchObject({
+    kind: "ok",
+    newlyAppendedIds: [2],
+    reports: [
+      { id: 2, status: "clear" },
+      { id: 1, status: "sighting" },
+    ],
+  });
 });

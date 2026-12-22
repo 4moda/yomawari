@@ -1,11 +1,13 @@
 import { describe, expectTypeOf, it } from "vitest";
-import type { LogFolder, LogFolders } from "./log-folder.port";
+import type { LogFile, LogFolder, LogFolders, LogTextChunk } from "./log-folder.port";
 
 describe("LogFolder", () => {
-  it("reads files and never writes them", () => {
+  it("opens readable file snapshots and never writes them", () => {
     expectTypeOf<keyof LogFolder>().toEqualTypeOf<
-      "name" | "mayRead" | "askToRead" | "fileNames" | "read"
+      "name" | "mayRead" | "askToRead" | "fileNames" | "open"
     >();
+    expectTypeOf<ReturnType<LogFolder["open"]>>().toEqualTypeOf<Promise<LogFile>>();
+    expectTypeOf<ReturnType<LogFile["readRange"]>>().toEqualTypeOf<Promise<LogTextChunk>>();
     expectTypeOf<ReturnType<LogFolders["choose"]>>().toEqualTypeOf<Promise<LogFolder | null>>();
   });
 });

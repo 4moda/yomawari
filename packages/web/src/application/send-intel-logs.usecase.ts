@@ -11,7 +11,7 @@ import {
   type LogHeader,
 } from "../domain/chat-log.service";
 import type { IngestApi } from "./ingest-api.port";
-import { decodeLog, readLogHeader } from "./list-chat-channels.usecase";
+import { readLogHeader } from "./list-chat-channels.usecase";
 import type { LogFolder } from "./log-folder.port";
 
 /**
@@ -175,16 +175,13 @@ export class IntelLogSender {
    * written: it is taken once the file has stopped growing.
    */
   private async readNew(fileName: string): Promise<string> {
-    const file = await this.folder.read(fileName);
+    const file = await this.folder.open(fileName);
     const position = this.positions.get(fileName) ?? { offset: 0, size: -1 };
-    if (file.size < position.offset) position.offset = 0;
+    const start = file.size < position.offset ? 0 : position.offset;
     const settled = file.size === position.size;
-    // Whole UTF-16 code units only.
-    const end = file.size - (file.size % 2);
-    const text = decodeLog(await file.slice(position.offset, end).arrayBuffer());
-    const taken = settled ? text.length : text.lastIndexOf("\n") + 1;
-    this.positions.set(fileName, { offset: position.offset + taken * 2, size: file.size });
-    return text.slice(0, taken);
+    const range = await file.readRange({ start, completeLines: !settled });
+    this.positions.set(fileName, { offset: range.nextOffset, size: file.size });
+    return range.text;
   }
 
   private enqueue(lines: IngestEventDto[], minutes: number): void {
