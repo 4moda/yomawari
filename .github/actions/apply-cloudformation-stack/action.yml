@@ -3,11 +3,11 @@ description: Create or update a CloudFormation stack, wait for completion, and r
 
 inputs:
   operation:
-    description: Omit to create a confirmed-absent stack or update a verified existing stack. Explicit create and update are retained for existing callers.
+    description: Omit to create a confirmed-absent stack or update a verified existing stack. Set create to refuse updating an existing stack.
     required: false
     default: ""
   stack:
-    description: Exact stack name for automatic selection or explicit create, or the verified full stack ID for explicit update.
+    description: Exact stack name.
     required: true
   region:
     description: AWS Region for all requests; required when operation is omitted.
@@ -16,22 +16,14 @@ inputs:
     description: Explicit CloudFormation service role ARN.
     required: true
   resource-types:
-    description: Nonempty JSON array of allowed AWS resource types; omit when named-iam is true.
-    required: false
-  named-iam:
-    description: Explicit CAPABILITY_NAMED_IAM acknowledgement for trusted, reviewed templates; not an authorization boundary. Cannot be combined with resource-types.
-    required: false
-    default: "false"
+    description: Nonempty JSON array of allowed AWS resource types.
+    required: true
   parameters-file:
     description: Local JSON file containing CloudFormation stack parameters.
     required: true
-  keep-parameters:
-    description: JSON array of existing parameter keys to preserve on automatic updates unless explicitly supplied.
-    required: false
-    default: "[]"
   template-file:
-    description: Local CloudFormation template; omit only when updating with the previous template.
-    required: false
+    description: Local CloudFormation template.
+    required: true
   create-tags:
     description: JSON array of stack tags to apply only on creation. Automatic selection also requires these key/value pairs on an existing stack.
     required: false
@@ -74,9 +66,7 @@ runs:
         STACK_REGION: ${{ inputs.region }}
         ROLE_ARN: ${{ inputs.role-arn }}
         RESOURCE_TYPES: ${{ inputs.resource-types }}
-        NAMED_IAM: ${{ inputs.named-iam }}
         PARAMETERS_FILE: ${{ inputs.parameters-file }}
-        KEEP_PARAMETERS: ${{ inputs.keep-parameters }}
         TEMPLATE_FILE: ${{ inputs.template-file }}
         CREATE_TAGS: ${{ inputs.create-tags }}
         PRESERVE_FAILED_CREATE: ${{ inputs.preserve-failed-create }}
@@ -91,9 +81,9 @@ runs:
         automatic=false
         case "$OPERATION" in
           "") automatic=true ;;
-          create|update) ;;
+          create) ;;
           *)
-            echo "Omit operation for automatic selection; only explicit create or update is supported." >&2
+            echo "Omit operation for automatic selection; only explicit create is supported." >&2
             exit 1
             ;;
         esac
@@ -103,47 +93,18 @@ runs:
           printf '%s: supply a parameters file.\n' "$stack_name" >&2
           exit 1
         fi
-        if [[ "$KEEP_PARAMETERS" != "[]" ]] &&
-          { [[ "$automatic" != true ]] ||
-            ! jq -es -L "$GITHUB_ACTION_PATH" 'include "stack-outputs";
-              length == 1 and (.[0] | valid_output_keys)' <<<"$KEEP_PARAMETERS" >/dev/null 2>&1; }; then
-          echo "Parameters may be preserved by name only when the stack operation is selected automatically." >&2
+        if ! types="$(jq -ers 'select(length == 1) | .[0] | select(type == "array" and length > 0 and all(.[]; type == "string" and test("\\AAWS::[A-Za-z0-9]+::[A-Za-z0-9]+\\z"))) | .[]' <<<"$RESOURCE_TYPES")"; then
+          printf '%s: supply a nonempty AWS resource-type list.\n' "$stack_name" >&2
           exit 1
         fi
-        # CloudFormation rejects Capabilities together with ResourceTypes.
-        # IAM acknowledgement does not grant permissions or validate template safety.
-        case "$NAMED_IAM" in
-          false)
-            if ! types="$(jq -ers 'select(length == 1) | .[0] | select(type == "array" and length > 0 and all(.[]; type == "string" and test("\\AAWS::[A-Za-z0-9]+::[A-Za-z0-9]+\\z"))) | .[]' <<<"$RESOURCE_TYPES")"; then
-              printf '%s: supply a nonempty AWS resource-type list.\n' "$stack_name" >&2
-              exit 1
-            fi
-            mapfile -t allowed_types <<<"$types"
-            authorization_options=(--resource-types "${allowed_types[@]}")
-            ;;
-          true)
-            if [[ -n "$RESOURCE_TYPES" ]]; then
-              printf '%s: omit resource-types when acknowledging named IAM.\n' "$stack_name" >&2
-              exit 1
-            fi
-            authorization_options=(--capabilities CAPABILITY_NAMED_IAM)
-            ;;
-          *)
-            echo "named-iam must be true or false." >&2
-            exit 1
-            ;;
-        esac
+        mapfile -t allowed_types <<<"$types"
         if ! jq -es -L "$GITHUB_ACTION_PATH" 'include "stack-outputs";
           length == 1 and (.[0] | valid_output_keys)' <<<"$OUTPUT_KEYS" >/dev/null 2>&1; then
           printf '%s: requested output keys must be a JSON array of unique CloudFormation names.\n' "$stack_name" >&2
           exit 1
         fi
 
-        if [[ -f "$TEMPLATE_FILE" ]]; then
-          template_options=(--template-body "file://$TEMPLATE_FILE")
-        elif [[ "$OPERATION" == update && -z "$TEMPLATE_FILE" ]]; then
-          template_options=(--use-previous-template)
-        else
+        if [[ ! -f "$TEMPLATE_FILE" ]]; then
           printf '%s: the CloudFormation template file is missing.\n' "$stack_name" >&2
           exit 1
         fi
@@ -197,20 +158,6 @@ runs:
               exit 1
             fi
             OPERATION=update
-            if [[ "$KEEP_PARAMETERS" != "[]" ]]; then
-              kept="$(mktemp "$RUNNER_TEMP/cloudformation-parameters.XXXXXX")"
-              if ! jq -es --argjson keys "$KEEP_PARAMETERS" --argjson stack "$before" '
-                select(length == 1 and (.[0] | type == "array")) | .[0] as $requested |
-                ($stack.Stacks[0].Parameters // []) as $previous |
-                $requested + [$keys[] as $key |
-                  select(any($previous[]; .ParameterKey == $key)) |
-                  select(all($requested[]; .ParameterKey != $key)) |
-                  {ParameterKey: $key, UsePreviousValue: true}]' "$PARAMETERS_FILE" >"$kept"; then
-                echo "Could not preserve the existing CloudFormation parameters." >&2
-                exit 1
-              fi
-              PARAMETERS_FILE="$kept"
-            fi
           elif [[ -z "$before" ]] &&
             awk -v code=ValidationError -v operation=DescribeStacks \
               -v message="Stack with id $stack_name does not exist" \
@@ -223,8 +170,8 @@ runs:
         fi
 
         options=(--stack-name "$STACK" --role-arn "$ROLE_ARN"
-          "${authorization_options[@]}" --parameters "file://$PARAMETERS_FILE"
-          --query StackId --output text "${template_options[@]}" "${region_options[@]}")
+          --resource-types "${allowed_types[@]}" --parameters "file://$PARAMETERS_FILE"
+          --query StackId --output text --template-body "file://$TEMPLATE_FILE" "${region_options[@]}")
         case "$OPERATION" in
           create)
             if [[ ! "$STACK" =~ ^[A-Za-z][A-Za-z0-9-]{0,127}$ ]] ||
