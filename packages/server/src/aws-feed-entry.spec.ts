@@ -12,7 +12,11 @@ import { createFeedLambdaHandler } from "./aws-feed-entry";
 
 const start = Date.parse("2026-01-01T00:00:00Z");
 const prefix = "feed/yomawari/dev/";
-const env = { YOMAWARI_PHASE: "dev", AWS_REGION: "ap-northeast-1" };
+const env = {
+  YOMAWARI_PHASE: "dev",
+  AWS_REGION: "ap-northeast-1",
+  YOMAWARI_FEED_INTERVAL_MINUTES: "5",
+};
 const arn = "arn:aws:lambda:ap-northeast-1:123456789012:function:eve-yomawari-dev-feed:live";
 
 function fixture() {
@@ -186,6 +190,53 @@ describe("real scheduled Feed Lambda with synthetic services", () => {
       ).rejects.toThrow("live alias");
     }
     expect(f.clients).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, "", "0", "-1", "1.5", "five"])(
+    "rejects the interval %j before initializing clients",
+    async (interval) => {
+      const clients = vi.fn();
+      const handler = createFeedLambdaHandler(
+        { ...env, YOMAWARI_FEED_INTERVAL_MINUTES: interval },
+        clients,
+      );
+      await expect(
+        handler({}, { invokedFunctionArn: arn, getRemainingTimeInMillis: () => 55_000 }),
+      ).rejects.toThrow("Invalid Feed configuration.");
+      expect(clients).not.toHaveBeenCalled();
+    },
+  );
+
+  it("stops a long invocation before its omitted kills overflow the notification", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: unknown) => {
+        const sequence = Number(/\/(\d+)\.json$/.exec(inputUrl(url))?.[1]);
+        return Promise.resolve(
+          inputUrl(url).endsWith("sequence.json")
+            ? Response.json({ sequence: 100_000_000 })
+            : Response.json({
+                killmail_id: sequence,
+                uploaded_at: start / 1000,
+                esi: {
+                  solar_system_id: 30000142,
+                  killmail_time: new Date(start).toISOString(),
+                  victim: {},
+                  attackers: [],
+                },
+                zkb: { totalValue: 100 },
+              }),
+        );
+      }),
+    );
+    const f = fixture();
+    const began = Date.now();
+    const result = f.handler(
+      {},
+      { invokedFunctionArn: arn, getRemainingTimeInMillis: () => 240_000 - (Date.now() - began) },
+    );
+    await vi.advanceTimersByTimeAsync(240_000);
+    await expect(result).resolves.toEqual({ status: "collected", steps: 201 });
   });
 
   it("collects real reader output, commits one snapshot per invocation and never writes a Web path", async () => {

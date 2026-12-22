@@ -35,6 +35,8 @@ export interface FeedDependencies {
   readonly budget: FeedReadBudget;
   readonly source: FeedSource;
   readonly prepare: PrepareKillmailFiles;
+  /** A silence longer than this counts as a break in reading. */
+  readonly breakMs: number;
 }
 
 /** One writer, no upstream read until the previously accepted files/notifications are durable. */
@@ -85,11 +87,13 @@ export async function collectFeed(deps: FeedDependencies, context: FeedContext) 
       },
       undefined,
       deps.prepare,
+      deps.breakMs,
     );
     const startedAt = Date.now();
     let steps = 0;
     let failure: unknown;
-    while (context.getRemainingTimeInMillis() > 30_000 && steps < 60) {
+    // Time bounds the reads; the event bound keeps a notification of omitted kills under 30,000 bytes.
+    while (context.getRemainingTimeInMillis() > 30_000 && events.length < 200) {
       let delay = FEED_TIP_WAIT_MS;
       try {
         delay = await reader.step();

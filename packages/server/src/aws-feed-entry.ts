@@ -40,10 +40,12 @@ export function createFeedLambdaHandler(
   return async (_event: unknown, context: FeedContext) => {
     const phase = env["YOMAWARI_PHASE"];
     const region = env["AWS_REGION"];
+    const interval = env["YOMAWARI_FEED_INTERVAL_MINUTES"] ?? "";
     if (
       (phase !== "dev" && phase !== "prd") ||
       !region ||
-      !/^[a-z]{2}-[a-z0-9-]+-\d+$/.test(region)
+      !/^[a-z]{2}-[a-z0-9-]+-\d+$/.test(region) ||
+      !/^[1-9]\d*$/.test(interval)
     )
       throw new Error("Invalid Feed configuration.");
     const match = new RegExp(
@@ -83,6 +85,8 @@ export function createFeedLambdaHandler(
             new EsiTickersClient(fetchBounded),
             new EsiShipGroupsClient(fetchBounded),
           ),
+          // Two minutes of slack over the schedule interval before a silence counts as a break.
+          breakMs: (Number(interval) + 2) * 60_000,
         },
         context,
       );

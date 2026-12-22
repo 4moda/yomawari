@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   Dedicated single-writer Feed Lambda from the verified release ZIP. The separate
-  Scheduler stack remains disabled until qualification; no public invocation path is created.
+  Scheduler stack invokes it; no public invocation path is created.
 
 Parameters:
   Phase:
@@ -19,6 +19,13 @@ Parameters:
     Type: String
     Description: Base64 digest of the verified API ZIP, checked by Lambda before publishing.
     AllowedPattern: "^[A-Za-z0-9+/]{43}=$"
+
+Mappings:
+  # IntervalMinutes must match the schedule in scheduler-feed.template.yaml.
+  # One dev run reads about 5 minutes of killmails at 500 ms or more per file.
+  Cadence:
+    dev: { IntervalMinutes: "5", Timeout: 240 }
+    prd: { IntervalMinutes: "1", Timeout: 55 }
 
 Resources:
   FeedLogGroup:
@@ -45,9 +52,10 @@ Resources:
       Environment:
         Variables:
           YOMAWARI_PHASE: !Ref Phase
+          YOMAWARI_FEED_INTERVAL_MINUTES: !FindInMap [Cadence, !Ref Phase, IntervalMinutes]
       MemorySize: 512
-      # One writer, with a deadline shorter than the minimum one-minute schedule.
-      Timeout: 55
+      # One writer, with a deadline shorter than the schedule interval.
+      Timeout: !FindInMap [Cadence, !Ref Phase, Timeout]
       ReservedConcurrentExecutions: 1
       Tags:
         - { Key: Owner, Value: eve }

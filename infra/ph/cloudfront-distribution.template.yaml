@@ -10,33 +10,14 @@ Parameters:
     Type: String
     AllowedPattern: '^[a-z0-9][a-z0-9.-]*\.s3\.[a-z0-9-]+\.amazonaws\.com$'
     Description: Regional REST endpoint of the shared Web bucket, not a website endpoint.
-  ViewerGateFunctionName:
-    Type: String
-    Default: ""
-    AllowedValues: ["", eve-yomawari-dev-viewer-gate, eve-yomawari-prd-viewer-gate]
-    Description: Name of the reviewed LIVE same-Phase viewer gate. Omit only for a disabled Web-only distribution.
-  EnableDistribution:
-    Type: String
-    Default: "false"
-    AllowedValues: ["false", "true"]
-    Description: Enable only after the viewer gate and exact S3 bucket access are ready.
-
   HttpApiOriginDomainName:
     Type: String
-    Default: ""
-    AllowedPattern: '^(?:[a-z0-9]{10}\.execute-api\.ap-northeast-1\.amazonaws\.com)?$'
+    AllowedPattern: '^[a-z0-9]{10}\.execute-api\.ap-northeast-1\.amazonaws\.com$'
     Description: Same-Phase HTTP API native hostname from the guarded API stack; no scheme or path.
-
-  EnableFeed:
-    Type: String
-    Default: "false"
-    AllowedValues: ["false", "true"]
-    Description: Attach the same-Phase Feed origin and signed /killmails/v1/* behavior.
 
   FeedKeyGroupId:
     Type: String
-    Default: ""
-    AllowedPattern: "^(?:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})?$"
+    AllowedPattern: "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
     Description: Same-Phase CloudFront key group ID (eve-yomawari-<phase>-feed) for signed /killmails/v1/* cookies; never share keys across phases.
 
   EnableWebSocket:
@@ -58,42 +39,13 @@ Parameters:
     Description: Same-Phase WebSocket origin request policy ID from the pre-created policy stack.
 
 Rules:
-  RequirePhaseViewerGate:
-    Assertions:
-      - Assert: !Or
-          - !And
-            - !Equals [!Ref ViewerGateFunctionName, ""]
-            - !Equals [!Ref EnableDistribution, "false"]
-            - !Equals [!Ref HttpApiOriginDomainName, ""]
-          - !And
-            - !Equals [!Ref Phase, dev]
-            - !Equals [!Ref ViewerGateFunctionName, eve-yomawari-dev-viewer-gate]
-          - !And
-            - !Equals [!Ref Phase, prd]
-            - !Equals [!Ref ViewerGateFunctionName, eve-yomawari-prd-viewer-gate]
-        AssertDescription: A viewer gate must belong to this phase and is required before enabling the distribution or attaching an HTTP origin.
-  RequireFeedSigningConfig:
-    RuleCondition: !Equals [!Ref EnableFeed, "true"]
-    Assertions:
-      - Assert: !And
-          - !Equals [!Ref EnableDistribution, "true"]
-          - !Not [!Equals [!Ref HttpApiOriginDomainName, ""]]
-          - !Not [!Equals [!Ref FeedKeyGroupId, ""]]
-        AssertDescription: Feed delivery requires the guarded Web distribution, HTTP origin, and same-Phase Feed signing key group ID.
-  RequireClearedFeedInputsWhenDisabled:
-    RuleCondition: !Equals [!Ref EnableFeed, "false"]
-    Assertions:
-      - Assert: !Equals [!Ref FeedKeyGroupId, ""]
-        AssertDescription: Clear FeedKeyGroupId when Feed delivery is disabled.
   RequireEnabledWebDistribution:
     RuleCondition: !Equals [!Ref EnableWebSocket, "true"]
     Assertions:
       - Assert: !And
-          - !Equals [!Ref EnableDistribution, "true"]
-          - !Not [!Equals [!Ref HttpApiOriginDomainName, ""]]
           - !Not [!Equals [!Ref WebSocketOriginDomainName, ""]]
           - !Not [!Equals [!Ref WebSocketOriginRequestPolicyId, ""]]
-        AssertDescription: WebSocket requires the guarded Web, HTTP, WebSocket origin domain, and origin request policy to be enabled.
+        AssertDescription: WebSocket requires the WebSocket origin domain and origin request policy.
   RequireClearedWebSocketInputsWhenDisabled:
     RuleCondition: !Equals [!Ref EnableWebSocket, "false"]
     Assertions:
@@ -103,12 +55,8 @@ Rules:
         AssertDescription: Clear WebSocket origin domain and policy ID when WebSocket is disabled.
 
 Conditions:
-  HasViewerGate: !Not [!Equals [!Ref ViewerGateFunctionName, ""]]
-  HasHttpApiOrigin: !Not [!Equals [!Ref HttpApiOriginDomainName, ""]]
-  HasFeedOrigin: !Equals [!Ref EnableFeed, "true"]
   HasWebSocketOrigin: !Equals [!Ref EnableWebSocket, "true"]
   IsDev: !Equals [!Ref Phase, dev]
-  DistributionEnabled: !Equals [!Ref EnableDistribution, "true"]
 
 Resources:
   DevNoIndex:
@@ -135,7 +83,7 @@ Resources:
     Type: AWS::CloudFront::Distribution
     Properties:
       DistributionConfig:
-        Enabled: !If [DistributionEnabled, true, false]
+        Enabled: true
         Aliases: [!If [IsDev, dev-intel.evetool.space, intel.evetool.space]]
         HttpVersion: http2
         DefaultRootObject: index.html
@@ -150,23 +98,17 @@ Resources:
             OriginAccessControlId: !GetAtt WebOac.Id
             S3OriginConfig:
               OriginAccessIdentity: ""
-          - !If
-            - HasFeedOrigin
-            - Id: feed
-              DomainName: !Ref WebBucketRegionalDomainName
-              OriginPath: !Sub "/feed/yomawari/${Phase}/files"
-              OriginAccessControlId: !GetAtt WebOac.Id
-              S3OriginConfig:
-                OriginAccessIdentity: ""
-            - !Ref AWS::NoValue
-          - !If
-            - HasHttpApiOrigin
-            - Id: http-api
-              DomainName: !Ref HttpApiOriginDomainName
-              CustomOriginConfig:
-                OriginProtocolPolicy: https-only
-                OriginSSLProtocols: [TLSv1.2]
-            - !Ref AWS::NoValue
+          - Id: feed
+            DomainName: !Ref WebBucketRegionalDomainName
+            OriginPath: !Sub "/feed/yomawari/${Phase}/files"
+            OriginAccessControlId: !GetAtt WebOac.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+          - Id: http-api
+            DomainName: !Ref HttpApiOriginDomainName
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols: [TLSv1.2]
           - !If
             - HasWebSocketOrigin
             - Id: websocket
@@ -175,47 +117,42 @@ Resources:
                 OriginProtocolPolicy: https-only
                 OriginSSLProtocols: [TLSv1.2]
             - !Ref AWS::NoValue
-        CacheBehaviors: !If
-          - HasHttpApiOrigin
-          - - !If
-              - HasWebSocketOrigin
-              - PathPattern: /ws
-                TargetOriginId: websocket
-                ViewerProtocolPolicy: https-only
-                AllowedMethods: [GET, HEAD]
-                CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
-                # Do not attach access or real-time logs to the signed handshake.
-                OriginRequestPolicyId: !Ref WebSocketOriginRequestPolicyId
-                FunctionAssociations:
-                  - EventType: viewer-request
-                    FunctionARN: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/eve-yomawari-${Phase}-api-viewer-gate"
-              - !Ref AWS::NoValue
-            - !If
-              - HasFeedOrigin
-              - PathPattern: /killmails/v1/*
-                TargetOriginId: feed
-                ViewerProtocolPolicy: https-only
-                AllowedMethods: [GET, HEAD]
-                CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
-                # Phase-scoped key group (eve-yomawari-<phase>-feed); never share keys across phases.
-                TrustedKeyGroups: [!Ref FeedKeyGroupId]
-                FunctionAssociations:
-                  - EventType: viewer-request
-                    FunctionARN: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/${ViewerGateFunctionName}"
-              - !Ref AWS::NoValue
-            - PathPattern: /api/*
-              TargetOriginId: http-api
+        CacheBehaviors:
+          - !If
+            - HasWebSocketOrigin
+            - PathPattern: /ws
+              TargetOriginId: websocket
               ViewerProtocolPolicy: https-only
-              AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+              AllowedMethods: [GET, HEAD]
               CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
-              # AWS managed AllViewerExceptHostHeader: sends the origin Host and
-              # preserves cookies, OAuth callback queries and the gate-injected header.
-              # The viewer gate consumes Basic credentials before forwarding.
-              OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+              # Do not attach access or real-time logs to the signed handshake.
+              OriginRequestPolicyId: !Ref WebSocketOriginRequestPolicyId
               FunctionAssociations:
                 - EventType: viewer-request
                   FunctionARN: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/eve-yomawari-${Phase}-api-viewer-gate"
-          - !Ref AWS::NoValue
+            - !Ref AWS::NoValue
+          - PathPattern: /killmails/v1/*
+            TargetOriginId: feed
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            # Phase-scoped key group (eve-yomawari-<phase>-feed); never share keys across phases.
+            TrustedKeyGroups: [!Ref FeedKeyGroupId]
+            FunctionAssociations:
+              - EventType: viewer-request
+                FunctionARN: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/eve-yomawari-${Phase}-viewer-gate"
+          - PathPattern: /api/*
+            TargetOriginId: http-api
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            # AWS managed AllViewerExceptHostHeader: sends the origin Host and
+            # preserves cookies, OAuth callback queries and the gate-injected header.
+            # The viewer gate consumes Basic credentials before forwarding.
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+            FunctionAssociations:
+              - EventType: viewer-request
+                FunctionARN: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/eve-yomawari-${Phase}-api-viewer-gate"
         DefaultCacheBehavior:
           TargetOriginId: web
           ViewerProtocolPolicy: https-only
@@ -224,11 +161,9 @@ Resources:
           ResponseHeadersPolicyId: !If [IsDev, !Ref DevNoIndex, !Ref AWS::NoValue]
           # AWS managed CachingDisabled for the initial static Web smoke route.
           CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
-          FunctionAssociations: !If
-            - HasViewerGate
-            - - EventType: viewer-request
-                FunctionARN: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/${ViewerGateFunctionName}"
-            - !Ref AWS::NoValue
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/eve-yomawari-${Phase}-viewer-gate"
       Tags:
         - Key: Owner
           Value: eve

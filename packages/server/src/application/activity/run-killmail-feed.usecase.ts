@@ -55,7 +55,8 @@ const MAX_SERVER_ERRORS = 5;
 const STALE_AFTER_MS = 10 * MINUTE_MS;
 /**
  * Without any answer for this long (an outage, a sleeping PC, a block), the kills published
- * meanwhile still have to be read. The reader asks at least once a minute.
+ * meanwhile still have to be read. The default suits a reader that asks at least once a minute;
+ * a reader on a longer schedule passes a longer break.
  */
 const BREAK_MS = 3 * MINUTE_MS;
 /** After a break, a file published this recently means the reading has caught up. */
@@ -108,6 +109,7 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
     private readonly events: FeedEvents,
     private readonly now: () => Date = () => new Date(),
     private readonly prepareFiles?: PrepareKillmailFiles,
+    private readonly breakMs: number = BREAK_MS,
   ) {
     this.restore();
   }
@@ -156,7 +158,7 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
   }
 
   private hadBreak(nowMs: number): boolean {
-    return nowMs - this.lastAskMs > BREAK_MS;
+    return nowMs - this.lastAskMs > this.breakMs;
   }
 
   /** Runs one step and returns the delay before the scheduler calls it again. */
@@ -461,7 +463,7 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
           this.files = {
             ...this.files,
             caughtUpUntilMs: caughtUp
-              ? Math.min(this.lastAskMs + BREAK_MS, this.lastAnswerMs + STALE_AFTER_MS)
+              ? Math.min(this.lastAskMs + this.breakMs, this.lastAnswerMs + STALE_AFTER_MS)
               : 0,
           };
         }

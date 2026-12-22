@@ -131,6 +131,80 @@ describe("RunKillmailFeed", () => {
     },
   );
 
+  it.each([
+    { name: "a 7-minute break spans a 5-minute schedule", breakMs: 7 * 60_000, broken: false },
+    { name: "the default breaks after 3 minutes", breakMs: undefined, broken: true },
+  ])("$name", async ({ breakMs, broken }) => {
+    let now = 10_000_000;
+    let saved: FeedPosition | null = null;
+    const state: FeedState = {
+      ...feedState((position) => {
+        saved = position;
+        return undefined;
+      }),
+      position: () => saved,
+    };
+    const prepare = new PrepareKillmailFiles(
+      { resolveNames: vi.fn().mockResolvedValue(new Map()) },
+      { knownTickers: vi.fn(), loadTickers: vi.fn().mockResolvedValue(new Map()) },
+      { resolveShipGroups: vi.fn().mockResolvedValue(new Map()) },
+    );
+    const file = (sequence: number, publishedMs: number) => ({
+      sequence,
+      publishedMs,
+      kill: createKillmail({
+        id: sequence,
+        sequence,
+        occurredAt: new Date(publishedMs),
+        systemId: 30000142,
+        victim: {
+          characterId: 90000001,
+          corporationId: null,
+          allianceId: null,
+          shipTypeId: null,
+          shipGroupId: null,
+        },
+        attackers: [],
+        totalValue: 1,
+      }),
+    });
+    const source = {
+      readSequence: vi.fn().mockResolvedValue(100),
+      readFile: vi.fn().mockResolvedValue("missing" as const),
+    };
+    const reader = () =>
+      new RunKillmailFeed(
+        source,
+        state,
+        { publish: vi.fn() },
+        () => new Date(now),
+        prepare,
+        breakMs,
+      );
+    const position = () => saved;
+
+    // First run: sequence.json, one new file, then the tip.
+    const first = reader();
+    now += await first.step();
+    source.readFile.mockResolvedValueOnce(file(100, now));
+    now += await first.step();
+    await first.step();
+    const caughtUpUntilMs = position()?.files?.caughtUpUntilMs ?? 0;
+
+    // Next run, 5 minutes later: the first file read is already older than 2 minutes.
+    now += 5 * 60_000;
+    expect(caughtUpUntilMs >= now).toBe(!broken);
+    source.readFile.mockResolvedValueOnce(file(101, now - 3 * 60_000));
+    // Newer files exist: sequence.json is checked first, then file 101 is read.
+    source.readSequence.mockResolvedValueOnce(103);
+    const next = reader();
+    now += await next.step();
+    await next.step();
+    expect(source.readFile).toHaveBeenLastCalledWith(101);
+    expect(position()?.catchingUp).toBe(broken);
+    expect((position()?.files?.caughtUpUntilMs ?? 0) >= now + 5 * 60_000).toBe(!broken);
+  });
+
   it("does not ask sequence.json when saving the pre-request reservation fails", async () => {
     const now = 10_000_000;
     const state = feedState(vi.fn());
