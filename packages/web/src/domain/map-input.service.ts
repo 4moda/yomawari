@@ -157,10 +157,10 @@ export function crossedUnfollowDrag(
  * Where a new zoom step starts from: the target of an active non-coast zoom glide (so rapid wheel
  * notches add up), or the map's current transform (at rest, or while coasting after a drag).
  */
-export function glideOrigin(
-  current: MapTransform,
-  activeGlide: { transform: MapTransform; coast: boolean } | null,
-): MapTransform {
+export function glideOrigin<T extends MapTransform>(
+  current: T,
+  activeGlide: { transform: T; coast: boolean } | null,
+): T {
   return activeGlide !== null && !activeGlide.coast ? activeGlide.transform : current;
 }
 

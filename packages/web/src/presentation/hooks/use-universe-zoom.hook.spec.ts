@@ -108,7 +108,6 @@ afterEach(() => {
   for (const frame of mountedFrames.splice(0)) frame.remove();
   localStorage.clear();
   vi.unstubAllGlobals();
-  vi.useRealTimers();
 });
 
 describe("useUniverseZoom", () => {
@@ -150,11 +149,12 @@ describe("useUniverseZoom", () => {
 
     const releasedX = transformOf(layer).x;
     await wait(50);
-    const midX = transformOf(layer).x;
-    expect(midX).toBeGreaterThan(releasedX);
 
-    // Zooming during inertia starts from the current mid-coast position, not the coast target.
+    // Read mid-coast position and trigger zoom inside the same act() so the rAF timer cannot advance between them.
+    let midX = 0;
     act(() => {
+      midX = transformOf(layer).x;
+      expect(midX).toBeGreaterThan(releasedX);
       result.current.zoomByButton(ZOOM_STEP);
     });
     await wait(350);

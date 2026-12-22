@@ -112,11 +112,7 @@ function toZoomTransform({ k, x, y }: MapTransform): ZoomTransform {
  * the map's current transform (at rest, or while coasting after a drag).
  */
 function glideFrom(svg: SVGSVGElement, target: RefObject<GlideTarget | null>): ZoomTransform {
-  const current = zoomTransform(svg);
-  const origin = glideOrigin(current, target.current);
-  return target.current !== null && origin === target.current.transform
-    ? target.current.transform
-    : current;
+  return glideOrigin(zoomTransform(svg), target.current);
 }
 
 /**
