@@ -2,13 +2,12 @@ import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import type { TickerSource } from "../../application/activity/ticker-source.port";
 import { injectable } from "../../di/injectable";
+import { ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
 
 /** ESI endpoints that describe one corporation or alliance: `<url><id>/`. There is no batch form. */
 export const ESI_CORPORATIONS_URL = "https://esi.evetech.net/latest/corporations/";
 export const ESI_ALLIANCES_URL = "https://esi.evetech.net/latest/alliances/";
 
-const USER_AGENT = "yomawari";
-const TIMEOUT_MS = 10_000;
 const CONCURRENCY = 5;
 /** The longest `loadTickers` keeps its caller waiting. */
 export const ESI_TICKERS_WAIT_MS = 5_000;
@@ -92,9 +91,10 @@ export class EsiTickersClient implements TickerSource {
 
   private async load(id: number, url: string): Promise<void> {
     try {
+      // Background workers are shared across callers, so requests only carry the per-request timeout.
       const response = await this.fetchFn(url, {
-        headers: { Accept: "application/json", "User-Agent": USER_AGENT },
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        headers: { Accept: "application/json", "User-Agent": ESI_USER_AGENT },
+        signal: AbortSignal.timeout(ESI_TIMEOUT_MS),
       });
       if (response.status === 404) {
         this.cache.set(id, null);

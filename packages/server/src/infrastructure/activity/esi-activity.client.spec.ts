@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 import { Container } from "../../di/container";
 import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
 import { ACTIVITY_SOURCE_TOKEN } from "../../application/activity/activity-source.port";
 import { createSystemActivity } from "@yomawari/shared/domain/activity/system-activity.value";
+import { ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
 import { ESI_ACTIVITY_BASE_URL, EsiActivityClient, EsiActivityError } from "./esi-activity.client";
 
 const BASE_TIME = new Date("2026-12-08T12:00:00Z");
@@ -22,8 +23,14 @@ function urlOf(input: Parameters<typeof fetch>[0]): string {
   return typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 }
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("EsiActivityClient", () => {
   it("fetches system_jumps and system_kills in parallel, merges by systemId, and caches until the earliest Expires", async () => {
+    const timeoutController = new AbortController();
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeoutController.signal);
     let now = new Date(BASE_TIME);
     const jumpsExpires = new Date(BASE_TIME.getTime() + 10 * 60 * 1000).toUTCString();
     const killsExpires = new Date(BASE_TIME.getTime() + 5 * 60 * 1000).toUTCString();
@@ -91,11 +98,16 @@ describe("EsiActivityClient", () => {
     ]);
 
     expect(fetchFn).toHaveBeenCalledTimes(2);
+    expect(timeoutSpy).toHaveBeenCalledTimes(2);
+    expect(timeoutSpy).toHaveBeenNthCalledWith(1, ESI_TIMEOUT_MS);
+    expect(timeoutSpy).toHaveBeenNthCalledWith(2, ESI_TIMEOUT_MS);
     for (const [, init] of fetchFn.mock.calls) {
       expect(init?.method).toBe("GET");
-      expect(init?.signal).toBeInstanceOf(AbortSignal);
-      expect(new Headers(init?.headers).get("User-Agent")).toBe("yomawari");
-      expect(new Headers(init?.headers).get("Accept")).toBe("application/json");
+      expect(init?.signal).toBe(timeoutController.signal);
+      const headers = new Headers(init?.headers);
+      expect(headers.get("User-Agent")).toBe(ESI_USER_AGENT);
+      expect(headers.get("Accept")).toBe("application/json");
+      expect(headers.has("authorization")).toBe(false);
     }
 
     // Just before earliest Expires (5 min) -> cached.

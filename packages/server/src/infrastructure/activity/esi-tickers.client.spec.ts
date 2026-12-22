@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
 import {
   ESI_ALLIANCES_URL,
   ESI_CORPORATIONS_URL,
@@ -86,10 +87,26 @@ describe("EsiTickersClient", () => {
     expect(fetchFn).toHaveBeenCalledTimes(2);
   });
 
+  it("sends public ESI headers with the default timeout", async () => {
+    const timeoutController = new AbortController();
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeoutController.signal);
+    const { client, fetchFn } = setUp();
+
+    await client.loadTickers([], [99000001]);
+
+    expect(timeoutSpy).toHaveBeenCalledExactlyOnceWith(ESI_TIMEOUT_MS);
+    const [, init] = fetchFn.mock.calls[0] ?? [];
+    expect(init?.signal).toBe(timeoutController.signal);
+    const headers = new Headers(init?.headers);
+    expect(headers.get("Accept")).toBe("application/json");
+    expect(headers.get("User-Agent")).toBe(ESI_USER_AGENT);
+    expect(headers.has("authorization")).toBe(false);
+  });
+
   it("leaves ESI alone for a minute after a failure", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { client, fetchFn, pass } = setUp();
-    fetchFn.mockRejectedValueOnce(new Error("no network"));
+    fetchFn.mockResolvedValueOnce(new Response("down", { status: 503 }));
 
     client.knownTickers([], [99000001]);
     await vi.waitFor(() => {

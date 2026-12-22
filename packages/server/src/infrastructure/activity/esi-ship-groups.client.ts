@@ -1,12 +1,11 @@
 import { z } from "zod";
 import { injectable } from "../../di/injectable";
 import type { ShipGroupSource } from "../../application/activity/ship-group-source.port";
+import { ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
 
 /** ESI endpoint that describes one type: `<url><typeId>/`. There is no batch form. */
 export const ESI_TYPES_URL = "https://esi.evetech.net/latest/universe/types/";
 
-const USER_AGENT = "yomawari";
-const TIMEOUT_MS = 10_000;
 const CONCURRENCY = 10;
 /** After a failure, ESI is left alone this long (it limits how many errors a client may cause). */
 export const ESI_TYPES_RETRY_MS = 60_000;
@@ -53,9 +52,9 @@ export class EsiShipGroupsClient implements ShipGroupSource {
 
   private async load(shipTypeId: number, signal?: AbortSignal): Promise<void> {
     try {
-      const timeout = AbortSignal.timeout(TIMEOUT_MS);
+      const timeout = AbortSignal.timeout(ESI_TIMEOUT_MS);
       const response = await this.fetchFn(`${ESI_TYPES_URL}${String(shipTypeId)}/`, {
-        headers: { Accept: "application/json", "User-Agent": USER_AGENT },
+        headers: { Accept: "application/json", "User-Agent": ESI_USER_AGENT },
         signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
       });
       if (response.status === 404) {

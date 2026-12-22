@@ -27,6 +27,7 @@ import {
 } from "@yomawari/shared/domain/diplomacy/sovereignty.entity";
 import type { ViewerAffiliation } from "@yomawari/shared/domain/diplomacy/standing-resolver.service";
 import type { StandingSource } from "@yomawari/shared/domain/diplomacy/standing.value";
+import { ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
 
 /** Base URL for CCP's EVE Swagger Interface (ESI). */
 export const ESI_BASE_URL = "https://esi.evetech.net/latest";
@@ -34,8 +35,6 @@ export const ESI_BASE_URL = "https://esi.evetech.net/latest";
 /** Defensive cap on paginated contact fetches so a bogus `X-Pages` header cannot loop forever. */
 export const ESI_CONTACTS_MAX_PAGES = 20;
 
-const USER_AGENT = "yomawari";
-const TIMEOUT_MS = 10_000;
 const DEFAULT_PUBLIC_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 const DEFAULT_CONTACTS_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -403,7 +402,7 @@ export class EsiDiplomacyClient implements SovereigntySource, ContactsSource, Al
   private request(url: string, accessToken?: string): Promise<Response> {
     const headers: Record<string, string> = {
       Accept: "application/json",
-      "User-Agent": USER_AGENT,
+      "User-Agent": ESI_USER_AGENT,
     };
     if (accessToken !== undefined) {
       headers.Authorization = `Bearer ${accessToken}`;
@@ -411,7 +410,7 @@ export class EsiDiplomacyClient implements SovereigntySource, ContactsSource, Al
     return this.fetchFn(url, {
       method: "GET",
       headers,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(ESI_TIMEOUT_MS),
     });
   }
 

@@ -13,6 +13,7 @@ import { GetViewerRelationsUseCase } from "../../application/diplomacy/get-viewe
 import { SOVEREIGNTY_SOURCE_TOKEN } from "../../application/diplomacy/sovereignty-source.port";
 import { createContactList } from "@yomawari/shared/domain/diplomacy/contact-list.entity";
 import { createSovereignty } from "@yomawari/shared/domain/diplomacy/sovereignty.entity";
+import { ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
 import {
   ESI_BASE_URL,
   ESI_CONTACTS_MAX_PAGES,
@@ -39,6 +40,8 @@ afterEach(() => {
 
 describe("EsiDiplomacyClient.fetchSovereigntyMap", () => {
   it("fetches /sovereignty/map/, validates and translates entries, and caches until Expires", async () => {
+    const timeoutController = new AbortController();
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeoutController.signal);
     let now = new Date(BASE_TIME);
     const expires = new Date(BASE_TIME.getTime() + 10 * 60 * 1000).toUTCString();
     const fetchFn = vi
@@ -78,9 +81,12 @@ describe("EsiDiplomacyClient.fetchSovereigntyMap", () => {
     const [url, init] = fetchFn.mock.calls[0] ?? [];
     expect(url).toBe(`${ESI_BASE_URL}/sovereignty/map/`);
     expect(init?.method).toBe("GET");
-    expect(init?.signal).toBeInstanceOf(AbortSignal);
-    expect(new Headers(init?.headers).get("User-Agent")).toBe("yomawari");
-    expect(new Headers(init?.headers).get("Accept")).toBe("application/json");
+    expect(timeoutSpy).toHaveBeenCalledExactlyOnceWith(ESI_TIMEOUT_MS);
+    expect(init?.signal).toBe(timeoutController.signal);
+    const headers = new Headers(init?.headers);
+    expect(headers.get("User-Agent")).toBe(ESI_USER_AGENT);
+    expect(headers.get("Accept")).toBe("application/json");
+    expect(headers.has("authorization")).toBe(false);
 
     // Before Expires -> cached.
     now = new Date(BASE_TIME.getTime() + 10 * 60 * 1000 - 1);
@@ -194,6 +200,7 @@ describe("EsiDiplomacyClient.fetchAffiliation", () => {
     expect(a2).toBe(a1);
     expect(fetchFn).toHaveBeenCalledTimes(1);
     expect(fetchFn.mock.calls[0]?.[0]).toBe(`${ESI_BASE_URL}/characters/90000001/`);
+    expect(new Headers(fetchFn.mock.calls[0]?.[1]?.headers).has("authorization")).toBe(false);
 
     // After Expires -> refetches and handles missing alliance_id as null.
     now = new Date(BASE_TIME.getTime() + 30 * 60 * 1000);
@@ -226,6 +233,8 @@ describe("EsiDiplomacyClient.fetchContacts", () => {
   });
 
   it("fetches only consented sources with non-null affiliation, filters factions, and handles pagination", async () => {
+    const timeoutController = new AbortController();
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeoutController.signal);
     const fetchFn = vi.fn<typeof fetch>((input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (url === `${ESI_BASE_URL}/characters/90000001/contacts/`) {
@@ -285,9 +294,13 @@ describe("EsiDiplomacyClient.fetchContacts", () => {
       alliance: { status: "notRequested" },
     });
     expect(fetchFn).toHaveBeenCalledTimes(3);
+    expect(timeoutSpy).toHaveBeenCalledTimes(3);
+    expect(timeoutSpy).toHaveBeenNthCalledWith(1, ESI_TIMEOUT_MS);
     const [, init] = fetchFn.mock.calls[0] ?? [];
-    expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer tok-secret");
-    expect(new Headers(init?.headers).get("User-Agent")).toBe("yomawari");
+    expect(init?.signal).toBe(timeoutController.signal);
+    const headers = new Headers(init?.headers);
+    expect(headers.get("Authorization")).toBe("Bearer tok-secret");
+    expect(headers.get("User-Agent")).toBe(ESI_USER_AGENT);
   });
 
   it("logs a warning without leaking the token and marks any source forbidden on 401 or 403", async () => {

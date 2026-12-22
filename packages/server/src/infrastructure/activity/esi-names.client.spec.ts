@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
 import { ESI_NAMES_MAX_REFUSALS, ESI_NAMES_URL, EsiNamesClient } from "./esi-names.client";
 
 const rifter = { id: 587, name: "Rifter", category: "inventory_type" };
@@ -9,14 +10,25 @@ afterEach(() => {
 
 describe("EsiNamesClient", () => {
   it("names all ids in one request, each id once", async () => {
+    const timeoutController = new AbortController();
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeoutController.signal);
     const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(Response.json([rifter])));
 
     const names = await new EsiNamesClient(fetchFn).resolveNames([587, 587, 91000001]);
 
     expect(names).toEqual(new Map([[587, "Rifter"]]));
     expect(fetchFn).toHaveBeenCalledTimes(1);
-    expect(fetchFn.mock.calls[0]?.[0]).toBe(ESI_NAMES_URL);
-    expect(fetchFn.mock.calls[0]?.[1]?.body).toBe("[587,91000001]");
+    const [url, init] = fetchFn.mock.calls[0] ?? [];
+    expect(url).toBe(ESI_NAMES_URL);
+    expect(init?.method).toBe("POST");
+    expect(init?.body).toBe("[587,91000001]");
+    expect(timeoutSpy).toHaveBeenCalledExactlyOnceWith(ESI_TIMEOUT_MS);
+    expect(init?.signal).toBe(timeoutController.signal);
+    const headers = new Headers(init?.headers);
+    expect(headers.get("Accept")).toBe("application/json");
+    expect(headers.get("Content-Type")).toBe("application/json");
+    expect(headers.get("User-Agent")).toBe(ESI_USER_AGENT);
+    expect(headers.has("authorization")).toBe(false);
   });
 
   it("asks only for names it does not have yet", async () => {

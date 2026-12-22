@@ -5,9 +5,13 @@ import type {
   AnsiblexStructure,
 } from "../../../application/cartography/ansiblex-source.port";
 import { injectable } from "../../../di/injectable";
+import { ESI_USER_AGENT } from "../../esi/esi-defaults.client";
 
+/** Versioned ESI host (no `/latest`): requests pin `X-Compatibility-Date` below. */
 const ESI_BASE = "https://esi.evetech.net";
 const COMPATIBILITY_DATE = "2026-11-19";
+/** Shared deadline across all requests of one `find()` call, overriding the per-request default. */
+export const ESI_ANSIBLEX_TIMEOUT_MS = 20_000;
 const ANSIBLEX_TYPE = 35841;
 const BATCH_SIZE = 4;
 const MAX_CANDIDATES = 1_000;
@@ -42,14 +46,14 @@ export class EsiAnsiblexClient implements AnsiblexSource {
   constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
 
   async find(characterId: CharacterId, accessToken: string): Promise<readonly AnsiblexStructure[]> {
-    const signal = AbortSignal.timeout(20_000);
+    const signal = AbortSignal.timeout(ESI_ANSIBLEX_TIMEOUT_MS);
     const get = async (path: string, authenticated = false): Promise<unknown> => {
       const response = await this.fetchFn(ESI_BASE + path, {
         headers: {
           Accept: "application/json",
           ...(authenticated ? { Authorization: `Bearer ${accessToken}` } : {}),
           "X-Compatibility-Date": COMPATIBILITY_DATE,
-          "User-Agent": "yomawari",
+          "User-Agent": ESI_USER_AGENT,
         },
         redirect: "error",
         signal,

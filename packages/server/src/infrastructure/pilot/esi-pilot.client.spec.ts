@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { createPilotProfile } from "@yomawari/shared/domain/pilot/pilot-profile.entity";
+import { ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
 import { ESI_PILOT_BASE_URL, EsiPilotClient } from "./esi-pilot.client";
 
 const BASE_TIME = new Date("2026-12-08T12:00:00Z");
@@ -22,6 +23,8 @@ afterEach(() => {
 
 describe("EsiPilotClient.resolveCharacterIds", () => {
   it("resolves character names via POST /universe/ids/ and caches results for 1 hour", async () => {
+    const timeoutController = new AbortController();
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeoutController.signal);
     let now = new Date(BASE_TIME);
     const fetchFn = vi
       .fn<typeof fetch>()
@@ -54,8 +57,13 @@ describe("EsiPilotClient.resolveCharacterIds", () => {
     const [url, init] = fetchFn.mock.calls[0] ?? [];
     expect(url).toBe(`${ESI_PILOT_BASE_URL}/universe/ids/`);
     expect(init?.method).toBe("POST");
-    expect(init?.signal).toBeInstanceOf(AbortSignal);
-    expect(new Headers(init?.headers).get("User-Agent")).toBe("yomawari");
+    expect(timeoutSpy).toHaveBeenCalledExactlyOnceWith(ESI_TIMEOUT_MS);
+    expect(init?.signal).toBe(timeoutController.signal);
+    const headers = new Headers(init?.headers);
+    expect(headers.get("User-Agent")).toBe(ESI_USER_AGENT);
+    expect(headers.get("Accept")).toBe("application/json");
+    expect(headers.get("Content-Type")).toBe("application/json");
+    expect(headers.has("authorization")).toBe(false);
     expect(init?.body).toBe(JSON.stringify(["Alpha Pilot", "Beta Pilot"]));
 
     // Cached name is not re-sent; only the new name is requested.
@@ -103,6 +111,8 @@ describe("EsiPilotClient.resolveCharacterIds", () => {
 
 describe("EsiPilotClient.fetchPilotProfile", () => {
   it("fetches character profile, honors Expires cache, and deduplicates in-flight calls", async () => {
+    const timeoutController = new AbortController();
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeoutController.signal);
     let now = new Date(BASE_TIME);
     let resolveFetch!: (res: Response) => void;
     const fetchFn = vi
@@ -152,7 +162,14 @@ describe("EsiPilotClient.fetchPilotProfile", () => {
     );
     expect(r1?.isNpcCorp).toBe(true);
     expect(fetchFn).toHaveBeenCalledTimes(1);
-    expect(fetchFn.mock.calls[0]?.[0]).toBe(`${ESI_PILOT_BASE_URL}/characters/90000001/`);
+    expect(timeoutSpy).toHaveBeenCalledExactlyOnceWith(ESI_TIMEOUT_MS);
+    const [profileUrl, profileInit] = fetchFn.mock.calls[0] ?? [];
+    expect(profileUrl).toBe(`${ESI_PILOT_BASE_URL}/characters/90000001/`);
+    expect(profileInit?.signal).toBe(timeoutController.signal);
+    const profileHeaders = new Headers(profileInit?.headers);
+    expect(profileHeaders.get("User-Agent")).toBe(ESI_USER_AGENT);
+    expect(profileHeaders.get("Accept")).toBe("application/json");
+    expect(profileHeaders.has("authorization")).toBe(false);
 
     // Before Expires -> cached.
     now = new Date(BASE_TIME.getTime() + 10 * 60 * 1000 - 1);

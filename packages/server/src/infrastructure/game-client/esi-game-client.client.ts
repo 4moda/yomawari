@@ -3,10 +3,9 @@ import { injectable } from "../../di/injectable";
 import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import type { SystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
 import type { GameClient } from "../../application/game-client/game-client.port";
+import { ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
 
 const ESI_BASE_URL = "https://esi.evetech.net/latest";
-const USER_AGENT = "yomawari";
-const TIMEOUT_MS = 10_000;
 /** ESI's cache time for the online state; never remembered longer. */
 const ONLINE_CACHE_TTL_MS = 60_000;
 
@@ -74,9 +73,9 @@ export class EsiGameClient implements GameClient {
       headers: {
         Accept: "application/json",
         Authorization: `Bearer ${accessToken}`,
-        "User-Agent": USER_AGENT,
+        "User-Agent": ESI_USER_AGENT,
       },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(ESI_TIMEOUT_MS),
     });
     if (!response.ok) {
       await response.body?.cancel();

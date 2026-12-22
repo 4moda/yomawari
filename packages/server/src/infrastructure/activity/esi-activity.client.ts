@@ -5,12 +5,11 @@ import {
   createSystemActivity,
   type SystemActivity,
 } from "@yomawari/shared/domain/activity/system-activity.value";
+import { ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
 
 /** Base URL for CCP's EVE Swagger Interface (ESI). */
 export const ESI_ACTIVITY_BASE_URL = "https://esi.evetech.net/latest";
 
-const USER_AGENT = "yomawari";
-const TIMEOUT_MS = 10_000;
 const DEFAULT_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
 
 const esiSystemJumpsSchema = z.array(
@@ -151,9 +150,9 @@ export class EsiActivityClient implements ActivitySource {
       method: "GET",
       headers: {
         Accept: "application/json",
-        "User-Agent": USER_AGENT,
+        "User-Agent": ESI_USER_AGENT,
       },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(ESI_TIMEOUT_MS),
     });
     const text = await response.text();
     if (!response.ok) {

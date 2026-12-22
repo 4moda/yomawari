@@ -189,7 +189,8 @@ module.exports = {
     },
     {
       name: "server-no-cross-context-internals",
-      comment: "A context does not import another context's domain, application or infrastructure.",
+      comment:
+        "A context does not import another context's domain, application or infrastructure (except shared ESI defaults).",
       severity: "error",
       // $1 is the context of the importing file (composition/ has none, so it may import them all).
       from: {
@@ -197,7 +198,10 @@ module.exports = {
       },
       to: {
         path: "^packages/server/src/(application|infrastructure)/",
-        pathNot: "^packages/server/src/(application|infrastructure)/$1/",
+        pathNot: [
+          "^packages/server/src/(application|infrastructure)/$1/",
+          "^packages/server/src/infrastructure/esi/esi-defaults[.]client[.]ts$",
+        ],
       },
     },
     {

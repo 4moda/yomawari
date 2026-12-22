@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import { ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
 import { EsiLocationClient, EsiLocationError } from "./esi-location.client";
 
 const pilot = toCharacterId(90000001);
@@ -24,21 +25,43 @@ function setup(...responses: Response[]) {
   return { client, fetchFn, clock };
 }
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("EsiLocationClient", () => {
   it("asks ESI for the character's location with the token and User-Agent", async () => {
+    const timeoutController = new AbortController();
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeoutController.signal);
     const { client, fetchFn } = setup(answer(30000142));
 
     expect(await client.fetchSystemId(pilot, "access-1")).toBe(30000142);
+    expect(timeoutSpy).toHaveBeenCalledExactlyOnceWith(ESI_TIMEOUT_MS);
     expect(fetchFn).toHaveBeenCalledWith(
       "https://esi.evetech.net/latest/characters/90000001/location/",
       expect.objectContaining({
+        method: "GET",
+        signal: timeoutController.signal,
         headers: {
           Accept: "application/json",
           Authorization: "Bearer access-1",
-          "User-Agent": "yomawari",
+          "User-Agent": ESI_USER_AGENT,
         },
       }),
     );
+  });
+
+  it("rejects without caching when the request times out", async () => {
+    const timedOut = new DOMException("Timed out", "TimeoutError");
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(timedOut)
+      .mockResolvedValueOnce(answer(30000142));
+    const client = new EsiLocationClient(fetchFn, () => new Date(START));
+
+    await expect(client.fetchSystemId(pilot, "access-1")).rejects.toBe(timedOut);
+    expect(await client.fetchSystemId(pilot, "access-1")).toBe(30000142);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
   });
 
   it("caches each character until Expires", async () => {
