@@ -113,21 +113,13 @@ describe("scheduleFeedRead", () => {
     expect(requestGap.delayMs).toBe(400);
   });
 
-  it("enforces the sequence gap and pending claim deadline without capping nextAllowedAtMs", () => {
+  it("enforces the sequence gap without capping nextAllowedAtMs", () => {
     const sequence = scheduleFeedRead(START, state({ sequenceAskedMs: START - MINUTE_MS }), {
       kind: "idle",
       sequence: true,
     });
     expect(sequence.nextAllowedAtMs).toBe(START + 4 * MINUTE_MS);
     expect(sequence.delayMs).toBe(FEED_MAX_SLEEP_MS);
-
-    const pending = scheduleFeedRead(
-      START,
-      state({ pendingUntilMs: START + FEED_MAX_RETRY_AFTER_MS }),
-      { kind: "idle" },
-    );
-    expect(pending.nextAllowedAtMs).toBe(START + FEED_MAX_RETRY_AFTER_MS);
-    expect(pending.delayMs).toBe(FEED_MAX_SLEEP_MS);
   });
 
   it.each([
@@ -144,7 +136,6 @@ describe("scheduleFeedRead", () => {
   ])("clamps rate-limit pause for $label", ({ retryAfterMs, waitMs }) => {
     const limited = scheduleFeedRead(START, state(), { kind: "rateLimited", retryAfterMs });
     expect(limited.state.blockedUntilMs).toBe(START + waitMs);
-    expect(limited.state.pendingUntilMs).toBe(0);
     expect(limited.nextAllowedAtMs).toBe(START + waitMs);
     expect(limited.delayMs).toBe(FEED_MAX_SLEEP_MS);
   });
@@ -185,14 +176,5 @@ describe("scheduleFeedRead", () => {
     expect(next.state.misses).toBe(1);
     expect(next.state.missesMs).toEqual([START]);
     expect(next.delayMs).toBe(FEED_AFTER_MISS_MS);
-  });
-
-  it("does not leak previous pendingUntilMs into nextAllowedAtMs on non-idle outcomes", () => {
-    const next = scheduleFeedRead(START, state({ pendingUntilMs: START + 24 * 60 * MINUTE_MS }), {
-      kind: "ok",
-    });
-    expect(next.state.pendingUntilMs).toBe(0);
-    expect(next.nextAllowedAtMs).toBe(START + FEED_REQUEST_GAP_MS);
-    expect(next.delayMs).toBe(FEED_REQUEST_GAP_MS);
   });
 });

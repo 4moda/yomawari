@@ -5,23 +5,20 @@ import {
   type FeedReadBudgetDynamoClient,
 } from "./dynamo-feed-read-budget.repository";
 
-const revision = "3707c6e9-1593-4428-a283-133f92c873ea";
 const state = {
   lastRequestMs: 10,
   sequenceAskedMs: 0,
   blockedUntilMs: 0,
-  pendingUntilMs: 1_000,
   missesMs: [8, 9],
 };
 const row = {
   pk: { S: "FEED#READ_BUDGET" },
   shape: { N: "1" },
-  revision: { S: revision },
   body: { S: JSON.stringify(state) },
 };
 
 describe("DynamoDB Feed read budget", () => {
-  it("uses a consistent exact Phase key and conditional writes", async () => {
+  it("uses a consistent exact Phase key", async () => {
     expectTypeOf<DynamoDBClient>().toExtend<FeedReadBudgetDynamoClient>();
     const send = vi.fn((command: GetItemCommand | PutItemCommand) =>
       Promise.resolve(
@@ -29,32 +26,29 @@ describe("DynamoDB Feed read budget", () => {
       ),
     );
     const repo = new DynamoFeedReadBudgetRepository("dev", { send });
-    await expect(repo.load()).resolves.toEqual({ revision, state });
-    await expect(repo.compareAndSet(null, { revision, state })).resolves.toBe(true);
-    await expect(repo.compareAndSet(revision, { revision, state })).resolves.toBe(true);
+    await expect(repo.load()).resolves.toEqual(state);
+    await repo.save(state);
     expect(send.mock.calls.map(([command]) => command.input)).toEqual([
       { TableName: "eve-yomawari-dev-feed-state", Key: { pk: row.pk }, ConsistentRead: true },
-      {
-        TableName: "eve-yomawari-dev-feed-state",
-        Item: row,
-        ConditionExpression: "attribute_not_exists(pk)",
-      },
-      {
-        TableName: "eve-yomawari-dev-feed-state",
-        Item: row,
-        ConditionExpression: "revision = :revision",
-        ExpressionAttributeValues: { ":revision": { S: revision } },
-      },
+      { TableName: "eve-yomawari-dev-feed-state", Item: row },
     ]);
   });
 
-  it("drops the hour counter that earlier versions saved", async () => {
-    const saved = { ...state, hour: { startMs: 0, misses: 49, sequenceRequests: 5 } };
+  it("reads a row saved by an earlier version, without its hour counter and pending mark", async () => {
+    const saved = {
+      ...state,
+      hour: { startMs: 0, misses: 49, sequenceRequests: 5 },
+      pendingUntilMs: Date.now() + 24 * 60 * 60_000,
+    };
+    const revision = { S: "3707c6e9-1593-4428-a283-133f92c873ea" };
     const send = vi.fn(() =>
-      Promise.resolve({ Item: { ...row, body: { S: JSON.stringify(saved) } }, $metadata: {} }),
+      Promise.resolve({
+        Item: { ...row, revision, body: { S: JSON.stringify(saved) } },
+        $metadata: {},
+      }),
     );
     const repo = new DynamoFeedReadBudgetRepository("dev", { send });
-    await expect(repo.load()).resolves.toEqual({ revision, state });
+    await expect(repo.load()).resolves.toEqual(state);
   });
 
   it("rejects malformed stored rate state instead of resetting the budget", async () => {
@@ -65,16 +59,9 @@ describe("DynamoDB Feed read budget", () => {
     await expect(repo.load()).rejects.toThrow("Invalid persisted Feed request budget");
   });
 
-  it("treats only a conditional race as an ordinary failed claim", async () => {
-    const conditional = Object.assign(new Error("race"), {
-      name: "ConditionalCheckFailedException",
-    });
-    const send = vi
-      .fn()
-      .mockRejectedValueOnce(conditional)
-      .mockRejectedValueOnce(new Error("timeout"));
+  it("propagates a failed save", async () => {
+    const send = vi.fn().mockRejectedValueOnce(new Error("timeout"));
     const repo = new DynamoFeedReadBudgetRepository("dev", { send });
-    await expect(repo.compareAndSet(revision, { revision, state })).resolves.toBe(false);
-    await expect(repo.compareAndSet(revision, { revision, state })).rejects.toThrow("timeout");
+    await expect(repo.save(state)).rejects.toThrow("timeout");
   });
 });
