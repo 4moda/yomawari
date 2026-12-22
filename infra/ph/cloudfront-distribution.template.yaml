@@ -27,6 +27,18 @@ Parameters:
     AllowedPattern: '^(?:[a-z0-9]{10}\.execute-api\.ap-northeast-1\.amazonaws\.com)?$'
     Description: Same-Phase HTTP API native hostname from the guarded API stack; no scheme or path.
 
+  EnableFeed:
+    Type: String
+    Default: "false"
+    AllowedValues: ["false", "true"]
+    Description: Attach the same-Phase Feed origin and signed /killmails/v1/* behavior.
+
+  FeedKeyGroupId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^(?:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})?$"
+    Description: Same-Phase CloudFront key group ID (eve-yomawari-<phase>-feed) for signed /killmails/v1/* cookies; never share keys across phases.
+
   EnableWebSocket:
     Type: String
     Default: "false"
@@ -60,6 +72,19 @@ Rules:
             - !Equals [!Ref Phase, prd]
             - !Equals [!Ref ViewerGateFunctionName, eve-yomawari-prd-viewer-gate]
         AssertDescription: A viewer gate must belong to this phase and is required before enabling the distribution or attaching an HTTP origin.
+  RequireFeedSigningConfig:
+    RuleCondition: !Equals [!Ref EnableFeed, "true"]
+    Assertions:
+      - Assert: !And
+          - !Equals [!Ref EnableDistribution, "true"]
+          - !Not [!Equals [!Ref HttpApiOriginDomainName, ""]]
+          - !Not [!Equals [!Ref FeedKeyGroupId, ""]]
+        AssertDescription: Feed delivery requires the guarded Web distribution, HTTP origin, and same-Phase Feed signing key group ID.
+  RequireClearedFeedInputsWhenDisabled:
+    RuleCondition: !Equals [!Ref EnableFeed, "false"]
+    Assertions:
+      - Assert: !Equals [!Ref FeedKeyGroupId, ""]
+        AssertDescription: Clear FeedKeyGroupId when Feed delivery is disabled.
   RequireEnabledWebDistribution:
     RuleCondition: !Equals [!Ref EnableWebSocket, "true"]
     Assertions:
@@ -80,6 +105,7 @@ Rules:
 Conditions:
   HasViewerGate: !Not [!Equals [!Ref ViewerGateFunctionName, ""]]
   HasHttpApiOrigin: !Not [!Equals [!Ref HttpApiOriginDomainName, ""]]
+  HasFeedOrigin: !Equals [!Ref EnableFeed, "true"]
   HasWebSocketOrigin: !Equals [!Ref EnableWebSocket, "true"]
   IsDev: !Equals [!Ref Phase, dev]
   DistributionEnabled: !Equals [!Ref EnableDistribution, "true"]
@@ -125,10 +151,10 @@ Resources:
             S3OriginConfig:
               OriginAccessIdentity: ""
           - !If
-            - IsDev
+            - HasFeedOrigin
             - Id: feed
               DomainName: !Ref WebBucketRegionalDomainName
-              OriginPath: /feed/yomawari/dev/files
+              OriginPath: !Sub "/feed/yomawari/${Phase}/files"
               OriginAccessControlId: !GetAtt WebOac.Id
               S3OriginConfig:
                 OriginAccessIdentity: ""
@@ -165,14 +191,14 @@ Resources:
                     FunctionARN: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/eve-yomawari-${Phase}-api-viewer-gate"
               - !Ref AWS::NoValue
             - !If
-              - IsDev
+              - HasFeedOrigin
               - PathPattern: /killmails/v1/*
                 TargetOriginId: feed
                 ViewerProtocolPolicy: https-only
                 AllowedMethods: [GET, HEAD]
                 CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
-                # eve-yomawari-dev-feed. Only the dev API holds the signing key.
-                TrustedKeyGroups: [a999f5ea-7fd4-48e5-a08f-dae33a717fdb]
+                # Phase-scoped key group (eve-yomawari-<phase>-feed); never share keys across phases.
+                TrustedKeyGroups: [!Ref FeedKeyGroupId]
                 FunctionAssociations:
                   - EventType: viewer-request
                     FunctionARN: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/${ViewerGateFunctionName}"

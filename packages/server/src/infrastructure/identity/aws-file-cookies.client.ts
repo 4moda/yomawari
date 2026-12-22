@@ -10,7 +10,27 @@ function encode(data: Buffer): string {
   return data.toString("base64").replaceAll("+", "-").replaceAll("/", "~").replaceAll("=", "_");
 }
 
-export function createDevFileCookies(ssm: AwsSsmClient) {
+export interface AwsFileCookiesConfig {
+  readonly phase: string;
+  readonly webOrigin: string;
+}
+
+export function createAwsFileCookies(config: AwsFileCookiesConfig, ssm: AwsSsmClient) {
+  if (config.phase !== "dev" && config.phase !== "prd") {
+    throw new Error("YOMAWARI_PHASE must be dev or prd.");
+  }
+  let origin: string;
+  try {
+    const url = new URL(config.webOrigin);
+    if (url.protocol !== "https:" || url.username !== "" || url.password !== "") {
+      throw new Error();
+    }
+    origin = url.origin;
+  } catch {
+    throw new Error("YOMAWARI_WEB_ORIGIN must be an HTTPS origin.");
+  }
+  const parameterName = `/eve/yomawari/${config.phase}/feed-cookie-private-key`;
+  const resource = `${origin}/killmails/v1/*`;
   let cached: z.infer<typeof signingKey> | undefined;
   return async (expiresAt: number) => {
     if (expiresAt <= Date.now())
@@ -24,7 +44,7 @@ export function createDevFileCookies(ssm: AwsSsmClient) {
       if (!cached) {
         const { Parameter } = await ssm.send(
           new GetParameterCommand({
-            Name: "/eve/yomawari/dev/feed-cookie-private-key",
+            Name: parameterName,
             WithDecryption: true,
           }),
         );
@@ -35,7 +55,7 @@ export function createDevFileCookies(ssm: AwsSsmClient) {
         JSON.stringify({
           Statement: [
             {
-              Resource: "https://dev-intel.evetool.space/killmails/v1/*",
+              Resource: resource,
               Condition: { DateLessThan: { "AWS:EpochTime": Math.floor(expiresAt / 1000) } },
             },
           ],
