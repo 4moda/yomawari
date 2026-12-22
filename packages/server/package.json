@@ -18,6 +18,7 @@
     "@aws-sdk/client-kms": "^3.1192.0",
     "@aws-sdk/client-s3": "^3.1192.0",
     "@aws-sdk/client-sns": "^3.1192.0",
+    "@aws-sdk/client-sqs": "^3.1192.0",
     "@aws-sdk/client-ssm": "^3.1192.0",
     "@aws-sdk/client-sts": "^3.4.1",
     "@hono/node-server": "^2.1.13",

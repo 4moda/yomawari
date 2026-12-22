@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import {
   createFanoutHandler,
   type FanoutConnection,
@@ -15,11 +15,14 @@ const frame = {
   names: {},
   tickers: {},
 };
-const record = (id: string, body: unknown = frame) => ({
+const record = (id: string, body: unknown = frame, attributes: Record<string, string> = {}) => ({
   eventSource: "aws:sqs",
   eventSourceARN: arn,
   messageId: id,
   body: JSON.stringify(body),
+  messageAttributes: Object.fromEntries(
+    Object.entries(attributes).map(([key, stringValue]) => [key, { stringValue }]),
+  ),
 });
 const connection = (id: string): FanoutConnection => ({
   id,
@@ -30,9 +33,8 @@ const connection = (id: string): FanoutConnection => ({
 function setup(...pages: FanoutConnection[][]) {
   const ports = {
     decode: vi.fn<FanoutDelivery["decode"]>().mockReturnValue(Buffer.from(JSON.stringify(frame))),
-    async *pages() {
-      for (const page of pages) yield await Promise.resolve(page);
-    },
+    pages: vi.fn<FanoutDelivery["pages"]>().mockResolvedValue(pages),
+    enqueue: vi.fn<FanoutDelivery["enqueue"]>().mockResolvedValue(undefined),
     eligible: vi.fn<FanoutDelivery["eligible"]>().mockResolvedValue(true),
     post: vi.fn<FanoutDelivery["post"]>().mockResolvedValue("sent"),
     close: vi.fn<FanoutDelivery["close"]>().mockResolvedValue(undefined),
@@ -41,16 +43,23 @@ function setup(...pages: FanoutConnection[][]) {
   return { ports, run: createFanoutHandler(arn, ports, () => 500) };
 }
 describe("SQS killmail fanout", () => {
-  it("sends a projected public frame only to eligible connections on every page", async () => {
+  let warn: MockInstance<typeof console.warn>;
+  beforeEach(() => {
+    warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+  it("sends a projected public frame only to eligible connections on every page of a range", async () => {
     const { ports, run } = setup(
       [connection("A"), { ...connection("expired"), expiresAt: 500 }, connection("logged-out")],
       [connection("disconnected"), connection("B")],
     );
     ports.eligible.mockImplementation((x) => Promise.resolve(x.id !== "logged-out"));
     ports.post.mockImplementation((id) => Promise.resolve(id === "disconnected" ? "gone" : "sent"));
-    expect(
-      await run({ Records: [record("1", { ...frame, privateContext: "not on the wire" })] }),
-    ).toEqual({ batchItemFailures: [] });
+    expect(await run({ Records: [record("1", frame, { from: "A", to: "B" })] })).toEqual({
+      batchItemFailures: [],
+    });
     expect(ports.post.mock.calls.map(([id]) => id)).toEqual(["A", "disconnected", "B"]);
     expect(JSON.parse(Buffer.from(ports.post.mock.calls[0]?.[1] ?? []).toString())).toEqual(frame);
     expect(ports.close.mock.calls.map(([id]) => id).sort()).toEqual(["expired", "logged-out"]);
@@ -59,6 +68,46 @@ describe("SQS killmail fanout", () => {
       "expired",
       "logged-out",
     ]);
+  });
+  it("splits several pages into one message each and sends nothing itself", async () => {
+    const { ports, run } = setup(
+      [connection("a"), connection("b"), connection("c")],
+      [connection("d")],
+    );
+    expect(await run({ Records: [record("1")] })).toEqual({ batchItemFailures: [] });
+    expect(ports.pages).toHaveBeenCalledWith(undefined);
+    expect(ports.enqueue.mock.calls.map(([, range]) => range)).toEqual([
+      { from: "a", to: "c" },
+      { from: "d", to: "d" },
+    ]);
+    expect(JSON.parse(Buffer.from(ports.enqueue.mock.calls[0]?.[0] ?? []).toString())).toEqual(
+      frame,
+    );
+    expect(ports.post).not.toHaveBeenCalled();
+    ports.enqueue.mockRejectedValueOnce(new Error("throttled"));
+    expect((await run({ Records: [record("2")] })).batchItemFailures).toHaveLength(1);
+  });
+  it("sends to one range only and never splits it again", async () => {
+    // New connections can push a range over one page.
+    const { ports, run } = setup([connection("a")], [connection("b")]);
+    const range = { from: "a", to: "b" };
+    expect(await run({ Records: [record("1", frame, range)] })).toEqual({ batchItemFailures: [] });
+    expect(ports.pages).toHaveBeenCalledWith(range);
+    expect(ports.post).toHaveBeenCalledTimes(2);
+    expect(ports.enqueue).not.toHaveBeenCalled();
+    // Half a range must not count as a new notification, which would be split again.
+    const half = await run({ Records: [record("2", frame, { from: "a" })] });
+    expect(half.batchItemFailures).toHaveLength(1);
+    expect(ports.pages).toHaveBeenCalledOnce();
+  });
+  it("logs only the kinds of errors, in one line per record", async () => {
+    const { ports, run } = setup([connection("secret-1"), connection("secret-2"), connection("c")]);
+    ports.post
+      .mockRejectedValueOnce(new TypeError("secret-1 failed"))
+      .mockRejectedValueOnce(new TypeError("secret-2 failed"))
+      .mockRejectedValueOnce(new RangeError("body"));
+    await run({ Records: [record("1")] });
+    expect(warn.mock.calls).toEqual([["Fanout failed: TypeError, RangeError"]]);
   });
   it("sends to 50 connections at a time", async () => {
     const { ports, run } = setup(Array.from({ length: 60 }, (_, i) => connection(String(i))));
