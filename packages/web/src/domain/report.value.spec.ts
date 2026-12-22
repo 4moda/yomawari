@@ -4,6 +4,7 @@ import {
   type KillRecord,
   ageMinutes,
   currentReports,
+  enemySighting,
   formatAge,
   freshness,
   newestEnemies,
@@ -168,5 +169,91 @@ describe("formatAge", () => {
     [-5_000, "0:00"],
   ])("writes %i ms as %s", (ms, text) => {
     expect(formatAge(1_000_000, 1_000_000 + ms)).toBe(text);
+  });
+});
+
+describe("enemySighting", () => {
+  const ship = (shipTypeId: number, shipName: string, count: number, friendlyCount: number) => ({
+    shipTypeId,
+    shipGroupId: 541,
+    shipName,
+    count,
+    friendlyCount,
+  });
+
+  it("returns null when everyone is friendly", () => {
+    expect(
+      enemySighting({
+        playerCount: 2,
+        friendlyCount: 2,
+        ships: [ship(22456, "Sabre", 2, 2)],
+        pilots: [
+          { characterId: 1, friendly: true },
+          { characterId: 2, friendly: true },
+        ],
+      }),
+    ).toBeNull();
+  });
+
+  it("returns null when remaining count is zero or no non-friendly pilots are listed", () => {
+    expect(
+      enemySighting({
+        playerCount: 1,
+        friendlyCount: 1,
+        ships: [ship(22456, "Sabre", 1, 1)],
+        pilots: [{ characterId: 1, friendly: false }],
+      }),
+    ).toBeNull();
+    expect(
+      enemySighting({
+        playerCount: 2,
+        friendlyCount: 0,
+        ships: [ship(22456, "Sabre", 2, 0)],
+        pilots: [{ characterId: 1, friendly: true }],
+      }),
+    ).toBeNull();
+  });
+
+  it("subtracts friends from counts and drops ships with zero remaining enemies", () => {
+    expect(
+      enemySighting({
+        playerCount: 5,
+        friendlyCount: 3,
+        ships: [ship(22456, "Sabre", 2, 2), ship(587, "Rifter", 2, 1), ship(629, "Rupture", 1, 0)],
+        pilots: [
+          { characterId: 1, friendly: false },
+          { characterId: 2, friendly: false },
+          { characterId: 3, friendly: true },
+        ],
+      }),
+    ).toEqual({
+      count: 2,
+      ships: [
+        { shipTypeId: 587, shipGroupId: 541, shipName: "Rifter", count: 1 },
+        { shipTypeId: 629, shipGroupId: 541, shipName: "Rupture", count: 1 },
+      ],
+      pilots: [
+        { characterId: 1, friendly: false },
+        { characterId: 2, friendly: false },
+      ],
+    });
+  });
+
+  it("treats omitted friendly flag as non-friendly", () => {
+    const pilot: { readonly characterId: number; readonly friendly?: boolean } = {
+      characterId: 10,
+    };
+    expect(
+      enemySighting({
+        playerCount: 1,
+        friendlyCount: 0,
+        ships: [ship(587, "Rifter", 1, 0)],
+        pilots: [pilot],
+      }),
+    ).toEqual({
+      count: 1,
+      ships: [{ shipTypeId: 587, shipGroupId: 541, shipName: "Rifter", count: 1 }],
+      pilots: [pilot],
+    });
   });
 });

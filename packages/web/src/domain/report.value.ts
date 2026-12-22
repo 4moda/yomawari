@@ -60,6 +60,37 @@ export interface ReportShipCount extends ReportShip {
   readonly count: number;
 }
 
+/** One side of a kill report before removing the viewer's friends. */
+export interface KillSide<TPilot extends { readonly friendly?: boolean }> {
+  readonly playerCount: number;
+  readonly friendlyCount: number;
+  readonly ships: readonly (ReportShipCount & { readonly friendlyCount: number })[];
+  readonly pilots: readonly TPilot[];
+}
+
+/** Remaining enemies after removing friends; null when nobody is left to report. */
+export function enemySighting<TPilot extends { readonly friendly?: boolean }>(
+  side: KillSide<TPilot>,
+): {
+  readonly count: number;
+  readonly ships: ReportShipCount[];
+  readonly pilots: TPilot[];
+} | null {
+  const count = side.playerCount - side.friendlyCount;
+  // The server lists the others first, so they are all here unless there are more than it lists.
+  const pilots = side.pilots.filter(({ friendly }) => !friendly);
+  if (count <= 0 || pilots.length === 0) return null;
+  const ships = side.ships
+    .map(({ shipTypeId, shipGroupId, shipName, count: all, friendlyCount }) => ({
+      shipTypeId,
+      shipGroupId,
+      shipName,
+      count: all - friendlyCount,
+    }))
+    .filter((ship) => ship.count > 0);
+  return { count, ships, pilots };
+}
+
 /**
  * One who was seen. Who it is may be unknown in part or in whole (a source may only say "3 of this
  * ship"); each part is also null when there is none (no alliance).
