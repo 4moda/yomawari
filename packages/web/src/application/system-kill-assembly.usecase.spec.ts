@@ -77,4 +77,26 @@ describe("assembleSystemKills", () => {
       { killmailId: 1, totalValue: 20 },
     ]);
   });
+  it("prefers the higher cursor when both rows have cursors and sequence order is reversed", () => {
+    const base: PublishedKill = {
+      id: 1,
+      sequence: 50_000,
+      cursor: 100,
+      systemId: 30000142,
+      occurredAt: "2026-12-15T01:00:00Z",
+      totalValue: 10,
+      victim: {
+        characterId: 1,
+        corporationId: null,
+        allianceId: null,
+        shipTypeId: 587,
+        shipGroupId: null,
+      },
+      attackers: [],
+    };
+    const newer: PublishedKill = { ...base, sequence: 10, cursor: 101, totalValue: 20 };
+    expect(assembleSystemKills(30000142, [base, newer], {}, {}, () => "friendly")).toMatchObject([
+      { killmailId: 1, totalValue: 20 },
+    ]);
+  });
 });
