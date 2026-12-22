@@ -871,39 +871,51 @@ jobs:
           account-id: ${{ env.ACCOUNT }}
           region: ap-northeast-1
           output-keys: '["WebSocketIdentityBootstrapExpiresAt"]'
+          optional-output-keys: '["ManagedWebSocketApiId"]'
       - name: Inspect WebSocket identity and approval
         id: state
         shell: bash
         env:
           EXPIRES_AT: ${{ fromJSON(steps.approval.outputs.stack-outputs).WebSocketIdentityBootstrapExpiresAt }}
+          APPROVED_ID: ${{ fromJSON(steps.approval.outputs.stack-outputs).ManagedWebSocketApiId }}
         run: |
           umask 077
           [[ "$ACCOUNT" =~ ^[0-9]{12}$ && "$DEPLOYER_ROLE" == "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-deployer-role" ]]
+          [[ -z "$APPROVED_ID" || "$APPROVED_ID" =~ ^[a-z0-9]{10}$ ]]
           ws_stack="eve-yomawari-$PHASE-apigateway-websocket"
-          approved_id="$(aws cloudformation describe-stacks \
-            --stack-name "eve-yomawari-$PHASE-iam-policy-websocket-infrastructure" \
-            --query 'Stacks[0].Outputs[?OutputKey==`ManagedWebSocketApiId`].OutputValue' --output text)"
-          [[ -z "$approved_id" || "$approved_id" =~ ^[a-z0-9]{10}$ ]]
+          expected_role="arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-infra-cfn-role"
+          before="$RUNNER_TEMP/ws-before.json"
           errors="$RUNNER_TEMP/ws-identity-err"
-          if ws_raw="$(AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks --stack-name "$ws_stack" --output json 2>"$errors")"; then
-            phys_id="$(jq -er '[.Stacks[0].Outputs[]? | select(.OutputKey == "WebSocketApiId") | .OutputValue] | select(length == 1) | .[0]' <<<"$ws_raw")"
-            phys_domain="$(jq -er '[.Stacks[0].Outputs[]? | select(.OutputKey == "WebSocketOriginDomainName") | .OutputValue] | select(length == 1) | .[0]' <<<"$ws_raw")"
+          if AWS_MAX_ATTEMPTS=1 AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks \
+            --stack-name "$ws_stack" --region "$AWS_REGION" --output json \
+            --no-paginate --no-cli-pager --no-cli-auto-prompt >"$before" 2>"$errors"; then
+            if [[ -s "$errors" ]] ||
+              ! ws_out="$(jq -es -L .github/scripts --arg stack "$ws_stack" --arg account "$ACCOUNT" \
+                --arg phase "$PHASE" --arg role "$expected_role" '
+                include "phase-stack-evidence";
+                read_stack($stack; $account; $role; phase_tags($phase)) |
+                {id: output("WebSocketApiId"), domain: output("WebSocketOriginDomainName")}' "$before" 2>/dev/null)"; then
+              echo "Existing WebSocket API stack identity, role, status, tags, or outputs did not match." >&2
+              exit 1
+            fi
+            phys_id="$(jq -er '.id' <<<"$ws_out")"
+            phys_domain="$(jq -er '.domain' <<<"$ws_out")"
             [[ "$phys_id" =~ ^[a-z0-9]{10}$ && "$phys_domain" == "$phys_id.execute-api.$AWS_REGION.amazonaws.com" ]]
-            if [[ -z "$PINNED_ID" && -z "$approved_id" ]]; then
+            if [[ -z "$PINNED_ID" && -z "$APPROVED_ID" ]]; then
               printf 'state=pending_approval\napply=false\nknown-id=%s\n' "$phys_id" >>"$GITHUB_OUTPUT"
-            elif [[ "$PINNED_ID" == "$phys_id" && "$approved_id" == "$phys_id" ]]; then
+            elif [[ "$PINNED_ID" == "$phys_id" && "$APPROVED_ID" == "$phys_id" ]]; then
               jq -n --arg phase "$PHASE" '[{ParameterKey:"Phase",ParameterValue:$phase}]' >"$RUNNER_TEMP/ws-identity.json"
               printf 'state=approved\napply=true\nknown-id=%s\n' "$phys_id" >>"$GITHUB_OUTPUT"
             else
               printf 'WebSocket API ID mismatch: physical=%s env=%s policy=%s. No write attempted.\n' \
-                "$phys_id" "$PINNED_ID" "$approved_id" >&2
+                "$phys_id" "$PINNED_ID" "$APPROVED_ID" >&2
               exit 1
             fi
-          elif [[ -z "$ws_raw" ]] &&
+          elif [[ ! -s "$before" ]] &&
             awk -v code=ValidationError -v operation=DescribeStacks \
               -v message="Stack with id $ws_stack does not exist" \
               -f .github/actions/apply-cloudformation-stack/match-aws-cli-error.awk "$errors"; then
-            if [[ -n "$PINNED_ID" || -n "$approved_id" ]]; then
+            if [[ -n "$PINNED_ID" || -n "$APPROVED_ID" ]]; then
               echo "Approved WebSocket API ID has no physical stack $ws_stack. Refusing to recreate." >&2
               exit 1
             fi

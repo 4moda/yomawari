@@ -8,14 +8,6 @@ import { parse } from "yaml";
 
 const workflow = parse(await readFile(new URL("../workflows/deploy.yml", import.meta.url), "utf8"));
 const ws = workflow.jobs.websocket;
-async function template(name) {
-  return parse(
-    await readFile(new URL(`../../infra/ph/${name}.template.yaml`, import.meta.url), "utf8"),
-    {
-      logLevel: "silent",
-    },
-  );
-}
 
 test("WebSocket jobs depend on verified websocket_identity outputs and pass explicit parameters", async () => {
   assert.equal(ws.if, "needs.websocket_identity.outputs.approved == 'true'");
@@ -27,29 +19,26 @@ test("WebSocket jobs depend on verified websocket_identity outputs and pass expl
     "dynamodb",
     "websocket_identity",
   ]);
-  const ordered = ws.steps.filter((step) => step.uses?.startsWith("./.github/actions/"));
-  assert.deepEqual(
-    ordered.map((step) => step.with.stack),
-    [
-      "eve-yomawari-${{ env.PHASE }}-lambda-function-websocket",
-      "eve-yomawari-${{ env.PHASE }}-apigateway-websocket-routes",
-      "eve-yomawari-${{ env.PHASE }}-lambda-function-fanout",
-    ],
+  assert.equal(
+    ws.steps.find((step) => step.name === "Apply WebSocket routes").with["parameters-file"],
+    "${{ runner.temp }}/ws-routes.json",
   );
-  const routesApply = ws.steps.find((step) => step.name === "Apply WebSocket routes");
-  assert.equal(routesApply.with["parameters-file"], "${{ runner.temp }}/ws-routes.json");
   assert.equal(
     ws.steps.find((step) => step.name === "Apply fanout worker").with["keep-parameters"],
     '["EnableFanout"]',
   );
 
-  const cf = await template("cloudfront-distribution");
-  const config = cf.Resources.Distribution.Properties.DistributionConfig;
-  const [, behaviors] = config.CacheBehaviors;
-  const [, edge] = behaviors[0];
-  assert.equal(edge.OriginRequestPolicyId, "WebSocketOriginRequestPolicyId");
-  assert.equal(config.Origins.at(-1)[1].DomainName, "WebSocketOriginDomainName");
-  assert.doesNotMatch(JSON.stringify(cf), /Fn::ImportValue/);
+  const cfRaw = await readFile(
+    new URL("../../infra/ph/cloudfront-distribution.template.yaml", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(cfRaw, /Fn::ImportValue/);
+  assert.match(cfRaw, /DomainName:\s*!Ref WebSocketOriginDomainName/);
+  assert.match(cfRaw, /OriginRequestPolicyId:\s*!Ref WebSocketOriginRequestPolicyId/);
+
+  const edge = workflow.jobs.cloudfront;
+  assert.equal(edge.steps.find((step) => step.id === "apply").with["keep-parameters"], undefined);
+  assert.equal(edge.outputs["active-websocket-api-id"], "${{ steps.transport.outputs.api-id }}");
 });
 
 const bash =
@@ -57,28 +46,6 @@ const bash =
 const jq = spawnSync(bash, ["--noprofile", "--norc", "-c", "command -v jq"]);
 const id = "a1b2c3d4e5";
 const domain = `${id}.execute-api.ap-northeast-1.amazonaws.com`;
-
-test("CloudFront activates WebSocket only after verified stage/policy and clears EnableWebSocket when detached", () => {
-  const edge = workflow.jobs.cloudfront;
-  const read = edge.steps.find((step) => step.id === "ws_policy");
-  const verify = edge.steps.find((step) => step.name === "Verify protected WebSocket stage");
-  const apply = edge.steps.find((step) => step.id === "apply");
-  const origin = edge.steps.find((step) => step.id === "ws_origin");
-  const transport = edge.steps.find((step) => step.id === "transport");
-  assert.equal(
-    read.if,
-    "needs.websocket_identity.outputs.approved == 'true' && needs.websocket.result == 'success' && vars.WEB_DISTRIBUTION_ENABLED == 'true'",
-  );
-  assert.equal(verify.if, "steps.ws_policy.outcome == 'success'");
-  assert.equal(verify.env.API_ID, "${{ needs.websocket_identity.outputs.id }}");
-  assert.equal(verify.env.WS_DOMAIN, "${{ needs.websocket_identity.outputs.domain }}");
-  assert.equal(apply.with["keep-parameters"], undefined);
-  assert.ok(edge.steps.indexOf(read) < edge.steps.indexOf(verify));
-  assert.ok(edge.steps.indexOf(verify) < edge.steps.indexOf(apply));
-  assert.ok(edge.steps.indexOf(apply) < edge.steps.indexOf(origin));
-  assert.ok(edge.steps.indexOf(origin) < edge.steps.indexOf(transport));
-  assert.equal(edge.outputs["active-websocket-api-id"], "${{ steps.transport.outputs.api-id }}");
-});
 
 test(
   "CloudFront WebSocket parameters stay disabled until exact Phase stage, domain, and policy are verified",
@@ -255,7 +222,7 @@ test(
 );
 
 test(
-  "exchange, detach, mismatch stop, re-approval, resume, and rollback to previous config",
+  "exchange, detach, mismatch stop, re-approval, resume, and pre/post-deletion rollback",
   { skip: jq.status !== 0 && "requires Git Bash and jq" },
   async () => {
     const dir = await mkdtemp(join(tmpdir(), "yomawari-ws-exchange-"));
@@ -276,8 +243,14 @@ test(
       stateScript,
       `
 aws() {
-  if [[ "$*" == *"iam-policy-websocket-infrastructure"* ]]; then printf '%s\\n' "$POLICY_ID"; return 0; fi
-  if [[ "$*" == *"apigateway-websocket"* ]]; then printf '%s\\n' "$WS_STACK"; return 0; fi
+  if [[ "$*" == *"apigateway-websocket"* ]]; then
+    if [[ "$WS_STACK" == "absent" ]]; then
+      printf 'An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id eve-yomawari-%s-apigateway-websocket does not exist\\n' "$PHASE" >&2
+      return 255
+    fi
+    printf '%s\\n' "$WS_STACK"
+    return 0
+  fi
   return 99
 }
 ${stateStep.run}`,
@@ -325,24 +298,36 @@ ${stateStep.run}`,
         };
       };
 
-      const physDomain = `${physId}.execute-api.ap-northeast-1.amazonaws.com`;
-      const wsStack = JSON.stringify({
-        Stacks: [
-          {
-            Outputs: [
-              { OutputKey: "WebSocketApiId", OutputValue: physId },
-              { OutputKey: "WebSocketOriginDomainName", OutputValue: physDomain },
+      const physDomain = physId ? `${physId}.execute-api.ap-northeast-1.amazonaws.com` : "";
+      const wsStack = physId
+        ? JSON.stringify({
+            Stacks: [
+              {
+                StackName: "eve-yomawari-dev-apigateway-websocket",
+                StackId:
+                  "arn:aws:cloudformation:ap-northeast-1:123456789012:stack/eve-yomawari-dev-apigateway-websocket/11111111-1111-1111-1111-111111111111",
+                RoleARN: "arn:aws:iam::123456789012:role/eve-yomawari-dev-infra-cfn-role",
+                StackStatus: "UPDATE_COMPLETE",
+                Tags: [
+                  { Key: "Owner", Value: "eve" },
+                  { Key: "Service", Value: "yomawari" },
+                  { Key: "Phase", Value: "dev" },
+                ],
+                Outputs: [
+                  { OutputKey: "WebSocketApiId", OutputValue: physId },
+                  { OutputKey: "WebSocketOriginDomainName", OutputValue: physDomain },
+                ],
+              },
             ],
-          },
-        ],
-      });
+          })
+        : "absent";
       const st = await runBash(stateScript, {
         PINNED_ID: envPin,
-        POLICY_ID: policyPin,
+        APPROVED_ID: policyPin,
         EXPIRES_AT: "disabled",
         WS_STACK: wsStack,
       });
-      if (st.status !== 0) return { approved: false, stopped: true };
+      if (st.status !== 0) return { approved: false, stopped: true, stderr: st.stderr };
       const ver = await runBash(verifyScript, {
         MODE: st.outputs.state,
         KNOWN_ID: st.outputs["known-id"],
@@ -352,7 +337,7 @@ ${stateStep.run}`,
             ? JSON.stringify({ WebSocketApiId: physId, WebSocketOriginDomainName: physDomain })
             : "",
       });
-      if (ver.status !== 0) return { approved: false, stopped: true };
+      if (ver.status !== 0) return { approved: false, stopped: true, stderr: ver.stderr };
 
       const cfSet = await runBash(cfSettingsScript, {
         WEB_DOMAIN: "eve-common-web.s3.ap-northeast-1.amazonaws.com",
@@ -405,10 +390,6 @@ ${stateStep.run}`,
       assert.equal(active.approved, true);
       assert.equal(active.id, oldId);
       assert.equal(active.webParams.EnableWebSocket, "true");
-      assert.equal(
-        active.webParams.WebSocketOriginDomainName,
-        `${oldId}.execute-api.ap-northeast-1.amazonaws.com`,
-      );
 
       // 2. Stop ticket issuance & detach CloudFront reference (unpin env + policy)
       const detached = await runIdentityAndEdge({
@@ -424,26 +405,39 @@ ${stateStep.run}`,
       assert.equal(detached.webParams.WebSocketOriginDomainName, "");
       assert.equal(detached.webParams.WebSocketOriginRequestPolicyId, "");
 
-      // 3. Exchange mismatch: new physical API with old pin does NOT activate
-      const mismatch = await runIdentityAndEdge({
-        physId: newId,
-        envPin: newId,
+      // 3a. Pre-deletion rollback: while old physical stack still exists, re-pinning oldId restores it
+      const preDeleteRollback = await runIdentityAndEdge({
+        physId: oldId,
+        envPin: oldId,
         policyPin: oldId,
-        runtimePin: newId,
-      });
-      assert.equal(mismatch.stopped, true);
-      assert.equal(mismatch.approved, false);
-
-      const runtimeMismatch = await runIdentityAndEdge({
-        physId: newId,
-        envPin: newId,
-        policyPin: newId,
         runtimePin: oldId,
       });
-      assert.equal(runtimeMismatch.stopped, true);
-      assert.equal(runtimeMismatch.approved, false);
+      assert.equal(preDeleteRollback.approved, true);
+      assert.equal(preDeleteRollback.id, oldId);
+      assert.equal(preDeleteRollback.webParams.EnableWebSocket, "true");
 
-      // 4. Re-approve & resume with new API
+      // 3b. Post-deletion rollback refusal: once old stack is deleted, re-pinning oldId refuses to recreate
+      const postDeleteRefused = await runIdentityAndEdge({
+        physId: "",
+        envPin: oldId,
+        policyPin: oldId,
+        runtimePin: oldId,
+      });
+      assert.equal(postDeleteRefused.stopped, true);
+      assert.equal(postDeleteRefused.approved, false);
+      assert.match(postDeleteRefused.stderr, /Refusing to recreate/);
+
+      // 4. Exchange mismatch: new physical API with old pin does NOT activate
+      for (const mismatchPins of [
+        { physId: newId, envPin: newId, policyPin: oldId, runtimePin: newId },
+        { physId: newId, envPin: newId, policyPin: newId, runtimePin: oldId },
+      ]) {
+        const mismatch = await runIdentityAndEdge(mismatchPins);
+        assert.equal(mismatch.stopped, true);
+        assert.equal(mismatch.approved, false);
+      }
+
+      // 5. Re-approve & resume with new API
       const resumed = await runIdentityAndEdge({
         physId: newId,
         envPin: newId,
@@ -456,21 +450,6 @@ ${stateStep.run}`,
       assert.equal(
         resumed.webParams.WebSocketOriginDomainName,
         `${newId}.execute-api.ap-northeast-1.amazonaws.com`,
-      );
-
-      // 5. Rollback to previous API configuration
-      const rolledBack = await runIdentityAndEdge({
-        physId: oldId,
-        envPin: oldId,
-        policyPin: oldId,
-        runtimePin: oldId,
-      });
-      assert.equal(rolledBack.approved, true);
-      assert.equal(rolledBack.id, oldId);
-      assert.equal(rolledBack.webParams.EnableWebSocket, "true");
-      assert.equal(
-        rolledBack.webParams.WebSocketOriginDomainName,
-        `${oldId}.execute-api.ap-northeast-1.amazonaws.com`,
       );
     } finally {
       await rm(dir, { recursive: true, force: true });

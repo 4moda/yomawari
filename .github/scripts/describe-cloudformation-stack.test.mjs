@@ -56,6 +56,7 @@ async function run(overrides = {}, response = JSON.stringify({ Stacks: [fixture]
       "account-id": account,
       region,
       "output-keys": '["Phase","Escaped"]',
+      "optional-output-keys": "[]",
       ...overrides,
     };
     const inputEnv = Object.fromEntries(
@@ -124,6 +125,22 @@ test(
         },
       );
     }
+
+    await t.test(
+      "return empty string for absent optional-output-keys without failing",
+      async () => {
+        const result = await run({ "optional-output-keys": '["PhaseOpt"]' });
+        assert.equal(result.status, 0, result.stderr);
+        assert.deepEqual(JSON.parse(result.outputs.slice("stack-outputs=".length)), {
+          Phase: "dev",
+          Escaped: escapedValue,
+          PhaseOpt: "",
+        });
+        const overlap = await run({ "optional-output-keys": '["Escaped"]' });
+        assert.equal(overlap.status, 1);
+        assert.deepEqual(overlap.calls, []);
+      },
+    );
 
     for (const invalid of [
       { stack: "" },
