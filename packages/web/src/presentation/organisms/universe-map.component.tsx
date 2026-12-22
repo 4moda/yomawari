@@ -3,18 +3,6 @@ import type { DiplomacyRelation } from "@yomawari/shared/diplomacy";
 import { REPORT_MINUTES_DEFAULT } from "@yomawari/shared/settings";
 import type { GangDto } from "@yomawari/shared/threat";
 import type { UniverseFile } from "@yomawari/shared/universe";
-import { easeCubicOut } from "d3-ease";
-import { interpolateZoom, type ZoomView } from "d3-interpolate";
-import { pointer, select } from "d3-selection";
-import "d3-transition"; // selection.transition(), for the glides
-import {
-  type D3ZoomEvent,
-  zoom,
-  zoomIdentity,
-  zoomTransform,
-  type ZoomBehavior,
-  type ZoomTransform,
-} from "d3-zoom";
 import {
   type CSSProperties,
   type KeyboardEvent,
@@ -22,9 +10,7 @@ import {
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
-  type RefObject,
   useCallback,
-  useEffect,
   useId,
   useLayoutEffect,
   useMemo,
@@ -32,18 +18,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  fitUnit,
-  type MapView,
-  MAX_ZOOM,
-  outsideSystemNamesMargin,
-  regionPoints,
-  sameView,
-  screenArea,
-  SYSTEM_BASELINE,
-  SYSTEM_NAMES_FROM,
-  universeNames,
-} from "../../domain/universe-names.service";
+import { regionPoints, SYSTEM_BASELINE, universeNames } from "../../domain/universe-names.service";
 import {
   activityDotPaths,
   allDotsPath,
@@ -52,13 +27,12 @@ import {
   tileUniverseDots,
   universePaths,
 } from "../../domain/universe-paths.service";
-import { dotSize, nearestSystem } from "../../domain/universe-pick.service";
+import { nearestSystem } from "../../domain/universe-pick.service";
 import { jumpDistance } from "../../domain/jump-distance.service";
-import { panToKeep } from "../../domain/keep-in-view.service";
+import { ZOOM_STEP } from "../../domain/map-input.service";
 import type { RosterBridgeWarning } from "../../domain/roster-ansiblex.service";
 import { placeReports } from "../../domain/report-layout.service";
 import { ageMinutes, type KillRecord, newestEnemies, type Report } from "../../domain/report.value";
-import { COAST_MS, coastBy, type DragMove, easeCoast } from "../../domain/drag-coast.service";
 import { FollowToggle } from "../atoms/follow-toggle.component";
 import { LocationNote } from "../atoms/location-note.component";
 import { type MapColorMode, MapModeSwitch } from "../atoms/map-mode-switch.component";
@@ -70,9 +44,9 @@ import { ReportMarker } from "../molecules/report-marker.component";
 import { SystemMenu } from "../molecules/system-menu.component";
 import type { SystemMenuActions } from "../hooks/use-game-client.hook";
 import { useMapHover } from "../hooks/use-map-hover.hook";
-import { useMapView } from "../hooks/use-map-view.hook";
 import type { PlayerLocation } from "../hooks/use-player-location.hook";
 import type { UniverseState } from "../hooks/use-universe.hook";
+import { useUniverseZoom } from "../hooks/use-universe-zoom.hook";
 import {
   type PlacedBridgeWarning,
   RosterBridgeWarningAccess,
@@ -80,22 +54,11 @@ import {
 } from "./roster-bridge-warnings.component";
 import styles from "./universe-map.module.scss";
 
-/** One press of a zoom button, and one notch of a mouse wheel. */
-const ZOOM_STEP = 1.5;
-/** How long a zoom by a button, a wheel notch or the search glides, in ms. */
-const GLIDE_MS = 200;
 const BANDS = ["high", "low", "null"] as const;
 /** Sovereignty bands in paint order: unheld beneath held systems so sovereignty pops. */
 const SOVEREIGNTY_BANDS = ["unheld", "neutral", "friendly", "hostile"] as const;
 /** Activity bands in paint order: quiet beneath traffic/ratting and PvP hotspots. */
 const ACTIVITY_BANDS = ["quiet", "busy", "hot", "flashpoint"] as const;
-/**
- * The zoom the map goes to by itself: for a found system, the reset, and following from far out.
- * Two steps past where the system names start.
- */
-const CLOSE_ZOOM = 24;
-/** Where the map starts: two steps in from the whole universe. */
-const FIRST_ZOOM = ZOOM_STEP ** 2;
 /**
  * The ring's radius in screen pixels around a 4 px dot. The SCSS sets it from the dot's size
  * (CSS `r`); this attribute is the fallback where CSS `r` does not work.
@@ -112,16 +75,12 @@ const NO_ACTIVITY: ReadonlyMap<number, SystemActivityDto> = new Map();
 const NO_GANGS: readonly GangDto[] = [];
 /** Fallback radius (screen pixels) for a gang danger ring when CSS `r` is unsupported. */
 const GANG_RING_RADIUS = 10;
-/** A drag that moves the map farther than this (screen pixels) stops following the character. */
-const UNFOLLOW_DRAG = 4;
 const TILE_GEOMETRY_FROM = 512;
 const NOT_LOCATED: PlayerLocation = { status: "unknown" };
 const NO_BRIDGE_WARNINGS: readonly RosterBridgeWarning[] = [];
 const NO_PILOTS: readonly Pilot[] = [];
 const NO_REPORTS: readonly Report[] = [];
 const NO_KILLS: readonly KillRecord[] = [];
-/** How long the map's size must stay still before the names are placed for it, in ms. */
-const RESIZE_SETTLE_MS = 100;
 
 /** A k-space system on the map, with what its name and its region's name need. */
 interface UniverseMapSystem extends MapSystem {
@@ -231,208 +190,6 @@ export function UniverseMap({ universe, ...props }: UniverseMapProps) {
   return <UniverseSvg universe={universe.value} {...props} />;
 }
 
-/** Notches of a mouse wheel in a wheel event: 100 px, 3 lines (Firefox) or a page each. */
-function wheelNotches(event: WheelEvent): number {
-  return -event.deltaY / (event.deltaMode === 1 ? 3 : event.deltaMode === 2 ? 1 : 100);
-}
-
-/**
- * Whole mouse-wheel notches in a wheel event: a notch of 125 px or 111 px (Windows display scaling,
- * browser zoom) is still one. 0 for a pinch (ctrlKey) and for a trackpad's small steps (under half
- * a notch).
- */
-function wheelSteps(event: WheelEvent): number {
-  const notches = wheelNotches(event);
-  if (event.ctrlKey || Math.abs(notches) < 0.5) return 0;
-  return Math.sign(notches) * Math.max(1, Math.round(Math.abs(notches)));
-}
-
-/**
- * The wheel's zoom for d3-zoom (`wheelDelta`, as a power of 2): one notch is one button press
- * (`ZOOM_STEP`). A pinch and a trackpad's small steps keep d3-zoom's default rate: scaled up as
- * much, they would race.
- */
-function wheelDelta(event: WheelEvent): number {
-  const steps = wheelSteps(event);
-  if (steps !== 0) return steps * Math.log2(ZOOM_STEP);
-  const unit = event.deltaMode === 1 ? 0.05 : event.deltaMode ? 1 : 0.002;
-  return -event.deltaY * unit * (event.ctrlKey ? 10 : 1);
-}
-
-/** Whether an event of d3-zoom is a move of a drag (a mouse or one finger). */
-function isDragMove(event: unknown): boolean {
-  if (!(event instanceof Event)) return false;
-  if (event.type === "mousemove") return true;
-  if (event.type !== "touchmove") return false;
-  return !("touches" in event) || (event as TouchEvent).touches.length === 1;
-}
-
-/** Whether an event of d3-zoom ends a drag. */
-function isDragEnd(event: unknown): boolean {
-  return event instanceof Event && (event.type === "mouseup" || event.type === "touchend");
-}
-
-/** Whether an event of d3-zoom is the mouse button or a finger going down. */
-function isPress(event: unknown): boolean {
-  return event instanceof Event && (event.type === "mousedown" || event.type === "touchstart");
-}
-
-/** Whether an event of d3-zoom is the button or the last finger coming up (or being cancelled). */
-function isRelease(event: unknown): boolean {
-  return isDragEnd(event) || (event instanceof Event && event.type === "touchcancel");
-}
-
-/** Whether zooms glide: only when the browser reports no preference for reduced motion. */
-function glides(): boolean {
-  return (
-    typeof matchMedia === "function" &&
-    matchMedia("(prefers-reduced-motion: no-preference)").matches
-  );
-}
-
-/**
- * Whether a wheel event is a mouse-wheel notch that glides (handled by the map). A trackpad's
- * small steps and a pinch are left to d3-zoom, which follows them at once.
- */
-function glidesWheel(event: WheelEvent): boolean {
-  return wheelSteps(event) !== 0 && glides();
-}
-
-type MapZoom = ZoomBehavior<SVGSVGElement, unknown>;
-
-interface GlideTarget {
-  transform: ZoomTransform;
-  /** True for drag inertia: a zoom or reset during it starts from where the map is now. */
-  coast: boolean;
-}
-
-interface GlideOptions {
-  duration: number;
-  ease: (t: number) => number;
-  coast?: boolean;
-}
-
-/**
- * Where a zoom step starts from: the target of a running zoom glide (so fast notches add up), or
- * the map's current transform (at rest, or while coasting after a drag).
- */
-function glideFrom(svg: SVGSVGElement, target: RefObject<GlideTarget | null>): ZoomTransform {
-  return target.current !== null && !target.current.coast
-    ? target.current.transform
-    : zoomTransform(svg);
-}
-
-/**
- * The path of a glide: a pan (the same scale, as the inertia after a drag) goes straight, and a
- * zoom keeps d3-zoom's smooth path (`interpolateZoom`), which would zoom out a little on a pan.
- */
-function panStraight(a: ZoomView, b: ZoomView): (t: number) => ZoomView {
-  if (a[2] !== b[2]) return interpolateZoom(a, b);
-  return (t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2]];
-}
-
-/**
- * Moves the zoom to `next` around `point` (box units): at once when the user prefers less motion,
- * otherwise gliding there (d3-transition). While a glide runs, `target` holds where it heads, so a
- * step taken during it (fast wheel notches) starts from there and none is lost, and the names wait
- * for the last glide to end.
- */
-function zoomTo(
-  behaviour: MapZoom,
-  svg: SVGSVGElement,
-  target: RefObject<GlideTarget | null>,
-  next: ZoomTransform,
-  point?: [number, number],
-  glide: GlideOptions = { duration: GLIDE_MS, ease: easeCubicOut },
-) {
-  if (!glides()) {
-    behaviour.transform(select(svg), next, point);
-    return;
-  }
-  // A fresh object per glide so two glides to the same transform (such as the `zoomIdentity`
-  // singleton) do not clear each other's target when the first is interrupted.
-  const entry: GlideTarget = { transform: next, coast: glide.coast ?? false };
-  target.current = entry;
-  // Listens before d3-zoom does, so the last glide clears `target` before its `end`. A newer glide
-  // (or a drag, a wheel gesture of d3-zoom) interrupts this one, or cancels it if it has not
-  // started yet.
-  const transition = select(svg)
-    .transition()
-    .duration(glide.duration)
-    .ease(glide.ease)
-    .on("end interrupt cancel", () => {
-      if (target.current === entry) target.current = null;
-    });
-  behaviour.transform(transition, next, point);
-}
-
-/** `transform`, moved back where the zoom may go (d3-zoom does this itself only for gestures). */
-function constrained(behaviour: MapZoom, svg: SVGSVGElement, transform: ZoomTransform) {
-  const extent = behaviour.extent().call(svg, undefined);
-  return behaviour.constrain()(transform, extent, behaviour.translateExtent());
-}
-
-/** Zooms by `factor` around `point` (box units; the middle if none), from where a glide heads. */
-function zoomBy(
-  behaviour: MapZoom,
-  svg: SVGSVGElement,
-  target: RefObject<GlideTarget | null>,
-  factor: number,
-  point?: [number, number],
-) {
-  const box = behaviour.translateExtent();
-  const [[left, top], [right, bottom]] = box;
-  const at = point ?? [(left + right) / 2, (top + bottom) / 2];
-  const from = glideFrom(svg, target);
-  const [x, y] = from.invert(at);
-  const [min, max] = behaviour.scaleExtent();
-  const k = Math.min(Math.max(from.k * factor, min), max);
-  const next = zoomIdentity.translate(at[0] - x * k, at[1] - y * k).scale(k);
-  zoomTo(behaviour, svg, target, constrained(behaviour, svg, next), at);
-}
-
-/**
- * The view for the svg as it is now on the screen, under the zoom. `unit` is null until the map
- * has had a size.
- */
-function viewOf(
-  svg: SVGSVGElement,
-  transform: ZoomTransform,
-  box: { width: number; height: number },
-  unit: number | null,
-): MapView {
-  const { k, x, y } = transform;
-  const { width, height } = svg.getBoundingClientRect();
-  return { k, x, y, ...screenArea(box, { width, height }, unit ?? undefined) };
-}
-
-/**
- * Shows the box at `unit` box units per screen pixel, whatever the svg's size: the viewBox is that
- * much of the box around its middle. So a resize crops or reveals around the middle of the map, and
- * nothing gets larger or smaller. Also sets what the zoom may do in this size: pan while the part
- * of the box on the screen stays in the box, and zoom out until the whole box shows. An svg with no
- * size is left as it is.
- */
-function frameMap(
-  behaviour: MapZoom,
-  svg: SVGSVGElement,
-  box: { width: number; height: number },
-  unit: number,
-) {
-  const screen = svg.getBoundingClientRect();
-  if (screen.width === 0 || screen.height === 0) return;
-  const { left, top, width, height } = screenArea(box, screen, unit).area;
-  // React sets the viewBox only when the universe's box changes, so it leaves this in place.
-  svg.setAttribute("viewBox", [left, top, width, height].join(" "));
-  svg.style.setProperty("--map-unit", String(unit));
-  behaviour
-    .extent([
-      [Math.max(left, 0), Math.max(top, 0)],
-      [Math.min(left + width, box.width), Math.min(top + height, box.height)],
-    ])
-    .scaleExtent([Math.min(1, unit / fitUnit(box, screen)), MAX_ZOOM]);
-}
-
 /**
  * Every k-space system and gate as SVG (ADR 0008): the gates, then the tiled dots of each
  * band, and the names on top. The user's Ansiblex jump bridges are one more path, dashed, right
@@ -510,52 +267,6 @@ function UniverseSvg({
   const frameRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const layerRef = useRef<SVGGElement>(null);
-  // A pointer that moves more than 4 px is a drag, and d3-zoom swallows the click that follows.
-  // The filter is d3-zoom's default, but leaves the wheel notches that glide to the map.
-  const [behaviour] = useState(() =>
-    zoom<SVGSVGElement, unknown>()
-      .scaleExtent([1, MAX_ZOOM])
-      .clickDistance(4)
-      .wheelDelta(wheelDelta)
-      .interpolate(panStraight)
-      .filter((event: WheelEvent) =>
-        event.type === "wheel" ? !glidesWheel(event) : !event.ctrlKey && !event.button,
-      ),
-  );
-  // Where a running glide heads (zoomTo), or null.
-  const target = useRef<GlideTarget | null>(null);
-  // True once the current drag has moved the map: following is over, and is switched off when the
-  // drag ends (no React render during it).
-  const draggedAway = useRef(false);
-  // While the mouse button or a finger is down on the map, it does not move to the character; the
-  // move waits here for the release.
-  const held = useRef(false);
-  const waitingMove = useRef<(() => void) | null>(null);
-  // Box units per screen pixel (see above); null until the map has had a size.
-  const unitRef = useRef<number | null>(null);
-  // Where the map was left at the last visit, and how to remember where it is.
-  const [leftAt, rememberView] = useMapView(persistView);
-  // A view that has followed Local can reveal the system even after dragging away or logging out.
-  const privateView = useRef(false);
-  useLayoutEffect(() => {
-    if (following && player.status === "located" && player.source === "local") {
-      privateView.current = true;
-    }
-  }, [following, player]);
-  // How a map that opens following the character first moves there: "fresh" to CLOSE_ZOOM,
-  // "zoomed" at the zoom the user chose while the character was not located yet.
-  const opening = useRef<"fresh" | "zoomed" | "done">(following ? "fresh" : "done");
-  const userZoomed = useCallback(() => {
-    if (opening.current === "fresh") opening.current = "zoomed";
-  }, []);
-  // The view where the last gesture ended; the names are placed for it in a render.
-  const [view, setView] = useState<MapView>(() => ({
-    k: 1,
-    x: 0,
-    y: 0,
-    unit: 1,
-    area: { left: 0, top: 0, width, height },
-  }));
 
   const { regions, systems } = useMemo(() => {
     // J-space has no place on the map (universeMap is null there).
@@ -620,11 +331,61 @@ function UniverseSvg({
       return [{ id: gang.id, x: system.x, y: system.y, opacity, intel }];
     });
   }, [colorMode, gangs, systems]);
-  const names = useMemo(() => universeNames(view, regions, systems), [view, regions, systems]);
   const systemsById = useMemo(
     () => new Map(systems.map((system) => [system.id, system])),
     [systems],
   );
+  const ringed = useMemo(() => systems.find(({ id }) => id === selected), [systems, selected]);
+  const playerId = player.status === "located" ? player.systemId : null;
+  const here = useMemo(() => systems.find(({ id }) => id === playerId), [systems, playerId]);
+  const followTargetId = followSystemId === undefined ? playerId : followSystemId;
+  const followTarget = useMemo(
+    () => systems.find(({ id }) => id === followTargetId),
+    [systems, followTargetId],
+  );
+  const centreTarget = useMemo(
+    () => systems.find(({ id }) => id === centreOn?.id),
+    [systems, centreOn],
+  );
+  // The system a right-click would act on is marked (TargetMarker), without rendering the map.
+  const marker = useRef<TargetMarkerHandle>(null);
+  // Where the mouse rests on the map, to mark anew when the map moves under it.
+  const mouseAt = useRef<{ clientX: number; clientY: number } | null>(null);
+  const aimAt = useCallback((svg: SVGSVGElement, system: UniverseMapSystem | null) => {
+    marker.current?.point(system);
+    svg.toggleAttribute("data-target", system !== null); // the pointer cursor (SCSS)
+  }, []);
+  // For the zoom's listeners, updated once `viewAt` is wired below.
+  const aimAgain = useRef<(svg: SVGSVGElement) => void>(() => {});
+  const onGestureStart = useCallback(
+    (svg: SVGSVGElement) => {
+      hide();
+      aimAt(svg, null);
+    },
+    [hide, aimAt],
+  );
+  const onRest = useCallback((svg: SVGSVGElement) => {
+    aimAgain.current(svg);
+  }, []);
+  const box = useMemo(() => ({ width, height }), [width, height]);
+  const { view, viewAt, zoomByButton, resetView } = useUniverseZoom({
+    frameRef,
+    svgRef,
+    layerRef,
+    box,
+    persistView,
+    following,
+    followTargetId,
+    followTarget,
+    isPrivateFollow: following && player.status === "located" && player.source === "local",
+    onFollowingChange,
+    centreOn,
+    centreTarget,
+    ringed,
+    onGestureStart,
+    onRest,
+  });
+  const names = useMemo(() => universeNames(view, regions, systems), [view, regions, systems]);
   const bridgeWarnings = useMemo(
     () =>
       rosterBridgeWarnings.flatMap((bridge) => {
@@ -671,314 +432,24 @@ function UniverseSvg({
     () => placeReports(view, systemsById, reports),
     [view, systemsById, reports],
   );
-  const ringed = useMemo(() => systems.find(({ id }) => id === selected), [systems, selected]);
-  const playerId = player.status === "located" ? player.systemId : null;
-  const here = useMemo(() => systems.find(({ id }) => id === playerId), [systems, playerId]);
-  const marked = useMemo(() => {
-    const countBySystem = new Map<number, number>();
-    return pilots.flatMap((pilot) => {
-      const system = systems.find(({ id }) => id === pilot.systemId);
-      if (system === undefined) return [];
-      const stackIndex = countBySystem.get(pilot.systemId) ?? 0;
-      countBySystem.set(pilot.systemId, stackIndex + 1);
-      return [{ pilot, system, stackIndex }];
-    });
-  }, [systems, pilots]);
-  // For the zoom's listeners, which are set up once. With no known place there is nothing to
-  // follow, so a drag then leaves the user's choice alone.
-  const followTargetId = followSystemId === undefined ? playerId : followSystemId;
-  const followRef = useRef({ following: false, onFollowingChange });
-  useLayoutEffect(() => {
-    followRef.current = { following: following && followTargetId !== null, onFollowingChange };
-  }, [following, followTargetId, onFollowingChange]);
-  // The system a right-click would act on is marked (TargetMarker), without rendering the map.
-  const marker = useRef<TargetMarkerHandle>(null);
-  // Where the mouse rests on the map, to mark anew when the map moves under it.
-  const mouseAt = useRef<{ clientX: number; clientY: number } | null>(null);
-  const aimAt = useCallback((svg: SVGSVGElement, system: UniverseMapSystem | null) => {
-    marker.current?.point(system);
-    svg.toggleAttribute("data-target", system !== null); // the pointer cursor (SCSS)
-  }, []);
   // The system a click or a right-click at this place of the window picks.
   const systemAt = useCallback(
     (svg: SVGSVGElement, { clientX, clientY }: { clientX: number; clientY: number }) => {
       const { left, top } = svg.getBoundingClientRect();
-      const view = viewOf(svg, zoomTransform(svg), { width, height }, unitRef.current);
-      return nearestSystem(view, systems, { x: clientX - left, y: clientY - top });
+      return nearestSystem(viewAt(svg), systems, { x: clientX - left, y: clientY - top });
     },
-    [systems, width, height],
+    [viewAt, systems],
   );
-  // For the zoom's listeners.
-  const aimAgain = useRef<(svg: SVGSVGElement) => void>(() => {});
   useLayoutEffect(() => {
     aimAgain.current = (svg) => {
       if (mouseAt.current !== null) aimAt(svg, systemAt(svg, mouseAt.current));
     };
   }, [aimAt, systemAt]);
-  // For the resize observer, which is set up once.
-  const ringedRef = useRef(ringed);
-  useLayoutEffect(() => {
-    ringedRef.current = ringed;
-  }, [ringed]);
   // J-space is in the universe file but not on the map; abyssal space is not even in the file.
   const offMapName =
     playerId !== null && here === undefined
       ? (universe.systems.find(({ id }) => id === playerId)?.name ?? null)
       : null;
-
-  useLayoutEffect(() => {
-    const svg = svgRef.current;
-    const frame = frameRef.current;
-    if (svg === null || frame === null) return;
-    // Places the names again, unless nothing moved (a click without a drag also ends a gesture).
-    // Only this effect sets the view, so it remembers the last one it set.
-    let placed: MapView | null = null;
-    const place = (transform: ZoomTransform) => {
-      const next = viewOf(svg, transform, { width, height }, unitRef.current);
-      if (placed !== null && sameView(placed, next)) return;
-      // Not the view the map opens with, nor a change of its size alone.
-      if (
-        !privateView.current &&
-        placed !== null &&
-        (placed.k !== next.k || placed.x !== next.x || placed.y !== next.y)
-      ) {
-        rememberView(next);
-      }
-      placed = next;
-      svg.style.setProperty("--map-unit", String(next.unit));
-      setView(next);
-    };
-    const whole: [[number, number], [number, number]] = [
-      [0, 0],
-      [width, height],
-    ];
-    // The last moves of a drag (100 ms), for its inertia; and the zoom the variables are set for.
-    let moves: DragMove[] = [];
-    let shownZoom: number | null = null;
-    // Where the map was when the gesture started, to tell how far a drag has moved it.
-    let startedAt = zoomIdentity;
-    behaviour
-      .extent(whole)
-      .translateExtent(whole)
-      .on("start", ({ sourceEvent }: D3ZoomEvent<SVGSVGElement, unknown>) => {
-        hide(); // the card would stay where its system was
-        aimAt(svg, null);
-        moves = [];
-        startedAt = zoomTransform(svg);
-        if (isPress(sourceEvent)) held.current = true;
-      })
-      .on("zoom", ({ transform, sourceEvent }: D3ZoomEvent<SVGSVGElement, unknown>) => {
-        layerRef.current?.setAttribute("transform", transform.toString());
-        // A pan keeps the zoom: no need to set (and restyle) the same values on every move.
-        if (transform.k !== shownZoom) {
-          // A pinch or a trackpad; buttons and wheel notches glide, with no source event.
-          if (sourceEvent) userZoomed();
-          shownZoom = transform.k;
-          svg.style.setProperty("--map-zoom", String(transform.k));
-          svg.style.setProperty("--map-dot", String(dotSize(transform.k)));
-        }
-        const dragMove = isDragMove(sourceEvent);
-        if (dragMove) {
-          const time = performance.now();
-          moves = moves.filter((move) => time - move.time <= 100);
-          moves.push({ time, x: transform.x, y: transform.y, k: transform.k });
-          const moved = Math.hypot(transform.x - startedAt.x, transform.y - startedAt.y);
-          if (followRef.current.following && moved > UNFOLLOW_DRAG * (placed?.unit ?? 1)) {
-            draggedAway.current = true;
-          }
-        }
-        // During a pan (drag or drag coast) in system-name mode, re-centre the buffered names once
-        // whenever the screen leaves the margin covered by `placed`. Reuse `placed`'s screen area
-        // here so a move inside the margin does not read layout.
-        if (
-          placed !== null &&
-          (dragMove || target.current?.coast === true) &&
-          outsideSystemNamesMargin(placed, {
-            ...placed,
-            k: transform.k,
-            x: transform.x,
-            y: transform.y,
-          })
-        ) {
-          place(transform);
-        }
-      })
-      .on("end", ({ transform, sourceEvent }: D3ZoomEvent<SVGSVGElement, unknown>) => {
-        if (isRelease(sourceEvent)) {
-          held.current = false;
-          const move = waitingMove.current;
-          waitingMove.current = null;
-          if (draggedAway.current) {
-            draggedAway.current = false;
-            followRef.current.onFollowingChange?.(false);
-          } else if (move !== null) {
-            move(); // its own `end` places the names
-            return;
-          }
-        }
-        // A glide interrupted by a newer one ends too; the names wait for the last.
-        if (target.current !== null) return;
-        // A drag released while moving coasts on a little (not with less motion); the names are
-        // placed when that glide ends.
-        const unit = () => viewOf(svg, transform, { width, height }, unitRef.current).unit;
-        const by =
-          isDragEnd(sourceEvent) && glides() ? coastBy(moves, performance.now(), unit()) : null;
-        if (by === null) {
-          place(transform);
-          return;
-        }
-        const coast = transform.translate(by.x / transform.k, by.y / transform.k);
-        const end = constrained(behaviour, svg, coast);
-        if (end.x === transform.x && end.y === transform.y && end.k === transform.k) {
-          place(transform);
-          return;
-        }
-        zoomTo(behaviour, svg, target, end, undefined, {
-          duration: COAST_MS,
-          ease: easeCoast,
-          coast: true,
-        });
-      });
-    // After the listener above, which may start a glide: the mark waits for the map to rest.
-    behaviour.on("end.target", () => {
-      if (target.current === null) aimAgain.current(svg);
-    });
-    // No double-click zoom: a click picks a system (10e-3b-2).
-    // A wheel notch glides one step around the pointer.
-    const selection = select(svg)
-      .call(behaviour)
-      .on("dblclick.zoom", null)
-      .on(
-        "wheel.glide",
-        (event: WheelEvent) => {
-          if (!glidesWheel(event)) return;
-          event.preventDefault();
-          userZoomed();
-          zoomBy(behaviour, svg, target, ZOOM_STEP ** wheelSteps(event), pointer(event, svg));
-        },
-        { passive: false },
-      );
-    // The wheel over the zoom buttons (laid over the map) zooms the map too, instead of scrolling
-    // the page: the same event, sent on to the svg. Not over what scrolls itself (`data-keeps-wheel`).
-    const forwardWheel = (event: WheelEvent) => {
-      if (event.target instanceof Node && svg.contains(event.target)) return;
-      if (event.target instanceof Element && event.target.closest("[data-keeps-wheel]")) return;
-      event.preventDefault();
-      event.stopPropagation();
-      svg.dispatchEvent(new WheelEvent(event.type, event));
-    };
-    frame.addEventListener("wheel", forwardWheel, { passive: false });
-    // Ends at once, so the first names are placed for the svg's real size before the first paint.
-    // In from the whole universe, around its middle.
-    const out = (1 - FIRST_ZOOM) / 2;
-    behaviour.transform(
-      selection,
-      zoomIdentity.translate(width * out, height * out).scale(FIRST_ZOOM),
-    );
-    // A new size of the svg changes the area on the screen, not the units per pixel. jsdom has no
-    // ResizeObserver.
-    let settled: ReturnType<typeof setTimeout> | undefined;
-    // The size before the last change, to tell whether the new one cuts the ringed system off.
-    let sized: { width: number; height: number } | null = null;
-    const keepRinged = (size: { width: number; height: number }, unit: number) => {
-      const before = sized;
-      sized = { width: size.width, height: size.height };
-      const system = ringedRef.current;
-      if (before === null || system === undefined) return;
-      // Where the map is, or is gliding to.
-      const transform = glideFrom(svg, target);
-      const [x, y] = transform.apply([system.x, system.y]);
-      const box = { width, height };
-      const by = panToKeep({ x, y }, screenArea(box, before, unit), screenArea(box, size, unit));
-      if (by.x === 0 && by.y === 0) return;
-      const moved = constrained(
-        behaviour,
-        svg,
-        transform.translate(by.x / transform.k, by.y / transform.k),
-      );
-      if (target.current === null) behaviour.transform(selection, moved);
-      else zoomTo(behaviour, svg, target, moved);
-    };
-    const resize =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver(() => {
-            // A map with no size (not laid out yet) places nothing: keep the last view.
-            const size = svg.getBoundingClientRect();
-            if (size.width === 0 || size.height === 0) return;
-            unitRef.current ??= fitUnit({ width, height }, size);
-            frameMap(behaviour, svg, { width, height }, unitRef.current);
-            keepRinged(size, unitRef.current);
-            clearTimeout(settled);
-            settled = setTimeout(() => {
-              place(zoomTransform(svg));
-              aimAgain.current(svg);
-            }, RESIZE_SETTLE_MS);
-          });
-    resize?.observe(svg);
-    return () => {
-      selection.on(".zoom", null).on(".glide", null);
-      behaviour.on("start", null).on("zoom", null).on("end", null).on("end.target", null);
-      // A glide still running would write to the svg after the map is gone.
-      selection.interrupt();
-      target.current = null;
-      frame.removeEventListener("wheel", forwardWheel);
-      resize?.disconnect();
-      clearTimeout(settled);
-    };
-  }, [behaviour, width, height, hide, aimAt, rememberView, userZoomed]);
-
-  // Back to where the map was left. After the effect above, which sets the zoom up.
-  useLayoutEffect(() => {
-    const svg = svgRef.current;
-    if (svg === null || leftAt === null) return;
-    const { k, x, y } = leftAt;
-    behaviour.transform(select(svg), zoomIdentity.translate(x, y).scale(k));
-  }, [behaviour, leftAt]);
-  // Centres the system at CLOSE_ZOOM, so its name shows. The zoom's `end` places the names.
-  useEffect(() => {
-    const svg = svgRef.current;
-    const system = systems.find(({ id }) => id === centreOn?.id);
-    if (svg === null || system === undefined) return;
-    const centred = zoomIdentity
-      .translate(width / 2 - system.x * CLOSE_ZOOM, height / 2 - system.y * CLOSE_ZOOM)
-      .scale(CLOSE_ZOOM);
-    // Near the edge of the box the system is centred as far as the extent allows, or the next
-    // gesture would snap back.
-    zoomTo(behaviour, svg, target, constrained(behaviour, svg, centred));
-  }, [centreOn, systems, behaviour, width, height]);
-
-  // Follows the character: runs when it is first located, when its system changes and when
-  // following is switched on, never otherwise. The zoom stays, unless it is too far out to see
-  // the names around.
-  const followedId = following ? followTargetId : null;
-  useEffect(() => {
-    const svg = svgRef.current;
-    const system = systems.find(({ id }) => id === followedId);
-    if (svg === null || system === undefined) return;
-    const move = () => {
-      const now = glideFrom(svg, target).k;
-      // A map that opens on the character does so at its own zoom, not at the one it was left at,
-      // but never over a zoom the user has chosen since.
-      const keeps =
-        opening.current === "zoomed" ||
-        (opening.current === "done" && now > SYSTEM_NAMES_FROM - 1e-3);
-      const k = keeps ? now : CLOSE_ZOOM;
-      opening.current = "done";
-      const centred = zoomIdentity
-        .translate(width / 2 - system.x * k, height / 2 - system.y * k)
-        .scale(k);
-      zoomTo(behaviour, svg, target, constrained(behaviour, svg, centred));
-    };
-    if (!held.current) {
-      move();
-      return;
-    }
-    waitingMove.current = move;
-    return () => {
-      waitingMove.current = null;
-    };
-  }, [followedId, systems, behaviour, width, height]);
 
   // d3-zoom swallows the click after a drag (clickDistance), so this is a click in place.
   const pick = (event: MouseEvent<SVGSVGElement>) => {
@@ -1028,11 +499,23 @@ function UniverseSvg({
     keyed.current = null;
   };
 
+  const marked = useMemo(() => {
+    const countBySystem = new Map<number, number>();
+    return pilots.flatMap((pilot) => {
+      const system = systems.find(({ id }) => id === pilot.systemId);
+      if (system === undefined) return [];
+      const stackIndex = countBySystem.get(pilot.systemId) ?? 0;
+      countBySystem.set(pilot.systemId, stackIndex + 1);
+      return [{ pilot, system, stackIndex }];
+    });
+  }, [systems, pilots]);
+
   // Where a system is now in the frame, for its card.
   const cardAnchor = (svg: SVGSVGElement, system: { x: number; y: number }) => {
-    const transform = zoomTransform(svg);
-    const { unit, area } = viewOf(svg, transform, { width, height }, unitRef.current);
-    const [px, py] = transform.apply([system.x, system.y]);
+    const liveView = viewAt(svg);
+    const { unit, area } = liveView;
+    const px = system.x * liveView.k + liveView.x;
+    const py = system.y * liveView.k + liveView.y;
     const { width: shownWidth, height: shownHeight } = svg.getBoundingClientRect();
     return {
       point: { x: (px - area.left) / unit, y: (py - area.top) / unit },
@@ -1094,47 +577,6 @@ function UniverseSvg({
     );
   })();
 
-  // Takes the fit of the map's size now as the scale's base, keeping the picture as it is (the
-  // same transform, scaled around the middle of the box).
-  const refit = (svg: SVGSVGElement) => {
-    const before = unitRef.current;
-    if (before === null) return;
-    const size = svg.getBoundingClientRect();
-    if (size.width === 0 || size.height === 0) return;
-    const unit = fitUnit({ width, height }, size);
-    if (unit === before) return;
-    const by = unit / before;
-    const { k, x, y } = zoomTransform(svg);
-    unitRef.current = unit;
-    frameMap(behaviour, svg, { width, height }, unit);
-    behaviour.transform(
-      select(svg),
-      zoomIdentity
-        .translate(width / 2 + (x - width / 2) * by, height / 2 + (y - height / 2) * by)
-        .scale(k * by),
-    );
-  };
-
-  // The reset goes to `CLOSE_ZOOM` of the map's size now (not to the whole universe, which a few
-  // presses of zoom out reach), centred on the ringed system or else on the middle of the view.
-  const resetView = (svg: SVGSVGElement) => {
-    userZoomed();
-    const [x, y] =
-      ringed !== undefined
-        ? [ringed.x, ringed.y]
-        : glideFrom(svg, target).invert([width / 2, height / 2]);
-    refit(svg);
-    const next = zoomIdentity
-      .translate(width / 2 - x * CLOSE_ZOOM, height / 2 - y * CLOSE_ZOOM)
-      .scale(CLOSE_ZOOM);
-    zoomTo(behaviour, svg, target, constrained(behaviour, svg, next));
-  };
-
-  const zoomByButton = (factor: number) => {
-    userZoomed();
-    if (svgRef.current !== null) zoomBy(behaviour, svgRef.current, target, factor);
-  };
-
   return (
     <div ref={frameRef} className={styles.frame}>
       {onColorModeChange !== undefined && (
@@ -1149,9 +591,7 @@ function UniverseSvg({
           onZoomOut={() => {
             zoomByButton(1 / ZOOM_STEP);
           }}
-          onReset={() => {
-            if (svgRef.current !== null) resetView(svgRef.current);
-          }}
+          onReset={resetView}
         />
         {playerId !== null && onFollowingChange !== undefined && (
           <FollowToggle following={following} onChange={onFollowingChange} />

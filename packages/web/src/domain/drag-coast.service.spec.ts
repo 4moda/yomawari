@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { COAST_MS, coastBy, easeCoast } from "./drag-coast.service";
+import {
+  COAST_MS,
+  coastBy,
+  DRAG_HISTORY_MS,
+  easeCoast,
+  recordDragMove,
+} from "./drag-coast.service";
 
 /** Moves every 10 ms up to `now`, `speed` units per ms to the right, at zoom `k`. */
 function moves(now: number, speed: number, k = 1) {
@@ -71,5 +77,25 @@ describe("coastBy", () => {
     // The speed at the start (way per ms) matches the release: the full way over COAST_MS.
     const way = 100 * (1 - Math.exp(-4));
     expect(((easeCoast(1e-6) / 1e-6) * way) / COAST_MS).toBeCloseTo(1, 3);
+  });
+});
+
+describe("recordDragMove", () => {
+  it("drops moves older than DRAG_HISTORY_MS and appends the new move without mutating input", () => {
+    const existing = [
+      { time: 1000 - DRAG_HISTORY_MS - 1, x: 0, y: 0, k: 1 },
+      { time: 1000 - DRAG_HISTORY_MS, x: 10, y: 0, k: 1 },
+      { time: 980, x: 20, y: 0, k: 1 },
+    ];
+    const next = { time: 1000, x: 30, y: 0, k: 1 };
+
+    const result = recordDragMove(existing, next);
+
+    expect(result).toEqual([
+      { time: 1000 - DRAG_HISTORY_MS, x: 10, y: 0, k: 1 },
+      { time: 980, x: 20, y: 0, k: 1 },
+      next,
+    ]);
+    expect(existing).toHaveLength(3);
   });
 });
