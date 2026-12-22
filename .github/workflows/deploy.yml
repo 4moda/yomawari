@@ -1088,14 +1088,12 @@ jobs:
           parameters-file: ${{ runner.temp }}/feed-function.json
           create-tags: *feed-tags
           output-keys: '["FeedFunctionName"]'
-      - name: Set schedule target
+      - name: Verify Feed function name
         shell: bash
         env:
           FUNCTION: ${{ fromJSON(steps.collector.outputs.stack-outputs).FeedFunctionName }}
         run: |
           [[ "$FUNCTION" == "eve-yomawari-$PHASE-feed" ]]
-          jq --arg fn "$FUNCTION" '. + [{ParameterKey:"FeedFunctionName",ParameterValue:$fn}]' \
-            "$RUNNER_TEMP/feed-phase.json" >"$RUNNER_TEMP/feed-schedule.json"
       - name: Apply disabled Feed schedule
         uses: ./.github/actions/apply-cloudformation-stack
         with:
@@ -1104,7 +1102,7 @@ jobs:
           role-arn: *feed-role
           resource-types: '["AWS::Scheduler::ScheduleGroup","AWS::Scheduler::Schedule"]'
           template-file: infra/ph/scheduler-feed.template.yaml
-          parameters-file: ${{ runner.temp }}/feed-schedule.json
+          parameters-file: ${{ runner.temp }}/feed-phase.json
           create-tags: *feed-tags
 
   cloudfront:
@@ -1634,10 +1632,10 @@ jobs:
             echo "Could not establish the Phase Function stack state." >&2
             exit 1
           fi
-          jq -n --arg phase "$PHASE" --arg origin "$WEB_ORIGIN" --arg client "$EVE_CLIENT_ID" --arg table "$TABLE" \
+          jq -n --arg phase "$PHASE" --arg origin "$WEB_ORIGIN" --arg client "$EVE_CLIENT_ID" \
             --arg key "arn:aws:kms:$AWS_REGION:$ACCOUNT:key/$KEY_ID" --arg bucket "$BUCKET" \
             --arg package "yomawari/releases/$ARTIFACT_TAG/api.zip" --arg ws "$WS_API_ID" '
-            {Phase:$phase, WebOrigin:$origin, WebSocketApiId:$ws, EveSsoClientId:$client, DynamoDbTableName:$table,
+            {Phase:$phase, WebOrigin:$origin, WebSocketApiId:$ws, EveSsoClientId:$client,
               SessionRefreshTokenKeyArn:$key, ArtifactsBucketName:$bucket, ApiPackageS3Key:$package} |
             to_entries | map({ParameterKey:.key, ParameterValue:.value})' >"$RUNNER_TEMP/api-parameters.json"
           printf 'role=%s\n' "$role" >>"$GITHUB_OUTPUT"
