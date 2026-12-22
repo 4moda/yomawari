@@ -5,6 +5,8 @@
  */
 export const COAST_TAU = 100;
 export const COAST_MS = 4 * COAST_TAU;
+/** Window of recent drag moves (ms) kept to estimate release speed for inertia. */
+export const DRAG_HISTORY_MS = 100;
 const COAST_MIN_SPEED = 0.3;
 const COAST_MIN_TIME = 10;
 
@@ -21,10 +23,16 @@ export interface DragMove {
   k: number;
 }
 
+/** Keeps drag moves within `DRAG_HISTORY_MS` of `next` and appends `next`. */
+export function recordDragMove(moves: readonly DragMove[], next: DragMove): DragMove[] {
+  return [...moves.filter((move) => next.time - move.time <= DRAG_HISTORY_MS), next];
+}
+
 /**
  * How far (in the translate's units) a drag released at `now` coasts on, from its moves in the
- * last 100 ms; or null when it was slower than `COAST_MIN_SPEED`, held still before the release,
- * too brief to measure, or zoomed (a pinch). `unit` is the translate's units per screen pixel.
+ * last `DRAG_HISTORY_MS` ms; or null when it was slower than `COAST_MIN_SPEED`, held still before
+ * the release, too brief to measure, or zoomed (a pinch). `unit` is the translate's units per
+ * screen pixel.
  */
 export function coastBy(
   moves: readonly DragMove[],
@@ -32,7 +40,7 @@ export function coastBy(
   unit: number,
 ): { x: number; y: number } | null {
   if (!(unit > 0) || !Number.isFinite(unit)) return null;
-  const recent = moves.filter((move) => now - move.time <= 100);
+  const recent = moves.filter((move) => now - move.time <= DRAG_HISTORY_MS);
   const first = recent[0];
   const last = recent[recent.length - 1];
   if (first === undefined || last === undefined || now - last.time > 50) return null;
