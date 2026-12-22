@@ -20,7 +20,7 @@ import {
 } from "@yomawari/shared/auth";
 import { z } from "zod";
 import type { AuthApi, SelectCharacterResult } from "../application/auth-api.port";
-import type { ApiResult } from "../application/map-api.port";
+import type { ApiResult } from "../application/api-result.port";
 
 // The header shows the name and builds the portrait URL from the id, so the body is checked;
 // another shape counts as a failure (the header then shows nothing). The type annotation fails

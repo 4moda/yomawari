@@ -6,7 +6,7 @@ import {
 import type { BrowserRecentKills } from "../application/activity-api.port";
 import type { ReportMinutes } from "@yomawari/shared/settings";
 import { z } from "zod";
-import type { ApiResult } from "../application/map-api.port";
+import type { ApiResult } from "../application/api-result.port";
 import { assembleRecentKillsDto } from "../application/recent-kill-assembly.usecase";
 import { loadViewerStanding } from "./system-kills.client";
 import { latestSchema } from "./latest-snapshot.client";

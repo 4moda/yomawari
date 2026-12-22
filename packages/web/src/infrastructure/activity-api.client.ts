@@ -13,7 +13,7 @@ import { loadRecentKills } from "./recent-kills.client";
 import { type LocalStandingClient, NEUTRAL_STANDING } from "./local-standing.client";
 import { loadSystemKills } from "./system-kills.client";
 import type { ActivityApi, BrowserRecentKills } from "../application/activity-api.port";
-import type { ApiResult } from "../application/map-api.port";
+import type { ApiResult } from "../application/api-result.port";
 
 const nonNegativeInt = z.number().int().min(0);
 

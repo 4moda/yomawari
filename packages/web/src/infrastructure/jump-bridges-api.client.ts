@@ -6,7 +6,7 @@ import {
 } from "@yomawari/shared/jump-bridges";
 import { z } from "zod";
 import type { JumpBridgesApi } from "../application/jump-bridges-api.port";
-import type { ApiResult } from "../application/map-api.port";
+import type { ApiResult } from "../application/api-result.port";
 
 // The type annotation fails the build if the schema and the shared JumpBridgesResponse drift apart.
 const jumpBridgesSchema: z.ZodType<JumpBridgesResponse> = z.object({

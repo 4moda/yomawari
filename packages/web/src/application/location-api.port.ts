@@ -1,5 +1,5 @@
 import type { PlayerLocationResponse } from "@yomawari/shared/location";
-import type { ApiResult } from "./map-api.port";
+import type { ApiResult } from "./api-result.port";
 
 /** The player location API as the universe map needs it. Implemented in infrastructure. */
 export interface LocationApi {

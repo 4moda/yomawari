@@ -1,7 +1,7 @@
 import type { SystemActivityDto, SystemKillsResponse } from "@yomawari/shared/activity";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActivityApi, KillReportUpdate } from "../../application/activity-api.port";
-import type { ApiResult } from "../../application/map-api.port";
+import type { ApiResult } from "../../application/api-result.port";
 import { useActivityApi } from "../providers/activity-api.provider";
 
 export type SystemDataState<T> =

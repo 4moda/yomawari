@@ -2,7 +2,7 @@ import { isApiErrorResponse } from "@yomawari/shared/api-error";
 import { locationPath, type PlayerLocationResponse } from "@yomawari/shared/location";
 import { z } from "zod";
 import type { LocationApi } from "../application/location-api.port";
-import type { ApiResult } from "../application/map-api.port";
+import type { ApiResult } from "../application/api-result.port";
 
 // The type annotation fails the build if the schema and the shared type drift apart.
 const locationSchema: z.ZodType<PlayerLocationResponse> = z.object({

@@ -1,6 +1,6 @@
 import type { IntelReportsResponse } from "@yomawari/shared/intel";
 import type { ReportMinutes } from "@yomawari/shared/settings";
-import type { ApiResult } from "./map-api.port";
+import type { ApiResult } from "./api-result.port";
 
 /** The reports of the logged-in character's intel lines. Implemented in infrastructure. */
 export interface IntelApi {

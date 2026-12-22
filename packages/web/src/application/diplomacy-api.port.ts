@@ -2,7 +2,7 @@ import type {
   SovereigntyHolderResponse,
   SovereigntyRelationsResponse,
 } from "@yomawari/shared/diplomacy";
-import type { ApiResult } from "./map-api.port";
+import type { ApiResult } from "./api-result.port";
 
 /** The diplomacy API as the universe map needs it. Implemented in infrastructure. */
 export interface DiplomacyApi {

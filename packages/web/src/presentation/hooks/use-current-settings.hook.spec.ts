@@ -3,7 +3,7 @@ import type { SettingsDto } from "@yomawari/shared/settings";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthApi } from "../../application/auth-api.port";
-import type { ApiResult } from "../../application/map-api.port";
+import type { ApiResult } from "../../application/api-result.port";
 import type { SettingsApi } from "../../application/settings-api.port";
 import { AuthApiProvider } from "../providers/auth-api.provider";
 import { SettingsApiProvider, useSavedSettings } from "../providers/settings-api.provider";

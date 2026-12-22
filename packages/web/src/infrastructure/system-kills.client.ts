@@ -7,7 +7,7 @@ import {
   newerPublishedKill,
 } from "../application/system-kill-assembly.usecase";
 import type { KillReportSession } from "../application/activity-api.port";
-import type { ApiResult } from "../application/map-api.port";
+import type { ApiResult } from "../application/api-result.port";
 
 const id = z.number().int().positive();
 const participant = z.object({
