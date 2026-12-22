@@ -130,10 +130,18 @@ function setup(
       ? Promise.resolve(toSystemId(30_000_000 + id))
       : Promise.reject(new Error("fake location credential mismatch")),
   );
-  const contactLists = [
-    createContactList("character", [{ targetKind: "character", targetId: 501, standing: -5 }]),
-  ];
-  const fetchContacts = vi.fn<ContactsSource["fetchContacts"]>().mockResolvedValue(contactLists);
+  const contactList = createContactList("character", [
+    { targetKind: "character", targetId: 501, standing: -5 },
+  ]);
+  const contactLists = [contactList];
+  const contactsFetchResult = {
+    character: { status: "loaded" as const, list: contactList },
+    corporation: { status: "notRequested" as const },
+    alliance: { status: "notRequested" as const },
+  };
+  const fetchContacts = vi
+    .fn<ContactsSource["fetchContacts"]>()
+    .mockResolvedValue(contactsFetchResult);
   const sso: EveSso = {
     startLogin() {
       const state = `state${String(++attempts)}`;
@@ -205,6 +213,7 @@ function setup(
     return {
       app,
       contactLists,
+      contactsFetchResult,
       fetchContacts,
       exchangeCode,
       revoke,
@@ -223,6 +232,7 @@ function setup(
   return {
     app: local.app,
     contactLists,
+    contactsFetchResult,
     fetchContacts,
     exchangeCode,
     revoke,
@@ -891,7 +901,8 @@ describe("normal local host with explicit account setup", () => {
   });
 
   it("discards in-flight Location and contacts for a logged-out bound browser", async () => {
-    const { app, fetchSystemId, fetchContacts, contactLists } = setup("ordinary");
+    const { app, fetchSystemId, fetchContacts, contactLists, contactsFetchResult } =
+      setup("ordinary");
     const original = await login(app, "alpha");
     const alpha = cookie(
       await finishSetup(app, original, "alpha", await add(app, original, true)),
@@ -922,7 +933,7 @@ describe("normal local host with explicit account setup", () => {
     expect((await browserLogout(app, alpha)).status).toBe(204);
 
     locationResult.resolve(toSystemId(30_000_101));
-    contactsResult.resolve(contactLists);
+    contactsResult.resolve(contactsFetchResult);
     for (const response of await Promise.all([pendingLocation, pendingContacts])) {
       expect(response.status).toBe(401);
       expect(response.headers.get("cache-control")).toBe("no-store");

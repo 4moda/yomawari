@@ -3,7 +3,7 @@ import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
 import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { ALLIANCE_SOURCE_TOKEN, type AllianceSource } from "./alliance-source.port";
-import { CONTACTS_SOURCE_TOKEN, type ContactsSource } from "./contacts-source.port";
+import { adoptContacts, CONTACTS_SOURCE_TOKEN, type ContactsSource } from "./contacts-source.port";
 import { SOVEREIGNTY_SOURCE_TOKEN, type SovereigntySource } from "./sovereignty-source.port";
 import { PILOT_PROFILE_SOURCE_TOKEN, type PilotProfileSource } from "./pilot-profile-source.port";
 
@@ -34,7 +34,12 @@ export class GetReferenceDataUseCase {
     scopes: readonly string[];
   }) {
     const affiliation = await this.contacts.fetchAffiliation(auth.characterId);
-    return this.contacts.fetchContacts({ ...auth, affiliation });
+    const result = await this.contacts.fetchContacts({ ...auth, affiliation });
+    const adopted = adoptContacts(result);
+    if (!adopted.accepted) {
+      throw new Error(adopted.reason);
+    }
+    return adopted.lists;
   }
 
   async allianceNames(ids: readonly number[]) {

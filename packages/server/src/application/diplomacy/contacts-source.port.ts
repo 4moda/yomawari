@@ -16,10 +16,68 @@ export interface FetchContactsInput {
   readonly scopes: readonly string[];
 }
 
+/** Per-source outcome from a contacts source, free of transport/HTTP details. */
+export type ContactSourceOutcome =
+  | { readonly status: "loaded"; readonly list: ContactList }
+  | { readonly status: "notRequested" }
+  | { readonly status: "forbidden" };
+
+/** Outcomes for each contact source of the viewer. */
+export interface ContactsFetchResult {
+  readonly character: ContactSourceOutcome;
+  readonly corporation: ContactSourceOutcome;
+  readonly alliance: ContactSourceOutcome;
+}
+
+export type ContactsAdoption =
+  | {
+      readonly accepted: true;
+      readonly lists: readonly ContactList[];
+      readonly personalized: true;
+    }
+  | {
+      readonly accepted: false;
+      readonly lists: readonly [];
+      readonly personalized: false;
+      readonly reason: string;
+    };
+
+const EMPTY_CONTACT_LISTS: readonly [] = Object.freeze([]);
+
+/**
+ * Applies the partial-contacts adoption policy:
+ * - Personal contacts (`character`) failing authorization cannot be personalized and discard all
+ *   contact lists (`accepted: false`, `personalized: false`).
+ * - Corporation and alliance authorization errors are tolerated and omitted from `lists`, keeping
+ *   the remaining loaded lists (`accepted: true`, `personalized: true`).
+ * - `notRequested` sources and empty loaded lists are valid (`accepted: true`, `personalized: true`).
+ */
+export function adoptContacts(result: ContactsFetchResult): ContactsAdoption {
+  if (result.character.status === "forbidden") {
+    return {
+      accepted: false,
+      lists: EMPTY_CONTACT_LISTS,
+      personalized: false,
+      reason: "Personal contacts were forbidden",
+    };
+  }
+  const lists: ContactList[] = [];
+  for (const outcome of [result.character, result.corporation, result.alliance]) {
+    if (outcome.status === "loaded") {
+      lists.push(outcome.list);
+    }
+  }
+  return {
+    accepted: true,
+    lists: Object.freeze(lists),
+    personalized: true,
+  };
+}
+
 /** Reads a character's affiliation and consented contact lists from an external source (ESI). */
 export interface ContactsSource {
   fetchAffiliation(characterId: CharacterId): Promise<ViewerAffiliation>;
-  fetchContacts(input: FetchContactsInput): Promise<readonly ContactList[]>;
+  fetchContacts(input: FetchContactsInput): Promise<ContactsFetchResult>;
 }
 
 export const CONTACTS_SOURCE_TOKEN = createToken<ContactsSource>("diplomacy.ContactsSource");

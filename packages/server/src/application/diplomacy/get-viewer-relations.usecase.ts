@@ -10,7 +10,7 @@ import {
   type ViewerAffiliation,
 } from "@yomawari/shared/domain/diplomacy/standing-resolver.service";
 import type { Relation, StandingBand } from "@yomawari/shared/domain/diplomacy/standing.value";
-import { CONTACTS_SOURCE_TOKEN, type ContactsSource } from "./contacts-source.port";
+import { adoptContacts, CONTACTS_SOURCE_TOKEN, type ContactsSource } from "./contacts-source.port";
 
 /** The logged-in viewer, to read their contacts with. */
 export interface RelationViewerAuth {
@@ -22,14 +22,14 @@ export interface RelationViewerAuth {
 export interface ViewerRelations {
   relationOf(target: StandingTarget): Relation;
   bandOf(target: StandingTarget): StandingBand;
-  /** True only when the viewer's affiliation and contacts were both loaded. */
+  /** True only when the viewer's affiliation and adopted contacts were loaded. */
   readonly personalized: boolean;
 }
 
 /**
  * The viewer's relations to other players, for the contexts that ask about many of them. Never
- * rejects: without a viewer everyone is neutral; when the contacts cannot be read, only the own
- * corporation and alliance are friendly, if those are known.
+ * rejects: without a viewer everyone is neutral; when the contacts cannot be read or personal
+ * contacts are forbidden, only the own corporation and alliance are friendly, if those are known.
  */
 @injectable()
 export class GetViewerRelationsUseCase {
@@ -42,13 +42,22 @@ export class GetViewerRelationsUseCase {
     if (auth !== null) {
       try {
         affiliation = await this.contactsSource.fetchAffiliation(auth.characterId);
-        contacts = await this.contactsSource.fetchContacts({
+        const fetched = await this.contactsSource.fetchContacts({
           characterId: auth.characterId,
           affiliation,
           accessToken: auth.accessToken,
           scopes: auth.scopes,
         });
-        personalized = true;
+        const adopted = adoptContacts(fetched);
+        if (adopted.accepted) {
+          contacts = adopted.lists;
+          personalized = adopted.personalized;
+        } else {
+          // Never log accessToken; only character id and rejection reason go into the warning.
+          console.warn(
+            `Could not load diplomacy contacts for character ${String(auth.characterId)}: ${adopted.reason}`,
+          );
+        }
       } catch (error) {
         // Never log accessToken; only character id and error message go into the warning.
         console.warn(

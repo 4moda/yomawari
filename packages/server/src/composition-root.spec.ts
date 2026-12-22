@@ -976,11 +976,16 @@ describe("createApp diplomacy", () => {
   const stubContacts: ContactsSource = {
     fetchAffiliation: () => Promise.resolve({ corporationId: 98000001, allianceId: 99000001 }),
     fetchContacts: () =>
-      Promise.resolve([
-        createContactList("character", [
-          { targetKind: "alliance", targetId: 99000002, standing: -10 },
-        ]),
-      ]),
+      Promise.resolve({
+        character: {
+          status: "loaded",
+          list: createContactList("character", [
+            { targetKind: "alliance", targetId: 99000002, standing: -10 },
+          ]),
+        },
+        corporation: { status: "notRequested" },
+        alliance: { status: "notRequested" },
+      }),
   };
 
   function sessionCookieFrom(response: Response): string {

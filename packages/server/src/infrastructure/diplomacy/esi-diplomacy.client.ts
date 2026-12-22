@@ -6,6 +6,8 @@ import {
   ESI_SCOPE_ALLIANCE_CONTACTS,
   ESI_SCOPE_CHAR_CONTACTS,
   ESI_SCOPE_CORP_CONTACTS,
+  type ContactSourceOutcome,
+  type ContactsFetchResult,
   type ContactsSource,
   type FetchContactsInput,
 } from "../../application/diplomacy/contacts-source.port";
@@ -17,7 +19,6 @@ import type { SovereigntySource } from "../../application/diplomacy/sovereignty-
 import {
   createContactList,
   type ContactEntryInput,
-  type ContactList,
   type ContactTargetKind,
 } from "@yomawari/shared/domain/diplomacy/contact-list.entity";
 import {
@@ -97,13 +98,21 @@ interface JsonResponse {
 interface ContactSourcePlan {
   readonly source: StandingSource;
   readonly path: string;
-  readonly skipOnAuthError: boolean;
 }
 
 interface FetchedContactSource {
-  readonly list: ContactList | null;
+  readonly source: StandingSource;
+  readonly outcome: ContactSourceOutcome;
   readonly expiresAtMs: number;
 }
+
+const NOT_REQUESTED_OUTCOME: ContactSourceOutcome = Object.freeze({ status: "notRequested" });
+const FORBIDDEN_OUTCOME: ContactSourceOutcome = Object.freeze({ status: "forbidden" });
+const ALL_NOT_REQUESTED: ContactsFetchResult = Object.freeze({
+  character: NOT_REQUESTED_OUTCOME,
+  corporation: NOT_REQUESTED_OUTCOME,
+  alliance: NOT_REQUESTED_OUTCOME,
+});
 
 /**
  * ESI anti-corruption layer for Diplomacy: fetches sovereignty, character affiliation, and
@@ -121,8 +130,8 @@ export class EsiDiplomacyClient implements SovereigntySource, ContactsSource, Al
   private readonly affiliationCache = new Map<CharacterId, CacheEntry<ViewerAffiliation>>();
   private readonly affiliationInFlight = new Map<CharacterId, Promise<ViewerAffiliation>>();
 
-  private readonly contactsCache = new Map<string, CacheEntry<readonly ContactList[]>>();
-  private readonly contactsInFlight = new Map<string, Promise<readonly ContactList[]>>();
+  private readonly contactsCache = new Map<string, CacheEntry<ContactsFetchResult>>();
+  private readonly contactsInFlight = new Map<string, Promise<ContactsFetchResult>>();
 
   /** `fetchFn` and `now` can be replaced in specs so no request reaches ESI. */
   constructor(
@@ -176,10 +185,10 @@ export class EsiDiplomacyClient implements SovereigntySource, ContactsSource, Al
     return promise;
   }
 
-  fetchContacts(input: FetchContactsInput): Promise<readonly ContactList[]> {
+  fetchContacts(input: FetchContactsInput): Promise<ContactsFetchResult> {
     const plans = this.buildContactPlans(input);
     if (plans.length === 0) {
-      return Promise.resolve(Object.freeze([]));
+      return Promise.resolve(ALL_NOT_REQUESTED);
     }
 
     const cacheKey = contactCacheKey(input);
@@ -245,21 +254,18 @@ export class EsiDiplomacyClient implements SovereigntySource, ContactsSource, Al
       plans.push({
         source: "character",
         path: `/characters/${String(input.characterId)}/contacts/`,
-        skipOnAuthError: false,
       });
     }
     if (granted.has(ESI_SCOPE_CORP_CONTACTS) && input.affiliation.corporationId !== null) {
       plans.push({
         source: "corporation",
         path: `/corporations/${String(input.affiliation.corporationId)}/contacts/`,
-        skipOnAuthError: true,
       });
     }
     if (granted.has(ESI_SCOPE_ALLIANCE_CONTACTS) && input.affiliation.allianceId !== null) {
       plans.push({
         source: "alliance",
         path: `/alliances/${String(input.affiliation.allianceId)}/contacts/`,
-        skipOnAuthError: true,
       });
     }
     return plans;
@@ -269,21 +275,25 @@ export class EsiDiplomacyClient implements SovereigntySource, ContactsSource, Al
     plans: readonly ContactSourcePlan[],
     accessToken: string,
     cacheKey: string,
-  ): Promise<readonly ContactList[]> {
+  ): Promise<ContactsFetchResult> {
     const results = await Promise.all(
       plans.map((plan) => this.fetchContactSource(plan, accessToken)),
     );
-    const lists = Object.freeze(
-      results.map((r) => r.list).filter((list): list is ContactList => list !== null),
-    );
+    const bySource = new Map(results.map((r) => [r.source, r.outcome]));
+    const result: ContactsFetchResult = Object.freeze({
+      character: bySource.get("character") ?? NOT_REQUESTED_OUTCOME,
+      corporation: bySource.get("corporation") ?? NOT_REQUESTED_OUTCOME,
+      alliance: bySource.get("alliance") ?? NOT_REQUESTED_OUTCOME,
+    });
     const nowMs = this.now().getTime();
     const expiresAtMs = Math.min(...results.map((r) => r.expiresAtMs));
-    if (expiresAtMs > nowMs) {
-      this.contactsCache.set(cacheKey, { value: lists, expiresAtMs });
+    // Do not cache personal auth errors so a refreshed or re-consented token recovers immediately.
+    if (result.character.status !== "forbidden" && expiresAtMs > nowMs) {
+      this.contactsCache.set(cacheKey, { value: result, expiresAtMs });
     } else {
       this.contactsCache.delete(cacheKey);
     }
-    return lists;
+    return result;
   }
 
   private async fetchContactSource(
@@ -293,11 +303,10 @@ export class EsiDiplomacyClient implements SovereigntySource, ContactsSource, Al
     const first = await this.getContactPage(
       `${ESI_BASE_URL}${plan.path}`,
       accessToken,
-      plan.skipOnAuthError,
       plan.source,
     );
-    if (first.skipped) {
-      return { list: null, expiresAtMs: first.expiresAtMs };
+    if (first.forbidden) {
+      return { source: plan.source, outcome: FORBIDDEN_OUTCOME, expiresAtMs: first.expiresAtMs };
     }
 
     let expiresAtMs = first.expiresAtMs;
@@ -308,11 +317,14 @@ export class EsiDiplomacyClient implements SovereigntySource, ContactsSource, Al
       const next = await this.getContactPage(
         `${ESI_BASE_URL}${plan.path}?page=${String(page)}`,
         accessToken,
-        plan.skipOnAuthError,
         plan.source,
       );
-      if (next.skipped) {
-        return { list: null, expiresAtMs: Math.min(expiresAtMs, next.expiresAtMs) };
+      if (next.forbidden) {
+        return {
+          source: plan.source,
+          outcome: FORBIDDEN_OUTCOME,
+          expiresAtMs: Math.min(expiresAtMs, next.expiresAtMs),
+        };
       }
       expiresAtMs = Math.min(expiresAtMs, next.expiresAtMs);
       rawEntries.push(...next.entries);
@@ -331,7 +343,11 @@ export class EsiDiplomacyClient implements SovereigntySource, ContactsSource, Al
     }
 
     return {
-      list: createContactList(plan.source, [...deduped.values()]),
+      source: plan.source,
+      outcome: Object.freeze({
+        status: "loaded",
+        list: createContactList(plan.source, [...deduped.values()]),
+      }),
       expiresAtMs,
     };
   }
@@ -339,27 +355,26 @@ export class EsiDiplomacyClient implements SovereigntySource, ContactsSource, Al
   private async getContactPage(
     url: string,
     accessToken: string,
-    skipOnAuthError: boolean,
     source: StandingSource,
   ): Promise<
-    | { readonly skipped: true; readonly expiresAtMs: number }
+    | { readonly forbidden: true; readonly expiresAtMs: number }
     | {
-        readonly skipped: false;
+        readonly forbidden: false;
         readonly entries: readonly z.infer<typeof esiContactSchema>[];
         readonly headers: Headers;
         readonly expiresAtMs: number;
       }
   > {
     const response = await this.request(url, accessToken);
-    if (skipOnAuthError && (response.status === 401 || response.status === 403)) {
+    if (response.status === 401 || response.status === 403) {
       // Drain/cancel the body so the underlying connection can be reused cleanly.
       await response.body?.cancel();
       // Never log the access token; only the source, URL, and status go to the warning.
       console.warn(
-        `Skipping ${source} contacts: ESI answered ${String(response.status)} at ${url}`,
+        `Contacts source ${source} forbidden: ESI answered ${String(response.status)} at ${url}`,
       );
       return {
-        skipped: true,
+        forbidden: true,
         expiresAtMs: parseExpiresMs(
           response.headers.get("expires"),
           this.now().getTime(),
@@ -369,7 +384,7 @@ export class EsiDiplomacyClient implements SovereigntySource, ContactsSource, Al
     }
     const { json, headers } = await this.readJsonResponse(url, response);
     return {
-      skipped: false,
+      forbidden: false,
       entries: esiContactListSchema.parse(json),
       headers,
       expiresAtMs: parseExpiresMs(
