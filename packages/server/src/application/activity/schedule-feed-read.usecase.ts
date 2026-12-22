@@ -43,7 +43,6 @@ export interface FeedReadScheduleState {
   readonly lastRequestMs: number;
   readonly sequenceAskedMs: number;
   readonly missesMs: readonly number[];
-  readonly pendingUntilMs?: number;
   readonly hasOlder?: boolean;
 }
 
@@ -86,7 +85,6 @@ export function scheduleFeedRead(
       ? (missesMs[missesMs.length - FEED_MISSES_PER_MINUTE] ?? 0) + MINUTE_MS
       : 0;
   const baseNextAllowedAtMs = Math.max(
-    outcome.kind === "idle" ? (previous.pendingUntilMs ?? 0) : 0,
     blockedUntilMs,
     previous.lastRequestMs + FEED_REQUEST_GAP_MS,
     (missesMs.at(-1) ?? 0) + FEED_AFTER_MISS_MS,
@@ -108,7 +106,7 @@ export function scheduleFeedRead(
 
   if (outcome.kind === "rateLimited") {
     return {
-      state: { ...common, lastRequestMs: nowMs, pendingUntilMs: 0 },
+      state: { ...common, lastRequestMs: nowMs },
       nextAllowedAtMs: Math.max(baseNextAllowedAtMs, blockedUntilMs),
       delayMs: Math.min(Math.max(blockedUntilMs - nowMs, 0), FEED_MAX_SLEEP_MS),
       restartAtHead: false,
@@ -118,7 +116,7 @@ export function scheduleFeedRead(
   if (outcome.kind === "failed") {
     if (blockedUntilMs > nowMs) {
       return {
-        state: { ...common, lastRequestMs: nowMs, pendingUntilMs: 0 },
+        state: { ...common, lastRequestMs: nowMs },
         nextAllowedAtMs: Math.max(baseNextAllowedAtMs, blockedUntilMs),
         delayMs: Math.min(blockedUntilMs - nowMs, FEED_MAX_SLEEP_MS),
         restartAtHead: false,
@@ -127,7 +125,7 @@ export function scheduleFeedRead(
     const failures = previous.failures + 1;
     const delayMs = Math.min(FEED_TIP_WAIT_MS * 2 ** (failures - 1), MAX_BACKOFF_MS);
     return {
-      state: { ...common, failures, lastRequestMs: nowMs, pendingUntilMs: 0 },
+      state: { ...common, failures, lastRequestMs: nowMs },
       nextAllowedAtMs: Math.max(baseNextAllowedAtMs, nowMs + delayMs),
       delayMs,
       restartAtHead: false,
@@ -144,7 +142,6 @@ export function scheduleFeedRead(
         skipped: 0,
         failures: 0,
         lastRequestMs: nowMs,
-        pendingUntilMs: 0,
       },
       nextAllowedAtMs: Math.max(baseNextAllowedAtMs, nowMs + delayMs),
       delayMs,
@@ -170,7 +167,6 @@ export function scheduleFeedRead(
         tipRetryAtMs,
         checkHead,
         lastRequestMs: nowMs,
-        pendingUntilMs: 0,
       },
       nextAllowedAtMs: Math.max(baseNextAllowedAtMs, nowMs + FEED_AFTER_MISS_MS),
       delayMs,
@@ -190,7 +186,6 @@ export function scheduleFeedRead(
           tipRetryAtMs: 0,
           checkHead: false,
           lastRequestMs: nowMs,
-          pendingUntilMs: 0,
         },
         nextAllowedAtMs: Math.max(baseNextAllowedAtMs, nowMs + FEED_AFTER_MISS_MS),
         delayMs: FEED_AFTER_MISS_MS,
@@ -211,7 +206,6 @@ export function scheduleFeedRead(
         failures: 0,
         tipRetryAtMs: skipTipRetryAtMs,
         lastRequestMs: nowMs,
-        pendingUntilMs: 0,
       },
       nextAllowedAtMs: Math.max(baseNextAllowedAtMs, nowMs + FEED_AFTER_MISS_MS),
       delayMs,
@@ -219,7 +213,7 @@ export function scheduleFeedRead(
     };
   }
   return {
-    state: { ...common, misses, failures: 0, lastRequestMs: nowMs, pendingUntilMs: 0 },
+    state: { ...common, misses, failures: 0, lastRequestMs: nowMs },
     nextAllowedAtMs: baseNextAllowedAtMs,
     delayMs: Math.min(Math.max(baseNextAllowedAtMs - nowMs, 0), FEED_MAX_SLEEP_MS),
     restartAtHead: false,

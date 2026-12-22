@@ -1,44 +1,34 @@
 import { describe, expect, it, vi } from "vitest";
-import { type FeedReadBudget, type VersionedFeedReadBudget } from "./feed-read-budget.port";
+import type { FeedReadBudget, FeedReadBudgetState } from "./feed-read-budget.port";
 import { FeedSourceError } from "./killmail-feed.port";
 import { ThrottleFeedSource } from "./throttle-feed-source.usecase";
 
 function setup() {
-  let saved: VersionedFeedReadBudget | null = null;
-  let revision = 0;
+  let saved: FeedReadBudgetState | null = null;
   let now = Date.parse("2026-01-01T00:00:00Z");
-  const budget: FeedReadBudget = {
-    load: () => Promise.resolve(saved),
-    compareAndSet: (expected, replacement) => {
-      if ((saved?.revision ?? null) !== expected) return Promise.resolve(false);
-      saved = replacement;
-      return Promise.resolve(true);
-    },
-  };
+  const save = vi.fn((state: FeedReadBudgetState) => {
+    saved = state;
+    return Promise.resolve();
+  });
+  const budget: FeedReadBudget = { load: () => Promise.resolve(saved), save };
   const source = {
     readSequence: vi.fn(() => Promise.resolve(123)),
     readFile: vi.fn(() => Promise.resolve("missing" as const)),
   };
   return {
     budget,
+    save,
     source,
-    reader: () =>
-      new ThrottleFeedSource(
-        source,
-        budget,
-        () => String(++revision),
-        () => now,
-      ),
+    reader: () => new ThrottleFeedSource(source, budget, () => now),
     advance: (ms: number) => (now += ms),
   };
 }
 
 describe("persistent Feed read budget", () => {
-  it("claims one read under overlap, then preserves spacing and sequence across fresh readers", async () => {
-    const { reader, source, advance } = setup();
-    const parallel = await Promise.allSettled([reader().readSequence(), reader().readSequence()]);
-    expect(parallel.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
-    expect(source.readSequence).toHaveBeenCalledTimes(1);
+  it("saves once per read and preserves spacing and sequence across fresh readers", async () => {
+    const { save, reader, source, advance } = setup();
+    await expect(reader().readSequence()).resolves.toBe(123);
+    expect(save).toHaveBeenCalledTimes(1);
     await expect(reader().readFile(123)).rejects.toHaveProperty("retryAtMs");
     advance(500);
     await expect(reader().readFile(123)).resolves.toBe("missing");
@@ -91,67 +81,79 @@ describe("persistent Feed read budget", () => {
   it("never shortens an existing block when a shorter rate-limit response arrives", async () => {
     const { reader, source, budget, advance } = setup();
     const base = Date.parse("2026-01-01T00:00:00Z");
-    await budget.compareAndSet(null, {
-      revision: "initial",
-      state: {
-        lastRequestMs: base - 2 * 60 * 60_000,
-        sequenceAskedMs: 0,
-        missesMs: [],
-        blockedUntilMs: base + 3 * 60 * 60_000,
-        pendingUntilMs: 0,
-      },
+    await budget.save({
+      lastRequestMs: base - 2 * 60 * 60_000,
+      sequenceAskedMs: 0,
+      missesMs: [],
+      blockedUntilMs: base + 3 * 60 * 60_000,
     });
     advance(3 * 60 * 60_000);
     source.readFile.mockRejectedValueOnce(new FeedSourceError("blocked", "rateLimited", 0));
     await expect(reader().readFile(123)).rejects.toMatchObject({ kind: "rateLimited" });
-    expect((await budget.load())?.state.blockedUntilMs).toBe(base + 4 * 60 * 60_000);
+    expect((await budget.load())?.blockedUntilMs).toBe(base + 4 * 60 * 60_000);
   });
 
   it("records a missing head-info response in the miss budget", async () => {
     const { reader, source, budget, advance } = setup();
     source.readSequence.mockRejectedValueOnce(new FeedSourceError("missing", "missing"));
     await expect(reader().readSequence()).rejects.toMatchObject({ kind: "missing" });
-    expect((await budget.load())?.state.missesMs).toHaveLength(1);
+    expect((await budget.load())?.missesMs).toHaveLength(1);
     advance(5_999);
     await expect(reader().readFile(123)).rejects.toHaveProperty("retryAtMs");
     advance(1);
     await expect(reader().readFile(123)).resolves.toBe("missing");
   });
 
-  it("keeps the claim fenced when settling loses the revision after a response", async () => {
-    const { reader, source, budget, advance } = setup();
-    const compareAndSet = budget.compareAndSet.bind(budget);
-    vi.spyOn(budget, "compareAndSet")
-      .mockImplementationOnce(compareAndSet)
-      .mockResolvedValueOnce(false);
-    await expect(reader().readFile(123)).rejects.toThrow("Feed request claim is no longer current");
-    advance(60_000);
+  it.each([
+    ["a failed", new FeedSourceError("no answer", "failed")],
+    ["an unexpected", new Error("not JSON")],
+  ])("reads again in the next run after %s read", async (_, error) => {
+    const { reader, source, advance } = setup();
+    source.readFile.mockRejectedValueOnce(error);
+    await expect(reader().readFile(123)).rejects.toBe(error);
     await expect(reader().readFile(123)).rejects.toHaveProperty("retryAtMs");
-    expect(source.readFile).toHaveBeenCalledTimes(1);
-    expect((await budget.load())?.state.pendingUntilMs).toBeGreaterThan(0);
+    advance(60_000);
+    await expect(reader().readFile(123)).resolves.toBe("missing");
+    expect(source.readFile).toHaveBeenCalledTimes(2);
   });
 
-  it("leaves the durable claim fenced when a crash loses the response bookkeeping", async () => {
-    const { reader, source, budget, advance } = setup();
-    const compareAndSet = budget.compareAndSet.bind(budget);
-    const persist = vi
-      .spyOn(budget, "compareAndSet")
-      .mockImplementationOnce(compareAndSet)
-      .mockRejectedValueOnce(new Error("simulated loss of checkpoint"));
-    await expect(reader().readFile(123)).rejects.toThrow("simulated loss of checkpoint");
-    advance(60_000);
-    await expect(reader().readFile(123)).rejects.toHaveProperty("retryAtMs");
-    expect(source.readFile).toHaveBeenCalledTimes(1);
-    expect((await budget.load())?.state.pendingUntilMs).toBeGreaterThan(0);
-    persist.mockRestore();
+  it("waits five minutes to ask for the sequence again after a failure", async () => {
+    const { reader, source, advance } = setup();
+    source.readSequence.mockRejectedValueOnce(new FeedSourceError("no answer", "failed"));
+    await expect(reader().readSequence()).rejects.toMatchObject({ kind: "failed" });
+    advance(5 * 60_000 - 1);
+    await expect(reader().readSequence()).rejects.toHaveProperty("retryAtMs");
+    advance(1);
+    await expect(reader().readSequence()).resolves.toBe(123);
   });
 
-  it("does not ask upstream when the durable read or claim fails", async () => {
+  it("reads again in the next run when the result could not be saved", async () => {
+    const { reader, source, save, advance } = setup();
+    save.mockRejectedValueOnce(new Error("unavailable"));
+    await expect(reader().readFile(123)).rejects.toThrow("unavailable");
+    advance(60_000);
+    await expect(reader().readFile(123)).resolves.toBe("missing");
+    expect(source.readFile).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts the block from the next answer when the first one could not be saved", async () => {
+    const { reader, source, save, advance } = setup();
+    source.readFile
+      .mockRejectedValueOnce(new FeedSourceError("blocked", "rateLimited", 7_200_000))
+      .mockRejectedValueOnce(new FeedSourceError("blocked", "rateLimited", 7_140_000));
+    save.mockRejectedValueOnce(new Error("unavailable"));
+    await expect(reader().readFile(123)).rejects.toThrow("unavailable");
+    advance(60_000);
+    await expect(reader().readFile(123)).rejects.toMatchObject({ kind: "rateLimited" });
+    advance(7_139_999);
+    await expect(reader().readFile(123)).rejects.toHaveProperty("retryAtMs");
+    expect(source.readFile).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not ask upstream when the saved budget cannot be read", async () => {
     const { reader, source, budget } = setup();
     vi.spyOn(budget, "load").mockRejectedValueOnce(new Error("unavailable"));
     await expect(reader().readSequence()).rejects.toThrow("unavailable");
-    vi.spyOn(budget, "compareAndSet").mockRejectedValueOnce(new Error("ambiguous write"));
-    await expect(reader().readSequence()).rejects.toThrow("ambiguous write");
     expect(source.readSequence).not.toHaveBeenCalled();
   });
 });

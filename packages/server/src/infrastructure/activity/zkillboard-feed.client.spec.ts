@@ -692,4 +692,27 @@ describe("ZkillboardFeedClient HTTP translation", () => {
       retryable,
     });
   });
+
+  it.each([
+    ["a lost connection", () => Promise.reject(new TypeError("fetch failed"))],
+    ["a timeout", () => Promise.reject(new DOMException("timed out", "TimeoutError"))],
+    [
+      "a body that breaks off",
+      () =>
+        Promise.resolve(
+          new Response(
+            new ReadableStream({
+              start: (controller) => {
+                controller.error(new TypeError("terminated"));
+              },
+            }),
+          ),
+        ),
+    ],
+  ])("translates %s into failed, which never skips the file", async (_, fetchFn) => {
+    const client = new ZkillboardFeedClient(fetchFn);
+    const failed = { name: "Error", kind: "failed", retryable: false };
+    await expect(client.readFile(100)).rejects.toMatchObject(failed);
+    await expect(client.readSequence()).rejects.toMatchObject(failed);
+  });
 });

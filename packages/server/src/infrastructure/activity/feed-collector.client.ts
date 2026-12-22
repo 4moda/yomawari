@@ -78,7 +78,7 @@ export async function collectFeed(deps: FeedDependencies, context: FeedContext) 
     };
     const events: { named: NamedKillmail; replay: boolean }[] = [];
     const reader = new RunKillmailFeed(
-      new ThrottleFeedSource(source, deps.budget, randomUUID),
+      new ThrottleFeedSource(source, deps.budget),
       state,
       {
         publish: (_event, _file, named, replay) => {
