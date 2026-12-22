@@ -100,7 +100,10 @@ import {
   GameClientController,
 } from "../presentation/game-client/game-client.controller";
 import { PILOT_PROFILE_SOURCE_TOKEN } from "../application/diplomacy/pilot-profile-source.port";
-import { ANSIBLEX_SOURCE_TOKEN } from "../application/cartography/ansiblex-source.port";
+import {
+  ANSIBLEX_SOURCE_TOKEN,
+  ANSIBLEX_SOVEREIGNTY_SOURCE_TOKEN,
+} from "../application/cartography/ansiblex-source.port";
 import {
   SYNC_ANSIBLEX_USECASE_TOKEN,
   SyncAnsiblexUseCase,
@@ -129,6 +132,9 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(SEARCH_SYSTEMS_USECASE_TOKEN, { useClass: SearchSystemsUseCase });
   container.register(MAP_CONTROLLER_TOKEN, { useClass: MapController });
   container.register(ANSIBLEX_SOURCE_TOKEN, { useClass: EsiAnsiblexClient });
+  container.register(ANSIBLEX_SOVEREIGNTY_SOURCE_TOKEN, {
+    useFactory: (c) => c.resolve(SOVEREIGNTY_SOURCE_TOKEN),
+  });
   container.register(SYNC_ANSIBLEX_USECASE_TOKEN, { useClass: SyncAnsiblexUseCase });
   container.register(JUMP_BRIDGE_CONTROLLER_TOKEN, { useClass: JumpBridgeController });
   container.register(SYSTEM_CONTROLLER_TOKEN, { useClass: SystemController });

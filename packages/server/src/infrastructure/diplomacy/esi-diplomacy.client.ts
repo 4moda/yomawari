@@ -27,7 +27,13 @@ import {
 } from "@yomawari/shared/domain/diplomacy/sovereignty.entity";
 import type { ViewerAffiliation } from "@yomawari/shared/domain/diplomacy/standing-resolver.service";
 import type { StandingSource } from "@yomawari/shared/domain/diplomacy/standing.value";
-import { deleteExpired, ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
+import {
+  deleteExpired,
+  ESI_COMPATIBILITY_DATE,
+  ESI_ORIGIN,
+  ESI_TIMEOUT_MS,
+  ESI_USER_AGENT,
+} from "../esi/esi-defaults.client";
 
 /** Base URL for CCP's EVE Swagger Interface (ESI). */
 export const ESI_BASE_URL = "https://esi.evetech.net/latest";
@@ -46,14 +52,16 @@ const CONTACT_SCOPES = [
 
 const PLAYER_CONTACT_TYPES = new Set<string>(["character", "corporation", "alliance"]);
 
-const sovereigntyEntrySchema = z.object({
-  system_id: z.number().int().positive(),
-  alliance_id: z.number().int().positive().nullable().optional(),
-  corporation_id: z.number().int().positive().nullable().optional(),
-  faction_id: z.number().int().positive().nullable().optional(),
+const ownerIdSchema = z.number().int().positive();
+/** Each claim has exactly one of these keys. Anything else means that ESI changed its answer. */
+const claimSchema = z.union([
+  z.object({ alliance: z.object({ alliance_id: ownerIdSchema, corporation_id: ownerIdSchema }) }),
+  z.object({ faction: z.object({ faction_id: ownerIdSchema }) }),
+  z.object({ unclaimed: z.literal(true) }),
+]);
+const sovereigntySystemsSchema = z.object({
+  solar_systems: z.array(z.object({ solar_system_id: ownerIdSchema, claim: claimSchema })),
 });
-
-const sovereigntyMapSchema = z.array(sovereigntyEntrySchema);
 
 const allianceSchema = z.object({ name: z.string().min(1), ticker: z.string().min(1) });
 
@@ -209,15 +217,15 @@ export class EsiDiplomacyClient implements SovereigntySource, ContactsSource, Al
   }
 
   private async loadSovereigntyMap(): Promise<readonly Sovereignty[]> {
-    const { json, headers } = await this.getJson(`${ESI_BASE_URL}/sovereignty/map/`);
-    const entries = sovereigntyMapSchema.parse(json);
+    const { json, headers } = await this.getJson(`${ESI_ORIGIN}/sovereignty/systems`);
+    const { solar_systems: entries } = sovereigntySystemsSchema.parse(json);
     const value = Object.freeze(
-      entries.map((entry) =>
+      entries.map(({ solar_system_id, claim }) =>
         createSovereignty({
-          systemId: entry.system_id,
-          allianceId: entry.alliance_id ?? null,
-          corporationId: entry.corporation_id ?? null,
-          factionId: entry.faction_id ?? null,
+          systemId: solar_system_id,
+          allianceId: "alliance" in claim ? claim.alliance.alliance_id : null,
+          corporationId: "alliance" in claim ? claim.alliance.corporation_id : null,
+          factionId: "faction" in claim ? claim.faction.faction_id : null,
         }),
       ),
     );
@@ -406,6 +414,8 @@ export class EsiDiplomacyClient implements SovereigntySource, ContactsSource, Al
       Accept: "application/json",
       "User-Agent": ESI_USER_AGENT,
     };
+    // `/latest` routes keep their own version.
+    if (!url.startsWith(ESI_BASE_URL)) headers["X-Compatibility-Date"] = ESI_COMPATIBILITY_DATE;
     if (accessToken !== undefined) {
       headers.Authorization = `Bearer ${accessToken}`;
     }

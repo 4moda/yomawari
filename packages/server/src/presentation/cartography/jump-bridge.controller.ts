@@ -1,6 +1,9 @@
 import { apiError, isApiErrorResponse, type ApiErrorResponse } from "@yomawari/shared/api-error";
 import type { JumpBridgePairInput, JumpBridgesResponse } from "@yomawari/shared/jump-bridges";
-import { ANSIBLEX_SCOPES } from "../../application/cartography/ansiblex-source.port";
+import {
+  ANSIBLEX_SCOPES,
+  AnsiblexSourceError,
+} from "../../application/cartography/ansiblex-source.port";
 import {
   SYNC_ANSIBLEX_USECASE_TOKEN,
   type SyncAnsiblexUseCase,
@@ -65,7 +68,13 @@ export class JumpBridgeController {
       return result === "sessionEnded"
         ? apiError("unauthorized", "Login required")
         : toResponse(result);
-    } catch {
+    } catch (error) {
+      // Codes only: an ESI message can hold the character or structure ID.
+      const cause =
+        error instanceof AnsiblexSourceError
+          ? `stage=${error.stage}, reason=${error.reason}`
+          : `stage=resolve_or_save, reason=${error instanceof Error ? error.name : "unknown"}`;
+      console.warn(`Ansiblex sync failed (event=ansiblex_sync_failed, ${cause})`);
       return apiError("unavailable", "Ansiblex sync could not verify the results");
     }
   }

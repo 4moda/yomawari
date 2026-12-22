@@ -13,7 +13,7 @@ import { GetViewerRelationsUseCase } from "../../application/diplomacy/get-viewe
 import { SOVEREIGNTY_SOURCE_TOKEN } from "../../application/diplomacy/sovereignty-source.port";
 import { createContactList } from "@yomawari/shared/domain/diplomacy/contact-list.entity";
 import { createSovereignty } from "@yomawari/shared/domain/diplomacy/sovereignty.entity";
-import { ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
+import { ESI_COMPATIBILITY_DATE, ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
 import {
   ESI_BASE_URL,
   ESI_CONTACTS_MAX_PAGES,
@@ -34,12 +34,19 @@ function jsonResponse(
   });
 }
 
+/** The body of ESI `GET /sovereignty/systems`. */
+function systems(...entries: readonly (readonly [number, unknown])[]) {
+  return { solar_systems: entries.map(([solar_system_id, claim]) => ({ solar_system_id, claim })) };
+}
+const held = (alliance_id: number) =>
+  [30004759, { alliance: { alliance_id, corporation_id: 98000001 } }] as const;
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
 describe("EsiDiplomacyClient.fetchSovereigntyMap", () => {
-  it("fetches /sovereignty/map/, validates and translates entries, and caches until Expires", async () => {
+  it("fetches /sovereignty/systems, validates and translates entries, and caches until Expires", async () => {
     const timeoutController = new AbortController();
     const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeoutController.signal);
     let now = new Date(BASE_TIME);
@@ -47,16 +54,12 @@ describe("EsiDiplomacyClient.fetchSovereigntyMap", () => {
     const fetchFn = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
-        jsonResponse(
-          [
-            { system_id: 30000142, faction_id: 500001 },
-            { system_id: 30004759, alliance_id: 99000001, corporation_id: 98000001 },
-          ],
-          { headers: { Expires: expires } },
-        ),
+        jsonResponse(systems([30000142, { faction: { faction_id: 500001 } }], held(99000001)), {
+          headers: { Expires: expires },
+        }),
       )
       .mockResolvedValueOnce(
-        jsonResponse([{ system_id: 30004759, alliance_id: 99000002 }], {
+        jsonResponse(systems(held(99000002)), {
           headers: { Expires: new Date(BASE_TIME.getTime() + 30 * 60 * 1000).toUTCString() },
         }),
       );
@@ -79,7 +82,7 @@ describe("EsiDiplomacyClient.fetchSovereigntyMap", () => {
     ]);
 
     const [url, init] = fetchFn.mock.calls[0] ?? [];
-    expect(url).toBe(`${ESI_BASE_URL}/sovereignty/map/`);
+    expect(url).toBe("https://esi.evetech.net/sovereignty/systems");
     expect(init?.method).toBe("GET");
     expect(timeoutSpy).toHaveBeenCalledExactlyOnceWith(ESI_TIMEOUT_MS);
     expect(init?.signal).toBe(timeoutController.signal);
@@ -87,6 +90,7 @@ describe("EsiDiplomacyClient.fetchSovereigntyMap", () => {
     expect(headers.get("User-Agent")).toBe(ESI_USER_AGENT);
     expect(headers.get("Accept")).toBe("application/json");
     expect(headers.has("authorization")).toBe(false);
+    expect(headers.get("X-Compatibility-Date")).toBe(ESI_COMPATIBILITY_DATE);
 
     // Before Expires -> cached.
     now = new Date(BASE_TIME.getTime() + 10 * 60 * 1000 - 1);
@@ -114,7 +118,7 @@ describe("EsiDiplomacyClient.fetchSovereigntyMap", () => {
 
     const p1 = client.fetchSovereigntyMap();
     const p2 = client.fetchSovereigntyMap();
-    resolveFetch(jsonResponse([{ system_id: 30000142 }]));
+    resolveFetch(jsonResponse(systems([30000142, { unclaimed: true }])));
 
     const [r1, r2] = await Promise.all([p1, p2]);
     expect(fetchFn).toHaveBeenCalledTimes(1);
@@ -132,11 +136,15 @@ describe("EsiDiplomacyClient.fetchSovereigntyMap", () => {
     const fetchFn = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
-        jsonResponse([{ system_id: 30000142 }], { headers: { Expires: pastExpires } }),
+        jsonResponse(systems([30000142, { unclaimed: true }]), {
+          headers: { Expires: pastExpires },
+        }),
       )
-      .mockResolvedValueOnce(jsonResponse([{ system_id: 30000142 }], { headers: { Expires: "0" } }))
       .mockResolvedValueOnce(
-        jsonResponse([{ system_id: 30004759 }], { headers: { Expires: "not-a-date" } }),
+        jsonResponse(systems([30000142, { unclaimed: true }]), { headers: { Expires: "0" } }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(systems(held(99000001)), { headers: { Expires: "not-a-date" } }),
       );
     const client = new EsiDiplomacyClient(fetchFn, () => now);
 
@@ -155,13 +163,13 @@ describe("EsiDiplomacyClient.fetchSovereigntyMap", () => {
     const fetchFn = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ error: "Service unavailable" }, { status: 503 }))
-      .mockResolvedValueOnce(jsonResponse([{ system_id: "not-a-number" }]))
-      .mockResolvedValueOnce(jsonResponse([{ system_id: 30000142 }]));
+      .mockResolvedValueOnce(jsonResponse(systems([30000142, { renamed: true }])))
+      .mockResolvedValueOnce(jsonResponse(systems([30000142, { unclaimed: true }])));
     const client = new EsiDiplomacyClient(fetchFn, () => BASE_TIME);
 
     await expect(client.fetchSovereigntyMap()).rejects.toThrow(
       new EsiDiplomacyError(
-        `ESI answered 503 (Service unavailable) at ${ESI_BASE_URL}/sovereignty/map/`,
+        `ESI answered 503 (Service unavailable) at https://esi.evetech.net/sovereignty/systems`,
         503,
       ),
     );
