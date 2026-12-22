@@ -116,6 +116,26 @@ describe("createLocalAccountAuthController", () => {
     } finally {
       warn.mockRestore();
     }
+
+    h.session.completeLogin.mockResolvedValueOnce(null);
+    expect(
+      await h.auth.callback({ code: "ok", state: "st1" }, { login: "a.b.c", session: "s1" }),
+    ).toEqual({
+      redirect: WEB_URL + "/?login=failed",
+      session: null,
+    });
+    expect(h.session.completeLogin).toHaveBeenLastCalledWith({
+      code: "ok",
+      state: "st1",
+      pending: null,
+      oldSessionSecret: "s1",
+    });
+  });
+
+  it("revokes sessions on logout", async () => {
+    const h = makeController();
+    await h.auth.logout({ login: undefined, session: "s1" });
+    expect(h.session.revokeSession).toHaveBeenCalledWith("s1");
   });
 
   it("includes enabled capability flags only for active sessions and clears stale cookies", async () => {
@@ -186,5 +206,18 @@ describe("createLocalAccountAuthController", () => {
       activeCharacterId: A,
       characters: [{ characterId: A, characterName: "Synthetic A" }],
     });
+    expect(
+      await h.roster.hasBinding({
+        id: SESSION_1,
+        characterId: A,
+        characterName: "Synthetic A",
+        scopes: [],
+        createdAt: new Date(0),
+        expiresAt: new Date(1000),
+      }),
+    ).toBe(true);
+    expect(h.session.hasBinding).toHaveBeenCalledWith(SESSION_1);
+    await h.roster.revoke(SESSION_1);
+    expect(h.session.revokeById).toHaveBeenCalledWith(SESSION_1);
   });
 });

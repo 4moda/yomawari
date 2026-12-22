@@ -138,7 +138,7 @@ export function createLocalAccountCore(
     auth,
     settingsStore
       ? {
-          handlers: localAccountSettings(settingsStore, localSession.current),
+          handlers: localAccountSettings(settingsStore, (secret) => localSession.current(secret)),
           localAccount: true,
         }
       : null,
@@ -161,10 +161,11 @@ export function createLocalAccountCore(
   const routes = createLocalAccountRoutes<LocalAccountSelection, EsiAccessToken>({
     sessionName: session.sessionName,
     sessionRoutes: session.protect(session.routes),
-    current: localSession.current,
-    stillCurrent: localSession.stillCurrent,
-    isSameAccountSession: localSession.isSameAccountSession,
-    selectCharacter: localSession.selectCharacter,
+    current: (secret) => localSession.current(secret),
+    stillCurrent: (before) => localSession.stillCurrent(before),
+    isSameAccountSession: (before, after) => localSession.isSameAccountSession(before, after),
+    selectCharacter: (selection, characterId, generation) =>
+      localSession.selectCharacter(selection, characterId, generation),
     location: {
       refreshToken: (before) => tokens.refresh(before, before.characterId),
       read: (token) => location.execute(token),

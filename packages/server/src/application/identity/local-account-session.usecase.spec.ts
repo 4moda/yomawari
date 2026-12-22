@@ -3,6 +3,9 @@ import { toAccountId } from "@yomawari/shared/domain/identity/account.entity";
 import { toSessionId } from "@yomawari/shared/domain/identity/session.entity";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
+import { AUTO_ANSIBLEX_MEMBERS_MAX } from "@yomawari/shared/jump-bridges";
+import type { CharacterAnsiblexEvidence } from "@yomawari/shared/auth";
+import type { AccountGrantKey } from "./account-grant-repository.port";
 import type { EveSso } from "./eve-sso.port";
 import {
   createLocalAccountSession,
@@ -70,10 +73,10 @@ function makeFixture(characterIds = [A, B]) {
     Promise.resolve(characterId === A ? "Synthetic A" : "Synthetic B"),
   );
   const store: LocalAccountSessionStore = {
-    selection: vi.fn((id) =>
+    selection: vi.fn<LocalAccountSessionStore["selection"]>((id) =>
       Promise.resolve(currentSelection?.sessionId === id ? currentSelection : null),
     ),
-    isSelectionCurrent: vi.fn((expected) =>
+    isSelectionCurrent: vi.fn<LocalAccountSessionStore["isSelectionCurrent"]>((expected) =>
       Promise.resolve(
         currentSelection !== null &&
           currentSelection.sessionId === expected.sessionId &&
@@ -86,7 +89,9 @@ function makeFixture(characterIds = [A, B]) {
     select,
     accountOf,
     memberName,
-    isGrantAuthorized: vi.fn(() => Promise.resolve(true)),
+    isGrantAuthorized: vi.fn<LocalAccountSessionStore["isGrantAuthorized"]>(() =>
+      Promise.resolve(true),
+    ),
   };
   const getAccount = vi.fn(() =>
     Promise.resolve<{ id: typeof ACCOUNT_A; characterIds: typeof characterIds } | null>({
@@ -95,14 +100,13 @@ function makeFixture(characterIds = [A, B]) {
     }),
   );
   const accounts = { get: getAccount };
-  const grants = {
-    metadata: vi.fn(() =>
-      Promise.resolve<{ revision: string; scopes: readonly string[] } | null>({
-        revision: "rev-1",
-        scopes: ["read_location", "read_online"],
-      }),
-    ),
-  };
+  const grantMetadata = vi.fn((_key: AccountGrantKey) =>
+    Promise.resolve<{ revision: string; scopes: readonly string[] } | null>({
+      revision: "rev-1",
+      scopes: ["read_location", "read_online"],
+    }),
+  );
+  const grants = { metadata: grantMetadata };
   const initializeAccount = vi.fn(() => undefined);
   const usecase = createLocalAccountSession({
     sso,
@@ -122,7 +126,7 @@ function makeFixture(characterIds = [A, B]) {
     accountOf,
     memberName,
     getAccount,
-    grants,
+    grantMetadata,
     initializeAccount,
     setSelection(next: LocalAccountSelection | null) {
       currentSelection = next;
@@ -243,7 +247,9 @@ describe("createLocalAccountSession", () => {
 
     f.getAccount.mockResolvedValueOnce({
       id: ACCOUNT_A,
-      characterIds: Array.from({ length: 100 }, (_, index) => toCharacterId(index + 1)),
+      characterIds: Array.from({ length: AUTO_ANSIBLEX_MEMBERS_MAX + 1 }, (_, index) =>
+        toCharacterId(index + 1),
+      ),
     });
     expect(await f.usecase.readAutoAnsiblexStatus(selection(), deps)).toEqual({
       kind: "unavailable",
@@ -251,13 +257,21 @@ describe("createLocalAccountSession", () => {
 
     f.accountOf.mockResolvedValueOnce(null);
     expect(await f.usecase.readAutoAnsiblexStatus(selection(), deps)).toEqual({ kind: "ended" });
+
+    f.accountOf.mockResolvedValueOnce(toAccountId("acct-b"));
+    expect(await f.usecase.readAutoAnsiblexStatus(selection(), deps)).toEqual({ kind: "ended" });
   });
 
   it("filters online roster markers safely and refuses accounts above MAX_ONLINE_ROSTER", async () => {
     const f = makeFixture();
+    const hasRequiredScopes = (scopes: readonly string[]) =>
+      scopes.includes("read_location") && scopes.includes("read_online");
     const isOnline = vi.fn((characterId: typeof A) => Promise.resolve(characterId === A));
     const readLocation = vi.fn(() =>
-      Promise.resolve({ status: "located" as const, systemId: WEST }),
+      Promise.resolve<
+        | { readonly status: "located"; readonly systemId: typeof WEST }
+        | { readonly status: "scopeMissing" }
+      >({ status: "located", systemId: WEST }),
     );
     const refreshToken = vi.fn((_before: LocalAccountSelection, characterId: typeof A) =>
       Promise.resolve({
@@ -266,7 +280,9 @@ describe("createLocalAccountSession", () => {
         scopes: ["read_location", "read_online"],
       }),
     );
-    const readEvidence = vi.fn(() => Promise.reject(new Error("corrupt saved bridges")));
+    const readEvidence = vi.fn<
+      (characterId: typeof A) => Promise<CharacterAnsiblexEvidence | undefined>
+    >(() => Promise.reject(new Error("corrupt saved bridges")));
 
     const result = await f.usecase.readOnlineRosterLocations(
       selection(),
@@ -275,8 +291,7 @@ describe("createLocalAccountSession", () => {
         isOnline,
         readLocation,
         refreshToken,
-        hasRequiredScopes: (scopes) =>
-          scopes.includes("read_location") && scopes.includes("read_online"),
+        hasRequiredScopes,
         hasMarkerSystem: (systemId) => systemId === WEST,
         readEvidence,
       },
@@ -288,9 +303,105 @@ describe("createLocalAccountSession", () => {
       ]);
     }
 
+    // Valid evidence attaches `ansiblex`, and a throwing member does not hide another marker.
+    const evidence: CharacterAnsiblexEvidence = {
+      lastVerifiedSyncAtMs: 5_000,
+      bridges: [{ from: WEST, to: EAST }],
+    };
+    isOnline.mockImplementation((characterId) =>
+      characterId === B ? Promise.reject(new Error("esi error")) : Promise.resolve(true),
+    );
+    readEvidence.mockResolvedValueOnce(evidence);
+    const withEvidence = await f.usecase.readOnlineRosterLocations(
+      selection(),
+      () => Promise.resolve(true),
+      {
+        isOnline,
+        readLocation,
+        refreshToken,
+        hasRequiredScopes,
+        hasMarkerSystem: (systemId) => systemId === WEST,
+        readEvidence,
+      },
+    );
+    expect(withEvidence.kind).toBe("ok");
+    if (withEvidence.kind === "ok") {
+      expect(withEvidence.body.markers).toEqual([
+        { characterId: A, characterName: "Synthetic A", systemId: WEST, ansiblex: evidence },
+      ]);
+    }
+
+    // Missing grant metadata or narrowed scopes skip refreshToken entirely.
+    f.grantMetadata.mockImplementation(({ characterId }) =>
+      Promise.resolve(characterId === A ? null : { revision: "rev-1", scopes: ["read_location"] }),
+    );
+    refreshToken.mockClear();
+    const skipped = await f.usecase.readOnlineRosterLocations(
+      selection(),
+      () => Promise.resolve(true),
+      {
+        isOnline: () => Promise.resolve(true),
+        readLocation,
+        refreshToken,
+        hasRequiredScopes,
+        hasMarkerSystem: () => true,
+      },
+    );
+    expect(skipped.kind).toBe("ok");
+    if (skipped.kind === "ok") expect(skipped.body.markers).toEqual([]);
+    expect(refreshToken).not.toHaveBeenCalled();
+
+    // Second grant metadata check failing mid-read omits the marker.
+    let aMetaCalls = 0;
+    f.grantMetadata.mockImplementation(({ characterId }) => {
+      if (characterId === B) return Promise.resolve(null);
+      aMetaCalls += 1;
+      return Promise.resolve(
+        aMetaCalls === 1 ? { revision: "rev-1", scopes: ["read_location", "read_online"] } : null,
+      );
+    });
+    const revokedMidRead = await f.usecase.readOnlineRosterLocations(
+      selection(),
+      () => Promise.resolve(true),
+      {
+        isOnline: () => Promise.resolve(true),
+        readLocation,
+        refreshToken,
+        hasRequiredScopes,
+        hasMarkerSystem: () => true,
+      },
+    );
+    expect(revokedMidRead.kind).toBe("ok");
+    if (revokedMidRead.kind === "ok") expect(revokedMidRead.body.markers).toEqual([]);
+
+    // scopeMissing and systems outside markerSystems are excluded.
+    f.grantMetadata.mockResolvedValue({
+      revision: "rev-1",
+      scopes: ["read_location", "read_online"],
+    });
+    readLocation.mockResolvedValueOnce({ status: "scopeMissing" });
+    readLocation.mockResolvedValueOnce({ status: "located", systemId: EAST });
+    const excluded = await f.usecase.readOnlineRosterLocations(
+      selection(),
+      () => Promise.resolve(true),
+      {
+        isOnline: () => Promise.resolve(true),
+        readLocation,
+        refreshToken,
+        hasRequiredScopes,
+        hasMarkerSystem: (systemId) => systemId === WEST,
+      },
+    );
+    expect(excluded.kind).toBe("ok");
+    if (excluded.kind === "ok") expect(excluded.body.markers).toEqual([]);
+
+    // Oversized account (must include active character A so it hits tooLarge instead of ended).
     f.getAccount.mockResolvedValueOnce({
       id: ACCOUNT_A,
-      characterIds: Array.from({ length: MAX_ONLINE_ROSTER + 1 }, (_, i) => toCharacterId(i + 1)),
+      characterIds: [
+        A,
+        ...Array.from({ length: MAX_ONLINE_ROSTER }, (_, i) => toCharacterId(200 + i)),
+      ],
     });
     refreshToken.mockClear();
     expect(
@@ -304,6 +415,8 @@ describe("createLocalAccountSession", () => {
     ).toEqual({ kind: "tooLarge" });
     expect(refreshToken).not.toHaveBeenCalled();
 
+    // Session ending mid-read skips location read and returns ended.
+    readLocation.mockClear();
     expect(
       await f.usecase.readOnlineRosterLocations(selection(), () => Promise.resolve(false), {
         isOnline: () => Promise.resolve(true),
@@ -313,5 +426,6 @@ describe("createLocalAccountSession", () => {
         hasMarkerSystem: () => true,
       }),
     ).toEqual({ kind: "ended" });
+    expect(readLocation).not.toHaveBeenCalled();
   });
 });

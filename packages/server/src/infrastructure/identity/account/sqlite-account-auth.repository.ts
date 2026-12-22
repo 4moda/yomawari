@@ -20,6 +20,11 @@ import type {
   AddCharacterIntentStore,
 } from "../../../application/identity/add-character-intent.port";
 import type { SsoLogin } from "../../../application/identity/eve-sso.port";
+import type {
+  LocalAccountSelection,
+  LocalAccountSelectionResult,
+  LocalAccountSessionStore,
+} from "../../../application/identity/local-account-session.usecase";
 import type { RefreshTokenProtector } from "../../../application/identity/refresh-token-protector.port";
 import { ensureSqliteAccountGrantTable } from "./sqlite-account-grant.loader";
 import { SqliteAccountRepository } from "./sqlite-account.repository";
@@ -29,22 +34,18 @@ const expiry = z.number().int();
 const text = z.string().min(1);
 const ownerProof = text.regex(/^\S+$/);
 
-export interface LocalAccountSelection extends AccountSessionBinding {
-  readonly characterId: CharacterId;
-  readonly characterName: string;
-  readonly scopes: readonly string[];
-  readonly generation: number;
-  readonly createdAtMs: number;
-  readonly expiresAtMs: number;
-}
-
-export type LocalSelectionResult = "selected" | "stale" | "unavailable" | "ended";
+export type { LocalAccountSelection };
+export type LocalSelectionResult = LocalAccountSelectionResult;
 
 /** The PKCE verifier stays local until consumed or pruned. Refresh-token protection is supplied
  * explicitly, as for legacy local sessions; this adapter never silently falls back.
  */
 export class SqliteAccountAuthRepository
-  implements AccountSessionReader, AddCharacterIntentStore, AddCharacterCommitter
+  implements
+    AccountSessionReader,
+    AddCharacterIntentStore,
+    AddCharacterCommitter,
+    LocalAccountSessionStore
 {
   private readonly accounts: SqliteAccountRepository;
 

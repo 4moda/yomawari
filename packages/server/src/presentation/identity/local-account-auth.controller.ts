@@ -61,21 +61,6 @@ export function createLocalAccountAuthController({
   readonly roster: LocalAccountRoster;
 } {
   const rootUrl = () => new URL("/", webUrl);
-  const activeFlags = {
-    ...(capabilities.sharedSettingsAvailable ? { sharedSettingsAvailable: true as const } : {}),
-    ...(capabilities.staticUniverseMapAvailable
-      ? { staticUniverseMapAvailable: true as const }
-      : {}),
-    ...(capabilities.onlineRosterLocationsAvailable
-      ? { onlineRosterLocationsAvailable: true as const }
-      : {}),
-    ...(capabilities.browserIntelAvailable ? { browserIntelAvailable: true as const } : {}),
-    ...(capabilities.latestSnapshotAvailable ? { latestSnapshotAvailable: true as const } : {}),
-    ...(capabilities.characterAnsiblexAvailable
-      ? { characterAnsiblexAvailable: true as const }
-      : {}),
-    ...(capabilities.autoAnsiblexAvailable ? { autoAnsiblexAvailable: true as const } : {}),
-  };
 
   const roster: LocalAccountRoster = {
     redirectAfterAdd(success) {
@@ -129,7 +114,7 @@ export function createLocalAccountAuthController({
             ? {
                 rosterAvailable: true as const,
                 selectionGeneration: selected.generation,
-                ...activeFlags,
+                ...capabilities,
               }
             : {}),
           session:
