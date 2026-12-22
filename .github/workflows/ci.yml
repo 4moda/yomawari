@@ -250,14 +250,11 @@ jobs:
         run: |
           set -euo pipefail
           command -v shellcheck >/dev/null
-          # deploy.yml currently has pre-existing shellcheck findings (lines 740, 906, 1283, 1473)
-          # tracked as a follow-up after #487 merges. Keep actionlint syntax/expression checks on
-          # deploy.yml and run full actionlint + shellcheck on all other workflows.
           "$RUNNER_TEMP/actionlint/actionlint" \
             .github/workflows/ci.yml \
+            .github/workflows/deploy.yml \
             .github/workflows/tag-main-snapshot.yml \
             .github/workflows/windows-installer.yml
-          "$RUNNER_TEMP/actionlint/actionlint" -shellcheck= .github/workflows/deploy.yml
 
       - name: Lint composite action scripts with shellcheck
         run: |
