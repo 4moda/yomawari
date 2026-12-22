@@ -60,7 +60,7 @@ export class ZkillboardFeedClient implements FeedSource {
       method: "GET",
       headers: { Accept: "application/json", "User-Agent": ZKILLBOARD_USER_AGENT },
       signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    }).catch(connectionFailed);
     if (response.status === 404) return null;
     if (!response.ok) {
       if (response.status === 403 || response.status === 429) {
@@ -77,8 +77,14 @@ export class ZkillboardFeedClient implements FeedSource {
         response.status >= 500,
       );
     }
-    return response.text();
+    return response.text().catch(connectionFailed);
   }
+}
+
+/** Not `retryable`: that counts towards skipping the file, and an outage must not skip killmails. */
+function connectionFailed(cause: unknown): never {
+  const reason = cause instanceof Error ? cause.message : String(cause);
+  throw new FeedSourceError(`zKillboard did not answer the live feed: ${reason}`, "failed");
 }
 
 function parseRetryAfterMs(header: string | null): number {
