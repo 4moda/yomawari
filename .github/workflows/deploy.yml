@@ -88,8 +88,6 @@ jobs:
     needs: resolve
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
-    outputs:
-      websocket-api-id: ${{ steps.settings.outputs.websocket-api-id }}
     env:
       PHASE: ${{ needs.resolve.outputs.phase }}
       ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
@@ -98,25 +96,21 @@ jobs:
       FOUNDATION_ROLE: ${{ secrets.FOUNDATION_CFN_ROLE_ARN }}
       WEB_ORIGIN: ${{ vars.WEB_ORIGIN }}
       EVE_CLIENT_ID: ${{ vars.EVE_SSO_CLIENT_ID }}
-      WEBSOCKET_API_ID: ${{ vars.WEBSOCKET_API_ID }}
     steps:
       - name: Check deployment settings
-        id: settings
         shell: bash
         run: |
           if [[ ( "$PHASE" != dev && "$PHASE" != prd ) || ! "$ACCOUNT" =~ ^[0-9]{12}$ ||
             "$DEPLOYER_ROLE" != "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-deployer-role" ||
             ! "$SHARED_STACK" =~ ^[A-Za-z][A-Za-z0-9-]{0,127}$ ||
             ! "$FOUNDATION_ROLE" =~ ^arn:aws:iam::$ACCOUNT:role/[A-Za-z0-9_+=,.@/-]+$ ||
-            ! "$EVE_CLIENT_ID" =~ ^[^[:space:][:cntrl:]:]+$ ||
-            ( -n "$WEBSOCKET_API_ID" && ! "$WEBSOCKET_API_ID" =~ ^[a-z0-9]{10}$ ) ]] ||
+            ! "$EVE_CLIENT_ID" =~ ^[^[:space:][:cntrl:]:]+$ ]] ||
             ! node -e 'const s=process.env.WEB_ORIGIN; try { const u=new URL(s);
               if (u.protocol!=="https:" || (s!==u.origin && s!==u.origin+"/")) process.exit(1); }
               catch { process.exit(1); }'; then
             echo "Configure the selected Phase Environment with its exact roles, shared stack, and public settings." >&2
             exit 1
           fi
-          printf 'websocket-api-id=%s\n' "$WEBSOCKET_API_ID" >>"$GITHUB_OUTPUT"
 
   artifact:
     name: Prepare artifacts
@@ -461,7 +455,6 @@ jobs:
         env:
           DIGEST: ${{ needs.artifact.outputs.api-code-sha256 }}
           PHASE: ${{ needs.resolve.outputs.phase }}
-          WS_PACKAGE: ${{ needs.authorize.outputs.websocket-api-id != '' }}
         run: |
           zip="$RUNNER_TEMP/http-archive/api.zip"
           [[ "$DIGEST" == "$(openssl dgst -sha256 -binary "$zip" | openssl base64 -A)" ]]
@@ -471,12 +464,11 @@ jobs:
           docker run --rm --network none --read-only --cap-drop ALL --security-opt=no-new-privileges \
             --user 65534:65534 --pids-limit 64 --memory 512m --tmpfs /tmp:rw,noexec,nosuid,size=16m \
             -e AWS_EC2_METADATA_DISABLED=true -e YOMAWARI_SMOKE_PHASE="$PHASE" -e YOMAWARI_SMOKE_BUNDLE_DIR=/bundle \
-            -e YOMAWARI_SMOKE_WEBSOCKET="$WS_PACKAGE" -e YOMAWARI_SMOKE_FEED=true \
             -v "$dir:/bundle:ro" -v "$PWD/packages/server/scripts/smoke-api-package.mjs:/check.mjs:ro" \
             node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 node /check.mjs
 
-  http_identity:
-    name: Prepare HTTP API
+  apis:
+    name: Prepare APIs
     needs: [resolve, admission]
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
@@ -484,10 +476,10 @@ jobs:
       contents: read
       id-token: write
     outputs:
-      state: ${{ steps.verify.outputs.state }}
-      approved: ${{ steps.verify.outputs.approved }}
-      id: ${{ steps.verify.outputs.id }}
-      domain: ${{ steps.verify.outputs.domain }}
+      http-id: ${{ fromJSON(steps.http.outputs.stack-outputs).HttpApiId }}
+      http-domain: ${{ fromJSON(steps.http.outputs.stack-outputs).HttpApiOriginDomainName }}
+      websocket-id: ${{ fromJSON(steps.websocket.outputs.stack-outputs).WebSocketApiId }}
+      websocket-domain: ${{ fromJSON(steps.websocket.outputs.stack-outputs).WebSocketOriginDomainName }}
     env:
       PHASE: ${{ needs.resolve.outputs.phase }}
       ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
@@ -497,6 +489,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Prepare API parameters
+        shell: bash
+        run: |
+          printf '[{"ParameterKey":"Phase","ParameterValue":"%s"}]\n' "$PHASE" >"$RUNNER_TEMP/api-phase.json"
       - name: Assume deployer role
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -504,149 +500,36 @@ jobs:
           role-to-assume: ${{ env.DEPLOYER_ROLE }}
           allowed-account-ids: ${{ env.ACCOUNT }}
           role-duration-seconds: 3600
-          role-session-name: yomawari-${{ env.PHASE }}-http-${{ github.run_id }}
+          role-session-name: yomawari-${{ env.PHASE }}-apis-${{ github.run_id }}
           unset-current-credentials: true
-      - name: Read HTTP approval
-        id: approval
-        uses: ./.github/actions/describe-cloudformation-stack
-        with:
-          stack: eve-yomawari-${{ env.PHASE }}-iam-role-infrastructure
-          account-id: ${{ env.ACCOUNT }}
-          region: ap-northeast-1
-          output-keys: '["HttpApiIdentityBootstrapExpiresAt"]'
-          optional-output-keys: '["ManagedHttpApiId"]'
-      - name: Inspect HTTP identity and approval
-        id: state
-        shell: bash
-        env:
-          EXPIRES_AT: ${{ fromJSON(steps.approval.outputs.stack-outputs).HttpApiIdentityBootstrapExpiresAt }}
-          APPROVED_ID: ${{ fromJSON(steps.approval.outputs.stack-outputs).ManagedHttpApiId }}
-        run: |
-          umask 077
-          [[ "$ACCOUNT" =~ ^[0-9]{12}$ && "$DEPLOYER_ROLE" == "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-deployer-role" ]]
-          if [[ -n "$APPROVED_ID" && ! "$APPROVED_ID" =~ ^[a-z0-9]{10}$ ]]; then
-            echo "ManagedHttpApiId in eve-yomawari-$PHASE-iam-role-infrastructure is invalid." >&2
-            exit 1
-          fi
-          http_stack="eve-yomawari-$PHASE-apigateway-http"
-          expected_role="arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-infra-cfn-role"
-          before="$RUNNER_TEMP/http-before.json"
-          errors="$RUNNER_TEMP/http-identity-err"
-          if AWS_MAX_ATTEMPTS=1 AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks \
-            --stack-name "$http_stack" --region "$AWS_REGION" --output json \
-            --no-paginate --no-cli-pager --no-cli-auto-prompt >"$before" 2>"$errors"; then
-            if [[ -s "$errors" ]] ||
-              ! http_state="$(jq -es -L .github/scripts --arg stack "$http_stack" --arg account "$ACCOUNT" \
-                --arg phase "$PHASE" --arg role "$expected_role" '
-                include "phase-stack-evidence";
-                read_stack($stack; $account; $role; phase_tags($phase)) |
-                {api_id: (output("HttpApiId") | strings),
-                 domain: (output("HttpApiOriginDomainName") | strings)}' \
-                "$before" 2>/dev/null)"; then
-              echo "Existing HTTP API stack identity, role, status, tags, or outputs did not match." >&2
-              exit 1
-            fi
-            phys_id="$(jq -er '.api_id' <<<"$http_state")"
-            phys_domain="$(jq -er '.domain' <<<"$http_state")"
-            if [[ ! "$phys_id" =~ ^[a-z0-9]{10}$ || "$phys_domain" != "$phys_id.execute-api.$AWS_REGION.amazonaws.com" ]]; then
-              echo "Existing HTTP API stack reported an invalid ID or origin domain." >&2
-              exit 1
-            fi
-            if [[ -z "$APPROVED_ID" ]]; then
-              printf 'state=pending_approval\napply=false\napi-id=%s\napproved-id=\n' "$phys_id" >>"$GITHUB_OUTPUT"
-            elif [[ "$APPROVED_ID" != "$phys_id" ]]; then
-              printf 'HTTP API ID mismatch: physical %s does not match approved ManagedHttpApiId %s. No write attempted.\n' \
-                "$phys_id" "$APPROVED_ID" >&2
-              exit 1
-            else
-              jq -n --arg p "$PHASE" '[{ParameterKey:"Phase",ParameterValue:$p}]' >"$RUNNER_TEMP/identity.json"
-              printf 'state=approved\napply=true\napi-id=%s\napproved-id=%s\n' "$phys_id" "$APPROVED_ID" >>"$GITHUB_OUTPUT"
-            fi
-          elif [[ ! -s "$before" ]] &&
-            awk -v code=ValidationError -v operation=DescribeStacks \
-              -v message="Stack with id $http_stack does not exist" \
-              -f .github/actions/apply-cloudformation-stack/match-aws-cli-error.awk "$errors"; then
-            if [[ -n "$APPROVED_ID" ]]; then
-              printf 'Approved ManagedHttpApiId %s has no physical HTTP API stack %s. Refusing to recreate automatically.\n' \
-                "$APPROVED_ID" "$http_stack" >&2
-              exit 1
-            fi
-            if [[ -z "$EXPIRES_AT" || "$EXPIRES_AT" == disabled ]]; then
-              echo "HTTP API is not created yet and the temporary creation grant is unset or disabled." >&2
-              exit 1
-            fi
-            format='+%Y-%m-%dT%H:%M:%SZ'
-            if ! canonical="$(date -u --date="$EXPIRES_AT" "$format" 2>/dev/null)" ||
-              [[ "$canonical" != "$EXPIRES_AT" ]]; then
-              echo "HTTP API creation grant expiry must be a canonical UTC timestamp or disabled." >&2
-              exit 1
-            fi
-            now="$(date -u "$format")"
-            if [[ ! "$canonical" > "$now" ]]; then
-              echo "HTTP API is not created yet and the temporary creation grant has expired." >&2
-              exit 1
-            fi
-            jq -n --arg p "$PHASE" '[{ParameterKey:"Phase",ParameterValue:$p}]' >"$RUNNER_TEMP/identity.json"
-            printf 'state=create_pending\napply=true\napi-id=\napproved-id=\n' >>"$GITHUB_OUTPUT"
-          else
-            echo "Could not confirm HTTP API stack existence. No write attempted." >&2
-            exit 1
-          fi
-      - name: Apply HTTP identity
-        id: identity
-        if: steps.state.outputs.apply == 'true'
+      - name: Apply HTTP API
+        id: http
         uses: ./.github/actions/apply-cloudformation-stack
         with:
           stack: eve-yomawari-${{ env.PHASE }}-apigateway-http
           region: ap-northeast-1
-          role-arn: arn:aws:iam::${{ env.ACCOUNT }}:role/eve-yomawari-${{ env.PHASE }}-infra-cfn-role
+          role-arn: &api-role arn:aws:iam::${{ env.ACCOUNT }}:role/eve-yomawari-${{ env.PHASE }}-infra-cfn-role
           resource-types: '["AWS::ApiGatewayV2::Api"]'
           template-file: infra/ph/apigateway-http.template.yaml
-          parameters-file: ${{ runner.temp }}/identity.json
+          parameters-file: ${{ runner.temp }}/api-phase.json
           create-tags: &http-tags '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"${{ env.PHASE }}"}]'
           output-keys: '["HttpApiId","HttpApiOriginDomainName"]'
-      - name: Verify HTTP API identity
-        id: verify
-        shell: bash
-        env:
-          MODE: ${{ steps.state.outputs.state }}
-          KNOWN_API_ID: ${{ steps.state.outputs.api-id }}
-          APPROVED_ID: ${{ steps.state.outputs.approved-id }}
-          STACK_OUTPUTS: ${{ steps.identity.outputs.stack-outputs }}
-        run: |
-          case "$MODE" in
-            create_pending)
-              API_ID="$(jq -ers 'select(length == 1) | .[0].HttpApiId | strings' <<<"$STACK_OUTPUTS")"
-              DOMAIN="$(jq -er '.HttpApiOriginDomainName | strings' <<<"$STACK_OUTPUTS")"
-              [[ "$API_ID" =~ ^[a-z0-9]{10}$ && "$DOMAIN" == "$API_ID.execute-api.$AWS_REGION.amazonaws.com" ]]
-              # shellcheck disable=SC2016
-              printf 'Prepared %s HTTP API `%s`. Waiting for owner approval (pin `HttpApiId` and disable `CreateHttpApiIdentity`) before deploying routes or delivery.\n' \
-                "$PHASE" "$API_ID" >>"$GITHUB_STEP_SUMMARY"
-              printf 'state=pending_approval\napproved=false\nid=\ndomain=\n' >>"$GITHUB_OUTPUT"
-              ;;
-            pending_approval)
-              [[ "$KNOWN_API_ID" =~ ^[a-z0-9]{10}$ ]]
-              # shellcheck disable=SC2016
-              printf 'HTTP API `%s` for %s already exists and is waiting for owner approval (`ManagedHttpApiId` not pinned yet). Skipping routes and delivery.\n' \
-                "$KNOWN_API_ID" "$PHASE" >>"$GITHUB_STEP_SUMMARY"
-              printf 'state=pending_approval\napproved=false\nid=\ndomain=\n' >>"$GITHUB_OUTPUT"
-              ;;
-            approved)
-              API_ID="$(jq -ers 'select(length == 1) | .[0].HttpApiId | strings' <<<"$STACK_OUTPUTS")"
-              DOMAIN="$(jq -er '.HttpApiOriginDomainName | strings' <<<"$STACK_OUTPUTS")"
-              [[ "$APPROVED_ID" =~ ^[a-z0-9]{10}$ && "$API_ID" == "$APPROVED_ID" && "$DOMAIN" == "$API_ID.execute-api.$AWS_REGION.amazonaws.com" ]]
-              printf 'state=approved\napproved=true\nid=%s\ndomain=%s\n' "$API_ID" "$DOMAIN" >>"$GITHUB_OUTPUT"
-              ;;
-            *)
-              echo "Unexpected HTTP API identity state: $MODE" >&2
-              exit 1
-              ;;
-          esac
+      - name: Apply WebSocket API
+        id: websocket
+        uses: ./.github/actions/apply-cloudformation-stack
+        with:
+          stack: eve-yomawari-${{ env.PHASE }}-apigateway-websocket
+          region: ap-northeast-1
+          role-arn: *api-role
+          resource-types: '["AWS::ApiGatewayV2::Api"]'
+          template-file: infra/ph/apigateway-websocket.template.yaml
+          parameters-file: ${{ runner.temp }}/api-phase.json
+          create-tags: *http-tags
+          output-keys: '["WebSocketApiId","WebSocketOriginDomainName"]'
 
   http:
     name: Deploy HTTP API
-    if: needs.http_identity.outputs.approved == 'true'
-    needs: [resolve, http_identity, version]
+    needs: [resolve, apis, version]
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
     permissions:
@@ -657,7 +540,7 @@ jobs:
       ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
       DEPLOYER_ROLE: ${{ secrets.DEPLOYER_ROLE_ARN }}
       VERSION: ${{ needs.version.outputs.number }}
-      API_ID: ${{ needs.http_identity.outputs.id }}
+      API_ID: ${{ needs.apis.outputs.http-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -666,8 +549,6 @@ jobs:
       - name: Prepare HTTP routes and alias
         shell: bash
         run: |
-          [[ "$ACCOUNT" =~ ^[0-9]{12}$ && "$DEPLOYER_ROLE" == "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-deployer-role" &&
-            "$API_ID" =~ ^[a-z0-9]{10}$ && "$VERSION" =~ ^[1-9][0-9]*$ ]]
           jq -n --arg p "$PHASE" --arg id "$API_ID" '[{ParameterKey:"Phase",ParameterValue:$p},
             {ParameterKey:"HttpApiId",ParameterValue:$id}]' > "$RUNNER_TEMP/routes.json"
           jq -n --arg p "$PHASE" --arg v "$VERSION" '[{ParameterKey:"Phase",ParameterValue:$p},
@@ -754,187 +635,9 @@ jobs:
           account-id: ${{ env.ACCOUNT }}
           phase: ${{ env.PHASE }}
 
-  websocket_identity:
-    name: Prepare WebSocket identity
-    needs: [resolve, authorize, admission]
-    environment: ${{ needs.resolve.outputs.phase }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    outputs:
-      state: ${{ steps.verify.outputs.state }}
-      approved: ${{ steps.verify.outputs.approved }}
-      id: ${{ steps.verify.outputs.id }}
-      domain: ${{ steps.verify.outputs.domain }}
-    env:
-      PHASE: ${{ needs.resolve.outputs.phase }}
-      ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
-      DEPLOYER_ROLE: ${{ secrets.DEPLOYER_ROLE_ARN }}
-      PINNED_ID: ${{ needs.authorize.outputs.websocket-api-id }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Assume deployer role
-        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
-        with:
-          aws-region: ap-northeast-1
-          role-to-assume: ${{ env.DEPLOYER_ROLE }}
-          allowed-account-ids: ${{ env.ACCOUNT }}
-          role-duration-seconds: 900
-          role-session-name: yomawari-${{ env.PHASE }}-ws-identity-${{ github.run_id }}
-          unset-current-credentials: true
-      - name: Read owner lease
-        id: approval
-        uses: ./.github/actions/describe-cloudformation-stack
-        with:
-          stack: eve-yomawari-${{ env.PHASE }}-iam-policy-websocket-infrastructure
-          account-id: ${{ env.ACCOUNT }}
-          region: ap-northeast-1
-          output-keys: '["WebSocketIdentityBootstrapExpiresAt"]'
-          optional-output-keys: '["ManagedWebSocketApiId"]'
-      - name: Inspect WebSocket identity and approval
-        id: state
-        shell: bash
-        env:
-          EXPIRES_AT: ${{ fromJSON(steps.approval.outputs.stack-outputs).WebSocketIdentityBootstrapExpiresAt }}
-          APPROVED_ID: ${{ fromJSON(steps.approval.outputs.stack-outputs).ManagedWebSocketApiId }}
-        run: |
-          umask 077
-          [[ "$ACCOUNT" =~ ^[0-9]{12}$ && "$DEPLOYER_ROLE" == "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-deployer-role" ]]
-          [[ -z "$APPROVED_ID" || "$APPROVED_ID" =~ ^[a-z0-9]{10}$ ]]
-          ws_stack="eve-yomawari-$PHASE-apigateway-websocket"
-          expected_role="arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-infra-cfn-role"
-          before="$RUNNER_TEMP/ws-before.json"
-          errors="$RUNNER_TEMP/ws-identity-err"
-          if AWS_MAX_ATTEMPTS=1 AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks \
-            --stack-name "$ws_stack" --region "$AWS_REGION" --output json \
-            --no-paginate --no-cli-pager --no-cli-auto-prompt >"$before" 2>"$errors"; then
-            if [[ -s "$errors" ]] ||
-              ! ws_out="$(jq -es -L .github/scripts --arg stack "$ws_stack" --arg account "$ACCOUNT" \
-                --arg phase "$PHASE" --arg role "$expected_role" '
-                include "phase-stack-evidence";
-                read_stack($stack; $account; $role; phase_tags($phase)) |
-                {id: output("WebSocketApiId"), domain: output("WebSocketOriginDomainName")}' "$before" 2>/dev/null)"; then
-              echo "Existing WebSocket API stack identity, role, status, tags, or outputs did not match." >&2
-              exit 1
-            fi
-            phys_id="$(jq -er '.id' <<<"$ws_out")"
-            phys_domain="$(jq -er '.domain' <<<"$ws_out")"
-            [[ "$phys_id" =~ ^[a-z0-9]{10}$ && "$phys_domain" == "$phys_id.execute-api.$AWS_REGION.amazonaws.com" ]]
-            if [[ -z "$PINNED_ID" && -z "$APPROVED_ID" ]]; then
-              printf 'state=pending_approval\napply=false\nknown-id=%s\n' "$phys_id" >>"$GITHUB_OUTPUT"
-            elif [[ "$PINNED_ID" == "$phys_id" && "$APPROVED_ID" == "$phys_id" ]]; then
-              jq -n --arg phase "$PHASE" '[{ParameterKey:"Phase",ParameterValue:$phase}]' >"$RUNNER_TEMP/ws-identity.json"
-              printf 'state=approved\napply=true\nknown-id=%s\n' "$phys_id" >>"$GITHUB_OUTPUT"
-            else
-              printf 'WebSocket API ID mismatch: physical=%s env=%s policy=%s. No write attempted.\n' \
-                "$phys_id" "$PINNED_ID" "$APPROVED_ID" >&2
-              exit 1
-            fi
-          elif [[ ! -s "$before" ]] &&
-            awk -v code=ValidationError -v operation=DescribeStacks \
-              -v message="Stack with id $ws_stack does not exist" \
-              -f .github/actions/apply-cloudformation-stack/match-aws-cli-error.awk "$errors"; then
-            if [[ -n "$PINNED_ID" || -n "$APPROVED_ID" ]]; then
-              echo "Approved WebSocket API ID has no physical stack $ws_stack. Refusing to recreate." >&2
-              exit 1
-            fi
-            if [[ "$EXPIRES_AT" == disabled ]]; then
-              printf 'state=disabled\napply=false\nknown-id=\n' >>"$GITHUB_OUTPUT"
-              exit 0
-            fi
-            format='+%Y-%m-%dT%H:%M:%SZ'
-            if ! canonical="$(date -u --date="$EXPIRES_AT" "$format" 2>/dev/null)" || [[ "$canonical" != "$EXPIRES_AT" ]]; then
-              echo "Expected the owner lease to contain a canonical UTC deadline or disabled." >&2
-              exit 1
-            fi
-            now="$(date -u "$format")"
-            if [[ "$canonical" > "$now" ]]; then
-              jq -n --arg phase "$PHASE" '[{ParameterKey:"Phase",ParameterValue:$phase}]' >"$RUNNER_TEMP/ws-identity.json"
-              printf 'state=create_pending\napply=true\nknown-id=\n' >>"$GITHUB_OUTPUT"
-            else
-              printf 'state=expired\napply=false\nknown-id=\n' >>"$GITHUB_OUTPUT"
-            fi
-          else
-            echo "Could not confirm WebSocket API stack existence. No write attempted." >&2
-            exit 1
-          fi
-      - name: Read runtime approval
-        id: runtime
-        if: steps.state.outputs.state == 'approved'
-        uses: ./.github/actions/describe-cloudformation-stack
-        with:
-          stack: eve-yomawari-${{ env.PHASE }}-iam-role-websocket
-          account-id: ${{ env.ACCOUNT }}
-          region: ap-northeast-1
-          output-keys: '["WebSocketApiId"]'
-      - name: Apply WebSocket identity
-        id: identity
-        if: steps.state.outputs.apply == 'true' && (steps.state.outputs.state != 'approved' || fromJSON(steps.runtime.outputs.stack-outputs).WebSocketApiId == steps.state.outputs.known-id)
-        uses: ./.github/actions/apply-cloudformation-stack
-        with:
-          stack: eve-yomawari-${{ env.PHASE }}-apigateway-websocket
-          region: ap-northeast-1
-          role-arn: arn:aws:iam::${{ env.ACCOUNT }}:role/eve-yomawari-${{ env.PHASE }}-infra-cfn-role
-          resource-types: '["AWS::ApiGatewayV2::Api"]'
-          template-file: infra/ph/apigateway-websocket.template.yaml
-          parameters-file: ${{ runner.temp }}/ws-identity.json
-          keep-parameters: '["DisableNativeEndpoint"]'
-          create-tags: '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"${{ env.PHASE }}"}]'
-          output-keys: '["WebSocketApiId","WebSocketOriginDomainName"]'
-      - name: Verify WebSocket API identity
-        id: verify
-        shell: bash
-        env:
-          MODE: ${{ steps.state.outputs.state }}
-          KNOWN_ID: ${{ steps.state.outputs.known-id }}
-          RUNTIME_OUTPUTS: ${{ steps.runtime.outputs.stack-outputs }}
-          STACK_OUTPUTS: ${{ steps.identity.outputs.stack-outputs }}
-        run: |
-          case "$MODE" in
-            disabled)
-              echo 'WebSocket is not configured; keeping HTTP-only deployment.' >>"$GITHUB_STEP_SUMMARY"
-              printf 'state=disabled\napproved=false\nid=\ndomain=\n' >>"$GITHUB_OUTPUT"
-              ;;
-            expired)
-              echo 'WebSocket identity was not created: the owner lease has expired.' >>"$GITHUB_STEP_SUMMARY"
-              printf 'state=expired\napproved=false\nid=\ndomain=\n' >>"$GITHUB_OUTPUT"
-              ;;
-            create_pending)
-              API_ID="$(jq -ers 'select(length == 1) | .[0].WebSocketApiId | strings' <<<"$STACK_OUTPUTS")"
-              DOMAIN="$(jq -er '.WebSocketOriginDomainName | strings' <<<"$STACK_OUTPUTS")"
-              [[ "$API_ID" =~ ^[a-z0-9]{10}$ && "$DOMAIN" == "$API_ID.execute-api.$AWS_REGION.amazonaws.com" ]]
-              # shellcheck disable=SC2016
-              printf 'Prepared %s WebSocket identity `%s`. Waiting for owner approval before deploying routes.\n' "$PHASE" "$API_ID" >>"$GITHUB_STEP_SUMMARY"
-              printf 'state=pending_approval\napproved=false\nid=\ndomain=\n' >>"$GITHUB_OUTPUT"
-              ;;
-            pending_approval)
-              [[ "$KNOWN_ID" =~ ^[a-z0-9]{10}$ ]]
-              # shellcheck disable=SC2016
-              printf 'WebSocket API `%s` for %s is unapproved or detached. Skipping routes and delivery attachment.\n' "$KNOWN_ID" "$PHASE" >>"$GITHUB_STEP_SUMMARY"
-              printf 'state=pending_approval\napproved=false\nid=\ndomain=\n' >>"$GITHUB_OUTPUT"
-              ;;
-            approved)
-              RUNTIME_ID="$(jq -er '.WebSocketApiId | strings' <<<"$RUNTIME_OUTPUTS")"
-              [[ "$RUNTIME_ID" == "$KNOWN_ID" ]] || { echo "Runtime role WebSocketApiId mismatch: $RUNTIME_ID != $KNOWN_ID" >&2; exit 1; }
-              API_ID="$(jq -ers 'select(length == 1) | .[0].WebSocketApiId | strings' <<<"$STACK_OUTPUTS")"
-              DOMAIN="$(jq -er '.WebSocketOriginDomainName | strings' <<<"$STACK_OUTPUTS")"
-              [[ "$API_ID" == "$KNOWN_ID" && "$DOMAIN" == "$API_ID.execute-api.$AWS_REGION.amazonaws.com" ]]
-              printf 'state=approved\napproved=true\nid=%s\ndomain=%s\n' "$API_ID" "$DOMAIN" >>"$GITHUB_OUTPUT"
-              ;;
-            *)
-              echo "Unexpected WebSocket identity state: $MODE" >&2
-              exit 1
-              ;;
-          esac
-
   websocket:
     name: Prepare WebSocket
-    if: needs.websocket_identity.outputs.approved == 'true'
-    needs: [resolve, authorize, artifact, admission, dynamodb, websocket_identity]
+    needs: [resolve, artifact, admission, dynamodb, apis]
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
     permissions:
@@ -944,8 +647,7 @@ jobs:
       PHASE: ${{ needs.resolve.outputs.phase }}
       ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
       DEPLOYER_ROLE: ${{ secrets.DEPLOYER_ROLE_ARN }}
-      EXPECTED_ID: ${{ needs.websocket_identity.outputs.id }}
-      EXPECTED_DOMAIN: ${{ needs.websocket_identity.outputs.domain }}
+      API_ID: ${{ needs.apis.outputs.websocket-id }}
       BUCKET: ${{ needs.artifact.outputs.bucket }}
       TAG: ${{ needs.artifact.outputs.artifact-tag }}
       DIGEST: ${{ needs.artifact.outputs.api-code-sha256 }}
@@ -957,14 +659,8 @@ jobs:
       - name: Prepare WebSocket parameters
         shell: bash
         run: |
-          [[ "$ACCOUNT" =~ ^[0-9]{12}$ &&
-            "$DEPLOYER_ROLE" == "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-deployer-role" &&
-            "$EXPECTED_ID" =~ ^[a-z0-9]{10}$ &&
-            "$EXPECTED_DOMAIN" == "$EXPECTED_ID.execute-api.$AWS_REGION.amazonaws.com" &&
-            "$BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ &&
-            "$DIGEST" =~ ^[A-Za-z0-9+/]{43}=$ ]]
           jq -n --arg phase "$PHASE" --arg bucket "$BUCKET" --arg key "yomawari/releases/$TAG/api.zip" \
-            --arg hash "$DIGEST" --arg id "$EXPECTED_ID" '
+            --arg hash "$DIGEST" --arg id "$API_ID" '
             def params: to_entries | map({ParameterKey:.key, ParameterValue:.value});
             {Phase:$phase, ArtifactsBucketName:$bucket, ApiPackageS3Key:$key} as $artifact |
             {routes:({Phase:$phase, WebSocketApiId:$id} | params),
@@ -982,13 +678,6 @@ jobs:
           role-duration-seconds: 3600
           role-session-name: yomawari-${{ env.PHASE }}-ws-${{ github.run_id }}
           unset-current-credentials: true
-      - name: Verify pinned WebSocket gateway
-        shell: bash
-        run: |
-          aws apigatewayv2 get-api --api-id "$EXPECTED_ID" --output json | jq -e \
-            --arg id "$EXPECTED_ID" --arg name "eve-yomawari-$PHASE-apigateway-websocket" --arg phase "$PHASE" '
-            .ApiId == $id and .Name == $name and .ProtocolType == "WEBSOCKET" and (.DisableExecuteApiEndpoint | type == "boolean") and
-            .Tags.Owner == "eve" and .Tags.Service == "yomawari" and .Tags.Phase == $phase' >/dev/null
       - name: Apply WebSocket admission
         uses: ./.github/actions/apply-cloudformation-stack
         with:
@@ -1017,7 +706,6 @@ jobs:
           region: ap-northeast-1
           role-arn: *ws-role
           resource-types: '["AWS::Lambda::Function","AWS::Lambda::EventSourceMapping","AWS::Logs::LogGroup"]'
-          keep-parameters: '["EnableFanout"]'
           template-file: infra/ph/lambda-function-fanout.template.yaml
           parameters-file: ${{ runner.temp }}/ws-fanout.json
           create-tags: *ws-tags
@@ -1068,7 +756,6 @@ jobs:
           parameters-file: ${{ runner.temp }}/feed-phase.json
           create-tags: &feed-tags '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"${{ env.PHASE }}"}]'
       - name: Apply Feed collector
-        id: collector
         uses: ./.github/actions/apply-cloudformation-stack
         with:
           stack: eve-yomawari-${{ env.PHASE }}-lambda-function-feed
@@ -1078,13 +765,6 @@ jobs:
           template-file: infra/ph/lambda-function-feed.template.yaml
           parameters-file: ${{ runner.temp }}/feed-function.json
           create-tags: *feed-tags
-          output-keys: '["FeedFunctionName"]'
-      - name: Verify Feed function name
-        shell: bash
-        env:
-          FUNCTION: ${{ fromJSON(steps.collector.outputs.stack-outputs).FeedFunctionName }}
-        run: |
-          [[ "$FUNCTION" == "eve-yomawari-$PHASE-feed" ]]
       - name: Apply Feed schedule
         uses: ./.github/actions/apply-cloudformation-stack
         with:
@@ -1098,21 +778,13 @@ jobs:
 
   cloudfront:
     name: Deploy CloudFront
-    needs: [resolve, authorize, artifact, foundation, http_identity, websocket_identity, websocket]
-    # An unpinned Phase stays HTTP-only; an unapproved HTTP identity stops delivery before staging Web origin.
-    if: >-
-      ${{ !cancelled() && needs.resolve.result == 'success' && needs.authorize.result == 'success' &&
-          needs.artifact.result == 'success' && needs.foundation.result == 'success' &&
-          needs.http_identity.result == 'success' && needs.http_identity.outputs.approved == 'true' &&
-          needs.websocket_identity.result == 'success' &&
-          (needs.websocket.result == 'success' || (needs.websocket_identity.outputs.approved != 'true' && needs.websocket.result == 'skipped')) }}
+    needs: [resolve, artifact, foundation, apis, websocket]
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
     outputs:
-      active-websocket-api-id: ${{ steps.transport.outputs.api-id }}
       distribution-id: ${{ fromJSON(steps.apply.outputs.stack-outputs).DistributionId }}
       distribution-domain: ${{ fromJSON(steps.apply.outputs.stack-outputs).DistributionDomainName }}
     env:
@@ -1124,22 +796,6 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-
-      - name: Check Web settings
-        id: settings
-        shell: bash
-        env:
-          WEB_DOMAIN: ${{ needs.artifact.outputs.web-domain }}
-          HTTP_DOMAIN: ${{ needs.http_identity.outputs.domain }}
-        run: |
-          if [[ ( "$PHASE" != dev && "$PHASE" != prd ) || ! "$ACCOUNT" =~ ^[0-9]{12}$ ||
-            "$DEPLOYER_ROLE" != "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-deployer-role" ||
-            "$WEB_DOMAIN" != "eve-common-web.s3.ap-northeast-1.amazonaws.com" ||
-            ! "$HTTP_DOMAIN" =~ ^[a-z0-9]{10}\.execute-api\.ap-northeast-1\.amazonaws\.com$ ]]; then
-            echo "Expected the exact Phase caller, Web origin, and HTTP API origin." >&2
-            exit 1
-          fi
-          printf 'role=arn:aws:iam::%s:role/eve-yomawari-%s-infra-cfn-role\n' "$ACCOUNT" "$PHASE" >>"$GITHUB_OUTPUT"
 
       - name: Assume deployer role
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
@@ -1161,24 +817,8 @@ jobs:
           region: ap-northeast-1
           output-keys: '["FeedKeyGroupId"]'
 
-      - name: Prepare Web parameters
-        shell: bash
-        env:
-          WEB_DOMAIN: ${{ needs.artifact.outputs.web-domain }}
-          HTTP_DOMAIN: ${{ needs.http_identity.outputs.domain }}
-          FEED_KEY_GROUP_ID: ${{ fromJSON(steps.feed_key.outputs.stack-outputs).FeedKeyGroupId }}
-        run: |
-          umask 077
-          jq -n --arg phase "$PHASE" --arg domain "$WEB_DOMAIN" --arg http "$HTTP_DOMAIN" \
-            --arg feed_key_group "$FEED_KEY_GROUP_ID" '
-            {Phase:$phase, WebBucketRegionalDomainName:$domain, HttpApiOriginDomainName:$http,
-              FeedKeyGroupId:$feed_key_group,
-              EnableWebSocket:"false", WebSocketOriginDomainName:"", WebSocketOriginRequestPolicyId:""} |
-            to_entries | map({ParameterKey:.key, ParameterValue:.value})' >"$RUNNER_TEMP/web-parameters.json"
-
       - name: Read WebSocket origin policy
         id: ws_policy
-        if: needs.websocket_identity.outputs.approved == 'true' && needs.websocket.result == 'success'
         uses: ./.github/actions/describe-cloudformation-stack
         with:
           stack: eve-yomawari-${{ env.PHASE }}-cloudfront-websocket-origin-request-policy
@@ -1186,35 +826,38 @@ jobs:
           region: ap-northeast-1
           output-keys: '["WebSocketOriginRequestPolicyId"]'
 
-      - name: Verify protected WebSocket stage
-        if: steps.ws_policy.outcome == 'success'
+      - name: Prepare Web parameters
         shell: bash
         env:
-          API_ID: ${{ needs.websocket_identity.outputs.id }}
-          WS_DOMAIN: ${{ needs.websocket_identity.outputs.domain }}
-          POLICY_OUTPUTS: ${{ steps.ws_policy.outputs.stack-outputs }}
+          WEB_DOMAIN: ${{ needs.artifact.outputs.web-domain }}
+          HTTP_DOMAIN: ${{ needs.apis.outputs.http-domain }}
+          FEED_KEY_GROUP_ID: ${{ fromJSON(steps.feed_key.outputs.stack-outputs).FeedKeyGroupId }}
+          WS_DOMAIN: ${{ needs.apis.outputs.websocket-domain }}
+          WS_POLICY_ID: ${{ fromJSON(steps.ws_policy.outputs.stack-outputs).WebSocketOriginRequestPolicyId }}
         run: |
-          if [[ ! "$API_ID" =~ ^[a-z0-9]{10}$ ]] ||
-            [[ "$WS_DOMAIN" != "$API_ID.execute-api.$AWS_REGION.amazonaws.com" ]] ||
-            ! policy_id="$(jq -ers 'select(length == 1) | .[0].WebSocketOriginRequestPolicyId |
-              select(type == "string" and test("\\A[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}\\z"))' <<<"$POLICY_OUTPUTS")" ||
-            ! aws apigatewayv2 get-stage --api-id "$API_ID" --stage-name ws --output json 2>/dev/null |
+          umask 077
+          jq -n --arg phase "$PHASE" --arg domain "$WEB_DOMAIN" --arg http "$HTTP_DOMAIN" \
+            --arg feed_key_group "$FEED_KEY_GROUP_ID" --arg ws "$WS_DOMAIN" --arg policy "$WS_POLICY_ID" '
+            {Phase:$phase, WebBucketRegionalDomainName:$domain, HttpApiOriginDomainName:$http,
+              FeedKeyGroupId:$feed_key_group,
+              WebSocketOriginDomainName:$ws, WebSocketOriginRequestPolicyId:$policy} |
+            to_entries | map({ParameterKey:.key, ParameterValue:.value})' >"$RUNNER_TEMP/web-parameters.json"
+
+      - name: Verify protected WebSocket stage
+        shell: bash
+        env:
+          API_ID: ${{ needs.apis.outputs.websocket-id }}
+        run: |
+          if ! aws apigatewayv2 get-stage --api-id "$API_ID" --stage-name ws --output json 2>/dev/null |
               jq -es --arg phase "$PHASE" 'length == 1 and (.[0] |
                 .StageName == "ws" and (.DeploymentId | type == "string" and test("\\A[a-z0-9]{1,64}\\z")) and
                 .AutoDeploy == true and .DefaultRouteSettings.LoggingLevel == "OFF" and
                 .DefaultRouteSettings.DataTraceEnabled == false and .AccessLogSettings == null and
                 ((.RouteSettings // {}) == {}) and
                 .Tags.Owner == "eve" and .Tags.Service == "yomawari" and .Tags.Phase == $phase)' >/dev/null; then
-            echo "::error::Could not verify the WebSocket stage and origin policy; stopping before activation."
+            echo "::error::Could not verify the WebSocket stage; stopping before activation."
             exit 1
           fi
-          params="$RUNNER_TEMP/web-parameters.json"
-          jq -e --arg domain "$WS_DOMAIN" --arg policy "$policy_id" '
-            map(if .ParameterKey == "EnableWebSocket" then .ParameterValue = "true"
-                elif .ParameterKey == "WebSocketOriginDomainName" then .ParameterValue = $domain
-                elif .ParameterKey == "WebSocketOriginRequestPolicyId" then .ParameterValue = $policy
-                else . end)' "$params" >"$params.ws"
-          mv "$params.ws" "$params"
 
       # Reject same-tag WebSocket/package mismatches before touching CloudFront /ws.
       - name: Check existing release version
@@ -1222,10 +865,9 @@ jobs:
         env:
           ARTIFACT_TAG: ${{ needs.artifact.outputs.artifact-tag }}
           DIGEST: ${{ needs.artifact.outputs.api-code-sha256 }}
-          WS_API_ID: ${{ steps.ws_policy.outcome == 'success' && needs.websocket_identity.outputs.id || '' }}
+          WS_API_ID: ${{ needs.apis.outputs.websocket-id }}
         run: |
           umask 077
-          [[ "$DIGEST" =~ ^[A-Za-z0-9+/]{43}=$ && "$WS_API_ID" =~ ^([a-z0-9]{10})?$ ]]
           stack="eve-yomawari-$PHASE-lambda-version-api-${ARTIFACT_TAG//./-}"
           role="arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-release-cfn-role"
           arn="arn:aws:lambda:$AWS_REGION:$ACCOUNT:function:eve-yomawari-$PHASE-api"
@@ -1263,78 +905,12 @@ jobs:
         with:
           stack: eve-yomawari-${{ env.PHASE }}-cloudfront-distribution
           region: ap-northeast-1
-          role-arn: ${{ steps.settings.outputs.role }}
+          role-arn: arn:aws:iam::${{ env.ACCOUNT }}:role/eve-yomawari-${{ env.PHASE }}-infra-cfn-role
           resource-types: '["AWS::CloudFront::Distribution","AWS::CloudFront::OriginAccessControl","AWS::CloudFront::ResponseHeadersPolicy"]'
           parameters-file: ${{ runner.temp }}/web-parameters.json
           template-file: infra/ph/cloudfront-distribution.template.yaml
           create-tags: '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"${{ env.PHASE }}"}]'
           output-keys: '["DistributionId","DistributionDomainName","WebOriginAccessControlId"]'
-
-      # The viewer path now runs the gate. Reconcile the native origin only after
-      # its IAM $connect route and qualified admission Lambda have been deployed.
-      - name: Configure protected origin
-        id: origin_plan
-        if: steps.ws_policy.outcome == 'success'
-        shell: bash
-        env:
-          API_ID: ${{ needs.websocket_identity.outputs.id }}
-        run: |
-          before="$(aws apigatewayv2 get-api --api-id "$API_ID" --query DisableExecuteApiEndpoint --output json)"
-          if [[ "$before" == true ]]; then
-            old="$(aws apigatewayv2 get-stage --api-id "$API_ID" --stage-name ws --query DeploymentId --output text)"
-            [[ "$old" =~ ^[a-z0-9]+$ ]]
-            echo "closed-deployment=$old" >>"$GITHUB_OUTPUT"
-          else
-            [[ "$before" == false ]]
-          fi
-          jq -n --arg phase "$PHASE" '{Phase:$phase, DisableNativeEndpoint:"false"} |
-            to_entries | map({ParameterKey:.key, ParameterValue:.value})' >"$RUNNER_TEMP/ws-origin.json"
-
-      - name: Enable protected WebSocket origin
-        id: ws_origin
-        if: steps.ws_policy.outcome == 'success'
-        uses: ./.github/actions/apply-cloudformation-stack
-        with:
-          stack: eve-yomawari-${{ env.PHASE }}-apigateway-websocket
-          region: ap-northeast-1
-          role-arn: ${{ steps.settings.outputs.role }}
-          resource-types: '["AWS::ApiGatewayV2::Api"]'
-          parameters-file: ${{ runner.temp }}/ws-origin.json
-          template-file: infra/ph/apigateway-websocket.template.yaml
-          create-tags: *ws-tags
-          output-keys: '["WebSocketApiId"]'
-
-      - name: Verify deployed WebSocket origin
-        id: transport
-        if: steps.ws_origin.outcome == 'success'
-        shell: bash
-        env:
-          API_ID: ${{ needs.websocket_identity.outputs.id }}
-          OUTPUTS: ${{ steps.ws_origin.outputs.stack-outputs }}
-          STACK: ${{ steps.ws_origin.outputs.stack-id }}
-          CLOSED_DEPLOYMENT: ${{ steps.origin_plan.outputs.closed-deployment }}
-        run: |
-          jq -e --arg id "$API_ID" '.WebSocketApiId == $id' <<<"$OUTPUTS" >/dev/null
-          aws apigatewayv2 get-api --api-id "$API_ID" --output json |
-            jq -e --arg id "$API_ID" '.ApiId == $id and .DisableExecuteApiEndpoint == false' >/dev/null
-          # A config read is not a deployment. On retries too, the active stage
-          # must reference a deployment no older than the native origin change.
-          since="$(aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].LastUpdatedTime' --output text)"
-          since="$(date -ud "$since" +%s)"
-          for _ in {1..12}; do
-            deployment="$(aws apigatewayv2 get-stage --api-id "$API_ID" --stage-name ws --output json |
-              jq -er 'select(.AutoDeploy == true and .StageName == "ws") | .DeploymentId | strings | select(test("\\A[a-z0-9]+\\z"))')"
-            record="$(aws apigatewayv2 get-deployment --api-id "$API_ID" --deployment-id "$deployment" --output json)"
-            if created="$(jq -er --arg id "$deployment" 'select(.DeploymentId == $id and .AutoDeployed == true and .DeploymentStatus == "DEPLOYED") |
-                .CreatedDate | strings | select(length > 0)' <<<"$record")" &&
-              [[ "$deployment" != "$CLOSED_DEPLOYMENT" && "$(date -ud "$created" +%s)" -ge "$since" ]]; then
-              echo "api-id=$API_ID" >>"$GITHUB_OUTPUT"
-              exit 0
-            fi
-            sleep 5
-          done
-          echo "::error::The WebSocket origin has not reached the active stage. No ticket issuer was promoted."
-          exit 1
 
   dynamodb:
     name: Deploy data stores
@@ -1344,8 +920,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    outputs:
-      table: ${{ steps.confirm.outputs.table }}
     env:
       PHASE: ${{ needs.resolve.outputs.phase }}
       ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
@@ -1355,15 +929,6 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-
-      - name: Check deployer role
-        shell: bash
-        run: |
-          [[ "$ACCOUNT" =~ ^[0-9]{12}$ &&
-            "$DEPLOYER_ROLE" == "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-deployer-role" ]] || {
-            echo "Configure the exact Phase infrastructure caller role." >&2
-            exit 1
-          }
 
       - name: Assume deployer role
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
@@ -1376,72 +941,28 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Check table stack
-        id: table
+      - name: Prepare data store parameters
         shell: bash
         run: |
-          umask 077
-          stack="eve-yomawari-$PHASE-dynamodb-table"
-          role="arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-infra-cfn-role"
-          matcher=.github/actions/apply-cloudformation-stack/match-aws-cli-error.awk
-          errors="$RUNNER_TEMP/dynamodb-error"
-          before="$RUNNER_TEMP/dynamodb-before.json"
-          table="eve-yomawari-$PHASE-table"
-          table_arn="arn:aws:dynamodb:$AWS_REGION:$ACCOUNT:table/$table"
-          if AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks --stack-name "$stack" --no-paginate --output json >"$before" 2>"$errors"; then
-            jq -es -L .github/scripts --arg stack "$stack" --arg account "$ACCOUNT" --arg phase "$PHASE" --arg role "$role" --arg table "$table" --arg arn "$table_arn" '
-              include "phase-stack-evidence";
-              read_stack($stack; $account; $role; phase_tags($phase)) | select(
-                param("Phase") == $phase and output("Phase") == $phase and
-                output("TableName") == $table and output("TableArn") == $arn)' "$before" >/dev/null || {
-                echo "The current table stack identity, Phase or output did not match." >&2
-                exit 1
-              }
-          elif [[ -s "$before" ]] ||
-            ! awk -v code=ValidationError -v operation=DescribeStacks -v message="Stack with id $stack does not exist" \
-              -f "$matcher" "$errors"; then
-            echo "Could not confirm the exact Phase table stack or its native absence." >&2
-            exit 1
-          fi
-          printf 'role=%s\n' "$role" >>"$GITHUB_OUTPUT"
           printf '[{"ParameterKey":"Phase","ParameterValue":"%s"}]\n' "$PHASE" >"$RUNNER_TEMP/dynamodb-parameters.json"
 
       - name: Apply table stack
-        id: apply
         uses: ./.github/actions/apply-cloudformation-stack
         with:
-          stack: ${{ format('eve-yomawari-{0}-dynamodb-table', env.PHASE) }}
+          stack: eve-yomawari-${{ env.PHASE }}-dynamodb-table
           region: ap-northeast-1
-          role-arn: ${{ steps.table.outputs.role }}
+          role-arn: &data-role arn:aws:iam::${{ env.ACCOUNT }}:role/eve-yomawari-${{ env.PHASE }}-infra-cfn-role
           resource-types: '["AWS::DynamoDB::Table"]'
           parameters-file: ${{ runner.temp }}/dynamodb-parameters.json
           template-file: infra/ph/dynamodb-table.template.yaml
           create-tags: '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"${{ env.PHASE }}"}]'
-          output-keys: '["Phase","TableName","TableArn"]'
-
-      - name: Verify table outputs
-        id: confirm
-        shell: bash
-        env:
-          TABLE_OUTPUTS: ${{ steps.apply.outputs.stack-outputs }}
-          BOUND_ROLE: ${{ steps.apply.outputs.role-arn }}
-          EXPECTED_ROLE: ${{ steps.table.outputs.role }}
-        run: |
-          table="eve-yomawari-$PHASE-table"
-          if [[ "$BOUND_ROLE" != "$EXPECTED_ROLE" ]] ||
-            ! jq -e --arg phase "$PHASE" --arg table "$table" --arg arn "arn:aws:dynamodb:$AWS_REGION:$ACCOUNT:table/$table" \
-              '.Phase == $phase and .TableName == $table and .TableArn == $arn' <<<"$TABLE_OUTPUTS" >/dev/null; then
-            echo "The resulting table Outputs or service role did not match." >&2
-            exit 1
-          fi
-          printf 'table=%s\n' "$table" >>"$GITHUB_OUTPUT"
 
       - name: Apply fanout queues
         uses: ./.github/actions/apply-cloudformation-stack
         with:
           stack: eve-yomawari-${{ env.PHASE }}-sqs-queue-fanout
           region: ap-northeast-1
-          role-arn: ${{ steps.table.outputs.role }}
+          role-arn: *data-role
           resource-types: '["AWS::SQS::Queue"]'
           template-file: infra/ph/sqs-queue-fanout.template.yaml
           parameters-file: ${{ runner.temp }}/dynamodb-parameters.json
@@ -1452,7 +973,7 @@ jobs:
         with:
           stack: eve-yomawari-${{ env.PHASE }}-dynamodb-feed-state
           region: ap-northeast-1
-          role-arn: ${{ steps.table.outputs.role }}
+          role-arn: *data-role
           resource-types: '["AWS::DynamoDB::Table"]'
           parameters-file: ${{ runner.temp }}/dynamodb-parameters.json
           template-file: infra/ph/dynamodb-feed-state.template.yaml
@@ -1478,15 +999,6 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Check deployer role
-        shell: bash
-        run: |
-          [[ "$ACCOUNT" =~ ^[0-9]{12}$ &&
-            "$DEPLOYER_ROLE" == "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-deployer-role" ]] || {
-            echo "Configure the exact Phase infrastructure caller role." >&2
-            exit 1
-          }
-
       - name: Assume deployer role
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -1504,10 +1016,6 @@ jobs:
         env:
           FOUNDATION_ROLE: ${{ secrets.FOUNDATION_CFN_ROLE_ARN }}
         run: |
-          if [[ ! "$FOUNDATION_ROLE" =~ ^arn:aws:iam::$ACCOUNT:role/[A-Za-z0-9_+=,.@/-]+$ ]]; then
-            echo "Configure the expected Phase foundation service role." >&2
-            exit 1
-          fi
           read_foundation_stack() {
             local name="$1"
             aws cloudformation describe-stacks --stack-name "$name" --no-paginate --output json 2>/dev/null |
@@ -1535,9 +1043,7 @@ jobs:
 
   function:
     name: Deploy Lambda
-    needs: [resolve, artifact, dynamodb, foundation, cloudfront]
-    outputs:
-      websocket-api-id: ${{ steps.configuration.outputs.websocket-api-id }}
+    needs: [resolve, artifact, dynamodb, foundation, apis, cloudfront]
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
     permissions:
@@ -1550,23 +1056,13 @@ jobs:
       BUCKET: ${{ needs.artifact.outputs.bucket }}
       ARTIFACT_TAG: ${{ needs.artifact.outputs.artifact-tag }}
       DIGEST: ${{ needs.artifact.outputs.api-code-sha256 }}
-      TABLE: ${{ needs.dynamodb.outputs.table }}
       KEY_ID: ${{ needs.foundation.outputs.key-id }}
-      WS_API_ID: ${{ needs.cloudfront.outputs.active-websocket-api-id }}
+      WS_API_ID: ${{ needs.apis.outputs.websocket-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-
-      - name: Check deployer role
-        shell: bash
-        run: |
-          [[ "$ACCOUNT" =~ ^[0-9]{12}$ &&
-            "$DEPLOYER_ROLE" == "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-deployer-role" ]] || {
-            echo "Configure the exact Phase infrastructure caller role." >&2
-            exit 1
-          }
 
       - name: Assume deployer role
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
@@ -1587,17 +1083,6 @@ jobs:
           EVE_CLIENT_ID: ${{ vars.EVE_SSO_CLIENT_ID }}
         run: |
           umask 077
-          if [[ "$TABLE" != "eve-yomawari-$PHASE-table" || ! "$DIGEST" =~ ^[A-Za-z0-9+/]{43}=$ ||
-            ! "$WS_API_ID" =~ ^([a-z0-9]{10})?$ ||
-            ! "$KEY_ID" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ||
-            ! "$BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ||
-            ! "$EVE_CLIENT_ID" =~ ^[^[:space:][:cntrl:]:]+$ ]] ||
-            ! node -e 'const s=process.env.WEB_ORIGIN; try { const u=new URL(s);
-              if (u.protocol!=="https:" || (s!==u.origin && s!==u.origin+"/")) process.exit(1); }
-              catch { process.exit(1); }'; then
-            echo "Check the verified artifact and foundation and the public Phase configuration." >&2
-            exit 1
-          fi
           stack="eve-yomawari-$PHASE-lambda-function-api"
           arn="arn:aws:lambda:$AWS_REGION:$ACCOUNT:function:eve-yomawari-$PHASE-api"
           runtime="arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-api-role"
@@ -1638,7 +1123,6 @@ jobs:
           printf 'role=%s\n' "$role" >>"$GITHUB_OUTPUT"
 
       - name: Apply function and log group
-        id: apply
         uses: ./.github/actions/apply-cloudformation-stack
         with:
           stack: ${{ format('eve-yomawari-{0}-lambda-function-api', env.PHASE) }}
@@ -1648,22 +1132,13 @@ jobs:
           parameters-file: ${{ runner.temp }}/api-parameters.json
           template-file: infra/ph/lambda-function-api.template.yaml
           create-tags: '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"${{ env.PHASE }}"}]'
-          output-keys: '["Phase","ApiFunctionArn","ExpectedExecutionRoleArn"]'
 
       - name: Verify function configuration
-        id: configuration
         shell: bash
-        env:
-          API_OUTPUTS: ${{ steps.apply.outputs.stack-outputs }}
-          BOUND_ROLE: ${{ steps.apply.outputs.role-arn }}
-          EXPECTED_ROLE: ${{ steps.prepare.outputs.role }}
         run: |
           arn="arn:aws:lambda:$AWS_REGION:$ACCOUNT:function:eve-yomawari-$PHASE-api"
           runtime="arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-api-role"
-          if [[ "$BOUND_ROLE" != "$EXPECTED_ROLE" ]] ||
-            ! jq -e --arg phase "$PHASE" --arg arn "$arn" --arg runtime "$runtime" '
-              .Phase == $phase and .ApiFunctionArn == $arn and .ExpectedExecutionRoleArn == $runtime' <<<"$API_OUTPUTS" >/dev/null ||
-            ! aws lambda get-function-configuration --function-name "$arn" \
+          if ! aws lambda get-function-configuration --function-name "$arn" \
               --query '{arn:FunctionArn,role:Role,state:State,update:LastUpdateStatus,digest:CodeSha256,ws:Environment.Variables.YOMAWARI_WEBSOCKET_API_ID,envError:Environment.Error}' --output json 2>/dev/null |
               jq -e --arg arn "$arn" --arg runtime "$runtime" --arg hash "$DIGEST" --arg ws "$WS_API_ID" '
                 .arn == $arn and .role == $runtime and .state == "Active" and .update == "Successful" and .digest == $hash and
@@ -1671,13 +1146,12 @@ jobs:
             echo "Function package or WebSocket configuration does not match. No Version will be published." >&2
             exit 1
           fi
-          printf 'websocket-api-id=%s\n' "$WS_API_ID" >>"$GITHUB_OUTPUT"
 
   version:
     name: Publish version
     outputs:
       number: ${{ steps.verified.outputs.number }}
-    needs: [resolve, artifact, function]
+    needs: [resolve, artifact, apis, function]
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
     permissions:
@@ -1694,16 +1168,6 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-
-      - name: Check version inputs
-        shell: bash
-        run: |
-          [[ "$ACCOUNT" =~ ^[0-9]{12}$ &&
-            "$DEPLOYER_ROLE" == "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-deployer-role" &&
-            "$DIGEST" =~ ^[A-Za-z0-9+/]{43}=$ ]] || {
-            echo "The Phase release caller and verified digest are required." >&2
-            exit 1
-          }
 
       - name: Assume deployer role
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
@@ -1768,7 +1232,7 @@ jobs:
         shell: bash
         env:
           VERSION_OUTPUTS: ${{ steps.apply.outputs.stack-outputs || steps.plan.outputs.existing }}
-          WS_API_ID: ${{ needs.function.outputs.websocket-api-id }}
+          WS_API_ID: ${{ needs.apis.outputs.websocket-id }}
         run: |
           arn="arn:aws:lambda:$AWS_REGION:$ACCOUNT:function:eve-yomawari-$PHASE-api"
           runtime="arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-api-role"

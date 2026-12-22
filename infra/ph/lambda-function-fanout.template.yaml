@@ -15,14 +15,6 @@ Parameters:
   ApiPackageS3Key:
     Type: String
     AllowedPattern: '^yomawari/releases/[A-Za-z0-9][A-Za-z0-9._-]*/api\.zip$'
-  EnableFanout:
-    Type: String
-    Default: "false"
-    AllowedValues: ["false", "true"]
-    Description: Start polling only after the Phase WebSocket stage and delivery path are verified.
-
-Conditions:
-  PollFanoutQueue: !Equals [!Ref EnableFanout, "true"]
 
 Resources:
   FanoutLogGroup:
@@ -69,7 +61,7 @@ Resources:
       ScalingConfig:
         MaximumConcurrency: 2
       FunctionResponseTypes: [ReportBatchItemFailures]
-      Enabled: !If [PollFanoutQueue, true, false]
+      Enabled: true
       Tags:
         - { Key: Owner, Value: eve }
         - { Key: Service, Value: yomawari }

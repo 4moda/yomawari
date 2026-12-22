@@ -26,9 +26,8 @@ Parameters:
 
   WebSocketApiId:
     Type: String
-    Default: ""
-    AllowedPattern: "^([a-z0-9]{10})?$"
-    Description: The verified same-Phase WebSocket API ID. An empty value disables ticket issuance.
+    AllowedPattern: "^[a-z0-9]{10}$"
+    Description: WebSocket API ID from the same Phase's gateway stack.
 
   EveSsoClientId:
     Type: String
