@@ -94,7 +94,6 @@ jobs:
       PHASE: ${{ needs.resolve.outputs.phase }}
       ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
       DEPLOYER_ROLE: ${{ secrets.DEPLOYER_ROLE_ARN }}
-      PUBLISHER_ROLE: ${{ needs.resolve.outputs.phase == 'dev' && secrets.ARTIFACT_PUBLISHER_ROLE_ARN || '' }}
       SHARED_STACK: ${{ secrets.SHARED_S3_STACK_NAME }}
       FOUNDATION_ROLE: ${{ secrets.FOUNDATION_CFN_ROLE_ARN }}
       WEB_ORIGIN: ${{ vars.WEB_ORIGIN }}
@@ -107,7 +106,6 @@ jobs:
         run: |
           if [[ ( "$PHASE" != dev && "$PHASE" != prd ) || ! "$ACCOUNT" =~ ^[0-9]{12}$ ||
             "$DEPLOYER_ROLE" != "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-deployer-role" ||
-            ( "$PHASE" == dev && "$PUBLISHER_ROLE" != "arn:aws:iam::$ACCOUNT:role/eve-yomawari-dev-release-publisher-role" ) ||
             ! "$SHARED_STACK" =~ ^[A-Za-z][A-Za-z0-9-]{0,127}$ ||
             ! "$FOUNDATION_ROLE" =~ ^arn:aws:iam::$ACCOUNT:role/[A-Za-z0-9_+=,.@/-]+$ ||
             ! "$EVE_CLIENT_ID" =~ ^[^[:space:][:cntrl:]:]+$ ||
@@ -130,19 +128,18 @@ jobs:
       actions: read
       id-token: write
     outputs:
-      bucket: ${{ steps.bytes.outputs.bucket }}
-      artifact-tag: ${{ steps.bytes.outputs.artifact-tag }}
+      bucket: ${{ steps.target.outputs.bucket }}
+      artifact-tag: ${{ steps.receipt.outputs.artifact-tag }}
       api-code-sha256: ${{ steps.bytes.outputs.api-code-sha256 }}
-      web-bucket: ${{ steps.web.outputs.bucket }}
-      web-domain: ${{ steps.web.outputs.domain }}
-      web-zip-sha256: ${{ steps.web.outputs.digest }}
+      web-bucket: ${{ steps.target.outputs.web-bucket }}
+      web-domain: ${{ steps.target.outputs.web-domain }}
+      web-zip-sha256: ${{ steps.bytes.outputs.web-zip-sha256 }}
       api-archive: ${{ steps.archive.outputs.artifact-id }}
       web-archive: ${{ steps.web-archive.outputs.artifact-id }}
     env:
       PHASE: ${{ needs.resolve.outputs.phase }}
       ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
       DEPLOYER_ROLE: ${{ secrets.DEPLOYER_ROLE_ARN }}
-      PUBLISHER_ROLE: ${{ needs.resolve.outputs.phase == 'dev' && secrets.ARTIFACT_PUBLISHER_ROLE_ARN || '' }}
       SHARED_STACK: ${{ secrets.SHARED_S3_STACK_NAME }}
       RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
       RELEASE_COMMIT: ${{ needs.resolve.outputs.commit }}
@@ -154,28 +151,15 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Assume publisher for bucket lookup
-        if: env.PHASE == 'dev'
-        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
-        with:
-          aws-region: ap-northeast-1
-          role-to-assume: ${{ env.PUBLISHER_ROLE }}
-          allowed-account-ids: ${{ env.ACCOUNT }}
-          role-duration-seconds: 900
-          role-session-name: yomawari-dev-release-publisher-${{ github.run_id }}
-          inline-session-policy: '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"cloudformation:DescribeStacks","Resource":"arn:aws:cloudformation:ap-northeast-1:${{ env.ACCOUNT }}:stack/${{ env.SHARED_STACK }}/*"}]}'
-          unset-current-credentials: true
-          role-chaining: false
-
-      - name: Assume prd deployer
-        if: env.PHASE == 'prd'
+      - name: Assume deployer for bucket lookup
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: ap-northeast-1
           role-to-assume: ${{ env.DEPLOYER_ROLE }}
           allowed-account-ids: ${{ env.ACCOUNT }}
           role-duration-seconds: 900
-          role-session-name: yomawari-prd-release-${{ github.run_id }}
+          role-session-name: yomawari-${{ env.PHASE }}-release-${{ github.run_id }}
+          inline-session-policy: '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"cloudformation:DescribeStacks","Resource":"arn:aws:cloudformation:ap-northeast-1:${{ env.ACCOUNT }}:stack/${{ env.SHARED_STACK }}/*"}]}'
           unset-current-credentials: true
           role-chaining: false
 
@@ -188,15 +172,35 @@ jobs:
           region: ap-northeast-1
           output-keys: '["ArtifactsBucketName","WebOriginBucketName","WebOriginBucketRegionalDomainName"]'
 
-      - name: Assume dev deployer
-        if: env.PHASE == 'dev'
+      - name: Validate bucket outputs
+        id: target
+        shell: bash
+        env:
+          BUCKET_OUTPUTS: ${{ steps.bucket.outputs.stack-outputs }}
+        run: |
+          if ! bucket="$(jq -er '.ArtifactsBucketName | select(type == "string" and
+            test("\\A[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\\z"))' <<<"$BUCKET_OUTPUTS" 2>/dev/null)"; then
+            echo "Could not verify the expected artifact bucket output." >&2
+            exit 1
+          fi
+          if ! jq -e '.WebOriginBucketName == "eve-common-web" and
+            .WebOriginBucketRegionalDomainName == "eve-common-web.s3.ap-northeast-1.amazonaws.com"' \
+            <<<"$BUCKET_OUTPUTS" >/dev/null; then
+            echo "The common stack must identify the expected private Web origin." >&2
+            exit 1
+          fi
+          printf 'bucket=%s\nweb-bucket=eve-common-web\nweb-domain=eve-common-web.s3.ap-northeast-1.amazonaws.com\n' \
+            "$bucket" >>"$GITHUB_OUTPUT"
+
+      - name: Assume deployer for read checks
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: ap-northeast-1
           role-to-assume: ${{ env.DEPLOYER_ROLE }}
           allowed-account-ids: ${{ env.ACCOUNT }}
           role-duration-seconds: 900
-          role-session-name: yomawari-dev-release-${{ github.run_id }}
+          role-session-name: yomawari-${{ env.PHASE }}-release-${{ github.run_id }}
+          inline-session-policy: '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["lambda:GetPolicy","lambda:GetFunctionUrlConfig"],"Resource":"arn:aws:lambda:ap-northeast-1:${{ env.ACCOUNT }}:function:eve-yomawari-${{ env.PHASE }}-api"},{"Effect":"Allow","Action":"s3:GetObject","Resource":["arn:aws:s3:::${{ steps.target.outputs.bucket }}/yomawari/releases/*/api.zip","arn:aws:s3:::${{ steps.target.outputs.bucket }}/yomawari/releases/*/web.zip","arn:aws:s3:::${{ steps.target.outputs.bucket }}/yomawari/releases/*/release.json"]}]}'
           unset-current-credentials: true
           role-chaining: false
 
@@ -221,7 +225,7 @@ jobs:
         id: receipt
         shell: bash
         env:
-          BUCKET_OUTPUTS: ${{ steps.bucket.outputs.stack-outputs }}
+          BUCKET: ${{ steps.target.outputs.bucket }}
           GH_TOKEN: ${{ github.token }}
           GH_PROMPT_DISABLED: "1"
         run: |
@@ -229,11 +233,6 @@ jobs:
           dir="$RUNNER_TEMP/deploy-artifact"
           mkdir "$dir"
           matcher=.github/actions/apply-cloudformation-stack/match-aws-cli-error.awk
-          if ! bucket="$(jq -er '.ArtifactsBucketName | select(type == "string" and
-            test("\\A[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\\z"))' <<<"$BUCKET_OUTPUTS" 2>/dev/null)"; then
-            echo "Could not verify the expected artifact bucket output." >&2
-            exit 1
-          fi
           artifact_tag="$RELEASE_TAG"
           need_original=false
           if [[ "$KIND" == formal ]]; then
@@ -248,7 +247,7 @@ jobs:
               echo "A published immutable formal Release with one release.json asset is required." >&2
               exit 1
             fi
-          elif AWS_CLI_ERROR_FORMAT=legacy aws s3api get-object --bucket "$bucket" --expected-bucket-owner "$ACCOUNT" \
+          elif AWS_CLI_ERROR_FORMAT=legacy aws s3api get-object --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT" \
             --key "yomawari/releases/$RELEASE_TAG/release.json" "$dir/expected.json" >"$dir/stdout" 2>"$dir/error"; then
             :
           elif [[ "$PHASE" == dev && ! -s "$dir/stdout" ]] && {
@@ -270,7 +269,7 @@ jobs:
               exit 1
             fi
           fi
-          printf 'bucket=%s\nartifact-tag=%s\nneed-original=%s\n' "$bucket" "$artifact_tag" "$need_original" >>"$GITHUB_OUTPUT"
+          printf 'artifact-tag=%s\nneed-original=%s\n' "$artifact_tag" "$need_original" >>"$GITHUB_OUTPUT"
 
       - name: Find original CI artifact
         id: original
@@ -313,51 +312,22 @@ jobs:
           path: ${{ runner.temp }}/deploy-artifact/candidate
 
       - name: Verify CI artifact
+        id: candidate
         if: env.PHASE == 'dev' && steps.receipt.outputs.need-original == 'true'
         shell: bash
         run: |
           dir="$RUNNER_TEMP/deploy-artifact"
           python -I .github/scripts/release-artifact-evidence.py candidate "$dir/candidate" \
             "$RELEASE_TAG" "$RELEASE_COMMIT" "$dir/expected.json"
+          read -r api_sha web_sha < <(python -I -c '
+          import base64, json, sys
+          data = json.load(open(sys.argv[1], encoding="utf-8"))
+          print(*(base64.b64encode(bytes.fromhex(data["sha256"][k])).decode("ascii") for k in ("api.zip", "web.zip")))
+          ' "$dir/expected.json")
+          printf 'api-sha256=%s\nweb-sha256=%s\n' "$api_sha" "$web_sha" >>"$GITHUB_OUTPUT"
 
-      - name: Assume artifact publisher
+      - name: Assume deployer for artifact publish
         if: env.PHASE == 'dev' && steps.receipt.outputs.need-original == 'true'
-        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
-        with:
-          aws-region: ap-northeast-1
-          role-to-assume: ${{ env.PUBLISHER_ROLE }}
-          allowed-account-ids: ${{ env.ACCOUNT }}
-          role-duration-seconds: 900
-          role-session-name: yomawari-dev-release-publisher-${{ github.run_id }}
-          unset-current-credentials: true
-          role-chaining: false
-
-      - name: Upload API ZIP if absent
-        id: put-api
-        if: env.PHASE == 'dev' && steps.receipt.outputs.need-original == 'true'
-        shell: bash
-        env:
-          BUCKET: ${{ steps.receipt.outputs.bucket }}
-          ARCHIVE_PATH: packages/server/dist/aws-api/api.zip
-        run: &put-zip |
-          dir="$RUNNER_TEMP/deploy-artifact"
-          file="${ARCHIVE_PATH##*/}"
-          checksum="$(python -I .github/scripts/release-artifact-evidence.py zip-sha256 \
-            "$dir/expected.json" "$RELEASE_TAG" "$RELEASE_COMMIT" "$file")"
-          if AWS_CLI_ERROR_FORMAT=legacy aws s3api put-object --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT" \
-            --key "yomawari/releases/$RELEASE_TAG/$file" --body "$dir/candidate/$ARCHIVE_PATH" --if-none-match '*' \
-            --checksum-algorithm SHA256 --checksum-sha256 "$checksum" >"$dir/stdout" 2>"$dir/error"; then
-            echo 'collision=false' >>"$GITHUB_OUTPUT"
-          elif [[ ! -s "$dir/stdout" ]] && awk -v code=PreconditionFailed -v operation=PutObject \
-            -f .github/actions/apply-cloudformation-stack/match-aws-cli-error.awk "$dir/error"; then
-            echo 'collision=true' >>"$GITHUB_OUTPUT"
-          else
-            echo "An archive conditional write failed. No receipt was written." >&2
-            exit 1
-          fi
-
-      - name: Assume deployer on API conflict
-        if: env.PHASE == 'dev' && steps.put-api.outputs.collision == 'true'
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: ap-northeast-1
@@ -365,67 +335,51 @@ jobs:
           allowed-account-ids: ${{ env.ACCOUNT }}
           role-duration-seconds: 900
           role-session-name: yomawari-dev-release-${{ github.run_id }}
+          inline-session-policy: '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":["arn:aws:s3:::${{ steps.target.outputs.bucket }}/yomawari/releases/${{ env.RELEASE_TAG }}/api.zip","arn:aws:s3:::${{ steps.target.outputs.bucket }}/yomawari/releases/${{ env.RELEASE_TAG }}/web.zip","arn:aws:s3:::${{ steps.target.outputs.bucket }}/yomawari/releases/${{ env.RELEASE_TAG }}/release.json"]},{"Effect":"Allow","Action":"s3:PutObject","Resource":["arn:aws:s3:::${{ steps.target.outputs.bucket }}/yomawari/releases/${{ env.RELEASE_TAG }}/api.zip","arn:aws:s3:::${{ steps.target.outputs.bucket }}/yomawari/releases/${{ env.RELEASE_TAG }}/web.zip","arn:aws:s3:::${{ steps.target.outputs.bucket }}/yomawari/releases/${{ env.RELEASE_TAG }}/release.json"],"Condition":{"StringEquals":{"s3:if-none-match":"*"}}}]}'
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Verify existing API ZIP
-        id: confirm-api
-        if: env.PHASE == 'dev' && steps.put-api.outputs.collision == 'true'
+      - name: Register missing release archives
+        if: env.PHASE == 'dev' && steps.receipt.outputs.need-original == 'true'
         shell: bash
         env:
-          BUCKET: ${{ steps.receipt.outputs.bucket }}
+          BUCKET: ${{ steps.target.outputs.bucket }}
+          API_SHA256: ${{ steps.candidate.outputs.api-sha256 }}
+          WEB_SHA256: ${{ steps.candidate.outputs.web-sha256 }}
         run: |
           dir="$RUNNER_TEMP/deploy-artifact"
-          expected="$(python -I .github/scripts/release-artifact-evidence.py zip-sha256 \
-            "$dir/expected.json" "$RELEASE_TAG" "$RELEASE_COMMIT" api.zip)"
-          if ! aws s3api get-object --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT" \
-            --key "yomawari/releases/$RELEASE_TAG/api.zip" "$dir/existing-api.zip" >/dev/null 2>&1 ||
-            [[ ! -s "$dir/existing-api.zip" ]] ||
-            ! actual="$(openssl dgst -sha256 -binary "$dir/existing-api.zip" | openssl base64 -A)" ||
-            [[ "$actual" != "$expected" ]]; then
-            echo "The existing API ZIP could not be verified. No Web ZIP or receipt may be written." >&2
-            exit 1
-          fi
-
-      - name: Resume publisher for Web ZIP
-        if: env.PHASE == 'dev' && steps.confirm-api.outcome == 'success'
-        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
-        with:
-          aws-region: ap-northeast-1
-          role-to-assume: ${{ env.PUBLISHER_ROLE }}
-          allowed-account-ids: ${{ env.ACCOUNT }}
-          role-duration-seconds: 900
-          role-session-name: yomawari-dev-release-publisher-${{ github.run_id }}
-          unset-current-credentials: true
-          role-chaining: false
-
-      - name: Upload Web ZIP if absent
-        if: >-
-          env.PHASE == 'dev' && steps.receipt.outputs.need-original == 'true' &&
-          (steps.put-api.outputs.collision == 'false' || steps.confirm-api.outcome == 'success')
-        shell: bash
-        env:
-          BUCKET: ${{ steps.receipt.outputs.bucket }}
-          ARCHIVE_PATH: dist/ci-web/web.zip
-        run: *put-zip
-
-      - name: Assume deployer for ZIP checks
-        if: env.PHASE == 'dev' && steps.receipt.outputs.need-original == 'true'
-        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
-        with:
-          aws-region: ap-northeast-1
-          role-to-assume: ${{ env.DEPLOYER_ROLE }}
-          allowed-account-ids: ${{ env.ACCOUNT }}
-          role-duration-seconds: 900
-          role-session-name: yomawari-dev-release-${{ github.run_id }}
-          unset-current-credentials: true
-          role-chaining: false
+          matcher=.github/actions/apply-cloudformation-stack/match-aws-cli-error.awk
+          for item in \
+            "api.zip:packages/server/dist/aws-api/api.zip:$API_SHA256" \
+            "web.zip:dist/ci-web/web.zip:$WEB_SHA256"; do
+            IFS=: read -r file rel_path expected_sha <<<"$item"
+            key="yomawari/releases/$RELEASE_TAG/$file"
+            if AWS_CLI_ERROR_FORMAT=legacy aws s3api put-object --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT" \
+              --key "$key" --body "$dir/candidate/$rel_path" --if-none-match '*' \
+              --checksum-algorithm SHA256 --checksum-sha256 "$expected_sha" >"$dir/stdout" 2>"$dir/error"; then
+              continue
+            fi
+            if [[ -s "$dir/stdout" ]] || ! awk -v code=PreconditionFailed -v operation=PutObject \
+              -f "$matcher" "$dir/error"; then
+              echo "An archive conditional write failed. No receipt was written." >&2
+              exit 1
+            fi
+            # Confirm an existing archive matches before registering later archives or the receipt.
+            if ! aws s3api get-object --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT" \
+              --key "$key" "$dir/existing-$file" >/dev/null 2>&1 ||
+              [[ ! -s "$dir/existing-$file" ]] ||
+              ! actual="$(openssl dgst -sha256 -binary "$dir/existing-$file" | openssl base64 -A)" ||
+              [[ "$actual" != "$expected_sha" ]]; then
+              echo "The existing $file could not be verified. No further archives or receipt may be written." >&2
+              exit 1
+            fi
+          done
 
       - name: Verify S3 ZIPs
         id: bytes
         shell: bash
         env:
-          BUCKET: ${{ steps.receipt.outputs.bucket }}
+          BUCKET: ${{ steps.target.outputs.bucket }}
           ARTIFACT_TAG: ${{ steps.receipt.outputs.artifact-tag }}
         run: |
           dir="$RUNNER_TEMP/deploy-artifact"
@@ -436,27 +390,16 @@ jobs:
               exit 1
             fi
           done
-          digest="$(python -I .github/scripts/release-artifact-evidence.py archives "$dir/expected.json" \
+          api_digest="$(python -I .github/scripts/release-artifact-evidence.py archives "$dir/expected.json" \
             "$RELEASE_TAG" "$RELEASE_COMMIT" "$dir/api.zip" "$dir/web.zip")"
-          printf 'bucket=%s\nartifact-tag=%s\napi-code-sha256=%s\n' "$BUCKET" "$ARTIFACT_TAG" "$digest" >>"$GITHUB_OUTPUT"
+          web_digest="$(openssl dgst -sha256 -binary "$dir/web.zip" | openssl base64 -A)"
+          printf 'api-code-sha256=%s\nweb-zip-sha256=%s\n' "$api_digest" "$web_digest" >>"$GITHUB_OUTPUT"
 
-      - name: Assume publisher for receipt
-        if: env.PHASE == 'dev' && steps.receipt.outputs.need-original == 'true'
-        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
-        with:
-          aws-region: ap-northeast-1
-          role-to-assume: ${{ env.PUBLISHER_ROLE }}
-          allowed-account-ids: ${{ env.ACCOUNT }}
-          role-duration-seconds: 900
-          role-session-name: yomawari-dev-release-publisher-${{ github.run_id }}
-          unset-current-credentials: true
-          role-chaining: false
-
-      - name: Write receipt if absent
+      - name: Write and verify release receipt
         if: env.PHASE == 'dev' && steps.receipt.outputs.need-original == 'true'
         shell: bash
         env:
-          BUCKET: ${{ steps.receipt.outputs.bucket }}
+          BUCKET: ${{ steps.target.outputs.bucket }}
         run: |
           dir="$RUNNER_TEMP/deploy-artifact"
           checksum="$(openssl dgst -sha256 -binary "$dir/expected.json" | openssl base64 -A)"
@@ -464,33 +407,12 @@ jobs:
             --key "yomawari/releases/$RELEASE_TAG/release.json" --body "$dir/expected.json" --if-none-match '*' \
             --content-type application/json --checksum-algorithm SHA256 --checksum-sha256 "$checksum" \
             >"$dir/stdout" 2>"$dir/error"; then
-            exit 0
-          fi
-          if [[ -s "$dir/stdout" ]] || ! awk -v code=PreconditionFailed -v operation=PutObject \
+            :
+          elif [[ -s "$dir/stdout" ]] || ! awk -v code=PreconditionFailed -v operation=PutObject \
             -f .github/actions/apply-cloudformation-stack/match-aws-cli-error.awk "$dir/error"; then
             echo "The receipt conditional write failed." >&2
             exit 1
           fi
-
-      - name: Assume deployer for receipt check
-        if: env.PHASE == 'dev' && steps.receipt.outputs.need-original == 'true'
-        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
-        with:
-          aws-region: ap-northeast-1
-          role-to-assume: ${{ env.DEPLOYER_ROLE }}
-          allowed-account-ids: ${{ env.ACCOUNT }}
-          role-duration-seconds: 900
-          role-session-name: yomawari-dev-release-${{ github.run_id }}
-          unset-current-credentials: true
-          role-chaining: false
-
-      - name: Verify stored receipt
-        if: env.PHASE == 'dev' && steps.receipt.outputs.need-original == 'true'
-        shell: bash
-        env:
-          BUCKET: ${{ steps.receipt.outputs.bucket }}
-        run: |
-          dir="$RUNNER_TEMP/deploy-artifact"
           if ! aws s3api get-object --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT" \
             --key "yomawari/releases/$RELEASE_TAG/release.json" "$dir/actual.json" >/dev/null 2>&1; then
             echo "The durable receipt could not be read back." >&2
@@ -507,22 +429,6 @@ jobs:
           retention-days: 1
           compression-level: 0
           if-no-files-found: error
-
-      - name: Check Web origin
-        id: web
-        shell: bash
-        env:
-          BUCKET_OUTPUTS: ${{ steps.bucket.outputs.stack-outputs }}
-        run: |
-          if ! jq -e '.WebOriginBucketName == "eve-common-web" and
-            .WebOriginBucketRegionalDomainName == "eve-common-web.s3.ap-northeast-1.amazonaws.com"' \
-            <<<"$BUCKET_OUTPUTS" >/dev/null; then
-            echo "The common stack must identify the expected private Web origin." >&2
-            exit 1
-          fi
-          digest="$(python -I .github/scripts/release-artifact-evidence.py zip-sha256 \
-            "$RUNNER_TEMP/deploy-artifact/expected.json" "$RELEASE_TAG" "$RELEASE_COMMIT" web.zip)"
-          printf 'digest=%s\nbucket=eve-common-web\ndomain=eve-common-web.s3.ap-northeast-1.amazonaws.com\n' "$digest" >>"$GITHUB_OUTPUT"
 
       - name: Pass verified Web ZIP to delivery
         id: web-archive
