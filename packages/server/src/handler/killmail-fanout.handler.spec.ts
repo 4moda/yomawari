@@ -60,6 +60,20 @@ describe("SQS killmail fanout", () => {
       "logged-out",
     ]);
   });
+  it("sends to 50 connections at a time", async () => {
+    const { ports, run } = setup(Array.from({ length: 60 }, (_, i) => connection(String(i))));
+    let active = 0;
+    let most = 0;
+    ports.post.mockImplementation(async () => {
+      most = Math.max(most, ++active);
+      await new Promise((resolve) => setImmediate(resolve));
+      active--;
+      return "sent";
+    });
+    expect(await run({ Records: [record("1")] })).toEqual({ batchItemFailures: [] });
+    expect(ports.post).toHaveBeenCalledTimes(60);
+    expect(most).toBe(50);
+  });
   it("retries errors per record, ignores skipped events, and never processes a foreign queue", async () => {
     const { ports, run } = setup([connection("a")]);
     ports.decode

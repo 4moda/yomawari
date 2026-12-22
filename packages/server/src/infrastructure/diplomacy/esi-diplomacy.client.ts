@@ -27,7 +27,7 @@ import {
 } from "@yomawari/shared/domain/diplomacy/sovereignty.entity";
 import type { ViewerAffiliation } from "@yomawari/shared/domain/diplomacy/standing-resolver.service";
 import type { StandingSource } from "@yomawari/shared/domain/diplomacy/standing.value";
-import { ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
+import { deleteExpired, ESI_TIMEOUT_MS, ESI_USER_AGENT } from "../esi/esi-defaults.client";
 
 /** Base URL for CCP's EVE Swagger Interface (ESI). */
 export const ESI_BASE_URL = "https://esi.evetech.net/latest";
@@ -238,6 +238,7 @@ export class EsiDiplomacyClient implements SovereigntySource, ContactsSource, Al
     });
     const nowMs = this.now().getTime();
     const expiresAtMs = parseExpiresMs(headers.get("expires"), nowMs, DEFAULT_PUBLIC_CACHE_TTL_MS);
+    deleteExpired(this.affiliationCache, nowMs);
     if (expiresAtMs > nowMs) {
       this.affiliationCache.set(characterId, { value, expiresAtMs });
     } else {
@@ -286,6 +287,7 @@ export class EsiDiplomacyClient implements SovereigntySource, ContactsSource, Al
     });
     const nowMs = this.now().getTime();
     const expiresAtMs = Math.min(...results.map((r) => r.expiresAtMs));
+    deleteExpired(this.contactsCache, nowMs);
     // Do not cache personal auth errors so a refreshed or re-consented token recovers immediately.
     if (result.character.status !== "forbidden" && expiresAtMs > nowMs) {
       this.contactsCache.set(cacheKey, { value: result, expiresAtMs });

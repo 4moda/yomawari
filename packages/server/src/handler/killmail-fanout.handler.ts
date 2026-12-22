@@ -20,6 +20,9 @@ export interface FanoutDelivery {
   prune(connection: FanoutConnection): Promise<void>;
 }
 
+/** Matches the AWS SDK default of 50 sockets per client; more would only queue inside the SDK. */
+const PARALLEL_CONNECTIONS = 50;
+
 export function createFanoutHandler(queueArn: string, delivery: FanoutDelivery, now = Date.now) {
   return async ({ Records }: { Records: readonly QueueRecord[] }) => {
     const batchItemFailures: { itemIdentifier: string }[] = [];
@@ -31,9 +34,9 @@ export function createFanoutHandler(queueArn: string, delivery: FanoutDelivery, 
         if (!bytes) continue;
         let failed = false;
         for await (const page of delivery.pages()) {
-          for (let offset = 0; offset < page.length; offset += 8) {
+          for (let offset = 0; offset < page.length; offset += PARALLEL_CONNECTIONS) {
             const outcomes = await Promise.allSettled(
-              page.slice(offset, offset + 8).map(async (connection) => {
+              page.slice(offset, offset + PARALLEL_CONNECTIONS).map(async (connection) => {
                 if (
                   connection.expiresAt > now() &&
                   (await delivery.eligible(connection)) &&

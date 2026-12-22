@@ -47,7 +47,7 @@ export function buildFanout(env: NodeJS.ProcessEnv, now = Date.now) {
               ConsistentRead: true,
               KeyConditionExpression: "pk = :pk",
               ExpressionAttributeValues: { ":pk": { S: "WS#CONNECTIONS" } },
-              Limit: 32,
+              Limit: 100,
               ExclusiveStartKey: key,
               Select: "SPECIFIC_ATTRIBUTES",
               ProjectionExpression: "sk, #s, #b, expiresAt",
