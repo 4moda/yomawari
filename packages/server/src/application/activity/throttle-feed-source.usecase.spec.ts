@@ -112,7 +112,6 @@ describe("persistent Feed read budget", () => {
     source.readSequence.mockRejectedValueOnce(new FeedSourceError("missing", "missing"));
     await expect(reader().readSequence()).rejects.toMatchObject({ kind: "missing" });
     expect((await budget.load())?.state.missesMs).toHaveLength(1);
-    expect((await budget.load())?.state.hour?.misses).toBe(1);
     advance(5_999);
     await expect(reader().readFile(123)).rejects.toHaveProperty("retryAtMs");
     advance(1);
@@ -157,44 +156,11 @@ describe("persistent Feed read budget", () => {
   });
 });
 
-it("caps UTC-hour misses across fresh invocations and resumes only at the next hour", async () => {
+it("keeps reading the newest file every minute for longer than an hour", async () => {
   const { reader, source, advance } = setup();
-  for (let i = 0; i < 49; i += 1) {
+  for (let i = 0; i < 90; i += 1) {
     await expect(reader().readFile(123)).resolves.toBe("missing");
     advance(60_000);
   }
-  await expect(reader().readFile(123)).rejects.toHaveProperty("retryAtMs");
-  expect(source.readFile).toHaveBeenCalledTimes(49);
-  advance(11 * 60_000);
-  await expect(reader().readFile(123)).resolves.toBe("missing");
-});
-
-it("caps sequence requests at nine per UTC hour including fresh readers", async () => {
-  const { reader, source, advance } = setup();
-  for (let i = 0; i < 9; i += 1) {
-    await expect(reader().readSequence()).resolves.toBe(123);
-    advance(5 * 60_000);
-  }
-  await expect(reader().readSequence()).rejects.toHaveProperty("retryAtMs");
-  expect(source.readSequence).toHaveBeenCalledTimes(9);
-  advance(15 * 60_000);
-  await expect(reader().readSequence()).resolves.toBe(123);
-});
-
-it("does not reset an unknown pre-upgrade hourly allowance", async () => {
-  const { reader, budget, source, advance } = setup();
-  await budget.compareAndSet(null, {
-    revision: "old",
-    state: {
-      lastRequestMs: Date.parse("2026-01-01T00:00:00Z"),
-      sequenceAskedMs: 0,
-      missesMs: [],
-      blockedUntilMs: 0,
-      pendingUntilMs: 0,
-    },
-  });
-  await expect(reader().readFile(123)).rejects.toHaveProperty("retryAtMs");
-  expect(source.readFile).not.toHaveBeenCalled();
-  advance(60 * 60_000);
-  await expect(reader().readFile(123)).resolves.toBe("missing");
+  expect(source.readFile).toHaveBeenCalledTimes(90);
 });
