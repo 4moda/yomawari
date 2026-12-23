@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { z } from "zod";
 import { FeedPublication } from "../../application/activity/feed-publication.usecase";
-import type {
-  FeedCheckpointStore,
-  FeedNotificationPublisher,
+import {
+  UnreadableFeedGeneration,
+  type FeedCheckpointStore,
+  type FeedNotificationPublisher,
 } from "../../application/activity/feed-publication.port";
 import {
   FeedReadDeferred,
@@ -19,7 +20,6 @@ import {
 } from "../../application/activity/run-killmail-feed.usecase";
 import { ThrottleFeedSource } from "../../application/activity/throttle-feed-source.usecase";
 import { FeedGenerationRepository } from "./feed-generation.repository";
-import { decodeFanoutNotification } from "./killmail-notification.client";
 import { CloudFeedStateRepository } from "./cloud-feed-state.repository";
 import type { S3FeedPublicationRepository } from "./s3-feed-publication.repository";
 
@@ -47,22 +47,27 @@ export async function collectFeed(deps: FeedDependencies, context: FeedContext) 
       const messages = z.array(z.string()).min(1).max(2).parse(JSON.parse(batch));
       // Both immutable envelopes retain their IDs if the second send or final acknowledgement
       // fails. Consumers already deduplicate at-least-once delivery by publication cursor.
-      for (const body of messages) {
-        if (decodeFanoutNotification(body) === null)
-          throw new Error("Invalid Feed batch notification.");
-        await deps.notifications.publish(body);
-      }
+      for (const body of messages) await deps.notifications.publish(body);
     },
   });
   const canPublish = () => context.getRemainingTimeInMillis() > 12_000;
   try {
-    const resumed = await publication.resume(canPublish);
-    if (!resumed.ready) return { status: "pending" as const };
-    const generation = resumed.generation;
-    const state =
-      generation === null
-        ? new CloudFeedStateRepository()
-        : await generations.takeState(generation);
+    let generation: string | null = null;
+    let state: CloudFeedStateRepository | undefined;
+    try {
+      const resumed = await publication.resume(canPublish);
+      if (!resumed.ready) return { status: "pending" as const };
+      generation = resumed.generation;
+      if (generation !== null) state = await generations.takeState(generation);
+    } catch (error) {
+      // Any other error, such as a timeout, keeps the generation for the next invocation.
+      if (!(error instanceof UnreadableFeedGeneration)) throw error;
+      if (!(await publication.discard(error.generation))) throw error;
+      generation = null;
+      console.warn("Unreadable Feed state dropped, starting over (event=feed_state_dropped)");
+    }
+    // Open pages ignore kills numbered below the published file, so numbering goes on from there.
+    state ??= new CloudFeedStateRepository(await deps.objects.readPublishedCursor());
     const filesWereDue = state.filesDue(Date.now());
     let actualReads = 0;
     const source: FeedSource = {

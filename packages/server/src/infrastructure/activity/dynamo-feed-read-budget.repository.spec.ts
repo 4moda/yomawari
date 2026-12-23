@@ -51,12 +51,22 @@ describe("DynamoDB Feed read budget", () => {
     await expect(repo.load()).resolves.toEqual(state);
   });
 
-  it("rejects malformed stored rate state instead of resetting the budget", async () => {
-    const send = vi.fn(() =>
-      Promise.resolve({ Item: { ...row, shape: { N: "2" } }, $metadata: {} }),
-    );
+  it("takes unusable stored content as no record, but reports a failed read", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const unordered = { S: JSON.stringify({ ...state, missesMs: [9, 8] }) };
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce({ Item: { ...row, shape: { N: "2" } } })
+      .mockResolvedValueOnce({ Item: { ...row, body: unordered } })
+      .mockRejectedValueOnce(new Error("timeout"));
     const repo = new DynamoFeedReadBudgetRepository("prd", { send });
-    await expect(repo.load()).rejects.toThrow("Invalid persisted Feed request budget");
+    await expect(repo.load()).resolves.toBeNull();
+    await expect(repo.load()).resolves.toBeNull();
+    await expect(repo.load()).rejects.toThrow("timeout");
+    expect(warn.mock.calls).toEqual(
+      Array(2).fill(["Unreadable Feed read budget ignored (event=feed_read_budget_ignored)"]),
+    );
+    warn.mockRestore();
   });
 
   it("propagates a failed save", async () => {

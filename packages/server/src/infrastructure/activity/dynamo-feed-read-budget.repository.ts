@@ -30,7 +30,10 @@ const stateSchema = z.object({
   lastRequestMs: ms,
   sequenceAskedMs: ms,
   blockedUntilMs: ms,
-  missesMs: z.array(ms).max(FEED_MISSES_PER_MINUTE),
+  missesMs: z
+    .array(ms)
+    .max(FEED_MISSES_PER_MINUTE)
+    .refine((misses) => misses.every((at, index) => at >= (misses[index - 1] ?? 0)), "Miss order"),
 });
 
 /** Only bounded rate metadata lives in this row, never history or an event body. */
@@ -45,19 +48,20 @@ export class DynamoFeedReadBudgetRepository implements FeedReadBudget {
     this.tableName = `eve-yomawari-${phase}-feed-state`;
   }
 
+  /** A row whose content cannot be used counts as no record; the next save replaces it. */
   async load(): Promise<FeedReadBudgetState | null> {
     const { Item: item } = await this.client.send(
       new GetItemCommand({ TableName: this.tableName, Key: KEY, ConsistentRead: true }),
       { abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
     );
     if (item === undefined) return null;
-    const body = item.body?.S;
-    if (item.pk?.S !== KEY.pk.S || item.shape?.N !== "1" || body === undefined || body.length > 512)
-      throw new Error("Invalid persisted Feed request budget.");
-    const state = stateSchema.parse(JSON.parse(body));
-    if (state.missesMs.some((ms, index) => ms < (state.missesMs[index - 1] ?? 0)))
-      throw new Error("Invalid stored Feed miss order.");
-    return state;
+    try {
+      if (item.shape?.N !== "1") throw new Error("Unknown Feed read budget shape.");
+      return stateSchema.parse(JSON.parse(item.body?.S ?? ""));
+    } catch {
+      console.warn("Unreadable Feed read budget ignored (event=feed_read_budget_ignored)");
+      return null;
+    }
   }
 
   async save(state: FeedReadBudgetState): Promise<void> {

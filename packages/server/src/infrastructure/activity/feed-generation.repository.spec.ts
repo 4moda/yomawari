@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { UnreadableFeedGeneration } from "../../application/activity/feed-publication.port";
 import { CloudFeedStateRepository } from "./cloud-feed-state.repository";
 import { FeedGenerationRepository, mergeHistory } from "./feed-generation.repository";
 import { systemHistorySchema } from "./killmail-notification.client";
@@ -17,7 +18,7 @@ it("pins the reader state at staging and restores it into an independent reader"
   vi.spyOn(files, "readCheckpoint").mockResolvedValue(bytes);
   const restored = await generations.takeState("one");
   expect(restored.sequenceAskedMs()).toBe(12345);
-  await expect(generations.publishHistory("one", 0)).rejects.toThrow("Missing pinned");
+  await expect(generations.publishHistory("one", 0)).rejects.toThrow(UnreadableFeedGeneration);
 });
 
 it("merges by publication time, caps by occurrence and drops unused names", () => {

@@ -7,6 +7,8 @@ import {
   type PutObjectCommandOutput,
 } from "@aws-sdk/client-s3";
 import { gunzipSync } from "node:zlib";
+import { z } from "zod";
+import { UnreadableFeedGeneration } from "../../application/activity/feed-publication.port";
 import { HISTORY_CACHE_SECONDS } from "../../application/activity/killmail-files.port";
 import { decodeFanoutNotification, systemHistorySchema } from "./killmail-notification.client";
 
@@ -28,6 +30,7 @@ type FeedAsset = { readonly kind: "checkpoint" | "latest" | "notification" };
 
 const MAX_OBJECT_BYTES = 16 * 1024 * 1024;
 const MAX_MESSAGE_BYTES = 30_000;
+const publishedCursor = z.object({ lastCursor: z.number().int().nonnegative() });
 const request = () => ({ abortSignal: AbortSignal.timeout(2_000) });
 
 function checkedLength(length: number | undefined, max = MAX_OBJECT_BYTES): number {
@@ -54,6 +57,16 @@ function notificationText(bytes: Uint8Array): string {
 
 function checkGzip(bytes: Uint8Array): void {
   if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) throw new Error("Feed file must be gzip-encoded.");
+}
+
+/** Null when the content of a completely received file cannot be used. */
+function decodeFile<T>(bytes: Uint8Array, schema: z.ZodType<T>): T | null {
+  try {
+    const text = gunzipSync(bytes, { maxOutputLength: MAX_OBJECT_BYTES }).toString("utf8");
+    return schema.parse(JSON.parse(text));
+  } catch {
+    return null;
+  }
 }
 
 /** S3 access is confined to the private Feed namespace, outside Web's ordinary OAC path. */
@@ -101,27 +114,34 @@ export class S3FeedPublicationRepository {
   }
 
   async readCheckpoint(id: string): Promise<Uint8Array> {
-    return (await this.read(this.stagedKey(id, "checkpoint"))).bytes;
+    return this.readStaged(id, "checkpoint");
   }
 
-  /** The published history of one system, or null when S3 says it is missing or denies the read. */
+  /** The last cursor in latest.json, or null when there is no usable file. */
+  async readPublishedCursor(): Promise<number | null> {
+    const object = await this.readPublished("latest.json");
+    return object && (decodeFile(object.bytes, publishedCursor)?.lastCursor ?? null);
+  }
+
+  /**
+   * The published history of one system, or null when S3 says it is missing or denies the read.
+   * `history` is null when the file is there but its content cannot be used.
+   */
   async readHistory(systemId: number) {
-    let object;
-    try {
-      object = await this.read(this.published(historyName(systemId)).Key);
-    } catch (error) {
-      if (maybeMissing(error)) return null;
-      throw error;
-    }
-    const history = systemHistorySchema.parse(
-      JSON.parse(gunzipSync(object.bytes, { maxOutputLength: MAX_OBJECT_BYTES }).toString("utf8")),
+    const object = await this.readPublished(historyName(systemId));
+    if (object === null) return null;
+    const history = decodeFile(
+      object.bytes,
+      systemHistorySchema.refine(
+        (file) =>
+          file.systemId === systemId && file.killmails.every((k) => k.systemId === systemId),
+        "Wrong Feed history system",
+      ),
     );
-    if (history.systemId !== systemId || history.killmails.some((k) => k.systemId !== systemId))
-      throw new Error("Wrong Feed history system.");
     return { history, etag: object.etag, generation: object.generation };
   }
 
-  /** `etag` is what readHistory returned, so a concurrent or unreadable file is never replaced. */
+  /** `etag` is what readHistory returned, so a file changed since then is never replaced. */
   async writeHistory(
     id: string,
     systemId: number,
@@ -133,7 +153,7 @@ export class S3FeedPublicationRepository {
   }
 
   async publishLatest(id: string): Promise<void> {
-    const { bytes } = await this.read(this.stagedKey(id, "latest"));
+    const bytes = await this.readStaged(id, "latest");
     const current = await this.headPublished("latest.json");
     if (current?.Metadata?.["generation"] === id) return;
     const etag = current === null ? null : checkEtag(current.ETag);
@@ -149,6 +169,24 @@ export class S3FeedPublicationRepository {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id))
       throw new Error("Invalid Feed generation ID.");
     return `${this.prefix}/internal/${id}/${name}`;
+  }
+
+  private async readStaged(id: string, name: "checkpoint" | "latest"): Promise<Uint8Array> {
+    try {
+      return (await this.read(this.stagedKey(id, name))).bytes;
+    } catch (error) {
+      if (maybeMissing(error)) throw new UnreadableFeedGeneration(id, { cause: error });
+      throw error;
+    }
+  }
+
+  private async readPublished(name: string) {
+    try {
+      return await this.read(this.published(name).Key);
+    } catch (error) {
+      if (maybeMissing(error)) return null;
+      throw error;
+    }
   }
 
   private async read(Key: string, max?: number) {
@@ -226,8 +264,8 @@ export class S3FeedPublicationRepository {
 }
 
 /**
- * With no ListBucket, a missing object is a 403. The caller may then only create the file
- * (`If-None-Match: *`), so a denied read never turns into an overwrite.
+ * With no ListBucket, a missing object is a 403. For a published file the caller may then only
+ * create it (`If-None-Match: *`), so a denied read never turns into an overwrite.
  */
 function maybeMissing(error: unknown): boolean {
   if (!(error instanceof Error)) return false;

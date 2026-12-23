@@ -35,15 +35,24 @@ it("uses a different key in the same Phase table and advances only by revision",
   ]);
 });
 
-it("fails closed for an invalid stored checkpoint or conditional write race", async () => {
+it("ignores unusable content but not a missing revision, a failed read or a write race", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const send = vi
     .fn()
-    .mockResolvedValueOnce({ Item: { ...key, shape: { N: "3" } } })
+    .mockResolvedValueOnce({ Item: { ...key, shape: { N: "3" }, revision: { N: "4" } } })
+    .mockResolvedValueOnce({ Item: { ...key, shape: { N: "1" } } })
+    .mockRejectedValueOnce(new Error("timeout"))
     .mockRejectedValueOnce(
       Object.assign(new Error("stale"), { name: "ConditionalCheckFailedException" }),
     );
   const repo = new DynamoFeedCheckpointRepository("prd", { send });
-  await expect(repo.load()).rejects.toThrow("Invalid persisted Feed checkpoint");
+  await expect(repo.load()).resolves.toEqual({ revision: 4, generation: null, pending: null });
+  expect(warn.mock.calls).toEqual([
+    ["Unreadable Feed checkpoint ignored (event=feed_checkpoint_ignored)"],
+  ]);
+  warn.mockRestore();
+  await expect(repo.load()).rejects.toThrow();
+  await expect(repo.load()).rejects.toThrow("timeout");
   await expect(repo.compareAndSet(2, { revision: 3, generation, pending: null })).resolves.toBe(
     false,
   );

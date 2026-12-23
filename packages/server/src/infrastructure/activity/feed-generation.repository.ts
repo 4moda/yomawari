@@ -2,6 +2,7 @@ import { gzipSync, gunzipSync } from "node:zlib";
 import { z } from "zod";
 import {
   MAX_FEED_HISTORY_FILES,
+  UnreadableFeedGeneration,
   type StagedFeedFiles,
 } from "../../application/activity/feed-publication.port";
 import { CloudFeedStateRepository } from "./cloud-feed-state.repository";
@@ -49,13 +50,18 @@ export class FeedGenerationRepository implements StagedFeedFiles {
     if (this.loaded?.id === id) return this.loaded.state;
     this.close();
     const bytes = await this.objects.readCheckpoint(id);
-    const body = manifest.parse(
-      JSON.parse(gunzipSync(bytes, { maxOutputLength: 24 * 1024 * 1024 }).toString("utf8")),
-    );
-    const state = new CloudFeedStateRepository();
-    state.restoreSnapshot(Buffer.from(body.state, "base64"));
-    this.loaded = { id, state, history: body.history, notifications: body.notifications };
-    return state;
+    // The bytes arrived complete, so an error here is about their content and would come back.
+    try {
+      const body = manifest.parse(
+        JSON.parse(gunzipSync(bytes, { maxOutputLength: 24 * 1024 * 1024 }).toString("utf8")),
+      );
+      const state = new CloudFeedStateRepository();
+      state.restoreSnapshot(Buffer.from(body.state, "base64"));
+      this.loaded = { id, state, history: body.history, notifications: body.notifications };
+      return state;
+    } catch (cause) {
+      throw new UnreadableFeedGeneration(id, { cause });
+    }
   }
 
   /** Transfer the committed reader state without serializing/parsing another full copy. */
@@ -74,19 +80,30 @@ export class FeedGenerationRepository implements StagedFeedFiles {
   }
   async readNotification(id: string): Promise<string> {
     await this.restore(id);
-    return JSON.stringify(this.loaded?.notifications);
+    const notifications = this.loaded?.notifications ?? [];
+    try {
+      if (notifications.some((text) => decodeFanoutNotification(text) === null))
+        throw new Error("Invalid Feed batch notification.");
+    } catch (cause) {
+      throw new UnreadableFeedGeneration(id, { cause });
+    }
+    return JSON.stringify(notifications);
   }
 
   async publishHistory(id: string, index: number): Promise<void> {
     const state = await this.restore(id);
     const systemId = this.loaded?.history[index];
-    if (systemId === undefined) throw new Error("Missing pinned Feed history.");
-    const history = state.systemKillmails(systemId);
-    if (history === null) throw new Error("Missing pinned Feed history body.");
+    if (systemId === undefined) throw new UnreadableFeedGeneration(id);
+    const changes = systemHistorySchema.safeParse(state.systemKillmails(systemId));
+    if (!changes.success) throw new UnreadableFeedGeneration(id, { cause: changes.error });
     // Merging the same changes again changes nothing, so a run that stopped here just repeats.
     const current = await this.objects.readHistory(systemId);
-    if (current?.generation === id) return;
-    const merged = mergeHistory(current?.history ?? null, systemHistorySchema.parse(history));
+    if (current?.history && current.generation === id) return;
+    if (current?.history === null)
+      console.warn(
+        `Unreadable Feed history rebuilt (event=feed_history_rebuilt, systemId=${String(systemId)})`,
+      );
+    const merged = mergeHistory(current?.history ?? null, changes.data);
     await this.objects.writeHistory(
       id,
       systemId,

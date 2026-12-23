@@ -45,16 +45,22 @@ export class DynamoFeedCheckpointRepository implements FeedCheckpointStore {
     this.table = `eve-yomawari-${phase}-feed-state`;
   }
 
+  /** A row whose content cannot be used counts as no generation, but keeps its revision. */
   async load(): Promise<FeedCheckpoint | null> {
     const { Item } = await this.client.send(
       new GetItemCommand({ TableName: this.table, Key: key, ConsistentRead: true }),
       timeout(),
     );
     if (!Item) return null;
-    const text = Item.body?.S;
-    if (Item.shape?.N !== "1" || Item.pk?.S !== key.pk.S || text === undefined || text.length > 512)
-      throw new Error("Invalid persisted Feed checkpoint.");
-    return { ...body.parse(JSON.parse(text)), revision: revision.parse(Number(Item.revision?.N)) };
+    // Without the revision nothing can be replaced safely, so that stays an error.
+    const current = revision.parse(Number(Item.revision?.N));
+    try {
+      if (Item.shape?.N !== "1") throw new Error("Unknown Feed checkpoint shape.");
+      return { ...body.parse(JSON.parse(Item.body?.S ?? "")), revision: current };
+    } catch {
+      console.warn("Unreadable Feed checkpoint ignored (event=feed_checkpoint_ignored)");
+      return { generation: null, pending: null, revision: current };
+    }
   }
 
   async compareAndSet(expected: number | null, replacement: FeedCheckpoint): Promise<boolean> {
