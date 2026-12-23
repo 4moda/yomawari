@@ -37,6 +37,8 @@
 
 - CCP の公式 SDE から `sde:import` で作り、コミットします。server は起動時に、web は静的なファイルとして、同じ `data/universe.json` を読みます（[ADR 0004](adr/0004-ccp-sde-static-data.md)、[0007](adr/0007-one-universe-file.md)）。
 - 船名の辞書 `data/ships.json` は、web が静的なファイルとして読みます。server の Feed は、船のグループを引くためにコードに束ねます。
+- 主権と宇宙の活動は、手元の server が ESI から作り、クラウドと同じ `/data/sovereignty.json` と `/data/activity.json` で返します。
+- クラウドでは、これらのファイルを定期実行の関数が作ります（[アプリの配信設計](cloud/architecture.md#共有データの作成)）。
 
 ## リポジトリの構成
 

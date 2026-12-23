@@ -26,6 +26,7 @@ describe("DiplomacyApiClient", () => {
         );
       return Promise.resolve(
         Response.json({
+          formatVersion: 1,
           sovereignties: [
             { systemId: 30004759, allianceId: 99000001, corporationId: null, factionId: null },
           ],
@@ -41,13 +42,17 @@ describe("DiplomacyApiClient", () => {
       kind: "ok",
       value: { holder: { allianceId: 99000001, name: "Alliance", ticker: "AL" } },
     });
+    expect(fetchFn).toHaveBeenCalledWith("/data/sovereignty.json");
     expect(fetchFn).toHaveBeenCalledWith("/api/v1/alliances?id=99000001");
   });
-  it("reports malformed sovereignty", async () => {
-    const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(Response.json({ wrong: [] })));
-    expect(await new DiplomacyApiClient(fetchFn).holder(30004759)).toEqual({
-      kind: "error",
-      code: "unavailable",
-    });
-  });
+  it.each([{ formatVersion: 1 }, { formatVersion: 2, sovereignties: [] }])(
+    "reports a file of another shape: %j",
+    async (file) => {
+      const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(Response.json(file)));
+      expect(await new DiplomacyApiClient(fetchFn).holder(30004759)).toEqual({
+        kind: "error",
+        code: "unavailable",
+      });
+    },
+  );
 });

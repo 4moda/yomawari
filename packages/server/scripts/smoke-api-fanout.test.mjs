@@ -14,7 +14,7 @@ test("offline smoke requires the fanout and Feed exports", async () => {
   await mkdir(legacy);
   const zip = fileURLToPath(new URL("../dist/aws-api/api.zip", import.meta.url));
   execFileSync("python", ["-I", "-m", "zipfile", "-e", zip, candidate]);
-  for (const file of ["universe.json", "release.txt"]) {
+  for (const file of ["static-data.mjs", "universe.json", "release.txt"]) {
     await copyFile(join(candidate, file), join(legacy, file));
   }
   // Keep the genuine HTTP handler and remove only the fanout export, with no AWS calls.

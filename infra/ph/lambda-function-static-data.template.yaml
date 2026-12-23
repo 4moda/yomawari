@@ -1,0 +1,88 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Lambda that makes the shared files under /data/ (SDE, sovereignty, activity) from the verified
+  release ZIP. The separate Scheduler stack invokes it; no public invocation path is created.
+
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues: [dev, prd]
+  ArtifactsBucketName:
+    Type: String
+    MinLength: 3
+    MaxLength: 63
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+  ApiPackageS3Key:
+    Type: String
+    AllowedPattern: '^yomawari/releases/[A-Za-z0-9][A-Za-z0-9._-]*/api\.zip$'
+  DeploymentId:
+    Type: String
+    AllowedPattern: "^[0-9]{1,20}-[0-9]{1,20}$"
+    Description: GitHub Actions run ID and attempt; changes for each deployment.
+  CodeSha256:
+    Type: String
+    Description: Base64 digest of the verified API ZIP, checked by Lambda before publishing.
+    AllowedPattern: "^[A-Za-z0-9+/]{43}=$"
+
+Resources:
+  StaticDataLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub /aws/lambda/eve-yomawari-${Phase}-static-data
+      RetentionInDays: 14
+      Tags:
+        - { Key: Owner, Value: eve }
+        - { Key: Service, Value: yomawari }
+        - { Key: Phase, Value: !Ref Phase }
+  StaticDataFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: StaticDataLogGroup
+    Properties:
+      FunctionName: !Sub eve-yomawari-${Phase}-static-data
+      Role: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-${Phase}-lambda-static-data
+      Handler: static-data.staticData
+      Runtime: nodejs26.x
+      Architectures: [arm64]
+      Code: { S3Bucket: !Ref ArtifactsBucketName, S3Key: !Ref ApiPackageS3Key }
+      Environment:
+        Variables:
+          YOMAWARI_PHASE: !Ref Phase
+          YOMAWARI_DEPLOYMENT_ID: !Ref DeploymentId
+      # The SDE's types table is about 150 MB of JSON.
+      MemorySize: 2048
+      Timeout: 300
+      # One writer. Jobs that start together wait in Lambda's queue (see the event age below).
+      ReservedConcurrentExecutions: 1
+      Tags:
+        - { Key: Owner, Value: eve }
+        - { Key: Service, Value: yomawari }
+        - { Key: Phase, Value: !Ref Phase }
+  StaticDataVersion:
+    Type: AWS::Lambda::Version
+    Properties:
+      FunctionName: !Ref StaticDataFunction
+      CodeSha256: !Ref CodeSha256
+      Description: !Ref DeploymentId
+  StaticDataLive:
+    Type: AWS::Lambda::Alias
+    Properties:
+      Name: live
+      FunctionName: !Ref StaticDataFunction
+      FunctionVersion: !GetAtt StaticDataVersion.Version
+  # A failed job waits for its next schedule. The age lets a job wait for another one to finish.
+  StaticDataAsyncInvocation:
+    Type: AWS::Lambda::EventInvokeConfig
+    DependsOn: StaticDataLive
+    Properties:
+      FunctionName: !Ref StaticDataFunction
+      Qualifier: live
+      MaximumRetryAttempts: 0
+      MaximumEventAgeInSeconds: 900
+
+Outputs:
+  StaticDataFunctionName:
+    Value: !Ref StaticDataFunction
+  StaticDataLiveAliasArn:
+    Value: !Ref StaticDataLive

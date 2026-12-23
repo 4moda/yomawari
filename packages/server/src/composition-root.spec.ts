@@ -10,7 +10,6 @@ import { createKillmailObserved } from "@yomawari/shared/domain/activity/killmai
 import { SESSION_SECRETS_TOKEN } from "./application/identity/session-secrets.port";
 import { KILLMAIL_EVENTS_TOKEN } from "./composition/local-feed.registry";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
 import {
   AUTH_CALLBACK_PATH,
   AUTH_LOGIN_PATH,
@@ -18,18 +17,12 @@ import {
   AUTH_ME_PATH,
   type AuthMeResponse,
 } from "@yomawari/shared/auth";
-import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import { locationPath } from "@yomawari/shared/location";
 import { gameWaypointPath } from "@yomawari/shared/game-client";
 import { GAME_CLIENT_TOKEN, type GameClient } from "./application/game-client/game-client.port";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { jumpBridgesPath, jumpBridgesSyncPath } from "@yomawari/shared/jump-bridges";
 import { settingsPath } from "@yomawari/shared/settings";
-import {
-  ACTIVITY_SOURCE_TOKEN,
-  type ActivitySource,
-} from "./application/activity/activity-source.port";
-import { createSystemActivity } from "@yomawari/shared/domain/activity/system-activity.value";
 import {
   ANSIBLEX_SCOPES,
   ANSIBLEX_SOURCE_TOKEN,
@@ -50,12 +43,7 @@ import {
   ESI_SCOPE_CHAR_CONTACTS,
   type ContactsSource,
 } from "./application/diplomacy/contacts-source.port";
-import {
-  SOVEREIGNTY_SOURCE_TOKEN,
-  type SovereigntySource,
-} from "./application/diplomacy/sovereignty-source.port";
 import { createContactList } from "@yomawari/shared/domain/diplomacy/contact-list.entity";
-import { createSovereignty } from "@yomawari/shared/domain/diplomacy/sovereignty.entity";
 import type { EveSso } from "./application/identity/eve-sso.port";
 import {
   REFRESH_TOKEN_PROTECTOR_TOKEN,
@@ -862,36 +850,6 @@ describe("createApp diplomacy", () => {
     secureCookies: false,
   };
 
-  const stubSovereignty: SovereigntySource = {
-    fetchSovereigntyMap: () =>
-      Promise.resolve([
-        createSovereignty({
-          systemId: 30004759,
-          allianceId: 99000002,
-          corporationId: 98000002,
-          factionId: null,
-        }),
-        createSovereignty({
-          systemId: 30000142,
-          allianceId: null,
-          corporationId: null,
-          factionId: null,
-        }),
-        createSovereignty({
-          systemId: 30001000,
-          allianceId: 99000001,
-          corporationId: 98000001,
-          factionId: null,
-        }),
-        createSovereignty({
-          systemId: 30002000,
-          allianceId: null,
-          corporationId: null,
-          factionId: 500001,
-        }),
-      ]),
-  };
-
   const stubContacts: ContactsSource = {
     fetchAffiliation: () => Promise.resolve({ corporationId: 98000001, allianceId: 99000001 }),
     fetchContacts: () =>
@@ -916,14 +874,14 @@ describe("createApp diplomacy", () => {
     );
   }
 
-  it("requires a session for sovereignty and evicts tokens on logout", async () => {
+  it("requires a session for contacts and evicts tokens on logout", async () => {
+    const contacts = "/api/v1/characters/90000001/contact-lists";
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     const container = createApiContainer(starMap, diplomacyAuth);
-    container.register(SOVEREIGNTY_SOURCE_TOKEN, { useValue: stubSovereignty });
     container.register(CONTACTS_SOURCE_TOKEN, { useValue: stubContacts });
     const app = createApiApp(container, diplomacyAuth);
 
-    const anonymous = await app.request(DIPLOMACY_SOVEREIGNTY_PATH);
+    const anonymous = await app.request(contacts);
     expect(anonymous.status).toBe(401);
     expect(anonymous.headers.get("cache-control")).toBe("no-store");
 
@@ -933,18 +891,12 @@ describe("createApp diplomacy", () => {
     const sessionCookie = sessionCookieFrom(callback);
     expect(sessionCookie).not.toBe("");
 
-    const authed = await app.request(DIPLOMACY_SOVEREIGNTY_PATH, {
+    const authed = await app.request(contacts, {
       headers: { Cookie: sessionCookie },
     });
     expect(authed.status).toBe(200);
-    expect(authed.headers.get("cache-control")).toBe("private, max-age=300");
-    expect(await authed.json()).toEqual({
-      sovereignties: [
-        { systemId: 30004759, allianceId: 99000002, corporationId: 98000002, factionId: null },
-        { systemId: 30001000, allianceId: 99000001, corporationId: 98000001, factionId: null },
-        { systemId: 30002000, allianceId: null, corporationId: null, factionId: 500001 },
-      ],
-    });
+    expect(authed.headers.get("cache-control")).toBe("no-store");
+    expect(await authed.json()).toMatchObject({ contactLists: [{ source: "character" }] });
 
     // Logging out deletes the session and evicts the cached ESI access token.
     const logout = await app.request(AUTH_LOGOUT_PATH, {
@@ -953,7 +905,7 @@ describe("createApp diplomacy", () => {
     });
     expect(logout.status).toBe(204);
 
-    const afterLogout = await app.request(DIPLOMACY_SOVEREIGNTY_PATH, {
+    const afterLogout = await app.request(contacts, {
       headers: { Cookie: sessionCookie },
     });
     expect(afterLogout.status).toBe(401);
@@ -976,104 +928,6 @@ describe("createApp diplomacy", () => {
     expect(authed.status).toBe(403);
     expect(await authed.json()).toMatchObject({
       error: { code: "forbidden", reason: "scopeMissing" },
-    });
-  });
-
-  it("returns 503 unavailable with Cache-Control: no-store when upstream sovereignty fails", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const container = createApiContainer(starMap, diplomacyAuth);
-    container.register(SOVEREIGNTY_SOURCE_TOKEN, {
-      useValue: { fetchSovereigntyMap: () => Promise.reject(new Error("ESI answered 503")) },
-    });
-    container.register(CONTACTS_SOURCE_TOKEN, { useValue: stubContacts });
-    const app = createApiApp(container, diplomacyAuth);
-
-    const response = await app.request(DIPLOMACY_SOVEREIGNTY_PATH, {
-      headers: await loginHeaders(app),
-    });
-    expect(response.status).toBe(503);
-    expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(await response.json()).toEqual({
-      error: {
-        code: "unavailable",
-        message: "Sovereignty data is temporarily unavailable",
-      },
-    });
-  });
-});
-
-describe("createApp activity", () => {
-  it("serves ESI activity sorted by systemId ascending", async () => {
-    const now = new Date();
-    const stubActivity: ActivitySource = {
-      fetchSystemActivity: () =>
-        Promise.resolve([
-          createSystemActivity({
-            systemId: 30000145,
-            shipJumps: 40,
-            shipKills: 2,
-            podKills: 1,
-            npcKills: 15,
-            observedAt: now,
-          }),
-          createSystemActivity({
-            systemId: 30000142,
-            shipJumps: 900,
-            shipKills: 0,
-            podKills: 0,
-            npcKills: 5,
-            observedAt: now,
-          }),
-        ]),
-    };
-
-    const container = createApiContainer(starMap, auth(true));
-    container.register(ACTIVITY_SOURCE_TOKEN, { useValue: stubActivity });
-    const app = createApiApp(container, auth(true));
-
-    const response = await app.request(ACTIVITY_SYSTEMS_PATH, { headers: await loginHeaders(app) });
-    expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("private, max-age=300");
-    const body = (await response.json()) as { systemActivities: unknown[] };
-    expect(body.systemActivities).toEqual([
-      {
-        systemId: 30000142,
-        shipJumps: 900,
-        shipKills: 0,
-        podKills: 0,
-        npcKills: 5,
-        observedAt: now.toISOString(),
-      },
-      {
-        systemId: 30000145,
-        shipJumps: 40,
-        shipKills: 2,
-        podKills: 1,
-        npcKills: 15,
-        observedAt: now.toISOString(),
-      },
-    ]);
-  });
-
-  it("returns 503 when ESI fails", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const failingContainer = createApiContainer(starMap, auth(true));
-    failingContainer.register(ACTIVITY_SOURCE_TOKEN, {
-      useValue: {
-        fetchSystemActivity: () => Promise.reject(new Error("ESI answered 503")),
-      },
-    });
-    const failingApp = createApiApp(failingContainer, auth(true));
-
-    const unavailable = await failingApp.request(ACTIVITY_SYSTEMS_PATH, {
-      headers: await loginHeaders(failingApp),
-    });
-    expect(unavailable.status).toBe(503);
-    expect(await unavailable.json()).toEqual({
-      error: {
-        code: "unavailable",
-        message: "System activity data is temporarily unavailable",
-      },
     });
   });
 });

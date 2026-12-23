@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { SystemActivityResponse } from "@yomawari/shared/activity";
+import type { ActivityFile } from "@yomawari/shared/activity";
 import { LocalStandingClient } from "./local-standing.client";
 import { ActivityApiClient } from "./activity-api.client";
 
@@ -9,7 +9,8 @@ function answering(status: number, body: unknown) {
 
 const observedAt = "2026-12-09T09:00:00.000Z";
 
-const sample: SystemActivityResponse = {
+const sample: ActivityFile = {
+  formatVersion: 1,
   systemActivities: [
     {
       systemId: 30000142,
@@ -17,7 +18,6 @@ const sample: SystemActivityResponse = {
       shipKills: 2,
       podKills: 1,
       npcKills: 15,
-      observedAt,
     },
     {
       systemId: 30002813,
@@ -25,7 +25,6 @@ const sample: SystemActivityResponse = {
       shipKills: 4,
       podKills: 2,
       npcKills: 0,
-      observedAt,
     },
   ],
 };
@@ -61,7 +60,7 @@ describe("ActivityApiClient", () => {
 
     const result = await new ActivityApiClient(fetchFn).systems();
 
-    expect(fetchFn).toHaveBeenCalledWith("/api/v1/system-activities");
+    expect(fetchFn).toHaveBeenCalledWith("/data/activity.json");
     expect(result).toEqual({ kind: "ok", value: sample });
   });
 
@@ -102,7 +101,7 @@ describe("ActivityApiClient", () => {
   });
 
   it("accepts an empty systemActivities list", async () => {
-    const empty: SystemActivityResponse = { systemActivities: [] };
+    const empty: ActivityFile = { formatVersion: 1, systemActivities: [] };
 
     expect(await new ActivityApiClient(answering(200, empty)).systems()).toEqual({
       kind: "ok",
@@ -121,21 +120,14 @@ describe("ActivityApiClient", () => {
 
   it.each([
     ["no systemActivities list", 200, {}],
-    [
-      "missing observedAt on an entry",
-      200,
-      {
-        systemActivities: [
-          { systemId: 30000142, shipJumps: 0, shipKills: 0, podKills: 0, npcKills: 0 },
-        ],
-      },
-    ],
+    ["another format version", 200, { formatVersion: 2, systemActivities: [] }],
     [
       "a negative count",
       200,
       {
+        formatVersion: 1,
         systemActivities: [
-          { systemId: 30000142, shipJumps: -1, shipKills: 0, podKills: 0, npcKills: 0, observedAt },
+          { systemId: 30000142, shipJumps: -1, shipKills: 0, podKills: 0, npcKills: 0 },
         ],
       },
     ],
@@ -143,9 +135,8 @@ describe("ActivityApiClient", () => {
       "a non-integer system id",
       200,
       {
-        systemActivities: [
-          { systemId: 1.5, shipJumps: 0, shipKills: 0, podKills: 0, npcKills: 0, observedAt },
-        ],
+        formatVersion: 1,
+        systemActivities: [{ systemId: 1.5, shipJumps: 0, shipKills: 0, podKills: 0, npcKills: 0 }],
       },
     ],
     ["a failed status without an error body", 502, sample],

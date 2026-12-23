@@ -11,8 +11,6 @@ import {
 import { createSystemActivity } from "@yomawari/shared/domain/activity/system-activity.value";
 import { ACTIVITY_CONTROLLER_TOKEN, ActivityController } from "./activity.controller";
 
-const NOW = new Date("2026-12-08T12:00:00Z");
-
 function makeController(
   activitySource: ActivitySource = {
     fetchSystemActivity: () =>
@@ -23,7 +21,6 @@ function makeController(
           shipKills: 3,
           podKills: 1,
           npcKills: 45,
-          observedAt: NOW,
         }),
       ]),
   },
@@ -49,10 +46,11 @@ describe("ActivityController", () => {
     expect(container.resolve(ACTIVITY_CONTROLLER_TOKEN)).toBeInstanceOf(ActivityController);
   });
 
-  it("returns system activity DTOs with UTC ISO 8601 observedAt", async () => {
+  it("returns the activity file", async () => {
     const controller = makeController();
 
-    expect(await controller.systems()).toEqual({
+    expect(await controller.file()).toEqual({
+      formatVersion: 1,
       systemActivities: [
         {
           systemId: 30004759,
@@ -60,19 +58,18 @@ describe("ActivityController", () => {
           shipKills: 3,
           podKills: 1,
           npcKills: 45,
-          observedAt: "2026-12-08T12:00:00.000Z",
         },
       ],
     });
   });
 
-  it("returns 503 unavailable when the ESI activity source fails", async () => {
+  it("returns unavailable when the ESI activity source fails", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const controller = makeController({
       fetchSystemActivity: () => Promise.reject(new Error("ESI answered 503")),
     });
 
-    expect(await controller.systems()).toEqual({
+    expect(await controller.file()).toEqual({
       error: {
         code: "unavailable",
         message: "System activity data is temporarily unavailable",

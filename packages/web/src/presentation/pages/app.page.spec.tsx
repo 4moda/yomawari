@@ -157,6 +157,7 @@ function fakeActivity() {
       Promise.resolve({
         kind: "ok",
         value: {
+          formatVersion: 1,
           systemActivities: [
             {
               systemId: 30000142,
@@ -164,7 +165,6 @@ function fakeActivity() {
               shipKills: 0,
               podKills: 0,
               npcKills: 0,
-              observedAt: "2026-12-09T09:00:00.000Z",
             },
             {
               systemId: 30000144,
@@ -172,7 +172,6 @@ function fakeActivity() {
               shipKills: 4,
               podKills: 1,
               npcKills: 0,
-              observedAt: "2026-12-09T09:00:00.000Z",
             },
           ],
         },

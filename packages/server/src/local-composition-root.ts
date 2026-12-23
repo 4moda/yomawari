@@ -11,12 +11,15 @@ import { SESSION_USECASE_TOKEN } from "./application/identity/session.usecase";
 import { SESSION_SECRETS_TOKEN } from "./application/identity/session-secrets.port";
 import { createApiApp, type AppAuth } from "./composition-root";
 import { KILLMAIL_EVENTS_TOKEN, registerLocalFeed } from "./composition/local-feed.registry";
+import { registerLocalStaticData } from "./composition/local-static-data.registry";
 import type { Container } from "./di/container";
-import { mountKillmailFiles } from "./handler/local-http.handler";
+import { mountKillmailFiles, mountStaticData } from "./handler/local-http.handler";
 import { createRealtimeHandler } from "./handler/realtime.handler";
 import { ConnectionTickets } from "./infrastructure/identity/connection-tickets.client";
 import { createLocalAccountRoster } from "./composition/local-account-roster.registry";
 import { createOrdinaryLocalAccount } from "./composition/ordinary-local-account.registry";
+import { ACTIVITY_CONTROLLER_TOKEN } from "./presentation/activity/activity.controller";
+import { SOVEREIGNTY_CONTROLLER_TOKEN } from "./presentation/diplomacy/sovereignty.controller";
 import { AUTH_CONTROLLER_TOKEN } from "./presentation/identity/auth.controller";
 
 /** Wires the local HTTP and WebSocket transports to the same sessions and feed. */
@@ -79,6 +82,12 @@ export function createLocalApp(
     container.resolve(KILLMAIL_FILES_TOKEN),
     ordinary?.auth ?? container.resolve(AUTH_CONTROLLER_TOKEN),
     options.secureCookies,
+  );
+  registerLocalStaticData(container);
+  mountStaticData(
+    app,
+    container.resolve(SOVEREIGNTY_CONTROLLER_TOKEN),
+    container.resolve(ACTIVITY_CONTROLLER_TOKEN),
   );
   events.on("killmail.observed", publish);
   return {

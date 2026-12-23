@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
-import { ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
 import { apiError } from "@yomawari/shared/api-error";
 import {
   AUTH_CALLBACK_PATH,
@@ -12,7 +11,6 @@ import {
   AUTH_ROSTER_PATH,
   AUTH_ROSTER_SETUP_QUERY,
 } from "@yomawari/shared/auth";
-import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import {
   GAME_INFORMATION_PATH,
   GAME_ONLINE_PATH,
@@ -135,22 +133,6 @@ const jumpBridges: ApiControllers["jumpBridges"] = {
     ),
 };
 
-const activity: ApiControllers["activity"] = {
-  systems: () =>
-    Promise.resolve({
-      systemActivities: [
-        {
-          systemId: 30000142,
-          shipJumps: 900,
-          shipKills: 2,
-          podKills: 1,
-          npcKills: 15,
-          observedAt: "2026-12-08T12:00:00.000Z",
-        },
-      ],
-    }),
-};
-
 const location: ApiControllers["location"] = {
   current: ({ token, refreshFailed }) =>
     Promise.resolve(
@@ -195,7 +177,6 @@ const controllers = {
   jumpBridges,
   auth,
   settings,
-  activity,
   location,
   gameClient,
 };
@@ -576,7 +557,6 @@ describe("createApiRoutes", () => {
       profile: vi.fn().mockResolvedValue({ characterId: 42 }),
       contacts: vi.fn().mockResolvedValue({ contactLists: [] }),
       alliances: vi.fn().mockResolvedValue({ alliances: [] }),
-      sovereignties: vi.fn().mockResolvedValue({ sovereignties: [] }),
     };
     const table = createApiRoutes(
       {
@@ -619,11 +599,6 @@ describe("createApiRoutes", () => {
       expect(contacts.headers.get("cache-control")).toBe("no-store");
     }
     expect(referenceData.contacts).toHaveBeenCalledOnce();
-
-    expect(await find("GET", DIPLOMACY_SOVEREIGNTY_PATH, table).handle(noCookies)).toMatchObject({
-      status: 200,
-      body: { sovereignties: [] },
-    });
   });
 
   it("routes GET /api/v1/characters/:characterId/location for a logged-in character only, with noStore", async () => {
@@ -736,46 +711,6 @@ describe("createApiRoutes", () => {
     expect(
       await route(GAME_ONLINE_PATH).handle({ params: ownerParams, ...noCookies }),
     ).toMatchObject({ status: 401 });
-  });
-
-  it("routes GET /api/v1/system-activities to the activity controller with privateCache and maps unavailable to 503", async () => {
-    expect(await route(ACTIVITY_SYSTEMS_PATH).handle(noCookies)).toEqual({
-      status: 200,
-      body: {
-        systemActivities: [
-          {
-            systemId: 30000142,
-            shipJumps: 900,
-            shipKills: 2,
-            podKills: 1,
-            npcKills: 15,
-            observedAt: "2026-12-08T12:00:00.000Z",
-          },
-        ],
-      },
-      privateCache: true,
-    });
-
-    const failingTable = createApiRoutes(
-      {
-        ...controllers,
-        activity: {
-          ...activity,
-          systems: () =>
-            Promise.resolve(
-              apiError("unavailable", "System activity data is temporarily unavailable"),
-            ),
-        },
-      },
-      { secureCookies: false },
-    );
-    expect(await find("GET", ACTIVITY_SYSTEMS_PATH, failingTable).handle(noCookies)).toEqual({
-      status: 503,
-      body: {
-        error: { code: "unavailable", message: "System activity data is temporarily unavailable" },
-      },
-      noStore: true,
-    });
   });
 
   it("has no duplicate method and path pairs", () => {
@@ -1008,11 +943,6 @@ describe("createApiRoutes", () => {
         find("PUT", JUMP_BRIDGES_PATH),
         await find("PUT", JUMP_BRIDGES_PATH).handle({ ...authed, body: {} }),
       ],
-      [
-        route(DIPLOMACY_SOVEREIGNTY_PATH),
-        await route(DIPLOMACY_SOVEREIGNTY_PATH).handle(noCookies),
-      ],
-      [route(ACTIVITY_SYSTEMS_PATH), await route(ACTIVITY_SYSTEMS_PATH).handle(noCookies)],
       [route(LOCATION_PATH), await route(LOCATION_PATH).handle(authed)],
       [route(GAME_ONLINE_PATH), await route(GAME_ONLINE_PATH).handle(authed)],
       [

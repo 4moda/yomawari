@@ -77,7 +77,6 @@ describe("EsiActivityClient", () => {
         shipKills: 0,
         podKills: 0,
         npcKills: 0,
-        observedAt: BASE_TIME,
       }),
       createSystemActivity({
         systemId: toSystemId(30000145),
@@ -85,7 +84,6 @@ describe("EsiActivityClient", () => {
         shipKills: 0,
         podKills: 0,
         npcKills: 12,
-        observedAt: BASE_TIME,
       }),
       createSystemActivity({
         systemId: toSystemId(30004759),
@@ -93,7 +91,6 @@ describe("EsiActivityClient", () => {
         shipKills: 3,
         podKills: 1,
         npcKills: 40,
-        observedAt: BASE_TIME,
       }),
     ]);
 

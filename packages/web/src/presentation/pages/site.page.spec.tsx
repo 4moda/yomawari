@@ -56,7 +56,7 @@ const activity: ActivityApi = {
   subscribeKillReports: () => () => undefined,
   recentKills: () => Promise.resolve({ kind: "error", code: "unavailable" }),
   systemKills: () => Promise.resolve({ kind: "error", code: "unavailable" }),
-  systems: () => Promise.resolve({ kind: "ok", value: { systemActivities: [] } }),
+  systems: () => Promise.resolve({ kind: "ok", value: { formatVersion: 1, systemActivities: [] } }),
 };
 
 const noGame = {

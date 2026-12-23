@@ -3,10 +3,14 @@ import { getRequestListener } from "@hono/node-server";
 import type { Hono } from "hono";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { getCookie, setCookie } from "hono/cookie";
-import { apiError } from "@yomawari/shared/api-error";
+import { ACTIVITY_FILE_PATH } from "@yomawari/shared/activity";
+import { apiError, isApiErrorResponse } from "@yomawari/shared/api-error";
+import { SOVEREIGNTY_FILE_PATH } from "@yomawari/shared/diplomacy";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
+import type { ActivityController } from "../presentation/activity/activity.controller";
 import type { KillmailFilesController } from "../presentation/activity/killmail-files.controller";
+import type { SovereigntyController } from "../presentation/diplomacy/sovereignty.controller";
 import type { AuthController } from "../presentation/identity/auth.controller";
 import { createKillmailFileRoutes, createLatestKillmailFileRoute } from "./killmail-files.routes";
 
@@ -31,6 +35,25 @@ export function mountKillmailFiles(
 ): void {
   for (const route of createKillmailFileRoutes(files)) {
     mountKillmailFile(app, route, auth, secureCookies);
+  }
+}
+
+/** The files that a scheduled Lambda writes in the cloud, public there too. */
+export function mountStaticData(
+  app: Hono,
+  sovereignty: Pick<SovereigntyController, "file">,
+  activity: Pick<ActivityController, "file">,
+): void {
+  for (const [path, controller] of [
+    [SOVEREIGNTY_FILE_PATH, sovereignty],
+    [ACTIVITY_FILE_PATH, activity],
+  ] as const) {
+    app.get(path, async (c) => {
+      const file = await controller.file();
+      const failed = isApiErrorResponse(file);
+      c.header("Cache-Control", failed ? "no-store" : "max-age=300");
+      return c.json(file, failed ? 503 : 200);
+    });
   }
 }
 

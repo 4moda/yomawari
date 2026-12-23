@@ -8,10 +8,8 @@ import {
   GetSystemActivityUseCase,
 } from "./get-system-activity.usecase";
 
-const NOW = new Date("2026-12-08T12:00:00Z");
-
 describe("GetSystemActivityUseCase", () => {
-  it("aggregates ESI activity per system, drops all-zero rows, and sorts by systemId ascending", async () => {
+  it("drops all-zero rows, and sorts by systemId ascending", async () => {
     const activitySource: ActivitySource = {
       fetchSystemActivity: () =>
         Promise.resolve([
@@ -21,7 +19,6 @@ describe("GetSystemActivityUseCase", () => {
             shipKills: 3,
             podKills: 1,
             npcKills: 45,
-            observedAt: NOW,
           }),
           createSystemActivity({
             systemId: 30000142,
@@ -29,7 +26,6 @@ describe("GetSystemActivityUseCase", () => {
             shipKills: 0,
             podKills: 0,
             npcKills: 10,
-            observedAt: NOW,
           }),
           // All-zero entry -> omitted from result.
           createSystemActivity({
@@ -38,7 +34,6 @@ describe("GetSystemActivityUseCase", () => {
             shipKills: 0,
             podKills: 0,
             npcKills: 0,
-            observedAt: NOW,
           }),
         ]),
     };
@@ -47,6 +42,7 @@ describe("GetSystemActivityUseCase", () => {
     const result = await useCase.execute();
 
     expect(result).toEqual({
+      formatVersion: 1,
       systemActivities: [
         {
           systemId: toSystemId(30000142),
@@ -54,7 +50,6 @@ describe("GetSystemActivityUseCase", () => {
           shipKills: 0,
           podKills: 0,
           npcKills: 10,
-          observedAt: NOW,
         },
         {
           systemId: toSystemId(30004759),
@@ -62,7 +57,6 @@ describe("GetSystemActivityUseCase", () => {
           shipKills: 3,
           podKills: 1,
           npcKills: 45,
-          observedAt: NOW,
         },
       ],
     });

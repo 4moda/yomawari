@@ -7,9 +7,10 @@ test("the dock below the map sums up the selected system and lists its kills (se
 }) => {
   const observedAt = "2026-12-12T12:00:00.000Z";
   await page.clock.setFixedTime(observedAt);
-  await page.route("**/api/v1/system-activities", (route) =>
+  await page.route("**/data/activity.json", (route) =>
     route.fulfill({
       json: {
+        formatVersion: 1,
         systemActivities: [
           {
             systemId: 30000142,
@@ -17,7 +18,6 @@ test("the dock below the map sums up the selected system and lists its kills (se
             shipKills: 12,
             podKills: 5,
             npcKills: 134,
-            observedAt,
           },
         ],
       },
@@ -51,9 +51,10 @@ test("the dock below the map sums up the selected system and lists its kills (se
     victim: participant(character, ship, alliance),
     attackers: Array.from({ length: attackers }, (_, i) => participant(1000 + i, 587)),
   });
-  await page.route("**/api/v1/sovereignties", (route) =>
+  await page.route("**/data/sovereignty.json", (route) =>
     route.fulfill({
       json: {
+        formatVersion: 1,
         sovereignties: [
           { systemId: 30000142, allianceId: 99000001, corporationId: null, factionId: null },
         ],

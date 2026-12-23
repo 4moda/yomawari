@@ -43,7 +43,15 @@ const files = (await readdir(unpackedPath)).sort();
 assert.ok(files.includes("feed.mjs"), "API bundle is missing the Feed collector export.");
 const { feed } = await import(pathToFileURL(join(unpackedPath, "feed.mjs")).href);
 assert.equal(typeof feed, "function");
-assert.deepEqual(files, ["feed.mjs", "index.mjs", "release.txt", "universe.json"]);
+const { staticData } = await import(pathToFileURL(join(unpackedPath, "static-data.mjs")).href);
+assert.equal(typeof staticData, "function");
+assert.deepEqual(files, [
+  "feed.mjs",
+  "index.mjs",
+  "release.txt",
+  "static-data.mjs",
+  "universe.json",
+]);
 const release = (await readFile(join(unpackedPath, "release.txt"), "utf8")).trim();
 const { handler, createApiLambdaHandler, fanout, websocketHandler } = await import(
   pathToFileURL(join(unpackedPath, "index.mjs")).href
@@ -127,6 +135,8 @@ const invoke = createApiLambdaHandler(
           });
         },
       },
+      // The cold start then uses the packaged universe.
+      s3: { send: () => Promise.reject(new Error("Synthetic S3 failure.")) },
       kms: { send: () => assert.fail("Metadata-only session reads must never call KMS.") },
     };
   },

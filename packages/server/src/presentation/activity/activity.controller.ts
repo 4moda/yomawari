@@ -1,4 +1,4 @@
-import type { SystemActivityResponse } from "@yomawari/shared/activity";
+import type { ActivityFile } from "@yomawari/shared/activity";
 import { apiError, type ApiErrorResponse } from "@yomawari/shared/api-error";
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
@@ -8,7 +8,7 @@ import {
   type GetSystemActivityUseCase,
 } from "../../application/activity/get-system-activity.usecase";
 
-/** Activity endpoints. Knows nothing about HTTP or external API payloads. */
+/** data/activity.json of the local server. In the cloud, a scheduled Lambda writes the file. */
 @injectable()
 export class ActivityController {
   constructor(
@@ -16,21 +16,9 @@ export class ActivityController {
     private readonly getSystemActivity: GetSystemActivityUseCase,
   ) {}
 
-  async systems(): Promise<SystemActivityResponse | ApiErrorResponse> {
+  async file(): Promise<ActivityFile | ApiErrorResponse> {
     try {
-      const result = await this.getSystemActivity.execute();
-      return {
-        systemActivities: result.systemActivities.map(
-          ({ systemId, shipJumps, shipKills, podKills, npcKills, observedAt }) => ({
-            systemId,
-            shipJumps,
-            shipKills,
-            podKills,
-            npcKills,
-            observedAt: observedAt.toISOString(),
-          }),
-        ),
-      };
+      return await this.getSystemActivity.execute();
     } catch (error) {
       console.warn(`Could not load system activity: ${messageOf(error)}`);
       return apiError("unavailable", "System activity data is temporarily unavailable");

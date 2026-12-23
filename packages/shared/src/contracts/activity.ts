@@ -1,10 +1,8 @@
-/**
- * Path of the system activity endpoint.
- * GET returns per-system 1-hour ESI jump/kill statistics, sorted by `systemId` ascending (only
- * systems with at least one non-zero count).
- * Errors: ApiErrorResponse (api-error.ts).
- */
-export const ACTIVITY_SYSTEMS_PATH = "/api/v1/system-activities";
+/** Jumps and kills per system: a static file, the same for everyone (docs/cloud/architecture.md). */
+export const ACTIVITY_FILE_PATH = "/data/activity.json";
+
+/** A change that would break a reader raises it and also renames the file (ADR 0007). */
+export const ACTIVITY_FORMAT_VERSION = 1;
 
 /** 1-hour ESI activity statistics for a single solar system. */
 export interface SystemActivityDto {
@@ -13,12 +11,11 @@ export interface SystemActivityDto {
   readonly shipKills: number;
   readonly podKills: number;
   readonly npcKills: number;
-  /** UTC ISO 8601 timestamp when the activity snapshot was observed. */
-  readonly observedAt: string;
 }
 
-/** Body of `GET /api/v1/system-activities`. */
-export interface SystemActivityResponse {
+export interface ActivityFile {
+  readonly formatVersion: typeof ACTIVITY_FORMAT_VERSION;
+  /** Only the systems with a count above zero, sorted by `systemId`. */
   readonly systemActivities: readonly SystemActivityDto[];
 }
 
