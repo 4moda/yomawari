@@ -356,10 +356,7 @@ for (const kind of ["Picture-in-Picture", "popup"] as const) {
   });
 }
 
-test("groups Feed kills by all six attackers without sorting the displayed attackers", async ({
-  page,
-  baseURL,
-}) => {
+test("lists each attacker of a system once above its kills", async ({ page, baseURL }) => {
   if (!baseURL) throw new Error("Expected the isolated local E2E origin");
   const origin = new URL(baseURL).origin;
   await page
@@ -373,8 +370,7 @@ test("groups Feed kills by all six attackers without sorting the displayed attac
     characterId: id,
     corporationId: 98000002,
     allianceId: 99000001,
-    shipTypeId: 629,
-    shipGroupId: 26,
+    ...(id === 6 ? { shipTypeId: 22456, shipGroupId: 541 } : { shipTypeId: 629, shipGroupId: 26 }),
   });
   const kill = (id: number, seconds: number, ids: readonly number[]): FileKillmail => ({
     id,
@@ -389,7 +385,6 @@ test("groups Feed kills by all six attackers without sorting the displayed attac
   });
   const extraKills = [
     kill(1, 120, [1, 2, 3, 4, 5, 6]),
-    // Prioritized attacker first in the newest kill, as supplied by killmail ingestion.
     kill(2, 60, [6, 1, 2, 3, 4, 5]),
     kill(3, 180, [1, 2, 3, 4, 5, 7]),
   ];
@@ -402,12 +397,17 @@ test("groups Feed kills by all six attackers without sorting the displayed attac
   for (const name of ["Pilot 81", "Pilot 82", "Pilot 83"]) {
     await expect(feed.getByText(name, { exact: true })).toBeVisible();
   }
-  await expect(feed.getByText("+3 more: Rupture ×3", { exact: true })).toHaveCount(2);
-  const reorderedGroup = feed
-    .getByText("Pilot 82", { exact: true })
-    .locator("xpath=ancestor::li[2]");
-  await expect(reorderedGroup.getByText("Pilot 81", { exact: true })).toBeVisible();
-  await expect(reorderedGroup.getByText("Pilot 83", { exact: true })).toHaveCount(0);
-  await expect(reorderedGroup.getByText("Pilot 6", { exact: true })).toBeVisible();
-  await expect(feed.getByText("Pilot 7", { exact: true })).toHaveCount(0);
+  // Seven of them in all, those of the newest kill first.
+  for (const name of ["Pilot 6", "Pilot 1", "Pilot 2"]) {
+    await expect(feed.getByText(name, { exact: true })).toHaveCount(1);
+  }
+  await expect(feed.getByText("+4 more: Rupture ×4", { exact: true })).toHaveCount(1);
+
+  // Where the list is wide, the pilots line up, those of the kills too, whatever the ship.
+  await page.setViewportSize({ width: 600, height: 900 });
+  const left = async (name: string) =>
+    Math.round((await feed.getByText(name, { exact: true }).boundingBox())?.x ?? 0);
+  await expect.poll(async () => (await left("Pilot 6")) - (await left("Pilot 1"))).toBe(0);
+  expect(await left("Pilot 82")).toBe(await left("Pilot 1"));
+  await expect(feed.locator("li").first()).toHaveScreenshot("report-feed-wide.png");
 });

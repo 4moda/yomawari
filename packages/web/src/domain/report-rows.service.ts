@@ -1,5 +1,4 @@
 import {
-  byAttackers,
   enemySighting,
   type KillRecord,
   type PilotInShip,
@@ -65,17 +64,38 @@ export function enemyAttackers(
   return enemies && { ...enemies, pilots: enemies.pilots.slice(0, max) };
 }
 
-/** The pilots whom the rows of `kills` name: of friends who did it, only the number is told. */
-export function namedInKills(kills: readonly KillRecord[]): ReadonlySet<number> {
-  // Kills by the same attackers share the rows of the first one (`byAttackers`), whose pilots may
-  // be listed in another order than the others'.
-  const named = byAttackers(kills).flatMap((group) => {
-    const attackers = group[0]?.attackers;
-    return [
-      ...group.map(({ victim }) => victim),
-      ...((attackers && enemyAttackers(attackers)?.pilots) ?? []),
-    ];
-  });
+/**
+ * Who is listed above a system's kills, each once: the enemies last seen there. When all of them
+ * were seen elsewhere since, those who did the newest kill; null when only friends or NPCs did them.
+ */
+export function enemiesAbove(
+  present: Side | null | undefined,
+  kills: readonly KillRecord[],
+): Attackers | null {
+  const enemies =
+    present ??
+    kills
+      .map(({ attackers }) => enemyAttackers(attackers, attackers.pilots.length))
+      .find((side) => side !== null);
+  if (!enemies) return null;
+  const { count, ships, pilots } = enemies;
+  return {
+    count,
+    pilots,
+    friendlyCount: 0,
+    ships: ships.map((ship) => ({ ...ship, friendlyCount: 0 })),
+  };
+}
+
+/** The pilots whom the rows name: the enemies listed above `kills`, and the victims. */
+export function namedInKills(
+  enemies: Attackers | null,
+  kills: readonly KillRecord[],
+): ReadonlySet<number> {
+  const named = [
+    ...((enemies && enemyAttackers(enemies)?.pilots) ?? []),
+    ...kills.map(({ victim }) => victim),
+  ];
   return new Set(
     named.flatMap(({ characterId, name }) =>
       characterId === null || name === null ? [] : [characterId],

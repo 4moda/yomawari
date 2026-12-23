@@ -384,8 +384,8 @@ describe("ReportFeed", () => {
     ];
     const { text } = show({ ...read, records });
 
-    expect(text()).toContain("LossRifterPilot 11by NPCs1:00");
-    expect(text()).toContain("SabrePilot 7KillRifterPilot 101:00");
+    expect(text()).toContain("SabrePilot 7LossRifterPilot 11by NPCs1:00");
+    expect(text()).toContain("KillRifterPilot 101:00");
     expect(text()).not.toMatch(/Enemies|losses/);
   });
 

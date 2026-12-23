@@ -27,12 +27,7 @@ const kill: KillRecord = {
   attackers: { at: 0, count: 0, friendlyCount: 0, ships: [], pilots: [] },
 };
 const show = (value: KillRecord) =>
-  render(
-    <ul>
-      <VictimRow kill={value} />
-    </ul>,
-    { wrapper: I18nProvider },
-  ).container.textContent;
+  render(<VictimRow kill={value} />, { wrapper: I18nProvider }).container.textContent;
 
 beforeEach(() => {
   vi.setSystemTime(2 * 60_000);
