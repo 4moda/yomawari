@@ -11,6 +11,7 @@ const kills: Reports = {
   reports: [],
   records: [],
   recordsTruncated: false,
+  clockOffset: 0,
   now: 0,
   complete: true,
   contactsMissing: false,

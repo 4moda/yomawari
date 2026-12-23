@@ -8,7 +8,7 @@ import { DiplomacyApiProvider } from "../providers/diplomacy-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
 import { SystemDock, type SelectedSystem } from "./system-dock.component";
 
-const observedAt = "2026-12-12T12:00:00.000Z";
+const NOW = "2026-12-12T12:00:00.000Z";
 const jita: SelectedSystem = {
   id: 30000142,
   name: "Jita",
@@ -68,7 +68,6 @@ function fakeApi() {
           ],
           missing: null,
           personalized: true,
-          observedAt,
         },
       }),
     ),
@@ -182,7 +181,7 @@ describe("SystemDock", () => {
     const api = fakeApi();
     api.systemKills.mockResolvedValue({
       kind: "ok",
-      value: { systemId: jita.id, kills: [], missing: null, personalized: true, observedAt },
+      value: { systemId: jita.id, kills: [], missing: null, personalized: true },
     });
     show(api);
 
@@ -196,7 +195,7 @@ describe("SystemDock", () => {
     const api = fakeApi();
     api.systemKills.mockResolvedValue({
       kind: "ok",
-      value: { systemId: jita.id, kills: [], missing, personalized: true, observedAt },
+      value: { systemId: jita.id, kills: [], missing, personalized: true },
     });
     show(api);
 
@@ -204,7 +203,7 @@ describe("SystemDock", () => {
   });
 
   it("says when a refresh fails, and goes on counting the ages of the older list", async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.parse(NOW) });
     const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
     const api = fakeApi();
     show(api);

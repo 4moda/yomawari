@@ -20,9 +20,8 @@ describe("activity shared constants", () => {
 });
 
 describe("activity DTO types", () => {
-  it("lists a system's kills with the answer's time", () => {
+  it("lists the kills of one system", () => {
     expectTypeOf<SystemKillsResponse>().toHaveProperty("systemId").toEqualTypeOf<number>();
-    expectTypeOf<SystemKillsResponse>().toHaveProperty("observedAt").toEqualTypeOf<string>();
   });
 
   it("holds counts only, so an equal answer from ESI gives an equal file", () => {

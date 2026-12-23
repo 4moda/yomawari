@@ -34,6 +34,7 @@ const read: Reports = {
   reports: [],
   records: [kill(1, 10)],
   recordsTruncated: false,
+  clockOffset: 0,
   now: 60_000,
   complete: true,
   contactsMissing: false,
