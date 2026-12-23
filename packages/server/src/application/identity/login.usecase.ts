@@ -1,4 +1,5 @@
 import { createToken } from "../../di/token";
+import { ownerIdForCharacter } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import {
   InvalidSessionError,
   startSession,
@@ -13,6 +14,7 @@ import {
   type SsoLogin,
   type SsoLoginStart,
 } from "./eve-sso.port";
+import type { OwnedDataLifetime } from "./owned-data-lifetime.port";
 import type { SessionRepository } from "./session-repository.port";
 import type { SessionSecrets } from "./session-secrets.port";
 
@@ -66,6 +68,7 @@ export class LoginUseCase {
     private readonly sessions: SessionRepository,
     private readonly secrets: SessionSecrets,
     private readonly esiTokens: Pick<EsiTokenUseCase, "evict"> | null = null,
+    private readonly ownedData: OwnedDataLifetime | null = null,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -113,6 +116,13 @@ export class LoginUseCase {
       await this.sessions.delete(oldId);
     }
     if (!input.bindVerifiedSession) await this.sessions.put(session);
+    try {
+      // Each session ends after 30 days, so whoever uses the app logs in at least that often.
+      await this.ownedData?.extend(ownerIdForCharacter(session.characterId));
+    } catch {
+      // The next login tries again, long before the data expires.
+      console.warn("Saved data expiry not extended (event=owned_data_extend_failed)");
+    }
     return { kind: "loggedIn", secret, session };
   }
 }

@@ -15,6 +15,7 @@ import {
   REPORT_MINUTES_DEFAULT,
   type Settings,
 } from "@yomawari/shared/domain/identity/settings.entity";
+import { isExpiredItem, ownedItemTtl } from "../../dynamodb/owned-item-ttl.repository";
 import type { SettingsRepository } from "../../../application/identity/settings-repository.port";
 
 export interface SettingsDynamoClient {
@@ -37,7 +38,7 @@ const bodySchema = z.object({
   alertSound: z.boolean().default(true),
 });
 
-/** Persistent owner-scoped preferences; no TTL and no runtime or AWS client defaults. */
+/** Persistent owner-scoped preferences; a TTL of a year and no runtime or AWS client defaults. */
 export class DynamoSettingsRepository implements SettingsRepository {
   private readonly table: string;
   private readonly client: SettingsDynamoClient;
@@ -56,7 +57,7 @@ export class DynamoSettingsRepository implements SettingsRepository {
       const { Item: item } = await this.client.send(
         new GetItemCommand({ TableName: this.table, Key: key, ConsistentRead: true }),
       );
-      if (!item) return null;
+      if (!item || isExpiredItem(item)) return null;
       if (item.pk?.S !== key.pk?.S || item.sk?.S !== "SETTINGS") throw new Error(FAILED);
       const shape = Number(item.shape?.N);
       if (!Number.isSafeInteger(shape) || shape < 1) throw new Error(FAILED);
@@ -84,7 +85,12 @@ export class DynamoSettingsRepository implements SettingsRepository {
       await this.client.send(
         new PutItemCommand({
           TableName: this.table,
-          Item: { ...key, shape: { N: "1" }, body: { S: JSON.stringify(stored) } },
+          Item: {
+            ...key,
+            shape: { N: "1" },
+            body: { S: JSON.stringify(stored) },
+            ...ownedItemTtl(),
+          },
           ConditionExpression: "attribute_not_exists(pk) OR #shape = :shape",
           ExpressionAttributeNames: { "#shape": "shape" },
           ExpressionAttributeValues: { ":shape": { N: "1" } },
@@ -104,7 +110,7 @@ export class DynamoSettingsRepository implements SettingsRepository {
     }
   }
 }
-function settingsKey(ownerId: OwnerId): Record<string, AttributeValue> {
+export function settingsKey(ownerId: OwnerId): Record<string, AttributeValue> {
   if (typeof ownerId !== "string" || Buffer.byteLength(ownerId, "utf8") > 2039)
     throw new Error(FAILED);
   toOwnerId(ownerId);
