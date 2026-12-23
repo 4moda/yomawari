@@ -1,9 +1,13 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: Immutable API Lambda release Version; one stack per release, without traffic changes.
+Description: Immutable API Lambda release Version; one stack per deployment, without traffic changes.
 Parameters:
   Phase:
     Type: String
     AllowedValues: [dev, prd]
+  DeploymentId:
+    Type: String
+    AllowedPattern: "^[0-9]{1,20}-[0-9]{1,20}$"
+    Description: GitHub Actions run ID and attempt; changes for each deployment.
   ReleaseTag:
     Type: String
     MinLength: 1
@@ -23,7 +27,7 @@ Resources:
       CodeSha256:
         Ref: ApiPackageCodeSha256
       Description:
-        Ref: ReleaseTag
+        Fn::Sub: "${ReleaseTag} (${DeploymentId})"
 Outputs:
   ApiVersionArn:
     Description: Qualified ARN of the immutable published Version.
