@@ -12,4 +12,8 @@ it("shows the version and every paragraph", () => {
     expect(screen.getByRole("heading", { level: 3, name: heading })).toBeTruthy();
     for (const paragraph of text) expect(screen.getByText(paragraph)).toBeTruthy();
   }
+  expect(screen.getByText(copy.contact.text)).toBeTruthy();
+  expect(screen.getByRole("link", { name: copy.contact.link }).getAttribute("href")).toBe(
+    "https://github.com/4moda/yomawari/discussions",
+  );
 });

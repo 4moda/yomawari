@@ -12,7 +12,8 @@
       "heading": "No guarantee",
       "text": [
         "Intel Deck is provided as it is, without any guarantee. Reports, alerts, locations and kills can be late, wrong or missing, and it can stop working at any time.",
-        "No alert does not mean that you are safe. Decide for yourself where you fly."
+        "No alert does not mean that you are safe. Decide for yourself where you fly.",
+        "As far as the law allows, the operator is not responsible for any loss, in-game losses included, that comes from using Intel Deck or from not being able to use it."
       ]
     },
     {
@@ -53,6 +54,11 @@
       ]
     }
   ],
+  "contact": {
+    "heading": "Operator and contact",
+    "text": "Intel Deck is run by 4moda. For questions, or requests about your data, write in the project's GitHub Discussions. They are public, so do not post personal information there.",
+    "link": "Open GitHub Discussions (new tab)"
+  },
   "consent": {
     "intro": "Please read and accept these terms to use Intel Deck.",
     "accept": "I agree",
