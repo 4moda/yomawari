@@ -1,5 +1,4 @@
 import type { Hono } from "hono";
-import { ACTIVITY_CONTROLLER_TOKEN } from "./presentation/activity/activity.controller";
 import type { StarMap } from "./infrastructure/cartography/star-map.loader";
 import { JUMP_BRIDGE_CONTROLLER_TOKEN } from "./presentation/cartography/jump-bridge.controller";
 import { MAP_CONTROLLER_TOKEN } from "./presentation/cartography/map.controller";
@@ -111,7 +110,6 @@ export function resolveApiControllers(container: Container): ApiControllers {
     terms: container.resolve(TERMS_CONTROLLER_TOKEN),
     savedData: container.resolve(SAVED_DATA_CONTROLLER_TOKEN),
     referenceData: container.resolve(REFERENCE_DATA_CONTROLLER_TOKEN),
-    activity: container.resolve(ACTIVITY_CONTROLLER_TOKEN),
     location: container.resolve(LOCATION_CONTROLLER_TOKEN),
     gameClient: container.resolve(GAME_CLIENT_CONTROLLER_TOKEN),
   };

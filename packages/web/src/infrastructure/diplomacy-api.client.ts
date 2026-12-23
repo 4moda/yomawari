@@ -1,6 +1,8 @@
 import { resolveRelation } from "@yomawari/shared/domain/diplomacy/standing-resolver.service";
 import {
-  DIPLOMACY_SOVEREIGNTY_PATH,
+  SOVEREIGNTY_FILE_PATH,
+  SOVEREIGNTY_FORMAT_VERSION,
+  type SovereigntyFile,
   type SovereigntyHolderResponse,
   type SovereigntyRelationsResponse,
 } from "@yomawari/shared/diplomacy";
@@ -9,7 +11,9 @@ import type { DiplomacyApi } from "../application/diplomacy-api.port";
 import type { ApiResult } from "../application/api-result.port";
 import { loadViewerStanding } from "./system-kills.client";
 
-const sovereignty = z.object({
+// The server has the same schema in sovereignty-file.loader.ts; keep the two in step.
+const sovereignty: z.ZodType<SovereigntyFile> = z.object({
+  formatVersion: z.literal(SOVEREIGNTY_FORMAT_VERSION),
   sovereignties: z.array(
     z.object({
       systemId: z.number().int(),
@@ -29,7 +33,7 @@ export class DiplomacyApiClient implements DiplomacyApi {
   async sovereignty(): Promise<ApiResult<SovereigntyRelationsResponse>> {
     try {
       const [response, session] = await Promise.all([
-        this.fetchFn(DIPLOMACY_SOVEREIGNTY_PATH),
+        this.fetchFn(SOVEREIGNTY_FILE_PATH),
         this.fetchFn("/api/v1/sessions/current"),
       ]);
       if (!response.ok || !session.ok) return { kind: "error", code: "unavailable" };
@@ -52,7 +56,7 @@ export class DiplomacyApiClient implements DiplomacyApi {
 
   async holder(systemId: number): Promise<ApiResult<SovereigntyHolderResponse>> {
     try {
-      const response = await this.fetchFn(DIPLOMACY_SOVEREIGNTY_PATH);
+      const response = await this.fetchFn(SOVEREIGNTY_FILE_PATH);
       if (!response.ok) return { kind: "error", code: "unavailable" };
       const holder = sovereignty
         .parse(await response.json())

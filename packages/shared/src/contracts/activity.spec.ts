@@ -1,15 +1,17 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
-  ACTIVITY_SYSTEMS_PATH,
+  ACTIVITY_FILE_PATH,
+  ACTIVITY_FORMAT_VERSION,
   SYSTEM_KILLS_MAX,
+  type ActivityFile,
   type SystemActivityDto,
-  type SystemActivityResponse,
   type SystemKillsResponse,
 } from "./activity";
 
 describe("activity shared constants", () => {
-  it("exports the system activity API path", () => {
-    expect(ACTIVITY_SYSTEMS_PATH).toBe("/api/v1/system-activities");
+  it("names the activity file and its format", () => {
+    expect(ACTIVITY_FILE_PATH).toBe("/data/activity.json");
+    expect(ACTIVITY_FORMAT_VERSION).toBe(1);
   });
 
   it("limits the kills listed for one system", () => {
@@ -23,16 +25,16 @@ describe("activity DTO types", () => {
     expectTypeOf<SystemKillsResponse>().toHaveProperty("observedAt").toEqualTypeOf<string>();
   });
 
-  it("matches the documented GET system activity response shape", () => {
+  it("holds counts only, so an equal answer from ESI gives an equal file", () => {
     expectTypeOf<SystemActivityDto>().toEqualTypeOf<{
       readonly systemId: number;
       readonly shipJumps: number;
       readonly shipKills: number;
       readonly podKills: number;
       readonly npcKills: number;
-      readonly observedAt: string;
     }>();
-    expectTypeOf<SystemActivityResponse>().toEqualTypeOf<{
+    expectTypeOf<ActivityFile>().toEqualTypeOf<{
+      readonly formatVersion: 1;
       readonly systemActivities: readonly SystemActivityDto[];
     }>();
   });

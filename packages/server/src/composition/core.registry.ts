@@ -1,13 +1,3 @@
-import { ACTIVITY_SOURCE_TOKEN } from "../application/activity/activity-source.port";
-import {
-  GET_SYSTEM_ACTIVITY_USECASE_TOKEN,
-  GetSystemActivityUseCase,
-} from "../application/activity/get-system-activity.usecase";
-import { EsiActivityClient } from "../infrastructure/activity/esi-activity.client";
-import {
-  ACTIVITY_CONTROLLER_TOKEN,
-  ActivityController,
-} from "../presentation/activity/activity.controller";
 import {
   GET_NEIGHBORHOOD_USECASE_TOKEN,
   GetNeighborhoodUseCase,
@@ -214,13 +204,6 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(GET_VIEWER_RELATIONS_USECASE_TOKEN, { useClass: GetViewerRelationsUseCase });
   container.register(GET_REFERENCE_DATA_TOKEN, { useClass: GetReferenceDataUseCase });
   container.register(REFERENCE_DATA_CONTROLLER_TOKEN, { useClass: ReferenceDataController });
-
-  // Activity
-  container.register(ACTIVITY_SOURCE_TOKEN, { useClass: EsiActivityClient });
-  container.register(GET_SYSTEM_ACTIVITY_USECASE_TOKEN, {
-    useClass: GetSystemActivityUseCase,
-  });
-  container.register(ACTIVITY_CONTROLLER_TOKEN, { useClass: ActivityController });
 
   container.register(PILOT_PROFILE_SOURCE_TOKEN, { useClass: EsiPilotClient });
 

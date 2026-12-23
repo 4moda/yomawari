@@ -1,4 +1,3 @@
-import { ACTIVITY_SYSTEMS_PATH } from "@yomawari/shared/activity";
 import { apiError, isApiErrorResponse, type ApiErrorCode } from "@yomawari/shared/api-error";
 import {
   AUTH_CALLBACK_PATH,
@@ -9,7 +8,6 @@ import {
   AUTH_ROSTER_SETUP_QUERY,
   type AuthAddCharacterStartResponse,
 } from "@yomawari/shared/auth";
-import { DIPLOMACY_SOVEREIGNTY_PATH } from "@yomawari/shared/diplomacy";
 import {
   GAME_INFORMATION_PATH,
   GAME_ONLINE_PATH,
@@ -25,7 +23,6 @@ import {
   ADD_CHARACTER_STATE_PREFIX,
   type LocalAccountRoster,
 } from "../presentation/identity/local-account-roster.controller";
-import type { ActivityController } from "../presentation/activity/activity.controller";
 import type { JumpBridgeController } from "../presentation/cartography/jump-bridge.controller";
 import type { MapController } from "../presentation/cartography/map.controller";
 import type { SystemController } from "../presentation/cartography/system.controller";
@@ -108,7 +105,6 @@ export interface ApiControllers {
   readonly terms: Pick<TermsController, "acceptedVersion" | "accept">;
   readonly savedData: Pick<SavedDataController, "delete">;
   readonly referenceData?: ReferenceDataController;
-  readonly activity: Pick<ActivityController, "systems">;
   readonly location: Pick<LocationController, "current">;
   readonly gameClient: Pick<GameClientController, "online" | "waypoint" | "information">;
 }
@@ -755,23 +751,6 @@ export function createApiRoutes(
           controllers.referenceData?.alliances(ids) ?? apiError("unavailable", "Data unavailable"),
         );
       },
-    },
-    {
-      method: "GET",
-      path: DIPLOMACY_SOVEREIGNTY_PATH,
-      access: "session",
-      responses: [200, 401, 503],
-      handle: () =>
-        privateReply(
-          controllers.referenceData?.sovereignties() ?? apiError("unavailable", "Data unavailable"),
-        ),
-    },
-    {
-      method: "GET",
-      path: ACTIVITY_SYSTEMS_PATH,
-      access: "session",
-      responses: [200, 401, 503],
-      handle: () => privateReply(controllers.activity.systems()),
     },
     {
       method: "GET",

@@ -21,14 +21,14 @@
 `dev` / `prd` ともに、初回構築・更新・再実行はすべて `deploy.yml` に `phase` と `release_tag` を渡す同じ入口を使います（初回専用ワークフローや作成・更新モードの選択はありません）。
 
 - **初回配備時の前提確認:** 初回配備前に、所有者管理の基盤スタック（`kms-key`、IAM ロール、`cloudfront-feed-key-group` 等）、`SHARED_S3_STACK_NAME` の出力、ビューワーゲート、`cloudfront-websocket-origin-request-policy` が揃っていることを確認してください。
-- **変更のない基盤の再利用:** `dynamodb`（`dynamodb-table`・`sqs-queue-fanout`・`dynamodb-feed-state`）、`feed`（`sns-topic-feed`・`scheduler-feed`）、`cloudfront`（`cloudfront-distribution`）も、差分がなければ変更せず完了します。HTTP・WebSocket・Fanout・Feed は両 Phase で常に有効です。
+- **変更のない基盤の再利用:** `dynamodb`（`dynamodb-table`・`sqs-queue-fanout`・`dynamodb-feed-state`）、`feed`（`sns-topic-feed`・`scheduler-feed`）、`static-data`（`scheduler-static-data`）、`cloudfront`（`cloudfront-distribution`）も、差分がなければ変更せず完了します。HTTP・WebSocket・Fanout・Feed・static-data は両 Phase で常に有効です。
 - **スタックの適用:** 共通 Action `apply-cloudformation-stack` が `aws cloudformation deploy` を呼びます。`Phase` 以外のパラメーターは `deploy.yml` にすべて書きます（書き忘れると、既存スタックの前の値がそのまま使われます）。
 - **失敗したとき:** 更新の失敗は CloudFormation が元に戻すので、原因を直して再実行します。初回作成に失敗して `ROLLBACK_COMPLETE` などになったスタックは更新できないため、残った資源を確かめて所有者が片付けてから再実行します。API Version のスタックだけは配備ごとに別なので、Deploy を最初から実行し直します。
 - **公開順:** `apis`（HTTP・WebSocket API）から `websocket`（admission・routes・fanout）と `function` → `version`（API Lambda の更新・新 Version の検証）へ進みます。両方が成功してから `cloudfront` → `http`（API の `live` エイリアス・HTTP ルート）→ `web`（Web UI を S3 へ反映）の順に昇格します。
 
 ## Lambda 関数の構成・版管理・切り戻し単位
 
-4 関数はいずれも同じ `yomawari/releases/<tag>/api.zip`（`nodejs26.x`）と 14 日保持・`Retain` の事前作成ロググループを使います。用途固有のメモリ・タイムアウト・同時実行数・起動条件は統一せず、各テンプレートに明示します。
+5 関数はいずれも同じ `yomawari/releases/<tag>/api.zip`（`nodejs26.x`）と 14 日保持・`Retain` の事前作成ロググループを使います。用途固有のメモリ・タイムアウト・同時実行数・起動条件は統一せず、各テンプレートに明示します。
 
 | 関数（テンプレート） | ハンドラー | アーキ / メモリ / タイムアウト / 同時実行 | 版管理・`live` 参照先 | 起動元 / 停止状態 | 切り戻し単位 |
 |---|---|---|---|---|---|
@@ -36,11 +36,12 @@
 | `websocket`（[lambda-function-websocket](lambda-function-websocket.template.yaml)） | `index.websocketHandler` | `arm64` / 256 MB / 15s / 予約 `dev` 5・`prd` 10 | 同一スタック内に `Version`（`CodeSha256` 検証）+ `live` Alias | WebSocket API `$connect` / `$disconnect` → `:live` | 旧リリースタグを指定して Deploy を再実行 |
 | `fanout`（[lambda-function-fanout](lambda-function-fanout.template.yaml)） | `index.fanout` | 未指定（既定 `x86_64`）/ 256 MB / 10s / 予約なし（ESM 上限 10） | 版・Alias なし（`$LATEST`） | SQS `EventSourceMapping` → 関数本体（常に有効） | 関数スタックを旧リリースタグの `ApiPackageS3Key` で再適用 |
 | `feed`（[lambda-function-feed](lambda-function-feed.template.yaml)） | `feed.feed` | `arm64` / 512 MB / `dev` 240s・`prd` 55s / 予約 1（単一ライター） | 同一スタック内に `Version`（`CodeSha256` 検証）+ `live` Alias（非同期 retry 0・age 60s） | Scheduler `read-feed` → `:live`（[scheduler-feed](scheduler-feed.template.yaml)、`State: ENABLED`。`dev` 5 分・`prd` 1 分間隔） | 旧リリースタグを指定して Deploy を再実行 |
+| `static-data`（[lambda-function-static-data](lambda-function-static-data.template.yaml)） | `static-data.staticData` | `arm64` / 2048 MB / 300s / 予約 1 | 同一スタック内に `Version`（`CodeSha256` 検証）+ `live` Alias（非同期 retry 0・age 900s） | Scheduler `sde`・`sovereignty`・`activity` → `:live`（[scheduler-static-data](scheduler-static-data.template.yaml)、`State: ENABLED`。間隔は[配信設計](../../docs/cloud/architecture.md#共有データの作成)） | 旧リリースタグを指定して Deploy を再実行 |
 
-- **同一タグの再配備:** ZIP はタグと SHA-256 で引き続き照合します。API・WebSocket・Feed は `YOMAWARI_DEPLOYMENT_ID`（Actions の run ID と attempt）を環境変数に持ち、タグが同じでも関数を再配備すると新しい Version を発行します。API は配備 ID ごとの新しいスタックに Version を作り、旧スタックを更新しません。失敗したジョブだけ再実行する場合は、成功済み API Function ジョブが返した配備 ID を引き継ぎます。
-- **API だけ Version / Alias スタックを分ける理由:** `#179`・`#180` の方針により、番号付き不変 Version と Canary 配分を持つ `live` Alias を関数本体スタックから分離し、本体更新時のドリフトを防ぎつつ切り戻しを `lambda-alias-api` の変更セットに限定します。WebSocket と Feed は単一版の `live` Alias を関数スタックに同居させ、Fanout は SQS からのみ呼ぶため版分離を持ちません。
+- **同一タグの再配備:** ZIP はタグと SHA-256 で引き続き照合します。API・WebSocket・Feed・static-data は `YOMAWARI_DEPLOYMENT_ID`（Actions の run ID と attempt）を環境変数に持ち、タグが同じでも関数を再配備すると新しい Version を発行します。API は配備 ID ごとの新しいスタックに Version を作り、旧スタックを更新しません。失敗したジョブだけ再実行する場合は、成功済み API Function ジョブが返した配備 ID を引き継ぎます。
+- **API だけ Version / Alias スタックを分ける理由:** `#179`・`#180` の方針により、番号付き不変 Version と Canary 配分を持つ `live` Alias を関数本体スタックから分離し、本体更新時のドリフトを防ぎつつ切り戻しを `lambda-alias-api` の変更セットに限定します。WebSocket・Feed・static-data は単一版の `live` Alias を関数スタックに同居させ、Fanout は SQS からのみ呼ぶため版分離を持ちません。
 - **固定名の再入力を省略:** `lambda-function-api` の `YOMAWARI_DYNAMODB_TABLE_NAME`（`eve-yomawari-${Phase}-table`）と `scheduler-feed` の `Target.Arn`（`eve-yomawari-${Phase}-feed:live`）は `Phase` から直接組み立てます。上流スタック出力の一致検査は `deploy.yml` 側で維持します。
-- **既知の差（`fanout` のアーキテクチャ）:** `lambda-function-fanout` のみ `Architectures` を未指定（既定 `x86_64`）としています。他 3 関数と同じ `arm64` に揃える場合は、置換影響と動作を実環境で別途確認します。
+- **既知の差（`fanout` のアーキテクチャ）:** `lambda-function-fanout` のみ `Architectures` を未指定（既定 `x86_64`）としています。ほかの関数と同じ `arm64` に揃える場合は、置換影響と動作を実環境で別途確認します。
 
 ## Web 静的ファイルのキャッシュと圧縮
 
@@ -51,7 +52,7 @@
 | HTML など上記以外 | CachingDisabled | `no-cache` |
 
 - `deploy.yml` は S3 のファイルを消さないため、開いたままの古いタブも古い `assets` を読めます。
-- 地図データの形式（`formatVersion`）を上げた配備では、最大 5 分ほど画面と版がずれて地図を読み込めないことがあります。
+- `/data/*` は `static-data` が更新し、配備はまだないファイルだけを置きます。形を変えるときは、ファイル名も変えます（[ADR 0007](../../docs/adr/0007-one-universe-file.md)）。
 - CloudFront の behavior を足すときは、閲覧制限（viewer-request 関数）と `ResponseHeadersPolicyId` を必ず付けます。
 
 ## `dev` / `prd` の共通構成と意図した差

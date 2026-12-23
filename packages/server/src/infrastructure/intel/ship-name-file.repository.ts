@@ -15,6 +15,12 @@ const shipNameFileSchema = z.object({
   ),
 });
 
+/** Throws a ZodError for a file of another shape or format version. */
+export function parseShipNameFile(json: unknown): ShipNameFile {
+  // zod types an optional field as `string | undefined`; JSON has no undefined.
+  return shipNameFileSchema.parse(json) as ShipNameFile;
+}
+
 /** The ship dictionary on disk (data/ships.json, committed). */
 export class ShipNameFileRepository {
   constructor(private readonly path: string) {}
@@ -28,7 +34,6 @@ export class ShipNameFileRepository {
 
   /** Throws a ZodError for a file of another shape or format version. */
   async load(): Promise<ShipNameFile> {
-    // zod types an optional field as `string | undefined`; JSON has no undefined.
-    return shipNameFileSchema.parse(JSON.parse(await readFile(this.path, "utf8"))) as ShipNameFile;
+    return parseShipNameFile(JSON.parse(await readFile(this.path, "utf8")));
   }
 }

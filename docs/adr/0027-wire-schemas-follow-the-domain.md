@@ -32,9 +32,7 @@ REST の本文や WebSocket・SNS のメッセージが画面ごとの都合に�
 | Ansiblex | `cartography/jump-bridge-set.entity.ts`、`connection.value.ts` | `JumpBridgeSet`、`Connection`、`JumpBridgePair`（命令） |
 | 星系検索・周辺地図 | `cartography/neighborhood-finder.service.ts` ほか | `SystemMatch`、`Neighborhood`、`NearbySystem` |
 | 連絡先 | `diplomacy/contact-list.entity.ts` | `ContactList`、`ContactEntry` |
-| 主権 | `diplomacy/sovereignty.entity.ts` | `Sovereignty` |
 | キャラクター | `pilot/pilot-profile.entity.ts` | `PilotProfile` |
-| 宇宙の活動 | `activity/system-activity.value.ts` | `SystemActivity` |
 | キルメール | `activity/killmail.entity.ts` | `Killmail`、`KillmailParticipant`（`PublishedKillmail` が公開時刻を添える） |
 | 現在地 | （用語集の `PlayerLocation`） | `PlayerLocation` |
 

@@ -4,7 +4,6 @@ import { createToken } from "../../di/token";
 import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { ALLIANCE_SOURCE_TOKEN, type AllianceSource } from "./alliance-source.port";
 import { adoptContacts, CONTACTS_SOURCE_TOKEN, type ContactsSource } from "./contacts-source.port";
-import { SOVEREIGNTY_SOURCE_TOKEN, type SovereigntySource } from "./sovereignty-source.port";
 import { PILOT_PROFILE_SOURCE_TOKEN, type PilotProfileSource } from "./pilot-profile-source.port";
 
 @injectable()
@@ -13,7 +12,6 @@ export class GetReferenceDataUseCase {
     @inject(PILOT_PROFILE_SOURCE_TOKEN) private readonly pilots: PilotProfileSource,
     @inject(CONTACTS_SOURCE_TOKEN) private readonly contacts: ContactsSource,
     @inject(ALLIANCE_SOURCE_TOKEN) private readonly alliances: AllianceSource,
-    @inject(SOVEREIGNTY_SOURCE_TOKEN) private readonly sovereignty: SovereigntySource,
   ) {}
 
   async profilesByName(names: readonly string[]) {
@@ -45,12 +43,6 @@ export class GetReferenceDataUseCase {
   async allianceNames(ids: readonly number[]) {
     return Promise.all(
       ids.map(async (id) => ({ id, ...(await this.alliances.fetchAlliance(id)) })),
-    );
-  }
-
-  async sovereignties() {
-    return (await this.sovereignty.fetchSovereigntyMap()).filter(
-      (item) => item.allianceId !== null || item.corporationId !== null || item.factionId !== null,
     );
   }
 }

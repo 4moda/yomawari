@@ -55,14 +55,6 @@ export class ReferenceDataController {
       return apiError("unavailable", "Alliance data is temporarily unavailable");
     }
   }
-
-  async sovereignties() {
-    try {
-      return { sovereignties: await this.data.sovereignties() };
-    } catch {
-      return apiError("unavailable", "Sovereignty data is temporarily unavailable");
-    }
-  }
 }
 
 export const REFERENCE_DATA_CONTROLLER_TOKEN = createToken<ReferenceDataController>(

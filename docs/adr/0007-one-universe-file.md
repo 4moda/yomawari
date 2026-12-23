@@ -9,6 +9,7 @@
 - 型と `UNIVERSE_FORMAT_VERSION` は `packages/shared/src/contracts/universe.ts` に置く。server と web は同じ zod のスキーマで形と版を確かめる。zod は infrastructure の中だけで使い、`packages/shared` は npm のパッケージを読み込まないので、スキーマは server と web に1つずつ置き、互いを指すコメントで揃える。スキーマに型の必須の項目がないか、項目の型が違うと型チェックで落ちる（スキーマにだけある項目や、型の任意の項目の抜けは落ちない）。
 - 10e-2 で、web のホストがこのファイル1つを静的なファイルとして配り、web はそれを読む。REST の API は作らない。
 - 配り方は `vite-plugin-static-copy` で、開発ではもとの場所から `/data/universe.json` として配り、ビルドでは `dist/data/universe.json` に写す（preview はそれを配る）。ファイルをリポジトリに2つ置かない。Vite の `publicDir` を `data/` にしないのは、`data/sde/`（SDE のダウンロード。git に入らない）まで配られるため。
+- 2026-12-23 追記: クラウドの `/data/` のファイルは関数 `static-data` が更新し、配備はすでにあるファイルを置き換えない。だから読む側を壊す変更では、`formatVersion` を上げ、ファイル名も変える（例: `universe.v3.json`）。`sovereignty.json` と `activity.json` も同じ。
 
 ## 形
 

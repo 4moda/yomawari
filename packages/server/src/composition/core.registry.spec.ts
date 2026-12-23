@@ -1,10 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { ACTIVITY_SOURCE_TOKEN } from "../application/activity/activity-source.port";
-import { EsiActivityClient } from "../infrastructure/activity/esi-activity.client";
-import {
-  ACTIVITY_CONTROLLER_TOKEN,
-  ActivityController,
-} from "../presentation/activity/activity.controller";
 import { loadStarMap } from "../infrastructure/cartography/star-map.loader";
 import {
   JUMP_BRIDGE_CONTROLLER_TOKEN,
@@ -105,8 +99,6 @@ describe("registerCore", () => {
     expect(container.resolve(REFERENCE_DATA_CONTROLLER_TOKEN)).toBeInstanceOf(
       ReferenceDataController,
     );
-    expect(container.resolve(ACTIVITY_CONTROLLER_TOKEN)).toBeInstanceOf(ActivityController);
-    expect(container.resolve(ACTIVITY_SOURCE_TOKEN)).toBeInstanceOf(EsiActivityClient);
     expect(container.resolve(PILOT_PROFILE_SOURCE_TOKEN)).toBeInstanceOf(EsiPilotClient);
     expect(container.resolve(LOCATION_CONTROLLER_TOKEN)).toBeInstanceOf(LocationController);
     expect(container.resolve(LOCATION_SOURCE_TOKEN)).toBeInstanceOf(EsiLocationClient);

@@ -16,7 +16,6 @@ describe("GetReferenceDataUseCase", () => {
       { resolveCharacterIds: vi.fn(), fetchPilotProfileStrict: vi.fn() },
       { fetchAffiliation: vi.fn().mockResolvedValue(affiliation), fetchContacts },
       { fetchAlliance: vi.fn() },
-      { fetchSovereigntyMap: vi.fn() },
     );
     const auth = { characterId: toCharacterId(1), accessToken: "token", scopes: [] };
     await expect(usecase.contactLists(auth)).resolves.toEqual([charList]);
@@ -35,7 +34,6 @@ describe("GetReferenceDataUseCase", () => {
         }),
       },
       { fetchAlliance: vi.fn() },
-      { fetchSovereigntyMap: vi.fn() },
     );
     const auth = { characterId: toCharacterId(1), accessToken: "token", scopes: [] };
     await expect(usecase.contactLists(auth)).rejects.toThrow("Personal contacts were forbidden");
@@ -55,7 +53,6 @@ describe("GetReferenceDataUseCase", () => {
       { resolveCharacterIds, fetchPilotProfileStrict },
       { fetchAffiliation: vi.fn(), fetchContacts: vi.fn() },
       { fetchAlliance: vi.fn() },
-      { fetchSovereigntyMap: vi.fn() },
     );
     await expect(usecase.profilesByName(["Alpha", "Beta"])).resolves.toEqual([{ characterId: 1 }]);
     expect(resolveCharacterIds).toHaveBeenCalledWith(["Alpha", "Beta"], true);

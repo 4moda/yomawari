@@ -1,0 +1,59 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Schedules of the static-data Lambda, one per job. Apply only after the Lambda stack publishes
+  its live alias.
+
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues: [dev, prd]
+
+Resources:
+  StaticDataScheduleGroup:
+    Type: AWS::Scheduler::ScheduleGroup
+    Properties:
+      Name: !Sub eve-yomawari-${Phase}-static-data
+      Tags:
+        - { Key: Owner, Value: eve }
+        - { Key: Service, Value: yomawari }
+        - { Key: Phase, Value: !Ref Phase }
+  # After the daily EVE downtime (11:00 UTC), when CCP publishes a new SDE.
+  SdeSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: sde
+      GroupName: !Ref StaticDataScheduleGroup
+      State: ENABLED
+      ScheduleExpression: cron(0 12 * * ? *)
+      FlexibleTimeWindow: { Mode: "OFF" }
+      Target:
+        Arn: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-static-data:live
+        RoleArn: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-${Phase}-static-data-scheduler-role
+        Input: '{"job":"sde"}'
+        RetryPolicy: { MaximumEventAgeInSeconds: 60, MaximumRetryAttempts: 0 }
+  SovereigntySchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: sovereignty
+      GroupName: !Ref StaticDataScheduleGroup
+      State: ENABLED
+      ScheduleExpression: rate(1 hour)
+      FlexibleTimeWindow: { Mode: "OFF" }
+      Target:
+        Arn: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-static-data:live
+        RoleArn: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-${Phase}-static-data-scheduler-role
+        Input: '{"job":"sovereignty"}'
+        RetryPolicy: { MaximumEventAgeInSeconds: 60, MaximumRetryAttempts: 0 }
+  ActivitySchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: activity
+      GroupName: !Ref StaticDataScheduleGroup
+      State: ENABLED
+      ScheduleExpression: rate(15 minutes)
+      FlexibleTimeWindow: { Mode: "OFF" }
+      Target:
+        Arn: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-static-data:live
+        RoleArn: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-${Phase}-static-data-scheduler-role
+        Input: '{"job":"activity"}'
+        RetryPolicy: { MaximumEventAgeInSeconds: 60, MaximumRetryAttempts: 0 }

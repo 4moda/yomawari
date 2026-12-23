@@ -27,10 +27,13 @@ export default defineConfig(({ isSsrBuild }) => ({
     // the E2E tests run on the build (preview).
     license: { fileName: "licenses.txt" },
   },
+  // These two files of /data/ are made in the cloud on a schedule; the local server answers them.
   // The preview server takes the same proxy (preview.proxy defaults to server.proxy).
   server: {
     proxy: {
       "/api": apiUrl,
+      "/data/sovereignty.json": apiUrl,
+      "/data/activity.json": apiUrl,
       "/killmails": apiUrl,
     },
   },

@@ -31,8 +31,8 @@ export const test = base.extend({
     );
 
     const observedAt = "2026-12-12T12:00:00.000Z";
-    await page.route("**/api/v1/system-activities", (route) =>
-      route.fulfill({ json: { systemActivities: [] } }),
+    await page.route("**/data/activity.json", (route) =>
+      route.fulfill({ json: { formatVersion: 1, systemActivities: [] } }),
     );
     await page.route("**/killmails/v1/latest.json", (route) =>
       route.fulfill({
@@ -72,8 +72,8 @@ export const test = base.extend({
       legacyIntelRequests.push(new URL(route.request().url()).pathname);
       return route.fulfill({ status: 500 });
     });
-    await page.route("**/api/v1/sovereignties", (route) =>
-      route.fulfill({ json: { sovereignties: [] } }),
+    await page.route("**/data/sovereignty.json", (route) =>
+      route.fulfill({ json: { formatVersion: 1, sovereignties: [] } }),
     );
     // Most cases do not need ESI location data; specific tests override this response.
     await page.route("**/api/v1/characters/*/location", (route) =>

@@ -9,17 +9,23 @@ import {
   type FeedReadBudgetDynamoClient,
 } from "./infrastructure/activity/dynamo-feed-read-budget.repository";
 import { EsiNamesClient } from "./infrastructure/activity/esi-names.client";
-import { SDE_SHIP_GROUPS } from "./infrastructure/activity/sde-ship-groups.loader";
+import { SDE_SHIP_GROUPS, shipGroupsOf } from "./infrastructure/activity/sde-ship-groups.loader";
 import { EsiTickersClient } from "./infrastructure/activity/esi-tickers.client";
 import {
   S3FeedPublicationRepository,
   type FeedPublicationS3Client,
 } from "./infrastructure/activity/s3-feed-publication.repository";
 import { ZkillboardFeedClient } from "./infrastructure/activity/zkillboard-feed.client";
+import { parseShipNameFile } from "./infrastructure/intel/ship-name-file.repository";
+import {
+  readPublished,
+  S3StaticDataRepository,
+  type StaticDataS3Client,
+} from "./infrastructure/static-data/s3-static-data.repository";
 
 interface FeedClients {
   dynamo: FeedReadBudgetDynamoClient;
-  s3: FeedPublicationS3Client;
+  s3: FeedPublicationS3Client & StaticDataS3Client;
   sns: {
     send(
       command: PublishCommand,
@@ -61,6 +67,12 @@ export function createFeedLambdaHandler(
         signal: AbortSignal.any([deadline.signal, ...(init?.signal ? [init.signal] : [])]),
       });
     try {
+      const shipGroups = await readPublished(
+        new S3StaticDataRepository(phase, account, aws.s3),
+        "ships.json",
+        (json) => shipGroupsOf(parseShipNameFile(json)),
+        () => SDE_SHIP_GROUPS,
+      );
       return await collectFeed(
         {
           checkpoints: new DynamoFeedCheckpointRepository(phase, aws.dynamo),
@@ -83,7 +95,7 @@ export function createFeedLambdaHandler(
           prepare: new PrepareKillmailFiles(
             new EsiNamesClient(fetchBounded),
             new EsiTickersClient(fetchBounded),
-            SDE_SHIP_GROUPS,
+            shipGroups,
           ),
           // Two minutes of slack over the schedule interval before a silence counts as a break.
           breakMs: (Number(interval) + 2) * 60_000,

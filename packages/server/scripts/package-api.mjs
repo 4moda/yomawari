@@ -16,6 +16,7 @@ await mkdir(staging, { recursive: true });
 for (const [source, filename, required] of [
   ["src/aws-api-entry.ts", "index.mjs", "websocketHandler"],
   ["src/aws-feed-entry.ts", "feed.mjs", "feed"],
+  ["src/aws-static-data-entry.ts", "static-data.mjs", "staticData"],
 ]) {
   const output = await build({
     root,
