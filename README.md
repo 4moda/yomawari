@@ -10,7 +10,7 @@ See recent kills and intel reports on a map of New Eden. Intel Deck follows your
 
 1. Open Intel Map and log in with EVE Online. Press `/` to find a system or select a report to see the fight on the map.
 2. To see your intel channels, enable chat logging in EVE. In Chrome or Edge, open **Settings**, choose your EVE chat log folder and select your channels.
-3. For audible warnings, enable sound and keep an English Local log available. Without Local, the map can use your EVE location permission, but enemy alerts stay off.
+3. For audible warnings, enable sound. Your location comes from your Local log or, if it cannot be read, from EVE’s location API with your permission, which can be up to 5 minutes behind.
 
 **Cloud** runs in your browser with no installation. **Local** runs the server on your PC and opens the map directly. The [Windows installer](packaging/windows/README.md) is still a prototype.
 
