@@ -1,3 +1,4 @@
+import { log } from "../../utils/logger";
 import {
   GetItemCommand,
   PutItemCommand,
@@ -60,7 +61,7 @@ export class DynamoFeedReadBudgetRepository implements FeedReadBudget {
       if (item.shape?.N !== "1") throw new Error("Unknown Feed read budget shape.");
       return stateSchema.parse(JSON.parse(item.body?.S ?? ""));
     } catch {
-      console.warn({ event: "feed_read_budget_ignored" });
+      log.warn({ event: "feed_read_budget_ignored" });
       return null;
     }
   }

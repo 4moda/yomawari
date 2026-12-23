@@ -348,9 +348,14 @@ describe("EsiDiplomacyClient.fetchContacts", () => {
       alliance: { status: "forbidden" },
     });
     expect(warn).toHaveBeenCalledTimes(2);
-    for (const call of warn.mock.calls) {
-      expect(call.join(" ")).not.toContain("very-secret-token");
-    }
+    expect(warn.mock.calls).toEqual([
+      [{ event: "esi_contacts_forbidden", source: "corporation", status: 403 }],
+      [{ event: "esi_contacts_forbidden", source: "alliance", status: 401 }],
+    ]);
+    const serialized = JSON.stringify(warn.mock.calls);
+    expect(serialized).not.toContain("very-secret-token");
+    expect(serialized).not.toContain("98000001");
+    expect(serialized).not.toContain("99000001");
   });
 
   it("marks personal contacts forbidden without caching so a retry can recover", async () => {

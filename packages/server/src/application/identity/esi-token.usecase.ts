@@ -1,3 +1,4 @@
+import { log } from "../../utils/logger";
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
@@ -331,10 +332,7 @@ export class EsiTokenUseCase {
     }
 
     this.recordRejectedRefresh(sessionId, latest.version, latest.session.expiresAt);
-    // Never log tokens or raw error messages; only fixed reason and character id.
-    console.warn(
-      `EVE SSO refresh token rejected (event=esi_token_refresh_rejected, reason=invalid_grant, characterId=${String(characterId)})`,
-    );
+    log.warn({ event: "esi_token_refresh_rejected", reason: "invalid_grant" });
     return null;
   }
 

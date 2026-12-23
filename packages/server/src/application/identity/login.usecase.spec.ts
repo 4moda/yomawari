@@ -147,9 +147,7 @@ describe("LoginUseCase", () => {
     extend.mockRejectedValue(new Error("private"));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     expect((await use.finish(callback)).kind).toBe("loggedIn");
-    expect(warn.mock.calls).toEqual([
-      ["Saved data expiry not extended (event=owned_data_extend_failed)"],
-    ]);
+    expect(warn.mock.calls).toEqual([[{ event: "owned_data_extend_failed" }]]);
     warn.mockRestore();
   });
 

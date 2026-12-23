@@ -1,3 +1,4 @@
+import { log } from "../../utils/logger";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import type { TickerSource } from "../../application/activity/ticker-source.port";
@@ -90,22 +91,23 @@ export class EsiTickersClient implements TickerSource {
   }
 
   private async load(id: number, url: string): Promise<void> {
+    let status: number | undefined;
     try {
       // Background workers are shared across callers, so requests only carry the per-request timeout.
       const response = await this.fetchFn(url, {
         headers: { Accept: "application/json", "User-Agent": ESI_USER_AGENT },
         signal: AbortSignal.timeout(ESI_TIMEOUT_MS),
       });
+      status = response.status;
       if (response.status === 404) {
         this.cache.set(id, null);
         return;
       }
       if (!response.ok) throw new Error(`ESI answered ${String(response.status)}`);
       this.cache.set(id, tickerSchema.parse(await response.json()).ticker);
-    } catch (error) {
+    } catch {
       this.retryAtMs = this.now().getTime() + ESI_TICKERS_RETRY_MS;
-      const message = error instanceof Error ? error.message : String(error);
-      console.warn(`Could not load a ticker from ${url}: ${message}`);
+      log.warn({ event: "esi_ticker_failed", reason: "request_failed", status });
     }
   }
 }

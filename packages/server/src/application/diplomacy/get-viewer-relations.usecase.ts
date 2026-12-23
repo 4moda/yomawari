@@ -1,3 +1,4 @@
+import { log } from "../../utils/logger";
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
@@ -53,16 +54,13 @@ export class GetViewerRelationsUseCase {
           contacts = adopted.lists;
           personalized = adopted.personalized;
         } else {
-          // Never log accessToken; only character id and rejection reason go into the warning.
-          console.warn(
-            `Could not load diplomacy contacts for character ${String(auth.characterId)}: ${adopted.reason}`,
-          );
+          log.warn({
+            event: "diplomacy_contacts_unavailable",
+            reason: "personal_contacts_forbidden",
+          });
         }
-      } catch (error) {
-        // Never log accessToken; only character id and error message go into the warning.
-        console.warn(
-          `Could not load diplomacy contacts for character ${String(auth.characterId)}: ${messageOf(error)}`,
-        );
+      } catch {
+        log.warn({ event: "diplomacy_contacts_unavailable", reason: "source_failed" });
       }
     }
     return {
@@ -71,10 +69,6 @@ export class GetViewerRelationsUseCase {
       personalized,
     };
   }
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 export const GET_VIEWER_RELATIONS_USECASE_TOKEN = createToken<GetViewerRelationsUseCase>(

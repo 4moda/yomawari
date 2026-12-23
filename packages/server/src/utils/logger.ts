@@ -35,6 +35,11 @@ export function withGatewayRequest<T>(event: unknown, run: () => T): T {
   return request.run(apiGatewayRequestId === undefined ? {} : { apiGatewayRequestId }, run);
 }
 
+/** Keep cloud request diagnostics out of local CLI/server output. */
+export function isGatewayRequest(): boolean {
+  return request.getStore() !== undefined;
+}
+
 function write(level: "debug" | "info" | "warn" | "error", message: DiagnosticEvent): void {
   // With Lambda's native JSON configuration, the single object is the structured message.
   // The runtime adds timestamp, level and awsRequestId (requestId); we supply only Gateway context.

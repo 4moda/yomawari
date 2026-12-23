@@ -233,7 +233,7 @@ describe("bootstrapApiLambda", () => {
 
   it("connects the real Dynamo storage adapters and KMS protector with Phase-separated Lambda requests", async () => {
     const { config, dynamo, kms, rows, token } = fakeStorage();
-    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
     const login = {
       characterId: toCharacterId(90000001),
       characterName: "Test Pilot",
@@ -395,7 +395,11 @@ describe("bootstrapApiLambda", () => {
     });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     await expect(loginCookieFor(dev)).rejects.toThrow();
-    expect(warn.mock.calls.flat().join()).toContain("reason=owner_check_failed");
+    expect(warn).toHaveBeenCalledWith({
+      event: "sso_login_failed",
+      reason: "owner_check_failed",
+      apiGatewayRequestId: "test-id",
+    });
     expect((await meIn(again)).session).toBeNull();
     const newOwner = await loginCookieFor(dev);
     expect(await meIn(newOwner)).toMatchObject({
@@ -440,7 +444,7 @@ describe("bootstrapApiLambda", () => {
   });
 
   it("wraps the ESI sovereignty of the Ansiblex check when asked", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
     const deps = testDependencies();
     const source = { fetchSovereigntyMap: () => Promise.resolve([]) };
     const ansiblexSovereignty = vi.fn(() => source);
@@ -452,7 +456,7 @@ describe("bootstrapApiLambda", () => {
 
   it("uses phase settings for lookup and storage and serves the Gateway login, session, and logout", async () => {
     const deps = testDependencies();
-    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
     const exchange = vi.spyOn(EveSsoClient.prototype, "exchangeCode").mockResolvedValue({
       characterId: toCharacterId(90000001),
       characterName: "Test Pilot",
@@ -526,7 +530,7 @@ describe("bootstrapApiLambda", () => {
   it.each(["dev", "prd"] as const)(
     "only returns a signed socket URL to a live %s session and closes its sockets on logout",
     async (phase) => {
-      vi.spyOn(console, "log").mockImplementation(() => undefined);
+      vi.spyOn(console, "info").mockImplementation(() => undefined);
       vi.spyOn(EveSsoClient.prototype, "exchangeCode").mockResolvedValue({
         characterId: toCharacterId(90000001),
         characterName: "Test Pilot",
@@ -602,7 +606,7 @@ describe("bootstrapApiLambda", () => {
   it.each(["dev", "prd"] as const)(
     "issues and clears signed Feed cookies on %s when configured and fails closed when unavailable",
     async (phase) => {
-      vi.spyOn(console, "log").mockImplementation(() => undefined);
+      vi.spyOn(console, "info").mockImplementation(() => undefined);
       vi.spyOn(EveSsoClient.prototype, "exchangeCode").mockResolvedValue({
         characterId: toCharacterId(90000001),
         characterName: "Test Pilot",

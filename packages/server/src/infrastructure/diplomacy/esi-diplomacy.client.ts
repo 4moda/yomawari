@@ -1,3 +1,4 @@
+import { log } from "../../utils/logger";
 import { z } from "zod";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
@@ -378,10 +379,7 @@ export class EsiDiplomacyClient implements SovereigntySource, ContactsSource, Al
     if (response.status === 401 || response.status === 403) {
       // Drain/cancel the body so the underlying connection can be reused cleanly.
       await response.body?.cancel();
-      // Never log the access token; only the source, URL, and status go to the warning.
-      console.warn(
-        `Contacts source ${source} forbidden: ESI answered ${String(response.status)} at ${url}`,
-      );
+      log.warn({ event: "esi_contacts_forbidden", source, status: response.status });
       return {
         forbidden: true,
         expiresAtMs: parseExpiresMs(

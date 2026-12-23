@@ -1,3 +1,4 @@
+import { log } from "../../utils/logger";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { z } from "zod";
 import {
@@ -99,7 +100,7 @@ export class FeedGenerationRepository implements StagedFeedFiles {
     // Merging the same changes again changes nothing, so a run that stopped here just repeats.
     const current = await this.objects.readHistory(systemId);
     if (current?.history && current.generation === id) return;
-    if (current?.history === null) console.warn({ event: "feed_history_rebuilt", systemId });
+    if (current?.history === null) log.warn({ event: "feed_history_rebuilt", systemId });
     const merged = mergeHistory(current?.history ?? null, changes.data);
     await this.objects.writeHistory(
       id,

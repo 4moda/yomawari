@@ -1,3 +1,4 @@
+import { log } from "../../utils/logger";
 import { z } from "zod";
 import { injectable } from "../../di/injectable";
 import type { EntityNameSource } from "../../application/activity/entity-name-source.port";
@@ -114,7 +115,7 @@ export class EsiNamesClient implements EntityNameSource {
         budget.refusals -= 1;
         const [first] = ids;
         if (ids.length === 1 && first !== undefined) {
-          console.warn(`ESI /universe/names/ does not know id ${String(first)}`);
+          log.warn({ event: "esi_names_failed", reason: "unknown_id", status: response.status });
           this.remember(first, null);
           return [];
         }
@@ -133,14 +134,13 @@ export class EsiNamesClient implements EntityNameSource {
         this.pausedUntil = this.now() + (seconds > 0 ? seconds * 1000 : ESI_NAMES_PAUSE_MS);
       }
       if (!response.ok) {
-        console.warn(`ESI /universe/names/ answered ${String(response.status)}`);
+        log.warn({ event: "esi_names_failed", reason: "http_error", status: response.status });
         return [];
       }
       return esiNamesSchema.parse(await response.json());
-    } catch (error) {
+    } catch {
       if (signal?.aborted) return [];
-      const message = error instanceof Error ? error.message : String(error);
-      console.warn(`Could not load names from ESI: ${message}`);
+      log.warn({ event: "esi_names_failed", reason: "request_failed" });
       return [];
     }
   }

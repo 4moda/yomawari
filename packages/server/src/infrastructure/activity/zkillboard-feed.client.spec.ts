@@ -432,7 +432,12 @@ describe("R2Z2 feed with fake HTTP", () => {
     }
     expect(waits).toEqual([FEED_REQUEST_GAP_MS, 12_000, 24_000, 60_000, 60_000, 60_000]);
     expect(s.fetchFn).toHaveBeenCalledTimes(4);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("blocked the live feed"));
+    expect(warn).toHaveBeenCalledWith({
+      event: "feed_step_failed",
+      reason: "rateLimited",
+      httpStatus: 429,
+      retryInMs: 60_000,
+    });
   });
 
   it("restores the translated kill from a pre-R4a SQLite entry", async () => {
@@ -611,7 +616,10 @@ describe("R2Z2 feed with fake HTTP", () => {
     expect(s.feed.blockedUntil()).toEqual(new Date(START + 5 * MINUTE));
     expect(await s.steps(1)).toEqual([MINUTE]);
     expect(s.requested()).toEqual(["sequence.json"]);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("disk is full"));
+    expect(warn).toHaveBeenCalledWith({
+      event: "feed_block_save_failed",
+      retryAt: new Date(START + 5 * MINUTE).toISOString(),
+    });
   });
 
   it("backs off without requests while the state cannot be read", async () => {
@@ -622,7 +630,7 @@ describe("R2Z2 feed with fake HTTP", () => {
     expect(waits).toEqual([12_000, 24_000, 48_000]);
     expect(s.feed.blockedUntil()).toBeNull();
     expect(s.fetchFn).not.toHaveBeenCalled();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("cannot read the state"));
+    expect(warn).toHaveBeenCalledWith({ event: "feed_state_read_failed" });
   });
 
   it("vouches for no history after a break until the missed files are read", async () => {

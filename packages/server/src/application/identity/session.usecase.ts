@@ -1,3 +1,4 @@
+import { log } from "../../utils/logger";
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
@@ -69,16 +70,14 @@ export class SessionUseCase {
       try {
         await afterRemoved(id);
       } catch {
-        console.warn("Post-logout cleanup failed (event=session_cleanup_failed)");
+        log.warn({ event: "session_cleanup_failed" });
       }
     }
     let refreshToken: string | null;
     try {
       refreshToken = await readRefreshToken();
     } catch {
-      console.warn(
-        "EVE SSO refresh token revocation failed (event=sso_token_revoke_failed, reason=token_unavailable)",
-      );
+      log.warn({ event: "sso_token_revoke_failed", reason: "token_unavailable" });
       return;
     }
     if (refreshToken === null) return;
@@ -87,9 +86,7 @@ export class SessionUseCase {
     } catch (error) {
       // Never log raw error objects/messages or tokens; only a fixed reason code.
       const reason = error instanceof SsoInvalidGrantError ? "invalid_grant" : "revoke_failed";
-      console.warn(
-        `EVE SSO refresh token revocation failed (event=sso_token_revoke_failed, reason=${reason})`,
-      );
+      log.warn({ event: "sso_token_revoke_failed", reason });
     }
   }
 }

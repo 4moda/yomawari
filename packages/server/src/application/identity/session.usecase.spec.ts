@@ -137,9 +137,7 @@ describe("SessionUseCase.logOut", () => {
     expect(read).toHaveBeenCalledOnce();
     expect(revoke).not.toHaveBeenCalled();
     expect(warn.mock.calls).toEqual([
-      [
-        "EVE SSO refresh token revocation failed (event=sso_token_revoke_failed, reason=token_unavailable)",
-      ],
+      [{ event: "sso_token_revoke_failed", reason: "token_unavailable" }],
     ]);
   });
 
@@ -160,9 +158,7 @@ describe("SessionUseCase.logOut", () => {
     expect(cleanup).toHaveBeenCalledExactlyOnceWith(secrets.idOf("secret-1"));
     expect(observed).toEqual([{ exists: false, revoked: false }]);
     expect(revoke).toHaveBeenCalledExactlyOnceWith("refresh-1");
-    expect(warn).toHaveBeenCalledExactlyOnceWith(
-      "Post-logout cleanup failed (event=session_cleanup_failed)",
-    );
+    expect(warn).toHaveBeenCalledExactlyOnceWith({ event: "session_cleanup_failed" });
   });
 
   it("propagates an actual deletion failure without closing the session or revoking", async () => {
@@ -222,9 +218,7 @@ describe("SessionUseCase.logOut", () => {
     expect(sessions.saved.size).toBe(0);
     expect(log).toHaveBeenCalledTimes(1);
     const args = log.mock.calls[0] ?? [];
-    expect(args).toEqual([
-      "EVE SSO refresh token revocation failed (event=sso_token_revoke_failed, reason=revoke_failed)",
-    ]);
+    expect(args).toEqual([{ event: "sso_token_revoke_failed", reason: "revoke_failed" }]);
     for (const arg of args) {
       expect(arg).not.toBeInstanceOf(Error);
     }
@@ -244,9 +238,7 @@ describe("SessionUseCase.logOut", () => {
 
     expect(sessions.saved.size).toBe(0);
     expect(log).toHaveBeenCalledTimes(1);
-    expect(log).toHaveBeenCalledWith(
-      "EVE SSO refresh token revocation failed (event=sso_token_revoke_failed, reason=invalid_grant)",
-    );
+    expect(log).toHaveBeenCalledWith({ event: "sso_token_revoke_failed", reason: "invalid_grant" });
     const serialized = JSON.stringify(log.mock.calls);
     expect(serialized).not.toContain("SENTINEL_REVOKED_TOKEN_333");
     expect(serialized).not.toContain("SENTINEL_REVOKE_GRANT_MSG_444");

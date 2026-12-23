@@ -104,7 +104,7 @@ const none: AuthCookieValues = { login: undefined, session: undefined };
 const pending: AuthCookieValues = { login: "st.ver", session: undefined };
 
 beforeEach(() => {
-  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(console, "info").mockImplementation(() => undefined);
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
 
@@ -129,9 +129,11 @@ describe("AuthController", () => {
       redirect: `${WEB}/`,
       session: { secret: "secret-1", maxAgeSeconds: expect.closeTo(30 * 86400, -1) as number },
     });
-    expect(console.log).toHaveBeenCalledWith(
-      "EVE SSO login: character 90000001, scopes: none, refresh token: no",
-    );
+    expect(console.info).toHaveBeenCalledWith({
+      event: "sso_login_succeeded",
+      scopeCount: 0,
+      hasRefreshToken: false,
+    });
     expect(await auth.me({ login: undefined, session: "secret-1" })).toMatchObject({
       body: {
         loginAvailable: true,
@@ -155,7 +157,10 @@ describe("AuthController", () => {
         session: null,
       });
       expect(console.warn).toHaveBeenCalledWith(
-        expect.stringMatching(/^EVE SSO login failed \(event=sso_login_failed, reason=/),
+        expect.objectContaining({
+          event: "sso_login_failed",
+          reason: expect.any(String) as unknown,
+        }),
       );
     },
   );
@@ -165,18 +170,19 @@ describe("AuthController", () => {
     await controller().callback({ error: "synthetic_secret_sentinel", state: "st" }, pending);
     await controller().callback({ error: "<script>\nfake log line", state: "st" }, pending);
 
-    expect(console.warn).toHaveBeenNthCalledWith(
-      1,
-      "EVE SSO login failed (event=sso_login_failed, reason=missing_code, oauth_error=access_denied)",
-    );
-    expect(console.warn).toHaveBeenNthCalledWith(
-      2,
-      "EVE SSO login failed (event=sso_login_failed, reason=missing_code)",
-    );
-    expect(console.warn).toHaveBeenNthCalledWith(
-      3,
-      "EVE SSO login failed (event=sso_login_failed, reason=missing_code)",
-    );
+    expect(console.warn).toHaveBeenNthCalledWith(1, {
+      event: "sso_login_failed",
+      reason: "missing_code",
+      oauthError: "access_denied",
+    });
+    expect(console.warn).toHaveBeenNthCalledWith(2, {
+      event: "sso_login_failed",
+      reason: "missing_code",
+    });
+    expect(console.warn).toHaveBeenNthCalledWith(3, {
+      event: "sso_login_failed",
+      reason: "missing_code",
+    });
     const serialized = JSON.stringify(vi.mocked(console.warn).mock.calls);
     expect(serialized).not.toContain("synthetic_secret_sentinel");
     expect(serialized).not.toContain("<script>");
@@ -206,9 +212,10 @@ describe("AuthController", () => {
 
     expect(result).toEqual({ redirect: `${WEB}/?login=failed`, session: null });
     expect(console.warn).toHaveBeenCalledTimes(1);
-    expect(console.warn).toHaveBeenCalledWith(
-      "EVE SSO login failed (event=sso_login_failed, reason=code_exchange_failed)",
-    );
+    expect(console.warn).toHaveBeenCalledWith({
+      event: "sso_login_failed",
+      reason: "code_exchange_failed",
+    });
     const serialized = JSON.stringify(vi.mocked(console.warn).mock.calls);
     expect(serialized).not.toContain("SENTINEL_EXCHANGE_ERR_555");
     expect(serialized).not.toContain("SENTINEL_CODE_666");
@@ -238,9 +245,7 @@ describe("AuthController", () => {
       },
     );
     expect(log).toHaveBeenCalledTimes(1);
-    expect(log).toHaveBeenCalledWith(
-      "EVE SSO login failed (event=sso_login_failed, reason=session_save_failed)",
-    );
+    expect(log).toHaveBeenCalledWith({ event: "sso_login_failed", reason: "session_save_failed" });
     const args = log.mock.calls[0] ?? [];
     for (const arg of args) {
       expect(arg).not.toBeInstanceOf(Error);
@@ -310,9 +315,10 @@ describe("AuthController", () => {
       clearSession: false,
       refreshFailed: true,
     });
-    expect(console.warn).toHaveBeenCalledWith(
-      "EVE SSO access token refresh failed (event=esi_token_refresh_failed, reason=refresh_failed, characterId=90000001)",
-    );
+    expect(console.warn).toHaveBeenCalledWith({
+      event: "esi_token_refresh_failed",
+      reason: "refresh_failed",
+    });
     expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain(
       "SENTINEL_REFRESH_ERR_12345",
     );

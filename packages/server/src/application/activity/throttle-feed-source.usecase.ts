@@ -1,3 +1,4 @@
+import { log } from "../../utils/logger";
 import {
   FeedReadBlocked,
   FeedReadDeferred,
@@ -86,7 +87,7 @@ export class ThrottleFeedSource implements FeedSource {
       const { state } = scheduleFeedRead(now, toScheduleState(before), outcome);
       if (outcome.kind === "rateLimited") {
         const httpStatus = error?.httpStatus;
-        console.warn({
+        log.warn({
           event: "feed_rate_limited",
           request: sequence ? "sequence" : "file",
           httpStatus: httpStatus ?? null,
@@ -107,7 +108,7 @@ export class ThrottleFeedSource implements FeedSource {
         consecutiveRateLimits: state.consecutiveRateLimits,
       });
       if (before.consecutiveRateLimits > 0 && state.consecutiveRateLimits === 0) {
-        console.info({
+        log.info({
           event: "feed_rate_limit_recovered",
           previousConsecutiveRateLimits: before.consecutiveRateLimits,
           response: outcome.kind,

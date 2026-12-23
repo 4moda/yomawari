@@ -62,9 +62,9 @@
 
 ## Lambda の診断ログ
 
-dev / prd の Lambda は標準の JSON ログを使います。アプリケーションの既定レベルは dev が DEBUG、prd が INFO、システムは両方で INFO とし、Lambda の標準設定でフィルターをかけます。診断イベントは共通の `packages/server/src/utils/logger.ts` などから一つのオブジェクトで出力し、文字列化や独自のレベルフィルターを重ねません。
+dev / prd の Lambda は標準の JSON ログを使います。アプリケーションの既定レベルは dev が DEBUG、prd が INFO、システムは両方で INFO とし、Lambda の標準設定でフィルターをかけます。診断イベントは共通の `packages/server/src/utils/logger.ts` から一つのオブジェクトで出力し、文字列化や独自のレベルフィルターを重ねません。
 
-- DEBUG: 調査用の詳細。dev では出力し、prd では除外します。
+- DEBUG: 調査用の詳細。dev では出力し、prd では除外します。HTTP の応答（5xx を除く）と WebSocket の接続・切断完了を記録します。HTTP のパスは登録済みのルートパターンのみです。
 - INFO: 正常な処理の結果や件数・処理時間。
 - WARN: 復旧可能な失敗、バックオフ、機能の縮退。
 - ERROR: 処理の失敗、HTTP 5xx、Lambda 実行の失敗。

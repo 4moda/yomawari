@@ -74,6 +74,7 @@ export function createWebSocketHandler(deps: Admission) {
           // Invoked only by the gateway's scoped lifecycle permission. Cookies need not survive disconnect.
           stage = "disconnect";
           await deps.disconnect(ctx.connectionId);
+          log.debug({ event: "websocket_disconnected", status: 200 });
           return { statusCode: 200, body: "" };
         }
         if (ctx.eventType !== "CONNECT" || ctx.routeKey !== "$connect") return deny;
@@ -126,6 +127,7 @@ export function createWebSocketHandler(deps: Admission) {
         // One connection for each login: the newest one wins, so a reload is never refused.
         stage = "close_others";
         await deps.closeOthers(ctx.apiId, id, ctx.connectionId);
+        log.debug({ event: "websocket_connected", status: 200 });
         return { statusCode: 200, body: "" };
       } catch {
         // Do not emit SDK errors, raw handshakes, signed query strings, cookies or session metadata.

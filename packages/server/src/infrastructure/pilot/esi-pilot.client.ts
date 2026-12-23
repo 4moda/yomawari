@@ -1,3 +1,4 @@
+import { log } from "../../utils/logger";
 import { z } from "zod";
 import { injectable } from "../../di/injectable";
 import {
@@ -111,8 +112,8 @@ export class EsiPilotClient {
     const pending = this.gracefulProfiles.get(characterId);
     if (pending !== undefined) return pending;
     const promise = this.fetchPilotProfileStrict(characterId)
-      .catch((error: unknown) => {
-        console.warn(`Could not load pilot profile ${String(characterId)}: ${messageOf(error)}`);
+      .catch(() => {
+        log.warn({ event: "esi_pilot_profile_failed", reason: "request_failed" });
         return null;
       })
       .finally(() => this.gracefulProfiles.delete(characterId));
@@ -158,7 +159,11 @@ export class EsiPilotClient {
       const text = await response.text();
       if (!response.ok) {
         if (strict) throw new Error(`ESI /universe/ids/ answered ${String(response.status)}`);
-        console.warn(`ESI /universe/ids/ answered ${String(response.status)}`);
+        log.warn({
+          event: "esi_character_ids_failed",
+          reason: "http_error",
+          status: response.status,
+        });
         return [];
       }
       const parsed = esiUniverseIdsSchema.parse(JSON.parse(text));
@@ -167,7 +172,7 @@ export class EsiPilotClient {
       );
     } catch (error) {
       if (strict) throw error;
-      console.warn(`Could not resolve character IDs from ESI: ${messageOf(error)}`);
+      log.warn({ event: "esi_character_ids_failed", reason: "request_failed" });
       return [];
     }
   }
@@ -225,8 +230,4 @@ function parseExpiresMs(header: string | null, nowMs: number, fallbackTtlMs: num
     if (Number.isFinite(parsed)) return parsed;
   }
   return nowMs + fallbackTtlMs;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

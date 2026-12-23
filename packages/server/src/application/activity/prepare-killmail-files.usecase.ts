@@ -1,3 +1,4 @@
+import { log } from "../../utils/logger";
 import type { KillmailParticipant } from "@yomawari/shared/domain/activity/killmail.entity";
 import type { EntityNameSource } from "./entity-name-source.port";
 import type { FeedKill } from "./killmail-feed.port";
@@ -37,7 +38,7 @@ function available<T>(
   lookup: "names" | "tickers",
 ): Promise<ReadonlyMap<number, T>> {
   return request.catch(() => {
-    if (!signal.aborted) console.warn({ event: "feed_enrichment_failed", lookup });
+    if (!signal.aborted) log.warn({ event: "feed_enrichment_failed", lookup });
     return new Map<number, T>();
   });
 }

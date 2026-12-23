@@ -1,3 +1,4 @@
+import { log } from "../../utils/logger";
 import { createKillmailObserved } from "@yomawari/shared/domain/activity/killmail-observed.event";
 import type { Killmail } from "@yomawari/shared/domain/activity/killmail.entity";
 import type { KillmailFiles, NamedKillmail } from "./killmail-files.port";
@@ -144,8 +145,8 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
     let until = this.blockedMs;
     try {
       until = Math.max(until, this.state.blockedUntilMs());
-    } catch (error) {
-      console.warn(`zKillboard feed: cannot read the state: ${messageOf(error)}`);
+    } catch {
+      log.warn({ event: "feed_state_read_failed" });
     }
     return until > this.now().getTime() ? new Date(until) : null;
   }
@@ -170,13 +171,14 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
       return wait;
     } catch (error) {
       const wait = this.backoff();
-      console.warn(
-        "zKillboard feed: " +
-          messageOf(error) +
-          "; next try in " +
-          String(Math.round(wait / 1000)) +
-          " s",
-      );
+      log.warn({
+        event: "feed_step_failed",
+        reason: error instanceof FeedSourceError ? error.kind : "unexpected",
+        ...(error instanceof FeedSourceError && error.httpStatus !== undefined
+          ? { httpStatus: error.httpStatus }
+          : {}),
+        retryInMs: wait,
+      });
       return wait;
     }
   }
@@ -229,11 +231,8 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
     this.blockedMs = Math.max(this.blockedMs, untilMs);
     try {
       this.state.block(untilMs);
-    } catch (error) {
-      console.warn(
-        `zKillboard feed: cannot save the block until ${new Date(untilMs).toISOString()}, ` +
-          `a restart would ask again: ${messageOf(error)}`,
-      );
+    } catch {
+      log.warn({ event: "feed_block_save_failed", retryAt: new Date(untilMs).toISOString() });
     }
   }
 
@@ -507,8 +506,8 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
           named,
           replay,
         );
-      } catch (error) {
-        console.warn("zKillboard feed: cannot publish a local event: " + messageOf(error));
+      } catch {
+        log.warn({ event: "feed_event_publish_failed" });
       }
       return;
     }
@@ -516,8 +515,8 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
       try {
         const event = createKillmailObserved(added.kill, new Date(nowMs));
         await this.events.publish(event, added);
-      } catch (error) {
-        console.warn("zKillboard feed: cannot publish a local event: " + messageOf(error));
+      } catch {
+        log.warn({ event: "feed_event_publish_failed" });
       }
     }
   }
@@ -566,7 +565,7 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
     if (file === "missing") {
       this.recordMiss(nowMs);
     } else if (file === "unreadable") {
-      console.warn({ event: "feed_file_skipped", sequence, backfill, reason: "unreadable" });
+      log.warn({ event: "feed_file_skipped", sequence, backfill, reason: "unreadable" });
     } else {
       this.lastAnswerMs = nowMs;
       this.oldestMs = Math.min(this.oldestMs ?? file.publishedMs, file.publishedMs);
@@ -617,10 +616,6 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
       throw error;
     }
   }
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 export const RUN_KILLMAIL_FEED_TOKEN = createToken<RunKillmailFeed>("activity.RunKillmailFeed");
