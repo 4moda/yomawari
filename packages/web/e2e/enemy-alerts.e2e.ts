@@ -178,7 +178,9 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
 
   // Losing Local leaves fallback distance available, but an in-range report plays no sound.
-  const beforeFallback = (await played()).length;
+  const beforeStop = (await played()).length;
+  const off = page.getByRole("status").filter({ hasText: "Enemy alerts are off" });
+  await expect(off).toHaveCount(0);
   await advanceClock(1_000);
   await appendIntelLog(page, "Local", [
     {
@@ -189,6 +191,11 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   ]);
   await expect(page.getByText("Location from ESI")).toBeVisible();
   await expect(alerts.getByRole("listitem")).toHaveCount(0);
+  // The page says that the alerts stopped, with a sound of its own.
+  await expect(off).toContainText("your Local log does not show your system", { timeout: 15_000 });
+  await expect(own.getByText("Enemy alerts are off")).toBeVisible();
+  await expect.poll(async () => (await played()).length).toBeGreaterThan(beforeStop);
+  const beforeFallback = (await played()).length;
   await advanceClock(1_000);
   await say("Perimeter  Rook x2");
   await expect(own.getByRole("region", { name: "Recent reports" })).toContainText("Rook", {
@@ -210,6 +217,7 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   ]);
   await expect(page.getByText("Location from ESI")).toHaveCount(0, { timeout: 25_000 });
   await expect(page.getByText("Location from Local")).toBeVisible();
+  await expect(off).toHaveCount(0);
   await expect(alerts.getByRole("listitem")).toHaveCount(0);
   expect(await played()).toHaveLength(beforeFallback);
   await advanceClock(1_000);

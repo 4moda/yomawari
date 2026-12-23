@@ -20,6 +20,7 @@ import {
   activeBlockedUntil,
   evaluateKillReportStatus,
   isKillReportComplete,
+  staleSince,
 } from "../../application/kill-report-status.usecase";
 import { useActivityApi } from "../providers/activity-api.provider";
 import type {
@@ -57,6 +58,8 @@ export interface Reports {
   readonly failed: boolean;
   /** zKillboard keeps the server off its live feed until this time; null when it does not. */
   readonly blockedUntil: number | null;
+  /** The feed has stopped: the time (UTC) its reports are from; null while they are current. */
+  readonly staleSince: number | null;
   /**
    * While the server is warming up: the time its reports go back to, on this computer's clock.
    * null when they reach back the whole window, or nothing was read yet.
@@ -84,6 +87,7 @@ const NONE: Reports = {
   loaded: false,
   failed: false,
   blockedUntil: null,
+  staleSince: null,
   historyFrom: null,
   truncated: false,
   personalized: false,
@@ -236,6 +240,7 @@ export function useKillReports(
     if (read === null) return { ...none, now, failed, blockedUntil };
     const value = read(minutes, now);
     const coverage = toCoverage(value, offset, minutes);
+    const stale = staleSince(update, now);
     const estimate = update.estimateIntelHull;
     const systemKills = update.systemKillsAt?.(now) ?? update.systemKills;
     return {
@@ -245,11 +250,12 @@ export function useKillReports(
       reports: currentReports(toReports(value, offset), now, minutes),
       records: toRecords(value, offset).filter(({ at }) => now - at < minutes * 60_000),
       now,
-      complete: isKillReportComplete(feedStatus, coverage),
+      complete: stale === null && isKillReportComplete(feedStatus, coverage),
       contactsMissing: !value.personalized,
       loaded: true,
       failed,
       blockedUntil,
+      staleSince: stale,
       liveKillLinks,
       ...(canEstimateIntelHull &&
         estimate !== undefined && {

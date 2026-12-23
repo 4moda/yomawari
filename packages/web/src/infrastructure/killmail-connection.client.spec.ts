@@ -341,11 +341,47 @@ describe("connectKillmails", () => {
     socket.event("message", frame([kill(12), kill(13, 12), kill(14, 14, AT)]));
     expect(h.update()).toMatchObject({ knownLast: 14, liveKillIds: [14] });
     socket.event("message", "invalid");
-    await h.advance(180_000);
+    await h.advance(170_000);
     expect(h.fetchFn).toHaveBeenCalledTimes(2);
     expect(h.fetchFn.mock.calls[1]?.[0]).toBe(LATEST);
     expect(h.fetchFn.mock.calls[1]?.[1]?.cache).toBe("no-store");
     h.stop();
+  });
+
+  it("asks the file whether a quiet feed still works, and fetches kills that never arrived", async () => {
+    const at = (minutes: number) => new Date(Date.parse(AT) + minutes * 60_000).toISOString();
+    const checked = async (minutes: number, last: number) => {
+      const file = (await snapshot(last).json()) as { coverage: object };
+      return Response.json({ ...file, coverage: { ...file.coverage, updatedAt: at(minutes) } });
+    };
+    const h = setup();
+    const socket = await h.connect();
+    expect(h.update()?.checkedAt).toBe(Date.parse(AT));
+
+    // No new kill, but the feed works.
+    h.readLatest.mockResolvedValueOnce(await checked(2, 10));
+    await h.advance(180_000);
+    expect(h.update()).toMatchObject({ status: "live", checkedAt: Date.parse(at(2)) });
+    // A failed read confirms nothing.
+    h.readLatest.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await h.advance(180_000);
+    expect(h.update()?.checkedAt).toBe(Date.parse(at(2)));
+    expect(h.readLatest).toHaveBeenCalledTimes(3);
+
+    // The file is written before its frame arrives: that kill still alerts.
+    h.readLatest.mockResolvedValueOnce(await checked(9, 11));
+    await h.advance(180_000);
+    socket.event("message", frame([kill(11)]));
+    expect(h.update()).toMatchObject({ knownLast: 11, liveKillIds: [11] });
+    await h.advance(10_000);
+    expect(h.readLatest).toHaveBeenCalledTimes(4);
+
+    // A frame that never comes: the kill is read from the file.
+    h.readLatest.mockImplementation(() => checked(12, 12));
+    await h.advance(175_000);
+    expect(h.update()).toMatchObject({ status: "live", knownLast: 12, liveKillIds: [] });
+    h.stop();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it.each([undefined, new Date(AT).toUTCString()])(
@@ -922,7 +958,7 @@ it("shares dock history with the existing socket: zero healthy-idle or event HTT
     await vi.advanceTimersByTimeAsync(0);
     await update()?.systemKills?.(30000001);
     expect(fetchFn).toHaveBeenCalledTimes(5); // session, latest, profile, contacts, selected history
-    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
     expect(fetchFn).toHaveBeenCalledTimes(5);
     sockets[0]?.event("message", frame([{ ...kill(11), systemId: 30000002 }]));
     await update()?.systemKills?.(30000001);

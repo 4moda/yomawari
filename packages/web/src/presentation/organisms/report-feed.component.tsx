@@ -116,7 +116,7 @@ export const ReportFeed = memo(function ReportFeed({
   const feed = useRef<HTMLElement>(null);
   const fresh = useFresh(state, feed);
   const { reports, now, minutes, loaded, failed, historyFrom, truncated, personalized } = state;
-  const { blockedUntil } = state;
+  const { blockedUntil, staleSince } = state;
   const { records } = state;
   const isKnown = (id: number) => systems?.has(id) === true;
   const waiting =
@@ -154,9 +154,18 @@ export const ReportFeed = memo(function ReportFeed({
       {blockedUntil !== null && note(t("feed.blocked", { time: clockTime(blockedUntil) }), true)}
       {(!loaded || waiting) && blockedUntil === null && !failed && note(t("feed.loading"))}
       {!loaded && blockedUntil === null && failed && note(t("feed.failed"), true)}
-      {loaded && failed && blockedUntil === null && note(t("feed.stale"), true)}
+      {staleSince !== null &&
+        blockedUntil === null &&
+        note(t("feed.outOfDate", { time: staleSince }), true)}
+      {loaded &&
+        failed &&
+        blockedUntil === null &&
+        staleSince === null &&
+        note(t("feed.stale"), true)}
       {state.intelFailed && note(t("feed.intelFailed"), true)}
-      {historyFrom !== null && note(t("feed.collecting", { count: ageMinutes(historyFrom, now) }))}
+      {historyFrom !== null &&
+        staleSince === null &&
+        note(t("feed.collecting", { count: ageMinutes(historyFrom, now) }))}
       {truncated && note(t("feed.truncated"))}
       {state.recordsTruncated && note(t("feed.recordsTruncated"))}
       {explainPersonalization &&
@@ -196,7 +205,7 @@ export const ReportFeed = memo(function ReportFeed({
                   {t(
                     total > 0
                       ? "feed.noMatches"
-                      : failed
+                      : failed || staleSince !== null
                         ? "feed.noneLeft"
                         : truncated || state.recordsTruncated
                           ? "feed.noneShown"

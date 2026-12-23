@@ -102,7 +102,7 @@ test("the saved data is deleted after a confirmation, and a failure can be tried
 
   failing = false;
   await remove.click();
-  await expect(page.getByRole("status")).toHaveText("Your saved data was deleted.");
+  await expect(page.getByText("Your saved data was deleted.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Log in with EVE Online" })).toBeFocused();
   await expect(dialog).toBeHidden();
   expect(

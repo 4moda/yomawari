@@ -68,6 +68,36 @@ test.describe("with the clock in UTC", () => {
   });
 });
 
+test("the map and the feed say since when the kill reports are out of date (server mocked)", async ({
+  page,
+}) => {
+  await page.clock.setFixedTime("2026-12-12T12:20:00.000Z");
+  let current = false;
+  await page.route("**/killmails/v1/latest.json", (route) => {
+    const file = latestFile([report(30000142, side(10, [25], 0), nobody)]);
+    const updatedAt = current ? "2026-12-12T12:10:00.000Z" : file.coverage.updatedAt;
+    return route.fulfill({
+      headers: { Date: "Sat, 12 Dec 2026 12:20:00 GMT" },
+      json: { ...file, coverage: { ...file.coverage, updatedAt } },
+    });
+  });
+
+  await page.goto("/");
+  const text = "Kill reports are out of date. Last update: Dec 12, 12:00 EVE.";
+  const feed = page.getByRole("region", { name: "Recent reports" });
+  await expect(feed.getByRole("alert")).toHaveText(text);
+  await expect(page.getByRole("status").filter({ hasText: text })).toBeVisible();
+  await expect(page.getByText("Enemy alerts are off: no chat log folder")).toBeVisible();
+  await expect(feed).toContainText("Jumps need your character's location.");
+  await expect(page).toHaveScreenshot("reports-out-of-date.png");
+
+  // No new kill, but the feed was working 10 minutes ago: nothing is wrong.
+  current = true;
+  await page.reload();
+  await expect(feed).toContainText("No reports in the last 10 minutes.");
+  await expect(page.getByText("Kill reports are out of date")).toHaveCount(0);
+});
+
 test("the feed lists the reports, filters them and takes the map to a clicked one (server mocked)", async ({
   page,
 }) => {

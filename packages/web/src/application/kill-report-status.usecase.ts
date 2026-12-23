@@ -1,5 +1,11 @@
 import type { KillReportUpdate } from "./activity-api.port";
 
+/**
+ * Kill reports are out of date when the feed was last known to work this long ago. With no new
+ * kills the server only confirms that every 5 to 10 minutes (contexts.md, "Feed").
+ */
+export const KILL_REPORTS_STALE_MS = 15 * 60_000;
+
 export interface KillReportStatus {
   /** Block deadline adjusted to this computer's clock while still in effect; null otherwise. */
   readonly blockedUntil: number | null;
@@ -23,6 +29,14 @@ export function activeBlockedUntil(
   if (update.blockedUntil === null) return null;
   const blocked = Date.parse(update.blockedUntil) + update.offset;
   return blocked > now ? blocked : null;
+}
+
+/** The UTC time the reports are from while they are out of date; null while they are not. */
+export function staleSince(
+  { checkedAt, offset }: Pick<KillReportUpdate, "checkedAt" | "offset">,
+  now: number,
+): number | null {
+  return checkedAt !== null && now - offset - checkedAt >= KILL_REPORTS_STALE_MS ? checkedAt : null;
 }
 
 /**
