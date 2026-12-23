@@ -1,4 +1,4 @@
-import { log, withGatewayRequest } from "./observability/diagnostic-logger";
+import { log, withGatewayRequest } from "./utils/logger";
 export { fanout } from "./aws-fanout-entry";
 import { createOriginProofGuard, originProofHeaderName } from "./aws-origin-proof";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";

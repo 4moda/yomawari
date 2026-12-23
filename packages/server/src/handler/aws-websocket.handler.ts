@@ -1,4 +1,4 @@
-import { log, withGatewayRequest } from "../observability/diagnostic-logger";
+import { log, withGatewayRequest } from "../utils/logger";
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 

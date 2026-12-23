@@ -1,4 +1,4 @@
-import { log } from "../observability/diagnostic-logger";
+import { log } from "../utils/logger";
 import { Hono, type Context } from "hono";
 import { compress } from "hono/compress";
 import { getCookie, setCookie } from "hono/cookie";

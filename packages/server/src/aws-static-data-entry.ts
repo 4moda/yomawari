@@ -1,4 +1,4 @@
-import { log } from "./observability/diagnostic-logger";
+import { log } from "./utils/logger";
 import { S3Client } from "@aws-sdk/client-s3";
 import { GetSystemActivityUseCase } from "./application/activity/get-system-activity.usecase";
 import { GetSovereigntyFileUseCase } from "./application/diplomacy/get-sovereignty-file.usecase";

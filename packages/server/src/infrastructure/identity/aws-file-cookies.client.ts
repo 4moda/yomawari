@@ -1,4 +1,4 @@
-import { log } from "../../observability/diagnostic-logger";
+import { log } from "../../utils/logger";
 import { GetParameterCommand } from "@aws-sdk/client-ssm";
 import { sign } from "node:crypto";
 import { z } from "zod";

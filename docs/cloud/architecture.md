@@ -62,7 +62,7 @@
 
 ## Lambda の診断ログ
 
-dev / prd の Lambda は標準の JSON ログを使います。アプリケーションの既定レベルは dev が DEBUG、prd が INFO、システムは両方で INFO とし、Lambda の標準設定でフィルターをかけます。診断イベントは一つのオブジェクトで出力し、文字列化や独自のレベルフィルターを重ねません。
+dev / prd の Lambda は標準の JSON ログを使います。アプリケーションの既定レベルは dev が DEBUG、prd が INFO、システムは両方で INFO とし、Lambda の標準設定でフィルターをかけます。診断イベントは共通の `packages/server/src/utils/logger.ts` などから一つのオブジェクトで出力し、文字列化や独自のレベルフィルターを重ねません。
 
 - DEBUG: 調査用の詳細。dev では出力し、prd では除外します。
 - INFO: 正常な処理の結果や件数・処理時間。

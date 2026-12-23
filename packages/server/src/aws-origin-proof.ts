@@ -1,4 +1,4 @@
-import { log } from "./observability/diagnostic-logger";
+import { log } from "./utils/logger";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { timingSafeEqual } from "node:crypto";
 import type { AwsSsmClient } from "./infrastructure/identity/aws-eve-client-secret.client";

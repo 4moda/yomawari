@@ -1,4 +1,4 @@
-import { withGatewayRequest } from "../observability/diagnostic-logger";
+import { withGatewayRequest } from "../utils/logger";
 import type { Hono } from "hono";
 import { apiError } from "@yomawari/shared/api-error";
 

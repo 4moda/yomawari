@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { log, withGatewayRequest } from "./diagnostic-logger";
+import { log, withGatewayRequest } from "./logger";
 
 afterEach(() => {
   vi.restoreAllMocks();

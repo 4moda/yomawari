@@ -1,4 +1,4 @@
-import { log } from "../../observability/diagnostic-logger";
+import { log } from "../../utils/logger";
 import {
   ApiGatewayManagementApiClient,
   DeleteConnectionCommand,

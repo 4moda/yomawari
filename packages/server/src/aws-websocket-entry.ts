@@ -1,4 +1,4 @@
-import { log } from "./observability/diagnostic-logger";
+import { log } from "./utils/logger";
 import { socketBinding } from "./infrastructure/identity/socket-binding.client";
 import { toSessionId } from "@yomawari/shared/domain/identity/session.entity";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
