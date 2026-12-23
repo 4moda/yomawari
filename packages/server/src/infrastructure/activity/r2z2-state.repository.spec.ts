@@ -4,7 +4,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { createKillmail } from "@yomawari/shared/domain/activity/killmail.entity";
-import type { FeedEvents, FeedPosition } from "../../application/activity/killmail-feed.port";
+import {
+  FeedSourceError,
+  type FeedEvents,
+  type FeedPosition,
+} from "../../application/activity/killmail-feed.port";
 import {
   FEED_ENRICHMENT_WAIT_MS,
   PrepareKillmailFiles,
@@ -78,6 +82,27 @@ function entry(id: number, sequence: number, publishedMs = 0): NamedKillmail {
     tickers: { 7: "CORP" },
   };
 }
+
+it("reopens the SQLite database and extends the previous rate-limit backoff", async () => {
+  const path = join(folder, "rate-limit.sqlite");
+  let now = firstWrite;
+  const source = {
+    readSequence: vi.fn().mockRejectedValue(new FeedSourceError("blocked", "rateLimited")),
+    readFile: vi.fn(),
+  };
+  for (const minutes of [5, 10]) {
+    const state = new R2z2StateRepository(path);
+    try {
+      const reader = new RunKillmailFeed(source, state, { publish: vi.fn() }, () => new Date(now));
+      await expect(reader.step()).rejects.toMatchObject({ kind: "rateLimited" });
+      now += minutes * 60_000;
+      expect(reader.blockedUntil()).toBeNull();
+      expect(state.blockedUntilMs()).toBe(now);
+    } finally {
+      state.close();
+    }
+  }
+});
 
 describe("killmail files", () => {
   it("imports only proven envelope numbers, including when the legacy rows have expired", async () => {

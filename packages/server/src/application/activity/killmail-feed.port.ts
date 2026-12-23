@@ -83,6 +83,9 @@ export interface FeedEvents {
 
 export type FeedSourceFailureKind = "missing" | "rateLimited" | "failed";
 
+export type FeedBlockReason =
+  "temporarily_blocked" | "excessive_404s" | "sequence_polling" | "request_rate";
+
 export class FeedSourceError extends Error {
   constructor(
     message: string,
@@ -92,6 +95,7 @@ export class FeedSourceError extends Error {
     /** Whether repeating the same request may succeed later (e.g. upstream server errors). */
     readonly retryable = false,
     readonly httpStatus?: 403 | 429,
+    readonly blockReason?: FeedBlockReason,
   ) {
     super(message);
   }

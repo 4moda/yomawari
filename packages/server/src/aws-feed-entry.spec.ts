@@ -357,7 +357,12 @@ describe("real scheduled Feed Lambda with synthetic services", () => {
     const minute = 60_000;
     const fetch = vi
       .fn()
-      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "360" } }))
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: "temporarily_blocked", message: "Too many 404s (synthetic private text)" },
+          { status: 429, headers: { "Retry-After": "360" } },
+        ),
+      )
       .mockResolvedValueOnce(new Response(null, { status: 403 }));
     vi.stubGlobal("fetch", fetch);
     const f = fixture();
@@ -366,8 +371,9 @@ describe("real scheduled Feed Lambda with synthetic services", () => {
       expect(warn).toHaveBeenCalledWith(
         JSON.stringify({
           event: "feed_rate_limited",
+          request: "sequence",
           httpStatus: 429,
-          reason: "too_many_requests",
+          reason: "excessive_404s",
           retryAfterMs: 6 * minute,
           consecutiveRateLimits: 1,
           waitMs: 6 * minute,
@@ -390,6 +396,7 @@ describe("real scheduled Feed Lambda with synthetic services", () => {
       expect(warn).toHaveBeenLastCalledWith(
         JSON.stringify({
           event: "feed_rate_limited",
+          request: "sequence",
           httpStatus: 403,
           reason: "forbidden",
           retryAfterMs: 0,

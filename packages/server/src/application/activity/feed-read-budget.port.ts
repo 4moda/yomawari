@@ -29,6 +29,13 @@ export class FeedReadBlocked extends FeedSourceError {
     error: FeedSourceError,
     readonly blockedUntilMs: number,
   ) {
-    super(error.message, "rateLimited", error.retryAfterMs, false, error.httpStatus);
+    super(
+      error.message,
+      "rateLimited",
+      error.retryAfterMs,
+      false,
+      error.httpStatus,
+      error.blockReason,
+    );
   }
 }

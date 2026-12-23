@@ -688,6 +688,58 @@ describe("ZkillboardFeedClient HTTP translation", () => {
     },
   );
 
+  it.each([
+    ["Too many 404s from this address", "excessive_404s"],
+    ["Repeated polling of sequence.json", "sequence_polling"],
+    ["Too many requests per second", "request_rate"],
+    ["An unrecognized detail", "temporarily_blocked"],
+  ])(
+    "classifies a documented 429 diagnostic without retaining its message",
+    async (message, reason) => {
+      const client = new ZkillboardFeedClient(() =>
+        Promise.resolve(Response.json({ error: "temporarily_blocked", message }, { status: 429 })),
+      );
+      await expect(client.readFile(100)).rejects.toMatchObject({
+        kind: "rateLimited",
+        httpStatus: 429,
+        blockReason: reason,
+        message: "zKillboard blocked the live feed",
+      });
+    },
+  );
+
+  it.each([
+    ["invalid JSON", (): string => "not json"],
+    [
+      "oversize JSON",
+      (): string => JSON.stringify({ error: "temporarily_blocked", message: "404".repeat(2_000) }),
+    ],
+    [
+      "a broken stream",
+      (): ReadableStream<Uint8Array> =>
+        new ReadableStream<Uint8Array>({
+          start: (controller) => {
+            controller.error(new Error("disconnected"));
+          },
+        }),
+    ],
+  ] as const)("keeps the rate limit if the diagnostic is %s", async (_, body) => {
+    const client = new ZkillboardFeedClient(() =>
+      Promise.resolve(
+        new Response(body(), {
+          status: 429,
+          headers: { "Content-Type": "application/json", "Retry-After": "600" },
+        }),
+      ),
+    );
+    await expect(client.readFile(100)).rejects.toMatchObject({
+      kind: "rateLimited",
+      httpStatus: 429,
+      blockReason: undefined,
+      retryAfterMs: 10 * MINUTE,
+    });
+  });
+
   it("accepts an HTTP-date Retry-After and ignores one in the past", async () => {
     const now = vi.spyOn(Date, "now").mockReturnValue(START);
     try {

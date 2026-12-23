@@ -81,16 +81,19 @@ export class ThrottleFeedSource implements FeedSource {
     if (checked.nextAllowedAtMs > askedAtMs)
       throw new FeedReadDeferred(checked.nextAllowedAtMs, before.blockedUntilMs > askedAtMs);
 
-    const save = async (outcome: FeedReadOutcome, httpStatus?: 403 | 429) => {
+    const save = async (outcome: FeedReadOutcome, error?: FeedSourceError) => {
       const now = Math.max(this.now(), askedAtMs);
       const { state } = scheduleFeedRead(now, toScheduleState(before), outcome);
       if (outcome.kind === "rateLimited") {
+        const httpStatus = error?.httpStatus;
         console.warn(
           JSON.stringify({
             event: "feed_rate_limited",
+            request: sequence ? "sequence" : "file",
             httpStatus: httpStatus ?? null,
             reason:
-              httpStatus === 403 ? "forbidden" : httpStatus === 429 ? "too_many_requests" : null,
+              error?.blockReason ??
+              (httpStatus === 403 ? "forbidden" : httpStatus === 429 ? "too_many_requests" : null),
             retryAfterMs: outcome.retryAfterMs,
             consecutiveRateLimits: state.consecutiveRateLimits,
             waitMs: state.blockedUntilMs - now,
@@ -123,7 +126,7 @@ export class ThrottleFeedSource implements FeedSource {
     } catch (error) {
       const state = await save(
         outcomeOfError(error),
-        error instanceof FeedSourceError ? error.httpStatus : undefined,
+        error instanceof FeedSourceError ? error : undefined,
       );
       if (error instanceof FeedSourceError && error.kind === "rateLimited")
         throw new FeedReadBlocked(error, state.blockedUntilMs);
