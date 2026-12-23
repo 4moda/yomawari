@@ -423,7 +423,7 @@ describe("AppPage", () => {
     hidden.mockRestore();
   });
 
-  it("selects the character's system while following: first, on a move and when switched on", async () => {
+  it("leaves the selected system alone while following: at first, on a move and when switched on", async () => {
     // The ESI answer changes with systemId, and manual refresh obtains it.
     let systemId = 30000144;
     const location = fakeLocation(true);
@@ -450,8 +450,8 @@ describe("AppPage", () => {
     };
 
     await screen.findByText("Some Pilot is in Perimeter.");
-    // Following selects, but does not open the dock by itself.
     expect(screen.queryByRole("region", { name: "Selected system" })).toBeNull();
+    expect(screen.queryByTestId("selected-ring")?.querySelector("circle") ?? null).toBeNull();
     pick(120);
     const first = screen.getByRole("region", { name: "Selected system" });
     expect(first.textContent).toContain("Perimeter");
@@ -465,16 +465,12 @@ describe("AppPage", () => {
     await moveTo(30000144, "Perimeter");
     expect(dock().textContent).toContain("Jita");
 
-    // The next move selects the new system.
     await moveTo(30000142, "Jita");
     await moveTo(30000144, "Perimeter");
-    expect(dock().textContent).toContain("Perimeter");
+    expect(dock().textContent).toContain("Jita");
 
-    // Not following: nothing is selected by itself. Switching it on selects the current system.
     const toggle = screen.getByRole("button", { name: "Follow my location" });
     fireEvent.click(toggle);
-    await moveTo(30000142, "Jita");
-    expect(dock().textContent).toContain("Perimeter");
     fireEvent.click(toggle);
     expect(dock().textContent).toContain("Jita");
     localStorage.clear();
