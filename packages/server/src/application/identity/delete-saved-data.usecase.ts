@@ -1,6 +1,7 @@
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
+import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import type { SessionId } from "@yomawari/shared/domain/identity/session.entity";
 import {
   ownerIdForCharacter,
@@ -14,12 +15,18 @@ export interface OwnedDataStore {
   delete(ownerId: OwnerId): Promise<void>;
 }
 
+/** What else must happen for each session that ends (its live connection, say). */
+export interface SessionEndHooks {
+  readonly onEnd?: ((id: SessionId) => void) | undefined;
+  readonly afterRemoved?: ((id: SessionId) => Promise<void>) | undefined;
+}
+
 /** Every store of a character's own data except the sessions, in the order they are deleted. */
 export const OWNED_DATA_STORES_TOKEN = createToken<readonly OwnedDataStore[]>(
   "identity.OwnedDataStores",
 );
 
-/** Deletes what the server keeps for the logged-in character, and logs it out everywhere. */
+/** Deletes what the server keeps for a character, and logs it out everywhere. */
 @injectable()
 export class DeleteSavedDataUseCase {
   constructor(
@@ -29,6 +36,11 @@ export class DeleteSavedDataUseCase {
     private readonly stored: Pick<SessionRepository, "idsOf" | "forgetIds">,
     @inject(OWNED_DATA_STORES_TOKEN) private readonly stores: readonly OwnedDataStore[],
   ) {}
+
+  /** For a login that finds a new owner. Rejects when a step fails; it can run again. */
+  async deleteAllOf(characterId: CharacterId, hooks: SessionEndHooks = {}): Promise<void> {
+    await this.deleteOf(characterId, null, hooks);
+  }
 
   /**
    * False without an active session. Rejects when a step fails. The other sessions end first, so
@@ -42,15 +54,25 @@ export class DeleteSavedDataUseCase {
     const session = await this.sessions.current(secret);
     if (session === null) return false;
     const { id: own, characterId } = session;
+    await this.deleteOf(characterId, own, { onEnd, afterRemoved });
+    await this.sessions.logOutById(own, onEnd, afterRemoved);
+    return true;
+  }
+
+  private async deleteOf(
+    characterId: CharacterId,
+    keep: SessionId | null,
+    { onEnd, afterRemoved }: SessionEndHooks,
+  ): Promise<void> {
     const ids = await this.stored.idsOf(characterId);
     await Promise.all(
-      ids.filter((id) => id !== own).map((id) => this.sessions.logOutById(id, onEnd, afterRemoved)),
+      ids
+        .filter((id) => id !== keep)
+        .map((id) => this.sessions.logOutById(id, onEnd, afterRemoved)),
     );
     const ownerId = ownerIdForCharacter(characterId);
     for (const store of this.stores) await store.delete(ownerId);
     await this.stored.forgetIds(characterId);
-    await this.sessions.logOutById(own, onEnd, afterRemoved);
-    return true;
   }
 }
 

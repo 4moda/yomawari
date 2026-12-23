@@ -54,6 +54,16 @@ describe("DeleteSavedDataUseCase", () => {
     expect(steps).toEqual(ALL);
   });
 
+  it("deletes everything of a character without keeping a session, and can run again", async () => {
+    const { use, steps, failing } = setup();
+    const all = ["session own", ...ALL.slice(0, -1)];
+    failing.step = "terms character:90000001";
+    await expect(use.deleteAllOf(own.characterId)).rejects.toThrow("store down");
+    steps.length = 0;
+    await use.deleteAllOf(own.characterId);
+    expect(steps).toEqual(all);
+  });
+
   it("deletes nothing without an active session", async () => {
     const { use, steps } = setup();
     expect(await use.execute(null)).toBe(false);
