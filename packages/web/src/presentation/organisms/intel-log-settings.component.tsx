@@ -10,7 +10,7 @@ import styles from "./intel-log-settings.module.scss";
 /** The log folder on the settings page: choosing it, and how reading it goes. */
 export function IntelLogSettings() {
   const { t } = useTranslation();
-  const { supported, folder, report, chooseFolder } = useIntelLogs();
+  const { supported, folder, folderReady, report, chooseFolder } = useIntelLogs();
 
   return (
     <section className={styles.section}>
@@ -28,6 +28,11 @@ export function IntelLogSettings() {
               <Text as="span">{t("intelLogs.folder", { name: folder.name })}</Text>
             )}
           </div>
+          {folderReady && folder === null && (
+            <Bubble tone="normal">
+              <Text size="medium">{t("guide.startHere")}</Text>
+            </Bubble>
+          )}
           {report?.problem === "read" && (
             <Bubble tone="warning">
               <Text size="medium">{t("intelLogs.problem.read")}</Text>

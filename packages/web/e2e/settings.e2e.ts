@@ -127,7 +127,7 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
   await expect(dialog).toHaveScreenshot("settings-general.png");
   await dialog.getByRole("button", { name: "Reports" }).click();
 
-  await expect(dialog.getByRole("status")).toHaveText("Saved.");
+  await expect(dialog.getByText("Saved.", { exact: true })).toBeVisible();
   expect(saved).toEqual({
     intelChannels: ["Delve Intel", "Querious Intel"],
     watchRange: 5,
@@ -147,7 +147,7 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
   // Only the content between the header and the footer scrolls.
   await dialog.getByRole("button", { name: "Add", exact: true }).scrollIntoViewIfNeeded();
   await expect(close).toBeInViewport({ ratio: 1 });
-  await expect(dialog.getByRole("status")).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByText("Saved.", { exact: true })).toBeInViewport({ ratio: 1 });
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("settings-narrow.png");
   // What is wrong with a channel is in sight too, though it appears below the input.
@@ -349,7 +349,7 @@ test("a saved setting invalidates another tab without periodic reads", async ({
     (response) => response.url().endsWith("/settings") && response.request().method() === "GET",
   );
   await add();
-  await expect(dialog.getByRole("status")).toHaveText("Saved.");
+  await expect(dialog.getByText("Saved.", { exact: true })).toBeVisible();
   expect(await (await refreshed).json()).toMatchObject({
     intelChannels: expect.arrayContaining(["Broadcast Test Intel"]),
   });

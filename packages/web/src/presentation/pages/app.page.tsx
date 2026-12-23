@@ -31,6 +31,7 @@ import { AccountStatus } from "../molecules/account-status.component";
 import { AlertStack } from "../molecules/alert-stack.component";
 import { AlertsStoppedNotice } from "../molecules/alerts-stopped-notice.component";
 import { CommandNotices } from "../molecules/command-notices.component";
+import { FirstTimeGuide } from "../molecules/first-time-guide.component";
 import { IntelResumeBubble } from "../molecules/intel-resume-bubble.component";
 import { Notice } from "../molecules/notice.component";
 import { VolumeControl } from "../molecules/volume-control.component";
@@ -319,7 +320,16 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
               {...(auth.rosterApi ? { rosterApi: auth.rosterApi } : {})}
               loginWarning={loginWarning}
               settingsWarning={settingsWarning}
-              settingsBubble={intelStopped && <IntelResumeBubble />}
+              settingsBubble={
+                intelStopped ? (
+                  <IntelResumeBubble />
+                ) : (
+                  settings !== null &&
+                  player.status !== "sessionEnded" && (
+                    <FirstTimeGuide channels={settings.intelChannels} />
+                  )
+                )
+              }
               onLogOut={async () => {
                 setNotice(null);
                 const ok = await auth.logOut();

@@ -583,7 +583,18 @@ describe("AppPage", () => {
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
   });
 
+  it("guides a new user below the settings icon, until closed", async () => {
+    show(universeWithJita, fakeAuth(pilot));
+
+    const title = await screen.findByRole("heading", { name: "Set up intel reports" });
+    expect(screen.getByRole("banner").contains(title)).toBe(true);
+    expect(screen.getByRole("link", { name: "Settings" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("heading", { name: "Set up intel reports" })).toBeNull();
+  });
+
   it("keeps to the title and the account in the header, and refreshes the location from the map", async () => {
+    localStorage.setItem("yomawari.guide", "closed");
     const location = fakeLocation(true);
     show(
       universeWithJita,

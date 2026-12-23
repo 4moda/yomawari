@@ -10,8 +10,15 @@ export const mockEventStream = {
 
 // A selected system asks for its statistics, killmails and sovereignty, which would reach ESI and
 // zKillboard through the E2E server. Nothing happened anywhere, unless a test says otherwise.
-export const test = base.extend({
-  page: async ({ page }, use) => {
+export const test = base.extend<{ guide: "open" | "closed" }>({
+  // The first-time guide covers part of the feed; its own test opens it (test.use).
+  guide: ["closed", { option: true }],
+  page: async ({ page, guide }, use) => {
+    if (guide === "closed") {
+      await page.addInitScript(() => {
+        localStorage.setItem("yomawari.guide", "closed");
+      });
+    }
     // Snapshot scenarios are independent of events published by the native-socket tests.
     await page.routeWebSocket(
       /ws:\/\/(killmails\.test\/|localhost:\d+\/\?v=1&ticket=)/,
