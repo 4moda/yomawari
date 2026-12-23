@@ -1,6 +1,6 @@
 import type { SystemKillDto } from "@yomawari/shared/activity";
 import { act, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../providers/i18n.provider";
 import { SystemKillList } from "./system-kill-list.component";
 
@@ -37,14 +37,24 @@ const pod = {
   totalValue: 20_000,
 };
 
-function show(kills: SystemKillDto[]) {
-  render(<SystemKillList kills={kills} observedAt="2026-12-12T12:00:00.000Z" />, {
+const NOW = Date.parse("2026-12-12T12:00:00.000Z");
+
+function show(kills: SystemKillDto[], clockOffset = 0) {
+  render(<SystemKillList kills={kills} clockOffset={clockOffset} />, {
     wrapper: I18nProvider,
   });
   return screen.getAllByRole("listitem");
 }
 
 describe("SystemKillList", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("shows one line with the label, names, attackers, value and age", () => {
     const [row] = show([kill]);
 
@@ -90,7 +100,6 @@ describe("SystemKillList", () => {
   });
 
   it("lets the ages go on while the list stays on screen", () => {
-    vi.useFakeTimers();
     show([kill]);
 
     act(() => {
@@ -98,7 +107,13 @@ describe("SystemKillList", () => {
     });
 
     expect(screen.getByText("7m")).toBeTruthy();
-    vi.useRealTimers();
+  });
+
+  it("counts by the server's clock when this computer's is wrong", () => {
+    vi.setSystemTime(NOW + 10 * 60_000);
+    show([kill], 10 * 60_000);
+
+    expect(screen.getByText("5m")).toBeTruthy();
   });
 
   it("links to the kill, the pilot, the ship and the alliance on zKillboard", () => {

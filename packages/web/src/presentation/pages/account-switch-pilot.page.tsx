@@ -603,6 +603,7 @@ function pilotReports(now: number): Reports {
       sample(1, RELAY, now - 45_000),
     ],
     recordsTruncated: false,
+    clockOffset: 0,
     now,
     complete: true,
     contactsMissing: false,

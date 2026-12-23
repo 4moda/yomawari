@@ -43,6 +43,8 @@ export interface Reports {
   readonly records: readonly KillRecord[];
   /** The server left older kills out of `records`. */
   readonly recordsTruncated: boolean;
+  /** How far this computer's clock is ahead of the server's, in ms. */
+  readonly clockOffset: number;
   /** The time the ages are counted to, on this computer's clock. */
   readonly now: number;
   /**
@@ -81,6 +83,7 @@ const NONE: Reports = {
   reports: [],
   records: [],
   recordsTruncated: false,
+  clockOffset: 0,
   now: 0,
   complete: false,
   contactsMissing: false,
@@ -249,6 +252,7 @@ export function useKillReports(
       minutes,
       reports: currentReports(toReports(value, offset), now, minutes),
       records: toRecords(value, offset).filter(({ at }) => now - at < minutes * 60_000),
+      clockOffset: offset,
       now,
       complete: stale === null && isKillReportComplete(feedStatus, coverage),
       contactsMissing: !value.personalized,

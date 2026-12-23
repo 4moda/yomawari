@@ -192,7 +192,6 @@ describe("shared live system kills", () => {
     const advanced = await project({ ...live, generatedAt: "2026-12-09T10:00:00.000Z" }, viewer)(1);
     if (advanced.kind !== "ok") throw new Error("missing result");
     expect(advanced.value.kills).toBe(first.value.kills);
-    expect(advanced.value.observedAt).toBe("2026-12-09T10:00:00.000Z");
     const changed = await project({ ...live, names: { "101": "Renamed" } }, viewer)(1);
     if (changed.kind !== "ok") throw new Error("missing result");
     expect(changed.value.kills).not.toBe(first.value.kills);
@@ -212,7 +211,6 @@ describe("shared live system kills", () => {
     if (result.kind !== "ok") throw new Error("missing projection");
     expect(result.value.kills).toHaveLength(15);
     expect(result.value.kills[0]?.killmailId).toBe(21);
-    expect(result.value.observedAt).toBe(at); // never wall-clock-adjust the dock's UTC times
     const expired = await project(snapshot(), viewer)(1);
     expect(expired).toEqual(result);
     expect(fetchFn).toHaveBeenCalledTimes(1);

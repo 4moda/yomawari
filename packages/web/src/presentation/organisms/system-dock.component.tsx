@@ -24,6 +24,8 @@ export type SelectedSystem = Pick<
 
 interface SystemDockProps {
   liveKills?: Parameters<typeof useSystemActivity>[1];
+  /** How far this computer's clock is ahead of the server's, in ms. */
+  clockOffset?: number;
   system: SelectedSystem;
   /** Jumps from where the character is; null when that cannot be counted. */
   jumps: number | null;
@@ -50,6 +52,7 @@ const STATS = [
 export function SystemDock({
   system,
   liveKills,
+  clockOffset = 0,
   jumps,
   sovereignty,
   loggedIn,
@@ -165,7 +168,7 @@ export function SystemDock({
             {kills.value.kills.length === 0 ? (
               <Note>{t("system.kills.empty")}</Note>
             ) : (
-              <SystemKillList kills={kills.value.kills} observedAt={kills.value.observedAt} />
+              <SystemKillList kills={kills.value.kills} clockOffset={clockOffset} />
             )}
           </>
         )}
