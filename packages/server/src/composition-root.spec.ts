@@ -23,8 +23,6 @@ import { locationPath } from "@yomawari/shared/location";
 import { gameWaypointPath } from "@yomawari/shared/game-client";
 import { GAME_CLIENT_TOKEN, type GameClient } from "./application/game-client/game-client.port";
 import { HEALTH_PATH } from "@yomawari/shared/health";
-import { INGEST_EVENTS_PATH } from "@yomawari/shared/ingest";
-import { INTEL_REPORTS_PATH } from "@yomawari/shared/intel";
 import { jumpBridgesPath, jumpBridgesSyncPath } from "@yomawari/shared/jump-bridges";
 import { neighborhoodPath, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import { settingsPath } from "@yomawari/shared/settings";
@@ -448,8 +446,8 @@ describe("createApp login", () => {
 
   it("does not expose the retired Intel routes", async () => {
     const app = createApp(starMap, auth(true));
-    expect((await app.request(INTEL_REPORTS_PATH)).status).toBe(404);
-    expect((await app.request(INGEST_EVENTS_PATH, { method: "POST" })).status).toBe(404);
+    expect((await app.request("/api/intel/reports")).status).toBe(404);
+    expect((await app.request("/api/ingest/events", { method: "POST" })).status).toBe(404);
   });
 
   it("serves jump bridges only to a logged-in session, validates input, and applies them to neighborhood", async () => {

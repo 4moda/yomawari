@@ -1,7 +1,5 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
-  ACTIVITY_SYSTEM_ID_PARAM,
-  ACTIVITY_SYSTEM_KILLS_PATH,
   ACTIVITY_SYSTEMS_PATH,
   SYSTEM_KILLS_MAX,
   type SystemActivityDto,
@@ -14,9 +12,7 @@ describe("activity shared constants", () => {
     expect(ACTIVITY_SYSTEMS_PATH).toBe("/api/v1/system-activities");
   });
 
-  it("exports the system kills API path, its parameter and its limit", () => {
-    expect(ACTIVITY_SYSTEM_KILLS_PATH).toBe("/api/activity/kills");
-    expect(ACTIVITY_SYSTEM_ID_PARAM).toBe("systemId");
+  it("limits the kills listed for one system", () => {
     expect(SYSTEM_KILLS_MAX).toBe(15);
   });
 });
