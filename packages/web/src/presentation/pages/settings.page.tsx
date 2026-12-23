@@ -15,6 +15,12 @@ import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import termsCopy from "../../locales/en/terms.json";
+import { Button, LinkButton } from "../atoms/button.component";
+import { Select } from "../atoms/field.component";
+import { Heading } from "../atoms/heading.component";
+import { IconButton } from "../atoms/icon-button.component";
+import { ItemButton } from "../atoms/item-button.component";
+import { Text } from "../atoms/text.component";
 import { activeSession, sessionKey } from "../hooks/use-auth.hook";
 import { useClickBeside } from "../hooks/use-click-beside.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
@@ -45,6 +51,8 @@ const CATEGORIES = ["intel", "reports", "alerts", "general"] as const;
 type Category = (typeof CATEGORIES)[number];
 
 interface SettingsFormProps {
+  /** The Save button is outside the form, below what scrolls, and names it by this id. */
+  readonly id: string;
   /** The category shown; the others' fields are hidden but kept. */
   readonly category: Category;
   readonly onShowCategory: (category: Category) => void;
@@ -55,6 +63,7 @@ interface SettingsFormProps {
 }
 
 function SettingsForm({
+  id,
   category,
   onShowCategory,
   initial,
@@ -113,6 +122,7 @@ function SettingsForm({
 
   return (
     <form
+      id={id}
       className={styles.form}
       // Read by the dialog: a click beside it must not throw these edits away.
       data-unsaved={unsaved || undefined}
@@ -181,97 +191,100 @@ function SettingsForm({
 
       <div className={styles.group} hidden={category !== "reports"}>
         <div className={styles.field}>
-          <label className={styles.label} htmlFor={watchRangeId}>
+          <Text as="label" strong htmlFor={watchRangeId}>
             {t("settings.watchRange.label")}
-          </label>
-          <p id={watchRangeHelpId} className={styles.help}>
+          </Text>
+          <Text id={watchRangeHelpId} size="medium" tone="muted">
             {t("settings.watchRange.help")}
-          </p>
-          <select
-            id={watchRangeId}
-            className={styles.select}
-            value={watchRange}
-            disabled={saving}
-            aria-describedby={watchRangeHelpId}
-            onChange={(event) => {
-              setWatchRange(Number(event.target.value));
-              onEdit();
-            }}
-          >
-            {WATCH_RANGES.map((jumps) => (
-              <option key={jumps} value={jumps}>
-                {t("settings.watchRange.option", { count: jumps })}
-              </option>
-            ))}
-          </select>
+          </Text>
+          <div className={styles.select}>
+            <Select
+              id={watchRangeId}
+              value={watchRange}
+              disabled={saving}
+              aria-describedby={watchRangeHelpId}
+              onChange={(event) => {
+                setWatchRange(Number(event.target.value));
+                onEdit();
+              }}
+            >
+              {WATCH_RANGES.map((jumps) => (
+                <option key={jumps} value={jumps}>
+                  {t("settings.watchRange.option", { count: jumps })}
+                </option>
+              ))}
+            </Select>
+          </div>
         </div>
 
         <div className={styles.field}>
-          <label className={styles.label} htmlFor={reportMinutesId}>
+          <Text as="label" strong htmlFor={reportMinutesId}>
             {t("settings.reportMinutes.label")}
-          </label>
-          <p id={reportMinutesHelpId} className={styles.help}>
+          </Text>
+          <Text id={reportMinutesHelpId} size="medium" tone="muted">
             {t("settings.reportMinutes.help")}
-          </p>
-          <select
-            id={reportMinutesId}
-            className={styles.select}
-            value={reportMinutes}
-            disabled={saving}
-            aria-describedby={reportMinutesHelpId}
-            onChange={(event) => {
-              const chosen = REPORT_MINUTES_CHOICES.find(
-                (minutes) => String(minutes) === event.target.value,
-              );
-              if (chosen !== undefined) {
-                setReportMinutes(chosen);
-                onEdit();
-              }
-            }}
-          >
-            {REPORT_MINUTES_CHOICES.map((minutes) => (
-              <option key={minutes} value={minutes}>
-                {t("settings.reportMinutes.option", { count: minutes })}
-              </option>
-            ))}
-          </select>
+          </Text>
+          <div className={styles.select}>
+            <Select
+              id={reportMinutesId}
+              value={reportMinutes}
+              disabled={saving}
+              aria-describedby={reportMinutesHelpId}
+              onChange={(event) => {
+                const chosen = REPORT_MINUTES_CHOICES.find(
+                  (minutes) => String(minutes) === event.target.value,
+                );
+                if (chosen !== undefined) {
+                  setReportMinutes(chosen);
+                  onEdit();
+                }
+              }}
+            >
+              {REPORT_MINUTES_CHOICES.map((minutes) => (
+                <option key={minutes} value={minutes}>
+                  {t("settings.reportMinutes.option", { count: minutes })}
+                </option>
+              ))}
+            </Select>
+          </div>
         </div>
       </div>
 
       <div className={styles.group} hidden={category !== "alerts"}>
         <div className={styles.field}>
-          <label className={styles.label} htmlFor={alertJumpsId}>
+          <Text as="label" strong htmlFor={alertJumpsId}>
             {t("settings.alertJumps.label")}
-          </label>
-          <p id={alertJumpsHelpId} className={styles.help}>
+          </Text>
+          <Text id={alertJumpsHelpId} size="medium" tone="muted">
             {t("settings.alertJumps.help")}
-          </p>
-          <select
-            id={alertJumpsId}
-            className={styles.select}
-            value={alertJumps}
-            disabled={saving}
-            aria-describedby={alertJumpsHelpId}
-            onChange={(event) => {
-              const chosen = ALERT_JUMPS_CHOICES.find(
-                (jumps) => String(jumps) === event.target.value,
-              );
-              if (chosen !== undefined) {
-                setAlertJumps(chosen);
-                onEdit();
-              }
-            }}
-          >
-            {ALERT_JUMPS_CHOICES.map((jumps) => (
-              <option key={jumps} value={jumps}>
-                {t("settings.alertJumps.option", { count: jumps })}
-              </option>
-            ))}
-          </select>
+          </Text>
+          <div className={styles.select}>
+            <Select
+              id={alertJumpsId}
+              value={alertJumps}
+              disabled={saving}
+              aria-describedby={alertJumpsHelpId}
+              onChange={(event) => {
+                const chosen = ALERT_JUMPS_CHOICES.find(
+                  (jumps) => String(jumps) === event.target.value,
+                );
+                if (chosen !== undefined) {
+                  setAlertJumps(chosen);
+                  onEdit();
+                }
+              }}
+            >
+              {ALERT_JUMPS_CHOICES.map((jumps) => (
+                <option key={jumps} value={jumps}>
+                  {t("settings.alertJumps.option", { count: jumps })}
+                </option>
+              ))}
+            </Select>
+          </div>
         </div>
 
         <div className={styles.field}>
-          <label className={styles.check} htmlFor={alertSoundId}>
+          <div className={styles.check}>
             <input
               id={alertSoundId}
               type="checkbox"
@@ -283,59 +296,45 @@ function SettingsForm({
                 onEdit();
               }}
             />
-            {t("settings.alertSound.label")}
-          </label>
-          <p id={alertSoundHelpId} className={styles.help}>
+            <Text as="label" strong htmlFor={alertSoundId}>
+              {t("settings.alertSound.label")}
+            </Text>
+          </div>
+          <Text id={alertSoundHelpId} size="medium" tone="muted">
             {t("settings.alertSound.help")}
-          </p>
+          </Text>
         </div>
       </div>
 
       <div hidden={category !== "general"}>
         <div className={styles.field}>
-          <label className={styles.label} htmlFor={localeId}>
+          <Text as="label" strong htmlFor={localeId}>
             {t("settings.locale.label")}
-          </label>
-          <p id={localeHelpId} className={styles.help}>
+          </Text>
+          <Text id={localeHelpId} size="medium" tone="muted">
             {t("settings.locale.help")}
-          </p>
-          <select
-            id={localeId}
-            className={styles.select}
-            value={locale}
-            disabled={saving}
-            aria-describedby={localeHelpId}
-            onChange={(event) => {
-              if (isSettingsLocale(event.target.value)) {
-                setLocale(event.target.value);
-                onEdit();
-              }
-            }}
-          >
-            {SUPPORTED_LOCALES.map((code) => (
-              <option key={code} value={code}>
-                {t(`settings.locale.options.${code}`)}
-              </option>
-            ))}
-          </select>
+          </Text>
+          <div className={styles.select}>
+            <Select
+              id={localeId}
+              value={locale}
+              disabled={saving}
+              aria-describedby={localeHelpId}
+              onChange={(event) => {
+                if (isSettingsLocale(event.target.value)) {
+                  setLocale(event.target.value);
+                  onEdit();
+                }
+              }}
+            >
+              {SUPPORTED_LOCALES.map((code) => (
+                <option key={code} value={code}>
+                  {t(`settings.locale.options.${code}`)}
+                </option>
+              ))}
+            </Select>
+          </div>
         </div>
-      </div>
-
-      <div className={styles.actions}>
-        {/* Not `disabled`, which would drop the keyboard focus to the page. */}
-        <button type="submit" className={styles.primary} aria-disabled={saving}>
-          {saving ? t("settings.saving") : t("settings.save")}
-        </button>
-        {saveState === "saved" && (
-          <p role="status" className={styles.saved}>
-            {t("settings.saved")}
-          </p>
-        )}
-        {saveState === "error" && (
-          <p role="alert" className={styles.error}>
-            {t("settings.saveFailed")}
-          </p>
-        )}
       </div>
     </form>
   );
@@ -354,31 +353,27 @@ function SettingsContent({
   const { state, saveState, reload, save, clearSaveState } = useSettings();
   const [category, setCategory] = useState<Category>("intel");
   const [readingTerms, setReadingTerms] = useState(false);
+  const formId = useId();
+  const saving = saveState === "saving";
 
   if (state.status !== "ok") {
     return (
       <div className={styles.content}>
-        {state.status === "loading" && <p className={styles.message}>{t("settings.loading")}</p>}
+        {state.status === "loading" && <Text>{t("settings.loading")}</Text>}
 
         {state.status === "unauthorized" && (
           <>
-            <p className={styles.message}>{t("settings.unauthorized")}</p>
-            {loginAvailable && (
-              <a className={styles.button} href={AUTH_LOGIN_PATH}>
-                {t("auth.logIn")}
-              </a>
-            )}
+            <Text>{t("settings.unauthorized")}</Text>
+            {loginAvailable && <LinkButton href={AUTH_LOGIN_PATH}>{t("auth.logIn")}</LinkButton>}
           </>
         )}
 
         {state.status === "failed" && (
           <>
-            <p role="alert" className={styles.error}>
+            <Text role="alert" tone="danger">
               {t("settings.failed")}
-            </p>
-            <button type="button" className={styles.button} onClick={reload}>
-              {t("settings.retry")}
-            </button>
+            </Text>
+            <Button onClick={reload}>{t("settings.retry")}</Button>
           </>
         )}
       </div>
@@ -386,65 +381,78 @@ function SettingsContent({
   }
 
   return (
-    <div className={styles.body}>
-      <nav className={styles.categories} aria-label={t("settings.categories.label")}>
-        {CATEGORIES.map((name) => (
-          <button
-            key={name}
-            type="button"
-            className={styles.category}
-            aria-current={category === name}
-            onClick={() => {
-              setCategory(name);
-            }}
-          >
-            {t(`settings.categories.${name}`)}
-          </button>
-        ))}
-      </nav>
-      <div className={styles.content}>
-        {/* Outside the form: the folder is this browser's, not a saved setting. */}
-        <div hidden={category !== "intel"}>
-          <IntelLogSettings />
-        </div>
-        <SettingsForm
-          category={category}
-          onShowCategory={setCategory}
-          initial={state.value}
-          saveState={saveState}
-          onSave={save}
-          onEdit={clearSaveState}
-        />
-        {category === "general" && (
-          <div className={styles.actions}>
-            <button
-              type="button"
-              className={styles.button}
-              aria-haspopup="dialog"
+    <>
+      <div className={styles.body}>
+        <nav className={styles.categories} aria-label={t("settings.categories.label")}>
+          {CATEGORIES.map((name) => (
+            <ItemButton
+              key={name}
+              aria-current={category === name}
               onClick={() => {
-                setReadingTerms(true);
+                setCategory(name);
               }}
             >
-              {termsCopy.title}
-            </button>
-            {/* A page of its own, not a dialog: the address changes, which closes the settings. */}
-            <a className={styles.button} href={PAGE_HASH.about}>
-              {t("app.about")}
-            </a>
+              {t(`settings.categories.${name}`)}
+            </ItemButton>
+          ))}
+        </nav>
+        <div className={styles.content}>
+          {/* Outside the form: the folder is this browser's, not a saved setting. */}
+          <div hidden={category !== "intel"}>
+            <IntelLogSettings />
           </div>
-        )}
-        {readingTerms && (
-          <TermsDialog
-            onClose={() => {
-              setReadingTerms(false);
-            }}
+          <SettingsForm
+            id={formId}
+            category={category}
+            onShowCategory={setCategory}
+            initial={state.value}
+            saveState={saveState}
+            onSave={save}
+            onEdit={clearSaveState}
           />
-        )}
-        {category === "general" && onDeleted !== undefined && (
-          <DeleteSavedData onDeleted={onDeleted} />
-        )}
+          {category === "general" && (
+            <div className={styles.actions}>
+              <Button
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setReadingTerms(true);
+                }}
+              >
+                {termsCopy.title}
+              </Button>
+              {/* A page of its own, not a dialog: the address changes, which closes the settings. */}
+              <LinkButton href={PAGE_HASH.about}>{t("app.about")}</LinkButton>
+            </div>
+          )}
+          {readingTerms && (
+            <TermsDialog
+              onClose={() => {
+                setReadingTerms(false);
+              }}
+            />
+          )}
+          {category === "general" && onDeleted !== undefined && (
+            <DeleteSavedData onDeleted={onDeleted} />
+          )}
+        </div>
       </div>
-    </div>
+      <div className={frame.footer}>
+        {saveState === "saved" && (
+          <Text role="status" tone="ok">
+            {t("settings.saved")}
+          </Text>
+        )}
+        {saveState === "error" && (
+          <Text role="alert" tone="danger">
+            {t("settings.saveFailed")}
+          </Text>
+        )}
+        {/* Not `disabled`, which would drop the keyboard focus to the page. */}
+        <Button type="submit" form={formId} variant="primary" aria-disabled={saving}>
+          {saving ? t("settings.saving") : t("settings.save")}
+        </Button>
+      </div>
+    </>
   );
 }
 
@@ -500,17 +508,12 @@ export function SettingsPage({ open, onClose, onDeleted }: SettingsPageProps) {
       {open && (
         <>
           <div className={frame.header}>
-            <h2 id={titleId} className={frame.title}>
+            <Heading as="h2" size="title" id={titleId}>
               {t("settings.title")}
-            </h2>
-            <button
-              type="button"
-              className={styles.close}
-              aria-label={t("settings.close")}
-              onClick={onClose}
-            >
+            </Heading>
+            <IconButton label={t("settings.close")} onClick={onClose}>
               <X size={18} aria-hidden />
-            </button>
+            </IconButton>
           </div>
           <SettingsContent
             key={session === null ? "signed-out" : sessionKey(session)}

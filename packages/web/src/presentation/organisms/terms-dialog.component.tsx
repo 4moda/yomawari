@@ -1,5 +1,8 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import copy from "../../locales/en/terms.json";
+import { Button } from "../atoms/button.component";
+import { Heading } from "../atoms/heading.component";
+import { Text } from "../atoms/text.component";
 import { useClickBeside } from "../hooks/use-click-beside.hook";
 import frame from "../molecules/dialog-frame.module.scss";
 import styles from "./terms-dialog.module.scss";
@@ -44,24 +47,22 @@ export function TermsDialog({ intro, onClose, actions }: TermsDialogProps) {
     >
       <div className={frame.header}>
         <div>
-          <h2 id={titleId} className={frame.title}>
+          <Heading as="h2" size="title" id={titleId}>
             {copy.title}
-          </h2>
+          </Heading>
           <TermsVersion />
         </div>
       </div>
       {/* It takes the focus first, so that the arrow keys scroll it. */}
       <div className={styles.text} role="region" aria-labelledby={titleId} tabIndex={0}>
-        {intro !== undefined && <p className={styles.intro}>{intro}</p>}
+        {intro !== undefined && <Text strong>{intro}</Text>}
         <TermsSections />
       </div>
-      <div className={styles.actions}>
+      <div className={frame.footer}>
         {onClose === undefined ? (
           actions
         ) : (
-          <button type="button" className={styles.button} onClick={() => dialog.current?.close()}>
-            {copy.close}
-          </button>
+          <Button onClick={() => dialog.current?.close()}>{copy.close}</Button>
         )}
       </div>
     </dialog>

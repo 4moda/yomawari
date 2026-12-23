@@ -1,0 +1,20 @@
+import type { ComponentPropsWithRef } from "react";
+import styles from "./button.module.scss";
+
+interface Look {
+  /** `primary`: the main action, one per view. `danger`: deletes something. */
+  readonly variant?: "normal" | "primary" | "danger";
+}
+
+type ButtonProps = Omit<ComponentPropsWithRef<"button">, "className"> & Look;
+type LinkButtonProps = Omit<ComponentPropsWithRef<"a">, "className"> & Look;
+
+/** While busy, prefer `aria-disabled` to `disabled`, which drops the keyboard focus to the page. */
+export function Button({ variant = "normal", type = "button", ...props }: ButtonProps) {
+  return <button {...props} type={type} className={styles[variant]} />;
+}
+
+/** A link that looks like a button. */
+export function LinkButton({ variant = "normal", ...props }: LinkButtonProps) {
+  return <a {...props} className={styles[variant]} />;
+}

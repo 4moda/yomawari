@@ -143,8 +143,18 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
   await page.setViewportSize({ width: 420, height: 640 });
   await dialog.getByRole("button", { name: "Intel" }).click();
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  // Only the content between the header and the Save button scrolls.
+  await dialog.getByRole("button", { name: "Add", exact: true }).scrollIntoViewIfNeeded();
+  await expect(close).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole("button", { name: "Save settings" })).toBeInViewport({ ratio: 1 });
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("settings-narrow.png");
+  // What is wrong with a channel is in sight too, though it appears below the input.
+  await channelInput.fill("Delve Intel");
+  await dialog.getByRole("button", { name: "Save settings" }).click();
+  await expect(dialog.getByRole("alert")).toBeInViewport({ ratio: 1 });
+  await expect(channelInput).toBeFocused();
+  await channelInput.fill("");
   await page.setViewportSize({ width: 1280, height: 720 });
 
   // Each way of closing goes back to the map as it was, with the focus on the link again.

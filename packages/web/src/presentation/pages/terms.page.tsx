@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import copy from "../../locales/en/terms.json";
+import { Button } from "../atoms/button.component";
 import { HomeLink } from "../atoms/home-link.component";
+import { Text } from "../atoms/text.component";
 import { TermsDialog } from "../organisms/terms-dialog.component";
-import dialog from "../organisms/terms-dialog.module.scss";
 import { AppShellTemplate } from "../templates/app-shell.template";
 import styles from "./terms.module.scss";
 
@@ -42,28 +43,22 @@ export function TermsPage({ onAccept, onLogOut }: TermsPageProps) {
         intro={copy.consent.intro}
         actions={
           <>
+            {failed !== null && (
+              <Text role="alert" tone="danger">
+                {failed === "accept" ? copy.consent.failed : t("auth.logoutFailed")}
+              </Text>
+            )}
             {/* Not `disabled`, which would drop the keyboard focus to the page. */}
-            <button
-              type="button"
-              className={dialog.accept}
+            <Button aria-disabled={busy !== null} onClick={() => void run("logOut", onLogOut)}>
+              {t("auth.logOut")}
+            </Button>
+            <Button
+              variant="primary"
               aria-disabled={busy !== null}
               onClick={() => void run("accept", onAccept)}
             >
               {busy === "accept" ? copy.consent.accepting : copy.consent.accept}
-            </button>
-            <button
-              type="button"
-              className={dialog.button}
-              aria-disabled={busy !== null}
-              onClick={() => void run("logOut", onLogOut)}
-            >
-              {t("auth.logOut")}
-            </button>
-            {failed !== null && (
-              <p role="alert" className={dialog.error}>
-                {failed === "accept" ? copy.consent.failed : t("auth.logoutFailed")}
-              </p>
-            )}
+            </Button>
           </>
         }
       />

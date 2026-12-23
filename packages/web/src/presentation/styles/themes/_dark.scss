@@ -9,10 +9,22 @@
   --color-orbit-muted: #b4c2d2;
   --color-bg: #0f1419;
   --color-surface: #18202a;
+
+  // The chosen or pointed at item of a list or a button.
+  --color-raised: #222d39;
+
+  // Dividers, which only decorate.
+  --color-line: #2a3541;
+
+  // The edge of buttons, fields and dialogs: 3:1 or more on the backgrounds above.
+  --color-control: #66778a;
   --color-text: #d5dde5;
   --color-text-muted: #8b98a5;
   --color-accent: #5fa8d3;
+  --color-accent-hover: #7bbbe0;
+  --color-on-accent: #071019;
   --color-danger: #e06c6c;
+  --color-danger-text: #f0a0a0;
   --color-warning: #e0b05c;
   --color-ok: #6cbf8a;
 

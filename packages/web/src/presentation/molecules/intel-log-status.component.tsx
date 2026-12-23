@@ -1,4 +1,6 @@
 import { useTranslation } from "react-i18next";
+import { Button } from "../atoms/button.component";
+import { Text } from "../atoms/text.component";
 import { useIntelLogs } from "../providers/intel-logs.provider";
 import styles from "./intel-log-status.module.scss";
 
@@ -21,15 +23,18 @@ export function IntelLogStatus({
   if (needsPermission || permissionRequired) {
     return (
       <div className={styles.status}>
-        <button
-          type="button"
-          className={styles.button}
+        <Button
+          variant="primary"
           title={detailed ? undefined : t("intelLogs.resumeHint")}
           onClick={() => void allowReading()}
         >
           {t("intelLogs.resume")}
-        </button>
-        {detailed && <span className={styles.hint}>{t("intelLogs.resumeHint")}</span>}
+        </Button>
+        {detailed && (
+          <Text as="span" tone="muted">
+            {t("intelLogs.resumeHint")}
+          </Text>
+        )}
       </div>
     );
   }
@@ -40,18 +45,18 @@ export function IntelLogStatus({
     <div className={styles.status}>
       {detailed && (
         <>
-          <span>
+          <Text as="span">
             {watching.length === 0
               ? t("intelLogs.watchingNone")
               : t("intelLogs.watching", { channels: watching.join(", ") })}
-          </span>
-          <span>{t("intelLogs.sent", { count: sent })}</span>
+          </Text>
+          <Text as="span">{t("intelLogs.sent", { count: sent })}</Text>
         </>
       )}
       {problem !== null && (
-        <span role="status" className={styles.problem}>
+        <Text as="span" role="status" tone="danger">
           {t(`intelLogs.problem.${problem}`)}
-        </span>
+        </Text>
       )}
     </div>
   );

@@ -1,8 +1,11 @@
-// Global styles, imported once in entry.tsx: the color theme, the font and the body reset.
+// Global styles, imported once in entry.tsx: the color theme, the sizes, the font,
+// the scrollbars and the body reset.
+@use "sizes";
 @use "themes/dark";
 
 :root {
   @include dark.colors;
+  @include sizes.sizes;
 
   color-scheme: dark;
   background-color: var(--color-bg);
@@ -10,6 +13,13 @@
 
   // Segoe UI is on Windows 11 and the windows-2025 CI runner, so screenshots stay stable.
   font-family: "Segoe UI", system-ui, sans-serif;
+
+  // Inherited, unlike the width below.
+  scrollbar-color: var(--color-control) transparent;
+}
+
+* {
+  scrollbar-width: thin;
 }
 
 body {

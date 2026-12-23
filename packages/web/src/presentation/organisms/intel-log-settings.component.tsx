@@ -1,4 +1,7 @@
 import { useTranslation } from "react-i18next";
+import { Button } from "../atoms/button.component";
+import { Heading } from "../atoms/heading.component";
+import { Text } from "../atoms/text.component";
 import { IntelLogStatus } from "../molecules/intel-log-status.component";
 import { useIntelLogs } from "../providers/intel-logs.provider";
 import styles from "./intel-log-settings.module.scss";
@@ -10,20 +13,26 @@ export function IntelLogSettings() {
 
   return (
     <section className={styles.section}>
-      <h3 className={styles.heading}>{t("intelLogs.heading")}</h3>
+      <Heading as="h3" size="group">
+        {t("intelLogs.heading")}
+      </Heading>
       {supported ? (
         <>
-          <p className={styles.help}>{t("intelLogs.help")}</p>
+          <Text size="medium" tone="muted">
+            {t("intelLogs.help")}
+          </Text>
           <div className={styles.row}>
-            <button type="button" className={styles.button} onClick={() => void chooseFolder()}>
-              {t("intelLogs.choose")}
-            </button>
-            {folder !== null && <span>{t("intelLogs.folder", { name: folder.name })}</span>}
+            <Button onClick={() => void chooseFolder()}>{t("intelLogs.choose")}</Button>
+            {folder !== null && (
+              <Text as="span">{t("intelLogs.folder", { name: folder.name })}</Text>
+            )}
           </div>
           <IntelLogStatus detailed />
         </>
       ) : (
-        <p className={styles.help}>{t("intelLogs.unsupported")}</p>
+        <Text size="medium" tone="muted">
+          {t("intelLogs.unsupported")}
+        </Text>
       )}
     </section>
   );

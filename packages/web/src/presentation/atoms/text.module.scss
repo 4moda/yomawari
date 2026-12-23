@@ -1,0 +1,48 @@
+.text {
+  margin: 0;
+}
+
+// Without weight, so that the look of a link of its own (LinkButton) wins.
+:where(.text a) {
+  color: var(--color-accent);
+}
+
+.body {
+  font-size: var(--font-size-body);
+}
+
+.medium {
+  font-size: var(--font-size-medium);
+}
+
+.small {
+  font-size: var(--font-size-small);
+}
+
+.normal {
+  color: var(--color-text);
+}
+
+.muted {
+  color: var(--color-text-muted);
+}
+
+.ok {
+  color: var(--color-ok);
+}
+
+.danger {
+  color: var(--color-danger);
+}
+
+.intel {
+  color: var(--color-intel);
+}
+
+.friend {
+  color: var(--color-friend);
+}
+
+.strong {
+  font-weight: var(--font-weight-strong);
+}
