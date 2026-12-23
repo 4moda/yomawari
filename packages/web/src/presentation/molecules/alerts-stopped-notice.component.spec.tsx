@@ -6,7 +6,7 @@ import { AlertsStoppedNotice } from "./alerts-stopped-notice.component";
 describe("AlertsStoppedNotice", () => {
   it("says why, links to the login and can be closed", () => {
     const onDismiss = vi.fn();
-    render(<AlertsStoppedNotice reason="sessionEnded" onDismiss={onDismiss} withLogin />, {
+    render(<AlertsStoppedNotice onDismiss={onDismiss} withLogin />, {
       wrapper: I18nProvider,
     });
 
@@ -21,11 +21,11 @@ describe("AlertsStoppedNotice", () => {
   });
 
   it("has no link where none is asked for", () => {
-    render(<AlertsStoppedNotice reason="locationDenied" onDismiss={vi.fn()} />, {
+    render(<AlertsStoppedNotice onDismiss={vi.fn()} />, {
       wrapper: I18nProvider,
     });
 
-    expect(screen.getByRole("alert").textContent).toContain("can no longer be read");
+    expect(screen.getByRole("alert").textContent).toContain("Enemy alerts stopped");
     expect(screen.queryByRole("link")).toBeNull();
   });
 });

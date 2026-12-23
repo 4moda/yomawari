@@ -349,6 +349,7 @@ test("intel logs stay on this browser, also after a reload (server mocked)", asy
   const resume = page.getByRole("button", { name: "Resume reading intel logs" });
   await expect(resume).toBeVisible();
   await expect(page.getByRole("banner")).toContainText("Some Pilot");
+  await expect(page.getByRole("banner")).toContainText("Location from ESI");
   await page.mouse.move(0, 0);
   await expect(page.getByRole("banner")).toHaveScreenshot("header-intel-resume.png", {
     mask: [page.getByTestId("location-age")],

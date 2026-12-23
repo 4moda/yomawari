@@ -731,6 +731,7 @@ describe("AppPage", () => {
       receive({
         status: "live",
         offset: Date.now() - Date.parse(observedAt),
+        checkedAt: Date.parse(observedAt),
         incomplete: false,
         blockedUntil: null,
         liveKillIds: [],

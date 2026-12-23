@@ -6,6 +6,7 @@ import { ALERT_JUMPS_DEFAULT, REPORT_MINUTES_DEFAULT } from "@yomawari/shared/se
 import type { UniverseSystem } from "@yomawari/shared/universe";
 import { jumpDistances } from "../../domain/jump-distance.service";
 import { DismissibleNotice } from "../atoms/dismissible-notice.component";
+import { WarningNote } from "../atoms/warning-note.component";
 import { useAlertsStopped } from "../hooks/use-alerts-stopped.hook";
 import { useApiResult } from "../hooks/use-api-result.hook";
 import { activeSession, type Auth } from "../hooks/use-auth.hook";
@@ -26,6 +27,7 @@ import { useSovereignty } from "../hooks/use-sovereignty.hook";
 import { useUniverse } from "../hooks/use-universe.hook";
 import { AccountStatus } from "../molecules/account-status.component";
 import { AlertStack } from "../molecules/alert-stack.component";
+import { AlertsOffNote } from "../molecules/alerts-off-note.component";
 import { AlertsStoppedNotice } from "../molecules/alerts-stopped-notice.component";
 import { CommandNotices } from "../molecules/command-notices.component";
 import { IntelLogStatus } from "../molecules/intel-log-status.component";
@@ -130,7 +132,17 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
   const noAlerts = player.status === "sessionEnded" || player.status === "scopeMissing";
   const background = noAlerts ? null : hiddenTimer;
   const soundLocked = useSoundLocked(sound, soundOn && localAlerts);
-  const stopped = useAlertsStopped({ characterId, player, loggingOut: auth.loggingOut }, null);
+  const stopped = useAlertsStopped(
+    {
+      characterId: auth.loggingOut ? null : characterId,
+      working: localAlerts,
+      sessionEnded: player.status === "sessionEnded",
+      background: hiddenTimer,
+    },
+    soundOn ? sound : null,
+  );
+  // Muted is the user's own choice: then nothing is said.
+  const alertsOff = stopped.off && soundOn && !location.pending;
   // Who was seen where lately, without the character's friends: the map's markers and the feed.
   const reportMinutes = settings?.reportMinutes ?? REPORT_MINUTES_DEFAULT;
   const killReports = useKillReports(
@@ -395,6 +407,18 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
               now={now}
               reportsComplete={complete}
               contactsMissing={contactsMissing}
+              warnings={
+                <>
+                  {alertsOff && (
+                    <AlertsOffNote permissionDenied={location.permissionDenied} withAction />
+                  )}
+                  {killReports.staleSince !== null && (
+                    <WarningNote>
+                      {t("feed.outOfDate", { time: killReports.staleSince })}
+                    </WarningNote>
+                  )}
+                </>
+              }
               selected={selected}
               centreOn={found}
               // The keyboard path to a system on the map.
@@ -459,13 +483,16 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
                 createPortal(
                   <>
                     <div className={styles.popup}>
-                      {stopped.reason !== null && (
+                      {stopped.sessionEnded && (
                         // Without the link: this small window cannot be taken to the login.
-                        <AlertsStoppedNotice reason={stopped.reason} onDismiss={stopped.dismiss} />
+                        <AlertsStoppedNotice onDismiss={stopped.dismiss} />
                       )}
                       {alertStack}
                     </div>
-                    <div className={styles.window}>{feed}</div>
+                    <div className={styles.window}>
+                      {alertsOff && <AlertsOffNote permissionDenied={location.permissionDenied} />}
+                      {feed}
+                    </div>
                   </>,
                   feedWindow.document.body,
                 )}
@@ -477,10 +504,10 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
         <CommandNotices notices={game.notices} onDismiss={game.dismiss} />
       </div>
       {/* Outside the page, so that it also shows over the about page, which hides this one. */}
-      {stopped.reason !== null &&
+      {stopped.sessionEnded &&
         createPortal(
           <div className={styles.stopped}>
-            <AlertsStoppedNotice reason={stopped.reason} onDismiss={stopped.dismiss} withLogin />
+            <AlertsStoppedNotice onDismiss={stopped.dismiss} withLogin />
           </div>,
           document.body,
         )}

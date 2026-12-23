@@ -97,6 +97,8 @@ interface UniverseMapProps {
   reportsComplete?: boolean;
   /** The reports cannot tell the logged-in character's friends apart. */
   contactsMissing?: boolean;
+  /** Warnings from the parent, above the map's own notes. */
+  warnings?: ReactNode;
   /** The system search, shown first among the buttons over the map. */
   search?: ReactNode;
   /** What the menu of a system can do; without it the map has no menu. */
@@ -217,6 +219,7 @@ function UniverseSvg({
   reportMinutes = REPORT_MINUTES_DEFAULT,
   reportsComplete = false,
   contactsMissing = false,
+  warnings,
   following = false,
   onFollowingChange,
   followSystemId,
@@ -535,6 +538,7 @@ function UniverseSvg({
         </p>
       ))}
       <div className={styles.notes}>
+        {warnings}
         {contactsMissing && <LocationNote note={{ kind: "contactsMissing" }} />}
         {player.status === "scopeMissing" && <LocationNote note={{ kind: "scopeMissing" }} />}
         {playerId !== null && here === undefined && (
