@@ -1,3 +1,4 @@
+import { log } from "../../observability/diagnostic-logger";
 import { apiError, type ApiErrorResponse } from "@yomawari/shared/api-error";
 import type { PlayerLocationResponse } from "@yomawari/shared/location";
 import { inject } from "../../di/inject";
@@ -40,11 +41,15 @@ export class LocationController {
       const status = error instanceof Error && "status" in error ? error.status : undefined;
       const reason =
         typeof status === "number" && Number.isInteger(status) && status >= 400 && status < 600
-          ? `http_${String(status)}`
+          ? "http"
           : error instanceof Error && error.name === "TimeoutError"
             ? "timeout"
             : "unknown";
-      console.warn(`Could not load character location (event=location_failed, reason=${reason})`);
+      log.warn({
+        event: "location_failed",
+        reason,
+        ...(reason === "http" && typeof status === "number" ? { status } : {}),
+      });
       return unavailable();
     }
   }

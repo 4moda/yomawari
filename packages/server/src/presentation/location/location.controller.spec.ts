@@ -49,8 +49,6 @@ describe("LocationController", () => {
     );
 
     expect(await failing.current({ token })).toEqual(unavailable);
-    expect(warn.mock.calls).toEqual([
-      ["Could not load character location (event=location_failed, reason=http_503)"],
-    ]);
+    expect(warn.mock.calls).toEqual([[{ event: "location_failed", reason: "http", status: 503 }]]);
   });
 });

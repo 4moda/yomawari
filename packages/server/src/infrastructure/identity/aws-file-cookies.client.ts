@@ -1,3 +1,4 @@
+import { log } from "../../observability/diagnostic-logger";
 import { GetParameterCommand } from "@aws-sdk/client-ssm";
 import { sign } from "node:crypto";
 import { z } from "zod";
@@ -70,7 +71,7 @@ export function createAwsFileCookies(config: AwsFileCookiesConfig, ssm: AwsSsmCl
     } catch {
       cached = undefined;
       // A Feed outage must not prevent login or expose SSM errors.
-      console.error("Feed cookie signing unavailable");
+      log.error({ event: "feed_cookie_signing_failed" });
       return {} as Record<string, string>;
     }
   };

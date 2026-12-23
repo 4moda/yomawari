@@ -84,7 +84,7 @@ describe("GameClientController", () => {
 
     expect(await controller.waypoint(toJita, esi)).toMatchObject(unavailable);
     expect(warn.mock.calls).toEqual([
-      ["Could not send a command to the game (event=game_command_failed, reason=http_502)"],
+      [{ event: "game_command_failed", reason: "http", status: 502 }],
     ]);
     expect(await controller.waypoint(toJita, { token: null, refreshFailed: true })).toMatchObject(
       unavailable,

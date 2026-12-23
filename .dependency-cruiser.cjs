@@ -134,7 +134,10 @@ module.exports = {
       from: { path: "^packages/server/src/presentation/" },
       to: {
         path: "^packages/server/src/",
-        pathNot: "^packages/server/src/(di|presentation|application)/",
+        pathNot: [
+          "^packages/server/src/(di|presentation|application)/",
+          "^packages/server/src/observability/diagnostic-logger[.]ts$",
+        ],
       },
     },
     {
@@ -155,7 +158,10 @@ module.exports = {
       from: { path: "^packages/server/src/infrastructure/" },
       to: {
         path: "^packages/server/src/",
-        pathNot: "^packages/server/src/(di|infrastructure|application)/",
+        pathNot: [
+          "^packages/server/src/(di|infrastructure|application)/",
+          "^packages/server/src/observability/diagnostic-logger[.]ts$",
+        ],
       },
     },
     {
@@ -230,7 +236,19 @@ module.exports = {
       to: {
         path: "^packages/server/src/[^/]+/",
         pathNot:
-          "^packages/server/src/(application|infrastructure|presentation|handler|composition|di)/",
+          "^packages/server/src/(application|infrastructure|presentation|handler|composition|di|observability)/",
+      },
+    },
+
+    {
+      name: "server-observability-standalone",
+      comment:
+        "The runtime diagnostic logger is a cross-cutting adapter; it depends on no app or domain code.",
+      severity: "error",
+      from: { path: "^packages/server/src/observability/" },
+      to: {
+        path: "^packages/(server/src|shared)/",
+        pathNot: "^packages/server/src/observability/",
       },
     },
 

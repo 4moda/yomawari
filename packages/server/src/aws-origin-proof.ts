@@ -1,3 +1,4 @@
+import { log } from "./observability/diagnostic-logger";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { timingSafeEqual } from "node:crypto";
 import type { AwsSsmClient } from "./infrastructure/identity/aws-eve-client-secret.client";
@@ -43,9 +44,7 @@ export function createOriginProofGuard(
           parameter.Type !== "SecureString" ||
           !validProof(parameter.Value)
         ) {
-          console.warn(
-            "HTTP origin proof unavailable (event=http_origin_proof_failed, reason=invalid_parameter)",
-          );
+          log.warn({ event: "http_origin_proof_failed", reason: "invalid_parameter" });
           return false;
         }
         cached = { value: parameter.Value, expires: now() + 60_000 };
@@ -54,9 +53,7 @@ export function createOriginProofGuard(
       const expected = Buffer.from(cached.value);
       return actual.length === expected.length && timingSafeEqual(actual, expected);
     } catch {
-      console.warn(
-        "HTTP origin proof unavailable (event=http_origin_proof_failed, reason=lookup_failed)",
-      );
+      log.warn({ event: "http_origin_proof_failed", reason: "lookup_failed" });
       return false;
     }
   };

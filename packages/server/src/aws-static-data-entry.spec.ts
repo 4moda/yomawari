@@ -109,8 +109,8 @@ const activity = (systems: number) => ({
 });
 
 beforeEach(() => {
-  vi.spyOn(console, "log").mockImplementation(() => undefined);
-  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  vi.spyOn(console, "info").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -128,22 +128,24 @@ describe("static-data Lambda", () => {
     });
     expect(await f.run("sde")).toEqual({ written: [] });
     expect(f.puts).toEqual([`${DATA}universe.json`, `${DATA}ships.json`]);
-    expect(console.log).toHaveBeenCalledWith(
-      expect.stringMatching(
-        /^Static data checked \(event=static_data, job=sde, written=none, durationMs=\d+\)$/,
-      ),
-    );
+    expect(console.info).toHaveBeenCalledWith({
+      event: "static_data",
+      job: "sde",
+      written: [],
+      durationMs: expect.any(Number) as unknown,
+    });
   });
 
   it("writes neither SDE file when one cannot be made", async () => {
     upstream(sde(""));
     const f = fixture();
     await expect(f.run("sde")).rejects.toThrow("typeID 587");
-    expect(console.warn).toHaveBeenCalledWith(
-      expect.stringMatching(
-        /^Static data failed \(event=static_data_failed, job=sde, stage=collect, durationMs=\d+\)$/,
-      ),
-    );
+    expect(console.error).toHaveBeenCalledWith({
+      event: "static_data_failed",
+      job: "sde",
+      stage: "collect",
+      durationMs: expect.any(Number) as unknown,
+    });
     expect(f.puts).toEqual([]);
   });
 
@@ -174,11 +176,12 @@ describe("static-data Lambda", () => {
     expect(await f.run("activity")).toEqual({ written: ["activity.json"] });
     upstream(activity(0));
     await expect(f.run("activity")).rejects.toThrow("activity.json would be empty");
-    expect(console.warn).toHaveBeenCalledWith(
-      expect.stringMatching(
-        /^Static data failed \(event=static_data_failed, job=activity, stage=publish, durationMs=\d+\)$/,
-      ),
-    );
+    expect(console.error).toHaveBeenCalledWith({
+      event: "static_data_failed",
+      job: "activity",
+      stage: "publish",
+      durationMs: expect.any(Number) as unknown,
+    });
   });
 
   it.each([undefined, "", "other", "constructor", 1])(

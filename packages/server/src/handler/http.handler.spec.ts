@@ -363,9 +363,12 @@ describe("createHttpHandler", () => {
       error: { code: "internal", message: "Internal server error" },
     });
     expect(log).toHaveBeenCalledTimes(1);
-    expect(log).toHaveBeenCalledWith(
-      "HTTP request failed (event=http_unhandled_error, method=GET, route=/api/broken)",
-    );
+    expect(log).toHaveBeenCalledWith({
+      event: "http_unhandled_error",
+      method: "GET",
+      route: "/api/broken",
+      status: 500,
+    });
   });
 
   it("never logs raw error objects/messages, path params, query values, or cookies on unhandled errors", async () => {
@@ -389,7 +392,7 @@ describe("createHttpHandler", () => {
     expect(log).toHaveBeenCalledTimes(1);
     const args = log.mock.calls[0] ?? [];
     expect(args).toEqual([
-      "HTTP request failed (event=http_unhandled_error, method=GET, route=/api/broken/:id)",
+      { event: "http_unhandled_error", method: "GET", route: "/api/broken/:id", status: 500 },
     ]);
     for (const arg of args) {
       expect(arg).not.toBeInstanceOf(Error);
@@ -402,7 +405,7 @@ describe("createHttpHandler", () => {
     expect(serialized).not.toContain(cookieSentinel);
   });
   it("logs returned 503 with the route and gateway request ID, not private request/response data", async () => {
-    const log = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const unavailable = createHttpHandler(
       [
         {
@@ -422,9 +425,7 @@ describe("createHttpHandler", () => {
     );
     expect(response.status).toBe(503);
     expect(log.mock.calls).toEqual([
-      [
-        "HTTP request failed (event=http_response_error, method=GET, route=/api/items/:id, status=503, gatewayRequestId=request-id=)",
-      ],
+      [{ event: "http_response_error", method: "GET", route: "/api/items/:id", status: 503 }],
     ]);
     await app.request("/api/missing");
     expect(log).toHaveBeenCalledTimes(1);

@@ -1,3 +1,4 @@
+import { log } from "./observability/diagnostic-logger";
 import { S3Client } from "@aws-sdk/client-s3";
 import { GetSystemActivityUseCase } from "./application/activity/get-system-activity.usecase";
 import { GetSovereigntyFileUseCase } from "./application/diplomacy/get-sovereignty-file.usecase";
@@ -88,14 +89,20 @@ export function createStaticDataLambdaHandler(
       const files = await job();
       stage = "publish";
       const written = await new PublishStaticDataUseCase(store).execute(files);
-      console.log(
-        `Static data checked (event=static_data, job=${name}, written=${written.join("+") || "none"}, durationMs=${String(Math.round(performance.now() - begun))})`,
-      );
+      log.info({
+        event: "static_data",
+        job: name,
+        written,
+        durationMs: Math.round(performance.now() - begun),
+      });
       return { written };
     } catch (error) {
-      console.warn(
-        `Static data failed (event=static_data_failed, job=${name}, stage=${stage}, durationMs=${String(Math.round(performance.now() - begun))})`,
-      );
+      log.error({
+        event: "static_data_failed",
+        job: name,
+        stage,
+        durationMs: Math.round(performance.now() - begun),
+      });
       throw error;
     }
   };

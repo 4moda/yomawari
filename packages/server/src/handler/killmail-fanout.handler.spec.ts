@@ -45,7 +45,7 @@ function setup(...pages: FanoutConnection[][]) {
 describe("SQS killmail fanout", () => {
   let warn: MockInstance<typeof console.warn>;
   beforeEach(() => {
-    warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    warn = vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.spyOn(console, "info").mockImplementation(() => undefined);
   });
   afterEach(() => {
@@ -69,9 +69,20 @@ describe("SQS killmail fanout", () => {
       "expired",
       "logged-out",
     ]);
-    expect(console.info).toHaveBeenCalledWith(
-      "Fanout checked (event=fanout, records=1, failedRecords=0, ignored=0, noTargets=0, split=0, sent=2, gone=1, ineligible=2, pruned=3, failures={})",
-    );
+    expect(console.info).toHaveBeenCalledWith({
+      event: "fanout",
+      records: 1,
+      failedRecords: 0,
+      ignored: 0,
+      noTargets: 0,
+      splitAttempted: 0,
+      splitConfirmed: 0,
+      sent: 2,
+      gone: 1,
+      ineligible: 2,
+      pruned: 3,
+      failures: {},
+    });
   });
   it("splits several pages into one message each and sends nothing itself", async () => {
     const { ports, run } = setup(
@@ -90,6 +101,24 @@ describe("SQS killmail fanout", () => {
     expect(ports.post).not.toHaveBeenCalled();
     ports.enqueue.mockRejectedValueOnce(new Error("throttled"));
     expect((await run({ Records: [record("2")] })).batchItemFailures).toHaveLength(1);
+    expect(warn.mock.calls).toEqual([
+      [
+        {
+          event: "fanout",
+          records: 1,
+          failedRecords: 1,
+          ignored: 0,
+          noTargets: 0,
+          splitAttempted: 2,
+          splitConfirmed: 1,
+          sent: 0,
+          gone: 0,
+          ineligible: 0,
+          pruned: 0,
+          failures: { enqueue: 1 },
+        },
+      ],
+    ]);
   });
   it("sends to one range only and never splits it again", async () => {
     // New connections can push a range over one page.
@@ -115,7 +144,20 @@ describe("SQS killmail fanout", () => {
     await run({ Records: [record("1")] });
     expect(warn.mock.calls).toEqual([
       [
-        'Fanout checked (event=fanout, records=1, failedRecords=1, ignored=0, noTargets=0, split=0, sent=0, gone=0, ineligible=0, pruned=0, failures={"post:429":1,"post":2})',
+        {
+          event: "fanout",
+          records: 1,
+          failedRecords: 1,
+          ignored: 0,
+          noTargets: 0,
+          splitAttempted: 0,
+          splitConfirmed: 0,
+          sent: 0,
+          gone: 0,
+          ineligible: 0,
+          pruned: 0,
+          failures: { "post:429": 1, post: 2 },
+        },
       ],
     ]);
   });
@@ -168,5 +210,24 @@ describe("SQS killmail fanout", () => {
     ports.close.mockRejectedValueOnce(new Error("throttled"));
     expect((await run({ Records: [record("d")] })).batchItemFailures).toHaveLength(1);
     expect(ports.prune).not.toHaveBeenCalled();
+  });
+  it("counts a notification with no connections, without attempting a delivery", async () => {
+    const { ports, run } = setup();
+    expect(await run({ Records: [record("empty")] })).toEqual({ batchItemFailures: [] });
+    expect(ports.post).not.toHaveBeenCalled();
+    expect(console.info).toHaveBeenCalledWith({
+      event: "fanout",
+      records: 1,
+      failedRecords: 0,
+      ignored: 0,
+      noTargets: 1,
+      splitAttempted: 0,
+      splitConfirmed: 0,
+      sent: 0,
+      gone: 0,
+      ineligible: 0,
+      pruned: 0,
+      failures: {},
+    });
   });
 });

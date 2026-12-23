@@ -42,7 +42,7 @@
 
 - 中身が前と同じなら書きません。形が違う、空である、件数が前より 1 割以上減った（`activity` を除く）ときは、書かずに失敗します。失敗したら前のファイルを残し、次の回を待ちます。
 - 予約同時実行数は 1 です。時刻が重なったジョブは、最長 15 分待って順に動きます。
-- API は、星図を使う処理（Ansiblex の同期・登録、ゲームへの目的地の設定など）で初めて `universe.json` を S3 から読み、同じ Lambda の中で使い回します。`sovereignty.json` は Ansiblex の同期のときに読みます。Feed は回ごとに `ships.json` を読みます。2 秒以内に読めなければ、同梱のファイル（主権は ESI）を使い、警告 `event=static_data_fallback` を 1 行残します。
+- API は、星図を使う処理（Ansiblex の同期・登録、ゲームへの目的地の設定など）で初めて `universe.json` を S3 から読み、同じ Lambda の中で使い回します。`sovereignty.json` は Ansiblex の同期のときに読みます。Feed は回ごとに `ships.json` を読みます。2 秒以内に読めなければ、同梱のファイル（主権は ESI）を使い、警告 `message.event=static_data_fallback` を 1 行残します。
 - 配備は、まだない `/data/` のファイルだけを置きます。形を変えるときの決まりは [ADR 0007](../adr/0007-one-universe-file.md) にあります。
 
 ## ファイルと再接続
@@ -59,3 +59,22 @@
 - 初回と利用規約の版が変わったときは、`sessions/current` の `acceptedTermsVersion` を見て、地図の前に同意を求めます。本人は設定画面から保存データを削除できます。削除しなくても、最後のログインか変更から 1 年で TTL により消えます。キャラクターが譲渡されたら、次のログインで前の持ち主のデータを消してからログインさせます。DynamoDB の復元機能（PITR）には、削除後も最長 35 日残ります。
 - EVE のトークンは server 側にのみ置きます。Intel と Local のログはブラウザで読み、名前解決 API に送るのは候補の名前のみです。ログ行や発言本文は送らず、問い合わせの名前も保存・記録しません。
 - Local のログではファイル名のキャラクター ID から本人の移動を判別します。ログを使えないときは許可された位置 API にフォールバックできますが、ログ由来の位置を必要とする通知は有効にしません。詳細は [ADR 0026](../adr/0026-browser-reads-intel-and-local-moves.md) にあります。
+
+## Lambda の診断ログ
+
+dev / prd の Lambda は標準の JSON ログを使います。アプリケーションの既定レベルは dev が DEBUG、prd が INFO、システムは両方で INFO とし、Lambda の標準設定でフィルターをかけます。診断イベントは一つのオブジェクトで出力し、文字列化や独自のレベルフィルターを重ねません。
+
+- DEBUG: 調査用の詳細。dev では出力し、prd では除外します。
+- INFO: 正常な処理の結果や件数・処理時間。
+- WARN: 復旧可能な失敗、バックオフ、機能の縮退。
+- ERROR: 処理の失敗、HTTP 5xx、Lambda 実行の失敗。
+
+Lambda が付ける `timestamp`、`level`、`requestId`（Lambda の実行 ID）で START / REPORT と対応付けます。API と WebSocket の診断イベントは、API Gateway が付けたリクエスト ID も `message.apiGatewayRequestId` に記録します。本文・Cookie・トークン・個人を識別できる値・例外の生メッセージは診断イベントに入れず、固定のイベント名、段階、理由、数値のステータスと集計だけにします。
+
+CloudWatch Logs Insights の例:
+
+```text
+fields @timestamp, level, requestId, message.event, message.apiGatewayRequestId, message.status
+| filter message.event = "http_response_error" or message.event = "websocket_failed"
+| sort @timestamp desc
+```

@@ -1,3 +1,4 @@
+import { log } from "../../observability/diagnostic-logger";
 import { apiError, type ApiErrorResponse } from "@yomawari/shared/api-error";
 import {
   WAYPOINT_MODES,
@@ -36,9 +37,7 @@ export class GameClientController {
     try {
       return { online: await this.game.isOnline(token) };
     } catch (error) {
-      console.warn(
-        `Could not load the online state (event=game_online_failed, reason=${reasonOf(error)})`,
-      );
+      log.warn({ event: "game_online_failed", ...reasonOf(error) });
       return { online: null };
     }
   }
@@ -78,9 +77,7 @@ export class GameClientController {
       return { status };
     } catch (error) {
       // Upstream messages can include a destination or other private values.
-      console.warn(
-        `Could not send a command to the game (event=game_command_failed, reason=${reasonOf(error)})`,
-      );
+      log.warn({ event: "game_command_failed", ...reasonOf(error) });
       // Given up on an answer: ESI may still carry the command out, so it has not failed.
       if (error instanceof Error && error.name === "TimeoutError") return { status: "unknown" };
       return unavailable();
@@ -102,11 +99,13 @@ function unavailable(): ApiErrorResponse {
   return apiError("unavailable", "The command could not be sent");
 }
 
-function reasonOf(error: unknown): string {
+function reasonOf(error: unknown): { reason: string; status?: number } {
   const status = error instanceof Error && "status" in error ? error.status : undefined;
   if (typeof status === "number" && Number.isInteger(status) && status >= 400 && status < 600)
-    return `http_${String(status)}`;
-  return error instanceof Error && error.name === "TimeoutError" ? "timeout" : "unknown";
+    return { reason: "http", status };
+  return {
+    reason: error instanceof Error && error.name === "TimeoutError" ? "timeout" : "unknown",
+  };
 }
 
 export const GAME_CLIENT_CONTROLLER_TOKEN = createToken<GameClientController>(

@@ -76,7 +76,9 @@ describe("createAwsFileCookies", () => {
     expect(await issue(until)).toEqual({});
     expect(await issue(until)).toEqual({});
     expect(await issue(until)).toEqual({});
-    expect(log).toHaveBeenCalledTimes(3);
+    expect(log.mock.calls).toEqual(
+      Array.from({ length: 3 }, () => [{ event: "feed_cookie_signing_failed" }]),
+    );
   });
 
   it("rejects invalid phase or webOrigin", () => {

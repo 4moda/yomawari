@@ -95,7 +95,7 @@ describe("readPublished", () => {
     };
     expect(await readPublished({ read }, "ships.json", parse, () => "packaged")).toBe("packaged");
     expect(warn.mock.calls).toEqual([
-      [`Published data not used (event=static_data_fallback, file=ships.json, reason=${reason})`],
+      [{ event: "static_data_fallback", file: "ships.json", reason }],
     ]);
   });
 });

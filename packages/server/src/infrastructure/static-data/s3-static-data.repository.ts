@@ -1,3 +1,4 @@
+import { log } from "../../observability/diagnostic-logger";
 import {
   GetObjectCommand,
   PutObjectCommand,
@@ -90,10 +91,22 @@ export async function readPublished<T>(
   try {
     return parse(JSON.parse(await store.read(name)));
   } catch (error) {
-    const reason = error instanceof Error ? error.name : "unknown";
-    console.warn(
-      `Published data not used (event=static_data_fallback, file=${name}, reason=${reason})`,
-    );
+    const reason =
+      error instanceof Error &&
+      [
+        "AccessDenied",
+        "NoSuchKey",
+        "NotFound",
+        "S3ServiceException",
+        "SyntaxError",
+        "RangeError",
+        "ZodError",
+        "TimeoutError",
+        "AbortError",
+      ].includes(error.name)
+        ? error.name
+        : "unknown";
+    log.warn({ event: "static_data_fallback", file: name, reason });
     return fallback();
   }
 }

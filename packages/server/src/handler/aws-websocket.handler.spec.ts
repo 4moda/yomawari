@@ -102,12 +102,26 @@ describe("AWS WebSocket lifecycle admission", () => {
       session: { ...live.session, expiresAt: new Date(2000) },
     });
     expect(await f.handler(f.event)).toEqual({ statusCode: 403, body: "Forbidden" });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "error").mockImplementation(() => undefined);
     f.connect.mockRejectedValueOnce(new Error(f.secret));
-    expect(await f.handler(f.event)).toEqual({ statusCode: 503, body: "Unavailable" });
+    expect(
+      await f.handler({
+        ...f.event,
+        requestContext: {
+          ...f.event.requestContext,
+          requestId: "SENTINEL_CLIENT_OVERRIDE",
+          extendedRequestId: "gateway-request=",
+        },
+      }),
+    ).toEqual({ statusCode: 503, body: "Unavailable" });
     expect(warn.mock.calls).toEqual([
       [
-        "WebSocket request failed (event=websocket_failed, stage=connect, status=503, gatewayRequestId=gateway-request=)",
+        {
+          event: "websocket_failed",
+          stage: "connect",
+          status: 503,
+          apiGatewayRequestId: "gateway-request=",
+        },
       ],
     ]);
     warn.mockRestore();

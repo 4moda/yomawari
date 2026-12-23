@@ -1,3 +1,4 @@
+import { withGatewayRequest } from "../observability/diagnostic-logger";
 import type { Hono } from "hono";
 import { apiError } from "@yomawari/shared/api-error";
 
@@ -83,16 +84,17 @@ const BASE64_PATTERN = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/
  * a generic 400 response.
  */
 export function createAwsHttpApiHandler(app: Hono): AwsHttpApiHandler {
-  return async (event, context) => {
-    const request = toFetchRequest(event);
-    if (request === null) return invalidRequestResult();
-    const response = await app.fetch(request, {
-      event,
-      requestContext: event.requestContext,
-      lambdaContext: context,
+  return (event, context) =>
+    withGatewayRequest(event, async () => {
+      const request = toFetchRequest(event);
+      if (request === null) return invalidRequestResult();
+      const response = await app.fetch(request, {
+        event,
+        requestContext: event.requestContext,
+        lambdaContext: context,
+      });
+      return toAwsHttpApiResult(response);
     });
-    return toAwsHttpApiResult(response);
-  };
 }
 
 function invalidRequestResult(): AwsHttpApiResult {

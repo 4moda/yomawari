@@ -100,7 +100,7 @@ describe("HTTP origin proof guard", () => {
     time = 60_000;
     expect(await authorize(event())).toBe(false);
     expect(warn.mock.calls).toEqual([
-      ["HTTP origin proof unavailable (event=http_origin_proof_failed, reason=lookup_failed)"],
+      [{ event: "http_origin_proof_failed", reason: "lookup_failed" }],
     ]);
     expect(await authorize(event())).toBe(true);
     warn.mockRestore();

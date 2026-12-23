@@ -32,9 +32,7 @@ describe("WebSocket edge proof", () => {
     expect(await proof(value)).toBe(false);
     expect(send).toHaveBeenCalledTimes(2);
     expect(warn.mock.calls).toEqual([
-      [
-        "WebSocket origin proof unavailable (event=websocket_origin_proof_failed, reason=invalid_parameter)",
-      ],
+      [{ event: "websocket_origin_proof_failed", reason: "invalid_parameter" }],
     ]);
     warn.mockRestore();
   });

@@ -1,3 +1,4 @@
+import { log } from "../observability/diagnostic-logger";
 interface QueueRecord {
   messageId: string;
   eventSource: string;
@@ -43,7 +44,8 @@ function rangeOf({ messageAttributes }: QueueRecord): FanoutRange | undefined {
 interface DeliveryCounts {
   ignored: number;
   noTargets: number;
-  split: number;
+  splitAttempted: number;
+  splitConfirmed: number;
   sent: number;
   gone: number;
   ineligible: number;
@@ -114,14 +116,18 @@ export function createFanoutHandler(queueArn: string, delivery: FanoutDelivery, 
       // A message that has a range is never split again, so messages cannot multiply.
       if (!range && pages.length > 1) {
         stage = "enqueue";
+        // Keep the original early rejection. Record only enqueues confirmed before the
+        // response: the rest may have succeeded at the service despite a failed record.
         await Promise.all(
           pages.map(async (page) => {
             const from = page[0]?.id;
             const to = page.at(-1)?.id;
-            if (from && to) await delivery.enqueue(bytes, { from, to });
+            if (!from || !to) return;
+            counts.splitAttempted++;
+            await delivery.enqueue(bytes, { from, to });
+            counts.splitConfirmed++;
           }),
         );
-        counts.split += pages.length;
         return false;
       }
       let failed = false;
@@ -146,7 +152,8 @@ export function createFanoutHandler(queueArn: string, delivery: FanoutDelivery, 
     const counts: DeliveryCounts = {
       ignored: 0,
       noTargets: 0,
-      split: 0,
+      splitAttempted: 0,
+      splitConfirmed: 0,
       sent: 0,
       gone: 0,
       ineligible: 0,
@@ -160,9 +167,14 @@ export function createFanoutHandler(queueArn: string, delivery: FanoutDelivery, 
         batchItemFailures.push({ itemIdentifier: record.messageId });
       }
     }
-    const summary = `Fanout checked (event=fanout, records=${String(Records.length)}, failedRecords=${String(batchItemFailures.length)}, ignored=${String(counts.ignored)}, noTargets=${String(counts.noTargets)}, split=${String(counts.split)}, sent=${String(counts.sent)}, gone=${String(counts.gone)}, ineligible=${String(counts.ineligible)}, pruned=${String(counts.pruned)}, failures=${JSON.stringify(counts.failures)})`;
-    if (batchItemFailures.length > 0) console.warn(summary);
-    else console.info(summary);
+    const summary = {
+      event: "fanout",
+      records: Records.length,
+      failedRecords: batchItemFailures.length,
+      ...counts,
+    };
+    if (batchItemFailures.length > 0) log.error(summary);
+    else log.info(summary);
     return { batchItemFailures };
   };
 }

@@ -1,3 +1,4 @@
+import { log } from "./observability/diagnostic-logger";
 import { socketBinding } from "./infrastructure/identity/socket-binding.client";
 import { toSessionId } from "@yomawari/shared/domain/identity/session.entity";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
@@ -25,9 +26,7 @@ export function webSocketOriginProof(
         new GetParameterCommand({ Name: name, WithDecryption: true }),
       );
       if (p?.Name !== name || p.Type !== "SecureString" || !p.Value || !proofFormat.test(p.Value)) {
-        console.warn(
-          "WebSocket origin proof unavailable (event=websocket_origin_proof_failed, reason=invalid_parameter)",
-        );
+        log.warn({ event: "websocket_origin_proof_failed", reason: "invalid_parameter" });
         return false;
       }
       cached = { value: p.Value, until: now() + 60_000 };
