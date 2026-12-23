@@ -18,6 +18,11 @@ Parameters:
       Target deployment Phase. Must be passed explicitly ("dev" or "prd") to
       maintain strict Phase isolation with no implicit default.
 
+  DeploymentId:
+    Type: String
+    AllowedPattern: "^[0-9]{1,20}-[0-9]{1,20}$"
+    Description: GitHub Actions run ID and attempt; changes for each deployment.
+
   WebOrigin:
     Type: String
     AllowedPattern: '^https://[^/?#@\s\\]+/?$'
@@ -148,6 +153,8 @@ Resources:
         Variables:
           YOMAWARI_PHASE:
             Ref: Phase
+          YOMAWARI_DEPLOYMENT_ID:
+            Ref: DeploymentId
           YOMAWARI_WEB_ORIGIN:
             Ref: WebOrigin
           YOMAWARI_WEBSOCKET_API_ID:

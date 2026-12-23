@@ -25,6 +25,7 @@ concurrency:
 
 env:
   AWS_REGION: ap-northeast-1
+  DEPLOYMENT_ID: ${{ github.run_id }}-${{ github.run_attempt }}
   AWS_MAX_ATTEMPTS: "1"
   AWS_PAGER: ""
   AWS_CLI_AUTO_PROMPT: "off"
@@ -529,7 +530,7 @@ jobs:
 
   http:
     name: Deploy HTTP API
-    needs: [resolve, apis, version]
+    needs: [resolve, apis, version, cloudfront]
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
     permissions:
@@ -660,11 +661,11 @@ jobs:
         shell: bash
         run: |
           jq -n --arg phase "$PHASE" --arg bucket "$BUCKET" --arg key "yomawari/releases/$TAG/api.zip" \
-            --arg hash "$DIGEST" --arg id "$API_ID" '
+            --arg hash "$DIGEST" --arg id "$API_ID" --arg deployment "$DEPLOYMENT_ID" '
             def params: to_entries | map({ParameterKey:.key, ParameterValue:.value});
             {Phase:$phase, ArtifactsBucketName:$bucket, ApiPackageS3Key:$key} as $artifact |
             {routes:({Phase:$phase, WebSocketApiId:$id} | params),
-             admission:($artifact + {CodeSha256:$hash} | params),
+             admission:($artifact + {CodeSha256:$hash, DeploymentId:$deployment} | params),
              fanout:($artifact + {WebSocketApiId:$id} | params)}' >"$RUNNER_TEMP/websocket.json"
           for file in routes admission fanout; do
             jq -e --arg file "$file" '.[$file]' "$RUNNER_TEMP/websocket.json" >"$RUNNER_TEMP/ws-$file.json"
@@ -734,7 +735,9 @@ jobs:
         run: |
           jq -n --arg phase "$PHASE" '{Phase:$phase} | to_entries | map({ParameterKey:.key,ParameterValue:.value})' >"$RUNNER_TEMP/feed-phase.json"
           jq --arg bucket "$BUCKET" --arg key "yomawari/releases/$TAG/api.zip" --arg hash "$DIGEST" \
-            '. + [{ParameterKey:"ArtifactsBucketName",ParameterValue:$bucket},{ParameterKey:"ApiPackageS3Key",ParameterValue:$key},{ParameterKey:"CodeSha256",ParameterValue:$hash}]' \
+            --arg deployment "$DEPLOYMENT_ID" \
+            '. + [{ParameterKey:"ArtifactsBucketName",ParameterValue:$bucket},{ParameterKey:"ApiPackageS3Key",ParameterValue:$key},
+              {ParameterKey:"CodeSha256",ParameterValue:$hash},{ParameterKey:"DeploymentId",ParameterValue:$deployment}]' \
             "$RUNNER_TEMP/feed-phase.json" >"$RUNNER_TEMP/feed-function.json"
       - name: Assume deployer role
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
@@ -777,7 +780,7 @@ jobs:
 
   cloudfront:
     name: Deploy CloudFront
-    needs: [resolve, artifact, foundation, apis, websocket]
+    needs: [resolve, artifact, apis, websocket, version]
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
     permissions:
@@ -852,46 +855,6 @@ jobs:
                 ((.RouteSettings // {}) == {}) and
                 .Tags.Owner == "eve" and .Tags.Service == "yomawari" and .Tags.Phase == $phase)' >/dev/null; then
             echo "::error::Could not verify the WebSocket stage; stopping before activation."
-            exit 1
-          fi
-
-      # Reject same-tag WebSocket/package mismatches before touching CloudFront /ws.
-      - name: Check existing release version
-        shell: bash
-        env:
-          ARTIFACT_TAG: ${{ needs.artifact.outputs.artifact-tag }}
-          DIGEST: ${{ needs.artifact.outputs.api-code-sha256 }}
-          WS_API_ID: ${{ needs.apis.outputs.websocket-id }}
-        run: |
-          umask 077
-          stack="eve-yomawari-$PHASE-lambda-version-api-${ARTIFACT_TAG//./-}"
-          role="arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-release-cfn-role"
-          arn="arn:aws:lambda:$AWS_REGION:$ACCOUNT:function:eve-yomawari-$PHASE-api"
-          runtime="arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-api-role"
-          before="$RUNNER_TEMP/cf-version-before.json"
-          errors="$RUNNER_TEMP/cf-version-error"
-          if AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks --stack-name "$stack" --no-paginate --output json >"$before" 2>"$errors"; then
-            if ! output="$(jq -ces -L .github/scripts --arg stack "$stack" --arg account "$ACCOUNT" --arg phase "$PHASE" --arg role "$role" \
-              --arg tag "app-$ARTIFACT_TAG" --arg digest "$DIGEST" 'include "phase-stack-evidence";
-              read_stack($stack; $account; $role; release_tags) |
-              select(param("Phase") == $phase and param("ReleaseTag") == $tag and param("ApiPackageCodeSha256") == $digest) |
-              {ReleaseTag:output("ReleaseTag"), ApiVersionArn:output("ApiVersionArn"), ApiVersionNumber:output("ApiVersionNumber")}' "$before")" ||
-              ! qualifier="$(jq -er '.ApiVersionNumber | select(type == "string" and test("\\A[1-9][0-9]*\\z"))' <<<"$output")" ||
-              ! jq -e --arg tag "app-$ARTIFACT_TAG" --arg arn "$arn:$qualifier" \
-                '.ReleaseTag == $tag and .ApiVersionArn == $arn' <<<"$output" >/dev/null ||
-              ! aws lambda get-function-configuration --function-name "$arn" --qualifier "$qualifier" \
-                --query '{arn:FunctionArn,version:Version,role:Role,state:State,digest:CodeSha256,ws:Environment.Variables.YOMAWARI_WEBSOCKET_API_ID,envError:Environment.Error}' --output json 2>/dev/null |
-                jq -e --arg arn "$arn:$qualifier" --arg version "$qualifier" --arg runtime "$runtime" --arg digest "$DIGEST" --arg ws "$WS_API_ID" '
-                  .arn == $arn and .version == $version and .role == $runtime and .state == "Active" and .digest == $digest and
-                  .envError == null and (.ws // "") == $ws' >/dev/null; then
-              echo "::error::Existing immutable API version for $ARTIFACT_TAG does not match the target package or WebSocket configuration; CloudFront /ws and live alias were left unchanged. Changing YOMAWARI_WEBSOCKET_API_ID requires a new release tag."
-              exit 1
-            fi
-          elif [[ ! -s "$before" ]] && awk -v code=ValidationError -v operation=DescribeStacks \
-            -v message="Stack with id $stack does not exist" -f .github/actions/apply-cloudformation-stack/match-aws-cli-error.awk "$errors"; then
-            exit 0
-          else
-            echo "::error::Could not establish existing API version stack state; CloudFront /ws was left unchanged."
             exit 1
           fi
 
@@ -1037,7 +1000,9 @@ jobs:
 
   function:
     name: Deploy Lambda
-    needs: [resolve, artifact, dynamodb, foundation, apis, cloudfront]
+    needs: [resolve, artifact, admission, dynamodb, foundation, apis]
+    outputs:
+      deployment-id: ${{ steps.verified.outputs.deployment-id }}
     environment: ${{ needs.resolve.outputs.phase }}
     runs-on: ubuntu-latest
     permissions:
@@ -1110,8 +1075,8 @@ jobs:
           fi
           jq -n --arg phase "$PHASE" --arg origin "$WEB_ORIGIN" --arg client "$EVE_CLIENT_ID" \
             --arg key "arn:aws:kms:$AWS_REGION:$ACCOUNT:key/$KEY_ID" --arg bucket "$BUCKET" \
-            --arg package "yomawari/releases/$ARTIFACT_TAG/api.zip" --arg ws "$WS_API_ID" '
-            {Phase:$phase, WebOrigin:$origin, WebSocketApiId:$ws, EveSsoClientId:$client,
+            --arg package "yomawari/releases/$ARTIFACT_TAG/api.zip" --arg ws "$WS_API_ID" --arg deployment "$DEPLOYMENT_ID" '
+            {Phase:$phase, DeploymentId:$deployment, WebOrigin:$origin, WebSocketApiId:$ws, EveSsoClientId:$client,
               SessionRefreshTokenKeyArn:$key, ArtifactsBucketName:$bucket, ApiPackageS3Key:$package} |
             to_entries | map({ParameterKey:.key, ParameterValue:.value})' >"$RUNNER_TEMP/api-parameters.json"
           printf 'role=%s\n' "$role" >>"$GITHUB_OUTPUT"
@@ -1128,18 +1093,21 @@ jobs:
           create-tags: '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"${{ env.PHASE }}"}]'
 
       - name: Verify function configuration
+        id: verified
         shell: bash
         run: |
           arn="arn:aws:lambda:$AWS_REGION:$ACCOUNT:function:eve-yomawari-$PHASE-api"
           runtime="arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-api-role"
           if ! aws lambda get-function-configuration --function-name "$arn" \
-              --query '{arn:FunctionArn,role:Role,state:State,update:LastUpdateStatus,digest:CodeSha256,ws:Environment.Variables.YOMAWARI_WEBSOCKET_API_ID,envError:Environment.Error}' --output json 2>/dev/null |
-              jq -e --arg arn "$arn" --arg runtime "$runtime" --arg hash "$DIGEST" --arg ws "$WS_API_ID" '
+              --query '{arn:FunctionArn,role:Role,state:State,update:LastUpdateStatus,digest:CodeSha256,ws:Environment.Variables.YOMAWARI_WEBSOCKET_API_ID,deployment:Environment.Variables.YOMAWARI_DEPLOYMENT_ID,envError:Environment.Error}' --output json 2>/dev/null |
+              jq -e --arg arn "$arn" --arg runtime "$runtime" --arg hash "$DIGEST" --arg ws "$WS_API_ID" \
+                --arg deployment "$DEPLOYMENT_ID" '
                 .arn == $arn and .role == $runtime and .state == "Active" and .update == "Successful" and .digest == $hash and
-                .envError == null and (.ws // "") == $ws' >/dev/null; then
-            echo "Function package or WebSocket configuration does not match. No Version will be published." >&2
+                .envError == null and .ws == $ws and .deployment == $deployment' >/dev/null; then
+            echo "Function package or configuration does not match. No Version will be published." >&2
             exit 1
           fi
+          printf 'deployment-id=%s\n' "$DEPLOYMENT_ID" >>"$GITHUB_OUTPUT"
 
   version:
     name: Publish version
@@ -1157,6 +1125,8 @@ jobs:
       DEPLOYER_ROLE: ${{ secrets.DEPLOYER_ROLE_ARN }}
       ARTIFACT_TAG: ${{ needs.artifact.outputs.artifact-tag }}
       DIGEST: ${{ needs.artifact.outputs.api-code-sha256 }}
+      # A failed-job rerun reuses the ID that the successful Function job applied.
+      DEPLOYMENT_ID: ${{ needs.function.outputs.deployment-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1179,15 +1149,17 @@ jobs:
         shell: bash
         run: |
           umask 077
-          stack="eve-yomawari-$PHASE-lambda-version-api-${ARTIFACT_TAG//./-}"
+          [[ "$DEPLOYMENT_ID" =~ ^[0-9]{1,20}-[0-9]{1,20}$ ]]
+          stack="eve-yomawari-$PHASE-lambda-version-api-v$DEPLOYMENT_ID"
           role="arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-release-cfn-role"
           before="$RUNNER_TEMP/version-before.json"
           errors="$RUNNER_TEMP/version-error"
           if AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks --stack-name "$stack" --no-paginate --output json >"$before" 2>"$errors"; then
             if ! output="$(jq -ces -L .github/scripts --arg stack "$stack" --arg account "$ACCOUNT" --arg phase "$PHASE" --arg role "$role" \
-              --arg tag "app-$ARTIFACT_TAG" --arg digest "$DIGEST" 'include "phase-stack-evidence";
+              --arg tag "app-$ARTIFACT_TAG" --arg digest "$DIGEST" --arg deployment "$DEPLOYMENT_ID" 'include "phase-stack-evidence";
               read_stack($stack; $account; $role; release_tags) |
-              select(param("Phase") == $phase and param("ReleaseTag") == $tag and param("ApiPackageCodeSha256") == $digest) |
+              select(param("Phase") == $phase and param("DeploymentId") == $deployment and
+                param("ReleaseTag") == $tag and param("ApiPackageCodeSha256") == $digest) |
               {ReleaseTag:output("ReleaseTag"), ApiVersionArn:output("ApiVersionArn"), ApiVersionNumber:output("ApiVersionNumber")}' "$before")"; then
               echo "Existing version stack does not match. No update or replacement will be attempted." >&2
               exit 1
@@ -1195,8 +1167,17 @@ jobs:
             printf 'create=false\nexisting=%s\n' "$output" >>"$GITHUB_OUTPUT"
           elif [[ ! -s "$before" ]] && awk -v code=ValidationError -v operation=DescribeStacks \
             -v message="Stack with id $stack does not exist" -f .github/actions/apply-cloudformation-stack/match-aws-cli-error.awk "$errors"; then
-            jq -n --arg phase "$PHASE" --arg tag "app-$ARTIFACT_TAG" --arg digest "$DIGEST" '
-              {Phase:$phase, ReleaseTag:$tag, ApiPackageCodeSha256:$digest} |
+            # A later deployment may have replaced $LATEST before a failed-job rerun.
+            arn="arn:aws:lambda:$AWS_REGION:$ACCOUNT:function:eve-yomawari-$PHASE-api"
+            if ! aws lambda get-function-configuration --function-name "$arn" \
+                --query '{deployment:Environment.Variables.YOMAWARI_DEPLOYMENT_ID,digest:CodeSha256,update:LastUpdateStatus}' --output json |
+                jq -e --arg deployment "$DEPLOYMENT_ID" --arg digest "$DIGEST" \
+                  '.deployment == $deployment and .digest == $digest and .update == "Successful"' >/dev/null; then
+              echo "The API function no longer matches this deployment. Run Deploy again from the beginning." >&2
+              exit 1
+            fi
+            jq -n --arg phase "$PHASE" --arg tag "app-$ARTIFACT_TAG" --arg digest "$DIGEST" --arg deployment "$DEPLOYMENT_ID" '
+              {Phase:$phase, DeploymentId:$deployment, ReleaseTag:$tag, ApiPackageCodeSha256:$digest} |
               to_entries | map({ParameterKey:.key, ParameterValue:.value})' >"$RUNNER_TEMP/version-parameters.json"
             printf 'create=true\nstack=%s\nrole=%s\n' "$stack" "$role" >>"$GITHUB_OUTPUT"
           else
@@ -1234,11 +1215,12 @@ jobs:
           if ! jq -e --arg tag "app-$ARTIFACT_TAG" --arg arn "$arn:$qualifier" \
             '.ReleaseTag == $tag and .ApiVersionArn == $arn' <<<"$VERSION_OUTPUTS" >/dev/null ||
             ! aws lambda get-function-configuration --function-name "$arn" --qualifier "$qualifier" \
-              --query '{arn:FunctionArn,version:Version,role:Role,state:State,digest:CodeSha256,ws:Environment.Variables.YOMAWARI_WEBSOCKET_API_ID,envError:Environment.Error}' --output json 2>/dev/null |
-              jq -e --arg arn "$arn:$qualifier" --arg version "$qualifier" --arg runtime "$runtime" --arg digest "$DIGEST" --arg ws "$WS_API_ID" '
+              --query '{arn:FunctionArn,version:Version,role:Role,state:State,digest:CodeSha256,ws:Environment.Variables.YOMAWARI_WEBSOCKET_API_ID,deployment:Environment.Variables.YOMAWARI_DEPLOYMENT_ID,envError:Environment.Error}' --output json 2>/dev/null |
+              jq -e --arg arn "$arn:$qualifier" --arg version "$qualifier" --arg runtime "$runtime" --arg digest "$DIGEST" \
+                --arg ws "$WS_API_ID" --arg deployment "$DEPLOYMENT_ID" '
                 .arn == $arn and .version == $version and .role == $runtime and .state == "Active" and .digest == $digest and
-                .envError == null and (.ws // "") == $ws' >/dev/null; then
-            echo "Qualified Version did not match the package or WebSocket configuration; live alias unchanged. A configuration change requires a new release tag." >&2
+                .envError == null and .ws == $ws and .deployment == $deployment' >/dev/null; then
+            echo "Qualified Version did not match the deployment; live alias unchanged." >&2
             exit 1
           fi
           printf 'number=%s\n' "$qualifier" >>"$GITHUB_OUTPUT"
