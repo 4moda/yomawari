@@ -61,6 +61,8 @@ import {
   EsiTokenUseCase,
 } from "../application/identity/esi-token.usecase";
 import { EVE_SSO_TOKEN, type EveSso } from "../application/identity/eve-sso.port";
+import { CHARACTER_OWNER_REPOSITORY_TOKEN } from "../application/identity/character-owner-repository.port";
+import { ConfirmCharacterOwnerUseCase } from "../application/identity/confirm-character-owner.usecase";
 import { LOGIN_USECASE_TOKEN, LoginUseCase } from "../application/identity/login.usecase";
 import { OWNED_DATA_LIFETIME_TOKEN } from "../application/identity/owned-data-lifetime.port";
 import { SESSION_REPOSITORY_TOKEN } from "../application/identity/session-repository.port";
@@ -163,12 +165,15 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
     useFactory: (c) => {
       const sso = c.resolve(EVE_SSO_TOKEN);
       if (sso === null) return null;
+      const owners = c.resolve(CHARACTER_OWNER_REPOSITORY_TOKEN);
       return new LoginUseCase(
         sso,
         c.resolve(SESSION_REPOSITORY_TOKEN),
         c.resolve(SESSION_SECRETS_TOKEN),
         c.resolve(ESI_TOKEN_USECASE_TOKEN),
         c.resolve(OWNED_DATA_LIFETIME_TOKEN),
+        owners &&
+          new ConfirmCharacterOwnerUseCase(owners, c.resolve(DELETE_SAVED_DATA_USECASE_TOKEN)),
       );
     },
   });
@@ -179,13 +184,18 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(TERMS_USECASE_TOKEN, { useClass: TermsUseCase });
   container.register(TERMS_CONTROLLER_TOKEN, { useClass: TermsController });
   // A new store of a character's own data must be added here, or its deletion is incomplete. The
-  // terms come last: while they are there, the settings and their delete button can be reached.
+  // terms come late: while they are there, the settings and their delete button can be reached. The
+  // owner comes last: while it is there, a new owner's login deletes what a failure left.
   container.register(OWNED_DATA_STORES_TOKEN, {
-    useFactory: (c) => [
-      c.resolve(SETTINGS_REPOSITORY_TOKEN),
-      c.resolve(JUMP_BRIDGE_SET_REPOSITORY_TOKEN),
-      c.resolve(TERMS_ACCEPTANCE_REPOSITORY_TOKEN),
-    ],
+    useFactory: (c) => {
+      const owners = c.resolve(CHARACTER_OWNER_REPOSITORY_TOKEN);
+      return [
+        c.resolve(SETTINGS_REPOSITORY_TOKEN),
+        c.resolve(JUMP_BRIDGE_SET_REPOSITORY_TOKEN),
+        c.resolve(TERMS_ACCEPTANCE_REPOSITORY_TOKEN),
+        ...(owners === null ? [] : [owners]),
+      ];
+    },
   });
   container.register(DELETE_SAVED_DATA_USECASE_TOKEN, { useClass: DeleteSavedDataUseCase });
   container.register(SAVED_DATA_CONTROLLER_TOKEN, { useClass: SavedDataController });

@@ -232,12 +232,14 @@ describe("bootstrapApiLambda", () => {
   it("connects the real Dynamo storage adapters and KMS protector with Phase-separated Lambda requests", async () => {
     const { config, dynamo, kms, rows, token } = fakeStorage();
     vi.spyOn(console, "log").mockImplementation(() => undefined);
-    vi.spyOn(EveSsoClient.prototype, "exchangeCode").mockResolvedValue({
+    const login = {
       characterId: toCharacterId(90000001),
       characterName: "Test Pilot",
+      characterOwnerHash: "synthetic-owner-a",
       scopes: [],
       refreshToken: token,
-    });
+    };
+    const exchange = vi.spyOn(EveSsoClient.prototype, "exchangeCode").mockResolvedValue(login);
     const revoke = vi.spyOn(EveSsoClient.prototype, "revoke").mockResolvedValue(undefined);
     const deps = testDependencies();
     const cloud = (phase: AwsStorageConfig["phase"]) =>
@@ -296,6 +298,7 @@ describe("bootstrapApiLambda", () => {
     // Everything kept for the character ends by itself, and a login puts it off.
     expect(devRows.every((row) => Number(row.ttl?.N) > Date.now() / 1000)).toBe(true);
     expect(devRows.map((row) => row.sk?.S).sort()).toEqual([
+      "CHARACTER_OWNER",
       "JUMP_BRIDGES",
       "SESSION",
       "SESSIONS",
@@ -372,11 +375,39 @@ describe("bootstrapApiLambda", () => {
       expect(Number(ttl?.N)).toBeGreaterThan(Date.now() / 1000 + 364 * 86_400);
       expect(rest).toEqual(before[index]);
     });
+    // After a transfer, the login waits until the previous owner's data and sessions are gone.
+    const meIn = async (cookie: string) =>
+      JSON.parse((await dev(event(AUTH_ME_PATH, { cookies: [cookie] }))).body) as AuthMeResponse;
+    exchange.mockResolvedValue({ ...login, characterOwnerHash: "synthetic-owner-b" });
+    const storage = dynamo.getMockImplementation();
+    if (!storage) throw new Error("Expected the fake DynamoDB");
+    let failing = true;
+    dynamo.mockImplementation((command) => {
+      if (failing && command instanceof DeleteItemCommand && command.input.Key?.sk?.S === "TERMS") {
+        failing = false;
+        return Promise.reject(new Error("private"));
+      }
+      return storage(command);
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await expect(loginCookieFor(dev)).rejects.toThrow();
+    expect(warn.mock.calls.flat().join()).toContain("reason=owner_check_failed");
+    expect((await meIn(again)).session).toBeNull();
+    const newOwner = await loginCookieFor(dev);
+    expect(await meIn(newOwner)).toMatchObject({
+      session: { characterId: 90000001 },
+      acceptedTermsVersion: null,
+    });
+    expect(
+      inDev()
+        .map((id) => rows.get(id)?.sk?.S)
+        .sort(),
+    ).toEqual(["CHARACTER_OWNER", "SESSION", "SESSIONS"]);
     const deletion = await dev(
       event(savedDataPath(90000001), {
         method: "DELETE",
         origin: webOrigin,
-        cookies: [again],
+        cookies: [newOwner],
       }),
     );
     expect(deletion.statusCode).toBe(204);
