@@ -2,16 +2,13 @@ import type { SystemKillDto } from "@yomawari/shared/activity";
 import { X } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { characterPortraitUrl, shipImageUrl } from "../../domain/portrait-url.service";
-import { countByClass, shipClass } from "../../domain/ship-class.service";
+import { countByClass } from "../../domain/ship-class.service";
 import { Button } from "../atoms/button.component";
 import { Heading } from "../atoms/heading.component";
 import { IconButton } from "../atoms/icon-button.component";
-import { PilotName } from "../atoms/pilot-name.component";
-import { ReportImage } from "../atoms/report-image.component";
 import { ShipClassIcon } from "../atoms/ship-class-icon.component";
 import { Text } from "../atoms/text.component";
-import { ZkillLink } from "../atoms/zkill-link.component";
+import { AttackerList } from "./attacker-list.component";
 import styles from "./kill-attackers.module.scss";
 
 /** `peek`: open while the mouse is on the summary. `pinned`: open until closed. */
@@ -65,8 +62,6 @@ export function KillAttackers({ attackers, card, onCardChange, canPeek }: KillAt
       </span>
     );
   }
-  const shipCount = (ship: { readonly shipName: string | null }, n: number) =>
-    t("report.shipCount", { ship: ship.shipName ?? t("report.unknownShip"), count: n });
   const classes = countByClass(ships).slice(0, SHOWN_CLASSES);
   const more = count - classes.reduce((sum, { count }) => sum + count, 0);
 
@@ -79,7 +74,11 @@ export function KillAttackers({ attackers, card, onCardChange, canPeek }: KillAt
         aria-expanded={card !== "closed"}
         aria-label={t("system.kills.attackersSummary", {
           count,
-          ships: ships.map((ship) => shipCount(ship, ship.count)).join(", "),
+          ships: ships
+            .map(({ shipName, count }) =>
+              t("report.shipCount", { ship: shipName ?? t("report.unknownShip"), count }),
+            )
+            .join(", "),
         })}
         onPointerEnter={(event) => {
           if (event.pointerType !== "mouse" || !canPeek || card !== "closed") return;
@@ -140,7 +139,7 @@ export function KillAttackers({ attackers, card, onCardChange, canPeek }: KillAt
         }}
       >
         {card !== "closed" && (
-          <Text as="div" size="medium">
+          <>
             <div className={styles.header}>
               <Heading as="h3" size="group" id={`${id}-heading`}>
                 {t("system.kills.attackers", { count })}
@@ -157,83 +156,10 @@ export function KillAttackers({ attackers, card, onCardChange, canPeek }: KillAt
                 </IconButton>
               )}
             </div>
-            <AttackerRows attackers={attackers} shipCount={shipCount} />
-          </Text>
+            <AttackerList attackers={{ ...attackers, count }} full />
+          </>
         )}
       </div>
     </span>
-  );
-}
-
-/** One row for each listed attacker, the enemies first, then the rest by ship in one line. */
-function AttackerRows({
-  attackers: { playerCount, ships, pilots },
-  shipCount,
-}: {
-  attackers: SystemKillDto["attackers"];
-  shipCount: (ship: { readonly shipName: string | null }, count: number) => string;
-}) {
-  const { t } = useTranslation();
-  const more = playerCount - pilots.length;
-  const rest = ships
-    .map((ship) => ({
-      ship,
-      count: ship.count - pilots.filter((pilot) => pilot.shipTypeId === ship.shipTypeId).length,
-    }))
-    .filter(({ count }) => count > 0);
-
-  return (
-    <>
-      <ul className={styles.rows}>
-        {pilots.map((pilot) => {
-          const ship = pilot.shipName ?? t("report.unknownShip");
-          return (
-            <li key={pilot.characterId} className={styles.row}>
-              <ReportImage
-                src={pilot.shipTypeId === null ? null : shipImageUrl(pilot.shipTypeId, 64)}
-                label={pilot.shipName ?? "?"}
-                alt=""
-              />
-              <ReportImage
-                src={
-                  pilot.characterId === null ? null : characterPortraitUrl(pilot.characterId, 64)
-                }
-                label={pilot.name ?? "?"}
-                alt=""
-              />
-              <ShipClassIcon shipClass={shipClass(pilot.shipGroupId, pilot.shipTypeId)} />
-              <ZkillLink
-                kind="ship"
-                id={pilot.shipTypeId}
-                name={ship}
-                title={ship}
-                className={styles.ship}
-              >
-                {ship}
-              </ZkillLink>
-              <PilotName
-                name={pilot.name}
-                characterId={pilot.characterId}
-                who={pilot}
-                fallback={t("report.unknownPilot")}
-              />
-              {pilot.friendly && (
-                <Text as="span" size="medium" tone="friend">
-                  {t("report.friend")}
-                </Text>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      {more > 0 && (
-        <Text size="small" tone="muted">
-          {t("report.moreAttackers", {
-            count: more,
-            ships: rest.map(({ ship, count }) => shipCount(ship, count)).join(", "),
-          })}
-        </Text>
-      )}
-    </>
   );
 }

@@ -1,0 +1,26 @@
+.block {
+  display: flex;
+  box-sizing: border-box;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 3.25rem;
+  padding: var(--space-1);
+  color: var(--color-on-accent);
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-strong);
+  line-height: 1.1;
+}
+
+.close {
+  background-color: var(--color-danger);
+}
+
+.far {
+  background-color: var(--color-intel);
+}
+
+.number {
+  font-size: var(--font-size-number);
+}

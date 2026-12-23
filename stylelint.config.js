@@ -28,11 +28,6 @@ export default {
   },
   overrides: [
     {
-      // Its new look comes in a change of its own (#569); this goes away with it.
-      files: ["packages/web/src/presentation/molecules/alert-stack.module.scss"],
-      rules: { "declaration-property-value-allowed-list": null },
-    },
-    {
       files: ["packages/web/src/presentation/styles/themes/**/*.scss"],
       rules: { "color-no-hex": null, "color-named": null, "function-disallowed-list": null },
     },

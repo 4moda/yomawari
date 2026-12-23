@@ -1,9 +1,13 @@
+import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CLOSE_JUMPS } from "../../domain/enemy-alert.service";
 import { reportRows, unlisted } from "../../domain/report-rows.service";
 import { Age } from "../atoms/age.component";
+import { IconButton } from "../atoms/icon-button.component";
+import { JumpCount } from "../atoms/jump-count.component";
 import { PilotName } from "../atoms/pilot-name.component";
+import { Text } from "../atoms/text.component";
 import type { EnemyAlert } from "../hooks/use-enemy-alerts.hook";
 import styles from "./alert-stack.module.scss";
 
@@ -60,14 +64,10 @@ function AlertCard({ alert, system, jumps, contactsMissing, onOpen, onDismiss }:
   const shown = rows.slice(0, ROWS_MAX);
   const more = unlisted(side, shown, source === "intel");
   const unknownShip = t("report.unknownShip");
+  const tone = jumps !== null && jumps <= CLOSE_JUMPS ? "close" : "far";
 
   return (
-    <li
-      ref={card}
-      className={styles.card}
-      data-close={jumps !== null && jumps <= CLOSE_JUMPS}
-      data-fading={fading}
-    >
+    <li ref={card} className={`${styles.card ?? ""} ${styles[tone] ?? ""}`} data-fading={fading}>
       <button
         type="button"
         className={styles.body}
@@ -76,49 +76,53 @@ function AlertCard({ alert, system, jumps, contactsMissing, onOpen, onDismiss }:
           onDismiss(id);
         }}
       >
-        <span className={styles.title}>
-          <strong>{system}</strong>
-          {jumps !== null && <span>{t("alert.jumps", { count: jumps })}</span>}
-        </span>
-        {shown.map((row, index) =>
-          row.kind === "pilot" ? (
-            <span key={index} className={styles.pilot}>
-              <PilotName
-                name={row.pilot.name}
-                who={row.pilot}
-                fallback={t("report.unknownPilot")}
-                linked={false}
-              />{" "}
-              <span>{t("alert.ship", { ship: row.pilot.shipName ?? unknownShip })}</span>
+        <JumpCount jumps={jumps} tone={tone} />{" "}
+        <span className={styles.what}>
+          <Text as="span" size="large" strong>
+            {system}
+          </Text>
+          {shown.map((row, index) =>
+            row.kind === "pilot" ? (
+              <Text as="span" key={index}>
+                <span className={styles.pilot}>
+                  <PilotName
+                    name={row.pilot.name}
+                    who={row.pilot}
+                    fallback={t("report.unknownPilot")}
+                    linked={false}
+                  />{" "}
+                  <span>{t("alert.ship", { ship: row.pilot.shipName ?? unknownShip })}</span>
+                </span>
+              </Text>
+            ) : (
+              <Text as="span" key={index}>
+                {t("report.shipCount", {
+                  ship: row.ship.shipName ?? unknownShip,
+                  count: row.count,
+                })}
+              </Text>
+            ),
+          )}
+          {more > 0 && <Text as="span">{t("report.more", { count: more })}</Text>}
+          {shown.length === 0 && more === 0 && <Text as="span">{t("report.numberUnknown")}</Text>}
+          {contactsMissing && <Text as="span">{t("alert.mayBeFriend")}</Text>}
+          <Text as="span" size="small">
+            <span className={styles.source}>
+              <span>{t(source === "intel" ? "report.intelTag" : "feed.kind.killmail")}</span>
+              {notVisible && <span>{t("report.notVisible")}</span>}
+              <Age at={at} />
             </span>
-          ) : (
-            <span key={index}>
-              {t("report.shipCount", {
-                ship: row.ship.shipName ?? unknownShip,
-                count: row.count,
-              })}
-            </span>
-          ),
-        )}
-        {more > 0 && <span>{t("report.more", { count: more })}</span>}
-        {shown.length === 0 && more === 0 && <span>{t("report.numberUnknown")}</span>}
-        {contactsMissing && <span>{t("alert.mayBeFriend")}</span>}
-        <span className={styles.source}>
-          <span>{t(source === "intel" ? "report.intelTag" : "feed.kind.killmail")}</span>
-          {notVisible && <span>{t("report.notVisible")}</span>}
-          <Age at={at} />
+          </Text>
         </span>
       </button>
-      <button
-        type="button"
-        className={styles.close}
-        aria-label={t("notice.dismiss")}
+      <IconButton
+        label={t("notice.dismiss")}
         onClick={() => {
           onDismiss(id);
         }}
       >
-        ×
-      </button>
+        <X size={16} aria-hidden="true" />
+      </IconButton>
     </li>
   );
 }
@@ -168,7 +172,13 @@ export function AlertStack({
           ))}
         </ul>
       )}
-      {hidden > 0 && <p className={styles.more}>{t("alert.more", { count: hidden })}</p>}
+      {hidden > 0 && (
+        <div className={styles.more}>
+          <Text size="small" tone="muted">
+            {t("alert.more", { count: hidden })}
+          </Text>
+        </div>
+      )}
     </section>
   );
 }

@@ -39,7 +39,7 @@
   position-area: top;
   position-try-fallbacks: flip-block;
   box-sizing: border-box;
-  width: 22rem;
+  width: 24rem;
   max-width: calc(100vw - 2 * var(--space-2));
 
   // One side of the button always has this much room.
@@ -61,25 +61,4 @@
   align-items: center;
   justify-content: space-between;
   min-height: var(--control-height);
-}
-
-.rows {
-  display: grid;
-  gap: var(--space-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.row {
-  display: grid;
-  grid-template-columns: auto auto auto minmax(0, 1fr) minmax(0, 1.4fr) auto;
-  gap: var(--space-1);
-  align-items: center;
-}
-
-.ship {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }

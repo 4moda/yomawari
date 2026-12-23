@@ -165,8 +165,9 @@
   "alert": {
     "label": "Enemy alerts",
     "soundOff": "Sound off — click to enable",
-    "jumps_one": "{{count}} jump",
-    "jumps_other": "{{count}} jumps",
+    "jumps_one": "<number>{{count}}</number> jump",
+    "jumps_other": "<number>{{count}}</number> jumps",
+    "jumpsUnknown": "Distance unknown",
     "ship": "· {{ship}}",
     "more_one": "+{{count}} more alert",
     "more_other": "+{{count}} more alerts",
@@ -439,7 +440,7 @@
     },
     "alertJumps": {
       "label": "Alert distance",
-      "help": "A new enemy report this many jumps away or nearer (through stargates) alerts. Alerts need your location, from your Local log or from EVE’s location API, which can be up to 5 minutes behind.",
+      "help": "A new enemy report this many jumps away or nearer (through stargates) alerts. Alerts need your location, from your Local log or from EVE. From EVE it can be up to 5 minutes late.",
       "option_one": "Within {{count}} jump",
       "option_other": "Within {{count}} jumps"
     },
