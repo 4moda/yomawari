@@ -23,6 +23,14 @@ if (typeof HTMLDialogElement !== "undefined") {
   };
 }
 
+// jsdom has no popovers. Only showing and hiding from code, with the event of the latter.
+if (typeof HTMLElement !== "undefined") {
+  HTMLElement.prototype.showPopover = () => undefined;
+  HTMLElement.prototype.hidePopover = function () {
+    this.dispatchEvent(Object.assign(new Event("toggle"), { newState: "closed" }));
+  };
+}
+
 // Tests that do not exercise animation choose reduced motion explicitly. Other media features
 // keep jsdom's behavior, and the glide tests can opt in to motion with their own clock.
 beforeEach(() => {

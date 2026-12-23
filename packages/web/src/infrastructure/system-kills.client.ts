@@ -1,5 +1,9 @@
 import { createContactList } from "@yomawari/shared/domain/diplomacy/contact-list.entity";
-import { resolveStandingBand } from "@yomawari/shared/domain/diplomacy/standing-resolver.service";
+import type { RecentKillsViewer } from "@yomawari/shared/domain/activity/recent-kills.service";
+import {
+  resolveRelation,
+  resolveStandingBand,
+} from "@yomawari/shared/domain/diplomacy/standing-resolver.service";
 import { SYSTEM_KILLS_MAX, type SystemKillsResponse } from "@yomawari/shared/activity";
 import { z } from "zod";
 import {
@@ -108,6 +112,19 @@ export async function loadViewerStandingFor(
   return { characterId, affiliation, lists, personalized };
 }
 
+/** How the assembly of kills tells the viewer's friends and standings apart. */
+export function toKillsViewer({
+  characterId,
+  affiliation,
+  lists,
+}: Awaited<ReturnType<typeof loadViewerStandingFor>>): RecentKillsViewer {
+  return {
+    characterId: characterId ?? null,
+    relationOf: (who) => resolveRelation(affiliation, lists, who),
+    bandOf: (who) => resolveStandingBand(affiliation, lists, who),
+  };
+}
+
 export async function loadSystemKills(
   fetchFn: typeof fetch,
   systemId: number,
@@ -173,12 +190,7 @@ function projectSystemKills(
   systemId: number,
   saved: z.output<typeof history> | null,
   live: z.output<typeof latest> | null,
-  {
-    characterId,
-    affiliation,
-    lists,
-    personalized,
-  }: Awaited<ReturnType<typeof loadViewerStandingFor>>,
+  viewer: Awaited<ReturnType<typeof loadViewerStandingFor>>,
 ): SystemKillsResponse {
   const entries = [
     ...(saved?.killmails ?? []),
@@ -189,10 +201,7 @@ function projectSystemKills(
     entries,
     selectedCatalog(entries, saved?.names ?? {}, live?.names ?? {}),
     selectedCatalog(entries, saved?.tickers ?? {}, live?.tickers ?? {}),
-    (victim) =>
-      victim.characterId === characterId
-        ? "friendly"
-        : resolveStandingBand(affiliation, lists, victim),
+    toKillsViewer(viewer),
   );
   const oldestShown = kills.length < SYSTEM_KILLS_MAX ? undefined : kills.at(-1)?.occurredAt;
   const coverage = live?.coverage;
@@ -212,7 +221,7 @@ function projectSystemKills(
     systemId,
     kills,
     missing,
-    personalized,
+    personalized: viewer.personalized,
     observedAt: live?.generatedAt ?? new Date().toISOString(),
   };
 }

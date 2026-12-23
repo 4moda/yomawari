@@ -384,6 +384,14 @@ function standingOf(viewer: RecentKillsViewer, who: RecentKillParticipantRef): V
     : viewer.bandOf(who);
 }
 
+/** A kill with its player attackers: NPCs are not counted. */
+export function selectedRecord(kill: KillWithPod): SelectedKillRecord {
+  return {
+    kill,
+    players: kill.attackers.filter((who): who is PlayerParticipant => who.characterId !== null),
+  };
+}
+
 /**
  * The kills since `cutoff` with a player on either side, the newest first, each with its player
  * attackers. A pod lost after a ship is one with it (`mergePods`), as new as the pod.
@@ -392,10 +400,7 @@ function recordsOf(kills: readonly Killmail[], cutoff: Date): SelectedKillRecord
   return mergePods(kills)
     .filter((kill) => lastLossAt(kill) >= cutoff)
     .sort((a, b) => lastLossAt(b).getTime() - lastLossAt(a).getTime() || b.id - a.id)
-    .map((kill) => ({
-      kill,
-      players: kill.attackers.filter((who): who is PlayerParticipant => who.characterId !== null),
-    }))
+    .map(selectedRecord)
     .filter(({ kill, players }) => kill.victim.characterId !== null || players.length > 0);
 }
 
@@ -453,7 +458,8 @@ function countByShip(
     .sort((a, b) => b.count - a.count || (a.shipTypeId ?? 0) - (b.shipTypeId ?? 0));
 }
 
-function buildShipGroupLookup(
+/** The ship group of each ship type, as the kills themselves say it. */
+export function buildShipGroupLookup(
   kills: readonly Killmail[],
 ): (shipTypeId: number | null) => number | null {
   const groups = new Map<number, number>();

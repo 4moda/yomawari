@@ -1,17 +1,17 @@
 .dock {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   height: 100%;
-  padding: 0 0 0 8px;
-  font-size: 0.8125rem;
+  padding-inline: var(--space-2);
 }
 
 // The summary wraps; the close button stays at the top right.
 .header {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
 .summary,
@@ -20,29 +20,12 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 16px;
-}
-
-.summary {
-  flex: 1;
-  min-width: 0;
-}
-
-.name {
-  // Focusable for the keyboard's menu.
-  &:focus-visible {
-    outline: 2px solid var(--color-accent);
-    outline-offset: 2px;
-  }
-
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 600;
+  gap: 2px var(--space-4);
 }
 
 .hour,
 .stats {
-  column-gap: 8px;
+  column-gap: var(--space-2);
 }
 
 .stats {
@@ -50,43 +33,11 @@
 
   div {
     display: flex;
-    gap: 4px;
+    gap: var(--space-1);
   }
 
-  dt,
   dd {
     margin: 0;
-  }
-
-  dd {
-    font-weight: 600;
-  }
-}
-
-.muted,
-.note,
-.stats dt {
-  color: var(--color-text-muted);
-}
-
-.link {
-  color: var(--color-accent);
-}
-
-.close {
-  flex: none;
-  border: 1px solid var(--color-text-muted);
-  border-radius: 4px;
-  padding: 0 8px;
-  background-color: var(--color-surface);
-  color: var(--color-text);
-  font: inherit;
-  font-size: 1rem;
-  cursor: pointer;
-
-  &:focus-visible {
-    outline: 2px solid var(--color-accent);
-    outline-offset: 2px;
   }
 }
 
@@ -95,8 +46,4 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-}
-
-.note {
-  margin: 0;
 }

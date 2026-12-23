@@ -4,9 +4,17 @@ import {
 } from "@yomawari/shared/domain/activity/killmail.entity";
 import { lastLossAt, mergePods } from "@yomawari/shared/domain/activity/pod-merge.service";
 import {
+  buildShipGroupLookup,
+  classifyRecentKills,
+  DEFAULT_RECENT_KILLS_LIMITS,
+  materializeRecentKills,
+  selectedRecord,
+  type RecentKillsViewer,
+} from "@yomawari/shared/domain/activity/recent-kills.service";
+import {
+  SYSTEM_KILL_ATTACKERS_MAX,
   SYSTEM_KILLS_MAX,
   type SystemKillDto,
-  type VictimStandingDto,
 } from "@yomawari/shared/activity";
 
 export type PublishedKill = Omit<KillmailInput, "occurredAt" | "sequence"> & {
@@ -27,13 +35,16 @@ export function newerPublishedKill(entry: PublishedKill, previous: PublishedKill
   return entry.sequence > previous.sequence;
 }
 
-/** Assemble a system's file entries, preferring the most recently published copy of each id. */
+/**
+ * Assemble a system's file entries, preferring the most recently published copy of each id. Unlike
+ * the reports' records, kills without any player are in it.
+ */
 export function assembleSystemKills(
   systemId: number,
   entries: readonly PublishedKill[],
   names: Readonly<Record<string, string>>,
   tickers: Readonly<Record<string, string>>,
-  standing: (victim: KillmailInput["victim"]) => VictimStandingDto,
+  viewer: RecentKillsViewer,
 ): SystemKillDto[] {
   const byId = new Map<number, PublishedKill>();
   for (const entry of entries) {
@@ -41,31 +52,39 @@ export function assembleSystemKills(
     const previous = byId.get(entry.id);
     if (previous === undefined || newerPublishedKill(entry, previous)) byId.set(entry.id, entry);
   }
-  const name = (id: number | null) => (id === null ? null : (names[String(id)] ?? null));
-  return mergePods(
+  const kills = mergePods(
     [...byId.values()].map((entry) =>
       createKillmail({ ...entry, occurredAt: new Date(entry.occurredAt) }),
     ),
   )
     .sort((a, b) => lastLossAt(b).getTime() - lastLossAt(a).getTime())
-    .slice(0, SYSTEM_KILLS_MAX)
-    .map(({ id, occurredAt, victim, attackers, totalValue, pod }) => ({
-      killmailId: id,
-      occurredAt: occurredAt.toISOString(),
-      victimShipTypeId: victim.shipTypeId,
-      victimShipName: name(victim.shipTypeId),
-      victimCharacterId: victim.characterId,
-      victimName: name(victim.characterId),
-      victimCorporationId: victim.corporationId,
-      victimCorporationName: name(victim.corporationId),
-      victimAllianceId: victim.allianceId,
-      victimAllianceName: name(victim.allianceId),
-      victimTicker: tickers[String(victim.allianceId ?? victim.corporationId ?? 0)] ?? null,
-      victimStanding: standing(victim),
-      attackerShipTypeId: attackers[0]?.shipTypeId ?? null,
-      attackerShipName: name(attackers[0]?.shipTypeId ?? null),
-      attackerCount: attackers.length,
-      totalValue,
-      pod: pod === null ? null : { ...pod, occurredAt: pod.occurredAt.toISOString() },
-    }));
+    .slice(0, SYSTEM_KILLS_MAX);
+  const classified = classifyRecentKills(
+    {
+      systems: [],
+      records: kills.map(selectedRecord),
+      truncated: false,
+      recordsTruncated: false,
+    },
+    viewer,
+    { ...DEFAULT_RECENT_KILLS_LIMITS, maxAttackers: SYSTEM_KILL_ATTACKERS_MAX },
+  );
+  const { records } = materializeRecentKills(classified, viewer, {
+    nameOf: (id) => (id === null ? null : (names[String(id)] ?? null)),
+    tickerOf: (who) => tickers[String(who.allianceId ?? who.corporationId ?? 0)] ?? null,
+    shipGroupOf: buildShipGroupLookup(kills),
+  });
+  const valueOf = new Map(kills.map(({ id, totalValue }) => [id, totalValue]));
+  return records.map(({ attackers, pod, occurredAt, ...record }) => ({
+    ...record,
+    occurredAt: occurredAt.toISOString(),
+    pod: pod && { ...pod, occurredAt: pod.occurredAt.toISOString() },
+    attackers: {
+      playerCount: attackers.playerCount,
+      friendlyCount: attackers.friendlyCount,
+      ships: attackers.ships,
+      pilots: attackers.pilots,
+    },
+    totalValue: valueOf.get(record.killmailId) ?? 0,
+  }));
 }
