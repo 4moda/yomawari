@@ -12,6 +12,10 @@ Parameters:
   ApiPackageS3Key:
     Type: String
     AllowedPattern: '^yomawari/releases/[A-Za-z0-9][A-Za-z0-9._-]*/api\.zip$'
+  DeploymentId:
+    Type: String
+    AllowedPattern: "^[0-9]{1,20}-[0-9]{1,20}$"
+    Description: GitHub Actions run ID and attempt; changes for each deployment.
   CodeSha256:
     Type: String
     Description: Base64 digest of the verified ZIP, checked by Lambda on version publication.
@@ -46,6 +50,7 @@ Resources:
       Environment:
         Variables:
           YOMAWARI_PHASE: !Ref Phase
+          YOMAWARI_DEPLOYMENT_ID: !Ref DeploymentId
       Timeout: 15
       MemorySize: 256
       ReservedConcurrentExecutions: !FindInMap [ReservedConcurrency, !Ref "AWS::Region", !Ref Phase]
@@ -58,6 +63,7 @@ Resources:
     Properties:
       FunctionName: !Ref Function
       CodeSha256: !Ref CodeSha256
+      Description: !Ref DeploymentId
   Live:
     Type: AWS::Lambda::Alias
     Properties:
