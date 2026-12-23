@@ -102,16 +102,22 @@ async function initialize(env: Env, createClients: (region: string) => ApiAwsCli
   // The bucket belongs to the account of the session key.
   const account = sessionKeyArn.split(":")[4] ?? "";
   const files = new S3StaticDataRepository(phase, account, clients.s3);
+  const begun = performance.now();
+  let mapRead = begun;
   const [starMap, version] = await Promise.all([
     readPublished(
       files,
       "universe.json",
-      (json) => loadStarMap(parseUniverseFile(json)),
+      (json) => {
+        mapRead = performance.now();
+        return loadStarMap(parseUniverseFile(json));
+      },
       loadPackagedMap,
     ),
     loadRelease(),
   ]);
-  return bootstrapApiLambda(env, {
+  const mapBuilt = performance.now();
+  const handler = await bootstrapApiLambda(env, {
     starMap,
     version,
     registerStorage,
@@ -125,6 +131,12 @@ async function initialize(env: Env, createClients: (region: string) => ApiAwsCli
     socketIndex: clients.dynamo,
     fileCookies: createAwsFileCookies({ phase, webOrigin }, clients.ssm),
   });
+  // Where the first request's wait goes: reading the map, building it, and everything after.
+  const ms = (from: number, to: number) => String(Math.round(to - from));
+  console.info(
+    `API started (event=api_started, mapReadMs=${ms(begun, mapRead)}, mapBuildMs=${ms(mapRead, mapBuilt)}, restMs=${ms(mapBuilt, performance.now())})`,
+  );
+  return handler;
 }
 
 function required(env: Env, key: string): string {
