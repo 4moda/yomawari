@@ -51,8 +51,8 @@
 
   nav {
     gap: clamp(16px, 3vw, 44px);
-    font-size: 0.94rem;
-    font-weight: 500;
+    font-size: var(--font-size-body);
+    font-weight: var(--font-weight-strong);
   }
 
   a:hover {
@@ -61,7 +61,7 @@
 }
 
 .title {
-  font-size: 1.4rem;
+  font-size: var(--font-size-title);
   letter-spacing: -0.04em;
   margin: 0;
 }
@@ -70,6 +70,8 @@
   padding: clamp(50px, 5vw, 86px) 0 56px;
 
   h2 {
+    // The one big title, larger than anything in the app.
+    // stylelint-disable-next-line declaration-property-value-allowed-list
     font-size: clamp(2.5rem, 5.7vw, 5.4rem);
     line-height: 1.03;
     letter-spacing: -0.055em;
@@ -83,16 +85,16 @@
 
   > p {
     max-width: 29em;
-    font-size: clamp(1rem, 1.4vw, 1.2rem);
+    font-size: var(--font-size-heading);
     text-wrap: pretty;
   }
 }
 
 .category {
   color: var(--color-orbit);
-  font:
-    600 0.8rem Consolas,
-    monospace;
+  font-family: Consolas, monospace;
+  font-size: var(--font-size-medium);
+  font-weight: var(--font-weight-strong);
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
@@ -109,7 +111,7 @@
     color: var(--color-space);
     background: var(--color-orbit);
     border-radius: 7px;
-    font-weight: 650;
+    font-weight: var(--font-weight-strong);
 
     &:hover {
       background: var(--color-orbit-hover);
@@ -130,7 +132,7 @@
   align-items: center;
   gap: 6px;
   color: var(--color-orbit-muted);
-  font-size: 0.9rem;
+  font-size: var(--font-size-body);
 
   svg {
     transform: rotate(-45deg);
@@ -147,7 +149,7 @@
   align-items: center;
   gap: 10px;
   margin-top: 16px;
-  font-size: 0.9rem;
+  font-size: var(--font-size-body);
   cursor: pointer;
   width: fit-content;
 
@@ -165,7 +167,7 @@
   flex-wrap: wrap;
   gap: 10px 24px;
   margin-top: 18px;
-  font-size: 0.875rem;
+  font-size: var(--font-size-body);
 
   div {
     display: flex;
@@ -181,7 +183,7 @@
 .preview {
   margin: 0;
   text-align: center;
-  font-size: 0.875rem;
+  font-size: var(--font-size-body);
   color: var(--color-orbit-muted);
 
   a {
@@ -224,7 +226,7 @@
   }
 
   h2 {
-    font-size: 1.35rem;
+    font-size: var(--font-size-title);
     margin: 14px 0 8px;
   }
 }
@@ -234,7 +236,7 @@
   padding-top: 24px;
 
   h2 {
-    font-size: 2rem;
+    font-size: var(--font-size-title);
   }
 
   details {
@@ -243,8 +245,8 @@
 
   summary {
     cursor: pointer;
-    font-size: 1.1rem;
-    font-weight: 600;
+    font-size: var(--font-size-heading);
+    font-weight: var(--font-weight-strong);
     padding: 20px 0;
   }
 
@@ -270,12 +272,12 @@
     padding: 16px 0;
 
     nav {
-      font-size: 0.85rem;
+      font-size: var(--font-size-medium);
     }
   }
 
   .category {
-    font-size: 0.66rem;
+    font-size: var(--font-size-small);
     letter-spacing: 0.06em;
   }
 

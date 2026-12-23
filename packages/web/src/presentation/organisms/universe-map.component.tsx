@@ -26,13 +26,12 @@ import { ZOOM_STEP } from "../../domain/map-input.service";
 import type { RosterBridgeWarning } from "../../domain/roster-ansiblex.service";
 import { placeReports } from "../../domain/report-layout.service";
 import { ageMinutes, type KillRecord, newestEnemies, type Report } from "../../domain/report.value";
-import { FollowToggle } from "../atoms/follow-toggle.component";
 import { LocationNote } from "../atoms/location-note.component";
 import { type Pilot, PilotMarker } from "../atoms/pilot-marker.component";
+import { Text } from "../atoms/text.component";
 import { TargetMarker, type TargetMarkerHandle } from "../atoms/target-marker.component";
-import { RefreshLocation } from "../atoms/refresh-location.component";
-import { ZoomControls } from "../atoms/zoom-controls.component";
 import { ReportCard } from "../molecules/report-card.component";
+import { MapControls } from "../molecules/map-controls.component";
 import { ReportMarker } from "../molecules/report-marker.component";
 import { SystemMenu } from "../molecules/system-menu.component";
 import type { SystemMenuActions } from "../hooks/use-game-client.hook";
@@ -148,16 +147,16 @@ export function UniverseMap({ universe, ...props }: UniverseMapProps) {
 
   if (universe.status === "loading") {
     return (
-      <p className={styles.message} role="status">
+      <Text tone="muted" role="status">
         {t("universe.loading")}
-      </p>
+      </Text>
     );
   }
   if (universe.status === "error") {
     return (
-      <p className={styles.message} role="alert">
+      <Text tone="danger" role="alert">
         {t("universe.failed")}
-      </p>
+      </Text>
     );
   }
   return <UniverseSvg universe={universe.value} {...props} />;
@@ -525,7 +524,7 @@ function UniverseSvg({
     <div ref={frameRef} className={styles.frame}>
       <div className={styles.buttons}>
         {search}
-        <ZoomControls
+        <MapControls
           onZoomIn={() => {
             zoomByButton(ZOOM_STEP);
           }}
@@ -533,11 +532,10 @@ function UniverseSvg({
             zoomByButton(1 / ZOOM_STEP);
           }}
           onReset={resetView}
+          following={following}
+          onFollowingChange={playerId === null ? undefined : onFollowingChange}
+          onRefreshLocation={onRefreshLocation}
         />
-        {playerId !== null && onFollowingChange !== undefined && (
-          <FollowToggle following={following} onChange={onFollowingChange} />
-        )}
-        {onRefreshLocation !== undefined && <RefreshLocation onRefresh={onRefreshLocation} />}
       </div>
       {/* The markers' text: the map is one picture, so it is said beside it. */}
       {marked.map(({ pilot, system }) => (

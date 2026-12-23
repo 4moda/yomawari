@@ -2,7 +2,7 @@ import { AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import type { CommandNotice } from "../hooks/use-game-client.hook";
-import styles from "./command-notices.module.scss";
+import { Notice } from "./notice.component";
 
 /** How long a success stays. A failure stays until it is closed. */
 export const DONE_NOTICE_MS = 5_000;
@@ -12,7 +12,7 @@ interface CommandNoticesProps {
   onDismiss: (serial: number) => void;
 }
 
-function Notice({
+function CommandNoticeLine({
   notice,
   onDismiss,
 }: {
@@ -41,36 +41,26 @@ function Notice({
       : t(`command.${command}.${done ? "done" : "failed"}`, { system: systemName });
 
   return (
-    <div
-      className={`${styles.notice ?? ""} ${done ? "" : (styles.failed ?? "")}`}
-      role={done ? "status" : "alert"}
+    <Notice
+      tone={done ? "ok" : "danger"}
+      onDismiss={() => {
+        onDismiss(serial);
+      }}
     >
-      <span>
-        {characterName === null ? what : t("command.of", { name: characterName, what })}
-        {logInAgain && (
-          <>
-            {" "}
-            <a href={AUTH_LOGIN_PATH}>{t("location.logInAgain")}</a>
-          </>
-        )}
-      </span>
-      <button
-        type="button"
-        className={styles.close}
-        aria-label={t("notice.dismiss")}
-        onClick={() => {
-          onDismiss(serial);
-        }}
-      >
-        ×
-      </button>
-    </div>
+      {characterName === null ? what : t("command.of", { name: characterName, what })}
+      {logInAgain && (
+        <>
+          {" "}
+          <a href={AUTH_LOGIN_PATH}>{t("location.logInAgain")}</a>
+        </>
+      )}
+    </Notice>
   );
 }
 
 /** What came of the system menu's commands, one line per character. */
 export function CommandNotices({ notices, onDismiss }: CommandNoticesProps) {
   return notices.map((notice) => (
-    <Notice key={notice.serial} notice={notice} onDismiss={onDismiss} />
+    <CommandNoticeLine key={notice.serial} notice={notice} onDismiss={onDismiss} />
   ));
 }

@@ -2,11 +2,11 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import copy from "../../locales/en/terms.json";
 import { Button } from "../atoms/button.component";
+import { Heading } from "../atoms/heading.component";
 import { HomeLink } from "../atoms/home-link.component";
 import { Text } from "../atoms/text.component";
 import { TermsDialog } from "../organisms/terms-dialog.component";
 import { AppShellTemplate } from "../templates/app-shell.template";
-import styles from "./terms.module.scss";
 
 interface TermsPageProps {
   /** Both resolve to whether the server did it; the page is replaced when it did. */
@@ -34,9 +34,9 @@ export function TermsPage({ onAccept, onLogOut }: TermsPageProps) {
   return (
     <AppShellTemplate
       header={
-        <h1 tabIndex={-1} className={styles.title}>
+        <Heading as="h1" size="title" tabIndex={-1}>
           <HomeLink>{t("app.title")}</HomeLink>
-        </h1>
+        </Heading>
       }
     >
       <TermsDialog

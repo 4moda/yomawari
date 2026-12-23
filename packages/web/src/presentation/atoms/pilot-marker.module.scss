@@ -22,16 +22,16 @@
 
 .initial {
   fill: var(--color-text);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-strong);
   text-anchor: middle;
 }
 
 // A dark halo (stroke painted under the fill) keeps the name readable over dots and lines.
 .name {
   fill: var(--color-text);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-strong);
   stroke: var(--color-bg);
   stroke-width: 3px;
   stroke-linejoin: round;

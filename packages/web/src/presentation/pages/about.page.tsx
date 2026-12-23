@@ -1,4 +1,6 @@
 import { Trans, useTranslation } from "react-i18next";
+import { Heading } from "../atoms/heading.component";
+import { Text } from "../atoms/text.component";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import { useUniverse } from "../hooks/use-universe.hook";
 import { TermsText } from "../organisms/terms-text.component";
@@ -24,36 +26,44 @@ export function AboutPage() {
       header={
         <>
           {/* Takes the focus when the page opens (tabindex -1: from code only). */}
-          <h1 className={styles.title} tabIndex={-1}>
+          <Heading as="h1" size="title" tabIndex={-1}>
             {t("about.title")}
-          </h1>
-          <a className={styles.link} href={PAGE_HASH.intel}>
-            {t("about.back")}
-          </a>
+          </Heading>
+          <Text as="span">
+            <a href={PAGE_HASH.intel}>{t("about.back")}</a>
+          </Text>
         </>
       }
     >
       <div className={styles.text}>
-        <p>{t("about.summary")}</p>
-        <h2 className={styles.heading}>{t("about.eveHeading")}</h2>
-        <p>
-          <Trans i18nKey="about.license" components={{ license: <a href={LICENSE_URL} /> }} />
-        </p>
-        {universe.status === "ok" && (
-          <p>{t("about.mapData", { build: String(universe.value.sde.buildNumber) })}</p>
-        )}
-        <p>
-          <Trans i18nKey="about.killmails" components={{ zkill: <a href={ZKILLBOARD_URL} /> }} />
-        </p>
-        <h2 className={styles.heading}>{t("about.openSourceHeading")}</h2>
-        <p>
-          <Trans
-            i18nKey="about.openSource"
-            components={{ list: <a href={THIRD_PARTY_LICENSES_URL} /> }}
-          />
-        </p>
+        <Text>{t("about.summary")}</Text>
+        <section className={styles.section}>
+          <Heading as="h2" size="section">
+            {t("about.eveHeading")}
+          </Heading>
+          <Text>
+            <Trans i18nKey="about.license" components={{ license: <a href={LICENSE_URL} /> }} />
+          </Text>
+          {universe.status === "ok" && (
+            <Text>{t("about.mapData", { build: String(universe.value.sde.buildNumber) })}</Text>
+          )}
+          <Text>
+            <Trans i18nKey="about.killmails" components={{ zkill: <a href={ZKILLBOARD_URL} /> }} />
+          </Text>
+        </section>
+        <section className={styles.section}>
+          <Heading as="h2" size="section">
+            {t("about.openSourceHeading")}
+          </Heading>
+          <Text>
+            <Trans
+              i18nKey="about.openSource"
+              components={{ list: <a href={THIRD_PARTY_LICENSES_URL} /> }}
+            />
+          </Text>
+        </section>
+        <TermsText />
       </div>
-      <TermsText />
     </AppShellTemplate>
   );
 }

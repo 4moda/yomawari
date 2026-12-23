@@ -27,8 +27,8 @@
 
   text {
     fill: var(--color-bg);
-    font-size: 13px;
-    font-weight: 700;
+    font-size: var(--font-size-medium);
+    font-weight: var(--font-weight-strong);
     text-anchor: middle;
   }
 }

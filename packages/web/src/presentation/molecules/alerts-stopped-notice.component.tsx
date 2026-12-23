@@ -1,6 +1,6 @@
 import { AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
 import { useTranslation } from "react-i18next";
-import styles from "./alerts-stopped-notice.module.scss";
+import { Notice } from "./notice.component";
 
 interface AlertsStoppedNoticeProps {
   readonly onDismiss: () => void;
@@ -13,23 +13,9 @@ export function AlertsStoppedNotice({ onDismiss, withLogin = false }: AlertsStop
   const { t } = useTranslation();
 
   return (
-    <div className={styles.notice} role="alert">
-      <span>
-        {t("alert.sessionEnded")}{" "}
-        {withLogin && (
-          <a className={styles.link} href={AUTH_LOGIN_PATH}>
-            {t("location.logInAgain")}
-          </a>
-        )}
-      </span>
-      <button
-        type="button"
-        className={styles.close}
-        aria-label={t("notice.dismiss")}
-        onClick={onDismiss}
-      >
-        ×
-      </button>
-    </div>
+    <Notice tone="danger" strong onDismiss={onDismiss}>
+      {t("alert.sessionEnded")}{" "}
+      {withLogin && <a href={AUTH_LOGIN_PATH}>{t("location.logInAgain")}</a>}
+    </Notice>
   );
 }

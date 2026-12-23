@@ -12,13 +12,13 @@
   position: relative;
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
+  gap: var(--space-4);
   align-items: center;
 
   // A minimum height, so the page does not move when the login or a message changes the header.
   box-sizing: border-box;
   min-height: 57px;
-  padding: 12px 24px;
+  padding: var(--space-3) var(--space-6);
   background-color: var(--color-surface);
 }
 
@@ -27,7 +27,7 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  padding: 24px;
+  padding: var(--space-6);
   overflow: auto;
 }
 

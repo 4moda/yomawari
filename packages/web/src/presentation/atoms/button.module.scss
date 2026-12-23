@@ -1,6 +1,7 @@
 .normal,
 .primary,
 .danger,
+.warning,
 .quiet {
   box-sizing: border-box;
   display: inline-flex;
@@ -43,6 +44,11 @@
 .danger {
   border-color: var(--color-danger);
   color: var(--color-danger-text);
+}
+
+.warning {
+  border-color: var(--color-warning);
+  color: var(--color-warning);
 }
 
 .quiet {

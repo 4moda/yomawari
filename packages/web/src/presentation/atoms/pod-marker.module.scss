@@ -1,8 +1,8 @@
 .pod {
   flex: none;
   color: var(--color-text-muted);
-  font-size: 0.6875rem;
-  font-weight: 400;
+  font-size: var(--font-size-small);
+  font-weight: normal;
   white-space: nowrap;
   text-decoration: none;
 }

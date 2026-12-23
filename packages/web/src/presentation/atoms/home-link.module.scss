@@ -1,12 +1,20 @@
 .home {
   display: inline-flex;
+  gap: var(--space-2);
   align-items: center;
-  gap: inherit;
+
+  // Keep the header in a single row at compact desktop widths.
+  @media (width < 900px) {
+    gap: var(--space-1);
+  }
+}
+
+.link {
   color: inherit;
   text-decoration: none;
 
   svg {
-    margin-left: 4px;
+    margin-inline-start: var(--space-1);
     color: var(--color-accent);
   }
 

@@ -1,6 +1,8 @@
 import { Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ButtonGroup } from "../atoms/button-group.component";
+import { IconButton } from "../atoms/icon-button.component";
 import styles from "./map-search.module.scss";
 import { SystemSearch, type SystemSearchProps } from "./system-search.component";
 
@@ -72,21 +74,21 @@ export function MapSearch({
         close();
       }}
     >
-      <button
-        ref={button}
-        type="button"
-        className={styles.button}
-        aria-label={t("search.open")}
-        aria-expanded={open}
-        aria-keyshortcuts="/"
-        title={t("search.openHint")}
-        onClick={() => {
-          if (open) close();
-          else setOpen(true);
-        }}
-      >
-        <Search size={18} aria-hidden="true" />
-      </button>
+      <ButtonGroup>
+        <IconButton
+          ref={button}
+          label={t("search.open")}
+          aria-expanded={open}
+          aria-keyshortcuts="/"
+          title={t("search.openHint")}
+          onClick={() => {
+            if (open) close();
+            else setOpen(true);
+          }}
+        >
+          <Search size={18} aria-hidden="true" />
+        </IconButton>
+      </ButtonGroup>
       {open && (
         // The wheel here is for the list, not for the map's zoom (UniverseMap).
         <div ref={panel} className={styles.panel} data-keeps-wheel="">

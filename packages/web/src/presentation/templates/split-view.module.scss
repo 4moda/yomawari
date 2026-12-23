@@ -22,7 +22,7 @@
   &::after {
     content: "";
     width: 1px;
-    background-color: var(--color-text-muted);
+    background-color: var(--color-line);
   }
 
   &:focus-visible {
@@ -64,7 +64,7 @@
   box-sizing: border-box;
   height: 100%;
   min-width: 0;
-  padding: 8px 8px 8px 0;
+  padding: var(--space-2) var(--space-2) var(--space-2) 0;
 }
 
 .aside,
@@ -91,6 +91,6 @@
 
   // Stacked, the separator is above the panel instead.
   .side {
-    padding: 0 8px 8px;
+    padding: 0 var(--space-2) var(--space-2);
   }
 }

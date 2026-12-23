@@ -11,8 +11,18 @@
   color: var(--color-text);
   cursor: pointer;
 
-  &:hover {
+  &:hover,
+  &[aria-expanded="true"] {
     background-color: var(--color-raised);
+  }
+
+  &[aria-pressed="true"] {
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+
+    &:hover {
+      background-color: var(--color-accent-hover);
+    }
   }
 
   &:focus-visible {

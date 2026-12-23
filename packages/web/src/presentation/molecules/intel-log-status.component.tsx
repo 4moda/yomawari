@@ -24,7 +24,8 @@ export function IntelLogStatus({
     return (
       <div className={styles.status}>
         <Button
-          variant="primary"
+          // The header has no main action of its own.
+          variant={detailed ? "primary" : "normal"}
           title={detailed ? undefined : t("intelLogs.resumeHint")}
           onClick={() => void allowReading()}
         >

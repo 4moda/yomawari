@@ -223,6 +223,7 @@
     }
   },
   "location": {
+    "label": "My location",
     "here": "{{name}} is in {{system}}.",
     "follow": "Follow my location",
     "refresh": "Refresh location",
