@@ -1,7 +1,7 @@
 export const FEED_AFTER_MISS_MS = 6_000;
 const MINUTE_MS = 60 * 1000;
-/** Between requests: 2 a second. R2Z2 allows one IP address 15. */
-export const FEED_REQUEST_GAP_MS = 500;
+/** Between requests: 10 a second. R2Z2 allows one IP address 15. */
+export const FEED_REQUEST_GAP_MS = 100;
 /**
  * Before asking again for a file that was not there; R2Z2 asks for at least 6 seconds. At most 5
  * 404s a minute, well below the 11 that R2Z2 names.

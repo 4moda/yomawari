@@ -4,6 +4,7 @@ import { FeedSourceError, type FeedPosition, type FeedState } from "./killmail-f
 import { PrepareKillmailFiles } from "./prepare-killmail-files.usecase";
 import {
   FEED_BLOCKED_WAIT_MS,
+  FEED_REQUEST_GAP_MS,
   FEED_RETENTION_MS,
   FEED_SEQUENCE_GAP_MS,
   RunKillmailFeed,
@@ -304,7 +305,7 @@ describe("RunKillmailFeed", () => {
 
     // Restart sees checkHead=true, respects sequence cooldown, and backfills instead.
     const restarted = new RunKillmailFeed(source, state, { publish: vi.fn() }, () => new Date(now));
-    await expect(restarted.step()).resolves.toBe(500);
+    await expect(restarted.step()).resolves.toBe(FEED_REQUEST_GAP_MS);
     expect(source.readSequence).toHaveBeenCalledTimes(2);
     expect(source.readFile).toHaveBeenLastCalledWith(99);
   });
