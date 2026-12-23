@@ -298,7 +298,18 @@ test("fake SSO uses the permitted Local log privately and falls back when it can
   await move("New Caldari", 90000001);
   await expect(page.getByText("Test Pilot is in New Caldari.")).toBeAttached();
   expect(esiCalls).toBe(localEsiCalls);
+  // The dock shows the ringed system, also when the location comes from the Local log.
+  await expect(dock).toContainText("New Caldari");
+  // After looking at another system, switching following on again brings both back.
+  const follow = page.getByRole("button", { name: "Follow my location" });
+  await follow.click();
+  await expect(dock).toContainText("New Caldari");
+  const jita = await map.getByText("Jita", { exact: true }).boundingBox();
+  if (jita === null) throw new Error("Jita is not drawn");
+  await page.mouse.click(jita.x + jita.width / 2, jita.y - 4); // its dot, just above the name
   await expect(dock).toContainText("Jita");
+  await follow.click();
+  await expect(dock).toContainText("New Caldari");
   expect(await savedMap()).toBe(originalView);
   const saved = await page.evaluate(() =>
     Object.keys(localStorage)
@@ -341,7 +352,11 @@ test("fake SSO uses the permitted Local log privately and falls back when it can
   before = esiCalls;
   await page.clock.fastForward(302_000);
   expect(esiCalls).toBe(before);
-  for (const output of [requests.join("\n"), consoleMessages.join("\n")]) {
+  // The open dock reads the public kill file of each system it shows, as for a clicked one.
+  const others = requests.filter(
+    (url) => !/\/killmails\/v1\/systems\/\d+\/history\.json$/.test(url),
+  );
+  for (const output of [others.join("\n"), consoleMessages.join("\n")]) {
     expect(decodeURIComponent(output)).not.toMatch(
       /local-privacy-probe-73f4|Channel changed to Local|New Caldari|Perimeter|30000144|30000145/,
     );

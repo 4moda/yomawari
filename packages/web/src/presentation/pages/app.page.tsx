@@ -62,8 +62,10 @@ interface AppPageProps {
 export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: AppPageProps) {
   const { t } = useTranslation();
   const [text, setText] = useState("");
-  // The selected system, ringed on the map (a click, a search pick or following); null for none.
-  const [selection, setSelection] = useState<{ id: number; fromLocal: boolean } | null>(null);
+  // The selected system (a click, a search pick or following), ringed on the map and shown in the
+  // dock; null for none.
+  const [selected, setSelected] = useState<number | null>(null);
+  // The last one the user chose, to go back to when the followed location gets lost.
   const [picked, setPicked] = useState<number | null>(null);
   // A search pick centres the map on the system (a new object each time, so the same one again too).
   const [found, setFound] = useState<{ id: number } | null>(null);
@@ -108,7 +110,6 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
   });
   const player = location.location;
   const fromLocal = player.status === "located" && player.source === "local";
-  const selected = selection?.fromLocal && !fromLocal ? picked : (selection?.id ?? null);
   // Nothing can alert until a new login: then nothing is asked for behind the game, and there is
   // no sound to enable.
   const noAlerts = player.status === "sessionEnded" || player.status === "scopeMissing";
@@ -146,16 +147,11 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
   // changes and when following is switched on. A click or a search pick stands until the next of
   // these. Set while rendering, not in an effect (react.dev: "You might not need an effect").
   const followedId = following && player.status === "located" ? player.systemId : null;
-  const [lastFollowed, setLastFollowed] = useState({ id: followedId, local: fromLocal });
-  if (followedId !== lastFollowed.id || fromLocal !== lastFollowed.local) {
-    setLastFollowed({ id: followedId, local: fromLocal });
-    if (followedId !== null) setSelection({ id: followedId, fromLocal });
-    else if (
-      selection?.fromLocal ||
-      (player.status !== "located" && selected === lastFollowed.id)
-    ) {
-      setSelection(picked === null ? null : { id: picked, fromLocal: false });
-    }
+  const [lastFollowedId, setLastFollowedId] = useState(followedId);
+  if (followedId !== lastFollowedId) {
+    setLastFollowedId(followedId);
+    if (followedId !== null) setSelected(followedId);
+    else if (player.status !== "located" && selected === lastFollowedId) setSelected(picked);
   }
   // Who is marked on the map: for now only the logged-in character.
   const character =
@@ -200,20 +196,18 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
     },
     soundOn ? sound : null,
   );
-  // Updating the dock fetches system history. A Local move only updates the map.
-  const dockSystemId = selection?.fromLocal ? picked : selected;
   const selectedSystem = useMemo(() => {
     if (universe.status !== "ok") return null;
     const { systems, regions } = universe.value;
-    const system = systems.find(({ id }) => id === dockSystemId);
+    const system = systems.find(({ id }) => id === selected);
     if (system === undefined) return null;
     return {
       ...system,
       regionName: regions.find(({ id }) => id === system.regionId)?.name ?? null,
     };
-  }, [universe, dockSystemId]);
+  }, [universe, selected]);
   // Who holds the selected system, as far as known: nothing when unheld or not loaded.
-  const relation = dockSystemId !== null ? sovereignty?.relations.get(dockSystemId) : undefined;
+  const relation = selected !== null ? sovereignty?.relations.get(selected) : undefined;
   const held =
     sovereignty !== null && relation !== undefined
       ? sovereignty.personalized
@@ -232,14 +226,14 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
   const goTo = useCallback((system: Pick<UniverseSystem, "id" | "securityBand">) => {
     if (system.securityBand === "wormhole") {
       // J-space is not on the universe map: say so, and leave no ring on another system.
-      setSelection(null);
+      setSelected(null);
       setPicked(null);
       setFound(null);
       setNotice("search.wormhole");
       return;
     }
     show("intel");
-    setSelection({ id: system.id, fromLocal: false });
+    setSelected(system.id);
     setPicked(system.id);
     setFound({ id: system.id });
     setDockOpen(true);
@@ -401,7 +395,7 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
               }
               onPick={(id) => {
                 // The ring moves to the clicked system; the zoom and pan stay where they are.
-                setSelection({ id, fromLocal: false });
+                setSelected(id);
                 setPicked(id);
                 setDockOpen(true);
                 setNotice((previous) => (previous === "search.wormhole" ? null : previous));
