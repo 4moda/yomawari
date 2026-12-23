@@ -1,6 +1,5 @@
-# Match one native AWS CLI diagnostic, including the older unprefixed format.
-# CloudFormation callers supply the exact service message. Lambda's not-found
-# APIs guarantee a code and operation, but do not specify message text.
+# Match one native AWS CLI diagnostic by error code and operation, including
+# the older unprefixed format.
 { sub(/\r$/, "") }
 NR == 1 && $0 == "" { next }
 {
@@ -12,6 +11,6 @@ NR == 1 && $0 == "" { next }
   if (substr(detail, 1, 2) != ": ") exit 1
   actual = substr(detail, 3)
   if (actual !~ /[^[:space:]]/ || actual ~ /[[:cntrl:]]/ ||
-      (message != "" && actual != message) || ++matched != 1) exit 1
+      ++matched != 1) exit 1
 }
 END { if (matched != 1) exit 1 }

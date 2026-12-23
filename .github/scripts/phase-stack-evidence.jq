@@ -12,4 +12,3 @@ def read_stack($name; $account; $role; $tags):
 def param($key): [.Parameters[]? | select(.ParameterKey == $key) | .ParameterValue] | select(length == 1) | .[0];
 def output($key): [.Outputs[]? | select(.OutputKey == $key) | .OutputValue] | select(length == 1) | .[0];
 def phase_tags($phase): { Owner: "eve", Service: "yomawari", Phase: $phase };
-def release_tags: { Owner: "eve", Service: "yomawari" };
