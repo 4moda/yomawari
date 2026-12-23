@@ -296,6 +296,11 @@ function show(
   });
 }
 
+async function logOut() {
+  fireEvent.click(await screen.findByLabelText("Characters: Some Pilot"));
+  fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
+}
+
 /** The map starts two zoom steps in; at 1x one box unit is one pixel, as jsdom does not lay out. */
 async function mapAtOne() {
   const map = await screen.findByRole("img", { name: "Universe map" });
@@ -402,7 +407,10 @@ describe("AppPage", () => {
     );
     const activity = fakeActivity();
     show(universeWithJita, fakeAuth(pilot), fakeJumpBridges(), fakeDiplomacy(), activity, location);
-    await screen.findByRole("link", { name: "Log in again" });
+    const link = await screen.findByRole("link", { name: "Log in again to show your location" });
+    expect(screen.getByRole("banner").contains(link)).toBe(true);
+    expect(link.getAttribute("href")).toBe("/api/auth/login");
+    expect(screen.queryByRole("button", { name: "Refresh location" })).toBeNull();
 
     const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
     fireEvent(document, new Event("visibilitychange"));
@@ -572,12 +580,34 @@ describe("AppPage", () => {
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
   });
 
-  it("links to the about page (with the CCP notice) from the header", () => {
-    show();
+  it("keeps to the title and the account in the header, and refreshes the location from the map", async () => {
+    const location = fakeLocation(true);
+    show(
+      universeWithJita,
+      fakeAuth(pilot),
+      fakeJumpBridges(),
+      fakeDiplomacy(),
+      fakeActivity(),
+      location,
+    );
+    await screen.findByText("Some Pilot is in Perimeter.");
+    const refresh = screen.getByRole("button", { name: "Refresh location" });
+    const banner = screen.getByRole("banner");
 
-    const link = screen.getByRole("link", { name: "About and licences" });
-    expect(screen.getByRole("banner").contains(link)).toBe(true);
-    expect(link.getAttribute("href")).toBe("#/about");
+    expect(banner.contains(refresh)).toBe(false);
+    expect(banner.textContent).not.toMatch(/location|about|intel logs|read/i);
+    expect(location.current).toHaveBeenCalledTimes(1);
+    fireEvent.click(refresh);
+    await waitFor(() => {
+      expect(location.current).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("has no location refresh while logged out", async () => {
+    show(universeWithJita);
+    await screen.findByRole("img", { name: "Universe map" });
+
+    expect(screen.queryByRole("button", { name: "Refresh location" })).toBeNull();
   });
 
   it("has only the feed in the panel, and no dock at first", async () => {
@@ -756,7 +786,7 @@ describe("AppPage", () => {
     const auth = fakeAuth(pilot);
     show(universe, auth);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
+    await logOut();
 
     expect(await screen.findByRole("link", { name: "Log in with EVE Online" })).toBeTruthy();
     expect(screen.queryByText("Some Pilot")).toBeNull();
@@ -802,7 +832,7 @@ describe("AppPage", () => {
     auth.logout.mockResolvedValue({ kind: "error", code: "internal" });
     show(universe, auth);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
+    await logOut();
 
     expect(await screen.findByText("Could not log out. Try again.")).toBeTruthy();
     expect(screen.getByText("Some Pilot")).toBeTruthy();
@@ -813,7 +843,7 @@ describe("AppPage", () => {
     const diplomacy = fakeDiplomacy();
     show(universeWithJita, fakeAuth(pilot), fakeJumpBridges(), diplomacy);
     const map = await screen.findByRole("img", { name: "Universe map" });
-    await screen.findByRole("button", { name: "Log out" });
+    await screen.findByLabelText("Characters: Some Pilot");
     expect(diplomacy.sovereignty).not.toHaveBeenCalled();
 
     fireEvent.change(await searchBox(), { target: { value: "jita" } });
@@ -829,7 +859,7 @@ describe("AppPage", () => {
     const diplomacy = fakeDiplomacy();
     show(universeWithJita, fakeAuth(pilot), fakeJumpBridges(), diplomacy);
     await screen.findByRole("img", { name: "Universe map" });
-    await screen.findByRole("button", { name: "Log out" });
+    await screen.findByLabelText("Characters: Some Pilot");
     fireEvent.change(await searchBox(), { target: { value: "jita" } });
     fireEvent.click(await screen.findByRole("button", { name: /^Jita/ }));
     const dock = await screen.findByRole("region", { name: "Selected system" });
@@ -839,7 +869,7 @@ describe("AppPage", () => {
       kind: "ok",
       value: { systems: [{ systemId: 30000142, relation: "neutral" }], personalized: false },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+    await logOut();
 
     expect(await screen.findByText("Sovereignty: claimed")).toBeTruthy();
     expect(screen.queryByText("Sovereignty: friendly")).toBeNull();

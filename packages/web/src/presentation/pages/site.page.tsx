@@ -190,14 +190,9 @@ function LoginScreen({
   return (
     <AppShellTemplate
       header={
-        <>
-          <h1 tabIndex={-1} className={styles.title}>
-            <HomeLink>{t("app.title")}</HomeLink>
-          </h1>
-          <a className={styles.link} href={PAGE_HASH.about}>
-            {t("app.about")}
-          </a>
-        </>
+        <h1 tabIndex={-1} className={styles.title}>
+          <HomeLink>{t("app.title")}</HomeLink>
+        </h1>
       }
     >
       {loginFailed && <p role="alert">{t("auth.failed")}</p>}
@@ -212,6 +207,10 @@ function LoginScreen({
         ) : (
           <p>{t("auth.notConfigured")}</p>
         ))}
+      {/* The CCP notice is there, and the settings that link to it need a login. */}
+      <a className={styles.about} href={PAGE_HASH.about}>
+        {t("app.about")}
+      </a>
     </AppShellTemplate>
   );
 }

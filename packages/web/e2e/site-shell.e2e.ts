@@ -36,12 +36,16 @@ test("the app runs only in the newest tab, and an older one works again after a 
   await expect(other.getByText("Reload this page to use it here")).toBeVisible();
 });
 
-test("the header link opens the about page with the CCP notice and the licences, and back", async ({
+test("the settings open the about page with the CCP notice and the licences, and back", async ({
   page,
 }) => {
   await page.goto("/");
-  await page.getByRole("banner").getByRole("link", { name: "About and licences" }).click();
+  await page.getByRole("banner").getByRole("link", { name: "Settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "General" }).click();
+  await settings.getByRole("link", { name: "About and licences" }).click();
 
+  await expect(settings).toHaveCount(0);
   await expect(page).toHaveURL(/#\/about$/);
   await expect(page).toHaveTitle("About and licences – Intel Deck");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("About and licences");
@@ -97,7 +101,10 @@ test("the favicon and responsive map heading share the Intel Deck mark", async (
   expect(
     await heading.evaluate((element) => element.getBoundingClientRect().right),
   ).toBeLessThanOrEqual(320);
-  await page.getByRole("banner").getByRole("link", { name: "About and licences" }).click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.evaluate(() => {
+    window.location.hash = "/about";
+  });
   await page.getByRole("link", { name: "Back to the map" }).click();
   await expect(heading).toBeFocused();
 

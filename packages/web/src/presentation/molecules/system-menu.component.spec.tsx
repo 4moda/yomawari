@@ -63,6 +63,15 @@ describe("SystemMenu", () => {
     );
   });
 
+  it("takes the end of the long press that opened it, so that nothing under the finger is clicked", () => {
+    open([pilot]);
+
+    // False: the default, the browser's click, was prevented.
+    expect(fireEvent.touchEnd(screen.getByText("trigger"))).toBe(false);
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(fireEvent.touchEnd(screen.getByText("trigger"))).toBe(true);
+  });
+
   it("sends a destination only by the character in the submenu, also when there is one", () => {
     const actions = open([pilot]);
 

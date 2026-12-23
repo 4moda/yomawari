@@ -1,5 +1,5 @@
 import * as ContextMenu from "@radix-ui/react-context-menu";
-import { Fragment, type KeyboardEvent, type ReactElement } from "react";
+import { Fragment, type KeyboardEvent, type ReactElement, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { characterPortraitUrl } from "../../domain/portrait-url.service";
 import { dotlanSystemUrl, zkillboardSystemUrl } from "../../domain/system-links.service";
@@ -40,6 +40,7 @@ function ignoreKeyRepeat(event: KeyboardEvent) {
 export function SystemMenu({ system, actions, onOpenChange, children }: SystemMenuProps) {
   const { t } = useTranslation();
   const narrow = useNarrowWindow();
+  const isOpen = useRef(false);
   // On a narrow window neither the menu nor a submenu fits beside the pointer: the menu is a sheet
   // at the top, and a submenu opens inside it, below its item.
   const SubPlace = narrow ? Fragment : ContextMenu.Portal;
@@ -53,11 +54,22 @@ export function SystemMenu({ system, actions, onOpenChange, children }: SystemMe
   return (
     <ContextMenu.Root
       onOpenChange={(open) => {
+        isOpen.current = open;
         if (open) actions.refresh();
         onOpenChange?.(open);
       }}
     >
-      <ContextMenu.Trigger asChild>{children}</ContextMenu.Trigger>
+      <ContextMenu.Trigger
+        asChild
+        // The end of the long press that opened the menu: without this the browser clicks what is
+        // now under the finger, which on a narrow window can be an item. In the capture phase, as
+        // the map's zoom stops the events of its own.
+        onTouchEndCapture={(event) => {
+          if (isOpen.current) event.preventDefault();
+        }}
+      >
+        {children}
+      </ContextMenu.Trigger>
       {system !== null && (
         <ContextMenu.Portal>
           <ContextMenu.Content

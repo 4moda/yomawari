@@ -315,20 +315,17 @@ test("intel logs stay on this browser, also after a reload (server mocked)", asy
   await expect(dialog.getByText("Intel logs: watching North Intel")).toBeVisible();
   await expect(dialog.getByText("1 line read")).toBeVisible();
   await page.mouse.move(0, 0);
-  await expect(page).toHaveScreenshot("settings-intel-logs.png", {
-    mask: [page.getByTestId("location-age")],
-  });
+  await expect(page).toHaveScreenshot("settings-intel-logs.png");
 
-  // On the map too, and only what was added.
-  await dialog.getByRole("button", { name: "Close settings" }).click();
+  // Only what was added.
   await write("North Intel", "made up two?");
-  await expect(page.getByRole("banner")).toContainText("2 lines read", { timeout: 10_000 });
+  await expect(dialog.getByText("2 lines read")).toBeVisible({ timeout: 10_000 });
   expect(transmissions.join("\n")).not.toMatch(/api\/ingest\/events|made(?:%20|\+| )up|Scout/i);
 
   // A reload resumes without a click, and fills in the last minutes again.
   await page.reload();
-  await expect(page.getByRole("banner")).toContainText("Intel logs: watching 1 channel");
-  await expect(page.getByRole("banner")).toContainText("2 lines read");
+  await expect(dialog.getByText("Intel logs: watching North Intel")).toBeVisible();
+  await expect(dialog.getByText("2 lines read")).toBeVisible();
   expect(transmissions.join("\n")).not.toMatch(/api\/ingest\/events|made(?:%20|\+| )up|Scout/i);
 
   // Keep the resume snapshot independent of the browser's audio permission.
@@ -345,21 +342,21 @@ test("intel logs stay on this browser, also after a reload (server mocked)", asy
       },
     });
   });
+  await dialog.getByRole("button", { name: "Close settings" }).click();
   await page.reload();
   const resume = page.getByRole("button", { name: "Resume reading intel logs" });
   await expect(resume).toBeVisible();
   await expect(page.getByRole("banner")).toContainText("Some Pilot");
-  await expect(page.getByRole("banner")).toContainText("Location from ESI");
   // Said also while muted.
   await expect(
     page.getByText("Enemy alerts are off: your chat logs cannot be read."),
   ).toBeVisible();
   await page.mouse.move(0, 0);
-  await expect(page.getByRole("banner")).toHaveScreenshot("header-intel-resume.png", {
-    mask: [page.getByTestId("location-age")],
-  });
+  await expect(page.getByRole("banner")).toHaveScreenshot("header-intel-resume.png");
   await resume.click();
-  await expect(page.getByRole("banner")).toContainText("2 lines read");
+  await expect(resume).toHaveCount(0);
+  await page.getByRole("banner").getByRole("link", { name: "Settings" }).click();
+  await expect(dialog.getByText("2 lines read")).toBeVisible();
 });
 
 test("intel reports are shown with the kills, on the map and in the feed (server mocked)", async ({

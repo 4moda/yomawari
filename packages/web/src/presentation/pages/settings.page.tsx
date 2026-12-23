@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import termsCopy from "../../locales/en/terms.json";
 import { activeSession, sessionKey } from "../hooks/use-auth.hook";
 import { useClickBeside } from "../hooks/use-click-beside.hook";
+import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import { useSettings, type SettingsSaveState } from "../hooks/use-settings.hook";
 import {
   IntelChannelList,
@@ -415,16 +416,22 @@ function SettingsContent({
           onEdit={clearSaveState}
         />
         {category === "general" && (
-          <button
-            type="button"
-            className={styles.button}
-            aria-haspopup="dialog"
-            onClick={() => {
-              setReadingTerms(true);
-            }}
-          >
-            {termsCopy.title}
-          </button>
+          <div className={styles.actions}>
+            <button
+              type="button"
+              className={styles.button}
+              aria-haspopup="dialog"
+              onClick={() => {
+                setReadingTerms(true);
+              }}
+            >
+              {termsCopy.title}
+            </button>
+            {/* A page of its own, not a dialog: the address changes, which closes the settings. */}
+            <a className={styles.button} href={PAGE_HASH.about}>
+              {t("app.about")}
+            </a>
+          </div>
         )}
         {readingTerms && (
           <TermsDialog

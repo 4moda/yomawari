@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { ALERT_JUMPS_DEFAULT, REPORT_MINUTES_DEFAULT } from "@yomawari/shared/settings";
@@ -47,21 +48,6 @@ function show(page: AppPageName) {
   window.location.hash = PAGE_HASH[page];
 }
 
-function LocationAge({ observedAt }: { readonly observedAt: number }) {
-  const { t } = useTranslation();
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setNow(Date.now());
-    }, 10_000);
-    return () => {
-      window.clearInterval(timer);
-    };
-  }, []);
-  const minutes = Math.max(0, Math.floor((now - observedAt) / 60_000));
-  return <span data-testid="location-age">{t("playerLocation.age", { count: minutes })}</span>;
-}
-
 interface AppPageProps {
   /** Whether the map shortcuts are enabled. */
   readonly pasteEnabled: boolean;
@@ -72,7 +58,7 @@ interface AppPageProps {
 
 /**
  * The universe map, the selected system and the feed of enemy reports. The header has the EVE Online
- * login and the link to the about page; the system search is one of the map's buttons.
+ * login; the system search and the location refresh are among the map's buttons.
  */
 export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: AppPageProps) {
   const { t } = useTranslation();
@@ -336,27 +322,13 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
                 {t("alert.soundOff")}
               </button>
             )}
-            {characterId !== null && !auth.loggingOut && (
-              <div className={styles.location} title={t("playerLocation.help")}>
-                {player.status === "located" ? (
-                  <span>
-                    {t(`playerLocation.${player.source}`)}{" "}
-                    <LocationAge observedAt={player.observedAt} />
-                  </span>
-                ) : (
-                  <span>{t("playerLocation.unavailable")}</span>
-                )}
-                {location.permissionDenied && <span> {t("playerLocation.permission")}</span>}
-                {!localAlerts &&
-                  player.status !== "sessionEnded" &&
-                  player.status !== "scopeMissing" && (
-                    <button type="button" onClick={location.refresh}>
-                      {t("playerLocation.refresh")}
-                    </button>
-                  )}
-              </div>
+            {/* Only what the pilot has to act on. An ended login has a notice of its own. */}
+            {characterId !== null && player.status === "scopeMissing" && (
+              <a className={styles.problem} href={AUTH_LOGIN_PATH}>
+                {t("location.scopeMissing")}
+              </a>
             )}
-            {characterId !== null && (
+            {characterId !== null && player.status !== "sessionEnded" && (
               <IntelLogStatus permissionRequired={location.permissionDenied} />
             )}
             <AccountStatus
@@ -370,10 +342,6 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
                 return ok;
               }}
             />
-            {/* The CCP notice is on the about page; the EVE Developer License wants it kept (7.1). */}
-            <a className={styles.link} href={PAGE_HASH.about}>
-              {t("app.about")}
-            </a>
           </div>
           <div className={styles.alerts}>{alertStack}</div>
           {notice !== null && (
@@ -435,6 +403,13 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
               {...(pilots && { pilots })}
               following={following}
               onFollowingChange={setFollowing}
+              // Not while the Local log, read all the time, gives the location, nor without a login
+              // that allows asking for it.
+              onRefreshLocation={
+                characterId === null || auth.loggingOut || localAlerts || noAlerts
+                  ? undefined
+                  : location.refresh
+              }
               onPick={(id) => {
                 // The ring moves to the clicked system; the zoom and pan stay where they are.
                 setSelection({ id, fromLocal: false });

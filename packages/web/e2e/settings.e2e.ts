@@ -1,5 +1,6 @@
 import { expect, mockEventStream, test } from "./support/browser.fixture";
 import { openSearch } from "./support/system-search";
+import { logOut } from "./support/log-out";
 
 test("opening and reopening settings uses the map's signed-in session", async ({ page }) => {
   let canCheckSession = true;
@@ -25,7 +26,7 @@ test("opening and reopening settings uses the map's signed-in session", async ({
     await expect(dialog).toBeHidden();
   }
 
-  await banner.getByRole("button", { name: "Log out" }).click();
+  await logOut(page);
   await expect(page.getByRole("link", { name: "Log in with EVE Online" })).toBeFocused();
   await expect(settings).toHaveCount(0);
 });

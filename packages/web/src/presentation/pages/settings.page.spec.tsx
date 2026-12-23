@@ -140,6 +140,15 @@ describe("SettingsPage", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("links to the about page (with the CCP notice) under General", async () => {
+    show(fakeSettings());
+    fireEvent.click(await screen.findByRole("button", { name: "General" }));
+
+    expect(screen.getByRole("link", { name: "About and licences" }).getAttribute("href")).toBe(
+      "#/about",
+    );
+  });
+
   it("shows one category at a time and keeps the others' edits", async () => {
     show(fakeSettings());
 

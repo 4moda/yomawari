@@ -1,6 +1,7 @@
 import { expect, mockEventStream, test } from "./support/browser.fixture";
 import { appendIntelLog, useSyntheticLogFolder } from "./support/intel-logs";
 import { openSearch } from "./support/system-search";
+import { logOut } from "./support/log-out";
 
 test("a real test-server login without location permission offers to log in again", async ({
   page,
@@ -72,7 +73,6 @@ test("the universe map marks the player, follows and selects it until dragged aw
   expect(name.y - (portrait.y + portrait.height)).toBeLessThan(18);
   await expect(page).toHaveScreenshot("player-location.png", {
     fullPage: true,
-    mask: [page.getByTestId("location-age")],
   });
 
   // The portrait keeps its size at any zoom.
@@ -116,7 +116,6 @@ test("the universe map marks the player, follows and selects it until dragged aw
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("player-location-not-following.png", {
     fullPage: true,
-    mask: [page.getByTestId("location-age")],
   });
 
   // The choice is remembered, and so is where the map was left (#142).
@@ -135,7 +134,6 @@ test("the universe map marks the player, follows and selects it until dragged aw
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot("player-location-far-out.png", {
     fullPage: true,
-    mask: [page.getByTestId("location-age")],
   });
   await follow.click();
   await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
@@ -154,7 +152,6 @@ test("the universe map marks the player, follows and selects it until dragged aw
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("player-location-off-map.png", {
     fullPage: true,
-    mask: [page.getByTestId("location-age")],
   });
 });
 
@@ -202,9 +199,9 @@ test("the universe map asks to log in again when the location scope is missing (
     "/api/auth/login",
   );
   await expect(page.getByRole("button", { name: "Follow my location" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Refresh location" })).toHaveCount(0);
   await expect(page).toHaveScreenshot("player-location-scope-missing.png", {
     fullPage: true,
-    mask: [page.getByTestId("location-age")],
   });
 });
 
@@ -260,7 +257,9 @@ test("fake SSO uses the permitted Local log privately and falls back when it can
   });
   await page.getByRole("button", { name: "Choose the Chatlogs folder" }).click();
   await page.getByRole("button", { name: "Close settings" }).click();
-  await expect(page.getByText("Location from ESI")).toBeVisible();
+  // Only the fallback can be refreshed by hand.
+  const refresh = page.getByRole("button", { name: "Refresh location" });
+  await expect(refresh).toBeVisible();
   await expect(page.getByText("Test Pilot is in Jita.")).toBeAttached();
   await expect(page.getByRole("button", { name: /Sound off/ })).toHaveCount(0);
 
@@ -281,8 +280,7 @@ test("fake SSO uses the permitted Local log privately and falls back when it can
   const originalView = await savedMap();
   await move("Perimeter", 90000001);
   await expect(page.getByText("Test Pilot is in Perimeter.")).toBeAttached();
-  await expect(page.getByText("Location from Local")).toBeVisible();
-  await expect(page.getByTestId("location-age")).toHaveText(/min ago/);
+  await expect(refresh).toHaveCount(0);
   const localEsiCalls = esiCalls;
   await appendIntelLog(
     page,
@@ -317,7 +315,7 @@ test("fake SSO uses the permitted Local log privately and falls back when it can
   await page.evaluate(() => {
     sessionStorage.setItem("denySyntheticFolder", "1");
   });
-  await expect(page.getByText("Chat log folder permission required.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Resume reading intel logs" })).toBeVisible();
   await expect(page.getByText("Test Pilot is in Jita.")).toBeAttached();
   await expect(page.getByText("Test Pilot is in New Caldari.")).toHaveCount(0);
   let before = esiCalls;
@@ -338,9 +336,8 @@ test("fake SSO uses the permitted Local log privately and falls back when it can
     sessionStorage.removeItem("denySyntheticFolder");
   });
   await expect(page.getByText("Test Pilot is in New Caldari.")).toBeAttached();
-  await page.getByRole("button", { name: "Log out" }).click();
+  await logOut(page);
   await expect(page.getByTestId("pilot-marker")).toHaveCount(0);
-  await expect(page.getByText("Location from Local")).toHaveCount(0);
   before = esiCalls;
   await page.clock.fastForward(302_000);
   expect(esiCalls).toBe(before);

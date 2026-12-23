@@ -3,11 +3,11 @@ import {
   type AuthRosterResponse,
   type AuthSession,
 } from "@yomawari/shared/auth";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { AuthApi } from "../../application/auth-api.port";
-import { characterPortraitUrl } from "../../domain/portrait-url.service";
-import styles from "./account-status.module.scss";
+import { AccountMenu, CharacterEntry } from "./account-menu.component";
+import styles from "./account-menu.module.scss";
 
 function authorizeUrl(raw: string): URL | null {
   try {
@@ -48,19 +48,7 @@ function reloadSelection(result: "selected" | "stale" | "failed"): void {
   window.location.replace(url.href);
 }
 
-function RosterPortrait({ characterId }: { characterId: number }) {
-  return (
-    <img
-      className={styles["roster-portrait"]}
-      src={characterPortraitUrl(characterId, 32)}
-      alt=""
-      width={28}
-      height={28}
-    />
-  );
-}
-
-/** A disclosure, not an ARIA menu. The separate local switch pilot can act on roster entries. */
+/** The account menu with all its characters, and one more to add. The separate local switch pilot can act on roster entries. */
 export function AccountRoster({
   session,
   api,
@@ -85,7 +73,6 @@ export function AccountRoster({
   const [switching, setSwitching] = useState(false);
   const active = useRef(false);
   const inFlight = useRef(false);
-  const disclosure = useRef<HTMLDetailsElement>(null);
   const summary = useRef<HTMLElement>(null);
   const focusAfterSelection = switchPilot?.focusAfterSelection === true;
   useEffect(() => {
@@ -131,17 +118,10 @@ export function AccountRoster({
     };
   }, [api, open, session.characterId]);
 
-  useEffect(() => {
-    const details = disclosure.current;
-    if (!open || details === null) return;
-    const dismissOutside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !details.contains(event.target)) setOpen(false);
-    };
-    details.ownerDocument.addEventListener("pointerdown", dismissOutside, true);
-    return () => {
-      details.ownerDocument.removeEventListener("pointerdown", dismissOutside, true);
-    };
-  }, [open]);
+  const changeOpen = useCallback((next: boolean) => {
+    setOpen(next);
+    if (!next) setRoster("loading");
+  }, []);
 
   async function add() {
     if (inFlight.current) return;
@@ -183,49 +163,27 @@ export function AccountRoster({
   }
 
   return (
-    <details
-      ref={disclosure}
-      className={styles.roster}
+    <AccountMenu
+      session={session}
       open={open}
-      onToggle={(event) => {
-        const nextOpen = event.currentTarget.open;
-        setOpen(nextOpen);
-        if (!nextOpen) setRoster("loading");
-      }}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape" || !open) return;
-        event.stopPropagation();
-        setOpen(false);
-        summary.current?.focus();
-      }}
-    >
-      <summary
-        ref={summary}
-        className={styles["roster-summary"]}
-        aria-label={t("auth.characterRoster") + ": " + session.characterName}
-      >
-        <RosterPortrait characterId={session.characterId} />
-      </summary>
-      <div className={styles["roster-panel"]} hidden={!open}>
-        <ul aria-label={t("auth.characterRoster")}>
-          <li className={styles["roster-entry"]}>
-            <RosterPortrait characterId={session.characterId} />
-            <span className={styles["roster-name"]}>{session.characterName}</span>
+      onOpenChange={changeOpen}
+      trigger={summary}
+      characters={
+        <>
+          <CharacterEntry characterId={session.characterId} name={session.characterName}>
             <small>{t("auth.currentCharacter")}</small>
-          </li>
+          </CharacterEntry>
           {typeof roster === "object" &&
             roster.characters
               .filter(({ characterId }) => characterId !== session.characterId)
               .map(({ characterId, characterName }) => {
                 const name = characterName ?? t("auth.unnamedCharacter", { id: characterId });
                 return (
-                  <li className={styles["roster-entry"]} key={characterId}>
-                    <RosterPortrait characterId={characterId} />
-                    <span className={styles["roster-name"]}>{name}</span>
+                  <CharacterEntry key={characterId} characterId={characterId} name={name}>
                     {switchPilot && api.selectCharacter && (
                       <button
                         type="button"
-                        className={styles["roster-action"]}
+                        className={styles.action}
                         aria-label={t("auth.switchTo", { name })}
                         disabled={adding || switching}
                         onClick={() => void select(characterId)}
@@ -233,31 +191,32 @@ export function AccountRoster({
                         {t("auth.switchCharacter")}
                       </button>
                     )}
-                  </li>
+                  </CharacterEntry>
                 );
               })}
-        </ul>
-        {roster === "loading" && <p role="status">{t("auth.loadingCharacters")}</p>}
-        {roster === "failed" && <p role="status">{t("auth.rosterUnavailable")}</p>}
-        {accountSetup && <p>{t("auth.accountSetupDescription")}</p>}
-        <button
-          type="button"
-          className={styles["roster-action"]}
-          disabled={adding || switching}
-          onClick={() => void add()}
-        >
-          <span aria-hidden="true">+</span>
-          {t(accountSetup ? "auth.accountSetup" : "auth.addCharacter")}
-        </button>
-        {addFailed && (
-          <p role="alert">
-            {t(accountSetup ? "auth.accountSetupFailed" : "auth.addCharacterFailed")}
-          </p>
-        )}
-        {notice === "failed" && <p role="alert">{t("auth.switchFailed")}</p>}
-        {notice === "stale" && <p role="alert">{t("auth.switchStale")}</p>}
-        <div className={styles["roster-actions"]}>{children}</div>
-      </div>
-    </details>
+        </>
+      }
+    >
+      {roster === "loading" && <p role="status">{t("auth.loadingCharacters")}</p>}
+      {roster === "failed" && <p role="status">{t("auth.rosterUnavailable")}</p>}
+      {accountSetup && <p>{t("auth.accountSetupDescription")}</p>}
+      <button
+        type="button"
+        className={styles.action}
+        disabled={adding || switching}
+        onClick={() => void add()}
+      >
+        <span aria-hidden="true">+</span>
+        {t(accountSetup ? "auth.accountSetup" : "auth.addCharacter")}
+      </button>
+      {addFailed && (
+        <p role="alert">
+          {t(accountSetup ? "auth.accountSetupFailed" : "auth.addCharacterFailed")}
+        </p>
+      )}
+      {notice === "failed" && <p role="alert">{t("auth.switchFailed")}</p>}
+      {notice === "stale" && <p role="alert">{t("auth.switchStale")}</p>}
+      <div className={styles.actions}>{children}</div>
+    </AccountMenu>
   );
 }

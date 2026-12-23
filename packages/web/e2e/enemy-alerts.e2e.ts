@@ -121,7 +121,7 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   });
   await expect(enable).toBeVisible();
   await expect(page.getByRole("banner")).toHaveScreenshot("header-sound-off.png", {
-    mask: [page.getByRole("banner").locator("img"), page.getByTestId("location-age")],
+    mask: [page.getByRole("banner").locator("img")],
   });
   await enable.click();
   await expect(enable).toHaveCount(0);
@@ -161,7 +161,6 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
       page.getByRole("region", { name: "Recent reports" }),
       map.locator("text", { hasText: /\d:\d\d/ }),
       page.getByRole("banner").locator("img"),
-      page.getByTestId("location-age"),
     ],
   });
 
@@ -189,7 +188,9 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
       time: new Date(clockNow).toISOString(),
     },
   ]);
-  await expect(page.getByText("Location from ESI")).toBeVisible();
+  // Only the fallback can be refreshed by hand.
+  const refresh = page.getByRole("button", { name: "Refresh location" });
+  await expect(refresh).toBeVisible();
   await expect(alerts.getByRole("listitem")).toHaveCount(0);
   // The page says that the alerts stopped, with a sound of its own.
   await expect(off).toContainText("your Local log does not show your system", { timeout: 15_000 });
@@ -215,8 +216,7 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
       time: new Date(clockNow).toISOString(),
     },
   ]);
-  await expect(page.getByText("Location from ESI")).toHaveCount(0, { timeout: 25_000 });
-  await expect(page.getByText("Location from Local")).toBeVisible();
+  await expect(refresh).toHaveCount(0, { timeout: 25_000 });
   await expect(off).toHaveCount(0);
   await expect(alerts.getByRole("listitem")).toHaveCount(0);
   expect(await played()).toHaveLength(beforeFallback);
@@ -330,7 +330,9 @@ test("the alerts say that they stopped when the session ends behind the game (se
   await page.mouse.move(0, 0);
   await expect(stopped).toHaveScreenshot("alerts-stopped.png");
   await expect(stopped).toBeVisible();
-  await page.getByRole("link", { name: "About and licences" }).click();
+  await page.evaluate(() => {
+    window.location.hash = "/about";
+  });
   await expect(stopped).toBeVisible();
   await stopped.getByRole("button", { name: "Dismiss" }).click();
   await expect(stopped).toHaveCount(0);

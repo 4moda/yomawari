@@ -30,6 +30,7 @@ import { FollowToggle } from "../atoms/follow-toggle.component";
 import { LocationNote } from "../atoms/location-note.component";
 import { type Pilot, PilotMarker } from "../atoms/pilot-marker.component";
 import { TargetMarker, type TargetMarkerHandle } from "../atoms/target-marker.component";
+import { RefreshLocation } from "../atoms/refresh-location.component";
 import { ZoomControls } from "../atoms/zoom-controls.component";
 import { ReportCard } from "../molecules/report-card.component";
 import { ReportMarker } from "../molecules/report-marker.component";
@@ -105,7 +106,7 @@ interface UniverseMapProps {
   menu?: SystemMenuActions;
   /** A click picked the system whose dot is nearest to it (the parent selects it). */
   onPick: (id: number) => void;
-  /** Where the logged-in character is: what the map follows, or a note says why it cannot. */
+  /** Where the logged-in character is: what the map follows. */
   player?: PlayerLocation;
   /** The pilots marked on the map; one whose system is not on the map has no marker. */
   pilots?: readonly Pilot[];
@@ -115,6 +116,8 @@ interface UniverseMapProps {
   followSystemId?: number | null;
   /** The follow toggle was pressed, or a drag moved the map away. */
   onFollowingChange?: (following: boolean) => void;
+  /** Asks for the character's location now; without it the map has no button for that. */
+  onRefreshLocation?: (() => void) | undefined;
 }
 
 /**
@@ -222,6 +225,7 @@ function UniverseSvg({
   warnings,
   following = false,
   onFollowingChange,
+  onRefreshLocation,
   followSystemId,
 }: Omit<UniverseMapProps, "universe"> & { universe: UniverseFile }) {
   const { t } = useTranslation();
@@ -530,6 +534,7 @@ function UniverseSvg({
         {playerId !== null && onFollowingChange !== undefined && (
           <FollowToggle following={following} onChange={onFollowingChange} />
         )}
+        {onRefreshLocation !== undefined && <RefreshLocation onRefresh={onRefreshLocation} />}
       </div>
       {/* The markers' text: the map is one picture, so it is said beside it. */}
       {marked.map(({ pilot, system }) => (
@@ -540,7 +545,6 @@ function UniverseSvg({
       <div className={styles.notes}>
         {warnings}
         {contactsMissing && <LocationNote note={{ kind: "contactsMissing" }} />}
-        {player.status === "scopeMissing" && <LocationNote note={{ kind: "scopeMissing" }} />}
         {playerId !== null && here === undefined && (
           <LocationNote note={{ kind: "offMap", system: offMapName }} />
         )}

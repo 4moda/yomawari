@@ -1136,11 +1136,14 @@ describe("UniverseMap", () => {
       expect(toggle()).not.toBeNull();
     });
 
-    it("hints at logging in again when the scope is missing", () => {
-      show({ player: { status: "scopeMissing" }, onFollowingChange });
-
-      expect(screen.getByRole("link", { name: "Log in again" })).toBeTruthy();
+    it("has no follow button without a location, and a refresh button only when it can refresh", () => {
+      const refresh = () => screen.queryByRole("button", { name: "Refresh location" });
+      const { rerender } = show({ player: { status: "scopeMissing" }, onFollowingChange });
       expect(toggle()).toBeNull();
+      expect(refresh()).toBeNull();
+
+      again(rerender, { player: { status: "unknown" }, onRefreshLocation: () => {} });
+      expect(refresh()).not.toBeNull();
     });
 
     it("centres on the player at 24x from far out, then keeps the zoom as it moves", () => {

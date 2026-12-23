@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { appendIntelLog, useSyntheticLogFolder } from "./support/intel-logs";
 import { logIn } from "./support/log-in";
+import { logOut } from "./support/log-out";
 
 test("closes the native WebSocket on logout", async ({ page }) => {
   await logIn(page);
@@ -148,7 +149,8 @@ test("the served map and Feed receive live kills across an upstream reset and so
   await page.getByRole("link", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Choose the Chatlogs folder" }).click();
   await page.getByRole("button", { name: "Close settings" }).click();
-  await expect(page.getByText("Location from Local")).toBeVisible();
+  // Read from the Local log, not from ESI.
+  await expect(page.getByRole("button", { name: "Refresh location" })).toHaveCount(0);
   const feed = page.getByRole("region", { name: "Recent reports" });
   await expect(feed).toContainText("No reports in the last 10 minutes.");
   const publish = async (sequence: number, cursor: number, id: number, replay = false) => {
@@ -181,7 +183,7 @@ test("the served map and Feed receive live kills across an upstream reset and so
   expect(snapshots).toBe(1);
 
   const closed = socket.waitForEvent("close");
-  await page.getByRole("button", { name: "Log out" }).click();
+  await logOut(page);
   await closed;
   await expect(feed).toHaveCount(0);
 });

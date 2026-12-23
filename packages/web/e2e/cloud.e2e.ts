@@ -1,4 +1,5 @@
 import { expect, test } from "./support/browser.fixture";
+import { logOut } from "./support/log-out";
 
 test("the home page stays public and the map owns login and logout", async ({ page }) => {
   await page.goto("/");
@@ -8,7 +9,7 @@ test("the home page stays public and the map owns login and logout", async ({ pa
   await launch.click();
   await expect(page).toHaveURL(/\/map$/);
   await expect(page.getByRole("img", { name: "Universe map" })).toBeVisible();
-  await page.getByRole("button", { name: "Log out" }).click();
+  await logOut(page);
   const login = page.getByRole("link", { name: "Log in with EVE Online" });
   await expect(login).toBeFocused();
   await page.getByRole("link", { name: "Intel Deck home" }).click();
@@ -31,7 +32,7 @@ test("auto-open is opt-in and the map header always offers a way back", async ({
   await page.reload();
   await expect(page).toHaveURL(/\/map$/);
   const banner = page.getByRole("banner");
-  await expect(banner.getByRole("button", { name: "Log out" })).toBeVisible();
+  await expect(banner.getByLabel(/^Characters: /)).toBeVisible();
   await expect(banner.getByRole("heading", { level: 1 })).toHaveScreenshot("map-home.png");
   await banner.getByRole("link", { name: "Intel Deck home" }).click();
   await expect(preference).toBeChecked();
@@ -82,9 +83,7 @@ test("refocusing the map does not fetch settings or location before a refresh is
   );
   await page.clock.install();
   await page.goto("/map", { waitUntil: "domcontentloaded" });
-  await expect(page.getByText("Location from ESI")).toBeVisible();
-  await expect.poll(() => calls.settings).toBe(1);
-  expect(calls.location).toBe(1);
+  await expect.poll(() => calls).toEqual({ settings: 1, location: 1 });
 
   for (let i = 0; i < 3; i++) {
     await page.evaluate(() => {
@@ -95,14 +94,14 @@ test("refocusing the map does not fetch settings or location before a refresh is
     await page.clock.runFor(1_100);
   }
   expect(calls).toEqual({ settings: 1, location: 1 });
-  await page.getByRole("button", { name: "Refresh location" }).click();
-  await expect.poll(() => calls.location).toBe(2);
 
   // Loading the map data cannot restart ESI when there is no Local log folder.
   releaseUniverse();
   await expect(page.getByRole("img", { name: "Universe map" })).toBeVisible();
   await page.clock.runFor(2_000);
-  expect(calls).toEqual({ settings: 1, location: 2 });
+  expect(calls).toEqual({ settings: 1, location: 1 });
+  await page.getByRole("button", { name: "Refresh location" }).click();
+  await expect.poll(() => calls).toEqual({ settings: 1, location: 2 });
 });
 
 test.describe("static search and sharing metadata", () => {

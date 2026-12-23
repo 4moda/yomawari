@@ -61,8 +61,9 @@
   margin-left: auto;
 }
 
-.link {
-  color: inherit;
+.problem {
+  color: var(--color-warning);
+  font-size: 0.875rem;
 }
 
 // Over the map's top left corner, below its colour switch. The header is the containing block.
@@ -159,13 +160,6 @@
   height: 100vh;
   overflow: auto;
   padding: 8px;
-}
-
-.location {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
 }
 
 // Keep the existing single-row header at compact desktop widths with the new mark.
