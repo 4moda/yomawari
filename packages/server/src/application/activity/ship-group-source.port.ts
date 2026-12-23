@@ -1,14 +1,9 @@
 import { createToken } from "../../di/token";
 
-/**
- * Looks up the group (ship class) of ship type ids; killmails carry only the type. Never rejects:
- * a type it cannot look up is left out of the map. If cancelled, returns groups known so far.
- */
+/** The group (ship class) of a ship type id; killmails carry only the type. */
 export interface ShipGroupSource {
-  resolveShipGroups(
-    shipTypeIds: readonly number[],
-    signal?: AbortSignal,
-  ): Promise<ReadonlyMap<number, number>>;
+  /** undefined: not a known ship (a structure, or a ship newer than the list). */
+  get(shipTypeId: number): number | undefined;
 }
 
 export const SHIP_GROUP_SOURCE_TOKEN = createToken<ShipGroupSource>("activity.ShipGroupSource");

@@ -9,7 +9,7 @@ import {
   type FeedReadBudgetDynamoClient,
 } from "./infrastructure/activity/dynamo-feed-read-budget.repository";
 import { EsiNamesClient } from "./infrastructure/activity/esi-names.client";
-import { EsiShipGroupsClient } from "./infrastructure/activity/esi-ship-groups.client";
+import { SDE_SHIP_GROUPS } from "./infrastructure/activity/sde-ship-groups.loader";
 import { EsiTickersClient } from "./infrastructure/activity/esi-tickers.client";
 import {
   S3FeedPublicationRepository,
@@ -83,7 +83,7 @@ export function createFeedLambdaHandler(
           prepare: new PrepareKillmailFiles(
             new EsiNamesClient(fetchBounded),
             new EsiTickersClient(fetchBounded),
-            new EsiShipGroupsClient(fetchBounded),
+            SDE_SHIP_GROUPS,
           ),
           // Two minutes of slack over the schedule interval before a silence counts as a break.
           breakMs: (Number(interval) + 2) * 60_000,
