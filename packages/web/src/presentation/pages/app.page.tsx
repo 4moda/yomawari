@@ -1,4 +1,5 @@
 import { AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
+import { VolumeX } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -8,6 +9,7 @@ import { jumpDistances } from "../../domain/jump-distance.service";
 import { searchSystems } from "../../domain/system-search.service";
 import { Button, LinkButton } from "../atoms/button.component";
 import { Heading } from "../atoms/heading.component";
+import { IconButton } from "../atoms/icon-button.component";
 import { Text } from "../atoms/text.component";
 import { WarningNote } from "../atoms/warning-note.component";
 import { useAlertsStopped } from "../hooks/use-alerts-stopped.hook";
@@ -286,17 +288,6 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
             </HomeLink>
           </Heading>
           <div className={styles.end}>
-            {/* Only once the settings are read: a muted pilot is not asked. */}
-            {soundLocked && settings !== null && (
-              <Button
-                variant="warning"
-                onClick={() => {
-                  sound.unlock();
-                }}
-              >
-                {t("alert.soundOff")}
-              </Button>
-            )}
             {/* Only what the pilot has to act on. An ended login has a notice of its own. */}
             {characterId !== null && player.status === "scopeMissing" && (
               <LinkButton variant="warning" href={AUTH_LOGIN_PATH}>
@@ -305,6 +296,19 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
             )}
             {characterId !== null && player.status !== "sessionEnded" && (
               <IntelLogStatus permissionRequired={location.permissionDenied} />
+            )}
+            {/* Only once the settings are read: a muted pilot is not asked. */}
+            {soundLocked && settings !== null && (
+              <IconButton
+                tone="warning"
+                label={t("alert.soundOff")}
+                title={t("alert.soundOff")}
+                onClick={() => {
+                  sound.unlock();
+                }}
+              >
+                <VolumeX size={20} aria-hidden="true" />
+              </IconButton>
             )}
             <AccountStatus
               state={auth.state}

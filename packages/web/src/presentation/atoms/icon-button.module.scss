@@ -16,6 +16,10 @@
     background-color: var(--color-raised);
   }
 
+  &[data-tone="warning"] {
+    color: var(--color-warning);
+  }
+
   &[aria-pressed="true"] {
     background-color: var(--color-accent);
     color: var(--color-on-accent);
