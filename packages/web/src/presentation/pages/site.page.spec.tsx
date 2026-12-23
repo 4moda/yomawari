@@ -190,7 +190,7 @@ describe("SitePage", () => {
     const agree = await screen.findByRole("button", { name: "I agree" });
     expect(screen.queryByRole("button", { name: "Search systems" })).toBeNull();
     goTo("#/settings");
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
     goTo("#/");
     expect(getSettings).not.toHaveBeenCalled();
     expect(subscribe).not.toHaveBeenCalled();

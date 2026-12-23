@@ -4,14 +4,29 @@ import styles from "./terms-text.module.scss";
 
 const DISCUSSIONS_URL = "https://github.com/4moda/yomawari/discussions";
 
-/** The whole terms of use, on the consent page and the about page. */
+/** The whole terms of use with their title, on the about page. */
 export function TermsText() {
   return (
     <section className={styles.terms}>
       <h2 className={styles.title}>{copy.title}</h2>
-      <p className={styles.version}>
-        {copy.version} {TERMS_VERSION}
-      </p>
+      <TermsVersion />
+      <TermsSections />
+    </section>
+  );
+}
+
+export function TermsVersion() {
+  return (
+    <p className={styles.version}>
+      {copy.version} {TERMS_VERSION}
+    </p>
+  );
+}
+
+/** What the terms say, for a place that shows the title itself. */
+export function TermsSections() {
+  return (
+    <div className={styles.terms}>
       {copy.sections.map(({ heading, text }) => (
         <section key={heading}>
           <h3 className={styles.heading}>{heading}</h3>
@@ -34,6 +49,6 @@ export function TermsText() {
           </a>
         </p>
       </section>
-    </section>
+    </div>
   );
 }

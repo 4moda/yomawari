@@ -39,12 +39,31 @@ test("the terms come before the map, once, and nothing of the pilot's is read un
   });
 
   await page.goto("/map");
-  await expect(page.getByRole("heading", { name: "Terms of use" })).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "Terms of use" });
+  await expect(dialog).toBeVisible();
   await expect(page.getByRole("button", { name: "Search systems" })).toHaveCount(0);
   await expect(page).toHaveScreenshot("terms-page.png");
-  const agree = page.getByRole("button", { name: "I agree" });
-  await agree.scrollIntoViewIfNeeded();
+  const agree = dialog.getByRole("button", { name: "I agree" });
+
+  // Only the text scrolls, by the keyboard too, and the dialog cannot be put aside.
+  const text = dialog.getByRole("region", { name: "Terms of use" });
+  await expect(text).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(dialog.getByRole("link", { name: "Open GitHub Discussions" })).toBeInViewport();
+  await expect(agree).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.mouse.click(5, 300);
+  await expect(dialog).toBeVisible();
   await expect(page).toHaveScreenshot("terms-page-end.png");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await text.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await expect(agree).toBeInViewport({ ratio: 1 });
+  await expect(page).toHaveScreenshot("terms-page-narrow.png");
+  await page.setViewportSize({ width: 1280, height: 720 });
   expect(pilotRequests).toEqual([]);
   expect(sockets).toEqual([]);
 
@@ -53,7 +72,8 @@ test("the terms come before the map, once, and nothing of the pilot's is read un
   await expect(page.getByRole("button", { name: "Search systems" })).toHaveCount(0);
 
   acceptable = true;
-  await agree.click();
+  await agree.focus();
+  await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Search systems" })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("button", { name: "Search systems" })).toBeVisible();
@@ -69,6 +89,39 @@ test("a pilot who does not agree can log out", async ({ page }) => {
   await page.goto("/map");
   await page.getByRole("button", { name: "Log out" }).click();
   await expect(page.getByRole("link", { name: "Log in with EVE Online" })).toBeFocused();
+});
+
+test("the terms can be read again from the settings, which changes nothing", async ({ page }) => {
+  const changes: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET" && /terms-acceptance|sessions/.test(request.url()))
+      changes.push(request.url());
+  });
+  await page.goto("/map");
+  await page.getByRole("banner").getByRole("link", { name: "Settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "General" }).click();
+  const open = settings.getByRole("button", { name: "Terms of use" });
+  const terms = page.getByRole("dialog", { name: "Terms of use" });
+  const close = terms.getByRole("button", { name: "Close" });
+
+  await open.click();
+  await expect(close).toBeInViewport({ ratio: 1 });
+  await expect(terms.getByRole("button")).toHaveCount(1);
+  await page.mouse.move(0, 0);
+  await expect(terms).toHaveScreenshot("terms-read.png");
+  for (const leave of [
+    () => close.click(),
+    () => page.keyboard.press("Escape"),
+    () => page.mouse.click(5, 300),
+  ]) {
+    if (await terms.isHidden()) await open.click();
+    await leave();
+    await expect(terms).toHaveCount(0);
+    await expect(settings).toBeVisible();
+    await expect(open).toBeFocused();
+  }
+  expect(changes).toEqual([]);
 });
 
 test("the saved data is deleted after a confirmation, and a failure can be tried again", async ({
