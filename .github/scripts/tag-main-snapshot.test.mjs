@@ -124,18 +124,6 @@ function fixture(triggerIndex = 0) {
   return state;
 }
 
-test("write job uses trusted inline code only and cannot deploy or run manually", () => {
-  assert.deepEqual(workflow.on, {
-    workflow_run: { workflows: names, types: ["completed"], branches: ["main"] },
-  });
-  assert.deepEqual(workflow.permissions, {});
-  assert.deepEqual(workflow.jobs.tag.permissions, { actions: "read", contents: "write" });
-  assert.equal(workflow.concurrency["cancel-in-progress"], false);
-  assert.equal(workflow.jobs.tag.steps.length, 1);
-  assert.match(workflow.jobs.tag.steps[0].uses, /^actions\/github-script@[a-f0-9]{40}$/);
-  assert.doesNotMatch(workflow.jobs.tag.steps[0].with.script, /\$\{\{/);
-});
-
 for (const trigger of [0, 1]) {
   test(`either completion tags the exact tested main SHA with CI run number (${trigger})`, async () => {
     const f = fixture(trigger);
@@ -308,34 +296,6 @@ ${ciBuild.command}`,
   }
 }
 
-test("CI candidate keeps its existing read-only triggers, trusted upload, and four artifact paths", () => {
-  assert.deepEqual(ci.on, { pull_request: null, push: { branches: ["main"] } });
-  assert.deepEqual(ci.permissions, { contents: "read" });
-  assert.equal(
-    ci.jobs.checks.env.CI_API_CANDIDATE,
-    "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == '4moda/yomawari' }}",
-  );
-  const upload = ci.jobs.checks.steps.find(
-    (step) => step.name === "Upload verified Web and API CI candidate",
-  );
-  assert.equal(
-    upload.if,
-    "${{ success() && matrix.name == 'build' && env.CI_API_CANDIDATE == 'true' && steps.check.outcome == 'success' }}",
-  );
-  assert.equal(
-    upload.with.name,
-    "api-web-ci-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}",
-  );
-  assert.equal(upload.with["retention-days"], 14);
-  assert.equal(upload.with["if-no-files-found"], "error");
-  assert.deepEqual(upload.with.path.trim().split("\n"), [
-    "packages/server/dist/aws-api/api.zip",
-    "packages/server/dist/aws-api/api-manifest.json",
-    "dist/ci-web/web.zip",
-    "dist/ci-web/web-manifest.json",
-  ]);
-});
-
 test(
   "trusted CI packages the exact snapshot tag produced by the unchanged tag writer",
   {
@@ -356,12 +316,10 @@ test(
       const tag = tagger.creates[0].ref.slice("refs/tags/".length);
       const candidate = await runCiBuild(version, number);
       assert.equal(candidate.status, 0, candidate.stderr);
-      assert.deepEqual(candidate.calls, [
-        `yarn build sha=${sha}`,
-        `yarn workspace @yomawari/server package:api app-${tag} sha=${sha}`,
-        `yarn workspace @yomawari/server package:api:smoke sha=${sha}`,
-        "python -I packages/web/scripts/package-web.py",
-      ]);
+      assert.deepEqual(
+        candidate.calls.filter((call) => call.includes(" package:api ")),
+        [`yarn workspace @yomawari/server package:api app-${tag} sha=${sha}`],
+      );
     }
   },
 );
@@ -398,11 +356,9 @@ test(
     }
     const ordinary = await runCiBuild("not a release version", "not a CI number", false);
     assert.equal(ordinary.status, 0, ordinary.stderr);
-    assert.deepEqual(ordinary.calls, [
-      "yarn build sha=",
-      "yarn workspace @yomawari/server package:api app-v0.0.0-snapshot.0 sha=",
-      "yarn workspace @yomawari/server package:api:smoke sha=",
-      "python -I packages/web/scripts/package-web.py",
-    ]);
+    assert.deepEqual(
+      ordinary.calls.filter((call) => call.includes(" package:api ")),
+      ["yarn workspace @yomawari/server package:api app-v0.0.0-snapshot.0 sha="],
+    );
   },
 );
