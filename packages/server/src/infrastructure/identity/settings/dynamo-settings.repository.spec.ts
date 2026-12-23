@@ -5,7 +5,7 @@ import {
   type DynamoDBClient,
   type AttributeValue,
 } from "@aws-sdk/client-dynamodb";
-import { describe, it, expect, expectTypeOf, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, expectTypeOf, vi } from "vitest";
 import { createSettings, defaultSettings } from "@yomawari/shared/domain/identity/settings.entity";
 import { toOwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import { DynamoSettingsRepository, type SettingsDynamoClient } from "./dynamo-settings.repository";
@@ -37,10 +37,16 @@ function setup() {
   return { repo, send, rows };
 }
 describe("DynamoSettingsRepository", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date("2026-12-23T12:00:00Z") });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   it("accepts the SDK type without creating an AWS client", () => {
     expectTypeOf<DynamoDBClient>().toExtend<SettingsDynamoClient>();
   });
-  it("round trips, replaces and deletes only the owner's settings with no TTL", async () => {
+  it("round trips, replaces and deletes only the owner's settings with a TTL of a year", async () => {
     const { repo, send, rows } = setup();
     expect(await repo.get(owner)).toBeNull();
     const settings = createSettings({
@@ -66,6 +72,7 @@ describe("DynamoSettingsRepository", () => {
           alertSound: false,
         }),
       },
+      ttl: { N: String(Date.parse("2027-12-23T12:00:00Z") / 1000) },
     });
     const puts = send.mock.calls.map(([c]) => c).filter((c) => c instanceof PutItemCommand);
     expect(puts[0]?.input).toMatchObject({
@@ -85,6 +92,15 @@ describe("DynamoSettingsRepository", () => {
     await repo.delete(owner);
     expect(await repo.get(owner)).toBeNull();
     expect(await repo.get(other)).toEqual(defaultSettings(other));
+  });
+  it("treats an expired item that DynamoDB has not deleted yet as unsaved", async () => {
+    const { repo, rows } = setup();
+    await repo.put(defaultSettings(owner));
+    vi.setSystemTime(new Date("2027-12-23T12:00:00Z"));
+    expect(rows.size).toBe(1);
+    expect(await repo.get(owner)).toBeNull();
+    await repo.put(defaultSettings(owner));
+    expect(await repo.get(owner)).toEqual(defaultSettings(owner));
   });
   it("fills only legacy defaults, preserving older preferences", async () => {
     const { repo, rows } = setup();

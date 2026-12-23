@@ -6,7 +6,7 @@ import {
   type DynamoDBClient,
   type AttributeValue,
 } from "@aws-sdk/client-dynamodb";
-import { describe, it, expect, expectTypeOf, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, expectTypeOf, vi } from "vitest";
 import { toOwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import {
   emptyJumpBridgeSet,
@@ -96,11 +96,18 @@ describe.each(["memory", "sqlite", "dynamo"] as const)("JumpBridgeSet %s parity"
 });
 
 describe("DynamoJumpBridgeSetRepository", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date("2026-12-23T12:00:00Z") });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("accepts the SDK type without constructing a client", () => {
     expectTypeOf<DynamoDBClient>().toExtend<JumpBridgeSetDynamoClient>();
   });
 
-  it("uses strongly consistent owner keys and guarded shape-1 JSON with no TTL", async () => {
+  it("uses strongly consistent owner keys and guarded shape-1 JSON with a TTL of a year", async () => {
     const { repo, send, rows } = setup();
     await repo.get(owner);
     expect(send.mock.calls[0]?.[0]).toBeInstanceOf(GetItemCommand);
@@ -115,6 +122,7 @@ describe("DynamoJumpBridgeSetRepository", () => {
       ...key(),
       shape: { N: "1" },
       body: { S: JSON.stringify({ bridges: set.bridges.map(({ from, to }) => ({ from, to })) }) },
+      ttl: { N: String(Date.parse("2027-12-23T12:00:00Z") / 1000) },
     };
     expect(send.mock.calls[1]?.[0]).toBeInstanceOf(PutItemCommand);
     expect(send.mock.calls[1]?.[0].input).toEqual({
@@ -128,6 +136,14 @@ describe("DynamoJumpBridgeSetRepository", () => {
     await repo.delete(owner);
     expect(send.mock.calls[2]?.[0]).toBeInstanceOf(DeleteItemCommand);
     expect(send.mock.calls[2]?.[0].input).toEqual({ TableName: table, Key: key() });
+  });
+
+  it("treats an expired item that DynamoDB has not deleted yet as unsaved", async () => {
+    const { repo, rows } = setup();
+    await repo.put(restoreJumpBridgeSet(owner, pairs));
+    vi.setSystemTime(new Date("2027-12-23T12:00:00Z"));
+    expect(rows.size).toBe(1);
+    expect(await repo.get(owner)).toBeNull();
   });
 
   it.each(["0", "2", "999"])("treats shape %s as unsaved without overwriting it", async (shape) => {
@@ -205,7 +221,7 @@ describe("DynamoJumpBridgeSetRepository", () => {
     expect(Buffer.byteLength(item?.pk?.S ?? "", "utf8")).toBe(2048);
     // JSON of the full typed item overcounts the string/numeric storage overhead.
     expect(Buffer.byteLength(JSON.stringify(item), "utf8")).toBeLessThan(400 * 1024);
-    expect(item?.ttl).toBeUndefined();
+    expect(item?.ttl).toBeDefined();
   });
 
   it.each(["invalid", "x:\ud800", "x:" + "界".repeat(678) + "a", "x:\nsecret"])(

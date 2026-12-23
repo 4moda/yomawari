@@ -20,7 +20,7 @@
       "heading": "What the server keeps",
       "text": [
         "Your login: your character's ID and name, the EVE permissions you gave, when you logged in, and an EVE login token that lets the server read your data from EVE. It is kept until you log out, or for about 30 days. While the map is open, there is also a record of the connection.",
-        "Your settings, the Ansiblex jump bridges you synced, and which version of these terms you accepted and when. They are kept until you delete them.",
+        "Your settings, the Ansiblex jump bridges you synced, and which version of these terms you accepted and when. They are kept until you delete them, or on the hosted site until about one year after your last login or change.",
         "Login and error logs, for 14 days on the hosted site. They can contain character IDs (yours, and those of characters that were looked up) and the EVE permissions you gave.",
         "Your location, online status and contacts are read from EVE while you use Intel Deck, but they are not stored in the database.",
         "On the hosted site the login token is encrypted. If you run Intel Deck on your own PC, all of this stays on that PC, and the token is not encrypted."
@@ -44,6 +44,7 @@
       "heading": "Deleting your data",
       "text": [
         "Open Settings, then General, and choose “Delete my saved data”. This deletes your character's settings, Ansiblex jump bridges, acceptance of these terms and logins from the server, clears what Intel Deck remembers in this browser, and logs you out.",
+        "On the hosted site, your settings, Ansiblex jump bridges and acceptance of these terms are also deleted automatically about one year after your last login or change. Each login starts the year again.",
         "On the hosted site, deleted data stays in the database backups for up to 35 days, and the logs stay until their 14 days are over."
       ]
     },

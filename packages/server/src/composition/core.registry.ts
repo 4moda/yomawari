@@ -62,6 +62,7 @@ import {
 } from "../application/identity/esi-token.usecase";
 import { EVE_SSO_TOKEN, type EveSso } from "../application/identity/eve-sso.port";
 import { LOGIN_USECASE_TOKEN, LoginUseCase } from "../application/identity/login.usecase";
+import { OWNED_DATA_LIFETIME_TOKEN } from "../application/identity/owned-data-lifetime.port";
 import { SESSION_REPOSITORY_TOKEN } from "../application/identity/session-repository.port";
 import { SESSION_SECRETS_TOKEN } from "../application/identity/session-secrets.port";
 import { SESSION_USECASE_TOKEN, SessionUseCase } from "../application/identity/session.usecase";
@@ -167,6 +168,7 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
         c.resolve(SESSION_REPOSITORY_TOKEN),
         c.resolve(SESSION_SECRETS_TOKEN),
         c.resolve(ESI_TOKEN_USECASE_TOKEN),
+        c.resolve(OWNED_DATA_LIFETIME_TOKEN),
       );
     },
   });

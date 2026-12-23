@@ -447,7 +447,7 @@
   },
   "savedData": {
     "heading": "Saved data",
-    "help": "Deletes your settings, Ansiblex jump bridges, acceptance of the terms and logins from the server, and what Intel Deck remembers in this browser.",
+    "help": "Deletes your settings, Ansiblex jump bridges, acceptance of the terms and logins from the server, and what Intel Deck remembers in this browser. On the hosted site, saved data is also deleted about one year after your last login.",
     "delete": "Delete my saved data",
     "confirm": "Delete it all and log out? This cannot be undone.",
     "confirmDelete": "Delete and log out",

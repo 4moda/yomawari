@@ -148,8 +148,13 @@ function fakeStorage() {
         rows.set(id, key);
       } else {
         const values = command.input.ExpressionAttributeValues;
-        if (values?.[":ids"]) {
-          rows.set(id, { ...key, ids: values[":ids"] });
+        // Moving the TTL of saved data, which the condition limits to existing items.
+        if (values?.[":now"]) {
+          if (old && values[":ttl"]) rows.set(id, { ...old, ttl: values[":ttl"] });
+          return { $metadata: {} };
+        }
+        if (values?.[":ids"] && values[":ttl"]) {
+          rows.set(id, { ...key, ids: values[":ids"], ttl: values[":ttl"] });
           return { $metadata: {} };
         }
         if (!values?.[":shape"] || !values[":body"] || !values[":ttl"])
@@ -288,6 +293,8 @@ describe("bootstrapApiLambda", () => {
       dynamo.mock.calls.every(([command]) => command.input.TableName === config("dev").tableName),
     ).toBe(true);
     const devRows = [...rows.values()];
+    // Everything kept for the character ends by itself, and a login puts it off.
+    expect(devRows.every((row) => Number(row.ttl?.N) > Date.now() / 1000)).toBe(true);
     expect(devRows.map((row) => row.sk?.S).sort()).toEqual([
       "JUMP_BRIDGES",
       "SESSION",
@@ -349,11 +356,27 @@ describe("bootstrapApiLambda", () => {
     // Logging out kept the rest; deleting the saved data leaves nothing in the Phase's table.
     const inDev = () => [...rows.keys()].filter((id) => id.includes(config("dev").tableName));
     expect(inDev().length).toBeGreaterThan(0);
+    // Items saved before they had a TTL get one at the next login, and keep what they hold.
+    const owned = ["SETTINGS", "JUMP_BRIDGES", "TERMS"].map((kind) =>
+      JSON.stringify([config("dev").tableName, `${kind}#character:90000001`, kind]),
+    );
+    const before = owned.map((id) => {
+      const { ttl, ...withoutTtl } = rows.get(id) ?? {};
+      expect(ttl).toBeDefined();
+      rows.set(id, withoutTtl);
+      return withoutTtl;
+    });
+    const again = await loginCookieFor(dev);
+    owned.forEach((id, index) => {
+      const { ttl, ...rest } = rows.get(id) ?? {};
+      expect(Number(ttl?.N)).toBeGreaterThan(Date.now() / 1000 + 364 * 86_400);
+      expect(rest).toEqual(before[index]);
+    });
     const deletion = await dev(
       event(savedDataPath(90000001), {
         method: "DELETE",
         origin: webOrigin,
-        cookies: [await loginCookieFor(dev)],
+        cookies: [again],
       }),
     );
     expect(deletion.statusCode).toBe(204);
