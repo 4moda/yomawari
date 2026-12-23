@@ -81,6 +81,7 @@ describe("HTTP origin proof guard", () => {
     ).toBe(false);
   });
   it("expires cached values, fails closed on lookup failure and retries without returning provider details", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     let time = 0;
     const send = vi
       .fn()
@@ -98,6 +99,10 @@ describe("HTTP origin proof guard", () => {
     expect(send).toHaveBeenCalledTimes(1);
     time = 60_000;
     expect(await authorize(event())).toBe(false);
+    expect(warn.mock.calls).toEqual([
+      ["HTTP origin proof unavailable (event=http_origin_proof_failed, reason=lookup_failed)"],
+    ]);
     expect(await authorize(event())).toBe(true);
+    warn.mockRestore();
   });
 });

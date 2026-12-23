@@ -31,7 +31,7 @@ export function createOriginProofGuard(
       const supplied: unknown = matches.length === 1 ? matches[0]?.[1] : undefined;
       if (!validProof(supplied)) return false;
       if (!cached || now() >= cached.expires) {
-        // Expired values must never be used when SSM is unavailable. No error details/logging.
+        // Expired values must never be used when SSM is unavailable. Do not log provider details.
         cached = undefined;
         client ??= createClient(region);
         const response = await client.send(
@@ -42,14 +42,21 @@ export function createOriginProofGuard(
           parameter?.Name !== parameterName ||
           parameter.Type !== "SecureString" ||
           !validProof(parameter.Value)
-        )
+        ) {
+          console.warn(
+            "HTTP origin proof unavailable (event=http_origin_proof_failed, reason=invalid_parameter)",
+          );
           return false;
+        }
         cached = { value: parameter.Value, expires: now() + 60_000 };
       }
       const actual = Buffer.from(supplied);
       const expected = Buffer.from(cached.value);
       return actual.length === expected.length && timingSafeEqual(actual, expected);
     } catch {
+      console.warn(
+        "HTTP origin proof unavailable (event=http_origin_proof_failed, reason=lookup_failed)",
+      );
       return false;
     }
   };

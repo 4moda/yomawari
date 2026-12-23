@@ -401,4 +401,32 @@ describe("createHttpHandler", () => {
     expect(serialized).not.toContain(queryStateSentinel);
     expect(serialized).not.toContain(cookieSentinel);
   });
+  it("logs returned 503 with the route and gateway request ID, not private request/response data", async () => {
+    const log = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const unavailable = createHttpHandler(
+      [
+        {
+          method: "GET",
+          path: "/api/items/:id",
+          access: "public",
+          responses: [503],
+          handle: answer({ status: 503, body: { secret: "SENTINEL_BODY" } }),
+        },
+      ],
+      { webOrigin: WEB },
+    );
+    const response = await unavailable.request(
+      "/api/items/SENTINEL_ID?state=SENTINEL_QUERY",
+      { headers: { Cookie: "session=SENTINEL_COOKIE" } },
+      { requestContext: { requestId: "request-id=" } },
+    );
+    expect(response.status).toBe(503);
+    expect(log.mock.calls).toEqual([
+      [
+        "HTTP request failed (event=http_response_error, method=GET, route=/api/items/:id, status=503, gatewayRequestId=request-id=)",
+      ],
+    ]);
+    await app.request("/api/missing");
+    expect(log).toHaveBeenCalledTimes(1);
+  });
 });

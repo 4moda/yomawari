@@ -52,11 +52,15 @@ interface Admission {
 const deny = { statusCode: 403, body: "Forbidden" };
 export function createWebSocketHandler(deps: Admission) {
   return async (raw: unknown) => {
+    let stage = "admission";
+    let requestId = "";
     try {
       if (!object(raw) || !object(raw.requestContext)) return deny;
       const { headers, multiValueHeaders, queryStringParameters, multiValueQueryStringParameters } =
         raw;
       const ctx = raw.requestContext;
+      if (typeof ctx.requestId === "string" && /^[A-Za-z0-9_+=/-]{1,128}$/.test(ctx.requestId))
+        requestId = `, gatewayRequestId=${ctx.requestId}`;
       if (
         ctx.stage !== "ws" ||
         typeof ctx.connectionId !== "string" ||
@@ -65,6 +69,7 @@ export function createWebSocketHandler(deps: Admission) {
         return deny;
       if (ctx.eventType === "DISCONNECT" && ctx.routeKey === "$disconnect") {
         // Invoked only by the gateway's scoped lifecycle permission. Cookies need not survive disconnect.
+        stage = "disconnect";
         await deps.disconnect(ctx.connectionId);
         return { statusCode: 200, body: "" };
       }
@@ -80,6 +85,7 @@ export function createWebSocketHandler(deps: Admission) {
       const h = (k: string) => field(headers, multiValueHeaders, k, true);
       const q = (k: string) => field(queryStringParameters, multiValueQueryStringParameters, k);
       const proof = h("x-yomawari-ws-origin-proof");
+      stage = "proof";
       if (h("origin") !== deps.origin || !proof || q("v") !== "1" || !(await deps.prove(proof)))
         return deny;
       const cookies = (h("cookie") ?? "")
@@ -90,6 +96,7 @@ export function createWebSocketHandler(deps: Admission) {
       if (cookies.length !== 1 || !secret || !/^[A-Za-z0-9_-]{43}$/.test(secret)) return deny;
       const id = deps.sessionKey(secret);
       if (q("sessionHash") !== id) return deny;
+      stage = "session";
       const found = await deps.session(id);
       const now = deps.now();
       if (
@@ -102,6 +109,7 @@ export function createWebSocketHandler(deps: Admission) {
         return deny;
       const binding = found.session.binding;
       if (q("binding") !== binding) return deny;
+      stage = "connect";
       await deps.connect(
         {
           id: ctx.connectionId,
@@ -113,10 +121,14 @@ export function createWebSocketHandler(deps: Admission) {
         now,
       );
       // One connection for each login: the newest one wins, so a reload is never refused.
+      stage = "close_others";
       await deps.closeOthers(ctx.apiId, id, ctx.connectionId);
       return { statusCode: 200, body: "" };
     } catch {
       // Do not emit SDK errors, raw handshakes, signed query strings, cookies or session metadata.
+      console.warn(
+        `WebSocket request failed (event=websocket_failed, stage=${stage}, status=503${requestId})`,
+      );
       return { statusCode: 503, body: "Unavailable" };
     }
   };

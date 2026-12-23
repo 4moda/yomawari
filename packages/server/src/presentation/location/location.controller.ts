@@ -36,9 +36,15 @@ export class LocationController {
       }
       return { systemId: result.systemId };
     } catch (error) {
-      // Never log tokens; only the upstream failure message goes to the log.
-      const message = error instanceof Error ? error.message : String(error);
-      console.warn(`Could not load character location: ${message}`);
+      // Upstream messages can include a character ID or other private values.
+      const status = error instanceof Error && "status" in error ? error.status : undefined;
+      const reason =
+        typeof status === "number" && Number.isInteger(status) && status >= 400 && status < 600
+          ? `http_${String(status)}`
+          : error instanceof Error && error.name === "TimeoutError"
+            ? "timeout"
+            : "unknown";
+      console.warn(`Could not load character location (event=location_failed, reason=${reason})`);
       return unavailable();
     }
   }

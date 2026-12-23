@@ -24,8 +24,12 @@ export function webSocketOriginProof(
       const { Parameter: p } = await ssm.send(
         new GetParameterCommand({ Name: name, WithDecryption: true }),
       );
-      if (p?.Name !== name || p.Type !== "SecureString" || !p.Value || !proofFormat.test(p.Value))
+      if (p?.Name !== name || p.Type !== "SecureString" || !p.Value || !proofFormat.test(p.Value)) {
+        console.warn(
+          "WebSocket origin proof unavailable (event=websocket_origin_proof_failed, reason=invalid_parameter)",
+        );
         return false;
+      }
       cached = { value: p.Value, until: now() + 60_000 };
     }
     return (

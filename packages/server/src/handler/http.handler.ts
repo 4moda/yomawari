@@ -75,7 +75,7 @@ export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHand
     // never log raw error objects/messages, query strings, cookies, or untrusted path values.
     const method = ALLOWED_LOG_METHODS.has(c.req.method) ? c.req.method : "UNKNOWN";
     console.error(
-      `HTTP request failed (event=http_unhandled_error, method=${method}, route=${routePath(c)})`,
+      `HTTP request failed (event=http_unhandled_error, method=${method}, route=${routePath(c)}${gatewayRequestId(c)})`,
     );
     return c.json(apiError("internal", "Internal server error"), 500);
   });
@@ -88,7 +88,24 @@ function definedValues<T>(values: Record<string, T | undefined>): Record<string,
   );
 }
 
+/** The Lambda runtime logs its invocation ID; this correlates the API Gateway request, when present. */
+function gatewayRequestId(c: Context): string {
+  const env: unknown = c.env;
+  if (typeof env !== "object" || env === null || !("requestContext" in env)) return "";
+  const ctx = env.requestContext;
+  if (typeof ctx !== "object" || ctx === null || !("requestId" in ctx)) return "";
+  const id = ctx.requestId;
+  return typeof id === "string" && /^[A-Za-z0-9_+=/-]{1,128}$/.test(id)
+    ? `, gatewayRequestId=${id}`
+    : "";
+}
+
 function send(c: Context, reply: ApiReply): Response {
+  if (reply.status >= 500) {
+    console.warn(
+      `HTTP request failed (event=http_response_error, method=${ALLOWED_LOG_METHODS.has(c.req.method) ? c.req.method : "UNKNOWN"}, route=${routePath(c)}, status=${String(reply.status)}${gatewayRequestId(c)})`,
+    );
+  }
   for (const cookie of reply.cookies ?? []) {
     setCookie(c, cookie.name, cookie.value, {
       httpOnly: true,

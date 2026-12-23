@@ -62,7 +62,7 @@ const JOBS: Readonly<Record<string, () => Promise<StaticDataFile[]>>> = {
   },
 };
 
-/** A failed run changes nothing; the next scheduled one starts afresh. */
+/** Each scheduled run starts afresh; a failed write can leave earlier files updated. */
 export function createStaticDataLambdaHandler(
   env: Readonly<Record<string, string | undefined>>,
   createClient: (region: string) => StaticDataS3Client = (region) => new S3Client({ region }),
@@ -80,12 +80,24 @@ export function createStaticDataLambdaHandler(
     const job = typeof name === "string" && Object.hasOwn(JOBS, name) ? JOBS[name] : undefined;
     if (typeof name !== "string" || !job) throw new Error("Unknown static-data job.");
 
-    const store = new S3StaticDataRepository(phase, account, createClient(region), S3_TIMEOUT_MS);
-    const written = await new PublishStaticDataUseCase(store).execute(await job());
-    console.log(
-      `Static data checked (event=static_data, job=${name}, written=${written.join("+") || "none"})`,
-    );
-    return { written };
+    const begun = performance.now();
+    let stage = "initialize";
+    try {
+      const store = new S3StaticDataRepository(phase, account, createClient(region), S3_TIMEOUT_MS);
+      stage = "collect";
+      const files = await job();
+      stage = "publish";
+      const written = await new PublishStaticDataUseCase(store).execute(files);
+      console.log(
+        `Static data checked (event=static_data, job=${name}, written=${written.join("+") || "none"}, durationMs=${String(Math.round(performance.now() - begun))})`,
+      );
+      return { written };
+    } catch (error) {
+      console.warn(
+        `Static data failed (event=static_data_failed, job=${name}, stage=${stage}, durationMs=${String(Math.round(performance.now() - begun))})`,
+      );
+      throw error;
+    }
   };
 }
 

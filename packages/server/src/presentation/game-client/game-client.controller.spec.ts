@@ -19,7 +19,14 @@ const esi = {
 const toJita = { systemId: 30000142, mode: "destination" };
 
 function setup(fail = false) {
-  const answer = () => (fail ? Promise.reject(new Error("ESI answered 502")) : Promise.resolve());
+  const answer = () =>
+    fail
+      ? Promise.reject(
+          Object.assign(new Error("ESI answered 502 at /ui/?destination_id=SENTINEL_SYSTEM"), {
+            status: 502,
+          }),
+        )
+      : Promise.resolve();
   const game = {
     setWaypoint: vi.fn<GameClient["setWaypoint"]>(answer),
     openInformation: vi.fn<GameClient["openInformation"]>(answer),
@@ -76,7 +83,9 @@ describe("GameClientController", () => {
     const unavailable = { error: { code: "unavailable" } };
 
     expect(await controller.waypoint(toJita, esi)).toMatchObject(unavailable);
-    expect(warn).toHaveBeenCalledWith("Could not send a command to the game: ESI answered 502");
+    expect(warn.mock.calls).toEqual([
+      ["Could not send a command to the game (event=game_command_failed, reason=http_502)"],
+    ]);
     expect(await controller.waypoint(toJita, { token: null, refreshFailed: true })).toMatchObject(
       unavailable,
     );
