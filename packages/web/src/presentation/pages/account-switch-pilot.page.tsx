@@ -609,6 +609,7 @@ function pilotReports(now: number): Reports {
     loaded: true,
     failed: false,
     blockedUntil: null,
+    staleSince: null,
     historyFrom: null,
     truncated: false,
     personalized: false,

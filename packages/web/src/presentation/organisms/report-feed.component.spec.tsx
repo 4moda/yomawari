@@ -40,6 +40,7 @@ const read: Reports = {
   loaded: true,
   failed: false,
   blockedUntil: null,
+  staleSince: null,
   historyFrom: null,
   truncated: false,
   personalized: true,
@@ -282,6 +283,23 @@ describe("ReportFeed", () => {
     expect(text()).toContain("Jumps need your character's location.");
     expect(text()).toContain("No reports to show while the refresh is failing.");
     expect(text()).toContain("This does not mean anywhere is safe.");
+  });
+
+  it("says since when the reports are out of date, in place of the vaguer notes", () => {
+    const { text } = show({
+      ...read,
+      records: [],
+      complete: false,
+      failed: true,
+      historyFrom: read.now - 4 * 60_000,
+      staleSince: Date.parse("2026-12-12T09:05:00Z"),
+    });
+
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Kill reports are out of date. Last update: Dec 12, 09:05 EVE.",
+    );
+    expect(text()).not.toContain("History is still loading");
+    expect(text()).toContain("No reports to show while the refresh is failing.");
   });
 
   it("says when the contacts could not be read", () => {

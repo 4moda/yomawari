@@ -35,6 +35,8 @@ export interface KillReportUpdate {
   readonly status:
     "connecting" | "syncing" | "live" | "unavailable" | "disconnected" | "unauthenticated";
   readonly offset: number;
+  /** When the feed was last known to work, in the server's time; null before the first answer. */
+  readonly checkedAt: number | null;
   readonly incomplete: boolean;
   readonly blockedUntil: string | null;
   readonly liveKillIds: readonly number[];

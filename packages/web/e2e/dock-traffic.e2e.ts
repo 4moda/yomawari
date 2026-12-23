@@ -31,7 +31,8 @@ test("selected dock reuses the Feed socket without idle or event file HTTP", asy
     page.getByText("Could not read your contacts: friends may show as enemies."),
   ).toHaveCount(0);
   const baseline = calls.length;
-  for (let i = 0; i < 4; i++) await page.clock.fastForward(60_000);
+  // Less than the 3 minutes after which a quiet feed is checked.
+  for (let i = 0; i < 2; i++) await page.clock.fastForward(60_000);
   expect(calls.slice(baseline)).toEqual([]);
   const now = await page.evaluate(() => new Date().toISOString());
   const participant = {

@@ -3,6 +3,8 @@ import {
   activeBlockedUntil,
   evaluateKillReportStatus,
   isKillReportComplete,
+  KILL_REPORTS_STALE_MS,
+  staleSince,
   type KillReportCoverage,
 } from "./kill-report-status.usecase";
 
@@ -33,6 +35,15 @@ describe("activeBlockedUntil", () => {
     expect(
       activeBlockedUntil({ ...liveUpdate, blockedUntil: "2026-12-12T12:05:00.000Z" }, NOW),
     ).toBe(NOW + 5 * 60_000);
+  });
+});
+
+describe("staleSince", () => {
+  it("gives the last time the feed worked once it is too long ago by the server's clock", () => {
+    const update = { offset: OFFSET, checkedAt: Date.parse(OBSERVED) };
+    expect(staleSince(update, NOW + KILL_REPORTS_STALE_MS - 1)).toBeNull();
+    expect(staleSince(update, NOW + KILL_REPORTS_STALE_MS)).toBe(update.checkedAt);
+    expect(staleSince({ ...update, checkedAt: null }, NOW + KILL_REPORTS_STALE_MS)).toBeNull();
   });
 });
 

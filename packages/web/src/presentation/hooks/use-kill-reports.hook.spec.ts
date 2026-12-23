@@ -84,6 +84,7 @@ const baseline: KillReportUpdate = {
   status: "live",
   offset: NOW - Date.parse(OBSERVED),
   incomplete: false,
+  checkedAt: Date.parse(OBSERVED),
   blockedUntil: null,
   liveKillIds: [],
   read: () => answer,
@@ -246,6 +247,18 @@ describe("useKillReports", () => {
       blockedUntil: NOW + 60 * 60_000,
     });
     expect(h.result.current.reports).toHaveLength(1);
+  });
+
+  it("says since when the feed has stopped, by the server's clock, until it is confirmed again", async () => {
+    const h = setUp();
+    h.receive(baseline);
+    await act(() => vi.advanceTimersByTimeAsync(14 * 60_000));
+    expect(h.result.current.staleSince).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(h.result.current).toMatchObject({ staleSince: Date.parse(OBSERVED), complete: false });
+
+    h.receive({ ...baseline, checkedAt: Date.parse(OBSERVED) + 10 * 60_000 });
+    expect(h.result.current).toMatchObject({ staleSince: null, complete: true });
   });
 
   it("disposes old subscriptions on same-character relogin, logout and unmount", () => {

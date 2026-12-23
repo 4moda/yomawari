@@ -25,7 +25,7 @@ test("the app runs only in the newest tab, and an older one works again after a 
   const other = await context.newPage();
   await other.route(/^https:\/\//, (route) => route.abort());
   await other.goto("/map");
-  await expect(page.getByRole("status")).toContainText("Reload this page to use it here");
+  await expect(page.getByText("Reload this page to use it here")).toBeVisible();
   await expect(page.getByRole("button", { name: "Search systems" })).toHaveCount(0);
   await expect(other.getByRole("button", { name: "Search systems" })).toBeVisible();
   await page.bringToFront();
@@ -33,7 +33,7 @@ test("the app runs only in the newest tab, and an older one works again after a 
 
   await page.reload();
   await expect(page.getByRole("button", { name: "Search systems" })).toBeVisible();
-  await expect(other.getByRole("status")).toContainText("Reload this page to use it here");
+  await expect(other.getByText("Reload this page to use it here")).toBeVisible();
 });
 
 test("the header link opens the about page with the CCP notice and the licences, and back", async ({
