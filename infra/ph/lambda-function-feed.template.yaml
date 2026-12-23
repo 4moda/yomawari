@@ -19,13 +19,9 @@ Parameters:
     Type: String
     AllowedPattern: "^[0-9]{1,20}-[0-9]{1,20}$"
     Description: GitHub Actions run ID and attempt; changes for each deployment.
-  CodeSha256:
-    Type: String
-    Description: Base64 digest of the verified API ZIP, checked by Lambda before publishing.
-    AllowedPattern: "^[A-Za-z0-9+/]{43}=$"
 
 Mappings:
-  # IntervalMinutes must match the schedule in scheduler-feed.template.yaml.
+  # IntervalMinutes must match the schedule in eventbridge-scheduler-feed.template.yaml.
   # One dev run reads about 5 minutes of killmails at 500 ms or more per file.
   Cadence:
     dev: { IntervalMinutes: "5", Timeout: 240 }
@@ -66,36 +62,9 @@ Resources:
         - { Key: Owner, Value: eve }
         - { Key: Service, Value: yomawari }
         - { Key: Phase, Value: !Ref Phase }
-  FeedVersion:
-    Type: AWS::Lambda::Version
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Properties:
-      FunctionName: !Ref FeedFunction
-      CodeSha256: !Ref CodeSha256
-      Description: !Ref DeploymentId
-  FeedLive:
-    Type: AWS::Lambda::Alias
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Properties:
-      Name: live
-      FunctionName: !Ref FeedFunction
-      FunctionVersion: !GetAtt FeedVersion.Version
-  # Scheduler's retry policy ends at Lambda acceptance. Bound Lambda's own queue too.
-  FeedAsyncInvocation:
-    Type: AWS::Lambda::EventInvokeConfig
-    DependsOn: FeedLive
-    Properties:
-      FunctionName: !Ref FeedFunction
-      Qualifier: live
-      MaximumRetryAttempts: 0
-      MaximumEventAgeInSeconds: 60
 
 Outputs:
   FeedFunctionName:
     Value: !Ref FeedFunction
   FeedFunctionArn:
     Value: !GetAtt FeedFunction.Arn
-  FeedLiveAliasArn:
-    Value: !Ref FeedLive

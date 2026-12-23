@@ -1,0 +1,21 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: The live Alias of the WebSocket Lambda.
+
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues: [dev, prd]
+  PrimaryVersion:
+    Type: String
+    AllowedPattern: "^[1-9][0-9]*$"
+    Description: Version number that live points to.
+
+Resources:
+  Live:
+    Type: AWS::Lambda::Alias
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: live
+      FunctionName: !Sub eve-yomawari-${Phase}-websocket
+      FunctionVersion: !Ref PrimaryVersion

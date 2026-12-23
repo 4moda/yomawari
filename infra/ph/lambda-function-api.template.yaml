@@ -1,12 +1,5 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: >-
-  yomawari Phase-scoped API Lambda function stack (B2 #179 / B6 #183):
-  pre-creates /aws/lambda/eve-yomawari-<Phase>-api with fixed 14-day retention,
-  AWS-managed at-rest encryption, and Retain policies, and defines the
-  stateless Node.js 26 API function (eve-yomawari-<Phase>-api) backed by an
-  tag-addressed S3 ZIP package from the common artifacts bucket,
-  same-Phase external execution role guarded by construction, Region/Phase
-  reserved concurrency, and <= 29s timeout aligned with API Gateway HTTP API.
+Description: API Lambda function and its log group, from the verified release ZIP.
 
 Parameters:
   Phase:
@@ -73,26 +66,8 @@ Conditions:
     Fn::Equals: [{ Ref: Phase }, "dev"]
 
 Resources:
-  # Pre-created CloudWatch Logs group for eve-yomawari-${Phase}-api (B6 #183 /
-  # B2 #179, Lambda-specific exception co-located in this template; see
-  # the API role definition in evetool-ops):
-  #   - LogGroupName is fixed to /aws/lambda/eve-yomawari-${Phase}-api so the
-  #     Phase API Lambda can write log streams without logs:CreateLogGroup.
-  #   - RetentionInDays is fixed to 14 days for both dev and prd (no retention
-  #     parameter; Never Expire is disallowed).
-  #   - DeletionPolicy and UpdateReplacePolicy are Retain to prevent accidental
-  #     log group deletion on stack delete/replace; CloudWatch Logs still
-  #     enforces per-event RetentionInDays (14) expiry on the retained group.
-  #   - Existing-group adoption: operators must check if the log group already
-  #     exists before deploying; if it does, use CloudFormation resource import
-  #     or stop — never delete and recreate an existing log group to adopt it.
-  #   - Uses standard AWS-managed at-rest encryption (KmsKeyId omitted; no
-  #     reuse of SessionRefreshTokenKey and no KMS grants).
-  #   - No access logs, API payload logging, subscriptions/exports, IAM
-  #     policies, or monitoring alarms are defined here.
-  #   - Live dev least-privilege smoke gate: runtime activation still requires
-  #     confirming logs:CreateLogStream + logs:PutLogEvents without
-  #     logs:CreateLogGroup against this pre-created log group in dev.
+  # Created here because the function's role cannot create log groups. If the group already
+  # exists outside a stack, import it; do not delete it.
   ApiLogGroup:
     Type: AWS::Logs::LogGroup
     DeletionPolicy: Retain
@@ -108,30 +83,6 @@ Resources:
         - Key: Service
           Value: yomawari
 
-  # Phase-scoped API Lambda function:
-  #   - DependsOn: ApiLogGroup ensures the pre-created log group exists before
-  #     ApiFunction while retaining Lambda's default log group behavior.
-  #   - FunctionName is fixed to eve-yomawari-${Phase}-api to match the exact
-  #     qualified ARN target constructed by infra/ph/apigateway-http-routes.template.yaml.
-  #   - Runtime is pinned to nodejs26.x to match the repository's Node 26 target
-  #     (validated against pinned cfn-lint==1.63.0 ap-northeast-1 schema).
-  #   - Code requires a tag-addressed S3 ZIP (bucket and key); no inline
-  #     ZipFile stub or fallback is provided. Publication checks its SHA256.
-  #   - Role is constructed in-template as eve-yomawari-${Phase}-api-role within
-  #     this account and partition, enforcing same-Phase isolation by
-  #     construction. That external least-privilege runtime role must be created
-  #     separately; no IAM role or policy is defined in this stack.
-  #   - Timeout (25s) stays strictly below API Gateway HTTP API's 29s
-  #     integration ceiling so Lambda exits cleanly before a gateway timeout.
-  #   - Runtime variables hold public configuration and resolved references only.
-  #     Lambda supplies AWS_REGION. The role must be granted scoped data access
-  #     separately; the client secret value is retrieved only at runtime.
-  #   - No AWS::Lambda::Version or AWS::Lambda::Alias is defined in this stack.
-  #     The separate release CloudFormation stacks own Version publishing and Canary Alias
-  #     weights, and old-version pruning (ADR 0021) to prevent CloudFormation
-  #     drift.
-  #   - No Function URL, EventSourceMapping, or Lambda Permission (owned by
-  #     infra/ph/apigateway-http-routes.template.yaml) is created here.
   ApiFunction:
     Type: AWS::Lambda::Function
     DependsOn: ApiLogGroup
@@ -174,6 +125,7 @@ Resources:
           Ref: ApiPackageS3Key
       MemorySize:
         Fn::If: [IsDev, 256, 512]
+      # Must stay below the 29-second limit of API Gateway.
       Timeout: 25
       ReservedConcurrentExecutions:
         Fn::FindInMap: [ApiReservedConcurrency, { Ref: "AWS::Region" }, { Ref: Phase }]

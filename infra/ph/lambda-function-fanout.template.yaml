@@ -15,6 +15,10 @@ Parameters:
   ApiPackageS3Key:
     Type: String
     AllowedPattern: '^yomawari/releases/[A-Za-z0-9][A-Za-z0-9._-]*/api\.zip$'
+  DeploymentId:
+    Type: String
+    AllowedPattern: "^[0-9]{1,20}-[0-9]{1,20}$"
+    Description: GitHub Actions run ID and attempt; changes for each deployment.
 
 Resources:
   FanoutLogGroup:
@@ -45,25 +49,9 @@ Resources:
       Environment:
         Variables:
           YOMAWARI_PHASE: !Ref Phase
+          YOMAWARI_DEPLOYMENT_ID: !Ref DeploymentId
           WS_API_ID: !Ref WebSocketApiId
           FANOUT_QUEUE_ARN: !Sub arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:eve-yomawari-${Phase}-fanout
-      Tags:
-        - { Key: Owner, Value: eve }
-        - { Key: Service, Value: yomawari }
-        - { Key: Phase, Value: !Ref Phase }
-  FanoutConsumer:
-    Type: AWS::Lambda::EventSourceMapping
-    Properties:
-      EventSourceArn: !Sub arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:eve-yomawari-${Phase}-fanout
-      FunctionName: !Ref FanoutFunction
-      BatchSize: 1
-      MaximumBatchingWindowInSeconds: 0
-      ScalingConfig:
-        # Over 100 connections, one message is split into one message per 100.
-        # 10 workers send to 1,000 connections at once; more connections wait in the queue.
-        MaximumConcurrency: 10
-      FunctionResponseTypes: [ReportBatchItemFailures]
-      Enabled: true
       Tags:
         - { Key: Owner, Value: eve }
         - { Key: Service, Value: yomawari }
@@ -72,5 +60,3 @@ Resources:
 Outputs:
   FanoutFunctionArn:
     Value: !GetAtt FanoutFunction.Arn
-  FanoutMappingUuid:
-    Value: !Ref FanoutConsumer

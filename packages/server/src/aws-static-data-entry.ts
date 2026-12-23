@@ -21,7 +21,7 @@ import {
 
 const S3_TIMEOUT_MS = 20_000;
 
-/** One entry per schedule (infra/ph/scheduler-static-data.template.yaml). Each fetches everything anew. */
+/** One entry per schedule (infra/ph/eventbridge-scheduler-static-data.template.yaml). Each fetches everything anew. */
 const JOBS: Readonly<Record<string, () => Promise<StaticDataFile[]>>> = {
   async sde() {
     const tables = await new SdeClient().fetchTables();

@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: Session admission and cleanup only. A versioned receive-only WebSocket Lambda from the same verified API ZIP.
+Description: Session admission and cleanup only. A receive-only WebSocket Lambda from the same verified API ZIP.
 Parameters:
   Phase:
     Type: String
@@ -16,10 +16,6 @@ Parameters:
     Type: String
     AllowedPattern: "^[0-9]{1,20}-[0-9]{1,20}$"
     Description: GitHub Actions run ID and attempt; changes for each deployment.
-  CodeSha256:
-    Type: String
-    Description: Base64 digest of the verified ZIP, checked by Lambda on version publication.
-    AllowedPattern: "^[A-Za-z0-9+/]{43}=$"
 
 Mappings:
   ReservedConcurrency:
@@ -58,24 +54,7 @@ Resources:
         - { Key: Owner, Value: eve }
         - { Key: Service, Value: yomawari }
         - { Key: Phase, Value: !Ref Phase }
-  Version:
-    Type: AWS::Lambda::Version
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Properties:
-      FunctionName: !Ref Function
-      CodeSha256: !Ref CodeSha256
-      Description: !Ref DeploymentId
-  Live:
-    Type: AWS::Lambda::Alias
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Properties:
-      Name: live
-      FunctionName: !Ref Function
-      FunctionVersion: !GetAtt Version.Version
+
 Outputs:
   WebSocketFunctionArn:
     Value: !GetAtt Function.Arn
-  WebSocketLiveAliasArn:
-    Value: !Ref Live

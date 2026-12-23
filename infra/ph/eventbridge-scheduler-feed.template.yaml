@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   Phase Feed schedule (dev every 5 minutes, prd every minute). Apply only after
-  the dedicated Feed Lambda stack publishes its live alias (not the API Lambda).
+  lambda-alias-feed creates the live alias (not the API Lambda).
 
 Parameters:
   Phase:
@@ -17,8 +17,6 @@ Mappings:
 Resources:
   FeedScheduleGroup:
     Type: AWS::Scheduler::ScheduleGroup
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
     Properties:
       Name:
         Fn::Sub: eve-yomawari-${Phase}-feed
@@ -29,8 +27,6 @@ Resources:
           Value: { Ref: Phase }
   FeedSchedule:
     Type: AWS::Scheduler::Schedule
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
     Properties:
       Name: read-feed
       GroupName: { Ref: FeedScheduleGroup }

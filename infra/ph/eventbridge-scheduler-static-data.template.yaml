@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  Schedules of the static-data Lambda, one per job. Apply only after the Lambda stack publishes
-  its live alias.
+  Schedules of the static-data Lambda, one per job. Apply only after
+  lambda-alias-static-data creates the live alias.
 
 Parameters:
   Phase:
@@ -11,8 +11,6 @@ Parameters:
 Resources:
   StaticDataScheduleGroup:
     Type: AWS::Scheduler::ScheduleGroup
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
     Properties:
       Name: !Sub eve-yomawari-${Phase}-static-data
       Tags:
@@ -22,8 +20,6 @@ Resources:
   # After the daily EVE downtime (11:00 UTC), when CCP publishes a new SDE.
   SdeSchedule:
     Type: AWS::Scheduler::Schedule
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
     Properties:
       Name: sde
       GroupName: !Ref StaticDataScheduleGroup
@@ -37,8 +33,6 @@ Resources:
         RetryPolicy: { MaximumEventAgeInSeconds: 60, MaximumRetryAttempts: 0 }
   SovereigntySchedule:
     Type: AWS::Scheduler::Schedule
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
     Properties:
       Name: sovereignty
       GroupName: !Ref StaticDataScheduleGroup
@@ -52,8 +46,6 @@ Resources:
         RetryPolicy: { MaximumEventAgeInSeconds: 60, MaximumRetryAttempts: 0 }
   ActivitySchedule:
     Type: AWS::Scheduler::Schedule
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
     Properties:
       Name: activity
       GroupName: !Ref StaticDataScheduleGroup

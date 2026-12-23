@@ -641,7 +641,7 @@ jobs:
           role-duration-seconds: 3600
           role-session-name: yomawari-${{ env.PHASE }}-ws-${{ github.run_id }}
           unset-current-credentials: true
-      - name: Apply WebSocket admission
+      - name: Apply WebSocket function
         uses: ./.github/actions/apply-cloudformation-stack
         with:
           phase: ${{ env.PHASE }}
@@ -651,8 +651,27 @@ jobs:
           parameters: |
             ArtifactsBucketName=${{ env.BUCKET }}
             ApiPackageS3Key=yomawari/releases/${{ env.TAG }}/api.zip
-            CodeSha256=${{ env.DIGEST }}
             DeploymentId=${{ env.DEPLOYMENT_ID }}
+      - name: Publish WebSocket version
+        id: websocket_version
+        uses: ./.github/actions/apply-cloudformation-stack
+        with:
+          phase: ${{ env.PHASE }}
+          stack: eve-yomawari-${{ env.PHASE }}-lambda-version-websocket
+          role-arn: &ws-release-role arn:aws:iam::${{ env.ACCOUNT }}:role/eve-yomawari-${{ env.PHASE }}-release-cfn-role
+          template-file: infra/ph/lambda-version-websocket.template.yaml
+          parameters: |
+            DeploymentId=${{ env.DEPLOYMENT_ID }}
+            CodeSha256=${{ env.DIGEST }}
+      - name: Apply WebSocket live alias
+        uses: ./.github/actions/apply-cloudformation-stack
+        with:
+          phase: ${{ env.PHASE }}
+          stack: eve-yomawari-${{ env.PHASE }}-lambda-alias-websocket
+          role-arn: *ws-release-role
+          template-file: infra/ph/lambda-alias-websocket.template.yaml
+          parameters: |
+            PrimaryVersion=${{ fromJSON(steps.websocket_version.outputs.stack-outputs).VersionNumber }}
       - name: Apply WebSocket routes
         uses: ./.github/actions/apply-cloudformation-stack
         with:
@@ -662,7 +681,7 @@ jobs:
           template-file: infra/ph/apigateway-websocket-routes.template.yaml
           parameters: |
             WebSocketApiId=${{ env.API_ID }}
-      - name: Apply fanout worker
+      - name: Apply fanout function
         uses: ./.github/actions/apply-cloudformation-stack
         with:
           phase: ${{ env.PHASE }}
@@ -673,6 +692,34 @@ jobs:
             ArtifactsBucketName=${{ env.BUCKET }}
             ApiPackageS3Key=yomawari/releases/${{ env.TAG }}/api.zip
             WebSocketApiId=${{ env.API_ID }}
+            DeploymentId=${{ env.DEPLOYMENT_ID }}
+      - name: Publish fanout version
+        id: fanout_version
+        uses: ./.github/actions/apply-cloudformation-stack
+        with:
+          phase: ${{ env.PHASE }}
+          stack: eve-yomawari-${{ env.PHASE }}-lambda-version-fanout
+          role-arn: *ws-release-role
+          template-file: infra/ph/lambda-version-fanout.template.yaml
+          parameters: |
+            DeploymentId=${{ env.DEPLOYMENT_ID }}
+            CodeSha256=${{ env.DIGEST }}
+      - name: Apply fanout live alias
+        uses: ./.github/actions/apply-cloudformation-stack
+        with:
+          phase: ${{ env.PHASE }}
+          stack: eve-yomawari-${{ env.PHASE }}-lambda-alias-fanout
+          role-arn: *ws-release-role
+          template-file: infra/ph/lambda-alias-fanout.template.yaml
+          parameters: |
+            PrimaryVersion=${{ fromJSON(steps.fanout_version.outputs.stack-outputs).VersionNumber }}
+      - name: Connect fanout queue to live alias
+        uses: ./.github/actions/apply-cloudformation-stack
+        with:
+          phase: ${{ env.PHASE }}
+          stack: eve-yomawari-${{ env.PHASE }}-lambda-event-source-mapping-fanout
+          role-arn: *ws-role
+          template-file: infra/ph/lambda-event-source-mapping-fanout.template.yaml
 
   feed:
     name: Deploy Feed
@@ -709,7 +756,7 @@ jobs:
           stack: eve-yomawari-${{ env.PHASE }}-sns-topic-feed
           role-arn: &feed-role arn:aws:iam::${{ env.ACCOUNT }}:role/eve-yomawari-${{ env.PHASE }}-infra-cfn-role
           template-file: infra/ph/sns-topic-feed.template.yaml
-      - name: Apply Feed collector
+      - name: Apply Feed function
         uses: ./.github/actions/apply-cloudformation-stack
         with:
           phase: ${{ env.PHASE }}
@@ -719,15 +766,34 @@ jobs:
           parameters: |
             ArtifactsBucketName=${{ env.BUCKET }}
             ApiPackageS3Key=yomawari/releases/${{ env.TAG }}/api.zip
-            CodeSha256=${{ env.DIGEST }}
             DeploymentId=${{ env.DEPLOYMENT_ID }}
+      - name: Publish Feed version
+        id: version
+        uses: ./.github/actions/apply-cloudformation-stack
+        with:
+          phase: ${{ env.PHASE }}
+          stack: eve-yomawari-${{ env.PHASE }}-lambda-version-feed
+          role-arn: &feed-release-role arn:aws:iam::${{ env.ACCOUNT }}:role/eve-yomawari-${{ env.PHASE }}-release-cfn-role
+          template-file: infra/ph/lambda-version-feed.template.yaml
+          parameters: |
+            DeploymentId=${{ env.DEPLOYMENT_ID }}
+            CodeSha256=${{ env.DIGEST }}
+      - name: Apply Feed live alias
+        uses: ./.github/actions/apply-cloudformation-stack
+        with:
+          phase: ${{ env.PHASE }}
+          stack: eve-yomawari-${{ env.PHASE }}-lambda-alias-feed
+          role-arn: *feed-release-role
+          template-file: infra/ph/lambda-alias-feed.template.yaml
+          parameters: |
+            PrimaryVersion=${{ fromJSON(steps.version.outputs.stack-outputs).VersionNumber }}
       - name: Apply Feed schedule
         uses: ./.github/actions/apply-cloudformation-stack
         with:
           phase: ${{ env.PHASE }}
-          stack: eve-yomawari-${{ env.PHASE }}-scheduler-feed
+          stack: eve-yomawari-${{ env.PHASE }}-eventbridge-scheduler-feed
           role-arn: *feed-role
-          template-file: infra/ph/scheduler-feed.template.yaml
+          template-file: infra/ph/eventbridge-scheduler-feed.template.yaml
 
   static-data:
     name: Deploy static data
@@ -767,15 +833,34 @@ jobs:
           parameters: |
             ArtifactsBucketName=${{ env.BUCKET }}
             ApiPackageS3Key=yomawari/releases/${{ env.TAG }}/api.zip
-            CodeSha256=${{ env.DIGEST }}
             DeploymentId=${{ env.DEPLOYMENT_ID }}
+      - name: Publish static-data version
+        id: version
+        uses: ./.github/actions/apply-cloudformation-stack
+        with:
+          phase: ${{ env.PHASE }}
+          stack: eve-yomawari-${{ env.PHASE }}-lambda-version-static-data
+          role-arn: &static-data-release-role arn:aws:iam::${{ env.ACCOUNT }}:role/eve-yomawari-${{ env.PHASE }}-release-cfn-role
+          template-file: infra/ph/lambda-version-static-data.template.yaml
+          parameters: |
+            DeploymentId=${{ env.DEPLOYMENT_ID }}
+            CodeSha256=${{ env.DIGEST }}
+      - name: Apply static-data live alias
+        uses: ./.github/actions/apply-cloudformation-stack
+        with:
+          phase: ${{ env.PHASE }}
+          stack: eve-yomawari-${{ env.PHASE }}-lambda-alias-static-data
+          role-arn: *static-data-release-role
+          template-file: infra/ph/lambda-alias-static-data.template.yaml
+          parameters: |
+            PrimaryVersion=${{ fromJSON(steps.version.outputs.stack-outputs).VersionNumber }}
       - name: Apply static-data schedules
         uses: ./.github/actions/apply-cloudformation-stack
         with:
           phase: ${{ env.PHASE }}
-          stack: eve-yomawari-${{ env.PHASE }}-scheduler-static-data
+          stack: eve-yomawari-${{ env.PHASE }}-eventbridge-scheduler-static-data
           role-arn: *static-data-role
-          template-file: infra/ph/scheduler-static-data.template.yaml
+          template-file: infra/ph/eventbridge-scheduler-static-data.template.yaml
 
   cloudfront:
     name: Deploy CloudFront
@@ -897,9 +982,9 @@ jobs:
         uses: ./.github/actions/apply-cloudformation-stack
         with:
           phase: ${{ env.PHASE }}
-          stack: eve-yomawari-${{ env.PHASE }}-dynamodb-feed-state
+          stack: eve-yomawari-${{ env.PHASE }}-dynamodb-table-feed-state
           role-arn: *data-role
-          template-file: infra/ph/dynamodb-feed-state.template.yaml
+          template-file: infra/ph/dynamodb-table-feed-state.template.yaml
 
   foundation:
     name: Check foundation
@@ -999,7 +1084,7 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Apply function and log group
+      - name: Apply API function
         uses: ./.github/actions/apply-cloudformation-stack
         with:
           phase: ${{ env.PHASE }}
@@ -1080,13 +1165,12 @@ jobs:
             exit 1
           fi
 
-      # The stack name contains the deployment ID, so each deployment creates its own stack.
       - name: Publish version
         id: apply
         uses: ./.github/actions/apply-cloudformation-stack
         with:
           phase: ${{ env.PHASE }}
-          stack: eve-yomawari-${{ env.PHASE }}-lambda-version-api-v${{ env.DEPLOYMENT_ID }}
+          stack: eve-yomawari-${{ env.PHASE }}-lambda-version-api
           role-arn: arn:aws:iam::${{ env.ACCOUNT }}:role/eve-yomawari-${{ env.PHASE }}-release-cfn-role
           template-file: infra/ph/lambda-version-api.template.yaml
           parameters: |
