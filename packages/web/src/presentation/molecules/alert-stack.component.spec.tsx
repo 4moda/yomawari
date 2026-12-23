@@ -97,6 +97,13 @@ describe("AlertStack", () => {
     );
   });
 
+  it("says that the distance is not known instead of a number", () => {
+    draw([alert(2)]);
+
+    const card = screen.getByRole("button", { name: /^Distance unknown System 2/ });
+    expect(card.textContent).not.toMatch(/jump/);
+  });
+
   it("shows three cards and counts the rest", () => {
     draw([alert(1), alert(2), alert(3), alert(4)]);
 

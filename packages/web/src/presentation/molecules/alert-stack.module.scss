@@ -2,98 +2,93 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
-  width: 280px;
+  gap: var(--space-2);
+  width: 296px;
   max-width: 100%;
 }
 
 .list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
   width: 100%;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-// Intel's orange by default; the red of danger in the character's system and next to it.
+// The tint lies on the surface: the map must not show through.
 .card {
   display: flex;
   align-items: flex-start;
-  border: 1px solid var(--color-intel);
-  border-left-width: 5px;
-  border-radius: 4px;
-  background-color: var(--color-surface);
+  border: 1px solid;
+  border-radius: var(--radius);
+  background: linear-gradient(var(--tint), var(--tint)) var(--color-surface);
   transition: opacity 1s;
-
-  &[data-close="true"] {
-    border-color: var(--color-danger);
-  }
 
   &[data-fading="true"] {
     opacity: 0;
   }
 }
 
-.body,
-.close {
+// The color says which source, as the rings on the map; the number says how near.
+.danger {
+  --tint: var(--color-tint-danger);
+
+  border-color: var(--color-danger);
+}
+
+.intel {
+  --tint: var(--color-tint-intel);
+
+  border-color: var(--color-intel);
+}
+
+// The whole card but its close button, as high as the card so that the number's block fills it.
+.body {
+  display: flex;
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0;
   border: 0;
-  border-radius: 4px;
   background: none;
-  color: var(--color-text);
   font: inherit;
+  text-align: start;
   cursor: pointer;
 
+  // Outside, where it stands out from the number's block.
   &:focus-visible {
     outline: 2px solid var(--color-accent);
-    outline-offset: -2px;
+    outline-offset: 2px;
   }
 }
 
-.body {
+.what {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
-  padding: 6px 8px;
-  font-size: 0.875rem;
-  overflow-wrap: anywhere;
-  text-align: left;
+  padding: var(--space-2) 0 var(--space-2) var(--space-3);
+  overflow-wrap: break-word;
 }
 
-.title {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  font-size: 1rem;
-}
-
-// The pilot and ticker, then the ship.
+// The pilot and ticker, then the ship, below them where the name is long.
 .pilot {
   display: flex;
+  flex-wrap: wrap;
   column-gap: 0.25em;
   min-width: 0;
 }
 
 .source {
   display: flex;
-  gap: 8px;
-  color: var(--color-text-muted);
-  font-size: 0.75rem;
-}
-
-.close {
-  min-width: 28px;
-  height: 28px;
-  color: var(--color-text-muted);
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
 }
 
 .more {
-  margin: 0;
-  padding: 2px 8px;
-  border-radius: 4px;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius);
   background-color: var(--color-surface);
-  color: var(--color-text-muted);
-  font-size: 0.75rem;
 }
