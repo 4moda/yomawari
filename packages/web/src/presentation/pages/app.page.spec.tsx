@@ -411,7 +411,7 @@ describe("AppPage", () => {
     );
     const activity = fakeActivity();
     show(universeWithJita, fakeAuth(pilot), fakeJumpBridges(), fakeDiplomacy(), activity, location);
-    const link = await screen.findByRole("link", { name: "Log in again to show your location" });
+    const link = await screen.findByRole("link", { name: "Allow location" });
     expect(screen.getByRole("banner").contains(link)).toBe(true);
     expect(link.getAttribute("href")).toBe("/api/auth/login");
     expect(screen.queryByRole("button", { name: "Refresh location" })).toBeNull();

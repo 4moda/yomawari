@@ -280,7 +280,8 @@ test("intel logs stay on this browser, also after a reload (server mocked)", asy
   for (let i = 1; i <= 10; i += 1) {
     await write(`Noise ${String(i)}`, "not configured");
   }
-  await write("Corp", "not for the server");
+  // No line: it is read from the moment it is added below, until it is removed.
+  await appendIntelLog(page, "Corp", []);
   await write("Local", "never read");
   await page.getByRole("button", { name: "Choose the Chatlogs folder" }).click();
   await expect(page.getByText("Folder: Chatlogs")).toBeVisible();
@@ -313,7 +314,6 @@ test("intel logs stay on this browser, also after a reload (server mocked)", asy
   await input.fill("north");
   await expect(dialog.getByRole("listbox")).toHaveCount(0);
   await input.fill("");
-  await dialog.getByRole("button", { name: "Save settings" }).click();
 
   await expect(dialog.getByText("Intel logs: watching North Intel")).toBeVisible();
   await expect(dialog.getByText("1 line read")).toBeVisible();
@@ -347,7 +347,7 @@ test("intel logs stay on this browser, also after a reload (server mocked)", asy
   });
   await dialog.getByRole("button", { name: "Close settings" }).click();
   await page.reload();
-  const resume = page.getByRole("button", { name: "Resume reading intel logs" });
+  const resume = page.getByRole("button", { name: "Resume intel" });
   await expect(resume).toBeVisible();
   await expect(page.getByRole("banner")).toContainText("Some Pilot");
   await page.mouse.move(0, 0);

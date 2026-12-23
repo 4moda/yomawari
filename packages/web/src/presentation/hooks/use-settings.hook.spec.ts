@@ -78,7 +78,7 @@ describe("useSettings", () => {
     await waitFor(() => {
       expect(result.current.state).toEqual({ status: "ok", value: initial });
     });
-    expect(result.current.saveState).toBe("idle");
+    expect(result.current.saved).toBeNull();
   });
 
   it("reports unauthorized when GET returns 401", async () => {
@@ -116,7 +116,7 @@ describe("useSettings", () => {
     expect(get).toHaveBeenCalledTimes(2);
   });
 
-  it("saves settings and updates state from the response", async () => {
+  it("shows a change at once, and tells when it is saved", async () => {
     let finish: (value: ApiResult<SettingsDto>) => void = () => undefined;
     const update = vi.fn<SettingsApi["update"]>(
       () =>
@@ -132,67 +132,64 @@ describe("useSettings", () => {
       expect(result.current.state).toEqual({ status: "ok", value: initial });
     });
 
-    let pending: Promise<SettingsDto | null> = Promise.resolve(null);
+    const changed = { ...initial, watchRange: 5 };
     act(() => {
-      pending = result.current.save(updated);
+      void result.current.change({ watchRange: 5 });
     });
-    expect(result.current.saveState).toBe("saving");
+    expect(result.current.state).toEqual({ status: "ok", value: changed });
+    expect(result.current.saved).toBeNull();
 
+    await waitFor(() => {
+      expect(update).toHaveBeenCalledExactlyOnceWith(91000001, changed);
+    });
     await act(async () => {
-      finish({ kind: "ok", value: updated });
-      expect(await pending).toEqual(updated);
+      finish({ kind: "ok", value: changed });
+      await Promise.resolve();
     });
-
-    expect(result.current.state).toEqual({ status: "ok", value: updated });
-    expect(result.current.saveState).toBe("saved");
-
-    act(() => {
-      result.current.clearSaveState();
-    });
-    expect(result.current.saveState).toBe("idle");
+    expect(result.current.state).toEqual({ status: "ok", value: changed });
+    expect(result.current.published).toEqual(changed);
+    expect(result.current.saved).toBe("ok");
   });
 
   it("discards an old save even when the same character has signed in again", async () => {
     let finish: (value: ApiResult<SettingsDto>) => void = () => undefined;
-    const delayed = new Promise<ApiResult<SettingsDto>>((resolve) => {
-      finish = resolve;
-    });
+    const second = { ...initial, watchRange: 4 };
     const get = vi
       .fn<SettingsApi["get"]>()
       .mockResolvedValueOnce({ kind: "ok", value: initial })
-      .mockResolvedValue({ kind: "ok", value: { ...initial, watchRange: 4 } });
-    const update = vi
-      .fn<SettingsApi["update"]>()
-      .mockReturnValueOnce(delayed)
-      .mockImplementation((_id, next) => Promise.resolve({ kind: "ok", value: next }));
+      .mockResolvedValueOnce({ kind: "ok", value: initial })
+      .mockResolvedValue({ kind: "ok", value: second });
+    const update = vi.fn<SettingsApi["update"]>(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
     const { result, newSession } = render({ get, update });
     await waitFor(() => {
       expect(result.current.state).toEqual({ status: "ok", value: initial });
     });
-    let awaiting: Promise<SettingsDto | null> = Promise.resolve(null);
     act(() => {
-      awaiting = result.current.save(updated);
+      void result.current.change({ watchRange: 5 });
     });
-    expect(result.current.saveState).toBe("saving");
+    await waitFor(() => {
+      expect(update).toHaveBeenCalledOnce();
+    });
 
     act(newSession);
     await waitFor(() => {
-      expect(result.current.state).toEqual({ status: "ok", value: { ...initial, watchRange: 4 } });
+      expect(get).toHaveBeenCalledTimes(3);
     });
-    expect(result.current.saveState).toBe("idle");
-    const latest = { ...initial, watchRange: 6 };
-    await act(() => result.current.save(latest).then(() => undefined));
-
     await act(async () => {
       finish({ kind: "ok", value: updated });
-      expect(await awaiting).toBeNull();
+      await Promise.resolve();
     });
-    expect(result.current.state).toEqual({ status: "ok", value: latest });
-    expect(result.current.published).toEqual(latest);
-    expect(result.current.saveState).toBe("saved");
+    expect(result.current.state).toEqual({ status: "ok", value: second });
+    expect(result.current.published).toBeNull();
+    expect(result.current.saved).toBeNull();
   });
 
-  it("transitions to unauthorized if save returns unauthorized", async () => {
+  it("asks to log in when a save is refused for want of a session", async () => {
     const { result } = render({
       get: () => Promise.resolve({ kind: "ok", value: initial }),
       update: () => Promise.resolve({ kind: "error", code: "unauthorized" }),
@@ -201,20 +198,14 @@ describe("useSettings", () => {
       expect(result.current.state).toEqual({ status: "ok", value: initial });
     });
 
-    let saved: SettingsDto | null = initial;
-    await act(async () => {
-      saved = await result.current.save(updated);
-    });
-
-    expect(saved).toBeNull();
+    await act(() => result.current.change({ watchRange: 5 }));
     expect(result.current.state).toEqual({ status: "unauthorized" });
-    expect(result.current.saveState).toBe("unauthorized");
   });
 
   it.each([
     ["an error answer", () => Promise.resolve({ kind: "error", code: "badRequest" } as const)],
     ["a rejection", () => Promise.reject(new Error("offline"))],
-  ])("keeps the loaded state and reports save error on %s", async (_name, update) => {
+  ])("goes back to what is saved on %s", async (_name, update) => {
     const { result } = render({
       get: () => Promise.resolve({ kind: "ok", value: initial }),
       update,
@@ -223,13 +214,8 @@ describe("useSettings", () => {
       expect(result.current.state).toEqual({ status: "ok", value: initial });
     });
 
-    let saved: SettingsDto | null = initial;
-    await act(async () => {
-      saved = await result.current.save(updated);
-    });
-
-    expect(saved).toBeNull();
+    await act(() => result.current.change({ watchRange: 5 }));
     expect(result.current.state).toEqual({ status: "ok", value: initial });
-    expect(result.current.saveState).toBe("error");
+    expect(result.current.saved).toBe("failed");
   });
 });

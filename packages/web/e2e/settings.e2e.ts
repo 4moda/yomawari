@@ -21,7 +21,7 @@ test("opening and reopening settings uses the map's signed-in session", async ({
 
   for (let opening = 0; opening < 2; opening += 1) {
     await settings.click();
-    await expect(dialog.getByRole("button", { name: "Save settings" })).toBeVisible();
+    await expect(dialog.getByLabel("Add an intel channel")).toBeVisible();
     await dialog.getByRole("button", { name: "Close settings" }).click();
     await expect(dialog).toBeHidden();
   }
@@ -104,9 +104,11 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
   await channelInput.press("Enter");
   await dialog.getByRole("button", { name: "Remove Existing Intel" }).click();
 
-  // With unsaved edits, a click beside the dialog leaves it open.
+  // With a half-typed channel, a click beside the dialog leaves it open.
+  await channelInput.fill("Half");
   await page.mouse.click(20, 360);
   await expect(dialog).toBeVisible();
+  await channelInput.fill("");
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("settings-page.png");
 
@@ -125,10 +127,7 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
   await expect(dialog).toHaveScreenshot("settings-general.png");
   await dialog.getByRole("button", { name: "Reports" }).click();
 
-  await dialog.getByRole("button", { name: "Save settings" }).click();
-  await expect(dialog.getByRole("status")).toHaveText("Settings saved.");
-  // The focus stays on the button through the save.
-  await expect(dialog.getByRole("button", { name: "Save settings" })).toBeFocused();
+  await expect(dialog.getByRole("status")).toHaveText("Saved.");
   expect(saved).toEqual({
     intelChannels: ["Delve Intel", "Querious Intel"],
     watchRange: 5,
@@ -145,15 +144,15 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
   await page.setViewportSize({ width: 420, height: 640 });
   await dialog.getByRole("button", { name: "Intel" }).click();
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  // Only the content between the header and the Save button scrolls.
+  // Only the content between the header and the footer scrolls.
   await dialog.getByRole("button", { name: "Add", exact: true }).scrollIntoViewIfNeeded();
   await expect(close).toBeInViewport({ ratio: 1 });
-  await expect(dialog.getByRole("button", { name: "Save settings" })).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole("status")).toBeInViewport({ ratio: 1 });
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("settings-narrow.png");
   // What is wrong with a channel is in sight too, though it appears below the input.
   await channelInput.fill("Delve Intel");
-  await dialog.getByRole("button", { name: "Save settings" }).click();
+  await channelInput.press("Enter");
   await expect(dialog.getByRole("alert")).toBeInViewport({ ratio: 1 });
   await expect(channelInput).toBeFocused();
   await channelInput.fill("");
@@ -174,7 +173,7 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
   await page.mouse.move(640, 360);
   await page.mouse.up();
   await expect(dialog).toBeVisible();
-  await page.mouse.click(20, 360); // saved, so the backdrop closes it
+  await page.mouse.click(20, 360); // nothing half-typed, so the backdrop closes it
   await closed();
   await link.click();
   await close.click();
@@ -230,7 +229,6 @@ test("opening #/settings while logged out shows the login screen", async ({ page
   await page.goto("/#/settings");
   await expect(page.getByRole("link", { name: "Log in with EVE Online" })).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Save settings" })).toHaveCount(0);
 });
 
 test("the map syncs Ansiblex once only when due and keeps saved links on ESI failure", async ({
@@ -312,7 +310,7 @@ test("a saved setting invalidates another tab without periodic reads", async ({
   await expect(page.getByRole("banner")).toContainText("Test Pilot");
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
-  await expect(dialog.getByRole("button", { name: "Save settings" })).toBeVisible();
+  await expect(dialog.getByLabel("Add an intel channel")).toBeVisible();
 
   const other = await context.newPage();
   await other.route(/^https:\/\//, (route) => route.abort());
@@ -333,31 +331,33 @@ test("a saved setting invalidates another tab without periodic reads", async ({
   expect(reads).toBe(baseline);
 
   const input = dialog.getByLabel("Add an intel channel");
-  await input.fill("Broadcast Test Intel");
-  await input.press("Enter");
-  const save = dialog.getByRole("button", { name: "Save settings" });
+  const add = async () => {
+    await input.fill("Broadcast Test Intel");
+    await input.press("Enter");
+  };
   const rejectSave = (route: import("@playwright/test").Route) =>
     route.request().method() === "PUT" ? route.fulfill({ status: 503 }) : route.fallback();
   await page.route(settingsPath, rejectSave);
-  await save.click();
+  await add();
   await expect(dialog.getByRole("alert")).toBeVisible();
+  // What was not saved does not stay.
+  await expect(dialog.getByText("Broadcast Test Intel")).toHaveCount(0);
   expect(reads).toBe(baseline);
   await page.unroute(settingsPath, rejectSave);
 
   const refreshed = other.waitForResponse(
     (response) => response.url().endsWith("/settings") && response.request().method() === "GET",
   );
-  await save.click();
-  await expect(dialog.getByRole("status")).toBeVisible();
+  await add();
+  await expect(dialog.getByRole("status")).toHaveText("Saved.");
   expect(await (await refreshed).json()).toMatchObject({
     intelChannels: expect.arrayContaining(["Broadcast Test Intel"]),
   });
   expect(reads).toBe(baseline + 1);
   await other.close();
-  await dialog.getByRole("button", { name: "Remove Broadcast Test Intel" }).click();
   const restored = page.waitForResponse(
     (response) => response.url().endsWith("/settings") && response.request().method() === "PUT",
   );
-  await save.click();
+  await dialog.getByRole("button", { name: "Remove Broadcast Test Intel" }).click();
   expect((await restored).ok()).toBe(true);
 });

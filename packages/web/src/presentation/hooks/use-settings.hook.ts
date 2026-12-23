@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SettingsDto } from "@yomawari/shared/settings";
 import { useSavedSettings, useSettingsApi } from "../providers/settings-api.provider";
+import { useChangeSettings } from "./use-change-settings.hook";
 
 export type SettingsState =
   | { readonly status: "loading" }
@@ -8,25 +9,20 @@ export type SettingsState =
   | { readonly status: "unauthorized" }
   | { readonly status: "failed" };
 
-export type SettingsSaveState = "idle" | "saving" | "saved" | "error" | "unauthorized";
-
 export interface UseSettingsResult {
   readonly state: SettingsState;
-  readonly saveState: SettingsSaveState;
+  /** How the last change went; null before one, and while one is being saved. */
+  readonly saved: "ok" | "failed" | null;
   readonly reload: () => void;
-  /** Saves replacement settings. Resolves to the saved settings, or null on failure. */
-  readonly save: (next: SettingsDto) => Promise<SettingsDto | null>;
-  /** Clears a previous saved/error status once the user starts editing again. */
-  readonly clearSaveState: () => void;
+  /** Shows these fields at once and saves them; what cannot be saved goes back. */
+  readonly change: (fields: Partial<SettingsDto>) => Promise<void>;
 }
 
-/**
- * Loads and saves the logged-in character's settings via the SettingsApiProvider.
- * A 401 from either GET or PUT transitions cleanly to the `unauthorized` state.
- */
+/** The logged-in character's settings, read afresh, for changing them one by one. */
 export function useSettings(): UseSettingsResult {
   const api = useSettingsApi();
-  const { owner, isCurrent, publish } = useSavedSettings();
+  const { owner, isCurrent } = useSavedSettings();
+  const { pending, change: save } = useChangeSettings();
   const key = owner?.key;
   const characterId = owner?.characterId;
   const [attempt, setAttempt] = useState(0);
@@ -34,10 +30,8 @@ export function useSettings(): UseSettingsResult {
     readonly key: string;
     readonly state: SettingsState;
   } | null>(null);
-  const [saveResult, setSaveResult] = useState<{ key: string; state: SettingsSaveState } | null>(
-    null,
-  );
-  // Generation counter so a stale save or load cannot overwrite a newer reload or unmount.
+  const [saved, setSaved] = useState<"ok" | "failed" | null>(null);
+  // So that an old answer cannot replace what a newer read or another session brought.
   const generation = useRef(0);
 
   useEffect(() => {
@@ -58,44 +52,32 @@ export function useSettings(): UseSettingsResult {
       });
     return () => {
       generation.current += 1;
+      setSaved(null);
     };
   }, [api, attempt, characterId, key, isCurrent]);
 
   const reload = useCallback(() => {
     setLoaded(null);
-    setSaveResult(null);
+    setSaved(null);
     setAttempt((count) => count + 1);
   }, []);
 
-  const save = useCallback(
-    async (next: SettingsDto): Promise<SettingsDto | null> => {
-      if (key === undefined || characterId === undefined || !isCurrent(key)) return null;
+  const change = useCallback(
+    async (fields: Partial<SettingsDto>) => {
+      if (key === undefined) return;
       const current = generation.current;
-      setSaveResult({ key, state: "saving" });
-      const result = await api.update(characterId, next).catch(() => null);
-      if (!isCurrent(key)) return null;
-      // Closing the dialog does not cancel a save for the still-active session.
-      if (result?.kind === "ok") publish(key, result.value);
-      if (generation.current !== current) return null;
-      if (result?.kind === "ok") {
+      setSaved(null);
+      const result = await save(fields);
+      if (result === null || generation.current !== current) return;
+      if (result.kind === "ok") {
         setLoaded({ key, state: { status: "ok", value: result.value } });
-        setSaveResult({ key, state: "saved" });
-        return result.value;
-      }
-      if (result?.code === "unauthorized") {
+      } else if (result.code === "unauthorized") {
         setLoaded({ key, state: { status: "unauthorized" } });
-        setSaveResult({ key, state: "unauthorized" });
-        return null;
       }
-      setSaveResult({ key, state: "error" });
-      return null;
+      setSaved(result.kind === "ok" ? "ok" : "failed");
     },
-    [api, characterId, key, isCurrent, publish],
+    [key, save],
   );
-
-  const clearSaveState = useCallback(() => {
-    setSaveResult((prev) => (prev?.state === "saving" ? prev : null));
-  }, []);
 
   const state: SettingsState =
     owner === undefined
@@ -103,9 +85,10 @@ export function useSettings(): UseSettingsResult {
       : owner === null
         ? { status: "unauthorized" }
         : loaded !== null && loaded.key === owner.key
-          ? loaded.state
+          ? loaded.state.status === "ok"
+            ? { status: "ok", value: { ...loaded.state.value, ...pending } }
+            : loaded.state
           : { status: "loading" };
 
-  const saveState = saveResult !== null && saveResult.key === key ? saveResult.state : "idle";
-  return { state, saveState, reload, save, clearSaveState };
+  return { state, saved, reload, change };
 }

@@ -6,15 +6,11 @@ import {
   THEMES,
   WATCH_RANGE_MAX,
   WATCH_RANGE_MIN,
-  type AlertJumps,
-  type ReportMinutes,
   type SettingsDto,
   type SettingsLocale,
-  type Theme,
 } from "@yomawari/shared/settings";
 import { X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import termsCopy from "../../locales/en/terms.json";
 import { Button, LinkButton } from "../atoms/button.component";
@@ -28,10 +24,9 @@ import { useAlertVolume } from "../hooks/use-alert-volume.hook";
 import { activeSession, sessionKey } from "../hooks/use-auth.hook";
 import { useClickBeside } from "../hooks/use-click-beside.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
-import { useSettings, type SettingsSaveState } from "../hooks/use-settings.hook";
+import { useSettings } from "../hooks/use-settings.hook";
 import {
   IntelChannelList,
-  validateIntelChannel,
   type IntelChannelError,
 } from "../molecules/intel-channel-list.component";
 import { TermsDialog } from "../organisms/terms-dialog.component";
@@ -52,30 +47,18 @@ function isSettingsLocale(value: string): value is SettingsLocale {
   return SUPPORTED_LOCALES.some((locale) => locale === value);
 }
 
-const CATEGORIES = ["intel", "reports", "alerts", "general"] as const;
+const CATEGORIES = ["general", "intel", "reports", "alerts"] as const;
 type Category = (typeof CATEGORIES)[number];
 
-interface SettingsFormProps {
-  /** The Save button is outside the form, below what scrolls, and names it by this id. */
-  readonly id: string;
+interface SettingsFieldsProps {
   /** The category shown; the others' fields are hidden but kept. */
   readonly category: Category;
-  readonly onShowCategory: (category: Category) => void;
-  readonly initial: SettingsDto;
-  readonly saveState: SettingsSaveState;
-  readonly onSave: (next: SettingsDto) => Promise<SettingsDto | null>;
-  readonly onEdit: () => void;
+  readonly settings: SettingsDto;
+  /** Every change is saved at once. */
+  readonly onChange: (fields: Partial<SettingsDto>) => void;
 }
 
-function SettingsForm({
-  id,
-  category,
-  onShowCategory,
-  initial,
-  saveState,
-  onSave,
-  onEdit,
-}: SettingsFormProps) {
+function SettingsFields({ category, settings, onChange }: SettingsFieldsProps) {
   const { t } = useTranslation();
   const watchRangeId = useId();
   const watchRangeHelpId = useId();
@@ -91,37 +74,8 @@ function SettingsForm({
   const themeHelpId = useId();
   const { sound } = useAlertTools();
   const volume = useAlertVolume(sound);
-  const channelInputRef = useRef<HTMLInputElement>(null);
-  const [intelChannels, setIntelChannels] = useState<readonly string[]>(initial.intelChannels);
   const [channelDraft, setChannelDraft] = useState("");
   const [channelError, setChannelError] = useState<IntelChannelError | null>(null);
-  const [watchRange, setWatchRange] = useState<number>(initial.watchRange);
-  const [locale, setLocale] = useState<SettingsLocale>(initial.locale);
-  const [reportMinutes, setReportMinutes] = useState<ReportMinutes>(initial.reportMinutes);
-  const [alertJumps, setAlertJumps] = useState<AlertJumps>(initial.alertJumps);
-  const [alertSound, setAlertSound] = useState(initial.alertSound);
-  const [theme, setTheme] = useState<Theme>(initial.theme);
-  const saving = saveState === "saving";
-  const unsaved =
-    channelDraft !== "" ||
-    JSON.stringify([
-      intelChannels,
-      watchRange,
-      locale,
-      reportMinutes,
-      alertJumps,
-      alertSound,
-      theme,
-    ]) !==
-      JSON.stringify([
-        initial.intelChannels,
-        initial.watchRange,
-        initial.locale,
-        initial.reportMinutes,
-        initial.alertJumps,
-        initial.alertSound,
-        initial.theme,
-      ]);
   // An old folder's results must not remain selectable while listing the new folder.
   const { channelNames } = useIntelLogs();
   const [discovery, setDiscovery] = useState<{
@@ -140,72 +94,18 @@ function SettingsForm({
   }, [channelNames]);
 
   return (
-    <form
-      id={id}
-      className={styles.form}
-      // Read by the dialog: a click beside it must not throw these edits away.
-      data-unsaved={unsaved || undefined}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (saving) return;
-        let nextChannels = intelChannels;
-        if (channelDraft !== "") {
-          // Validate pending input so typed channels are not silently dropped on Save.
-          const problem = validateIntelChannel(channelDraft, intelChannels);
-          if (problem !== null) {
-            // Shown first: a hidden input cannot take the focus.
-            flushSync(() => {
-              onShowCategory("intel");
-              setChannelError(problem);
-            });
-            channelInputRef.current?.focus();
-            return;
-          }
-          nextChannels = [...intelChannels, channelDraft.trim()];
-          setIntelChannels(nextChannels);
-          setChannelDraft("");
-          setChannelError(null);
-        } else if (channelError !== null) {
-          setChannelError(null);
-        }
-        const next = {
-          intelChannels: nextChannels,
-          watchRange,
-          locale,
-          reportMinutes,
-          alertJumps,
-          alertSound,
-          theme,
-        };
-        void onSave(next).then((saved) => {
-          if (saved !== null) {
-            setIntelChannels(saved.intelChannels);
-            setWatchRange(saved.watchRange);
-            setLocale(saved.locale);
-            setReportMinutes(saved.reportMinutes);
-            setAlertJumps(saved.alertJumps);
-            setAlertSound(saved.alertSound);
-            setTheme(saved.theme);
-          }
-        });
-      }}
-    >
-      <div hidden={category !== "intel"}>
+    <div className={styles.fields}>
+      {/* Read by the dialog: a click beside it must not throw a half-typed name away. */}
+      <div hidden={category !== "intel"} data-unsaved={channelDraft !== "" || undefined}>
         <IntelChannelList
-          channels={intelChannels}
+          channels={settings.intelChannels}
           draft={channelDraft}
           error={channelError}
-          disabled={saving}
-          inputRef={channelInputRef}
           found={found}
-          onDraftChange={(nextDraft) => {
-            setChannelDraft(nextDraft);
-            onEdit();
-          }}
+          onDraftChange={setChannelDraft}
           onErrorChange={setChannelError}
-          onChange={(next) => {
-            setIntelChannels(next);
-            onEdit();
+          onChange={(intelChannels) => {
+            onChange({ intelChannels });
           }}
         />
       </div>
@@ -221,12 +121,10 @@ function SettingsForm({
           <div className={styles.select}>
             <Select
               id={watchRangeId}
-              value={watchRange}
-              disabled={saving}
+              value={settings.watchRange}
               aria-describedby={watchRangeHelpId}
               onChange={(event) => {
-                setWatchRange(Number(event.target.value));
-                onEdit();
+                onChange({ watchRange: Number(event.target.value) });
               }}
             >
               {WATCH_RANGES.map((jumps) => (
@@ -248,16 +146,14 @@ function SettingsForm({
           <div className={styles.select}>
             <Select
               id={reportMinutesId}
-              value={reportMinutes}
-              disabled={saving}
+              value={settings.reportMinutes}
               aria-describedby={reportMinutesHelpId}
               onChange={(event) => {
                 const chosen = REPORT_MINUTES_CHOICES.find(
                   (minutes) => String(minutes) === event.target.value,
                 );
                 if (chosen !== undefined) {
-                  setReportMinutes(chosen);
-                  onEdit();
+                  onChange({ reportMinutes: chosen });
                 }
               }}
             >
@@ -282,16 +178,14 @@ function SettingsForm({
           <div className={styles.select}>
             <Select
               id={alertJumpsId}
-              value={alertJumps}
-              disabled={saving}
+              value={settings.alertJumps}
               aria-describedby={alertJumpsHelpId}
               onChange={(event) => {
                 const chosen = ALERT_JUMPS_CHOICES.find(
                   (jumps) => String(jumps) === event.target.value,
                 );
                 if (chosen !== undefined) {
-                  setAlertJumps(chosen);
-                  onEdit();
+                  onChange({ alertJumps: chosen });
                 }
               }}
             >
@@ -309,12 +203,10 @@ function SettingsForm({
             <input
               id={alertSoundId}
               type="checkbox"
-              checked={alertSound}
-              disabled={saving}
+              checked={settings.alertSound}
               aria-describedby={alertSoundHelpId}
               onChange={(event) => {
-                setAlertSound(event.target.checked);
-                onEdit();
+                onChange({ alertSound: event.target.checked });
               }}
             />
             <Text as="label" strong htmlFor={alertSoundId}>
@@ -356,13 +248,11 @@ function SettingsForm({
           <div className={styles.select}>
             <Select
               id={localeId}
-              value={locale}
-              disabled={saving}
+              value={settings.locale}
               aria-describedby={localeHelpId}
               onChange={(event) => {
                 if (isSettingsLocale(event.target.value)) {
-                  setLocale(event.target.value);
-                  onEdit();
+                  onChange({ locale: event.target.value });
                 }
               }}
             >
@@ -385,14 +275,12 @@ function SettingsForm({
           <div className={styles.select}>
             <Select
               id={themeId}
-              value={theme}
-              disabled={saving}
+              value={settings.theme}
               aria-describedby={themeHelpId}
               onChange={(event) => {
                 const chosen = THEMES.find((name) => name === event.target.value);
                 if (chosen !== undefined) {
-                  setTheme(chosen);
-                  onEdit();
+                  onChange({ theme: chosen });
                 }
               }}
             >
@@ -405,7 +293,7 @@ function SettingsForm({
           </div>
         </div>
       </div>
-    </form>
+    </div>
   );
 }
 
@@ -419,11 +307,9 @@ function SettingsContent({
   readonly onDeleted?: (() => void) | undefined;
 }) {
   const { t } = useTranslation();
-  const { state, saveState, reload, save, clearSaveState } = useSettings();
+  const { state, saved, reload, change } = useSettings();
   const [category, setCategory] = useState<Category>("intel");
   const [readingTerms, setReadingTerms] = useState(false);
-  const formId = useId();
-  const saving = saveState === "saving";
 
   if (state.status !== "ok") {
     return (
@@ -466,18 +352,16 @@ function SettingsContent({
           ))}
         </nav>
         <div className={styles.content}>
-          {/* Outside the form: the folder is this browser's, not a saved setting. */}
+          {/* The folder is this browser's, not a saved setting. */}
           <div hidden={category !== "intel"}>
             <IntelLogSettings />
           </div>
-          <SettingsForm
-            id={formId}
+          <SettingsFields
             category={category}
-            onShowCategory={setCategory}
-            initial={state.value}
-            saveState={saveState}
-            onSave={save}
-            onEdit={clearSaveState}
+            settings={state.value}
+            onChange={(fields) => {
+              void change(fields);
+            }}
           />
           {category === "general" && (
             <div className={styles.actions}>
@@ -506,20 +390,15 @@ function SettingsContent({
         </div>
       </div>
       <div className={frame.footer}>
-        {saveState === "saved" && (
-          <Text role="status" tone="ok">
-            {t("settings.saved")}
-          </Text>
-        )}
-        {saveState === "error" && (
+        {saved === "failed" ? (
           <Text role="alert" tone="danger">
             {t("settings.saveFailed")}
           </Text>
+        ) : (
+          <Text role="status" tone={saved === "ok" ? "ok" : "muted"}>
+            {t(saved === "ok" ? "settings.saved" : "settings.savedAtOnce")}
+          </Text>
         )}
-        {/* Not `disabled`, which would drop the keyboard focus to the page. */}
-        <Button type="submit" form={formId} variant="primary" aria-disabled={saving}>
-          {saving ? t("settings.saving") : t("settings.save")}
-        </Button>
       </div>
     </>
   );
@@ -548,7 +427,7 @@ export function SettingsPage({ open, onClose, onDeleted }: SettingsPageProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const clickBeside = useClickBeside((element) => {
-    // Easy to do by accident, so not with unsaved edits.
+    // Easy to do by accident, so not with a half-typed channel.
     if (element.querySelector("[data-unsaved]") === null) onClose();
   });
 

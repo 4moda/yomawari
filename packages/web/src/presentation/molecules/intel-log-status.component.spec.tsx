@@ -49,13 +49,17 @@ describe("IntelLogStatus", () => {
     expect(screen.getByText(/Allow on every visit/)).toBeTruthy();
   });
 
-  it("keeps to what went wrong, unless detailed", () => {
+  it("only warns in short, with the reason as a tooltip, unless detailed", () => {
     const report = { watching: ["North Intel"], sent: 1, problem: null };
     expect(show({ report }).textContent).toBe("");
-    expect(show({ report: { ...report, problem: "read" } }).textContent).toBe(
-      "Some log files could not be read.",
-    );
-    expect(show({ needsPermission: true }).textContent).toBe("Resume reading intel logs");
+    show({ report: { ...report, problem: "read" } });
+    const problem = screen.getByRole("link", { name: "Intel problem" });
+    expect(problem.title).toBe("Some log files could not be read.");
+    expect(problem.getAttribute("href")).toBe("#/settings");
+    const allowReading = vi.fn(() => Promise.resolve());
+    show({ needsPermission: true, allowReading });
+    fireEvent.click(screen.getByRole("button", { name: "Resume intel" }));
+    expect(allowReading).toHaveBeenCalledOnce();
   });
 
   it("names the channels and counts the lines in detail, and says what went wrong", () => {
