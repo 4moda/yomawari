@@ -27,6 +27,11 @@ test("a new user is led to the folder and the channel (server mocked)", async ({
   const header = { clip: { x: 640, y: 0, width: 640, height: 320 } };
   await expect(page).toHaveScreenshot("first-time-guide.png", header);
 
+  // The volume slider opens over the guide: a trial click fails when something covers it.
+  await banner.getByRole("button", { name: "Mute alerts" }).hover();
+  await banner.getByRole("slider").click({ trial: true });
+  await expect(page).toHaveScreenshot("first-time-guide-volume.png", header);
+
   await guide.getByRole("link", { name: "Open settings" }).click();
   const settings = page.getByRole("dialog", { name: "Settings" });
   await expect(settings.getByText("Start here: choose the folder.")).toBeVisible();

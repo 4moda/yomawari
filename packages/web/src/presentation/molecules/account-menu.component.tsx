@@ -1,4 +1,4 @@
-import type { AuthSession } from "@yomawari/shared/auth";
+import { AUTH_LOGIN_PATH, type AuthSession } from "@yomawari/shared/auth";
 import { UserRound } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
@@ -28,17 +28,32 @@ function CharacterPortrait({ characterId }: { readonly characterId: number }) {
 interface CharacterEntryProps {
   readonly characterId: number;
   readonly name: string;
+  /** Why the character needs a new login: marks the row, and is its login link. */
+  readonly loginWarning?: string | null;
   /** What stands after the name. */
   readonly children?: ReactNode;
 }
 
 /** One character in the menu's list. */
-export function CharacterEntry({ characterId, name, children }: CharacterEntryProps) {
+export function CharacterEntry({
+  characterId,
+  name,
+  loginWarning = null,
+  children,
+}: CharacterEntryProps) {
   return (
     <li className={styles.entry}>
-      <CharacterPortrait characterId={characterId} />
+      <span className={styles.face}>
+        <CharacterPortrait characterId={characterId} />
+        {loginWarning !== null && <WarningBadge />}
+      </span>
       <span className={styles.name}>
         <Text as="span">{name}</Text>
+        {loginWarning !== null && (
+          <a className={styles.login} href={AUTH_LOGIN_PATH}>
+            {loginWarning}
+          </a>
+        )}
       </span>
       {children}
     </li>
