@@ -41,6 +41,8 @@ export function useMapReports(kills: Reports, intel: Intel | null): Reports {
       now,
       complete: kills.complete && read,
       contactsMissing: kills.contactsMissing || friendsMissed,
+      // Intel can answer before the kill reports, which bring the contacts, have started.
+      contactsLoading: kills.contactsLoading || (friendsMissed && !kills.loaded && !kills.failed),
       personalized: kills.personalized && !friendsMissed,
       intelFailed: intel.failed,
       intelPending: !intel.loaded && !intel.failed,
