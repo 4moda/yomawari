@@ -158,6 +158,40 @@ describe("useSovereignty", () => {
     expect(result.current?.relations.get(30004759)).toBe("hostile");
   });
 
+  it("asks again when the standing of the character is read", async () => {
+    let revision = 0;
+    let notify: () => void = () => undefined;
+    const sovereignty = vi.fn<DiplomacyApi["sovereignty"]>(() =>
+      Promise.resolve({
+        kind: "ok",
+        value: response(revision > 0, [30004759, revision > 0 ? "hostile" : "neutral"]),
+      }),
+    );
+    const api: DiplomacyApi = {
+      holder: vi.fn<DiplomacyApi["holder"]>(),
+      sovereignty,
+      getStandingRevision: () => revision,
+      subscribeToStanding: (listener) => {
+        notify = listener;
+        return () => undefined;
+      },
+    };
+    const { result } = render(api, true, 91000001);
+    await waitFor(() => {
+      expect(result.current?.personalized).toBe(false);
+    });
+
+    act(() => {
+      revision = 1;
+      notify();
+    });
+    await waitFor(() => {
+      expect(result.current?.relations.get(30004759)).toBe("hostile");
+    });
+    expect(result.current?.personalized).toBe(true);
+    expect(sovereignty.mock.calls).toEqual([[91000001], [91000001]]);
+  });
+
   it("works under StrictMode, which runs the effect twice", async () => {
     const api = {
       holder: vi.fn<DiplomacyApi["holder"]>(),

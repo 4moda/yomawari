@@ -10,7 +10,7 @@ import { z } from "zod";
 import type { DiplomacyApi } from "../application/diplomacy-api.port";
 import type { ApiResult } from "../application/api-result.port";
 import { DATA_FILE_KEEP_MS, keepAnswer } from "./kept-answer.client";
-import { loadViewerStanding } from "./system-kills.client";
+import { type LocalStandingClient, NEUTRAL_STANDING } from "./local-standing.client";
 
 // The server has the same schema in sovereignty-file.loader.ts; keep the two in step.
 const sovereignty: z.ZodType<SovereigntyFile> = z.object({
@@ -39,16 +39,23 @@ export class DiplomacyApiClient implements DiplomacyApi {
   /** Kept until the page is loaded again: a name or ticker hardly ever changes. */
   private readonly alliances = new Map<number, Alliance>();
 
-  constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
+  readonly subscribeToStanding: LocalStandingClient["subscribe"];
+  readonly getStandingRevision: LocalStandingClient["getRevision"];
 
-  async sovereignty(): Promise<ApiResult<SovereigntyRelationsResponse>> {
+  /** The standing is the tab's shared one, so opening the dock does not read the contacts again. */
+  constructor(
+    private readonly standings: Pick<LocalStandingClient, "read" | "subscribe" | "getRevision">,
+    private readonly fetchFn: typeof fetch = (...args) => fetch(...args),
+  ) {
+    this.subscribeToStanding = standings.subscribe;
+    this.getStandingRevision = standings.getRevision;
+  }
+
+  async sovereignty(characterId: number | null): Promise<ApiResult<SovereigntyRelationsResponse>> {
     try {
-      const [holders, session] = await Promise.all([
-        this.holders(),
-        this.fetchFn("/api/v1/sessions/current"),
-      ]);
-      if (!session.ok) return { kind: "error", code: "unavailable" };
-      const viewer = await loadViewerStanding(this.fetchFn, session);
+      const holders = await this.holders();
+      const viewer =
+        (characterId === null ? null : this.standings.read(characterId)) ?? NEUTRAL_STANDING;
       return {
         kind: "ok",
         value: {

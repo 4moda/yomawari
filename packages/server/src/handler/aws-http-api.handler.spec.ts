@@ -1,3 +1,4 @@
+import { gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApiReply, ApiRoute } from "./api.routes";
 import { createAwsHttpApiHandler, type AwsHttpApiEvent } from "./aws-http-api.handler";
@@ -69,6 +70,14 @@ const routes: readonly ApiRoute[] = [
             },
       ),
     handle: ({ body }) => Promise.resolve({ status: 200, body: { received: body ?? null } }),
+  },
+  {
+    method: "GET",
+    path: "/api/large",
+    access: "public",
+    responses: [200],
+    compress: true,
+    handle: answer({ status: 200, body: { text: "x".repeat(10_000) } }),
   },
   {
     method: "GET",
@@ -212,6 +221,18 @@ describe("createAwsHttpApiHandler", () => {
     ]);
     const headerNames = Object.keys(result.headers).map((name) => name.toLowerCase());
     expect(headerNames).not.toContain("set-cookie");
+  });
+
+  it("returns a gzip answer as base64", async () => {
+    const result = await handler(
+      gatewayEvent({ rawPath: "/api/large", headers: { "accept-encoding": "gzip, br" } }),
+    );
+
+    expect(result.headers["content-encoding"]).toBe("gzip");
+    expect(result.isBase64Encoded).toBe(true);
+    expect(JSON.parse(gunzipSync(Buffer.from(result.body, "base64")).toString())).toEqual({
+      text: "x".repeat(10_000),
+    });
   });
 
   it("returns 204 No Content with an empty body and no-store header", async () => {

@@ -1,5 +1,5 @@
 import type { DiplomacyRelation } from "@yomawari/shared/diplomacy";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useDiplomacyApi } from "../providers/diplomacy-api.provider";
 
 export interface SovereigntyRelations {
@@ -12,25 +12,33 @@ interface LoadedSovereignty {
   readonly value: SovereigntyRelations | null;
 }
 
+const noSubscription = () => () => undefined;
+const noRevision = () => 0;
+
 /**
  * The standing relation to the holder of every held system, loaded from the DiplomacyApiProvider
  * while `enabled` is true (the dock is open). Null while disabled, loading or after any failure.
- * Re-fetches when `characterId` changes (login, logout, or switching character), dropping the
- * previous character's relations immediately. An answer that arrives after the dock closed, the
- * character changed, or the component went away is dropped.
+ * Asks again when the character's standing is read or lost, and when `characterId` changes (login,
+ * logout, or switching character), which drops the previous character's relations immediately. An
+ * answer that arrives after the dock closed, the character changed, or the component went away is
+ * dropped.
  */
 export function useSovereignty(
   enabled: boolean,
   characterId: number | null,
 ): SovereigntyRelations | null {
   const api = useDiplomacyApi();
+  const standingRevision = useSyncExternalStore(
+    api.subscribeToStanding ?? noSubscription,
+    api.getStandingRevision ?? noRevision,
+  );
   const [loaded, setLoaded] = useState<LoadedSovereignty | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
     let current = true;
     void api
-      .sovereignty()
+      .sovereignty(characterId)
       .catch(() => null)
       .then((result) => {
         if (!current) return;
@@ -50,7 +58,7 @@ export function useSovereignty(
     return () => {
       current = false;
     };
-  }, [api, enabled, characterId]);
+  }, [api, enabled, characterId, standingRevision]);
 
   return enabled && loaded?.characterId === characterId ? loaded.value : null;
 }

@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { compress } from "hono/compress";
 import { getCookie, setCookie } from "hono/cookie";
 import { routePath } from "hono/route";
 import { apiError } from "@yomawari/shared/api-error";
@@ -37,6 +38,7 @@ export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHand
     return next();
   });
   for (const route of routes) {
+    if (route.compress) app.use(route.path, compress({ encoding: "gzip" }));
     app.on(route.method, route.path, async (c) => {
       if (route.requiresWebOrigin && c.req.header("origin") !== options.webOrigin) {
         c.header("Cache-Control", "no-store");

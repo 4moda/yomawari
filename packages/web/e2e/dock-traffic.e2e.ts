@@ -15,8 +15,11 @@ test("selected dock reuses the Feed socket without idle or event file HTTP", asy
     };
   });
   const calls: string[] = [];
+  const once: string[] = [];
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
+    if (/\/(?:sessions\/current|contact-lists|universe\.json)$/.test(path))
+      once.push(path.split("/").at(-1) ?? "");
     if (path.startsWith("/killmails/")) calls.push(path);
   });
   await page.goto("/");
@@ -30,6 +33,8 @@ test("selected dock reuses the Feed socket without idle or event file HTTP", asy
   await expect(
     page.getByText("Could not read your contacts: friends may show as enemies."),
   ).toHaveCount(0);
+  // The dock uses the login, contacts and map file that the page has already read.
+  expect(once.sort()).toEqual(["contact-lists", "current", "universe.json"]);
   const baseline = calls.length;
   // Less than the 3 minutes after which a quiet feed is checked.
   for (let i = 0; i < 2; i++) await page.clock.fastForward(60_000);
