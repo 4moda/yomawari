@@ -2,18 +2,31 @@ import {
   byAttackers,
   enemySighting,
   type KillRecord,
-  type ReportPilot,
+  type PilotInShip,
   type ReportShip,
-  type Sighting,
+  type ReportShipCount,
 } from "./report.value";
 
 /** A line of a sighting's list: one pilot, or a number of ships with nobody to name. */
 export type ReportRow =
-  | { readonly kind: "pilot"; readonly pilot: ReportPilot; readonly count: 1 }
+  | { readonly kind: "pilot"; readonly pilot: PilotInShip; readonly count: 1 }
   | { readonly kind: "ship"; readonly ship: ReportShip; readonly count: number };
 
-/** The lines of a sighting: each known pilot, then the rest grouped by ship. */
-export function reportRows({ ships, pilots }: Sighting): ReportRow[] {
+/** Those of one side: seen in one place, or in one kill. */
+interface Side {
+  readonly count: number;
+  readonly ships: readonly ReportShipCount[];
+  readonly pilots: readonly PilotInShip[];
+}
+
+/** Those who did a kill, friends too. */
+export interface Attackers extends Side {
+  readonly friendlyCount: number;
+  readonly ships: KillRecord["attackers"]["ships"];
+}
+
+/** The lines of a side: each known pilot, then the rest grouped by ship. */
+export function reportRows({ ships, pilots }: Side): ReportRow[] {
   const known = pilots.filter(({ characterId, name }) => characterId !== null || name !== null);
   const listed = new Map<number | string | null, number>();
   for (const pilot of known) listed.set(shipKey(pilot), (listed.get(shipKey(pilot)) ?? 0) + 1);
@@ -27,32 +40,29 @@ export function reportRows({ ships, pilots }: Sighting): ReportRow[] {
 }
 
 /**
- * How many people of a sighting the `rows` leave out. With intel, a ship line may be the ship of a
+ * How many people of a side the `rows` leave out. With intel, a ship line may be the ship of a
  * named pilot, so pilots and ships are not added.
  */
-export function unlisted({ count }: Sighting, rows: readonly ReportRow[], intel: boolean): number {
+export function unlisted({ count }: Side, rows: readonly ReportRow[], intel: boolean): number {
   const sum = (kind: ReportRow["kind"]) =>
     rows.reduce((total, row) => total + (row.kind === kind ? row.count : 0), 0);
   const [pilots, ships] = [sum("pilot"), sum("ship")];
   return Math.max(0, count - (intel ? Math.max(pilots, ships) : pilots + ships));
 }
 
-/** How many of the enemies who did a kill have a row; the rest are summed up by ship. */
+/** How many of the enemies who did a kill have a row in a list of kills; the rest are summed up. */
 const SHORT_ENEMIES = 3;
 
 /**
- * The enemies among those who did a kill: how many, and the few to list, with the ships of the
- * rest. Null when there are none (only friends, or only NPCs).
+ * The enemies among those who did a kill: how many, their ships, and the first `max` to list.
+ * Null when there are none (only friends, or only NPCs).
  */
-export function enemyAttackers({
-  at,
-  count,
-  friendlyCount,
-  ships,
-  pilots,
-}: KillRecord["attackers"]) {
+export function enemyAttackers(
+  { count, friendlyCount, ships, pilots }: Attackers,
+  max = SHORT_ENEMIES,
+): Side | null {
   const enemies = enemySighting({ playerCount: count, friendlyCount, ships, pilots });
-  return enemies && { ...enemies, at, pilots: enemies.pilots.slice(0, SHORT_ENEMIES) };
+  return enemies && { ...enemies, pilots: enemies.pilots.slice(0, max) };
 }
 
 /** The pilots whom the rows of `kills` name: of friends who did it, only the number is told. */

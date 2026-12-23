@@ -65,11 +65,11 @@ describe("the pilots whom kills name", () => {
 
   it("lists three enemies, and counts no friend among them or their ships", () => {
     expect(enemyAttackers(attackers(9, 2, some))).toEqual({
-      at: 0,
       count: 7,
       ships: [{ ...hurricane, count: 7 }],
       pilots: some.slice(0, 3),
     });
+    expect(enemyAttackers(attackers(9, 2, some), 1)?.pilots).toEqual(some.slice(0, 1));
     expect(enemyAttackers(attackers(2, 1, [pilot(1, "One"), friend]))?.pilots).toHaveLength(1);
   });
 

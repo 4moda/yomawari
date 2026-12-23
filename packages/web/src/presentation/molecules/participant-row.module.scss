@@ -1,10 +1,10 @@
 // The one set of columns of every row in the feed and the hover card, so that ships, pilots and
 // ages line up, whoever told of them. Nothing in a row wraps: what does not fit is cut with an
-// ellipsis. The end column has room for "Intel 10:00" and grows with a longer age.
+// ellipsis. The ship's share is of the whole row, so that the pilots line up whatever the end takes.
 .row {
   display: grid;
   grid-template-areas: "pictures ship who end";
-  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.15fr) minmax(4.5rem, max-content);
+  grid-template-columns: auto 32% minmax(0, 1fr) auto;
   gap: 0 var(--space-2);
   align-items: center;
   min-width: 0;

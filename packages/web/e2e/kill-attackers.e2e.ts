@@ -135,15 +135,12 @@ test("the attackers' card opens under the mouse, and a press pins it (server moc
   await list.getByRole("heading", { name: /Jita/ }).click();
   await expect(card).toBeHidden();
 
-  // A press on another kill's attackers goes over to them: the enemy first, then the friends.
+  // A press on another kill's attackers goes over to them: the enemy, and the number of friends.
   await gang.click();
   await mixed.click();
   await expect(card).toBeHidden();
-  await expect(mixedCard.getByRole("listitem")).toHaveText([
-    /^Rifter.*\[SOMEC\]$/,
-    /^Rupture.*Friend$/,
-    /^Rupture.*Friend$/,
-  ]);
+  await expect(mixedCard.getByRole("listitem")).toHaveText([/^Rifter.*\[SOMEC\]$/]);
+  await expect(mixedCard).toContainText("with 2 friends");
   expect(requests).toEqual([]);
 });
 

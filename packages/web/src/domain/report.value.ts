@@ -101,7 +101,7 @@ export function enemySighting<TPilot extends { readonly friendly?: boolean }>(
  * One who was seen. Who it is may be unknown in part or in whole (a source may only say "3 of this
  * ship"); each part is also null when there is none (no alliance).
  */
-export interface ReportPilot extends ReportShip {
+export interface PilotInShip extends ReportShip {
   readonly characterId: number | null;
   readonly name: string | null;
   readonly corporationId: number | null;
@@ -112,6 +112,10 @@ export interface ReportPilot extends ReportShip {
   readonly ticker?: string | null;
   /** The viewer or their friend: only told of those who did a kill. */
   readonly friendly?: boolean;
+}
+
+/** One in a report, with when and by what they were seen. */
+export interface ReportPilot extends PilotInShip {
   /** Where to read more about this sighting; null for nowhere. */
   readonly link: string | null;
   readonly seenAt: number;
