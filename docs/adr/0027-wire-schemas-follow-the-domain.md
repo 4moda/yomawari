@@ -20,7 +20,6 @@ REST の本文や WebSocket・SNS のメッセージが画面ごとの都合に�
 |---|---|---|
 | `Session` | `id`、`refreshToken`、アクセストークン | 秘密情報のため server 内のみ |
 | `Settings`、`JumpBridgeSet` | `ownerId` | パスが持ち主を表す |
-| `SolarSystem` | 3D の `position`、`regionId`、`constellationId` | 画面は使わない（検索結果は `SystemMatch`、周辺地図は `Neighborhood`） |
 | `PilotProfile` | なし | 同盟の名前・略称は `Alliance`（概念）で別に引く |
 
 ## 対応表
@@ -30,7 +29,6 @@ REST の本文や WebSocket・SNS のメッセージが画面ごとの都合に�
 | セッション | `identity/session.entity.ts` | `Session`（`SessionState` がログイン可否・セッション・`EventStream` をまとめる） |
 | 設定 | `identity/settings.entity.ts` | `Settings` |
 | Ansiblex | `cartography/jump-bridge-set.entity.ts`、`connection.value.ts` | `JumpBridgeSet`、`Connection`、`JumpBridgePair`（命令） |
-| 星系検索・周辺地図 | `cartography/neighborhood-finder.service.ts` ほか | `SystemMatch`、`Neighborhood`、`NearbySystem` |
 | 連絡先 | `diplomacy/contact-list.entity.ts` | `ContactList`、`ContactEntry` |
 | 主権 | `diplomacy/sovereignty.entity.ts` | `Sovereignty` |
 | キャラクター | `pilot/pilot-profile.entity.ts` | `PilotProfile` |

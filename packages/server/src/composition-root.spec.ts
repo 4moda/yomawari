@@ -24,7 +24,6 @@ import { gameWaypointPath } from "@yomawari/shared/game-client";
 import { GAME_CLIENT_TOKEN, type GameClient } from "./application/game-client/game-client.port";
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { jumpBridgesPath, jumpBridgesSyncPath } from "@yomawari/shared/jump-bridges";
-import { neighborhoodPath, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import { settingsPath } from "@yomawari/shared/settings";
 import {
   ACTIVITY_SOURCE_TOKEN,
@@ -186,65 +185,6 @@ describe("createApp", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ status: "ok", version: "dev" });
-  });
-
-  it("serves the neighbourhood of a system from the star map", async () => {
-    const response = await app.request(`${neighborhoodPath(30000142)}?jumps=1`, {
-      headers: await loginHeaders(app),
-    });
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      start: 30000142,
-      box: { width: 1000, height: 1000 },
-      systems: [
-        {
-          id: 30000142,
-          name: "Jita",
-          securityStatus: 0.945913,
-          securityBand: "high",
-          distance: 0,
-          point: { x: 50, y: 500 },
-        },
-        {
-          id: 30000144,
-          name: "Perimeter",
-          securityStatus: 0.954729,
-          securityBand: "high",
-          distance: 1,
-          point: { x: 950, y: 500 },
-        },
-      ],
-      connections: [{ from: 30000142, to: 30000144, kind: "stargate" }],
-      sdeBuildNumber: 3772124,
-    });
-  });
-
-  it("answers bad query values with 400 and an unknown system with 404", async () => {
-    const headers = await loginHeaders(app);
-    const bad = await app.request(`${neighborhoodPath(30000142)}?jumps=99`, { headers });
-    const unknown = await app.request(neighborhoodPath(30000001), { headers });
-
-    expect(bad.status).toBe(400);
-    expect(await bad.json()).toEqual({
-      error: { code: "badRequest", message: "jumps must be a whole number from 0 to 10" },
-    });
-    expect(unknown.status).toBe(404);
-    expect(await unknown.json()).toMatchObject({ error: { code: "notFound" } });
-  });
-
-  it("serves the system name search from the star map", async () => {
-    const headers = await loginHeaders(app);
-    const found = await app.request(`${SYSTEM_SEARCH_PATH}?name=JI`, { headers });
-    const tooShort = await app.request(`${SYSTEM_SEARCH_PATH}?name=J`, { headers });
-
-    expect(found.status).toBe(200);
-    expect(await found.json()).toEqual({
-      systemMatches: [
-        { id: 30000142, name: "Jita", securityStatus: 0.945913, securityBand: "high" },
-      ],
-    });
-    expect(tooShort.status).toBe(400);
   });
 
   it("returns 404 for unknown paths", async () => {
@@ -505,34 +445,6 @@ describe("createApp login", () => {
         },
       ],
     });
-
-    // Neighborhood reflects the user's Ansiblex when authenticated with jumpBridges=true (default).
-    const authedMap = await app.request(`${neighborhoodPath(30000142)}?jumps=1`, {
-      headers: sessionHeader,
-    });
-    expect(authedMap.status).toBe(200);
-    expect(authedMap.headers.get("cache-control")).toBe("no-store");
-    const authedBody = (await authedMap.json()) as {
-      systems: { id: number }[];
-      connections: { from: number; to: number; kind: string }[];
-    };
-    expect(authedBody.systems.map((s) => s.id)).toEqual([30000142, 30000144, 30000145]);
-    expect(authedBody.connections).toEqual([
-      { from: 30000142, to: 30000144, kind: "stargate" },
-      { from: 30000142, to: 30000145, kind: "jumpBridge" },
-      { from: 30000144, to: 30000145, kind: "stargate" },
-    ]);
-
-    // jumpBridges=false omits the user's Ansiblex and still requires a session.
-    const disabledMap = await app.request(
-      `${neighborhoodPath(30000142)}?jumps=1&jumpBridges=false`,
-      { headers: sessionHeader },
-    );
-    expect(
-      ((await disabledMap.json()) as { systems: { id: number }[] }).systems.map((s) => s.id),
-    ).toEqual([30000142, 30000144]);
-    const anonMap = await app.request(`${neighborhoodPath(30000142)}?jumps=1&jumpBridges=false`);
-    expect(anonMap.status).toBe(401);
 
     // Invalid payloads return 400 badRequest (self-loop, duplicate, wormhole, unknown).
     for (const invalid of [

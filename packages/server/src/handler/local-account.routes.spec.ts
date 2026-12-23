@@ -204,8 +204,6 @@ describe("createLocalAccountRoutes", () => {
     // ADR 0028 routes outside the local multi-character core must never appear here.
     for (const forbidden of [
       "/api/health",
-      "/api/v1/systems",
-      "/api/v1/systems/:systemId/neighborhood",
       "/api/v1/system-activities",
       "/api/v1/sovereignties",
       "/api/v1/characters",

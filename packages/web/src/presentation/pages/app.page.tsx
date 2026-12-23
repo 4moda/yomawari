@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { SYSTEM_SEARCH_MIN_LENGTH } from "@yomawari/shared/map";
 import { ALERT_JUMPS_DEFAULT, REPORT_MINUTES_DEFAULT } from "@yomawari/shared/settings";
 import type { UniverseSystem } from "@yomawari/shared/universe";
 import { jumpDistances } from "../../domain/jump-distance.service";
+import { searchSystems } from "../../domain/system-search.service";
 import { DismissibleNotice } from "../atoms/dismissible-notice.component";
 import { WarningNote } from "../atoms/warning-note.component";
 import { useAlertsStopped } from "../hooks/use-alerts-stopped.hook";
-import { useApiResult } from "../hooks/use-api-result.hook";
 import { activeSession, type Auth } from "../hooks/use-auth.hook";
 import { useCurrentSettings } from "../hooks/use-current-settings.hook";
 import { useEnemyAlerts } from "../hooks/use-enemy-alerts.hook";
@@ -84,13 +83,11 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
   // A search pick centres the map on the system (a new object each time, so the same one again too).
   const [found, setFound] = useState<{ id: number } | null>(null);
 
-  // The server trims and collapses spaces too; doing it here keeps one request per search.
-  // A search needs no retry counter: changing the text changes the key, and going back loads again.
-  const query = text.trim().replace(/\s+/g, " ");
-  const search = useApiResult(query.length >= SYSTEM_SEARCH_MIN_LENGTH ? query : null, (api) =>
-    api.searchSystems(query),
-  );
   const universe = useUniverse();
+  const matches = useMemo(
+    () => searchSystems(universe.status === "ok" ? universe.value.systems : [], text),
+    [universe, text],
+  );
   const session = activeSession(auth.state);
   const characterId = session?.characterId ?? null;
   // The logged-in character's Ansiblex jump bridges, drawn on the map; none while logged out.
@@ -426,7 +423,8 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
                 <MapSearch
                   text={text}
                   onTextChange={setText}
-                  result={search}
+                  matches={matches}
+                  status={universe.status}
                   onPick={goTo}
                   // Only while Intel is what is read: not under the about page or the settings.
                   shortcut={pasteEnabled}

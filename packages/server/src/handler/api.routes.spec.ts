@@ -21,47 +21,15 @@ import {
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { JUMP_BRIDGES_PATH, JUMP_BRIDGES_SYNC_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCATION_PATH } from "@yomawari/shared/location";
-import {
-  NEIGHBORHOOD_PATH,
-  SYSTEM_SEARCH_PATH,
-  type NeighborhoodResponse,
-} from "@yomawari/shared/map";
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
 import { SAVED_DATA_PATH, TERMS_ACCEPTANCE_PATH } from "@yomawari/shared/terms";
-import type { MapController } from "../presentation/cartography/map.controller";
-import type { SystemController } from "../presentation/cartography/system.controller";
 import { HealthController } from "../presentation/health/health.controller";
 import type { AuthController } from "../presentation/identity/auth.controller";
 import type { LocalAccountRoster } from "../presentation/identity/local-account-roster.controller";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
-import { createApiRoutes, type ApiControllers, type ApiRoute } from "./api.routes";
+import { createApiRoutes, statusOf, type ApiControllers, type ApiRoute } from "./api.routes";
 import { createHttpHandler } from "./http.handler";
 
-/** Knows system 7 only; a system that is not a number is a bad request, "500" fails. */
-const map: Pick<MapController, "neighborhood"> = {
-  neighborhood: ({ system }, characterId) => {
-    if (system === undefined || !/^[0-9]+$/.test(system)) {
-      return Promise.resolve(apiError("badRequest", "bad"));
-    }
-    if (system === "500") return Promise.resolve(apiError("internal", "failed"));
-    if (system !== "7") return Promise.resolve(apiError("notFound", "unknown"));
-    const body: NeighborhoodResponse = {
-      start: 7,
-      box: { width: 1000, height: 1000 },
-      systems: [],
-      connections: characterId !== undefined ? [{ from: 7, to: 8, kind: "jumpBridge" }] : [],
-      sdeBuildNumber: 1,
-    };
-    return Promise.resolve(body);
-  },
-};
-/** Finds Jita for "ji"; any other name is a bad request. */
-const system: Pick<SystemController, "search"> = {
-  search: ({ name }) =>
-    name === "ji"
-      ? { systemMatches: [{ id: 1, name: "Jita", securityStatus: 0.9, securityBand: "high" }] }
-      : apiError("badRequest", "bad"),
-};
 /** Logs in for the code "good" and knows the session secret "s1"; echoes the cookie values. */
 const auth: ApiControllers["auth"] = {
   startLogin: () => ({ redirect: "https://sso.test/authorize", loginCookie: "st.ver" }),
@@ -224,8 +192,6 @@ const controllers = {
   terms,
   savedData,
   health: new HealthController(),
-  map,
-  system,
   jumpBridges,
   auth,
   settings,
@@ -257,81 +223,16 @@ describe("createApiRoutes", () => {
     });
   });
 
-  it("routes GET /api/v1/systems/:systemId/neighborhood to the map controller with params and query", async () => {
-    const reply = await route(NEIGHBORHOOD_PATH).handle({
-      params: { systemId: "7" },
-      query: {},
-      cookies: {},
-    });
-
-    expect(reply).toMatchObject({ status: 200, body: { start: 7, connections: [] } });
-    expect(reply.noStore).toBeUndefined();
-  });
-
-  it("passes authenticated characterId to GET /api/v1/systems/:systemId/neighborhood unless jumpBridges=false", async () => {
-    const neighborhood = route(NEIGHBORHOOD_PATH);
-
-    const authed = await neighborhood.handle({
-      params: { systemId: "7" },
-      query: {},
-      cookies: { yomawari_session: "s1" },
-    });
-    expect(authed).toMatchObject({
-      status: 200,
-      body: { start: 7, connections: [{ from: 7, to: 8, kind: "jumpBridge" }] },
-      noStore: true,
-    });
-
-    const disabled = await neighborhood.handle({
-      params: { systemId: "7" },
-      query: { jumpBridges: "false" },
-      cookies: { yomawari_session: "s1" },
-    });
-    expect(disabled).toMatchObject({ status: 200, body: { start: 7, connections: [] } });
-    expect(disabled.noStore).toBeUndefined();
-
-    const stale = await neighborhood.handle({
-      params: { systemId: "7" },
-      query: {},
-      cookies: { yomawari_session: "old" },
-    });
-    expect(stale).toMatchObject({
-      status: 200,
-      body: { start: 7, connections: [] },
-      cookies: [
-        { name: "yomawari_session", value: "", path: "/", secure: false, maxAgeSeconds: 0 },
-      ],
-      noStore: true,
-    });
-  });
-
   it("returns 404 for the retired Intel routes", async () => {
     const app = createHttpHandler(routes, { webOrigin: "http://localhost:5173" });
     expect((await app.request("/api/intel/reports")).status).toBe(404);
     expect((await app.request("/api/ingest/events", { method: "POST" })).status).toBe(404);
   });
 
-  it("gives 400 for badRequest, 404 for notFound and 500 for internal", async () => {
-    const neighborhood = route(NEIGHBORHOOD_PATH);
-    const ask = (id: string) =>
-      neighborhood.handle({ params: { systemId: id }, query: {}, cookies: {} });
-
-    expect((await ask("x")).status).toBe(400);
-    expect((await ask("500")).status).toBe(500);
-    expect(await ask("8")).toEqual({
-      status: 404,
-      body: { error: { code: "notFound", message: "unknown" } },
-    });
-  });
-
-  it("routes GET /api/v1/systems to the system controller with the query", async () => {
-    const search = route(SYSTEM_SEARCH_PATH);
-
-    expect(await search.handle({ query: { name: "ji" }, cookies: {} })).toEqual({
-      status: 200,
-      body: { systemMatches: [{ id: 1, name: "Jita", securityStatus: 0.9, securityBand: "high" }] },
-    });
-    expect((await search.handle(noCookies)).status).toBe(400);
+  it("gives 400 for badRequest, 404 for notFound and 500 for internal", () => {
+    expect(statusOf(apiError("badRequest", "bad"))).toBe(400);
+    expect(statusOf(apiError("notFound", "unknown"))).toBe(404);
+    expect(statusOf(apiError("internal", "failed"))).toBe(500);
   });
 
   it("starts a login: a redirect to CCP and the login cookie for 10 minutes on /api/auth", async () => {
@@ -1083,35 +984,6 @@ describe("createApiRoutes", () => {
     const authed = { params: ownerParams, query: {}, cookies: { yomawari_session: "s1" } };
     const checks: readonly [ApiRoute, Awaited<ReturnType<ApiRoute["handle"]>>][] = [
       [route(HEALTH_PATH), await route(HEALTH_PATH).handle(noCookies)],
-      [
-        route(NEIGHBORHOOD_PATH),
-        await route(NEIGHBORHOOD_PATH).handle({
-          params: { systemId: "7" },
-          query: {},
-          cookies: {},
-        }),
-      ],
-      [
-        route(NEIGHBORHOOD_PATH),
-        await route(NEIGHBORHOOD_PATH).handle({
-          params: { systemId: "x" },
-          query: {},
-          cookies: {},
-        }),
-      ],
-      [
-        route(NEIGHBORHOOD_PATH),
-        await route(NEIGHBORHOOD_PATH).handle({
-          params: { systemId: "8" },
-          query: {},
-          cookies: {},
-        }),
-      ],
-      [
-        route(SYSTEM_SEARCH_PATH),
-        await route(SYSTEM_SEARCH_PATH).handle({ query: { name: "ji" }, cookies: {} }),
-      ],
-      [route(SYSTEM_SEARCH_PATH), await route(SYSTEM_SEARCH_PATH).handle(noCookies)],
       [route(AUTH_LOGIN_PATH), await route(AUTH_LOGIN_PATH).handle(noCookies)],
       [
         route(AUTH_CALLBACK_PATH),

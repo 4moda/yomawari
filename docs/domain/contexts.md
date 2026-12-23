@@ -53,19 +53,14 @@
   - 余白の内側に描く場所が残らない *Viewport* は `RangeError`。
   - SDE の *Position2D* の y は北へ増えるので、画面では反転する。x は東へ増えるので反転しない（ADR 0004）。
   - *Position2D* のない星系（J-space）は点にしない。
-- 投影は、宇宙のファイルを作るときと周辺の地図の API で行う。web は受け取った座標を描く。
+- 投影は、宇宙のファイルを作るときに行う。web は受け取った座標を描く。
 
 ### ユースケース
 
-- `GetNeighborhood`（周辺の地図 *Neighborhood*）: 星系1つから N ジャンプ以内の星系と、その星系どうしの *Connection* を出す。今は呼ぶ画面がない。
-  - N は 0〜10（`NEIGHBORHOOD_MAX_JUMPS`）。Jita から 10 ジャンプで 381 星系（約 72 KB）。
-  - 見つけた星系だけを、論理的な枠 1000×1000（余白 50）に投影する。*Position2D* のない星系の点は `null`。
-  - つながりは組と種類ごとに1つ（小さい ID が先）。いちばん外の輪どうしのつながりも含む。
-  - 知らない星系は、例外にせず結果 `unknownSystem` で返す。`jumpBridges=true` のときは、持ち主の Ansiblex を重ねる。
-- `SearchSystems`（星系の検索）: 地図の星系（J-space を含む）を名前で探し、*SystemMatch* の並びを出す。
-  - 前後の空白を除き、続いた空白を1つにし、大文字と小文字を区別せずに比べる。空の文字は `RangeError`。
+- `searchSystems`（星系の検索）: 画面が読み込んだ宇宙のファイルの星系（J-space を含む）を名前で探し、*SystemMatch* の並びを出す。決まりは web の domain（`system-search.service.ts`）。
+  - 前後の空白を除き、続いた空白を1つにし、大文字と小文字を区別せずに比べる。
   - 名前が文字で始まる星系を先に、途中に含む星系を後にする。それぞれの中は名前の順（実行環境の言語に左右されない文字コードの順）。
-  - API では 2 文字以上（`SYSTEM_SEARCH_MIN_LENGTH`。短いと地図の多くが当たる）で、最大 10 件（`SYSTEM_SEARCH_MAX_RESULTS`）。
+  - 2 文字以上（短いと地図の多くが当たる）で探し、最大 10 件。
 
 ## Diplomacy（関係）
 

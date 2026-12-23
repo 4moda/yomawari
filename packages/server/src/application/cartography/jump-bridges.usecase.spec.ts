@@ -70,7 +70,6 @@ describe("JumpBridgesUseCase", () => {
     const useCase = new JumpBridgesUseCase(fakeRepo().repo, graph);
 
     expect(await useCase.getForCharacter(pilotA)).toEqual([]);
-    expect(await useCase.getConnectionsForCharacter(pilotA)).toEqual([]);
   });
 
   it("validates, saves, enriches, and isolates jump bridges per character", async () => {
@@ -92,10 +91,6 @@ describe("JumpBridgesUseCase", () => {
       },
     ]);
     expect(await useCase.getForCharacter(pilotA)).toEqual(saved);
-    expect(await useCase.getConnectionsForCharacter(pilotA)).toEqual([
-      { from: jita, to: perimeter, kind: "jumpBridge" },
-      { from: jita, to: delve, kind: "jumpBridge" },
-    ]);
     expect(await useCase.getForCharacter(pilotB)).toEqual([]);
   });
 
@@ -126,9 +121,6 @@ describe("JumpBridgesUseCase", () => {
     ).rejects.toThrow(DuplicateJumpBridgeError);
 
     expect(map.get(ownerIdForCharacter(pilotA))).toEqual(previous);
-    expect(await useCase.getConnectionsForCharacter(pilotA)).toEqual([
-      { from: jita, to: delve, kind: "jumpBridge" },
-    ]);
   });
 
   it("replaces an existing set when saving a verified empty set", async () => {

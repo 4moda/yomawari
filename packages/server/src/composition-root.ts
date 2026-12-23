@@ -2,8 +2,6 @@ import type { Hono } from "hono";
 import { ACTIVITY_CONTROLLER_TOKEN } from "./presentation/activity/activity.controller";
 import type { StarMap } from "./infrastructure/cartography/star-map.loader";
 import { JUMP_BRIDGE_CONTROLLER_TOKEN } from "./presentation/cartography/jump-bridge.controller";
-import { MAP_CONTROLLER_TOKEN } from "./presentation/cartography/map.controller";
-import { SYSTEM_CONTROLLER_TOKEN } from "./presentation/cartography/system.controller";
 import { registerCore } from "./composition/core.registry";
 import { Container } from "./di/container";
 import {
@@ -103,8 +101,6 @@ export function createApiApp(
 export function resolveApiControllers(container: Container): ApiControllers {
   return {
     health: container.resolve(HEALTH_CONTROLLER_TOKEN),
-    map: container.resolve(MAP_CONTROLLER_TOKEN),
-    system: container.resolve(SYSTEM_CONTROLLER_TOKEN),
     jumpBridges: container.resolve(JUMP_BRIDGE_CONTROLLER_TOKEN),
     auth: container.resolve(AUTH_CONTROLLER_TOKEN),
     settings: container.resolve(SETTINGS_CONTROLLER_TOKEN),
