@@ -161,9 +161,14 @@
     "more_one": "+{{count}} more alert",
     "more_other": "+{{count}} more alerts",
     "mayBeFriend": "May be a friend: contacts not read.",
-    "stopped": {
-      "sessionEnded": "Enemy alerts stopped: your login has ended.",
-      "locationDenied": "Enemy alerts stopped: your location can no longer be read."
+    "sessionEnded": "Enemy alerts stopped: your login has ended.",
+    "off": {
+      "unsupported": "Enemy alerts are off: they need Chrome or Edge on a PC.",
+      "noFolder": "Enemy alerts are off: no chat log folder is chosen.",
+      "setUp": "Set it up",
+      "noPermission": "Enemy alerts are off: your chat logs cannot be read.",
+      "allowReading": "Allow reading",
+      "noSystem": "Enemy alerts are off: your Local log does not show your system. Turn on chat logging in EVE, then jump to another system."
     }
   },
   "feed": {
@@ -191,6 +196,7 @@
     "loading": "Loading reports…",
     "failed": "Could not load reports.",
     "stale": "Could not refresh, showing older data.",
+    "outOfDate": "Kill reports are out of date. Last update: {{time, datetime(month: short; day: numeric; hour: 2-digit; minute: 2-digit; hourCycle: h23; timeZone: UTC)}} EVE.",
     "intelFailed": "Could not read your intel reports.",
     "blocked": "The live killmail feed is blocked until {{time}}. No new reports before then.",
     "collecting": "History is still loading: only the last {{count}} min so far.",
@@ -447,7 +453,7 @@
   },
   "savedData": {
     "heading": "Saved data",
-    "help": "Deletes your settings, Ansiblex jump bridges, acceptance of the terms and logins from the server, and what Intel Deck remembers in this browser.",
+    "help": "Deletes your settings, Ansiblex jump bridges, acceptance of the terms and logins from the server, and what Intel Deck remembers in this browser. On the hosted site, saved data is also deleted about one year after your last login.",
     "delete": "Delete my saved data",
     "confirm": "Delete it all and log out? This cannot be undone.",
     "confirmDelete": "Delete and log out",

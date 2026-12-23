@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { INTEL_MINUTES_PARAM, INTEL_REPORTS_PATH } from "./intel";
+import { describe, expectTypeOf, it } from "vitest";
+import type { IntelReportsResponse, IntelStatusDto } from "./intel";
 
-describe("intel API", () => {
-  it("has its path and query parameter", () => {
-    expect(INTEL_REPORTS_PATH).toBe("/api/intel/reports");
-    expect(INTEL_MINUTES_PARAM).toBe("minutes");
+describe("intel DTO types", () => {
+  it("tells sightings from a clear system", () => {
+    expectTypeOf<IntelStatusDto>().toEqualTypeOf<"sighting" | "notVisible" | "clear">();
+    expectTypeOf<
+      IntelReportsResponse["reports"][number]["status"]
+    >().toEqualTypeOf<IntelStatusDto>();
   });
 });

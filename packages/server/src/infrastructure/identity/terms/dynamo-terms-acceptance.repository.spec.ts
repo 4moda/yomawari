@@ -4,7 +4,7 @@ import {
   PutItemCommand,
   type AttributeValue,
 } from "@aws-sdk/client-dynamodb";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toOwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import { DynamoTermsAcceptanceRepository } from "./dynamo-terms-acceptance.repository";
 
@@ -34,12 +34,23 @@ function setup() {
 }
 
 describe("DynamoTermsAcceptanceRepository", () => {
-  it("round trips and deletes one item without a TTL", async () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date("2026-12-23T12:00:00Z") });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  it("round trips and deletes one item, which expires after a year", async () => {
     const { rows, send, store } = setup();
     expect(await store.get(owner)).toBeNull();
     await store.put(accepted);
     expect([...rows.values()]).toEqual([
-      { ...key, version: { S: "2026-01-01" }, acceptedAt: { S: "2026-01-02T00:00:00.000Z" } },
+      {
+        ...key,
+        version: { S: "2026-01-01" },
+        acceptedAt: { S: "2026-01-02T00:00:00.000Z" },
+        ttl: { N: String(Date.parse("2027-12-23T12:00:00Z") / 1000) },
+      },
     ]);
     expect(await store.get(owner)).toEqual(accepted);
     expect(send.mock.calls[0]?.[0].input).toEqual({
@@ -47,6 +58,8 @@ describe("DynamoTermsAcceptanceRepository", () => {
       Key: key,
       ConsistentRead: true,
     });
+    vi.setSystemTime(new Date("2027-12-23T12:00:00Z"));
+    expect(await store.get(owner)).toBeNull();
     await store.delete(owner);
     expect(rows.size).toBe(0);
   });

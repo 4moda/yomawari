@@ -28,6 +28,14 @@
   align-items: flex-start;
   gap: 4px;
   max-width: calc(100% - 16px);
+
+  // The map under the notes can still be dragged; only what is to be pressed takes the mouse.
+  pointer-events: none;
+
+  a,
+  button {
+    pointer-events: auto;
+  }
 }
 
 .visually-hidden {

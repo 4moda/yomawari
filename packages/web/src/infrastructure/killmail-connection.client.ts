@@ -32,6 +32,8 @@ const SNAPSHOT_RETRY_MS = [30_000, 60_000] as const;
 const RECONNECT_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 32_000] as const;
 const MAX_RECONNECT_MS = 60_000;
 const TIMEOUT_MS = 10_000;
+/** Without a kill for this long, the file tells whether the feed itself still works. */
+const QUIET_MS = 3 * 60_000;
 const MAX_UNRECOVERED_OMISSIONS = 2048;
 
 const sessionSchema = z.object({
@@ -62,6 +64,7 @@ type Unrecovered = {
 export interface KillmailConnectionUpdate {
   readonly status: Status;
   readonly offset: number;
+  readonly checkedAt: number | null;
   readonly latest: ReturnType<typeof mergedLatestKillmails>;
   readonly knownLast: number | null;
   /** Present after snapshot attempts are exhausted. A null cursor means no baseline was read. */
@@ -104,6 +107,7 @@ export function connectKillmails(
   let session: z.output<typeof sessionSchema>["session"] = null;
   let offset: number | null = null;
   let snapshotClock: { readonly utc: number; readonly receivedAt: number } | null = null;
+  let checkedAt: number | null = null;
   let reconnects = 0;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   let closeConnection: (() => void) | undefined;
@@ -113,7 +117,13 @@ export function connectKillmails(
     state = emptyKillmailStream;
     offset = null;
     snapshotClock = null;
+    checkedAt = null;
     unrecovered = null;
+  }
+
+  /** The feed was working at this time of the server. */
+  function confirm(time: string) {
+    checkedAt = Math.max(checkedAt ?? 0, Date.parse(time));
   }
 
   function emit(status: Status, liveKillIds: readonly number[] = []) {
@@ -122,6 +132,7 @@ export function connectKillmails(
     onUpdate({
       status,
       offset: offset ?? 0,
+      checkedAt,
       latest,
       knownLast: state.knownLast,
       unrecovered,
@@ -194,6 +205,7 @@ export function connectKillmails(
     const { signal } = connection;
     let socket: Socket | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let quietTimer: ReturnType<typeof setTimeout> | undefined;
     let settled = false;
     let opened = false;
     let renewedSnapshotCookie = false;
@@ -205,6 +217,7 @@ export function connectKillmails(
       releaseProof?.();
       releaseProof = undefined;
       clearTimeout(timer);
+      clearTimeout(quietTimer);
       if (socket === undefined) return;
       socket.onopen = socket.onmessage = socket.onclose = socket.onerror = null;
       socket.close();
@@ -229,6 +242,34 @@ export function connectKillmails(
       reconnects = 0;
       settled = true;
       emit(hasStreamBaseline(state) ? "live" : "unavailable");
+      watchQuiet();
+    }
+
+    function watchQuiet() {
+      clearTimeout(quietTimer);
+      quietTimer = setTimeout(() => void checkQuiet(), QUIET_MS);
+    }
+
+    /** No kill came for a while: asks the file whether the feed still works. */
+    async function checkQuiet(): Promise<void> {
+      watchQuiet();
+      try {
+        const response = await request(
+          LATEST_PATH,
+          AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
+        );
+        if (!response.ok) return;
+        const latest = streamSnapshotSchema.parse(await response.json());
+        // Not while a recovery is reading the file itself.
+        if (signal.aborted || !settled || needsKillmailSnapshot(state)) return;
+        confirm(latest.coverage.updatedAt ?? latest.generatedAt);
+        // Kills that never arrived. The usual wait leaves their frames, and alerts, time to come.
+        if (snapshotCursor(latest) > (state.knownLast ?? 0)) scheduleRecovery(true);
+        emit(hasStreamBaseline(state) ? "live" : "unavailable");
+      } catch (error) {
+        // Tried again after the next quiet interval; until then the reports only grow older.
+        if (error instanceof SessionExpired) disconnected(error);
+      }
     }
 
     function settleUnrecovered() {
@@ -307,6 +348,7 @@ export function connectKillmails(
           unrecovered = null;
         }
         state = next;
+        confirm(latest.coverage.updatedAt ?? latest.generatedAt);
         if (!needsKillmailSnapshot(state)) {
           ready();
           return;
@@ -348,6 +390,8 @@ export function connectKillmails(
       if (signal.aborted || !opened) return;
       const frame = decodeKillmailObserved(data);
       if (frame === null) return;
+      confirm(frame.at);
+      watchQuiet();
       const previous = state;
       const modern = hasPublicationOrder(frame);
       if (previous.publicationOrder && !modern) return;
@@ -530,6 +574,7 @@ export function subscribeKillReports(
     receive({
       status,
       offset,
+      checkedAt: update.checkedAt,
       incomplete:
         unrecovered !== null ||
         (latest !== null && (!latest.coverage.caughtUp || latest.coverage.gaps.length > 0)),

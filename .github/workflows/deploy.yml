@@ -891,19 +891,19 @@ jobs:
           FOUNDATION_ROLE: ${{ secrets.FOUNDATION_CFN_ROLE_ARN }}
         run: |
           read_foundation_stack() {
-            local name="$1"
+            local name="$1" service="$2"
             aws cloudformation describe-stacks --stack-name "$name" --no-paginate --output json 2>/dev/null |
-              jq -ces -L .github/scripts --arg name "$name" --arg account "$ACCOUNT" --arg phase "$PHASE" --arg role "$FOUNDATION_ROLE" '
+              jq -ces -L .github/scripts --arg name "$name" --arg service "$service" --arg account "$ACCOUNT" --arg phase "$PHASE" --arg role "$FOUNDATION_ROLE" '
                 include "phase-stack-evidence";
-                read_stack($name; $account; $role; phase_tags($phase)) |
+                read_stack($name; $account; $role; (phase_tags($phase) | .Service = $service)) |
                 select(param("Phase") == $phase and output("Phase") == $phase)'
           }
-          if ! key_stack="$(read_foundation_stack "eve-yomawari-$PHASE-kms-key")" ||
-            ! runtime_stack="$(read_foundation_stack "eve-yomawari-$PHASE-iam-role-api")"; then
+          if ! key_stack="$(read_foundation_stack "eve-common-$PHASE-kms-key" common)" ||
+            ! runtime_stack="$(read_foundation_stack "eve-yomawari-$PHASE-iam-role-api" yomawari)"; then
             echo "Both exact stable Phase foundation stacks must already exist on the configured role." >&2
             exit 1
           fi
-          key_arn="$(jq -er -L .github/scripts 'include "phase-stack-evidence"; output("SessionRefreshTokenKeyArn")' <<<"$key_stack")"
+          key_arn="$(jq -er -L .github/scripts 'include "phase-stack-evidence"; output("SharedAppDataKeyArn")' <<<"$key_stack")"
           key_prefix="arn:aws:kms:$AWS_REGION:$ACCOUNT:key/"
           if [[ ! "$key_arn" =~ ^${key_prefix}[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] ||
             ! jq -e -L .github/scripts --arg key "$key_arn" --arg role "arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-api-role" '

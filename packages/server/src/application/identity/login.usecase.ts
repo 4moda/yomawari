@@ -1,4 +1,5 @@
 import { createToken } from "../../di/token";
+import { ownerIdForCharacter } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import {
   InvalidSessionError,
   startSession,
@@ -6,6 +7,8 @@ import {
   type SessionId,
   type SessionMetadata,
 } from "@yomawari/shared/domain/identity/session.entity";
+import type { ConfirmCharacterOwnerUseCase } from "./confirm-character-owner.usecase";
+import type { SessionEndHooks } from "./delete-saved-data.usecase";
 import type { EsiTokenUseCase } from "./esi-token.usecase";
 import {
   SsoInvalidGrantError,
@@ -13,6 +16,7 @@ import {
   type SsoLogin,
   type SsoLoginStart,
 } from "./eve-sso.port";
+import type { OwnedDataLifetime } from "./owned-data-lifetime.port";
 import type { SessionRepository } from "./session-repository.port";
 import type { SessionSecrets } from "./session-secrets.port";
 
@@ -30,6 +34,8 @@ export interface FinishLoginInput {
   readonly pending: PendingLogin | null;
   /** The secret of the session cookie the browser already had, if any. */
   readonly oldSecret: string | null;
+  /** For the sessions of a previous owner of the character. */
+  readonly sessionEndHooks?: SessionEndHooks;
   readonly beforeReplacing?: (id: SessionId) => Promise<void>;
   /** True only if the local account store already saved the replacement session. */
   readonly saveBoundSession?: (
@@ -52,6 +58,7 @@ export type FinishLoginFailureReason =
   | "invalid_grant"
   | "code_exchange_failed"
   | "invalid_session"
+  | "owner_check_failed"
   | "account_binding_failed";
 
 export type FinishLoginResult =
@@ -66,6 +73,8 @@ export class LoginUseCase {
     private readonly sessions: SessionRepository,
     private readonly secrets: SessionSecrets,
     private readonly esiTokens: Pick<EsiTokenUseCase, "evict"> | null = null,
+    private readonly ownedData: OwnedDataLifetime | null = null,
+    private readonly owner: Pick<ConfirmCharacterOwnerUseCase, "confirm"> | null = null,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -93,6 +102,16 @@ export class LoginUseCase {
       if (error instanceof InvalidSessionError) return failed("invalid_session");
       throw error;
     }
+    try {
+      await this.owner?.confirm(
+        session.characterId,
+        login.characterOwnerHash,
+        input.sessionEndHooks,
+      );
+    } catch {
+      // A previous owner's data may still be there: no session until it is gone.
+      return failed("owner_check_failed");
+    }
     const oldId = oldSecret === null ? null : this.secrets.idOf(oldSecret);
     if (await input.saveBoundSession?.(session, login.characterOwnerHash, oldId)) {
       if (oldId !== null) this.esiTokens?.evict(oldId);
@@ -113,6 +132,13 @@ export class LoginUseCase {
       await this.sessions.delete(oldId);
     }
     if (!input.bindVerifiedSession) await this.sessions.put(session);
+    try {
+      // Each session ends after 30 days, so whoever uses the app logs in at least that often.
+      await this.ownedData?.extend(ownerIdForCharacter(session.characterId));
+    } catch {
+      // The next login tries again, long before the data expires.
+      console.warn("Saved data expiry not extended (event=owned_data_extend_failed)");
+    }
     return { kind: "loggedIn", secret, session };
   }
 }

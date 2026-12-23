@@ -2,6 +2,8 @@ import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "../application/cartography/jum
 import { MemoryJumpBridgeSetRepository } from "../infrastructure/cartography/jump-bridge/memory-jump-bridge-set.repository";
 import type { Container } from "../di/container";
 import { SESSION_REPOSITORY_TOKEN } from "../application/identity/session-repository.port";
+import { CHARACTER_OWNER_REPOSITORY_TOKEN } from "../application/identity/character-owner-repository.port";
+import { OWNED_DATA_LIFETIME_TOKEN } from "../application/identity/owned-data-lifetime.port";
 import { TERMS_ACCEPTANCE_REPOSITORY_TOKEN } from "../application/identity/terms-acceptance-repository.port";
 import { MemoryTermsAcceptanceRepository } from "../infrastructure/identity/terms/memory-terms-acceptance.repository";
 import { SETTINGS_REPOSITORY_TOKEN } from "../application/identity/settings-repository.port";
@@ -12,6 +14,8 @@ import { MemorySettingsRepository } from "../infrastructure/identity/settings/me
 export function registerMemoryStorage(container: Container): void {
   container.register(SESSION_REPOSITORY_TOKEN, { useClass: MemorySessionRepository });
   container.register(SETTINGS_REPOSITORY_TOKEN, { useClass: MemorySettingsRepository });
+  container.register(OWNED_DATA_LIFETIME_TOKEN, { useValue: null });
+  container.register(CHARACTER_OWNER_REPOSITORY_TOKEN, { useValue: null });
   container.register(TERMS_ACCEPTANCE_REPOSITORY_TOKEN, {
     useClass: MemoryTermsAcceptanceRepository,
   });

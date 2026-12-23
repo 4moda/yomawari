@@ -14,6 +14,10 @@ import {
   restoreJumpBridgeSet,
   type JumpBridgeSet,
 } from "@yomawari/shared/domain/cartography/jump-bridge-set.entity";
+import {
+  isOwnedDataExpired,
+  ownedDataExpirySeconds,
+} from "@yomawari/shared/domain/shared-kernel/owned-data-lifetime.value";
 import type { JumpBridgeSetRepository } from "../../../application/cartography/jump-bridge-set-repository.port";
 
 export interface JumpBridgeSetDynamoClient {
@@ -38,7 +42,7 @@ const bodySchema = z.object({
 });
 
 /**
- * One non-expiring document per owner (ADR 0009), with no runtime/client defaults.
+ * One document per owner (ADR 0009) with a TTL of a year, with no runtime/client defaults.
  * Body is a JSON string, not a nested DynamoDB document. The domain caps it at 200
  * pairs of positive safe integers: with a <= 2048-byte key, the entire item stays
  * well below DynamoDB's 400 KiB limit without imposing a new application limit.
@@ -63,7 +67,7 @@ export class DynamoJumpBridgeSetRepository implements JumpBridgeSetRepository {
       const { Item: item } = await this.client.send(
         new GetItemCommand({ TableName: this.table, Key: key, ConsistentRead: true }),
       );
-      if (!item) return null;
+      if (!item || isOwnedDataExpired(item.ttl?.N, new Date())) return null;
       if (item.pk?.S !== key.pk?.S || item.sk?.S !== SORT_KEY) throw new Error(FAILED);
       const shape = Number(item.shape?.N);
       if (!item.shape?.N?.trim() || !Number.isSafeInteger(shape) || shape < 0)
@@ -89,7 +93,12 @@ export class DynamoJumpBridgeSetRepository implements JumpBridgeSetRepository {
       await this.client.send(
         new PutItemCommand({
           TableName: this.table,
-          Item: { ...key, shape: { N: "1" }, body: { S: JSON.stringify(stored) } },
+          Item: {
+            ...key,
+            shape: { N: "1" },
+            body: { S: JSON.stringify(stored) },
+            ttl: { N: String(ownedDataExpirySeconds(new Date())) },
+          },
           ConditionExpression: "attribute_not_exists(pk) OR #shape = :shape",
           ExpressionAttributeNames: { "#shape": "shape" },
           ExpressionAttributeValues: { ":shape": { N: "1" } },
@@ -111,7 +120,7 @@ export class DynamoJumpBridgeSetRepository implements JumpBridgeSetRepository {
   }
 }
 
-function bridgeKey(ownerId: OwnerId): Record<string, AttributeValue> {
+export function bridgeKey(ownerId: OwnerId): Record<string, AttributeValue> {
   if (typeof ownerId !== "string") throw new Error(FAILED);
   toOwnerId(ownerId);
   // Reject ill-formed UTF-16 rather than alias different owners through replacement.

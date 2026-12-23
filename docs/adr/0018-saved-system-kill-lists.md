@@ -1,6 +1,7 @@
 # 0018 星系ごとのキルの一覧は保存し、必要な時だけ zKillboard に聞き直す
 
 - 状態: 決定（2026-12-14、イシュー #139）。[0022](0022-feed-service-and-domain-events.md)（案）の `latest.json` と星系の履歴を実装する時に置き換える（星系ごとの新しい 100 件以上は、キルのたびに更新せず、1時間ごとのジョブだけが書く）
+- 現在: [0022](0022-feed-service-and-domain-events.md) で置き換え済み。星系の一覧は `latest.json` と `history.json` から作り、zKillboard には聞かない。
 
 ## 背景
 

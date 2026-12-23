@@ -22,20 +22,6 @@ export interface SystemActivityResponse {
   readonly systemActivities: readonly SystemActivityDto[];
 }
 
-/**
- * Path of one system's recent killmails: `GET /api/activity/kills?systemId=<id>`.
- * The kills of the server's live feed, filled up with older ones from the saved copy of
- * zKillboard's system list (ADR 0018).
- * With a session, the viewer's standing towards each victim is told (`victimStanding`).
- * Errors: ApiErrorResponse (api-error.ts); `badRequest` for a `systemId` that is not a solar
- * system id, `notFound` for one that is not on the map, `unavailable` when there is no kill to show and zKillboard's list, needed for that,
- * cannot be read.
- */
-export const ACTIVITY_SYSTEM_KILLS_PATH = "/api/activity/kills";
-
-/** Query parameter of `ACTIVITY_SYSTEM_KILLS_PATH`. */
-export const ACTIVITY_SYSTEM_ID_PARAM = "systemId";
-
 /** The most killmails one answer holds. */
 export const SYSTEM_KILLS_MAX = 15;
 
@@ -85,7 +71,7 @@ export interface SystemKillDto {
   readonly pod: PodLossDto | null;
 }
 
-/** Body of `GET /api/activity/kills`. */
+/** One system's recent killmails, from the latest file and the system's history. */
 export interface SystemKillsResponse {
   readonly systemId: number;
   /** Newest first, at most `SYSTEM_KILLS_MAX`. */

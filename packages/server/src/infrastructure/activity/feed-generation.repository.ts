@@ -4,9 +4,10 @@ import {
   MAX_FEED_HISTORY_FILES,
   type StagedFeedFiles,
 } from "../../application/activity/feed-publication.port";
-import { R2z2StateRepository } from "./r2z2-state.repository";
+import { CloudFeedStateRepository } from "./cloud-feed-state.repository";
+import { HISTORY_KILLS } from "../../application/activity/killmail-files.port";
 import type { S3FeedPublicationRepository } from "./s3-feed-publication.repository";
-import { decodeFanoutNotification } from "./killmail-notification.client";
+import { decodeFanoutNotification, systemHistorySchema } from "./killmail-notification.client";
 
 const manifest = z.strictObject({
   v: z.literal(1),
@@ -15,17 +16,17 @@ const manifest = z.strictObject({
   notifications: z.array(z.string().max(30_000)).max(2),
 });
 
-/** An immutable snapshot pins every history body, including across partial hourly publication. */
+/** Pins only this generation's changes. Older history is read from S3 one system at a time. */
 export class FeedGenerationRepository implements StagedFeedFiles {
   private loaded:
-    | { id: string; state: R2z2StateRepository; history: number[]; notifications: string[] }
+    | { id: string; state: CloudFeedStateRepository; history: number[]; notifications: string[] }
     | undefined;
 
   constructor(private readonly objects: S3FeedPublicationRepository) {}
 
   async stage(
     id: string,
-    state: R2z2StateRepository,
+    state: CloudFeedStateRepository,
     history: number[],
     notifications: string[],
   ): Promise<void> {
@@ -44,28 +45,24 @@ export class FeedGenerationRepository implements StagedFeedFiles {
     await this.objects.stage(id, { kind: "checkpoint" }, gzipSync(bytes));
   }
 
-  async restore(id: string): Promise<R2z2StateRepository> {
+  async restore(id: string): Promise<CloudFeedStateRepository> {
     if (this.loaded?.id === id) return this.loaded.state;
     this.close();
     const bytes = await this.objects.readCheckpoint(id);
     const body = manifest.parse(
       JSON.parse(gunzipSync(bytes, { maxOutputLength: 24 * 1024 * 1024 }).toString("utf8")),
     );
-    const state = new R2z2StateRepository(":memory:");
-    try {
-      state.restoreSnapshot(Buffer.from(body.state, "base64"));
-      this.loaded = { id, state, history: body.history, notifications: body.notifications };
-      return state;
-    } catch (error) {
-      state.close();
-      throw error;
-    }
+    const state = new CloudFeedStateRepository();
+    state.restoreSnapshot(Buffer.from(body.state, "base64"));
+    this.loaded = { id, state, history: body.history, notifications: body.notifications };
+    return state;
   }
 
   /** Transfer the committed reader state without serializing/parsing another full copy. */
-  async takeState(id: string): Promise<R2z2StateRepository> {
+  async takeState(id: string): Promise<CloudFeedStateRepository> {
     const state = await this.restore(id);
     this.loaded = undefined;
+    state.clearHistory();
     return state;
   }
 
@@ -86,16 +83,55 @@ export class FeedGenerationRepository implements StagedFeedFiles {
     if (systemId === undefined) throw new Error("Missing pinned Feed history.");
     const history = state.systemKillmails(systemId);
     if (history === null) throw new Error("Missing pinned Feed history body.");
-    await this.objects.stage(
+    // Merging the same changes again changes nothing, so a run that stopped here just repeats.
+    const current = await this.objects.readHistory(systemId);
+    if (current?.generation === id) return;
+    const merged = mergeHistory(current?.history ?? null, systemHistorySchema.parse(history));
+    await this.objects.writeHistory(
       id,
-      { kind: "history", index, systemId },
-      gzipSync(JSON.stringify(history)),
+      systemId,
+      gzipSync(JSON.stringify(merged)),
+      current?.etag ?? null,
     );
-    await this.objects.publishHistory(id, index);
   }
 
   close(): void {
-    this.loaded?.state.close();
     this.loaded = undefined;
   }
+}
+
+type HistoryFile = z.output<typeof systemHistorySchema>;
+
+export function mergeHistory(previous: HistoryFile | null, changes: HistoryFile): HistoryFile {
+  const rows = new Map(previous?.killmails.map((k) => [k.id, k]));
+  for (const kill of changes.killmails) {
+    const old = rows.get(kill.id);
+    if (
+      !old ||
+      kill.publishedAt > old.publishedAt ||
+      (kill.publishedAt === old.publishedAt && kill.sequence > old.sequence)
+    )
+      rows.set(kill.id, kill);
+  }
+  const killmails = [...rows.values()]
+    .sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt) || b.id - a.id)
+    .slice(0, HISTORY_KILLS);
+  const used = new Set<string>();
+  for (const kill of killmails)
+    for (const p of [kill.victim, ...kill.attackers]) {
+      for (const id of [p.characterId, p.corporationId, p.allianceId, p.shipTypeId])
+        if (id !== null) used.add(String(id));
+    }
+  const catalog = (key: "names" | "tickers") =>
+    Object.fromEntries(
+      Object.entries({ ...previous?.[key], ...changes[key] }).filter(([id]) => used.has(id)),
+    );
+  return {
+    v: 1,
+    systemId: changes.systemId,
+    updatedAt: changes.updatedAt,
+    killmails,
+    names: catalog("names"),
+    tickers: catalog("tickers"),
+  };
 }

@@ -1,14 +1,3 @@
-/**
- * Path of the intel reports: `GET /api/intel/reports?minutes=<n>`. Requires an active session and
- * answers only with reports of the lines that character sent (ingest.ts). The window is one of the
- * report durations of the settings (settings.ts, `REPORT_MINUTES_CHOICES`),
- * `REPORT_MINUTES_DEFAULT` without it. Errors: ApiErrorResponse (api-error.ts).
- */
-export const INTEL_REPORTS_PATH = "/api/intel/reports";
-
-/** Query parameter of `INTEL_REPORTS_PATH`: the window in minutes. */
-export const INTEL_MINUTES_PARAM = "minutes";
-
 /** `notVisible` (nv) is a sighting too: the enemy is there but cannot be seen. */
 export type IntelStatusDto = "sighting" | "notVisible" | "clear";
 
@@ -39,7 +28,7 @@ export interface IntelShipDto {
 /**
  * What a line, or a few lines of one speaker, said. Who wrote them is not told. A report with the
  * status "clear" means that whatever was seen in the system before `reportedAt` is gone, killmails
- * included; the server has already removed the intel it clears.
+ * included; the reader has already removed the intel it clears.
  */
 export interface IntelReportDto {
   readonly systemId: number;
@@ -55,7 +44,7 @@ export interface IntelReportDto {
   readonly notes: readonly IntelNoteDto[];
 }
 
-/** Body of `GET /api/intel/reports`. */
+/** The reports of the last minutes, as the browser reads them from the logs. */
 export interface IntelReportsResponse {
   /** Newest first. */
   readonly reports: readonly IntelReportDto[];

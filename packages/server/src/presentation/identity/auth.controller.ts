@@ -1,4 +1,5 @@
 import { apiError, type ApiErrorResponse } from "@yomawari/shared/api-error";
+import type { SessionEndHooks } from "../../application/identity/delete-saved-data.usecase";
 import { AUTH_FAILED_QUERY, type AuthMeResponse, type EventStream } from "@yomawari/shared/auth";
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
@@ -95,6 +96,7 @@ export class AuthController {
     query: Readonly<Record<string, string>>,
     cookies: AuthCookieValues,
     localRoster?: LocalAccountRoster,
+    sessionEndHooks?: SessionEndHooks,
   ): Promise<CallbackResult | ApiErrorResponse> {
     if (this.login === null) return notConfigured();
     const failedUrl = new URL(this.webUrl);
@@ -107,6 +109,7 @@ export class AuthController {
         state: query["state"],
         pending: pendingLogin(cookies.login),
         oldSecret: cookies.session ?? null,
+        ...(sessionEndHooks ? { sessionEndHooks } : {}),
         ...(localRoster
           ? {
               beforeReplacing: (id) => localRoster.revoke(id),
