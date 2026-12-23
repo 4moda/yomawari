@@ -80,6 +80,11 @@ export interface ApiRoute {
   readonly responses: readonly ApiStatus[];
   /** The largest request body taken, when the handler's default is too small. */
   readonly maxBodyBytes?: number;
+  /**
+   * Gzip the answer: neither API Gateway nor CloudFront compresses `/api/*`. Only for large answers
+   * without secrets or echoed input, whose compressed size must tell nothing (BREACH).
+   */
+  readonly compress?: true;
   /** Reject even absent Origin for browser-only operations that require it. */
   readonly requiresWebOrigin?: true;
   /** Asked before the body is read: an answer here ends the request, null lets it on. */
@@ -670,6 +675,7 @@ export function createApiRoutes(
       method: "GET",
       path: "/api/v1/characters/:characterId/contact-lists",
       access: "session",
+      compress: true,
       responses: [200, 401, 403, 503],
       handle: async ({ params, cookies }) => {
         const result = await auth.esiToken(cookieValues(cookies));

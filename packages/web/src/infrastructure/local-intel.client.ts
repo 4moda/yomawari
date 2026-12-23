@@ -7,6 +7,7 @@ import { ownerIdForCharacter } from "@yomawari/shared/domain/shared-kernel/owner
 import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
 import type { IngestEventDto } from "@yomawari/shared/ingest";
 import type { IntelReportsResponse } from "@yomawari/shared/intel";
+import type { UniverseSource } from "../application/universe-source.port";
 import { LocalIntelBoard } from "../application/local-intel-board.usecase";
 import { resolveCharacterNames, type ResolvedPilot } from "./character-names.client";
 import { LocalStandingClient } from "./local-standing.client";
@@ -33,6 +34,7 @@ export class LocalIntelClient {
   constructor(
     private readonly currentCharacter: () => number | null,
     private readonly standings = new LocalStandingClient(),
+    private readonly universe: UniverseSource = new UniverseFileClient(),
   ) {}
 
   private requireOwner(characterId: number) {
@@ -45,10 +47,7 @@ export class LocalIntelClient {
     const profiles = this.profiles;
     const shipNames = this.shipNames;
     const shipGroups = this.shipGroups;
-    this.board ??= Promise.all([
-      new UniverseFileClient().load(AbortSignal.timeout(5000)),
-      loadShips(),
-    ])
+    this.board ??= Promise.all([this.universe.load(), loadShips()])
       .then(([universe, ships]) => {
         for (const ship of ships) {
           shipGroups.set(ship.id, ship.groupId);

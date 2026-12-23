@@ -39,6 +39,18 @@ describe("UniverseFileClient", () => {
     expect(fetchFn).toHaveBeenCalledWith("/data/universe.json");
   });
 
+  it("reads the file once for every caller, and again after a failure", async () => {
+    const fetchFn = answering(200, file);
+    fetchFn.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    const client = new UniverseFileClient(fetchFn);
+    await expect(client.load()).rejects.toThrow(/HTTP 503/);
+
+    const [map, intel] = await Promise.all([client.load(), client.load()]);
+    expect(intel).toBe(map);
+    expect(await client.load()).toBe(map);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     ["another format version", { ...file, formatVersion: 1 }],
     ["a missing field", { ...file, systems: undefined }],

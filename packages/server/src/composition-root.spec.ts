@@ -900,6 +900,10 @@ describe("createApp diplomacy", () => {
     expect(authed.status).toBe(200);
     expect(authed.headers.get("cache-control")).toBe("no-store");
     expect(await authed.json()).toMatchObject({ contactLists: [{ source: "character" }] });
+    const zipped = await app.request(contacts, {
+      headers: { Cookie: sessionCookie, "Accept-Encoding": "gzip" },
+    });
+    expect(zipped.headers.get("content-encoding")).toBe("gzip");
 
     // Logging out deletes the session and evicts the cached ESI access token.
     const logout = await app.request(AUTH_LOGOUT_PATH, {

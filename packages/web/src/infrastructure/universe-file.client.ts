@@ -1,6 +1,7 @@
 import { UNIVERSE_FORMAT_VERSION, type UniverseFile } from "@yomawari/shared/universe";
 import { z } from "zod";
 import type { UniverseSource } from "../application/universe-source.port";
+import { keepAnswer } from "./kept-answer.client";
 
 /** Where the web host serves data/universe.json (vite.config.ts). */
 export const UNIVERSE_FILE_URL = "/data/universe.json";
@@ -36,10 +37,11 @@ const universeFileSchema: z.ZodType<UniverseFile> = z.object({
 export class UniverseFileClient implements UniverseSource {
   constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
 
-  async load(signal?: AbortSignal): Promise<UniverseFile> {
-    const response = signal
-      ? await this.fetchFn(UNIVERSE_FILE_URL, { signal })
-      : await this.fetchFn(UNIVERSE_FILE_URL);
+  /** Read and checked once per page, for the map and intel together. A failure is not kept. */
+  readonly load = keepAnswer(() => this.read(), Infinity);
+
+  private async read(): Promise<UniverseFile> {
+    const response = await this.fetchFn(UNIVERSE_FILE_URL);
     if (!response.ok) {
       throw new Error(`Cannot fetch ${UNIVERSE_FILE_URL}: HTTP ${String(response.status)}`);
     }

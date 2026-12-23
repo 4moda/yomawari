@@ -1,3 +1,4 @@
+import { gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApiReply, ApiRoute } from "./api.routes";
 import { createHttpHandler } from "./http.handler";
@@ -7,6 +8,8 @@ function answer(reply: ApiReply): ApiRoute["handle"] {
 }
 
 const WEB = "http://localhost:5173";
+
+const LARGE = { text: "x".repeat(10_000) };
 
 const routes: readonly ApiRoute[] = [
   {
@@ -67,6 +70,14 @@ const routes: readonly ApiRoute[] = [
     refuse: ({ cookies }) =>
       Promise.resolve(cookies["in"] === "1" ? null : { status: 401, body: { refused: true } }),
     handle: ({ body }) => Promise.resolve({ status: 200, body: { received: body } }),
+  },
+  {
+    method: "GET",
+    path: "/api/large",
+    access: "public",
+    responses: [200],
+    compress: true,
+    handle: answer({ status: 200, body: LARGE, noStore: true }),
   },
   {
     method: "GET",
@@ -141,6 +152,20 @@ describe("createHttpHandler", () => {
       cookies: { c: "3", d: "x z" },
     });
     expect(await paramResponse.json()).toEqual({ params: { id: "42" } });
+  });
+
+  it("sends gzip only for a route that asks for it, to a client that takes it", async () => {
+    const headers = { "Accept-Encoding": "gzip, deflate, br, zstd" };
+    const large = await app.request("/api/large", { headers });
+    const plain = await app.request("/api/large");
+    const other = await app.request("/api/thing", { headers });
+
+    expect(large.headers.get("content-encoding")).toBe("gzip");
+    expect(large.headers.get("cache-control")).toBe("no-store");
+    expect(JSON.parse(gunzipSync(await large.arrayBuffer()).toString())).toEqual(LARGE);
+    expect(plain.headers.get("content-encoding")).toBeNull();
+    expect(await plain.json()).toEqual(LARGE);
+    expect(other.headers.get("content-encoding")).toBeNull();
   });
 
   it("sends the status the route gives, with its body", async () => {

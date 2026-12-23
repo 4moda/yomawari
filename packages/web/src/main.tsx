@@ -37,7 +37,8 @@ if (root === null) {
 
 const auth = new AuthApiClient();
 const standings = new LocalStandingClient();
-const localIntel = new LocalIntelClient(() => intelSession.currentOwner(), standings);
+const universe = new UniverseFileClient();
+const localIntel = new LocalIntelClient(() => intelSession.currentOwner(), standings, universe);
 const intelSession = createIntelSession(standings, localIntel);
 
 createRoot(root).render(
@@ -47,12 +48,12 @@ createRoot(root).render(
         <AuthApiProvider api={auth}>
           <SettingsApiProvider api={new SettingsApiClient()}>
             <JumpBridgesApiProvider api={new JumpBridgesApiClient()}>
-              <DiplomacyApiProvider api={new DiplomacyApiClient()}>
+              <DiplomacyApiProvider api={new DiplomacyApiClient(standings)}>
                 <ActivityApiProvider
                   api={new ActivityApiClient(undefined, standings, auth.takeInitialStream)}
                 >
                   <LocationApiProvider api={new LocationApiClient()}>
-                    <UniverseSourceProvider source={new UniverseFileClient()}>
+                    <UniverseSourceProvider source={universe}>
                       <IntelLogsProvider
                         folders={new BrowserLogFolders()}
                         api={intelSession.ingestApi}
