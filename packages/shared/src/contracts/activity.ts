@@ -111,7 +111,7 @@ export interface KillRecordDto {
     /** 0 when only NPCs did it. */
     readonly playerCount: number;
     /** By ship, most first; the counts add up to `playerCount`. */
-    readonly ships: readonly Omit<RecentShipDto, "friendlyCount">[];
+    readonly ships: readonly RecentShipDto[];
     /** How many of `playerCount` are the viewer or their friends. */
     readonly friendlyCount: number;
     /** A bounded list (`RECENT_KILL_ATTACKERS_MAX`, `SYSTEM_KILL_ATTACKERS_MAX`), those who are not friends first. */

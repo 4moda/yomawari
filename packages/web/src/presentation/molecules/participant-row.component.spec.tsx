@@ -23,12 +23,12 @@ const show = (row: React.ReactElement) =>
 
 describe("ParticipantRow", () => {
   it("shows the pictures, the ship, the pilot and their ticker", () => {
-    const row = show(<ParticipantRow pilot={pilot} ship={pilot} />);
+    const row = show(<ParticipantRow tone="enemy" pilot={pilot} ship={pilot} />);
 
     expect(row.textContent).toBe("RifterSome Pilot [SOME]");
     expect([...row.querySelectorAll("img")].map((image) => image.getAttribute("src"))).toEqual([
-      "https://images.evetech.net/characters/1/portrait?size=32",
       "https://images.evetech.net/types/587/render?size=32",
+      "https://images.evetech.net/characters/1/portrait?size=32",
     ]);
     expect(screen.getByTitle("Some Pilot · Some Corporation · Some Alliance")).toBeTruthy();
     expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
@@ -39,14 +39,16 @@ describe("ParticipantRow", () => {
   });
 
   it("keeps the link to a pilot whose name is not known", () => {
-    const row = show(<ParticipantRow pilot={{ ...pilot, name: null }} ship={pilot} />);
+    const row = show(<ParticipantRow tone="enemy" pilot={{ ...pilot, name: null }} ship={pilot} />);
 
     expect(row.textContent).toBe("RifterUnknown pilot [SOME]");
     expect(screen.getByRole("link", { name: /^Killmails of Unknown pilot/ })).toBeTruthy();
   });
 
   it("names the alliance while its ticker is not known", () => {
-    const row = show(<ParticipantRow pilot={{ ...pilot, ticker: null }} ship={pilot} />);
+    const row = show(
+      <ParticipantRow tone="enemy" pilot={{ ...pilot, ticker: null }} ship={pilot} />,
+    );
 
     expect(row.textContent).toContain("Some Alliance");
   });
@@ -54,10 +56,18 @@ describe("ParticipantRow", () => {
   it("keeps the place of what is not known, and counts ships without a pilot", () => {
     const ship = { shipTypeId: null, shipGroupId: null, shipName: null };
 
-    expect(show(<ParticipantRow pilot={null} ship={ship} count={3} />).textContent).toBe(
-      "??Unknown ship ×3Unknown pilot",
-    );
+    expect(
+      show(<ParticipantRow tone="enemy" pilot={null} ship={ship} count={3} />).textContent,
+    ).toBe("??Unknown ship ×3Unknown pilot");
     // No id, no link.
     expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("puts a word about the row in the place of a pilot nobody named, and the rest at the end", () => {
+    const row = show(
+      <ParticipantRow tone="intel" pilot={null} ship={pilot} label="No visual" end="Intel" />,
+    );
+
+    expect(row.textContent).toBe("?RifterNo visualIntel");
   });
 });

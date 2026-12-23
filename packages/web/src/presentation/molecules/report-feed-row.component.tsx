@@ -4,7 +4,10 @@ import { useTranslation } from "react-i18next";
 import type { FeedEntry } from "../../domain/report-feed.service";
 import type { IntelHullEstimator } from "../../application/intel-hull-evidence.usecase";
 import { Age } from "../atoms/age.component";
+import { Heading } from "../atoms/heading.component";
 import { SecurityBadge } from "../atoms/security-badge.component";
+import { TextButton } from "../atoms/text-button.component";
+import { Text } from "../atoms/text.component";
 import { ReportEntries } from "./report-entries.component";
 import styles from "./report-feed-row.module.scss";
 
@@ -37,26 +40,32 @@ function Row({ entry, system, systemNames, estimateIntelHull, fresh, onOpen }: R
         onOpen(systemId);
       }}
     >
-      <p className={styles.head}>
-        <button
-          type="button"
-          className={styles.open}
-          aria-label={t("feed.open", { system: system.name })}
-        >
-          {system.name}
-        </button>
-        <SecurityBadge securityStatus={system.securityStatus} band={system.securityBand} />
-        <Age
-          at={entry.at}
-          className={styles.meta}
-          format={(age) => (jumps === null ? age : t("feed.jumpsAge", { count: jumps, age }))}
-        />
-      </p>
+      <div className={styles.head}>
+        <Heading as="h3" size="group">
+          <TextButton aria-label={t("feed.open", { system: system.name })}>
+            {system.name}
+          </TextButton>
+        </Heading>
+        <Text as="span" size="medium">
+          <SecurityBadge securityStatus={system.securityStatus} band={system.securityBand} />
+        </Text>
+        <span className={styles.meta}>
+          <Text as="span" size="medium" tone="muted">
+            <Age
+              at={entry.at}
+              format={(age) => (jumps === null ? age : t("feed.jumpsAge", { count: jumps, age }))}
+            />
+          </Text>
+        </span>
+      </div>
       <ReportEntries
         intel={intel}
         kills={kills}
         limit={ROW_KILLS}
         expandable
+        gateName={
+          intel?.gateSystemId === undefined ? undefined : systemNames?.get(intel.gateSystemId)?.name
+        }
         previousSystemNames={systemNames}
         historicalHull={
           estimateIntelHull === undefined ? undefined : { systemId, estimate: estimateIntelHull }

@@ -394,7 +394,7 @@ test("intel reports are shown with the kills, on the map and in the feed (server
         intelChannels: ["North Intel"],
         watchRange: 2,
         locale: "en",
-        reportMinutes: 10,
+        reportMinutes: 30,
         alertJumps: 5,
         alertSound: true,
       },
@@ -452,8 +452,8 @@ test("intel reports are shown with the kills, on the map and in the feed (server
 
   await page.goto("/#/settings");
   await appendIntelLog(page, "North Intel", [
-    { text: "New Caldari nv", time: ago(120) },
-    { text: "Jita  Pilot 1", time: ago(61) },
+    { text: "New Caldari nv ess", time: ago(12 * 60) },
+    { text: "Jita  Pilot 1  Perimeter gate", time: ago(61) },
     { text: "Pilot 30  Sabre +1", time: ago(60) },
     { text: "Niyabainen clr", time: ago(45) },
     { text: "Maurasi  Pilot 2", time: ago(30) },
@@ -465,7 +465,7 @@ test("intel reports are shown with the kills, on the map and in the feed (server
   const map = page.getByRole("img", { name: "Universe map" });
   const feed = page.getByRole("region", { name: "Recent reports" });
   await expect(feed.getByRole("button", { name: /^Show / })).toHaveText(
-    ["Jita", "Niyabainen", "New Caldari", "Perimeter"],
+    ["Jita", "Niyabainen", "Perimeter", "New Caldari"],
     { timeout: 15_000 },
   );
   // Sightings, not kills.
@@ -475,12 +475,23 @@ test("intel reports are shown with the kills, on the map and in the feed (server
   await expect(feed.getByRole("list", { name: "Intel sighting, not a kill" })).toBeVisible();
   await expect(feed).toContainText("Number unknown");
   await expect(feed).not.toContainText("Pilot 2");
+  await expect(feed.getByText("Gate: Perimeter", { exact: true })).toBeVisible();
+  await expect(feed.getByText("ESS", { exact: true })).toBeVisible();
+  // An age of 10 minutes or more stays inside its row.
+  const age = feed.getByRole("list", { name: "Intel sighting, not a kill" }).getByText("12:00");
+  expect(
+    await age.evaluate((el) => {
+      const row = el.closest("li");
+      return row === null ? null : row.scrollWidth - row.clientWidth;
+    }),
+  ).toBe(0);
 
-  // One card with a kill and intel: every pilot's name starts at the same place, and so does
-  // every ship's.
+  // The enemies of a kill and of intel in one system: every pilot's name starts at the same
+  // place, and so does every ship's. (The line of a kill's result is not one of them.)
   const jita = feed.getByRole("listitem").filter({ hasText: "Pilot 70" }).first();
   for (const name of [/^Killmails of Pilot \d+/, /^Killmails of (Rifter|Rupture|Tempest|Sabre)/]) {
     const starts = await jita
+      .locator("li:not(:has([data-standing]))")
       .getByRole("link", { name })
       .evaluateAll((links) => links.map((link) => Math.round(link.getBoundingClientRect().x)));
     expect(starts.length).toBeGreaterThan(2);
@@ -490,7 +501,7 @@ test("intel reports are shown with the kills, on the map and in the feed (server
   await page.getByRole("list", { name: "Matching systems" }).getByRole("button").first().click();
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
   await expect(map.getByText("3 pilots \u00b7 1:00")).toBeVisible();
-  await expect(map.getByText("intel \u00b7 2:00 \u00b7 nv")).toBeVisible();
+  await expect(map.getByText("intel \u00b7 12:00 \u00b7 nv")).toBeVisible();
   // The new-report accent expires even while the report clock is fixed.
   await expect(feed.locator("[data-fresh]")).toHaveCount(0, { timeout: 15_000 });
   await expect

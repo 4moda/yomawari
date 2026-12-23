@@ -1,3 +1,4 @@
+import type { IntelNote } from "@yomawari/shared/domain/intel/intel-report.value";
 import {
   type IntelSighting,
   newestAt,
@@ -30,6 +31,9 @@ export interface IntelLine {
   readonly ships: readonly ReportShipCount[];
   /** The "+N" or "xN" written: people besides those named. */
   readonly count: number | null;
+  readonly notes?: readonly IntelNote[];
+  /** The other end of the gate the enemy is at; null when not named. */
+  readonly gateSystemId?: number | null;
 }
 
 /** Where each enemy that intel named was seen last. */
@@ -82,11 +86,13 @@ interface State extends Said {
   readonly acceptsPreviousHull: boolean;
   readonly id: string;
   readonly notVisible: boolean;
+  readonly notes: readonly IntelNote[];
+  readonly gateSystemId: number | null;
 }
 
 /**
  * The newest information of each system: each line replaces what was known before, except one that
- * names nobody (a system alone, "nv"), which only makes it newer. "clr" lines are not here: the
+ * names nobody (a system alone, "nv"), which only makes it newer and adds its notes. "clr" lines are not here: the
  * server has removed what they clear.
  */
 function newestBySystem(lines: readonly IntelLine[]): Map<number, State> {
@@ -95,10 +101,11 @@ function newestBySystem(lines: readonly IntelLine[]): Map<number, State> {
     const said = line.status === "clear" ? null : saidOf(line);
     if (said === null) continue;
     const before = states.get(line.systemId);
-    const { at, id, status } = line;
+    const { at, id, status, notes = [], gateSystemId = null } = line;
+    const kept = namesNobody(said) ? before : undefined;
     states.set(line.systemId, {
-      ...(before && namesNobody(said)
-        ? before
+      ...(kept
+        ? kept
         : {
             ...said,
             saidAt: at,
@@ -108,6 +115,8 @@ function newestBySystem(lines: readonly IntelLine[]): Map<number, State> {
       at,
       id,
       notVisible: status === "notVisible",
+      notes: [...new Set([...(kept?.notes ?? []), ...notes])],
+      gateSystemId: gateSystemId ?? kept?.gateSystemId ?? null,
     });
   }
   return states;
@@ -204,7 +213,11 @@ function intelSighting(
     ((characterId: number, namedAt: number) => PreviousHullSighting | null) | undefined,
   clearedAt: number,
 ): IntelSighting | null {
-  const { at, saidAt, id, notVisible } = state;
+  const { at, saidAt, id, notVisible, notes, gateSystemId } = state;
+  const extra = {
+    ...(notes.length > 0 && { notes }),
+    ...(gateSystemId !== null && { gateSystemId }),
+  };
   const moved = (characterId: number) => movedSince(characterId, saidAt);
   const stayed = state.pilots.filter(({ characterId }) => !moved(characterId));
   const gone = state.pilots.length - stayed.length;
@@ -215,7 +228,7 @@ function intelSighting(
   const count = paired && gone > 0 ? 0 : said - gone;
   if (gone > 0 && count === 0) {
     const leftBefore = state.pilots.some(({ characterId }) => !movedSince(characterId, at));
-    return leftBefore ? { at, id, notVisible, count: 0, ships: [], pilots: [] } : null;
+    return leftBefore ? { at, id, notVisible, ...extra, count: 0, ships: [], pilots: [] } : null;
   }
   const pilots = stayed.map((pilot): ReportPilot => ({
     characterId: pilot.characterId,
@@ -247,6 +260,7 @@ function intelSighting(
     at,
     id,
     notVisible,
+    ...extra,
     count,
     ships,
     pilots,

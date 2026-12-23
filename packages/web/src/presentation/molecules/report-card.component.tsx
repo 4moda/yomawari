@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { type CardAnchor, placeCard } from "../../domain/hover-card-placement.service";
 import type { KillRecord, Report } from "../../domain/report.value";
 import { SecurityBadge } from "../atoms/security-badge.component";
+import { Text } from "../atoms/text.component";
 import { ReportDetails } from "./report-details.component";
 import styles from "./report-card.module.scss";
 
@@ -20,6 +21,8 @@ interface ReportCardProps {
   complete: boolean;
   /** How long a report stays, in minutes. */
   minutes: number;
+  /** The name of the system behind intel's `gateSystemId`, when known. */
+  gateName?: string | undefined;
   at: CardAnchor;
 }
 
@@ -37,6 +40,7 @@ export function ReportCard({
   kills,
   complete,
   minutes,
+  gateName,
   at,
 }: ReportCardProps) {
   const { t } = useTranslation();
@@ -54,17 +58,27 @@ export function ReportCard({
 
   return (
     <div ref={card} id={id} className={styles.card} role="tooltip">
-      <p className={styles.title}>
+      <Text strong>
         {system.name}{" "}
         <SecurityBadge securityStatus={system.securityStatus} band={system.securityBand} />
-      </p>
+      </Text>
       {constellationName !== null && regionName !== null && (
-        <p className={styles.where}>
+        <Text size="small" tone="muted">
           {t("system.location", { constellation: constellationName, region: regionName })}
-        </p>
+        </Text>
       )}
-      {jumps !== null && <p className={styles.where}>{t("report.jumps", { count: jumps })}</p>}
-      <ReportDetails report={report} kills={kills} complete={complete} minutes={minutes} />
+      {jumps !== null && (
+        <Text size="small" tone="muted">
+          {t("report.jumps", { count: jumps })}
+        </Text>
+      )}
+      <ReportDetails
+        report={report}
+        kills={kills}
+        complete={complete}
+        minutes={minutes}
+        gateName={gateName}
+      />
     </div>
   );
 }

@@ -44,8 +44,8 @@ describe("assembleSystemKills", () => {
       playerCount: 10,
       friendlyCount: 1,
       ships: [
-        { shipName: "Stabber", shipGroupId: 26, count: 9 },
-        { shipName: "Rifter", shipGroupId: 25, count: 1 },
+        { shipName: "Stabber", shipGroupId: 26, count: 9, friendlyCount: 0 },
+        { shipName: "Rifter", shipGroupId: 25, count: 1, friendlyCount: 1 },
       ],
     });
     expect(kill?.attackers.pilots).toHaveLength(SYSTEM_KILL_ATTACKERS_MAX);

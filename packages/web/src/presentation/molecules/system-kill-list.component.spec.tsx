@@ -24,7 +24,7 @@ const kill: SystemKillDto = {
   attackers: {
     playerCount: 3,
     friendlyCount: 0,
-    ships: [{ shipTypeId: 603, shipGroupId: 25, shipName: "Merlin", count: 3 }],
+    ships: [{ shipTypeId: 603, shipGroupId: 25, shipName: "Merlin", count: 3, friendlyCount: 0 }],
     pilots: [],
   },
   totalValue: 1_234_000_000,

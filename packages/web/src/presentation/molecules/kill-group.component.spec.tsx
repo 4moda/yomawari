@@ -28,7 +28,7 @@ const kill: KillRecord = {
     at: 0,
     count: 2,
     friendlyCount: 0,
-    ships: [{ shipTypeId: 587, shipGroupId: 25, shipName: "Rifter", count: 2 }],
+    ships: [{ shipTypeId: 587, shipGroupId: 25, shipName: "Rifter", count: 2, friendlyCount: 0 }],
     pilots: [pilot(2, "First"), pilot(3, "Second")],
   },
 };
@@ -48,27 +48,27 @@ afterEach(() => {
 });
 
 describe("KillGroup", () => {
-  it("shows the labelled victim first, then who did it", () => {
-    expect(show(kill)).toBe("RifterVictim [SOME]Loss2:00byRifterFirst [SOME]RifterSecond [SOME]");
+  it("shows who did it, then what came of it", () => {
+    expect(show(kill)).toBe("RifterFirst [SOME]RifterSecond [SOME]LossRifterVictim [SOME]2:00");
     expect(screen.getByRole("link", { name: /^Killmail of Victim's (kill|loss)/ })).toBeTruthy();
   });
 
-  it("names two of many and sums up the rest by ship", () => {
+  it("names three of many and sums up the rest by ship", () => {
     const attackers = {
       at: 0,
       count: 12,
       friendlyCount: 0,
       ships: [
-        { shipTypeId: 587, shipGroupId: 25, shipName: "Rifter", count: 9 },
-        { shipTypeId: 2, shipGroupId: 26, shipName: null, count: 3 },
+        { shipTypeId: 587, shipGroupId: 25, shipName: "Rifter", count: 9, friendlyCount: 0 },
+        { shipTypeId: 2, shipGroupId: 26, shipName: null, count: 3, friendlyCount: 0 },
       ],
-      pilots: [pilot(2, "First"), pilot(3, "Second"), pilot(4, "Third")],
+      pilots: [pilot(2, "First"), pilot(3, "Second"), pilot(4, "Third"), pilot(5, "Fourth")],
     };
 
     const short = show({ ...kill, attackers });
 
-    expect(short).toContain("+10 more: Rifter ×7, Unknown ship ×3");
-    expect(short).not.toContain("Third");
+    expect(short).toContain("+9 more: Rifter ×6, Unknown ship ×3");
+    expect(short).not.toContain("Fourth");
   });
 
   it("says when NPCs did it, and calls a stranger's loss a kill", () => {
@@ -82,7 +82,7 @@ describe("KillGroup", () => {
     expect(text).toContain("by NPCs");
   });
 
-  it("lists each victim of a fight, newest first, and their attackers once", () => {
+  it("lists the attackers of a fight once, then each victim, newest first", () => {
     const second: KillRecord = {
       ...kill,
       killmailId: 8,
@@ -93,7 +93,7 @@ describe("KillGroup", () => {
     const text = show([kill, second]);
 
     expect(text).toBe(
-      "RifterVictim [SOME]Loss2:00RifterOther Victim [SOME]Kill3:00byRifterFirst [SOME]RifterSecond [SOME]",
+      "RifterFirst [SOME]RifterSecond [SOME]LossRifterVictim [SOME]2:00KillRifterOther Victim [SOME]3:00",
     );
   });
 
@@ -101,37 +101,37 @@ describe("KillGroup", () => {
     expect(show([])).toBe("");
   });
 
-  it("marks a friend among those who did it, in the rows and in the sum", () => {
+  it("tells only the number of the friends among those who did it", () => {
     const attackers = {
       at: 0,
       count: 4,
       friendlyCount: 2,
-      ships: [{ shipTypeId: 587, shipGroupId: 25, shipName: "Rifter", count: 4 }],
+      ships: [{ shipTypeId: 587, shipGroupId: 25, shipName: "Rifter", count: 4, friendlyCount: 2 }],
       pilots: [pilot(2, "First"), { ...pilot(3, "Second"), friendly: true }],
     };
 
     const text = show({ ...kill, attackers });
 
-    expect(text).toContain("Second [SOME]Friend");
-    expect(text).not.toContain("First [SOME]Friend");
-    expect(text).toContain("+2 more: Rifter ×2 · 1 of them a friend");
+    expect(text).toContain("First");
+    expect(text).not.toContain("Second");
+    expect(text).toContain("+1 more: Rifter ×1 · with 2 friends");
   });
 
   const allFriends = {
     at: 0,
     count: 2,
     friendlyCount: 2,
-    ships: [{ shipTypeId: 587, shipGroupId: 25, shipName: "Rifter", count: 2 }],
+    ships: [{ shipTypeId: 587, shipGroupId: 25, shipName: "Rifter", count: 2, friendlyCount: 0 }],
     pilots: [
       { ...pilot(2, "First"), friendly: true },
       { ...pilot(3, "Second"), friendly: true },
     ],
   };
 
-  it("sums up attackers who are all friends in one line, which opens to their rows", () => {
+  it("says so when friends did it alone, which opens to their rows", () => {
     const text = show({ ...kill, attackers: allFriends }, true);
 
-    expect(text).toContain("by×22 friends[SOME]");
+    expect(text).toBe("LossRifterVictim [SOME]by 2 friends2:00");
     expect(text).not.toContain("First");
     const line = screen.getByRole("button", { name: /2 friends/ });
     expect(line.getAttribute("aria-expanded")).toBe("false");
@@ -139,19 +139,20 @@ describe("KillGroup", () => {
     expect(line.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("First")).toBeTruthy();
     expect(screen.getByText("Second")).toBeTruthy();
+    expect(screen.getAllByText("Friend")).toHaveLength(2);
+  });
+
+  it("says once below several kills that friends did them", () => {
+    const fight = [kill, { ...kill, killmailId: 8 }].map((each) => ({
+      ...each,
+      attackers: allFriends,
+    }));
+
+    expect(show(fight).match(/by 2 friends/g)).toHaveLength(1);
   });
 
   it("leaves the line shut where nothing can be clicked", () => {
     expect(show({ ...kill, attackers: allFriends })).toContain("2 friends");
     expect(screen.queryByRole("button")).toBeNull();
-  });
-
-  it("names a ticker only when all of them are known to share it", () => {
-    const other = { ...pilot(3, "Second"), friendly: true, ticker: "ELSE" };
-    const mixed = { ...allFriends, pilots: [{ ...pilot(2, "First"), friendly: true }, other] };
-    const unlisted = { ...allFriends, count: 9, friendlyCount: 9 };
-
-    expect(show({ ...kill, attackers: mixed })).toMatch(/2 friends$/);
-    expect(show({ ...kill, attackers: unlisted })).toMatch(/9 friends$/);
   });
 });

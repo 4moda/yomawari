@@ -1,56 +1,29 @@
 .row {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  border: 1px solid var(--color-text-muted);
-  border-radius: 4px;
-  padding: 3px 5px 4px;
-  font-size: 0.8125rem;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-top: 1px solid var(--color-line);
   cursor: pointer;
 
   &:hover {
     background-color: var(--color-surface);
   }
-
-  // The outline goes around the row, which is what a click takes.
-  &:has(.open:focus-visible) {
-    outline: 2px solid var(--color-accent);
-    outline-offset: 1px;
-  }
 }
 
 .head {
   display: flex;
+  gap: var(--space-2);
   align-items: baseline;
-  gap: 6px;
-  margin: 0;
-  line-height: 1.3;
-}
-
-.open {
-  border: 0;
-  padding: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  font-size: 0.9375rem;
-  font-weight: 600;
-  cursor: pointer;
-
-  &:focus-visible {
-    outline: none;
-  }
 }
 
 .meta {
   margin-left: auto;
-  color: var(--color-text-muted);
   white-space: nowrap;
 }
 
-// A new report: an accent border while it is new, with a short glow unless less motion is asked for.
+// A new report: an accent bar while it is new, with a short glow unless less motion is asked for.
 .fresh {
-  border-color: var(--color-accent);
   box-shadow: inset 3px 0 0 var(--color-accent);
 
   @media (prefers-reduced-motion: no-preference) {

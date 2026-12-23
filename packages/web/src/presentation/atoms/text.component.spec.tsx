@@ -14,7 +14,7 @@ it("is a paragraph of body text by default", () => {
 it("can be another element, with its attributes, and look different", () => {
   render(
     <>
-      <Text as="label" size="medium" tone="danger" strong htmlFor="field">
+      <Text as="label" size="medium" tone="danger" strong oneLine htmlFor="field">
         Name
       </Text>
       <input id="field" />
@@ -22,5 +22,5 @@ it("can be another element, with its attributes, and look different", () => {
   );
 
   expect(screen.getByLabelText("Name")).toBe(screen.getByRole("textbox"));
-  expect(screen.getByText("Name").className).toMatch(/medium.*danger.*strong/);
+  expect(screen.getByText("Name").className).toMatch(/medium.*danger.*strong.*one-line/);
 });

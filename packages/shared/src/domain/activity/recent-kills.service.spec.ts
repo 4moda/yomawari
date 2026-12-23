@@ -278,6 +278,7 @@ describe("recent-kills.service", () => {
     ]);
     expect(result.records[0]?.attackers.playerCount).toBe(4);
     expect(result.records[0]?.attackers.friendlyCount).toBe(3);
+    expect(result.records[0]?.attackers.ships).toMatchObject([{ count: 4, friendlyCount: 3 }]);
     expect(result.records[0]?.attackers.pilots.map((p) => [p.characterId, p.friendly])).toEqual([
       [93000000, false],
       [92000000, true],

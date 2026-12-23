@@ -36,6 +36,18 @@ describe("ReportCard", () => {
     expect(card.style.left).toBe("34px");
   });
 
+  it("names the gate the enemy is at", () => {
+    const intel = { at: 0, id: "a", notVisible: true, count: 0, ships: [], pilots: [] };
+    const report = {
+      systemId: 30000142,
+      enemies: null,
+      losses: null,
+      intel: { ...intel, notes: ["gate"] as const, gateSystemId: 30000144 },
+    };
+
+    expect(show({ report, gateName: "Perimeter" }).textContent).toContain("Gate: Perimeter");
+  });
+
   it("leaves out the distance when the character's place is not known", () => {
     expect(show({ jumps: null }).textContent).not.toContain("from you");
   });

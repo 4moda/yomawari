@@ -5,6 +5,9 @@ import { useTranslation } from "react-i18next";
 import { type FeedFilter, feedEntries, sightingKeys } from "../../domain/report-feed.service";
 import { ageMinutes } from "../../domain/report.value";
 import type { Reports } from "../hooks/use-kill-reports.hook";
+import { Heading } from "../atoms/heading.component";
+import { IconButton } from "../atoms/icon-button.component";
+import { Text } from "../atoms/text.component";
 import { ReportFeedControls } from "../molecules/report-feed-controls.component";
 import { ReportFeedRow } from "../molecules/report-feed-row.component";
 import styles from "./report-feed.module.scss";
@@ -127,27 +130,25 @@ export const ReportFeed = memo(function ReportFeed({
   const total = waiting ? 0 : feedEntries(reports, records, isKnown, null, everything).length;
 
   const note = (text: string, alert = false) => (
-    <p className={styles.note} role={alert ? "alert" : "status"}>
+    <Text size="small" tone="muted" role={alert ? "alert" : "status"}>
       {text}
-    </p>
+    </Text>
   );
 
   return (
     <section ref={feed} className={styles.feed} aria-labelledby={headingId}>
       <div className={styles.top}>
-        <h2 id={headingId} className={styles.heading}>
+        <Heading as="h2" size="section" id={headingId}>
           {t("feed.heading")}
-        </h2>
+        </Heading>
         {onDetach !== undefined && (
-          <button
-            type="button"
-            className={styles.detach}
-            aria-label={t("feed.window.open")}
+          <IconButton
+            label={t("feed.window.open")}
             title={t("feed.window.open")}
             onClick={onDetach}
           >
-            <PictureInPicture2 size={16} aria-hidden="true" />
-          </button>
+            <PictureInPicture2 size={18} aria-hidden="true" />
+          </IconButton>
         )}
       </div>
       <ReportFeedControls filter={filter} onChange={onFilterChange} located={distances !== null} />
@@ -201,7 +202,7 @@ export const ReportFeed = memo(function ReportFeed({
             loaded &&
             !waiting && (
               <>
-                <p className={styles.line}>
+                <Text>
                   {t(
                     total > 0
                       ? "feed.noMatches"
@@ -214,8 +215,10 @@ export const ReportFeed = memo(function ReportFeed({
                             : "feed.noneYet",
                     { minutes },
                   )}
-                </p>
-                <p className={styles.note}>{t("feed.notSafe")}</p>
+                </Text>
+                <Text size="small" tone="muted">
+                  {t("feed.notSafe")}
+                </Text>
               </>
             )
           )}

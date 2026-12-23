@@ -353,7 +353,7 @@ describe("ReportFeed", () => {
     expect(text()).toContain("This does not mean anywhere is safe.");
   });
 
-  it("tells the victim first with their side, then who did it", () => {
+  it("tells the enemies who did it, then what came of it", () => {
     const mine = kill(1, 11);
     const records = [
       { ...mine, victim: { ...mine.victim, standing: "friendly" as const } },
@@ -370,8 +370,8 @@ describe("ReportFeed", () => {
     ];
     const { text } = show({ ...read, records });
 
-    expect(text()).toContain("RifterPilot 11Loss1:00by NPCs");
-    expect(text()).toContain("RifterPilot 10Kill1:00bySabrePilot 7");
+    expect(text()).toContain("LossRifterPilot 11by NPCs1:00");
+    expect(text()).toContain("SabrePilot 7KillRifterPilot 101:00");
     expect(text()).not.toMatch(/Enemies|losses/);
   });
 

@@ -22,17 +22,24 @@ const pilot = (characterId: number, friendly = false): Attackers["pilots"][numbe
   shipName: "Rupture",
   friendly,
 });
-const ship = (shipName: string, shipTypeId: number, shipGroupId: number, count: number) => ({
+const ship = (
+  shipName: string,
+  shipTypeId: number,
+  shipGroupId: number,
+  count: number,
+  friendlyCount = 0,
+) => ({
   shipName,
   shipTypeId,
   shipGroupId,
   count,
+  friendlyCount,
 });
 const gang: Attackers = {
   playerCount: 17,
   friendlyCount: 1,
   ships: [
-    ship("Rupture", 629, 26, 6),
+    ship("Rupture", 629, 26, 6, 1),
     ship("Sabre", 22456, 541, 4),
     ship("Rifter", 587, 25, 3),
     ship("Stabber", 622, 26, 2),
