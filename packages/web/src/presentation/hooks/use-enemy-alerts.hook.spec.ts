@@ -36,7 +36,7 @@ function start(muted = false) {
 }
 
 describe("useEnemyAlerts", () => {
-  it("clears alerts on fallback, consumes fallback reports, and alerts on new Local reports", () => {
+  it("clears alerts while the system is unknown, and then alerts on new reports only", () => {
     const sound = {
       ready: () => true,
       unlock: vi.fn(),
@@ -45,25 +45,29 @@ describe("useEnemyAlerts", () => {
     };
     const options = { characterId: 1, distances, maxJumps: 5 };
     const { result, rerender } = renderHook(
-      ({ reports, source }: { reports: Reports; source: "local" | "esi" }) =>
-        useEnemyAlerts(reports, { ...options, locationSource: source }, sound),
-      { initialProps: { reports: answer(), source: "local" as "local" | "esi" } },
+      ({ reports, located }: { reports: Reports; located: boolean }) =>
+        useEnemyAlerts(
+          reports,
+          { ...options, distances: located ? distances : null, located },
+          sound,
+        ),
+      { initialProps: { reports: answer(), located: true } },
     );
     const first = intel(1, Date.now() + 1000);
-    rerender({ reports: answer(first), source: "local" });
+    rerender({ reports: answer(first), located: true });
     expect(result.current.alerts).toHaveLength(1);
     expect(sound.play).toHaveBeenCalledOnce();
-    rerender({ reports: answer(first), source: "esi" });
+    rerender({ reports: answer(first), located: false });
     expect(result.current.alerts).toEqual([]);
-    const fallback = intel(3, Date.now() + 2000);
-    rerender({ reports: answer(first, fallback), source: "esi" });
+    const unseen = intel(3, Date.now() + 2000);
+    rerender({ reports: answer(first, unseen), located: false });
     expect(result.current.alerts).toEqual([]);
     expect(sound.play).toHaveBeenCalledOnce();
-    rerender({ reports: answer(first, fallback), source: "local" });
+    rerender({ reports: answer(first, unseen), located: true });
     expect(result.current.alerts).toEqual([]);
-    rerender({ reports: answer(first, fallback), source: "local" });
+    rerender({ reports: answer(first, unseen), located: true });
     expect(sound.play).toHaveBeenCalledOnce();
-    rerender({ reports: answer(intel(1, Date.now() + 3000), fallback), source: "local" });
+    rerender({ reports: answer(intel(1, Date.now() + 3000), unseen), located: true });
     expect(result.current.alerts).toHaveLength(1);
     expect(sound.play).toHaveBeenCalledTimes(2);
   });
@@ -82,7 +86,7 @@ describe("useEnemyAlerts", () => {
       ({ reports, observedIntel }) =>
         useEnemyAlerts(
           reports,
-          { characterId: 1, distances, maxJumps: 5, locationSource: "local", observedIntel },
+          { characterId: 1, distances, maxJumps: 5, located: true, observedIntel },
           sound,
         ),
       { initialProps: props(answer(), []) },

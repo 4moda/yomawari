@@ -19,7 +19,7 @@ interface State {
   readonly characterId: number | null;
   readonly since: number;
   readonly sessionStartedAt: string | undefined;
-  readonly locationSource?: Options["locationSource"];
+  readonly located?: Options["located"];
   readonly liveKillLinks: Reports["liveKillLinks"];
   readonly reports: Reports["reports"] | null;
   readonly observedIntel?: Options["observedIntel"];
@@ -44,7 +44,8 @@ const start = (characterId: number | null, since: number, sessionStartedAt?: str
 });
 
 interface Options {
-  readonly locationSource?: "local" | "esi" | "unavailable";
+  /** The character's system is known, from the Local log or from ESI. */
+  readonly located?: boolean;
   readonly sessionStartedAt?: string | undefined;
   readonly observedIntel?: readonly IntelObservation[] | undefined;
   readonly characterId: number | null;
@@ -59,7 +60,7 @@ interface Options {
  */
 export function useEnemyAlerts(
   { reports, now, minutes, liveKillLinks }: Reports,
-  { characterId, distances, maxJumps, sessionStartedAt, locationSource, observedIntel }: Options,
+  { characterId, distances, maxJumps, sessionStartedAt, located, observedIntel }: Options,
   sound: AlertSound | null,
 ) {
   // What was seen before the page was opened is no news, however late it arrives.
@@ -70,14 +71,14 @@ export function useEnemyAlerts(
   if (
     state.characterId !== characterId ||
     state.sessionStartedAt !== sessionStartedAt ||
-    state.locationSource !== locationSource
+    state.located !== located
   ) {
     const initial = start(
       characterId,
-      locationSource === undefined ? since : Math.max(now, state.since),
+      located === undefined ? since : Math.max(now, state.since),
       sessionStartedAt,
     );
-    if (locationSource === undefined) {
+    if (located === undefined) {
       setState(initial);
     } else {
       // Mark the reports already on screen as seen before enabling alerts at the new location.
@@ -89,7 +90,7 @@ export function useEnemyAlerts(
         ...(observedIntel === undefined ? {} : { observedIntel }),
         ...(liveKillLinks === undefined ? {} : { liveKillLinks }),
       });
-      setState({ ...initial, locationSource, reports, liveKillLinks, observedIntel, memory });
+      setState({ ...initial, located, reports, liveKillLinks, observedIntel, memory });
     }
   } else if (
     characterId !== null &&
@@ -100,7 +101,7 @@ export function useEnemyAlerts(
     const { memory, news } = newAlerts(state.memory, reports, {
       since: state.since,
       now,
-      distances: locationSource === "esi" || locationSource === "unavailable" ? null : distances,
+      distances,
       maxJumps,
       ...(observedIntel === undefined ? {} : { observedIntel }),
       ...(liveKillLinks === undefined ? {} : { liveKillLinks, killCutoff: now - minutes * 60_000 }),
@@ -126,7 +127,7 @@ export function useEnemyAlerts(
       characterId,
       since: state.since,
       sessionStartedAt,
-      ...(locationSource === undefined ? {} : { locationSource }),
+      ...(located === undefined ? {} : { located }),
       liveKillLinks,
       reports,
       observedIntel,

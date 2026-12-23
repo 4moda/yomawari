@@ -350,10 +350,6 @@ test("intel logs stay on this browser, also after a reload (server mocked)", asy
   await expect(resume).toBeVisible();
   await expect(page.getByRole("banner")).toContainText("Some Pilot");
   await expect(page.getByRole("banner")).toContainText("Location from ESI");
-  // Said also while muted.
-  await expect(
-    page.getByText("Enemy alerts are off: your chat logs cannot be read."),
-  ).toBeVisible();
   await page.mouse.move(0, 0);
   await expect(page.getByRole("banner")).toHaveScreenshot("header-intel-resume.png", {
     mask: [page.getByTestId("location-age")],
