@@ -141,7 +141,7 @@ export function usePlayerLocation({
       reading = true;
       const result =
         folder !== null && systems !== null
-          ? await readLocalMove(folder, characterId, isActive)
+          ? await readLocalMove(folder, characterId, systems, isActive)
           : null;
       reading = false;
       const refreshEsi = force || refreshPending;

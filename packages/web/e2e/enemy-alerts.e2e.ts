@@ -184,7 +184,7 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   await advanceClock(1_000);
   await appendIntelLog(page, "Local", [
     {
-      text: "Unsupported movement event",
+      text: "Channel changed to Local : Somewhere Unknown",
       speaker: "EVE System",
       time: new Date(clockNow).toISOString(),
     },
@@ -192,7 +192,9 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   await expect(page.getByText("Location from ESI")).toBeVisible();
   await expect(alerts.getByRole("listitem")).toHaveCount(0);
   // The page says that the alerts stopped, with a sound of its own.
-  await expect(off).toContainText("your Local log does not show your system", { timeout: 15_000 });
+  await expect(off).toContainText("your system could not be read from the Local log", {
+    timeout: 15_000,
+  });
   await expect(own.getByText("Enemy alerts are off")).toBeVisible();
   await expect.poll(async () => (await played()).length).toBeGreaterThan(beforeStop);
   const beforeFallback = (await played()).length;

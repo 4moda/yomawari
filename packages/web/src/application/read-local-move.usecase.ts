@@ -1,11 +1,13 @@
 import {
   isLocalChannel,
-  parseLocalMoves,
+  lastLocalMove,
+  learnMoveWording,
+  localLogKind,
   parseLogFileName,
-  selectLocalLog,
   type LocalMove,
+  type SystemNames,
 } from "../domain/chat-log.service";
-import type { LogFolder } from "./log-folder.port";
+import type { LogFile, LogFolder } from "./log-folder.port";
 
 const HEADER_BYTES = 4096;
 const TAIL_BYTES = 65536;
@@ -18,15 +20,17 @@ export type LocalMoveResult =
 export async function readLocalMove(
   folder: LogFolder,
   characterId: number,
+  systems: SystemNames,
   isActive: () => boolean,
 ): Promise<LocalMoveResult> {
-  const result = await read(folder, characterId, isActive);
+  const result = await read(folder, characterId, systems, isActive);
   return isActive() ? result : { status: "stale" };
 }
 
 async function read(
   folder: LogFolder,
   characterId: number,
+  systems: SystemNames,
   isActive: () => boolean,
   prelisted?: { readonly names: readonly string[]; readonly listener: string },
 ): Promise<LocalMoveResult> {
@@ -35,35 +39,10 @@ async function read(
     if (!isActive()) return stale();
     if (!(await folder.mayRead())) return { status: "permission" };
     const names = prelisted?.names ?? (await folder.fileNames());
-    let newest: { name: string; time: number } | undefined;
-    let ambiguous = false;
-    let count = 0;
-    for (const name of names) {
-      if (!isActive()) return stale();
-      const metadata = parseLogFileName(name);
-      if (
-        metadata === null ||
-        metadata.characterId !== characterId ||
-        !isLocalChannel(metadata.prefix)
-      )
-        continue;
-      if (!Number.isFinite(metadata.startedAt)) return { status: "unrecognized" };
-      count++;
-      if (newest === undefined || metadata.startedAt > newest.time) {
-        newest = { name, time: metadata.startedAt };
-        ambiguous = false;
-      } else if (metadata.startedAt === newest.time) {
-        ambiguous = true;
-      }
-    }
+    const newest = await newestLocalLog(folder, names, characterId, isActive);
     if (!isActive()) return stale();
-    if (newest === undefined) return { status: "missing" };
-    if (ambiguous) return { status: "unrecognized" };
-    const file = await folder.open(newest.name);
-    const { text: prefix } = await file.readRange({ start: 0, maxBytes: HEADER_BYTES });
-    const candidates = [{ name: newest.name, headerPrefix: prefix }];
-    const selected = selectLocalLog(candidates, characterId);
-    if (selected === null) return { status: count > 1 ? "unrecognized" : "missing" };
+    if (typeof newest === "string") return { status: newest };
+    const { file, start: prefix } = newest;
     if (prelisted && !matchesListener(prefix, prelisted.listener))
       return { status: "unrecognized" };
     if (!isActive()) return stale();
@@ -76,42 +55,62 @@ async function read(
       tail = tail.slice(delimiter + 1);
     }
     if (!tail.endsWith("\n")) return { status: "unrecognized" };
-    let move: LocalMove | undefined;
-    for (const row of tail.split("\n").slice(0, -1)) {
-      const parsed = parseLocalMoves(`${row}\n`)[0];
-      if (parsed !== undefined) {
-        move = parsed;
-      } else if (move !== undefined) {
-        // Only a narrow, complete English player row is safe to ignore. System-like
-        // speakers and other formats may represent an unrecognized movement.
-        const chat =
-          /^\uFEFF*\[ (\d{4})\.(\d{2})\.(\d{2}) (\d{2}:\d{2}:\d{2}) \] ([A-Za-z0-9][A-Za-z0-9 ' -]*[A-Za-z0-9]|[A-Za-z0-9]) > ([^\r\n]+)\r?$/.exec(
-            row,
-          );
-        const speaker = chat?.[5]?.toLowerCase() ?? "";
-        const timestamp = `${String(chat?.[1])}-${String(chat?.[2])}-${String(chat?.[3])}T${String(chat?.[4])}Z`;
-        const time = Date.parse(timestamp);
-        if (
-          chat === null ||
-          !Number.isFinite(time) ||
-          new Date(time).toISOString() !== timestamp.replace("Z", ".000Z") ||
-          /\b(?:system|eve|ccp)\b/i.test(speaker)
-        ) {
-          // Invalidate the pending move; only a later verified movement can reestablish it.
-          move = undefined;
-        }
-      }
-    }
+    const wording = learnMoveWording(prefix, systems);
+    const move = wording && lastLocalMove(tail, wording, systems);
     if (!isActive()) return stale();
     if (!(await folder.mayRead())) return { status: "permission" };
     if (!isActive()) return stale();
-    if (prelisted && move && Date.parse(move.timestamp) < newest.time)
+    if (prelisted && move && Date.parse(move.timestamp) < newest.startedAt)
       return { status: "unrecognized" };
-    return move === undefined ? { status: "unrecognized" } : { status: "move", move };
+    return move === null ? { status: "unrecognized" } : { status: "move", move };
   } catch {
     if (!isActive()) return stale();
     return { status: (await folder.mayRead().catch(() => false)) ? "read" : "permission" };
   }
+}
+
+interface LocalLog {
+  readonly file: LogFile;
+  readonly startedAt: number;
+  readonly start: string;
+}
+
+/** The logs known to be another channel, so that they are opened once and not at every read. */
+const otherChannels = new WeakMap<LogFolder, Set<string>>();
+
+/** The character's newest Local log. Reads the headers of the character's newer logs to find it. */
+async function newestLocalLog(
+  folder: LogFolder,
+  names: readonly string[],
+  characterId: number,
+  isActive: () => boolean,
+): Promise<LocalLog | "missing" | "unrecognized"> {
+  const others = otherChannels.get(folder) ?? new Set();
+  otherChannels.set(folder, others);
+  const logs = names
+    .flatMap((name) => {
+      const log = parseLogFileName(name);
+      return log?.characterId === characterId && Number.isFinite(log.startedAt) && !others.has(name)
+        ? [{ name, ...log }]
+        : [];
+    })
+    .sort((a, b) => b.startedAt - a.startedAt);
+  let newest: LocalLog | undefined;
+  for (const { name, prefix, startedAt } of logs) {
+    if (newest !== undefined && startedAt < newest.startedAt) break;
+    if (!isActive()) break;
+    const file = await folder.open(name);
+    const { text: start } = await file.readRange({ start: 0, maxBytes: HEADER_BYTES });
+    const kind = localLogKind(start);
+    if (kind === "other") others.add(name);
+    // An older log would give an old place while the new Local is only starting.
+    else if (kind === "incomplete" && isLocalChannel(prefix)) return "unrecognized";
+    else if (kind === "local") {
+      if (newest !== undefined) return "unrecognized"; // Two from the same second.
+      newest = { file, startedAt, start };
+    }
+  }
+  return newest ?? "missing";
 }
 
 const ROSTER_LOCAL_MAX_AGE_MS = 5 * 60_000;
@@ -147,9 +146,13 @@ export async function readRosterLocalPositions(
     if (!(await folder.mayRead()) || !isActive()) return [];
     const names = await folder.fileNames();
     const positions: RosterLocalPosition[] = [];
+    const systemNames = new Set(systems.map(({ name }) => name));
     for (const { characterId, characterName } of onlineMembers) {
       if (!isActive()) return [];
-      const result = await read(folder, characterId, isActive, { names, listener: characterName });
+      const result = await read(folder, characterId, systemNames, isActive, {
+        names,
+        listener: characterName,
+      });
       if (result.status === "permission" || result.status === "stale") return [];
       if (result.status !== "move") continue;
       const movedAt = Date.parse(result.move.timestamp);

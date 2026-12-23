@@ -168,7 +168,7 @@
       "setUp": "Set it up",
       "noPermission": "Enemy alerts are off: your chat logs cannot be read.",
       "allowReading": "Allow reading",
-      "noSystem": "Enemy alerts are off: your Local log does not show your system. Turn on chat logging in EVE, then jump to another system."
+      "noSystem": "Enemy alerts are off: your system could not be read from the Local log. Turn on chat logging in EVE, then log in to the game again."
     }
   },
   "feed": {

@@ -226,8 +226,10 @@
 
 ログイン中のキャラクターが今いる星系。保存も履歴も持たない。
 
-- **Local のログ:** 許可済みのログフォルダーがあれば、移動の行を優先する。ファイル名のキャラクター ID と、Local のヘッダーを照合する。読むのは、英語の `EVE System > Channel changed to Local : <system>` の行だけ。
-  - ほかの言語（日本語を含む）の文言は実例で確かめていないので、対応していない。UI の言語からログの言語を推定しない。根拠は [CCP のパッチノート](https://www.eveonline.com/de/news/view/patch-notes-for-march-2018-release) と、プレーヤーの報告（[1](https://forums.eveonline.com/t/local-chat-status-updates/75662)、[2](https://forums.eveonline.com/t/mobile-deposit-units-and-how-to-find-where-i-left-one-in-space/425013)）。
+- **Local のログ:** 許可済みのログフォルダーがあれば、移動の行を優先する。ファイル名のキャラクター ID と、見出しの `Channel ID: local` で見つける。ファイル名とチャンネル名は言語で変わるので使わない。
+  - **移動の文は、ログごとに最初の行から覚える。** 最初の行はゲームが今の星系を知らせる行なので、地図にある星系名を除いた残りを、その言語の決まり文句とする。以降は、発言者と文の形が同じ行だけを移動と読む。言語ごとの文は持たない。
+  - 最初の行の発言者に `EVE` がなければ覚えない（記録が途中から始まると、プレーヤーの発言が先頭になる）。
+  - 確かめたのは英語と日本語の形。星系名も訳す言語では照合できないので、ESI を使い、警報は出さない。
 - **ESI:** Local が使えない間は、5 分ごと、手動更新、タブに戻った時に聞く（`GET /api/v1/characters/{id}/location`、スコープ `esi-location.read_location.v1`）。
   - スコープがないか、使えるリフレッシュトークンがないときは、ESI に聞かずに `scopeMissing`（403）を返す。利用者はログインし直す。
   - ESI の返事は `Expires` まで server がキャラクターごとに覚える。
