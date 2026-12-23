@@ -852,7 +852,7 @@ jobs:
                 .StageName == "ws" and (.DeploymentId | type == "string" and test("\\A[a-z0-9]{1,64}\\z")) and
                 .AutoDeploy == true and .DefaultRouteSettings.LoggingLevel == "OFF" and
                 .DefaultRouteSettings.DataTraceEnabled == false and .AccessLogSettings == null and
-                ((.RouteSettings // {}) == {}) and
+                all(.RouteSettings[]?; (.LoggingLevel // "OFF") == "OFF" and .DataTraceEnabled != true) and
                 .Tags.Owner == "eve" and .Tags.Service == "yomawari" and .Tags.Phase == $phase)' >/dev/null; then
             echo "::error::Could not verify the WebSocket stage; stopping before activation."
             exit 1
