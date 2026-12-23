@@ -17,6 +17,7 @@ const jumpBridgesSchema: z.ZodType<JumpBridgesResponse> = z.object({
       kind: z.literal("jumpBridge"),
     }),
   ),
+  syncDue: z.boolean().exactOptional(),
 });
 
 /** The jump bridges API over HTTP, on the same origin (the session cookie goes with it). */

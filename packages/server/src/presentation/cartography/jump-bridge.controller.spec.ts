@@ -64,7 +64,7 @@ describe("JumpBridgeController", () => {
   it("returns an empty bridge list when nothing is saved yet", async () => {
     const controller = makeController();
 
-    expect(await controller.get(pilot)).toEqual({ bridges: [] });
+    expect(await controller.get(pilot)).toEqual({ bridges: [], syncDue: true });
   });
 
   it("saves and returns normalized jump bridges as connections", async () => {
@@ -77,7 +77,7 @@ describe("JumpBridgeController", () => {
     expect(updated).toEqual({
       bridges: [{ from: jita, to: delve, kind: "jumpBridge" }],
     });
-    expect(await controller.get(pilot)).toEqual(updated);
+    expect(await controller.get(pilot)).toEqual({ ...updated, syncDue: true });
   });
 
   it.each<[string, unknown]>([
@@ -144,8 +144,8 @@ describe("Ansiblex sync", () => {
     const previousOther = await controller.update(other, { bridges: [{ from: jita, to: delve }] });
     const result = await controller.sync(pilot, esi, active);
     expect(result).toEqual({ bridges: [{ from: perimeter, to: delve, kind: "jumpBridge" }] });
-    expect(await controller.get(pilot)).toEqual(result);
-    expect(await controller.get(other)).toEqual(previousOther);
+    expect(await controller.get(pilot)).toEqual({ ...result, syncDue: false });
+    expect(await controller.get(other)).toEqual({ ...previousOther, syncDue: true });
     expect(find).toHaveBeenCalledExactlyOnceWith(pilot, token.accessToken);
   });
 
@@ -182,13 +182,30 @@ describe("Ansiblex sync", () => {
       expect(await controller.sync(pilot, esi, active)).toEqual({
         error: { code: "unavailable", message: "Ansiblex sync could not verify the results" },
       });
-      expect(await controller.get(pilot)).toEqual(previous);
+      expect(await controller.get(pilot)).toEqual({ ...previous, syncDue: true });
     }
     expect(warn.mock.calls.flat().join()).not.toContain("secret");
     expect(await controller.sync(pilot, esi, () => Promise.resolve(false))).toMatchObject({
       error: { code: "unauthorized" },
     });
-    expect(await controller.get(pilot)).toEqual(previous);
+    expect(await controller.get(pilot)).toEqual({ ...previous, syncDue: true });
+  });
+
+  it("asks for a new sync an hour after the last success, whatever failed since", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const find = vi
+      .fn<AnsiblexSource["find"]>()
+      .mockResolvedValueOnce([valid])
+      .mockRejectedValueOnce(new Error("down"));
+    const controller = makeController(undefined, { find });
+    const hour = 60 * 60_000;
+    await controller.sync(pilot, esi, active, () => 1);
+    expect(await controller.get(pilot, () => hour)).toMatchObject({ syncDue: false });
+    await controller.sync(pilot, esi, active, () => hour);
+    expect(await controller.get(pilot, () => hour + 1)).toMatchObject({
+      bridges: [{ from: perimeter, to: delve }],
+      syncDue: true,
+    });
   });
 
   it("logs one line with the failed step, whether reading or saving failed", async () => {

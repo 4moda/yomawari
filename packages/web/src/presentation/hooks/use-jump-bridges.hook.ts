@@ -5,7 +5,7 @@ import { useJumpBridgesApi } from "../providers/jump-bridges-api.provider";
 /** The same empty list every time, so a map that depends on it is not redrawn for nothing. */
 const NONE: readonly [number, number][] = [];
 
-/** Load saved links immediately, then refresh once per signed-in map session. */
+/** Load saved links immediately, then sync only when the server says it is due. */
 export function useJumpBridges(characterId: number | null): readonly [number, number][] {
   const api = useJumpBridgesApi();
   const [loaded, setLoaded] = useState<{
@@ -27,8 +27,9 @@ export function useJumpBridges(characterId: number | null): readonly [number, nu
           pairs: value.bridges.map(({ from, to }): [number, number] => [from, to]),
         });
       };
-      if (saved?.kind === "ok") show(saved.value);
-      if (!api.sync || (saved?.kind === "error" && saved.code === "unauthorized")) return;
+      if (saved?.kind !== "ok") return;
+      show(saved.value);
+      if (!api.sync || saved.value.syncDue !== true) return;
       const synced = await api.sync(id).catch(() => null);
       if (synced?.kind === "ok") show(synced.value);
     };

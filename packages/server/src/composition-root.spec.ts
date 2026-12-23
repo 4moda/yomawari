@@ -406,7 +406,7 @@ describe("createApp login", () => {
     const initial = await app.request(jumpBridgesPath(90000001), { headers: sessionHeader });
     expect(initial.status).toBe(200);
     expect(initial.headers.get("cache-control")).toBe("no-store");
-    expect(await initial.json()).toEqual({ bridges: [] });
+    expect(await initial.json()).toEqual({ bridges: [], syncDue: true });
 
     // Save Ansiblex Jita <-> Niyabainen (given reversed to test normalization).
     const saved = await app.request(jumpBridgesPath(90000001), {
@@ -435,6 +435,7 @@ describe("createApp login", () => {
           kind: "jumpBridge",
         },
       ],
+      syncDue: true,
     });
 
     // Invalid payloads return 400 badRequest (self-loop, duplicate, wormhole, unknown).
@@ -555,13 +556,13 @@ describe("Ansiblex partial visibility characterization (#48)", () => {
       const seeded = await sync();
       expect(seeded.status).toBe(200);
       expect(await seeded.json()).toEqual({ bridges: [first, second] });
-      expect(await (await list()).json()).toEqual({ bridges: [first, second] });
+      expect(await (await list()).json()).toEqual({ bridges: [first, second], syncDue: false });
 
       // A successful search replaces the set, even if some previously saved pairs are omitted.
       const partial = await sync();
       expect(partial.status).toBe(200);
       expect(await partial.json()).toEqual({ bridges: [first] });
-      expect(await (await list()).json()).toEqual({ bridges: [first] });
+      expect(await (await list()).json()).toEqual({ bridges: [first], syncDue: false });
       const row = () =>
         db.prepare("SELECT body FROM jump_bridge_sets WHERE id = ?").get("character:90000001");
       const partialRow = row();
@@ -593,19 +594,19 @@ describe("Ansiblex partial visibility characterization (#48)", () => {
         if (missingDetail.ok)
           fetch.mockResolvedValueOnce(pilotInfo()).mockResolvedValueOnce(sovereignty());
         expect((await sync()).status).toBe(503);
-        expect(await (await list()).json()).toEqual({ bridges: [first] });
+        expect(await (await list()).json()).toEqual({ bridges: [first], syncDue: false });
         expect(row()).toEqual(partialRow);
       }
       fetch.mockResolvedValueOnce(Response.json({ error: "Malformed HTTP 200" }));
       expect((await sync()).status).toBe(503);
-      expect(await (await list()).json()).toEqual({ bridges: [first] });
+      expect(await (await list()).json()).toEqual({ bridges: [first], syncDue: false });
       expect(row()).toEqual(partialRow);
 
       fetch.mockResolvedValueOnce(Response.json({ structure: [] }));
       const empty = await sync();
       expect(empty.status).toBe(200);
       expect(await empty.json()).toEqual({ bridges: [] });
-      expect(await (await list()).json()).toEqual({ bridges: [] });
+      expect(await (await list()).json()).toEqual({ bridges: [], syncDue: false });
       const emptyRow = row();
       if (typeof emptyRow?.body !== "string") throw new Error("Expected empty Ansiblex evidence");
       const emptyBody = JSON.parse(emptyRow.body) as Record<string, unknown>;
@@ -690,6 +691,7 @@ describe("DI storage swapping", () => {
             kind: "jumpBridge",
           },
         ],
+        syncDue: true,
       });
     } finally {
       db.close();

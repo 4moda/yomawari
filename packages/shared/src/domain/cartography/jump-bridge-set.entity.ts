@@ -7,6 +7,9 @@ import { isWormholeSystemId, securityBandOf } from "./security-band.value";
 /** Maximum number of Ansiblex jump bridges one owner may register. */
 export const JUMP_BRIDGES_MAX = 200;
 
+/** How long a successful ESI sync stays fresh. */
+export const ANSIBLEX_SYNC_INTERVAL_MS = 60 * 60_000;
+
 /** An unvalidated pair of system ids representing one two-way Ansiblex jump bridge. */
 export interface JumpBridgePair {
   readonly from: number;
@@ -47,6 +50,16 @@ export class WormholeJumpBridgeError extends Error {
 /** Empty JumpBridgeSet returned when an owner has not saved any jump bridges yet. */
 export function emptyJumpBridgeSet(ownerId: OwnerId): JumpBridgeSet {
   return Object.freeze({ ownerId, bridges: Object.freeze([]) });
+}
+
+/** Whether an automatic ESI sync is due. A set that never had a successful sync is always due. */
+export function isAnsiblexSyncDue(
+  { lastVerifiedSyncAtMs }: Pick<JumpBridgeSet, "lastVerifiedSyncAtMs">,
+  nowMs: number,
+): boolean {
+  return (
+    lastVerifiedSyncAtMs === undefined || nowMs - lastVerifiedSyncAtMs >= ANSIBLEX_SYNC_INTERVAL_MS
+  );
 }
 
 /**
