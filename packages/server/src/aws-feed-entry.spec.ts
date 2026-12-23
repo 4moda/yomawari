@@ -7,7 +7,7 @@ import {
   type HeadObjectCommandOutput,
 } from "@aws-sdk/client-s3";
 import { PublishCommand } from "@aws-sdk/client-sns";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { createFeedLambdaHandler } from "./aws-feed-entry";
 
 const start = Date.parse("2026-01-01T00:00:00Z");
@@ -122,6 +122,7 @@ function fixture() {
     clients,
     rows,
     objects,
+    s3,
     sns,
     writes,
     failSns: (value: boolean) => {
@@ -141,16 +142,18 @@ function fixture() {
   };
 }
 
-function upstream() {
+/** Kill 42 is the newest; `olderSystemId` adds kill 41 to the backfill. */
+function upstream(olderSystemId?: number) {
   const fetch = vi.fn<typeof globalThis.fetch>(async (url) => {
     await Promise.resolve();
     if (inputUrl(url).endsWith("sequence.json")) return Response.json({ sequence: 100 });
-    if (inputUrl(url).endsWith("/100.json"))
+    const older = olderSystemId !== undefined && inputUrl(url).endsWith("/99.json");
+    if (older || inputUrl(url).endsWith("/100.json"))
       return Response.json({
-        killmail_id: 42,
+        killmail_id: older ? 41 : 42,
         uploaded_at: start / 1000,
         esi: {
-          solar_system_id: 30000142,
+          solar_system_id: older ? olderSystemId : 30000142,
           killmail_time: new Date(start).toISOString(),
           victim: {},
           attackers: [],
@@ -391,17 +394,175 @@ it("keeps older history, and repeats a run that stopped after writing it", async
   expect(f.checkpoint()?.pending).toBeNull();
 });
 
-it("halts before upstream reads on a damaged committed snapshot", async () => {
-  const fetch = upstream();
-  const f = fixture();
-  await drain(f.run());
-  const id = f.checkpoint()?.generation;
-  const key = prefix + "internal/" + String(id) + "/checkpoint";
-  const old = required(f.objects.get(key));
-  f.objects.set(key, { ...old, bytes: Uint8Array.of(1, 2, 3) });
-  fetch.mockClear();
-  await expect(drain(f.run())).rejects.toThrow();
-  expect(fetch).not.toHaveBeenCalled();
+describe("recovery without an operator", () => {
+  const published = prefix + "files/killmails/v1/latest.json";
+  const minutes = 60_000;
+  const checkpointOf = (id: unknown) => `${prefix}internal/${String(id)}/checkpoint`;
+  const later = () => vi.setSystemTime(Date.now() + 5 * minutes);
+  const json = (bytes: Uint8Array) =>
+    JSON.parse(gunzipSync(bytes).toString()) as Record<string, unknown>;
+  const zip = (value: unknown) => gzipSync(JSON.stringify(value));
+  const lastCursor = (f: ReturnType<typeof fixture>) =>
+    Number(json(required(f.objects.get(published)).bytes)["lastCursor"]);
+  let warn: MockInstance<typeof console.warn>;
+  beforeEach(() => {
+    warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    warn.mockRestore();
+  });
+
+  /** The same checkpoint as an earlier version of the state would have saved it. */
+  function oldShape(bytes: Uint8Array) {
+    const body = json(bytes);
+    const state = json(Buffer.from(String(body["state"]), "base64"));
+    return zip({ ...body, state: zip({ ...state, v: 1 }).toString("base64") });
+  }
+
+  it.each([
+    ["an old shape", oldShape],
+    ["damaged bytes", () => Uint8Array.of(1, 2, 3)],
+    ["a missing object", () => null],
+  ])("starts over from %s and never moves the cursor back", async (_name, damage) => {
+    upstream();
+    const f = fixture();
+    await drain(f.run());
+    const before = lastCursor(f);
+    const generation = f.checkpoint()?.generation;
+    const key = checkpointOf(generation);
+    const old = required(f.objects.get(key));
+    const bytes = damage(old.bytes);
+    if (bytes === null) f.objects.delete(key);
+    else f.objects.set(key, { ...old, bytes });
+
+    later();
+    expect(await drain(f.run())).toMatchObject({ status: "collected" });
+    expect(f.checkpoint()?.pending).toBeNull();
+    expect(f.checkpoint()?.generation).not.toBe(generation);
+    expect(lastCursor(f)).toBe(before + 1);
+    expect(f.sns.send.mock.calls.at(-1)?.[0].input.Message).toContain(
+      `"cursor":${String(before + 1)}`,
+    );
+    expect(warn).toHaveBeenCalledWith(
+      "Unreadable Feed state dropped, starting over (event=feed_state_dropped)",
+    );
+
+    warn.mockClear();
+    later();
+    await drain(f.run());
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.each(["checkpoint", "latest"])(
+    "starts over when the %s of a half-published generation is missing",
+    async (name) => {
+      upstream();
+      const f = fixture();
+      f.failLatest(true);
+      await expect(drain(f.run())).rejects.toThrow("latest failure");
+      f.failLatest(false);
+      const pending = String(f.checkpoint()?.pending?.id);
+      f.objects.delete(`${prefix}internal/${pending}/${name}`);
+      later();
+      expect(await drain(f.run())).toMatchObject({ status: "collected" });
+      expect(f.checkpoint()?.pending).toBeNull();
+      expect(f.checkpoint()?.generation).not.toBe(pending);
+    },
+  );
+
+  it.each([
+    ["a timeout", Object.assign(new Error("transient"), { name: "TimeoutError" })],
+    ["a lost connection", Object.assign(new Error("transient"), { code: "ECONNRESET" })],
+    ...[500, 503].map((httpStatusCode) => [
+      `a ${String(httpStatusCode)}`,
+      Object.assign(new Error("transient"), { name: "Unknown", $metadata: { httpStatusCode } }),
+    ]),
+  ] as [string, Error][])("keeps everything on %s", async (_name, error) => {
+    const fetch = upstream();
+    const f = fixture();
+    await drain(f.run());
+    const row = structuredClone(f.rows.get("FEED#CHECKPOINT"));
+    later();
+    fetch.mockClear();
+    f.s3.send.mockRejectedValueOnce(error);
+    await expect(drain(f.run())).rejects.toBe(error);
+    expect(f.rows.get("FEED#CHECKPOINT")).toEqual(row);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+    later();
+    await drain(f.run());
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("does not start numbering anew while the published file cannot be asked for", async () => {
+    const fetch = upstream();
+    const f = fixture();
+    f.s3.send.mockRejectedValueOnce(new Error("transient"));
+    await expect(drain(f.run())).rejects.toThrow("transient");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(f.checkpoint()).toBeNull();
+  });
+
+  it("starts over from an unreadable checkpoint row and read budget", async () => {
+    upstream();
+    const f = fixture();
+    await drain(f.run());
+    const before = lastCursor(f);
+    for (const row of f.rows.values()) row["shape"] = { N: "9" };
+    later();
+    expect(await drain(f.run())).toMatchObject({ status: "collected" });
+    expect(f.checkpoint()?.pending).toBeNull();
+    expect(lastCursor(f)).toBe(before + 1);
+  });
+
+  it("rebuilds only the system whose history is damaged", async () => {
+    upstream(30000144);
+    const f = fixture();
+    const historyKey = (id: number) =>
+      `${prefix}files/killmails/v1/systems/${String(id)}/history.json`;
+    const old = {
+      id: 7,
+      sequence: 90,
+      systemId: 30000144,
+      occurredAt: new Date(start - minutes).toISOString(),
+      publishedAt: new Date(start - minutes).toISOString(),
+      totalValue: 1,
+      victim: {
+        characterId: null,
+        corporationId: null,
+        allianceId: null,
+        shipTypeId: null,
+        shipGroupId: null,
+      },
+      attackers: [],
+    };
+    const good = {
+      v: 1,
+      systemId: 30000144,
+      updatedAt: old.occurredAt,
+      names: {},
+      tickers: {},
+      killmails: [old],
+    };
+    f.objects.set(historyKey(30000144), { bytes: zip(good), metadata: {}, etag: "good" });
+    f.objects.set(historyKey(30000142), { bytes: zip({ v: 0 }), metadata: {}, etag: "bad" });
+    await drain(f.run());
+    vi.setSystemTime(start + 61 * minutes);
+    await drain(f.run());
+    const ids = (system: number) =>
+      (
+        json(required(f.objects.get(historyKey(system))).bytes)["killmails"] as { id: number }[]
+      ).map(({ id }) => id);
+    expect(ids(30000142)).toEqual([42]);
+    expect(ids(30000144)).toEqual([41, 7]);
+    const put = f.s3.send.mock.calls
+      .map(([command]) => command)
+      .find((c) => c instanceof PutObjectCommand && c.input.Key === historyKey(30000142));
+    expect(put?.input).toMatchObject({ IfMatch: "bad" });
+    expect(warn.mock.calls).toEqual([
+      ["Unreadable Feed history rebuilt (event=feed_history_rebuilt, systemId=30000142)"],
+    ]);
+  });
 });
 
 function required<T>(value: T | undefined): T {

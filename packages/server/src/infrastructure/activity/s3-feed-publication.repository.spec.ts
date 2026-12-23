@@ -7,6 +7,7 @@ import {
   type HeadObjectCommandOutput,
 } from "@aws-sdk/client-s3";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
+import { UnreadableFeedGeneration } from "../../application/activity/feed-publication.port";
 import {
   S3FeedPublicationRepository,
   type FeedPublicationS3Client,
@@ -80,7 +81,7 @@ function mockS3(headError?: Error) {
 }
 
 describe("private S3 Feed publication", () => {
-  it("replaces only the history it read, and refuses a corrupt one", async () => {
+  it("replaces only the history it read, also when its content is unusable", async () => {
     const { repo, rows } = mockS3();
     const key = "feed/yomawari/dev/files/killmails/v1/systems/42/history.json";
     const history = {
@@ -102,8 +103,39 @@ describe("private S3 Feed publication", () => {
     await expect(repo.writeHistory(generation, 42, bytes, "1")).rejects.toThrow("exists");
 
     rows.set(key, { bytes: gzipSync(JSON.stringify({ ...history, systemId: 43 })), etag: "9" });
-    await expect(repo.readHistory(42)).rejects.toThrow("Wrong Feed history system");
+    await expect(repo.readHistory(42)).resolves.toMatchObject({ history: null, etag: "9" });
+    await repo.writeHistory(generation, 42, bytes, "9");
+    await expect(repo.readHistory(42)).resolves.toMatchObject({ history });
   });
+
+  it("reads the published cursor only from a usable latest file", async () => {
+    const { repo, rows, send } = mockS3();
+    const key = "feed/yomawari/dev/files/killmails/v1/latest.json";
+    await expect(repo.readPublishedCursor()).resolves.toBeNull();
+    rows.set(key, { bytes: gzipSync('{"v":1,"lastCursor":7}'), etag: "1" });
+    await expect(repo.readPublishedCursor()).resolves.toBe(7);
+    rows.set(key, { bytes: Uint8Array.of(1), etag: "2" });
+    await expect(repo.readPublishedCursor()).resolves.toBeNull();
+    send.mockRejectedValueOnce(new Error("timeout"));
+    await expect(repo.readPublishedCursor()).rejects.toThrow("timeout");
+  });
+
+  it.each([
+    [403, UnreadableFeedGeneration],
+    [404, UnreadableFeedGeneration],
+    [500, "from S3"],
+    [503, "from S3"],
+  ])(
+    "tells a missing staged file from a failed request on %i",
+    async (httpStatusCode, expected) => {
+      const { repo, send } = mockS3();
+      send.mockRejectedValue(
+        Object.assign(new Error("from S3"), { $metadata: { httpStatusCode } }),
+      );
+      await expect(repo.readCheckpoint(generation)).rejects.toThrow(expected);
+      await expect(repo.publishLatest(generation)).rejects.toThrow(expected);
+    },
+  );
 
   it("creates staged bytes only once and allows identical restaging, not replacement", async () => {
     expectTypeOf<S3Client>().toExtend<FeedPublicationS3Client>();

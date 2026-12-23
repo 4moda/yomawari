@@ -32,6 +32,19 @@ export interface StagedFeedFiles {
   readNotification(id: string): Promise<string>;
 }
 
+/**
+ * The staged files of this generation are missing or have content this version cannot use.
+ * A failed request must never become this error: whoever catches it drops the generation.
+ */
+export class UnreadableFeedGeneration extends Error {
+  constructor(
+    readonly generation: string,
+    options?: ErrorOptions,
+  ) {
+    super("Unreadable Feed generation.", options);
+  }
+}
+
 export interface FeedNotificationPublisher {
   publish(body: string): Promise<void>;
 }

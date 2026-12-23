@@ -117,12 +117,14 @@ export class CloudFeedStateRepository implements FeedState {
   private blockedUntil = 0;
   private sequenceAsked = 0;
   private misses: number[] = [];
-  private lastCursor: number | null = null;
   private latestWritten: number | null = null;
   private historyWritten: number | null = null;
   private readonly raw = new Map<number, FeedKill>();
   private readonly latest = new Map<number, Live>();
   private readonly history = new Map<number, NamedKillmail[]>();
+
+  /** `lastCursor` is the last one already published, if any; new kills are numbered after it. */
+  constructor(private lastCursor: number | null = null) {}
 
   snapshot(): Uint8Array {
     const body = Buffer.from(

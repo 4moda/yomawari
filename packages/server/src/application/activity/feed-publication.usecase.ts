@@ -79,6 +79,14 @@ export class FeedPublication {
     return { ready: true, generation: checkpoint?.generation ?? null };
   }
 
+  /** Drops a generation that cannot be read, so that the Feed starts as it did the first time. */
+  async discard(unreadable: string): Promise<boolean> {
+    const checkpoint = await this.checkpoints.load();
+    if (!checkpoint || (checkpoint.pending?.id ?? checkpoint.generation) !== unreadable)
+      return false;
+    return this.advance(checkpoint, { generation: null, pending: null });
+  }
+
   private advance(
     previous: FeedCheckpoint | null,
     replacement: Omit<FeedCheckpoint, "revision">,

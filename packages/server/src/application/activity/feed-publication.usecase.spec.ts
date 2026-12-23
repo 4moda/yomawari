@@ -113,6 +113,22 @@ describe("staged Feed publication", () => {
     expect(writes).toEqual(["history 0"]);
   });
 
+  it("discards only the generation that was unreadable, and writes nothing after a race", async () => {
+    const { worker, checkpoints } = createScenario();
+    await expect(worker().discard("another")).resolves.toBe(false);
+    expect(checkpoints.compareAndSet).not.toHaveBeenCalled();
+    await worker().begin("old", candidate);
+    // The generation being published is the one resume reads, not the last complete one.
+    await expect(worker().discard("old")).resolves.toBe(false);
+
+    checkpoints.compareAndSet.mockResolvedValueOnce(false);
+    await expect(worker().discard("next")).resolves.toBe(false);
+    expect(await checkpoints.load()).toMatchObject({ revision: 2, pending: { id: "next" } });
+
+    await expect(worker().discard("next")).resolves.toBe(true);
+    expect(await checkpoints.load()).toEqual({ revision: 3, generation: null, pending: null });
+  });
+
   it("can publish a fresh latest for an empty minute without any notification", async () => {
     const { worker, writes, files, checkpoints } = createScenario();
     await expect(worker().begin("stale", candidate)).resolves.toBe(false);
