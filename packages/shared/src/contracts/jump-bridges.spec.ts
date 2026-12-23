@@ -26,6 +26,7 @@ describe("jump-bridges DTO types", () => {
     }>();
     expectTypeOf<JumpBridgesResponse>().toEqualTypeOf<{
       readonly bridges: readonly JumpBridgeDto[];
+      readonly syncDue?: boolean;
     }>();
     expectTypeOf<JumpBridgePairInput>().toEqualTypeOf<{
       readonly from: number;

@@ -999,7 +999,7 @@ describe("normal local host with explicit account setup", () => {
       expect(stale.status).toBe(401);
       expect(stale.headers.getSetCookie()).toEqual([]);
       expect(await stale.json()).not.toHaveProperty("bridges");
-      expect(await (await bridgeList(app, alpha, 101)).json()).toEqual(savedWest);
+      expect(await (await bridgeList(app, alpha, 101)).json()).toMatchObject(savedWest);
     },
   );
 
@@ -1239,7 +1239,7 @@ describe("explicit multi-character Ansiblex fixture HTTP", () => {
     expect(disabled).not.toHaveProperty("sharedSettingsAvailable");
     expect((await bridgeList(withoutSettings, alpha, 101)).status).toBe(404);
     await linkCharacter(app, alpha);
-    expect(await (await bridgeList(app, alpha, 101)).json()).toEqual({ bridges: [] });
+    expect(await (await bridgeList(app, alpha, 101)).json()).toMatchObject({ bridges: [] });
     const a = await bridgeSync(app, alpha, 101);
     expect(a.headers.get("cache-control")).toBe("no-store");
     expect(await a.json()).toEqual(savedWest);
@@ -1247,14 +1247,14 @@ describe("explicit multi-character Ansiblex fixture HTTP", () => {
     expect(typeof verifiedA?.lastVerifiedSyncAtMs).toBe("number");
     expect((await select(app, alpha, 102, 0)).status).toBe(204);
     expect((await bridgeList(app, alpha, 101)).status).toBe(403);
-    expect(await (await bridgeList(app, alpha, 102)).json()).toEqual({ bridges: [] });
+    expect(await (await bridgeList(app, alpha, 102)).json()).toMatchObject({ bridges: [] });
     expect(await (await bridgeSync(app, alpha, 102)).json()).toEqual(savedEast);
     const verifiedB = bridgeDocument(db, 102);
     expect(typeof verifiedB?.lastVerifiedSyncAtMs).toBe("number");
     expect(bridgeDocument(db, 101)).toEqual(verifiedA);
-    expect(await (await bridgeList(app, alpha, 102)).json()).toEqual(savedEast);
+    expect(await (await bridgeList(app, alpha, 102)).json()).toMatchObject(savedEast);
     expect((await select(app, alpha, 101, 1)).status).toBe(204);
-    expect(await (await bridgeList(app, alpha, 101)).json()).toEqual(savedWest);
+    expect(await (await bridgeList(app, alpha, 101)).json()).toMatchObject(savedWest);
     expect(findAnsiblex.mock.calls).toEqual([
       [101, "fake-access-101"],
       [102, "fake-access-102"],
@@ -1272,14 +1272,14 @@ describe("explicit multi-character Ansiblex fixture HTTP", () => {
     expect(empty.status).toBe(200);
     expect(empty.headers.get("cache-control")).toBe("no-store");
     expect(await empty.json()).toEqual({ bridges: [] });
-    expect(await (await bridgeList(app, alpha, 101)).json()).toEqual({ bridges: [] });
+    expect(await (await bridgeList(app, alpha, 101)).json()).toMatchObject({ bridges: [] });
     expect(bridgeDocument(db, 101)).toEqual({
       bridges: [],
       lastVerifiedSyncAtMs: zeroAt,
     });
     expect(bridgeDocument(db, 102)).toEqual(verifiedB);
     expect((await select(app, alpha, 102, 2)).status).toBe(204);
-    expect(await (await bridgeList(app, alpha, 102)).json()).toEqual(savedEast);
+    expect(await (await bridgeList(app, alpha, 102)).json()).toMatchObject(savedEast);
   });
 
   it("refuses other accounts, wrong/invalid character, missing scopes, unsafe origins and manual writes", async () => {
@@ -1342,9 +1342,9 @@ describe("explicit multi-character Ansiblex fixture HTTP", () => {
       expect(await response.json()).toEqual(staleSelection);
       expect(bridgeDocument(db, 101)).toEqual(verified);
       if (!aba) expect((await select(app, alpha, 101, 1)).status).toBe(204);
-      expect(await (await bridgeList(app, alpha, 101)).json()).toEqual(savedWest);
+      expect(await (await bridgeList(app, alpha, 101)).json()).toMatchObject(savedWest);
       expect((await select(app, alpha, 102, 2)).status).toBe(204);
-      expect(await (await bridgeList(app, alpha, 102)).json()).toEqual(savedEast);
+      expect(await (await bridgeList(app, alpha, 102)).json()).toMatchObject(savedEast);
     },
   );
 
@@ -1362,7 +1362,7 @@ describe("explicit multi-character Ansiblex fixture HTTP", () => {
       expect(await response.json()).toEqual({
         error: { code: "unavailable", message: "Ansiblex sync could not verify the results" },
       });
-      expect(await (await bridgeList(app, alpha, 101)).json()).toEqual(savedWest);
+      expect(await (await bridgeList(app, alpha, 101)).json()).toMatchObject(savedWest);
       expect(bridgeDocument(db, 101)).toEqual(verified);
     }
     expect(findAnsiblex).toHaveBeenCalledTimes(3);
@@ -1490,11 +1490,11 @@ describe("ordinary single-browser logout", () => {
 
     expect(await (await me(browserB)).json()).toEqual(beforeB);
     expect(await (await settingsGet(app, browserB, 102)).json()).toEqual(changedDto);
-    expect(await (await bridgeList(app, browserB, 102)).json()).toEqual(savedEast);
+    expect(await (await bridgeList(app, browserB, 102)).json()).toMatchObject(savedEast);
     expect(await (await location(app, browserB, 102)).json()).toEqual({ systemId: 30_000_102 });
     expect((await select(app, browserB, 101, 0)).status).toBe(204);
     expect(await (await location(app, browserB, 101)).json()).toEqual({ systemId: 30_000_101 });
-    expect(await (await bridgeList(app, browserB, 101)).json()).toEqual(savedWest);
+    expect(await (await bridgeList(app, browserB, 101)).json()).toMatchObject(savedWest);
     expect(revoke).not.toHaveBeenCalled();
   });
 

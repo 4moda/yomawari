@@ -3,9 +3,11 @@ import { toOwnerId } from "../shared-kernel/owner-id.value";
 import { toSystemId } from "../shared-kernel/system-id.value";
 import { SelfLoopError } from "./connection.value";
 import {
+  ANSIBLEX_SYNC_INTERVAL_MS,
   createJumpBridgeSet,
   DuplicateJumpBridgeError,
   emptyJumpBridgeSet,
+  isAnsiblexSyncDue,
   JUMP_BRIDGES_MAX,
   restoreJumpBridgeSet,
   WormholeJumpBridgeError,
@@ -51,6 +53,16 @@ describe("emptyJumpBridgeSet", () => {
     expect(empty).toEqual({ ownerId: owner, bridges: [] });
     expect(Object.isFrozen(empty)).toBe(true);
     expect(Object.isFrozen(empty.bridges)).toBe(true);
+  });
+});
+
+describe("isAnsiblexSyncDue", () => {
+  it("is due without a successful sync, or once the last one is an hour old", () => {
+    const at = 1_000;
+    expect(isAnsiblexSyncDue(emptyJumpBridgeSet(owner), at)).toBe(true);
+    const synced = restoreJumpBridgeSet(owner, [], at);
+    expect(isAnsiblexSyncDue(synced, at + ANSIBLEX_SYNC_INTERVAL_MS - 1)).toBe(false);
+    expect(isAnsiblexSyncDue(synced, at + ANSIBLEX_SYNC_INTERVAL_MS)).toBe(true);
   });
 });
 

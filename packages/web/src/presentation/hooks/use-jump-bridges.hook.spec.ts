@@ -1,5 +1,5 @@
 import { createElement, type ReactNode, StrictMode } from "react";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { JumpBridgesResponse } from "@yomawari/shared/jump-bridges";
 import type { JumpBridgesApi } from "../../application/jump-bridges-api.port";
@@ -46,7 +46,7 @@ describe("useJumpBridges", () => {
     });
     const { result, rerender } = render(
       {
-        get: () => Promise.resolve({ kind: "ok", value: response([1, 2]) }),
+        get: () => Promise.resolve({ kind: "ok", value: { ...response([1, 2]), syncDue: true } }),
         sync,
       },
       91000001,
@@ -58,6 +58,26 @@ describe("useJumpBridges", () => {
     rerender({ id: 91000001 });
     expect(sync).toHaveBeenCalledOnce();
     expect(result.current).toEqual(expected);
+  });
+
+  it.each([
+    [
+      "the last sync is recent",
+      { kind: "ok", value: { ...response([1, 2]), syncDue: false } },
+      [[1, 2]],
+    ],
+    ["the saved links cannot be read", { kind: "error", code: "internal" }, []],
+  ] as const)("does not sync when %s", async (_name, answer, expected) => {
+    const get = vi.fn<JumpBridgesApi["get"]>(() => Promise.resolve(answer));
+    const sync = vi.fn<NonNullable<JumpBridgesApi["sync"]>>();
+    const { result } = render({ get, sync }, 91000001);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(get).toHaveBeenCalledOnce();
+    expect(result.current).toEqual(expected);
+    expect(sync).not.toHaveBeenCalled();
   });
 
   it("loads nothing while logged out", () => {
