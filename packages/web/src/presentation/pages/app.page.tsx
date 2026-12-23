@@ -410,6 +410,7 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
                   // Also by who looks: the standings in the list are theirs.
                   key={`${String(characterId)}:${session?.createdAt ?? ""}:${String(auth.loggingOut)}:${String(selectedSystem.id)}`}
                   liveKills={killReports.systemKills}
+                  clockOffset={killReports.clockOffset}
                   loggedIn={characterId !== null}
                   system={selectedSystem}
                   jumps={distances?.get(selectedSystem.id) ?? null}

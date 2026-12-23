@@ -5,7 +5,6 @@ import type { ActivityApi } from "../../application/activity-api.port";
 import { ActivityApiProvider } from "../providers/activity-api.provider";
 import { useSystemActivity } from "./use-system-activity.hook";
 
-const observedAt = "2026-12-12T12:00:00.000Z";
 const JITA = 30000142;
 const TAMA = 30002813;
 
@@ -33,7 +32,7 @@ function fakeApi() {
     systemKills: vi.fn<ActivityApi["systemKills"]>((systemId) =>
       Promise.resolve({
         kind: "ok",
-        value: { systemId, kills: [], missing: null, personalized: true, observedAt },
+        value: { systemId, kills: [], missing: null, personalized: true },
       }),
     ),
   };
@@ -107,7 +106,7 @@ describe("useSystemActivity", () => {
     await waitFor(() => {
       expect(result.current.kills).toEqual({
         status: "ok",
-        value: { systemId: JITA, kills: [], missing: null, personalized: true, observedAt },
+        value: { systemId: JITA, kills: [], missing: null, personalized: true },
       });
     });
     expect(result.current.stats).toMatchObject({ status: "ok", value: { shipJumps: 250 } });
@@ -141,7 +140,7 @@ describe("useSystemActivity", () => {
           answerJita = () => {
             resolve({
               kind: "ok",
-              value: { systemId, kills: [], missing: null, personalized: true, observedAt },
+              value: { systemId, kills: [], missing: null, personalized: true },
             });
           };
         }),
@@ -229,7 +228,6 @@ it("ignores obsolete transport failures instead of starting healthy live retries
       kills: [],
       missing: null,
       personalized: true,
-      observedAt,
     },
   });
   const initialProps: { reader: ActivityApi["systemKills"] | undefined } = { reader: undefined };
@@ -280,7 +278,7 @@ it("keeps retrying a failed selection when an obsolete selection succeeds", asyn
     await act(async () => {
       finish({
         kind: "ok",
-        value: { systemId: JITA, kills: [], missing: null, personalized: true, observedAt },
+        value: { systemId: JITA, kills: [], missing: null, personalized: true },
       });
       await Promise.resolve();
     });
