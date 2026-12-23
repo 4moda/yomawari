@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { Bubble } from "../atoms/bubble.component";
 import { Button } from "../atoms/button.component";
 import { Heading } from "../atoms/heading.component";
 import { Text } from "../atoms/text.component";
@@ -9,7 +10,7 @@ import styles from "./intel-log-settings.module.scss";
 /** The log folder on the settings page: choosing it, and how reading it goes. */
 export function IntelLogSettings() {
   const { t } = useTranslation();
-  const { supported, folder, chooseFolder } = useIntelLogs();
+  const { supported, folder, report, chooseFolder } = useIntelLogs();
 
   return (
     <section className={styles.section}>
@@ -27,7 +28,12 @@ export function IntelLogSettings() {
               <Text as="span">{t("intelLogs.folder", { name: folder.name })}</Text>
             )}
           </div>
-          <IntelLogStatus detailed />
+          {report?.problem === "read" && (
+            <Bubble tone="warning">
+              <Text size="medium">{t("intelLogs.problem.read")}</Text>
+            </Bubble>
+          )}
+          <IntelLogStatus />
         </>
       ) : (
         <Text size="medium" tone="muted">

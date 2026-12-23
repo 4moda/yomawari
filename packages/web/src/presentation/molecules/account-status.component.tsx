@@ -1,11 +1,13 @@
 import { AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
-import { LogOut, Settings } from "lucide-react";
+import { LogIn, LogOut, Settings } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { AuthApi } from "../../application/auth-api.port";
 import { LinkButton } from "../atoms/button.component";
 import { IconLink } from "../atoms/icon-button.component";
-import { ItemButton } from "../atoms/item-button.component";
+import { ItemButton, ItemLink } from "../atoms/item-button.component";
+import { Text } from "../atoms/text.component";
+import { WarningBadge } from "../atoms/warning-badge.component";
 import { sessionKey, type AuthState } from "../hooks/use-auth.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import { AccountMenu, CharacterEntry } from "./account-menu.component";
@@ -21,6 +23,12 @@ interface AccountStatusProps {
   loggingOut: boolean;
   /** Resolves to whether the session ended. */
   onLogOut: () => Promise<boolean>;
+  /** What a new login puts right: marks the portrait, and the menu offers the login. */
+  loginWarning?: string | null;
+  /** What the settings put right: marks their icon. */
+  settingsWarning?: string | null;
+  /** A `SettingsBubble`, which hangs from the settings icon. */
+  settingsBubble?: ReactNode;
   /** Before the settings while logged in, as evenly spaced as the rest. */
   children?: ReactNode;
 }
@@ -36,6 +44,9 @@ export function AccountStatus({
   switchPilot,
   loggingOut,
   onLogOut,
+  loginWarning = null,
+  settingsWarning = null,
+  settingsBubble,
   children,
 }: AccountStatusProps) {
   const { t } = useTranslation();
@@ -58,19 +69,36 @@ export function AccountStatus({
     (focusTo.target === "link" ? link.current : button.current)?.focus();
   }, [focusTo]);
 
-  const logOut = (
-    <ItemButton
-      ref={button}
-      disabled={loggingOut}
-      onClick={() => {
-        void onLogOut().then((ok) => {
-          setFocusTo({ target: ok ? "link" : "button" });
-        });
-      }}
-    >
-      <LogOut size={16} aria-hidden="true" />
-      {t("auth.logOut")}
-    </ItemButton>
+  const settingsLabel =
+    settingsWarning === null ? t("auth.settings") : `${t("auth.settings")}: ${settingsWarning}`;
+  const actions = (
+    <>
+      {loginWarning !== null && (
+        <>
+          <div className={styles.reason}>
+            <Text size="medium" tone="warning">
+              {loginWarning}
+            </Text>
+          </div>
+          <ItemLink href={AUTH_LOGIN_PATH}>
+            <LogIn size={16} aria-hidden="true" />
+            {t("location.logInAgain")}
+          </ItemLink>
+        </>
+      )}
+      <ItemButton
+        ref={button}
+        disabled={loggingOut}
+        onClick={() => {
+          void onLogOut().then((ok) => {
+            setFocusTo({ target: ok ? "link" : "button" });
+          });
+        }}
+      >
+        <LogOut size={16} aria-hidden="true" />
+        {t("auth.logOut")}
+      </ItemButton>
+    </>
   );
 
   return (
@@ -79,23 +107,24 @@ export function AccountStatus({
         <>
           {children}
           {!switchPilot && (
-            <IconLink
-              href={PAGE_HASH.settings}
-              label={t("auth.settings")}
-              title={t("auth.settings")}
-            >
-              <Settings size={20} aria-hidden="true" />
-            </IconLink>
+            <div className={styles.settings}>
+              <IconLink href={PAGE_HASH.settings} label={settingsLabel} title={settingsLabel}>
+                <Settings size={20} aria-hidden="true" />
+                {settingsWarning !== null && <WarningBadge />}
+              </IconLink>
+              {settingsBubble}
+            </div>
           )}
           {roster !== null ? (
             <AccountRoster
               key={sessionKey(me.session)}
               session={me.session}
               api={roster}
+              warning={loginWarning}
               accountSetup={me.accountSetupAvailable === true}
               {...(switchPilot ? { switchPilot } : {})}
             >
-              {logOut}
+              {actions}
             </AccountRoster>
           ) : (
             <AccountMenu
@@ -103,6 +132,7 @@ export function AccountStatus({
               open={open}
               onOpenChange={setOpen}
               trigger={trigger}
+              warning={loginWarning}
               characters={
                 <CharacterEntry
                   characterId={me.session.characterId}
@@ -110,7 +140,7 @@ export function AccountStatus({
                 />
               }
             >
-              <div className={menu.actions}>{logOut}</div>
+              <div className={menu.actions}>{actions}</div>
             </AccountMenu>
           )}
         </>

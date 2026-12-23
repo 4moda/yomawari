@@ -5,6 +5,7 @@
 }
 
 .trigger {
+  position: relative; // for a WarningBadge
   display: block;
   border-radius: 50%;
   cursor: pointer;

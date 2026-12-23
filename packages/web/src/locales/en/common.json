@@ -232,7 +232,6 @@
     "follow": "Follow my location",
     "refresh": "Refresh location",
     "scopeMissing": "Log in again to show your location",
-    "scopeMissingShort": "Allow location",
     "logInAgain": "Log in again",
     "offMap": "You are in {{system}}, which is not on the universe map.",
     "offMapUnknown": "You are in a system that is not on the universe map."
@@ -276,6 +275,7 @@
   "auth": {
     "checkingSession": "Checking your session…",
     "sessionCheckFailed": "Could not check your session. Retrying…",
+    "sessionEnded": "Your login has ended.",
     "notConfigured": "EVE SSO is not configured.",
     "logIn": "Log in with EVE Online",
     "logOut": "Log out",
@@ -488,16 +488,16 @@
     "choose": "Choose the Chatlogs folder",
     "folder": "Folder: {{name}}",
     "resume": "Resume reading intel logs",
-    "resumeShort": "Resume intel",
-    "problemShort": "Intel problem",
+    "stopped": "Intel is not being read",
+    "resumeShort": "Resume reading",
     "resumeHint": "Choose “Allow on every visit” to skip this next time.",
     "watching": "Intel logs: watching {{channels}}",
     "watchingNone": "Intel logs: no log file of an intel channel",
     "sent_one": "{{count}} line read",
     "sent_other": "{{count}} lines read",
     "problem": {
-      "read": "Some log files could not be read.",
-      "send": "Could not process intel lines, trying again.",
+      "read": "Some log files could not be read. If this stays, choose the folder again.",
+      "send": "Could not process intel lines. Trying again: nothing to do here.",
       "loggedOut": "Log in again to read intel.",
       "permission": "The folder can no longer be read.",
       "ignored": "New lines look too old. Check your PC's clock."

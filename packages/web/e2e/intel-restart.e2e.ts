@@ -139,8 +139,10 @@ test("keeps recent named Intel through an API outage, reload and renewed folder 
   await expect(before).toBeVisible();
   await expect(during).toHaveCount(0);
   // The header says so, only while it lasts.
-  const failing = page.getByRole("banner").getByRole("link", { name: "Intel problem" });
-  await expect(failing).toHaveAttribute("title", "Could not process intel lines, trying again.");
+  const failing = page.getByRole("banner").getByRole("link", {
+    name: "Settings: Could not process intel lines. Trying again: nothing to do here.",
+  });
+  await expect(failing).toBeVisible();
   unavailable = false;
   await expect.poll(() => sockets).toBe(2);
   await expect(during).toBeVisible({ timeout: 15_000 });
@@ -185,7 +187,7 @@ test("keeps recent named Intel through an API outage, reload and renewed folder 
     });
   });
   await page.reload();
-  const resume = page.getByRole("button", { name: "Resume intel" });
+  const resume = page.getByRole("button", { name: "Resume reading" });
   await expect(resume).toBeVisible();
   await expect(fresh).toHaveCount(0);
   await resume.click();

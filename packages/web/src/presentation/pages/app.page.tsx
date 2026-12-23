@@ -1,5 +1,3 @@
-import { AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
-import { TriangleAlert } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -7,7 +5,7 @@ import { ALERT_JUMPS_DEFAULT, REPORT_MINUTES_DEFAULT } from "@yomawari/shared/se
 import type { UniverseSystem } from "@yomawari/shared/universe";
 import { jumpDistances } from "../../domain/jump-distance.service";
 import { searchSystems } from "../../domain/system-search.service";
-import { Button, LinkButton } from "../atoms/button.component";
+import { Button } from "../atoms/button.component";
 import { Heading } from "../atoms/heading.component";
 import { Text } from "../atoms/text.component";
 import { WarningNote } from "../atoms/warning-note.component";
@@ -33,7 +31,7 @@ import { AccountStatus } from "../molecules/account-status.component";
 import { AlertStack } from "../molecules/alert-stack.component";
 import { AlertsStoppedNotice } from "../molecules/alerts-stopped-notice.component";
 import { CommandNotices } from "../molecules/command-notices.component";
-import { IntelLogStatus } from "../molecules/intel-log-status.component";
+import { IntelResumeBubble } from "../molecules/intel-resume-bubble.component";
 import { Notice } from "../molecules/notice.component";
 import { VolumeControl } from "../molecules/volume-control.component";
 import { MapSearch } from "../molecules/map-search.component";
@@ -115,6 +113,26 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
     background: hiddenTimer,
   });
   const player = location.location;
+  // What is wrong is marked in the header on the icon where it can be put right: the portrait for
+  // what needs a new login, the settings for the rest.
+  const intelProblem = logs.report?.problem ?? null;
+  const loginWarning =
+    player.status === "sessionEnded"
+      ? t("auth.sessionEnded")
+      : player.status === "scopeMissing"
+        ? t("location.scopeMissing")
+        : intelProblem === "loggedOut"
+          ? t("intelLogs.problem.loggedOut")
+          : null;
+  const intelStopped =
+    logs.folder !== null &&
+    player.status !== "sessionEnded" &&
+    (logs.needsPermission || location.permissionDenied);
+  const settingsWarning = intelStopped
+    ? t("intelLogs.stopped")
+    : intelProblem !== null && intelProblem !== "loggedOut" && player.status !== "sessionEnded"
+      ? t(`intelLogs.problem.${intelProblem}`)
+      : null;
   const fromLocal = player.status === "located" && player.source === "local";
   // Nothing can alert until a new login: then nothing is asked for behind the game, and there is
   // no sound to enable.
@@ -295,24 +313,13 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
             </HomeLink>
           </Heading>
           <div className={styles.end}>
-            {/* Only what the pilot has to act on. An ended login has a notice of its own. */}
-            {characterId !== null && player.status === "scopeMissing" && (
-              <LinkButton
-                variant="warning"
-                href={AUTH_LOGIN_PATH}
-                title={t("location.scopeMissing")}
-              >
-                <TriangleAlert size={16} aria-hidden="true" />
-                {t("location.scopeMissingShort")}
-              </LinkButton>
-            )}
-            {characterId !== null && player.status !== "sessionEnded" && (
-              <IntelLogStatus permissionRequired={location.permissionDenied} />
-            )}
             <AccountStatus
               state={auth.state}
               loggingOut={auth.loggingOut}
               {...(auth.rosterApi ? { rosterApi: auth.rosterApi } : {})}
+              loginWarning={loginWarning}
+              settingsWarning={settingsWarning}
+              settingsBubble={intelStopped && <IntelResumeBubble />}
               onLogOut={async () => {
                 setNotice(null);
                 const ok = await auth.logOut();

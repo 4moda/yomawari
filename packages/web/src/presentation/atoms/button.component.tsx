@@ -3,11 +3,10 @@ import styles from "./button.module.scss";
 
 interface Look {
   /**
-   * `primary`: the main action, one per view. `danger`: deletes something. `warning`: mends something
-   * that does not work. `quiet`: text in a list that opens something; the edge shows when pointed at
-   * or open.
+   * `primary`: the main action, one per view. `danger`: deletes something. `quiet`: text in a
+   * list that opens something; the edge shows when pointed at or open.
    */
-  readonly variant?: "normal" | "primary" | "danger" | "warning" | "quiet";
+  readonly variant?: "normal" | "primary" | "danger" | "quiet";
 }
 
 type ButtonProps = Omit<ComponentPropsWithRef<"button">, "className"> & Look;

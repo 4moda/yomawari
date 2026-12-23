@@ -29,6 +29,15 @@ describe("IntelLogSettings", () => {
     expect(screen.getByText("Folder: Chatlogs")).toBeTruthy();
   });
 
+  it("points at the button when files cannot be read, once", () => {
+    const report = { watching: ["North Intel"], sent: 1, problem: "read" };
+    show({ ...state, folder: { name: "Chatlogs" }, report });
+
+    expect(screen.getAllByRole("status").map(({ textContent }) => textContent)).toEqual([
+      "Some log files could not be read. If this stays, choose the folder again.",
+    ]);
+  });
+
   it("says where it works, instead of offering it elsewhere", () => {
     show({ ...state, supported: false });
 
