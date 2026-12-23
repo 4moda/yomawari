@@ -134,8 +134,10 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
     document.dispatchEvent(new Event("visibilitychange"));
   });
   await advanceClock(1_000);
-  await say("New Caldari  Loki x2");
-  await expect(alerts.getByRole("listitem")).toContainText("New Caldari", { timeout: 25_000 });
+  // Two jumps away: an orange card.
+  await say("Itamo  Loki x2");
+  await expect(alerts.getByRole("listitem")).toContainText("Itamo", { timeout: 25_000 });
+  await expect(alerts.getByRole("listitem")).toContainText("2 jumps");
   await expect(alerts.getByRole("listitem")).toContainText("Loki");
   await expect.poll(played).not.toHaveLength(0);
 
@@ -143,7 +145,7 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
     Object.defineProperty(document, "hidden", { configurable: true, value: false });
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  // The character's own system: the other sound, and its card on top.
+  // The character's own system: the other sound, and its card, a red one, on top.
   const before = (await played()).length;
   await advanceClock(2_000);
   await say("Jita  Stratios x2");

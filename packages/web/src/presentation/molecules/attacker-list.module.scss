@@ -1,0 +1,10 @@
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// Under the text of the rows (their 3px edge and padding).
+.note {
+  padding: 2px var(--space-2) 0 calc(var(--space-2) + 3px);
+}

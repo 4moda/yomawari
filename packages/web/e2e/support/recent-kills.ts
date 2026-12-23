@@ -90,6 +90,7 @@ export function latestFile(
     "629": "Rupture",
     "639": "Tempest",
     "670": "Capsule",
+    "29340": "Osprey Navy Issue",
     "98000001": "Friend Corporation",
     "98000002": "Some Corporation",
     "99000001": "Some Alliance",
@@ -110,7 +111,7 @@ export function latestFile(
     }
     if (who.shipTypeId !== null && who.shipGroupId !== null) {
       const shipName = shipNames.get(who.shipGroupId);
-      if (shipName !== undefined) names[String(who.shipTypeId)] = shipName;
+      if (shipName !== undefined) names[String(who.shipTypeId)] ??= shipName;
     }
   };
 

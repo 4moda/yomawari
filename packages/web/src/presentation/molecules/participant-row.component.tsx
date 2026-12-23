@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { IntelHullEvidence } from "../../application/intel-hull-evidence.usecase";
 import { characterPortraitUrl, shipImageUrl } from "../../domain/portrait-url.service";
-import type { PreviousHullSighting, ReportPilot, ReportShip } from "../../domain/report.value";
+import type { PilotInShip, PreviousHullSighting, ReportShip } from "../../domain/report.value";
 import { shipClass } from "../../domain/ship-class.service";
 import { Age } from "../atoms/age.component";
 import { PilotName } from "../atoms/pilot-name.component";
@@ -16,7 +16,7 @@ interface ParticipantRowProps {
   /** `enemy`: seen in a kill. `intel`: an enemy told by intel chat. */
   tone: "enemy" | "intel" | "friend";
   /** Null when only the ship is known (intel). */
-  pilot: ReportPilot | null;
+  pilot: PilotInShip | null;
   ship: ReportShip;
   previousHull?: (PreviousHullSighting & { readonly systemName: string | undefined }) | undefined;
   historicalHull?: IntelHullEvidence | undefined;
@@ -157,7 +157,7 @@ export function ParticipantRow({
         )}
         {label}
       </span>
-      <span className={styles.end}>{end}</span>
+      {end && <span className={styles.end}>{end}</span>}
     </li>
   );
 }

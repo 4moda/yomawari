@@ -121,12 +121,11 @@ describe("KillAttackers", () => {
     fireEvent.pointerLeave(button, { pointerType: "mouse" });
 
     const rows = screen.getAllByRole("listitem", { hidden: true });
-    expect(rows.map((row) => row.textContent)).toEqual([
-      "RupturePilot 1 [SOME]",
-      "RupturePilot 2 [SOME]Friend",
-    ]);
+    expect(rows.map((row) => row.textContent)).toEqual(["RupturePilot 1 [SOME]"]);
     expect(
-      screen.getByText("+15 more: Rupture ×4, Sabre ×4, Rifter ×3, Stabber ×2, Drake ×2"),
+      screen.getByText(
+        "+15 more: Rupture ×4, Sabre ×4, Rifter ×3, Stabber ×2, Drake ×2 · with 1 friend",
+      ),
     ).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Close the attackers", hidden: true }));

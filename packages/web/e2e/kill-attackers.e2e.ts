@@ -12,6 +12,8 @@ const FRIENDS = 98000001;
 const ENEMIES = 98000002;
 
 const CRUISER = [629, 26] as const;
+/** "Osprey Navy Issue": a long name, which must not be cut in the list or the card. */
+const LONG_NAME = [29340, 26] as const;
 const FRIGATE = [587, 25] as const;
 const BATTLESHIP = [639, 27] as const;
 const people = (
@@ -56,7 +58,8 @@ async function openJita(page: Page) {
   const latest = latestFile([], {
     extraKills: [
       kill(1, 60, people(501, 1, FRIENDS, BATTLESHIP), [
-        ...people(601, 8, ENEMIES, CRUISER),
+        ...people(601, 1, ENEMIES, LONG_NAME),
+        ...people(602, 7, ENEMIES, CRUISER),
         ...people(621, 6, ENEMIES, FRIGATE),
         ...people(641, 2, ENEMIES, BATTLESHIP),
         ...people(661, 1, ENEMIES, [670, 29]),
@@ -101,6 +104,13 @@ test("the attackers' card opens under the mouse, and a press pins it (server moc
   await expect(card).toBeVisible();
   await expect(card.getByRole("listitem")).toHaveCount(8);
   await expect(card).toContainText("+9 more: Rifter ×6, Tempest ×2, Capsule ×1");
+  for (const place of [card, page.getByRole("region", { name: "Recent reports" })]) {
+    const ship = place.getByRole("listitem").getByText("Osprey Navy Issue", { exact: true });
+    const cut = await ship.evaluate(({ parentElement: box }) =>
+      box === null ? null : box.scrollWidth - box.clientWidth,
+    );
+    expect(cut).toBe(0);
+  }
   await expect(close).toHaveCount(0);
   const above = await card.boundingBox();
   const field = await gang.boundingBox();
@@ -135,15 +145,12 @@ test("the attackers' card opens under the mouse, and a press pins it (server moc
   await list.getByRole("heading", { name: /Jita/ }).click();
   await expect(card).toBeHidden();
 
-  // A press on another kill's attackers goes over to them: the enemy first, then the friends.
+  // A press on another kill's attackers goes over to them: the enemy, and the number of friends.
   await gang.click();
   await mixed.click();
   await expect(card).toBeHidden();
-  await expect(mixedCard.getByRole("listitem")).toHaveText([
-    /^Rifter.*\[SOMEC\]$/,
-    /^Rupture.*Friend$/,
-    /^Rupture.*Friend$/,
-  ]);
+  await expect(mixedCard.getByRole("listitem")).toHaveText([/^Rifter.*\[SOMEC\]$/]);
+  await expect(mixedCard).toContainText("with 2 friends");
   expect(requests).toEqual([]);
 });
 
