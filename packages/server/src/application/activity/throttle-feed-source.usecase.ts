@@ -86,20 +86,18 @@ export class ThrottleFeedSource implements FeedSource {
       const { state } = scheduleFeedRead(now, toScheduleState(before), outcome);
       if (outcome.kind === "rateLimited") {
         const httpStatus = error?.httpStatus;
-        console.warn(
-          JSON.stringify({
-            event: "feed_rate_limited",
-            request: sequence ? "sequence" : "file",
-            httpStatus: httpStatus ?? null,
-            reason:
-              error?.blockReason ??
-              (httpStatus === 403 ? "forbidden" : httpStatus === 429 ? "too_many_requests" : null),
-            retryAfterMs: outcome.retryAfterMs,
-            consecutiveRateLimits: state.consecutiveRateLimits,
-            waitMs: state.blockedUntilMs - now,
-            retryAt: new Date(state.blockedUntilMs).toISOString(),
-          }),
-        );
+        console.warn({
+          event: "feed_rate_limited",
+          request: sequence ? "sequence" : "file",
+          httpStatus: httpStatus ?? null,
+          reason:
+            error?.blockReason ??
+            (httpStatus === 403 ? "forbidden" : httpStatus === 429 ? "too_many_requests" : null),
+          retryAfterMs: outcome.retryAfterMs,
+          consecutiveRateLimits: state.consecutiveRateLimits,
+          waitMs: state.blockedUntilMs - now,
+          retryAt: new Date(state.blockedUntilMs).toISOString(),
+        });
       }
       await this.budget.save({
         lastRequestMs: now,
@@ -109,13 +107,11 @@ export class ThrottleFeedSource implements FeedSource {
         consecutiveRateLimits: state.consecutiveRateLimits,
       });
       if (before.consecutiveRateLimits > 0 && state.consecutiveRateLimits === 0) {
-        console.info(
-          JSON.stringify({
-            event: "feed_rate_limit_recovered",
-            previousConsecutiveRateLimits: before.consecutiveRateLimits,
-            response: outcome.kind,
-          }),
-        );
+        console.info({
+          event: "feed_rate_limit_recovered",
+          previousConsecutiveRateLimits: before.consecutiveRateLimits,
+          response: outcome.kind,
+        });
       }
       return state;
     };

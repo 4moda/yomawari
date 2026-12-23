@@ -64,9 +64,7 @@ describe("DynamoDB Feed read budget", () => {
     await expect(repo.load()).resolves.toBeNull();
     await expect(repo.load()).resolves.toBeNull();
     await expect(repo.load()).rejects.toThrow("timeout");
-    expect(warn.mock.calls).toEqual(
-      Array(2).fill(["Unreadable Feed read budget ignored (event=feed_read_budget_ignored)"]),
-    );
+    expect(warn.mock.calls).toEqual(Array(2).fill([{ event: "feed_read_budget_ignored" }]));
     warn.mockRestore();
   });
 

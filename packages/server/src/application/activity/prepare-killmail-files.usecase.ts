@@ -34,9 +34,10 @@ function known(ids: Iterable<number>, values: ReadonlyMap<number, string>): Reco
 function available<T>(
   request: Promise<ReadonlyMap<number, T>>,
   signal: AbortSignal,
+  lookup: "names" | "tickers",
 ): Promise<ReadonlyMap<number, T>> {
-  return request.catch((error: unknown) => {
-    if (!signal.aborted) console.warn("Killmail files: enrichment failed", error);
+  return request.catch(() => {
+    if (!signal.aborted) console.warn({ event: "feed_enrichment_failed", lookup });
     return new Map<number, T>();
   });
 }
@@ -59,10 +60,11 @@ export class PrepareKillmailFiles {
     }, FEED_ENRICHMENT_WAIT_MS);
     const { signal } = deadline;
     const [names, tickers] = await Promise.all([
-      available(this.names.resolveNames(ids.names, signal), signal),
+      available(this.names.resolveNames(ids.names, signal), signal, "names"),
       available(
         this.tickers.loadTickers([...ids.corporations], [...ids.alliances], signal),
         signal,
+        "tickers",
       ),
     ]).finally(() => {
       clearTimeout(timer);

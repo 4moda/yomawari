@@ -32,7 +32,12 @@ it("enriches the victim and attackers, retaining their IDs when a lookup fails",
   };
   const groups = new Map([[40, 50]]);
   const prepare = new PrepareKillmailFiles(names, tickers, groups);
-  const entries = await prepare.execute([{ kill, publishedMs: 1000, sequence: 9 }]);
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const entries = await prepare.execute([{ kill, publishedMs: 1000, sequence: 9 }]).finally(() => {
+    const calls = [...warn.mock.calls];
+    warn.mockRestore();
+    expect(calls).toEqual([[{ event: "feed_enrichment_failed", lookup: "tickers" }]]);
+  });
   expect(names.resolveNames).toHaveBeenCalledWith([10, 11, 20, 30, 40], expect.any(AbortSignal));
   expect(tickers.loadTickers).toHaveBeenCalledWith([20], [30], expect.any(AbortSignal));
   expect(entries).toEqual([

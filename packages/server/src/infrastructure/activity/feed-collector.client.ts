@@ -8,6 +8,7 @@ import {
   type FeedNotificationPublisher,
 } from "../../application/activity/feed-publication.port";
 import {
+  FeedReadBlocked,
   FeedReadDeferred,
   type FeedReadBudget,
 } from "../../application/activity/feed-read-budget.port";
@@ -58,9 +59,11 @@ export async function collectFeed(deps: FeedDependencies, context: FeedContext) 
   const events: { named: NamedKillmail; replay: boolean }[] = [];
   let failure: unknown;
   let publishedCursor: number | undefined;
-  let status: "pending" | "deferred" | "unavailable" | "collected" | "failed" = "failed";
-  const finish = <T extends { status: typeof status }>(result: T): T => {
-    status = result.status;
+  const invocation: {
+    status: "pending" | "deferred" | "unavailable" | "collected" | "failed" | "rate_limited";
+  } = { status: "failed" };
+  const finish = <T extends { status: typeof invocation.status }>(result: T): T => {
+    invocation.status = result.status;
     return result;
   };
   try {
@@ -75,7 +78,7 @@ export async function collectFeed(deps: FeedDependencies, context: FeedContext) 
       if (!(error instanceof UnreadableFeedGeneration)) throw error;
       if (!(await publication.discard(error.generation))) throw error;
       generation = null;
-      console.warn("Unreadable Feed state dropped, starting over (event=feed_state_dropped)");
+      console.warn({ event: "feed_state_dropped" });
     }
     // Open pages ignore kills numbered below the published file, so numbering goes on from there.
     state ??= new CloudFeedStateRepository(await deps.objects.readPublishedCursor());
@@ -156,6 +159,9 @@ export async function collectFeed(deps: FeedDependencies, context: FeedContext) 
         ? failure
         : new Error("Feed source failed.", { cause: failure });
     return finish({ status: latest === null ? "unavailable" : "collected", steps });
+  } catch (error) {
+    if (error instanceof FeedReadBlocked) invocation.status = "rate_limited";
+    throw error;
   } finally {
     generations.close();
     const position = state?.position();
@@ -164,24 +170,25 @@ export async function collectFeed(deps: FeedDependencies, context: FeedContext) 
       state?.blockedUntilMs() ?? 0,
       failure instanceof FeedReadDeferred && failure.rateLimitBackoff ? failure.retryAtMs : 0,
     );
-    console.info(
-      JSON.stringify({
-        event: "feed_collection",
-        status,
-        elapsedMs: now - invocationStartedAt,
-        reads: actualReads,
-        steps,
-        processed: events.length,
-        nextSequence: position?.next ?? null,
-        knownHead: position?.head || null,
-        publishedCursor: publishedCursor ?? null,
-        forwardLagMs: position?.files?.latestForwardMs
-          ? Math.max(0, now - position.files.latestForwardMs)
-          : null,
-        backoffSkipped: actualReads === 0 && blockedUntilMs > invocationStartedAt,
-        retryAt: blockedUntilMs > now ? new Date(blockedUntilMs).toISOString() : null,
-      }),
-    );
+    const record = {
+      event: "feed_collection",
+      status: invocation.status,
+      elapsedMs: now - invocationStartedAt,
+      reads: actualReads,
+      steps,
+      processed: events.length,
+      nextSequence: position?.next ?? null,
+      knownHead: position?.head || null,
+      publishedCursor: publishedCursor ?? null,
+      forwardLagMs: position?.files?.latestForwardMs
+        ? Math.max(0, now - position.files.latestForwardMs)
+        : null,
+      backoffSkipped: actualReads === 0 && blockedUntilMs > invocationStartedAt,
+      retryAt: blockedUntilMs > now ? new Date(blockedUntilMs).toISOString() : null,
+    };
+    if (record.status === "failed") console.error(record);
+    else if (record.backoffSkipped) console.warn(record);
+    else console.info(record);
   }
 }
 

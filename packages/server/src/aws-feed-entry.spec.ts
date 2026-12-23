@@ -368,54 +368,51 @@ describe("real scheduled Feed Lambda with synthetic services", () => {
     const f = fixture();
     try {
       await expect(drain(f.run())).rejects.toThrow("blocked");
-      expect(warn).toHaveBeenCalledWith(
-        JSON.stringify({
-          event: "feed_rate_limited",
-          request: "sequence",
-          httpStatus: 429,
-          reason: "excessive_404s",
-          retryAfterMs: 6 * minute,
-          consecutiveRateLimits: 1,
-          waitMs: 6 * minute,
-          retryAt: new Date(start + 6 * minute).toISOString(),
-        }),
+      expect(warn).toHaveBeenCalledWith({
+        event: "feed_rate_limited",
+        request: "sequence",
+        httpStatus: 429,
+        reason: "excessive_404s",
+        retryAfterMs: 6 * minute,
+        consecutiveRateLimits: 1,
+        waitMs: 6 * minute,
+        retryAt: new Date(start + 6 * minute).toISOString(),
+      });
+
+      expect(info).toHaveBeenCalledWith(
+        expect.objectContaining({ event: "feed_collection", status: "rate_limited" }),
       );
 
       vi.setSystemTime(start + 5 * minute);
       await expect(drain(f.run())).resolves.toMatchObject({ status: "deferred" });
       expect(fetch).toHaveBeenCalledTimes(1);
-      expect(
-        info.mock.calls.map(([message]) => JSON.parse(String(message)) as unknown),
-      ).toContainEqual(
+      expect(warn).toHaveBeenCalledWith(
         expect.objectContaining({ event: "feed_collection", reads: 0, backoffSkipped: true }),
       );
       expect(f.sns.send).not.toHaveBeenCalled();
 
       vi.setSystemTime(start + 6 * minute);
       await expect(drain(f.run())).rejects.toThrow("blocked");
-      expect(warn).toHaveBeenLastCalledWith(
-        JSON.stringify({
-          event: "feed_rate_limited",
-          request: "sequence",
-          httpStatus: 403,
-          reason: "forbidden",
-          retryAfterMs: 0,
-          consecutiveRateLimits: 2,
-          waitMs: 10 * minute,
-          retryAt: new Date(start + 16 * minute).toISOString(),
-        }),
-      );
+      expect(warn).toHaveBeenLastCalledWith({
+        event: "feed_rate_limited",
+        request: "sequence",
+        httpStatus: 403,
+        reason: "forbidden",
+        retryAfterMs: 0,
+        consecutiveRateLimits: 2,
+        waitMs: 10 * minute,
+        retryAt: new Date(start + 16 * minute).toISOString(),
+      });
 
       vi.setSystemTime(start + 16 * minute);
       upstream();
       await drain(f.run());
-      const logs = info.mock.calls.map(([message]) => JSON.parse(String(message)) as unknown);
-      expect(logs).toContainEqual({
+      expect(info).toHaveBeenCalledWith({
         event: "feed_rate_limit_recovered",
         previousConsecutiveRateLimits: 2,
         response: "ok",
       });
-      expect(logs).toContainEqual(
+      expect(info).toHaveBeenCalledWith(
         expect.objectContaining({
           event: "feed_collection",
           status: "collected",
@@ -439,7 +436,16 @@ describe("real scheduled Feed Lambda with synthetic services", () => {
     await drain(f.run());
     fetch.mockClear();
     fetch.mockRejectedValueOnce(new TypeError("fetch failed"));
-    await expect(drain(f.run())).rejects.toThrow("did not answer");
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await expect(drain(f.run())).rejects.toThrow("did not answer");
+      expect(error).toHaveBeenCalledOnce();
+      expect(error).toHaveBeenCalledWith(
+        expect.objectContaining({ event: "feed_collection", status: "failed", reads: 1 }),
+      );
+    } finally {
+      error.mockRestore();
+    }
     expect(fetch).toHaveBeenCalledTimes(1);
     await drain(f.run());
     expect(fetch.mock.calls.length).toBeGreaterThan(1);
@@ -558,9 +564,7 @@ describe("recovery without an operator", () => {
     expect(f.sns.send.mock.calls.at(-1)?.[0].input.Message).toContain(
       `"cursor":${String(before + 1)}`,
     );
-    expect(warn).toHaveBeenCalledWith(
-      "Unreadable Feed state dropped, starting over (event=feed_state_dropped)",
-    );
+    expect(warn).toHaveBeenCalledWith({ event: "feed_state_dropped" });
 
     warn.mockClear();
     later();
@@ -674,9 +678,7 @@ describe("recovery without an operator", () => {
       .map(([command]) => command)
       .find((c) => c instanceof PutObjectCommand && c.input.Key === historyKey(30000142));
     expect(put?.input).toMatchObject({ IfMatch: "bad" });
-    expect(warn.mock.calls).toEqual([
-      ["Unreadable Feed history rebuilt (event=feed_history_rebuilt, systemId=30000142)"],
-    ]);
+    expect(warn.mock.calls).toEqual([[{ event: "feed_history_rebuilt", systemId: 30000142 }]]);
   });
 });
 

@@ -566,7 +566,7 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
     if (file === "missing") {
       this.recordMiss(nowMs);
     } else if (file === "unreadable") {
-      console.warn("zKillboard feed: cannot read file " + String(sequence) + ", skipped");
+      console.warn({ event: "feed_file_skipped", sequence, backfill, reason: "unreadable" });
     } else {
       this.lastAnswerMs = nowMs;
       this.oldestMs = Math.min(this.oldestMs ?? file.publishedMs, file.publishedMs);

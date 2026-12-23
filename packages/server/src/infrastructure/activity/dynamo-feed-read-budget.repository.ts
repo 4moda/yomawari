@@ -60,7 +60,7 @@ export class DynamoFeedReadBudgetRepository implements FeedReadBudget {
       if (item.shape?.N !== "1") throw new Error("Unknown Feed read budget shape.");
       return stateSchema.parse(JSON.parse(item.body?.S ?? ""));
     } catch {
-      console.warn("Unreadable Feed read budget ignored (event=feed_read_budget_ignored)");
+      console.warn({ event: "feed_read_budget_ignored" });
       return null;
     }
   }
