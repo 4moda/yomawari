@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { JUMP_BRIDGES_MAX as SHARED_MAX } from "@yomawari/shared/jump-bridges";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import {
@@ -47,6 +47,7 @@ const graph = JumpGraph.build(
   ],
   [],
 );
+const graphs = { load: vi.fn(() => Promise.resolve(graph)) };
 
 function fakeRepo() {
   const map = new Map<OwnerId, JumpBridgeSet>();
@@ -67,13 +68,13 @@ describe("JumpBridgesUseCase", () => {
   });
 
   it("returns empty lists for an unsaved character", async () => {
-    const useCase = new JumpBridgesUseCase(fakeRepo().repo, graph);
+    const useCase = new JumpBridgesUseCase(fakeRepo().repo, graphs);
 
     expect(await useCase.getForCharacter(pilotA)).toEqual([]);
   });
 
-  it("validates, saves, enriches, and isolates jump bridges per character", async () => {
-    const useCase = new JumpBridgesUseCase(fakeRepo().repo, graph);
+  it("validates, saves, and isolates jump bridges per character", async () => {
+    const useCase = new JumpBridgesUseCase(fakeRepo().repo, graphs);
 
     const saved = await useCase.saveForCharacter(pilotA, [
       { from: delve, to: jita },
@@ -82,21 +83,34 @@ describe("JumpBridgesUseCase", () => {
 
     expect(saved).toEqual([
       {
-        from: { id: jita, name: "Jita", securityStatus: 0.945913, securityBand: "high" },
-        to: { id: perimeter, name: "Perimeter", securityStatus: 0.954729, securityBand: "high" },
+        from: jita,
+        to: perimeter,
+        kind: "jumpBridge",
       },
       {
-        from: { id: jita, name: "Jita", securityStatus: 0.945913, securityBand: "high" },
-        to: { id: delve, name: "1DQ1-A", securityStatus: -0.35, securityBand: "null" },
+        from: jita,
+        to: delve,
+        kind: "jumpBridge",
       },
     ]);
     expect(await useCase.getForCharacter(pilotA)).toEqual(saved);
     expect(await useCase.getForCharacter(pilotB)).toEqual([]);
   });
 
+  it("reads the saved bridges without the star map", async () => {
+    const { repo } = fakeRepo();
+    const saved = await new JumpBridgesUseCase(repo, graphs).saveForCharacter(pilotA, [
+      { from: jita, to: delve },
+    ]);
+    const load = vi.fn(() => Promise.reject(new Error("not needed")));
+
+    expect(await new JumpBridgesUseCase(repo, { load }).getForCharacter(pilotA)).toEqual(saved);
+    expect(load).not.toHaveBeenCalled();
+  });
+
   it("rejects invalid pairs without overwriting existing bridges", async () => {
     const { repo, map } = fakeRepo();
-    const useCase = new JumpBridgesUseCase(repo, graph);
+    const useCase = new JumpBridgesUseCase(repo, graphs);
     await useCase.saveForCharacter(pilotA, [{ from: jita, to: delve }], 100);
     const previous = map.get(ownerIdForCharacter(pilotA));
 
@@ -125,7 +139,7 @@ describe("JumpBridgesUseCase", () => {
 
   it("replaces an existing set when saving a verified empty set", async () => {
     const { repo, map } = fakeRepo();
-    const useCase = new JumpBridgesUseCase(repo, graph);
+    const useCase = new JumpBridgesUseCase(repo, graphs);
     await useCase.saveForCharacter(pilotA, [{ from: jita, to: delve }], 100);
 
     expect(await useCase.saveForCharacter(pilotA, [], 200)).toEqual([]);

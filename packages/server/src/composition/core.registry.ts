@@ -2,8 +2,10 @@ import {
   JUMP_BRIDGES_USECASE_TOKEN,
   JumpBridgesUseCase,
 } from "../application/cartography/jump-bridges.usecase";
-import { JUMP_GRAPH_TOKEN } from "../application/cartography/star-map.port";
-import type { StarMap } from "../infrastructure/cartography/star-map.loader";
+import {
+  JUMP_GRAPH_SOURCE_TOKEN,
+  type JumpGraphSource,
+} from "../application/cartography/star-map.port";
 import {
   JUMP_BRIDGE_CONTROLLER_TOKEN,
   JumpBridgeController,
@@ -107,7 +109,7 @@ import { EsiPilotClient } from "../infrastructure/pilot/esi-pilot.client";
 
 /** Runtime inputs shared across all storage/deployment environments. */
 export interface CoreInputs {
-  readonly starMap: StarMap;
+  readonly jumpGraphs: JumpGraphSource;
   readonly sso: EveSso | null;
   readonly webUrl: string;
   readonly version?: string;
@@ -119,7 +121,7 @@ export interface CoreInputs {
  */
 export function registerCore(container: Container, inputs: CoreInputs): void {
   // Cartography
-  container.register(JUMP_GRAPH_TOKEN, { useValue: inputs.starMap.graph });
+  container.register(JUMP_GRAPH_SOURCE_TOKEN, { useValue: inputs.jumpGraphs });
   container.register(JUMP_BRIDGES_USECASE_TOKEN, { useClass: JumpBridgesUseCase });
   container.register(ANSIBLEX_SOURCE_TOKEN, { useClass: EsiAnsiblexClient });
   container.register(ANSIBLEX_SOVEREIGNTY_SOURCE_TOKEN, {
@@ -196,7 +198,12 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
 
   // Game client — the systems it may target are the ones of the universe file.
   container.register(GAME_CLIENT_TOKEN, { useClass: EsiGameClient });
-  container.register(KNOWN_TARGETS_TOKEN, { useFactory: (c) => c.resolve(JUMP_GRAPH_TOKEN) });
+  container.register(KNOWN_TARGETS_TOKEN, {
+    useFactory: (c) => {
+      const graphs = c.resolve(JUMP_GRAPH_SOURCE_TOKEN);
+      return { has: async (systemId) => (await graphs.load()).has(systemId) };
+    },
+  });
   container.register(CONTROL_GAME_CLIENT_USECASE_TOKEN, { useClass: ControlGameClientUseCase });
   container.register(GAME_CLIENT_CONTROLLER_TOKEN, { useClass: GameClientController });
 

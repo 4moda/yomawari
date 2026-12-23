@@ -6,7 +6,6 @@ import { S3Client } from "@aws-sdk/client-s3";
 import { SSMClient } from "@aws-sdk/client-ssm";
 import { createAwsFileCookies } from "./infrastructure/identity/aws-file-cookies.client";
 import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import { bootstrapApiLambda, readWebOrigin } from "./aws-api-bootstrap";
 import {
   createAwsStorageRegistration,
@@ -14,10 +13,8 @@ import {
 } from "./composition/aws-storage.registry";
 import type { AwsHttpApiHandler } from "./handler/aws-http-api.handler";
 import { loadStarMap } from "./infrastructure/cartography/star-map.loader";
-import {
-  parseUniverseFile,
-  UniverseFileRepository,
-} from "./infrastructure/cartography/universe-file.repository";
+import { LazyJumpGraphLoader } from "./infrastructure/cartography/lazy-jump-graph.loader";
+import { parseUniverseFile } from "./infrastructure/cartography/universe-file.repository";
 import { CachedSovereigntyClient } from "./infrastructure/diplomacy/cached-sovereignty.client";
 import { parseSovereigntyFile } from "./infrastructure/diplomacy/sovereignty-file.loader";
 import {
@@ -103,23 +100,9 @@ async function initialize(env: Env, createClients: (region: string) => ApiAwsCli
   const account = sessionKeyArn.split(":")[4] ?? "";
   const files = new S3StaticDataRepository(phase, account, clients.s3);
   const begun = performance.now();
-  let mapRead = begun;
-  const [starMap, version] = await Promise.all([
-    readPublished(
-      files,
-      "universe.json",
-      (json) => {
-        mapRead = performance.now();
-        return loadStarMap(parseUniverseFile(json));
-      },
-      loadPackagedMap,
-    ),
-    loadRelease(),
-  ]);
-  const mapBuilt = performance.now();
   const handler = await bootstrapApiLambda(env, {
-    starMap,
-    version,
+    jumpGraphs: createJumpGraphSource(files),
+    version: await loadRelease(),
     registerStorage,
     readEveClientSecret,
     ansiblexSovereignty: (esi) =>
@@ -131,12 +114,38 @@ async function initialize(env: Env, createClients: (region: string) => ApiAwsCli
     socketIndex: clients.dynamo,
     fileCookies: createAwsFileCookies({ phase, webOrigin }, clients.ssm),
   });
-  // Where the first request's wait goes: reading the map, building it, and everything after.
-  const ms = (from: number, to: number) => String(Math.round(to - from));
-  console.info(
-    `API started (event=api_started, mapReadMs=${ms(begun, mapRead)}, mapBuildMs=${ms(mapRead, mapBuilt)}, restMs=${ms(mapBuilt, performance.now())})`,
-  );
+  console.info(`API started (event=api_started, durationMs=${elapsedMs(begun)})`);
   return handler;
+}
+
+/** The published star map, or the packaged one when that cannot be used. Read on the first use. */
+export function createJumpGraphSource(
+  files: Pick<S3StaticDataRepository, "read">,
+): LazyJumpGraphLoader {
+  return new LazyJumpGraphLoader(async () => {
+    const begun = performance.now();
+    let read = begun;
+    const build = (json: unknown) => {
+      read = performance.now();
+      return loadStarMap(parseUniverseFile(json)).graph;
+    };
+    const graph = await readPublished(files, "universe.json", build, async () => {
+      try {
+        const packaged = new URL("./universe.json", import.meta.url);
+        return build(JSON.parse(await readFile(packaged, "utf8")));
+      } catch {
+        throw new Error("Unable to load the packaged API universe.");
+      }
+    });
+    console.info(
+      `Star map loaded (event=star_map_loaded, readMs=${elapsedMs(begun, read)}, buildMs=${elapsedMs(read)})`,
+    );
+    return graph;
+  });
+}
+
+function elapsedMs(from: number, to = performance.now()): string {
+  return String(Math.round(to - from));
 }
 
 function required(env: Env, key: string): string {
@@ -152,16 +161,6 @@ function awsClients(region: string): ApiAwsClients {
     s3: new S3Client({ region }),
     ssm: new SSMClient({ region }),
   };
-}
-
-async function loadPackagedMap() {
-  try {
-    return await new UniverseFileRepository(
-      fileURLToPath(new URL("./universe.json", import.meta.url)),
-    ).load();
-  } catch {
-    throw new Error("Unable to load the packaged API universe.");
-  }
 }
 
 async function loadRelease(): Promise<string> {

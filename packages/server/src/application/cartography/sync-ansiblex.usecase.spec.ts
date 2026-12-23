@@ -45,6 +45,7 @@ const graph = JumpGraph.build(
   ],
   [],
 );
+const graphs = { load: vi.fn(() => Promise.resolve(graph)) };
 
 const pilot = toCharacterId(90000001);
 const other = toCharacterId(90000002);
@@ -68,7 +69,7 @@ function makeStore() {
 describe("SyncAnsiblexUseCase", () => {
   it("fetches, deduplicates reciprocal structures, checks auth, and saves for the owner only", async () => {
     const { repo, put, saved } = makeStore();
-    const bridges = new JumpBridgesUseCase(repo, graph);
+    const bridges = new JumpBridgesUseCase(repo, graphs);
     await bridges.saveForCharacter(other, [{ from: jita, to: delve }], 100);
     const otherBefore = saved.get(ownerIdForCharacter(other));
 
@@ -76,14 +77,15 @@ describe("SyncAnsiblexUseCase", () => {
       .fn<AnsiblexSource["find"]>()
       .mockResolvedValue([valid, { systemId: perimeter, name: "Perimeter » 1DQ1-A" }]);
     const stillAuthenticated = vi.fn(() => Promise.resolve(true));
-    const useCase = new SyncAnsiblexUseCase({ find }, bridges, graph);
+    const useCase = new SyncAnsiblexUseCase({ find }, bridges, graphs);
 
     const result = await useCase.sync(pilot, "synthetic-token", stillAuthenticated, () => 250);
 
     expect(result).toEqual([
       {
-        from: { id: perimeter, name: "Perimeter", securityStatus: 0.954729, securityBand: "high" },
-        to: { id: delve, name: "1DQ1-A", securityStatus: -0.35, securityBand: "null" },
+        from: perimeter,
+        to: delve,
+        kind: "jumpBridge",
       },
     ]);
     expect(saved.get(ownerIdForCharacter(pilot))).toEqual({
@@ -99,11 +101,11 @@ describe("SyncAnsiblexUseCase", () => {
 
   it("distinguishes sync reverse-pair deduplication from manual duplicate rejection", async () => {
     const { repo, saved } = makeStore();
-    const bridges = new JumpBridgesUseCase(repo, graph);
+    const bridges = new JumpBridgesUseCase(repo, graphs);
     const find = vi
       .fn<AnsiblexSource["find"]>()
       .mockResolvedValue([valid, { systemId: perimeter, name: "Perimeter » 1DQ1-A" }]);
-    const useCase = new SyncAnsiblexUseCase({ find }, bridges, graph);
+    const useCase = new SyncAnsiblexUseCase({ find }, bridges, graphs);
 
     await useCase.sync(pilot, "synthetic-token", active, () => 100);
     const synced = saved.get(ownerIdForCharacter(pilot));
@@ -120,12 +122,12 @@ describe("SyncAnsiblexUseCase", () => {
 
   it("saves a verified empty result and replaces the previous set", async () => {
     const { repo, put, saved } = makeStore();
-    const bridges = new JumpBridgesUseCase(repo, graph);
+    const bridges = new JumpBridgesUseCase(repo, graphs);
     await bridges.saveForCharacter(pilot, [{ from: jita, to: delve }], 100);
     put.mockClear();
 
     const find = vi.fn<AnsiblexSource["find"]>().mockResolvedValue([]);
-    const useCase = new SyncAnsiblexUseCase({ find }, bridges, graph);
+    const useCase = new SyncAnsiblexUseCase({ find }, bridges, graphs);
 
     const result = await useCase.sync(pilot, "synthetic-token", active, () => 200);
 
@@ -176,14 +178,14 @@ describe("SyncAnsiblexUseCase", () => {
     "preserves the previous set when any candidate fails (%s)",
     async (_label, structures, errorType, checksAuth) => {
       const { repo, put, saved } = makeStore();
-      const bridges = new JumpBridgesUseCase(repo, graph);
+      const bridges = new JumpBridgesUseCase(repo, graphs);
       await bridges.saveForCharacter(pilot, [{ from: jita, to: delve }], 100);
       const previous = saved.get(ownerIdForCharacter(pilot));
       put.mockClear();
 
       const find = vi.fn<AnsiblexSource["find"]>().mockResolvedValue(structures);
       const stillAuthenticated = vi.fn(active);
-      const useCase = new SyncAnsiblexUseCase({ find }, bridges, graph);
+      const useCase = new SyncAnsiblexUseCase({ find }, bridges, graphs);
 
       await expect(
         useCase.sync(pilot, "synthetic-token", stillAuthenticated, () => 200),
@@ -200,14 +202,14 @@ describe("SyncAnsiblexUseCase", () => {
 
   it("preserves the previous set when the source fails", async () => {
     const { repo, put, saved } = makeStore();
-    const bridges = new JumpBridgesUseCase(repo, graph);
+    const bridges = new JumpBridgesUseCase(repo, graphs);
     await bridges.saveForCharacter(pilot, [{ from: jita, to: delve }], 100);
     const previous = saved.get(ownerIdForCharacter(pilot));
     put.mockClear();
 
     const find = vi.fn<AnsiblexSource["find"]>().mockRejectedValue(new Error("upstream failure"));
     const stillAuthenticated = vi.fn(active);
-    const useCase = new SyncAnsiblexUseCase({ find }, bridges, graph);
+    const useCase = new SyncAnsiblexUseCase({ find }, bridges, graphs);
 
     await expect(
       useCase.sync(pilot, "synthetic-token", stillAuthenticated, () => 200),
@@ -219,7 +221,7 @@ describe("SyncAnsiblexUseCase", () => {
 
   it("does not save when the session ends during sync, including for a valid empty result", async () => {
     const { repo, put, saved } = makeStore();
-    const bridges = new JumpBridgesUseCase(repo, graph);
+    const bridges = new JumpBridgesUseCase(repo, graphs);
     await bridges.saveForCharacter(pilot, [{ from: jita, to: delve }], 100);
     const previous = saved.get(ownerIdForCharacter(pilot));
     put.mockClear();
@@ -228,7 +230,7 @@ describe("SyncAnsiblexUseCase", () => {
       .fn<AnsiblexSource["find"]>()
       .mockResolvedValueOnce([valid])
       .mockResolvedValueOnce([]);
-    const useCase = new SyncAnsiblexUseCase({ find }, bridges, graph);
+    const useCase = new SyncAnsiblexUseCase({ find }, bridges, graphs);
 
     expect(
       await useCase.sync(

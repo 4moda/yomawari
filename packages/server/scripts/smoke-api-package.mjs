@@ -53,9 +53,8 @@ assert.deepEqual(files, [
   "universe.json",
 ]);
 const release = (await readFile(join(unpackedPath, "release.txt"), "utf8")).trim();
-const { handler, createApiLambdaHandler, fanout, websocketHandler } = await import(
-  pathToFileURL(join(unpackedPath, "index.mjs")).href
-);
+const { handler, createApiLambdaHandler, createJumpGraphSource, fanout, websocketHandler } =
+  await import(pathToFileURL(join(unpackedPath, "index.mjs")).href);
 assert.equal(typeof handler, "function");
 assert.equal(typeof fanout, "function", "API bundle is missing the fanout export.");
 const originProof = "synthetic-origin-proof".padEnd(48, "x");
@@ -87,6 +86,7 @@ const expiresAt = new Date(Date.now() + 300_000);
 let starts = 0;
 let lookups = 0;
 let reads = 0;
+let s3Reads = 0;
 const invoke = createApiLambdaHandler(
   env,
   (region) => {
@@ -135,8 +135,12 @@ const invoke = createApiLambdaHandler(
           });
         },
       },
-      // The cold start then uses the packaged universe.
-      s3: { send: () => Promise.reject(new Error("Synthetic S3 failure.")) },
+      s3: {
+        send() {
+          s3Reads += 1;
+          return Promise.reject(new Error("Synthetic S3 failure."));
+        },
+      },
       kms: { send: () => assert.fail("Metadata-only session reads must never call KMS.") },
     };
   },
@@ -193,6 +197,12 @@ assert.equal(JSON.parse(session.body).session?.characterName, "Synthetic Pilot")
 assert.equal(JSON.parse(session.body).acceptedTermsVersion, null);
 assert.equal(reads, 2);
 assert.equal(lookups, 2);
+assert.equal(s3Reads, 0, "The star map must not be read before it is needed.");
+// Without S3, the star map comes from the package.
+const graph = await createJumpGraphSource({
+  read: () => Promise.reject(new Error("Synthetic S3 failure.")),
+}).load();
+assert.ok(graph.has(30000142));
 if (codeSha256 !== undefined) {
   assert.equal(await archiveChecksum(), codeSha256, "API ZIP changed during smoke.");
   // Base64 SHA-256 of the ZIP bytes, as expected by CloudFormation CodeSha256.

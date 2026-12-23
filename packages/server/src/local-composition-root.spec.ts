@@ -181,7 +181,7 @@ function setup(
         : [],
     stargates: [],
   });
-  const container = createApiContainer(starMap, options);
+  const container = createApiContainer({ load: () => Promise.resolve(starMap.graph) }, options);
   const feed = openLocalFeed(container, null);
   cleanups.push(() => {
     feed.state.close();

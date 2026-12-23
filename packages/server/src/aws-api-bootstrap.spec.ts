@@ -66,7 +66,7 @@ const starMap = loadStarMap({
 
 function testDependencies() {
   return {
-    starMap,
+    jumpGraphs: { load: vi.fn(() => Promise.resolve(starMap.graph)) },
     socketIndex: { send: vi.fn<SocketIndexDynamo["send"]>() },
     readEveClientSecret: vi.fn<ApiLambdaDependencies["readEveClientSecret"]>(() =>
       Promise.resolve("synthetic-client-secret"),
@@ -259,6 +259,7 @@ describe("bootstrapApiLambda", () => {
     const dev = await cloud("dev");
     const prd = await cloud("prd");
     expect(dynamo).not.toHaveBeenCalled();
+    expect(deps.jumpGraphs.load).not.toHaveBeenCalled();
     expect(kms).not.toHaveBeenCalled();
 
     const devCookies = [await loginCookieFor(dev)];
