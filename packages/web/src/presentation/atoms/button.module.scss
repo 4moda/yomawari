@@ -53,8 +53,9 @@
     background-color: transparent;
   }
 
-  &[aria-expanded="true"] {
-    background-color: var(--color-raised);
+  // Not raised: its text may be in the friends' color, which would be too faint there.
+  &:hover {
+    background-color: var(--color-surface);
   }
 }
 
