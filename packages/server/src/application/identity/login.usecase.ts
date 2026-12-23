@@ -1,3 +1,4 @@
+import { log } from "../../utils/logger";
 import { createToken } from "../../di/token";
 import { ownerIdForCharacter } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import {
@@ -137,7 +138,7 @@ export class LoginUseCase {
       await this.ownedData?.extend(ownerIdForCharacter(session.characterId));
     } catch {
       // The next login tries again, long before the data expires.
-      console.warn("Saved data expiry not extended (event=owned_data_extend_failed)");
+      log.warn({ event: "owned_data_extend_failed" });
     }
     return { kind: "loggedIn", secret, session };
   }

@@ -85,9 +85,10 @@ describe("GetViewerRelationsUseCase", () => {
 
     expect(relations.personalized).toBe(false);
     expect([corpMate, blue].map((p) => relations.relationOf(p))).toEqual(["friendly", "neutral"]);
-    expect(warn).toHaveBeenCalledWith(
-      "Could not load diplomacy contacts for character 91000001: Contacts source failed",
-    );
+    expect(warn).toHaveBeenCalledWith({
+      event: "diplomacy_contacts_unavailable",
+      reason: "source_failed",
+    });
   });
 
   it("discards partial contacts and keeps own corporation friendly when personal contacts are forbidden", async () => {
@@ -119,9 +120,10 @@ describe("GetViewerRelationsUseCase", () => {
       "neutral",
       "neutral",
     ]);
-    expect(warn).toHaveBeenCalledWith(
-      "Could not load diplomacy contacts for character 91000001: Personal contacts were forbidden",
-    );
+    expect(warn).toHaveBeenCalledWith({
+      event: "diplomacy_contacts_unavailable",
+      reason: "personal_contacts_forbidden",
+    });
   });
 
   it("adopts available contacts and stays personalized when only corporation/alliance contacts are forbidden", async () => {

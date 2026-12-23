@@ -16,6 +16,7 @@
 | `presentation` | server: controller（入力を確かめ、ユースケースを呼び、出力を整える。HTTP を知らない）。web: ページ、テンプレート、コンポーネント、hook、スタイル | `application`、`domain`、`contracts` |
 | `handler`（server だけ） | ルーティングの表（`*.routes.ts`、Hono を知らない）と、実行環境ごとの入口（`*.handler.ts`） | `presentation` |
 
+- server の診断ログは共通の `utils/logger.ts` を使います。application、infrastructure、presentation から参照できる例外はこのファイルだけです。domain からは参照しません。
 - server のフォルダはレイヤーが先で、その下がコンテキストです（`src/<レイヤー>/<コンテキスト>/`、[ADR 0017](adr/0017-server-layer-first-folders.md)）。レイヤーのフォルダの直下にはファイルを置きません。
 - 共通のドメインは `packages/shared/src/domain/<コンテキスト名>/`、API・メッセージ・静的ファイルの型と定数は `packages/shared/src/contracts/` に置きます。契約からドメインは参照できますが、逆はできません。どちらもアプリ・Node・npm に依存しません（[ADR 0030](adr/0030-shared-onion-layers.md)）。
 - コンテキストは、ほかのコンテキストの `domain`・`application`・`infrastructure` を読み込みません。共通の値は `shared-kernel` に置き、`shared-kernel` からはコンテキストを読み込みません。例外は、組み立ての `composition/` と ESI の共通の定数だけです。

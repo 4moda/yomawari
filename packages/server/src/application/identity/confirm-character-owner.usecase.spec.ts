@@ -23,7 +23,7 @@ function setup(known?: string) {
 const logged = vi.fn<(...args: unknown[]) => void>();
 beforeEach(() => {
   logged.mockClear();
-  vi.spyOn(console, "log").mockImplementation(logged);
+  vi.spyOn(console, "info").mockImplementation(logged);
   vi.spyOn(console, "warn").mockImplementation(logged);
 });
 afterEach(() => {
@@ -50,9 +50,7 @@ it("deletes nothing and keeps the record when EVE gives no hash", async () => {
   await use.confirm(character, undefined);
   expect(hashes.get(ownerId)).toBe("hash-a");
   expect(deleteAllOf).not.toHaveBeenCalled();
-  expect(logged).toHaveBeenCalledExactlyOnceWith(
-    "EVE SSO gave no owner hash (event=owner_hash_missing)",
-  );
+  expect(logged).toHaveBeenCalledExactlyOnceWith({ event: "owner_hash_missing" });
 });
 
 it("deletes the previous owner's data before recording the new one, again after a failure", async () => {

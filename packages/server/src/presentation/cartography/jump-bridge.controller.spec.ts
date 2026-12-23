@@ -169,7 +169,7 @@ describe("Ansiblex sync", () => {
   });
 
   it("keeps the previous set on invalid data or an ended session, including a late zero", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const find = vi
       .fn<AnsiblexSource["find"]>()
       .mockRejectedValueOnce(new Error("secret upstream error"))
@@ -184,7 +184,7 @@ describe("Ansiblex sync", () => {
       });
       expect(await controller.get(pilot)).toEqual({ ...previous, syncDue: true });
     }
-    expect(warn.mock.calls.flat().join()).not.toContain("secret");
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("secret");
     expect(await controller.sync(pilot, esi, () => Promise.resolve(false))).toMatchObject({
       error: { code: "unauthorized" },
     });
@@ -192,7 +192,7 @@ describe("Ansiblex sync", () => {
   });
 
   it("asks for a new sync an hour after the last success, whatever failed since", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
     const find = vi
       .fn<AnsiblexSource["find"]>()
       .mockResolvedValueOnce([valid])
@@ -209,7 +209,7 @@ describe("Ansiblex sync", () => {
   });
 
   it("logs one line with the failed step, whether reading or saving failed", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const find = vi
       .fn<AnsiblexSource["find"]>()
       .mockRejectedValueOnce(new AnsiblexSourceError("sovereignty", "http_404"))
@@ -223,10 +223,8 @@ describe("Ansiblex sync", () => {
     await controller.sync(pilot, esi, active);
     await controller.sync(pilot, esi, active);
     expect(warn.mock.calls).toEqual([
-      ["Ansiblex sync failed (event=ansiblex_sync_failed, stage=sovereignty, reason=http_404)"],
-      [
-        "Ansiblex sync failed (event=ansiblex_sync_failed, stage=resolve_or_save, reason=RangeError)",
-      ],
+      [{ event: "ansiblex_sync_failed", stage: "sovereignty", reason: "http_404" }],
+      [{ event: "ansiblex_sync_failed", stage: "resolve_or_save", reason: "unexpected" }],
     ]);
   });
 });

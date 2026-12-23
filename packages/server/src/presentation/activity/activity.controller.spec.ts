@@ -64,7 +64,7 @@ describe("ActivityController", () => {
   });
 
   it("returns unavailable when the ESI activity source fails", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const controller = makeController({
       fetchSystemActivity: () => Promise.reject(new Error("ESI answered 503")),
     });
@@ -76,6 +76,7 @@ describe("ActivityController", () => {
       },
     });
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls.flat().join(" ")).toContain("ESI answered 503");
+    expect(warn).toHaveBeenCalledWith({ event: "system_activity_unavailable" });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("ESI answered 503");
   });
 });

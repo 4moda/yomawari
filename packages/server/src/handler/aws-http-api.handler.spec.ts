@@ -479,6 +479,7 @@ describe("createAwsHttpApiHandler", () => {
   });
   it("correlates an HTTP failure through the Lambda adapter using Gateway context, not a caller header", async () => {
     const warn = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => undefined);
     const unavailable = createAwsHttpApiHandler(
       createHttpHandler(
         [
@@ -502,6 +503,7 @@ describe("createAwsHttpApiHandler", () => {
       }),
     );
     expect(result.statusCode).toBe(503);
+    expect(debug).not.toHaveBeenCalled();
     expect(warn.mock.calls).toEqual([
       [
         {
@@ -509,6 +511,43 @@ describe("createAwsHttpApiHandler", () => {
           method: "GET",
           route: "/api/items/:id",
           status: 503,
+          apiGatewayRequestId: "req-1",
+        },
+      ],
+    ]);
+  });
+  it("logs a single safe DEBUG result only for the cloud API", async () => {
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => undefined);
+    const app = createHttpHandler(
+      [
+        {
+          method: "GET",
+          path: "/api/items/:id",
+          access: "public",
+          responses: [200],
+          handle: answer({ status: 200, body: { secret: "SENTINEL_BODY" } }),
+        },
+      ],
+      { webOrigin: WEB },
+    );
+    await app.request("/api/items/SENTINEL_LOCAL");
+    expect(debug).not.toHaveBeenCalled();
+    const result = await createAwsHttpApiHandler(app)(
+      gatewayEvent({
+        rawPath: "/api/items/SENTINEL_PILOT",
+        rawQueryString: "state=SENTINEL_QUERY",
+        headers: { "x-amzn-requestid": "SENTINEL_CLIENT_OVERRIDE" },
+        cookies: ["session=SENTINEL_COOKIE"],
+      }),
+    );
+    expect(result.statusCode).toBe(200);
+    expect(debug.mock.calls).toEqual([
+      [
+        {
+          event: "http_response",
+          method: "GET",
+          route: "/api/items/:id",
+          status: 200,
           apiGatewayRequestId: "req-1",
         },
       ],

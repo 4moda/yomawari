@@ -1053,9 +1053,7 @@ describe("EsiTokenUseCase", () => {
     expect(await useCase.getAccessToken(SESSION_ID)).toBeNull();
     expect(warn).toHaveBeenCalledTimes(1);
     const args = warn.mock.calls[0] ?? [];
-    expect(args).toEqual([
-      "EVE SSO refresh token rejected (event=esi_token_refresh_rejected, reason=invalid_grant, characterId=90000001)",
-    ]);
+    expect(args).toEqual([{ event: "esi_token_refresh_rejected", reason: "invalid_grant" }]);
     for (const arg of args) {
       expect(arg).not.toBeInstanceOf(Error);
     }

@@ -1,3 +1,4 @@
+import { log } from "../../utils/logger";
 import { apiError, type ApiErrorResponse } from "@yomawari/shared/api-error";
 import type { SessionEndHooks } from "../../application/identity/delete-saved-data.usecase";
 import { AUTH_FAILED_QUERY, type AuthMeResponse, type EventStream } from "@yomawari/shared/auth";
@@ -123,17 +124,19 @@ export class AuthController {
           : {}),
       });
     } catch {
-      console.error("EVE SSO login failed (event=sso_login_failed, reason=session_save_failed)");
+      log.error({ event: "sso_login_failed", reason: "session_save_failed" });
       return failed;
     }
     if (result.kind === "failed") {
       // Only allowlisted OAuth 2.0 callback error codes may be logged; never trust arbitrary query input.
       const oauthError = query["error"];
-      const ccp =
-        oauthError !== undefined && ALLOWED_OAUTH_CALLBACK_ERRORS.has(oauthError)
-          ? `, oauth_error=${oauthError}`
-          : "";
-      console.warn(`EVE SSO login failed (event=sso_login_failed, reason=${result.reason}${ccp})`);
+      log.warn({
+        event: "sso_login_failed",
+        reason: result.reason,
+        ...(oauthError !== undefined && ALLOWED_OAUTH_CALLBACK_ERRORS.has(oauthError)
+          ? { oauthError }
+          : {}),
+      });
       return failed;
     }
     logLogin(result.session);
@@ -172,10 +175,7 @@ export class AuthController {
       const token = await this.esiTokens.getAccessToken(session.id);
       return { token, clearSession: false };
     } catch {
-      // Never log raw error objects/messages or tokens; only fixed reason and character id.
-      console.warn(
-        `EVE SSO access token refresh failed (event=esi_token_refresh_failed, reason=refresh_failed, characterId=${String(session.characterId)})`,
-      );
+      log.warn({ event: "esi_token_refresh_failed", reason: "refresh_failed" });
       return { token: null, clearSession: false, refreshFailed: true };
     }
   }
@@ -239,13 +239,13 @@ export function pendingLogin(cookie: string | undefined): PendingLogin | null {
   return { state, codeVerifier };
 }
 
-/** What CCP granted, for the server log: no tokens, no secrets. */
+/** Record the successful grant without identifiers or token values. */
 function logLogin(session: Session): void {
-  const scopes = session.scopes.length === 0 ? "none" : session.scopes.join(" ");
-  const refresh = session.refreshToken === null ? "no" : "yes";
-  console.log(
-    `EVE SSO login: character ${String(session.characterId)}, scopes: ${scopes}, refresh token: ${refresh}`,
-  );
+  log.info({
+    event: "sso_login_succeeded",
+    scopeCount: session.scopes.length,
+    hasRefreshToken: session.refreshToken !== null,
+  });
 }
 
 /** Standard OAuth 2.0 authorization callback error codes (RFC 6749 §4.1.2.1). */

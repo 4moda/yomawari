@@ -1,3 +1,4 @@
+import { log } from "../../utils/logger";
 import type { ActivityFile } from "@yomawari/shared/activity";
 import { apiError, type ApiErrorResponse } from "@yomawari/shared/api-error";
 import { inject } from "../../di/inject";
@@ -19,15 +20,11 @@ export class ActivityController {
   async file(): Promise<ActivityFile | ApiErrorResponse> {
     try {
       return await this.getSystemActivity.execute();
-    } catch (error) {
-      console.warn(`Could not load system activity: ${messageOf(error)}`);
+    } catch {
+      log.error({ event: "system_activity_unavailable" });
       return apiError("unavailable", "System activity data is temporarily unavailable");
     }
   }
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 export const ACTIVITY_CONTROLLER_TOKEN = createToken<ActivityController>(

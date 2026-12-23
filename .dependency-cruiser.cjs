@@ -142,12 +142,16 @@ module.exports = {
     },
     {
       name: "server-application-inward",
-      comment: "application imports only application, domain, shared-kernel and di.",
+      comment:
+        "application imports only application, domain, shared-kernel, di and the diagnostic logger.",
       severity: "error",
       from: { path: "^packages/server/src/application/" },
       to: {
         path: "^packages/server/src/",
-        pathNot: "^packages/server/src/(di|application)/",
+        pathNot: [
+          "^packages/server/src/(di|application)/",
+          "^packages/server/src/utils/logger[.]ts$",
+        ],
       },
     },
     {

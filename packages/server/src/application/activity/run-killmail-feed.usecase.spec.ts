@@ -262,7 +262,10 @@ describe("RunKillmailFeed", () => {
     );
     await expect(unsavedFeed.step()).rejects.toMatchObject({ kind: "rateLimited" });
     expect(unsavedFeed.blockedUntil()).toEqual(new Date(now + 24 * 60 * 60 * 1000));
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("disk full"));
+    expect(warn).toHaveBeenCalledWith({
+      event: "feed_block_save_failed",
+      retryAt: new Date(now + 24 * 60 * 60 * 1000).toISOString(),
+    });
     warn.mockRestore();
   });
 

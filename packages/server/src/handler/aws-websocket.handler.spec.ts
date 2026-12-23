@@ -136,4 +136,30 @@ describe("AWS WebSocket lifecycle admission", () => {
       statusCode: 403,
     });
   });
+  it("logs only safe DEBUG metadata for completed gateway lifecycle events", async () => {
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => undefined);
+    const f = fixture();
+    expect(await f.handler(f.event)).toMatchObject({ statusCode: 200 });
+    expect(
+      await f.handler({
+        requestContext: {
+          ...f.event.requestContext,
+          requestId: "disconnect-request=",
+          eventType: "DISCONNECT",
+          routeKey: "$disconnect",
+        },
+      }),
+    ).toMatchObject({ statusCode: 200 });
+    expect(debug.mock.calls).toEqual([
+      [{ event: "websocket_connected", status: 200, apiGatewayRequestId: "gateway-request=" }],
+      [
+        {
+          event: "websocket_disconnected",
+          status: 200,
+          apiGatewayRequestId: "disconnect-request=",
+        },
+      ],
+    ]);
+    debug.mockRestore();
+  });
 });

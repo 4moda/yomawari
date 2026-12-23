@@ -1,4 +1,4 @@
-import { log } from "../utils/logger";
+import { isGatewayRequest, log } from "../utils/logger";
 import { Hono, type Context } from "hono";
 import { compress } from "hono/compress";
 import { getCookie, setCookie } from "hono/cookie";
@@ -23,6 +23,17 @@ const MAX_BODY_BYTES = 64 * 1024;
  */
 export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHandlerOptions): Hono {
   const app = new Hono();
+  app.use(async (c, next) => {
+    await next();
+    if (isGatewayRequest() && c.res.status < 500) {
+      log.debug({
+        event: "http_response",
+        method: ALLOWED_LOG_METHODS.has(c.req.method) ? c.req.method : "UNKNOWN",
+        route: routePath(c, -1) || "unmatched",
+        status: c.res.status,
+      });
+    }
+  });
   // Cross-site request forgery: a request that can change something (any method but GET, HEAD,
   // OPTIONS; any content type) is refused when the browser says it comes from another origin.
   // On localhost every port is the same site, so SameSite=Lax alone is not enough. Browsers send

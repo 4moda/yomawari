@@ -1,3 +1,4 @@
+import { log } from "../../utils/logger";
 import { GetItemCommand, PutItemCommand } from "@aws-sdk/client-dynamodb";
 import { z } from "zod";
 import {
@@ -58,7 +59,7 @@ export class DynamoFeedCheckpointRepository implements FeedCheckpointStore {
       if (Item.shape?.N !== "1") throw new Error("Unknown Feed checkpoint shape.");
       return { ...body.parse(JSON.parse(Item.body?.S ?? "")), revision: current };
     } catch {
-      console.warn({ event: "feed_checkpoint_ignored" });
+      log.warn({ event: "feed_checkpoint_ignored" });
       return { generation: null, pending: null, revision: current };
     }
   }

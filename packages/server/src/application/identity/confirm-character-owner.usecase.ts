@@ -1,3 +1,4 @@
+import { log } from "../../utils/logger";
 import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { ownerIdForCharacter } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import type { CharacterOwnerRepository } from "./character-owner-repository.port";
@@ -18,7 +19,7 @@ export class ConfirmCharacterOwnerUseCase {
   ): Promise<void> {
     if (ownerHash === undefined) {
       // Not a sign of a transfer, so nothing is deleted, and what is recorded stays.
-      console.warn("EVE SSO gave no owner hash (event=owner_hash_missing)");
+      log.warn({ event: "owner_hash_missing" });
       return;
     }
     const ownerId = ownerIdForCharacter(characterId);
@@ -26,7 +27,7 @@ export class ConfirmCharacterOwnerUseCase {
     // None is known at the first login, and for data saved before this check existed.
     if (known !== null && known !== ownerHash) {
       await this.savedData.deleteAllOf(characterId, hooks);
-      console.log("Saved data of a previous owner deleted (event=character_owner_changed)");
+      log.info({ event: "character_owner_changed" });
     }
     // Only now: as long as the old hash is there, a deletion that failed halfway runs again.
     await this.owners.put(ownerId, ownerHash);

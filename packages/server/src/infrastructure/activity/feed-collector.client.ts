@@ -1,3 +1,4 @@
+import { log } from "../../utils/logger";
 import { randomUUID } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { z } from "zod";
@@ -78,7 +79,7 @@ export async function collectFeed(deps: FeedDependencies, context: FeedContext) 
       if (!(error instanceof UnreadableFeedGeneration)) throw error;
       if (!(await publication.discard(error.generation))) throw error;
       generation = null;
-      console.warn({ event: "feed_state_dropped" });
+      log.warn({ event: "feed_state_dropped" });
     }
     // Open pages ignore kills numbered below the published file, so numbering goes on from there.
     state ??= new CloudFeedStateRepository(await deps.objects.readPublishedCursor());
@@ -186,9 +187,9 @@ export async function collectFeed(deps: FeedDependencies, context: FeedContext) 
       backoffSkipped: actualReads === 0 && blockedUntilMs > invocationStartedAt,
       retryAt: blockedUntilMs > now ? new Date(blockedUntilMs).toISOString() : null,
     };
-    if (record.status === "failed") console.error(record);
-    else if (record.backoffSkipped) console.warn(record);
-    else console.info(record);
+    if (record.status === "failed") log.error(record);
+    else if (record.backoffSkipped) log.warn(record);
+    else log.info(record);
   }
 }
 
