@@ -1,5 +1,8 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "../atoms/button.component";
+import { Heading } from "../atoms/heading.component";
+import { Text } from "../atoms/text.component";
 import { useAuth } from "../providers/auth-api.provider";
 import { useIntelLogs } from "../providers/intel-logs.provider";
 import styles from "./delete-saved-data.module.scss";
@@ -39,47 +42,47 @@ export function DeleteSavedData({ onDeleted }: { readonly onDeleted: () => void 
 
   return (
     <section className={styles.section}>
-      <h3 className={styles.heading}>{t("savedData.heading")}</h3>
-      <p className={styles.help}>{t("savedData.help")}</p>
+      <Heading as="h3" size="group">
+        {t("savedData.heading")}
+      </Heading>
+      <Text size="medium" tone="muted">
+        {t("savedData.help")}
+      </Text>
       {step === "idle" ? (
-        <button
-          type="button"
-          className={styles.button}
+        <Button
+          variant="danger"
           onClick={() => {
             setStep("confirm");
           }}
         >
           {t("savedData.delete")}
-        </button>
+        </Button>
       ) : (
         <>
-          <p className={styles.question}>{t("savedData.confirm")}</p>
+          <Text>{t("savedData.confirm")}</Text>
           <div className={styles.row}>
             {/* Takes the focus from the button it replaces; deleting needs a deliberate move. */}
-            <button
-              type="button"
+            <Button
               autoFocus
-              className={styles.button}
               disabled={step === "deleting"}
               onClick={() => {
                 setStep("idle");
               }}
             >
               {t("savedData.cancel")}
-            </button>
-            <button
-              type="button"
-              className={styles.danger}
+            </Button>
+            <Button
+              variant="danger"
               aria-disabled={step === "deleting"}
               onClick={() => void remove()}
             >
               {step === "deleting" ? t("savedData.deleting") : t("savedData.confirmDelete")}
-            </button>
+            </Button>
           </div>
           {step === "failed" && (
-            <p role="alert" className={styles.error}>
+            <Text role="alert" tone="danger">
               {t("savedData.failed")}
-            </p>
+            </Text>
           )}
         </>
       )}

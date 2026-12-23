@@ -1,0 +1,20 @@
+// Text sizes and weight, spacing, corners and heights: everything shared that is not a color
+// (those are in themes/). Text sizes are in rem, so they follow the browser's setting.
+@mixin sizes {
+  --font-size-small: 0.75rem; // 12px: extra facts
+  --font-size-medium: 0.8125rem; // 13px: lists and help
+  --font-size-body: 0.875rem; // 14px
+  --font-size-heading: 1rem; // 16px
+  --font-size-title: 1.25rem; // 20px
+  --font-weight-strong: 600;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --radius: 4px;
+  --radius-large: 8px;
+
+  // Buttons and fields.
+  --control-height: 32px;
+}

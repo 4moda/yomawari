@@ -215,13 +215,13 @@ ls:
     .provider.spec.tsx: kebab-case
     .module.scss: kebab-case
 
-  # Global styles: only global.scss here, and only theme partials (_dark.scss) in themes/.
+  # Global styles: only global.scss and _sizes.scss here, and only theme partials (_dark.scss) in themes/.
   "packages/web/src/presentation/styles":
     .dir: regex:(styles|themes)
     .*: exists:0
     .*.*: exists:0
     .*.*.*: exists:0
-    .scss: regex:global
+    .scss: regex:(global|_sizes)
 
   "packages/web/src/presentation/styles/themes/**":
     .dir: regex:themes

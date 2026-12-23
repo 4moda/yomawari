@@ -1,6 +1,10 @@
 import { INTEL_CHANNEL_MAX_LENGTH, INTEL_CHANNELS_MAX } from "@yomawari/shared/settings";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "../atoms/button.component";
+import { Input } from "../atoms/field.component";
+import { Heading } from "../atoms/heading.component";
+import { Text } from "../atoms/text.component";
 import styles from "./intel-channel-list.module.scss";
 
 const CONTROL_CHAR = /\p{Cc}/u;
@@ -121,10 +125,12 @@ export function IntelChannelList({
   const activeIndex =
     expanded && highlight?.source === found ? matches.indexOf(highlight.name) : -1;
   const activeId = activeIndex < 0 ? undefined : `${suggestionsId}-${String(activeIndex)}`;
+  // What appears below the input can be out of sight, under the edge of what scrolls.
+  const shownId = activeId ?? (error !== null ? errorId : expanded ? suggestionsId : undefined);
   useEffect(() => {
-    const option = activeId === undefined ? null : document.getElementById(activeId);
-    if (typeof option?.scrollIntoView === "function") option.scrollIntoView({ block: "nearest" });
-  }, [activeId]);
+    const shown = shownId === undefined ? null : document.getElementById(shownId);
+    if (typeof shown?.scrollIntoView === "function") shown.scrollIntoView({ block: "nearest" });
+  }, [shownId]);
 
   function removeChannel(index: number) {
     if (disabled) return;
@@ -155,21 +161,21 @@ export function IntelChannelList({
 
   return (
     <div className={styles.section}>
-      <h3 className={styles.heading}>{t("settings.channels.heading")}</h3>
-      <p id={helpId} className={styles.help}>
+      <Heading as="h3" size="group">
+        {t("settings.channels.heading")}
+      </Heading>
+      <Text id={helpId} size="medium" tone="muted">
         {t("settings.channels.help")}
-      </p>
+      </Text>
 
       {channels.length === 0 ? (
-        <p className={styles.empty}>{t("settings.channels.empty")}</p>
+        <Text tone="muted">{t("settings.channels.empty")}</Text>
       ) : (
         <ul ref={listRef} className={styles.list}>
           {channels.map((channel, index) => (
             <li key={channel.toLowerCase()} className={styles.item}>
-              <span className={styles.name}>{channel}</span>
-              <button
-                type="button"
-                className={styles.remove}
+              <Text as="span">{channel}</Text>
+              <Button
                 disabled={disabled}
                 aria-label={t("settings.channels.removeLabel", { channel })}
                 onClick={() => {
@@ -177,23 +183,21 @@ export function IntelChannelList({
                 }}
               >
                 {t("settings.channels.remove")}
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
       )}
 
-      <label className={styles.label} htmlFor={inputId}>
+      <Text as="label" size="medium" htmlFor={inputId}>
         {t("settings.channels.inputLabel")}
-      </label>
+      </Text>
       <div className={styles.row}>
-        <input
+        <Input
           ref={resolvedInputRef}
           id={inputId}
-          type="text"
           role="combobox"
           autoComplete="off"
-          className={styles.input}
           value={draft}
           disabled={disabled}
           placeholder={t("settings.channels.placeholder")}
@@ -238,29 +242,31 @@ export function IntelChannelList({
             }
           }}
         />
-        <button
-          type="button"
-          className={styles.add}
+        <Button
           disabled={disabled}
           onClick={() => {
             addChannel(draft);
           }}
         >
           {t("settings.channels.add")}
-        </button>
+        </Button>
       </div>
       {error !== null && (
-        <p id={errorId} role="alert" className={styles.error}>
+        <Text id={errorId} role="alert" tone="danger">
           {errorMessage(error)}
-        </p>
+        </Text>
       )}
 
       {found !== null && found.length === 0 && (
-        <p className={styles.found}>{t("settings.channels.noneFound")}</p>
+        <Text size="medium" tone="muted">
+          {t("settings.channels.noneFound")}
+        </Text>
       )}
       {expanded && (
-        <div className={styles.found}>
-          {t("settings.channels.suggestions")}
+        <div>
+          <Text size="medium" tone="muted">
+            {t("settings.channels.suggestions")}
+          </Text>
           <ul
             className={styles.offers}
             id={suggestionsId}
@@ -281,7 +287,7 @@ export function IntelChannelList({
                   addChannel(name);
                 }}
               >
-                {name}
+                <Text as="span">{name}</Text>
               </li>
             ))}
           </ul>
