@@ -14,7 +14,10 @@ import {
   restoreJumpBridgeSet,
   type JumpBridgeSet,
 } from "@yomawari/shared/domain/cartography/jump-bridge-set.entity";
-import { isExpiredItem, ownedItemTtl } from "../../dynamodb/owned-item-ttl.repository";
+import {
+  isOwnedDataExpired,
+  ownedDataExpirySeconds,
+} from "@yomawari/shared/domain/shared-kernel/owned-data-lifetime.value";
 import type { JumpBridgeSetRepository } from "../../../application/cartography/jump-bridge-set-repository.port";
 
 export interface JumpBridgeSetDynamoClient {
@@ -64,7 +67,7 @@ export class DynamoJumpBridgeSetRepository implements JumpBridgeSetRepository {
       const { Item: item } = await this.client.send(
         new GetItemCommand({ TableName: this.table, Key: key, ConsistentRead: true }),
       );
-      if (!item || isExpiredItem(item)) return null;
+      if (!item || isOwnedDataExpired(item.ttl?.N, new Date())) return null;
       if (item.pk?.S !== key.pk?.S || item.sk?.S !== SORT_KEY) throw new Error(FAILED);
       const shape = Number(item.shape?.N);
       if (!item.shape?.N?.trim() || !Number.isSafeInteger(shape) || shape < 0)
@@ -94,7 +97,7 @@ export class DynamoJumpBridgeSetRepository implements JumpBridgeSetRepository {
             ...key,
             shape: { N: "1" },
             body: { S: JSON.stringify(stored) },
-            ...ownedItemTtl(),
+            ttl: { N: String(ownedDataExpirySeconds(new Date())) },
           },
           ConditionExpression: "attribute_not_exists(pk) OR #shape = :shape",
           ExpressionAttributeNames: { "#shape": "shape" },

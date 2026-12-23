@@ -153,8 +153,8 @@ function fakeStorage() {
           if (old && values[":ttl"]) rows.set(id, { ...old, ttl: values[":ttl"] });
           return { $metadata: {} };
         }
-        if (values?.[":ids"]) {
-          rows.set(id, { ...key, ids: values[":ids"] });
+        if (values?.[":ids"] && values[":ttl"]) {
+          rows.set(id, { ...key, ids: values[":ids"], ttl: values[":ttl"] });
           return { $metadata: {} };
         }
         if (!values?.[":shape"] || !values[":body"] || !values[":ttl"])

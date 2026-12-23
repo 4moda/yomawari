@@ -221,7 +221,7 @@ describe("DynamoJumpBridgeSetRepository", () => {
     expect(Buffer.byteLength(item?.pk?.S ?? "", "utf8")).toBe(2048);
     // JSON of the full typed item overcounts the string/numeric storage overhead.
     expect(Buffer.byteLength(JSON.stringify(item), "utf8")).toBeLessThan(400 * 1024);
-    expect(item?.ttl).toBeUndefined();
+    expect(item?.ttl).toBeDefined();
   });
 
   it.each(["invalid", "x:\ud800", "x:" + "界".repeat(678) + "a", "x:\nsecret"])(

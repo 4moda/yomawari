@@ -15,7 +15,10 @@ import {
   REPORT_MINUTES_DEFAULT,
   type Settings,
 } from "@yomawari/shared/domain/identity/settings.entity";
-import { isExpiredItem, ownedItemTtl } from "../../dynamodb/owned-item-ttl.repository";
+import {
+  isOwnedDataExpired,
+  ownedDataExpirySeconds,
+} from "@yomawari/shared/domain/shared-kernel/owned-data-lifetime.value";
 import type { SettingsRepository } from "../../../application/identity/settings-repository.port";
 
 export interface SettingsDynamoClient {
@@ -57,7 +60,7 @@ export class DynamoSettingsRepository implements SettingsRepository {
       const { Item: item } = await this.client.send(
         new GetItemCommand({ TableName: this.table, Key: key, ConsistentRead: true }),
       );
-      if (!item || isExpiredItem(item)) return null;
+      if (!item || isOwnedDataExpired(item.ttl?.N, new Date())) return null;
       if (item.pk?.S !== key.pk?.S || item.sk?.S !== "SETTINGS") throw new Error(FAILED);
       const shape = Number(item.shape?.N);
       if (!Number.isSafeInteger(shape) || shape < 1) throw new Error(FAILED);
@@ -89,7 +92,7 @@ export class DynamoSettingsRepository implements SettingsRepository {
             ...key,
             shape: { N: "1" },
             body: { S: JSON.stringify(stored) },
-            ...ownedItemTtl(),
+            ttl: { N: String(ownedDataExpirySeconds(new Date())) },
           },
           ConditionExpression: "attribute_not_exists(pk) OR #shape = :shape",
           ExpressionAttributeNames: { "#shape": "shape" },

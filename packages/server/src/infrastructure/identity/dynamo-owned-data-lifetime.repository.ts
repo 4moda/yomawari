@@ -5,7 +5,7 @@ import {
 } from "@aws-sdk/client-dynamodb";
 import type { OwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import type { OwnedDataLifetime } from "../../application/identity/owned-data-lifetime.port";
-import { ownedItemTtl } from "../dynamodb/owned-item-ttl.repository";
+import { ownedDataExpirySeconds } from "@yomawari/shared/domain/shared-kernel/owned-data-lifetime.value";
 
 export interface OwnedDataLifetimeConfig {
   readonly tableName: string;
@@ -34,7 +34,7 @@ export class DynamoOwnedDataLifetime implements OwnedDataLifetime {
             "attribute_exists(pk) AND (attribute_not_exists(#ttl) OR #ttl > :now)",
           ExpressionAttributeNames: { "#ttl": "ttl" },
           ExpressionAttributeValues: {
-            ":ttl": ownedItemTtl().ttl,
+            ":ttl": { N: String(ownedDataExpirySeconds(new Date())) },
             ":now": { N: String(Math.floor(Date.now() / 1000)) },
           },
         }),

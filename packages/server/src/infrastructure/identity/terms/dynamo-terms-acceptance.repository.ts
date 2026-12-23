@@ -8,7 +8,10 @@ import { z } from "zod";
 import type { TermsAcceptanceRepository } from "../../../application/identity/terms-acceptance-repository.port";
 import type { OwnerId } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import type { TermsAcceptance } from "@yomawari/shared/domain/identity/terms-acceptance.entity";
-import { isExpiredItem, ownedItemTtl } from "../../dynamodb/owned-item-ttl.repository";
+import {
+  isOwnedDataExpired,
+  ownedDataExpirySeconds,
+} from "@yomawari/shared/domain/shared-kernel/owned-data-lifetime.value";
 import type { DynamoSettingsConfig } from "../settings/dynamo-settings.repository";
 
 const FAILED = "Unable to read or write the cloud terms acceptance.";
@@ -30,7 +33,7 @@ export class DynamoTermsAcceptanceRepository implements TermsAcceptanceRepositor
           ConsistentRead: true,
         }),
       );
-      if (!item || isExpiredItem(item)) return null;
+      if (!item || isOwnedDataExpired(item.ttl?.N, new Date())) return null;
       const { version, acceptedAt } = itemSchema.parse(item);
       return { ownerId, version: version.S, acceptedAt: new Date(acceptedAt.S) };
     } catch {
@@ -47,7 +50,7 @@ export class DynamoTermsAcceptanceRepository implements TermsAcceptanceRepositor
             ...termsKey(ownerId),
             version: { S: version },
             acceptedAt: { S: acceptedAt.toISOString() },
-            ...ownedItemTtl(),
+            ttl: { N: String(ownedDataExpirySeconds(new Date())) },
           },
         }),
       );
