@@ -64,6 +64,19 @@ describe("ActivityApiClient", () => {
     expect(result).toEqual({ kind: "ok", value: sample });
   });
 
+  it("keeps the activity file, but not a failure", async () => {
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+      .mockResolvedValueOnce(Response.json(sample));
+    const client = new ActivityApiClient(fetchFn);
+
+    expect(await client.systems()).toMatchObject({ kind: "error" });
+    expect(await client.systems()).toMatchObject({ kind: "ok" });
+    expect(await client.systems()).toMatchObject({ kind: "ok" });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
   it("loads the latest file and system history", async () => {
     const fetchFn = vi.fn<typeof fetch>((input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;

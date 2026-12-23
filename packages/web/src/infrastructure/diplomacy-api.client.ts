@@ -9,6 +9,7 @@ import {
 import { z } from "zod";
 import type { DiplomacyApi } from "../application/diplomacy-api.port";
 import type { ApiResult } from "../application/api-result.port";
+import { DATA_FILE_KEEP_MS, keepAnswer } from "./kept-answer.client";
 import { loadViewerStanding } from "./system-kills.client";
 
 // The server has the same schema in sovereignty-file.loader.ts; keep the two in step.
@@ -27,17 +28,26 @@ const alliances = z.object({
   alliances: z.array(z.object({ id: z.number().int(), name: z.string(), ticker: z.string() })),
 });
 
+type Alliance = z.infer<typeof alliances>["alliances"][number];
+
 export class DiplomacyApiClient implements DiplomacyApi {
+  private readonly holders = keepAnswer(async () => {
+    const response = await this.fetchFn(SOVEREIGNTY_FILE_PATH);
+    if (!response.ok) throw new Error("Sovereignty is unavailable.");
+    return sovereignty.parse(await response.json()).sovereignties;
+  }, DATA_FILE_KEEP_MS);
+  /** Kept until the page is loaded again: a name or ticker hardly ever changes. */
+  private readonly alliances = new Map<number, Alliance>();
+
   constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
 
   async sovereignty(): Promise<ApiResult<SovereigntyRelationsResponse>> {
     try {
-      const [response, session] = await Promise.all([
-        this.fetchFn(SOVEREIGNTY_FILE_PATH),
+      const [holders, session] = await Promise.all([
+        this.holders(),
         this.fetchFn("/api/v1/sessions/current"),
       ]);
-      if (!response.ok || !session.ok) return { kind: "error", code: "unavailable" };
-      const holders = sovereignty.parse(await response.json()).sovereignties;
+      if (!session.ok) return { kind: "error", code: "unavailable" };
       const viewer = await loadViewerStanding(this.fetchFn, session);
       return {
         kind: "ok",
@@ -56,19 +66,9 @@ export class DiplomacyApiClient implements DiplomacyApi {
 
   async holder(systemId: number): Promise<ApiResult<SovereigntyHolderResponse>> {
     try {
-      const response = await this.fetchFn(SOVEREIGNTY_FILE_PATH);
-      if (!response.ok) return { kind: "error", code: "unavailable" };
-      const holder = sovereignty
-        .parse(await response.json())
-        .sovereignties.find((item) => item.systemId === systemId);
+      const holder = (await this.holders()).find((item) => item.systemId === systemId);
       if (holder?.allianceId == null) return { kind: "ok", value: { holder: null } };
-      const allianceResponse = await this.fetchFn(
-        `/api/v1/alliances?id=${String(holder.allianceId)}`,
-      );
-      if (!allianceResponse.ok) return { kind: "error", code: "unavailable" };
-      const alliance = alliances
-        .parse(await allianceResponse.json())
-        .alliances.find((item) => item.id === holder.allianceId);
+      const alliance = await this.alliance(holder.allianceId);
       return {
         kind: "ok",
         value: {
@@ -81,5 +81,17 @@ export class DiplomacyApiClient implements DiplomacyApi {
     } catch {
       return { kind: "error", code: "unavailable" };
     }
+  }
+
+  private async alliance(id: number): Promise<Alliance | undefined> {
+    const known = this.alliances.get(id);
+    if (known !== undefined) return known;
+    const response = await this.fetchFn(`/api/v1/alliances?id=${String(id)}`);
+    if (!response.ok) throw new Error("The alliance is unavailable.");
+    const found = alliances
+      .parse(await response.json())
+      .alliances.find((alliance) => alliance.id === id);
+    if (found !== undefined) this.alliances.set(id, found);
+    return found;
   }
 }
