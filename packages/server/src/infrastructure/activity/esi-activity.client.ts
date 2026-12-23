@@ -92,7 +92,6 @@ export class EsiActivityClient implements ActivitySource {
 
     const jumps = esiSystemJumpsSchema.parse(jumpsRes.json);
     const kills = esiSystemKillsSchema.parse(killsRes.json);
-    const observedAt = new Date(this.now().getTime());
 
     const merged = new Map<
       number,
@@ -131,12 +130,11 @@ export class EsiActivityClient implements ActivitySource {
             shipKills: counts.shipKills,
             podKills: counts.podKills,
             npcKills: counts.npcKills,
-            observedAt,
           }),
         ),
     );
 
-    const nowMs = observedAt.getTime();
+    const nowMs = this.now().getTime();
     const expiresAtMs = Math.min(
       parseExpiresMs(jumpsRes.headers.get("expires"), nowMs, DEFAULT_CACHE_TTL_MS),
       parseExpiresMs(killsRes.headers.get("expires"), nowMs, DEFAULT_CACHE_TTL_MS),

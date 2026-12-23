@@ -2,6 +2,7 @@ export { fanout } from "./aws-fanout-entry";
 import { createOriginProofGuard, originProofHeaderName } from "./aws-origin-proof";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { KMSClient } from "@aws-sdk/client-kms";
+import { S3Client } from "@aws-sdk/client-s3";
 import { SSMClient } from "@aws-sdk/client-ssm";
 import { createAwsFileCookies } from "./infrastructure/identity/aws-file-cookies.client";
 import { readFile } from "node:fs/promises";
@@ -12,7 +13,18 @@ import {
   type AwsStorageConfig,
 } from "./composition/aws-storage.registry";
 import type { AwsHttpApiHandler } from "./handler/aws-http-api.handler";
-import { UniverseFileRepository } from "./infrastructure/cartography/universe-file.repository";
+import { loadStarMap } from "./infrastructure/cartography/star-map.loader";
+import {
+  parseUniverseFile,
+  UniverseFileRepository,
+} from "./infrastructure/cartography/universe-file.repository";
+import { CachedSovereigntyClient } from "./infrastructure/diplomacy/cached-sovereignty.client";
+import { parseSovereigntyFile } from "./infrastructure/diplomacy/sovereignty-file.loader";
+import {
+  readPublished,
+  S3StaticDataRepository,
+  type StaticDataS3Client,
+} from "./infrastructure/static-data/s3-static-data.repository";
 import {
   createAwsEveClientSecretReader,
   type AwsSsmClient,
@@ -23,6 +35,7 @@ import type { SocketIndexDynamo } from "./infrastructure/identity/aws-socket-clo
 interface ApiAwsClients {
   readonly dynamo: AwsStorageConfig["dynamo"] & SocketIndexDynamo;
   readonly kms: AwsStorageConfig["kms"];
+  readonly s3: StaticDataS3Client;
   readonly ssm: AwsSsmClient;
 }
 
@@ -86,12 +99,29 @@ async function initialize(env: Env, createClients: (region: string) => ApiAwsCli
     parameterName,
     client: clients.ssm,
   });
-  const [starMap, version] = await Promise.all([loadPackagedMap(), loadRelease()]);
+  // The bucket belongs to the account of the session key.
+  const account = sessionKeyArn.split(":")[4] ?? "";
+  const files = new S3StaticDataRepository(phase, account, clients.s3);
+  const [starMap, version] = await Promise.all([
+    readPublished(
+      files,
+      "universe.json",
+      (json) => loadStarMap(parseUniverseFile(json)),
+      loadPackagedMap,
+    ),
+    loadRelease(),
+  ]);
   return bootstrapApiLambda(env, {
     starMap,
     version,
     registerStorage,
     readEveClientSecret,
+    ansiblexSovereignty: (esi) =>
+      new CachedSovereigntyClient(() =>
+        readPublished(files, "sovereignty.json", parseSovereigntyFile, () =>
+          esi.fetchSovereigntyMap(),
+        ),
+      ),
     socketIndex: clients.dynamo,
     fileCookies: createAwsFileCookies({ phase, webOrigin }, clients.ssm),
   });
@@ -107,6 +137,7 @@ function awsClients(region: string): ApiAwsClients {
   return {
     dynamo: new DynamoDBClient({ region }),
     kms: new KMSClient({ region }),
+    s3: new S3Client({ region }),
     ssm: new SSMClient({ region }),
   };
 }

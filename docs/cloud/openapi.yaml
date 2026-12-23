@@ -18,7 +18,7 @@ info:
 
     この仕様書と、server の Hono のルーティングの表は、**1対1**です（メソッドとパス、返す状態コード。CI が両方向で確かめます。ADR 0028）。パスはすべて `/api/` で始まります（CI が確かめます）。
 
-    仕様書の印: `x-planned: <手順>`（まだ作っていない操作。検査から外す）、`x-legacy: <手順>`（その手順で消える今の操作。今のパスのまま残し、状態コードは比べない）。手元の server は、この仕様書の全部の操作を同じ契約で守ります。`system-activities` の本文は R6 の完了後の形です。移行は [Issue #205](https://github.com/4moda/yomawari/issues/205) で追跡します。
+    仕様書の印: `x-planned: <手順>`（まだ作っていない操作。検査から外す）、`x-legacy: <手順>`（その手順で消える今の操作。今のパスのまま残し、状態コードは比べない）。手元の server は、この仕様書の全部の操作を同じ契約で守ります。移行は [Issue #205](https://github.com/4moda/yomawari/issues/205) で追跡します。
 
     パスは、ドメインモデルの名前（docs/domain/glossary.md）の複数形です。入れ子にするのは、持ち主が
     いる時だけです（`/characters/{characterId}/settings`）。パスに動詞は入れず、操作は HTTP のメソッド
@@ -366,24 +366,6 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
-  /api/v1/sovereignties:
-    get:
-      summary: The Sovereignty of every system that has a holder (the relation is the browser's)
-      responses:
-        "200":
-          description: ok
-          headers: { Cache-Control: { $ref: "#/components/headers/PrivateCache" } }
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [sovereignties]
-                properties:
-                  sovereignties:
-                    type: array
-                    items: { $ref: "#/components/schemas/Sovereignty" }
-        "401": { $ref: "#/components/responses/Error" }
-        "503": { $ref: "#/components/responses/Unavailable" }
   /api/v1/systems:
     get:
       summary: SystemMatches by name (prefix matches first, at most 10)
@@ -421,24 +403,6 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-  /api/v1/system-activities:
-    get:
-      summary: SystemActivity (ESI's last hour) of every system
-      responses:
-        "200":
-          description: ok
-          headers: { Cache-Control: { $ref: "#/components/headers/PrivateCache" } }
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [systemActivities]
-                properties:
-                  systemActivities:
-                    type: array
-                    items: { $ref: "#/components/schemas/SystemActivity" }
-        "401": { $ref: "#/components/responses/Error" }
-        "503": { $ref: "#/components/responses/Unavailable" }
 components:
   securitySchemes:
     session:
@@ -593,16 +557,6 @@ components:
         targetKind: { enum: [character, corporation, alliance] }
         targetId: { type: integer }
         standing: { type: number, minimum: -10, maximum: 10, description: Standing }
-    Sovereignty:
-      x-group: entity
-      x-domain: packages/shared/src/domain/diplomacy/sovereignty.entity.ts
-      type: object
-      required: [systemId, allianceId, corporationId, factionId]
-      properties:
-        systemId: { type: integer }
-        allianceId: { type: integer, nullable: true }
-        corporationId: { type: integer, nullable: true }
-        factionId: { type: integer, nullable: true }
     PilotProfile:
       x-group: entity
       x-domain: packages/shared/src/domain/pilot/pilot-profile.entity.ts
@@ -616,18 +570,6 @@ components:
         birthday: { type: string, format: date-time }
         securityStatus: { type: number, minimum: -10, maximum: 10 }
         isNpcCorp: { type: boolean }
-    SystemActivity:
-      x-group: value
-      x-domain: packages/shared/src/domain/activity/system-activity.value.ts
-      type: object
-      required: [systemId, shipJumps, shipKills, podKills, npcKills, observedAt]
-      properties:
-        systemId: { type: integer }
-        shipJumps: { type: integer, minimum: 0 }
-        shipKills: { type: integer, minimum: 0 }
-        podKills: { type: integer, minimum: 0 }
-        npcKills: { type: integer, minimum: 0 }
-        observedAt: { type: string, format: date-time }
     SystemMatch:
       x-group: value
       x-domain: packages/server/src/application/cartography/search-systems.usecase.ts

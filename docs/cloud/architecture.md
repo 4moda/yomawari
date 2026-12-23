@@ -30,6 +30,21 @@
 
 **Map/Intel** の server は、ログイン、キャラクター、連絡先などの API を提供します。ブラウザは ESI を直接呼ばず、キルメールに自分の連絡先と Intel を合わせて表示を計算します。server は利用者ごとのキル集計を持ちません。
 
+## 共有データの作成
+
+全員に同じデータは、API ではなくファイルで配ります。定期実行の関数 `static-data` が元のデータを毎回すべて取り直し、Web と同じ場所の `/data/` に置きます。
+
+| ジョブ | 間隔 | ファイル | 元 |
+|---|---|---|---|
+| `sde` | 毎日 12:00 UTC | `universe.json`、`ships.json` | CCP の SDE |
+| `sovereignty` | 1 時間 | `sovereignty.json` | ESI |
+| `activity` | 15 分 | `activity.json` | ESI |
+
+- 中身が前と同じなら書きません。形が違う、空である、件数が前より 1 割以上減った（`activity` を除く）ときは、書かずに失敗します。失敗したら前のファイルを残し、次の回を待ちます。
+- 予約同時実行数は 1 です。時刻が重なったジョブは、最長 15 分待って順に動きます。
+- API は起動時に `universe.json` を、Ansiblex の同期のときに `sovereignty.json` を S3 から読みます。Feed は回ごとに `ships.json` を読みます。2 秒以内に読めなければ、同梱のファイル（主権は ESI）を使い、警告 `event=static_data_fallback` を 1 行残します。
+- 配備は、まだない `/data/` のファイルだけを置きます。形を変えるときの決まりは [ADR 0007](../adr/0007-one-universe-file.md) にあります。
+
 ## ファイルと再接続
 
 - `latest.json` はまだトリムしていないキルメール（通常 1〜2 時間分）を返し、キャッシュしません。Feed の状態は `coverage` で確認します。

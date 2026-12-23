@@ -1,7 +1,7 @@
 import type {
+  ActivityFile,
   KillRecordDto,
   RecentKillsResponse,
-  SystemActivityResponse,
   SystemKillsResponse,
 } from "@yomawari/shared/activity";
 import type { ReportMinutes } from "@yomawari/shared/settings";
@@ -53,8 +53,8 @@ export interface KillReportUpdate {
 
 /** The activity API as the universe map and the system panel need it. Implemented in infrastructure. */
 export interface ActivityApi {
-  /** Reads aggregated per-system activity counts (1h ESI stats + recent kills). */
-  systems(): Promise<ApiResult<SystemActivityResponse>>;
+  /** Reads the last hour's jumps and kills of every system. */
+  systems(): Promise<ApiResult<ActivityFile>>;
   /** Reads who was seen where in the last `minutes`. */
   recentKills(minutes: ReportMinutes): Promise<ApiResult<BrowserRecentKills>>;
   subscribeKillReports(

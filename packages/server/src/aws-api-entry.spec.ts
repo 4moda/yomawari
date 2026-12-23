@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { GetObjectCommand } from "@aws-sdk/client-s3";
 import { describe, expect, it, vi } from "vitest";
 import { createApiLambdaHandler, handler } from "./aws-api-entry";
 import type { AwsHttpApiEvent } from "./handler/aws-http-api.handler";
@@ -63,5 +66,36 @@ describe("API Lambda entry", () => {
     expect(await invalid(event)).toMatchObject({ statusCode: 403, body: "Forbidden" });
     expect(createClients).not.toHaveBeenCalled();
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts from the published universe, or with a warning looks for the packaged one", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const start = async (body: string) => {
+      const s3 = vi.fn().mockResolvedValue({
+        Body: { transformToWebStream: () => new Blob([body]).stream() },
+      });
+      const clients = {
+        dynamo: { send: vi.fn() },
+        kms: { send: vi.fn() },
+        ssm: { send: vi.fn().mockRejectedValue(new Error("synthetic")) },
+        s3: { send: s3 },
+      };
+      const invoke = createApiLambdaHandler(validEnv, () => clients, createProofClient);
+      await expect(invoke(event)).rejects.toThrow(); // No release file outside the package.
+      expect((s3.mock.calls[0] as [GetObjectCommand])[0].input).toEqual({
+        Bucket: "eve-common-web",
+        ExpectedBucketOwner: "123456789012",
+        Key: "yomawari/dev/data/universe.json",
+      });
+    };
+    await start(await readFile(join(import.meta.dirname, "../../../data/universe.json"), "utf8"));
+    expect(warn).not.toHaveBeenCalled();
+    await start("{}");
+    await vi.waitFor(() => {
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        "Published data not used (event=static_data_fallback, file=universe.json, reason=ZodError)",
+      );
+    });
+    warn.mockRestore();
   });
 });

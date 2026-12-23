@@ -7,7 +7,6 @@ export interface SystemActivityInput {
   readonly shipKills: number;
   readonly podKills: number;
   readonly npcKills: number;
-  readonly observedAt: Date;
 }
 
 /**
@@ -20,21 +19,16 @@ export interface SystemActivity {
   readonly shipKills: number;
   readonly podKills: number;
   readonly npcKills: number;
-  readonly observedAt: Date;
 }
 
 /** Validates non-negative integer counts and returns a frozen `SystemActivity` copy. */
 export function createSystemActivity(input: SystemActivityInput): SystemActivity {
-  if (!Number.isFinite(input.observedAt.getTime())) {
-    throw new RangeError("observedAt must be a valid Date");
-  }
   return Object.freeze({
     systemId: toSystemId(input.systemId),
     shipJumps: nonNegativeInt("shipJumps", input.shipJumps),
     shipKills: nonNegativeInt("shipKills", input.shipKills),
     podKills: nonNegativeInt("podKills", input.podKills),
     npcKills: nonNegativeInt("npcKills", input.npcKills),
-    observedAt: new Date(input.observedAt.getTime()),
   });
 }
 

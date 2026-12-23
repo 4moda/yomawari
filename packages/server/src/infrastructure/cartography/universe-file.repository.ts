@@ -39,6 +39,11 @@ const universeFileSchema: z.ZodType<UniverseFile> = z.object({
   stargates: z.array(z.object({ from: z.number(), to: z.number() })),
 });
 
+/** Throws a ZodError for a file of another shape or format version. */
+export function parseUniverseFile(json: unknown): UniverseFile {
+  return universeFileSchema.parse(json);
+}
+
 /** The universe file on disk (data/universe.json, committed), shared with the web (ADR 0007). */
 export class UniverseFileRepository {
   constructor(private readonly path: string) {}
@@ -52,7 +57,7 @@ export class UniverseFileRepository {
 
   /** Throws a ZodError for a file of another shape or format version. */
   async load(): Promise<StarMap> {
-    return loadStarMap(universeFileSchema.parse(await this.read()));
+    return loadStarMap(parseUniverseFile(await this.read()));
   }
 
   /**

@@ -456,7 +456,7 @@ jobs:
           [[ "$DIGEST" == "$(openssl dgst -sha256 -binary "$zip" | openssl base64 -A)" ]]
           dir="$RUNNER_TEMP/http-bundle"
           mkdir "$dir"
-          for file in feed.mjs index.mjs universe.json release.txt; do unzip -p "$zip" "$file" >"$dir/$file"; done
+          for file in feed.mjs index.mjs static-data.mjs universe.json release.txt; do unzip -p "$zip" "$file" >"$dir/$file"; done
           docker run --rm --network none --read-only --cap-drop ALL --security-opt=no-new-privileges \
             --user 65534:65534 --pids-limit 64 --memory 512m --tmpfs /tmp:rw,noexec,nosuid,size=16m \
             -e AWS_EC2_METADATA_DISABLED=true -e YOMAWARI_SMOKE_PHASE="$PHASE" -e YOMAWARI_SMOKE_BUNDLE_DIR=/bundle \
@@ -728,6 +728,54 @@ jobs:
           stack: eve-yomawari-${{ env.PHASE }}-scheduler-feed
           role-arn: *feed-role
           template-file: infra/ph/scheduler-feed.template.yaml
+
+  static-data:
+    name: Deploy static data
+    needs: [resolve, authorize, artifact, admission]
+    environment: ${{ needs.resolve.outputs.phase }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PHASE: ${{ needs.resolve.outputs.phase }}
+      ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
+      DEPLOYER_ROLE: ${{ secrets.DEPLOYER_ROLE_ARN }}
+      BUCKET: ${{ needs.artifact.outputs.bucket }}
+      TAG: ${{ needs.artifact.outputs.artifact-tag }}
+      DIGEST: ${{ needs.artifact.outputs.api-code-sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Assume deployer role
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ env.DEPLOYER_ROLE }}
+          allowed-account-ids: ${{ env.ACCOUNT }}
+          role-session-name: yomawari-${{ env.PHASE }}-static-data-${{ github.run_id }}
+          unset-current-credentials: true
+      - name: Apply static-data function
+        uses: ./.github/actions/apply-cloudformation-stack
+        with:
+          phase: ${{ env.PHASE }}
+          stack: eve-yomawari-${{ env.PHASE }}-lambda-function-static-data
+          role-arn: &static-data-role arn:aws:iam::${{ env.ACCOUNT }}:role/eve-yomawari-${{ env.PHASE }}-infra-cfn-role
+          template-file: infra/ph/lambda-function-static-data.template.yaml
+          parameters: |
+            ArtifactsBucketName=${{ env.BUCKET }}
+            ApiPackageS3Key=yomawari/releases/${{ env.TAG }}/api.zip
+            CodeSha256=${{ env.DIGEST }}
+            DeploymentId=${{ env.DEPLOYMENT_ID }}
+      - name: Apply static-data schedules
+        uses: ./.github/actions/apply-cloudformation-stack
+        with:
+          phase: ${{ env.PHASE }}
+          stack: eve-yomawari-${{ env.PHASE }}-scheduler-static-data
+          role-arn: *static-data-role
+          template-file: infra/ph/scheduler-static-data.template.yaml
 
   cloudfront:
     name: Deploy CloudFront

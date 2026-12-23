@@ -317,8 +317,6 @@ describe("explicit local account HTTP host", () => {
         ["GET", AUTH_ONLINE_ROSTER_LOCATIONS_PATH],
         ["GET", "/api/v1/systems"],
         ["GET", "/api/v1/systems/30000011/neighborhood"],
-        ["GET", "/api/v1/system-activities"],
-        ["GET", "/api/v1/sovereignties"],
         ["GET", "/universe.json"],
         ["GET", "/killmails/latest.json"],
         ["GET", LATEST],

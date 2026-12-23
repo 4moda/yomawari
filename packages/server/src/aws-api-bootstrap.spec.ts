@@ -17,6 +17,8 @@ import {
   AUTH_ME_PATH,
   type AuthMeResponse,
 } from "@yomawari/shared/auth";
+import { ANSIBLEX_SOVEREIGNTY_SOURCE_TOKEN } from "./application/cartography/ansiblex-source.port";
+import { SOVEREIGNTY_SOURCE_TOKEN } from "./application/diplomacy/sovereignty-source.port";
 import { RUN_KILLMAIL_FEED_TOKEN } from "./application/activity/run-killmail-feed.usecase";
 import {
   createAwsStorageRegistration,
@@ -433,6 +435,17 @@ describe("bootstrapApiLambda", () => {
     ).rejects.toThrow(/^Unable to initialize the API Lambda application\.$/);
     expect(dynamo).not.toHaveBeenCalled();
     expect(kms).not.toHaveBeenCalled();
+  });
+
+  it("wraps the ESI sovereignty of the Ansiblex check when asked", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const deps = testDependencies();
+    const source = { fetchSovereigntyMap: () => Promise.resolve([]) };
+    const ansiblexSovereignty = vi.fn(() => source);
+    await bootstrapApiLambda(validEnv, { ...deps, ansiblexSovereignty });
+    const container = deps.registerStorage.mock.calls[0]?.[1];
+    expect(container?.resolve(ANSIBLEX_SOVEREIGNTY_SOURCE_TOKEN)).toBe(source);
+    expect(ansiblexSovereignty).toHaveBeenCalledWith(container?.resolve(SOVEREIGNTY_SOURCE_TOKEN));
   });
 
   it("uses phase settings for lookup and storage and serves the Gateway login, session, and logout", async () => {

@@ -10,7 +10,7 @@ import { parse } from "yaml";
 
 const actionPath = fileURLToPath(new URL("../actions/stage-web-origin/", import.meta.url));
 const action = parse(await readFile(join(actionPath, "action.yml"), "utf8"));
-const [prepare] = action.runs.steps.map((step) => step.run);
+const [prepare, stage] = action.runs.steps.map((step) => step.run);
 const bash =
   process.platform === "win32" ? join(process.env.ProgramFiles, "Git/bin/bash.exe") : "bash";
 const available = spawnSync(bash, [
@@ -147,5 +147,67 @@ test(
         assert.equal(result.output, "");
       }
     });
+  },
+);
+
+// Stands in for the AWS CLI: only map and data/ships.json are in the bucket, both with other content.
+const fakeAws = `#!/usr/bin/env bash
+key=""; for ((i = 1; i <= $#; i++)); do [[ "\${!i}" != --key ]] || { j=$((i + 1)); key="\${!j}"; }; done
+if [[ "$2" == put-object ]]; then
+  printf '%s\\n' "$key" >>"$PUTS"; printf 'digest\\n'
+elif [[ "$key" == */map || "$key" == */data/ships.json ]]; then
+  printf '{"etag":"e","digest":"old","type":"t","cache":"c"}'
+else
+  echo "An error occurred (403) when calling the HeadObject operation: Forbidden" >&2; exit 254
+fi
+`;
+
+const noJq = spawnSync(bash, ["-c", "jq --version"]).status !== 0 && "needs jq";
+test(
+  "stage-web-origin writes a data file only when the bucket has none",
+  { skip: noJq },
+  async () => {
+    const work = await mkdtemp(join(tmpdir(), "yomawari-web-stage-test-"));
+    try {
+      await writeFile(join(work, "aws"), fakeAws, { mode: 0o755 });
+      await writeFile(join(work, "stage.sh"), `PATH="$FAKE_BIN:$PATH"\n${stage}`);
+      await writeFile(
+        join(work, "manifest"),
+        ["data/ships.json", "data/universe.json", "map"]
+          .map((name) => `${name}\tdigest\ttype\tcache\n`)
+          .join(""),
+      );
+      const result = spawnSync(
+        bash,
+        [
+          "--noprofile",
+          "--norc",
+          "-eo",
+          "pipefail",
+          "-c",
+          'FAKE_BIN="$(cd "$WEB_DIR" && pwd)" . "$WEB_DIR/stage.sh"',
+        ],
+        {
+          encoding: "utf8",
+          timeout: 15000,
+          env: {
+            ...process.env,
+            GITHUB_ACTION_PATH: shellPath(actionPath),
+            WEB_DIR: shellPath(work),
+            PUTS: shellPath(join(work, "puts")),
+            ACCOUNT: account,
+            BUCKET: "fixture-web-bucket",
+            PHASE: "dev",
+          },
+        },
+      );
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(
+        await readFile(join(work, "puts"), "utf8"),
+        "yomawari/dev/data/universe.json\nyomawari/dev/map\n",
+      );
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
   },
 );

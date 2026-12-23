@@ -65,6 +65,11 @@ runs:
               echo "Could not verify the existing Web object metadata." >&2
               exit 1
             fi
+            # The static-data Lambda keeps these files up to date; the package holds only a first copy.
+            # To change the shape of a file, give it a new name (ADR 0007).
+            if [[ "$path" == data/* ]]; then
+              continue
+            fi
             if jq -e --arg digest "$digest" --arg type "$content_type" --arg cache "$cache_control" \
               '.digest == $digest and .type == $type and .cache == $cache' "$WEB_DIR/head" >/dev/null; then
               continue

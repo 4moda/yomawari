@@ -19,6 +19,16 @@ const env = {
 };
 const arn = "arn:aws:lambda:ap-northeast-1:123456789012:function:eve-yomawari-dev-feed:live";
 
+// A Blob's stream would need real time, which fake timers do not give.
+function streamOf(bytes: Uint8Array): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    start(controller) {
+      controller.enqueue(bytes);
+      controller.close();
+    },
+  });
+}
+
 function fixture() {
   const rows = new Map<string, Record<string, AttributeValue>>();
   const objects = new Map<
@@ -29,6 +39,12 @@ function fixture() {
   let failSns = false;
   let failLatest = false;
   let failHistoryProgress = false;
+  let failRead: Error | null = null;
+  let ships: string | null = JSON.stringify({
+    formatVersion: 1,
+    sde: { buildNumber: 1, releaseDate: "2026-01-01" },
+    ships: [{ id: 587, groupId: 9999, names: { en: "Rifter" } }],
+  });
   const writes: string[] = [];
   const dynamo = {
     send: vi.fn(async (command: GetItemCommand | PutItemCommand) => {
@@ -55,8 +71,18 @@ function fixture() {
       > => {
         await Promise.resolve();
         const key = command.input.Key ?? "";
-        expect(key.startsWith(prefix)).toBe(true);
         expect(command.input.ExpectedBucketOwner).toBe("123456789012");
+        if (key === "yomawari/dev/data/ships.json") {
+          if (ships === null) throw new Error("Synthetic ship list failure");
+          const bytes = new TextEncoder().encode(ships);
+          return { $metadata: {}, Body: { transformToWebStream: () => streamOf(bytes) } };
+        }
+        expect(key.startsWith(prefix)).toBe(true);
+        if (failRead !== null) {
+          const error = failRead;
+          failRead = null;
+          throw error;
+        }
         const old = objects.get(key);
         if (command instanceof PutObjectCommand) {
           if (failLatest && key.endsWith("files/killmails/v1/latest.json"))
@@ -82,13 +108,7 @@ function fixture() {
           ...(command instanceof GetObjectCommand
             ? {
                 Body: {
-                  transformToWebStream: () =>
-                    new ReadableStream<Uint8Array>({
-                      start(controller) {
-                        controller.enqueue(old.bytes);
-                        controller.close();
-                      },
-                    }),
+                  transformToWebStream: () => streamOf(old.bytes),
                 },
               }
             : {}),
@@ -125,6 +145,12 @@ function fixture() {
     s3,
     sns,
     writes,
+    failNextFeedObject: (error: Error) => {
+      failRead = error;
+    },
+    dropShips: () => {
+      ships = null;
+    },
     failSns: (value: boolean) => {
       failSns = value;
     },
@@ -143,7 +169,7 @@ function fixture() {
 }
 
 /** Kill 42 is the newest; `olderSystemId` adds kill 41 to the backfill. */
-function upstream(olderSystemId?: number) {
+function upstream(olderSystemId?: number, victim: object = {}) {
   const fetch = vi.fn<typeof globalThis.fetch>(async (url) => {
     await Promise.resolve();
     if (inputUrl(url).endsWith("sequence.json")) return Response.json({ sequence: 100 });
@@ -155,7 +181,7 @@ function upstream(olderSystemId?: number) {
         esi: {
           solar_system_id: older ? olderSystemId : 30000142,
           killmail_time: new Date(start).toISOString(),
-          victim: {},
+          victim,
           attackers: [],
         },
         zkb: { totalValue: 100 },
@@ -262,6 +288,24 @@ describe("real scheduled Feed Lambda with synthetic services", () => {
     expect(latest.killmails.map((kill) => kill.id)).toEqual([42]);
     expect(f.sns.send).toHaveBeenCalledTimes(1);
     expect(f.checkpoint()?.pending).toBeNull();
+  });
+
+  it.each([
+    ["the published ship list", 9999],
+    ["the bundled one when it cannot be read", 25],
+  ])("takes ship groups from %s", async (_name, groupId) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    upstream(undefined, { ship_type_id: 587 });
+    const f = fixture();
+    if (groupId === 25) f.dropShips();
+    await drain(f.run());
+    const bytes = f.objects.get(prefix + "files/killmails/v1/latest.json")?.bytes;
+    expect(JSON.parse(gunzipSync(required(bytes)).toString())).toMatchObject({
+      killmails: [{ victim: { shipTypeId: 587, shipGroupId: groupId } }],
+    });
+    const fallbacks = warn.mock.calls.filter(([line]) => String(line).includes("ships.json"));
+    expect(fallbacks).toHaveLength(groupId === 25 ? 1 : 0);
+    warn.mockRestore();
   });
 
   it("retries the pinned identical SNS envelope before any next upstream read", async () => {
@@ -484,7 +528,7 @@ describe("recovery without an operator", () => {
     const row = structuredClone(f.rows.get("FEED#CHECKPOINT"));
     later();
     fetch.mockClear();
-    f.s3.send.mockRejectedValueOnce(error);
+    f.failNextFeedObject(error);
     await expect(drain(f.run())).rejects.toBe(error);
     expect(f.rows.get("FEED#CHECKPOINT")).toEqual(row);
     expect(fetch).not.toHaveBeenCalled();
@@ -497,7 +541,7 @@ describe("recovery without an operator", () => {
   it("does not start numbering anew while the published file cannot be asked for", async () => {
     const fetch = upstream();
     const f = fixture();
-    f.s3.send.mockRejectedValueOnce(new Error("transient"));
+    f.failNextFeedObject(new Error("transient"));
     await expect(drain(f.run())).rejects.toThrow("transient");
     expect(fetch).not.toHaveBeenCalled();
     expect(f.checkpoint()).toBeNull();

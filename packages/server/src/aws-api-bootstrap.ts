@@ -1,5 +1,13 @@
 import { AUTH_CALLBACK_PATH } from "@yomawari/shared/auth";
 import { createApiApp, createApiContainer, ESI_SCOPES, type AppAuth } from "./composition-root";
+import {
+  ANSIBLEX_SOVEREIGNTY_SOURCE_TOKEN,
+  type AnsiblexSovereigntySource,
+} from "./application/cartography/ansiblex-source.port";
+import {
+  SOVEREIGNTY_SOURCE_TOKEN,
+  type SovereigntySource,
+} from "./application/diplomacy/sovereignty-source.port";
 import type { Container } from "./di/container";
 import { createAwsHttpApiHandler, type AwsHttpApiHandler } from "./handler/aws-http-api.handler";
 import type { StarMap } from "./infrastructure/cartography/star-map.loader";
@@ -19,6 +27,8 @@ export type ApiLambdaPhase = "dev" | "prd";
 
 export interface ApiLambdaDependencies {
   readonly starMap: StarMap;
+  /** Wraps the ESI source with the published file. */
+  readonly ansiblexSovereignty?: (esi: SovereigntySource) => AnsiblexSovereigntySource;
   readonly socketSts?: SignerStsClient;
   readonly fileCookies?: (expiresAt: number) => Promise<Readonly<Record<string, string>>>;
   readonly socketIndex: SocketIndexDynamo;
@@ -73,6 +83,11 @@ export async function bootstrapApiLambda(
       ...(dependencies.version === undefined ? {} : { version: dependencies.version }),
     };
     const container = createApiContainer(dependencies.starMap, auth);
+    const { ansiblexSovereignty } = dependencies;
+    if (ansiblexSovereignty)
+      container.register(ANSIBLEX_SOVEREIGNTY_SOURCE_TOKEN, {
+        useFactory: (c) => ansiblexSovereignty(c.resolve(SOVEREIGNTY_SOURCE_TOKEN)),
+      });
     const apiId = env["YOMAWARI_WEBSOCKET_API_ID"];
     const region = env["AWS_REGION"] ?? "";
     const realtime = !apiId

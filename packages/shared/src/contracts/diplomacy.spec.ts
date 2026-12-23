@@ -1,19 +1,21 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
-  DIPLOMACY_SOVEREIGNTY_PATH,
+  SOVEREIGNTY_FILE_PATH,
+  SOVEREIGNTY_FORMAT_VERSION,
   type DiplomacyRelation,
   type SovereigntyRelationDto,
   type SovereigntyRelationsResponse,
 } from "./diplomacy";
 
 describe("diplomacy shared constants", () => {
-  it("exports the sovereignty API path", () => {
-    expect(DIPLOMACY_SOVEREIGNTY_PATH).toBe("/api/v1/sovereignties");
+  it("names the sovereignty file and its format", () => {
+    expect(SOVEREIGNTY_FILE_PATH).toBe("/data/sovereignty.json");
+    expect(SOVEREIGNTY_FORMAT_VERSION).toBe(1);
   });
 });
 
 describe("diplomacy DTO types", () => {
-  it("matches the documented GET sovereignty response shape", () => {
+  it("gives each system its relation", () => {
     expectTypeOf<DiplomacyRelation>().toEqualTypeOf<"friendly" | "neutral" | "hostile">();
     expectTypeOf<SovereigntyRelationDto>().toEqualTypeOf<{
       readonly systemId: number;

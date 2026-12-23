@@ -1,7 +1,8 @@
 import {
-  ACTIVITY_SYSTEMS_PATH,
+  ACTIVITY_FILE_PATH,
+  ACTIVITY_FORMAT_VERSION,
+  type ActivityFile,
   type SystemActivityDto,
-  type SystemActivityResponse,
   type SystemKillsResponse,
 } from "@yomawari/shared/activity";
 import { isApiErrorResponse } from "@yomawari/shared/api-error";
@@ -23,11 +24,11 @@ const systemActivitySchema: z.ZodType<SystemActivityDto> = z.object({
   shipKills: nonNegativeInt,
   podKills: nonNegativeInt,
   npcKills: nonNegativeInt,
-  observedAt: z.iso.datetime(),
 });
 
-// The type annotation fails the build if the schema and the shared SystemActivityResponse drift apart.
-const systemActivityResponseSchema: z.ZodType<SystemActivityResponse> = z.object({
+// The server has the same schema in activity-file.loader.ts; keep the two in step.
+const activityFileSchema: z.ZodType<ActivityFile> = z.object({
+  formatVersion: z.literal(ACTIVITY_FORMAT_VERSION),
   systemActivities: z.array(systemActivitySchema),
 });
 
@@ -39,8 +40,8 @@ export class ActivityApiClient implements ActivityApi {
     private readonly takeInitialStream?: AuthApiClient["takeInitialStream"],
   ) {}
 
-  systems(): Promise<ApiResult<SystemActivityResponse>> {
-    return this.get(ACTIVITY_SYSTEMS_PATH, systemActivityResponseSchema);
+  systems(): Promise<ApiResult<ActivityFile>> {
+    return this.get(ACTIVITY_FILE_PATH, activityFileSchema);
   }
 
   recentKills(minutes: ReportMinutes): Promise<ApiResult<BrowserRecentKills>> {
