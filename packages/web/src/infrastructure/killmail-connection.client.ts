@@ -108,6 +108,8 @@ export function connectKillmails(
   let offset: number | null = null;
   let snapshotClock: { readonly utc: number; readonly receivedAt: number } | null = null;
   let checkedAt: number | null = null;
+  /** New kills to alert on once shown. An oversize frame names them only by id until the reread. */
+  const awaitingAlert = new Set<number>();
   let reconnects = 0;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   let closeConnection: (() => void) | undefined;
@@ -126,8 +128,12 @@ export function connectKillmails(
     checkedAt = Math.max(checkedAt ?? 0, Date.parse(time));
   }
 
-  function emit(status: Status, liveKillIds: readonly number[] = []) {
+  function emit(status: Status) {
     const latest = mergedLatestKillmails(state);
+    // Each candidate leaves the set here, so it is handed over once.
+    const liveKillIds = (latest?.killmails ?? [])
+      .map(({ id }) => id)
+      .filter((id) => awaitingAlert.delete(id));
     const clock = snapshotClock;
     onUpdate({
       status,
@@ -207,6 +213,8 @@ export function connectKillmails(
     let timer: ReturnType<typeof setTimeout> | undefined;
     let quietTimer: ReturnType<typeof setTimeout> | undefined;
     let settled = false;
+    /** The opening read is done: only what arrives from then on is new. */
+    let started = false;
     let opened = false;
     let renewedSnapshotCookie = false;
     let openProofKey: string | undefined;
@@ -226,6 +234,8 @@ export function connectKillmails(
     function disconnected(error?: unknown) {
       if (signal.aborted) return;
       close();
+      // The next connection reads what was missed as history.
+      awaitingAlert.clear();
       if (error instanceof SessionExpired) {
         session = null;
         clearStream();
@@ -241,7 +251,9 @@ export function connectKillmails(
     function ready() {
       reconnects = 0;
       settled = true;
+      started = true;
       emit(hasStreamBaseline(state) ? "live" : "unavailable");
+      awaitingAlert.clear();
       watchQuiet();
     }
 
@@ -410,6 +422,20 @@ export function connectKillmails(
           omittedIds: unrecovered.omittedIds.filter((id) => !state.live.has(id)),
         };
       }
+      if (started && !frame.replay && hasStreamBaseline(state)) {
+        const knownIds = new Set(previous.snapshot?.killmails.map(({ id }) => id));
+        for (const kill of [...frame.killmails, ...(omitted ?? [])]) {
+          if (
+            itemCursor(kill) > (previous.knownLast ?? -1) &&
+            !previous.received.has(itemCursor(kill)) &&
+            !previous.live.has(kill.id) &&
+            !previouslyOmitted.includes(kill.id) &&
+            !knownIds.has(kill.id)
+          ) {
+            awaitingAlert.add(kill.id);
+          }
+        }
+      }
       const needsSnapshot = needsKillmailSnapshot(state);
       if (!settled) return;
       if (!hasStreamBaseline(previous) && unrecovered !== null) {
@@ -441,21 +467,7 @@ export function connectKillmails(
         ready();
         return;
       }
-      const liveKillIds = new Set<number>();
-      const baseline = Math.max(previous.knownLast ?? -1, previous.maxReceived ?? -1);
-      const knownIds = new Set(previous.snapshot?.killmails.map(({ id }) => id));
-      for (const kill of frame.killmails) {
-        if (
-          !frame.replay &&
-          itemCursor(kill) > baseline &&
-          !previous.live.has(kill.id) &&
-          !previouslyOmitted.includes(kill.id) &&
-          !knownIds.has(kill.id)
-        ) {
-          liveKillIds.add(kill.id);
-        }
-      }
-      emit("live", [...liveKillIds]);
+      emit("live");
     }
 
     async function open() {

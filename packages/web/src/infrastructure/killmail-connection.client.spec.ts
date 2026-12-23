@@ -288,7 +288,7 @@ describe("connectKillmails", () => {
     h.stop();
   });
 
-  it("uses committed order for omissions and keeps history, retries, and reconnect silent", async () => {
+  it("uses committed order for omissions and keeps history and reconnect silent", async () => {
     const h = setup();
     const first = { ...kill(10_000, 1), cursor: 10_000 };
     h.readLatest.mockResolvedValueOnce(snapshot(10_000, [first], 10_000));
@@ -309,7 +309,9 @@ describe("connectKillmails", () => {
     expect(h.update()?.latest?.killmails.map(({ id }) => id)).toEqual([3, 2, 1]);
     h.readLatest.mockResolvedValueOnce(snapshot(10_000, [first, historic, live, omitted], 10_003));
     await h.advance(30_000);
-    expect(h.update()).toMatchObject({ status: "live", knownLast: 10_003, liveKillIds: [] });
+    expect(h.update()).toMatchObject({ status: "live", knownLast: 10_003, liveKillIds: [4] });
+    socket.event("message", frame([omitted], [omitted]));
+    expect(h.update()?.liveKillIds).toEqual([]);
 
     socket.event("close");
     const through = { ...kill(103, 5), cursor: 10_004 };
@@ -424,9 +426,68 @@ describe("connectKillmails", () => {
     await h.advance(4_999);
     expect(h.readLatest).toHaveBeenCalledTimes(1);
     socket.event("message", frame([kill(11)]));
-    expect(h.update()).toMatchObject({ status: "live", knownLast: 12, liveKillIds: [] });
+    expect(h.update()).toMatchObject({ status: "live", knownLast: 12, liveKillIds: [11] });
     await h.advance(60_000);
     expect(h.readLatest).toHaveBeenCalledTimes(1);
+    h.stop();
+  });
+
+  it("alerts once on each new kill of an oversize frame, after the reread", async () => {
+    const h = setup();
+    const socket = await h.connect();
+    const ids = Array.from({ length: 40 }, (_, index) => 11 + index);
+    h.readLatest.mockImplementation(() =>
+      Promise.resolve(
+        snapshot(
+          51,
+          [10, ...ids, 51].map((id) => kill(id)),
+        ),
+      ),
+    );
+    socket.event(
+      "message",
+      frame(
+        [],
+        ids.map((id) => kill(id)),
+      ),
+    );
+    expect(h.update()).toMatchObject({ status: "syncing", liveKillIds: [] });
+    // One that arrives whole during the wait is shown, so it alerts at once.
+    socket.event("message", frame([kill(51)]));
+    expect(h.update()).toMatchObject({ status: "syncing", liveKillIds: [51] });
+    await h.advance(5_000);
+    expect(h.update()?.status).toBe("live");
+    expect(h.updates.flatMap(({ liveKillIds }) => liveKillIds).sort((a, b) => a - b)).toEqual([
+      ...ids,
+      51,
+    ]);
+    h.stop();
+  });
+
+  it("stays silent on omitted kills of a replay, of the opening read, and across a reconnect", async () => {
+    const h = setup();
+    const pending = deferredResponse();
+    h.readLatest.mockReturnValueOnce(pending.promise);
+    const socket = await h.connect();
+    socket.event("message", frame([], [kill(11)]));
+    pending.resolve(snapshot(10));
+    await h.advance();
+    h.readLatest.mockResolvedValueOnce(snapshot(11, [kill(10), kill(11)]));
+    await h.advance(5_000);
+    expect(h.update()).toMatchObject({ status: "live", knownLast: 11 });
+
+    socket.event("message", frame([], [kill(12)], true));
+    h.readLatest.mockResolvedValueOnce(snapshot(12, [kill(11), kill(12)]));
+    await h.advance(5_000);
+    expect(h.update()).toMatchObject({ status: "live", knownLast: 12 });
+
+    socket.event("message", frame([], [kill(13)]));
+    socket.event("close");
+    h.readLatest.mockResolvedValueOnce(snapshot(13, [kill(12), kill(13)]));
+    await h.advance(1_000);
+    await h.connect();
+    expect(h.update()).toMatchObject({ status: "live", knownLast: 13 });
+    expect(h.updates.flatMap(({ liveKillIds }) => liveKillIds)).toEqual([]);
     h.stop();
   });
 
