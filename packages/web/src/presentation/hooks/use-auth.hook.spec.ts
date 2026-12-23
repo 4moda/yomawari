@@ -1,9 +1,10 @@
 import { createElement, type ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { TERMS_VERSION } from "@yomawari/shared/terms";
 import type { AuthApi } from "../../application/auth-api.port";
 import { AuthApiProvider, useAuth } from "../providers/auth-api.provider";
-import { AUTH_RETRY_MAX_MS, AUTH_RETRY_MS } from "./use-auth.hook";
+import { activeSession, AUTH_RETRY_MAX_MS, AUTH_RETRY_MS, loginSession } from "./use-auth.hook";
 
 const pilot = {
   loginAvailable: true,
@@ -214,4 +215,45 @@ describe("useAuth", () => {
       });
     },
   );
+
+  it.each([null, "2000-01-01"])(
+    "gives no session to use while %s is the accepted version, until the current one is",
+    async (acceptedTermsVersion) => {
+      const acceptTerms = vi
+        .fn<NonNullable<AuthApi["acceptTerms"]>>()
+        .mockResolvedValueOnce({ kind: "error", code: "internal" })
+        .mockResolvedValue({ kind: "ok", value: undefined });
+      const { result } = render({
+        me: () => Promise.resolve({ kind: "ok", value: { ...pilot, acceptedTermsVersion } }),
+        logout: vi.fn(),
+        acceptTerms,
+      });
+      await waitFor(() => {
+        expect(loginSession(result.current.state)).toEqual(pilot.session);
+      });
+      expect(activeSession(result.current.state)).toBeNull();
+
+      expect(await act(() => result.current.acceptTerms())).toBe(false);
+      expect(activeSession(result.current.state)).toBeNull();
+      expect(await act(() => result.current.acceptTerms())).toBe(true);
+      expect(activeSession(result.current.state)).toEqual(pilot.session);
+      expect(acceptTerms).toHaveBeenLastCalledWith(91000001, TERMS_VERSION);
+    },
+  );
+
+  it("ends the session only when the server deleted the saved data", async () => {
+    const deleteSavedData = vi
+      .fn<NonNullable<AuthApi["deleteSavedData"]>>()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue({ kind: "ok", value: undefined });
+    const { result } = render({ me: meOnce(), logout: vi.fn(), deleteSavedData });
+    await waitFor(() => {
+      expect(activeSession(result.current.state)).toEqual(pilot.session);
+    });
+
+    expect(await act(() => result.current.deleteSavedData())).toBe(false);
+    expect(result.current.state).toEqual({ status: "ok", value: pilot });
+    expect(await act(() => result.current.deleteSavedData())).toBe(true);
+    expect(result.current.state).toEqual({ status: "ok", value: loggedOut });
+  });
 });

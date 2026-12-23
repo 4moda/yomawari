@@ -24,6 +24,8 @@ import { HEALTH_CONTROLLER_TOKEN } from "./presentation/health/health.controller
 import type { EveSso } from "./application/identity/eve-sso.port";
 import { AUTH_CONTROLLER_TOKEN } from "./presentation/identity/auth.controller";
 import { SETTINGS_CONTROLLER_TOKEN } from "./presentation/identity/settings.controller";
+import { TERMS_CONTROLLER_TOKEN } from "./presentation/identity/terms.controller";
+import { SAVED_DATA_CONTROLLER_TOKEN } from "./presentation/identity/saved-data.controller";
 import { ANSIBLEX_SCOPES } from "./application/cartography/ansiblex-source.port";
 import { ESI_SCOPE_READ_LOCATION } from "./application/location/location-source.port";
 import { LOCATION_CONTROLLER_TOKEN } from "./presentation/location/location.controller";
@@ -106,6 +108,8 @@ export function resolveApiControllers(container: Container): ApiControllers {
     jumpBridges: container.resolve(JUMP_BRIDGE_CONTROLLER_TOKEN),
     auth: container.resolve(AUTH_CONTROLLER_TOKEN),
     settings: container.resolve(SETTINGS_CONTROLLER_TOKEN),
+    terms: container.resolve(TERMS_CONTROLLER_TOKEN),
+    savedData: container.resolve(SAVED_DATA_CONTROLLER_TOKEN),
     referenceData: container.resolve(REFERENCE_DATA_CONTROLLER_TOKEN),
     activity: container.resolve(ACTIVITY_CONTROLLER_TOKEN),
     location: container.resolve(LOCATION_CONTROLLER_TOKEN),

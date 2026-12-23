@@ -106,6 +106,7 @@ const remembering = (folder: LogFolder | null): LogFolders => ({
   supported: true,
   remembered: () => Promise.resolve(folder),
   choose: () => Promise.resolve(folder),
+  forget: () => Promise.resolve(),
 });
 
 describe("IntelLogsProvider", () => {
@@ -206,6 +207,19 @@ describe("IntelLogsProvider", () => {
 
     expect(result.current.folder).toBe(folder);
     await expect(result.current.channelNames()).resolves.toEqual([]);
+    expect(ticks.size).toBe(0);
+  });
+
+  it("stops reading a folder that it forgets", async () => {
+    const forget = vi.fn(() => Promise.resolve());
+    const { result, ticks } = setUp({ ...remembering(fakeFolder(true)), forget });
+    await act(async () => {});
+    expect(ticks.size).toBe(1);
+
+    await act(() => result.current.forgetFolder());
+
+    expect(forget).toHaveBeenCalledOnce();
+    expect(result.current.folder).toBeNull();
     expect(ticks.size).toBe(0);
   });
 

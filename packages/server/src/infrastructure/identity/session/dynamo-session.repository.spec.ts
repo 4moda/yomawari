@@ -38,6 +38,11 @@ function setup() {
       };
     }
     const old = rows.get(key);
+    const ids = command.input.ExpressionAttributeValues?.[":ids"]?.SS;
+    if (ids) {
+      rows.set(key, { ids: { SS: [...new Set([...(old?.ids?.SS ?? []), ...ids])] } });
+      return { $metadata: {} };
+    }
     const v = command.input.ExpressionAttributeValues ?? {};
     const expected = v[":expected"]?.N;
     if (
@@ -70,6 +75,40 @@ function setup() {
   return { repo, send, rows, protector };
 }
 describe("DynamoSessionRepository", () => {
+  it("lists a character's session before saving it, until the list is forgotten", async () => {
+    const { repo, send } = setup();
+    expect(await repo.idsOf(session.characterId)).toEqual([]);
+    send.mockClear();
+    await repo.put(session);
+    expect(send.mock.calls.map(([c]) => c.input.Key?.pk?.S)).toEqual([
+      "SESSIONS#character:90000001",
+      "SESSION#hash",
+    ]);
+    expect(send.mock.calls[0]?.[0].input).toMatchObject({
+      UpdateExpression: "ADD #ids :ids SET #ttl = :ttl",
+      ExpressionAttributeValues: { ":ids": { SS: ["hash"] }, ":ttl": { N: "1769904001" } },
+    });
+    await repo.put(createSession({ ...session, id: toSessionId("second") }));
+    // Refreshing the token does not touch the list.
+    send.mockClear();
+    await repo.putIfVersion(session, 1);
+    expect(send).toHaveBeenCalledOnce();
+
+    expect(await repo.idsOf(session.characterId)).toEqual(["hash", "second"]);
+    await repo.forgetIds(session.characterId);
+    expect(await repo.idsOf(session.characterId)).toEqual([]);
+    expect(await repo.get(session.id)).toEqual(session);
+
+    send.mockRejectedValue(new Error("private"));
+    for (const step of [
+      repo.idsOf(session.characterId),
+      repo.forgetIds(session.characterId),
+      repo.put(session),
+    ]) {
+      await expect(step).rejects.toThrow("Unable to read or write");
+    }
+  });
+
   it("reads validated metadata without decrypting even when KMS cannot decrypt", async () => {
     const { repo, protector, rows } = setup();
     await repo.put(session);
@@ -130,7 +169,9 @@ describe("DynamoSessionRepository", () => {
         .filter(([c]) => c instanceof GetItemCommand)
         .every(([c]) => c instanceof GetItemCommand && c.input.ConsistentRead),
     ).toBe(true);
-    const update = send.mock.calls.map(([c]) => c).find((c) => c instanceof UpdateItemCommand);
+    const update = send.mock.calls
+      .map(([c]) => c)
+      .find((c) => c instanceof UpdateItemCommand && c.input.Key?.pk?.S === "SESSION#hash");
     if (!(update instanceof UpdateItemCommand)) throw new Error("Missing update");
     expect(update.input.UpdateExpression).toContain("if_not_exists(#version, :zero) + :one");
     expect(update.input.ConditionExpression).toContain("#shape = :shape");

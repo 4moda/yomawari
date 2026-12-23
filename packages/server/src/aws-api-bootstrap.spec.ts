@@ -1,3 +1,4 @@
+import { savedDataPath, TERMS_VERSION, termsAcceptancePath } from "@yomawari/shared/terms";
 import {
   DeleteItemCommand,
   GetItemCommand,
@@ -147,6 +148,10 @@ function fakeStorage() {
         rows.set(id, key);
       } else {
         const values = command.input.ExpressionAttributeValues;
+        if (values?.[":ids"]) {
+          rows.set(id, { ...key, ids: values[":ids"] });
+          return { $metadata: {} };
+        }
         if (!values?.[":shape"] || !values[":body"] || !values[":ttl"])
           throw new Error("Expected a session update");
         rows.set(id, {
@@ -271,6 +276,9 @@ describe("bootstrapApiLambda", () => {
     expect((await putInDev(settingsPath, settings)).statusCode).toBe(200);
     expect((await putInDev(bridgesPath, bridges)).statusCode).toBe(200);
     expect(
+      (await putInDev(termsAcceptancePath(90000001), { version: TERMS_VERSION })).statusCode,
+    ).toBe(200);
+    expect(
       JSON.parse((await dev(event(settingsPath, { cookies: devCookies }))).body),
     ).toMatchObject(settings);
     expect(JSON.parse((await dev(event(bridgesPath, { cookies: devCookies }))).body)).toMatchObject(
@@ -280,7 +288,13 @@ describe("bootstrapApiLambda", () => {
       dynamo.mock.calls.every(([command]) => command.input.TableName === config("dev").tableName),
     ).toBe(true);
     const devRows = [...rows.values()];
-    expect(devRows.map((row) => row.sk?.S).sort()).toEqual(["JUMP_BRIDGES", "SESSION", "SETTINGS"]);
+    expect(devRows.map((row) => row.sk?.S).sort()).toEqual([
+      "JUMP_BRIDGES",
+      "SESSION",
+      "SESSIONS",
+      "SETTINGS",
+      "TERMS",
+    ]);
     expect(devRows.find((row) => row.sk?.S === "SESSION")?.body?.S).toContain("kms:v1:");
     expect(JSON.stringify(devRows)).not.toContain(token);
     expect(kms.mock.calls.map(([command]) => command.constructor)).toEqual([EncryptCommand]);
@@ -328,6 +342,22 @@ describe("bootstrapApiLambda", () => {
     expect(
       JSON.parse((await dev(event(AUTH_ME_PATH, { cookies: devCookies }))).body),
     ).toMatchObject({ session: null });
+    expect(
+      JSON.parse((await prd(event(AUTH_ME_PATH, { cookies: prdCookies }))).body),
+    ).toMatchObject({ session: { characterId: 90000001 }, acceptedTermsVersion: null });
+
+    // Logging out kept the rest; deleting the saved data leaves nothing in the Phase's table.
+    const inDev = () => [...rows.keys()].filter((id) => id.includes(config("dev").tableName));
+    expect(inDev().length).toBeGreaterThan(0);
+    const deletion = await dev(
+      event(savedDataPath(90000001), {
+        method: "DELETE",
+        origin: webOrigin,
+        cookies: [await loginCookieFor(dev)],
+      }),
+    );
+    expect(deletion.statusCode).toBe(204);
+    expect(inDev()).toEqual([]);
     expect(
       JSON.parse((await prd(event(AUTH_ME_PATH, { cookies: prdCookies }))).body),
     ).toMatchObject({ session: { characterId: 90000001 } });

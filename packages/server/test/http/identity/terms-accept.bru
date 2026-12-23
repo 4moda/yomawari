@@ -1,0 +1,25 @@
+meta {
+  name: Accept the terms
+  type: http
+  seq: 7
+}
+
+put {
+  url: {{baseUrl}}/api/v1/characters/90000001/terms-acceptance
+  body: json
+  auth: none
+}
+
+headers {
+  Origin: {{baseUrl}}
+}
+
+body:json {
+  { "version": "2026-12-23" }
+}
+
+assert {
+  res.status: eq 200
+  res.headers['cache-control']: eq no-store
+  res.body.version: eq 2026-12-23
+}

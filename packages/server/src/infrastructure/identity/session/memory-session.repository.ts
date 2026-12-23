@@ -1,4 +1,5 @@
 import { injectable } from "../../../di/injectable";
+import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import type {
   ConditionalPutResult,
   SessionRepository,
@@ -58,5 +59,17 @@ export class MemorySessionRepository implements SessionRepository {
     const found = this.sessions.get(id);
     this.sessions.delete(id);
     return Promise.resolve(found ? () => Promise.resolve(found.session.refreshToken) : null);
+  }
+
+  idsOf(characterId: CharacterId): Promise<readonly SessionId[]> {
+    const found = [...this.sessions.values()].map(({ session }) => session);
+    return Promise.resolve(
+      found.filter((session) => session.characterId === characterId).map(({ id }) => id),
+    );
+  }
+
+  /** The list is read from the sessions themselves. */
+  forgetIds(): Promise<void> {
+    return Promise.resolve();
   }
 }

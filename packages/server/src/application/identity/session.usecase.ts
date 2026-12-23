@@ -50,8 +50,14 @@ export class SessionUseCase {
     onEnd?: (id: SessionId) => void,
     afterRemoved?: (id: SessionId) => Promise<void>,
   ): Promise<void> {
-    if (secret === null) return;
-    const id = this.secrets.idOf(secret);
+    if (secret !== null) await this.logOutById(this.secrets.idOf(secret), onEnd, afterRemoved);
+  }
+
+  async logOutById(
+    id: SessionId,
+    onEnd?: (id: SessionId) => void,
+    afterRemoved?: (id: SessionId) => Promise<void>,
+  ): Promise<void> {
     const sso = this.sso;
     let readRefreshToken: (() => Promise<string | null>) | null = null;
     if (sso === null) await this.sessions.delete(id);

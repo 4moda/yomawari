@@ -65,6 +65,20 @@ import { LOGIN_USECASE_TOKEN, LoginUseCase } from "../application/identity/login
 import { SESSION_REPOSITORY_TOKEN } from "../application/identity/session-repository.port";
 import { SESSION_SECRETS_TOKEN } from "../application/identity/session-secrets.port";
 import { SESSION_USECASE_TOKEN, SessionUseCase } from "../application/identity/session.usecase";
+import { SETTINGS_REPOSITORY_TOKEN } from "../application/identity/settings-repository.port";
+import { TERMS_ACCEPTANCE_REPOSITORY_TOKEN } from "../application/identity/terms-acceptance-repository.port";
+import { TERMS_USECASE_TOKEN, TermsUseCase } from "../application/identity/terms.usecase";
+import {
+  DELETE_SAVED_DATA_USECASE_TOKEN,
+  DeleteSavedDataUseCase,
+  OWNED_DATA_STORES_TOKEN,
+} from "../application/identity/delete-saved-data.usecase";
+import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "../application/cartography/jump-bridge-set-repository.port";
+import { TERMS_CONTROLLER_TOKEN, TermsController } from "../presentation/identity/terms.controller";
+import {
+  SAVED_DATA_CONTROLLER_TOKEN,
+  SavedDataController,
+} from "../presentation/identity/saved-data.controller";
 import { SETTINGS_USECASE_TOKEN, SettingsUseCase } from "../application/identity/settings.usecase";
 import { NodeSessionSecrets } from "../infrastructure/identity/session-secrets.client";
 import {
@@ -160,6 +174,19 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(SETTINGS_USECASE_TOKEN, { useClass: SettingsUseCase });
   container.register(AUTH_CONTROLLER_TOKEN, { useClass: AuthController });
   container.register(SETTINGS_CONTROLLER_TOKEN, { useClass: SettingsController });
+  container.register(TERMS_USECASE_TOKEN, { useClass: TermsUseCase });
+  container.register(TERMS_CONTROLLER_TOKEN, { useClass: TermsController });
+  // A new store of a character's own data must be added here, or its deletion is incomplete. The
+  // terms come last: while they are there, the settings and their delete button can be reached.
+  container.register(OWNED_DATA_STORES_TOKEN, {
+    useFactory: (c) => [
+      c.resolve(SETTINGS_REPOSITORY_TOKEN),
+      c.resolve(JUMP_BRIDGE_SET_REPOSITORY_TOKEN),
+      c.resolve(TERMS_ACCEPTANCE_REPOSITORY_TOKEN),
+    ],
+  });
+  container.register(DELETE_SAVED_DATA_USECASE_TOKEN, { useClass: DeleteSavedDataUseCase });
+  container.register(SAVED_DATA_CONTROLLER_TOKEN, { useClass: SavedDataController });
 
   // Diplomacy — one shared EsiDiplomacyClient singleton backs both ports so caches are shared.
   container.register(ESI_DIPLOMACY_CLIENT_TOKEN, { useClass: EsiDiplomacyClient });

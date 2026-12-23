@@ -767,4 +767,21 @@ describe("SqliteSessionRepository", () => {
       version: 2,
     });
   });
+
+  it("lists the sessions of one character", async () => {
+    const store = new SqliteSessionRepository(
+      new DatabaseSync(":memory:"),
+      createSyntheticProtector().protector,
+      now,
+    );
+    await store.put(session("a"));
+    await store.put(session("b"));
+    await store.put(session("c", { characterId: toCharacterId(90000002) }));
+
+    expect([...(await store.idsOf(toCharacterId(90000001)))].sort()).toEqual(["a", "b"]);
+    await store.delete(toSessionId("a"));
+    await store.forgetIds();
+    expect(await store.idsOf(toCharacterId(90000001))).toEqual(["b"]);
+    expect(await store.idsOf(toCharacterId(90000003))).toEqual([]);
+  });
 });

@@ -18,6 +18,11 @@ import {
   type AuthRosterResponse,
   type AuthSelectCharacterRequest,
 } from "@yomawari/shared/auth";
+import {
+  savedDataPath,
+  termsAcceptancePath,
+  type TermsAcceptanceRequest,
+} from "@yomawari/shared/terms";
 import { z } from "zod";
 import type { AuthApi, SelectCharacterResult } from "../application/auth-api.port";
 import type { ApiResult } from "../application/api-result.port";
@@ -28,6 +33,7 @@ import type { ApiResult } from "../application/api-result.port";
 const authMeSchema: z.ZodType<AuthMeResponse> = z
   .object({
     loginAvailable: z.boolean(),
+    acceptedTermsVersion: z.string().nullable().optional(),
     rosterAvailable: z.literal(true).optional(),
     accountSetupAvailable: z.literal(true).optional().catch(undefined),
     selectionGeneration: z.number().int().nonnegative().optional().catch(undefined),
@@ -50,6 +56,7 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
   })
   .transform(
     ({
+      acceptedTermsVersion,
       rosterAvailable,
       accountSetupAvailable,
       selectionGeneration,
@@ -69,6 +76,7 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
         selectionGeneration !== undefined;
       return {
         ...me,
+        ...(acceptedTermsVersion === undefined ? {} : { acceptedTermsVersion }),
         ...(rosterAvailable ? { rosterAvailable } : {}),
         ...(me.loginAvailable && me.session !== null && !rosterAvailable && accountSetupAvailable
           ? { accountSetupAvailable }
@@ -301,12 +309,33 @@ export class AuthApiClient implements AuthApi {
     }
   }
 
-  async logout(): Promise<ApiResult<void>> {
+  logout(): Promise<ApiResult<void>> {
     delete this.initialStream;
+    return this.change(204, AUTH_LOGOUT_PATH, { method: "DELETE" });
+  }
+
+  acceptTerms(id: number, version: string): Promise<ApiResult<void>> {
+    return this.change(200, termsAcceptancePath(id), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version } satisfies TermsAcceptanceRequest),
+    });
+  }
+
+  deleteSavedData(id: number): Promise<ApiResult<void>> {
+    delete this.initialStream;
+    return this.change(204, savedDataPath(id), { method: "DELETE" });
+  }
+
+  /** The browser adds the Origin header, which the server checks on every change. */
+  private async change(
+    expected: 200 | 204,
+    path: string,
+    init: RequestInit,
+  ): Promise<ApiResult<void>> {
     try {
-      // The browser adds the Origin header, which the server checks on every DELETE.
-      const response = await this.fetchFn(AUTH_LOGOUT_PATH, { method: "DELETE" });
-      if (response.status === 204) return { kind: "ok", value: undefined };
+      const response = await this.fetchFn(path, init);
+      if (response.status === expected) return { kind: "ok", value: undefined };
       const body: unknown = await response.json();
       if (isApiErrorResponse(body)) return { kind: "error", code: body.error.code };
       return { kind: "error", code: "internal" };

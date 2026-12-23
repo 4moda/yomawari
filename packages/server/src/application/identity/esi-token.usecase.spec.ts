@@ -76,6 +76,8 @@ function fakeSessions(initial: readonly Session[] = [makeSession()]): SessionRep
     putIfVersionSpy,
     deleteSpy,
     getMetadata: () => Promise.reject(new Error("not used")),
+    idsOf: () => Promise.reject(new Error("not used")),
+    forgetIds: () => Promise.reject(new Error("not used")),
     takeForLogout: () => Promise.reject(new Error("not used")),
     get: (id) => Promise.resolve(saved.get(id) ?? null),
     getVersioned: (id) => {
@@ -482,6 +484,8 @@ describe("EsiTokenUseCase", () => {
     );
     const repo: SessionRepository = {
       getMetadata: (id) => sessions.getMetadata(id),
+      idsOf: () => Promise.reject(new Error("not used")),
+      forgetIds: () => Promise.reject(new Error("not used")),
       takeForLogout: (id) => sessions.takeForLogout(id),
       get: (id) => sessions.get(id),
       getVersioned: (id) => sessions.getVersioned(id),
@@ -598,6 +602,8 @@ describe("EsiTokenUseCase", () => {
     let releaseWinnerWrite!: () => void;
     const winnerRepo: SessionRepository = {
       getMetadata: (id) => sessions.getMetadata(id),
+      idsOf: () => Promise.reject(new Error("not used")),
+      forgetIds: () => Promise.reject(new Error("not used")),
       takeForLogout: (id) => sessions.takeForLogout(id),
       get: (id) => sessions.get(id),
       getVersioned: (id) => sessions.getVersioned(id),

@@ -20,6 +20,7 @@ import { JUMP_BRIDGES_PATH, JUMP_BRIDGES_SYNC_PATH } from "@yomawari/shared/jump
 import { LOCATION_PATH } from "@yomawari/shared/location";
 import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
+import { SAVED_DATA_PATH, TERMS_ACCEPTANCE_PATH } from "@yomawari/shared/terms";
 import {
   ADD_CHARACTER_STATE_PREFIX,
   type LocalAccountRoster,
@@ -36,7 +37,9 @@ import type {
   AuthCookieValues,
   AuthSessionResult,
 } from "../presentation/identity/auth.controller";
+import type { SavedDataController } from "../presentation/identity/saved-data.controller";
 import type { SettingsController } from "../presentation/identity/settings.controller";
+import type { TermsController } from "../presentation/identity/terms.controller";
 import type { LocationController } from "../presentation/location/location.controller";
 
 /** What a route reads from a request. */
@@ -102,6 +105,8 @@ export interface ApiControllers {
     "startLogin" | "callback" | "me" | "logout" | "authenticate" | "esiToken"
   >;
   readonly settings: Pick<SettingsController, "get" | "update">;
+  readonly terms: Pick<TermsController, "acceptedVersion" | "accept">;
+  readonly savedData: Pick<SavedDataController, "delete">;
   readonly referenceData?: ReferenceDataController;
   readonly activity: Pick<ActivityController, "systems">;
   readonly location: Pick<LocationController, "current">;
@@ -192,6 +197,7 @@ export function createSessionRoutes(
   auth: Omit<ApiControllers["auth"], "esiToken">,
   settings: { readonly handlers: ApiControllers["settings"]; readonly localAccount?: true } | null,
   { secureCookies, realtime, localRoster }: ApiRouteOptions,
+  terms?: ApiControllers["terms"],
 ) {
   // ADR 0010: with Secure, the names get the __Host- prefix, which requires Path=/.
   const prefix = secureCookies ? "__Host-" : "";
@@ -312,7 +318,11 @@ export function createSessionRoutes(
           : await auth.me(cookieValues(cookies), issue);
         const set = clearSession ? [cookie(sessionName, "", 0)] : [];
         set.push(...(await fileCookies(body.session ? Date.parse(body.session.expiresAt) : 0)));
-        return { status: 200, body, cookies: set, noStore: true };
+        const accepted =
+          terms && body.session
+            ? { acceptedTermsVersion: await terms.acceptedVersion(body.session.characterId) }
+            : {};
+        return { status: 200, body: { ...body, ...accepted }, cookies: set, noStore: true };
       },
     },
     {
@@ -462,7 +472,7 @@ export function createSessionRoutes(
               (await requireSession(request)) ?? (await route.refuse?.(request)) ?? null,
           },
     );
-  return { sessionName, cookie, cookieValues, loginRequired, protect, routes };
+  return { sessionName, cookie, cookieValues, fileCookies, loginRequired, protect, routes };
 }
 
 /** The routing table. No Hono here, so any handler (HTTP, serverless) can reuse it. */
@@ -470,11 +480,12 @@ export function createApiRoutes(
   controllers: ApiControllers,
   options: ApiRouteOptions,
 ): readonly ApiRoute[] {
-  const { auth, settings, jumpBridges } = controllers;
+  const { auth, settings, terms, savedData, jumpBridges } = controllers;
   const {
     sessionName,
     cookie,
     cookieValues,
+    fileCookies,
     loginRequired,
     protect,
     routes: sessionRoutes,
@@ -482,6 +493,7 @@ export function createApiRoutes(
     auth,
     { handlers: settings, ...(options.localAccountSettings ? { localAccount: true } : {}) },
     options,
+    terms,
   );
 
   /** For what needs the character's own ESI token: 401 without a session, 403 for another character. */
@@ -558,6 +570,49 @@ export function createApiRoutes(
       handle: ({ query }) => reply(controllers.system.search(query)),
     },
     ...sessionRoutes,
+    {
+      // The handler refuses it from other origins (ADR 0010).
+      method: "PUT",
+      path: TERMS_ACCEPTANCE_PATH,
+      access: "session",
+      responses: [200, 400, 401, 403],
+      handle: async ({ params, cookies, body: requestBody }) => {
+        const { characterId, clearSession } = await auth.authenticate(cookieValues(cookies));
+        if (characterId === null) return loginRequired(clearSession);
+        const mismatch = checkCharacterParam(params, characterId);
+        if (mismatch !== null) return mismatch;
+        return { ...(await reply(terms.accept(characterId, requestBody))), noStore: true };
+      },
+    },
+    // Not for a local account of several characters: how one of them leaves it is undecided.
+    ...(options.localRoster
+      ? []
+      : ([
+          {
+            // The handler refuses it from other origins (ADR 0010).
+            method: "DELETE",
+            path: SAVED_DATA_PATH,
+            access: "session",
+            responses: [204, 400, 401, 403],
+            handle: async ({ params, cookies }) => {
+              const { characterId, clearSession } = await auth.authenticate(cookieValues(cookies));
+              if (characterId === null) return loginRequired(clearSession);
+              const mismatch = checkCharacterParam(params, characterId);
+              if (mismatch !== null) return mismatch;
+              const deleted = await savedData.delete(
+                cookieValues(cookies),
+                options.realtime?.invalidate,
+                options.realtime?.closeAfterLogout,
+              );
+              if (!deleted) return loginRequired(true);
+              return {
+                status: 204,
+                cookies: [cookie(sessionName, "", 0), ...(await fileCookies(0))],
+                noStore: true,
+              };
+            },
+          },
+        ] satisfies ApiRoute[])),
     {
       method: "GET",
       path: JUMP_BRIDGES_PATH,

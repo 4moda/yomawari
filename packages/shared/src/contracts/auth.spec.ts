@@ -41,6 +41,7 @@ describe("AuthMeResponse", () => {
   it("has loginAvailable, the session or null, and optional local roster and event stream capabilities", () => {
     expectTypeOf<AuthMeResponse>().toEqualTypeOf<{
       readonly loginAvailable: boolean;
+      readonly acceptedTermsVersion?: string | null;
       readonly rosterAvailable?: true;
       readonly accountSetupAvailable?: true;
       readonly selectionGeneration?: number;

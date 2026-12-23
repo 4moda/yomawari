@@ -53,4 +53,6 @@ export interface LogFolders {
   remembered(): Promise<LogFolder | null>;
   /** Lets the user choose a folder and remembers it; null when they cancel. Call it from a click. */
   choose(): Promise<LogFolder | null>;
+  /** Forgets the remembered folder. */
+  forget(): Promise<void>;
 }

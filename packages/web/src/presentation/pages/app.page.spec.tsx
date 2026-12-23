@@ -243,6 +243,7 @@ const noLogs = {
     supported: false,
     remembered: () => Promise.resolve(null),
     choose: () => Promise.resolve(null),
+    forget: () => Promise.resolve(),
   },
   api: { post: () => Promise.reject(new Error("not used")) },
   timer: { start: () => () => undefined },

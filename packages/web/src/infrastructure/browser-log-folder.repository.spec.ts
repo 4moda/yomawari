@@ -5,6 +5,7 @@ import { BrowserLogFolders } from "./browser-log-folder.repository";
 const stored = vi.hoisted(() => new Map<string, unknown>());
 vi.mock("idb-keyval", () => ({
   get: (key: string) => Promise.resolve(stored.get(key)),
+  del: (key: string) => Promise.resolve(void stored.delete(key)),
   set: (key: string, value: unknown) => Promise.resolve(void stored.set(key, value)),
 }));
 
@@ -58,6 +59,8 @@ describe("BrowserLogFolders", () => {
     const folder = await folders.remembered();
 
     expect(folder?.name).toBe("Chatlogs");
+    await folders.forget();
+    await expect(folders.remembered()).resolves.toBeNull();
     await expect(folder?.mayRead()).resolves.toBe(false);
     await expect(folder?.askToRead()).resolves.toBe(true);
     await expect(folder?.fileNames()).resolves.toEqual(["a.txt"]);
