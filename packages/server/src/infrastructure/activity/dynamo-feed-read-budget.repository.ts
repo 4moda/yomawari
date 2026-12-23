@@ -7,7 +7,7 @@ import {
 import { z } from "zod";
 import type {
   FeedReadBudget,
-  VersionedFeedReadBudget,
+  FeedReadBudgetState,
 } from "../../application/activity/feed-read-budget.port";
 import { FEED_MISSES_PER_MINUTE } from "../../application/activity/run-killmail-feed.usecase";
 
@@ -25,15 +25,13 @@ export interface FeedReadBudgetDynamoClient {
 const REQUEST_TIMEOUT_MS = 1_000;
 const KEY = { pk: { S: "FEED#READ_BUDGET" } };
 const ms = z.number().int().nonnegative();
-// Not strict: rows written by earlier versions also hold an `hour` counter, which is dropped.
+// Not strict: rows written by earlier versions also hold `hour` and `pendingUntilMs`, which are dropped.
 const stateSchema = z.object({
   lastRequestMs: ms,
   sequenceAskedMs: ms,
   blockedUntilMs: ms,
-  pendingUntilMs: ms,
   missesMs: z.array(ms).max(FEED_MISSES_PER_MINUTE),
 });
-const revisionSchema = z.uuidv4();
 
 /** Only bounded rate metadata lives in this row, never history or an event body. */
 export class DynamoFeedReadBudgetRepository implements FeedReadBudget {
@@ -47,7 +45,7 @@ export class DynamoFeedReadBudgetRepository implements FeedReadBudget {
     this.tableName = `eve-yomawari-${phase}-feed-state`;
   }
 
-  async load(): Promise<VersionedFeedReadBudget | null> {
+  async load(): Promise<FeedReadBudgetState | null> {
     const { Item: item } = await this.client.send(
       new GetItemCommand({ TableName: this.tableName, Key: KEY, ConsistentRead: true }),
       { abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
@@ -59,36 +57,20 @@ export class DynamoFeedReadBudgetRepository implements FeedReadBudget {
     const state = stateSchema.parse(JSON.parse(body));
     if (state.missesMs.some((ms, index) => ms < (state.missesMs[index - 1] ?? 0)))
       throw new Error("Invalid stored Feed miss order.");
-    return { revision: revisionSchema.parse(item.revision?.S), state };
+    return state;
   }
 
-  async compareAndSet(
-    expectedRevision: string | null,
-    replacement: VersionedFeedReadBudget,
-  ): Promise<boolean> {
-    try {
-      await this.client.send(
-        new PutItemCommand({
-          TableName: this.tableName,
-          Item: {
-            ...KEY,
-            shape: { N: "1" },
-            revision: { S: revisionSchema.parse(replacement.revision) },
-            body: { S: JSON.stringify(stateSchema.parse(replacement.state)) },
-          },
-          ...(expectedRevision === null
-            ? { ConditionExpression: "attribute_not_exists(pk)" }
-            : {
-                ConditionExpression: "revision = :revision",
-                ExpressionAttributeValues: { ":revision": { S: expectedRevision } },
-              }),
-        }),
-        { abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
-      );
-      return true;
-    } catch (error) {
-      if (error instanceof Error && error.name === "ConditionalCheckFailedException") return false;
-      throw error;
-    }
+  async save(state: FeedReadBudgetState): Promise<void> {
+    await this.client.send(
+      new PutItemCommand({
+        TableName: this.tableName,
+        Item: {
+          ...KEY,
+          shape: { N: "1" },
+          body: { S: JSON.stringify(stateSchema.parse(state)) },
+        },
+      }),
+      { abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
+    );
   }
 }

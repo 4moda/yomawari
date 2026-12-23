@@ -308,6 +308,18 @@ describe("real scheduled Feed Lambda with synthetic services", () => {
     expect(fetch).not.toHaveBeenCalled();
     expect(f.sns.send).not.toHaveBeenCalled();
   });
+
+  it("reads again in the next run after a lost connection", async () => {
+    const fetch = upstream();
+    const f = fixture();
+    await drain(f.run());
+    fetch.mockClear();
+    fetch.mockRejectedValueOnce(new TypeError("fetch failed"));
+    await expect(drain(f.run())).rejects.toThrow("did not answer");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await drain(f.run());
+    expect(fetch.mock.calls.length).toBeGreaterThan(1);
+  });
 });
 
 it("restores hourly history and publishes it before the trimmed latest file", async () => {

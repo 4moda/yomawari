@@ -20,7 +20,7 @@
 
 `dev` / `prd` ともに、初回構築・更新・再実行はすべて `deploy.yml` に `phase` と `release_tag` を渡す同じ入口を使います（初回専用ワークフローや作成・更新モードの選択はありません）。
 
-- **初回配備時の前提確認:** 配信先（`cloudfront-distribution`）の未作成時は、外部の前提検査が配信前提の検証を省略する場合があります。初回配備前に、所有者管理の基盤スタック（`kms-key`、IAM ロール、`cloudfront-feed-key-group` 等）、`SHARED_S3_STACK_NAME` の出力、ビューワーゲート、`cloudfront-websocket-origin-request-policy` が揃っていることを確認してください。
+- **初回配備時の前提確認:** 初回配備前に、所有者管理の基盤スタック（`kms-key`、IAM ロール、`cloudfront-feed-key-group` 等）、`SHARED_S3_STACK_NAME` の出力、ビューワーゲート、`cloudfront-websocket-origin-request-policy` が揃っていることを確認してください。
 - **変更のない基盤の再利用:** `dynamodb`（`dynamodb-table`・`sqs-queue-fanout`・`dynamodb-feed-state`）、`feed`（`sns-topic-feed`・`scheduler-feed`）、`cloudfront`（`cloudfront-distribution`）は `apply-cloudformation-stack` を `operation` 省略で呼び出し、差分がなければ変更せず完了します。HTTP・WebSocket・Fanout・Feed は両 Phase で常に有効です。
 - **公開順:** `apis`（HTTP・WebSocket API）→ `websocket`（admission・routes・fanout）→ `cloudfront`（既存同一タグの Lambda Version 事前確認 → CloudFront 配信・`/ws`）→ `function`（API Lambda）→ `version`（不変 Version、一致時再利用・不一致時停止）→ `http`（`live` エイリアス・HTTP ルート）→ `web`（`cloudfront` と `http` の両方が成功した後に Web UI を S3 へ反映）の順に昇格します。
 
