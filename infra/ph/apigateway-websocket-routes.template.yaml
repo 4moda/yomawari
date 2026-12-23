@@ -60,8 +60,22 @@ Resources:
       DefaultRouteSettings:
         DataTraceEnabled: false
         LoggingLevel: "OFF"
-        ThrottlingRateLimit: 20
-        ThrottlingBurstLimit: 40
+        # The defaults also limit the @connections calls of the fanout Lambda (seen on dev:
+        # 20/s caused 429 errors), so they are far above the limits of the routes below.
+        ThrottlingRateLimit: 1000
+        ThrottlingBurstLimit: 1000
+      # Only browsers cause these two. Each route must turn its own logging off as well.
+      RouteSettings:
+        $connect:
+          DataTraceEnabled: false
+          LoggingLevel: "OFF"
+          ThrottlingRateLimit: 20
+          ThrottlingBurstLimit: 40
+        $disconnect:
+          DataTraceEnabled: false
+          LoggingLevel: "OFF"
+          ThrottlingRateLimit: 20
+          ThrottlingBurstLimit: 40
       Tags:
         Owner: eve
         Service: yomawari
