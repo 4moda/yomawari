@@ -100,7 +100,7 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   const enable = page.getByRole("button", { name: "Sound off — click to enable" });
   await expect(enable).toBeVisible();
   await expect(page.getByRole("banner")).toHaveScreenshot("header-sound-off.png", {
-    mask: [page.getByRole("banner").locator("img"), page.getByTestId("location-age")],
+    mask: [page.getByRole("banner").locator("img")],
   });
   await enable.click();
   await expect(enable).toHaveCount(0);
@@ -161,7 +161,6 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
       page.getByRole("region", { name: "Recent reports" }),
       map.locator("text", { hasText: /\d:\d\d/ }),
       page.getByRole("banner").locator("img"),
-      page.getByTestId("location-age"),
     ],
   });
 
@@ -186,8 +185,10 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
       time: new Date(clockNow).toISOString(),
     },
   ]);
-  await expect(page.getByText("Location from ESI")).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText("Enemy alerts are off")).toHaveCount(0);
+  // Only a location from ESI can be refreshed by hand.
+  await expect(page.getByRole("button", { name: "Refresh location" })).toBeVisible({
+    timeout: 15_000,
+  });
   // The reports from before are not told again.
   await expect(alerts.getByRole("listitem")).toHaveCount(0);
   const beforeEsi = (await played()).length;
@@ -302,7 +303,9 @@ test("the alerts say that they stopped when the session ends behind the game (se
   await page.mouse.move(0, 0);
   await expect(stopped).toHaveScreenshot("alerts-stopped.png");
   await expect(stopped).toBeVisible();
-  await page.getByRole("link", { name: "About and licences" }).click();
+  await page.evaluate(() => {
+    window.location.hash = "/about";
+  });
   await expect(stopped).toBeVisible();
   await stopped.getByRole("button", { name: "Dismiss" }).click();
   await expect(stopped).toHaveCount(0);

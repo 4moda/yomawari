@@ -38,7 +38,7 @@ describe("IntelLogStatus", () => {
 
   it("offers to resume, and says how to skip that", async () => {
     const allowReading = vi.fn(() => Promise.resolve());
-    show({ needsPermission: true, allowReading });
+    show({ needsPermission: true, allowReading }, true);
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Resume reading intel logs" }));
@@ -49,25 +49,27 @@ describe("IntelLogStatus", () => {
     expect(screen.getByText(/Allow on every visit/)).toBeTruthy();
   });
 
-  it("counts the channels and the lines", () => {
-    show({ report: { watching: ["North Intel", "South Intel"], sent: 1, problem: null } });
-
-    expect(screen.getByText("Intel logs: watching 2 channels")).toBeTruthy();
-    expect(screen.getByText("1 line read")).toBeTruthy();
-    expect(screen.queryByRole("status")).toBeNull();
+  it("keeps to what went wrong, unless detailed", () => {
+    const report = { watching: ["North Intel"], sent: 1, problem: null };
+    expect(show({ report }).textContent).toBe("");
+    expect(show({ report: { ...report, problem: "read" } }).textContent).toBe(
+      "Some log files could not be read.",
+    );
+    expect(show({ needsPermission: true }).textContent).toBe("Resume reading intel logs");
   });
 
-  it("names the channels in detail, and says what went wrong", () => {
-    show({ report: { watching: ["North Intel"], sent: 0, problem: "send" } }, true);
+  it("names the channels and counts the lines in detail, and says what went wrong", () => {
+    show({ report: { watching: ["North Intel", "South Intel"], sent: 1, problem: "send" } }, true);
 
-    expect(screen.getByText("Intel logs: watching North Intel")).toBeTruthy();
+    expect(screen.getByText("Intel logs: watching North Intel, South Intel")).toBeTruthy();
+    expect(screen.getByText("1 line read")).toBeTruthy();
     expect(screen.getByRole("status").textContent).toBe(
       "Could not process intel lines, trying again.",
     );
   });
 
   it("says when no intel channel has a log", () => {
-    show({ report: { watching: [], sent: 0, problem: null } });
+    show({ report: { watching: [], sent: 0, problem: null } }, true);
 
     expect(screen.getByText("Intel logs: no log file of an intel channel")).toBeTruthy();
   });

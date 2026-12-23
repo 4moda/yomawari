@@ -78,34 +78,38 @@ describe("AccountStatus", () => {
     expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
   });
 
-  it("shows the portrait, the name, a settings link and a log out button when logged in", () => {
+  it("has the settings and the menu with the name and the log out when logged in", async () => {
     const onLogOut = vi.fn(() => Promise.resolve(true));
-    const box = show({ status: "ok", value: pilot }, false, onLogOut);
+    show({ status: "ok", value: pilot }, false, onLogOut);
 
-    const portrait = box?.querySelector("img");
-    expect(portrait?.getAttribute("src")).toBe(
-      "https://images.evetech.net/characters/91000001/portrait?size=32",
-    );
-    expect(portrait?.getAttribute("alt")).toBe("");
-    expect(screen.getByText("Some Pilot")).toBeTruthy();
     const settingsLink = screen.getByRole("link", { name: "Settings" });
     expect(settingsLink.getAttribute("href")).toBe("#/settings");
+    expect(settingsLink.getAttribute("title")).toBe("Settings");
+    expect(settingsLink.textContent).toBe("");
+    expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
 
+    fireEvent.click(screen.getByLabelText("Characters: Some Pilot"));
+    expect((await screen.findByRole("listitem")).textContent).toBe("Some Pilot");
+    expect(screen.queryByRole("button", { name: "Add character" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Log out" }));
     expect(onLogOut).toHaveBeenCalledTimes(1);
   });
 
-  it("disables the log out button while logging out", () => {
+  it("disables the log out button while logging out", async () => {
     show({ status: "ok", value: pilot }, true);
+    fireEvent.click(screen.getByLabelText("Characters: Some Pilot"));
 
-    expect(screen.getByRole("button", { name: "Log out" }).hasAttribute("disabled")).toBe(true);
+    const button = await screen.findByRole("button", { name: "Log out" });
+    expect(button.hasAttribute("disabled")).toBe(true);
   });
 
   it("moves the focus to the login link after a log out", async () => {
     render(<Harness ok />, { wrapper: I18nProvider });
+    fireEvent.click(screen.getByLabelText("Characters: Some Pilot"));
+    const button = await screen.findByRole("button", { name: "Log out" });
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+      fireEvent.click(button);
       await Promise.resolve();
     });
 
@@ -116,7 +120,8 @@ describe("AccountStatus", () => {
 
   it("gives the focus back to the button when the log out fails", async () => {
     render(<Harness ok={false} />, { wrapper: I18nProvider });
-    const button = screen.getByRole("button", { name: "Log out" });
+    fireEvent.click(screen.getByLabelText("Characters: Some Pilot"));
+    const button = await screen.findByRole("button", { name: "Log out" });
 
     await act(async () => {
       fireEvent.click(button);
@@ -140,7 +145,7 @@ describe("AccountStatus", () => {
     const trigger = screen.getByLabelText("Characters: Some Pilot");
     expect(trigger.textContent).toBe("");
     expect(trigger.querySelector("img")?.getAttribute("width")).toBe("28");
-    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("#/settings");
     expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
     expect(api.roster).not.toHaveBeenCalled();
 
@@ -152,7 +157,6 @@ describe("AccountStatus", () => {
     expect(within(list).getAllByRole("listitem")[0]?.textContent).toBe("Some PilotCurrent");
     expect(list.querySelectorAll("img")).toHaveLength(2);
     expect(within(list).queryByRole("button", { name: /switch/i })).toBeNull();
-    expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("#/settings");
 
     const add = screen.getByRole("button", { name: "Add character" });
     fireEvent.click(add);

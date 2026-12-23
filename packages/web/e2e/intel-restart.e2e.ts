@@ -118,7 +118,7 @@ test("keeps recent named Intel through an API outage, reload and renewed folder 
   const feed = page.getByRole("region", { name: "Recent reports" });
   const before = feed.getByRole("link", { name: "Killmails of Synthetic Before" });
   const during = feed.getByRole("link", { name: "Killmails of Synthetic Outage" });
-  await expect(page.getByText("Location from Local")).toBeVisible();
+  await expect(page.getByText("Test Pilot is in Jita.")).toBeAttached();
   await expect(before).toBeVisible({ timeout: 15_000 });
   await expect(feed.getByRole("button", { name: "Show Amarr on the map" })).toHaveCount(0);
   expect(await notes()).toBe(0);
@@ -137,11 +137,13 @@ test("keeps recent named Intel through an API outage, reload and renewed folder 
   await expect.poll(() => reconnectFailures).toBeGreaterThan(0);
   await expect(before).toBeVisible();
   await expect(during).toHaveCount(0);
-  await expect(page.getByRole("banner")).toContainText("1 line read");
+  // The header says so, only while it lasts.
+  const failing = page.getByText("Could not process intel lines, trying again.");
+  await expect(failing).toBeVisible();
   unavailable = false;
   await expect.poll(() => sockets).toBe(2);
   await expect(during).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("banner")).toContainText("2 lines read");
+  await expect(failing).toHaveCount(0);
   expect(await notes()).toBe(0);
 
   // A positive control: a fresh message does alert from the synthetic Local position.
@@ -157,7 +159,6 @@ test("keeps recent named Intel through an API outage, reload and renewed folder 
     ],
     CHARACTER,
   );
-  await expect(page.getByRole("banner")).toContainText("3 lines read");
   await page.clock.fastForward(10_000);
   const fresh = feed.getByRole("link", { name: "Killmails of Synthetic Fresh" });
   await expect(fresh).toBeVisible({ timeout: 15_000 });

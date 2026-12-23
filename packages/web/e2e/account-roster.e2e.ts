@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { logOut } from "./support/log-out";
 
 const switchPath = "/api/v1/sessions/current/active-character";
 const switchFixture = process.env["YOMAWARI_E2E_ACCOUNT_SWITCH"] === "1";
@@ -44,7 +45,7 @@ test("adds a character through local fake SSO and keeps the original character a
   const logout = page.getByRole("button", { name: "Log out", exact: true });
   await expect(portrait).toHaveText("");
   await expect(portrait).toHaveCSS("width", "28px");
-  await expect(settings).not.toBeVisible();
+  await expect(settings).toBeVisible();
   await expect(logout).not.toBeVisible();
   await portrait.focus();
   await page.keyboard.press("Enter");
@@ -53,8 +54,6 @@ test("adds a character through local fake SSO and keeps the original character a
   await expect(list.getByText("Current", { exact: true })).toBeVisible();
   await page.keyboard.press("Tab");
   await expect(add).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(settings).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(logout).toBeFocused();
   await page.keyboard.press("Escape");
@@ -96,7 +95,6 @@ test("adds a character through local fake SSO and keeps the original character a
   );
   await page.getByRole("banner").click({ position: { x: 4, y: 4 } });
   await expect(list).not.toBeVisible();
-  await portrait.click();
   await settings.click();
   await expect(page).toHaveURL(/#\/settings$/);
   expect(switchRequests).toEqual([]);
@@ -119,9 +117,8 @@ test("default header logs in and out without exposing or fetching a roster", asy
   const login = page.getByRole("link", { name: /log in/i });
   await login.click();
   await expect(page.getByRole("banner")).toContainText("Test Pilot");
-  await expect(page.getByLabel("Characters: Test Pilot")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /switch to/i })).toHaveCount(0);
-  await page.getByRole("button", { name: "Log out", exact: true }).click();
+  await logOut(page);
   await expect(login).toBeFocused();
   expect(rosterRequests).toEqual([]);
 });

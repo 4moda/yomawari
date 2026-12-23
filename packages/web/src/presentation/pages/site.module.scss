@@ -4,8 +4,12 @@
   font-weight: 600;
 }
 
-.link {
-  color: var(--color-accent);
+// Quiet, at the bottom of the login screen.
+.about {
+  align-self: flex-start;
+  margin-top: auto;
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
 }
 
 .login {

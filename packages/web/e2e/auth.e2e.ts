@@ -1,9 +1,11 @@
 import { expect, mockEventStream, test } from "./support/browser.fixture";
+import { logOut } from "./support/log-out";
 
 test("a logged-out visitor can read About and log in through the proxy", async ({ page }) => {
   await page.context().clearCookies();
 
-  await page.goto("/#/about");
+  await page.goto("/map");
+  await page.getByRole("link", { name: "About and licences" }).click();
   await expect(page.getByRole("heading", { name: "About and licences" })).toBeVisible();
   await expect(page.getByRole("img", { name: "Universe map" })).toHaveCount(0);
 
@@ -13,7 +15,7 @@ test("a logged-out visitor can read About and log in through the proxy", async (
   await login.click();
   await expect(page.getByRole("banner")).toContainText("Test Pilot");
   await expect(page.getByRole("img", { name: "Universe map" })).toBeVisible();
-  await page.getByRole("button", { name: "Log out" }).click();
+  await logOut(page);
   await expect(login).toBeFocused();
   await expect(page.getByRole("img", { name: "Universe map" })).toHaveCount(0);
 });
@@ -68,21 +70,20 @@ test("the header shows the logged-in character and logs out (server and CCP mock
   await expect(page.getByRole("alert")).toHaveText(/The EVE Online login did not finish/);
   await expect(page).toHaveURL(/\/$/);
   const banner = page.getByRole("banner");
-  await expect(banner.getByText("Some Pilot", { exact: true })).toBeVisible();
+  const portrait = banner.getByLabel("Characters: Some Pilot");
+  await expect(portrait).toBeVisible();
   await expect(
     page.getByRole("img", { name: "Universe map" }).getByText("The Forge", { exact: true }),
   ).toBeVisible();
   await expect
-    .poll(() =>
-      banner.locator('img[src*="/portrait"]').evaluate((img: HTMLImageElement) => img.complete),
-    )
+    .poll(() => portrait.locator("img").evaluate((img: HTMLImageElement) => img.complete))
     .toBe(true);
   await expect(page).toHaveScreenshot("login-failed-notice.png", { fullPage: true });
   await page.getByRole("button", { name: "Dismiss" }).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
 
-  await expect(banner.locator('img[src*="/portrait"]')).toHaveAttribute(
+  await expect(portrait.locator("img")).toHaveAttribute(
     "src",
     "https://images.evetech.net/characters/91000001/portrait?size=32",
   );
@@ -92,18 +93,29 @@ test("the header shows the logged-in character and logs out (server and CCP mock
   );
   await expect(page).toHaveScreenshot("header-logged-in.png", { fullPage: true });
 
-  // Still one row (57 px) at the narrowest side-by-side width.
-  await page.setViewportSize({ width: 800, height: 720 });
+  // The menu under the portrait, by the keyboard.
+  await portrait.focus();
+  await page.keyboard.press("Enter");
+  await expect(banner.getByRole("list", { name: "Characters" })).toHaveText("Some Pilot");
+  await page.keyboard.press("Tab");
+  await expect(banner.getByRole("button", { name: "Log out" })).toBeFocused();
+  await expect(page).toHaveScreenshot("header-account-menu.png");
+  await page.keyboard.press("Escape");
+  await expect(banner.getByRole("button", { name: "Log out" })).toHaveCount(0);
+  await expect(portrait).toBeFocused();
+
+  // Still one row (57 px) on a phone.
+  await page.setViewportSize({ width: 360, height: 720 });
   expect((await banner.boundingBox())?.height).toBe(57);
   await page.setViewportSize({ width: 1280, height: 720 });
 
-  await banner.getByRole("button", { name: "Log out" }).click();
+  await logOut(page);
   await expect(page.getByRole("link", { name: "Log in with EVE Online" })).toHaveAttribute(
     "href",
     "/api/auth/login",
   );
   await expect(banner.getByRole("link", { name: "Settings" })).toHaveCount(0);
-  await expect(banner.getByText("Some Pilot", { exact: true })).toHaveCount(0);
+  await expect(portrait).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Log in with EVE Online" })).toBeFocused();
   await page.mouse.move(0, 0); // off the link, which the click left hovered
   await expect(page).toHaveScreenshot("header-logged-out.png", { fullPage: true });
