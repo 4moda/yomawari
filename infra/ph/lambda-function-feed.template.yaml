@@ -68,12 +68,16 @@ Resources:
         - { Key: Phase, Value: !Ref Phase }
   FeedVersion:
     Type: AWS::Lambda::Version
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       FunctionName: !Ref FeedFunction
       CodeSha256: !Ref CodeSha256
       Description: !Ref DeploymentId
   FeedLive:
     Type: AWS::Lambda::Alias
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       Name: live
       FunctionName: !Ref FeedFunction

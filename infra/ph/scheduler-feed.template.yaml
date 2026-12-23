@@ -17,6 +17,8 @@ Mappings:
 Resources:
   FeedScheduleGroup:
     Type: AWS::Scheduler::ScheduleGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       Name:
         Fn::Sub: eve-yomawari-${Phase}-feed
@@ -27,6 +29,8 @@ Resources:
           Value: { Ref: Phase }
   FeedSchedule:
     Type: AWS::Scheduler::Schedule
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       Name: read-feed
       GroupName: { Ref: FeedScheduleGroup }

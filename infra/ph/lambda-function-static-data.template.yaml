@@ -61,12 +61,16 @@ Resources:
         - { Key: Phase, Value: !Ref Phase }
   StaticDataVersion:
     Type: AWS::Lambda::Version
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       FunctionName: !Ref StaticDataFunction
       CodeSha256: !Ref CodeSha256
       Description: !Ref DeploymentId
   StaticDataLive:
     Type: AWS::Lambda::Alias
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       Name: live
       FunctionName: !Ref StaticDataFunction
