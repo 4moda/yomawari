@@ -5,6 +5,7 @@ import {
   type Session,
   type SessionId,
 } from "@yomawari/shared/domain/identity/session.entity";
+import type { ConfirmCharacterOwnerUseCase } from "./confirm-character-owner.usecase";
 import { SsoInvalidGrantError, type EveSso, type SsoLogin } from "./eve-sso.port";
 import {
   LoginUseCase,
@@ -103,8 +104,9 @@ function useCase(
   sessions = fakeSessions(),
   esiTokens: { evict: (id: SessionId) => void } | null = null,
   ownedData: OwnedDataLifetime | null = null,
+  owner: ConstructorParameters<typeof LoginUseCase>[5] = null,
 ) {
-  return new LoginUseCase(fakeSso(), sessions, fakeSecrets(), esiTokens, ownedData, now);
+  return new LoginUseCase(fakeSso(), sessions, fakeSecrets(), esiTokens, ownedData, owner, now);
 }
 
 describe("LoginUseCase", () => {
@@ -149,6 +151,24 @@ describe("LoginUseCase", () => {
       ["Saved data expiry not extended (event=owned_data_extend_failed)"],
     ]);
     warn.mockRestore();
+  });
+
+  it("starts no session until the character's owner is confirmed", async () => {
+    const sessions = fakeSessions();
+    const confirm = vi.fn<ConfirmCharacterOwnerUseCase["confirm"]>();
+    confirm.mockRejectedValueOnce(new Error("store down"));
+    const use = useCase(sessions, null, null, { confirm });
+    const sessionEndHooks = { onEnd: vi.fn() };
+    const input = { ...callback, sessionEndHooks };
+    expect(await use.finish(input)).toEqual({ kind: "failed", reason: "owner_check_failed" });
+    expect(sessions.saved.size).toBe(0);
+
+    confirm.mockImplementationOnce(() => {
+      expect(sessions.saved.size).toBe(0);
+      return Promise.resolve();
+    });
+    expect((await use.finish(input)).kind).toBe("loggedIn");
+    expect(confirm).toHaveBeenLastCalledWith(login.characterId, undefined, sessionEndHooks);
   });
 
   it("deletes the session the browser had, evicts its cached ESI token, and gives a new secret", async () => {

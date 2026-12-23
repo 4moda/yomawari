@@ -291,7 +291,10 @@ export function createSessionRoutes(
         }
         const result = localRoster
           ? await auth.callback(query, cookieValues(cookies), localRoster)
-          : await auth.callback(query, cookieValues(cookies));
+          : await auth.callback(query, cookieValues(cookies), undefined, {
+              onEnd: realtime?.invalidate,
+              afterRemoved: realtime?.closeAfterLogout,
+            });
         if (isApiErrorResponse(result)) return reply(result);
         const set = [cookie(loginName, "", 0)];
         if (result.session !== null) {

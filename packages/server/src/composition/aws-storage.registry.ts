@@ -1,5 +1,7 @@
 import { JUMP_BRIDGE_SET_REPOSITORY_TOKEN } from "../application/cartography/jump-bridge-set-repository.port";
 import { OWNED_DATA_LIFETIME_TOKEN } from "../application/identity/owned-data-lifetime.port";
+import { CHARACTER_OWNER_REPOSITORY_TOKEN } from "../application/identity/character-owner-repository.port";
+import { DynamoCharacterOwnerRepository } from "../infrastructure/identity/dynamo-character-owner.repository";
 import { DynamoOwnedDataLifetime } from "../infrastructure/identity/dynamo-owned-data-lifetime.repository";
 import { REFRESH_TOKEN_PROTECTOR_TOKEN } from "../application/identity/refresh-token-protector.port";
 import { SESSION_REPOSITORY_TOKEN } from "../application/identity/session-repository.port";
@@ -49,6 +51,7 @@ export function createAwsStorageRegistration(
   const settings = new DynamoSettingsRepository(dynamoConfig);
   const terms = new DynamoTermsAcceptanceRepository(dynamoConfig);
   const jumpBridges = new DynamoJumpBridgeSetRepository(dynamoConfig);
+  const characterOwners = new DynamoCharacterOwnerRepository(dynamoConfig);
   const lifetime = new DynamoOwnedDataLifetime({
     ...dynamoConfig,
     // A new store of a character's own data must be added here, or it expires while in use.
@@ -62,6 +65,7 @@ export function createAwsStorageRegistration(
     container.register(SETTINGS_REPOSITORY_TOKEN, { useValue: settings });
     container.register(TERMS_ACCEPTANCE_REPOSITORY_TOKEN, { useValue: terms });
     container.register(OWNED_DATA_LIFETIME_TOKEN, { useValue: lifetime });
+    container.register(CHARACTER_OWNER_REPOSITORY_TOKEN, { useValue: characterOwners });
     container.register(JUMP_BRIDGE_SET_REPOSITORY_TOKEN, { useValue: jumpBridges });
   };
 }

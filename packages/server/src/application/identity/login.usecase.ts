@@ -7,6 +7,8 @@ import {
   type SessionId,
   type SessionMetadata,
 } from "@yomawari/shared/domain/identity/session.entity";
+import type { ConfirmCharacterOwnerUseCase } from "./confirm-character-owner.usecase";
+import type { SessionEndHooks } from "./delete-saved-data.usecase";
 import type { EsiTokenUseCase } from "./esi-token.usecase";
 import {
   SsoInvalidGrantError,
@@ -32,6 +34,8 @@ export interface FinishLoginInput {
   readonly pending: PendingLogin | null;
   /** The secret of the session cookie the browser already had, if any. */
   readonly oldSecret: string | null;
+  /** For the sessions of a previous owner of the character. */
+  readonly sessionEndHooks?: SessionEndHooks;
   readonly beforeReplacing?: (id: SessionId) => Promise<void>;
   /** True only if the local account store already saved the replacement session. */
   readonly saveBoundSession?: (
@@ -54,6 +58,7 @@ export type FinishLoginFailureReason =
   | "invalid_grant"
   | "code_exchange_failed"
   | "invalid_session"
+  | "owner_check_failed"
   | "account_binding_failed";
 
 export type FinishLoginResult =
@@ -69,6 +74,7 @@ export class LoginUseCase {
     private readonly secrets: SessionSecrets,
     private readonly esiTokens: Pick<EsiTokenUseCase, "evict"> | null = null,
     private readonly ownedData: OwnedDataLifetime | null = null,
+    private readonly owner: Pick<ConfirmCharacterOwnerUseCase, "confirm"> | null = null,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -95,6 +101,16 @@ export class LoginUseCase {
       // What CCP sent breaks a session rule (an empty name, say): a failed login, not a crash.
       if (error instanceof InvalidSessionError) return failed("invalid_session");
       throw error;
+    }
+    try {
+      await this.owner?.confirm(
+        session.characterId,
+        login.characterOwnerHash,
+        input.sessionEndHooks,
+      );
+    } catch {
+      // A previous owner's data may still be there: no session until it is gone.
+      return failed("owner_check_failed");
     }
     const oldId = oldSecret === null ? null : this.secrets.idOf(oldSecret);
     if (await input.saveBoundSession?.(session, login.characterOwnerHash, oldId)) {
