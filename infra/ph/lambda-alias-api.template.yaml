@@ -36,6 +36,8 @@ Conditions:
 Resources:
   ApiAlias:
     Type: AWS::Lambda::Alias
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       Name: live
       FunctionName:
