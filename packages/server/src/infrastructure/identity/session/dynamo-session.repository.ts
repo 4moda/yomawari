@@ -1,7 +1,9 @@
 import {
+  BatchGetItemCommand,
   GetItemCommand,
   UpdateItemCommand,
   DeleteItemCommand,
+  type BatchGetItemCommandOutput,
   type GetItemCommandOutput,
   type UpdateItemCommandOutput,
   type DeleteItemCommandOutput,
@@ -45,6 +47,7 @@ const bodySchema = z.object({
 });
 type SessionBody = z.infer<typeof bodySchema>;
 const names = { "#shape": "shape", "#body": "body", "#ttl": "ttl", "#version": "version" };
+const projection = "pk, sk, #shape, #body, #ttl, #version";
 /** Single-Phase, point-key storage. TTL is cleanup only; domain checks remain authoritative. */
 export class DynamoSessionRepository implements SessionRepository {
   private readonly table: string;
@@ -210,6 +213,41 @@ export async function readConnectionSession(
   const found = await readStoredSession(client, table, id);
   return found ? { session: metadata(id, found.body), version: found.version } : null;
 }
+/** Reads up to 100 sessions at once. The result decodes one by one, so a broken row stops only itself. */
+export async function readConnectionSessions(
+  client: { send(command: BatchGetItemCommand): Promise<BatchGetItemCommandOutput> },
+  table: string,
+  ids: readonly SessionId[],
+): Promise<(id: SessionId) => SessionMetadata | null> {
+  const items = new Map<string | undefined, Record<string, AttributeValue>>();
+  // DynamoDB rejects duplicate keys, and one session can have several connections.
+  let keys: Record<string, AttributeValue>[] = [...new Set(ids)].map(sessionKey);
+  for (let attempt = 0; keys.length > 0; attempt++) {
+    // DynamoDB leaves keys unprocessed when it is throttled, and the SDK does not retry those.
+    if (attempt === 5) throw new Error(FAILED);
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 50 * 2 ** attempt));
+    const { Responses, UnprocessedKeys } = await client.send(
+      new BatchGetItemCommand({
+        RequestItems: {
+          [table]: {
+            Keys: keys,
+            ConsistentRead: true,
+            ProjectionExpression: projection,
+            ExpressionAttributeNames: names,
+          },
+        },
+      }),
+    );
+    for (const item of Responses?.[table] ?? []) items.set(item.pk?.S, item);
+    keys = UnprocessedKeys?.[table]?.Keys ?? [];
+  }
+  return (id) => {
+    const key = sessionKey(id);
+    const item = items.get(key.pk?.S);
+    const found = item && decodeItem(key, item);
+    return found ? metadata(id, found.body) : null;
+  };
+}
 async function readStoredSession(
   client: { send(command: GetItemCommand): Promise<GetItemCommandOutput> },
   table: string,
@@ -221,7 +259,7 @@ async function readStoredSession(
       TableName: table,
       Key: key,
       ConsistentRead: true,
-      ProjectionExpression: "pk, sk, #shape, #body, #ttl, #version",
+      ProjectionExpression: projection,
       ExpressionAttributeNames: names,
     }),
   );

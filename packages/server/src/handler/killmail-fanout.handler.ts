@@ -22,7 +22,8 @@ export interface FanoutDelivery {
   pages(range?: FanoutRange): Promise<readonly (readonly FanoutConnection[])[]>;
   /** Queues the same notification again, for one range of connections only. */
   enqueue(body: Uint8Array, range: FanoutRange): Promise<void>;
-  eligible(connection: FanoutConnection): Promise<boolean>;
+  /** Reads the sessions of one page together. The result tells which connections may still receive. */
+  eligible(page: readonly FanoutConnection[]): Promise<(connection: FanoutConnection) => boolean>;
   post(connectionId: string, body: Uint8Array): Promise<"sent" | "gone">;
   /** Ends the socket, so that the browser reconnects with its current session. */
   close(connectionId: string): Promise<void>;
@@ -41,12 +42,12 @@ function rangeOf({ messageAttributes }: QueueRecord): FanoutRange | undefined {
 }
 
 export function createFanoutHandler(queueArn: string, delivery: FanoutDelivery, now = Date.now) {
-  async function deliver(connection: FanoutConnection, bytes: Uint8Array) {
-    if (
-      connection.expiresAt > now() &&
-      (await delivery.eligible(connection)) &&
-      connection.expiresAt > now()
-    ) {
+  async function deliver(
+    connection: FanoutConnection,
+    eligible: (connection: FanoutConnection) => boolean,
+    bytes: Uint8Array,
+  ) {
+    if (connection.expiresAt > now() && eligible(connection)) {
       if ((await delivery.post(connection.id, bytes)) === "sent") return;
     } else {
       await delivery.close(connection.id);
@@ -76,11 +77,12 @@ export function createFanoutHandler(queueArn: string, delivery: FanoutDelivery, 
     }
     const errors: unknown[] = [];
     for (const page of pages) {
+      const eligible = await delivery.eligible(page);
       for (let offset = 0; offset < page.length; offset += PARALLEL_CONNECTIONS) {
         const outcomes = await Promise.allSettled(
           page
             .slice(offset, offset + PARALLEL_CONNECTIONS)
-            .map((connection) => deliver(connection, bytes)),
+            .map((connection) => deliver(connection, eligible, bytes)),
         );
         for (const x of outcomes) if (x.status === "rejected") errors.push(x.reason);
       }

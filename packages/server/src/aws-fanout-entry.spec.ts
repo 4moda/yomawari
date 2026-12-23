@@ -61,10 +61,7 @@ describe("AWS fanout", () => {
               ],
             };
       }
-      if (name === "GetItemCommand") {
-        expect(input.ConsistentRead).toBe(true);
-        return {};
-      }
+      if (name === "BatchGetItemCommand") return {};
       if (name === "TransactWriteItemsCommand") return {};
       throw new Error("unexpected AWS operation");
     });
@@ -185,10 +182,9 @@ describe("AWS fanout", () => {
         ],
       });
       const pruned = vi.spyOn(DynamoWebSocketRepository.prototype, "prune").mockResolvedValue();
-      vi.spyOn(DynamoWebSocketRepository.prototype, "session").mockResolvedValue({
-        session: state === "revoked" ? { ...session, scopes: ["changed"] } : session,
-        version: 2,
-      });
+      vi.spyOn(DynamoWebSocketRepository.prototype, "sessions").mockResolvedValue(() =>
+        state === "revoked" ? { ...session, scopes: ["changed"] } : session,
+      );
       try {
         const run = buildFanout(env, () => (state === "expired" ? 900 : 100));
         expect(

@@ -35,7 +35,7 @@ function setup(...pages: FanoutConnection[][]) {
     decode: vi.fn<FanoutDelivery["decode"]>().mockReturnValue(Buffer.from(JSON.stringify(frame))),
     pages: vi.fn<FanoutDelivery["pages"]>().mockResolvedValue(pages),
     enqueue: vi.fn<FanoutDelivery["enqueue"]>().mockResolvedValue(undefined),
-    eligible: vi.fn<FanoutDelivery["eligible"]>().mockResolvedValue(true),
+    eligible: vi.fn<FanoutDelivery["eligible"]>().mockResolvedValue(() => true),
     post: vi.fn<FanoutDelivery["post"]>().mockResolvedValue("sent"),
     close: vi.fn<FanoutDelivery["close"]>().mockResolvedValue(undefined),
     prune: vi.fn<FanoutDelivery["prune"]>().mockResolvedValue(undefined),
@@ -55,7 +55,7 @@ describe("SQS killmail fanout", () => {
       [connection("A"), { ...connection("expired"), expiresAt: 500 }, connection("logged-out")],
       [connection("disconnected"), connection("B")],
     );
-    ports.eligible.mockImplementation((x) => Promise.resolve(x.id !== "logged-out"));
+    ports.eligible.mockResolvedValue((x) => x.id !== "logged-out");
     ports.post.mockImplementation((id) => Promise.resolve(id === "disconnected" ? "gone" : "sent"));
     expect(await run({ Records: [record("1", frame, { from: "A", to: "B" })] })).toEqual({
       batchItemFailures: [],
@@ -109,6 +109,17 @@ describe("SQS killmail fanout", () => {
     await run({ Records: [record("1")] });
     expect(warn.mock.calls).toEqual([["Fanout failed: TypeError, RangeError"]]);
   });
+  it("reads the sessions of a page once, and a broken one stops only its own connection", async () => {
+    const { ports, run } = setup([connection("broken"), connection("ok")]);
+    ports.eligible.mockResolvedValue((x) => {
+      if (x.id === "broken") throw new Error("Invalid session");
+      return true;
+    });
+    expect((await run({ Records: [record("1")] })).batchItemFailures).toHaveLength(1);
+    expect(ports.eligible).toHaveBeenCalledOnce();
+    expect(ports.post.mock.calls.map(([id]) => id)).toEqual(["ok"]);
+    expect(ports.close).not.toHaveBeenCalled();
+  });
   it("sends to 50 connections at a time", async () => {
     const { ports, run } = setup(Array.from({ length: 60 }, (_, i) => connection(String(i))));
     let active = 0;
@@ -154,7 +165,7 @@ describe("SQS killmail fanout", () => {
     expect((await run({ Records: [record("c")] })).batchItemFailures).toHaveLength(1);
     // A record that could not be closed stays listed, so the retry can close it.
     ports.prune.mockClear();
-    ports.eligible.mockResolvedValueOnce(false);
+    ports.eligible.mockResolvedValueOnce((x) => x.id !== "retry");
     ports.close.mockRejectedValueOnce(new Error("throttled"));
     expect((await run({ Records: [record("d")] })).batchItemFailures).toHaveLength(1);
     expect(ports.prune).not.toHaveBeenCalled();

@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   yomawari Phase-scoped SQS fanout queue stack (B2 #179): encrypted standard
-  WebSocket killmail fanout queue (600s retention, 60s starting visibility
+  WebSocket killmail fanout queue (900s retention, 120s starting visibility
   timeout, 5 maxReceiveCount) and 14-day dead-letter queue with restrictive
   byQueue RedriveAllowPolicy.
 
@@ -46,18 +46,18 @@ Resources:
 
   # Phase-scoped standard SQS queue for WebSocket killmail fanout delivery
   # (ADR 0023):
-  #   - 10-minute retention (600 seconds) matching realtime delivery semantics.
+  #   - 15-minute retention (900 seconds) matching realtime delivery semantics.
   #   - Encrypted at rest with SQS-managed SSE (SSE-SQS), decoupled from
   #     SessionRefreshTokenKey with no extra KMS grants.
   #   - Explicit finite RedrivePolicy (maxReceiveCount: 5) targeting this
   #     Phase's FanoutDeadLetterQueue.
-  #   - VisibilityTimeout (60 seconds) with maxReceiveCount (5) provides a
-  #     nominal six-lease starting visibility budget ((5 + 1) * 60 = 360s < 600s
+  #   - VisibilityTimeout (120 seconds) with maxReceiveCount (5) provides a
+  #     nominal six-lease starting visibility budget ((5 + 1) * 120 = 720s < 900s
   #     source retention), leaving headroom for a further receive/redrive
   #     decision and queue delay. This is NOT a DLQ delivery guarantee: actual
   #     message age also includes queue dwell time and polling/retry backoff, so
   #     messages can still expire from the source queue before redrive if total
-  #     elapsed time exceeds 600s.
+  #     elapsed time exceeds 900s.
   #   - Before wiring a Lambda EventSourceMapping or SNS subscription, operators
   #     MUST size all parameters together so the actual fanout worker Lambda
   #     timeout, MaximumBatchingWindowInSeconds, AWS's 6x recommendation
@@ -76,8 +76,8 @@ Resources:
     Properties:
       QueueName:
         Fn::Sub: "eve-yomawari-${Phase}-fanout"
-      MessageRetentionPeriod: 600
-      VisibilityTimeout: 60
+      MessageRetentionPeriod: 900
+      VisibilityTimeout: 120
       SqsManagedSseEnabled: true
       RedrivePolicy:
         deadLetterTargetArn:

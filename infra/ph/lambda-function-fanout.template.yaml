@@ -37,8 +37,9 @@ Resources:
       Handler: index.fanout
       Role: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-${Phase}-lambda-fanout
       MemorySize: 256
-      # SQS visibility is 60s: 6 × 10s timeout, no batching window.
-      Timeout: 10
+      # Up to 10s for 100 connections right after a cold start (measured on dev).
+      # SQS visibility is 120s: 6 × 20s timeout, no batching window.
+      Timeout: 20
       Code:
         S3Bucket: !Ref ArtifactsBucketName
         S3Key: !Ref ApiPackageS3Key

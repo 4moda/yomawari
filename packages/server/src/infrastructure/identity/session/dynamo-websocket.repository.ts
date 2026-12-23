@@ -1,11 +1,13 @@
 import {
+  type BatchGetItemCommand,
+  type BatchGetItemCommandOutput,
   type GetItemCommandOutput,
   type TransactWriteItemsCommandOutput,
   GetItemCommand,
   TransactWriteItemsCommand,
 } from "@aws-sdk/client-dynamodb";
 import type { SessionId } from "@yomawari/shared/domain/identity/session.entity";
-import { readConnectionSession } from "./dynamo-session.repository";
+import { readConnectionSession, readConnectionSessions } from "./dynamo-session.repository";
 
 const presence = (id: string) => ({ pk: { S: "WS#CONNECTIONS" }, sk: { S: id } });
 const forSession = (hash: string, id: string) => ({
@@ -26,6 +28,7 @@ export class DynamoWebSocketRepository {
   constructor(
     private readonly client: {
       send(command: GetItemCommand): Promise<GetItemCommandOutput>;
+      send(command: BatchGetItemCommand): Promise<BatchGetItemCommandOutput>;
       send(command: TransactWriteItemsCommand): Promise<TransactWriteItemsCommandOutput>;
     },
     phase: "dev" | "prd",
@@ -34,6 +37,9 @@ export class DynamoWebSocketRepository {
   }
   session(id: SessionId) {
     return readConnectionSession(this.client, this.table, id);
+  }
+  sessions(ids: readonly SessionId[]) {
+    return readConnectionSessions(this.client, this.table, ids);
   }
   async connect(record: ConnectionRecord, now: number): Promise<void> {
     const { id, session, binding, expiresAt, version } = record;

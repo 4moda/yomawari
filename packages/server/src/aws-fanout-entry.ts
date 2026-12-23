@@ -98,13 +98,16 @@ export function buildFanout(env: NodeJS.ProcessEnv, now = Date.now) {
           }),
         );
       },
-      async eligible(connection) {
-        const live = await store.session(toSessionId(connection.hash));
-        return (
-          !!live &&
-          live.session.expiresAt.getTime() > now() &&
-          socketBinding(live.session) === connection.binding
-        );
+      async eligible(page) {
+        const sessionOf = await store.sessions(page.map((x) => toSessionId(x.hash)));
+        return (connection) => {
+          const session = sessionOf(toSessionId(connection.hash));
+          return (
+            !!session &&
+            session.expiresAt.getTime() > now() &&
+            socketBinding(session) === connection.binding
+          );
+        };
       },
       async post(id, bytes) {
         try {
