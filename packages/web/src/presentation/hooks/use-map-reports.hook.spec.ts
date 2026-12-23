@@ -71,6 +71,19 @@ describe("useMapReports", () => {
     });
   });
 
+  it("counts the contacts as loading while intel is there before the kill reports", () => {
+    const show = (state: Partial<Reports>) =>
+      renderHook(() => useMapReports({ ...kills, ...state }, { ...intel, personalized: false }))
+        .result.current;
+
+    expect(show({ loaded: false, personalized: false })).toMatchObject({
+      contactsMissing: true,
+      contactsLoading: true,
+    });
+    expect(show({ loaded: false, failed: true })).toMatchObject({ contactsLoading: false });
+    expect(show({})).toMatchObject({ contactsMissing: true, contactsLoading: false });
+  });
+
   it("says when friends may show as enemies", () => {
     const { result } = setUp({ ...intel, personalized: false });
 
