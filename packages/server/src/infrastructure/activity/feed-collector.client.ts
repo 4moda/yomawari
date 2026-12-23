@@ -20,7 +20,7 @@ import {
 import { ThrottleFeedSource } from "../../application/activity/throttle-feed-source.usecase";
 import { FeedGenerationRepository } from "./feed-generation.repository";
 import { decodeFanoutNotification } from "./killmail-notification.client";
-import { R2z2StateRepository } from "./r2z2-state.repository";
+import { CloudFeedStateRepository } from "./cloud-feed-state.repository";
 import type { S3FeedPublicationRepository } from "./s3-feed-publication.repository";
 
 export interface FeedContext {
@@ -55,14 +55,13 @@ export async function collectFeed(deps: FeedDependencies, context: FeedContext) 
     },
   });
   const canPublish = () => context.getRemainingTimeInMillis() > 12_000;
-  let state: R2z2StateRepository | undefined;
   try {
     const resumed = await publication.resume(canPublish);
     if (!resumed.ready) return { status: "pending" as const };
     const generation = resumed.generation;
-    state =
+    const state =
       generation === null
-        ? new R2z2StateRepository(":memory:")
+        ? new CloudFeedStateRepository()
         : await generations.takeState(generation);
     const filesWereDue = state.filesDue(Date.now());
     let actualReads = 0;
@@ -145,7 +144,6 @@ export async function collectFeed(deps: FeedDependencies, context: FeedContext) 
         : new Error("Feed source failed.", { cause: failure });
     return { status: latest === null ? ("unavailable" as const) : ("collected" as const), steps };
   } finally {
-    state?.close();
     generations.close();
   }
 }
