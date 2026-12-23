@@ -5,7 +5,7 @@ import { I18nProvider } from "../providers/i18n.provider";
 import { MapControls } from "./map-controls.component";
 
 function show(props: Partial<ComponentProps<typeof MapControls>> = {}) {
-  render(<MapControls onZoomIn={vi.fn()} onZoomOut={vi.fn()} onReset={vi.fn()} {...props} />, {
+  render(<MapControls onZoomIn={vi.fn()} onZoomOut={vi.fn()} onShowAll={vi.fn()} {...props} />, {
     wrapper: I18nProvider,
   });
 }
@@ -20,7 +20,7 @@ describe("MapControls", () => {
         expect(button.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
         return button.title;
       });
-    expect(names("Zoom")).toEqual(["Zoom in", "Zoom out", "Reset zoom"]);
+    expect(names("Zoom")).toEqual(["Zoom in", "Zoom out", "Show the whole map"]);
     expect(names("My location")).toEqual(["Follow my location", "Refresh location"]);
   });
 
@@ -28,12 +28,12 @@ describe("MapControls", () => {
     const actions = {
       onZoomIn: vi.fn(),
       onZoomOut: vi.fn(),
-      onReset: vi.fn(),
+      onShowAll: vi.fn(),
       onRefreshLocation: vi.fn(),
     };
     show(actions);
 
-    for (const name of ["Zoom in", "Zoom out", "Reset zoom", "Refresh location"]) {
+    for (const name of ["Zoom in", "Zoom out", "Show the whole map", "Refresh location"]) {
       fireEvent.click(screen.getByRole("button", { name }));
     }
 

@@ -1,11 +1,10 @@
-// The one set of columns of every row in the feed and the hover card, so that ships, pilots and
-// ages line up, whoever told of them. Nothing in a row wraps: what does not fit is cut with an
-// ellipsis. The ship's width does not depend on the end, so that the pilots line up;
-// 9.5rem holds a long name such as "Osprey Navy Issue", and a long pilot's name is cut before it.
+// Every row in the feed and the cards. The pilot follows the ship at once, not in a column of its
+// own: its room is better used for long names. Nothing in a row wraps: what does not fit is cut
+// with an ellipsis, the ship only beyond half of the row.
 .row {
   display: grid;
   grid-template-areas: "pictures ship who end";
-  grid-template-columns: auto max(9.5rem, 32%) minmax(0, 1fr) auto;
+  grid-template-columns: auto fit-content(50%) minmax(0, 1fr) auto;
   gap: 0 var(--space-2);
   align-items: center;
   min-width: 0;
@@ -66,7 +65,13 @@
   align-items: baseline;
   overflow: hidden;
 
+  // The name is cut, not the word about the row.
   > * {
+    flex: none;
+  }
+
+  > :first-child {
+    flex: 0 1 auto;
     min-width: 0;
   }
 }

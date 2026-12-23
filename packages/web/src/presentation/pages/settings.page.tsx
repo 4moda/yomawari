@@ -23,6 +23,8 @@ import { Heading } from "../atoms/heading.component";
 import { IconButton } from "../atoms/icon-button.component";
 import { ItemButton } from "../atoms/item-button.component";
 import { Text } from "../atoms/text.component";
+import { VolumeSlider } from "../atoms/volume-slider.component";
+import { useAlertVolume } from "../hooks/use-alert-volume.hook";
 import { activeSession, sessionKey } from "../hooks/use-auth.hook";
 import { useClickBeside } from "../hooks/use-click-beside.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
@@ -35,6 +37,7 @@ import {
 import { TermsDialog } from "../organisms/terms-dialog.component";
 import { DeleteSavedData } from "../organisms/delete-saved-data.component";
 import { IntelLogSettings } from "../organisms/intel-log-settings.component";
+import { useAlertTools } from "../providers/alerts.provider";
 import { useAuth } from "../providers/auth-api.provider";
 import { useIntelLogs } from "../providers/intel-logs.provider";
 import frame from "../molecules/dialog-frame.module.scss";
@@ -86,6 +89,8 @@ function SettingsForm({
   const localeHelpId = useId();
   const themeId = useId();
   const themeHelpId = useId();
+  const { sound } = useAlertTools();
+  const volume = useAlertVolume(sound);
   const channelInputRef = useRef<HTMLInputElement>(null);
   const [intelChannels, setIntelChannels] = useState<readonly string[]>(initial.intelChannels);
   const [channelDraft, setChannelDraft] = useState("");
@@ -319,6 +324,24 @@ function SettingsForm({
           <Text id={alertSoundHelpId} size="medium" tone="muted">
             {t("settings.alertSound.help")}
           </Text>
+        </div>
+
+        <div className={styles.field}>
+          <Text strong>{t("alert.volume")}</Text>
+          <Text size="medium" tone="muted">
+            {t("settings.alertVolume.help")}
+          </Text>
+          <VolumeSlider
+            label={t("alert.volume")}
+            min={5}
+            value={volume}
+            onChange={(value) => {
+              sound.setVolume(value);
+            }}
+            onChosen={() => {
+              sound.tryOut();
+            }}
+          />
         </div>
       </div>
 

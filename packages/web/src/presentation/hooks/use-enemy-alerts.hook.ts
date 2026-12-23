@@ -61,7 +61,7 @@ interface Options {
 export function useEnemyAlerts(
   { reports, now, minutes, liveKillLinks }: Reports,
   { characterId, distances, maxJumps, sessionStartedAt, located, observedIntel }: Options,
-  sound: AlertSound | null,
+  sound: Pick<AlertSound, "play"> | null,
 ) {
   // What was seen before the page was opened is no news, however late it arrives.
   const [since] = useState(Date.now);

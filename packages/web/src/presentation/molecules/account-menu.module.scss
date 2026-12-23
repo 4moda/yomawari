@@ -1,5 +1,7 @@
+// The margin is the space around an icon in its button: all in the header look equally far apart.
 .menu {
   position: relative;
+  margin-inline-start: 6px;
 }
 
 .trigger {

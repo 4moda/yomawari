@@ -1,6 +1,6 @@
 import { AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
 import { LogOut, Settings } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { AuthApi } from "../../application/auth-api.port";
 import { LinkButton } from "../atoms/button.component";
@@ -21,6 +21,8 @@ interface AccountStatusProps {
   loggingOut: boolean;
   /** Resolves to whether the session ended. */
   onLogOut: () => Promise<boolean>;
+  /** Before the settings while logged in, as evenly spaced as the rest. */
+  children?: ReactNode;
 }
 
 /**
@@ -34,6 +36,7 @@ export function AccountStatus({
   switchPilot,
   loggingOut,
   onLogOut,
+  children,
 }: AccountStatusProps) {
   const { t } = useTranslation();
   const me = state.status === "ok" ? state.value : null;
@@ -74,6 +77,7 @@ export function AccountStatus({
     <div className={styles.account}>
       {me?.session != null ? (
         <>
+          {children}
           {!switchPilot && (
             <IconLink
               href={PAGE_HASH.settings}

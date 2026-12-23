@@ -56,10 +56,9 @@ export interface SystemKillsResponse {
   readonly kills: readonly SystemKillDto[];
   /**
    * null: nothing is known to be missing. "recent": the live feed does not reach back to what the
-   * system list covers, so the newest kills may be missing. "older": there is no list, saved or
-   * read now, so only the live feed's kills are here.
+   * system list covers, so the newest kills may be missing.
    */
-  readonly missing: "recent" | "older" | null;
+  readonly missing: "recent" | null;
   /** Whether the viewer's standings were read: false when logged out or the contacts failed. */
   readonly personalized: boolean;
 }

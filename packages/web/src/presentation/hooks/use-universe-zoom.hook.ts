@@ -231,7 +231,7 @@ interface UseUniverseZoomOptions {
 
 /**
  * Owns d3-zoom registration, teardown, glide transitions, wheel forwarding, ResizeObserver,
- * view persistence, and camera actions (centre, follow, reset, zoom buttons) for the universe map.
+ * view persistence, and camera actions (centre, follow, show all, zoom buttons) for the universe map.
  */
 export function useUniverseZoom({
   frameRef,
@@ -590,21 +590,14 @@ export function useUniverseZoom({
     [behaviour, width, height],
   );
 
-  // The reset goes to `CLOSE_ZOOM` of the map's size now (not to the whole universe, which a few
-  // presses of zoom out reach), centred on the ringed system or else on the middle of the view.
-  const resetView = useCallback(() => {
+  // The whole universe in the map's size now.
+  const showAll = useCallback(() => {
     const svg = svgRef.current;
     if (svg === null) return;
     userZoomed();
-    const system = ringedRef.current;
-    const [x, y] =
-      system !== undefined
-        ? [system.x, system.y]
-        : glideFrom(svg, target).invert([width / 2, height / 2]);
     refit(svg);
-    const next = toZoomTransform(centreTransform({ width, height }, { x, y }, CLOSE_ZOOM));
-    zoomTo(behaviour, svg, target, constrained(behaviour, svg, next));
-  }, [behaviour, width, height, refit, userZoomed, svgRef]);
+    zoomTo(behaviour, svg, target, zoomIdentity);
+  }, [behaviour, refit, userZoomed, svgRef]);
 
   const zoomByButton = useCallback(
     (factor: number) => {
@@ -614,5 +607,5 @@ export function useUniverseZoom({
     [behaviour, userZoomed, svgRef],
   );
 
-  return { view, viewAt, zoomByButton, resetView };
+  return { view, viewAt, zoomByButton, showAll };
 }

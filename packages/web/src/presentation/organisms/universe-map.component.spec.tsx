@@ -224,7 +224,7 @@ describe("UniverseMap", () => {
     expect(names(svg)).toEqual(["Jita"]);
 
     // The same system again, after the map moved, is a new request.
-    press("Reset zoom");
+    press("Show the whole map");
     rerender(
       <UniverseMap
         universe={{ status: "ok", value: universe }}
@@ -290,7 +290,7 @@ describe("UniverseMap", () => {
   it("adds jump bridges that arrive later without centring on a found system again", () => {
     const centreOn = { id: 30000142 };
     const { svg, layer, rerender } = show({ centreOn });
-    press("Reset zoom");
+    press("Show the whole map");
     const moved = layer.getAttribute("transform");
 
     rerender(
@@ -310,7 +310,7 @@ describe("UniverseMap", () => {
 
   // Wheel, drag and pinch belong to d3-zoom and are checked in the E2E test; the buttons use the
   // same zoom. The box is 1000 x 1000, so a button zooms around (500, 500).
-  it("zooms the map layer with the buttons, between 1x and 54x, and resets", () => {
+  it("zooms the map layer with the buttons, between 1x and 54x, and shows all", () => {
     const { svg, layer } = show();
 
     press("Zoom out");
@@ -323,41 +323,8 @@ describe("UniverseMap", () => {
     press("Zoom in", 10);
     expect(layer.getAttribute("transform")).toBe("translate(-26500,-26500) scale(54)");
     expect(svg.style.getPropertyValue("--map-dot")).toBe("10");
-    // The reset goes to 24x, around the middle of the view.
-    press("Reset zoom");
-    expect(layer.getAttribute("transform")).toBe("translate(-11500,-11500) scale(24)");
-  });
-
-  it("resets to 24x around the ringed system", () => {
-    const { svg, layer } = show({ selected: 30002813 });
-
-    press("Zoom in");
-    press("Reset zoom");
-    // Tama (300, 400.5) in the middle of the box.
-    expect(layer.getAttribute("transform")).toBe("translate(-6700,-9112) scale(24)");
-    expect(names(svg)).toContain("Tama");
-  });
-
-  it("resets to 24x around the panned centre when no system is selected", async () => {
-    const { svg, layer } = show();
-
-    // 2.25x around (500, 500) -> translate(-625, -625); drag (+100, +50) -> translate(-525, -575).
-    press("Zoom in", 2);
-    mouse(svg, "mousedown", 500, 500);
-    mouse(window, "mousemove", 600, 550);
-    mouse(window, "mouseup", 600, 550);
-    expect(layer.getAttribute("transform")).toBe("translate(-525,-575) scale(2.25)");
-    // d3-drag swallows clicks on window until the next tick after a drag ends.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-
-    // The point now in the middle of the box, (500, 500), stays there at 24x.
-    const centreX = (500 - -525) / 2.25;
-    const centreY = (500 - -575) / 2.25;
-    press("Reset zoom");
-    const after = transformOf(layer);
-    expect(after.k).toBeCloseTo(24, 6);
-    expect((500 - after.x) / after.k).toBeCloseTo(centreX, 6);
-    expect((500 - after.y) / after.k).toBeCloseTo(centreY, 6);
+    press("Show the whole map");
+    expect(layer.getAttribute("transform")).toBe("translate(0,0) scale(1)");
   });
 
   // The test browser prefers reduced motion, so the zoom moves at once.
@@ -527,7 +494,7 @@ describe("UniverseMap", () => {
     }
   });
 
-  it("fits the scale to the svg's size again at a reset", () => {
+  it("fits the whole universe to the svg's size now", () => {
     const resize = fakeResizes();
     try {
       const { svg, layer } = show({ selected: 30002813 });
@@ -535,12 +502,11 @@ describe("UniverseMap", () => {
       resize(svg, 500, 500);
       expect(svg.getAttribute("viewBox")).toBe("250 250 500 500");
 
-      press("Reset zoom");
+      press("Show the whole map");
 
       expect(svg.style.getPropertyValue("--map-unit")).toBe("2");
       expect(svg.getAttribute("viewBox")).toBe("0 0 1000 1000");
-      // Tama (300, 400.5) in the middle at 24x.
-      expect(layer.getAttribute("transform")).toBe("translate(-6700,-9112) scale(24)");
+      expect(layer.getAttribute("transform")).toBe("translate(0,0) scale(1)");
     } finally {
       vi.unstubAllGlobals();
     }

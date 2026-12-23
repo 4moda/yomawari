@@ -188,18 +188,17 @@ describe("SystemDock", () => {
     expect(await screen.findByText("No recent kills.")).toBeTruthy();
   });
 
-  it.each([
-    ["recent", "The newest kills may be missing: the live feed is not complete."],
-    ["older", "Older kills before collection may be missing."],
-  ] as const)("says when %s kills may be missing", async (missing, note) => {
+  it("says when the newest kills may be missing", async () => {
     const api = fakeApi();
     api.systemKills.mockResolvedValue({
       kind: "ok",
-      value: { systemId: jita.id, kills: [], missing, personalized: true },
+      value: { systemId: jita.id, kills: [], missing: "recent", personalized: true },
     });
     show(api);
 
-    expect((await screen.findByRole("status")).textContent).toBe(note);
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "The newest kills may be missing: the live feed is not complete.",
+    );
   });
 
   it("says when a refresh fails, and goes on counting the ages of the older list", async () => {

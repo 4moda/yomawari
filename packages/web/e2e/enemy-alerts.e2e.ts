@@ -106,6 +106,29 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   });
   await enable.click();
   await expect(enable).toHaveCount(0);
+
+  // The volume is below the button while the mouse is on either, and lets itself be heard.
+  const mute = page.getByRole("button", { name: "Mute alerts" });
+  const volume = page.getByRole("banner").getByRole("slider", { name: "Alert volume" });
+  await expect(volume).toBeVisible();
+  await volume.hover();
+  await expect(page).toHaveScreenshot("header-volume.png", {
+    clip: { x: 1000, y: 0, width: 280, height: 110 },
+    mask: [page.getByRole("banner").locator("img")],
+  });
+  await volume.fill("80");
+  await expect.poll(played).toEqual([660, 880]);
+  await page.mouse.move(400, 400);
+  await expect(volume).toBeHidden();
+  // By keyboard too, from the button on to the slider.
+  await mute.focus();
+  await page.keyboard.press("Tab");
+  await expect(volume).toBeFocused();
+  await expect(volume).toBeVisible();
+  await page.evaluate(() => {
+    (window as unknown as { started: number[] }).started.length = 0;
+    (document.activeElement as HTMLElement).blur();
+  });
   await appendIntelLog(page, "Local", [
     {
       text: "Channel changed to Local : Jita",

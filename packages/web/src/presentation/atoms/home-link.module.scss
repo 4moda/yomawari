@@ -3,6 +3,12 @@
   gap: var(--space-2);
   align-items: center;
 
+  // Level with the capitals, which stand below the middle of their line.
+  img,
+  svg {
+    transform: translateY(1.5px);
+  }
+
   // Keep the header in a single row at compact desktop widths.
   @media (width < 900px) {
     gap: var(--space-1);

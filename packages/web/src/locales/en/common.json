@@ -42,8 +42,7 @@
       "empty": "No recent kills.",
       "stale": "Could not refresh, showing older data.",
       "missing": {
-        "recent": "The newest kills may be missing: the live feed is not complete.",
-        "older": "Older kills before collection may be missing."
+        "recent": "The newest kills may be missing: the live feed is not complete."
       },
       "time": "{{time}} EVE",
       "columns": {
@@ -165,6 +164,10 @@
   "alert": {
     "label": "Enemy alerts",
     "soundOff": "Sound off — click to enable",
+    "mute": "Mute alerts",
+    "unmute": "Unmute alerts",
+    "volume": "Alert volume",
+    "soundNotSaved": "The sound setting could not be saved. Try again.",
     "jumps_one": "<number>{{count}}</number> jump",
     "jumps_other": "<number>{{count}}</number> jumps",
     "jumpsUnknown": "Distance unknown",
@@ -267,7 +270,7 @@
     "label": "Zoom",
     "in": "Zoom in",
     "out": "Zoom out",
-    "reset": "Reset zoom"
+    "all": "Show the whole map"
   },
   "auth": {
     "checkingSession": "Checking your session…",
@@ -447,6 +450,9 @@
     "alertSound": {
       "label": "Play alert sounds",
       "help": "Off: alerts are only shown, and nothing is asked for while the tab is hidden."
+    },
+    "alertVolume": {
+      "help": "In this browser only. Let go to hear it."
     },
     "theme": {
       "label": "Theme",

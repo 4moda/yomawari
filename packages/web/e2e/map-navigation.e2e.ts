@@ -49,9 +49,11 @@ test("the universe map draws the whole universe and zooms with the buttons", asy
   await expect(map.getByText("Ashab", { exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot("universe-map-zoomed.png", { fullPage: true });
 
-  // The reset goes to 24x, around the middle of the view.
-  await page.getByRole("button", { name: "Reset zoom" }).click();
-  await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
+  await page.getByRole("button", { name: "Show the whole map" }).click();
+  await expect(layer).toHaveAttribute("transform", /scale\(1\)$/);
+  // Eight presses reach about 25.6x.
+  for (let i = 0; i < 8; i++) await zoomIn.click();
+  await expect(layer).toHaveAttribute("transform", /scale\(25\.62890625\)$/);
   await expect(map.getByText("Ashab", { exact: true })).toBeVisible();
 
   // One wheel notch is one press; the cursor grabs while the left button is held.
@@ -61,7 +63,7 @@ test("the universe map draws the whole universe and zooms with the buttons", asy
   if (box === null) throw new Error("the map is not drawn");
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, -100);
-  await expect.poll(scale).toBeCloseTo(36);
+  await expect.poll(scale).toBeCloseTo(38.44);
   // Over the zoom buttons (laid over the map) the wheel zooms the map too.
   await page.getByRole("button", { name: "Zoom in" }).hover();
   await page.mouse.wheel(0, -100);
