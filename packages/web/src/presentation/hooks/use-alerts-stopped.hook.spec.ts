@@ -83,6 +83,7 @@ describe("useAlertsStopped", () => {
     const muted = show({ muted: true });
     muted.change({ working: false });
     wait(STOP_GRACE_MS);
+    expect(muted.result.current.off).toBe(true);
     expect(muted.play).not.toHaveBeenCalled();
 
     const { result, play, change } = show();

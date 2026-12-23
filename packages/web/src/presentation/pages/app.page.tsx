@@ -141,8 +141,8 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
     },
     soundOn ? sound : null,
   );
-  // Muted is the user's own choice: then nothing is said.
-  const alertsOff = stopped.off && soundOn && !location.pending;
+  // Also while muted: the cards would come without the sound.
+  const alertsOff = stopped.off && !location.pending;
   // Who was seen where lately, without the character's friends: the map's markers and the feed.
   const reportMinutes = settings?.reportMinutes ?? REPORT_MINUTES_DEFAULT;
   const killReports = useKillReports(
