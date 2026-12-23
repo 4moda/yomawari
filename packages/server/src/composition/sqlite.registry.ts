@@ -10,6 +10,7 @@ import {
   type RefreshTokenProtector,
 } from "../application/identity/refresh-token-protector.port";
 import { SESSION_REPOSITORY_TOKEN } from "../application/identity/session-repository.port";
+import { OWNED_DATA_LIFETIME_TOKEN } from "../application/identity/owned-data-lifetime.port";
 import { TERMS_ACCEPTANCE_REPOSITORY_TOKEN } from "../application/identity/terms-acceptance-repository.port";
 import { SqliteTermsAcceptanceRepository } from "../infrastructure/identity/terms/sqlite-terms-acceptance.repository";
 import { SETTINGS_REPOSITORY_TOKEN } from "../application/identity/settings-repository.port";
@@ -42,6 +43,7 @@ export function registerSqliteStorage(
   );
   container.register(SESSION_REPOSITORY_TOKEN, { useClass: SqliteSessionRepository });
   container.register(SETTINGS_REPOSITORY_TOKEN, { useClass: SqliteSettingsRepository });
+  container.register(OWNED_DATA_LIFETIME_TOKEN, { useValue: null });
   container.register(TERMS_ACCEPTANCE_REPOSITORY_TOKEN, {
     useClass: SqliteTermsAcceptanceRepository,
   });

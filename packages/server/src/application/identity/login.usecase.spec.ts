@@ -11,6 +11,7 @@ import {
   type FinishLoginFailureReason,
   type FinishLoginInput,
 } from "./login.usecase";
+import type { OwnedDataLifetime } from "./owned-data-lifetime.port";
 import type { SessionRepository } from "./session-repository.port";
 import type { SessionSecrets } from "./session-secrets.port";
 
@@ -101,8 +102,9 @@ const callback: FinishLoginInput = {
 function useCase(
   sessions = fakeSessions(),
   esiTokens: { evict: (id: SessionId) => void } | null = null,
+  ownedData: OwnedDataLifetime | null = null,
 ) {
-  return new LoginUseCase(fakeSso(), sessions, fakeSecrets(), esiTokens, now);
+  return new LoginUseCase(fakeSso(), sessions, fakeSecrets(), esiTokens, ownedData, now);
 }
 
 describe("LoginUseCase", () => {
@@ -130,6 +132,23 @@ describe("LoginUseCase", () => {
       },
     });
     expect([...sessions.saved.keys()]).toEqual(["id-secret-1"]);
+  });
+
+  it("puts off the expiry of the pilot's saved data, and logs in even when that fails", async () => {
+    const extend = vi.fn<OwnedDataLifetime["extend"]>(() => Promise.resolve());
+    const use = useCase(fakeSessions(), null, { extend });
+    await use.finish({ ...callback, code: "bad" });
+    expect(extend).not.toHaveBeenCalled();
+    await use.finish(callback);
+    expect(extend).toHaveBeenCalledExactlyOnceWith("character:90000001");
+
+    extend.mockRejectedValue(new Error("private"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect((await use.finish(callback)).kind).toBe("loggedIn");
+    expect(warn.mock.calls).toEqual([
+      ["Saved data expiry not extended (event=owned_data_extend_failed)"],
+    ]);
+    warn.mockRestore();
   });
 
   it("deletes the session the browser had, evicts its cached ESI token, and gives a new secret", async () => {
