@@ -1,42 +1,6 @@
-// Focusable from code only (tabindex -1), to take the focus after a message closes.
-.title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font-size: 1.25rem;
-  font-weight: 600;
-}
-
+// The mark before the name.
 .brand {
   flex: 0 0 auto;
-}
-
-.nav {
-  display: flex;
-  gap: 16px;
-
-  a {
-    padding: 4px 0;
-    border-bottom: 2px solid transparent;
-    color: var(--color-text-muted);
-    font-weight: 600;
-    text-decoration: none;
-
-    &:hover {
-      color: var(--color-text);
-    }
-
-    &[aria-current="page"] {
-      border-color: var(--color-accent);
-      color: var(--color-text);
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--color-accent);
-      outline-offset: 2px;
-    }
-  }
 }
 
 // The map: fills the main area while shown.
@@ -55,15 +19,22 @@
 .end {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: var(--space-2) var(--space-4);
   justify-content: flex-end;
   align-items: center;
   margin-left: auto;
 }
 
-.problem {
-  color: var(--color-warning);
-  font-size: 0.875rem;
+// Just below the header, in the middle, so that it follows a wrapped header and moves nothing when it
+// shows or hides.
+.notice {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + var(--space-2));
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-6));
+  transform: translateX(-50%);
 }
 
 // Over the map's top left corner, below its colour switch. The header is the containing block.
@@ -71,18 +42,18 @@
   position: absolute;
   z-index: 1;
   top: calc(100% + 48px);
-  left: 8px;
-  max-width: calc(100% - 16px);
+  left: var(--space-2);
+  max-width: calc(100% - 2 * var(--space-2));
 }
 
 // At the bottom of the window, over whatever page is shown.
 .stopped {
   position: fixed;
   z-index: 2;
-  bottom: 8px;
+  bottom: var(--space-2);
   left: 50%;
   width: max-content;
-  max-width: calc(100% - 16px);
+  max-width: calc(100% - 2 * var(--space-2));
   transform: translateX(-50%);
 }
 
@@ -90,65 +61,33 @@
 .commands {
   position: fixed;
   z-index: 2;
-  right: 8px;
-  bottom: 8px;
+  right: var(--space-2);
+  bottom: var(--space-2);
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 8px;
-  max-width: calc(100% - 16px);
+  gap: var(--space-2);
+  max-width: calc(100% - 2 * var(--space-2));
 }
 
 // At the bottom of the feed's own window.
 .popup {
   position: fixed;
   z-index: 1;
-  right: 8px;
-  bottom: 8px;
-  left: 8px;
+  right: var(--space-2);
+  bottom: var(--space-2);
+  left: var(--space-2);
   display: flex;
   flex-direction: column;
-  gap: 8px;
-}
-
-.unheard {
-  border: 1px solid var(--color-warning);
-  border-radius: 4px;
-  padding: 4px 12px;
-  background: none;
-  color: var(--color-warning);
-  font: inherit;
-  cursor: pointer;
-
-  &:focus-visible {
-    outline: 2px solid var(--color-accent);
-    outline-offset: 2px;
-  }
+  gap: var(--space-2);
 }
 
 // Where the feed was while it is in its own window.
 .detached {
-  color: var(--color-text-muted);
-  font-size: 0.875rem;
-
-  p {
-    margin: 0 0 8px;
-  }
-
-  button {
-    border: 1px solid var(--color-text-muted);
-    border-radius: 4px;
-    padding: 4px 12px;
-    background-color: var(--color-surface);
-    color: var(--color-text);
-    font: inherit;
-    cursor: pointer;
-
-    &:focus-visible {
-      outline: 2px solid var(--color-accent);
-      outline-offset: 2px;
-    }
-  }
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: flex-start;
 }
 
 // Fills the feed's own window.
@@ -156,24 +95,20 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
   height: 100vh;
   overflow: auto;
-  padding: 8px;
+  padding: var(--space-2);
 }
 
 // Keep the existing single-row header at compact desktop widths with the new mark.
 @media (width < 900px) {
-  .title {
-    gap: 4px;
-  }
-
   .brand {
     width: 16px;
     height: 16px;
   }
 
   .end {
-    column-gap: 8px;
+    column-gap: var(--space-2);
   }
 }

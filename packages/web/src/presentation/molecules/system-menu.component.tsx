@@ -3,7 +3,9 @@ import { Fragment, type KeyboardEvent, type ReactElement, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { characterPortraitUrl } from "../../domain/portrait-url.service";
 import { dotlanSystemUrl, zkillboardSystemUrl } from "../../domain/system-links.service";
+import { MenuItem, MenuItemLink } from "../atoms/menu-item.component";
 import { SecurityBadge } from "../atoms/security-badge.component";
+import { Text } from "../atoms/text.component";
 import type { MenuCharacter, MenuSystem, SystemMenuActions } from "../hooks/use-game-client.hook";
 import { useNarrowWindow } from "../hooks/use-narrow-window.hook";
 import styles from "./system-menu.module.scss";
@@ -49,7 +51,11 @@ export function SystemMenu({ system, actions, onOpenChange, children }: SystemMe
   // With more characters, this one gets the information window (issue #76, stage 2).
   const [first] = characters;
   const offline = (character: MenuCharacter) =>
-    character.online === false && <span className={styles.note}>{t("menu.offline")}</span>;
+    character.online === false && (
+      <Text as="span" tone="muted">
+        {t("menu.offline")}
+      </Text>
+    );
 
   return (
     <ContextMenu.Root
@@ -79,20 +85,26 @@ export function SystemMenu({ system, actions, onOpenChange, children }: SystemMe
             onKeyDownCapture={ignoreKeyRepeat}
           >
             <ContextMenu.Label className={styles.title}>
-              <strong>{system.name}</strong>{" "}
+              <Text as="span" strong>
+                {system.name}
+              </Text>{" "}
               <SecurityBadge securityStatus={system.securityStatus} band={system.securityBand} />{" "}
-              <span className={styles.note}>{system.regionName}</span>
+              <Text as="span" tone="muted">
+                {system.regionName}
+              </Text>
             </ContextMenu.Label>
             <ContextMenu.Separator className={styles.separator} />
             {first !== undefined && (
               <>
                 {WAYPOINTS.map(([command, label]) => (
                   <ContextMenu.Sub key={command}>
-                    <ContextMenu.SubTrigger className={styles.item}>
-                      {t(label)}
-                      <span className={styles.note} aria-hidden="true">
-                        ›
-                      </span>
+                    <ContextMenu.SubTrigger asChild>
+                      <MenuItem>
+                        {t(label)}
+                        <Text as="span" tone="muted" aria-hidden="true">
+                          ›
+                        </Text>
+                      </MenuItem>
                     </ContextMenu.SubTrigger>
                     <SubPlace>
                       <ContextMenu.SubContent
@@ -102,22 +114,24 @@ export function SystemMenu({ system, actions, onOpenChange, children }: SystemMe
                         {characters.map((character) => (
                           <ContextMenu.Item
                             key={character.id}
-                            className={styles.item}
+                            asChild
                             disabled={character.online === false}
                             onSelect={() => {
                               actions.send(command, character, system);
                             }}
                           >
-                            <span className={styles.character}>
-                              <img
-                                src={characterPortraitUrl(character.id, 32)}
-                                alt=""
-                                width={24}
-                                height={24}
-                              />
-                              {character.name}
-                            </span>
-                            {offline(character)}
+                            <MenuItem>
+                              <span className={styles.character}>
+                                <img
+                                  src={characterPortraitUrl(character.id, 32)}
+                                  alt=""
+                                  width={24}
+                                  height={24}
+                                />
+                                {character.name}
+                              </span>
+                              {offline(character)}
+                            </MenuItem>
                           </ContextMenu.Item>
                         ))}
                       </ContextMenu.SubContent>
@@ -126,24 +140,26 @@ export function SystemMenu({ system, actions, onOpenChange, children }: SystemMe
                 ))}
                 <ContextMenu.Separator className={styles.separator} />
                 <ContextMenu.Item
-                  className={styles.item}
+                  asChild
                   disabled={first.online === false}
                   onSelect={() => {
                     actions.send("information", first, system);
                   }}
                 >
-                  {t("menu.information")}
-                  {offline(first)}
+                  <MenuItem>
+                    {t("menu.information")}
+                    {offline(first)}
+                  </MenuItem>
                 </ContextMenu.Item>
               </>
             )}
             <ContextMenu.Item
-              className={styles.item}
+              asChild
               onSelect={() => {
                 actions.copyName(system);
               }}
             >
-              {t("menu.copyName")}
+              <MenuItem>{t("menu.copyName")}</MenuItem>
             </ContextMenu.Item>
             <ContextMenu.Separator className={styles.separator} />
             {(
@@ -152,13 +168,13 @@ export function SystemMenu({ system, actions, onOpenChange, children }: SystemMe
                 ["menu.dotlan", dotlanSystemUrl(system.name)],
               ] as const
             ).map(([label, href]) => (
-              <ContextMenu.Item key={label} className={styles.item} asChild>
-                <a href={href} target="_blank" rel="noopener noreferrer">
+              <ContextMenu.Item key={label} asChild>
+                <MenuItemLink href={href} target="_blank" rel="noopener noreferrer">
                   {t(label)}
-                  <span className={styles.note} aria-hidden="true">
+                  <Text as="span" tone="muted" aria-hidden="true">
                     ↗
-                  </span>
-                </a>
+                  </Text>
+                </MenuItemLink>
               </ContextMenu.Item>
             ))}
           </ContextMenu.Content>

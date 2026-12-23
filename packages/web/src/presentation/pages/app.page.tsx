@@ -6,7 +6,9 @@ import { ALERT_JUMPS_DEFAULT, REPORT_MINUTES_DEFAULT } from "@yomawari/shared/se
 import type { UniverseSystem } from "@yomawari/shared/universe";
 import { jumpDistances } from "../../domain/jump-distance.service";
 import { searchSystems } from "../../domain/system-search.service";
-import { DismissibleNotice } from "../atoms/dismissible-notice.component";
+import { Button, LinkButton } from "../atoms/button.component";
+import { Heading } from "../atoms/heading.component";
+import { Text } from "../atoms/text.component";
 import { WarningNote } from "../atoms/warning-note.component";
 import { useAlertsStopped } from "../hooks/use-alerts-stopped.hook";
 import { activeSession, type Auth } from "../hooks/use-auth.hook";
@@ -30,6 +32,7 @@ import { AlertStack } from "../molecules/alert-stack.component";
 import { AlertsStoppedNotice } from "../molecules/alerts-stopped-notice.component";
 import { CommandNotices } from "../molecules/command-notices.component";
 import { IntelLogStatus } from "../molecules/intel-log-status.component";
+import { Notice } from "../molecules/notice.component";
 import { MapSearch } from "../molecules/map-search.component";
 import { useAlertTools } from "../providers/alerts.provider";
 import { useIntelLogs } from "../providers/intel-logs.provider";
@@ -269,7 +272,7 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
     <AppShellTemplate
       header={
         <>
-          <h1 ref={title} className={styles.title} tabIndex={-1}>
+          <Heading as="h1" size="title" ref={title} tabIndex={-1}>
             <HomeLink>
               <img
                 className={styles.brand}
@@ -281,25 +284,24 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
               />
               {t("app.title")}
             </HomeLink>
-          </h1>
+          </Heading>
           <div className={styles.end}>
             {/* Only once the settings are read: a muted pilot is not asked. */}
             {soundLocked && settings !== null && (
-              <button
-                type="button"
-                className={styles.unheard}
+              <Button
+                variant="warning"
                 onClick={() => {
                   sound.unlock();
                 }}
               >
                 {t("alert.soundOff")}
-              </button>
+              </Button>
             )}
             {/* Only what the pilot has to act on. An ended login has a notice of its own. */}
             {characterId !== null && player.status === "scopeMissing" && (
-              <a className={styles.problem} href={AUTH_LOGIN_PATH}>
+              <LinkButton variant="warning" href={AUTH_LOGIN_PATH}>
                 {t("location.scopeMissing")}
-              </a>
+              </LinkButton>
             )}
             {characterId !== null && player.status !== "sessionEnded" && (
               <IntelLogStatus permissionRequired={location.permissionDenied} />
@@ -318,13 +320,17 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
           </div>
           <div className={styles.alerts}>{alertStack}</div>
           {notice !== null && (
-            <DismissibleNotice
-              message={t(notice)}
-              onDismiss={() => {
-                setNotice(null);
-                title.current?.focus();
-              }}
-            />
+            <div className={styles.notice}>
+              <Notice
+                tone="danger"
+                onDismiss={() => {
+                  setNotice(null);
+                  title.current?.focus();
+                }}
+              >
+                {t(notice)}
+              </Notice>
+            </div>
           )}
         </>
       }
@@ -415,10 +421,8 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
                 feed
               ) : (
                 <div className={styles.detached}>
-                  <p>{t("feed.window.detached")}</p>
-                  <button type="button" onClick={closeFeedWindow}>
-                    {t("feed.window.close")}
-                  </button>
+                  <Text tone="muted">{t("feed.window.detached")}</Text>
+                  <Button onClick={closeFeedWindow}>{t("feed.window.close")}</Button>
                 </div>
               )}
               {/* A portal keeps the same React tree: texts, data and clicks work as in the panel. */}

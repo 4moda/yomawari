@@ -1,27 +1,12 @@
-.title {
-  margin: 0;
-  font-size: 1.25rem;
-  font-weight: 600;
-}
-
-// Quiet, at the bottom of the login screen.
-.about {
-  align-self: flex-start;
-  margin-top: auto;
-  color: var(--color-text-muted);
-  font-size: 0.875rem;
-}
-
 .login {
-  align-self: flex-start;
-  padding: 8px 12px;
-  border: 1px solid var(--color-text-muted);
-  border-radius: 4px;
-  color: var(--color-text);
-  text-decoration: none;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-4);
+  align-items: flex-start;
+}
 
-  &:hover,
-  &:focus-visible {
-    border-color: var(--color-accent);
-  }
+// At the bottom of the login screen.
+.about {
+  margin-top: auto;
 }

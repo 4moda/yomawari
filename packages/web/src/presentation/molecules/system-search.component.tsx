@@ -1,6 +1,9 @@
 import { useTranslation } from "react-i18next";
 import type { SystemMatch } from "../../domain/system-search.service";
+import { Input } from "../atoms/field.component";
+import { ItemButton } from "../atoms/item-button.component";
 import { SecurityBadge } from "../atoms/security-badge.component";
+import { Text } from "../atoms/text.component";
 import styles from "./system-search.module.scss";
 
 export interface SystemSearchProps {
@@ -21,10 +24,9 @@ export function SystemSearch({ text, onTextChange, matches, status, onPick }: Sy
 
   return (
     <div className={styles.search}>
-      <input
+      <Input
         type="search"
         autoFocus
-        className={styles.input}
         aria-label={t("search.label")}
         placeholder={t("search.placeholder")}
         value={text}
@@ -43,27 +45,29 @@ export function SystemSearch({ text, onTextChange, matches, status, onPick }: Sy
         <ul className={styles.results} aria-label={t("search.results")}>
           {matches.map((system) => (
             <li key={system.id}>
-              <button
-                type="button"
-                className={styles.result}
+              <ItemButton
                 onClick={() => {
                   onPick(system);
                 }}
               >
-                <span>{system.name}</span>{" "}
+                <span className={styles.name}>{system.name}</span>{" "}
                 <SecurityBadge securityStatus={system.securityStatus} band={system.securityBand} />
-              </button>
+              </ItemButton>
             </li>
           ))}
         </ul>
       )}
       {status === "ok" && matches?.length === 0 && (
-        <p className={styles.message}>{t("search.noMatches")}</p>
+        <div className={styles.message}>
+          <Text tone="muted">{t("search.noMatches")}</Text>
+        </div>
       )}
       {status === "error" && matches !== null && (
-        <p className={styles.message} role="alert">
-          {t("search.failed")}
-        </p>
+        <div className={styles.message}>
+          <Text role="alert" tone="danger">
+            {t("search.failed")}
+          </Text>
+        </div>
       )}
     </div>
   );

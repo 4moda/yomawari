@@ -1,0 +1,31 @@
+.item {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius);
+  color: var(--color-text);
+  font-size: var(--font-size-body);
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+
+  // The pointer or the keys are on it; a submenu's parent stays marked while it is open.
+  &[data-highlighted],
+  &[data-state="open"] {
+    background-color: var(--color-raised);
+    outline: none;
+    box-shadow: inset 2px 0 var(--color-accent);
+  }
+
+  &[data-disabled] {
+    color: var(--color-text-muted);
+    cursor: default;
+
+    img {
+      opacity: 0.4;
+    }
+  }
+}

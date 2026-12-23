@@ -3,6 +3,7 @@ import { UserRound } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { characterPortraitUrl } from "../../domain/portrait-url.service";
+import { Text } from "../atoms/text.component";
 import styles from "./account-menu.module.scss";
 
 /** The name stands beside it or is the button's label, so the picture itself says nothing. */
@@ -35,7 +36,9 @@ export function CharacterEntry({ characterId, name, children }: CharacterEntryPr
   return (
     <li className={styles.entry}>
       <CharacterPortrait characterId={characterId} />
-      <span className={styles.name}>{name}</span>
+      <span className={styles.name}>
+        <Text as="span">{name}</Text>
+      </span>
       {children}
     </li>
   );

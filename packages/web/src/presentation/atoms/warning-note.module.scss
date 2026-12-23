@@ -2,12 +2,12 @@
 .note {
   box-sizing: border-box;
   margin: 0;
-  padding: 6px 10px;
+  padding: var(--space-1) var(--space-2);
   border: 1px solid var(--color-warning);
-  border-radius: 4px;
+  border-radius: var(--radius);
   background-color: var(--color-surface);
   color: var(--color-text);
-  font-size: 0.875rem;
+  font-size: var(--font-size-body);
 
   a,
   button {

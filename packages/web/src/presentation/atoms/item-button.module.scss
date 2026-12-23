@@ -14,13 +14,19 @@
   cursor: pointer;
 
   &:hover {
-    background-color: var(--color-surface);
+    background-color: var(--color-raised);
   }
 
   &[aria-current="true"] {
     background-color: var(--color-raised);
     box-shadow: inset 3px 0 var(--color-accent);
     font-weight: var(--font-weight-strong);
+  }
+
+  &:disabled {
+    background: none;
+    color: var(--color-text-muted);
+    cursor: wait;
   }
 
   &:focus-visible {

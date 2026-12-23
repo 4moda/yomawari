@@ -5,9 +5,16 @@ import styles from "./home-link.module.scss";
 
 export function HomeLink({ children }: { readonly children: ReactNode }) {
   const { t } = useTranslation();
-  if (import.meta.env.MODE === "desktop") return <>{children}</>;
+  if (import.meta.env.MODE === "desktop") {
+    return <span className={styles.home}>{children}</span>;
+  }
   return (
-    <a className={styles.home} href="/#home" title={t("app.home")} aria-label={t("app.home")}>
+    <a
+      className={`${styles.home ?? ""} ${styles.link ?? ""}`}
+      href="/#home"
+      title={t("app.home")}
+      aria-label={t("app.home")}
+    >
       {children}
       <House size={16} aria-hidden="true" />
     </a>

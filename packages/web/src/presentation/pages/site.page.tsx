@@ -14,7 +14,10 @@ import { AccountSwitchPilotPage } from "./account-switch-pilot.page";
 import { AppPage, type AppPageName } from "./app.page";
 import { SettingsPage } from "./settings.page";
 import { TermsPage } from "./terms.page";
+import { LinkButton } from "../atoms/button.component";
+import { Heading } from "../atoms/heading.component";
 import { HomeLink } from "../atoms/home-link.component";
+import { Text } from "../atoms/text.component";
 import styles from "./site.module.scss";
 
 type View = AppPageName | "about" | "settings";
@@ -190,27 +193,35 @@ function LoginScreen({
   return (
     <AppShellTemplate
       header={
-        <h1 tabIndex={-1} className={styles.title}>
+        <Heading as="h1" size="title" tabIndex={-1}>
           <HomeLink>{t("app.title")}</HomeLink>
-        </h1>
+        </Heading>
       }
     >
-      {loginFailed && <p role="alert">{t("auth.failed")}</p>}
-      {dataDeleted && <p role="status">{t("savedData.done")}</p>}
-      {state.status === "loading" && <p role="status">{t("auth.checkingSession")}</p>}
-      {state.status === "error" && <p role="status">{t("auth.sessionCheckFailed")}</p>}
-      {state.status === "ok" &&
-        (state.value.loginAvailable ? (
-          <a className={styles.login} ref={loginLink} href={AUTH_LOGIN_PATH}>
-            {t("auth.logIn")}
-          </a>
-        ) : (
-          <p>{t("auth.notConfigured")}</p>
-        ))}
-      {/* The CCP notice is there, and the settings that link to it need a login. */}
-      <a className={styles.about} href={PAGE_HASH.about}>
-        {t("app.about")}
-      </a>
+      <div className={styles.login}>
+        {loginFailed && (
+          <Text role="alert" tone="danger">
+            {t("auth.failed")}
+          </Text>
+        )}
+        {dataDeleted && <Text role="status">{t("savedData.done")}</Text>}
+        {state.status === "loading" && <Text role="status">{t("auth.checkingSession")}</Text>}
+        {state.status === "error" && <Text role="status">{t("auth.sessionCheckFailed")}</Text>}
+        {state.status === "ok" &&
+          (state.value.loginAvailable ? (
+            <LinkButton variant="primary" ref={loginLink} href={AUTH_LOGIN_PATH}>
+              {t("auth.logIn")}
+            </LinkButton>
+          ) : (
+            <Text>{t("auth.notConfigured")}</Text>
+          ))}
+        {/* The CCP notice is there, and the settings that link to it need a login. */}
+        <div className={styles.about}>
+          <Text>
+            <a href={PAGE_HASH.about}>{t("app.about")}</a>
+          </Text>
+        </div>
+      </div>
     </AppShellTemplate>
   );
 }

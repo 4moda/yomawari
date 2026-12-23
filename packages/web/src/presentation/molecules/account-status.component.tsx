@@ -3,6 +3,9 @@ import { LogOut, Settings } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { AuthApi } from "../../application/auth-api.port";
+import { LinkButton } from "../atoms/button.component";
+import { IconLink } from "../atoms/icon-button.component";
+import { ItemButton } from "../atoms/item-button.component";
 import { sessionKey, type AuthState } from "../hooks/use-auth.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import { AccountMenu, CharacterEntry } from "./account-menu.component";
@@ -53,10 +56,8 @@ export function AccountStatus({
   }, [focusTo]);
 
   const logOut = (
-    <button
+    <ItemButton
       ref={button}
-      type="button"
-      className={menu.action}
       disabled={loggingOut}
       onClick={() => {
         void onLogOut().then((ok) => {
@@ -66,7 +67,7 @@ export function AccountStatus({
     >
       <LogOut size={16} aria-hidden="true" />
       {t("auth.logOut")}
-    </button>
+    </ItemButton>
   );
 
   return (
@@ -74,14 +75,13 @@ export function AccountStatus({
       {me?.session != null ? (
         <>
           {!switchPilot && (
-            <a
-              className={styles.settings}
+            <IconLink
               href={PAGE_HASH.settings}
-              aria-label={t("auth.settings")}
+              label={t("auth.settings")}
               title={t("auth.settings")}
             >
               <Settings size={20} aria-hidden="true" />
-            </a>
+            </IconLink>
           )}
           {roster !== null ? (
             <AccountRoster
@@ -113,9 +113,9 @@ export function AccountStatus({
       ) : (
         me?.loginAvailable === true && (
           // A plain link: the server answers with a redirect to CCP's login page.
-          <a ref={link} className={styles.button} href={AUTH_LOGIN_PATH}>
+          <LinkButton ref={link} href={AUTH_LOGIN_PATH}>
             {t("auth.logIn")}
-          </a>
+          </LinkButton>
         )
       )}
     </div>

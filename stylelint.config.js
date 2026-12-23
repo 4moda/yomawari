@@ -6,6 +6,11 @@ export default {
   // Build and test output (node_modules is ignored by default).
   ignoreFiles: ["**/dist/**", "**/coverage/**", "**/playwright-report/**", "**/test-results/**"],
   rules: {
+    // Text sizes and weights only through the variables of styles/_sizes.scss.
+    "declaration-property-value-allowed-list": {
+      "font-size": ["/^var\\(--font-size-/", "inherit"],
+      "font-weight": ["/^var\\(--font-weight-/", "normal", "inherit"],
+    },
     // Colors only through var(--color-…); the values live in styles/themes/ (docs/coding-rules.md).
     "color-no-hex": true,
     "color-named": "never",

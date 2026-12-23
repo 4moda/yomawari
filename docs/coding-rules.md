@@ -71,7 +71,7 @@
 | レイヤーとコンテキストの依存の向き、Hono・zod・Node を読み込める場所、手元専用の部品とクラウドの分離、spec と隣のソースの対応、使われないファイル | dependency-cruiser（`.dependency-cruiser.cjs`） |
 | 型、書き方 | TypeScript、ESLint、Prettier |
 | JSX に文字列と色の値を直書きしない | ESLint（`eslint.config.js`） |
-| SCSS の書き方、テーマのファイル以外に色の値を書かない | Stylelint（`stylelint.config.js`） |
+| SCSS の書き方、テーマのファイル以外に色の値を書かない、文字の大きさと太さは変数を使う | Stylelint（`stylelint.config.js`） |
 | API の仕様書の形 | Spectral（`yarn lint:specs`） |
 
 道具で確かめられず、レビューで見ること:
@@ -87,8 +87,8 @@
 - スタイルは SCSS だけで書きます。コンポーネントの隣に `*.module.scss` を1つ置き、名前は役割を除いたものにします（`local-panel.component.tsx` → `local-panel.module.scss`）。
 - 色は `var(--color-…)` だけで使います。値はテーマのファイル（`styles/themes/_dark.scss` など）の `@mixin colors` で決め、ほかには書きません。
 - 文字の大きさと太さ、余白、角丸、部品の高さは `styles/_sizes.scss` の変数（`var(--font-size-…)`、`var(--space-…)` など）を使います。
-- 文字は `Heading` と `Text`、ボタンは `Button`・`LinkButton`・`IconButton`・`ItemButton`・`TextButton`、入力は `Input`・`Select`、小さなラベルは `Tag` を使います（どれも `atoms/`）。Molecule から上は用途を選ぶだけにし、文字の大きさ・太さ・色とボタンの見た目を書きません。書いてよいのは並べ方と余白です（[ADR 0031](adr/0031-design-variables-and-atoms.md)）。
-- 例外は、地図の SVG の中の文字と、紹介ページの大きな題名です。どちらも同じ変数を使います。
+- 文字は `Heading` と `Text`、ボタンは `Button`・`LinkButton`・`IconButton`・`IconLink`・`ItemButton`・`TextButton`・`MenuItem`、入力は `Input`・`Select`、小さなラベルは `Tag` を使います（どれも `atoms/`）。Molecule から上は用途を選ぶだけにし、文字の大きさ・太さ・色とボタンの見た目を書きません。書いてよいのは並べ方と余白です（[ADR 0031](adr/0031-design-variables-and-atoms.md)）。
+- 例外は、地図の SVG の中の文字と、色の違う紹介ページです。どちらも同じ変数を使い、変数にない大きさは紹介ページの一番大きな題名だけです。
 - フォントは、Windows 11 と CI のランナーの両方にある Segoe UI を先頭にします。スクリーンショットがぶれないようにするためです。
 
 ## 多言語化（UI）

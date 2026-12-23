@@ -6,6 +6,8 @@ import {
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { AuthApi } from "../../application/auth-api.port";
+import { ItemButton } from "../atoms/item-button.component";
+import { Text } from "../atoms/text.component";
 import { AccountMenu, CharacterEntry } from "./account-menu.component";
 import styles from "./account-menu.module.scss";
 
@@ -171,7 +173,9 @@ export function AccountRoster({
       characters={
         <>
           <CharacterEntry characterId={session.characterId} name={session.characterName}>
-            <small>{t("auth.currentCharacter")}</small>
+            <Text as="span" size="small" tone="muted">
+              {t("auth.currentCharacter")}
+            </Text>
           </CharacterEntry>
           {typeof roster === "object" &&
             roster.characters
@@ -181,15 +185,13 @@ export function AccountRoster({
                 return (
                   <CharacterEntry key={characterId} characterId={characterId} name={name}>
                     {switchPilot && api.selectCharacter && (
-                      <button
-                        type="button"
-                        className={styles.action}
+                      <ItemButton
                         aria-label={t("auth.switchTo", { name })}
                         disabled={adding || switching}
                         onClick={() => void select(characterId)}
                       >
                         {t("auth.switchCharacter")}
-                      </button>
+                      </ItemButton>
                     )}
                   </CharacterEntry>
                 );
@@ -197,25 +199,36 @@ export function AccountRoster({
         </>
       }
     >
-      {roster === "loading" && <p role="status">{t("auth.loadingCharacters")}</p>}
-      {roster === "failed" && <p role="status">{t("auth.rosterUnavailable")}</p>}
-      {accountSetup && <p>{t("auth.accountSetupDescription")}</p>}
-      <button
-        type="button"
-        className={styles.action}
-        disabled={adding || switching}
-        onClick={() => void add()}
-      >
+      {roster === "loading" && (
+        <Text role="status" tone="muted">
+          {t("auth.loadingCharacters")}
+        </Text>
+      )}
+      {roster === "failed" && (
+        <Text role="status" tone="muted">
+          {t("auth.rosterUnavailable")}
+        </Text>
+      )}
+      {accountSetup && <Text tone="muted">{t("auth.accountSetupDescription")}</Text>}
+      <ItemButton disabled={adding || switching} onClick={() => void add()}>
         <span aria-hidden="true">+</span>
         {t(accountSetup ? "auth.accountSetup" : "auth.addCharacter")}
-      </button>
+      </ItemButton>
       {addFailed && (
-        <p role="alert">
+        <Text role="alert" tone="danger">
           {t(accountSetup ? "auth.accountSetupFailed" : "auth.addCharacterFailed")}
-        </p>
+        </Text>
       )}
-      {notice === "failed" && <p role="alert">{t("auth.switchFailed")}</p>}
-      {notice === "stale" && <p role="alert">{t("auth.switchStale")}</p>}
+      {notice === "failed" && (
+        <Text role="alert" tone="danger">
+          {t("auth.switchFailed")}
+        </Text>
+      )}
+      {notice === "stale" && (
+        <Text role="alert" tone="danger">
+          {t("auth.switchStale")}
+        </Text>
+      )}
       <div className={styles.actions}>{children}</div>
     </AccountMenu>
   );
