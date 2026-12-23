@@ -37,7 +37,7 @@ describe("RunKillmailFeed", () => {
     const prepare = new PrepareKillmailFiles(
       { resolveNames: vi.fn() },
       { knownTickers: vi.fn(), loadTickers: vi.fn() },
-      { resolveShipGroups: vi.fn() },
+      new Map(),
     );
     const feed = new RunKillmailFeed(source, state, events, () => new Date(now), prepare);
 
@@ -73,7 +73,7 @@ describe("RunKillmailFeed", () => {
           },
         },
         { knownTickers: vi.fn(), loadTickers: vi.fn().mockResolvedValue(new Map()) },
-        { resolveShipGroups: vi.fn().mockResolvedValue(new Map()) },
+        new Map(),
       );
       const source = { readSequence: vi.fn().mockResolvedValue(7), readFile: vi.fn() };
       const feed = new RunKillmailFeed(
@@ -148,7 +148,7 @@ describe("RunKillmailFeed", () => {
     const prepare = new PrepareKillmailFiles(
       { resolveNames: vi.fn().mockResolvedValue(new Map()) },
       { knownTickers: vi.fn(), loadTickers: vi.fn().mockResolvedValue(new Map()) },
-      { resolveShipGroups: vi.fn().mockResolvedValue(new Map()) },
+      new Map(),
     );
     const file = (sequence: number, publishedMs: number) => ({
       sequence,

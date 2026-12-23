@@ -19,12 +19,7 @@ function idsOf(participants: readonly KillmailParticipant[]) {
     if (allianceId !== null) alliances.add(allianceId);
     if (shipTypeId !== null) ships.add(shipTypeId);
   }
-  return {
-    names: [...names, ...corporations, ...alliances, ...ships],
-    corporations,
-    alliances,
-    ships,
-  };
+  return { names: [...names, ...corporations, ...alliances, ...ships], corporations, alliances };
 }
 
 function known(ids: Iterable<number>, values: ReadonlyMap<number, string>): Record<string, string> {
@@ -63,13 +58,12 @@ export class PrepareKillmailFiles {
       deadline.abort();
     }, FEED_ENRICHMENT_WAIT_MS);
     const { signal } = deadline;
-    const [names, tickers, groups] = await Promise.all([
+    const [names, tickers] = await Promise.all([
       available(this.names.resolveNames(ids.names, signal), signal),
       available(
         this.tickers.loadTickers([...ids.corporations], [...ids.alliances], signal),
         signal,
       ),
-      available(this.ships.resolveShipGroups([...ids.ships], signal), signal),
     ]).finally(() => {
       clearTimeout(timer);
     });
@@ -77,7 +71,7 @@ export class PrepareKillmailFiles {
       ...participant,
       shipGroupId:
         participant.shipGroupId ??
-        (participant.shipTypeId === null ? null : (groups.get(participant.shipTypeId) ?? null)),
+        (participant.shipTypeId === null ? null : (this.ships.get(participant.shipTypeId) ?? null)),
     });
     return files.map(({ kill, sequence, publishedMs }) => {
       const ids = idsOf([kill.victim, ...kill.attackers]);

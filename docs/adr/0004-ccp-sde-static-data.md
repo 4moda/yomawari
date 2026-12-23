@@ -29,7 +29,7 @@
 - コマンドは、目録（`latest/`）から7つの表（`_sde`、`mapSolarSystems`、`mapStargates`、`mapRegions`、`mapConstellations`、`groups`、`types`）を取り、2つの JSON に変えて、いつも書き直す。表示は版の番号と地域・星座・星系・ゲート・船の数で、版が前と同じなら `unchanged` と出す。
 - 書き込みが途中で止まり、既存の JSON や版情報が壊れた場合は、同じコマンドを再実行する。旧版を表示できなくても、2 つの生成物を作り直す。読み込み権限などのファイルエラーはそのまま表示する。
 - 目録の `buildNumber` と `_sde` の `buildNumber` が違えば止まる。ファイルは `Content-Encoding: gzip` で届き、`fetch` がほどく。User-Agent は `yomawari` だけを送る。
-- 船名の辞書は、公開されている（`published`）船（`groups.categoryID` が 6）の typeID と、英語・日本語・中国語の名前（`ja`、`zh` はないことがある）。インテルの解釈（ステップ 17）が使い、server だけが読む。
+- 船名の辞書は、公開されている（`published`）船（`groups.categoryID` が 6）の typeID と、英語・日本語・中国語の名前（`ja`、`zh` はないことがある）。インテルの解釈（ステップ 17）が使い、server だけが読む。2026-12-23 追記: 名前は web が読み、グループ ID（`groupId`）は Feed がキルメールの艦のグループを引くのに使う。一覧を新しくしたら、server も配備し直す。
 - 2つの JSON は生成物なので、Prettier にかけず（`.prettierignore`）、GitHub では `linguist-generated` にする。
 
 ## 地図

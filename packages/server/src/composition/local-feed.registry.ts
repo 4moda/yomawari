@@ -14,7 +14,7 @@ import {
 } from "../application/activity/run-killmail-feed.usecase";
 import { ZkillboardFeedClient } from "../infrastructure/activity/zkillboard-feed.client";
 import { EsiNamesClient } from "../infrastructure/activity/esi-names.client";
-import { EsiShipGroupsClient } from "../infrastructure/activity/esi-ship-groups.client";
+import { SDE_SHIP_GROUPS } from "../infrastructure/activity/sde-ship-groups.loader";
 import { EsiTickersClient } from "../infrastructure/activity/esi-tickers.client";
 
 export const KILLMAIL_EVENTS_TOKEN = createToken<EventEmitter>("activity.KillmailEvents");
@@ -22,7 +22,7 @@ export const KILLMAIL_EVENTS_TOKEN = createToken<EventEmitter>("activity.Killmai
 /** Registers the desktop feed. The local startup owns the supplied state and its lifetime. */
 export function registerLocalFeed(container: Container, state: FeedState): void {
   container.register(ENTITY_NAME_SOURCE_TOKEN, { useClass: EsiNamesClient });
-  container.register(SHIP_GROUP_SOURCE_TOKEN, { useClass: EsiShipGroupsClient });
+  container.register(SHIP_GROUP_SOURCE_TOKEN, { useValue: SDE_SHIP_GROUPS });
   container.register(TICKER_SOURCE_TOKEN, { useClass: EsiTickersClient });
   // The feed collects killmails only after main.ts starts it.
   container.register(KILLMAIL_EVENTS_TOKEN, { useFactory: () => new EventEmitter() });
