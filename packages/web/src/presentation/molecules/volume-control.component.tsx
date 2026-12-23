@@ -11,7 +11,7 @@ interface VolumeControlProps {
   readonly sound: AlertSound;
   readonly on: boolean;
   readonly onChange: (on: boolean) => void;
-  /** The browser plays nothing yet: a click unlocks the sound and must not mute it. */
+  /** The browser plays nothing yet: a click unlocks the sound, heard at once, and must not mute it. */
   readonly locked: boolean;
 }
 
@@ -33,7 +33,7 @@ export function VolumeControl({ sound, on, onChange, locked }: VolumeControlProp
         title={label}
         onClick={() => {
           if (locked) {
-            sound.unlock();
+            sound.tryOut();
             return;
           }
           onChange(!on);

@@ -127,6 +127,17 @@ function setUp() {
 }
 
 describe("useKillReports", () => {
+  it("tells contacts still being read from contacts that could not be", () => {
+    const view = setUp();
+    const read = () => ({ ...answer, personalized: false });
+
+    view.receive({ ...baseline, read, contactsLoading: () => true });
+    expect(view.result.current).toMatchObject({ contactsMissing: true, contactsLoading: true });
+
+    view.receive({ ...baseline, read, contactsLoading: () => false });
+    expect(view.result.current).toMatchObject({ contactsMissing: true, contactsLoading: false });
+  });
+
   beforeEach(() => vi.useFakeTimers({ now: NOW }));
   afterEach(() => vi.useRealTimers());
 

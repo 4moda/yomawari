@@ -52,8 +52,10 @@ export interface Reports {
    * whole window, `minutes` (the server may be warming up) and left no system out.
    */
   readonly complete: boolean;
-  /** Logged in, but the server could not read the contacts: friends may show as enemies. */
+  /** Logged in, but the contacts are not here: friends may show as enemies. */
   readonly contactsMissing: boolean;
+  /** They are missing only because they are still being read. */
+  readonly contactsLoading: boolean;
   /** An answer has been read (for this login). */
   readonly loaded: boolean;
   /** The last try failed: what is here is older data, or nothing. */
@@ -87,6 +89,7 @@ const NONE: Reports = {
   now: 0,
   complete: false,
   contactsMissing: false,
+  contactsLoading: false,
   loaded: false,
   failed: false,
   blockedUntil: null,
@@ -256,6 +259,7 @@ export function useKillReports(
       now,
       complete: stale === null && isKillReportComplete(feedStatus, coverage),
       contactsMissing: !value.personalized,
+      contactsLoading: !value.personalized && !failed && update.contactsLoading?.() === true,
       loaded: true,
       failed,
       blockedUntil,

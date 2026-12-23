@@ -607,6 +607,7 @@ function pilotReports(now: number): Reports {
     now,
     complete: true,
     contactsMissing: false,
+    contactsLoading: false,
     loaded: true,
     failed: false,
     blockedUntil: null,

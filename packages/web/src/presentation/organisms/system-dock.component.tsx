@@ -33,6 +33,8 @@ interface SystemDockProps {
   sovereignty: DiplomacyRelation | "claimed" | null;
   /** Without a login no one is a friend, which the note says in other words. */
   loggedIn: boolean;
+  /** The contacts are still being read, which is no failure. */
+  contactsLoading?: boolean;
   /** What the menu on the system's name can do; without it there is none. */
   menu?: SystemMenuActions;
   onClose: () => void;
@@ -56,6 +58,7 @@ export function SystemDock({
   jumps,
   sovereignty,
   loggedIn,
+  contactsLoading = false,
   menu,
   onClose,
 }: SystemDockProps) {
@@ -163,7 +166,15 @@ export function SystemDock({
               <Note status>{t(`system.kills.missing.${kills.value.missing}`)}</Note>
             )}
             {kills.value.kills.length > 0 && !kills.value.personalized && (
-              <Note status>{t(loggedIn ? "report.contactsMissing" : "feed.loggedOut")}</Note>
+              <Note status>
+                {t(
+                  !loggedIn
+                    ? "feed.loggedOut"
+                    : contactsLoading
+                      ? "report.contactsLoading"
+                      : "report.contactsMissing",
+                )}
+              </Note>
             )}
             {kills.value.kills.length === 0 ? (
               <Note>{t("system.kills.empty")}</Note>

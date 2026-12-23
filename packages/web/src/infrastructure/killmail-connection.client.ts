@@ -593,6 +593,7 @@ export function subscribeKillReports(
       blockedUntil: latest?.coverage.blockedUntil ?? null,
       liveKillIds: getViewer().personalized ? liveKillIds : [],
       read,
+      contactsLoading: () => standings.loading(),
       ...(systemKillsAt === undefined
         ? {}
         : { systemKills: systemKillsAt(Date.now()), systemKillsAt }),
