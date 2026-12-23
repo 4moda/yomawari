@@ -6,12 +6,18 @@ interface Label {
   readonly label: string;
 }
 
-type IconButtonProps = Omit<ComponentPropsWithRef<"button">, "className" | "aria-label"> & Label;
+type IconButtonProps = Omit<ComponentPropsWithRef<"button">, "className" | "aria-label"> &
+  Label & {
+    /** `warning`: mends something that does not work. */
+    readonly tone?: "normal" | "warning";
+  };
 type IconLinkProps = Omit<ComponentPropsWithRef<"a">, "className" | "aria-label"> & Label;
 
 /** `aria-pressed` fills it while it is on. */
-export function IconButton({ label, type = "button", ...props }: IconButtonProps) {
-  return <button {...props} type={type} aria-label={label} className={styles.button} />;
+export function IconButton({ label, tone = "normal", type = "button", ...props }: IconButtonProps) {
+  return (
+    <button {...props} type={type} aria-label={label} data-tone={tone} className={styles.button} />
+  );
 }
 
 /** A link that looks like an icon button. */
