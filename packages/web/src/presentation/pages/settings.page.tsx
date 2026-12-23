@@ -14,17 +14,21 @@ import { X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
+import termsCopy from "../../locales/en/terms.json";
 import { activeSession, sessionKey } from "../hooks/use-auth.hook";
+import { useClickBeside } from "../hooks/use-click-beside.hook";
 import { useSettings, type SettingsSaveState } from "../hooks/use-settings.hook";
 import {
   IntelChannelList,
   validateIntelChannel,
   type IntelChannelError,
 } from "../molecules/intel-channel-list.component";
+import { TermsDialog } from "../organisms/terms-dialog.component";
 import { DeleteSavedData } from "../organisms/delete-saved-data.component";
 import { IntelLogSettings } from "../organisms/intel-log-settings.component";
 import { useAuth } from "../providers/auth-api.provider";
 import { useIntelLogs } from "../providers/intel-logs.provider";
+import frame from "../molecules/dialog-frame.module.scss";
 import styles from "./settings.module.scss";
 
 const WATCH_RANGES = Array.from(
@@ -348,6 +352,7 @@ function SettingsContent({
   const { t } = useTranslation();
   const { state, saveState, reload, save, clearSaveState } = useSettings();
   const [category, setCategory] = useState<Category>("intel");
+  const [readingTerms, setReadingTerms] = useState(false);
 
   if (state.status !== "ok") {
     return (
@@ -409,6 +414,25 @@ function SettingsContent({
           onSave={save}
           onEdit={clearSaveState}
         />
+        {category === "general" && (
+          <button
+            type="button"
+            className={styles.button}
+            aria-haspopup="dialog"
+            onClick={() => {
+              setReadingTerms(true);
+            }}
+          >
+            {termsCopy.title}
+          </button>
+        )}
+        {readingTerms && (
+          <TermsDialog
+            onClose={() => {
+              setReadingTerms(false);
+            }}
+          />
+        )}
         {category === "general" && onDeleted !== undefined && (
           <DeleteSavedData onDeleted={onDeleted} />
         )}
@@ -439,8 +463,10 @@ export function SettingsPage({ open, onClose, onDeleted }: SettingsPageProps) {
     (state.value.rosterAvailable === true || state.value.accountSetupAvailable === true);
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  // Whether the pointer was pressed, and released, on the backdrop.
-  const pressedBeside = useRef(false);
+  const clickBeside = useClickBeside((element) => {
+    // Easy to do by accident, so not with unsaved edits.
+    if (element.querySelector("[data-unsaved]") === null) onClose();
+  });
 
   // No cleanup: closing there would send a close event in StrictMode's second run.
   useEffect(() => {
@@ -454,7 +480,7 @@ export function SettingsPage({ open, onClose, onDeleted }: SettingsPageProps) {
   return (
     <dialog
       ref={dialog}
-      className={styles.dialog}
+      className={frame.dialog}
       aria-labelledby={titleId}
       // Esc closes the dialog by itself, and only that asks to close. The close() above sends
       // this event too, but later, at the browser's next frame: by then back or forward may
@@ -462,25 +488,12 @@ export function SettingsPage({ open, onClose, onDeleted }: SettingsPageProps) {
       onClose={(event) => {
         if (open && !event.currentTarget.open) onClose();
       }}
-      // A click on the backdrop has the dialog itself as its target, and so has one whose press
-      // and release are on different sides of the dialog's edge. Both must be on the backdrop,
-      // so that a text selection dragged out of or into the dialog does not close it.
-      onPointerDown={(event) => {
-        pressedBeside.current = event.target === event.currentTarget;
-      }}
-      onPointerUp={(event) => {
-        pressedBeside.current &&= event.target === event.currentTarget;
-      }}
-      onClick={(event) => {
-        if (!pressedBeside.current || event.target !== event.currentTarget) return;
-        // Easy to do by accident, so not with unsaved edits.
-        if (event.currentTarget.querySelector("[data-unsaved]") === null) onClose();
-      }}
+      {...clickBeside}
     >
       {open && (
         <>
-          <div className={styles.header}>
-            <h2 id={titleId} className={styles.title}>
+          <div className={frame.header}>
+            <h2 id={titleId} className={frame.title}>
               {t("settings.title")}
             </h2>
             <button

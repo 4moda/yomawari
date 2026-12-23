@@ -21,7 +21,7 @@ async function press(name: string) {
 describe("TermsPage", () => {
   it("shows the terms and does only what the button says", async () => {
     const { onAccept, onLogOut } = show(true);
-    expect(screen.getByRole("heading", { level: 2, name: "Terms of use" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Terms of use" })).toBeTruthy();
 
     await press("I agree");
     expect(onAccept).toHaveBeenCalledOnce();

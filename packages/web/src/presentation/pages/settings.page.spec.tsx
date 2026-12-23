@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { SettingsDto } from "@yomawari/shared/settings";
@@ -126,6 +126,18 @@ describe("SettingsPage", () => {
     await screen.findByRole("combobox", { name: "Add an intel channel" });
     fireEvent.click(category("General"));
     expect(screen.queryByRole("button", { name })).toBeNull();
+  });
+
+  it("opens the terms to read over the settings, and comes back to them", async () => {
+    const { onClose } = show(fakeSettings());
+    fireEvent.click(await screen.findByRole("button", { name: "General" }));
+    fireEvent.click(screen.getByRole("button", { name: "Terms of use" }));
+    const terms = screen.getByRole("dialog", { name: "Terms of use" });
+    expect(within(terms).queryByRole("button", { name: "I agree" })).toBeNull();
+    fireEvent.click(within(terms).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog", { name: "Terms of use" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("shows one category at a time and keeps the others' edits", async () => {
