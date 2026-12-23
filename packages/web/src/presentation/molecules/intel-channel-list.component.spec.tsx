@@ -5,11 +5,7 @@ import { INTEL_CHANNEL_MAX_LENGTH, INTEL_CHANNELS_MAX } from "@yomawari/shared/s
 import { I18nProvider } from "../providers/i18n.provider";
 import { IntelChannelList, type IntelChannelError } from "./intel-channel-list.component";
 
-function Harness({
-  initial = [] as readonly string[],
-  disabled = false,
-  found = null as readonly string[] | null,
-}) {
+function Harness({ initial = [] as readonly string[], found = null as readonly string[] | null }) {
   const [channels, setChannels] = useState<readonly string[]>(initial);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<IntelChannelError | null>(null);
@@ -18,7 +14,6 @@ function Harness({
       channels={channels}
       draft={draft}
       error={error}
-      disabled={disabled}
       found={found}
       onDraftChange={setDraft}
       onErrorChange={setError}
@@ -201,15 +196,5 @@ describe("IntelChannelList", () => {
     expect(screen.getByRole("alert").textContent).toBe(
       `You can add at most ${String(INTEL_CHANNELS_MAX)} intel channels.`,
     );
-  });
-
-  it("disables controls while saving", () => {
-    render(<Harness initial={["Delve Intel"]} disabled />, { wrapper: I18nProvider });
-
-    expect(screen.getByLabelText("Add an intel channel").hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("button", { name: "Add" }).hasAttribute("disabled")).toBe(true);
-    expect(
-      screen.getByRole("button", { name: "Remove Delve Intel" }).hasAttribute("disabled"),
-    ).toBe(true);
   });
 });

@@ -319,8 +319,8 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
                   sound={sound}
                   on={soundOn}
                   onChange={(on) => {
-                    void change({ alertSound: on }).then((saved) => {
-                      if (!saved) setNotice("alert.soundNotSaved");
+                    void change({ alertSound: on }).then((result) => {
+                      if (result?.kind === "error") setNotice("alert.soundNotSaved");
                     });
                   }}
                   locked={soundLocked}

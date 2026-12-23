@@ -35,8 +35,7 @@ test("the theme chosen in the settings stays after a reload and reaches the feed
     await page.getByRole("banner").getByRole("link", { name: "Settings" }).click();
     await dialog.getByRole("button", { name: "General", exact: true }).click();
     await dialog.getByLabel("Theme", { exact: true }).selectOption(theme);
-    await dialog.getByRole("button", { name: "Save settings" }).click();
-    await expect(dialog.getByRole("status")).toHaveText("Settings saved.");
+    await expect(dialog.getByRole("status")).toHaveText("Saved.");
   };
   const close = () => dialog.getByRole("button", { name: "Close settings" }).click();
 

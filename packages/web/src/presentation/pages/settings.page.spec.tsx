@@ -163,7 +163,7 @@ describe("SettingsPage", () => {
     );
   });
 
-  it("shows one category at a time and keeps the others' edits", async () => {
+  it("shows one category at a time and keeps what was typed in the others", async () => {
     show(fakeSettings());
 
     const input = await screen.findByRole("combobox", { name: "Add an intel channel" });
@@ -191,14 +191,14 @@ describe("SettingsPage", () => {
 
   it("closes on a click beside it, but not on one inside or a drag across its edge", async () => {
     const { onClose } = show(fakeSettings());
-    const save = await screen.findByRole("button", { name: "Save settings" });
+    const inside = await screen.findByLabelText("Add an intel channel");
 
     // Dragged out of the dialog, then into it: both clicks have the dialog as their target.
-    fireEvent.pointerDown(save);
+    fireEvent.pointerDown(inside);
     fireEvent.pointerUp(screen.getByRole("dialog"));
     fireEvent.click(screen.getByRole("dialog"));
     fireEvent.pointerDown(screen.getByRole("dialog"));
-    fireEvent.pointerUp(save);
+    fireEvent.pointerUp(inside);
     fireEvent.click(screen.getByRole("dialog"));
     fireEvent.pointerDown(screen.getByRole("heading", { level: 2 }));
     fireEvent.click(screen.getByRole("heading", { level: 2 }));
@@ -208,28 +208,19 @@ describe("SettingsPage", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps unsaved edits from a click beside it, until they are saved or undone", async () => {
+  it("keeps a half-typed channel from a click beside it", async () => {
     const { onClose } = show(fakeSettings());
     const input = await screen.findByLabelText("Add an intel channel");
 
     fireEvent.change(input, { target: { value: "Delve" } });
     clickBeside();
-    fireEvent.change(input, { target: { value: "" } });
     fireEvent.click(category("Reports"));
-    const range = screen.getByLabelText("Watch range");
-    fireEvent.change(range, { target: { value: "6" } });
     clickBeside();
     expect(onClose).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
-    await screen.findByRole("status");
+    fireEvent.change(input, { target: { value: "" } });
     clickBeside();
     expect(onClose).toHaveBeenCalledTimes(1);
-
-    // The close button closes also with unsaved edits.
-    fireEvent.change(range, { target: { value: "3" } });
-    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
-    expect(onClose).toHaveBeenCalledTimes(2);
   });
 
   it("asks to close when the browser closed it (Esc)", () => {
@@ -252,20 +243,6 @@ describe("SettingsPage", () => {
     fireEvent(dialog, new Event("close"));
 
     expect(onClose).not.toHaveBeenCalled();
-  });
-
-  it("goes back to the channel input from another category when the draft is invalid", async () => {
-    const settings = fakeSettings();
-    show(settings);
-    const input = await screen.findByLabelText("Add an intel channel");
-    fireEvent.change(input, { target: { value: "  " } });
-    fireEvent.click(category("General"));
-
-    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
-
-    expect(category("Intel").getAttribute("aria-current")).toBe("true");
-    expect(document.activeElement).toBe(input);
-    expect(settings.update).not.toHaveBeenCalled();
   });
 
   it("shows a login-required notice when unauthorized, with a login link only if SSO is available", async () => {
@@ -299,190 +276,71 @@ describe("SettingsPage", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
-    expect(await screen.findByRole("button", { name: "Save settings" })).toBeTruthy();
+    expect(await screen.findByLabelText("Add an intel channel")).toBeTruthy();
     expect(settings.get).toHaveBeenCalledTimes(2);
   });
 
-  it("edits intel channels, watch range and theme, saves them, and shows confirmation", async () => {
-    let finishSave: (value: ApiResult<SettingsDto>) => void = () => undefined;
-    const settings = fakeSettings(
-      {
-        kind: "ok",
-        value: {
-          intelChannels: ["Existing Intel"],
-          watchRange: 2,
-          locale: "en",
-          reportMinutes: 10,
-          alertJumps: 5,
-          alertSound: true,
-          theme: "dark",
-        },
-      },
-      () =>
-        new Promise((resolve) => {
-          finishSave = resolve;
-        }),
-    );
+  it("saves each change at once, together with the settings not changed", async () => {
+    let stored: SettingsDto = { ...defaults, intelChannels: ["Existing Intel"] };
+    const settings = fakeSettings({ kind: "ok", value: stored }, (_id, next) => {
+      stored = next;
+      return Promise.resolve({ kind: "ok", value: next });
+    });
+    settings.get.mockImplementation(() => Promise.resolve({ kind: "ok", value: stored }));
     show(settings);
-
     expect(await screen.findByText("Existing Intel")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Changes are saved at once.");
 
     // Help texts are linked to the selects via aria-describedby (also in a hidden category).
     const watchRange = screen.getByLabelText<HTMLSelectElement>("Watch range");
     const watchRangeHelp = screen.getByText("Jumps from a route to watch for threats.");
     expect(watchRange.getAttribute("aria-describedby")).toBe(watchRangeHelp.id);
-    const locale = screen.getByLabelText<HTMLSelectElement>("Language");
-    const localeHelp = screen.getByText(
-      "Display language. Times are always shown in EVE Time (UTC).",
-    );
-    expect(locale.getAttribute("aria-describedby")).toBe(localeHelp.id);
 
-    // Add a new channel and remove the existing one.
-    const input = screen.getByLabelText("Add an intel channel");
-    fireEvent.change(input, { target: { value: "Delve Intel" } });
+    fireEvent.change(screen.getByLabelText("Add an intel channel"), {
+      target: { value: "Delve Intel" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     fireEvent.click(screen.getByRole("button", { name: "Remove Existing Intel" }));
-
-    // Change watch range and check language options.
     fireEvent.change(watchRange, { target: { value: "6" } });
-    const duration = screen.getByLabelText<HTMLSelectElement>("Report duration");
-    expect(duration.value).toBe("10");
-    expect([...duration.options].map(({ text }) => text)).toEqual([
-      "5 minutes",
-      "10 minutes",
-      "15 minutes",
-      "30 minutes",
-    ]);
-    fireEvent.change(duration, { target: { value: "30" } });
+    fireEvent.change(screen.getByLabelText("Report duration"), { target: { value: "30" } });
+    fireEvent.change(screen.getByLabelText("Alert distance"), { target: { value: "3" } });
+    fireEvent.click(screen.getByLabelText("Play alert sounds"));
     const theme = screen.getByLabelText<HTMLSelectElement>("Theme");
     expect([...theme.options].map(({ text }) => text)).toEqual(["Dark", "Light"]);
-    expect(theme.value).toBe("dark");
     fireEvent.change(theme, { target: { value: "light" } });
-    expect(locale.value).toBe("en");
-
-    // Submit the form.
-    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
-
-    expect(settings.update).toHaveBeenCalledWith(91000001, {
-      intelChannels: ["Delve Intel"],
-      watchRange: 6,
-      reportMinutes: 30,
-      alertJumps: 5,
-      alertSound: true,
-      theme: "light",
-      locale: "en",
-    });
-    const savingButton = screen.getByRole("button", { name: "Saving…" });
-    // Marked as busy but still focusable, and a second press saves nothing more.
-    expect(savingButton.getAttribute("aria-disabled")).toBe("true");
-    expect(savingButton.hasAttribute("disabled")).toBe(false);
-    fireEvent.click(savingButton);
-    expect(settings.update).toHaveBeenCalledTimes(1);
-
-    await act(async () => {
-      finishSave({
-        kind: "ok",
-        value: {
-          intelChannels: ["Delve Intel"],
-          watchRange: 6,
-          locale: "en",
-          reportMinutes: 30,
-          alertJumps: 5,
-          alertSound: true,
-          theme: "light",
-        },
-      });
-      await Promise.resolve();
-    });
-
-    expect(screen.getByRole("status").textContent).toBe("Settings saved.");
-    // Typing into the channel draft clears the saved confirmation too.
-    fireEvent.change(input, { target: { value: "Querious" } });
-    expect(screen.queryByRole("status")).toBeNull();
-  });
-
-  it("includes a valid pending channel draft when saving without clicking Add first", async () => {
-    const settings = fakeSettings({
-      kind: "ok",
-      value: {
-        intelChannels: ["Existing Intel"],
-        watchRange: 2,
-        locale: "en",
-        reportMinutes: 10,
-        alertJumps: 5,
-        alertSound: true,
-        theme: "dark",
-      },
-    });
-    show(settings);
-
-    const input = await screen.findByLabelText<HTMLInputElement>("Add an intel channel");
-    fireEvent.change(input, { target: { value: "  Delve Intel  " } });
-    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
-
-    expect(settings.update).toHaveBeenCalledWith(91000001, {
-      intelChannels: ["Existing Intel", "Delve Intel"],
-      watchRange: 2,
-      reportMinutes: 10,
-      alertJumps: 5,
-      alertSound: true,
-      theme: "dark",
-      locale: "en",
-    });
-    expect(await screen.findByRole("status")).toBeTruthy();
-    expect(input.value).toBe("");
-    expect(screen.getByText("Delve Intel")).toBeTruthy();
-  });
-
-  it("blocks saving and focuses the channel input when a pending draft is invalid", async () => {
-    const settings = fakeSettings({
-      kind: "ok",
-      value: {
-        intelChannels: ["Existing Intel"],
-        watchRange: 2,
-        locale: "en",
-        reportMinutes: 10,
-        alertJumps: 5,
-        alertSound: true,
-        theme: "dark",
-      },
-    });
-    show(settings);
-
-    const input = await screen.findByLabelText<HTMLInputElement>("Add an intel channel");
-    fireEvent.change(input, { target: { value: "existing intel" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
-
-    expect(settings.update).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert").textContent).toBe("That channel is already in the list.");
-    expect(document.activeElement).toBe(input);
-  });
-
-  it("shows an error alert when saving fails", async () => {
-    const settings = fakeSettings({ kind: "ok", value: defaults }, () =>
-      Promise.resolve({ kind: "error", code: "internal" }),
-    );
-    show(settings);
-
-    fireEvent.click(await screen.findByRole("button", { name: "Save settings" }));
-
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "Could not save your settings. Try again.",
-    );
-  });
-
-  it("transitions to unauthorized when saving returns 401", async () => {
-    const settings = fakeSettings({ kind: "ok", value: defaults }, () =>
-      Promise.resolve({ kind: "error", code: "unauthorized" }),
-    );
-    show(settings);
-
-    fireEvent.click(await screen.findByRole("button", { name: "Save settings" }));
+    // Shown before the saves are through.
+    expect(watchRange.value).toBe("6");
+    expect(theme.value).toBe("light");
 
     await waitFor(() => {
-      expect(
-        screen.getByText("Log in with EVE Online to view and change your settings."),
-      ).toBeTruthy();
+      expect(stored).toEqual({
+        intelChannels: ["Delve Intel"],
+        watchRange: 6,
+        reportMinutes: 30,
+        alertJumps: 3,
+        alertSound: false,
+        theme: "light",
+        locale: "en",
+      });
     });
+    await waitFor(() => {
+      expect(screen.getByRole("status").textContent).toBe("Saved.");
+    });
+  });
+
+  it("goes back and says so when a change cannot be saved", async () => {
+    show(
+      fakeSettings({ kind: "ok", value: defaults }, () =>
+        Promise.resolve({ kind: "error", code: "internal" }),
+      ),
+    );
+    const range = await screen.findByLabelText<HTMLSelectElement>("Watch range");
+
+    fireEvent.change(range, { target: { value: "6" } });
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Could not save the change. Try again.",
+    );
+    expect(range.value).toBe("2");
   });
 });

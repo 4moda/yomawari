@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { SettingsDto } from "@yomawari/shared/settings";
 import { createElement, type ReactNode } from "react";
 import { expect, it, vi } from "vitest";
+import type { ApiResult } from "../../application/api-result.port";
 import type { AuthApi } from "../../application/auth-api.port";
 import type { SettingsApi } from "../../application/settings-api.port";
 import { AuthApiProvider } from "../providers/auth-api.provider";
@@ -65,14 +66,14 @@ it("shows a change at once and keeps what was changed elsewhere", async () => {
   const { result, stored, elsewhere } = await start();
   elsewhere({ intelChannels: ["North Intel"] });
 
-  let done: Promise<boolean> | undefined;
+  let done: Promise<ApiResult<SettingsDto> | null> | undefined;
   act(() => {
     done = result.current.change({ alertSound: false });
   });
   expect(result.current.pending).toEqual({ alertSound: false });
 
   await act(async () => {
-    expect(await done).toBe(true);
+    expect(await done).toMatchObject({ kind: "ok" });
   });
   expect(stored()).toMatchObject({ alertSound: false, intelChannels: ["North Intel"] });
   expect(result.current.pending).toEqual({});
@@ -85,7 +86,7 @@ it("saves quick changes one after another", async () => {
   await act(async () => {
     const first = result.current.change({ alertSound: false, reportMinutes: 30 });
     const second = result.current.change({ alertSound: true });
-    expect(await Promise.all([first, second])).toEqual([true, true]);
+    expect(await Promise.all([first, second])).toMatchObject([{ kind: "ok" }, { kind: "ok" }]);
   });
   expect(update).toHaveBeenCalledTimes(2);
   expect(stored()).toMatchObject({ alertSound: true, reportMinutes: 30 });
@@ -96,7 +97,7 @@ it("takes a change back when it cannot be saved", async () => {
   update.mockRejectedValueOnce(new Error("offline"));
 
   await act(async () => {
-    expect(await result.current.change({ alertSound: false })).toBe(false);
+    expect(await result.current.change({ alertSound: false })).toMatchObject({ kind: "error" });
   });
   expect(result.current.pending).toEqual({});
 });

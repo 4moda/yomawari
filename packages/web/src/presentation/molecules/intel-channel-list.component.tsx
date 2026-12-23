@@ -31,7 +31,6 @@ interface IntelChannelListProps {
   readonly channels: readonly string[];
   readonly draft: string;
   readonly error: IntelChannelError | null;
-  readonly disabled: boolean;
   readonly inputRef?: RefObject<HTMLInputElement | null>;
   /** Recent channels found in the permitted log folder; null while there is no listing. */
   readonly found?: readonly string[] | null;
@@ -45,14 +44,13 @@ type RemoveFocusTarget =
 
 /**
  * Editable list of intel channel names, enforcing the same rules as the server's Settings entity
- * before the user submits the settings form. Keeps keyboard focus on a sensible neighbour when an
+ * before a change is saved. Keeps keyboard focus on a sensible neighbour when an
  * item is removed.
  */
 export function IntelChannelList({
   channels,
   draft,
   error,
-  disabled,
   inputRef,
   found = null,
   onDraftChange,
@@ -90,7 +88,6 @@ export function IntelChannelList({
   }
 
   function addChannel(raw: string) {
-    if (disabled) return;
     const problem = validateIntelChannel(raw, channels);
     if (problem !== null) {
       onErrorChange(problem);
@@ -106,7 +103,7 @@ export function IntelChannelList({
 
   const query = draft.trim().toLowerCase();
   const matches: string[] = [];
-  if (!disabled && query !== "") {
+  if (query !== "") {
     const prefixes: string[] = [];
     const seen = new Set<string>();
     for (const name of found ?? []) {
@@ -133,7 +130,6 @@ export function IntelChannelList({
   }, [shownId]);
 
   function removeChannel(index: number) {
-    if (disabled) return;
     const next = channels.filter((_, i) => i !== index);
     onChange(next);
     onErrorChange(null);
@@ -176,7 +172,6 @@ export function IntelChannelList({
             <li key={channel.toLowerCase()} className={styles.item}>
               <Text as="span">{channel}</Text>
               <Button
-                disabled={disabled}
                 aria-label={t("settings.channels.removeLabel", { channel })}
                 onClick={() => {
                   removeChannel(index);
@@ -199,7 +194,6 @@ export function IntelChannelList({
           role="combobox"
           autoComplete="off"
           value={draft}
-          disabled={disabled}
           placeholder={t("settings.channels.placeholder")}
           aria-invalid={error !== null}
           aria-describedby={error !== null ? `${helpId} ${errorId}` : helpId}
@@ -231,7 +225,6 @@ export function IntelChannelList({
               event.stopPropagation();
               hideSuggestions();
             } else if (event.key === "Enter") {
-              // Add to the list without submitting the surrounding settings form.
               event.preventDefault();
               if (highlight !== null && activeIndex < 0) {
                 // The offered channel changed or disappeared since the user navigated to it.
@@ -243,7 +236,6 @@ export function IntelChannelList({
           }}
         />
         <Button
-          disabled={disabled}
           onClick={() => {
             addChannel(draft);
           }}

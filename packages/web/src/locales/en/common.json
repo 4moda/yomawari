@@ -406,10 +406,9 @@
     "unauthorized": "Log in with EVE Online to view and change your settings.",
     "failed": "Could not load your settings. Try again.",
     "retry": "Retry",
-    "save": "Save settings",
-    "saving": "Saving…",
-    "saved": "Settings saved.",
-    "saveFailed": "Could not save your settings. Try again.",
+    "savedAtOnce": "Changes are saved at once.",
+    "saved": "Saved.",
+    "saveFailed": "Could not save the change. Try again.",
     "channels": {
       "heading": "Intel channels",
       "help": "Chat channels to watch for intel reports.",

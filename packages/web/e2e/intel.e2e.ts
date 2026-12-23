@@ -313,7 +313,6 @@ test("intel logs stay on this browser, also after a reload (server mocked)", asy
   await input.fill("north");
   await expect(dialog.getByRole("listbox")).toHaveCount(0);
   await input.fill("");
-  await dialog.getByRole("button", { name: "Save settings" }).click();
 
   await expect(dialog.getByText("Intel logs: watching North Intel")).toBeVisible();
   await expect(dialog.getByText("1 line read")).toBeVisible();
