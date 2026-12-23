@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { R2z2StateRepository } from "./r2z2-state.repository";
 import {
   FEED_MISSES_PER_MINUTE,
+  FEED_REQUEST_GAP_MS,
   FEED_RETENTION_MS,
   FEED_SEQUENCE_GAP_MS,
   FEED_TIP_WAIT_MS,
@@ -139,7 +140,8 @@ describe("R2Z2 feed with fake HTTP", () => {
       "97.json", // older than 2 hours: the history is filled
     ]);
     // Wait 6 seconds after the 404, then use the remaining tip delay to backfill.
-    expect(waits).toEqual([500, 500, 500, 6000, 500, 500, FEED_TIP_WAIT_MS - 7000]);
+    const gap = FEED_REQUEST_GAP_MS;
+    expect(waits).toEqual([gap, gap, gap, 6000, gap, gap, FEED_TIP_WAIT_MS - 6000 - 2 * gap]);
     const kills = await s.feed.fetchRecentKills(LONG_AGO);
     expect(kills.map((kill) => kill.id).sort()).toEqual([1098, 1099, 1100, 1101]);
     expect(kills[0]).toMatchObject({ systemId: 30000142, totalValue: 1000 });
@@ -419,7 +421,7 @@ describe("R2Z2 feed with fake HTTP", () => {
       s.pass(wait);
       waits.push(wait);
     }
-    expect(waits).toEqual([500, 12_000, 24_000, 60_000, 60_000, 60_000]);
+    expect(waits).toEqual([FEED_REQUEST_GAP_MS, 12_000, 24_000, 60_000, 60_000, 60_000]);
     expect(s.fetchFn).toHaveBeenCalledTimes(4);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("blocked the live feed"));
   });
@@ -524,7 +526,7 @@ describe("R2Z2 feed with fake HTTP", () => {
   it("does not publish a kill that expires between reading and saving it", async () => {
     const s = setup({ "sequence.json": { sequence: 100 } });
     await s.steps(1);
-    s.pass(500);
+    s.pass(FEED_REQUEST_GAP_MS);
     const expiresAt = START + 1000;
     s.fetchFn.mockImplementationOnce(() => {
       // The successful read records its timestamps just before and at the cutoff.
@@ -557,7 +559,7 @@ describe("R2Z2 feed with fake HTTP", () => {
     });
     await expect(s.feed.step()).rejects.toThrow("disk full");
     expect(s.publish).not.toHaveBeenCalled();
-    s.pass(500);
+    s.pass(FEED_REQUEST_GAP_MS);
     await s.steps(1);
     expect(s.requested()).toEqual(["sequence.json", "100.json", "100.json"]);
     expect(s.publish).toHaveBeenCalledTimes(1);
