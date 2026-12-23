@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { CLOSE_JUMPS } from "../../domain/enemy-alert.service";
 import { reportRows, unlisted } from "../../domain/report-rows.service";
 import { Age } from "../atoms/age.component";
 import { IconButton } from "../atoms/icon-button.component";
@@ -63,7 +64,7 @@ function AlertCard({ alert, system, jumps, contactsMissing, onOpen, onDismiss }:
   const shown = rows.slice(0, ROWS_MAX);
   const more = unlisted(side, shown, source === "intel");
   const unknownShip = t("report.unknownShip");
-  const tone = source === "intel" ? "intel" : "danger";
+  const tone = jumps !== null && jumps <= CLOSE_JUMPS ? "close" : "far";
 
   return (
     <li ref={card} className={`${styles.card ?? ""} ${styles[tone] ?? ""}`} data-fading={fading}>

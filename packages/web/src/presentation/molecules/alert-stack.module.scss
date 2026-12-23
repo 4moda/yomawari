@@ -31,14 +31,14 @@
   }
 }
 
-// The color says which source, as the rings on the map; the number says how near.
-.danger {
+// Red in the character's system and next to it, where the sound is the urgent one; else orange.
+.close {
   --tint: var(--color-tint-danger);
 
   border-color: var(--color-danger);
 }
 
-.intel {
+.far {
   --tint: var(--color-tint-intel);
 
   border-color: var(--color-intel);

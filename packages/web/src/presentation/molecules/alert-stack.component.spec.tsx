@@ -104,6 +104,29 @@ describe("AlertStack", () => {
     expect(card.textContent).not.toMatch(/jump/);
   });
 
+  it("is red up to one jump away, whichever the source, and orange farther or not known", () => {
+    render(
+      <AlertStack
+        alerts={[alert(1), { ...alert(2), source: "killmail" }, alert(3)]}
+        systems={systems}
+        distances={
+          new Map([
+            [1, 1],
+            [2, 2],
+          ])
+        }
+        onOpen={vi.fn()}
+        onDismiss={vi.fn()}
+      />,
+      { wrapper: I18nProvider },
+    );
+
+    const [near, far, unknown] = screen.getAllByRole("listitem").map((card) => card.className);
+    expect(near).toContain("close");
+    expect(far).toContain("far");
+    expect(unknown).toContain("far");
+  });
+
   it("shows three cards and counts the rest", () => {
     draw([alert(1), alert(2), alert(3), alert(4)]);
 

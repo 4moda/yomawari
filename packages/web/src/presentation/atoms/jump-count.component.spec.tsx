@@ -7,7 +7,7 @@ it.each([
   [0, "0 jumps"],
   [1, "1 jump"],
 ])("says %i as %s", (jumps, text) => {
-  const { container } = render(<JumpCount jumps={jumps} tone="danger" />, {
+  const { container } = render(<JumpCount jumps={jumps} tone="close" />, {
     wrapper: I18nProvider,
   });
 
@@ -15,7 +15,7 @@ it.each([
 });
 
 it("makes up no number when it is not known", () => {
-  render(<JumpCount jumps={null} tone="intel" />, { wrapper: I18nProvider });
+  render(<JumpCount jumps={null} tone="far" />, { wrapper: I18nProvider });
 
   expect(screen.getByRole("img", { name: "Distance unknown" }).textContent).toBe("?");
 });
