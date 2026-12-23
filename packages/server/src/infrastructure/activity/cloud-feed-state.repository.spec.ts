@@ -1,4 +1,4 @@
-import { gunzipSync, gzipSync } from "node:zlib";
+import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { createKillmail } from "@yomawari/shared/domain/activity/killmail.entity";
 import type { FeedPosition } from "../../application/activity/killmail-feed.port";
@@ -35,8 +35,8 @@ const position: FeedPosition = {
     caughtUpUntilMs: now + 1000,
   },
 };
-function entry(id: number, sequence = id, publishedMs = now, systemId = system): NamedKillmail {
-  const kill = createKillmail({
+function kill(id: number, sequence: number, systemId = system) {
+  return createKillmail({
     id,
     sequence,
     systemId,
@@ -51,11 +51,14 @@ function entry(id: number, sequence = id, publishedMs = now, systemId = system):
     },
     attackers: [],
   });
+}
+function entry(id: number, sequence = id, publishedMs = now, systemId = system): NamedKillmail {
+  const mail = kill(id, sequence, systemId);
   return {
     killmail: {
-      ...kill,
+      ...mail,
       sequence,
-      occurredAt: kill.occurredAt.toISOString(),
+      occurredAt: mail.occurredAt.toISOString(),
       publishedAt: new Date(publishedMs).toISOString(),
     },
     names: { 7: "Corp" },
@@ -63,50 +66,24 @@ function entry(id: number, sequence = id, publishedMs = now, systemId = system):
   };
 }
 
-function legacy(history = false) {
-  const row = entry(1, 40);
-  return gzipSync(
-    JSON.stringify({
-      v: 1,
-      tables: {
-        value: Object.entries({
-          position: JSON.stringify(position),
-          blockedUntil: String(now + 1),
-          sequenceAsked: String(now - 100),
-          historyWritten: String(now),
-          latestWritten: String(now),
-          lastCursor: "41",
-        }).map(([name, value]) => ({ name, value })),
-        miss: [{ at: now - 2 }],
-        published_kill: [
-          { id: 1, published: now, body: JSON.stringify({ kill: row.killmail, sequence: 40 }) },
-        ],
-        latest_kill: [
-          {
-            id: 1,
-            sequence: 40,
-            system,
-            occurred: 1000,
-            added: now,
-            body: JSON.stringify({ ...row, killmail: { ...row.killmail, cursor: 41 } }),
-          },
-        ],
-        history_kill: [],
-        history_system: history ? [{ system, written: now }] : [],
-      },
-    }),
-  );
-}
 function restore(bytes: Uint8Array) {
   const state = new CloudFeedStateRepository();
   state.restoreSnapshot(bytes);
   return state;
 }
 describe("Cloud Feed state", () => {
-  it("migrates a v1 checkpoint, keeps coverage and limits, and writes v2", () => {
-    const first = restore(legacy());
+  it("restores the position, limits, recent kills and coverage", () => {
+    const first = new CloudFeedStateRepository();
+    const row = entry(1, 40);
+    first.commit(position, false, { kill: kill(1, 40), publishedMs: now, sequence: 40 }, 0, {
+      nowMs: now,
+      entries: [],
+      current: row,
+    });
+    first.block(now + 1);
+    first.markSequenceAsked(now - 100);
+    first.addMiss(now - 2, 0);
     const bytes = first.snapshot();
-    expect(JSON.parse(gunzipSync(bytes).toString())).toMatchObject({ v: 2 });
     const state = restore(bytes);
     expect(state.position()).toEqual(position);
     expect(state.recentKills(now)).toMatchObject([
@@ -142,8 +119,8 @@ describe("Cloud Feed state", () => {
       state.restoreSnapshot(bytes);
     }).toThrow("empty");
   });
-  it("refuses to discard v1 history", () => {
-    expect(() => restore(legacy(true))).toThrow("history");
+  it("refuses another checkpoint format instead of starting over", () => {
+    expect(() => restore(gzipSync('{"v":1,"tables":{}}'))).toThrow();
   });
   it("orders duplicate publications by publish time then sequence, without consuming cursors", () => {
     const state = new CloudFeedStateRepository();

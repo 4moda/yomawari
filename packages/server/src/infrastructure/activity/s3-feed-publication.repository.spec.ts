@@ -80,10 +80,10 @@ function mockS3(headError?: Error) {
 }
 
 describe("private S3 Feed publication", () => {
-  it("reads only the matching system and refuses corrupt histories", async () => {
+  it("replaces only the history it read, and refuses a corrupt one", async () => {
     const { repo, rows } = mockS3();
     const key = "feed/yomawari/dev/files/killmails/v1/systems/42/history.json";
-    const file = {
+    const history = {
       v: 1,
       systemId: 42,
       updatedAt: "2026-01-01T00:00:00.000Z",
@@ -91,12 +91,20 @@ describe("private S3 Feed publication", () => {
       tickers: {},
       killmails: [],
     };
-    await expect(repo.readHistory(42)).rejects.toMatchObject({ name: "Forbidden" });
-    rows.set(key, { bytes: gzipSync(JSON.stringify(file)), etag: "1" });
-    await expect(repo.readHistory(42)).resolves.toEqual(file);
-    rows.set(key, { bytes: gzipSync(JSON.stringify({ ...file, systemId: 43 })), etag: "2" });
+    const bytes = gzipSync(JSON.stringify(history));
+    // Without ListBucket S3 answers 403 for a missing file: only a create may follow.
+    await expect(repo.readHistory(42)).resolves.toBeNull();
+    await repo.writeHistory(generation, 42, bytes, null);
+    await expect(repo.writeHistory(generation, 42, bytes, null)).rejects.toThrow("exists");
+    const read = await repo.readHistory(42);
+    expect(read).toEqual({ history, etag: "1", generation });
+    await repo.writeHistory(generation, 42, bytes, "1");
+    await expect(repo.writeHistory(generation, 42, bytes, "1")).rejects.toThrow("exists");
+
+    rows.set(key, { bytes: gzipSync(JSON.stringify({ ...history, systemId: 43 })), etag: "9" });
     await expect(repo.readHistory(42)).rejects.toThrow("Wrong Feed history system");
   });
+
   it("creates staged bytes only once and allows identical restaging, not replacement", async () => {
     expectTypeOf<S3Client>().toExtend<FeedPublicationS3Client>();
     const { repo, send } = mockS3();
@@ -117,10 +125,9 @@ describe("private S3 Feed publication", () => {
 
   it("publishes exact gzip bytes with the distinct latest and history cache contracts", async () => {
     const { repo, send } = mockS3();
-    await repo.stage(generation, { kind: "history", index: 0, systemId: 42 }, gzip);
     await repo.stage(generation, { kind: "latest" }, gzip);
     send.mockClear();
-    await repo.publishHistory(generation, 0);
+    await repo.writeHistory(generation, 42, Uint8Array.from(gzip), null);
     await repo.publishLatest(generation);
     expect(
       send.mock.calls

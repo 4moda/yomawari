@@ -7,15 +7,14 @@ import {
   type PutObjectCommandOutput,
 } from "@aws-sdk/client-s3";
 import { gunzipSync } from "node:zlib";
-import {
-  MAX_FEED_HISTORY_FILES,
-  type StagedFeedFiles,
-} from "../../application/activity/feed-publication.port";
 import { HISTORY_CACHE_SECONDS } from "../../application/activity/killmail-files.port";
 import { decodeFanoutNotification, systemHistorySchema } from "./killmail-notification.client";
 
 type Request = { abortSignal: AbortSignal };
-type FeedObject = Pick<GetObjectCommandOutput, "$metadata" | "ContentLength" | "Metadata"> & {
+type FeedObject = Pick<
+  GetObjectCommandOutput,
+  "$metadata" | "ContentLength" | "ETag" | "Metadata"
+> & {
   Body?: { transformToWebStream(): ReadableStream<unknown> };
 };
 
@@ -25,9 +24,7 @@ export interface FeedPublicationS3Client {
   send(command: PutObjectCommand, options: Request): Promise<PutObjectCommandOutput>;
 }
 
-type FeedAsset =
-  | { readonly kind: "checkpoint" | "latest" | "notification" }
-  | { readonly kind: "history"; readonly index: number; readonly systemId: number };
+type FeedAsset = { readonly kind: "checkpoint" | "latest" | "notification" };
 
 const MAX_OBJECT_BYTES = 16 * 1024 * 1024;
 const MAX_MESSAGE_BYTES = 30_000;
@@ -39,15 +36,14 @@ function checkedLength(length: number | undefined, max = MAX_OBJECT_BYTES): numb
   return length;
 }
 
-function historyName(index: number): string {
-  if (!Number.isSafeInteger(index) || index < 0 || index >= MAX_FEED_HISTORY_FILES)
-    throw new Error("Invalid staged history index.");
-  return `history/${String(index)}`;
+function historyName(systemId: number): string {
+  if (!Number.isSafeInteger(systemId) || systemId <= 0) throw new Error("Invalid history system.");
+  return `systems/${String(systemId)}/history.json`;
 }
 
-function checkSystemId(systemId: number): string {
-  if (!Number.isSafeInteger(systemId) || systemId <= 0) throw new Error("Invalid history system.");
-  return String(systemId);
+function checkEtag(etag: string | undefined): string {
+  if (!etag) throw new Error("Missing Feed ETag.");
+  return etag;
 }
 
 function notificationText(bytes: Uint8Array): string {
@@ -61,7 +57,7 @@ function checkGzip(bytes: Uint8Array): void {
 }
 
 /** S3 access is confined to the private Feed namespace, outside Web's ordinary OAC path. */
-export class S3FeedPublicationRepository implements StagedFeedFiles {
+export class S3FeedPublicationRepository {
   private readonly prefix: string;
   private readonly bucket: { Bucket: string; ExpectedBucketOwner: string };
 
@@ -78,32 +74,20 @@ export class S3FeedPublicationRepository implements StagedFeedFiles {
 
   /** Stage already-rendered bytes. Retrying the same upload cannot replace a staged object. */
   async stage(id: string, asset: FeedAsset, bytes: Uint8Array): Promise<void> {
-    let name: string = asset.kind;
-    let system: string | undefined;
     checkedLength(bytes.byteLength, asset.kind === "notification" ? MAX_MESSAGE_BYTES : undefined);
-    if (asset.kind === "history") {
-      name = historyName(asset.index);
-      system = checkSystemId(asset.systemId);
-    }
     if (asset.kind === "notification") notificationText(bytes);
-    if (asset.kind === "history" || asset.kind === "latest") checkGzip(bytes);
+    if (asset.kind === "latest") checkGzip(bytes);
 
-    const Key = this.stagedKey(id, name);
+    const Key = this.stagedKey(id, asset.kind);
     try {
       await this.client.send(
-        new PutObjectCommand({
-          ...this.bucket,
-          Key,
-          Body: bytes,
-          IfNoneMatch: "*",
-          ...(system === undefined ? {} : { Metadata: { system } }),
-        }),
+        new PutObjectCommand({ ...this.bucket, Key, Body: bytes, IfNoneMatch: "*" }),
         request(),
       );
     } catch (error) {
       if (!(error instanceof Error) || error.name !== "PreconditionFailed") throw error;
       const existing = await this.read(Key, bytes.byteLength);
-      if (existing.system !== system || !Buffer.from(existing.bytes).equals(bytes))
+      if (!Buffer.from(existing.bytes).equals(bytes))
         throw new Error("Cannot replace an immutable staged Feed object.", { cause: error });
     }
   }
@@ -120,40 +104,40 @@ export class S3FeedPublicationRepository implements StagedFeedFiles {
     return (await this.read(this.stagedKey(id, "checkpoint"))).bytes;
   }
 
+  /** The published history of one system, or null when S3 says it is missing or denies the read. */
   async readHistory(systemId: number) {
-    const key = `${this.prefix}/files/killmails/v1/systems/${checkSystemId(systemId)}/history.json`;
-    let bytes: Uint8Array;
+    let object;
     try {
-      bytes = (await this.read(key)).bytes;
+      object = await this.read(this.published(historyName(systemId)).Key);
     } catch (error) {
-      // A permission error must never cause an existing history to be replaced.
-      if (error instanceof Error && (error.name === "NoSuchKey" || error.name === "NotFound"))
-        return null;
+      if (maybeMissing(error)) return null;
       throw error;
     }
     const history = systemHistorySchema.parse(
-      JSON.parse(gunzipSync(bytes, { maxOutputLength: MAX_OBJECT_BYTES }).toString("utf8")),
+      JSON.parse(gunzipSync(object.bytes, { maxOutputLength: MAX_OBJECT_BYTES }).toString("utf8")),
     );
     if (history.systemId !== systemId || history.killmails.some((k) => k.systemId !== systemId))
       throw new Error("Wrong Feed history system.");
-    return history;
+    return { history, etag: object.etag, generation: object.generation };
   }
 
-  async publishHistory(id: string, index: number): Promise<void> {
-    const { bytes, system } = await this.read(this.stagedKey(id, historyName(index)));
-    const systemId = checkSystemId(Number(system));
-    if (systemId !== system) throw new Error("Invalid staged history metadata.");
-    await this.publishFile(
-      id,
-      `systems/${systemId}/history.json`,
-      bytes,
-      `max-age=${String(HISTORY_CACHE_SECONDS)}`,
-    );
+  /** `etag` is what readHistory returned, so a concurrent or unreadable file is never replaced. */
+  async writeHistory(
+    id: string,
+    systemId: number,
+    bytes: Uint8Array,
+    etag: string | null,
+  ): Promise<void> {
+    const cache = `max-age=${String(HISTORY_CACHE_SECONDS)}`;
+    await this.publishFile(id, historyName(systemId), bytes, cache, etag);
   }
 
   async publishLatest(id: string): Promise<void> {
     const { bytes } = await this.read(this.stagedKey(id, "latest"));
-    await this.publishFile(id, "latest.json", bytes, "no-cache, no-store");
+    const current = await this.headPublished("latest.json");
+    if (current?.Metadata?.["generation"] === id) return;
+    const etag = current === null ? null : checkEtag(current.ETag);
+    await this.publishFile(id, "latest.json", bytes, "no-cache, no-store", etag);
   }
 
   async readNotification(id: string): Promise<string> {
@@ -192,7 +176,11 @@ export class S3FeedPublicationRepository implements StagedFeedFiles {
         offset += part.byteLength;
       }
       if (offset !== bytes.byteLength) throw new Error("Incomplete staged Feed object.");
-      return { bytes, system: object.Metadata?.["system"] };
+      return {
+        bytes,
+        etag: checkEtag(object.ETag),
+        generation: object.Metadata?.["generation"],
+      };
     } finally {
       signal.removeEventListener("abort", cancel);
       cancel();
@@ -205,54 +193,54 @@ export class S3FeedPublicationRepository implements StagedFeedFiles {
     name: string,
     bytes: Uint8Array,
     CacheControl: string,
+    etag: string | null,
   ): Promise<void> {
     checkGzip(bytes);
-    const object = { ...this.bucket, Key: `${this.prefix}/files/killmails/v1/${name}` };
-    const current = await this.headPublished(object);
-    if (current?.Metadata?.["generation"] === generation) return;
-    if (current !== null && !current.ETag) throw new Error("Missing published Feed ETag.");
     await this.client.send(
       new PutObjectCommand({
-        ...object,
+        ...this.published(name),
         Body: bytes,
         ContentType: "application/json",
         ContentEncoding: "gzip",
         CacheControl,
         Metadata: { generation },
         // A delayed write must not overwrite a different object observed by a later run.
-        ...(current?.ETag === undefined ? { IfNoneMatch: "*" } : { IfMatch: current.ETag }),
+        ...(etag === null ? { IfNoneMatch: "*" } : { IfMatch: etag }),
       }),
       request(),
     );
   }
 
-  private async headPublished(object: {
-    Bucket: string;
-    Key: string;
-    ExpectedBucketOwner: string;
-  }) {
+  private published(name: string) {
+    return { ...this.bucket, Key: `${this.prefix}/files/killmails/v1/${name}` };
+  }
+
+  private async headPublished(name: string) {
     try {
-      return await this.client.send(new HeadObjectCommand(object), request());
+      return await this.client.send(new HeadObjectCommand(this.published(name)), request());
     } catch (error) {
-      // With no ListBucket, a missing object can be 403. Only try a create-only
-      // write in either case; never translate a denied HEAD into an overwrite.
-      if (!(error instanceof Error)) throw error;
-      // S3 can send a bodyless HEAD error that the SDK names "Unknown".
-      const metadata = "$metadata" in error ? error.$metadata : undefined;
-      const status =
-        metadata && typeof metadata === "object" && "httpStatusCode" in metadata
-          ? metadata.httpStatusCode
-          : undefined;
-      if (
-        status === 403 ||
-        status === 404 ||
-        (status === undefined &&
-          (error.name === "NotFound" ||
-            error.name === "Forbidden" ||
-            error.name === "AccessDenied"))
-      )
-        return null;
+      if (maybeMissing(error)) return null;
       throw error;
     }
   }
+}
+
+/**
+ * With no ListBucket, a missing object is a 403. The caller may then only create the file
+ * (`If-None-Match: *`), so a denied read never turns into an overwrite.
+ */
+function maybeMissing(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  // S3 can send a bodyless HEAD error that the SDK names "Unknown".
+  const metadata = "$metadata" in error ? error.$metadata : undefined;
+  const status =
+    metadata && typeof metadata === "object" && "httpStatusCode" in metadata
+      ? metadata.httpStatusCode
+      : undefined;
+  return (
+    status === 403 ||
+    status === 404 ||
+    (status === undefined &&
+      ["NoSuchKey", "NotFound", "Forbidden", "AccessDenied"].includes(error.name))
+  );
 }

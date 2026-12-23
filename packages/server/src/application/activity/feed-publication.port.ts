@@ -1,6 +1,6 @@
 export const MAX_FEED_HISTORY_FILES = 20_000;
 
-/** All file bodies and notifications are pinned by immutable staged bytes or a staged snapshot. */
+/** Latest, notifications and the history changes are pinned by immutable staged bytes. */
 export interface FeedGeneration {
   readonly id: string;
   readonly historyFiles: number;

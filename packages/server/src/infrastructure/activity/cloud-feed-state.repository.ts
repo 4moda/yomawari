@@ -91,47 +91,6 @@ const checkpoint = z.strictObject({
   history: z.array(z.object({ systemId: id, entries: z.array(named).max(HISTORY_KILLS) })),
 });
 
-const legacy = z.strictObject({
-  v: z.literal(1),
-  tables: z.strictObject({
-    value: z.array(z.object({ name: z.string(), value: z.string() })),
-    miss: z.array(z.object({ at: count })),
-    published_kill: z.array(z.object({ id, published: count, body: z.string() })),
-    latest_kill: z.array(z.object({ id, added: count, body: z.string() })),
-    history_kill: z.array(z.unknown()),
-    history_system: z.array(z.unknown()),
-  }),
-});
-
-/** v1 stores JSON rows from the first cloud rollout, before the first history rotation. */
-function migrate(value: unknown) {
-  const { tables } = legacy.parse(value);
-  if (tables.history_kill.length || tables.history_system.length)
-    throw new Error("Previous Feed history must be migrated before importing this checkpoint.");
-  const fields = new Map(tables.value.map((row) => [row.name, row.value]));
-  const number = (key: string) => (fields.has(key) ? Number(fields.get(key)) : null);
-  return {
-    v: 2,
-    position: JSON.parse(fields.get("position") ?? "null") as unknown,
-    blockedUntil: number("blockedUntil") ?? 0,
-    sequenceAsked: number("sequenceAsked") ?? 0,
-    lastCursor: number("lastCursor"),
-    latestWritten: number("latestWritten"),
-    historyWritten: number("historyWritten"),
-    misses: tables.miss.map((row) => row.at),
-    raw: tables.published_kill.map((row) => ({
-      ...(JSON.parse(row.body) as object),
-      publishedMs: row.published,
-    })),
-    latest: tables.latest_kill.map((row) => ({
-      ...(JSON.parse(row.body) as object),
-      added: row.added,
-      pending: true,
-    })),
-    history: [],
-  };
-}
-
 type Live = NamedKillmail & { added: number; pending: boolean };
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -196,11 +155,8 @@ export class CloudFeedStateRepository implements FeedState {
       this.history.size
     )
       throw new Error("Feed checkpoint requires an empty state.");
-    const value: unknown = JSON.parse(
-      gunzipSync(bytes, { maxOutputLength: MAX_BYTES }).toString("utf8"),
-    );
     const data = checkpoint.parse(
-      typeof value === "object" && value && "v" in value && value.v === 1 ? migrate(value) : value,
+      JSON.parse(gunzipSync(bytes, { maxOutputLength: MAX_BYTES }).toString("utf8")),
     );
     const kills = data.raw.map(({ kill, sequence, publishedMs }) => ({
       kill: createKillmail({

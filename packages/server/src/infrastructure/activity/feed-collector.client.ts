@@ -55,7 +55,6 @@ export async function collectFeed(deps: FeedDependencies, context: FeedContext) 
     },
   });
   const canPublish = () => context.getRemainingTimeInMillis() > 12_000;
-
   try {
     const resumed = await publication.resume(canPublish);
     if (!resumed.ready) return { status: "pending" as const };

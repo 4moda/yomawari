@@ -16,7 +16,7 @@ const manifest = z.strictObject({
   notifications: z.array(z.string().max(30_000)).max(2),
 });
 
-/** Only the current generation's changes are pinned. Read older history one system at a time. */
+/** Pins only this generation's changes. Older history is read from S3 one system at a time. */
 export class FeedGenerationRepository implements StagedFeedFiles {
   private loaded:
     | { id: string; state: CloudFeedStateRepository; history: number[]; notifications: string[] }
@@ -83,14 +83,16 @@ export class FeedGenerationRepository implements StagedFeedFiles {
     if (systemId === undefined) throw new Error("Missing pinned Feed history.");
     const history = state.systemKillmails(systemId);
     if (history === null) throw new Error("Missing pinned Feed history body.");
-    const previous = await this.objects.readHistory(systemId);
-    await this.objects.stage(
+    // Merging the same changes again changes nothing, so a run that stopped here just repeats.
+    const current = await this.objects.readHistory(systemId);
+    if (current?.generation === id) return;
+    const merged = mergeHistory(current?.history ?? null, systemHistorySchema.parse(history));
+    await this.objects.writeHistory(
       id,
-      { kind: "history", index, systemId },
-      // Stable field order also on retry after the S3 write succeeded but acknowledgement failed.
-      gzipSync(JSON.stringify(mergeHistory(previous, systemHistorySchema.parse(history)))),
+      systemId,
+      gzipSync(JSON.stringify(merged)),
+      current?.etag ?? null,
     );
-    await this.objects.publishHistory(id, index);
   }
 
   close(): void {

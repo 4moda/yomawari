@@ -21,6 +21,7 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+
 /**
  * Per user, not per clone: zKillboard's limits are per IP address, so every server on this PC has
  * to see the same block, and only one of them may read the feed.
