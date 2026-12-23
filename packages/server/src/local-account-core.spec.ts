@@ -290,6 +290,7 @@ describe("explicit local account HTTP host", () => {
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: false,
+        theme: "dark",
       };
       const saved = await request(settingsPath(A), {
         method: "PUT",

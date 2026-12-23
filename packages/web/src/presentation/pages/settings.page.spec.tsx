@@ -18,6 +18,7 @@ const defaults: SettingsDto = {
   reportMinutes: 10,
   alertJumps: 5,
   alertSound: true,
+  theme: "dark",
 };
 
 function fakeAuth(loginAvailable = true): AuthApi {
@@ -289,7 +290,7 @@ describe("SettingsPage", () => {
     expect(settings.get).toHaveBeenCalledTimes(2);
   });
 
-  it("edits intel channels, watch range and language, saves them, and shows confirmation", async () => {
+  it("edits intel channels, watch range and theme, saves them, and shows confirmation", async () => {
     let finishSave: (value: ApiResult<SettingsDto>) => void = () => undefined;
     const settings = fakeSettings(
       {
@@ -301,6 +302,7 @@ describe("SettingsPage", () => {
           reportMinutes: 10,
           alertJumps: 5,
           alertSound: true,
+          theme: "dark",
         },
       },
       () =>
@@ -339,6 +341,10 @@ describe("SettingsPage", () => {
       "30 minutes",
     ]);
     fireEvent.change(duration, { target: { value: "30" } });
+    const theme = screen.getByLabelText<HTMLSelectElement>("Theme");
+    expect([...theme.options].map(({ text }) => text)).toEqual(["Dark", "Light"]);
+    expect(theme.value).toBe("dark");
+    fireEvent.change(theme, { target: { value: "light" } });
     expect(locale.value).toBe("en");
 
     // Submit the form.
@@ -350,6 +356,7 @@ describe("SettingsPage", () => {
       reportMinutes: 30,
       alertJumps: 5,
       alertSound: true,
+      theme: "light",
       locale: "en",
     });
     const savingButton = screen.getByRole("button", { name: "Saving…" });
@@ -369,6 +376,7 @@ describe("SettingsPage", () => {
           reportMinutes: 30,
           alertJumps: 5,
           alertSound: true,
+          theme: "light",
         },
       });
       await Promise.resolve();
@@ -390,6 +398,7 @@ describe("SettingsPage", () => {
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       },
     });
     show(settings);
@@ -404,6 +413,7 @@ describe("SettingsPage", () => {
       reportMinutes: 10,
       alertJumps: 5,
       alertSound: true,
+      theme: "dark",
       locale: "en",
     });
     expect(await screen.findByRole("status")).toBeTruthy();
@@ -421,6 +431,7 @@ describe("SettingsPage", () => {
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       },
     });
     show(settings);

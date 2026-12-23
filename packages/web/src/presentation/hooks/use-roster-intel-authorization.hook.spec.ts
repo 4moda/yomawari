@@ -47,6 +47,7 @@ function setup() {
       watchRange: 2,
       alertJumps: 5,
       alertSound: false,
+      theme: "dark",
     },
   });
   const api: AuthApi = { me, roster, logout: vi.fn() };

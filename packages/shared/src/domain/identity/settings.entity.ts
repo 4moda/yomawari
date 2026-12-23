@@ -31,6 +31,12 @@ export const DEFAULT_LOCALE = "en";
 
 export type SettingsLocale = (typeof SUPPORTED_LOCALES)[number];
 
+/** The colors of the screen: the choices. */
+export const THEMES = ["dark", "light"] as const;
+export const DEFAULT_THEME = "dark";
+
+export type Theme = (typeof THEMES)[number];
+
 const CONTROL_CHAR = /\p{Cc}/u;
 
 /** User settings for one owner (the aggregate Settings in docs/domain/contexts.md). */
@@ -46,6 +52,7 @@ export interface Settings {
   readonly alertJumps: AlertJumps;
   /** Whether an alert is heard; it is shown either way. */
   readonly alertSound: boolean;
+  readonly theme: Theme;
 }
 
 /** Unvalidated values used to construct Settings. */
@@ -57,6 +64,7 @@ export interface SettingsInput {
   readonly reportMinutes: number;
   readonly alertJumps: number;
   readonly alertSound: boolean;
+  readonly theme: string;
 }
 
 export class InvalidSettingsError extends Error {
@@ -75,6 +83,10 @@ function isAlertJumps(value: number): value is AlertJumps {
   return ALERT_JUMPS_CHOICES.some((jumps) => jumps === value);
 }
 
+function isTheme(value: string): value is Theme {
+  return THEMES.some((theme) => theme === value);
+}
+
 /** Default settings returned when an owner has not saved any yet. */
 export function defaultSettings(ownerId: OwnerId): Settings {
   return createSettings({
@@ -85,13 +97,14 @@ export function defaultSettings(ownerId: OwnerId): Settings {
     reportMinutes: REPORT_MINUTES_DEFAULT,
     alertJumps: ALERT_JUMPS_DEFAULT,
     alertSound: true,
+    theme: DEFAULT_THEME,
   });
 }
 
 /** Checks every rule, trims channel names, and returns a frozen copy with only Settings fields. */
 export function createSettings(input: SettingsInput): Settings {
   const { ownerId, intelChannels, watchRange, locale, reportMinutes } = input;
-  const { alertJumps, alertSound } = input;
+  const { alertJumps, alertSound, theme } = input;
   if (intelChannels.length > INTEL_CHANNELS_MAX) {
     throw new InvalidSettingsError(
       `intelChannels must contain at most ${String(INTEL_CHANNELS_MAX)} channels`,
@@ -139,6 +152,9 @@ export function createSettings(input: SettingsInput): Settings {
   if (!isAlertJumps(alertJumps)) {
     throw new InvalidSettingsError(`alertJumps must be one of: ${ALERT_JUMPS_CHOICES.join(", ")}`);
   }
+  if (!isTheme(theme)) {
+    throw new InvalidSettingsError(`theme must be one of: ${THEMES.join(", ")}`);
+  }
   return Object.freeze({
     ownerId,
     intelChannels: Object.freeze(channels),
@@ -147,5 +163,6 @@ export function createSettings(input: SettingsInput): Settings {
     reportMinutes,
     alertJumps,
     alertSound,
+    theme,
   });
 }

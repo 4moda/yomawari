@@ -1,3 +1,4 @@
+import { DEFAULT_THEME } from "@yomawari/shared/settings";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PollTimer } from "../../application/poll-timer.port";
 
@@ -43,8 +44,14 @@ function rulesOf(sheet: CSSStyleSheet): string {
   }
 }
 
+/** The colors follow this attribute of <html> (use-theme.hook.ts). */
+function copyTheme({ document: target }: Window): void {
+  target.documentElement.dataset["theme"] =
+    document.documentElement.dataset["theme"] ?? DEFAULT_THEME;
+}
+
 /**
- * The new window is empty: it gets the page's title, language and styles. The rules are copied, not
+ * The new window is empty: it gets the page's title, language, theme and styles. The rules are copied, not
  * linked, so that the window needs no request and is never seen unstyled.
  */
 function prepare({ document: target }: Window, title: string): void {
@@ -149,6 +156,7 @@ export function useOwnWindow(title: string) {
     }
     awaitingAdoption.current = opened;
     prepare(opened, title);
+    copyTheme(opened);
     setOwn(opened);
     return true;
   }, [title]);
@@ -165,12 +173,18 @@ export function useOwnWindow(title: string) {
     };
     own.addEventListener("pagehide", close);
     window.addEventListener("pagehide", leave);
+    // The theme can change while the window is open.
+    const themes = new MutationObserver(() => {
+      copyTheme(own);
+    });
+    themes.observe(document.documentElement, { attributeFilter: ["data-theme"] });
     // In case the window goes without a pagehide: what it showed would stop being updated.
     const check = setInterval(() => {
       if (own.closed) close();
     }, CLOSED_CHECK_MS);
     return () => {
       clearInterval(check);
+      themes.disconnect();
       own.removeEventListener("pagehide", close);
       window.removeEventListener("pagehide", leave);
       own.close();

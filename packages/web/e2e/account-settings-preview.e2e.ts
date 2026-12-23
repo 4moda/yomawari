@@ -23,6 +23,7 @@ const remainingSettings = {
   locale: "en",
   reportMinutes: 15,
   alertJumps: 5,
+  theme: "dark",
 };
 
 function gate() {

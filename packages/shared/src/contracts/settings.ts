@@ -40,6 +40,12 @@ export const DEFAULT_LOCALE = "en";
 
 export type SettingsLocale = (typeof SUPPORTED_LOCALES)[number];
 
+/** The colors of the screen: the choices. */
+export const THEMES = ["dark", "light"] as const;
+export const DEFAULT_THEME = "dark";
+
+export type Theme = (typeof THEMES)[number];
+
 /** Body of `GET /api/settings` and `PUT /api/settings`. Time display is fixed to EVE Time (UTC). */
 export interface SettingsDto {
   readonly intelChannels: readonly string[];
@@ -49,4 +55,5 @@ export interface SettingsDto {
   readonly alertJumps: AlertJumps;
   /** Whether an alert is heard; it is shown either way. */
   readonly alertSound: boolean;
+  readonly theme: Theme;
 }

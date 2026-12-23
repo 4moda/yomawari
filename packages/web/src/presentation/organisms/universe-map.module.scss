@@ -88,15 +88,13 @@
 }
 
 .gates {
-  stroke: var(--color-text-muted);
-  stroke-opacity: 0.55;
+  stroke: var(--color-map-gate);
   stroke-width: 0.8;
 }
 
 // An Ansiblex jump bridge is drawn like a gate, in the accent colour and dashed so that it stands out.
 .jump-bridges {
-  stroke: var(--color-accent);
-  stroke-opacity: 0.75;
+  stroke: var(--color-map-bridge);
   stroke-width: 1.2;
   stroke-dasharray: 6 4;
 }

@@ -45,6 +45,7 @@ describe("SettingsUseCase", () => {
       reportMinutes: 10,
       alertJumps: 5,
       alertSound: true,
+      theme: "dark",
     });
 
     expect(saved).toEqual({
@@ -55,9 +56,21 @@ describe("SettingsUseCase", () => {
       reportMinutes: 10,
       alertJumps: 5,
       alertSound: true,
+      theme: "dark",
     });
     expect(await use.getForCharacter(pilotA)).toEqual(saved);
     expect(await use.getForCharacter(pilotB)).toEqual(defaultSettings(ownerIdForCharacter(pilotB)));
+  });
+
+  it("keeps the saved theme when the input has none", async () => {
+    const use = new SettingsUseCase(fakeRepository());
+    const { theme, ...input } = { ...defaultSettings(ownerIdForCharacter(pilotA)), theme: "light" };
+    await use.saveForCharacter(pilotA, { ...input, theme });
+
+    expect(await use.saveForCharacter(pilotA, { ...input, watchRange: 7 })).toMatchObject({
+      watchRange: 7,
+      theme: "light",
+    });
   });
 
   it("rejects invalid settings without writing to the repository", async () => {
@@ -72,6 +85,7 @@ describe("SettingsUseCase", () => {
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       }),
     ).rejects.toThrow(InvalidSettingsError);
     expect(repo.saved.size).toBe(0);

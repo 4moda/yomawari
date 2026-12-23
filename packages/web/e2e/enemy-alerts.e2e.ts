@@ -1,5 +1,6 @@
 import { expect, mockEventStream, test } from "./support/browser.fixture";
 import { appendIntelLog, useSyntheticLogFolder } from "./support/intel-logs";
+import { expectLightScreenshot } from "./support/light-theme";
 
 test("a new enemy report nearby raises an alert, also from a hidden tab (server mocked)", async ({
   page,
@@ -51,6 +52,7 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       },
     }),
   );
@@ -156,7 +158,7 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   await page.mouse.move(0, 0);
   // The masks are as wide as the ages, which count up: with digits of one width they stay put.
   await page.addStyleTag({ content: "* { font-variant-numeric: tabular-nums !important; }" });
-  await expect(page).toHaveScreenshot("enemy-alerts.png", {
+  const masked = {
     // The ages count up.
     mask: [
       alerts.getByText(/^\d+:\d\d$/),
@@ -164,7 +166,9 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
       map.locator("text", { hasText: /\d:\d\d/ }),
       page.getByRole("banner").locator("img"),
     ],
-  });
+  };
+  await expect(page).toHaveScreenshot("enemy-alerts.png", masked);
+  await expectLightScreenshot(page, "enemy-alerts-light.png", masked);
 
   // In the feed's window too.
   const opened = page.context().waitForEvent("page");
@@ -247,6 +251,7 @@ test("the alerts say that they stopped when the session ends behind the game (se
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       },
     }),
   );

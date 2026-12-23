@@ -15,6 +15,7 @@ const initial: SettingsDto = {
   reportMinutes: 10,
   alertJumps: 5,
   alertSound: true,
+  theme: "dark",
   locale: "en",
 };
 const updated: SettingsDto = {
@@ -23,6 +24,7 @@ const updated: SettingsDto = {
   reportMinutes: 10,
   alertJumps: 5,
   alertSound: true,
+  theme: "dark",
   locale: "en",
 };
 

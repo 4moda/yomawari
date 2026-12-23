@@ -28,6 +28,7 @@ function settings(
     reportMinutes: 10,
     alertJumps: 5,
     alertSound: true,
+    theme: "dark",
     ...overrides,
   });
 }
@@ -161,6 +162,7 @@ describe("SqliteSettingsRepository", () => {
       reportMinutes: 10,
       alertJumps: 5,
       alertSound: true,
+      theme: "dark",
     });
   });
 

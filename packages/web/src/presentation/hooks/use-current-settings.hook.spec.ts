@@ -16,6 +16,7 @@ const stored: SettingsDto = {
   reportMinutes: 15,
   alertJumps: 5,
   alertSound: true,
+  theme: "dark",
 };
 const emptied: SettingsDto = { ...stored, intelChannels: [] };
 

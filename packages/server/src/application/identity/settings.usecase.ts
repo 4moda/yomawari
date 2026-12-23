@@ -18,6 +18,8 @@ export interface SaveSettingsInput {
   readonly reportMinutes: number;
   readonly alertJumps: number;
   readonly alertSound: boolean;
+  /** Missing from a page opened before this field was added: the saved one stays. */
+  readonly theme?: string | undefined;
 }
 
 /** Reading and saving a character's settings, falling back to defaults when unsaved. */
@@ -33,7 +35,11 @@ export class SettingsUseCase {
 
   /** Validates, saves, and returns the character's settings. */
   async saveForCharacter(characterId: CharacterId, input: SaveSettingsInput): Promise<Settings> {
-    const settings = createSettings({ ...input, ownerId: ownerIdForCharacter(characterId) });
+    const settings = createSettings({
+      ...input,
+      ownerId: ownerIdForCharacter(characterId),
+      theme: input.theme ?? (await this.getForCharacter(characterId)).theme,
+    });
     await this.repository.put(settings);
     return settings;
   }

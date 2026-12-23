@@ -716,6 +716,7 @@ const defaultDto: SettingsDto = {
   reportMinutes: 10,
   alertJumps: 5,
   alertSound: true,
+  theme: "dark",
 };
 const bravoLegacy: SettingsDto = { ...defaultDto, intelChannels: ["Bravo legacy"], watchRange: 7 };
 const alphaLegacy: SettingsDto = { ...defaultDto, intelChannels: ["Alpha legacy"], watchRange: 1 };

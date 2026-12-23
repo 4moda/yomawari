@@ -448,6 +448,14 @@
       "label": "Play alert sounds",
       "help": "Off: alerts are only shown, and nothing is asked for while the tab is hidden."
     },
+    "theme": {
+      "label": "Theme",
+      "help": "The colors of the map, the feed and the dialogs.",
+      "options": {
+        "dark": "Dark",
+        "light": "Light"
+      }
+    },
     "locale": {
       "label": "Language",
       "help": "Display language. Times are always shown in EVE Time (UTC).",

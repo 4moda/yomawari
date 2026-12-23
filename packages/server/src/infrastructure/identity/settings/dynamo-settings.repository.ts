@@ -12,6 +12,7 @@ import { toOwnerId, type OwnerId } from "@yomawari/shared/domain/shared-kernel/o
 import {
   createSettings,
   ALERT_JUMPS_DEFAULT,
+  DEFAULT_THEME,
   REPORT_MINUTES_DEFAULT,
   type Settings,
 } from "@yomawari/shared/domain/identity/settings.entity";
@@ -39,6 +40,7 @@ const bodySchema = z.object({
   reportMinutes: z.number().default(REPORT_MINUTES_DEFAULT),
   alertJumps: z.number().default(ALERT_JUMPS_DEFAULT),
   alertSound: z.boolean().default(true),
+  theme: z.string().default(DEFAULT_THEME),
 });
 
 /** Persistent owner-scoped preferences; a TTL of a year and no runtime or AWS client defaults. */
@@ -84,6 +86,7 @@ export class DynamoSettingsRepository implements SettingsRepository {
         reportMinutes: validated.reportMinutes,
         alertJumps: validated.alertJumps,
         alertSound: validated.alertSound,
+        theme: validated.theme,
       };
       await this.client.send(
         new PutItemCommand({

@@ -21,6 +21,7 @@ const settings: SettingsApi = {
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       },
     }),
   update: (_characterId, next) => Promise.resolve({ kind: "ok", value: next }),

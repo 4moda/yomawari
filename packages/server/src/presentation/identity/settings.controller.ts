@@ -80,7 +80,8 @@ export function parseSettingsUpdateBody(body: unknown): SaveSettingsInput | ApiE
     return apiError("badRequest", "Request body must be a JSON object");
   }
   const record = body as Record<string, unknown>;
-  const { intelChannels, watchRange, locale, reportMinutes, alertJumps, alertSound } = record;
+  const { intelChannels, watchRange, locale, reportMinutes, alertJumps, alertSound, theme } =
+    record;
   if (
     !Array.isArray(intelChannels) ||
     !intelChannels.every((channel): channel is string => typeof channel === "string")
@@ -102,7 +103,10 @@ export function parseSettingsUpdateBody(body: unknown): SaveSettingsInput | ApiE
   if (typeof alertSound !== "boolean") {
     return apiError("badRequest", "alertSound must be a boolean");
   }
-  return { intelChannels, watchRange, locale, reportMinutes, alertJumps, alertSound };
+  if (theme !== undefined && typeof theme !== "string") {
+    return apiError("badRequest", "theme must be a string");
+  }
+  return { intelChannels, watchRange, locale, reportMinutes, alertJumps, alertSound, theme };
 }
 
 export function settingsDto(settings: Settings): SettingsDto {
@@ -113,6 +117,7 @@ export function settingsDto(settings: Settings): SettingsDto {
     reportMinutes: settings.reportMinutes,
     alertJumps: settings.alertJumps,
     alertSound: settings.alertSound,
+    theme: settings.theme,
   };
 }
 

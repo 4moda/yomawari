@@ -39,6 +39,7 @@ test("shows same-system historical samples without an extra history request", as
         reportMinutes: 5,
         alertJumps: 5,
         alertSound: false,
+        theme: "dark",
       },
     }),
   );

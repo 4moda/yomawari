@@ -13,6 +13,7 @@ const defaults: SettingsDto = {
   reportMinutes: 10,
   alertJumps: 5,
   alertSound: true,
+  theme: "dark",
 };
 const api: SettingsApi = {
   get: () => Promise.resolve({ kind: "ok", value: defaults }),

@@ -81,6 +81,7 @@ test("keeps recent named Intel through an API outage, reload and renewed folder 
             reportMinutes: 10,
             alertJumps: 5,
             alertSound: true,
+            theme: "dark",
           },
         }),
   );

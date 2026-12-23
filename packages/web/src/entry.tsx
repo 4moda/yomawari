@@ -1,4 +1,5 @@
 import { createRoot, hydrateRoot } from "react-dom/client";
+import { showRememberedTheme } from "./presentation/hooks/use-theme.hook";
 import { I18nProvider } from "./presentation/providers/i18n.provider";
 import "./presentation/styles/global.scss";
 
@@ -32,5 +33,6 @@ if (import.meta.env.MODE !== "desktop" && window.location.pathname === "/") {
     else createRoot(root).render(page);
   }
 } else {
+  showRememberedTheme();
   await import("./main");
 }

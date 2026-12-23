@@ -54,6 +54,7 @@ test("shows the previous explicit Intel hull as context, not as a current ship",
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: false,
+        theme: "dark",
       },
     }),
   );
@@ -147,6 +148,7 @@ test("shares standing between Feed and Intel without idle or warm reconnect read
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: false,
+        theme: "dark",
       },
     }),
   );
@@ -258,6 +260,7 @@ test("intel logs stay on this browser, also after a reload (server mocked)", asy
     reportMinutes: 10,
     alertJumps: 5,
     alertSound: true,
+    theme: "dark",
   };
   await page.route("**/api/v1/characters/*/settings", (route) => {
     if (route.request().method() === "PUT") stored = route.request().postDataJSON() as object;
@@ -397,6 +400,7 @@ test("intel reports are shown with the kills, on the map and in the feed (server
         reportMinutes: 30,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       },
     }),
   );
