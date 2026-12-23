@@ -5,7 +5,7 @@ import type { AlertSound } from "../../application/alert-sound.port";
  * The notice that the login ended, so that no enemy alert can come: with one sound through `sound`
  * (null while muted), and `shown` until `dismiss`.
  */
-export function useAlertsStopped(sessionEnded: boolean, sound: AlertSound | null) {
+export function useAlertsStopped(sessionEnded: boolean, sound: Pick<AlertSound, "play"> | null) {
   const [dismissed, setDismissed] = useState(false);
   const sounded = useRef(false);
   useEffect(() => {

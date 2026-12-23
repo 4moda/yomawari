@@ -231,6 +231,9 @@ const noAlerts = {
     unlock: () => undefined,
     subscribe: () => () => undefined,
     play: () => undefined,
+    volume: () => 50,
+    setVolume: () => undefined,
+    tryOut: () => undefined,
   },
 };
 

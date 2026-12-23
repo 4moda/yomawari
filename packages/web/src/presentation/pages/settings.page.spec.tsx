@@ -5,11 +5,22 @@ import type { SettingsDto } from "@yomawari/shared/settings";
 import type { AuthApi } from "../../application/auth-api.port";
 import type { ApiResult } from "../../application/api-result.port";
 import type { SettingsApi } from "../../application/settings-api.port";
+import { AlertsProvider } from "../providers/alerts.provider";
 import { AuthApiProvider } from "../providers/auth-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
 import { IntelLogsProvider } from "../providers/intel-logs.provider";
 import { SettingsApiProvider } from "../providers/settings-api.provider";
 import { SettingsPage } from "./settings.page";
+
+const sound = {
+  ready: () => true,
+  unlock: vi.fn(),
+  subscribe: () => () => undefined,
+  play: vi.fn(),
+  volume: () => 50,
+  setVolume: vi.fn(),
+  tryOut: vi.fn(),
+};
 
 const defaults: SettingsDto = {
   intelChannels: [],
@@ -71,7 +82,9 @@ function show(settings: SettingsApi, auth: AuthApi = fakeAuth()) {
       <I18nProvider>
         <AuthApiProvider api={auth}>
           <SettingsApiProvider api={settings}>
-            <IntelLogsProvider {...noLogs}>{children}</IntelLogsProvider>
+            <AlertsProvider timer={{ start: () => () => undefined }} sound={sound}>
+              <IntelLogsProvider {...noLogs}>{children}</IntelLogsProvider>
+            </AlertsProvider>
           </SettingsApiProvider>
         </AuthApiProvider>
       </I18nProvider>

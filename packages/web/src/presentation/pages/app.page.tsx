@@ -1,5 +1,4 @@
 import { AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
-import { VolumeX } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -9,11 +8,11 @@ import { jumpDistances } from "../../domain/jump-distance.service";
 import { searchSystems } from "../../domain/system-search.service";
 import { Button, LinkButton } from "../atoms/button.component";
 import { Heading } from "../atoms/heading.component";
-import { IconButton } from "../atoms/icon-button.component";
 import { Text } from "../atoms/text.component";
 import { WarningNote } from "../atoms/warning-note.component";
 import { useAlertsStopped } from "../hooks/use-alerts-stopped.hook";
 import { activeSession, type Auth } from "../hooks/use-auth.hook";
+import { useChangeSettings } from "../hooks/use-change-settings.hook";
 import { useCurrentSettings } from "../hooks/use-current-settings.hook";
 import { useEnemyAlerts } from "../hooks/use-enemy-alerts.hook";
 import { useFeedFilter } from "../hooks/use-feed-filter.hook";
@@ -35,6 +34,7 @@ import { AlertsStoppedNotice } from "../molecules/alerts-stopped-notice.componen
 import { CommandNotices } from "../molecules/command-notices.component";
 import { IntelLogStatus } from "../molecules/intel-log-status.component";
 import { Notice } from "../molecules/notice.component";
+import { VolumeControl } from "../molecules/volume-control.component";
 import { MapSearch } from "../molecules/map-search.component";
 import { useAlertTools } from "../providers/alerts.provider";
 import { useIntelLogs } from "../providers/intel-logs.provider";
@@ -92,7 +92,8 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
   const { settings } = useCurrentSettings();
   // Enemy alerts: their sound, and the timer that keeps the polls going behind the game.
   const { timer, sound } = useAlertTools();
-  const soundOn = settings?.alertSound ?? true;
+  const { pending, change } = useChangeSettings();
+  const soundOn = pending.alertSound ?? settings?.alertSound ?? true;
   const hiddenTimer = characterId !== null && soundOn ? timer : null;
   const logs = useIntelLogs();
   const systemsByName = useMemo(
@@ -211,7 +212,12 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
   // One message at a time, below the header: a failed login (from the address), a failed log out,
   // or a search pick in J-space.
   const [notice, setNotice] = useState<
-    "auth.failed" | "auth.logoutFailed" | "search.wormhole" | "feed.window.blocked" | null
+    | "auth.failed"
+    | "auth.logoutFailed"
+    | "search.wormhole"
+    | "feed.window.blocked"
+    | "alert.soundNotSaved"
+    | null
   >(loginFailed ? "auth.failed" : null);
   // Where the focus goes when the message closes (its button goes away with it).
   const title = useRef<HTMLHeadingElement>(null);
@@ -297,19 +303,6 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
             {characterId !== null && player.status !== "sessionEnded" && (
               <IntelLogStatus permissionRequired={location.permissionDenied} />
             )}
-            {/* Only once the settings are read: a muted pilot is not asked. */}
-            {soundLocked && settings !== null && (
-              <IconButton
-                tone="warning"
-                label={t("alert.soundOff")}
-                title={t("alert.soundOff")}
-                onClick={() => {
-                  sound.unlock();
-                }}
-              >
-                <VolumeX size={20} aria-hidden="true" />
-              </IconButton>
-            )}
             <AccountStatus
               state={auth.state}
               loggingOut={auth.loggingOut}
@@ -320,7 +313,20 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
                 if (!ok) setNotice("auth.logoutFailed");
                 return ok;
               }}
-            />
+            >
+              {settings !== null && (
+                <VolumeControl
+                  sound={sound}
+                  on={soundOn}
+                  onChange={(on) => {
+                    void change({ alertSound: on }).then((saved) => {
+                      if (!saved) setNotice("alert.soundNotSaved");
+                    });
+                  }}
+                  locked={soundLocked}
+                />
+              )}
+            </AccountStatus>
           </div>
           <div className={styles.alerts}>{alertStack}</div>
           {notice !== null && (

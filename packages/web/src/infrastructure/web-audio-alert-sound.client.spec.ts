@@ -96,6 +96,36 @@ describe("WebAudioAlertSound", () => {
     expect(beeps.every(({ type }) => type === "square")).toBe(true);
   });
 
+  it("remembers the volume, plays that loud and tells of the change", async () => {
+    const { context } = fakeContext();
+    const peaks: number[] = [];
+    context.createGain = () => ({
+      gain: {
+        setValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn((value: number) => {
+          if (value > 0) peaks.push(value);
+        }),
+      },
+      connect: () => ({}),
+    });
+    const sound = new WebAudioAlertSound(() => context as unknown as AudioContext);
+    expect(sound.volume()).toBe(50);
+    const changed = vi.fn();
+    sound.subscribe(changed);
+    sound.setVolume(100);
+    expect(changed).toHaveBeenCalledOnce();
+
+    sound.tryOut();
+    await vi.waitFor(() => {
+      expect(peaks).toEqual([0.5, 0.5]);
+    });
+
+    expect(new WebAudioAlertSound().volume()).toBe(100);
+    localStorage.setItem("yomawari.alert-volume", "loud");
+    expect(new WebAudioAlertSound().volume()).toBe(50);
+    localStorage.clear();
+  });
+
   it("stays silent in a browser without Web Audio", () => {
     const sound = new WebAudioAlertSound(() => {
       throw new ReferenceError("AudioContext is not defined");

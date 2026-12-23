@@ -214,9 +214,7 @@ function projectSystemKills(
     (coverage.since > coverage.collectingSince &&
       (oldestShown === undefined || coverage.since > oldestShown))
       ? "recent"
-      : kills.length < SYSTEM_KILLS_MAX
-        ? "older"
-        : null;
+      : null;
   return {
     systemId,
     kills,

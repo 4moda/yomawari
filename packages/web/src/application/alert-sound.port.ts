@@ -10,7 +10,12 @@ export interface AlertSound {
   ready(): boolean;
   /** Call from a click or key press: asks the browser to let the page play. */
   unlock(): void;
-  /** Calls `changed` whenever `ready` may answer otherwise; returns what stops that. */
+  /** Calls `changed` whenever `ready` or `volume` may answer otherwise; returns what stops that. */
   subscribe(changed: () => void): () => void;
   play(strength: AlertStrength): void;
+  /** From 1 to 100, remembered in this browser: what suits depends on the computer's speakers. */
+  volume(): number;
+  setVolume(volume: number): void;
+  /** Call from a click or key press: plays a sound, unlocking first, to let the volume be heard. */
+  tryOut(): void;
 }

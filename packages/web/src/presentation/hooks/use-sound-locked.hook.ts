@@ -8,7 +8,10 @@ import type { AlertSound } from "../../application/alert-sound.port";
  * On `click`, not `pointerdown`: unlocking takes the "Sound off" button away, and gone in the
  * middle of a press on it, the click would land on whatever was under it.
  */
-export function useSoundLocked(sound: AlertSound, wanted: boolean): boolean {
+export function useSoundLocked(
+  sound: Pick<AlertSound, "ready" | "unlock" | "subscribe">,
+  wanted: boolean,
+): boolean {
   const subscribe = useCallback((changed: () => void) => sound.subscribe(changed), [sound]);
   const ready = useSyncExternalStore(subscribe, () => sound.ready());
   const locked = wanted && !ready;

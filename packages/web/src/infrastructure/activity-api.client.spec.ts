@@ -104,7 +104,7 @@ describe("ActivityApiClient", () => {
     expect(fetchFn).toHaveBeenCalledWith("/killmails/v1/systems/30000142/history.json");
     expect(result).toMatchObject({
       kind: "ok",
-      value: { kills: [], missing: "older", personalized: false },
+      value: { kills: [], missing: null, personalized: false },
     });
   });
 

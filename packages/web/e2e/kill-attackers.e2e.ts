@@ -16,6 +16,8 @@ const CRUISER = [629, 26] as const;
 const LONG_NAME = [29340, 26] as const;
 const FRIGATE = [587, 25] as const;
 const BATTLESHIP = [639, 27] as const;
+// As long as a name can be nearly: 37 letters are allowed.
+const LONG_PILOT = "Wilhelmina Montgomery Worthington";
 const people = (
   first: number,
   count: number,
@@ -72,6 +74,7 @@ async function openJita(page: Page) {
       kill(4, 240, people(504, 1, ENEMIES, FRIGATE), [npc]),
     ],
   });
+  latest.names["601"] = LONG_PILOT;
   await page.route("**/killmails/v1/latest.json", (route) => route.fulfill({ json: latest }));
   await page.goto("/");
   await (await openSearch(page)).fill("Jita");
@@ -111,6 +114,9 @@ test("the attackers' card opens under the mouse, and a press pins it (server moc
     );
     expect(cut).toBe(0);
   }
+  // The card grows for a long name in a ship with a long name.
+  const longName = card.getByText(LONG_PILOT, { exact: true });
+  expect(await longName.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   await expect(close).toHaveCount(0);
   const above = await card.boundingBox();
   const field = await gang.boundingBox();

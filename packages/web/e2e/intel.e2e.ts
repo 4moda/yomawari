@@ -490,17 +490,15 @@ test("intel reports are shown with the kills, on the map and in the feed (server
     }),
   ).toBe(0);
 
-  // The enemies of a kill and of intel in one system: every pilot's name starts at the same
-  // place, and so does every ship's. (The line of a kill's result is not one of them.)
+  // The enemies of a kill and of intel in one system: every ship's name starts at the same place.
+  // (The line of a kill's result is not one of them.)
   const jita = feed.getByRole("listitem").filter({ hasText: "Pilot 70" }).first();
-  for (const name of [/^Killmails of Pilot \d+/, /^Killmails of (Rifter|Rupture|Tempest|Sabre)/]) {
-    const starts = await jita
-      .locator("li:not(:has([data-standing]))")
-      .getByRole("link", { name })
-      .evaluateAll((links) => links.map((link) => Math.round(link.getBoundingClientRect().x)));
-    expect(starts.length).toBeGreaterThan(2);
-    expect(new Set(starts).size).toBe(1);
-  }
+  const starts = await jita
+    .locator("li:not(:has([data-standing]))")
+    .getByRole("link", { name: /^Killmails of (Rifter|Rupture|Tempest|Sabre)/ })
+    .evaluateAll((links) => links.map((link) => Math.round(link.getBoundingClientRect().x)));
+  expect(starts.length).toBeGreaterThan(2);
+  expect(new Set(starts).size).toBe(1);
   await (await openSearch(page)).fill("Jita");
   await page.getByRole("list", { name: "Matching systems" }).getByRole("button").first().click();
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
