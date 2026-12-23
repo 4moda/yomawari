@@ -62,8 +62,6 @@ export interface SystemKillsResponse {
   readonly missing: "recent" | "older" | null;
   /** Whether the viewer's standings were read: false when logged out or the contacts failed. */
   readonly personalized: boolean;
-  /** UTC ISO 8601 time of this answer. */
-  readonly observedAt: string;
 }
 
 /** The most systems one recent-kills assembly holds: the ones with the newest kills. */

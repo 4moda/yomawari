@@ -222,7 +222,6 @@ function projectSystemKills(
     kills,
     missing,
     personalized: viewer.personalized,
-    observedAt: live?.generatedAt ?? new Date().toISOString(),
   };
 }
 
@@ -286,8 +285,8 @@ export function createLiveSystemKillsReader(
           names: selectedCatalog(entriesForNames, saved.names, live.names),
           tickers: selectedCatalog(entriesForNames, saved.tickers, live.tickers),
         };
-        // generatedAt still advances the UTC observation label, but unrelated publications do not
-        // repeat assembly/standing resolution or replace the rendered kill rows.
+        // Unrelated publications do not repeat assembly/standing resolution or replace the rendered
+        // kill rows.
         const key = JSON.stringify([
           saved.killmails,
           relevant,
@@ -297,8 +296,6 @@ export function createLiveSystemKillsReader(
         ]);
         const cached = request.projection;
         if (cached?.key === key && cached.viewer === viewer) {
-          if (cached.value.observedAt !== live.generatedAt)
-            cached.value = { ...cached.value, observedAt: live.generatedAt };
           return { kind: "ok", value: cached.value };
         }
         const result = projectSystemKills(systemId, saved, local, viewer);

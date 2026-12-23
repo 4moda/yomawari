@@ -15,8 +15,8 @@ import styles from "./system-kill-list.module.scss";
 
 interface SystemKillListProps {
   kills: readonly SystemKillDto[];
-  /** When the server answered (ISO 8601): "5 minutes ago" counts from here, and goes on. */
-  observedAt: string;
+  /** How far this computer's clock is ahead of the server's, in ms. */
+  clockOffset: number;
 }
 
 const MINUTE_MS = 60_000;
@@ -26,24 +26,20 @@ const AGE_UPDATE_MS = 30_000;
 /** The pictures are drawn 24 px square; more than twice that stays sharp on a dense screen. */
 const PICTURE = 64;
 
-/**
- * How long the answer of `observedAt` has been on screen, updated every 30 seconds. Added to the
- * server's time, so a wrong clock on this computer does not matter.
- */
-function useTimeOnScreen(observedAt: string): number {
-  const [shown, setShown] = useState({ observedAt, ms: 0 });
+/** The time on this computer's clock, updated every 30 seconds. */
+function useRoughNow(): number {
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    const since = Date.now();
     const timer = setInterval(() => {
-      setShown({ observedAt, ms: Date.now() - since });
+      setNow(Date.now());
     }, AGE_UPDATE_MS);
     return () => {
       clearInterval(timer);
     };
-  }, [observedAt]);
+  }, []);
 
-  return shown.observedAt === observedAt ? shown.ms : 0;
+  return now;
 }
 
 /** "5m", "3h" or "2d": whole units, rounded down, short enough for a column. */
@@ -66,9 +62,9 @@ const COLUMNS = ["result", "ship", "pilot", "value", "age", "attackers"] as cons
  * Killmails in columns: the kill's label (a link to the killmail), the lost ship and its pilot with
  * their pictures, what it was worth, its age, and who did it. Pictures and names link to zKillboard.
  */
-export function SystemKillList({ kills, observedAt }: SystemKillListProps) {
+export function SystemKillList({ kills, clockOffset }: SystemKillListProps) {
   const { t, i18n } = useTranslation();
-  const now = Date.parse(observedAt) + useTimeOnScreen(observedAt);
+  const now = useRoughNow() - clockOffset;
   // One card at a time; that of a kill no longer listed does not count.
   const [opened, setOpened] = useState<{ id: number; card: AttackersCardState } | null>(null);
   const card = kills.some(({ killmailId }) => killmailId === opened?.id) ? opened : null;
