@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { enemyAttackers, namedInKills, reportRows, shipKey, unlisted } from "./report-rows.service";
+import {
+  enemiesAbove,
+  enemyAttackers,
+  namedInKills,
+  reportRows,
+  shipKey,
+  unlisted,
+} from "./report-rows.service";
 import type { KillRecord, ReportPilot, Sighting } from "./report.value";
 
 const hurricane = { shipTypeId: 24702, shipGroupId: 419, shipName: "Hurricane" };
@@ -78,22 +85,26 @@ describe("the pilots whom kills name", () => {
     expect(enemyAttackers(attackers(0, 0, []))).toBeNull();
   });
 
-  it("leaves out those summed up, friends who did it and pilots without a name", () => {
+  it("names the listed enemies and the victims, but no one summed up or without a name", () => {
     const kills = [
       kill(pilot(4, "Lost"), attackers(4, 0, some)),
       kill(pilot(5, null), attackers(1, 1, [friend])),
       kill(pilot(null, "No id"), attackers(0, 0, [])),
     ];
 
-    expect([...namedInKills(kills)]).toEqual([4, 1, 2, 3]);
+    expect([...namedInKills(attackers(4, 0, some), kills)]).toEqual([1, 2, 3, 4]);
+    expect([...namedInKills(null, kills)]).toEqual([4]);
   });
 
-  it("names those of the first kill when others list the same attackers in another order", () => {
+  it("lists above the kills who was last seen there, else who did the newest kill", () => {
     const kills = [
-      kill(pilot(4, "Lost"), attackers(4, 0, some)),
-      kill(pilot(5, "Also lost"), attackers(4, 0, [...some].reverse())),
+      kill(pilot(4, "Lost"), attackers(1, 1, [friend])),
+      kill(pilot(5, "Lost too"), attackers(3, 1, [...some.slice(0, 2), friend])),
+      kill(pilot(8, "Lost first"), attackers(4, 0, some)),
     ];
 
-    expect([...namedInKills(kills)]).toEqual([4, 5, 1, 2, 3]);
+    expect(enemiesAbove(sighting, kills)).toMatchObject({ count: 10, friendlyCount: 0 });
+    expect(enemiesAbove(null, kills)).toMatchObject({ count: 2, pilots: some.slice(0, 2) });
+    expect(enemiesAbove(null, kills.slice(0, 1))).toBeNull();
   });
 });

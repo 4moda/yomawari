@@ -159,7 +159,7 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
     intelSessionKey,
   );
   const mapReports = useMapReports(killReports, intel);
-  const { reports, records, now, complete, contactsMissing } = mapReports;
+  const { reports, records, now, complete, contactsMissing, contactsLoading } = mapReports;
   // Whether the map follows the character.
   const [following, setFollowing] = useFollowPlayer();
   // Here, not in the feed, so that they stay when it moves between the panel and its window.
@@ -373,7 +373,7 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
               reportMinutes={reportMinutes}
               now={now}
               reportsComplete={complete}
-              contactsMissing={contactsMissing}
+              contactsMissing={contactsMissing && !contactsLoading}
               warnings={
                 <>
                   {killReports.staleSince !== null && (
@@ -427,6 +427,7 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
                   liveKills={killReports.systemKills}
                   clockOffset={killReports.clockOffset}
                   loggedIn={characterId !== null}
+                  contactsLoading={contactsLoading}
                   system={selectedSystem}
                   jumps={distances?.get(selectedSystem.id) ?? null}
                   sovereignty={held}

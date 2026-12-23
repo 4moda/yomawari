@@ -86,6 +86,7 @@
   },
   "report": {
     "label": "Reports from the last {{minutes}} minutes",
+    "contactsLoading": "Loading your contacts: friends may show as enemies until then.",
     "contactsMissing": "Could not read your contacts: friends may show as enemies.",
     "none": "No reports in the last {{minutes}} minutes.",
     "incomplete": "Not all reports of the last {{minutes}} minutes are here.",

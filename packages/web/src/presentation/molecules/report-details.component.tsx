@@ -39,7 +39,13 @@ export function ReportDetails({ report, kills, complete, minutes, gateName }: Re
   }
   return (
     <div className={styles.details}>
-      <ReportEntries intel={report?.intel} kills={kills} limit={CARD_KILLS} gateName={gateName} />
+      <ReportEntries
+        intel={report?.intel}
+        enemies={report?.enemies}
+        kills={kills}
+        limit={CARD_KILLS}
+        gateName={gateName}
+      />
     </div>
   );
 }

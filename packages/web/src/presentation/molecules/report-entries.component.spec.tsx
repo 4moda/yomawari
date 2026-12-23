@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
 import type { IntelHullEstimator } from "../../application/intel-hull-evidence.usecase";
-import type { IntelSighting, KillRecord, ReportPilot } from "../../domain/report.value";
+import type { IntelSighting, KillRecord, ReportPilot, Sighting } from "../../domain/report.value";
 import { I18nProvider } from "../providers/i18n.provider";
 import { ReportEntries } from "./report-entries.component";
 
@@ -34,8 +34,13 @@ const intel: IntelSighting = {
   ships: [{ shipTypeId: 22456, shipGroupId: 541, shipName: "Sabre", count: 1 }],
   pilots: [pilot],
 };
-const show = (said: IntelSighting | null, kills: KillRecord[] = [], limit = 2) =>
-  render(<ReportEntries intel={said} kills={kills} limit={limit} />, {
+const show = (
+  said: IntelSighting | null,
+  kills: KillRecord[] = [],
+  limit = 2,
+  enemies: Sighting | null = null,
+) =>
+  render(<ReportEntries intel={said} enemies={enemies} kills={kills} limit={limit} />, {
     wrapper: I18nProvider,
   }).container.textContent;
 
@@ -61,7 +66,7 @@ describe("ReportEntries", () => {
     const hullOmittedAtUtc = "2026-12-18T10:03:19Z";
     const said: IntelSighting = { ...intel, notVisible: false, ships: [], hullOmittedAtUtc };
     const view = render(
-      <ReportEntries intel={said} kills={[]} limit={2} historicalHull={history} />,
+      <ReportEntries intel={said} enemies={null} kills={[]} limit={2} historicalHull={history} />,
       { wrapper: I18nProvider },
     );
     expect(screen.getByText(/Estimated Sabre \(80%\).*4\/5 observed/)).toBeTruthy();
@@ -92,6 +97,7 @@ describe("ReportEntries", () => {
     for (const current of unsupported) {
       view.rerender(
         <ReportEntries
+          enemies={null}
           intel={current}
           kills={[]}
           limit={2}
@@ -120,6 +126,7 @@ describe("ReportEntries", () => {
     };
     const view = render(
       <ReportEntries
+        enemies={null}
         intel={said}
         kills={[]}
         limit={2}
@@ -138,16 +145,34 @@ describe("ReportEntries", () => {
     ).toBe("https://zkillboard.com/character/1/");
     expect(screen.getByText("+3 more")).toBeTruthy();
 
-    view.rerender(<ReportEntries intel={said} kills={[]} limit={2} />);
+    view.rerender(<ReportEntries intel={said} enemies={null} kills={[]} limit={2} />);
     expect(screen.queryByText(/Estimated/)).toBeNull();
     expect(screen.getByText("Unknown ship")).toBeTruthy();
+  });
+
+  it("lists an enemy once, however many kills they did", () => {
+    const named = (characterId: number, name: string) => ({ ...pilot, characterId, name });
+    const [one, two, three] = [named(7, "One"), named(8, "Two"), named(9, "Three")];
+    const by = (killmailId: number, ...pilots: ReportPilot[]): KillRecord => ({
+      ...kill(killmailId),
+      victim: { ...named(killmailId, `Lost ${String(killmailId)}`), standing: "neutral" },
+      attackers: { at: 0, count: pilots.length, friendlyCount: 0, ships: [], pilots },
+    });
+    const enemies = { at: 0, count: 3, ships: [], pilots: [one, two, three] };
+
+    const text = show(null, [by(103, one, two), by(102, two, three)], 2, enemies);
+
+    for (const name of ["One", "Two", "Three", "Lost 103", "Lost 102"]) {
+      expect(text.split(name)).toHaveLength(2);
+    }
+    expect(text.indexOf("Three")).toBeLessThan(text.indexOf("Lost 103"));
   });
 
   it("counts the kills it does not show", () => {
     const text = show(null, [kill(1), kill(2), kill(3)]);
 
     expect(text.match(/Rifter/g)).toHaveLength(2);
-    expect(text.match(/by NPCs/g)).toHaveLength(1);
+    expect(text.match(/by NPCs/g)).toHaveLength(2);
     expect(text).toContain("+1 more kill");
   });
 
@@ -155,7 +180,13 @@ describe("ReportEntries", () => {
     const click = vi.fn();
     const view = render(
       <div onClick={click}>
-        <ReportEntries intel={null} kills={[kill(1), kill(2)]} limit={1} expandable />
+        <ReportEntries
+          intel={null}
+          enemies={null}
+          kills={[kill(1), kill(2)]}
+          limit={1}
+          expandable
+        />
       </div>,
       { wrapper: I18nProvider },
     ).container;
@@ -178,15 +209,15 @@ describe("ReportEntries", () => {
     };
     const by = (killmailId: number) => ({ ...kill(killmailId), attackers: friends });
     const entries = (kills: KillRecord[]) => (
-      <ReportEntries intel={null} kills={kills} limit={2} expandable />
+      <ReportEntries intel={null} enemies={null} kills={kills} limit={2} expandable />
     );
     const view = render(entries([by(2), by(1)]), { wrapper: I18nProvider });
-    const line = () => screen.getByRole("button", { name: /by 1 friend/ });
-    fireEvent.click(line());
+    const lines = () => screen.getAllByRole("button", { name: /by 1 friend/ });
+    fireEvent.click(lines()[0] as HTMLElement);
 
     view.rerender(entries([by(3), by(2), by(1)]));
 
-    expect(line().getAttribute("aria-expanded")).toBe("true");
+    expect(lines().map((line) => line.getAttribute("aria-expanded"))).toEqual(["false", "true"]);
   });
 
   it("gives a pilot who is in a kill no intel row, even when intel saw them later", () => {
@@ -291,13 +322,15 @@ describe("ReportEntries", () => {
 
   it("tells the extra facts, and where the gate leads when that is known", () => {
     const said: IntelSighting = { ...intel, notes: ["gate", "ess"], gateSystemId: 30000144 };
-    const view = render(<ReportEntries intel={said} kills={[]} limit={2} />, {
+    const view = render(<ReportEntries intel={said} enemies={null} kills={[]} limit={2} />, {
       wrapper: I18nProvider,
     });
     expect(screen.getByText("Gate")).toBeTruthy();
     expect(screen.getByText("ESS")).toBeTruthy();
 
-    view.rerender(<ReportEntries intel={said} kills={[]} limit={2} gateName="Perimeter" />);
+    view.rerender(
+      <ReportEntries intel={said} enemies={null} kills={[]} limit={2} gateName="Perimeter" />,
+    );
     expect(screen.getByText("Gate: Perimeter")).toBeTruthy();
   });
 

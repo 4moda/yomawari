@@ -38,6 +38,7 @@ const read: Reports = {
   now: 60_000,
   complete: true,
   contactsMissing: false,
+  contactsLoading: false,
   loaded: true,
   failed: false,
   blockedUntil: null,
@@ -306,7 +307,19 @@ describe("ReportFeed", () => {
   it("says when the contacts could not be read", () => {
     const { text } = show({ ...read, personalized: false, contactsMissing: true });
 
-    expect(text()).toContain("friends may show as enemies");
+    expect(text()).toContain("Could not read your contacts");
+  });
+
+  it("does not call contacts that are still loading a failure", () => {
+    const { text } = show({
+      ...read,
+      personalized: false,
+      contactsMissing: true,
+      contactsLoading: true,
+    });
+
+    expect(text()).toContain("Loading your contacts");
+    expect(text()).not.toContain("Could not read your contacts");
   });
 
   it("counts what the filters hide", () => {
@@ -371,8 +384,8 @@ describe("ReportFeed", () => {
     ];
     const { text } = show({ ...read, records });
 
-    expect(text()).toContain("LossRifterPilot 11by NPCs1:00");
-    expect(text()).toContain("SabrePilot 7KillRifterPilot 101:00");
+    expect(text()).toContain("SabrePilot 7LossRifterPilot 11by NPCs1:00");
+    expect(text()).toContain("KillRifterPilot 101:00");
     expect(text()).not.toMatch(/Enemies|losses/);
   });
 
