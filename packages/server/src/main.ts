@@ -68,7 +68,7 @@ const options: AppAuth = {
   secureCookies: auth.secureCookies,
   version: process.env["YOMAWARI_VERSION"] || "dev",
 };
-const container = createApiContainer(starMap, options);
+const container = createApiContainer({ load: () => Promise.resolve(starMap.graph) }, options);
 // Collect only when enabled and the local store was safely opened (ADR 0014).
 const { state: feedState, feed } = openLocalFeed(
   container,

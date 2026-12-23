@@ -15,10 +15,12 @@ import { createToken } from "../../di/token";
 import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import {
   JUMP_BRIDGES_USECASE_TOKEN,
-  type EnrichedJumpBridge,
   type JumpBridgesUseCase,
 } from "../../application/cartography/jump-bridges.usecase";
-import { SelfLoopError } from "@yomawari/shared/domain/cartography/connection.value";
+import {
+  SelfLoopError,
+  type Connection,
+} from "@yomawari/shared/domain/cartography/connection.value";
 import {
   DuplicateJumpBridgeError,
   WormholeJumpBridgeError,
@@ -129,11 +131,11 @@ function parsePutBody(body: unknown): readonly JumpBridgePairInput[] | ApiErrorR
   return pairs;
 }
 
-function toResponse(bridges: readonly EnrichedJumpBridge[]): JumpBridgesResponse {
+function toResponse(bridges: readonly Connection[]): JumpBridgesResponse {
   return {
     bridges: bridges.map(({ from, to }) => ({
-      from: from.id,
-      to: to.id,
+      from,
+      to,
       kind: "jumpBridge",
     })),
   };

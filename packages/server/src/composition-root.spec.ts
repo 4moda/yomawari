@@ -32,6 +32,7 @@ import { MemoryJumpBridgeSetRepository } from "./infrastructure/cartography/jump
 import { EsiAnsiblexClient } from "./infrastructure/cartography/jump-bridge/esi-ansiblex.client";
 import { EsiDiplomacyClient } from "./infrastructure/diplomacy/esi-diplomacy.client";
 import { SqliteJumpBridgeSetRepository } from "./infrastructure/cartography/jump-bridge/sqlite-jump-bridge-set.repository";
+import type { JumpGraphSource } from "./application/cartography/star-map.port";
 import { loadStarMap } from "./infrastructure/cartography/star-map.loader";
 import { createApiApp, createApiContainer, ESI_SCOPES, type AppAuth } from "./composition-root";
 import { createLocalApp, openLocalFeed } from "./local-composition-root";
@@ -102,6 +103,8 @@ const starMap = loadStarMap({
   ],
 });
 
+const jumpGraphs = { load: () => Promise.resolve(starMap.graph) };
+
 const WEB = "http://localhost:5173";
 
 /** Stands in for CCP: logs in for the code "good" with the verifier "ver". */
@@ -129,8 +132,8 @@ function auth(configured: boolean): AppAuth {
   };
 }
 
-function createApp(starMap: ReturnType<typeof loadStarMap>, auth: AppAuth) {
-  return createApiApp(createApiContainer(starMap, auth), auth);
+function createApp(graphs: JumpGraphSource, auth: AppAuth) {
+  return createApiApp(createApiContainer(graphs, auth), auth);
 }
 
 async function loginHeaders(app: ReturnType<typeof createApp>) {
@@ -166,7 +169,7 @@ describe("ESI_SCOPES", () => {
 });
 
 describe("createApp", () => {
-  const app = createApp(starMap, auth(true));
+  const app = createApp(jumpGraphs, auth(true));
 
   it("serves the health check", async () => {
     const response = await app.request(HEALTH_PATH);
@@ -196,7 +199,7 @@ describe("createApp login", () => {
 
   it("logs in through CCP, knows the character, and logs out", async () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
-    const app = createApp(starMap, auth(true));
+    const app = createApp(jumpGraphs, auth(true));
 
     const login = await app.request(AUTH_LOGIN_PATH);
     expect(login.status).toBe(302);
@@ -253,7 +256,7 @@ describe("createApp login", () => {
           expiresAt: new Date(Date.now() + 600_000),
         }),
     };
-    const container = createApiContainer(starMap, { ...auth(true), sso: writing });
+    const container = createApiContainer(jumpGraphs, { ...auth(true), sso: writing });
     container.register(GAME_CLIENT_TOKEN, {
       useValue: {
         setWaypoint,
@@ -286,7 +289,7 @@ describe("createApp login", () => {
   });
 
   it("refuses a logout DELETE from another origin", async () => {
-    const app = createApp(starMap, auth(true));
+    const app = createApp(jumpGraphs, auth(true));
 
     const response = await app.request(AUTH_LOGOUT_PATH, {
       method: "DELETE",
@@ -298,7 +301,7 @@ describe("createApp login", () => {
 
   it("serves user settings only to a logged-in session and refuses cross-origin PUT", async () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
-    const app = createApp(starMap, auth(true));
+    const app = createApp(jumpGraphs, auth(true));
 
     const anonymous = await app.request(settingsPath(90000001));
     expect(anonymous.status).toBe(401);
@@ -373,14 +376,14 @@ describe("createApp login", () => {
   });
 
   it("does not expose the retired Intel routes", async () => {
-    const app = createApp(starMap, auth(true));
+    const app = createApp(jumpGraphs, auth(true));
     expect((await app.request("/api/intel/reports")).status).toBe(404);
     expect((await app.request("/api/ingest/events", { method: "POST" })).status).toBe(404);
   });
 
   it("serves jump bridges only to a logged-in session, validates input, and applies them to neighborhood", async () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
-    const app = createApp(starMap, auth(true));
+    const app = createApp(jumpGraphs, auth(true));
 
     const anonymousGet = await app.request(jumpBridgesPath(90000001));
     expect(anonymousGet.status).toBe(401);
@@ -469,7 +472,7 @@ describe("createApp login", () => {
   });
 
   it("answers 503 for the login without SSO settings, and me says login is unavailable", async () => {
-    const app = createApp(starMap, auth(false));
+    const app = createApp(jumpGraphs, auth(false));
 
     const login = await app.request(AUTH_LOGIN_PATH);
     const me = await app.request(AUTH_ME_PATH);
@@ -538,7 +541,7 @@ describe("Ansiblex partial visibility characterization (#48)", () => {
         .mockResolvedValueOnce(structure(30000145, "Niyabainen » Jita - Alpha"))
         .mockResolvedValueOnce(pilotInfo())
         .mockResolvedValueOnce(sovereignty());
-      const container = createApiContainer(starMap, scopedAuth);
+      const container = createApiContainer(jumpGraphs, scopedAuth);
       container.register(ANSIBLEX_SOURCE_TOKEN, {
         useValue: new EsiAnsiblexClient(new EsiDiplomacyClient(fetch), fetch),
       });
@@ -627,7 +630,7 @@ describe("DI storage swapping", () => {
         webUrl: `${WEB}/`,
         secureCookies: false,
       };
-      const container = createApiContainer(starMap, sqliteAuth);
+      const container = createApiContainer(jumpGraphs, sqliteAuth);
       expect(container.resolve(REFRESH_TOKEN_PROTECTOR_TOKEN)).toBeInstanceOf(
         UnencryptedLocalRefreshTokenProtector,
       );
@@ -637,7 +640,7 @@ describe("DI storage swapping", () => {
         SqliteJumpBridgeSetRepository,
       );
 
-      const app = createApp(starMap, sqliteAuth);
+      const app = createApp(jumpGraphs, sqliteAuth);
       const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
         headers: { Cookie: "yomawari_login=st.ver" },
       });
@@ -694,7 +697,7 @@ describe("DI storage swapping", () => {
   });
 
   it("switches between Memory and SQLite registries on the same composition root", () => {
-    const memoryContainer = createApiContainer(starMap, auth(false));
+    const memoryContainer = createApiContainer(jumpGraphs, auth(false));
     expect(memoryContainer.resolve(SESSION_REPOSITORY_TOKEN)).toBeInstanceOf(
       MemorySessionRepository,
     );
@@ -707,7 +710,7 @@ describe("DI storage swapping", () => {
 
     const db = openSqliteDatabase(":memory:");
     try {
-      const container = createApiContainer(starMap, {
+      const container = createApiContainer(jumpGraphs, {
         registerStorage: (c) => {
           registerSqliteStorage(c, db);
         },
@@ -731,7 +734,7 @@ describe("DI storage swapping", () => {
   it("allows overriding repositories with explicit instances via registerStorage", () => {
     const sessions = new MemorySessionRepository();
     const settings = new MemorySettingsRepository();
-    const container = createApiContainer(starMap, {
+    const container = createApiContainer(jumpGraphs, {
       registerStorage: (c) => {
         c.register(SESSION_REPOSITORY_TOKEN, { useValue: sessions });
         c.register(SETTINGS_REPOSITORY_TOKEN, { useValue: settings });
@@ -779,7 +782,7 @@ describe("DI storage swapping", () => {
         webUrl: `${WEB}/`,
         secureCookies: false,
       };
-      const container = createApiContainer(starMap, sqliteAuth);
+      const container = createApiContainer(jumpGraphs, sqliteAuth);
       container.register(REFRESH_TOKEN_PROTECTOR_TOKEN, { useValue: protector });
       const app = createApiApp(container, sqliteAuth);
 
@@ -877,7 +880,7 @@ describe("createApp diplomacy", () => {
   it("requires a session for contacts and evicts tokens on logout", async () => {
     const contacts = "/api/v1/characters/90000001/contact-lists";
     vi.spyOn(console, "log").mockImplementation(() => undefined);
-    const container = createApiContainer(starMap, diplomacyAuth);
+    const container = createApiContainer(jumpGraphs, diplomacyAuth);
     container.register(CONTACTS_SOURCE_TOKEN, { useValue: stubContacts });
     const app = createApiApp(container, diplomacyAuth);
 
@@ -915,7 +918,7 @@ describe("createApp diplomacy", () => {
 
   it("serves the location API: 401 when logged out, 403 scopeMissing without the location scope", async () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
-    const app = createApp(starMap, diplomacyAuth);
+    const app = createApp(jumpGraphs, diplomacyAuth);
 
     expect((await app.request(locationPath(90000001))).status).toBe(401);
 
@@ -939,7 +942,7 @@ describe("local event stream", () => {
   const options = { ...auth(true), webUrl: origin };
 
   async function setup(persistentFeed: string | null = null) {
-    const container = createApiContainer(starMap, options);
+    const container = createApiContainer(jumpGraphs, options);
     const { state: feedState, feed } = openLocalFeed(container, persistentFeed);
     const local = createLocalApp(container, options);
     const server = createNodeHttpServer(local.app, "127.0.0.1");
@@ -1258,7 +1261,7 @@ describe("createAwsHttpApiHandler smoke with createApp", () => {
   it("serves health, SSO login/callback cookies, authenticated base64 PUT, and 204 logout over payload v2", async () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     const webUrl = "https://app.example.test";
-    const app = createApp(starMap, {
+    const app = createApp(jumpGraphs, {
       registerStorage: registerMemoryStorage,
       sso,
       webUrl,

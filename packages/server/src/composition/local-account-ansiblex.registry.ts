@@ -8,7 +8,7 @@ import {
 } from "../application/cartography/ansiblex-source.port";
 import type { JumpBridgeSetRepository } from "../application/cartography/jump-bridge-set-repository.port";
 import { JumpBridgesUseCase } from "../application/cartography/jump-bridges.usecase";
-import { JUMP_GRAPH_TOKEN } from "../application/cartography/star-map.port";
+import { JUMP_GRAPH_SOURCE_TOKEN } from "../application/cartography/star-map.port";
 import { SyncAnsiblexUseCase } from "../application/cartography/sync-ansiblex.usecase";
 import type { AccountSessionBinding } from "../application/identity/add-character-intent.port";
 import type { EsiAccessToken } from "../application/identity/esi-token.usecase";
@@ -27,10 +27,10 @@ export function createLocalAccountAnsiblex(
   sessions: SqliteAccountAuthRepository,
   serialize = false,
 ) {
-  const graph = container.resolve(JUMP_GRAPH_TOKEN);
+  const graphs = container.resolve(JUMP_GRAPH_SOURCE_TOKEN);
   const source = container.resolve(ANSIBLEX_SOURCE_TOKEN);
   const repository = new SqliteJumpBridgeSetRepository(db);
-  const read = new JumpBridgeController(new JumpBridgesUseCase(repository, graph));
+  const read = new JumpBridgeController(new JumpBridgesUseCase(repository, graphs));
 
   const running = new Set<CharacterId>();
 
@@ -62,8 +62,8 @@ export function createLocalAccountAnsiblex(
       },
       delete: () => Promise.reject(new Error("Ansiblex fixture delete is disabled.")),
     };
-    const bridges = new JumpBridgesUseCase(scoped, graph);
-    return new JumpBridgeController(bridges, new SyncAnsiblexUseCase(source, bridges, graph));
+    const bridges = new JumpBridgesUseCase(scoped, graphs);
+    return new JumpBridgeController(bridges, new SyncAnsiblexUseCase(source, bridges, graphs));
   }
 
   return {

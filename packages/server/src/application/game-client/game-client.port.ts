@@ -22,7 +22,7 @@ export interface GameClient {
 
 /** The systems a command may name. */
 export interface KnownTargets {
-  has(systemId: SystemId): boolean;
+  has(systemId: SystemId): Promise<boolean>;
 }
 
 export const GAME_CLIENT_TOKEN = createToken<GameClient>("gameClient.GameClient");

@@ -7,6 +7,7 @@ import {
   ESI_SCOPE_READ_ONLINE,
   ESI_SCOPE_WRITE_WAYPOINT,
   type GameClient,
+  type KnownTargets,
 } from "./game-client.port";
 
 const jita = toSystemId(30000142);
@@ -23,8 +24,9 @@ function setup() {
     openInformation: vi.fn<GameClient["openInformation"]>(() => Promise.resolve()),
     isOnline: vi.fn<GameClient["isOnline"]>(() => Promise.resolve(false)),
   };
-  const useCase = new ControlGameClientUseCase(game, { has: (id) => id === jita });
-  return { game, useCase };
+  const targets = { has: vi.fn<KnownTargets["has"]>((id) => Promise.resolve(id === jita)) };
+  const useCase = new ControlGameClientUseCase(game, targets);
+  return { game, targets, useCase };
 }
 
 describe("ControlGameClientUseCase", () => {
@@ -55,12 +57,13 @@ describe("ControlGameClientUseCase", () => {
     expect(game.openInformation).not.toHaveBeenCalled();
   });
 
-  it("tells whether the character is online only with the scope", async () => {
-    const { game, useCase } = setup();
+  it("tells whether the character is online only with the scope, without asking for the systems", async () => {
+    const { game, targets, useCase } = setup();
 
     expect(await useCase.isOnline(auth())).toBeNull();
     expect(await useCase.isOnline(null)).toBeNull();
     expect(game.isOnline).not.toHaveBeenCalled();
     expect(await useCase.isOnline(auth(ESI_SCOPE_READ_ONLINE))).toBe(false);
+    expect(targets.has).not.toHaveBeenCalled();
   });
 });

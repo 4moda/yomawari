@@ -42,7 +42,7 @@
 
 - 中身が前と同じなら書きません。形が違う、空である、件数が前より 1 割以上減った（`activity` を除く）ときは、書かずに失敗します。失敗したら前のファイルを残し、次の回を待ちます。
 - 予約同時実行数は 1 です。時刻が重なったジョブは、最長 15 分待って順に動きます。
-- API は起動時に `universe.json` を、Ansiblex の同期のときに `sovereignty.json` を S3 から読みます。Feed は回ごとに `ships.json` を読みます。2 秒以内に読めなければ、同梱のファイル（主権は ESI）を使い、警告 `event=static_data_fallback` を 1 行残します。
+- API は、星図を使う処理（Ansiblex の同期・登録、ゲームへの目的地の設定など）で初めて `universe.json` を S3 から読み、同じ Lambda の中で使い回します。`sovereignty.json` は Ansiblex の同期のときに読みます。Feed は回ごとに `ships.json` を読みます。2 秒以内に読めなければ、同梱のファイル（主権は ESI）を使い、警告 `event=static_data_fallback` を 1 行残します。
 - 配備は、まだない `/data/` のファイルだけを置きます。形を変えるときの決まりは [ADR 0007](../adr/0007-one-universe-file.md) にあります。
 
 ## ファイルと再接続

@@ -97,7 +97,7 @@ export interface LocalOnlineRosterDeps {
     characterId: CharacterId,
   ) => Promise<EsiAccessToken | null>;
   readonly hasRequiredScopes: (scopes: readonly string[]) => boolean;
-  readonly hasMarkerSystem: (systemId: SystemId) => boolean;
+  readonly hasMarkerSystem: (systemId: SystemId) => Promise<boolean>;
   readonly readEvidence?: (
     characterId: CharacterId,
   ) => Promise<CharacterAnsiblexEvidence | undefined>;
@@ -254,7 +254,7 @@ export function createLocalAccountSession(
             if (online !== true) return null;
             if (!(await accountStillLive())) return null;
             const point = await rosterDeps.readLocation(token);
-            if (point.status !== "located" || !rosterDeps.hasMarkerSystem(point.systemId))
+            if (point.status !== "located" || !(await rosterDeps.hasMarkerSystem(point.systemId)))
               return null;
             const characterName = await store.memberName(before.accountId, characterId);
             const owned = await grants.metadata(key);

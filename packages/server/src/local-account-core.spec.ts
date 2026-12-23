@@ -33,7 +33,7 @@ import {
   type AnsiblexSource,
 } from "./application/cartography/ansiblex-source.port";
 import { ESI_SCOPE_READ_ONLINE, type GameClient } from "./application/game-client/game-client.port";
-import { JUMP_GRAPH_TOKEN } from "./application/cartography/star-map.port";
+import { JUMP_GRAPH_SOURCE_TOKEN } from "./application/cartography/star-map.port";
 import { EVE_SSO_TOKEN, type EveSso } from "./application/identity/eve-sso.port";
 import { HISTORY_INTERVAL_MS } from "./application/activity/killmail-files.port";
 import type { FeedPosition } from "./application/activity/killmail-feed.port";
@@ -149,7 +149,7 @@ function fixture(db: DatabaseSync, rosterOnline = false) {
     ),
     [],
   );
-  container.register(JUMP_GRAPH_TOKEN, { useValue: graph });
+  container.register(JUMP_GRAPH_SOURCE_TOKEN, { useValue: { load: () => Promise.resolve(graph) } });
   container.register(ANSIBLEX_SOURCE_TOKEN, {
     useValue: {
       find(character, token) {

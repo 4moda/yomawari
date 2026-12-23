@@ -175,7 +175,7 @@ const options = {
   ...(rosterEnabled && !switchEnabled ? { experimentalAccountRoster: true as const } : {}),
   ...(ordinaryAccountEnabled ? { ordinaryLocalAccount: true as const } : {}),
 };
-const container = createApiContainer(map, options);
+const container = createApiContainer({ load: () => Promise.resolve(map.graph) }, options);
 const feedState = new R2z2StateRepository(":memory:");
 registerLocalFeed(container, feedState);
 if (latestSnapshotEnabled) seedLatestSnapshot(feedState);
