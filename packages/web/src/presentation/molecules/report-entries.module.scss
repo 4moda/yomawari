@@ -2,18 +2,22 @@
 .intel,
 .kills {
   container: participants / inline-size;
+
+  // With room for it, the ships and the pilots of all rows line up, in every system: most ship
+  // names fit in the column, and a longer one moves only its own pilot. The first column is the
+  // two pictures of a row (report-image.module.scss).
+  > * {
+    @container participants (min-width: 480px) {
+      --first-column: 43px;
+      --ship-column: 12rem;
+    }
+  }
 }
 
 .list {
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.groups {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
 }
 
 // It has only the room the ticker leaves, and so much of it that "No visual" stays in sight.

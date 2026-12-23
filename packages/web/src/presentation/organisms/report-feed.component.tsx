@@ -172,7 +172,15 @@ export const ReportFeed = memo(function ReportFeed({
       {explainPersonalization &&
         loaded &&
         !personalized &&
-        note(t(state.contactsMissing ? "report.contactsMissing" : "feed.loggedOut"))}
+        note(
+          t(
+            state.contactsLoading
+              ? "report.contactsLoading"
+              : state.contactsMissing
+                ? "report.contactsMissing"
+                : "feed.loggedOut",
+          ),
+        )}
       {distances === null && note(t(noGates ? "feed.noGates" : "feed.noLocation"))}
       {entries.length < total && note(t("feed.showing", { shown: entries.length, total }))}
       {systems === null ? (

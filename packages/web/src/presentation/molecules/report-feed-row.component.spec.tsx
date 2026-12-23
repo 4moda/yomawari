@@ -2,13 +2,21 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
 import type { FeedEntry } from "../../domain/report-feed.service";
 import { I18nProvider } from "../providers/i18n.provider";
+import type { KillRecord, ReportPilot } from "../../domain/report.value";
 import { ReportFeedRow } from "./report-feed-row.component";
 
 const system = { name: "Jita", securityStatus: 0.94, securityBand: "high" } as const;
 
 function show(jumps: number | null, fresh = false) {
   const onOpen = vi.fn();
-  const entry: FeedEntry = { systemId: 30000142, kills: [], intel: null, at: 0, jumps };
+  const entry: FeedEntry = {
+    systemId: 30000142,
+    kills: [],
+    intel: null,
+    enemies: null,
+    at: 0,
+    jumps,
+  };
   render(
     <ul>
       <ReportFeedRow entry={entry} system={system} fresh={fresh} onOpen={onOpen} />
@@ -33,6 +41,55 @@ describe("ReportFeedRow", () => {
     expect(row?.hasAttribute("data-fresh")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Show Jita on the map" }));
     expect(onOpen).toHaveBeenCalledWith(30000142);
+  });
+
+  it("follows a change of the enemies alone, as when one was seen elsewhere since", () => {
+    const pilot = (characterId: number, name: string): ReportPilot => ({
+      characterId,
+      name,
+      corporationId: null,
+      corporationName: null,
+      allianceId: null,
+      allianceName: null,
+      shipTypeId: 587,
+      shipGroupId: 25,
+      shipName: "Rifter",
+      link: null,
+      seenAt: 0,
+    });
+    const seen = [pilot(1, "Gone"), pilot(2, "Still here")];
+    const kill: KillRecord = {
+      killmailId: 7,
+      systemId: 30000142,
+      at: 0,
+      pod: null,
+      victim: { ...pilot(3, "Victim"), standing: "neutral" },
+      attackers: { at: 0, count: 2, friendlyCount: 0, ships: [], pilots: seen },
+    };
+    const onOpen = vi.fn();
+    const kills = [kill];
+    const row = (pilots: ReportPilot[]) => (
+      <ReportFeedRow
+        entry={{
+          systemId: 30000142,
+          kills,
+          intel: null,
+          enemies: { at: 0, count: pilots.length, ships: [], pilots },
+          at: 0,
+          jumps: null,
+        }}
+        system={system}
+        fresh={false}
+        onOpen={onOpen}
+      />
+    );
+    const view = render(row(seen), { wrapper: I18nProvider });
+    expect(view.container.textContent).toContain("Gone");
+
+    view.rerender(row(seen.slice(1)));
+
+    expect(view.container.textContent).not.toContain("Gone");
+    expect(view.container.textContent).toContain("Still here");
   });
 
   it("shows no jumps while they are unknown, and marks a new report", () => {

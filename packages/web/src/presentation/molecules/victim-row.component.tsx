@@ -13,7 +13,7 @@ import styles from "./victim-row.module.scss";
 
 interface VictimRowProps {
   kill: KillRecord;
-  /** Who did it, where no rows above say so: "by NPCs". */
+  /** What the rows above do not say of who did it: "by NPCs". */
   by?: ReactNode;
 }
 
@@ -32,21 +32,25 @@ export function VictimRow({ kill: { killmailId, victim, pod, at }, by }: VictimR
   const groups = [victim.corporationName, victim.allianceName].filter((name) => !!name);
 
   return (
-    <li className={styles.result}>
+    <div className={styles.result}>
       <span className={styles.what}>
         <span className={styles.lost}>
-          <Text as="span" size="small">
-            <ZkillLink kind="kill" id={killmailId} label={killLink}>
-              <KillLabel standing={victim.standing} />
-            </ZkillLink>
-          </Text>
-          <ShipClassIcon shipClass={shipClass(victim.shipGroupId, victim.shipTypeId)} />
-          <Text as="span" size="small" oneLine title={shipName}>
-            <ZkillLink kind="ship" id={victim.shipTypeId} name={shipName}>
-              {shipName}
-            </ZkillLink>
-          </Text>
-          {pod && <PodMarker pod={pod} />}
+          <span className={styles.label}>
+            <Text as="span" size="small">
+              <ZkillLink kind="kill" id={killmailId} label={killLink}>
+                <KillLabel standing={victim.standing} />
+              </ZkillLink>
+            </Text>
+          </span>
+          <span className={styles.ship}>
+            <ShipClassIcon shipClass={shipClass(victim.shipGroupId, victim.shipTypeId)} />
+            <Text as="span" size="small" oneLine title={shipName}>
+              <ZkillLink kind="ship" id={victim.shipTypeId} name={shipName}>
+                {shipName}
+              </ZkillLink>
+            </Text>
+            {pod && <PodMarker pod={pod} />}
+          </span>
           <Text
             as="span"
             size="small"
@@ -67,6 +71,6 @@ export function VictimRow({ kill: { killmailId, victim, pod, at }, by }: VictimR
       <Text as="span" size="small" tone="muted">
         <Age at={at} />
       </Text>
-    </li>
+    </div>
   );
 }

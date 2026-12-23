@@ -74,14 +74,11 @@ export function assembleRecentKillsDto(
       attackers: toPlayers(attackers),
       losses: { ...toPlayers(losses), latestAt: losses.latestAt?.toISOString() ?? null },
     })),
-    records: assembled.records.map(({ attackers: { playerIds, ...attackers }, ...record }) => ({
+    records: assembled.records.map(({ attackers, ...record }) => ({
       ...record,
       occurredAt: record.occurredAt.toISOString(),
       pod: toPod(record.pod),
       attackers,
-      // The capped display pilots keep their original ordering. Delimit numeric IDs so
-      // multiple-digit identifiers cannot collide, and keep multiplicity as in the tally.
-      attackerIdentity: [...playerIds].sort((a, b) => a - b).join(","),
     })),
     truncated: assembled.truncated,
     recordsTruncated: assembled.recordsTruncated,
