@@ -138,16 +138,17 @@ describe("SystemDock", () => {
   });
 
   it.each([
-    [true, "Could not read your contacts: friends may show as enemies."],
-    [false, "Logged out: friends are not told apart."],
-  ])("says that friends are not told apart (logged in: %s)", async (loggedIn, note) => {
+    [true, false, "Could not read your contacts: friends may show as enemies."],
+    [true, true, "Loading your contacts: friends may show as enemies until then."],
+    [false, false, "Logged out: friends are not told apart."],
+  ])("says why friends are not told apart (%s, %s)", async (loggedIn, contactsLoading, note) => {
     const api = fakeApi();
     const value = (await api.systemKills(jita.id)) as { value: SystemKillsResponse };
     api.systemKills.mockResolvedValue({
       kind: "ok",
       value: { ...value.value, personalized: false },
     });
-    show(api, { loggedIn });
+    show(api, { loggedIn, contactsLoading });
 
     expect(await screen.findByText(note)).toBeTruthy();
   });

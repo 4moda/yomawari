@@ -33,6 +33,8 @@ export class LocalStandingClient {
   private expiry: ReturnType<typeof setTimeout> | undefined;
   private retry: ReturnType<typeof setTimeout> | undefined;
   private revision = 0;
+  /** The first read since the login is still to end. */
+  private first = true;
   private readonly listeners = new Set<() => void>();
 
   constructor(private readonly fetchFn: typeof fetch = (...args) => fetch(...args)) {}
@@ -42,6 +44,7 @@ export class LocalStandingClient {
     this.characterId = characterId;
     this.createdAt = createdAt;
     this.cached = null;
+    this.first = true;
     this.detach();
   }
 
@@ -115,6 +118,11 @@ export class LocalStandingClient {
     return this.characterId === null ? null : this.read(this.characterId);
   }
 
+  /** Whether nothing was read yet only because the first read has not ended. */
+  loading(): boolean {
+    return this.first;
+  }
+
   private async load(proof: VerifiedKillmailSession, attempt = 0): Promise<void> {
     const request = new AbortController();
     this.pending = request;
@@ -131,6 +139,7 @@ export class LocalStandingClient {
     const value = await loadViewerStandingFor(fetchVerified, proof.characterId, signal);
     if (this.pending !== request || this.proof !== proof || request.signal.aborted) return;
     this.pending = null;
+    this.first = false;
     if (failure.unauthorized) {
       this.cached = null;
       this.detach();

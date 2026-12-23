@@ -153,35 +153,6 @@ export interface KillRecord {
     readonly friendlyCount: number;
     readonly ships: readonly (ReportShipCount & { readonly friendlyCount: number })[];
   };
-  /** Browser-local grouping identity from the uncapped known attackers, not for display. */
-  readonly attackerIdentity?: string;
-}
-
-/** Groups the same known attackers and ship counts; legacy projections use the displayed pilots. */
-export function attackersKey({
-  attackerIdentity,
-  attackers: { count, ships, pilots },
-}: KillRecord): string {
-  return JSON.stringify([
-    count,
-    ships.map((ship) => `${String(ship.shipTypeId ?? ship.shipName)}:${String(ship.count)}`).sort(),
-    attackerIdentity ?? pilots.map(({ characterId, name }) => String(characterId ?? name)).sort(),
-  ]);
-}
-
-/**
- * The kills, those by the very same attackers together (a fight's losses to one gang), each group
- * and each kill in it in the order given.
- */
-export function byAttackers(kills: readonly KillRecord[]): KillRecord[][] {
-  const groups = new Map<string, KillRecord[]>();
-  for (const kill of kills) {
-    const key = attackersKey(kill);
-    const group = groups.get(key);
-    if (group) group.push(kill);
-    else groups.set(key, [kill]);
-  }
-  return [...groups.values()];
 }
 
 /** How new a sighting is: what the marker's movement and strength say. */

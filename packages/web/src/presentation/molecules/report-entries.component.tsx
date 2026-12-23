@@ -2,18 +2,20 @@ import type { IntelNoteDto } from "@yomawari/shared/intel";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { IntelHullEstimator } from "../../application/intel-hull-evidence.usecase";
-import { namedInKills, reportRows, shipKey, unlisted } from "../../domain/report-rows.service";
 import {
-  attackersKey,
-  byAttackers,
-  type IntelSighting,
-  type KillRecord,
-} from "../../domain/report.value";
+  enemiesAbove,
+  namedInKills,
+  reportRows,
+  shipKey,
+  unlisted,
+} from "../../domain/report-rows.service";
+import type { IntelSighting, KillRecord, Sighting } from "../../domain/report.value";
 import { Age } from "../atoms/age.component";
 import { Tag } from "../atoms/tag.component";
 import { TextButton } from "../atoms/text-button.component";
 import { Text } from "../atoms/text.component";
-import { KillGroup } from "./kill-group.component";
+import { AttackerList } from "./attacker-list.component";
+import { KillLine } from "./kill-line.component";
 import { ParticipantRow } from "./participant-row.component";
 import styles from "./report-entries.module.scss";
 
@@ -35,6 +37,8 @@ const NOTES = {
 
 interface ReportEntriesProps {
   intel: IntelSighting | null | undefined;
+  /** The enemies last seen there by killmails, each once. */
+  enemies: Sighting | null | undefined;
   /** The newest first. */
   kills: readonly KillRecord[];
   /** The most kills shown; the rest are counted. */
@@ -49,12 +53,13 @@ interface ReportEntriesProps {
 }
 
 /**
- * What is known of one system: its kills and what intel said, which is a sighting and not a kill,
- * the newer first, all in the same rows. A pilot whom a kill names has no intel row. The items
+ * What is known of one system: its enemies, each once, with a line for each kill below them, and
+ * what intel said, which is a sighting and not a kill; the newer first, all in the same rows. A pilot whom a kill names has no intel row. The items
  * are siblings, laid out by the parent.
  */
 export function ReportEntries({
   intel,
+  enemies: present,
   kills,
   limit,
   gateName,
@@ -67,11 +72,13 @@ export function ReportEntries({
   const hidden = Math.max(0, kills.length - limit);
   const shownKills = expanded ? kills : kills.slice(0, limit);
 
+  const enemies = enemiesAbove(present, kills);
+
   const sighting = () => {
     if (!intel) return null;
     // A killmail is surer than intel: a pilot whom a kill here names has no intel row, however
     // new. One whom the card does not name stays, or the name would be nowhere.
-    const inKills = namedInKills(shownKills);
+    const inKills = namedInKills(kills.length === 0 ? null : enemies, shownKills);
     const all = reportRows(intel);
     const told = all.filter(
       (row) =>
@@ -190,14 +197,10 @@ export function ReportEntries({
   const killList = () =>
     kills.length === 0 ? null : (
       <div key="kills" className={styles.kills}>
-        <ul className={`${styles.list ?? ""} ${styles.groups ?? ""}`}>
-          {byAttackers(shownKills).map((group) => (
-            // Keyed by who did it, not by a kill: an opened line stays open while kills come and go.
-            <KillGroup
-              key={group[0] && attackersKey(group[0])}
-              kills={group}
-              expandable={expandable}
-            />
+        {enemies !== null && <AttackerList attackers={enemies} />}
+        <ul className={styles.list}>
+          {shownKills.map((kill) => (
+            <KillLine key={kill.killmailId} kill={kill} expandable={expandable} />
           ))}
         </ul>
         {hidden > 0 && (

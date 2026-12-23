@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  byAttackers,
-  type KillRecord,
   ageMinutes,
   currentReports,
   enemySighting,
@@ -99,63 +97,6 @@ describe("intel in a report", () => {
   it("goes when it is as old as a report stays", () => {
     expect(currentReports([withIntel(null)], NOW, 10)).toHaveLength(1);
     expect(currentReports([withIntel(null)], NOW, 2)).toEqual([]);
-  });
-});
-
-describe("byAttackers", () => {
-  const kill = (killmailId: number, ...pilots: number[]): KillRecord => ({
-    killmailId,
-    systemId: 30000142,
-    at: 0,
-    pod: null,
-    victim: {} as KillRecord["victim"],
-    attackers: {
-      at: 0,
-      count: pilots.length,
-      friendlyCount: 0,
-      ships: [],
-      pilots: pilots.map((characterId) => ({ characterId }) as KillRecord["victim"]),
-    },
-  });
-
-  it("puts the kills of the same attackers together, in the order given", () => {
-    const groups = byAttackers([kill(1, 7, 8), kill(2, 9), kill(3, 8, 7), kill(4)]);
-
-    expect(groups.map((group) => group.map(({ killmailId }) => killmailId))).toEqual([
-      [1, 3],
-      [2],
-      [4],
-    ]);
-  });
-  it("compares complete identities while still separating ship counts and legacy records", () => {
-    const complete = (
-      id: number,
-      attackerIdentity: string,
-      pilots: readonly number[],
-      shipTypeId = 629,
-    ): KillRecord => {
-      const shown = kill(id, ...pilots);
-      return {
-        ...shown,
-        attackerIdentity,
-        attackers: {
-          ...shown.attackers,
-          count: 6,
-          ships: [{ shipTypeId, shipGroupId: 26, shipName: null, count: 6, friendlyCount: 0 }],
-        },
-      };
-    };
-    const first = complete(1, "1,2,3,4,5,6", [1, 2, 3, 4, 5]);
-    const same = complete(2, "1,2,3,4,5,6", [6, 1, 2, 3, 4]);
-    const different = complete(3, "1,2,3,4,5,7", [1, 2, 3, 4, 5]);
-    const otherShips = complete(4, "1,2,3,4,5,6", [1, 2, 3, 4, 5], 587);
-    const incomplete: KillRecord = { ...kill(5, 1, 2, 3, 4, 5), attackers: first.attackers };
-    expect(byAttackers([first, same, different, otherShips, incomplete])).toEqual([
-      [first, same],
-      [different],
-      [otherShips],
-      [incomplete],
-    ]);
   });
 });
 

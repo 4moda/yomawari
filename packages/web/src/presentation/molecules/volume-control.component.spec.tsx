@@ -38,11 +38,11 @@ describe("VolumeControl", () => {
     expect(sound.tryOut).toHaveBeenCalledOnce();
   });
 
-  it("only unlocks while the browser holds the sound back", () => {
+  it("lets one be heard, and does not mute, while the browser holds the sound back", () => {
     const { sound, onChange } = show(true, true);
 
     fireEvent.click(screen.getByRole("button", { name: "Sound off — click to enable" }));
-    expect(sound.unlock).toHaveBeenCalledOnce();
+    expect(sound.tryOut).toHaveBeenCalledOnce();
     expect(onChange).not.toHaveBeenCalled();
   });
 
