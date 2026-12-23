@@ -17,7 +17,7 @@
 | 選んだ星系 | （web の画面の状態） | 地図で輪で示す星系（なければ、なし）。クリック、検索、一覧の行、現在地の追跡で変わる。J-space の星系は地図にないので、知らせを出して選びを外す |
 | 星系の検索 | `searchSystems` / `SystemMatch` | 名前の一部から星系を探すこと（前方一致を先、途中の一致を後）と、その結果の1件。決まりは contexts.md |
 | セキュリティ帯 | `SecurityBand` | 地図の色を決める high / low / null / wormhole の区分。決まりは contexts.md |
-| 現在地 | `PlayerLocation` | ログイン中のキャラクターの星系と、取得元・観測時刻。Local のログの移動を優先し、使えない間は ESI に聞く。敵の警告音は Local を使えるときだけ（ADR 0026）。決まりは contexts.md |
+| 現在地 | `PlayerLocation` | ログイン中のキャラクターの星系と、取得元・観測時刻。Local のログの移動を優先し、使えない間は ESI に聞く（ADR 0026）。決まりは contexts.md |
 | スタンディング | `Standing` | 相手への評価（−10〜+10 の有限の数） |
 | 関係 | `Relation` | スタンディングから決める味方（friendly、0 より大きい）・中立（neutral、0）・敵（hostile、0 より小さい） |
 | 連絡先 | `ContactList` | 出どころ（個人・コーポ・アライアンス）ごとの、相手とスタンディングの一覧。決まりは contexts.md |
