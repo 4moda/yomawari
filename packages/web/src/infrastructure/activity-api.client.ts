@@ -9,6 +9,7 @@ import { isApiErrorResponse } from "@yomawari/shared/api-error";
 import type { ReportMinutes } from "@yomawari/shared/settings";
 import { z } from "zod";
 import type { AuthApiClient } from "./auth-api.client";
+import { DATA_FILE_KEEP_MS, keepAnswer } from "./kept-answer.client";
 import { subscribeKillReports } from "./killmail-connection.client";
 import { loadRecentKills } from "./recent-kills.client";
 import { type LocalStandingClient, NEUTRAL_STANDING } from "./local-standing.client";
@@ -34,15 +35,18 @@ const activityFileSchema: z.ZodType<ActivityFile> = z.object({
 
 /** The activity API over HTTP, on the same origin. */
 export class ActivityApiClient implements ActivityApi {
+  /** One file for every system, so selecting another system does not load it again. */
+  readonly systems = keepAnswer<ApiResult<ActivityFile>>(
+    () => this.get(ACTIVITY_FILE_PATH, activityFileSchema),
+    DATA_FILE_KEEP_MS,
+    ({ kind }) => kind === "ok",
+  );
+
   constructor(
     private readonly fetchFn: typeof fetch = (...args) => fetch(...args),
     private readonly standings?: LocalStandingClient,
     private readonly takeInitialStream?: AuthApiClient["takeInitialStream"],
   ) {}
-
-  systems(): Promise<ApiResult<ActivityFile>> {
-    return this.get(ACTIVITY_FILE_PATH, activityFileSchema);
-  }
 
   recentKills(minutes: ReportMinutes): Promise<ApiResult<BrowserRecentKills>> {
     return loadRecentKills(this.fetchFn, minutes);
