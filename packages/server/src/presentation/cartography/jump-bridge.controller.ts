@@ -23,6 +23,7 @@ import {
 } from "@yomawari/shared/domain/cartography/connection.value";
 import {
   DuplicateJumpBridgeError,
+  isAnsiblexSyncDue,
   WormholeJumpBridgeError,
 } from "@yomawari/shared/domain/cartography/jump-bridge-set.entity";
 import { UnknownSystemError } from "@yomawari/shared/domain/cartography/jump-graph.service";
@@ -41,9 +42,12 @@ export class JumpBridgeController {
     private readonly ansiblex: SyncAnsiblexUseCase | null = null,
   ) {}
 
-  async get(characterId: CharacterId): Promise<JumpBridgesResponse> {
-    const bridges = await this.jumpBridges.getForCharacter(characterId);
-    return toResponse(bridges);
+  async get(
+    characterId: CharacterId,
+    nowMs: () => number = Date.now,
+  ): Promise<JumpBridgesResponse> {
+    const set = await this.jumpBridges.getForCharacter(characterId);
+    return { ...toResponse(set.bridges), syncDue: isAnsiblexSyncDue(set, nowMs()) };
   }
 
   async sync(

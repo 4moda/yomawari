@@ -231,18 +231,19 @@ test("opening #/settings while logged out shows the login screen", async ({ page
   await expect(page.getByRole("button", { name: "Save settings" })).toHaveCount(0);
 });
 
-test("the map automatically refreshes Ansiblex once and keeps saved links on ESI failure", async ({
+test("the map syncs Ansiblex once only when due and keeps saved links on ESI failure", async ({
   page,
 }) => {
   const layer = page.locator('[data-map-layer="ansiblex"]');
   let bridges = [{ from: 30000142, to: 30000144, kind: "jumpBridge" }];
+  let syncDue = false;
   let syncs = 0;
   let release = () => {};
   const pending = new Promise<void>((resolve) => {
     release = resolve;
   });
   await page.route("**/api/v1/characters/*/jump-bridges", (route) =>
-    route.fulfill({ json: { bridges } }),
+    route.fulfill({ json: { bridges, syncDue } }),
   );
   const syncPath = "**/api/v1/characters/*/jump-bridges/sync";
   await page.route(syncPath, async (route) => {
@@ -262,6 +263,12 @@ test("the map automatically refreshes Ansiblex once and keeps saved links on ESI
   await page.goto("/");
   await expect(layer).toHaveAttribute("d", /^M/);
   const initial = await layer.getAttribute("d");
+  await page.waitForLoadState("networkidle");
+  expect(syncs).toBe(0);
+
+  syncDue = true;
+  await page.reload();
+  await expect(layer).toHaveAttribute("d", initial ?? "");
   await expect.poll(() => syncs).toBe(1);
   release();
   await expect.poll(() => layer.getAttribute("d")).not.toBe(initial);
