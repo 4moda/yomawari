@@ -1,4 +1,4 @@
-import type { IntelSighting, KillRecord, Report } from "./report.value";
+import type { IntelSighting, KillRecord, Report, Sighting } from "./report.value";
 
 /**
  * The feed (docs/domain/contexts.md): for each system, its kills and what intel said, as a
@@ -26,6 +26,8 @@ export interface FeedEntry {
   /** The newest first. */
   readonly kills: readonly KillRecord[];
   readonly intel: IntelSighting | null;
+  /** The enemies last seen there by killmails, each once. */
+  readonly enemies: Sighting | null;
   /** When the newest thing in the entry was seen. */
   readonly at: number;
   /** Jumps from where the character is; null when that is not known, or there is no way. */
@@ -59,12 +61,13 @@ export function feedEntries(
     for (const { systemId, intel } of reports) if (intel) of(systemId).intel = intel;
   }
 
+  const enemies = new Map(reports.map((report) => [report.systemId, report.enemies]));
   const entries = [...systems].flatMap(([systemId, { kills, intel }]): FeedEntry[] => {
     if (!isKnown(systemId)) return [];
     const jumps = distances?.get(systemId) ?? null;
     if (distances !== null && maxJumps !== null && (jumps === null || jumps > maxJumps)) return [];
     const at = Math.max(kills[0]?.at ?? 0, intel?.at ?? 0);
-    return [{ systemId, kills, intel, at, jumps }];
+    return [{ systemId, kills, intel, enemies: enemies.get(systemId) ?? null, at, jumps }];
   });
   const newest = (a: FeedEntry, b: FeedEntry) => b.at - a.at;
   // A system with no way to it is farther than any with one.

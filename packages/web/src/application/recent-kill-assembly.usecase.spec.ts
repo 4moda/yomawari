@@ -88,7 +88,6 @@ describe("assembleRecentKillsDto", () => {
     expect(assembled.records).toHaveLength(1);
     expect(assembled.records[0]).toMatchObject({
       killmailId: 100,
-      attackerIdentity: "20",
       occurredAt: "2026-12-12T11:48:00.000Z",
       pod: { killmailId: 101, occurredAt: "2026-12-12T11:51:00.000Z", totalValue: 1_000_000 },
       victim: { characterId: 10, name: "Victim Pilot", ticker: "VALL", standing: "neutral" },
@@ -142,50 +141,16 @@ describe("assembleRecentKillsDto", () => {
       neutralViewer,
     );
     expect(
-      assembled.records.map(({ killmailId, attackerIdentity, attackers }) => ({
+      assembled.records.map(({ killmailId, attackers }) => ({
         killmailId,
-        attackerIdentity,
         count: attackers.playerCount,
         listed: attackers.pilots.map(({ characterId }) => characterId),
       })),
     ).toEqual([
-      { killmailId: 104, attackerIdentity: "1,2,3,4,5,6", count: 6, listed: [1, 2, 3, 4, 5] },
-      { killmailId: 103, attackerIdentity: "1,2,3,4,5,6", count: 6, listed: [6, 1, 2, 3, 4] },
-      { killmailId: 102, attackerIdentity: "1,2,3,4,5,7", count: 6, listed: [1, 2, 3, 4, 5] },
-      { killmailId: 101, attackerIdentity: "", count: 0, listed: [] },
-    ]);
-    expect(assembled.records[0]?.attackers).not.toHaveProperty("playerIds");
-  });
-
-  it("keeps multi-digit IDs and duplicate counts distinct without ambiguous concatenation", () => {
-    const occurredAt = "2026-12-12T11:55:00.000Z";
-    const victim = participant(100, 587, 25);
-    const entries = [
-      [1, 23],
-      [3, 12],
-      [1, 1, 2],
-      [1, 2, 2],
-    ].map((ids, index) =>
-      kill(
-        100 - index,
-        index,
-        occurredAt,
-        victim,
-        ids.map((id) => participant(id, 629, 26)),
-      ),
-    );
-    const result = assembleRecentKillsDto(
-      entries,
-      {},
-      {},
-      new Date("2026-12-12T11:50:00.000Z"),
-      neutralViewer,
-    );
-    expect(result.records.map(({ attackerIdentity }) => attackerIdentity)).toEqual([
-      "1,23",
-      "3,12",
-      "1,1,2",
-      "1,2,2",
+      { killmailId: 104, count: 6, listed: [1, 2, 3, 4, 5] },
+      { killmailId: 103, count: 6, listed: [6, 1, 2, 3, 4] },
+      { killmailId: 102, count: 6, listed: [1, 2, 3, 4, 5] },
+      { killmailId: 101, count: 0, listed: [] },
     ]);
   });
 });

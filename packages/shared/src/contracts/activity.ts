@@ -138,6 +138,8 @@ export interface RecentPilotDto {
   readonly shipTypeId: number | null;
   readonly shipGroupId: number | null;
   readonly shipName: string | null;
+  /** Of their alliance, else their corporation; null while not known. */
+  readonly ticker: string | null;
   /** The kill of this latest appearance: `https://zkillboard.com/kill/<killmailId>/`. */
   readonly killmailId: number;
   /** When it happened, UTC ISO 8601. */

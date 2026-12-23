@@ -19,6 +19,7 @@ const pilot = (characterId: number, lastSeenAt: string, friendly = false): Recen
   shipTypeId: 22456,
   shipGroupId: 541,
   shipName: "Sabre",
+  ticker: null,
   killmailId: 1000 + characterId,
   lastSeenAt,
   friendly,

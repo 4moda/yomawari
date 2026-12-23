@@ -66,6 +66,8 @@ export interface Pilot {
   readonly shipTypeId: number | null;
   readonly shipGroupId: number | null;
   readonly shipName: string | null;
+  /** Of their alliance, else their corporation; null while not known. */
+  readonly ticker: string | null;
   /** The kill of the latest appearance. */
   readonly killmailId: number;
   readonly lastSeenAt: Date;
@@ -138,8 +140,6 @@ export interface KillRecord {
   readonly attackers: {
     /** 0 when only NPCs did it. */
     readonly playerCount: number;
-    /** All player identities after pod merge, not just the ones in the bounded display list. */
-    readonly playerIds: readonly number[];
     readonly ships: readonly ShipTally[];
     /** How many of them are the viewer or their friends. */
     readonly friendlyCount: number;
@@ -288,6 +288,7 @@ export function materializeRecentKills(
       allianceName: nameOf(player.allianceId),
       shipGroupId: shipGroupOf(player.shipTypeId),
       shipName: nameOf(player.shipTypeId),
+      ticker: tickerOf(player),
       lastSeenAt: seenAt,
       friendly: friendly.has(player.characterId),
     });
@@ -325,7 +326,6 @@ export function materializeRecentKills(
       victim: { ...participantOf(kill.victim), standing: standingOf(viewer, kill.victim) },
       attackers: {
         playerCount: players.length,
-        playerIds: players.map(({ characterId }) => characterId),
         ships: countByShip(
           players,
           new Set(players.filter(isRecordFriend).map(({ characterId }) => characterId)),

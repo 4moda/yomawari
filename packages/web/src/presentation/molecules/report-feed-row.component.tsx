@@ -60,6 +60,7 @@ function Row({ entry, system, systemNames, estimateIntelHull, fresh, onOpen }: R
       </div>
       <ReportEntries
         intel={intel}
+        enemies={entry.enemies}
         kills={kills}
         limit={ROW_KILLS}
         expandable
@@ -86,6 +87,7 @@ export const ReportFeedRow = memo(Row, (before, after) => {
     a.at === b.at &&
     a.jumps === b.jumps &&
     a.intel === b.intel &&
+    a.enemies === b.enemies &&
     a.kills.length === b.kills.length &&
     a.kills.every((kill, i) => kill === b.kills[i]) &&
     before.system === after.system &&

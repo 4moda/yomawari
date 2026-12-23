@@ -1,5 +1,5 @@
-// Every row in the feed and the cards. The pilot follows the ship at once, not in a column of its
-// own: its room is better used for long names. Nothing in a row wraps: what does not fit is cut
+// Every row in the feed and the cards. The pilot follows the ship at once, whose room is better used
+// for long names, unless there is room for columns (report-entries.module.scss). Nothing in a row wraps: what does not fit is cut
 // with an ellipsis, the ship only beyond half of the row.
 .row {
   display: grid;
@@ -50,7 +50,7 @@
   display: flex;
   gap: var(--space-2);
   align-items: center;
-  min-width: 0;
+  min-width: var(--ship-column, 0);
 
   svg {
     flex: none;

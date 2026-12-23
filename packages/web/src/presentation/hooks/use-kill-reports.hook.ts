@@ -129,7 +129,6 @@ function toRecord(record: BrowserKillRecord, toLocal: (time: string) => number):
     lossAtUtc: Date.parse(lastLoss),
     victim: { ...victim, link, seenAt: at },
     pod,
-    ...(record.attackerIdentity === undefined ? {} : { attackerIdentity: record.attackerIdentity }),
     attackers: {
       at,
       count: attackers.playerCount,
