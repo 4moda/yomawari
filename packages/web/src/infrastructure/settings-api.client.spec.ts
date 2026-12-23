@@ -12,6 +12,7 @@ const sample: SettingsDto = {
   reportMinutes: 15,
   alertJumps: 5,
   alertSound: true,
+  theme: "dark",
   locale: "en",
 };
 
@@ -32,6 +33,15 @@ describe("SettingsApiClient", () => {
     expect(await new SettingsApiClient(fetchFn).get(90000001)).toEqual({
       kind: "ok",
       value: emptyChannels,
+    });
+  });
+
+  it("reads the dark theme from a server that sends none", async () => {
+    const old = { ...sample, theme: undefined };
+
+    expect(await new SettingsApiClient(answering(200, old)).get(90000001)).toEqual({
+      kind: "ok",
+      value: { ...sample, theme: "dark" },
     });
   });
 
@@ -59,6 +69,7 @@ describe("SettingsApiClient", () => {
   });
 
   it.each([
+    ["an unknown theme", 200, { ...sample, theme: "blue" }],
     ["an unsupported locale", 200, { ...sample, locale: "ja" }],
     ["an out-of-range watchRange", 200, { ...sample, watchRange: 11 }],
     ["a non-integer watchRange", 200, { ...sample, watchRange: 2.5 }],

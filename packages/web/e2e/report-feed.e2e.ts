@@ -1,5 +1,6 @@
 import type { Page, WebSocketRoute } from "@playwright/test";
 import { expect, mockEventStream, test } from "./support/browser.fixture";
+import { expectLightScreenshot } from "./support/light-theme";
 import {
   ago,
   latestFile,
@@ -212,6 +213,7 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
     )
     .toBe(true);
   await expect(page).toHaveScreenshot("report-feed.png", { fullPage: true });
+  await expectLightScreenshot(page, "report-feed-light.png", { fullPage: true });
 
   // The line of friends opens to their rows by keyboard, without taking the map along.
   const line = feed.getByRole("button", { name: /by 3 friends/ });

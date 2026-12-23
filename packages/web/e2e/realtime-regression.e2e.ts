@@ -95,6 +95,7 @@ test("the served map and Feed receive live kills across an upstream reset and so
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       },
     }),
   );

@@ -196,6 +196,28 @@ describe("SitePage", () => {
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
   });
 
+  it("shows the theme of the settings", async () => {
+    vi.spyOn(settings, "get").mockResolvedValue({
+      kind: "ok",
+      value: {
+        intelChannels: [],
+        watchRange: 2,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+        theme: "light",
+      },
+    });
+    show();
+
+    await waitFor(() => {
+      expect(document.documentElement.dataset["theme"]).toBe("light");
+    });
+    delete document.documentElement.dataset["theme"];
+    localStorage.clear();
+  });
+
   it("goes back to the login after the saved data was deleted, and says so", async () => {
     vi.spyOn(settings, "get").mockResolvedValue({
       kind: "ok",
@@ -206,6 +228,7 @@ describe("SitePage", () => {
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       },
     });
     show({ ...auth, deleteSavedData: () => Promise.resolve({ kind: "ok", value: undefined }) });

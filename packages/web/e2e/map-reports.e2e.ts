@@ -1,4 +1,5 @@
 import { expect, mockEventStream, test } from "./support/browser.fixture";
+import { expectLightScreenshot } from "./support/light-theme";
 import { latestFile, nobody, report, side } from "./support/recent-kills";
 import { openSearch } from "./support/system-search";
 
@@ -56,6 +57,7 @@ test("the universe map marks enemies seen and enemy losses (server mocked)", asy
   await expect(map.getByText("3 pilots \u00b7 1:30")).toBeVisible();
   await expect(map.getByText("8 pilots \u00b7 6:30")).toBeVisible();
   await expect(page).toHaveScreenshot("universe-map-reports.png", { fullPage: true });
+  await expectLightScreenshot(page, "universe-map-reports-light.png", { fullPage: true });
 
   // A mouse resting on Jita's dot shows its card.
   const jita = await map.locator('[data-system="30000142"] circle[class*=ring]').boundingBox();

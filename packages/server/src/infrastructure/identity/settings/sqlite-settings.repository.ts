@@ -14,6 +14,7 @@ import {
   createSettings,
   defaultSettings,
   ALERT_JUMPS_DEFAULT,
+  DEFAULT_THEME,
   REPORT_MINUTES_DEFAULT,
   type Settings,
 } from "@yomawari/shared/domain/identity/settings.entity";
@@ -34,6 +35,7 @@ const bodySchema = z.object({
   reportMinutes: z.number().default(REPORT_MINUTES_DEFAULT),
   alertJumps: z.number().default(ALERT_JUMPS_DEFAULT),
   alertSound: z.boolean().default(true),
+  theme: z.string().default(DEFAULT_THEME),
 });
 
 /**
@@ -121,6 +123,7 @@ function bodyOf(settings: Omit<Settings, "ownerId">): string {
     reportMinutes: settings.reportMinutes,
     alertJumps: settings.alertJumps,
     alertSound: settings.alertSound,
+    theme: settings.theme,
   };
   return JSON.stringify(body);
 }

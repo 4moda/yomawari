@@ -64,6 +64,7 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
     reportMinutes: 10,
     alertJumps: 5,
     alertSound: true,
+    theme: "dark",
   };
   await page.route("**/api/v1/characters/*/settings", (route) => {
     if (route.request().method() === "PUT") {
@@ -135,6 +136,7 @@ test("the settings dialog edits and saves settings over the map (server mocked)"
     reportMinutes: 30,
     alertJumps: 5,
     alertSound: true,
+    theme: "dark",
   });
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("settings-reports.png");

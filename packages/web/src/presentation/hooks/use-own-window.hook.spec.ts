@@ -62,6 +62,22 @@ describe("useOwnWindow", () => {
     expect(styles).toMatch(/a \{\s*color: red;\s*\}/);
   });
 
+  it("follows the page's theme, also while the window is open", async () => {
+    document.documentElement.dataset["theme"] = "light";
+    const { window: own } = fakeWindow();
+    offerPictureInPicture(() => Promise.resolve(own));
+    const { result } = renderHook(() => useOwnWindow("Reports"));
+    await open(result);
+    expect(own.document.documentElement.dataset["theme"]).toBe("light");
+
+    document.documentElement.dataset["theme"] = "dark";
+
+    await vi.waitFor(() => {
+      expect(own.document.documentElement.dataset["theme"]).toBe("dark");
+    });
+    delete document.documentElement.dataset["theme"];
+  });
+
   it("opens a popup where there is no Picture-in-Picture", async () => {
     const { window: own } = fakeWindow();
     const popup = vi.spyOn(window, "open").mockReturnValue(own);

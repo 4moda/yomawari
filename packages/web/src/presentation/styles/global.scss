@@ -2,12 +2,12 @@
 // the scrollbars and the body reset.
 @use "sizes";
 @use "themes/dark";
+@use "themes/light";
 
 :root {
   @include dark.colors;
   @include sizes.sizes;
 
-  color-scheme: dark;
   background-color: var(--color-bg);
   color: var(--color-text);
 
@@ -16,6 +16,11 @@
 
   // Inherited, unlike the width below.
   scrollbar-color: var(--color-control) transparent;
+}
+
+// Chosen in the settings (use-theme.hook.ts); the landing page never sets it.
+:root[data-theme="light"] {
+  @include light.colors;
 }
 
 * {

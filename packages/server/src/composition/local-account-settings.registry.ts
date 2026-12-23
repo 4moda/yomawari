@@ -2,6 +2,7 @@ import { apiError, isApiErrorResponse } from "@yomawari/shared/api-error";
 import type { AccountId } from "@yomawari/shared/domain/identity/account.entity";
 import {
   createSettings,
+  DEFAULT_THEME,
   InvalidSettingsError,
 } from "@yomawari/shared/domain/identity/settings.entity";
 import {
@@ -44,9 +45,11 @@ export function localAccountSettings(
       const parsed = parseSettingsUpdateBody(body);
       if (isApiErrorResponse(parsed)) return { body: parsed, clearSession: false };
       try {
+        const ownerId = localAccountSettingsOwner(selected.accountId);
         const saved = createSettings({
           ...parsed,
-          ownerId: localAccountSettingsOwner(selected.accountId),
+          ownerId,
+          theme: parsed.theme ?? (await store.get(ownerId))?.theme ?? DEFAULT_THEME,
         });
         return {
           body: store.updateAccount(selected.accountId, saved) ? settingsDto(saved) : missing(),

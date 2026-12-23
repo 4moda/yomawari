@@ -272,6 +272,7 @@ describe("bootstrapApiLambda", () => {
       reportMinutes: 10,
       alertJumps: 5,
       alertSound: false,
+      theme: "dark",
     };
     const bridges = { bridges: [{ from: 30000142, to: 30000144 }] };
     const putInDev = (path: string, body: object) =>

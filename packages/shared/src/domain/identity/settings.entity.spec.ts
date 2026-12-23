@@ -24,6 +24,7 @@ function input(overrides: Partial<SettingsInput> = {}): SettingsInput {
     reportMinutes: 10,
     alertJumps: 5,
     alertSound: true,
+    theme: "dark",
     ...overrides,
   };
 }
@@ -38,6 +39,7 @@ describe("defaultSettings", () => {
       reportMinutes: 10,
       alertJumps: 5,
       alertSound: true,
+      theme: "dark",
     });
   });
 });
@@ -57,6 +59,7 @@ describe("createSettings", () => {
       reportMinutes: 10,
       alertJumps: 5,
       alertSound: true,
+      theme: "dark",
     });
     expect(settings).not.toHaveProperty("timezone");
     expect(Object.isFrozen(settings)).toBe(true);
@@ -104,6 +107,7 @@ describe("createSettings", () => {
     ["an alertJumps that is not a choice", { reportMinutes: 10, alertJumps: 4, alertSound: true }],
     ["unsupported locale", { locale: "ja", reportMinutes: 10, alertJumps: 5, alertSound: true }],
     ["empty locale", { locale: "" }],
+    ["an unknown theme", { theme: "blue" }],
   ])("rejects %s", (_, overrides) => {
     expect(() => createSettings(input(overrides))).toThrow(InvalidSettingsError);
   });

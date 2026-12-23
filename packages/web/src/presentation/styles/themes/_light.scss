@@ -1,0 +1,32 @@
+// Light theme: the same meanings as in _dark.scss, dark enough for text to have 4.5:1 and shapes 3:1.
+@mixin colors {
+  color-scheme: light;
+
+  --color-bg: #f6f8fa;
+  --color-surface: #fff;
+  --color-raised: #e8edf2;
+  --color-line: #d3dbe3;
+  --color-control: #75828f;
+  --color-text: #1a232c;
+  --color-text-muted: #55626f;
+  --color-accent: #1c6a99;
+  --color-accent-hover: #1a5d86;
+  --color-on-accent: #fff;
+  --color-danger: #b93838;
+  --color-danger-text: #a52c2c;
+  --color-warning: #855900;
+  --color-ok: #1f7a47;
+  --color-friend: #2f5fd0;
+  --color-tint-friend: rgb(47 95 208 / 10%);
+  --color-tint-danger: rgb(185 56 56 / 10%);
+  --color-tint-intel: rgb(224 122 31 / 14%);
+  --color-intel: #a34d00;
+  --color-backdrop: rgb(0 0 0 / 40%);
+  --color-map-gate: rgb(85 98 111 / 75%);
+  --color-map-bridge: rgb(28 106 153 / 90%);
+  --opacity-stale: 0.7;
+  --color-sec-high: #0e7490;
+  --color-sec-low: #985800;
+  --color-sec-null: #c5302b;
+  --color-sec-wormhole: #6d4fc9;
+}

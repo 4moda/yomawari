@@ -37,7 +37,12 @@ const body = renderToString(
 
 // Preserve the noindex shell for /map before adding the public content to /.
 const shell = await readFile("dist/index.html", "utf8");
-await writeFile("dist/map.html", shell);
+// The map waits for its script before the first paint, so that a light theme does not start dark
+// (use-theme.hook.ts). The home page is already drawn and does not wait.
+await writeFile(
+  "dist/map.html",
+  shell.replace('<script type="module"', '<script type="module" blocking="render"'),
+);
 const html = shell
   .replace(/<meta name="robots"[^>]*>/, "")
   .replace(/<title>.*?<\/title>/, () => head)

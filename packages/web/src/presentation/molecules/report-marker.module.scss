@@ -63,7 +63,7 @@
   stroke-dasharray: 3 2;
 }
 
-// A dark halo keeps the label readable over dots, lines and names.
+// A halo of the background keeps the label readable over dots, lines and names.
 .label {
   fill: var(--color-text);
   stroke: var(--color-bg);
@@ -85,7 +85,7 @@
   fill: var(--color-text-muted);
 }
 
-// The bracket icons are thin lines: a dark disc keeps them apart from the ring, dots and lines.
+// The bracket icons are thin lines: a disc of the background keeps them apart from the ring, dots and lines.
 .backing {
   fill: var(--color-bg);
 }
@@ -104,7 +104,7 @@
 }
 
 .stale {
-  opacity: 0.45;
+  opacity: var(--opacity-stale);
 }
 
 .orbit,

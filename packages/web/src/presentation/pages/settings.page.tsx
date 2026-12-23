@@ -3,12 +3,14 @@ import {
   ALERT_JUMPS_CHOICES,
   REPORT_MINUTES_CHOICES,
   SUPPORTED_LOCALES,
+  THEMES,
   WATCH_RANGE_MAX,
   WATCH_RANGE_MIN,
   type AlertJumps,
   type ReportMinutes,
   type SettingsDto,
   type SettingsLocale,
+  type Theme,
 } from "@yomawari/shared/settings";
 import { X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -82,6 +84,8 @@ function SettingsForm({
   const alertSoundHelpId = useId();
   const localeId = useId();
   const localeHelpId = useId();
+  const themeId = useId();
+  const themeHelpId = useId();
   const channelInputRef = useRef<HTMLInputElement>(null);
   const [intelChannels, setIntelChannels] = useState<readonly string[]>(initial.intelChannels);
   const [channelDraft, setChannelDraft] = useState("");
@@ -91,10 +95,19 @@ function SettingsForm({
   const [reportMinutes, setReportMinutes] = useState<ReportMinutes>(initial.reportMinutes);
   const [alertJumps, setAlertJumps] = useState<AlertJumps>(initial.alertJumps);
   const [alertSound, setAlertSound] = useState(initial.alertSound);
+  const [theme, setTheme] = useState<Theme>(initial.theme);
   const saving = saveState === "saving";
   const unsaved =
     channelDraft !== "" ||
-    JSON.stringify([intelChannels, watchRange, locale, reportMinutes, alertJumps, alertSound]) !==
+    JSON.stringify([
+      intelChannels,
+      watchRange,
+      locale,
+      reportMinutes,
+      alertJumps,
+      alertSound,
+      theme,
+    ]) !==
       JSON.stringify([
         initial.intelChannels,
         initial.watchRange,
@@ -102,6 +115,7 @@ function SettingsForm({
         initial.reportMinutes,
         initial.alertJumps,
         initial.alertSound,
+        initial.theme,
       ]);
   // An old folder's results must not remain selectable while listing the new folder.
   const { channelNames } = useIntelLogs();
@@ -156,6 +170,7 @@ function SettingsForm({
           reportMinutes,
           alertJumps,
           alertSound,
+          theme,
         };
         void onSave(next).then((saved) => {
           if (saved !== null) {
@@ -165,6 +180,7 @@ function SettingsForm({
             setReportMinutes(saved.reportMinutes);
             setAlertJumps(saved.alertJumps);
             setAlertSound(saved.alertSound);
+            setTheme(saved.theme);
           }
         });
       }}
@@ -306,7 +322,7 @@ function SettingsForm({
         </div>
       </div>
 
-      <div hidden={category !== "general"}>
+      <div className={styles.group} hidden={category !== "general"}>
         <div className={styles.field}>
           <Text as="label" strong htmlFor={localeId}>
             {t("settings.locale.label")}
@@ -330,6 +346,36 @@ function SettingsForm({
               {SUPPORTED_LOCALES.map((code) => (
                 <option key={code} value={code}>
                   {t(`settings.locale.options.${code}`)}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </div>
+
+        <div className={styles.field}>
+          <Text as="label" strong htmlFor={themeId}>
+            {t("settings.theme.label")}
+          </Text>
+          <Text id={themeHelpId} size="medium" tone="muted">
+            {t("settings.theme.help")}
+          </Text>
+          <div className={styles.select}>
+            <Select
+              id={themeId}
+              value={theme}
+              disabled={saving}
+              aria-describedby={themeHelpId}
+              onChange={(event) => {
+                const chosen = THEMES.find((name) => name === event.target.value);
+                if (chosen !== undefined) {
+                  setTheme(chosen);
+                  onEdit();
+                }
+              }}
+            >
+              {THEMES.map((name) => (
+                <option key={name} value={name}>
+                  {t(`settings.theme.options.${name}`)}
                 </option>
               ))}
             </Select>
@@ -466,7 +512,7 @@ interface SettingsPageProps {
 
 /**
  * The logged-in pilot's settings: intel channels, route watch range, how long enemy
- * reports stay, the enemy alerts, and display language. A modal dialog over the page, open at `#/settings`.
+ * reports stay, the enemy alerts, the display language and the theme. A modal dialog over the page, open at `#/settings`.
  */
 export function SettingsPage({ open, onClose, onDeleted }: SettingsPageProps) {
   const { t } = useTranslation();

@@ -22,6 +22,7 @@ function settings(
     reportMinutes: 10,
     alertJumps: 5,
     alertSound: true,
+    theme: "dark",
     ...overrides,
   });
 }

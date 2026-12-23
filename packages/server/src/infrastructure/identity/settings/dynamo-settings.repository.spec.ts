@@ -53,6 +53,7 @@ describe("DynamoSettingsRepository", () => {
       ...defaultSettings(owner),
       intelChannels: [" Intel "],
       alertSound: false,
+      theme: "dark",
     });
     await repo.put(settings);
     await repo.put(defaultSettings(other));
@@ -70,6 +71,7 @@ describe("DynamoSettingsRepository", () => {
           reportMinutes: 10,
           alertJumps: 5,
           alertSound: false,
+          theme: "dark",
         }),
       },
       ttl: { N: String(Date.parse("2027-12-23T12:00:00Z") / 1000) },

@@ -201,6 +201,7 @@ function fakeSettings(): SettingsApi {
     reportMinutes: 10,
     alertJumps: 5,
     alertSound: true,
+    theme: "dark",
   } as const;
   return {
     get: () => Promise.resolve({ kind: "ok", value }),

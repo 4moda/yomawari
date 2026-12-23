@@ -41,6 +41,22 @@ test("auto-open is opt-in and the map header always offers a way back", async ({
   await expect(preference).not.toBeChecked();
 });
 
+test("the home page stays dark while the map is light", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("yomawari.theme", "light");
+  });
+  // The settings are not read: the theme is the one remembered in the browser.
+  await page.route("**/api/v1/characters/*/settings", (route) => route.fulfill({ status: 503 }));
+  const html = page.locator("html");
+  await page.goto("/");
+  await page.getByRole("link", { name: "Launch Intel Map" }).first().waitFor();
+  await expect(html).toHaveCSS("background-color", "rgb(15, 20, 25)");
+  await page.goto("/map");
+  await expect(html).toHaveCSS("background-color", "rgb(246, 248, 250)");
+  // Known before the first paint: no dark flash.
+  await expect(page.locator('script[type="module"][blocking="render"]')).toHaveCount(1);
+});
+
 test("the map uses the login ticket and renews once for a missing snapshot", async ({ page }) => {
   let sessions = 0;
   let snapshots = 0;

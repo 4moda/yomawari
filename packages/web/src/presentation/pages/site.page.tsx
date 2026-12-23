@@ -6,7 +6,9 @@ import type { LatestSnapshotSource } from "../../application/latest-snapshot.por
 import { activeSession, loginSession, sessionKey, type AuthState } from "../hooks/use-auth.hook";
 import { useAuth } from "../providers/auth-api.provider";
 import { useAutoAnsiblex } from "../hooks/use-auto-ansiblex.hook";
+import { useCurrentSettings } from "../hooks/use-current-settings.hook";
 import { useLoginFailed } from "../hooks/use-login-failed.hook";
+import { useTheme } from "../hooks/use-theme.hook";
 import { AppShellTemplate } from "../templates/app-shell.template";
 import { PAGE_HASH, useLocationHash } from "../hooks/use-location-hash.hook";
 import { AboutPage } from "./about.page";
@@ -46,6 +48,7 @@ export function SitePage({
   const about = view === "about";
   const auth = useAuth();
   const session = activeSession(auth.state);
+  useTheme(useCurrentSettings(session !== null).settings?.theme);
   const generation = auth.state.status === "ok" ? auth.state.value.selectionGeneration : undefined;
   const pilot = session !== null && generation !== undefined;
   const onlineRoster =

@@ -322,6 +322,7 @@ describe("createApp login", () => {
       reportMinutes: 10,
       alertJumps: 5,
       alertSound: true,
+      theme: "dark",
     });
 
     const saved = await app.request(settingsPath(90000001), {
@@ -334,6 +335,7 @@ describe("createApp login", () => {
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       }),
     });
     expect(saved.status).toBe(200);
@@ -344,6 +346,7 @@ describe("createApp login", () => {
       reportMinutes: 10,
       alertJumps: 5,
       alertSound: true,
+      theme: "dark",
     });
 
     const reloaded = await app.request(settingsPath(90000001), { headers: sessionHeader });
@@ -354,6 +357,7 @@ describe("createApp login", () => {
       reportMinutes: 10,
       alertJumps: 5,
       alertSound: true,
+      theme: "dark",
     });
 
     const crossOrigin = await app.request(settingsPath(90000001), {
@@ -370,6 +374,7 @@ describe("createApp login", () => {
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       }),
     });
     expect(crossOrigin.status).toBe(403);
@@ -662,6 +667,7 @@ describe("DI storage swapping", () => {
           reportMinutes: 10,
           alertJumps: 5,
           alertSound: true,
+          theme: "dark",
         }),
       });
       expect(saved.status).toBe(200);
@@ -674,6 +680,7 @@ describe("DI storage swapping", () => {
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       });
 
       const savedBridges = await app.request(jumpBridgesPath(90000001), {
@@ -1314,6 +1321,7 @@ describe("createAwsHttpApiHandler smoke with createApp", () => {
       reportMinutes: 10,
       alertJumps: 5,
       alertSound: true,
+      theme: "dark",
     };
 
     const unauthSettings = await invoke(

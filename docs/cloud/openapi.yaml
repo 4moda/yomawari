@@ -464,7 +464,7 @@ components:
       x-domain: packages/shared/src/domain/identity/settings.entity.ts
       description: Without the owner, which is the path
       type: object
-      required: [intelChannels, watchRange, locale, reportMinutes, alertJumps, alertSound]
+      required: [intelChannels, watchRange, locale, reportMinutes, alertJumps, alertSound, theme]
       properties:
         intelChannels: { type: array, maxItems: 50, items: { type: string, maxLength: 100 } }
         watchRange: { type: integer, minimum: 0, maximum: 10 }
@@ -472,6 +472,7 @@ components:
         reportMinutes: { enum: [5, 10, 15, 30] }
         alertJumps: { enum: [1, 3, 5, 10] }
         alertSound: { type: boolean }
+        theme: { enum: [dark, light] }
     TermsAcceptance:
       x-group: entity
       x-domain: packages/shared/src/domain/identity/terms-acceptance.entity.ts
@@ -571,6 +572,7 @@ components:
         reportMinutes: { type: integer, enum: [5, 10, 15, 30] }
         alertJumps: { type: integer, enum: [1, 3, 5, 10] }
         alertSound: { type: boolean }
+        theme: { type: string, enum: [dark, light] }
     TermsAcceptanceInput:
       x-group: command
       type: object

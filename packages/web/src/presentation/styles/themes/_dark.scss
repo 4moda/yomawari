@@ -1,6 +1,9 @@
 // Dark theme: calm, low-glare colors for playing at night.
 // The only place with color values; components use var(--color-…).
 @mixin colors {
+  color-scheme: dark; // the browser's own form controls and scrollbars
+
+  // The first six are the landing page's, which looks the same in every theme.
   --color-space: #05090f;
   --color-starlight: #f4f8ff;
   --color-orbit: #82d6ff;
@@ -39,6 +42,11 @@
   // Enemies told by intel chat, apart from the red of killmails.
   --color-intel: #f5892b;
   --color-backdrop: rgb(0 0 0 / 60%);
+
+  // Lines on the map: the stargates and the Ansiblex jump bridges.
+  --color-map-gate: rgb(139 152 165 / 55%);
+  --color-map-bridge: rgb(95 168 211 / 75%);
+  --opacity-stale: 0.45; // of a report on the map that is about to go
 
   // Security bands, after EVE's convention: blue for high, orange for low, red for null.
   --color-sec-high: #5ec8e5;

@@ -93,6 +93,7 @@ describe("SettingsController", () => {
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       },
       clearSession: false,
     });
@@ -106,6 +107,7 @@ describe("SettingsController", () => {
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       },
     );
     expect(updated).toEqual({
@@ -116,6 +118,7 @@ describe("SettingsController", () => {
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       },
       clearSession: false,
     });
@@ -154,6 +157,7 @@ describe("SettingsController", () => {
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       },
     );
     expect(updated).toEqual({
@@ -176,6 +180,7 @@ describe("SettingsController", () => {
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       },
     ],
     [
@@ -187,6 +192,7 @@ describe("SettingsController", () => {
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       },
     ],
     [
@@ -198,6 +204,31 @@ describe("SettingsController", () => {
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
+      },
+    ],
+    [
+      "non-string theme",
+      {
+        intelChannels: [],
+        watchRange: 2,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+        theme: 1,
+      },
+    ],
+    [
+      "a theme that is not a choice",
+      {
+        intelChannels: [],
+        watchRange: 2,
+        locale: "en",
+        reportMinutes: 10,
+        alertJumps: 5,
+        alertSound: true,
+        theme: "blue",
       },
     ],
     ["missing reportMinutes", { intelChannels: [], watchRange: 2, locale: "en" }],
@@ -210,6 +241,7 @@ describe("SettingsController", () => {
         reportMinutes: 7,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       },
     ],
     [
@@ -221,6 +253,7 @@ describe("SettingsController", () => {
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       },
     ],
   ])("returns badRequest when the body has invalid shape (%s)", async (_, body) => {
@@ -242,6 +275,7 @@ describe("SettingsController", () => {
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       },
     ],
     [
@@ -253,6 +287,7 @@ describe("SettingsController", () => {
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       },
     ],
     [
@@ -264,6 +299,7 @@ describe("SettingsController", () => {
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       },
     ],
     [
@@ -275,6 +311,7 @@ describe("SettingsController", () => {
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       },
     ],
     [
@@ -286,6 +323,7 @@ describe("SettingsController", () => {
         reportMinutes: 10,
         alertJumps: 5,
         alertSound: true,
+        theme: "dark",
       },
     ],
   ])("returns badRequest for domain rule violations (%s)", async (_, body) => {
