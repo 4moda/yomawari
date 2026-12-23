@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  listedAttackers,
-  namedInKills,
-  reportRows,
-  shipKey,
-  unlisted,
-} from "./report-rows.service";
+import { enemyAttackers, namedInKills, reportRows, shipKey, unlisted } from "./report-rows.service";
 import type { KillRecord, ReportPilot, Sighting } from "./report.value";
 
 const hurricane = { shipTypeId: 24702, shipGroupId: 419, shipName: "Hurricane" };
@@ -61,34 +55,45 @@ describe("the pilots whom kills name", () => {
     at: 0,
     count,
     friendlyCount,
-    ships: [],
+    ships: [{ ...hurricane, count, friendlyCount }],
     pilots,
   });
   const kill = (victim: ReportPilot, by: ReturnType<typeof attackers>) =>
     ({ victim, attackers: by }) as unknown as KillRecord;
-  const some = [pilot(1, "One"), pilot(2, "Two"), pilot(3, "Three")];
+  const some = [pilot(1, "One"), pilot(2, "Two"), pilot(3, "Three"), pilot(7, "Four")];
+  const friend = { ...pilot(6, "Friend"), friendly: true };
 
-  it("lists two attackers, or all of them when they are all friends", () => {
-    expect(listedAttackers(attackers(3, 0, some))).toHaveLength(2);
-    expect(listedAttackers(attackers(3, 3, some))).toHaveLength(3);
+  it("lists three enemies, and counts no friend among them or their ships", () => {
+    expect(enemyAttackers(attackers(9, 2, some))).toEqual({
+      at: 0,
+      count: 7,
+      ships: [{ ...hurricane, count: 7 }],
+      pilots: some.slice(0, 3),
+    });
+    expect(enemyAttackers(attackers(2, 1, [pilot(1, "One"), friend]))?.pilots).toHaveLength(1);
   });
 
-  it("leaves out those summed up, a line of friends and pilots without a name", () => {
+  it("has no enemies when friends or NPCs did it alone", () => {
+    expect(enemyAttackers(attackers(1, 1, [friend]))).toBeNull();
+    expect(enemyAttackers(attackers(0, 0, []))).toBeNull();
+  });
+
+  it("leaves out those summed up, friends who did it and pilots without a name", () => {
     const kills = [
-      kill(pilot(4, "Lost"), attackers(3, 0, some)),
-      kill(pilot(5, null), attackers(1, 1, [pilot(6, "Friend")])),
+      kill(pilot(4, "Lost"), attackers(4, 0, some)),
+      kill(pilot(5, null), attackers(1, 1, [friend])),
       kill(pilot(null, "No id"), attackers(0, 0, [])),
     ];
 
-    expect([...namedInKills(kills)]).toEqual([4, 1, 2]);
+    expect([...namedInKills(kills)]).toEqual([4, 1, 2, 3]);
   });
 
   it("names those of the first kill when others list the same attackers in another order", () => {
     const kills = [
-      kill(pilot(4, "Lost"), attackers(3, 0, some)),
-      kill(pilot(5, "Also lost"), attackers(3, 0, [...some].reverse())),
+      kill(pilot(4, "Lost"), attackers(4, 0, some)),
+      kill(pilot(5, "Also lost"), attackers(4, 0, [...some].reverse())),
     ];
 
-    expect([...namedInKills(kills)]).toEqual([4, 5, 1, 2]);
+    expect([...namedInKills(kills)]).toEqual([4, 5, 1, 2, 3]);
   });
 });

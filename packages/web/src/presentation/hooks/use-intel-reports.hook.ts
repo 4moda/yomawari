@@ -53,15 +53,11 @@ function withoutStanding<T extends Intel>(intel: T): T {
 }
 
 function toLines({ reports }: IntelReportsResponse, offset: number): IntelLine[] {
-  return reports.map(({ systemId, reportedAt, status, pilots, ships, count }) => ({
+  return reports.map(({ reportedAt, ...report }) => ({
+    ...report,
     id: reportedAt,
-    systemId,
     at: Date.parse(reportedAt) + offset,
     reportedAtUtc: reportedAt,
-    status,
-    pilots,
-    ships,
-    count,
   }));
 }
 

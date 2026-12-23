@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { FEED_MAX_JUMPS, type FeedFilter } from "../../domain/report-feed.service";
+import { Select } from "../atoms/field.component";
 import styles from "./report-feed-controls.module.scss";
 
 interface ReportFeedControlsProps {
@@ -21,7 +22,7 @@ export function ReportFeedControls({
 
   return (
     <div className={styles.controls}>
-      <select
+      <Select
         aria-label={t("feed.sort.label")}
         value={located ? filter.sort : "newest"}
         onChange={(event) => {
@@ -32,9 +33,9 @@ export function ReportFeedControls({
         <option value="nearest" disabled={!located}>
           {t("feed.sort.nearest")}
         </option>
-      </select>
+      </Select>
       {showKind && (
-        <select
+        <Select
           aria-label={t("feed.kind.label")}
           value={filter.kind}
           onChange={(event) => {
@@ -44,9 +45,9 @@ export function ReportFeedControls({
           <option value="all">{t("feed.kind.all")}</option>
           <option value="killmail">{t("feed.kind.killmail")}</option>
           <option value="intel">{t("feed.kind.intel")}</option>
-        </select>
+        </Select>
       )}
-      <select
+      <Select
         aria-label={t("feed.jumps.label")}
         value={located ? String(filter.maxJumps ?? "") : ""}
         disabled={!located}
@@ -61,7 +62,7 @@ export function ReportFeedControls({
             {t("feed.jumps.within", { count: jumps })}
           </option>
         ))}
-      </select>
+      </Select>
     </div>
   );
 }

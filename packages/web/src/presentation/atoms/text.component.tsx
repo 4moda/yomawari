@@ -7,9 +7,11 @@ type TextProps = Omit<HTMLAttributes<HTMLElement>, "className"> & {
   readonly htmlFor?: string;
   /** `medium`: lists and help. `small`: extra facts. */
   readonly size?: "body" | "medium" | "small";
-  /** `intel`: told by intel chat. `friend`: about a friend. */
-  readonly tone?: "normal" | "muted" | "ok" | "danger" | "intel" | "friend";
+  /** `accent`: something to press. `intel`: told by intel chat. `friend`: about a friend. */
+  readonly tone?: "normal" | "muted" | "ok" | "danger" | "accent" | "intel" | "friend";
   readonly strong?: boolean;
+  /** Never wraps: what does not fit is cut with an ellipsis. */
+  readonly oneLine?: boolean;
 };
 
 /** Any text that is not a heading. Its place on the page is up to the element around it. */
@@ -18,8 +20,15 @@ export function Text({
   size = "body",
   tone = "normal",
   strong = false,
+  oneLine = false,
   ...props
 }: TextProps) {
-  const classes = [styles.text, styles[size], styles[tone], strong ? styles.strong : undefined];
+  const classes = [
+    styles.text,
+    styles[size],
+    styles[tone],
+    strong ? styles.strong : undefined,
+    oneLine ? styles["one-line"] : undefined,
+  ];
   return <Element {...props} className={classes.filter(Boolean).join(" ")} />;
 }

@@ -42,14 +42,14 @@ afterEach(() => {
 });
 
 describe("VictimRow", () => {
-  it("says the ship, then the pilot, and links the kill", () => {
-    expect(show(kill)).toBe("RifterVictim [SOME]Kill2:00");
+  it("says what came of it, the ship and the pilot, and links the kill", () => {
+    expect(show(kill)).toBe("KillRifterVictim [SOME]2:00");
     expect(
       screen.getByRole("link", { name: /^Killmail of Victim's kill/ }).getAttribute("href"),
     ).toBe("https://zkillboard.com/kill/7/");
   });
 
-  it("links the picture and the label to the kill, and each name to its own page", () => {
+  it("links the label to the kill, and each name to its own page", () => {
     const victim = { ...kill.victim, characterId: 5, shipTypeId: 587, allianceId: 99 };
     const { container } = render(
       <ul>
@@ -64,10 +64,8 @@ describe("VictimRow", () => {
       "https://zkillboard.com/ship/587/",
       "https://zkillboard.com/character/5/",
       "https://zkillboard.com/alliance/99/",
-      "https://zkillboard.com/kill/7/",
     ]);
-    // The picture is for the pointer only: the label beside it is the same link.
-    expect(links.map((link) => link.tabIndex)).toEqual([-1, 0, 0, 0, 0]);
+    expect(links.map((link) => link.tabIndex)).toEqual([0, 0, 0, 0]);
   });
 
   it("marks a pod lost after the ship", () => {
@@ -95,7 +93,7 @@ describe("VictimRow", () => {
   it("shows a structure's ticker in the name's place, else says it has no pilot", () => {
     const structure = { ...kill.victim, characterId: null, name: null };
 
-    expect(show({ ...kill, victim: structure })).toBe("?Rifter[SOME]Kill2:00");
+    expect(show({ ...kill, victim: structure })).toBe("KillRifter[SOME]2:00");
     expect(
       show({
         ...kill,

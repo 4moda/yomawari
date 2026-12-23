@@ -1,95 +1,14 @@
-@use "./row-grid.module.scss" as row-grid;
-
-// Who did the kills, under the victims' headlines (VictimRow).
 .group {
   min-width: 0;
 }
 
 .list {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.attacker {
-  font-size: 0.6875rem;
-}
-
-// The bar is a shadow, as the victim's: it must not move the columns.
-.friend-attacker {
-  box-shadow: -3px 0 0 var(--color-friend);
-  background-color: var(--color-tint-friendly);
-}
-
-// The one line of attackers who are all friends: quieter than the victim above. "by" is in the
-// rows' first column.
-.friends {
-  @include row-grid.columns;
-
-  width: 100%;
-  margin: 0;
-  border: 0;
-  padding: 0;
-  background: none;
-  color: var(--color-text-muted);
-  font: inherit;
-  font-size: 0.6875rem;
-  white-space: nowrap;
-  text-align: left;
-}
-
-.lead {
-  grid-column: 1;
-}
-
-.summary {
-  display: flex;
-  overflow: hidden;
-  grid-row: 1;
-  grid-column: 2 / -1;
-  align-items: center;
-  gap: 4px;
-}
-
-button.friends {
-  cursor: pointer;
-
-  .summary::after {
-    content: "▸";
-  }
-
-  &[aria-expanded="true"] .summary::after {
-    content: "▾";
-  }
-}
-
-.icons {
-  display: flex;
-  overflow: hidden;
-  gap: 3px;
-
-  > span {
-    display: flex;
-    flex: none;
-    align-items: center;
-  }
-}
-
-.friend-word {
-  flex: none;
-  color: var(--color-friend);
-  font-weight: 700;
-}
-
+// Under the text of the rows (their 3px edge and padding).
 .note {
-  overflow: hidden;
-  margin: 0;
-  padding-left: calc(1rem + 4px);
-  color: var(--color-text-muted);
-  font-size: 0.6875rem;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  padding: 2px var(--space-2) 0 calc(var(--space-2) + 3px);
 }

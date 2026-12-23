@@ -500,6 +500,8 @@ function UniverseSvg({
     if (shown === null) return null;
     const system = universe.systems.find(({ id }) => id === shown.id);
     if (system === undefined) return null;
+    const report = reports.find(({ systemId }) => systemId === system.id);
+    const gate = report?.intel?.gateSystemId;
     return (
       <ReportCard
         id={cardId}
@@ -509,10 +511,11 @@ function UniverseSvg({
         }
         regionName={universe.regions.find(({ id }) => id === system.regionId)?.name ?? null}
         jumps={playerId === null ? null : jumpDistance(universe.stargates, playerId, system.id)}
-        report={reports.find(({ systemId }) => systemId === system.id)}
+        report={report}
         kills={killRecords.filter(({ systemId }) => systemId === system.id)}
         complete={reportsComplete}
         minutes={reportMinutes}
+        gateName={gate === undefined ? undefined : systemsById.get(gate)?.name}
         at={shown.at}
       />
     );

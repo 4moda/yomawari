@@ -1,42 +1,55 @@
-@use "./row-grid.module.scss" as row-grid;
-
+// The one set of columns of every row in the feed and the hover card, so that ships, pilots and
+// ages line up, whoever told of them. Nothing in a row wraps: what does not fit is cut with an
+// ellipsis. The end column has room for "Intel 10:00" and grows with a longer age.
 .row {
-  @include row-grid.columns;
+  display: grid;
+  grid-template-areas: "pictures ship who end";
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.15fr) minmax(4.5rem, max-content);
+  gap: 0 var(--space-2);
+  align-items: center;
+  min-width: 0;
+  min-height: 1.75rem;
+  padding: 0 var(--space-2);
+  border-left: 3px solid;
+  white-space: nowrap;
 
-  img,
-  .portrait > span,
-  .picture > span {
-    display: flex;
-    width: 18px;
-    height: 18px;
+  // Where one line has no room (the hover card, a narrow side column): the ship over the pilot.
+  @container participants (max-width: 384px) {
+    grid-template-areas:
+      "pictures ship end"
+      "pictures who who";
+    grid-template-columns: auto minmax(0, 1fr) max-content;
+    padding-block: 2px;
   }
 }
 
-.lead {
-  grid-area: lead;
-  color: var(--color-text-muted);
+// The same meaning as the rings on the map.
+.enemy {
+  border-color: var(--color-danger);
+  background-color: var(--color-tint-danger);
 }
 
-// One size of picture in every row.
-.portrait,
-.picture {
+.intel {
+  border-color: var(--color-intel);
+  background-color: var(--color-tint-intel);
+}
+
+.friend {
+  border-color: var(--color-friend);
+  background-color: var(--color-tint-friend);
+}
+
+.pictures {
+  grid-area: pictures;
   display: flex;
-}
-
-.portrait {
-  grid-area: portrait;
-}
-
-.picture {
-  grid-area: picture;
+  gap: 3px;
 }
 
 .ship {
   grid-area: ship;
   display: flex;
+  gap: var(--space-2);
   align-items: center;
-  gap: 4px;
-  overflow: hidden;
   min-width: 0;
 
   svg {
@@ -48,41 +61,19 @@
 .who {
   grid-area: who;
   display: flex;
+  gap: var(--space-1);
+  align-items: baseline;
   overflow: hidden;
-  gap: 4px;
-  min-width: 0;
+
+  > * {
+    min-width: 0;
+  }
 }
 
-.alone {
+.end {
+  grid-area: end;
   display: flex;
-  overflow: hidden;
-  flex: 1;
-  min-width: 0;
-}
-
-// "Kill", "Loss" or "Intel", then the age.
-.tail {
-  grid-area: tail;
-  display: grid;
-  grid-template-columns: 1.75rem auto;
-  column-gap: 4px;
-  justify-content: start;
-  white-space: nowrap;
-  color: var(--color-text-muted);
-}
-
-.ship-name {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-// The block or the row around may set the weight.
-.name {
-  font-weight: var(--row-name-weight, 600);
-}
-
-.unknown {
-  color: var(--color-text-muted);
-  font-weight: 400;
+  gap: var(--space-1);
+  align-items: baseline;
+  justify-content: end;
 }

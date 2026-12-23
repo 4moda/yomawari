@@ -192,8 +192,8 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
   const rows = feed.getByRole("button", { name: /^Show / });
   await expect(rows).toHaveText(["Jita", "New Caldari"]);
   await expect(feed).toContainText("0 jumps · 1:00");
-  // Many who did it: two are named, the rest summed up by ship.
-  await expect(feed).toContainText("+10 more: Rupture ×10");
+  // Many who did it: three are named, the rest summed up by ship.
+  await expect(feed).toContainText("+9 more: Rupture ×9");
   // A friend's loss is told too, as a loss rather than a kill.
   await expect(feed.locator('[data-standing="friendly"]')).toHaveText("Loss");
   await expect(feed.getByRole("combobox", { name: "Sort" })).toHaveValue("nearest");
@@ -214,8 +214,7 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
   await expect(page).toHaveScreenshot("report-feed.png", { fullPage: true });
 
   // The line of friends opens to their rows by keyboard, without taking the map along.
-  const line = feed.getByRole("button", { name: /3 friends/ });
-  await expect(line).toContainText("[FRND]");
+  const line = feed.getByRole("button", { name: /by 3 friends/ });
   const card = feed.locator("li", { has: page.getByRole("button", { name: "Show New Caldari" }) });
   await line.scrollIntoViewIfNeeded();
   await expect(card).toHaveScreenshot("report-feed-friends.png");
@@ -223,7 +222,7 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
   const view = await map.locator("g").first().getAttribute("transform");
   await page.keyboard.press("Enter");
   await expect(line).toHaveAttribute("aria-expanded", "true");
-  await expect(feed).toContainText("Pilot 42");
+  await expect(feed).toContainText("Pilot 42 [FRND]");
   await expect(map.locator("g").first()).toHaveAttribute("transform", view ?? "");
   await page.keyboard.press("Space");
   await expect(feed).not.toContainText("Pilot 42");
@@ -401,7 +400,7 @@ test("groups Feed kills by all six attackers without sorting the displayed attac
   for (const name of ["Pilot 81", "Pilot 82", "Pilot 83"]) {
     await expect(feed.getByText(name, { exact: true })).toBeVisible();
   }
-  await expect(feed.getByText("+4 more: Rupture ×4", { exact: true })).toHaveCount(2);
+  await expect(feed.getByText("+3 more: Rupture ×3", { exact: true })).toHaveCount(2);
   const reorderedGroup = feed
     .getByText("Pilot 82", { exact: true })
     .locator("xpath=ancestor::li[2]");

@@ -45,6 +45,17 @@ const merge = (lines: IntelLine[], kills: Report[] = []) =>
 /** The intel of the only report. */
 const intelOf = (lines: IntelLine[]) => merge(lines)[0]?.intel;
 
+it("adds the notes of a line that names nobody, and replaces them with one that does", () => {
+  const atGate = line(100, { pilots: [named(1)], notes: ["gate"], gateSystemId: 2 });
+  const bubble = line(110, { notes: ["bubble", "gate"], gateSystemId: null });
+
+  expect(intelOf([atGate, bubble])).toMatchObject({ notes: ["gate", "bubble"], gateSystemId: 2 });
+
+  const moved = intelOf([atGate, bubble, line(120, { pilots: [named(3)], notes: [] })]);
+  expect(moved).not.toHaveProperty("notes");
+  expect(moved).not.toHaveProperty("gateSystemId");
+});
+
 it("preserves only the exact named and hull-omitted UTC for historical browser context", () => {
   const reportedAtUtc = "2026-12-18T10:01:30Z";
   const namedWithoutHull = line(100, { reportedAtUtc, pilots: [named(1)] });

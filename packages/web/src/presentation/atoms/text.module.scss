@@ -35,6 +35,10 @@
   color: var(--color-danger);
 }
 
+.accent {
+  color: var(--color-accent);
+}
+
 .intel {
   color: var(--color-intel);
 }
@@ -45,4 +49,12 @@
 
 .strong {
   font-weight: var(--font-weight-strong);
+}
+
+.one-line {
+  display: block;
+  overflow: hidden;
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }

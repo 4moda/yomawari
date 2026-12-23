@@ -31,11 +31,10 @@
   // A friend's loss, after EVE's blue standings (anyone else's takes --color-danger).
   --color-friend: #5b8cff;
 
-  // Behind a destroyed ship's row, after the standing towards its pilot.
-  --color-tint-friendly: rgb(91 140 255 / 16%);
-  --color-tint-neutral: rgb(139 152 165 / 16%);
-  --color-tint-bad: rgb(224 176 92 / 16%);
-  --color-tint-terrible: rgb(224 108 108 / 16%);
+  // Behind a list's rows of friends, of enemies seen in a kill, and of enemies told by intel.
+  --color-tint-friend: rgb(91 140 255 / 16%);
+  --color-tint-danger: rgb(224 108 108 / 16%);
+  --color-tint-intel: rgb(245 137 43 / 14%);
 
   // Enemies told by intel chat, apart from the red of killmails.
   --color-intel: #f5892b;

@@ -1,16 +1,5 @@
 .details {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 0.8125rem;
-}
-
-.line,
-.note {
-  margin: 0;
-}
-
-.note {
-  color: var(--color-text-muted);
-  font-size: 0.75rem;
+  gap: var(--space-1);
 }

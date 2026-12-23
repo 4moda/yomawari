@@ -1,5 +1,6 @@
 import {
   byAttackers,
+  enemySighting,
   type KillRecord,
   type ReportPilot,
   type ReportShip,
@@ -36,18 +37,25 @@ export function unlisted({ count }: Sighting, rows: readonly ReportRow[], intel:
   return Math.max(0, count - (intel ? Math.max(pilots, ships) : pilots + ships));
 }
 
-/** How many of those who did it a short list names; the rest are summed up by ship. */
-const SHORT_ATTACKERS = 2;
-
-/** Those who did it that have a row of their own: all of them when they are all friends. */
-export function listedAttackers({ count, friendlyCount, pilots }: KillRecord["attackers"]) {
-  return count > 0 && friendlyCount >= count ? pilots : pilots.slice(0, SHORT_ATTACKERS);
-}
+/** How many of the enemies who did a kill have a row; the rest are summed up by ship. */
+const SHORT_ENEMIES = 3;
 
 /**
- * The pilots whom the rows of `kills` name. A line of friends is left out: closed, it names
- * nobody.
+ * The enemies among those who did a kill: how many, and the few to list, with the ships of the
+ * rest. Null when there are none (only friends, or only NPCs).
  */
+export function enemyAttackers({
+  at,
+  count,
+  friendlyCount,
+  ships,
+  pilots,
+}: KillRecord["attackers"]) {
+  const enemies = enemySighting({ playerCount: count, friendlyCount, ships, pilots });
+  return enemies && { ...enemies, at, pilots: enemies.pilots.slice(0, SHORT_ENEMIES) };
+}
+
+/** The pilots whom the rows of `kills` name: of friends who did it, only the number is told. */
 export function namedInKills(kills: readonly KillRecord[]): ReadonlySet<number> {
   // Kills by the same attackers share the rows of the first one (`byAttackers`), whose pilots may
   // be listed in another order than the others'.
@@ -55,9 +63,7 @@ export function namedInKills(kills: readonly KillRecord[]): ReadonlySet<number> 
     const attackers = group[0]?.attackers;
     return [
       ...group.map(({ victim }) => victim),
-      ...(!attackers || attackers.friendlyCount >= attackers.count
-        ? []
-        : listedAttackers(attackers)),
+      ...((attackers && enemyAttackers(attackers)?.pilots) ?? []),
     ];
   });
   return new Set(

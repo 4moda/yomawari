@@ -181,7 +181,7 @@ describe("ReportEntries", () => {
       <ReportEntries intel={null} kills={kills} limit={2} expandable />
     );
     const view = render(entries([by(2), by(1)]), { wrapper: I18nProvider });
-    const line = () => screen.getByRole("button", { name: /1 friend/ });
+    const line = () => screen.getByRole("button", { name: /by 1 friend/ });
     fireEvent.click(line());
 
     view.rerender(entries([by(3), by(2), by(1)]));
@@ -223,10 +223,15 @@ describe("ReportEntries", () => {
       ...kill(1),
       attackers: {
         at: 0,
-        count: 3,
+        count: 4,
         friendlyCount: 0,
         ships: [],
-        pilots: [named(7, "First One"), named(8, "Second One"), named(9, "Summed Up")],
+        pilots: [
+          named(7, "First One"),
+          named(8, "Second One"),
+          named(6, "Third One"),
+          named(9, "Summed Up"),
+        ],
       },
     };
     const folded: KillRecord = {
@@ -282,6 +287,18 @@ describe("ReportEntries", () => {
     expect(
       screen.getByRole("list", { name: "Intel sighting of 4 pilots, not a kill" }),
     ).toBeTruthy();
+  });
+
+  it("tells the extra facts, and where the gate leads when that is known", () => {
+    const said: IntelSighting = { ...intel, notes: ["gate", "ess"], gateSystemId: 30000144 };
+    const view = render(<ReportEntries intel={said} kills={[]} limit={2} />, {
+      wrapper: I18nProvider,
+    });
+    expect(screen.getByText("Gate")).toBeTruthy();
+    expect(screen.getByText("ESS")).toBeTruthy();
+
+    view.rerender(<ReportEntries intel={said} kills={[]} limit={2} gateName="Perimeter" />);
+    expect(screen.getByText("Gate: Perimeter")).toBeTruthy();
   });
 
   it("keeps a row of placeholders when nothing but the system is known", () => {

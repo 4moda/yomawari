@@ -140,7 +140,7 @@ export interface KillRecord {
     readonly playerCount: number;
     /** All player identities after pod merge, not just the ones in the bounded display list. */
     readonly playerIds: readonly number[];
-    readonly ships: readonly Omit<ShipTally, "friendlyCount">[];
+    readonly ships: readonly ShipTally[];
     /** How many of them are the viewer or their friends. */
     readonly friendlyCount: number;
     /** A bounded list: not friends first. */
@@ -326,11 +326,13 @@ export function materializeRecentKills(
       attackers: {
         playerCount: players.length,
         playerIds: players.map(({ characterId }) => characterId),
-        ships: countByShip(players, new Set()).map(({ shipTypeId, count }) => ({
-          shipTypeId,
-          shipGroupId: shipGroupOf(shipTypeId),
-          shipName: nameOf(shipTypeId),
-          count,
+        ships: countByShip(
+          players,
+          new Set(players.filter(isRecordFriend).map(({ characterId }) => characterId)),
+        ).map((ship) => ({
+          shipGroupId: shipGroupOf(ship.shipTypeId),
+          shipName: nameOf(ship.shipTypeId),
+          ...ship,
         })),
         friendlyCount,
         pilots: listed.map((who) => ({ ...participantOf(who), friendly: isRecordFriend(who) })),

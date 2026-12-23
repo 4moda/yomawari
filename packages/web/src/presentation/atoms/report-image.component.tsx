@@ -10,17 +10,20 @@ interface ReportImageProps {
   alt: string;
   /** What the pointer shows on it. */
   title?: string;
+  /** In the rows of a list. */
+  small?: boolean;
 }
 
 /** A small square picture with a fixed size, so that loading it moves nothing. */
-export function ReportImage({ src, label, alt, title }: ReportImageProps) {
+export function ReportImage({ src, label, alt, title, small = false }: ReportImageProps) {
   // The address that failed, so that another picture in the same place is tried again.
   const [failed, setFailed] = useState<string | null>(null);
 
+  const size = `${styles.image ?? ""} ${small ? (styles.small ?? "") : ""}`;
   if (src === null || src === failed) {
     return (
       <span
-        className={`${styles.image ?? ""} ${styles.missing ?? ""}`}
+        className={`${size} ${styles.missing ?? ""}`}
         {...(alt === "" ? { "aria-hidden": true } : { role: "img", "aria-label": alt })}
         title={title}
       >
@@ -30,7 +33,7 @@ export function ReportImage({ src, label, alt, title }: ReportImageProps) {
   }
   return (
     <img
-      className={styles.image}
+      className={size}
       // Before src, so that a long list asks only for the pictures in sight.
       loading="lazy"
       src={src}

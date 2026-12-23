@@ -1,3 +1,4 @@
+import type { IntelNoteDto } from "@yomawari/shared/intel";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { IntelHullEstimator } from "../../application/intel-hull-evidence.usecase";
@@ -9,6 +10,9 @@ import {
   type KillRecord,
 } from "../../domain/report.value";
 import { Age } from "../atoms/age.component";
+import { Tag } from "../atoms/tag.component";
+import { TextButton } from "../atoms/text-button.component";
+import { Text } from "../atoms/text.component";
 import { KillGroup } from "./kill-group.component";
 import { ParticipantRow } from "./participant-row.component";
 import styles from "./report-entries.module.scss";
@@ -18,12 +22,25 @@ const SHORT_ROWS = 3;
 
 const NO_SHIP = { shipTypeId: null, shipGroupId: null, shipName: null };
 
+const NOTES = {
+  gate: "report.note.gate",
+  camp: "report.note.camp",
+  bubble: "report.note.bubble",
+  cyno: "report.note.cyno",
+  spike: "report.note.spike",
+  ess: "report.note.ess",
+  docked: "report.note.docked",
+  dscan: "report.note.dscan",
+} as const satisfies Record<IntelNoteDto, unknown>;
+
 interface ReportEntriesProps {
   intel: IntelSighting | null | undefined;
   /** The newest first. */
   kills: readonly KillRecord[];
   /** The most kills shown; the rest are counted. */
   limit: number;
+  /** The name of the system behind intel's `gateSystemId`, when known. */
+  gateName?: string | undefined;
   /** Buttons show what is left out: kills past the limit, a line of friends (the feed). */
   expandable?: boolean;
   /** The normal Feed already holds this map; omit for views that don't show previous hulls. */
@@ -40,6 +57,7 @@ export function ReportEntries({
   intel,
   kills,
   limit,
+  gateName,
   expandable = false,
   previousSystemNames,
   historicalHull,
@@ -76,25 +94,31 @@ export function ReportEntries({
         : t("report.intelHint", { count: intel.count });
     // Said beside the first pilot, so that it takes no line of its own.
     // "No visual" first: it is the one that must not be cut off.
-    const notes = [
+    const unseen = [
       ...(intel.notVisible ? [t("report.notVisible")] : []),
       ...(intel.count === 0 ? [t("report.numberUnknown")] : []),
     ];
-    const note = notes.join(" · ");
+    const note = unseen.join(" · ");
     // Cut short where the row is narrow: the title has all of it.
     const label =
       note === "" ? null : (
-        <span className={styles.label} title={note}>
-          {note}
+        <span className={styles.label}>
+          <Text as="span" size="medium" oneLine title={note}>
+            {note}
+          </Text>
         </span>
       );
-    // Where a kill says "Kill" or "Loss".
-    const mark = (
-      <span className={styles.tag} title={hint}>
-        {t("report.intelTag")}
-      </span>
+    const end = (
+      <>
+        <Text as="span" size="small" tone="intel" strong title={hint}>
+          {t("report.intelTag")}
+        </Text>
+        <Text as="span" size="small" tone="muted">
+          <Age at={intel.at} />
+        </Text>
+      </>
     );
-    const age = <Age at={intel.at} />;
+    const { notes = [] } = intel;
     return (
       <div key="intel" className={styles.intel}>
         <ul className={styles.list} aria-label={hint}>
@@ -123,6 +147,7 @@ export function ReportEntries({
                 : null;
             return (
               <ParticipantRow
+                tone="intel"
                 key={
                   row.kind === "pilot" ? (row.pilot.characterId ?? i) : String(shipKey(row.ship))
                 }
@@ -139,23 +164,33 @@ export function ReportEntries({
                 }
                 count={row.count}
                 label={i === 0 ? label : null}
-                mark={i === 0 ? mark : null}
-                age={i === 0 ? age : null}
+                end={i === 0 ? end : null}
               />
             );
           })}
           {rows.length === 0 && (
-            <ParticipantRow pilot={null} ship={NO_SHIP} label={label} mark={mark} age={age} />
+            <ParticipantRow tone="intel" pilot={null} ship={NO_SHIP} label={label} end={end} />
           )}
         </ul>
-        {more > 0 && <p className={styles.note}>{t("report.more", { count: more })}</p>}
+        {(more > 0 || notes.length > 0) && (
+          <div className={styles.tags}>
+            {more > 0 && <Tag>{t("report.more", { count: more })}</Tag>}
+            {notes.map((fact) => (
+              <Tag key={fact}>
+                {fact === "gate" && gateName !== undefined
+                  ? t("report.note.gateTo", { system: gateName })
+                  : t(NOTES[fact])}
+              </Tag>
+            ))}
+          </div>
+        )}
       </div>
     );
   };
   const killList = () =>
     kills.length === 0 ? null : (
       <div key="kills" className={styles.kills}>
-        <ul className={styles.list}>
+        <ul className={`${styles.list ?? ""} ${styles.groups ?? ""}`}>
           {byAttackers(shownKills).map((group) => (
             // Keyed by who did it, not by a kill: an opened line stays open while kills come and go.
             <KillGroup
@@ -165,23 +200,28 @@ export function ReportEntries({
             />
           ))}
         </ul>
-        {hidden > 0 &&
-          (expandable ? (
-            <button
-              type="button"
-              className={styles.more}
-              aria-expanded={expanded}
-              // Not the card's click, which goes to the map.
-              onClick={(event) => {
-                event.stopPropagation();
-                setExpanded(!expanded);
-              }}
-            >
-              {expanded ? t("report.fewerKills") : t("report.moreKills", { count: hidden })}
-            </button>
-          ) : (
-            <p className={styles.note}>{t("report.moreKills", { count: hidden })}</p>
-          ))}
+        {hidden > 0 && (
+          <div className={styles.more}>
+            {expandable ? (
+              <TextButton
+                aria-expanded={expanded}
+                // Not the row's click, which goes to the map.
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setExpanded(!expanded);
+                }}
+              >
+                <Text as="span" size="small" tone="accent">
+                  {expanded ? t("report.fewerKills") : t("report.moreKills", { count: hidden })}
+                </Text>
+              </TextButton>
+            ) : (
+              <Text size="small" tone="muted">
+                {t("report.moreKills", { count: hidden })}
+              </Text>
+            )}
+          </div>
+        )}
       </div>
     );
 

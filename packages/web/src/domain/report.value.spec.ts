@@ -141,7 +141,7 @@ describe("byAttackers", () => {
         attackers: {
           ...shown.attackers,
           count: 6,
-          ships: [{ shipTypeId, shipGroupId: 26, shipName: null, count: 6 }],
+          ships: [{ shipTypeId, shipGroupId: 26, shipName: null, count: 6, friendlyCount: 0 }],
         },
       };
     };

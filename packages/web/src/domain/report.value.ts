@@ -1,3 +1,5 @@
+import type { IntelNote } from "@yomawari/shared/domain/intel/intel-report.value";
+
 /**
  * A report: who was seen lately in one system, as the map shows it (docs/domain/contexts.md). It
  * holds facts only, from killmails and from intel chat. Friends of the viewer are not in it: what
@@ -23,6 +25,10 @@ export interface Report {
 export interface IntelSighting extends Sighting {
   /** "nv": an enemy is there but cannot be seen. */
   readonly notVisible: boolean;
+  /** Extra facts: a bubble, a camp, … */
+  readonly notes?: readonly IntelNote[];
+  /** The other end of the gate the enemy is at, when it was named. */
+  readonly gateSystemId?: number;
   /** Stays the same while the newest line about the system does. */
   readonly id: string;
   /** A recent earlier fact, for display only. It says nothing about the current hull. */
@@ -125,7 +131,7 @@ export interface PodLoss {
 }
 
 /**
- * One kill, as the feed and the hover card tell it: the victim first, then who did it. A record of
+ * One kill, as the feed and the hover card tell it: who did it, then the victim. A record of
  * what happened, so friends' losses are in it too and a later "clr" does not take it away.
  */
 export interface KillRecord {
@@ -138,8 +144,11 @@ export interface KillRecord {
   readonly victim: ReportPilot & { readonly standing: VictimStanding };
   /** The victim's pod, lost soon after; null without one. */
   readonly pod: PodLoss | null;
-  /** The players who did it; a `count` of 0 means NPCs only. */
-  readonly attackers: Sighting & { readonly friendlyCount: number };
+  /** The players who did it, friends too but listed last; a `count` of 0 means NPCs only. */
+  readonly attackers: Omit<Sighting, "ships"> & {
+    readonly friendlyCount: number;
+    readonly ships: readonly (ReportShipCount & { readonly friendlyCount: number })[];
+  };
   /** Browser-local grouping identity from the uncapped known attackers, not for display. */
   readonly attackerIdentity?: string;
 }
