@@ -1,6 +1,6 @@
 # 0015 ゲームのログは、まずブラウザーが読む
 
-- 状態: 決定（2026-12-13、利用者）。Intel の解釈をブラウザに移し、Local の移動の行を読む変更が [0026](0026-browser-reads-intel-and-local-moves.md)（案）
+- 状態: 決定（2026-12-13、利用者）。Intel の解釈をブラウザに移し、Local の移動の行を読む変更が [0026](0026-browser-reads-intel-and-local-moves.md)
 
 ## 背景
 

@@ -1,6 +1,6 @@
 # 0003 agent からの取り込みは REST
 
-- 状態: 決定（2026-12-06）。2026-12-13 の [ADR 0015](0015-browser-reads-logs.md) で、最初の送り手は agent ではなくブラウザーにした。以下の「agent」は「送り手」と読む（API と、解釈を server で行うことは変わらない）。2026-12-15 の [ADR 0026](0026-browser-reads-intel-and-local-moves.md)（案）で、解釈をブラウザに移し、この API をなくし、常駐の agent の計画も外す。
+- 状態: 決定（2026-12-06）。2026-12-13 の [ADR 0015](0015-browser-reads-logs.md) で、最初の送り手は agent ではなくブラウザーにした。以下の「agent」は「送り手」と読む（API と、解釈を server で行うことは変わらない）。2026-12-15 の [ADR 0026](0026-browser-reads-intel-and-local-moves.md) で、解釈をブラウザに移し、この API をなくし、常駐の agent の計画も外した。
 
 ## 決定
 
