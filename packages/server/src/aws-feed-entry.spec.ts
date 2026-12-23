@@ -1,4 +1,4 @@
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { GetItemCommand, PutItemCommand, type AttributeValue } from "@aws-sdk/client-dynamodb";
 import {
   GetObjectCommand,
@@ -28,6 +28,7 @@ function fixture() {
   let version = 0;
   let failSns = false;
   let failLatest = false;
+  let failHistoryProgress = false;
   const writes: string[] = [];
   const dynamo = {
     send: vi.fn(async (command: GetItemCommand | PutItemCommand) => {
@@ -39,6 +40,8 @@ function fixture() {
       const item = command.input.Item;
       const key = item?.["pk"]?.S;
       if (!item || !key) throw new Error("Missing synthetic row");
+      if (failHistoryProgress && item["body"]?.S?.includes('"historyWritten":1'))
+        throw new Error("Synthetic progress failure");
       rows.set(key, structuredClone(item));
       return { $metadata: {} };
     }),
@@ -126,6 +129,9 @@ function fixture() {
     },
     failLatest: (value: boolean) => {
       failLatest = value;
+    },
+    failHistoryProgress: (value: boolean) => {
+      failHistoryProgress = value;
     },
     checkpoint: () =>
       JSON.parse(rows.get("FEED#CHECKPOINT")?.["body"]?.S ?? "null") as {
@@ -337,6 +343,52 @@ it("restores hourly history and publishes it before the trimmed latest file", as
     killmails: { id: number }[];
   };
   expect(body.killmails.map((kill) => kill.id)).toEqual([42]);
+});
+
+it("keeps older history, and repeats a run that stopped after writing it", async () => {
+  upstream();
+  const f = fixture();
+  const history = prefix + "files/killmails/v1/systems/30000142/history.json";
+  const at = new Date(start - 60_000).toISOString();
+  const nobody = {
+    characterId: null,
+    corporationId: null,
+    allianceId: null,
+    shipTypeId: null,
+    shipGroupId: null,
+  };
+  const old = {
+    id: 7,
+    sequence: 90,
+    systemId: 30000142,
+    occurredAt: at,
+    publishedAt: at,
+    totalValue: 1,
+    victim: nobody,
+    attackers: [],
+  };
+  const file = {
+    v: 1,
+    systemId: 30000142,
+    updatedAt: at,
+    names: {},
+    tickers: {},
+    killmails: [old],
+  };
+  f.objects.set(history, { bytes: gzipSync(JSON.stringify(file)), metadata: {}, etag: "old" });
+  await drain(f.run());
+  vi.setSystemTime(start + 60 * 60 * 1000 + 10_000);
+  f.failHistoryProgress(true);
+  await expect(drain(f.run())).rejects.toThrow("progress failure");
+  f.failHistoryProgress(false);
+  await drain(f.run());
+  const body = JSON.parse(gunzipSync(required(f.objects.get(history)).bytes).toString()) as {
+    killmails: { id: number }[];
+  };
+  expect(body.killmails.map((kill) => kill.id)).toEqual([42, 7]);
+  expect(f.writes.filter((key) => key === history)).toHaveLength(1);
+  expect(f.writes.some((key) => key.includes("/history/"))).toBe(false);
+  expect(f.checkpoint()?.pending).toBeNull();
 });
 
 it("halts before upstream reads on a damaged committed snapshot", async () => {

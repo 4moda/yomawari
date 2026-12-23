@@ -38,6 +38,7 @@
     "@usebruno/requests@npm:0.23.0/ws": "8.23.3",
     "cheerio-select@npm:2.1.0/css-what": "8.1.0",
     "css-select@npm:5.2.2/css-what": "8.1.0",
+    "domutils": "4.1.2",
     "node-gyp/tar": "^8.0.2",
     "rimraf@npm:5.0.10/glob": "14.0.9"
   },
