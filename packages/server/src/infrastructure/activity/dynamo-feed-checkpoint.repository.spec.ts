@@ -47,9 +47,7 @@ it("ignores unusable content but not a missing revision, a failed read or a writ
     );
   const repo = new DynamoFeedCheckpointRepository("prd", { send });
   await expect(repo.load()).resolves.toEqual({ revision: 4, generation: null, pending: null });
-  expect(warn.mock.calls).toEqual([
-    ["Unreadable Feed checkpoint ignored (event=feed_checkpoint_ignored)"],
-  ]);
+  expect(warn.mock.calls).toEqual([[{ event: "feed_checkpoint_ignored" }]]);
   warn.mockRestore();
   await expect(repo.load()).rejects.toThrow();
   await expect(repo.load()).rejects.toThrow("timeout");

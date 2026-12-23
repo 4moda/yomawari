@@ -482,6 +482,29 @@
     "failed": "Not everything was deleted. Try again. If it keeps failing, reload the page first.",
     "done": "Your saved data was deleted."
   },
+  "login": {
+    "title": "Log in to open the map",
+    "next": "What happens next",
+    "allow": "Choose a character and allow access",
+    "terms": "Accept the terms of use",
+    "access": "What access is used for",
+    "location": "Your location: alerts about enemies nearby",
+    "contacts": "Your contacts: telling friends from enemies",
+    "gameClient": "Your game client: setting destinations and showing info windows",
+    "structures": "Structures: showing Ansiblex jump bridges"
+  },
+  "guide": {
+    "title": "Set up intel reports",
+    "why": "Only kills are shown until Intel Deck can read your EVE chat logs.",
+    "folder": "Choose your Chatlogs folder",
+    "channels": "Add your intel channels",
+    "done": "Done",
+    "logging": "Chat logging must be turned on in EVE.",
+    "open": "Open settings",
+    "unsupported": "Only kills are shown here. Reading game logs needs Chrome or Edge, over https or on localhost.",
+    "startHere": "Start here: choose the folder.",
+    "nextChannel": "Next: type your intel channel’s name."
+  },
   "intelLogs": {
     "heading": "Intel logs",
     "help": "Choose your Chatlogs folder (usually Documents\\EVE\\logs\\Chatlogs). Your browser reads your intel channels, and your Local log to find your system. Only possible pilot names are sent for identification. Keep this tab open while you play.",

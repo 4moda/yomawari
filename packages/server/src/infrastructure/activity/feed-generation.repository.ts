@@ -99,10 +99,7 @@ export class FeedGenerationRepository implements StagedFeedFiles {
     // Merging the same changes again changes nothing, so a run that stopped here just repeats.
     const current = await this.objects.readHistory(systemId);
     if (current?.history && current.generation === id) return;
-    if (current?.history === null)
-      console.warn(
-        `Unreadable Feed history rebuilt (event=feed_history_rebuilt, systemId=${String(systemId)})`,
-      );
+    if (current?.history === null) console.warn({ event: "feed_history_rebuilt", systemId });
     const merged = mergeHistory(current?.history ?? null, changes.data);
     await this.objects.writeHistory(
       id,

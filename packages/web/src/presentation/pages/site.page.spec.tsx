@@ -242,7 +242,9 @@ describe("SitePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete and log out" }));
 
     expect(await screen.findByText("Your saved data was deleted.")).toBeTruthy();
-    expect(document.activeElement?.textContent).toBe("Log in with EVE Online");
+    expect(document.activeElement).toBe(
+      screen.getByRole("link", { name: "Log in with EVE Online" }),
+    );
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => {
       expect(window.location.hash).not.toBe("#/settings");

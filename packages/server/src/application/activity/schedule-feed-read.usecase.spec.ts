@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   FEED_AFTER_MISS_MS,
-  FEED_BLOCKED_WAIT_MS,
   FEED_MAX_RETRY_AFTER_MS,
   FEED_MAX_SLEEP_MS,
   FEED_MISSES_PER_MINUTE,
@@ -25,6 +24,7 @@ function state(overrides: Partial<FeedReadScheduleState> = {}): FeedReadSchedule
     tipRetryAtMs: 0,
     checkHead: false,
     blockedUntilMs: 0,
+    consecutiveRateLimits: 0,
     lastRequestMs: 0,
     sequenceAskedMs: START,
     missesMs: [],
@@ -122,11 +122,34 @@ describe("scheduleFeedRead", () => {
     expect(sequence.delayMs).toBe(FEED_MAX_SLEEP_MS);
   });
 
+  it("extends consecutive backoff up to 60 minutes without resetting on idle or failure", () => {
+    let now = START;
+    let current = state();
+    for (const minutes of [5, 10, 20, 40, 60, 60]) {
+      const limited = scheduleFeedRead(now, current, { kind: "rateLimited", retryAfterMs: 0 });
+      expect(limited.nextAllowedAtMs).toBe(now + minutes * MINUTE_MS);
+      now = limited.nextAllowedAtMs;
+      const idle = scheduleFeedRead(now, limited.state, { kind: "idle" });
+      current = scheduleFeedRead(now, idle.state, { kind: "failed" }).state;
+    }
+    expect(current.consecutiveRateLimits).toBe(6);
+  });
+
+  it.each(["ok", "missing"] as const)("resets the backoff after an upstream %s", (kind) => {
+    const recovered = scheduleFeedRead(START, state({ consecutiveRateLimits: 4 }), { kind });
+    expect(recovered.state.consecutiveRateLimits).toBe(0);
+    const next = scheduleFeedRead(START + MINUTE_MS, recovered.state, {
+      kind: "rateLimited",
+      retryAfterMs: 0,
+    });
+    expect(next.state.blockedUntilMs).toBe(START + 6 * MINUTE_MS);
+  });
+
   it.each([
-    { label: "missing Retry-After", retryAfterMs: 0, waitMs: FEED_BLOCKED_WAIT_MS },
-    { label: "short Retry-After", retryAfterMs: 1_000, waitMs: FEED_BLOCKED_WAIT_MS },
-    { label: "negative Retry-After", retryAfterMs: -5_000, waitMs: FEED_BLOCKED_WAIT_MS },
-    { label: "NaN Retry-After", retryAfterMs: Number.NaN, waitMs: FEED_BLOCKED_WAIT_MS },
+    { label: "missing Retry-After", retryAfterMs: 0, waitMs: 5 * MINUTE_MS },
+    { label: "short Retry-After", retryAfterMs: 1_000, waitMs: 5 * MINUTE_MS },
+    { label: "negative Retry-After", retryAfterMs: -5_000, waitMs: 5 * MINUTE_MS },
+    { label: "NaN Retry-After", retryAfterMs: Number.NaN, waitMs: 5 * MINUTE_MS },
     { label: "normal Retry-After", retryAfterMs: 120 * MINUTE_MS, waitMs: 120 * MINUTE_MS },
     {
       label: "over-cap Retry-After",

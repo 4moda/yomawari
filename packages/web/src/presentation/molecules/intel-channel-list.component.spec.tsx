@@ -5,7 +5,11 @@ import { INTEL_CHANNEL_MAX_LENGTH, INTEL_CHANNELS_MAX } from "@yomawari/shared/s
 import { I18nProvider } from "../providers/i18n.provider";
 import { IntelChannelList, type IntelChannelError } from "./intel-channel-list.component";
 
-function Harness({ initial = [] as readonly string[], found = null as readonly string[] | null }) {
+function Harness({
+  initial = [] as readonly string[],
+  found = null as readonly string[] | null,
+  guided = false,
+}) {
   const [channels, setChannels] = useState<readonly string[]>(initial);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<IntelChannelError | null>(null);
@@ -15,6 +19,7 @@ function Harness({ initial = [] as readonly string[], found = null as readonly s
       draft={draft}
       error={error}
       found={found}
+      guided={guided}
       onDraftChange={setDraft}
       onErrorChange={setError}
       onChange={setChannels}
@@ -23,6 +28,18 @@ function Harness({ initial = [] as readonly string[], found = null as readonly s
 }
 
 describe("IntelChannelList", () => {
+  it("points at the input until the first name is typed, only when guided", () => {
+    const { rerender } = render(<Harness />, { wrapper: I18nProvider });
+    expect(screen.queryByRole("status")).toBeNull();
+
+    rerender(<Harness guided />);
+    expect(screen.getByRole("status").textContent).toBe("Next: type your intel channel’s name.");
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "North Intel" } });
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
   it("caps case-insensitive matches and offers neither configured nor repeated channels", () => {
     const found = [
       "East North",

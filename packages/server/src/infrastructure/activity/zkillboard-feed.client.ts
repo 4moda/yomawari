@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   FeedSourceError,
+  type FeedBlockReason,
   type FeedFile,
   type FeedSource,
 } from "../../application/activity/killmail-feed.port";
@@ -8,6 +9,8 @@ import { toKillmail, ZKILLBOARD_USER_AGENT, zkbKillEntrySchema } from "./zkillbo
 
 export const R2Z2_URL = "https://r2z2.zkillboard.com/ephemeral/";
 const TIMEOUT_MS = 10_000;
+const BLOCK_DIAGNOSTIC_MAX_BYTES = 4_096;
+const BLOCK_DIAGNOSTIC_TIMEOUT_MS = 1_000;
 
 const sequenceSchema = z.object({ sequence: z.number().int().positive() });
 
@@ -68,6 +71,9 @@ export class ZkillboardFeedClient implements FeedSource {
           "zKillboard blocked the live feed",
           "rateLimited",
           parseRetryAfterMs(response.headers.get("retry-after")),
+          false,
+          response.status,
+          await blockReason(response).catch(() => undefined),
         );
       }
       throw new FeedSourceError(
@@ -81,6 +87,55 @@ export class ZkillboardFeedClient implements FeedSource {
   }
 }
 
+const blockedResponseSchema = z.object({
+  error: z.literal("temporarily_blocked"),
+  message: z.string().optional(),
+});
+
+/** Classify only documented diagnostics. Bound the diagnostic and never retain the upstream message. */
+async function blockReason(response: Response): Promise<FeedBlockReason | undefined> {
+  if (
+    response.status !== 429 ||
+    !response.headers.get("content-type")?.startsWith("application/json")
+  )
+    return undefined;
+  const reader = response.body?.getReader();
+  if (reader === undefined) return undefined;
+  const signal = AbortSignal.timeout(BLOCK_DIAGNOSTIC_TIMEOUT_MS);
+  const cancel = () => {
+    void reader.cancel().catch(() => undefined);
+  };
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    const bytes = new Uint8Array(BLOCK_DIAGNOSTIC_MAX_BYTES);
+    let size = 0;
+    for (;;) {
+      const chunk = await reader.read();
+      if (signal.aborted) return undefined;
+      if (chunk.done) break;
+      const part: unknown = chunk.value;
+      if (!(part instanceof Uint8Array) || size + part.byteLength > bytes.byteLength)
+        return undefined;
+      bytes.set(part, size);
+      size += part.byteLength;
+    }
+    const result = blockedResponseSchema.safeParse(
+      JSON.parse(new TextDecoder().decode(bytes.subarray(0, size))),
+    );
+    if (!result.success) return undefined;
+    const message = result.data.message ?? "";
+    const reasons: FeedBlockReason[] = [];
+    if (/\b404s?\b/i.test(message)) reasons.push("excessive_404s");
+    if (/\bsequence\.json\b/i.test(message)) reasons.push("sequence_polling");
+    if (/\brequests?\s*(?:per second|\/s)\b/i.test(message)) reasons.push("request_rate");
+    return reasons.length === 1 ? reasons[0] : "temporarily_blocked";
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    cancel();
+    reader.releaseLock();
+  }
+}
+
 /** Not `retryable`: that counts towards skipping the file, and an outage must not skip killmails. */
 function connectionFailed(cause: unknown): never {
   const reason = cause instanceof Error ? cause.message : String(cause);
@@ -88,7 +143,11 @@ function connectionFailed(cause: unknown): never {
 }
 
 function parseRetryAfterMs(header: string | null): number {
-  const seconds = Number(header);
-  const ms = seconds * 1000;
+  if (header === null) return 0;
+  const ms = /^\d+$/.test(header)
+    ? Number(header) * 1000
+    : header.endsWith(" GMT")
+      ? Date.parse(header) - Date.now()
+      : 0;
   return Number.isFinite(ms) && ms > 0 ? ms : 0;
 }

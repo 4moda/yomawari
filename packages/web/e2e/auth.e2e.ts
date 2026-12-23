@@ -12,6 +12,9 @@ test("a logged-out visitor can read About and log in through the proxy", async (
   await page.goto("/");
   const login = page.getByRole("link", { name: "Log in with EVE Online" });
   await expect(login).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 640 });
+  await expect(page).toHaveScreenshot("login-narrow.png");
+  await page.setViewportSize({ width: 1280, height: 720 });
   await login.click();
   await expect(page.getByRole("banner")).toContainText("Test Pilot");
   await expect(page.getByRole("img", { name: "Universe map" })).toBeVisible();

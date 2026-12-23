@@ -5,12 +5,13 @@ import {
   type FeedReadBudgetDynamoClient,
 } from "./dynamo-feed-read-budget.repository";
 
-const state = {
+const oldState = {
   lastRequestMs: 10,
   sequenceAskedMs: 0,
   blockedUntilMs: 0,
   missesMs: [8, 9],
 };
+const state = { ...oldState, consecutiveRateLimits: 2 };
 const row = {
   pk: { S: "FEED#READ_BUDGET" },
   shape: { N: "1" },
@@ -36,7 +37,7 @@ describe("DynamoDB Feed read budget", () => {
 
   it("reads a row saved by an earlier version, without its hour counter and pending mark", async () => {
     const saved = {
-      ...state,
+      ...oldState,
       hour: { startMs: 0, misses: 49, sequenceRequests: 5 },
       pendingUntilMs: Date.now() + 24 * 60 * 60_000,
     };
@@ -48,7 +49,7 @@ describe("DynamoDB Feed read budget", () => {
       }),
     );
     const repo = new DynamoFeedReadBudgetRepository("dev", { send });
-    await expect(repo.load()).resolves.toEqual(state);
+    await expect(repo.load()).resolves.toEqual({ ...state, consecutiveRateLimits: 0 });
   });
 
   it("takes unusable stored content as no record, but reports a failed read", async () => {
@@ -63,9 +64,7 @@ describe("DynamoDB Feed read budget", () => {
     await expect(repo.load()).resolves.toBeNull();
     await expect(repo.load()).resolves.toBeNull();
     await expect(repo.load()).rejects.toThrow("timeout");
-    expect(warn.mock.calls).toEqual(
-      Array(2).fill(["Unreadable Feed read budget ignored (event=feed_read_budget_ignored)"]),
-    );
+    expect(warn.mock.calls).toEqual(Array(2).fill([{ event: "feed_read_budget_ignored" }]));
     warn.mockRestore();
   });
 

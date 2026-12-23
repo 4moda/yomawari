@@ -77,7 +77,7 @@ function SettingsFields({ category, settings, onChange }: SettingsFieldsProps) {
   const [channelDraft, setChannelDraft] = useState("");
   const [channelError, setChannelError] = useState<IntelChannelError | null>(null);
   // An old folder's results must not remain selectable while listing the new folder.
-  const { channelNames } = useIntelLogs();
+  const { channelNames, folder } = useIntelLogs();
   const [discovery, setDiscovery] = useState<{
     readonly source: typeof channelNames;
     readonly names: readonly string[] | null;
@@ -102,6 +102,7 @@ function SettingsFields({ category, settings, onChange }: SettingsFieldsProps) {
           draft={channelDraft}
           error={channelError}
           found={found}
+          guided={folder !== null}
           onDraftChange={setChannelDraft}
           onErrorChange={setChannelError}
           onChange={(intelChannels) => {

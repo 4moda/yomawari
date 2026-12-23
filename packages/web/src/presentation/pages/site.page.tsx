@@ -1,26 +1,21 @@
-import { AUTH_LOGIN_PATH, type AuthSession } from "@yomawari/shared/auth";
+import type { AuthSession } from "@yomawari/shared/auth";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { streamSessionKey } from "../../application/activity-api.port";
 import type { LatestSnapshotSource } from "../../application/latest-snapshot.port";
-import { activeSession, loginSession, sessionKey, type AuthState } from "../hooks/use-auth.hook";
+import { activeSession, loginSession, sessionKey } from "../hooks/use-auth.hook";
 import { useAuth } from "../providers/auth-api.provider";
 import { useAutoAnsiblex } from "../hooks/use-auto-ansiblex.hook";
 import { useCurrentSettings } from "../hooks/use-current-settings.hook";
 import { useLoginFailed } from "../hooks/use-login-failed.hook";
 import { useTheme } from "../hooks/use-theme.hook";
-import { AppShellTemplate } from "../templates/app-shell.template";
 import { PAGE_HASH, useLocationHash } from "../hooks/use-location-hash.hook";
 import { AboutPage } from "./about.page";
 import { AccountSwitchPilotPage } from "./account-switch-pilot.page";
 import { AppPage, type AppPageName } from "./app.page";
+import { LoginPage } from "./login.page";
 import { SettingsPage } from "./settings.page";
 import { TermsPage } from "./terms.page";
-import { LinkButton } from "../atoms/button.component";
-import { Heading } from "../atoms/heading.component";
-import { HomeLink } from "../atoms/home-link.component";
-import { Text } from "../atoms/text.component";
-import styles from "./site.module.scss";
 
 type View = AppPageName | "about" | "settings";
 
@@ -154,7 +149,7 @@ export function SitePage({
         ) : about ? null : asksTerms ? (
           <TermsPage onAccept={auth.acceptTerms} onLogOut={logOut} />
         ) : (
-          <LoginScreen
+          <LoginPage
             state={auth.state}
             loginFailed={loginFailed && !loggedOut && !dataDeleted}
             dataDeleted={dataDeleted}
@@ -178,53 +173,5 @@ export function SitePage({
         />
       )}
     </>
-  );
-}
-
-function LoginScreen({
-  state,
-  loginFailed,
-  dataDeleted,
-  loginLink,
-}: {
-  readonly state: AuthState;
-  readonly loginFailed: boolean;
-  readonly dataDeleted: boolean;
-  readonly loginLink: React.RefObject<HTMLAnchorElement | null>;
-}) {
-  const { t } = useTranslation();
-  return (
-    <AppShellTemplate
-      header={
-        <Heading as="h1" size="title" tabIndex={-1}>
-          <HomeLink>{t("app.title")}</HomeLink>
-        </Heading>
-      }
-    >
-      <div className={styles.login}>
-        {loginFailed && (
-          <Text role="alert" tone="danger">
-            {t("auth.failed")}
-          </Text>
-        )}
-        {dataDeleted && <Text role="status">{t("savedData.done")}</Text>}
-        {state.status === "loading" && <Text role="status">{t("auth.checkingSession")}</Text>}
-        {state.status === "error" && <Text role="status">{t("auth.sessionCheckFailed")}</Text>}
-        {state.status === "ok" &&
-          (state.value.loginAvailable ? (
-            <LinkButton variant="primary" ref={loginLink} href={AUTH_LOGIN_PATH}>
-              {t("auth.logIn")}
-            </LinkButton>
-          ) : (
-            <Text>{t("auth.notConfigured")}</Text>
-          ))}
-        {/* The CCP notice is there, and the settings that link to it need a login. */}
-        <div className={styles.about}>
-          <Text>
-            <a href={PAGE_HASH.about}>{t("app.about")}</a>
-          </Text>
-        </div>
-      </div>
-    </AppShellTemplate>
   );
 }

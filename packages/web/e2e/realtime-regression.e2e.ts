@@ -147,7 +147,7 @@ test("the served map and Feed receive live kills across an upstream reset and so
     ],
     90000001,
   );
-  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Choose the Chatlogs folder" }).click();
   await page.getByRole("button", { name: "Close settings" }).click();
   // Read from the Local log, not from ESI.
