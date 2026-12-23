@@ -19,8 +19,6 @@ import {
   GAME_WAYPOINT_PATH,
 } from "@yomawari/shared/game-client";
 import { HEALTH_PATH } from "@yomawari/shared/health";
-import { INGEST_EVENTS_PATH } from "@yomawari/shared/ingest";
-import { INTEL_REPORTS_PATH } from "@yomawari/shared/intel";
 import { JUMP_BRIDGES_PATH, JUMP_BRIDGES_SYNC_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCATION_PATH } from "@yomawari/shared/location";
 import {
@@ -309,8 +307,8 @@ describe("createApiRoutes", () => {
 
   it("returns 404 for the retired Intel routes", async () => {
     const app = createHttpHandler(routes, { webOrigin: "http://localhost:5173" });
-    expect((await app.request(INTEL_REPORTS_PATH)).status).toBe(404);
-    expect((await app.request(INGEST_EVENTS_PATH, { method: "POST" })).status).toBe(404);
+    expect((await app.request("/api/intel/reports")).status).toBe(404);
+    expect((await app.request("/api/ingest/events", { method: "POST" })).status).toBe(404);
   });
 
   it("gives 400 for badRequest, 404 for notFound and 500 for internal", async () => {
