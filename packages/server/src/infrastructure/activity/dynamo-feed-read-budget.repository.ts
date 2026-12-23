@@ -34,6 +34,7 @@ const stateSchema = z.object({
     .array(ms)
     .max(FEED_MISSES_PER_MINUTE)
     .refine((misses) => misses.every((at, index) => at >= (misses[index - 1] ?? 0)), "Miss order"),
+  consecutiveRateLimits: ms.default(0),
 });
 
 /** Only bounded rate metadata lives in this row, never history or an event body. */

@@ -351,15 +351,79 @@ describe("real scheduled Feed Lambda with synthetic services", () => {
     expect(f.sns.send).not.toHaveBeenCalled();
   });
 
-  it("persists a 429 block and a fresh invocation makes no upstream request", async () => {
-    const fetch = vi.fn(() => Promise.resolve(new Response(null, { status: 429 })));
+  it("extends a saved block across invocations and logs the limit, deferral, and recovery", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const minute = 60_000;
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "360" } }))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }));
     vi.stubGlobal("fetch", fetch);
     const f = fixture();
-    await expect(drain(f.run())).rejects.toThrow("blocked");
-    fetch.mockClear();
-    await drain(f.run());
-    expect(fetch).not.toHaveBeenCalled();
-    expect(f.sns.send).not.toHaveBeenCalled();
+    try {
+      await expect(drain(f.run())).rejects.toThrow("blocked");
+      expect(warn).toHaveBeenCalledWith(
+        JSON.stringify({
+          event: "feed_rate_limited",
+          httpStatus: 429,
+          reason: "too_many_requests",
+          retryAfterMs: 6 * minute,
+          consecutiveRateLimits: 1,
+          waitMs: 6 * minute,
+          retryAt: new Date(start + 6 * minute).toISOString(),
+        }),
+      );
+
+      vi.setSystemTime(start + 5 * minute);
+      await expect(drain(f.run())).resolves.toMatchObject({ status: "deferred" });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(
+        info.mock.calls.map(([message]) => JSON.parse(String(message)) as unknown),
+      ).toContainEqual(
+        expect.objectContaining({ event: "feed_collection", reads: 0, backoffSkipped: true }),
+      );
+      expect(f.sns.send).not.toHaveBeenCalled();
+
+      vi.setSystemTime(start + 6 * minute);
+      await expect(drain(f.run())).rejects.toThrow("blocked");
+      expect(warn).toHaveBeenLastCalledWith(
+        JSON.stringify({
+          event: "feed_rate_limited",
+          httpStatus: 403,
+          reason: "forbidden",
+          retryAfterMs: 0,
+          consecutiveRateLimits: 2,
+          waitMs: 10 * minute,
+          retryAt: new Date(start + 16 * minute).toISOString(),
+        }),
+      );
+
+      vi.setSystemTime(start + 16 * minute);
+      upstream();
+      await drain(f.run());
+      const logs = info.mock.calls.map(([message]) => JSON.parse(String(message)) as unknown);
+      expect(logs).toContainEqual({
+        event: "feed_rate_limit_recovered",
+        previousConsecutiveRateLimits: 2,
+        response: "ok",
+      });
+      expect(logs).toContainEqual(
+        expect.objectContaining({
+          event: "feed_collection",
+          status: "collected",
+          processed: 1,
+          publishedCursor: 101,
+          nextSequence: 101,
+          backoffSkipped: false,
+        }),
+      );
+      const budget = f.rows.get("FEED#READ_BUDGET");
+      expect(JSON.parse(budget?.["body"]?.S ?? "{}")).toMatchObject({ consecutiveRateLimits: 0 });
+    } finally {
+      warn.mockRestore();
+      info.mockRestore();
+    }
   });
 
   it("reads again in the next run after a lost connection", async () => {

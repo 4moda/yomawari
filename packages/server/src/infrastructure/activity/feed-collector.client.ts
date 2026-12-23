@@ -51,12 +51,23 @@ export async function collectFeed(deps: FeedDependencies, context: FeedContext) 
     },
   });
   const canPublish = () => context.getRemainingTimeInMillis() > 12_000;
+  const invocationStartedAt = Date.now();
+  let state: CloudFeedStateRepository | undefined;
+  let actualReads = 0;
+  let steps = 0;
+  const events: { named: NamedKillmail; replay: boolean }[] = [];
+  let failure: unknown;
+  let publishedCursor: number | undefined;
+  let status: "pending" | "deferred" | "unavailable" | "collected" | "failed" = "failed";
+  const finish = <T extends { status: typeof status }>(result: T): T => {
+    status = result.status;
+    return result;
+  };
   try {
     let generation: string | null = null;
-    let state: CloudFeedStateRepository | undefined;
     try {
       const resumed = await publication.resume(canPublish);
-      if (!resumed.ready) return { status: "pending" as const };
+      if (!resumed.ready) return finish({ status: "pending" });
       generation = resumed.generation;
       if (generation !== null) state = await generations.takeState(generation);
     } catch (error) {
@@ -69,7 +80,6 @@ export async function collectFeed(deps: FeedDependencies, context: FeedContext) 
     // Open pages ignore kills numbered below the published file, so numbering goes on from there.
     state ??= new CloudFeedStateRepository(await deps.objects.readPublishedCursor());
     const filesWereDue = state.filesDue(Date.now());
-    let actualReads = 0;
     const source: FeedSource = {
       readSequence: () => {
         actualReads += 1;
@@ -80,7 +90,6 @@ export async function collectFeed(deps: FeedDependencies, context: FeedContext) 
         return deps.source.readFile(sequence);
       },
     };
-    const events: { named: NamedKillmail; replay: boolean }[] = [];
     const reader = new RunKillmailFeed(
       new ThrottleFeedSource(source, deps.budget),
       state,
@@ -94,8 +103,6 @@ export async function collectFeed(deps: FeedDependencies, context: FeedContext) 
       deps.breakMs,
     );
     const startedAt = Date.now();
-    let steps = 0;
-    let failure: unknown;
     // Time bounds the reads; the event bound keeps a notification of omitted kills under 30,000 bytes.
     while (context.getRemainingTimeInMillis() > 30_000 && events.length < 200) {
       let delay = FEED_TIP_WAIT_MS;
@@ -109,16 +116,16 @@ export async function collectFeed(deps: FeedDependencies, context: FeedContext) 
       if (context.getRemainingTimeInMillis() <= delay + 30_000) break;
       await new Promise<void>((resolve) => setTimeout(resolve, delay));
     }
-    if (steps === 0) return { status: "deferred" as const };
+    if (steps === 0) return finish({ status: "deferred" });
     if (
       actualReads === 0 &&
       !filesWereDue &&
       (failure === undefined || failure instanceof FeedReadDeferred)
     )
-      return {
-        status: "deferred" as const,
+      return finish({
+        status: "deferred",
         ...(failure instanceof FeedReadDeferred ? { retryAt: failure.retryAtMs } : {}),
-      };
+      });
     const id = randomUUID();
     const history = state.historyWrittenSince(startedAt);
     const latest = state.latestKillmails(Date.now());
@@ -140,16 +147,41 @@ export async function collectFeed(deps: FeedDependencies, context: FeedContext) 
     )
       throw new Error("Feed generation changed during collection.");
     const committed = await publication.resume(canPublish);
-    if (!committed.ready) return { status: "pending" as const };
+    if (!committed.ready) return finish({ status: "pending" });
+    publishedCursor = latest?.lastCursor;
     if (failure instanceof FeedReadDeferred)
-      return { status: "deferred" as const, retryAt: failure.retryAtMs };
+      return finish({ status: "deferred", retryAt: failure.retryAtMs });
     if (failure !== undefined)
       throw failure instanceof Error
         ? failure
         : new Error("Feed source failed.", { cause: failure });
-    return { status: latest === null ? ("unavailable" as const) : ("collected" as const), steps };
+    return finish({ status: latest === null ? "unavailable" : "collected", steps });
   } finally {
     generations.close();
+    const position = state?.position();
+    const now = Date.now();
+    const blockedUntilMs = Math.max(
+      state?.blockedUntilMs() ?? 0,
+      failure instanceof FeedReadDeferred && failure.rateLimitBackoff ? failure.retryAtMs : 0,
+    );
+    console.info(
+      JSON.stringify({
+        event: "feed_collection",
+        status,
+        elapsedMs: now - invocationStartedAt,
+        reads: actualReads,
+        steps,
+        processed: events.length,
+        nextSequence: position?.next ?? null,
+        knownHead: position?.head || null,
+        publishedCursor: publishedCursor ?? null,
+        forwardLagMs: position?.files?.latestForwardMs
+          ? Math.max(0, now - position.files.latestForwardMs)
+          : null,
+        backoffSkipped: actualReads === 0 && blockedUntilMs > invocationStartedAt,
+        retryAt: blockedUntilMs > now ? new Date(blockedUntilMs).toISOString() : null,
+      }),
+    );
   }
 }
 

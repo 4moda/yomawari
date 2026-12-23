@@ -277,11 +277,11 @@ describe("R2Z2 feed with fake HTTP", () => {
   });
 
   it.each([
-    ["429 without Retry-After", 429, undefined, 60 * MINUTE],
-    ["429 with a short Retry-After", 429, "1", 60 * MINUTE],
+    ["429 without Retry-After", 429, undefined, 5 * MINUTE],
+    ["429 with a short Retry-After", 429, "1", 5 * MINUTE],
     ["429 with a longer Retry-After", 429, "7200", 120 * MINUTE],
     ["429 with an absurd Retry-After", 429, "9999999", 24 * 60 * MINUTE],
-    ["403", 403, undefined, 60 * MINUTE],
+    ["403", 403, undefined, 5 * MINUTE],
   ])("stays away after a %s, also over restarts", async (_, status, retryAfter, wait) => {
     const headers: Record<string, string> =
       retryAfter === undefined ? {} : { "Retry-After": retryAfter };
@@ -303,6 +303,15 @@ describe("R2Z2 feed with fake HTTP", () => {
     await s.steps(1);
     expect(s.feed.blockedUntil()).toBeNull();
     expect(s.requested()).toEqual(["sequence.json", "sequence.json"]);
+  });
+
+  it("holds the next longer block after restarting the local reader", async () => {
+    const s = setup({ "sequence.json": new Response(null, { status: 429 }) });
+    await expect(s.feed.step()).rejects.toMatchObject({ kind: "rateLimited" });
+    s.restart();
+    s.pass(5 * MINUTE);
+    await expect(s.feed.step()).rejects.toMatchObject({ kind: "rateLimited" });
+    expect(s.feed.blockedUntil()).toEqual(new Date(START + 15 * MINUTE));
   });
 
   it("skips a body that is not JSON, new or old", async () => {
@@ -599,7 +608,7 @@ describe("R2Z2 feed with fake HTTP", () => {
 
     await expect(s.feed.step()).rejects.toThrow("blocked the live feed");
 
-    expect(s.feed.blockedUntil()).toEqual(new Date(START + 60 * MINUTE));
+    expect(s.feed.blockedUntil()).toEqual(new Date(START + 5 * MINUTE));
     expect(await s.steps(1)).toEqual([MINUTE]);
     expect(s.requested()).toEqual(["sequence.json"]);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("disk is full"));
@@ -673,10 +682,30 @@ describe("ZkillboardFeedClient HTTP translation", () => {
         message: "zKillboard blocked the live feed",
         kind: "rateLimited",
         retryAfterMs: expectedMs,
+        httpStatus: status,
         retryable: false,
       });
     },
   );
+
+  it("accepts an HTTP-date Retry-After and ignores one in the past", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(START);
+    try {
+      const client = new ZkillboardFeedClient(() =>
+        Promise.resolve(
+          new Response(null, {
+            status: 429,
+            headers: { "Retry-After": new Date(START + 10 * MINUTE).toUTCString() },
+          }),
+        ),
+      );
+      await expect(client.readFile(100)).rejects.toMatchObject({ retryAfterMs: 10 * MINUTE });
+      now.mockReturnValue(START + 11 * MINUTE);
+      await expect(client.readFile(100)).rejects.toMatchObject({ retryAfterMs: 0 });
+    } finally {
+      now.mockRestore();
+    }
+  });
 
   it.each([
     { status: 500, retryable: true },

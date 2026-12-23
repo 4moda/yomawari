@@ -63,7 +63,7 @@ describe("persistent Feed read budget", () => {
   });
 
   it.each([
-    { label: "missing Retry-After", retryAfterMs: 0, waitMs: 60 * 60_000 },
+    { label: "missing Retry-After", retryAfterMs: 0, waitMs: 5 * 60_000 },
     { label: "over-cap Retry-After", retryAfterMs: 9_999_999_000, waitMs: 24 * 60 * 60_000 },
   ])("clamps $label across fresh readers", async ({ retryAfterMs, waitMs }) => {
     const { reader, source, advance } = setup();
@@ -78,7 +78,7 @@ describe("persistent Feed read budget", () => {
     await expect(reader().readFile(123)).resolves.toBe("missing");
   });
 
-  it("never shortens an existing block when a shorter rate-limit response arrives", async () => {
+  it("preserves a previously saved deadline and continues the backoff series", async () => {
     const { reader, source, budget, advance } = setup();
     const base = Date.parse("2026-01-01T00:00:00Z");
     await budget.save({
@@ -86,11 +86,21 @@ describe("persistent Feed read budget", () => {
       sequenceAskedMs: 0,
       missesMs: [],
       blockedUntilMs: base + 3 * 60 * 60_000,
+      consecutiveRateLimits: 1,
     });
-    advance(3 * 60 * 60_000);
+    advance(3 * 60 * 60_000 - 1);
+    await expect(reader().readFile(123)).rejects.toHaveProperty("rateLimitBackoff", true);
+    expect(source.readFile).not.toHaveBeenCalled();
+    advance(1);
     source.readFile.mockRejectedValueOnce(new FeedSourceError("blocked", "rateLimited", 0));
     await expect(reader().readFile(123)).rejects.toMatchObject({ kind: "rateLimited" });
-    expect((await budget.load())?.blockedUntilMs).toBe(base + 4 * 60 * 60_000);
+    expect(await budget.load()).toMatchObject({
+      blockedUntilMs: base + (3 * 60 + 10) * 60_000,
+      consecutiveRateLimits: 2,
+    });
+    advance(10 * 60_000);
+    await expect(reader().readFile(123)).resolves.toBe("missing");
+    expect((await budget.load())?.consecutiveRateLimits).toBe(0);
   });
 
   it("records a missing head-info response in the miss budget", async () => {

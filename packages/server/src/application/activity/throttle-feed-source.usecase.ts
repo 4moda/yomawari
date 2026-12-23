@@ -1,4 +1,5 @@
 import {
+  FeedReadBlocked,
   FeedReadDeferred,
   type FeedReadBudget,
   type FeedReadBudgetState,
@@ -15,6 +16,7 @@ const INITIAL: FeedReadBudgetState = {
   sequenceAskedMs: 0,
   missesMs: [],
   blockedUntilMs: 0,
+  consecutiveRateLimits: 0,
 };
 
 function toScheduleState(budget: FeedReadBudgetState): FeedReadScheduleState {
@@ -27,6 +29,7 @@ function toScheduleState(budget: FeedReadBudgetState): FeedReadScheduleState {
     tipRetryAtMs: 0,
     checkHead: false,
     blockedUntilMs: budget.blockedUntilMs,
+    consecutiveRateLimits: budget.consecutiveRateLimits,
     lastRequestMs: budget.lastRequestMs,
     sequenceAskedMs: budget.sequenceAskedMs,
     missesMs: budget.missesMs,
@@ -75,27 +78,60 @@ export class ThrottleFeedSource implements FeedSource {
       kind: "idle",
       sequence,
     });
-    if (checked.nextAllowedAtMs > askedAtMs) throw new FeedReadDeferred(checked.nextAllowedAtMs);
+    if (checked.nextAllowedAtMs > askedAtMs)
+      throw new FeedReadDeferred(checked.nextAllowedAtMs, before.blockedUntilMs > askedAtMs);
 
-    const save = async (outcome: FeedReadOutcome) => {
+    const save = async (outcome: FeedReadOutcome, httpStatus?: 403 | 429) => {
       const now = Math.max(this.now(), askedAtMs);
       const { state } = scheduleFeedRead(now, toScheduleState(before), outcome);
+      if (outcome.kind === "rateLimited") {
+        console.warn(
+          JSON.stringify({
+            event: "feed_rate_limited",
+            httpStatus: httpStatus ?? null,
+            reason:
+              httpStatus === 403 ? "forbidden" : httpStatus === 429 ? "too_many_requests" : null,
+            retryAfterMs: outcome.retryAfterMs,
+            consecutiveRateLimits: state.consecutiveRateLimits,
+            waitMs: state.blockedUntilMs - now,
+            retryAt: new Date(state.blockedUntilMs).toISOString(),
+          }),
+        );
+      }
       await this.budget.save({
         lastRequestMs: now,
         sequenceAskedMs: sequence ? now : before.sequenceAskedMs,
         missesMs: state.missesMs,
         blockedUntilMs: state.blockedUntilMs,
+        consecutiveRateLimits: state.consecutiveRateLimits,
       });
+      if (before.consecutiveRateLimits > 0 && state.consecutiveRateLimits === 0) {
+        console.info(
+          JSON.stringify({
+            event: "feed_rate_limit_recovered",
+            previousConsecutiveRateLimits: before.consecutiveRateLimits,
+            response: outcome.kind,
+          }),
+        );
+      }
+      return state;
     };
 
     let result: T;
     try {
       result = await ask();
     } catch (error) {
-      await save(outcomeOfError(error));
+      const state = await save(
+        outcomeOfError(error),
+        error instanceof FeedSourceError ? error.httpStatus : undefined,
+      );
+      if (error instanceof FeedSourceError && error.kind === "rateLimited")
+        throw new FeedReadBlocked(error, state.blockedUntilMs);
       throw error;
     }
-    await save({ kind: isMiss(result) ? "missing" : "ok" });
+    await save({
+      kind: isMiss(result) ? "missing" : result === "unreadable" ? "unreadable" : "ok",
+    });
     return result;
   }
 }

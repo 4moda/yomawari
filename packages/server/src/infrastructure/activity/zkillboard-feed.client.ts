@@ -68,6 +68,8 @@ export class ZkillboardFeedClient implements FeedSource {
           "zKillboard blocked the live feed",
           "rateLimited",
           parseRetryAfterMs(response.headers.get("retry-after")),
+          false,
+          response.status,
         );
       }
       throw new FeedSourceError(
@@ -88,7 +90,11 @@ function connectionFailed(cause: unknown): never {
 }
 
 function parseRetryAfterMs(header: string | null): number {
-  const seconds = Number(header);
-  const ms = seconds * 1000;
+  if (header === null) return 0;
+  const ms = /^\d+$/.test(header)
+    ? Number(header) * 1000
+    : header.endsWith(" GMT")
+      ? Date.parse(header) - Date.now()
+      : 0;
   return Number.isFinite(ms) && ms > 0 ? ms : 0;
 }

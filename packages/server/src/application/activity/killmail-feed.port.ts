@@ -15,6 +15,8 @@ export interface FeedPosition {
   readonly misses: number;
   readonly skipped: number;
   readonly checkHead?: boolean;
+  /** Local only. The scheduled reader keeps its count with the persistent request budget. */
+  readonly consecutiveRateLimits?: number;
   readonly files?: FeedFileProgress;
 }
 
@@ -89,6 +91,7 @@ export class FeedSourceError extends Error {
     readonly retryAfterMs = 0,
     /** Whether repeating the same request may succeed later (e.g. upstream server errors). */
     readonly retryable = false,
+    readonly httpStatus?: 403 | 429,
   ) {
     super(message);
   }

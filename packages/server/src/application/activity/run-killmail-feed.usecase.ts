@@ -23,11 +23,11 @@ import {
   type FeedSource,
   type FeedState,
 } from "./killmail-feed.port";
+import { FeedReadBlocked } from "./feed-read-budget.port";
 import type { KillmailSource } from "./killmail-source.port";
 
 export {
   FEED_AFTER_MISS_MS,
-  FEED_BLOCKED_WAIT_MS,
   FEED_MAX_RETRY_AFTER_MS,
   FEED_MAX_RETRY_AFTER_SECONDS,
   FEED_MISSES_PER_MINUTE,
@@ -84,6 +84,7 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
   private lastAskMs = 0;
   /** The block as this process saw it: it holds also when it cannot be saved. */
   private blockedMs = 0;
+  private consecutiveRateLimits = 0;
   /** True after a break, until the new files read are recent again. */
   private catchingUp = false;
   private tipRetryAtMs = 0;
@@ -194,6 +195,7 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
       tipRetryAtMs: this.tipRetryAtMs,
       checkHead: this.checkHead,
       blockedUntilMs,
+      consecutiveRateLimits: this.consecutiveRateLimits,
       lastRequestMs: this.lastRequestMs,
       sequenceAskedMs,
       missesMs,
@@ -391,6 +393,9 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
       misses: this.misses,
       skipped: this.skipped,
       checkHead: this.checkHead,
+      ...(this.consecutiveRateLimits > 0
+        ? { consecutiveRateLimits: this.consecutiveRateLimits }
+        : {}),
       ...(this.files === undefined ? {} : { files: this.files }),
     };
   }
@@ -404,6 +409,7 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
     const importFiles = this.prepareFiles !== undefined && saved.files === undefined;
     const kills = this.state.recentKills(importFiles ? 0 : cutoff);
     this.restorePosition(saved);
+    this.consecutiveRateLimits = saved.consecutiveRateLimits ?? 0;
     this.kills.clear();
     for (const saved of kills) this.kills.set(saved.kill.id, saved);
     this.seed = importFiles ? kills.filter(hasSequence) : [];
@@ -584,20 +590,28 @@ export class RunKillmailFeed implements KillmailSource, KillmailFiles {
   private async ask<T>(request: () => Promise<T>): Promise<T> {
     this.lastRequestMs = this.now().getTime();
     try {
-      return await request();
+      const result = await request();
+      if (result !== "unreadable") this.consecutiveRateLimits = 0;
+      return result;
     } catch (error) {
       if (error instanceof FeedSourceError) {
         const nowMs = this.now().getTime();
         if (error.kind === "missing") {
           this.lastAskMs = nowMs;
+          this.consecutiveRateLimits = 0;
           this.recordMiss(nowMs);
         }
         if (error.kind === "rateLimited") {
-          const next = scheduleFeedRead(nowMs, this.scheduleState([], this.blockedMs), {
-            kind: "rateLimited",
-            retryAfterMs: error.retryAfterMs,
-          });
-          this.block(next.state.blockedUntilMs);
+          if (error instanceof FeedReadBlocked) {
+            this.block(error.blockedUntilMs);
+          } else {
+            const { state } = scheduleFeedRead(nowMs, this.scheduleState([], this.blockedMs), {
+              kind: "rateLimited",
+              retryAfterMs: error.retryAfterMs,
+            });
+            this.consecutiveRateLimits = state.consecutiveRateLimits;
+            this.block(state.blockedUntilMs);
+          }
         }
       }
       throw error;
