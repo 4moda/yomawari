@@ -52,7 +52,7 @@ runs:
       run: |
         set -euo pipefail
         export AWS_CLI_ERROR_FORMAT=legacy
-        matcher="$GITHUB_ACTION_PATH/../apply-cloudformation-stack/match-aws-cli-error.awk"
+        matcher="$GITHUB_ACTION_PATH/../../scripts/match-aws-cli-error.awk"
         while IFS=$'\t' read -r path digest content_type cache_control; do
           key="yomawari/$PHASE/$path"
           target=(--bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT" --key "$key")

@@ -163,29 +163,24 @@ jobs:
         uses: ./.github/actions/describe-cloudformation-stack
         with:
           stack: ${{ env.SHARED_STACK }}
-          account-id: ${{ env.ACCOUNT }}
-          region: ap-northeast-1
-          output-keys: '["ArtifactsBucketName","WebOriginBucketName","WebOriginBucketRegionalDomainName"]'
 
       - name: Validate bucket outputs
         id: target
         shell: bash
         env:
-          BUCKET_OUTPUTS: ${{ steps.bucket.outputs.stack-outputs }}
+          BUCKET: ${{ fromJSON(steps.bucket.outputs.stack-outputs).ArtifactsBucketName }}
+          WEB_BUCKET: ${{ fromJSON(steps.bucket.outputs.stack-outputs).WebOriginBucketName }}
+          WEB_DOMAIN: ${{ fromJSON(steps.bucket.outputs.stack-outputs).WebOriginBucketRegionalDomainName }}
         run: |
-          if ! bucket="$(jq -er '.ArtifactsBucketName | select(type == "string" and
-            test("\\A[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\\z"))' <<<"$BUCKET_OUTPUTS" 2>/dev/null)"; then
+          if [[ ! "$BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]]; then
             echo "Could not verify the expected artifact bucket output." >&2
             exit 1
           fi
-          if ! jq -e '.WebOriginBucketName == "eve-common-web" and
-            .WebOriginBucketRegionalDomainName == "eve-common-web.s3.ap-northeast-1.amazonaws.com"' \
-            <<<"$BUCKET_OUTPUTS" >/dev/null; then
+          if [[ "$WEB_BUCKET" != eve-common-web || "$WEB_DOMAIN" != eve-common-web.s3.ap-northeast-1.amazonaws.com ]]; then
             echo "The common stack must identify the expected private Web origin." >&2
             exit 1
           fi
-          printf 'bucket=%s\nweb-bucket=eve-common-web\nweb-domain=eve-common-web.s3.ap-northeast-1.amazonaws.com\n' \
-            "$bucket" >>"$GITHUB_OUTPUT"
+          printf 'bucket=%s\nweb-bucket=%s\nweb-domain=%s\n' "$BUCKET" "$WEB_BUCKET" "$WEB_DOMAIN" >>"$GITHUB_OUTPUT"
 
       - name: Assume deployer for read checks
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
@@ -204,7 +199,7 @@ jobs:
         run: |
           umask 077
           function_name="eve-yomawari-$PHASE-api"
-          matcher=.github/actions/apply-cloudformation-stack/match-aws-cli-error.awk
+          matcher=.github/scripts/match-aws-cli-error.awk
           description="$RUNNER_TEMP/ingress-description"
           errors="$RUNNER_TEMP/ingress-error"
           for check in get-policy:GetPolicy get-function-url-config:GetFunctionUrlConfig; do
@@ -227,7 +222,7 @@ jobs:
           umask 077
           dir="$RUNNER_TEMP/deploy-artifact"
           mkdir "$dir"
-          matcher=.github/actions/apply-cloudformation-stack/match-aws-cli-error.awk
+          matcher=.github/scripts/match-aws-cli-error.awk
           artifact_tag="$RELEASE_TAG"
           need_original=false
           if [[ "$KIND" == formal ]]; then
@@ -343,7 +338,7 @@ jobs:
           WEB_SHA256: ${{ steps.candidate.outputs.web-sha256 }}
         run: |
           dir="$RUNNER_TEMP/deploy-artifact"
-          matcher=.github/actions/apply-cloudformation-stack/match-aws-cli-error.awk
+          matcher=.github/scripts/match-aws-cli-error.awk
           for item in \
             "api.zip:packages/server/dist/aws-api/api.zip:$API_SHA256" \
             "web.zip:dist/ci-web/web.zip:$WEB_SHA256"; do
@@ -404,7 +399,7 @@ jobs:
             >"$dir/stdout" 2>"$dir/error"; then
             :
           elif [[ -s "$dir/stdout" ]] || ! awk -v code=PreconditionFailed -v operation=PutObject \
-            -f .github/actions/apply-cloudformation-stack/match-aws-cli-error.awk "$dir/error"; then
+            -f .github/scripts/match-aws-cli-error.awk "$dir/error"; then
             echo "The receipt conditional write failed." >&2
             exit 1
           fi
@@ -490,10 +485,6 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Prepare API parameters
-        shell: bash
-        run: |
-          printf '[{"ParameterKey":"Phase","ParameterValue":"%s"}]\n' "$PHASE" >"$RUNNER_TEMP/api-phase.json"
       - name: Assume deployer role
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -507,26 +498,18 @@ jobs:
         id: http
         uses: ./.github/actions/apply-cloudformation-stack
         with:
+          phase: ${{ env.PHASE }}
           stack: eve-yomawari-${{ env.PHASE }}-apigateway-http
-          region: ap-northeast-1
           role-arn: &api-role arn:aws:iam::${{ env.ACCOUNT }}:role/eve-yomawari-${{ env.PHASE }}-infra-cfn-role
-          resource-types: '["AWS::ApiGatewayV2::Api"]'
           template-file: infra/ph/apigateway-http.template.yaml
-          parameters-file: ${{ runner.temp }}/api-phase.json
-          create-tags: &http-tags '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"${{ env.PHASE }}"}]'
-          output-keys: '["HttpApiId","HttpApiOriginDomainName"]'
       - name: Apply WebSocket API
         id: websocket
         uses: ./.github/actions/apply-cloudformation-stack
         with:
+          phase: ${{ env.PHASE }}
           stack: eve-yomawari-${{ env.PHASE }}-apigateway-websocket
-          region: ap-northeast-1
           role-arn: *api-role
-          resource-types: '["AWS::ApiGatewayV2::Api"]'
           template-file: infra/ph/apigateway-websocket.template.yaml
-          parameters-file: ${{ runner.temp }}/api-phase.json
-          create-tags: *http-tags
-          output-keys: '["WebSocketApiId","WebSocketOriginDomainName"]'
 
   http:
     name: Deploy HTTP API
@@ -547,14 +530,6 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Prepare HTTP routes and alias
-        shell: bash
-        run: |
-          jq -n --arg p "$PHASE" --arg id "$API_ID" '[{ParameterKey:"Phase",ParameterValue:$p},
-            {ParameterKey:"HttpApiId",ParameterValue:$id}]' > "$RUNNER_TEMP/routes.json"
-          jq -n --arg p "$PHASE" --arg v "$VERSION" '[{ParameterKey:"Phase",ParameterValue:$p},
-            {ParameterKey:"PrimaryVersion",ParameterValue:$v},{ParameterKey:"CanaryVersion",ParameterValue:""},
-            {ParameterKey:"CanaryWeight",ParameterValue:"0"}]' > "$RUNNER_TEMP/alias.json"
       - name: Assume deployer role
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -567,13 +542,14 @@ jobs:
       - name: Apply live alias
         uses: ./.github/actions/apply-cloudformation-stack
         with:
+          phase: ${{ env.PHASE }}
           stack: eve-yomawari-${{ env.PHASE }}-lambda-alias-api
-          region: ap-northeast-1
           role-arn: arn:aws:iam::${{ env.ACCOUNT }}:role/eve-yomawari-${{ env.PHASE }}-release-cfn-role
-          resource-types: '["AWS::Lambda::Alias"]'
           template-file: infra/ph/lambda-alias-api.template.yaml
-          parameters-file: ${{ runner.temp }}/alias.json
-          create-tags: *http-tags
+          parameters: |
+            PrimaryVersion=${{ env.VERSION }}
+            CanaryVersion=
+            CanaryWeight=0
       - name: Verify sole live target
         shell: bash
         run: |
@@ -583,13 +559,12 @@ jobs:
       - name: Apply HTTP routes
         uses: ./.github/actions/apply-cloudformation-stack
         with:
+          phase: ${{ env.PHASE }}
           stack: eve-yomawari-${{ env.PHASE }}-apigateway-http-routes
-          region: ap-northeast-1
           role-arn: arn:aws:iam::${{ env.ACCOUNT }}:role/eve-yomawari-${{ env.PHASE }}-infra-cfn-role
-          resource-types: '["AWS::ApiGatewayV2::Integration","AWS::ApiGatewayV2::Route","AWS::ApiGatewayV2::Stage","AWS::Lambda::Permission"]'
           template-file: infra/ph/apigateway-http-routes.template.yaml
-          parameters-file: ${{ runner.temp }}/routes.json
-          create-tags: *http-tags
+          parameters: |
+            HttpApiId=${{ env.API_ID }}
 
   web:
     name: Deploy Web
@@ -657,19 +632,6 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Prepare WebSocket parameters
-        shell: bash
-        run: |
-          jq -n --arg phase "$PHASE" --arg bucket "$BUCKET" --arg key "yomawari/releases/$TAG/api.zip" \
-            --arg hash "$DIGEST" --arg id "$API_ID" --arg deployment "$DEPLOYMENT_ID" '
-            def params: to_entries | map({ParameterKey:.key, ParameterValue:.value});
-            {Phase:$phase, ArtifactsBucketName:$bucket, ApiPackageS3Key:$key} as $artifact |
-            {routes:({Phase:$phase, WebSocketApiId:$id} | params),
-             admission:($artifact + {CodeSha256:$hash, DeploymentId:$deployment} | params),
-             fanout:($artifact + {WebSocketApiId:$id} | params)}' >"$RUNNER_TEMP/websocket.json"
-          for file in routes admission fanout; do
-            jq -e --arg file "$file" '.[$file]' "$RUNNER_TEMP/websocket.json" >"$RUNNER_TEMP/ws-$file.json"
-          done
       - name: Assume deployer role
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -682,33 +644,35 @@ jobs:
       - name: Apply WebSocket admission
         uses: ./.github/actions/apply-cloudformation-stack
         with:
+          phase: ${{ env.PHASE }}
           stack: eve-yomawari-${{ env.PHASE }}-lambda-function-websocket
-          region: ap-northeast-1
           role-arn: &ws-role arn:aws:iam::${{ env.ACCOUNT }}:role/eve-yomawari-${{ env.PHASE }}-infra-cfn-role
-          resource-types: '["AWS::Lambda::Function","AWS::Lambda::Version","AWS::Lambda::Alias","AWS::Logs::LogGroup"]'
           template-file: infra/ph/lambda-function-websocket.template.yaml
-          parameters-file: ${{ runner.temp }}/ws-admission.json
-          create-tags: &ws-tags '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"${{ env.PHASE }}"}]'
+          parameters: |
+            ArtifactsBucketName=${{ env.BUCKET }}
+            ApiPackageS3Key=yomawari/releases/${{ env.TAG }}/api.zip
+            CodeSha256=${{ env.DIGEST }}
+            DeploymentId=${{ env.DEPLOYMENT_ID }}
       - name: Apply WebSocket routes
         uses: ./.github/actions/apply-cloudformation-stack
         with:
+          phase: ${{ env.PHASE }}
           stack: eve-yomawari-${{ env.PHASE }}-apigateway-websocket-routes
-          region: ap-northeast-1
           role-arn: *ws-role
-          resource-types: '["AWS::ApiGatewayV2::Integration","AWS::ApiGatewayV2::Route","AWS::ApiGatewayV2::Stage","AWS::Lambda::Permission"]'
           template-file: infra/ph/apigateway-websocket-routes.template.yaml
-          parameters-file: ${{ runner.temp }}/ws-routes.json
-          create-tags: *ws-tags
+          parameters: |
+            WebSocketApiId=${{ env.API_ID }}
       - name: Apply fanout worker
         uses: ./.github/actions/apply-cloudformation-stack
         with:
+          phase: ${{ env.PHASE }}
           stack: eve-yomawari-${{ env.PHASE }}-lambda-function-fanout
-          region: ap-northeast-1
           role-arn: *ws-role
-          resource-types: '["AWS::Lambda::Function","AWS::Lambda::EventSourceMapping","AWS::Logs::LogGroup"]'
           template-file: infra/ph/lambda-function-fanout.template.yaml
-          parameters-file: ${{ runner.temp }}/ws-fanout.json
-          create-tags: *ws-tags
+          parameters: |
+            ArtifactsBucketName=${{ env.BUCKET }}
+            ApiPackageS3Key=yomawari/releases/${{ env.TAG }}/api.zip
+            WebSocketApiId=${{ env.API_ID }}
 
   feed:
     name: Deploy Feed
@@ -730,15 +694,6 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Prepare Feed parameters
-        shell: bash
-        run: |
-          jq -n --arg phase "$PHASE" '{Phase:$phase} | to_entries | map({ParameterKey:.key,ParameterValue:.value})' >"$RUNNER_TEMP/feed-phase.json"
-          jq --arg bucket "$BUCKET" --arg key "yomawari/releases/$TAG/api.zip" --arg hash "$DIGEST" \
-            --arg deployment "$DEPLOYMENT_ID" \
-            '. + [{ParameterKey:"ArtifactsBucketName",ParameterValue:$bucket},{ParameterKey:"ApiPackageS3Key",ParameterValue:$key},
-              {ParameterKey:"CodeSha256",ParameterValue:$hash},{ParameterKey:"DeploymentId",ParameterValue:$deployment}]' \
-            "$RUNNER_TEMP/feed-phase.json" >"$RUNNER_TEMP/feed-function.json"
       - name: Assume deployer role
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -750,33 +705,29 @@ jobs:
       - name: Apply Feed notifications
         uses: ./.github/actions/apply-cloudformation-stack
         with:
+          phase: ${{ env.PHASE }}
           stack: eve-yomawari-${{ env.PHASE }}-sns-topic-feed
-          region: ap-northeast-1
           role-arn: &feed-role arn:aws:iam::${{ env.ACCOUNT }}:role/eve-yomawari-${{ env.PHASE }}-infra-cfn-role
-          resource-types: '["AWS::SNS::Topic","AWS::SNS::Subscription","AWS::SQS::QueuePolicy"]'
           template-file: infra/ph/sns-topic-feed.template.yaml
-          parameters-file: ${{ runner.temp }}/feed-phase.json
-          create-tags: &feed-tags '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"${{ env.PHASE }}"}]'
       - name: Apply Feed collector
         uses: ./.github/actions/apply-cloudformation-stack
         with:
+          phase: ${{ env.PHASE }}
           stack: eve-yomawari-${{ env.PHASE }}-lambda-function-feed
-          region: ap-northeast-1
           role-arn: *feed-role
-          resource-types: '["AWS::Lambda::Function","AWS::Lambda::Version","AWS::Lambda::Alias","AWS::Lambda::EventInvokeConfig","AWS::Logs::LogGroup"]'
           template-file: infra/ph/lambda-function-feed.template.yaml
-          parameters-file: ${{ runner.temp }}/feed-function.json
-          create-tags: *feed-tags
+          parameters: |
+            ArtifactsBucketName=${{ env.BUCKET }}
+            ApiPackageS3Key=yomawari/releases/${{ env.TAG }}/api.zip
+            CodeSha256=${{ env.DIGEST }}
+            DeploymentId=${{ env.DEPLOYMENT_ID }}
       - name: Apply Feed schedule
         uses: ./.github/actions/apply-cloudformation-stack
         with:
+          phase: ${{ env.PHASE }}
           stack: eve-yomawari-${{ env.PHASE }}-scheduler-feed
-          region: ap-northeast-1
           role-arn: *feed-role
-          resource-types: '["AWS::Scheduler::ScheduleGroup","AWS::Scheduler::Schedule"]'
           template-file: infra/ph/scheduler-feed.template.yaml
-          parameters-file: ${{ runner.temp }}/feed-phase.json
-          create-tags: *feed-tags
 
   cloudfront:
     name: Deploy CloudFront
@@ -812,35 +763,12 @@ jobs:
         uses: ./.github/actions/describe-cloudformation-stack
         with:
           stack: eve-yomawari-${{ env.PHASE }}-cloudfront-feed-key-group
-          account-id: ${{ env.ACCOUNT }}
-          region: ap-northeast-1
-          output-keys: '["FeedKeyGroupId"]'
 
       - name: Read WebSocket origin policy
         id: ws_policy
         uses: ./.github/actions/describe-cloudformation-stack
         with:
           stack: eve-yomawari-${{ env.PHASE }}-cloudfront-websocket-origin-request-policy
-          account-id: ${{ env.ACCOUNT }}
-          region: ap-northeast-1
-          output-keys: '["WebSocketOriginRequestPolicyId"]'
-
-      - name: Prepare Web parameters
-        shell: bash
-        env:
-          WEB_DOMAIN: ${{ needs.artifact.outputs.web-domain }}
-          HTTP_DOMAIN: ${{ needs.apis.outputs.http-domain }}
-          FEED_KEY_GROUP_ID: ${{ fromJSON(steps.feed_key.outputs.stack-outputs).FeedKeyGroupId }}
-          WS_DOMAIN: ${{ needs.apis.outputs.websocket-domain }}
-          WS_POLICY_ID: ${{ fromJSON(steps.ws_policy.outputs.stack-outputs).WebSocketOriginRequestPolicyId }}
-        run: |
-          umask 077
-          jq -n --arg phase "$PHASE" --arg domain "$WEB_DOMAIN" --arg http "$HTTP_DOMAIN" \
-            --arg feed_key_group "$FEED_KEY_GROUP_ID" --arg ws "$WS_DOMAIN" --arg policy "$WS_POLICY_ID" '
-            {Phase:$phase, WebBucketRegionalDomainName:$domain, HttpApiOriginDomainName:$http,
-              FeedKeyGroupId:$feed_key_group,
-              WebSocketOriginDomainName:$ws, WebSocketOriginRequestPolicyId:$policy} |
-            to_entries | map({ParameterKey:.key, ParameterValue:.value})' >"$RUNNER_TEMP/web-parameters.json"
 
       - name: Verify protected WebSocket stage
         shell: bash
@@ -861,13 +789,16 @@ jobs:
       - name: Deploy Web distribution
         uses: ./.github/actions/apply-cloudformation-stack
         with:
+          phase: ${{ env.PHASE }}
           stack: eve-yomawari-${{ env.PHASE }}-cloudfront-distribution
-          region: ap-northeast-1
           role-arn: arn:aws:iam::${{ env.ACCOUNT }}:role/eve-yomawari-${{ env.PHASE }}-infra-cfn-role
-          resource-types: '["AWS::CloudFront::Distribution","AWS::CloudFront::OriginAccessControl","AWS::CloudFront::ResponseHeadersPolicy"]'
-          parameters-file: ${{ runner.temp }}/web-parameters.json
           template-file: infra/ph/cloudfront-distribution.template.yaml
-          create-tags: '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"${{ env.PHASE }}"}]'
+          parameters: |
+            WebBucketRegionalDomainName=${{ needs.artifact.outputs.web-domain }}
+            HttpApiOriginDomainName=${{ needs.apis.outputs.http-domain }}
+            FeedKeyGroupId=${{ fromJSON(steps.feed_key.outputs.stack-outputs).FeedKeyGroupId }}
+            WebSocketOriginDomainName=${{ needs.apis.outputs.websocket-domain }}
+            WebSocketOriginRequestPolicyId=${{ fromJSON(steps.ws_policy.outputs.stack-outputs).WebSocketOriginRequestPolicyId }}
 
   dynamodb:
     name: Deploy data stores
@@ -898,43 +829,29 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Prepare data store parameters
-        shell: bash
-        run: |
-          printf '[{"ParameterKey":"Phase","ParameterValue":"%s"}]\n' "$PHASE" >"$RUNNER_TEMP/dynamodb-parameters.json"
-
       - name: Apply table stack
         uses: ./.github/actions/apply-cloudformation-stack
         with:
+          phase: ${{ env.PHASE }}
           stack: eve-yomawari-${{ env.PHASE }}-dynamodb-table
-          region: ap-northeast-1
           role-arn: &data-role arn:aws:iam::${{ env.ACCOUNT }}:role/eve-yomawari-${{ env.PHASE }}-infra-cfn-role
-          resource-types: '["AWS::DynamoDB::Table"]'
-          parameters-file: ${{ runner.temp }}/dynamodb-parameters.json
           template-file: infra/ph/dynamodb-table.template.yaml
-          create-tags: '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"${{ env.PHASE }}"}]'
 
       - name: Apply fanout queues
         uses: ./.github/actions/apply-cloudformation-stack
         with:
+          phase: ${{ env.PHASE }}
           stack: eve-yomawari-${{ env.PHASE }}-sqs-queue-fanout
-          region: ap-northeast-1
           role-arn: *data-role
-          resource-types: '["AWS::SQS::Queue"]'
           template-file: infra/ph/sqs-queue-fanout.template.yaml
-          parameters-file: ${{ runner.temp }}/dynamodb-parameters.json
-          create-tags: '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"${{ env.PHASE }}"}]'
 
       - name: Apply Feed state
         uses: ./.github/actions/apply-cloudformation-stack
         with:
+          phase: ${{ env.PHASE }}
           stack: eve-yomawari-${{ env.PHASE }}-dynamodb-feed-state
-          region: ap-northeast-1
           role-arn: *data-role
-          resource-types: '["AWS::DynamoDB::Table"]'
-          parameters-file: ${{ runner.temp }}/dynamodb-parameters.json
           template-file: infra/ph/dynamodb-feed-state.template.yaml
-          create-tags: '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"${{ env.PHASE }}"}]'
 
   foundation:
     name: Check foundation
@@ -1034,63 +951,21 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Check function and stack
-        id: prepare
-        shell: bash
-        env:
-          WEB_ORIGIN: ${{ vars.WEB_ORIGIN }}
-          EVE_CLIENT_ID: ${{ vars.EVE_SSO_CLIENT_ID }}
-        run: |
-          umask 077
-          stack="eve-yomawari-$PHASE-lambda-function-api"
-          arn="arn:aws:lambda:$AWS_REGION:$ACCOUNT:function:eve-yomawari-$PHASE-api"
-          runtime="arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-api-role"
-          role="arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-infra-cfn-role"
-          matcher=.github/actions/apply-cloudformation-stack/match-aws-cli-error.awk
-          before="$RUNNER_TEMP/api-before.json"
-          errors="$RUNNER_TEMP/api-error"
-          if AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks --stack-name "$stack" --no-paginate --output json >"$before" 2>"$errors"; then
-            if ! jq -es -L .github/scripts --arg stack "$stack" --arg account "$ACCOUNT" --arg phase "$PHASE" --arg role "$role" \
-              --arg arn "$arn" --arg runtime "$runtime" 'include "phase-stack-evidence";
-              read_stack($stack; $account; $role; phase_tags($phase)) |
-              select(param("Phase") == $phase and output("Phase") == $phase and
-                output("ApiFunctionArn") == $arn and output("ExpectedExecutionRoleArn") == $runtime)' "$before" >/dev/null ||
-              ! aws lambda get-function-configuration --function-name "$arn" \
-                --query '{arn:FunctionArn,role:Role,state:State,update:LastUpdateStatus}' --output json 2>/dev/null |
-                jq -e --arg arn "$arn" --arg runtime "$runtime" '.arn == $arn and .role == $runtime and .state == "Active" and .update == "Successful"' >/dev/null; then
-              echo "Existing Function stack or physical function does not match. No adoption or rebinding." >&2
-              exit 1
-            fi
-          elif [[ ! -s "$before" ]] && awk -v code=ValidationError -v operation=DescribeStacks \
-            -v message="Stack with id $stack does not exist" -f "$matcher" "$errors"; then
-            if AWS_CLI_ERROR_FORMAT=legacy aws lambda get-function-configuration --function-name "$arn" \
-              --query FunctionArn --output text >"$before" 2>"$errors" || [[ -s "$before" ]] ||
-              ! awk -v code=ResourceNotFoundException -v operation=GetFunctionConfiguration -f "$matcher" "$errors"; then
-              echo "The physical Phase API function already exists or its absence is unconfirmed." >&2
-              exit 1
-            fi
-          else
-            echo "Could not establish the Phase Function stack state." >&2
-            exit 1
-          fi
-          jq -n --arg phase "$PHASE" --arg origin "$WEB_ORIGIN" --arg client "$EVE_CLIENT_ID" \
-            --arg key "arn:aws:kms:$AWS_REGION:$ACCOUNT:key/$KEY_ID" --arg bucket "$BUCKET" \
-            --arg package "yomawari/releases/$ARTIFACT_TAG/api.zip" --arg ws "$WS_API_ID" --arg deployment "$DEPLOYMENT_ID" '
-            {Phase:$phase, DeploymentId:$deployment, WebOrigin:$origin, WebSocketApiId:$ws, EveSsoClientId:$client,
-              SessionRefreshTokenKeyArn:$key, ArtifactsBucketName:$bucket, ApiPackageS3Key:$package} |
-            to_entries | map({ParameterKey:.key, ParameterValue:.value})' >"$RUNNER_TEMP/api-parameters.json"
-          printf 'role=%s\n' "$role" >>"$GITHUB_OUTPUT"
-
       - name: Apply function and log group
         uses: ./.github/actions/apply-cloudformation-stack
         with:
-          stack: ${{ format('eve-yomawari-{0}-lambda-function-api', env.PHASE) }}
-          region: ap-northeast-1
-          role-arn: ${{ steps.prepare.outputs.role }}
-          resource-types: '["AWS::Lambda::Function","AWS::Logs::LogGroup"]'
-          parameters-file: ${{ runner.temp }}/api-parameters.json
+          phase: ${{ env.PHASE }}
+          stack: eve-yomawari-${{ env.PHASE }}-lambda-function-api
+          role-arn: arn:aws:iam::${{ env.ACCOUNT }}:role/eve-yomawari-${{ env.PHASE }}-infra-cfn-role
           template-file: infra/ph/lambda-function-api.template.yaml
-          create-tags: '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"},{"Key":"Phase","Value":"${{ env.PHASE }}"}]'
+          parameters: |
+            DeploymentId=${{ env.DEPLOYMENT_ID }}
+            WebOrigin=${{ vars.WEB_ORIGIN }}
+            WebSocketApiId=${{ env.WS_API_ID }}
+            EveSsoClientId=${{ vars.EVE_SSO_CLIENT_ID }}
+            SessionRefreshTokenKeyArn=arn:aws:kms:ap-northeast-1:${{ env.ACCOUNT }}:key/${{ env.KEY_ID }}
+            ArtifactsBucketName=${{ env.BUCKET }}
+            ApiPackageS3Key=yomawari/releases/${{ env.ARTIFACT_TAG }}/api.zip
 
       - name: Verify function configuration
         id: verified
@@ -1144,84 +1019,51 @@ jobs:
           unset-current-credentials: true
           role-chaining: false
 
-      - name: Check existing version
-        id: plan
+      # A later deployment may have replaced $LATEST before a failed-job rerun.
+      - name: Check function still matches this deployment
         shell: bash
         run: |
-          umask 077
-          [[ "$DEPLOYMENT_ID" =~ ^[0-9]{1,20}-[0-9]{1,20}$ ]]
-          stack="eve-yomawari-$PHASE-lambda-version-api-v$DEPLOYMENT_ID"
-          role="arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-release-cfn-role"
-          before="$RUNNER_TEMP/version-before.json"
-          errors="$RUNNER_TEMP/version-error"
-          if AWS_CLI_ERROR_FORMAT=legacy aws cloudformation describe-stacks --stack-name "$stack" --no-paginate --output json >"$before" 2>"$errors"; then
-            if ! output="$(jq -ces -L .github/scripts --arg stack "$stack" --arg account "$ACCOUNT" --arg phase "$PHASE" --arg role "$role" \
-              --arg tag "app-$ARTIFACT_TAG" --arg digest "$DIGEST" --arg deployment "$DEPLOYMENT_ID" 'include "phase-stack-evidence";
-              read_stack($stack; $account; $role; release_tags) |
-              select(param("Phase") == $phase and param("DeploymentId") == $deployment and
-                param("ReleaseTag") == $tag and param("ApiPackageCodeSha256") == $digest) |
-              {ReleaseTag:output("ReleaseTag"), ApiVersionArn:output("ApiVersionArn"), ApiVersionNumber:output("ApiVersionNumber")}' "$before")"; then
-              echo "Existing version stack does not match. No update or replacement will be attempted." >&2
-              exit 1
-            fi
-            printf 'create=false\nexisting=%s\n' "$output" >>"$GITHUB_OUTPUT"
-          elif [[ ! -s "$before" ]] && awk -v code=ValidationError -v operation=DescribeStacks \
-            -v message="Stack with id $stack does not exist" -f .github/actions/apply-cloudformation-stack/match-aws-cli-error.awk "$errors"; then
-            # A later deployment may have replaced $LATEST before a failed-job rerun.
-            arn="arn:aws:lambda:$AWS_REGION:$ACCOUNT:function:eve-yomawari-$PHASE-api"
-            if ! aws lambda get-function-configuration --function-name "$arn" \
-                --query '{deployment:Environment.Variables.YOMAWARI_DEPLOYMENT_ID,digest:CodeSha256,update:LastUpdateStatus}' --output json |
-                jq -e --arg deployment "$DEPLOYMENT_ID" --arg digest "$DIGEST" \
-                  '.deployment == $deployment and .digest == $digest and .update == "Successful"' >/dev/null; then
-              echo "The API function no longer matches this deployment. Run Deploy again from the beginning." >&2
-              exit 1
-            fi
-            jq -n --arg phase "$PHASE" --arg tag "app-$ARTIFACT_TAG" --arg digest "$DIGEST" --arg deployment "$DEPLOYMENT_ID" '
-              {Phase:$phase, DeploymentId:$deployment, ReleaseTag:$tag, ApiPackageCodeSha256:$digest} |
-              to_entries | map({ParameterKey:.key, ParameterValue:.value})' >"$RUNNER_TEMP/version-parameters.json"
-            printf 'create=true\nstack=%s\nrole=%s\n' "$stack" "$role" >>"$GITHUB_OUTPUT"
-          else
-            echo "Version stack existence cannot be established." >&2
+          arn="arn:aws:lambda:$AWS_REGION:$ACCOUNT:function:eve-yomawari-$PHASE-api"
+          if ! aws lambda get-function-configuration --function-name "$arn" \
+              --query '{deployment:Environment.Variables.YOMAWARI_DEPLOYMENT_ID,digest:CodeSha256,update:LastUpdateStatus}' --output json |
+              jq -e --arg deployment "$DEPLOYMENT_ID" --arg digest "$DIGEST" \
+                '.deployment == $deployment and .digest == $digest and .update == "Successful"' >/dev/null; then
+            echo "The API function no longer matches this deployment. Run Deploy again from the beginning." >&2
             exit 1
           fi
 
-      - name: Create version if absent
+      # The stack name contains the deployment ID, so each deployment creates its own stack.
+      - name: Publish version
         id: apply
-        if: steps.plan.outputs.create == 'true'
         uses: ./.github/actions/apply-cloudformation-stack
         with:
-          # Existing versions are verified/reused, never updated even if a race creates one.
-          operation: create
-          stack: ${{ steps.plan.outputs.stack }}
-          region: ap-northeast-1
-          role-arn: ${{ steps.plan.outputs.role }}
-          resource-types: '["AWS::Lambda::Version"]'
-          parameters-file: ${{ runner.temp }}/version-parameters.json
+          phase: ${{ env.PHASE }}
+          stack: eve-yomawari-${{ env.PHASE }}-lambda-version-api-v${{ env.DEPLOYMENT_ID }}
+          role-arn: arn:aws:iam::${{ env.ACCOUNT }}:role/eve-yomawari-${{ env.PHASE }}-release-cfn-role
           template-file: infra/ph/lambda-version-api.template.yaml
-          create-tags: '[{"Key":"Owner","Value":"eve"},{"Key":"Service","Value":"yomawari"}]'
-          preserve-failed-create: "true"
-          output-keys: '["ReleaseTag","ApiVersionArn","ApiVersionNumber"]'
+          parameters: |
+            DeploymentId=${{ env.DEPLOYMENT_ID }}
+            ReleaseTag=app-${{ env.ARTIFACT_TAG }}
+            ApiPackageCodeSha256=${{ env.DIGEST }}
 
       - name: Verify version configuration
         id: verified
         shell: bash
         env:
-          VERSION_OUTPUTS: ${{ steps.apply.outputs.stack-outputs || steps.plan.outputs.existing }}
+          VERSION: ${{ fromJSON(steps.apply.outputs.stack-outputs).ApiVersionNumber }}
           WS_API_ID: ${{ needs.apis.outputs.websocket-id }}
         run: |
           arn="arn:aws:lambda:$AWS_REGION:$ACCOUNT:function:eve-yomawari-$PHASE-api"
           runtime="arn:aws:iam::$ACCOUNT:role/eve-yomawari-$PHASE-api-role"
-          qualifier="$(jq -er '.ApiVersionNumber | select(type == "string" and test("\\A[1-9][0-9]*\\z"))' <<<"$VERSION_OUTPUTS")"
-          if ! jq -e --arg tag "app-$ARTIFACT_TAG" --arg arn "$arn:$qualifier" \
-            '.ReleaseTag == $tag and .ApiVersionArn == $arn' <<<"$VERSION_OUTPUTS" >/dev/null ||
-            ! aws lambda get-function-configuration --function-name "$arn" --qualifier "$qualifier" \
+          if [[ ! "$VERSION" =~ ^[1-9][0-9]*$ ]] ||
+            ! aws lambda get-function-configuration --function-name "$arn" --qualifier "$VERSION" \
               --query '{arn:FunctionArn,version:Version,role:Role,state:State,digest:CodeSha256,ws:Environment.Variables.YOMAWARI_WEBSOCKET_API_ID,deployment:Environment.Variables.YOMAWARI_DEPLOYMENT_ID,envError:Environment.Error}' --output json 2>/dev/null |
-              jq -e --arg arn "$arn:$qualifier" --arg version "$qualifier" --arg runtime "$runtime" --arg digest "$DIGEST" \
+              jq -e --arg arn "$arn:$VERSION" --arg version "$VERSION" --arg runtime "$runtime" --arg digest "$DIGEST" \
                 --arg ws "$WS_API_ID" --arg deployment "$DEPLOYMENT_ID" '
                 .arn == $arn and .version == $version and .role == $runtime and .state == "Active" and .digest == $digest and
                 .envError == null and .ws == $ws and .deployment == $deployment' >/dev/null; then
             echo "Qualified Version did not match the deployment; live alias unchanged." >&2
             exit 1
           fi
-          printf 'number=%s\n' "$qualifier" >>"$GITHUB_OUTPUT"
-          printf 'Verified %s API version %s for %s.\n' "$PHASE" "$qualifier" "$ARTIFACT_TAG" >>"$GITHUB_STEP_SUMMARY"
+          printf 'number=%s\n' "$VERSION" >>"$GITHUB_OUTPUT"
+          printf 'Verified %s API version %s for %s.\n' "$PHASE" "$VERSION" "$ARTIFACT_TAG" >>"$GITHUB_STEP_SUMMARY"

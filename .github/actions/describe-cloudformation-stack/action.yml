@@ -1,84 +1,24 @@
 name: Read CloudFormation stack outputs
-description: Read selected nonsecret outputs from one explicitly identified CloudFormation stack.
+description: Return the Outputs of one stack in the configured account and Region.
 
 inputs:
   stack:
-    description: Exact stack name or full stack ID ARN in the standard aws partition.
+    description: Stack name.
     required: true
-  account-id:
-    description: Expected AWS account ID for the stack.
-    required: true
-  region:
-    description: Expected AWS Region for the stack and the DescribeStacks call.
-    required: true
-  output-keys:
-    description: Nonempty JSON array of unique, nonsecret CloudFormation Output names.
-    required: true
-  optional-output-keys:
-    description: JSON array of optional unique, nonsecret CloudFormation Output names (default "").
-    required: false
-    default: "[]"
 
 outputs:
   stack-outputs:
-    description: Compact JSON object containing only the requested nonsecret stack Outputs.
+    description: JSON object of Output names and values.
     value: ${{ steps.read.outputs.stack-outputs }}
 
 runs:
   using: composite
   steps:
-    - name: Describe the specified stack and return only selected outputs
-      id: read
+    - id: read
       shell: bash
       env:
         STACK: ${{ inputs.stack }}
-        ACCOUNT_ID: ${{ inputs.account-id }}
-        REGION: ${{ inputs.region }}
-        OUTPUT_KEYS: ${{ inputs.output-keys }}
-        OPTIONAL_OUTPUT_KEYS: ${{ inputs.optional-output-keys }}
       run: |
-        if [[ ! "$ACCOUNT_ID" =~ ^[0-9]{12}$ || ! "$REGION" =~ ^[a-z]{2}(-[a-z0-9]+)+-[0-9]+$ ]]; then
-          echo "Supply the expected stack account and Region." >&2
-          exit 1
-        fi
-        arn_prefix="arn:aws:cloudformation:$REGION:$ACCOUNT_ID:stack/"
-        name_pattern='[A-Za-z][A-Za-z0-9-]{0,127}'
-        uuid='[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}'
-        id=""
-        if [[ "$STACK" =~ ^$name_pattern$ ]]; then
-          name="$STACK"
-        elif [[ "$STACK" =~ ^$arn_prefix($name_pattern)/$uuid$ ]]; then
-          name="${BASH_REMATCH[1]}"
-          id="$STACK"
-        else
-          echo "Supply an exact stack name or a stack ID in the expected account and Region." >&2
-          exit 1
-        fi
-
-        module_dir="$GITHUB_ACTION_PATH/../apply-cloudformation-stack"
-        if ! jq -es -L "$module_dir" 'include "stack-outputs";
-          length == 1 and (.[0] | valid_output_keys and length > 0)' <<<"$OUTPUT_KEYS" >/dev/null 2>&1 ||
-          ! jq -es -L "$module_dir" --argjson req "$OUTPUT_KEYS" 'include "stack-outputs";
-            length == 1 and (.[0] | valid_output_keys) and
-            all(.[0][]; . as $k | all($req[]; . != $k))' <<<"${OPTIONAL_OUTPUT_KEYS:-[]}" >/dev/null 2>&1; then
-          echo "Request a nonempty JSON array of unique nonsecret CloudFormation Output names." >&2
-          exit 1
-        fi
-
-        # Identity and output shape only. The caller authorizes the read and decides
-        # which stack states or output values are valid for its deployment.
-        if ! outputs="$(aws cloudformation describe-stacks --stack-name "$STACK" \
-          --region "$REGION" --output json --no-paginate --no-cli-pager --no-cli-auto-prompt 2>/dev/null |
-          jq -eacs -L "$module_dir" --arg name "$name" --arg id "$id" \
-            --arg pattern "\A$arn_prefix$name/$uuid\z" --argjson keys "$OUTPUT_KEYS" \
-            --argjson opt_keys "${OPTIONAL_OUTPUT_KEYS:-[]}" '
-            include "stack-outputs";
-            select(length == 1) | .[0] | select(.NextToken == null) |
-            .Stacks | select(type == "array" and length == 1) | .[0] |
-            select(.StackName == $name and (.StackId | type == "string" and test($pattern))) |
-            select($id == "" or .StackId == $id) |
-            read_stack_outputs($keys) + read_optional_stack_outputs($opt_keys)' 2>/dev/null)"; then
-          echo "Could not verify the specified CloudFormation stack and requested outputs." >&2
-          exit 1
-        fi
+        outputs="$(aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].Outputs' --output json |
+          jq -c '(. // []) | map({(.OutputKey): .OutputValue}) | add // {}')"
         printf 'stack-outputs=%s\n' "$outputs" >>"$GITHUB_OUTPUT"

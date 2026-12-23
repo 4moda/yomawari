@@ -21,7 +21,9 @@
 `dev` / `prd` ともに、初回構築・更新・再実行はすべて `deploy.yml` に `phase` と `release_tag` を渡す同じ入口を使います（初回専用ワークフローや作成・更新モードの選択はありません）。
 
 - **初回配備時の前提確認:** 初回配備前に、所有者管理の基盤スタック（`kms-key`、IAM ロール、`cloudfront-feed-key-group` 等）、`SHARED_S3_STACK_NAME` の出力、ビューワーゲート、`cloudfront-websocket-origin-request-policy` が揃っていることを確認してください。
-- **変更のない基盤の再利用:** `dynamodb`（`dynamodb-table`・`sqs-queue-fanout`・`dynamodb-feed-state`）、`feed`（`sns-topic-feed`・`scheduler-feed`）、`cloudfront`（`cloudfront-distribution`）は `apply-cloudformation-stack` を `operation` 省略で呼び出し、差分がなければ変更せず完了します。HTTP・WebSocket・Fanout・Feed は両 Phase で常に有効です。
+- **変更のない基盤の再利用:** `dynamodb`（`dynamodb-table`・`sqs-queue-fanout`・`dynamodb-feed-state`）、`feed`（`sns-topic-feed`・`scheduler-feed`）、`cloudfront`（`cloudfront-distribution`）も、差分がなければ変更せず完了します。HTTP・WebSocket・Fanout・Feed は両 Phase で常に有効です。
+- **スタックの適用:** 共通 Action `apply-cloudformation-stack` が `aws cloudformation deploy` を呼びます。`Phase` 以外のパラメーターは `deploy.yml` にすべて書きます（書き忘れると、既存スタックの前の値がそのまま使われます）。
+- **失敗したとき:** 更新の失敗は CloudFormation が元に戻すので、原因を直して再実行します。初回作成に失敗して `ROLLBACK_COMPLETE` などになったスタックは更新できないため、残った資源を確かめて所有者が片付けてから再実行します。API Version のスタックだけは配備ごとに別なので、Deploy を最初から実行し直します。
 - **公開順:** `apis`（HTTP・WebSocket API）から `websocket`（admission・routes・fanout）と `function` → `version`（API Lambda の更新・新 Version の検証）へ進みます。両方が成功してから `cloudfront` → `http`（API の `live` エイリアス・HTTP ルート）→ `web`（Web UI を S3 へ反映）の順に昇格します。
 
 ## Lambda 関数の構成・版管理・切り戻し単位
