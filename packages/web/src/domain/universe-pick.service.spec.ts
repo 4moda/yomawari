@@ -17,11 +17,11 @@ const id = (system: { id: number } | null) => system?.id ?? null;
 
 describe("dotSize and pickRadius", () => {
   it("draws 2 px dots far out, 4 px from about 3x, and up to 10 px at 54x", () => {
-    expect([1, 2, 3.2, 16, 21.6, 54].map(dotSize)).toEqual([2, 2.5, 4, 4, 4, 10]);
+    expect([1, 2, 3.2, 12, 24, 36, 54].map(dotSize)).toEqual([2, 2.5, 4, 4, 7, 7, 10]);
   });
 
   it("picks within the dot's radius and 10 px more", () => {
-    expect([1, 16, 54].map(pickRadius)).toEqual([11, 12, 15]);
+    expect([1, 12, 54].map(pickRadius)).toEqual([11, 12, 15]);
   });
 });
 

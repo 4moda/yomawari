@@ -101,7 +101,7 @@
 
 // Each dot is a zero-length segment; the round cap draws it as a circle of the stroke's width.
 // The zoom sets --map-dot, the diameter in screen pixels (dotSize in universe-pick.service.ts:
-// 2 px far out, 4 px from about 3x, up to 10 px at 54x), which also sizes the clicks.
+// 2 px far out, 4 px from about 3x, 7 px at 24x, up to 10 px at 54x), which also sizes the clicks.
 .dots {
   stroke-linecap: round;
   stroke-width: calc(var(--map-dot, 2) * 1px);
@@ -119,17 +119,17 @@
   stroke: var(--color-sec-null);
 }
 
-// The ring around the selected system, above the dots and below the names. Like the names, the
-// scale undoes the zoom and the box's scale, so the radius and the stroke are screen pixels. The
-// radius follows the dot: 7 px past its edge (9 px around a 4 px dot).
+// The selected system: a large disc over its dot, below the names, so that it stands out also inside
+// the ring of a report. Like the names, the scale undoes the zoom and the box's scale, so the radius
+// and the stroke are screen pixels.
 .ring {
   pointer-events: none;
 
   circle {
-    r: calc(var(--map-dot, 2) * 0.5px + 7px);
+    r: max(8px, var(--map-dot, 2) * 0.5px + 4.5px);
     transform: scale(calc(var(--map-unit, 1) / var(--map-zoom, 1)));
-    fill: none;
-    stroke: var(--color-accent);
+    fill: var(--color-map-selected);
+    stroke: var(--color-text);
     stroke-width: 2px;
   }
 }
@@ -163,6 +163,15 @@
 // stays clear of it. The translate comes after the scale, so it is in screen pixels.
 .system text {
   transform: scale(calc(var(--map-unit, 1) / var(--map-zoom, 1)))
-    translate(0, calc(max(var(--map-dot, 2) - 4, 0) * 0.5px));
+    translate(0, calc(max(var(--map-dot, 2) - 4, 0) * 0.5px + var(--clear, 0px)));
   font-size: var(--font-size-small);
+
+  &[data-clear="selected"] {
+    --clear: 6px;
+  }
+
+  // Outside the ring of enemies and the icons on it (report-marker.component.tsx).
+  &[data-clear="ring"] {
+    --clear: 21px;
+  }
 }
