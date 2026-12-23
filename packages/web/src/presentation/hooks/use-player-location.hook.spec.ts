@@ -3,7 +3,7 @@ import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LocationApi } from "../../application/location-api.port";
 import { LocationApiProvider } from "../providers/location-api.provider";
-import { LOCATION_POLL_MS, usePlayerLocation } from "./use-player-location.hook";
+import { LOCATION_POLL_MS, LOCATION_RETRY_MS, usePlayerLocation } from "./use-player-location.hook";
 
 type Answer = Awaited<ReturnType<LocationApi["current"]>>;
 
@@ -194,6 +194,15 @@ describe("usePlayerLocation", () => {
 
     expect(result.current.status).toBe(status);
     expect(api.current).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks ESI again soon after it did not answer", async () => {
+    const api = fakeApi({ kind: "error", code: "unavailable" });
+    show(api);
+    await wait(LOCATION_RETRY_MS - 1);
+    expect(api.current).toHaveBeenCalledTimes(1);
+    await wait(1);
+    expect(api.current).toHaveBeenCalledTimes(2);
   });
 
   it("retains the ESI deadline after a short absence and checks once after an overdue return", async () => {

@@ -26,7 +26,6 @@ import { useSovereignty } from "../hooks/use-sovereignty.hook";
 import { useUniverse } from "../hooks/use-universe.hook";
 import { AccountStatus } from "../molecules/account-status.component";
 import { AlertStack } from "../molecules/alert-stack.component";
-import { AlertsOffNote } from "../molecules/alerts-off-note.component";
 import { AlertsStoppedNotice } from "../molecules/alerts-stopped-notice.component";
 import { CommandNotices } from "../molecules/command-notices.component";
 import { IntelLogStatus } from "../molecules/intel-log-status.component";
@@ -122,24 +121,17 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
     background: hiddenTimer,
   });
   const player = location.location;
-  const localAlerts = player.status === "located" && player.source === "local";
-  const selected = selection?.fromLocal && !localAlerts ? picked : (selection?.id ?? null);
+  const fromLocal = player.status === "located" && player.source === "local";
+  const selected = selection?.fromLocal && !fromLocal ? picked : (selection?.id ?? null);
   // Nothing can alert until a new login: then nothing is asked for behind the game, and there is
   // no sound to enable.
   const noAlerts = player.status === "sessionEnded" || player.status === "scopeMissing";
   const background = noAlerts ? null : hiddenTimer;
-  const soundLocked = useSoundLocked(sound, soundOn && localAlerts);
+  const soundLocked = useSoundLocked(sound, soundOn && player.status === "located");
   const stopped = useAlertsStopped(
-    {
-      characterId: auth.loggingOut ? null : characterId,
-      working: localAlerts,
-      sessionEnded: player.status === "sessionEnded",
-      background: hiddenTimer,
-    },
+    characterId !== null && !auth.loggingOut && player.status === "sessionEnded",
     soundOn ? sound : null,
   );
-  // Also while muted: the cards would come without the sound.
-  const alertsOff = stopped.off && !location.pending;
   // Who was seen where lately, without the character's friends: the map's markers and the feed.
   const reportMinutes = settings?.reportMinutes ?? REPORT_MINUTES_DEFAULT;
   const killReports = useKillReports(
@@ -168,10 +160,10 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
   // changes and when following is switched on. A click or a search pick stands until the next of
   // these. Set while rendering, not in an effect (react.dev: "You might not need an effect").
   const followedId = following && player.status === "located" ? player.systemId : null;
-  const [lastFollowed, setLastFollowed] = useState({ id: followedId, local: localAlerts });
-  if (followedId !== lastFollowed.id || localAlerts !== lastFollowed.local) {
-    setLastFollowed({ id: followedId, local: localAlerts });
-    if (followedId !== null) setSelection({ id: followedId, fromLocal: localAlerts });
+  const [lastFollowed, setLastFollowed] = useState({ id: followedId, local: fromLocal });
+  if (followedId !== lastFollowed.id || fromLocal !== lastFollowed.local) {
+    setLastFollowed({ id: followedId, local: fromLocal });
+    if (followedId !== null) setSelection({ id: followedId, fromLocal });
     else if (
       selection?.fromLocal ||
       (player.status !== "located" && selected === lastFollowed.id)
@@ -217,10 +209,10 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
       sessionStartedAt: session?.createdAt,
       ...(intel === null ? {} : { observedIntel: intel.lines }),
       distances: reachable,
-      locationSource: player.status === "located" ? player.source : "unavailable",
+      located: player.status === "located",
       maxJumps: settings?.alertJumps ?? ALERT_JUMPS_DEFAULT,
     },
-    soundOn && localAlerts ? sound : null,
+    soundOn ? sound : null,
   );
   // Updating the dock fetches system history. A Local move only updates the map.
   const dockSystemId = selection?.fromLocal ? picked : selected;
@@ -347,7 +339,7 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
                   <span>{t("playerLocation.unavailable")}</span>
                 )}
                 {location.permissionDenied && <span> {t("playerLocation.permission")}</span>}
-                {!localAlerts &&
+                {!fromLocal &&
                   player.status !== "sessionEnded" &&
                   player.status !== "scopeMissing" && (
                     <button type="button" onClick={location.refresh}>
@@ -406,9 +398,6 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
               contactsMissing={contactsMissing}
               warnings={
                 <>
-                  {alertsOff && (
-                    <AlertsOffNote permissionDenied={location.permissionDenied} withAction />
-                  )}
                   {killReports.staleSince !== null && (
                     <WarningNote>
                       {t("feed.outOfDate", { time: killReports.staleSince })}
@@ -481,16 +470,13 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
                 createPortal(
                   <>
                     <div className={styles.popup}>
-                      {stopped.sessionEnded && (
+                      {stopped.shown && (
                         // Without the link: this small window cannot be taken to the login.
                         <AlertsStoppedNotice onDismiss={stopped.dismiss} />
                       )}
                       {alertStack}
                     </div>
-                    <div className={styles.window}>
-                      {alertsOff && <AlertsOffNote permissionDenied={location.permissionDenied} />}
-                      {feed}
-                    </div>
+                    <div className={styles.window}>{feed}</div>
                   </>,
                   feedWindow.document.body,
                 )}
@@ -502,7 +488,7 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
         <CommandNotices notices={game.notices} onDismiss={game.dismiss} />
       </div>
       {/* Outside the page, so that it also shows over the about page, which hides this one. */}
-      {stopped.sessionEnded &&
+      {stopped.shown &&
         createPortal(
           <div className={styles.stopped}>
             <AlertsStoppedNotice onDismiss={stopped.dismiss} withLogin />

@@ -87,7 +87,6 @@ test("the map and the feed say since when the kill reports are out of date (serv
   const feed = page.getByRole("region", { name: "Recent reports" });
   await expect(feed.getByRole("alert")).toHaveText(text);
   await expect(page.getByRole("status").filter({ hasText: text })).toBeVisible();
-  await expect(page.getByText("Enemy alerts are off: no chat log folder")).toBeVisible();
   await expect(feed).toContainText("Jumps need your character's location.");
   await expect(page).toHaveScreenshot("reports-out-of-date.png");
 

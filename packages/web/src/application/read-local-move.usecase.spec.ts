@@ -4,6 +4,7 @@ import { readLocalMove, readRosterLocalPositions } from "./read-local-move.useca
 
 const name = "Local_20261214_010000_42.txt";
 const header = "Channel ID: local\r\nChannel Name: Local\r\n";
+const systems = new Set(["Jita", "Amarr"]);
 const move = "[ 2026.12.14 01:02:03 ] EVE System > Channel changed to Local : Jita\r\n";
 
 function textFile(content: string, hasPartialChar = false): LogFile {
@@ -57,47 +58,57 @@ describe("readLocalMove", () => {
     for (let day = 1; day < 14; day++) {
       files[`Local_202612${String(day).padStart(2, "0")}_010000_42.txt`] = textFile(header + move);
     }
-    expect((await readLocalMove(folder, 42, () => true)).status).toBe("move");
+    expect((await readLocalMove(folder, 42, systems, () => true)).status).toBe("move");
     expect(open).toHaveBeenCalledTimes(1);
     expect(open).toHaveBeenCalledWith(name);
   });
 
-  it("opens only the selected character's candidates and returns only a movement", async () => {
+  it("finds Local by its header, and opens the character's other channels only once", async () => {
     const { files, folder, open, askToRead } = fixture();
+    const intel = "Intel_20261214_020000_42.txt";
     files["Local_20261214_020000_43.txt"] = textFile(header + move);
-    files["Intel_20261214_020000_42.txt"] = textFile(header + move);
-    expect(await readLocalMove(folder, 42, () => true)).toEqual({
+    files[intel] = textFile("Channel ID: player_1\r\nChannel Name: Intel\r\n" + move);
+    files["Lokal_20261214_010000_42.txt"] = files[name] ?? textFile("");
+    Reflect.deleteProperty(files, name);
+    expect(await readLocalMove(folder, 42, systems, () => true)).toEqual({
       status: "move",
       move: { timestamp: "2026-12-14T01:02:03Z", system: "Jita" },
     });
-    expect(open).toHaveBeenCalledTimes(1);
+    expect((await readLocalMove(folder, 42, systems, () => true)).status).toBe("move");
+    expect(open.mock.calls).toEqual([
+      [intel],
+      ["Lokal_20261214_010000_42.txt"],
+      ["Lokal_20261214_010000_42.txt"],
+    ]);
     expect(askToRead).not.toHaveBeenCalled();
   });
 
   it("fails closed for missing, revoked, partial and unrecognized content", async () => {
     const f = fixture();
-    f.files[name] = textFile(header + move + "unknown language\n");
-    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
+    f.files[name] = textFile(header + move.replace("Jita", "Elsewhere"));
+    expect((await readLocalMove(f.folder, 42, systems, () => true)).status).toBe("unrecognized");
     f.files[name] = textFile(header + move.slice(0, -2));
-    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("missing");
+    expect((await readLocalMove(f.folder, 42, systems, () => true)).status).toBe("unrecognized");
     f.files[name] = textFile(header + move, true);
-    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
+    expect((await readLocalMove(f.folder, 42, systems, () => true)).status).toBe("unrecognized");
     f.files[name] = textFile("");
-    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("missing");
+    expect((await readLocalMove(f.folder, 42, systems, () => true)).status).toBe("unrecognized");
+    f.files[name] = textFile(header.replace("local", "player_1") + move);
+    expect((await readLocalMove(f.folder, 42, systems, () => true)).status).toBe("missing");
     f.revoke();
-    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("permission");
+    expect((await readLocalMove(f.folder, 42, systems, () => true)).status).toBe("permission");
   });
 
   it("re-reads after append, truncation and rotation", async () => {
     const f = fixture();
     f.files[name] = textFile(header + move + move.replace("Jita", "Amarr"));
-    expect(await readLocalMove(f.folder, 42, () => true)).toMatchObject({
+    expect(await readLocalMove(f.folder, 42, systems, () => true)).toMatchObject({
       move: { system: "Amarr" },
     });
     f.files[name] = textFile(header);
-    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
+    expect((await readLocalMove(f.folder, 42, systems, () => true)).status).toBe("unrecognized");
     f.files["Local_20261214_020000_42.txt"] = textFile(header + move);
-    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("move");
+    expect((await readLocalMove(f.folder, 42, systems, () => true)).status).toBe("move");
   });
 
   it("discards results after the caller's epoch changes", async () => {
@@ -110,7 +121,7 @@ describe("readLocalMove", () => {
         return Promise.resolve([name]);
       },
     };
-    expect((await readLocalMove(folder, 42, () => active)).status).toBe("stale");
+    expect((await readLocalMove(folder, 42, systems, () => active)).status).toBe("stale");
   });
 
   it("uses a bounded tail and never sends data over the network", async () => {
@@ -120,7 +131,7 @@ describe("readLocalMove", () => {
     const readRange = vi.spyOn(large, "readRange");
     const fetch = vi.spyOn(globalThis, "fetch");
     try {
-      expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("move");
+      expect((await readLocalMove(f.folder, 42, systems, () => true)).status).toBe("move");
       expect(readRange.mock.calls).toEqual([
         [{ start: 0, maxBytes: 4096 }],
         [{ maxBytes: 65536, fromEnd: true }],
@@ -136,14 +147,14 @@ describe("readLocalMove", () => {
     const nonLocal = textFile(header.replace("ID: local", "ID: corp") + move);
     f.files[name] = nonLocal;
     const readRange = vi.spyOn(nonLocal, "readRange");
-    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("missing");
+    expect((await readLocalMove(f.folder, 42, systems, () => true)).status).toBe("missing");
     expect(readRange).toHaveBeenCalledTimes(1);
   });
 
   it("does not fall back to an old file while a newer header is incomplete", async () => {
     const f = fixture();
     f.files["Local_20261214_020000_42.txt"] = textFile("Channel ID: local\n");
-    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
+    expect((await readLocalMove(f.folder, 42, systems, () => true)).status).toBe("unrecognized");
   });
 
   it("keeps a verified move across ordinary player chat, including a quoted payload", async () => {
@@ -153,59 +164,34 @@ describe("readLocalMove", () => {
         move +
         "[ 2026.12.14 01:02:04 ] Steve Example > Channel changed to Local : Amarr\r\n",
     );
-    expect(await readLocalMove(f.folder, 42, () => true)).toMatchObject({
+    expect(await readLocalMove(f.folder, 42, systems, () => true)).toMatchObject({
       move: { system: "Jita" },
     });
   });
 
-  it("rejects unknown system rows and ambiguous speakers after a move", async () => {
+  it("keeps a move across the game's other lines, but not across a move to an unknown system", async () => {
     const f = fixture();
-    for (const speaker of ["EVE System", "System", "CCP Notice"]) {
-      f.files[name] = textFile(
-        header + move + `[ 2026.12.14 01:02:04 ] ${speaker} > unknown event\r\n`,
-      );
-      expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
-    }
-  });
-
-  it("recovers in the same file only when a verified movement follows an unrecognized row", async () => {
-    const f = fixture();
-    const unrecognized = "[ 2026.12.14 01:02:04 ] EVE System > unknown event\r\n";
-    const recovered = "[ 2026.12.14 01:02:05 ] EVE System > Channel changed to Local : Amarr\r\n";
-    const quoted = "[ 2026.12.14 01:02:05 ] Steve Example > Channel changed to Local : Amarr\r\n";
-
-    // Ordinary chat or a quoted payload after an unrecognized row cannot reestablish a move.
-    f.files[name] = textFile(header + move + unrecognized + quoted);
-    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
-
-    // A partial movement row after an unrecognized row still fails closed.
-    f.files[name] = textFile(header + move + unrecognized + recovered.trimEnd());
-    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
-
-    // A complete strictly verified movement in the same file restores Local.
-    f.files[name] = textFile(header + move + unrecognized + recovered);
-    expect(await readLocalMove(f.folder, 42, () => true)).toEqual({
-      status: "move",
-      move: { timestamp: "2026-12-14T01:02:05Z", system: "Amarr" },
+    const later = (text: string) => `[ 2026.12.14 01:02:04 ] EVE System > ${text}\r\n`;
+    f.files[name] = textFile(header + move + later("another event") + "a continued line\r\n");
+    expect(await readLocalMove(f.folder, 42, systems, () => true)).toMatchObject({
+      move: { system: "Jita" },
     });
-
-    // Another unrecognized row after recovery invalidates the pending move again.
-    f.files[name] = textFile(header + move + unrecognized + recovered + "unknown language\r\n");
-    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
-
-    // Another character's verified movement never reestablishes this character's move.
-    f.files[name] = textFile(header + move + unrecognized);
-    f.files["Local_20261214_020000_43.txt"] = textFile(header + recovered);
-    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
+    const unknown = later("Channel changed to Local : Elsewhere");
+    f.files[name] = textFile(header + move + unknown);
+    expect((await readLocalMove(f.folder, 42, systems, () => true)).status).toBe("unrecognized");
+    f.files[name] = textFile(header + move + unknown + move.replace("Jita", "Amarr"));
+    expect(await readLocalMove(f.folder, 42, systems, () => true)).toMatchObject({
+      move: { system: "Amarr" },
+    });
   });
 
   it("rejects equal-time rotation and a tail entirely inside one oversized row", async () => {
     const f = fixture();
     f.files["LOCAL_20261214_010000_42.txt"] = textFile(header + move);
-    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
+    expect((await readLocalMove(f.folder, 42, systems, () => true)).status).toBe("unrecognized");
     delete f.files["LOCAL_20261214_010000_42.txt"];
     f.files[name] = textFile(header + move + "x".repeat(70000) + move.trimEnd());
-    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
+    expect((await readLocalMove(f.folder, 42, systems, () => true)).status).toBe("unrecognized");
   });
 
   it("falls back when busy chat pushes the last movement outside the bounded tail", async () => {
@@ -213,7 +199,7 @@ describe("readLocalMove", () => {
     f.files[name] = textFile(
       header + move + "[ 2026.12.14 01:02:04 ] Steve Example > hello\r\n".repeat(2000),
     );
-    expect((await readLocalMove(f.folder, 42, () => true)).status).toBe("unrecognized");
+    expect((await readLocalMove(f.folder, 42, systems, () => true)).status).toBe("unrecognized");
   });
 });
 

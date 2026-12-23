@@ -161,15 +161,7 @@
     "more_one": "+{{count}} more alert",
     "more_other": "+{{count}} more alerts",
     "mayBeFriend": "May be a friend: contacts not read.",
-    "sessionEnded": "Enemy alerts stopped: your login has ended.",
-    "off": {
-      "unsupported": "Enemy alerts are off: they need Chrome or Edge on a PC.",
-      "noFolder": "Enemy alerts are off: no chat log folder is chosen.",
-      "setUp": "Set it up",
-      "noPermission": "Enemy alerts are off: your chat logs cannot be read.",
-      "allowReading": "Allow reading",
-      "noSystem": "Enemy alerts are off: your Local log does not show your system. Turn on chat logging in EVE, then jump to another system."
-    }
+    "sessionEnded": "Enemy alerts stopped: your login has ended."
   },
   "feed": {
     "heading": "Recent reports",

@@ -7,6 +7,8 @@ import { pollTimer } from "./use-own-window.hook";
 
 export const LOCAL_POLL_MS = 2_000;
 export const LOCATION_POLL_MS = 5 * 60_000;
+/** After ESI did not answer: the alerts need the system. */
+export const LOCATION_RETRY_MS = 30_000;
 
 export type PlayerLocation =
   | {
@@ -127,7 +129,10 @@ export function usePlayerLocation({
         scopeMissing = true;
         learn({ status: "scopeMissing" });
       } else {
+        nextEsi = Date.now() + LOCATION_RETRY_MS;
         learn(UNKNOWN);
+        // Without a log folder the next poll was set for the usual time.
+        if (folder === null && timer.wanted()) timer.start(LOCATION_RETRY_MS);
       }
     };
     const update = async (force = false) => {
@@ -141,7 +146,7 @@ export function usePlayerLocation({
       reading = true;
       const result =
         folder !== null && systems !== null
-          ? await readLocalMove(folder, characterId, isActive)
+          ? await readLocalMove(folder, characterId, systems, isActive)
           : null;
       reading = false;
       const refreshEsi = force || refreshPending;
