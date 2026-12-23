@@ -8,7 +8,6 @@ import type { DiplomacyApi } from "../../application/diplomacy-api.port";
 import type { IntelApi } from "../../application/intel-api.port";
 import type { JumpBridgesApi } from "../../application/jump-bridges-api.port";
 import type { LocationApi } from "../../application/location-api.port";
-import type { MapApi } from "../../application/map-api.port";
 import type { SettingsApi } from "../../application/settings-api.port";
 import type { UniverseSource } from "../../application/universe-source.port";
 import { ActivityApiProvider } from "../providers/activity-api.provider";
@@ -21,14 +20,10 @@ import { IntelApiProvider } from "../providers/intel-api.provider";
 import { IntelLogsProvider } from "../providers/intel-logs.provider";
 import { JumpBridgesApiProvider } from "../providers/jump-bridges-api.provider";
 import { LocationApiProvider } from "../providers/location-api.provider";
-import { MapApiProvider } from "../providers/map-api.provider";
 import { SettingsApiProvider } from "../providers/settings-api.provider";
 import { UniverseSourceProvider } from "../providers/universe-source.provider";
 import { SitePage } from "./site.page";
 
-const api: MapApi = {
-  searchSystems: () => Promise.resolve({ kind: "ok", value: { systemMatches: [] } }),
-};
 const auth: AuthApi = {
   me: () =>
     Promise.resolve({
@@ -122,15 +117,13 @@ function show(authApi: AuthApi = auth) {
                 <DiplomacyApiProvider api={diplomacy}>
                   <ActivityApiProvider api={activity}>
                     <LocationApiProvider api={location}>
-                      <MapApiProvider api={api}>
-                        <UniverseSourceProvider source={universe}>
-                          <IntelApiProvider api={intel}>
-                            <IntelLogsProvider {...noLogs}>
-                              <AlertsProvider {...noAlerts}>{children}</AlertsProvider>
-                            </IntelLogsProvider>
-                          </IntelApiProvider>
-                        </UniverseSourceProvider>
-                      </MapApiProvider>
+                      <UniverseSourceProvider source={universe}>
+                        <IntelApiProvider api={intel}>
+                          <IntelLogsProvider {...noLogs}>
+                            <AlertsProvider {...noAlerts}>{children}</AlertsProvider>
+                          </IntelLogsProvider>
+                        </IntelApiProvider>
+                      </UniverseSourceProvider>
                     </LocationApiProvider>
                   </ActivityApiProvider>
                 </DiplomacyApiProvider>

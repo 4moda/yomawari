@@ -4,7 +4,6 @@ import { createToken } from "../../di/token";
 import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { ownerIdForCharacter } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import type { SystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
-import type { Connection } from "@yomawari/shared/domain/cartography/connection.value";
 import {
   createJumpBridgeSet,
   emptyJumpBridgeSet,
@@ -51,13 +50,6 @@ export class JumpBridgesUseCase {
     const ownerId = ownerIdForCharacter(characterId);
     const set = (await this.repository.get(ownerId)) ?? emptyJumpBridgeSet(ownerId);
     return this.enrich(set);
-  }
-
-  /** Raw jump bridge connections for the character (empty list when unsaved), for graph overlay. */
-  async getConnectionsForCharacter(characterId: CharacterId): Promise<readonly Connection[]> {
-    const ownerId = ownerIdForCharacter(characterId);
-    const set = await this.repository.get(ownerId);
-    return set?.bridges ?? [];
   }
 
   /** Validates, saves, and returns the character's enriched jump bridges. */

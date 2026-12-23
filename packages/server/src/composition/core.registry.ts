@@ -1,26 +1,13 @@
 import {
-  GET_NEIGHBORHOOD_USECASE_TOKEN,
-  GetNeighborhoodUseCase,
-} from "../application/cartography/get-neighborhood.usecase";
-import {
   JUMP_BRIDGES_USECASE_TOKEN,
   JumpBridgesUseCase,
 } from "../application/cartography/jump-bridges.usecase";
-import {
-  SEARCH_SYSTEMS_USECASE_TOKEN,
-  SearchSystemsUseCase,
-} from "../application/cartography/search-systems.usecase";
-import { JUMP_GRAPH_TOKEN, SDE_VERSION_TOKEN } from "../application/cartography/star-map.port";
+import { JUMP_GRAPH_TOKEN } from "../application/cartography/star-map.port";
 import type { StarMap } from "../infrastructure/cartography/star-map.loader";
 import {
   JUMP_BRIDGE_CONTROLLER_TOKEN,
   JumpBridgeController,
 } from "../presentation/cartography/jump-bridge.controller";
-import { MAP_CONTROLLER_TOKEN, MapController } from "../presentation/cartography/map.controller";
-import {
-  SYSTEM_CONTROLLER_TOKEN,
-  SystemController,
-} from "../presentation/cartography/system.controller";
 import type { Container } from "../di/container";
 import { CONTACTS_SOURCE_TOKEN } from "../application/diplomacy/contacts-source.port";
 import {
@@ -133,18 +120,13 @@ export interface CoreInputs {
 export function registerCore(container: Container, inputs: CoreInputs): void {
   // Cartography
   container.register(JUMP_GRAPH_TOKEN, { useValue: inputs.starMap.graph });
-  container.register(SDE_VERSION_TOKEN, { useValue: inputs.starMap.sdeVersion });
-  container.register(GET_NEIGHBORHOOD_USECASE_TOKEN, { useClass: GetNeighborhoodUseCase });
   container.register(JUMP_BRIDGES_USECASE_TOKEN, { useClass: JumpBridgesUseCase });
-  container.register(SEARCH_SYSTEMS_USECASE_TOKEN, { useClass: SearchSystemsUseCase });
-  container.register(MAP_CONTROLLER_TOKEN, { useClass: MapController });
   container.register(ANSIBLEX_SOURCE_TOKEN, { useClass: EsiAnsiblexClient });
   container.register(ANSIBLEX_SOVEREIGNTY_SOURCE_TOKEN, {
     useFactory: (c) => c.resolve(SOVEREIGNTY_SOURCE_TOKEN),
   });
   container.register(SYNC_ANSIBLEX_USECASE_TOKEN, { useClass: SyncAnsiblexUseCase });
   container.register(JUMP_BRIDGE_CONTROLLER_TOKEN, { useClass: JumpBridgeController });
-  container.register(SYSTEM_CONTROLLER_TOKEN, { useClass: SystemController });
 
   // Identity
   container.register(EVE_SSO_TOKEN, { useValue: inputs.sso });

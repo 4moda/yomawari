@@ -366,43 +366,6 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
-  /api/v1/systems:
-    get:
-      summary: SystemMatches by name (prefix matches first, at most 10)
-      parameters:
-        - { name: name, in: query, required: true, schema: { type: string, minLength: 2 } }
-      responses:
-        "200":
-          description: ok
-          headers: { Cache-Control: { $ref: "#/components/headers/PrivateCache" } }
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [systemMatches]
-                properties:
-                  systemMatches:
-                    type: array
-                    maxItems: 10
-                    items: { $ref: "#/components/schemas/SystemMatch" }
-        "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
-  /api/v1/systems/{systemId}/neighborhood:
-    get:
-      summary: The Neighborhood of a system, with the caller's Ansiblex when jumpBridges is true
-      parameters:
-        - { name: systemId, in: path, required: true, schema: { type: integer } }
-        - { name: jumps, in: query, schema: { type: integer, minimum: 0, maximum: 10, default: 3 } }
-        - { name: jumpBridges, in: query, schema: { type: boolean, default: true } }
-      responses:
-        "200":
-          description: ok
-          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
-          content:
-            application/json: { schema: { $ref: "#/components/schemas/Neighborhood" } }
-        "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     session:
@@ -570,54 +533,6 @@ components:
         birthday: { type: string, format: date-time }
         securityStatus: { type: number, minimum: -10, maximum: 10 }
         isNpcCorp: { type: boolean }
-    SystemMatch:
-      x-group: value
-      x-domain: packages/server/src/application/cartography/search-systems.usecase.ts
-      description: A search result. SolarSystem itself is not the wire shape (its 3D position and region and constellation IDs stay in the server)
-      type: object
-      required: [id, name, securityStatus, securityBand]
-      properties:
-        id: { type: integer }
-        name: { type: string }
-        securityStatus: { type: number }
-        securityBand: { enum: [high, low, "null", wormhole] }
-    Neighborhood:
-      x-group: value
-      x-domain: packages/server/src/application/cartography/get-neighborhood.usecase.ts
-      type: object
-      required: [start, box, systems, connections, sdeBuildNumber]
-      properties:
-        start: { type: integer }
-        box:
-          {
-            type: object,
-            required: [width, height],
-            properties: { width: { type: number }, height: { type: number } },
-          }
-        systems:
-          type: array
-          items: { $ref: "#/components/schemas/NearbySystem" }
-        connections:
-          type: array
-          items: { $ref: "#/components/schemas/Connection" }
-        sdeBuildNumber: { type: integer }
-    NearbySystem:
-      x-group: value
-      x-domain: packages/shared/src/domain/cartography/neighborhood-finder.service.ts
-      type: object
-      required: [id, name, securityStatus, securityBand, distance, point]
-      properties:
-        id: { type: integer }
-        name: { type: string }
-        securityStatus: { type: number }
-        securityBand: { enum: [high, low, "null", wormhole] }
-        distance: { type: integer, minimum: 0, description: JumpDistance }
-        point:
-          description: MapPoint in the box; null for a J-space system
-          type: object
-          nullable: true
-          required: [x, y]
-          properties: { x: { type: number }, y: { type: number } }
     PlayerLocation:
       x-group: concept
       description: PlayerLocation (docs/domain/glossary.md)

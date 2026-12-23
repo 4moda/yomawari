@@ -11,7 +11,6 @@ import { LocalStandingClient } from "./infrastructure/local-standing.client";
 import { LocalIntelClient } from "./infrastructure/local-intel.client";
 import { loadLatestSnapshot } from "./infrastructure/latest-snapshot.client";
 import { LocationApiClient } from "./infrastructure/location-api.client";
-import { MapApiClient } from "./infrastructure/map-api.client";
 import { SettingsApiClient } from "./infrastructure/settings-api.client";
 import { UniverseFileClient } from "./infrastructure/universe-file.client";
 import { WebAudioAlertSound } from "./infrastructure/web-audio-alert-sound.client";
@@ -28,7 +27,6 @@ import { IntelApiProvider } from "./presentation/providers/intel-api.provider";
 import { IntelLogsProvider } from "./presentation/providers/intel-logs.provider";
 import { JumpBridgesApiProvider } from "./presentation/providers/jump-bridges-api.provider";
 import { LocationApiProvider } from "./presentation/providers/location-api.provider";
-import { MapApiProvider } from "./presentation/providers/map-api.provider";
 import { SettingsApiProvider } from "./presentation/providers/settings-api.provider";
 import { UniverseSourceProvider } from "./presentation/providers/universe-source.provider";
 
@@ -54,29 +52,27 @@ createRoot(root).render(
                   api={new ActivityApiClient(undefined, standings, auth.takeInitialStream)}
                 >
                   <LocationApiProvider api={new LocationApiClient()}>
-                    <MapApiProvider api={new MapApiClient()}>
-                      <UniverseSourceProvider source={new UniverseFileClient()}>
-                        <IntelLogsProvider
-                          folders={new BrowserLogFolders()}
-                          api={intelSession.ingestApi}
-                          timer={new WorkerPollTimer()}
-                        >
-                          <IntelApiProvider api={intelSession.intelApi}>
-                            <AlertsProvider
-                              timer={new WorkerPollTimer()}
-                              sound={new WebAudioAlertSound()}
-                            >
-                              <GameClientApiProvider api={new GameClientApiClient()}>
-                                <SitePage
-                                  setIntelOwner={intelSession.setSession}
-                                  latestSnapshotSource={loadLatestSnapshot}
-                                />
-                              </GameClientApiProvider>
-                            </AlertsProvider>
-                          </IntelApiProvider>
-                        </IntelLogsProvider>
-                      </UniverseSourceProvider>
-                    </MapApiProvider>
+                    <UniverseSourceProvider source={new UniverseFileClient()}>
+                      <IntelLogsProvider
+                        folders={new BrowserLogFolders()}
+                        api={intelSession.ingestApi}
+                        timer={new WorkerPollTimer()}
+                      >
+                        <IntelApiProvider api={intelSession.intelApi}>
+                          <AlertsProvider
+                            timer={new WorkerPollTimer()}
+                            sound={new WebAudioAlertSound()}
+                          >
+                            <GameClientApiProvider api={new GameClientApiClient()}>
+                              <SitePage
+                                setIntelOwner={intelSession.setSession}
+                                latestSnapshotSource={loadLatestSnapshot}
+                              />
+                            </GameClientApiProvider>
+                          </AlertsProvider>
+                        </IntelApiProvider>
+                      </IntelLogsProvider>
+                    </UniverseSourceProvider>
                   </LocationApiProvider>
                 </ActivityApiProvider>
               </DiplomacyApiProvider>

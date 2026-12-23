@@ -315,8 +315,6 @@ describe("explicit local account HTTP host", () => {
       const absent = [
         ["GET", "/api/health"],
         ["GET", AUTH_ONLINE_ROSTER_LOCATIONS_PATH],
-        ["GET", "/api/v1/systems"],
-        ["GET", "/api/v1/systems/30000011/neighborhood"],
         ["GET", "/universe.json"],
         ["GET", "/killmails/latest.json"],
         ["GET", LATEST],

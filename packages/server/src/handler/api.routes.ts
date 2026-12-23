@@ -16,7 +16,6 @@ import {
 import { HEALTH_PATH } from "@yomawari/shared/health";
 import { JUMP_BRIDGES_PATH, JUMP_BRIDGES_SYNC_PATH } from "@yomawari/shared/jump-bridges";
 import { LOCATION_PATH } from "@yomawari/shared/location";
-import { NEIGHBORHOOD_PATH, SYSTEM_SEARCH_PATH } from "@yomawari/shared/map";
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
 import { SAVED_DATA_PATH, TERMS_ACCEPTANCE_PATH } from "@yomawari/shared/terms";
 import {
@@ -24,8 +23,6 @@ import {
   type LocalAccountRoster,
 } from "../presentation/identity/local-account-roster.controller";
 import type { JumpBridgeController } from "../presentation/cartography/jump-bridge.controller";
-import type { MapController } from "../presentation/cartography/map.controller";
-import type { SystemController } from "../presentation/cartography/system.controller";
 import type { ReferenceDataController } from "../presentation/diplomacy/reference-data.controller";
 import type { GameClientController } from "../presentation/game-client/game-client.controller";
 import type { HealthController } from "../presentation/health/health.controller";
@@ -41,7 +38,7 @@ import type { LocationController } from "../presentation/location/location.contr
 
 /** What a route reads from a request. */
 export interface ApiRequest {
-  /** Path parameters from the route template (e.g. `:characterId`, `:systemId`). */
+  /** Path parameters from the route template (e.g. `:characterId`). */
   readonly params?: Readonly<Record<string, string>>;
   /** One value per name; a repeated name keeps its first value. */
   readonly query: Readonly<Record<string, string>>;
@@ -93,8 +90,6 @@ export interface ApiRoute {
 /** The controllers, by the calls the routes make (so a spec can pass a stub). */
 export interface ApiControllers {
   readonly health: HealthController;
-  readonly map: Pick<MapController, "neighborhood">;
-  readonly system: Pick<SystemController, "search">;
   readonly jumpBridges: Pick<JumpBridgeController, "get" | "update"> &
     Partial<Pick<JumpBridgeController, "sync">>;
   readonly auth: Pick<
@@ -537,36 +532,6 @@ export function createApiRoutes(
       responses: [200],
       handle: () =>
         Promise.resolve({ status: 200, body: controllers.health.check(), noStore: true }),
-    },
-    {
-      method: "GET",
-      path: NEIGHBORHOOD_PATH,
-      access: "session",
-      responses: [200, 400, 401, 404],
-      handle: async ({ params, query, cookies }) => {
-        const withSystem = { ...query, system: params?.["systemId"] ?? "" };
-        if (cookies[sessionName] === undefined || query["jumpBridges"] === "false") {
-          return reply(controllers.map.neighborhood(withSystem));
-        }
-        const authResult = await auth.authenticate(cookieValues(cookies));
-        const body = await controllers.map.neighborhood(
-          withSystem,
-          authResult.characterId ?? undefined,
-        );
-        return {
-          status: statusOf(body),
-          body,
-          ...(authResult.clearSession ? { cookies: [cookie(sessionName, "", 0)] } : {}),
-          noStore: true,
-        };
-      },
-    },
-    {
-      method: "GET",
-      path: SYSTEM_SEARCH_PATH,
-      access: "session",
-      responses: [200, 400, 401],
-      handle: ({ query }) => reply(controllers.system.search(query)),
     },
     ...sessionRoutes,
     {

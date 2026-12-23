@@ -14,12 +14,7 @@ function show(shortcut = true) {
   const handlers = { onTextChange: vi.fn(), onPick: vi.fn() };
   render(
     <>
-      <MapSearch
-        text="ji"
-        result={{ status: "ok", value: { systemMatches: [jita] } }}
-        shortcut={shortcut}
-        {...handlers}
-      />
+      <MapSearch text="ji" matches={[jita]} status="ok" shortcut={shortcut} {...handlers} />
       <textarea aria-label="Elsewhere" />
     </>,
     { wrapper: I18nProvider },

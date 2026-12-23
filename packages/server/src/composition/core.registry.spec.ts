@@ -4,11 +4,6 @@ import {
   JUMP_BRIDGE_CONTROLLER_TOKEN,
   JumpBridgeController,
 } from "../presentation/cartography/jump-bridge.controller";
-import { MAP_CONTROLLER_TOKEN, MapController } from "../presentation/cartography/map.controller";
-import {
-  SYSTEM_CONTROLLER_TOKEN,
-  SystemController,
-} from "../presentation/cartography/system.controller";
 import { Container } from "../di/container";
 import { CONTACTS_SOURCE_TOKEN } from "../application/diplomacy/contacts-source.port";
 import { SOVEREIGNTY_SOURCE_TOKEN } from "../application/diplomacy/sovereignty-source.port";
@@ -91,9 +86,7 @@ describe("registerCore", () => {
     const container = withMemoryStorage(null);
 
     expect(container.resolve(HEALTH_CONTROLLER_TOKEN)).toBeInstanceOf(HealthController);
-    expect(container.resolve(MAP_CONTROLLER_TOKEN)).toBeInstanceOf(MapController);
     expect(container.resolve(JUMP_BRIDGE_CONTROLLER_TOKEN)).toBeInstanceOf(JumpBridgeController);
-    expect(container.resolve(SYSTEM_CONTROLLER_TOKEN)).toBeInstanceOf(SystemController);
     expect(container.resolve(AUTH_CONTROLLER_TOKEN)).toBeInstanceOf(AuthController);
     expect(container.resolve(SETTINGS_CONTROLLER_TOKEN)).toBeInstanceOf(SettingsController);
     expect(container.resolve(REFERENCE_DATA_CONTROLLER_TOKEN)).toBeInstanceOf(

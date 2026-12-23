@@ -1,9 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { SystemSearchResponse } from "@yomawari/shared/map";
-import type { LoadState } from "../hooks/use-api-result.hook";
 import { I18nProvider } from "../providers/i18n.provider";
-import { SystemSearch } from "./system-search.component";
+import { SystemSearch, type SystemSearchProps } from "./system-search.component";
 
 const jita = {
   id: 30000142,
@@ -12,15 +10,21 @@ const jita = {
   securityBand: "high",
 } as const;
 
-function show(result: LoadState<SystemSearchResponse>, text = "ji") {
+function show(
+  matches: SystemSearchProps["matches"],
+  text = "ji",
+  status: SystemSearchProps["status"] = "ok",
+) {
   const handlers = { onTextChange: vi.fn(), onPick: vi.fn() };
-  render(<SystemSearch text={text} result={result} {...handlers} />, { wrapper: I18nProvider });
+  render(<SystemSearch text={text} matches={matches} status={status} {...handlers} />, {
+    wrapper: I18nProvider,
+  });
   return handlers;
 }
 
 describe("SystemSearch", () => {
   it("reports what is typed", () => {
-    const { onTextChange } = show({ status: "idle" }, "");
+    const { onTextChange } = show(null, "");
 
     fireEvent.change(screen.getByLabelText("Find a system"), { target: { value: "jit" } });
 
@@ -28,7 +32,7 @@ describe("SystemSearch", () => {
   });
 
   it("lists the matches with their security and reports the picked one", () => {
-    const { onPick } = show({ status: "ok", value: { systemMatches: [jita] } });
+    const { onPick } = show([jita]);
 
     fireEvent.click(screen.getByRole("button", { name: "Jita 0.9" }));
 
@@ -36,45 +40,35 @@ describe("SystemSearch", () => {
   });
 
   it("has the focus as it appears", () => {
-    show({ status: "idle" }, "");
+    show(null, "");
 
     expect(document.activeElement).toBe(screen.getByLabelText("Find a system"));
   });
 
   it("picks the first match on Enter", () => {
-    const { onPick } = show({ status: "ok", value: { systemMatches: [jita] } });
+    const { onPick } = show([jita]);
 
     fireEvent.keyDown(screen.getByLabelText("Find a system"), { key: "Enter" });
 
     expect(onPick).toHaveBeenCalledWith(jita);
   });
 
-  it("keeps the last results while the next search loads, but does not allow stale picks", () => {
-    const { onPick } = show({ status: "loading", last: { systemMatches: [jita] } });
-
-    fireEvent.keyDown(screen.getByLabelText("Find a system"), { key: "Enter" });
-
-    const stale = screen.getByRole<HTMLButtonElement>("button", { name: "Jita 0.9" });
-    fireEvent.click(stale);
-    expect(stale.disabled).toBe(true);
-    expect(onPick).not.toHaveBeenCalled();
-  });
-
   it("says when nothing matches", () => {
-    show({ status: "ok", value: { systemMatches: [] } });
+    show([]);
 
     expect(screen.getByText("No systems found.")).toBeDefined();
   });
 
-  it("says when the search failed", () => {
-    show({ status: "error", code: "internal" });
+  it("says when there are no systems to search", () => {
+    show([], "ji", "error");
 
     expect(screen.getByRole("alert").textContent).toBe("The search failed. Try again.");
   });
 
-  it("shows no list while the first search loads", () => {
-    show({ status: "loading", last: null });
+  it("says nothing while the systems load", () => {
+    show([], "ji", "loading");
 
     expect(screen.queryByRole("list")).toBeNull();
+    expect(screen.queryByText("No systems found.")).toBeNull();
   });
 });
