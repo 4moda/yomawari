@@ -116,9 +116,11 @@ describe("AccountStatus", () => {
       );
       expect(screen.getByText("A bubble")).toBeTruthy();
       fireEvent.click(screen.getByLabelText("Characters: Some Pilot. Log in again to read intel."));
-      const login = await screen.findByRole("link", { name: "Log in again" });
+      const login = await screen.findByRole("link", { name: "Log in again to read intel." });
       expect(login.getAttribute("href")).toBe("/api/auth/login");
-      expect(screen.getByText("Log in again to read intel.")).toBeTruthy();
+      expect(login.closest("li")?.textContent).toContain("Some Pilot");
+      // Nothing is known about the others.
+      expect(screen.getAllByRole("link", { name: /log in/i })).toHaveLength(1);
     },
   );
 

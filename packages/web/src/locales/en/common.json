@@ -275,7 +275,7 @@
   "auth": {
     "checkingSession": "Checking your session…",
     "sessionCheckFailed": "Could not check your session. Retrying…",
-    "sessionEnded": "Your login has ended.",
+    "sessionEnded": "Your login has ended. Log in again.",
     "notConfigured": "EVE SSO is not configured.",
     "logIn": "Log in with EVE Online",
     "logOut": "Log out",

@@ -176,7 +176,12 @@ export function AccountRoster({
       warning={warning}
       characters={
         <>
-          <CharacterEntry characterId={session.characterId} name={session.characterName}>
+          {/* The roster does not tell which of the others need a new login: they get no mark. */}
+          <CharacterEntry
+            characterId={session.characterId}
+            name={session.characterName}
+            loginWarning={warning}
+          >
             <Text as="span" size="small" tone="muted">
               {t("auth.currentCharacter")}
             </Text>

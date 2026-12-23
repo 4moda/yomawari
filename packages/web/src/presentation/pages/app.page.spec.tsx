@@ -414,7 +414,7 @@ describe("AppPage", () => {
     fireEvent.click(
       await screen.findByLabelText("Characters: Some Pilot. Log in again to show your location"),
     );
-    const link = await screen.findByRole("link", { name: "Log in again" });
+    const link = await screen.findByRole("link", { name: "Log in again to show your location" });
     expect(screen.getByRole("banner").contains(link)).toBe(true);
     expect(link.getAttribute("href")).toBe("/api/auth/login");
     expect(screen.queryByRole("button", { name: "Refresh location" })).toBeNull();

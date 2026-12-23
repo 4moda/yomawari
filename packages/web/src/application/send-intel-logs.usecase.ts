@@ -30,6 +30,7 @@ export interface SendReport {
   readonly sent: number;
   /**
    * What is wrong; null when nothing is. "permission": the folder may no longer be read.
+   * "read": reading failed twice in a row; once is common, while the game writes a file.
    * "ignored": the new lines are of no use, as with a wrong PC clock.
    */
   readonly problem: "permission" | "loggedOut" | "send" | "read" | "ignored" | null;
@@ -69,6 +70,8 @@ export class IntelLogSender {
   private retryAt = 0;
   private retryDelay = FIRST_RETRY_MS;
   private ignoring = false;
+  /** Polls in a row that could not read everything. */
+  private failedReads = 0;
   private readonly positions = new Map<string, Position>();
   /** The newest queued time of each channel; an older line is never queued after it. */
   private readonly newest = new Map<string, string>();
@@ -135,13 +138,14 @@ export class IntelLogSender {
     // A failure is over once nothing waits to be sent again; being logged out is not.
     const sendProblem =
       this.sendProblem === "send" && this.queue.length === 0 ? null : this.sendProblem;
+    this.failedReads = readFailed ? this.failedReads + 1 : 0;
     const revoked = readFailed && !(await this.folder.mayRead().catch(() => false));
     return {
       watching: [...watching.values()],
       sent: this.sent,
       problem: revoked
         ? "permission"
-        : (sendProblem ?? (readFailed ? "read" : this.ignoring ? "ignored" : null)),
+        : (sendProblem ?? (this.failedReads > 1 ? "read" : this.ignoring ? "ignored" : null)),
     };
   }
 

@@ -200,7 +200,7 @@ describe("IntelLogSender", () => {
 
     files[NORTH] += line(5, "second");
     open.mockRejectedValueOnce(new Error("locked"));
-    await expect(poll()).resolves.toMatchObject({ problem: "read" });
+    await expect(poll()).resolves.toMatchObject({ problem: null });
 
     await expect(poll()).resolves.toMatchObject({ problem: null });
     expect(texts()).toEqual([["first"], ["second"]]);
@@ -289,10 +289,26 @@ describe("IntelLogSender", () => {
     const { poll, open, texts } = setUp({ [NORTH]: header("North Intel") + line(60, "a") });
     open.mockRejectedValueOnce(new Error("being written"));
 
-    await expect(poll()).resolves.toMatchObject({ problem: "read" });
+    await expect(poll()).resolves.toMatchObject({ problem: null });
     await poll();
 
     expect(texts()).toEqual([["a"]]);
+  });
+
+  it("tells of failed reads only from the second in a row, until one succeeds", async () => {
+    const { poll, open } = setUp({ [NORTH]: header("North Intel") + line(60, "a") });
+    const problems = async (times: number) => {
+      const seen = [];
+      for (let i = 0; i < times; i += 1) seen.push((await poll()).problem);
+      return seen;
+    };
+    const fail = () => open.mockRejectedValueOnce(new Error("being written"));
+
+    fail();
+    fail();
+    expect(await problems(3)).toEqual([null, "read", null]);
+    fail();
+    expect(await problems(2)).toEqual([null, null]);
   });
 
   it("lists the folder now and then, and takes a new session's file", async () => {

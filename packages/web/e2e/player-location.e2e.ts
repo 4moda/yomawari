@@ -198,10 +198,9 @@ test("the universe map asks to log in again when the location scope is missing (
   const map = page.getByRole("img", { name: "Universe map" });
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
   await page.getByLabel("Characters: Some Pilot. Log in again to show your location").click();
-  await expect(page.getByRole("link", { name: "Log in again" })).toHaveAttribute(
-    "href",
-    "/api/auth/login",
-  );
+  await expect(
+    page.getByRole("link", { name: "Log in again to show your location" }),
+  ).toHaveAttribute("href", "/api/auth/login");
   await expect(page.getByRole("button", { name: "Follow my location" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Refresh location" })).toHaveCount(0);
   await expect(page).toHaveScreenshot("player-location-scope-missing.png", {
