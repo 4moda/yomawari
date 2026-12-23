@@ -351,15 +351,83 @@ describe("real scheduled Feed Lambda with synthetic services", () => {
     expect(f.sns.send).not.toHaveBeenCalled();
   });
 
-  it("persists a 429 block and a fresh invocation makes no upstream request", async () => {
-    const fetch = vi.fn(() => Promise.resolve(new Response(null, { status: 429 })));
+  it("extends a saved block across invocations and logs the limit, deferral, and recovery", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const minute = 60_000;
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: "temporarily_blocked", message: "Too many 404s (synthetic private text)" },
+          { status: 429, headers: { "Retry-After": "360" } },
+        ),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 403 }));
     vi.stubGlobal("fetch", fetch);
     const f = fixture();
-    await expect(drain(f.run())).rejects.toThrow("blocked");
-    fetch.mockClear();
-    await drain(f.run());
-    expect(fetch).not.toHaveBeenCalled();
-    expect(f.sns.send).not.toHaveBeenCalled();
+    try {
+      await expect(drain(f.run())).rejects.toThrow("blocked");
+      expect(warn).toHaveBeenCalledWith({
+        event: "feed_rate_limited",
+        request: "sequence",
+        httpStatus: 429,
+        reason: "excessive_404s",
+        retryAfterMs: 6 * minute,
+        consecutiveRateLimits: 1,
+        waitMs: 6 * minute,
+        retryAt: new Date(start + 6 * minute).toISOString(),
+      });
+
+      expect(info).toHaveBeenCalledWith(
+        expect.objectContaining({ event: "feed_collection", status: "rate_limited" }),
+      );
+
+      vi.setSystemTime(start + 5 * minute);
+      await expect(drain(f.run())).resolves.toMatchObject({ status: "deferred" });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(
+        expect.objectContaining({ event: "feed_collection", reads: 0, backoffSkipped: true }),
+      );
+      expect(f.sns.send).not.toHaveBeenCalled();
+
+      vi.setSystemTime(start + 6 * minute);
+      await expect(drain(f.run())).rejects.toThrow("blocked");
+      expect(warn).toHaveBeenLastCalledWith({
+        event: "feed_rate_limited",
+        request: "sequence",
+        httpStatus: 403,
+        reason: "forbidden",
+        retryAfterMs: 0,
+        consecutiveRateLimits: 2,
+        waitMs: 10 * minute,
+        retryAt: new Date(start + 16 * minute).toISOString(),
+      });
+
+      vi.setSystemTime(start + 16 * minute);
+      upstream();
+      await drain(f.run());
+      expect(info).toHaveBeenCalledWith({
+        event: "feed_rate_limit_recovered",
+        previousConsecutiveRateLimits: 2,
+        response: "ok",
+      });
+      expect(info).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: "feed_collection",
+          status: "collected",
+          processed: 1,
+          publishedCursor: 101,
+          nextSequence: 101,
+          backoffSkipped: false,
+        }),
+      );
+      const budget = f.rows.get("FEED#READ_BUDGET");
+      expect(JSON.parse(budget?.["body"]?.S ?? "{}")).toMatchObject({ consecutiveRateLimits: 0 });
+    } finally {
+      warn.mockRestore();
+      info.mockRestore();
+    }
   });
 
   it("reads again in the next run after a lost connection", async () => {
@@ -368,7 +436,16 @@ describe("real scheduled Feed Lambda with synthetic services", () => {
     await drain(f.run());
     fetch.mockClear();
     fetch.mockRejectedValueOnce(new TypeError("fetch failed"));
-    await expect(drain(f.run())).rejects.toThrow("did not answer");
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await expect(drain(f.run())).rejects.toThrow("did not answer");
+      expect(error).toHaveBeenCalledOnce();
+      expect(error).toHaveBeenCalledWith(
+        expect.objectContaining({ event: "feed_collection", status: "failed", reads: 1 }),
+      );
+    } finally {
+      error.mockRestore();
+    }
     expect(fetch).toHaveBeenCalledTimes(1);
     await drain(f.run());
     expect(fetch.mock.calls.length).toBeGreaterThan(1);
@@ -487,9 +564,7 @@ describe("recovery without an operator", () => {
     expect(f.sns.send.mock.calls.at(-1)?.[0].input.Message).toContain(
       `"cursor":${String(before + 1)}`,
     );
-    expect(warn).toHaveBeenCalledWith(
-      "Unreadable Feed state dropped, starting over (event=feed_state_dropped)",
-    );
+    expect(warn).toHaveBeenCalledWith({ event: "feed_state_dropped" });
 
     warn.mockClear();
     later();
@@ -603,9 +678,7 @@ describe("recovery without an operator", () => {
       .map(([command]) => command)
       .find((c) => c instanceof PutObjectCommand && c.input.Key === historyKey(30000142));
     expect(put?.input).toMatchObject({ IfMatch: "bad" });
-    expect(warn.mock.calls).toEqual([
-      ["Unreadable Feed history rebuilt (event=feed_history_rebuilt, systemId=30000142)"],
-    ]);
+    expect(warn.mock.calls).toEqual([[{ event: "feed_history_rebuilt", systemId: 30000142 }]]);
   });
 });
 

@@ -58,7 +58,7 @@ export class DynamoFeedCheckpointRepository implements FeedCheckpointStore {
       if (Item.shape?.N !== "1") throw new Error("Unknown Feed checkpoint shape.");
       return { ...body.parse(JSON.parse(Item.body?.S ?? "")), revision: current };
     } catch {
-      console.warn("Unreadable Feed checkpoint ignored (event=feed_checkpoint_ignored)");
+      console.warn({ event: "feed_checkpoint_ignored" });
       return { generation: null, pending: null, revision: current };
     }
   }

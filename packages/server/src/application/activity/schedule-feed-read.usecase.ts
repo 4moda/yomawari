@@ -16,8 +16,8 @@ export const FEED_SEQUENCE_GAP_MS = 5 * MINUTE_MS;
 /** This many missing numbers in a row below the head: start over at the head, not one by one. */
 const SKIP_LIMIT = 10;
 const MAX_BACKOFF_MS = 5 * MINUTE_MS;
-/** R2Z2 blocks for an hour and sends no `Retry-After`; never wait less. */
-export const FEED_BLOCKED_WAIT_MS = 60 * MINUTE_MS;
+const RATE_LIMIT_WAIT_MINUTES = [5, 10, 20, 40] as const;
+const MAX_RATE_LIMIT_WAIT_MINUTES = 60;
 export const FEED_MAX_RETRY_AFTER_SECONDS = 24 * 60 * 60;
 export const FEED_MAX_RETRY_AFTER_MS = FEED_MAX_RETRY_AFTER_SECONDS * 1000;
 /** The longest single sleep, so that a sleeping PC does not stretch a long wait. */
@@ -40,6 +40,7 @@ export interface FeedReadScheduleState {
   readonly tipRetryAtMs: number;
   readonly checkHead: boolean;
   readonly blockedUntilMs: number;
+  readonly consecutiveRateLimits: number;
   readonly lastRequestMs: number;
   readonly sequenceAskedMs: number;
   readonly missesMs: readonly number[];
@@ -67,13 +68,21 @@ export function scheduleFeedRead(
 ): FeedReadSchedule {
   const recentMisses = previous.missesMs.filter((ms) => ms > nowMs - MINUTE_MS);
   const missesMs = outcome.kind === "missing" ? [...recentMisses, nowMs] : recentMisses;
+  const consecutiveRateLimits =
+    outcome.kind === "rateLimited"
+      ? previous.consecutiveRateLimits + 1
+      : outcome.kind === "ok" || outcome.kind === "missing"
+        ? 0
+        : previous.consecutiveRateLimits;
+  const rateLimitWaitMs =
+    (RATE_LIMIT_WAIT_MINUTES[consecutiveRateLimits - 1] ?? MAX_RATE_LIMIT_WAIT_MINUTES) * MINUTE_MS;
   const blockedUntilMs =
     outcome.kind === "rateLimited"
       ? Math.max(
           previous.blockedUntilMs,
           nowMs +
             Math.max(
-              FEED_BLOCKED_WAIT_MS,
+              rateLimitWaitMs,
               Number.isFinite(outcome.retryAfterMs)
                 ? Math.min(Math.max(outcome.retryAfterMs, 0), FEED_MAX_RETRY_AFTER_MS)
                 : 0,
@@ -93,7 +102,12 @@ export function scheduleFeedRead(
       ? previous.sequenceAskedMs + FEED_SEQUENCE_GAP_MS
       : 0,
   );
-  const common: FeedReadScheduleState = { ...previous, blockedUntilMs, missesMs };
+  const common: FeedReadScheduleState = {
+    ...previous,
+    blockedUntilMs,
+    consecutiveRateLimits,
+    missesMs,
+  };
 
   if (outcome.kind === "idle") {
     return {

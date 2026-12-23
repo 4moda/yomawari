@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import { FeedSourceError, type FeedPosition, type FeedState } from "./killmail-feed.port";
 import { PrepareKillmailFiles } from "./prepare-killmail-files.usecase";
 import {
-  FEED_BLOCKED_WAIT_MS,
   FEED_REQUEST_GAP_MS,
   FEED_RETENTION_MS,
   FEED_SEQUENCE_GAP_MS,
@@ -235,10 +234,10 @@ describe("RunKillmailFeed", () => {
     const feed = new RunKillmailFeed(source, state, { publish: vi.fn() }, () => new Date(now));
 
     await expect(feed.step()).rejects.toMatchObject({ kind: "rateLimited" });
-    expect(blockedUntil).toBe(now + FEED_BLOCKED_WAIT_MS);
+    expect(blockedUntil).toBe(now + 5 * 60_000);
 
     const restarted = new RunKillmailFeed(source, state, { publish: vi.fn() }, () => new Date(now));
-    expect(restarted.blockedUntil()).toEqual(new Date(now + FEED_BLOCKED_WAIT_MS));
+    expect(restarted.blockedUntil()).toEqual(new Date(now + 5 * 60_000));
     await expect(restarted.step()).resolves.toBe(60_000);
     expect(source.readSequence).toHaveBeenCalledTimes(1);
 
