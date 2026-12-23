@@ -1,0 +1,30 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Connects this Phase's fanout queue to the live Alias of the Fanout Lambda.
+
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues: [dev, prd]
+
+Resources:
+  FanoutLiveConsumer:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !Sub arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:eve-yomawari-${Phase}-fanout
+      FunctionName: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-fanout:live
+      BatchSize: 1
+      MaximumBatchingWindowInSeconds: 0
+      ScalingConfig:
+        # Over 100 connections, one message is split into one message per 100.
+        # 10 workers send to 1,000 connections at once; more connections wait in the queue.
+        MaximumConcurrency: 10
+      FunctionResponseTypes: [ReportBatchItemFailures]
+      Enabled: true
+      Tags:
+        - { Key: Owner, Value: eve }
+        - { Key: Service, Value: yomawari }
+        - { Key: Phase, Value: !Ref Phase }
+
+Outputs:
+  FanoutMappingUuid:
+    Value: !Ref FanoutLiveConsumer

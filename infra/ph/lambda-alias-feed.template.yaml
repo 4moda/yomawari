@@ -1,0 +1,30 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: The live Alias of the Feed Lambda.
+
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues: [dev, prd]
+  PrimaryVersion:
+    Type: String
+    AllowedPattern: "^[1-9][0-9]*$"
+    Description: Version number that live points to.
+
+Resources:
+  FeedLive:
+    Type: AWS::Lambda::Alias
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: live
+      FunctionName: !Sub eve-yomawari-${Phase}-feed
+      FunctionVersion: !Ref PrimaryVersion
+  # Scheduler's retry policy ends at Lambda acceptance. Bound Lambda's own queue too.
+  FeedAsyncInvocation:
+    Type: AWS::Lambda::EventInvokeConfig
+    DependsOn: FeedLive
+    Properties:
+      FunctionName: !Sub eve-yomawari-${Phase}-feed
+      Qualifier: live
+      MaximumRetryAttempts: 0
+      MaximumEventAgeInSeconds: 60

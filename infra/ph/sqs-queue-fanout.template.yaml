@@ -24,7 +24,7 @@ Resources:
   #   - RedriveAllowPolicy restricts redrive sources exclusively to this Phase's
   #     FanoutQueue ARN via deterministic QueueName substitution (avoids
   #     CloudFormation circular dependency with FanoutQueue.RedrivePolicy).
-  #   - No SQS queue policy (no public or producer policies in this slice).
+  #   - No SQS queue policy (no public or producer policies).
   FanoutDeadLetterQueue:
     Type: AWS::SQS::Queue
     DeletionPolicy: Retain
@@ -58,17 +58,13 @@ Resources:
   #     message age also includes queue dwell time and polling/retry backoff, so
   #     messages can still expire from the source queue before redrive if total
   #     elapsed time exceeds 600s.
-  #   - Before wiring a Lambda EventSourceMapping or SNS subscription, operators
-  #     MUST size all parameters together so the actual fanout worker Lambda
-  #     timeout, MaximumBatchingWindowInSeconds, AWS's 6x recommendation
-  #     (VisibilityTimeout >= 6 * function timeout + MaximumBatchingWindowInSeconds,
-  #     with maxReceiveCount >= 5, always increasing SQS VisibilityTimeout before
-  #     increasing Lambda timeout), and the source retention/retry budget all fit.
+  #   - VisibilityTimeout must stay at least 6 times the timeout of
+  #     lambda-function-fanout. Raise it before raising the Lambda timeout.
   #   - The fanout Lambda also sends to this queue: over 100 connections, it
   #     splits a notification into one message per 100. Those are never split
   #     again.
-  #   - No SQS queue policy, IAM grants, SNS subscription, or Lambda
-  #     EventSourceMapping is attached in this slice.
+  #   - sns-topic-feed owns the queue policy and the subscription;
+  #     lambda-event-source-mapping-fanout connects the Lambda.
   FanoutQueue:
     Type: AWS::SQS::Queue
     DeletionPolicy: Retain

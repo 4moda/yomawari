@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: Immutable API Lambda release Version; one stack per deployment, without traffic changes.
+Description: Immutable Version of the API Lambda. Each deployment replaces it; old Versions stay in Lambda.
 Parameters:
   Phase:
     Type: String
@@ -21,6 +21,9 @@ Parameters:
 Resources:
   ApiVersion:
     Type: AWS::Lambda::Version
+    # Keep old Versions for rollback.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       FunctionName:
         Fn::Sub: eve-yomawari-${Phase}-api

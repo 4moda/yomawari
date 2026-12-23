@@ -1,0 +1,31 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Immutable Version of the Fanout Lambda. Each deployment replaces it; old Versions stay in Lambda.
+
+Parameters:
+  Phase:
+    Type: String
+    AllowedValues: [dev, prd]
+  DeploymentId:
+    Type: String
+    AllowedPattern: "^[0-9]{1,20}-[0-9]{1,20}$"
+    Description: GitHub Actions run ID and attempt; changes for each deployment.
+  CodeSha256:
+    Type: String
+    AllowedPattern: "^[A-Za-z0-9+/]{43}=$"
+    Description: Base64 digest of the verified ZIP, checked by Lambda before publishing.
+
+Resources:
+  FanoutVersion:
+    Type: AWS::Lambda::Version
+    # Keep old Versions for rollback.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      FunctionName: !Sub eve-yomawari-${Phase}-fanout
+      CodeSha256: !Ref CodeSha256
+      Description: !Ref DeploymentId
+
+Outputs:
+  VersionNumber:
+    Description: PrimaryVersion of lambda-alias-fanout.
+    Value: !GetAtt FanoutVersion.Version
