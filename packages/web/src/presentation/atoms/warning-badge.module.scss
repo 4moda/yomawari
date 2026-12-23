@@ -1,0 +1,10 @@
+.badge {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+
+  // Filled, with the header's color around it and for its exclamation mark.
+  fill: var(--color-warning);
+  stroke: var(--color-surface);
+  pointer-events: none;
+}

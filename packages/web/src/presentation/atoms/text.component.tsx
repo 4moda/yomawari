@@ -8,7 +8,7 @@ type TextProps = Omit<HTMLAttributes<HTMLElement>, "className"> & {
   /** `large`: the name a card is about. `medium`: lists and help. `small`: extra facts. */
   readonly size?: "large" | "body" | "medium" | "small";
   /** `accent`: something to press. `intel`: told by intel chat. `friend`: about a friend. */
-  readonly tone?: "normal" | "muted" | "ok" | "danger" | "accent" | "intel" | "friend";
+  readonly tone?: "normal" | "muted" | "ok" | "warning" | "danger" | "accent" | "intel" | "friend";
   readonly strong?: boolean;
   /** Never wraps: what does not fit is cut with an ellipsis. */
   readonly oneLine?: boolean;

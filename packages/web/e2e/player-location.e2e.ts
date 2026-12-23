@@ -9,7 +9,9 @@ test("a real test-server login without location permission offers to log in agai
   await page.unroute("**/api/v1/characters/*/location");
   await page.goto("/");
   await expect(page.getByRole("banner")).toContainText("Test Pilot");
-  await expect(page.getByRole("link", { name: "Allow location" })).toBeVisible();
+  await expect(
+    page.getByLabel("Characters: Test Pilot. Log in again to show your location"),
+  ).toBeVisible();
   await expect(page.getByTestId("pilot-marker")).toHaveCount(0);
 });
 
@@ -195,10 +197,10 @@ test("the universe map asks to log in again when the location scope is missing (
   await page.goto("/");
   const map = page.getByRole("img", { name: "Universe map" });
   await expect(map.getByText("The Forge", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Allow location" })).toHaveAttribute(
-    "href",
-    "/api/auth/login",
-  );
+  await page.getByLabel("Characters: Some Pilot. Log in again to show your location").click();
+  await expect(
+    page.getByRole("link", { name: "Log in again to show your location" }),
+  ).toHaveAttribute("href", "/api/auth/login");
   await expect(page.getByRole("button", { name: "Follow my location" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Refresh location" })).toHaveCount(0);
   await expect(page).toHaveScreenshot("player-location-scope-missing.png", {
@@ -323,7 +325,7 @@ test("fake SSO uses the permitted Local log privately and falls back when it can
   await page.evaluate(() => {
     sessionStorage.setItem("denySyntheticFolder", "1");
   });
-  await expect(page.getByRole("button", { name: "Resume intel" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Resume reading" })).toBeVisible();
   await expect(page.getByText("Test Pilot is in Jita.")).toBeAttached();
   await expect(page.getByText("Test Pilot is in New Caldari.")).toHaveCount(0);
   let before = esiCalls;

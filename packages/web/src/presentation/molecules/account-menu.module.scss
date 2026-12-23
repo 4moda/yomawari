@@ -5,6 +5,7 @@
 }
 
 .trigger {
+  position: relative; // for a WarningBadge
   display: block;
   border-radius: 50%;
   cursor: pointer;
@@ -69,10 +70,22 @@
   padding: 2px var(--space-3);
 }
 
+.face {
+  position: relative; // for a WarningBadge
+  flex: 0 0 auto;
+}
+
 .name {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+// Under the name, in the same row.
+.login {
+  display: block;
+  color: var(--color-warning);
+  font-size: var(--font-size-medium);
 }
 
 .actions {

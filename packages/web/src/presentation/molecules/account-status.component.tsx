@@ -6,6 +6,7 @@ import type { AuthApi } from "../../application/auth-api.port";
 import { LinkButton } from "../atoms/button.component";
 import { IconLink } from "../atoms/icon-button.component";
 import { ItemButton } from "../atoms/item-button.component";
+import { WarningBadge } from "../atoms/warning-badge.component";
 import { sessionKey, type AuthState } from "../hooks/use-auth.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import { AccountMenu, CharacterEntry } from "./account-menu.component";
@@ -21,6 +22,12 @@ interface AccountStatusProps {
   loggingOut: boolean;
   /** Resolves to whether the session ended. */
   onLogOut: () => Promise<boolean>;
+  /** What a new login puts right: marks the portrait, and the character's row offers the login. */
+  loginWarning?: string | null;
+  /** What the settings put right: marks their icon. */
+  settingsWarning?: string | null;
+  /** A `SettingsBubble`, which hangs from the settings icon. */
+  settingsBubble?: ReactNode;
   /** Before the settings while logged in, as evenly spaced as the rest. */
   children?: ReactNode;
 }
@@ -36,6 +43,9 @@ export function AccountStatus({
   switchPilot,
   loggingOut,
   onLogOut,
+  loginWarning = null,
+  settingsWarning = null,
+  settingsBubble,
   children,
 }: AccountStatusProps) {
   const { t } = useTranslation();
@@ -58,6 +68,8 @@ export function AccountStatus({
     (focusTo.target === "link" ? link.current : button.current)?.focus();
   }, [focusTo]);
 
+  const settingsLabel =
+    settingsWarning === null ? t("auth.settings") : `${t("auth.settings")}: ${settingsWarning}`;
   const logOut = (
     <ItemButton
       ref={button}
@@ -79,19 +91,20 @@ export function AccountStatus({
         <>
           {children}
           {!switchPilot && (
-            <IconLink
-              href={PAGE_HASH.settings}
-              label={t("auth.settings")}
-              title={t("auth.settings")}
-            >
-              <Settings size={20} aria-hidden="true" />
-            </IconLink>
+            <div className={styles.settings}>
+              <IconLink href={PAGE_HASH.settings} label={settingsLabel} title={settingsLabel}>
+                <Settings size={20} aria-hidden="true" />
+                {settingsWarning !== null && <WarningBadge />}
+              </IconLink>
+              {settingsBubble}
+            </div>
           )}
           {roster !== null ? (
             <AccountRoster
               key={sessionKey(me.session)}
               session={me.session}
               api={roster}
+              warning={loginWarning}
               accountSetup={me.accountSetupAvailable === true}
               {...(switchPilot ? { switchPilot } : {})}
             >
@@ -103,10 +116,12 @@ export function AccountStatus({
               open={open}
               onOpenChange={setOpen}
               trigger={trigger}
+              warning={loginWarning}
               characters={
                 <CharacterEntry
                   characterId={me.session.characterId}
                   name={me.session.characterName}
+                  loginWarning={loginWarning}
                 />
               }
             >

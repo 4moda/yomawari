@@ -95,6 +95,35 @@ describe("AccountStatus", () => {
     expect(onLogOut).toHaveBeenCalledTimes(1);
   });
 
+  it.each([false, true])(
+    "marks where something can be put right, and says what (roster: %s)",
+    async (withRoster) => {
+      render(
+        <AccountStatus
+          state={{ status: "ok", value: withRoster ? rosterPilot : pilot }}
+          {...(withRoster ? { rosterApi: rosterApi() } : {})}
+          loggingOut={false}
+          onLogOut={vi.fn(() => Promise.resolve(true))}
+          loginWarning="Log in again to read intel."
+          settingsWarning="Check your clock."
+          settingsBubble={<p>A bubble</p>}
+        />,
+        { wrapper: I18nProvider },
+      );
+
+      expect(screen.getByRole("link", { name: "Settings: Check your clock." }).title).toBe(
+        "Settings: Check your clock.",
+      );
+      expect(screen.getByText("A bubble")).toBeTruthy();
+      fireEvent.click(screen.getByLabelText("Characters: Some Pilot. Log in again to read intel."));
+      const login = await screen.findByRole("link", { name: "Log in again to read intel." });
+      expect(login.getAttribute("href")).toBe("/api/auth/login");
+      expect(login.closest("li")?.textContent).toContain("Some Pilot");
+      // Nothing is known about the others.
+      expect(screen.getAllByRole("link", { name: /log in/i })).toHaveLength(1);
+    },
+  );
+
   it("disables the log out button while logging out", async () => {
     show({ status: "ok", value: pilot }, true);
     fireEvent.click(screen.getByLabelText("Characters: Some Pilot"));

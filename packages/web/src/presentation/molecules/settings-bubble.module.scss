@@ -1,0 +1,26 @@
+// Below the settings icon, its right edge under the portrait's: 28px wide, after a gap. Under the
+// account menu, which opens at the same place.
+.place {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: calc(100% + var(--space-1));
+  right: calc(-28px - var(--space-1));
+  width: min(320px, calc(100vw - 2 * var(--space-6)));
+
+  > * {
+    width: auto;
+  }
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: flex-start;
+}

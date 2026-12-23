@@ -1,9 +1,10 @@
-import type { AuthSession } from "@yomawari/shared/auth";
+import { AUTH_LOGIN_PATH, type AuthSession } from "@yomawari/shared/auth";
 import { UserRound } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { characterPortraitUrl } from "../../domain/portrait-url.service";
 import { Text } from "../atoms/text.component";
+import { WarningBadge } from "../atoms/warning-badge.component";
 import styles from "./account-menu.module.scss";
 
 /** The name stands beside it or is the button's label, so the picture itself says nothing. */
@@ -27,17 +28,32 @@ function CharacterPortrait({ characterId }: { readonly characterId: number }) {
 interface CharacterEntryProps {
   readonly characterId: number;
   readonly name: string;
+  /** Why the character needs a new login: marks the row, and is its login link. */
+  readonly loginWarning?: string | null;
   /** What stands after the name. */
   readonly children?: ReactNode;
 }
 
 /** One character in the menu's list. */
-export function CharacterEntry({ characterId, name, children }: CharacterEntryProps) {
+export function CharacterEntry({
+  characterId,
+  name,
+  loginWarning = null,
+  children,
+}: CharacterEntryProps) {
   return (
     <li className={styles.entry}>
-      <CharacterPortrait characterId={characterId} />
+      <span className={styles.face}>
+        <CharacterPortrait characterId={characterId} />
+        {loginWarning !== null && <WarningBadge />}
+      </span>
       <span className={styles.name}>
         <Text as="span">{name}</Text>
+        {loginWarning !== null && (
+          <a className={styles.login} href={AUTH_LOGIN_PATH}>
+            {loginWarning}
+          </a>
+        )}
       </span>
       {children}
     </li>
@@ -50,6 +66,8 @@ interface AccountMenuProps {
   readonly onOpenChange: (open: boolean) => void;
   /** The portrait that opens the menu. */
   readonly trigger: RefObject<HTMLElement | null>;
+  /** What only the menu can put right: marks the portrait, and its name says it too. */
+  readonly warning?: string | null;
   /** The `CharacterEntry` rows. */
   readonly characters: ReactNode;
   readonly children: ReactNode;
@@ -65,11 +83,13 @@ export function AccountMenu({
   open,
   onOpenChange,
   trigger,
+  warning = null,
   characters,
   children,
 }: AccountMenuProps) {
   const { t } = useTranslation();
-  const label = `${t("auth.characterRoster")}: ${session.characterName}`;
+  const name = `${t("auth.characterRoster")}: ${session.characterName}`;
+  const label = warning === null ? name : `${name}. ${warning}`;
   const disclosure = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
@@ -107,6 +127,7 @@ export function AccountMenu({
         title={label}
       >
         <CharacterPortrait characterId={session.characterId} />
+        {warning !== null && <WarningBadge />}
       </summary>
       <div className={styles.panel} hidden={!open}>
         <ul aria-label={t("auth.characterRoster")}>{characters}</ul>

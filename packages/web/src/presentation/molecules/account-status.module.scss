@@ -6,3 +6,8 @@
   height: var(--control-height);
   margin-inline-start: auto;
 }
+
+// What the warning mark and the bubble are placed by.
+.settings {
+  position: relative;
+}

@@ -130,7 +130,7 @@ describe("IntelLogsProvider", () => {
     await act(async () => {});
 
     expect(result.current.needsPermission).toBe(false);
-    expect(result.current.report).toEqual({ watching: [], sent: 0, problem: "read" });
+    expect(result.current.report).toEqual({ watching: [], sent: 0, problem: null });
     expect(folder.open).toHaveBeenCalledTimes(1);
     await act(async () => {
       ticks.forEach((tick) => {
@@ -139,6 +139,7 @@ describe("IntelLogsProvider", () => {
       await Promise.resolve();
     });
     expect(folder.open).toHaveBeenCalledTimes(2);
+    expect(result.current.report?.problem).toBe("read");
 
     rerender(null);
     await act(async () => {});

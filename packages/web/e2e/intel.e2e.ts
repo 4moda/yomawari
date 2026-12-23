@@ -325,6 +325,18 @@ test("intel logs stay on this browser, also after a reload (server mocked)", asy
   await expect(dialog.getByText("2 lines read")).toBeVisible({ timeout: 10_000 });
   expect(transmissions.join("\n")).not.toMatch(/api\/ingest\/events|made(?:%20|\+| )up|Scout/i);
 
+  // A problem marks the header's settings icon, and a bubble in the settings says what to do.
+  await appendIntelLog(page, "North Intel", [
+    {
+      text: "Jita Made Up Late Sabre",
+      time: await page.evaluate(() => new Date(Date.now() - 2 * 3_600_000).toISOString()),
+    },
+  ]);
+  await expect(dialog.getByText("New lines look too old. Check your PC's clock.")).toBeVisible({
+    timeout: 10_000,
+  });
+  await expect(dialog).toHaveScreenshot("settings-intel-problem.png");
+
   // A reload resumes without a click, and fills in the last minutes again.
   await page.reload();
   await expect(dialog.getByText("Intel logs: watching North Intel")).toBeVisible();
@@ -347,11 +359,13 @@ test("intel logs stay on this browser, also after a reload (server mocked)", asy
   });
   await dialog.getByRole("button", { name: "Close settings" }).click();
   await page.reload();
-  const resume = page.getByRole("button", { name: "Resume intel" });
+  const resume = page.getByRole("button", { name: "Resume reading" });
   await expect(resume).toBeVisible();
   await expect(page.getByRole("banner")).toContainText("Some Pilot");
   await page.mouse.move(0, 0);
-  await expect(page.getByRole("banner")).toHaveScreenshot("header-intel-resume.png");
+  await expect(page).toHaveScreenshot("header-intel-resume.png", {
+    clip: { x: 640, y: 0, width: 640, height: 240 },
+  });
   await resume.click();
   await expect(resume).toHaveCount(0);
   await page.getByRole("banner").getByRole("link", { name: "Settings" }).click();

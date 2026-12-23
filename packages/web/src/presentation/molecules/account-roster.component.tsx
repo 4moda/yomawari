@@ -56,12 +56,15 @@ export function AccountRoster({
   api,
   accountSetup = false,
   switchPilot,
+  warning = null,
   children,
 }: {
   session: AuthSession;
   api: AuthApi;
   accountSetup?: boolean;
   switchPilot?: SwitchPilot;
+  /** As in `AccountMenu`. */
+  warning?: string | null;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -170,9 +173,15 @@ export function AccountRoster({
       open={open}
       onOpenChange={changeOpen}
       trigger={summary}
+      warning={warning}
       characters={
         <>
-          <CharacterEntry characterId={session.characterId} name={session.characterName}>
+          {/* The roster does not tell which of the others need a new login: they get no mark. */}
+          <CharacterEntry
+            characterId={session.characterId}
+            name={session.characterName}
+            loginWarning={warning}
+          >
             <Text as="span" size="small" tone="muted">
               {t("auth.currentCharacter")}
             </Text>
