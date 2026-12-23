@@ -40,9 +40,15 @@ describe("LocationController", () => {
 
   it("is unavailable and logs no token when ESI fails", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const failing = controller(() => Promise.reject(new Error("ESI answered 503")));
+    const failing = controller(() =>
+      Promise.reject(
+        Object.assign(new Error("ESI answered 503 at /characters/SENTINEL_PILOT/location"), {
+          status: 503,
+        }),
+      ),
+    );
 
     expect(await failing.current({ token })).toEqual(unavailable);
-    expect(warn).toHaveBeenCalledWith("Could not load character location: ESI answered 503");
+    expect(warn.mock.calls).toEqual([[{ event: "location_failed", reason: "http", status: 503 }]]);
   });
 });

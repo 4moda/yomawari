@@ -1,3 +1,4 @@
+import { log } from "../utils/logger";
 interface QueueRecord {
   messageId: string;
   eventSource: string;
@@ -40,65 +41,140 @@ function rangeOf({ messageAttributes }: QueueRecord): FanoutRange | undefined {
   return { from, to };
 }
 
+interface DeliveryCounts {
+  ignored: number;
+  noTargets: number;
+  splitAttempted: number;
+  splitConfirmed: number;
+  sent: number;
+  gone: number;
+  ineligible: number;
+  pruned: number;
+  failures: Record<string, number>;
+}
+
+/** Only allow fixed operation names and numeric HTTP status; never emit SDK messages or IDs. */
+function countFailure(counts: DeliveryCounts, stage: string, error: unknown): void {
+  const metadata =
+    typeof error === "object" && error !== null && "$metadata" in error ? error.$metadata : null;
+  const status =
+    typeof metadata === "object" && metadata !== null && "httpStatusCode" in metadata
+      ? metadata.httpStatusCode
+      : null;
+  const key =
+    typeof status === "number" && Number.isInteger(status) && status >= 400 && status < 600
+      ? `${stage}:${String(status)}`
+      : stage;
+  counts.failures[key] = (counts.failures[key] ?? 0) + 1;
+}
+
 export function createFanoutHandler(queueArn: string, delivery: FanoutDelivery, now = Date.now) {
-  async function deliver(connection: FanoutConnection, bytes: Uint8Array) {
-    if (
-      connection.expiresAt > now() &&
-      (await delivery.eligible(connection)) &&
-      connection.expiresAt > now()
-    ) {
-      if ((await delivery.post(connection.id, bytes)) === "sent") return;
-    } else {
-      await delivery.close(connection.id);
+  async function deliver(connection: FanoutConnection, bytes: Uint8Array, counts: DeliveryCounts) {
+    let stage = "eligible";
+    try {
+      if (
+        connection.expiresAt > now() &&
+        (await delivery.eligible(connection)) &&
+        connection.expiresAt > now()
+      ) {
+        stage = "post";
+        if ((await delivery.post(connection.id, bytes)) === "sent") {
+          counts.sent++;
+          return;
+        }
+        counts.gone++;
+      } else {
+        counts.ineligible++;
+        stage = "close";
+        await delivery.close(connection.id);
+      }
+      stage = "prune";
+      await delivery.prune(connection);
+      counts.pruned++;
+    } catch (error) {
+      countFailure(counts, stage, error);
+      throw error;
     }
-    await delivery.prune(connection);
   }
 
-  /** Returns the errors of single connections, after trying all of them. */
-  async function process(record: QueueRecord): Promise<unknown[]> {
-    if (record.eventSource !== "aws:sqs" || record.eventSourceARN !== queueArn)
-      throw new Error("Unexpected queue");
-    const bytes = delivery.decode(record.body);
-    if (!bytes) return [];
-    const range = rangeOf(record);
-    const pages = await delivery.pages(range);
-    // More than one page is split over several Lambdas, and each retries only its own range.
-    // A message that has a range is never split again, so messages cannot multiply.
-    if (!range && pages.length > 1) {
-      await Promise.all(
-        pages.map(async (page) => {
-          const from = page[0]?.id;
-          const to = page.at(-1)?.id;
-          if (from && to) await delivery.enqueue(bytes, { from, to });
-        }),
-      );
-      return [];
-    }
-    const errors: unknown[] = [];
-    for (const page of pages) {
-      for (let offset = 0; offset < page.length; offset += PARALLEL_CONNECTIONS) {
-        const outcomes = await Promise.allSettled(
-          page
-            .slice(offset, offset + PARALLEL_CONNECTIONS)
-            .map((connection) => deliver(connection, bytes)),
-        );
-        for (const x of outcomes) if (x.status === "rejected") errors.push(x.reason);
+  /** Returns whether the record failed, after trying all of its connections. */
+  async function process(record: QueueRecord, counts: DeliveryCounts): Promise<boolean> {
+    let stage = "decode";
+    try {
+      if (record.eventSource !== "aws:sqs" || record.eventSourceARN !== queueArn)
+        throw new Error("Unexpected queue");
+      const bytes = delivery.decode(record.body);
+      if (!bytes) {
+        counts.ignored++;
+        return false;
       }
+      const range = rangeOf(record);
+      stage = "list";
+      const pages = await delivery.pages(range);
+      if (pages.length === 0) counts.noTargets++;
+      // More than one page is split over several Lambdas, and each retries only its own range.
+      // A message that has a range is never split again, so messages cannot multiply.
+      if (!range && pages.length > 1) {
+        stage = "enqueue";
+        // Keep the original early rejection. Record only enqueues confirmed before the
+        // response: the rest may have succeeded at the service despite a failed record.
+        await Promise.all(
+          pages.map(async (page) => {
+            const from = page[0]?.id;
+            const to = page.at(-1)?.id;
+            if (!from || !to) return;
+            counts.splitAttempted++;
+            await delivery.enqueue(bytes, { from, to });
+            counts.splitConfirmed++;
+          }),
+        );
+        return false;
+      }
+      let failed = false;
+      for (const page of pages) {
+        for (let offset = 0; offset < page.length; offset += PARALLEL_CONNECTIONS) {
+          const outcomes = await Promise.allSettled(
+            page
+              .slice(offset, offset + PARALLEL_CONNECTIONS)
+              .map((connection) => deliver(connection, bytes, counts)),
+          );
+          if (outcomes.some((x) => x.status === "rejected")) failed = true;
+        }
+      }
+      return failed;
+    } catch (error) {
+      countFailure(counts, stage, error);
+      return true;
     }
-    return errors;
   }
 
   return async ({ Records }: { Records: readonly QueueRecord[] }) => {
+    const counts: DeliveryCounts = {
+      ignored: 0,
+      noTargets: 0,
+      splitAttempted: 0,
+      splitConfirmed: 0,
+      sent: 0,
+      gone: 0,
+      ineligible: 0,
+      pruned: 0,
+      failures: {},
+    };
     const batchItemFailures: { itemIdentifier: string }[] = [];
     for (const record of Records) {
-      const errors = await process(record).catch((error: unknown) => [error]);
-      if (errors.length === 0) continue;
-      // Names only: the messages may hold connection IDs or parts of the body.
-      const names = new Set(errors.map((x) => (x instanceof Error ? x.name : "Unknown")));
-      console.warn(`Fanout failed: ${[...names].join(", ")}`);
-      // SQS retries this record only. Clients deduplicate copies by killmail ID.
-      batchItemFailures.push({ itemIdentifier: record.messageId });
+      if (await process(record, counts)) {
+        // SQS retries this record only. Clients deduplicate copies by killmail ID.
+        batchItemFailures.push({ itemIdentifier: record.messageId });
+      }
     }
+    const summary = {
+      event: "fanout",
+      records: Records.length,
+      failedRecords: batchItemFailures.length,
+      ...counts,
+    };
+    if (batchItemFailures.length > 0) log.error(summary);
+    else log.info(summary);
     return { batchItemFailures };
   };
 }

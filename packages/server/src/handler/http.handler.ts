@@ -1,3 +1,4 @@
+import { log } from "../utils/logger";
 import { Hono, type Context } from "hono";
 import { compress } from "hono/compress";
 import { getCookie, setCookie } from "hono/cookie";
@@ -74,9 +75,7 @@ export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHand
     // Log only fixed diagnostic metadata (allowlisted method and registered route pattern);
     // never log raw error objects/messages, query strings, cookies, or untrusted path values.
     const method = ALLOWED_LOG_METHODS.has(c.req.method) ? c.req.method : "UNKNOWN";
-    console.error(
-      `HTTP request failed (event=http_unhandled_error, method=${method}, route=${routePath(c)})`,
-    );
+    log.error({ event: "http_unhandled_error", method, route: routePath(c), status: 500 });
     return c.json(apiError("internal", "Internal server error"), 500);
   });
   return app;
@@ -89,6 +88,14 @@ function definedValues<T>(values: Record<string, T | undefined>): Record<string,
 }
 
 function send(c: Context, reply: ApiReply): Response {
+  if (reply.status >= 500) {
+    log.error({
+      event: "http_response_error",
+      method: ALLOWED_LOG_METHODS.has(c.req.method) ? c.req.method : "UNKNOWN",
+      route: routePath(c),
+      status: reply.status,
+    });
+  }
   for (const cookie of reply.cookies ?? []) {
     setCookie(c, cookie.name, cookie.value, {
       httpOnly: true,

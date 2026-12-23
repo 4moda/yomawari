@@ -21,6 +21,9 @@ Parameters:
     Description: GitHub Actions run ID and attempt; changes for each deployment.
 
 Mappings:
+  LoggingByPhase:
+    dev: { ApplicationLogLevel: DEBUG }
+    prd: { ApplicationLogLevel: INFO }
   # IntervalMinutes must match the schedule in eventbridge-scheduler-feed.template.yaml.
   # One dev run reads about 5 minutes of killmails at 500 ms or more per file.
   Cadence:
@@ -47,6 +50,11 @@ Resources:
       Role: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-${Phase}-lambda-feed
       Handler: feed.feed
       Runtime: nodejs26.x
+      LoggingConfig:
+        LogFormat: JSON
+        ApplicationLogLevel:
+          Fn::FindInMap: [LoggingByPhase, { Ref: Phase }, ApplicationLogLevel]
+        SystemLogLevel: INFO
       Architectures: [arm64]
       Code: { S3Bucket: !Ref ArtifactsBucketName, S3Key: !Ref ApiPackageS3Key }
       Environment:

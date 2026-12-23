@@ -34,6 +34,7 @@ function fixture() {
   });
   const event = {
     requestContext: {
+      requestId: "gateway-request=",
       eventType: "CONNECT",
       routeKey: "$connect",
       stage: "ws",
@@ -101,8 +102,29 @@ describe("AWS WebSocket lifecycle admission", () => {
       session: { ...live.session, expiresAt: new Date(2000) },
     });
     expect(await f.handler(f.event)).toEqual({ statusCode: 403, body: "Forbidden" });
+    const warn = vi.spyOn(console, "error").mockImplementation(() => undefined);
     f.connect.mockRejectedValueOnce(new Error(f.secret));
-    expect(await f.handler(f.event)).toEqual({ statusCode: 503, body: "Unavailable" });
+    expect(
+      await f.handler({
+        ...f.event,
+        requestContext: {
+          ...f.event.requestContext,
+          requestId: "SENTINEL_CLIENT_OVERRIDE",
+          extendedRequestId: "gateway-request=",
+        },
+      }),
+    ).toEqual({ statusCode: 503, body: "Unavailable" });
+    expect(warn.mock.calls).toEqual([
+      [
+        {
+          event: "websocket_failed",
+          stage: "connect",
+          status: 503,
+          apiGatewayRequestId: "gateway-request=",
+        },
+      ],
+    ]);
+    warn.mockRestore();
   });
   it("disconnects through the native scoped route without retaining a cookie", async () => {
     const f = fixture(),

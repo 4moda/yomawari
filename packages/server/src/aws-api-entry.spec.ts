@@ -84,9 +84,11 @@ describe("API Lambda entry", () => {
     expect(graph.has(toSystemId(30000142))).toBe(true);
     expect(same).toBe(graph);
     expect(read).toHaveBeenCalledExactlyOnceWith("universe.json");
-    expect(info).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/^Star map loaded \(event=star_map_loaded, readMs=\d+, buildMs=\d+\)$/),
-    );
+    expect(info).toHaveBeenCalledExactlyOnceWith({
+      event: "star_map_loaded",
+      readMs: expect.any(Number) as unknown,
+      buildMs: expect.any(Number) as unknown,
+    });
   });
 
   it("looks for the packaged star map with a warning, and tries again after a failure", async () => {
@@ -96,9 +98,11 @@ describe("API Lambda entry", () => {
 
     // No universe file next to the source: only the package has one.
     await expect(graphs.load()).rejects.toThrow("Unable to load the packaged API universe.");
-    expect(warn).toHaveBeenCalledExactlyOnceWith(
-      "Published data not used (event=static_data_fallback, file=universe.json, reason=ZodError)",
-    );
+    expect(warn).toHaveBeenCalledExactlyOnceWith({
+      event: "static_data_fallback",
+      file: "universe.json",
+      reason: "ZodError",
+    });
     await expect(graphs.load()).rejects.toThrow("Unable to load the packaged API universe.");
     expect(read).toHaveBeenCalledTimes(2);
   });

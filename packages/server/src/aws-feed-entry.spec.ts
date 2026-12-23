@@ -303,7 +303,17 @@ describe("real scheduled Feed Lambda with synthetic services", () => {
     expect(JSON.parse(gunzipSync(required(bytes)).toString())).toMatchObject({
       killmails: [{ victim: { shipTypeId: 587, shipGroupId: groupId } }],
     });
-    const fallbacks = warn.mock.calls.filter(([line]) => String(line).includes("ships.json"));
+    const fallbacks = warn.mock.calls.filter(([line]) => {
+      const message: unknown = line;
+      return (
+        typeof message === "object" &&
+        message !== null &&
+        "event" in message &&
+        message.event === "static_data_fallback" &&
+        "file" in message &&
+        message.file === "ships.json"
+      );
+    });
     expect(fallbacks).toHaveLength(groupId === 25 ? 1 : 0);
     warn.mockRestore();
   });

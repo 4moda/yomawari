@@ -56,6 +56,9 @@ Parameters:
     Description: Built API Lambda ZIP object key in ArtifactsBucket, for example yomawari/releases/<tag>/api.zip.
 
 Mappings:
+  LoggingByPhase:
+    dev: { ApplicationLogLevel: DEBUG }
+    prd: { ApplicationLogLevel: INFO }
   ApiReservedConcurrency:
     ap-northeast-1:
       dev: "30"
@@ -95,6 +98,11 @@ Resources:
           API (/api/{proxy+}).
       PackageType: Zip
       Runtime: nodejs26.x
+      LoggingConfig:
+        LogFormat: JSON
+        ApplicationLogLevel:
+          Fn::FindInMap: [LoggingByPhase, { Ref: Phase }, ApplicationLogLevel]
+        SystemLogLevel: INFO
       Architectures:
         - arm64
       Handler: index.handler

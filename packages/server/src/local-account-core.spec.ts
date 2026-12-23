@@ -603,7 +603,12 @@ describe("explicit local account HTTP host", () => {
         });
         expect(errorLog.mock.calls).toEqual([
           [
-            "HTTP request failed (event=http_unhandled_error, method=GET, route=/killmails/v1/latest.json)",
+            {
+              event: "http_unhandled_error",
+              method: "GET",
+              route: "/killmails/v1/latest.json",
+              status: 500,
+            },
           ],
         ]);
       } finally {

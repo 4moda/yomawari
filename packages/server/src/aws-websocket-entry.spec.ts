@@ -19,6 +19,7 @@ describe("WebSocket edge proof", () => {
     expect(send.mock.calls[0]?.[0].input).toEqual({ Name, WithDecryption: true });
     expect(await proof("z".repeat(43))).toBe(false);
     expect(send).toHaveBeenCalledTimes(1);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     now = 60_000;
     send.mockResolvedValueOnce({
       $metadata: {},
@@ -30,6 +31,10 @@ describe("WebSocket edge proof", () => {
     });
     expect(await proof(value)).toBe(false);
     expect(send).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls).toEqual([
+      [{ event: "websocket_origin_proof_failed", reason: "invalid_parameter" }],
+    ]);
+    warn.mockRestore();
   });
   it("will not wire the handler for a different function or unqualified invocation", async () => {
     expect(

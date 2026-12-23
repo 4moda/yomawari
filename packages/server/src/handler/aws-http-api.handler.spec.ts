@@ -394,7 +394,7 @@ describe("createAwsHttpApiHandler", () => {
 
   it("rejects malformed Gateway payloads with a generic 400 and zero raw logs or echoed secrets, while preserving good requests", async () => {
     const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const warnLog = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warnLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const infoLog = vi.spyOn(console, "log").mockImplementation(() => undefined);
 
     const fakeCode = "fake-sso-code-999";
@@ -476,5 +476,42 @@ describe("createAwsHttpApiHandler", () => {
       queries: {},
       cookies: { session: "from-v2-array", other: "ok" },
     });
+  });
+  it("correlates an HTTP failure through the Lambda adapter using Gateway context, not a caller header", async () => {
+    const warn = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const unavailable = createAwsHttpApiHandler(
+      createHttpHandler(
+        [
+          {
+            method: "GET",
+            path: "/api/items/:id",
+            access: "public",
+            responses: [503],
+            handle: answer({ status: 503, body: { error: "SENTINEL_BODY" } }),
+          },
+        ],
+        { webOrigin: WEB },
+      ),
+    );
+    const result = await unavailable(
+      gatewayEvent({
+        rawPath: "/api/items/SENTINEL_PILOT",
+        rawQueryString: "state=SENTINEL_QUERY",
+        headers: { "x-amzn-requestid": "SENTINEL_CLIENT_OVERRIDE" },
+        cookies: ["session=SENTINEL_COOKIE"],
+      }),
+    );
+    expect(result.statusCode).toBe(503);
+    expect(warn.mock.calls).toEqual([
+      [
+        {
+          event: "http_response_error",
+          method: "GET",
+          route: "/api/items/:id",
+          status: 503,
+          apiGatewayRequestId: "req-1",
+        },
+      ],
+    ]);
   });
 });

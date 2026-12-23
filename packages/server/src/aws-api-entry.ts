@@ -1,3 +1,4 @@
+import { log, withGatewayRequest } from "./utils/logger";
 export { fanout } from "./aws-fanout-entry";
 import { createOriginProofGuard, originProofHeaderName } from "./aws-origin-proof";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
@@ -46,26 +47,27 @@ export function createApiLambdaHandler(
 ): AwsHttpApiHandler {
   const proveOrigin = createOriginProofGuard(env, createOriginClient);
   let starting: Promise<AwsHttpApiHandler> | undefined;
-  return async (event, context) => {
-    if (!(await proveOrigin(event))) {
-      return {
-        statusCode: 403,
-        headers: { "cache-control": "no-store", "content-type": "text/plain; charset=utf-8" },
-        body: "Forbidden",
-        isBase64Encoded: false,
-      };
-    }
-    starting ??= initialize(env, createClients).catch((error: unknown) => {
-      starting = undefined;
-      throw error;
+  return (event, context) =>
+    withGatewayRequest(event, async () => {
+      if (!(await proveOrigin(event))) {
+        return {
+          statusCode: 403,
+          headers: { "cache-control": "no-store", "content-type": "text/plain; charset=utf-8" },
+          body: "Forbidden",
+          isBase64Encoded: false,
+        };
+      }
+      starting ??= initialize(env, createClients).catch((error: unknown) => {
+        starting = undefined;
+        throw error;
+      });
+      const headers = Object.fromEntries(
+        Object.entries(event.headers).filter(
+          ([name]) => name.toLowerCase() !== originProofHeaderName,
+        ),
+      );
+      return (await starting)({ ...event, headers }, context);
     });
-    const headers = Object.fromEntries(
-      Object.entries(event.headers).filter(
-        ([name]) => name.toLowerCase() !== originProofHeaderName,
-      ),
-    );
-    return (await starting)({ ...event, headers }, context);
-  };
 }
 
 async function initialize(env: Env, createClients: (region: string) => ApiAwsClients) {
@@ -114,7 +116,7 @@ async function initialize(env: Env, createClients: (region: string) => ApiAwsCli
     socketIndex: clients.dynamo,
     fileCookies: createAwsFileCookies({ phase, webOrigin }, clients.ssm),
   });
-  console.info(`API started (event=api_started, durationMs=${elapsedMs(begun)})`);
+  log.info({ event: "api_started", durationMs: elapsedMs(begun) });
   return handler;
 }
 
@@ -137,15 +139,17 @@ export function createJumpGraphSource(
         throw new Error("Unable to load the packaged API universe.");
       }
     });
-    console.info(
-      `Star map loaded (event=star_map_loaded, readMs=${elapsedMs(begun, read)}, buildMs=${elapsedMs(read)})`,
-    );
+    log.info({
+      event: "star_map_loaded",
+      readMs: elapsedMs(begun, read),
+      buildMs: elapsedMs(read),
+    });
     return graph;
   });
 }
 
-function elapsedMs(from: number, to = performance.now()): string {
-  return String(Math.round(to - from));
+function elapsedMs(from: number, to = performance.now()): number {
+  return Math.round(to - from);
 }
 
 function required(env: Env, key: string): string {

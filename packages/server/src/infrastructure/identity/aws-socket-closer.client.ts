@@ -1,3 +1,4 @@
+import { log } from "../../utils/logger";
 import {
   ApiGatewayManagementApiClient,
   DeleteConnectionCommand,
@@ -19,7 +20,6 @@ type SocketManagement = {
 
 const BATCH_SIZE = 8;
 const TIMEOUT_MS = 1_500;
-const FAILED = "WebSocket cleanup incomplete (event=ws_cleanup_failed)";
 
 /**
  * Closes the sockets registered for one session, on this Phase's native gateway: all of them after
@@ -80,6 +80,6 @@ export function createAwsSocketCloser(
       incomplete = true;
     }
     // The gateway disconnect handler and TTL clean up its rows.
-    if (incomplete) console.warn(FAILED);
+    if (incomplete) log.warn({ event: "ws_cleanup_failed" });
   };
 }

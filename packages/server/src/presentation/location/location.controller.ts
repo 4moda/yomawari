@@ -1,3 +1,4 @@
+import { log } from "../../utils/logger";
 import { apiError, type ApiErrorResponse } from "@yomawari/shared/api-error";
 import type { PlayerLocationResponse } from "@yomawari/shared/location";
 import { inject } from "../../di/inject";
@@ -36,9 +37,19 @@ export class LocationController {
       }
       return { systemId: result.systemId };
     } catch (error) {
-      // Never log tokens; only the upstream failure message goes to the log.
-      const message = error instanceof Error ? error.message : String(error);
-      console.warn(`Could not load character location: ${message}`);
+      // Upstream messages can include a character ID or other private values.
+      const status = error instanceof Error && "status" in error ? error.status : undefined;
+      const reason =
+        typeof status === "number" && Number.isInteger(status) && status >= 400 && status < 600
+          ? "http"
+          : error instanceof Error && error.name === "TimeoutError"
+            ? "timeout"
+            : "unknown";
+      log.warn({
+        event: "location_failed",
+        reason,
+        ...(reason === "http" && typeof status === "number" ? { status } : {}),
+      });
       return unavailable();
     }
   }

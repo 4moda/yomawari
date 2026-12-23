@@ -20,6 +20,11 @@ Parameters:
     AllowedPattern: "^[0-9]{1,20}-[0-9]{1,20}$"
     Description: GitHub Actions run ID and attempt; changes for each deployment.
 
+Mappings:
+  LoggingByPhase:
+    dev: { ApplicationLogLevel: DEBUG }
+    prd: { ApplicationLogLevel: INFO }
+
 Resources:
   StaticDataLogGroup:
     Type: AWS::Logs::LogGroup
@@ -40,6 +45,11 @@ Resources:
       Role: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-${Phase}-lambda-static-data
       Handler: static-data.staticData
       Runtime: nodejs26.x
+      LoggingConfig:
+        LogFormat: JSON
+        ApplicationLogLevel:
+          Fn::FindInMap: [LoggingByPhase, { Ref: Phase }, ApplicationLogLevel]
+        SystemLogLevel: INFO
       Architectures: [arm64]
       Code: { S3Bucket: !Ref ArtifactsBucketName, S3Key: !Ref ApiPackageS3Key }
       Environment:

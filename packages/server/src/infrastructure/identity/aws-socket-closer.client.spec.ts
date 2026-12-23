@@ -71,9 +71,7 @@ describe("AWS socket closer", () => {
       .mockRejectedValueOnce(new Error("Synthetic details"));
     await close(session);
     expect(remove).toHaveBeenCalledTimes(3);
-    expect(warn).toHaveBeenCalledExactlyOnceWith(
-      "WebSocket cleanup incomplete (event=ws_cleanup_failed)",
-    );
+    expect(warn).toHaveBeenCalledExactlyOnceWith({ event: "ws_cleanup_failed" });
     warn.mockClear();
     query.mockResolvedValue({ $metadata: {}, Items: [{ sk: { S: "gone" } }] });
     remove.mockRejectedValueOnce(
