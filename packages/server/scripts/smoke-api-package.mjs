@@ -101,6 +101,11 @@ const invoke = createApiLambdaHandler(
           reads += 1;
           assert.equal(input.TableName, table);
           assert.equal(input.ConsistentRead, true);
+          // The accepted terms of the session's character: none yet.
+          if (input.Key.sk.S === "TERMS") {
+            assert.deepEqual(input.Key.pk, { S: "TERMS#character:90000001" });
+            return Promise.resolve({});
+          }
           assert.deepEqual(input.Key, { pk: { S: `SESSION#${sessionId}` }, sk: { S: "SESSION" } });
           return Promise.resolve({
             Item: {
@@ -175,7 +180,8 @@ const session = await invoke(
 );
 assert.equal(session.statusCode, 200);
 assert.equal(JSON.parse(session.body).session?.characterName, "Synthetic Pilot");
-assert.equal(reads, 1);
+assert.equal(JSON.parse(session.body).acceptedTermsVersion, null);
+assert.equal(reads, 2);
 assert.equal(lookups, 2);
 if (codeSha256 !== undefined) {
   assert.equal(await archiveChecksum(), codeSha256, "API ZIP changed during smoke.");
