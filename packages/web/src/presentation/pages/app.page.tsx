@@ -62,11 +62,10 @@ interface AppPageProps {
 export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: AppPageProps) {
   const { t } = useTranslation();
   const [text, setText] = useState("");
-  // The selected system (a click, a search pick or following), ringed on the map and shown in the
-  // dock; null for none.
+  // The system the user chose, ringed on the map and shown in the dock; null for none. Never the
+  // followed location: the dock fetches the system's kills, which would tell the server where the
+  // character is, also when only the Local log knows it.
   const [selected, setSelected] = useState<number | null>(null);
-  // The last one the user chose, to go back to when the followed location gets lost.
-  const [picked, setPicked] = useState<number | null>(null);
   // A search pick centres the map on the system (a new object each time, so the same one again too).
   const [found, setFound] = useState<{ id: number } | null>(null);
 
@@ -141,18 +140,8 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
   // Here, not in the feed, so that they stay when it moves between the panel and its window.
   const [feedFilter, setFeedFilter] = useFeedFilter();
   // Whether the dock of the selected system is open: the user's picks open it, its button closes
-  // it. Following only changes what an open dock shows.
+  // it.
   const [dockOpen, setDockOpen] = useState(false);
-  // While following, the character's system becomes the selected one: when first located, when it
-  // changes and when following is switched on. A click or a search pick stands until the next of
-  // these. Set while rendering, not in an effect (react.dev: "You might not need an effect").
-  const followedId = following && player.status === "located" ? player.systemId : null;
-  const [lastFollowedId, setLastFollowedId] = useState(followedId);
-  if (followedId !== lastFollowedId) {
-    setLastFollowedId(followedId);
-    if (followedId !== null) setSelected(followedId);
-    else if (player.status !== "located" && selected === lastFollowedId) setSelected(picked);
-  }
   // Who is marked on the map: for now only the logged-in character.
   const character =
     session !== null ? { id: session.characterId, name: session.characterName } : null;
@@ -227,14 +216,12 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
     if (system.securityBand === "wormhole") {
       // J-space is not on the universe map: say so, and leave no ring on another system.
       setSelected(null);
-      setPicked(null);
       setFound(null);
       setNotice("search.wormhole");
       return;
     }
     show("intel");
     setSelected(system.id);
-    setPicked(system.id);
     setFound({ id: system.id });
     setDockOpen(true);
     setNotice((previous) => (previous === "search.wormhole" ? null : previous));
@@ -396,7 +383,6 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
               onPick={(id) => {
                 // The ring moves to the clicked system; the zoom and pan stay where they are.
                 setSelected(id);
-                setPicked(id);
                 setDockOpen(true);
                 setNotice((previous) => (previous === "search.wormhole" ? null : previous));
               }}

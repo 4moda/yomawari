@@ -13,7 +13,7 @@ test("a real test-server login without location permission offers to log in agai
   await expect(page.getByTestId("pilot-marker")).toHaveCount(0);
 });
 
-test("the universe map marks the player, follows and selects it until dragged away (server mocked)", async ({
+test("the universe map marks the player, follows it until dragged away (server mocked)", async ({
   page,
 }) => {
   let location: object = { systemId: 30000142 }; // Jita
@@ -56,8 +56,9 @@ test("the universe map marks the player, follows and selects it until dragged aw
   await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
   await expect(page.getByText("Some Pilot is in Jita.")).toBeAttached();
   await expect(map.getByText("Jita", { exact: true })).toBeVisible();
-  // Following selects the character's system too, without opening the dock by itself.
+  // Following moves the map only: no system is selected.
   await expect(selected).toHaveCount(0);
+  await expect(map.getByTestId("selected-ring").locator("circle")).toHaveCount(0);
   // The portrait, from CCP's image server (mocked above), with the name beside it.
   await expect(marker.locator("image")).toHaveAttribute(
     "href",
@@ -141,14 +142,14 @@ test("the universe map marks the player, follows and selects it until dragged aw
   await page.getByRole("button", { name: /^Jita/ }).click();
   await expect(selected).toContainText("Jita");
 
-  // J-space is not on the map: a note instead of the marker, and the dock still shows the system.
+  // J-space is not on the map: a note instead of the marker. The dock stays as chosen.
   location = { systemId: 31000005 }; // Thera
   await page.getByRole("button", { name: "Refresh location" }).click();
   await expect(page.getByText("You are in Thera, which is not on the universe map.")).toBeVisible(
     nextPoll,
   );
   await expect(marker).toHaveCount(0);
-  await expect(selected).toContainText("Thera");
+  await expect(selected).toContainText("Jita");
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot("player-location-off-map.png", {
     fullPage: true,
@@ -298,18 +299,14 @@ test("fake SSO uses the permitted Local log privately and falls back when it can
   await move("New Caldari", 90000001);
   await expect(page.getByText("Test Pilot is in New Caldari.")).toBeAttached();
   expect(esiCalls).toBe(localEsiCalls);
-  // The dock shows the ringed system, also when the location comes from the Local log.
-  await expect(dock).toContainText("New Caldari");
-  // After looking at another system, switching following on again brings both back.
+  // The dock stays at the system the user chose: reading the kills of another one would tell the
+  // server where the character is (checked at the end). Also when following is switched on again.
+  await expect(dock).toContainText("Jita");
   const follow = page.getByRole("button", { name: "Follow my location" });
   await follow.click();
-  await expect(dock).toContainText("New Caldari");
-  const jita = await map.getByText("Jita", { exact: true }).boundingBox();
-  if (jita === null) throw new Error("Jita is not drawn");
-  await page.mouse.click(jita.x + jita.width / 2, jita.y - 4); // its dot, just above the name
-  await expect(dock).toContainText("Jita");
   await follow.click();
-  await expect(dock).toContainText("New Caldari");
+  await expect(follow).toHaveAttribute("aria-pressed", "true");
+  await expect(dock).toContainText("Jita");
   expect(await savedMap()).toBe(originalView);
   const saved = await page.evaluate(() =>
     Object.keys(localStorage)
@@ -352,11 +349,7 @@ test("fake SSO uses the permitted Local log privately and falls back when it can
   before = esiCalls;
   await page.clock.fastForward(302_000);
   expect(esiCalls).toBe(before);
-  // The open dock reads the public kill file of each system it shows, as for a clicked one.
-  const others = requests.filter(
-    (url) => !/\/killmails\/v1\/systems\/\d+\/history\.json$/.test(url),
-  );
-  for (const output of [others.join("\n"), consoleMessages.join("\n")]) {
+  for (const output of [requests.join("\n"), consoleMessages.join("\n")]) {
     expect(decodeURIComponent(output)).not.toMatch(
       /local-privacy-probe-73f4|Channel changed to Local|New Caldari|Perimeter|30000144|30000145/,
     );
