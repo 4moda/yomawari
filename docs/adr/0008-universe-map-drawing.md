@@ -1,6 +1,7 @@
 # 0008 全体の地図の描き方
 
 - 状態: 決定（2026-12-07）、10f-1・10f-1b・10f-2・10f-4・11c-2・12d・13b・15b・21b・21c とイシュー #133 で更新（2026-12-14）。色の切り替えを廃止（2026-12-23）
+- 現在: 報告は 10 秒ごとに読み直さず購読で受け取り（[0023](0023-websocket-realtime.md)）、Ansiblex は `/api/v1/characters/{id}/jump-bridges` から読む（[openapi.yaml](../cloud/openapi.yaml)）。
 
 ## 決定
 

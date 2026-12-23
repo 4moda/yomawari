@@ -1,130 +1,101 @@
 # アーキテクチャ
 
-この文書は今の手元の構成です。アプリの配信設計は [cloud/architecture.md](cloud/architecture.md) にあります。
+この文書は、手元で動かす構成と、コードの置き場所です。クラウドでの配信は [cloud/architecture.md](cloud/architecture.md)、ファイル名とレイヤーの決まりは [coding-rules.md](coding-rules.md) にあります。
 
 ## 全体
 
 ```
-[web（React）] ── 地図や認証などの API ──▶ [server（Node.js + TypeScript）]
-      ◀──────────────────────────── REST ───────────────────────────▶          │
-                                                        ESI / EVE SSO / zKillboard / CCP SDE
-
+[web（React）] ── REST・WebSocket・キルメールのファイル ── [server（Node.js + TypeScript）]
+      │                                                          │
+ PC のゲームのログ                              ESI / EVE SSO / zKillboard（R2Z2）
 ```
 
 | 部品 | 役割 | しないこと |
 |---|---|---|
-| **server** | EVE SSO のログイン、ESI と zKillboard の取得とキャッシュ、SDE の読み込み | 画面の描画 |
-| **web** | 地図と各画面、ローカルのインテルログの読み取りと解釈。サーバーの REST API を呼ぶ | ゲームのデータの直接取得 |
-
-## インテルの取り込み
-
-ブラウザーがローカルのログを読み、解釈して報告を保持します。
+| **server** | EVE SSO のログイン、ESI の取得とキャッシュ、R2Z2 のキルメールの収集と配信 | 画面の描画。インテルのログの解釈 |
+| **web** | 地図と各画面、PC のログの読み取りと解釈、キルメールの集計 | ESI と zKillboard からの直接取得 |
 
 ## キルメールの Feed
 
-- 手元では `main.ts` が `RunKillmailFeed` を1回ずつ呼び、返された時間だけ待って次を呼びます。R2Z2 の読み取り、状態の保存、イベントの送信はポートで渡します。
-- ローカル Feed では、名前・ティッカー・船の分類を補う ESI の応答を合わせて最大 1 秒だけ待ちます。間に合わなければ、得られた項目と元の ID で保存・配信を続けます。
-- SQLite に読んだ位置とキルメールを一緒に保存した後、新しい ID の `KillmailObserved` をプロセス内で送ります。直近のキルを使う API は `KillmailSource` を通して読みます。待ち時間と排他ロックは [ADR 0014](adr/0014-killmail-feed.md) のとおりです。
-- 同じ SQLite に、番号が分かる公開キルメールと収集範囲を保存します。Feed の処理で 1 時間ごとに星系の履歴へ写し、古い項目を最新から除きます。書き出し、トリム、読み取り位置の更新は同じトランザクションです。読み取りを待っている回にも書き出しを行います。地図と一覧は `/killmails/v1/latest.json` を定期取得してブラウザーで組み立てます。
+- `main.ts` が `RunKillmailFeed` を1回ずつ呼び、返された時間だけ待って次を呼びます。待ち時間と排他ロックは [ADR 0014](adr/0014-killmail-feed.md) のとおりです。
+- 名前・ティッカー・船の分類を補う ESI の応答は、合わせて最大 1 秒だけ待ちます。間に合わなければ、得られた項目と元の ID で保存と配信を続けます。
+- SQLite に読んだ位置とキルメールを一緒に保存した後、新しい ID だけを通知します。
+- 1 時間ごとに、最新のキルメールを星系の履歴へ写し、古い項目を最新から除きます。書き出し、削除、読み取り位置の更新は同じトランザクションです。新着を待っている回にも行います。
+- 状態を保存するポートは同期です。非同期の保存先に替えるときは、読み取り位置・締め出し期限・取得時刻の保存を待てるように広げます。
 
-- 手元の状態ポートは同期 API です。非同期の保存先に差し替えるときは、読み取り位置・締め出し期限・取得時刻の保存を待てるようにポートを拡張します。
+## 画面の更新
 
-## 画面の更新（server → web）
+- 画面は WebSocket で新着を受け、`/killmails/v1/latest.json` と重ねます（[ADR 0023](adr/0023-websocket-realtime.md)、[ファイル契約](cloud/openapi-files.yaml)）。手元では、REST と同じポートで配信します。
+- 接続先は `GET /api/v1/sessions/current` が返します。HTTP の開発環境では Web の設定と同じホスト名の Node のポート、HTTPS では設定された公開オリジンです。HTTPS のプロキシは、ルートの WebSocket アップグレードを Node に渡します。
 
-- ブラウザーは REST の定期取得で更新します。
-- ローカルの Node サーバーは、同じポートの WebSocket でも新しいキルメールを配信します（[ADR 0023](adr/0023-websocket-realtime.md)）。
-- `GET /api/v1/sessions/current` が返す接続先は、HTTP の開発環境では Web の設定と同じホスト名の Node ポート、HTTPS では設定された公開オリジンです。HTTPS のプロキシはルートの WebSocket アップグレードを Node に渡します。
+## 認証と保存
 
-## 認証と認可
-
-- 利用者は、Web の画面から EVE SSO（OAuth 2.0 の認可コード方式）でログインします。
-- サーバーは CCP に登録した Web アプリとして、Client ID と Client Secret を環境変数から読みます。
-- 使う ESI のスコープは、読み取り（現在地、コンタクト＝スタンディングなど）と、ゲームの画面の操作（目的地の設定、情報の窓を開く。#76 で使う）だけです。
-- ログインの後は、サーバーのセッションとその ID の Cookie で利用者を見分けます。リフレッシュトークンはサーバーの中だけに置きます。詳しくは [ADR 0010](adr/0010-eve-sso-and-sessions.md) にあります。
-- 将来、コーポやアライアンスで共有するときは、グループ単位で設定（インテルのチャンネル名、Ansiblex）を共有します。
-
-## 保存
-
-- 集約ごとに、キーだけで引くリポジトリ（get・put・delete）を application のポートにします。集約をまたぐ問い合わせやトランザクションは使いません。
-- 手元では Node の組み込みの `node:sqlite` で1つのファイルに保存し、集約を JSON の文書として持ちます。異なる保存先へは infrastructure と `composition/` のレジストリー（と起動の入口）だけを替えて移ります。詳しくは [ADR 0009](adr/0009-key-based-storage.md) にあります。
+- 利用者は EVE SSO でログインし、server のセッションの Cookie で見分けます。EVE のトークンは server の外に出しません（[ADR 0010](adr/0010-eve-sso-and-sessions.md)、[0024](adr/0024-cloud-auth.md)）。
+- 保存は、集約ごとにキーで引くリポジトリです。手元では `node:sqlite` の1つのファイルに JSON で持ちます（[ADR 0009](adr/0009-key-based-storage.md)）。保存先を替えるときは、infrastructure と `composition/`、起動の入口だけを替えます。
 
 ## 静的データ
 
-- CCP の公式 SDE（`https://sde.evetech.net/tranquility/latest/`）から、ビルドの時に取ってきます。
-- 地図に必要な分（星系、座標、ゲート、地域、星座）を1つの JSON（`data/universe.json`、宇宙のファイル）に変えて、`buildNumber` と一緒に持ちます。server と web は同じファイルを読みます。
-- 詳しくは [ADR 0004](adr/0004-ccp-sde-static-data.md) と [ADR 0007](adr/0007-one-universe-file.md) にあります。
+- CCP の公式 SDE から `sde:import` で作り、コミットします。server は起動時に、web は静的なファイルとして、同じ `data/universe.json` を読みます（[ADR 0004](adr/0004-ccp-sde-static-data.md)、[0007](adr/0007-one-universe-file.md)）。
+- 船名の辞書 `data/ships.json` は web が読みます。
 
 ## リポジトリの構成
 
 ```
 packages/web/       React（Vite）
 packages/server/    Node.js + TypeScript
-agent/              Rust（タスクトレイ。足すときに作る）（案: 作らない。ADR 0026）
 packages/shared/    共通のドメインモデルと、API・静的ファイルなどのデータ契約
-data/               sde:import の生成物（server と web が読む universe.json、web が読む ships.json）
+packaging/windows/  Windows インストーラー（試作）
+infra/ph/           クラウドの CloudFormation テンプレート
+data/               sde:import の生成物
 docs/               設計、ドメイン、ADR、決まり
 ```
 
-### 共通のレイヤー
+### packages/shared
 
 ```
-packages/shared/src/
-  domain/<コンテキスト名>/  外側を知らない共通の規則とモデル
-  domain/shared-kernel/     複数のコンテキストで使う値（SystemId、CharacterId、EveTime など）
-  contracts/               API・メッセージ・静的ファイルの型と定数
+src/domain/<コンテキスト名>/  外側を知らない共通の規則とモデル
+src/domain/shared-kernel/     複数のコンテキストで使う値（SystemId、CharacterId など）
+src/contracts/                API・メッセージ・静的ファイルの型と定数
 ```
 
-データ契約はドメインを参照できますが、逆には参照できません。どちらも server・web の実装や Node・npm に依存しません。ユースケース、外部サービスのアダプター、画面の処理は各アプリに残します（[ADR 0030](adr/0030-shared-onion-layers.md)）。
+契約からドメインは参照できますが、逆はできません（[ADR 0030](adr/0030-shared-onion-layers.md)）。コンテキストの分け方は [domain/context-map.md](domain/context-map.md) にあります。
 
-### server の中のレイヤー
-
-```
-packages/server/src/
-  composition/       DI コンテナーへの登録（core.registry.ts、sqlite.registry.ts、memory.registry.ts）
-  di/                軽量な DI コンテナー（token.ts、injectable.ts、inject.ts、container.ts）。依存なし
-  handler/           入口（1つだけ）
-    api.routes.ts    ルーティングの表（メソッド、パス、どの controller を呼ぶか）。Hono を知らない。controller と、packages/shared の API の定数（パスなど）だけを使う。エラーの code を状態コードに変えるのもここ
-    http.handler.ts  表から Hono のアプリを作り、route の返す状態コードと本文を JSON で返す
-    local-http.handler.ts  ローカル Node の HTTP サーバーと認証付きキルメールファイル配信
-    aws-http-api.handler.ts  配信環境のイベントと Fetch リクエスト／レスポンスの変換
-  presentation/<コンテキスト名>/    controller（HTTP を知らない）
-  application/<コンテキスト名>/
-  infrastructure/<コンテキスト名>/
+### packages/server
 
 ```
+src/handler/                       入口。ルーティングの表（*.routes.ts）と、実行環境ごとの handler
+src/presentation/<コンテキスト名>/   controller（HTTP を知らない）
+src/application/<コンテキスト名>/    ユースケースとポート
+src/infrastructure/<コンテキスト名>/ ポートの実装
+src/composition/                   DI コンテナーへの登録
+src/di/                            軽量な DI コンテナー（依存なし）
+```
 
-`src/` はレイヤーで先に区切り、その下をコンテキストで区切ります（`src/<レイヤー>/<コンテキスト>/...`、[ADR 0017](adr/0017-server-layer-first-folders.md)）。コンテキストの分け方は [docs/domain/context-map.md](domain/context-map.md) にあります。
+- 呼び出しの流れは handler → routes → controller → application → domain です。クラウドの HTTP の入口も、同じ `api.routes.ts` を使います。
+- 入口のファイル（`main.ts`、`import-sde.ts`、web の `main.tsx`）は、組み立てたものを起動するだけです。ロジックを置かず、spec も置きません。
+- `composition-root.ts` と `composition/*.registry.ts` は、部品を登録して組み立てるだけです。判断や計算は置きません（[ADR 0012](adr/0012-server-di-container.md)）。
+- 手元専用の部品（SQLite、Feed、ファイル配信、WebSocket）は `local-composition-root.ts` で組み立て、クラウドの入口から読み込みません。dependency-cruiser で確かめます。
+- `health` のような技術的なモジュールも、同じレイヤーの形にします。ドメインの文書には載せません。
 
-- 呼び出しの流れは handler → routes → controller → application → domain です。サーバーレスやキューの入口が要るときは、同じ `api.routes.ts` を使う2つ目の handler を足します。
-- ルーティングの表は、各操作を `public` または `session` として宣言します。ログインの開始・完了、現在のセッションの確認・削除、ヘルスチェックが公開です。セッションが必要な操作は、本文を解析する前に Cookie を検証し、無効なら 401 を返します。Web は、セッションを確認してからアプリを表示します。紹介ページと静的ファイルは公開です。
-- route の `handle` は、実行環境を知らない入力 `ApiRequest`（クエリ、Cookie、および GET・HEAD・OPTIONS 以外の JSON 本文。クエリは同じ名前が2つあれば最初の値。本文が空なら `undefined`。route に `refuse` があれば本文を読む前に聞き、答えがあればそれを返す（セッションが必要な API は、ログインのない要求の本文を解析しない。本文は上限まで読み捨ててから返す。読まずに閉じると、proxy がリセットになるため）。壊れた JSON や大きすぎる本文（上限は 64 KiB、取り込みの API だけは route の `maxBodyBytes`）は `http.handler.ts` が 400 `badRequest` で断る）を受け、`ApiReply`（状態コードと本文、またはリダイレクト先。それと付ける Cookie）を返す。メソッドは `GET`・`POST`・`PUT` を使う。Cookie の名前と属性は routes が決め、`http.handler.ts` が HttpOnly・SameSite=Lax で付ける。GET・HEAD・OPTIONS 以外の要求は、ブラウザーがほかのオリジンからと示したら（`Origin` が web のオリジンと違う、または `Sec-Fetch-Site: cross-site`）、`Content-Type` によらず 403（`forbidden`）で断る。CORS は足さない。本文の形は `packages/shared/src/contracts` の型で決める。
-- controller は HTTP を知らず、結果か `ApiErrorResponse`（`{ "error": { "code", "message" } }`、`packages/shared/src/contracts/api-error.ts`）を返す。routes が `code` を状態コードに変える: `badRequest` は 400（クエリや本文の値が正しくない）、`unauthorized` は 401（ログインしていない）、`forbidden` は 403（ほかのオリジンからの要求）、`notFound` は 404（星系が地図にないなど）、`internal` は 500、`unavailable` は 503（EVE SSO の設定がないなど）。`message` は開発者向けの英語で、画面には出さない。
-- route の `handle` は非同期（`Promise<ApiReply>`）。controller は同期でも非同期でもよい。
-- server は、既定では `127.0.0.1`（この PC からだけ）で待ち受ける。環境変数 `YOMAWARI_HOST` で替える。
-- 表にないパスやメソッドは、`http.handler.ts` が `notFound`（404）の本文で返す。投げられた例外は、サーバーのログに書き、利用者には中身を出さずに `internal`（500）の本文で返す。エラーの本文は、どれも `ApiErrorResponse` の形になる。
-- server の起動時に、宇宙のファイル（既定は `data/universe.json`、環境変数 `UNIVERSE_PATH` で替えられる）を読み、`JumpGraph` をメモリに持つ。
-- 入口（server の `src/main.ts` と SDE の取り込みのコマンド `src/import-sde.ts`、web の `src/main.tsx`）は、組み立てたものを起動するだけです。ロジックを置かず、spec も置きません。
-- `src/composition-root.ts` と `src/composition/*.registry.ts` は、`src/di/` の軽量 DI コンテナーに部品を登録して組み立てるだけの場所です。判断や計算は置きません。API は保存先を外から受け取ります（[ADR 0012](adr/0012-server-di-container.md)）。
-- ローカルは `main.ts` と `local-composition-root.ts` で SQLite・キルメール Feed・ファイル配信・WebSocket を組み立てます。クラウド用の入口は共通 API を組み立て、ローカル専用の部品とは分離します。この依存境界は dependency-cruiser で検査します。
-- `health` のように、ドメインのコンテキストではない技術的なモジュールも、同じレイヤーのフォルダの形にします。ドメインの文書には載せません。
-
-### web の中のレイヤー
+### packages/web
 
 ```
-packages/web/src/
-  domain/          表示用のモデルと計算（地図の投影はサーバーで行い、web は受け取った座標を描くだけ）
-  application/     画面の状態、ユースケース
-  infrastructure/  API クライアント
-  presentation/    画面（web は handler を持たない）。Atomic Design で分ける
-    atoms/         いちばん小さい部品（ボタン、ラベル）
-    molecules/     atoms を組んだ部品
-    organisms/     画面の1区画（地図など）
-    templates/     ページの骨組み（配置だけ、データを持たない）
-    pages/         templates に状態とデータを入れたページ
-    hooks/         React の hook
-    providers/     React の context の provider（i18n など）
-    styles/        全体のスタイル（global.scss）
-      themes/      色のテーマ（CSS のカスタムプロパティ）
-  locales/en/      表示の文字列
-  assets/          画像（presentation が読む）
+src/domain/          画面の計算
+src/application/     ユースケースとポート
+src/infrastructure/  API クライアント、ファイルとログの読み取り
+src/presentation/    画面。Atomic Design で分ける（coding-rules.md）
+src/locales/en/      表示の文字列
+src/assets/          画像
 ```
+
+## HTTP API の決まり
+
+API の一覧と形は [openapi.yaml](cloud/openapi.yaml) が正です。
+
+- ルーティングの表は、各操作を `public` か `session` と宣言します。`session` の操作は、本文を解析する前に Cookie を確かめ、無効なら 401 を返します。
+- 断る要求も、本文を上限まで読み捨ててから答えます。読まずに閉じると、プロキシがリセットとして扱うためです。
+- 本文の上限は 64 KiB です。route の `maxBodyBytes` で変えられます。壊れた JSON と大きすぎる本文は 400 です。
+- GET・HEAD・OPTIONS 以外の要求は、ほかのオリジンからなら `Content-Type` によらず 403 で断ります。CORS は足しません。ほかのオリジンが答えを読めるようになるためです。
+- controller は HTTP を知らず、結果か `ApiErrorResponse`（`{ "error": { "code", "message" } }`）を返します。routes が `code` を状態コードに変えます。`message` は開発者向けの英語で、画面には出しません。
+- 投げられた例外は、中身を出さずに `internal`（500）で返します。ログには、メソッドと登録したパスの形だけを書きます。
+- server は、既定では `127.0.0.1`（この PC からだけ）で待ち受けます。環境変数 `YOMAWARI_HOST` で替えます。

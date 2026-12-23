@@ -27,7 +27,7 @@
   - 打ち消した形（`not clr`、`not clear yet`、`isnt clear`、`isn't clr`、`not sure if clear`、`no clr` など）は `clr` にしない。打ち消しの語（`not`、`no`、`nt`、`never`、`isnt`、`aint`）と `clr` の間には、`yet`、`quite`、`fully`、`all`、`completely`、`entirely`、`totally`、`100%`、`sure`、`if`、`its` だけを許し、区切り（`,` など）があれば打ち消しとみなさない。打ち消した部分を除いて読むので、星系名があれば人数不明の目撃になる
   - `nv`（`no visual`、`n/v`） → 敵はいるが姿が見えない（ステルス・クロークなど）。船の分からない目撃。目撃を消さない（行に船名があれば、そのまま使う）
   - `+N`、`N+`、`x N`、`xN` → 人数。船の名前のとなりの `x3`、`3x` は、その船が3隻
-- **名前と船:** 区切り記号なしで並ぶ。`IntelInterpreter` はまず、名前かもしれない語の並び（3語まで）を出し、それを ESI の名前検索で確かめた結果を受け取って解釈する。普通の単語もキャラクター名に当たるので、除外する語の一覧を持つ。インテルでよく使う語（`again anom cloaky fast home hostile hostiles interceptor moving station sun undock`）も除くが、場所を指すことがあるので（`home clr`）、星系名のない `clr` の行にあれば、ほかの分からない語と同じく `clr` にしない。一覧にない単語が名前に当たることはあるので、ギャングの追跡では1語の名前を控えめに扱う（[gang-rules.md](gang-rules.md)）。ヌルセクのコード名を含む並びは聞かない。
+- **名前と船:** 区切り記号なしで並ぶ。`IntelInterpreter` はまず、名前かもしれない語の並び（3語まで）を出し、それを server の名前解決で確かめた結果を受け取って解釈する。普通の単語もキャラクター名に当たるので、除外する語の一覧を持つ。インテルでよく使う語（`again anom cloaky fast home hostile hostiles interceptor moving station sun undock`）も除くが、場所を指すことがあるので（`home clr`）、星系名のない `clr` の行にあれば、ほかの分からない語と同じく `clr` にしない。一覧にない単語が名前に当たることはあるので、ギャングの追跡では1語の名前を控えめに扱う（[gang-rules.md](gang-rules.md)）。ヌルセクのコード名を含む並びは聞かない。
 - **補足の語:** `gate`、`camp`、`bubble`、`cyno`、`ess`、`spike`、`docked`、`dscan`。
 - **ゲート:** 星系の後に `gate` があり、前が `on`・`to` か、行にほかの星系があれば、その星系はどのゲートかを表す。敵がいる星系は、残りのうち最初のもの。
 - **星系名がない `clr`:** 同じ人が直前に報告した星系の続きとして扱う（直前の報告から 30 分まで）。

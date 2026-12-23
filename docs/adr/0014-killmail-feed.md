@@ -1,6 +1,7 @@
 # 0014 直近のキルメールは zKillboard の R2Z2 を裏で読み続けてメモリーに持つ
 
-- 状態: 決定（2026-12-12、イシュー #69）。クラウドでは読み手を Feed サービスに移す（[0022](0022-feed-service-and-domain-events.md)、案）
+- 状態: 決定（2026-12-12、イシュー #69）。クラウドでは読み手を Feed サービスに移す（[0022](0022-feed-service-and-domain-events.md)）
+- 現在: キルメールはメモリーではなくファイルと保存先に持ち（[0022](0022-feed-service-and-domain-events.md)）、画面へは WebSocket で配る（[0023](0023-websocket-realtime.md)）。
 
 ## 背景
 

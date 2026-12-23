@@ -1,6 +1,7 @@
 # 0010 EVE SSO のログインとサーバーのセッション
 
 - 状態: 決定（2026-12-07）。11a-1 で決め、11a-2（サーバー）と 11a-3（web）で作る。クラウドで足すことは [0024](0024-cloud-auth.md)（案）
+- 現在: 全体がログイン必須になり（[0024](0024-cloud-auth.md)）、セッションの確認とログアウトは `GET`・`DELETE /api/v1/sessions/current`（[openapi.yaml](../cloud/openapi.yaml)）。
 
 ## 決定
 
