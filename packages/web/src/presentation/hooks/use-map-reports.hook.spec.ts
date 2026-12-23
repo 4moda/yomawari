@@ -15,6 +15,7 @@ const kills: Reports = {
   now: 0,
   complete: true,
   contactsMissing: false,
+  contactsLoading: false,
   loaded: true,
   failed: false,
   blockedUntil: null,

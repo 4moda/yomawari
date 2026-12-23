@@ -41,6 +41,8 @@ export interface KillReportUpdate {
   readonly blockedUntil: string | null;
   readonly liveKillIds: readonly number[];
   readonly read: ((minutes: ReportMinutes, now: number) => BrowserRecentKills) | null;
+  /** Whether the contacts are still being read for the first time: missing, but not failed. */
+  readonly contactsLoading?: () => boolean;
   /** Shared live projection with lazily loaded selected-system history. No extra socket. */
   readonly systemKills?: (
     systemId: number,

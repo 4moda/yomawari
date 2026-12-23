@@ -79,6 +79,17 @@ describe("local standing cache", () => {
     close();
   });
 
+  it.each([200, 503])("is loading until the first read ends with %s", async (status) => {
+    const { state, standing } = setup();
+    state.status = status;
+    expect(standing.loading()).toBe(true);
+    const drop = standing.watchSocket()(LOGIN);
+    expect(standing.loading()).toBe(true);
+    await advance();
+    expect(standing.loading()).toBe(false);
+    drop();
+  });
+
   it.each([403, 503])("retries a failed read %s after 30 and 60 seconds only", async (status) => {
     const { fetchFn, state, standing } = setup();
     state.status = status;
